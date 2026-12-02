@@ -506,4 +506,5 @@ globs = [
   "tests.lean.UnsignedLoopBinding",
   "tests.lean.WelfordCallMetadata",
   "tests.lean.WelfordSourceContexts",
+  "tests.lean.WhereLiteralDType",
 ]

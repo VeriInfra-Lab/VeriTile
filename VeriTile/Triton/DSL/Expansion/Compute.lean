@@ -79,10 +79,14 @@ private def foldTypedFloatingLiteral (other : EOut) (source : TSyntax `tritonExp
   | some value => return ⟨← `(Op.const $value), .real, SInfo.scalar, none, none⟩
   | none => return e
 
-/-- A constexpr floating scalar does not promote a half/bfloat16 tensor.
+/-- A constexpr floating scalar does not promote a half/bfloat16 tensor: Triton
+materialises the Python scalar at the tensor operand's dtype. This holds for
+every operator that type-checks two value operands together (arithmetic,
+comparison, `tl.maximum`/`tl.minimum`, and the branches of `tl.where`), and
+for the infinity literal as much as for a finite one.
 Only literal syntax is retargeted: a loaded scalar or an explicit cast remains
 an independently typed operand. Division promotes half operands to fp32. -/
-private def scalarLiteralAt (dtype : DInfo) (e : EOut) : MacroM EOut := do
+def scalarLiteralAt (dtype : DInfo) (e : EOut) : MacroM EOut := do
   if e.computeDType?.isSome then return e
   unless dtype == .fp32 || dtype == .fp16 || dtype == .bf16 ||
       dtype == .f8e4 || dtype == .f8e5 do return e
@@ -90,6 +94,7 @@ private def scalarLiteralAt (dtype : DInfo) (e : EOut) : MacroM EOut := do
   | `(Op.const $value) =>
       let proof ← dtype.floatProof
       return { e with term := ← `(Op.constFloat $proof $value), dtype := dtype }
+  | `(Op.negInf) => coerceFloatOperand dtype e
   | _ => return e
 
 /-- Integer source literals inherit an integer operand's carrier. Scientific

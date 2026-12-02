@@ -796,8 +796,13 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
   let floating : DInfo → Bool
     | .real | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 | .floatVar _ => Bool.true
     | _ => Bool.false
-  let (a', b') ← if floating a'.dtype && floating b'.dtype then
-    coerceRealArithOperands "tl.where" a' b'
+  -- A literal branch takes the other branch's dtype, exactly as a literal
+  -- operand of arithmetic does. Without this `tl.where(c, -inf, x)` on a
+  -- bfloat16 `x` would widen `x` and return an untyped tensor.
+  let (a', b') ← if floating a'.dtype && floating b'.dtype then do
+    let aa ← scalarLiteralAt b'.dtype a'
+    let bb ← scalarLiteralAt a'.dtype b'
+    coerceRealArithOperands "tl.where" aa bb
     else pure (a', b')
   unless a'.dtype == b'.dtype do
     Macro.throwError "tl.where: branch dtype mismatch"
