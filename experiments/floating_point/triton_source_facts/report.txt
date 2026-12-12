@@ -42,6 +42,134 @@ i8 x // y: div.s16 	%r, %r, %r; | cvt.rn.f32.s16 	%r, %r;
 x % y -> int8
 i8 x % y: rem.s16 	%r, %r, %r; | cvt.rn.f32.s16 	%r, %r;
 
+== narrow operands: result type when the kernel compiles
+tl.maximum(x, 0.0) -> fp32
+bf16 tl.maximum(x, 0.0): compiles
+tl.maximum(0.0, x) -> fp32
+bf16 tl.maximum(0.0, x): compiles
+tl.maximum(x, 0) -> fp32
+bf16 tl.maximum(x, 0): compiles
+tl.minimum(x, 1.0) -> fp32
+bf16 tl.minimum(x, 1.0): compiles
+tl.clamp(x, 0.0, 1.0) -> fp32
+bf16 tl.clamp(x, 0.0, 1.0): compiles
+tl.maximum(x, y) -> fp32
+bf16 tl.maximum(x, y): compiles
+x + 1 -> bf16
+bf16 x + 1: compiles
+x * 0.1 -> bf16
+bf16 x * 0.1: compiles
+x + y -> bf16
+bf16 x + y: compiles
+x * y -> bf16
+bf16 x * y: compiles
+-x -> bf16
+bf16 -x: compiles
+x < y -> int1
+bf16 x < y: compiles
+x > 0.5 -> int1
+bf16 x > 0.5: compiles
+tl.abs(x) -> bf16
+bf16 tl.abs(x): compiles
+x.to(tl.float16) * y.to(tl.float16) -> fp16
+bf16 x.to(tl.float16) * y.to(tl.float16): compiles
+tl.sum(x) -> bf16
+bf16 tl.sum(x): compiles
+tl.maximum(x, 0.0) -> fp32
+fp16 tl.maximum(x, 0.0): compiles
+tl.maximum(0.0, x) -> fp32
+fp16 tl.maximum(0.0, x): compiles
+tl.maximum(x, 0) -> fp16
+fp16 tl.maximum(x, 0): compiles
+tl.minimum(x, 1.0) -> fp32
+fp16 tl.minimum(x, 1.0): compiles
+tl.clamp(x, 0.0, 1.0) -> fp32
+fp16 tl.clamp(x, 0.0, 1.0): compiles
+tl.maximum(x, y) -> fp16
+fp16 tl.maximum(x, y): compiles
+x + 1 -> fp16
+fp16 x + 1: compiles
+x * 0.1 -> fp16
+fp16 x * 0.1: compiles
+x + y -> fp16
+fp16 x + y: compiles
+x * y -> fp16
+fp16 x * y: compiles
+-x -> fp16
+fp16 -x: compiles
+x < y -> int1
+fp16 x < y: compiles
+x > 0.5 -> int1
+fp16 x > 0.5: compiles
+tl.abs(x) -> fp16
+fp16 tl.abs(x): compiles
+x.to(tl.float16) * y.to(tl.float16) -> fp16
+fp16 x.to(tl.float16) * y.to(tl.float16): compiles
+tl.sum(x) -> fp16
+fp16 tl.sum(x): compiles
+tl.maximum(x, 0.0) -> fp32
+fp8e5 tl.maximum(x, 0.0): compiles
+tl.maximum(0.0, x) -> fp32
+fp8e5 tl.maximum(0.0, x): compiles
+fp8e5 tl.maximum(x, 0): fails (unexpected type fp8e5 and int32)
+tl.minimum(x, 1.0) -> fp32
+fp8e5 tl.minimum(x, 1.0): compiles
+tl.clamp(x, 0.0, 1.0) -> fp32
+fp8e5 tl.clamp(x, 0.0, 1.0): compiles
+tl.maximum(x, y) -> fp8e5
+fp8e5 tl.maximum(x, y): fails (PassManager::run failed)
+x + 1 -> fp8e5
+fp8e5 x + 1: fails (PassManager::run failed)
+x * 0.1 -> fp8e5
+fp8e5 x * 0.1: fails (PassManager::run failed)
+x + y -> fp8e5
+fp8e5 x + y: fails (PassManager::run failed)
+x * y -> fp8e5
+fp8e5 x * y: fails (PassManager::run failed)
+-x -> fp8e5
+fp8e5 -x: fails (PassManager::run failed)
+x < y -> int1
+fp8e5 x < y: fails (PassManager::run failed)
+x > 0.5 -> int1
+fp8e5 x > 0.5: compiles
+tl.abs(x) -> fp8e5
+fp8e5 tl.abs(x): compiles
+x.to(tl.float16) * y.to(tl.float16) -> fp16
+fp8e5 x.to(tl.float16) * y.to(tl.float16): compiles
+tl.sum(x) -> fp8e5
+fp8e5 tl.sum(x): fails (PassManager::run failed)
+tl.maximum(x, 0.0) -> fp32
+fp8e4nv tl.maximum(x, 0.0): compiles
+tl.maximum(0.0, x) -> fp32
+fp8e4nv tl.maximum(0.0, x): compiles
+fp8e4nv tl.maximum(x, 0): fails (unexpected type fp8e4nv and int32)
+tl.minimum(x, 1.0) -> fp32
+fp8e4nv tl.minimum(x, 1.0): compiles
+tl.clamp(x, 0.0, 1.0) -> fp32
+fp8e4nv tl.clamp(x, 0.0, 1.0): compiles
+tl.maximum(x, y) -> fp8e4nv
+fp8e4nv tl.maximum(x, y): fails (PassManager::run failed)
+x + 1 -> fp8e4nv
+fp8e4nv x + 1: fails (PassManager::run failed)
+x * 0.1 -> fp8e4nv
+fp8e4nv x * 0.1: fails (PassManager::run failed)
+x + y -> fp8e4nv
+fp8e4nv x + y: fails (PassManager::run failed)
+x * y -> fp8e4nv
+fp8e4nv x * y: fails (PassManager::run failed)
+-x -> fp8e4nv
+fp8e4nv -x: fails (PassManager::run failed)
+x < y -> int1
+fp8e4nv x < y: fails (PassManager::run failed)
+x > 0.5 -> int1
+fp8e4nv x > 0.5: compiles
+tl.abs(x) -> fp8e4nv
+fp8e4nv tl.abs(x): compiles
+x.to(tl.float16) * y.to(tl.float16) -> fp16
+fp8e4nv x.to(tl.float16) * y.to(tl.float16): compiles
+tl.sum(x) -> fp8e4nv
+fp8e4nv tl.sum(x): fails (PassManager::run failed)
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

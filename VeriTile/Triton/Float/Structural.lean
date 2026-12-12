@@ -434,14 +434,17 @@ def floatNegate {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : Floa
   | d => M.binary p d .sub (M.literal p d 0) a
 
 /-- `tl.maximum` at a floating type. At bf16 and fp16 it is the fp32 maximum
-between two casts. -/
+between two casts. Triton gives the maximum of two bf16 values the type fp32,
+and the source language does the same, so the bf16 case does not arise from
+source; it is defined for completeness. -/
 def floatMaximum {α : Type} (M : Algebra α) (p : Option ComputeDType) : FloatDType → α → α → α
   | .bf16 => narrowBinary M p .bf16 .max
   | .fp16 => narrowBinary M p .fp16 .max
   | d => M.binary p d .max
 
 /-- `tl.minimum` at a floating type. At bf16 and fp16 it is the fp32 minimum
-between two casts. -/
+between two casts. As for `floatMaximum`, the bf16 case does not arise from
+source. -/
 def floatMinimum {α : Type} (M : Algebra α) (p : Option ComputeDType) :
     FloatDType → Option (α → α → α)
   | .bf16 => (M.minimum p .real).map fun least a b =>

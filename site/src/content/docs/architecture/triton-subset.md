@@ -152,6 +152,12 @@ Supported channels:
   Signed integer operands stay signed through min/max, `tl.multiple_of`,
   `tl.max_contiguous` and row/column broadcast views. Compiler-hint arguments
   do not change the value's signedness.
+  As in Triton, a Python float beside a bf16, fp16 or fp8 operand makes the
+  result fp32, and two bf16 operands also give fp32; operators such as
+  `x + 1` keep the operand type.
+- fp8 operands: arithmetic, negation, comparison of two values, `tl.maximum`
+  of two values and `tl.sum` are rejected, because Triton cannot compile
+  them. Widen with `.to(tl.float16)` or `.to(tl.float32)` first.
 - `tl.minimum(a, float("inf"))` retains a distinct `Op.minPosInf` operation.
   The operand must use fp32/fp64 computation; lower-precision operands need
   an explicit cast. The DSL rejects an uncast operand instead of silently

@@ -38,13 +38,15 @@ example (x : RegionName) (B : Nat) :
         (.minimumFloat .real (.consSame .nil)
           (.castFloat .fp16 .real (.ref .fp16 [B] "inp")) (.ref .real [B] "m"))))) := rfl
 
-private def assignedHalf : ComputeStmt → Bool
-  | .assign .fp16 _ _ _ => Bool.true
+private def assignedSingle : ComputeStmt → Bool
+  | .assign .fp32 _ _ _ => Bool.true
   | _ => Bool.false
 
-/-- A constexpr literal does not promote a half tensor to fp32. -/
+/-- A Python float beside a half tensor promotes the result to fp32: Triton
+turns the float into an fp32 tensor before `tl.maximum` promotes its operands
+(`experiments/floating_point/triton_source_facts/report.txt`). -/
 example (x : RegionName) (B : Nat) :
-    (literalMax x B).surfaceBody.getLast?.map assignedHalf = some Bool.true := rfl
+    (literalMax x B).surfaceBody.getLast?.map assignedSingle = some Bool.true := rfl
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

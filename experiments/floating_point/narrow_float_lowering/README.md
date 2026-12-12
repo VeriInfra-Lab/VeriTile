@@ -29,6 +29,11 @@ python compare_ptx.py > report.txt     # exits 1 if any pair differs
   `x + 0.000001` keep the type of `x`. bf16 with fp16 gives fp16. A narrow
   value with an fp32 value gives fp32. The source language assigns the same
   types.
+- **Type of `tl.maximum` and `tl.minimum`.** The PTX comparison stores each
+  result at the operand type, so it does not show the result type. Triton
+  gives the maximum or minimum of two bf16 values the type fp32 (fp16 stays
+  fp16), and of any narrow value and a Python float the type fp32. Those
+  types are recorded in `../triton_source_facts/report.txt`.
 - **Negation.** `-x` emits `0 - x` at bf16, fp16 and fp32: a subtraction
   from the positive zero of that type. The negation of `+0` is therefore
   `+0`. `FP.Structural.floatNegate` is defined the same way.
