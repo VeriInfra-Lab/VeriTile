@@ -1490,7 +1490,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandExpr env (← `(tritonExpr| $e * tl.sigmoid($e)))
   | `(tritonExpr| leaky_relu($e:tritonExpr)) => do
       let e' ← expandExpr env e
-      let eTerm ← realMathTerm "leaky_relu" e'
+      let eTerm ← widenedMathTerm "leaky_relu" e'
       let (cmpBc, cmpShape) ← broadcastTerm e'.shape SInfo.scalar "leaky_relu"
       ensureShape e'.shape cmpShape "leaky_relu"
       let (mulBc, mulShape) ← broadcastTerm SInfo.scalar e'.shape "leaky_relu"
@@ -1545,7 +1545,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       pure ⟨term, .real, e'.shape, ct, cp⟩
   | `(tritonExpr| tanh($e:tritonExpr)) => do
       let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tanh" e'
+      let eTerm ← widenedMathTerm "tanh" e'
       let term ← `(Op.tanh $eTerm)
       let (ct, cp) ← floatingComputeArith? "tanh" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
@@ -1656,7 +1656,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
             -- Do not silently widen lower-precision minimum operations.
             ensureDType .real a'.dtype "tl.minimum(..., +inf): explicitly cast to fp32 or fp64 first"
             ensureComputeArithComposable "tl.minimum(..., +inf)" a'
-            let aTerm ← realMathTerm "tl.minimum(..., +inf)" a'
+            let aTerm ← widenedMathTerm "tl.minimum(..., +inf)" a'
             let term ← `(Op.minPosInf $aTerm)
             let (ct, cp) ← floatingComputeArith? "tl.minimum(..., +inf)" term a' a'
             pure ⟨term, .real, a'.shape, ct, cp⟩
@@ -3213,7 +3213,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       -- Triton 3.5.1 promotes bf16 before either max branch; fp16 is
       -- retained specifically when indices are requested.
       let e' ← if original.dtype == .bf16 then do
-          let term ← realMathTerm "tl.max return_indices" original
+          let term ← widenedMathTerm "tl.max return_indices" original
           pure (⟨term, .real, original.shape, some (← fp32ComputeExpr term), some .fp32⟩ : EOut)
         else pure original
       match e'.dtype with
@@ -3265,7 +3265,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       -- Triton 3.5.1 promotes bf16 before either max branch; fp16 is
       -- retained specifically when indices are requested.
       let e' ← if original.dtype == .bf16 then do
-          let term ← realMathTerm "tl.max return_indices" original
+          let term ← widenedMathTerm "tl.max return_indices" original
           pure (⟨term, .real, original.shape, some (← fp32ComputeExpr term), some .fp32⟩ : EOut)
         else pure original
       match e'.dtype with

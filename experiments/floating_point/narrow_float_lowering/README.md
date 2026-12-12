@@ -32,9 +32,12 @@ python compare_ptx.py > report.txt     # exits 1 if any pair differs
 - **Negation.** `-x` emits `0 - x`. The negation of `+0` is therefore `+0`.
   `FP.Structural` models negation as an exact change of sign; the two differ
   only in the sign of a zero.
-- **Unary functions.** Triton rejects `tl.exp`, `tl.log`, `tl.sqrt` and
-  `tl.rsqrt` on a bf16 or fp16 input. The source language accepts them and
-  widens the input.
+- **Math intrinsics.** Triton rejects a bf16 or fp16 operand of `tl.exp`,
+  `tl.exp2`, `tl.log`, `tl.log2`, `tl.sin`, `tl.cos`, `tl.sqrt`, `tl.rsqrt`,
+  `tl.sigmoid`, `tl.erf`, `tl.div_rn` and of the `libdevice` functions; it
+  accepts all of them at fp32. It accepts narrow operands of `tl.abs`,
+  `tl.fma`, negation and reductions. The source language rejects and accepts
+  the same operands (`tests/lean/NarrowMathOperandReject.lean`).
 - **FP fusion.** With fusion on (the Triton default), `a*b + c` emits one
   `fma`: the product is not narrowed before the addition. The definitions
   model each operation separately, which is what Triton emits with

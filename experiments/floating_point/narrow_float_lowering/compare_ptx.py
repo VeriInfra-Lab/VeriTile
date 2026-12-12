@@ -4,8 +4,8 @@ native:   out = a op b                       with a, b loaded in the narrow type
 widened:  out = (a.to(float32) op b.to(float32)).to(T)
 
 for addition, subtraction, multiplication, maximum, minimum, `<`, `<=` and `==`. Also
-report the result type Triton assigns to mixed and literal operands, and the
-unary functions it rejects on narrow inputs. Compilation needs no GPU:
+report the result type Triton assigns to mixed and literal operands, and which
+functions it accepts on narrow inputs. Compilation needs no GPU:
 
     python compare_ptx.py > report.txt
 
@@ -17,11 +17,15 @@ import triton
 import triton.language as tl
 from triton.backends.compiler import GPUTarget
 from triton.compiler import ASTSource, compile
+from triton.language.extra import libdevice
 
 TYPES = ("bf16", "fp16")
 OPS = ("add", "sub", "mul", "max", "min", "lt", "le", "eq")
 TARGETS = (90, 80, 75)
-UNARY = ("exp", "log", "sqrt", "rsqrt")
+UNARY = ("tl.exp", "tl.exp2", "tl.log", "tl.log2", "tl.sin", "tl.cos", "tl.sqrt", "tl.rsqrt",
+         "tl.sigmoid", "tl.erf", "tl.div_rn", "libdevice.exp", "libdevice.log", "libdevice.tanh",
+         "libdevice.rsqrt", "libdevice.pow", "libdevice.atan", "libdevice.erf", "libdevice.expm1",
+         "libdevice.llrint", "tl.abs", "tl.fma", "tl.max(axis=0)", "tl.sum(axis=0)")
 ADDRESSING = ("%tid", "cvta", "shl.", "mul.wide", "add.s64", "and.b32", "ld.global",
               "st.global", "mov.pred", "ld.param", "shr.", "cvt.u64", "cvt.s64", "or.b32")
 
@@ -101,14 +105,54 @@ def typing(A, H, O, N: tl.constexpr, CASE: tl.constexpr):
 def unary(A, O, N: tl.constexpr, OP: tl.constexpr):
     i = tl.arange(0, N)
     x = tl.load(A + i)
-    if OP == "exp":
+    if OP == "tl.exp":
         y = tl.exp(x)
-    elif OP == "log":
+    elif OP == "tl.exp2":
+        y = tl.exp2(x)
+    elif OP == "tl.log":
         y = tl.log(x)
-    elif OP == "sqrt":
+    elif OP == "tl.log2":
+        y = tl.log2(x)
+    elif OP == "tl.sin":
+        y = tl.sin(x)
+    elif OP == "tl.cos":
+        y = tl.cos(x)
+    elif OP == "tl.sqrt":
         y = tl.sqrt(x)
-    else:
+    elif OP == "tl.rsqrt":
         y = tl.rsqrt(x)
+    elif OP == "tl.sigmoid":
+        y = tl.sigmoid(x)
+    elif OP == "tl.erf":
+        y = tl.erf(x)
+    elif OP == "tl.div_rn":
+        y = tl.div_rn(x, x)
+    elif OP == "libdevice.exp":
+        y = libdevice.exp(x)
+    elif OP == "libdevice.log":
+        y = libdevice.log(x)
+    elif OP == "libdevice.tanh":
+        y = libdevice.tanh(x)
+    elif OP == "libdevice.rsqrt":
+        y = libdevice.rsqrt(x)
+    elif OP == "libdevice.pow":
+        y = libdevice.pow(x, x)
+    elif OP == "libdevice.atan":
+        y = libdevice.atan(x)
+    elif OP == "libdevice.erf":
+        y = libdevice.erf(x)
+    elif OP == "libdevice.expm1":
+        y = libdevice.expm1(x)
+    elif OP == "libdevice.llrint":
+        y = libdevice.llrint(x)
+    elif OP == "tl.abs":
+        y = tl.abs(x)
+    elif OP == "tl.fma":
+        y = tl.fma(x, x, x)
+    elif OP == "tl.max(axis=0)":
+        y = tl.max(x, axis=0) + tl.zeros([N], dtype=x.dtype)
+    else:
+        y = tl.sum(x, axis=0) + tl.zeros([N], dtype=x.dtype)
     tl.store(O + i, y.to(tl.float32))
 
 
@@ -174,14 +218,14 @@ def main():
                         {"A": f"*{dtype}", "H": f"*{dtype}", "O": "*fp32"}).asm["ptx"]
             print(f"{dtype} {case}: " + " | ".join(instructions(ptx)))
 
-    print("\n== unary functions on narrow inputs")
-    for dtype in TYPES:
+    print("\n== functions on narrow inputs")
+    for dtype in TYPES + ("fp32",):
         for op in UNARY:
             try:
                 build(unary, {"N": 8, "OP": op}, {"A": f"*{dtype}", "O": "*fp32"})
-                print(f"tl.{op}({dtype}): accepted")
-            except Exception as error:
-                print(f"tl.{op}({dtype}): rejected: {str(error).strip().splitlines()[-1]}")
+                print(f"{op} on {dtype}: accepted")
+            except Exception:
+                print(f"{op} on {dtype}: rejected")
 
     print(f"\nall native/widened pairs identical: {same}")
     raise SystemExit(0 if same else 1)

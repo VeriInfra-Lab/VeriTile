@@ -188,7 +188,8 @@ def expandLeanAntiquoteAs (dtype : DInfo) (e : TSyntax `tritonExpr) :
   | some out => pure out
   | none => Macro.throwError "$(...): expected a Lean antiquotation"
 
-def realMathTerm (ctx : String) (e : EOut) : MacroM (TSyntax `term) := do
+/-- An operand of a construct that widens every floating type to fp32. -/
+def widenedMathTerm (ctx : String) (e : EOut) : MacroM (TSyntax `term) := do
   match e.dtype with
   | .real => pure e.term
   | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 | .floatVar _ =>
@@ -197,6 +198,19 @@ def realMathTerm (ctx : String) (e : EOut) : MacroM (TSyntax `term) := do
   | _ =>
       ensureDType .real e.dtype ctx
       pure e.term
+
+/-- The operand of a Triton math intrinsic. Triton accepts fp32 and fp64
+operands only and rejects fp16, bf16 and the 8-bit floating types at
+compilation; the source must widen such an operand with `.to(tl.float32)`. -/
+def realMathTerm (ctx : String) (e : EOut) : MacroM (TSyntax `term) := do
+  let narrow? : Option String := match e.dtype with
+    | .fp16 => some "fp16" | .bf16 => some "bf16"
+    | .f8e4 => some "fp8e4nv" | .f8e5 => some "fp8e5" | _ => none
+  match narrow? with
+  | some name =>
+      Macro.throwError (ctx ++ ": Triton accepts fp32 or fp64 operands only, got " ++ name ++
+        "; widen the operand with .to(tl.float32)")
+  | none => widenedMathTerm ctx e
 
 /-- Numerical widening for explicitly typed floating operands. -/
 def coerceFloatOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
