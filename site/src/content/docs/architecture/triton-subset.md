@@ -65,15 +65,22 @@ The recorded instructions are in
 
 ## Premise for unsigned integers
 
-The DSL keeps unsigned values on the natural numbers with no width, so it
-cannot tell a value read from a `tl.uint32` region from an index such as
-`tl.arange`, which is int32 in Triton. Triton 3.7.1 converts an int32 operand
-beside a uint32 operand to uint32 (`i + u`, `i - u`, `tl.maximum(i, u)`,
-`tl.where(c, i, u)`), wraps unsigned arithmetic modulo 2^32, and rejects
-`i // u` and `i % u`. The DSL computes all of these on mathematical integers
-and accepts the two divisions. A theorem about a kernel that mixes a signed
-value with a value read from an unsigned region describes Triton only when the
-signed value is nonnegative and no result leaves the range 0 to 2^32 - 1.
+The DSL keeps unsigned values on the natural numbers with no width. Triton
+3.7.1 converts an int32 operand beside a uint32 operand to uint32 (`i + u`,
+`i - u`, `tl.maximum(i, u)`, `i < u`), wraps unsigned arithmetic modulo 2^32,
+and rejects `i // u` and `i % u`.
+
+- A variable assigned from a load of a region declared `tl.uint32` is recorded
+  as unsigned 32-bit. A signed integer beside such a variable in arithmetic,
+  `//`, `%`, a comparison or `tl.maximum`/`tl.minimum` is rejected, and `~u` on
+  it is `2^32 - 1 - u`.
+- The record does not follow the value through arithmetic, a pointer variable,
+  a load used inline in an expression, or the branches of `tl.where`. There the
+  DSL still computes on mathematical integers, and a theorem describes Triton
+  only when the signed value is nonnegative.
+- Unsigned arithmetic is not reduced modulo 2^32 and `u - v` floors at 0. A
+  theorem describes Triton only when no unsigned result leaves 0 to 2^32 - 1.
+
 Evidence: `experiments/floating_point/triton_source_facts/report.txt`,
 "int32 beside uint32".
 
@@ -353,7 +360,8 @@ Supported stores:
   left shift is reduced to the signed 32-bit range, the right shift is
   arithmetic) and `~x` is `-x - 1`. Triton's result is undefined for a count
   that is negative or at least 32; a theorem about such a kernel holds only
-  for counts in range. `~` on unsigned values is rejected.
+  for counts in range. `~u` on a variable read from `tl.uint32` storage is
+  `2^32 - 1 - u`.
 - An int32 value converts to bf16 or fp16 with one rounding, by `.to` or by a
   store through a narrow pointer. Integers whose width is not retained
   (unsigned values, results of integer arithmetic) are rejected there.

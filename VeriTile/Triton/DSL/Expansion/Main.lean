@@ -2051,6 +2051,11 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         return ⟨← `(Op.sub NumericDType.int $bc
           (Op.sub NumericDType.int $bc0 (Op.constInt 0) $a'.term) (Op.constInt 1)),
           a'.dtype, shape, none, none⟩
+      -- The complement of a uint32 value is `2^32 - 1 - u`.
+      if unsigned32Variable env a then
+        let (bc, shape) ← broadcastTerm SInfo.scalar a'.shape "~"
+        return ⟨← `(Op.sub NumericDType.nat $bc (Op.constNat 4294967295) $a'.term),
+          .nat, shape, none, none⟩
       expandBoolNot expandExpr env "boolean ~" a
   | `(tritonExpr| not $a:tritonExpr) => do
       expandBoolNot expandExpr env "boolean not" a
@@ -2915,6 +2920,20 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         | none => pure none
     | none =>
         pure (Inference.pointerElementDType? regionDTypes ptrElems p)
+  -- A value read by assignment from a region declared `tl.uint32` is recorded
+  -- as unsigned 32-bit in the environment.
+  let markUnsignedLoad (p : TSyntax `tritonExpr)
+      (out : TSyntax `term × TSyntax `term × Env × Bool) :
+      MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
+    match ← expandStaticPtrExpr env p with
+    | some sp =>
+        match regionTermName sp.region with
+        | some name =>
+            if Inference.regionIsUnsigned32 regionDTypes name then
+              pure (out.1, out.2.1, markUnsigned32 out.2.2.1, out.2.2.2)
+            else pure out
+        | none => pure out
+    | none => pure out
   let loadDTypeHint (dest : Ident) (p : TSyntax `tritonExpr) : MacroM (Option DInfo) := do
     let regionHint ← pointerDTypeHint p
     let pinHint : Option DInfo :=
@@ -3702,12 +3721,12 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
         (defaultDType := hint) (positionalMask := some mask)
-      emitAssign i (← preserveWideLoad p loaded)
+      markUnsignedLoad p (← emitAssign i (← preserveWideLoad p loaded))
   | `(tritonStmt| $i:ident = tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
         (defaultDType := hint) (positionalMask := some mask)
-      emitAssign i (← preserveWideLoad p loaded)
+      markUnsignedLoad p (← emitAssign i (← preserveWideLoad p loaded))
   | `(tritonStmt| $i:ident := tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let nameLit ← identAsStr i
       let hint ← loadDTypeHint i p
@@ -3719,7 +3738,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         match e'.computeTerm with
         | some ce => pure ce
         | none => `(ComputeExpr.alg $e'.term)
-      pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
+      markUnsignedLoad p (← `(Stmt.assign $dt $sh $nameLit $e'.term),
         ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
         (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: env,
         e'.computeTerm.isSome)
@@ -3734,7 +3753,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         match e'.computeTerm with
         | some ce => pure ce
         | none => `(ComputeExpr.alg $e'.term)
-      pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
+      markUnsignedLoad p (← `(Stmt.assign $dt $sh $nameLit $e'.term),
         ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
         (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: env,
         e'.computeTerm.isSome)

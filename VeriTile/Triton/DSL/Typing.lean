@@ -236,6 +236,27 @@ def lookupEnv (env : Env) (name : String) : MacroM (DInfo × SInfo) := do
   | some (_, dtype, shape, _) => pure (dtype, shape)
   | none => Macro.throwError ("unknown Triton identifier `" ++ name ++ "`")
 
+/-- The key of the fact entry placed directly in front of a variable's entry
+when the variable was read from `tl.uint32` storage. No identifier has this
+name. The fact holds for the variable's newest binding only: a later binding
+is pushed in front of the pair and is no longer preceded by the fact. -/
+def unsigned32ValueKey (name : String) : String := "tl.uint32 value: " ++ name
+
+/-- Whether the newest binding of `name` was read from `tl.uint32` storage. -/
+def envIsUnsigned32 : Env → String → Bool
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then Bool.false
+      else if entry.1 == name then fact.1 == unsigned32ValueKey name
+      else envIsUnsigned32 (entry :: rest) name
+  | _, _ => Bool.false
+
+def markUnsigned32 (env : Env) : Env :=
+  match env with
+  | entry :: rest =>
+      if entry.2.1 == .nat then (unsigned32ValueKey entry.1, .nat, .dims [], none) :: entry :: rest
+      else env
+  | [] => env
+
 def lookupComputeDType? (env : Env) (name : String) : Option DInfo :=
   match env.find? (fun entry => entry.1 == name) with
   | some (_, _, _, computeDType?) => computeDType?
