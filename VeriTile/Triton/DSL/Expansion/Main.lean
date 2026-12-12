@@ -1216,7 +1216,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           | .real =>
               explicitFloatCast .real e'
           | _ =>
-              explicitFloatCast dst e'
+              explicitFloatCast dst e' (unsigned32 := envIsUnsigned32 env name)
       | none => Macro.throwUnsupported
     else
       Macro.throwUnsupported
@@ -1311,7 +1311,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           | _, .real =>
               explicitFloatCast .real e'
           | _, _ =>
-              explicitFloatCast dst e'
+              explicitFloatCast dst e' (unsigned32 := unsigned32Variable env e)
   | none =>
   match stx with
   | `(tritonExpr| $n:num) =>
@@ -1817,7 +1817,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | .real =>
           explicitFloatCast .real e'
       | _ =>
-          explicitFloatCast dst e'
+          explicitFloatCast dst e' (unsigned32 := unsigned32Variable env e)
   | `(tritonExpr| tl.extra.cuda.libdevice.llrint($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let realTerm ← realMathTerm "tl.extra.cuda.libdevice.llrint" e'
@@ -2068,6 +2068,13 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           return ⟨← `(Op.const (-$n)), .real, SInfo.scalar, none, none⟩
       | _ => pure ()
       let a' := (← expandExpr env a).forgetStorageWidth
+      -- The negation of a uint32 value wraps: `(2^32 - u) mod 2^32`.
+      if unsigned32Variable env a then
+        let (bc, outShape) ← broadcastTerm SInfo.scalar a'.shape "unary -"
+        let (bcMod, _) ← broadcastTerm outShape SInfo.scalar "unary -"
+        return ⟨← `(Op.mod IntegralDType.nat $bcMod
+          (Op.sub NumericDType.nat $bc (Op.constNat 4294967296) $a'.term) (Op.constNat 4294967296)),
+          .nat, outShape, none, none⟩
       match a'.dtype with
       | .int =>
           let (bc, outShape) ← broadcastTerm SInfo.scalar a'.shape "unary -"

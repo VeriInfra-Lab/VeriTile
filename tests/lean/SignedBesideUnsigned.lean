@@ -68,4 +68,25 @@ example (U : RegionName) :
     (complement U).surfaceBody[1]? = some (.assign .nat [] "r"
       (.alg (.sub .nat .nil (.constNat 4294967295) (.ref .nat [] "u")))) := rfl
 
+def negateAndNarrow (U O : RegionName) : ComputeKernel := triton {
+  tl.region U = tl.uint32, O = tl.bfloat16
+  u = tl.load(U)
+  n = -u
+  tl.store(O, u)
+}
+
+/-- The negation of a uint32 value wraps modulo 2^32. -/
+example (U O : RegionName) :
+    (negateAndNarrow U O).surfaceBody[1]? = some (.assign .nat [] "n"
+      (.alg (.mod .nat .nil (.sub .nat .nil (.constNat 4294967296) (.ref .nat [] "u"))
+        (.constNat 4294967296)))) := rfl
+
+/-- A uint32 value stored through a bf16 pointer is rounded once; it is exact
+in fp64. -/
+example (U O : RegionName) :
+    (negateAndNarrow U O).surfaceBody[2]? = some (.store .bf16 []
+      (.region (Region.cast O) (.constNat 0))
+      (.alg (.castFloat .real .bf16 (.withPrecision .real .fp64 (.natToReal (.ref .nat [] "u")))))
+      .none) := rfl
+
 end VeriTile.Tests.SignedBesideUnsigned
