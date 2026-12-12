@@ -1637,6 +1637,35 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let term ← `(Op.erf $eTerm)
       let (ct, cp) ← floatingComputeArith? "erf" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
+  | `(tritonExpr| tl.floor($x:tritonExpr)) => do
+      -- Triton emits `cvt.rmi.ftz.f32.f32`: rounding toward minus infinity,
+      -- with a subnormal input flushed to zero first. With `t` the value
+      -- truncated toward zero, the floor is `t - 1` when `x < t` and `x` is
+      -- not subnormal, and `t` otherwise; `t - 1` is exact there, since
+      -- `x < t` leaves `|t|` below 2^24. The bound is 2^-126, the smallest
+      -- normal fp32 magnitude. The truncation goes through a 64-bit integer,
+      -- so a larger value has no value here.
+      let x' ← expandExpr env x
+      unless x'.dtype == .real && x'.computeDType? == some .fp32 do
+        Macro.throwError "tl.floor: Triton accepts fp32 or fp64 operands only; fp32 is modeled"
+      expandExpr env (← `(tritonExpr|
+        tl.where(($x:tritonExpr) < tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32),
+          tl.where(($x:tritonExpr) <= -1.1754943508222875e-38,
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32) - 1.0,
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32)),
+          tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32))))
+  | `(tritonExpr| tl.ceil($x:tritonExpr)) => do
+      -- Triton emits `cvt.rpi.ftz.f32.f32`: `t + 1` when `x > t` and `x` is
+      -- not subnormal, else `t`.
+      let x' ← expandExpr env x
+      unless x'.dtype == .real && x'.computeDType? == some .fp32 do
+        Macro.throwError "tl.ceil: Triton accepts fp32 or fp64 operands only; fp32 is modeled"
+      expandExpr env (← `(tritonExpr|
+        tl.where(($x:tritonExpr) > tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32),
+          tl.where(($x:tritonExpr) >= 1.1754943508222875e-38,
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32) + 1.0,
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32)),
+          tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32))))
   | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr)) => do
       -- Triton emits a maximum followed by a minimum, with the result type
       -- of that composition, and accepts floating operands only.

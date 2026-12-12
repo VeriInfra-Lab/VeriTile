@@ -253,6 +253,16 @@ def signedness(I, U, CASE: tl.constexpr):
     tl.static_print(CASE, "->", r.dtype)
 
 
+@triton.jit
+def rounding(A, O, CASE: tl.constexpr):
+    x = tl.load(A)
+    if CASE == "tl.floor":
+        r = tl.floor(x)
+    else:
+        r = tl.ceil(x)
+    tl.store(O, r)
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -410,6 +420,17 @@ def main():
         ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": f"*{a}", "B": f"*{b}", "O": "*fp32"}),
                       target=target).asm["ptx"]
         print(f"{a} % {b}: " + " ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub|testp|selp")))
+
+    print("\n== floor and ceil")
+    for dtype in ("fp32", "bf16", "fp16"):
+        for case in ("tl.floor", "tl.ceil"):
+            try:
+                ptx = compile(ASTSource(fn=rounding, constexprs={"CASE": case},
+                                        signature={"A": f"*{dtype}", "O": f"*{dtype}", "CASE": "constexpr"}),
+                              target=target).asm["ptx"]
+                print(f"{case}({dtype}): " + " ".join(named_instructions(ptx, "cvt")))
+            except Exception as error:
+                print(f"{case}({dtype}): fails ({str(error).strip().splitlines()[-1][:60]})")
 
     print("\n== int32 beside uint32")
     for case in ("i + u", "i - u", "u - u", "tl.maximum(i, u)", "tl.where(i < u, i, u)", "-u", "i // u", "i % u"):

@@ -91,3 +91,9 @@ Triton converts the signed operand to uint32: `i + u`, `i - u`,
 `tl.maximum(i, u)` and `tl.where(c, i, u)` are uint32, and `i // u`, `i % u`
 are rejected. The DSL has no unsigned width and computes these on mathematical
 integers; see the premise in `documents/TritonSubset.md`.
+
+## `tl.floor` and `tl.ceil`
+
+On fp32 they are `cvt.rmi.ftz.f32.f32` and `cvt.rpi.ftz.f32.f32`: exact
+rounding to an integer, except that a subnormal input is flushed to zero
+first. bf16 and fp16 operands are rejected.

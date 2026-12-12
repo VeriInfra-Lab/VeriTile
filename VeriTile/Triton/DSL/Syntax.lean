@@ -105,6 +105,8 @@ syntax "tl.erf(" tritonExpr ")" : tritonExpr
 syntax "tl.extra.cuda.libdevice.erf(" tritonExpr ")" : tritonExpr
 syntax "tl.abs(" tritonExpr ")" : tritonExpr
 syntax "tl.clamp(" tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.floor(" tritonExpr ")" : tritonExpr
+syntax "tl.ceil(" tritonExpr ")" : tritonExpr
 syntax "tl.logical_and(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.logical_or(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.logical_not(" tritonExpr ")" : tritonExpr

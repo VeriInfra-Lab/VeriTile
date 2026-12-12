@@ -380,6 +380,14 @@ i32 % bf16: cvt.rn.f32.s32 cvt.f32.bf16 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.r
 % -> int32
 i32 % i32: cvt.rn.f32.s32
 
+== floor and ceil
+tl.floor(fp32): cvt.rmi.ftz.f32.f32
+tl.ceil(fp32): cvt.rpi.ftz.f32.f32
+tl.floor(bf16): fails (Expected dtype ['fp32', 'fp64'] but got bf16)
+tl.ceil(bf16): fails (Expected dtype ['fp32', 'fp64'] but got bf16)
+tl.floor(fp16): fails (Expected dtype ['fp32', 'fp64'] but got fp16)
+tl.ceil(fp16): fails (Expected dtype ['fp32', 'fp64'] but got fp16)
+
 == int32 beside uint32
 i + u -> uint32
 i - u -> uint32
