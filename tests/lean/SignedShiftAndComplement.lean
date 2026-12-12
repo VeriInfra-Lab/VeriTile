@@ -1,0 +1,41 @@
+import VeriTile.Triton.DSL
+
+/-! Shifts by a literal count and `~` on int32 values. Triton 3.7.1 emits
+`shl.b32`, `shr.s32` (arithmetic) and `not.b32`. -/
+namespace VeriTile.Tests.SignedShiftAndComplement
+open VeriTile.Triton
+
+def shiftLeft (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  x = tl.load(X)
+  r = x << 1
+}
+
+/-- The product is reduced to the signed 32-bit range. -/
+example (X : RegionName) :
+    (shiftLeft X).surfaceBody[1]? = some (.assign .int [] "r"
+      (.alg (.intToSigned 32 (.mul .int .nil (.ref .int [] "x")
+        (.castNatToInt (.shiftLeft (IntegerExpr.sameShape []) (.full [] (.constNat 1)) (.constNat 1))))))) := rfl
+
+def shiftRight (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  x = tl.load(X)
+  r = x >> 1
+}
+
+example (X : RegionName) :
+    (shiftRight X).surfaceBody[1]? = some (.assign .int [] "r"
+      (.alg (.intShiftRight .nil (.ref .int [] "x") (.constNat 1)))) := rfl
+
+def complement (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  x = tl.load(X)
+  r = ~x
+}
+
+/-- The complement of a signed integer is `-x - 1`. -/
+example (X : RegionName) :
+    (complement X).surfaceBody[1]? = some (.assign .int [] "r"
+      (.alg (.sub .int .nil (.sub .int .nil (.constInt 0) (.ref .int [] "x")) (.constInt 1)))) := rfl
+
+end VeriTile.Tests.SignedShiftAndComplement

@@ -512,6 +512,9 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
   ensureAlgorithmOnly ctx b'
   if let some width := signedStorageWidth? a'.dtype then
     let widthLit : TSyntax `num := ⟨Syntax.mkNumLit (toString width)⟩
+    -- A literal shift count is a natural number, not a floating value.
+    let shift := match op with | `(Op.shiftRight) | `(Op.shiftLeft) => Bool.true | _ => Bool.false
+    let b' ← if shift then literalInIntegerContext .nat b b' else pure b'
     match op with
     | `(Op.shiftRight) =>
         ensureDType .nat b'.dtype (ctx ++ ": signed shift requires nonnegative Nat count; native count < width remains a source-domain premise")

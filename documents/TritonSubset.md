@@ -332,6 +332,9 @@ Supported stores:
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
   composition's result type, as in Triton. An integer operand is rejected; convert it first.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
+- On int32 values, `<<` and `>>` take a literal or natural count (the left
+  shift is reduced to the signed 32-bit range, the right shift is arithmetic)
+  and `~x` is `-x - 1`. A signed count and `~` on unsigned values are rejected.
 - `tl.fma` on three bf16 or three fp16 operands is one fused operation at that
   type, as in Triton. Operands of different types are converted to their
   common type first: fp32 when any operand is fp32, fp16 for bf16 beside fp16.
