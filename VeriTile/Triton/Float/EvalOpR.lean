@@ -137,6 +137,7 @@ noncomputable def evalOpR (R : RoundingModel) :
   | .log2 a, s => return Tile.uop WithBot.realLog2 (← evalOpR R a s)
   | .sigmoid a, s => return Tile.uop WithBot.realSigmoid (← evalOpR R a s)
   | .sqrt a, s => return Tile.uop WithBot.realSqrt (← evalOpR R a s)
+  | .sqrtRN a, s => return Tile.uop WithBot.realSqrt (← evalOpR R a s)
   | .rsqrt a, s => return Tile.uop WithBot.realRsqrt (← evalOpR R a s)
   | .libdeviceRsqrt a, s => return Tile.uop WithBot.realRsqrt (← evalOpR R a s)
   | .tanh a, s => return Tile.uop WithBot.realTanh (← evalOpR R a s)
@@ -443,6 +444,7 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
   | _, _, .log2 a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .sigmoid a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .sqrt a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
+  | _, _, .sqrtRN a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .rsqrt a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .libdeviceRsqrt a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .tanh a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]

@@ -132,6 +132,7 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .log2 a, s => return Tile.uop WithBot.realLog2 (← evalOp a s)
   | .sigmoid a, s => return Tile.uop WithBot.realSigmoid (← evalOp a s)
   | .sqrt a, s => return Tile.uop WithBot.realSqrt (← evalOp a s)
+  | .sqrtRN a, s => return Tile.uop WithBot.realSqrt (← evalOp a s)
   | .rsqrt a, s => return Tile.uop WithBot.realRsqrt (← evalOp a s)
   | .libdeviceRsqrt a, s => return Tile.uop WithBot.realRsqrt (← evalOp a s)
   | .tanh a, s => return Tile.uop WithBot.realTanh (← evalOp a s)

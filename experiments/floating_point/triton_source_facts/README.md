@@ -97,3 +97,8 @@ integers; see the premise in `documents/TritonSubset.md`.
 On fp32 they are `cvt.rmi.ftz.f32.f32` and `cvt.rpi.ftz.f32.f32`: exact
 rounding to an integer, except that a subnormal input is flushed to zero
 first. bf16 and fp16 operands are rejected.
+
+## Square roots
+
+`tl.sqrt` on fp32 is `sqrt.approx.ftz.f32`; `tl.sqrt_rn` is `sqrt.rn.f32` and
+accepts fp32 only.

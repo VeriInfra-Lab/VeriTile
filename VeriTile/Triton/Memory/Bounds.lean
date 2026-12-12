@@ -106,6 +106,7 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .log2 a => a.MemorySafe bounds
   | .sigmoid a => a.MemorySafe bounds
   | .sqrt a => a.MemorySafe bounds
+  | .sqrtRN a => a.MemorySafe bounds
   | .rsqrt a => a.MemorySafe bounds
   | .libdeviceRsqrt a => a.MemorySafe bounds
   | .tanh a => a.MemorySafe bounds

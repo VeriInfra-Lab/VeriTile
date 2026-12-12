@@ -52,7 +52,7 @@ jobs:
             tests.lean.FloatMinMaxPromotion tests.lean.NarrowFMA
             tests.lean.SignedShiftAndComplement tests.lean.Int32ToNarrowFloat
             tests.lean.SignedBesideUnsigned tests.lean.FloatRemainder
-            tests.lean.FloorAndCeil
+            tests.lean.FloorAndCeil tests.lean.RoundedSquareRoot
       - name: Check sources and Real/FP proofs for VectorAdd, RowWiseSum and LogExp
         run: bash scripts/check-core-examples.sh
 

@@ -263,6 +263,16 @@ def rounding(A, O, CASE: tl.constexpr):
     tl.store(O, r)
 
 
+@triton.jit
+def root(A, O, CASE: tl.constexpr):
+    x = tl.load(A)
+    if CASE == "tl.sqrt":
+        r = tl.sqrt(x)
+    else:
+        r = tl.sqrt_rn(x)
+    tl.store(O, r)
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -420,6 +430,17 @@ def main():
         ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": f"*{a}", "B": f"*{b}", "O": "*fp32"}),
                       target=target).asm["ptx"]
         print(f"{a} % {b}: " + " ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub|testp|selp")))
+
+    print("\n== square roots")
+    for dtype in ("fp32", "bf16", "fp16"):
+        for case in ("tl.sqrt", "tl.sqrt_rn"):
+            try:
+                ptx = compile(ASTSource(fn=root, constexprs={"CASE": case},
+                                        signature={"A": f"*{dtype}", "O": f"*{dtype}", "CASE": "constexpr"}),
+                              target=target).asm["ptx"]
+                print(f"{case}({dtype}): " + " ".join(named_instructions(ptx, "sqrt")))
+            except Exception as error:
+                print(f"{case}({dtype}): fails ({str(error).strip().splitlines()[-1][:60]})")
 
     print("\n== floor and ceil")
     for dtype in ("fp32", "bf16", "fp16"):

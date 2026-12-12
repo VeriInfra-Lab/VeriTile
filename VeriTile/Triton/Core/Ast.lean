@@ -198,6 +198,9 @@ inductive Op : TileDType → TileShape → Type where
   | log2      : Op .real shape → Op .real shape
   | sigmoid   : Op .real shape → Op .real shape
   | sqrt      : Op .real shape → Op .real shape
+  /-- The correctly rounded square root (`tl.sqrt_rn`). `sqrt` is Triton's
+  approximate instruction; this one is `sqrt.rn.f32`. -/
+  | sqrtRN      : Op .real shape → Op .real shape
   | rsqrt     : Op .real shape → Op .real shape
   /-- Device-library rsqrt has an independent opaque FP interpretation. -/
   | libdeviceRsqrt     : Op .real shape → Op .real shape
