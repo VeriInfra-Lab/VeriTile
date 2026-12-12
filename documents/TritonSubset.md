@@ -39,6 +39,17 @@ under these premises, which a claim about a compiled kernel must state:
   correctly rounded quotient describe `tl.div_rn`, or `/` on a backend with
   IEEE division.
 
+- **The order of a `tl.sum` is fixed by the launch layout, not by the source.**
+  For up to 32 lanes on one warp it is a butterfly tree with the widest
+  stride first: with lane `i` holding element `i`, 8 lanes give
+  `((x0+x4)+(x2+x6)) + ((x1+x5)+(x3+x7))` (read off the shuffle strides; the
+  lane assignment itself was not observed). More lanes first add within a
+  thread, and with several warps the per-warp results are combined through
+  shared memory, so the tree changes with the lane count and `num_warps`.
+  Floating-point theorems therefore take the reduction schedule as an
+  explicit parameter; a claim about a compiled kernel has to supply the
+  schedule of its layout.
+
 The recorded instructions are in
 `experiments/floating_point/triton_source_facts/report.txt`.
 

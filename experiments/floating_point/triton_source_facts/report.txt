@@ -417,120 +417,64 @@ module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.targ
 triton 3.7.1
 
 == `/`, `//` and `%` on integer operands (result type, then PTX)
-x / y -> fp32
 i32 x / y: cvt.rn.f32.s32 	%r, %r; | cvt.rn.f32.s32 	%r, %r; | div.full.f32 	%r, %r, %r;
-x / 2 -> fp32
 i32 x / 2: cvt.rn.f32.s32 	%r, %r; | div.full.f32 	%r, %r, %r;
-arange / 2 -> fp32
 i32 arange / 2: cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
-x // y -> int32
 i32 x // y: div.s32 	%r, %r, %r; | cvt.rn.f32.s32 	%r, %r;
-x % y -> int32
 i32 x % y: rem.s32 	%r, %r, %r; | cvt.rn.f32.s32 	%r, %r;
-x / y -> fp32
 u32 x / y: cvt.rn.f32.u32 	%r, %r; | cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
-x / 2 -> fp32
 u32 x / 2: cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
-arange / 2 -> fp32
 u32 arange / 2: cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
-x // y -> uint32
 u32 x // y: div.u32 	%r, %r, %r; | cvt.rn.f32.u32 	%r, %r;
-x % y -> uint32
 u32 x % y: rem.u32 	%r, %r, %r; | cvt.rn.f32.u32 	%r, %r;
-x / y -> fp32
 i64 x / y: cvt.rn.f32.s64 	%r, %r; | cvt.rn.f32.s64 	%r, %r; | div.full.f32 	%r, %r, %r;
-x / 2 -> fp32
 i64 x / 2: cvt.rn.f32.s64 	%r, %r; | div.full.f32 	%r, %r, %r;
-arange / 2 -> fp32
 i64 arange / 2: cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
-x // y -> int64
 i64 x // y: div.s64 	%r, %r, %r; | div.u32 	%r, %r, %r; | cvt.rn.f32.s64 	%r, %r;
-x % y -> int64
 i64 x % y: rem.s64 	%r, %r, %r; | rem.u32 	%r, %r, %r; | cvt.rn.f32.s64 	%r, %r;
-x / y -> fp32
 i8 x / y: cvt.rn.f32.s16 	%r, %r; | cvt.rn.f32.s16 	%r, %r; | div.full.f32 	%r, %r, %r;
-x / 2 -> fp32
 i8 x / 2: cvt.rn.f32.s16 	%r, %r; | div.full.f32 	%r, %r, %r;
-arange / 2 -> fp32
 i8 arange / 2: cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
-x // y -> int8
 i8 x // y: div.s16 	%r, %r, %r; | cvt.rn.f32.s16 	%r, %r;
-x % y -> int8
 i8 x % y: rem.s16 	%r, %r, %r; | cvt.rn.f32.s16 	%r, %r;
 
 == narrow operands: result type when the kernel compiles
-tl.maximum(x, 0.0) -> fp32
 bf16 tl.maximum(x, 0.0): compiles
-tl.maximum(0.0, x) -> fp32
 bf16 tl.maximum(0.0, x): compiles
-tl.maximum(x, 0) -> fp32
 bf16 tl.maximum(x, 0): compiles
-tl.minimum(x, 1.0) -> fp32
 bf16 tl.minimum(x, 1.0): compiles
-tl.clamp(x, 0.0, 1.0) -> fp32
 bf16 tl.clamp(x, 0.0, 1.0): compiles
-tl.maximum(x, y) -> fp32
 bf16 tl.maximum(x, y): compiles
-x + 1 -> bf16
 bf16 x + 1: compiles
-x * 0.1 -> bf16
 bf16 x * 0.1: compiles
-x + y -> bf16
 bf16 x + y: compiles
-x * y -> bf16
 bf16 x * y: compiles
--x -> bf16
 bf16 -x: compiles
-x < y -> int1
 bf16 x < y: compiles
-x > 0.5 -> int1
 bf16 x > 0.5: compiles
-tl.abs(x) -> bf16
 bf16 tl.abs(x): compiles
-x.to(tl.float16) * y.to(tl.float16) -> fp16
 bf16 x.to(tl.float16) * y.to(tl.float16): compiles
-tl.sum(x) -> bf16
 bf16 tl.sum(x): compiles
-tl.maximum(x, 0.0) -> fp32
 fp16 tl.maximum(x, 0.0): compiles
-tl.maximum(0.0, x) -> fp32
 fp16 tl.maximum(0.0, x): compiles
-tl.maximum(x, 0) -> fp16
 fp16 tl.maximum(x, 0): compiles
-tl.minimum(x, 1.0) -> fp32
 fp16 tl.minimum(x, 1.0): compiles
-tl.clamp(x, 0.0, 1.0) -> fp32
 fp16 tl.clamp(x, 0.0, 1.0): compiles
-tl.maximum(x, y) -> fp16
 fp16 tl.maximum(x, y): compiles
-x + 1 -> fp16
 fp16 x + 1: compiles
-x * 0.1 -> fp16
 fp16 x * 0.1: compiles
-x + y -> fp16
 fp16 x + y: compiles
-x * y -> fp16
 fp16 x * y: compiles
--x -> fp16
 fp16 -x: compiles
-x < y -> int1
 fp16 x < y: compiles
-x > 0.5 -> int1
 fp16 x > 0.5: compiles
-tl.abs(x) -> fp16
 fp16 tl.abs(x): compiles
-x.to(tl.float16) * y.to(tl.float16) -> fp16
 fp16 x.to(tl.float16) * y.to(tl.float16): compiles
-tl.sum(x) -> fp16
 fp16 tl.sum(x): compiles
-tl.maximum(x, 0.0) -> fp32
 fp8e5 tl.maximum(x, 0.0): compiles
-tl.maximum(0.0, x) -> fp32
 fp8e5 tl.maximum(0.0, x): compiles
 fp8e5 tl.maximum(x, 0): fails (unexpected type fp8e5 and int32)
-tl.minimum(x, 1.0) -> fp32
 fp8e5 tl.minimum(x, 1.0): compiles
-tl.clamp(x, 0.0, 1.0) -> fp32
 fp8e5 tl.clamp(x, 0.0, 1.0): compiles
 tl.maximum(x, y) -> fp8e5
 fp8e5 tl.maximum(x, y): fails (PassManager::run failed)
@@ -546,22 +490,15 @@ fp8e5 x * y: fails (PassManager::run failed)
 fp8e5 -x: fails (PassManager::run failed)
 x < y -> int1
 fp8e5 x < y: fails (PassManager::run failed)
-x > 0.5 -> int1
 fp8e5 x > 0.5: compiles
-tl.abs(x) -> fp8e5
 fp8e5 tl.abs(x): compiles
-x.to(tl.float16) * y.to(tl.float16) -> fp16
 fp8e5 x.to(tl.float16) * y.to(tl.float16): compiles
 tl.sum(x) -> fp8e5
 fp8e5 tl.sum(x): fails (PassManager::run failed)
-tl.maximum(x, 0.0) -> fp32
 fp8e4nv tl.maximum(x, 0.0): compiles
-tl.maximum(0.0, x) -> fp32
 fp8e4nv tl.maximum(0.0, x): compiles
 fp8e4nv tl.maximum(x, 0): fails (unexpected type fp8e4nv and int32)
-tl.minimum(x, 1.0) -> fp32
 fp8e4nv tl.minimum(x, 1.0): compiles
-tl.clamp(x, 0.0, 1.0) -> fp32
 fp8e4nv tl.clamp(x, 0.0, 1.0): compiles
 tl.maximum(x, y) -> fp8e4nv
 fp8e4nv tl.maximum(x, y): fails (PassManager::run failed)
@@ -577,75 +514,42 @@ fp8e4nv x * y: fails (PassManager::run failed)
 fp8e4nv -x: fails (PassManager::run failed)
 x < y -> int1
 fp8e4nv x < y: fails (PassManager::run failed)
-x > 0.5 -> int1
 fp8e4nv x > 0.5: compiles
-tl.abs(x) -> fp8e4nv
 fp8e4nv tl.abs(x): compiles
-x.to(tl.float16) * y.to(tl.float16) -> fp16
 fp8e4nv x.to(tl.float16) * y.to(tl.float16): compiles
 tl.sum(x) -> fp8e4nv
 fp8e4nv tl.sum(x): fails (PassManager::run failed)
 
 == operands of two different types (result type printed by the compiler)
-tl.maximum(x, y) -> fp32
 bf16,fp16 tl.maximum(x, y): compiles
-tl.minimum(x, y) -> fp32
 bf16,fp16 tl.minimum(x, y): compiles
-x + y -> fp16
 bf16,fp16 x + y: compiles
-tl.where(x < x, x, y) -> fp16
 bf16,fp16 tl.where(x < x, x, y): compiles
-x * 1.5 -> bf16
 bf16,fp16 x * 1.5: compiles
-tl.where(x < x, x, 1.5) -> bf16
 bf16,fp16 tl.where(x < x, x, 1.5): compiles
-tl.maximum(x, y) -> fp32
 fp16,bf16 tl.maximum(x, y): compiles
-tl.minimum(x, y) -> fp32
 fp16,bf16 tl.minimum(x, y): compiles
-x + y -> fp16
 fp16,bf16 x + y: compiles
-tl.where(x < x, x, y) -> fp16
 fp16,bf16 tl.where(x < x, x, y): compiles
-x * 1.5 -> fp16
 fp16,bf16 x * 1.5: compiles
-tl.where(x < x, x, 1.5) -> fp16
 fp16,bf16 tl.where(x < x, x, 1.5): compiles
-tl.maximum(x, y) -> fp32
 i32,fp32 tl.maximum(x, y): compiles
-tl.minimum(x, y) -> fp32
 i32,fp32 tl.minimum(x, y): compiles
-x + y -> fp32
 i32,fp32 x + y: compiles
-tl.where(x < x, x, y) -> fp32
 i32,fp32 tl.where(x < x, x, y): compiles
-x * 1.5 -> fp32
 i32,fp32 x * 1.5: compiles
-tl.where(x < x, x, 1.5) -> fp32
 i32,fp32 tl.where(x < x, x, 1.5): compiles
-tl.maximum(x, y) -> fp16
 i32,fp16 tl.maximum(x, y): compiles
-tl.minimum(x, y) -> fp16
 i32,fp16 tl.minimum(x, y): compiles
-x + y -> fp16
 i32,fp16 x + y: compiles
-tl.where(x < x, x, y) -> fp16
 i32,fp16 tl.where(x < x, x, y): compiles
-x * 1.5 -> fp32
 i32,fp16 x * 1.5: compiles
-tl.where(x < x, x, 1.5) -> fp32
 i32,fp16 tl.where(x < x, x, 1.5): compiles
-tl.maximum(x, y) -> int32
 i32,i32 tl.maximum(x, y): compiles
-tl.minimum(x, y) -> int32
 i32,i32 tl.minimum(x, y): compiles
-x + y -> int32
 i32,i32 x + y: compiles
-tl.where(x < x, x, y) -> int32
 i32,i32 tl.where(x < x, x, y): compiles
-x * 1.5 -> fp32
 i32,i32 x * 1.5: compiles
-tl.where(x < x, x, 1.5) -> fp32
 i32,i32 tl.where(x < x, x, 1.5): compiles
 
 == tl.store of a value whose type differs from the pointer's element type (PTX)
@@ -676,6 +580,20 @@ enable_fp_fusion=False (a + b) * c: add.rn.f32 mul.rn.f32
 enable_fp_fusion=False a / b + c: div.full.f32 add.rn.f32
 enable_fp_fusion=False tl.div_rn(a, b): div.rn.f32
 enable_fp_fusion=False tl.sum(a * b): mul.rn.f32 add.rn.f32 add.rn.f32
+
+== tl.sum over N fp32 lanes: warp shuffles (butterfly stride) and additions, in order
+num_warps=1 N=4: bfly(2) fadd bfly(1) fadd
+num_warps=1 N=8: bfly(4) fadd bfly(2) fadd bfly(1) fadd
+num_warps=1 N=32: bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) fadd
+num_warps=1 N=64: fadd bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) fadd
+num_warps=1 N=128: fadd fadd fadd bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) fadd
+num_warps=1 N=256: fadd fadd fadd fadd fadd fadd fadd bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) fadd
+num_warps=4 N=4: bfly(2) fadd bfly(1) fadd
+num_warps=4 N=8: bfly(4) fadd bfly(2) fadd bfly(1) fadd
+num_warps=4 N=32: bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) fadd
+num_warps=4 N=64: bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) fadd bfly(1) fadd shared-memory-load
+num_warps=4 N=128: bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) fadd bfly(2) fadd bfly(1) fadd shared-memory-load
+num_warps=4 N=256: fadd bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) fadd bfly(2) fadd bfly(1) fadd shared-memory-load
 
 == math function names
 tanh: tl=False tl.math=False libdevice=True
