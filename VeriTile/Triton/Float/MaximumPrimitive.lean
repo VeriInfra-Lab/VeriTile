@@ -60,15 +60,16 @@ theorem evalOpR_maximumFloat_real_select (R : RoundingModel) (bc : Broadcast a b
 
 
 namespace FP.Structural
-/-- The floating interpretation passes the actual dtype and precision to an
-independent maximum callback. Neither ordering nor finiteness is a premise. -/
+/-- The floating interpretation passes the actual dtype and precision to
+`floatMaximum`: the backend maximum at that type, or at bf16 and fp16 the fp32
+maximum between two casts. Neither ordering nor finiteness is a premise. -/
 theorem evalOp_maximumFloat {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (dtype : FloatDType) (bc : Broadcast a b out)
     (x : Op dtype.toTileDType a) (y : Op dtype.toTileDType b) (s : State α) :
     evalOp M p (.maximumFloat dtype bc x y) s = (do
       let vx ← evalOp M p x s
       let vy ← evalOp M p y s
-      pure (bop (fun u v => ofFloat dtype (M.binary p dtype .max
+      pure (bop (fun u v => ofFloat dtype (floatMaximum M p dtype
         (toFloat dtype u) (toFloat dtype v))) bc vx vy)) := by
   rw [evalOp_unfold]
 end FP.Structural
