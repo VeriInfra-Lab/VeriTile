@@ -1996,7 +1996,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| not $a:tritonExpr) => do
       expandBoolNot expandExpr env "boolean not" a
   | `(tritonExpr| -$a:tritonExpr) => do
-      -- Literal negation stays a constant; value negation is a sign-bit op.
+      -- Literal negation stays a constant; value negation is `0 - a` in Triton.
       match a with
       | `(tritonExpr| $n:num) =>
           return ⟨← `(Op.const (-$n)), .real, SInfo.scalar, none, none⟩

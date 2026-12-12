@@ -212,11 +212,15 @@ def main():
             build(typing, {"N": 8, "CASE": case}, {"A": f"*{dtype}", "H": f"*{other}", "O": "*fp32"})
 
     print("\n== division and negation, sm90")
-    for dtype in TYPES:
+    for dtype in TYPES + ("fp32",):
         for case in ("x / x", "-x"):
             ptx = build(typing, {"N": 8, "CASE": case},
                         {"A": f"*{dtype}", "H": f"*{dtype}", "O": "*fp32"}).asm["ptx"]
             print(f"{dtype} {case}: " + " | ".join(instructions(ptx)))
+            if case == "-x":
+                zero = [l.split(",")[-1].strip(" ;") for l in ptx.splitlines()
+                        if l.strip().startswith(("mov.b32", "mov.b16")) and ("0f" in l or "0x" in l)]
+                print(f"{dtype} {case}: left operand constant {zero}")
 
     print("\n== functions on narrow inputs")
     for dtype in TYPES + ("fp32",):

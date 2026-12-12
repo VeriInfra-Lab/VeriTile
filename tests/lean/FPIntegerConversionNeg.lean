@@ -106,19 +106,24 @@ theorem missing_cast_fails_on_empty (rest : Algebra (FP.Value .fp32))
     evalOp (fp32Backend rest) none (.floatToNat (some .fp64) .real 8 a) s = none := by
   rfl
 
-/-- A typed fp32 negative keeps the ordinary, precision-less context while
-still reaching the real sign-bit implementation. -/
+/-- A typed fp32 negative keeps the ordinary, precision-less context and
+subtracts from the fp32 positive zero, as Triton's `0 - x` does. -/
 theorem typed_neg_execution (rest : Algebra (FP.Value .fp32))
     (s : State (FP.Value .fp32)) (x : FP.Value .fp32) :
     evalOp (FP.Software.scalarFP32 rest) none
       (.negFloat .fp32 (.ref .fp32 [] "x"))
-      (s.setReg "x" .fp32 [] (fun _ => x)) = some (fun _ => x.neg) := by
-  simp [evalOp_unfold, State.setReg, ofFloat, toFloat,
+      (s.setReg "x" .fp32 [] (fun _ => x)) =
+        some (fun _ => FP.sub .ieeeValue (FP.Value.zero .fp32) x) := by
+  simp [evalOp_unfold, State.setReg, ofFloat, toFloat, floatNegate,
     FP.Software.scalarFP32, FP.Software.fp32Context]
 
--- Concrete sign-bit regressions distinguish fneg from subtraction by zero.
+-- Subtraction from positive zero differs from a sign flip at both zeros.
+example : FP.sub .ieeeValue (FP.Value.zero .fp32) (FP.Value.zero .fp32) =
+    FP.Value.zero .fp32 := by decide +kernel
+example : FP.sub .ieeeValue (FP.Value.zero .fp32) (FP.Value.zero .fp32 Bool.true) =
+    FP.Value.zero .fp32 := by decide +kernel
+-- The scalar sign operation itself still flips the sign bit only.
 example : (FP.Value.zero .fp32).neg = FP.Value.zero .fp32 Bool.true := by decide +kernel
-example : (FP.Value.zero .fp32 Bool.true).neg = FP.Value.zero .fp32 := by decide +kernel
 example : (FP.Value.ofBits .fp32 0x7fa12345).neg = FP.Value.ofBits .fp32 0xffa12345 := by decide +kernel
 example : (FP.Value.ofBits .fp32 0xffc54321).neg = FP.Value.ofBits .fp32 0x7fc54321 := by decide +kernel
 

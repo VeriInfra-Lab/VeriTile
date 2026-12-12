@@ -29,9 +29,9 @@ python compare_ptx.py > report.txt     # exits 1 if any pair differs
   `x + 0.000001` keep the type of `x`. bf16 with fp16 gives fp16. A narrow
   value with an fp32 value gives fp32. The source language assigns the same
   types.
-- **Negation.** `-x` emits `0 - x`. The negation of `+0` is therefore `+0`.
-  `FP.Structural` models negation as an exact change of sign; the two differ
-  only in the sign of a zero.
+- **Negation.** `-x` emits `0 - x` at bf16, fp16 and fp32: a subtraction
+  from the positive zero of that type. The negation of `+0` is therefore
+  `+0`. `FP.Structural.floatNegate` is defined the same way.
 - **Math intrinsics.** Triton rejects a bf16 or fp16 operand of `tl.exp`,
   `tl.exp2`, `tl.log`, `tl.log2`, `tl.sin`, `tl.cos`, `tl.sqrt`, `tl.rsqrt`,
   `tl.sigmoid`, `tl.erf`, `tl.div_rn` and of the `libdevice` functions; it
