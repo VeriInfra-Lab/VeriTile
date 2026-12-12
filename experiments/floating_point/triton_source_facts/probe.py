@@ -155,6 +155,19 @@ def reduction_steps(llir):
     return steps
 
 
+@triton.jit
+def dot(A, B, O, MODE: tl.constexpr):
+    rows = tl.arange(0, 16)
+    a = tl.load(A + rows[:, None] * 16 + rows[None, :])
+    b = tl.load(B + rows[:, None] * 16 + rows[None, :])
+    acc = tl.zeros([16, 16], dtype=tl.float32)
+    if MODE == "tl.dot(a, b)":
+        acc += tl.dot(a, b)
+    else:
+        acc += tl.dot(a, b, input_precision="ieee")
+    tl.store(O + rows[:, None] * 16 + rows[None, :], acc)
+
+
 FUSION_CASES = ("a * b + c", "c - a * b", "t = a * b; t + c", "a * b + c * c", "(a + b) * c", "a / b + c",
                 "tl.div_rn(a, b)", "tl.sum(a * b)")
 
@@ -251,6 +264,16 @@ def main():
                           signature={"A": "*fp32", "O": "*fp32", "N": "constexpr"}),
                 target=target, options=options).asm["llir"]
             print(f"num_warps={warps} N={lanes}: " + " ".join(reduction_steps(llir)))
+
+    print("\n== tl.dot on fp32 operands followed by `acc +=` (TTIR)")
+    for mode in ("tl.dot(a, b)", 'tl.dot(a, b, input_precision="ieee")'):
+        ttir = compile(
+            ASTSource(fn=dot, constexprs={"MODE": mode},
+                      signature={"A": "*fp32", "B": "*fp32", "O": "*fp32", "MODE": "constexpr"}),
+            target=target).asm["ttir"]
+        kept = [re.sub(r"%\w+", "%r", re.sub(r" loc\(.*", "", line.strip()))
+                for line in ttir.splitlines() if "tt.dot" in line or "arith.addf" in line]
+        print(f"{mode}: " + " | ".join(kept))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

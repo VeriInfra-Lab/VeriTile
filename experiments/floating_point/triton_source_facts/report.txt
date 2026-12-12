@@ -595,6 +595,10 @@ num_warps=4 N=64: bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) f
 num_warps=4 N=128: bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) fadd bfly(2) fadd bfly(1) fadd shared-memory-load
 num_warps=4 N=256: fadd bfly(16) fadd bfly(8) fadd bfly(4) fadd bfly(2) fadd bfly(1) fadd bfly(2) fadd bfly(1) fadd shared-memory-load
 
+== tl.dot on fp32 operands followed by `acc +=` (TTIR)
+tl.dot(a, b): %r = tt.dot %r, %r, %r, inputPrecision = tf32 : tensor<16x16xf32> * tensor<16x16xf32> -> tensor<16x16xf32>
+tl.dot(a, b, input_precision="ieee"): %r = tt.dot %r, %r, %r : tensor<16x16xf32> * tensor<16x16xf32> -> tensor<16x16xf32>
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

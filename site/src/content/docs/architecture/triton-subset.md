@@ -52,6 +52,13 @@ under these premises, which a claim about a compiled kernel must state:
   explicit parameter; a claim about a compiled kernel has to supply the
   schedule of its layout.
 
+- **`tl.dot` on fp32 operands defaults to TF32 input precision**
+  (`inputPrecision = tf32` in the IR); `input_precision="ieee"` selects fp32
+  inputs. `acc += tl.dot(a, b)` becomes a dot with `acc` as its accumulator
+  operand, with no separate addition. The DSL keeps the written options on
+  the dot node and leaves its arithmetic to the model's `dot`, so a model of a
+  default fp32 dot has to describe the TF32 form.
+
 The recorded instructions are in
 `experiments/floating_point/triton_source_facts/report.txt`.
 
