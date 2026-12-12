@@ -130,6 +130,9 @@ Supported channels:
 ### Arithmetic, Comparisons, and Broadcasting
 
 - Arithmetic: `+`, `-`, `*`, `/` on numeric values.
+- `/` is true division, as in Triton: on two integer operands (or an integer
+  operand and an integer literal) both are converted to fp32 and the quotient
+  is an fp32 value.
   Mixed-channel arithmetic is rejected by the DSL.
 - Integer floor division and remainder: `//` and `%` on `.nat` / `.int`.
 - `tl.cdiv(x, y)` on `.nat`, lowered as `(x + y - 1) / y` with the current
@@ -187,13 +190,11 @@ Supported channels:
 - `tl.log`
 - `tl.sigmoid`
 - `tl.sqrt`
-- `tl.tanh`
+- `libdevice.tanh`
 - `tl.sin`, `tl.math.sin`
 - `tl.cos`
-- `tl.tan`
-- `tl.atan`
-- `tl.cosh`
-- `tl.sinh`
+- `libdevice.tan`, `libdevice.atan`, `libdevice.cosh`, `libdevice.sinh`
+  (the `tl.` spellings do not exist in Triton and are rejected)
 - `tl.erf`
 - `tl.extra.cuda.libdevice.erf`
 - `tl.log2` (Real semantics: `tl.log(x) / log(2)`)
@@ -506,7 +507,7 @@ current semantic contract.
 | Boolean ops | Supported | `tl.logical_and`, `tl.logical_or`, `tl.logical_not`, plus `&`, `|`, `~` mask spellings |
 | Nat bitwise ops | Limited | `&`, `|`, `^`, `<<`, `>>` on `.nat`; no `.nat ~` and no signed fixed-width bitwise semantics yet |
 | Pointwise select | Supported | `tl.where(cond, a, b)` with scalar lifting and matching non-scalar shapes |
-| Unary math | Supported | `tl.exp`, `tl.exp2`, `tl.log`, `tl.log2`, `tl.sigmoid`, `tl.sqrt`, `tl.tanh`, `tl.sin`, `tl.cos`, `tl.tan`, `tl.atan`, `tl.cosh`, `tl.sinh`, `tl.erf`, `tl.extra.cuda.libdevice.erf`; floating dtype tags project to `.real` for algorithm proofs |
+| Unary math | Supported | `tl.exp`, `tl.exp2`, `tl.log`, `tl.log2`, `tl.sigmoid`, `tl.sqrt`, `libdevice.tanh`, `tl.sin`, `tl.cos`, `libdevice.tan`, `libdevice.atan`, `libdevice.cosh`, `libdevice.sinh`, `tl.erf`, `tl.extra.cuda.libdevice.erf`; floating dtype tags project to `.real` for algorithm proofs |
 | Reductions | Supported | `tl.sum`, `tl.max` with optional `axis=` (or positional axis) and `keep_dims` over `.real` or floating-tagged tiles; floating tags project to `.real`; `tl.max(..., return_indices=True)` returns a value/index tuple via multi-assign |
 | Directed scans | Limited | `tl.cumsum`, `tl.cumprod`, `tl.associative_scan(x, sum/prod/max/min, axis=N)` with optional `reverse=True/False` (prefix/suffix fold) over `.real` or floating-tagged tiles; no arbitrary combine functions |
 | Index/order ops | Limited | `tl.argmax`, `tl.argmin`, `tl.sort` over `.real` or floating-tagged tiles with static `axis=N`; arg ties return the smallest axis index, sort is ascending |

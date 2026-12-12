@@ -114,7 +114,7 @@ def fa1ScoreLoopBodySoftcap (kReg vReg : RegionName)
   , Stmt.assign .real [M, Bk] "scores"
       (Op.mul .real Broadcast.scalarL
         (Op.const softcap)
-        (Op.tanh
+        (Op.libdeviceTanh
           (Op.div .real Broadcast.scalarR
             (Op.ref .real [M, Bk] "raw")
             (Op.const softcap))))
@@ -383,7 +383,7 @@ def fa1ScoreLoopBodyAlibiSlidingSoftcap (kReg vReg : RegionName)
   , Stmt.assign .real [M, Bk] "capped"
       (Op.mul .real Broadcast.scalarL
         (Op.const softcap)
-        (Op.tanh
+        (Op.libdeviceTanh
           (Op.div .real Broadcast.scalarR
             (Op.ref .real [M, Bk] "biased")
             (Op.const softcap))))
@@ -472,7 +472,7 @@ def fa1ScoreLoopScoreSoftcap
   , Stmt.assign .real [M, Bk] "scores"
       (Op.mul .real Broadcast.scalarL
         (Op.const softcap)
-        (Op.tanh
+        (Op.libdeviceTanh
           (Op.div .real Broadcast.scalarR
             (Op.ref .real [M, Bk] "raw")
             (Op.const softcap))))
@@ -567,7 +567,7 @@ def fa1ScoreLoopScoreAlibiSlidingSoftcap
   , Stmt.assign .real [M, Bk] "capped"
       (Op.mul .real Broadcast.scalarL
         (Op.const softcap)
-        (Op.tanh
+        (Op.libdeviceTanh
           (Op.div .real Broadcast.scalarR
             (Op.ref .real [M, Bk] "biased")
             (Op.const softcap))))
@@ -1084,12 +1084,12 @@ theorem fa1_score_loop_scoreSoftcap_correct
         evalOp
           (Op.mul .real Broadcast.scalarL
             (Op.const softcap)
-            (Op.tanh
+            (Op.libdeviceTanh
               (Op.div .real Broadcast.scalarR
                 (Op.ref .real [M, Bk] "raw")
                 (Op.const softcap)))) sRaw = some scores := by
       unfold scores
-      simp only [evalOp_mul, evalOp_const, evalOp_tanh, evalOp_div,
+      simp only [evalOp_mul, evalOp_const, evalOp_libdeviceTanh, evalOp_div,
         evalOp_ref_setReg_same, Option.bind_some, sRaw]
       simpa [raw] using
         congrArg some (softcapScoreBlock_numeric_tile_eq softcap Q K scale k hk)
@@ -1109,7 +1109,7 @@ theorem fa1_score_loop_scoreSoftcap_correct
           (Stmt.assign .real [M, Bk] "scores"
             (Op.mul .real Broadcast.scalarL
               (Op.const softcap)
-              (Op.tanh
+              (Op.libdeviceTanh
                 (Op.div .real Broadcast.scalarR
                   (Op.ref .real [M, Bk] "raw")
                   (Op.const softcap))))) sRaw = some sScore := by
@@ -1121,7 +1121,7 @@ theorem fa1_score_loop_scoreSoftcap_correct
               [ Stmt.assign .real [M, Bk] "scores"
                   (Op.mul .real Broadcast.scalarL
                     (Op.const softcap)
-                    (Op.tanh
+                    (Op.libdeviceTanh
                       (Op.div .real Broadcast.scalarR
                         (Op.ref .real [M, Bk] "raw")
                         (Op.const softcap))))
@@ -1757,7 +1757,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
         evalOp
           (Op.mul .real Broadcast.scalarL
             (Op.const softcap)
-            (Op.tanh
+            (Op.libdeviceTanh
               (Op.div .real Broadcast.scalarR
                 (Op.ref .real [M, Bk] "biased")
                 (Op.const softcap)))) sBiased = some capped := by
@@ -1843,7 +1843,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
           (Stmt.assign .real [M, Bk] "capped"
             (Op.mul .real Broadcast.scalarL
               (Op.const softcap)
-              (Op.tanh
+              (Op.libdeviceTanh
                 (Op.div .real Broadcast.scalarR
                   (Op.ref .real [M, Bk] "biased")
                   (Op.const softcap))))) sBiased =
@@ -1898,7 +1898,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .real [M, Bk] "capped"
                   (Op.mul .real Broadcast.scalarL
                     (Op.const softcap)
-                    (Op.tanh
+                    (Op.libdeviceTanh
                       (Op.div .real Broadcast.scalarR
                         (Op.ref .real [M, Bk] "biased")
                         (Op.const softcap))))
@@ -1932,7 +1932,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .real [M, Bk] "capped"
                   (Op.mul .real Broadcast.scalarL
                     (Op.const softcap)
-                    (Op.tanh
+                    (Op.libdeviceTanh
                       (Op.div .real Broadcast.scalarR
                         (Op.ref .real [M, Bk] "biased")
                         (Op.const softcap))))
@@ -1958,7 +1958,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .real [M, Bk] "capped"
                   (Op.mul .real Broadcast.scalarL
                     (Op.const softcap)
-                    (Op.tanh
+                    (Op.libdeviceTanh
                       (Op.div .real Broadcast.scalarR
                         (Op.ref .real [M, Bk] "biased")
                         (Op.const softcap))))
@@ -1976,7 +1976,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               [ Stmt.assign .real [M, Bk] "capped"
                   (Op.mul .real Broadcast.scalarL
                     (Op.const softcap)
-                    (Op.tanh
+                    (Op.libdeviceTanh
                       (Op.div .real Broadcast.scalarR
                         (Op.ref .real [M, Bk] "biased")
                         (Op.const softcap))))

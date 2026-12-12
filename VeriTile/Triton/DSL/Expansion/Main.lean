@@ -34,8 +34,8 @@ Conventions:
 
 Currently supported expressions: `tl.program_id(_)`, `tl.arange(_)` /
 `tl.arange(start, end)`, `tl.exp(_)`, `tl.exp2(_)`, `tl.log(_)`, `tl.log2(_)`,
-`tl.sigmoid(_)`, `tl.sqrt(_)`, `tl.math.rsqrt(_)`/`tl.rsqrt(_)`, `tl.tanh(_)`, `tl.sin(_)`, `tl.cos(_)`,
-`tl.tan(_)`, `tl.atan(_)`, `tl.cosh(_)`, `tl.sinh(_)`, `tl.erf(_)`,
+`tl.sigmoid(_)`, `tl.sqrt(_)`, `tl.math.rsqrt(_)`/`tl.rsqrt(_)`, `libdevice.tanh(_)`, `tl.sin(_)`, `tl.cos(_)`,
+`libdevice.tan(_)`, `libdevice.atan(_)`, `libdevice.cosh(_)`, `libdevice.sinh(_)`, `tl.erf(_)`,
 `tl.extra.cuda.libdevice.erf(_)`, `tl.max(_)`, `tl.sum(_)`, `tl.load(ptrExpr)`,
 binary `+ - * /`, parens, identifiers, numerals, antiquotation (`$(t)` for
 Lean values in typed contexts / `RegionName` in pointer context).
@@ -1527,14 +1527,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let term ← `(Op.libdeviceRsqrt $eTerm)
       let (ct, cp) ← floatingComputeArith? "libdevice.rsqrt" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.tanh($e:tritonExpr)) => do
-      let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.tanh" e'
-      let term ← `(Op.tanh $eTerm)
-      let (ct, cp) ← floatingComputeArith? "tanh" term e' e'
-      pure ⟨term, .real, e'.shape, ct, cp⟩
-  -- The corpus alias triton_tanh denotes libdevice.tanh. Keep its backend
-  -- separate from tl.tanh, including the propagated compute precision.
+  | `(tritonExpr| tl.tanh($_e:tritonExpr)) =>
+      Macro.throwError "tl.tanh does not exist in Triton; use libdevice.tanh"
+  -- The corpus alias triton_tanh denotes libdevice.tanh.
   | `(tritonExpr| triton_tanh($e:tritonExpr))
   | `(tritonExpr| libdevice.tanh($e:tritonExpr))
   | `(tritonExpr| tl.extra.cuda.libdevice.tanh($e:tritonExpr)) => do
@@ -1567,27 +1562,39 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let term ← `(Op.cos $eTerm)
       let (ct, cp) ← floatingComputeArith? "cos" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.tan($e:tritonExpr)) => do
+  | `(tritonExpr| tl.tan($_e:tritonExpr)) =>
+      Macro.throwError "tl.tan does not exist in Triton; use libdevice.tan"
+  | `(tritonExpr| libdevice.tan($e:tritonExpr))
+  | `(tritonExpr| tl.extra.cuda.libdevice.tan($e:tritonExpr)) => do
       let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.tan" e'
+      let eTerm ← realMathTerm "libdevice.tan" e'
       let term ← `(Op.tan $eTerm)
       let (ct, cp) ← floatingComputeArith? "tan" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.atan($e:tritonExpr)) => do
+  | `(tritonExpr| tl.atan($_e:tritonExpr)) =>
+      Macro.throwError "tl.atan does not exist in Triton; use libdevice.atan"
+  | `(tritonExpr| libdevice.atan($e:tritonExpr))
+  | `(tritonExpr| tl.extra.cuda.libdevice.atan($e:tritonExpr)) => do
       let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.atan" e'
+      let eTerm ← realMathTerm "libdevice.atan" e'
       let term ← `(Op.atan $eTerm)
       let (ct, cp) ← floatingComputeArith? "atan" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.cosh($e:tritonExpr)) => do
+  | `(tritonExpr| tl.cosh($_e:tritonExpr)) =>
+      Macro.throwError "tl.cosh does not exist in Triton; use libdevice.cosh"
+  | `(tritonExpr| libdevice.cosh($e:tritonExpr))
+  | `(tritonExpr| tl.extra.cuda.libdevice.cosh($e:tritonExpr)) => do
       let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.cosh" e'
+      let eTerm ← realMathTerm "libdevice.cosh" e'
       let term ← `(Op.cosh $eTerm)
       let (ct, cp) ← floatingComputeArith? "cosh" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.sinh($e:tritonExpr)) => do
+  | `(tritonExpr| tl.sinh($_e:tritonExpr)) =>
+      Macro.throwError "tl.sinh does not exist in Triton; use libdevice.sinh"
+  | `(tritonExpr| libdevice.sinh($e:tritonExpr))
+  | `(tritonExpr| tl.extra.cuda.libdevice.sinh($e:tritonExpr)) => do
       let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.sinh" e'
+      let eTerm ← realMathTerm "libdevice.sinh" e'
       let term ← `(Op.sinh $eTerm)
       let (ct, cp) ← floatingComputeArith? "sinh" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
@@ -2086,7 +2093,24 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | some out => pure out
       | none => expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b
   | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => do
-      expandArith expandExpr env "arithmetic" (← `(Op.div)) a b
+      -- Triton's `/` is true division: two integer operands are both
+      -- converted to fp32 and the quotient has type fp32.
+      let a' ← expandExpr env a
+      let b' ← expandExpr env b
+      let integral (d : DInfo) : Bool := d == .nat || d == .int || d == .int8 || d == .int32
+      let literal (e : TSyntax `tritonExpr) : Bool := match e with
+        | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => Bool.true
+        | _ => Bool.false
+      -- An integer literal beside an integer operand is an integer too; two
+      -- literals are a Python constant and are left to the constant passes.
+      let integerA := integral a'.dtype || literal a
+      let integerB := integral b'.dtype || literal b
+      if integerA && integerB && !(literal a && literal b) then
+        expandArith expandExpr env "arithmetic" (← `(Op.div))
+          (← `(tritonExpr| ($a:tritonExpr).to(tl.float32)))
+          (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
+      else
+        expandArith expandExpr env "arithmetic" (← `(Op.div)) a b
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
       expandIntegralArith expandExpr env "runtime integer division" (← `(Op.tritonDiv)) a b
   | `(tritonExpr| _div_up($a:tritonExpr, $b:tritonExpr)) => do

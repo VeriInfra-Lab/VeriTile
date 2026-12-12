@@ -177,7 +177,7 @@ def unarySources (x : RegionName) : ComputeKernel := triton {
   s = tl.sin(a)
   e = tl.exp2(a)
   l = tl.log2(a)
-  t = tl.tanh(a)
+  t = libdevice.tanh(a)
 }
 private def fp32Assigned : ComputeStmt → Bool
   | .assign _ _ _ (.compute (.alg .fp32 _)) => Bool.true

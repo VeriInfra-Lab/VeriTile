@@ -472,6 +472,12 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       some (Tile.uop WithBot.realTanh vx)) := by
   simp [evalOp]
 
+@[simp] theorem evalOp_libdeviceTanh (x : Op .real shape) (s : BlockState) :
+    evalOp (.libdeviceTanh x) s = (do
+      let vx ← evalOp x s
+      some (Tile.uop WithBot.realTanh vx)) := by
+  simp [evalOp]
+
 @[simp] theorem evalOp_natToReal (x : Op .nat shape) (s : BlockState) :
     evalOp (.natToReal x) s = (do
       let vx ← evalOp x s

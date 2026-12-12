@@ -93,6 +93,14 @@ syntax "tl.tan(" tritonExpr ")" : tritonExpr
 syntax "tl.atan(" tritonExpr ")" : tritonExpr
 syntax "tl.cosh(" tritonExpr ")" : tritonExpr
 syntax "tl.sinh(" tritonExpr ")" : tritonExpr
+syntax "libdevice.tan(" tritonExpr ")" : tritonExpr
+syntax "tl.extra.cuda.libdevice.tan(" tritonExpr ")" : tritonExpr
+syntax "libdevice.atan(" tritonExpr ")" : tritonExpr
+syntax "tl.extra.cuda.libdevice.atan(" tritonExpr ")" : tritonExpr
+syntax "libdevice.cosh(" tritonExpr ")" : tritonExpr
+syntax "tl.extra.cuda.libdevice.cosh(" tritonExpr ")" : tritonExpr
+syntax "libdevice.sinh(" tritonExpr ")" : tritonExpr
+syntax "tl.extra.cuda.libdevice.sinh(" tritonExpr ")" : tritonExpr
 syntax "tl.erf(" tritonExpr ")" : tritonExpr
 syntax "tl.extra.cuda.libdevice.erf(" tritonExpr ")" : tritonExpr
 syntax "tl.abs(" tritonExpr ")" : tritonExpr

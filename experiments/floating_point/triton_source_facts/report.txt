@@ -1,0 +1,57 @@
+triton 3.7.1
+
+== `/`, `//` and `%` on integer operands (result type, then PTX)
+x / y -> fp32
+i32 x / y: cvt.rn.f32.s32 	%r, %r; | cvt.rn.f32.s32 	%r, %r; | div.full.f32 	%r, %r, %r;
+x / 2 -> fp32
+i32 x / 2: cvt.rn.f32.s32 	%r, %r; | div.full.f32 	%r, %r, %r;
+arange / 2 -> fp32
+i32 arange / 2: cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
+x // y -> int32
+i32 x // y: div.s32 	%r, %r, %r; | cvt.rn.f32.s32 	%r, %r;
+x % y -> int32
+i32 x % y: rem.s32 	%r, %r, %r; | cvt.rn.f32.s32 	%r, %r;
+x / y -> fp32
+u32 x / y: cvt.rn.f32.u32 	%r, %r; | cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
+x / 2 -> fp32
+u32 x / 2: cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
+arange / 2 -> fp32
+u32 arange / 2: cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
+x // y -> uint32
+u32 x // y: div.u32 	%r, %r, %r; | cvt.rn.f32.u32 	%r, %r;
+x % y -> uint32
+u32 x % y: rem.u32 	%r, %r, %r; | cvt.rn.f32.u32 	%r, %r;
+x / y -> fp32
+i64 x / y: cvt.rn.f32.s64 	%r, %r; | cvt.rn.f32.s64 	%r, %r; | div.full.f32 	%r, %r, %r;
+x / 2 -> fp32
+i64 x / 2: cvt.rn.f32.s64 	%r, %r; | div.full.f32 	%r, %r, %r;
+arange / 2 -> fp32
+i64 arange / 2: cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
+x // y -> int64
+i64 x // y: div.s64 	%r, %r, %r; | div.u32 	%r, %r, %r; | cvt.rn.f32.s64 	%r, %r;
+x % y -> int64
+i64 x % y: rem.s64 	%r, %r, %r; | rem.u32 	%r, %r, %r; | cvt.rn.f32.s64 	%r, %r;
+x / y -> fp32
+i8 x / y: cvt.rn.f32.s16 	%r, %r; | cvt.rn.f32.s16 	%r, %r; | div.full.f32 	%r, %r, %r;
+x / 2 -> fp32
+i8 x / 2: cvt.rn.f32.s16 	%r, %r; | div.full.f32 	%r, %r, %r;
+arange / 2 -> fp32
+i8 arange / 2: cvt.rn.f32.u32 	%r, %r; | div.full.f32 	%r, %r, %r;
+x // y -> int8
+i8 x // y: div.s16 	%r, %r, %r; | cvt.rn.f32.s16 	%r, %r;
+x % y -> int8
+i8 x % y: rem.s16 	%r, %r, %r; | cvt.rn.f32.s16 	%r, %r;
+
+== math function names
+tanh: tl=False tl.math=False libdevice=True
+tan: tl=False tl.math=False libdevice=True
+atan: tl=False tl.math=False libdevice=True
+cosh: tl=False tl.math=False libdevice=True
+sinh: tl=False tl.math=False libdevice=True
+exp: tl=True tl.math=True libdevice=True
+log: tl=True tl.math=True libdevice=True
+sqrt: tl=True tl.math=True libdevice=True
+rsqrt: tl=True tl.math=True libdevice=True
+sin: tl=True tl.math=True libdevice=True
+cos: tl=True tl.math=True libdevice=True
+erf: tl=True tl.math=True libdevice=True
