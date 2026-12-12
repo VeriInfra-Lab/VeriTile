@@ -31,4 +31,27 @@ example (X : RegionName) :
     (intTimesFloat X).surfaceBody[2]? = some (.assign .real [4] "r"
       (.compute (.alg .fp32 (.mul .real .scalarR (.intToReal (.ref .int [4] "x")) (.const 1.5))))) := rfl
 
+def intScalarTimesFloat (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  x = tl.load(X)
+  r = x * 1.5
+}
+
+/-- A loaded integer scalar is a tensor too: the product is fp32. -/
+example (X : RegionName) :
+    (intScalarTimesFloat X).surfaceBody[1]? = some (.assign .real [] "r"
+      (.compute (.alg .fp32 (.mul .real .nil (.intToReal (.ref .int [] "x")) (.const 1.5))))) := rfl
+
+def whereTwoLiterals (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  x = tl.load(X)
+  r = tl.where(x > 0, 1.0, 0.0)
+}
+
+/-- `tl.where` on two Python floats builds an fp32 tensor. -/
+example (X : RegionName) :
+    (whereTwoLiterals X).surfaceBody[1]? = some (.assign .fp32 [] "r"
+      (.alg (.where (.gt .real .nil (.ref .real [] "x") (.const 0))
+        (.constFloat .fp32 1.0) (.constFloat .fp32 0.0)))) := rfl
+
 end VeriTile.Tests.MixedOperandTypes

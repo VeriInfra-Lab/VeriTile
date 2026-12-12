@@ -799,6 +799,18 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
   -- A literal branch takes the other branch's dtype, exactly as a literal
   -- operand of arithmetic does. Without this `tl.where(c, -inf, x)` on a
   -- bfloat16 `x` would widen `x` and return an untyped tensor.
+  -- Two Python literals: Triton builds an fp32 tensor when either is a float.
+  let untypedLiteral (e : EOut) : Bool :=
+    e.computeDType?.isNone && e.dtype == .real &&
+      (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false)
+  let rec floatLiteralSyntax : TSyntax `tritonExpr → Bool
+    | `(tritonExpr| ($inner:tritonExpr)) => floatLiteralSyntax inner
+    | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
+    | _ => Bool.false
+  let (a', b') ← if untypedLiteral a' && untypedLiteral b' &&
+        (floatLiteralSyntax a || floatLiteralSyntax b) then do
+      pure (← scalarLiteralAt .fp32 a', ← scalarLiteralAt .fp32 b')
+    else pure (a', b')
   let (a', b') ← if floating a'.dtype && floating b'.dtype then do
     let aa ← scalarLiteralAt b'.dtype a'
     let bb ← scalarLiteralAt a'.dtype b'

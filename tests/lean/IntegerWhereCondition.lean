@@ -16,12 +16,13 @@ def initial : BlockState where
   undef := fun _ _ => 0
 
 /-- Integer conditions use nonzero truthiness: negative and even positive
-values are true, rather than testing a truncated low bit. -/
+values are true, rather than testing a truncated low bit. Two Python float
+branches build an fp32 tensor, as in Triton. -/
 theorem evaluates (value : Int) :
     ∃ v, exec (choose value).toAlgKernel initial=some v ∧
-      v.regs .real [] "result"=some (Tile.scalar (some (if value≠0 then (7 : ℝ) else -3))) := by
+      v.regs .fp32 [] "result"=some (Tile.scalar (FloatDType.fp32.ofReal (if value≠0 then (7 : ℝ) else -3))) := by
   refine ⟨?_,?_,?_⟩
-  · exact initial.setReg "result" .real [] (Tile.scalar (some (if value≠0 then (7 : ℝ) else -3)))
+  · exact initial.setReg "result" .fp32 [] (Tile.scalar (FloatDType.fp32.ofReal (if value≠0 then (7 : ℝ) else -3)))
   · by_cases h : value=0
     all_goals simp only [choose,ComputeKernel.toAlgKernel,ComputeKernel.toAlgorithm?,
       ComputeStmt.listToAlgorithm?,ComputeStmt.toAlgorithm?,ComputeExpr.toAlgorithm?,
@@ -44,9 +45,9 @@ def initialNatNat : BlockState where
 /-- Natural-number conditions likewise test nonzero. -/
 theorem evaluatesNat (value : Nat) :
     ∃ v, exec (chooseNat value).toAlgKernel initialNat=some v ∧
-      v.regs .real [] "result"=some (Tile.scalar (some (if value≠0 then (7 : ℝ) else -3))) := by
+      v.regs .fp32 [] "result"=some (Tile.scalar (FloatDType.fp32.ofReal (if value≠0 then (7 : ℝ) else -3))) := by
   refine ⟨?_,?_,?_⟩
-  · exact initialNat.setReg "result" .real [] (Tile.scalar (some (if value≠0 then (7 : ℝ) else -3)))
+  · exact initialNat.setReg "result" .fp32 [] (Tile.scalar (FloatDType.fp32.ofReal (if value≠0 then (7 : ℝ) else -3)))
   · by_cases h : value=0
     all_goals simp only [chooseNat,ComputeKernel.toAlgKernel,ComputeKernel.toAlgorithm?,
       ComputeStmt.listToAlgorithm?,ComputeStmt.toAlgorithm?,ComputeExpr.toAlgorithm?,

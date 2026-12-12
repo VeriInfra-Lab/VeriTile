@@ -290,6 +290,11 @@ Supported stores:
   rejects (write `tl.where(mask, 1.0, 0.0)`). A pointer with no declared
   element type takes the value's dtype.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
+- An integer tensor (any non-scalar integer value, or a signed integer
+  register) combined with a Python float is converted to fp32 and the result
+  is fp32. `tl.where` on two Python literals of which one is a float builds an
+  fp32 tensor. Two integer literals keep the exact reading; Triton's result is
+  int32 there, with the same values.
 - `tl.store(ptr, value, dtype=...)`, where `dtype` must match the stored dtype.
 - `tl.store(bp, value, boundary_check=([axes...] : List Nat))`
 

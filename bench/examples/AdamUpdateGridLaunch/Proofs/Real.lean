@@ -118,18 +118,18 @@ theorem update_fn_kernel_p_correct
         ← WithBot.coe_zero, ← WithBot.coe_one, WithBot.coe_lt_coe, WithBot.coe_eq_coe]
       by_cases hz : (m - g) * beta1 + g = 0
       · have hd : beta1 * m + (1 - beta1) * g = 0 := heq ▸ hz
-        simp [hz, hd, WithBot.some_eq_coe, WithBot.unbotD_coe]
+        simp [hz, hd, WithBot.some_eq_coe, WithBot.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
         try simp only [← WithBot.coe_mul, ← WithBot.coe_add, WithBot.unbotD_coe]
         ring
       · by_cases hp : 0 < (m - g) * beta1 + g
         · have hd : 0 < beta1 * m + (1 - beta1) * g := heq ▸ hp
-          simp [hz, hp, Real.sign_of_pos hd, WithBot.some_eq_coe, WithBot.unbotD_coe]
+          simp [hz, hp, Real.sign_of_pos hd, WithBot.some_eq_coe, WithBot.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
           try simp only [← WithBot.coe_mul, ← WithBot.coe_add, WithBot.unbotD_coe]
           ring
         · have negative : (m - g) * beta1 + g < 0 :=
             lt_of_le_of_ne (not_lt.mp hp) hz
           have hd : beta1 * m + (1 - beta1) * g < 0 := heq ▸ negative
-          simp [hz, hp, Real.sign_of_neg hd, WithBot.some_eq_coe, WithBot.unbotD_coe]
+          simp [hz, hp, Real.sign_of_neg hd, WithBot.some_eq_coe, WithBot.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
           try simp only [← WithBot.coe_mul, ← WithBot.coe_add, WithBot.unbotD_coe]
           ring
     · simp [hi]

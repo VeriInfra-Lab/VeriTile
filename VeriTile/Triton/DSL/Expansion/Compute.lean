@@ -121,16 +121,20 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   -- An integer tensor beside a Python float: Triton converts the tensor to
-  -- fp32 and the result is fp32. Only a non-scalar operand is certainly a
-  -- tensor here; a scalar integer may be a Python constant, whose product
-  -- with a float is a Python float, and keeps the exact reading.
+  -- fp32 and the result is fp32. A scalar natural may be a Python constant,
+  -- whose product with a float is a Python float, and keeps the exact reading.
   let rec floatLiteral : TSyntax `tritonExpr → Bool
     | `(tritonExpr| ($inner:tritonExpr)) => floatLiteral inner
     | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
     | _ => Bool.false
+  -- A scalar register of a signed integer type is a loaded or computed
+  -- tensor as well; loop indices and launch constants are naturals.
+  let signedRegister (e : EOut) : Bool :=
+    (e.dtype == .int || e.dtype == .int8 || e.dtype == .int32) &&
+      (match e.term with | `(Op.ref $_ $_ $_) => Bool.true | _ => Bool.false)
   let integerTensor (e : EOut) : Bool :=
-    (e.dtype == .nat || e.dtype == .int || e.dtype == .int8 || e.dtype == .int32) &&
-      !e.shape.eq SInfo.scalar
+    ((e.dtype == .nat || e.dtype == .int || e.dtype == .int8 || e.dtype == .int32) &&
+      !e.shape.eq SInfo.scalar) || signedRegister e
   if integerTensor a' && floatLiteral b then
     return ← expandArith expandExpr env ctx op (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
   if integerTensor b' && floatLiteral a then

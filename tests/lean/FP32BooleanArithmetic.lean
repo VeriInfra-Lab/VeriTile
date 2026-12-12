@@ -106,7 +106,8 @@ theorem negative_zero_times_false :
   · simp only [FP.Software.scalarFP32, FP.Software.fp32Context,
       show (0.0 : ℝ) = 0 by norm_num, ite_true,
       bop, Broadcast.leftIndex, Broadcast.rightIndex, numeric,
-      Nat.lt_irrefl, decide_false, Bool.false_eq_true, if_false, id_eq, multiply_signed_zero]
+      Nat.lt_irrefl, decide_false, Bool.false_eq_true, if_false, id_eq, multiply_signed_zero,
+      reduceCtorEq, and_false, false_and, or_self, rest, toFloat, ofFloat]
     rfl
 
 def fp64Signature : CallSignature where
