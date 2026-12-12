@@ -1643,7 +1643,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let x' ← expandExpr env x
       match x'.dtype with
       | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => pure ()
-      | _ => Macro.throwError "tl.clamp: Triton supports floating-point operands only"
+      | _ => Macro.throwError "tl.clamp: an integer operand is not supported; convert it with .to(tl.float32)"
       expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))
   | `(tritonExpr| tl.abs($e:tritonExpr)) => do
       let e' ← expandExpr env e

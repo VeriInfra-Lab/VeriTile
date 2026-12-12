@@ -2,7 +2,9 @@
 
 `probe.py` compiles small kernels with Triton 3.7.1 for an NVIDIA target and
 records facts that the VeriTile source language follows. No kernel is run
-and no GPU is used. `report.txt` is its output.
+and no GPU is used. `report.txt` is its standard output
+(`python probe.py > report.txt 2>/dev/null`; the compiler's diagnostics on
+standard error name local paths and are not recorded).
 
 - **`/` on integers is true division.** Two integer operands, or an integer
   operand and an integer literal, are each converted to fp32 and divided as
@@ -66,3 +68,11 @@ and `num_warps`.
 A default `tl.dot` on fp32 operands carries `inputPrecision = tf32`;
 `input_precision="ieee"` removes it. `acc += tl.dot(a, b)` is one dot with
 `acc` as its accumulator operand.
+
+## `tl.fma` and `tl.clamp`
+
+`tl.fma` on three bf16 or three fp16 operands is one fused instruction at that
+type; operands of different types are converted to a common type first (fp32
+when any operand is fp32, fp16 for bf16 beside fp16). `tl.clamp` has the same
+result type and instructions as `tl.minimum(tl.maximum(x, lo), hi)` and
+rejects an integer operand with integer bounds.

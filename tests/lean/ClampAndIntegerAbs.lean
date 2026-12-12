@@ -2,7 +2,7 @@ import VeriTile.Triton.DSL
 
 /-! `tl.clamp` and `tl.abs` on integers. Triton 3.7.1 lowers `tl.clamp` to a
 maximum followed by a minimum with the result type of that composition and
-rejects integer operands; see
+rejects an integer operand with integer bounds; see
 `experiments/floating_point/triton_source_facts/report.txt`. -/
 namespace VeriTile.Tests.ClampAndIntegerAbs
 open VeriTile.Triton
@@ -36,7 +36,7 @@ example (X : RegionName) :
           (.castFloat .bf16 .fp32 (.ref .bf16 [] "x")) (.constFloat .fp32 0.0)))
         (.constFloat .fp32 1.0)))) := rfl
 
-/-- error: tl.clamp: Triton supports floating-point operands only -/
+/-- error: tl.clamp: an integer operand is not supported; convert it with .to(tl.float32) -/
 #guard_msgs in
 def clampInt (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.int32
