@@ -18,6 +18,30 @@ another release. The checks compare result types, accepted and rejected
 source, and emitted PTX. No kernel was executed on a GPU, and other Triton
 releases may differ.
 
+### Compilation premises for floating-point results
+
+The floating-point reading of a kernel is one correctly rounded operation per
+source operation, with `a * b + c` as a rounded product followed by a rounded
+sum and `tl.fma` as the only fused form. Triton 3.7.1 produces that code only
+under these premises, which a claim about a compiled kernel must state:
+
+- **`enable_fp_fusion=False`.** With the default (`True`) the compiler fuses
+  `a * b + c`, `c - a * b`, a product assigned to a name and added later, and
+  the product inside a `tl.sum` step into one `fma`, and emits the remaining
+  `mul.f32` / `add.f32` without a rounding modifier, which lets the PTX
+  backend fuse further. The fused pattern is chosen by the compiler, so it has
+  no source-level description. With the option off every operation is
+  `mul.rn` / `add.rn` / `sub.rn`.
+- **fp32 `/` is `div.full.f32` on NVIDIA targets** under either setting. That
+  instruction is not the correctly rounded quotient; `tl.div_rn` is. Likewise
+  `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
+  instructions and `tl.sqrt_rn` is the rounded root. Theorems that use the
+  correctly rounded quotient describe `tl.div_rn`, or `/` on a backend with
+  IEEE division.
+
+The recorded instructions are in
+`experiments/floating_point/triton_source_facts/report.txt`.
+
 ## Scope Summary
 
 VeriTile models a typed Triton-style kernel language, not Python execution and

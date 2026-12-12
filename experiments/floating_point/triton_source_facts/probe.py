@@ -15,6 +15,7 @@ import triton
 import triton.language as tl
 from triton.backends.compiler import GPUTarget
 from triton.compiler import ASTSource, compile
+from triton.compiler.compiler import make_backend
 from triton.language.extra import libdevice
 
 
@@ -110,6 +111,36 @@ def conversions(ptx):
     return kept
 
 
+@triton.jit
+def fusion(A, B, C, O, CASE: tl.constexpr):
+    a = tl.load(A)
+    b = tl.load(B)
+    c = tl.load(C)
+    if CASE == "a * b + c":
+        r = a * b + c
+    elif CASE == "c - a * b":
+        r = c - a * b
+    elif CASE == "t = a * b; t + c":
+        t = a * b
+        r = t + c
+    elif CASE == "a * b + c * c":
+        r = a * b + c * c
+    elif CASE == "(a + b) * c":
+        r = (a + b) * c
+    elif CASE == "a / b + c":
+        r = a / b + c
+    elif CASE == "tl.div_rn(a, b)":
+        r = tl.div_rn(a, b)
+    else:
+        i = tl.arange(0, 4)
+        r = tl.sum(tl.load(A + i) * tl.load(B + i), axis=0)
+    tl.store(O, r)
+
+
+FUSION_CASES = ("a * b + c", "c - a * b", "t = a * b; t + c", "a * b + c * c", "(a + b) * c", "a / b + c",
+                "tl.div_rn(a, b)", "tl.sum(a * b)")
+
+
 NARROW_CASES = ("tl.maximum(x, 0.0)", "tl.maximum(0.0, x)", "tl.maximum(x, 0)", "tl.minimum(x, 1.0)",
                 "tl.clamp(x, 0.0, 1.0)", "tl.maximum(x, y)", "x + 1", "x * 0.1", "x + y", "x * y", "-x",
                 "x < y", "x > 0.5", "tl.abs(x)", "x.to(tl.float16) * y.to(tl.float16)", "tl.sum(x)")
@@ -179,6 +210,19 @@ def main():
             ASTSource(fn=store, constexprs={}, signature={"A": f"*{value}", "O": f"*{pointer}"}),
             target=GPUTarget("cuda", 90, 32)).asm["ptx"]
         print(f"{value} into *{pointer}: " + " | ".join(conversions(ptx)))
+
+    print("\n== fp32 arithmetic instructions with and without enable_fp_fusion")
+    target = GPUTarget("cuda", 90, 32)
+    for enabled in (True, False):
+        options = make_backend(target).parse_options({"enable_fp_fusion": enabled}).__dict__
+        for case in FUSION_CASES:
+            ptx = compile(
+                ASTSource(fn=fusion, constexprs={"CASE": case},
+                          signature={"A": "*fp32", "B": "*fp32", "C": "*fp32", "O": "*fp32", "CASE": "constexpr"}),
+                target=target, options=options).asm["ptx"]
+            kept = [line.split()[0] for line in ptx.splitlines()
+                    if re.match(r"\s+(fma|mul|add|sub|div)\.\S*f32", line)]
+            print(f"enable_fp_fusion={enabled} {case}: " + " ".join(kept))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
