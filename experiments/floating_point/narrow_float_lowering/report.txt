@@ -124,31 +124,18 @@ sm75 fp16 mul-add-sub fusion=False: identical=True
 
 == result types (printed by tl.static_print during compilation)
 x : bf16, other narrow type : fp16
-x / x -> fp32
-x / 2.0 -> fp32
-x * 2.0 -> bf16
-x + 0.000001 -> bf16
-x + other narrow type -> fp16
-x * x.to(float32) -> fp32
--x -> bf16
 x : fp16, other narrow type : bf16
-x / x -> fp32
-x / 2.0 -> fp32
-x * 2.0 -> fp16
-x + 0.000001 -> fp16
-x + other narrow type -> fp16
-x * x.to(float32) -> fp32
--x -> fp16
 
 == division and negation, sm90
-x / x -> fp32
 bf16 x / x: mad.wide.u32 %r, %r, 2, %r; | cvt.f32.bf16 %r, %r; | div.full.f32 %r, %r, %r; | mad.wide.u32 %r, %r, 4, %r; | setp.eq.b32 %r, %r, 0;
--x -> bf16
 bf16 -x: mad.wide.u32 %r, %r, 2, %r; | mov.b16 %r, 0x0000; | sub.rn.bf16 %r, %r, %r; | mad.wide.u32 %r, %r, 4, %r; | cvt.f32.bf16 %r, %r; | setp.eq.b32 %r, %r, 0;
-x / x -> fp32
+bf16 -x: left operand constant ['0x0000']
 fp16 x / x: mad.wide.u32 %r, %r, 2, %r; | cvt.f32.f16 %r, %r; | div.full.f32 %r, %r, %r; | mad.wide.u32 %r, %r, 4, %r; | setp.eq.b32 %r, %r, 0;
--x -> fp16
 fp16 -x: mad.wide.u32 %r, %r, 2, %r; | mov.b16 %r, 0x0000; | sub.rn.f16 %r, %r, %r; | mad.wide.u32 %r, %r, 4, %r; | cvt.f32.f16 %r, %r; | setp.eq.b32 %r, %r, 0;
+fp16 -x: left operand constant ['0x0000']
+fp32 x / x: div.full.f32 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+fp32 -x: sub.rn.f32 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+fp32 -x: left operand constant ['0f00000000']
 
 == functions on narrow inputs
 tl.exp on bf16: rejected

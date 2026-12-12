@@ -61,8 +61,8 @@ def halfRuntimeNegation (T : RegionName) : ComputeKernel := triton {
   res = -target
 }
 
-/-- Runtime tensor negation uses the dedicated sign operation in the tensor's own type.
-Unlike subtraction from +0, this preserves the IEEE sign-bit behavior at zero. -/
+/-- Runtime tensor negation keeps its own source node in the tensor's type.
+The floating semantics evaluates it as Triton does, as `0 - target`. -/
 example (T : RegionName) :
     (halfRuntimeNegation T).surfaceBody[1]? = some (.assign .fp16 [] "res"
       (.alg (.negFloat .fp16 (.ref .fp16 [] "target")))) := rfl
@@ -85,28 +85,31 @@ def singleRuntimeNegation (T : RegionName) : ComputeKernel := triton {
   res = -target
 }
 
-/-- The actual load/negate kernel reaches the fp32 sign-bit implementation for
-all stored bit patterns. The arbitrary remainder supplies no negation law. -/
+/-- The actual load/negate kernel subtracts the loaded word from the fp32
+positive zero, as Triton's `0 - target` does, for all stored bit patterns. -/
 theorem single_runtime_negation
     [Inhabited (FP.Value .fp32)] (rest : FP.Structural.Algebra (FP.Value .fp32))
     (T : RegionName) (s : FP.Structural.State (FP.Value .fp32)) :
     ∃ final, FP.Structural.exec (FP.Software.scalarFP32 rest)
         (singleRuntimeNegation T) s = some final ∧
-      final.regs .real [] "res" = some (fun _ => ((s.mem T 0).read .real).neg) := by
+      final.regs .real [] "res" = some (fun _ =>
+        FP.sub .ieeeValue (FP.Value.zero .fp32) ((s.mem T 0).read .real)) := by
   simp [singleRuntimeNegation, FP.Structural.exec,
     FP.Structural.run, FP.Structural.step, FP.Structural.evalExpr,
     FP.Structural.evalComputeOp, FP.Structural.evalOp_unfold,
     FP.Structural.State.setReg, FP.Structural.ofFloat, FP.Structural.toFloat,
-    FP.Software.scalarFP32, FP.Software.fp32Context,
+    FP.Structural.floatNegate, FP.Software.scalarFP32, FP.Software.fp32Context,
     Option.bind, ComputeDType.eraseDType]
 
-/-- In particular, fneg turns positive zero into negative zero. -/
+/-- In particular, negating positive zero gives positive zero: `0 - (+0)`. -/
 theorem negates_positive_zero :
-    (FP.Value.zero .fp32).neg = FP.Value.zero .fp32 Bool.true := by decide +kernel
+    FP.sub .ieeeValue (FP.Value.zero .fp32) (FP.Value.zero .fp32) = FP.Value.zero .fp32 := by
+  decide +kernel
 
-/-- Negative zero becomes positive zero, without arithmetic rounding. -/
+/-- Negative zero becomes positive zero: `0 - (-0)`. -/
 theorem negates_negative_zero :
-    (FP.Value.zero .fp32 Bool.true).neg = FP.Value.zero .fp32 := by decide +kernel
+    FP.sub .ieeeValue (FP.Value.zero .fp32) (FP.Value.zero .fp32 Bool.true) =
+      FP.Value.zero .fp32 := by decide +kernel
 
 #axiomsClean single_runtime_negation
 #axiomsClean negates_positive_zero

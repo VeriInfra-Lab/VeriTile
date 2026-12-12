@@ -42,7 +42,7 @@ exact positive FP32 words. NaN sign/payload equality is not promised.
 `neg_inf_sub` proves `FP.sub cfg (-∞) x = -∞` for every finite FP32 word and
 every scalar rounding/flush configuration. The finite domain includes both
 zero signs and all subnormals; NaNs and both infinities are excluded. This proof
-uses the existing scalar implementation, its sign-bit negation and decoding.
+uses the existing scalar implementation, its sign operation and decoding.
 
 `tl_exp_zero`, `tl_exp_neg_inf_sub`, `libdevice_exp_zero`, and
 `libdevice_exp_neg_inf_sub` then prove the special-value rewrites, including the

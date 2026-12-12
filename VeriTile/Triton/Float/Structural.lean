@@ -424,6 +424,15 @@ def numeric {α : Type} (M : Algebra α) (p : Option ComputeDType) (op : Binary)
       | .add => (· + ·) | .sub => (· - ·) | .mul => (· * ·)
       | .div => (· / ·) | .max => max | .pow => fun a b => a ^ b.toNat
 
+/-- `-a` at a floating type. Triton emits `0 - a`: a subtraction from the
+positive zero of that type, so the negation of `+0` is `+0`. At bf16 and fp16
+the subtraction is the fp32 one between two casts, like every subtraction. -/
+def floatNegate {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : FloatDType) (a : α) : α :=
+  match d with
+  | .bf16 => narrowBinary M p .bf16 .sub (M.literal p .bf16 0) a
+  | .fp16 => narrowBinary M p .fp16 .sub (M.literal p .fp16 0) a
+  | d => M.binary p d .sub (M.literal p d 0) a
+
 /-- `tl.maximum` at a floating type. At bf16 and fp16 it is the fp32 maximum
 between two casts. -/
 def floatMaximum {α : Type} (M : Algebra α) (p : Option ComputeDType) : FloatDType → α → α → α
@@ -582,7 +591,7 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       else none
   | .negFloat dtype e, s => do
       let v ← evalOp M p e s
-      return fun i => ofFloat dtype (M.unary p (.neg dtype) (toFloat dtype (v i)))
+      return fun i => ofFloat dtype (floatNegate M p dtype (toFloat dtype (v i)))
   | .absFloat dtype e, s => do
       let v ← evalOp M p e s
       return fun i => ofFloat dtype (M.unary p (.abs dtype) (toFloat dtype (v i)))

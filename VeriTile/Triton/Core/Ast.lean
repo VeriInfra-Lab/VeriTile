@@ -148,8 +148,9 @@ inductive Op : TileDType → TileShape → Type where
   | withPrecision : (dtype : FloatDType) → IndexComputePrecision →
       Op dtype.toTileDType shape → Op dtype.toTileDType shape
   | castFloat : (src dst : FloatDType) → Op src.toTileDType shape → Op dst.toTileDType shape
-  /-- Floating sign negation, separate from subtraction so signed zero and
-  NaN payloads can be preserved by the floating backend. -/
+  /-- Source negation `-a` at a floating type. The exact semantics negates the
+  value; the floating semantics follows Triton, which emits `0 - a` at that
+  type, so the negation of `+0` is `+0`. -/
   | negFloat : (dtype : FloatDType) → Op dtype.toTileDType shape → Op dtype.toTileDType shape
   /-- Floating absolute value clears the sign bit, including negative zero
   and negative NaNs; it is not a comparison followed by subtraction. -/
