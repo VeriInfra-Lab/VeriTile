@@ -307,16 +307,14 @@ Supported stores:
   converted to fp32. Integer widths are not modelled, so an integer value in
   an integer region is stored unchanged, and an integer stored through a
   narrow floating pointer is rejected (write the conversion via fp32). A
-  Bool stored through an integer pointer is stored as 0 or 1; through a
-  floating pointer Triton stores 1.0 or 0.0, which the DSL does not model and
-  rejects (write `tl.where(mask, 1.0, 0.0)`). A pointer with no declared
-  element type takes the value's dtype.
+  Bool stored through an integer pointer is stored as 0 or 1, and through a
+  floating pointer as 1.0 or 0.0. A pointer with no declared element type
+  takes the value's dtype.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
 - An integer tensor (any non-scalar integer value, or a signed integer
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
-  fp32 tensor. Two integer literals keep the exact reading; Triton's result is
-  int32 there, with the same values.
+  fp32 tensor, and on two integer literals an integer tensor.
 - `tl.store(ptr, value, dtype=...)`, where `dtype` must match the stored dtype.
 - `tl.store(bp, value, boundary_check=([axes...] : List Nat))`
 
