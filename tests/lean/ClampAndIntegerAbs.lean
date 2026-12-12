@@ -1,0 +1,59 @@
+import VeriTile.Triton.DSL
+
+/-! `tl.clamp` and `tl.abs` on integers. Triton 3.7.1 lowers `tl.clamp` to a
+maximum followed by a minimum with the result type of that composition and
+rejects integer operands; see
+`experiments/floating_point/triton_source_facts/report.txt`. -/
+namespace VeriTile.Tests.ClampAndIntegerAbs
+open VeriTile.Triton
+
+def clampFP32 (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  x = tl.load(X)
+  r = tl.clamp(x, 0.0, 1.0)
+}
+
+def clampFP32Spelled (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  x = tl.load(X)
+  r = tl.minimum(tl.maximum(x, 0.0), 1.0)
+}
+
+/-- `tl.clamp` is the maximum-then-minimum composition. -/
+example (X : RegionName) : (clampFP32 X).surfaceBody = (clampFP32Spelled X).surfaceBody := rfl
+
+def clampBF16 (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.bfloat16
+  x = tl.load(X)
+  r = tl.clamp(x, 0.0, 1.0)
+}
+
+/-- A bf16 operand is widened and the result is fp32. -/
+example (X : RegionName) :
+    (clampBF16 X).surfaceBody[1]? = some (.assign .fp32 [] "r"
+      (.alg (.minimumFloat .fp32 .nil
+        (.withPrecision .fp32 .fp32 (.maximumFloat .fp32 .nil
+          (.castFloat .bf16 .fp32 (.ref .bf16 [] "x")) (.constFloat .fp32 0.0)))
+        (.constFloat .fp32 1.0)))) := rfl
+
+/-- error: tl.clamp: Triton supports floating-point operands only -/
+#guard_msgs in
+def clampInt (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  x = tl.load(X)
+  r = tl.clamp(x, 0, 1)
+}
+
+def absInt (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  x = tl.load(X)
+  r = tl.abs(x)
+}
+
+/-- Integer absolute value on the mathematical integer carrier. -/
+example (X : RegionName) :
+    (absInt X).surfaceBody[1]? = some (.assign .int [] "r"
+      (.alg (.where (.lt .int .nil (.ref .int [] "x") (.constInt 0))
+        (.sub .int .nil (.constInt 0) (.ref .int [] "x")) (.ref .int [] "x")))) := rfl
+
+end VeriTile.Tests.ClampAndIntegerAbs

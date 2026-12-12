@@ -329,6 +329,9 @@ Supported stores:
   floating pointer as 1.0 or 0.0. A pointer with no declared element type
   takes the value's dtype.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
+- `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
+  composition's result type, for floating operands only, as in Triton.
+- `tl.abs` accepts integers (on the mathematical integer carrier).
 - An integer tensor (any non-scalar integer value, or a signed integer
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
