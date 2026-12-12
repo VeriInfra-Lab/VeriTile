@@ -60,6 +60,21 @@ under these premises, which a claim about a compiled kernel must state:
 The recorded instructions are in
 `experiments/floating_point/triton_source_facts/report.txt`.
 
+
+## Premise for unsigned integers
+
+The DSL keeps unsigned values on the natural numbers with no width, so it
+cannot tell a value read from a `tl.uint32` region from an index such as
+`tl.arange`, which is int32 in Triton. Triton 3.7.1 converts an int32 operand
+beside a uint32 operand to uint32 (`i + u`, `i - u`, `tl.maximum(i, u)`,
+`tl.where(c, i, u)`), wraps unsigned arithmetic modulo 2^32, and rejects
+`i // u` and `i % u`. The DSL computes all of these on mathematical integers
+and accepts the two divisions. A theorem about a kernel that mixes a signed
+value with a value read from an unsigned region describes Triton only when the
+signed value is nonnegative and no result leaves the range 0 to 2^32 - 1.
+Evidence: `experiments/floating_point/triton_source_facts/report.txt`,
+"int32 beside uint32".
+
 ## Scope Summary
 
 VeriTile models a typed Triton-style kernel language, not Python execution and

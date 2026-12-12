@@ -228,6 +228,29 @@ def named_instructions(ptx, names):
     return [line.split()[0] for line in ptx.splitlines() if re.match(rf"\s+({names})\.", line)]
 
 
+@triton.jit
+def signedness(I, U, CASE: tl.constexpr):
+    i = tl.load(I)
+    u = tl.load(U)
+    if CASE == "i + u":
+        r = i + u
+    elif CASE == "i - u":
+        r = i - u
+    elif CASE == "u - u":
+        r = u - u
+    elif CASE == "tl.maximum(i, u)":
+        r = tl.maximum(i, u)
+    elif CASE == "i // u":
+        r = i // u
+    elif CASE == "i % u":
+        r = i % u
+    elif CASE == "-u":
+        r = -u
+    else:
+        r = tl.where(i < u, i, u)
+    tl.static_print(CASE, "->", r.dtype)
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -383,6 +406,14 @@ def main():
     ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": "*fp32", "B": "*fp32", "O": "*fp32"}),
                   target=target).asm["ptx"]
     print(" ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub")))
+
+    print("\n== int32 beside uint32")
+    for case in ("i + u", "i - u", "u - u", "tl.maximum(i, u)", "tl.where(i < u, i, u)", "-u", "i // u", "i % u"):
+        try:
+            compile(ASTSource(fn=signedness, constexprs={"CASE": case},
+                              signature={"I": "*i32", "U": "*u32", "CASE": "constexpr"}), target=target)
+        except Exception as error:
+            print(f"{case}: fails ({str(error).strip().splitlines()[-1][:60]})")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
