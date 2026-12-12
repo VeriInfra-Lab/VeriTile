@@ -135,6 +135,26 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
   let integerTensor (e : EOut) : Bool :=
     ((e.dtype == .nat || e.dtype == .int || e.dtype == .int8 || e.dtype == .int32) &&
       !e.shape.eq SInfo.scalar) || signedRegister e
+  -- A scalar natural register is either a Python integer (a loop index over
+  -- compile-time bounds) or an unsigned tensor (`tl.program_id`). Beside a
+  -- Python float the first is double arithmetic and the second fp32 tensor
+  -- arithmetic. The two agree when the literal is a dyadic rational, so only
+  -- that case is accepted.
+  let rec dyadicLiteral : TSyntax `tritonExpr → Option Bool
+    | `(tritonExpr| ($inner:tritonExpr)) => dyadicLiteral inner
+    | `(tritonExpr| -$x:scientific) | `(tritonExpr| $x:scientific) =>
+        let (mantissa, negativeExponent, exponent) := x.getScientific
+        if !negativeExponent then some Bool.true
+        else
+          let denominator := 10 ^ exponent / Nat.gcd mantissa (10 ^ exponent)
+          some (denominator.log2 < 64 && 2 ^ denominator.log2 == denominator)
+    | _ => none
+  let naturalRegister (e : EOut) : Bool :=
+    e.dtype == .nat && e.shape.eq SInfo.scalar &&
+      (match e.term with | `(Op.ref $_ $_ $_) => Bool.true | _ => Bool.false)
+  if (naturalRegister a' && dyadicLiteral b == some Bool.false) ||
+      (naturalRegister b' && dyadicLiteral a == some Bool.false) then
+    Macro.throwError (ctx ++ ": an unsigned scalar beside a non-dyadic Python float is double arithmetic in Triton when the scalar is a Python integer and fp32 arithmetic when it is a tensor; convert it explicitly with .to(tl.float32) or .to(tl.float64)")
   if integerTensor a' && floatLiteral b then
     return ← expandArith expandExpr env ctx op (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
   if integerTensor b' && floatLiteral a then
