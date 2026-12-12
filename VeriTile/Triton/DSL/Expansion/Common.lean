@@ -212,6 +212,15 @@ def realMathTerm (ctx : String) (e : EOut) : MacroM (TSyntax `term) := do
         "; widen the operand with .to(tl.float32)")
   | none => widenedMathTerm ctx e
 
+/-- Triton 3.7.1 cannot compile arithmetic, negation, comparison of two
+values, or a sum whose operands have an 8-bit floating type: its NVIDIA
+backend fails on them. It compiles conversions, `tl.abs` and operations whose
+other operand first promotes the value to a wider type. -/
+def rejectFloat8 (ctx : String) (d : DInfo) : MacroM Unit := do
+  if d == .f8e4 || d == .f8e5 then
+    Macro.throwError (ctx ++ ": Triton cannot compile this operation on fp8 operands; " ++
+      "widen them with .to(tl.float16) or .to(tl.float32)")
+
 /-- Numerical widening for explicitly typed floating operands. -/
 def coerceFloatOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
   if e.dtype == dst then return e

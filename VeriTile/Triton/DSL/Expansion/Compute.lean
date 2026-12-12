@@ -164,6 +164,7 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
   ensureComputeArithComposable ctx b'
   unless a'.dtype == b'.dtype do
     Macro.throwError (ctx ++ ": dtype mismatch")
+  rejectFloat8 ctx a'.dtype
   let np ← a'.dtype.numericProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   let algTerm ← `($op $np $bc $a'.term $b'.term)
@@ -565,6 +566,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
   ensureComputeCmpComposable ctx b'
   unless a'.dtype == b'.dtype do
     Macro.throwError (ctx ++ ": dtype mismatch")
+  rejectFloat8 ctx a'.dtype
   let cp ← a'.dtype.comparableProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   pure ⟨← `($op $cp $bc $a'.term $b'.term), .bool, outShape, none, none⟩
@@ -601,14 +603,42 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
       | none => pure b'
     else
       pure b'
-  let aa ← scalarLiteralAt b'.dtype a'
-  let bb ← scalarLiteralAt a'.dtype b'
+  -- Triton's `tl.maximum` and `tl.minimum` differ from its operators in two
+  -- ways. A Python float becomes an fp32 tensor before promotion, so beside a
+  -- bf16, fp16 or fp8 operand the result is fp32 (`x + 1.0` keeps the
+  -- tensor's type). And bf16 operands are promoted to fp32, so the result of
+  -- two bf16 operands, or of bf16 and an integer literal, is fp32 as well.
+  let extremum := ctx == "tl.maximum" || ctx == "tl.minimum"
+  let narrow (d : DInfo) : Bool := d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
+  let rec integerLiteral : TSyntax `tritonExpr → Bool
+    | `(tritonExpr| ($inner:tritonExpr)) => integerLiteral inner
+    | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => Bool.true
+    | _ => Bool.false
+  let number (e : EOut) : Bool := e.computeDType?.isNone && e.dtype == .real &&
+    (match e.term with | `(Op.const $_) | `(Op.negInf) => Bool.true | _ => Bool.false)
+  let widened (other : EOut) (literalSyntax : TSyntax `tritonExpr) (literal : EOut) :
+      MacroM (Option (EOut × EOut)) := do
+    unless extremum && narrow other.dtype && number literal do return none
+    if integerLiteral literalSyntax then
+      if other.dtype == .f8e4 || other.dtype == .f8e5 then
+        Macro.throwError (ctx ++ ": Triton rejects an fp8 operand beside an integer literal")
+      return none
+    return some (← coerceFloatOperand .fp32 other, ← scalarLiteralAt .fp32 literal)
+  let (aa, bb) ← match ← widened a' b b' with
+    | some (x, y) => pure (x, y)
+    | none => match ← widened b' a a' with
+      | some (y, x) => pure (x, y)
+      | none => pure (← scalarLiteralAt b'.dtype a', ← scalarLiteralAt a'.dtype b')
   let (a', b') ← coerceNatIntOperands ctx aa bb
   let (a', b') ← coerceRealArithOperands ctx a' b'
+  let (a', b') ← if extremum && a'.dtype == .bf16 && b'.dtype == .bf16 then
+      pure (← coerceFloatOperand .fp32 a', ← coerceFloatOperand .fp32 b')
+    else pure (a', b')
   ensureComputeArithComposable ctx a'
   ensureComputeArithComposable ctx b'
   unless a'.dtype == b'.dtype do
     Macro.throwError (ctx ++ ": dtype mismatch")
+  rejectFloat8 ctx a'.dtype
   let cp ← a'.dtype.comparableProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   let aTerm ← coerceShape a'.term a'.shape outShape (ctx ++ " lhs")
@@ -879,6 +909,7 @@ partial def expandReduce (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   let boolSum := isSum && e'.dtype == .bool
   let eTerm ← if boolSum then pure e'.term else if isSum then
       -- Check that this is a floating reduction without erasing its channel.
+      rejectFloat8 ctx e'.dtype
       let _ ← e'.dtype.floatProof
       pure e'.term
     else widenedMathTerm ctx e'

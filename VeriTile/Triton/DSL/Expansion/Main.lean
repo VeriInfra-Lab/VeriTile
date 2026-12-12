@@ -2017,6 +2017,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           pure ⟨← `(Op.sub NumericDType.int $bc (Op.constInt 0) $a'.term),
             .int, outShape, none, none⟩
       | .real | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 | .floatVar _ =>
+          rejectFloat8 "unary -" a'.dtype
           let dtype ← a'.dtype.floatProof
           let term ← `(Op.negFloat $dtype $a'.term)
           match a'.computeDType? with
