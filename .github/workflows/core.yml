@@ -49,7 +49,7 @@ jobs:
             tests.lean.ClampAndIntegerAbs tests.lean.UnsignedScalarFloatLiteral
             tests.lean.NarrowExtremumTypes tests.lean.Float8ArithmeticReject
             tests.lean.NarrowMathOperandReject tests.lean.IntegerTrueDivision
-            tests.lean.FloatMinMaxPromotion
+            tests.lean.FloatMinMaxPromotion tests.lean.NarrowFMA
       - name: Check sources and Real/FP proofs for VectorAdd, RowWiseSum and LogExp
         run: bash scripts/check-core-examples.sh
 

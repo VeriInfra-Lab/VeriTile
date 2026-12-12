@@ -219,6 +219,20 @@ partial def expandFma (expandExpr : ExprExpander) (env : Env)
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   let c' ← expandExpr env c
+  -- Three operands of one narrow type: Triton emits one fused operation at
+  -- that type (`fma.rn.bf16`), which is the storage-typed FMA node.
+  if (a'.dtype == .bf16 || a'.dtype == .fp16) && b'.dtype == a'.dtype && c'.dtype == a'.dtype then
+    for value in [a', b', c'] do
+      if value.computeTerm.isSome then
+        Macro.throwError "tl.fma: materialize a compute-only narrow operand before fused arithmetic"
+    let dtype ← a'.dtype.floatProof
+    let np ← a'.dtype.numericProof
+    let (bcAB, abShape) ← broadcastTerm a'.shape b'.shape "tl.fma multiplicands"
+    let (bcC, outShape) ← broadcastTerm abShape c'.shape "tl.fma addend"
+    let alg ← `(Op.add $np $bcC (Op.mul $np $bcAB $a'.term $b'.term) $c'.term)
+    let compute ← `(ComputeExpr.fmaTyped $dtype $bcAB $bcC
+      (ComputeExpr.alg $a'.term) (ComputeExpr.alg $b'.term) (ComputeExpr.alg $c'.term))
+    return ⟨alg, a'.dtype, outShape, some compute, none⟩
   let values := [a', b', c']
   for value in values do
     ensureDType .real value.dtype "tl.fma: operands must have explicit fp32/fp64 floating interpretation"
