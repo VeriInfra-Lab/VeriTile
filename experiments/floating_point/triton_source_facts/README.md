@@ -76,3 +76,10 @@ type; operands of different types are converted to a common type first (fp32
 when any operand is fp32, fp16 for bf16 beside fp16). `tl.clamp` has the same
 result type and instructions as `tl.minimum(tl.maximum(x, lo), hi)` and
 rejects an integer operand with integer bounds.
+
+## Integer shifts, complement, integer-to-narrow stores, floating `%`
+
+int32 `<<`, `>>`, `~` are `shl.b32`, `shr.s32` (arithmetic), `not.b32`; the
+unsigned right shift is `shr.u32`. An integer stored through a bf16 or fp16
+pointer is rounded once (`cvt.rn.bf16.s32`). fp32 `%` is
+`fma(-trunc(x / y), y, x)`.

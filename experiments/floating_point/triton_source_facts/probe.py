@@ -196,6 +196,38 @@ def clamp(A, B, O, CASE: tl.constexpr):
     tl.store(O, r.to(tl.float32))
 
 
+@triton.jit
+def bits(A, B, O, CASE: tl.constexpr):
+    x = tl.load(A)
+    y = tl.load(B)
+    if CASE == "x << 1":
+        r = x << 1
+    elif CASE == "x >> 1":
+        r = x >> 1
+    elif CASE == "~x":
+        r = ~x
+    elif CASE == "x << y":
+        r = x << y
+    else:
+        r = x >> y
+    tl.static_print(CASE, "->", r.dtype)
+    tl.store(O, r)
+
+
+@triton.jit
+def remainder(A, B, O):
+    tl.store(O, tl.load(A) % tl.load(B))
+
+
+@triton.jit
+def copy(A, O):
+    tl.store(O, tl.load(A))
+
+
+def named_instructions(ptx, names):
+    return [line.split()[0] for line in ptx.splitlines() if re.match(rf"\s+({names})\.", line)]
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -330,6 +362,27 @@ def main():
                 print(f"{dtype} {case}: " + " ".join(float_instructions(ptx)))
             except Exception as error:
                 print(f"{dtype} {case}: fails ({str(error).strip().splitlines()[-1][:60]})")
+
+    print("\n== shifts and complement on integers")
+    for dtype in ("i32", "u32"):
+        for case in ("x << 1", "x >> 1", "~x", "x << y", "x >> y"):
+            ptx = compile(
+                ASTSource(fn=bits, constexprs={"CASE": case},
+                          signature={"A": f"*{dtype}", "B": f"*{dtype}", "O": f"*{dtype}", "CASE": "constexpr"}),
+                target=target).asm["ptx"]
+            print(f"{dtype} {case}: " + " ".join(named_instructions(ptx, "shl|shr|not")))
+
+    print("\n== an integer stored through a narrow floating pointer")
+    for src in ("i8", "i32", "u32", "i64"):
+        for dst in ("bf16", "fp16"):
+            ptx = compile(ASTSource(fn=copy, constexprs={}, signature={"A": f"*{src}", "O": f"*{dst}"}),
+                          target=target).asm["ptx"]
+            print(f"{src} -> {dst}: " + " ".join(named_instructions(ptx, "cvt")))
+
+    print("\n== fp32 `%`")
+    ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": "*fp32", "B": "*fp32", "O": "*fp32"}),
+                  target=target).asm["ptx"]
+    print(" ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub")))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

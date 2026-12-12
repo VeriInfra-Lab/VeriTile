@@ -326,6 +326,41 @@ i32 tl.clamp(x, 0.0, 1.0): cvt.rn.f32.s32 max.f32 min.f32
 tl.minimum(tl.maximum(x, 0.0), 1.0) -> fp32
 i32 tl.minimum(tl.maximum(x, 0.0), 1.0): cvt.rn.f32.s32 max.f32 min.f32
 
+== shifts and complement on integers
+x << 1 -> int32
+i32 x << 1: shl.b32
+x >> 1 -> int32
+i32 x >> 1: shr.s32
+~x -> int32
+i32 ~x: not.b32
+x << y -> int32
+i32 x << y: shl.b32
+x >> y -> int32
+i32 x >> y: shr.s32
+x << 1 -> uint32
+u32 x << 1: shl.b32
+x >> 1 -> uint32
+u32 x >> 1: shr.u32
+~x -> uint32
+u32 ~x: not.b32
+x << y -> uint32
+u32 x << y: shl.b32
+x >> y -> uint32
+u32 x >> y: shr.u32
+
+== an integer stored through a narrow floating pointer
+i8 -> bf16: cvt.s16.s8 cvt.rn.bf16.s16
+i8 -> fp16: cvt.s16.s8 cvt.rn.f16.s16
+i32 -> bf16: cvt.rn.bf16.s32
+i32 -> fp16: cvt.rn.f16.s32
+u32 -> bf16: cvt.rn.bf16.u32
+u32 -> fp16: cvt.rn.f16.u32
+i64 -> bf16: cvt.rn.bf16.s64
+i64 -> fp16: cvt.rn.f16.s64
+
+== fp32 `%`
+div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.rn.f32
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True
