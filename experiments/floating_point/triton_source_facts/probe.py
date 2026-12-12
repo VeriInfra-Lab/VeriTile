@@ -216,7 +216,9 @@ def bits(A, B, O, CASE: tl.constexpr):
 
 @triton.jit
 def remainder(A, B, O):
-    tl.store(O, tl.load(A) % tl.load(B))
+    r = tl.load(A) % tl.load(B)
+    tl.static_print("%", "->", r.dtype)
+    tl.store(O, r)
 
 
 @triton.jit
@@ -402,10 +404,11 @@ def main():
                           target=target).asm["ptx"]
             print(f"{src} -> {dst}: " + " ".join(named_instructions(ptx, "cvt")))
 
-    print("\n== fp32 `%`")
-    ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": "*fp32", "B": "*fp32", "O": "*fp32"}),
-                  target=target).asm["ptx"]
-    print(" ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub")))
+    print("\n== floating `%`: result type, then PTX")
+    for a, b in (("fp32", "fp32"), ("bf16", "bf16"), ("fp16", "fp16"), ("bf16", "fp16"), ("bf16", "fp32")):
+        ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": f"*{a}", "B": f"*{b}", "O": "*fp32"}),
+                      target=target).asm["ptx"]
+        print(f"{a} % {b}: " + " ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub|testp|selp")))
 
     print("\n== int32 beside uint32")
     for case in ("i + u", "i - u", "u - u", "tl.maximum(i, u)", "tl.where(i < u, i, u)", "-u", "i // u", "i % u"):

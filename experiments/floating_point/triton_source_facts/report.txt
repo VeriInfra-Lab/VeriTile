@@ -358,8 +358,17 @@ u32 -> fp16: cvt.rn.f16.u32
 i64 -> bf16: cvt.rn.bf16.s64
 i64 -> fp16: cvt.rn.f16.s64
 
-== fp32 `%`
-div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.rn.f32
+== floating `%`: result type, then PTX
+% -> fp32
+fp32 % fp32: div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.rn.f32 testp.infinite.f32 selp.f32
+% -> fp32
+bf16 % bf16: cvt.f32.bf16 cvt.f32.bf16 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.rn.f32 testp.infinite.f32 selp.f32
+% -> fp32
+fp16 % fp16: cvt.f32.f16 cvt.f32.f16 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.rn.f32 testp.infinite.f32 selp.f32
+% -> fp32
+bf16 % fp16: cvt.f32.bf16 cvt.f32.f16 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.rn.f32 testp.infinite.f32 selp.f32
+% -> fp32
+bf16 % fp32: cvt.f32.bf16 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.rn.f32 testp.infinite.f32 selp.f32
 
 == int32 beside uint32
 i + u -> uint32
