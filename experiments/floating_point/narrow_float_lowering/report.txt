@@ -150,14 +150,78 @@ fp16 x / x: mad.wide.u32 %r, %r, 2, %r; | cvt.f32.f16 %r, %r; | div.full.f32 %r,
 -x -> fp16
 fp16 -x: mad.wide.u32 %r, %r, 2, %r; | mov.b16 %r, 0x0000; | sub.rn.f16 %r, %r, %r; | mad.wide.u32 %r, %r, 4, %r; | cvt.f32.f16 %r, %r; | setp.eq.b32 %r, %r, 0;
 
-== unary functions on narrow inputs
-tl.exp(bf16): rejected: Expected dtype ['fp32', 'fp64'] but got bf16
-tl.log(bf16): rejected: Expected dtype ['fp32', 'fp64'] but got bf16
-tl.sqrt(bf16): rejected: Expected dtype ['fp32', 'fp64'] but got bf16
-tl.rsqrt(bf16): rejected: Expected dtype ['fp32', 'fp64'] but got bf16
-tl.exp(fp16): rejected: Expected dtype ['fp32', 'fp64'] but got fp16
-tl.log(fp16): rejected: Expected dtype ['fp32', 'fp64'] but got fp16
-tl.sqrt(fp16): rejected: Expected dtype ['fp32', 'fp64'] but got fp16
-tl.rsqrt(fp16): rejected: Expected dtype ['fp32', 'fp64'] but got fp16
+== functions on narrow inputs
+tl.exp on bf16: rejected
+tl.exp2 on bf16: rejected
+tl.log on bf16: rejected
+tl.log2 on bf16: rejected
+tl.sin on bf16: rejected
+tl.cos on bf16: rejected
+tl.sqrt on bf16: rejected
+tl.rsqrt on bf16: rejected
+tl.sigmoid on bf16: rejected
+tl.erf on bf16: rejected
+tl.div_rn on bf16: rejected
+libdevice.exp on bf16: rejected
+libdevice.log on bf16: rejected
+libdevice.tanh on bf16: rejected
+libdevice.rsqrt on bf16: rejected
+libdevice.pow on bf16: rejected
+libdevice.atan on bf16: rejected
+libdevice.erf on bf16: rejected
+libdevice.expm1 on bf16: rejected
+libdevice.llrint on bf16: rejected
+tl.abs on bf16: accepted
+tl.fma on bf16: accepted
+tl.max(axis=0) on bf16: accepted
+tl.sum(axis=0) on bf16: accepted
+tl.exp on fp16: rejected
+tl.exp2 on fp16: rejected
+tl.log on fp16: rejected
+tl.log2 on fp16: rejected
+tl.sin on fp16: rejected
+tl.cos on fp16: rejected
+tl.sqrt on fp16: rejected
+tl.rsqrt on fp16: rejected
+tl.sigmoid on fp16: rejected
+tl.erf on fp16: rejected
+tl.div_rn on fp16: rejected
+libdevice.exp on fp16: rejected
+libdevice.log on fp16: rejected
+libdevice.tanh on fp16: rejected
+libdevice.rsqrt on fp16: rejected
+libdevice.pow on fp16: rejected
+libdevice.atan on fp16: rejected
+libdevice.erf on fp16: rejected
+libdevice.expm1 on fp16: rejected
+libdevice.llrint on fp16: rejected
+tl.abs on fp16: accepted
+tl.fma on fp16: accepted
+tl.max(axis=0) on fp16: accepted
+tl.sum(axis=0) on fp16: accepted
+tl.exp on fp32: accepted
+tl.exp2 on fp32: accepted
+tl.log on fp32: accepted
+tl.log2 on fp32: accepted
+tl.sin on fp32: accepted
+tl.cos on fp32: accepted
+tl.sqrt on fp32: accepted
+tl.rsqrt on fp32: accepted
+tl.sigmoid on fp32: accepted
+tl.erf on fp32: accepted
+tl.div_rn on fp32: accepted
+libdevice.exp on fp32: accepted
+libdevice.log on fp32: accepted
+libdevice.tanh on fp32: accepted
+libdevice.rsqrt on fp32: accepted
+libdevice.pow on fp32: accepted
+libdevice.atan on fp32: accepted
+libdevice.erf on fp32: accepted
+libdevice.expm1 on fp32: accepted
+libdevice.llrint on fp32: accepted
+tl.abs on fp32: accepted
+tl.fma on fp32: accepted
+tl.max(axis=0) on fp32: accepted
+tl.sum(axis=0) on fp32: accepted
 
 all native/widened pairs identical: True

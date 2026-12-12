@@ -647,7 +647,7 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
-  let eTerm ← realMathTerm ctx e'
+  let eTerm ← widenedMathTerm ctx e'
   let dims := match e'.shape with | .dims ds => ds
   if dims.isEmpty then
     Macro.throwError (ctx ++ ": rank-≥ 1 input required")
@@ -732,7 +732,7 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let original ← expandExpr env e
   if ctx != "tl.argmax" then
-    let eTerm ← realMathTerm ctx original
+    let eTerm ← widenedMathTerm ctx original
     let dims := match original.shape with | .dims ds => ds
     let axisIdx ← parseAxisOnlyKwargs ctx dims kwargs
     let outDims ← eraseNth dims axisIdx
@@ -749,7 +749,7 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
         else axisKwargs := axisKwargs.push kw
     | _ => axisKwargs := axisKwargs.push kw
   let e' ← if original.dtype == .bf16 then do
-      let term ← realMathTerm ctx original
+      let term ← widenedMathTerm ctx original
       pure (⟨term, .real, original.shape, some (← fp32ComputeExpr term), some .fp32⟩ : EOut)
     else pure original
   let dims := match e'.shape with | .dims ds => ds
@@ -783,7 +783,7 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
-  let eTerm ← realMathTerm "tl.sort" e'
+  let eTerm ← widenedMathTerm "tl.sort" e'
   let dims := match e'.shape with | .dims ds => ds
   let axisIdx ← parseAxisOnlyKwargs "tl.sort" dims kwargs
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
@@ -881,7 +881,7 @@ partial def expandReduce (expandExpr : ExprExpander) (env : Env) (ctx : String) 
       -- Check that this is a floating reduction without erasing its channel.
       let _ ← e'.dtype.floatProof
       pure e'.term
-    else realMathTerm ctx e'
+    else widenedMathTerm ctx e'
   let resultDType := if boolSum then DInfo.nat else if isSum then e'.dtype else DInfo.real
   let reducer ← if boolSum then `(Op.reduceSumBool) else if isSum && e'.dtype != .real then do
       let dtype ← e'.dtype.floatProof
@@ -938,12 +938,12 @@ partial def expandReduceMax (expandExpr : ExprExpander) (env : Env)
   | .real =>
       pure ()
   | .fp32 =>
-      eTerm ← realMathTerm "tl.max" e'
+      eTerm ← widenedMathTerm "tl.max" e'
   | .fp16 | .bf16 | .f8e4 | .f8e5 =>
       -- Triton v3.5.1 standard.max promotes sub-32-bit floating inputs
       -- before a value-only reduction. Preserve the conversion and its fp32
       -- profile, so subsequent arithmetic also sees the promoted result.
-      eTerm ← realMathTerm "tl.max" e'
+      eTerm ← widenedMathTerm "tl.max" e'
       promotedToFP32 := Bool.true
   | .floatVar _ =>
       Macro.throwError "tl.max: specialize the floating storage dtype before reduction"
