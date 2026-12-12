@@ -11,6 +11,7 @@ functions it accepts on narrow inputs. Compilation needs no GPU:
 
 The script exits 1 if any native/widened pair differs.
 """
+import pathlib
 import re
 
 import triton
@@ -187,7 +188,19 @@ def report(label, native, widened):
     return native == widened
 
 
+def reference_version():
+    """The pinned Triton release, read from ../triton-reference.txt."""
+    path = pathlib.Path(__file__).resolve().parent.parent / "triton-reference.txt"
+    for line in path.read_text().splitlines():
+        if line.startswith("triton=="):
+            return line.split("==", 1)[1].strip()
+    raise SystemExit(f"{path}: no triton== line")
+
+
 def main():
+    if triton.__version__ != reference_version():
+        raise SystemExit(f"this evidence is pinned to triton {reference_version()}; "
+                         f"installed: {triton.__version__}")
     print(f"triton {triton.__version__}")
     same = True
     print("\n== native and widened spellings")

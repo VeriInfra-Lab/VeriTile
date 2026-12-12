@@ -1,0 +1,3 @@
+# The Triton release whose source semantics VeriTile follows.
+# Evidence scripts under experiments/floating_point refuse to run on any other.
+triton==3.7.1

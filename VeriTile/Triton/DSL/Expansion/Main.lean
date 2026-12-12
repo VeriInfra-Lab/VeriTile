@@ -1178,6 +1178,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
                   Macro.throwError "float-to-unsigned cast requires an explicit supported target width"
               | .int | .int8 | .int32 =>
                   pure ⟨← `(Op.castIntToNat $e'.term), .nat, e'.shape, none, none⟩
+              | .bool =>
+                  pure ⟨← `(Op.castIntToNat (Op.boolToInt $e'.term)), .nat, e'.shape, none, none⟩
               | _ => pure e'
           | .int =>
               match e'.dtype with
@@ -1271,6 +1273,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
               Macro.throwError "float-to-unsigned cast requires an explicit supported target width"
           | .int, .nat | .int8, .nat | .int32, .nat =>
               pure ⟨← `(Op.castIntToNat $e'.term), .nat, e'.shape, none, none⟩
+          | .bool, .nat =>
+              pure ⟨← `(Op.castIntToNat (Op.boolToInt $e'.term)), .nat, e'.shape, none, none⟩
           | .real, .int | .fp32, .int | .fp16, .int | .bf16, .int
           | .f8e4, .int | .f8e5, .int
           | .floatVar _, .int =>
@@ -1762,6 +1766,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
               Macro.throwError "float-to-unsigned cast requires an explicit supported target width"
           | .int | .int8 | .int32 =>
               pure ⟨← `(Op.castIntToNat $e'.term), .nat, e'.shape, none, none⟩
+          | .bool =>
+              pure ⟨← `(Op.castIntToNat (Op.boolToInt $e'.term)), .nat, e'.shape, none, none⟩
           | _ => pure e'
       | .int =>
           match e'.dtype with
@@ -3990,10 +3996,13 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         e'.computeTerm.isSome)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       expandStore expandExpr expandStaticPtrExpr env p v kwargs (positionalMask := some mask)
+        (destinationDType? := ← pointerDTypeHint p)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $kw0:tritonMemKwarg $[, $kwargs:tritonMemKwarg]*)) => do
       expandStore expandExpr expandStaticPtrExpr env p v (#[kw0] ++ kwargs)
+        (destinationDType? := ← pointerDTypeHint p)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr)) => do
       expandStore expandExpr expandStaticPtrExpr env p v #[]
+        (destinationDType? := ← pointerDTypeHint p)
   | `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs
   | `(tritonStmt| tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>

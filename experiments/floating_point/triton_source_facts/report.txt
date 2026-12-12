@@ -1,3 +1,419 @@
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:54:26: error: 'llvm.intr.maxnum' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = tl.maximum(x, y)
+                         ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E5M2>, %arg1: !tt.ptr<f8E5M2>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %0 = tt.load %arg0 : !tt.ptr<f8E5M2>
+    %1 = tt.load %arg1 : !tt.ptr<f8E5M2>
+    %2 = arith.maxnumf %0, %1 : f8E5M2
+    %3 = tt.fp_to_fp %2 : f8E5M2 -> f32
+    tt.store %arg2, %3 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:56:16: error: 'llvm.fadd' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = x + 1
+               ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E5M2>, %arg1: !tt.ptr<f8E5M2>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %cst = arith.constant 1.000000e+00 : f8E5M2
+    %0 = tt.load %arg0 : !tt.ptr<f8E5M2>
+    %1 = arith.addf %0, %cst : f8E5M2
+    %2 = tt.fp_to_fp %1 : f8E5M2 -> f32
+    tt.store %arg2, %2 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:58:16: error: 'llvm.fptrunc' op result #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = x * 0.1
+               ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E5M2>, %arg1: !tt.ptr<f8E5M2>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %cst = arith.constant 1.000000e-01 : f32
+    %0 = tt.load %arg0 : !tt.ptr<f8E5M2>
+    %1 = arith.truncf %cst : f32 to f8E5M2
+    %2 = arith.mulf %0, %1 : f8E5M2
+    %3 = tt.fp_to_fp %2 : f8E5M2 -> f32
+    tt.store %arg2, %3 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:60:16: error: 'llvm.fadd' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = x + y
+               ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E5M2>, %arg1: !tt.ptr<f8E5M2>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %0 = tt.load %arg0 : !tt.ptr<f8E5M2>
+    %1 = tt.load %arg1 : !tt.ptr<f8E5M2>
+    %2 = arith.addf %0, %1 : f8E5M2
+    %3 = tt.fp_to_fp %2 : f8E5M2 -> f32
+    tt.store %arg2, %3 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:62:16: error: 'llvm.fmul' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = x * y
+               ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E5M2>, %arg1: !tt.ptr<f8E5M2>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %0 = tt.load %arg0 : !tt.ptr<f8E5M2>
+    %1 = tt.load %arg1 : !tt.ptr<f8E5M2>
+    %2 = arith.mulf %0, %1 : f8E5M2
+    %3 = tt.fp_to_fp %2 : f8E5M2 -> f32
+    tt.store %arg2, %3 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:64:13: error: 'llvm.fsub' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = -x
+            ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E5M2>, %arg1: !tt.ptr<f8E5M2>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %cst = arith.constant 0.000000e+00 : f8E5M2
+    %0 = tt.load %arg0 : !tt.ptr<f8E5M2>
+    %1 = arith.subf %cst, %0 : f8E5M2
+    %2 = tt.fp_to_fp %1 : f8E5M2 -> f32
+    tt.store %arg2, %2 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:66:16: error: 'llvm.fcmp' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = x < y
+               ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E5M2>, %arg1: !tt.ptr<f8E5M2>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %0 = tt.load %arg0 : !tt.ptr<f8E5M2>
+    %1 = tt.load %arg1 : !tt.ptr<f8E5M2>
+    %2 = arith.cmpf olt, %0, %1 : f8E5M2
+    %3 = arith.uitofp %2 : i1 to f32
+    tt.store %arg2, %3 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:74:23: error: 'llvm.fadd' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = tl.sum(x + tl.zeros([4], dtype=x.dtype), axis=0)
+                      ^
+#blocked = #ttg.blocked<{sizePerThread = [1], threadsPerWarp = [32], warpsPerCTA = [4], order = [0]}>
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E5M2>, %arg1: !tt.ptr<f8E5M2>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %cst = arith.constant 0.000000e+00 : f8E5M2
+    %0 = tt.load %arg0 : !tt.ptr<f8E5M2>
+    %1 = arith.addf %0, %cst : f8E5M2
+    %2 = tt.splat %1 : f8E5M2 -> tensor<4xf8E5M2, #blocked>
+    %3 = "tt.reduce"(%2) <{axis = 0 : i32}> ({
+    ^bb0(%arg3: f8E5M2, %arg4: f8E5M2):
+      %5 = arith.addf %arg3, %arg4 : f8E5M2
+      tt.reduce.return %5 : f8E5M2
+    }) : (tensor<4xf8E5M2, #blocked>) -> f8E5M2
+    %4 = tt.fp_to_fp %3 : f8E5M2 -> f32
+    tt.store %arg2, %4 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:54:26: error: 'llvm.intr.maxnum' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = tl.maximum(x, y)
+                         ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E4M3FN>, %arg1: !tt.ptr<f8E4M3FN>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %0 = tt.load %arg0 : !tt.ptr<f8E4M3FN>
+    %1 = tt.load %arg1 : !tt.ptr<f8E4M3FN>
+    %2 = arith.maxnumf %0, %1 : f8E4M3FN
+    %3 = tt.fp_to_fp %2 : f8E4M3FN -> f32
+    tt.store %arg2, %3 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:56:16: error: 'llvm.fadd' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = x + 1
+               ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E4M3FN>, %arg1: !tt.ptr<f8E4M3FN>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %cst = arith.constant 1.000000e+00 : f8E4M3FN
+    %0 = tt.load %arg0 : !tt.ptr<f8E4M3FN>
+    %1 = arith.addf %0, %cst : f8E4M3FN
+    %2 = tt.fp_to_fp %1 : f8E4M3FN -> f32
+    tt.store %arg2, %2 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:58:16: error: 'llvm.fptrunc' op result #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = x * 0.1
+               ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E4M3FN>, %arg1: !tt.ptr<f8E4M3FN>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %cst = arith.constant 1.000000e-01 : f32
+    %0 = tt.load %arg0 : !tt.ptr<f8E4M3FN>
+    %1 = arith.truncf %cst : f32 to f8E4M3FN
+    %2 = arith.mulf %0, %1 : f8E4M3FN
+    %3 = tt.fp_to_fp %2 : f8E4M3FN -> f32
+    tt.store %arg2, %3 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:60:16: error: 'llvm.fadd' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = x + y
+               ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E4M3FN>, %arg1: !tt.ptr<f8E4M3FN>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %0 = tt.load %arg0 : !tt.ptr<f8E4M3FN>
+    %1 = tt.load %arg1 : !tt.ptr<f8E4M3FN>
+    %2 = arith.addf %0, %1 : f8E4M3FN
+    %3 = tt.fp_to_fp %2 : f8E4M3FN -> f32
+    tt.store %arg2, %3 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:62:16: error: 'llvm.fmul' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = x * y
+               ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E4M3FN>, %arg1: !tt.ptr<f8E4M3FN>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %0 = tt.load %arg0 : !tt.ptr<f8E4M3FN>
+    %1 = tt.load %arg1 : !tt.ptr<f8E4M3FN>
+    %2 = arith.mulf %0, %1 : f8E4M3FN
+    %3 = tt.fp_to_fp %2 : f8E4M3FN -> f32
+    tt.store %arg2, %3 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:64:13: error: 'llvm.fsub' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = -x
+            ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E4M3FN>, %arg1: !tt.ptr<f8E4M3FN>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %cst = arith.constant 0.000000e+00 : f8E4M3FN
+    %0 = tt.load %arg0 : !tt.ptr<f8E4M3FN>
+    %1 = arith.subf %cst, %0 : f8E4M3FN
+    %2 = tt.fp_to_fp %1 : f8E4M3FN -> f32
+    tt.store %arg2, %2 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:66:16: error: 'llvm.fcmp' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = x < y
+               ^
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E4M3FN>, %arg1: !tt.ptr<f8E4M3FN>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %0 = tt.load %arg0 : !tt.ptr<f8E4M3FN>
+    %1 = tt.load %arg1 : !tt.ptr<f8E4M3FN>
+    %2 = arith.cmpf olt, %0, %1 : f8E4M3FN
+    %3 = arith.uitofp %2 : i1 to f32
+    tt.store %arg2, %3 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:74:23: error: 'llvm.fadd' op operand #0 must be floating point LLVM type or LLVM dialect-compatible vector of floating point LLVM type, but got 'i8'
+        r = tl.sum(x + tl.zeros([4], dtype=x.dtype), axis=0)
+                      ^
+#blocked = #ttg.blocked<{sizePerThread = [1], threadsPerWarp = [32], warpsPerCTA = [4], order = [0]}>
+module attributes {"ttg.num-ctas" = 1 : i32, "ttg.num-warps" = 4 : i32, ttg.target = "cuda:90", "ttg.threads-per-warp" = 32 : i32} {
+  tt.func public @narrow(%arg0: !tt.ptr<f8E4M3FN>, %arg1: !tt.ptr<f8E4M3FN>, %arg2: !tt.ptr<f32>) attributes {noinline = false} {
+    %cst = arith.constant 0.000000e+00 : f8E4M3FN
+    %0 = tt.load %arg0 : !tt.ptr<f8E4M3FN>
+    %1 = arith.addf %0, %cst : f8E4M3FN
+    %2 = tt.splat %1 : f8E4M3FN -> tensor<4xf8E4M3FN, #blocked>
+    %3 = "tt.reduce"(%2) <{axis = 0 : i32}> ({
+    ^bb0(%arg3: f8E4M3FN, %arg4: f8E4M3FN):
+      %5 = arith.addf %arg3, %arg4 : f8E4M3FN
+      tt.reduce.return %5 : f8E4M3FN
+    }) : (tensor<4xf8E4M3FN, #blocked>) -> f8E4M3FN
+    %4 = tt.fp_to_fp %3 : f8E4M3FN -> f32
+    tt.store %arg2, %4 : !tt.ptr<f32>
+    tt.return
+  }
+}
+
+{-#
+  external_resources: {
+    mlir_reproducer: {
+      pipeline: "builtin.module(tritongpu-combine-tensor-select-and-if, tritongpu-allocate-warp-groups, convert-scf-to-cf{allow-pattern-rollback=true}, gluon-inline, allocate-shared-memory-nv{compute-capability=90 ptx-version=87}, triton-tensor-memory-allocation, triton-nvidia-check-matmul-two-cta, tritongpu-global-scratch-memory-allocation, triton-nvidia-gpu-proxy-fence-insertion{compute-capability=90}, convert-triton-gpu-to-llvm{compute-capability=90 ptx-version=87}, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, convert-nv-gpu-to-llvm, convert-warp-specialize-to-llvm, canonicalize{  max-iterations=10 max-num-rewrites=-1 region-simplify=normal test-convergence=false top-down=true}, cse, symbol-dce, convert-nvvm-to-llvm, enable-line-info)",
+      disable_threading: true,
+      verify_each: true
+    }
+  }
+#-}
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: error: Failures have been detected while processing an MLIR pass pipeline
+/home/argustest/lizn/VeriTile-bf16/experiments/floating_point/triton_source_facts/probe.py:40:0: note: Pipeline failed while executing [`ConvertTritonGPUToLLVM` on 'builtin.module' operation]: reproducer generated at `std::errs, please share the reproducer above with Triton project.`
 triton 3.7.1
 
 == `/`, `//` and `%` on integer operands (result type, then PTX)
@@ -169,6 +585,79 @@ x.to(tl.float16) * y.to(tl.float16) -> fp16
 fp8e4nv x.to(tl.float16) * y.to(tl.float16): compiles
 tl.sum(x) -> fp8e4nv
 fp8e4nv tl.sum(x): fails (PassManager::run failed)
+
+== operands of two different types (result type printed by the compiler)
+tl.maximum(x, y) -> fp32
+bf16,fp16 tl.maximum(x, y): compiles
+tl.minimum(x, y) -> fp32
+bf16,fp16 tl.minimum(x, y): compiles
+x + y -> fp16
+bf16,fp16 x + y: compiles
+tl.where(x < x, x, y) -> fp16
+bf16,fp16 tl.where(x < x, x, y): compiles
+x * 1.5 -> bf16
+bf16,fp16 x * 1.5: compiles
+tl.where(x < x, x, 1.5) -> bf16
+bf16,fp16 tl.where(x < x, x, 1.5): compiles
+tl.maximum(x, y) -> fp32
+fp16,bf16 tl.maximum(x, y): compiles
+tl.minimum(x, y) -> fp32
+fp16,bf16 tl.minimum(x, y): compiles
+x + y -> fp16
+fp16,bf16 x + y: compiles
+tl.where(x < x, x, y) -> fp16
+fp16,bf16 tl.where(x < x, x, y): compiles
+x * 1.5 -> fp16
+fp16,bf16 x * 1.5: compiles
+tl.where(x < x, x, 1.5) -> fp16
+fp16,bf16 tl.where(x < x, x, 1.5): compiles
+tl.maximum(x, y) -> fp32
+i32,fp32 tl.maximum(x, y): compiles
+tl.minimum(x, y) -> fp32
+i32,fp32 tl.minimum(x, y): compiles
+x + y -> fp32
+i32,fp32 x + y: compiles
+tl.where(x < x, x, y) -> fp32
+i32,fp32 tl.where(x < x, x, y): compiles
+x * 1.5 -> fp32
+i32,fp32 x * 1.5: compiles
+tl.where(x < x, x, 1.5) -> fp32
+i32,fp32 tl.where(x < x, x, 1.5): compiles
+tl.maximum(x, y) -> fp16
+i32,fp16 tl.maximum(x, y): compiles
+tl.minimum(x, y) -> fp16
+i32,fp16 tl.minimum(x, y): compiles
+x + y -> fp16
+i32,fp16 x + y: compiles
+tl.where(x < x, x, y) -> fp16
+i32,fp16 tl.where(x < x, x, y): compiles
+x * 1.5 -> fp32
+i32,fp16 x * 1.5: compiles
+tl.where(x < x, x, 1.5) -> fp32
+i32,fp16 tl.where(x < x, x, 1.5): compiles
+tl.maximum(x, y) -> int32
+i32,i32 tl.maximum(x, y): compiles
+tl.minimum(x, y) -> int32
+i32,i32 tl.minimum(x, y): compiles
+x + y -> int32
+i32,i32 x + y: compiles
+tl.where(x < x, x, y) -> int32
+i32,i32 tl.where(x < x, x, y): compiles
+x * 1.5 -> fp32
+i32,i32 x * 1.5: compiles
+tl.where(x < x, x, 1.5) -> fp32
+i32,i32 tl.where(x < x, x, 1.5): compiles
+
+== tl.store of a value whose type differs from the pointer's element type (PTX)
+fp32 into *bf16: cvt.rn.bf16.f32 | setp.eq.b32
+fp32 into *fp16: cvt.rn.f16.f32 | setp.eq.b32
+bf16 into *fp32: cvt.f32.bf16 | setp.eq.b32
+bf16 into *fp16: cvt.f32.bf16 | cvt.rn.f16.f32 | setp.eq.b32
+fp32 into *i32: cvt.rzi.s32.f32 | setp.eq.b32
+i32 into *fp32: cvt.rn.f32.s32 | setp.eq.b32
+i32 into *bf16: cvt.rn.bf16.s32 | setp.eq.b32
+fp32 into *fp8e5: cvt.rn.satfinite.e5m2x2.f32 | setp.eq.b32
+fp32 into *fp32: setp.eq.b32
 
 == math function names
 tanh: tl=False tl.math=False libdevice=True
