@@ -383,23 +383,38 @@ theorem masked_scatter_readback {α : Type} (r : RegionName)
 
 end State
 
-/-- `a op b` on two bf16 values: both operands are widened to fp32, the
-operation is the fp32 one, and its result is narrowed to bf16. This is the code
-Triton emits: a bf16 operation and its spelling with explicit `.to(tl.float32)`
-and `.to(tl.bfloat16)` compile to the same PTX instructions for addition,
-subtraction, multiplication and division. The comparison is recorded in
-`experiments/floating_point/bf16_lowering/`. -/
-def bf16Binary {α : Type} (M : Algebra α) (p : Option ComputeDType) (op : Binary) (a b : α) : α :=
-  M.cast p .real .bf16 (M.binary p .real op (M.cast p .bf16 .real a) (M.cast p .bf16 .real b))
+/-- `a.to(tl.float32)` for a value of the 16-bit type `d`. -/
+def widenNarrow {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : FloatDType) (a : α) : α :=
+  M.cast p d .real a
+
+/-- `a op b` on two values of the 16-bit type `d` (bf16 or fp16): both operands
+are widened to fp32, the operation is the fp32 one, and its result is narrowed
+to `d`. This is the code Triton emits: the operation on the narrow type and its
+spelling with explicit `.to(tl.float32)` and `.to(d)` compile to the same PTX
+for addition, subtraction, multiplication, maximum and minimum. The comparison
+is recorded in `experiments/floating_point/narrow_float_lowering/`.
+
+Division is included for completeness only. Triton gives `a / b` on two narrow
+values the type fp32, and the source language does the same, so a division at a
+narrow type does not arise from source. -/
+def narrowBinary {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : FloatDType)
+    (op : Binary) (a b : α) : α :=
+  M.cast p .real d (M.binary p .real op (widenNarrow M p d a) (widenNarrow M p d b))
+
+/-- A comparison of two values of the 16-bit type `d` is the fp32 comparison
+of the widened values. -/
+def narrowCompare {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : FloatDType)
+    (compare : Option (α → α → Bool)) : Option (α → α → Bool) :=
+  compare.map fun test a b => test (widenNarrow M p d a) (widenNarrow M p d b)
 
 /-- Binary address arithmetic stays exact; floating arithmetic is opaque,
-except that bf16 arithmetic is fp32 arithmetic between two casts. -/
+except that bf16 and fp16 arithmetic is fp32 arithmetic between two casts. -/
 def numeric {α : Type} (M : Algebra α) (p : Option ComputeDType) (op : Binary) :
     {dtype : TileDType} → NumericDType dtype → Value α dtype → Value α dtype → Value α dtype
   | _, .real => M.binary p .real op
   | _, .fp32 => M.binary p .fp32 op
-  | _, .fp16 => M.binary p .fp16 op
-  | _, .bf16 => bf16Binary M p op
+  | _, .fp16 => narrowBinary M p .fp16 op
+  | _, .bf16 => narrowBinary M p .bf16 op
   | _, .f8e4 => M.binary p .f8e4 op
   | _, .f8e5 => M.binary p .f8e5 op
   | _, .nat => match op with
@@ -408,6 +423,23 @@ def numeric {α : Type} (M : Algebra α) (p : Option ComputeDType) (op : Binary)
   | _, .int => match op with
       | .add => (· + ·) | .sub => (· - ·) | .mul => (· * ·)
       | .div => (· / ·) | .max => max | .pow => fun a b => a ^ b.toNat
+
+/-- `tl.maximum` at a floating type. At bf16 and fp16 it is the fp32 maximum
+between two casts. -/
+def floatMaximum {α : Type} (M : Algebra α) (p : Option ComputeDType) : FloatDType → α → α → α
+  | .bf16 => narrowBinary M p .bf16 .max
+  | .fp16 => narrowBinary M p .fp16 .max
+  | d => M.binary p d .max
+
+/-- `tl.minimum` at a floating type. At bf16 and fp16 it is the fp32 minimum
+between two casts. -/
+def floatMinimum {α : Type} (M : Algebra α) (p : Option ComputeDType) :
+    FloatDType → Option (α → α → α)
+  | .bf16 => (M.minimum p .real).map fun least a b =>
+      M.cast p .real .bf16 (least (widenNarrow M p .bf16 a) (widenNarrow M p .bf16 b))
+  | .fp16 => (M.minimum p .real).map fun least a b =>
+      M.cast p .real .fp16 (least (widenNarrow M p .fp16 a) (widenNarrow M p .fp16 b))
+  | d => M.minimum p d
 
 def bop {A B C : Type} (f : A → B → C)
     (bc : Broadcast a b out) (va : TileIndex a → A) (vb : TileIndex b → B) : TileIndex out → C :=
@@ -441,8 +473,8 @@ def numericLt {α : Type} (M : Algebra α) (p : Option ComputeDType) :
     {dtype : TileDType} → ComparableDType dtype → Option (Value α dtype → Value α dtype → Bool)
   | _, .real => M.compareLt p .real
   | _, .fp32 => M.compareLt p .fp32
-  | _, .fp16 => M.compareLt p .fp16
-  | _, .bf16 => M.compareLt p .bf16
+  | _, .fp16 => narrowCompare M p .fp16 (M.compareLt p .real)
+  | _, .bf16 => narrowCompare M p .bf16 (M.compareLt p .real)
   | _, .f8e4 => M.compareLt p .f8e4
   | _, .f8e5 => M.compareLt p .f8e5
   | _, .int => some (fun a b => decide (a < b))
@@ -452,8 +484,8 @@ def numericLe {α : Type} (M : Algebra α) (p : Option ComputeDType) :
     {dtype : TileDType} → ComparableDType dtype → Option (Value α dtype → Value α dtype → Bool)
   | _, .real => M.compareLe p .real
   | _, .fp32 => M.compareLe p .fp32
-  | _, .fp16 => M.compareLe p .fp16
-  | _, .bf16 => M.compareLe p .bf16
+  | _, .fp16 => narrowCompare M p .fp16 (M.compareLe p .real)
+  | _, .bf16 => narrowCompare M p .bf16 (M.compareLe p .real)
   | _, .f8e4 => M.compareLe p .f8e4
   | _, .f8e5 => M.compareLe p .f8e5
   | _, .int => some (fun a b => decide (a ≤ b))
@@ -465,8 +497,8 @@ def numericEq {α : Type} (M : Algebra α) (p : Option ComputeDType) :
     {dtype : TileDType} → ComparableDType dtype → Option (Value α dtype → Value α dtype → Bool)
   | _, .real => M.compareEq p .real
   | _, .fp32 => M.compareEq p .fp32
-  | _, .fp16 => M.compareEq p .fp16
-  | _, .bf16 => M.compareEq p .bf16
+  | _, .fp16 => narrowCompare M p .fp16 (M.compareEq p .real)
+  | _, .bf16 => narrowCompare M p .bf16 (M.compareEq p .real)
   | _, .f8e4 => M.compareEq p .f8e4
   | _, .f8e5 => M.compareEq p .f8e5
   | _, .nat => some (fun a b => decide (a = b))
@@ -604,10 +636,10 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
   | .minPosInf a, s => return (M.unary p .minPosInf) ∘ (← evalOp M p a s)
   | .max2 bc a b, s => return bop (M.binary p .real .max) bc (← evalOp M p a s) (← evalOp M p b s)
   | .maximumFloat dtype bc a b, s =>
-      return bop (fun x y => ofFloat dtype (M.binary p dtype .max
+      return bop (fun x y => ofFloat dtype (floatMaximum M p dtype
         (toFloat dtype x) (toFloat dtype y))) bc (← evalOp M p a s) (← evalOp M p b s)
   | .minimumFloat dtype bc a b, s => do
-      let minimum ← M.minimum p dtype
+      let minimum ← floatMinimum M p dtype
       let va ← evalOp M p a s
       let vb ← evalOp M p b s
       return bop (fun x y => ofFloat dtype

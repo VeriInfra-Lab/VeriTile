@@ -20,6 +20,9 @@ inductive Trace where
 def model (rest : Algebra Trace) : Algebra Trace :=
   { rest with
     fmaTyped := fun dtype => some (Trace.fused dtype)
+    /- Half arithmetic is fp32 arithmetic between two casts; the casts leave
+    the trace unchanged, so it shows the arithmetic alone. -/
+    cast := fun _ _ _ a => a
     binary := fun _ _ op a b => match op with
       | .mul => .multiply a b
       | .add => .add a b
@@ -58,7 +61,7 @@ theorem fused_not_split (rest : Algebra Trace) :
     (evalExpr (model rest) (fused 0 1 2) initial).map (fun v => v PUnit.unit) ≠
       (evalExpr (model rest) split initial).map (fun v => v PUnit.unit) := by
   rw [single_half_primitive]
-  simp [split,evalExpr,evalOp_unfold,numeric,bop,model,initial,Cell.read,
+  simp [split,evalExpr,evalOp_unfold,numeric,narrowBinary,widenNarrow,bop,model,initial,Cell.read,
     ofFloat,toFloat,Region.cast,Broadcast.leftIndex,Broadcast.rightIndex]
 
 /-- The stored cell keeps the half tag as well as the fused result. -/

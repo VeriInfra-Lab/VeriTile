@@ -1,0 +1,49 @@
+# Lowering of bf16 and fp16 operations
+
+`FP.Structural` defines an operation on two bf16 or fp16 values as: widen both
+operands to fp32, apply the fp32 operation, narrow the result
+(`narrowBinary`, `narrowCompare`, `floatMaximum`, `floatMinimum`). This
+directory records the evidence for those definitions.
+
+`compare_ptx.py` compiles two kernels per operation and compares the PTX:
+
+- native: `out = a op b` with `a`, `b` loaded in the narrow type `T`;
+- widened: `out = (a.to(float32) op b.to(float32)).to(T)`.
+
+`report.txt` is its output for Triton 3.7.1. For bf16 and fp16, on sm90, sm80
+and sm75, both spellings emit identical instructions for addition,
+subtraction, multiplication, `tl.maximum`, `tl.minimum`, `<`, `<=` and `==`.
+A three-operation chain (`a*b`, `+c`, `-a`) also matches, with FP fusion on
+and off.
+
+```sh
+pip install triton==3.7.1
+python compare_ptx.py > report.txt     # exits 1 if any pair differs
+```
+
+## What else the report records
+
+- **Result types.** `x / y` and `x / 2.0` on a narrow `x` have type fp32: the
+  operands are widened, divided with `div.full.f32` (the approximate fp32
+  division, not `tl.div_rn`), and nothing narrows the quotient. `x * 2.0` and
+  `x + 0.000001` keep the type of `x`. bf16 with fp16 gives fp16. A narrow
+  value with an fp32 value gives fp32. The source language assigns the same
+  types.
+- **Negation.** `-x` emits `0 - x`. The negation of `+0` is therefore `+0`.
+  `FP.Structural` models negation as an exact change of sign; the two differ
+  only in the sign of a zero.
+- **Unary functions.** Triton rejects `tl.exp`, `tl.log`, `tl.sqrt` and
+  `tl.rsqrt` on a bf16 or fp16 input. The source language accepts them and
+  widens the input.
+- **FP fusion.** With fusion on (the Triton default), `a*b + c` emits one
+  `fma`: the product is not narrowed before the addition. The definitions
+  model each operation separately, which is what Triton emits with
+  `enable_fp_fusion=False`. Fusion is the subject of the `FMA-CONTRACT` rule.
+
+## Scope
+
+- The comparison is of emitted code. No kernel was executed on a GPU.
+- Only Triton 3.7.1 was compiled. Other versions need their own report.
+- Only bf16 and fp16 are covered. The fp8 types were not compared.
+- Reductions are not covered. `tl.sum` over a narrow tile accumulates in the
+  narrow type and emits different code from a sum of the widened tile.

@@ -1,0 +1,163 @@
+triton 3.7.1
+
+== native and widened spellings
+sm90 bf16 add: identical=True
+  native : add.rn.bf16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 bf16 sub: identical=True
+  native : sub.rn.bf16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 bf16 mul: identical=True
+  native : mul.rn.bf16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 bf16 max: identical=True
+  native : max.bf16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 bf16 min: identical=True
+  native : min.bf16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 bf16 lt: identical=True
+  native : setp.lt.bf16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 bf16 le: identical=True
+  native : setp.le.bf16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 bf16 eq: identical=True
+  native : setp.eq.bf16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 bf16 mul-add-sub fusion=True: identical=True
+  native : fma.rn.bf16 %r, %r, %r, %r; | sub.bf16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 bf16 mul-add-sub fusion=False: identical=True
+  native : mul.rn.bf16 %r, %r, %r; | add.rn.bf16 %r, %r, %r; | sub.rn.bf16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 fp16 add: identical=True
+  native : add.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 fp16 sub: identical=True
+  native : sub.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 fp16 mul: identical=True
+  native : mul.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 fp16 max: identical=True
+  native : max.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 fp16 min: identical=True
+  native : min.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 fp16 lt: identical=True
+  native : setp.lt.f16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 fp16 le: identical=True
+  native : setp.le.f16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 fp16 eq: identical=True
+  native : setp.eq.f16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 fp16 mul-add-sub fusion=True: identical=True
+  native : fma.rn.f16 %r, %r, %r, %r; | sub.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm90 fp16 mul-add-sub fusion=False: identical=True
+  native : mul.rn.f16 %r, %r, %r; | add.rn.f16 %r, %r, %r; | sub.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 bf16 add: identical=True
+  native : mov.b16 %r, 0x3F80; | fma.rn.bf16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 bf16 sub: identical=True
+  native : mov.b16 %r, 0xBF80; | fma.rn.bf16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 bf16 mul: identical=True
+  native : mov.b16 %r, 0x8000; | fma.rn.bf16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 bf16 max: identical=True
+  native : max.bf16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 bf16 min: identical=True
+  native : min.bf16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 bf16 lt: identical=True
+  native : cvt.f32.bf16 %r, %r; | cvt.f32.bf16 %r, %r; | setp.lt.f32 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 bf16 le: identical=True
+  native : cvt.f32.bf16 %r, %r; | cvt.f32.bf16 %r, %r; | setp.le.f32 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 bf16 eq: identical=True
+  native : cvt.f32.bf16 %r, %r; | cvt.f32.bf16 %r, %r; | setp.eq.f32 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 bf16 mul-add-sub fusion=True: identical=True
+  native : fma.rn.bf16 %r, %r, %r, %r; | mov.b16 %r, 0xBF80; | fma.rn.bf16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 bf16 mul-add-sub fusion=False: identical=True
+  native : mov.b16 %r, 0x8000; | fma.rn.bf16 %r, %r, %r, %r; | mov.b16 %r, 0x3F80; | fma.rn.bf16 %r, %r, %r, %r; | mov.b16 %r, 0xBF80; | fma.rn.bf16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 fp16 add: identical=True
+  native : add.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 fp16 sub: identical=True
+  native : sub.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 fp16 mul: identical=True
+  native : mul.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 fp16 max: identical=True
+  native : max.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 fp16 min: identical=True
+  native : min.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 fp16 lt: identical=True
+  native : setp.lt.f16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 fp16 le: identical=True
+  native : setp.le.f16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 fp16 eq: identical=True
+  native : setp.eq.f16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 fp16 mul-add-sub fusion=True: identical=True
+  native : fma.rn.f16 %r, %r, %r, %r; | sub.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm80 fp16 mul-add-sub fusion=False: identical=True
+  native : mul.rn.f16 %r, %r, %r; | add.rn.f16 %r, %r, %r; | sub.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 bf16 add: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | add.rn.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | setp.nan.f32 %r, %r, %r; | selp.b32 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 bf16 sub: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | sub.rn.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | setp.nan.f32 %r, %r, %r; | selp.b32 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 bf16 mul: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | mul.rn.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | setp.nan.f32 %r, %r, %r; | selp.b32 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 bf16 max: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | max.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | setp.nan.f32 %r, %r, %r; | selp.b32 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 bf16 min: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | min.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | setp.nan.f32 %r, %r, %r; | selp.b32 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 bf16 lt: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | setp.lt.f32 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 bf16 le: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | setp.le.f32 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 bf16 eq: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | setp.eq.f32 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 bf16 mul-add-sub fusion=True: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | fma.rn.f32 %r, %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | setp.nan.f32 %r, %r, %r; | selp.b32 %r, %r, %r, %r; | sub.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | setp.nan.f32 %r, %r, %r; | selp.b32 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 bf16 mul-add-sub fusion=False: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | mul.rn.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | setp.nan.f32 %r, %r, %r; | selp.b32 %r, %r, %r, %r; | cvt.u32.u16 %r, %r; | add.rn.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | setp.nan.f32 %r, %r, %r; | selp.b32 %r, %r, %r, %r; | sub.rn.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | setp.nan.f32 %r, %r, %r; | selp.b32 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 fp16 add: identical=True
+  native : add.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 fp16 sub: identical=True
+  native : sub.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 fp16 mul: identical=True
+  native : mul.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 fp16 max: identical=True
+  native : cvt.f32.f16 %r, %r; | cvt.f32.f16 %r, %r; | max.f32 %r, %r, %r; | cvt.rn.f16.f32 %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 fp16 min: identical=True
+  native : cvt.f32.f16 %r, %r; | cvt.f32.f16 %r, %r; | min.f32 %r, %r, %r; | cvt.rn.f16.f32 %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 fp16 lt: identical=True
+  native : setp.lt.f16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 fp16 le: identical=True
+  native : setp.le.f16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 fp16 eq: identical=True
+  native : setp.eq.f16 %r, %r, %r; | selp.b16 %r, %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 fp16 mul-add-sub fusion=True: identical=True
+  native : fma.rn.f16 %r, %r, %r, %r; | sub.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+sm75 fp16 mul-add-sub fusion=False: identical=True
+  native : mul.rn.f16 %r, %r, %r; | add.rn.f16 %r, %r, %r; | sub.rn.f16 %r, %r, %r; | setp.eq.b32 %r, %r, 0;
+
+== result types (printed by tl.static_print during compilation)
+x : bf16, other narrow type : fp16
+x / x -> fp32
+x / 2.0 -> fp32
+x * 2.0 -> bf16
+x + 0.000001 -> bf16
+x + other narrow type -> fp16
+x * x.to(float32) -> fp32
+-x -> bf16
+x : fp16, other narrow type : bf16
+x / x -> fp32
+x / 2.0 -> fp32
+x * 2.0 -> fp16
+x + 0.000001 -> fp16
+x + other narrow type -> fp16
+x * x.to(float32) -> fp32
+-x -> fp16
+
+== division and negation, sm90
+x / x -> fp32
+bf16 x / x: mad.wide.u32 %r, %r, 2, %r; | cvt.f32.bf16 %r, %r; | div.full.f32 %r, %r, %r; | mad.wide.u32 %r, %r, 4, %r; | setp.eq.b32 %r, %r, 0;
+-x -> bf16
+bf16 -x: mad.wide.u32 %r, %r, 2, %r; | mov.b16 %r, 0x0000; | sub.rn.bf16 %r, %r, %r; | mad.wide.u32 %r, %r, 4, %r; | cvt.f32.bf16 %r, %r; | setp.eq.b32 %r, %r, 0;
+x / x -> fp32
+fp16 x / x: mad.wide.u32 %r, %r, 2, %r; | cvt.f32.f16 %r, %r; | div.full.f32 %r, %r, %r; | mad.wide.u32 %r, %r, 4, %r; | setp.eq.b32 %r, %r, 0;
+-x -> fp16
+fp16 -x: mad.wide.u32 %r, %r, 2, %r; | mov.b16 %r, 0x0000; | sub.rn.f16 %r, %r, %r; | mad.wide.u32 %r, %r, 4, %r; | cvt.f32.f16 %r, %r; | setp.eq.b32 %r, %r, 0;
+
+== unary functions on narrow inputs
+tl.exp(bf16): rejected: Expected dtype ['fp32', 'fp64'] but got bf16
+tl.log(bf16): rejected: Expected dtype ['fp32', 'fp64'] but got bf16
+tl.sqrt(bf16): rejected: Expected dtype ['fp32', 'fp64'] but got bf16
+tl.rsqrt(bf16): rejected: Expected dtype ['fp32', 'fp64'] but got bf16
+tl.exp(fp16): rejected: Expected dtype ['fp32', 'fp64'] but got fp16
+tl.log(fp16): rejected: Expected dtype ['fp32', 'fp64'] but got fp16
+tl.sqrt(fp16): rejected: Expected dtype ['fp32', 'fp64'] but got fp16
+tl.rsqrt(fp16): rejected: Expected dtype ['fp32', 'fp64'] but got fp16
+
+all native/widened pairs identical: True

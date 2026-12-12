@@ -101,13 +101,13 @@ theorem typed_source_execution {α : Type} [Inhabited α] (M : Algebra α)
     (dtype : FloatDType) (a b out : RegionName) (s : State α) :
     ∃ final, exec M (typedSource dtype a b out) s = some final ∧
       final.mem = (s.write out 0 (.mk dtype.toTileDType
-        (ofFloat dtype (M.binary none dtype .max
+        (ofFloat dtype (floatMaximum M none dtype
           (toFloat dtype ((s.mem a 0).read dtype.toTileDType))
           (toFloat dtype ((s.mem b 0).read dtype.toTileDType)))))).mem := by
   cases dtype <;> simp [typedSource, exec, ComputeKernel.surfaceBody, run, step,
     evalExpr, evalComputeOp, evalOp_unfold, store, bop,
     TileShape.allIndices, Broadcast.leftIndex, Broadcast.rightIndex,
-    State.setReg, State.write, toFloat, ofFloat, Region.cast, Option.bind]
+    State.setReg, State.write, toFloat, ofFloat, Region.cast, Option.bind, floatMaximum]
 
 abbrev Word := FP.Value .fp32
 local instance : Inhabited Word := ⟨FP.Value.zero .fp32⟩
@@ -146,7 +146,7 @@ theorem source_handles_both_nan_positions (rest : Algebra Word) (flip : Bool) :
   obtain ⟨final, he, hm⟩ := typed_source_execution (maxBackend rest) .fp32 "a" "b" "out" (initial flip)
   refine ⟨final, he, ?_, ?_⟩
   all_goals rw [hm]
-  all_goals cases flip <;> simp [State.write, initial, Cell.read, maxBackend,
+  all_goals cases flip <;> simp [State.write, initial, Cell.read, maxBackend, floatMaximum,
     toFloat, ofFloat, single_nan_values.1, single_nan_values.2.1]
 
 #axiomsClean typed_source_shape
