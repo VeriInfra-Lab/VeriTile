@@ -38,4 +38,17 @@ example (X : RegionName) :
     (complement X).surfaceBody[1]? = some (.assign .int [] "r"
       (.alg (.sub .int .nil (.sub .int .nil (.constInt 0) (.ref .int [] "x")) (.constInt 1)))) := rfl
 
+def shiftRightByTensor (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32, Y = tl.int32
+  x = tl.load(X)
+  y = tl.load(Y)
+  r = x >> y
+}
+
+/-- A signed count is read as a natural number. A negative count, like a count
+of 32 or more, is undefined in Triton and remains a source-domain premise. -/
+example (X Y : RegionName) :
+    (shiftRightByTensor X Y).surfaceBody[2]? = some (.assign .int [] "r"
+      (.alg (.intShiftRight .nil (.ref .int [] "x") (.castIntToNat (.ref .int [] "y"))))) := rfl
+
 end VeriTile.Tests.SignedShiftAndComplement
