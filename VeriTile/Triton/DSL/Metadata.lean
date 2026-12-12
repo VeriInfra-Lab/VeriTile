@@ -156,6 +156,14 @@ private partial def exprRegions (assigned : RegionBindings) :
   | `(tritonExpr| tl.atan($e:tritonExpr))        => exprRegions assigned e
   | `(tritonExpr| tl.cosh($e:tritonExpr))        => exprRegions assigned e
   | `(tritonExpr| tl.sinh($e:tritonExpr))        => exprRegions assigned e
+  | `(tritonExpr| libdevice.tan($e:tritonExpr)) => exprRegions assigned e
+  | `(tritonExpr| tl.extra.cuda.libdevice.tan($e:tritonExpr)) => exprRegions assigned e
+  | `(tritonExpr| libdevice.atan($e:tritonExpr)) => exprRegions assigned e
+  | `(tritonExpr| tl.extra.cuda.libdevice.atan($e:tritonExpr)) => exprRegions assigned e
+  | `(tritonExpr| libdevice.cosh($e:tritonExpr)) => exprRegions assigned e
+  | `(tritonExpr| tl.extra.cuda.libdevice.cosh($e:tritonExpr)) => exprRegions assigned e
+  | `(tritonExpr| libdevice.sinh($e:tritonExpr)) => exprRegions assigned e
+  | `(tritonExpr| tl.extra.cuda.libdevice.sinh($e:tritonExpr)) => exprRegions assigned e
   | `(tritonExpr| tl.erf($e:tritonExpr))         => exprRegions assigned e
   | `(tritonExpr| tl.extra.cuda.libdevice.erf($e:tritonExpr)) => exprRegions assigned e
   | `(tritonExpr| tl.abs($e:tritonExpr))         => exprRegions assigned e
