@@ -383,13 +383,23 @@ theorem masked_scatter_readback {α : Type} (r : RegionName)
 
 end State
 
-/-- Binary address arithmetic stays exact; floating arithmetic is opaque. -/
+/-- `a op b` on two bf16 values: both operands are widened to fp32, the
+operation is the fp32 one, and its result is narrowed to bf16. This is the code
+Triton emits: a bf16 operation and its spelling with explicit `.to(tl.float32)`
+and `.to(tl.bfloat16)` compile to the same PTX instructions for addition,
+subtraction, multiplication and division. The comparison is recorded in
+`experiments/floating_point/bf16_lowering/`. -/
+def bf16Binary {α : Type} (M : Algebra α) (p : Option ComputeDType) (op : Binary) (a b : α) : α :=
+  M.cast p .real .bf16 (M.binary p .real op (M.cast p .bf16 .real a) (M.cast p .bf16 .real b))
+
+/-- Binary address arithmetic stays exact; floating arithmetic is opaque,
+except that bf16 arithmetic is fp32 arithmetic between two casts. -/
 def numeric {α : Type} (M : Algebra α) (p : Option ComputeDType) (op : Binary) :
     {dtype : TileDType} → NumericDType dtype → Value α dtype → Value α dtype → Value α dtype
   | _, .real => M.binary p .real op
   | _, .fp32 => M.binary p .fp32 op
   | _, .fp16 => M.binary p .fp16 op
-  | _, .bf16 => M.binary p .bf16 op
+  | _, .bf16 => bf16Binary M p op
   | _, .f8e4 => M.binary p .f8e4 op
   | _, .f8e5 => M.binary p .f8e5 op
   | _, .nat => match op with

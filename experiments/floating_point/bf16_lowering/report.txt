@@ -1,0 +1,38 @@
+triton 3.7.1
+sm90 add: identical=True
+  native : add.bf16 %r, %r, %r;
+sm90 sub: identical=True
+  native : sub.bf16 %r, %r, %r;
+sm90 mul: identical=True
+  native : mul.bf16 %r, %r, %r;
+sm90 div: identical=True
+  native : cvt.f32.bf16 %r, %r; | cvt.f32.bf16 %r, %r; | div.full.f32 %r, %r, %r; | cvt.rn.bf16.f32 %r, %r;
+sm90 mul-add-sub fusion=True: identical=True
+  native : fma.rn.bf16 %r, %r, %r, %r; | sub.bf16 %r, %r, %r;
+sm90 mul-add-sub fusion=False: identical=True
+  native : mul.rn.bf16 %r, %r, %r; | add.rn.bf16 %r, %r, %r; | sub.rn.bf16 %r, %r, %r;
+sm80 add: identical=True
+  native : mov.b16 %r, 0x3F80; | fma.rn.bf16 %r, %r, %r, %r;
+sm80 sub: identical=True
+  native : mov.b16 %r, 0xBF80; | fma.rn.bf16 %r, %r, %r, %r;
+sm80 mul: identical=True
+  native : mov.b16 %r, 0x8000; | fma.rn.bf16 %r, %r, %r, %r;
+sm80 div: identical=True
+  native : cvt.f32.bf16 %r, %r; | cvt.f32.bf16 %r, %r; | div.full.f32 %r, %r, %r; | cvt.rn.bf16.f32 %r, %r;
+sm80 mul-add-sub fusion=True: identical=True
+  native : fma.rn.bf16 %r, %r, %r, %r; | mov.b16 %r, 0xBF80; | fma.rn.bf16 %r, %r, %r, %r;
+sm80 mul-add-sub fusion=False: identical=True
+  native : mov.b16 %r, 0x8000; | fma.rn.bf16 %r, %r, %r, %r; | mov.b16 %r, 0x3F80; | fma.rn.bf16 %r, %r, %r, %r; | mov.b16 %r, 0xBF80; | fma.rn.bf16 %r, %r, %r, %r;
+sm75 add: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | add.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | selp.b32 %r, %r, %r, %r;
+sm75 sub: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | sub.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | selp.b32 %r, %r, %r, %r;
+sm75 mul: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | mul.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | selp.b32 %r, %r, %r, %r;
+sm75 div: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | div.full.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | selp.b32 %r, %r, %r, %r;
+sm75 mul-add-sub fusion=True: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | fma.rn.f32 %r, %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | selp.b32 %r, %r, %r, %r; | sub.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | selp.b32 %r, %r, %r, %r;
+sm75 mul-add-sub fusion=False: identical=True
+  native : cvt.u32.u16 %r, %r; | cvt.u32.u16 %r, %r; | mul.rn.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | selp.b32 %r, %r, %r, %r; | cvt.u32.u16 %r, %r; | add.rn.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | selp.b32 %r, %r, %r, %r; | sub.rn.f32 %r, %r, %r; | bfe.u32 %r, %r, 16, 1; | add.s32 %r, %r, %r; | add.s32 %r, %r, 32767; | selp.b32 %r, %r, %r, %r;
+all identical: True
