@@ -380,6 +380,19 @@ i32 % bf16: cvt.rn.f32.s32 cvt.f32.bf16 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.r
 % -> int32
 i32 % i32: cvt.rn.f32.s32
 
+== uint32 arithmetic
+u + v, u - v, u * v, u // v, u % v, u << 3, u >> 3, u - 1, tl.where(u < v, u, v):
+  %0 = arith.addi %u, %v : i32
+  %1 = arith.subi %u, %v : i32
+  %2 = arith.muli %u, %v : i32
+  %3 = arith.divui %u, %v : i32
+  %4 = arith.remui %u, %v : i32
+  %5 = arith.shli %u, %c3_i32 : i32
+  %6 = arith.shrui %u, %c3_i32 : i32
+  %7 = arith.subi %u, %c1_i32 : i32
+  %8 = arith.cmpi ult, %u, %v : i32
+  %9 = arith.select %8, %u, %v : i32
+
 == Python float beside an fp64 tensor
 x * 0.1, tl.where(c, x, 0.1), tl.maximum(x, 0.1), tl.minimum(0.1, x), x > 0.1:
   %cst = arith.constant 0.10000000149011612 : f64

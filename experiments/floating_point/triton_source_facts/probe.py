@@ -294,6 +294,21 @@ def static_range_index(A, O, N: tl.constexpr):
 
 
 @triton.jit
+def unsigned_arith(U, V, O):
+    u = tl.load(U)
+    v = tl.load(V)
+    tl.store(O, u + v)
+    tl.store(O, u - v)
+    tl.store(O, u * v)
+    tl.store(O, u // v)
+    tl.store(O, u % v)
+    tl.store(O, u << 3)
+    tl.store(O, u >> 3)
+    tl.store(O, u - 1)
+    tl.store(O, tl.where(u < v, u, v))
+
+
+@triton.jit
 def float_beside_fp64(A, B, O, P):
     x = tl.load(A)
     y = tl.load(B)
@@ -635,6 +650,15 @@ def main():
         ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": f"*{a}", "B": f"*{b}", "O": "*fp32"}),
                       target=target).asm["ptx"]
         print(f"{a} % {b}: " + " ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub|testp|selp")))
+
+    print("\n== uint32 arithmetic")
+    ttir = compile(ASTSource(fn=unsigned_arith, constexprs={},
+                             signature={"U": "*u32", "V": "*u32", "O": "*u32"}),
+                   target=target).asm["ttir"]
+    print("u + v, u - v, u * v, u // v, u % v, u << 3, u >> 3, u - 1, tl.where(u < v, u, v):")
+    for line in ttir.splitlines():
+        if re.search(r"arith\.(addi|subi|muli|divui|divsi|remui|remsi|shli|shrui|shrsi|cmpi|select)", line):
+            print("  " + re.sub(r" loc\(.*", "", line.strip()))
 
     print("\n== Python float beside an fp64 tensor")
     ttir = compile(ASTSource(fn=float_beside_fp64, constexprs={},

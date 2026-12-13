@@ -89,8 +89,14 @@ bf16 and fp16 operands are widened and the result is fp32.
 
 Triton converts the signed operand to uint32: `i + u`, `i - u`,
 `tl.maximum(i, u)` and `tl.where(c, i, u)` are uint32, and `i // u`, `i % u`
-are rejected. The DSL has no unsigned width and computes these on mathematical
-integers; see the premise in `documents/TritonSubset.md`.
+are rejected. The DSL rejects a signed operand beside a uint32 value; see
+"Unsigned integers" in `documents/TritonSubset.md`.
+
+## uint32 arithmetic
+
+`+`, `-`, `*` and `<<` on uint32 values are the 32-bit `addi`, `subi`, `muli`
+and `shli`, which wrap modulo 2^32; `//`, `%`, `>>` and `<` are the unsigned
+`divui`, `remui`, `shrui` and `cmpi ult`.
 
 ## `tl.floor` and `tl.ceil`
 
