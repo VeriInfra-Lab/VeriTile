@@ -231,7 +231,28 @@ def expandStorageDTypeExpr (dt : TSyntax `tritonExpr) : MacroM DInfo :=
       else expandDTypeExpr dt
   | _ => expandDTypeExpr dt
 
+/-- The key of the entry placed in front of the environment after a `range`
+loop whose index name was already bound. In Triton 3.7.1 that name is
+`ub.poison` after the loop, whatever it held before; a later assignment to the
+name is pushed in front of this entry and makes it readable again. -/
+def finishedLoopIndexKey (name : String) : String := "index of a finished loop: " ++ name
+
+/-- Whether the newest record of `name` is that it indexed a finished loop. -/
+def envIsFinishedLoopIndex : Env → String → Bool
+  | entry :: rest, name =>
+      if entry.1 == name then Bool.false
+      else if entry.1 == finishedLoopIndexKey name then Bool.true
+      else envIsFinishedLoopIndex rest name
+  | [], _ => Bool.false
+
+def markFinishedLoopIndex (env : Env) (name : String) : Env :=
+  if env.any (fun entry => entry.1 == name) then
+    (finishedLoopIndexKey name, .nat, .dims [], none) :: env
+  else env
+
 def lookupEnv (env : Env) (name : String) : MacroM (DInfo × SInfo) := do
+  if envIsFinishedLoopIndex env name then
+    Macro.throwError ("`" ++ name ++ "` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it")
   match env.find? (fun entry => entry.1 == name) with
   | some (_, dtype, shape, _) => pure (dtype, shape)
   | none => Macro.throwError ("unknown Triton identifier `" ++ name ++ "`")

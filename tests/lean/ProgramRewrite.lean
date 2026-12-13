@@ -39,10 +39,11 @@ theorem keeps_range_iterations :
   funext dtype shape name
   by_cases hn : name = "i" <;> simp [hn]
 
-/-- No body executes when the bounds are empty or the modeled stride is zero. -/
+/-- No body executes when the bounds are empty. A zero stride has no value:
+Triton compiles such a loop and it does not terminate. -/
 theorem keeps_empty_and_zero_stride :
     stepForRangeAux "i" 3 3 1 missing initial = some initial ∧
-      stepForRangeAux "i" 0 3 0 missing initial = some initial := by
+      stepForRangeAux "i" 0 3 0 missing initial = none := by
   constructor
   · exact stepForRangeAux.step_ge (by decide) (by decide)
   · exact stepForRangeAux.step_zero_step

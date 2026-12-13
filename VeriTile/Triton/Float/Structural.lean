@@ -1128,11 +1128,12 @@ termination_by _ => (sizeOf body + 1, stop - start)
 decreasing_by all_goals omega
 
 /-- Range bounds are evaluated once on entry. As in the existing operational
-semantics, a zero stride or an empty interval executes no iterations. -/
+semantics, an empty interval executes no iterations. A zero stride has no
+value: Triton compiles such a loop and it does not terminate. -/
 noncomputable def range {α : Type} [Inhabited α] (M : Algebra α)
     (idx : RegName) (cur stop stride : Nat) (body : List ComputeStmt) :
     State α → Option (State α)
-  | s => if stride = 0 then some s
+  | s => if stride = 0 then none
     else if cur < stop then do
       let t ← run M body (s.setReg idx .nat [] (fun _ => cur))
       range M idx (cur + stride) stop stride body t
@@ -1146,7 +1147,7 @@ fixed throughout execution; only the body changes the program state. -/
 noncomputable def rangeInt {α : Type} [Inhabited α] (M : Algebra α)
     (idx : RegName) (cur stop : Int) (stride : Nat) (body : List ComputeStmt) :
     State α → Option (State α)
-  | s => if stride = 0 then some s
+  | s => if stride = 0 then none
     else if cur < stop then do
       let t ← run M body (s.setReg idx .int [] (fun _ => cur))
       rangeInt M idx (cur + stride) stop stride body t

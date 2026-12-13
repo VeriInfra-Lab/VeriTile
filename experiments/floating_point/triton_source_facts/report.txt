@@ -655,6 +655,27 @@ tl.where(i > 0, i, 0.5) -> fp32
 tl.sqrt(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
 tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
 
+== range loops: index after the loop, zero step, changed bound, negative step (source IR)
+  index after:
+    %c0_i32 = arith.constant 0 : i32
+    %3 = ub.poison : i32
+    scf.for %j_0 = %0 to %1 step %2  : i32 {
+    %5 = arith.sitofp %3 : i32 to f32
+  step:
+    %c0_i32 = arith.constant 0 : i32
+    %c0_i32_0 = arith.constant 0 : i32
+    %3 = ub.poison : i32
+    scf.for %j = %0 to %1 step %2  : i32 {
+  bound changes:
+    %c0_i32 = arith.constant 0 : i32
+    %3 = ub.poison : i32
+    %n_0 = scf.for %j = %0 to %1 step %2 iter_args(%n_1 = %n) -> (i32)  : i32 {
+  negative:
+    %c0_i32 = arith.constant 0 : i32
+    %3 = ub.poison : i32
+    scf.for %arg2 = %0 to %1 step %2  : i32 {
+    %4 = arith.subi %1, %arg2 : i32
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

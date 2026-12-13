@@ -347,10 +347,8 @@ theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
   | cur, s, hP, hu, s_fin, hrun => by
       rw [stepForRangeAuxR] at hrun
       by_cases hz : step = 0
-      · rw [if_pos hz, Option.some.injEq] at hrun
-        subst hrun
-        exact ⟨A.flattenState s, by rw [stepForRangeAuxR, if_pos hz],
-          BlockState.ObsAgree.refl _, A.regsDefEq_flattenState s⟩
+      · rw [if_pos hz] at hrun
+        cases hrun
       · rw [if_neg hz] at hrun
         by_cases hlt : cur < stop
         · rw [if_pos hlt] at hrun

@@ -489,6 +489,16 @@ Supported stores:
   fp32, and likewise `tl.program_id(0) * 0.1`. The DSL records a variable
   assigned from one of these (or copied from such a variable) and expands its
   arithmetic with a Python float that way.
+- **After a `range` loop its index is undefined.** Triton 3.7.1 leaves the
+  name `ub.poison` after the loop, whatever it held before. The DSL rejects a
+  read of it until it is assigned again. A `while` loop is different: its
+  counter is advanced by the body and keeps its final value. The DSL
+  recognises a `while` by its lowered shape (the range starts at the counter
+  and the body ends by incrementing it), so a `for` loop written in that
+  shape by hand is not rejected.
+- **A loop whose step is 0 has no value.** Triton compiles `range(a, b, 0)`
+  as it stands and the loop does not terminate. Loop lemmas therefore take a
+  nonzero step.
 - **A `tl.static_range` index is a Python integer.** Triton unrolls the
   loop, so `j * 0.1`, `j + 0.5` and `j / 3` are Python double arithmetic and
   the result is a Python float. The DSL computes it in double precision and

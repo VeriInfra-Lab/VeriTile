@@ -2473,8 +2473,7 @@ theorem stepForRangeAuxR_undef (R : RoundingModel) : ∀ (idx : RegName) (cur st
   | idx, cur, stop, step, body, s, s', hok, h => by
       rw [stepForRangeAuxR] at h
       split at h
-      · obtain rfl := Option.some_inj.mp h
-        rfl
+      · cases h
       · split at h
         · cases h1 : stepStmtsR R body (s.setReg idx .nat [] (Tile.scalar cur)) with
           | none => rw [h1] at h; exact absurd h (by simp)
@@ -2498,8 +2497,7 @@ theorem stepForRangeIntAuxR_undef (R : RoundingModel) : ∀ (idx : RegName) (cur
   | idx, cur, stop, step, body, s, s', hok, h => by
       rw [stepForRangeIntAuxR] at h
       split at h
-      · obtain rfl := Option.some_inj.mp h
-        rfl
+      · cases h
       · split at h
         · cases h1 : stepStmtsR R body (s.setReg idx .int [] (Tile.scalar cur)) with
           | none => rw [h1] at h; exact absurd h (by simp)
