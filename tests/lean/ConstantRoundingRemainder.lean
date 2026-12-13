@@ -149,6 +149,7 @@ example (Y : RegionName) (c : ℝ) :
 /-- The comparison is in fp32. -/
 example (Y : RegionName) (c : ℝ) :
     (besideNarrow Y c).surfaceBody[5]? = some (.assign .bool [] "r4" (.alg
-      (.gt .real .nil (.castFloat .bf16 .real (.ref .bf16 [] "y")) (.const c)))) := rfl
+      (.gt .real .nil (.castFloat .bf16 .real (.ref .bf16 [] "y"))
+        (.castFloat .fp32 .real (.constFloat .fp32 c))))) := rfl
 
 end VeriTile.Tests.ConstantRoundingRemainder

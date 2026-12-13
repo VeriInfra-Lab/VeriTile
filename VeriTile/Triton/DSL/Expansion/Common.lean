@@ -545,6 +545,30 @@ def rejectFloat8 (ctx : String) (d : DInfo) : MacroM Unit := do
     Macro.throwError (ctx ++ ": Triton cannot compile this operation on fp8 operands; " ++
       "widen them with .to(tl.float16) or .to(tl.float32)")
 
+/-- A Python float compared with a typed floating tensor. Triton makes the
+float an fp32 constant, also beside an fp64 tensor, where the fp32 value is
+then widened; `tl.maximum` and `tl.minimum` do the same. The model's
+comparison carries no precision of its own, so the constant carries the fp32
+rounding itself. A literal that is an fp32 value already is left as written. -/
+def fp32ComparisonConstant (other e : EOut) (fp64Only : Bool := Bool.false) : MacroM EOut := do
+  unless e.dtype == .real && e.computeDType?.isNone do return e
+  let typed :=
+    if fp64Only then other.computeDType? == some .real
+    else other.dtype == .fp32 || (other.dtype == .real && other.computeDType?.isSome)
+  unless typed do return e
+  match e.term with
+  | `(Op.const $v) =>
+      let exact := match literalRational? v with
+        | some (_, n, d) =>
+            n == 0 || (match pythonFloatAsFP32? n d with
+              | some v32 => sameRational v32 (n, d)
+              | none => Bool.false)
+        | none => Bool.false
+      if exact then return e
+      return { e with term := ← `(Op.castFloat FloatDType.fp32 FloatDType.real
+        (Op.constFloat FloatDType.fp32 $v)) }
+  | _ => return e
+
 /-- A Python float from a `tl.static_range` index beside an fp64 tensor in
 arithmetic, or as the other branch of `tl.where`, is an fp64 constant: the
 double itself, with no fp32 step. In a comparison and in `tl.maximum` or

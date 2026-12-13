@@ -738,6 +738,8 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
       | none => pure a'
     else
       pure a'
+  let a' ← fp32ComparisonConstant b' a'
+  let b' ← fp32ComparisonConstant a' b'
   rejectSignedBesideUnsigned32 env ctx a b a' b'
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureComputeCmpComposable ctx a'
@@ -755,6 +757,8 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   let b' ← expandExpr env b
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
+  let a' ← fp32ComparisonConstant b' a' (fp64Only := Bool.true)
+  let b' ← fp32ComparisonConstant a' b' (fp64Only := Bool.true)
   let a' ←
     if b'.dtype == .nat && a'.dtype == .real then
       match a with

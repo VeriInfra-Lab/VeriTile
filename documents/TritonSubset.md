@@ -419,10 +419,14 @@ Supported stores:
   first, which rounds it from 2^53 on, as in Python.
 - **A bf16 or fp16 tensor is compared in fp32** with a Python number or an
   fp32 tensor: Triton makes the number an fp32 constant and widens the
-  tensor. A comparison assigned to a variable carries no precision in the
-  model, so its literal is not marked fp32 there; that `x <= c` agrees with
-  Triton when `x` equals the fp32 value of a literal `c` that is not itself
-  an fp32 value is a premise.
+  tensor.
+- **A Python float in a comparison is an fp32 constant.** `x <= 0.3`
+  compares with the fp32 value of `0.3`, for an fp32 tensor, a widened bf16
+  or fp16 tensor, and an fp64 tensor, where that fp32 value is widened. The
+  constant carries the fp32 rounding in the term, so a comparison assigned
+  to a variable is the same comparison. `tl.maximum` and `tl.minimum` beside
+  an fp64 tensor use the fp32 value too; arithmetic and a `tl.where` branch
+  beside an fp64 tensor use the double.
 - **`tl.program_id`, `tl.num_programs` and the index of a `range` loop are
   int32 tensors.** Triton keeps a `range` loop as a loop even over
   compile-time bounds, so `j * 0.1` converts `j` to fp32 and multiplies in
