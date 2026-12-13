@@ -121,3 +121,8 @@ because its fp32 value is the midpoint `1.00390625`.
 `0.1 * 0.3`, `0.1 + 0.7` and `1 / 3` are evaluated by Python in doubles; Triton
 receives one float, and the result type is that of the tensor operand. The
 fill value of `tl.full` with a narrow dtype goes through fp32 as well.
+
+## Comparison of a narrow tensor
+
+A bf16 tensor compared with a Python float or an fp32 tensor is widened and
+compared in fp32 (`cmpf ... : f32`); the Python float is an fp32 constant.

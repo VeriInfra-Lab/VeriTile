@@ -401,16 +401,19 @@ Supported stores:
   rounded once; that it agrees with Triton is a premise. fp8 literals are not
   adjusted.
 - **Arithmetic on literals is Python arithmetic.** `x * (0.1 + 0.2)` gives
-  Triton one float, the double sum. The DSL folds `+`, `-`, `*` and `/` on
-  literals with a Python float value (a decimal literal involved, or `/`) to
-  one literal, when the expression is an operand of
-  `+`, `-`, `*`, `/` or the fill value of `tl.full`. In other positions (an
-  argument of `tl.where`, a comparison) the literals are still combined as
-  tensors; write the folded value there. The literal is the exact value of
-  the expression where that yields the same fp32 constant as Python's double
-  and is a finite decimal (`0.1 + 0.2` reads `0.3`), and the double otherwise
-  (`1 / 3`). An expression with an integer literal of 2^53 or more is not
-  folded.
+  Triton one float, the double sum. Before expansion the DSL replaces every
+  `+`, `-`, `*`, `/` on literals with a Python float value (a decimal literal
+  involved, or `/`) by one literal, wherever it stands in the body. The
+  literal is the exact value of the expression where that yields the same
+  fp32 constant as Python's double and is a finite decimal (`0.1 + 0.2` reads
+  `0.3`), and the double otherwise (`1 / 3`). An expression with an integer
+  literal of 2^53 or more is not folded.
+- **A bf16 or fp16 tensor is compared in fp32** with a Python number or an
+  fp32 tensor: Triton makes the number an fp32 constant and widens the
+  tensor. A comparison assigned to a variable carries no precision in the
+  model, so its literal is not marked fp32 there; that `x <= c` agrees with
+  Triton when `x` equals the fp32 value of a literal `c` that is not itself
+  an fp32 value is a premise.
 - **`tl.program_id`, `tl.num_programs` and the index of a `range` loop are
   int32 tensors.** Triton keeps a `range` loop as a loop even over
   compile-time bounds, so `j * 0.1` converts `j` to fp32 and multiplies in

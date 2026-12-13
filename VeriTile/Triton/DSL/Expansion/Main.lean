@@ -4745,4 +4745,20 @@ elab_rules : term
       synthesizeSyntheticMVarsNoPostponing
       instantiateMVars e
 
+/-- Replace every compound expression of literals with a Python float value
+by the one literal Triton receives, wherever it stands in the body. -/
+partial def foldPythonLiterals (raw : Syntax) : MacroM Syntax := do
+  if raw.getKind == choiceKind then
+    return raw.setArgs (← raw.getArgs.mapM foldPythonLiterals)
+  if raw.getNumArgs > 0 then
+    if let some literal ← foldedPythonFloat? ⟨raw⟩ then return literal.raw
+  return raw.setArgs (← raw.getArgs.mapM foldPythonLiterals)
+
+/-- Python evaluates arithmetic on literals before Triton sees the body. -/
+@[macro tritonBlock]
+def foldPythonLiteralsInBlock : Macro := fun source => do
+  let prepared ← foldPythonLiterals source
+  if prepared == source then Macro.throwUnsupported
+  return prepared
+
 end VeriTile.Triton.DSL
