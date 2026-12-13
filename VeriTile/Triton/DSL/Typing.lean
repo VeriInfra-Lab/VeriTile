@@ -250,6 +250,25 @@ def envIsUnsigned32 : Env → String → Bool
       else envIsUnsigned32 (entry :: rest) name
   | _, _ => Bool.false
 
+/-- The key of the fact entry placed in front of the index of a `range` loop.
+Triton keeps such a loop as a loop, and its index is an int32 tensor, so
+arithmetic with a Python float is fp32 tensor arithmetic. A `tl.static_range`
+loop is unrolled and its index is a Python integer. -/
+def tensorIndexKey (name : String) : String := "int32 tensor index: " ++ name
+
+/-- Whether the newest binding of `name` is the index of a `range` loop. -/
+def envIsTensorIndex : Env → String → Bool
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then Bool.false
+      else if entry.1 == name then fact.1 == tensorIndexKey name
+      else envIsTensorIndex (entry :: rest) name
+  | _, _ => Bool.false
+
+def markTensorIndex (env : Env) : Env :=
+  match env with
+  | entry :: rest => (tensorIndexKey entry.1, .nat, .dims [], none) :: entry :: rest
+  | [] => env
+
 def markUnsigned32 (env : Env) : Env :=
   match env with
   | entry :: rest =>

@@ -4211,7 +4211,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       if signedBounds startExpr stopExpr then
         return ← expandSignedRange i startExpr stopExpr (← `(tritonExpr| $($step:term))) stmts
       let nameLit ← identAsStr i
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       pure (← `(Stmt.forRange $nameLit 0 $stop $step [$algBody,*]),
@@ -4223,7 +4223,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let nameLit ← identAsStr i
       let stop' ← expandNatExpectedExpr env stop
       ensureShape SInfo.scalar stop'.shape "range stop"
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       let zero ← `(Op.constNat 0)
@@ -4237,7 +4237,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       if signedBounds startExpr stopExpr then
         return ← expandSignedRange i startExpr stopExpr (← `(tritonExpr| $($step:term))) stmts
       let nameLit ← identAsStr i
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       pure (← `(Stmt.forRange $nameLit $start $stop $step [$algBody,*]),
@@ -4250,7 +4250,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let stop' ← expandNatExpectedExpr env stop
       ensureShape SInfo.scalar start'.shape "range start"
       ensureShape SInfo.scalar stop'.shape "range stop"
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       let one ← `(Op.constNat 1)
@@ -4297,7 +4297,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ensureShape SInfo.scalar start'.shape "range start"
       ensureShape SInfo.scalar stop'.shape "range stop"
       ensureShape SInfo.scalar step'.shape "range step"
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       pure (← `(Stmt.forRangeDyn $nameLit $start'.term $stop'.term $step'.term [$algBody,*]),

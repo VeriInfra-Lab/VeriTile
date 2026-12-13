@@ -102,3 +102,10 @@ first. bf16 and fp16 operands are rejected.
 
 `tl.sqrt` on fp32 is `sqrt.approx.ftz.f32`; `tl.sqrt_rn` is `sqrt.rn.f32` and
 accepts fp32 only.
+
+## Loop index beside a Python float
+
+A `range` loop stays a loop (`scf.for`) over compile-time bounds; its index is
+an int32 tensor and `j * 0.1` is `sitofp` followed by an fp32 product. A
+`tl.static_range` loop is unrolled and `j * 0.1` is folded in Python doubles
+to one fp32 constant per iteration.
