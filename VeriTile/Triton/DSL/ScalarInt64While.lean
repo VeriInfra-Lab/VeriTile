@@ -88,6 +88,7 @@ private partial def lower (raw : Syntax) : MacroM Syntax := do
     if allWrites.contains boundName then
       Macro.throwErrorAt raw "int64 while bound must remain unchanged"
     let body ← body.mapM fun s=>do pure (⟨← lower s.raw⟩ : TSyntax `tritonStmt)
+    let body := #[← `(tritonStmt| tl.lowered_while $counter:ident)] ++ body
     return (← `(tritonStmt| for $counter:ident in range(tl.cast($counter:ident, tl.int64), $bound:tritonExpr, tl.cast(1, tl.int64)) { $body* })).raw
   return raw.setArgs (← raw.getArgs.mapM lower)
 

@@ -4722,7 +4722,9 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
   match stmts with
   | [] => pure (#[], #[], env, Bool.false)
   | st :: rest => do
-      if Inference.isRegionDirective st || st.raw.getKind == ``tritonCallSignature then
+      if Inference.isRegionDirective st || st.raw.getKind == ``tritonCallSignature ||
+          (st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
+            st.raw[0].getAtomVal.trimAscii.toString == "tl.lowered_while") then
         return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts rest
       -- Triton unrolls `tl.static_range`: each iteration is the body with the
       -- index bound to a Python integer, so a variable may change type from
@@ -4860,16 +4862,15 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 | [] => nextEnv
             | _ => nextEnv
           -- After a `range` loop its index name is undefined in Triton. A
-          -- lowered `while` starts its range at the counter itself and its
-          -- body advances the counter, which stays defined.
+          -- lowered `while` carries the record its lowering wrote, and its
+          -- counter stays defined.
           let loweredWhile :=
             let raw := st.raw
             raw.getNumArgs ≥ 2 && raw[1].isIdent &&
-              (let text := ((raw.reprint.getD "").replace " " "").replace "\n" ""
-               let name := raw[1].getId.eraseMacroScopes.toString
-               (text.contains ("inrange(tl.cast(" ++ name ++ ",") ||
-                 text.contains ("inrange(" ++ name ++ ",")) &&
-               (text.splitOn (name ++ "+=")).length > 1)
+              (raw.find? (fun node => node.getNumArgs == 2 && node[0].isAtom &&
+                node[0].getAtomVal.trimAscii.toString == "tl.lowered_while" &&
+                node[1].isIdent &&
+                node[1].getId.eraseMacroScopes == raw[1].getId.eraseMacroScopes)).isSome
           let nextEnv :=
             let raw := st.raw
             if !loweredWhile && raw.getNumArgs ≥ 2 && raw[0].isAtom &&

@@ -64,7 +64,7 @@ partial def normalize (raw : Syntax) : MacroM Syntax := do
         `(tritonExpr| $($term))
       | _ => Macro.throwErrorAt stride "affine while requires a Nat constexpr step"
     let update ← `(tritonStmt| $counter:ident += $typedStride:tritonExpr)
-    let emitted := body.set! (body.size-1) update
+    let emitted := #[← `(tritonStmt| tl.lowered_while $counter:ident)] ++ body.set! (body.size-1) update
     return (← `(tritonStmt| for $counter:ident in range($counter:ident, $bound:ident, $typedStride:tritonExpr) { $emitted* })).raw
   | _ => return raw
 

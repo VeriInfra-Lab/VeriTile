@@ -95,6 +95,7 @@ private partial def lower (raw : Syntax) : MacroM Syntax := do
     let promoted ← `(tritonStmt| $updated:ident += tl.cast($step:tritonExpr, tl.int64))
     let body := body.set! (body.size-1) promoted
     let body ← body.mapM fun s=>do pure (⟨← lower s.raw⟩ : TSyntax `tritonStmt)
+    let body := #[← `(tritonStmt| tl.lowered_while $counter:ident)] ++ body
     return (← `(tritonStmt| for $counter:ident in range(tl.cast($counter:ident, tl.int64), $bound:tritonExpr, $step:tritonExpr) { $body* })).raw
   return raw.setArgs (← raw.getArgs.mapM lower)
 

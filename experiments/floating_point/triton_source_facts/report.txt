@@ -794,6 +794,10 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   c.to(tl.float32): uitofp i1
   c.to(tl.int32): extui i1 | sitofp i32
 
+== a counter read after its loop: `while` against a `range` loop of the same shape (source IR)
+  while i < n: ...; i += 1: scf.while; the value read after the loop is the counter
+  for i in range(i, n): ...; i += 1: scf.for; the value read after the loop is ub.poison
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

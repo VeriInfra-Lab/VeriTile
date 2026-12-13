@@ -346,6 +346,12 @@ declarations may be combined with `,`:
   tl.region mid_index = tl.int64, out = tl.int64
 -/
 syntax "tl.region " ident " = " tritonDType ("," ident " = " tritonDType)* : tritonStmt
+/-- Written by the `while` lowerings as the first statement of the loop they
+emit, and by nothing else: it records that the loop was a `while` on this
+counter, which stays defined afterwards. It produces no statement. A `range`
+loop of the same shape written in the source has no such record, and Triton
+leaves its index undefined after the loop. -/
+syntax "tl.lowered_while " ident : tritonStmt
 
 /-- Optional ordered region interface for a complete source quotation.
 This metadata emits no instruction and supplies no values or safety facts.

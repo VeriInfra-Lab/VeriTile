@@ -542,6 +542,14 @@ Supported stores:
   same integer, but it is not rounded to fp32 before a later float
   operation. And the DSL rejects `a = 1` followed by a branch that assigns
   an int32 tensor, which Triton accepts.
+- **A `while` counter is defined after the loop; a `range` index is not.**
+  The DSL turns `while i < n: ...; i += step` into a `range` loop that starts
+  at the counter, and `i` may be read afterwards, as in Triton 3.7.1. The
+  same loop written in the source as `for i in range(i, n): ...; i += step`
+  is an ordinary `range` loop: Triton leaves `i` undefined after it, and the
+  DSL rejects a read of `i` until it is assigned again. The lowering records
+  its loops with the internal statement `tl.lowered_while`, which source
+  kernels do not write.
 - **Bool values in arithmetic follow Triton 3.7.1.** Two Bool values are
   added and subtracted in one bit, which is exclusive or; their product is
   conjunction and the negation of a Bool is itself. A Bool beside an integer
