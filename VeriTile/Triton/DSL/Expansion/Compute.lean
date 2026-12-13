@@ -46,6 +46,17 @@ def floatingComputeArith? (ctx : String) (algTerm : TSyntax `term) (a b : EOut) 
   | none => return (some (← `(ComputeExpr.alg $fp)), none)
   | _ => Macro.throwError (ctx ++ ": unsupported floating compute precision")
 
+/-- The result of an operation that only moves, selects or accumulates the
+elements of one floating operand. It keeps the operand's precision: Triton
+computes it, and everything later computed from it, in the operand's type. -/
+def keepFloatingPrecision (ctx : String) (term : TSyntax `term) (e : EOut)
+    (dtype : DInfo) (shape : SInfo) : MacroM EOut := do
+  if dtype == .real then
+    let (computeTerm?, computeDType?) ← floatingComputeArith? ctx term e e
+    pure ⟨term, dtype, shape, computeTerm?, computeDType?⟩
+  else
+    pure ⟨term, dtype, shape, none, none⟩
+
 def ensureComputeCmpComposable (ctx : String) (e : EOut) : MacroM Unit := do
   match e.computeTerm, e.computeDType? with
   | some _, some .fp32 | some _, some .real => pure ()
@@ -1097,6 +1108,10 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
+  -- Triton 3.7.1 widens a bf16, fp16 or 8-bit floating operand to fp32 and
+  -- accumulates in fp32.
+  if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
+    return ← expandScan expandExpr env ctx op (← `(tritonExpr| ($e:tritonExpr).to(tl.float32))) kwargs
   let eTerm ← widenedMathTerm ctx e'
   let dims := match e'.shape with | .dims ds => ds
   if dims.isEmpty then
@@ -1138,7 +1153,7 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
     | _ =>
         Macro.throwUnsupported
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
-  pure ⟨← `(Op.scan $op (⟨$axisLit, by simp⟩) $dirTerm $eTerm), .real, e'.shape, none, none⟩
+  keepFloatingPrecision ctx (← `(Op.scan $op (⟨$axisLit, by simp⟩) $dirTerm $eTerm)) e' .real e'.shape
 
 partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM Nat := do
@@ -1242,11 +1257,16 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
+  -- Sorting moves elements, so a bf16 or fp16 result keeps its type. The
+  -- values are compared after an exact widening and narrowed back unchanged.
+  if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
+    let wide ← expandSort expandExpr env (← `(tritonExpr| ($e:tritonExpr).to(tl.float32))) kwargs
+    return ← explicitFloatCast e'.dtype wide
   let eTerm ← widenedMathTerm "tl.sort" e'
   let dims := match e'.shape with | .dims ds => ds
   let axisIdx ← parseAxisOnlyKwargs "tl.sort" dims kwargs
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
-  pure ⟨← `(Op.sort (⟨$axisLit, by simp⟩) $eTerm), .real, e'.shape, none, none⟩
+  keepFloatingPrecision "tl.sort" (← `(Op.sort (⟨$axisLit, by simp⟩) $eTerm)) e' .real e'.shape
 
 /-- Lower floating reductions without changing their numerical operation.
 A floating sum retains its input dtype unless an explicit `dtype` is supplied.
@@ -1917,8 +1937,8 @@ partial def expandTranspose (expandExpr : ExprExpander) (env : Env)
         let tail ← batchTerm rest
         `($d :: $tail)
   let batchT ← batchTerm batch
-  pure ⟨← `(Op.transpose (batch := $batchT) (M := $M) (N := $N) $e'.term),
-        e'.dtype, .dims (batch ++ [N, M]), none, none⟩
+  keepFloatingPrecision "tl.trans" (← `(Op.transpose (batch := $batchT) (M := $M) (N := $N) $e'.term))
+    e' e'.dtype (.dims (batch ++ [N, M]))
 
 partial def shapeTermOfDims (dims : List (TSyntax `term)) : MacroM (TSyntax `term) := do
   (SInfo.dims dims).term
@@ -1984,8 +2004,8 @@ partial def expandPermute (expandExpr : ExprExpander) (env : Env)
       Macro.throwError "internal error: validated permutation lost an axis"
     inputCoords := inputCoords ++ [← coordProjTerm idx outPos]
   let mapBody ← indexTupleTerm inputCoords
-  pure ⟨← `(Op.remap $outShape (fun idx => $mapBody) $e'.term),
-        e'.dtype, .dims outDims, none, none⟩
+  keepFloatingPrecision "tl.permute" (← `(Op.remap $outShape (fun idx => $mapBody) $e'.term))
+    e' e'.dtype (.dims outDims)
 
 partial def expandFlip (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr) (axisIdx : Nat) : MacroM EOut := do
@@ -1999,10 +2019,9 @@ partial def expandFlip (expandExpr : ExprExpander) (env : Env)
        toString dims.length)
   let shape ← e'.shape.term
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
-  pure ⟨← `(Op.remap $shape
+  keepFloatingPrecision "tl.flip" (← `(Op.remap $shape
               (fun idx => TileShape.flipIndex $shape (⟨$axisLit, by simp⟩) idx)
-              $e'.term),
-        e'.dtype, e'.shape, none, none⟩
+              $e'.term)) e' e'.dtype e'.shape
 
 partial def parseFlipKwargs (kwargs : TSyntaxArray `tritonReduceKwarg) :
     MacroM Nat := do
@@ -2065,7 +2084,7 @@ partial def expandRavel (expandExpr : ExprExpander) (env : Env)
           acc ← `($acc * $next)
         pure acc
   let outShape ← shapeTermOfDims [product]
-  pure ⟨← `(Op.reshape $outShape $e'.term), e'.dtype, .dims [product], none, none⟩
+  keepFloatingPrecision "tl.ravel" (← `(Op.reshape $outShape $e'.term)) e' e'.dtype (.dims [product])
 
 partial def expandJoin (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
@@ -2076,7 +2095,11 @@ partial def expandJoin (expandExpr : ExprExpander) (env : Env)
   ensureShape a'.shape b'.shape "tl.join"
   let dims := match a'.shape with | .dims ds => ds
   let two : TSyntax `term ← `((2 : Nat))
-  pure ⟨← `(Op.join $a'.term $b'.term), a'.dtype, .dims (dims ++ [two]), none, none⟩
+  let term ← `(Op.join $a'.term $b'.term)
+  if a'.dtype == .real then
+    let (computeTerm?, computeDType?) ← floatingComputeArith? "tl.join" term a' b'
+    return ⟨term, a'.dtype, .dims (dims ++ [two]), computeTerm?, computeDType?⟩
+  pure ⟨term, a'.dtype, .dims (dims ++ [two]), none, none⟩
 
 /-- Interleave equal tensors along their last axis (or join two scalars). The typed
 join/reshape graph retains every operand and its floating precision context. -/
@@ -2125,8 +2148,8 @@ partial def expandSplit (expandExpr : ExprExpander) (env : Env)
   let outDims := dims.dropLast
   let outShape ← shapeTermOfDims outDims
   let sideLit : TSyntax `num := ⟨Syntax.mkNumLit (toString side)⟩
-  pure ⟨← `(Op.split (shape := $outShape) (⟨$sideLit, by decide⟩) $e'.term),
-        e'.dtype, .dims outDims, none, none⟩
+  keepFloatingPrecision "tl.split" (← `(Op.split (shape := $outShape) (⟨$sideLit, by decide⟩) $e'.term))
+    e' e'.dtype (.dims outDims)
 
 /-- Lower `tl.expand_dims(e, axis=N)` / `tl.expand_dims(e, N)` to
 `Op.expandDim`. The axis must be a literal in `[0, rank]`; dimensions are

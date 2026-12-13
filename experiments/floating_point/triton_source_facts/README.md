@@ -160,6 +160,12 @@ conformance claim.
   tensor are `minsi` on i32. `x if c else x * 2` computes the product as
   `mulf f32`. Branches of two types are rejected, and so are a chained
   comparison and a `return` inside a loop. Section "Python-level forms".
+- **After an operation that moves elements.** `tl.flip`, `tl.sort`,
+  `tl.join`, `tl.trans`, `tl.permute`, `tl.broadcast_to`, `tl.ravel`,
+  `tl.zeros_like` and `tl.reshape` keep the operand's type, fp32 or bf16,
+  and later arithmetic is in that type. `tl.cumsum` and `tl.cumprod` keep
+  fp32 and widen bf16 to fp32. Section "arithmetic after an operation that
+  only moves or accumulates elements".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

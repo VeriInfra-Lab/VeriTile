@@ -1206,6 +1206,37 @@ def python_forms(X, I, CASE: tl.constexpr):
 
 
 @triton.jit
+def after_structural(X, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    x = tl.load(X + o)
+    t = x * 2.5
+    m = t[:, None] * x[None, :]
+    if CASE == "tl.flip(t, 0)":
+        r = tl.flip(t, 0)
+    elif CASE == "tl.sort(t)":
+        r = tl.sort(t)
+    elif CASE == "tl.cumsum(t, 0)":
+        r = tl.cumsum(t, 0)
+    elif CASE == "tl.cumprod(t, 0)":
+        r = tl.cumprod(t, 0)
+    elif CASE == "tl.join(t, x)":
+        r = tl.join(t, x)
+    elif CASE == "tl.trans(m)":
+        r = tl.trans(m)
+    elif CASE == "tl.permute(m, (1, 0))":
+        r = tl.permute(m, (1, 0))
+    elif CASE == "tl.broadcast_to(t[None, :], (4, 4))":
+        r = tl.broadcast_to(t[None, :], (4, 4))
+    elif CASE == "tl.ravel(m)":
+        r = tl.ravel(m)
+    elif CASE == "tl.zeros_like(t)":
+        r = tl.zeros_like(t)
+    elif CASE == "tl.reshape(m, (16,))":
+        r = tl.reshape(m, (16,))
+    q = r + 1.0
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1881,6 +1912,21 @@ def main():
         ops = re.findall(r"arith\.(minsi|maxsi|minnumf|maxnumf|mulf|sitofp|select)\b[^\n]*?: ([^\n]*?) loc", text)
         ops = [f"{name} {kind.replace('tensor<', '').replace('>', '')[:14]}" for name, kind in ops]
         print(f"  {case}: accepted: " + " | ".join(ops))
+
+    print("\n== arithmetic after an operation that only moves or accumulates elements (source IR)")
+    for case in ("tl.flip(t, 0)", "tl.sort(t)", "tl.cumsum(t, 0)", "tl.cumprod(t, 0)", "tl.join(t, x)",
+                 "tl.trans(m)", "tl.permute(m, (1, 0))", "tl.broadcast_to(t[None, :], (4, 4))",
+                 "tl.ravel(m)", "tl.zeros_like(t)", "tl.reshape(m, (16,))"):
+        for name in ("fp32", "bf16"):
+            try:
+                text = source_ir(after_structural, {"CASE": case}, {"X": "*" + name, "CASE": "constexpr"}, target)
+            except Exception as error:
+                lines = [line for line in str(error).strip().splitlines() if line.strip()]
+                print(f"  {case} on {name}: rejected: {lines[-1][:90]}")
+                continue
+            adds = re.findall(r"%q(?:_\d+)? = arith\.(\w+)[^\n]*?: ([^\n]*?) loc", text)
+            last = adds[-1] if adds else ("?", "?")
+            print(f"  {case} on {name}: q = r + 1.0 is {last[0]} {last[1].replace('tensor<', '').replace('>', '')}")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

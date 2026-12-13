@@ -2583,7 +2583,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let e' ← expandExpr env e
       let (_, targetShape) ← expandShapeDims "tl.broadcast_to" dims.getElems
       let out ← coerceShape e'.term e'.shape targetShape "tl.broadcast_to"
-      pure ⟨out, e'.dtype, targetShape, none, none⟩
+      keepFloatingPrecision "tl.broadcast_to" out e' e'.dtype targetShape
   | `(tritonExpr| tl.view($e:tritonExpr, [$dims:tritonExpr,*])) => do
       expandReshapeLike expandExpr env "tl.view" e dims.getElems
   | `(tritonExpr| tl.ravel($e:tritonExpr)) => do
@@ -2698,7 +2698,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         | .ptr | .blockPtr =>
             Macro.throwError "tl.zeros_like: pointer-valued tensors are not supported"
       let shape ← e'.shape.term
-      pure ⟨← `(Op.full $shape $zero), e'.dtype, e'.shape, none, none⟩
+      keepFloatingPrecision "tl.zeros_like" (← `(Op.full $shape $zero)) e' e'.dtype e'.shape
   | _ => (Macro.throwUnsupported : MacroM EOut)
 
 end

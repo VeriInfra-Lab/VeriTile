@@ -989,6 +989,30 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   return inside a for loop: rejected: Cannot have `return` statements inside `while` or `for` statements in triton.
   return under if: accepted: 
 
+== arithmetic after an operation that only moves or accumulates elements (source IR)
+  tl.flip(t, 0) on fp32: q = r + 1.0 is addf 4xf32
+  tl.flip(t, 0) on bf16: q = r + 1.0 is addf 4xbf16
+  tl.sort(t) on fp32: q = r + 1.0 is addf 4xf32
+  tl.sort(t) on bf16: q = r + 1.0 is addf 4xbf16
+  tl.cumsum(t, 0) on fp32: q = r + 1.0 is addf 4xf32
+  tl.cumsum(t, 0) on bf16: q = r + 1.0 is addf 4xf32
+  tl.cumprod(t, 0) on fp32: q = r + 1.0 is addf 4xf32
+  tl.cumprod(t, 0) on bf16: q = r + 1.0 is addf 4xf32
+  tl.join(t, x) on fp32: q = r + 1.0 is addf 4x2xf32
+  tl.join(t, x) on bf16: q = r + 1.0 is addf 4x2xbf16
+  tl.trans(m) on fp32: q = r + 1.0 is addf 4x4xf32
+  tl.trans(m) on bf16: q = r + 1.0 is addf 4x4xbf16
+  tl.permute(m, (1, 0)) on fp32: q = r + 1.0 is addf 4x4xf32
+  tl.permute(m, (1, 0)) on bf16: q = r + 1.0 is addf 4x4xbf16
+  tl.broadcast_to(t[None, :], (4, 4)) on fp32: q = r + 1.0 is addf 4x4xf32
+  tl.broadcast_to(t[None, :], (4, 4)) on bf16: q = r + 1.0 is addf 4x4xbf16
+  tl.ravel(m) on fp32: q = r + 1.0 is addf 16xf32
+  tl.ravel(m) on bf16: q = r + 1.0 is addf 16xbf16
+  tl.zeros_like(t) on fp32: q = r + 1.0 is addf 4xf32
+  tl.zeros_like(t) on bf16: q = r + 1.0 is addf 4xbf16
+  tl.reshape(m, (16,)) on fp32: q = r + 1.0 is addf 16xf32
+  tl.reshape(m, (16,)) on bf16: q = r + 1.0 is addf 16xbf16
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

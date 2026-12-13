@@ -568,6 +568,15 @@ Supported stores:
   also requires an inner dimension of at least 16 (32 for int8). That limit
   is not enforced: it restricts which shapes can be launched, not what the
   product is, and the small concrete tiles in the tests depend on it.
+- **An operation that only moves elements keeps the floating precision.**
+  After `tl.flip`, `tl.sort`, `tl.join`, `tl.split`, `tl.trans`,
+  `tl.permute`, `tl.broadcast_to`, `tl.ravel` or `tl.zeros_like` of an fp32
+  value, later arithmetic is fp32 arithmetic, and fp32 arithmetic written
+  inside the argument is rounded. Both used to be exact. `tl.cumsum` and
+  `tl.cumprod` accumulate in fp32; the order in which Triton combines the
+  elements is a compilation result and is not fixed here. On bf16 or fp16,
+  `tl.sort` keeps the type, and `tl.cumsum` and `tl.cumprod` widen to fp32
+  first, as Triton 3.7.1 does.
 - **An extremum of a signed integer and an integer literal is an integer.**
   `tl.minimum(i, 3)`, `tl.maximum(0, i)` and the builtin `min(i, 3)` on a
   signed integer tensor give a signed integer, as Triton 3.7.1's
