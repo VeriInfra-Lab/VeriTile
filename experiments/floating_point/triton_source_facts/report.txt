@@ -972,6 +972,13 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   arange(2, 6): make_range i32, start = 2 : i32} 
   arange(4, 4): rejected: arange's end argument must be greater than the start argument
 
+== tl.dot operands: types and inner dimension (source IR, CUDA)
+  bf16 x bf16: accepted, result tensor<16x16xf32>
+  bf16 x fp32: rejected: Both operands must be same dtype. Got bf16 and fp32
+  int32 x int32: rejected: Unsupported lhs dtype int32
+  fp32 x fp32, inner dimension 8: rejected: Input shapes should have M >= 1, N >= 1 and K >= 16
+  int8 x int8, inner dimension 16: rejected: Input shapes should have M >= 1, N >= 1 and K >= 32
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True
