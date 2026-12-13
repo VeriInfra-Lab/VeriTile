@@ -84,9 +84,9 @@ end
 
 section
 open scoped VeriTile.Triton.KernelIO₁
-example (nCol B : Nat) :
+example (nCol B : Nat) (hB : 0 < B) :
     Spec.Real (RowWiseSum.reversedIO nCol B ⊨ fun xs _ => ∑ k, xs k) :=
-  RowWiseSum.rowWiseSum_reversed_correctness nCol B
+  RowWiseSum.rowWiseSum_reversed_correctness nCol B hB
 example (nCol B : Nat) (hB : 0 < B) :
     Spec.Real (RowWiseMax.inlinedIO nCol B ⊨ fun xs _ => TiledReduction.tileMax hB xs) :=
   RowWiseMax.rowWiseMax_inlined_correctness nCol B hB

@@ -728,7 +728,9 @@ def unsigned32Assignment (env : Env) (stmt : TSyntax `tritonStmt) : MacroM (TSyn
   | `(tritonStmt| $i:ident += $e:tritonExpr) =>
       if unsigned i e then `(tritonStmt| $i:ident = ($i:ident + ($e))) else pure stmt
   | `(tritonStmt| $i:ident -= $e:tritonExpr) =>
-      if unsigned i e then `(tritonStmt| $i:ident = ($i:ident - ($e))) else pure stmt
+      -- Every natural difference goes through the `-` expression, which
+      -- states when it exists.
+      if natural i == Bool.true then `(tritonStmt| $i:ident = ($i:ident - ($e))) else pure stmt
   | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
       if unsigned i e then `(tritonStmt| $i:ident = ($i:ident * ($e))) else pure stmt
   | `(tritonStmt| $i:ident = $j:ident + $e:tritonExpr) =>
@@ -736,6 +738,38 @@ def unsigned32Assignment (env : Env) (stmt : TSyntax `tritonStmt) : MacroM (TSyn
   | `(tritonStmt| $i:ident := $j:ident + $e:tritonExpr) =>
       if unsigned j e then `(tritonStmt| $i:ident := ($j:ident + $e)) else pure stmt
   | _ => pure stmt
+
+/-- A numeric literal behind `Op.constNat`, through parentheses and type
+ascriptions. -/
+partial def constNatLiteral? (t : TSyntax `term) : Option Nat :=
+  let rec go (raw : Syntax) (fuel : Nat) : Option Nat :=
+    match fuel with
+    | 0 => none
+    | fuel + 1 =>
+        match raw.isNatLit? with
+        | some n => some n
+        | none =>
+            if raw.getKind == ``Lean.Parser.Term.paren ||
+                raw.getKind == ``Lean.Parser.Term.typeAscription then go raw[1] fuel
+            else none
+  match t with
+  | `(Op.constNat $n:term) => go n.raw 8
+  | _ => none
+
+/-- A difference on the natural carrier. The carrier holds Triton's int32 and
+int64 values that are known nonnegative; their difference is negative in
+Triton when the subtrahend is larger, which the carrier cannot hold, so the
+difference exists only when the minuend is at least the subtrahend. Two
+literals in that order need no condition. -/
+def requireNaturalDifference (e : EOut) : MacroM EOut := do
+  unless e.dtype == .nat && e.computeTerm.isNone do return e
+  match e.term with
+  | `(Op.sub $_ $bc $x $y) =>
+      match constNatLiteral? x, constNatLiteral? y with
+      | some a, some b => if b ≤ a then return e
+      | _, _ => pure ()
+      return { e with term := ← `(Op.natRequire (Op.ge ComparableDType.nat $bc $x $y) $e.term) }
+  | _ => return e
 
 /-- A uint32 result reduced modulo 2^32, as Triton's 32-bit instruction
 leaves it. -/

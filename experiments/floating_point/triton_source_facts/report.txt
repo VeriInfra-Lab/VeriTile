@@ -399,6 +399,12 @@ i32 % bf16: cvt.rn.f32.s32 cvt.f32.bf16 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.r
 % -> int32
 i32 % i32: cvt.rn.f32.s32
 
+== a difference of nonnegative integers
+1 - pid -> int32
+tl.arange(0, 4) - pid -> int32
+N - 1 with N = 0 -> -1
+  1 - pid: %1 = arith.subi %c1_i32, %pid : i32
+
 == uint32 arithmetic
 u + v, u - v, u * v, u // v, u % v, u << 3, u >> 3, u - 1, tl.where(u < v, u, v):
   %0 = arith.addi %u, %v : i32

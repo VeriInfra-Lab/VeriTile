@@ -96,6 +96,12 @@ Triton converts the signed operand to uint32: `i + u`, `i - u`,
 are rejected. The DSL rejects a signed operand beside a uint32 value; see
 "Unsigned integers" in `documents/TritonSubset.md`.
 
+## A difference of nonnegative integers
+
+`1 - pid` and `tl.arange(0, 4) - pid` are int32 (`arith.subi`), negative when
+the subtrahend is larger; a constexpr `N - 1` with `N = 0` is the Python
+integer -1. The DSL's natural carrier gives such a difference no value.
+
 ## uint32 arithmetic
 
 `+`, `-`, `*` and `<<` on uint32 values are the 32-bit `addi`, `subi`, `muli`

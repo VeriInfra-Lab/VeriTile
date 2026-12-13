@@ -298,6 +298,15 @@ def static_range_index(A, O, N: tl.constexpr):
 
 
 @triton.jit
+def signed_difference(O, N: tl.constexpr):
+    pid = tl.program_id(0)
+    tl.static_print("1 - pid ->", (1 - pid).dtype)
+    tl.static_print("tl.arange(0, 4) - pid ->", (tl.arange(0, 4) - pid).dtype)
+    tl.static_print("N - 1 with N = 0 ->", N - 1)
+    tl.store(O + pid, 1 - pid)
+
+
+@triton.jit
 def unsigned_arith(U, V, O):
     u = tl.load(U)
     v = tl.load(V)
@@ -667,6 +676,13 @@ def main():
         ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": f"*{a}", "B": f"*{b}", "O": "*fp32"}),
                       target=target).asm["ptx"]
         print(f"{a} % {b}: " + " ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub|testp|selp")))
+
+    print("\n== a difference of nonnegative integers")
+    ttir = compile(ASTSource(fn=signed_difference, constexprs={"N": 0}, signature={"O": "*i32", "N": "constexpr"}),
+                   target=target).asm["ttir"]
+    for line in ttir.splitlines():
+        if "arith.subi" in line:
+            print("  1 - pid: " + re.sub(r" loc\(.*", "", line.strip()))
 
     print("\n== uint32 arithmetic")
     ttir = compile(ASTSource(fn=unsigned_arith, constexprs={},

@@ -35,16 +35,19 @@ theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
   exact (State.write_other _ "y" r (s.pids 0) o _ hmiss).trans rfl
 
 theorem reversed_run {α : Type} [Inhabited α] (M : Algebra α)
-    (nCol B : Nat) (s : State α) (xs : Fin B → α)
+    (nCol B : Nat) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * nCol + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (row_wise_sum_reversedKernel "x" "y" nCol B) s = some t ∧
       t.mem "y" (s.pids 0) = Cell.mk .real (reducedValue M B (fun i => xs i.rev)) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ o ≠ s.pids 0) → t.mem r o = s.mem r o) := by
   have hrev (i : Fin B) : (s.mem "x" (s.pids 0 * nCol + (B - 1 - i.val))).read .real = xs i.rev := by
     simpa only [Fin.val_rev, Nat.sub_sub, Nat.add_comm] using hx i.rev
+  have hB1 : 1 ≤ B := hB
+  have hlanes : ∀ x : Fin B, x.val ≤ B - 1 := fun x => by omega
   simp [row_wise_sum_reversedKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp,
     evalOp_unfold, numeric, FP.Structural.bop, store, TileShape.allIndices,
-    TileShape.eraseAxis, Region.cast, ComputeDType.eraseDType, hrev, reducedValue]
+    TileShape.eraseAxis, Region.cast, ComputeDType.eraseDType, hrev, reducedValue,
+    natLe, hB1, hlanes]
   intro r o hmiss
   exact (State.write_other _ "y" r (s.pids 0) o _ hmiss).trans rfl
 
@@ -134,7 +137,7 @@ abbrev Rules := FP.ScalarArithmetic.Rules
 open scoped VeriTile.Spec
 
 /-- Compose execution, numerical laws and the memory frames. -/
-theorem equivalent (nCol B : Nat) (R : Rules) :
+theorem equivalent (nCol B : Nat) (hB : 0 < B) (R : Rules) :
     FP.Scheduled.Equivalent₁ R.assumptions (original nCol B).toIO₁ (reversed nCol B).toIO₁ := by
   refine ⟨by simp [IO₁PrivateScratch, original, originalIO],
     by simp [IO₁PrivateScratch, reversed, reversedIO, originalIO], ?_⟩
@@ -142,7 +145,7 @@ theorem equivalent (nCol B : Nat) (R : Rules) :
   let xs : Fin B → α := fun i => (s.mem "x" (s.pids 0 * nCol + i.val)).read .real
   let A := FP.fp32.algebra M plans
   obtain ⟨a, ha, hva, hfa⟩ := original_run A nCol B s xs (fun _ => rfl)
-  obtain ⟨b, hb, hvb, hfb⟩ := reversed_run A nCol B s xs (fun _ => rfl)
+  obtain ⟨b, hb, hvb, hfb⟩ := reversed_run A nCol B hB s xs (fun _ => rfl)
   have hvalue := plans_value R M D hM s (fun i => M.fp32Load (xs i))
     (plan B plans) (reindex (plan B plans) Fin.revPerm)
     (domain_values M D s nCol B plans hd)

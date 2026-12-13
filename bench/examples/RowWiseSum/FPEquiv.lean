@@ -35,12 +35,12 @@ def reversed (nCol B : Nat) : FP.Kernel₁ :=
 /-- Reversal uses strictly certified scalar commutation together with the
 admitted association and zero rules used by tree normalization. Every
 intermediate guard, successful execution and both memory frames are retained. -/
-specification rowwise_sum_equiv (nCol B : Nat) (R : Rules) :
+specification rowwise_sum_equiv (nCol B : Nat) (hB : 0 < B) (R : Rules) :
     original nCol B ≡[R] reversed nCol B := by
   apply Spec.FloatingPoint.ofNumerical (lhs := original nCol B) (rhs := reversed nCol B)
     (structural := fun _ _ => False) rfl rfl
   apply FP.Kernel₁.ofExecution
-  exact Execution.equivalent nCol B R
+  exact Execution.equivalent nCol B hB R
 
 #print_fp_assumptions rowwise_sum_equiv
 

@@ -418,7 +418,7 @@ partial def expandNatExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) :
       let a' ← expandNatExpectedExpr env a
       let b' ← expandNatExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "nat expression"
-      pure ⟨← `(Op.sub NumericDType.nat $bc $a'.term $b'.term),
+      requireNaturalDifference ⟨← `(Op.sub NumericDType.nat $bc $a'.term $b'.term),
         .nat, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do
       let a' ← expandNatExpectedExpr env a
@@ -2207,7 +2207,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let a' ← expandExpr env a
       if a'.dtype != .ptr then
         let out ← expandArith expandExpr env "arithmetic" (← `(Op.sub)) a b
-        if unsigned32Variable env stx then wrapUnsigned32Sub "uint32 arithmetic" a'.shape out else pure out
+        if unsigned32Variable env stx then wrapUnsigned32Sub "uint32 arithmetic" a'.shape out
+        else requireNaturalDifference out
       else
         match ← expandStaticPtrExpr env stx with
         | some sp =>
@@ -3304,7 +3305,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let np ← load'.dtype.numericProof
     let (bc, outShape) ← broadcastTerm load'.shape rhs'.shape "arithmetic"
     let term ← `(Op.sub $np $bc $load'.term $rhs'.term)
-    emitAssign dest { term := term, dtype := load'.dtype, shape := outShape, computeTerm := none }
+    emitAssign dest (← requireNaturalDifference
+      { term := term, dtype := load'.dtype, shape := outShape, computeTerm := none })
   let expandSelfAddAssign (dest old : Ident) (rhs : TSyntax `tritonExpr) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     if dest.getId.getString! != old.getId.getString! then
