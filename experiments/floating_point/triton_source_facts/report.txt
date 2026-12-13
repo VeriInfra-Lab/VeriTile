@@ -903,13 +903,31 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   a = 1; if c: a = 2; r = a / 2: sitofp i32 | sitofp i32 | divf f32
   a = 1; if c: a = 2; r = a + x: sitofp i32 | addf f32
 
-== an update of an int32 variable (source IR, before the store converts)
-  a += 1: addi i32
-  a = a + 1: addi i32
-  a *= 3: muli i32
-  a += 1.5: sitofp i32 | addf f32
-  a /= 2: sitofp i32 | sitofp i32 | divf f32
-  a = a / (2): sitofp i32 | sitofp i32 | divf f32
+== an update of a variable, by its type (source IR, before the store converts)
+  i32: a += 1: addi i32
+  i32: a = a + 1: addi i32
+  i32: a *= 3: muli i32
+  i32: a += 1.5: sitofp i32 | addf f32
+  i32: a /= 2: sitofp i32 | sitofp i32 | divf f32
+  i32: a = a / (2): sitofp i32 | sitofp i32 | divf f32
+  u8: a += 1: addi i8
+  u8: a = a + 1: addi i8
+  u8: a *= 3: muli i8
+  u8: a += 1.5: uitofp i8 | addf f32
+  u8: a /= 2: uitofp i8 | uitofp i8 | divf f32
+  u8: a = a / (2): uitofp i8 | uitofp i8 | divf f32
+  u32: a += 1: addi i32
+  u32: a = a + 1: addi i32
+  u32: a *= 3: muli i32
+  u32: a += 1.5: uitofp i32 | addf f32
+  u32: a /= 2: uitofp i32 | uitofp i32 | divf f32
+  u32: a = a / (2): uitofp i32 | uitofp i32 | divf f32
+  bf16: a += 1: addf bf16
+  bf16: a = a + 1: addf bf16
+  bf16: a *= 3: mulf bf16
+  bf16: a += 1.5: addf bf16
+  bf16: a /= 2: extf bf16 | divf f32
+  bf16: a = a / (2): extf bf16 | divf f32
 
 == math function names
 tanh: tl=False tl.math=False libdevice=True

@@ -542,12 +542,15 @@ Supported stores:
   same integer, but it is not rounded to fp32 before a later float
   operation. And the DSL rejects `a = 1` followed by a branch that assigns
   an int32 tensor, which Triton accepts.
-- **An update of a signed integer variable follows the expression rules.**
-  `i += e`, `i -= e`, `i *= e`, `i /= e` and `i = i + e` on an integer
-  variable are the assignment of the expression `i + e` and so on: an integer
-  literal keeps the variable an integer, a Python float or a float tensor
-  makes the result fp32, and `/=` is Triton's true division, computed in
-  fp32. A parenthesized integer literal is a literal in a true division.
+- **An update of a variable follows the expression rules.** `v += e`,
+  `v -= e`, `v *= e`, `v /= e` and `v = v + e` are the assignment of the
+  expression `v + e` and so on, as in Triton 3.7.1. On an integer variable,
+  signed or unsigned, an integer literal keeps the type, a Python float or a
+  float tensor makes the result fp32, and `/=` is the true division in fp32.
+  On a bf16 or fp16 variable a Python number takes the variable's type, so
+  `h += 1` is bf16 arithmetic. A parenthesized integer literal is a literal
+  in a true division. A value of an unsigned type beside a Python float is
+  converted to fp32 and the arithmetic is fp32.
 - **A variable assigned an integer literal has an integer register.** While
   the variable is a Python integer its uses read the literal, typed by the
   tensor beside it. Where an `if` or a loop carries it, Triton 3.7.1 makes

@@ -820,14 +820,18 @@ def unsignedAssignment (env : Env) (stmt : TSyntax `tritonStmt)
       if unsigned j e then `(tritonStmt| $i:ident := ($j:ident + $e)) else pure stmt
   | _ => pure stmt
 
-/-- An update of a signed integer variable (`i += e`, `i = i + e`) written as
-the plain assignment of the expression, so the rules of the expression apply:
-an integer literal beside it is an integer, a Python float or a float tensor
-makes the result fp32, and `/=` is Triton's true division in fp32. -/
+/-- An update of a variable (`v += e`, `v = v + e`) written as the plain
+assignment of the expression, so the rules of the expression apply: an
+integer literal beside an integer is an integer and beside a bf16 value is
+bf16, a Python float or a float tensor beside an integer makes the result
+fp32, and `/=` on integers is Triton's true division in fp32. This covers
+every variable but pointers and the default floating carrier, whose updates
+already follow those rules. -/
 def signedAssignment (env : Env) (stmt : TSyntax `tritonStmt) : MacroM (TSyntax `tritonStmt) := do
   let signed (i : Ident) : Bool :=
     match env.find? (fun entry => entry.1 == i.getId.toString) with
-    | some entry => entry.2.1 == .int || entry.2.1 == .int8 || entry.2.1 == .int32
+    | some entry =>
+        [DInfo.int, .int8, .int32, .nat, .bf16, .fp16, .f8e4, .f8e5, .bool].contains entry.2.1
     | none => Bool.false
   match stmt with
   | `(tritonStmt| $i:ident += $e:tritonExpr) =>
