@@ -851,7 +851,7 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     coerceRealArithOperands "tl.where" aa bb
     else pure (a', b')
   -- Triton's result is uint32 when one branch is: a signed branch is converted.
-  rejectSignedBesideUnsigned32 env "tl.where" a b a' b'
+  rejectSignedBesideUnsigned env "tl.where" a b a' b'
   unless a'.dtype == b'.dtype do
     Macro.throwError "tl.where: branch dtype mismatch"
   let (_, valueShape) ← broadcastTerm a'.shape b'.shape "tl.where branches"
@@ -1313,7 +1313,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           | .real =>
               explicitFloatCast .real e'
           | _ =>
-              explicitFloatCast dst e' (unsigned32 := envIsUnsigned32 env name)
+              explicitFloatCast dst e' (unsigned32 := (envUnsignedWidth? env name).any (· ≤ 32))
       | none => Macro.throwUnsupported
     else
       Macro.throwUnsupported
@@ -1410,7 +1410,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           | _, _ =>
               -- `tl.cast($(c), tl.bfloat16)`: the Lean value is a Python number.
               explicitFloatCast dst (← antiquoteCastOperand dst e e')
-                (unsigned32 := unsigned32Variable env e)
+                (unsigned32 := (unsignedWidth? env e).any (· ≤ 32))
   | none =>
   match stx with
   | `(tritonExpr| $n:num) =>
@@ -1884,9 +1884,11 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.sum($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       match ← expandReduceSumInteger? expandExpr env e kwargs with
       | some integer =>
-          -- A uint32 sum wraps modulo 2^32. Modular addition does not depend
-          -- on the order, so the exact sum reduced once is the result.
-          if unsigned32Variable env e then wrapUnsigned32 "tl.sum" integer else pure integer
+          -- An unsigned sum wraps modulo 2^width. Modular addition does not
+          -- depend on the order, so the exact sum reduced once is the result.
+          match unsignedWidth? env stx with
+          | some width => wrapUnsigned width "tl.sum" integer
+          | none => pure integer
       | none => expandReduce expandExpr env "tl.sum" (← `(Op.reduceSum)) e kwargs
   | `(tritonExpr| tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       match ← expandReduceMinInteger? expandExpr env e kwargs with
@@ -1966,7 +1968,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           explicitFloatCast .real e'
       | _ =>
           explicitFloatCast dst (← antiquoteCastOperand dst e e')
-            (unsigned32 := unsigned32Variable env e)
+            (unsigned32 := (unsignedWidth? env e).any (· ≤ 32))
   | `(tritonExpr| tl.extra.cuda.libdevice.llrint($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let realTerm ← realMathTerm "tl.extra.cuda.libdevice.llrint" e'
@@ -2186,13 +2188,15 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let right ← expandNatExpectedExpr env b
         let (bc, shape) ← broadcastTerm left.shape right.shape "signed left shift"
         return ⟨← `(Op.intShiftLeft $bc $left.term $right.term), .int, shape, none, none⟩
-      let unsigned := unsigned32Variable env a
+      let width := unsignedWidth? env stx
       let out ← expandNatBitwise expandExpr env "`<<`" (← `(Op.shiftLeft)) a b
-        (unsignedWidth := if unsigned then some 32 else none)
-      if unsigned then wrapUnsigned32 "uint32 shift" out else pure out
+        (unsignedWidth := width)
+      match width with
+      | some width => wrapUnsigned width "unsigned shift" out
+      | none => pure out
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => do
       expandNatBitwise expandExpr env "`>>`" (← `(Op.shiftRight)) a b
-        (unsignedWidth := if unsigned32Variable env a then some 32 else none)
+        (unsignedWidth := unsignedWidth? env stx)
   | `(tritonExpr| ~$a:tritonExpr) => do
       let a' ← expandExpr env a
       -- Two's-complement complement of a signed integer is `-x - 1`, which
@@ -2204,10 +2208,11 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         return ⟨← `(Op.sub NumericDType.int $bc
           (Op.sub NumericDType.int $bc0 (Op.constInt 0) $a'.term) (Op.constInt 1)),
           a'.dtype, shape, none, none⟩
-      -- The complement of a uint32 value is `2^32 - 1 - u`.
-      if unsigned32Variable env a then
+      -- The complement of an unsigned value is `2^width - 1 - u`.
+      if let some width := unsignedWidth? env a then
         let (bc, shape) ← broadcastTerm SInfo.scalar a'.shape "~"
-        return ⟨← `(Op.sub NumericDType.nat $bc (Op.constNat 4294967295) $a'.term),
+        let ones := Syntax.mkNumLit (toString (2 ^ width - 1))
+        return ⟨← `(Op.sub NumericDType.nat $bc (Op.constNat $ones) $a'.term),
           .nat, shape, none, none⟩
       expandBoolNot expandExpr env "boolean ~" a
   | `(tritonExpr| not $a:tritonExpr) => do
@@ -2221,12 +2226,13 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           return ⟨← `(Op.const (-$n)), .real, SInfo.scalar, none, none⟩
       | _ => pure ()
       let a' := (← expandExpr env a).forgetStorageWidth
-      -- The negation of a uint32 value wraps: `(2^32 - u) mod 2^32`.
-      if unsigned32Variable env a then
+      -- The negation of an unsigned value wraps: `(2^width - u) mod 2^width`.
+      if let some width := unsignedWidth? env a then
         let (bc, outShape) ← broadcastTerm SInfo.scalar a'.shape "unary -"
         let (bcMod, _) ← broadcastTerm outShape SInfo.scalar "unary -"
+        let modulus := Syntax.mkNumLit (toString (2 ^ width))
         return ⟨← `(Op.mod IntegralDType.nat $bcMod
-          (Op.sub NumericDType.nat $bc (Op.constNat 4294967296) $a'.term) (Op.constNat 4294967296)),
+          (Op.sub NumericDType.nat $bc (Op.constNat $modulus) $a'.term) (Op.constNat $modulus)),
           .nat, outShape, none, none⟩
       match a'.dtype with
       | .int =>
@@ -2286,7 +2292,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
               pure ⟨← `(Op.ptrAdd $bc $b'.term $aNat.term), .ptr, outShape, none, none⟩
           | _, _ =>
               let out ← expandArith expandExpr env "arithmetic" (← `(Op.add)) a b
-              if unsigned32Variable env stx then wrapUnsigned32 "uint32 arithmetic" out else pure out
+              match unsignedWidth? env stx with
+                | some width => wrapUnsigned width ("uint" ++ toString width ++ " arithmetic") out
+                | none => pure out
   | `(tritonExpr| $a:tritonExpr - float ($arg:term)) => do
       let argString := toString arg.raw
       unless argString.contains "inf" && !argString.contains "-inf" do
@@ -2296,8 +2304,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let a' ← expandExpr env a
       if a'.dtype != .ptr then
         let out ← expandArith expandExpr env "arithmetic" (← `(Op.sub)) a b
-        if unsigned32Variable env stx then wrapUnsigned32Sub "uint32 arithmetic" a'.shape out
-        else requireNaturalDifference out
+        match unsignedWidth? env stx with
+        | some width => wrapUnsignedSub width ("uint" ++ toString width ++ " arithmetic") a'.shape out
+        | none => requireNaturalDifference out
       else
         match ← expandStaticPtrExpr env stx with
         | some sp =>
@@ -2314,7 +2323,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | some out => pure out
       | none =>
           let out ← expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b
-          if unsigned32Variable env stx then wrapUnsigned32 "uint32 arithmetic" out else pure out
+          match unsignedWidth? env stx with
+                | some width => wrapUnsigned width ("uint" ++ toString width ++ " arithmetic") out
+                | none => pure out
   | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => do
       -- Triton's `/` is true division: two integer operands are both
       -- converted to fp32 and the quotient has type fp32.
@@ -2983,11 +2994,11 @@ private partial def annotateMachineLoadCasts (regions : Inference.RegionDTypes)
 Without this a `tl.load` of `tl.uint32`, `tl.uint64`, `tl.int64` or `tl.int8`
 storage used as an operand would be read through the floating channel. -/
 private partial def annotateIntegerLoads (regions : Inference.RegionDTypes)
-    (pointers : Inference.PtrElems) (isUnsigned32 : TSyntax `tritonExpr → Bool)
+    (pointers : Inference.PtrElems) (unsignedWidth : TSyntax `tritonExpr → Option Nat)
     (raw : Syntax) : MacroM Syntax := do
   let raw ← match raw with
     | .node info kind args =>
-        pure (.node info kind (← args.mapM (annotateIntegerLoads regions pointers isUnsigned32)))
+        pure (.node info kind (← args.mapM (annotateIntegerLoads regions pointers unsignedWidth)))
     | other => pure other
   let hasDType (kwargs : TSyntaxArray `tritonMemKwarg) : Bool :=
     kwargs.any fun kw => match kw with
@@ -2996,10 +3007,17 @@ private partial def annotateIntegerLoads (regions : Inference.RegionDTypes)
           name.getId.eraseMacroScopes.toString == "dtype"
       | _ => Bool.false
   let keyword? (p : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonMemKwarg)) := do
+    -- Natural storage with no declared unsigned width (a nonnegative view of
+    -- signed storage) is read through the natural carrier, but its values
+    -- are not unsigned: `tl.natural_view` names the carrier without a width.
     let dtype ←
-      if isUnsigned32 p then `(tritonDType| tl.uint32)
-      else match Inference.pointerElementDType? regions pointers p with
-        | some .nat => `(tritonDType| tl.uint64)
+      match unsignedWidth p with
+      | some 8 => `(tritonDType| tl.uint8)
+      | some 16 => `(tritonDType| tl.uint16)
+      | some 32 => `(tritonDType| tl.uint32)
+      | some _ => `(tritonDType| tl.uint64)
+      | none => match Inference.pointerElementDType? regions pointers p with
+        | some .nat => `(tritonDType| tl.natural_view)
         | some .int => `(tritonDType| tl.int64)
         | some .int8 => `(tritonDType| tl.int8)
         | _ => return none
@@ -3055,7 +3073,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       else pure raw
     let raw ← annotateMachineLoadCasts regionDTypes ptrElems raw
     return ⟨← annotateIntegerLoads regionDTypes ptrElems
-      (unsigned32Pointer env (Inference.regionIsUnsigned32 regionDTypes)) raw⟩
+      (unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes)) raw⟩
   let expandExpr (env : Env) (e : TSyntax `tritonExpr) : MacroM EOut := do
     expandExpr env (← annotate e)
   let expandBoolCondition (env : Env) (e : TSyntax `tritonExpr) : MacroM EOut := do
@@ -3187,15 +3205,15 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   let markUnsignedLoad (p : TSyntax `tritonExpr)
       (out : TSyntax `term × TSyntax `term × Env × Bool) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
-    if unsigned32Pointer env (Inference.regionIsUnsigned32 regionDTypes) p then
-      return (out.1, out.2.1, markUnsigned32 out.2.2.1, out.2.2.2)
+    if let some width := unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes) p then
+      return (out.1, out.2.1, markUnsigned width out.2.2.1, out.2.2.2)
     match ← expandStaticPtrExpr env p with
     | some sp =>
         match regionTermName sp.region with
         | some name =>
-            if Inference.regionIsUnsigned32 regionDTypes name then
-              pure (out.1, out.2.1, markUnsigned32 out.2.2.1, out.2.2.2)
-            else pure out
+            match Inference.regionUnsignedWidth? regionDTypes name with
+            | some width => pure (out.1, out.2.1, markUnsigned width out.2.2.1, out.2.2.2)
+            | none => pure out
         | none => pure out
     | none => pure out
   let loadDTypeHint (dest : Ident) (p : TSyntax `tritonExpr) : MacroM (Option DInfo) := do
@@ -3449,10 +3467,13 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let (bc, outShape) ← broadcastTerm load'.shape rhs'.shape "arithmetic"
     let term ← `(Op.sub $np $bc $load'.term $rhs'.term)
     let out : EOut := { term := term, dtype := load'.dtype, shape := outShape, computeTerm := none }
-    let isRegion := Inference.regionIsUnsigned32 regionDTypes
-    if unsigned32Pointer env isRegion p || unsigned32VariableIn env isRegion rhs then
-      emitAssign dest (← wrapUnsigned32Sub "uint32 arithmetic" load'.shape out)
-    else emitAssign dest (← requireNaturalDifference out)
+    let regionWidth := Inference.regionUnsignedWidth? regionDTypes
+    let width := joinUnsignedWidth (unsignedPointerWidth? env regionWidth p)
+      (unsignedWidthIn env regionWidth rhs) Bool.false (pythonIntegerSyntax env rhs)
+    match width with
+    | some width =>
+        emitAssign dest (← wrapUnsignedSub width ("uint" ++ toString width ++ " arithmetic") load'.shape out)
+    | none => emitAssign dest (← requireNaturalDifference out)
   let expandSelfAddAssign (dest old : Ident) (rhs : TSyntax `tritonExpr) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     if dest.getId.getString! != old.getId.getString! then
@@ -4727,12 +4748,12 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 let (alg, compute, nextEnv, hasCompute) ← expandStmt env pinned intPinned
                   regionDTypes ptrElems fpSource fpPtrElems facts branched
                 return (#[alg], #[compute], nextEnv, hasCompute)
-          let st ← unsigned32Assignment env st (Inference.regionIsUnsigned32 regionDTypes)
+          let st ← unsignedAssignment env st (Inference.regionUnsignedWidth? regionDTypes)
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←
             expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
           -- The uint32 record follows the value through arithmetic and through
           -- pointer variables.
-          let nextEnv := followUnsigned32 env nextEnv (Inference.regionIsUnsigned32 regionDTypes) st
+          let nextEnv := followUnsigned env nextEnv (Inference.regionUnsignedWidth? regionDTypes) st
           -- After a `range` loop its index name is undefined in Triton. A
           -- lowered `while` starts its range at the counter itself and its
           -- body advances the counter, which stays defined.

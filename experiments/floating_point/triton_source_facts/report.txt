@@ -701,6 +701,34 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   max: arith.extui %r | arith.maxui
   min: arith.extui %r | arith.minui
 
+== unsigned widths: the integer instructions and the conversion of the result (source IR)
+  w + 1: addi i64 | uitofp i64
+  w + u: addi i64 | uitofp i64
+  w + i: addi i64 | uitofp i64
+  w > -1: cmpi ugt i64 | uitofp i1
+  tl.maximum(w, -1): maxui i64 | uitofp i64
+  b + 1: addi i64 | cmpi sle i64 | cmpi sge i64 | addi i8 | uitofp i8
+  b - 1: subi i64 | cmpi sle i64 | cmpi sge i64 | subi i8 | uitofp i8
+  b * b: muli i64 | cmpi sle i64 | cmpi sge i64 | muli i8 | uitofp i8
+  -b: subi i64 | cmpi sle i64 | cmpi sge i64 | subi i8 | uitofp i8
+  ~b: xori i8 | uitofp i8
+  b << 1: shli i8 | uitofp i8
+  b << u: shli i32 | uitofp i32
+  b + u: addi i64 | cmpi sle i64 | cmpi sge i64 | addi i32 | uitofp i32
+  b + i: addi i64 | cmpi sle i64 | cmpi sge i64 | addi i32 | sitofp i32
+  b + N: addi i64 | cmpi sle i64 | cmpi sge i64 | addi i8 | uitofp i8
+  h + b: addi i64 | cmpi sle i64 | cmpi sge i64 | addi i16 | uitofp i16
+  b > -1: cmpi sgt i32 | uitofp i1
+  tl.maximum(b, 1): maxsi i32 | sitofp i32
+  tl.where(u > 1, b, 1): cmpi ugt i32 | select i8 | uitofp i8
+  tl.where(u > 1, b, i): cmpi ugt i32 | select i32 | sitofp i32
+  tl.sum(bs, axis=0): uitofp i32 | addi i64 | cmpi sle i64 | cmpi sge i64 | addi i32
+  tl.max(bs, axis=0): sitofp i32 | maxsi i32
+  tl.sum(ws, axis=0): uitofp i64 | addi i64
+  tl.max(ws, axis=0): uitofp i64 | maxui i64
+  b + 300: rejected: ValueError('Scalar 300 is out of range for type uint8')
+  b + -1: rejected: ValueError('Cannot perform a binary operation between an unsigned tensor and a negative scalar. Perform a explicit cast 
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

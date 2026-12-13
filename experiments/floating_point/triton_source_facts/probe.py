@@ -700,6 +700,72 @@ def unsigned_reduction(O, U, CASE: tl.constexpr):
 
 
 @triton.jit
+def unsigned_widths(O, W, U, I, B, H, CASE: tl.constexpr, N: tl.constexpr):
+    w = tl.load(W)
+    u = tl.load(U)
+    i = tl.load(I)
+    b = tl.load(B)
+    h = tl.load(H)
+    bs = tl.load(B + tl.arange(0, 4))
+    ws = tl.load(W + tl.arange(0, 4))
+    if CASE == 'w + 1':
+        r = w + 1
+    elif CASE == 'w + u':
+        r = w + u
+    elif CASE == 'w + i':
+        r = w + i
+    elif CASE == 'w > -1':
+        r = w > -1
+    elif CASE == 'tl.maximum(w, -1)':
+        r = tl.maximum(w, -1)
+    elif CASE == 'b + 1':
+        r = b + 1
+    elif CASE == 'b - 1':
+        r = b - 1
+    elif CASE == 'b * b':
+        r = b * b
+    elif CASE == '-b':
+        r = -b
+    elif CASE == '~b':
+        r = ~b
+    elif CASE == 'b << 1':
+        r = b << 1
+    elif CASE == 'b << u':
+        r = b << u
+    elif CASE == 'b + u':
+        r = b + u
+    elif CASE == 'b + i':
+        r = b + i
+    elif CASE == 'b + N':
+        r = b + N
+    elif CASE == 'h + b':
+        r = h + b
+    elif CASE == 'b > -1':
+        r = b > -1
+    elif CASE == 'tl.maximum(b, 1)':
+        r = tl.maximum(b, 1)
+    elif CASE == 'tl.where(u > 1, b, 1)':
+        r = tl.where(u > 1, b, 1)
+    elif CASE == 'tl.where(u > 1, b, i)':
+        r = tl.where(u > 1, b, i)
+    elif CASE == 'tl.sum(bs, axis=0)':
+        r = tl.sum(bs, axis=0)
+    elif CASE == 'tl.max(bs, axis=0)':
+        r = tl.max(bs, axis=0)
+    elif CASE == 'tl.sum(ws, axis=0)':
+        r = tl.sum(ws, axis=0)
+    elif CASE == 'tl.max(ws, axis=0)':
+        r = tl.max(ws, axis=0)
+    elif CASE == 'b + 300':
+        r = b + 300
+    elif CASE == 'b + -1':
+        r = b + -1
+    else:
+        r = w
+    tl.store(O, r)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1195,6 +1261,20 @@ def main():
                          target)
         found = re.findall(r"arith\.(?:maxui|minui|maxsi|minsi)|arith\.ext[us]i %r\b|arith\.addi %a, %b : i32", text)
         print(f"  {case}: " + " | ".join(dict.fromkeys(found)))
+
+    print("\n== unsigned widths: the integer instructions and the conversion of the result (source IR)")
+    for case in ('w + 1', 'w + u', 'w + i', 'w > -1', 'tl.maximum(w, -1)', 'b + 1', 'b - 1', 'b * b', '-b', '~b', 'b << 1', 'b << u', 'b + u', 'b + i', 'b + N', 'h + b', 'b > -1', 'tl.maximum(b, 1)', 'tl.where(u > 1, b, 1)', 'tl.where(u > 1, b, i)', 'tl.sum(bs, axis=0)', 'tl.max(bs, axis=0)', 'tl.sum(ws, axis=0)', 'tl.max(ws, axis=0)', 'b + 300', 'b + -1'):
+        try:
+            text = source_ir(unsigned_widths, {"CASE": case, "N": 7},
+                             {"O": "*fp32", "W": "*u64", "U": "*u32", "I": "*i32", "B": "*u8", "H": "*u16",
+                              "CASE": "constexpr", "N": "constexpr"}, target)
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:120]}")
+            continue
+        ops = re.findall(r"arith\.(addi|subi|muli|shli|xori|maxsi|maxui|minsi|minui|select|cmpi \w+|[us]itofp)\b[^\n]*?: (i\d+)", text)
+        ops = [f"{name} {width}" for name, width in ops if width not in ("i128",)]
+        print(f"  {case}: " + " | ".join(dict.fromkeys(ops)))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

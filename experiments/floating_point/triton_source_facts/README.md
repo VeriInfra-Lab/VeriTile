@@ -72,6 +72,15 @@ conformance claim.
 - **uint32 reductions.** The sum, maximum and minimum of uint32 values are
   uint32: the combine operations are `addi`, `maxui`, `minui` on i32 and the
   result is zero-extended in later arithmetic. Section "uint32 reductions".
+- **Unsigned widths.** Arithmetic, shifts, negation and complement of a
+  uint8, uint16 or uint64 value run at that width and wrap. Two unsigned
+  operands give the wider type. A Python integer takes the tensor's type in
+  arithmetic and in `tl.where`, but is int32 in a comparison and in
+  `tl.maximum`. An int32 tensor beside uint8 or uint16 gives int32; beside
+  uint32 or uint64 it is converted to the unsigned type. `tl.sum` of uint8 or
+  uint16 is uint32, their `tl.max` and `tl.min` are int32, and uint64 keeps
+  its type. An out-of-range or negative Python integer beside an unsigned
+  tensor is rejected. Section "unsigned widths".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

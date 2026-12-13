@@ -516,6 +516,16 @@ Supported stores:
   reshapes, broadcasts and `tl.zeros_like`. Later arithmetic on the result
   wraps modulo 2^32. A comparison, `tl.argmax`, `tl.argmin` and a conversion
   to another type do not give uint32.
+- **uint8, uint16 and uint64 values wrap at their own width**, like uint32:
+  `+`, `-`, `*`, `<<`, unary `-` and `~` reduce modulo 2^8, 2^16 or 2^64.
+  The width of a result follows Triton 3.7.1: two unsigned operands give the
+  wider one; a Python integer takes the tensor's width in arithmetic and
+  `tl.where`; an int32 tensor beside uint8 or uint16 gives int32, which does
+  not wrap in the model; `tl.sum` of uint8 or uint16 is uint32 and their
+  `tl.max`, `tl.min` and `tl.maximum` with a Python integer are int32. A
+  signed tensor beside a uint64 value is rejected, as beside uint32. Triton
+  rejects a Python integer outside the tensor's range (`b + 300` on uint8);
+  the DSL reduces it instead.
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
   variable that enters a `range` loop and leaves its body with another dtype
   or shape; the DSL rejects the same programs. Triton unrolls a

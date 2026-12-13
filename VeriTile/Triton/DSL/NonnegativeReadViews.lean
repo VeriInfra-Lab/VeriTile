@@ -23,11 +23,15 @@ private partial def inspectNames (names : List String) (raw : Syntax) : MacroM U
 
 /-- The natural carrier of a view. The entry is typed as a 64-bit unsigned
 pointer only to select that carrier: the storage stays signed32, so the DSL
-must not treat the loaded values as uint32 (whose arithmetic wraps modulo
-2^32 and which rejects a signed operand beside it). -/
+must not treat the loaded values as unsigned (whose arithmetic wraps at the
+type's width and which rejects a signed operand beside it). The names are
+also listed in `naturalViews`, which declares their regions without an
+unsigned width. -/
 private def carrierProfile (profile : CallSignature) (names : List String) : CallSignature :=
-  { profile with pointers := profile.pointers.map fun pair =>
-      if names.contains pair.1 then (pair.1,SourceDType.u64) else pair }
+  { profile with
+    pointers := profile.pointers.map fun pair =>
+      if names.contains pair.1 then (pair.1,SourceDType.u64) else pair
+    naturalViews := profile.naturalViews ++ names }
 
 @[term_elab withNaturalReads]
 def elaborateViews : TermElab := fun stx expected=>do
