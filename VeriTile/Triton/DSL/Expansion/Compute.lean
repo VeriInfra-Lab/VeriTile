@@ -148,6 +148,25 @@ def negativeLiteralBesideNatural (other : EOut) (stx : TSyntax `tritonExpr) (e :
   if other.dtype == .nat && negativeIntegerLiteral stx then literalInIntegerContext .nat stx e
   else pure e
 
+/-- The magnitude of a negative integer literal, through parentheses. -/
+partial def negativeIntegerMagnitude? : TSyntax `tritonExpr → Option Nat
+  | `(tritonExpr| ($inner:tritonExpr)) => negativeIntegerMagnitude? inner
+  | `(tritonExpr| -$n:num) => some n.getNat
+  | _ => none
+
+/-- In a comparison, `tl.maximum` or `tl.minimum` beside a uint32 value,
+Triton converts a negative Python integer to uint32: `-n` is `2^32 - n`. -/
+def negativeLiteralBesideUnsigned32 (env : Env) (otherStx : TSyntax `tritonExpr) (other : EOut)
+    (stx : TSyntax `tritonExpr) (e : EOut) : MacroM EOut := do
+  unless other.dtype == .nat && unsigned32Variable env otherStx do return e
+  match negativeIntegerMagnitude? stx with
+  | some n =>
+      unless n ≤ 2^31 do
+        Macro.throwErrorAt stx "integer literal beside a uint32 value is outside the 32-bit range"
+      let wrapped := Syntax.mkNumLit (toString (4294967296 - n))
+      return ⟨← `(Op.constNat $wrapped), .nat, SInfo.scalar, none, none⟩
+  | none => return e
+
 /-- One operand of Python arithmetic over a `tl.static_range` index: its
 double-precision term, whether it is a float, and whether it depends on the
 index. -/
@@ -501,6 +520,21 @@ partial def expandBoolMaskMul? (expandExpr : ExprExpander) (env : Env)
           Macro.throwError "bool mask multiplication: only fp32 compute annotations are supported"
       | none => pure none
     pure ⟨algTerm, .real, outShape, computeTerm?, val.computeDType?⟩
+  -- A Bool tensor times a Python integer is an int32 tensor in Triton.
+  let rec intLiteral : TSyntax `tritonExpr → MacroM (Option (TSyntax `term))
+    | `(tritonExpr| ($inner:tritonExpr)) => intLiteral inner
+    | `(tritonExpr| $n:num) => do return some (← `(Op.constInt $n))
+    | `(tritonExpr| -$n:num) => do return some (← `(Op.constInt (-($n : Int))))
+    | _ => pure none
+  let mkInt (cond : EOut) (value : TSyntax `term) : MacroM EOut := do
+    let valTerm ← coerceShape value SInfo.scalar cond.shape "bool mask multiplication value"
+    let zeroTerm ← coerceShape (← `(Op.constInt 0)) SInfo.scalar cond.shape
+      "bool mask multiplication zero"
+    pure ⟨← `(Op.where $cond.term $valTerm $zeroTerm), .int, cond.shape, none, none⟩
+  if a'.dtype == .bool && b'.computeDType?.isNone then
+    if let some value ← intLiteral b then return some (← mkInt a' value)
+  if b'.dtype == .bool && a'.computeDType?.isNone then
+    if let some value ← intLiteral a then return some (← mkInt b' value)
   match a'.dtype, b'.dtype with
   | .bool, .real => pure (some (← mk a' b' b))
   | .real, .bool => pure (some (← mk b' a' a))
@@ -771,6 +805,8 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
     return ← expandCmp expandExpr env ctx op (← `(tritonExpr| tl.cast($a, tl.float32))) b
   if narrow b' && fp32Side a a' then
     return ← expandCmp expandExpr env ctx op a (← `(tritonExpr| tl.cast($b, tl.float32)))
+  let b' ← negativeLiteralBesideUnsigned32 env a a' b b'
+  let a' ← negativeLiteralBesideUnsigned32 env b b' a a'
   let b' ← negativeLiteralBesideNatural a' b b'
   let a' ← negativeLiteralBesideNatural b' a a'
   let b' ← comparisonIntegerLiteral a'.dtype b b'
@@ -826,6 +862,8 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   let b' ← antiquoteBesideNarrow a' b b'
   let a' ← fp32ComparisonConstant b' a' (fp64Only := Bool.true)
   let b' ← fp32ComparisonConstant a' b' (fp64Only := Bool.true)
+  let b' ← negativeLiteralBesideUnsigned32 env a a' b b'
+  let a' ← negativeLiteralBesideUnsigned32 env b b' a a'
   let b' ← negativeLiteralBesideNatural a' b b'
   let a' ← negativeLiteralBesideNatural b' a a'
   let a' ←

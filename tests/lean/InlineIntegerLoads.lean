@@ -74,8 +74,8 @@ example : signedCompare.surfaceBody[1]? = some (.assign .int [] "g" (.alg
 example : signedCompare.surfaceBody[2]? = some (.assign .bool [] "h" (.alg
     (.gt .int .nil (.castNatToInt (.ref .nat [] "pid")) (.constInt (-1))))) := rfl
 
-/-! Beside a uint32 value Triton converts a negative literal to uint32
-(`-1` becomes 2^32 - 1). The DSL does not model that conversion and rejects. -/
+/-! Beside a uint32 value Triton rejects a negative literal in arithmetic and
+`tl.where`; so does the DSL. -/
 
 /-- error: arithmetic: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
 #guard_msgs (error) in
@@ -84,19 +84,22 @@ example (U : RegionName) : ComputeKernel := triton {
   a = tl.load(U) + -1
 }
 
-/-- error: comparison: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
-#guard_msgs (error) in
-example (U : RegionName) : ComputeKernel := triton {
+def unsignedCompare (U : RegionName) : ComputeKernel := triton {
   tl.region U = tl.uint32
-  a = tl.load(U) > -1
+  g = tl.load(U) > -1
+  h = tl.maximum(tl.load(U), -1)
 }
 
-/-- error: tl.maximum: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
-#guard_msgs (error) in
-example (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
-  a = tl.maximum(tl.load(U), -1)
-}
+/-- In a comparison or extremum Triton reads `-1` as the uint32 `2^32 - 1`
+and compares unsigned. -/
+example (U : RegionName) : (unsignedCompare U).surfaceBody[0]? = some (.assign .bool [] "g" (.alg
+    (.gt .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none)
+      (.constNat 4294967295)))) := rfl
+
+example (U : RegionName) : (unsignedCompare U).surfaceBody[1]? = some (.assign .nat [] "h" (.alg
+    (.where
+      (.gt .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none) (.constNat 4294967295))
+      (.load .nat (.region (Region.cast U) (.constNat 0)) .none) (.constNat 4294967295)))) := rfl
 
 /-- error: tl.where: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
 #guard_msgs (error) in

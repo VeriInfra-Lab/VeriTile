@@ -546,6 +546,23 @@ def integer_literals(U, L, O, CASE: tl.constexpr):
     tl.store(O, r.to(tl.float32))
 
 @triton.jit
+def unsigned_negative_literal(U, O, CASE: tl.constexpr):
+    u = tl.load(U)
+    if CASE == "u > -1":
+        r = u > -1
+    elif CASE == "u == -1":
+        r = u == -1
+    elif CASE == "tl.maximum(u, -1)":
+        r = tl.maximum(u, -1)
+    elif CASE == "tl.minimum(-2, u)":
+        r = tl.minimum(-2, u)
+    else:
+        r = (u > 1) * 2
+    tl.static_print(CASE, "->", r.dtype)
+    tl.store(O, r.to(tl.uint32))
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -974,6 +991,13 @@ def main():
                     target=target)
         except Exception as error:
             print(f"{case}: fails ({str(error).strip().splitlines()[-1][:90]})")
+
+    print("\n== uint32 beside a negative literal: comparison and extremum (source IR)")
+    for case in ("u > -1", "u == -1", "tl.maximum(u, -1)", "tl.minimum(-2, u)", "(u > 1) * 2"):
+        text = source_ir(unsigned_negative_literal, {"CASE": case}, {"U": "*u32", "O": "*u32", "CASE": "constexpr"},
+                         target)
+        found = re.findall(r"arith\.constant -?\d+ : i32|arith\.(?:cmpi \w+|maxui|minui|maxsi|minsi)", text)
+        print("    " + " | ".join(dict.fromkeys(found)))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
