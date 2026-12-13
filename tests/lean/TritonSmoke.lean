@@ -1750,7 +1750,7 @@ theorem blockPointerOobStore_observe_unchanged (outReg : RegionName)
 def rangeAccumKernel (xReg : RegionName) (N BLOCK_SIZE : Nat) :
     ComputeKernel := triton {
   pid = tl.program_id(0)
-  acc = 0
+  acc = 0.0
   for off in range(0, $(N), $(BLOCK_SIZE)) {
     x = tl.load(xReg + off)
     acc = acc + x

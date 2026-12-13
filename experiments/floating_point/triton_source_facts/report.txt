@@ -890,6 +890,27 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
     tl.maximum(s, u): extui i8 to i32 | maxsi i32 | extsi i32 to i64
     tl.where(s > 0, s, u): cmpi sgt i32 | extui i8 to i32 | select i32 | extsi i32 to i64
 
+== an integer literal variable carried through an `if` (source IR)
+  a = 1; if c: a = i, i is i32: accepted, the merged value is i32
+  a = 1; if c: a = i, i is i8: rejected: AssertionError('initial value for `a` is of type int32[], but the then block redefines it as int8[]')
+  a = 1; if c: a = i, i is i64: rejected: AssertionError('initial value for `a` is of type int32[], but the then block redefines it as int64[]')
+  a = 1; if c: a = i, i is u32: rejected: AssertionError('initial value for `a` is of type int32[], but the then block redefines it as uint32[]')
+  a = i; if c: a = 1, i is i32: accepted, the merged value is i32
+  a = i; if c: a = 1, i is i8: rejected: AssertionError('initial value for `a` is of type int8[], but the then block redefines it as int32[]')
+  a = i; if c: a = 1, i is i64: rejected: AssertionError('initial value for `a` is of type int64[], but the then block redefines it as int32[]')
+  a = i; if c: a = 1, i is u32: rejected: AssertionError('initial value for `a` is of type uint32[], but the then block redefines it as int32[]')
+  a = 1; if c: a = 2; r = a + i: addi i32 | sitofp i32
+  a = 1; if c: a = 2; r = a / 2: sitofp i32 | sitofp i32 | divf f32
+  a = 1; if c: a = 2; r = a + x: sitofp i32 | addf f32
+
+== an update of an int32 variable (source IR, before the store converts)
+  a += 1: addi i32
+  a = a + 1: addi i32
+  a *= 3: muli i32
+  a += 1.5: sitofp i32 | addf f32
+  a /= 2: sitofp i32 | sitofp i32 | divf f32
+  a = a / (2): sitofp i32 | sitofp i32 | divf f32
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

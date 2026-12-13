@@ -390,6 +390,16 @@ def markFloatLiteral (env : Env) : Env :=
   | entry :: rest => (floatLiteralKey entry.1, .real, .dims [], none) :: entry :: rest
   | [] => env
 
+/-- The key of the entry placed at the head of the environment for the
+assignment of an integer literal whose register is a floating one: the next
+statement that assigns the variable is a `tl.static_range` loop whose first
+iteration gives it a floating type. Triton unrolls that loop, so the literal
+is a Python integer beside a float there and the variable is a float from
+then on; a floating register holding the literal exactly lets the loop stay
+a loop. -/
+def floatingLiteralRegisterKey (name : String) : String :=
+  "floating register for an integer literal: " ++ name
+
 /-- Stop replacing uses by literals, keeping the record that the variables
 were Python integers. The environment keeps its length. -/
 def suspendPythonIntegers (env : Env) : Env :=

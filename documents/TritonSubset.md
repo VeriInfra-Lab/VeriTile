@@ -540,6 +540,26 @@ Supported stores:
   same integer, but it is not rounded to fp32 before a later float
   operation. And the DSL rejects `a = 1` followed by a branch that assigns
   an int32 tensor, which Triton accepts.
+- **An update of a signed integer variable follows the expression rules.**
+  `i += e`, `i -= e`, `i *= e`, `i /= e` and `i = i + e` on an integer
+  variable are the assignment of the expression `i + e` and so on: an integer
+  literal keeps the variable an integer, a Python float or a float tensor
+  makes the result fp32, and `/=` is Triton's true division, computed in
+  fp32. A parenthesized integer literal is a literal in a true division.
+- **A variable assigned an integer literal has an integer register.** While
+  the variable is a Python integer its uses read the literal, typed by the
+  tensor beside it. Where an `if` or a loop carries it, Triton 3.7.1 makes
+  it an int32 tensor, and the DSL reads the integer register: after
+  `a = 1; if c: a = 2`, `a + i` is integer arithmetic and `a / 2` is an fp32
+  division. An int32 tensor on the other path of the `if` is the same type
+  and is accepted. One case keeps a floating register: a literal of
+  magnitude at most 8 whose next assignment is in a `tl.static_range` loop
+  that gives it a floating type in its first iteration (`acc = 0`, then
+  `acc += x` in the loop). Triton unrolls that loop, so the variable is a
+  float from the first iteration on, and a floating register holding the
+  literal exactly lets the loop stay a loop. Inside every loop, including
+  `tl.static_range` with a literal count, a variable the loop may reassign
+  is read from its register, not as the literal.
 - **A signed integer beside a uint32 or uint64 value is converted, as in
   Triton 3.7.1.** Beside uint64 the signed operand becomes uint64; beside
   uint32 an operand recorded as int8 or int32 becomes uint32. A negative

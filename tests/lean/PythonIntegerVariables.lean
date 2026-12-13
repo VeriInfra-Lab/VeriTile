@@ -38,8 +38,8 @@ def counted (I : RegionName) : ComputeKernel := triton {
   total = count + i
 }
 
-example (I : RegionName) : (counted I).surfaceBody[3]? = some (.assign .real [] "total"
-    (.alg (.add .real .nil (.ref .real [] "count") (.intToReal (.ref .int [] "i"))))) := rfl
+example (I : RegionName) : (counted I).surfaceBody[3]? = some (.assign .int [] "total"
+    (.alg (.add .int .nil (.ref .int [] "count") (.ref .int [] "i")))) := rfl
 
 /-- error: loop: `acc` is an integer literal before the loop and the body assigns it a float; Triton makes the literal int32 and rejects that. Write the literal as a float -/
 #guard_msgs (error) in

@@ -987,6 +987,7 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
   let names := (((thenNew ++ elseNew).map (fun entry => entry.1)).filter isVariable).eraseDups
   let mut dropped : List String := []
   let mut joined : List String := []
+  let mut integerJoined : List String := []
   for name in names do
     -- Triton 3.7.1 makes a Python integer int32 where the paths join, so a
     -- float on the other path is a type mismatch.
@@ -1002,13 +1003,20 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
             joined := name :: joined
           else dropped := name :: dropped
         else if name.startsWith "__" then dropped := name :: dropped
+        -- An integer literal on one path is int32 where the paths join, so
+        -- an int32 tensor on the other path is the same type.
+        else if ts.eq es && ((td == .int32 && ed == .int && envIsPythonInteger elseEnv name) ||
+            (td == .int && ed == .int32 && envIsPythonInteger thenEnv name)) then
+          integerJoined := name :: integerJoined
         else
           Macro.throwError (ctx ++ ": `" ++ name ++ "` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion")
     | _, _ => dropped := name :: dropped
   let kept (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
     !(dropped.any fun name => entry.1 == name || entry.1.endsWith (": " ++ name))
   let adjust (entry : String × DInfo × SInfo × Option DInfo) : String × DInfo × SInfo × Option DInfo :=
-    if joined.contains entry.1 then (entry.1, entry.2.1, entry.2.2.1, some .fp32) else entry
+    if joined.contains entry.1 then (entry.1, entry.2.1, entry.2.2.1, some .fp32)
+    else if integerJoined.contains entry.1 then (entry.1, .int, entry.2.2.1, none)
+    else entry
   let elseOnly := elseNew.filter fun entry =>
     kept entry && !(thenNew.any fun t => t.1 == entry.1) &&
       (entry.1.startsWith "index of a finished loop: " || joined.contains entry.1)
@@ -2386,9 +2394,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let b' ← expandExpr env b
       rejectSignedUnsignedDivision env "true division" a b a' b'
       let integral (d : DInfo) : Bool := d == .nat || d == .int || d == .int8 || d == .int32
-      let literal (e : TSyntax `tritonExpr) : Bool := match e with
-        | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => Bool.true
-        | _ => Bool.false
+      let literal (e : TSyntax `tritonExpr) : Bool := (pythonIntegerLiteralValue? e).isSome
       -- An integer literal beside an integer operand is an integer too; two
       -- literals are a Python constant and are left to the constant passes.
       let integerA := integral a'.dtype || literal a
@@ -4126,6 +4132,20 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| $i:ident = $e:tritonExpr) => do
       let nameLit ← identAsStr i
       let e' ← expandAssignment i e
+      -- A variable assigned an integer literal is a Python integer, which
+      -- takes its type where it is used; those uses read the literal. Where
+      -- an `if` or a loop carries the variable, Triton makes it an int32
+      -- tensor, so the register it leaves behind is an integer one.
+      let floatingRegister := match env with
+        | entry :: _ => entry.1 == floatingLiteralRegisterKey i.getId.toString
+        | [] => Bool.false
+      let e' ← match e'.dtype, (if floatingRegister then none else pythonIntegerLiteralValue? e) with
+        | .real, some value =>
+            let magnitude := Syntax.mkNumLit (toString value.natAbs)
+            let term ← if value < 0 then `(Op.constInt (-($magnitude : Int)))
+              else `(Op.constInt $magnitude)
+            pure (⟨term, .int, e'.shape, none, none⟩ : EOut)
+        | _, _ => pure e'
       if (pythonDoubleMarker? e'.term).isSome then
         Macro.throwErrorAt e "a Python float computed from a tl.static_range index stays a Python constant in Triton and takes its type where it is used; write the expression where the tensor uses it"
       let dt ← e'.dtype.term
@@ -4845,10 +4865,58 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- literal, so from a loop statement on its uses are the register.
           let env :=
             if st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
-                ["for", "tl.for", "while", "tl.while"].contains st.raw[0].getAtomVal.trimAscii.toString then
+                ["for", "tl.for", "while", "tl.while", "tl.static_range"].contains
+                  st.raw[0].getAtomVal.trimAscii.toString then
               suspendPythonIntegers env
             else env
+          -- The register of a small integer literal: floating when the next
+          -- statement that assigns the variable is a `tl.static_range` loop
+          -- whose first iteration, read with the literal as Triton reads it,
+          -- gives the variable a floating type. Small literals are exact in
+          -- every floating type.
+          let env ← match st with
+            | `(tritonStmt| $i:ident = $e:tritonExpr) =>
+                match pythonIntegerLiteralValue? e with
+                | some value =>
+                    let name := i.getId.toString
+                    let rec assigns (raw : Syntax) : Bool :=
+                      (raw.getNumArgs ≥ 2 && raw[0].isIdent && raw[0].getId.toString == name &&
+                        raw[1].isAtom &&
+                        ["=", ":=", "+=", "-=", "*=", "/="].contains raw[1].getAtomVal.trimAscii.toString) ||
+                      raw.getArgs.any assigns
+                    match rest.findIdx? (fun later => assigns later.raw) with
+                    | some index =>
+                        let iteration : Option (Ident × Array (TSyntax `tritonStmt)) :=
+                          match rest[index]! with
+                          | `(tritonStmt| for $j:ident in tl.static_range($_:num) { $body:tritonStmt* }) =>
+                              some (j, body)
+                          | `(tritonStmt| for $j:ident in tl.static_range($($_:term)) { $body:tritonStmt* }) =>
+                              some (j, body)
+                          | _ => none
+                        match iteration with
+                        | some (j, body) =>
+                            if value.natAbs ≤ 8 then
+                              try
+                                let first ← `(tritonStmt| $j:ident = 0)
+                                let (_, _, trial, _) ← expandStmts env pinned intPinned regionDTypes
+                                  ptrElems fpSource fpPtrElems facts
+                                  (st :: rest.take index ++ [first] ++ body.toList)
+                                let floating : Bool := match trial.find? (fun entry => entry.1 == name) with
+                                  | some (_, dtype, _, _) =>
+                                      dtype == .real || dtype == .fp32 || dtype == .fp16 ||
+                                        dtype == .bf16 || dtype == .f8e4 || dtype == .f8e5
+                                  | none => Bool.false
+                                if floating == Bool.true then
+                                  pure ((floatingLiteralRegisterKey name, DInfo.real, SInfo.scalar, none) :: env)
+                                else pure env
+                              catch _ => pure env
+                            else pure env
+                        | none => pure env
+                    | none => pure env
+                | none => pure env
+            | _ => pure env
           let st ← unsignedAssignment env st (Inference.regionUnsignedWidth? regionDTypes)
+          let st ← signedAssignment env st
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←
             expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
           -- The uint32 record follows the value through arithmetic and through
