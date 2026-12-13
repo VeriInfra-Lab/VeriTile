@@ -540,6 +540,17 @@ Supported stores:
   same integer, but it is not rounded to fp32 before a later float
   operation. And the DSL rejects `a = 1` followed by a branch that assigns
   an int32 tensor, which Triton accepts.
+- **`tl.full` with an integer type keeps the low bits of its fill value.**
+  As in Triton 3.7.1, `tl.full([], 300, dtype=tl.uint8)` is 44. A negative
+  fill value with an unsigned type is rejected, as Triton rejects it. A
+  fill value that wraps to a negative number in a signed type
+  (`tl.full([], 200, dtype=tl.int8)`, which is -56 in Triton) is rejected.
+- **An integer literal on one path through `if` joins a program index on
+  the other.** After `a = 1`, a branch that assigns `tl.program_id(0)` or
+  another natural int32 value is accepted, as in Triton 3.7.1, and `a` is a
+  signed integer after the `if`. The other order, `a = tl.program_id(0)`
+  followed by a branch that assigns a literal, is rejected although Triton
+  accepts it; write the first assignment with `tl.cast(..., tl.int32)`.
 - **An update of a variable follows the expression rules.** `v += e`,
   `v -= e`, `v *= e`, `v /= e` and `v = v + e` are the assignment of the
   expression `v + e` and so on, as in Triton 3.7.1. On an integer variable,

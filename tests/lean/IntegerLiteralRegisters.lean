@@ -132,4 +132,24 @@ def counter (I : RegionName) : ComputeKernel := triton {
 example (I : RegionName) : (counter I).surfaceBody.getLast? = some (.assign .int [] "total" (.alg
     (.add .int .nil (.ref .int [] "count") (.ref .int [] "i")))) := rfl
 
+/-- After `a = 1`, a branch may assign a program index: Triton makes both
+int32 where the paths join. -/
+def literalBesideProgramIndex (I : RegionName) : ComputeKernel := triton {
+  tl.region I = tl.int32
+  pid = tl.program_id(0)
+  i = tl.load(I)
+  a = 1
+  if i > 0 {
+    a = pid
+  }
+  r = a + i
+}
+
+example (I : RegionName) : (literalBesideProgramIndex I).surfaceBody[3]? = some
+    (.ifThen (.gt .int .nil (.ref .int [] "i") (.constInt 0))
+      [.assign .int [] "a" (.alg (.intToSigned 32 (.castNatToInt (.ref .nat [] "pid"))))]) := rfl
+
+example (I : RegionName) : (literalBesideProgramIndex I).surfaceBody[4]? = some
+    (.assign .int [] "r" (.alg (.add .int .nil (.ref .int [] "a") (.ref .int [] "i")))) := rfl
+
 end VeriTile.Tests.IntegerLiteralRegisters
