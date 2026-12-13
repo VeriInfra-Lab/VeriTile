@@ -115,3 +115,9 @@ to one fp32 constant per iteration.
 The literal is rounded to fp32 and then to the tensor's type. `1.00390626`
 beside a bf16 tensor becomes `1.0`, not the nearest bf16 value `1.0078125`,
 because its fp32 value is the midpoint `1.00390625`.
+
+## Python arithmetic on literals
+
+`0.1 * 0.3`, `0.1 + 0.7` and `1 / 3` are evaluated by Python in doubles; Triton
+receives one float, and the result type is that of the tensor operand. The
+fill value of `tl.full` with a narrow dtype goes through fp32 as well.

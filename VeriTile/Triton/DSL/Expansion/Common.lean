@@ -214,32 +214,179 @@ def doubleThenFP32Differs (n d : Nat) : Bool :=
   | some v32 => !sameRational v32 (roundPositiveRational 24 n d)
   | none => Bool.false
 
+/-- The decimal literal with `k` fraction digits for `m / 10^k`. -/
+def decimalLiteral (m k : Nat) : TSyntax `scientific :=
+  let digits := (toString m).toList
+  let digits := List.replicate (k + 1 - digits.length) '0' ++ digits
+  let whole := String.ofList (digits.take (digits.length - k))
+  let fractionDigits := ((digits.drop (digits.length - k)).reverse.dropWhile (· == '0')).reverse
+  let fraction := if fractionDigits.isEmpty then "0" else String.ofList fractionDigits
+  ⟨Syntax.mkScientificLit (whole ++ "." ++ fraction)⟩
+
+/-- The decimal literal equal to the dyadic fraction `n / d` (`d` a power of
+two): `m / 2^k = (m * 5^k) / 10^k`. -/
+def dyadicDecimalLiteral (n d : Nat) : TSyntax `scientific :=
+  let k := d.log2
+  decimalLiteral (n * 5 ^ k) k
+
+/-- The decimal literal equal to `n / d`, when that fraction has a finite
+decimal expansion. -/
+def finiteDecimalLiteral? (n d : Nat) : Option (TSyntax `scientific) :=
+  if d == 0 then none
+  else
+    let g := Nat.gcd n d
+    let n := n / g
+    let d := d / g
+    let rec strip (fuel p x : Nat) (count : Nat) : Nat × Nat :=
+      match fuel with
+      | 0 => (x, count)
+      | fuel + 1 => if x % p == 0 then strip fuel p (x / p) (count + 1) else (x, count)
+    let (rest, twos) := strip 1100 2 d 0
+    let (rest, fives) := strip 500 5 rest 0
+    if rest != 1 then none
+    else
+      let k := max twos fives
+      some (decimalLiteral (n * 10 ^ k / d) k)
+
+/-- For a narrow floating type: the fp32 value that must stand in for the
+Python float `n / d`, when rounding through fp32 changes the narrow result. -/
+def narrowStandIn? (dtype : DInfo) (n d : Nat) : Option (TSyntax `scientific) := do
+  let (precision, inRange) ←
+    (match dtype with
+      | .bf16 => some (8, Bool.true)
+      | .fp16 => some (11, d ≤ n * 2 ^ 14 && n < d * 65504)
+      | _ => none : Option (Nat × Bool))
+  let v32 ← pythonFloatAsFP32? n d
+  if !inRange then none
+  else if sameRational (roundPositiveRational precision n d)
+      (roundPositiveRational precision v32.1 v32.2) then none
+  else some (dyadicDecimalLiteral v32.1 v32.2)
+
 /-- A literal value for a narrow floating type: Triton rounds the Python float
 to fp32 before the narrow type. When that changes the result the fp32 value
 stands in for the literal, so that the single rounding of the model gives
 Triton's constant. -/
 def narrowLiteralValue (dtype : DInfo) (value : TSyntax `term) : MacroM (TSyntax `term) := do
-  let some (precision, inRange) :=
-      (match dtype with
-        | .bf16 => some (8, fun (n d : Nat) => Bool.true)
-        | .fp16 => some (11, fun (n d : Nat) => d ≤ n * 2 ^ 14 && n < d * 65504)
-        | _ => none : Option (Nat × (Nat → Nat → Bool)))
-    | return value
   let some (negative, n, d) := literalRational? value | return value
-  let some v32 := pythonFloatAsFP32? n d | return value
-  unless inRange n d do return value
-  if sameRational (roundPositiveRational precision n d)
-      (roundPositiveRational precision v32.1 v32.2) then
-    return value
-  -- A dyadic fraction m / 2^k is the finite decimal (m * 5^k) / 10^k.
-  let k := v32.2.log2
-  let digits := (toString (v32.1 * 5 ^ k)).toList
-  let digits := List.replicate (k + 1 - digits.length) '0' ++ digits
-  let whole := String.ofList (digits.take (digits.length - k))
-  let fractionDigits := ((digits.drop (digits.length - k)).reverse.dropWhile (· == '0')).reverse
-  let fraction := if fractionDigits.isEmpty then "0" else String.ofList fractionDigits
-  let literal : TSyntax `scientific := ⟨Syntax.mkScientificLit (whole ++ "." ++ fraction)⟩
+  let some literal := narrowStandIn? dtype n d | return value
   if negative then `(-$literal:scientific) else `($literal:scientific)
+
+/-- The same replacement on source syntax, for a literal passed as a value
+(`tl.full([...], 0.1, dtype=tl.bfloat16)`). -/
+partial def narrowLiteralSyntax (dtype : DInfo) (v : TSyntax `tritonExpr) :
+    MacroM (TSyntax `tritonExpr) := do
+  match v with
+  | `(tritonExpr| ($inner:tritonExpr)) => narrowLiteralSyntax dtype inner
+  | `(tritonExpr| -$x:scientific) =>
+      let some (_, n, d) := literalRational? x | return v
+      let some literal := narrowStandIn? dtype n d | return v
+      `(tritonExpr| -$literal:scientific)
+  | `(tritonExpr| $x:scientific) =>
+      let some (_, n, d) := literalRational? x | return v
+      let some literal := narrowStandIn? dtype n d | return v
+      `(tritonExpr| $literal:scientific)
+  | _ => return v
+
+/-! ### Python arithmetic on literals
+
+`x * (0.1 + 0.2)` never shows Triton the two literals: Python evaluates
+`0.1 + 0.2` in doubles and Triton receives one float. -/
+
+/-- The Python value of an expression built from literals only: whether it is
+a float, and its value as a fraction. Integer results are exact; a float
+result is rounded to a double after each operation. -/
+partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat)
+  | `(tritonExpr| ($inner:tritonExpr)) => pythonConstant? inner
+  | `(tritonExpr| $n:num) => some (Bool.false, n.getNat, 1)
+  | `(tritonExpr| $x:scientific) => do
+      let (_, n, d) ← literalRational? x
+      toDouble n d
+  | `(tritonExpr| -$inner:tritonExpr) =>
+      (pythonConstant? inner).map fun (isFloat, n, d) => (isFloat, -n, d)
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
+      binary a b Bool.false fun n₁ d₁ n₂ d₂ => some (n₁ * d₂ + n₂ * d₁, d₁ * d₂)
+  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
+      binary a b Bool.false fun n₁ d₁ n₂ d₂ => some (n₁ * d₂ - n₂ * d₁, d₁ * d₂)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) =>
+      binary a b Bool.false fun n₁ d₁ n₂ d₂ => some (n₁ * n₂, d₁ * d₂)
+  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) =>
+      binary a b Bool.true fun n₁ d₁ n₂ d₂ =>
+        if n₂ == 0 then none
+        else some (if n₂ < 0 then -(n₁ * d₂) else n₁ * d₂, d₁ * n₂.natAbs)
+  | _ => none
+where
+  /-- Round a positive fraction to a double; `none` outside a range that
+  keeps clear of overflow and subnormals. -/
+  toDouble (n d : Nat) : Option (Bool × Int × Nat) :=
+    if n == 0 then some (Bool.true, 0, 1)
+    else if n * 2 ^ 1000 < d || n > d * 2 ^ 1000 then none
+    else
+      let v := roundPositiveRational 53 n d
+      some (Bool.true, v.1, v.2)
+  binary (a b : TSyntax `tritonExpr) (trueDivision : Bool)
+      (op : Int → Nat → Int → Nat → Option (Int × Nat)) : Option (Bool × Int × Nat) := do
+    let (floatA, n₁, d₁) ← pythonConstant? a
+    let (floatB, n₂, d₂) ← pythonConstant? b
+    -- A Python integer becomes a double exactly only below 2^53.
+    if (floatA || floatB || trueDivision) &&
+        ((!floatA && n₁.natAbs ≥ 2 ^ 53) || (!floatB && n₂.natAbs ≥ 2 ^ 53)) then none
+    let (n, d) ← op n₁ d₁ n₂ d₂
+    if floatA || floatB || trueDivision then
+      let (_, m, e) ← toDouble n.natAbs d
+      some (Bool.true, if n < 0 then -m else m, e)
+    else some (Bool.false, n, d)
+
+/-- The exact value of an expression built from literals, with no rounding. -/
+partial def exactConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat)
+  | `(tritonExpr| ($inner:tritonExpr)) => exactConstant? inner
+  | `(tritonExpr| $n:num) => some (Bool.false, n.getNat, 1)
+  | `(tritonExpr| $x:scientific) => do
+      let (_, n, d) ← literalRational? x
+      some (Bool.true, n, d)
+  | `(tritonExpr| -$inner:tritonExpr) =>
+      (exactConstant? inner).map fun (isFloat, n, d) => (isFloat, -n, d)
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => do
+      let (f₁, n₁, d₁) ← exactConstant? a
+      let (f₂, n₂, d₂) ← exactConstant? b
+      some (f₁ || f₂, n₁ * d₂ + n₂ * d₁, d₁ * d₂)
+  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => do
+      let (f₁, n₁, d₁) ← exactConstant? a
+      let (f₂, n₂, d₂) ← exactConstant? b
+      some (f₁ || f₂, n₁ * d₂ - n₂ * d₁, d₁ * d₂)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do
+      let (f₁, n₁, d₁) ← exactConstant? a
+      let (f₂, n₂, d₂) ← exactConstant? b
+      some (f₁ || f₂, n₁ * n₂, d₁ * d₂)
+  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => do
+      let (_, n₁, d₁) ← exactConstant? a
+      let (_, n₂, d₂) ← exactConstant? b
+      if n₂ == 0 then none
+      else some (Bool.true, if n₂ < 0 then -(n₁ * d₂) else n₁ * d₂, d₁ * n₂.natAbs)
+  | _ => none
+
+/-- The single literal Triton receives for a compound expression of literals
+with a Python float value; `none` for a bare literal or anything else. -/
+partial def foldedPythonFloat? (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let rec compound : TSyntax `tritonExpr → Bool
+    | `(tritonExpr| ($inner:tritonExpr)) => compound inner
+    | `(tritonExpr| $_:tritonExpr + $_:tritonExpr) | `(tritonExpr| $_:tritonExpr - $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr * $_:tritonExpr) | `(tritonExpr| $_:tritonExpr / $_:tritonExpr) => Bool.true
+    | _ => Bool.false
+  unless compound stx do return none
+  let some (Bool.true, n, d) := pythonConstant? stx | return none
+  -- Where the exact value of the expression gives the same fp32 constant as
+  -- Python's double and has a finite decimal expansion, write the exact value:
+  -- `0.1 + 0.2` reads `0.3`. Otherwise write the double.
+  let exactLiteral : Option (TSyntax `scientific) := do
+    let (_, m, e) ← exactConstant? stx
+    if (m < 0) != (n < 0) || m == 0 then none
+    let viaDouble ← pythonFloatAsFP32? n.natAbs d
+    let direct ← pythonFloatAsFP32? m.natAbs e
+    if !sameRational viaDouble direct then none
+    finiteDecimalLiteral? m.natAbs e
+  let literal := exactLiteral.getD (dyadicDecimalLiteral n.natAbs d)
+  if n < 0 then return some (← `(tritonExpr| -$literal:scientific))
+  else return some (← `(tritonExpr| $literal:scientific))
 
 /-- Reject a literal whose fp32 value depends on the intermediate double. -/
 def checkLiteralThroughDouble (stx : Syntax) (x : TSyntax `scientific) : MacroM Unit := do

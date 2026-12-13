@@ -70,6 +70,8 @@ theorem approx_gelu_kernel_correct
   unfold InputLoadedAt at _h_x
   rw [BlockState.scatter_readback_nd _ _ _ h_inj (i, PUnit.unit)]
   simp [_h_x]
+  -- The kernel's literal quotients are folded to decimals (`1 / 2` is `0.5`).
+  norm_num
 
 /-- View-level surface for `approx_gelu_kernel_correct`. -/
 theorem approx_gelu_kernel_correct_exec_view

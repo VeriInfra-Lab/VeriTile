@@ -1152,6 +1152,39 @@ partial def natBlockPtrOffsets (env : Env) (ctx : String)
   pure (← natListTerm staticOffsets.toList, ← opListTerm offsetOps.toList, hasDynamic)
 
 partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
+  -- Python evaluates arithmetic on literals before Triton sees it.
+  if let some literal ← foldedPythonFloat? stx then
+    return ← expandExpr env literal
+  match stx with
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
+      match ← foldedPythonFloat? a, ← foldedPythonFloat? b with
+      | none, none => pure ()
+      | a', b' =>
+          let a := a'.getD a
+          let b := b'.getD b
+          return ← expandExpr env (← `(tritonExpr| $a:tritonExpr + $b:tritonExpr))
+  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
+      match ← foldedPythonFloat? a, ← foldedPythonFloat? b with
+      | none, none => pure ()
+      | a', b' =>
+          let a := a'.getD a
+          let b := b'.getD b
+          return ← expandExpr env (← `(tritonExpr| $a:tritonExpr - $b:tritonExpr))
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) =>
+      match ← foldedPythonFloat? a, ← foldedPythonFloat? b with
+      | none, none => pure ()
+      | a', b' =>
+          let a := a'.getD a
+          let b := b'.getD b
+          return ← expandExpr env (← `(tritonExpr| $a:tritonExpr * $b:tritonExpr))
+  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) =>
+      match ← foldedPythonFloat? a, ← foldedPythonFloat? b with
+      | none, none => pure ()
+      | a', b' =>
+          let a := a'.getD a
+          let b := b'.getD b
+          return ← expandExpr env (← `(tritonExpr| $a:tritonExpr / $b:tritonExpr))
+  | _ => pure ()
   if let `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, $dtype:tritonDType)) := stx then
     let value' ← expandExpr env value
     let dst ← expandDType dtype
@@ -2368,6 +2401,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       unless name.getId.getString! == "dtype" do
         Macro.throwError
           ("tl.full: unknown kwarg `" ++ name.getId.toString ++ "`. Only `dtype=` is recognized.")
+      -- The fill value is a Python float, rounded to fp32 before a narrow type.
+      let v ← narrowLiteralSyntax (← expandDType dt) ((← foldedPythonFloat? v).getD v)
       expandComputeFull expandExpr env dims.getElems v dt
   | `(tritonExpr| tl.full([$dims:tritonExpr,*], $v:tritonExpr,
       $name:ident=$ptr:ident.$dtype:ident.$elem:ident)) => do

@@ -9,6 +9,8 @@ compile, and which math function names exist under `tl`, `tl.math` and
     python probe.py > report.txt
 """
 import pathlib
+import contextlib
+import io
 import re
 
 import os
@@ -325,6 +327,24 @@ def literal_fp16_above(A, O):
     tl.store(O, tl.load(A) * 1.0004892349243164)
 
 
+@triton.jit
+def literal_arithmetic(A, O, CASE: tl.constexpr):
+    x = tl.load(A)
+    if CASE == "x * (0.1 + 0.7)":
+        r = x * (0.1 + 0.7)
+    elif CASE == "x * (1 / 3)":
+        r = x * (1 / 3)
+    else:
+        r = x + 0.1 * 0.3
+    tl.static_print(CASE, r.dtype)
+    tl.store(O, r)
+
+
+@triton.jit
+def narrow_full(O):
+    tl.store(O + tl.arange(0, 4), tl.full([4], 1.00390626, dtype=tl.bfloat16))
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -513,6 +533,24 @@ def main():
                        target=target).asm["ttir"]
         constants = [re.sub(r" loc\(.*", "", line.strip()) for line in ttir.splitlines() if "arith.constant" in line]
         print(f"{name}: " + ("; ".join(constants) if constants else "no constant and no multiplication (the factor is 1.0)"))
+
+    print("\n== Python arithmetic on literals")
+    print("fp32 of the double 0.1 * 0.3 is 0.029999999329447746; the fp32 product of the two")
+    print("fp32 constants is 0.030000001192092896")
+    for dtype in ("fp32", "bf16"):
+        for case in ("x * (0.1 + 0.7)", "x * (1 / 3)", "x + 0.1 * 0.3"):
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                ttir = compile(ASTSource(fn=literal_arithmetic, constexprs={"CASE": case},
+                                         signature={"A": f"*{dtype}", "O": f"*{dtype}", "CASE": "constexpr"}),
+                               target=target).asm["ttir"]
+            constants = [re.sub(r" loc\(.*", "", line.strip()).split("= ")[1]
+                         for line in ttir.splitlines() if "arith.constant" in line]
+            print(f"{dtype}: {buffer.getvalue().strip()}: " + "; ".join(constants))
+    ttir = compile(ASTSource(fn=narrow_full, constexprs={}, signature={"O": "*bf16"}), target=target).asm["ttir"]
+    print("tl.full([4], 1.00390626, dtype=tl.bfloat16): " +
+          "; ".join(re.sub(r" loc\(.*", "", line.strip()).split("= ")[1]
+                    for line in ttir.splitlines() if "constant dense" in line))
 
     print("\n== square roots")
     for dtype in ("fp32", "bf16", "fp16"):
