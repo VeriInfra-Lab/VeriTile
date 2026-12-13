@@ -95,6 +95,12 @@ def scalarLiteralAt (dtype : DInfo) (e : EOut) : MacroM EOut := do
   match e.term with
   | `(Op.const $value) =>
       let proof ← dtype.floatProof
+      -- A value that is not written out: fp32 first, then the tensor's type,
+      -- as Triton materialises a Python float.
+      if dtype != .fp32 && (literalRational? value).isNone then
+        return { e with
+          term := ← `(Op.castFloat FloatDType.fp32 $proof (Op.constFloat FloatDType.fp32 $value)),
+          dtype := dtype }
       let value ← narrowLiteralValue dtype value
       return { e with term := ← `(Op.constFloat $proof $value), dtype := dtype }
   | `(Op.negInf) => coerceFloatOperand dtype e
@@ -123,6 +129,8 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  let a' ← antiquoteBesideNarrow b' a a'
+  let b' ← antiquoteBesideNarrow a' b b'
   -- An integer tensor beside a Python float: Triton converts the tensor to
   -- fp32 and the result is fp32. A scalar natural may be a Python constant,
   -- whose product with a float is a Python float, and keeps the exact reading.
@@ -627,6 +635,8 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  let a' ← antiquoteBesideNarrow b' a a'
+  let b' ← antiquoteBesideNarrow a' b b'
   -- A bf16 or fp16 tensor beside a Python number or an fp32 tensor is compared
   -- in fp32: Triton makes the number an fp32 constant and widens the tensor.
   let narrow (e : EOut) : Bool := e.dtype == .bf16 || e.dtype == .fp16
@@ -635,8 +645,10 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
     | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific)
     | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => Bool.true
     | _ => Bool.false
+  -- An untyped real constant here is a literal or a Lean value.
   let fp32Side (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
-    e.dtype == .real && (floatLiteral stx || e.computeDType? == some .fp32)
+    e.dtype == .real && (floatLiteral stx || e.computeDType? == some .fp32 ||
+      (e.computeDType?.isNone && (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false)))
   if narrow a' && fp32Side b b' then
     return ← expandCmp expandExpr env ctx op (← `(tritonExpr| tl.cast($a, tl.float32))) b
   if narrow b' && fp32Side a a' then
@@ -688,6 +700,8 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  let a' ← antiquoteBesideNarrow b' a a'
+  let b' ← antiquoteBesideNarrow a' b b'
   let a' ←
     if b'.dtype == .nat && a'.dtype == .real then
       match a with

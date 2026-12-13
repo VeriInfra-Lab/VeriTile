@@ -6,8 +6,9 @@ constant is the fp32 value of the double product (`0.029999999329447746`), not
 the fp32 product of two fp32 constants (`0.030000001192092896`), and beside a
 bf16 tensor the result stays bf16 ("Python arithmetic on literals" in
 `experiments/floating_point/triton_source_facts/report.txt`). The DSL folds
-such an expression to one literal: its exact value where that gives the same
-fp32 constant and is a finite decimal, otherwise the double. -/
+such an expression to one literal: its exact value where Python's double is
+the double nearest that value and it is a finite decimal, otherwise the
+double. -/
 namespace VeriTile.Tests.PythonLiteralFolding
 open VeriTile.Triton VeriTile.Triton.DSL
 
@@ -25,12 +26,12 @@ def folded (X Y : RegionName) : ComputeKernel := triton {
   r5 = x * (2 * 3)
 }
 
-/-- `0.1 + 0.7`: the exact sum gives the same fp32 constant as the double sum,
-so it is written exactly. -/
+/-- `0.1 + 0.7` in doubles is `0.7999999999999999`, not the double of `0.8`:
+the double is written. -/
 example (X Y : RegionName) :
     (folded X Y).surfaceBody[2]? = some (.assign .real [] "r0" (.compute (.alg .fp32
       (.mul .real .nil (.ref .real [] "x")
-        (.const 0.8))))) := rfl
+        (.const 0.79999999999999993338661852249060757458209991455078125))))) := rfl
 
 /-- `1 / 3` is Python true division and has no finite decimal expansion: the
 double is written. -/
@@ -43,7 +44,7 @@ example (X Y : RegionName) :
 example (X Y : RegionName) :
     (folded X Y).surfaceBody[4]? = some (.assign .bf16 [] "r2" (.alg
       (.mul .bf16 .nil (.ref .bf16 [] "y")
-        (.constFloat .bf16 0.3)))) := rfl
+        (.constFloat .bf16 0.3000000000000000444089209850062616169452667236328125)))) := rfl
 
 /-- The fill value of a narrow `tl.full` goes through fp32. -/
 example (X Y : RegionName) :

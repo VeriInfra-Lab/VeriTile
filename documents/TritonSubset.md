@@ -397,18 +397,26 @@ Supported stores:
   expansion time: where the narrow result differs it writes the fp32 value in
   place of the decimal (`1.00390626` beside bf16 becomes `1.00390625`), in
   arithmetic, `tl.where`, `tl.full`, `tl.cast`, `other=` and a stored value, and it
-  rejects a literal whose fp32 value depends on the intermediate double. A
-  literal that is not written out (a Lean value, a constexpr float) is still
-  rounded once; that it agrees with Triton is a premise. fp8 literals are not
-  adjusted.
+  rejects a literal whose fp32 value depends on the intermediate double. fp8
+  literals within the normal range are treated the same way, in the
+  positions Triton compiles: `tl.cast`, `other=` and a stored value. An fp8
+  fill value of `tl.full` is accepted only when fp8 represents its fp32 value
+  exactly, which is when Triton compiles it. A value that is not written out
+  (a Lean value `$(c)`, standing for a constexpr float) cannot be rounded at
+  expansion time. Beside a bf16, fp16 or fp8 tensor it is a number like a
+  literal, on either side of the operator: in `+`, `-`, `*`, `tl.where`,
+  `tl.full` and `tl.cast` its term is the fp32 rounding followed by the
+  conversion to the narrow type; in `/`, a comparison, `tl.maximum` and
+  `tl.minimum` it is an fp32 constant and the tensor is widened.
 - **Arithmetic on literals is Python arithmetic.** `x * (0.1 + 0.2)` gives
   Triton one float, the double sum. Before expansion the DSL replaces every
   `+`, `-`, `*`, `/` on literals with a Python float value (a decimal literal
   involved, or `/`) by one literal, wherever it stands in the body. The
-  literal is the exact value of the expression where that yields the same
-  fp32 constant as Python's double and is a finite decimal (`0.1 + 0.2` reads
-  `0.3`), and the double otherwise (`1 / 3`). An expression with an integer
-  literal of 2^53 or more is not folded.
+  literal is the exact value of the expression where Python's double is the
+  double nearest that value and it is a finite decimal (`0.1 * 0.3` reads
+  `0.03`), and the double otherwise (`0.1 + 0.2` is `0.30000000000000004`;
+  `1 / 3`). An integer operand of a float operation is converted to a double
+  first, which rounds it from 2^53 on, as in Python.
 - **A bf16 or fp16 tensor is compared in fp32** with a Python number or an
   fp32 tensor: Triton makes the number an fp32 constant and widens the
   tensor. A comparison assigned to a variable carries no precision in the

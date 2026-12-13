@@ -189,6 +189,9 @@ def narrowStandIn? (dtype : DInfo) (n d : Nat) : Option (TSyntax `scientific) :=
     (match dtype with
       | .bf16 => some (8, Bool.true)
       | .fp16 => some (11, d ≤ n * 2 ^ 14 && n < d * 65504)
+      -- fp8: `get_fp32` followed by `fp_trunc`; normal range only.
+      | .f8e4 => some (4, d ≤ n * 2 ^ 6 && n ≤ d * 448)
+      | .f8e5 => some (3, d ≤ n * 2 ^ 14 && n ≤ d * 57344)
       | _ => none : Option (Nat × Bool))
   let v32 ← pythonFloatAsFP32? n d
   if !inRange then none
@@ -224,9 +227,14 @@ partial def narrowLiteralSyntax (dtype : DInfo) (v : TSyntax `tritonExpr) :
 /-- A literal about to be converted to a narrow floating type, with its value
 replaced where Triton's route through fp32 changes the result. -/
 def narrowLiteralOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
-  unless dst == .bf16 || dst == .fp16 do return e
+  unless dst == .bf16 || dst == .fp16 || dst == .f8e4 || dst == .f8e5 do return e
   match e.term with
   | `(Op.const $value) =>
+      -- A value that is not written out cannot be rounded here: the term
+      -- carries the fp32 rounding, and the conversion to `dst` follows it.
+      if (literalRational? value).isNone then
+        return { e with term := ← `(Op.castFloat FloatDType.fp32 FloatDType.real
+          (Op.constFloat FloatDType.fp32 $value)) }
       let value ← narrowLiteralValue dst value
       return { e with term := ← `(Op.const $value) }
   | _ => return e
@@ -338,9 +346,15 @@ where
       (op : Int → Nat → Int → Nat → Option (Int × Nat)) : Option (Bool × Int × Nat) := do
     let (floatA, n₁, d₁) ← pythonConstant? a
     let (floatB, n₂, d₂) ← pythonConstant? b
-    -- A Python integer becomes a double exactly only below 2^53.
-    if (floatA || floatB || trueDivision) &&
-        ((!floatA && n₁.natAbs ≥ 2 ^ 53) || (!floatB && n₂.natAbs ≥ 2 ^ 53)) then none
+    -- In a float operation Python first converts an integer operand to a
+    -- double, which rounds it from 2^53 on.
+    let asDouble (isFloat : Bool) (n : Int) (d : Nat) : Option (Int × Nat) :=
+      if isFloat || n.natAbs < 2 ^ 53 then some (n, d)
+      else do
+        let (_, m, e) ← toDouble n.natAbs d
+        some (if n < 0 then -m else m, e)
+    let (n₁, d₁) ← if floatA || floatB || trueDivision then asDouble floatA n₁ d₁ else some (n₁, d₁)
+    let (n₂, d₂) ← if floatA || floatB || trueDivision then asDouble floatB n₂ d₂ else some (n₂, d₂)
     let (n, d) ← op n₁ d₁ n₂ d₂
     if floatA || floatB || trueDivision then
       let (_, m, e) ← toDouble n.natAbs d
@@ -385,19 +399,47 @@ partial def foldedPythonFloat? (stx : TSyntax `tritonExpr) : MacroM (Option (TSy
     | _ => Bool.false
   unless compound stx do return none
   let some (Bool.true, n, d) := pythonConstant? stx | return none
-  -- Where the exact value of the expression gives the same fp32 constant as
-  -- Python's double and has a finite decimal expansion, write the exact value:
-  -- `0.1 + 0.2` reads `0.3`. Otherwise write the double.
+  -- Where Python's double is the double nearest the exact value of the
+  -- expression, and that value has a finite decimal expansion, write the exact
+  -- value: `0.1 * 0.3` reads `0.03`. Otherwise write the double: `0.1 + 0.2`
+  -- is `0.30000000000000004`, not the double of `0.3`.
   let exactLiteral : Option (TSyntax `scientific) := do
     let (_, m, e) ← exactConstant? stx
     if (m < 0) != (n < 0) || m == 0 then none
-    let viaDouble ← pythonFloatAsFP32? n.natAbs d
-    let direct ← pythonFloatAsFP32? m.natAbs e
-    if !sameRational viaDouble direct then none
+    -- The double Python computed must be the double nearest the exact value,
+    -- so that the written decimal is that double in every context.
+    let (_, nearest, scale) ← pythonConstant?.toDouble m.natAbs e
+    if !sameRational (nearest.natAbs, scale) (n.natAbs, d) then none
     finiteDecimalLiteral? m.natAbs e
   let literal := exactLiteral.getD (dyadicDecimalLiteral n.natAbs d)
   if n < 0 then return some (← `(tritonExpr| -$literal:scientific))
   else return some (← `(tritonExpr| $literal:scientific))
+
+/-- Triton makes an fp8 fill value of `tl.full` an fp32 constant and truncates
+that scalar to fp8. The NVIDIA backend compiles the truncation only when it
+loses nothing: the fp32 value must be an fp8 value. -/
+partial def rejectInexactFP8Fill (dtype : DInfo) (v : TSyntax `tritonExpr) : MacroM Unit := do
+  -- significant bits, exponent of the smallest unit, largest value
+  let some (bits, unit, largest) := (match dtype with
+    | .f8e5 => some (3, 16, 57344)
+    | .f8e4 => some (4, 9, 448)
+    | _ => (none : Option (Nat × Nat × Nat))) | return
+  let failure := "tl.full: Triton compiles an fp8 fill value only when fp8 represents it exactly; fill in fp32 and convert with .to(...)"
+  let term : Option Syntax := match v with
+    | `(tritonExpr| $x:scientific) => some x.raw
+    | `(tritonExpr| $x:num) => some x.raw
+    | `(tritonExpr| -$x:scientific) => some x.raw
+    | `(tritonExpr| -$x:num) => some x.raw
+    | _ => none
+  match v with
+  | `(tritonExpr| ($inner:tritonExpr)) => rejectInexactFP8Fill dtype inner
+  | _ =>
+    let some (_, n, d) := term.bind literalRational? | Macro.throwError failure
+    if n == 0 then return
+    let some (n32, d32) := pythonFloatAsFP32? n d | Macro.throwError failure
+    let exact := sameRational (roundPositiveRational bits n32 d32) (n32, d32) &&
+      n32 ≤ largest * d32 && (n32 * 2 ^ unit) % d32 == 0
+    unless exact do Macro.throwError failure
 
 /-- Reject a literal whose fp32 value depends on the intermediate double. -/
 def checkLiteralThroughDouble (stx : Syntax) (x : TSyntax `scientific) : MacroM Unit := do
@@ -421,14 +463,20 @@ def expandLeanAntiquoteAs? (dtype : DInfo) (e : TSyntax `tritonExpr) :
     if let some out ← suppliedFP32Literal? e then return some out
   match e with
   | `(tritonExpr| $($t:term)) =>
+      -- A Lean value at a narrow type: fp32 first, as Triton materialises a
+      -- Python float, then the narrow type.
       let out ←
         match dtype with
         | .real => pure (← `(Op.const $t), .real)
         | .fp32 => pure (← `(Op.constFloat FloatDType.fp32 $t), .fp32)
-        | .fp16 => pure (← `(Op.constFloat FloatDType.fp16 $t), .fp16)
-        | .bf16 => pure (← `(Op.constFloat FloatDType.bf16 $t), .bf16)
-        | .f8e4 => pure (← `(Op.constFloat FloatDType.f8e4 $t), .f8e4)
-        | .f8e5 => pure (← `(Op.constFloat FloatDType.f8e5 $t), .f8e5)
+        | .fp16 => pure (← `(Op.castFloat FloatDType.fp32 FloatDType.fp16
+            (Op.constFloat FloatDType.fp32 $t)), .fp16)
+        | .bf16 => pure (← `(Op.castFloat FloatDType.fp32 FloatDType.bf16
+            (Op.constFloat FloatDType.fp32 $t)), .bf16)
+        | .f8e4 => pure (← `(Op.castFloat FloatDType.fp32 FloatDType.f8e4
+            (Op.constFloat FloatDType.fp32 $t)), .f8e4)
+        | .f8e5 => pure (← `(Op.castFloat FloatDType.fp32 FloatDType.f8e5
+            (Op.constFloat FloatDType.fp32 $t)), .f8e5)
         | .nat => pure (← `(Op.constNat $t), .nat)
         | .int => pure (← `(Op.constInt $t), .int)
         | .bool => pure (← `(Op.constBool $t), .bool)
@@ -476,6 +524,25 @@ def rejectFloat8 (ctx : String) (d : DInfo) : MacroM Unit := do
   if d == .f8e4 || d == .f8e5 then
     Macro.throwError (ctx ++ ": Triton cannot compile this operation on fp8 operands; " ++
       "widen them with .to(tl.float16) or .to(tl.float32)")
+
+/-- A Lean value beside a bf16, fp16 or fp8 operand is a Python number in the
+source: it is expanded as a real constant, like a written literal, so that
+the same rules give it the operand's type. Antiquotes otherwise default to a
+natural number. -/
+def antiquoteBesideNarrow (other : EOut) (stx : TSyntax `tritonExpr) (e : EOut) : MacroM EOut := do
+  unless e.dtype == .nat &&
+      (other.dtype == .bf16 || other.dtype == .fp16 || other.dtype == .f8e4 || other.dtype == .f8e5) do
+    return e
+  match stx with
+  | `(tritonExpr| $($_:term)) =>
+      match ← expandLeanAntiquoteAs? .real stx with
+      | some out => pure out
+      | none => pure e
+  | _ => pure e
+
+/-- `tl.cast($(c), tl.bfloat16)`: the Lean value is a Python number. -/
+def antiquoteCastOperand (dst : DInfo) (stx : TSyntax `tritonExpr) (e : EOut) : MacroM EOut :=
+  antiquoteBesideNarrow ⟨e.term, dst, e.shape, none, none⟩ stx e
 
 /-- Numerical widening for explicitly typed floating operands. -/
 def coerceFloatOperand (dst : DInfo) (e : EOut) : MacroM EOut := do

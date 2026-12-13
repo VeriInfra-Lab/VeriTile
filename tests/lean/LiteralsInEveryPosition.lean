@@ -31,7 +31,8 @@ example (X Y O : RegionName) :
 example (X Y O : RegionName) :
     (positions X Y O).surfaceBody[3]? = some (.assign .bf16 [] "r1" (.alg
       (.where (.gt .real .nil (.castFloat .bf16 .real (.ref .bf16 [] "y")) (.const 0.3))
-        (.ref .bf16 [] "y") (.constFloat .bf16 0.3)))) := rfl
+        (.ref .bf16 [] "y")
+        (.constFloat .bf16 0.3000000000000000444089209850062616169452667236328125)))) := rfl
 
 example (X Y O : RegionName) :
     (positions X Y O).surfaceBody[4]? = some (.assign .bool [] "r2" (.alg

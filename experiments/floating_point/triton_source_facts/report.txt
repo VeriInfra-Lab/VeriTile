@@ -430,6 +430,27 @@ each is an fp32 constant 1.00390625, converted to bf16 afterwards (1.0)
 tl.load(..., other=1.00390626): arith.constant 1.00390625 : f32; arith.truncf %y : f32 to bf16
 tl.cast(1.00390626, tl.bfloat16): arith.constant 1.00390625 : f32; arith.truncf %y : f32 to bf16
 tl.store(p, 1.00390626): arith.constant 1.00390625 : f32; arith.truncf %cst : f32 to bf16
+fp64 x * (9007199254740993 * 1.0): arith.constant 0x4340000000000000 : f64  (2^53)
+
+== constants beside a narrow tensor
+C is a constexpr float 0.3, y is bf16
+y * C bf16: arith.constant 3.007810e-01 : bf16
+C + y bf16: arith.constant 3.007810e-01 : bf16
+y / C fp32: arith.constant 3.000000e-01 : f32; arith.divf %r, %cst : f32; arith.truncf %r_0 : f32 to bf16
+tl.where(y > C, y, C) bf16: arith.constant 3.007810e-01 : bf16; arith.constant 3.000000e-01 : f32; arith.cmpf ogt, %r_0, %cst : f32
+tl.maximum(y, C) fp32: arith.constant 3.000000e-01 : f32; arith.maxnumf %r_0, %r : f32; arith.truncf %r_1 : f32 to bf16
+y + tl.cast(C, tl.bfloat16) bf16: arith.constant 3.000000e-01 : f32; arith.truncf %r : f32 to bf16
+
+== fp8 constants
+tl.full([2], 1.5, dtype=tl.float8e5): compiles; source IR: arith.constant 1.500000e+00 : f32; arith.truncf %v : f32 to f8E5M2
+tl.full([2], 1.3, dtype=tl.float8e5): does not compile; source IR: arith.constant 1.300000e+00 : f32; arith.truncf %v : f32 to f8E5M2
+tl.full([2], 1.125, dtype=tl.float8e5): does not compile; source IR: arith.constant 1.125000e+00 : f32; arith.truncf %v : f32 to f8E5M2
+tl.full([2], 464.0, dtype=tl.float8e5): does not compile; source IR: arith.constant 4.640000e+02 : f32; arith.truncf %v : f32 to f8E5M2
+tl.full([2], 57344.0, dtype=tl.float8e5): compiles; source IR: arith.constant 5.734400e+04 : f32; arith.truncf %v : f32 to f8E5M2
+tl.full([2], 0.0, dtype=tl.float8e5): compiles; source IR: arith.constant 0.000000e+00 : f8E5M2; arith.constant dense<0.000000e+00> : tensor<2xf8E5M2>
+tl.load(..., other=1.5): compiles; source IR: arith.constant 1.500000e+00 : f32; arith.constant dense<1.500000e+00> : tensor<2xf32>; tt.fp_to_fp %v_5, rounding 
+tl.cast(1.5, tl.float8e5): compiles; source IR: arith.constant 1.500000e+00 : f32; tt.fp_to_fp %v, rounding 
+tl.store(p, 1.5): compiles; source IR: arith.constant 1.500000e+00 : f32; arith.constant dense<1.500000e+00> : tensor<2xf32>; tt.fp_to_fp %cst, rounding 
 
 == square roots
 tl.sqrt(fp32): sqrt.approx.ftz.f32
