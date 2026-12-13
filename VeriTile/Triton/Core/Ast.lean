@@ -287,6 +287,11 @@ inductive Op : TileDType → TileShape → Type where
   | reduceMaxInt : (axis : Fin shape.length) → (keepDims : Bool) →
                 Op .int shape →
                 Op .int (TileShape.reduceShape shape axis keepDims)
+  /-- Signed integer reduce-sum along an arbitrary axis. Integers are
+  unbounded: a sum that leaves the storage width is outside the model. -/
+  | reduceSumInt : (axis : Fin shape.length) → (keepDims : Bool) →
+                Op .int shape →
+                Op .int (TileShape.reduceShape shape axis keepDims)
   /-- Block-level reduce-sum along an arbitrary axis. -/
   | reduceSum : (axis : Fin shape.length) → (keepDims : Bool) →
                 Op .real shape →

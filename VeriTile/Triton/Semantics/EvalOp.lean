@@ -195,6 +195,9 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .reduceMaxInt axis keepDims a, s => do
       let va ← evalOp a s
       Tile.reduceMaxInt axis keepDims va
+  | .reduceSumInt axis keepDims a, s => do
+      let va ← evalOp a s
+      Tile.reduceSumInt axis keepDims va
   | .reduceSum axis keepDims a, s => return Tile.reduceSum axis keepDims (← evalOp a s)
   | .reduceSumBool axis keepDims a, s => do
       let v ← evalOp a s

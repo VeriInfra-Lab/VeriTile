@@ -175,6 +175,7 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .reduceMax axis keepDims a => .reduceMax axis keepDims a.eraseDType
   | .reduceMaxNat axis keepDims a => .reduceMaxNat axis keepDims a.eraseDType
   | .reduceMaxInt axis keepDims a => .reduceMaxInt axis keepDims a.eraseDType
+  | .reduceSumInt axis keepDims a => .reduceSumInt axis keepDims a.eraseDType
   | .reduceSum axis keepDims a => .reduceSum axis keepDims a.eraseDType
   | .reduceSumBool axis keepDims a => .reduceSumBool axis keepDims a.eraseDType
   | .reduceSumTyped dtype (shape := shape) axis keepDims a => by

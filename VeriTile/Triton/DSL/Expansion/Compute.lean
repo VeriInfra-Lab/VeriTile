@@ -1459,6 +1459,49 @@ partial def expandReduceMinInteger? (expandExpr : ExprExpander) (env : Env)
   | .int => return some ⟨minimum, .int, reduced.shape, none, none⟩
   | _ => return some ⟨minimum, .int32, reduced.shape, none, none⟩
 
+/-- `tl.sum` of an integer tile, or `none` for any other operand.
+
+Triton 3.7.1 gives int32 for int8 and int32 values and keeps int64. Model
+integers are unbounded, so a sum that leaves the storage width is outside the
+model. The caller rejects `tl.uint32` values, whose sum wraps modulo 2^32. -/
+partial def expandReduceSumInteger? (expandExpr : ExprExpander) (env : Env)
+    (e : TSyntax `tritonExpr)
+    (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM (Option EOut) := do
+  let e' ← expandExpr env e
+  let integer := match e'.dtype with
+    | .nat | .int | .int32 | .int8 => Bool.true
+    | _ => Bool.false
+  unless integer do return none
+  let dims := match e'.shape with | .dims ds => ds
+  if dims.isEmpty then
+    Macro.throwError "tl.sum: reduction expects a tile, got scalar"
+  let mut axis? : Option Nat := none
+  for kw in kwargs do
+    match kw with
+    | `(tritonReduceKwarg| $n:num) | `(tritonReduceKwarg| axis = $n:num) =>
+        if axis?.isSome then Macro.throwError "tl.sum: duplicate `axis=` kwarg"
+        if n.getNat ≥ dims.length then
+          Macro.throwError ("tl.sum: axis `" ++ toString n.getNat ++ "` out of bounds for rank "
+            ++ toString dims.length)
+        axis? := some n.getNat
+    | _ => Macro.throwError "tl.sum: an integer sum supports only `axis = N`"
+  let signed ← if e'.dtype == .nat then `(Op.castNatToInt $e'.term) else pure e'.term
+  let (sum, outDims) ← match axis? with
+    | some axisIdx => do
+        let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
+        pure (← `(Op.reduceSumInt (⟨$axisLit, by simp⟩) Bool.false $signed), ← eraseNth dims axisIdx)
+    | none => do
+        let mut term := signed
+        for j in [:dims.length] do
+          let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString (dims.length - 1 - j))⟩
+          term ← `(Op.reduceSumInt
+            (⟨$axisLit, by simp [TileShape.eraseAxis, TileShape.reduceShape]⟩) Bool.false $term)
+        pure (term, [])
+  match e'.dtype with
+  | .nat => return some ⟨← `(Op.castIntToNat $sum), .nat, .dims outDims, none, none⟩
+  | .int => return some ⟨sum, .int, .dims outDims, none, none⟩
+  | _ => return some ⟨sum, .int32, .dims outDims, none, none⟩
+
 /-- Lower a `tl.dot(a, b)` to `Op.dot a b` (or `Op.dotInt` on the `.int`
 channel).
 

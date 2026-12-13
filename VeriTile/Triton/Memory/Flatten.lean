@@ -262,6 +262,7 @@ def flattenOp (A : FlatAlloc) :
   | _, _, .reduceMax ax kd a => .reduceMax ax kd (A.flattenOp a)
   | _, _, .reduceMaxNat ax kd a => .reduceMaxNat ax kd (A.flattenOp a)
   | _, _, .reduceMaxInt ax kd a => .reduceMaxInt ax kd (A.flattenOp a)
+  | _, _, .reduceSumInt ax kd a => .reduceSumInt ax kd (A.flattenOp a)
   | _, _, .reduceSum ax kd a => .reduceSum ax kd (A.flattenOp a)
   | _, _, .reduceSumBool ax kd a => .reduceSumBool ax kd (A.flattenOp a)
   | _, _, .reduceSumTyped dtype ax kd a => .reduceSumTyped dtype ax kd (A.flattenOp a)
@@ -596,6 +597,7 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .reduceMax _ _ a => a.FlattenOk
   | .reduceMaxNat _ _ a => a.FlattenOk
   | .reduceMaxInt _ _ a => a.FlattenOk
+  | .reduceSumInt _ _ a => a.FlattenOk
   | .reduceSum _ _ a => a.FlattenOk
   | .reduceSumBool _ _ a => a.FlattenOk
   | .reduceSumTyped _ _ _ a => a.FlattenOk
@@ -738,6 +740,7 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .reduceMax _ _ a => a.FlattenOkR
   | .reduceMaxNat _ _ a => a.FlattenOkR
   | .reduceMaxInt _ _ a => a.FlattenOkR
+  | .reduceSumInt _ _ a => a.FlattenOkR
   | .reduceSum _ _ a => a.FlattenOkR
   | .reduceSumBool _ _ a => a.FlattenOkR
   | .reduceSumTyped _ _ _ a => a.FlattenOkR
@@ -1031,6 +1034,7 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .reduceMax _ _ a => a.SafeAt bounds s
   | .reduceMaxNat _ _ a => a.SafeAt bounds s
   | .reduceMaxInt _ _ a => a.SafeAt bounds s
+  | .reduceSumInt _ _ a => a.SafeAt bounds s
   | .reduceSum _ _ a => a.SafeAt bounds s
   | .reduceSumBool _ _ a => a.SafeAt bounds s
   | .reduceSumTyped _ _ _ a => a.SafeAt bounds s
@@ -1745,6 +1749,12 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
         A.trTileFun_data (d := .nat) (by decide) (by decide),
         Option.map_id, id_eq]
   | _, _, .reduceMaxInt ax kd a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data (d := .int) (by decide) (by decide),
+        Option.map_id, id_eq]
+  | _, _, .reduceSumInt ax kd a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
       simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,

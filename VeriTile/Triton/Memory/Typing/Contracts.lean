@@ -199,6 +199,7 @@ def Op.RespectsRegionTyping (Γ : RegionTyping) : Op dtype shape → Prop
   | .reduceMax _ _ a => a.RespectsRegionTyping Γ
   | .reduceMaxNat _ _ a => a.RespectsRegionTyping Γ
   | .reduceMaxInt _ _ a => a.RespectsRegionTyping Γ
+  | .reduceSumInt _ _ a => a.RespectsRegionTyping Γ
   | .reduceSum _ _ a => a.RespectsRegionTyping Γ
   | .reduceSumBool _ _ a => a.RespectsRegionTyping Γ
   | .reduceSumTyped _ _ _ a => a.RespectsRegionTyping Γ

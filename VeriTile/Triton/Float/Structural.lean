@@ -814,6 +814,9 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
   | .reduceMaxInt axis keepDims e, s => do
       let v ← evalOp M p e s
       TileShape.discreteMaximum axis keepDims v
+  | .reduceSumInt axis keepDims e, s => do
+      let v ← evalOp M p e s
+      TileShape.discreteSum axis keepDims v
   | .scan op axis direction e, s => do
       M.scan p op axis direction (← evalOp M p e s)
   | .argMax axis e, s => do
