@@ -638,6 +638,23 @@ tl.minimum(-2, u) -> uint32
 (u > 1) * 2 -> int32
     arith.constant 1 : i32 | arith.cmpi ugt | arith.constant 2 : i32 | arith.cmpi sle | arith.cmpi sge
 
+== an integer beside a float: comparison, extremum, where, math (source IR)
+i < 2.5 -> int1
+    arith.constant 2.500000e+00 : f32 | arith.sitofp | arith.cmpf olt
+pid < 2.5 -> int1
+    arith.constant 2.500000e+00 : f32 | arith.sitofp | arith.cmpf olt
+i == 2.5 -> int1
+    arith.constant 2.500000e+00 : f32 | arith.sitofp | arith.cmpf oeq
+i < x -> int1
+    arith.sitofp | arith.cmpf olt
+tl.clamp(i, 0, 5): fails (Unexpected dtype int32. Only floating point clamp is supported)
+tl.maximum(i, 2.5) -> fp32
+    arith.constant 2.500000e+00 : f32 | arith.sitofp | arith.maxnumf
+tl.where(i > 0, i, 0.5) -> fp32
+    arith.cmpi sgt | arith.constant 5.000000e-01 : f32 | arith.sitofp | arith.select
+tl.sqrt(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
+tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

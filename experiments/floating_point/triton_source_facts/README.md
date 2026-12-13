@@ -48,6 +48,11 @@ conformance claim.
   times an integer literal int32. A load used inline has its pointer's
   element type, and `tl.load(L).to(tl.float32)` on int64 storage is a signed
   conversion. Section "negative literals, Bool products and inline loads".
+- **An integer beside a float.** In a comparison, `tl.maximum`, `tl.minimum`
+  and `tl.where`, an int32 operand beside a Python float or an fp32 tensor is
+  converted with `arith.sitofp` and the operation is the fp32 one. Triton
+  rejects `tl.clamp`, `tl.sqrt` and `tl.exp` on an integer. Section "an
+  integer beside a float".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

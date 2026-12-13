@@ -563,6 +563,32 @@ def unsigned_negative_literal(U, O, CASE: tl.constexpr):
 
 
 @triton.jit
+def integer_beside_float(I, X, O, CASE: tl.constexpr):
+    i = tl.load(I)
+    x = tl.load(X)
+    pid = tl.program_id(0)
+    if CASE == "i < 2.5":
+        r = i < 2.5
+    elif CASE == "pid < 2.5":
+        r = pid < 2.5
+    elif CASE == "i == 2.5":
+        r = i == 2.5
+    elif CASE == "i < x":
+        r = i < x
+    elif CASE == "tl.clamp(i, 0, 5)":
+        r = tl.clamp(i, 0, 5)
+    elif CASE == "tl.maximum(i, 2.5)":
+        r = tl.maximum(i, 2.5)
+    elif CASE == "tl.where(i > 0, i, 0.5)":
+        r = tl.where(i > 0, i, 0.5)
+    elif CASE == "tl.sqrt(i)":
+        r = tl.sqrt(i)
+    else:
+        r = tl.exp(i)
+    tl.static_print(CASE, "->", r.dtype)
+    tl.store(O, r.to(tl.float32))
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -998,6 +1024,17 @@ def main():
                          target)
         found = re.findall(r"arith\.constant -?\d+ : i32|arith\.(?:cmpi \w+|maxui|minui|maxsi|minsi)", text)
         print("    " + " | ".join(dict.fromkeys(found)))
+
+    print("\n== an integer beside a float: comparison, extremum, where, math (source IR)")
+    for case in ("i < 2.5", "pid < 2.5", "i == 2.5", "i < x", "tl.clamp(i, 0, 5)", "tl.maximum(i, 2.5)",
+                 "tl.where(i > 0, i, 0.5)", "tl.sqrt(i)", "tl.exp(i)"):
+        try:
+            text = source_ir(integer_beside_float, {"CASE": case},
+                             {"I": "*i32", "X": "*fp32", "O": "*fp32", "CASE": "constexpr"}, target)
+            found = re.findall(r"arith\.constant [-\d.e+]+ : f\d+|arith\.(?:cmp[if] \w+|sitofp|maxnumf|minnumf|select)", text)
+            print("    " + " | ".join(dict.fromkeys(found)))
+        except Exception as error:
+            print(f"{case}: fails ({str(error).strip().splitlines()[-1][:80]})")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

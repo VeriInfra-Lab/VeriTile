@@ -4,7 +4,7 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.ReduceMaxPromotion
 open Lean VeriTile.Triton
 
-/-! Triton v3.5.1 standard.py, max (without indices), widens sub-32-bit
+/-! Triton 3.7.1 standard.py, max (without indices), widens sub-32-bit
 floating input to fp32 before reducing. These regressions check both the
 operation and the result precision consumed by following arithmetic.
 https://github.com/triton-lang/triton/blob/v3.5.1/python/triton/language/standard.py#L162-L176 -/
