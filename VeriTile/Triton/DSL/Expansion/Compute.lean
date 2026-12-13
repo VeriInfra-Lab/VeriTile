@@ -61,7 +61,9 @@ private partial def floatingLiteralValue? (e : TSyntax `tritonExpr) :
     MacroM (Option (TSyntax `term)) := do
   match e with
   | `(tritonExpr| $n:num) => return some (← `(($n : ℝ)))
-  | `(tritonExpr| $n:scientific) => return some (← `(($n : ℝ)))
+  | `(tritonExpr| $n:scientific) =>
+      checkLiteralThroughDouble e n
+      return some (← `(($n : ℝ)))
   | `(tritonExpr| ($inner:tritonExpr)) => floatingLiteralValue? inner
   | `(tritonExpr| -$inner:tritonExpr) =>
       match ← floatingLiteralValue? inner with
@@ -93,6 +95,7 @@ def scalarLiteralAt (dtype : DInfo) (e : EOut) : MacroM EOut := do
   match e.term with
   | `(Op.const $value) =>
       let proof ← dtype.floatProof
+      let value ← narrowLiteralValue dtype value
       return { e with term := ← `(Op.constFloat $proof $value), dtype := dtype }
   | `(Op.negInf) => coerceFloatOperand dtype e
   | _ => return e

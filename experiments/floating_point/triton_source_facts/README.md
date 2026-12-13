@@ -109,3 +109,9 @@ A `range` loop stays a loop (`scf.for`) over compile-time bounds; its index is
 an int32 tensor and `j * 0.1` is `sitofp` followed by an fp32 product. A
 `tl.static_range` loop is unrolled and `j * 0.1` is folded in Python doubles
 to one fp32 constant per iteration.
+
+## Python float beside a narrow tensor
+
+The literal is rounded to fp32 and then to the tensor's type. `1.00390626`
+beside a bf16 tensor becomes `1.0`, not the nearest bf16 value `1.0078125`,
+because its fp32 value is the midpoint `1.00390625`.
