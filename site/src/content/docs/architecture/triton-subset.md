@@ -227,6 +227,9 @@ Supported channels:
   operand and an integer literal) both are converted to fp32 and the quotient
   is an fp32 value.
   Mixed-channel arithmetic is rejected by the DSL.
+- A Bool tensor times a Python float (`mask * 0.1`) is an fp32 product: the
+  float is an fp32 constant, as in Triton. A Bool tensor times an integer
+  literal stays an untyped number in the DSL (Triton's result is an integer).
 - A difference on the natural carrier exists only when it is nonnegative.
   The carrier holds Triton's signed integers that are known nonnegative
   (`tl.program_id`, `tl.arange`, a constexpr count). `1 - pid` is negative in

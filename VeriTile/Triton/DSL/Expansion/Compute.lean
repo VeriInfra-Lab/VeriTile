@@ -475,7 +475,15 @@ partial def expandBoolMaskMul? (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM (Option EOut) := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
-  let mk (cond val : EOut) : MacroM EOut := do
+  let rec floatLiteral : TSyntax `tritonExpr → Bool
+    | `(tritonExpr| ($inner:tritonExpr)) => floatLiteral inner
+    | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
+    | _ => Bool.false
+  let mk (cond val : EOut) (valSyntax : TSyntax `tritonExpr) : MacroM EOut := do
+    -- A Python float beside a Bool tensor is an fp32 constant in Triton, and
+    -- the product is fp32.
+    let val : EOut := if val.computeDType?.isNone && val.dtype == .real && floatLiteral valSyntax
+      then { val with computeDType? := some .fp32 } else val
     ensureDType .bool cond.dtype "bool mask multiplication condition"
     ensureComputeArithComposable "bool mask multiplication" val
     ensureDType .real val.dtype "bool mask multiplication value"
@@ -494,8 +502,8 @@ partial def expandBoolMaskMul? (expandExpr : ExprExpander) (env : Env)
       | none => pure none
     pure ⟨algTerm, .real, outShape, computeTerm?, val.computeDType?⟩
   match a'.dtype, b'.dtype with
-  | .bool, .real => pure (some (← mk a' b'))
-  | .real, .bool => pure (some (← mk b' a'))
+  | .bool, .real => pure (some (← mk a' b' b))
+  | .real, .bool => pure (some (← mk b' a' a))
   | .bool, _ | _, .bool =>
       Macro.throwError "bool mask multiplication currently supports Bool * Real only"
   | _, _ => pure none
