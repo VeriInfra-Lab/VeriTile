@@ -135,6 +135,19 @@ partial def literalInIntegerContext (other : DInfo) (literalSyntax : TSyntax `tr
     return ⟨← `(Op.constInt (-($n : Int))),.int,SInfo.scalar,none,none⟩
   | _ => return fallback
 
+/-- A negative Python integer literal, through parentheses. -/
+partial def negativeIntegerLiteral : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($inner:tritonExpr)) => negativeIntegerLiteral inner
+  | `(tritonExpr| -$_:num) => Bool.true
+  | _ => Bool.false
+
+/-- Beside a nonnegative integer value, a negative Python integer is a signed
+integer, so a comparison or `tl.maximum`/`tl.minimum` with it is signed. -/
+def negativeLiteralBesideNatural (other : EOut) (stx : TSyntax `tritonExpr) (e : EOut) :
+    MacroM EOut := do
+  if other.dtype == .nat && negativeIntegerLiteral stx then literalInIntegerContext .nat stx e
+  else pure e
+
 /-- One operand of Python arithmetic over a `tl.static_range` index: its
 double-precision term, whether it is a float, and whether it depends on the
 index. -/
@@ -750,6 +763,8 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
     return ← expandCmp expandExpr env ctx op (← `(tritonExpr| tl.cast($a, tl.float32))) b
   if narrow b' && fp32Side a a' then
     return ← expandCmp expandExpr env ctx op a (← `(tritonExpr| tl.cast($b, tl.float32)))
+  let b' ← negativeLiteralBesideNatural a' b b'
+  let a' ← negativeLiteralBesideNatural b' a a'
   let b' ← comparisonIntegerLiteral a'.dtype b b'
   let a' ← comparisonIntegerLiteral b'.dtype a a'
   let b' ←
@@ -803,6 +818,8 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   let b' ← antiquoteBesideNarrow a' b b'
   let a' ← fp32ComparisonConstant b' a' (fp64Only := Bool.true)
   let b' ← fp32ComparisonConstant a' b' (fp64Only := Bool.true)
+  let b' ← negativeLiteralBesideNatural a' b b'
+  let a' ← negativeLiteralBesideNatural b' a a'
   let a' ←
     if b'.dtype == .nat && a'.dtype == .real then
       match a with

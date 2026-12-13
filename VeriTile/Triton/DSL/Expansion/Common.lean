@@ -849,9 +849,10 @@ def wrapUnsigned32Sub (ctx : String) (minuend : SInfo) (e : EOut) : MacroM EOut 
         term := ← `(Op.sub $h $bc (Op.add $h $bcx $x (Op.constNat 4294967296)) $y) }
   | _ => Macro.throwError (ctx ++ ": uint32 subtraction has an unexpected form")
 
+/-- A nonnegative integer literal. A negative one beside a uint32 value wraps
+in Triton (`u + -1` adds 2^32 - 1), so it is not exempt. -/
 private def integerLiteralSyntax : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $_:num) => Bool.true
-  | `(tritonExpr| -$_:num) => Bool.true
   | _ => Bool.false
 
 /-- Triton converts a signed integer beside a uint32 value to uint32, so a

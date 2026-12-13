@@ -60,4 +60,50 @@ example (U L : RegionName) :
       (.where (.gt .nat .nil (.ref .nat [] "pid") (.constNat 2))
         (.castNatToInt (.ref .nat [] "pid")) (.constInt (-1))))) := rfl
 
+def signedCompare : ComputeKernel := triton {
+  pid = tl.program_id(0)
+  g = tl.maximum(pid, -1)
+  h = pid > -1
+}
+
+/-- A comparison or extremum with a negative literal is signed, not real. -/
+example : signedCompare.surfaceBody[1]? = some (.assign .int [] "g" (.alg
+    (.where (.gt .int .nil (.castNatToInt (.ref .nat [] "pid")) (.constInt (-1)))
+      (.castNatToInt (.ref .nat [] "pid")) (.constInt (-1))))) := rfl
+
+example : signedCompare.surfaceBody[2]? = some (.assign .bool [] "h" (.alg
+    (.gt .int .nil (.castNatToInt (.ref .nat [] "pid")) (.constInt (-1))))) := rfl
+
+/-! Beside a uint32 value Triton converts a negative literal to uint32
+(`-1` becomes 2^32 - 1). The DSL does not model that conversion and rejects. -/
+
+/-- error: arithmetic: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
+#guard_msgs (error) in
+example (U : RegionName) : ComputeKernel := triton {
+  tl.region U = tl.uint32
+  a = tl.load(U) + -1
+}
+
+/-- error: comparison: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
+#guard_msgs (error) in
+example (U : RegionName) : ComputeKernel := triton {
+  tl.region U = tl.uint32
+  a = tl.load(U) > -1
+}
+
+/-- error: tl.maximum: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
+#guard_msgs (error) in
+example (U : RegionName) : ComputeKernel := triton {
+  tl.region U = tl.uint32
+  a = tl.maximum(tl.load(U), -1)
+}
+
+/-- error: tl.where: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
+#guard_msgs (error) in
+example (U : RegionName) : ComputeKernel := triton {
+  tl.region U = tl.uint32
+  pid = tl.program_id(0)
+  a = tl.where(pid > 0, tl.load(U), -1)
+}
+
 end VeriTile.Tests.InlineIntegerLoads
