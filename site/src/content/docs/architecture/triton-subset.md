@@ -84,8 +84,14 @@ rejects `i // u` and `i % u`.
   comparison or `tl.maximum`/`tl.minimum` is rejected: Triton converts it to
   uint32, where a negative value wraps, and the DSL does not model that
   conversion.
-- A load used inline in an expression is not typed and is rejected in
-  integer arithmetic; assign it to a variable first.
+- A load used inline in an expression (`tl.load(U) + 1`) reads the declared
+  integer type of its region: `tl.uint32` as above, `tl.uint64` as a natural
+  number, `tl.int64` and `tl.int8` as signed integers. `tl.load(P).to(dt)` on
+  integer storage reads the integer and then converts it; `dt` does not
+  retype the storage.
+- A negative Python integer beside a nonnegative integer value (`pid + -1`,
+  `tl.where(c, pid, -1)`) is a signed integer and the result is signed, as in
+  Triton. It is not a real number.
 - A shift count of a uint32 value outside `[0, 32)` has no value.
 - Premise that remains: signed integer arithmetic does not leave its type's
   range. The DSL computes signed values on mathematical integers.

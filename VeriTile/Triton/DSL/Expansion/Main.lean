@@ -2895,6 +2895,56 @@ private partial def annotateMachineLoadCasts (regions : Inference.RegionDTypes)
       return ← annotateFloatingLoadStorage regions pointers raw
   return raw
 
+/-- A load inside an expression reads its region's declared integer type.
+Without this a `tl.load` of `tl.uint32`, `tl.uint64`, `tl.int64` or `tl.int8`
+storage used as an operand would be read through the floating channel. -/
+private partial def annotateIntegerLoads (regions : Inference.RegionDTypes)
+    (pointers : Inference.PtrElems) (isUnsigned32 : TSyntax `tritonExpr → Bool)
+    (raw : Syntax) : MacroM Syntax := do
+  let raw ← match raw with
+    | .node info kind args =>
+        pure (.node info kind (← args.mapM (annotateIntegerLoads regions pointers isUnsigned32)))
+    | other => pure other
+  let hasDType (kwargs : TSyntaxArray `tritonMemKwarg) : Bool :=
+    kwargs.any fun kw => match kw with
+      | `(tritonMemKwarg| $name:ident = $_:tritonDType)
+      | `(tritonMemKwarg| $name:ident = $_:tritonExpr) =>
+          name.getId.eraseMacroScopes.toString == "dtype"
+      | _ => Bool.false
+  let keyword? (p : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonMemKwarg)) := do
+    let dtype ←
+      if isUnsigned32 p then `(tritonDType| tl.uint32)
+      else match Inference.pointerElementDType? regions pointers p with
+        | some .nat => `(tritonDType| tl.uint64)
+        | some .int => `(tritonDType| tl.int64)
+        | some .int8 => `(tritonDType| tl.int8)
+        | _ => return none
+    let kwName : Ident := mkIdent `dtype
+    return some (← `(tritonMemKwarg| $kwName:ident = $dtype:tritonDType))
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      if hasDType kwargs then return raw
+      let some kw ← keyword? p | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*))).raw
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      if hasDType kwargs then return raw
+      let some kw ← keyword? p | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))).raw
+  -- `.to` names the result type, not the storage: read the integer, then convert.
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) =>
+      if hasDType kwargs then return raw
+      let some kw ← keyword? p | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| (tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($dt:tritonDType))).raw
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) =>
+      if hasDType kwargs then return raw
+      let some kw ← keyword? p | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($dt:tritonDType))).raw
+  | _ => return raw
+
 /-- Signed-use propagation must not turn arithmetic on an already typed
 floating register into integer arithmetic merely because its other operand
 is an invocation integer. -/
@@ -2919,7 +2969,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let raw ← if fpSource.callSignature then
         annotateWideFloatingLoadStorage fpSource.regions fpPtrElems raw Bool.true
       else pure raw
-    return ⟨← annotateMachineLoadCasts regionDTypes ptrElems raw⟩
+    let raw ← annotateMachineLoadCasts regionDTypes ptrElems raw
+    return ⟨← annotateIntegerLoads regionDTypes ptrElems
+      (unsigned32Pointer env (Inference.regionIsUnsigned32 regionDTypes)) raw⟩
   let expandExpr (env : Env) (e : TSyntax `tritonExpr) : MacroM EOut := do
     expandExpr env (← annotate e)
   let expandBoolCondition (env : Env) (e : TSyntax `tritonExpr) : MacroM EOut := do
@@ -3311,8 +3363,11 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let np ← load'.dtype.numericProof
     let (bc, outShape) ← broadcastTerm load'.shape rhs'.shape "arithmetic"
     let term ← `(Op.sub $np $bc $load'.term $rhs'.term)
-    emitAssign dest (← requireNaturalDifference
-      { term := term, dtype := load'.dtype, shape := outShape, computeTerm := none })
+    let out : EOut := { term := term, dtype := load'.dtype, shape := outShape, computeTerm := none }
+    let isRegion := Inference.regionIsUnsigned32 regionDTypes
+    if unsigned32Pointer env isRegion p || unsigned32VariableIn env isRegion rhs then
+      emitAssign dest (← wrapUnsigned32Sub "uint32 arithmetic" load'.shape out)
+    else emitAssign dest (← requireNaturalDifference out)
   let expandSelfAddAssign (dest old : Ident) (rhs : TSyntax `tritonExpr) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     if dest.getId.getString! != old.getId.getString! then
@@ -4567,7 +4622,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 let (alg, compute, nextEnv, hasCompute) ← expandStmt env pinned intPinned
                   regionDTypes ptrElems fpSource fpPtrElems facts branched
                 return (#[alg], #[compute], nextEnv, hasCompute)
-          let st ← unsigned32Assignment env st
+          let st ← unsigned32Assignment env st (Inference.regionIsUnsigned32 regionDTypes)
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←
             expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
           -- The uint32 record follows the value through arithmetic and through

@@ -654,32 +654,6 @@ partial def tensorScalarSource (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $j:ident) => envIsTensorIndex env j.getId.toString
   | _ => Bool.false
 
-/-- An expression of Triton type uint32: a variable recorded as read from
-`tl.uint32` storage, a conversion to `tl.uint32`, and any arithmetic, bitwise
-operation, shift, `tl.where`, `tl.maximum` or `tl.minimum` with a uint32
-operand, since Triton converts the other integer operand to uint32. -/
-partial def unsigned32Variable (env : Env) : TSyntax `tritonExpr → Bool
-  | `(tritonExpr| $i:ident) => envIsUnsigned32 env i.getId.toString
-  | `(tritonExpr| ($e:tritonExpr)) => unsigned32Variable env e
-  | `(tritonExpr| tl.cast($_:tritonExpr, tl.uint32)) => Bool.true
-  | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) => unsigned32Variable env a
-  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
-  | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
-  | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr))
-  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
-      unsigned32Variable env a || unsigned32Variable env b
-  | `(tritonExpr| $a:tritonExpr << $_:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $_:tritonExpr) =>
-      unsigned32Variable env a
-  | stx =>
-      (stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
-        stx.raw.isOfKind ``tritonIdentMethodCastSpaced) &&
-      (match (⟨stx.raw[4]⟩ : TSyntax `tritonDType) with
-        | `(tritonDType| tl.uint32) => Bool.true
-        | _ => Bool.false)
-
 /-- A pointer expression into `tl.uint32` storage: a region declared so, a
 pointer variable assigned from one, and offsets of these. -/
 partial def unsigned32Pointer (env : Env) (isRegion : String → Bool) : TSyntax `tritonExpr → Bool
@@ -691,6 +665,42 @@ partial def unsigned32Pointer (env : Env) (isRegion : String → Bool) : TSyntax
   | `(tritonExpr| $a:tritonExpr - $_:tritonExpr) => unsigned32Pointer env isRegion a
   | _ => Bool.false
 
+/-- An expression of Triton type uint32: a variable recorded as read from
+`tl.uint32` storage, a conversion to `tl.uint32`, and any arithmetic, bitwise
+operation, shift, `tl.where`, `tl.maximum` or `tl.minimum` with a uint32
+operand, since Triton converts the other integer operand to uint32. -/
+partial def unsigned32VariableIn (env : Env) (isRegion : String → Bool) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) => envIsUnsigned32 env i.getId.toString
+  | `(tritonExpr| ($e:tritonExpr)) => unsigned32VariableIn env isRegion e
+  | `(tritonExpr| tl.cast($_:tritonExpr, tl.uint32)) => Bool.true
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+  | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      unsigned32Pointer env isRegion p || kwargs.any fun kw => match kw with
+        | `(tritonMemKwarg| $name:ident = tl.uint32) => name.getId.eraseMacroScopes.toString == "dtype"
+        | _ => Bool.false
+  | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) => unsigned32VariableIn env isRegion a
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+  | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+      unsigned32VariableIn env isRegion a || unsigned32VariableIn env isRegion b
+  | `(tritonExpr| $a:tritonExpr << $_:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $_:tritonExpr) =>
+      unsigned32VariableIn env isRegion a
+  | stx =>
+      (stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
+        stx.raw.isOfKind ``tritonIdentMethodCastSpaced) &&
+      (match (⟨stx.raw[4]⟩ : TSyntax `tritonDType) with
+        | `(tritonDType| tl.uint32) => Bool.true
+        | _ => Bool.false)
+
+/-- `unsigned32VariableIn` where no region declaration is consulted: loads are
+recognised by their `dtype=tl.uint32` annotation alone. -/
+def unsigned32Variable (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  unsigned32VariableIn env (fun _ => Bool.false) e
+
 /-- The uint32 record after an assignment: the assigned variable is uint32
 when the assigned expression is, and a pointer variable points into uint32
 storage when the assigned pointer does. -/
@@ -699,11 +709,11 @@ def followUnsigned32 (env newEnv : Env) (isRegion : String → Bool)
   let target : Option (String × Bool × Bool) :=
     match stmt with
     | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
-        some (i.getId.toString, unsigned32Variable env e, unsigned32Pointer env isRegion e)
+        some (i.getId.toString, unsigned32VariableIn env isRegion e, unsigned32Pointer env isRegion e)
     | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
     | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
         some (i.getId.toString,
-          envIsUnsigned32 env i.getId.toString || unsigned32Variable env e,
+          envIsUnsigned32 env i.getId.toString || unsigned32VariableIn env isRegion e,
           envIsUnsigned32Pointer env i.getId.toString)
     | _ => none
   match target, newEnv with
@@ -717,13 +727,14 @@ def followUnsigned32 (env newEnv : Env) (isRegion : String → Bool)
 
 /-- An update of a uint32 variable (`u += v`, `u = u + v`) written as the
 plain assignment of the uint32 expression, so the 32-bit wrap applies. -/
-def unsigned32Assignment (env : Env) (stmt : TSyntax `tritonStmt) : MacroM (TSyntax `tritonStmt) := do
+def unsigned32Assignment (env : Env) (stmt : TSyntax `tritonStmt)
+    (isRegion : String → Bool := fun _ => Bool.false) : MacroM (TSyntax `tritonStmt) := do
   let natural (i : Ident) : Bool :=
     match env.find? (fun entry => entry.1 == i.getId.toString) with
     | some entry => entry.2.1 == .nat
     | none => Bool.false
   let unsigned (i : Ident) (e : TSyntax `tritonExpr) : Bool :=
-    natural i && (envIsUnsigned32 env i.getId.toString || unsigned32Variable env e)
+    natural i && (envIsUnsigned32 env i.getId.toString || unsigned32VariableIn env isRegion e)
   match stmt with
   | `(tritonStmt| $i:ident += $e:tritonExpr) =>
       if unsigned i e then `(tritonStmt| $i:ident = ($i:ident + ($e))) else pure stmt
