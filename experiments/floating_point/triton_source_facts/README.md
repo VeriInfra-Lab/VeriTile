@@ -62,6 +62,10 @@ conformance claim.
 - **Branches.** A variable assigned under a runtime `if` must have one dtype
   and shape on both paths; Triton rejects a mismatch and a variable assigned
   on one path only. Section "a variable assigned under a runtime if".
+- **Loop-carried variables.** A variable that enters a `range` loop must
+  leave its body with the same dtype and shape; a variable first assigned in
+  the body is not defined after the loop. `tl.static_range` is unrolled and
+  accepts a type change. Section "a variable carried through a loop".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give
