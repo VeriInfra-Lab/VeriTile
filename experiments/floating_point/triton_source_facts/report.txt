@@ -729,6 +729,45 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   b + 300: rejected: ValueError('Scalar 300 is out of range for type uint8')
   b + -1: rejected: ValueError('Cannot perform a binary operation between an unsigned tensor and a negative scalar. Perform a explicit cast 
 
+== a Python integer beside an integer tensor: accepted or rejected
+  b + 255: accepted
+  b + 256: rejected: ValueError('Scalar 256 is out of range for type uint8')
+  b * 256: rejected: ValueError('Scalar 256 is out of range for type uint8')
+  b // 300: rejected: ValueError('Scalar 300 is out of range for type uint8')
+  b & 300: rejected: ValueError('Scalar 300 is out of range for type uint8')
+  b << 300: rejected: ValueError('Scalar 300 is out of range for type uint8')
+  300 + b: rejected: ValueError('Scalar 300 is out of range for type uint8')
+  b + -1: rejected: ValueError('Cannot perform a binary operation between an unsigned tensor and a negative scalar. Perform a expl
+  u + -1: rejected: ValueError('Cannot perform a binary operation between an unsigned tensor and a negative scalar. Perform a expl
+  u + 4294967295: accepted
+  u + 4294967296: rejected: ValueError('Scalar 4294967296 is out of range for type uint32')
+  tl.where(u > 1, b, 256): rejected: Scalar 256 is out of range for type uint8
+  b == 300: accepted
+  tl.maximum(b, 300): accepted
+  u < -1: accepted
+  i + 2147483647: accepted
+  i + 2147483648: rejected: ValueError('Scalar 2147483648 is out of range for type int32')
+  c + 200: rejected: ValueError('Scalar 200 is out of range for type int8')
+  c + -129: rejected: ValueError('Scalar -129 is out of range for type int8')
+
+== a variable assigned a literal, then assigned under control flow
+  int then float in if: rejected: AssertionError('initial value for `a` is of type int32[], but the then block redefines it as fp32[]')
+  int then int tensor in if: accepted, carried type ['i32']
+  int then int literal in if: accepted, carried type ['i32']
+  int then float literal in if: rejected: AssertionError('initial value for `a` is of type int32[], but the then block redefines it as fp32[]')
+  float literal then float tensor in if: accepted, carried type ['f32']
+  float literal then int tensor in if: rejected: AssertionError('initial value for `a` is of type fp32[], but the then block redefines it as int32[]')
+  int then float in loop: rejected: AssertionError('Loop-carried variable a has initial type int32 but is re-assigned to fp32 in loop! Please make
+  int then += float in loop: rejected: AssertionError('Loop-carried variable a has initial type int32 but is re-assigned to fp32 in loop! Please make
+  int then += int tensor in loop: accepted, carried type ['i32']
+  int then += 1 in loop: accepted, carried type ['i32']
+  float lit then += float in loop: accepted, carried type ['f32']
+  float lit then += int tensor in loop: accepted, carried type ['f32']
+  int then += float static: accepted, carried type []
+  int then int in both: accepted, carried type ['i32']
+  int vs float lit in both: rejected: AssertionError('Mismatched type for a between then block (int32) and else block (fp32)')
+  int lit vs float tensor in both: rejected: AssertionError('Mismatched type for a between then block (int32) and else block (fp32)')
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

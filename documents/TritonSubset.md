@@ -521,9 +521,25 @@ Supported stores:
   `tl.where`; an int32 tensor beside uint8 or uint16 gives int32, which does
   not wrap in the model; `tl.sum` of uint8 or uint16 is uint32 and their
   `tl.max`, `tl.min` and `tl.maximum` with a Python integer are int32. A
-  signed tensor beside a uint64 value is rejected, as beside uint32. Triton
-  rejects a Python integer outside the tensor's range (`b + 300` on uint8);
-  the DSL reduces it instead.
+  signed tensor beside a uint64 value is rejected, as beside uint32.
+- **A Python integer must fit the integer tensor beside it** in arithmetic,
+  a bitwise operation, a shift and `tl.where`, as in Triton 3.7.1: `b + 256`
+  on uint8, `u + -1` on an unsigned value, `i + 2147483648` on int32 and
+  `c + 200` on int8 are rejected. The check applies to a literal beside an
+  unsigned value or an int8 or int32 variable; a named constant's value is
+  not known to the DSL and is not checked. Comparisons and `tl.maximum`
+  accept any integer.
+- **A variable assigned an integer literal is a Python integer**, as in
+  Triton: in straight-line code each use is the literal itself, so `a = 1`
+  followed by `a + i` is integer arithmetic and `u8 + a` is uint8. Where a
+  runtime `if` or a `range` loop carries the variable, Triton 3.7.1 makes it
+  int32 and rejects a float assigned on the other path or in the body
+  (`acc = 0` then `acc += x` in a `range` loop); the DSL rejects the same
+  programs. Two differences remain. After such an `if` or loop the DSL holds
+  the variable in an exact real register, not an int32 one: its value is the
+  same integer, but it is not rounded to fp32 before a later float
+  operation. And the DSL rejects `a = 1` followed by a branch that assigns
+  an int32 tensor, which Triton accepts.
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
   variable that enters a `range` loop and leaves its body with another dtype
   or shape; the DSL rejects the same programs. Triton unrolls a

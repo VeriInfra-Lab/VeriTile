@@ -79,8 +79,19 @@ conformance claim.
   `tl.maximum`. An int32 tensor beside uint8 or uint16 gives int32; beside
   uint32 or uint64 it is converted to the unsigned type. `tl.sum` of uint8 or
   uint16 is uint32, their `tl.max` and `tl.min` are int32, and uint64 keeps
-  its type. An out-of-range or negative Python integer beside an unsigned
-  tensor is rejected. Section "unsigned widths".
+  its type. Section "unsigned widths".
+- **Python integer range.** In arithmetic, a bitwise operation, a shift and
+  `tl.where`, a Python integer must fit the type of the integer tensor beside
+  it: 256 beside uint8, any negative integer beside an unsigned tensor,
+  2147483648 beside int32 and 200 beside int8 are rejected. A comparison and
+  `tl.maximum` accept them. Section "a Python integer beside an integer
+  tensor".
+- **Literal variables.** A variable assigned an integer literal is a Python
+  integer. Where a runtime `if` or a `range` loop carries it, Triton makes it
+  int32: assigning an int32 tensor or another integer literal is accepted,
+  assigning a float (tensor or literal) is rejected. `acc = 0` followed by
+  `acc += x` on fp32 is rejected in a `range` loop and accepted in a
+  `tl.static_range` loop. Section "a variable assigned a literal".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

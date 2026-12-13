@@ -323,6 +323,81 @@ def envIsPythonIndex : Env → String → Bool
 passes and becomes a `tl.static_range` loop again at the end. -/
 abbrev StaticRangeBound : Type := Nat
 
+/-- The key of the fact entry placed in front of a variable assigned an
+integer literal. In Triton such a variable is a Python integer: each use is
+the literal itself, typed by the tensor beside it. The fact holds for the
+variable's newest binding only. -/
+def pythonIntegerKey (name : String) : String := "python integer: " ++ name
+
+/-- The same fact once a loop statement has been reached. A loop body may
+reassign the variable, so its uses are no longer the literal; the entry still
+records that the variable was a Python integer before the loop. -/
+def suspendedPythonIntegerKey (name : String) : String := "python integer before a loop: " ++ name
+
+/-- The key of the fact entry in front of a variable assigned a float literal. -/
+def floatLiteralKey (name : String) : String := "float literal: " ++ name
+
+/-- The literal value of the newest binding of `name`, when that binding is
+an integer literal whose uses may be replaced by it. -/
+def envPythonInteger? : Env → String → Option Int
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then none
+      else if entry.1 == name then
+        if fact.1 == pythonIntegerKey name then
+          match fact.2.2.1 with
+          | .dims [n] => n.raw.isNatLit?.map fun v => if fact.2.1 == .int then -(v : Int) else (v : Int)
+          | _ => none
+        else none
+      else envPythonInteger? (entry :: rest) name
+  | _, _ => none
+
+/-- Whether the newest binding of `name` is an integer literal, in or before
+a loop. -/
+def envIsPythonInteger : Env → String → Bool
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then Bool.false
+      else if entry.1 == name then
+        fact.1 == pythonIntegerKey name || fact.1 == suspendedPythonIntegerKey name
+      else envIsPythonInteger (entry :: rest) name
+  | _, _ => Bool.false
+
+/-- Whether the newest binding of `name` is a floating value: a floating
+storage type, a value computed in a floating format, or a float literal. An
+exact real register that holds integer arithmetic is not one. -/
+def entryIsFloating (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
+  match entry.2.1 with
+  | .int | .int8 | .int32 | .nat | .bool | .ptr | .blockPtr => Bool.false
+  | .real => entry.2.2.2.isSome
+  | _ => Bool.true
+
+def envIsFloatingValue : Env → String → Bool
+  | [], _ => Bool.false
+  | [entry], name => entry.1 == name && entryIsFloating entry
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then entryIsFloating fact
+      else if entry.1 == name then fact.1 == floatLiteralKey name || entryIsFloating entry
+      else envIsFloatingValue (entry :: rest) name
+
+def markPythonInteger (value : Int) (env : Env) : Env :=
+  match env with
+  | entry :: rest =>
+      (pythonIntegerKey entry.1, if value < 0 then .int else .nat,
+        .dims [⟨(Syntax.mkNumLit (toString value.natAbs)).raw⟩], none) :: entry :: rest
+  | [] => env
+
+def markFloatLiteral (env : Env) : Env :=
+  match env with
+  | entry :: rest => (floatLiteralKey entry.1, .real, .dims [], none) :: entry :: rest
+  | [] => env
+
+/-- Stop replacing uses by literals, keeping the record that the variables
+were Python integers. The environment keeps its length. -/
+def suspendPythonIntegers (env : Env) : Env :=
+  env.map fun entry =>
+    if entry.1.startsWith "python integer: " then
+      (suspendedPythonIntegerKey ((entry.1.splitOn "python integer: ").getLastD ""), entry.2)
+    else entry
+
 def markPythonIndex (env : Env) : Env :=
   match env with
   | entry :: rest => (pythonIndexKey entry.1, .nat, .dims [], none) :: entry :: rest
