@@ -1895,7 +1895,9 @@ def pointerDecrementKernel (outReg : Region .real) (N : Nat) : ComputeKernel := 
   tl.store(outReg, x)
 }
 
-def reverseRangeKernel (outReg : Region .nat) (N : Nat) : ComputeKernel := triton {
+/-- The index of a descending range is signed (its stop is -1), so it is
+stored to signed storage. -/
+def reverseRangeKernel (outReg : Region .int) (N : Nat) : ComputeKernel := triton {
   ptr = outReg + ($(N) - $(1))
   for i in range($(N) - $(1), -$(1), -$(1)) {
     tl.store(ptr, i)
