@@ -255,6 +255,12 @@ partial def expandLoad (expandExpr : ExprExpander)
                         `(Op.constInt ((BitVec.ofInt $width $literal).toInt))
                     | _ => `(Op.intToSigned $width $value)
                   pure ⟨narrowed, outDType, other'.shape, none, none⟩
+            | .fp32 =>
+                -- A narrow float or an integer beside fp32 storage is
+                -- converted to fp32.
+                if [DInfo.bf16, .fp16, .f8e4, .f8e5, .int, .int8, .int32, .nat].contains other'.dtype then
+                  explicitFloatCast .fp32 other'
+                else pure other'
             | _ => pure other'
           pure (some (other'.term, other'.dtype, other'.shape, other'.computeDType?))
   if let some (_, otherDType, _, _) := otherTerm then

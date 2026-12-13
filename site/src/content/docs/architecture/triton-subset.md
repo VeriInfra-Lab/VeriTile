@@ -553,6 +553,16 @@ Supported stores:
   signed integer after the `if`. The other order, `a = tl.program_id(0)`
   followed by a branch that assigns a literal, is rejected although Triton
   accepts it; write the first assignment with `tl.cast(..., tl.int32)`.
+- **A load inside a stored value or `other` reads its own region's type.**
+  In `tl.store(X + o, tl.load(I + o) + 1)` with `I` declared int32 and `X`
+  fp32, the load is an int32 load, the sum is integer, and the result is
+  converted to fp32 for the store, as in Triton 3.7.1. The same holds for
+  `other=tl.load(...)`. Beside fp32 storage, an `other` of a narrow float or
+  integer type is converted to fp32. Beside unsigned storage, an integer
+  literal `other` keeps its low bits.
+- **`tl.arange` with literal bounds must have a power-of-two length.**
+  Triton 3.7.1 rejects other lengths and an end not above the start; so does
+  the DSL when both bounds are literals. A symbolic length is not checked.
 - **An update of a variable follows the expression rules.** `v += e`,
   `v -= e`, `v *= e`, `v /= e` and `v = v + e` are the assignment of the
   expression `v + e` and so on, as in Triton 3.7.1. On an integer variable,

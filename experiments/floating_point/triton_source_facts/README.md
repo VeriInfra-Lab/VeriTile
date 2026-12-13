@@ -145,6 +145,13 @@ conformance claim.
   a branch that assigns `tl.program_id(0)`, `pid + 1` or an int32 argument
   is accepted and the joined value is int32. Section "`a = 1`, then a
   branch assigns a program index".
+- **Loads inside a stored value or `other`.** A `tl.load` written inside
+  the value of `tl.store`, or as `other`, reads its own pointer's element
+  type and is then converted: an int32 load stored to fp32 is `sitofp`, a
+  bf16 load is `extf`. An integer `other` is truncated to the element type
+  (300 beside uint8 storage is 44). `tl.arange` is rejected when its length
+  is not a power of 2 or its end is not above its start. Section "a load
+  inside a stored value or `other`".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

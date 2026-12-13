@@ -388,15 +388,15 @@ def argSortOpsSmoke (xReg idxReg outReg : RegionName) (N : Nat) : ComputeKernel 
 form `tl.split(x, 0|1)` because the Lean DSL does not have tuple
 destructuring syntax. -/
 def shapeViewOpsSmoke (xReg outReg : RegionName) : ComputeKernel := triton {
-  offs   := tl.arange(0, 6)
+  offs   := tl.arange(0, 8)
   x      := tl.load($(xReg) + offs)
-  matrix := tl.reshape(x, [3, 2])
+  matrix := tl.reshape(x, [4, 2])
   left   := tl.split(matrix, 0)
   right  := tl.split(matrix, 1)
   joined := tl.join(left, right)
   perm   := tl.permute(joined, [1, 0])
   flip   := tl.flip(perm, dim = 1)
-  y      := tl.reshape(flip, [6])
+  y      := tl.reshape(flip, [8])
   tl.store($(outReg) + offs, y)
 }
 

@@ -1024,6 +1024,42 @@ def wrapIntegerFill (dt : TSyntax `tritonDType) (v : TSyntax `tritonExpr) :
       if result < 0 then `(tritonExpr| -$magnitude:num) else `(tritonExpr| $magnitude:num)
   | none => return v
 
+/-- Triton truncates an integer `other` to the element type of the pointer:
+beside uint8 storage, 300 is 44 and -1 is 255. -/
+def wrapUnsignedOther (env : Env) (regionWidth : String → Option Nat)
+    (stmt : TSyntax `tritonStmt) : MacroM (TSyntax `tritonStmt) := do
+  let wrap (p : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg) :
+      MacroM (Option (TSyntaxArray `tritonMemKwarg)) := do
+    let some width := unsignedPointerWidth? env regionWidth p | return none
+    let mut result : TSyntaxArray `tritonMemKwarg := #[]
+    let mut changed := Bool.false
+    for kw in kwargs do
+      let next : TSyntax `tritonMemKwarg ← match kw with
+        | `(tritonMemKwarg| $name:ident = $value:tritonExpr) =>
+            if name.getId.eraseMacroScopes.toString != "other" then pure kw
+            else match pythonIntegerLiteralValue? value with
+              | some literal =>
+                  let low := (literal % (2 ^ width : Int)).natAbs
+                  if (low : Int) == literal then pure kw
+                  else do
+                    changed := Bool.true
+                    let wrapped := Syntax.mkNumLit (toString low)
+                    `(tritonMemKwarg| $name:ident = $wrapped:num)
+              | none => pure kw
+        | _ => pure kw
+      result := result.push next
+    return if changed then some result else none
+  let raw ← stmt.raw.replaceM fun node => do
+    match (⟨node⟩ : TSyntax `tritonExpr) with
+    | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+        let some kwargs ← wrap p kwargs | return none
+        return some (← `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*))).raw
+    | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+        let some kwargs ← wrap p kwargs | return none
+        return some (← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))).raw
+    | _ => return none
+  return ⟨raw⟩
+
 /-- An unsigned result reduced modulo 2^width, as Triton's instruction of
 that width leaves it. -/
 def wrapUnsigned (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do
