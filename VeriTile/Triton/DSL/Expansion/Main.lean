@@ -903,7 +903,10 @@ partial def expandIteFromCond (env : Env) (c' : EOut)
   let (_, target) ← broadcastTerm a'.shape b'.shape "conditional expression branches"
   let aTerm ← coerceShape a'.term a'.shape target "conditional expression then-branch"
   let bTerm ← coerceShape b'.term b'.shape target "conditional expression else-branch"
-  pure ⟨← `(Op.ite $c'.term $aTerm $bTerm), a'.dtype, target, none, none⟩
+  -- The branches are computed at their own precision, as in `tl.where`.
+  let algTerm ← `(Op.ite $c'.term $aTerm $bTerm)
+  let (computeTerm, precision) ← floatingComputeArith? "conditional expression" algTerm a' b'
+  pure ⟨algTerm, a'.dtype, target, computeTerm, precision⟩
 
 partial def expandBoolCondition (env : Env) (cond : TSyntax `tritonExpr) :
     MacroM EOut := do
@@ -4987,6 +4990,12 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 | none => pure env
             | _ => pure env
           let st ← unsignedAssignment env st (Inference.regionUnsignedWidth? regionDTypes)
+          -- Triton 3.7.1 rejects `return` inside a `for` or `while` loop.
+          let loopHead := st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
+            ["for", "tl.for", "while", "tl.while"].contains st.raw[0].getAtomVal.trimAscii.toString
+          if loopHead && (st.raw.find? (fun node =>
+              node.isAtom && node.getAtomVal.trimAscii.toString == "return")).isSome then
+            Macro.throwErrorAt st "`return` inside a `for` or `while` loop: Triton rejects this"
           let st ← signedAssignment env st
           let st ← wrapUnsignedOther env (Inference.regionUnsignedWidth? regionDTypes) st
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←

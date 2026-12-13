@@ -979,6 +979,16 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   fp32 x fp32, inner dimension 8: rejected: Input shapes should have M >= 1, N >= 1 and K >= 16
   int8 x int8, inner dimension 16: rejected: Input shapes should have M >= 1, N >= 1 and K >= 32
 
+== Python-level forms: integer extremum with a literal, conditional expression, `return` (source IR)
+  tl.minimum(i, 3): accepted: minsi i32
+  min(i, 3): accepted: minsi i32
+  tl.maximum(i, 0.5): accepted: sitofp i32 to f32 | maxnumf f32
+  x if i > 0 else x * 2: accepted: mulf 4xf32
+  x if i > 0 else o: rejected: AssertionError("Ternary expression with dynamic condition has inconsistent types <['4'], f
+  0 < i < 5: rejected: simultaneous multiple comparison is not supported
+  return inside a for loop: rejected: Cannot have `return` statements inside `while` or `for` statements in triton.
+  return under if: accepted: 
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

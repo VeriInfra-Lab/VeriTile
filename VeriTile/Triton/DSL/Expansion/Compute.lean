@@ -972,6 +972,11 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   if a'.dtype == .bool && b'.dtype == .bool then
     let maximum := match cmp with | `(Op.gt) => Bool.true | _ => Bool.false
     return ← expandExpr env (← if maximum then `(tritonExpr| ($a) | ($b)) else `(tritonExpr| ($a) & ($b)))
+  -- A Python integer beside a signed integer tensor is an integer of that
+  -- type, and the extremum is an integer one (`minsi`, `maxsi`).
+  let signed (d : DInfo) : Bool := d == .int || d == .int8 || d == .int32
+  let b' ← if signed a'.dtype then literalInIntegerContext a'.dtype b b' else pure b'
+  let a' ← if signed b'.dtype then literalInIntegerContext b'.dtype a a' else pure a'
   if pythonFloatLiteral b && (← integerBesideFP32 a a' b b') then
     return ← expandMinMax expandExpr env ctx cmp (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
   if pythonFloatLiteral a && (← integerBesideFP32 b b' a a') then
