@@ -768,6 +768,14 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   int vs float lit in both: rejected: AssertionError('Mismatched type for a between then block (int32) and else block (fp32)')
   int lit vs float tensor in both: rejected: AssertionError('Mismatched type for a between then block (int32) and else block (fp32)')
 
+== tl.static_range is unrolled: types may change and names stay defined
+  int tensor times float: accepted: sitofp mulf mulf mulf
+  first assigned in body, read after: accepted: addf addf addf
+  index read after: accepted: addf
+  zero iterations, read after: rejected: NameError('a is not defined')
+  shape change: accepted: addf addf addf
+  float to int: accepted: fptosi sitofp
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

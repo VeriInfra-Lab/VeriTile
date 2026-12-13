@@ -1038,7 +1038,7 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
       match entry.find? (fun e => e.1 == name) with
       | some (_, entryDType, entryShape, _) =>
           unless dtype == entryDType && shape.eq entryShape do
-            Macro.throwError ("loop: `" ++ name ++ "` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is not modeled. Give it one type before the loop")
+            Macro.throwError ("loop: `" ++ name ++ "` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop")
       | none => pure ()
 
 partial def staticBoolCond? (env : Env) (cond : TSyntax `tritonExpr) : Bool :=
@@ -4696,6 +4696,43 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
   | st :: rest => do
       if Inference.isRegionDirective st || st.raw.getKind == ``tritonCallSignature then
         return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts rest
+      -- Triton unrolls `tl.static_range`: each iteration is the body with the
+      -- index bound to a Python integer, so a variable may change type from
+      -- one iteration to the next and is still defined after the loop. The
+      -- DSL keeps the loop as a loop over typed registers when that is
+      -- possible, and otherwise expands the iterations one after another.
+      if let `(tritonStmt| for $i:ident in tl.static_range($n:num) { $body:tritonStmt* }) := st then
+        if n.getNat ≤ 64 then
+          let loop ← `(tritonStmt| tl.static_range $i:ident in $n:num { $body:tritonStmt* })
+          let mut unrolled : Array (TSyntax `tritonStmt) := #[]
+          for k in [0:n.getNat] do
+            let index := Syntax.mkNumLit (toString k)
+            unrolled := (unrolled.push (← `(tritonStmt| $i:ident = $index:num))) ++ body
+          -- A name the body assigns for the first time, and the index, are
+          -- read after the loop only in the unrolled form.
+          let rec assignedIn (raw : Syntax) : List String :=
+            let here :=
+              if raw.getNumArgs ≥ 2 && raw[0].isIdent && raw[1].isAtom &&
+                  ["=", ":=", "+=", "-=", "*=", "/="].contains raw[1].getAtomVal.trimAscii.toString then
+                [raw[0].getId.toString]
+              else []
+            raw.getArgs.foldl (fun acc child => acc ++ assignedIn child) here
+          let firstAssigned := i.getId.toString ::
+            ((body.toList.flatMap fun st => assignedIn st.raw).filter fun name =>
+              !env.any fun entry => entry.1 == name)
+          let readAfter := rest.any fun st =>
+            (st.raw.find? fun node => node.isIdent && firstAssigned.contains node.getId.toString).isSome
+          if readAfter then
+            return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+              (unrolled.toList ++ rest)
+          try
+            return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+              (loop :: rest)
+          catch asLoop =>
+            try
+              return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                (unrolled.toList ++ rest)
+            catch _ => throw asLoop
       if let `(tritonStmt| tl.param $name:ident : $dt:tritonDType (carrier=$carrier:tritonDType)) := st then
         let key := name.getId.toString
         if env.any (fun binding => binding.1 == key) then

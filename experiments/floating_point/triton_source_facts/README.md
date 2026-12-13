@@ -92,6 +92,11 @@ conformance claim.
   assigning a float (tensor or literal) is rejected. `acc = 0` followed by
   `acc += x` on fp32 is rejected in a `range` loop and accepted in a
   `tl.static_range` loop. Section "a variable assigned a literal".
+- **`tl.static_range` is unrolled.** No `scf.for` is emitted. A variable may
+  change dtype or shape from one iteration to the next, a variable first
+  assigned in the body and the index are defined after the loop, and with
+  zero iterations a variable first assigned in the body is undefined.
+  Section "tl.static_range is unrolled".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give
