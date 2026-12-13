@@ -776,6 +776,24 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   shape change: accepted: addf addf addf
   float to int: accepted: fptosi sitofp
 
+== Bool (i1) operands: the instructions after the two comparisons (source IR)
+  c + d: extui i1 | extui i1 | andi i1 | addi i1 | uitofp i1
+  c - d: extui i1 | extui i1 | andi i1 | subi i1 | uitofp i1
+  c * d: extui i1 | extui i1 | andi i1 | muli i1 | uitofp i1
+  -c: extui i1 | extui i1 | andi i1 | subi i1 | uitofp i1
+  c < d: cmpi ult i1 | uitofp i1
+  c == d: cmpi eq i1 | uitofp i1
+  c + 1: extui i1 | andi i1 | addi i32 | sitofp i32
+  c + 1.5: uitofp i1 | addf f32
+  c * i: extui i1 | andi i1 | muli i32 | sitofp i32
+  c * x: uitofp i1 | mulf f32
+  c * 2.0: uitofp i1 | mulf f32
+  c / d: uitofp i1 | uitofp i1 | divf f32
+  i.to(tl.int1): cmpi ne i32 | uitofp i1
+  x.to(tl.int1): cmpf une f32 | uitofp i1
+  c.to(tl.float32): uitofp i1
+  c.to(tl.int32): extui i1 | sitofp i32
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

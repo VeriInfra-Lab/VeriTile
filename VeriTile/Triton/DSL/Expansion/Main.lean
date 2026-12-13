@@ -86,7 +86,7 @@ open Lean.Elab
 open Lean.Elab.Term
 open Lean.Meta
 
-set_option maxHeartbeats 400000
+set_option maxHeartbeats 800000
 
 namespace VeriTile.Triton.DSL
 
@@ -1306,11 +1306,25 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       match dottedToBaseName? i with
       | some name =>
           let e' ← expandIdentRefByName env name
-          if let some cast ← machineIntegerCast? dt e' then return cast
           let dst ← expandDType dt
+          -- A Bool converts to a floating type as 1 or 0, which are exact in
+          -- every floating type, so a narrow destination is reached through
+          -- fp32.
+          if e'.dtype == .bool then
+            let source := mkIdent (Name.mkSimple name)
+            if dst == .fp16 || dst == .bf16 || dst == .f8e4 || dst == .f8e5 then
+              return ← expandExpr env
+                (← `(tritonExpr| ($source:ident).to(tl.int32).to(tl.float32).to($dt:tritonDType)))
+            if dst == .fp32 || dst == .real then
+              return ← expandExpr env (← `(tritonExpr| ($source:ident).to(tl.int32).to($dt:tritonDType)))
+          if let some cast ← machineIntegerCast? dt e' then return cast
           match dst with
           | .bool =>
-              Macro.throwError "tl.cast: Bool casts are only supported directly on tl.load"
+              -- Triton converts to Bool by comparing with zero.
+              if e'.dtype == .bool then pure e'
+              else
+                let source := mkIdent (Name.mkSimple name)
+                expandExpr env (← `(tritonExpr| $source:ident != 0))
           | .nat =>
               match e'.dtype with
               | .real | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 | .floatVar _ =>
@@ -1401,9 +1415,19 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           match ← expandBoolLoadCast e with
           | some out => pure out
           | none =>
-              Macro.throwError "tl.cast: Bool casts are only supported directly on tl.load"
+              -- Triton converts to Bool by comparing with zero.
+              let e' ← expandExpr env e
+              if e'.dtype == .bool then pure e'
+              else expandExpr env (← `(tritonExpr| ($e) != 0))
       | _ =>
           let e' ← expandExpr env e
+          -- A Bool converts to a floating type as 1 or 0.
+          if e'.dtype == .bool then
+            if dst == .fp16 || dst == .bf16 || dst == .f8e4 || dst == .f8e5 then
+              return ← expandExpr env
+                (← `(tritonExpr| ($e).to(tl.int32).to(tl.float32).to($dt:tritonDType)))
+            if dst == .fp32 || dst == .real then
+              return ← expandExpr env (← `(tritonExpr| ($e).to(tl.int32).to($dt:tritonDType)))
           if let some cast ← machineIntegerCast? dt e' then return cast
           match e'.dtype, dst with
           | .real, .nat | .fp32, .nat | .fp16, .nat | .bf16, .nat
@@ -2198,6 +2222,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) => do
       expandBoolOrNatBitwise expandExpr env "`|`" (← `(Op.boolOr)) (← `(Op.bitOr)) a b
   | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => do
+      if (← expandExpr env a).dtype == .bool && (← expandExpr env b).dtype == .bool then
+        return ← expandExpr env (← `(tritonExpr| (($a) & ~($b)) | (~($a) & ($b))))
       expandNatBitwise expandExpr env "`^`" (← `(Op.bitXor)) a b
   | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) => do
       let left ← expandExpr env a
@@ -2277,6 +2303,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
                 let fp ← `(Op.negFloat $dtype $child)
                 pure ⟨term, a'.dtype, a'.shape, some (← `(ComputeExpr.alg $fp)), none⟩
               else pure ⟨term, a'.dtype, a'.shape, none, none⟩
+      -- Triton negates a Bool in one bit: `0 - c` modulo 2 is `c`.
+      | .bool => pure a'
       | _ => Macro.throwError "unary -: dtype mismatch"
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => do
       match ← expandStaticPtrExpr env stx with

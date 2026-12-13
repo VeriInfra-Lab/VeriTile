@@ -540,6 +540,17 @@ Supported stores:
   same integer, but it is not rounded to fp32 before a later float
   operation. And the DSL rejects `a = 1` followed by a branch that assigns
   an int32 tensor, which Triton accepts.
+- **Bool values in arithmetic follow Triton 3.7.1.** Two Bool values are
+  added and subtracted in one bit, which is exclusive or; their product is
+  conjunction and the negation of a Bool is itself. A Bool beside an integer
+  or a float is converted to it, 1 for true and 0 for false, and the
+  operation is the ordinary one. In particular `mask * x` is a product: a
+  false mask times an infinity or a NaN is NaN, and times a negative number
+  is -0. `x.to(tl.int1)` is `x != 0`, and a Bool converts to any integer or
+  floating type as 0 or 1. Comparisons between Bool values compare 0 and 1.
+  A Bool beside an unsigned value, Bool floor division, `tl.max` of Bool
+  values and the Python constants `True` and `False` in arithmetic are
+  rejected.
 - **`tl.static_range` is unrolled in Triton.** The DSL keeps a
   `tl.static_range` loop as a loop over typed registers when every variable
   keeps its type and nothing first assigned in the body, nor the index, is
