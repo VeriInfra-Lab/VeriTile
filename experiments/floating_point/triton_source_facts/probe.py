@@ -508,6 +508,44 @@ def fp8_constant(A, O, CASE: tl.constexpr):
 
 
 @triton.jit
+def integer_literals(U, L, O, CASE: tl.constexpr):
+    pid = tl.program_id(0)
+    if CASE == "pid + -1":
+        r = pid + -1
+    elif CASE == "pid * -1":
+        r = pid * -1
+    elif CASE == "tl.maximum(pid, -1)":
+        r = tl.maximum(pid, -1)
+    elif CASE == "pid > -1":
+        r = pid > -1
+    elif CASE == "tl.where(pid > 2, pid, -1)":
+        r = tl.where(pid > 2, pid, -1)
+    elif CASE == "(pid > 1) * 0.1":
+        r = (pid > 1) * 0.1
+    elif CASE == "(pid > 1) * 2":
+        r = (pid > 1) * 2
+    elif CASE == "tl.load(U) + 1":
+        r = tl.load(U) + 1
+    elif CASE == "tl.load(U) + -1":
+        r = tl.load(U) + -1
+    elif CASE == "tl.load(U) > -1":
+        r = tl.load(U) > -1
+    elif CASE == "tl.maximum(tl.load(U), -1)":
+        r = tl.maximum(tl.load(U), -1)
+    elif CASE == "tl.where(pid > 0, tl.load(U), -1)":
+        r = tl.where(pid > 0, tl.load(U), -1)
+    elif CASE == "tl.load(L) + 1":
+        r = tl.load(L) + 1
+    elif CASE == "tl.load(L).to(tl.float32)":
+        r = tl.load(L).to(tl.float32)
+    elif CASE == "tl.load(U) - tl.load(U + 1)":
+        r = tl.load(U) - tl.load(U + 1)
+    else:
+        r = pid
+    tl.static_print(CASE, "->", r.dtype)
+    tl.store(O, r.to(tl.float32))
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -927,6 +965,15 @@ def main():
                                   signature={"A": f"*{dtype}", "O": "*fp32", "CASE": "constexpr"}), target=target)
             except Exception as error:
                 print(f"{case}: fails ({str(error).strip().splitlines()[-1][:60]})")
+
+    print("\n== negative literals, Bool products and inline loads: result type")
+    for case in ("pid + -1","pid * -1","tl.maximum(pid, -1)","pid > -1","tl.where(pid > 2, pid, -1)","(pid > 1) * 0.1","(pid > 1) * 2","tl.load(U) + 1","tl.load(U) + -1","tl.load(U) > -1","tl.maximum(tl.load(U), -1)","tl.where(pid > 0, tl.load(U), -1)","tl.load(L) + 1","tl.load(L).to(tl.float32)","tl.load(U) - tl.load(U + 1)"):
+        try:
+            compile(ASTSource(fn=integer_literals, constexprs={"CASE": case},
+                              signature={"U": "*u32", "L": "*i64", "O": "*fp32", "CASE": "constexpr"}),
+                    target=target)
+        except Exception as error:
+            print(f"{case}: fails ({str(error).strip().splitlines()[-1][:90]})")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

@@ -38,6 +38,14 @@ conformance claim.
 
 ## Mixed operand types and stores
 
+- **Negative literals, Bool products, inline loads.** A negative Python
+  integer beside an int32 value keeps int32 (`pid + -1`, `pid > -1`,
+  `tl.maximum(pid, -1)`, `tl.where(c, pid, -1)`); beside a uint32 tensor
+  Triton rejects it in arithmetic and `tl.where`, and treats it as uint32 in a
+  comparison and `tl.maximum`. A Bool tensor times a Python float is fp32, and
+  times an integer literal int32. A load used inline has its pointer's
+  element type, and `tl.load(L).to(tl.float32)` on int64 storage is a signed
+  conversion. Section "negative literals, Bool products and inline loads".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give
