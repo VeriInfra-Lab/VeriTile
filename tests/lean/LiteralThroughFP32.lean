@@ -43,4 +43,28 @@ example (X Y : RegionName) :
     (literals X Y).surfaceBody[5]? = some (.assign .bf16 [] "v" (.alg
       (.mul .bf16 .nil (.ref .bf16 [] "x") (.constFloat .bf16 (-1.00390625))))) := rfl
 
+/-! The same route in the other places where a Python float becomes a narrow
+value ("Python float converted to bf16 in other positions" in the report). -/
+
+def positions (Y : RegionName) : ComputeKernel := triton {
+  tl.region Y = tl.bfloat16
+  off = tl.arange(0, 4)
+  m = off < 2
+  a = tl.load(Y + off, mask=m, other=1.00390626)
+  b = tl.cast(1.00390626, tl.bfloat16)
+  c = tl.load(Y + off, mask=m, other=0.3)
+  tl.store(Y, 1.00390626)
+}
+
+/-- The fill value of the masked load is the fp32 value. -/
+example (Y : RegionName) :
+    (positions Y).surfaceBody[2]? = some (.assign .bf16 [4] "a" (.alg
+      (.load .bf16 (.region (Region.cast Y) (.ref .nat [4] "off"))
+        (.maskOther (.ref .bool [4] "m")
+          (.broadcast (.castFloat .real .bf16 (.const 1.00390625)) [4]))))) := rfl
+
+example (Y : RegionName) :
+    (positions Y).surfaceBody[3]? = some (.assign .bf16 [] "b" (.alg
+      (.castFloat .real .bf16 (.const 1.00390625)))) := rfl
+
 end VeriTile.Tests.LiteralThroughFP32

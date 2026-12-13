@@ -93,72 +93,6 @@ partial def normalizePrecisionScopes (precision : Option DInfo) (raw : Syntax) :
           return .node info kind (← args.mapM (normalizePrecisionScopes precision))
       | other => return other
 
-/-- An explicit cast has a destination compute context and preserves the
-source expression's independent context. Narrow destinations use fp32 profile;
-the destination FloatDType still determines their rounding format. -/
-partial def explicitFloatCast (dst : DInfo) (e : EOut) (unsigned32 : Bool := Bool.false) :
-    MacroM EOut := do
-  -- A uint32 value is exact in fp64 too.
-  if unsigned32 && e.dtype == .nat && (dst == .bf16 || dst == .fp16) then
-    return ← explicitFloatCast dst (← explicitFloatCast .real e)
-  -- Triton rounds an integer to a narrow type once (`cvt.rn.bf16.s32`). An
-  -- int32 or int8 is exact in fp64, so one rounding from fp64 is that value.
-  if (e.dtype == .int32 || e.dtype == .int8) && (dst == .bf16 || dst == .fp16) then
-    return ← explicitFloatCast dst (← explicitFloatCast .real e)
-  if [.nat, .int, .int8, .int32].contains e.dtype then
-    unless dst == .fp32 || dst == .real do
-      Macro.throwError "integer-to-float cast requires an explicit FP32 or FP64 destination"
-    if let some compute := e.computeTerm then
-      unless (match compute with | `(ComputeExpr.alg $_) => Bool.true | _ => Bool.false) do
-        Macro.throwError "materialize a compute-only integer before converting it to float"
-    let alg ← if e.dtype == .nat then `(Op.natToReal $e.term)
-      else `(Op.intToReal $e.term)
-    let compute ← if dst == .fp32 then
-        `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp32 $alg))
-      else `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp64 $alg))
-    return ⟨alg, .real, e.shape, some compute, some dst⟩
-  let srcProof ← e.dtype.floatProof
-  let dstAlg := if dst == .fp32 then DInfo.real else dst
-  let dstProof ← dstAlg.floatProof
-  let alg ← `(Op.castFloat $srcProof $dstProof $e.term)
-  let child ← e.scopedFloatingTerm
-  let fp ← `(Op.castFloat $srcProof $dstProof $child)
-  match dst with
-  | .real => return ⟨alg, .real, e.shape,
-      some (← `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp64 $fp))), some .real⟩
-  | .fp32 => return ⟨alg, .real, e.shape,
-      some (← `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp32 $fp))), some .fp32⟩
-  | _ =>
-      -- Narrow outputs are algorithm-channel values, so there is no outer
-      -- fp32 context in which the child's arithmetic scope can be erased.
-      let ct ← if fp.raw == alg.raw then pure none
-        else pure (some (← `(ComputeExpr.alg $fp)))
-      return ⟨alg, dst, e.shape, ct, none⟩
-
-/-- Forget storage width when entering the mathematical integer arithmetic
-channel. In particular, its results cannot later impersonate byte loads. -/
-def EOut.forgetStorageWidth (e : EOut) : EOut :=
-  if e.dtype == .int8 || e.dtype == .int32 then { e with dtype := .int } else e
-
-/-- Preserve a copy of an already-int32 operand through its identity cast.
-Other integer casts do not acquire a native width from the mathematical Int
-carrier; their narrowing behavior requires a separate semantic operation. -/
-def EOut.integerIdentityCast (e : EOut) (dt : TSyntax `tritonDType) : EOut :=
-  match dt with
-  | `(tritonDType| tl.int32) => if e.dtype == .int32 then e else e.forgetStorageWidth
-  | _ => e.forgetStorageWidth
-
-/-- A supplied runtime FP32 scalar remains a strong FP32 source operand even
-when its call value is represented by an external Real carrier. The marker is
-still checked in the resulting computation context; it is not a weak Python
-constexpr float and does not itself insert a numerical cast. -/
-def suppliedFP32Literal? (e : TSyntax `tritonExpr) : MacroM (Option EOut) := do
-  match e with
-  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.fp32 $value:term : ℝ))) =>
-      return some ⟨← `(Op.const (VeriTile.Triton.DSL.CallValue.fp32 $value)),
-        .real, SInfo.scalar, none, some .fp32⟩
-  | _ => return none
-
 /-! ### How Triton materialises a Python float
 
 A Python float literal is a double. Triton passes it to the builder as a C
@@ -286,6 +220,83 @@ partial def narrowLiteralSyntax (dtype : DInfo) (v : TSyntax `tritonExpr) :
       let some literal := narrowStandIn? dtype n d | return v
       `(tritonExpr| $literal:scientific)
   | _ => return v
+
+/-- A literal about to be converted to a narrow floating type, with its value
+replaced where Triton's route through fp32 changes the result. -/
+def narrowLiteralOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
+  unless dst == .bf16 || dst == .fp16 do return e
+  match e.term with
+  | `(Op.const $value) =>
+      let value ← narrowLiteralValue dst value
+      return { e with term := ← `(Op.const $value) }
+  | _ => return e
+
+/-- An explicit cast has a destination compute context and preserves the
+source expression's independent context. Narrow destinations use fp32 profile;
+the destination FloatDType still determines their rounding format. -/
+partial def explicitFloatCast (dst : DInfo) (e : EOut) (unsigned32 : Bool := Bool.false) :
+    MacroM EOut := do
+  let e ← narrowLiteralOperand dst e
+  -- A uint32 value is exact in fp64 too.
+  if unsigned32 && e.dtype == .nat && (dst == .bf16 || dst == .fp16) then
+    return ← explicitFloatCast dst (← explicitFloatCast .real e)
+  -- Triton rounds an integer to a narrow type once (`cvt.rn.bf16.s32`). An
+  -- int32 or int8 is exact in fp64, so one rounding from fp64 is that value.
+  if (e.dtype == .int32 || e.dtype == .int8) && (dst == .bf16 || dst == .fp16) then
+    return ← explicitFloatCast dst (← explicitFloatCast .real e)
+  if [.nat, .int, .int8, .int32].contains e.dtype then
+    unless dst == .fp32 || dst == .real do
+      Macro.throwError "integer-to-float cast requires an explicit FP32 or FP64 destination"
+    if let some compute := e.computeTerm then
+      unless (match compute with | `(ComputeExpr.alg $_) => Bool.true | _ => Bool.false) do
+        Macro.throwError "materialize a compute-only integer before converting it to float"
+    let alg ← if e.dtype == .nat then `(Op.natToReal $e.term)
+      else `(Op.intToReal $e.term)
+    let compute ← if dst == .fp32 then
+        `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp32 $alg))
+      else `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp64 $alg))
+    return ⟨alg, .real, e.shape, some compute, some dst⟩
+  let srcProof ← e.dtype.floatProof
+  let dstAlg := if dst == .fp32 then DInfo.real else dst
+  let dstProof ← dstAlg.floatProof
+  let alg ← `(Op.castFloat $srcProof $dstProof $e.term)
+  let child ← e.scopedFloatingTerm
+  let fp ← `(Op.castFloat $srcProof $dstProof $child)
+  match dst with
+  | .real => return ⟨alg, .real, e.shape,
+      some (← `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp64 $fp))), some .real⟩
+  | .fp32 => return ⟨alg, .real, e.shape,
+      some (← `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp32 $fp))), some .fp32⟩
+  | _ =>
+      -- Narrow outputs are algorithm-channel values, so there is no outer
+      -- fp32 context in which the child's arithmetic scope can be erased.
+      let ct ← if fp.raw == alg.raw then pure none
+        else pure (some (← `(ComputeExpr.alg $fp)))
+      return ⟨alg, dst, e.shape, ct, none⟩
+
+/-- Forget storage width when entering the mathematical integer arithmetic
+channel. In particular, its results cannot later impersonate byte loads. -/
+def EOut.forgetStorageWidth (e : EOut) : EOut :=
+  if e.dtype == .int8 || e.dtype == .int32 then { e with dtype := .int } else e
+
+/-- Preserve a copy of an already-int32 operand through its identity cast.
+Other integer casts do not acquire a native width from the mathematical Int
+carrier; their narrowing behavior requires a separate semantic operation. -/
+def EOut.integerIdentityCast (e : EOut) (dt : TSyntax `tritonDType) : EOut :=
+  match dt with
+  | `(tritonDType| tl.int32) => if e.dtype == .int32 then e else e.forgetStorageWidth
+  | _ => e.forgetStorageWidth
+
+/-- A supplied runtime FP32 scalar remains a strong FP32 source operand even
+when its call value is represented by an external Real carrier. The marker is
+still checked in the resulting computation context; it is not a weak Python
+constexpr float and does not itself insert a numerical cast. -/
+def suppliedFP32Literal? (e : TSyntax `tritonExpr) : MacroM (Option EOut) := do
+  match e with
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.fp32 $value:term : ℝ))) =>
+      return some ⟨← `(Op.const (VeriTile.Triton.DSL.CallValue.fp32 $value)),
+        .real, SInfo.scalar, none, some .fp32⟩
+  | _ => return none
 
 /-! ### Python arithmetic on literals
 
@@ -468,6 +479,7 @@ def rejectFloat8 (ctx : String) (d : DInfo) : MacroM Unit := do
 
 /-- Numerical widening for explicitly typed floating operands. -/
 def coerceFloatOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
+  let e ← narrowLiteralOperand dst e
   if e.dtype == dst then return e
   let srcProof ← e.dtype.floatProof
   let dstProof ← dst.floatProof
