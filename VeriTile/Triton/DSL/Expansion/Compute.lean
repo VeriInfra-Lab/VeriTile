@@ -238,9 +238,26 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     let oneBit := match op with | `(Op.add) | `(Op.sub) => Bool.true | _ => Bool.false
     if a'.dtype == .bool && b'.dtype == .bool && oneBit then
       return ← expandExpr env (← `(tritonExpr| (($a) & ~($b)) | (~($a) & ($b))))
-    if (a'.dtype == .bool && (unsignedWidth? env b).isSome) ||
-        (b'.dtype == .bool && (unsignedWidth? env a).isSome) then
-      Macro.throwError (ctx ++ ": a Bool value beside an unsigned value is not modeled; convert the Bool explicitly")
+    -- Beside a value of an unsigned type the Bool becomes that type.
+    let unsignedType (width : Nat) : MacroM (TSyntax `tritonDType) :=
+      if width == 8 then `(tritonDType| tl.uint8) else if width == 16 then `(tritonDType| tl.uint16)
+      else if width == 32 then `(tritonDType| tl.uint32) else `(tritonDType| tl.uint64)
+    if a'.dtype == .bool then
+      if let some width := unsignedWidth? env b then
+        let target ← unsignedType width
+        return ← expandExpr env (← match op with
+          | `(Op.add) => `(tritonExpr| ($a).to($target:tritonDType) + $b)
+          | `(Op.sub) => `(tritonExpr| ($a).to($target:tritonDType) - $b)
+          | `(Op.mul) => `(tritonExpr| ($a).to($target:tritonDType) * $b)
+          | _ => Macro.throwError (ctx ++ ": a Bool value beside an unsigned value in a division is not modeled; convert the Bool explicitly"))
+    if b'.dtype == .bool then
+      if let some width := unsignedWidth? env a then
+        let target ← unsignedType width
+        return ← expandExpr env (← match op with
+          | `(Op.add) => `(tritonExpr| $a + ($b).to($target:tritonDType))
+          | `(Op.sub) => `(tritonExpr| $a - ($b).to($target:tritonDType))
+          | `(Op.mul) => `(tritonExpr| $a * ($b).to($target:tritonDType))
+          | _ => Macro.throwError (ctx ++ ": a Bool value beside an unsigned value in a division is not modeled; convert the Bool explicitly"))
     -- Beside a Python float the Bool becomes fp32 and the arithmetic is fp32.
     let rec pythonFloat : TSyntax `tritonExpr → Bool
       | `(tritonExpr| ($inner:tritonExpr)) => pythonFloat inner
@@ -950,6 +967,11 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- On two Bool values the maximum is disjunction and the minimum is
+  -- conjunction: Triton compares them as one-bit unsigned integers.
+  if a'.dtype == .bool && b'.dtype == .bool then
+    let maximum := match cmp with | `(Op.gt) => Bool.true | _ => Bool.false
+    return ← expandExpr env (← if maximum then `(tritonExpr| ($a) | ($b)) else `(tritonExpr| ($a) & ($b)))
   if pythonFloatLiteral b && (← integerBesideFP32 a a' b b') then
     return ← expandMinMax expandExpr env ctx cmp (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
   if pythonFloatLiteral a && (← integerBesideFP32 b b' a a') then
@@ -1356,6 +1378,9 @@ partial def expandReduceMax (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
+  -- Triton widens a Bool tensor to int32 before the reduction.
+  if e'.dtype == .bool then
+    return ← expandReduceMax expandExpr env (← `(tritonExpr| ($e).to(tl.int32))) kwargs
   let mut eTerm := e'.term
   let mut outDType : DInfo := .real
   let mut isNat : Bool := Bool.false
