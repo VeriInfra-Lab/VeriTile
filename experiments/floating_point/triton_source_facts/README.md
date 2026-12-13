@@ -38,6 +38,12 @@ conformance claim.
 
 ## Mixed operand types and stores
 
+- **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
+  product with the narrow tensor is an fp32 product; `tl.sum` keeps the
+  narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give
+  32-bit results, and `tl.argmax` gives int32. The DSL follows the floating
+  rules; it rejects integer `tl.max`, `tl.min` and `tl.sum`. Section
+  "reductions: result type".
 - `tl.maximum` and `tl.minimum` on one bf16 and one fp16 operand give fp32;
   `+` and `tl.where` on the same pair give fp16.
 - An integer tensor times a Python float is fp32, as is `tl.where` with an
