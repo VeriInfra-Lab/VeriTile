@@ -84,9 +84,9 @@ rejects `i // u` and `i % u`.
   conversion.
 - A load used inline in an expression is not typed and is rejected in
   integer arithmetic; assign it to a variable first.
-- Premises that remain: a shift count is less than 32, and signed integer
-  arithmetic does not leave its type's range. The DSL computes signed values
-  on mathematical integers.
+- A shift count of a uint32 value outside `[0, 32)` has no value.
+- Premise that remains: signed integer arithmetic does not leave its type's
+  range. The DSL computes signed values on mathematical integers.
 
 Evidence: `experiments/floating_point/triton_source_facts/report.txt`,
 "int32 beside uint32" and "uint32 arithmetic".
@@ -377,9 +377,13 @@ Supported stores:
   are rejected, as in Triton.
 - On int32 values, `<<` and `>>` take a literal, natural or signed count (the
   left shift is reduced to the signed 32-bit range, the right shift is
-  arithmetic) and `~x` is `-x - 1`. Triton's result is undefined for a count
-  that is negative or at least 32; a theorem about such a kernel holds only
-  for counts in range. `~u` on a variable read from `tl.uint32` storage is
+  arithmetic) and `~x` is `-x - 1`. Triton's result is poison for a count
+  that is negative or at least 32, so the count is `Op.natRequire`: the shift
+  has no value outside `[0, 32)`, and a theorem about the kernel has to
+  establish the range. A literal count below 32 carries no condition. The
+  same holds for a shift of a uint32 value. A shift of an integer whose width
+  is not retained (a 64-bit value, a Python integer) carries no condition.
+  `~u` on a variable read from `tl.uint32` storage is
   `2^32 - 1 - u`.
 - An int32 value converts to bf16 or fp16 with one rounding, by `.to` or by a
   store through a narrow pointer. Integers whose width is not retained

@@ -246,6 +246,10 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .ite c a b, s => do
       let vc ← evalOp c s
       if vc.data PUnit.unit then evalOp a s else evalOp b s
+  | .natRequire (shape := shape) c a, s => do
+      let vc ← evalOp c s
+      let va ← evalOp a s
+      if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none
   | .transpose (batch := batch) a, s => do
       let va ← evalOp a s
       some (Tile.transpose batch va)
@@ -534,6 +538,14 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       let vx ← evalOp x s
       let vy ← evalOp y s
       some (Tile.bop WithBot.realPow bc vx vy)) := by
+  simp [evalOp]
+
+@[simp] theorem evalOp_natRequire {shape : TileShape}
+    (c : Op .bool shape) (a : Op .nat shape) (s : BlockState) :
+    evalOp (.natRequire c a) s = (do
+      let vc ← evalOp c s
+      let va ← evalOp a s
+      if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none) := by
   simp [evalOp]
 
 @[simp] theorem evalOp_libdevicePowi

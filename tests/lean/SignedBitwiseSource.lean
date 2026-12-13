@@ -8,6 +8,10 @@ set_option maxRecDepth 12000
 set_option maxHeartbeats 1000000
 set_option linter.unusedSimpArgs false
 
+/-- A shift count of a 32-bit operand: it exists only below 32. -/
+abbrev count32 (count : Nat) : Op .nat [] :=
+  .natRequire (.lt .nat .nil (.constNat count) (.constNat 32)) (.constNat count)
+
 /-- A packed native int32 must remain signed through the shift. -/
 def source (X : RegionName) (count : Nat) : ComputeKernel := triton {
   tl.region X = tl.int32
@@ -19,7 +23,7 @@ def source (X : RegionName) (count : Nat) : ComputeKernel := triton {
 theorem source_keeps_signed_ops (X : RegionName) (count : Nat) :
     (source X count).surfaceBody[1]? = some
       (.assign .int [] "shifted" (.alg (Op.intShiftRight .nil
-        (.ref .int [] "packed") (.constNat count)))) ∧
+        (.ref .int [] "packed") (count32 count)))) ∧
     (source X count).surfaceBody[2]? = some
       (.assign .int [] "nibble" (.alg (Op.intBitAnd 32 .nil
         (.ref .int [] "shifted") (.constInt 15)))) := by
@@ -38,10 +42,12 @@ theorem source_value {α : Type} [Inhabited α] (M : Algebra α)
       FP.Structural.evalOp M none (Op.ref .int [] n) t = t.regs .int [] n := rfl
   have hnat (t : State α) (n : Nat) :
       FP.Structural.evalOp M none (Op.constNat n) t = some (fun _ => n) := rfl
+  have hcount (t : State α) :
+      FP.Structural.evalOp M none (count32 28) t = some (fun _ => 28) := rfl
   have hint (t : State α) (n : Int) :
       FP.Structural.evalOp M none (Op.constInt n) t = some (fun _ => n) := rfl
   simp only [source, ComputeKernel.surfaceBody, FP.Structural.exec, run, step, evalExpr,
-    hload, FP.Structural.eval_intShiftRight, FP.Structural.eval_intBitAnd, href, hnat, hint,
+    hload, FP.Structural.eval_intShiftRight, FP.Structural.eval_intBitAnd, href, hcount, hnat, hint,
     Option.bind_some, pure, bind, State.setReg, ↓reduceIte]
   simp [hword]
   funext i
@@ -65,9 +71,9 @@ theorem nested_keeps_signed_ops (X Z : RegionName) (count shiftZero : Nat) :
       (.assign .real [] "value" (.alg (Op.intToReal
         (Op.sub .int .nil
           (Op.intBitAnd 32 .nil
-            (Op.intShiftRight .nil (.ref .int [] "packed") (.constNat count)) (.constInt 15))
+            (Op.intShiftRight .nil (.ref .int [] "packed") (count32 count)) (.constInt 15))
           (Op.intBitAnd 32 .nil
-            (Op.intShiftRight .nil (.ref .int [] "zero") (.constNat shiftZero)) (.constInt 15)))))) := by
+            (Op.intShiftRight .nil (.ref .int [] "zero") (count32 shiftZero)) (.constInt 15)))))) := by
   rfl
 
 #axiomsClean source_keeps_signed_ops
@@ -86,7 +92,7 @@ def namedConversion (X : RegionName) (count : Nat) : ComputeKernel := triton {
 theorem named_conversion_keeps_signed_ops (X : RegionName) (count : Nat) :
     (namedConversion X count).surfaceBody[1]? = some
       (.assign .int [] "nibble" (.alg (Op.intBitAnd 32 .nil
-        (Op.intShiftRight .nil (.ref .int [] "packed") (.constNat count)) (.constInt 15)))) ∧
+        (Op.intShiftRight .nil (.ref .int [] "packed") (count32 count)) (.constInt 15)))) ∧
     (namedConversion X count).surfaceBody[2]? = some
       (.assign .real [] "value" (.alg (Op.intToReal (.ref .int [] "nibble")))) := by
   exact ⟨rfl, rfl⟩

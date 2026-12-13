@@ -262,6 +262,13 @@ inductive Op : TileDType → TileShape → Type where
   | ite       : {dtype : TileDType} → {shape : TileShape} →
                 Op .bool [] → Op dtype shape → Op dtype shape →
                 Op dtype shape
+  /--
+  A natural value that exists only when every element of the condition holds:
+  the evaluation has no value otherwise. It states a source-domain obligation
+  inside the term, such as a shift count below the operand's bit width, whose
+  violation is undefined in Triton's generated code.
+  -/
+  | natRequire : {shape : TileShape} → Op .bool shape → Op .nat shape → Op .nat shape
   /-- Block-level floating minimum, independent of maximum and negation. -/
   | reduceMin : (axis : Fin shape.length) → (keepDims : Bool) →
                 Op .real shape →

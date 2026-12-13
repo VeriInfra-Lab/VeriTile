@@ -251,6 +251,10 @@ noncomputable def evalOpR (R : RoundingModel) :
   | .ite c a b, s => do
       let vc ← evalOpR R c s
       if vc.data PUnit.unit then evalOpR R a s else evalOpR R b s
+  | .natRequire (shape := shape) c a, s => do
+      let vc ← evalOpR R c s
+      let va ← evalOpR R a s
+      if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none
   | .transpose (batch := batch) a, s => do
       let va ← evalOpR R a s
       some (Tile.transpose batch va)
@@ -511,6 +515,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
       simp only [evalOpR, evalOp, evalOpR_triv c s, evalOpR_triv a s, evalOpR_triv b s]
   | _, _, .ite c a b, s => by
       simp only [evalOpR, evalOp, evalOpR_triv c s, evalOpR_triv a s, evalOpR_triv b s]
+  | _, _, .natRequire c a, s => by
+      simp only [evalOpR, evalOp, evalOpR_triv c s, evalOpR_triv a s]
   | _, _, .transpose a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .reshape _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .remap _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
