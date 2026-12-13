@@ -335,7 +335,9 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     let aa ← scalarLiteralAt b'.dtype a'
     let bb ← scalarLiteralAt a'.dtype b'
     pure (aa, bb)
-  unless isDivision do rejectSignedBesideUnsigned env ctx a b a' b'
+  if isDivision then rejectSignedUnsignedDivision env ctx a b a' b'
+  else if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+    return ← expandArith expandExpr env ctx op a2 b2
   let (a', b') ← coerceNatIntOperands ctx a' b'
   let (a', b') ←
     -- Select division's common type from the original operands. Generic
@@ -595,7 +597,7 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
   let b' ← expandExpr env b
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
-  rejectSignedBesideUnsigned env ctx a b a' b'
+  rejectSignedUnsignedDivision env ctx a b a' b'
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
@@ -719,9 +721,23 @@ def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count
   return { count with term := ← `(Op.natRequire $cond $count.term) }
 
 partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
-    (a b : TSyntax `tritonExpr) (unsignedWidth : Option Nat := none) : MacroM EOut := do
+    (a b : TSyntax `tritonExpr) (unsignedWidth : Option Nat := none)
+    (convertSigned : Bool := Bool.true) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- A signed operand beside a uint32 or uint64 one. Triton converts it, but
+  -- shifts a signed left operand right arithmetically: `s >> u` is the
+  -- signed shift, then the conversion.
+  if convertSigned then
+    if let some (signedFirst, width, signedDType) := signedBesideUnsigned? env a b a' b' then
+      let right := match op with | `(Op.shiftRight) => Bool.true | _ => Bool.false
+      if signedFirst && right then
+        let target ← unsignedTargetOfSigned ctx width signedDType
+        let shifted ← expandNatBitwise expandExpr env ctx op a b none (convertSigned := Bool.false)
+        let bits := Syntax.mkNumLit (toString (if target.raw.reprint.getD "" |>.contains "64" then 64 else 32))
+        return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
+      if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+        return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
   if let some width := signedStorageWidth? a'.dtype then
@@ -779,6 +795,8 @@ partial def expandBoolOrNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx 
     (boolOp natOp : TSyntax `term) (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+    return ← expandBoolOrNatBitwise expandExpr env ctx boolOp natOp a2 b2
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
   let (a', b') ← signedBitOperands a b a' b'
@@ -899,7 +917,8 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
       pure a'
   let a' ← fp32ComparisonConstant b' a'
   let b' ← fp32ComparisonConstant a' b'
-  rejectSignedBesideUnsigned env ctx a b a' b'
+  if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+    return ← expandCmp expandExpr env ctx op a2 b2
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureComputeCmpComposable ctx a'
   ensureComputeCmpComposable ctx b'
@@ -996,7 +1015,8 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     | none => match ← widened b' a a' with
       | some (y, x) => pure (x, y)
       | none => pure (← scalarLiteralAt b'.dtype a', ← scalarLiteralAt a'.dtype b')
-  rejectSignedBesideUnsigned env ctx a b aa bb
+  if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b aa bb then
+    return ← expandMinMax expandExpr env ctx cmp a2 b2
   let (a', b') ← coerceNatIntOperands ctx aa bb
   -- A bf16 operand is promoted to fp32 before the operands are unified, so
   -- bf16 beside bf16, fp16 or fp8 gives fp32.

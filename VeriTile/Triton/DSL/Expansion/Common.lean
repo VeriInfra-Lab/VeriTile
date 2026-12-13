@@ -991,19 +991,47 @@ private def integerLiteralSyntax : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $_:num) => Bool.true
   | _ => Bool.false
 
-/-- Triton converts a signed integer beside a uint32 or uint64 value to that
-unsigned type, so a negative value wraps; the mathematical-integer result
-would differ. Beside uint8 or uint16 the result is the signed type and
-nothing wraps. -/
-def rejectSignedBesideUnsigned (env : Env) (ctx : String)
-    (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM Unit := do
+/-- A signed integer operand beside an unsigned one of at least `minWidth`
+bits: whether the signed operand is the first, the unsigned width, and the
+signed operand's recorded type. A nonnegative literal is not signed here. -/
+def signedBesideUnsigned? (env : Env) (a b : TSyntax `tritonExpr) (a' b' : EOut)
+    (minWidth : Nat := 32) : Option (Bool × Nat × DInfo) :=
   let signed (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
     (e.dtype == .int || e.dtype == .int8 || e.dtype == .int32) && !integerLiteralSyntax stx
-  let wide (stx : TSyntax `tritonExpr) : Option Nat := (unsignedWidth? env stx).filter (· ≥ 32)
-  let width := if signed b b' then wide a else if signed a a' then wide b else none
-  if let some width := width then
-    let name := "uint" ++ toString width
-    Macro.throwError (ctx ++ ": a signed integer beside a " ++ name ++ " value is converted to " ++ name ++ " in Triton and wraps when negative; this conversion is not modeled")
+  let wide (stx : TSyntax `tritonExpr) : Option Nat :=
+    (unsignedWidth? env stx).filter (· ≥ minWidth)
+  (if signed b b' then (wide a).map fun width => (Bool.false, width, b'.dtype) else none) <|>
+    (if signed a a' then (wide b).map fun width => (Bool.true, width, a'.dtype) else none)
+
+/-- The unsigned type Triton 3.7.1 converts a signed operand to. Beside uint64
+every signed type becomes uint64. Beside uint32 an int8, int16 or int32
+becomes uint32, but an int64 keeps its type and the uint32 is widened, so the
+signed operand's width must be recorded; arithmetic on the integer carrier
+does not record one. -/
+def unsignedTargetOfSigned (ctx : String) (width : Nat) (signedDType : DInfo) :
+    MacroM (TSyntax `tritonDType) := do
+  if width == 64 then `(tritonDType| tl.uint64)
+  else if signedDType == .int32 || signedDType == .int8 then `(tritonDType| tl.uint32)
+  else Macro.throwError (ctx ++ ": a signed integer beside a uint32 value is converted to uint32 in Triton when it is at most 32 bits wide, and the uint32 is widened when it is int64; the signed width is not recorded here. Convert one of them explicitly")
+
+/-- Triton converts a signed integer beside a uint32 or uint64 value to that
+unsigned type, so a negative value wraps. The operands with that conversion
+written out, when it applies. Beside uint8 or uint16 the result is the signed
+type and nothing is converted. -/
+def convertSignedBesideUnsigned (env : Env) (ctx : String)
+    (a b : TSyntax `tritonExpr) (a' b' : EOut) :
+    MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
+  let some (signedFirst, width, signedDType) := signedBesideUnsigned? env a b a' b' | return none
+  let target ← unsignedTargetOfSigned ctx width signedDType
+  if signedFirst then return some (← `(tritonExpr| ($a).to($target:tritonDType)), b)
+  else return some (a, ← `(tritonExpr| ($b).to($target:tritonDType)))
+
+/-- Triton 3.7.1 rejects `/`, `//` and `%` between a signed and an unsigned
+integer of any width. -/
+def rejectSignedUnsignedDivision (env : Env) (ctx : String)
+    (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM Unit := do
+  if (signedBesideUnsigned? env a b a' b' (minWidth := 8)).isSome then
+    Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly")
 
 def coerceNatIntOperands (_ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
   let a := a.forgetStorageWidth

@@ -980,6 +980,41 @@ def while_counter(O, I, N, CASE: tl.constexpr):
 
 
 @triton.jit
+def signed_beside_unsigned(O, S, U, CASE: tl.constexpr):
+    s = tl.load(S)
+    u = tl.load(U)
+    if CASE == 's + u':
+        r = s + u
+    elif CASE == 'u - s':
+        r = u - s
+    elif CASE == 's * u':
+        r = s * u
+    elif CASE == 's // u':
+        r = s // u
+    elif CASE == 's % u':
+        r = s % u
+    elif CASE == 's / u':
+        r = s / u
+    elif CASE == 's < u':
+        r = s < u
+    elif CASE == 's == u':
+        r = s == u
+    elif CASE == 's & u':
+        r = s & u
+    elif CASE == 's >> u':
+        r = s >> u
+    elif CASE == 'u >> s':
+        r = u >> s
+    elif CASE == 's << u':
+        r = s << u
+    elif CASE == 'tl.maximum(s, u)':
+        r = tl.maximum(s, u)
+    elif CASE == 'tl.where(s > 0, s, u)':
+        r = tl.where(s > 0, s, u)
+    tl.store(O, r)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1542,6 +1577,21 @@ def main():
         loop = "scf.while" if "scf.while" in text else "scf.for"
         print(f"  {case}: {loop}; the value read after the loop is "
               + ("ub.poison" if "ub.poison" in text else "the counter"))
+
+    print("\n== a signed tensor beside an unsigned one: conversions and instructions (source IR)")
+    for signed, unsigned in (("i32", "u32"), ("i32", "u64"), ("i8", "u32"), ("i64", "u32"), ("i64", "u64"), ("i32", "u8")):
+        print(f"  {signed} beside {unsigned}")
+        for case in ('s + u', 'u - s', 's * u', 's // u', 's % u', 's / u', 's < u', 's == u', 's & u', 's >> u', 'u >> s', 's << u', 'tl.maximum(s, u)', 'tl.where(s > 0, s, u)'):
+            try:
+                text = source_ir(signed_beside_unsigned, {"CASE": case},
+                                 {"O": "*i64", "S": "*" + signed, "U": "*" + unsigned, "CASE": "constexpr"}, target)
+            except Exception as error:
+                lines = [line for line in str(error).strip().splitlines() if line.strip()]
+                print(f"    {case}: rejected: {lines[-1][:100]}")
+                continue
+            found = re.findall(r"= (?:arith|tt)\.(extsi|extui|bitcast|addi|subi|muli|andi|shrsi|shrui|shli|maxui|maxsi|select|cmpi \w+)\b[^\n]*?: ([^\n]*?) loc", text)
+            found = [f"{name} {kind.replace('tensor<', '').replace('>', '')[:14]}" for name, kind in found]
+            print(f"    {case}: " + " | ".join(found[:5]))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

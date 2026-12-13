@@ -798,6 +798,98 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   while i < n: ...; i += 1: scf.while; the value read after the loop is the counter
   for i in range(i, n): ...; i += 1: scf.for; the value read after the loop is ub.poison
 
+== a signed tensor beside an unsigned one: conversions and instructions (source IR)
+  i32 beside u32
+    s + u: bitcast i32 to i32 | extui i32 to i64 | extui i32 to i64 | addi i64 | cmpi sle i64
+    u - s: bitcast i32 to i32 | extui i32 to i64 | extui i32 to i64 | subi i64 | cmpi sle i64
+    s * u: bitcast i32 to i32 | extui i32 to i64 | extui i32 to i64 | muli i64 | cmpi sle i64
+    s // u: rejected: TypeError('Cannot use /, #, or % with triton.language.int32 and triton.language.uint32 because they 
+    s % u: rejected: TypeError('Cannot use /, #, or % with triton.language.int32 and triton.language.uint32 because they 
+    s / u: rejected: TypeError('Cannot use /, #, or % with triton.language.int32 and triton.language.uint32 because they 
+    s < u: bitcast i32 to i32 | cmpi ult i32 | extui i1 to i64
+    s == u: bitcast i32 to i32 | cmpi eq i32 | extui i1 to i64
+    s & u: bitcast i32 to i32 | andi i32 | extui i32 to i64
+    s >> u: bitcast i32 to i32 | shrsi i32 | extui i32 to i64
+    u >> s: bitcast i32 to i32 | shrui i32 | extui i32 to i64
+    s << u: bitcast i32 to i32 | shli i32 | extui i32 to i64
+    tl.maximum(s, u): bitcast i32 to i32 | maxui i32 | extui i32 to i64
+    tl.where(s > 0, s, u): cmpi sgt i32 | bitcast i32 to i32 | select i32 | extui i32 to i64
+  i32 beside u64
+    s + u: extsi i32 to i64 | addi i64 | bitcast i64 to i64
+    u - s: extsi i32 to i64 | subi i64 | bitcast i64 to i64
+    s * u: extsi i32 to i64 | muli i64 | bitcast i64 to i64
+    s // u: rejected: TypeError('Cannot use /, #, or % with triton.language.int32 and triton.language.uint64 because they 
+    s % u: rejected: TypeError('Cannot use /, #, or % with triton.language.int32 and triton.language.uint64 because they 
+    s / u: rejected: TypeError('Cannot use /, #, or % with triton.language.int32 and triton.language.uint64 because they 
+    s < u: extsi i32 to i64 | cmpi ult i64 | extui i1 to i64
+    s == u: extsi i32 to i64 | cmpi eq i64 | extui i1 to i64
+    s & u: extsi i32 to i64 | andi i64 | bitcast i64 to i64
+    s >> u: extsi i32 to i64 | shrsi i64 | bitcast i64 to i64
+    u >> s: extsi i32 to i64 | shrui i64 | bitcast i64 to i64
+    s << u: extsi i32 to i64 | shli i64 | bitcast i64 to i64
+    tl.maximum(s, u): extsi i32 to i64 | maxui i64 | bitcast i64 to i64
+    tl.where(s > 0, s, u): cmpi sgt i32 | extsi i32 to i64 | select i64 | bitcast i64 to i64
+  i8 beside u32
+    s + u: extsi i8 to i32 | extui i32 to i64 | extui i32 to i64 | addi i64 | cmpi sle i64
+    u - s: extsi i8 to i32 | extui i32 to i64 | extui i32 to i64 | subi i64 | cmpi sle i64
+    s * u: extsi i8 to i32 | extui i32 to i64 | extui i32 to i64 | muli i64 | cmpi sle i64
+    s // u: rejected: TypeError('Cannot use /, #, or % with triton.language.int8 and triton.language.uint32 because they h
+    s % u: rejected: TypeError('Cannot use /, #, or % with triton.language.int8 and triton.language.uint32 because they h
+    s / u: rejected: TypeError('Cannot use /, #, or % with triton.language.int8 and triton.language.uint32 because they h
+    s < u: extsi i8 to i32 | cmpi ult i32 | extui i1 to i64
+    s == u: extsi i8 to i32 | cmpi eq i32 | extui i1 to i64
+    s & u: extsi i8 to i32 | andi i32 | extui i32 to i64
+    s >> u: extsi i8 to i32 | shrsi i32 | extui i32 to i64
+    u >> s: extsi i8 to i32 | shrui i32 | extui i32 to i64
+    s << u: extsi i8 to i32 | shli i32 | extui i32 to i64
+    tl.maximum(s, u): extsi i8 to i32 | maxui i32 | extui i32 to i64
+    tl.where(s > 0, s, u): extsi i8 to i32 | cmpi sgt i32 | extsi i8 to i32 | select i32 | extui i32 to i64
+  i64 beside u32
+    s + u: extui i32 to i64 | addi i64
+    u - s: extui i32 to i64 | subi i64
+    s * u: extui i32 to i64 | muli i64
+    s // u: rejected: TypeError('Cannot use /, #, or % with triton.language.int64 and triton.language.uint32 because they 
+    s % u: rejected: TypeError('Cannot use /, #, or % with triton.language.int64 and triton.language.uint32 because they 
+    s / u: rejected: TypeError('Cannot use /, #, or % with triton.language.int64 and triton.language.uint32 because they 
+    s < u: extui i32 to i64 | cmpi slt i64 | extui i1 to i64
+    s == u: extui i32 to i64 | cmpi eq i64 | extui i1 to i64
+    s & u: extui i32 to i64 | andi i64
+    s >> u: extui i32 to i64 | shrsi i64
+    u >> s: extui i32 to i64 | shrui i64
+    s << u: extui i32 to i64 | shli i64
+    tl.maximum(s, u): extui i32 to i64 | maxsi i64
+    tl.where(s > 0, s, u): extsi i32 to i64 | cmpi sgt i64 | extui i32 to i64 | select i64
+  i64 beside u64
+    s + u: bitcast i64 to i64 | addi i64 | bitcast i64 to i64
+    u - s: bitcast i64 to i64 | subi i64 | bitcast i64 to i64
+    s * u: bitcast i64 to i64 | muli i64 | bitcast i64 to i64
+    s // u: rejected: TypeError('Cannot use /, #, or % with triton.language.int64 and triton.language.uint64 because they 
+    s % u: rejected: TypeError('Cannot use /, #, or % with triton.language.int64 and triton.language.uint64 because they 
+    s / u: rejected: TypeError('Cannot use /, #, or % with triton.language.int64 and triton.language.uint64 because they 
+    s < u: bitcast i64 to i64 | cmpi ult i64 | extui i1 to i64
+    s == u: bitcast i64 to i64 | cmpi eq i64 | extui i1 to i64
+    s & u: bitcast i64 to i64 | andi i64 | bitcast i64 to i64
+    s >> u: bitcast i64 to i64 | shrsi i64 | bitcast i64 to i64
+    u >> s: bitcast i64 to i64 | shrui i64 | bitcast i64 to i64
+    s << u: bitcast i64 to i64 | shli i64 | bitcast i64 to i64
+    tl.maximum(s, u): bitcast i64 to i64 | maxui i64 | bitcast i64 to i64
+    tl.where(s > 0, s, u): extsi i32 to i64 | cmpi sgt i64 | bitcast i64 to i64 | select i64 | bitcast i64 to i64
+  i32 beside u8
+    s + u: extui i8 to i32 | extsi i32 to i64 | extsi i32 to i64 | addi i64 | cmpi sle i64
+    u - s: extui i8 to i32 | extsi i32 to i64 | extsi i32 to i64 | subi i64 | cmpi sle i64
+    s * u: extui i8 to i32 | extsi i32 to i64 | extsi i32 to i64 | muli i64 | cmpi sle i64
+    s // u: rejected: TypeError('Cannot use /, #, or % with triton.language.int32 and triton.language.uint8 because they h
+    s % u: rejected: TypeError('Cannot use /, #, or % with triton.language.int32 and triton.language.uint8 because they h
+    s / u: rejected: TypeError('Cannot use /, #, or % with triton.language.int32 and triton.language.uint8 because they h
+    s < u: extui i8 to i32 | cmpi slt i32 | extui i1 to i64
+    s == u: extui i8 to i32 | cmpi eq i32 | extui i1 to i64
+    s & u: extui i8 to i32 | andi i32 | extsi i32 to i64
+    s >> u: extui i8 to i32 | shrsi i32 | extsi i32 to i64
+    u >> s: extui i8 to i32 | shrui i32 | extsi i32 to i64
+    s << u: extui i8 to i32 | shli i32 | extsi i32 to i64
+    tl.maximum(s, u): extui i8 to i32 | maxsi i32 | extsi i32 to i64
+    tl.where(s > 0, s, u): cmpi sgt i32 | extui i8 to i32 | select i32 | extsi i32 to i64
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

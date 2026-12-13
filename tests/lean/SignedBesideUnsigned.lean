@@ -1,47 +1,11 @@
 import VeriTile.Triton.DSL
 
-/-! A signed integer beside a value read from `tl.uint32` storage. Triton 3.7.1
-converts the signed operand to uint32 (and rejects `//` and `%`); see "int32
-beside uint32" in `experiments/floating_point/triton_source_facts/report.txt`.
-The conversion is not modeled, so the DSL rejects the mix. -/
+/-! Values read from `tl.uint32` storage: the record belongs to one binding,
+and the complement, the negation and a narrowing store follow the unsigned
+type. A signed integer beside such a value is converted, as Triton 3.7.1
+does; `tests/lean/SignedUnsignedConversion.lean` states that. -/
 namespace VeriTile.Tests.SignedBesideUnsigned
 open VeriTile.Triton
-
-/-- error: arithmetic: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
-#guard_msgs in
-def add (I U : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, U = tl.uint32
-  i = tl.load(I)
-  u = tl.load(U)
-  r = i + u
-}
-
-/-- error: runtime integer division: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
-#guard_msgs in
-def floorDivide (I U : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, U = tl.uint32
-  i = tl.load(I)
-  u = tl.load(U)
-  r = i // u
-}
-
-/-- error: tl.maximum: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
-#guard_msgs in
-def maximum (I U : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, U = tl.uint32
-  i = tl.load(I)
-  u = tl.load(U)
-  r = tl.maximum(i, u)
-}
-
-/-- error: comparison: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
-#guard_msgs in
-def compare (I U : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, U = tl.uint32
-  i = tl.load(I)
-  u = tl.load(U)
-  r = i < u
-}
 
 def rebound (I U : RegionName) : ComputeKernel := triton {
   tl.region I = tl.int32, U = tl.uint32
