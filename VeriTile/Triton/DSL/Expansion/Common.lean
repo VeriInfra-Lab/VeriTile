@@ -694,12 +694,27 @@ partial def unsigned32VariableIn (env : Env) (isRegion : String → Bool) : TSyn
   | `(tritonExpr| tl.max($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       unsigned32VariableIn env isRegion a
+  -- These give another type whatever their operand is.
+  | `(tritonExpr| tl.cast($_:tritonExpr, $_:tritonDType)) => Bool.false
+  | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr == $_:tritonExpr) | `(tritonExpr| $_:tritonExpr != $_:tritonExpr) =>
+      Bool.false
+  | `(tritonExpr| tl.argmax($_:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.argmin($_:tritonExpr $[, $_:tritonReduceKwarg]*)) => Bool.false
   | stx =>
-      (stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
-        stx.raw.isOfKind ``tritonIdentMethodCastSpaced) &&
-      (match (⟨stx.raw[4]⟩ : TSyntax `tritonDType) with
+      if stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
+          stx.raw.isOfKind ``tritonIdentMethodCastSpaced then
+        match (⟨stx.raw[4]⟩ : TSyntax `tritonDType) with
         | `(tritonDType| tl.uint32) => Bool.true
-        | _ => Bool.false)
+        | _ => Bool.false
+      else
+        -- Every other form (indexing, `tl.abs`, `tl.flip`, `tl.trans`, a
+        -- reshape, a broadcast, `tl.zeros_like`) keeps the element type of
+        -- its operand, so a uint32 operand anywhere inside makes the result
+        -- uint32. The record is only attached to an unsigned result.
+        stx.raw.getArgs.any fun child =>
+          !child.isAtom && !child.isMissing && unsigned32VariableIn env isRegion ⟨child⟩
 
 /-- `unsigned32VariableIn` where no region declaration is consulted: loads are
 recognised by their `dtype=tl.uint32` annotation alone. -/

@@ -509,6 +509,11 @@ Supported stores:
   is reduced once, which equals Triton's result because modular addition does
   not depend on the order. The sum, maximum and minimum of uint32 values are
   uint32, so later arithmetic on them wraps.
+- **A uint32 value stays uint32 through operations that keep its element
+  type**: indexing, `tl.abs`, `tl.flip`, `tl.trans`, `tl.expand_dims`,
+  reshapes, broadcasts and `tl.zeros_like`. Later arithmetic on the result
+  wraps modulo 2^32. A comparison, `tl.argmax`, `tl.argmin` and a conversion
+  to another type do not give uint32.
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
   variable that enters a `range` loop and leaves its body with another dtype
   or shape; the DSL rejects the same programs. Triton unrolls a
