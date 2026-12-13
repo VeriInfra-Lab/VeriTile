@@ -696,6 +696,11 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   integer: arith.cmpi ne
   tensor: rejected: Boolean value of Tensor with more than one value is ambiguous
 
+== uint32 reductions: the combine operation and the extension of the result (source IR)
+  sum: arith.extui %r | arith.addi %a, %b : i32
+  max: arith.extui %r | arith.maxui
+  min: arith.extui %r | arith.minui
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

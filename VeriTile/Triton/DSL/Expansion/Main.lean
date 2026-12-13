@@ -1882,10 +1882,11 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       pure ⟨term, .real, .dims [← `(1), ← `(1)],
         some (← fp32ComputeExpr term), some .fp32⟩
   | `(tritonExpr| tl.sum($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
-      if unsigned32Variable env e then
-        Macro.throwError "tl.sum: the sum of tl.uint32 values wraps modulo 2^32 in Triton; this is not modeled"
       match ← expandReduceSumInteger? expandExpr env e kwargs with
-      | some integer => pure integer
+      | some integer =>
+          -- A uint32 sum wraps modulo 2^32. Modular addition does not depend
+          -- on the order, so the exact sum reduced once is the result.
+          if unsigned32Variable env e then wrapUnsigned32 "tl.sum" integer else pure integer
       | none => expandReduce expandExpr env "tl.sum" (← `(Op.reduceSum)) e kwargs
   | `(tritonExpr| tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       match ← expandReduceMinInteger? expandExpr env e kwargs with
