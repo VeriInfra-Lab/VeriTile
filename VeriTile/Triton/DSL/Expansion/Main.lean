@@ -3874,9 +3874,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         match e'.computeTerm with
         | some ce => pure ce
         | none => `(ComputeExpr.alg $e'.term)
+      -- `tl.program_id`, `tl.num_programs` and a copy of a `range` index are
+      -- int32 tensors in Triton, never Python integers.
+      let newEnv := (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: env
+      let newEnv :=
+        if e'.dtype == .nat && tensorScalarSource env e then markTensorIndex newEnv else newEnv
       pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
         ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-        (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: env,
+        newEnv,
         e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident += $e:tritonExpr) => do
       let nameLit ← identAsStr i
