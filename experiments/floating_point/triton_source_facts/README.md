@@ -96,6 +96,12 @@ Triton converts the signed operand to uint32: `i + u`, `i - u`,
 are rejected. The DSL rejects a signed operand beside a uint32 value; see
 "Unsigned integers" in `documents/TritonSubset.md`.
 
+## Integer division by zero
+
+`//` and `%` on integer tensors are LLVM `sdiv`/`udiv` and `srem`/`urem`,
+undefined for a zero divisor; a literal `x // 0` or `x % 0` stores `poison`.
+The DSL gives such a division no value.
+
 ## A difference of nonnegative integers
 
 `1 - pid` and `tl.arange(0, 4) - pid` are int32 (`arith.subi`), negative when

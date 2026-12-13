@@ -5,7 +5,8 @@ instructions `addi`, `subi`, `muli` and `shli` for `+`, `-`, `*` and `<<` on
 uint32 values ("uint32 arithmetic" in
 `experiments/floating_point/triton_source_facts/report.txt`). The DSL keeps
 unsigned values on the natural numbers, so it reduces these results modulo
-2^32 and computes `u - v` as `(u + 2^32 - v) mod 2^32`. `//`, `%`, `>>`, the
+2^32 and computes `u - v` as `(u + 2^32 - v) mod 2^32`. `//` and `%` (whose
+divisor must be nonzero), `>>`, the
 bitwise operations and `tl.where` stay within 32 bits by themselves. The
 uint32 record follows the value through arithmetic, updates, `tl.where` and
 pointer variables. -/
@@ -39,7 +40,7 @@ example (U V : RegionName) :
       [some (wrap (.sub .nat .nil (.add .nat .nil u (.constNat 4294967296)) v)),
        some (wrap (.mul .nat .nil u v)),
        some (wrap (.add .nat .nil u (.constNat 1))),
-       some (Op.tritonDiv .nat .nil u v),
+       some (Op.tritonDiv .nat .nil u (.natRequire (.ne .nat .nil v (.constNat 0)) v)),
        some (wrap (.shiftLeft .nil u (.constNat 3))),
        some (.shiftRight .nil u (.constNat 3)),
        some (wrap (.sub .nat .nil (.add .nat .nil (.constNat 1) (.constNat 4294967296)) u)),

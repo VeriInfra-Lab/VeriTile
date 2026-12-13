@@ -430,6 +430,7 @@ partial def expandNatExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) :
       let a' ← expandNatExpectedExpr env a
       let b' ← expandNatExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "nat expression"
+      let b' ← requireNonzeroDivisor "nat expression" a' b'
       pure ⟨← `(Op.floorDiv IntegralDType.nat $bc $a'.term $b'.term),
         .nat, outShape, none, none⟩
   | `(tritonExpr| _div_up($a:tritonExpr, $b:tritonExpr)) => do
@@ -439,12 +440,14 @@ partial def expandNatExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) :
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "nat expression"
       let num ← `(Op.sub NumericDType.nat $bc
         (Op.add NumericDType.nat $bc $a'.term $b'.term) $one)
+      let b' ← requireNonzeroDivisor "_div_up" a' b'
       pure ⟨← `(Op.floorDiv IntegralDType.nat $bc $num $b'.term),
         .nat, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => do
       let a' ← expandNatExpectedExpr env a
       let b' ← expandNatExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "nat expression"
+      let b' ← requireNonzeroDivisor "nat expression" a' b'
       pure ⟨← `(Op.mod IntegralDType.nat $bc $a'.term $b'.term),
         .nat, outShape, none, none⟩
   | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
@@ -587,12 +590,14 @@ partial def expandIntExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) :
       let a' ← expandIntExpectedExpr env a
       let b' ← expandIntExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "int expression"
+      let b' ← requireNonzeroDivisor "int expression" a' b'
       pure ⟨← `(Op.truncDiv $bc $a'.term $b'.term),
         .int, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => do
       let a' ← expandIntExpectedExpr env a
       let b' ← expandIntExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "int expression"
+      let b' ← requireNonzeroDivisor "int expression" a' b'
       pure ⟨← `(Op.truncMod $bc $a'.term $b'.term),
         .int, outShape, none, none⟩
   | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
@@ -2257,6 +2262,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "_div_up"
       let num ← `(Op.sub NumericDType.nat $bc
         (Op.add NumericDType.nat $bc $a'.term $b'.term) $one)
+      let b' ← requireNonzeroDivisor "_div_up" a' b'
       pure ⟨← `(Op.floorDiv IntegralDType.nat $bc $num $b'.term),
         .nat, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => do

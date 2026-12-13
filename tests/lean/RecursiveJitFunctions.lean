@@ -35,7 +35,8 @@ theorem negative_previous {α : Type} [Inhabited α] (M : Algebra α)
       t.regs .int [] "saved"=some (fun _ => -8) := by
   cases flag <;>
     simp [nested,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-      evalOp_unfold,Option.bind,numeric,numericLt,natLt,integralFloorDiv,bop,State.setReg,ComputeDType.eraseDType]
+      evalOp_unfold,Option.bind,numeric,numericLt,natLt,integralFloorDiv,bop,State.setReg,ComputeDType.eraseDType,
+      numericEq,TileShape.allIndices]
   all_goals funext i; cases i; rfl
 
 def augmented (N : Int) (B : Nat) (FLAG : Bool) : ComputeKernel :=

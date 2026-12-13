@@ -56,6 +56,9 @@ def floatingAntiquote (p : ℝ) : ComputeKernel := triton {
 theorem floating_antiquote (p : ℝ) : (floatingAntiquote p).surfaceBody=
     [.assign .real [] "remaining" (.alg (.sub .real .nil (.const 1) (.const p)))] := by rfl
 
+/-- A signed divisor, which exists only when nonzero. -/
+abbrev nonzero (d : Op .int []) : Op .int [] := .intRequire (.ne .int .nil d (.constInt 0)) d
+
 /-- The source cast supplies an integer indicator to quotient/remainder ceiling. -/
 def quotientRemainderCeiling (B : Nat) : ComputeKernel :=
   with_triton_signature ({scalars := [("M",.integer)],constexpr := ["B"]} : CallSignature) in triton {
@@ -64,9 +67,9 @@ def quotientRemainderCeiling (B : Nat) : ComputeKernel :=
 
 theorem quotient_remainder_ceiling (B : Nat) : (quotientRemainderCeiling B).surfaceBody=
     [.assign .int [] "q" (.alg (.add .int .nil
-      (.tritonDiv .int .nil (.ref .int [] "M") (.castNatToInt (.constNat B)))
+      (.tritonDiv .int .nil (.ref .int [] "M") (nonzero (.castNatToInt (.constNat B))))
       (.boolToInt (.ne .int .nil
-        (.tritonMod .int .nil (.ref .int [] "M") (.castNatToInt (.constNat B))) (.constInt 0)))))] := by rfl
+        (.tritonMod .int .nil (.ref .int [] "M") (nonzero (.castNatToInt (.constNat B)))) (.constInt 0)))))] := by rfl
 
 #axiomsClean quotient_remainder_ceiling
 /-- Address inference must retain the source's signed vector cast. -/

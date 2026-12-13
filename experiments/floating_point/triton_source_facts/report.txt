@@ -399,6 +399,17 @@ i32 % bf16: cvt.rn.f32.s32 cvt.f32.bf16 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.r
 % -> int32
 i32 % i32: cvt.rn.f32.s32
 
+== integer division and remainder: the LLVM instruction
+LLVM defines sdiv, udiv, srem and urem only for a nonzero divisor; division by zero is undefined behaviour.
+i32 x // y: sdiv i32
+i32 x % y: srem i32
+i32 x // 0: no division instruction; the stored value is poison
+i32 x % 0: no division instruction; the stored value is poison
+u32 x // y: udiv i32
+u32 x % y: urem i32
+u32 x // 0: no division instruction; the stored value is poison
+u32 x % 0: no division instruction; the stored value is poison
+
 == a difference of nonnegative integers
 1 - pid -> int32
 tl.arange(0, 4) - pid -> int32

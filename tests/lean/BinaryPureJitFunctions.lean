@@ -24,7 +24,7 @@ theorem zero_previous {A : Type} [Inhabited A] (M : Algebra A) (s : State A) :
     (exec M (source "out" 0 4) s).map (fun t=>(t.mem "out" 0).read .int)=some (-4 : Int) := by
   simp [source,previous,ComputeKernel.surfaceBody,exec,run,step,evalExpr,evalComputeOp,
     evalOp_unfold,Option.bind,numeric,bop,numericLt,natLt,
-    integralFloorDiv,Region.cast,State.setReg,store]
+    integralFloorDiv,Region.cast,State.setReg,store,numericEq,TileShape.allIndices]
 
 def repeated (Out : RegionName) (N : Int) (B : Nat) : ComputeKernel :=
   with_triton_call signature call_args [N := N] binary_functions [prev := previous] in triton {

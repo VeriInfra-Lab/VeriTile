@@ -170,6 +170,7 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .where c a b => .where c.eraseDType a.eraseDType b.eraseDType
   | .ite c a b => .ite c.eraseDType a.eraseDType b.eraseDType
   | .natRequire c a => .natRequire c.eraseDType a.eraseDType
+  | .intRequire c a => .intRequire c.eraseDType a.eraseDType
   | .reduceMin axis keepDims a => .reduceMin axis keepDims a.eraseDType
   | .reduceMax axis keepDims a => .reduceMax axis keepDims a.eraseDType
   | .reduceMaxNat axis keepDims a => .reduceMaxNat axis keepDims a.eraseDType

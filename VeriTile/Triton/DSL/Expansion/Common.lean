@@ -771,6 +771,53 @@ def requireNaturalDifference (e : EOut) : MacroM EOut := do
       return { e with term := ← `(Op.natRequire (Op.ge ComparableDType.nat $bc $x $y) $e.term) }
   | _ => return e
 
+/-- A term computed by Python before Triton compiles the kernel: constants and
+integer arithmetic on them, with no register, load, program index or range. -/
+partial def staticIntegerTerm (t : Syntax) : Bool :=
+  let allowed : List Name :=
+    [`Op.constNat, `Op.constInt, `Op.add, `Op.sub, `Op.mul, `Op.div, `Op.mod, `Op.floorDiv,
+     `Op.tritonDiv, `Op.tritonMod, `Op.truncDiv, `Op.truncMod, `Op.castNatToInt, `Op.castIntToNat,
+     `Op.natRequire, `Op.intRequire, `Op.ge, `Op.ne, `Op.full]
+  let rec go (raw : Syntax) : Bool :=
+    if raw.isIdent then
+      let name := raw.getId.eraseMacroScopes
+      !(name.getPrefix == `Op) || allowed.contains name
+    else raw.getArgs.all go
+  go t
+
+/-- The divisor of an integer `//` or `%`. Triton's division instruction has
+no defined result for a zero divisor, so the divisor exists only when it is
+nonzero. A nonzero literal needs no condition, and neither does a division
+whose operands Python computes before compilation, where a zero divisor is a
+Python error and no kernel exists. -/
+def requireNonzeroDivisor (ctx : String) (dividend divisor : EOut) : MacroM EOut := do
+  unless divisor.dtype == .nat || divisor.dtype == .int do return divisor
+  if divisor.computeTerm.isSome then return divisor
+  let rec nonzeroLiteral (raw : Syntax) (fuel : Nat) : Bool :=
+    match fuel with
+    | 0 => Bool.false
+    | fuel + 1 =>
+        match raw.isNatLit? with
+        | some n => n != 0
+        | none =>
+            if raw.getKind == ``Lean.Parser.Term.paren ||
+                raw.getKind == ``Lean.Parser.Term.typeAscription then nonzeroLiteral raw[1] fuel
+            else match (⟨raw⟩ : TSyntax `term) with
+              | `(Int.ofNat $n) => nonzeroLiteral n.raw fuel
+              | `(-$n) => nonzeroLiteral n.raw fuel
+              | _ => Bool.false
+  let literal : Bool := match divisor.term with
+    | `(Op.constInt $n:term) | `(Op.constNat $n:term) => nonzeroLiteral n.raw 8
+    | _ => Bool.false
+  if literal then return divisor
+  if staticIntegerTerm dividend.term.raw && staticIntegerTerm divisor.term.raw then return divisor
+  let (bc, _) ← broadcastTerm divisor.shape SInfo.scalar ctx
+  if divisor.dtype == .nat then
+    return { divisor with term := ← `(Op.natRequire
+      (Op.ne ComparableDType.nat $bc $divisor.term (Op.constNat 0)) $divisor.term) }
+  return { divisor with term := ← `(Op.intRequire
+    (Op.ne ComparableDType.int $bc $divisor.term (Op.constInt 0)) $divisor.term) }
+
 /-- A uint32 result reduced modulo 2^32, as Triton's 32-bit instruction
 leaves it. -/
 def wrapUnsigned32 (ctx : String) (e : EOut) : MacroM EOut := do

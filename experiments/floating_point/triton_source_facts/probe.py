@@ -298,6 +298,21 @@ def static_range_index(A, O, N: tl.constexpr):
 
 
 @triton.jit
+def integer_division(A, B, O, CASE: tl.constexpr):
+    x = tl.load(A)
+    y = tl.load(B)
+    if CASE == "x // y":
+        r = x // y
+    elif CASE == "x % y":
+        r = x % y
+    elif CASE == "x // 0":
+        r = x // 0
+    else:
+        r = x % 0
+    tl.store(O, r)
+
+
+@triton.jit
 def signed_difference(O, N: tl.constexpr):
     pid = tl.program_id(0)
     tl.static_print("1 - pid ->", (1 - pid).dtype)
@@ -676,6 +691,19 @@ def main():
         ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": f"*{a}", "B": f"*{b}", "O": "*fp32"}),
                       target=target).asm["ptx"]
         print(f"{a} % {b}: " + " ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub|testp|selp")))
+
+    print("\n== integer division and remainder: the LLVM instruction")
+    print("LLVM defines sdiv, udiv, srem and urem only for a nonzero divisor; division by zero is undefined behaviour.")
+    for dtype in ("i32", "u32"):
+        for case in ("x // y", "x % y", "x // 0", "x % 0"):
+            llir = compile(
+                ASTSource(fn=integer_division, constexprs={"CASE": case},
+                          signature={"A": f"*{dtype}", "B": f"*{dtype}", "O": f"*{dtype}", "CASE": "constexpr"}),
+                target=target).asm["llir"]
+            found = sorted(set(re.findall(r"= ((?:sdiv|udiv|srem|urem)[a-z ]* i32) ", llir)))
+            stored = sorted(set(re.findall(r"st\.global\.b32[^(]*\(i32 ([a-z]+)", llir)))
+            print(f"{dtype} {case}: " + (", ".join(found) if found
+                                         else "no division instruction; the stored value is " + ", ".join(stored)))
 
     print("\n== a difference of nonnegative integers")
     ttir = compile(ASTSource(fn=signed_difference, constexprs={"N": 0}, signature={"O": "*i32", "N": "constexpr"}),
