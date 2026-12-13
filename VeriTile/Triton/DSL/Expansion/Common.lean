@@ -224,6 +224,26 @@ partial def narrowLiteralSyntax (dtype : DInfo) (v : TSyntax `tritonExpr) :
       `(tritonExpr| $literal:scientific)
   | _ => return v
 
+/-- The double-precision expression inside a Python float computed from a
+`tl.static_range` index, when `t` is such a value. The value itself is that
+double rounded to fp32, which is how Triton materialises a Python float. -/
+def pythonDoubleMarker? (t : TSyntax `term) : Option (TSyntax `term) :=
+  match t with
+  | `(Op.castFloat FloatDType.fp32 FloatDType.real (Op.castFloat FloatDType.real FloatDType.fp32
+        (Op.withPrecision FloatDType.real IndexComputePrecision.fp64 $d))) => some d
+  | _ => none
+
+/-- That value as an fp32 operand. -/
+def pythonDoubleFP32 (d : TSyntax `term) : MacroM (TSyntax `term) :=
+  `(Op.castFloat FloatDType.real FloatDType.fp32
+    (Op.withPrecision FloatDType.real IndexComputePrecision.fp64 $d))
+
+/-- A Python float computed in double precision from a `tl.static_range`
+index. Like a literal it carries no tensor type of its own. -/
+def pythonDoubleOut (d : TSyntax `term) : MacroM EOut := do
+  return ⟨← `(Op.castFloat FloatDType.fp32 FloatDType.real (Op.castFloat FloatDType.real FloatDType.fp32
+    (Op.withPrecision FloatDType.real IndexComputePrecision.fp64 $d))), .real, SInfo.scalar, none, none⟩
+
 /-- A literal about to be converted to a narrow floating type, with its value
 replaced where Triton's route through fp32 changes the result. -/
 def narrowLiteralOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
@@ -524,6 +544,17 @@ def rejectFloat8 (ctx : String) (d : DInfo) : MacroM Unit := do
   if d == .f8e4 || d == .f8e5 then
     Macro.throwError (ctx ++ ": Triton cannot compile this operation on fp8 operands; " ++
       "widen them with .to(tl.float16) or .to(tl.float32)")
+
+/-- A Python float from a `tl.static_range` index beside an fp64 tensor in
+arithmetic, or as the other branch of `tl.where`, is an fp64 constant: the
+double itself, with no fp32 step. In a comparison and in `tl.maximum` or
+`tl.minimum` Triton makes the fp32 constant first, so this is not used there. -/
+def pythonDoubleBeside64 (other : EOut) (e : EOut) : MacroM EOut := do
+  if let some d := pythonDoubleMarker? e.term then
+    if e.computeDType?.isNone && other.computeDType? == some .real then
+      return ⟨d, .real, e.shape,
+        some (← `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp64 $d))), some .real⟩
+  return e
 
 /-- A Lean value beside a bf16, fp16 or fp8 operand is a Python number in the
 source: it is expanded as a real constant, like a written literal, so that

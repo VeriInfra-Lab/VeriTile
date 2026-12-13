@@ -250,6 +250,14 @@ private partial def specializeRanges (constants assigned : List Name) (raw : Syn
   let next := match raw with | .node info kind _ => Syntax.node info kind args | _ => raw
   if let `(tritonStmt| for $i:ident in range($n:tritonExpr) { $body:tritonStmt* }) := next then
     if let some n ← staticNatBound constants assigned n then
+      -- A bound marked by the `tl.static_range` adapters: the index is a
+      -- Python integer, not the int32 tensor of a `range` loop.
+      let marked : Option (TSyntax `term) := match n with
+        | `((($m) : $ty:ident)) =>
+            if ty.getId.eraseMacroScopes.getString! == "StaticRangeBound" then some m else none
+        | _ => none
+      if let some m := marked then
+        return (← liftMacroM `(tritonStmt| for $i in tl.static_range($($m)) { $body* })).raw
       return (← liftMacroM `(tritonStmt| tl.for $i in $($n) { $body* })).raw
   if let `(tritonStmt| for $i:ident in range($a:tritonExpr, $b:tritonExpr) { $body:tritonStmt* }) := next then
     if let some a ← staticNatBound constants assigned a then

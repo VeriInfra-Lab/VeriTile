@@ -104,7 +104,15 @@ def scalarLiteralAt (dtype : DInfo) (e : EOut) : MacroM EOut := do
       let value ← narrowLiteralValue dtype value
       return { e with term := ← `(Op.constFloat $proof $value), dtype := dtype }
   | `(Op.negInf) => coerceFloatOperand dtype e
-  | _ => return e
+  | _ =>
+      -- A Python float from a `tl.static_range` index is already the fp32
+      -- constant; a narrow tensor's type follows that fp32 step.
+      if let some d := pythonDoubleMarker? e.term then
+        let fp32 ← pythonDoubleFP32 d
+        if dtype == .fp32 then return { e with term := fp32, dtype := dtype }
+        let proof ← dtype.floatProof
+        return { e with term := ← `(Op.castFloat FloatDType.fp32 $proof $fp32), dtype := dtype }
+      return e
 
 /-- Integer source literals inherit an integer operand's carrier. Scientific
 literals and explicitly converted values keep their own floating dispatch. -/
@@ -125,12 +133,56 @@ partial def literalInIntegerContext (other : DInfo) (literalSyntax : TSyntax `tr
     return ⟨← `(Op.constInt (-($n : Int))),.int,SInfo.scalar,none,none⟩
   | _ => return fallback
 
+/-- One operand of Python arithmetic over a `tl.static_range` index: its
+double-precision term, whether it is a float, and whether it depends on the
+index. -/
+partial def pythonOperand? (env : Env) : TSyntax `tritonExpr → EOut → Option (TSyntax `term × Bool × Bool)
+  | `(tritonExpr| ($inner:tritonExpr)), e => pythonOperand? env inner e
+  | stx, e =>
+    if e.computeDType?.isSome then none else
+    match pythonDoubleMarker? e.term with
+    | some d => some (d, Bool.true, Bool.true)
+    | none =>
+      match stx with
+      | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) =>
+          match e.term with
+          | `(Op.const $_) => some (e.term, Bool.true, Bool.false)
+          | _ => none
+      | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) =>
+          match e.term with
+          | `(Op.const $_) => some (e.term, Bool.false, Bool.false)
+          | _ => none
+      | `(tritonExpr| $i:ident) =>
+          if e.dtype == .nat && envIsPythonIndex env i.getId.toString then
+            some (Syntax.mkApp (mkCIdent ``Op.natToReal) #[e.term], Bool.false, Bool.true)
+          else none
+      | _ => none
+
+/-- Whether `stx` is the index of a `tl.static_range` loop. -/
+partial def pythonIndexSyntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($inner:tritonExpr)) => pythonIndexSyntax env inner
+  | `(tritonExpr| $i:ident) => envIsPythonIndex env i.getId.toString
+  | _ => Bool.false
+
+def pythonIndexArith (env : Env) (op : TSyntax `term) (a : TSyntax `tritonExpr) (a' : EOut)
+    (b : TSyntax `tritonExpr) (b' : EOut) : MacroM (Option EOut) := do
+  let some (da, floatA, indexA) := pythonOperand? env a a' | return none
+  let some (db, floatB, indexB) := pythonOperand? env b b' | return none
+  let division := match op with | `(Op.div) => Bool.true | _ => Bool.false
+  unless (indexA || indexB) && (floatA || floatB || division) do return none
+  return some (← pythonDoubleOut (← `($op NumericDType.real Broadcast.nil $da $db)))
+
 partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
+  let a' ← pythonDoubleBeside64 b' a'
+  let b' ← pythonDoubleBeside64 a' b'
+  -- A `tl.static_range` index is a Python integer. Its arithmetic with a
+  -- Python float, and its true division, are Python double arithmetic.
+  if let some out ← pythonIndexArith env op a a' b b' then return out
   -- An integer tensor beside a Python float: Triton converts the tensor to
   -- fp32 and the result is fp32. A scalar natural may be a Python constant,
   -- whose product with a float is a Python float, and keeps the exact reading.
@@ -175,7 +227,7 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     return ← expandArith expandExpr env ctx op a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   if (naturalRegister a' && dyadicLiteral b == some Bool.false) ||
       (naturalRegister b' && dyadicLiteral a == some Bool.false) then
-    Macro.throwError (ctx ++ ": an unsigned scalar beside a non-dyadic Python float is double arithmetic in Triton when the scalar is a Python integer (a constant, a tl.static_range index) and fp32 arithmetic when it is a tensor; convert it explicitly with .to(tl.float32) or .to(tl.float64)")
+    Macro.throwError (ctx ++ ": an unsigned scalar beside a non-dyadic Python float is double arithmetic in Triton when the scalar is a Python integer and fp32 arithmetic when it is a tensor; convert it explicitly with .to(tl.float32) or .to(tl.float64)")
   if integerTensor a' && floatLiteral b then
     return ← expandArith expandExpr env ctx op (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
   if integerTensor b' && floatLiteral a then
@@ -648,7 +700,8 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
   -- An untyped real constant here is a literal or a Lean value.
   let fp32Side (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
     e.dtype == .real && (floatLiteral stx || e.computeDType? == some .fp32 ||
-      (e.computeDType?.isNone && (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false)))
+      (e.computeDType?.isNone && ((pythonDoubleMarker? e.term).isSome ||
+        (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false))))
   if narrow a' && fp32Side b b' then
     return ← expandCmp expandExpr env ctx op (← `(tritonExpr| tl.cast($a, tl.float32))) b
   if narrow b' && fp32Side a a' then
@@ -742,7 +795,8 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => Bool.true
     | _ => Bool.false
   let number (e : EOut) : Bool := e.computeDType?.isNone && e.dtype == .real &&
-    (match e.term with | `(Op.const $_) | `(Op.negInf) => Bool.true | _ => Bool.false)
+    ((pythonDoubleMarker? e.term).isSome ||
+      (match e.term with | `(Op.const $_) | `(Op.negInf) => Bool.true | _ => Bool.false))
   let widened (other : EOut) (literalSyntax : TSyntax `tritonExpr) (literal : EOut) :
       MacroM (Option (EOut × EOut)) := do
     unless extremum && narrow other.dtype && number literal do return none
@@ -1433,6 +1487,15 @@ partial def expandFull (expandExpr : ExprExpander) (env : Env)
         match ← expandLeanAntiquoteAs? targetDType v with
         | some out => pure out
         | none => expandExpr env v
+  -- A Python float from a `tl.static_range` index fills an fp64 tensor with
+  -- the double itself; under a pointer's element type the fill type is open.
+  let v'' ←
+    match pythonDoubleMarker? v''.term, dtypeHint with
+    | some d, some .real =>
+        pure { v'' with term := ← `(Op.withPrecision FloatDType.real IndexComputePrecision.fp64 $d) }
+    | some _, none =>
+        Macro.throwError "tl.full: a Python float computed from a tl.static_range index needs an explicit floating dtype"
+    | _, _ => pure v''
   let v' ←
     if let some hint := dtypeHint then
       if v''.dtype == .real && hint != .real then

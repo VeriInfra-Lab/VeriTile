@@ -58,7 +58,7 @@ private partial def rewrite (names counters : List Name) (raw : Syntax) : MacroM
     let n ← natural names ⟨raw[4]⟩
     let body : Array (TSyntax `tritonStmt) ← raw[7].getArgs.mapM fun s =>
       return ⟨← rewrite names (id.getId.eraseMacroScopes::counters) s⟩
-    return (← `(tritonStmt| for $id:ident in range($($n)) { $body* })).raw
+    return (← `(tritonStmt| for $id:ident in range($((($n) : VeriTile.Triton.DSL.StaticRangeBound))) { $body* })).raw
   let raw := raw.setArgs (← raw.getArgs.mapM (rewrite names counters))
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| tl.arange($i:ident * $w:ident, ($j:ident + $one:num) * $v:ident)) =>

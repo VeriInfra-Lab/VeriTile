@@ -696,7 +696,8 @@ partial def expandStaticPtrExpr (env : Env) (stx : TSyntax `tritonExpr) :
           -- A floating addend is no pointer offset: `$(c) + x` is arithmetic
           -- on a Lean value, not an address.
           -- An integer literal offset (`base + 0`) expands as a real constant.
-          let literal := match b0.term with | `(Op.const $_) => Bool.true | _ => Bool.false
+          let literal := (pythonDoubleMarker? b0.term).isSome ||
+            (match b0.term with | `(Op.const $_) => Bool.true | _ => Bool.false)
           if !literal && [DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].contains b0.dtype then
             return none
           -- A static region offset is accumulated before the natural-address
@@ -757,6 +758,8 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
   let b' ← expandExpr env b
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
+  let a' ← pythonDoubleBeside64 b' a'
+  let b' ← pythonDoubleBeside64 a' b'
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
   let (a', b') := if a'.dtype == b'.dtype then (a', b')
@@ -810,7 +813,8 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
   -- Two Python literals: Triton builds an fp32 tensor when either is a float.
   let untypedLiteral (e : EOut) : Bool :=
     e.computeDType?.isNone && e.dtype == .real &&
-      (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false)
+      ((pythonDoubleMarker? e.term).isSome ||
+        (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false))
   let rec floatLiteralSyntax : TSyntax `tritonExpr → Bool
     | `(tritonExpr| ($inner:tritonExpr)) => floatLiteralSyntax inner
     | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
@@ -2226,7 +2230,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- literals are a Python constant and are left to the constant passes.
       let integerA := integral a'.dtype || literal a
       let integerB := integral b'.dtype || literal b
-      if integerA && integerB && !(literal a && literal b) then
+      -- The true quotient of a `tl.static_range` index is a Python double.
+      let python := (pythonIndexSyntax env a && (literal b || pythonIndexSyntax env b)) ||
+        (pythonIndexSyntax env b && literal a)
+      if integerA && integerB && !(literal a && literal b) && !python then
         expandArith expandExpr env "arithmetic" (← `(Op.div))
           (← `(tritonExpr| ($a:tritonExpr).to(tl.float32)))
           (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
@@ -3886,6 +3893,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| $i:ident = $e:tritonExpr) => do
       let nameLit ← identAsStr i
       let e' ← expandAssignment i e
+      if (pythonDoubleMarker? e'.term).isSome then
+        Macro.throwErrorAt e "a Python float computed from a tl.static_range index stays a Python constant in Triton and takes its type where it is used; write the expression where the tensor uses it"
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
       let exprTerm ←
@@ -4328,28 +4337,28 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in tl.static_range($($n:term)) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in tl.static_range($n:num) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| tl.static_range $i:ident in $($n:term) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| tl.static_range $i:ident in $n:num { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),

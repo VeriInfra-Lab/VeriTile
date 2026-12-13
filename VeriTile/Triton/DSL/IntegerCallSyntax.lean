@@ -53,7 +53,7 @@ private partial def lower (names : List Name) (values : List (Name × Ident)) (r
     let body : Array (TSyntax `tritonStmt) ← raw[7].getArgs.mapM fun s=>return ⟨← lower names values s⟩
     -- Keep the ordinary loop spelling through typed load/store lowering.
     -- CallSignature specializes this known natural bound to the static IR last.
-    return (← `(tritonStmt| for $counter:ident in range($($bound)) { $body* })).raw
+    return (← `(tritonStmt| for $counter:ident in range($((($bound) : VeriTile.Triton.DSL.StaticRangeBound))) { $body* })).raw
   -- Inspect only syntactic assignment targets, never keyword argument values.
   let args:=raw.getArgs.toList
   for op in ["=",":=","+=","-=","*=","/="] do

@@ -429,12 +429,22 @@ Supported stores:
   fp32, and likewise `tl.program_id(0) * 0.1`. The DSL records a variable
   assigned from one of these (or copied from such a variable) and expands its
   arithmetic with a Python float that way.
-- **A `tl.static_range` index is a Python integer.** `j * 0.1` is then a
-  Python double product converted once to the type of the tensor it meets.
-  The DSL has no such value, so beside a `tl.static_range` index, or an
-  unsigned scalar whose origin it has not recorded, it accepts only dyadic
-  float literals (`0.5`, `2.0`), for which both readings agree while the
-  product is exactly representable, and rejects the rest.
+- **A `tl.static_range` index is a Python integer.** Triton unrolls the
+  loop, so `j * 0.1`, `j + 0.5` and `j / 3` are Python double arithmetic and
+  the result is a Python float. The DSL computes it in double precision and
+  then treats it as Triton treats any Python float: an fp32 constant, which
+  a bf16 or fp16 tensor beside it in `+ - *` or `tl.where` takes converted to
+  its own type, while `/`, `tl.maximum`, `tl.minimum` and a comparison widen
+  that tensor to fp32. In arithmetic with an fp64 tensor, as the other
+  branch of its `tl.where` and as the fill of an fp64 `tl.full`, the constant
+  is the double itself; in a comparison, `tl.maximum`, `tl.minimum` and
+  `tl.cast` it is the fp32 constant widened. Such a float assigned to a
+  variable stays a Python constant in Triton and is rejected: write the
+  expression where the tensor uses it. Double division is modelled as the
+  correctly rounded quotient, which is what Python computes.
+- An unsigned scalar whose origin the DSL has not recorded (a `tl.for`
+  index, for example) is accepted beside dyadic float literals only (`0.5`,
+  `2.0`), and the result is the fp32 tensor reading.
 - `tl.store(ptr, value, dtype=...)`, where `dtype` must match the stored dtype.
 - `tl.store(bp, value, boundary_check=([axes...] : List Nat))`
 

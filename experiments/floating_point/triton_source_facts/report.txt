@@ -380,6 +380,56 @@ i32 % bf16: cvt.rn.f32.s32 cvt.f32.bf16 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.r
 % -> int32
 i32 % i32: cvt.rn.f32.s32
 
+== Python float beside an fp64 tensor
+x * 0.1, tl.where(c, x, 0.1), tl.maximum(x, 0.1), tl.minimum(0.1, x), x > 0.1:
+  %cst = arith.constant 0.10000000149011612 : f64
+  %cst_0 = arith.constant 1.000000e-01 : f64
+  %0 = arith.mulf %x, %cst_0 : f64
+  %2 = arith.select %1, %x, %cst_0 : f64
+  %3 = arith.maxnumf %x, %cst : f64
+  %4 = arith.minnumf %x, %cst : f64
+  %5 = arith.cmpf ogt, %x, %cst : f64
+
+== a tl.static_range index in Python float arithmetic
+fp32 tensor, j = 3, with j * 0.1 as factor, addend, divisor, bound and branch:
+  %cst = arith.constant 3.000000e-01 : f32
+  %x_0 = arith.mulf %x, %cst : f32
+  %x_1 = arith.addf %x_0, %cst : f32
+  %x_2 = arith.divf %x_1, %cst : f32
+  %x_3 = arith.cmpf ogt, %x_2, %cst : f32
+bf16 tensor, j = 3, with j * 0.1 as factor, addend, divisor, bound and branch:
+  %cst = arith.constant 3.007810e-01 : bf16
+  %cst_0 = arith.constant 3.000000e-01 : f32
+  %x_1 = arith.mulf %x, %cst : bf16
+  %x_2 = arith.addf %x_1, %cst : bf16
+  %x_3 = arith.extf %x_2 : bf16 to f32
+  %x_4 = arith.divf %x_3, %cst_0 : f32
+  %x_5 = arith.cmpf ogt, %x_4, %cst_0 : f32
+  %0 = arith.truncf %x_6 : f32 to bf16
+fp64 tensor, j = 3, with j * 0.1 as factor, addend, divisor, bound and branch:
+  %x = arith.constant 0.30000001192092896 : f64
+  %cst = arith.constant 0.30000000000000004 : f64
+  %x_1 = arith.mulf %x_0, %cst : f64
+  %x_2 = arith.addf %x_1, %cst : f64
+  %x_3 = arith.divf %x_2, %cst : f64
+  %x_4 = arith.cmpf ogt, %x_3, %x : f64
+fp32 tensor, j = 16777217, with j + 0.5 and j / 3:
+  %cst = arith.constant 5592405.5 : f32
+  %cst_0 = arith.constant 0x4B800001 : f32
+tl.full([2], j * 0.1, dtype=...) into fp32:
+  %cst = arith.constant dense<3.000000e-01> : tensor<2xf32>
+tl.full([2], j * 0.1, dtype=...) into bf16:
+  %cst = arith.constant dense<3.007810e-01> : tensor<2xbf16>
+tl.full([2], j * 0.1, dtype=...) into fp64:
+  %cst = arith.constant dense<0.30000000000000004> : tensor<2xf64>
+tl.store(O, j * 0.1) and tl.store(O, tl.cast(j * 0.1, ...)) into fp32:
+  %cst = arith.constant 3.000000e-01 : f32
+tl.store(O, j * 0.1) and tl.store(O, tl.cast(j * 0.1, ...)) into bf16:
+  %cst = arith.constant 3.000000e-01 : f32
+  %0 = arith.truncf %cst : f32 to bf16
+tl.store(O, j * 0.1) and tl.store(O, tl.cast(j * 0.1, ...)) into fp64:
+  %cst = arith.constant 0.30000001192092896 : f64
+
 == loop index beside a Python float
 range:
   %cst = arith.constant 1.000000e-01 : f32
