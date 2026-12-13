@@ -958,6 +958,42 @@ partial def mergeBranchEnv (base thenEnv elseEnv : Env) : Env :=
   else
     mergedNew ++ base
 
+/-- The environment after an `if` whose condition is a runtime value.
+
+Triton 3.7.1 requires a variable assigned in a branch to have one type on
+both paths: the other branch's assignment, or the value from before the `if`
+when the other branch leaves it alone. A mismatch is a compile error. A
+variable that exists on one path only is undefined after the `if`. -/
+partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : MacroM Env := do
+  let newOf (e : Env) : Env := e.take (e.length - base.length)
+  let thenNew := newOf thenEnv
+  let elseNew := newOf elseEnv
+  let isVariable (name : String) : Bool := (name.splitOn ": ").length == 1
+  let names := (((thenNew ++ elseNew).map (fun entry => entry.1)).filter isVariable).eraseDups
+  let mut dropped : List String := []
+  let mut joined : List String := []
+  for name in names do
+    match thenEnv.find? (fun entry => entry.1 == name), elseEnv.find? (fun entry => entry.1 == name) with
+    | some (_, td, ts, tc), some (_, ed, es, ec) =>
+        if td == ed && ts.eq es then
+          if tc == ec then pure ()
+          else if td == .real &&
+              ((tc == none && ec == some .fp32) || (tc == some .fp32 && ec == none)) then
+            joined := name :: joined
+          else dropped := name :: dropped
+        else if name.startsWith "__" then dropped := name :: dropped
+        else
+          Macro.throwError (ctx ++ ": `" ++ name ++ "` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion")
+    | _, _ => dropped := name :: dropped
+  let kept (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
+    !(dropped.any fun name => entry.1 == name || entry.1.endsWith (": " ++ name))
+  let adjust (entry : String × DInfo × SInfo × Option DInfo) : String × DInfo × SInfo × Option DInfo :=
+    if joined.contains entry.1 then (entry.1, entry.2.1, entry.2.2.1, some .fp32) else entry
+  let elseOnly := elseNew.filter fun entry =>
+    kept entry && !(thenNew.any fun t => t.1 == entry.1) &&
+      (entry.1.startsWith "index of a finished loop: " || joined.contains entry.1)
+  return (thenNew.filter kept).map adjust ++ elseOnly.map adjust ++ base
+
 partial def staticBoolCond? (env : Env) (cond : TSyntax `tritonExpr) : Bool :=
   match cond with
   | `(tritonExpr| $a:ident == $_:str) =>
@@ -4453,11 +4489,11 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         (withStaticBool env facts cond Bool.true) thenStmts.toList
       let (algElse, computeElse, elseEnv, elseHasCompute) ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
         (withStaticBool env facts cond Bool.false) elseStmts.toList
-      let nextEnv :=
+      let nextEnv ←
         if staticBoolCond? env cond then
-          mergeStaticBranchEnv thenBaseEnv thenEnv elseEnv
+          pure (mergeStaticBranchEnv thenBaseEnv thenEnv elseEnv)
         else
-          mergeBranchEnv thenBaseEnv thenEnv elseEnv
+          joinRuntimeBranchEnv "tl.if" thenBaseEnv thenEnv elseEnv
       pure (← `(Stmt.ifThenElse $cond'.term [$algThen,*] [$algElse,*]),
         ← `(ComputeStmt.ifThenElse $cond'.term [$computeThen,*] [$computeElse,*]),
         nextEnv,
@@ -4468,6 +4504,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ensureShape SInfo.scalar cond'.shape "tl.if condition"
       let (algBody, computeBody, bodyEnv, bodyHasCompute) ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
         (withStaticBool env facts cond Bool.true) stmts.toList
+      let bodyEnv ←
+        if staticBoolCond? env cond then pure bodyEnv
+        else joinRuntimeBranchEnv "tl.if" env bodyEnv env
       pure (← `(Stmt.ifThen $cond'.term [$algBody,*]),
         ← `(ComputeStmt.ifThen $cond'.term [$computeBody,*]),
         bodyEnv,
@@ -4498,12 +4537,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         (withStaticBool env facts cond Bool.true) thenStmts.toList
       let (algElse, computeElse, elseEnv, elseHasCompute) ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
         (withStaticBool env facts cond Bool.false) elseStmts.toList
+      let nextEnv ←
+        if staticBoolCond? env cond then
+          pure (mergeStaticBranchEnv env thenEnv elseEnv)
+        else
+          joinRuntimeBranchEnv "if" env thenEnv elseEnv
       pure (← `(Stmt.ifThenElse $cond'.term [$algThen,*] [$algElse,*]),
         ← `(ComputeStmt.ifThenElse $cond'.term [$computeThen,*] [$computeElse,*]),
-        (if staticBoolCond? env cond then
-          mergeStaticBranchEnv env thenEnv elseEnv
-        else
-          mergeBranchEnv env thenEnv elseEnv),
+        nextEnv,
         cond'.computeTerm.isSome || thenHasCompute || elseHasCompute)
   | `(tritonStmt| if $cond:tritonExpr { $stmts:tritonStmt* }) => do
       let cond' ← expandBoolCondition env cond
@@ -4511,6 +4552,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ensureShape SInfo.scalar cond'.shape "if condition"
       let (algBody, computeBody, bodyEnv, bodyHasCompute) ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
         (withStaticBool env facts cond Bool.true) stmts.toList
+      let bodyEnv ←
+        if staticBoolCond? env cond then pure bodyEnv
+        else joinRuntimeBranchEnv "if" env bodyEnv env
       pure (← `(Stmt.ifThen $cond'.term [$algBody,*]),
         ← `(ComputeStmt.ifThen $cond'.term [$computeBody,*]),
         bodyEnv,

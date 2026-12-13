@@ -676,6 +676,13 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
     scf.for %arg2 = %0 to %1 step %2  : i32 {
     %4 = arith.subi %1, %arg2 : i32
 
+== a variable assigned under a runtime if: accepted or rejected
+  one branch only: rejected: NameError('a is not defined')
+  redefined in branch: rejected: AssertionError('initial value for `a` is of type fp32[], but the then block redefines it as fp16[]')
+  fp16 and fp32: rejected: AssertionError('Mismatched type for a between then block (fp16) and else block (fp32)')
+  tensor and scalar: rejected: AssertionError("Mismatched type for a between then block (<['4'], fp32>) and else block (fp32)")
+  same type: accepted
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True
