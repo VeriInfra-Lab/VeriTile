@@ -19,12 +19,18 @@ theorem source_shape (input : RegionName) (N : Nat) :
       (.assign .real [] "lo" (.compute (.alg .fp32
         (.reduceMin ⟨0, by simp⟩ Bool.false (.ref .real [N] "x"))))) := rfl
 
-/-- error: tl.min: only real-channel reductions are supported; typed and integer reductions require dedicated lowering -/
-#guard_msgs in
-example (input : Region .int) (N : Nat) : ComputeKernel := triton {
+/-- An integer minimum never reaches the floating primitive: it stays on the
+integer channel (see `tests/lean/IntegerMinReduction.lean`). -/
+def integerSource (input : Region .int) (N : Nat) : ComputeKernel := triton {
   x = tl.load(input + tl.arange(0, $(N)))
   lo = tl.min(x, 0)
 }
+
+theorem integer_source_shape (input : Region .int) (N : Nat) :
+    (integerSource input N).surfaceBody[1]? = some
+      (.assign .int [] "lo" (.alg (.sub .int .nil (.constInt 0)
+        (.reduceMaxInt ⟨0, by simp⟩ Bool.false
+          (.sub .int .scalarL (.constInt 0) (.ref .int [N] "x")))))) := rfl
 
 /-- The selected primitive sees the actual precision, complete input tile,
 axis and keep-dimensions flag. No maximum or negation callback is consulted. -/
