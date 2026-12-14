@@ -900,21 +900,23 @@ private def dtypeOfTritonDType (stx : TSyntax `tritonDType) : Option DInfo :=
   | `(tritonDType| tl.uint16) => some .nat
   | `(tritonDType| tl.uint32) => some .nat
   | `(tritonDType| tl.uint64) => some .nat
+  | `(tritonDType| tl.natural_view) => some .nat
   | `(tritonDType| storage_dtype($name:ident)) => some (.floatVar name.getId.eraseMacroScopes.toString)
   | `(tritonDType| DTYPE) => some (.floatVar "dtype")
   | `(tritonDType| OUT_DTYPE) => some (.floatVar "out_dtype")
   | _ => none
 
-/-- The key under which a region declared `tl.uint32` is also recorded. The
+/-- The key under which a region declared with an unsigned type is also recorded. The
 element type of such a region is the natural-number carrier, like every
-unsigned type; this second entry keeps the fact that its width is 32 bits. No
+unsigned type; this second entry keeps its width. No
 region can have this name, so ordinary lookups never see it. -/
-def unsigned32Key (name : String) : String := "tl.uint32 storage: " ++ name
+def unsignedKey (width : Nat) (name : String) : String :=
+  "tl.uint" ++ toString width ++ " storage: " ++ name
 
 private def unsigned32Entry (name : String) (dt : TSyntax `tritonDType) : RegionDTypes :=
-  match dt with
-  | `(tritonDType| tl.uint32) => [(unsigned32Key name, .nat)]
-  | _ => []
+  match unsignedDTypeWidth? dt with
+  | some width => [(unsignedKey width name, .nat)]
+  | none => []
 
 mutual
 
@@ -969,9 +971,9 @@ accesses that target a declared region. -/
 def collectRegionDTypes (stmts : List (TSyntax `tritonStmt)) : RegionDTypes :=
   regionDTypesFromStmts stmts
 
-/-- Whether the region was declared with element type `tl.uint32`. -/
-def regionIsUnsigned32 (decls : RegionDTypes) (name : String) : Bool :=
-  decls.any (fun entry => entry.1 == unsigned32Key name)
+/-- The width of the unsigned type the region was declared with. -/
+def regionUnsignedWidth? (decls : RegionDTypes) (name : String) : Option Nat :=
+  [8, 16, 32, 64].find? fun width => decls.any (fun entry => entry.1 == unsignedKey width name)
 
 /-- Look up the declared element dtype for a region by name. -/
 def lookupRegionDType (decls : RegionDTypes) (name : String) : Option DInfo :=

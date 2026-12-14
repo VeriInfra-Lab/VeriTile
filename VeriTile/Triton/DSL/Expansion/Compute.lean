@@ -172,16 +172,19 @@ partial def negativeIntegerMagnitude? : TSyntax `tritonExpr → Option Nat
   | `(tritonExpr| -$n:num) => some n.getNat
   | _ => none
 
-/-- In a comparison, `tl.maximum` or `tl.minimum` beside a uint32 value,
-Triton converts a negative Python integer to uint32: `-n` is `2^32 - n`. -/
-def negativeLiteralBesideUnsigned32 (env : Env) (otherStx : TSyntax `tritonExpr) (other : EOut)
+/-- In a comparison, `tl.maximum` or `tl.minimum` beside a uint32 or uint64
+value, Triton converts a negative Python integer to that type: `-n` is
+`2^width - n`. Beside uint8 or uint16 both sides become int32 and the
+integer keeps its value. -/
+def negativeLiteralBesideUnsigned (env : Env) (otherStx : TSyntax `tritonExpr) (other : EOut)
     (stx : TSyntax `tritonExpr) (e : EOut) : MacroM EOut := do
-  unless other.dtype == .nat && unsigned32Variable env otherStx do return e
+  unless other.dtype == .nat do return e
+  let some width := (unsignedWidth? env otherStx).filter (· ≥ 32) | return e
   match negativeIntegerMagnitude? stx with
   | some n =>
       unless n ≤ 2^31 do
-        Macro.throwErrorAt stx "integer literal beside a uint32 value is outside the 32-bit range"
-      let wrapped := Syntax.mkNumLit (toString (4294967296 - n))
+        Macro.throwErrorAt stx ("integer literal beside a uint" ++ toString width ++ " value is outside the 32-bit range")
+      let wrapped := Syntax.mkNumLit (toString (2 ^ width - n))
       return ⟨← `(Op.constNat $wrapped), .nat, SInfo.scalar, none, none⟩
   | none => return e
 
@@ -309,7 +312,7 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     let aa ← scalarLiteralAt b'.dtype a'
     let bb ← scalarLiteralAt a'.dtype b'
     pure (aa, bb)
-  unless isDivision do rejectSignedBesideUnsigned32 env ctx a b a' b'
+  unless isDivision do rejectSignedBesideUnsigned env ctx a b a' b'
   let (a', b') ← coerceNatIntOperands ctx a' b'
   let (a', b') ←
     -- Select division's common type from the original operands. Generic
@@ -566,7 +569,7 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
   let b' ← expandExpr env b
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
-  rejectSignedBesideUnsigned32 env ctx a b a' b'
+  rejectSignedBesideUnsigned env ctx a b a' b'
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
@@ -827,8 +830,8 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
     return ← expandCmp expandExpr env ctx op (← `(tritonExpr| tl.cast($a, tl.float32))) b
   if narrow b' && fp32Side a a' then
     return ← expandCmp expandExpr env ctx op a (← `(tritonExpr| tl.cast($b, tl.float32)))
-  let b' ← negativeLiteralBesideUnsigned32 env a a' b b'
-  let a' ← negativeLiteralBesideUnsigned32 env b b' a a'
+  let b' ← negativeLiteralBesideUnsigned env a a' b b'
+  let a' ← negativeLiteralBesideUnsigned env b b' a a'
   let b' ← negativeLiteralBesideNatural a' b b'
   let a' ← negativeLiteralBesideNatural b' a a'
   let b' ← comparisonIntegerLiteral a'.dtype b b'
@@ -865,7 +868,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
       pure a'
   let a' ← fp32ComparisonConstant b' a'
   let b' ← fp32ComparisonConstant a' b'
-  rejectSignedBesideUnsigned32 env ctx a b a' b'
+  rejectSignedBesideUnsigned env ctx a b a' b'
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureComputeCmpComposable ctx a'
   ensureComputeCmpComposable ctx b'
@@ -903,8 +906,8 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   let b' ← antiquoteBesideNarrow a' b b'
   let a' ← fp32ComparisonConstant b' a' (fp64Only := Bool.true)
   let b' ← fp32ComparisonConstant a' b' (fp64Only := Bool.true)
-  let b' ← negativeLiteralBesideUnsigned32 env a a' b b'
-  let a' ← negativeLiteralBesideUnsigned32 env b b' a a'
+  let b' ← negativeLiteralBesideUnsigned env a a' b b'
+  let a' ← negativeLiteralBesideUnsigned env b b' a a'
   let b' ← negativeLiteralBesideNatural a' b b'
   let a' ← negativeLiteralBesideNatural b' a a'
   let a' ←
@@ -962,7 +965,7 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     | none => match ← widened b' a a' with
       | some (y, x) => pure (x, y)
       | none => pure (← scalarLiteralAt b'.dtype a', ← scalarLiteralAt a'.dtype b')
-  rejectSignedBesideUnsigned32 env ctx a b aa bb
+  rejectSignedBesideUnsigned env ctx a b aa bb
   let (a', b') ← coerceNatIntOperands ctx aa bb
   -- A bf16 operand is promoted to fp32 before the operands are unified, so
   -- bf16 beside bf16, fp16 or fp8 gives fp32.

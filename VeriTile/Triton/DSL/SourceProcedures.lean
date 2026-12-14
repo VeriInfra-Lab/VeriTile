@@ -312,7 +312,8 @@ private def signatureFor (caller : Expr) (f : Function) (actuals : List (Name ×
   mkAppM ``CallSignature.mk #[pointers,floats,scalars,constants,
     ← mkListLit (mkApp2 (mkConst ``Prod [levelZero,levelZero]) (mkConst ``String) (mkConst ``String)) [],
     ← mkListLit (mkApp2 (mkConst ``Prod [levelZero,levelZero]) (mkConst ``String) (mkConst ``String)) [],
-    ← mkListLit (mkConst ``String) [],← mkListLit (mkConst ``String) []]
+    ← mkListLit (mkConst ``String) [],← mkListLit (mkConst ``String) [],
+    ← mkListLit (mkConst ``String) []]
 
 private def kernelInputs : ComputeKernel → List RegionName
   | .mk inputs _ _=>inputs

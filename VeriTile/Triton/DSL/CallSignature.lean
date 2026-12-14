@@ -36,6 +36,9 @@ structure CallSignature where
   /-- Explicit invocation port order for kernels whose first access order differs. -/
   readPorts : List String := []
   writePorts : List String := []
+  /-- Pointers read through the natural carrier whose values are not of an
+  unsigned Triton type; set by `with_triton_natural_reads`. -/
+  naturalViews : List String := []
 
 /-- A scalar expression supplied by a call, before the callee's first statement.
 These bindings are separate from the pasted source body and preserve dtype. -/
@@ -474,6 +477,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let constants ← (← listValues (← mkAppM ``Triton.CallSignature.constexpr #[profile])).mapM stringValue
       let readPorts ← (← listValues (← mkAppM ``Triton.CallSignature.readPorts #[profile])).mapM stringValue
       let writePorts ← (← listValues (← mkAppM ``Triton.CallSignature.writePorts #[profile])).mapM stringValue
+      let naturalViews ← (← listValues (← mkAppM ``Triton.CallSignature.naturalViews #[profile])).mapM stringValue
       for ports in [readPorts,writePorts] do
         unless ports.eraseDups.length == ports.length && ports.all (fun name =>
             (pointers.map Prod.fst ++ floatingPointers.map Prod.fst).contains name) do
@@ -586,6 +590,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
           let id := mkIdent (Name.mkSimple name)
           let some dt ← dtypeSyntaxOfName? (SourceDType.dtypeName kind)
             | Macro.throwError "unsupported pointer dtype"
+          let dt ← if naturalViews.contains name then `(tritonDType| tl.natural_view) else pure dt
           declarations := declarations.push (← `(tritonStmt| tl.region $id:ident = $dt:tritonDType))
           let dtypeTerm ← match kind with
             | .fp16 => pure (some (← `(FloatDType.fp16)))

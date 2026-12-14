@@ -183,6 +183,7 @@ def expandDType : TSyntax `tritonDType → MacroM DInfo
   | `(tritonDType| tl.uint16) => pure .nat
   | `(tritonDType| tl.uint32) => pure .nat
   | `(tritonDType| tl.uint64) => pure .nat
+  | `(tritonDType| tl.natural_view) => pure .nat
   | `(tritonDType| storage_dtype($name:ident)) => pure (.floatVar name.getId.eraseMacroScopes.toString)
   | `(tritonDType| OUT_DTYPE) => pure (.floatVar "out_dtype")
   | `(tritonDType| DTYPE) => pure (.floatVar "dtype")
@@ -261,15 +262,29 @@ def lookupEnv (env : Env) (name : String) : MacroM (DInfo × SInfo) := do
 when the variable was read from `tl.uint32` storage. No identifier has this
 name. The fact holds for the variable's newest binding only: a later binding
 is pushed in front of the pair and is no longer preceded by the fact. -/
-def unsigned32ValueKey (name : String) : String := "tl.uint32 value: " ++ name
+def unsignedValueKey (width : Nat) (name : String) : String :=
+  "tl.uint" ++ toString width ++ " value: " ++ name
 
-/-- Whether the newest binding of `name` was read from `tl.uint32` storage. -/
-def envIsUnsigned32 : Env → String → Bool
+/-- The width of an unsigned Triton type. -/
+def unsignedDTypeWidth? : TSyntax `tritonDType → Option Nat
+  | `(tritonDType| tl.uint8) => some 8
+  | `(tritonDType| tl.uint16) => some 16
+  | `(tritonDType| tl.uint32) => some 32
+  | `(tritonDType| tl.uint64) => some 64
+  | _ => none
+
+/-- The unsigned widths Triton has. -/
+def unsignedWidths : List Nat := [8, 16, 32, 64]
+
+/-- The unsigned width recorded for the newest binding of `name`: 8, 16, 32
+or 64 when the value has Triton type uint8, uint16, uint32 or uint64. -/
+def envUnsignedWidth? : Env → String → Option Nat
   | fact :: entry :: rest, name =>
-      if fact.1 == name then Bool.false
-      else if entry.1 == name then fact.1 == unsigned32ValueKey name
-      else envIsUnsigned32 (entry :: rest) name
-  | _, _ => Bool.false
+      if fact.1 == name then none
+      else if entry.1 == name then
+        unsignedWidths.find? fun width => fact.1 == unsignedValueKey width name
+      else envUnsignedWidth? (entry :: rest) name
+  | _, _ => none
 
 /-- The key of the fact entry placed in front of the index of a `range` loop.
 Triton keeps such a loop as a loop, and its index is an int32 tensor, so
@@ -314,25 +329,27 @@ def markPythonIndex (env : Env) : Env :=
   | [] => env
 
 /-- The key of the fact entry placed in front of a pointer variable that
-points into `tl.uint32` storage. -/
-def unsigned32PointerKey (name : String) : String := "tl.uint32 pointer: " ++ name
+points into unsigned storage of a recorded width. -/
+def unsignedPointerKey (width : Nat) (name : String) : String :=
+  "tl.uint" ++ toString width ++ " pointer: " ++ name
 
-def envIsUnsigned32Pointer : Env → String → Bool
+def envUnsignedPointerWidth? : Env → String → Option Nat
   | fact :: entry :: rest, name =>
-      if fact.1 == name then Bool.false
-      else if entry.1 == name then fact.1 == unsigned32PointerKey name
-      else envIsUnsigned32Pointer (entry :: rest) name
-  | _, _ => Bool.false
+      if fact.1 == name then none
+      else if entry.1 == name then
+        unsignedWidths.find? fun width => fact.1 == unsignedPointerKey width name
+      else envUnsignedPointerWidth? (entry :: rest) name
+  | _, _ => none
 
-def markUnsigned32Pointer (env : Env) : Env :=
+def markUnsignedPointer (width : Nat) (env : Env) : Env :=
   match env with
-  | entry :: rest => (unsigned32PointerKey entry.1, .nat, .dims [], none) :: entry :: rest
+  | entry :: rest => (unsignedPointerKey width entry.1, .nat, .dims [], none) :: entry :: rest
   | [] => env
 
-def markUnsigned32 (env : Env) : Env :=
+def markUnsigned (width : Nat) (env : Env) : Env :=
   match env with
   | entry :: rest =>
-      if entry.2.1 == .nat then (unsigned32ValueKey entry.1, .nat, .dims [], none) :: entry :: rest
+      if entry.2.1 == .nat then (unsignedValueKey width entry.1, .nat, .dims [], none) :: entry :: rest
       else env
   | [] => env
 

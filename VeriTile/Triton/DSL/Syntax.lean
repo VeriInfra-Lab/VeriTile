@@ -185,6 +185,10 @@ syntax "tl.uint8" : tritonDType
 syntax "tl.uint16" : tritonDType
 syntax "tl.uint32" : tritonDType
 syntax "tl.uint64" : tritonDType
+/-- Storage read through the natural-number carrier whose Triton type is not
+unsigned: a nonnegative view of signed storage. Written by
+`with_triton_natural_reads`, not by Triton source. -/
+syntax "tl.natural_view" : tritonDType
 syntax "storage_dtype(" ident ")" : tritonDType
 syntax "OUT_DTYPE" : tritonDType
 syntax "DTYPE" : tritonDType
