@@ -2028,10 +2028,21 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | _ =>
           ensureDType .nat e'.dtype "tl.toReal"
           pure ⟨← `(Op.natToReal $e'.term), .real, e'.shape, none, none⟩
+  -- Triton 3.7.1 takes one alignment value per axis. The surface form has a
+  -- single value, so `tl.multiple_of` accepts a scalar or a rank-1 tensor and
+  -- `tl.max_contiguous` a rank-1 tensor only.
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $_align:tritonExpr)) => do
-      expandExpr env e
+      let e' ← expandExpr env e
+      let .dims source := e'.shape
+      if source.length > 1 then
+        Macro.throwErrorAt e s!"tl.multiple_of: one alignment value for a tensor of rank {source.length}; Triton rejects this"
+      pure e'
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $_align:tritonExpr)) => do
-      expandExpr env e
+      let e' ← expandExpr env e
+      let .dims source := e'.shape
+      if source.length != 1 then
+        Macro.throwErrorAt e s!"tl.max_contiguous: one contiguity value for a tensor of rank {source.length}; Triton rejects this"
+      pure e'
   | `(tritonExpr| tl.bitcast($e:tritonExpr, $dt:tritonDType)) => do
       if (← expandDType dt) == .f8e5 then
         let e' ← expandExpr env e
