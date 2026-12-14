@@ -9,13 +9,6 @@ ROOT = Path(__file__).resolve().parents[1]
 FAMILIES = ('ScalarArithmetic', 'Reciprocal', 'Exponential', 'CountConversion', 'Maximum')
 REPORT_POOLS = ('ReportedAdmission.all', 'SupplementalAdmission.all',
                 'CountAdmission.all', 'ExpAdmission.all')
-STRICT_IDS = {
-    'ScalarArithmetic': {'ADD-COMMUTE', 'MUL-COMMUTE'},
-    'Exponential': set(),
-    'CountConversion': set(),
-    'Maximum': set(),
-}
-
 
 class PrimitiveCandidateTests(unittest.TestCase):
     @classmethod
@@ -52,13 +45,11 @@ class PrimitiveCandidateTests(unittest.TestCase):
         for removed in ('selected_maximum', 'selected_exp_zero', 'selected_exp_neg_inf_sub'):
             self.assertNotIn(removed, output)
 
-    def test_empty_tables_keep_strict_rules_and_conditional_proofs(self):
+    def test_empty_tables_admit_no_rule(self):
         checks = {
             'ScalarArithmetic': '''
-example (a : Atom) : a.Available ↔ a.isStrict = true := by cases a <;> decide
+example (a : Atom) : ¬ a.Available := by cases a <;> decide
 example (R : Rules) : R.assumptions = [] := rfl
-example (a : Atom) (h : a.isStrict = true) :
-    VeriTile.Spec.Derivation [] [lhs a] [rhs a] := strict_admitted [] a h
 ''',
             'Reciprocal': '''
 example (a : Format) : ¬ a.Available := by cases a <;> decide
@@ -67,7 +58,6 @@ example (f : Format) (R : Rules f) : R.assumptions = [] := by cases f <;> rfl
             'Exponential': '''
 example (a : Atom) : ¬ a.Available := by
   rcases a with ⟨_ | _⟩ | ⟨_ | _⟩ | ⟨_ | _⟩ <;> decide
-example (a : Atom) : a.isStrict = false := rfl
 example (R : Rules) : R.assumptions = R.arithmetic.assumptions := by
   change R.arithmetic.assumptions ++ [] = R.arithmetic.assumptions
   exact List.append_nil _
@@ -116,8 +106,6 @@ example (R : {rules}) := VeriTile.Triton.FP.{family}.rewrite {args} (by decide)
 open VeriTile.Triton.FP.{family}
 example : (Atom.{selected}).Available := by decide
 example : ¬ (Atom.{absent}).Available := by decide
-example (a : Atom) (h : a.isStrict = true) : a.Available := by simp [Atom.Available, h]
-example (a : Atom) (h : a.isStrict = true) : a.entry? = none := by simp [Atom.entry?, h]
 example : (candidates.filterMap Atom.entry?).length = 1 := rfl
 ''')
         source = self.source('Reciprocal').replace('SupplementalAdmission.all',
@@ -179,8 +167,6 @@ example : (candidates.filterMap Atom.entry?).length = {selected_count} := rfl
                 historical = ('VeriTile.Triton.FP.CountAdmission.all.map (·.ruleID)'
                               if family == 'CountConversion' else
                               '(candidates.filter fun a => a.report?.isSome).map Atom.ruleID')
-                strict = ('([] : List String)' if family in ('CountConversion', 'Maximum') else
-                          '(candidates.filter Atom.isStrict).map Atom.ruleID')
                 current = ('([] : List String)' if family == 'CountConversion' else
                            '(candidates.filter fun a => a.entry?.isSome).map Atom.ruleID')
                 assumptions = {
@@ -196,10 +182,9 @@ open VeriTile.Triton.FP.{family}
 {assumptions}
 #eval Lean.Json.compress (Lean.toJson (candidates.map Atom.ruleID))
 #eval Lean.Json.compress (Lean.toJson ({historical}))
-#eval Lean.Json.compress (Lean.toJson ({strict}))
 #eval Lean.Json.compress (Lean.toJson ({current}))
 ''')
-                catalog, historical, strict, empirical = [json.loads(json.loads(line))
+                catalog, historical, empirical = [json.loads(json.loads(line))
                                                           for line in output.splitlines()]
                 if prefix:
                     self.assertEqual(set(catalog), {r['id'] for r in registry if r['id'].startswith(prefix)})
@@ -209,14 +194,12 @@ open VeriTile.Triton.FP.{family}
                     current = json.loads((ROOT / 'experiments/floating_point/supplement/exp_report/summary.json').read_text())
                     expected = {r['rule'] for r in current['rows'] if r['format'] == 'fp32' and r['accept']}
                 self.assertEqual(set(historical), expected & set(catalog))
-                self.assertEqual(set(strict), STRICT_IDS[family])
                 if family == 'CountConversion':
                     # The accepted count rows are not wired into this relation:
                     # the family has neither a certificate nor an entry.
                     self.assertEqual(empirical, [])
                 else:
-                    self.assertEqual(set(empirical), (expected & set(catalog)) - STRICT_IDS[family])
-                self.assertTrue(set(strict).isdisjoint(empirical))
+                    self.assertEqual(set(empirical), expected & set(catalog))
 
 
 if __name__ == '__main__':

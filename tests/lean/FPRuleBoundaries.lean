@@ -5,11 +5,11 @@ import VeriTile.Triton.Float.ScalarArithmetic
 import VeriTile.Triton.Float.CountConversion
 import VeriTile.Meta.StatementAudit
 
-/-! Boundaries of strict scalar rules, checked by Lean rather than sampling.
+/-! Boundaries of scalar rules in the software IEEE profile, checked by Lean.
 These regressions distinguish word equality from numerical equality, preserve
 flush/cast behavior, and prevent exact count facts from becoming unbounded.
 The existing counterexamples supply the reassociation and FMA witnesses. -/
-namespace FPStrictRuleBoundaries
+namespace FPRuleBoundaries
 open VeriTile.Triton.FP
 open VeriTile
 
@@ -83,8 +83,8 @@ theorem count_successor_cannot_be_unbounded :
         (CountConversion.Exact.fromNat 1) := by
   decide +kernel
 
-/-- Reuse the published exact witness: strict commutation must not introduce
-an unconditional association rule for the same concrete model. -/
+/-- Reuse the published exact witness: the concrete model has no
+unconditional association rule. -/
 theorem no_unconditional_add_association :
     ¬ ∀ a b c : Value .fp32,
       add .ieeeValue (add .ieeeValue a b) c = add .ieeeValue a (add .ieeeValue b c) := by
@@ -105,70 +105,52 @@ theorem no_unconditional_fma_contraction :
   rw [witness.1, witness.2] at equal
   norm_num [mkRat] at equal
 
-/-- The fixed model's exact rules are usable with an empty empirical rule
-list. These theorem signatures cannot request EvidenceValidated or Models. -/
-theorem strict_commutation :
-    Spec.Derivation ([] : Spec.Assumptions GuardedFragment)
-      [ScalarArithmetic.lhs .addCommute] [ScalarArithmetic.rhs .addCommute] :=
-  ScalarArithmetic.strict_admitted [] .addCommute (by decide)
+/-- With no admitted rule, not even commutation is derivable. -/
+theorem commutation_needs_its_row :
+    ¬ Spec.Derivation ([] : Spec.Assumptions GuardedFragment)
+      [ScalarArithmetic.lhs .addCommute] [ScalarArithmetic.rhs .addCommute] := by
+  intro h
+  have equal := List.singleton_injective (Guarded.derivation_empty_eq h)
+  have code := congrArg GuardedFragment.code equal
+  simp only [ScalarArithmetic.lhs, ScalarArithmetic.rhs, ScalarArithmetic.lhsCode,
+    ScalarArithmetic.rhsCode, ScalarArithmetic.fragment, ScalarArithmetic.plus,
+    ScalarArithmetic.ref, List.cons.injEq, and_true] at code
+  injection code with _ _ _ expression
+  injection expression with _ _ operation
+  injection operation with _ _ sum
+  injection sum
+  rename_i left _
+  injection left
+  rename_i name
+  exact absurd name (by decide)
 
-theorem strict_multiplication_commutation :
-    Spec.Derivation ([] : Spec.Assumptions GuardedFragment)
-      [ScalarArithmetic.lhs .mulCommute] [ScalarArithmetic.rhs .mulCommute] :=
-  ScalarArithmetic.strict_admitted [] .mulCommute (by decide)
-
-/-- The software IEEE profile satisfies the laws a certificate may use. It
-supplies no further law: a certificate must hold in every lawful algebra. -/
-example (rest : Structural.Algebra (VeriTile.Triton.FP.Value .fp32)) :
-    Guarded.Lawful (Software.strictFP32 rest) Guarded.strictDomain :=
-  Guarded.lawful_strict rest
-
-/-- ADD-ZERO retains empirical status because its original finite guard
-includes -0, DIV-ONE because ordinary fp32 division is `div.full`, which is
-not correctly rounded, and MUL-ONE because no rounding axiom puts the literal
-1 on the grid. Commutation follows from the rounding axioms and needs none. -/
+/-- Every scalar rule that is available, commutation included, is an admitted
+row of the table. -/
 theorem rule_evidence_boundary :
-    ScalarArithmetic.Atom.entry? .addCommute = none ∧
-    ScalarArithmetic.Atom.entry? .mulCommute = none ∧
+    (ScalarArithmetic.Atom.entry? .addCommute).isSome = true ∧
+    (ScalarArithmetic.Atom.entry? .mulCommute).isSome = true ∧
     (ScalarArithmetic.Atom.entry? .mulOne).isSome = true ∧
     (ScalarArithmetic.Atom.entry? .divOne).isSome = true ∧
     (ScalarArithmetic.Atom.entry? .addZero).isSome = true ∧
     (ScalarArithmetic.Atom.entry? .addAssociate).isSome = true := by
   decide +kernel
 
+theorem admitted_commutation (R : ScalarArithmetic.Rules) :
+    Spec.Derivation R.assumptions
+      [ScalarArithmetic.lhs .addCommute] [ScalarArithmetic.rhs .addCommute] :=
+  ScalarArithmetic.admitted R .addCommute (by decide)
+
 theorem admitted_association (R : ScalarArithmetic.Rules) :
     Spec.Derivation R.assumptions
       [ScalarArithmetic.lhs .addAssociate] [ScalarArithmetic.rhs .addAssociate] :=
   ScalarArithmetic.admitted R .addAssociate (by decide)
 
-/-- info: FP assumptions used by strict_commutation:
+/-- info: FP assumptions used by admitted_commutation:
 ---
-info:   none
----
-info: Strict model certificates used by strict_commutation:
----
-info:   model: VeriTile.rounded-real/laws-of-every-rounding
-    certificate: List.Forall₂.cons
-  (ScalarArithmetic.strict_certificate ScalarArithmetic.Atom.addCommute (of_decide_eq_true (id (Eq.refl true))))
-  List.Forall₂.nil -/
+info:   add_commute -/
 #guard_msgs in
-#print_fp_assumptions strict_commutation
+#print_fp_assumptions admitted_commutation
 
-/-- info: FP assumptions used by strict_multiplication_commutation:
----
-info:   none
----
-info: Strict model certificates used by strict_multiplication_commutation:
----
-info:   model: VeriTile.rounded-real/laws-of-every-rounding
-    certificate: List.Forall₂.cons
-  (ScalarArithmetic.strict_certificate ScalarArithmetic.Atom.mulCommute (of_decide_eq_true (id (Eq.refl true))))
-  List.Forall₂.nil -/
-#guard_msgs in
-#print_fp_assumptions strict_multiplication_commutation
-
--- Only the selected experimental branch may be reported. The impossible
--- strict branch inside the generic dispatcher is not evidence for associativity.
 /-- info: FP assumptions used by admitted_association:
 ---
 info:   add_assoc -/
@@ -187,9 +169,9 @@ info:   add_assoc -/
 #axiomsClean count_successor_cannot_be_unbounded
 #axiomsClean no_unconditional_add_association
 #axiomsClean no_unconditional_fma_contraction
-#axiomsClean strict_commutation
-#axiomsClean strict_multiplication_commutation
+#axiomsClean commutation_needs_its_row
+#axiomsClean admitted_commutation
 #axiomsClean rule_evidence_boundary
 #axiomsClean admitted_association
 
-end FPStrictRuleBoundaries
+end FPRuleBoundaries

@@ -8,13 +8,12 @@ collection has checked Python `@triton.jit` bodies in the
 reference was authored from an independent mathematical specification.
 
 The combined collection has **19 example groups and 21 public FP specifications**
-(18 groups and 20 FP specifications in core). Ten groups use
-empirical rules and nine use only strict-model or structural proofs; at
-specification level the split is 10 and 11. HyperConnectionsWidth contains a
-strict scalar specification and an empirical matrix specification.
+(18 groups and 20 FP specifications in core). Every arithmetic rewrite in them is
+an admitted rule of `R`; the remaining proofs are structural.
 
 These proofs use **12 of the 36 available empirical instances**, counted with
-their full precision and guards. The 183 task main statements add no further
+their full precision and guards; this count predates the use of `ADD-COMMUTE` and
+`MUL-COMMUTE` as rows and has not been recomputed. The 183 task main statements add no further
 instance. See the [current rule-usage guide](../../documents/FPRemainingAdmissionGaps.md)
 for the complete list and proof boundaries; catalogue availability is not proof use.
 
@@ -85,15 +84,15 @@ required input/intermediate domains remain part of the FP statements.
 
 | Example | Transformation and existing proof scope |
 | --- | --- |
-| [TritonBenchVectorAddition](https://github.com/VeriInfra-Lab/VeriTileBench/tree/main/bench/examples/TritonBenchVectorAddition) | Masked TritonBench addition; strict FP32 addition commutation with `≡[[]]`. |
-| [VectorAdd](VectorAdd) | Aligned addition; strict FP32 addition commutation with `≡[[]]`. |
-| [FlatVectorAdd](FlatVectorAdd) | Masked addition; strict FP32 addition commutation with `≡[[]]`. |
-| [FloatDTypeAdd](FloatDTypeAdd) | Explicitly typed addition; strict FP32 addition commutation with `≡[[]]`, preserving the output cast. |
-| [AdamUpdateGridLaunch](AdamUpdateGridLaunch) | In-place Lion update (the source is named Adam); strictly commute the update's addition with `≡[[]]`. |
-| [HyperConnectionsDepth](HyperConnectionsDepth) | Symbolic `S/T/D` and normalization count; strictly commute the final pointwise addition with `≡[[]]`. General real matrix formula with bounded flat memory; contextual FP proof uses the two tactics. |
-| [HyperConnectionsWidth](HyperConnectionsWidth) | Scalar specialization strictly commutes two products with `≡[[]]`. The symbolic matrix variant replaces logit division by reciprocal multiplication and retains `R` for `DIV-MUL-RCP`, preserving both matrix products. General real formulas with bounded flat memory; the two tactics compose both FP rewrite sites. |
+| [TritonBenchVectorAddition](https://github.com/VeriInfra-Lab/VeriTileBench/tree/main/bench/examples/TritonBenchVectorAddition) | Masked TritonBench addition; addition commutation by the `ADD-COMMUTE` row. |
+| [VectorAdd](VectorAdd) | Aligned addition; addition commutation by the `ADD-COMMUTE` row. |
+| [FlatVectorAdd](FlatVectorAdd) | Masked addition; addition commutation by the `ADD-COMMUTE` row. |
+| [FloatDTypeAdd](FloatDTypeAdd) | Explicitly typed addition; addition commutation by the `ADD-COMMUTE` row, preserving the output cast. |
+| [AdamUpdateGridLaunch](AdamUpdateGridLaunch) | In-place Lion update (the source is named Adam); commute the update's addition by the `ADD-COMMUTE` row. |
+| [HyperConnectionsDepth](HyperConnectionsDepth) | Symbolic `S/T/D` and normalization count; commute the final pointwise addition by the `ADD-COMMUTE` row. General real matrix formula with bounded flat memory; contextual FP proof uses the two tactics. |
+| [HyperConnectionsWidth](HyperConnectionsWidth) | Scalar specialization commutes two products by the `MUL-COMMUTE` row. The symbolic matrix variant replaces logit division by reciprocal multiplication and retains `R` for `DIV-MUL-RCP`, preserving both matrix products. General real formulas with bounded flat memory; the two tactics compose both FP rewrite sites. |
 | [RowWiseMax](RowWiseMax) | Inline the maximum computation; structural FP equivalence without numerical assumptions. |
-| [RowWiseSum](RowWiseSum) | Prove reversed reduction lanes using strict addition commutation and empirical association/zero identities, with guarded intermediate operands. |
+| [RowWiseSum](RowWiseSum) | Prove reversed reduction lanes using the empirical commutation, association and zero rows, with guarded intermediate operands. |
 | [FusedSiLU](FusedSiLU) | Fuse the pipeline; structural FP equivalence without numerical assumptions. |
 | [FusedSwiglu](FusedSwiglu) | Fuse the masked pipeline while retaining casts; structural FP equivalence without numerical assumptions. |
 | [SoftmaxReciprocal](SoftmaxReciprocal) | Replace per-lane division with reciprocal multiplication; unchanged tl.exp prefix, only div_mul_rcp assumed. |
@@ -112,20 +111,17 @@ row sum and Lion update; masked FlatVectorAdd and row max retain their stated
 positive-block-size conditions. OnlineSoftmax proves actual stored outputs; the recurrence-only helper remains available separately.
 
 The six addition-commutation examples above contain seven public FP
-specifications, including scalar and matrix HyperConnectionsDepth. Each uses
-the original `Program` and `≡[[]]`, with no empirical `R` parameter.
-`ScalarArithmetic.add_comm_strict` connects the shared `ScalarOpsLaws.add_comm`
-proof to the fixed `Guarded.fp32Theory`; its arithmetic profile is
-`Software.strictFP32` with `.ieeeValue`. Contextual proofs retain source
+specifications, including scalar and matrix HyperConnectionsDepth. Each takes
+the scalar rule table `R : FP.ScalarArithmetic.Rules` and states `≡[R]`; the
+proof uses the `ADD-COMMUTE` row. Contextual proofs retain source
 precision, casts, computed operands, order, and the unchanged surrounding
-operations. Historical ADD-COMMUTE reports remain historical evidence;
-these specifications do not depend on their admission.
+operations.
 
-HyperConnectionsWidth's scalar `mhc_width_equiv` likewise uses `≡[[]]` and the
-shared strict multiplication commutation theorem at both sites, preserving
+HyperConnectionsWidth's scalar `mhc_width_equiv` likewise uses the
+`MUL-COMMUTE` row at both sites, preserving
 the actual computed exponential operands and their finite domains. Its matrix
 `mhc_width_matrix_equiv` performs a division-to-reciprocal rewrite instead and
-keeps the empirical `DIV-MUL-RCP` rule in `R`.
+uses the `DIV-MUL-RCP` row.
 
 The seven local-rewrite examples retain the finite operands of each actual
 rewrite in `GuardedRewrite.Program.domain`. The checked contextual lemmas
@@ -137,8 +133,8 @@ still compute the addition before the masked store.
 
 RowWiseSum uses successful execution summaries and explicit reduction trees.
 The domain lists the intermediate operands of both normalization paths; finite
-input leaves alone are insufficient. The proof uses strict `add_commute` and
-empirical `add_assoc`/`add_zero`, including normalization's zero steps. Padding stays
+input leaves alone are insufficient. The proof uses the empirical
+`add_commute`, `add_assoc` and `add_zero` rows, including normalization's zero steps. Padding stays
 explicit in the original schedules, and row length/stride remain symbolic.
 The generic tactics remain available for syntax derivations and their existing
 IO adapter; see [the tactic guide](../../documents/EquivalenceTactics.md).

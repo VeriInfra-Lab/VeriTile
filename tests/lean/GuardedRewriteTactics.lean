@@ -36,15 +36,9 @@ theorem two_sites (R : ScalarArithmetic.Rules) :
 
 /-- info: FP assumptions used by two_sites:
 ---
-info:   none
+info:   add_commute
 ---
-info: Strict model certificates used by two_sites:
----
-info:   model: VeriTile.rounded-real/laws-of-every-rounding
-    certificate: List.Forall₂.cons (ScalarArithmetic.strict_certificate ScalarArithmetic.Atom.addCommute rfl) List.Forall₂.nil
----
-info:   model: VeriTile.rounded-real/laws-of-every-rounding
-    certificate: List.Forall₂.cons (ScalarArithmetic.strict_certificate ScalarArithmetic.Atom.mulCommute rfl) List.Forall₂.nil -/
+info:   mul_commute -/
 #guard_msgs in
 #print_fp_assumptions two_sites
 
@@ -113,10 +107,13 @@ example (R : ScalarArithmetic.Rules) : True := by
       all_goals solve_fp
   trivial
 
--- Strict commutation keeps the same site guards with an empty empirical table.
-example : program [] false false ≡[([] : Spec.Assumptions GuardedFragment)]
-    program [] true true := by
-  split_equiv
-  all_goals solve_fp
+-- An empty rule table supplies no commutation.
+example : True := by
+  fail_if_success
+    have : program [] false false ≡[([] : Spec.Assumptions GuardedFragment)]
+        program [] true true := by
+      split_equiv
+      all_goals solve_fp
+  trivial
 
 end GuardedRewriteTacticTests

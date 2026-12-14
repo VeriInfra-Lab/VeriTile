@@ -2,14 +2,13 @@
 
 The FP examples are complete for their stated sources and domains. There are
 19 example groups and 21 public FP specifications: 10 groups use experimental
-rules and 9 use only strict-model or structural proofs. At specification level,
-the split is 10 with experimental rules and 11 without them; HyperConnectionsWidth
-has one strict scalar specification and one experimental matrix specification.
+rules and the remainder use only structural proofs. The six
+addition-commutation examples use the `ADD-COMMUTE` and `MUL-COMMUTE` rows.
 See the [example index](../bench/examples/README.md) for the individual entries.
 
 The [task ledger](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/validation/task_progress.json) tracks 184 tasks:
 **182 proved actual kernel equivalences and 1 source-model disproof under the
-current admission table**. Of those 184 pairs, 179 use strict-model/structural proofs,
+current admission table**. Of those 184 pairs, 179 use structural or commutation proofs,
 4 use the existing FP32 DIV-MUL-RCP admission (`apply_penalty`,
 `softmax_triton1`, `softmax_triton2`, `softmax_triton3`), and `matmul_leakyrelu`
 depends on the shared `DOT-ADD-TO-DOTACC` rule, with FP32/TF32, K=32 and live
@@ -41,13 +40,14 @@ results are checked independently by CI.
 
 ## Available catalogue and actual use
 
-A rule is used without a row only when the rounding axioms prove it
-([StrictRules](../VeriTile/Triton/Float/Rounded/StrictRules.lean)): commutation of `+` and `*`.
+No rule is used without a row; commutation of `+` and `*` is the rows
+`ADD-COMMUTE` and `MUL-COMMUTE`.
 The earlier classification of 42 instances as proved in a software IEEE model
 is withdrawn; such a proof does not replace a row. 36 admitted
 experimental instances remain. The separate rejected matrix candidate is exposed by
 [DotAdmission](../VeriTile/Triton/Float/DotAdmission.lean) and is not added to
-those 36 admissions. The 36 are a catalogue pool, not a count of relations
+those 36 admissions. The 36 and the 12 below predate the use of `ADD-COMMUTE` and
+`MUL-COMMUTE` as rows and have not been recomputed. The 36 are a catalogue pool, not a count of relations
 used by every proof or enabled by every rule API.
 
 The retained task-pair statements and the 21 example specifications together use
@@ -84,17 +84,14 @@ load before widening to the FP64 operands of its local relation.
 
 - `RealCorrect` proves independent Real formulas using Mathlib. `FPEquiv` preserves
   typed FP operations, casts, FMA distinctions, order, masks and stores.
-- Strict certificates apply in their named model and configuration. Empty
-  experimental `R` can still use the fixed strict software theory; it does not
-  assert the identities for arbitrary opaque operations or prove arbitrary
-  `Models` exist. The printer separates strict certificates from experimental use.
+- An empty `R` derives no arithmetic rewrite. The printer lists the rows a proof uses.
 - Experimental relations retain their exact precision, implementation and
   operand guards. Their conditional `≡[R]` conclusions are not unconditional
   IEEE bit equalities or whole-kernel error bounds. Finite input leaves alone
   do not establish finite intermediate sums, reciprocals or rewrite operands.
 - ADD-ZERO is experimental on the finite domain, including -0: nearest-even
   addition gives `(-0) + (+0) = +0`.
-- COUNT-ZERO and bounded COUNT-SUCCESSOR have strict certificates. Welford
+- COUNT-ZERO and bounded COUNT-SUCCESSOR have accepted reports that no relation uses. Welford
   retains `0 < N <= 2^24`; LayerNorm retains `N <= 2^24` and covers empty output
   rows. An unrestricted successor-conversion identity is not available.
 - Guarded log-exp returns its input only when `0.5 < abs(a) <= 80`; otherwise it
@@ -126,6 +123,5 @@ and the [special-value guide](FloatingPointSpecialValues.md) for model boundarie
 
 For a changed proof, inspect `#print_fp_assumptions` on its actual public entry,
 match each used experimental fragment to its precision/backend/domain evidence,
-and retain the kernel connection. Reuse matching strict certificates without
-repeating their numerical experiments. Do not delete a retained catalogue
+and retain the kernel connection. Do not delete a retained catalogue
 instance merely because these main statements do not use it.

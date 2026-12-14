@@ -5,8 +5,8 @@ import VeriTile.Meta.StatementAudit
 import Mathlib.Tactic.NormNum
 
 /-! Two independent source kernels test model checks, input contracts, lane
-search, casts and comparison availability. The model satisfies the fixed
-strict FP32 software theory; mixed-format casts remain in its arbitrary
+search, casts and comparison availability. The model is the fixed
+FP32 software profile; mixed-format casts remain in its arbitrary
 residual backend. No StableLogSumExp imports or facts. -/
 noncomputable section
 namespace VeriTile.Tests.FPDisprove

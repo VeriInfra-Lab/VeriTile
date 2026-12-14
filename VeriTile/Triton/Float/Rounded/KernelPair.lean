@@ -88,14 +88,14 @@ def Rules.assumptions (R : Rules) : Spec.Assumptions FP.GuardedFragment :=
 
 instance : CoeOut Rules (Spec.Assumptions FP.GuardedFragment) := ⟨Rules.assumptions⟩
 
-/-- A rounding admits a list of rules: every scalar rule that is strict or
-listed holds on guarded operands, and if fused multiply-add contraction is
+/-- A rounding admits a list of rules: every listed scalar rule
+holds on guarded operands, and if fused multiply-add contraction is
 listed the fused form agrees with the separately rounded one, and if
 `MMA-ADD-ZERO` is listed tensor cores accumulate zero products exactly. A shorter
 list constrains the rounding less, so it leaves more roundings to quantify over. -/
 def AdmitsRules (rules : Spec.Assumptions FP.GuardedFragment) (r : Rounding) : Prop :=
   (∀ atom : FP.ScalarArithmetic.Atom,
-      (atom.isStrict = Bool.true ∨ ∃ e ∈ rules, atom.entry? = some e) →
+      (∃ e ∈ rules, atom.entry? = some e) →
       ∀ a b c, FP.ScalarArithmetic.Inputs (guards r) a b c atom → ∀ plans,
         FP.ScalarArithmetic.leftValue (algebraOf r plans) a b c atom =
           FP.ScalarArithmetic.rightValue (algebraOf r plans) a b c atom) ∧
@@ -110,32 +110,23 @@ theorem admitsRules_iff (R : Rules) (r : Rounding) :
     refine ⟨?_, fused (List.mem_append_right _ (by simp)), zero (List.mem_append_right _ (by simp))⟩
     intro atom available a b c inputs plans
     refine scalar atom ?_ a b c inputs plans
-    by_cases hs : atom.isStrict = Bool.true
-    · exact Or.inl hs
-    right
-    have hn : atom.isStrict = Bool.false := Bool.eq_false_iff.mpr hs
-    have hr : atom.report?.isSome = Bool.true := by
-      simpa only [FP.ScalarArithmetic.Atom.Available, hn, Bool.false_or] using available
+    have hr : atom.report?.isSome = Bool.true := available
     obtain ⟨row, he⟩ := Option.isSome_iff_exists.mp hr
     refine ⟨row.report.bind [FP.ScalarArithmetic.lhs atom] [FP.ScalarArithmetic.rhs atom], ?_, ?_⟩
     · apply List.mem_append_left
       apply List.mem_filterMap.mpr
       refine ⟨atom, ?_, ?_⟩
       · cases atom <;> simp [FP.ScalarArithmetic.candidates]
-      · simp [FP.ScalarArithmetic.Atom.entry?, he, hn]
-    · simp [FP.ScalarArithmetic.Atom.entry?, he, hn]
+      · simp [FP.ScalarArithmetic.Atom.entry?, he]
+    · simp [FP.ScalarArithmetic.Atom.entry?, he]
   · rintro ⟨scalar, fused, zero⟩
     refine ⟨?_, fun _ => fused, fun _ => zero⟩
     intro atom listed a b c inputs plans
     refine scalar atom ?_ a b c inputs plans
-    rcases listed with hs | ⟨e, -, he⟩
-    · simp [FP.ScalarArithmetic.Atom.Available, hs]
-    · by_cases hs : atom.isStrict = Bool.true
-      · simp [FP.ScalarArithmetic.Atom.Available, hs]
-      · have hn : atom.isStrict = Bool.false := Bool.eq_false_iff.mpr hs
-        cases hrep : atom.report? with
-        | none => simp [FP.ScalarArithmetic.Atom.entry?, hrep, hn] at he
-        | some row => simp [FP.ScalarArithmetic.Atom.Available, hrep]
+    obtain ⟨e, -, he⟩ := listed
+    cases hrep : atom.report? with
+    | none => simp [FP.ScalarArithmetic.Atom.entry?, hrep] at he
+    | some row => simp [FP.ScalarArithmetic.Atom.Available, hrep]
 
 /-! ### Programs and the meaning of `≡[R]` -/
 
@@ -190,7 +181,6 @@ def Numerical (rules : Spec.Assumptions FP.GuardedFragment) (p q : Program io ad
 
 instance : Spec.ProgramSyntax (Program io admissible) where
   Statement := FP.GuardedFragment
-  theory := FP.Guarded.fp32Theory
   Signature := List TileDType
   signature := Program.outputPrecision
   body _ := []

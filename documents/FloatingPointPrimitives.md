@@ -25,7 +25,7 @@ Lean 检查定理条件、源码连接与组合证明。
 归约、scan、dot、完整 softmax、Welford 和 LayerNorm 是组合证明的对象。
 它们的顺序、分块和累加计划须连接到对应源码；局部原子的测量结果不直接给出完整算法的结论。
 
-## 软件浮点值与严格证书
+## 软件浮点值
 
 [BitValue.lean](../VeriTile/Triton/Float/BitValue.lean) 定义 bf16/fp32 的
 `Value format`，以格式对应的 `BitVec` 保存全部位模式。解码保留符号、有限有理数值、
@@ -38,9 +38,7 @@ add/sub/mul/div、一次舍入的 FMA，以及数值相等与有序比较。混�
 软件模型不观测异常 flags。数值比较、位相等和有限实数投影各有自己的定义域。
 
 软件 IEEE 模型用于位级事实（位模式、`tl.bitcast`、转换、随机数证明）、具体输入上的不等见证，
-以及作为满足规则集的一个模型（说明假设不矛盾）。它不是证书：推导中免证据的一步必须在
-每一个满足 `Guarded.Lawful` 的代数里成立，而 `Lawful` 只含舍入公理能证明的定律
-（`Rounded.lawful`，目前是加法与乘法交换）。等价按舍入实数语义陈述，见
+以及作为满足规则集的一个模型（说明假设不矛盾）。它不是证书：推导中没有免证据的一步，每一条算术改写都是规则表的条目。等价按舍入实数语义陈述，见
 [子集参考](TritonSubset.md#what-a-floating-point-equivalence-claims)。
 原先按源片段给出 IEEE 证书、并据此把实例从实验规则集中移除的做法已撤销。
 
@@ -74,11 +72,10 @@ add/sub/mul/div、一次舍入的 FMA，以及数值相等与有序比较。混�
   IO 视图还保留其定义的完整执行、输出与 frame 条件。
 
 公开接口为 `Spec.Real claim` 和 `original ≡[R] candidate`。
-`R` 记录实验假设；空 `R` 仍可使用程序视图固定的严格理论。
+`R` 记录实验假设；空 `R` 推不出任何算术改写。
 对称、传递与共同上下文是形式推导规则；有向数值检查不因此获得反向或组合的统计保证。
 
-`#print_fp_assumptions theorem_name` 遍历实际证明及实例化的可达辅助证明，分别打印严格证书
-和引用的实验原子。同一实例去重，不同配置分开；不可展开的 FP 前提标为 unresolved。
+`#print_fp_assumptions theorem_name` 遍历实际证明及实例化的可达辅助证明，打印引用的实验原子。同一实例去重，不同配置分开；不可展开的 FP 前提标为 unresolved。
 该输出不声称给出逻辑上最小依赖集。`#print_spec theorem_name full` 可检查配置与证据细节，
 公理审计和 comparator 则独立检查其各自的义务。
 

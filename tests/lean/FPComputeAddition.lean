@@ -33,12 +33,7 @@ theorem reduce_then_add (R : ScalarArithmetic.Rules) :
 
 /-- info: FP assumptions used by reduce_then_add:
 ---
-info:   none
----
-info: Strict model certificates used by reduce_then_add:
----
-info:   model: VeriTile.rounded-real/laws-of-every-rounding
-    certificate: List.Forall₂.cons (ScalarArithmetic.strict_certificate ScalarArithmetic.Atom.addCommute rfl) List.Forall₂.nil -/
+info:   add_commute -/
 #guard_msgs in
 #print_fp_assumptions reduce_then_add
 
@@ -63,12 +58,14 @@ example (R : ScalarArithmetic.Rules) : True := by
       all_goals solve_fp
   trivial
 
--- The selected strict fp32 model supplies commutativity independently of R.
-theorem reduce_then_add_without_experiments :
-    program Bool.false Bool.false ≡[([] : Spec.Assumptions GuardedFragment)]
-      program Bool.false Bool.true := by
-  split_equiv
-  all_goals solve_fp
+-- An empty rule table supplies no commutation.
+example : True := by
+  fail_if_success
+    have : program Bool.false Bool.false ≡[([] : Spec.Assumptions GuardedFragment)]
+        program Bool.false Bool.true := by
+      split_equiv
+      all_goals solve_fp
+  trivial
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

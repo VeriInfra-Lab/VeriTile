@@ -105,9 +105,9 @@ Floating-point equivalence is read in the rounded-real semantics
 - A rule such as associativity is a hypothesis about the rounding, admitted
   by a two-gates row. It is not an identity of the hardware: the gates bound
   the bias and the peak error of the rewrite, not bit equality.
-- A rule is **strict**, that is used without a row, only when it follows
-  from the axioms for every rounding. `Rounded.strict_of_axioms` proves this
-  for the strict rules, and they are `a + b = b + a` and `a * b = b * a`.
+- No rule is used without a row. Commutation of `+` and `*` holds for every
+  rounding (`Rounded.commutation_of_axioms`), and it is still the admitted
+  rows `ADD-COMMUTE` and `MUL-COMMUTE`.
   A fact that holds only for IEEE rounding, such as a large number absorbing
   a small one, is not a rule and cannot be combined with an admitted rule.
   `a * 1 = a`, `a / 1 = a`, `exp(0) = 1` and `exp(-∞ - x) = 0` are admitted
@@ -951,7 +951,7 @@ The exact algorithm layer uses an `ℝ` abstraction:
   store `⊥`.
 
 These algorithm-layer theorems prove real-valued mathematical correctness.
-Separate bf16/fp32 software bit-value models, strict certificates and guarded
+Separate bf16/fp32 software bit-value models and guarded
 FP equivalence views are implemented; see [current FP rule use](https://github.com/VeriInfra-Lab/VeriTile/blob/main/documents/FPRemainingAdmissionGaps.md).
 Those certificates retain their selected theory, precision and domain rather
 than certifying compiler or GPU conformance. Concrete IEEE rounding, NaNs, signed zeros,

@@ -278,13 +278,8 @@ example (B : Nat) :
 
     def test_fp_files_are_independent_and_print_only_used_atoms(self):
         def strict_output(theorem, atom):
-            return (
-                f"FP assumptions used by {theorem}:\n  none\n"
-                f"Strict model certificates used by {theorem}:\n"
-                "  model: VeriTile.rounded-real/laws-of-every-rounding\n"
-                f"    certificate: List.Forall₂.cons "
-                f"(FP.ScalarArithmetic.strict_certificate FP.ScalarArithmetic.Atom.{atom} rfl) List.Forall₂.nil\n"
-            )
+            row = {"addCommute": "add_commute", "mulCommute": "mul_commute"}[atom]
+            return f"FP assumptions used by {theorem}:\n  {row}\n"
 
         for name, headline, _, atom in PAIRS:
             with self.subTest(case=name):

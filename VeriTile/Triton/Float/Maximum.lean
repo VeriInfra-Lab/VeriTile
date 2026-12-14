@@ -53,8 +53,7 @@ def Atom.matches (a : Atom) (row : ReportedScalarRule) : Bool :=
     row.report.compute = "fp32" ∧ row.report.accumulator = "fp32" ∧
     row.report.output = "fp32" ∧ row.guards = a.guards)
 
-/-- Historical accepted-row lookup, retained for existing callers. The strict
-proof below does not consume the row or its evidence. -/
+/-- The accepted row of the report, if any. -/
 def Atom.report? (a : Atom) : Option ReportedScalarRule :=
   SupplementalAdmission.all.find? a.matches
 
@@ -68,7 +67,6 @@ def entry (a : Atom) (h : a.Available) : Spec.RuleEntry GuardedFragment :=
 def Atom.entry? (a : Atom) : Option (Spec.RuleEntry GuardedFragment) :=
   a.report?.map fun row => row.report.bind [lhs a] [rhs a]
 
-/-! No maximum law is free of evidence: none is among the laws of every
-rounding (`Guarded.Lawful`). Each is available through its report row. -/
+/-! Each maximum law is available through its report row. -/
 
 end VeriTile.Triton.FP.Maximum
