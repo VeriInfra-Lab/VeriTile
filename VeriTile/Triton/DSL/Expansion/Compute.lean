@@ -627,6 +627,20 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- A bf16 or fp16 tensor beside a Python number or an fp32 tensor is compared
+  -- in fp32: Triton makes the number an fp32 constant and widens the tensor.
+  let narrow (e : EOut) : Bool := e.dtype == .bf16 || e.dtype == .fp16
+  let rec floatLiteral : TSyntax `tritonExpr → Bool
+    | `(tritonExpr| ($inner:tritonExpr)) => floatLiteral inner
+    | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific)
+    | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => Bool.true
+    | _ => Bool.false
+  let fp32Side (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
+    e.dtype == .real && (floatLiteral stx || e.computeDType? == some .fp32)
+  if narrow a' && fp32Side b b' then
+    return ← expandCmp expandExpr env ctx op (← `(tritonExpr| tl.cast($a, tl.float32))) b
+  if narrow b' && fp32Side a a' then
+    return ← expandCmp expandExpr env ctx op a (← `(tritonExpr| tl.cast($b, tl.float32)))
   let b' ← comparisonIntegerLiteral a'.dtype b b'
   let a' ← comparisonIntegerLiteral b'.dtype a a'
   let b' ←

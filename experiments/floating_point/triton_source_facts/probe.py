@@ -345,6 +345,21 @@ def narrow_full(O):
     tl.store(O + tl.arange(0, 4), tl.full([4], 1.00390626, dtype=tl.bfloat16))
 
 
+@triton.jit
+def narrow_comparison(A, B, O, CASE: tl.constexpr):
+    y = tl.load(A)
+    if CASE == "tl.where(y > 0.3, y, 0.3)":
+        r = tl.where(y > 0.3, y, 0.3)
+    elif CASE == "tl.where(y > x, y, 0.3)":
+        r = tl.where(y > tl.load(B), y, 0.3)
+    elif CASE == "tl.where(y > 0, y, 0.3)":
+        r = tl.where(y > 0, y, 0.3)
+    else:
+        r = tl.maximum(y, 0.3)
+    tl.static_print(CASE, r.dtype)
+    tl.store(O, r)
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -551,6 +566,21 @@ def main():
     print("tl.full([4], 1.00390626, dtype=tl.bfloat16): " +
           "; ".join(re.sub(r" loc\(.*", "", line.strip()).split("= ")[1]
                     for line in ttir.splitlines() if "constant dense" in line))
+
+    print("\n== comparison of a narrow tensor")
+    for case in ("tl.where(y > 0.3, y, 0.3)", "tl.where(y > x, y, 0.3)",
+                 "tl.where(y > 0, y, 0.3)", "tl.maximum(y, 0.3)"):
+        buffer = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buffer):
+                ttir = compile(ASTSource(fn=narrow_comparison, constexprs={"CASE": case},
+                                         signature={"A": "*bf16", "B": "*fp32", "O": "*bf16", "CASE": "constexpr"}),
+                               target=target).asm["ttir"]
+            ops = [re.sub(r" loc\(.*", "", line.strip()).split("= ")[1] for line in ttir.splitlines()
+                   if re.search(r"arith\.constant|arith\.cmpf|maxnumf", line)]
+            print(f"bf16 y: {buffer.getvalue().strip()}: " + "; ".join(ops))
+        except Exception as error:
+            print(f"bf16 y: {case}: fails ({str(error).strip().splitlines()[-1][:60]})")
 
     print("\n== square roots")
     for dtype in ("fp32", "bf16", "fp16"):

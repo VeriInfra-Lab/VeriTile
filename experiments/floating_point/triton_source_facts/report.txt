@@ -419,6 +419,12 @@ bf16: x * (1 / 3) bf16: arith.constant 3.339840e-01 : bf16
 bf16: x + 0.1 * 0.3 bf16: arith.constant 3.002930e-02 : bf16
 tl.full([4], 1.00390626, dtype=tl.bfloat16): arith.constant dense<1.000000e+00> : tensor<4xbf16>
 
+== comparison of a narrow tensor
+bf16 y: tl.where(y > 0.3, y, 0.3) bf16: arith.constant 3.007810e-01 : bf16; arith.constant 3.000000e-01 : f32; arith.cmpf ogt, %r_0, %cst : f32
+bf16 y: tl.where(y > x, y, 0.3) bf16: arith.constant 3.007810e-01 : bf16; arith.cmpf ogt, %r_1, %r_0 : f32
+bf16 y: tl.where(y > 0, y, 0.3) bf16: arith.constant 0.000000e+00 : f32; arith.constant 3.007810e-01 : bf16; arith.cmpf ogt, %r_1, %r : f32
+bf16 y: tl.maximum(y, 0.3) fp32: arith.constant 3.000000e-01 : f32; arith.maxnumf %r_0, %r : f32
+
 == square roots
 tl.sqrt(fp32): sqrt.approx.ftz.f32
 tl.sqrt_rn(fp32): sqrt.rn.f32
