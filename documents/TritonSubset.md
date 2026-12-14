@@ -335,6 +335,11 @@ Supported stores:
 - On int32 values, `<<` and `>>` take a literal or natural count (the left
   shift is reduced to the signed 32-bit range, the right shift is arithmetic)
   and `~x` is `-x - 1`. A signed count and `~` on unsigned values are rejected.
+- An int32 value converts to bf16 or fp16 with one rounding, by `.to` or by a
+  store through a narrow pointer. Integers whose width is not retained
+  (unsigned values, results of integer arithmetic) are rejected there.
+- Floating `%` is rejected. Triton computes it as
+  `fma(-trunc(x / y), y, x)` in fp32, which is not the exact remainder.
 - `tl.fma` on three bf16 or three fp16 operands is one fused operation at that
   type, as in Triton. Operands of different types are converted to their
   common type first: fp32 when any operand is fp32, fp16 for bf16 beside fp16.
