@@ -397,7 +397,8 @@ Supported stores:
   beside a bf16 or fp16 tensor rounds the fp32 value again to the tensor's
   type. The model rounds a literal once. The DSL computes these roundings at
   expansion time: where the narrow result differs it writes the fp32 value in
-  place of the decimal (`1.00390626` beside bf16 becomes `1.00390625`), and it
+  place of the decimal (`1.00390626` beside bf16 becomes `1.00390625`), in
+  arithmetic, `tl.where`, `tl.full`, `tl.cast`, `other=` and a stored value, and it
   rejects a literal whose fp32 value depends on the intermediate double. A
   literal that is not written out (a Lean value, a constexpr float) is still
   rounded once; that it agrees with Triton is a premise. fp8 literals are not

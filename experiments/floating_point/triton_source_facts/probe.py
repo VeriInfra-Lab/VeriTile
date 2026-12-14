@@ -360,6 +360,18 @@ def narrow_comparison(A, B, O, CASE: tl.constexpr):
     tl.store(O, r)
 
 
+@triton.jit
+def narrow_literal_positions(A, O, CASE: tl.constexpr):
+    offsets = tl.arange(0, 4)
+    if CASE == "tl.load(..., other=1.00390626)":
+        y = tl.load(A + offsets, mask=offsets < 2, other=1.00390626)
+    elif CASE == "tl.cast(1.00390626, tl.bfloat16)":
+        y = tl.load(A + offsets) + tl.cast(1.00390626, tl.bfloat16)
+    else:
+        y = 1.00390626
+    tl.store(O + offsets, y)
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -581,6 +593,16 @@ def main():
             print(f"bf16 y: {buffer.getvalue().strip()}: " + "; ".join(ops))
         except Exception as error:
             print(f"bf16 y: {case}: fails ({str(error).strip().splitlines()[-1][:60]})")
+
+    print("\n== Python float converted to bf16 in other positions")
+    print("each is an fp32 constant 1.00390625, converted to bf16 afterwards (1.0)")
+    for case in ("tl.load(..., other=1.00390626)", "tl.cast(1.00390626, tl.bfloat16)", "tl.store(p, 1.00390626)"):
+        ttir = compile(ASTSource(fn=narrow_literal_positions, constexprs={"CASE": case},
+                                 signature={"A": "*bf16", "O": "*bf16", "CASE": "constexpr"}),
+                       target=target).asm["ttir"]
+        ops = [re.sub(r" loc\(.*", "", line.strip()).split("= ")[1] for line in ttir.splitlines()
+               if re.search(r"arith\.constant.*(f32|bf16)|tt\.fp_to_fp|arith\.truncf", line)]
+        print(f"{case}: " + "; ".join(ops))
 
     print("\n== square roots")
     for dtype in ("fp32", "bf16", "fp16"):
