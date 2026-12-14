@@ -155,6 +155,14 @@ partial def expandLoad (expandExpr : ExprExpander)
     | `(tritonMemKwarg| eviction_policy="evict_first") =>
         -- Cache-eviction hint only; no semantic content.
         pure ()
+    | `(tritonMemKwarg| eviction_policy=$policy:str) =>
+        unless ["", "evict_first", "evict_last"].contains policy.getString do
+          Macro.throwError ("tl.load: eviction policy `" ++ policy.getString ++ "` is not supported; Triton rejects this")
+    | `(tritonMemKwarg| cache_modifier=$modifier:str) =>
+        unless ["", ".ca", ".cg", ".cv"].contains modifier.getString do
+          Macro.throwError ("tl.load: cache modifier `" ++ modifier.getString ++ "` is not supported; Triton rejects this")
+    | `(tritonMemKwarg| volatile=True) | `(tritonMemKwarg| volatile=False) =>
+        pure ()
     | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
         unless name.getId.getString! == "dtype" do
           Macro.throwError
@@ -341,9 +349,14 @@ partial def expandStore (expandExpr : ExprExpander)
           Macro.throwError "tl.store: duplicate `eviction_policy=` kwarg"
         -- These source cache hints do not change memory semantics.
         evictionPolicySeen := Bool.true
+    | `(tritonMemKwarg| cache_modifier=$modifier:str) =>
+        unless ["", ".wb", ".cg", ".cs", ".wt"].contains modifier.getString do
+          Macro.throwError ("tl.store: cache modifier `" ++ modifier.getString ++ "` is not supported; Triton rejects this")
+    | `(tritonMemKwarg| volatile=True) | `(tritonMemKwarg| volatile=False) =>
+        Macro.throwError "tl.store: `volatile` is only valid on tl.load"
     | `(tritonMemKwarg| eviction_policy=$policy:str) =>
-        unless policy.getString == "evict_first" || policy.getString == "evict_last" do
-          Macro.throwError "tl.store: eviction_policy requires literal evict_first or evict_last"
+        unless ["", "evict_first", "evict_last"].contains policy.getString do
+          Macro.throwError ("tl.store: eviction policy `" ++ policy.getString ++ "` is not supported; Triton rejects this")
         if evictionPolicySeen then
           Macro.throwError "tl.store: duplicate `eviction_policy=` kwarg"
         evictionPolicySeen := Bool.true

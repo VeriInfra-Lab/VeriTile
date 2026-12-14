@@ -212,6 +212,11 @@ syntax "padding_option=" str : tritonMemKwarg
 syntax "eviction_policy=\"evict_last\"" : tritonMemKwarg
 syntax "eviction_policy=\"evict_first\"" : tritonMemKwarg
 syntax "eviction_policy=" str : tritonMemKwarg
+-- Cache and volatility hints. Triton 3.7.1 checks their values and they do
+-- not change what a load reads or a store writes.
+syntax "cache_modifier=" str : tritonMemKwarg
+syntax "volatile=True" : tritonMemKwarg
+syntax "volatile=False" : tritonMemKwarg
 
 syntax "axis" "=" num : tritonReduceKwarg
 syntax "axis" "=" "None" : tritonReduceKwarg
