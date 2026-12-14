@@ -761,6 +761,8 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' Bool.false then
+    return ← expandWhereFromCond env c' a2 b2
   -- Triton's result is unsigned when one branch is uint32 or uint64: a
   -- signed branch is converted.
   if let some (a2, b2) ← convertSignedBesideUnsigned env "tl.where" a b a' b' then
