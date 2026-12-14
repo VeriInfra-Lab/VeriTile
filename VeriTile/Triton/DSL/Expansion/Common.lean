@@ -820,6 +820,34 @@ def unsignedAssignment (env : Env) (stmt : TSyntax `tritonStmt)
       if unsigned j e then `(tritonStmt| $i:ident := ($j:ident + $e)) else pure stmt
   | _ => pure stmt
 
+/-- An update of a signed integer variable (`i += e`, `i = i + e`) written as
+the plain assignment of the expression, so the rules of the expression apply:
+an integer literal beside it is an integer, a Python float or a float tensor
+makes the result fp32, and `/=` is Triton's true division in fp32. -/
+def signedAssignment (env : Env) (stmt : TSyntax `tritonStmt) : MacroM (TSyntax `tritonStmt) := do
+  let signed (i : Ident) : Bool :=
+    match env.find? (fun entry => entry.1 == i.getId.toString) with
+    | some entry => entry.2.1 == .int || entry.2.1 == .int8 || entry.2.1 == .int32
+    | none => Bool.false
+  match stmt with
+  | `(tritonStmt| $i:ident += $e:tritonExpr) =>
+      if signed i == Bool.true then `(tritonStmt| $i:ident = ($i:ident + ($e))) else pure stmt
+  | `(tritonStmt| $i:ident -= $e:tritonExpr) =>
+      if signed i == Bool.true then `(tritonStmt| $i:ident = ($i:ident - ($e))) else pure stmt
+  | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
+      if signed i == Bool.true then `(tritonStmt| $i:ident = ($i:ident * ($e))) else pure stmt
+  | `(tritonStmt| $i:ident /= $e:tritonExpr) =>
+      if signed i == Bool.true then `(tritonStmt| $i:ident = ($i:ident / ($e))) else pure stmt
+  | `(tritonStmt| $i:ident = $j:ident + $e:tritonExpr) =>
+      if (signed j && i.getId == j.getId) == Bool.true then `(tritonStmt| $i:ident = ($j:ident + $e)) else pure stmt
+  | `(tritonStmt| $i:ident = $j:ident - $e:tritonExpr) =>
+      if (signed j && i.getId == j.getId) == Bool.true then `(tritonStmt| $i:ident = ($j:ident - $e)) else pure stmt
+  | `(tritonStmt| $i:ident = $j:ident * $e:tritonExpr) =>
+      if (signed j && i.getId == j.getId) == Bool.true then `(tritonStmt| $i:ident = ($j:ident * $e)) else pure stmt
+  | `(tritonStmt| $i:ident = $j:ident / $e:tritonExpr) =>
+      if (signed j && i.getId == j.getId) == Bool.true then `(tritonStmt| $i:ident = ($j:ident / $e)) else pure stmt
+  | _ => pure stmt
+
 /-- A numeric literal behind `Op.constNat`, through parentheses and type
 ascriptions. -/
 partial def constNatLiteral? (t : TSyntax `term) : Option Nat :=

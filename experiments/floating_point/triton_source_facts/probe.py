@@ -1015,6 +1015,54 @@ def signed_beside_unsigned(O, S, U, CASE: tl.constexpr):
 
 
 @triton.jit
+def literal_branch_tensor(O, I, FIRST: tl.constexpr):
+    i = tl.load(I)
+    if FIRST:
+        a = 1
+        if tl.program_id(0) > 0:
+            a = i
+    else:
+        a = i
+        if tl.program_id(0) > 0:
+            a = 1
+    tl.store(O, a)
+
+
+@triton.jit
+def literal_after_branch(O, X, I, CASE: tl.constexpr):
+    x = tl.load(X)
+    i = tl.load(I)
+    a = 1
+    if tl.program_id(0) > 0:
+        a = 2
+    if CASE == "a + i":
+        r = a + i
+    elif CASE == "a / 2":
+        r = a / 2
+    elif CASE == "a + x":
+        r = a + x
+    tl.store(O, r)
+
+
+@triton.jit
+def integer_update(O, I, CASE: tl.constexpr):
+    a = tl.load(I)
+    if CASE == 'a += 1':
+        a += 1
+    elif CASE == 'a = a + 1':
+        a = a + 1
+    elif CASE == 'a *= 3':
+        a *= 3
+    elif CASE == 'a += 1.5':
+        a += 1.5
+    elif CASE == 'a /= 2':
+        a /= 2
+    elif CASE == 'a = a / (2)':
+        a = a / (2)
+    tl.store(O, a)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1592,6 +1640,32 @@ def main():
             found = re.findall(r"= (?:arith|tt)\.(extsi|extui|bitcast|addi|subi|muli|andi|shrsi|shrui|shli|maxui|maxsi|select|cmpi \w+)\b[^\n]*?: ([^\n]*?) loc", text)
             found = [f"{name} {kind.replace('tensor<', '').replace('>', '')[:14]}" for name, kind in found]
             print(f"    {case}: " + " | ".join(found[:5]))
+
+    print("\n== an integer literal variable carried through an `if` (source IR)")
+    for first in (True, False):
+        order = "a = 1; if c: a = i" if first else "a = i; if c: a = 1"
+        for kind in ("i32", "i8", "i64", "u32"):
+            try:
+                text = source_ir(literal_branch_tensor, {"FIRST": first},
+                                 {"O": "*i64", "I": "*" + kind, "FIRST": "constexpr"}, target)
+                merged = re.search(r"scf\.if [^\n]*-> \((\w+)\)", text)
+                print(f"  {order}, i is {kind}: accepted, the merged value is {merged.group(1) if merged else '?'}")
+            except Exception as error:
+                lines = [line for line in str(error).strip().splitlines() if line.strip()]
+                print(f"  {order}, i is {kind}: rejected: {lines[-1][:110]}")
+    for case in ("a + i", "a / 2", "a + x"):
+        text = source_ir(literal_after_branch, {"CASE": case},
+                         {"O": "*fp32", "X": "*fp32", "I": "*i32", "CASE": "constexpr"}, target)
+        ops = re.findall(r"arith\.(addi|addf|divf|sitofp)\b[^\n]*?: (i\d+|f\d+)", text)
+        print(f"  a = 1; if c: a = 2; r = {case}: " + " | ".join(f"{name} {kind}" for name, kind in ops if kind != "i64"))
+
+    print("\n== an update of an int32 variable (source IR, before the store converts)")
+    for case in ('a += 1', 'a = a + 1', 'a *= 3', 'a += 1.5', 'a /= 2', 'a = a / (2)'):
+        text = source_ir(integer_update, {"CASE": case},
+                         {"O": "*fp64", "I": "*i32", "CASE": "constexpr"}, target)
+        ops = re.findall(r"arith\.(addi|muli|addf|divf|sitofp|extf)\b[^\n]*?: (i\d+|f\d+)", text)
+        ops = [f"{name} {kind}" for name, kind in ops if kind != "i64"]
+        print(f"  {case}: " + " | ".join(ops[:-1]))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

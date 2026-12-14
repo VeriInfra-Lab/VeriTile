@@ -117,6 +117,17 @@ conformance claim.
   arithmetic (`shrsi`). `/`, `//` and `%` are rejected for every pair of a
   signed and an unsigned type. Section "a signed tensor beside an unsigned
   one".
+- **An integer literal variable through an `if`.** Where the paths join the
+  literal is an int32 tensor: an int32 tensor on the other path is accepted
+  and any other integer type is rejected. After the join the variable is
+  int32, so `a + i` is `addi` on i32 and `a / 2` converts to fp32 and
+  divides there. Section "an integer literal variable carried through an
+  `if`".
+- **An update of an int32 variable.** `a += 1`, `a = a + 1` and `a *= 3`
+  are int32 arithmetic. `a += 1.5` converts `a` to fp32 and adds there.
+  `a /= 2`, and `a / (2)` with the literal in parentheses, convert both
+  operands to fp32 and divide there. Section "an update of an int32
+  variable".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give
