@@ -37,6 +37,29 @@ def Domain {α : Type} (M : Algebra α) (D : Guarded.Domain α) (xs : Fin n → 
     {a b : ReductionTree n} (p : Rewrite a b) : Prop :=
   ∀ t ∈ p.operands, D .finite (value M xs (zero M) t)
 
+theorem sound {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+    (D : Guarded.Domain α) (hM : Models R.assumptions M D) (s : State α)
+    (xs : Fin n → α) {a b : ReductionTree n} (p : Rewrite a b) (hd : p.Domain M D xs) :
+    value M xs (zero M) a = value M xs (zero M) b := by
+  induction p with
+  | refl => rfl
+  | commute a b =>
+    exact add_comm R M D hM s _ _ (hd a (by simp [operands])) (hd b (by simp [operands]))
+  | associate a b c =>
+    exact add_assoc R M D hM s _ _ _ (hd a (by simp [operands]))
+      (hd b (by simp [operands])) (hd c (by simp [operands]))
+  | zeroRight a => exact add_zero R M D hM s _ (hd a (by simp [operands]))
+  | zeroLeft a =>
+    exact zero_add R M D hM s _ (hd a (by simp [operands])) (hd .zero (by simp [operands]))
+  | congr p q ihp ihq =>
+    exact congrArg₂ (ScalarArithmetic.add M)
+      (ihp (fun t ht => hd t (List.mem_append_left _ ht)))
+      (ihq (fun t ht => hd t (List.mem_append_right _ ht)))
+  | symm p ih => exact (ih hd).symm
+  | trans p q ihp ihq =>
+    exact (ihp (fun t ht => hd t (List.mem_append_left _ ht))).trans
+      (ihq (fun t ht => hd t (List.mem_append_right _ ht)))
+
 end Rewrite
 
 /-- Padding is retained in the original tree. Omitting it from this lane list

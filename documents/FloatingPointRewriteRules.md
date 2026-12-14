@@ -1,7 +1,7 @@
 # 浮点变换规则与接受结果表
 
-本文登记局部变换的公式、精度、条件和证据接口。免证据规则的判据见
-[StrictRules](../VeriTile/Triton/Float/Rounded/StrictRules.lean)，实际证明用量和公开条件见
+本文登记局部变换的公式、精度、条件和证据接口。当前严格证书与实验条目的分类见
+[CurrentAdmission](../VeriTile/Triton/Float/CurrentAdmission.lean)，实际证明用量和公开条件见
 [规则依赖指南](FPRemainingAdmissionGaps.md)。数值测量结果及其源码身份见
 [验证回执](../experiments/floating_point/validation/README.md)。第 3 节的六个严格不等见证
 由 Lean 内核检查；它们否定通用严格相等，本身不是 two-gates 判决。
@@ -140,25 +140,23 @@ SoftmaxStable、OnlineSoftmax、StableLogSumExp 的 exp-sub，以及 LogExp 的�
 不会把目录中其他已准入候选一并算作证明依赖。
 
 
-### 2.1 免证据规则
+### 2.1 已有严格证书的规则
 
-一条规则不需要 two-gates 判决，当且仅当它能由舍入公理证明，即对每一个合法舍入都成立
-（[StrictRules](../VeriTile/Triton/Float/Rounded/StrictRules.lean) 的 `strict_of_axioms`）。
-软件 IEEE 模型中的证明不算：只对 IEEE 舍入成立的事实（例如大数吸收小数）与结合律等准入规则
-放在一起可以推出假等式。
+下列目录实例有匹配的模型证明；适用范围包含其 typed load/rnd/store 路径。
+这不是所有硬件实现的一致性声明。全部 42 个严格实例及模型边界见[当前规则分类](../VeriTile/Triton/Float/CurrentAdmission.lean)。
 
-| ID | 规则 | 模式 | 状态 |
+| ID | 规则 | 模式 | 关键前提与当前证据 |
 |---|---|---|---|
-| ADD-COMMUTE | 加法交换 | \(a+b	o b+a\) | 由公理证明 |
-| MUL-COMMUTE | 乘法交换 | \(ab	o ba\) | 由公理证明 |
-| MUL-ONE、DIV-ONE、EXP-ZERO、EXP-NEG-INF-SUB | 乘一、除一、指数特殊值 | | 公理不能证明；使用各自的判决行 |
-| ROUND-IDEM、BF16-WIDEN-RETURN、最大值的交换／结合／幂等、计数到 FP32 的后继转换 | | | 原先的 IEEE 证书已移除；只能按各自的判决行使用，没有判决行的不可用 |
+| ADD-COMMUTE | 加法交换 | \(a+b\to b+a\) | 三个目录精度配置已有严格证书；保留配置、转换与原有限域 |
+| MUL-COMMUTE | 乘法交换 | \(ab\to ba\) | 三个目录精度配置已有严格证书；观测精度与特殊值模型明确 |
+| ROUND-IDEM | 同格式重复舍入消除 | \(q_d(q_d(x))\to q_d(x)\) | 三个目录配置已有转换／存储证书；不推广到任意 cast 或 flush 配置 |
+| BF16-WIDEN-RETURN | 提升后转回 | bf16 → fp32 → bf16 | 两个 BF16 输入配置已有 preserving conversion 证书 |
 
 ### 2.2 需要按配置判定的数值变换
 
-本节记录候选公式；每个实例必须有匹配的实验准入。
+本节记录候选公式。匹配严格证书的实例使用定理；其他实例必须保留匹配的实验准入。
 测量结果见[验证回执](../experiments/floating_point/validation/README.md)，
-数值运行不自动修改准入表。
+证明可用条目的分类以 `CurrentAdmission` 为准；数值运行不自动修改准入表。
 
 | ID | 规则 | 参考 → 候选 | 要绑定的条件或主要差异 |
 |---|---|---|---|

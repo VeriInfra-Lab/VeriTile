@@ -1,10 +1,5 @@
 import bench.examples.FusedLayerNorm.Proofs.FPProblem
-import bench.examples.FusedLayerNorm.IO
-import bench.examples.FusedLayerNorm.Contract
-import bench.examples.FusedLayerNorm.Proofs.FP
-import VeriTile.Triton.Float.CountConversionLaws
-import VeriTile.Triton.Float.Kernel
-import VeriTile.Meta.StatementAudit
+import bench.examples.FusedLayerNorm.Proofs.LegacyFPEquiv
 import bench.examples.FusedLayerNorm.Proofs.BoundedExactSingle
 import bench.examples.FusedLayerNorm.Proofs.AdmittedExecution
 import VeriTile.Triton.Float.Rounded.StrictLaunches

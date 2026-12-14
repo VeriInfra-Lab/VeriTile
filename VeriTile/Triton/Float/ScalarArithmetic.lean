@@ -95,6 +95,41 @@ def Atom.isStrict : Atom → Bool
   | .addCommute | .mulCommute => true
   | _ => false
 
+private theorem finite_operand (a : Atom) (name : String)
+    (member : (⟨name, .finite⟩ : OperandGuard) ∈ guards a)
+    (s : State (FP.Value .fp32))
+    (h : TypedScalarDomain strictDomain (lhs a).dtype (lhs a).guards s) :
+    ∃ v, s.regs .real [] name = some v ∧ (v PUnit.unit).toRat?.isSome = true :=
+  h _ member
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1600000 in
+/-- These are proofs about the registered fragments' actual execution, with
+their original finite guards and FP32 precision. No experiment is consumed. -/
+theorem strict_certificate (a : Atom) (ha : a.isStrict = true) :
+    StrictFragmentSound (lhs a) (rhs a) := by
+  refine ⟨rfl, ?_⟩
+  intro rest s hg
+  have amem : (⟨"a", .finite⟩ : OperandGuard) ∈ guards a := by
+    cases a <;> simp_all [Atom.isStrict, guards]
+  obtain ⟨va, hva, hfa⟩ := finite_operand a "a" amem s hg
+  cases a <;> simp only [Atom.isStrict, Bool.false_eq_true] at ha
+  case addCommute | mulCommute =>
+    obtain ⟨vb, hvb, _⟩ := finite_operand _ "b" (by simp [guards]) s hg
+    simp only [lhs, rhs, lhsCode, rhsCode, fragment, fragmentAlgebra,
+      run, step, evalExpr, evalComputeOp, evalOp_unfold, ref, plus, times,
+      ComputeDType.eraseDType, numeric, hva, hvb]
+    simp [Software.strictFP32, Software.scalarFP32, Software.fp32Context]
+    funext i
+    first
+    | exact ScalarOpsLaws.add_comm .ieeeValue _ _
+    | exact ScalarOpsLaws.mul_comm .ieeeValue _ _
+
+theorem strict_admitted (R : Spec.Assumptions GuardedFragment)
+    (a : Atom) (ha : a.isStrict = true) :
+    Spec.Derivation R [lhs a] [rhs a] :=
+  strict_derivation R (strict_certificate a ha)
+
 /-- Match the exact relation, precision and operand domain before selecting a row. -/
 def Atom.matches (a : Atom) (row : ReportedScalarRule) : Bool :=
   decide (row.report.ruleID = a.ruleID ∧ row.report.input = "fp32" ∧
@@ -132,6 +167,25 @@ def Rules.assumptions (_ : Rules) : Spec.Assumptions GuardedFragment :=
   candidates.filterMap Atom.entry?
 
 instance : CoeOut Rules (Spec.Assumptions GuardedFragment) := ⟨Rules.assumptions⟩
+
+/-- Admission enables this one candidate; it asserts no other numerical law. -/
+theorem admitted (R : Rules) (a : Atom) (h : a.Available) :
+    Spec.Derivation R.assumptions [lhs a] [rhs a] := by
+  by_cases hs : a.isStrict = true
+  · exact strict_admitted R.assumptions a hs
+  have hn : a.isStrict = false := Bool.eq_false_iff.mpr hs
+  have hr : a.report?.isSome = true := by simpa only [Atom.Available, hn, Bool.false_or] using h
+  apply Spec.Derivation.atom (entry a hr)
+  · apply List.mem_filterMap.mpr
+    refine ⟨a, ?_, ?_⟩
+    · cases a <;> simp [candidates]
+    · cases he : a.report? with
+      | none => simp [he] at hr
+      | some row => simp [Atom.entry?, entry, report, he, hn]
+  · exact (report a hr).report.admit _ _ (R.validated a ⟨hn, hr⟩)
+
+theorem rewrite (R : Rules) (a : Atom) (h : a.Available) : [lhs a] ≡[R] [rhs a] :=
+  Spec.FloatingPoint.ofDerivation rfl trivial (admitted R a h)
 
 def add {α : Type} (M : Algebra α) := M.binary (some .fp32) .real .add
 def sub {α : Type} (M : Algebra α) := M.binary (some .fp32) .real .sub
@@ -252,5 +306,14 @@ theorem apply_derivation {α : Type} [Inhabited α] {R : Spec.Assumptions Guarde
   all_goals
     simp [State.setReg, leftValue, rightValue, add, sub, mul, div, zero, one] at h ⊢
     exact congrFun h PUnit.unit
+
+theorem apply_atom {α : Type} [Inhabited α] (R : Rules)
+    (M : Algebra α) (D : Domain α) (hM : Models R.assumptions M D)
+    (s : State α) (atom : Atom) (selected : atom.Available) (a b c : α)
+    (hg : Inputs D a b c atom) : leftValue M a b c atom = rightValue M a b c atom :=
+  apply_derivation M D hM s atom (admitted R atom selected) a b c hg
+
+#axiomsClean strict_certificate
+#axiomsClean strict_admitted
 
 end VeriTile.Triton.FP.ScalarArithmetic

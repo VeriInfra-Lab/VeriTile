@@ -1,12 +1,5 @@
 import bench.examples.FusedSiLU.Proofs.FPProblem
-import bench.examples.FusedSiLU.IO
-import bench.examples.FusedSiLU.Contract
-import bench.examples.FusedSiLU.Kernels
-import bench.examples.FusedSiLU.Proofs.FP
-import VeriTile.Triton.DSL
-import VeriTile.Triton.Float.StructuralIO
-import VeriTile.Triton.Float.Kernel
-import VeriTile.Meta.StatementAudit
+import bench.examples.FusedSiLU.Proofs.LegacyFPEquiv
 import VeriTile.Triton.Float.Rounded.Roundings
 
 namespace VeriTile.Bench.Examples.FusedSiLU.RoundedFP

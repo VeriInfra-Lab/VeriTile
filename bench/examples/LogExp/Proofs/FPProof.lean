@@ -1,12 +1,5 @@
 import bench.examples.LogExp.Proofs.FPProblem
-import bench.examples.LogExp.IO
-import bench.examples.LogExp.Contract
-import VeriTile.Triton.Source
-import bench.examples.LogExp.Kernels
-import bench.examples.LogExp.Proofs.FP
-import VeriTile.Triton.Float.LogExp
-import VeriTile.Triton.Float.Kernel
-import VeriTile.Meta.StatementAudit
+import bench.examples.LogExp.Proofs.LegacyFPEquiv
 import VeriTile.Triton.Float.Rounded.StrictLaunches
 import bench.examples.LogExp.Proofs.RoundedValues
 import VeriTile.Meta.Disprove

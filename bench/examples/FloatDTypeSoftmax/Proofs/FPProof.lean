@@ -1,12 +1,5 @@
 import bench.examples.FloatDTypeSoftmax.Proofs.FPProblem
-import bench.examples.FloatDTypeSoftmax.IO
-import bench.examples.FloatDTypeSoftmax.Contract
-import bench.examples.FloatDTypeSoftmax.Kernels
-import bench.examples.FloatDTypeSoftmax.Proofs.FP
-import VeriTile.Triton.DSL
-import VeriTile.Triton.Float.Reciprocal
-import VeriTile.Triton.Float.Kernel
-import VeriTile.Meta.StatementAudit
+import bench.examples.FloatDTypeSoftmax.Proofs.LegacyFPEquiv
 import VeriTile.Triton.Float.Rounded.StrictLaunches
 import VeriTile.Meta.Disprove
 import bench.examples.FloatDTypeSoftmax.Proofs.RoundedValues

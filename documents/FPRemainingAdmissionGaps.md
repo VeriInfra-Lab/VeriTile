@@ -41,11 +41,9 @@ results are checked independently by CI.
 
 ## Available catalogue and actual use
 
-A rule is used without a row only when the rounding axioms prove it
-([StrictRules](../VeriTile/Triton/Float/Rounded/StrictRules.lean)): commutation of `+` and `*`.
-The earlier classification of 42 instances as proved in a software IEEE model
-is withdrawn; such a proof does not replace a row. 36 admitted
-experimental instances remain. The separate rejected matrix candidate is exposed by
+[CurrentAdmission](../VeriTile/Triton/Float/CurrentAdmission.lean) classifies the
+78 distinct instances as 42 strict-model proofs and 36 admitted
+experimental instances. The separate rejected matrix candidate is exposed by
 [DotAdmission](../VeriTile/Triton/Float/DotAdmission.lean) and is not added to
 those 36 admissions. The 36 are a catalogue pool, not a count of relations
 used by every proof or enabled by every rule API.
@@ -115,9 +113,10 @@ row applies to its recorded backend, domain and candidate graph. The measured
 the accepted shift/cancellation variants use `libdevice.exp`. Ordinary division
 and `div_rn` also remain distinct.
 
-StableLogSumExp is a refutation in the rounded-real semantics
-([FPEquiv](../bench/examples/StableLogSumExp/FPEquiv.lean)): a rounding that
-admits the table separates the two kernels.
+StableLogSumExp proves the fallback-preserving candidate against its
+direct reference. The [unconditional target](../bench/examples/StableLogSumExp/Proofs/Unconditional.lean)
+has a checked logical countermodel satisfying the selected rules and domain;
+this is a logical obstruction, independently of numerical gate outcomes.
 
 Use the [rewrite-rule guide](FloatingPointRewriteRules.md) for relation definitions
 and the [special-value guide](FloatingPointSpecialValues.md) for model boundaries.

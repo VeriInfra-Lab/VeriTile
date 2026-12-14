@@ -1,12 +1,5 @@
 import bench.examples.RowWiseMax.Proofs.FPProblem
-import bench.examples.RowWiseMax.IO
-import bench.examples.RowWiseMax.Contract
-import bench.examples.RowWiseMax.Kernels
-import bench.examples.RowWiseMax.Proofs.FP
-import VeriTile.Triton.DSL
-import VeriTile.Triton.Float.StructuralIO
-import VeriTile.Triton.Float.Kernel
-import VeriTile.Meta.StatementAudit
+import bench.examples.RowWiseMax.Proofs.LegacyFPEquiv
 import VeriTile.Triton.Float.Rounded.Roundings
 
 namespace VeriTile.Bench.Examples.RowWiseMax.RoundedFP

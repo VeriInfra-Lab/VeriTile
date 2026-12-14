@@ -1,9 +1,5 @@
 import bench.examples.VectorAdd.Proofs.FPProblem
-import bench.examples.VectorAdd.IO
-import bench.examples.VectorAdd.Contract
-import bench.examples.VectorAdd.Kernels
-import VeriTile.Triton.Float.RewriteTactics
-import VeriTile.Meta.StatementAudit
+import bench.examples.VectorAdd.Proofs.LegacyFPEquiv
 import VeriTile.Triton.Float.Rounded.MaskedBinaryAdd
 import VeriTile.Triton.Float.Rounded.ScatterMemory
 

@@ -1,9 +1,5 @@
 import bench.examples.AdamUpdateGridLaunch.Proofs.FPProblem
-import bench.examples.AdamUpdateGridLaunch.IO
-import bench.examples.AdamUpdateGridLaunch.Contract
-import bench.examples.AdamUpdateGridLaunch.Kernels
-import VeriTile.Triton.Float.RewriteTactics
-import VeriTile.Meta.StatementAudit
+import bench.examples.AdamUpdateGridLaunch.Proofs.LegacyFPEquiv
 import VeriTile.Triton.Float.Rounded.StrictLaunches
 import VeriTile.Triton.Float.Rounded.MaskedBinaryAdd
 import VeriTile.Triton.Float.Rounded.Roundings

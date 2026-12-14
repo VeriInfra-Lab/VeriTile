@@ -3,8 +3,8 @@
 
 Historical rows are immutable evidence, not the current empirical rule set.
 By default no strict exclusions are applied: a source name or classification
-label is not a checked, domain-matched Lean certificate.
-
+label is not a checked, domain-matched Lean certificate. --current verifies
+the compiled typed registry and evaluates its metadata with Lean first.
 It imports no experiment runner, runs no GPU work, and writes no reports.
 """
 
@@ -358,10 +358,30 @@ def main():
     parser.add_argument("--root", type=Path, default=root)
     parser.add_argument("--catalogue", type=Path)
     parser.add_argument("--details", action="store_true")
+    parser.add_argument("--current", action="store_true",
+                        help="verify/evaluate the typed current view with Lean before excluding strict instances")
+    parser.add_argument("--receipt", type=Path, help="workspace build receipt for --current")
+    parser.add_argument("--lean", type=Path, help="exact Lean executable for --current --receipt")
     args = parser.parse_args()
     try:
         root = args.root.resolve()
         result = inventory(root, args.catalogue, args.details)
+        if args.current:
+            import export_current_fp_rules as current
+            view, build = current.lean_view(root, args.receipt, args.lean)
+            view = current.checked_view(root, view)
+            result.pop("current_empirical_pool_instances_conservative")
+            result.update({
+                "verified_strict_exclusions": view["counts"]["strict_instances"],
+                "verified_current_empirical_pool_instances": view["counts"]["empirical_instances"],
+                "current_counts": view["counts"],
+                "current_verification": view["verification"],
+                "checked_source_receipts": len(build.get("checked_source_receipts", {})),
+                "proof_status": "Typed Lean source certificates evaluated after build validation; exact historical domain/precision mapping verified.",
+                "build_validation_mode": ("recursive source/object/import receipts" if args.receipt else "fresh lake build"),
+            })
+        elif args.receipt or args.lean:
+            raise ValueError("--receipt and --lean require --current")
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.error(str(error))

@@ -2,7 +2,8 @@ import VeriTile.Triton.Float.Rounded.StrictBridge
 import bench.examples.AdamUpdateGridLaunch.IO
 import bench.examples.AdamUpdateGridLaunch.Kernels
 
-/-! The pair of kernels and the public rounded-real problem. -/
+/-! Public rounded-real FP equivalence.  The earlier specification is preserved
+in Proofs/LegacyFPEquiv.lean; it does not register the current statement. -/
 
 set_option linter.unusedVariables false
 

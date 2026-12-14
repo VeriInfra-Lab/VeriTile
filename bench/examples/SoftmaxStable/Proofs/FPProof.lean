@@ -1,11 +1,5 @@
 import bench.examples.SoftmaxStable.Proofs.FPProblem
-import bench.examples.SoftmaxStable.IO
-import bench.examples.SoftmaxStable.Contract
-import bench.examples.SoftmaxStable.Kernels
-import bench.examples.SoftmaxStable.Proofs.FP
-import VeriTile.Triton.Float.ExponentialLaws
-import VeriTile.Triton.Float.Kernel
-import VeriTile.Meta.StatementAudit
+import bench.examples.SoftmaxStable.Proofs.LegacyFPEquiv
 import VeriTile.Triton.Float.Rounded.StrictLaunches
 import bench.examples.SoftmaxStable.Proofs.RoundedValues
 import VeriTile.Meta.Disprove

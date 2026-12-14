@@ -95,6 +95,79 @@ private theorem eval_mul {α : Type} [Inhabited α] (M : Algebra α)
         (Structural.evalOp M p y s).bind fun vy =>
           some (bop (M.binary p .real .mul) bc vx vy)) := rfl
 
+private theorem assignment_add_commute {α : Type} [Inhabited α] (R : Spec.Assumptions GuardedFragment)
+    (M : Algebra α) (D : Domain α) (hM : Models R M D)
+    (s : State α) (out : RegName) (a b : Op .real shape)
+    (hd : ∀ va vb, Structural.evalOp M (some .fp32) a s = some va →
+      Structural.evalOp M (some .fp32) b s = some vb →
+      (∀ i, D .finite (va i)) ∧ (∀ i, D .finite (vb i))) :
+    step M (assignment .add out a b) s = step M (assignment .add out b a) s := by
+  simp only [assignment, expression, step, Structural.evalExpr, Structural.evalComputeOp,
+    ComputeDType.eraseDType, eval_add]
+  cases ha : Structural.evalOp M (some .fp32) a s <;>
+    cases hb : Structural.evalOp M (some .fp32) b s
+  all_goals simp only [Option.bind_none, Option.bind_some]
+  rename_i va vb
+  obtain ⟨hva, hvb⟩ := hd va vb ha hb
+  apply congrArg (fun v => some (s.setReg out .real shape v))
+  funext i
+  simp only [bop, sameShape_left, sameShape_right]
+  exact ScalarArithmetic.add_comm_strict M D hM s _ _ (hva i) (hvb i)
+
+/-- Lift guarded add commutation through the unchanged prefix and suffix.
+The strict scalar certificate applies to the specified actual operands. -/
+theorem add_commute {α : Type} [Inhabited α] (R : Spec.Assumptions GuardedFragment)
+    (M : Algebra α) (D : Domain α) (hM : Models R M D)
+    (s : State α) (site : Site) (out : RegName) (after : List ComputeStmt)
+    (hd : site.Holds M D s) :
+    run M (site.before ++ assignment .add out site.left site.right :: after) s =
+      run M (site.before ++ assignment .add out site.right site.left :: after) s := by
+  rw [run_append, run_append]
+  cases hp : run M site.before s with
+  | none => rfl
+  | some t =>
+    simp only [Option.bind_some, run]
+    rw [assignment_add_commute R M D hM t out site.left site.right (hd t hp)]
+
+private theorem assignment_mul_commute {α : Type} [Inhabited α] (R : Spec.Assumptions GuardedFragment)
+    (M : Algebra α) (D : Domain α) (hM : Models R M D)
+    (s : State α) (out : RegName) (a b : Op .real shape)
+    (hd : ∀ va vb, Structural.evalOp M (some .fp32) a s = some va →
+      Structural.evalOp M (some .fp32) b s = some vb →
+      (∀ i, D .finite (va i)) ∧ (∀ i, D .finite (vb i))) :
+    step M (assignment .mul out a b) s = step M (assignment .mul out b a) s := by
+  simp only [assignment, expression, step, Structural.evalExpr, Structural.evalComputeOp,
+    ComputeDType.eraseDType, eval_mul]
+  cases ha : Structural.evalOp M (some .fp32) a s <;>
+    cases hb : Structural.evalOp M (some .fp32) b s
+  all_goals simp only [Option.bind_none, Option.bind_some]
+  rename_i va vb
+  obtain ⟨hva, hvb⟩ := hd va vb ha hb
+  apply congrArg (fun v => some (s.setReg out .real shape v))
+  funext i
+  simp only [bop, sameShape_left, sameShape_right]
+  exact ScalarArithmetic.mul_comm_strict M D hM s _ _ (hva i) (hvb i)
+
+/-- Lift guarded mul commutation through the unchanged prefix and suffix.
+The strict scalar certificate applies to the specified actual operands. -/
+theorem mul_commute {α : Type} [Inhabited α] (R : Spec.Assumptions GuardedFragment)
+    (M : Algebra α) (D : Domain α) (hM : Models R M D)
+    (s : State α) (site : Site) (out : RegName) (after : List ComputeStmt)
+    (hd : site.Holds M D s) :
+    run M (site.before ++ assignment .mul out site.left site.right :: after) s =
+      run M (site.before ++ assignment .mul out site.right site.left :: after) s := by
+  rw [run_append, run_append]
+  cases hp : run M site.before s with
+  | none => rfl
+  | some t =>
+    simp only [Option.bind_some, run]
+    rw [assignment_mul_commute R M D hM t out site.left site.right (hd t hp)]
+
+/-- A single source difference with its actual execution context retained. -/
+def Contextual {α : Type} [Inhabited α] (M : Algebra α) (s : State α)
+    (before after : List ComputeStmt) (lhs rhs : ComputeStmt) : Prop :=
+  run M (before ++ lhs :: after) s = run M (before ++ rhs :: after) s
+
 @[spec_rule] theorem contextual_add_commute {α : Type} [Inhabited α]
     (R : Spec.Assumptions GuardedFragment) (M : Algebra α) (D : Domain α)
     (hM : Models R M D) (s : State α) (before after : List ComputeStmt)
