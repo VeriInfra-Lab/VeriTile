@@ -9,7 +9,7 @@ Each completed case has a real correctness file and an independent FP equivalenc
 The correctness statement is `Spec.Real (io ⊨ mathematical_formula)`.
 The FP statement is `originalKernel … ≡[R] optimizedKernel …` (or the corresponding
 IO contracts for transformations with private scratch), with
-`#print_fp_assumptions` separating the empirical atoms and strict certificates
+`#print_fp_assumptions` listing the empirical atoms
 actually used by its proof. Both proof files import the shared sources in `Kernels.lean`. FP execution
 and contract helpers live in the example's `Proofs/FP.lean` and never import the
 correctness counterpart. See the [example index](../bench/examples/README.md)
@@ -148,9 +148,8 @@ without changing its direct reference. Its scheduled IO contract requires fp32
 comparison support, not an assumed branch outcome. The frozen measurements are
 in the [log report](../experiments/floating_point/supplement/log_report/summary.md).
 
-The current `Spec.Derivation` supports empirical atoms, fixed-theory strict
-certificates, symmetry, transitivity and common sequential context. A
-`ProgramSyntax` view selects its strict theory and may additionally enable independently
+The current `Spec.Derivation` supports empirical atoms, symmetry, transitivity and common sequential context. A
+`ProgramSyntax` view may enable independently
 proved structural execution steps through `Spec.ProgramDerivation`, without
 changing the public `≡[R]` notation or the existing syntax-only views. Each step
 preserves the public signature; syntax steps also preserve private scratch
@@ -222,8 +221,7 @@ Stable softmax has independent libdevice source definitions and a scheduled
 one-input contract. `SoftmaxStableFPEquiv.softmax_stable_equiv` derives its
 reduction and normalization from the admitted scalar arithmetic and libdevice
 EXP-SUB atoms. Max and bf16 casts remain opaque; the row length is symbolic
-and positive. `#print_fp_assumptions` separates strict certificates from the
-empirical scalar dependencies.
+and positive. `#print_fp_assumptions` lists the empirical scalar dependencies.
 
 `OnlineSoftmaxFPEquiv.online_softmax_equiv` compares `batch` with `online`
 using `Float/ScheduledIO`. The complete online source runs the recurrence,
@@ -254,8 +252,7 @@ bf16 memory cell a real memory cell. This distinction matters for the
 
 ## Validation
 
-The rules used without a row are those of
-[StrictRules](../VeriTile/Triton/Float/Rounded/StrictRules.lean).
+No rule is used without a row.
 Proof builds, regression checks and independent replay validate the current
 source tree. Experimental rules retain the reports required by their admission.
 
@@ -271,5 +268,5 @@ TritonBenchVectorAddition; run that command in a VeriTileBench checkout. Check:
   certificates, used empirical instances and unresolved external premises.
 
 Run axiom/statement audits and the independent comparator for changed proofs.
-Reuse matching strict certificates and frozen experimental evidence; a change
+Reuse frozen experimental evidence; a change
 of relation, precision, backend or domain needs its own applicable evidence.

@@ -40,9 +40,9 @@ def original (tau : ℝ) : Program where
 def optimized (tau : ℝ) : Program :=
   { original tau with kernel := optimizedKernel tau }
 
-/-- Both product commutations use the shared strict FP32 theorem. -/
-specification mhc_width_equiv (tau : ℝ) :
-    original tau ≡[([] : Spec.Assumptions FP.GuardedFragment)] optimized tau := by
+/-- Both product commutations use the admitted MUL-COMMUTE row. -/
+specification mhc_width_equiv (tau : ℝ) (R : FP.ScalarArithmetic.Rules) :
+    original tau ≡[R] optimized tau := by
   split_equiv
   all_goals solve_fp
 

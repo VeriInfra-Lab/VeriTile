@@ -32,8 +32,7 @@ def original (nCol B : Nat) : FP.Kernel₁ where
 def reversed (nCol B : Nat) : FP.Kernel₁ :=
   { original nCol B with io := reversedIO nCol B }
 
-/-- Reversal uses strictly certified scalar commutation together with the
-admitted association and zero rules used by tree normalization. Every
+/-- Reversal uses the admitted commutation, association and zero rules used by tree normalization. Every
 intermediate guard, successful execution and both memory frames are retained. -/
 specification rowwise_sum_equiv (nCol B : Nat) (hB : 0 < B) (R : Rules) :
     original nCol B ≡[R] reversed nCol B := by

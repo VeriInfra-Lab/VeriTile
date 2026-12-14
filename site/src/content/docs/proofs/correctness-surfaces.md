@@ -215,10 +215,9 @@ specification vector_addition_equiv (nElements blockSize : Nat) :
 
 `original` and `optimized` are program views of the shared `Kernels.lean`
 implementations. Their domain requires finite operands at the actual addition
-site, including evaluated masked lanes. The proof uses a strict FP32
-commutation certificate under the fixed software theory. The empty experimental
-rule list does not remove those model, precision or domain conditions and does
-not claim hardware conformance. The FP entry does not import the Real proof.
+site, including evaluated masked lanes. The proof uses the admitted
+`ADD-COMMUTE` row of the scalar rule table `R`. The statement keeps the precision
+and domain conditions and does not claim hardware conformance. The FP entry does not import the Real proof.
 
 Other transformations use experimental rules. For example,
 [LogExp/FPEquiv.lean](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/LogExp/FPEquiv.lean) states
@@ -226,7 +225,7 @@ Other transformations use experimental rules. For example,
 `R : FP.LogExp.Rules`. Its guarded `log_exp_cancel` relation is an explicit
 assumption; the proof connects it to both complete source executions and their
 memory frames. [Current rule use](https://github.com/VeriInfra-Lab/VeriTile/blob/main/documents/FPRemainingAdmissionGaps.md) distinguishes
-strict certificates, experimental catalogue entries and actual proof dependencies.
+experimental catalogue entries and actual proof dependencies.
 
 Experimental parameters select available assumptions. Lean checks the
 conditional derivation under the selected `R`; it does not automatically

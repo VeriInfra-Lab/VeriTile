@@ -34,12 +34,7 @@ theorem else_arm (R : FP.ScalarArithmetic.Rules) :
 
 /-- info: FP assumptions used by then_arm:
 ---
-info:   none
----
-info: Strict model certificates used by then_arm:
----
-info:   model: VeriTile.rounded-real/laws-of-every-rounding
-    certificate: List.Forall₂.cons (FP.ScalarArithmetic.strict_certificate FP.ScalarArithmetic.Atom.addCommute rfl) List.Forall₂.nil -/
+info:   add_commute -/
 #guard_msgs in
 #print_fp_assumptions then_arm
 

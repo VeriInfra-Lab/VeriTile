@@ -81,8 +81,6 @@ example : Exponential.Atom.exp_zero.matches ExpAdmission.fp32_exp_zero_libdevice
     Exponential.Atom.exp_neg_inf_sub.matches ExpAdmission.fp32_exp_neg_inf_sub_libdevice = Bool.false ∧
     (Exponential.Atom.exp_neg_inf_sub .libdevice).matches ExpAdmission.fp32_exp_neg_inf_sub = Bool.false := by decide
 
-example (a : Exponential.Atom) : a.isStrict = Bool.false := rfl
-
 example : (Exponential.candidates.filterMap Exponential.Atom.entry?).length = 5 := rfl
 
 example (a : Maximum.Atom) : (Maximum.lhs a).guards = (Maximum.rhs a).guards := by
