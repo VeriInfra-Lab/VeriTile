@@ -529,6 +529,14 @@ Supported stores:
   unsigned value or an int8 or int32 variable; a named constant's value is
   not known to the DSL and is not checked. Comparisons and `tl.maximum`
   accept any integer.
+- **A bf16 tensor beside an integer tensor is computed in fp32.** In
+  `+ - * / %` Triton 3.7.1 converts both operands to fp32 when one is bf16
+  and the other an integer tensor (a variable, or a value with a shape), so
+  `a = 3; h * a` is an fp32 product while `h * 3` is a bf16 one. An fp16
+  tensor beside an integer tensor is converted the same way in `/` and `%`.
+  Triton keeps fp16 in `+ - *`, extrema and comparisons with an integer
+  tensor; the DSL rejects those, and it rejects a comparison, extremum or
+  `tl.where` of a bf16 tensor with an integer tensor: convert explicitly.
 - **A variable assigned an integer literal is an int32 tensor**, as in
   Triton 3.7.1, where an assignment converts a Python number to a tensor. A
   use reads the variable: after `a = 1`, `a + i` is integer arithmetic,
@@ -540,11 +548,9 @@ Supported stores:
   (`tl.arange(0, a)`, a shape entry) is rejected. Where a runtime `if` or a
   `range` loop carries the variable, Triton rejects a float assigned on the
   other path or in the body (`acc = 0` then `acc += x` in a `range` loop);
-  the DSL rejects the same programs. Two differences remain. A bf16 or fp16
-  tensor beside an integer tensor is rejected by the DSL; Triton converts
-  both to fp32 for bf16, and for fp16 keeps fp16 in `+ - *`, extrema and
-  comparisons and uses fp32 in `/` and `%`. And the DSL rejects `a = pid`
-  followed by a branch that assigns a literal where the types differ.
+  the DSL rejects the same programs. One difference remains: the DSL
+  rejects `a = pid` followed by a branch that assigns a literal where the
+  types differ.
   The index of a `tl.static_range` loop is different: it is a Python
   integer, and each use is the literal.
 - **`tl.full` with an integer type keeps the low bits of its fill value.**
