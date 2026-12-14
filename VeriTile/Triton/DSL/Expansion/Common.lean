@@ -136,7 +136,7 @@ partial def literalRational? (t : Syntax) : Option (Bool × Nat × Nat) :=
 rounded to a double, then to fp32. `none` outside the normal fp32 range. -/
 def pythonFloatAsFP32? (n d : Nat) : Option (Nat × Nat) :=
   if n == 0 then none
-  else if n * 2 ^ 126 < d || n ≥ d * 2 ^ 127 then none
+  else if n * 2 ^ 126 < d || n > d * ((2 ^ 24 - 1) * 2 ^ 104) then none
   else
     let v64 := roundPositiveRational 53 n d
     some (roundPositiveRational 24 v64.1 v64.2)
@@ -352,6 +352,15 @@ partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat
       binary a b Bool.true fun n₁ d₁ n₂ d₂ =>
         if n₂ == 0 then none
         else some (if n₂ < 0 then -(n₁ * d₂) else n₁ * d₂, d₁ * n₂.natAbs)
+  -- Python's `//` and `%` on two integers round toward minus infinity.
+  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
+      let (floatA, n₁, _) ← pythonConstant? a
+      let (floatB, n₂, _) ← pythonConstant? b
+      if floatA || floatB || n₂ == 0 then none else some (Bool.false, Int.fdiv n₁ n₂, 1)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => do
+      let (floatA, n₁, _) ← pythonConstant? a
+      let (floatB, n₂, _) ← pythonConstant? b
+      if floatA || floatB || n₂ == 0 then none else some (Bool.false, Int.fmod n₁ n₂, 1)
   | _ => none
 where
   /-- Round a positive fraction to a double; `none` outside a range that
@@ -409,15 +418,22 @@ partial def exactConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat)
       else some (Bool.true, if n₂ < 0 then -(n₁ * d₂) else n₁ * d₂, d₁ * n₂.natAbs)
   | _ => none
 
-/-- The single literal Triton receives for a compound expression of literals
-with a Python float value; `none` for a bare literal or anything else. -/
-partial def foldedPythonFloat? (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+/-- The single literal Triton receives for a compound expression of
+literals: Python evaluates it first. An integer value gives an integer
+literal (`1 + 2` is `3`, `7 // 2` is `3`), a float value a float literal.
+`none` for a bare literal or anything else. -/
+partial def foldedPythonNumber? (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
   let rec compound : TSyntax `tritonExpr → Bool
     | `(tritonExpr| ($inner:tritonExpr)) => compound inner
     | `(tritonExpr| $_:tritonExpr + $_:tritonExpr) | `(tritonExpr| $_:tritonExpr - $_:tritonExpr)
-    | `(tritonExpr| $_:tritonExpr * $_:tritonExpr) | `(tritonExpr| $_:tritonExpr / $_:tritonExpr) => Bool.true
+    | `(tritonExpr| $_:tritonExpr * $_:tritonExpr) | `(tritonExpr| $_:tritonExpr / $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr // $_:tritonExpr) | `(tritonExpr| $_:tritonExpr % $_:tritonExpr) => Bool.true
     | _ => Bool.false
   unless compound stx do return none
+  if let some (Bool.false, value, _) := pythonConstant? stx then
+    let magnitude := Syntax.mkNumLit (toString value.natAbs)
+    if value < 0 then return some (← `(tritonExpr| (-$magnitude:num)))
+    else return some (← `(tritonExpr| $magnitude:num))
   let some (Bool.true, n, d) := pythonConstant? stx | return none
   -- Where Python's double is the double nearest the exact value of the
   -- expression, and that value has a finite decimal expansion, write the exact
@@ -954,22 +970,27 @@ partial def floatLiteralSyntax : TSyntax `tritonExpr → Bool
 
 /-- A float literal assigned to a variable, as the fp32 value Triton gives
 the variable: the decimal rounded to a double and then to fp32. A literal
-that fp32 represents exactly is returned unchanged. -/
+that fp32 represents exactly is returned unchanged. A nonzero value outside
+the normal fp32 range is an fp64 tensor in Triton 3.7.1, and arithmetic
+beside it is fp64 arithmetic; that is rejected. -/
 partial def fp32AssignedLiteral (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
-  let rounded (x : TSyntax `scientific) : TSyntax `scientific :=
+  let rounded (x : TSyntax `scientific) : MacroM (TSyntax `scientific) := do
+    let outside : MacroM (TSyntax `scientific) := Macro.throwErrorAt x
+      "a float outside the normal fp32 range assigned to a variable is an fp64 tensor in Triton, and arithmetic beside it is fp64 arithmetic; this is not modelled"
     let (mantissa, negativeExponent, exponent) := x.getScientific
-    if exponent > 400 then x else
+    if mantissa == 0 then return x
+    if exponent > 400 then outside else
     let (n, d) := if negativeExponent then (mantissa, 10 ^ exponent) else (mantissa * 10 ^ exponent, 1)
     match pythonFloatAsFP32? n d with
-    | some v => if sameRational v (n, d) then x else (finiteDecimalLiteral? v.1 v.2).getD x
-    | none => x
+    | some v => pure (if sameRational v (n, d) then x else (finiteDecimalLiteral? v.1 v.2).getD x)
+    | none => outside
   match e with
   | `(tritonExpr| ($inner:tritonExpr)) => fp32AssignedLiteral inner
   | `(tritonExpr| $x:scientific) =>
-      let y := rounded x
+      let y ← rounded x
       `(tritonExpr| $y:scientific)
   | `(tritonExpr| -$x:scientific) =>
-      let y := rounded x
+      let y ← rounded x
       `(tritonExpr| -$y:scientific)
   | _ => pure e
 

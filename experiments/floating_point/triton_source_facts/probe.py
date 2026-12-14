@@ -1359,6 +1359,42 @@ def atomic_element(P, OP: tl.constexpr):
 
 
 @triton.jit
+def integer_literal_arithmetic(X, H, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    x = tl.load(X + o)
+    h = tl.load(H + o)
+    if CASE == "q = h * (1 + 2)":
+        q = h * (1 + 2)
+    elif CASE == "r = 2 * 3; q = h * r":
+        r = 2 * 3
+        q = h * r
+    elif CASE == "r = -7 // 2; q = x + r":
+        r = -7 // 2
+        q = x + r
+    elif CASE == "r = 1e-45; q = x * r":
+        r = 1e-45
+        q = x * r
+    elif CASE == "r = 3e-39; q = x * r":
+        r = 3e-39
+        q = x * r
+    elif CASE == "r = 1e40; q = x * r":
+        r = 1e40
+        q = x * r
+    elif CASE == "r = 2e38; q = x * r":
+        r = 2e38
+        q = x * r
+    elif CASE == "q = x * 1e40":
+        q = x * 1e40
+    elif CASE == "static_range: r = j * 0.1; q = x * r":
+        for j in tl.static_range(1, 2):
+            r = j * 0.1
+            q = x * r
+    elif CASE == "static_range: q = h * (j + 1)":
+        for j in tl.static_range(1, 2):
+            q = h * (j + 1)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -2124,6 +2160,23 @@ def main():
             except Exception:
                 row.append(f"{name}: rejected")
         print(f"  tl.atomic_{op}: " + ", ".join(row))
+
+    print("\n== arithmetic on integer literals, and assigned floats outside the fp32 range (source IR)")
+    for case in ("q = h * (1 + 2)", "r = 2 * 3; q = h * r", "r = -7 // 2; q = x + r",
+                 "r = 1e-45; q = x * r", "r = 3e-39; q = x * r", "r = 1e40; q = x * r",
+                 "r = 2e38; q = x * r", "q = x * 1e40",
+                 "static_range: r = j * 0.1; q = x * r", "static_range: q = h * (j + 1)"):
+        try:
+            text = source_ir(integer_literal_arithmetic, {"CASE": case},
+                             {"X": "*fp32", "H": "*bf16", "CASE": "constexpr"}, target)
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:90]}")
+            continue
+        constants = re.findall(r"arith\.constant (-?[0-9][^ ]*|0x[0-9A-F]+) : (\w+)", text)
+        product = re.search(r"arith\.(mulf|addf) [^\n]*: (?:tensor<4x)?(\w+)", text)
+        print(f"  {case}: constants " + ", ".join(f"{v} {t}" for v, t in constants if v not in ("0", "4"))
+              + f"; {product.group(1)} on {product.group(2)}")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

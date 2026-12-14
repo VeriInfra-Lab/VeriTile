@@ -182,6 +182,12 @@ conformance claim.
   Atomics exist for fp32, fp64 and 32-bit and 64-bit integers;
   `tl.atomic_add` also for fp16 and bf16. Sections "atomics: the operand is
   converted to the element type" and "atomics: element types".
+- **Integer literal arithmetic and assigned floats.** `h * (1 + 2)` is a
+  bf16 product by 3; `r = 2 * 3` is an int32 constant. An assigned float
+  outside the normal fp32 range (`1e-45`, `3e-39`, `1e40`) is an fp64
+  constant and the arithmetic beside it is fp64; inline, the same literal is
+  an fp32 constant. Section "arithmetic on integer literals, and assigned
+  floats outside the fp32 range".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

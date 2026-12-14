@@ -1058,6 +1058,18 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   tl.atomic_xor: fp32: xor, fp16: rejected, bf16: rejected, fp64: xor, i8: rejected, i16: rejected, i32: xor, i64: xor, u8: rejected, u16: rejected, u32: xor, u64: xor, i1: rejected
   tl.atomic_xchg: fp32: exch, fp16: rejected, bf16: rejected, fp64: exch, i8: rejected, i16: rejected, i32: exch, i64: exch, u8: rejected, u16: rejected, u32: exch, u64: exch, i1: rejected
 
+== arithmetic on integer literals, and assigned floats outside the fp32 range (source IR)
+  q = h * (1 + 2): constants 3 i32, 3.000000e+00 bf16; mulf on bf16
+  r = 2 * 3; q = h * r: constants 6 i32; mulf on f32
+  r = -7 // 2; q = x + r: constants -4 i32; addf on f32
+  r = 1e-45; q = x * r: constants 9.9999999999999998E-46 f64; mulf on f64
+  r = 3e-39; q = x * r: constants 3.000000e-39 f64; mulf on f64
+  r = 1e40; q = x * r: constants 1.000000e+40 f64; mulf on f64
+  r = 2e38; q = x * r: constants 2.000000e+38 f32; mulf on f32
+  q = x * 1e40: constants 1.000000e+40 f64, 0x7F800000 f32; mulf on f32
+  static_range: r = j * 0.1; q = x * r: constants 1.000000e-01 f32; mulf on f32
+  static_range: q = h * (j + 1): constants 2 i32, 2.000000e+00 bf16; mulf on bf16
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True
