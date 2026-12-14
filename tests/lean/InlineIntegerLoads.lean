@@ -77,7 +77,7 @@ example : signedCompare.surfaceBody[2]? = some (.assign .bool [] "h" (.alg
 /-! Beside a uint32 value Triton rejects a negative literal in arithmetic and
 `tl.where`; so does the DSL. -/
 
-/-- error: arithmetic: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
+/-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
 example (U : RegionName) : ComputeKernel := triton {
   tl.region U = tl.uint32
@@ -101,7 +101,7 @@ example (U : RegionName) : (unsignedCompare U).surfaceBody[1]? = some (.assign .
       (.gt .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none) (.constNat 4294967295))
       (.load .nat (.region (Region.cast U) (.constNat 0)) .none) (.constNat 4294967295)))) := rfl
 
-/-- error: tl.where: a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled -/
+/-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
 example (U : RegionName) : ComputeKernel := triton {
   tl.region U = tl.uint32

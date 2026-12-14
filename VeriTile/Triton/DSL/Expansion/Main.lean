@@ -986,6 +986,11 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
   let mut dropped : List String := []
   let mut joined : List String := []
   for name in names do
+    -- Triton 3.7.1 makes a Python integer int32 where the paths join, so a
+    -- float on the other path is a type mismatch.
+    if (envIsPythonInteger thenEnv name && envIsFloatingValue elseEnv name) ||
+        (envIsPythonInteger elseEnv name && envIsFloatingValue thenEnv name) then
+      Macro.throwError (ctx ++ ": `" ++ name ++ "` is an integer literal on one path through this `if` and a float on the other; Triton makes the literal int32 and rejects that. Write the literal as a float")
     match thenEnv.find? (fun entry => entry.1 == name), elseEnv.find? (fun entry => entry.1 == name) with
     | some (_, td, ts, tc), some (_, ed, es, ec) =>
         if td == ed && ts.eq es then
@@ -1005,7 +1010,8 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
   let elseOnly := elseNew.filter fun entry =>
     kept entry && !(thenNew.any fun t => t.1 == entry.1) &&
       (entry.1.startsWith "index of a finished loop: " || joined.contains entry.1)
-  return (thenNew.filter kept).map adjust ++ elseOnly.map adjust ++ base
+  -- A literal assigned on one path is not the variable's value after the `if`.
+  return suspendPythonIntegers ((thenNew.filter kept).map adjust ++ elseOnly.map adjust) ++ base
 
 /-- A variable that enters a loop and is assigned in its body keeps one type.
 
@@ -1015,6 +1021,14 @@ change the type, but the DSL keeps it as a loop over typed registers, where
 the next iteration would read the register of the old type. -/
 partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
   let assigned := exit.take (exit.length - entry.length)
+  -- Triton 3.7.1 makes a Python integer that a `range` loop carries int32,
+  -- and rejects a body that assigns it a float. A `tl.static_range` loop is
+  -- unrolled and accepts it.
+  let staticRange := entry.head?.any fun fact => fact.1.startsWith "python integer index: "
+  unless staticRange do
+    for name in ((assigned.map (·.1)).filter fun name => (name.splitOn ": ").length == 1).eraseDups do
+      if envIsPythonInteger entry name && envIsFloatingValue exit name then
+        Macro.throwError ("loop: `" ++ name ++ "` is an integer literal before the loop and the body assigns it a float; Triton makes the literal int32 and rejects that. Write the literal as a float")
   -- Only the binding that leaves the body is carried to the next iteration.
   let mut seen : List String := []
   for (name, dtype, shape, _) in assigned do
@@ -1246,6 +1260,11 @@ partial def natBlockPtrOffsets (env : Env) (ctx : String)
   pure (← natListTerm staticOffsets.toList, ← opListTerm offsetOps.toList, hasDynamic)
 
 partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
+  let stx : TSyntax `tritonExpr ←
+    if env.any (fun entry => entry.1.startsWith "python integer: ") then
+      pure ⟨← substitutePythonIntegers env stx.raw⟩
+    else pure stx
+  rejectPythonIntegerOutOfRange env stx
   -- Python evaluates arithmetic on literals before Triton sees it.
   if let some literal ← foldedPythonFloat? stx then
     return ← expandExpr env literal
@@ -4748,12 +4767,33 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 let (alg, compute, nextEnv, hasCompute) ← expandStmt env pinned intPinned
                   regionDTypes ptrElems fpSource fpPtrElems facts branched
                 return (#[alg], #[compute], nextEnv, hasCompute)
+          -- A loop body may reassign a variable that holds an integer
+          -- literal, so from a loop statement on its uses are the register.
+          let env :=
+            if st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
+                ["for", "tl.for", "while", "tl.while"].contains st.raw[0].getAtomVal.trimAscii.toString then
+              suspendPythonIntegers env
+            else env
           let st ← unsignedAssignment env st (Inference.regionUnsignedWidth? regionDTypes)
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←
             expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
           -- The uint32 record follows the value through arithmetic and through
           -- pointer variables.
           let nextEnv := followUnsigned env nextEnv (Inference.regionUnsignedWidth? regionDTypes) st
+          -- A variable assigned a literal is a Python number in Triton.
+          let nextEnv := match st with
+            | `(tritonStmt| $i:ident = $e:tritonExpr) =>
+                match nextEnv with
+                | entry :: _ =>
+                    if entry.1 != i.getId.toString then nextEnv
+                    else match pythonIntegerLiteralValue? e with
+                      | some value =>
+                          if entry.2.1 == .real || entry.2.1 == .nat || entry.2.1 == .int then
+                            markPythonInteger value nextEnv
+                          else nextEnv
+                      | none => if floatLiteralSyntax e then markFloatLiteral nextEnv else nextEnv
+                | [] => nextEnv
+            | _ => nextEnv
           -- After a `range` loop its index name is undefined in Triton. A
           -- lowered `while` starts its range at the counter itself and its
           -- body advances the counter, which stays defined.

@@ -766,6 +766,130 @@ def unsigned_widths(O, W, U, I, B, H, CASE: tl.constexpr, N: tl.constexpr):
 
 
 @triton.jit
+def python_integer_range(O, U, I, B, CASE: tl.constexpr):
+    u = tl.load(U)
+    i = tl.load(I)
+    b = tl.load(B)
+    c = i.to(tl.int8)
+    if CASE == 'b + 255':
+        r = b + 255
+    elif CASE == 'b + 256':
+        r = b + 256
+    elif CASE == 'b * 256':
+        r = b * 256
+    elif CASE == 'b // 300':
+        r = b // 300
+    elif CASE == 'b & 300':
+        r = b & 300
+    elif CASE == 'b << 300':
+        r = b << 300
+    elif CASE == '300 + b':
+        r = 300 + b
+    elif CASE == 'b + -1':
+        r = b + -1
+    elif CASE == 'u + -1':
+        r = u + -1
+    elif CASE == 'u + 4294967295':
+        r = u + 4294967295
+    elif CASE == 'u + 4294967296':
+        r = u + 4294967296
+    elif CASE == 'tl.where(u > 1, b, 256)':
+        r = tl.where(u > 1, b, 256)
+    elif CASE == 'b == 300':
+        r = b == 300
+    elif CASE == 'tl.maximum(b, 300)':
+        r = tl.maximum(b, 300)
+    elif CASE == 'u < -1':
+        r = u < -1
+    elif CASE == 'i + 2147483647':
+        r = i + 2147483647
+    elif CASE == 'i + 2147483648':
+        r = i + 2147483648
+    elif CASE == 'c + 200':
+        r = c + 200
+    elif CASE == 'c + -129':
+        r = c + -129
+    else:
+        r = u
+    tl.store(O, r)
+
+
+@triton.jit
+def literal_variable(O, X, I, CASE: tl.constexpr):
+    x = tl.load(X); i = tl.load(I); pid = tl.program_id(0)
+    if CASE == "int then float in if":
+        a = 1
+        if pid > 0:
+            a = x
+    elif CASE == "int then int tensor in if":
+        a = 1
+        if pid > 0:
+            a = i
+    elif CASE == "int then int literal in if":
+        a = 1
+        if pid > 0:
+            a = 2
+    elif CASE == "int then float literal in if":
+        a = 1
+        if pid > 0:
+            a = 2.5
+    elif CASE == "float literal then float tensor in if":
+        a = 1.0
+        if pid > 0:
+            a = x
+    elif CASE == "float literal then int tensor in if":
+        a = 1.0
+        if pid > 0:
+            a = i
+    elif CASE == "int then float in loop":
+        a = 1
+        for j in range(pid):
+            a = x
+    elif CASE == "int then += float in loop":
+        a = 0
+        for j in range(pid):
+            a += x
+    elif CASE == "int then += int tensor in loop":
+        a = 0
+        for j in range(pid):
+            a += i
+    elif CASE == "int then += 1 in loop":
+        a = 0
+        for j in range(pid):
+            a += 1
+    elif CASE == "float lit then += float in loop":
+        a = 0.0
+        for j in range(pid):
+            a += x
+    elif CASE == "float lit then += int tensor in loop":
+        a = 0.0
+        for j in range(pid):
+            a += i
+    elif CASE == "int then += float static":
+        a = 0
+        for j in tl.static_range(3):
+            a += x
+    elif CASE == "int then int in both":
+        if pid > 0:
+            a = 1
+        else:
+            a = 2
+    elif CASE == "int vs float lit in both":
+        if pid > 0:
+            a = 1
+        else:
+            a = 2.5
+    elif CASE == "int lit vs float tensor in both":
+        if pid > 0:
+            a = 1
+        else:
+            a = x
+    else:
+        a = x
+    tl.store(O, a)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1275,6 +1399,27 @@ def main():
         ops = re.findall(r"arith\.(addi|subi|muli|shli|xori|maxsi|maxui|minsi|minui|select|cmpi \w+|[us]itofp)\b[^\n]*?: (i\d+)", text)
         ops = [f"{name} {width}" for name, width in ops if width not in ("i128",)]
         print(f"  {case}: " + " | ".join(dict.fromkeys(ops)))
+
+    print("\n== a Python integer beside an integer tensor: accepted or rejected")
+    for case in ('b + 255', 'b + 256', 'b * 256', 'b // 300', 'b & 300', 'b << 300', '300 + b', 'b + -1', 'u + -1', 'u + 4294967295', 'u + 4294967296', 'tl.where(u > 1, b, 256)', 'b == 300', 'tl.maximum(b, 300)', 'u < -1', 'i + 2147483647', 'i + 2147483648', 'c + 200', 'c + -129'):
+        try:
+            source_ir(python_integer_range, {"CASE": case},
+                      {"O": "*fp32", "U": "*u32", "I": "*i32", "B": "*u8", "CASE": "constexpr"}, target)
+            print(f"  {case}: accepted")
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:110]}")
+
+    print("\n== a variable assigned a literal, then assigned under control flow")
+    for case in ('int then float in if', 'int then int tensor in if', 'int then int literal in if', 'int then float literal in if', 'float literal then float tensor in if', 'float literal then int tensor in if', 'int then float in loop', 'int then += float in loop', 'int then += int tensor in loop', 'int then += 1 in loop', 'float lit then += float in loop', 'float lit then += int tensor in loop', 'int then += float static', 'int then int in both', 'int vs float lit in both', 'int lit vs float tensor in both'):
+        try:
+            text = source_ir(literal_variable, {"CASE": case},
+                             {"O": "*fp32", "X": "*fp32", "I": "*i32", "CASE": "constexpr"}, target)
+            carried = re.findall(r"scf\.(?:if|for)[^\n]*-> \(([^)]*)\)", text)
+            print(f"  {case}: accepted, carried type {carried}")
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:110]}")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

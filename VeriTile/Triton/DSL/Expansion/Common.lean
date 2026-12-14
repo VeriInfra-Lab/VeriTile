@@ -899,6 +899,70 @@ def requireNonzeroDivisor (ctx : String) (dividend divisor : EOut) : MacroM EOut
   return { divisor with term := ← `(Op.intRequire
     (Op.ne ComparableDType.int $bc $divisor.term (Op.constInt 0)) $divisor.term) }
 
+/-- Replace each use of a variable that holds an integer literal by the
+literal. Triton types a Python integer by the tensor beside it, and the
+rules for a literal are the ones the expression expanders apply. -/
+partial def substitutePythonIntegers (env : Env) (raw : Syntax) : MacroM Syntax := do
+  if let `(tritonExpr| $i:ident) := (⟨raw⟩ : TSyntax `tritonExpr) then
+    match envPythonInteger? env i.getId.toString with
+    | some value =>
+        let magnitude := Syntax.mkNumLit (toString value.natAbs)
+        if value < 0 then return (← `(tritonExpr| (-$magnitude:num))).raw
+        else return (← `(tritonExpr| $magnitude:num)).raw
+    | none => return raw
+  match raw with
+  | .node info kind args => return .node info kind (← args.mapM (substitutePythonIntegers env))
+  | other => return other
+
+/-- A float literal, with or without a sign. -/
+partial def floatLiteralSyntax : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($e:tritonExpr)) => floatLiteralSyntax e
+  | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
+  | _ => Bool.false
+
+/-- The value of a Python integer literal, with its sign. -/
+partial def pythonIntegerLiteralValue? : TSyntax `tritonExpr → Option Int
+  | `(tritonExpr| ($e:tritonExpr)) => pythonIntegerLiteralValue? e
+  | `(tritonExpr| $n:num) => some n.getNat
+  | `(tritonExpr| -$n:num) => some (-(n.getNat : Int))
+  | _ => none
+
+/-- Triton 3.7.1 gives a Python integer the type of the integer tensor beside
+it in arithmetic, a bitwise operation, a shift and `tl.where`, and rejects
+the program when that type cannot hold the integer: `b + 300` on uint8,
+`u + -1` on any unsigned type, `i + 2147483648` on int32. The tensor's type
+is known here for an unsigned value and for an int8 or int32 variable. -/
+def rejectPythonIntegerOutOfRange (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
+  let operands : Option (TSyntax `tritonExpr × TSyntax `tritonExpr) := match stx with
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
+    | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) => some (a, b)
+    | _ => none
+  let some (a, b) := operands | return
+  let variableDType? (e : TSyntax `tritonExpr) : Option DInfo := match e with
+    | `(tritonExpr| ($i:ident)) | `(tritonExpr| $i:ident) =>
+        (env.find? fun entry => entry.1 == i.getId.toString).map (·.2.1)
+    | _ => none
+  let check (tensor literal : TSyntax `tritonExpr) : MacroM Unit := do
+    let some value := pythonIntegerLiteralValue? literal | return
+    let range : Option (String × Int × Int) :=
+      match unsignedWidth? env tensor with
+      | some width => some ("uint" ++ toString width, 0, 2 ^ width - 1)
+      | none => match variableDType? tensor with
+        | some .int8 => some ("int8", -128, 127)
+        | some .int32 => some ("int32", -2147483648, 2147483647)
+        | _ => none
+    let some (name, low, high) := range | return
+    if value < 0 && low == 0 then
+      Macro.throwErrorAt literal ("a negative Python integer beside a " ++ name ++ " tensor: Triton rejects this. Convert one of them explicitly")
+    unless low ≤ value && value ≤ high do
+      Macro.throwErrorAt literal ("Python integer " ++ toString value ++ " is out of range for " ++ name ++ ": Triton rejects this. Convert one of them explicitly")
+  check a b
+  check b a
+
 /-- An unsigned result reduced modulo 2^width, as Triton's instruction of
 that width leaves it. -/
 def wrapUnsigned (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do
