@@ -113,12 +113,14 @@ class ExamplePairTests(unittest.TestCase):
             (ROOT / "tests/lean/OptimizedCoreRealExamples.lean").read_text()), "")
 
     def test_public_scheduled_contracts_match_proved_execution_contracts(self):
-        families = ("SoftmaxStable", "StableLogSumExp", "OnlineSoftmax", "Welford", "FusedLayerNorm")
+        # The earlier statements of Welford and FusedLayerNorm are withdrawn:
+        # they relied on a count-conversion certificate from the IEEE model.
+        families = ("SoftmaxStable", "StableLogSumExp", "OnlineSoftmax")
         build = subprocess.run(
-            ["lake", "build", *(f"bench.examples.{name}.FPEquiv" for name in families)],
+            ["lake", "build", *(f"bench.examples.{name}.Proofs.LegacyFPEquiv" for name in families)],
             cwd=ROOT, text=True, capture_output=True, timeout=300)
         self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-        source = "\n".join(f"import bench.examples.{name}.FPEquiv" for name in families)
+        source = "\n".join(f"import bench.examples.{name}.Proofs.LegacyFPEquiv" for name in families)
         source += "\nopen VeriTile Triton Bench.Examples\n"
         for public, internal, names in (
             ("SoftmaxStableFPEquiv", "SoftmaxStableFPContract", ("stable", "naive")),
@@ -132,18 +134,6 @@ class ExamplePairTests(unittest.TestCase):
                 source += f'''
 example (x y : RegionName) (N : Nat) :
     {public}.{name} x y N = {expected} := rfl
-'''
-        for name in ("online", "twopass"):
-            source += f'''
-example (x mean variance : RegionName) (N stride : Nat) (empty : FP.Equational.ReductionPlan 0) :
-    WelfordFPEquiv.{name} x mean variance N stride empty =
-      WelfordFPContract.{name} x mean variance N stride empty := rfl
-'''
-        for name in ("fused", "twopass"):
-            source += f'''
-example (x g b y : RegionName) (N stride : Nat) (eps : Real) (empty : FP.Equational.ReductionPlan 0) :
-    FusedLayerNormFPEquiv.{name} x g b y N stride eps empty =
-      LayerNormFPContract.{name} x g b y N stride eps empty := rfl
 '''
         self.assertEqual(self.lean(source), "")
 
@@ -298,7 +288,7 @@ example (B : Nat) :
 
         for name, headline, _, atom in PAIRS:
             with self.subTest(case=name):
-                source = (ROOT / f"bench/examples/{name}/FPEquiv.lean").read_text()
+                source = (ROOT / f"bench/examples/{name}/Proofs/LegacyFPEquiv.lean").read_text()
                 source += f'''
 open Lean Elab Command in
 run_cmd do
