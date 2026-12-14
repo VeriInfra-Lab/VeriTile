@@ -710,6 +710,38 @@ partial def pythonIntegerSyntax (env : Env) : TSyntax `tritonExpr → Bool
       pythonIntegerSyntax env a && pythonIntegerSyntax env b
   | _ => Bool.false
 
+/-- The value of a condition written with integer literals only, when it has
+one: integer arithmetic, comparisons, `and`, `or`, `not`. -/
+partial def literalInteger? : TSyntax `tritonExpr → Option Int
+  | `(tritonExpr| $n:num) => some (Int.ofNat n.getNat)
+  | `(tritonExpr| ($e:tritonExpr)) => literalInteger? e
+  | `(tritonExpr| -$e:tritonExpr) => (literalInteger? e).map (- ·)
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => do pure ((← literalInteger? a) + (← literalInteger? b))
+  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => do pure ((← literalInteger? a) - (← literalInteger? b))
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do pure ((← literalInteger? a) * (← literalInteger? b))
+  | _ => none
+
+partial def literalCondition? : TSyntax `tritonExpr → Option Bool
+  | `(tritonExpr| ($e:tritonExpr)) => literalCondition? e
+  | `(tritonExpr| True) => some Bool.true
+  | `(tritonExpr| False) => some Bool.false
+  | `(tritonExpr| not $e:tritonExpr) => (literalCondition? e).map (! ·)
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => do pure ((← literalCondition? a) && (← literalCondition? b))
+  | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) => do pure (decide ((← literalInteger? a) = (← literalInteger? b)))
+  | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) => do pure (decide ((← literalInteger? a) ≠ (← literalInteger? b)))
+  | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) => do pure (decide ((← literalInteger? a) < (← literalInteger? b)))
+  | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) => do pure (decide ((← literalInteger? a) ≤ (← literalInteger? b)))
+  | `(tritonExpr| $a:tritonExpr > $b:tritonExpr) => do pure (decide ((← literalInteger? a) > (← literalInteger? b)))
+  | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr) => do pure (decide ((← literalInteger? a) ≥ (← literalInteger? b)))
+  | _ => none
+
+/-- A condition that reads the launch: the program index, the grid, or memory.
+Triton cannot decide such a condition at compile time. -/
+partial def readsLaunch (stx : Syntax) : Bool :=
+  (stx.isAtom && ["tl.program_id(", "tl.program_id(axis=", "tl.num_programs(",
+    "tl.num_programs(axis=", "tl.load("].contains stx.getAtomVal.trimAscii.toString) ||
+  stx.getArgs.any readsLaunch
+
 /-- Triton 3.7.1 integer promotion, for the unsigned widths of two operands.
 Two unsigned operands give the wider type. A Python integer takes the type of
 the tensor beside it. Any other integer operand here is int32: beside uint32
@@ -1387,6 +1419,16 @@ partial def natDimTerm (ctx : String) (d : TSyntax `tritonExpr) :
       let bTerm ← natDimTerm ctx b
       `(($aTerm / $bTerm : Nat))
   | _ => Macro.throwError (ctx ++ ": each entry must be a numeric literal or `$(t)` antiquote")
+
+/-- Triton 3.7.1 requires every dimension of a tensor it builds to be a power
+of 2 (0 and 1 included). A literal dimension is checked here; a symbolic one
+is a condition on the launch. -/
+def checkPowerOfTwoDim (ctx : String) (d : TSyntax `tritonExpr) : MacroM Unit := do
+  if let `(tritonExpr| $n:num) := d then
+    let size := n.getNat
+    if size &&& (size - 1) != 0 then
+      Macro.throwErrorAt d
+        (ctx ++ ": the dimension " ++ toString size ++ " is not a power of 2; Triton rejects this")
 
 def natListTerm (ctx : String) (dims : Array (TSyntax `tritonExpr)) :
     MacroM (TSyntax `term × List (TSyntax `term)) := do

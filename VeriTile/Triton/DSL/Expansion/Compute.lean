@@ -1854,6 +1854,7 @@ partial def expandShapeDims (ctx : String) (dims : Array (TSyntax `tritonExpr)) 
     MacroM (TSyntax `term × SInfo) := do
   let mut dimTerms : Array (TSyntax `term) := #[]
   for d in dims do
+    checkPowerOfTwoDim ctx d
     dimTerms := dimTerms.push (← natDimTerm (ctx ++ " dims") d)
   let rec shapeTerm : List (TSyntax `term) → MacroM (TSyntax `term)
     | [] => `(([] : TileShape))
@@ -2104,6 +2105,7 @@ partial def expandReshapeLike (expandExpr : ExprExpander) (env : Env) (ctx : Str
     (e : TSyntax `tritonExpr) (dims : Array (TSyntax `tritonExpr)) :
     MacroM EOut := do
   let e' ← expandExpr env e
+  for d in dims do checkPowerOfTwoDim ctx d
   let (outShape, outDims) ← natListTerm ctx dims
   let inDims := match e'.shape with | .dims ds => ds
   match literalProduct? inDims, literalProduct? outDims with

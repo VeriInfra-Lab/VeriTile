@@ -4667,6 +4667,17 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         ← `(ComputeStmt.ifThen (Op.constBool Bool.false) []), env,
         Bool.false)
   | `(tritonStmt| tl.static_assert($cond:tritonExpr $[, $_msg:str]?)) => do
+      -- Triton 3.7.1 rejects an assertion that is false, one that is a bare
+      -- integer, and one that reads the launch. Those written with literals
+      -- only are decided here.
+      if literalCondition? cond == some Bool.false then
+        Macro.throwErrorAt cond "tl.static_assert: the condition is false; Triton rejects this"
+      if (literalInteger? cond).isSome then
+        Macro.throwErrorAt cond
+          "tl.static_assert: an integer is not a compile-time condition; Triton rejects this"
+      if readsLaunch cond.raw then
+        Macro.throwErrorAt cond
+          "tl.static_assert: the condition depends on the launch and cannot be decided at compile time; Triton rejects this"
       discard <| expandExpr env cond
       pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
         ← `(ComputeStmt.alg (Stmt.ifThen (Op.constBool Bool.false) [])), env,
