@@ -104,6 +104,10 @@ conformance claim.
   `c * x` on fp32 is `mulf` of `uitofp c` and `x`, not a selection, so a
   false mask times an infinity is NaN. `.to(tl.int1)` compares with zero.
   Section "Bool (i1) operands".
+- **A counter after its loop.** After `while i < n: ...; i += 1` the counter
+  holds its final value. After `for i in range(i, n): ...; i += 1`, the same
+  shape written as a `range` loop, the name is `ub.poison`. Section "a
+  counter read after its loop".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

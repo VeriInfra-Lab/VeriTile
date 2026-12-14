@@ -964,6 +964,22 @@ def boolean_arithmetic(O, X, I, CASE: tl.constexpr):
 
 
 @triton.jit
+def while_counter(O, I, N, CASE: tl.constexpr):
+    i = tl.load(I).to(tl.int64)
+    n = tl.load(N).to(tl.int64)
+    acc = i * 0
+    if CASE == "while i < n: ...; i += 1":
+        while i < n:
+            acc += i
+            i += 1
+    elif CASE == "for i in range(i, n): ...; i += 1":
+        for i in range(i, n):
+            acc += i
+            i += 1
+    tl.store(O, acc + i)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1518,6 +1534,14 @@ def main():
         ops = re.findall(r"arith\.(addi|subi|muli|andi|xori|addf|mulf|divf|extui|uitofp|sitofp|cmpi \w+|cmpf \w+)\b[^\n]*?: (i\d+|f\d+)", text)
         ops = [f"{name} {width}" for name, width in ops if width != "i64"]
         print(f"  {case}: " + " | ".join(ops[2:]))
+
+    print("\n== a counter read after its loop: `while` against a `range` loop of the same shape (source IR)")
+    for case in ("while i < n: ...; i += 1", "for i in range(i, n): ...; i += 1"):
+        text = source_ir(while_counter, {"CASE": case},
+                         {"O": "*i64", "I": "*i32", "N": "*i32", "CASE": "constexpr"}, target)
+        loop = "scf.while" if "scf.while" in text else "scf.for"
+        print(f"  {case}: {loop}; the value read after the loop is "
+              + ("ub.poison" if "ub.poison" in text else "the counter"))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
