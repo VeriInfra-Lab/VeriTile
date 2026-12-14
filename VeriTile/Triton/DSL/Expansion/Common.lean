@@ -849,6 +849,9 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.load($p:tritonExpr $[, $_:tritonMemKwarg]*))
   | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*)) =>
       pointer p
+  -- `tl.arange` is an int32 tensor in Triton; the library carries it as a
+  -- natural number.
+  | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr)) => some 32
   | `(tritonExpr| tl.zeros([$_:tritonExpr,*], dtype=$dt:tritonDType))
   | `(tritonExpr| tl.zeros([$_:tritonExpr,*], $dt:tritonDType))
   | `(tritonExpr| tl.full([$_:tritonExpr,*], $_:tritonExpr, dtype=$dt:tritonDType)) =>
@@ -896,6 +899,9 @@ def followSigned (env newEnv : Env) (regionWidth : String → Option Nat)
           | .int32 => some 32
           | .int8 => some 8
           | .int => value
+          -- A natural-number carrier holds an int32 value when the syntax
+          -- says so and no unsigned type is recorded for it.
+          | .nat => if (envUnsignedWidth? newEnv name).isSome then none else value
           | _ => none
         match width with
         | some width => markSigned width newEnv

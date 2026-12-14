@@ -200,4 +200,29 @@ example (A B O : RegionName) : ComputeKernel := triton {
   tl.store(O + o, acc)
 }
 
+/-! `tl.arange` is int32: an int32 or int64 accumulator keeps its type beside
+it, an int8 accumulator becomes int32. -/
+
+def int32PlusArange (A O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int32, O = tl.int32
+  o = tl.arange(0, 8)
+  acc = tl.load(A + o)
+  for i in range(4) {
+    acc = acc + o
+  }
+  tl.store(O + o, acc)
+}
+
+/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+#guard_msgs (error) in
+example (A O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int8, O = tl.int32
+  o = tl.arange(0, 8)
+  acc = tl.load(A + o)
+  for i in range(4) {
+    acc = acc + o
+  }
+  tl.store(O + o, acc)
+}
+
 end VeriTile.Tests.LoopCarriedVariableTypes

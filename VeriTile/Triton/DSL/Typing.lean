@@ -312,7 +312,7 @@ def envSignedWidth? : Env → String → Option Nat
 def markSigned (width : Nat) (env : Env) : Env :=
   match env with
   | entry :: rest =>
-      if entry.2.1 == .int || entry.2.1 == .int8 || entry.2.1 == .int32 then
+      if entry.2.1 == .int || entry.2.1 == .int8 || entry.2.1 == .int32 || entry.2.1 == .nat then
         (signedValueKey width entry.1, .int, .dims [], none) :: entry :: rest
       else env
   | [] => env
