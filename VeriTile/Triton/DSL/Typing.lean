@@ -336,6 +336,25 @@ def markTensorIndex (env : Env) : Env :=
   | entry :: rest => (tensorIndexKey entry.1, .nat, .dims [], none) :: entry :: rest
   | [] => env
 
+/-- The key of the fact entry placed in front of the `tensorIndexKey` entry of a
+`range` loop whose bounds make the index int64. Triton gives the index the
+promoted type of the bounds; it is int32 otherwise. -/
+def wideIndexKey (name : String) : String := "int64 tensor index: " ++ name
+
+/-- Whether the newest binding of `name` is an int64 `range` index. -/
+def envIsWideIndex : Env → String → Bool
+  | wide :: fact :: entry :: rest, name =>
+      if wide.1 == name || fact.1 == name then Bool.false
+      else if entry.1 == name then wide.1 == wideIndexKey name && fact.1 == tensorIndexKey name
+      else envIsWideIndex (fact :: entry :: rest) name
+  | _, _ => Bool.false
+
+def markWideIndex (wide : Bool) (env : Env) : Env :=
+  match wide, env with
+  | Bool.true, fact :: entry :: rest =>
+      (wideIndexKey entry.1, .nat, .dims [], none) :: fact :: entry :: rest
+  | _, _ => env
+
 /-- The key of the fact entry placed in front of the index of a
 `tl.static_range` loop. Triton unrolls such a loop and its index is a Python
 integer: arithmetic with a Python float is Python double arithmetic. -/

@@ -528,7 +528,7 @@ inductive Stmt : Type where
   | forRange : (idx : RegName) → (start stop step : Nat) → (body : List Stmt) → Stmt
   | forRangeDyn : (idx : RegName) → (start stop step : Op .nat []) → (body : List Stmt) → Stmt
   /-- Signed bounds and index, with a nonnegative stride evaluated once on entry.
-  A zero stride executes no iterations, as in `forRangeDyn`. -/
+  A zero stride has no execution, as in `forRangeDyn`. -/
   | forRangeInt : (idx : RegName) → (start stop : Op .int []) →
       (step : Op .nat []) → (body : List Stmt) → Stmt
   | ifThen  : (cond : Op .bool []) → (body : List Stmt) → Stmt

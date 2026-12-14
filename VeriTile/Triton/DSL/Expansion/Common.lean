@@ -842,7 +842,8 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
     TSyntax `tritonExpr → Option Nat
   | `(tritonExpr| $i:ident) =>
       envSignedWidth? env i.getId.toString <|>
-        (if envIsTensorIndex env i.getId.toString then some 32 else none)
+        (if envIsTensorIndex env i.getId.toString then
+          some (if envIsWideIndex env i.getId.toString then 64 else 32) else none)
   | `(tritonExpr| ($e:tritonExpr)) => signedWidthIn env regionWidth e
   | `(tritonExpr| tl.cast($_:tritonExpr, $dt:tritonDType)) => signedDTypeWidth? dt
   | `(tritonExpr| tl.load($p:tritonExpr $[, $_:tritonMemKwarg]*))

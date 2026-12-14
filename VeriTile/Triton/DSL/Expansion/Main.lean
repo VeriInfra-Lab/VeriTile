@@ -3291,6 +3291,15 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     ensureShape SInfo.scalar stop'.shape "signed range stop"
     ensureShape SInfo.scalar stride'.shape "signed range stride"
     let bodyEnv := (i.getId.toString, DInfo.int, SInfo.scalar, none) :: env
+    -- Triton gives the index the promoted type of the bounds: int64 when one
+    -- is int64, int32 when every bound is int32 or narrower or a Python integer.
+    let boundWidths := [start, stop, stride].map fun bound =>
+      (signedWidthIn env (Inference.regionSignedWidth? regionDTypes) bound,
+        pythonIntegerSyntax env bound)
+    let bodyEnv :=
+      if boundWidths.any (·.1 == some 64) then markSigned 64 bodyEnv
+      else if boundWidths.all (fun bound => bound.1.isSome || bound.2) then markSigned 32 bodyEnv
+      else bodyEnv
     let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
       expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
@@ -4674,6 +4683,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let stop' ← expandNatExpectedExpr env stop
       ensureShape SInfo.scalar stop'.shape "range stop"
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
+      -- Triton gives the index the promoted type of the bounds.
+      let bodyEnv := markWideIndex (signedWidthIn env (Inference.regionSignedWidth? regionDTypes) stop == some 64) bodyEnv
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       checkLoopCarried bodyEnv loopExitEnv
@@ -4703,6 +4714,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ensureShape SInfo.scalar start'.shape "range start"
       ensureShape SInfo.scalar stop'.shape "range stop"
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
+      -- Triton gives the index the promoted type of the bounds.
+      let bodyEnv := markWideIndex (signedWidthIn env (Inference.regionSignedWidth? regionDTypes) start == some 64 || signedWidthIn env (Inference.regionSignedWidth? regionDTypes) stop == some 64) bodyEnv
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       checkLoopCarried bodyEnv loopExitEnv
@@ -4752,6 +4765,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ensureShape SInfo.scalar stop'.shape "range stop"
       ensureShape SInfo.scalar step'.shape "range step"
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
+      -- Triton gives the index the promoted type of the bounds.
+      let bodyEnv := markWideIndex (signedWidthIn env (Inference.regionSignedWidth? regionDTypes) start == some 64 || signedWidthIn env (Inference.regionSignedWidth? regionDTypes) stop == some 64 || signedWidthIn env (Inference.regionSignedWidth? regionDTypes) step == some 64) bodyEnv
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       checkLoopCarried bodyEnv loopExitEnv

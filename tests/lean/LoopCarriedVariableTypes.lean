@@ -149,4 +149,55 @@ example (A B O : RegionName) : ComputeKernel := triton {
   tl.store(O + o, acc)
 }
 
+/-! The index of a `range` loop has the promoted type of its bounds: int64
+when a bound is int64, int32 otherwise. -/
+
+def int32Index (A B O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int32, B = tl.int32, O = tl.int32
+  o = tl.arange(0, 8)
+  acc = tl.load(A + o)
+  n = tl.load(B)
+  for i in range(n) {
+    acc = acc + i
+  }
+  tl.store(O + o, acc)
+}
+
+def int64IndexIntoInt64 (A B O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int64, B = tl.int64, O = tl.int64
+  o = tl.arange(0, 8)
+  acc = tl.load(A + o)
+  n = tl.load(B)
+  for i in range(n) {
+    acc = acc + i
+  }
+  tl.store(O + o, acc)
+}
+
+/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+#guard_msgs (error) in
+example (A B O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int32, B = tl.int64, O = tl.int64
+  o = tl.arange(0, 8)
+  acc = tl.load(A + o)
+  n = tl.load(B)
+  for i in range(n) {
+    acc = acc + i
+  }
+  tl.store(O + o, acc)
+}
+
+/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+#guard_msgs (error) in
+example (A B O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int32, B = tl.int64, O = tl.int64
+  o = tl.arange(0, 8)
+  acc = tl.load(A + o)
+  n = tl.load(B)
+  for i in range(1, n) {
+    acc = acc + i
+  }
+  tl.store(O + o, acc)
+}
+
 end VeriTile.Tests.LoopCarriedVariableTypes
