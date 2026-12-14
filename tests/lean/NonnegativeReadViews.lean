@@ -20,11 +20,14 @@ def copied (metadata : Region .nat) : ComputeKernel :=
 
 /-- The mathematical metadata interpretation retains the exact input read,
 addition and current memory, for all natural values and arithmetic backends.
-This theorem does not assert a native signed32 representation for large Nat. -/
+The view's carrier is the unsigned 32-bit one, so the sum is reduced modulo
+2^32; on admitted signed32 values whose sum stays below 2^31 that is the sum
+itself. This theorem does not assert a native signed32 representation for
+large Nat. -/
 theorem reads_current_metadata {α : Type} [Inhabited α] (M : Algebra α)
     (metadata : Region .nat) (s : State α) :
     ∃ t, run M (copied metadata).surfaceBody s=some t ∧ t.mem=s.mem ∧
-      t.regs .nat [] "next_count"=some (fun _=>(s.mem metadata.name 0).read .nat+1) := by
+      t.regs .nat [] "next_count"=some (fun _=>((s.mem metadata.name 0).read .nat+1) % 4294967296) := by
   refine ⟨?_,?_,?_,?_⟩
   rotate_left
   · simp [copied,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,

@@ -654,11 +654,108 @@ partial def tensorScalarSource (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $j:ident) => envIsTensorIndex env j.getId.toString
   | _ => Bool.false
 
-/-- A variable whose newest binding was read from `tl.uint32` storage. -/
+/-- An expression of Triton type uint32: a variable recorded as read from
+`tl.uint32` storage, a conversion to `tl.uint32`, and any arithmetic, bitwise
+operation, shift, `tl.where`, `tl.maximum` or `tl.minimum` with a uint32
+operand, since Triton converts the other integer operand to uint32. -/
 partial def unsigned32Variable (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $i:ident) => envIsUnsigned32 env i.getId.toString
   | `(tritonExpr| ($e:tritonExpr)) => unsigned32Variable env e
+  | `(tritonExpr| tl.cast($_:tritonExpr, tl.uint32)) => Bool.true
+  | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) => unsigned32Variable env a
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+  | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+      unsigned32Variable env a || unsigned32Variable env b
+  | `(tritonExpr| $a:tritonExpr << $_:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $_:tritonExpr) =>
+      unsigned32Variable env a
+  | stx =>
+      (stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
+        stx.raw.isOfKind ``tritonIdentMethodCastSpaced) &&
+      (match (⟨stx.raw[4]⟩ : TSyntax `tritonDType) with
+        | `(tritonDType| tl.uint32) => Bool.true
+        | _ => Bool.false)
+
+/-- A pointer expression into `tl.uint32` storage: a region declared so, a
+pointer variable assigned from one, and offsets of these. -/
+partial def unsigned32Pointer (env : Env) (isRegion : String → Bool) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) =>
+      isRegion i.getId.toString || envIsUnsigned32Pointer env i.getId.toString
+  | `(tritonExpr| ($e:tritonExpr)) => unsigned32Pointer env isRegion e
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
+      unsigned32Pointer env isRegion a || unsigned32Pointer env isRegion b
+  | `(tritonExpr| $a:tritonExpr - $_:tritonExpr) => unsigned32Pointer env isRegion a
   | _ => Bool.false
+
+/-- The uint32 record after an assignment: the assigned variable is uint32
+when the assigned expression is, and a pointer variable points into uint32
+storage when the assigned pointer does. -/
+def followUnsigned32 (env newEnv : Env) (isRegion : String → Bool)
+    (stmt : TSyntax `tritonStmt) : Env :=
+  let target : Option (String × Bool × Bool) :=
+    match stmt with
+    | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
+        some (i.getId.toString, unsigned32Variable env e, unsigned32Pointer env isRegion e)
+    | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
+    | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
+        some (i.getId.toString,
+          envIsUnsigned32 env i.getId.toString || unsigned32Variable env e,
+          envIsUnsigned32Pointer env i.getId.toString)
+    | _ => none
+  match target, newEnv with
+  | some (name, value, pointer), entry :: _ =>
+      if entry.1 != name then newEnv
+      else if entry.2.1 == .nat && value && !envIsUnsigned32 newEnv name then markUnsigned32 newEnv
+      else if entry.2.1 == .ptr && pointer && !envIsUnsigned32Pointer newEnv name then
+        markUnsigned32Pointer newEnv
+      else newEnv
+  | _, _ => newEnv
+
+/-- An update of a uint32 variable (`u += v`, `u = u + v`) written as the
+plain assignment of the uint32 expression, so the 32-bit wrap applies. -/
+def unsigned32Assignment (env : Env) (stmt : TSyntax `tritonStmt) : MacroM (TSyntax `tritonStmt) := do
+  let natural (i : Ident) : Bool :=
+    match env.find? (fun entry => entry.1 == i.getId.toString) with
+    | some entry => entry.2.1 == .nat
+    | none => Bool.false
+  let unsigned (i : Ident) (e : TSyntax `tritonExpr) : Bool :=
+    natural i && (envIsUnsigned32 env i.getId.toString || unsigned32Variable env e)
+  match stmt with
+  | `(tritonStmt| $i:ident += $e:tritonExpr) =>
+      if unsigned i e then `(tritonStmt| $i:ident = ($i:ident + ($e))) else pure stmt
+  | `(tritonStmt| $i:ident -= $e:tritonExpr) =>
+      if unsigned i e then `(tritonStmt| $i:ident = ($i:ident - ($e))) else pure stmt
+  | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
+      if unsigned i e then `(tritonStmt| $i:ident = ($i:ident * ($e))) else pure stmt
+  | `(tritonStmt| $i:ident = $j:ident + $e:tritonExpr) =>
+      if unsigned j e then `(tritonStmt| $i:ident = ($j:ident + $e)) else pure stmt
+  | `(tritonStmt| $i:ident := $j:ident + $e:tritonExpr) =>
+      if unsigned j e then `(tritonStmt| $i:ident := ($j:ident + $e)) else pure stmt
+  | _ => pure stmt
+
+/-- A uint32 result reduced modulo 2^32, as Triton's 32-bit instruction
+leaves it. -/
+def wrapUnsigned32 (ctx : String) (e : EOut) : MacroM EOut := do
+  unless e.dtype == .nat do return e
+  if e.computeTerm.isSome then
+    Macro.throwError (ctx ++ ": materialize a compute-only uint32 value before arithmetic on it")
+  let (bc, _) ← broadcastTerm e.shape SInfo.scalar ctx
+  return { e with term := ← `(Op.mod IntegralDType.nat $bc $e.term (Op.constNat 4294967296)) }
+
+/-- `u - v` on uint32 values: `(u + 2^32 - v) mod 2^32`. The natural-number
+difference floors at zero, so the minuend is lifted by 2^32 first. -/
+def wrapUnsigned32Sub (ctx : String) (minuend : SInfo) (e : EOut) : MacroM EOut := do
+  unless e.dtype == .nat do return e
+  match e.term with
+  | `(Op.sub $h $bc $x $y) =>
+      let (bcx, _) ← broadcastTerm minuend SInfo.scalar ctx
+      wrapUnsigned32 ctx { e with
+        term := ← `(Op.sub $h $bc (Op.add $h $bcx $x (Op.constNat 4294967296)) $y) }
+  | _ => Macro.throwError (ctx ++ ": uint32 subtraction has an unexpected form")
 
 private def integerLiteralSyntax : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $_:num) => Bool.true

@@ -2097,7 +2097,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let right ← expandNatExpectedExpr env b
         let (bc, shape) ← broadcastTerm left.shape right.shape "signed left shift"
         return ⟨← `(Op.intShiftLeft $bc $left.term $right.term), .int, shape, none, none⟩
-      expandNatBitwise expandExpr env "`<<`" (← `(Op.shiftLeft)) a b
+      let out ← expandNatBitwise expandExpr env "`<<`" (← `(Op.shiftLeft)) a b
+      if unsigned32Variable env a then wrapUnsigned32 "uint32 shift" out else pure out
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => do
       expandNatBitwise expandExpr env "`>>`" (← `(Op.shiftRight)) a b
   | `(tritonExpr| ~$a:tritonExpr) => do
@@ -2192,7 +2193,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
               let aNat ← pointerOffsetIntAsNat a'
               pure ⟨← `(Op.ptrAdd $bc $b'.term $aNat.term), .ptr, outShape, none, none⟩
           | _, _ =>
-              expandArith expandExpr env "arithmetic" (← `(Op.add)) a b
+              let out ← expandArith expandExpr env "arithmetic" (← `(Op.add)) a b
+              if unsigned32Variable env stx then wrapUnsigned32 "uint32 arithmetic" out else pure out
   | `(tritonExpr| $a:tritonExpr - float ($arg:term)) => do
       let argString := toString arg.raw
       unless argString.contains "inf" && !argString.contains "-inf" do
@@ -2201,7 +2203,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => do
       let a' ← expandExpr env a
       if a'.dtype != .ptr then
-        expandArith expandExpr env "arithmetic" (← `(Op.sub)) a b
+        let out ← expandArith expandExpr env "arithmetic" (← `(Op.sub)) a b
+        if unsigned32Variable env stx then wrapUnsigned32Sub "uint32 arithmetic" a'.shape out else pure out
       else
         match ← expandStaticPtrExpr env stx with
         | some sp =>
@@ -2216,7 +2219,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do
       match ← expandBoolMaskMul? expandExpr env a b with
       | some out => pure out
-      | none => expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b
+      | none =>
+          let out ← expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b
+          if unsigned32Variable env stx then wrapUnsigned32 "uint32 arithmetic" out else pure out
   | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => do
       -- Triton's `/` is true division: two integer operands are both
       -- converted to fp32 and the quotient has type fp32.
@@ -3035,6 +3040,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   let markUnsignedLoad (p : TSyntax `tritonExpr)
       (out : TSyntax `term × TSyntax `term × Env × Bool) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
+    if unsigned32Pointer env (Inference.regionIsUnsigned32 regionDTypes) p then
+      return (out.1, out.2.1, markUnsigned32 out.2.2.1, out.2.2.2)
     match ← expandStaticPtrExpr env p with
     | some sp =>
         match regionTermName sp.region with
@@ -4549,8 +4556,12 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 let (alg, compute, nextEnv, hasCompute) ← expandStmt env pinned intPinned
                   regionDTypes ptrElems fpSource fpPtrElems facts branched
                 return (#[alg], #[compute], nextEnv, hasCompute)
+          let st ← unsigned32Assignment env st
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←
             expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
+          -- The uint32 record follows the value through arithmetic and through
+          -- pointer variables.
+          let nextEnv := followUnsigned32 env nextEnv (Inference.regionIsUnsigned32 regionDTypes) st
           -- Thread the pointer element-dtype map the same way `env` is threaded:
           -- prepend this statement's bindings so the *rest* of the block resolves
           -- a pointer name to its most recent binding, not the body's last one.

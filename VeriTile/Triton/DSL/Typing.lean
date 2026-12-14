@@ -292,6 +292,22 @@ def markPythonIndex (env : Env) : Env :=
   | entry :: rest => (pythonIndexKey entry.1, .nat, .dims [], none) :: entry :: rest
   | [] => env
 
+/-- The key of the fact entry placed in front of a pointer variable that
+points into `tl.uint32` storage. -/
+def unsigned32PointerKey (name : String) : String := "tl.uint32 pointer: " ++ name
+
+def envIsUnsigned32Pointer : Env → String → Bool
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then Bool.false
+      else if entry.1 == name then fact.1 == unsigned32PointerKey name
+      else envIsUnsigned32Pointer (entry :: rest) name
+  | _, _ => Bool.false
+
+def markUnsigned32Pointer (env : Env) : Env :=
+  match env with
+  | entry :: rest => (unsigned32PointerKey entry.1, .nat, .dims [], none) :: entry :: rest
+  | [] => env
+
 def markUnsigned32 (env : Env) : Env :=
   match env with
   | entry :: rest =>

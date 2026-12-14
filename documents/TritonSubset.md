@@ -61,27 +61,35 @@ The recorded instructions are in
 `experiments/floating_point/triton_source_facts/report.txt`.
 
 
-## Premise for unsigned integers
+## Unsigned integers
 
-The DSL keeps unsigned values on the natural numbers with no width. Triton
-3.7.1 converts an int32 operand beside a uint32 operand to uint32 (`i + u`,
-`i - u`, `tl.maximum(i, u)`, `i < u`), wraps unsigned arithmetic modulo 2^32,
-and rejects `i // u` and `i % u`.
+The DSL keeps unsigned values on the natural numbers. Triton 3.7.1 converts
+an int32 operand beside a uint32 operand to uint32 (`i + u`, `i - u`,
+`tl.maximum(i, u)`, `i < u`), wraps unsigned arithmetic modulo 2^32, and
+rejects `i // u` and `i % u`.
 
-- A variable assigned from a load of a region declared `tl.uint32` is recorded
-  as unsigned 32-bit. A signed integer beside such a variable in arithmetic,
-  `//`, `%`, a comparison or `tl.maximum`/`tl.minimum` is rejected, and `~u` on
-  it is `2^32 - 1 - u`, `-u` is `(2^32 - u) mod 2^32`, and it converts to bf16 or
-  fp16 with one rounding.
-- The record does not follow the value through arithmetic, a pointer variable,
-  a load used inline in an expression, or the branches of `tl.where`. There the
-  DSL still computes on mathematical integers, and a theorem describes Triton
-  only when the signed value is nonnegative.
-- Unsigned arithmetic is not reduced modulo 2^32 and `u - v` floors at 0. A
-  theorem describes Triton only when no unsigned result leaves 0 to 2^32 - 1.
+- A variable assigned from a load of a region declared `tl.uint32`, directly
+  or through a pointer variable into that region, is recorded as unsigned
+  32-bit. The record follows the value: an expression with a uint32 operand
+  in `+ - * // % & | ^ << >>`, unary `-` and `~`, `tl.where`, `tl.maximum`,
+  `tl.minimum`, or a conversion to `tl.uint32`, is uint32, and so is a
+  variable assigned or updated (`+=`, `-=`, `*=`) from one.
+- uint32 `+`, `*` and `<<` are reduced modulo 2^32, and `u - v` is
+  `(u + 2^32 - v) mod 2^32`, as the 32-bit instructions leave them. `~u` is
+  `2^32 - 1 - u`, `-u` is `(2^32 - u) mod 2^32`, and a uint32 value converts
+  to bf16 or fp16 with one rounding.
+- A signed integer beside a uint32 expression in arithmetic, `//`, `%`, a
+  comparison or `tl.maximum`/`tl.minimum` is rejected: Triton converts it to
+  uint32, where a negative value wraps, and the DSL does not model that
+  conversion.
+- A load used inline in an expression is not typed and is rejected in
+  integer arithmetic; assign it to a variable first.
+- Premises that remain: a shift count is less than 32, and signed integer
+  arithmetic does not leave its type's range. The DSL computes signed values
+  on mathematical integers.
 
 Evidence: `experiments/floating_point/triton_source_facts/report.txt`,
-"int32 beside uint32".
+"int32 beside uint32" and "uint32 arithmetic".
 
 ## Scope Summary
 
