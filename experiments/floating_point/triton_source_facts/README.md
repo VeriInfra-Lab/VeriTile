@@ -152,6 +152,10 @@ conformance claim.
   (300 beside uint8 storage is 44). `tl.arange` is rejected when its length
   is not a power of 2 or its end is not above its start. Section "a load
   inside a stored value or `other`".
+- **`tl.dot` operands.** Two bf16 operands give an fp32 result. Operands of
+  two floating types are rejected, and so are int32 operands. On CUDA the
+  inner dimension must be at least 16, and 32 for int8. Section "tl.dot
+  operands: types and inner dimension".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

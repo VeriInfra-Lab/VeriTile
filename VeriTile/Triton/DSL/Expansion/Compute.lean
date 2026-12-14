@@ -1593,8 +1593,25 @@ use `Op.dotInt`. Mixed integer/floating operands are rejected. -/
 partial def expandDot (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) (options : Option (TSyntax `term) := none)
     (resultHint : Option DInfo := none) : MacroM EOut := do
-  let a0 := (← expandExpr env a).forgetStorageWidth
-  let b0 := (← expandExpr env b).forgetStorageWidth
+  let aRaw ← expandExpr env a
+  let bRaw ← expandExpr env b
+  -- Triton 3.7.1 on CUDA takes int8 and floating operands only.
+  if aRaw.dtype == .int32 || bRaw.dtype == .int32 then
+    Macro.throwError "tl.dot: an int32 operand: Triton rejects this (its operands are int8 or floating)"
+  let a0 := aRaw.forgetStorageWidth
+  let b0 := bRaw.forgetStorageWidth
+  -- Its two floating operands have one type.
+  -- A value on the default carrier with no declared precision is not a
+  -- known type and is not compared.
+  let floatKind (e : EOut) : Option DInfo :=
+    if e.dtype == .real then (if e.computeDType? == some .fp32 then some .fp32 else none)
+    else some e.dtype
+  let differ := match floatKind a0, floatKind b0 with
+    | some left, some right => left != right
+    | _, _ => Bool.false
+  if a0.dtype != .int && b0.dtype != .int && differ then
+    Macro.throwError
+      "tl.dot: operands of two floating types: Triton rejects this. Convert one of them explicitly"
   if (a0.dtype == .int) != (b0.dtype == .int) then
     Macro.throwError
       ("tl.dot: mixed operand dtypes — both operands must be int "

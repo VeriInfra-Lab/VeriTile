@@ -1164,6 +1164,22 @@ def store_and_other(X, H, I, U, CASE: tl.constexpr):
 
 
 @triton.jit
+def dot_operands(X, H, I, U, CASE: tl.constexpr):
+    wide = tl.arange(0, 16)[:, None] * 16 + tl.arange(0, 16)[None, :]
+    small = tl.arange(0, 8)[:, None] * 8 + tl.arange(0, 8)[None, :]
+    if CASE == "bf16 x bf16":
+        r = tl.dot(tl.load(H + wide), tl.load(H + wide))
+    elif CASE == "bf16 x fp32":
+        r = tl.dot(tl.load(H + wide), tl.load(X + wide))
+    elif CASE == "int32 x int32":
+        r = tl.dot(tl.load(I + wide), tl.load(I + wide))
+    elif CASE == "fp32 x fp32, inner dimension 8":
+        r = tl.dot(tl.load(X + small), tl.load(X + small))
+    elif CASE == "int8 x int8, inner dimension 16":
+        r = tl.dot(tl.load(U + wide).to(tl.int8), tl.load(U + wide).to(tl.int8))
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1813,6 +1829,19 @@ def main():
         ops = re.findall(r"(?:arith|tt)\.(load|sitofp|uitofp|extf|truncf|trunci|fptosi|addi|mulf|make_range)\b[^\n]*?: ([^\n]*?) loc", text)
         ops = [f"{name} {kind.replace('tensor<', '').replace('>', '').replace('!tt.ptr<', '*')[:22]}" for name, kind in ops]
         print(f"  {case}: " + " | ".join(ops[1:]))
+
+    print("\n== tl.dot operands: types and inner dimension (source IR, CUDA)")
+    for case in ("bf16 x bf16", "bf16 x fp32", "int32 x int32", "fp32 x fp32, inner dimension 8",
+                 "int8 x int8, inner dimension 16"):
+        try:
+            text = source_ir(dot_operands, {"CASE": case},
+                             {"X": "*fp32", "H": "*bf16", "I": "*i32", "U": "*u8", "CASE": "constexpr"}, target)
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:80]}")
+            continue
+        result = re.search(r"tt\.dot[^\n]*-> (tensor<[^>]*>)", text) or re.search(r"tt\.dot[^\n]*: (tensor<[^>]*>)", text)
+        print(f"  {case}: accepted, result {result.group(1) if result else '?'}")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

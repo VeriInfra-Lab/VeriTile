@@ -561,6 +561,13 @@ Supported stores:
 - **`tl.arange` with literal bounds must have a power-of-two length.**
   Triton 3.7.1 rejects other lengths and an end not above the start; so does
   the DSL when both bounds are literals. A symbolic length is not checked.
+- **`tl.dot` takes operands of one floating type, or int8.** As Triton
+  3.7.1 does, the DSL rejects two operands of different declared floating
+  types and an operand loaded from int32 storage. An operand on the default
+  carrier with no declared precision is not compared. Triton's CUDA backend
+  also requires an inner dimension of at least 16 (32 for int8). That limit
+  is not enforced: it restricts which shapes can be launched, not what the
+  product is, and the small concrete tiles in the tests depend on it.
 - **An update of a variable follows the expression rules.** `v += e`,
   `v -= e`, `v *= e`, `v /= e` and `v = v + e` are the assignment of the
   expression `v + e` and so on, as in Triton 3.7.1. On an integer variable,
