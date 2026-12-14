@@ -420,6 +420,29 @@ partial def expandStore (expandExpr : ExprExpander)
   let destination? : Option DInfo :=
     if boundaryCheck?.isSome then none else destinationDType?
   let integral (d : DInfo) : Bool := d == .nat || d == .int || d == .int8 || d == .int32
+  -- A Python integer outside the element type keeps its low bits: Triton
+  -- 3.7.1 stores -1294967296 for `tl.store(p, 3000000000)` into int32.
+  let literal? : Option Int := match v with
+    | `(tritonExpr| $n:num) => some (Int.ofNat n.getNat)
+    | `(tritonExpr| -$e:tritonExpr) =>
+        match e with
+        | `(tritonExpr| $n:num) => some (-(Int.ofNat n.getNat))
+        | _ => none
+    | _ => none
+  let width? : Option Nat := match destination? with
+    | some .int32 => some 32
+    | some .int8 => some 8
+    | _ => none
+  let v ← match literal?, width? with
+    | some value, some width =>
+        let half : Int := 2 ^ (width - 1)
+        if -half ≤ value && value < half then pure v
+        else
+          let wrapped := (value + half) % (2 * half) - half
+          let digits : TSyntax `num := ⟨Syntax.mkNumLit (toString wrapped.natAbs)⟩
+          let positive ← `(tritonExpr| $digits:num)
+          if wrapped < 0 then `(tritonExpr| -$positive:tritonExpr) else pure positive
+    | _, _ => pure v
   let v' ← match destination? with
     | none => pure v'
     | some dst => do
