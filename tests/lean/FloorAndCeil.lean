@@ -1,0 +1,52 @@
+import VeriTile.Triton.DSL
+
+/-! `tl.floor` and `tl.ceil` on fp32. Triton 3.7.1 emits
+`cvt.rmi.ftz.f32.f32` and `cvt.rpi.ftz.f32.f32` ("floor and ceil" in
+`experiments/floating_point/triton_source_facts/report.txt`): exact rounding,
+with a subnormal input flushed to zero first. With `t` the value truncated
+toward zero, the floor is `t - 1` when `x < t` and `x` is at most `-2^-126`
+(not subnormal), else `t`. -/
+namespace VeriTile.Tests.FloorAndCeil
+open VeriTile.Triton
+
+def floor (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  x = tl.load(X)
+  r = tl.floor(x)
+}
+
+example (X : RegionName) :
+    (floor X).surfaceBody[1]? = some (.assign .real [] "r"
+      (.compute (.alg .fp32 (.where
+        (.lt .real .nil (.ref .real [] "x")
+          (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
+        (.where (.le .real .nil (.ref .real [] "x") (.const (-1.1754943508222875e-38)))
+          (.sub .real .nil (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))) (.const 1.0))
+          (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
+        (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))))) := rfl
+
+def ceil (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  x = tl.load(X)
+  r = tl.ceil(x)
+}
+
+example (X : RegionName) :
+    (ceil X).surfaceBody[1]? = some (.assign .real [] "r"
+      (.compute (.alg .fp32 (.where
+        (.gt .real .nil (.ref .real [] "x")
+          (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
+        (.where (.ge .real .nil (.ref .real [] "x") (.const 1.1754943508222875e-38))
+          (.add .real .nil (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))) (.const 1.0))
+          (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
+        (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))))) := rfl
+
+/-- error: tl.floor: Triton accepts fp32 or fp64 operands only; fp32 is modeled -/
+#guard_msgs in
+def narrowFloor (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.bfloat16
+  x = tl.load(X)
+  r = tl.floor(x)
+}
+
+end VeriTile.Tests.FloorAndCeil

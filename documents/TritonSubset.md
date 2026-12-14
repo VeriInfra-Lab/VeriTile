@@ -355,6 +355,13 @@ Supported stores:
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
   composition's result type, as in Triton. An integer operand is rejected; convert it first.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
+- `tl.floor` and `tl.ceil` on fp32 follow the conversions Triton emits
+  (`cvt.rmi.ftz.f32.f32`, `cvt.rpi.ftz.f32.f32`): exact rounding to an integer,
+  with a subnormal input flushed to zero first, so the floor of a negative
+  subnormal is 0. They are expressed through truncation toward zero and one
+  correction step. The truncation goes through a 64-bit integer, so a value
+  outside that range has no floating-point value here. bf16 and fp16 operands
+  are rejected, as in Triton.
 - On int32 values, `<<` and `>>` take a literal, natural or signed count (the
   left shift is reduced to the signed 32-bit range, the right shift is
   arithmetic) and `~x` is `-x - 1`. Triton's result is undefined for a count
