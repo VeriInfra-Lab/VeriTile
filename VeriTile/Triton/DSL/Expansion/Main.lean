@@ -2041,6 +2041,16 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => do
       expandNatBitwise expandExpr env "`>>`" (← `(Op.shiftRight)) a b
   | `(tritonExpr| ~$a:tritonExpr) => do
+      let a' ← expandExpr env a
+      -- Two's-complement complement of a signed integer is `-x - 1`, which
+      -- never leaves the type's range.
+      if a'.dtype == .int32 || a'.dtype == .int8 || a'.dtype == .int then
+        ensureAlgorithmOnly "~" a'
+        let (bc, shape) ← broadcastTerm a'.shape SInfo.scalar "~"
+        let (bc0, _) ← broadcastTerm SInfo.scalar a'.shape "~"
+        return ⟨← `(Op.sub NumericDType.int $bc
+          (Op.sub NumericDType.int $bc0 (Op.constInt 0) $a'.term) (Op.constInt 1)),
+          a'.dtype, shape, none, none⟩
       expandBoolNot expandExpr env "boolean ~" a
   | `(tritonExpr| not $a:tritonExpr) => do
       expandBoolNot expandExpr env "boolean not" a
