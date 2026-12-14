@@ -32,6 +32,7 @@ written floating-point operations least. It is recorded in
 | `TRITON_DEFAULT_FP_FUSION=0` (the `enable_fp_fusion=False` option) | no multiply-add fusion; `--fmad=false` to ptxas | fusion on |
 | `TRITON_F32_DEFAULT=ieee` | `tl.dot` on fp32 operands takes fp32 inputs | TF32 inputs |
 | `DISABLE_PTXAS_OPT=1` | ptxas runs with `--opt-level 0` | optimized |
+| `TRITON_DEBUG=1` (the `debug=True` option) | device assertions are kept, including the signed overflow check | assertions dropped |
 
 A theorem about a kernel is a statement about the kernel compiled this way.
 Under Triton's defaults the compiler may fuse, and a result that differs
@@ -48,6 +49,15 @@ What the configuration gives, as compiled
 - The LLVM IR carries no fast-math flags, and `(a + b) - b` keeps both
   operations. `a * 2.0` is emitted as `a + a`, which has the same value.
 - `tl.dot` on fp32 operands has no TF32 input precision.
+- **Signed overflow is an error, not a wrapped value.** For `+`, `-` and
+  `*` on signed integers narrower than 64 bits Triton computes the result in
+  int64 and asserts that it fits (`int32 overflow detected for operation
+  add`). The assertion is emitted only in debug mode; without it the same
+  kernel wraps silently. The DSL reads these operations on unbounded
+  integers, which is the kernel's result exactly when no assertion fires.
+  Debug mode leaves the floating-point instructions unchanged. The check
+  does not cover int64 arithmetic, shifts or conversions: for those, "no
+  overflow" stays a premise that nothing checks.
 
 LLVM's `O3` pass pipeline has no switch in Triton 3.7.1 and runs under this
 configuration too. Without fast-math flags it does not reorder or merge

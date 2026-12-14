@@ -6,6 +6,8 @@ them under the configuration in [`../triton-reference.txt`](../triton-reference.
 - `TRITON_DEFAULT_FP_FUSION=0`: no multiply-add fusion.
 - `TRITON_F32_DEFAULT=ieee`: `tl.dot` on fp32 operands takes fp32 inputs, not TF32.
 - `DISABLE_PTXAS_OPT=1`: ptxas assembles without optimization.
+- `TRITON_DEBUG=1`: device assertions are kept, so a signed overflow in
+  `+`, `-` or `*` narrower than 64 bits stops the kernel instead of wrapping.
 
 `probe.py` reads the configuration from that file, sets it before importing
 Triton, compiles small kernels for an NVIDIA target and writes what the
@@ -15,7 +17,9 @@ compiler emitted to `report.txt`:
 
 No GPU is used and nothing is executed. The report shows that every written
 `+ - *` is one `.rn` instruction, that the LLVM IR carries no fast-math
-flags, and that `tl.dot` has no TF32 input precision. It also shows what no
+flags, that `tl.dot` has no TF32 input precision, and that debug mode adds
+the overflow assertions for int32 (none for int64) without changing a
+floating-point instruction. It also shows what no
 setting changes: `/` is `div.full.f32`, and `tl.sqrt`, `tl.rsqrt` and
 `tl.exp` are approximate instructions.
 

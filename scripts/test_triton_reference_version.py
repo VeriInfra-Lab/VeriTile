@@ -29,8 +29,8 @@ class TritonReferenceVersion(unittest.TestCase):
         config = sorted(line.split(":", 1)[1].strip()
                         for line in (EVIDENCE / "triton-reference.txt").read_text().splitlines()
                         if line.startswith("config:"))
-        self.assertEqual(config, ["DISABLE_PTXAS_OPT=1", "TRITON_DEFAULT_FP_FUSION=0",
-                                  "TRITON_F32_DEFAULT=ieee"])
+        self.assertEqual(config, ["DISABLE_PTXAS_OPT=1", "TRITON_DEBUG=1",
+                                  "TRITON_DEFAULT_FP_FUSION=0", "TRITON_F32_DEFAULT=ieee"])
         report = (EVIDENCE / "reference_configuration" / "report.txt").read_text().splitlines()
         document = (ROOT / "documents" / "TritonSubset.md").read_text()
         for entry in config:
@@ -40,6 +40,12 @@ class TritonReferenceVersion(unittest.TestCase):
         for line in ("  enable_fp_fusion option: False",
                      "  default fp32 dot input precision: ieee",
                      "  ptxas optimization disabled: True",
+                     "  debug option: True",
+                     "  int32 i * 3 + j - 7, debug=True: int32 overflow detected for operation mul; "
+                     "int32 overflow detected for operation add; int32 overflow detected for operation sub",
+                     "  int32 i * 3 + j - 7, debug=False: no assertion",
+                     "  int64 i * 3 + j - 7, debug=True: no assertion",
+                     "  a * b + c: same", "  a / b: same", "  tl.sum(a * b, axis=0): same",
                      "  a * b + c: mul.rn.f32 add.rn.f32; fast-math flags: none",
                      "  c - a * b: mul.rn.f32 sub.rn.f32; fast-math flags: none",
                      "  (a + b) - b: add.rn.f32 sub.rn.f32; fast-math flags: none",
