@@ -22,4 +22,13 @@ example : source.surfaceBody[1]? = some (.assign .real [] "a" (.compute (.alg .f
 example : source.surfaceBody[2]? = some (.assign .real [] "b" (.compute (.alg .fp32
     (.where (.gt .nat .nil (.ref .nat [] "pid") (.constNat 1)) (.const (-0.1)) (.const 0))))) := rfl
 
+def integerProduct : ComputeKernel := triton {
+  pid = tl.program_id(0)
+  c = (pid > 1) * 2
+}
+
+/-- A Bool tensor times a Python integer is an integer tensor (int32 in Triton). -/
+example : integerProduct.surfaceBody[1]? = some (.assign .int [] "c" (.alg
+    (.where (.gt .nat .nil (.ref .nat [] "pid") (.constNat 1)) (.constInt 2) (.constInt 0)))) := rfl
+
 end VeriTile.Tests.BoolTimesFloatLiteral

@@ -92,8 +92,10 @@ rejects `i // u` and `i % u`.
 - A negative Python integer beside a nonnegative integer value (`pid + -1`,
   `pid > -1`, `tl.maximum(pid, -1)`, `tl.where(c, pid, -1)`) is a signed
   integer and the operation is signed, as in Triton. It is not a real number.
-  Beside a uint32 value it is rejected like any signed operand, including as
-  a `tl.where` branch.
+  Beside a uint32 value it is rejected in arithmetic and as a `tl.where`
+  branch, as Triton rejects it; in a comparison, `tl.maximum` and
+  `tl.minimum` it is the uint32 value `2^32 - n`, compared unsigned, as in
+  Triton.
 - A shift count of a uint32 value outside `[0, 32)` has no value.
 - Premise that remains: signed integer arithmetic does not leave its type's
   range. The DSL computes signed values on mathematical integers.
@@ -229,7 +231,7 @@ Supported channels:
   Mixed-channel arithmetic is rejected by the DSL.
 - A Bool tensor times a Python float (`mask * 0.1`) is an fp32 product: the
   float is an fp32 constant, as in Triton. A Bool tensor times an integer
-  literal stays an untyped number in the DSL (Triton's result is an integer).
+  literal is a signed integer tensor (int32 in Triton).
 - A difference on the natural carrier exists only when it is nonnegative.
   The carrier holds Triton's signed integers that are known nonnegative
   (`tl.program_id`, `tl.arange`, a constexpr count). `1 - pid` is negative in

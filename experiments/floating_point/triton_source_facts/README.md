@@ -42,7 +42,9 @@ conformance claim.
   integer beside an int32 value keeps int32 (`pid + -1`, `pid > -1`,
   `tl.maximum(pid, -1)`, `tl.where(c, pid, -1)`); beside a uint32 tensor
   Triton rejects it in arithmetic and `tl.where`, and treats it as uint32 in a
-  comparison and `tl.maximum`. A Bool tensor times a Python float is fp32, and
+  comparison and `tl.maximum` (`arith.cmpi ugt` and `arith.maxui` against
+  the 32-bit pattern of the literal; section "uint32 beside a negative
+  literal"). A Bool tensor times a Python float is fp32, and
   times an integer literal int32. A load used inline has its pointer's
   element type, and `tl.load(L).to(tl.float32)` on int64 storage is a signed
   conversion. Section "negative literals, Bool products and inline loads".

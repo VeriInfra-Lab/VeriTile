@@ -626,6 +626,18 @@ tl.load(L) + 1 -> int64
 tl.load(L).to(tl.float32) -> fp32
 tl.load(U) - tl.load(U + 1) -> uint32
 
+== uint32 beside a negative literal: comparison and extremum (source IR)
+u > -1 -> int1
+    arith.constant -1 : i32 | arith.cmpi ugt
+u == -1 -> int1
+    arith.constant -1 : i32 | arith.cmpi eq
+tl.maximum(u, -1) -> uint32
+    arith.constant -1 : i32 | arith.maxui
+tl.minimum(-2, u) -> uint32
+    arith.constant -2 : i32 | arith.minui
+(u > 1) * 2 -> int32
+    arith.constant 1 : i32 | arith.cmpi ugt | arith.constant 2 : i32 | arith.cmpi sle | arith.cmpi sge
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True
