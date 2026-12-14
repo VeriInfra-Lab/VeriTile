@@ -108,6 +108,15 @@ conformance claim.
   holds its final value. After `for i in range(i, n): ...; i += 1`, the same
   shape written as a `range` loop, the name is `ub.poison`. Section "a
   counter read after its loop".
+- **A signed tensor beside an unsigned one.** Beside uint64 every signed
+  type is converted to uint64 (sign extension, then the same bits). Beside
+  uint32 an int8 or int32 is converted to uint32, and an int64 keeps its type
+  while the uint32 is zero-extended. Arithmetic, comparisons, `tl.maximum`,
+  bitwise operations and `tl.where` then run on the common type, so a
+  comparison is unsigned. A right shift whose left operand was signed stays
+  arithmetic (`shrsi`). `/`, `//` and `%` are rejected for every pair of a
+  signed and an unsigned type. Section "a signed tensor beside an unsigned
+  one".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

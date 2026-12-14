@@ -60,8 +60,6 @@ example (W U B H : RegionName) : (widths W U B H).surfaceBody[13]? = some (.assi
     (.alg (.mod .nat .nil (.add .nat .nil (.ref .nat [] "total") (.constNat 1))
       (.constNat 4294967296)))) := rfl
 
-/-- error: arithmetic: a signed integer beside a uint64 value is converted to uint64 in Triton and wraps when negative; this conversion is not modeled -/
-#guard_msgs (error) in
 def signedBesideWide (W I : RegionName) : ComputeKernel := triton {
   tl.region W = tl.uint64, I = tl.int32
   offs = tl.arange(0, 4)
@@ -69,5 +67,13 @@ def signedBesideWide (W I : RegionName) : ComputeKernel := triton {
   i = tl.load(I + offs)
   a = w + i
 }
+
+/-- A signed tensor beside a uint64 one is converted to uint64, and the sum
+wraps there. -/
+example (W I : RegionName) : (signedBesideWide W I).surfaceBody.getLast? =
+    some (.assign .nat [4] "a" (.alg
+      (.mod .nat .scalarR (.add .nat (.consSame .nil) (.ref .nat [4] "w")
+        (.intToUnsigned 64 (.ref .int [4] "i")))
+        (.constNat 18446744073709551616)))) := rfl
 
 end VeriTile.Tests.UnsignedWidths

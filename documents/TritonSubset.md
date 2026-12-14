@@ -540,6 +540,17 @@ Supported stores:
   same integer, but it is not rounded to fp32 before a later float
   operation. And the DSL rejects `a = 1` followed by a branch that assigns
   an int32 tensor, which Triton accepts.
+- **A signed integer beside a uint32 or uint64 value is converted, as in
+  Triton 3.7.1.** Beside uint64 the signed operand becomes uint64; beside
+  uint32 an operand recorded as int8 or int32 becomes uint32. A negative
+  value wraps, and the operation is the unsigned one: `s < u` compares
+  unsigned, `s + u` wraps at the unsigned width, `tl.where` and `tl.maximum`
+  give the unsigned type. `s >> u` shifts the signed value arithmetically and
+  converts the result. `/`, `//` and `%` between a signed and an unsigned
+  integer of any width are rejected, as Triton rejects them. The result of
+  integer arithmetic does not record its signed width, and beside uint32
+  Triton treats int64 differently (the uint32 is widened), so such an
+  operand beside uint32 is rejected until one side is converted explicitly.
 - **A `while` counter is defined after the loop; a `range` index is not.**
   The DSL turns `while i < n: ...; i += step` into a `range` loop that starts
   at the counter, and `i` may be read afterwards, as in Triton 3.7.1. The

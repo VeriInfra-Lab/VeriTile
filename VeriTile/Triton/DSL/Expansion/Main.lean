@@ -761,6 +761,10 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- Triton's result is unsigned when one branch is uint32 or uint64: a
+  -- signed branch is converted.
+  if let some (a2, b2) ← convertSignedBesideUnsigned env "tl.where" a b a' b' then
+    return ← expandWhereFromCond env c' a2 b2
   -- An integer branch beside a Python float or an fp32 branch is converted
   -- to fp32, and the result is fp32.
   if ← integerBesideFP32 a a' b b' then
@@ -850,8 +854,6 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     let bb ← scalarLiteralAt a'.dtype b'
     coerceRealArithOperands "tl.where" aa bb
     else pure (a', b')
-  -- Triton's result is uint32 when one branch is: a signed branch is converted.
-  rejectSignedBesideUnsigned env "tl.where" a b a' b'
   unless a'.dtype == b'.dtype do
     Macro.throwError "tl.where: branch dtype mismatch"
   let (_, valueShape) ← broadcastTerm a'.shape b'.shape "tl.where branches"
@@ -2227,6 +2229,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandNatBitwise expandExpr env "`^`" (← `(Op.bitXor)) a b
   | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) => do
       let left ← expandExpr env a
+      -- A signed operand beside a uint32 or uint64 one is converted, and the
+      -- shift is the unsigned one.
+      if let some (a2, b2) ← convertSignedBesideUnsigned env "`<<`" a b left (← expandExpr env b) then
+        return ← expandExpr env (← `(tritonExpr| ($a2) << ($b2)))
       if left.dtype == .int8 || left.dtype == .int32 then
         return ← expandNatBitwise expandExpr env "`<<`" (← `(Op.shiftLeft)) a b
       if left.forgetStorageWidth.dtype == .int then
@@ -2378,6 +2384,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- converted to fp32 and the quotient has type fp32.
       let a' ← expandExpr env a
       let b' ← expandExpr env b
+      rejectSignedUnsignedDivision env "true division" a b a' b'
       let integral (d : DInfo) : Bool := d == .nat || d == .int || d == .int8 || d == .int32
       let literal (e : TSyntax `tritonExpr) : Bool := match e with
         | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => Bool.true
