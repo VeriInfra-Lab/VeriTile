@@ -952,6 +952,27 @@ partial def floatLiteralSyntax : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
   | _ => Bool.false
 
+/-- A float literal assigned to a variable, as the fp32 value Triton gives
+the variable: the decimal rounded to a double and then to fp32. A literal
+that fp32 represents exactly is returned unchanged. -/
+partial def fp32AssignedLiteral (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+  let rounded (x : TSyntax `scientific) : TSyntax `scientific :=
+    let (mantissa, negativeExponent, exponent) := x.getScientific
+    if exponent > 400 then x else
+    let (n, d) := if negativeExponent then (mantissa, 10 ^ exponent) else (mantissa * 10 ^ exponent, 1)
+    match pythonFloatAsFP32? n d with
+    | some v => if sameRational v (n, d) then x else (finiteDecimalLiteral? v.1 v.2).getD x
+    | none => x
+  match e with
+  | `(tritonExpr| ($inner:tritonExpr)) => fp32AssignedLiteral inner
+  | `(tritonExpr| $x:scientific) =>
+      let y := rounded x
+      `(tritonExpr| $y:scientific)
+  | `(tritonExpr| -$x:scientific) =>
+      let y := rounded x
+      `(tritonExpr| -$y:scientific)
+  | _ => pure e
+
 /-- The value of a Python integer literal, with its sign. -/
 partial def pythonIntegerLiteralValue? : TSyntax `tritonExpr → Option Int
   | `(tritonExpr| ($e:tritonExpr)) => pythonIntegerLiteralValue? e

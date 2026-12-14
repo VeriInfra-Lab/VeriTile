@@ -1013,6 +1013,15 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   tl.reshape(m, (16,)) on fp32: q = r + 1.0 is addf 16xf32
   tl.reshape(m, (16,)) on bf16: q = r + 1.0 is addf 16xbf16
 
+== a variable assigned a Python float (source IR)
+  r = 0.1; r * 2.5: r is arith.constant 1.000000e-01 : f32; then arith.mulf %r, %q_2 : f32
+  r = 0.1; r * 3: r is arith.constant 1.000000e-01 : f32; then arith.mulf %r, %q_2 : f32
+  r = 0.1; i * r: r is arith.constant 1.000000e-01 : f32; then arith.sitofp %i : i32 to f32 | arith.mulf %q, %r : f32
+  r = 0.1; h * r: r is arith.constant 1.000000e-01 : f32; then arith.extf %h_1 : tensor<4xbf16> to tensor<4xf32> | arith.mulf %q, %q_2 : tensor<4xf32>
+  h * 0.1: r is -; then arith.mulf %h_1, %q_3 : tensor<4xbf16>
+  r = 0.0; loop r = r + 1.5; r + 1.0: r is arith.constant 0.000000e+00 : f32; then arith.addf %r_5, %r_7 : f32 | arith.addf %r_2, %q_3 : f32
+  r = 17.0 if i > 0 else 19.0; r * 2.5: r is arith.constant 0 : i32; then arith.mulf %r_3, %q_4 : f32
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

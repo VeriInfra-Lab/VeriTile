@@ -60,7 +60,8 @@ def boolIdentity := triton {
 theorem bool_identity_cast : boolIdentity.surfaceBody.getLast? = some
     (.assign .bool [] "copied" (.alg (.ref .bool [] "value"))) := rfl
 
-/-- error: finite helper dtype.is_fp64 requires a known concrete floating source dtype -/
+-- A variable assigned a Python float is an fp32 tensor in Triton, so the
+-- helper's dtype test is decided and the fp32 branch is taken.
 #guard_msgs in
 example : ComputeKernel := triton {
   tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef

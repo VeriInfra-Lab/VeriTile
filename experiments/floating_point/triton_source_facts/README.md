@@ -166,6 +166,10 @@ conformance claim.
   and later arithmetic is in that type. `tl.cumsum` and `tl.cumprod` keep
   fp32 and widen bf16 to fp32. Section "arithmetic after an operation that
   only moves or accumulates elements".
+- **A variable assigned a Python float.** `r = 0.1` makes `r` an fp32
+  constant. `r * 2.5`, `r * 3` and `i * r` are `mulf f32`, and `h * r` with
+  bf16 `h` widens `h` and multiplies in fp32, where `h * 0.1` stays bf16.
+  Section "a variable assigned a Python float".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

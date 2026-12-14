@@ -867,6 +867,11 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
 
 partial def expandIteFromCond (env : Env) (c' : EOut)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
+  -- Two Python floats under a runtime condition are two fp32 constants in
+  -- Triton, and the result is an fp32 value.
+  let literalBranches := floatLiteralSyntax a && floatLiteralSyntax b
+  let a ← if literalBranches then fp32AssignedLiteral a else pure a
+  let b ← if literalBranches then fp32AssignedLiteral b else pure b
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   let b' ← literalInIntegerContext a'.dtype b b'
@@ -906,6 +911,8 @@ partial def expandIteFromCond (env : Env) (c' : EOut)
   -- The branches are computed at their own precision, as in `tl.where`.
   let algTerm ← `(Op.ite $c'.term $aTerm $bTerm)
   let (computeTerm, precision) ← floatingComputeArith? "conditional expression" algTerm a' b'
+  if literalBranches && a'.dtype == .real && precision.isNone then
+    return ⟨algTerm, a'.dtype, target, none, some .fp32⟩
   pure ⟨algTerm, a'.dtype, target, computeTerm, precision⟩
 
 partial def expandBoolCondition (env : Env) (cond : TSyntax `tritonExpr) :
@@ -4998,6 +5005,15 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
             Macro.throwErrorAt st "`return` inside a `for` or `while` loop: Triton rejects this"
           let st ← signedAssignment env st
           let st ← wrapUnsignedOther env (Inference.regionUnsignedWidth? regionDTypes) st
+          -- A float literal assigned to a variable is an fp32 tensor in
+          -- Triton: the variable holds the literal's fp32 value.
+          let st ← match st with
+            | `(tritonStmt| $i:ident = $e:tritonExpr) =>
+                if floatLiteralSyntax e then do
+                  let value ← fp32AssignedLiteral e
+                  `(tritonStmt| $i:ident = $value:tritonExpr)
+                else pure st
+            | _ => pure st
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←
             expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
           -- The uint32 record follows the value through arithmetic and through
@@ -5014,7 +5030,16 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                           if entry.2.1 == .real || entry.2.1 == .nat || entry.2.1 == .int then
                             markPythonInteger value nextEnv
                           else nextEnv
-                      | none => if floatLiteralSyntax e then markFloatLiteral nextEnv else nextEnv
+                      | none =>
+                          if floatLiteralSyntax e then
+                            -- Triton makes the assigned float an fp32
+                            -- tensor: arithmetic on the variable is fp32.
+                            let typed : Env := match nextEnv with
+                              | (name, .real, shape, none) :: rest =>
+                                  (name, .real, shape, some .fp32) :: rest
+                              | other => other
+                            markFloatLiteral typed
+                          else nextEnv
                 | [] => nextEnv
             | _ => nextEnv
           -- After a `range` loop its index name is undefined in Triton. A

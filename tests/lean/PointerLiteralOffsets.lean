@@ -54,12 +54,12 @@ def rebound (rows : Region .int) (base : Nat) : ComputeKernel :=
     ptr = 2.5
     value = ptr + 1
   }
-/-- Rebinding clears the pointer fact: ordinary floating addition keeps its
-literal precision instead of inheriting an address carrier. -/
+/-- Rebinding clears the pointer fact: the variable is the fp32 tensor Triton
+makes of the assigned float, and the addition is an fp32 addition. -/
 theorem rebound_is_floating (rows : Region .int) (base : Nat) :
     (rebound rows base).surfaceBody[2]?=some
-      (.assign .real [] "value" (.alg
-        (.add .real .nil (.ref .real [] "ptr") (.const 1)))) := rfl
+      (.assign .real [] "value" (.compute (.alg .fp32
+        (.add .real .nil (.ref .real [] "ptr") (.const 1))))) := rfl
 
 def localLoop (rows : Region .int) (base : Nat) : ComputeKernel :=
   with_triton_call signature call_args [base := base] in triton {
