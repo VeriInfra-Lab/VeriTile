@@ -123,12 +123,14 @@ theorem strict_count_successor :
   CountConversion.strict_rewrite .successor
 
 /-- ADD-ZERO retains empirical status because its original finite guard
-includes -0; exact commutation and finite/no-flush ×1 do not need that status. -/
+includes -0, DIV-ONE because ordinary fp32 division is `div.full`, which is
+not correctly rounded, and MUL-ONE because no rounding axiom puts the literal
+1 on the grid. Commutation follows from the rounding axioms and needs none. -/
 theorem rule_evidence_boundary :
     ScalarArithmetic.Atom.entry? .addCommute = none ∧
     ScalarArithmetic.Atom.entry? .mulCommute = none ∧
-    ScalarArithmetic.Atom.entry? .mulOne = none ∧
-    ScalarArithmetic.Atom.entry? .divOne = none ∧
+    (ScalarArithmetic.Atom.entry? .mulOne).isSome = true ∧
+    (ScalarArithmetic.Atom.entry? .divOne).isSome = true ∧
     (ScalarArithmetic.Atom.entry? .addZero).isSome = true ∧
     (ScalarArithmetic.Atom.entry? .addAssociate).isSome = true := by
   decide +kernel

@@ -17,8 +17,10 @@ inductive Atom where
   | addZero | mulOne | divOne | divMulRcp | mulRcpCancel
   deriving DecidableEq, Repr
 
-/-- Candidate fp32 rewrites. Strict identities use the fixed software theory;
-the remaining arrows require their own two-gates admission. -/
+/-- Candidate fp32 rewrites. A rule is strict only when it follows from the
+axioms every rounding satisfies (`Rounded.strict_of_axioms`); the remaining
+arrows, including every rule about ordinary division, require their own
+two-gates admission. -/
 def Atom.ruleID : Atom → String
   -- a + b → b + a; finite a,b.
   | .addCommute => "ADD-COMMUTE"
@@ -90,7 +92,7 @@ def rhs (a : Atom) : GuardedFragment := ⟨guards a, rhsCode a, .real, none⟩
 
 /-- Exact identities in the named nearest-even/no-flush software profile. -/
 def Atom.isStrict : Atom → Bool
-  | .addCommute | .mulCommute | .mulOne | .divOne => true
+  | .addCommute | .mulCommute => true
   | _ => false
 
 private theorem finite_operand (a : Atom) (name : String)
@@ -122,26 +124,6 @@ theorem strict_certificate (a : Atom) (ha : a.isStrict = true) :
     first
     | exact ScalarOpsLaws.add_comm .ieeeValue _ _
     | exact ScalarOpsLaws.mul_comm .ieeeValue _ _
-  case mulOne | divOne =>
-    have hfinite (i : TileIndex []) : (va i).toRat?.isSome = true := by
-      simpa only [Subsingleton.elim i PUnit.unit] using hfa
-    have mulId (i : TileIndex []) :
-        FP.mul .ieeeValue (va i) (FP.Value.ofBits .fp32 0x3f800000) = va i := by
-      change FP.mul .ieeeValue (va i) (ScalarOpsLaws.one .fp32) = va i
-      exact (ScalarOpsLaws.mul_one_cast .ieeeValue (va i)).trans
-        (CastExact.cast_same_of_finite (va i) (hfinite i))
-    have divId (i : TileIndex []) :
-        FP.div .ieeeValue (va i) (FP.Value.ofBits .fp32 0x3f800000) = va i := by
-      change FP.div .ieeeValue (va i) (ScalarOpsLaws.one .fp32) = va i
-      exact (ScalarOpsLaws.div_one_cast .ieeeValue (va i)).trans
-        (CastExact.cast_same_of_finite (va i) (hfinite i))
-    simp only [lhs, rhs, lhsCode, rhsCode, fragment, fragmentAlgebra,
-      run, step, evalExpr, evalComputeOp, evalOp_unfold, ref, times, divide,
-      ComputeDType.eraseDType, numeric, hva]
-    simp [Software.strictFP32, Software.scalarFP32, Software.fp32Context]
-    funext i
-    cases i
-    simp only [Structural.bop, Broadcast.leftIndex, mulId, divId]
 
 theorem strict_admitted (R : Spec.Assumptions GuardedFragment)
     (a : Atom) (ha : a.isStrict = true) :

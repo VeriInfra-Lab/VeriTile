@@ -70,7 +70,8 @@ example : ¬ Exponential.Atom.exp_sub.Available := by decide
 example : Exponential.Atom.exp_sub.matches ExpAdmission.fp32_exp_sub =
     Bool.false := by decide
 
--- Constants prefer tl.exp; both strict backends remain independently usable.
+-- Constants prefer tl.exp; both backends remain independently usable. Neither
+-- rule is strict: each is available through its own two-gates row.
 example (b : Exponential.Backend) :
     (Exponential.Atom.exp_zero b).Available ∧
     (Exponential.Atom.exp_neg_inf_sub b).Available := by cases b <;> decide
@@ -80,7 +81,9 @@ example : Exponential.Atom.exp_zero.matches ExpAdmission.fp32_exp_zero_libdevice
     Exponential.Atom.exp_neg_inf_sub.matches ExpAdmission.fp32_exp_neg_inf_sub_libdevice = Bool.false ∧
     (Exponential.Atom.exp_neg_inf_sub .libdevice).matches ExpAdmission.fp32_exp_neg_inf_sub = Bool.false := by decide
 
-example : (Exponential.candidates.filterMap Exponential.Atom.entry?).length = 1 := rfl
+example (a : Exponential.Atom) : a.isStrict = Bool.false := rfl
+
+example : (Exponential.candidates.filterMap Exponential.Atom.entry?).length = 5 := rfl
 
 example (a : Maximum.Atom) : (Maximum.lhs a).guards = (Maximum.rhs a).guards := by
   cases a <;> rfl

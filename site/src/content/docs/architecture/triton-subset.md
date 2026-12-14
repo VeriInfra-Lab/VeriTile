@@ -69,9 +69,9 @@ operation, not optimizations, and no setting changes them:
 - **fp32 `/` is `div.full.f32`**, which is not the correctly rounded
   quotient; `tl.div_rn` is `div.rn.f32`. `tl.sqrt` and `tl.rsqrt` are
   `sqrt.approx.ftz` and `rsqrt.approx.ftz`, `tl.exp` goes through
-  `ex2.approx`, and `tl.sqrt_rn` is `sqrt.rn.f32`. The DSL reads `/` as the
-  correctly rounded quotient; theorems that use it describe `tl.div_rn`, or
-  `/` on a backend with IEEE division.
+  `ex2.approx`, and `tl.sqrt_rn` is `sqrt.rn.f32`. The rounded-real
+  semantics below gives fp32 `/` its own rounding with a wider error bound,
+  and no property of it is assumed without evidence.
 - **The order of a `tl.sum` is fixed by the launch layout, not by the
   source.** For up to 32 lanes on one warp it is a butterfly tree with the
   widest stride first: with lane `i` holding element `i`, 8 lanes give
@@ -90,6 +90,44 @@ operation, not optimizations, and no setting changes them:
 
 The fused forms and the reduction trees are recorded in
 `experiments/floating_point/triton_source_facts/report.txt`.
+
+### What a floating-point equivalence claims
+
+Floating-point equivalence is read in the rounded-real semantics
+(`VeriTile/Triton/Float/Rounded/`):
+
+- A value is a real number, an infinity or NaN. Every primitive is its exact
+  function followed by one rounding. The rounding has no definition. It
+  satisfies axioms: results lie on the format's grid, the error is bounded
+  for each instruction kind (correctly rounded operations, `div.full`,
+  each library function, tensor-core steps), and it is monotone and odd.
+  No operation has a concrete floating-point definition.
+- A rule such as associativity is a hypothesis about the rounding, admitted
+  by a two-gates row. It is not an identity of the hardware: the gates bound
+  the bias and the peak error of the rewrite, not bit equality.
+- A rule is **strict**, that is used without a row, only when it follows
+  from the axioms for every rounding. `Rounded.strict_of_axioms` proves this
+  for the strict rules, and they are `a + b = b + a` and `a * b = b * a`.
+  A fact that holds only for IEEE rounding, such as a large number absorbing
+  a small one, is not a rule and cannot be combined with an admitted rule.
+  `a * 1 = a`, `a / 1 = a`, `exp(0) = 1` and `exp(-∞ - x) = 0` are admitted
+  rows (`MUL-ONE`, `DIV-ONE`, `EXP-ZERO`, `EXP-NEG-INF-SUB`).
+- The rounding that does not round satisfies the axioms and admits the
+  table (`exact_admitsTable`), so the hypotheses are consistent.
+
+A pair of kernels then falls in one of three classes:
+
+| class | what is proved |
+|---|---|
+| specification | the outputs agree under every rounding that admits the rule table |
+| refutation | some rounding that admits the table, by default the one that does not round, and some admissible input give different outputs |
+| unknown | neither |
+
+A refutation over the reals is therefore a refutation. A pair that agrees
+over the reals and differs only through an effect the table does not cover
+is unknown until a finer rounding that still admits the table separates it.
+A refutation says the two kernels compute different functions; it does not
+say the difference is visible on a GPU.
 
 
 ## Unsigned integers

@@ -22,12 +22,6 @@ theorem mul_comm_strict (a b : α) (ha : D .finite a) (hb : D .finite b) :
   apply_derivation M D hM s .mulCommute (strict_admitted R .mulCommute rfl)
     a b a ⟨ha, hb⟩
 
-theorem mul_one_strict (a : α) (ha : D .finite a) : mul M a (one M) = a :=
-  apply_derivation M D hM s .mulOne (strict_admitted R .mulOne rfl) a a a ha
-
-theorem div_one_strict (a : α) (ha : D .finite a) : div M a (one M) = a :=
-  apply_derivation M D hM s .divOne (strict_admitted R .divOne rfl) a a a ha
-
 end StrictLaws
 
 section Laws
@@ -85,10 +79,12 @@ theorem add_zero (a : α) (ha : D .finite a) : add M a (zero M) = a :=
   apply_atom R M D hM s .addZero (by decide) a a a ha
 
 theorem mul_one (a : α) (ha : D .finite a) : mul M a (one M) = a :=
-  mul_one_strict M D hM s a ha
+  apply_atom R M D hM s .mulOne (by decide) a a a ha
 
+/-- Ordinary fp32 division is `div.full`, which no rounding axiom fixes; this
+law is the admitted row `DIV-ONE`, not a strict identity. -/
 theorem div_one (a : α) (ha : D .finite a) : div M a (one M) = a :=
-  div_one_strict M D hM s a ha
+  apply_atom R M D hM s .divOne (by decide) a a a ha
 
 theorem div_mul_rcp (a b : α) (ha : D .finite a) (hb : D .finite b) (hn : D .nonzero b) :
     div M a b = mul M a (div M (one M) b) :=

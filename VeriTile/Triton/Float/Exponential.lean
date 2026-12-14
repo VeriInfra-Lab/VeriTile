@@ -91,16 +91,16 @@ theorem strict_exp_neg_inf_sub (backend : Backend) :
       ExponentialExact.libdevice_exp_neg_inf_sub, hfinite,
       scalarOutput, toFloat, State.setReg_same]
 
+/-- No exponential rule is strict. `tl.exp` and libdevice's `exp` are
+approximate instructions with no bit-level specification, so `exp(0) = 1` and
+`exp(-∞ - x) = 0` are admitted rows (`EXP-ZERO`, `EXP-NEG-INF-SUB`) like
+`EXP-SUB`, not identities assumed without evidence. -/
 def Atom.isStrict : Atom → Bool
-  | .exp_zero _ | .exp_neg_inf_sub _ => true
-  | .exp_sub _ => false
+  | _ => false
 
 theorem strict_sound (a : Atom) (h : a.isStrict = true) :
     StrictFragmentSound a.lhs a.rhs := by
-  cases a with
-  | exp_sub backend => simp [Atom.isStrict] at h
-  | exp_zero backend => exact strict_exp_zero backend
-  | exp_neg_inf_sub backend => exact strict_exp_neg_inf_sub backend
+  simp [Atom.isStrict] at h
 
 /-- Match the exact relation, precision and operand domain before selecting a row. -/
 def Atom.matches (a : Atom) (row : ReportedScalarRule) : Bool :=
