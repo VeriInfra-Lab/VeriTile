@@ -257,7 +257,6 @@ globs = [
   "tests.lean.FPComputeAddition",
   "tests.lean.FPConstantBranchContexts",
   "tests.lean.FPControl",
-  "tests.lean.FPCountConversion",
   "tests.lean.FPDebugBarrier",
   "tests.lean.FPDisprove",
   "tests.lean.FPDotAccumulator",

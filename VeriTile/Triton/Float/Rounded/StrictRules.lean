@@ -43,8 +43,27 @@ theorem admits_of_reported (r : Rounding)
     refine reported atom notStrict ?_ a b c inputs plans
     simpa only [Atom.Available, notStrict, Bool.false_or] using available
 
+/-- Every rounding gives a lawful algebra: the laws a derivation may use
+without evidence (`Guarded.Lawful`) are consequences of the rounding axioms.
+A certified step is stated over every lawful algebra, so it holds for every
+rounding. -/
+theorem lawful (r : Rounding) (plans : Plans) : Lawful (algebraOf r plans) (guards r) where
+  add_comm a b ha hb := by
+    obtain ⟨a, -, rfl⟩ := ha
+    obtain ⟨b, -, rfl⟩ := hb
+    simp [algebraOf, binaryExact, Ext.add, _root_.add_comm]
+  mul_comm a b ha hb := by
+    obtain ⟨a, -, rfl⟩ := ha
+    obtain ⟨b, -, rfl⟩ := hb
+    simp [algebraOf, binaryExact, Ext.mul, _root_.mul_comm]
+  mul_comm_fp32 a b ha hb := by
+    obtain ⟨a, -, rfl⟩ := ha
+    obtain ⟨b, -, rfl⟩ := hb
+    simp [algebraOf, binaryExact, Ext.mul, _root_.mul_comm]
+
 end
 
+#axiomsClean lawful
 #axiomsClean strict_of_axioms
 #axiomsClean admits_of_reported
 

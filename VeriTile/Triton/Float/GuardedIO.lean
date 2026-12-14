@@ -47,7 +47,8 @@ theorem strict_models_empty (rest : Algebra (FP.Value .fp32)) :
   refine ⟨fun _ x _ => strict_word rest x, ?_⟩
   intro lhs rhs proof s _ hl _ a b ha hb
   have certificate := (List.forall₂_cons.mp (certified_of_empty proof)).1
-  simpa only [ha, hb, Option.map_some, Option.some.injEq] using certificate.2 rest s hl
+  simpa only [ha, hb, Option.map_some, Option.some.injEq] using
+    certificate.2 _ _ _ (lawful_strict rest) s hl
 
 structure RegisterGuard where
   name : RegName

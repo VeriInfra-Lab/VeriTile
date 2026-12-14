@@ -291,7 +291,7 @@ example (B : Nat) :
             return (
                 f"FP assumptions used by {theorem}:\n  none\n"
                 f"Strict model certificates used by {theorem}:\n"
-                "  model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values\n"
+                "  model: VeriTile.rounded-real/laws-of-every-rounding\n"
                 f"    certificate: List.Forall₂.cons "
                 f"(FP.ScalarArithmetic.strict_certificate FP.ScalarArithmetic.Atom.{atom} rfl) List.Forall₂.nil\n"
             )

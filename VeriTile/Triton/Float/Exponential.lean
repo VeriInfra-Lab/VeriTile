@@ -58,39 +58,6 @@ def Atom.rhs : Atom → GuardedFragment
     | .exp_zero _ => .const 1
     | .exp_neg_inf_sub _ => .const 0), .real, none⟩
 
-/-- The original FP32 special-value fragments execute identically in the fixed
-documented primitive profile. The proof includes their actual assignments. -/
-theorem strict_exp_zero (backend : Backend) :
-    StrictFragmentSound (Atom.exp_zero backend).lhs (Atom.exp_zero backend).rhs := by
-  refine ⟨rfl, ?_⟩
-  intro rest s _
-  cases backend <;>
-    simp [Atom.lhs, Atom.rhs, Backend.exp, fragment, fragmentAlgebra,
-      run, step, evalExpr, evalComputeOp, evalOp_unfold, Function.comp_def,
-      Software.strictFP32, Software.scalarFP32, Software.fp32Context,
-      ExponentialExact.tl_exp_zero, ExponentialExact.libdevice_exp_zero,
-      ExponentialExact.positiveOne, scalarOutput, toFloat, State.setReg_same]
-
-/-- The finite guard is read from the scalar register domain; it includes
-signed zero and subnormal inputs, and excludes infinities and NaNs. -/
-theorem strict_exp_neg_inf_sub (backend : Backend) :
-    StrictFragmentSound (Atom.exp_neg_inf_sub backend).lhs
-      (Atom.exp_neg_inf_sub backend).rhs := by
-  refine ⟨rfl, ?_⟩
-  intro rest s hd
-  obtain ⟨v, hv, hf⟩ := hd ⟨"a", .finite⟩ (by simp [Atom.lhs, Atom.guards])
-  change s.regs .real [] "a" = some v at hv
-  have hfinite (i : TileIndex []) : ExponentialExact.finite (v i) := by
-    cases i
-    exact (ExponentialExact.finite_iff_toRat _).mpr hf
-  cases backend <;>
-    simp [Atom.lhs, Atom.rhs, Backend.exp, fragment, fragmentAlgebra, minus, ref,
-      run, step, evalExpr, evalComputeOp, evalOp_unfold, numeric,
-      Software.strictFP32, Software.scalarFP32, Software.fp32Context,
-      hv, bop, Function.comp_def, ExponentialExact.tl_exp_neg_inf_sub,
-      ExponentialExact.libdevice_exp_neg_inf_sub, hfinite,
-      scalarOutput, toFloat, State.setReg_same]
-
 /-- No exponential rule is strict. `tl.exp` and libdevice's `exp` are
 approximate instructions with no bit-level specification, so `exp(0) = 1` and
 `exp(-∞ - x) = 0` are admitted rows (`EXP-ZERO`, `EXP-NEG-INF-SUB`) like
@@ -182,8 +149,6 @@ theorem arithmetic_models {α : Type} [Inhabited α] (R : Rules)
 def lhs : GuardedFragment := Atom.lhs (.exp_sub .libdevice)
 def rhs : GuardedFragment := Atom.rhs (.exp_sub .libdevice)
 
-#axiomsClean strict_exp_zero
-#axiomsClean strict_exp_neg_inf_sub
 #axiomsClean strict_sound
 #axiomsClean strict_entry_none
 #axiomsClean admitted

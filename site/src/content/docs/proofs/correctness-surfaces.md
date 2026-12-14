@@ -11,7 +11,7 @@ Both retain the `specification` keyword.
 | Public relation | Meaning |
 |---|---|
 | `Spec.Real claim` | An implementation satisfies its mathematical formula in ideal real semantics |
-| `lhs ≡[R] rhs` | The implementations are equivalent under the selected FP view, its strict software theory, domains and any experimental rules supplied by `R` |
+| `lhs ≡[R] rhs` | The outputs agree under every rounding that admits the rule table `R`; no software model of IEEE arithmetic is assumed |
 | Native IO judgment | Actual source execution matches the declared native observation, with its explicit primitive model; no transformation or native-to-Real equality is implied |
 
 Selected TritonBench-G entries use a genuine shared IO judgment with an

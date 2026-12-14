@@ -90,7 +90,6 @@ example (a : Maximum.Atom) : (Maximum.lhs a).guards = (Maximum.rhs a).guards := 
 example : Maximum.Atom.max_neg_inf.guards = [⟨"a", .finite⟩] := rfl
 example : Exponential.Atom.exp_zero.guards = [] := rfl
 example : Exponential.Atom.exp_neg_inf_sub.guards = [⟨"a", .finite⟩] := rfl
-example (a : CountConversion.Atom) : a.Available := by cases a <;> decide
 example (f : Reciprocal.Format) : f.Available := by cases f <;> decide
 
 private def row := SupplementalAdmission.fp32_max_commute
@@ -103,8 +102,7 @@ example : Maximum.Atom.max_commute.matches { row with report := { row.report wit
 example : Reciprocal.Format.fp32.matches SupplementalAdmission.fp64_fp64_fp32_div_mul_rcp = Bool.false ∧
     Reciprocal.Format.fp64_fp32.matches SupplementalAdmission.fp32_div_mul_rcp = Bool.false ∧
     Reciprocal.Format.fp32.matches { SupplementalAdmission.fp32_div_mul_rcp with guards := [] } = Bool.false := by decide
--- Historical count metadata still distinguishes int32 input and successor;
--- current strict count rules do not select reports.
+-- Count metadata distinguishes int32 input and successor.
 example : CountAdmission.successor.input ≠ "fp32" ∧
     CountAdmission.successor.ruleID ≠ CountAdmission.zero.ruleID := by decide
 
@@ -114,50 +112,9 @@ theorem intrinsic_when_selected (R : Exponential.Rules)
     [Exponential.Atom.exp_sub.lhs] ≡[R] [Exponential.Atom.exp_sub.rhs] :=
   Exponential.rewrite R .exp_sub h
 
-theorem selected_exp_zero :
-    [Exponential.Atom.exp_zero.lhs] ≡[([] : Spec.Assumptions GuardedFragment)]
-      [Exponential.Atom.exp_zero.rhs] :=
-  Spec.FloatingPoint.ofDerivation rfl trivial
-    (Guarded.strict_derivation [] (Exponential.strict_exp_zero .tl))
-
-theorem selected_exp_zero_libdevice :
-    [(Exponential.Atom.exp_zero .libdevice).lhs] ≡[([] : Spec.Assumptions GuardedFragment)]
-      [(Exponential.Atom.exp_zero .libdevice).rhs] :=
-  Spec.FloatingPoint.ofDerivation rfl trivial
-    (Guarded.strict_derivation [] (Exponential.strict_exp_zero .libdevice))
-
-theorem selected_exp_neg_inf_sub :
-    [Exponential.Atom.exp_neg_inf_sub.lhs] ≡[([] : Spec.Assumptions GuardedFragment)]
-      [Exponential.Atom.exp_neg_inf_sub.rhs] :=
-  Spec.FloatingPoint.ofDerivation rfl trivial
-    (Guarded.strict_derivation [] (Exponential.strict_exp_neg_inf_sub .tl))
-
-theorem selected_exp_neg_inf_sub_libdevice :
-    [(Exponential.Atom.exp_neg_inf_sub .libdevice).lhs] ≡[([] : Spec.Assumptions GuardedFragment)]
-      [(Exponential.Atom.exp_neg_inf_sub .libdevice).rhs] :=
-  Spec.FloatingPoint.ofDerivation rfl trivial
-    (Guarded.strict_derivation [] (Exponential.strict_exp_neg_inf_sub .libdevice))
-
-theorem selected_maximum :
-    [Maximum.lhs .max_commute] ≡[([] : Spec.Assumptions GuardedFragment)]
-      [Maximum.rhs .max_commute] :=
-  Maximum.strict_rewrite .max_commute
-
-#print_fp_assumptions selected_maximum
-#print_fp_assumptions selected_exp_zero
-#print_fp_assumptions selected_exp_zero_libdevice
-#print_fp_assumptions selected_exp_neg_inf_sub
-#print_fp_assumptions selected_exp_neg_inf_sub_libdevice
 #axiomsClean ScalarArithmetic.admitted
 #axiomsClean Reciprocal.admitted
 #axiomsClean Exponential.admitted
-#axiomsClean CountConversion.admitted
-#axiomsClean Maximum.admitted
 #axiomsClean intrinsic_when_selected
-#axiomsClean selected_maximum
-#axiomsClean selected_exp_zero
-#axiomsClean selected_exp_zero_libdevice
-#axiomsClean selected_exp_neg_inf_sub
-#axiomsClean selected_exp_neg_inf_sub_libdevice
 
 end FPPrimitiveCandidatesTests

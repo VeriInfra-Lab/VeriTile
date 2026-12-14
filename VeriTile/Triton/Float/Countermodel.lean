@@ -25,7 +25,7 @@ theorem strict_software_interpretation (rest : Algebra (FP.Value .fp32))
     List.Forall₂ (FragmentSound (Software.strictFP32 rest) D) lhs rhs := by
   apply certificate.imp
   intro left right sound
-  refine ⟨?_, fun s _ hd => sound.2 rest s ?_⟩
+  refine ⟨?_, fun s _ hd => sound.2 _ _ _ (lawful_strict rest) s ?_⟩
   · exact congrArg (fun metadata => (metadata.1, metadata.2.1)) sound.1
   · intro guard member
     obtain ⟨value, read, holds⟩ := hd guard member

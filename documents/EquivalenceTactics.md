@@ -1,5 +1,12 @@
 # Decomposing, proving and disproving program equivalence
 
+> A step that needs no evidence is one that holds in every algebra satisfying
+> the laws of every rounding (`Guarded.Lawful`: commutation of `+` and `*`).
+> Where this guide says "strict certificate" or "strict model", read that
+> criterion; a software model of IEEE arithmetic no longer certifies a step.
+> The count conversion, maximum and exponential special-value steps are no
+> longer available without a row.
+
 The two tactics compose syntax derivations using the existing equivalence
 notation. Guarded atoms keep their conditions in those syntax fragments:
 

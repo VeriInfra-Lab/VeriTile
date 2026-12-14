@@ -201,7 +201,7 @@ info:   none
 ---
 info: Strict model certificates used by computed_scalar:
 ---
-info:   model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values
+info:   model: VeriTile.rounded-real/laws-of-every-rounding
     certificate: List.Forall₂.cons (ScalarArithmetic.strict_certificate ScalarArithmetic.Atom.addCommute rfl) List.Forall₂.nil -/
 #guard_msgs in
 #print_fp_assumptions computed_scalar
@@ -273,7 +273,7 @@ info:   none
 ---
 info: Strict model certificates used by inplace_computed_multiplier:
 ---
-info:   model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values
+info:   model: VeriTile.rounded-real/laws-of-every-rounding
     certificate: List.Forall₂.cons (ScalarArithmetic.strict_certificate ScalarArithmetic.Atom.mulCommute rfl) List.Forall₂.nil -/
 #guard_msgs in
 #print_fp_assumptions inplace_computed_multiplier
@@ -345,7 +345,7 @@ info:   none
 ---
 info: Strict model certificates used by masked_store_value:
 ---
-info:   model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values
+info:   model: VeriTile.rounded-real/laws-of-every-rounding
     certificate: List.Forall₂.cons (ScalarArithmetic.strict_certificate ScalarArithmetic.Atom.addCommute rfl) List.Forall₂.nil -/
 #guard_msgs in
 #print_fp_assumptions masked_store_value
@@ -416,7 +416,7 @@ info:   none
 ---
 info: Strict model certificates used by computed_fp32_scalar:
 ---
-info:   model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values
+info:   model: VeriTile.rounded-real/laws-of-every-rounding
     certificate: List.Forall₂.cons (ScalarArithmetic.strict_certificate ScalarArithmetic.Atom.mulCommute rfl) List.Forall₂.nil -/
 #guard_msgs in
 #print_fp_assumptions computed_fp32_scalar

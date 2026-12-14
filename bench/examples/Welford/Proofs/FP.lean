@@ -519,21 +519,4 @@ theorem original_runs_under_count {α : Type} [Inhabited α] (R : Rules) (M : Al
   exact original_runs R M D hM s plans x mean variance N stride hN hWord hdistinct
     (rowValues M s x stride) empty (fun _ => rfl) hc hi hs
 
-/-- Compose strictly certified bounded count conversion and the admitted
-arithmetic relaxations with both executions and output frames. The nonempty-row
-and count-bound premises stay explicit. -/
-theorem equivalent (N stride : Nat) (hN : 0 < N) (hBound : N ≤ FP.CountConversion.limit)
-    (empty : ReductionPlan 0) (R : FP.CountConversion.Rules) :
-    FP.Scheduled.Equivalent₁ₓ₂ R.assumptions
-      (online "x" "mean" "variance" N stride empty)
-      (twopass "x" "mean" "variance" N stride empty) := by
-  refine ⟨by simp [online, IO₁ₓ₂PrivateScratch, onlineIO],
-    by simp [twopass, IO₁ₓ₂PrivateScratch, twopassIO, onlineIO], ?_⟩
-  intro α _ M D hM plans s hd
-  exact (original_runs_under_count R.arithmetic M D (FP.CountConversion.arithmetic_models R M D hM)
-    s plans "x" "mean" "variance" N stride hN (by
-      have hLimit : FP.CountConversion.limit < 2^64 := by norm_num [FP.CountConversion.limit]
-      omega) (by decide) empty
-    (FP.CountConversion.conversion R M D hM s N hBound) hd).2.2
-
 end VeriTile.Bench.Examples.WelfordFPContract

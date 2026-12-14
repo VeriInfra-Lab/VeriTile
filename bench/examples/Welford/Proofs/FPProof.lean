@@ -1,5 +1,10 @@
 import bench.examples.Welford.Proofs.FPProblem
-import bench.examples.Welford.Proofs.LegacyFPEquiv
+import bench.examples.Welford.IO
+import bench.examples.Welford.Contract
+import bench.examples.Welford.Proofs.FP
+import VeriTile.Triton.Float.CountConversionLaws
+import VeriTile.Triton.Float.Kernel
+import VeriTile.Meta.StatementAudit
 import bench.examples.Welford.Proofs.BoundedExactSingle
 import bench.examples.Welford.Proofs.AdmittedExecution
 import VeriTile.Triton.Float.Rounded.StrictLaunches

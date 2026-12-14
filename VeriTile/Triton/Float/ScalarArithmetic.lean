@@ -95,35 +95,37 @@ def Atom.isStrict : Atom → Bool
   | .addCommute | .mulCommute => true
   | _ => false
 
-private theorem finite_operand (a : Atom) (name : String)
+private theorem finite_operand {α : Type} (D : Domain α) (a : Atom) (name : String)
     (member : (⟨name, .finite⟩ : OperandGuard) ∈ guards a)
-    (s : State (FP.Value .fp32))
-    (h : TypedScalarDomain strictDomain (lhs a).dtype (lhs a).guards s) :
-    ∃ v, s.regs .real [] name = some v ∧ (v PUnit.unit).toRat?.isSome = true :=
+    (s : State α)
+    (h : TypedScalarDomain D (lhs a).dtype (lhs a).guards s) :
+    ∃ v, s.regs .real [] name = some v ∧ D .finite (v PUnit.unit) :=
   h _ member
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1600000 in
-/-- These are proofs about the registered fragments' actual execution, with
-their original finite guards and FP32 precision. No experiment is consumed. -/
+/-- The registered fragments, executed with their finite guards and FP32
+precision in any lawful algebra. No experiment is consumed and no software
+model is assumed. -/
 theorem strict_certificate (a : Atom) (ha : a.isStrict = true) :
     StrictFragmentSound (lhs a) (rhs a) := by
   refine ⟨rfl, ?_⟩
-  intro rest s hg
+  intro α _ M D law s hg
   have amem : (⟨"a", .finite⟩ : OperandGuard) ∈ guards a := by
     cases a <;> simp_all [Atom.isStrict, guards]
-  obtain ⟨va, hva, hfa⟩ := finite_operand a "a" amem s hg
+  obtain ⟨va, hva, hfa⟩ := finite_operand D a "a" amem s hg
   cases a <;> simp only [Atom.isStrict, Bool.false_eq_true] at ha
   case addCommute | mulCommute =>
-    obtain ⟨vb, hvb, _⟩ := finite_operand _ "b" (by simp [guards]) s hg
+    obtain ⟨vb, hvb, hfb⟩ := finite_operand D _ "b" (by simp [guards]) s hg
     simp only [lhs, rhs, lhsCode, rhsCode, fragment, fragmentAlgebra,
       run, step, evalExpr, evalComputeOp, evalOp_unfold, ref, plus, times,
       ComputeDType.eraseDType, numeric, hva, hvb]
-    simp [Software.strictFP32, Software.scalarFP32, Software.fp32Context]
+    simp
     funext i
+    cases i
     first
-    | exact ScalarOpsLaws.add_comm .ieeeValue _ _
-    | exact ScalarOpsLaws.mul_comm .ieeeValue _ _
+    | exact law.add_comm _ _ hfa hfb
+    | exact law.mul_comm _ _ hfa hfb
 
 theorem strict_admitted (R : Spec.Assumptions GuardedFragment)
     (a : Atom) (ha : a.isStrict = true) :

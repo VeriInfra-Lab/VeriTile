@@ -96,9 +96,8 @@ declared scratch windows.
 The main, supplemental and bounded-count reports retain historical precision
 instances. Experimental admission uses a local-ULP mean-bias budget (`tau=0.05`,
 five SEs) and a peak absolute-error ratio gate; z is diagnostic. Only dual-PASS
-rows enter the generated historical tables. [CurrentAdmission](../VeriTile/Triton/Float/CurrentAdmission.lean)
-separately removes matching strict certificates from the current experimental
-pool. No table contains a whole softmax, logsumexp, normalization, reduction or
+rows enter the generated historical tables. A proof in a software IEEE model does not remove a row; only a rule the
+rounding axioms prove is used without one. No table contains a whole softmax, logsumexp, normalization, reduction or
 recurrence atom.
 
 The supplemental EXP-SUB implementation uses libdevice.exp. Its bf16,
@@ -129,8 +128,9 @@ loads, which these examples do not use. This is not a complete IEEE evaluator.
 [The current proof boundaries](FPRemainingAdmissionGaps.md) distinguish actual
 dependencies from available catalogue entries. Historical main-table-only
 countermodels do not establish a gap in the combined strict and empirical theory.
-The historical unconditional logsumexp shift's general FP specification is refuted
-under the currently selected atomic theory by the `refutation` declarations in
+The unconditional logsumexp shift is refuted: the current result is the
+`refutation` in [StableLogSumExp/FPEquiv.lean](../bench/examples/StableLogSumExp/FPEquiv.lean);
+the earlier countermodel in the software model is in
 [Unconditional.lean](../bench/examples/StableLogSumExp/Proofs/Unconditional.lean).
 The singleton countermodel satisfies all selected rules and domain checks,
 while the kernels store different outputs. This is a logical disproof under
@@ -254,8 +254,8 @@ bf16 memory cell a real memory cell. This distinction matters for the
 
 ## Validation
 
-The current strict-rule classification is in
-[CurrentAdmission](../VeriTile/Triton/Float/CurrentAdmission.lean).
+The rules used without a row are those of
+[StrictRules](../VeriTile/Triton/Float/Rounded/StrictRules.lean).
 Proof builds, regression checks and independent replay validate the current
 source tree. Experimental rules retain the reports required by their admission.
 

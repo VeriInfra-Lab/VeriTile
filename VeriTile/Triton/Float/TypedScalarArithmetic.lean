@@ -39,22 +39,20 @@ theorem scalar_models {α : Type} [Inhabited α] (R : Rules)
     (M : Algebra α) (D : Domain α) (hM : Models R.assumptions M D) :
     Models R.scalar.assumptions M D := hM
 
-/-- The original typed instructions, finite guards and FP32 default precision
-are certified by executing them in the fixed software profile. The numeric
-step reuses the shared all-word multiplication theorem. -/
+/-- The typed instructions with their finite guards, in any lawful algebra. -/
 theorem strict_certificate : StrictFragmentSound lhs rhs := by
   refine ⟨rfl, ?_⟩
-  intro rest s hd
-  obtain ⟨a, ha, _⟩ := hd ⟨"a", .finite⟩ (by simp [lhs, guards])
-  obtain ⟨b, hb, _⟩ := hd ⟨"b", .finite⟩ (by simp [lhs, guards])
+  intro α _ M D law s hd
+  obtain ⟨a, ha, hfa⟩ := hd ⟨"a", .finite⟩ (by simp [lhs, guards])
+  obtain ⟨b, hb, hfb⟩ := hd ⟨"b", .finite⟩ (by simp [lhs, guards])
   change s.regs .fp32 [] "a" = some a at ha
   change s.regs .fp32 [] "b" = some b at hb
   simp [lhs, rhs, run, step, evalExpr, evalOp_unfold,
     numeric, ha, hb, scalarOutput, State.setReg, toFloat,
-    fragmentAlgebra, Algebra.withDefaultPrecision, Software.strictFP32,
-    Software.scalarFP32, Software.fp32Context, resolvePrecision]
+    fragmentAlgebra, Algebra.withDefaultPrecision, resolvePrecision]
   funext i
-  exact ScalarOpsLaws.mul_comm .ieeeValue (a i) (b i)
+  cases i
+  exact law.mul_comm_fp32 _ _ hfa hfb
 
 theorem strict_admitted (R : Spec.Assumptions GuardedFragment) :
     Spec.Derivation R [lhs] [rhs] :=
