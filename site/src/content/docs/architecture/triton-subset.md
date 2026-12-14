@@ -334,6 +334,9 @@ Supported stores:
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
   composition's result type, for floating operands only, as in Triton.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
+- `tl.fma` on three bf16 or three fp16 operands is one fused operation at that
+  type, as in Triton. Operands of different narrow types are rejected; Triton
+  converts them to a common type first.
 - An integer tensor (any non-scalar integer value, or a signed integer
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
