@@ -42,4 +42,19 @@ def contiguousScalar (X : RegionName) (n : Nat) : ComputeKernel := triton {
   tl.store(X, s)
 }
 
+def fullSlice (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  x = tl.load(X + tl.arange(0, 8))
+  y = x[:]
+  tl.store(X + tl.arange(0, 8), y)
+}
+
+/-- error: [:]: a scalar has no axis to slice; Triton rejects this -/
+#guard_msgs in
+def scalarFullSlice (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  s = tl.load(X)
+  y = s[:]
+}
+
 end VeriTile.Tests.LayoutHintRank

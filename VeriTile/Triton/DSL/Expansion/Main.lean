@@ -2553,8 +2553,13 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let c' ← expandBoolCondition env c
       expandIteFromCond env c' a b
   | `(tritonExpr| $e:tritonExpr[ : ]) => do
-      -- Python no-op full slice `e[:]`.
-      expandExpr env e
+      -- Python no-op full slice `e[:]`. Triton 3.7.1 rejects it on a scalar,
+      -- which has no axis to slice.
+      let e' ← expandExpr env e
+      let .dims source := e'.shape
+      if source.isEmpty then
+        Macro.throwErrorAt e "[:]: a scalar has no axis to slice; Triton rejects this"
+      pure e'
   | `(tritonExpr| $e:tritonExpr[ : , None ]) => do
       -- `e[:, None]` — insert a unit axis at position 1: `[N] → [N, 1]`.
       expandSlicerNone expandExpr env e (axisIdx := 1)
