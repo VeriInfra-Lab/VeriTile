@@ -148,25 +148,27 @@ example {α : Type} (M : Algebra α) (xs : Nat → α) (N i : Nat) (hi : i ≤ N
 -- The original source has no output port or store. Its y argument cannot
 -- become an observable output merely through the numerical invariant.
 example (x y z : RegionName) (N : Nat) :
-    OnlineSoftmax.Kernels.onlineNormalizerKernel x y N =
-      OnlineSoftmax.Kernels.onlineNormalizerKernel x z N := rfl
+    OnlineSoftmax.SourceDecomposition.normalizerSource x y N =
+      OnlineSoftmax.SourceDecomposition.normalizerSource x z N := rfl
 
 example {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (xs : Fin N → α) (s : State α)
-    (hx : ∀ i : Fin N, (s.mem "x" (s.pids 0 * N + i.val)).read .real = xs i) :
+    (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * N + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec (OnlineSoftmaxFPComparison.engine M)
-        (OnlineSoftmax.Kernels.onlineNormalizerKernel "x" "x" N) s = some t ∧
+        (OnlineSoftmax.SourceDecomposition.normalizerSource "x" "x" N) s = some t ∧
       t.mem = s.mem := by
   obtain ⟨t, ht, _, _, hm, _⟩ :=
-    OnlineSoftmaxFPExecution.online_run (OnlineSoftmaxFPComparison.engine M) "x" "x" xs s hx
+    OnlineSoftmaxFPExecution.online_run M "x" "x" xs s hx
   exact ⟨t, ht, hm⟩
 
 -- The batch side retains its real-typed row store, including an aliased
 -- destination, rather than borrowing the bf16 store from SoftmaxStable.
 example {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (hN : 0 < N)
     (xs : Fin N → α) (s : State α)
-    (hx : ∀ i : Fin N, (s.mem "x" (s.pids 0 * N + i.val)).read .real = xs i) :
-    ∃ t, FP.Structural.exec M (OnlineSoftmax.Kernels.stableSoftmaxKernel "x" "x" N) s = some t ∧
-      (∀ i : Fin N, t.mem "x" (s.pids 0 * N + i.val) = .mk .real (OnlineSoftmaxFPBatch.outputValue M xs i)) ∧
+    (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * N + i.val)).read .real) = xs i) :
+    ∃ t, FP.Structural.exec (OnlineSoftmaxFPExecution.sourceEngine M)
+        (OnlineSoftmax.Kernels.stableSoftmaxKernel "x" "x" N) s = some t ∧
+      (∀ i : Fin N, t.mem "x" (s.pids 0 * N + i.val) =
+        .mk .real (OnlineSoftmaxFPBatch.outputValue (OnlineSoftmaxFPExecution.sourceEngine M) xs i)) ∧
       (∀ (r : RegionName) o, (r ≠ "x" ∨ ∀ i : Fin N, o ≠ s.pids 0 * N + i.val) → t.mem r o = s.mem r o) :=
   OnlineSoftmaxFPBatch.batch_run M "x" "x" N hN xs s hx
 
@@ -201,7 +203,7 @@ theorem missing_register_fails {α : Type} [Inhabited α] (M : Algebra α)
     (hm : s.regs .real [] "m" = none) :
     FP.Structural.evalOp (FP.Scheduled.fp32.algebra M plans) none
       ((normalizedOnline x y N).observe pid i) s = none := by
-  simp [normalizedOnline, loadRow, evalOp_unfold, hm]
+  simp [normalizedOnline, loadedInput, evalOp_unfold, hm]
 
 theorem online_frame_preserves_all_memory {α : Type} [Inhabited α]
     (s t : State α) (x y : RegionName) (N : Nat)

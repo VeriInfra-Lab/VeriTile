@@ -45,8 +45,24 @@ jobs:
             VeriTile tests.lean.PythonBodyParsing tests.lean.DTypeResolution
             tests.lean.ConditionalCast tests.lean.RegisterDTypeWhere tests.lean.StatementAudit
             tests.lean.FPStructural
+            tests.lean.StoreElementTypeConversion tests.lean.MixedOperandTypes
+            tests.lean.ClampAndIntegerAbs tests.lean.UnsignedScalarFloatLiteral
+            tests.lean.NarrowExtremumTypes tests.lean.Float8ArithmeticReject
+            tests.lean.NarrowMathOperandReject tests.lean.IntegerTrueDivision
+            tests.lean.FloatMinMaxPromotion
       - name: Check sources and Real/FP proofs for VectorAdd, RowWiseSum and LogExp
         run: bash scripts/check-core-examples.sh
+
+  regressions:
+    name: All Lean regression tests
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-lean
+        with:
+          build-args: 'FPFrontendRegressions FinalRegressions'
 
   audit:
     name: Full library proof audit
