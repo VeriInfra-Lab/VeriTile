@@ -1,9 +1,9 @@
 import VeriTile.Meta.FPProve
 import VeriTile.Meta.StatementAudit
-import bench.examples.FlatVectorAdd.FPEquiv
-import bench.examples.VectorAdd.FPEquiv
-import bench.examples.FloatDTypeAdd.FPEquiv
-import bench.examples.HyperConnectionsWidth.FPEquiv
+import bench.examples.FlatVectorAdd.Proofs.LegacyFPEquiv
+import bench.examples.VectorAdd.Proofs.LegacyFPEquiv
+import bench.examples.FloatDTypeAdd.Proofs.LegacyFPEquiv
+import bench.examples.HyperConnectionsWidth.Proofs.LegacyFPEquiv
 
 /-!
 Proof-producing decomposition and search: multiple differences, insertion,

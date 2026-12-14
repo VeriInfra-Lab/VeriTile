@@ -1,40 +1,21 @@
-import bench.examples.Welford.IO
-import bench.examples.Welford.Contract
-import bench.examples.Welford.Proofs.FP
-import VeriTile.Triton.Float.CountConversionLaws
-import VeriTile.Triton.Float.Kernel
+import bench.examples.Welford.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
 
-/- Original online versus two-pass Welford, using strictly certified scalar
-and bounded count rules together with admitted scalar relaxations.
-The count bound is the integer conversion theorem's domain. Empty Welford
-rows divide by zero and are outside this FP contract. -/
-namespace VeriTile.Bench.Examples.WelfordFPEquiv
-open VeriTile Triton FP.Structural FP.CountConversion
-open _root_.VeriTile.Triton.FP.Equational (ReductionPlan)
+/-! Welford: the public floating-point statement in the rounded-real semantics.
+
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
+
+namespace VeriTile.Bench.Examples.Welford.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
+noncomputable section
 
-def online (x mean variance : RegionName) (N stride : Nat) (empty : ReductionPlan 0) :
-    FP.Kernel₁ₓ₂ where
-  io := onlineIO x mean variance N stride
-  profile := FP.fp32
-  domain := requirements x N stride empty
+specification equivalence (N stride : Nat) (R : Rules) :
+    original N stride ≡[R] candidate N stride :=
+  equivalence_proof N stride R
 
-def twopass (x mean variance : RegionName) (N stride : Nat) (empty : ReductionPlan 0) :
-    FP.Kernel₁ₓ₂ :=
-  { online x mean variance N stride empty with io := twopassIO x mean variance N stride }
-
-specification welford_equiv (N stride : Nat) (hN : 0 < N) (hBound : N ≤ limit)
-    (empty : ReductionPlan 0) (R : Rules) :
-    online "x" "mean" "variance" N stride empty ≡[R]
-      twopass "x" "mean" "variance" N stride empty := by
-  apply Spec.FloatingPoint.ofNumerical
-    (lhs := online "x" "mean" "variance" N stride empty)
-    (rhs := twopass "x" "mean" "variance" N stride empty)
-    (structural := fun _ _ => False) rfl rfl
-  exact WelfordFPContract.equivalent N stride hN hBound empty R
-
-#print_fp_assumptions welford_equiv
-#guard_msgs (drop info) in
-#auditModuleAxioms
-end VeriTile.Bench.Examples.WelfordFPEquiv
+#axiomsClean equivalence
+end
+end VeriTile.Bench.Examples.Welford.RoundedFP

@@ -26,10 +26,23 @@ Triton programs, then choose the specification you want to inspect.
 | `<example>.py` | Python Triton sources for the example, with names for the reference and candidate. |
 | `Kernels.lean` | Original, optimized and intermediate source programs, including precision, casts, masks and stores. |
 | `RealCorrect.lean` | Public Real correctness against independent mathematical formulas. |
-| `FPEquiv.lean` | Public FP equivalence with the applicable precision and domain, and `#print_fp_assumptions`. |
+| `FPEquiv.lean` | Public FP statement in the rounded-real semantics: a `specification` (equivalent under every rounding that admits the rule table) or a `refutation`. The problem is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. |
 | `IO.lean` | Shared port bindings, logical views, memory layout and schedules. |
 | `Contract.lean` | Allowed inputs, call constraints and shared mathematical specifications. |
 | `Proofs/` | Execution, memory, projection and composition lemmas. Optional applications go in `Proofs/Misc/`. |
+
+Floating-point results, read as in
+[the subset reference](../../documents/TritonSubset.md#what-a-floating-point-equivalence-claims):
+
+| Result | Examples |
+| --- | --- |
+| specification | AdamUpdateGridLaunch, FlatVectorAdd, FloatDTypeAdd, FusedLayerNorm, FusedSiLU, FusedSwiglu, HyperConnectionsDepth, HyperConnectionsWidth, RowWiseMax, SoftmaxReciprocal, VectorAdd, Welford |
+| refutation | FloatDTypeSoftmax, LogExp, OnlineSoftmax, SoftmaxStable, StableLogSumExp |
+| unknown | RowWiseSum: `conditional_equivalence` needs an extra premise on the reduction, so neither result is proved |
+
+`Proofs/LegacyFPEquiv.lean` keeps the earlier statement in the derivation
+relation. The new proofs reuse its execution lemmas; the statement itself is
+no longer the public one.
 
 The same layout applies to selected TritonBench-G tasks. Required proof
 helpers use the IO and contract definitions directly. Real and FP public

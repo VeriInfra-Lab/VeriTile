@@ -1,6 +1,6 @@
 /- Boundary checks for conditional admission and precision-preserving rewrites. -/
-import bench.examples.SoftmaxReciprocal.FPEquiv
-import bench.examples.FloatDTypeSoftmax.FPEquiv
+import bench.examples.SoftmaxReciprocal.Proofs.LegacyFPEquiv
+import bench.examples.FloatDTypeSoftmax.Proofs.LegacyFPEquiv
 
 open VeriTile.Bench.Examples.FloatDTypeSoftmax.Kernels
 open VeriTile.Bench.Examples.SoftmaxReciprocal.Kernels

@@ -1,4 +1,4 @@
-import bench.examples.StableLogSumExp.FPEquiv
+import bench.examples.StableLogSumExp.Proofs.LegacyFPEquiv
 import bench.examples.StableLogSumExp.RealCorrect
 import VeriTile.Meta.StatementAudit
 import Mathlib.Tactic.NormNum

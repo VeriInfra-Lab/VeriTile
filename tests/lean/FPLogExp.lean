@@ -1,7 +1,7 @@
 /- Piecewise log-exp implementation, branching and exact-counterexample checks.
 The rational interpreter below is a test fixture, not numerical evidence. -/
 import VeriTile.Triton.DSL
-import bench.examples.LogExp.FPEquiv
+import bench.examples.LogExp.Proofs.LegacyFPEquiv
 import VeriTile.Triton.Float.LogExpCounterexample
 import VeriTile.Triton.Float.ExecutionProfile
 import VeriTile.Meta.StatementAudit

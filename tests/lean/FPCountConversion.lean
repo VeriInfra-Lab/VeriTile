@@ -1,6 +1,6 @@
 /- Range boundaries are logical regressions, not new numerical evidence. -/
-import bench.examples.Welford.FPEquiv
-import bench.examples.FusedLayerNorm.FPEquiv
+import bench.examples.Welford.Proofs.LegacyFPEquiv
+import bench.examples.FusedLayerNorm.Proofs.LegacyFPEquiv
 import Mathlib.Tactic.NormNum
 
 open VeriTile.Bench.Examples.FusedLayerNorm.Kernels

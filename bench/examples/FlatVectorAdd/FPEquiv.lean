@@ -1,43 +1,22 @@
-import bench.examples.FlatVectorAdd.IO
-import bench.examples.FlatVectorAdd.Contract
-import bench.examples.FlatVectorAdd.Kernels
-import VeriTile.Triton.Float.RewriteTactics
+import bench.examples.FlatVectorAdd.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
 
-/-! FlatVectorAdd: contextual FP equivalence from the shared strict FP32 add_commute.
-The loaded x/y operands must be finite, including masked undefined lanes
-whose arithmetic is evaluated; the store mask is preserved.
-The domain is evaluated at the actual rewrite site; experimental dimensions
-are not restrictions on these symbolic kernels. -/
+/-! FlatVectorAdd: the public floating-point statement in the rounded-real semantics.
 
-namespace VeriTile.Bench.Examples.FlatVectorAddFPEquiv
-open VeriTile.Bench.Examples.FlatVectorAdd.Kernels
-open VeriTile Triton FP.Structural FP.GuardedRewrite
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
+
+namespace VeriTile.Bench.Examples.FlatVectorAdd.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
+noncomputable section
 
-/-- Finite operands after the original common prefix. -/
-def additionSite (nElements blockSize : Nat) : Site where
-  before := Source.prefixBefore (originalKernel nElements blockSize).surfaceBody "output"
-  shape := [blockSize]
-  left := .ref .real [blockSize] "x"
-  right := .ref .real [blockSize] "y"
+/-- The bound input cells are not needed for this rewrite: commutation holds on all Ext values,
+including non-finite values and inactive lanes. The actual stores and frame are proved above. -/
+specification equivalence (n B : Nat) (R : Rules) : original n B ≡[R] candidate n B :=
+  equivalence_proof n B R
 
-def original (nElements blockSize : Nat) : Program where
-  kernel := originalKernel nElements blockSize
-  domain := [additionSite nElements blockSize]
-
-def optimized (nElements blockSize : Nat) : Program :=
-  { original nElements blockSize with kernel := optimizedKernel nElements blockSize }
-
-/-- Under the finite-operand contract, every successful run is preserved,
-including all registers and memory; failed surrounding executions also agree. -/
-specification add_kernel_masked_equiv (nElements blockSize : Nat) :
-    original nElements blockSize ≡[([] : Spec.Assumptions FP.GuardedFragment)] optimized nElements blockSize := by
-  split_equiv
-  all_goals solve_fp
-
-#print_fp_assumptions add_kernel_masked_equiv
-#guard_msgs (drop info) in
-#auditModuleAxioms
-
-end VeriTile.Bench.Examples.FlatVectorAddFPEquiv
+#axiomsClean equivalence
+end
+end VeriTile.Bench.Examples.FlatVectorAdd.RoundedFP

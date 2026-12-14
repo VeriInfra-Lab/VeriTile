@@ -1,73 +1,32 @@
-import bench.examples.HyperConnectionsDepth.IO
-import bench.examples.HyperConnectionsDepth.Contract
-import bench.examples.HyperConnectionsDepth.Kernels
-import VeriTile.Triton.Float.GuardedRewrite
-import VeriTile.Triton.Float.RewriteTactics
+import bench.examples.HyperConnectionsDepth.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
 
-/- The matrix specifications below cover symbolic dimensions and every
-normalization count. They preserve the entire execution under their pointwise
-operand domains; matrix operations keep the same opaque backend. -/
+/-! HyperConnectionsDepth: the public floating-point statement in the rounded-real semantics.
 
-/-! HyperConnectionsDepth: contextual FP equivalence from the shared strict FP32 add_commute.
-The scalar, zero-iteration source is unchanged. The actual residual
-and exp-weighted branch product must be finite at the final addition.
-The domain is evaluated at the actual rewrite site; experimental dimensions
-are not restrictions on these symbolic kernels. -/
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
 
-namespace VeriTile.Bench.Examples.HyperConnectionsDepthFPEquiv
-open VeriTile.Bench.Examples.HyperConnectionsDepth.Kernels
-open VeriTile Triton FP.Structural FP.GuardedRewrite
+namespace VeriTile.Bench.Examples.HyperConnectionsDepth.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
+noncomputable section
 
-/-- Finite operands after the original common prefix. -/
-def additionSite (tau : ℝ) : Site where
-  before := Source.prefixBefore (originalKernel tau).surfaceBody "out"
-  shape := []
-  left := .ref .real [] "res_mix"
-  right := .ref .real [] "branch_mix"
+specification equivalence (tau : ℝ) (R : Rules) : original tau ≡[R] candidate tau :=
+  equivalence_proof tau R
 
-def original (tau : ℝ) : Program where
-  kernel := originalKernel tau
-  domain := [additionSite tau]
+#axiomsClean equivalence
+end
+end VeriTile.Bench.Examples.HyperConnectionsDepth.RoundedFP
 
-def optimized (tau : ℝ) : Program :=
-  { original tau with kernel := optimizedKernel tau }
+namespace VeriTile.Bench.Examples.HyperConnectionsDepth.RoundedFP.Matrix
+open VeriTile Triton FP.Structural RoundedExt
+open scoped VeriTile.Spec
+noncomputable section
 
-/-- Under the finite-operand contract, every successful run is preserved,
-including all registers and memory; failed surrounding executions also agree. -/
-specification mhc_depth_equiv (tau : ℝ) :
-    original tau ≡[([] : Spec.Assumptions FP.GuardedFragment)] optimized tau := by
-  split_equiv
-  all_goals solve_fp
+specification equivalence (S T D I : Nat) (tau : ℝ) (R : Rules) : original S T D I tau ≡[R] candidate S T D I tau :=
+  equivalence_proof S T D I tau R
 
-#print_fp_assumptions mhc_depth_equiv
-#guard_msgs (drop info) in
-#auditModuleAxioms
-
-
-/-- The final two matrix operands must be finite entrywise, after every
-Sinkhorn iteration and the unchanged matrix multiplication have executed. -/
-def matrixAdditionSite (S T D numIters : Nat) (tau : ℝ) : FP.ProfiledRewrite.Site :=
-  .add (FP.ProfiledRewrite.prefixBefore (matrixOriginal S T D numIters tau).surfaceBody "out") [S, D]
-    (.ref .real [S, D] "res_mix") (.ref .real [S, D] "branch_mix")
-
-def matrixOriginalProgram (S T D numIters : Nat) (tau : ℝ) : FP.ProfiledRewrite.Program where
-  kernel := matrixOriginal S T D numIters tau
-  domain := [matrixAdditionSite S T D numIters tau]
-
-def matrixOptimizedProgram (S T D numIters : Nat) (tau : ℝ) : FP.ProfiledRewrite.Program :=
-  { matrixOriginalProgram S T D numIters tau with
-    kernel := matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" S T D numIters tau }
-
-/-- Contextual equivalence for every matrix dimension and iteration count. -/
-specification mhc_depth_matrix_equiv (S T D numIters : Nat) (tau : ℝ) :
-    matrixOriginalProgram S T D numIters tau ≡[([] : Spec.Assumptions FP.GuardedFragment)] matrixOptimizedProgram S T D numIters tau := by
-  split_equiv
-  all_goals solve_fp
-
-#print_fp_assumptions mhc_depth_matrix_equiv
-#guard_msgs (drop info) in
-#auditModuleAxioms
-
-end VeriTile.Bench.Examples.HyperConnectionsDepthFPEquiv
+#axiomsClean equivalence
+end
+end VeriTile.Bench.Examples.HyperConnectionsDepth.RoundedFP.Matrix

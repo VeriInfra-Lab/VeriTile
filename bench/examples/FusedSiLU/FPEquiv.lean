@@ -1,33 +1,20 @@
-import bench.examples.FusedSiLU.IO
-import bench.examples.FusedSiLU.Contract
-import bench.examples.FusedSiLU.Kernels
-import bench.examples.FusedSiLU.Proofs.FP
-import VeriTile.Triton.DSL
-import VeriTile.Triton.Float.StructuralIO
-import VeriTile.Triton.Float.Kernel
+import bench.examples.FusedSiLU.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
 
-/-! FP equivalence of the sources in Kernels.lean.
-The IO contracts and required numerical domains are stated below; detailed
-execution and scalar derivations are in Proofs/FP.lean. -/
+/-! FusedSiLU: the public floating-point statement in the rounded-real semantics.
 
-namespace VeriTile.Bench.Examples.FusedSiLUFPEquiv
-open VeriTile.Bench.Examples.FusedSiLU.Kernels
-open VeriTile Triton
-open FP.Structural
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
 
-set_option maxHeartbeats 1200000
-
+namespace VeriTile.Bench.Examples.FusedSiLU.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
+noncomputable section
 
-specification silu_equiv (B : Nat) : fusedIO B ≡[R] unfusedIO B := by
-  apply Spec.FloatingPoint.ofStructural (lhs := fusedIO B) (rhs := unfusedIO B)
-    (structural := IO₃Equiv) rfl rfl
-  exact Execution.equivalent B
+specification equivalence (B : Nat) (R : Rules) : original B ≡[R] candidate B :=
+  equivalence_proof B R
 
-#print_fp_assumptions silu_equiv
-
-#guard_msgs (drop info) in
-#auditModuleAxioms
-
-end VeriTile.Bench.Examples.FusedSiLUFPEquiv
+#axiomsClean equivalence
+end
+end VeriTile.Bench.Examples.FusedSiLU.RoundedFP

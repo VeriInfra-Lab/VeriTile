@@ -1,4 +1,4 @@
-import bench.examples.RowWiseSum.FPEquiv
+import bench.examples.RowWiseSum.Proofs.LegacyFPEquiv
 import VeriTile.Triton.Float.Tactics
 
 /-!
