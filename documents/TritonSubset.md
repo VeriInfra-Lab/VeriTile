@@ -390,6 +390,16 @@ Supported stores:
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
   fp32 tensor, and on two integer literals an integer tensor.
+- **A Python float literal reaches a tensor through a double and fp32.**
+  Python reads the decimal as a double; Triton rounds that double to fp32, and
+  beside a bf16 or fp16 tensor rounds the fp32 value again to the tensor's
+  type. The model rounds a literal once. The DSL computes these roundings at
+  expansion time: where the narrow result differs it writes the fp32 value in
+  place of the decimal (`1.00390626` beside bf16 becomes `1.00390625`), and it
+  rejects a literal whose fp32 value depends on the intermediate double. A
+  literal that is not written out (a Lean value, a constexpr float) is still
+  rounded once; that it agrees with Triton is a premise. fp8 literals are not
+  adjusted.
 - **`tl.program_id`, `tl.num_programs` and the index of a `range` loop are
   int32 tensors.** Triton keeps a `range` loop as a loop even over
   compile-time bounds, so `j * 0.1` converts `j` to fp32 and multiplies in

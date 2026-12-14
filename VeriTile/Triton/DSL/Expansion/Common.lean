@@ -159,6 +159,96 @@ def suppliedFP32Literal? (e : TSyntax `tritonExpr) : MacroM (Option EOut) := do
         .real, SInfo.scalar, none, some .fp32⟩
   | _ => return none
 
+/-! ### How Triton materialises a Python float
+
+A Python float literal is a double. Triton passes it to the builder as a C
+`float`, so beside an fp32, bf16 or fp16 tensor the value is rounded to fp32
+first and only then to the tensor's type. The functions below compute those
+roundings exactly at expansion time. -/
+
+/-- The nearest value with a `p`-bit significand to the positive rational
+`n / d`, ties to even, with no exponent bound; returned as a fraction. -/
+def roundPositiveRational (p n d : Nat) : Nat × Nat :=
+  let e0 : Int := (n.log2 : Int) - (d.log2 : Int)
+  let below (e : Int) : Bool :=
+    if e ≥ 0 then 2 ^ e.toNat * d ≤ n else d ≤ n * 2 ^ (-e).toNat
+  let e : Int := if below e0 then e0 else e0 - 1
+  let shift : Int := e - ((p : Int) - 1)
+  let (num, den) : Nat × Nat :=
+    if shift ≥ 0 then (n, d * 2 ^ shift.toNat) else (n * 2 ^ (-shift).toNat, d)
+  let m := num / den
+  let r := num % den
+  let m := if 2 * r > den || (2 * r == den && m % 2 == 1) then m + 1 else m
+  if shift ≥ 0 then (m * 2 ^ shift.toNat, 1) else (m, 2 ^ (-shift).toNat)
+
+def sameRational (a b : Nat × Nat) : Bool := a.1 * b.2 == b.1 * a.2
+
+/-- Sign, numerator and denominator of a literal term built from a decimal or
+integer literal, a type ascription, parentheses and negation. -/
+partial def literalRational? (t : Syntax) : Option (Bool × Nat × Nat) :=
+  match t with
+  | `(-$x) => (literalRational? x).map fun (neg, n, d) => (!neg, n, d)
+  | `(($x:term : $_)) => literalRational? x
+  | `(($x:term)) => literalRational? x
+  | `($x:scientific) =>
+      let (mantissa, negativeExponent, exponent) := x.getScientific
+      if exponent > 400 then none
+      else if negativeExponent then some (Bool.false, mantissa, 10 ^ exponent)
+      else some (Bool.false, mantissa * 10 ^ exponent, 1)
+  | `($x:num) => some (Bool.false, x.getNat, 1)
+  | _ => none
+
+/-- The value Triton's fp32 constant has for the Python float `n / d`:
+rounded to a double, then to fp32. `none` outside the normal fp32 range. -/
+def pythonFloatAsFP32? (n d : Nat) : Option (Nat × Nat) :=
+  if n == 0 then none
+  else if n * 2 ^ 126 < d || n ≥ d * 2 ^ 127 then none
+  else
+    let v64 := roundPositiveRational 53 n d
+    some (roundPositiveRational 24 v64.1 v64.2)
+
+/-- Whether rounding `n / d` to fp32 directly differs from rounding it through
+a double, as Python and Triton do. -/
+def doubleThenFP32Differs (n d : Nat) : Bool :=
+  match pythonFloatAsFP32? n d with
+  | some v32 => !sameRational v32 (roundPositiveRational 24 n d)
+  | none => Bool.false
+
+/-- A literal value for a narrow floating type: Triton rounds the Python float
+to fp32 before the narrow type. When that changes the result the fp32 value
+stands in for the literal, so that the single rounding of the model gives
+Triton's constant. -/
+def narrowLiteralValue (dtype : DInfo) (value : TSyntax `term) : MacroM (TSyntax `term) := do
+  let some (precision, inRange) :=
+      (match dtype with
+        | .bf16 => some (8, fun (n d : Nat) => Bool.true)
+        | .fp16 => some (11, fun (n d : Nat) => d ≤ n * 2 ^ 14 && n < d * 65504)
+        | _ => none : Option (Nat × (Nat → Nat → Bool)))
+    | return value
+  let some (negative, n, d) := literalRational? value | return value
+  let some v32 := pythonFloatAsFP32? n d | return value
+  unless inRange n d do return value
+  if sameRational (roundPositiveRational precision n d)
+      (roundPositiveRational precision v32.1 v32.2) then
+    return value
+  -- A dyadic fraction m / 2^k is the finite decimal (m * 5^k) / 10^k.
+  let k := v32.2.log2
+  let digits := (toString (v32.1 * 5 ^ k)).toList
+  let digits := List.replicate (k + 1 - digits.length) '0' ++ digits
+  let whole := String.ofList (digits.take (digits.length - k))
+  let fractionDigits := ((digits.drop (digits.length - k)).reverse.dropWhile (· == '0')).reverse
+  let fraction := if fractionDigits.isEmpty then "0" else String.ofList fractionDigits
+  let literal : TSyntax `scientific := ⟨Syntax.mkScientificLit (whole ++ "." ++ fraction)⟩
+  if negative then `(-$literal:scientific) else `($literal:scientific)
+
+/-- Reject a literal whose fp32 value depends on the intermediate double. -/
+def checkLiteralThroughDouble (stx : Syntax) (x : TSyntax `scientific) : MacroM Unit := do
+  let (mantissa, negativeExponent, exponent) := x.getScientific
+  if exponent > 400 then return
+  let (n, d) := if negativeExponent then (mantissa, 10 ^ exponent) else (mantissa * 10 ^ exponent, 1)
+  if doubleThenFP32Differs n d then
+    Macro.throwErrorAt stx "floating literal: Python reads it as a double and Triton rounds that double to fp32, which differs from rounding the decimal to fp32 directly; write the literal with at most 17 significant digits of the intended double"
+
 def expandLeanAntiquoteAs? (dtype : DInfo) (e : TSyntax `tritonExpr) :
     MacroM (Option EOut) := do
   match e with

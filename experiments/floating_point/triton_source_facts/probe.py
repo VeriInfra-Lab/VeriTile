@@ -303,6 +303,28 @@ def launch_scalars(A, O, n):
     tl.store(O, acc)
 
 
+@triton.jit
+def literal_bf16_midpoint(A, O):
+    # 1.00390626 lies just above the bf16 midpoint 1 + 2^-8.
+    tl.store(O, tl.load(A) * 1.00390626)
+
+
+@triton.jit
+def literal_bf16_above(A, O):
+    tl.store(O, tl.load(A) * 1.0039072036743164)
+
+
+@triton.jit
+def literal_fp16_midpoint(A, O):
+    # 1.00048829 lies just above the fp16 midpoint 1 + 2^-11.
+    tl.store(O, tl.load(A) * 1.00048829)
+
+
+@triton.jit
+def literal_fp16_above(A, O):
+    tl.store(O, tl.load(A) * 1.0004892349243164)
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -479,6 +501,18 @@ def main():
     for line in ttir.splitlines():
         if re.search(r"sitofp|arith\.constant .* : f32|get_program|num_programs", line):
             print("  " + re.sub(r" loc\(.*", "", line.strip()))
+
+    print("\n== Python float beside a narrow tensor")
+    print("a literal just above a midpoint of the narrow type; rounded directly it is the upper")
+    print("neighbour, through fp32 it is the midpoint and rounds to even (1.0, folded away)")
+    for name, fn, dtype in (("1.00390626 * bf16", literal_bf16_midpoint, "bf16"),
+                            ("1.0039072036743164 * bf16", literal_bf16_above, "bf16"),
+                            ("1.00048829 * fp16", literal_fp16_midpoint, "fp16"),
+                            ("1.0004892349243164 * fp16", literal_fp16_above, "fp16")):
+        ttir = compile(ASTSource(fn=fn, constexprs={}, signature={"A": f"*{dtype}", "O": f"*{dtype}"}),
+                       target=target).asm["ttir"]
+        constants = [re.sub(r" loc\(.*", "", line.strip()) for line in ttir.splitlines() if "arith.constant" in line]
+        print(f"{name}: " + ("; ".join(constants) if constants else "no constant and no multiplication (the factor is 1.0)"))
 
     print("\n== square roots")
     for dtype in ("fp32", "bf16", "fp16"):

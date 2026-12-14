@@ -1318,6 +1318,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- Bare numeric literals are `ℝ` data constants (e.g. `1` in `1 / s`).
       pure ⟨← `(Op.const $n), .real, SInfo.scalar, none, none⟩
   | `(tritonExpr| $n:scientific) =>
+      checkLiteralThroughDouble stx n
       pure ⟨← `(Op.const $n), .real, SInfo.scalar, none, none⟩
   | `(tritonExpr| true) =>
       pure ⟨← `(Op.constBool Bool.true), .bool, SInfo.scalar, none, none⟩

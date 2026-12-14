@@ -400,6 +400,14 @@ tl.program_id, tl.num_programs and a copy of a range index:
   %acc_2 = arith.sitofp %q : i32 to f32
   %acc_8 = arith.sitofp %j : i32 to f32
 
+== Python float beside a narrow tensor
+a literal just above a midpoint of the narrow type; rounded directly it is the upper
+neighbour, through fp32 it is the midpoint and rounds to even (1.0, folded away)
+1.00390626 * bf16: no constant and no multiplication (the factor is 1.0)
+1.0039072036743164 * bf16: %cst = arith.constant 1.007810e+00 : bf16
+1.00048829 * fp16: no constant and no multiplication (the factor is 1.0)
+1.0004892349243164 * fp16: %cst = arith.constant 1.000980e+00 : f16
+
 == square roots
 tl.sqrt(fp32): sqrt.approx.ftz.f32
 tl.sqrt_rn(fp32): sqrt.rn.f32
