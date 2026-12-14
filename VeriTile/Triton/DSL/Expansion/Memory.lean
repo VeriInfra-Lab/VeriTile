@@ -312,7 +312,8 @@ partial def expandLoad (expandExpr : ExprExpander)
 partial def expandStore (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
-    (positionalMask : Option (TSyntax `tritonExpr) := none) :
+    (positionalMask : Option (TSyntax `tritonExpr) := none)
+    (destinationDType? : Option DInfo := none) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskSeen := positionalMask.isSome
@@ -393,6 +394,41 @@ partial def expandStore (expandExpr : ExprExpander)
     match ← expandLeanAntiquoteAs? storeExpected v with
     | some out => pure out
     | none => expandExpr env v
+  -- Triton converts a stored value to the element type of the pointer. When
+  -- the destination region has a declared element type that differs from the
+  -- value's, apply the same conversion as an explicit `tl.cast`. Integer
+  -- values in integer regions are left alone: integer widths are not modelled.
+  let destination? : Option DInfo :=
+    if boundaryCheck?.isSome then none else destinationDType?
+  let integral (d : DInfo) : Bool := d == .nat || d == .int || d == .int8 || d == .int32
+  let v' ← match destination? with
+    | none => pure v'
+    | some dst => do
+        let same :=
+          if dst == .fp32 then
+            v'.dtype == .fp32 || (v'.dtype == .real && v'.computeDType? == some .fp32)
+          else if integral dst then integral v'.dtype
+          else dst == v'.dtype
+        let target? : Option (TSyntax `tritonDType) ← match dst with
+          | .fp32 => some <$> `(tritonDType| tl.float32)
+          | .fp16 => some <$> `(tritonDType| tl.float16)
+          | .bf16 => some <$> `(tritonDType| tl.bfloat16)
+          | .f8e4 => some <$> `(tritonDType| tl.float8e4nv)
+          | .f8e5 => some <$> `(tritonDType| tl.float8e5)
+          | .int32 => some <$> `(tritonDType| tl.int32)
+          | .int8 => some <$> `(tritonDType| tl.int8)
+          | .int => some <$> `(tritonDType| tl.int64)
+          | .nat => some <$> `(tritonDType| tl.uint32)
+          | _ => pure none
+        match target? with
+        | some target =>
+            if same then pure v'
+            else if v'.dtype == .bool && !integral dst then
+              -- Triton stores 1.0 or 0.0. A Bool-to-float conversion is not
+              -- modelled, so the source has to spell the two values.
+              Macro.throwError "tl.store: a Bool value stored through a floating pointer is converted by Triton to 1.0 or 0.0; write tl.where(mask, 1.0, 0.0)"
+            else expandExpr env (← `(tritonExpr| tl.cast($v:tritonExpr, $target:tritonDType)))
+        | none => pure v'
   let v' := v'.forgetStorageWidth
   let valueExpr ←
     match v'.computeTerm with

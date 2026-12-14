@@ -120,6 +120,25 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- An integer tensor beside a Python float: Triton converts the tensor to
+  -- fp32 and the result is fp32. A scalar natural may be a Python constant,
+  -- whose product with a float is a Python float, and keeps the exact reading.
+  let rec floatLiteral : TSyntax `tritonExpr → Bool
+    | `(tritonExpr| ($inner:tritonExpr)) => floatLiteral inner
+    | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
+    | _ => Bool.false
+  -- A scalar register of a signed integer type is a loaded or computed
+  -- tensor as well; loop indices and launch constants are naturals.
+  let signedRegister (e : EOut) : Bool :=
+    (e.dtype == .int || e.dtype == .int8 || e.dtype == .int32) &&
+      (match e.term with | `(Op.ref $_ $_ $_) => Bool.true | _ => Bool.false)
+  let integerTensor (e : EOut) : Bool :=
+    ((e.dtype == .nat || e.dtype == .int || e.dtype == .int8 || e.dtype == .int32) &&
+      !e.shape.eq SInfo.scalar) || signedRegister e
+  if integerTensor a' && floatLiteral b then
+    return ← expandArith expandExpr env ctx op (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
+  if integerTensor b' && floatLiteral a then
+    return ← expandArith expandExpr env ctx op a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   let a' ← foldTypedFloatingLiteral b' a a'
   let b' ← foldTypedFloatingLiteral a' b b'
   let a' ←
@@ -607,7 +626,7 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   -- ways. A Python float becomes an fp32 tensor before promotion, so beside a
   -- bf16, fp16 or fp8 operand the result is fp32 (`x + 1.0` keeps the
   -- tensor's type). And bf16 operands are promoted to fp32, so the result of
-  -- two bf16 operands, or of bf16 and an integer literal, is fp32 as well.
+  -- bf16 beside any narrow operand, or beside an integer literal, is fp32.
   let extremum := ctx == "tl.maximum" || ctx == "tl.minimum"
   let narrow (d : DInfo) : Bool := d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
   let rec integerLiteral : TSyntax `tritonExpr → Bool
@@ -630,10 +649,13 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
       | some (y, x) => pure (x, y)
       | none => pure (← scalarLiteralAt b'.dtype a', ← scalarLiteralAt a'.dtype b')
   let (a', b') ← coerceNatIntOperands ctx aa bb
-  let (a', b') ← coerceRealArithOperands ctx a' b'
-  let (a', b') ← if extremum && a'.dtype == .bf16 && b'.dtype == .bf16 then
+  -- A bf16 operand is promoted to fp32 before the operands are unified, so
+  -- bf16 beside bf16, fp16 or fp8 gives fp32.
+  let (a', b') ← if extremum && (a'.dtype == .bf16 || b'.dtype == .bf16) &&
+        narrow a'.dtype && narrow b'.dtype then
       pure (← coerceFloatOperand .fp32 a', ← coerceFloatOperand .fp32 b')
     else pure (a', b')
+  let (a', b') ← coerceRealArithOperands ctx a' b'
   ensureComputeArithComposable ctx a'
   ensureComputeArithComposable ctx b'
   unless a'.dtype == b'.dtype do

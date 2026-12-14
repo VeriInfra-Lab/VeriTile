@@ -6,6 +6,42 @@ modeled. It is an artifact-facing contract: if a kernel uses syntax outside
 this subset, either the DSL rejects it or the proof is not claiming Triton
 semantic fidelity for that feature.
 
+## Reference Triton version
+
+The source language follows **Triton 3.7.1**
+(`experiments/floating_point/triton-reference.txt`). Where this document says
+"as in Triton", the claim was checked by compiling source with that release
+for an NVIDIA target; the scripts and their recorded output are in
+`experiments/floating_point/triton_source_facts/` and
+`experiments/floating_point/narrow_float_lowering/`, and they refuse to run on
+another release. The checks compare result types, accepted and rejected
+source, and emitted PTX. No kernel was executed on a GPU, and other Triton
+releases may differ.
+
+### Compilation premises for floating-point results
+
+The floating-point reading of a kernel is one correctly rounded operation per
+source operation, with `a * b + c` as a rounded product followed by a rounded
+sum and `tl.fma` as the only fused form. Triton 3.7.1 produces that code only
+under these premises, which a claim about a compiled kernel must state:
+
+- **`enable_fp_fusion=False`.** With the default (`True`) the compiler fuses
+  `a * b + c`, `c - a * b`, a product assigned to a name and added later, and
+  the product inside a `tl.sum` step into one `fma`, and emits the remaining
+  `mul.f32` / `add.f32` without a rounding modifier, which lets the PTX
+  backend fuse further. The fused pattern is chosen by the compiler, so it has
+  no source-level description. With the option off every operation is
+  `mul.rn` / `add.rn` / `sub.rn`.
+- **fp32 `/` is `div.full.f32` on NVIDIA targets** under either setting. That
+  instruction is not the correctly rounded quotient; `tl.div_rn` is. Likewise
+  `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
+  instructions and `tl.sqrt_rn` is the rounded root. Theorems that use the
+  correctly rounded quotient describe `tl.div_rn`, or `/` on a backend with
+  IEEE division.
+
+The recorded instructions are in
+`experiments/floating_point/triton_source_facts/report.txt`.
+
 ## Scope Summary
 
 VeriTile models a typed Triton-style kernel language, not Python execution and
@@ -264,8 +300,24 @@ Supported stores:
 - `tl.store($(region) + offset, value)`
 - `ptrs := $(region) + offset; tl.store(ptrs, value)`
 - `tl.store(ptr, value, mask=mask)`
-- `tl.store(ptr, value, dtype=...)`, where `dtype` must match the value dtype.
-  Without `dtype=`, stores infer the dtype from `value`.
+- `tl.store(ptr, value)` converts `value` to the element type declared for the
+  destination region, as Triton does: a floating value is rounded to a
+  narrower floating element type, a floating value stored through an integer
+  pointer is truncated, and an integer stored through an fp32 pointer is
+  converted to fp32. Integer widths are not modelled, so an integer value in
+  an integer region is stored unchanged, and an integer stored through a
+  narrow floating pointer is rejected (write the conversion via fp32). A
+  Bool stored through an integer pointer is stored as 0 or 1; through a
+  floating pointer Triton stores 1.0 or 0.0, which the DSL does not model and
+  rejects (write `tl.where(mask, 1.0, 0.0)`). A pointer with no declared
+  element type takes the value's dtype.
+- `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
+- An integer tensor (any non-scalar integer value, or a signed integer
+  register) combined with a Python float is converted to fp32 and the result
+  is fp32. `tl.where` on two Python literals of which one is a float builds an
+  fp32 tensor. Two integer literals keep the exact reading; Triton's result is
+  int32 there, with the same values.
+- `tl.store(ptr, value, dtype=...)`, where `dtype` must match the stored dtype.
 - `tl.store(bp, value, boundary_check=([axes...] : List Nat))`
 
 Unknown kwargs are rejected. For block pointers, `boundary_check` is supported
@@ -436,8 +488,9 @@ All `tl.uint*` spellings map to VeriTile's `.nat` channel for nonnegative
 index/block-table values. All `tl.int*` spellings map to VeriTile's `.int`
 channel, a mathematical signed-integer abstraction with no bit-width or
 overflow semantics. `tl.store`
-infers its dtype from the value being stored, with optional matching `dtype=`
-syntax for Triton-like surface spelling.
+converts the value to the declared element type of its destination and
+otherwise takes the dtype of the value being stored, with optional matching
+`dtype=` syntax for Triton-like surface spelling.
 
 Float theorem policy: exact algorithm contracts use mathematical values.
 Rounding contracts use `execR` and retain representable cast/store events in
@@ -522,7 +575,7 @@ current semantic contract.
 | Matrix multiply | Supported | `tl.dot(a, b)` and accumulator form `tl.dot(a, b, acc)` over mathematical `ℝ` |
 | Bitcast | Limited | 32-bit compute payloads `tl.uint32` / `tl.int32` / `tl.float32`; constant uint32 patterns project to algorithm values, runtime bitcast is expressible but compute-only |
 | Loads | Limited | Pointer-expression load, optional `mask`, optional `other`, optional `dtype=` for float/int*/uint* spelling-only integer channels; block-pointer load with `boundary_check` and `padding_option="zero"` |
-| Stores | Limited | Pointer-expression store, optional `mask`, dtype inferred from value with optional matching `dtype=`; block-pointer store with `boundary_check` |
+| Stores | Limited | Pointer-expression store, optional `mask`, value converted to the declared element type of the destination (else dtype inferred from value), optional matching `dtype=`; block-pointer store with `boundary_check` |
 | Memory bounds safety | Limited | `Kernel.MemorySafe` / `ComputeKernel.MemorySafe` prove active-lane region bounds for direct, pointer, and block-pointer memory operations; no alias, race, frame, or permission model |
 | Memory frame contracts | Limited | Predicate-level `WriteFootprint`, `BlockState.WriteWithin`, `Stmt.StoreAddressesWithin`, and `Kernel.ExecFrame` surface for single-program write-frame reasoning; `tileImage` / `activeTileImage` helpers cover common store footprints, and unrelated-region preservation helpers cover common frame readback goals |
 | Disjoint grid composition | Limited | `Kernel.GridFrames`, `GridWritesDisjoint`, and `mergeFrames` merge explicit per-program frames with pairwise-disjoint write footprints; no overlapping writes or scheduling semantics |

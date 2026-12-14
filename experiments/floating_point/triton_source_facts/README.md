@@ -33,3 +33,22 @@ The division instruction Triton emits for fp32 is `div.full.f32`, an
 approximate division. The abstract floating semantics leaves division
 uninterpreted; the software fp32 backend rounds it correctly and makes no GPU
 conformance claim.
+
+## Mixed operand types and stores
+
+- `tl.maximum` and `tl.minimum` on one bf16 and one fp16 operand give fp32;
+  `+` and `tl.where` on the same pair give fp16.
+- An integer tensor times a Python float is fp32, as is `tl.where` with an
+  integer branch and a float literal.
+- `tl.store` converts the value to the pointer's element type: fp32 into a
+  bf16 or fp16 pointer is `cvt.rn`, fp32 into an int32 pointer is `cvt.rzi`
+  (truncation), int32 into an fp32 pointer is `cvt.rn`, and fp32 into an fp8
+  pointer is a saturating conversion.
+
+## Compilation premises
+
+With the default `enable_fp_fusion=True`, `a * b + c` (also through a named
+product, and inside a `tl.sum` step) is one `fma`, and the remaining
+multiplications and additions carry no rounding modifier. With
+`enable_fp_fusion=False` every operation is `mul.rn` / `add.rn` / `sub.rn`.
+fp32 `/` is `div.full.f32` under both settings; `tl.div_rn` is `div.rn.f32`.

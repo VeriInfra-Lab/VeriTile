@@ -8,12 +8,14 @@ compile, and which math function names exist under `tl`, `tl.math` and
 
     python probe.py > report.txt
 """
+import pathlib
 import re
 
 import triton
 import triton.language as tl
 from triton.backends.compiler import GPUTarget
 from triton.compiler import ASTSource, compile
+from triton.compiler.compiler import make_backend
 from triton.language.extra import libdevice
 
 
@@ -75,6 +77,70 @@ def narrow(A, B, O, CASE: tl.constexpr):
     tl.store(O, r.to(tl.float32))
 
 
+@triton.jit
+def mixed(A, B, O, CASE: tl.constexpr):
+    x = tl.load(A)
+    y = tl.load(B)
+    if CASE == "tl.maximum(x, y)":
+        r = tl.maximum(x, y)
+    elif CASE == "tl.minimum(x, y)":
+        r = tl.minimum(x, y)
+    elif CASE == "x + y":
+        r = x + y
+    elif CASE == "tl.where(x < x, x, y)":
+        r = tl.where(x < x, x, y)
+    elif CASE == "x * 1.5":
+        r = x * 1.5
+    else:
+        r = tl.where(x < x, x, 1.5)
+    tl.static_print(CASE, "->", r.dtype)
+    tl.store(O, r.to(tl.float32))
+
+
+@triton.jit
+def store(A, O):
+    tl.store(O, tl.load(A))
+
+
+def conversions(ptx):
+    kept = []
+    for line in ptx.splitlines():
+        line = line.strip()
+        if line.startswith(("cvt.", "setp.", "selp.", "st.")):
+            kept.append(re.sub(r"%\w+", "%r", line.split("\t")[0].split(" ")[0]))
+    return kept
+
+
+@triton.jit
+def fusion(A, B, C, O, CASE: tl.constexpr):
+    a = tl.load(A)
+    b = tl.load(B)
+    c = tl.load(C)
+    if CASE == "a * b + c":
+        r = a * b + c
+    elif CASE == "c - a * b":
+        r = c - a * b
+    elif CASE == "t = a * b; t + c":
+        t = a * b
+        r = t + c
+    elif CASE == "a * b + c * c":
+        r = a * b + c * c
+    elif CASE == "(a + b) * c":
+        r = (a + b) * c
+    elif CASE == "a / b + c":
+        r = a / b + c
+    elif CASE == "tl.div_rn(a, b)":
+        r = tl.div_rn(a, b)
+    else:
+        i = tl.arange(0, 4)
+        r = tl.sum(tl.load(A + i) * tl.load(B + i), axis=0)
+    tl.store(O, r)
+
+
+FUSION_CASES = ("a * b + c", "c - a * b", "t = a * b; t + c", "a * b + c * c", "(a + b) * c", "a / b + c",
+                "tl.div_rn(a, b)", "tl.sum(a * b)")
+
+
 NARROW_CASES = ("tl.maximum(x, 0.0)", "tl.maximum(0.0, x)", "tl.maximum(x, 0)", "tl.minimum(x, 1.0)",
                 "tl.clamp(x, 0.0, 1.0)", "tl.maximum(x, y)", "x + 1", "x * 0.1", "x + y", "x * y", "-x",
                 "x < y", "x > 0.5", "tl.abs(x)", "x.to(tl.float16) * y.to(tl.float16)", "tl.sum(x)")
@@ -89,7 +155,19 @@ def instructions(ptx):
     return kept
 
 
+def reference_version():
+    """The pinned Triton release, read from ../triton-reference.txt."""
+    path = pathlib.Path(__file__).resolve().parent.parent / "triton-reference.txt"
+    for line in path.read_text().splitlines():
+        if line.startswith("triton=="):
+            return line.split("==", 1)[1].strip()
+    raise SystemExit(f"{path}: no triton== line")
+
+
 def main():
+    if triton.__version__ != reference_version():
+        raise SystemExit(f"this evidence is pinned to triton {reference_version()}; "
+                         f"installed: {triton.__version__}")
     print(f"triton {triton.__version__}")
     print("\n== `/`, `//` and `%` on integer operands (result type, then PTX)")
     for dtype in ("i32", "u32", "i64", "i8"):
@@ -111,6 +189,40 @@ def main():
                 print(f"{dtype} {case}: compiles")
             except Exception as error:
                 print(f"{dtype} {case}: fails ({str(error).strip().splitlines()[-1][:60]})")
+
+    print("\n== operands of two different types (result type printed by the compiler)")
+    for left, right in (("bf16", "fp16"), ("fp16", "bf16"), ("i32", "fp32"), ("i32", "fp16"), ("i32", "i32")):
+        for case in ("tl.maximum(x, y)", "tl.minimum(x, y)", "x + y", "tl.where(x < x, x, y)", "x * 1.5",
+                     "tl.where(x < x, x, 1.5)"):
+            try:
+                compile(
+                    ASTSource(fn=mixed, constexprs={"CASE": case},
+                              signature={"A": f"*{left}", "B": f"*{right}", "O": "*fp32", "CASE": "constexpr"}),
+                    target=GPUTarget("cuda", 90, 32))
+                print(f"{left},{right} {case}: compiles")
+            except Exception as error:
+                print(f"{left},{right} {case}: fails ({str(error).strip().splitlines()[-1][:60]})")
+
+    print("\n== tl.store of a value whose type differs from the pointer's element type (PTX)")
+    for value, pointer in (("fp32", "bf16"), ("fp32", "fp16"), ("bf16", "fp32"), ("bf16", "fp16"), ("fp32", "i32"),
+                           ("i32", "fp32"), ("i32", "bf16"), ("fp32", "fp8e5"), ("fp32", "fp32")):
+        ptx = compile(
+            ASTSource(fn=store, constexprs={}, signature={"A": f"*{value}", "O": f"*{pointer}"}),
+            target=GPUTarget("cuda", 90, 32)).asm["ptx"]
+        print(f"{value} into *{pointer}: " + " | ".join(conversions(ptx)))
+
+    print("\n== fp32 arithmetic instructions with and without enable_fp_fusion")
+    target = GPUTarget("cuda", 90, 32)
+    for enabled in (True, False):
+        options = make_backend(target).parse_options({"enable_fp_fusion": enabled}).__dict__
+        for case in FUSION_CASES:
+            ptx = compile(
+                ASTSource(fn=fusion, constexprs={"CASE": case},
+                          signature={"A": "*fp32", "B": "*fp32", "C": "*fp32", "O": "*fp32", "CASE": "constexpr"}),
+                target=target, options=options).asm["ptx"]
+            kept = [line.split()[0] for line in ptx.splitlines()
+                    if re.match(r"\s+(fma|mul|add|sub|div)\.\S*f32", line)]
+            print(f"enable_fp_fusion={enabled} {case}: " + " ".join(kept))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

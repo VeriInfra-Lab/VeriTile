@@ -799,6 +799,18 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
   -- A literal branch takes the other branch's dtype, exactly as a literal
   -- operand of arithmetic does. Without this `tl.where(c, -inf, x)` on a
   -- bfloat16 `x` would widen `x` and return an untyped tensor.
+  -- Two Python literals: Triton builds an fp32 tensor when either is a float.
+  let untypedLiteral (e : EOut) : Bool :=
+    e.computeDType?.isNone && e.dtype == .real &&
+      (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false)
+  let rec floatLiteralSyntax : TSyntax `tritonExpr → Bool
+    | `(tritonExpr| ($inner:tritonExpr)) => floatLiteralSyntax inner
+    | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
+    | _ => Bool.false
+  let (a', b') ← if untypedLiteral a' && untypedLiteral b' &&
+        (floatLiteralSyntax a || floatLiteralSyntax b) then do
+      pure (← scalarLiteralAt .fp32 a', ← scalarLiteralAt .fp32 b')
+    else pure (a', b')
   let (a', b') ← if floating a'.dtype && floating b'.dtype then do
     let aa ← scalarLiteralAt b'.dtype a'
     let bb ← scalarLiteralAt a'.dtype b'
@@ -1178,6 +1190,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
                   Macro.throwError "float-to-unsigned cast requires an explicit supported target width"
               | .int | .int8 | .int32 =>
                   pure ⟨← `(Op.castIntToNat $e'.term), .nat, e'.shape, none, none⟩
+              | .bool =>
+                  pure ⟨← `(Op.castIntToNat (Op.boolToInt $e'.term)), .nat, e'.shape, none, none⟩
               | _ => pure e'
           | .int =>
               match e'.dtype with
@@ -1271,6 +1285,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
               Macro.throwError "float-to-unsigned cast requires an explicit supported target width"
           | .int, .nat | .int8, .nat | .int32, .nat =>
               pure ⟨← `(Op.castIntToNat $e'.term), .nat, e'.shape, none, none⟩
+          | .bool, .nat =>
+              pure ⟨← `(Op.castIntToNat (Op.boolToInt $e'.term)), .nat, e'.shape, none, none⟩
           | .real, .int | .fp32, .int | .fp16, .int | .bf16, .int
           | .f8e4, .int | .f8e5, .int
           | .floatVar _, .int =>
@@ -1762,6 +1778,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
               Macro.throwError "float-to-unsigned cast requires an explicit supported target width"
           | .int | .int8 | .int32 =>
               pure ⟨← `(Op.castIntToNat $e'.term), .nat, e'.shape, none, none⟩
+          | .bool =>
+              pure ⟨← `(Op.castIntToNat (Op.boolToInt $e'.term)), .nat, e'.shape, none, none⟩
           | _ => pure e'
       | .int =>
           match e'.dtype with
@@ -3990,10 +4008,13 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         e'.computeTerm.isSome)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       expandStore expandExpr expandStaticPtrExpr env p v kwargs (positionalMask := some mask)
+        (destinationDType? := ← pointerDTypeHint p)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $kw0:tritonMemKwarg $[, $kwargs:tritonMemKwarg]*)) => do
       expandStore expandExpr expandStaticPtrExpr env p v (#[kw0] ++ kwargs)
+        (destinationDType? := ← pointerDTypeHint p)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr)) => do
       expandStore expandExpr expandStaticPtrExpr env p v #[]
+        (destinationDType? := ← pointerDTypeHint p)
   | `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs
   | `(tritonStmt| tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
