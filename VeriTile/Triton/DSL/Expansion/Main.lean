@@ -994,6 +994,26 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
       (entry.1.startsWith "index of a finished loop: " || joined.contains entry.1)
   return (thenNew.filter kept).map adjust ++ elseOnly.map adjust ++ base
 
+/-- A variable that enters a loop and is assigned in its body keeps one type.
+
+Triton 3.7.1 rejects a loop-carried variable whose dtype or shape changes in
+the body of a `range` loop. A `tl.static_range` loop is unrolled there and may
+change the type, but the DSL keeps it as a loop over typed registers, where
+the next iteration would read the register of the old type. -/
+partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
+  let assigned := exit.take (exit.length - entry.length)
+  -- Only the binding that leaves the body is carried to the next iteration.
+  let mut seen : List String := []
+  for (name, dtype, shape, _) in assigned do
+    if seen.contains name then continue
+    seen := name :: seen
+    if (name.splitOn ": ").length == 1 && !name.startsWith "__" then
+      match entry.find? (fun e => e.1 == name) with
+      | some (_, entryDType, entryShape, _) =>
+          unless dtype == entryDType && shape.eq entryShape do
+            Macro.throwError ("loop: `" ++ name ++ "` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is not modeled. Give it one type before the loop")
+      | none => pure ()
+
 partial def staticBoolCond? (env : Env) (cond : TSyntax `tritonExpr) : Bool :=
   match cond with
   | `(tritonExpr| $a:ident == $_:str) =>
@@ -3059,9 +3079,10 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     ensureShape SInfo.scalar stop'.shape "signed range stop"
     ensureShape SInfo.scalar stride'.shape "signed range stride"
     let bodyEnv := (i.getId.toString, DInfo.int, SInfo.scalar, none) :: env
-    let (algBody, computeBody, _, bodyHasCompute) ←
+    let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
       expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+    checkLoopCarried bodyEnv loopExitEnv
     pure (← `(Stmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$algBody,*]),
       ← `(ComputeStmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$computeBody,*]),
       env, bodyHasCompute)
@@ -4343,15 +4364,17 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| tl.for $i:ident in $($n:term) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| tl.for $i:ident in $n:num { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range(0, $($stop:term), $($step:term)) { $stmts:tritonStmt* }) => do
@@ -4361,8 +4384,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         return ← expandSignedRange i startExpr stopExpr (← `(tritonExpr| $($step:term))) stmts
       let nameLit ← identAsStr i
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forRange $nameLit 0 $stop $step [$algBody,*]),
         ← `(ComputeStmt.forRange $nameLit 0 $stop $step [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range($stop:tritonExpr) { $stmts:tritonStmt* }) => do
@@ -4373,8 +4397,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let stop' ← expandNatExpectedExpr env stop
       ensureShape SInfo.scalar stop'.shape "range stop"
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       let zero ← `(Op.constNat 0)
       let one ← `(Op.constNat 1)
       pure (← `(Stmt.forRangeDyn $nameLit $zero $stop'.term $one [$algBody,*]),
@@ -4387,8 +4412,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         return ← expandSignedRange i startExpr stopExpr (← `(tritonExpr| $($step:term))) stmts
       let nameLit ← identAsStr i
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forRange $nameLit $start $stop $step [$algBody,*]),
         ← `(ComputeStmt.forRange $nameLit $start $stop $step [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr) { $stmts:tritonStmt* }) => do
@@ -4400,8 +4426,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ensureShape SInfo.scalar start'.shape "range start"
       ensureShape SInfo.scalar stop'.shape "range stop"
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       let one ← `(Op.constNat 1)
       pure (← `(Stmt.forRangeDyn $nameLit $start'.term $stop'.term $one [$algBody,*]),
         ← `(ComputeStmt.forRangeDyn $nameLit $start'.term $stop'.term $one [$computeBody,*]),
@@ -4420,9 +4447,10 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let bodyEnv :=
         (name, DInfo.int, SInfo.scalar, none) ::
         (revName, DInfo.int, SInfo.scalar, none) :: env
-      let (algBody, computeBody, _, bodyHasCompute) ←
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
         expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       -- Mirror the signed interval: j = -i runs from -start to -stop.
       -- The interpreter captures all bounds once, including for an empty loop.
       let zero ← `(Op.constInt 0)
@@ -4447,37 +4475,42 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ensureShape SInfo.scalar stop'.shape "range stop"
       ensureShape SInfo.scalar step'.shape "range step"
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forRangeDyn $nameLit $start'.term $stop'.term $step'.term [$algBody,*]),
         ← `(ComputeStmt.forRangeDyn $nameLit $start'.term $stop'.term $step'.term [$computeBody,*]),
         env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in tl.static_range($($n:term)) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in tl.static_range($n:num) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| tl.static_range $i:ident in $($n:term) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| tl.static_range $i:ident in $n:num { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      let (algBody, computeBody, _, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| tl.if $cond:tritonExpr { $thenStmts:tritonStmt* } else { $elseStmts:tritonStmt* }) => do

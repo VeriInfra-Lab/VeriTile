@@ -683,6 +683,14 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   tensor and scalar: rejected: AssertionError("Mismatched type for a between then block (<['4'], fp32>) and else block (fp32)")
   same type: accepted
 
+== a variable carried through a loop: accepted or rejected
+  fp32 into fp16: rejected: AssertionError('Loop-carried variable a has initial type fp16 but is re-assigned to fp32 in loop! Please make sure that the type s
+  tensor into scalar: rejected: AssertionError("Loop-carried variable a has initial type fp32 but is re-assigned to <['4'], fp32> in loop! Please make sure that t
+  float into int literal: rejected: AssertionError('Loop-carried variable a has initial type int32 but is re-assigned to fp32 in loop! Please make sure that the type 
+  first assigned in loop: rejected: NameError('a is not defined')
+  static_range changes type: accepted
+  same type: accepted
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

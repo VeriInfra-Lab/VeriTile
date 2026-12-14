@@ -493,6 +493,11 @@ Supported stores:
   DSL rejects the same programs. A variable assigned on one path only is not
   defined after the `if`. A condition that is a compile-time constant selects
   one branch and is not subject to this.
+- **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
+  variable that enters a `range` loop and leaves its body with another dtype
+  or shape; the DSL rejects the same programs. Triton unrolls a
+  `tl.static_range` loop and accepts the change there; the DSL keeps that
+  loop as a loop and rejects it as not modeled.
 - **After a `range` loop its index is undefined.** Triton 3.7.1 leaves the
   name `ub.poison` after the loop, whatever it held before. The DSL rejects a
   read of it until it is assigned again. A `while` loop is different: its

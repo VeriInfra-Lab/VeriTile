@@ -639,6 +639,40 @@ def branch_types(O, H, X, n, CASE: tl.constexpr):
 
 
 @triton.jit
+def loop_carried(O, H, X, n, CASE: tl.constexpr):
+    offs = tl.arange(0, 4)
+    if CASE == "fp32 into fp16":
+        a = tl.load(H)
+        for j in range(0, n):
+            a = a + tl.load(X)
+        tl.store(O, a)
+    elif CASE == "tensor into scalar":
+        a = tl.load(X)
+        for j in range(0, n):
+            a = a + tl.load(X + offs)
+        tl.store(O + offs, a)
+    elif CASE == "float into int literal":
+        a = 0
+        for j in range(0, n):
+            a = a + tl.load(X)
+        tl.store(O, a)
+    elif CASE == "first assigned in loop":
+        for j in range(0, n):
+            a = tl.load(X)
+        tl.store(O, a)
+    elif CASE == "static_range changes type":
+        a = 0
+        for j in tl.static_range(0, 2):
+            a = a + tl.load(X)
+        tl.store(O, a)
+    else:
+        a = tl.load(X)
+        for j in range(0, n):
+            a = a + tl.load(X)
+        tl.store(O, a)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1105,6 +1139,17 @@ def main():
         except Exception as error:
             last = [line for line in str(error).strip().splitlines() if line.strip()][-1]
             print(f"  {case}: rejected: {last.strip()[:120]}")
+
+    print("\n== a variable carried through a loop: accepted or rejected")
+    for case in ("fp32 into fp16", "tensor into scalar", "float into int literal", "first assigned in loop",
+                 "static_range changes type", "same type"):
+        try:
+            source_ir(loop_carried, {"CASE": case},
+                      {"O": "*fp32", "H": "*fp16", "X": "*fp32", "n": "i32", "CASE": "constexpr"}, target)
+            print(f"  {case}: accepted")
+        except Exception as error:
+            last = [line for line in str(error).strip().splitlines() if line.strip()][-1]
+            print(f"  {case}: rejected: {last.strip()[:130]}")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
