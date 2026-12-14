@@ -568,6 +568,17 @@ Supported stores:
   also requires an inner dimension of at least 16 (32 for int8). That limit
   is not enforced: it restricts which shapes can be launched, not what the
   product is, and the small concrete tiles in the tests depend on it.
+- **A variable assigned a Python float is an fp32 value.** After `r = 0.1`
+  Triton 3.7.1 holds an fp32 constant in `r`. The DSL gives the variable the
+  literal's fp32 value (the decimal rounded to a double, then to fp32; `0.1`
+  becomes `0.100000001490116119384765625`) and computes later arithmetic on
+  it in fp32: `r * 2.5`, `r += 0.2`, `i * r` with an integer `i`, and
+  `r + 1.0` after a loop that updates `r`. All of these used to be exact. A
+  literal that fp32 represents exactly, such as `0.0` or `0.5`, is written as
+  it stands. A literal outside the normal fp32 range is left unrounded.
+  `a if c else b` on two float literals is an fp32 value in the same way.
+  This differs from a literal written in place: beside a bf16 tensor
+  `h * 0.1` is a bf16 product, and `r = 0.1; h * r` is an fp32 product.
 - **An operation that only moves elements keeps the floating precision.**
   After `tl.flip`, `tl.sort`, `tl.join`, `tl.split`, `tl.trans`,
   `tl.permute`, `tl.broadcast_to`, `tl.ravel` or `tl.zeros_like` of an fp32

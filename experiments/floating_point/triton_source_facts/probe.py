@@ -1237,6 +1237,36 @@ def after_structural(X, CASE: tl.constexpr):
 
 
 @triton.jit
+def float_literal_variable(X, H, I, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    i = tl.load(I)
+    h = tl.load(H + o)
+    if CASE == "r = 0.1; r * 2.5":
+        r = 0.1
+        q = r * 2.5
+    elif CASE == "r = 0.1; r * 3":
+        r = 0.1
+        q = r * 3
+    elif CASE == "r = 0.1; i * r":
+        r = 0.1
+        q = i * r
+    elif CASE == "r = 0.1; h * r":
+        r = 0.1
+        q = h * r
+    elif CASE == "h * 0.1":
+        q = h * 0.1
+    elif CASE == "r = 0.0; loop r = r + 1.5; r + 1.0":
+        r = 0.0
+        for j in range(4):
+            r = r + 1.5
+        q = r + 1.0
+    elif CASE == "r = 17.0 if i > 0 else 19.0; r * 2.5":
+        r = 17.0 if i > 0 else 19.0
+        q = r * 2.5
+    tl.store(X, tl.sum(q + tl.zeros([4], tl.float32)))
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1927,6 +1957,22 @@ def main():
             adds = re.findall(r"%q(?:_\d+)? = arith\.(\w+)[^\n]*?: ([^\n]*?) loc", text)
             last = adds[-1] if adds else ("?", "?")
             print(f"  {case} on {name}: q = r + 1.0 is {last[0]} {last[1].replace('tensor<', '').replace('>', '')}")
+
+    print("\n== a variable assigned a Python float (source IR)")
+    for case in ("r = 0.1; r * 2.5", "r = 0.1; r * 3", "r = 0.1; i * r", "r = 0.1; h * r", "h * 0.1",
+                 "r = 0.0; loop r = r + 1.5; r + 1.0", "r = 17.0 if i > 0 else 19.0; r * 2.5"):
+        try:
+            text = source_ir(float_literal_variable, {"CASE": case},
+                             {"X": "*fp32", "H": "*bf16", "I": "*i32", "CASE": "constexpr"}, target)
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:90]}")
+            continue
+        lines = [re.sub(r" loc\(.*", "", line).strip() for line in text.splitlines()]
+        rs = [line.split("=", 1)[1].strip() for line in lines if re.match(r"%r(_\d+)? = arith\.constant", line)]
+        qs = [line.split("=", 1)[1].strip() for line in lines
+              if re.match(r"%[qr](_\d+)? = arith\.(mulf|addf|sitofp|extf|select)", line)]
+        print(f"  {case}: r is {rs[0] if rs else '-'}; then " + " | ".join(qs[:4]))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
