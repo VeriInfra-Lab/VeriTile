@@ -250,6 +250,10 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       let vc ← evalOp c s
       let va ← evalOp a s
       if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none
+  | .intRequire (shape := shape) c a, s => do
+      let vc ← evalOp c s
+      let va ← evalOp a s
+      if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none
   | .transpose (batch := batch) a, s => do
       let va ← evalOp a s
       some (Tile.transpose batch va)
@@ -543,6 +547,14 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
 @[simp] theorem evalOp_natRequire {shape : TileShape}
     (c : Op .bool shape) (a : Op .nat shape) (s : BlockState) :
     evalOp (.natRequire c a) s = (do
+      let vc ← evalOp c s
+      let va ← evalOp a s
+      if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none) := by
+  simp [evalOp]
+
+@[simp] theorem evalOp_intRequire {shape : TileShape}
+    (c : Op .bool shape) (a : Op .int shape) (s : BlockState) :
+    evalOp (.intRequire c a) s = (do
       let vc ← evalOp c s
       let va ← evalOp a s
       if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none) := by

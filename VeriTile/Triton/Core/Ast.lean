@@ -269,6 +269,8 @@ inductive Op : TileDType → TileShape → Type where
   violation is undefined in Triton's generated code.
   -/
   | natRequire : {shape : TileShape} → Op .bool shape → Op .nat shape → Op .nat shape
+  /-- The signed counterpart of `natRequire`. -/
+  | intRequire : {shape : TileShape} → Op .bool shape → Op .int shape → Op .int shape
   /-- Block-level floating minimum, independent of maximum and negation. -/
   | reduceMin : (axis : Fin shape.length) → (keepDims : Bool) →
                 Op .real shape →

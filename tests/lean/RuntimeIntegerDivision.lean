@@ -7,10 +7,14 @@ import VeriTile.Meta.StatementAudit
 /-! Runtime integer `//` and `%` use C truncation. The tests exercise the
 frontend, both execution interfaces, signs, broadcast and missing registers.
 Python constexpr arithmetic is supplied explicitly through Lean antiquotation.
-All integers here are mathematical Int; hardware overflow and zero division
-are outside the claimed source correspondence. No floating rule is assumed. -/
+All integers here are mathematical Int; hardware overflow is outside the
+claimed source correspondence, and a zero divisor has no value. No floating
+rule is assumed. -/
 namespace RuntimeIntegerDivisionTests
 open VeriTile.Triton
+
+/-- A signed divisor, which exists only when nonzero. -/
+abbrev nonzero (d : Op .int []) : Op .int [] := .intRequire (.ne .int .nil d (.constInt 0)) d
 
 def runtime (x y : Int) : ComputeKernel := triton {
   numerator = $((x : Int))
@@ -23,22 +27,23 @@ theorem runtime_lowering (x y : Int) : (runtime x y).surfaceBody = [
     .assign .int [] "numerator" (.alg (.constInt x)),
     .assign .int [] "denominator" (.alg (.constInt y)),
     .assign .int [] "quotient" (.alg (Op.truncDiv .nil
-      (.ref .int [] "numerator") (.ref .int [] "denominator"))),
+      (.ref .int [] "numerator") (nonzero (.ref .int [] "denominator")))),
     .assign .int [] "remainder" (.alg (Op.truncMod .nil
-      (.ref .int [] "numerator") (.ref .int [] "denominator")))] := rfl
+      (.ref .int [] "numerator") (nonzero (.ref .int [] "denominator"))))] := rfl
 
 noncomputable def realResults (k : ComputeKernel) (s : BlockState) :=
   (k.toAlgorithm?.toOption.bind (fun a => VeriTile.Triton.exec a s)).map
     (fun t => (t.regs .int [] "quotient", t.regs .int [] "remainder"))
 
-theorem real_runtime (x y : Int) (s : BlockState) :
+theorem real_runtime (x y : Int) (hy : y ≠ 0) (s : BlockState) :
     realResults (runtime x y) s =
       some (some (Tile.scalar (x.tdiv y)), some (Tile.scalar (x.tmod y))) := by
   simp only [realResults, runtime, ComputeKernel.toAlgorithm?,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     Except.bind, Except.toOption, bind, Option.bind_some, VeriTile.Triton.exec]
   simp only [stepStmts, stepStmt, eval_truncDiv, eval_truncMod]
-  simp [VeriTile.Triton.evalOp, BlockState.setReg, Tile.bop, Tile.scalar, -Tile.scalar_eta]
+  simp [VeriTile.Triton.evalOp, BlockState.setReg, Tile.bop, Tile.scalar, -Tile.scalar_eta,
+    TileShape.allIndices, Tile.cop, ComparableDType.ne, hy]
 
 noncomputable def fpResults {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
     (k : ComputeKernel) (s : FP.Structural.State α) :=
@@ -46,34 +51,35 @@ noncomputable def fpResults {α : Type} [Inhabited α] (M : FP.Structural.Algebr
     (fun t => (t.regs .int [] "quotient", t.regs .int [] "remainder"))
 
 theorem fp_runtime {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
-    (x y : Int) (s : FP.Structural.State α) :
+    (x y : Int) (hy : y ≠ 0) (s : FP.Structural.State α) :
     fpResults M (runtime x y) s =
       some (some (fun _ => x.tdiv y), some (fun _ => x.tmod y)) := by
   simp only [fpResults, runtime, FP.Structural.exec, FP.Structural.run,
     FP.Structural.step, FP.Structural.evalExpr,
     FP.Structural.eval_truncDiv, FP.Structural.eval_truncMod]
-  simp [FP.Structural.evalOp, FP.Structural.State.setReg]
+  simp [FP.Structural.evalOp, FP.Structural.State.setReg, FP.Structural.numericEq,
+    FP.Structural.bop, TileShape.allIndices, hy]
   constructor <;> rfl
 
 theorem negative_dividend (s : BlockState) :
     realResults (runtime (-7) 3) s =
       some (some (Tile.scalar (-2)), some (Tile.scalar (-1))) := by
-  exact real_runtime (-7) 3 s
+  exact real_runtime (-7) 3 (by decide) s
 
 theorem negative_divisor (s : BlockState) :
     realResults (runtime 7 (-3)) s =
       some (some (Tile.scalar (-2)), some (Tile.scalar 1)) := by
-  exact real_runtime 7 (-3) s
+  exact real_runtime 7 (-3) (by decide) s
 
 theorem both_negative (s : BlockState) :
     realResults (runtime (-7) (-3)) s =
       some (some (Tile.scalar 2), some (Tile.scalar (-1))) := by
-  exact real_runtime (-7) (-3) s
+  exact real_runtime (-7) (-3) (by decide) s
 
 theorem exact_multiple (s : BlockState) :
     realResults (runtime (-6) 3) s =
       some (some (Tile.scalar (-2)), some (Tile.scalar 0)) := by
-  exact real_runtime (-6) 3 s
+  exact real_runtime (-6) 3 (by decide) s
 
 def constexpr : ComputeKernel := triton {
   quotient = $((Int.fdiv (-7) 3 : Int))
@@ -123,7 +129,7 @@ theorem signed_execution_unfolds {α : Type} [Inhabited α] (M : FP.Structural.A
   simp [fpResults, runtime, FP.Structural.exec, FP.Structural.run, FP.Structural.step,
     FP.Structural.evalExpr, FP.Structural.evalOp_unfold, FP.Structural.State.setReg,
     FP.Structural.numeric, FP.Structural.numericLt, FP.Structural.integralFloorDiv,
-    FP.Structural.bop]
+    FP.Structural.bop, FP.Structural.numericEq, TileShape.allIndices]
   funext i
   cases i
   rfl

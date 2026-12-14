@@ -135,6 +135,7 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .where c a b => c.MemorySafe bounds ∧ a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .ite c a b => c.MemorySafe bounds ∧ a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .natRequire c a => c.MemorySafe bounds ∧ a.MemorySafe bounds
+  | .intRequire c a => c.MemorySafe bounds ∧ a.MemorySafe bounds
   | .reduceMin _ _ a => a.MemorySafe bounds
   | .reduceMax _ _ a => a.MemorySafe bounds
   | .reduceMaxNat _ _ a => a.MemorySafe bounds

@@ -499,6 +499,7 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
     Macro.throwError (ctx ++ ": dtype mismatch")
   let ip ← a'.dtype.integralProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
+  let b' ← requireNonzeroDivisor ctx a' b'
   pure ⟨← `($op $ip $bc $a'.term $b'.term), a'.dtype, outShape, none, none⟩
 
 partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
@@ -526,7 +527,8 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
     -- Triton's standard-library body is (x + (div - 1)) // div.
     let adjusted ← `(Op.sub NumericDType.int $subBc $b'.term (Op.constInt 1))
     let numerator ← `(Op.add NumericDType.int $addBc $a'.term $adjusted)
-    return ⟨← `(Op.tritonDiv IntegralDType.int $divBc $numerator $b'.term),
+    let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
+    return ⟨← `(Op.tritonDiv IntegralDType.int $divBc $numerator $divisor.term),
       .int, outShape, none, none⟩
   ensureDType .nat a'.dtype "tl.cdiv lhs"
   ensureDType .nat b'.dtype "tl.cdiv rhs"
@@ -537,7 +539,8 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   ensureShape outShape divShape "tl.cdiv"
   let sumTerm ← `(Op.add NumericDType.nat $addBc $a'.term $b'.term)
   let numerator ← `(Op.sub NumericDType.nat $subBc $sumTerm (Op.constNat 1))
-  pure ⟨← `(Op.div NumericDType.nat $divBc $numerator $b'.term), .nat, outShape, none, none⟩
+  let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
+  pure ⟨← `(Op.div NumericDType.nat $divBc $numerator $divisor.term), .nat, outShape, none, none⟩
 
 partial def expandBoolBin (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do

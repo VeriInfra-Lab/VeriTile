@@ -227,6 +227,13 @@ Supported channels:
   carry no condition. uint32 differences wrap instead; see "Unsigned
   integers".
 - Integer floor division and remainder: `//` and `%` on `.nat` / `.int`.
+  Triton's division instructions are undefined for a zero divisor (`x // 0`
+  stores `poison`), so the divisor is `Op.natRequire` / `Op.intRequire`: the
+  division has no value for a zero divisor, and a theorem has to establish
+  that it is nonzero (for example `0 < BLOCK` for `pid // BLOCK`). This covers
+  `//`, `%`, `tl.cdiv` and `_div_up`. A nonzero literal divisor carries no
+  condition, and neither does a division of two values Python computes before
+  compilation, where a zero divisor is a Python error and no kernel exists.
 - `tl.cdiv(x, y)` on `.nat`, lowered as `(x + y - 1) / y` with the current
   mathematical `Nat` semantics.
 - Pointwise comparisons: `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or
