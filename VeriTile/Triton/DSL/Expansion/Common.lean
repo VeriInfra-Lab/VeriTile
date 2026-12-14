@@ -1305,6 +1305,13 @@ def rejectSignedUnsignedDivision (env : Env) (ctx : String)
     (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM Unit := do
   if (signedBesideUnsigned? env a b a' b' (minWidth := 8)).isSome then
     Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly")
+  -- A Bool is unsigned there: beside a signed integer, or a Python integer
+  -- (which is int32), the division is rejected.
+  let signed (out : EOut) (stx : TSyntax `tritonExpr) : Bool :=
+    out.dtype == .int || out.dtype == .int8 || out.dtype == .int32 ||
+      (literalInteger? stx).isSome
+  if (a'.dtype == .bool && signed b' b) || (b'.dtype == .bool && signed a' a) then
+    Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly")
 
 def coerceNatIntOperands (_ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
   let a := a.forgetStorageWidth

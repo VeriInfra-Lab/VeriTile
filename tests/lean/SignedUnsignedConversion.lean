@@ -74,4 +74,24 @@ def unknownWidth (S U : RegionName) : ComputeKernel := triton {
   r = t + u
 }
 
+/-! A Bool is unsigned in a division: Triton 3.7.1 rejects it beside a signed
+integer or a Python integer. (Beside an unsigned integer Triton accepts it;
+that division is not modelled here.) -/
+
+/-- error: true division: Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly -/
+#guard_msgs (error) in
+def signedByBool (S : RegionName) : ComputeKernel := triton {
+  tl.region S = tl.int32
+  s = tl.load(S)
+  q = s / (s > 0)
+}
+
+/-- error: true division: Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly -/
+#guard_msgs (error) in
+def boolByLiteral (S : RegionName) : ComputeKernel := triton {
+  tl.region S = tl.int32
+  s = tl.load(S)
+  q = (s > 0) / 2
+}
+
 end VeriTile.Tests.SignedUnsignedConversion
