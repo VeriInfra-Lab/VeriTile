@@ -156,6 +156,10 @@ conformance claim.
   two floating types are rejected, and so are int32 operands. On CUDA the
   inner dimension must be at least 16, and 32 for int8. Section "tl.dot
   operands: types and inner dimension".
+- **Python-level forms.** `tl.minimum(i, 3)` and `min(i, 3)` on an int32
+  tensor are `minsi` on i32. `x if c else x * 2` computes the product as
+  `mulf f32`. Branches of two types are rejected, and so are a chained
+  comparison and a `return` inside a loop. Section "Python-level forms".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

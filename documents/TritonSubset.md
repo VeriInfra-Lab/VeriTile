@@ -568,6 +568,15 @@ Supported stores:
   also requires an inner dimension of at least 16 (32 for int8). That limit
   is not enforced: it restricts which shapes can be launched, not what the
   product is, and the small concrete tiles in the tests depend on it.
+- **An extremum of a signed integer and an integer literal is an integer.**
+  `tl.minimum(i, 3)`, `tl.maximum(0, i)` and the builtin `min(i, 3)` on a
+  signed integer tensor give a signed integer, as Triton 3.7.1's
+  `minsi` and `maxsi` do. They used to give a real value.
+- **The branches of `a if c else b` are computed at their own precision.**
+  With fp32 branches the arithmetic inside them is fp32 arithmetic, as in
+  `tl.where`. It used to be exact.
+- **`return` inside a `for` or `while` loop is rejected**, as Triton
+  rejects it.
 - **An update of a variable follows the expression rules.** `v += e`,
   `v -= e`, `v *= e`, `v /= e` and `v = v + e` are the assignment of the
   expression `v + e` and so on, as in Triton 3.7.1. On an integer variable,

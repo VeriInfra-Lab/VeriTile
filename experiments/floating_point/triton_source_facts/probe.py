@@ -1180,6 +1180,32 @@ def dot_operands(X, H, I, U, CASE: tl.constexpr):
 
 
 @triton.jit
+def python_forms(X, I, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    i = tl.load(I)
+    x = tl.load(X + o)
+    if CASE == "tl.minimum(i, 3)":
+        r = tl.minimum(i, 3)
+    elif CASE == "min(i, 3)":
+        r = min(i, 3)
+    elif CASE == "tl.maximum(i, 0.5)":
+        r = tl.maximum(i, 0.5)
+    elif CASE == "x if i > 0 else x * 2":
+        r = x if i > 0 else x * 2
+    elif CASE == "x if i > 0 else o":
+        r = x if i > 0 else o
+    elif CASE == "0 < i < 5":
+        r = 0 < i < 5
+    elif CASE == "return inside a for loop":
+        for j in range(4):
+            if i > j:
+                return
+    elif CASE == "return under if":
+        if i > 0:
+            return
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1842,6 +1868,19 @@ def main():
             continue
         result = re.search(r"tt\.dot[^\n]*-> (tensor<[^>]*>)", text) or re.search(r"tt\.dot[^\n]*: (tensor<[^>]*>)", text)
         print(f"  {case}: accepted, result {result.group(1) if result else '?'}")
+
+    print("\n== Python-level forms: integer extremum with a literal, conditional expression, `return` (source IR)")
+    for case in ("tl.minimum(i, 3)", "min(i, 3)", "tl.maximum(i, 0.5)", "x if i > 0 else x * 2",
+                 "x if i > 0 else o", "0 < i < 5", "return inside a for loop", "return under if"):
+        try:
+            text = source_ir(python_forms, {"CASE": case}, {"X": "*fp32", "I": "*i32", "CASE": "constexpr"}, target)
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:90]}")
+            continue
+        ops = re.findall(r"arith\.(minsi|maxsi|minnumf|maxnumf|mulf|sitofp|select)\b[^\n]*?: ([^\n]*?) loc", text)
+        ops = [f"{name} {kind.replace('tensor<', '').replace('>', '')[:14]}" for name, kind in ops]
+        print(f"  {case}: accepted: " + " | ".join(ops))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
