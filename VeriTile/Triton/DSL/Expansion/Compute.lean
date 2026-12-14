@@ -2228,11 +2228,8 @@ partial def expandSlicerNone (expandExpr : ExprExpander) (env : Env)
   let dims := match e'.shape with | .dims ds => ds
   if dims.length == 0 then
     return ← expandExpandDims expandExpr env e (axisIdx := 0)
-  if dims.length != 1 then
-    Macro.throwError
-      ("[:, None] / [None, :]: rank-1 input required, got rank " ++
-       toString dims.length ++
-       ". Use `tl.expand_dims(e, axis=N)` for general-rank insertion.")
+  -- Triton 3.7.1 inserts the unit axis at the position of `None` at every
+  -- rank: `m[:, None]` of shape `[2, 4]` is `[2, 1, 4]`.
   expandExpandDims expandExpr env e (axisIdx := axisIdx)
 
 end VeriTile.Triton.DSL
