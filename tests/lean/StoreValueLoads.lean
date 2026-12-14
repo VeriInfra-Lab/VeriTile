@@ -1,0 +1,62 @@
+import VeriTile.Triton
+
+/-!
+A `tl.load` written inside the value of `tl.store`, or as `other`, reads its
+own region's element type, as in Triton 3.7.1. It used to be read at the
+type of the store's destination.
+-/
+
+namespace VeriTile.Tests.StoreValueLoads
+
+open VeriTile.Triton
+
+def stores (X H I U : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, H = tl.bfloat16, I = tl.int32, U = tl.uint8
+  o = tl.arange(0, 4)
+  tl.store(X + o, tl.load(I + o) + 1)
+  tl.store(X + o, tl.load(H + o))
+  r = tl.load(X + o, mask=o < 2, other=tl.load(H + o))
+  b = tl.load(U + o, mask=o < 2, other=300)
+}
+
+/-- The int32 load is an integer load, the sum is integer, and the store
+converts the result to fp32. -/
+example (X H I U : RegionName) : (stores X H I U).surfaceBody[1]? = some
+    (.store .real [4] (.region X (.ref .nat [4] "o"))
+      (.compute (.alg .fp32 (.intToReal (.add .int .scalarR
+        (.load .int (.region (Region.cast I) (.ref .nat [4] "o")) .none) (.constInt 1)))))
+      .none) := rfl
+
+/-- The bf16 load is a bf16 load, widened for the fp32 store. -/
+example (X H I U : RegionName) : (stores X H I U).surfaceBody[2]? = some
+    (.store .real [4] (.region X (.ref .nat [4] "o"))
+      (.compute (.alg .fp32 (.castFloat .bf16 .real
+        (.load .bf16 (.region (Region.cast H) (.ref .nat [4] "o")) .none))))
+      .none) := rfl
+
+/-- A bf16 load as `other` beside fp32 storage is a bf16 load, widened. -/
+example (X H I U : RegionName) : (stores X H I U).surfaceBody[3]? = some
+    (.assign .real [4] "r" (.compute (.load .fp32 (.region X (.ref .nat [4] "o"))
+      (.maskOther (.lt .nat .scalarR (.ref .nat [4] "o") (.constNat 2))
+        (.castFloat .bf16 .real
+          (.load .bf16 (.region (Region.cast H) (.ref .nat [4] "o")) .none)))))) := rfl
+
+/-- 300 as `other` beside uint8 storage is 44. -/
+example (X H I U : RegionName) : (stores X H I U).surfaceBody[4]? = some
+    (.assign .nat [4] "b" (.alg (.load .nat (.region (Region.cast U) (.ref .nat [4] "o"))
+      (.maskOther (.lt .nat .scalarR (.ref .nat [4] "o") (.constNat 2))
+        (.broadcast (.constNat 44) [4]))))) := rfl
+
+/-- error: tl.arange: the length 6 is not a power of 2: Triton rejects this -/
+#guard_msgs (error) in
+def oddLength : ComputeKernel := triton {
+  o = tl.arange(0, 6)
+}
+
+/-- error: tl.arange: the end must be greater than the start: Triton rejects this -/
+#guard_msgs (error) in
+def emptyRange : ComputeKernel := triton {
+  o = tl.arange(4, 4)
+}
+
+end VeriTile.Tests.StoreValueLoads

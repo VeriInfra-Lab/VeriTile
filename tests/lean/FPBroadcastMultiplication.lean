@@ -10,8 +10,8 @@ namespace VeriTile.Tests.FPBroadcastMultiplication
 open VeriTile Triton FP.Structural FP.ProfiledRewrite
 open scoped VeriTile.Spec
 
-private def tile : Op .real [3,4] := .ref .real [3,4] "x"
-private def row : Op .real [3,1] := .expandDim ⟨1,by simp⟩ (.ref .real [3] "a")
+private def tile : Op .real [2,4] := .ref .real [2,4] "x"
+private def row : Op .real [2,1] := .expandDim ⟨1,by simp⟩ (.ref .real [2] "a")
 
 private def originalKernel : ComputeKernel :=
   let x : RegionName := "x"
@@ -19,7 +19,7 @@ private def originalKernel : ComputeKernel :=
   let y : RegionName := "y"
   triton {
     tl.region x = tl.float16, a = tl.bfloat16, y = tl.float32
-    h = tl.arange(0, 3)
+    h = tl.arange(0, 2)
     t = tl.arange(0, 4)
     x = tl.load(x + h[:, None] * 4 + t[None, :]).to(tl.float32)
     a = tl.load(a + h).to(tl.float32)
@@ -34,7 +34,7 @@ private def scaleFirstKernel : ComputeKernel :=
   let y : RegionName := "y"
   triton {
     tl.region x = tl.float16, a = tl.bfloat16, y = tl.float32
-    h = tl.arange(0, 3)
+    h = tl.arange(0, 2)
     t = tl.arange(0, 4)
     x = tl.load(x + h[:, None] * 4 + t[None, :]).to(tl.float32)
     a = tl.load(a + h).to(tl.float32)
@@ -45,7 +45,7 @@ private def scaleFirstKernel : ComputeKernel :=
 
 private def original : Program where
   kernel := originalKernel
-  domain := [.mulBroadcastFP32 (Source.prefixBefore (originalKernel).surfaceBody "product") [3,4] [3,1] tile row]
+  domain := [.mulBroadcastFP32 (Source.prefixBefore (originalKernel).surfaceBody "product") [2,4] [2,1] tile row]
 
 private def scaleFirst : Program := { original with kernel := scaleFirstKernel }
 
@@ -59,7 +59,7 @@ private def originalDefaultKernel (dtype out_dtype : FloatDType) : ComputeKernel
   let y : RegionName := "y"
   triton {
     tl.region x = DTYPE, a = OUT_DTYPE, y = tl.float32
-    h = tl.arange(0, 3)
+    h = tl.arange(0, 2)
     t = tl.arange(0, 4)
     x = tl.load(x + h[:, None] * 4 + t[None, :]).to(tl.float32)
     a = tl.load(a + h).to(tl.float32)
@@ -74,7 +74,7 @@ private def scaleFirstDefaultKernel (dtype out_dtype : FloatDType) : ComputeKern
   let y : RegionName := "y"
   triton {
     tl.region x = DTYPE, a = OUT_DTYPE, y = tl.float32
-    h = tl.arange(0, 3)
+    h = tl.arange(0, 2)
     t = tl.arange(0, 4)
     x = tl.load(x + h[:, None] * 4 + t[None, :]).to(tl.float32)
     a = tl.load(a + h).to(tl.float32)
@@ -85,7 +85,7 @@ private def scaleFirstDefaultKernel (dtype out_dtype : FloatDType) : ComputeKern
 
 private def originalDefault (dtype out_dtype : FloatDType) : Program where
   kernel := originalDefaultKernel dtype out_dtype
-  domain := [.mulBroadcast (Source.prefixBefore (originalDefaultKernel dtype out_dtype).surfaceBody "product") [3,4] [3,1] tile row]
+  domain := [.mulBroadcast (Source.prefixBefore (originalDefaultKernel dtype out_dtype).surfaceBody "product") [2,4] [2,1] tile row]
 
 private def scaleFirstDefault (dtype out_dtype : FloatDType) : Program :=
   { originalDefault dtype out_dtype with kernel := scaleFirstDefaultKernel dtype out_dtype }

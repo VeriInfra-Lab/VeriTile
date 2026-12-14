@@ -958,6 +958,20 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   a = pid + 1: accepted, the joined value is i32
   a = n (an int32 argument): accepted, the joined value is i32
 
+== a load inside a stored value or `other`, integer `other`, and `tl.arange` lengths (source IR)
+  store fp32 <- int32 load + 1: load 4x*i32 | addi 4xi64 | addi 4xi32 | sitofp 4xi32 to 4xf32
+  store fp32 <- bf16 load * 2.0: load 4x*bf16 | mulf 4xbf16 | extf 4xbf16 to 4xf32
+  store bf16 <- int32 load: load 4x*i32 | sitofp 4xi32 to 4xbf16
+  other = bf16 load, fp32 storage: load 4x*bf16 | extf 4xbf16 to 4xf32 | load 4x*f32
+  other = int32 load, fp32 storage: load 4x*i32 | sitofp 4xi32 to 4xf32 | load 4x*f32
+  other = 300, uint8 storage: trunci 4xi32 to 4xi8 | load 4x*i8
+  other = -1, uint8 storage: trunci 4xi32 to 4xi8 | load 4x*i8
+  other without mask: rejected: `other` cannot be provided without `mask`
+  arange(0, 3): rejected: arange's range must be a power of 2
+  arange(0, 6): rejected: arange's range must be a power of 2
+  arange(2, 6): make_range i32, start = 2 : i32} 
+  arange(4, 4): rejected: arange's end argument must be greater than the start argument
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

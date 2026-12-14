@@ -1556,6 +1556,14 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.arange($e:tritonExpr)) =>
       expandArange e
   | `(tritonExpr| tl.arange($s:tritonExpr, $e:tritonExpr)) => do
+      -- Triton 3.7.1 rejects a range that is empty or whose length is not a
+      -- power of two. With literal bounds the length is known here.
+      if let (some first, some last) := (pythonIntegerLiteralValue? s, pythonIntegerLiteralValue? e) then
+        if last ≤ first then
+          Macro.throwErrorAt stx "tl.arange: the end must be greater than the start: Triton rejects this"
+        let length := (last - first).toNat
+        if length &&& (length - 1) != 0 then
+          Macro.throwErrorAt stx ("tl.arange: the length " ++ toString length ++ " is not a power of 2: Triton rejects this")
       expandArangeRangeWithEnv env s e
   | `(tritonExpr| tl.__uniform32_profiled($input:tritonExpr)) => do
       expandDirectUniform32 (← expandExpr env input)
@@ -3170,6 +3178,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         annotateWideFloatingLoadStorage fpSource.regions fpPtrElems raw Bool.true
       else pure raw
     let raw ← annotateMachineLoadCasts regionDTypes ptrElems raw
+    let raw ← annotateFloatingLoadStorage regionDTypes ptrElems raw
     return ⟨← annotateIntegerLoads regionDTypes ptrElems
       (unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes)) raw⟩
   let expandExpr (env : Env) (e : TSyntax `tritonExpr) : MacroM EOut := do
@@ -3451,6 +3460,11 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let e : TSyntax `tritonExpr := ⟨← annotateFloatingLoadStorage regionDTypes ptrElems e.raw⟩
     let e : TSyntax `tritonExpr := ⟨← annotateWideFloatingLoadStorage fpSource.regions fpPtrElems e.raw⟩
     expandExpr env e
+  -- A load inside a stored value reads its own region's storage type, as it
+  -- does on the right of an assignment.
+  let storedValueLoads (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+    let e : TSyntax `tritonExpr := ⟨← annotateFloatingLoadStorage regionDTypes ptrElems e.raw⟩
+    return ⟨← annotateWideFloatingLoadStorage fpSource.regions fpPtrElems e.raw⟩
   let expandAssignment (dest : Ident) (e : TSyntax `tritonExpr) : MacroM EOut := do
     -- This source operation must be materialized in a Bool register before
     -- algorithm-layer composition. Do not add an expandExpr fallback that
@@ -4468,12 +4482,15 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         (name, e'.dtype, e'.shape, e'.computeDType?) :: env,
         e'.computeTerm.isSome)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v kwargs (positionalMask := some mask)
         (destinationDType? := ← pointerDTypeHint p)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $kw0:tritonMemKwarg $[, $kwargs:tritonMemKwarg]*)) => do
+      let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v (#[kw0] ++ kwargs)
         (destinationDType? := ← pointerDTypeHint p)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr)) => do
+      let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v #[]
         (destinationDType? := ← pointerDTypeHint p)
   | `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
@@ -4971,6 +4988,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
             | _ => pure env
           let st ← unsignedAssignment env st (Inference.regionUnsignedWidth? regionDTypes)
           let st ← signedAssignment env st
+          let st ← wrapUnsignedOther env (Inference.regionUnsignedWidth? regionDTypes) st
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←
             expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
           -- The uint32 record follows the value through arithmetic and through

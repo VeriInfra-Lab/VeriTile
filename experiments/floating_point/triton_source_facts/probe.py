@@ -1135,6 +1135,35 @@ def literal_beside_program_id(O, I, n, CASE: tl.constexpr):
 
 
 @triton.jit
+def store_and_other(X, H, I, U, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    if CASE == 'store fp32 <- int32 load + 1':
+        tl.store(X + o, tl.load(I + o) + 1)
+    elif CASE == 'store fp32 <- bf16 load * 2.0':
+        tl.store(X + o, tl.load(H + o) * 2.0)
+    elif CASE == 'store bf16 <- int32 load':
+        tl.store(H + o, tl.load(I + o))
+    elif CASE == 'other = bf16 load, fp32 storage':
+        r = tl.load(X + o, mask=o < 2, other=tl.load(H + o))
+    elif CASE == 'other = int32 load, fp32 storage':
+        r = tl.load(X + o, mask=o < 2, other=tl.load(I + o))
+    elif CASE == 'other = 300, uint8 storage':
+        r = tl.load(U + o, mask=o < 2, other=300)
+    elif CASE == 'other = -1, uint8 storage':
+        r = tl.load(U + o, mask=o < 2, other=-1)
+    elif CASE == 'other without mask':
+        r = tl.load(X + o, other=1.0)
+    elif CASE == 'arange(0, 3)':
+        r = tl.arange(0, 3)
+    elif CASE == 'arange(0, 6)':
+        r = tl.arange(0, 6)
+    elif CASE == 'arange(2, 6)':
+        r = tl.arange(2, 6)
+    elif CASE == 'arange(4, 4)':
+        r = tl.arange(4, 4)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1771,6 +1800,19 @@ def main():
                          {"O": "*i64", "I": "*i32", "n": "i32", "CASE": "constexpr"}, target)
         joined = re.search(r"scf\.if [^\n]*-> \((\w+)\)", text)
         print(f"  {case}: accepted, the joined value is {joined.group(1) if joined else '?'}")
+
+    print("\n== a load inside a stored value or `other`, integer `other`, and `tl.arange` lengths (source IR)")
+    for case in ('store fp32 <- int32 load + 1', 'store fp32 <- bf16 load * 2.0', 'store bf16 <- int32 load', 'other = bf16 load, fp32 storage', 'other = int32 load, fp32 storage', 'other = 300, uint8 storage', 'other = -1, uint8 storage', 'other without mask', 'arange(0, 3)', 'arange(0, 6)', 'arange(2, 6)', 'arange(4, 4)'):
+        try:
+            text = source_ir(store_and_other, {"CASE": case},
+                             {"X": "*fp32", "H": "*bf16", "I": "*i32", "U": "*u8", "CASE": "constexpr"}, target)
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:80]}")
+            continue
+        ops = re.findall(r"(?:arith|tt)\.(load|sitofp|uitofp|extf|truncf|trunci|fptosi|addi|mulf|make_range)\b[^\n]*?: ([^\n]*?) loc", text)
+        ops = [f"{name} {kind.replace('tensor<', '').replace('>', '').replace('!tt.ptr<', '*')[:22]}" for name, kind in ops]
+        print(f"  {case}: " + " | ".join(ops[1:]))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
