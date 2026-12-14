@@ -176,6 +176,12 @@ conformance claim.
   stays bf16, `a * 2.5` and `a / 7` are fp32 operations, and
   `tl.arange(0, a)` is rejected. Sections "a variable assigned an integer
   literal" and "a bf16 or fp16 tensor beside an integer tensor".
+- **Atomics.** The operand is converted to the pointer's element type: an
+  int32 operand of an fp32 atomic is `sitofp`, a float operand of an int32
+  atomic is `fptosi`, an fp32 operand of a bf16 `tl.atomic_add` is `truncf`.
+  Atomics exist for fp32, fp64 and 32-bit and 64-bit integers;
+  `tl.atomic_add` also for fp16 and bf16. Sections "atomics: the operand is
+  converted to the element type" and "atomics: element types".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

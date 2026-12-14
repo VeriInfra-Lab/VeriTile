@@ -531,6 +531,17 @@ Supported stores:
   unsigned value or an int8 or int32 variable; a named constant's value is
   not known to the DSL and is not checked. Comparisons and `tl.maximum`
   accept any integer.
+- **The operand of an atomic is converted to the pointer's element type**,
+  as Triton 3.7.1 does. `tl.atomic_add(X + o, i)` on an fp32 region converts
+  the int32 value to fp32 and adds in fp32; on an int32 region a float
+  operand is truncated to an integer (`tl.atomic_add(I + o, 1.5)` adds 1);
+  on a bf16 region an fp32 operand is rounded to bf16. The DSL used to take
+  the type of the atomic from the operand, which added an integer into
+  float memory and a real number into integer memory. The same holds for
+  `tl.atomic_xchg` and both operands of `tl.atomic_cas`. Element types
+  Triton rejects are rejected: 8-bit and 16-bit integers and Bool for every
+  atomic, and bf16, fp16 and the 8-bit floats for every atomic but
+  `tl.atomic_add`.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
   An integer tensor is a variable or a value with a shape; a literal or a
   named constant is a Python number and keeps the literal rules, so

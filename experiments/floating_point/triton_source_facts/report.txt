@@ -1041,6 +1041,23 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   f < v: bf16 beside i32: computed in f32; bf16 beside u8: computed in f32; fp16 beside i32: computed in f16; fp16 beside u8: computed in f16
   tl.maximum(f, v): bf16 beside i32: computed in f32; bf16 beside u8: computed in f32; fp16 beside i32: computed in f16; fp16 beside u8: computed in f16
 
+== atomics: the operand is converted to the element type (source IR)
+  tl.atomic_add(X + o, i): sitofp; atomic_rmw fadd on f32
+  tl.atomic_add(X + o, h): extf; atomic_rmw fadd on f32
+  tl.atomic_add(H + o, x): truncf; atomic_rmw fadd on bf16
+  tl.atomic_add(H + o, 1.5): truncf; atomic_rmw fadd on bf16
+  tl.atomic_add(I + o, 1): no conversion; atomic_rmw add on i32
+  tl.atomic_add(I + o, 1.5): fptosi; atomic_rmw add on i32
+  tl.atomic_add(I + o, x): fptosi; atomic_rmw add on i32
+  tl.atomic_xchg(I + o, 1.5): fptosi; atomic_rmw exch on i32
+
+== atomics: element types (source IR)
+  tl.atomic_add: fp32: fadd, fp16: fadd, bf16: fadd, fp64: fadd, i8: rejected, i16: rejected, i32: add, i64: add, u8: rejected, u16: rejected, u32: add, u64: add, i1: rejected
+  tl.atomic_max: fp32: max, fp16: rejected, bf16: rejected, fp64: max, i8: rejected, i16: rejected, i32: max, i64: max, u8: rejected, u16: rejected, u32: umax, u64: umax, i1: rejected
+  tl.atomic_min: fp32: min, fp16: rejected, bf16: rejected, fp64: min, i8: rejected, i16: rejected, i32: min, i64: min, u8: rejected, u16: rejected, u32: umin, u64: umin, i1: rejected
+  tl.atomic_xor: fp32: xor, fp16: rejected, bf16: rejected, fp64: xor, i8: rejected, i16: rejected, i32: xor, i64: xor, u8: rejected, u16: rejected, u32: xor, u64: xor, i1: rejected
+  tl.atomic_xchg: fp32: exch, fp16: rejected, bf16: rejected, fp64: exch, i8: rejected, i16: rejected, i32: exch, i64: exch, u8: rejected, u16: rejected, u32: exch, u64: exch, i1: rejected
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True
