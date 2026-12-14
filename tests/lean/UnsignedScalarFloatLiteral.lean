@@ -1,10 +1,10 @@
 import VeriTile.Triton.DSL
 
-/-! An unsigned scalar register beside a Python float. In Triton 3.7.1 a
-`tl.static_range` index is a Python integer (double arithmetic), while
-`tl.program_id` is a tensor (fp32 arithmetic). Apart from the index of a
-`range` loop (`RangeIndexFloatLiteral.lean`) the DSL cannot tell them apart,
-so it accepts only literals for which both readings agree. -/
+/-! An unsigned scalar beside a Python float. In Triton 3.7.1
+`tl.program_id`, `tl.num_programs`, the index of a `range` loop and copies of
+these are int32 tensors: beside a Python float they are converted to fp32 and
+the arithmetic is fp32. A `tl.static_range` index is a Python integer and its
+product with a float is a Python double (`RangeIndexFloatLiteral.lean`). -/
 namespace VeriTile.Tests.UnsignedScalarFloatLiteral
 open VeriTile.Triton
 
@@ -14,16 +14,23 @@ def dyadic : ComputeKernel := triton {
 }
 
 example : dyadic.surfaceBody[1]? = some (.assign .real [] "r"
-    (.alg (.mul .real .nil (.natToReal (.ref .nat [] "p")) (.const 0.5)))) := rfl
+    (.compute (.alg .fp32 (.mul .real .nil (.natToReal (.ref .nat [] "p")) (.const 0.5))))) := rfl
 
-/--
-error: arithmetic: an unsigned scalar beside a non-dyadic Python float is double arithmetic in Triton when the scalar is a Python integer (a constant, a tl.static_range index) and fp32 arithmetic when it is a tensor; convert it explicitly with .to(tl.float32) or .to(tl.float64)
--/
-#guard_msgs in
 def nonDyadic : ComputeKernel := triton {
   p = tl.program_id(0)
+  q = tl.num_programs(0)
+  c = p
   r = p * 0.1
+  s = q * 0.1
+  t = c * 0.1
 }
+
+example : nonDyadic.surfaceBody[3]? = some (.assign .real [] "r"
+    (.compute (.alg .fp32 (.mul .real .nil (.natToReal (.ref .nat [] "p")) (.const 0.1))))) := rfl
+example : nonDyadic.surfaceBody[4]? = some (.assign .real [] "s"
+    (.compute (.alg .fp32 (.mul .real .nil (.natToReal (.ref .nat [] "q")) (.const 0.1))))) := rfl
+example : nonDyadic.surfaceBody[5]? = some (.assign .real [] "t"
+    (.compute (.alg .fp32 (.mul .real .nil (.natToReal (.ref .nat [] "c")) (.const 0.1))))) := rfl
 
 def converted : ComputeKernel := triton {
   p = tl.program_id(0)

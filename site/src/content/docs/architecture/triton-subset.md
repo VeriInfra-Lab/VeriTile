@@ -392,19 +392,18 @@ Supported stores:
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
   fp32 tensor, and on two integer literals an integer tensor.
-- **The index of a `range` loop is an int32 tensor.** Triton keeps a `range`
-  loop as a loop even over compile-time bounds, so `j * 0.1` converts `j` to
-  fp32 and multiplies in fp32. The DSL expands it that way when the index
-  variable itself is the operand.
-- **Other Python integers and scalar unsigned tensors share one node.** A
-  `tl.static_range` index is a Python integer in Triton, so `j * 0.1` is a
-  Python double product converted once to the type of the tensor it meets;
-  `tl.program_id(0) * 0.1` is an fp32 tensor product. The DSL gives both the
-  same node, so beside such an unsigned scalar register (and beside a copy of
-  a `range` index) it accepts only dyadic float literals (`0.5`, `2.0`), for
-  which the two readings agree while the product is exactly representable,
-  and rejects the rest; write the conversion explicitly
-  (`tl.program_id(0).to(tl.float32) * 0.1`).
+- **`tl.program_id`, `tl.num_programs` and the index of a `range` loop are
+  int32 tensors.** Triton keeps a `range` loop as a loop even over
+  compile-time bounds, so `j * 0.1` converts `j` to fp32 and multiplies in
+  fp32, and likewise `tl.program_id(0) * 0.1`. The DSL records a variable
+  assigned from one of these (or copied from such a variable) and expands its
+  arithmetic with a Python float that way.
+- **A `tl.static_range` index is a Python integer.** `j * 0.1` is then a
+  Python double product converted once to the type of the tensor it meets.
+  The DSL has no such value, so beside a `tl.static_range` index, or an
+  unsigned scalar whose origin it has not recorded, it accepts only dyadic
+  float literals (`0.5`, `2.0`), for which both readings agree while the
+  product is exactly representable, and rejects the rest.
 - `tl.store(ptr, value, dtype=...)`, where `dtype` must match the stored dtype.
 - `tl.store(bp, value, boundary_check=([axes...] : List Nat))`
 

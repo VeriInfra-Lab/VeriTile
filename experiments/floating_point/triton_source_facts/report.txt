@@ -392,6 +392,13 @@ tl.static_range:
   %cst_0 = arith.constant 1.000000e-01 : f32
   %acc = arith.mulf %x, %cst_0 : f32
   %acc_2 = arith.mulf %x, %cst : f32
+tl.program_id, tl.num_programs and a copy of a range index:
+  %cst = arith.constant 1.000000e-01 : f32
+  %p = tt.get_program_id x : i32
+  %q = tt.get_num_programs x : i32
+  %acc = arith.sitofp %p : i32 to f32
+  %acc_2 = arith.sitofp %q : i32 to f32
+  %acc_8 = arith.sitofp %j : i32 to f32
 
 == square roots
 tl.sqrt(fp32): sqrt.approx.ftz.f32

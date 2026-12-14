@@ -291,6 +291,18 @@ def static_range_index(A, O, N: tl.constexpr):
     tl.store(O, acc)
 
 
+@triton.jit
+def launch_scalars(A, O, n):
+    x = tl.load(A)
+    p = tl.program_id(0)
+    q = tl.num_programs(0)
+    acc = x * (p * 0.1) + x * (q * 0.1)
+    for j in range(1, n):
+        c = j
+        acc = acc + x * (c * 0.1)
+    tl.store(O, acc)
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -459,6 +471,14 @@ def main():
         print(f"{name}:")
         for op in ops:
             print("  " + op)
+
+    ttir = compile(ASTSource(fn=launch_scalars, constexprs={},
+                             signature={"A": "*fp32", "O": "*fp32", "n": "i32"}),
+                   target=target).asm["ttir"]
+    print("tl.program_id, tl.num_programs and a copy of a range index:")
+    for line in ttir.splitlines():
+        if re.search(r"sitofp|arith\.constant .* : f32|get_program|num_programs", line):
+            print("  " + re.sub(r" loc\(.*", "", line.strip()))
 
     print("\n== square roots")
     for dtype in ("fp32", "bf16", "fp16"):

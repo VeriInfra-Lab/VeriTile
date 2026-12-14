@@ -272,6 +272,17 @@ def coerceRealArithOperands (ctx : String) (a b : EOut) : MacroM (EOut × EOut) 
   | _, _ =>
       pure (a, b)
 
+/-- Whether an assigned expression is an int32 tensor scalar in Triton:
+`tl.program_id`, `tl.num_programs`, or a variable already recorded as one. -/
+partial def tensorScalarSource (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($inner:tritonExpr)) => tensorScalarSource env inner
+  | `(tritonExpr| tl.program_id($_:tritonExpr))
+  | `(tritonExpr| tl.program_id(axis=$_:tritonExpr))
+  | `(tritonExpr| tl.num_programs($_:tritonExpr))
+  | `(tritonExpr| tl.num_programs(axis=$_:tritonExpr)) => Bool.true
+  | `(tritonExpr| $j:ident) => envIsTensorIndex env j.getId.toString
+  | _ => Bool.false
+
 /-- A variable whose newest binding was read from `tl.uint32` storage. -/
 partial def unsigned32Variable (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $i:ident) => envIsUnsigned32 env i.getId.toString
