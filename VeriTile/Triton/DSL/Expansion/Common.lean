@@ -824,6 +824,83 @@ def followUnsigned (env newEnv : Env) (regionWidth : String → Option Nat)
       else newEnv
   | _, _ => newEnv
 
+/-- Triton 3.7.1 promotion of two signed integer operands: the wider type; a
+Python integer takes the type of the tensor beside it. `none` when a width is
+not known. -/
+def joinSignedWidth (a b : Option Nat) (aPython bPython : Bool) : Option Nat :=
+  match a, b with
+  | some x, some y => some (max x y)
+  | some x, none => if bPython then some x else none
+  | none, some y => if aPython then some y else none
+  | none, none => none
+
+/-- The width of an expression's signed Triton integer type when the syntax
+determines it: a variable with a recorded width, the index of a `range` loop,
+a conversion, a load from a declared region, a constructor with a `dtype`, and
+arithmetic on these. Every other form gives `none`. -/
+partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
+    TSyntax `tritonExpr → Option Nat
+  | `(tritonExpr| $i:ident) =>
+      envSignedWidth? env i.getId.toString <|>
+        (if envIsTensorIndex env i.getId.toString then some 32 else none)
+  | `(tritonExpr| ($e:tritonExpr)) => signedWidthIn env regionWidth e
+  | `(tritonExpr| tl.cast($_:tritonExpr, $dt:tritonDType)) => signedDTypeWidth? dt
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $_:tritonMemKwarg]*))
+  | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*)) =>
+      pointer p
+  | `(tritonExpr| tl.zeros([$_:tritonExpr,*], dtype=$dt:tritonDType))
+  | `(tritonExpr| tl.zeros([$_:tritonExpr,*], $dt:tritonDType))
+  | `(tritonExpr| tl.full([$_:tritonExpr,*], $_:tritonExpr, dtype=$dt:tritonDType)) =>
+      signedDTypeWidth? dt
+  | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) => signedWidthIn env regionWidth a
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+      joinSignedWidth (signedWidthIn env regionWidth a) (signedWidthIn env regionWidth b)
+        (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
+  | stx =>
+      if stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
+          stx.raw.isOfKind ``tritonIdentMethodCastSpaced then
+        signedDTypeWidth? ⟨stx.raw[4]⟩
+      else none
+where
+  pointer : TSyntax `tritonExpr → Option Nat
+    | `(tritonExpr| $i:ident) => regionWidth i.getId.toString
+    | `(tritonExpr| ($e:tritonExpr)) => pointer e
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => pointer a <|> pointer b
+    | `(tritonExpr| $a:tritonExpr - $_:tritonExpr) => pointer a
+    | _ => none
+
+/-- The signed-width record after an assignment. The storage tag of the new
+binding gives the width when it has one; otherwise the syntax does. -/
+def followSigned (env newEnv : Env) (regionWidth : String → Option Nat)
+    (stmt : TSyntax `tritonStmt) : Env :=
+  let target : Option (String × Option Nat) :=
+    match stmt with
+    | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
+        some (i.getId.toString, signedWidthIn env regionWidth e)
+    | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
+    | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
+        some (i.getId.toString,
+          joinSignedWidth (envSignedWidth? env i.getId.toString)
+            (signedWidthIn env regionWidth e) Bool.false (pythonIntegerSyntax env e))
+    | _ => none
+  match target, newEnv with
+  | some (name, value), entry :: _ =>
+      if entry.1 != name then newEnv
+      else
+        let width := match entry.2.1 with
+          | .int32 => some 32
+          | .int8 => some 8
+          | .int => value
+          | _ => none
+        match width with
+        | some width => markSigned width newEnv
+        | none => newEnv
+  | _, _ => newEnv
+
 /-- An update of an unsigned variable (`u += v`, `u = u + v`) written as the
 plain assignment of the unsigned expression, so the wrap at its width applies. -/
 def unsignedAssignment (env : Env) (stmt : TSyntax `tritonStmt)

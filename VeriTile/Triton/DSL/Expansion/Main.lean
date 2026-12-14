@@ -1103,7 +1103,17 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
     if (name.splitOn ": ").length == 1 && !name.startsWith "__" then
       match entry.find? (fun e => e.1 == name) with
       | some (_, entryDType, entryShape, _) =>
-          unless dtype == entryDType && shape.eq entryShape do
+          -- `.int8` and `.int32` record the storage a value was read from;
+          -- arithmetic on it drops the tag and keeps the Triton type.
+          let carrier : DInfo → DInfo
+            | .int8 | .int32 => .int
+            | other => other
+          -- Triton compares the types: int32 and int64 differ. The widths
+          -- are compared when both are known.
+          let sameWidth := match envSignedWidth? entry name, envSignedWidth? exit name with
+            | some before, some after => before == after
+            | _, _ => Bool.true
+          unless carrier dtype == carrier entryDType && sameWidth && shape.eq entryShape do
             Macro.throwError ("loop: `" ++ name ++ "` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop")
       | none => pure ()
 
@@ -5119,6 +5129,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- The uint32 record follows the value through arithmetic and through
           -- pointer variables.
           let nextEnv := followUnsigned env nextEnv (Inference.regionUnsignedWidth? regionDTypes) st
+          -- So does the width of a signed integer, which the carrier drops.
+          let nextEnv := followSigned env nextEnv (Inference.regionSignedWidth? regionDTypes) st
           -- A variable assigned a literal is a Python number in Triton.
           let nextEnv := match st with
             | `(tritonStmt| $i:ident = $e:tritonExpr) =>

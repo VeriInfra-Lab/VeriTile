@@ -913,10 +913,16 @@ region can have this name, so ordinary lookups never see it. -/
 def unsignedKey (width : Nat) (name : String) : String :=
   "tl.uint" ++ toString width ++ " storage: " ++ name
 
+/-- The key under which a region declared with a signed integer type also
+records its width, which the integer carrier does not keep. -/
+def signedKey (width : Nat) (name : String) : String :=
+  "tl.int" ++ toString width ++ " storage: " ++ name
+
 private def unsigned32Entry (name : String) (dt : TSyntax `tritonDType) : RegionDTypes :=
-  match unsignedDTypeWidth? dt with
-  | some width => [(unsignedKey width name, .nat)]
-  | none => []
+  match unsignedDTypeWidth? dt, signedDTypeWidth? dt with
+  | some width, _ => [(unsignedKey width name, .nat)]
+  | none, some width => [(signedKey width name, .int)]
+  | none, none => []
 
 mutual
 
@@ -974,6 +980,10 @@ def collectRegionDTypes (stmts : List (TSyntax `tritonStmt)) : RegionDTypes :=
 /-- The width of the unsigned type the region was declared with. -/
 def regionUnsignedWidth? (decls : RegionDTypes) (name : String) : Option Nat :=
   [8, 16, 32, 64].find? fun width => decls.any (fun entry => entry.1 == unsignedKey width name)
+
+/-- The width of the signed integer type the region was declared with. -/
+def regionSignedWidth? (decls : RegionDTypes) (name : String) : Option Nat :=
+  [8, 16, 32, 64].find? fun width => decls.any (fun entry => entry.1 == signedKey width name)
 
 /-- Look up the declared element dtype for a region by name. -/
 def lookupRegionDType (decls : RegionDTypes) (name : String) : Option DInfo :=

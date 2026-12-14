@@ -286,6 +286,37 @@ def envUnsignedWidth? : Env → String → Option Nat
       else envUnsignedWidth? (entry :: rest) name
   | _, _ => none
 
+/-- The key of the fact entry placed directly in front of a variable's entry
+when the variable has a known signed Triton type. The integer carrier does not
+record the width; this entry does, for the variable's newest binding only. -/
+def signedValueKey (width : Nat) (name : String) : String :=
+  "tl.int" ++ toString width ++ " value: " ++ name
+
+/-- The width of a signed Triton integer type. -/
+def signedDTypeWidth? : TSyntax `tritonDType → Option Nat
+  | `(tritonDType| tl.int8) => some 8
+  | `(tritonDType| tl.int16) => some 16
+  | `(tritonDType| tl.int32) => some 32
+  | `(tritonDType| tl.int64) => some 64
+  | _ => none
+
+/-- The signed width recorded for the newest binding of `name`. -/
+def envSignedWidth? : Env → String → Option Nat
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then none
+      else if entry.1 == name then
+        unsignedWidths.find? fun width => fact.1 == signedValueKey width name
+      else envSignedWidth? (entry :: rest) name
+  | _, _ => none
+
+def markSigned (width : Nat) (env : Env) : Env :=
+  match env with
+  | entry :: rest =>
+      if entry.2.1 == .int || entry.2.1 == .int8 || entry.2.1 == .int32 then
+        (signedValueKey width entry.1, .int, .dims [], none) :: entry :: rest
+      else env
+  | [] => env
+
 /-- The key of the fact entry placed in front of the index of a `range` loop.
 Triton keeps such a loop as a loop, and its index is an int32 tensor, so
 arithmetic with a Python float is fp32 tensor arithmetic. A `tl.static_range`
