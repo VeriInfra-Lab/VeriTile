@@ -689,6 +689,11 @@ partial def unsigned32VariableIn (env : Env) (isRegion : String → Bool) : TSyn
       unsigned32VariableIn env isRegion a || unsigned32VariableIn env isRegion b
   | `(tritonExpr| $a:tritonExpr << $_:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $_:tritonExpr) =>
       unsigned32VariableIn env isRegion a
+  -- Triton 3.7.1: the sum, maximum and minimum of uint32 values are uint32.
+  | `(tritonExpr| tl.sum($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.max($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
+      unsigned32VariableIn env isRegion a
   | stx =>
       (stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
         stx.raw.isOfKind ``tritonIdentMethodCastSpaced) &&

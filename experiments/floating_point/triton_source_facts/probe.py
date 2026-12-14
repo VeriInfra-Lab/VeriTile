@@ -688,6 +688,18 @@ def scalar_condition(O, X, n, CASE: tl.constexpr):
 
 
 @triton.jit
+def unsigned_reduction(O, U, CASE: tl.constexpr):
+    u = tl.load(U + tl.arange(0, 4))
+    if CASE == "sum":
+        r = tl.sum(u, axis=0)
+    elif CASE == "max":
+        r = tl.max(u, axis=0)
+    else:
+        r = tl.min(u, axis=0)
+    tl.store(O, r + 1)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1176,6 +1188,13 @@ def main():
         except Exception as error:
             last = [line for line in str(error).strip().splitlines() if line.strip()][-1]
             print(f"  {case}: rejected: {last.strip()[:120]}")
+
+    print("\n== uint32 reductions: the combine operation and the extension of the result (source IR)")
+    for case in ("sum", "max", "min"):
+        text = source_ir(unsigned_reduction, {"CASE": case}, {"O": "*u32", "U": "*u32", "CASE": "constexpr"},
+                         target)
+        found = re.findall(r"arith\.(?:maxui|minui|maxsi|minsi)|arith\.ext[us]i %r\b|arith\.addi %a, %b : i32", text)
+        print(f"  {case}: " + " | ".join(dict.fromkeys(found)))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
