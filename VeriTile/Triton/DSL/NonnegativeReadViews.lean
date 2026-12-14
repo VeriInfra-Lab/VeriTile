@@ -21,9 +21,13 @@ private partial def inspectNames (names : List String) (raw : Syntax) : MacroM U
       Macro.throwErrorAt raw "a natural read view cannot inspect its storage dtype"
   for child in raw.getArgs do inspectNames names child
 
+/-- The natural carrier of a view. The entry is typed as a 64-bit unsigned
+pointer only to select that carrier: the storage stays signed32, so the DSL
+must not treat the loaded values as uint32 (whose arithmetic wraps modulo
+2^32 and which rejects a signed operand beside it). -/
 private def carrierProfile (profile : CallSignature) (names : List String) : CallSignature :=
   { profile with pointers := profile.pointers.map fun pair =>
-      if names.contains pair.1 then (pair.1,SourceDType.u32) else pair }
+      if names.contains pair.1 then (pair.1,SourceDType.u64) else pair }
 
 @[term_elab withNaturalReads]
 def elaborateViews : TermElab := fun stx expected=>do
