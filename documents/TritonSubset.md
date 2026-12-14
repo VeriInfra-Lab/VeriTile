@@ -540,11 +540,20 @@ Supported stores:
   same integer, but it is not rounded to fp32 before a later float
   operation. And the DSL rejects `a = 1` followed by a branch that assigns
   an int32 tensor, which Triton accepts.
+- **`tl.static_range` is unrolled in Triton.** The DSL keeps a
+  `tl.static_range` loop as a loop over typed registers when every variable
+  keeps its type and nothing first assigned in the body, nor the index, is
+  read after it. Otherwise, for a literal count of at most 64, it expands
+  the iterations one after another with the index bound to 0, 1, ...: a
+  variable may then change dtype or shape between iterations and stays
+  defined after the loop, as in Triton 3.7.1. A count given by a named
+  constant cannot be expanded this way and such a loop is rejected.
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
   variable that enters a `range` loop and leaves its body with another dtype
   or shape; the DSL rejects the same programs. Triton unrolls a
-  `tl.static_range` loop and accepts the change there; the DSL keeps that
-  loop as a loop and rejects it as not modeled.
+  `tl.static_range` loop and accepts the change there; the DSL then expands
+  the iterations when the count is a literal, and rejects the loop when the
+  count is a named constant.
 - **After a `range` loop its index is undefined.** Triton 3.7.1 leaves the
   name `ub.poison` after the loop, whatever it held before. The DSL rejects a
   read of it until it is assigned again. A `while` loop is different: its

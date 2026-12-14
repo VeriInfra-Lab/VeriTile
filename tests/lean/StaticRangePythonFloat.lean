@@ -151,9 +151,18 @@ def assigned (X : RegionName) (N : Nat) : ComputeKernel := triton {
 error: tl.full: a Python float computed from a tl.static_range index needs an explicit floating dtype
 -/
 #guard_msgs in
-def openFill (X : RegionName) : ComputeKernel := triton {
+def openFill (X : RegionName) (N : Nat) : ComputeKernel := triton {
   tl.region X = tl.float32
-  for j in tl.static_range(4) {
+  for j in tl.static_range($(N)) {
+    tl.store(X, tl.full([], j * 0.1, dtype=X.dtype.element_ty))
+  }
+}
+
+/-- With a literal count the loop is expanded as Triton unrolls it: each
+iteration fills with the Python product of its own index. -/
+def openFillUnrolled (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  for j in tl.static_range(2) {
     tl.store(X, tl.full([], j * 0.1, dtype=X.dtype.element_ty))
   }
 }

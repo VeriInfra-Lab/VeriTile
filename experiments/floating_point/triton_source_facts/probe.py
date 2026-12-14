@@ -890,6 +890,37 @@ def literal_variable(O, X, I, CASE: tl.constexpr):
 
 
 @triton.jit
+def static_range_unrolled(O, X, I, CASE: tl.constexpr):
+    x = tl.load(X); i = tl.load(I)
+    if CASE == "int tensor times float":
+        a = i
+        for j in tl.static_range(3):
+            a = a * x
+    elif CASE == "first assigned in body, read after":
+        for j in tl.static_range(3):
+            a = x + j
+    elif CASE == "index read after":
+        for j in tl.static_range(3):
+            b = x
+        a = x + j
+    elif CASE == "zero iterations, read after":
+        for j in tl.static_range(0):
+            a = x
+    elif CASE == "shape change":
+        a = x
+        for j in tl.static_range(2):
+            a = a + tl.zeros([4], tl.float32)
+        a = tl.sum(a, axis=0)
+    elif CASE == "float to int":
+        a = x
+        for j in tl.static_range(2):
+            a = a.to(tl.int32)
+    else:
+        a = x
+    tl.store(O, a)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1417,6 +1448,17 @@ def main():
                              {"O": "*fp32", "X": "*fp32", "I": "*i32", "CASE": "constexpr"}, target)
             carried = re.findall(r"scf\.(?:if|for)[^\n]*-> \(([^)]*)\)", text)
             print(f"  {case}: accepted, carried type {carried}")
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:110]}")
+
+    print("\n== tl.static_range is unrolled: types may change and names stay defined")
+    for case in ('int tensor times float', 'first assigned in body, read after', 'index read after', 'zero iterations, read after', 'shape change', 'float to int'):
+        try:
+            text = source_ir(static_range_unrolled, {"CASE": case},
+                             {"O": "*fp32", "X": "*fp32", "I": "*i32", "CASE": "constexpr"}, target)
+            found = re.findall(r"arith\.(mulf|addf|sitofp|fptosi)\b|(scf\.for)", text)
+            print(f"  {case}: accepted: " + " ".join(a or b for a, b in found))
         except Exception as error:
             lines = [line for line in str(error).strip().splitlines() if line.strip()]
             print(f"  {case}: rejected: {lines[-1][:110]}")

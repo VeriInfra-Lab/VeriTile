@@ -10,7 +10,7 @@ namespace VeriTile.Tests.LoopCarriedVariableTypes
 
 open VeriTile.Triton
 
-/-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is not modeled. Give it one type before the loop -/
+/-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
 #guard_msgs (error) in
 example (O H X : RegionName) : ComputeKernel := triton {
   tl.region O = tl.float32, H = tl.float16, X = tl.float32
@@ -21,7 +21,7 @@ example (O H X : RegionName) : ComputeKernel := triton {
   tl.store(O, a)
 }
 
-/-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is not modeled. Give it one type before the loop -/
+/-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton {
   tl.region O = tl.float32, X = tl.float32
