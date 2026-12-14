@@ -2195,7 +2195,20 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let a' ← expandExpr env a
       let b' ← expandExpr env b
       let fp32 (e : EOut) : Bool := e.dtype == .real && e.computeDType? == some .fp32
-      if fp32 a' && fp32 b' then
+      -- A bf16 or fp16 operand is widened to fp32 and the result is fp32,
+      -- as for `/`. A Python float beside a floating operand is an fp32 constant.
+      let narrow (e : EOut) : Bool := e.dtype == .bf16 || e.dtype == .fp16
+      let literal (stx : TSyntax `tritonExpr) : Bool :=
+        match stx with
+        | `(tritonExpr| $_:scientific) => Bool.true
+        | `(tritonExpr| -$_:scientific) => Bool.true
+        | _ => Bool.false
+      let floating (stx : TSyntax `tritonExpr) (e : EOut) : Bool := fp32 e || narrow e || literal stx
+      if floating a a' && floating b b' && !(literal a && literal b) then
+        let widen (stx : TSyntax `tritonExpr) (e : EOut) : MacroM (TSyntax `tritonExpr) :=
+          if narrow e then `(tritonExpr| tl.cast($stx:tritonExpr, tl.float32)) else pure stx
+        let a ← widen a a'
+        let b ← widen b b'
         return ← expandExpr env (← `(tritonExpr|
           tl.fma(-(tl.cast(tl.cast(($a:tritonExpr) / ($b:tritonExpr), tl.int64), tl.float32)),
             $b:tritonExpr, $a:tritonExpr)))

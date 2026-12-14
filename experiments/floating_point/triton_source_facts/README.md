@@ -81,8 +81,9 @@ rejects an integer operand with integer bounds.
 
 int32 `<<`, `>>`, `~` are `shl.b32`, `shr.s32` (arithmetic), `not.b32`; the
 unsigned right shift is `shr.u32`. An integer stored through a bf16 or fp16
-pointer is rounded once (`cvt.rn.bf16.s32`). fp32 `%` is
-`fma(-trunc(x / y), y, x)`.
+pointer is rounded once (`cvt.rn.bf16.s32`). Floating `%` is
+`fma(-trunc(x / y), y, x)` in fp32, with `x` returned when `y` is infinite;
+bf16 and fp16 operands are widened and the result is fp32.
 
 ## int32 beside uint32
 
