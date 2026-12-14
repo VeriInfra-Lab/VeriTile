@@ -269,6 +269,29 @@ def markTensorIndex (env : Env) : Env :=
   | entry :: rest => (tensorIndexKey entry.1, .nat, .dims [], none) :: entry :: rest
   | [] => env
 
+/-- The key of the fact entry placed in front of the index of a
+`tl.static_range` loop. Triton unrolls such a loop and its index is a Python
+integer: arithmetic with a Python float is Python double arithmetic. -/
+def pythonIndexKey (name : String) : String := "python integer index: " ++ name
+
+/-- Whether the newest binding of `name` is the index of a `tl.static_range` loop. -/
+def envIsPythonIndex : Env → String → Bool
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then Bool.false
+      else if entry.1 == name then fact.1 == pythonIndexKey name
+      else envIsPythonIndex (entry :: rest) name
+  | _, _ => Bool.false
+
+/-- The type the source adapters ascribe to a loop bound that came from
+`tl.static_range`: the loop keeps its `range` spelling through the source
+passes and becomes a `tl.static_range` loop again at the end. -/
+abbrev StaticRangeBound : Type := Nat
+
+def markPythonIndex (env : Env) : Env :=
+  match env with
+  | entry :: rest => (pythonIndexKey entry.1, .nat, .dims [], none) :: entry :: rest
+  | [] => env
+
 def markUnsigned32 (env : Env) : Env :=
   match env with
   | entry :: rest =>

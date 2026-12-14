@@ -294,6 +294,50 @@ def static_range_index(A, O, N: tl.constexpr):
 
 
 @triton.jit
+def float_beside_fp64(A, B, O, P):
+    x = tl.load(A)
+    y = tl.load(B)
+    tl.store(O, x * 0.1)
+    tl.store(O, tl.where(y > 0, x, 0.1))
+    tl.store(O, tl.maximum(x, 0.1))
+    tl.store(O, tl.minimum(0.1, x))
+    tl.store(P, tl.where(x > 0.1, y, y + 1))
+
+
+@triton.jit
+def static_index_arith(A, O):
+    x = tl.load(A)
+    for j in tl.static_range(3, 4):
+        x = x * (j * 0.1)
+        x = x + (j * 0.1)
+        x = x / (j * 0.1)
+        x = tl.where(x > j * 0.1, x, j * 0.1)
+    tl.store(O, x)
+
+
+@triton.jit
+def static_index_large(A, O):
+    x = tl.load(A)
+    for j in tl.static_range(16777217, 16777218):
+        x = x + (j + 0.5)
+        x = x * (j / 3)
+    tl.store(O, x)
+
+
+@triton.jit
+def static_index_fill(O):
+    for j in tl.static_range(3, 4):
+        tl.store(O + tl.arange(0, 2), tl.full([2], j * 0.1, dtype=O.dtype.element_ty))
+
+
+@triton.jit
+def static_index_store(O):
+    for j in tl.static_range(3, 4):
+        tl.store(O, j * 0.1)
+        tl.store(O, tl.cast(j * 0.1, O.dtype.element_ty))
+
+
+@triton.jit
 def launch_scalars(A, O, n):
     x = tl.load(A)
     p = tl.program_id(0)
@@ -591,6 +635,39 @@ def main():
         ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": f"*{a}", "B": f"*{b}", "O": "*fp32"}),
                       target=target).asm["ptx"]
         print(f"{a} % {b}: " + " ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub|testp|selp")))
+
+    print("\n== Python float beside an fp64 tensor")
+    ttir = compile(ASTSource(fn=float_beside_fp64, constexprs={},
+                             signature={"A": "*fp64", "B": "*i32", "O": "*fp64", "P": "*i32"}),
+                   target=target).asm["ttir"]
+    print("x * 0.1, tl.where(c, x, 0.1), tl.maximum(x, 0.1), tl.minimum(0.1, x), x > 0.1:")
+    for line in ttir.splitlines():
+        if re.search(r"arith\.constant .* : f64|arith\.(mulf|select .* : f64|maxnumf|minnumf|cmpf)", line):
+            print("  " + re.sub(r" loc\(.*", "", line.strip()))
+
+    print("\n== a tl.static_range index in Python float arithmetic")
+    keep = r"arith\.constant|arith\.(mulf|addf|divf|cmpf|extf|truncf)|tt\.fp_to_fp"
+    for t in ("fp32", "bf16", "fp64"):
+        ttir = compile(ASTSource(fn=static_index_arith, constexprs={}, signature={"A": f"*{t}", "O": f"*{t}"}),
+                       target=target).asm["ttir"]
+        print(f"{t} tensor, j = 3, with j * 0.1 as factor, addend, divisor, bound and branch:")
+        for line in ttir.splitlines():
+            if re.search(keep, line):
+                print("  " + re.sub(r" loc\(.*", "", line.strip()))
+    ttir = compile(ASTSource(fn=static_index_large, constexprs={}, signature={"A": "*fp32", "O": "*fp32"}),
+                   target=target).asm["ttir"]
+    print("fp32 tensor, j = 16777217, with j + 0.5 and j / 3:")
+    for line in ttir.splitlines():
+        if re.search(r"arith\.constant", line):
+            print("  " + re.sub(r" loc\(.*", "", line.strip()))
+    for label, fn in (("tl.full([2], j * 0.1, dtype=...)", static_index_fill),
+                      ("tl.store(O, j * 0.1) and tl.store(O, tl.cast(j * 0.1, ...))", static_index_store)):
+        for t in ("fp32", "bf16", "fp64"):
+            ttir = compile(ASTSource(fn=fn, constexprs={}, signature={"O": f"*{t}"}), target=target).asm["ttir"]
+            print(f"{label} into {t}:")
+            for line in ttir.splitlines():
+                if re.search(r"arith\.constant .*f(32|64|16)|arith\.(extf|truncf)|tt\.fp_to_fp", line):
+                    print("  " + re.sub(r" loc\(.*", "", line.strip()))
 
     print("\n== loop index beside a Python float")
     for name, fn in (("range", range_index), ("tl.static_range", static_range_index)):

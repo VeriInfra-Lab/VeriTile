@@ -110,6 +110,22 @@ an int32 tensor and `j * 0.1` is `sitofp` followed by an fp32 product. A
 `tl.static_range` loop is unrolled and `j * 0.1` is folded in Python doubles
 to one fp32 constant per iteration.
 
+## A `tl.static_range` index in Python float arithmetic
+
+`j * 0.1`, `j + 0.5` and `j / 3` are folded in Python doubles (`16777217 +
+0.5` becomes the fp32 value `0x4B800001`, which fp32 arithmetic on the index
+would not give) and the result is used as any Python float is: an fp32
+constant beside an fp32 tensor; beside a bf16 tensor a bf16 constant in `+`,
+`*` and `tl.where`, and the fp32 constant with the tensor widened in `/` and
+a comparison; stored or cast without a tensor beside it, the fp32 constant
+converted to the destination. An fp64 `tl.full` holds the double.
+
+## Python float beside an fp64 tensor
+
+Arithmetic and the other branch of `tl.where` take the double
+(`1.000000e-01 : f64`). A comparison, `tl.maximum` and `tl.minimum` take the
+fp32 value widened (`0.10000000149011612 : f64`).
+
 ## Python float beside a narrow tensor
 
 The literal is rounded to fp32 and then to the tensor's type. `1.00390626`
