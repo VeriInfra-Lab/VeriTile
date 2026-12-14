@@ -71,7 +71,8 @@ and rejects `i // u` and `i % u`.
 - A variable assigned from a load of a region declared `tl.uint32` is recorded
   as unsigned 32-bit. A signed integer beside such a variable in arithmetic,
   `//`, `%`, a comparison or `tl.maximum`/`tl.minimum` is rejected, and `~u` on
-  it is `2^32 - 1 - u`.
+  it is `2^32 - 1 - u`, `-u` is `(2^32 - u) mod 2^32`, and it converts to bf16 or
+  fp16 with one rounding.
 - The record does not follow the value through arithmetic, a pointer variable,
   a load used inline in an expression, or the branches of `tl.where`. There the
   DSL still computes on mathematical integers, and a theorem describes Triton
@@ -362,7 +363,7 @@ Supported stores:
   `2^32 - 1 - u`.
 - An int32 value converts to bf16 or fp16 with one rounding, by `.to` or by a
   store through a narrow pointer. Integers whose width is not retained
-  (unsigned values, results of integer arithmetic) are rejected there.
+  (results of integer arithmetic, 64-bit values) are rejected there.
 - Floating `%` is rejected. Triton computes it as
   `fma(-trunc(x / y), y, x)` in fp32, which is not the exact remainder.
 - `tl.fma` on three bf16 or three fp16 operands is one fused operation at that

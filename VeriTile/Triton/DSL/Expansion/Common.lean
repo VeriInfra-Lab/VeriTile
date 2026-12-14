@@ -96,7 +96,11 @@ partial def normalizePrecisionScopes (precision : Option DInfo) (raw : Syntax) :
 /-- An explicit cast has a destination compute context and preserves the
 source expression's independent context. Narrow destinations use fp32 profile;
 the destination FloatDType still determines their rounding format. -/
-partial def explicitFloatCast (dst : DInfo) (e : EOut) : MacroM EOut := do
+partial def explicitFloatCast (dst : DInfo) (e : EOut) (unsigned32 : Bool := Bool.false) :
+    MacroM EOut := do
+  -- A uint32 value is exact in fp64 too.
+  if unsigned32 && e.dtype == .nat && (dst == .bf16 || dst == .fp16) then
+    return ← explicitFloatCast dst (← explicitFloatCast .real e)
   -- Triton rounds an integer to a narrow type once (`cvt.rn.bf16.s32`). An
   -- int32 or int8 is exact in fp64, so one rounding from fp64 is that value.
   if (e.dtype == .int32 || e.dtype == .int8) && (dst == .bf16 || dst == .fp16) then

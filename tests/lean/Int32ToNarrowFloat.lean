@@ -23,13 +23,13 @@ example (X O : RegionName) :
       (.alg (.castFloat .real .bf16 (.withPrecision .real .fp64 (.intToReal (.ref .int [] "x")))))
       .none) := rfl
 
--- An integer whose width is not retained is still rejected.
+-- The result of integer arithmetic has no retained width and is still rejected.
 /-- error: integer-to-float cast requires an explicit FP32 or FP64 destination -/
 #guard_msgs in
-def unsignedStore (X O : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32, O = tl.float16
+def arithmeticResultStore (X O : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32, O = tl.float16
   x = tl.load(X)
-  tl.store(O, x)
+  tl.store(O, x + 1)
 }
 
 end VeriTile.Tests.Int32ToNarrowFloat
