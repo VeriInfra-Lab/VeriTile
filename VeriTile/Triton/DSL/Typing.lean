@@ -300,6 +300,12 @@ def signedDTypeWidth? : TSyntax `tritonDType → Option Nat
   | `(tritonDType| tl.int64) => some 64
   | _ => none
 
+/-- The Triton type carrier of a value: the storage tags `.int8` and `.int32`
+are the signed integer carrier. -/
+def storageCarrier : DInfo → DInfo
+  | .int8 | .int32 => .int
+  | other => other
+
 /-- The signed width recorded for the newest binding of `name`. -/
 def envSignedWidth? : Env → String → Option Nat
   | fact :: entry :: rest, name =>

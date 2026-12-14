@@ -1025,7 +1025,13 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
       Macro.throwError (ctx ++ ": `" ++ name ++ "` is an integer literal on one path through this `if` and a float on the other; Triton makes the literal int32 and rejects that. Write the literal as a float")
     match thenEnv.find? (fun entry => entry.1 == name), elseEnv.find? (fun entry => entry.1 == name) with
     | some (_, td, ts, tc), some (_, ed, es, ec) =>
-        if td == ed && ts.eq es then
+        let widthsDiffer := match envSignedWidth? thenEnv name, envSignedWidth? elseEnv name with
+          | some a, some b => a != b
+          | _, _ => Bool.false
+        if widthsDiffer && storageCarrier td == .int && storageCarrier ed == .int &&
+            !name.startsWith "__" then
+          Macro.throwError (ctx ++ ": `" ++ name ++ "` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly")
+        else if td == ed && ts.eq es then
           if tc == ec then pure ()
           else if td == .real &&
               ((tc == none && ec == some .fp32) || (tc == some .fp32 && ec == none)) then
@@ -1036,6 +1042,14 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
         -- an int32 tensor on the other path is the same type.
         else if ts.eq es && ((td == .int32 && ed == .int && envIsPythonInteger elseEnv name) ||
             (td == .int && ed == .int32 && envIsPythonInteger thenEnv name)) then
+          integerJoined := name :: integerJoined
+        -- `.int8` and `.int32` record the storage a value was read from, and
+        -- arithmetic drops the tag: `x` and `x + 1` have one Triton type.
+        -- The widths are compared when both are known, as in a loop.
+        else if ts.eq es && storageCarrier td == .int && storageCarrier ed == .int &&
+            (match envSignedWidth? thenEnv name, envSignedWidth? elseEnv name with
+              | some a, some b => a == b
+              | _, _ => Bool.true) then
           integerJoined := name :: integerJoined
         else
           Macro.throwError (ctx ++ ": `" ++ name ++ "` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion")
