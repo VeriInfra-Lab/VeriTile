@@ -203,7 +203,11 @@ conformance claim.
   (truncation), int32 into an fp32 pointer is `cvt.rn`, and fp32 into an fp8
   pointer is a saturating conversion.
 
-## Compilation premises
+## What the compiler does to floating-point operations
+
+VeriTile reads kernels under the reference configuration
+(`../reference_configuration/`), which turns fusion off. This section records
+both settings.
 
 With the default `enable_fp_fusion=True`, `a * b + c` (also through a named
 product, and inside a `tl.sum` step) is one `fma`, and the remaining

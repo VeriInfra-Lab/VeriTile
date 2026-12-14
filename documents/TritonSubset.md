@@ -18,30 +18,51 @@ another release. The checks compare result types, accepted and rejected
 source, and emitted PTX. No kernel was executed on a GPU, and other Triton
 releases may differ.
 
-### Compilation premises for floating-point results
+### The reference compiler configuration
 
-The floating-point reading of a kernel is one correctly rounded operation per
-source operation, with `a * b + c` as a rounded product followed by a rounded
-sum and `tl.fma` as the only fused form. Triton 3.7.1 produces that code only
-under these premises, which a claim about a compiled kernel must state:
+VeriTile's floating-point reading of a kernel is its meaning under one
+configuration of Triton 3.7.1, the one in which the compiler changes the
+written floating-point operations least. It is recorded in
+`experiments/floating_point/triton-reference.txt`:
 
-- **`enable_fp_fusion=False`.** With the default (`True`) the compiler fuses
-  `a * b + c`, `c - a * b`, a product assigned to a name and added later, and
-  the product inside a `tl.sum` step into one `fma`, and emits the remaining
-  `mul.f32` / `add.f32` without a rounding modifier, which lets the PTX
-  backend fuse further. The fused pattern is chosen by the compiler, so it has
-  no source-level description. With the option off every operation is
-  `mul.rn` / `add.rn` / `sub.rn`.
-- **fp32 `/` is `div.full.f32` on NVIDIA targets** under either setting. That
-  instruction is not the correctly rounded quotient; `tl.div_rn` is. Likewise
-  `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
-  instructions and `tl.sqrt_rn` is the rounded root. Theorems that use the
-  correctly rounded quotient describe `tl.div_rn`, or `/` on a backend with
-  IEEE division.
+| setting | effect | Triton's default |
+|---|---|---|
+| `TRITON_DEFAULT_FP_FUSION=0` (the `enable_fp_fusion=False` option) | no multiply-add fusion; `--fmad=false` to ptxas | fusion on |
+| `TRITON_F32_DEFAULT=ieee` | `tl.dot` on fp32 operands takes fp32 inputs | TF32 inputs |
+| `DISABLE_PTXAS_OPT=1` | ptxas runs with `--opt-level 0` | optimized |
 
-- **The order of a `tl.sum` is fixed by the launch layout, not by the source.**
-  For up to 32 lanes on one warp it is a butterfly tree with the widest
-  stride first: with lane `i` holding element `i`, 8 lanes give
+A theorem about a kernel is a statement about the kernel compiled this way.
+Under Triton's defaults the compiler may fuse, and a result that differs
+from the theorem is then an effect of that optimization.
+
+What the configuration gives, as compiled
+(`experiments/floating_point/reference_configuration/report.txt`):
+
+- `a * b + c` is `mul.rn` then `add.rn`; `c - a * b` is `mul.rn` then
+  `sub.rn`; `tl.fma` is the only fused form (`fma.rn`). With fusion on, the
+  compiler fuses `a * b + c`, `c - a * b`, a product assigned to a name and
+  added later, and the product inside a `tl.sum` step, and emits the other
+  operations without a rounding modifier.
+- The LLVM IR carries no fast-math flags, and `(a + b) - b` keeps both
+  operations. `a * 2.0` is emitted as `a + a`, which has the same value.
+- `tl.dot` on fp32 operands has no TF32 input precision.
+
+LLVM's `O3` pass pipeline has no switch in Triton 3.7.1 and runs under this
+configuration too. Without fast-math flags it does not reorder or merge
+floating-point operations; the cases above are what was observed.
+
+What the configuration does not settle. These are how Triton lowers the
+operation, not optimizations, and no setting changes them:
+
+- **fp32 `/` is `div.full.f32`**, which is not the correctly rounded
+  quotient; `tl.div_rn` is `div.rn.f32`. `tl.sqrt` and `tl.rsqrt` are
+  `sqrt.approx.ftz` and `rsqrt.approx.ftz`, `tl.exp` goes through
+  `ex2.approx`, and `tl.sqrt_rn` is `sqrt.rn.f32`. The DSL reads `/` as the
+  correctly rounded quotient; theorems that use it describe `tl.div_rn`, or
+  `/` on a backend with IEEE division.
+- **The order of a `tl.sum` is fixed by the launch layout, not by the
+  source.** For up to 32 lanes on one warp it is a butterfly tree with the
+  widest stride first: with lane `i` holding element `i`, 8 lanes give
   `((x0+x4)+(x2+x6)) + ((x1+x5)+(x3+x7))` (read off the shuffle strides; the
   lane assignment itself was not observed). More lanes first add within a
   thread, and with several warps the per-warp results are combined through
@@ -49,15 +70,13 @@ under these premises, which a claim about a compiled kernel must state:
   Floating-point theorems therefore take the reduction schedule as an
   explicit parameter; a claim about a compiled kernel has to supply the
   schedule of its layout.
+- **The arithmetic inside `tl.dot`.** `acc += tl.dot(a, b)` becomes a dot
+  with `acc` as its accumulator operand, with no separate addition, and the
+  order and fusion of the products are the hardware's. The DSL keeps the
+  written options on the dot node and leaves its arithmetic to the model's
+  `dot`.
 
-- **`tl.dot` on fp32 operands defaults to TF32 input precision**
-  (`inputPrecision = tf32` in the IR); `input_precision="ieee"` selects fp32
-  inputs. `acc += tl.dot(a, b)` becomes a dot with `acc` as its accumulator
-  operand, with no separate addition. The DSL keeps the written options on
-  the dot node and leaves its arithmetic to the model's `dot`, so a model of a
-  default fp32 dot has to describe the TF32 form.
-
-The recorded instructions are in
+The fused forms and the reduction trees are recorded in
 `experiments/floating_point/triton_source_facts/report.txt`.
 
 
