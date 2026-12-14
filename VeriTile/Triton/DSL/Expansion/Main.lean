@@ -3319,6 +3319,33 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         | none => pure none
     | none =>
         pure (Inference.pointerElementDType? regionDTypes ptrElems p)
+  -- The operand of an atomic, as Triton 3.7.1 types it. The operand is
+  -- converted to the pointer's element type. Atomics exist for fp32, fp64 and
+  -- the 32-bit and 64-bit integers; `tl.atomic_add` also for fp16 and bf16.
+  -- Triton rejects every other element type.
+  let atomicOperand (op : String) (p v : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+    let width? := unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes) p
+    if width? == some 8 || width? == some 16 then
+      Macro.throwError (op ++ ": an 8-bit or 16-bit integer element type: Triton rejects this")
+    let some elem ← pointerDTypeHint p | return v
+    if elem == .int8 || elem == .bool then
+      Macro.throwError (op ++ ": an int8 or Bool element type: Triton rejects this")
+    let narrow := [DInfo.bf16, .fp16, .f8e4, .f8e5].contains elem
+    if narrow && op != "tl.atomic_add" then
+      Macro.throwError (op ++ ": a bf16, fp16 or 8-bit floating element type: Triton rejects this (only tl.atomic_add accepts bf16 and fp16)")
+    if width?.isSome then return v
+    let v' ← expandExpr env v
+    let integer := [DInfo.int, .int8, .int32, .nat, .bool].contains v'.dtype
+    let floating := [DInfo.real, .fp32, .bf16, .fp16, .f8e4, .f8e5].contains v'.dtype
+    match elem with
+    | .bf16 => if v'.dtype == .bf16 then pure v else `(tritonExpr| ($v:tritonExpr).to(tl.bfloat16))
+    | .fp16 => if v'.dtype == .fp16 then pure v else `(tritonExpr| ($v:tritonExpr).to(tl.float16))
+    | .fp32 | .real =>
+        if integer || v'.dtype == .bf16 || v'.dtype == .fp16 then `(tritonExpr| ($v:tritonExpr).to(tl.float32))
+        else pure v
+    | .int32 => if floating then `(tritonExpr| ($v:tritonExpr).to(tl.int32)) else pure v
+    | .int => if floating then `(tritonExpr| ($v:tritonExpr).to(tl.int64)) else pure v
+    | _ => pure v
   -- A value read by assignment from a region declared `tl.uint32` is recorded
   -- as unsigned 32-bit in the environment.
   let markUnsignedLoad (p : TSyntax `tritonExpr)
@@ -4116,15 +4143,21 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         env', e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident := tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       ensureNoAtomicKwargs "tl.atomic_xchg" kwargs
+      let v ← atomicOperand "tl.atomic_xchg" p v
       expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) (some i) p v none
   | `(tritonStmt| $i:ident := tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       ensureNoAtomicKwargs "tl.atomic_cas" kwargs
+      let cmp ← atomicOperand "tl.atomic_cas" p cmp
+      let v ← atomicOperand "tl.atomic_cas" p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) (some i) p cmp (some v)
   | `(tritonStmt| $i:ident = tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       ensureNoAtomicKwargs "tl.atomic_xchg" kwargs
+      let v ← atomicOperand "tl.atomic_xchg" p v
       expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) (some i) p v none
   | `(tritonStmt| $i:ident = tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       ensureNoAtomicKwargs "tl.atomic_cas" kwargs
+      let cmp ← atomicOperand "tl.atomic_cas" p cmp
+      let v ← atomicOperand "tl.atomic_cas" p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) (some i) p cmp (some v)
   | `(tritonStmt| $i:ident := tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*) - $rhs:tritonExpr) => do
       expandLoadSubAssign i p kwargs rhs
@@ -4506,22 +4539,29 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       expandStore expandExpr expandStaticPtrExpr env p v #[]
         (destinationDType? := ← pointerDTypeHint p)
   | `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      let v ← atomicOperand "tl.atomic_add" p v
       expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs
   | `(tritonStmt| tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+      discard <| atomicOperand "tl.atomic_max" p v
       unsupportedAtomic2 "tl.atomic_max" p v
   | `(tritonStmt| tl.atomic_min($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+      discard <| atomicOperand "tl.atomic_min" p v
       unsupportedAtomic2 "tl.atomic_min" p v
   | `(tritonStmt| tl.atomic_and($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
       unsupportedAtomic2 "tl.atomic_and" p v
   | `(tritonStmt| tl.atomic_or($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
       unsupportedAtomic2 "tl.atomic_or" p v
   | `(tritonStmt| tl.atomic_xor($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+      discard <| atomicOperand "tl.atomic_xor" p v
       unsupportedAtomic2 "tl.atomic_xor" p v
   | `(tritonStmt| tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       ensureNoAtomicKwargs "tl.atomic_xchg" kwargs
+      let v ← atomicOperand "tl.atomic_xchg" p v
       expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) none p v none
   | `(tritonStmt| tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       ensureNoAtomicKwargs "tl.atomic_cas" kwargs
+      let cmp ← atomicOperand "tl.atomic_cas" p cmp
+      let v ← atomicOperand "tl.atomic_cas" p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) none p cmp (some v)
   | `(tritonStmt| tl.async_copy($dst:tritonExpr, $src:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) => do
       discard <| expandExpr env dst

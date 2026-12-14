@@ -1319,6 +1319,46 @@ def narrow_beside_integer(F, V, CASE: tl.constexpr):
 
 
 @triton.jit
+def atomic_operand(X, H, I, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    x = tl.load(X + o)
+    h = tl.load(H + o)
+    i = tl.load(I + o)
+    if CASE == "tl.atomic_add(X + o, i)":
+        r = tl.atomic_add(X + o, i)
+    elif CASE == "tl.atomic_add(X + o, h)":
+        r = tl.atomic_add(X + o, h)
+    elif CASE == "tl.atomic_add(H + o, x)":
+        r = tl.atomic_add(H + o, x)
+    elif CASE == "tl.atomic_add(H + o, 1.5)":
+        r = tl.atomic_add(H + o, 1.5)
+    elif CASE == "tl.atomic_add(I + o, 1)":
+        r = tl.atomic_add(I + o, 1)
+    elif CASE == "tl.atomic_add(I + o, 1.5)":
+        r = tl.atomic_add(I + o, 1.5)
+    elif CASE == "tl.atomic_add(I + o, x)":
+        r = tl.atomic_add(I + o, x)
+    elif CASE == "tl.atomic_xchg(I + o, 1.5)":
+        r = tl.atomic_xchg(I + o, 1.5)
+
+
+@triton.jit
+def atomic_element(P, OP: tl.constexpr):
+    o = tl.arange(0, 4)
+    v = tl.load(P + o)
+    if OP == "add":
+        r = tl.atomic_add(P + o, v)
+    elif OP == "max":
+        r = tl.atomic_max(P + o, v)
+    elif OP == "min":
+        r = tl.atomic_min(P + o, v)
+    elif OP == "xor":
+        r = tl.atomic_xor(P + o, v)
+    elif OP == "xchg":
+        r = tl.atomic_xchg(P + o, v)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -2058,6 +2098,32 @@ def main():
                 kind = "bf16" if "xbf16" in lines[-1] else "f16" if "xf16" in lines[-1] else "f32"
                 row.append(f"{float_name} beside {int_name}: computed in {kind}")
         print(f"  {case}: " + "; ".join(row))
+
+    print("\n== atomics: the operand is converted to the element type (source IR)")
+    for case in ("tl.atomic_add(X + o, i)", "tl.atomic_add(X + o, h)", "tl.atomic_add(H + o, x)",
+                 "tl.atomic_add(H + o, 1.5)", "tl.atomic_add(I + o, 1)", "tl.atomic_add(I + o, 1.5)",
+                 "tl.atomic_add(I + o, x)", "tl.atomic_xchg(I + o, 1.5)"):
+        try:
+            text = source_ir(atomic_operand, {"CASE": case},
+                             {"X": "*fp32", "H": "*bf16", "I": "*i32", "CASE": "constexpr"}, target)
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:90]}")
+            continue
+        casts = re.findall(r"arith\.(sitofp|fptosi|extf|truncf)", text)
+        kind = re.search(r"atomic_rmw (\w+)[^\n]*-> (?:tensor<4x)?(\w+)", text)
+        print(f"  {case}: " + (" ".join(casts) or "no conversion") + f"; atomic_rmw {kind.group(1)} on {kind.group(2)}")
+
+    print("\n== atomics: element types (source IR)")
+    for op in ("add", "max", "min", "xor", "xchg"):
+        row = []
+        for name in ("fp32", "fp16", "bf16", "fp64", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "i1"):
+            try:
+                text = source_ir(atomic_element, {"OP": op}, {"P": "*" + name, "OP": "constexpr"}, target)
+                row.append(f"{name}: {re.search(r'atomic_rmw (\w+)', text).group(1)}")
+            except Exception:
+                row.append(f"{name}: rejected")
+        print(f"  tl.atomic_{op}: " + ", ".join(row))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
