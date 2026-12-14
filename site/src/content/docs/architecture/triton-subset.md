@@ -531,14 +531,17 @@ Supported stores:
   unsigned value or an int8 or int32 variable; a named constant's value is
   not known to the DSL and is not checked. Comparisons and `tl.maximum`
   accept any integer.
-- **A bf16 tensor beside an integer tensor is computed in fp32.** In
-  `+ - * / %` Triton 3.7.1 converts both operands to fp32 when one is bf16
-  and the other an integer tensor (a variable, or a value with a shape), so
-  `a = 3; h * a` is an fp32 product while `h * 3` is a bf16 one. An fp16
-  tensor beside an integer tensor is converted the same way in `/` and `%`.
-  Triton keeps fp16 in `+ - *`, extrema and comparisons with an integer
-  tensor; the DSL rejects those, and it rejects a comparison, extremum or
-  `tl.where` of a bf16 tensor with an integer tensor: convert explicitly.
+- **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
+  An integer tensor is a variable or a value with a shape; a literal or a
+  named constant is a Python number and keeps the literal rules, so
+  `a = 3; h * a` and `h * 3` differ. With bf16, both operands are converted
+  to fp32 in `+ - * / %`, comparisons, `tl.maximum`, `tl.minimum` and
+  `tl.where`. With fp16, the integer is converted to fp16 and the operation
+  is an fp16 one, except in `/` and `%`, where both are converted to fp32.
+  The conversion to fp16 needs an integer whose type the DSL has recorded
+  (a value loaded from int8, int32 or an unsigned region); beside fp16 a
+  variable assigned a literal or a `tl.arange` is rejected: convert it
+  explicitly.
 - **A variable assigned an integer literal is an int32 tensor**, as in
   Triton 3.7.1, where an assignment converts a Python number to a tensor. A
   use reads the variable: after `a = 1`, `a + i` is integer arithmetic,

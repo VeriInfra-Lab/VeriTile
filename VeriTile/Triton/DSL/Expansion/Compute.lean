@@ -238,25 +238,40 @@ def pythonIndexArith (env : Env) (op : TSyntax `term) (a : TSyntax `tritonExpr) 
   unless (indexA || indexB) && (floatA || floatB || division) do return none
   return some (← pythonDoubleOut (← `($op NumericDType.real Broadcast.nil $da $db)))
 
-partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
-    (a b : TSyntax `tritonExpr) : MacroM EOut := do
-  let a' ← expandExpr env a
-  let b' ← expandExpr env b
-  -- A bf16 tensor beside an integer tensor: Triton 3.7.1 converts both to
-  -- fp32. An fp16 tensor does the same in a true division. An integer
-  -- tensor is a variable or a value with a shape; a literal or a named
-  -- constant is a Python number and follows the literal rules.
+/-- A bf16 or fp16 tensor beside an integer tensor, as Triton 3.7.1 types
+it. With bf16 both operands are converted to fp32. With fp16 the integer is
+converted to fp16, except in a true division or remainder, where both are
+converted to fp32. An integer tensor is a variable or a value with a shape;
+a literal or a named constant is a Python number and follows the literal
+rules. Returns the rewritten operands, or `none` when the rule does not
+apply. -/
+def narrowBesideIntegerTensor (env : Env) (a b : TSyntax `tritonExpr) (a' b' : EOut)
+    (division : Bool) : MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
   let integerTensor (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
     [DInfo.int, .int8, .int32, .nat].contains e.dtype &&
       ((match e.shape with | .dims [] => Bool.false | _ => Bool.true) ||
         (match stx with
           | `(tritonExpr| $i:ident) => env.any (fun entry => entry.1 == i.getId.toString)
           | _ => Bool.false))
+  let narrow (e : EOut) : Bool := e.dtype == .bf16 || e.dtype == .fp16
+  let toFP32 (f : EOut) : Bool := f.dtype == .bf16 || division
+  if narrow a' && integerTensor b b' then
+    if toFP32 a' then
+      return some (← `(tritonExpr| ($a:tritonExpr).to(tl.float32)), ← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
+    return some (a, ← `(tritonExpr| ($b:tritonExpr).to(tl.float16)))
+  if narrow b' && integerTensor a a' then
+    if toFP32 b' then
+      return some (← `(tritonExpr| ($a:tritonExpr).to(tl.float32)), ← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
+    return some (← `(tritonExpr| ($a:tritonExpr).to(tl.float16)), b)
+  return none
+
+partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
+    (a b : TSyntax `tritonExpr) : MacroM EOut := do
+  let a' ← expandExpr env a
+  let b' ← expandExpr env b
   let trueDivision := match op with | `(Op.div) => Bool.true | _ => Bool.false
-  let widens (f : EOut) : Bool := f.dtype == .bf16 || (f.dtype == .fp16 && trueDivision)
-  if (widens a' && integerTensor b b') || (widens b' && integerTensor a a') then
-    return ← expandArith expandExpr env ctx op
-      (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
+  if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' trueDivision then
+    return ← expandArith expandExpr env ctx op a2 b2
   -- Triton 3.7.1 arithmetic on Bool (i1) tensors. Two Bool operands are
   -- added and subtracted in one bit, which is exclusive or. A Bool beside
   -- another type is converted to it: 1 for true, 0 for false.
@@ -896,6 +911,8 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' Bool.false then
+    return ← expandCmp expandExpr env ctx op a2 b2
   -- A comparison with a Bool operand compares the values 0 and 1.
   if a'.dtype == .bool || b'.dtype == .bool then
     let a ← if a'.dtype == .bool then `(tritonExpr| ($a).to(tl.int32)) else pure a
@@ -993,6 +1010,8 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' Bool.false then
+    return ← expandMinMax expandExpr env ctx cmp a2 b2
   -- On two Bool values the maximum is disjunction and the minimum is
   -- conjunction: Triton compares them as one-bit unsigned integers.
   if a'.dtype == .bool && b'.dtype == .bool then
