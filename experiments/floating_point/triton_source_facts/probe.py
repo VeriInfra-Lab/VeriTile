@@ -273,6 +273,24 @@ def root(A, O, CASE: tl.constexpr):
     tl.store(O, r)
 
 
+@triton.jit
+def range_index(A, O, N: tl.constexpr):
+    x = tl.load(A)
+    acc = x
+    for j in range(1, N):
+        acc = acc + x * (j * 0.1)
+    tl.store(O, acc)
+
+
+@triton.jit
+def static_range_index(A, O, N: tl.constexpr):
+    x = tl.load(A)
+    acc = x
+    for j in tl.static_range(1, N):
+        acc = acc + x * (j * 0.1)
+    tl.store(O, acc)
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -430,6 +448,17 @@ def main():
         ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": f"*{a}", "B": f"*{b}", "O": "*fp32"}),
                       target=target).asm["ptx"]
         print(f"{a} % {b}: " + " ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub|testp|selp")))
+
+    print("\n== loop index beside a Python float")
+    for name, fn in (("range", range_index), ("tl.static_range", static_range_index)):
+        ttir = compile(ASTSource(fn=fn, constexprs={"N": 3},
+                                 signature={"A": "*fp32", "O": "*fp32", "N": "constexpr"}),
+                       target=target).asm["ttir"]
+        ops = [re.sub(r" loc\(.*", "", line.strip()) for line in ttir.splitlines()
+               if re.search(r"scf\.for|sitofp|arith\.constant .* : f32|arith\.mulf", line)]
+        print(f"{name}:")
+        for op in ops:
+            print("  " + op)
 
     print("\n== square roots")
     for dtype in ("fp32", "bf16", "fp16"):

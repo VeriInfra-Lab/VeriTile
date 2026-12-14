@@ -380,6 +380,19 @@ i32 % bf16: cvt.rn.f32.s32 cvt.f32.bf16 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.r
 % -> int32
 i32 % i32: cvt.rn.f32.s32
 
+== loop index beside a Python float
+range:
+  %cst = arith.constant 1.000000e-01 : f32
+  %acc = scf.for %j = %c1_i32 to %c3_i32 step %c1_i32 iter_args(%acc_0 = %x) -> (f32)  : i32 {
+  %acc_1 = arith.sitofp %j : i32 to f32
+  %acc_2 = arith.mulf %acc_1, %cst : f32
+  %acc_3 = arith.mulf %x, %acc_2 : f32
+tl.static_range:
+  %cst = arith.constant 2.000000e-01 : f32
+  %cst_0 = arith.constant 1.000000e-01 : f32
+  %acc = arith.mulf %x, %cst_0 : f32
+  %acc_2 = arith.mulf %x, %cst : f32
+
 == square roots
 tl.sqrt(fp32): sqrt.approx.ftz.f32
 tl.sqrt_rn(fp32): sqrt.rn.f32
