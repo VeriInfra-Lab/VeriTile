@@ -223,16 +223,37 @@ partial def expandFma (expandExpr : ExprExpander) (env : Env)
   -- that type (`fma.rn.bf16`), which is the storage-typed FMA node.
   if (a'.dtype == .bf16 || a'.dtype == .fp16) && b'.dtype == a'.dtype && c'.dtype == a'.dtype then
     for value in [a', b', c'] do
-      if value.computeTerm.isSome then
-        Macro.throwError "tl.fma: materialize a compute-only narrow operand before fused arithmetic"
+      if let some ct := value.computeTerm then
+        match ct with
+        | `(ComputeExpr.fmaTyped $_ $_ $_ $_ $_ $_) =>
+            Macro.throwError "tl.fma: materialize a nested FMA before using it as an operand"
+        | _ => pure ()
+    let operand (e : EOut) : MacroM (TSyntax `term) :=
+      match e.computeTerm with
+      | some ct => pure ct
+      | none => `(ComputeExpr.alg $e.term)
     let dtype ← a'.dtype.floatProof
     let np ← a'.dtype.numericProof
     let (bcAB, abShape) ← broadcastTerm a'.shape b'.shape "tl.fma multiplicands"
     let (bcC, outShape) ← broadcastTerm abShape c'.shape "tl.fma addend"
     let alg ← `(Op.add $np $bcC (Op.mul $np $bcAB $a'.term $b'.term) $c'.term)
-    let compute ← `(ComputeExpr.fmaTyped $dtype $bcAB $bcC
-      (ComputeExpr.alg $a'.term) (ComputeExpr.alg $b'.term) (ComputeExpr.alg $c'.term))
+    let av ← operand a'
+    let bv ← operand b'
+    let cv ← operand c'
+    let compute ← `(ComputeExpr.fmaTyped $dtype $bcAB $bcC $av $bv $cv)
     return ⟨alg, a'.dtype, outShape, some compute, none⟩
+  -- Operands of different types: Triton converts them to a common type
+  -- first. Any fp32 operand makes it fp32; bf16 beside fp16 makes it fp16.
+  let narrow (d : DInfo) : Bool := d == .bf16 || d == .fp16
+  let fp32Operand (e : EOut) : Bool := e.dtype == .real && e.computeDType? == some .fp32
+  let operands := [a', b', c']
+  if operands.any (fun e => narrow e.dtype) && operands.all (fun e => narrow e.dtype || fp32Operand e) then
+    let target ← if operands.any fp32Operand then `(tritonDType| tl.float32) else `(tritonDType| tl.float16)
+    let targetInfo : DInfo := if operands.any fp32Operand then .fp32 else .fp16
+    let convert (stx : TSyntax `tritonExpr) (e : EOut) : MacroM (TSyntax `tritonExpr) :=
+      if fp32Operand e || e.dtype == targetInfo then pure stx
+      else `(tritonExpr| tl.cast($stx:tritonExpr, $target:tritonDType))
+    return ← expandFma expandExpr env (← convert a a') (← convert b b') (← convert c c')
   let values := [a', b', c']
   for value in values do
     ensureDType .real value.dtype "tl.fma: operands must have explicit fp32/fp64 floating interpretation"

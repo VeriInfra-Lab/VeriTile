@@ -11,6 +11,11 @@ compile, and which math function names exist under `tl`, `tl.math` and
 import pathlib
 import re
 
+import os
+
+# The front end, and with it tl.static_print, runs only on a cache miss.
+os.environ["TRITON_ALWAYS_COMPILE"] = "1"
+
 import triton
 import triton.language as tl
 from triton.backends.compiler import GPUTarget
@@ -168,6 +173,33 @@ def dot(A, B, O, MODE: tl.constexpr):
     tl.store(O + rows[:, None] * 16 + rows[None, :], acc)
 
 
+@triton.jit
+def fused(A, B, C, O):
+    r = tl.fma(tl.load(A), tl.load(B), tl.load(C))
+    tl.static_print("tl.fma ->", r.dtype)
+    tl.store(O, r.to(tl.float32))
+
+
+@triton.jit
+def clamp(A, B, O, CASE: tl.constexpr):
+    x = tl.load(A)
+    y = tl.load(B)
+    if CASE == "tl.clamp(x, y, y)":
+        r = tl.clamp(x, y, y)
+    elif CASE == "tl.minimum(tl.maximum(x, y), y)":
+        r = tl.minimum(tl.maximum(x, y), y)
+    elif CASE == "tl.clamp(x, 0.0, 1.0)":
+        r = tl.clamp(x, 0.0, 1.0)
+    else:
+        r = tl.minimum(tl.maximum(x, 0.0), 1.0)
+    tl.static_print(CASE, "->", r.dtype)
+    tl.store(O, r.to(tl.float32))
+
+
+def float_instructions(ptx):
+    return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
+
+
 FUSION_CASES = ("a * b + c", "c - a * b", "t = a * b; t + c", "a * b + c * c", "(a + b) * c", "a / b + c",
                 "tl.div_rn(a, b)", "tl.sum(a * b)")
 
@@ -274,6 +306,30 @@ def main():
         kept = [re.sub(r"%\w+", "%r", re.sub(r" loc\(.*", "", line.strip()))
                 for line in ttir.splitlines() if "tt.dot" in line or "arith.addf" in line]
         print(f"{mode}: " + " | ".join(kept))
+
+    print("\n== tl.fma: result type printed by the compiler, then PTX")
+    for a, b, c in (("bf16",) * 3, ("fp16",) * 3, ("fp32",) * 3, ("bf16", "fp16", "bf16"), ("bf16", "bf16", "fp32"),
+                    ("fp8e5",) * 3):
+        try:
+            ptx = compile(
+                ASTSource(fn=fused, constexprs={}, signature={"A": f"*{a}", "B": f"*{b}", "C": f"*{c}", "O": "*fp32"}),
+                target=target).asm["ptx"]
+            print(f"tl.fma({a}, {b}, {c}): " + " ".join(float_instructions(ptx)))
+        except Exception as error:
+            print(f"tl.fma({a}, {b}, {c}): fails ({str(error).strip().splitlines()[-1][:60]})")
+
+    print("\n== tl.clamp beside the maximum-then-minimum spelling")
+    for dtype in ("fp32", "fp16", "bf16", "i32"):
+        for case in ("tl.clamp(x, y, y)", "tl.minimum(tl.maximum(x, y), y)", "tl.clamp(x, 0.0, 1.0)",
+                     "tl.minimum(tl.maximum(x, 0.0), 1.0)"):
+            try:
+                ptx = compile(
+                    ASTSource(fn=clamp, constexprs={"CASE": case},
+                              signature={"A": f"*{dtype}", "B": f"*{dtype}", "O": "*fp32", "CASE": "constexpr"}),
+                    target=target).asm["ptx"]
+                print(f"{dtype} {case}: " + " ".join(float_instructions(ptx)))
+            except Exception as error:
+                print(f"{dtype} {case}: fails ({str(error).strip().splitlines()[-1][:60]})")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

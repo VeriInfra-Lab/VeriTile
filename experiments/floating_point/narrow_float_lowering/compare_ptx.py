@@ -14,6 +14,11 @@ The script exits 1 if any native/widened pair differs.
 import pathlib
 import re
 
+import os
+
+# The front end, and with it tl.static_print, runs only on a cache miss.
+os.environ["TRITON_ALWAYS_COMPILE"] = "1"
+
 import triton
 import triton.language as tl
 from triton.backends.compiler import GPUTarget
