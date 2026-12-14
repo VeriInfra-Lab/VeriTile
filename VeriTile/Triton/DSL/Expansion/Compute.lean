@@ -1241,6 +1241,12 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let original ← expandExpr env e
+  -- Triton 3.7.1: `axis` has no default in `tl.argmax` and `tl.argmin`.
+  let hasAxis := kwargs.any fun kw => match kw with
+    | `(tritonReduceKwarg| $_:num) | `(tritonReduceKwarg| axis = $_:num) => Bool.true
+    | _ => Bool.false
+  unless hasAxis do
+    Macro.throwError (ctx ++ ": `axis` is a required argument; Triton rejects a call without it")
   if ctx != "tl.argmax" then
     let eTerm ← widenedMathTerm ctx original
     -- The index result carries no precision, so an operand computed in fp32
@@ -1277,16 +1283,10 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
   let term ← match e'.dtype with
     | .nat => do
-        if axisKwargs.isEmpty && dims.length != 1 then
-          Macro.throwError "tl.argmax: unsigned integer tiles of rank > 1 require an explicit axis"
         `(Op.argMaxInt (⟨$axisLit, by simp⟩) (Op.castNatToInt $e'.term))
     | .bool => do
-        if axisKwargs.isEmpty && dims.length != 1 then
-          Macro.throwError "tl.argmax: boolean tiles of rank > 1 require an explicit axis"
         `(Op.argMaxInt (⟨$axisLit, by simp⟩) (Op.boolToInt $e'.term))
     | .int | .int8 | .int32 => do
-        if axisKwargs.isEmpty && dims.length != 1 then
-          Macro.throwError "tl.argmax: signed integer tiles of rank > 1 require an explicit axis"
         `(Op.argMaxInt (⟨$axisLit, by simp⟩) $e'.term)
     | .real => match e'.computeDType? with
       | some .fp32 => `(Op.argMaxTyped FloatDType.real (⟨$axisLit, by simp⟩) $e'.term (some IndexComputePrecision.fp32))
