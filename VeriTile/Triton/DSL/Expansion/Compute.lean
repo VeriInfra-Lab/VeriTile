@@ -242,6 +242,21 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- A bf16 tensor beside an integer tensor: Triton 3.7.1 converts both to
+  -- fp32. An fp16 tensor does the same in a true division. An integer
+  -- tensor is a variable or a value with a shape; a literal or a named
+  -- constant is a Python number and follows the literal rules.
+  let integerTensor (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
+    [DInfo.int, .int8, .int32, .nat].contains e.dtype &&
+      ((match e.shape with | .dims [] => Bool.false | _ => Bool.true) ||
+        (match stx with
+          | `(tritonExpr| $i:ident) => env.any (fun entry => entry.1 == i.getId.toString)
+          | _ => Bool.false))
+  let trueDivision := match op with | `(Op.div) => Bool.true | _ => Bool.false
+  let widens (f : EOut) : Bool := f.dtype == .bf16 || (f.dtype == .fp16 && trueDivision)
+  if (widens a' && integerTensor b b') || (widens b' && integerTensor a a') then
+    return ← expandArith expandExpr env ctx op
+      (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   -- Triton 3.7.1 arithmetic on Bool (i1) tensors. Two Bool operands are
   -- added and subtracted in one bit, which is exclusive or. A Bool beside
   -- another type is converted to it: 1 for true, 0 for false.
