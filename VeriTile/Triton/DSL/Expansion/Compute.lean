@@ -128,7 +128,9 @@ partial def literalInIntegerContext (other : DInfo) (literalSyntax : TSyntax `tr
       return ⟨← `(Op.constInt $n),.int,SInfo.scalar,none,none⟩
     return ⟨← `(Op.constNat $n),.nat,SInfo.scalar,none,none⟩
   | `(tritonExpr| -$n:num) =>
-    unless signed do return fallback
+    -- Beside a value on the natural carrier (an int32 or int64 known to be
+    -- nonnegative) a negative Python integer is a signed integer, and the
+    -- operation is signed integer arithmetic, as in Triton.
     unless n.getNat ≤ 2^63 do Macro.throwErrorAt literalSyntax "integer arithmetic literal exceeds signed-64 range"
     return ⟨← `(Op.constInt (-($n : Int))),.int,SInfo.scalar,none,none⟩
   | _ => return fallback
