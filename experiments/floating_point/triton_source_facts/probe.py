@@ -372,6 +372,68 @@ def narrow_literal_positions(A, O, CASE: tl.constexpr):
     tl.store(O + offsets, y)
 
 
+@triton.jit
+def big_integer_operand(A, O):
+    tl.store(O, tl.load(A) * (9007199254740993 * 1.0))
+
+
+@triton.jit
+def constexpr_beside_bf16(A, O, C: tl.constexpr, CASE: tl.constexpr):
+    y = tl.load(A)
+    if CASE == "y * C":
+        r = y * C
+    elif CASE == "C + y":
+        r = C + y
+    elif CASE == "y / C":
+        r = y / C
+    elif CASE == "tl.where(y > C, y, C)":
+        r = tl.where(y > C, y, C)
+    elif CASE == "tl.maximum(y, C)":
+        r = tl.maximum(y, C)
+    else:
+        r = y + tl.cast(C, tl.bfloat16)
+    tl.static_print(CASE, r.dtype)
+    tl.store(O, r)
+
+
+@triton.jit
+def fp8_constant(A, O, CASE: tl.constexpr):
+    offsets = tl.arange(0, 2)
+    if CASE == "tl.full([2], 1.5, dtype=tl.float8e5)":
+        v = tl.full([2], 1.5, dtype=tl.float8e5)
+    elif CASE == "tl.full([2], 1.3, dtype=tl.float8e5)":
+        v = tl.full([2], 1.3, dtype=tl.float8e5)
+    elif CASE == "tl.full([2], 1.125, dtype=tl.float8e5)":
+        v = tl.full([2], 1.125, dtype=tl.float8e5)
+    elif CASE == "tl.full([2], 464.0, dtype=tl.float8e5)":
+        v = tl.full([2], 464.0, dtype=tl.float8e5)
+    elif CASE == "tl.full([2], 57344.0, dtype=tl.float8e5)":
+        v = tl.full([2], 57344.0, dtype=tl.float8e5)
+    elif CASE == "tl.full([2], 0.0, dtype=tl.float8e5)":
+        v = tl.full([2], 0.0, dtype=tl.float8e5)
+    elif CASE == "tl.load(..., other=1.5)":
+        v = tl.load(A + offsets, mask=offsets < 1, other=1.5)
+    elif CASE == "tl.cast(1.5, tl.float8e5)":
+        v = tl.cast(1.5, tl.float8e5)
+    else:
+        v = 1.5
+    tl.store(O + offsets, v)
+
+
+def source_ir(fn, constexprs, signature, target):
+    """The IR Triton builds from the source, before any backend pass."""
+    from triton.compiler.compiler import make_backend
+    from triton._C.libtriton import ir
+    src = ASTSource(fn=fn, constexprs=constexprs, signature=signature)
+    backend = make_backend(target)
+    options = backend.parse_options({})
+    context = ir.context()
+    ir.load_dialects(context)
+    backend.load_dialects(context)
+    return str(src.make_ir(target, options, backend.get_codegen_implementation(options),
+                           backend.get_module_map(), context))
+
+
 def float_instructions(ptx):
     return [line.split()[0] for line in ptx.splitlines() if re.match(r"\s+(fma|max|min|cvt)\.", line)]
 
@@ -603,6 +665,48 @@ def main():
         ops = [re.sub(r" loc\(.*", "", line.strip()).split("= ")[1] for line in ttir.splitlines()
                if re.search(r"arith\.constant.*(f32|bf16)|tt\.fp_to_fp|arith\.truncf", line)]
         print(f"{case}: " + "; ".join(ops))
+
+    ttir = compile(ASTSource(fn=big_integer_operand, constexprs={}, signature={"A": "*fp64", "O": "*fp64"}),
+                   target=target).asm["ttir"]
+    print("fp64 x * (9007199254740993 * 1.0): " +
+          "; ".join(re.sub(r" loc\(.*", "", line.strip()).split("= ")[1]
+                    for line in ttir.splitlines() if "arith.constant" in line) + "  (2^53)")
+
+    print("\n== constants beside a narrow tensor")
+    print("C is a constexpr float 0.3, y is bf16")
+    for case in ("y * C", "C + y", "y / C", "tl.where(y > C, y, C)", "tl.maximum(y, C)", "y + tl.cast(C, tl.bfloat16)"):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            ttir = compile(ASTSource(fn=constexpr_beside_bf16, constexprs={"C": 0.3, "CASE": case},
+                                     signature={"A": "*bf16", "O": "*bf16", "C": "constexpr", "CASE": "constexpr"}),
+                           target=target).asm["ttir"]
+        ops = [re.sub(r" loc\(.*", "", line.strip()).split("= ")[1] for line in ttir.splitlines()
+               if re.search(r"arith\.constant|arith\.(divf|cmpf|truncf|maxnumf)", line)]
+        print(f"{buffer.getvalue().strip()}: " + "; ".join(ops))
+
+    print("\n== fp8 constants")
+    for case in ("tl.full([2], 1.5, dtype=tl.float8e5)", "tl.full([2], 1.3, dtype=tl.float8e5)",
+                 "tl.full([2], 1.125, dtype=tl.float8e5)", "tl.full([2], 464.0, dtype=tl.float8e5)",
+                 "tl.full([2], 57344.0, dtype=tl.float8e5)", "tl.full([2], 0.0, dtype=tl.float8e5)",
+                 "tl.load(..., other=1.5)", "tl.cast(1.5, tl.float8e5)", "tl.store(p, 1.5)"):
+        constexprs = {"CASE": case}
+        signature = {"A": "*fp8e5", "O": "*fp8e5", "CASE": "constexpr"}
+        ops = [re.sub(r" loc\(.*", "", line.strip()).split("= ")[1]
+               for line in source_ir(fp8_constant, constexprs, signature, target).splitlines()
+               if re.search(r"arith\.constant .*(f32|f8E5M2)|arith\.truncf|tt\.fp_to_fp", line)]
+        saved = os.dup(2)
+        sink = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(sink, 2)
+        try:
+            compile(ASTSource(fn=fp8_constant, constexprs=constexprs, signature=signature), target=target)
+            outcome = "compiles"
+        except Exception:
+            outcome = "does not compile"
+        finally:
+            os.dup2(saved, 2)
+            os.close(sink)
+            os.close(saved)
+        print(f"{case}: {outcome}; source IR: " + "; ".join(ops))
 
     print("\n== square roots")
     for dtype in ("fp32", "bf16", "fp16"):

@@ -126,3 +126,18 @@ fill value of `tl.full` with a narrow dtype goes through fp32 as well.
 
 A bf16 tensor compared with a Python float or an fp32 tensor is widened and
 compared in fp32 (`cmpf ... : f32`); the Python float is an fp32 constant.
+
+## Constants beside a narrow tensor
+
+A constexpr float behaves as a literal: beside a bf16 tensor in `*`, `+` and
+`tl.where` it is a bf16 constant; in `/`, a comparison and `tl.maximum` it is
+an fp32 constant and the tensor is widened.
+
+## fp8 constants
+
+`tl.full` with an fp8 fill value builds an fp32 constant and a scalar `truncf`
+to fp8. The NVIDIA backend compiles it only when the fp32 value is an fp8
+value (three significant bits up to 57344 for `float8e5`); a zero fill value
+is a null constant. `other=`, `tl.cast` and a stored Python float
+build an fp32 constant and convert it with `fp_to_fp`, round to nearest even.
+The source IR is read before the backend passes.

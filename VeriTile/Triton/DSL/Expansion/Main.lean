@@ -693,6 +693,12 @@ partial def expandStaticPtrExpr (env : Env) (stx : TSyntax `tritonExpr) :
       match ← expandStaticPtrExpr env a with
       | some p =>
           let b0 := (← expandExpr env b).forgetStorageWidth
+          -- A floating addend is no pointer offset: `$(c) + x` is arithmetic
+          -- on a Lean value, not an address.
+          -- An integer literal offset (`base + 0`) expands as a real constant.
+          let literal := match b0.term with | `(Op.const $_) => Bool.true | _ => Bool.false
+          if !literal && [DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].contains b0.dtype then
+            return none
           -- A static region offset is accumulated before the natural-address
           -- conversion. Converting each signed addend separately would turn
           -- `cols + base + i` into `base + i.toNat`, which is wrong for i < 0.
@@ -749,6 +755,8 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  let a' ← antiquoteBesideNarrow b' a a'
+  let b' ← antiquoteBesideNarrow a' b b'
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
   let (a', b') := if a'.dtype == b'.dtype then (a', b')
@@ -1155,36 +1163,6 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   -- Python evaluates arithmetic on literals before Triton sees it.
   if let some literal ← foldedPythonFloat? stx then
     return ← expandExpr env literal
-  match stx with
-  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
-      match ← foldedPythonFloat? a, ← foldedPythonFloat? b with
-      | none, none => pure ()
-      | a', b' =>
-          let a := a'.getD a
-          let b := b'.getD b
-          return ← expandExpr env (← `(tritonExpr| $a:tritonExpr + $b:tritonExpr))
-  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
-      match ← foldedPythonFloat? a, ← foldedPythonFloat? b with
-      | none, none => pure ()
-      | a', b' =>
-          let a := a'.getD a
-          let b := b'.getD b
-          return ← expandExpr env (← `(tritonExpr| $a:tritonExpr - $b:tritonExpr))
-  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) =>
-      match ← foldedPythonFloat? a, ← foldedPythonFloat? b with
-      | none, none => pure ()
-      | a', b' =>
-          let a := a'.getD a
-          let b := b'.getD b
-          return ← expandExpr env (← `(tritonExpr| $a:tritonExpr * $b:tritonExpr))
-  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) =>
-      match ← foldedPythonFloat? a, ← foldedPythonFloat? b with
-      | none, none => pure ()
-      | a', b' =>
-          let a := a'.getD a
-          let b := b'.getD b
-          return ← expandExpr env (← `(tritonExpr| $a:tritonExpr / $b:tritonExpr))
-  | _ => pure ()
   if let `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, $dtype:tritonDType)) := stx then
     let value' ← expandExpr env value
     let dst ← expandDType dtype
@@ -1344,7 +1322,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           | _, .real =>
               explicitFloatCast .real e'
           | _, _ =>
-              explicitFloatCast dst e' (unsigned32 := unsigned32Variable env e)
+              -- `tl.cast($(c), tl.bfloat16)`: the Lean value is a Python number.
+              explicitFloatCast dst (← antiquoteCastOperand dst e e')
+                (unsigned32 := unsigned32Variable env e)
   | none =>
   match stx with
   | `(tritonExpr| $n:num) =>
@@ -1892,7 +1872,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | .real =>
           explicitFloatCast .real e'
       | _ =>
-          explicitFloatCast dst e' (unsigned32 := unsigned32Variable env e)
+          explicitFloatCast dst (← antiquoteCastOperand dst e e')
+            (unsigned32 := unsigned32Variable env e)
   | `(tritonExpr| tl.extra.cuda.libdevice.llrint($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let realTerm ← realMathTerm "tl.extra.cuda.libdevice.llrint" e'
@@ -2401,6 +2382,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       unless name.getId.getString! == "dtype" do
         Macro.throwError
           ("tl.full: unknown kwarg `" ++ name.getId.toString ++ "`. Only `dtype=` is recognized.")
+      rejectInexactFP8Fill (← expandDType dt) ((← foldedPythonFloat? v).getD v)
       -- The fill value is a Python float, rounded to fp32 before a narrow type.
       let v ← narrowLiteralSyntax (← expandDType dt) ((← foldedPythonFloat? v).getD v)
       expandComputeFull expandExpr env dims.getElems v dt
