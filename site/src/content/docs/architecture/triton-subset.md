@@ -489,6 +489,10 @@ Supported stores:
   fp32, and likewise `tl.program_id(0) * 0.1`. The DSL records a variable
   assigned from one of these (or copied from such a variable) and expands its
   arithmetic with a Python float that way.
+- **A numeric scalar as an `if` condition is compared with zero.** Triton
+  3.7.1 emits `cmpi ne` against 0 for an integer and `cmpf une` against 0.0
+  for a float; the DSL expands `if x` as `if x != 0`. A tensor with more than
+  one element is rejected by both.
 - **A variable assigned under a runtime `if` has one type on both paths.**
   Triton 3.7.1 rejects a variable whose dtype or shape differs between the
   two branches, or between a branch and the value from before the `if`. The

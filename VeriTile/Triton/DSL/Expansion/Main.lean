@@ -905,6 +905,19 @@ partial def expandIteFromCond (env : Env) (c' : EOut)
 
 partial def expandBoolCondition (env : Env) (cond : TSyntax `tritonExpr) :
     MacroM EOut := do
+  -- A numeric scalar used as a condition is compared with zero: Triton 3.7.1
+  -- emits `cmpi ne` against 0 for an integer and `cmpf une` against 0.0 for a
+  -- float.
+  let truthValue (cond : TSyntax `tritonExpr) : MacroM EOut := do
+    let value ← expandExpr env cond
+    let scalar := match value.shape with
+      | .dims [] => Bool.true
+      | _ => Bool.false
+    if !scalar then return value
+    match value.dtype with
+    | .nat | .int | .int32 | .int8 => expandExpr env (← `(tritonExpr| ($cond) != 0))
+    | .real | .fp32 | .fp16 | .bf16 => expandExpr env (← `(tritonExpr| ($cond) != 0.0))
+    | _ => return value
   match cond with
   | `(tritonExpr| $a:ident == $b:str) =>
       if env.any (fun entry => entry.1 == a.getId.toString) then
@@ -922,7 +935,7 @@ partial def expandBoolCondition (env : Env) (cond : TSyntax `tritonExpr) :
         pure ⟨← `(Op.constBool ($lhs != $rhs)), .bool, SInfo.scalar, none, none⟩
   | `(tritonExpr| $b:ident) =>
       if env.any (fun entry => entry.1 == b.getId.toString) then
-        expandExpr env cond
+        truthValue cond
       else
         let boolTerm : TSyntax `term := ⟨b.raw⟩
         pure ⟨← `(Op.constBool $boolTerm), .bool, SInfo.scalar, none, none⟩
@@ -933,7 +946,7 @@ partial def expandBoolCondition (env : Env) (cond : TSyntax `tritonExpr) :
         let boolTerm : TSyntax `term := ⟨b.raw⟩
         pure ⟨← `(Op.boolNot (Op.constBool $boolTerm)), .bool, SInfo.scalar, none, none⟩
   | _ =>
-      expandExpr env cond
+      truthValue cond
 
 partial def mergeBranchEnv (base thenEnv elseEnv : Env) : Env :=
   let baseNames := base.map (fun entry => entry.1)

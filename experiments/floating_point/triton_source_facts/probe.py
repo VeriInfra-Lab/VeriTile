@@ -673,6 +673,21 @@ def loop_carried(O, H, X, n, CASE: tl.constexpr):
 
 
 @triton.jit
+def scalar_condition(O, X, n, CASE: tl.constexpr):
+    if CASE == "float":
+        x = tl.load(X)
+        if x:
+            tl.store(O, 1.0)
+    elif CASE == "integer":
+        if n:
+            tl.store(O, 1.0)
+    else:
+        v = tl.load(X + tl.arange(0, 4))
+        if v:
+            tl.store(O, 1.0)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1150,6 +1165,17 @@ def main():
         except Exception as error:
             last = [line for line in str(error).strip().splitlines() if line.strip()][-1]
             print(f"  {case}: rejected: {last.strip()[:130]}")
+
+    print("\n== a numeric scalar as an if condition (source IR)")
+    for case in ("float", "integer", "tensor"):
+        try:
+            text = source_ir(scalar_condition, {"CASE": case},
+                             {"O": "*fp32", "X": "*fp32", "n": "i32", "CASE": "constexpr"}, target)
+            found = re.findall(r"arith\.cmp[if] \w+", text)
+            print(f"  {case}: " + " | ".join(dict.fromkeys(found)))
+        except Exception as error:
+            last = [line for line in str(error).strip().splitlines() if line.strip()][-1]
+            print(f"  {case}: rejected: {last.strip()[:120]}")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

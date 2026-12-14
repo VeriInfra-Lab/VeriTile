@@ -691,6 +691,11 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   static_range changes type: accepted
   same type: accepted
 
+== a numeric scalar as an if condition (source IR)
+  float: arith.cmpf une
+  integer: arith.cmpi ne
+  tensor: rejected: Boolean value of Tensor with more than one value is ambiguous
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

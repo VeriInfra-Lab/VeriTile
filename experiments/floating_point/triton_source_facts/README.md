@@ -66,6 +66,9 @@ conformance claim.
   leave its body with the same dtype and shape; a variable first assigned in
   the body is not defined after the loop. `tl.static_range` is unrolled and
   accepts a type change. Section "a variable carried through a loop".
+- **Scalar conditions.** `if x` with a numeric scalar compares it with zero
+  (`cmpi ne` or `cmpf une`); a tensor with more than one element is rejected.
+  Section "a numeric scalar as an if condition".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give
