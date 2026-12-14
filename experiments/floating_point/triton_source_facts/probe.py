@@ -1267,6 +1267,58 @@ def float_literal_variable(X, H, I, CASE: tl.constexpr):
 
 
 @triton.jit
+def integer_literal_variable(X, H, U, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    x = tl.load(X + o)
+    h = tl.load(H + o)
+    u = tl.load(U + o)
+    if CASE == "a = 1; u + a":
+        a = 1
+        q = u + a
+    elif CASE == "u + 1":
+        q = u + 1
+    elif CASE == "a = 300; u + a":
+        a = 300
+        q = u + a
+    elif CASE == "a = 3; h * a":
+        a = 3
+        q = h * a
+    elif CASE == "h * 3":
+        q = h * 3
+    elif CASE == "a = 3; a * 2.5":
+        a = 3
+        q = a * 2.5
+    elif CASE == "a = 3; a / 7":
+        a = 3
+        q = a / 7
+    elif CASE == "a = 3; x * a":
+        a = 3
+        q = x * a
+    elif CASE == "a = 4; tl.arange(0, a)":
+        a = 4
+        q = tl.arange(0, a)
+
+
+@triton.jit
+def narrow_beside_integer(F, V, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    f = tl.load(F + o)
+    v = tl.load(V + o)
+    if CASE == "f + v":
+        q = f + v
+    elif CASE == "f * v":
+        q = f * v
+    elif CASE == "f / v":
+        q = f / v
+    elif CASE == "f % v":
+        q = f % v
+    elif CASE == "f < v":
+        q = f < v
+    elif CASE == "tl.maximum(f, v)":
+        q = tl.maximum(f, v)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1973,6 +2025,39 @@ def main():
         qs = [line.split("=", 1)[1].strip() for line in lines
               if re.match(r"%[qr](_\d+)? = arith\.(mulf|addf|sitofp|extf|select)", line)]
         print(f"  {case}: r is {rs[0] if rs else '-'}; then " + " | ".join(qs[:4]))
+
+    print("\n== a variable assigned an integer literal (source IR)")
+    for case in ("a = 1; u + a", "u + 1", "a = 300; u + a", "a = 3; h * a", "h * 3", "a = 3; a * 2.5",
+                 "a = 3; a / 7", "a = 3; x * a", "a = 4; tl.arange(0, a)"):
+        try:
+            text = source_ir(integer_literal_variable, {"CASE": case},
+                             {"X": "*fp32", "H": "*bf16", "U": "*u8", "CASE": "constexpr"}, target)
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:90]}")
+            continue
+        lines = [re.sub(r" loc\(.*", "", line).strip() for line in text.splitlines()]
+        avar = [line.split("=", 1)[1].strip() for line in lines if re.match(r"%a(_\d+)? = arith\.constant", line)]
+        ops = [line.split("=", 1)[1].strip().replace("tensor<", "").replace(">", "") for line in lines
+               if re.match(r"%q(_\d+)? = arith\.(mulf|addf|divf|sitofp|extf|extui|addi)", line)]
+        print(f"  {case}: a is {avar[0] if avar else '-'}; then " + " | ".join(ops[:4]))
+
+    print("\n== a bf16 or fp16 tensor beside an integer tensor (source IR)")
+    for case in ("f + v", "f * v", "f / v", "f % v", "f < v", "tl.maximum(f, v)"):
+        row = []
+        for float_name in ("bf16", "fp16"):
+            for int_name in ("i32", "u8"):
+                try:
+                    text = source_ir(narrow_beside_integer, {"CASE": case},
+                                     {"F": "*" + float_name, "V": "*" + int_name, "CASE": "constexpr"}, target)
+                except Exception:
+                    row.append(f"{float_name} beside {int_name}: rejected")
+                    continue
+                lines = [re.sub(r" loc\(.*", "", line).strip() for line in text.splitlines()
+                         if re.match(r"\s*%q(_\d+)? = ", line)]
+                kind = "bf16" if "xbf16" in lines[-1] else "f16" if "xf16" in lines[-1] else "f32"
+                row.append(f"{float_name} beside {int_name}: computed in {kind}")
+        print(f"  {case}: " + "; ".join(row))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

@@ -390,6 +390,27 @@ def markFloatLiteral (env : Env) : Env :=
   | entry :: rest => (floatLiteralKey entry.1, .real, .dims [], none) :: entry :: rest
   | [] => env
 
+/-- The record for a variable assigned an integer literal in the source. In
+Triton 3.7.1 the assignment makes an int32 tensor, so a use reads the
+register and is typed as an int32 tensor is. The record still says the value
+came from a literal, which is what the checks at an `if` or a loop need. -/
+def markIntegerLiteralTensor (value : Int) (env : Env) : Env :=
+  match markPythonInteger value env with
+  | fact :: rest => (suspendedPythonIntegerKey ((fact.1.splitOn "python integer: ").getLastD ""), fact.2) :: rest
+  | [] => env
+
+/-- The source position given to the literal that an unrolled
+`tl.static_range` loop assigns to its index. -/
+def pythonIndexLiteralInfo : SourceInfo := .synthetic ⟨0⟩ ⟨0⟩ Bool.true
+
+partial def isPythonIndexLiteral (raw : Syntax) : Bool :=
+  match raw with
+  | .atom info _ => (match info with
+      | .synthetic pos endPos canonical => pos.byteIdx == 0 && endPos.byteIdx == 0 && canonical
+      | _ => Bool.false)
+  | .node _ _ args => args.any isPythonIndexLiteral
+  | _ => Bool.false
+
 /-- The key of the entry placed at the head of the environment for the
 assignment of an integer literal whose register is a floating one: the next
 statement that assigns the variable is a `tl.static_range` loop whose first

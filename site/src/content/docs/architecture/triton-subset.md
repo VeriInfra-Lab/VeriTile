@@ -531,17 +531,24 @@ Supported stores:
   unsigned value or an int8 or int32 variable; a named constant's value is
   not known to the DSL and is not checked. Comparisons and `tl.maximum`
   accept any integer.
-- **A variable assigned an integer literal is a Python integer**, as in
-  Triton: in straight-line code each use is the literal itself, so `a = 1`
-  followed by `a + i` is integer arithmetic and `u8 + a` is uint8. Where a
-  runtime `if` or a `range` loop carries the variable, Triton 3.7.1 makes it
-  int32 and rejects a float assigned on the other path or in the body
-  (`acc = 0` then `acc += x` in a `range` loop); the DSL rejects the same
-  programs. Two differences remain. After such an `if` or loop the DSL holds
-  the variable in an exact real register, not an int32 one: its value is the
-  same integer, but it is not rounded to fp32 before a later float
-  operation. And the DSL rejects `a = 1` followed by a branch that assigns
-  an int32 tensor, which Triton accepts.
+- **A variable assigned an integer literal is an int32 tensor**, as in
+  Triton 3.7.1, where an assignment converts a Python number to a tensor. A
+  use reads the variable: after `a = 1`, `a + i` is integer arithmetic,
+  `u8 + a` widens the uint8 value and adds as signed integers, `a * 2.5` and
+  `a / 7` convert `a` to fp32 and compute there, and `a = 300; u8 + a` is
+  accepted. An earlier version of the DSL read each use as the literal
+  itself, which gave `u8 + a` the type uint8 and folded `a * 2.5` as Python
+  arithmetic; both were wrong. A use where Triton needs a Python constant
+  (`tl.arange(0, a)`, a shape entry) is rejected. Where a runtime `if` or a
+  `range` loop carries the variable, Triton rejects a float assigned on the
+  other path or in the body (`acc = 0` then `acc += x` in a `range` loop);
+  the DSL rejects the same programs. Two differences remain. A bf16 or fp16
+  tensor beside an integer tensor is rejected by the DSL; Triton converts
+  both to fp32 for bf16, and for fp16 keeps fp16 in `+ - *`, extrema and
+  comparisons and uses fp32 in `/` and `%`. And the DSL rejects `a = pid`
+  followed by a branch that assigns a literal where the types differ.
+  The index of a `tl.static_range` loop is different: it is a Python
+  integer, and each use is the literal.
 - **`tl.full` with an integer type keeps the low bits of its fill value.**
   As in Triton 3.7.1, `tl.full([], 300, dtype=tl.uint8)` is 44. A negative
   fill value with an unsigned type is rejected, as Triton rejects it. A
@@ -608,20 +615,15 @@ Supported stores:
   `h += 1` is bf16 arithmetic. A parenthesized integer literal is a literal
   in a true division. A value of an unsigned type beside a Python float is
   converted to fp32 and the arithmetic is fp32.
-- **A variable assigned an integer literal has an integer register.** While
-  the variable is a Python integer its uses read the literal, typed by the
-  tensor beside it. Where an `if` or a loop carries it, Triton 3.7.1 makes
-  it an int32 tensor, and the DSL reads the integer register: after
-  `a = 1; if c: a = 2`, `a + i` is integer arithmetic and `a / 2` is an fp32
-  division. An int32 tensor on the other path of the `if` is the same type
-  and is accepted. One case keeps a floating register: a literal of
-  magnitude at most 8 whose next assignment is in a `tl.static_range` loop
-  that gives it a floating type in its first iteration (`acc = 0`, then
-  `acc += x` in the loop). Triton unrolls that loop, so the variable is a
-  float from the first iteration on, and a floating register holding the
-  literal exactly lets the loop stay a loop. Inside every loop, including
-  `tl.static_range` with a literal count, a variable the loop may reassign
-  is read from its register, not as the literal.
+- **A variable assigned an integer literal has an integer register**, read
+  at every use: after `a = 1; if c: a = 2`, `a + i` is integer arithmetic
+  and `a / 2` is an fp32 division. An int32 tensor on the other path of the
+  `if` is the same type and is accepted. One case keeps a floating
+  register: a literal of magnitude at most 8 whose next assignment is in a
+  `tl.static_range` loop that gives it a floating type in its first
+  iteration (`acc = 0`, then `acc += x` in the loop). Triton unrolls that
+  loop, so the variable is a float from the first iteration on, and a
+  floating register holding the literal exactly lets the loop stay a loop.
 - **A signed integer beside a uint32 or uint64 value is converted, as in
   Triton 3.7.1.** Beside uint64 the signed operand becomes uint64; beside
   uint32 an operand recorded as int8 or int32 becomes uint32. A negative
