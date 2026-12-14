@@ -41,6 +41,24 @@ under these premises, which a claim about a compiled kernel must state:
   correctly rounded quotient describe `tl.div_rn`, or `/` on a backend with
   IEEE division.
 
+- **The order of a `tl.sum` is fixed by the launch layout, not by the source.**
+  For up to 32 lanes on one warp it is a butterfly tree with the widest
+  stride first: with lane `i` holding element `i`, 8 lanes give
+  `((x0+x4)+(x2+x6)) + ((x1+x5)+(x3+x7))` (read off the shuffle strides; the
+  lane assignment itself was not observed). More lanes first add within a
+  thread, and with several warps the per-warp results are combined through
+  shared memory, so the tree changes with the lane count and `num_warps`.
+  Floating-point theorems therefore take the reduction schedule as an
+  explicit parameter; a claim about a compiled kernel has to supply the
+  schedule of its layout.
+
+- **`tl.dot` on fp32 operands defaults to TF32 input precision**
+  (`inputPrecision = tf32` in the IR); `input_precision="ieee"` selects fp32
+  inputs. `acc += tl.dot(a, b)` becomes a dot with `acc` as its accumulator
+  operand, with no separate addition. The DSL keeps the written options on
+  the dot node and leaves its arithmetic to the model's `dot`, so a model of a
+  default fp32 dot has to describe the TF32 form.
+
 The recorded instructions are in
 `experiments/floating_point/triton_source_facts/report.txt`.
 
@@ -309,16 +327,23 @@ Supported stores:
   converted to fp32. Integer widths are not modelled, so an integer value in
   an integer region is stored unchanged, and an integer stored through a
   narrow floating pointer is rejected (write the conversion via fp32). A
-  Bool stored through an integer pointer is stored as 0 or 1; through a
-  floating pointer Triton stores 1.0 or 0.0, which the DSL does not model and
-  rejects (write `tl.where(mask, 1.0, 0.0)`). A pointer with no declared
-  element type takes the value's dtype.
+  Bool stored through an integer pointer is stored as 0 or 1, and through a
+  floating pointer as 1.0 or 0.0. A pointer with no declared element type
+  takes the value's dtype.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
 - An integer tensor (any non-scalar integer value, or a signed integer
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
-  fp32 tensor. Two integer literals keep the exact reading; Triton's result is
-  int32 there, with the same values.
+  fp32 tensor, and on two integer literals an integer tensor.
+- **Not distinguished: Python values and scalar unsigned tensors.** A loop
+  index over compile-time bounds is a Python integer in Triton, so
+  `j * 0.1` is a Python double product that is converted once to the type of
+  the tensor it meets; `tl.program_id(0) * 0.1` is an fp32 tensor product.
+  The DSL gives both the same node: a natural register times a real literal,
+  evaluated exactly when it stands alone and at the enclosing precision when
+  nested. The two readings agree with Triton when the product is exactly
+  representable (for example a dyadic literal and a small index); otherwise
+  write the conversion explicitly (`tl.program_id(0).to(tl.float32) * 0.1`).
 - `tl.store(ptr, value, dtype=...)`, where `dtype` must match the stored dtype.
 - `tl.store(bp, value, boundary_check=([axes...] : List Nat))`
 

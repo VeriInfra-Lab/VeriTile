@@ -52,3 +52,17 @@ product, and inside a `tl.sum` step) is one `fma`, and the remaining
 multiplications and additions carry no rounding modifier. With
 `enable_fp_fusion=False` every operation is `mul.rn` / `add.rn` / `sub.rn`.
 fp32 `/` is `div.full.f32` under both settings; `tl.div_rn` is `div.rn.f32`.
+
+## Reduction order
+
+`tl.sum` is lowered to warp shuffles with butterfly strides from the widest
+down to 1, each followed by an addition. Above 32 lanes there are additions
+within a thread first, and with `num_warps=4` further shuffles and a
+shared-memory read. The summation tree therefore depends on the lane count
+and `num_warps`.
+
+## `tl.dot` input precision
+
+A default `tl.dot` on fp32 operands carries `inputPrecision = tf32`;
+`input_precision="ieee"` removes it. `acc += tl.dot(a, b)` is one dot with
+`acc` as its accumulator operand.

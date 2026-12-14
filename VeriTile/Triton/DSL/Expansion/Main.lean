@@ -807,9 +807,20 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     | `(tritonExpr| ($inner:tritonExpr)) => floatLiteralSyntax inner
     | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
     | _ => Bool.false
-  let (a', b') ← if untypedLiteral a' && untypedLiteral b' &&
-        (floatLiteralSyntax a || floatLiteralSyntax b) then do
-      pure (← scalarLiteralAt .fp32 a', ← scalarLiteralAt .fp32 b')
+  -- Two integer literals build an integer tensor (int32 in Triton).
+  let rec intLiteralSyntax : TSyntax `tritonExpr → MacroM (Option (TSyntax `term))
+    | `(tritonExpr| ($inner:tritonExpr)) => intLiteralSyntax inner
+    | `(tritonExpr| $n:num) => do return some (← `(Op.constInt $n))
+    | `(tritonExpr| -$n:num) => do return some (← `(Op.constInt (-($n : Int))))
+    | _ => pure none
+  let (a', b') ← if untypedLiteral a' && untypedLiteral b' then do
+      match ← intLiteralSyntax a, ← intLiteralSyntax b with
+      | some x, some y =>
+          pure ((⟨x, .int, SInfo.scalar, none, none⟩ : EOut), (⟨y, .int, SInfo.scalar, none, none⟩ : EOut))
+      | _, _ =>
+          if floatLiteralSyntax a || floatLiteralSyntax b then
+            pure (← scalarLiteralAt .fp32 a', ← scalarLiteralAt .fp32 b')
+          else pure (a', b')
     else pure (a', b')
   let (a', b') ← if floating a'.dtype && floating b'.dtype then do
     let aa ← scalarLiteralAt b'.dtype a'

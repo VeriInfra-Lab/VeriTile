@@ -405,8 +405,10 @@ partial def expandStore (expandExpr : ExprExpander)
     | none => pure v'
     | some dst => do
         let same :=
+          -- A declared fp32 region holds the real carrier at fp32 precision;
+          -- a value on the typed fp32 carrier is moved onto it by the cast.
           if dst == .fp32 then
-            v'.dtype == .fp32 || (v'.dtype == .real && v'.computeDType? == some .fp32)
+            v'.dtype == .real && v'.computeDType? == some .fp32
           else if integral dst then integral v'.dtype
           else dst == v'.dtype
         let target? : Option (TSyntax `tritonDType) ← match dst with
@@ -424,9 +426,9 @@ partial def expandStore (expandExpr : ExprExpander)
         | some target =>
             if same then pure v'
             else if v'.dtype == .bool && !integral dst then
-              -- Triton stores 1.0 or 0.0. A Bool-to-float conversion is not
-              -- modelled, so the source has to spell the two values.
-              Macro.throwError "tl.store: a Bool value stored through a floating pointer is converted by Triton to 1.0 or 0.0; write tl.where(mask, 1.0, 0.0)"
+              -- Triton stores 1.0 or 0.0, both exact in every float format.
+              let selected ← `(tritonExpr| tl.where($v:tritonExpr, 1.0, 0.0))
+              expandExpr env (← `(tritonExpr| tl.cast($selected:tritonExpr, $target:tritonDType)))
             else expandExpr env (← `(tritonExpr| tl.cast($v:tritonExpr, $target:tritonDType)))
         | none => pure v'
   let v' := v'.forgetStorageWidth

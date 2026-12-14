@@ -83,17 +83,33 @@ example (X Y : RegionName) :
     (boolIntoInt32 X Y).surfaceBody[1]? = some (.store .int [] (.region (Region.cast Y) (.constNat 0))
       (.alg (.boolToInt (.gt .real .nil (.ref .real [] "x") (.const 0)))) .none) := rfl
 
--- Triton stores 1.0 or 0.0 here; the Bool-to-float conversion is not
--- modelled, so the source must spell the two values.
-/--
-error: tl.store: a Bool value stored through a floating pointer is converted by Triton to 1.0 or 0.0; write tl.where(mask, 1.0, 0.0)
--/
-#guard_msgs in
 def boolIntoFP32 (X Y : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32, Y = tl.float32
   x = tl.load(X)
   tl.store(Y, x > 0)
 }
+
+/-- A Bool stored through a floating pointer is stored as 1.0 or 0.0. -/
+example (X Y : RegionName) :
+    (boolIntoFP32 X Y).surfaceBody[1]? = some (.store .real [] (.region Y (.constNat 0))
+      (.compute (.alg .fp32 (.castFloat .fp32 .real
+        (.where (.gt .real .nil (.ref .real [] "x") (.const 0))
+          (.constFloat .fp32 1.0) (.constFloat .fp32 0.0))))) .none) := rfl
+
+def typedFP32IntoFP32 (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.bfloat16, Y = tl.float32
+  x = tl.load(X)
+  tl.store(Y, tl.maximum(x, 0.0))
+}
+
+/-- An fp32 result of narrow operands lands on the carrier that loads from an
+fp32 region read. -/
+example (X Y : RegionName) :
+    (typedFP32IntoFP32 X Y).surfaceBody[1]? = some (.store .real [] (.region Y (.constNat 0))
+      (.compute (.alg .fp32 (.castFloat .fp32 .real
+        (.maximumFloat .fp32 .nil
+          (.castFloat .bf16 .fp32 (.ref .bf16 [] "x"))
+          (.constFloat .fp32 0.0))))) .none) := rfl
 
 def boolToUnsigned (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32

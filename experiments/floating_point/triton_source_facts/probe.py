@@ -137,6 +137,37 @@ def fusion(A, B, C, O, CASE: tl.constexpr):
     tl.store(O, r)
 
 
+@triton.jit
+def reduce_sum(A, O, N: tl.constexpr):
+    tl.store(O, tl.sum(tl.load(A + tl.arange(0, N)), axis=0))
+
+
+def reduction_steps(llir):
+    steps = []
+    for line in llir.splitlines():
+        shuffle = re.search(r"shfl\.sync\.(\w+)\.i32\(i32 -1, i32 %\S+, i32 (\d+), i32 \d+\)", line)
+        if shuffle:
+            steps.append(f"{shuffle.group(1)}({shuffle.group(2)})")
+        elif re.search(r"= fadd ", line):
+            steps.append("fadd")
+        elif "load" in line and "addrspace(3)" in line:
+            steps.append("shared-memory-load")
+    return steps
+
+
+@triton.jit
+def dot(A, B, O, MODE: tl.constexpr):
+    rows = tl.arange(0, 16)
+    a = tl.load(A + rows[:, None] * 16 + rows[None, :])
+    b = tl.load(B + rows[:, None] * 16 + rows[None, :])
+    acc = tl.zeros([16, 16], dtype=tl.float32)
+    if MODE == "tl.dot(a, b)":
+        acc += tl.dot(a, b)
+    else:
+        acc += tl.dot(a, b, input_precision="ieee")
+    tl.store(O + rows[:, None] * 16 + rows[None, :], acc)
+
+
 FUSION_CASES = ("a * b + c", "c - a * b", "t = a * b; t + c", "a * b + c * c", "(a + b) * c", "a / b + c",
                 "tl.div_rn(a, b)", "tl.sum(a * b)")
 
@@ -223,6 +254,26 @@ def main():
             kept = [line.split()[0] for line in ptx.splitlines()
                     if re.match(r"\s+(fma|mul|add|sub|div)\.\S*f32", line)]
             print(f"enable_fp_fusion={enabled} {case}: " + " ".join(kept))
+
+    print("\n== tl.sum over N fp32 lanes: warp shuffles (butterfly stride) and additions, in order")
+    for warps in (1, 4):
+        options = make_backend(target).parse_options({"enable_fp_fusion": False, "num_warps": warps}).__dict__
+        for lanes in (4, 8, 32, 64, 128, 256):
+            llir = compile(
+                ASTSource(fn=reduce_sum, constexprs={"N": lanes},
+                          signature={"A": "*fp32", "O": "*fp32", "N": "constexpr"}),
+                target=target, options=options).asm["llir"]
+            print(f"num_warps={warps} N={lanes}: " + " ".join(reduction_steps(llir)))
+
+    print("\n== tl.dot on fp32 operands followed by `acc +=` (TTIR)")
+    for mode in ("tl.dot(a, b)", 'tl.dot(a, b, input_precision="ieee")'):
+        ttir = compile(
+            ASTSource(fn=dot, constexprs={"MODE": mode},
+                      signature={"A": "*fp32", "B": "*fp32", "O": "*fp32", "MODE": "constexpr"}),
+            target=target).asm["ttir"]
+        kept = [re.sub(r"%\w+", "%r", re.sub(r" loc\(.*", "", line.strip()))
+                for line in ttir.splitlines() if "tt.dot" in line or "arith.addf" in line]
+        print(f"{mode}: " + " | ".join(kept))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

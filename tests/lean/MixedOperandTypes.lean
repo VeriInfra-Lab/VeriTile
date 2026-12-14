@@ -54,4 +54,16 @@ example (X : RegionName) :
       (.alg (.where (.gt .real .nil (.ref .real [] "x") (.const 0))
         (.constFloat .fp32 1.0) (.constFloat .fp32 0.0)))) := rfl
 
+def whereTwoIntegers (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  x = tl.load(X)
+  r = tl.where(x > 0, 1, 0)
+}
+
+/-- `tl.where` on two Python integers builds an integer tensor. -/
+example (X : RegionName) :
+    (whereTwoIntegers X).surfaceBody[1]? = some (.assign .int [] "r"
+      (.alg (.where (.gt .real .nil (.ref .real [] "x") (.const 0))
+        (.constInt 1) (.constInt 0)))) := rfl
+
 end VeriTile.Tests.MixedOperandTypes
