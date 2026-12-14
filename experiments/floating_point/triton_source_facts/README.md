@@ -59,6 +59,9 @@ conformance claim.
   loop: `scf.for` reads the bounds once. A negative constant step runs an
   ascending `scf.for` and computes the index by subtraction. Section "range
   loops".
+- **Branches.** A variable assigned under a runtime `if` must have one dtype
+  and shape on both paths; Triton rejects a mismatch and a variable assigned
+  on one path only. Section "a variable assigned under a runtime if".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

@@ -608,6 +608,37 @@ def loop_facts(O, n, CASE: tl.constexpr, S: tl.constexpr):
 
 
 @triton.jit
+def branch_types(O, H, X, n, CASE: tl.constexpr):
+    offs = tl.arange(0, 4)
+    if CASE == "one branch only":
+        if n > 0:
+            a = tl.load(X)
+        tl.store(O, a)
+    elif CASE == "redefined in branch":
+        a = tl.load(X)
+        if n > 0:
+            a = tl.load(H)
+        tl.store(O, a)
+    elif CASE == "fp16 and fp32":
+        if n > 0:
+            a = tl.load(H)
+        else:
+            a = tl.load(X)
+        tl.store(O, a)
+    elif CASE == "tensor and scalar":
+        if n > 0:
+            a = tl.load(X + offs)
+        else:
+            a = tl.load(X)
+        tl.store(O + offs, a)
+    else:
+        a = tl.load(X)
+        if n > 0:
+            a = a * 2.0
+        tl.store(O, a)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1064,6 +1095,16 @@ def main():
         print(f"  {case}:")
         for line in lines:
             print("    " + line)
+
+    print("\n== a variable assigned under a runtime if: accepted or rejected")
+    for case in ("one branch only", "redefined in branch", "fp16 and fp32", "tensor and scalar", "same type"):
+        try:
+            source_ir(branch_types, {"CASE": case},
+                      {"O": "*fp32", "H": "*fp16", "X": "*fp32", "n": "i32", "CASE": "constexpr"}, target)
+            print(f"  {case}: accepted")
+        except Exception as error:
+            last = [line for line in str(error).strip().splitlines() if line.strip()][-1]
+            print(f"  {case}: rejected: {last.strip()[:120]}")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

@@ -487,6 +487,12 @@ Supported stores:
   fp32, and likewise `tl.program_id(0) * 0.1`. The DSL records a variable
   assigned from one of these (or copied from such a variable) and expands its
   arithmetic with a Python float that way.
+- **A variable assigned under a runtime `if` has one type on both paths.**
+  Triton 3.7.1 rejects a variable whose dtype or shape differs between the
+  two branches, or between a branch and the value from before the `if`. The
+  DSL rejects the same programs. A variable assigned on one path only is not
+  defined after the `if`. A condition that is a compile-time constant selects
+  one branch and is not subject to this.
 - **After a `range` loop its index is undefined.** Triton 3.7.1 leaves the
   name `ub.poison` after the loop, whatever it held before. The DSL rejects a
   read of it until it is assigned again. A `while` loop is different: its
