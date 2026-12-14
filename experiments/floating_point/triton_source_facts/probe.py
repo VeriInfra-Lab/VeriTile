@@ -589,6 +589,25 @@ def integer_beside_float(I, X, O, CASE: tl.constexpr):
     tl.store(O, r.to(tl.float32))
 
 @triton.jit
+def loop_facts(O, n, CASE: tl.constexpr, S: tl.constexpr):
+    if CASE == "index after":
+        j = 7
+        for j in range(0, 4):
+            tl.store(O + j, 1.0)
+        tl.store(O + 100, j)
+    elif CASE == "step":
+        for j in range(0, 4, S):
+            tl.store(O + j, 1.0)
+    elif CASE == "bound changes":
+        for j in range(0, n):
+            n = n + 1
+            tl.store(O + j, 1.0)
+    else:
+        for j in range(n, 0, -1):
+            tl.store(O + j, 1.0)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1035,6 +1054,16 @@ def main():
             print("    " + " | ".join(dict.fromkeys(found)))
         except Exception as error:
             print(f"{case}: fails ({str(error).strip().splitlines()[-1][:80]})")
+
+    print("\n== range loops: index after the loop, zero step, changed bound, negative step (source IR)")
+    for case, step in (("index after", 1), ("step", 0), ("bound changes", 1), ("negative", 1)):
+        text = source_ir(loop_facts, {"CASE": case, "S": step},
+                         {"O": "*fp32", "n": "i32", "CASE": "constexpr", "S": "constexpr"}, target)
+        lines = [re.sub(r" loc\(.*", "", line.strip()) for line in text.splitlines()
+                 if re.search(r"ub\.poison|scf\.for|arith\.sitofp|arith\.constant 0 : i32|arith\.subi", line)]
+        print(f"  {case}:")
+        for line in lines:
+            print("    " + line)
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

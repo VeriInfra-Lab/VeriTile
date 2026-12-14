@@ -1779,7 +1779,7 @@ theorem stepForRangeAux_agreeOn (bounds : RegionBounds) :
       rw [Stmt.forRangeTraceSafe] at hms
       by_cases hz : step = 0
       · rw [if_pos hz, if_pos hz]
-        exact .some hag
+        exact .none
       · rw [if_neg hz, if_neg hz]
         rw [if_neg hz] at hms
         by_cases hlt : cur < stop
@@ -1827,7 +1827,7 @@ theorem stepForRangeIntAux_agreeOn (bounds : RegionBounds) :
       rw [Stmt.forRangeIntTraceSafe] at hms
       by_cases hz : step = 0
       · rw [if_pos hz, if_pos hz]
-        exact .some hag
+        exact .none
       · rw [if_neg hz, if_neg hz]
         rw [if_neg hz] at hms
         by_cases hlt : cur < stop

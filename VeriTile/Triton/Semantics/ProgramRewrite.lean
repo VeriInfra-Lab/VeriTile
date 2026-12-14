@@ -28,7 +28,7 @@ theorem constant_branch (condition : Bool) (body after : List Stmt) (s : BlockSt
   cases stepStmts body s <;> rfl
 
 /-- Lift a checked body rewrite through every reached range iteration,
-including zero stride and bounds that produce no iterations. -/
+including a zero stride, which has no value, and bounds that produce no iterations. -/
 theorem range_congr (index : RegName) (cur stop stride : Nat)
     (lhs rhs : List Stmt) (hbody : ∀ s, stepStmts lhs s = stepStmts rhs s)
     (s : BlockState) :

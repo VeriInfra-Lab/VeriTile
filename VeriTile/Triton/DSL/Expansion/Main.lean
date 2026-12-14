@@ -4636,6 +4636,24 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- The uint32 record follows the value through arithmetic and through
           -- pointer variables.
           let nextEnv := followUnsigned32 env nextEnv (Inference.regionIsUnsigned32 regionDTypes) st
+          -- After a `range` loop its index name is undefined in Triton. A
+          -- lowered `while` starts its range at the counter itself and its
+          -- body advances the counter, which stays defined.
+          let loweredWhile :=
+            let raw := st.raw
+            raw.getNumArgs ≥ 2 && raw[1].isIdent &&
+              (let text := ((raw.reprint.getD "").replace " " "").replace "\n" ""
+               let name := raw[1].getId.eraseMacroScopes.toString
+               (text.contains ("inrange(tl.cast(" ++ name ++ ",") ||
+                 text.contains ("inrange(" ++ name ++ ",")) &&
+               (text.splitOn (name ++ "+=")).length > 1)
+          let nextEnv :=
+            let raw := st.raw
+            if !loweredWhile && raw.getNumArgs ≥ 2 && raw[0].isAtom &&
+                ["for", "tl.for"].contains raw[0].getAtomVal.trimAscii.toString && raw[1].isIdent &&
+                !(raw.find? (fun n => n.isAtom && n.getAtomVal.trimAscii.toString == "tl.static_range")).isSome then
+              markFinishedLoopIndex nextEnv raw[1].getId.toString
+            else nextEnv
           -- Thread the pointer element-dtype map the same way `env` is threaded:
           -- prepend this statement's bindings so the *rest* of the block resolves
           -- a pointer name to its most recent binding, not the body's last one.

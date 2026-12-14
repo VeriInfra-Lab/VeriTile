@@ -62,12 +62,12 @@ example : readAcc (step M
   simp [readAcc, step, range, run, accumulate, changeStop, evalExpr, evalComputeOp, ComputeDType.eraseDType,
     evalOp_unfold, numeric, FP.Structural.bop, M, seed, State.setReg]
 
--- Empty loops and zero-stride ranges skip unsupported bodies.
+-- Empty loops skip unsupported bodies; a zero-stride range has no value.
 example : step M (.forLoop "i" 0 [.effectMarker "unsupported"]) seed = some seed := by
   simp [step, loop]
 example : step M (.forRange "i" 3 3 1 [.effectMarker "unsupported"]) seed = some seed := by
   simp [step, range]
-example : step M (.forRange "i" 0 3 0 [.effectMarker "unsupported"]) seed = some seed := by
+example : step M (.forRange "i" 0 3 0 [.effectMarker "unsupported"]) seed = none := by
   simp [step, range]
 
 -- Reached failures propagate; neither two failures nor a missing register

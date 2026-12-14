@@ -53,6 +53,12 @@ conformance claim.
   converted with `arith.sitofp` and the operation is the fp32 one. Triton
   rejects `tl.clamp`, `tl.sqrt` and `tl.exp` on an integer. Section "an
   integer beside a float".
+- **Range loops.** After a `range` loop its index is `ub.poison`, even when
+  the name was assigned before the loop. A constant step of 0 is compiled as
+  `scf.for` with step 0. A bound reassigned in the body does not change the
+  loop: `scf.for` reads the bounds once. A negative constant step runs an
+  ascending `scf.for` and computes the index by subtraction. Section "range
+  loops".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

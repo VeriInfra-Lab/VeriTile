@@ -16,16 +16,13 @@ theorem range_fold {α : Type} {β : Sort u} [Inhabited α] (M : Algebra α)
     (hstep : ∀ n a t, I n a t → n < stop →
       ∃ u, run M body (t.setReg idx .nat [] (fun _ => n)) = some u ∧
         I (n + stride) (update n a) u)
-    (hdone : ∀ n a t, I n a t → Done a t) (h : I cur initial s) :
+    (hdone : ∀ n a t, I n a t → Done a t) (hz : stride ≠ 0) (h : I cur initial s) :
     ∃ final, range M idx cur stop stride body s = some final ∧
       Done (fold cur initial) final := by
-  by_cases hz : stride = 0
-  · exact ⟨s, by simp [range, hz],
-      by simpa only [hfold cur initial, hz, if_true] using hdone cur initial s h⟩
   by_cases hc : cur < stop
   · obtain ⟨next, hrun, hnext⟩ := hstep cur initial s h hc
     obtain ⟨final, hfinal, hresult⟩ := range_fold M idx body update I Done
-      (cur + stride) stop stride (update cur initial) next fold hfold hstep hdone hnext
+      (cur + stride) stop stride (update cur initial) next fold hfold hstep hdone hz hnext
     refine ⟨final, ?_, ?_⟩
     · rw [range]
       simpa only [hz, hc, if_false, if_true, hrun, Option.bind_some] using hfinal
@@ -48,17 +45,14 @@ theorem rangeInt_fold {α : Type} {β : Sort u} [Inhabited α] (M : Algebra α)
     (hstep : ∀ n a t, I n a t → n < stop.toNat →
       ∃ u, run M body (t.setReg idx .int [] (fun _ => (n : Int))) = some u ∧
         I (n + stride) (update n a) u)
-    (hdone : ∀ n a t, I n a t → Done a t) (h : I cur initial s) :
+    (hdone : ∀ n a t, I n a t → Done a t) (hz : stride ≠ 0) (h : I cur initial s) :
     ∃ final, rangeInt M idx (cur : Int) stop stride body s = some final ∧
       Done (fold cur initial) final := by
-  by_cases hz : stride = 0
-  · exact ⟨s, by simp [rangeInt, hz],
-      by simpa only [hfold cur initial, hz, if_true] using hdone cur initial s h⟩
   by_cases hc : cur < stop.toNat
   · have hi : (cur : Int) < stop := by omega
     obtain ⟨next, hrun, hnext⟩ := hstep cur initial s h hc
     obtain ⟨final, hfinal, hresult⟩ := rangeInt_fold M idx body update I Done
-      (cur + stride) stop stride (update cur initial) next fold hfold hstep hdone hnext
+      (cur + stride) stop stride (update cur initial) next fold hfold hstep hdone hz hnext
     refine ⟨final, ?_, ?_⟩
     · rw [rangeInt]
       simpa only [hz, hi, if_false, if_true, hrun, Option.bind_some, Nat.cast_add] using hfinal

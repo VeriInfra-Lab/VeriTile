@@ -213,7 +213,7 @@ noncomputable def stepForRangeAuxR (R : RoundingModel)
     (idx : RegName) (cur stop step : Nat) (body : List Stmt) :
     BlockState → Option BlockState
   | s =>
-      if step = 0 then some s
+      if step = 0 then none
       else if cur < stop then
         match stepStmtsR R body (s.setReg idx .nat [] (Tile.scalar cur)) with
         | some s' => stepForRangeAuxR R idx (cur + step) stop step body s'
@@ -226,7 +226,7 @@ noncomputable def stepForRangeIntAuxR (R : RoundingModel)
     (idx : RegName) (cur stop : Int) (step : Nat) (body : List Stmt) :
     BlockState → Option BlockState
   | s =>
-      if step = 0 then some s
+      if step = 0 then none
       else if cur < stop then
         match stepStmtsR R body (s.setReg idx .int [] (Tile.scalar cur)) with
         | some s' => stepForRangeIntAuxR R idx (cur + step) stop step body s'

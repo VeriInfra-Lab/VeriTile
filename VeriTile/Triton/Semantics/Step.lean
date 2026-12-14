@@ -263,7 +263,7 @@ noncomputable def stepForRangeAux
     (idx : RegName) (cur stop step : Nat) (body : List Stmt) :
     BlockState → Option BlockState
   | s =>
-      if step = 0 then some s
+      if step = 0 then none
       else if cur < stop then
         match stepStmts body (s.setReg idx .nat [] (Tile.scalar cur)) with
         | some s' => stepForRangeAux idx (cur + step) stop step body s'
@@ -276,7 +276,7 @@ noncomputable def stepForRangeIntAux
     (idx : RegName) (cur stop : Int) (step : Nat) (body : List Stmt) :
     BlockState → Option BlockState
   | s =>
-      if step = 0 then some s
+      if step = 0 then none
       else if cur < stop then
         match stepStmts body (s.setReg idx .int [] (Tile.scalar cur)) with
         | some s' => stepForRangeIntAux idx (cur + step) stop step body s'
@@ -389,7 +389,7 @@ end stepForLoopAux
 namespace stepForRangeAux
 
 @[simp] theorem step_zero_step {idx} {cur stop} {body} {s} :
-    stepForRangeAux idx cur stop 0 body s = some s := by
+    stepForRangeAux idx cur stop 0 body s = none := by
   unfold stepForRangeAux
   simp
 
@@ -443,7 +443,7 @@ end stepForRangeAux
 namespace stepForRangeIntAux
 
 @[simp] theorem step_zero_step {idx} {cur stop} {body} {s} :
-    stepForRangeIntAux idx cur stop 0 body s = some s := by
+    stepForRangeIntAux idx cur stop 0 body s = none := by
   unfold stepForRangeIntAux
   simp
 

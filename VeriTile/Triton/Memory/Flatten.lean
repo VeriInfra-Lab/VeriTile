@@ -4019,8 +4019,7 @@ theorem stepForRangeAux_undef : ∀ (idx : RegName) (cur stop step : Nat)
   | idx, cur, stop, step, body, s, s', hok, h => by
       rw [stepForRangeAux] at h
       split at h
-      · obtain rfl := Option.some_inj.mp h
-        rfl
+      · cases h
       · split at h
         · cases h1 : stepStmts body (s.setReg idx .nat [] (Tile.scalar cur)) with
           | none => rw [h1] at h; exact absurd h (by simp)
@@ -4044,8 +4043,7 @@ theorem stepForRangeIntAux_undef : ∀ (idx : RegName) (cur stop : Int) (step : 
   | idx, cur, stop, step, body, s, s', hok, h => by
       rw [stepForRangeIntAux] at h
       split at h
-      · obtain rfl := Option.some_inj.mp h
-        rfl
+      · cases h
       · split at h
         · cases h1 : stepStmts body (s.setReg idx .int [] (Tile.scalar cur)) with
           | none => rw [h1] at h; exact absurd h (by simp)
