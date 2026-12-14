@@ -135,6 +135,24 @@ partial def literalInIntegerContext (other : DInfo) (literalSyntax : TSyntax `tr
     return ⟨← `(Op.constInt (-($n : Int))),.int,SInfo.scalar,none,none⟩
   | _ => return fallback
 
+/-- A written Python float, through parentheses and a sign. -/
+partial def pythonFloatLiteral : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($inner:tritonExpr)) => pythonFloatLiteral inner
+  | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
+  | _ => Bool.false
+
+/-- An integer value beside a Python float or an fp32 value in a comparison,
+`tl.maximum`, `tl.minimum` or `tl.where`: Triton converts the integer to fp32
+and the operation is an fp32 one. -/
+def integerBesideFP32 (integerStx : TSyntax `tritonExpr) (integer : EOut)
+    (otherStx : TSyntax `tritonExpr) (other : EOut) : MacroM Bool := do
+  unless (integer.dtype == .nat || integer.dtype == .int || integer.dtype == .int32 ||
+      integer.dtype == .int8) &&
+    other.dtype == .real &&
+      (pythonFloatLiteral otherStx || other.computeDType? == some .fp32) do return Bool.false
+  -- A Lean value written `$(c)` takes its type from the other operand.
+  return (← expandLeanAntiquoteAs? .real integerStx).isNone
+
 /-- A negative Python integer literal, through parentheses. -/
 partial def negativeIntegerLiteral : TSyntax `tritonExpr → Bool
   | `(tritonExpr| ($inner:tritonExpr)) => negativeIntegerLiteral inner
@@ -801,6 +819,10 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
     e.dtype == .real && (floatLiteral stx || e.computeDType? == some .fp32 ||
       (e.computeDType?.isNone && ((pythonDoubleMarker? e.term).isSome ||
         (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false))))
+  if ← integerBesideFP32 a a' b b' then
+    return ← expandCmp expandExpr env ctx op (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
+  if ← integerBesideFP32 b b' a a' then
+    return ← expandCmp expandExpr env ctx op a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   if narrow a' && fp32Side b b' then
     return ← expandCmp expandExpr env ctx op (← `(tritonExpr| tl.cast($a, tl.float32))) b
   if narrow b' && fp32Side a a' then
@@ -852,12 +874,31 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
   rejectFloat8 ctx a'.dtype
   let cp ← a'.dtype.comparableProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
-  pure ⟨← `($op $cp $bc $a'.term $b'.term), .bool, outShape, none, none⟩
+  -- The result is Bool and carries no precision, so an operand computed in
+  -- fp32 or fp64 keeps its own: Triton compares the rounded values.
+  let ownPrecision (e : EOut) : MacroM (TSyntax `term) := do
+    unless e.dtype == .real && (e.computeDType? == some .fp32 || e.computeDType? == some .real) do
+      return e.term
+    match e.term with
+    | `(Op.ref $_ $_ $_) | `(Op.load $_ $_ $_) | `(Op.load $_ $_ $_ $_) | `(Op.const $_)
+    | `(Op.constFloat $_ $_) | `(Op.withPrecision $_ $_ $_) => return e.term
+    -- Widening a typed narrow value is exact and its operations are typed.
+    | `(Op.castFloat FloatDType.bf16 FloatDType.real $_)
+    | `(Op.castFloat FloatDType.fp16 FloatDType.real $_)
+    | `(Op.castFloat FloatDType.fp32 FloatDType.real $_) => return e.term
+    | _ => e.scopedFloatingTerm
+  let aTerm ← ownPrecision a'
+  let bTerm ← ownPrecision b'
+  pure ⟨← `($op $cp $bc $aTerm $bTerm), .bool, outShape, none, none⟩
 
 partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  if pythonFloatLiteral b && (← integerBesideFP32 a a' b b') then
+    return ← expandMinMax expandExpr env ctx cmp (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
+  if pythonFloatLiteral a && (← integerBesideFP32 b b' a a') then
+    return ← expandMinMax expandExpr env ctx cmp a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
   let a' ← fp32ComparisonConstant b' a' (fp64Only := Bool.true)
@@ -1267,7 +1308,7 @@ partial def expandReduceMax (expandExpr : ExprExpander) (env : Env)
   | .fp32 =>
       eTerm ← widenedMathTerm "tl.max" e'
   | .fp16 | .bf16 | .f8e4 | .f8e5 =>
-      -- Triton v3.5.1 standard.max promotes sub-32-bit floating inputs
+      -- Triton 3.7.1 standard.max promotes sub-32-bit floating inputs
       -- before a value-only reduction. Preserve the conversion and its fp32
       -- profile, so subsequent arithmetic also sees the promoted result.
       eTerm ← widenedMathTerm "tl.max" e'

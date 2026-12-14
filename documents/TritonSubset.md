@@ -227,6 +227,13 @@ Supported channels:
   operand and an integer literal) both are converted to fp32 and the quotient
   is an fp32 value.
   Mixed-channel arithmetic is rejected by the DSL.
+- A comparison's result is Bool and carries no precision, so an operand
+  computed in fp32 or fp64 keeps its own: `x * x < 2.5` compares the fp32
+  product.
+- An integer beside a Python float or an fp32 value in a comparison,
+  `tl.maximum`, `tl.minimum` or `tl.where` is converted to fp32, and the
+  extremum or selected value is fp32 (`i < 2.5`, `i < x`,
+  `tl.maximum(i, 2.5)`, `tl.where(c, i, 0.5)`).
 - A Bool tensor times a Python float (`mask * 0.1`) is an fp32 product: the
   float is an fp32 constant, as in Triton. A Bool tensor times an integer
   literal is a signed integer tensor (int32 in Triton).

@@ -761,6 +761,12 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- An integer branch beside a Python float or an fp32 branch is converted
+  -- to fp32, and the result is fp32.
+  if ← integerBesideFP32 a a' b b' then
+    return ← expandWhereFromCond env c' (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
+  if ← integerBesideFP32 b b' a a' then
+    return ← expandWhereFromCond env c' a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
   let a' ← pythonDoubleBeside64 b' a'
@@ -769,7 +775,7 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
   let a' ← literalInIntegerContext b'.dtype a a'
   let (a', b') := if a'.dtype == b'.dtype then (a', b')
     else (a'.forgetStorageWidth, b'.forgetStorageWidth)
-  -- Triton 3.5.1 casts integer conditions to int1 with `value != 0`.
+  -- Triton casts integer conditions to int1 with `value != 0`.
   -- Keep the original integer load and compare in its own dtype.
   let c' ← match c'.dtype with
     | .int | .int8 | .int32 => do
@@ -3491,7 +3497,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       Macro.throwError "tl.philox requires source-profile preprocessing in a triton block"
   | `(tritonStmt| $valueName:ident, $indexName:ident = tl.max($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       let original ← expandExpr env e
-      -- Triton 3.5.1 promotes bf16 before either max branch; fp16 is
+      -- Triton 3.7.1 promotes bf16 before either max branch; fp16 is
       -- retained specifically when indices are requested.
       let e' ← if original.dtype == .bf16 then do
           let term ← widenedMathTerm "tl.max return_indices" original
@@ -3543,7 +3549,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         env', valueExpr?.isSome)
   | `(tritonStmt| $valueName:ident, $indexName:ident := tl.max($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       let original ← expandExpr env e
-      -- Triton 3.5.1 promotes bf16 before either max branch; fp16 is
+      -- Triton 3.7.1 promotes bf16 before either max branch; fp16 is
       -- retained specifically when indices are requested.
       let e' ← if original.dtype == .bf16 then do
           let term ← widenedMathTerm "tl.max return_indices" original
