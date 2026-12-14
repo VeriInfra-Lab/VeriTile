@@ -1312,6 +1312,10 @@ partial def expandReduceMax (expandExpr : ExprExpander) (env : Env)
   | .int =>
       outDType := .int
       isInt := Bool.true
+  | .int32 | .int8 =>
+      -- Triton 3.7.1: the maximum of int8 or int32 values is int32.
+      outDType := .int32
+      isInt := Bool.true
   | .real =>
       pure ()
   | .fp32 =>
@@ -1425,6 +1429,35 @@ partial def expandReduceMax (expandExpr : ExprExpander) (env : Env)
           pure (some (← fp32ComputeExpr term), some DInfo.fp32)
         else floatingComputeArith? "tl.max" term e' e'
       pure ⟨term, outDType, SInfo.dims outDims, ct, cp⟩
+
+/-- `tl.min` of an integer tile, or `none` for any other operand.
+
+The integer channels have a maximum reduction and no minimum, and model
+integers are unbounded, so the minimum is the negated maximum of the negated
+values. The result type follows `tl.max`: Triton 3.7.1 gives int32 for int8
+and int32 values and keeps int64 and unsigned values. -/
+partial def expandReduceMinInteger? (expandExpr : ExprExpander) (env : Env)
+    (e : TSyntax `tritonExpr)
+    (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM (Option EOut) := do
+  let e' ← expandExpr env e
+  let integer := match e'.dtype with
+    | .nat | .int | .int32 | .int8 => Bool.true
+    | _ => Bool.false
+  unless integer do return none
+  let dims := match e'.shape with | .dims ds => ds
+  if dims.isEmpty then
+    Macro.throwError "tl.min: reduction expects a tile, got scalar"
+  let signed ← if e'.dtype == .nat then `(Op.castNatToInt $e'.term) else pure e'.term
+  let negated ← `(Op.sub NumericDType.int Broadcast.scalarL (Op.constInt 0) $signed)
+  let operand : EOut := ⟨negated, .int, e'.shape, none, none⟩
+  let reduced ← expandReduceMax (fun _ _ => pure operand) env e kwargs
+  let reducedDims := match reduced.shape with | .dims ds => ds
+  let broadcast ← if reducedDims.isEmpty then `(Broadcast.nil) else `(Broadcast.scalarL)
+  let minimum ← `(Op.sub NumericDType.int $broadcast (Op.constInt 0) $reduced.term)
+  match e'.dtype with
+  | .nat => return some ⟨← `(Op.castIntToNat $minimum), .nat, reduced.shape, none, none⟩
+  | .int => return some ⟨minimum, .int, reduced.shape, none, none⟩
+  | _ => return some ⟨minimum, .int32, reduced.shape, none, none⟩
 
 /-- Lower a `tl.dot(a, b)` to `Op.dot a b` (or `Op.dotInt` on the `.int`
 channel).

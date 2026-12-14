@@ -493,6 +493,11 @@ Supported stores:
   DSL rejects the same programs. A variable assigned on one path only is not
   defined after the `if`. A condition that is a compile-time constant selects
   one branch and is not subject to this.
+- **`tl.min` and `tl.max` of integer tiles.** Triton 3.7.1 gives int32 for
+  int8 and int32 values and keeps int64 and unsigned values. The integer
+  channels have a maximum reduction only, so `tl.min` is the negated maximum
+  of the negated values; model integers are unbounded, so this is the
+  minimum. `tl.sum` of an integer tile is not modeled.
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
   variable that enters a `range` loop and leaves its body with another dtype
   or shape; the DSL rejects the same programs. Triton unrolls a

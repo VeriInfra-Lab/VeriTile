@@ -52,7 +52,7 @@ jobs:
             tests.lean.FloatMinMaxPromotion tests.lean.NarrowFMA
             tests.lean.SignedShiftAndComplement tests.lean.Int32ToNarrowFloat
             tests.lean.SignedBesideUnsigned tests.lean.FloatRemainder
-            tests.lean.FloorAndCeil tests.lean.RoundedSquareRoot tests.lean.RangeIndexFloatLiteral tests.lean.LiteralThroughFP32 tests.lean.PythonLiteralFolding tests.lean.LiteralsInEveryPosition tests.lean.ConstantRoundingRemainder tests.lean.StaticRangePythonFloat tests.lean.ComparisonLiteralFP32 tests.lean.UnsignedWrap tests.lean.ShiftCountRange tests.lean.NaturalSubtraction tests.lean.IntegerDivisionByZero tests.lean.InlineIntegerLoads tests.lean.BoolTimesFloatLiteral tests.lean.StoreIntegerCarrier tests.lean.ComparisonOperandPrecision tests.lean.LoopIndexAfterLoop tests.lean.BranchVariableTypes tests.lean.LoopCarriedVariableTypes
+            tests.lean.FloorAndCeil tests.lean.RoundedSquareRoot tests.lean.RangeIndexFloatLiteral tests.lean.LiteralThroughFP32 tests.lean.PythonLiteralFolding tests.lean.LiteralsInEveryPosition tests.lean.ConstantRoundingRemainder tests.lean.StaticRangePythonFloat tests.lean.ComparisonLiteralFP32 tests.lean.UnsignedWrap tests.lean.ShiftCountRange tests.lean.NaturalSubtraction tests.lean.IntegerDivisionByZero tests.lean.InlineIntegerLoads tests.lean.BoolTimesFloatLiteral tests.lean.StoreIntegerCarrier tests.lean.ComparisonOperandPrecision tests.lean.LoopIndexAfterLoop tests.lean.BranchVariableTypes tests.lean.LoopCarriedVariableTypes tests.lean.IntegerMinReduction
       - name: Check sources and Real/FP proofs for VectorAdd, RowWiseSum and LogExp
         run: bash scripts/check-core-examples.sh
 
