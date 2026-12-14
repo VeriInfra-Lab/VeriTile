@@ -327,7 +327,8 @@ partial def expandStore (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
     (positionalMask : Option (TSyntax `tritonExpr) := none)
-    (destinationDType? : Option DInfo := none) :
+    (destinationDType? : Option DInfo := none)
+    (sourceSignedWidth? sourceUnsignedWidth? : Option Nat := none) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskSeen := positionalMask.isSome
@@ -451,7 +452,16 @@ partial def expandStore (expandExpr : ExprExpander)
           -- a value on the typed fp32 carrier is moved onto it by the cast.
           if dst == .fp32 then
             v'.dtype == .real && v'.computeDType? == some .fp32
-          else if integral dst then integral v'.dtype
+          else if integral dst then
+            -- Triton truncates a wider integer to the element type and
+            -- reinterprets an unsigned one of the same width. The conversion
+            -- is applied when the width of the value is known.
+            let narrows :=
+              match width?, sourceSignedWidth?, sourceUnsignedWidth? with
+              | some width, some source, _ => width < source
+              | some width, none, some source => width ≤ source
+              | _, _, _ => Bool.false
+            integral v'.dtype && !narrows
           else dst == v'.dtype
         let target? : Option (TSyntax `tritonDType) ← match dst with
           | .fp32 => some <$> `(tritonDType| tl.float32)

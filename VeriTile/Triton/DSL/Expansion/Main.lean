@@ -4606,17 +4606,26 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         (name, e'.dtype, e'.shape, e'.computeDType?) :: env,
         e'.computeTerm.isSome)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      let signedWidth? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
+      let unsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
       let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v kwargs (positionalMask := some mask)
         (destinationDType? := ← pointerDTypeHint p)
+        (sourceSignedWidth? := signedWidth?) (sourceUnsignedWidth? := unsignedWidth?)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $kw0:tritonMemKwarg $[, $kwargs:tritonMemKwarg]*)) => do
+      let signedWidth? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
+      let unsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
       let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v (#[kw0] ++ kwargs)
         (destinationDType? := ← pointerDTypeHint p)
+        (sourceSignedWidth? := signedWidth?) (sourceUnsignedWidth? := unsignedWidth?)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr)) => do
+      let signedWidth? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
+      let unsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
       let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v #[]
         (destinationDType? := ← pointerDTypeHint p)
+        (sourceSignedWidth? := signedWidth?) (sourceUnsignedWidth? := unsignedWidth?)
   | `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let v ← atomicOperand "tl.atomic_add" p v
       expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs
