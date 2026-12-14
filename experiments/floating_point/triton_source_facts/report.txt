@@ -577,6 +577,55 @@ tl.where(i < u, i, u) -> uint32
 i // u: fails (TypeError('Cannot use /, #, or % with triton.language.int32 )
 i % u: fails (TypeError('Cannot use /, #, or % with triton.language.int32 )
 
+== reductions: result type (printed by the compiler)
+fp16: tl.max(x, axis=0) -> fp32
+fp16: tl.min(x, axis=0) -> fp32
+fp16: tl.sum(x, axis=0) -> fp16
+fp16: tl.argmax(x, axis=0) -> int32
+fp16: tl.max(x, axis=0) * x -> fp32
+bf16: tl.max(x, axis=0) -> fp32
+bf16: tl.min(x, axis=0) -> fp32
+bf16: tl.sum(x, axis=0) -> bf16
+bf16: tl.argmax(x, axis=0) -> int32
+bf16: tl.max(x, axis=0) * x -> fp32
+fp32: tl.max(x, axis=0) -> fp32
+fp32: tl.min(x, axis=0) -> fp32
+fp32: tl.sum(x, axis=0) -> fp32
+fp32: tl.argmax(x, axis=0) -> int32
+fp32: tl.max(x, axis=0) * x -> fp32
+i32: tl.max(x, axis=0) -> int32
+i32: tl.min(x, axis=0) -> int32
+i32: tl.sum(x, axis=0) -> int32
+i32: tl.argmax(x, axis=0) -> int32
+i32: tl.max(x, axis=0) * x -> int32
+i8: tl.max(x, axis=0) -> int32
+i8: tl.min(x, axis=0) -> int32
+i8: tl.sum(x, axis=0) -> int32
+i8: tl.argmax(x, axis=0) -> int32
+i8: tl.max(x, axis=0) * x -> int32
+u8: tl.max(x, axis=0) -> int32
+u8: tl.min(x, axis=0) -> int32
+u8: tl.sum(x, axis=0) -> uint32
+u8: tl.argmax(x, axis=0) -> int32
+u8: tl.max(x, axis=0) * x -> int32
+
+== negative literals, Bool products and inline loads: result type
+pid + -1 -> int32
+pid * -1 -> int32
+tl.maximum(pid, -1) -> int32
+pid > -1 -> int1
+tl.where(pid > 2, pid, -1) -> int32
+(pid > 1) * 0.1 -> fp32
+(pid > 1) * 2 -> int32
+tl.load(U) + 1 -> uint32
+tl.load(U) + -1: fails (ValueError('Cannot perform a binary operation between an unsigned tensor and a negative sc)
+tl.load(U) > -1 -> int1
+tl.maximum(tl.load(U), -1) -> uint32
+tl.where(pid > 0, tl.load(U), -1): fails (Cannot perform a binary operation between an unsigned tensor and a negative scalar. Perfor)
+tl.load(L) + 1 -> int64
+tl.load(L).to(tl.float32) -> fp32
+tl.load(U) - tl.load(U + 1) -> uint32
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True
