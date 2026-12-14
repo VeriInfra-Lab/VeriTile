@@ -468,6 +468,17 @@ partial def expandFma (expandExpr : ExprExpander) (env : Env)
       if fp32Operand e || e.dtype == targetInfo then pure stx
       else `(tritonExpr| tl.cast($stx:tritonExpr, $target:tritonDType))
     return ← expandFma expandExpr env (← convert a a') (← convert b b') (← convert c c')
+  -- An integer or Bool tensor beside an fp32 operand is converted to fp32.
+  let integral (d : DInfo) : Bool :=
+    d == .nat || d == .int || d == .int32 || d == .int8 || d == .bool
+  if operands.any fp32Operand && operands.any (fun e => integral e.dtype) then
+    let convert (stx : TSyntax `tritonExpr) (e : EOut) : MacroM (TSyntax `tritonExpr) := do
+      if integral e.dtype && (← expandLeanAntiquoteAs? .real stx).isNone then
+        `(tritonExpr| ($stx:tritonExpr).to(tl.float32))
+      else pure stx
+    let (a2, b2, c2) := (← convert a a', ← convert b b', ← convert c c')
+    unless a2 == a && b2 == b && c2 == c do
+      return ← expandFma expandExpr env a2 b2 c2
   let values := [a', b', c']
   for value in values do
     ensureDType .real value.dtype "tl.fma: operands must have explicit fp32/fp64 floating interpretation"

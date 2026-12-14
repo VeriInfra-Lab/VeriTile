@@ -1081,6 +1081,22 @@ result <['4', '4'], fp32>
 result <['4', '4'], fp32>
   z + x: accepted
 
+== tl.where and tl.fma: Bool and integer operands (source IR)
+c = x > 0.0 and d = x > 1.0 are Bool tensors
+  tl.where(x, x, 0.0): tensor<4xi1>, tensor<4xf32>; conversions: cmpf une
+  tl.where(h, x, 0.0): tensor<4xi1>, tensor<4xf32>; conversions: extf cmpf une
+  tl.where(c, True, 0): tensor<4xi1>, tensor<4xi32>; conversions: none
+  tl.where(c, True, False): tensor<4xi1>, tensor<4xi1>; conversions: none
+  tl.where(c, True, 2.5): tensor<4xi1>, tensor<4xf32>; conversions: none
+  tl.where(c, True, x): tensor<4xi1>, tensor<4xf32>; conversions: none
+  tl.where(c, True, i): tensor<4xi1>, tensor<4xi32>; conversions: none
+  tl.where(c, d, 0): tensor<4xi1>, tensor<4xi32>; conversions: extui
+  tl.where(c, d, i): tensor<4xi1>, tensor<4xi32>; conversions: extui
+  tl.fma(x, i, x): tensor<4xf32>; conversions: sitofp
+  tl.fma(i, x, x): tensor<4xf32>; conversions: sitofp
+  tl.fma(x, x, u): tensor<4xf32>; conversions: uitofp
+  tl.fma(x, c, x): tensor<4xf32>; conversions: uitofp
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

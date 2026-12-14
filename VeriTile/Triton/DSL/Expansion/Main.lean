@@ -761,6 +761,23 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- A Bool branch beside a branch of another type is converted to it:
+  -- Python `True`/`False` become 1/0, and a Bool tensor beside an integer
+  -- branch becomes int32.
+  let boolLiteral? : TSyntax `tritonExpr → MacroM (Option (TSyntax `tritonExpr))
+    | `(tritonExpr| True) => do return some (← `(tritonExpr| 1))
+    | `(tritonExpr| False) => do return some (← `(tritonExpr| 0))
+    | _ => pure none
+  if a'.dtype == .bool && b'.dtype != .bool then
+    if let some a2 ← boolLiteral? a then
+      return ← expandWhereFromCond env c' a2 b
+    if b'.dtype == .int || b'.dtype == .int32 || (pythonIntegerLiteralValue? b).isSome then
+      return ← expandWhereFromCond env c' (← `(tritonExpr| ($a:tritonExpr).to(tl.int32))) b
+  if b'.dtype == .bool && a'.dtype != .bool then
+    if let some b2 ← boolLiteral? b then
+      return ← expandWhereFromCond env c' a b2
+    if a'.dtype == .int || a'.dtype == .int32 || (pythonIntegerLiteralValue? a).isSome then
+      return ← expandWhereFromCond env c' a (← `(tritonExpr| ($b:tritonExpr).to(tl.int32)))
   if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' Bool.false then
     return ← expandWhereFromCond env c' a2 b2
   -- Triton's result is unsigned when one branch is uint32 or uint64: a
@@ -2516,6 +2533,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandIntegralArith expandExpr env "runtime integer remainder" (← `(Op.tritonMod)) a b
   | `(tritonExpr| tl.where($c:tritonExpr, $a:tritonExpr, $b:tritonExpr)) => do
       let c' ← expandExpr env c
+      -- Triton converts a floating condition to Bool with `value != 0`.
+      let c' ← if c'.dtype == .real || c'.dtype == .fp32 || c'.dtype == .bf16 || c'.dtype == .fp16 then
+          expandExpr env (← `(tritonExpr| ($c:tritonExpr) != 0))
+        else pure c'
       expandWhereFromCond env c' a b
   | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) => do
       let c' ← expandBoolCondition env c

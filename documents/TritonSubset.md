@@ -560,6 +560,13 @@ Supported stores:
   unsigned value or an int8 or int32 variable; a named constant's value is
   not known to the DSL and is not checked. Comparisons and `tl.maximum`
   accept any integer.
+- **Bool and integer operands of `tl.where` and `tl.fma` are converted** as
+  Triton 3.7.1 converts them. A floating condition of `tl.where` becomes
+  Bool by `value != 0`. A Bool branch beside a branch of another type takes
+  that type: `tl.where(c, True, 0)` is the int32 tensor `where(c, 1, 0)`,
+  `tl.where(c, True, x)` has the fp32 branch 1.0, and a Bool tensor beside
+  an integer branch becomes int32. An integer or Bool operand of `tl.fma`
+  beside an fp32 operand becomes fp32. The DSL used to reject these forms.
 - **`tl.broadcast_to` keeps the rank.** Triton 3.7.1 broadcasts a scalar
   tensor to any shape, and any other tensor only to a shape of its own rank:
   `tl.broadcast_to(x, [4, 4])` with `x` of shape `[4]` is rejected, and

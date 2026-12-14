@@ -191,6 +191,11 @@ conformance claim.
 - **`tl.broadcast_to`.** A scalar tensor broadcasts to any shape; any other
   tensor only to a shape of its own rank; a Python number is rejected.
   Section "tl.broadcast_to and rank".
+- **Bool and integer operands of `tl.where` and `tl.fma`.** A floating
+  condition is compared with zero; a Bool branch is converted to the other
+  branch's type; an integer or Bool operand of `tl.fma` beside fp32 is
+  converted to fp32. Section "tl.where
+  and tl.fma: Bool and integer operands".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give
