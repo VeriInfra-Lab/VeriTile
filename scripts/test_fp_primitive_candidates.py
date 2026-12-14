@@ -1,4 +1,4 @@
-"""Strict rules survive missing reports; empirical rewrites need their own admission."""
+"""Only rules the rounding axioms prove survive missing reports; every other rewrite needs its own admission."""
 import json
 from pathlib import Path
 import subprocess
@@ -10,11 +10,10 @@ FAMILIES = ('ScalarArithmetic', 'Reciprocal', 'Exponential', 'CountConversion', 
 REPORT_POOLS = ('ReportedAdmission.all', 'SupplementalAdmission.all',
                 'CountAdmission.all', 'ExpAdmission.all')
 STRICT_IDS = {
-    'ScalarArithmetic': {'ADD-COMMUTE', 'MUL-COMMUTE', 'MUL-ONE', 'DIV-ONE'},
-    'Exponential': {'EXP-ZERO', 'EXP-ZERO-LIBDEVICE',
-                    'EXP-NEG-INF-SUB', 'EXP-NEG-INF-SUB-LIBDEVICE'},
-    'CountConversion': {'COUNT-ZERO', 'COUNT-SUCCESSOR'},
-    'Maximum': {'MAX-COMMUTE', 'MAX-ASSOC', 'MAX-IDEM', 'MAX-NEG-INF'},
+    'ScalarArithmetic': {'ADD-COMMUTE', 'MUL-COMMUTE'},
+    'Exponential': set(),
+    'CountConversion': set(),
+    'Maximum': set(),
 }
 
 
@@ -50,10 +49,8 @@ class PrimitiveCandidateTests(unittest.TestCase):
     def test_syntax_domains_precision_and_actual_dependency(self):
         output = self.check((ROOT / 'tests/lean/FPPrimitiveCandidates.lean').read_text())
         self.assertNotIn('unresolved FP proof', output)
-        for theorem in ('selected_maximum', 'selected_exp_zero', 'selected_exp_zero_libdevice',
-                        'selected_exp_neg_inf_sub', 'selected_exp_neg_inf_sub_libdevice'):
-            self.assertIn(f'FP assumptions used by {theorem}:\n  none\n', output)
-            self.assertIn(f'Strict model certificates used by {theorem}:\n', output)
+        for removed in ('selected_maximum', 'selected_exp_zero', 'selected_exp_neg_inf_sub'):
+            self.assertNotIn(removed, output)
 
     def test_empty_tables_keep_strict_rules_and_conditional_proofs(self):
         checks = {
@@ -68,27 +65,20 @@ example (a : Format) : ¬ a.Available := by cases a <;> decide
 example (f : Format) (R : Rules f) : R.assumptions = [] := by cases f <;> rfl
 ''',
             'Exponential': '''
-example (a : Atom) : a.Available ↔ a.isStrict = true := by
+example (a : Atom) : ¬ a.Available := by
   rcases a with ⟨_ | _⟩ | ⟨_ | _⟩ | ⟨_ | _⟩ <;> decide
+example (a : Atom) : a.isStrict = false := rfl
 example (R : Rules) : R.assumptions = R.arithmetic.assumptions := by
   change R.arithmetic.assumptions ++ [] = R.arithmetic.assumptions
   exact List.append_nil _
-example (a : Atom) (h : a.isStrict = true) :
-    VeriTile.Spec.Derivation [] [a.lhs] [a.rhs] :=
-  VeriTile.Triton.FP.Guarded.strict_derivation [] (strict_sound a h)
 ''',
             'CountConversion': '''
-example (a : Atom) : a.Available := trivial
 example (R : Rules) : R.assumptions = R.arithmetic.assumptions := rfl
-example (a : Atom) : VeriTile.Spec.Derivation [] [lhs a] [rhs a] := strict [] a
 ''',
             'Maximum': '''
 -- Available retains its historical report-lookup meaning in this family.
 example (a : Atom) : ¬ a.Available := by cases a <;> decide
-example (R : Rules) : R.assumptions = [] := rfl
-example (a : Atom) :
-    VeriTile.Spec.FloatingPoint ([] : VeriTile.Spec.Assumptions VeriTile.Triton.FP.GuardedFragment)
-      [lhs a] [rhs a] := strict_rewrite a
+example : candidates.filterMap Atom.entry? = [] := rfl
 ''',
         }
         for family in FAMILIES:
@@ -138,7 +128,7 @@ example : Format.fp32.Available := by decide
 example : ¬ Format.fp64_fp32.Available := by decide
 ''')
 
-    def test_strict_maximum_does_not_consume_partial_historical_reports(self):
+    def test_maximum_selects_only_the_matching_report(self):
         source = self.source('Maximum').replace('SupplementalAdmission.all',
                                                 '[SupplementalAdmission.fp32_max_commute]')
         self.check(source + '''
@@ -146,46 +136,27 @@ open VeriTile.Triton.FP.Maximum
 example : Atom.max_commute.Available := by decide
 example : ¬ Atom.max_assoc.Available := by decide
 example : (candidates.filterMap Atom.entry?).length = 1 := rfl
-example (R : Rules) : R.assumptions = [] := rfl
-example (a : Atom) :
-    VeriTile.Spec.FloatingPoint ([] : VeriTile.Spec.Assumptions VeriTile.Triton.FP.GuardedFragment)
-      [lhs a] [rhs a] := strict_rewrite a
 ''')
 
-    def test_count_domain_is_independent_of_the_historical_report_range(self):
-        historical = self.source('CountAdmission')
-        changed = historical.replace('def upperExclusive : Nat := 16777216',
-                                     'def upperExclusive : Nat := 1024')
-        self.assertNotEqual(historical, changed)
-        self.check('import VeriTile.Triton.Float.CountConversion\n' + changed + '''
+    def test_count_conversion_has_no_certificate(self):
+        source = self.source('CountConversion')
+        self.assertNotIn('StrictFragmentSound', source)
+        result = self.lean(source + '''
 open VeriTile.Triton.FP.CountConversion
-example : limit = 16777216 := rfl
-example : limit ≠ VeriTile.Triton.FP.CountAdmission.upperExclusive := by decide
-example (a : Atom) : a.Available := trivial
 example (a : Atom) : VeriTile.Spec.Derivation [] [lhs a] [rhs a] := strict [] a
 ''')
-
-    def test_count_strict_domain_cannot_be_extended(self):
-        source = self.source('CountConversion')
-        expanded = source.replace('def limit : Nat := 16777216', 'def limit : Nat := 16777217')
-        self.assertNotEqual(source, expanded)
-        result = self.lean(expanded)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('type mismatch', result.stdout.lower())
 
     def test_exp_backend_cannot_borrow_another_implementations_admission(self):
         for atom in ('exp_sub', 'exp_zero', 'exp_neg_inf_sub'):
             with self.subTest(atom=atom):
                 row = 'fp32_' + atom + ('' if atom == 'exp_sub' else '_libdevice')
                 source = self.source('Exponential').replace('ExpAdmission.all', f'[ExpAdmission.{row}]')
-                selected_count = 1 if atom == 'exp_sub' else 0
+                selected_count = 1
                 checks = '''
 example : ¬ (Atom.exp_sub .tl).Available := by decide
 ''' if atom == 'exp_sub' else f'''
-example : (Atom.{atom} .tl).Available := by decide
-example (backend : Backend) :
-    VeriTile.Triton.FP.Guarded.StrictFragmentSound (Atom.{atom} backend).lhs
-      (Atom.{atom} backend).rhs := strict_sound _ rfl
+example : ¬ (Atom.{atom} .tl).Available := by decide
 '''
                 self.check(source + f'''
 open VeriTile.Triton.FP.Exponential
@@ -208,12 +179,12 @@ example : (candidates.filterMap Atom.entry?).length = {selected_count} := rfl
                 historical = ('VeriTile.Triton.FP.CountAdmission.all.map (·.ruleID)'
                               if family == 'CountConversion' else
                               '(candidates.filter fun a => a.report?.isSome).map Atom.ruleID')
-                strict = ('candidates.map Atom.ruleID' if family in ('CountConversion', 'Maximum') else
+                strict = ('([] : List String)' if family in ('CountConversion', 'Maximum') else
                           '(candidates.filter Atom.isStrict).map Atom.ruleID')
-                current = ('([] : List String)' if family in ('CountConversion', 'Maximum') else
+                current = ('([] : List String)' if family == 'CountConversion' else
                            '(candidates.filter fun a => a.entry?.isSome).map Atom.ruleID')
                 assumptions = {
-                    'Maximum': 'example (R : Rules) : R.assumptions = [] := rfl',
+                    'Maximum': '',
                     'CountConversion': 'example (R : Rules) : R.assumptions = R.arithmetic.assumptions := rfl',
                     'ScalarArithmetic': 'example (R : Rules) : R.assumptions = candidates.filterMap Atom.entry? := rfl',
                     'Exponential': 'example (R : Rules) : R.assumptions = R.arithmetic.assumptions ++ candidates.filterMap Atom.entry? := rfl',
@@ -239,7 +210,12 @@ open VeriTile.Triton.FP.{family}
                     expected = {r['rule'] for r in current['rows'] if r['format'] == 'fp32' and r['accept']}
                 self.assertEqual(set(historical), expected & set(catalog))
                 self.assertEqual(set(strict), STRICT_IDS[family])
-                self.assertEqual(set(empirical), (expected & set(catalog)) - STRICT_IDS[family])
+                if family == 'CountConversion':
+                    # The accepted count rows are not wired into this relation:
+                    # the family has neither a certificate nor an entry.
+                    self.assertEqual(empirical, [])
+                else:
+                    self.assertEqual(set(empirical), (expected & set(catalog)) - STRICT_IDS[family])
                 self.assertTrue(set(strict).isdisjoint(empirical))
 
 
