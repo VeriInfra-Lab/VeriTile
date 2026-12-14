@@ -83,3 +83,10 @@ int32 `<<`, `>>`, `~` are `shl.b32`, `shr.s32` (arithmetic), `not.b32`; the
 unsigned right shift is `shr.u32`. An integer stored through a bf16 or fp16
 pointer is rounded once (`cvt.rn.bf16.s32`). fp32 `%` is
 `fma(-trunc(x / y), y, x)`.
+
+## int32 beside uint32
+
+Triton converts the signed operand to uint32: `i + u`, `i - u`,
+`tl.maximum(i, u)` and `tl.where(c, i, u)` are uint32, and `i // u`, `i % u`
+are rejected. The DSL has no unsigned width and computes these on mathematical
+integers; see the premise in `documents/TritonSubset.md`.

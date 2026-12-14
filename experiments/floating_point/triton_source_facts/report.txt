@@ -361,6 +361,16 @@ i64 -> fp16: cvt.rn.f16.s64
 == fp32 `%`
 div.rn.f32 cvt.rzi.f32.f32 neg.f32 fma.rn.f32
 
+== int32 beside uint32
+i + u -> uint32
+i - u -> uint32
+u - u -> uint32
+tl.maximum(i, u) -> uint32
+tl.where(i < u, i, u) -> uint32
+-u -> uint32
+i // u: fails (TypeError('Cannot use /, #, or % with triton.language.int32 )
+i % u: fails (TypeError('Cannot use /, #, or % with triton.language.int32 )
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True
