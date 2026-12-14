@@ -844,6 +844,8 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     let bb ← scalarLiteralAt a'.dtype b'
     coerceRealArithOperands "tl.where" aa bb
     else pure (a', b')
+  -- Triton's result is uint32 when one branch is: a signed branch is converted.
+  rejectSignedBesideUnsigned32 env "tl.where" a b a' b'
   unless a'.dtype == b'.dtype do
     Macro.throwError "tl.where: branch dtype mismatch"
   let (_, valueShape) ← broadcastTerm a'.shape b'.shape "tl.where branches"

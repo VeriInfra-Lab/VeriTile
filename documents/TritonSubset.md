@@ -88,8 +88,10 @@ rejects `i // u` and `i % u`.
   integer storage reads the integer and then converts it; `dt` does not
   retype the storage.
 - A negative Python integer beside a nonnegative integer value (`pid + -1`,
-  `tl.where(c, pid, -1)`) is a signed integer and the result is signed, as in
-  Triton. It is not a real number.
+  `pid > -1`, `tl.maximum(pid, -1)`, `tl.where(c, pid, -1)`) is a signed
+  integer and the operation is signed, as in Triton. It is not a real number.
+  Beside a uint32 value it is rejected like any signed operand, including as
+  a `tl.where` branch.
 - A shift count of a uint32 value outside `[0, 32)` has no value.
 - Premise that remains: signed integer arithmetic does not leave its type's
   range. The DSL computes signed values on mathematical integers.
