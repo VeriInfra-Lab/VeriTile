@@ -1100,6 +1100,15 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
   let original ← expandExpr env e
   if ctx != "tl.argmax" then
     let eTerm ← widenedMathTerm ctx original
+    -- The index result carries no precision, so an operand computed in fp32
+    -- or fp64 keeps its own: Triton searches the rounded values.
+    let eTerm ← if original.dtype == .real &&
+        (original.computeDType? == some .fp32 || original.computeDType? == some .real) then
+      match original.term with
+      | `(Op.ref $_ $_ $_) | `(Op.load $_ $_ $_) | `(Op.load $_ $_ $_ $_)
+      | `(Op.withPrecision $_ $_ $_) => pure eTerm
+      | _ => original.scopedFloatingTerm
+      else pure eTerm
     let dims := match original.shape with | .dims ds => ds
     let axisIdx ← parseAxisOnlyKwargs ctx dims kwargs
     let outDims ← eraseNth dims axisIdx

@@ -41,4 +41,17 @@ example (I X : RegionName) : (source I X).surfaceBody[6]? = some (.assign .real 
     (.alg .fp32 (.where (.gt .int .nil (.ref .int [] "i") (.constInt 0))
       (.intToReal (.ref .int [] "i")) (.const 0.5))))) := rfl
 
+def searched (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  offs = tl.arange(0, 4)
+  v = tl.load(X + offs)
+  a = tl.argmin(v * 0.1, axis=0)
+}
+
+/-- `tl.argmin` returns an index, which carries no precision either: it
+searches the fp32 products. -/
+example (X : RegionName) : (searched X).surfaceBody[2]? = some (.assign .nat [] "a" (.alg
+    (.argMin ⟨0, by simp⟩ (.withPrecision .real .fp32
+      (.mul .real .scalarR (.ref .real [4] "v") (.const 0.1)))))) := rfl
+
 end VeriTile.Tests.ComparisonOperandPrecision
