@@ -2204,9 +2204,22 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         | `(tritonExpr| -$_:scientific) => Bool.true
         | _ => Bool.false
       let floating (stx : TSyntax `tritonExpr) (e : EOut) : Bool := fp32 e || narrow e || literal stx
-      if floating a a' && floating b b' && !(literal a && literal b) then
+      -- An integer beside a floating operand is converted to fp32.
+      let integer (e : EOut) : Bool :=
+        e.dtype == .nat || e.dtype == .int || e.dtype == .int8 || e.dtype == .int32
+      let integerLiteral (stx : TSyntax `tritonExpr) : Bool :=
+        match stx with
+        | `(tritonExpr| $_:num) => Bool.true
+        | `(tritonExpr| -$_:num) => Bool.true
+        | _ => Bool.false
+      let operand (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
+        floating stx e || integer e || integerLiteral stx
+      if (floating a a' || floating b b') && operand a a' && operand b b' &&
+          !(literal a && literal b) then
         let widen (stx : TSyntax `tritonExpr) (e : EOut) : MacroM (TSyntax `tritonExpr) :=
-          if narrow e then `(tritonExpr| tl.cast($stx:tritonExpr, tl.float32)) else pure stx
+          if narrow e || (integer e && !literal stx && !integerLiteral stx) then
+            `(tritonExpr| tl.cast($stx:tritonExpr, tl.float32))
+          else pure stx
         let a ← widen a a'
         let b ← widen b b'
         return ← expandExpr env (← `(tritonExpr|

@@ -370,7 +370,7 @@ Supported stores:
   a kernel whose quotient leaves that range has no floating-point value here.
   Triton returns `x` when `y` is infinite; infinities are outside the model.
   bf16 and fp16 operands are widened to fp32 and the result is fp32, as for
-  `/`. An integer beside a floating operand of `%` is rejected.
+  `/`. An integer beside a floating operand is converted to fp32.
 - `tl.fma` on three bf16 or three fp16 operands is one fused operation at that
   type, as in Triton. Operands of different types are converted to their
   common type first: fp32 when any operand is fp32, fp16 for bf16 beside fp16.

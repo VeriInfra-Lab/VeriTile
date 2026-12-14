@@ -405,7 +405,8 @@ def main():
             print(f"{src} -> {dst}: " + " ".join(named_instructions(ptx, "cvt")))
 
     print("\n== floating `%`: result type, then PTX")
-    for a, b in (("fp32", "fp32"), ("bf16", "bf16"), ("fp16", "fp16"), ("bf16", "fp16"), ("bf16", "fp32")):
+    for a, b in (("fp32", "fp32"), ("bf16", "bf16"), ("fp16", "fp16"), ("bf16", "fp16"), ("bf16", "fp32"),
+                 ("i32", "fp32"), ("fp32", "i32"), ("u32", "fp32"), ("i32", "bf16"), ("i32", "i32")):
         ptx = compile(ASTSource(fn=remainder, constexprs={}, signature={"A": f"*{a}", "B": f"*{b}", "O": "*fp32"}),
                       target=target).asm["ptx"]
         print(f"{a} % {b}: " + " ".join(named_instructions(ptx, "div|cvt|neg|fma|mul|sub|testp|selp")))
