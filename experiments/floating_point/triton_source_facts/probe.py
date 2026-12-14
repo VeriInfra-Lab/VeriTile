@@ -1395,6 +1395,27 @@ def integer_literal_arithmetic(X, H, CASE: tl.constexpr):
 
 
 @triton.jit
+def broadcast_rank(X, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    x = tl.load(X + o)
+    s = tl.load(X)
+    z = tl.load(X + o[:, None] * 4 + o[None, :])
+    if CASE == "tl.broadcast_to(s, [4, 4])":
+        r = tl.broadcast_to(s, [4, 4])
+    elif CASE == "tl.broadcast_to(x, [4, 4])":
+        r = tl.broadcast_to(x, [4, 4])
+    elif CASE == "tl.broadcast_to(x[None, :], [4, 4])":
+        r = tl.broadcast_to(x[None, :], [4, 4])
+    elif CASE == "tl.broadcast_to(z, [4, 4, 4])":
+        r = tl.broadcast_to(z, [4, 4, 4])
+    elif CASE == "tl.broadcast_to(1.5, [4, 4])":
+        r = tl.broadcast_to(1.5, [4, 4])
+    elif CASE == "z + x":
+        r = z + x
+    tl.static_print("result", r.type)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -2177,6 +2198,16 @@ def main():
         product = re.search(r"arith\.(mulf|addf) [^\n]*: (?:tensor<4x)?(\w+)", text)
         print(f"  {case}: constants " + ", ".join(f"{v} {t}" for v, t in constants if v not in ("0", "4"))
               + f"; {product.group(1)} on {product.group(2)}")
+
+    print("\n== tl.broadcast_to and rank (source IR)")
+    for case in ("tl.broadcast_to(s, [4, 4])", "tl.broadcast_to(x, [4, 4])", "tl.broadcast_to(x[None, :], [4, 4])",
+                 "tl.broadcast_to(z, [4, 4, 4])", "tl.broadcast_to(1.5, [4, 4])", "z + x"):
+        try:
+            source_ir(broadcast_rank, {"CASE": case}, {"X": "*fp32", "CASE": "constexpr"}, target)
+            print(f"  {case}: accepted")
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:90]}")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

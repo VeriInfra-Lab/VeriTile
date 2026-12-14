@@ -188,6 +188,9 @@ conformance claim.
   constant and the arithmetic beside it is fp64; inline, the same literal is
   an fp32 constant. Section "arithmetic on integer literals, and assigned
   floats outside the fp32 range".
+- **`tl.broadcast_to`.** A scalar tensor broadcasts to any shape; any other
+  tensor only to a shape of its own rank; a Python number is rejected.
+  Section "tl.broadcast_to and rank".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

@@ -2591,6 +2591,14 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- already-matching shape is the identity).
       let e' ← expandExpr env e
       let (_, targetShape) ← expandShapeDims "tl.broadcast_to" dims.getElems
+      -- Triton 3.7.1 broadcasts a scalar tensor to any shape and any other
+      -- tensor only to a shape of its own rank; it rejects a Python number.
+      if (pythonConstant? e).isSome then
+        Macro.throwErrorAt e "tl.broadcast_to: a Python number is not a tensor: Triton rejects this"
+      match e'.shape, targetShape with
+      | .dims source, .dims target =>
+          if !source.isEmpty && source.length != target.length then
+            Macro.throwErrorAt e s!"tl.broadcast_to: rank mismatch: a tensor of rank {source.length} to a shape of rank {target.length}; Triton rejects this (index with `None` first)"
       let out ← coerceShape e'.term e'.shape targetShape "tl.broadcast_to"
       keepFloatingPrecision "tl.broadcast_to" out e' e'.dtype targetShape
   | `(tritonExpr| tl.view($e:tritonExpr, [$dims:tritonExpr,*])) => do
