@@ -3448,7 +3448,21 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     | .fp32 | .real =>
         if integer || v'.dtype == .bf16 || v'.dtype == .fp16 then `(tritonExpr| ($v:tritonExpr).to(tl.float32))
         else pure v
-    | .int32 => if floating then `(tritonExpr| ($v:tritonExpr).to(tl.int32)) else pure v
+    | .int32 =>
+        let v ← wrapIntegerLiteral 32 v
+        if floating then `(tritonExpr| ($v:tritonExpr).to(tl.int32))
+        else
+          -- Triton converts the operand to the element type: a wider integer
+          -- is truncated, an unsigned one of the same width reinterpreted,
+          -- and a Python integer outside the range keeps its low bits.
+          let signed? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
+          let unsigned? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
+          let narrows : Bool := match signed?, unsigned? with
+            | some source, _ => decide (32 < source)
+            | none, some source => decide (32 ≤ source)
+            | none, none => Bool.false
+          if narrows then `(tritonExpr| tl.cast($v:tritonExpr, tl.int32))
+          else pure v
     | .int => if floating then `(tritonExpr| ($v:tritonExpr).to(tl.int64)) else pure v
     | _ => pure v
   -- A value read by assignment from a region declared `tl.uint32` is recorded

@@ -470,16 +470,9 @@ partial def expandStore (expandExpr : ExprExpander)
     | some .int32 => some 32
     | some .int8 => some 8
     | _ => none
-  let v ← match literal?, width? with
-    | some value, some width =>
-        let half : Int := 2 ^ (width - 1)
-        if -half ≤ value && value < half then pure v
-        else
-          let wrapped := (value + half) % (2 * half) - half
-          let digits : TSyntax `num := ⟨Syntax.mkNumLit (toString wrapped.natAbs)⟩
-          let positive ← `(tritonExpr| $digits:num)
-          if wrapped < 0 then `(tritonExpr| -$positive:tritonExpr) else pure positive
-    | _, _ => pure v
+  let v ← match width? with
+    | some width => wrapIntegerLiteral width v
+    | none => pure v
   -- Triton 3.7.1 does not convert a value stored through a block pointer: the
   -- element types must be equal. The kinds, the float formats and the known
   -- integer widths are compared here.

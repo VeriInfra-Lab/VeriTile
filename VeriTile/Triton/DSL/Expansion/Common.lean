@@ -1424,6 +1424,27 @@ partial def natDimTerm (ctx : String) (d : TSyntax `tritonExpr) :
       `(($aTerm / $bTerm : Nat))
   | _ => Macro.throwError (ctx ++ ": each entry must be a numeric literal or `$(t)` antiquote")
 
+/-- A Python integer outside a signed element type of `width` bits keeps its
+low bits when Triton converts it: `3000000000` becomes `-1294967296` for
+int32. Other expressions, and literals inside the range, are returned as
+written. -/
+def wrapIntegerLiteral (width : Nat) (v : TSyntax `tritonExpr) :
+    MacroM (TSyntax `tritonExpr) := do
+  let literal? : Option Int := match v with
+    | `(tritonExpr| $n:num) => some (Int.ofNat n.getNat)
+    | `(tritonExpr| -$e:tritonExpr) =>
+        match e with
+        | `(tritonExpr| $n:num) => some (-(Int.ofNat n.getNat))
+        | _ => none
+    | _ => none
+  let some value := literal? | return v
+  let half : Int := 2 ^ (width - 1)
+  if -half ≤ value && value < half then return v
+  let wrapped := (value + half) % (2 * half) - half
+  let digits : TSyntax `num := ⟨Syntax.mkNumLit (toString wrapped.natAbs)⟩
+  let positive ← `(tritonExpr| $digits:num)
+  if wrapped < 0 then `(tritonExpr| -$positive:tritonExpr) else pure positive
+
 /-- Triton 3.7.1 requires every dimension of a tensor it builds to be a power
 of 2 (0 and 1 included). A literal dimension is checked here; a symbolic one
 is a condition on the launch. -/
