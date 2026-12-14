@@ -1637,8 +1637,21 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let term ← `(Op.erf $eTerm)
       let (ct, cp) ← floatingComputeArith? "erf" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
+  | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr)) => do
+      -- Triton emits a maximum followed by a minimum, with the result type
+      -- of that composition, and accepts floating operands only.
+      let x' ← expandExpr env x
+      match x'.dtype with
+      | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => pure ()
+      | _ => Macro.throwError "tl.clamp: Triton supports floating-point operands only"
+      expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))
   | `(tritonExpr| tl.abs($e:tritonExpr)) => do
       let e' ← expandExpr env e
+      -- Integer absolute value. Integers are mathematical here, so the
+      -- overflow of the most negative machine value is not represented.
+      if e'.dtype == .nat then return e'
+      if e'.dtype == .int || e'.dtype == .int8 || e'.dtype == .int32 then
+        return ← expandExpr env (← `(tritonExpr| tl.where(($e) < 0, -($e), $e)))
       let dtype ← e'.dtype.floatProof
       let term ← `(Op.absFloat $dtype $e'.term)
       match e'.computeDType? with
