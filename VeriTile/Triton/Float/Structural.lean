@@ -195,6 +195,8 @@ structure Algebra (α : Type) where
   /-- Source `tl.div_rn`, supplied independently from ordinary division.
   Missing support fails even when the result tile is empty. -/
   divRN : Option (α → α → α) := none
+  /-- The correctly rounded square root, when the model supplies one. -/
+  sqrtRN : Option (α → α) := none
 
 /-- Interpret explicit zero padding in the access channel.
 Floating zero is interpreted by the algebra, never by the carrier's arbitrary
@@ -635,6 +637,9 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
   | .log2 a, s => return (M.unary p .log2) ∘ (← evalOp M p a s)
   | .sigmoid a, s => return (M.unary p .sigmoid) ∘ (← evalOp M p a s)
   | .sqrt a, s => return (M.unary p .sqrt) ∘ (← evalOp M p a s)
+  | .sqrtRN a, s => do
+      let f ← M.sqrtRN
+      return f ∘ (← evalOp M p a s)
   | .rsqrt a, s => return (M.unary p .rsqrt) ∘ (← evalOp M p a s)
   | .libdeviceRsqrt a, s => return (M.unary p .libdeviceRsqrt) ∘ (← evalOp M p a s)
   | .tanh a, s => return (M.unary p .tanh) ∘ (← evalOp M p a s)

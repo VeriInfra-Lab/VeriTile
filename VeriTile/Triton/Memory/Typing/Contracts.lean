@@ -163,6 +163,7 @@ def Op.RespectsRegionTyping (Γ : RegionTyping) : Op dtype shape → Prop
   | .log2 a => a.RespectsRegionTyping Γ
   | .sigmoid a => a.RespectsRegionTyping Γ
   | .sqrt a => a.RespectsRegionTyping Γ
+  | .sqrtRN a => a.RespectsRegionTyping Γ
   | .rsqrt a => a.RespectsRegionTyping Γ
   | .libdeviceRsqrt a => a.RespectsRegionTyping Γ
   | .tanh a => a.RespectsRegionTyping Γ

@@ -357,6 +357,11 @@ Supported stores:
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
   composition's result type, as in Triton. An integer operand is rejected; convert it first.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
+- `tl.sqrt_rn` on fp32 is the correctly rounded root, a different operation
+  from `tl.sqrt` (an unspecified function, since Triton's instruction is
+  approximate). Its floating-point value comes from the model's rounded-root
+  field, as `tl.div_rn` uses the rounded-quotient field; a model without one
+  gives it no value. Other operand types are rejected, as in Triton.
 - `tl.floor` and `tl.ceil` on fp32 follow the conversions Triton emits
   (`cvt.rmi.ftz.f32.f32`, `cvt.rpi.ftz.f32.f32`): exact rounding to an integer,
   with a subnormal input flushed to zero first, so the floor of a negative

@@ -133,6 +133,7 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .log2 a => .log2 a.eraseDType
   | .sigmoid a => .sigmoid a.eraseDType
   | .sqrt a => .sqrt a.eraseDType
+  | .sqrtRN a => .sqrtRN a.eraseDType
   | .rsqrt a => .rsqrt a.eraseDType
   | .libdeviceRsqrt a => .libdeviceRsqrt a.eraseDType
   | .tanh a => .tanh a.eraseDType

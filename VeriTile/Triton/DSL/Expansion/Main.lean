@@ -1441,6 +1441,18 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let fp ← `(Op.divRN $bc $avScoped $bvScoped)
       let compute ← fp32ComputeExpr fp
       pure ⟨term,.real,shape,some compute,some .fp32⟩
+  | `(tritonExpr| tl.sqrt_rn($a:tritonExpr)) => do
+      -- The correctly rounded square root (`sqrt.rn.f32`). `tl.sqrt` is the
+      -- approximate instruction and stays an unspecified function.
+      let a' ← expandExpr env a
+      unless a'.dtype == .real && a'.computeDType? == some .fp32 do
+        Macro.throwError "tl.sqrt_rn requires an FP32 operand"
+      ensureComputeArithComposable "tl.sqrt_rn" a'
+      let av ← realMathTerm "tl.sqrt_rn operand" a'
+      let term ← `(Op.sqrtRN $av)
+      let avScoped ← realMathTerm "tl.sqrt_rn operand" { a' with term := ← a'.scopedFloatingTerm }
+      let compute ← fp32ComputeExpr (← `(Op.sqrtRN $avScoped))
+      pure ⟨term, .real, a'.shape, some compute, some .fp32⟩
   | `(tritonExpr| tl.exp($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "tl.exp" e'

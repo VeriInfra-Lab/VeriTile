@@ -110,6 +110,7 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .log2 a => safeOp M p bounds s a
   | .sigmoid a => safeOp M p bounds s a
   | .sqrt a => safeOp M p bounds s a
+  | .sqrtRN a => safeOp M p bounds s a
   | .rsqrt a => safeOp M p bounds s a
   | .libdeviceRsqrt a => safeOp M p bounds s a
   | .tanh a => safeOp M p bounds s a
