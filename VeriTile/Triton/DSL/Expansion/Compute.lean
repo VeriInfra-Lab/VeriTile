@@ -295,7 +295,9 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
       (match e.term with | `(Op.ref $_ $_ $_) => Bool.true | _ => Bool.false)
   -- The index of a `range` loop is an int32 tensor in Triton: beside a Python
   -- float it is converted to fp32 and the product is an fp32 product.
+  -- A value of an unsigned type is a tensor too: only tensors have one.
   let tensorIndex (stx : TSyntax `tritonExpr) : Bool :=
+    (unsignedWidth? env stx).isSome ||
     match stx with
     | `(tritonExpr| $i:ident) => envIsTensorIndex env i.getId.toString
     | _ => Bool.false

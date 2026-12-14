@@ -1659,13 +1659,16 @@ def main():
         ops = re.findall(r"arith\.(addi|addf|divf|sitofp)\b[^\n]*?: (i\d+|f\d+)", text)
         print(f"  a = 1; if c: a = 2; r = {case}: " + " | ".join(f"{name} {kind}" for name, kind in ops if kind != "i64"))
 
-    print("\n== an update of an int32 variable (source IR, before the store converts)")
-    for case in ('a += 1', 'a = a + 1', 'a *= 3', 'a += 1.5', 'a /= 2', 'a = a / (2)'):
-        text = source_ir(integer_update, {"CASE": case},
-                         {"O": "*fp64", "I": "*i32", "CASE": "constexpr"}, target)
-        ops = re.findall(r"arith\.(addi|muli|addf|divf|sitofp|extf)\b[^\n]*?: (i\d+|f\d+)", text)
-        ops = [f"{name} {kind}" for name, kind in ops if kind != "i64"]
-        print(f"  {case}: " + " | ".join(ops[:-1]))
+    print("\n== an update of a variable, by its type (source IR, before the store converts)")
+    for kind in ("i32", "u8", "u32", "bf16"):
+        for case in ('a += 1', 'a = a + 1', 'a *= 3', 'a += 1.5', 'a /= 2', 'a = a / (2)'):
+            text = source_ir(integer_update, {"CASE": case},
+                             {"O": "*fp64", "I": "*" + kind, "CASE": "constexpr"}, target)
+            ops = re.findall(r"arith\.(addi|muli|addf|mulf|divf|sitofp|uitofp|extf)\b[^\n]*?: (i\d+|f\d+|bf16)", text)
+            ops = [f"{name} {width}" for name, width in ops if width != "i64"]
+            while ops and ops[-1].split()[0] in ("sitofp", "uitofp", "extf"):
+                ops.pop()
+            print(f"  {kind}: {case}: " + " | ".join(ops))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
