@@ -231,6 +231,29 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- Triton 3.7.1 arithmetic on Bool (i1) tensors. Two Bool operands are
+  -- added and subtracted in one bit, which is exclusive or. A Bool beside
+  -- another type is converted to it: 1 for true, 0 for false.
+  if a'.dtype == .bool || b'.dtype == .bool then
+    let oneBit := match op with | `(Op.add) | `(Op.sub) => Bool.true | _ => Bool.false
+    if a'.dtype == .bool && b'.dtype == .bool && oneBit then
+      return ← expandExpr env (← `(tritonExpr| (($a) & ~($b)) | (~($a) & ($b))))
+    if (a'.dtype == .bool && (unsignedWidth? env b).isSome) ||
+        (b'.dtype == .bool && (unsignedWidth? env a).isSome) then
+      Macro.throwError (ctx ++ ": a Bool value beside an unsigned value is not modeled; convert the Bool explicitly")
+    -- Beside a Python float the Bool becomes fp32 and the arithmetic is fp32.
+    let rec pythonFloat : TSyntax `tritonExpr → Bool
+      | `(tritonExpr| ($inner:tritonExpr)) => pythonFloat inner
+      | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
+      | _ => Bool.false
+    -- True division converts both operands to fp32.
+    let division := match op with | `(Op.div) => Bool.true | _ => Bool.false
+    let convert (value other : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+      if division || pythonFloat other then `(tritonExpr| ($value).to(tl.int32).to(tl.float32))
+      else `(tritonExpr| ($value).to(tl.int32))
+    let a2 ← if a'.dtype == .bool then convert a b else pure a
+    let b2 ← if b'.dtype == .bool then convert b a else pure b
+    return ← expandArith expandExpr env ctx op a2 b2
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
   let a' ← pythonDoubleBeside64 b' a'
@@ -556,11 +579,14 @@ partial def expandBoolMaskMul? (expandExpr : ExprExpander) (env : Env)
     if let some value ← intLiteral b then return some (← mkInt a' value)
   if b'.dtype == .bool && a'.computeDType?.isNone then
     if let some value ← intLiteral a then return some (← mkInt b' value)
+  -- Triton 3.7.1 converts the Bool tensor to the other operand's type and
+  -- multiplies: a false mask times an infinity or a NaN is NaN, and times a
+  -- negative number is -0. Two Bool tensors multiply in one bit, which is
+  -- conjunction.
   match a'.dtype, b'.dtype with
-  | .bool, .real => pure (some (← mk a' b' b))
-  | .real, .bool => pure (some (← mk b' a' a))
+  | .bool, .bool => pure (some (← expandExpr env (← `(tritonExpr| ($a) & ($b)))))
   | .bool, _ | _, .bool =>
-      Macro.throwError "bool mask multiplication currently supports Bool * Real only"
+      pure (some (← expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b))
   | _, _ => pure none
 
 partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
@@ -807,6 +833,11 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- A comparison with a Bool operand compares the values 0 and 1.
+  if a'.dtype == .bool || b'.dtype == .bool then
+    let a ← if a'.dtype == .bool then `(tritonExpr| ($a).to(tl.int32)) else pure a
+    let b ← if b'.dtype == .bool then `(tritonExpr| ($b).to(tl.int32)) else pure b
+    return ← expandCmp expandExpr env ctx op a b
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
   -- A bf16 or fp16 tensor beside a Python number or an fp32 tensor is compared

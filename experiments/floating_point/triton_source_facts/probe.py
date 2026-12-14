@@ -921,6 +921,49 @@ def static_range_unrolled(O, X, I, CASE: tl.constexpr):
 
 
 @triton.jit
+def boolean_arithmetic(O, X, I, CASE: tl.constexpr):
+    x = tl.load(X)
+    i = tl.load(I)
+    c = i > 0
+    d = i > 1
+    if CASE == 'c + d':
+        r = c + d
+    elif CASE == 'c - d':
+        r = c - d
+    elif CASE == 'c * d':
+        r = c * d
+    elif CASE == '-c':
+        r = -c
+    elif CASE == 'c < d':
+        r = c < d
+    elif CASE == 'c == d':
+        r = c == d
+    elif CASE == 'c + 1':
+        r = c + 1
+    elif CASE == 'c + 1.5':
+        r = c + 1.5
+    elif CASE == 'c * i':
+        r = c * i
+    elif CASE == 'c * x':
+        r = c * x
+    elif CASE == 'c * 2.0':
+        r = c * 2.0
+    elif CASE == 'c / d':
+        r = c / d
+    elif CASE == 'i.to(tl.int1)':
+        r = i.to(tl.int1)
+    elif CASE == 'x.to(tl.int1)':
+        r = x.to(tl.int1)
+    elif CASE == 'c.to(tl.float32)':
+        r = c.to(tl.float32)
+    elif CASE == 'c.to(tl.int32)':
+        r = c.to(tl.int32)
+    else:
+        r = x
+    tl.store(O, r)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1462,6 +1505,19 @@ def main():
         except Exception as error:
             lines = [line for line in str(error).strip().splitlines() if line.strip()]
             print(f"  {case}: rejected: {lines[-1][:110]}")
+
+    print("\n== Bool (i1) operands: the instructions after the two comparisons (source IR)")
+    for case in ('c + d', 'c - d', 'c * d', '-c', 'c < d', 'c == d', 'c + 1', 'c + 1.5', 'c * i', 'c * x', 'c * 2.0', 'c / d', 'i.to(tl.int1)', 'x.to(tl.int1)', 'c.to(tl.float32)', 'c.to(tl.int32)'):
+        try:
+            text = source_ir(boolean_arithmetic, {"CASE": case},
+                             {"O": "*fp32", "X": "*fp32", "I": "*i32", "CASE": "constexpr"}, target)
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:110]}")
+            continue
+        ops = re.findall(r"arith\.(addi|subi|muli|andi|xori|addf|mulf|divf|extui|uitofp|sitofp|cmpi \w+|cmpf \w+)\b[^\n]*?: (i\d+|f\d+)", text)
+        ops = [f"{name} {width}" for name, width in ops if width != "i64"]
+        print(f"  {case}: " + " | ".join(ops[2:]))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

@@ -16,11 +16,15 @@ def source : ComputeKernel := triton {
   b = -0.1 * (pid > 1)
 }
 
+/-- The mask is converted to fp32 and multiplied, as Triton does (`uitofp`,
+`mulf`); the product is not a selection. -/
 example : source.surfaceBody[1]? = some (.assign .real [] "a" (.compute (.alg .fp32
-    (.where (.gt .nat .nil (.ref .nat [] "pid") (.constNat 1)) (.const 0.1) (.const 0))))) := rfl
+    (.mul .real .nil (.intToReal (.boolToInt (.gt .nat .nil (.ref .nat [] "pid") (.constNat 1))))
+      (.const 0.1))))) := rfl
 
 example : source.surfaceBody[2]? = some (.assign .real [] "b" (.compute (.alg .fp32
-    (.where (.gt .nat .nil (.ref .nat [] "pid") (.constNat 1)) (.const (-0.1)) (.const 0))))) := rfl
+    (.mul .real .nil (.const (-0.1))
+      (.intToReal (.boolToInt (.gt .nat .nil (.ref .nat [] "pid") (.constNat 1)))))))) := rfl
 
 def integerProduct : ComputeKernel := triton {
   pid = tl.program_id(0)

@@ -97,6 +97,13 @@ conformance claim.
   assigned in the body and the index are defined after the loop, and with
   zero iterations a variable first assigned in the body is undefined.
   Section "tl.static_range is unrolled".
+- **Bool operands.** Two Bool tensors are added, subtracted and multiplied
+  in one bit (`addi`, `subi`, `muli` on i1), so the sum and the difference
+  are exclusive or and the product is conjunction. A Bool beside another
+  type is zero-extended or converted to it and the operation runs there:
+  `c * x` on fp32 is `mulf` of `uitofp c` and `x`, not a selection, so a
+  false mask times an infinity is NaN. `.to(tl.int1)` compares with zero.
+  Section "Bool (i1) operands".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give
