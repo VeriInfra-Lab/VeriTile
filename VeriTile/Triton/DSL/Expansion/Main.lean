@@ -2156,8 +2156,23 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.dot($a:tritonExpr, $b:tritonExpr)) => do
       expandDot expandExpr env a b
   | `(tritonExpr| tl.dot($a:tritonExpr, $b:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
-      let (options, resultHint) ← expandDotOptions kwargs
-      expandDot expandExpr env a b (some options) resultHint
+      -- Triton also takes the accumulator by keyword.
+      let mut acc? : Option (TSyntax `tritonExpr) := none
+      let mut rest : Array (TSyntax `tritonReduceKwarg) := #[]
+      for kw in kwargs do
+        match kw with
+        | `(tritonReduceKwarg| $key:ident=$value:tritonExpr) =>
+            if key.getId.toString == "acc" then
+              if acc?.isSome then Macro.throwError "tl.dot: repeated option `acc`"
+              acc? := some value
+            else rest := rest.push kw
+        | _ => rest := rest.push kw
+      let (options, resultHint) ← expandDotOptions rest
+      match acc? with
+      | some acc =>
+          if rest.isEmpty then expandDotAcc expandExpr env a b acc
+          else expandDotAcc expandExpr env a b acc (some options) resultHint
+      | none => expandDot expandExpr env a b (some options) resultHint
   | `(tritonExpr| tl.dot($a:tritonExpr, $b:tritonExpr, $acc:tritonExpr)) => do
       expandDotAcc expandExpr env a b acc
   | `(tritonExpr| tl.dot($a:tritonExpr, $b:tritonExpr, $acc:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do

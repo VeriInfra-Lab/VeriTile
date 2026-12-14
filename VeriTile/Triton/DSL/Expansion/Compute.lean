@@ -1821,7 +1821,11 @@ def expandDotOptions (kwargs : Array (TSyntax `tritonReduceKwarg)) :
           resultHint := some info
           let dtype ← info.term
           pure ("out_dtype", ← `({ $result with outDType := some $dtype }))
-      | `(tritonReduceKwarg| input_precision=$mode:str) =>
+      | `(tritonReduceKwarg| input_precision=$mode:str) => do
+          unless ["tf32", "tf32x3", "ieee", "bf16x3", "bf16x6"].contains mode.getString do
+            Macro.throwError
+              ("tl.dot: input_precision `" ++ mode.getString ++
+                "` is not one of tf32, tf32x3, ieee, bf16x3, bf16x6; Triton rejects this")
           pure ("input_precision", ← `({ $result with inputPrecision := some $mode }))
       | `(tritonReduceKwarg| $key:ident=$value:tritonExpr) => do
           let name := key.getId.toString
