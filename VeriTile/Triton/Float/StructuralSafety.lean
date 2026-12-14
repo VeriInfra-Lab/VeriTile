@@ -144,6 +144,7 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .reduceMax _ _ a => safeOp M p bounds s a
   | .reduceMaxNat _ _ a => safeOp M p bounds s a
   | .reduceMaxInt _ _ a => safeOp M p bounds s a
+  | .reduceSumInt _ _ a => safeOp M p bounds s a
   | .reduceSum _ _ a => safeOp M p bounds s a
   | .reduceSumBool _ _ a => safeOp M p bounds s a
   | .reduceSumTyped _ _ _ a => safeOp M p bounds s a

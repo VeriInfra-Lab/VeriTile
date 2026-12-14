@@ -425,6 +425,7 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
   | .reduceMax _ _ a => a.check ctx
   | .reduceMaxNat _ _ a => a.check ctx
   | .reduceMaxInt _ _ a => a.check ctx
+  | .reduceSumInt _ _ a => a.check ctx
   | .reduceSum _ _ a => a.check ctx
   | .reduceSumBool _ _ a => a.check ctx
   | .reduceSumTyped _ _ _ a => a.check ctx

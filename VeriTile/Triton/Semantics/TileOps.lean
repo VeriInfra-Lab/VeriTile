@@ -741,6 +741,12 @@ noncomputable def Tile.reduceMaxInt {shape : TileShape}
     Option (Tile .int (TileShape.reduceShape shape axis keepDims)) :=
   (TileShape.discreteMaximum axis keepDims x.data).map Tile.mk
 
+/-- Signed integer sum over an axis. -/
+noncomputable def Tile.reduceSumInt {shape : TileShape}
+    (axis : Fin shape.length) (keepDims : Bool) (x : Tile .int shape) :
+    Option (Tile .int (TileShape.reduceShape shape axis keepDims)) :=
+  (TileShape.discreteSum axis keepDims x.data).map Tile.mk
+
 /-- Directed scan along an axis. At each output index, folds all input lanes
 whose coordinate on `axis` is `≤` the output coordinate (`.forward`, a prefix
 scan) or `≥` it (`.reverse`, a suffix scan — `reverse=True`). Every `ScanOp`

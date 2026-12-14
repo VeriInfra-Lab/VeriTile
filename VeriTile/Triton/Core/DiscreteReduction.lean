@@ -20,6 +20,14 @@ def discreteBoolSum {shape : TileShape} (axis : Fin shape.length) :
   | Bool.false, x => fun out => boolCount32 (fun k => x (insertAxisIndex shape axis out k))
   | Bool.true, x => fun out => boolCount32 (fun k => x (replaceAxisIndex shape axis out k))
 
+/-- Exact sum for discrete carriers. It always has a value; the `Option`
+matches `discreteMaximum`, so both reductions share one evaluation shape. -/
+def discreteSum {β : Type} [AddCommMonoid β] {shape : TileShape}
+    (axis : Fin shape.length) : (keepDims : Bool) → (TileIndex shape → β) →
+      Option (TileIndex (reduceShape shape axis keepDims) → β)
+  | Bool.false, x => some (fun out => ∑ k, x (insertAxisIndex shape axis out k))
+  | Bool.true, x => some (fun out => ∑ k, x (replaceAxisIndex shape axis out k))
+
 /-- Exact integer argmax. The ordered fold replaces the current best only
 on strict improvement, retaining the leftmost lane among equal maxima.
 An empty axis retains the legacy real interpreter's index-zero convention. -/

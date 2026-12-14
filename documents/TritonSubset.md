@@ -501,7 +501,12 @@ Supported stores:
   int8 and int32 values and keeps int64 and unsigned values. The integer
   channels have a maximum reduction only, so `tl.min` is the negated maximum
   of the negated values; model integers are unbounded, so this is the
-  minimum. `tl.sum` of an integer tile is not modeled.
+  minimum.
+- **`tl.sum` of an integer tile** stays on the integer channel
+  (`Op.reduceSumInt`): int32 for int8 and int32 values, int64 kept. Model
+  integers are unbounded, so a sum that leaves the storage width is outside
+  the model. The sum of `tl.uint32` values wraps modulo 2^32 in Triton and is
+  rejected.
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
   variable that enters a `range` loop and leaves its body with another dtype
   or shape; the DSL rejects the same programs. Triton unrolls a
