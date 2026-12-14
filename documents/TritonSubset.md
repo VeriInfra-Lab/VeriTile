@@ -475,7 +475,9 @@ Supported stores:
   is `h * 3`, a bf16 product, and `r = 2 * 3` assigns the integer 6. The DSL
   used to read `1 + 2` as a sum of two real constants, which widened a bf16
   tensor beside it to fp32 and left the product unrounded. `//` and `%`
-  round toward minus infinity (`-7 // 2` is `-4`).
+  round toward minus infinity (`-7 // 2` is `-4`). `<<`, `>>`, `&`, `|` and
+  `^` on non-negative integer literals fold as well (`h * (1 << 3)` is
+  `h * 8`).
 - **A float assigned to a variable must lie in the normal fp32 range.**
   Triton 3.7.1 makes `r = 1e-45`, `r = 3e-39` or `r = 1e40` an fp64 tensor,
   and `x * r` is then fp64 arithmetic. The DSL rejects such an assignment;

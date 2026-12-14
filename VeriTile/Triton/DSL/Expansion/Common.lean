@@ -361,8 +361,19 @@ partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat
       let (floatA, n₁, _) ← pythonConstant? a
       let (floatB, n₂, _) ← pythonConstant? b
       if floatA || floatB || n₂ == 0 then none else some (Bool.false, Int.fmod n₁ n₂, 1)
+  -- Shifts and bitwise operations on two non-negative integers.
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) => bitwise a b fun m n => m <<< n
+  | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => bitwise a b fun m n => m >>> n
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) => bitwise a b fun m n => m &&& n
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) => bitwise a b fun m n => m ||| n
+  | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => bitwise a b fun m n => m ^^^ n
   | _ => none
 where
+  bitwise (a b : TSyntax `tritonExpr) (op : Nat → Nat → Nat) : Option (Bool × Int × Nat) := do
+    let (floatA, n₁, _) ← pythonConstant? a
+    let (floatB, n₂, _) ← pythonConstant? b
+    if floatA || floatB || n₁ < 0 || n₂ < 0 || n₂ > 4096 then none
+    else some (Bool.false, (op n₁.toNat n₂.toNat : Nat), 1)
   /-- Round a positive fraction to a double; `none` outside a range that
   keeps clear of overflow and subnormals. -/
   toDouble (n d : Nat) : Option (Bool × Int × Nat) :=
@@ -427,7 +438,10 @@ partial def foldedPythonNumber? (stx : TSyntax `tritonExpr) : MacroM (Option (TS
     | `(tritonExpr| ($inner:tritonExpr)) => compound inner
     | `(tritonExpr| $_:tritonExpr + $_:tritonExpr) | `(tritonExpr| $_:tritonExpr - $_:tritonExpr)
     | `(tritonExpr| $_:tritonExpr * $_:tritonExpr) | `(tritonExpr| $_:tritonExpr / $_:tritonExpr)
-    | `(tritonExpr| $_:tritonExpr // $_:tritonExpr) | `(tritonExpr| $_:tritonExpr % $_:tritonExpr) => Bool.true
+    | `(tritonExpr| $_:tritonExpr // $_:tritonExpr) | `(tritonExpr| $_:tritonExpr % $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr << $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >> $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr & $_:tritonExpr) | `(tritonExpr| $_:tritonExpr | $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr ^ $_:tritonExpr) => Bool.true
     | _ => Bool.false
   unless compound stx do return none
   if let some (Bool.false, value, _) := pythonConstant? stx then
