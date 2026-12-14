@@ -1063,6 +1063,44 @@ def integer_update(O, I, CASE: tl.constexpr):
 
 
 @triton.jit
+def boolean_constants(O, I, U, CASE: tl.constexpr):
+    i = tl.load(I)
+    u = tl.load(U)
+    c = i > 0
+    d = i > 1
+    cs = tl.load(I + tl.arange(0, 4)) > 0
+    if CASE == 'c + u':
+        r = c + u
+    elif CASE == 'u * c':
+        r = u * c
+    elif CASE == 'tl.max(cs, axis=0)':
+        r = tl.max(cs, axis=0)
+    elif CASE == 'i + True':
+        r = i + True
+    elif CASE == 'u + True':
+        r = u + True
+    elif CASE == 'c + True':
+        r = c + True
+    elif CASE == 'c & True':
+        r = c & True
+    elif CASE == 'i * False':
+        r = i * False
+    elif CASE == 'tl.where(c, True, False)':
+        r = tl.where(c, True, False)
+    elif CASE == 'c == True':
+        r = c == True
+    elif CASE == 'tl.maximum(c, d)':
+        r = tl.maximum(c, d)
+    elif CASE == 'tl.minimum(c, d)':
+        r = tl.minimum(c, d)
+    elif CASE == 'c // d':
+        r = c // d
+    elif CASE == 'c // i':
+        r = c // i
+    tl.store(O, r)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1669,6 +1707,19 @@ def main():
             while ops and ops[-1].split()[0] in ("sitofp", "uitofp", "extf"):
                 ops.pop()
             print(f"  {kind}: {case}: " + " | ".join(ops))
+
+    print("\n== Bool beside an unsigned value, `True`/`False`, and Bool maximum and reductions (source IR)")
+    for case in ('c + u', 'u * c', 'tl.max(cs, axis=0)', 'i + True', 'u + True', 'c + True', 'c & True', 'i * False', 'tl.where(c, True, False)', 'c == True', 'tl.maximum(c, d)', 'tl.minimum(c, d)', 'c // d', 'c // i'):
+        try:
+            text = source_ir(boolean_constants, {"CASE": case},
+                             {"O": "*i64", "I": "*i32", "U": "*u8", "CASE": "constexpr"}, target)
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:105]}")
+            continue
+        ops = re.findall(r"arith\.(addi|muli|andi|xori|ori|maxui|minui|maxsi|select|divui|extui|cmpi \w+)\b[^\n]*?: ([^\n]*?) loc", text)
+        ops = [f"{name} {kind.replace('tensor<', '').replace('>', '')[:12]}" for name, kind in ops if "i64" not in kind]
+        print(f"  {case}: " + " | ".join(ops[3:]))
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

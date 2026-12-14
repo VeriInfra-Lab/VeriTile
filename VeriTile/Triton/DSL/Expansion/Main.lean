@@ -1275,6 +1275,14 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       pure ⟨← substitutePythonIntegers env stx.raw⟩
     else pure stx
   rejectPythonIntegerOutOfRange env stx
+  -- Python's `True` and `False`. Beside a Bool tensor they are Bool
+  -- constants; beside any other tensor Triton converts them like a Bool
+  -- tensor, to 1 and 0 of that type.
+  if let `(tritonExpr| $i:ident) := stx then
+    let name := i.getId.toString
+    if (name == "True" || name == "False") && !env.any (fun entry => entry.1 == name) then
+      let term ← if name == "True" then `(Op.constBool Bool.true) else `(Op.constBool Bool.false)
+      return ⟨term, .bool, SInfo.scalar, none, none⟩
   -- Python evaluates arithmetic on literals before Triton sees it.
   if let some literal ← foldedPythonFloat? stx then
     return ← expandExpr env literal

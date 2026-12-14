@@ -929,6 +929,22 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   bf16: a /= 2: extf bf16 | divf f32
   bf16: a = a / (2): extf bf16 | divf f32
 
+== Bool beside an unsigned value, `True`/`False`, and Bool maximum and reductions (source IR)
+  c + u: extui i1 to i8 | andi i1 | addi i8
+  u * c: extui i1 to i8 | andi i1 | muli i8
+  tl.max(cs, axis=0): extui 4xi1 to 4xi3 | maxsi i32
+  i + True: andi i1 | addi i32
+  u + True: andi i1 | addi i8
+  c + True: andi i1 | addi i1
+  c & True: andi i1
+  i * False: andi i1 | muli i32
+  tl.where(c, True, False): select i1
+  c == True: cmpi eq i1
+  tl.maximum(c, d): maxui i1
+  tl.minimum(c, d): minui i1
+  c // d: divui i1
+  c // i: rejected: TypeError('Cannot use /, #, or % with triton.language.int1 and triton.language.int32 because they have di
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

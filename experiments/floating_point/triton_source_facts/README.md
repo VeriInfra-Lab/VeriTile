@@ -129,6 +129,14 @@ conformance claim.
   operands to fp32 and divides there. On bf16, `a += 1` and `a += 1.5` are
   bf16 arithmetic and `a /= 2` widens to fp32 and divides there. Section "an
   update of a variable, by its type".
+- **`True`, `False` and more Bool operands.** Beside a tensor, `True` and
+  `False` are 1 and 0 of the tensor's type: `i + True` adds 1 in int32,
+  `u + True` in uint8, and `c + True` on a Bool `c` is the one-bit sum. A
+  Bool beside a value of an unsigned type is zero-extended to that type.
+  `tl.maximum` and `tl.minimum` of two Bool tensors are `maxui` and `minui`
+  on i1. `tl.max` of a Bool tensor widens to int32 first. `c // d` on two
+  Bool tensors is `divui` on i1, and `c // i` is rejected. Section "Bool
+  beside an unsigned value".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

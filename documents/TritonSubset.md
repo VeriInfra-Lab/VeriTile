@@ -590,9 +590,12 @@ Supported stores:
   false mask times an infinity or a NaN is NaN, and times a negative number
   is -0. `x.to(tl.int1)` is `x != 0`, and a Bool converts to any integer or
   floating type as 0 or 1. Comparisons between Bool values compare 0 and 1.
-  A Bool beside an unsigned value, Bool floor division, `tl.max` of Bool
-  values and the Python constants `True` and `False` in arithmetic are
-  rejected.
+  A Bool beside a value of an unsigned type becomes that type. `True` and
+  `False` are Bool constants and follow the same rules, so `i + True` adds 1
+  and `c & True` is `c`. `tl.maximum` of two Bool values is disjunction and
+  `tl.minimum` conjunction. `tl.max` of a Bool tensor is the int32 maximum of
+  its 0 and 1 values. Bool floor division and remainder, and `tl.min` of a
+  Bool tensor, are rejected.
 - **`tl.static_range` is unrolled in Triton.** The DSL keeps a
   `tl.static_range` loop as a loop over typed registers when every variable
   keeps its type and nothing first assigned in the body, nor the index, is
