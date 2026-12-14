@@ -85,6 +85,10 @@ pointer is rounded once (`cvt.rn.bf16.s32`). Floating `%` is
 `fma(-trunc(x / y), y, x)` in fp32, with `x` returned when `y` is infinite;
 bf16 and fp16 operands are widened and the result is fp32.
 
+A shift by a tensor count is LLVM `shl`, `ashr` or `lshr`, whose result is
+poison for a count of the bit width or more; a literal count of 40 or 33 makes
+the stored value `poison` outright ("shift count: the LLVM instruction").
+
 ## int32 beside uint32
 
 Triton converts the signed operand to uint32: `i + u`, `i - u`,

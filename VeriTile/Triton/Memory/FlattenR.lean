@@ -206,6 +206,7 @@ def Op.SafeAtR (R : RoundingModel) (bounds : RegionBounds) (s : BlockState) : Op
   | .libdevicePowi _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .where c a b => c.SafeAtR R bounds s ∧ a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .ite c a b => c.SafeAtR R bounds s ∧ a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
+  | .natRequire c a => c.SafeAtR R bounds s ∧ a.SafeAtR R bounds s
   | .reduceMin _ _ a => a.SafeAtR R bounds s
   | .reduceMax _ _ a => a.SafeAtR R bounds s
   | .reduceMaxNat _ _ a => a.SafeAtR R bounds s
@@ -990,6 +991,16 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
       cases hvc : evalOpR R c s with
       | none => rfl
       | some vc => by_cases hb : vc.data PUnit.unit = true <;> simp [hb]
+  | _, _, .natRequire c a, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      obtain ⟨hmc, hma⟩ := hms
+      obtain ⟨hkc, hka⟩ := hok
+      simp only [flattenOp, evalOpR,
+        evalOpR_flatten A hd hcov R c s hmc hkc hu,
+        evalOpR_flatten A hd hcov R a s hma hka hu,
+        A.trTileFun_data (d := .bool) (by decide) (by decide),
+        A.trTileFun_data (d := .nat) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .transpose a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok

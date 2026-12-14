@@ -2097,10 +2097,13 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let right ← expandNatExpectedExpr env b
         let (bc, shape) ← broadcastTerm left.shape right.shape "signed left shift"
         return ⟨← `(Op.intShiftLeft $bc $left.term $right.term), .int, shape, none, none⟩
+      let unsigned := unsigned32Variable env a
       let out ← expandNatBitwise expandExpr env "`<<`" (← `(Op.shiftLeft)) a b
-      if unsigned32Variable env a then wrapUnsigned32 "uint32 shift" out else pure out
+        (unsignedWidth := if unsigned then some 32 else none)
+      if unsigned then wrapUnsigned32 "uint32 shift" out else pure out
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => do
       expandNatBitwise expandExpr env "`>>`" (← `(Op.shiftRight)) a b
+        (unsignedWidth := if unsigned32Variable env a then some 32 else none)
   | `(tritonExpr| ~$a:tritonExpr) => do
       let a' ← expandExpr env a
       -- Two's-complement complement of a signed integer is `-x - 1`, which

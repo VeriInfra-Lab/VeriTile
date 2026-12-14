@@ -256,6 +256,7 @@ def flattenOp (A : FlatAlloc) :
   | _, _, .libdevicePowi bc a b => .libdevicePowi bc (A.flattenOp a) (A.flattenOp b)
   | _, _, .where c a b => .where (A.flattenOp c) (A.flattenOp a) (A.flattenOp b)
   | _, _, .ite c a b => .ite (A.flattenOp c) (A.flattenOp a) (A.flattenOp b)
+  | _, _, .natRequire c a => .natRequire (A.flattenOp c) (A.flattenOp a)
   | _, _, .reduceMin ax kd a => .reduceMin ax kd (A.flattenOp a)
   | _, _, .reduceMax ax kd a => .reduceMax ax kd (A.flattenOp a)
   | _, _, .reduceMaxNat ax kd a => .reduceMaxNat ax kd (A.flattenOp a)
@@ -588,6 +589,7 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .libdevicePowi _ a b => a.FlattenOk ∧ b.FlattenOk
   | .where c a b => c.FlattenOk ∧ a.FlattenOk ∧ b.FlattenOk
   | .ite c a b => c.FlattenOk ∧ a.FlattenOk ∧ b.FlattenOk
+  | .natRequire c a => c.FlattenOk ∧ a.FlattenOk
   | .reduceMin _ _ a => a.FlattenOk
   | .reduceMax _ _ a => a.FlattenOk
   | .reduceMaxNat _ _ a => a.FlattenOk
@@ -728,6 +730,7 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .libdevicePowi _ a b => a.FlattenOkR ∧ b.FlattenOkR
   | .where c a b => c.FlattenOkR ∧ a.FlattenOkR ∧ b.FlattenOkR
   | .ite c a b => c.FlattenOkR ∧ a.FlattenOkR ∧ b.FlattenOkR
+  | .natRequire c a => c.FlattenOkR ∧ a.FlattenOkR
   | .reduceMin _ _ a => a.FlattenOkR
   | .reduceMax _ _ a => a.FlattenOkR
   | .reduceMaxNat _ _ a => a.FlattenOkR
@@ -1019,6 +1022,7 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .libdevicePowi _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .where c a b => c.SafeAt bounds s ∧ a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .ite c a b => c.SafeAt bounds s ∧ a.SafeAt bounds s ∧ b.SafeAt bounds s
+  | .natRequire c a => c.SafeAt bounds s ∧ a.SafeAt bounds s
   | .reduceMin _ _ a => a.SafeAt bounds s
   | .reduceMax _ _ a => a.SafeAt bounds s
   | .reduceMaxNat _ _ a => a.SafeAt bounds s
@@ -1798,6 +1802,16 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
       cases hvc : evalOp c s with
       | none => rfl
       | some vc => by_cases hb : vc.data PUnit.unit = true <;> simp [hb]
+  | _, _, .natRequire c a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      obtain ⟨hmc, hma⟩ := hms
+      obtain ⟨hkc, hka⟩ := hok
+      simp only [flattenOp, evalOp,
+        evalOp_flatten A hd hcov c s hmc hkc hu,
+        evalOp_flatten A hd hcov a s hma hka hu,
+        A.trTileFun_data (d := .bool) (by decide) (by decide),
+        A.trTileFun_data (d := .nat) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .transpose a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok

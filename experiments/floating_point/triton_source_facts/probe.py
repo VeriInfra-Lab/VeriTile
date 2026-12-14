@@ -210,6 +210,10 @@ def bits(A, B, O, CASE: tl.constexpr):
         r = ~x
     elif CASE == "x << y":
         r = x << y
+    elif CASE == "x << 40":
+        r = x << 40
+    elif CASE == "x >> 33":
+        r = x >> 33
     else:
         r = x >> y
     tl.static_print(CASE, "->", r.dtype)
@@ -636,6 +640,19 @@ def main():
                           signature={"A": f"*{dtype}", "B": f"*{dtype}", "O": f"*{dtype}", "CASE": "constexpr"}),
                 target=target).asm["ptx"]
             print(f"{dtype} {case}: " + " ".join(named_instructions(ptx, "shl|shr|not")))
+
+    print("\n== shift count: the LLVM instruction")
+    print("LLVM defines shl, ashr and lshr only for a count below the bit width; otherwise the result is poison.")
+    for dtype in ("i32", "u32"):
+        for case in ("x << y", "x >> y", "x << 40", "x >> 33"):
+            llir = compile(
+                ASTSource(fn=bits, constexprs={"CASE": case},
+                          signature={"A": f"*{dtype}", "B": f"*{dtype}", "O": f"*{dtype}", "CASE": "constexpr"}),
+                target=target).asm["llir"]
+            found = sorted(set(re.findall(r"= ((?:shl|ashr|lshr)[a-z ]* i32) ", llir)))
+            stored = sorted(set(re.findall(r"st\.global\.b32[^(]*\(i32 ([a-z]+)", llir)))
+            print(f"{dtype} {case}: " + (", ".join(found) if found
+                                         else "no shift instruction; the stored value is " + ", ".join(stored)))
 
     print("\n== an integer stored through a narrow floating pointer")
     for src in ("i8", "i32", "u32", "i64"):

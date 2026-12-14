@@ -579,8 +579,40 @@ private def signedBitOperands (a b : TSyntax `tritonExpr) (aa bb : EOut) :
     | none => pure aa
   pure (aa, bb)
 
+/-- A shift count for an operand of `width` bits. Triton's shift instructions
+have no defined result for a negative count or a count of the width or more,
+so the count exists only inside `[0, width)`. A literal count inside the range
+needs no condition. `signed` is the count before its conversion to the
+natural carrier. -/
+def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count : EOut) :
+    MacroM EOut := do
+  unless count.dtype == .nat do return count
+  let rec literal? (raw : Syntax) (fuel : Nat) : Option Nat :=
+    match fuel with
+    | 0 => none
+    | fuel + 1 =>
+        match raw.isNatLit? with
+        | some n => some n
+        | none =>
+            if raw.getKind == ``Lean.Parser.Term.paren ||
+                raw.getKind == ``Lean.Parser.Term.typeAscription then literal? raw[1] fuel
+            else none
+  let literalInRange : Bool := match count.term with
+    | `(Op.constNat $n:term) => (literal? n.raw 8).any (fun value => decide (value < width))
+    | _ => Bool.false
+  if literalInRange then return count
+  let widthLit : TSyntax `num := ⟨Syntax.mkNumLit (toString width)⟩
+  let (bc, _) ← broadcastTerm count.shape SInfo.scalar ctx
+  let below ← `(Op.lt ComparableDType.nat $bc $count.term (Op.constNat $widthLit))
+  let cond ← match signed with
+    | some i =>
+        let (same, _) ← broadcastTerm count.shape count.shape ctx
+        `(Op.boolAnd $same (Op.ge ComparableDType.int $bc $i.term (Op.constInt 0)) $below)
+    | none => pure below
+  return { count with term := ← `(Op.natRequire $cond $count.term) }
+
 partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
-    (a b : TSyntax `tritonExpr) : MacroM EOut := do
+    (a b : TSyntax `tritonExpr) (unsignedWidth : Option Nat := none) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   ensureAlgorithmOnly ctx a'
@@ -592,10 +624,14 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
     let b' ← if shift then literalInIntegerContext .nat b b' else pure b'
     -- A signed count is read as a natural number. Triton's result is
     -- undefined for a negative count, as it is for a count of the width or
-    -- more; both remain source-domain premises.
-    let b' : EOut ← if shift && (b'.dtype == .int32 || b'.dtype == .int8 || b'.dtype == .int) then
+    -- more, so the count exists only inside `[0, width)`.
+    let signedCount : Option EOut :=
+      if shift && (b'.dtype == .int32 || b'.dtype == .int8 || b'.dtype == .int) then
+        some b'.forgetStorageWidth else none
+    let b' : EOut ← if signedCount.isSome then
         pure { b' with term := ← `(Op.castIntToNat $b'.term), dtype := .nat }
       else pure b'
+    let b' ← if shift then shiftCountInRange ctx width signedCount b' else pure b'
     match op with
     | `(Op.shiftRight) =>
         ensureDType .nat b'.dtype (ctx ++ ": signed shift requires nonnegative Nat count; native count < width remains a source-domain premise")
@@ -626,6 +662,9 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
   let b' ← literalInIntegerContext .nat b b'
   ensureDType .nat a'.dtype ctx
   ensureDType .nat b'.dtype ctx
+  let b' ← match unsignedWidth with
+    | some width => shiftCountInRange ctx width none b'
+    | none => pure b'
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   pure ⟨← `($op $bc $a'.term $b'.term), .nat, outShape, none, none⟩
 

@@ -348,6 +348,25 @@ u32 x << y: shl.b32
 x >> y -> uint32
 u32 x >> y: shr.u32
 
+== shift count: the LLVM instruction
+LLVM defines shl, ashr and lshr only for a count below the bit width; otherwise the result is poison.
+x << y -> int32
+i32 x << y: shl i32
+x >> y -> int32
+i32 x >> y: ashr i32
+x << 40 -> int32
+i32 x << 40: no shift instruction; the stored value is poison
+x >> 33 -> int32
+i32 x >> 33: no shift instruction; the stored value is poison
+x << y -> uint32
+u32 x << y: shl i32
+x >> y -> uint32
+u32 x >> y: lshr i32
+x << 40 -> uint32
+u32 x << 40: no shift instruction; the stored value is poison
+x >> 33 -> uint32
+u32 x >> 33: no shift instruction; the stored value is poison
+
 == an integer stored through a narrow floating pointer
 i8 -> bf16: cvt.s16.s8 cvt.rn.bf16.s16
 i8 -> fp16: cvt.s16.s8 cvt.rn.f16.s16
