@@ -945,6 +945,19 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   c // d: divui i1
   c // i: rejected: TypeError('Cannot use /, #, or % with triton.language.int1 and triton.language.int32 because they have di
 
+== `tl.full` with an integer type and a fill value outside its range (source IR)
+  300 into uint8: the constant is 44 : i8
+  70000 into uint16: the constant is 4464 : i16
+  200 into int8: the constant is -56 : i8
+  3000000000 into int32: the constant is -1294967296 : i32
+  -1 into uint8: rejected (CompilationError)
+  1.5 into uint8: rejected (CompilationError)
+
+== `a = 1`, then a branch assigns a program index (source IR)
+  a = pid: accepted, the joined value is i32
+  a = pid + 1: accepted, the joined value is i32
+  a = n (an int32 argument): accepted, the joined value is i32
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

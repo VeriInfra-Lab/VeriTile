@@ -137,6 +137,14 @@ conformance claim.
   on i1. `tl.max` of a Bool tensor widens to int32 first. `c // d` on two
   Bool tensors is `divui` on i1, and `c // i` is rejected. Section "Bool
   beside an unsigned value".
+- **`tl.full` with an integer type.** A fill value outside the type's range
+  keeps its low bits: 300 into uint8 is 44, 200 into int8 is -56. A negative
+  value or a float into an unsigned type is rejected. Section "`tl.full`
+  with an integer type and a fill value outside its range".
+- **A literal variable and a program index through `if`.** After `a = 1`,
+  a branch that assigns `tl.program_id(0)`, `pid + 1` or an int32 argument
+  is accepted and the joined value is int32. Section "`a = 1`, then a
+  branch assigns a program index".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

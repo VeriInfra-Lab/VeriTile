@@ -995,6 +995,35 @@ def rejectPythonIntegerOutOfRange (env : Env) (stx : TSyntax `tritonExpr) : Macr
   check a b
   check b a
 
+/-- The fill value of `tl.full` with an integer type, as Triton 3.7.1 builds
+the constant: an integer literal outside the type's range keeps its low bits
+(`tl.full((), 300, tl.uint8)` is 44, `tl.full((), 200, tl.int8)` is -56). A
+negative literal with an unsigned type is rejected, as Triton rejects it. -/
+def wrapIntegerFill (dt : TSyntax `tritonDType) (v : TSyntax `tritonExpr) :
+    MacroM (TSyntax `tritonExpr) := do
+  let some value := pythonIntegerLiteralValue? v | return v
+  let signedWidth : Option Nat := match dt with
+    | `(tritonDType| tl.int8) => some 8
+    | `(tritonDType| tl.int16) => some 16
+    | `(tritonDType| tl.int32) => some 32
+    | `(tritonDType| tl.int64) => some 64
+    | _ => none
+  let wrapped : Option Int ← match unsignedDTypeWidth? dt, signedWidth with
+    | some width, _ =>
+        if value < 0 then
+          Macro.throwErrorAt v ("tl.full: a negative fill value with an unsigned type: Triton rejects this")
+        pure (some (value % (2 ^ width : Int)))
+    | none, some width =>
+        let low := value % (2 ^ width : Int)
+        pure (some (if low ≥ (2 ^ (width - 1) : Int) then low - (2 ^ width : Int) else low))
+    | none, none => pure none
+  match wrapped with
+  | some result =>
+      if result == value then return v
+      let magnitude := Syntax.mkNumLit (toString result.natAbs)
+      if result < 0 then `(tritonExpr| -$magnitude:num) else `(tritonExpr| $magnitude:num)
+  | none => return v
+
 /-- An unsigned result reduced modulo 2^width, as Triton's instruction of
 that width leaves it. -/
 def wrapUnsigned (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do

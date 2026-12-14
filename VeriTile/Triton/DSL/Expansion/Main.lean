@@ -1023,6 +1023,33 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
   -- A literal assigned on one path is not the variable's value after the `if`.
   return suspendPythonIntegers ((thenNew.filter kept).map adjust ++ elseOnly.map adjust) ++ base
 
+/-- The variables that are an integer literal on one path through an `if`
+and a natural int32 value (`tl.program_id`, an integer argument) on the other.
+Triton 3.7.1 makes both int32 where the paths join. -/
+partial def naturalBesideLiteralNames (base branchEnv otherEnv : Env) : List String :=
+  let new := branchEnv.take (branchEnv.length - base.length)
+  (new.filterMap fun entry =>
+    let name := entry.1
+    if (name.splitOn ": ").length != 1 || entry.2.1 != .nat || !entry.2.2.1.eq SInfo.scalar then none
+    else if (unsignedWidth? branchEnv ⟨(mkIdent (Name.mkSimple name)).raw⟩).isSome then none
+    else match otherEnv.find? (fun other => other.1 == name) with
+      | some (_, .int, _, _) => if envIsPythonInteger otherEnv name then some name else none
+      | _ => none).eraseDups
+
+/-- The assignments of `names` in `stmts`, at any depth, with their value
+converted to int32. -/
+partial def convertAssignmentsToInt32 (names : List String) (stmts : List (TSyntax `tritonStmt)) :
+    MacroM (List (TSyntax `tritonStmt)) :=
+  stmts.mapM fun st => do
+    let raw ← st.raw.replaceM fun node => do
+      match node with
+      | `(tritonStmt| $i:ident = $e:tritonExpr) =>
+          if names.contains i.getId.toString then
+            return some (← `(tritonStmt| $i:ident = tl.cast($e, tl.int32))).raw
+          else return none
+      | _ => return none
+    return ⟨raw⟩
+
 /-- A variable that enters a loop and is assigned in its body keeps one type.
 
 Triton 3.7.1 rejects a loop-carried variable whose dtype or shape changes in
@@ -2570,6 +2597,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       rejectInexactFP8Fill (← expandDType dt) ((← foldedPythonFloat? v).getD v)
       -- The fill value is a Python float, rounded to fp32 before a narrow type.
       let v ← narrowLiteralSyntax (← expandDType dt) ((← foldedPythonFloat? v).getD v)
+      let v ← wrapIntegerFill dt v
       expandComputeFull expandExpr env dims.getElems v dt
   | `(tritonExpr| tl.full([$dims:tritonExpr,*], $v:tritonExpr,
       $name:ident=$ptr:ident.$dtype:ident.$elem:ident)) => do
@@ -2586,11 +2614,13 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       $valueName:ident=$v:tritonExpr)) => do
       unless dtypeName.getId.getString! == "dtype" && valueName.getId.getString! == "value" do
         Macro.throwError "tl.full: expected kwargs `dtype=` and `value=`"
+      let v ← wrapIntegerFill dt v
       expandComputeFull expandExpr env dims.getElems v dt
   | `(tritonExpr| tl.full([$dims:tritonExpr,*], $valueName:ident=$v:tritonExpr,
       $dtypeName:ident=$dt:tritonDType)) => do
       unless valueName.getId.getString! == "value" && dtypeName.getId.getString! == "dtype" do
         Macro.throwError "tl.full: expected kwargs `value=` and `dtype=`"
+      let v ← wrapIntegerFill dt v
       expandComputeFull expandExpr env dims.getElems v dt
   | `(tritonExpr| tl.full([$dims:tritonExpr,*], $dtypeName:ident=$ptr:ident.$dtype:ident.$elem:ident,
       $valueName:ident=$v:tritonExpr)) => do
@@ -4689,10 +4719,20 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let cond' ← expandBoolCondition env cond
       ensureDType .bool cond'.dtype "if condition"
       ensureShape SInfo.scalar cond'.shape "if condition"
-      let (algThen, computeThen, thenEnv, thenHasCompute) ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
-        (withStaticBool env facts cond Bool.true) thenStmts.toList
-      let (algElse, computeElse, elseEnv, elseHasCompute) ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
-        (withStaticBool env facts cond Bool.false) elseStmts.toList
+      let expandBranches (thenList elseList : List (TSyntax `tritonStmt)) := do
+        let thenResult ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
+          (withStaticBool env facts cond Bool.true) thenList
+        let elseResult ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
+          (withStaticBool env facts cond Bool.false) elseList
+        pure (thenResult, elseResult)
+      let mut branches ← expandBranches thenStmts.toList elseStmts.toList
+      if !staticBoolCond? env cond then
+        let thenNames := naturalBesideLiteralNames env branches.1.2.2.1 branches.2.2.2.1
+        let elseNames := naturalBesideLiteralNames env branches.2.2.2.1 branches.1.2.2.1
+        if !thenNames.isEmpty || !elseNames.isEmpty then
+          branches ← expandBranches (← convertAssignmentsToInt32 thenNames thenStmts.toList)
+            (← convertAssignmentsToInt32 elseNames elseStmts.toList)
+      let ((algThen, computeThen, thenEnv, thenHasCompute), (algElse, computeElse, elseEnv, elseHasCompute)) := branches
       let nextEnv ←
         if staticBoolCond? env cond then
           pure (mergeStaticBranchEnv env thenEnv elseEnv)
@@ -4706,8 +4746,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let cond' ← expandBoolCondition env cond
       ensureDType .bool cond'.dtype "if condition"
       ensureShape SInfo.scalar cond'.shape "if condition"
-      let (algBody, computeBody, bodyEnv, bodyHasCompute) ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
+      let mut body ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
         (withStaticBool env facts cond Bool.true) stmts.toList
+      if !staticBoolCond? env cond then
+        let names := naturalBesideLiteralNames env body.2.2.1 env
+        if !names.isEmpty then
+          body ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
+            (withStaticBool env facts cond Bool.true) (← convertAssignmentsToInt32 names stmts.toList)
+      let (algBody, computeBody, bodyEnv, bodyHasCompute) := body
       let bodyEnv ←
         if staticBoolCond? env cond then pure bodyEnv
         else joinRuntimeBranchEnv "if" env bodyEnv env

@@ -1101,6 +1101,40 @@ def boolean_constants(O, I, U, CASE: tl.constexpr):
 
 
 @triton.jit
+def integer_fill(O, CASE: tl.constexpr):
+    if CASE == '300 into uint8':
+        f = tl.full((), 300, tl.uint8)
+    elif CASE == '70000 into uint16':
+        f = tl.full((), 70000, tl.uint16)
+    elif CASE == '200 into int8':
+        f = tl.full((), 200, tl.int8)
+    elif CASE == '3000000000 into int32':
+        f = tl.full((), 3000000000, tl.int32)
+    elif CASE == '-1 into uint8':
+        f = tl.full((), -1, tl.uint8)
+    elif CASE == '1.5 into uint8':
+        f = tl.full((), 1.5, tl.uint8)
+    tl.store(O, f)
+
+
+@triton.jit
+def literal_beside_program_id(O, I, n, CASE: tl.constexpr):
+    pid = tl.program_id(0)
+    i = tl.load(I)
+    a = 1
+    if CASE == "a = pid":
+        if i > 0:
+            a = pid
+    elif CASE == "a = pid + 1":
+        if i > 0:
+            a = pid + 1
+    elif CASE == "a = n (an int32 argument)":
+        if i > 0:
+            a = n
+    tl.store(O, a + i)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -1720,6 +1754,23 @@ def main():
         ops = re.findall(r"arith\.(addi|muli|andi|xori|ori|maxui|minui|maxsi|select|divui|extui|cmpi \w+)\b[^\n]*?: ([^\n]*?) loc", text)
         ops = [f"{name} {kind.replace('tensor<', '').replace('>', '')[:12]}" for name, kind in ops if "i64" not in kind]
         print(f"  {case}: " + " | ".join(ops[3:]))
+
+    print("\n== `tl.full` with an integer type and a fill value outside its range (source IR)")
+    for case in ('300 into uint8', '70000 into uint16', '200 into int8', '3000000000 into int32', '-1 into uint8', '1.5 into uint8'):
+        try:
+            text = source_ir(integer_fill, {"CASE": case}, {"O": "*i64", "CASE": "constexpr"}, target)
+        except Exception as error:
+            print(f"  {case}: rejected ({type(error).__name__})")
+            continue
+        constant = re.search(r"%f = arith\.constant (-?\d+) : (i\d+)", text)
+        print(f"  {case}: the constant is {constant.group(1)} : {constant.group(2)}" if constant else f"  {case}: ?")
+
+    print("\n== `a = 1`, then a branch assigns a program index (source IR)")
+    for case in ("a = pid", "a = pid + 1", "a = n (an int32 argument)"):
+        text = source_ir(literal_beside_program_id, {"CASE": case},
+                         {"O": "*i64", "I": "*i32", "n": "i32", "CASE": "constexpr"}, target)
+        joined = re.search(r"scf\.if [^\n]*-> \((\w+)\)", text)
+        print(f"  {case}: accepted, the joined value is {joined.group(1) if joined else '?'}")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):
