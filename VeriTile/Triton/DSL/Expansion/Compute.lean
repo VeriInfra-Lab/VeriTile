@@ -825,6 +825,13 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
     let b' : EOut ← if signedCount.isSome then
         pure { b' with term := ← `(Op.castIntToNat $b'.term), dtype := .nat }
       else pure b'
+    -- Triton widens the shifted value to the count's type first, so a
+    -- wider count gives a wider result than the one written here.
+    if shift then
+      if let some countWidth := signedWidthIn env (fun _ => none) b then
+        if countWidth > width && !pythonIntegerSyntax env b then
+          Macro.throwError
+            (ctx ++ ": the shift count is a wider integer than the shifted value; Triton widens the value to the count's type first. Convert one of them explicitly")
     let b' ← if shift then shiftCountInRange ctx width signedCount b' else pure b'
     match op with
     | `(Op.shiftRight) =>

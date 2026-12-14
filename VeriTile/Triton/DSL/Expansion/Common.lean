@@ -893,9 +893,38 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
   | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
       joinSignedWidth (signedWidthIn env regionWidth a) (signedWidthIn env regionWidth b)
         (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
+  -- A Python integer beside a tensor is an int32 tensor in `tl.maximum` and
+  -- `tl.minimum`: `tl.maximum(x, 1)` of an int8 `x` is int32.
+  | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
+      let width (e : TSyntax `tritonExpr) : Option Nat :=
+        signedWidthIn env regionWidth e <|> (if pythonIntegerSyntax env e then some 32 else none)
+      match width a, width b with
+      | some x, some y => some (max x y)
+      | _, _ => none
+  | `(tritonExpr| tl.abs($a:tritonExpr)) => signedWidthIn env regionWidth a
+  -- A reduction of a signed integer narrower than int32 is int32. A `dtype`
+  -- argument changes the type and is not followed here.
+  | `(tritonExpr| tl.sum($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.max($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.min($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+      let plain := kwargs.all fun kw => match kw with
+        | `(tritonReduceKwarg| axis = $_:num) | `(tritonReduceKwarg| $_:num)
+        | `(tritonReduceKwarg| keep_dims = true) | `(tritonReduceKwarg| keep_dims = false) => Bool.true
+        | _ => Bool.false
+      if plain then (signedWidthIn env regionWidth a).map (max 32) else none
+  -- `tl.max(x, 0)` also reads as the two-expression form.
+  | `(tritonExpr| tl.max($a:tritonExpr, $b:tritonExpr)) =>
+      match b with
+      | `(tritonExpr| $_:num) => (signedWidthIn env regionWidth a).map (max 32)
+      | _ => none
+  -- An index is int32 whatever was searched.
+  | `(tritonExpr| tl.argmax($_:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.argmin($_:tritonExpr $[, $_:tritonReduceKwarg]*)) => some 32
   | stx =>
       if stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
           stx.raw.isOfKind ``tritonIdentMethodCastSpaced then
@@ -921,6 +950,10 @@ def followSigned (env newEnv : Env) (regionWidth : String → Option Nat)
     match stmt with
     | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
         some (i.getId.toString, signedWidthIn env regionWidth e)
+    -- `m = tl.max(x, 0)` is a statement form of its own.
+    | `(tritonStmt| $i:ident = tl.max($e:tritonExpr, $_:num))
+    | `(tritonStmt| $i:ident := tl.max($e:tritonExpr, $_:num)) =>
+        some (i.getId.toString, (signedWidthIn env regionWidth e).map (max 32))
     | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
     | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
         some (i.getId.toString,
