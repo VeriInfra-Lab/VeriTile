@@ -4844,7 +4844,9 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           let loop ← `(tritonStmt| tl.static_range $i:ident in $n:num { $body:tritonStmt* })
           let mut unrolled : Array (TSyntax `tritonStmt) := #[]
           for k in [0:n.getNat] do
-            let index := Syntax.mkNumLit (toString k)
+            -- The index of an unrolled loop is a Python integer, not a
+            -- tensor; the literal carries the mark that says so.
+            let index := Syntax.mkNumLit (toString k) pythonIndexLiteralInfo
             unrolled := (unrolled.push (← `(tritonStmt| $i:ident = $index:num))) ++ body
           -- A name the body assigns for the first time, and the index, are
           -- read after the loop only in the unrolled form.
@@ -5028,7 +5030,12 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                     else match pythonIntegerLiteralValue? e with
                       | some value =>
                           if entry.2.1 == .real || entry.2.1 == .nat || entry.2.1 == .int then
-                            markPythonInteger value nextEnv
+                            -- Triton makes an assigned integer literal an
+                            -- int32 tensor: its uses read the register. Only
+                            -- the index of an unrolled `tl.static_range` loop
+                            -- is a Python integer whose uses are the literal.
+                            if isPythonIndexLiteral e.raw then markPythonInteger value nextEnv
+                            else markIntegerLiteralTensor value nextEnv
                           else nextEnv
                       | none =>
                           if floatLiteralSyntax e then

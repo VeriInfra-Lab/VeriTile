@@ -1,10 +1,10 @@
 import VeriTile.Triton
 
 /-!
-A variable assigned an integer literal is a Python integer in Triton 3.7.1.
-In straight-line code a use is the literal, typed by the tensor beside it.
-Where a runtime `if` or a `range` loop carries the variable it is int32, and
-a float on the other path or in the body is rejected.
+A variable assigned an integer literal is an int32 tensor in Triton 3.7.1:
+a use reads the variable and is typed as an int32 tensor is. Where a runtime
+`if` or a `range` loop carries the variable, a float on the other path or in
+the body is rejected.
 -/
 
 namespace VeriTile.Tests.PythonIntegerVariables
@@ -20,14 +20,31 @@ def uses (I B : RegionName) : ComputeKernel := triton {
   small = byte + a
 }
 
-/-- Beside an int32 value the literal is an integer, not a real. -/
+/-- Beside an int32 value the sum is integer arithmetic on the variable. -/
 example (I B : RegionName) : (uses I B).surfaceBody[3]? = some (.assign .int [] "signed"
-    (.alg (.add .int .nil (.constInt 1) (.ref .int [] "i")))) := rfl
+    (.alg (.add .int .nil (.ref .int [] "a") (.ref .int [] "i")))) := rfl
 
-/-- Beside a uint8 value the literal is uint8, and the sum wraps at 2^8. -/
-example (I B : RegionName) : (uses I B).surfaceBody[4]? = some (.assign .nat [] "small"
-    (.alg (.mod .nat .nil (.add .nat .nil (.ref .nat [] "byte") (.constNat 1))
-      (.constNat 256)))) := rfl
+/-- Beside a uint8 value the variable is still int32: the uint8 value is
+widened and the sum is a signed one, as Triton's `extui` to i32 and `addi`. -/
+example (I B : RegionName) : (uses I B).surfaceBody[4]? = some (.assign .int [] "small"
+    (.alg (.add .int .nil (.castNatToInt (.ref .nat [] "byte")) (.ref .int [] "a")))) := rfl
+
+/-- Beside a Python float the variable is converted to fp32, and a literal
+that uint8 cannot hold is no obstacle: the variable is int32. -/
+def floats (B : RegionName) : ComputeKernel := triton {
+  tl.region B = tl.uint8
+  byte = tl.load(B)
+  a = 3
+  scaled = a * 2.5
+  big = 300
+  sum = byte + big
+}
+
+example (B : RegionName) : (floats B).surfaceBody[2]? = some (.assign .real [] "scaled"
+    (.compute (.alg .fp32 (.mul .real .nil (.intToReal (.ref .int [] "a")) (.const 2.5))))) := rfl
+
+example (B : RegionName) : (floats B).surfaceBody[4]? = some (.assign .int [] "sum"
+    (.alg (.add .int .nil (.castNatToInt (.ref .nat [] "byte")) (.ref .int [] "big")))) := rfl
 
 /-- A loop body may reassign the variable, so after the loop a use reads it. -/
 def counted (I : RegionName) : ComputeKernel := triton {

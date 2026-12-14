@@ -170,6 +170,12 @@ conformance claim.
   constant. `r * 2.5`, `r * 3` and `i * r` are `mulf f32`, and `h * r` with
   bf16 `h` widens `h` and multiplies in fp32, where `h * 0.1` stays bf16.
   Section "a variable assigned a Python float".
+- **A variable assigned an integer literal.** `a = 1` makes `a` an int32
+  constant tensor, not a Python integer: `u + a` on uint8 widens to i32
+  where `u + 1` stays i8, `h * a` on bf16 is an fp32 product where `h * 3`
+  stays bf16, `a * 2.5` and `a / 7` are fp32 operations, and
+  `tl.arange(0, a)` is rejected. Sections "a variable assigned an integer
+  literal" and "a bf16 or fp16 tensor beside an integer tensor".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give

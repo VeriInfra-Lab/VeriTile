@@ -1022,6 +1022,25 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   r = 0.0; loop r = r + 1.5; r + 1.0: r is arith.constant 0.000000e+00 : f32; then arith.addf %r_5, %r_7 : f32 | arith.addf %r_2, %q_3 : f32
   r = 17.0 if i > 0 else 19.0; r * 2.5: r is arith.constant 0 : i32; then arith.mulf %r_3, %q_4 : f32
 
+== a variable assigned an integer literal (source IR)
+  a = 1; u + a: a is arith.constant 1 : i32; then arith.extui %u_5 : 4xi8 to 4xi32 | arith.addi %q_7, %q_8 : 4xi64 | arith.addi %q, %q_6 : 4xi32
+  u + 1: a is -; then arith.extui %u_5 : 4xi8 to 4xi64 | arith.extui %q_7 : 4xi8 to 4xi64 | arith.addi %q_8, %q_9 : 4xi64 | arith.addi %u_5, %q_7 : 4xi8
+  a = 300; u + a: a is arith.constant 300 : i32; then arith.extui %u_5 : 4xi8 to 4xi32 | arith.addi %q_7, %q_8 : 4xi64 | arith.addi %q, %q_6 : 4xi32
+  a = 3; h * a: a is arith.constant 3 : i32; then arith.extf %h_3 : 4xbf16 to 4xf32 | arith.sitofp %a : i32 to f32 | arith.mulf %q, %q_7 : 4xf32
+  h * 3: a is -; then arith.mulf %h_3, %q_7 : 4xbf16
+  a = 3; a * 2.5: a is arith.constant 3 : i32; then arith.sitofp %a : i32 to f32 | arith.mulf %q_6, %q_7 : f32
+  a = 3; a / 7: a is arith.constant 3 : i32; then arith.sitofp %a : i32 to f32 | arith.sitofp %q_6 : i32 to f32 | arith.divf %q_7, %q_8 : f32
+  a = 3; x * a: a is arith.constant 3 : i32; then arith.sitofp %a : i32 to f32 | arith.mulf %x_1, %q_6 : 4xf32
+  a = 4; tl.arange(0, a): rejected: arange's arguments must be of type tl.constexpr
+
+== a bf16 or fp16 tensor beside an integer tensor (source IR)
+  f + v: bf16 beside i32: computed in f32; bf16 beside u8: computed in f32; fp16 beside i32: computed in f16; fp16 beside u8: computed in f16
+  f * v: bf16 beside i32: computed in f32; bf16 beside u8: computed in f32; fp16 beside i32: computed in f16; fp16 beside u8: computed in f16
+  f / v: bf16 beside i32: computed in f32; bf16 beside u8: computed in f32; fp16 beside i32: computed in f32; fp16 beside u8: computed in f32
+  f % v: bf16 beside i32: computed in f32; bf16 beside u8: computed in f32; fp16 beside i32: computed in f32; fp16 beside u8: computed in f32
+  f < v: bf16 beside i32: computed in f32; bf16 beside u8: computed in f32; fp16 beside i32: computed in f16; fp16 beside u8: computed in f16
+  tl.maximum(f, v): bf16 beside i32: computed in f32; bf16 beside u8: computed in f32; fp16 beside i32: computed in f16; fp16 beside u8: computed in f16
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

@@ -36,7 +36,7 @@ captured before caller destinations change. No cast or arithmetic
 rewrite assumption is required. -/
 theorem two_stages {α : Type} [Inhabited α] (M : Algebra α) (x : Nat) (s : State α) :
     ∃ t, exec M (caller x) s=some t ∧
-      t.regs .real [] "lo"=some (fun _=>M.literal none .real 0) ∧
+      t.regs .int [] "lo"=some (fun _=>0) ∧
       t.regs .nat [] "hi"=some (fun _=>x) ∧
       t.regs .nat [] "second_lo"=some (fun _=>x) ∧
       t.regs .nat [] "second_hi"=some (fun _=>x+1) ∧
