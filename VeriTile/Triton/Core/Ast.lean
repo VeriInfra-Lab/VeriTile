@@ -1391,6 +1391,14 @@ def toAlgorithm? : ComputeKernel → Except EraseDTypeError AlgKernel
       Except.ok (Kernel.mk inputs outputs body) := by
   simp [ComputeKernel.fromKernelBody]
 
+/-- The Algorithm kernel of a source that has no Algorithm projection. Its one
+statement requires `False`, so it has no execution in any state: a source with
+an operation the Algorithm layer cannot express is not the empty program. -/
+def unprojectable : AlgKernel :=
+  { inputs := [], outputs := []
+    body := [.assign .int [] "__no_algorithm_projection__"
+      (.intRequire (.constBool Bool.false) (.constInt 0))] }
+
 /--
 Legacy coercion used by existing examples whose definitions are still annotated
 as `Kernel`. New proof-facing code should use `ComputeKernel.toAlgorithm?` or
@@ -1399,22 +1407,23 @@ as `Kernel`. New proof-facing code should use `ComputeKernel.toAlgorithm?` or
 def toAlgKernel (ck : ComputeKernel) : AlgKernel :=
   match ck.toAlgorithm? with
   | Except.ok k => k
-  | Except.error _ => default
+  | Except.error _ => unprojectable
+
 
 @[simp] theorem toAlgKernel_mk
     (inputs outputs : List RegionName) (body : List ComputeStmt) :
     (ComputeKernel.mk inputs outputs body).toAlgKernel =
       match ComputeStmt.listToAlgorithm? body with
       | Except.ok body' => Kernel.mk inputs outputs body'
-      | Except.error _ => default := by
+      | Except.error _ => unprojectable := by
   change
     (match Except.bind (ComputeStmt.listToAlgorithm? body)
         (fun body' => Except.ok (Kernel.mk inputs outputs body')) with
       | Except.ok k => k
-      | Except.error _ => default) =
+      | Except.error _ => unprojectable) =
     match ComputeStmt.listToAlgorithm? body with
     | Except.ok body' => Kernel.mk inputs outputs body'
-    | Except.error _ => default
+    | Except.error _ => unprojectable
   cases ComputeStmt.listToAlgorithm? body <;> rfl
 
 @[simp] theorem toAlgKernel_mk_map_alg
@@ -1449,7 +1458,7 @@ abbrev body (ck : ComputeKernel) : List Stmt :=
     (ComputeKernel.mk inputs outputs body).body =
       match ComputeStmt.listToAlgorithm? body with
       | Except.ok body' => body'
-      | Except.error _ => (default : AlgKernel).body := by
+      | Except.error _ => unprojectable.body := by
   cases h : ComputeStmt.listToAlgorithm? body <;>
     simp [ComputeKernel.body, h]
 
