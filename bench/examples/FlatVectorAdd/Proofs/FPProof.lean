@@ -1,5 +1,9 @@
 import bench.examples.FlatVectorAdd.Proofs.FPProblem
-import bench.examples.FlatVectorAdd.Proofs.LegacyFPEquiv
+import bench.examples.FlatVectorAdd.IO
+import bench.examples.FlatVectorAdd.Contract
+import bench.examples.FlatVectorAdd.Kernels
+import VeriTile.Triton.Float.RewriteTactics
+import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Float.Rounded.MaskedBinaryAdd
 
 namespace VeriTile.Bench.Examples.FlatVectorAdd.RoundedFP

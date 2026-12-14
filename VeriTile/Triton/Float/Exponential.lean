@@ -58,49 +58,12 @@ def Atom.rhs : Atom → GuardedFragment
     | .exp_zero _ => .const 1
     | .exp_neg_inf_sub _ => .const 0), .real, none⟩
 
-/-- The original FP32 special-value fragments execute identically in the fixed
-documented primitive profile. The proof includes their actual assignments. -/
-theorem strict_exp_zero (backend : Backend) :
-    StrictFragmentSound (Atom.exp_zero backend).lhs (Atom.exp_zero backend).rhs := by
-  refine ⟨rfl, ?_⟩
-  intro rest s _
-  cases backend <;>
-    simp [Atom.lhs, Atom.rhs, Backend.exp, fragment, fragmentAlgebra,
-      run, step, evalExpr, evalComputeOp, evalOp_unfold, Function.comp_def,
-      Software.strictFP32, Software.scalarFP32, Software.fp32Context,
-      ExponentialExact.tl_exp_zero, ExponentialExact.libdevice_exp_zero,
-      ExponentialExact.positiveOne, scalarOutput, toFloat, State.setReg_same]
-
-/-- The finite guard is read from the scalar register domain; it includes
-signed zero and subnormal inputs, and excludes infinities and NaNs. -/
-theorem strict_exp_neg_inf_sub (backend : Backend) :
-    StrictFragmentSound (Atom.exp_neg_inf_sub backend).lhs
-      (Atom.exp_neg_inf_sub backend).rhs := by
-  refine ⟨rfl, ?_⟩
-  intro rest s hd
-  obtain ⟨v, hv, hf⟩ := hd ⟨"a", .finite⟩ (by simp [Atom.lhs, Atom.guards])
-  change s.regs .real [] "a" = some v at hv
-  have hfinite (i : TileIndex []) : ExponentialExact.finite (v i) := by
-    cases i
-    exact (ExponentialExact.finite_iff_toRat _).mpr hf
-  cases backend <;>
-    simp [Atom.lhs, Atom.rhs, Backend.exp, fragment, fragmentAlgebra, minus, ref,
-      run, step, evalExpr, evalComputeOp, evalOp_unfold, numeric,
-      Software.strictFP32, Software.scalarFP32, Software.fp32Context,
-      hv, bop, Function.comp_def, ExponentialExact.tl_exp_neg_inf_sub,
-      ExponentialExact.libdevice_exp_neg_inf_sub, hfinite,
-      scalarOutput, toFloat, State.setReg_same]
-
 /-- No exponential rule is strict. `tl.exp` and libdevice's `exp` are
 approximate instructions with no bit-level specification, so `exp(0) = 1` and
 `exp(-∞ - x) = 0` are admitted rows (`EXP-ZERO`, `EXP-NEG-INF-SUB`) like
 `EXP-SUB`, not identities assumed without evidence. -/
 def Atom.isStrict : Atom → Bool
   | _ => false
-
-theorem strict_sound (a : Atom) (h : a.isStrict = true) :
-    StrictFragmentSound a.lhs a.rhs := by
-  simp [Atom.isStrict] at h
 
 /-- Match the exact relation, precision and operand domain before selecting a row. -/
 def Atom.matches (a : Atom) (row : ReportedScalarRule) : Bool :=
@@ -140,28 +103,6 @@ def Rules.assumptions (R : Rules) : Spec.Assumptions GuardedFragment :=
 
 instance : CoeOut Rules (Spec.Assumptions GuardedFragment) := ⟨Rules.assumptions⟩
 
-/-- Strict candidates use their execution certificate. Only EXP-SUB enters
-through a validated empirical assumption. -/
-theorem admitted (R : Rules) (a : Atom) (h : a.Available) :
-    Spec.Derivation R.assumptions [Atom.lhs a] [Atom.rhs a] := by
-  by_cases hs : a.isStrict = true
-  · exact strict_derivation _ (strict_sound a hs)
-  have hs' : a.isStrict = false := Bool.eq_false_iff.mpr hs
-  have havailable : a.report?.isSome = true := by simpa [Atom.Available, hs'] using h
-  apply Spec.Derivation.atom (entry a havailable)
-  · apply List.mem_append_right
-    apply List.mem_filterMap.mpr
-    refine ⟨a, ?_, ?_⟩
-    · rcases a with ⟨_ | _⟩ | ⟨_ | _⟩ | ⟨_ | _⟩ <;> simp [candidates]
-    · have available : a.report?.isSome = true := havailable
-      cases hr : a.report? with
-      | none => simp [hr] at available
-      | some row => simp [Atom.entry?, hs', entry, report, hr]
-  · exact (report a havailable).report.admit _ _ (R.validated a ⟨hs', havailable⟩)
-
-theorem rewrite (R : Rules) (a : Atom) (h : a.Available) : [Atom.lhs a] ≡[R] [Atom.rhs a] :=
-  Spec.FloatingPoint.ofDerivation rfl trivial (admitted R a h)
-
 theorem arithmetic_derivation (R : Rules) {lhs rhs : List GuardedFragment}
     (h : Spec.Derivation R.arithmetic.assumptions lhs rhs) :
     Spec.Derivation R.assumptions lhs rhs := by
@@ -182,10 +123,5 @@ theorem arithmetic_models {α : Type} [Inhabited α] (R : Rules)
 def lhs : GuardedFragment := Atom.lhs (.exp_sub .libdevice)
 def rhs : GuardedFragment := Atom.rhs (.exp_sub .libdevice)
 
-#axiomsClean strict_exp_zero
-#axiomsClean strict_exp_neg_inf_sub
-#axiomsClean strict_sound
 #axiomsClean strict_entry_none
-#axiomsClean admitted
-
 end VeriTile.Triton.FP.Exponential

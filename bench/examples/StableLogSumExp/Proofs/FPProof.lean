@@ -1,5 +1,10 @@
 import bench.examples.StableLogSumExp.Proofs.FPProblem
-import bench.examples.StableLogSumExp.Proofs.LegacyFPEquiv
+import bench.examples.StableLogSumExp.IO
+import bench.examples.StableLogSumExp.Contract
+import bench.examples.StableLogSumExp.Kernels
+import bench.examples.StableLogSumExp.Proofs.FP
+import VeriTile.Triton.Float.Kernel
+import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Float.Rounded.StrictLaunches
 import VeriTile.Meta.Disprove
 import bench.examples.StableLogSumExp.Proofs.RoundedValues

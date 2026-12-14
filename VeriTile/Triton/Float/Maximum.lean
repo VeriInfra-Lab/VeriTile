@@ -68,53 +68,6 @@ def entry (a : Atom) (h : a.Available) : Spec.RuleEntry GuardedFragment :=
 def Atom.entry? (a : Atom) : Option (Spec.RuleEntry GuardedFragment) :=
   a.report?.map fun row => row.report.bind [lhs a] [rhs a]
 
-/-- Execute the actual fragments, including their precision, registers and
-finite guards, before applying the shared raw-word maximum laws. -/
-theorem strict_sound (a : Atom) : StrictFragmentSound (lhs a) (rhs a) := by
-  refine ⟨rfl, ?_⟩
-  intro rest s hg
-  cases a with
-  | max_commute =>
-    obtain ⟨va, ha, hfa⟩ := hg ⟨"a", .finite⟩ (by simp [lhs, Atom.guards])
-    obtain ⟨vb, hb, hfb⟩ := hg ⟨"b", .finite⟩ (by simp [lhs, Atom.guards])
-    dsimp only [lhs, FloatDType.toTileDType, toFloat, strictDomain] at ha hb hfa hfb
-    simp [lhs, rhs, fragment, fragmentAlgebra, maximum, ref, run, step,
-      evalExpr, evalComputeOp, evalOp_unfold, ComputeDType.eraseDType,
-      ha, hb, scalarOutput, State.setReg, Software.fp32Context, toFloat, ofFloat]
-    funext i
-    cases i
-    exact MaximumExact.maximumValue_commute _ _ hfa hfb
-  | max_assoc =>
-    obtain ⟨va, ha, hfa⟩ := hg ⟨"a", .finite⟩ (by simp [lhs, Atom.guards])
-    obtain ⟨vb, hb, hfb⟩ := hg ⟨"b", .finite⟩ (by simp [lhs, Atom.guards])
-    obtain ⟨vc, hc, hfc⟩ := hg ⟨"c", .finite⟩ (by simp [lhs, Atom.guards])
-    dsimp only [lhs, FloatDType.toTileDType, toFloat, strictDomain] at ha hb hc hfa hfb hfc
-    simp [lhs, rhs, fragment, fragmentAlgebra, maximum, ref, run, step,
-      evalExpr, evalComputeOp, evalOp_unfold, ComputeDType.eraseDType,
-      ha, hb, hc, scalarOutput, State.setReg, Software.fp32Context, toFloat, ofFloat]
-    funext i
-    cases i
-    exact MaximumExact.maximumValue_assoc _ _ _ hfa hfb hfc
-  | max_idem =>
-    obtain ⟨va, ha, hfa⟩ := hg ⟨"a", .finite⟩ (by simp [lhs, Atom.guards])
-    dsimp only [lhs, FloatDType.toTileDType, toFloat, strictDomain] at ha hfa
-    simp [lhs, rhs, fragment, fragmentAlgebra, maximum, ref, run, step,
-      evalExpr, evalComputeOp, evalOp_unfold, ComputeDType.eraseDType,
-      ha, scalarOutput, State.setReg, Software.fp32Context, toFloat, ofFloat]
-    funext i
-    cases i
-    exact MaximumExact.maximumValue_idem _ hfa
-  | max_neg_inf =>
-    obtain ⟨va, ha, hfa⟩ := hg ⟨"a", .finite⟩ (by simp [lhs, Atom.guards])
-    dsimp only [lhs, FloatDType.toTileDType, toFloat, strictDomain] at ha hfa
-    simp [lhs, rhs, fragment, fragmentAlgebra, maximum, ref, run, step,
-      evalExpr, evalComputeOp, evalOp_unfold, ComputeDType.eraseDType,
-      ha, scalarOutput, State.setReg, Software.strictFP32, Software.scalarFP32,
-      toFloat, ofFloat, Software.fp32Context]
-    funext i
-    cases i
-    exact MaximumExact.maximumValue_neg_inf _ hfa
-
 /-- Compatibility handle: all four maximum laws now have strict certificates. -/
 structure Rules where
   empty : True := True.intro
@@ -123,23 +76,5 @@ def Rules.assumptions (_ : Rules) : Spec.Assumptions GuardedFragment :=
   []
 
 instance : CoeOut Rules (Spec.Assumptions GuardedFragment) := ⟨Rules.assumptions⟩
-
-/-- The old call shape now uses the fixed strict theory and no report axiom. -/
-theorem admitted (R : Rules) (a : Atom) (_h : a.Available) :
-    Spec.Derivation R.assumptions [lhs a] [rhs a] :=
-  strict_derivation R.assumptions (strict_sound a)
-
-theorem rewrite (R : Rules) (a : Atom) (h : a.Available) : [lhs a] ≡[R] [rhs a] :=
-  Spec.FloatingPoint.ofDerivation rfl trivial (admitted R a h)
-
-/-- The preferred entry point has neither a report-selection nor an empirical
-rule-set parameter. Its finite domain remains in the guarded fragments. -/
-theorem strict_rewrite (a : Atom) :
-    [lhs a] ≡[([] : Spec.Assumptions GuardedFragment)] [rhs a] :=
-  Spec.FloatingPoint.ofDerivation rfl trivial (strict_derivation [] (strict_sound a))
-
-#axiomsClean strict_sound
-#axiomsClean admitted
-#axiomsClean strict_rewrite
 
 end VeriTile.Triton.FP.Maximum

@@ -1,5 +1,10 @@
 import bench.examples.OnlineSoftmax.Proofs.FPProblem
-import bench.examples.OnlineSoftmax.Proofs.LegacyFPEquiv
+import bench.examples.OnlineSoftmax.IO
+import bench.examples.OnlineSoftmax.Contract
+import bench.examples.OnlineSoftmax.Kernels
+import bench.examples.OnlineSoftmax.Proofs.FP
+import VeriTile.Triton.Float.Kernel
+import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Float.Rounded.StrictLaunches
 import VeriTile.Meta.Disprove
 import bench.examples.OnlineSoftmax.Proofs.RoundedValues

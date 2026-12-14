@@ -2,8 +2,7 @@ import VeriTile.Triton.Float.Rounded.StrictBridge
 import bench.examples.HyperConnectionsWidth.IO
 import bench.examples.HyperConnectionsWidth.Kernels
 
-/-! Public rounded-real FP equivalence.  The earlier specification is preserved
-in Proofs/LegacyFPEquiv.lean; it does not register the current statement. -/
+/-! The pair of kernels and the public rounded-real problem. -/
 
 set_option linter.unusedVariables false
 

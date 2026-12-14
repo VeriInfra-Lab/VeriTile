@@ -1,5 +1,12 @@
 import bench.examples.SoftmaxReciprocal.Proofs.FPProblem
-import bench.examples.SoftmaxReciprocal.Proofs.LegacyFPEquiv
+import bench.examples.SoftmaxReciprocal.IO
+import bench.examples.SoftmaxReciprocal.Contract
+import bench.examples.SoftmaxReciprocal.Kernels
+import bench.examples.SoftmaxReciprocal.Proofs.FP
+import VeriTile.Triton.DSL
+import VeriTile.Triton.Float.Reciprocal
+import VeriTile.Triton.Float.Kernel
+import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Float.Rounded.Representable
 
 namespace VeriTile.Bench.Examples.SoftmaxReciprocal.RoundedFP

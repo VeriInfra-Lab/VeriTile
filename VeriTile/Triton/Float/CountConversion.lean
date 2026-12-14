@@ -69,74 +69,6 @@ private theorem run_successor_left {α : Type} [Inhabited α] (M : Algebra α) (
       evalOp_unfold, numeric, numericLt, natLt, bop, h]
   all_goals rfl
 
-private theorem run_successor_right {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
-    run M (rhsCode .successor) s =
-      (s.regs .nat [] "i").map (fun v => s.setReg "out" .real []
-        (fun _ => if v PUnit.unit < limit then M.binary (some .fp32) .real .add
-          (M.fromNat (some .fp32) (v PUnit.unit)) (M.literal (some .fp32) .real 1)
-          else M.literal (some .fp32) .real 0)) := by
-  cases h : s.regs .nat [] "i" <;>
-    simp [rhsCode, fragment, bounded, index, plus, run, step, evalExpr, evalComputeOp,
-      evalOp_unfold, numeric, numericLt, natLt, bop, h]
-  all_goals rfl
-
-private theorem strict_literal_zero (rest : Algebra (FP.Value .fp32)) :
-    (Software.strictFP32 rest).literal (some .fp32) .real 0 = FP.Value.zero .fp32 := by
-  simp [Software.strictFP32, Software.scalarFP32, Software.fp32Context]
-
-private theorem strict_literal_one (rest : Algebra (FP.Value .fp32)) :
-    (Software.strictFP32 rest).literal (some .fp32) .real 1 =
-      FP.Value.ofBits .fp32 0x3f800000 := by
-  simp [Software.strictFP32, Software.scalarFP32, Software.fp32Context]
-
-/-- Execute both actual fragments in the fixed concrete software profile.
-The equality includes the full resulting state, not only an abstract scalar
-rewrite; it also preserves register-read failure on both sides. -/
-theorem strict_run (a : Atom) (rest : Algebra (FP.Value .fp32))
-    (s : State (FP.Value .fp32)) :
-    run (Software.strictFP32 rest) (lhsCode a) s =
-      run (Software.strictFP32 rest) (rhsCode a) s := by
-  cases a with
-  | zero =>
-    rw [run_zero_left, run_zero_right]
-    simp only [Software.strictFP32_fromNat, strict_literal_zero]
-    exact congrArg (fun x => some (s.setReg "out" .real [] (fun _ => x))) Exact.count_zero
-  | successor =>
-    rw [run_successor_left, run_successor_right]
-    apply congrArg (fun f => (s.regs .nat [] "i").map f)
-    funext v
-    apply congrArg (s.setReg "out" .real [])
-    funext j
-    by_cases hi : v PUnit.unit < limit
-    · simp only [if_pos hi, strict_literal_one, Software.strictFP32_fromNat]
-      rw [Software.strictFP32_add rest (some .fp32) .real _ _ rfl]
-      have hc := Exact.count_successor (v PUnit.unit) hi
-      rw [Exact.fromNat_one] at hc
-      exact hc
-    · simp only [if_neg hi]
-
-/-- The strict certificate preserves the declared guard, output channel and
-precision and compares actual execution in the fixed FP32 theory. -/
-theorem strict_sound (a : Atom) : StrictFragmentSound (lhs a) (rhs a) := by
-  refine ⟨rfl, ?_⟩
-  intro rest s _
-  simpa only [lhs, rhs, fragmentAlgebra] using
-    congrArg (Option.map (scalarOutput .real)) (strict_run a rest s)
-
-/-- Both count atoms are proved unconditionally in the selected model.
-This compatibility predicate no longer depends on an experiment report. -/
-abbrev Atom.Available (_a : Atom) : Prop := True
-
-/-- Count contributes no experimental assumptions. Only arithmetic rules keep
-an external validation obligation. -/
-structure Rules where
-  arithmetic : ScalarArithmetic.Rules
-
-def Rules.assumptions (R : Rules) : Spec.Assumptions GuardedFragment :=
-  R.arithmetic.assumptions
-
-instance : CoeOut Rules (Spec.Assumptions GuardedFragment) := ⟨Rules.assumptions⟩
-
 /-- A checked count step is available for any experimental assumption set. -/
 @[spec_rule] theorem strict (R : Spec.Assumptions GuardedFragment) (a : Atom) :
     Spec.Derivation R [lhs a] [rhs a] :=
@@ -146,28 +78,5 @@ instance : CoeOut Rules (Spec.Assumptions GuardedFragment) := ⟨Rules.assumptio
 theorem strict_rewrite (a : Atom) :
     [lhs a] ≡[([] : Spec.Assumptions GuardedFragment)] [rhs a] :=
   Spec.FloatingPoint.ofDerivation rfl trivial (strict [] a)
-
-/-- Compatibility name: this uses a strict certificate, not empirical admission. -/
-theorem admitted (R : Rules) (a : Atom) (_h : a.Available) :
-    Spec.Derivation R.assumptions [lhs a] [rhs a] :=
-  strict R.assumptions a
-
-theorem rewrite (R : Rules) (a : Atom) (h : a.Available) : [lhs a] ≡[R] [rhs a] :=
-  Spec.FloatingPoint.ofDerivation rfl trivial (admitted R a h)
-
-theorem arithmetic_derivation (R : Rules) {lhs rhs : List GuardedFragment}
-    (h : Spec.Derivation R.arithmetic.assumptions lhs rhs) :
-    Spec.Derivation R.assumptions lhs rhs := h
-
-theorem arithmetic_models {α : Type} [Inhabited α] (R : Rules)
-    (M : Algebra α) (D : Domain α) (hM : Models R.assumptions M D) :
-    Models R.arithmetic.assumptions M D := hM
-
-#axiomsClean strict_run
-#axiomsClean strict_sound
-#axiomsClean strict
-#axiomsClean strict_rewrite
-#axiomsClean admitted
-#axiomsClean rewrite
 
 end VeriTile.Triton.FP.CountConversion

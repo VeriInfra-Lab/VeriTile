@@ -6,10 +6,7 @@ import VeriTile.Triton.Float.GuardedStrict
 namespace VeriTile.Triton.FP.Guarded
 open Structural
 
-/-- An interpretation of the fixed strict FP32 theory plus the displayed
-experimental assumptions, observed at scalar `out`. The strict theory's
-software identity is fixed in this type; this does not assert that its software
-model satisfies the additional experimental equalities. Both executions
+/-- An interpretation of the displayed rules, observed at scalar `out`. Both executions
 must exist, and both operand domains must hold, before a law can be used.
 
 The theory is about FP32 values. Its laws are therefore required only on
@@ -31,23 +28,6 @@ def Models {α : Type} [Inhabited α] (R : Spec.Assumptions GuardedFragment)
 theorem Models.word {α : Type} [Inhabited α] {R : Spec.Assumptions GuardedFragment}
     {M : Algebra α} {D : Domain α} (h : Models R M D) {kind : GuardKind} {x : α}
     (hx : D kind x) : Word M x := h.1 kind x hx
-
-/-- The strict backend encodes each FP32 word as itself. -/
-theorem strict_faithful (rest : Algebra (FP.Value .fp32)) :
-    FaithfulWords (Software.strictFP32 rest) := fun _ _ h => h
-
-/-- Each strict FP32 word is its own encoding in the strict backend. -/
-theorem strict_word (rest : Algebra (FP.Value .fp32)) (x : FP.Value .fp32) :
-    Word (Software.strictFP32 rest) x := ⟨x, rfl⟩
-
-/-- A concrete witness for the strict theory with no experimental rules.
-This does not assert that the same implementation models any relaxed atom. -/
-theorem strict_models_empty (rest : Algebra (FP.Value .fp32)) :
-    Models [] (Software.strictFP32 rest) strictDomain := by
-  refine ⟨fun _ x _ => strict_word rest x, ?_⟩
-  intro lhs rhs proof s _ hl _ a b ha hb
-  have certificate := (List.forall₂_cons.mp (certified_of_empty proof)).1
-  simpa only [ha, hb, Option.map_some, Option.some.injEq] using certificate.2 rest s hl
 
 structure RegisterGuard where
   name : RegName

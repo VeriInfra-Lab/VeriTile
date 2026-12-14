@@ -1,5 +1,12 @@
 import bench.examples.FusedSwiglu.Proofs.FPProblem
-import bench.examples.FusedSwiglu.Proofs.LegacyFPEquiv
+import bench.examples.FusedSwiglu.IO
+import bench.examples.FusedSwiglu.Contract
+import bench.examples.FusedSwiglu.Kernels
+import bench.examples.FusedSwiglu.Proofs.FP
+import VeriTile.Triton.DSL
+import VeriTile.Triton.Float.StructuralIO
+import VeriTile.Triton.Float.Kernel
+import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Float.Rounded.Roundings
 
 namespace VeriTile.Bench.Examples.FusedSwiglu.RoundedFP

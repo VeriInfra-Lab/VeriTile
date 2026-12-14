@@ -1,5 +1,11 @@
 import bench.examples.HyperConnectionsWidth.Proofs.FPProblem
-import bench.examples.HyperConnectionsWidth.Proofs.LegacyFPEquiv
+import bench.examples.HyperConnectionsWidth.IO
+import bench.examples.HyperConnectionsWidth.Contract
+import VeriTile.Triton.Float.FP32ReferenceRewrite
+import bench.examples.HyperConnectionsWidth.Kernels
+import VeriTile.Triton.Float.GuardedRewrite
+import VeriTile.Triton.Float.RewriteTactics
+import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Float.Rounded.StrictLaunches
 import VeriTile.Triton.Float.Rounded.Roundings
 import VeriTile.Triton.Float.Rounded.MaskedBinaryAdd

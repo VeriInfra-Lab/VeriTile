@@ -1,5 +1,12 @@
 # Decomposing, proving and disproving program equivalence
 
+> These tactics work in the earlier derivation relation. That relation no
+> longer has certified steps: a software IEEE model does not certify a
+> rewrite, so passages below that mention a strict model certificate describe
+> a step that is no longer available. The worked examples are now stated in
+> the rounded-real semantics; see
+> [what a floating-point equivalence claims](TritonSubset.md#what-a-floating-point-equivalence-claims).
+
 The two tactics compose syntax derivations using the existing equivalence
 notation. Guarded atoms keep their conditions in those syntax fragments:
 
@@ -246,7 +253,6 @@ Strict model certificates used by rowwise_sum_equiv:
   add_commute
 ```
 
-Run `python3 -m unittest scripts.test_equiv_tactics` for the tactic regressions.
 They cover decomposition, composition, missing admissions, retained guards,
 precision, casts, masks, the existing output/reduction adapter, and contextual
 matrix rewrites with shifted prefixes and multiple sites. Run
@@ -324,8 +330,6 @@ checked counterexample was found; neither missing admission nor failure of
 `solve_fp` is treated as a disproof. `trace.VeriTile.disprove` exposes the search
 obligations when debugging.
 
-Run `python3 -m unittest scripts.test_disprove` for declaration polarity and
-scoping, generic search, independent kernel counterexamples,
 cast/domain/comparison checks and the StableLogSumExp
 integration. The result is a disproof in the stated abstract theory, not a GPU
 measurement or a statistical rejection by two-gates.

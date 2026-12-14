@@ -1,5 +1,14 @@
 import bench.examples.RowWiseSum.Proofs.FPProblem
-import bench.examples.RowWiseSum.Proofs.LegacyFPEquiv
+import bench.examples.RowWiseSum.IO
+import bench.examples.RowWiseSum.Contract
+import bench.examples.RowWiseSum.Kernels
+import bench.examples.RowWiseSum.Proofs.FP
+import VeriTile.Triton.DSL
+import VeriTile.Triton.Float.StructuralIO
+import VeriTile.Triton.Float.ReductionSchedule
+import VeriTile.Triton.Float.Kernel
+import VeriTile.Meta.StatementAudit
+import Mathlib.Data.Fin.Rev
 import VeriTile.Triton.Float.Rounded.SumRewrite
 import VeriTile.Triton.Float.Rounded.StrictLaunches
 
