@@ -20,7 +20,7 @@ example (X : RegionName) :
       (.compute (.alg .fp32 (.where
         (.lt .real .nil (.ref .real [] "x")
           (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
-        (.where (.le .real .nil (.ref .real [] "x") (.const (-1.1754943508222875e-38)))
+        (.where (.le .real .nil (.ref .real [] "x") (.castFloat .fp32 .real (.constFloat .fp32 (-1.1754943508222875e-38))))
           (.sub .real .nil (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))) (.const 1.0))
           (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
         (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))))) := rfl
@@ -36,7 +36,7 @@ example (X : RegionName) :
       (.compute (.alg .fp32 (.where
         (.gt .real .nil (.ref .real [] "x")
           (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
-        (.where (.ge .real .nil (.ref .real [] "x") (.const 1.1754943508222875e-38))
+        (.where (.ge .real .nil (.ref .real [] "x") (.castFloat .fp32 .real (.constFloat .fp32 1.1754943508222875e-38)))
           (.add .real .nil (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))) (.const 1.0))
           (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
         (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))))) := rfl

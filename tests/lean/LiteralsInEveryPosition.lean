@@ -24,13 +24,14 @@ def positions (X Y O : RegionName) : ComputeKernel := triton {
 
 example (X Y O : RegionName) :
     (positions X Y O).surfaceBody[2]? = some (.assign .real [] "r0" (.compute (.alg .fp32
-      (.where (.lt .real .nil (.ref .real [] "x") (.const 0.03)) (.const 0.03)
+      (.where (.lt .real .nil (.ref .real [] "x") (.castFloat .fp32 .real (.constFloat .fp32 0.03))) (.const 0.03)
         (.ref .real [] "x"))))) := rfl
 
 /-- The comparison is in fp32; the selected literal is bf16. -/
 example (X Y O : RegionName) :
     (positions X Y O).surfaceBody[3]? = some (.assign .bf16 [] "r1" (.alg
-      (.where (.gt .real .nil (.castFloat .bf16 .real (.ref .bf16 [] "y")) (.const 0.3))
+      (.where (.gt .real .nil (.castFloat .bf16 .real (.ref .bf16 [] "y"))
+          (.castFloat .fp32 .real (.constFloat .fp32 0.3)))
         (.ref .bf16 [] "y")
         (.constFloat .bf16 0.3000000000000000444089209850062616169452667236328125)))) := rfl
 
@@ -40,7 +41,7 @@ example (X Y O : RegionName) :
 
 example (X Y O : RegionName) :
     (positions X Y O).surfaceBody[5]? = some (.assign .bool [] "r3" (.alg
-      (.le .real .nil (.const 0.3) (.castFloat .bf16 .real (.ref .bf16 [] "y"))))) := rfl
+      (.le .real .nil (.castFloat .fp32 .real (.constFloat .fp32 0.3)) (.castFloat .bf16 .real (.ref .bf16 [] "y"))))) := rfl
 
 example (X Y O : RegionName) :
     (positions X Y O).surfaceBody[6]? = some (.assign .bool [] "r4" (.alg
