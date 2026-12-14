@@ -383,7 +383,12 @@ Supported stores:
   narrower floating element type, a floating value stored through an integer
   pointer is truncated, and an integer stored through an fp32 pointer is
   converted to fp32. Integer widths are not modelled, so an integer value in
-  an integer region is stored unchanged, and an integer stored through a
+  an integer region keeps its value. Its carrier follows the region: a
+  nonnegative value (a program id, a `tl.arange` index) stored to signed
+  storage is written as a signed cell, which a load of that region reads
+  back; a signed value stored to unsigned storage is rejected, because
+  Triton converts it and it wraps when negative (convert it explicitly with
+  `.to(tl.uint32)`). Further, an integer stored through a
   narrow floating pointer is rejected (write the conversion via fp32). A
   Bool stored through an integer pointer is stored as 0 or 1, and through a
   floating pointer as 1.0 or 0.0. A pointer with no declared element type

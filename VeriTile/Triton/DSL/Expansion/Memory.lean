@@ -431,6 +431,20 @@ partial def expandStore (expandExpr : ExprExpander)
               expandExpr env (← `(tritonExpr| tl.cast($selected:tritonExpr, $target:tritonDType)))
             else expandExpr env (← `(tritonExpr| tl.cast($v:tritonExpr, $target:tritonDType)))
         | none => pure v'
+  -- Integer widths are not modelled, but the carrier is: signed storage holds
+  -- signed cells and unsigned storage natural cells, and a load reads its
+  -- region's carrier. A nonnegative value stored to signed storage is
+  -- written as a signed cell. A signed value stored to unsigned storage is
+  -- converted by Triton and wraps when negative, which needs the width.
+  let v' ← match destination? with
+    | some dst => do
+        let signed (d : DInfo) : Bool := d == .int || d == .int8 || d == .int32
+        if signed dst && v'.dtype == .nat then
+          pure { v' with term := ← `(Op.castNatToInt $v'.term), dtype := .int, computeTerm := none }
+        else if dst == .nat && signed v'.dtype then
+          Macro.throwError "tl.store: a signed integer stored to unsigned storage is converted and wraps when negative; convert it explicitly, for example with `.to(tl.uint32)`"
+        else pure v'
+    | none => pure v'
   let v' := v'.forgetStorageWidth
   let valueExpr ←
     match v'.computeTerm with
