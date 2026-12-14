@@ -3438,6 +3438,34 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         | none => pure none
     | none =>
         pure (Inference.pointerElementDType? regionDTypes ptrElems p)
+  -- Triton 3.7.1 converts a stored value to the element type of the pointer.
+  -- Into an unsigned region a wider unsigned value is truncated and an
+  -- integer literal keeps its low bits: 300 stored into uint8 is 44, -1 is 255.
+  let unsignedStoredValue (p v : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+    let some width := unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes) p |
+      return v
+    let literal? : Option Int := match v with
+      | `(tritonExpr| $n:num) => some (Int.ofNat n.getNat)
+      | `(tritonExpr| -$e:tritonExpr) =>
+          match e with
+          | `(tritonExpr| $n:num) => some (-(Int.ofNat n.getNat))
+          | _ => none
+      | _ => none
+    if let some value := literal? then
+      let wrapped := value % ((2 : Int) ^ width)
+      if wrapped == value then return v
+      let digits : TSyntax `num := ⟨Syntax.mkNumLit (toString wrapped.toNat)⟩
+      return ← `(tritonExpr| $digits:num)
+    match unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v with
+    | some source =>
+        if source > width then
+          let target ← match width with
+            | 8 => `(tritonDType| tl.uint8)
+            | 16 => `(tritonDType| tl.uint16)
+            | _ => `(tritonDType| tl.uint32)
+          `(tritonExpr| tl.cast($v:tritonExpr, $target:tritonDType))
+        else pure v
+    | none => pure v
   -- The operand of an atomic, as Triton 3.7.1 types it. The operand is
   -- converted to the pointer's element type. Atomics exist for fp32, fp64 and
   -- the 32-bit and 64-bit integers; `tl.atomic_add` also for fp16 and bf16.
@@ -3452,7 +3480,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let narrow := [DInfo.bf16, .fp16, .f8e4, .f8e5].contains elem
     if narrow && op != "tl.atomic_add" then
       Macro.throwError (op ++ ": a bf16, fp16 or 8-bit floating element type: Triton rejects this (only tl.atomic_add accepts bf16 and fp16)")
-    if width?.isSome then return v
+    if width?.isSome then return ← unsignedStoredValue p v
     let v' ← expandExpr env v
     let integer := [DInfo.int, .int8, .int32, .nat, .bool].contains v'.dtype
     let floating := [DInfo.real, .fp32, .bf16, .fp16, .f8e4, .f8e5].contains v'.dtype
@@ -4662,6 +4690,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let signedWidth? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
       let unsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
+      let v ← unsignedStoredValue p v
       let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v kwargs (positionalMask := some mask)
         (destinationDType? := ← pointerDTypeHint p)
@@ -4669,6 +4698,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $kw0:tritonMemKwarg $[, $kwargs:tritonMemKwarg]*)) => do
       let signedWidth? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
       let unsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
+      let v ← unsignedStoredValue p v
       let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v (#[kw0] ++ kwargs)
         (destinationDType? := ← pointerDTypeHint p)
@@ -4676,6 +4706,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr)) => do
       let signedWidth? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
       let unsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
+      let v ← unsignedStoredValue p v
       let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v #[]
         (destinationDType? := ← pointerDTypeHint p)

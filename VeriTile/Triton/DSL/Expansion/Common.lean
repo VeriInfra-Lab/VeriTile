@@ -793,6 +793,11 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.max($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       (unsignedWidthIn env regionWidth a).filter (· ≥ 32)
+  -- `tl.max(x, 0)` also reads as the two-expression form.
+  | `(tritonExpr| tl.max($a:tritonExpr, $b:tritonExpr)) =>
+      match b with
+      | `(tritonExpr| $_:num) => (unsignedWidthIn env regionWidth a).filter (· ≥ 32)
+      | _ => none
   -- These give another type whatever their operand is.
   | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
   | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
@@ -835,6 +840,10 @@ def followUnsigned (env newEnv : Env) (regionWidth : String → Option Nat)
     | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
         some (i.getId.toString, unsignedWidthIn env regionWidth e,
           unsignedPointerWidth? env regionWidth e)
+    -- `m = tl.max(x, 0)` is a statement form of its own.
+    | `(tritonStmt| $i:ident = tl.max($e:tritonExpr, $_:num))
+    | `(tritonStmt| $i:ident := tl.max($e:tritonExpr, $_:num)) =>
+        some (i.getId.toString, (unsignedWidthIn env regionWidth e).filter (· ≥ 32), none)
     | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
     | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
         some (i.getId.toString,
