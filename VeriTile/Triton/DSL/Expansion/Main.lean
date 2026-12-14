@@ -1323,7 +1323,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let term ← if name == "True" then `(Op.constBool Bool.true) else `(Op.constBool Bool.false)
       return ⟨term, .bool, SInfo.scalar, none, none⟩
   -- Python evaluates arithmetic on literals before Triton sees it.
-  if let some literal ← foldedPythonFloat? stx then
+  if let some literal ← foldedPythonNumber? stx then
     return ← expandExpr env literal
   if let `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, $dtype:tritonDType)) := stx then
     let value' ← expandExpr env value
@@ -2614,9 +2614,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       unless name.getId.getString! == "dtype" do
         Macro.throwError
           ("tl.full: unknown kwarg `" ++ name.getId.toString ++ "`. Only `dtype=` is recognized.")
-      rejectInexactFP8Fill (← expandDType dt) ((← foldedPythonFloat? v).getD v)
+      rejectInexactFP8Fill (← expandDType dt) ((← foldedPythonNumber? v).getD v)
       -- The fill value is a Python float, rounded to fp32 before a narrow type.
-      let v ← narrowLiteralSyntax (← expandDType dt) ((← foldedPythonFloat? v).getD v)
+      let v ← narrowLiteralSyntax (← expandDType dt) ((← foldedPythonNumber? v).getD v)
       let v ← wrapIntegerFill dt v
       expandComputeFull expandExpr env dims.getElems v dt
   | `(tritonExpr| tl.full([$dims:tritonExpr,*], $v:tritonExpr,
@@ -5052,7 +5052,18 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- A float literal assigned to a variable is an fp32 tensor in
           -- Triton: the variable holds the literal's fp32 value.
           let st ← match st with
-            | `(tritonStmt| $i:ident = $e:tritonExpr) =>
+            | `(tritonStmt| $i:ident = $e:tritonExpr) => do
+                -- Python evaluates arithmetic on literals and on the
+                -- index of a `tl.static_range` before the assignment.
+                let e' : TSyntax `tritonExpr ←
+                  if env.any (fun entry => entry.1.startsWith "python integer: ") then
+                    pure ⟨← substitutePythonIntegers env e.raw⟩
+                  else pure e
+                let folded? ← foldedPythonNumber? e'
+                let e := if floatLiteralSyntax e then e else
+                  match folded? with
+                  | some folded => if floatLiteralSyntax folded then folded else e
+                  | none => e
                 if floatLiteralSyntax e then do
                   let value ← fp32AssignedLiteral e
                   `(tritonStmt| $i:ident = $value:tritonExpr)
@@ -5299,7 +5310,7 @@ partial def foldPythonLiterals (raw : Syntax) : MacroM Syntax := do
   if raw.getKind == choiceKind then
     return raw.setArgs (← raw.getArgs.mapM foldPythonLiterals)
   if raw.getNumArgs > 0 then
-    if let some literal ← foldedPythonFloat? ⟨raw⟩ then return literal.raw
+    if let some literal ← foldedPythonNumber? ⟨raw⟩ then return literal.raw
   return raw.setArgs (← raw.getArgs.mapM foldPythonLiterals)
 
 /-- Python evaluates arithmetic on literals before Triton sees the body. -/

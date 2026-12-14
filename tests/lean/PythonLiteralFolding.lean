@@ -55,10 +55,10 @@ example (X Y : RegionName) :
     (folded X Y).surfaceBody[6]? = some (.assign .real [] "r4" (.compute (.alg .fp32
       (.mul .real .nil (.ref .real [] "x") (.const (-1.5)))))) := rfl
 
-/-- Integer literals are left to integer arithmetic. -/
+/-- Integer literals fold to one integer literal: Triton receives `6`. -/
 example (X Y : RegionName) :
     (folded X Y).surfaceBody[8]? = some (.assign .real [] "r5" (.compute (.alg .fp32
-      (.mul .real .nil (.ref .real [] "x") (.mul .real .nil (.const 2) (.const 3)))))) := rfl
+      (.mul .real .nil (.ref .real [] "x") (.const 6))))) := rfl
 
 /-- One constant, not an fp32 product of two. -/
 example (X Y : RegionName) :

@@ -472,7 +472,17 @@ Supported stores:
   double nearest that value and it is a finite decimal (`0.1 * 0.3` reads
   `0.03`), and the double otherwise (`0.1 + 0.2` is `0.30000000000000004`;
   `1 / 3`). An integer operand of a float operation is converted to a double
-  first, which rounds it from 2^53 on, as in Python.
+  first, which rounds it from 2^53 on, as in Python. `+`, `-`, `*`, `//` and
+  `%` on integer literals give one integer literal the same way: `h * (1 + 2)`
+  is `h * 3`, a bf16 product, and `r = 2 * 3` assigns the integer 6. The DSL
+  used to read `1 + 2` as a sum of two real constants, which widened a bf16
+  tensor beside it to fp32 and left the product unrounded. `//` and `%`
+  round toward minus infinity (`-7 // 2` is `-4`).
+- **A float assigned to a variable must lie in the normal fp32 range.**
+  Triton 3.7.1 makes `r = 1e-45`, `r = 3e-39` or `r = 1e40` an fp64 tensor,
+  and `x * r` is then fp64 arithmetic. The DSL rejects such an assignment;
+  zero is accepted. Written inline (`x * 1e40`) the literal is an fp32
+  constant and is accepted as before.
 - **A bf16 or fp16 tensor is compared in fp32** with a Python number or an
   fp32 tensor: Triton makes the number an fp32 constant and widens the
   tensor.
@@ -711,8 +721,8 @@ Supported stores:
   branch of its `tl.where` and as the fill of an fp64 `tl.full`, the constant
   is the double itself; in a comparison, `tl.maximum`, `tl.minimum` and
   `tl.cast` it is the fp32 constant widened. Such a float assigned to a
-  variable stays a Python constant in Triton and is rejected: write the
-  expression where the tensor uses it. Double division is modelled as the
+  variable (`r = j * 0.1`) is an fp32 tensor in Triton, as any assigned
+  float is: the variable holds the fp32 value of the double. Double division is modelled as the
   correctly rounded quotient, which is what Python computes.
 - An unsigned scalar whose origin the DSL has not recorded (a `tl.for`
   index, for example) is accepted beside dyadic float literals only (`0.5`,
