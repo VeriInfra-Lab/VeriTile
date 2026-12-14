@@ -408,6 +408,17 @@ neighbour, through fp32 it is the midpoint and rounds to even (1.0, folded away)
 1.00048829 * fp16: no constant and no multiplication (the factor is 1.0)
 1.0004892349243164 * fp16: %cst = arith.constant 1.000980e+00 : f16
 
+== Python arithmetic on literals
+fp32 of the double 0.1 * 0.3 is 0.029999999329447746; the fp32 product of the two
+fp32 constants is 0.030000001192092896
+fp32: x * (0.1 + 0.7) fp32: arith.constant 8.000000e-01 : f32
+fp32: x * (1 / 3) fp32: arith.constant 0.333333343 : f32
+fp32: x + 0.1 * 0.3 fp32: arith.constant 3.000000e-02 : f32
+bf16: x * (0.1 + 0.7) bf16: arith.constant 8.007810e-01 : bf16
+bf16: x * (1 / 3) bf16: arith.constant 3.339840e-01 : bf16
+bf16: x + 0.1 * 0.3 bf16: arith.constant 3.002930e-02 : bf16
+tl.full([4], 1.00390626, dtype=tl.bfloat16): arith.constant dense<1.000000e+00> : tensor<4xbf16>
+
 == square roots
 tl.sqrt(fp32): sqrt.approx.ftz.f32
 tl.sqrt_rn(fp32): sqrt.rn.f32
