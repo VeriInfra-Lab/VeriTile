@@ -900,6 +900,10 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
       if stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
           stx.raw.isOfKind ``tritonIdentMethodCastSpaced then
         signedDTypeWidth? ⟨stx.raw[4]⟩
+      -- `x.to(dtype)` on a name lexes as the dotted identifier `x.to`.
+      else if stx.raw.isOfKind ``tritonDottedIdentMethodCast &&
+          stx.raw[0].getId.eraseMacroScopes.toString.endsWith ".to" then
+        signedDTypeWidth? ⟨stx.raw[2]⟩
       else none
 where
   pointer : TSyntax `tritonExpr → Option Nat

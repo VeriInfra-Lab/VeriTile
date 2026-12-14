@@ -2214,6 +2214,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         natBlockPtrOffsets env "tl.make_block_ptr strides" strideDims
       let (offsets, offsetOps, hasDynamicOffsets) ←
         natBlockPtrOffsets env "tl.make_block_ptr" offsetDims
+      unless strideDims.getElems.size == parentDims.getElems.size &&
+          offsetDims.getElems.size == parentDims.getElems.size &&
+          blockDims.getElems.size == parentDims.getElems.size do
+        Macro.throwError
+          "tl.make_block_ptr: shape, strides, offsets and block_shape must have the same length; Triton rejects this"
+      for d in blockDims.getElems do checkPowerOfTwoDim "tl.make_block_ptr block_shape" d
       let (blockShape, blockShapeInfo) ← natListTerm "tl.make_block_ptr block_shape" blockDims
       let term ←
         if hasDynamicStrides then
@@ -2226,7 +2232,14 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.make_block_ptr($baseKw:ident=$p:tritonExpr,
         $shapeKw:ident=($parentDims:tritonExpr,*), $stridesKw:ident=($strideDims:tritonExpr,*),
         $offsetsKw:ident=($offsetDims:tritonExpr,*), $blockShapeKw:ident=($blockDims:tritonExpr,*),
-        $orderKw:ident=($_order:num,*))) => do
+        $orderKw:ident=($order:num,*))) => do
+      let orderValues := order.getElems.toList.map (·.getNat)
+      unless orderValues.length == parentDims.getElems.size do
+        Macro.throwError
+          "tl.make_block_ptr: order must have the length of shape; Triton rejects this"
+      unless (List.range orderValues.length).all orderValues.contains do
+        Macro.throwError
+          "tl.make_block_ptr: order must be a permutation of 0, 1, ..., rank - 1; Triton rejects this"
       unless baseKw.getId.toString == "base" &&
           shapeKw.getId.toString == "shape" &&
           stridesKw.getId.toString == "strides" &&
@@ -2244,6 +2257,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         natBlockPtrOffsets env "tl.make_block_ptr strides" strideDims
       let (offsets, offsetOps, hasDynamicOffsets) ←
         natBlockPtrOffsets env "tl.make_block_ptr" offsetDims
+      unless strideDims.getElems.size == parentDims.getElems.size &&
+          offsetDims.getElems.size == parentDims.getElems.size &&
+          blockDims.getElems.size == parentDims.getElems.size do
+        Macro.throwError
+          "tl.make_block_ptr: shape, strides, offsets and block_shape must have the same length; Triton rejects this"
+      for d in blockDims.getElems do checkPowerOfTwoDim "tl.make_block_ptr block_shape" d
       let (blockShape, blockShapeInfo) ← natListTerm "tl.make_block_ptr block_shape" blockDims
       let term ←
         if hasDynamicStrides then
@@ -2256,6 +2275,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.make_block_ptr($baseKw:ident=$p:tritonExpr,
         $shapeKw:ident=($parentDims:tritonExpr,*), $stridesKw:ident=($strideDims:tritonExpr,*),
         $offsetsKw:ident=($offsetDims:tritonExpr,*), $blockShapeKw:ident=($blockDims:tritonExpr,*))) => do
+      Macro.throwError "tl.make_block_ptr: `order` is a required argument; Triton rejects a call without it"
       unless baseKw.getId.toString == "base" &&
           shapeKw.getId.toString == "shape" &&
           stridesKw.getId.toString == "strides" &&
@@ -2272,6 +2292,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         natBlockPtrOffsets env "tl.make_block_ptr strides" strideDims
       let (offsets, offsetOps, hasDynamicOffsets) ←
         natBlockPtrOffsets env "tl.make_block_ptr" offsetDims
+      unless strideDims.getElems.size == parentDims.getElems.size &&
+          offsetDims.getElems.size == parentDims.getElems.size &&
+          blockDims.getElems.size == parentDims.getElems.size do
+        Macro.throwError
+          "tl.make_block_ptr: shape, strides, offsets and block_shape must have the same length; Triton rejects this"
+      for d in blockDims.getElems do checkPowerOfTwoDim "tl.make_block_ptr block_shape" d
       let (blockShape, blockShapeInfo) ← natListTerm "tl.make_block_ptr block_shape" blockDims
       let term ←
         if hasDynamicStrides then

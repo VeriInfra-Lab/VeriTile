@@ -125,6 +125,7 @@ partial def expandLoad (expandExpr : ExprExpander)
   let mut otherSyntax : Option (TSyntax `tritonExpr) := none
   let mut dtype? : Option DInfo := none
   let mut boundaryCheck? : Option (TSyntax `term) := none
+  let mut boundaryAxes : List Nat := []
   let mut paddingOption? : Option String := none
   let mut padding : TSyntax `term ← `(PaddingOption.unspecified)
   for kw in kwargs do
@@ -141,10 +142,16 @@ partial def expandLoad (expandExpr : ExprExpander)
         if boundaryCheck?.isSome then
           Macro.throwError "tl.load: duplicate `boundary_check=` kwarg"
         boundaryCheck? := some (← numArrayAsNatListTerm axes)
+        boundaryAxes := axes.getElems.toList.map (·.getNat)
+        unless boundaryAxes.eraseDups.length == boundaryAxes.length do
+          Macro.throwError "tl.load: a dimension is repeated in `boundary_check`; Triton rejects this"
     | `(tritonMemKwarg| boundary_check=($axes:num,*)) =>
         if boundaryCheck?.isSome then
           Macro.throwError "tl.load: duplicate `boundary_check=` kwarg"
         boundaryCheck? := some (← numArrayAsNatListTerm axes)
+        boundaryAxes := axes.getElems.toList.map (·.getNat)
+        unless boundaryAxes.eraseDups.length == boundaryAxes.length do
+          Macro.throwError "tl.load: a dimension is repeated in `boundary_check`; Triton rejects this"
     | `(tritonMemKwarg| padding_option=$value:str) =>
         if paddingOption?.isSome then
           Macro.throwError "tl.load: duplicate `padding_option=` kwarg"
@@ -227,6 +234,9 @@ partial def expandLoad (expandExpr : ExprExpander)
       Macro.throwError "tl.load: block-pointer `boundary_check` cannot be combined with `mask` or `other`"
     let p' ← expandExpr env p
     ensureDType .blockPtr p'.dtype "tl.load block pointer"
+    let rank := match p'.shape with | .dims dims => dims.length
+    if boundaryAxes.any (· ≥ rank) then
+      Macro.throwError "tl.load: `boundary_check` names a dimension the block pointer does not have; Triton rejects this"
     return ← mkLoadOut (← `(MemAccess.blockPtr $p'.term $boundaryCheck)) (← `(MaskOpt.none)) p'.shape Bool.true
   let otherIsNone := otherSyntax.any isNoneExpr
   let otherTerm ←
@@ -323,6 +333,25 @@ partial def expandLoad (expandExpr : ExprExpander)
       Macro.throwError
         "tl.load: `other=` requires `mask=`. (Triton: `other` is meaningful only when some lanes are masked off.)"
 
+/-- Triton 3.7.1 broadcasts only a scalar into a block pointer; a tensor must
+have the block's rank, and literal dimensions must agree. -/
+def ensureBlockValueShape (value block : SInfo) : MacroM Unit := do
+  let .dims valueDims := value
+  let .dims blockDims := block
+  if valueDims.isEmpty then return
+  let literal? (d : TSyntax `term) : Option Nat :=
+    match d with
+    | `(($n:num : Nat)) => some n.getNat
+    | `($n:num) => some n.getNat
+    | _ => none
+  let differs := (valueDims.zip blockDims).any fun (a, b) =>
+    match literal? a, literal? b with
+    | some x, some y => x != y
+    | _, _ => Bool.false
+  if valueDims.length != blockDims.length || differs then
+    Macro.throwError
+      "tl.store: the value does not have the shape of the block pointer; Triton broadcasts only a scalar here and rejects this"
+
 partial def expandStore (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
@@ -341,6 +370,7 @@ partial def expandStore (expandExpr : ExprExpander)
         maskTerm := some (mask'.term, mask'.shape)
   let mut dtype? : Option DInfo := none
   let mut boundaryCheck? : Option (TSyntax `term) := none
+  let mut boundaryAxes : List Nat := []
   let mut evictionPolicySeen := Bool.false
   for kw in kwargs do
     match kw with
@@ -373,10 +403,16 @@ partial def expandStore (expandExpr : ExprExpander)
         if boundaryCheck?.isSome then
           Macro.throwError "tl.store: duplicate `boundary_check=` kwarg"
         boundaryCheck? := some (← numArrayAsNatListTerm axes)
+        boundaryAxes := axes.getElems.toList.map (·.getNat)
+        unless boundaryAxes.eraseDups.length == boundaryAxes.length do
+          Macro.throwError "tl.store: a dimension is repeated in `boundary_check`; Triton rejects this"
     | `(tritonMemKwarg| boundary_check=($axes:num,*)) =>
         if boundaryCheck?.isSome then
           Macro.throwError "tl.store: duplicate `boundary_check=` kwarg"
         boundaryCheck? := some (← numArrayAsNatListTerm axes)
+        boundaryAxes := axes.getElems.toList.map (·.getNat)
+        unless boundaryAxes.eraseDups.length == boundaryAxes.length do
+          Macro.throwError "tl.store: a dimension is repeated in `boundary_check`; Triton rejects this"
     | `(tritonMemKwarg| padding_option=$_:str) =>
         Macro.throwError "tl.store: `padding_option` is only valid on tl.load"
     | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
@@ -444,6 +480,38 @@ partial def expandStore (expandExpr : ExprExpander)
           let positive ← `(tritonExpr| $digits:num)
           if wrapped < 0 then `(tritonExpr| -$positive:tritonExpr) else pure positive
     | _, _ => pure v
+  -- Triton 3.7.1 does not convert a value stored through a block pointer: the
+  -- element types must be equal. The kinds, the float formats and the known
+  -- integer widths are compared here.
+  let blockStore ← do
+    if boundaryCheck?.isSome then pure Bool.true
+    else if (← expandStaticPtrExpr env p).isSome then pure Bool.false
+    else
+      try pure ((← expandExpr env p).dtype == .blockPtr) catch _ => pure Bool.false
+  if blockStore then
+    if let some dst := destinationDType? then
+      let floating (d : DInfo) : Bool :=
+        d == .real || d == .fp32 || d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
+      let narrowFloat (d : DInfo) : Bool := d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
+      let valueWidth? : Option Nat :=
+        if literal?.isSome then some 32 else sourceSignedWidth?
+      let dstWidth? : Option Nat := match dst with
+        | .int32 => some 32
+        | .int8 => some 8
+        | _ => none
+      let mismatch :=
+        (integral dst && !integral v'.dtype && literal?.isNone) ||
+        (floating dst && (!floating v'.dtype || literal?.isSome)) ||
+        (narrowFloat dst && v'.dtype != dst) ||
+        (dst == .fp32 && narrowFloat v'.dtype) ||
+        (integral dst && integral v'.dtype &&
+          match dstWidth?, valueWidth? with
+          | some a, some b => a != b
+          | _, _ => Bool.false)
+      if mismatch then
+        Macro.throwError
+          "tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly"
+  let destination? := if blockStore then none else destination?
   let v' ← match destination? with
     | none => pure v'
     | some dst => do
@@ -532,6 +600,10 @@ partial def expandStore (expandExpr : ExprExpander)
       Macro.throwError "tl.store: block-pointer `boundary_check` cannot be combined with `mask`"
     let p' ← expandExpr env p
     ensureDType .blockPtr p'.dtype "tl.store block pointer"
+    let rank := match p'.shape with | .dims dims => dims.length
+    if boundaryAxes.any (· ≥ rank) then
+      Macro.throwError "tl.store: `boundary_check` names a dimension the block pointer does not have; Triton rejects this"
+    ensureBlockValueShape v'.shape p'.shape
     let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.store value"
     let sh ← p'.shape.term
     let dt ← storeDType.term
@@ -555,6 +627,7 @@ partial def expandStore (expandExpr : ExprExpander)
       | none =>
           let p' ← expandExpr env p
           if p'.dtype == .blockPtr then
+            ensureBlockValueShape v'.shape p'.shape
             let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.store value"
             let sh ← p'.shape.term
             let dt ← storeDType.term
