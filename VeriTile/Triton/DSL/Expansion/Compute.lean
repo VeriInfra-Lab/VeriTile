@@ -1153,10 +1153,16 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
-  -- Triton 3.7.1 widens a bf16, fp16 or 8-bit floating operand to fp32 and
-  -- accumulates in fp32.
-  if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
+  -- Triton 3.7.1 widens a bf16 operand to fp32 and accumulates in fp32. It
+  -- accumulates an fp16 operand in fp16, which has no scan here, and fails to
+  -- compile a scan of an 8-bit float.
+  if e'.dtype == .bf16 then
     return ← expandScan expandExpr env ctx op (← `(tritonExpr| ($e:tritonExpr).to(tl.float32))) kwargs
+  if e'.dtype == .fp16 then
+    Macro.throwError
+      (ctx ++ ": Triton accumulates an fp16 operand in fp16, which is not modelled; convert the operand first, for example with `.to(tl.float32)`")
+  if e'.dtype == .f8e4 || e'.dtype == .f8e5 then
+    Macro.throwError (ctx ++ ": an 8-bit floating operand: Triton rejects this")
   let eTerm ← widenedMathTerm ctx e'
   let dims := match e'.shape with | .dims ds => ds
   if dims.isEmpty then
