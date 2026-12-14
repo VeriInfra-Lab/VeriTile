@@ -515,6 +515,12 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
     -- A literal shift count is a natural number, not a floating value.
     let shift := match op with | `(Op.shiftRight) | `(Op.shiftLeft) => Bool.true | _ => Bool.false
     let b' ← if shift then literalInIntegerContext .nat b b' else pure b'
+    -- A signed count is read as a natural number. Triton's result is
+    -- undefined for a negative count, as it is for a count of the width or
+    -- more; both remain source-domain premises.
+    let b' : EOut ← if shift && (b'.dtype == .int32 || b'.dtype == .int8 || b'.dtype == .int) then
+        pure { b' with term := ← `(Op.castIntToNat $b'.term), dtype := .nat }
+      else pure b'
     match op with
     | `(Op.shiftRight) =>
         ensureDType .nat b'.dtype (ctx ++ ": signed shift requires nonnegative Nat count; native count < width remains a source-domain premise")

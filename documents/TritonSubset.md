@@ -332,9 +332,11 @@ Supported stores:
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
   composition's result type, as in Triton. An integer operand is rejected; convert it first.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
-- On int32 values, `<<` and `>>` take a literal or natural count (the left
-  shift is reduced to the signed 32-bit range, the right shift is arithmetic)
-  and `~x` is `-x - 1`. A signed count and `~` on unsigned values are rejected.
+- On int32 values, `<<` and `>>` take a literal, natural or signed count (the
+  left shift is reduced to the signed 32-bit range, the right shift is
+  arithmetic) and `~x` is `-x - 1`. Triton's result is undefined for a count
+  that is negative or at least 32; a theorem about such a kernel holds only
+  for counts in range. `~` on unsigned values is rejected.
 - An int32 value converts to bf16 or fp16 with one rounding, by `.to` or by a
   store through a narrow pointer. Integers whose width is not retained
   (unsigned values, results of integer arithmetic) are rejected there.
