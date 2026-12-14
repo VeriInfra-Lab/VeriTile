@@ -905,6 +905,17 @@ private def dtypeOfTritonDType (stx : TSyntax `tritonDType) : Option DInfo :=
   | `(tritonDType| OUT_DTYPE) => some (.floatVar "out_dtype")
   | _ => none
 
+/-- The key under which a region declared `tl.uint32` is also recorded. The
+element type of such a region is the natural-number carrier, like every
+unsigned type; this second entry keeps the fact that its width is 32 bits. No
+region can have this name, so ordinary lookups never see it. -/
+def unsigned32Key (name : String) : String := "tl.uint32 storage: " ++ name
+
+private def unsigned32Entry (name : String) (dt : TSyntax `tritonDType) : RegionDTypes :=
+  match dt with
+  | `(tritonDType| tl.uint32) => [(unsigned32Key name, .nat)]
+  | _ => []
+
 mutual
 
 private partial def regionDTypesFromStmts
@@ -919,12 +930,12 @@ private partial def regionDTypesFromStmt
   | `(tritonStmt| tl.region $i:ident = $dt:tritonDType $[, $iRest:ident = $dtRest:tritonDType]*) =>
       let head : RegionDTypes :=
         match dtypeOfTritonDType dt with
-        | some d => [(i.getId.toString, d)]
+        | some d => (i.getId.toString, d) :: unsigned32Entry i.getId.toString dt
         | none => []
       let rest : RegionDTypes :=
         (iRest.zip dtRest).foldl (fun acc (j, dt') =>
           match dtypeOfTritonDType dt' with
-          | some d => acc ++ [(j.getId.toString, d)]
+          | some d => acc ++ (j.getId.toString, d) :: unsigned32Entry j.getId.toString dt'
           | none => acc) []
       head ++ rest
   | `(tritonStmt| tl.for $_:ident in $($_:term) { $stmts:tritonStmt* }) =>
@@ -957,6 +968,10 @@ consults this map when defaulting the dtype of `tl.load` / `tl.store`
 accesses that target a declared region. -/
 def collectRegionDTypes (stmts : List (TSyntax `tritonStmt)) : RegionDTypes :=
   regionDTypesFromStmts stmts
+
+/-- Whether the region was declared with element type `tl.uint32`. -/
+def regionIsUnsigned32 (decls : RegionDTypes) (name : String) : Bool :=
+  decls.any (fun entry => entry.1 == unsigned32Key name)
 
 /-- Look up the declared element dtype for a region by name. -/
 def lookupRegionDType (decls : RegionDTypes) (name : String) : Option DInfo :=

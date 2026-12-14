@@ -184,6 +184,7 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     let aa ← scalarLiteralAt b'.dtype a'
     let bb ← scalarLiteralAt a'.dtype b'
     pure (aa, bb)
+  unless isDivision do rejectSignedBesideUnsigned32 env ctx a b a' b'
   let (a', b') ← coerceNatIntOperands ctx a' b'
   let (a', b') ←
     -- Select division's common type from the original operands. Generic
@@ -417,6 +418,7 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
   let b' ← expandExpr env b
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
+  rejectSignedBesideUnsigned32 env ctx a b a' b'
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
@@ -644,6 +646,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
       | none => pure a'
     else
       pure a'
+  rejectSignedBesideUnsigned32 env ctx a b a' b'
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureComputeCmpComposable ctx a'
   ensureComputeCmpComposable ctx b'
@@ -712,6 +715,7 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     | none => match ← widened b' a a' with
       | some (y, x) => pure (x, y)
       | none => pure (← scalarLiteralAt b'.dtype a', ← scalarLiteralAt a'.dtype b')
+  rejectSignedBesideUnsigned32 env ctx a b aa bb
   let (a', b') ← coerceNatIntOperands ctx aa bb
   -- A bf16 operand is promoted to fp32 before the operands are unified, so
   -- bf16 beside bf16, fp16 or fp8 gives fp32.

@@ -268,6 +268,26 @@ def coerceRealArithOperands (ctx : String) (a b : EOut) : MacroM (EOut × EOut) 
   | _, _ =>
       pure (a, b)
 
+/-- A variable whose newest binding was read from `tl.uint32` storage. -/
+partial def unsigned32Variable (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) => envIsUnsigned32 env i.getId.toString
+  | `(tritonExpr| ($e:tritonExpr)) => unsigned32Variable env e
+  | _ => Bool.false
+
+private def integerLiteralSyntax : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $_:num) => Bool.true
+  | `(tritonExpr| -$_:num) => Bool.true
+  | _ => Bool.false
+
+/-- Triton converts a signed integer beside a uint32 value to uint32, so a
+negative value wraps; the mathematical-integer result would differ. -/
+def rejectSignedBesideUnsigned32 (env : Env) (ctx : String)
+    (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM Unit := do
+  let signed (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
+    (e.dtype == .int || e.dtype == .int8 || e.dtype == .int32) && !integerLiteralSyntax stx
+  if (unsigned32Variable env a && signed b b') || (unsigned32Variable env b && signed a a') then
+    Macro.throwError (ctx ++ ": a signed integer beside a uint32 value is converted to uint32 in Triton and wraps when negative; this conversion is not modeled")
+
 def coerceNatIntOperands (_ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
   let a := a.forgetStorageWidth
   let b := b.forgetStorageWidth
