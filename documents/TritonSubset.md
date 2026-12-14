@@ -336,15 +336,14 @@ Supported stores:
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
   fp32 tensor, and on two integer literals an integer tensor.
-- **Not distinguished: Python values and scalar unsigned tensors.** A loop
+- **Python integers and scalar unsigned tensors share one node.** A loop
   index over compile-time bounds is a Python integer in Triton, so
-  `j * 0.1` is a Python double product that is converted once to the type of
-  the tensor it meets; `tl.program_id(0) * 0.1` is an fp32 tensor product.
-  The DSL gives both the same node: a natural register times a real literal,
-  evaluated exactly when it stands alone and at the enclosing precision when
-  nested. The two readings agree with Triton when the product is exactly
-  representable (for example a dyadic literal and a small index); otherwise
-  write the conversion explicitly (`tl.program_id(0).to(tl.float32) * 0.1`).
+  `j * 0.1` is a Python double product converted once to the type of the
+  tensor it meets; `tl.program_id(0) * 0.1` is an fp32 tensor product. The DSL
+  gives both the same node, so beside an unsigned scalar register it accepts
+  only dyadic float literals (`0.5`, `2.0`), for which the two readings agree
+  while the product is exactly representable, and rejects the rest; write the
+  conversion explicitly (`tl.program_id(0).to(tl.float32) * 0.1`).
 - `tl.store(ptr, value, dtype=...)`, where `dtype` must match the stored dtype.
 - `tl.store(bp, value, boundary_check=([axes...] : List Nat))`
 
