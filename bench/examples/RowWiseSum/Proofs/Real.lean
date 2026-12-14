@@ -206,7 +206,7 @@ section Optimized
 
 set_option maxHeartbeats 1600000
 
-theorem reversed_region_run (nCol B : Nat) (s : BlockState) (xs : Fin B → ℝ)
+theorem reversed_region_run (nCol B : Nat) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * nCol + i.val) = xs i) :
     ∃ t, exec (row_wise_sum_reversedKernel "x" "y" nCol B).toAlgKernel s = some t ∧
       (∀ i : Fin 1, t.readMem "y" (s.pid + i.val) = ∑ k, xs k) ∧
@@ -214,10 +214,15 @@ theorem reversed_region_run (nCol B : Nat) (s : BlockState) (xs : Fin B → ℝ)
         t.mem r o = s.mem r o) := by
   have hrev (i : Fin B) : s.readMem "x" (s.pid * nCol + (B - 1 - i.val)) = xs i.rev := by
     simpa only [Fin.val_rev, Nat.sub_sub, Nat.add_comm] using hx i.rev
+  have hB1 : 1 ≤ B := hB
   simp [row_wise_sum_reversedKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
     Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex]
+    TileShape.insertAxisIndex, hB1]
+  have hlanes : ∀ (a : Fin B) (b : TileIndex []), (a, b) ∈ TileShape.allIndices [B] → a.val ≤ B - 1 :=
+    fun a _ _ => by omega
+  rw [if_pos hlanes]
+  simp
   refine ⟨?_, ?_⟩
   · simpa [← BlockState.pid_eq, hrev] using Equiv.sum_comp Fin.revPerm xs
   · intro r o hmiss

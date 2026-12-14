@@ -217,6 +217,15 @@ Supported channels:
   operand and an integer literal) both are converted to fp32 and the quotient
   is an fp32 value.
   Mixed-channel arithmetic is rejected by the DSL.
+- A difference on the natural carrier exists only when it is nonnegative.
+  The carrier holds Triton's signed integers that are known nonnegative
+  (`tl.program_id`, `tl.arange`, a constexpr count). `1 - pid` is negative in
+  Triton when `pid > 1`, and `N - 1` is -1 in Python for `N = 0`; the carrier
+  cannot hold either, so `x - y` is `Op.natRequire (x ≥ y) (x - y)` and has no
+  value otherwise. A theorem about a kernel with such a difference has to
+  establish the order (for example `0 < N` for `N - 1`). Two literals in order
+  carry no condition. uint32 differences wrap instead; see "Unsigned
+  integers".
 - Integer floor division and remainder: `//` and `%` on `.nat` / `.int`.
 - `tl.cdiv(x, y)` on `.nat`, lowered as `(x + y - 1) / y` with the current
   mathematical `Nat` semantics.

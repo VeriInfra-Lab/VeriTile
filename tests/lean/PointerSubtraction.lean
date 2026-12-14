@@ -17,10 +17,12 @@ def realArithmetic (a b : ℝ) : ComputeKernel := triton {
   x = $((a : ℝ)) - $((b : ℝ))
 }
 
-/-- Ordinary subtraction must not be misclassified as a pointer operation. -/
+/-- Ordinary subtraction must not be misclassified as a pointer operation. The
+natural difference exists only when the minuend is at least the subtrahend. -/
 theorem natural_subtraction (a b : Nat) :
     (naturalArithmetic a b).toAlgKernel.body =
-      [.assign .nat [] "x" (.sub .nat .nil (.constNat a) (.constNat b))] := rfl
+      [.assign .nat [] "x" (.natRequire (.ge .nat .nil (.constNat a) (.constNat b))
+        (.sub .nat .nil (.constNat a) (.constNat b)))] := rfl
 
 theorem real_subtraction (a b : ℝ) :
     (realArithmetic a b).toAlgKernel.body =

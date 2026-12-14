@@ -45,25 +45,30 @@ section Optimized
 set_option maxHeartbeats 1600000
 
 /-- The optimized source computes the same mathematical row reduction. -/
-specification rowWiseSum_reversed_correctness (nCol B : Nat) :
+specification rowWiseSum_reversed_correctness (nCol B : Nat) (hB : 0 < B) :
     Spec.Real (reversedIO nCol B ⊨ fun xs _ => ∑ k, xs k) := by
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
   · simp [reversedIO, row_wise_sum_reversedKernel, Kernel.FlattenOk,
       StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
   · intro bounds s hx hy _
-    simp [reversedIO, Kernel.TraceSafe, row_wise_sum_reversedKernel,
+    have hB1 : 1 ≤ B := hB
+    have hlanes : ∀ (a : Fin B) (b : TileIndex []), (a, b) ∈ TileShape.allIndices [B] → a.val ≤ B - 1 :=
+      fun a _ _ => by omega
+    simp [hB1, reversedIO, Kernel.TraceSafe, row_wise_sum_reversedKernel,
       Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
       MemAccess.SafeAt, MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe,
       MaskOpt.Active, BlockState.setReg, stepStmt, evalOp.eq_def,
       Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
       Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
+    rw [if_pos hlanes]
+    simp
     refine ⟨?_, ?_⟩
     · intro i
       have hi : B - 1 - i.val < B := by omega
       exact lt_of_lt_of_le (Nat.add_lt_add_left hi _) hx
     · exact Nat.lt_of_add_one_le hy
   · intro s xs hx
-    obtain ⟨t, he, hv, hf⟩ := reversed_region_run nCol B s xs hx
+    obtain ⟨t, he, hv, hf⟩ := reversed_region_run nCol B hB s xs hx
     exact ⟨t, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
 #axiomsClean rowWiseSum_reversed_correctness

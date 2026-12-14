@@ -73,9 +73,10 @@ def readSum {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α :=
       (∀ (r : RegionName) o, (r ≠ output ∨ o ≠ s.pids 0) → t.mem r o = s.mem r o) := by
   have hrev (i : Fin B) : (s.mem input (s.pids 0 * stride + (B - 1 - i.val))).read .real = xs i.rev := by
     simpa only [Fin.val_rev, Nat.sub_sub, Nat.add_comm] using hx i.rev
+  have hlanes : ∀ x : Fin B, x.val ≤ B - 1 := fun x => by omega
   simp [backward, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold, numeric,
     FP.Structural.bop, store, TileShape.allIndices, TileShape.eraseAxis, Region.cast,
-    ComputeDType.eraseDType, hrev, readSum]
+    ComputeDType.eraseDType, hrev, readSum, natLe, hlanes]
   intro r o hmiss
   exact (State.write_other _ output r (s.pids 0) o _ hmiss).trans rfl
 
