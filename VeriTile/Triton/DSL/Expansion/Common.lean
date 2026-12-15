@@ -763,6 +763,9 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| $i:ident) => envUnsignedWidth? env i.getId.toString
   | `(tritonExpr| ($e:tritonExpr)) => unsignedWidthIn env regionWidth e
   | `(tritonExpr| tl.cast($_:tritonExpr, $dt:tritonDType)) => unsignedDTypeWidth? dt
+  | `(tritonExpr| tl.load($_:tritonExpr $[, $_:tritonMemKwarg]*).to($dt:tritonDType))
+  | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*).to($dt:tritonDType)) =>
+      unsignedDTypeWidth? dt
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))
   | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
       unsignedPointerWidth? env regionWidth p <|> kwargs.findSome? fun kw => match kw with
@@ -904,6 +907,13 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   -- `tl.arange` is an int32 tensor in Triton; the library carries it as a
   -- natural number.
   | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr)) => some 32
+  -- The program index and the grid size are int32.
+  | `(tritonExpr| tl.program_id($_:tritonExpr)) | `(tritonExpr| tl.program_id(axis=$_:tritonExpr))
+  | `(tritonExpr| tl.num_programs($_:tritonExpr)) | `(tritonExpr| tl.num_programs(axis=$_:tritonExpr)) =>
+      some 32
+  | `(tritonExpr| tl.load($_:tritonExpr $[, $_:tritonMemKwarg]*).to($dt:tritonDType))
+  | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*).to($dt:tritonDType)) =>
+      signedDTypeWidth? dt
   | `(tritonExpr| tl.zeros([$_:tritonExpr,*], dtype=$dt:tritonDType))
   | `(tritonExpr| tl.zeros([$_:tritonExpr,*], $dt:tritonDType))
   | `(tritonExpr| tl.full([$_:tritonExpr,*], $_:tritonExpr, dtype=$dt:tritonDType)) =>
