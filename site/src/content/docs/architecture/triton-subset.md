@@ -219,8 +219,14 @@ Supported channels:
   nonempty range state it as a premise (for example `0 < S`). Triton itself
   has no one-argument `tl.arange`; that form is DSL shorthand for
   `tl.arange(0, n)`.
-- `tl.full([dims...], value)`.
-- `tl.zeros([dims...])`, sugar for `tl.full([dims...], 0)`.
+- `tl.full([dims...], value, dtype=...)` and `tl.zeros([dims...], dtype=...)`.
+- `tl.full([dims...], value)` and `tl.zeros([dims...])` without a dtype are
+  DSL shorthand, not Triton: in Triton 3.7.1 `dtype` is a required argument
+  of both ([`full`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L1685),
+  [`zeros`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L120)),
+  and a call without it fails to compile. The shorthand builds an exact
+  `.real` tile, with no floating dtype or rounding. A kernel transcribed from
+  Triton source keeps the source's `dtype=`.
 - `e[:, None]` and `e[None, :]` for rank-1 inputs only.
   These lower to `Op.expandDim`.
 - `tl.expand_dims(e, axis=N)` and `tl.expand_dims(e, N)` insert a unit axis
