@@ -1366,6 +1366,20 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   -- Python evaluates arithmetic on literals before Triton sees it.
   if let some literal ← foldedPythonNumber? stx then
     return ← expandExpr env literal
+  -- The `add.u32` assembly adds the 32-bit patterns of its operands. Triton
+  -- 3.7.1 passes any operand type through; the bits of a float, or a 64-bit
+  -- value in a 32-bit register, are not modelled, so only 32-bit integers
+  -- are accepted.
+  if let `(tritonExpr| tl.asm_word32_operand($value:tritonExpr)) := stx then
+    let value' ← expandExpr env value
+    let signed? := signedWidthIn env (fun _ => none) value
+    let unsigned? := unsignedWidthIn env (fun _ => none) value
+    let word := value'.dtype == .int32 ||
+      (value'.dtype == .int && signed? == some 32 && unsigned?.isNone) ||
+      (value'.dtype == .nat && unsigned? == some 32)
+    unless word do
+      Macro.throwError "tl.inline_asm_elementwise: an operand that is not a 32-bit integer; the assembly adds its bit pattern, which is modelled only for int32 and uint32 operands"
+    return value'
   if let `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, $dtype:tritonDType)) := stx then
     let value' ← expandExpr env value
     let dst ← expandDType dtype
