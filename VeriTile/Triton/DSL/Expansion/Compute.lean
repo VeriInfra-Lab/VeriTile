@@ -1908,6 +1908,19 @@ partial def expandFull (expandExpr : ExprExpander) (env : Env)
         | `(tritonExpr| $n:num) =>
             let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
             pure ⟨← `(Op.constInt ($t : Int)), .int, SInfo.scalar, none, none⟩
+        -- A negative Python integer fills a signed tensor with itself.
+        | `(tritonExpr| -$n:num) =>
+            let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
+            pure ⟨← `(Op.constInt (-($t : Int))), .int, SInfo.scalar, none, none⟩
+        | _ =>
+            match ← expandLeanAntiquoteAs? targetDType v with
+            | some out => pure out
+            | none => expandExpr env v
+    | some .int8 | some .int32 =>
+        match v with
+        | `(tritonExpr| -$n:num) =>
+            let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
+            pure ⟨← `(Op.constInt (-($t : Int))), .int, SInfo.scalar, none, none⟩
         | _ =>
             match ← expandLeanAntiquoteAs? targetDType v with
             | some out => pure out
