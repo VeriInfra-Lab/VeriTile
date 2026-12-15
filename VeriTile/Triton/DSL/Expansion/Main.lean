@@ -998,8 +998,12 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
               ((tc == none && ec == some .fp32) || (tc == some .fp32 && ec == none)) then
             joined := name :: joined
           else if name.startsWith "__" then dropped := name :: dropped
+          -- A path whose value has no recorded precision (an fp64 fill) is
+          -- not known to differ; the binding before the `if` stays.
+          -- The compute tag of another dtype is not part of its Triton type.
+          else if td != .real || tc.isNone || ec.isNone then dropped := name :: dropped
           -- fp32 and fp64 values share the `.real` register: their recorded
-          -- precision is the difference between their Triton types.
+          -- precisions are the difference between their Triton types.
           else mismatch
           -- A variable bound before the `if` has that type on both paths.
           -- A literal before the `if` is not a Triton value there, and the

@@ -110,4 +110,21 @@ def temporaries (O X : RegionName) : ComputeKernel := triton {
 example (O X : RegionName) : ∃ body, (temporaries O X).surfaceBody[1]? = some (.forRangeDyn "j" (.constNat 1) (.constNat 4) (.constNat 1) body) :=
   ⟨_, rfl⟩
 
+/-- An fp64 accumulator filled with `tl.full(..., dtype=tl.float64)` carries
+fp64 values: Triton accepts the loop. The fill records no precision in the
+DSL, and the check does not take it for fp32. -/
+def fp64Accumulator (O X : RegionName) : ComputeKernel := triton {
+  tl.region O = tl.float32, X = tl.float32
+  offs = tl.arange(0, 4)
+  acc = tl.full([4], 0.0, dtype=tl.float64)
+  for j in range(1, 4) {
+    v = tl.load(X + offs).to(tl.float64)
+    acc = acc + v
+  }
+  tl.store(O, tl.sum(acc, axis=0).to(tl.float32))
+}
+
+example (O X : RegionName) : ∃ body, (fp64Accumulator O X).surfaceBody[2]? =
+    some (.forRangeDyn "j" (.constNat 1) (.constNat 4) (.constNat 1) body) := ⟨_, rfl⟩
+
 end VeriTile.Tests.LoopCarriedVariableTypes

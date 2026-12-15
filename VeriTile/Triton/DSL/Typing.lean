@@ -385,19 +385,24 @@ def entryIsFloating (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
   | .real => entry.2.2.2.isSome
   | _ => Bool.true
 
-/-- Whether two bindings have one Triton type: the same dtype, shape and
-floating precision. fp32 and fp64 values share the `.real` register carrier
-and differ in their recorded precision; a `.real` value with no recorded
-precision is fp32, as the default floating type is, and an fp32 argument
-register holds an fp32 value. -/
+/-- Whether two bindings can have one Triton type: the same dtype and shape,
+and for a `.real` register no conflicting floating precision. fp32 and fp64 values share the `.real`
+register and differ in their recorded precision, so two recorded precisions
+must be equal. A `.real` value with no recorded precision agrees with either:
+it is the default floating type beside an fp32 value, and some fp64 values
+(`tl.zeros` and `tl.full` with `dtype=tl.float64`) carry no record either. An
+fp32 argument register holds an fp32 value. -/
 def bindingTypesAgree (a b : String × DInfo × SInfo × Option DInfo) : Bool :=
   let precision : DInfo × Option DInfo → DInfo × Option DInfo
     | (.fp32Argument, _) => (.real, some .fp32)
-    | (.real, none) => (.real, some .fp32)
     | other => other
   let (_, ad, ash, ac) := a
   let (_, bd, bsh, bc) := b
-  ash.eq bsh && precision (ad, ac) == precision (bd, bc)
+  let (ad, ac) := precision (ad, ac)
+  let (bd, bc) := precision (bd, bc)
+  -- Only a `.real` register has more than one Triton type; the compute tag
+  -- of any other dtype is not part of it.
+  ash.eq bsh && ad == bd && (ad != .real || ac == bc || ac.isNone || bc.isNone)
 
 def envIsFloatingValue : Env → String → Bool
   | [], _ => Bool.false
