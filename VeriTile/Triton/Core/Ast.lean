@@ -315,8 +315,7 @@ inductive Op : TileDType → TileShape → Type where
                 Op dtype.toTileDType (TileShape.reduceShape shape axis keepDims)
   /-- Directed scan along an axis: prefix fold when `dir = .forward`, suffix
   fold when `dir = .reverse` (`reverse=True`). `tl.cumsum` and `tl.cumprod`
-  lower to this node with `.sum` / `.prod`; `tl.associative_scan` accepts the
-  closed `ScanOp` enum rather than arbitrary functions. -/
+  lower to this node with `.sum` / `.prod`. -/
   | scan      : (op : ScanOp) → (axis : Fin shape.length) → (dir : ScanDirection) →
                 Op .real shape → Op .real shape
   /-- Axis index of the maximum value, with ties resolved toward the smallest

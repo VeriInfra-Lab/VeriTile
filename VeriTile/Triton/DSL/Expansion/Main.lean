@@ -2010,8 +2010,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandScan expandExpr env "tl.cumsum" (← `(ScanOp.sum)) e kwargs
   | `(tritonExpr| tl.cumprod($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       expandScan expandExpr env "tl.cumprod" (← `(ScanOp.prod)) e kwargs
-  | `(tritonExpr| tl.associative_scan($e:tritonExpr, $op:tritonScanOp $[, $kwargs:tritonReduceKwarg]*)) => do
-      expandScan expandExpr env "tl.associative_scan" (← expandScanOp op) e kwargs
+  -- Triton 3.7.1 takes `tl.associative_scan(input, axis, combine_fn)` with a
+  -- `@triton.jit` combine function. `tl.associative_scan(x, max, axis=0)`
+  -- passes the axis twice and Triton rejects it; combine functions are not
+  -- modelled.
+  | `(tritonExpr| tl.associative_scan($_:tritonExpr, $_:tritonScanOp $[, $_:tritonReduceKwarg]*)) =>
+      Macro.throwError "tl.associative_scan: Triton takes `(input, axis, combine_fn)` with a @triton.jit combine function and rejects `tl.associative_scan(x, op, axis=N)`; combine functions are not modelled. Use tl.cumsum or tl.cumprod"
   | `(tritonExpr| tl.argmax($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       expandArgReduce expandExpr env "tl.argmax" (← `(Op.argMax)) e kwargs
   | `(tritonExpr| tl.argmin($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
