@@ -2004,7 +2004,14 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       match ← expandReduceMinInteger? expandExpr env e kwargs with
       | some integer => pure integer
-      | none => expandReduce expandExpr env "tl.min" (← `(Op.reduceMin)) e kwargs
+      | none =>
+          -- Triton 3.7.1 standard.min converts a sub-32-bit floating input
+          -- to fp32 before a value-only reduction, as standard.max does.
+          let e' ← expandExpr env e
+          if [DInfo.fp16, .bf16, .f8e4, .f8e5].contains e'.dtype then
+            expandReduce expandExpr env "tl.min" (← `(Op.reduceMin))
+              (← `(tritonExpr| ($e).to(tl.float32))) kwargs
+          else expandReduce expandExpr env "tl.min" (← `(Op.reduceMin)) e kwargs
   | `(tritonExpr| tl.max($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       expandReduceMax expandExpr env e kwargs
   | `(tritonExpr| tl.toReal($e:tritonExpr)) => do

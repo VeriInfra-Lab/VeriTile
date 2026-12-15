@@ -348,6 +348,10 @@ ComputeCorrect gap contract path (#1).
 - `tl.max(x)`
 - `tl.sum(x, axis=N)` and the positional spelling `tl.sum(x, N)`
 - `tl.max(x, axis=N)` and the positional spelling `tl.max(x, N)`
+- `tl.min(x)` and `tl.min(x, axis=N)`. As in Triton 3.7.1
+  ([`min`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L236)),
+  an fp16, bf16 or fp8 tile is converted to fp32 before the reduction, the
+  same conversion `tl.max` applies; the result is fp32.
 - `keep_dims=true|false`
 - `tl.max(x, axis=N, return_indices=True)` returns a (value, index) tuple
   consumable only via the multi-assign binding form
