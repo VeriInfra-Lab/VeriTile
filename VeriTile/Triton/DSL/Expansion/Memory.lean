@@ -211,11 +211,6 @@ partial def expandLoad (expandExpr : ExprExpander)
       pure none
     else
       expandStaticPtrExpr env p
-  -- In Triton 3.7.1 a load's element type is the pointer's element type.
-  -- `dtype=` only annotates that type, so it must agree with a declared region.
-  if let (some given, some declared) := (dtype?, staticPtr?.bind (fun sp => sp.regionDType?)) then
-    unless given == declared do
-      Macro.throwError "tl.load: `dtype=` differs from the region's declared element type; Triton loads the pointer's element type"
   let outDType := loadDType (staticPtr?.bind (fun sp => sp.regionDType?))
   let mkLoadOut (mem mask : TSyntax `term) (shape : SInfo) (block : Bool := Bool.false) : MacroM EOut := do
     mkLoadOutWithDType outDType mem mask shape block
