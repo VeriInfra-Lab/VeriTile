@@ -1259,7 +1259,51 @@ partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
            "`. Only `axis = N` is supported.")
     | _ =>
         Macro.throwUnsupported
+  -- Triton 3.7.1 declares `argmax(input, axis, ...)` and
+  -- `argmin(input, axis, ...)` with no default axis.
+  unless seenAxis do
+    Macro.throwError (ctx ++ ": Triton requires an axis argument")
   pure axisIdx
+
+/-- `tl.sort(x, dim=None, descending=False)` in Triton 3.7.1
+(`standard.sort_impl`): the keyword is `dim`, it defaults to the last
+dimension, and `static_assert(dim == rank - 1)` rejects every other value,
+including an unwrapped `-1`. Only ascending order is modeled. -/
+partial def parseSortKwargs (dims : List (TSyntax `term))
+    (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM Nat := do
+  if dims.isEmpty then
+    Macro.throwError "tl.sort: rank-≥ 1 input required"
+  let mut dim? : Option Int := none
+  for kw in kwargs do
+    let mut given : Option Int := none
+    match kw with
+    | `(tritonReduceKwarg| $n:num) => given := some n.getNat
+    | `(tritonReduceKwarg| - $n:num) => given := some (-(n.getNat : Int))
+    | `(tritonReduceKwarg| axis = $_:num) | `(tritonReduceKwarg| axis = - $_:num)
+    | `(tritonReduceKwarg| axis=None) =>
+        Macro.throwError "tl.sort: Triton has no `axis` keyword here; write `dim = N`"
+    | `(tritonReduceKwarg| $name:ident = $val:tritonExpr) =>
+        let nm := name.getId.toString
+        if nm == "dim" then
+          match pythonIntegerLiteralValue? val with
+          | some v => given := some v
+          | none => Macro.throwError "tl.sort: `dim=` must be a numeric literal"
+        else if nm == "descending" then
+          match val with
+          | `(tritonExpr| False) => pure ()
+          | _ => Macro.throwError "tl.sort: only ascending order (`descending=False`) is modeled"
+        else
+          Macro.throwError ("tl.sort: unsupported kwarg `" ++ nm ++ "`. Only `dim = N` is supported.")
+    | _ => Macro.throwUnsupported
+    if let some v := given then
+      if dim?.isSome then Macro.throwError "tl.sort: duplicate dim argument"
+      dim? := some v
+  let last := dims.length - 1
+  if let some v := dim? then
+    unless v == (last : Int) do
+      Macro.throwError ("tl.sort: dim " ++ toString v ++ " is not the last dimension " ++
+        toString last ++ ": Triton sorts only along the last dimension")
+  pure last
 
 partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (e : TSyntax `tritonExpr)
@@ -1333,7 +1377,7 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
     return ← explicitFloatCast e'.dtype wide
   let eTerm ← widenedMathTerm "tl.sort" e'
   let dims := match e'.shape with | .dims ds => ds
-  let axisIdx ← parseAxisOnlyKwargs "tl.sort" dims kwargs
+  let axisIdx ← parseSortKwargs dims kwargs
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
   keepFloatingPrecision "tl.sort" (← `(Op.sort (⟨$axisLit, by simp⟩) $eTerm)) e' .real e'.shape
 

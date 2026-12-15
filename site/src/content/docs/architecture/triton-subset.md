@@ -305,9 +305,12 @@ Supported channels:
   `forward` is the prefix fold, `reverse` the suffix fold along the scanned
   axis. The supported associative op names are the closed enum `sum`, `prod`,
   `max`, `min`; arbitrary user functions are not embedded in the AST.
-- Index/order ops: `tl.argmax`, `tl.argmin`, and `tl.sort` on `.real` tiles
-  with static `axis=N`. Arg ties return the smallest axis index; sort is
-  ascending along the selected axis.
+- Index/order ops: `tl.argmax`, `tl.argmin`, and `tl.sort` on `.real` tiles.
+  As in Triton 3.7.1, `tl.argmax` and `tl.argmin` require an axis (positional
+  or `axis=N`); arg ties return the smallest axis index. `tl.sort` follows
+  Triton's `sort(x, dim=None, descending=False)`: the keyword is `dim`, it
+  defaults to the last dimension, and any other dimension (including `-1`,
+  which Triton does not wrap) is rejected. Only ascending order is modeled.
 - Shape/view ops: `tl.reshape`, `tl.view`, `tl.ravel`, `tl.permute`,
   `tl.flip`, `tl.join`, and projection-form `tl.split(x, 0|1)`. Views are
   modeled as row-major reshape or typed index remaps. `tl.split` is exposed
@@ -1000,7 +1003,7 @@ current semantic contract.
 | Unary math | Supported | `tl.exp`, `tl.exp2`, `tl.log`, `tl.log2`, `tl.sigmoid`, `tl.sqrt`, `libdevice.tanh`, `tl.sin`, `tl.cos`, `libdevice.tan`, `libdevice.atan`, `libdevice.cosh`, `libdevice.sinh`, `tl.erf`, `tl.extra.cuda.libdevice.erf`; floating dtype tags project to `.real` for algorithm proofs |
 | Reductions | Supported | `tl.sum`, `tl.max` with optional `axis=` (or positional axis) and `keep_dims` over `.real` or floating-tagged tiles; floating tags project to `.real`; `tl.max(..., return_indices=True)` returns a value/index tuple via multi-assign |
 | Directed scans | Limited | `tl.cumsum`, `tl.cumprod`, `tl.associative_scan(x, sum/prod/max/min, axis=N)` with optional `reverse=True/False` (prefix/suffix fold) over `.real` or floating-tagged tiles; no arbitrary combine functions |
-| Index/order ops | Limited | `tl.argmax`, `tl.argmin`, `tl.sort` over `.real` or floating-tagged tiles with static `axis=N`; arg ties return the smallest axis index, sort is ascending |
+| Index/order ops | Limited | `tl.argmax`, `tl.argmin` with a static axis and `tl.sort` along the last dimension, over `.real` or floating-tagged tiles; arg ties return the smallest axis index, sort is ascending |
 | Broadcast | Supported | ND same-dim, scalar-to-tile, and dimension-`1` expansion |
 | Shape construction | Limited | `tl.arange`, `tl.full`, `tl.zeros`, rank-1 `[:, None]` / `[None, :]`, literal-axis `tl.expand_dims` |
 | Shape/view ops | Limited | `tl.reshape`, `tl.view`, `tl.ravel`, `tl.permute`, `tl.flip`, `tl.join`, projection-form `tl.split(x, 0|1)` |

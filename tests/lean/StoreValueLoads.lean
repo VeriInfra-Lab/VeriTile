@@ -228,4 +228,45 @@ def flipAxisKeyword : ComputeKernel := triton {
   g = tl.flip(x, axis=0)
 }
 
+/-- error: tl.argmax: Triton requires an axis argument -/
+#guard_msgs (error) in
+def argmaxNoAxis : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.float32)
+  i = tl.argmax(x)
+}
+
+/-- error: tl.sort: Triton has no `axis` keyword here; write `dim = N` -/
+#guard_msgs (error) in
+def sortAxisKeyword : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.float32)
+  s = tl.sort(x, axis=0)
+}
+
+/-- error: tl.sort: dim 0 is not the last dimension 1: Triton sorts only along the last dimension -/
+#guard_msgs (error) in
+def sortLeadingDim : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  s = tl.sort(x, dim=0)
+}
+
+/-- error: tl.sort: dim -1 is not the last dimension 1: Triton sorts only along the last dimension -/
+#guard_msgs (error) in
+def sortNegativeDim : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  s = tl.sort(x, -1)
+}
+
+def sortDefault : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  s = tl.sort(x)
+}
+
+def sortLast : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  s = tl.sort(x, dim=1, descending=False)
+}
+
+/-- Triton sorts along the last dimension when `dim` is omitted. -/
+example : sortDefault = sortLast := rfl
+
 end VeriTile.Tests.StoreValueLoads
