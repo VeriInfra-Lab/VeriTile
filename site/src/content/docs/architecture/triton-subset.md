@@ -1127,6 +1127,10 @@ A lifter is only useful for kernels whose operations are already representable.
   scheduling.
 - Caches and performance hints such as `cache_modifier`, `eviction_policy`,
   `volatile`, or `is_volatile`.
+- The memory order (`sem=`) and scope (`scope=`) of an atomic. Values
+  Triton 3.7.1 accepts are checked and accepted; they order the atomic
+  against other memory operations, which are not modelled, and do not change
+  the value it reads or writes.
 - Higher-rank bracket slicing beyond the currently supported rank-1
   `[:, None]` / `[None, :]` forms. Use `tl.expand_dims(e, axis=N)` for
   explicit unit-axis insertion.

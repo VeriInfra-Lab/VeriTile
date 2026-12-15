@@ -3372,8 +3372,22 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ← `(ComputeStmt.effectMarker $opTerm), env, Bool.true)
   let ensureNoAtomicKwargs (op : String) (kwargs : TSyntaxArray `tritonMemKwarg) :
       MacroM Unit := do
-    unless kwargs.isEmpty do
-      Macro.throwError (op ++ ": kwargs are not modeled for return-valued atomics yet")
+    for kw in kwargs do
+      unless ← atomicOrderingKwarg op kw do
+        Macro.throwError (op ++ ": kwargs are not modeled for return-valued atomics yet")
+  -- The atomics kept as opaque markers take `mask`, `sem` and `scope`; Triton
+  -- rejects any other keyword.
+  let checkOpaqueAtomicKwargs (op : String) (kwargs : TSyntaxArray `tritonMemKwarg) :
+      MacroM Unit := do
+    for kw in kwargs do
+      if ← atomicOrderingKwarg op kw then continue
+      match kw with
+      | `(tritonMemKwarg| $name:ident = $_:tritonExpr) =>
+          unless name.getId.getString! == "mask" do
+            Macro.throwError (op ++ ": unknown kwarg `" ++ name.getId.toString ++
+              "`; Triton rejects any keyword but `mask`, `sem` and `scope`")
+      | _ =>
+          Macro.throwError (op ++ ": Triton rejects any keyword but `mask`, `sem` and `scope`")
   let expandAtomicRMWCore (opName : String) (opTerm : TSyntax `term)
       (dest : Option Ident) (p input : TSyntax `tritonExpr)
       (extraInput : Option (TSyntax `tritonExpr)) :
@@ -4749,17 +4763,22 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let v ← atomicOperand "tl.atomic_add" p v
       expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs
-  | `(tritonStmt| tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+  | `(tritonStmt| tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      checkOpaqueAtomicKwargs "tl.atomic_max" kwargs
       discard <| atomicOperand "tl.atomic_max" p v
       unsupportedAtomic2 "tl.atomic_max" p v
-  | `(tritonStmt| tl.atomic_min($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+  | `(tritonStmt| tl.atomic_min($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      checkOpaqueAtomicKwargs "tl.atomic_min" kwargs
       discard <| atomicOperand "tl.atomic_min" p v
       unsupportedAtomic2 "tl.atomic_min" p v
-  | `(tritonStmt| tl.atomic_and($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+  | `(tritonStmt| tl.atomic_and($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      checkOpaqueAtomicKwargs "tl.atomic_and" kwargs
       unsupportedAtomic2 "tl.atomic_and" p v
-  | `(tritonStmt| tl.atomic_or($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+  | `(tritonStmt| tl.atomic_or($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      checkOpaqueAtomicKwargs "tl.atomic_or" kwargs
       unsupportedAtomic2 "tl.atomic_or" p v
-  | `(tritonStmt| tl.atomic_xor($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+  | `(tritonStmt| tl.atomic_xor($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      checkOpaqueAtomicKwargs "tl.atomic_xor" kwargs
       discard <| atomicOperand "tl.atomic_xor" p v
       unsupportedAtomic2 "tl.atomic_xor" p v
   | `(tritonStmt| tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do

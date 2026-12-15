@@ -215,6 +215,10 @@ syntax "eviction_policy=" str : tritonMemKwarg
 -- Cache and volatility hints. Triton 3.7.1 checks their values and they do
 -- not change what a load reads or a store writes.
 syntax "cache_modifier=" str : tritonMemKwarg
+-- The memory order and scope of an atomic. Triton 3.7.1 accepts `sem` in
+-- {relaxed, acquire, release, acq_rel} and `scope` in {gpu, cta, sys}.
+syntax "sem=" str : tritonMemKwarg
+syntax "scope=" str : tritonMemKwarg
 syntax "volatile=True" : tritonMemKwarg
 syntax "volatile=False" : tritonMemKwarg
 

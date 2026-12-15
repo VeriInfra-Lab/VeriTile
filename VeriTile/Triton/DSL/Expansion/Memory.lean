@@ -662,42 +662,52 @@ partial def expandStore (expandExpr : ExprExpander)
             ← `(ComputeStmt.store $dt $sh (MemAccess.ptr $p'.term) $valueExpr' (MaskOpt.mask $m')),
             env, v'.computeTerm.isSome)
 
+/-- `sem=` and `scope=` of an atomic, checked against the values Triton
+3.7.1 accepts. They order the atomic against other memory operations, which
+are not modelled; the value an atomic reads and writes does not depend on
+them. `true` when `kw` is one of them. -/
+def atomicOrderingKwarg (op : String) (kw : TSyntax `tritonMemKwarg) : MacroM Bool := do
+  match kw with
+  | `(tritonMemKwarg| sem=$v:str) =>
+      unless ["relaxed", "acquire", "release", "acq_rel"].contains v.getString do
+        Macro.throwError (op ++ ": memory order `" ++ v.getString ++ "` is not supported; Triton rejects this")
+      return Bool.true
+  | `(tritonMemKwarg| scope=$v:str) =>
+      unless ["gpu", "cta", "sys"].contains v.getString do
+        Macro.throwError (op ++ ": scope `" ++ v.getString ++ "` is not supported; Triton rejects this")
+      return Bool.true
+  | _ => return Bool.false
+
 partial def expandAtomicAdd (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
-  let mut dtype? : Option DInfo := none
   for kw in kwargs do
+    if ← atomicOrderingKwarg "tl.atomic_add" kw then continue
     match kw with
     | `(tritonMemKwarg| boundary_check=$_:term) =>
         Macro.throwError "tl.atomic_add: `boundary_check=` is not supported; block-pointer atomics are deferred"
     | `(tritonMemKwarg| padding_option=$_:str) =>
         Macro.throwError "tl.atomic_add: `padding_option` is only valid on tl.load"
-    | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
-        unless name.getId.getString! == "dtype" do
-          Macro.throwError
-            ("tl.atomic_add: unknown kwarg `" ++ name.getId.toString ++
-             "`. Only `mask` and `dtype` are recognized.")
-        if dtype?.isSome then
-          Macro.throwError "tl.atomic_add: duplicate `dtype=` kwarg"
-        dtype? := some (← expandDType dt)
+    | `(tritonMemKwarg| $name:ident = $_:tritonDType) =>
+        Macro.throwError
+          ("tl.atomic_add: unknown kwarg `" ++ name.getId.toString ++
+           "`. Only `mask`, `sem` and `scope` are recognized; Triton rejects any other")
     | `(tritonMemKwarg| $name:ident = $kval:tritonExpr) =>
         match name.getId.getString! with
         | "mask" =>
             let kval' ← expandExpr env kval
             ensureDType .bool kval'.dtype "tl.atomic_add mask"
             maskTerm := some (kval'.term, kval'.shape)
-        | "dtype" =>
-            if dtype?.isSome then
-              Macro.throwError "tl.atomic_add: duplicate `dtype=` kwarg"
-            dtype? := some (← expandDTypeExpr kval)
         | unknown =>
             Macro.throwError
               ("tl.atomic_add: unknown kwarg `" ++ unknown ++
-               "`. Only `mask` and `dtype` are recognized.")
-    | _ => Macro.throwUnsupported
-  let atomicExpected := dtype?.getD .real
+               "`. Only `mask`, `sem` and `scope` are recognized; Triton rejects any other")
+    | _ =>
+        Macro.throwError
+          "tl.atomic_add: only `mask`, `sem` and `scope` are recognized; Triton rejects any other keyword"
+  let atomicExpected : DInfo := .real
   let v' ←
     match ← expandLeanAntiquoteAs? atomicExpected v with
     | some out => pure out
@@ -707,9 +717,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
     match v'.computeTerm with
     | some ce => pure ce
     | none => `(ComputeExpr.alg $v'.term)
-  let atomicDType := dtype?.getD v'.dtype
-  unless atomicDType == v'.dtype do
-    Macro.throwError "tl.atomic_add: `dtype=` must match the value dtype"
+  let atomicDType := v'.dtype
   let hnum ← atomicDType.numericProof
   match maskTerm with
   | none =>
