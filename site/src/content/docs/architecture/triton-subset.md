@@ -469,6 +469,11 @@ Supported stores:
 - `tl.fma` on three bf16 or three fp16 operands is one fused operation at that
   type, as in Triton. Operands of different types are converted to their
   common type first: fp32 when any operand is fp32, fp16 for bf16 beside fp16.
+  `tl.fma` turns a Python literal into a tensor before promotion, so it is
+  not weakly typed as in `x * 2.0`: a float literal is fp32 and makes the
+  operation fp32, and an integer literal is int32, which gives fp16 beside
+  fp16 and fp32 beside bf16. An integer literal beside both bf16 and fp16
+  operands is rejected: Triton's result type then depends on operand order.
 - An integer tensor (any non-scalar integer value, or a signed integer
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an

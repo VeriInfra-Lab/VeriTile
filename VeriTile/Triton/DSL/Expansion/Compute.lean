@@ -433,6 +433,29 @@ partial def expandFma (expandExpr : ExprExpander) (env : Env)
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   let c' ← expandExpr env c
+  -- Triton 3.7.1 `tl.fma` passes each operand through `to_tensor` before
+  -- promotion, so a Python literal is not weakly typed here as it is in
+  -- `x * 2.0`: a float literal is an fp32 tensor and an integer literal an
+  -- int32 tensor. Beside a bf16 or fp16 operand a float literal makes the
+  -- whole FMA fp32; an integer literal makes it fp16 beside fp16 and fp32
+  -- beside bf16 (bf16 with an integer computes in fp32).
+  let floatLit (stx : TSyntax `tritonExpr) : Bool := floatLiteralSyntax stx
+  let intLit (stx : TSyntax `tritonExpr) : Bool := (pythonIntegerLiteralValue? stx).isSome
+  let pairs := [(a, a'), (b, b'), (c, c')]
+  let tensors := pairs.filter (fun (s, _) => !(floatLit s || intLit s))
+  if pairs.any (fun (s, _) => floatLit s || intLit s) &&
+      tensors.any (fun (_, e) => e.dtype == .bf16 || e.dtype == .fp16) then
+    let hasBF16 := tensors.any (fun (_, e) => e.dtype == .bf16)
+    let hasFP16 := tensors.any (fun (_, e) => e.dtype == .fp16)
+    let toFP32 ← if pairs.any (fun (s, _) => floatLit s) then pure Bool.true
+      else if hasBF16 && hasFP16 then
+        Macro.throwError "tl.fma: an integer literal beside both bf16 and fp16 operands: Triton's result type then depends on the operand order; this is not modelled"
+      else pure hasBF16
+    let target ← if toFP32 then `(tritonDType| tl.float32) else `(tritonDType| tl.float16)
+    let convert (stx : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+      if floatLit stx || intLit stx then `(tritonExpr| tl.cast($stx:tritonExpr, $target:tritonDType))
+      else pure stx
+    return ← expandFma expandExpr env (← convert a) (← convert b) (← convert c)
   -- Three operands of one narrow type: Triton emits one fused operation at
   -- that type (`fma.rn.bf16`), which is the storage-typed FMA node.
   if (a'.dtype == .bf16 || a'.dtype == .fp16) && b'.dtype == a'.dtype && c'.dtype == a'.dtype then

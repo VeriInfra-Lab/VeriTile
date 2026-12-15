@@ -288,4 +288,50 @@ def loadDTypeConflictCast (X Y : RegionName) : ComputeKernel := triton {
   tl.store(Y + o, tl.load(X + o, dtype=tl.float16).to(tl.float32))
 }
 
+-- Triton 3.7.1 `tl.fma` turns a Python float literal into an fp32 tensor
+-- and an integer literal into an int32 tensor before promotion.
+def fmaFloatLiterals : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.float16)
+  y = tl.fma(x, 2.0, 1.0)
+}
+
+def fmaFloatLiteralsExplicit : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.float16)
+  y = tl.fma(tl.cast(x, tl.float32), tl.cast(2.0, tl.float32), tl.cast(1.0, tl.float32))
+}
+
+example : fmaFloatLiterals = fmaFloatLiteralsExplicit := rfl
+
+def fmaIntegerLiteralsHalf : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.float16)
+  y = tl.fma(x, 3, 1)
+}
+
+def fmaIntegerLiteralsHalfExplicit : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.float16)
+  y = tl.fma(x, tl.cast(3, tl.float16), tl.cast(1, tl.float16))
+}
+
+example : fmaIntegerLiteralsHalf = fmaIntegerLiteralsHalfExplicit := rfl
+
+def fmaIntegerLiteralsBF16 : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.bfloat16)
+  y = tl.fma(x, 3, 1)
+}
+
+def fmaIntegerLiteralsBF16Explicit : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.bfloat16)
+  y = tl.fma(tl.cast(x, tl.float32), tl.cast(3, tl.float32), tl.cast(1, tl.float32))
+}
+
+example : fmaIntegerLiteralsBF16 = fmaIntegerLiteralsBF16Explicit := rfl
+
+/-- error: tl.fma: an integer literal beside both bf16 and fp16 operands: Triton's result type then depends on the operand order; this is not modelled -/
+#guard_msgs (error) in
+def fmaIntegerLiteralMixedNarrow : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.bfloat16)
+  h = tl.zeros([4], dtype=tl.float16)
+  y = tl.fma(x, h, 1)
+}
+
 end VeriTile.Tests.StoreValueLoads
