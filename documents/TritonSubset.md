@@ -436,8 +436,9 @@ Supported stores:
 - An int32 value converts to bf16 or fp16 with one rounding, by `.to` or by a
   store through a narrow pointer. Integers whose width is not retained
   (results of integer arithmetic, 64-bit values) are rejected there.
-- fp32 `%` is `fma(-trunc(x / y), y, x)`, as Triton lowers it: the quotient is
-  rounded, truncated toward zero, and one fused operation follows. This is not
+- fp32 `%` is `fma(-trunc(tl.div_rn(x, y)), y, x)`, as Triton lowers it: the
+  quotient is the correctly rounded `div.rn.f32`, not the `div.full.f32` of
+  `/`; it is truncated toward zero, and one fused operation follows. This is not
   the exact remainder. The truncation is modeled through a 64-bit integer, so
   a kernel whose quotient leaves that range has no floating-point value here.
   Triton returns `x` when `y` is infinite; infinities are outside the model.
