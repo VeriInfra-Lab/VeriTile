@@ -2615,6 +2615,22 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandPermute expandExpr env e (a :: rest.getElems.toList)
   | `(tritonExpr| tl.reshape($e:tritonExpr, [$dims:tritonExpr,*])) => do
       expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
+  | `(tritonExpr| tl.reshape($e:tritonExpr, ($dims:tritonExpr,*))) => do
+      expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
+  | `(tritonExpr| tl.reshape($e:tritonExpr, ($d:tritonExpr,))) => do
+      expandReshapeLike expandExpr env "tl.reshape" e #[d]
+  | `(tritonExpr| tl.reshape($e:tritonExpr, $n:num)) => do
+      expandReshapeLike expandExpr env "tl.reshape" e #[← `(tritonExpr| $n:num)]
+  | `(tritonExpr| tl.reshape($e:tritonExpr, $d:tritonExpr, $rest:tritonExpr,*)) => do
+      expandReshapeLike expandExpr env "tl.reshape" e (#[d] ++ rest.getElems)
+  | `(tritonExpr| tl.reshape($e:tritonExpr, [$dims:tritonExpr,*], can_reorder=$flag:ident)) => do
+      unless flag.getId == `False do
+        Macro.throwErrorAt flag "tl.reshape: only can_reorder=False is modeled; with can_reorder=True Triton 3.7.1 does not preserve the element order"
+      expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
+  | `(tritonExpr| tl.reshape($e:tritonExpr, ($dims:tritonExpr,*), can_reorder=$flag:ident)) => do
+      unless flag.getId == `False do
+        Macro.throwErrorAt flag "tl.reshape: only can_reorder=False is modeled; with can_reorder=True Triton 3.7.1 does not preserve the element order"
+      expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
   | `(tritonExpr| tl.broadcast_to($e:tritonExpr, [$dims:tritonExpr,*])) => do
       -- `tl.broadcast_to(e, [dims*])`: broadcast `e` to the literal target
       -- shape, reusing the mutual-broadcast machinery (`Op.broadcast` for a

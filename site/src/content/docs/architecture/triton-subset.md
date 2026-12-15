@@ -325,7 +325,9 @@ Supported channels:
   ascending along the selected axis.
 - Shape/view ops: `tl.reshape`, `tl.ravel`, `tl.permute`,
   `tl.flip`, `tl.join`, and projection-form `tl.split(x, 0|1)`. Views are
-  modeled as row-major reshape or typed index remaps. As in Triton 3.7.1,
+  modeled as row-major reshape or typed index remaps. `tl.reshape` takes the
+  shape as a list, a tuple, separate arguments or one number, with or without
+  `can_reorder=False`; `can_reorder=True` is rejected. As in Triton 3.7.1,
   `tl.join` and `tl.interleave` broadcast their operands to a common shape
   first; the operands must have one dtype. `tl.view` is rejected:
   Triton 3.7.1 lowers it to `reshape(..., can_reorder=True)`, which does not
