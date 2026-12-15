@@ -1,11 +1,14 @@
 import bench.examples.StableLogSumExp.IO
 import bench.examples.StableLogSumExp.Kernels
 import bench.examples.StableLogSumExp.Proofs.Real
+import bench.examples.StableLogSumExp.Proofs.Domain
 import VeriTile.Meta.StatementAudit
 
 /-! Real correctness of the direct reference and conditional optimization.
 Both sources are in Kernels.lean and retain their bf16 store; their mathematical
-interpretation erases dtype. Auxiliary lemmas are in Proofs/Real.lean. -/
+interpretation erases dtype. Auxiliary lemmas are in Proofs/Real.lean.
+The row is nonempty (`0 < B`), so the logarithm takes a positive exponential
+sum (`logsumexp_domain` in Proofs/Domain.lean). -/
 
 namespace VeriTile.Bench.Examples.StableLogSumExpCorrect
 open VeriTile.Bench.Examples.StableLogSumExp.Kernels

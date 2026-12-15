@@ -1,6 +1,7 @@
 import bench.examples.HyperConnectionsWidth.IO
 import bench.examples.HyperConnectionsWidth.Kernels
 import bench.examples.HyperConnectionsWidth.Proofs.Real
+import bench.examples.HyperConnectionsWidth.Proofs.Domain
 import VeriTile.Triton.Math.Sinkhorn
 import VeriTile.Triton.Math.MatrixRewrite
 import VeriTile.Triton.Core
@@ -35,10 +36,11 @@ open VeriTile.Triton.KernelIO₃ₓ₂ (Implements)
 open scoped VeriTile.Triton.KernelIO₃ₓ₂
 
 /-- The scalar width kernel computes the residual mix and branch input independently. -/
-specification mhc_width_correctness (tau : ℝ) :
+specification mhc_width_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     Spec.Real (mhcWidthIO tau ⊨ fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0,
        fun _ => Real.exp (hPre 0 / tau) * res 0)) := by
+  have _domain := scalar_domain hτ
   refine KernelIO₃ₓ₂.Implements.intro _ ?_ ?_ ?_
   · exact mhcWidth_flattenOk tau
   · intro bounds s h1 h2 h3 h4 h5
@@ -53,10 +55,11 @@ set_option maxHeartbeats 5000000
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
 /-- The optimized implementation computes the same independent real formula. -/
-specification mhc_width_optimized_correctness (tau : ℝ) :
+specification mhc_width_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     Spec.Real (optimizedIO tau ⊨ fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0,
        fun _ => Real.exp (hPre 0 / tau) * res 0)) := by
+  have _domain := scalar_domain hτ
   refine KernelIO₃ₓ₂.Implements.intro _
     ?_ ?_ ?_
   · simp [optimizedKernel, Kernel.FlattenOk,
@@ -105,7 +108,8 @@ noncomputable def branchFormula (res : Tile .real [S, D]) (logits : Tile .real [
     (tau : ℝ) (iters : Nat) : Tile .real [T, D] :=
   Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) res
 
-specification mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
+specification mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ)
+    (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOriginal S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "res_mix" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         ((residualFormula (readMatrix s "res" (s.pid * (S * D)) S D)
@@ -117,11 +121,14 @@ specification mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ) (s : Bloc
         (r ≠ "res_mix" ∨ ∀ i : TileIndex [S, D], o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) →
         (r ≠ "branch_in" ∨ ∀ i : TileIndex [T, D], o ≠ s.pid * (T * D) + i.1.val * D + i.2.1.val) →
         t.mem r o = s.mem r o)) := by
+  have _residual := residual_domain hS hτ iters
+  have _branch := branch_domain hS hT hτ iters
   exact matrix_original_run S T D iters tau s
 
 #axiomsClean mhc_width_matrix_correct
 
-specification mhc_width_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
+specification mhc_width_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
+    (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOptimizedKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "res_mix" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         ((residualFormula (readMatrix s "res" (s.pid * (S * D)) S D)
@@ -133,6 +140,8 @@ specification mhc_width_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
         (r ≠ "res_mix" ∨ ∀ i : TileIndex [S, D], o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) →
         (r ≠ "branch_in" ∨ ∀ i : TileIndex [T, D], o ≠ s.pid * (T * D) + i.1.val * D + i.2.1.val) →
         t.mem r o = s.mem r o)) := by
+  have _residual := residual_domain hS hτ iters
+  have _branch := branch_domain hS hT hτ iters
   exact matrix_optimized_run S T D iters tau s
 
 #axiomsClean mhc_width_matrix_optimized_correct
@@ -142,12 +151,14 @@ open scoped VeriTile.Triton.KernelIO₃ₓ₂
 /-- The complete pointer kernel computes both independent matrix formulas and
 preserves every flat cell outside their output windows. -/
 specification mhc_width_matrix_flat_correctness (optimized : Bool)
-    (S T D iters : Nat) (tau : ℝ) :
+    (S T D iters : Nat) (tau : ℝ) (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) :
     Spec.Real (matrixIO optimized S T D iters tau ⊨ fun res hres hpre =>
       (fun i => ((residualFormula (matrixTile res) (matrixTile hres) tau iters).data
         (matrixIndex i)).unbotD 0,
        fun i => ((branchFormula (matrixTile res) (matrixTile hpre) tau iters).data
         (matrixIndex i)).unbotD 0)) := by
+  have _residual := residual_domain hS hτ iters
+  have _branch := branch_domain hS hT hτ iters
   refine KernelIO₃ₓ₂.Implements.intro _ ?_ ?_ ?_
   · simpa only [matrixIO, apply_ite] using Memory.flattenOk optimized S T D iters tau
   · intro bounds s h1 h2 h3 h4 h5

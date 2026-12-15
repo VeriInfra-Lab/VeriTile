@@ -1,6 +1,7 @@
 import bench.examples.FusedLayerNorm.IO
 import bench.examples.FusedLayerNorm.Kernels
 import bench.examples.FusedLayerNorm.Proofs.Real
+import bench.examples.FusedLayerNorm.Proofs.Domain
 import bench.examples.Welford.Proofs.Real
 import VeriTile.Meta.StatementAudit
 
@@ -16,11 +17,17 @@ open VeriTile.Examples (InputRowLoadedAt onlineWelfordLoopBody)
 open WelfordCorrect (stepStmt_assign_inv welfordLoop_traceSafe welfordBody_pid_preserved)
 open scoped VeriTile.Triton.KernelIO₃
 
-specification two_pass_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε : ℝ) :
+/-- LayerNorm of each row. An output index makes the row nonempty, so the
+mean and variance divide by `N ≠ 0`; `0 < ε` makes `variance + ε` positive,
+so the square root and the quotient are inside their domains
+(`layernorm_domain`). -/
+specification two_pass_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε : ℝ)
+    (hε : 0 < ε) :
     Spec.Real (twoPassIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i) := by
+  have _domain := fun (xs : Fin N → ℝ) i => layernorm_domain xs hε i
   have halg : (twoPassIO N stride ε).kernel.toAlgKernel =
       (twoPassMathKernel "x" "gamma" "beta" "y" N stride ε).toAlgKernel := by
     rfl
@@ -38,11 +45,17 @@ specification two_pass_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε
     · simpa [twoPassMean, twoPassS] using hv
     · intro r o hmiss _; exact hf r o hmiss
 
-specification fused_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε : ℝ) :
+/-- LayerNorm of each row. An output index makes the row nonempty, so the
+mean and variance divide by `N ≠ 0`; `0 < ε` makes `variance + ε` positive,
+so the square root and the quotient are inside their domains
+(`layernorm_domain`). -/
+specification fused_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε : ℝ)
+    (hε : 0 < ε) :
     Spec.Real (fusedIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i) := by
+  have _domain := fun (xs : Fin N → ℝ) i => layernorm_domain xs hε i
   have halg : (fusedIO N stride ε).kernel.toAlgKernel =
       (fusedMathKernel "x" "gamma" "beta" "y" N stride ε).toAlgKernel := by
     rfl
