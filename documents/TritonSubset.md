@@ -43,6 +43,14 @@ under these premises, which a claim about a compiled kernel must state:
   model of a compiled kernel has to describe these routines. Theorems that use the
   correctly rounded quotient describe `tl.div_rn`, or `/` on a backend with
   IEEE division.
+- **Conversions to fp8 saturate.** On sm_90 Triton 3.7.1 converts fp32,
+  fp16 and bf16 (through fp32) to `float8e4nv` and `float8e5` with
+  `cvt.rn.satfinite`: round to nearest even, and a finite value beyond the
+  range becomes the largest finite value of its sign (448 for e4m3, 57344
+  for e5m2) rather than an infinity. A model of these conversions has to
+  clamp the same way. int32 has no direct fp8 conversion; integer to fp16
+  or bf16 is one `cvt.rn` rounding, which the DSL reproduces by converting
+  through fp64, exact for every int32.
 - **`tl.sigmoid` is a composite in Triton.** Triton 3.7.1 defines it as
   `1 / (1 + exp(-x))` (`language/standard.py`), which on fp32 compiles to
   `0 - x`, a multiply by `log2(e)`, `ex2.approx.f32`, an add of `1` and
