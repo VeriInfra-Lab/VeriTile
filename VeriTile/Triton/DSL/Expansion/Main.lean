@@ -2465,7 +2465,23 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           (← `(tritonExpr| ($a:tritonExpr).to(tl.float32)))
           (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
       else
-        expandArith expandExpr env "arithmetic" (← `(Op.div)) a b
+        -- A bf16 or fp16 tensor divided by, or dividing, a Python number:
+        -- Triton 3.7.1 extends the tensor to fp32, makes the number an fp32
+        -- constant and divides in fp32, as with an explicit `.to(tl.float32)`.
+        let narrow (e : EOut) : Bool := e.dtype == .bf16 || e.dtype == .fp16
+        let number (stx : TSyntax `tritonExpr) : Bool :=
+          match stx with
+          | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific)
+          | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => Bool.true
+          | _ => Bool.false
+        if narrow a' && number b then
+          expandArith expandExpr env "arithmetic" (← `(Op.div))
+            (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
+        else if number a && narrow b' then
+          expandArith expandExpr env "arithmetic" (← `(Op.div))
+            a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
+        else
+          expandArith expandExpr env "arithmetic" (← `(Op.div)) a b
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
       expandIntegralArith expandExpr env "runtime integer division" (← `(Op.tritonDiv)) a b
   | `(tritonExpr| _div_up($a:tritonExpr, $b:tritonExpr)) => do
