@@ -11,7 +11,7 @@ class MatrixExampleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         targets = [f"bench.examples.HyperConnections{side}.{part}"
-                   for side in ("Depth", "Width") for part in ("Correct", "FPEquiv")]
+                   for side in ("Depth", "Width") for part in ("RealCorrect", "FPEquiv")]
         result = subprocess.run(["lake", "build", *targets], cwd=ROOT,
                                 text=True, capture_output=True, timeout=600)
         if result.returncode:
@@ -54,7 +54,7 @@ run_cmd do
         for side in ("Depth", "Width"):
             with self.subTest(side=side):
                 self.lean(f"""
-import bench.examples.HyperConnections{side}.Correct
+import bench.examples.HyperConnections{side}.RealCorrect
 open Lean Elab Command in
 run_cmd do
   let env ← getEnv
