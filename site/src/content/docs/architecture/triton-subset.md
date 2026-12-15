@@ -40,6 +40,14 @@ under these premises, which a claim about a compiled kernel must state:
   instructions and `tl.sqrt_rn` is the rounded root. Theorems that use the
   correctly rounded quotient describe `tl.div_rn`, or `/` on a backend with
   IEEE division.
+- **`tl.sigmoid` is a composite in Triton.** Triton 3.7.1 defines it as
+  `1 / (1 + exp(-x))` (`language/standard.py`), which on fp32 compiles to
+  `0 - x`, a multiply by `log2(e)`, `ex2.approx.f32`, an add of `1` and
+  `div.full.f32`: five roundings. The DSL keeps `tl.sigmoid` as one
+  `Op.sigmoid` node, which the floating-point model evaluates with its
+  `.sigmoid` unary function. A model of a compiled kernel has to define that
+  function as this composite; a single correctly rounded sigmoid is not
+  what the GPU computes.
 
 - **The order of a `tl.sum` is fixed by the launch layout, not by the source.**
   For up to 32 lanes on one warp it is a butterfly tree with the widest
