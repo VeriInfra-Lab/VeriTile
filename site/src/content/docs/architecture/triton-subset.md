@@ -37,7 +37,12 @@ under these premises, which a claim about a compiled kernel must state:
 - **fp32 `/` is `div.full.f32` on NVIDIA targets** under either setting. That
   instruction is not the correctly rounded quotient; `tl.div_rn` is. Likewise
   `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
-  instructions and `tl.sqrt_rn` is the rounded root. Theorems that use the
+  instructions and `tl.sqrt_rn` is the rounded root. `tl.log`, `tl.log2`, `tl.sin`,
+  `tl.cos` and `tl.erf` compile to inline polynomial code (`fma.rn.ftz.f32`
+  steps, and `ex2.approx.ftz.f32` inside `tl.erf`), which is not correctly
+  rounded either. The `.ftz` forms flush subnormal inputs and results to
+  zero. The model's unary functions for these operations are parameters; a
+  model of a compiled kernel has to describe these routines. Theorems that use the
   correctly rounded quotient describe `tl.div_rn`, or `/` on a backend with
   IEEE division.
 - **`tl.sigmoid` is a composite in Triton.** Triton 3.7.1 defines it as
