@@ -18,12 +18,48 @@ another release. The checks compare result types, accepted and rejected
 source, and emitted PTX. No kernel was executed on a GPU, and other Triton
 releases may differ.
 
+### Triton 3.7.1 default compilation settings (NVIDIA CUDA)
+
+These are Triton's own defaults for the NVIDIA CUDA backend, read from the
+3.7.1 source. They describe what Triton does when nothing overrides them; they
+are not VeriTile's verification premises, which are listed separately below.
+
+| Setting | Default | Source (v3.7.1) |
+|---|---|---|
+| `num_warps` | 4 | [`CUDAOptions.num_warps`](https://github.com/triton-lang/triton/blob/v3.7.1/third_party/nvidia/backend/compiler.py#L107) |
+| `enable_fp_fusion` | `True` | [`CUDAOptions.enable_fp_fusion`](https://github.com/triton-lang/triton/blob/v3.7.1/third_party/nvidia/backend/compiler.py#L117), [`knobs.language.default_fp_fusion`](https://github.com/triton-lang/triton/blob/v3.7.1/third_party/nvidia/backend/compiler.py#L201-L202) |
+| fp32 × fp32 `tl.dot` `input_precision` | `"tf32"` | [`CUDAOptions.default_dot_input_precision`](https://github.com/triton-lang/triton/blob/v3.7.1/third_party/nvidia/backend/compiler.py#L123), [`tl.dot`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L2058-L2061) |
+| floating `tl.dot` output type | fp32, unless another applicable `out_dtype` is given | [`tl.dot(..., out_dtype=float32)`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L2028), [`semantic.dot`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/semantic.py#L1545-L1555) |
+
+Conditions:
+
+- **Explicit arguments win.** `num_warps=` and `enable_fp_fusion=` passed at
+  launch or compile time replace the defaults, and an `input_precision=` (or the
+  deprecated `allow_tf32=`) on a `tl.dot` replaces its default.
+- **Environment variables.** [`TRITON_F32_DEFAULT`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/knobs.py#L484)
+  replaces the default dot input precision for every `tl.dot` without an
+  explicit choice. [`TRITON_DEFAULT_FP_FUSION`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/knobs.py#L485)
+  sets `enable_fp_fusion` when the option is not given explicitly.
+- **Autotuning.** A `triton.autotune` configuration sets `num_warps`,
+  `num_stages` and the block sizes of the variant that is launched, so a tuned
+  kernel's layout is the selected configuration's, not the default.
+- **Target device.** `input_precision` only applies to fp32 × fp32 and only on
+  devices with Tensor Cores; otherwise Triton ignores it. The recorded probes
+  compile for an NVIDIA `sm_90` target.
+- **`enable_fp_fusion=False` does not turn off TF32.** Fusion controls scalar
+  multiply–add contraction; the dot input precision is a separate option.
+- **Output type.** fp32 and bf16 operands always produce fp32 (`out_dtype` is
+  not consulted), fp64 produces fp64, and fp16 or fp8 operands produce
+  `out_dtype`, which defaults to fp32. `out_dtype=tl.bfloat16` is rejected.
+
 ### Compilation premises for floating-point results
 
-The floating-point reading of a kernel is one correctly rounded operation per
-source operation, with `a * b + c` as a rounded product followed by a rounded
-sum and `tl.fma` as the only fused form. Triton 3.7.1 produces that code only
-under these premises, which a claim about a compiled kernel must state:
+VeriTile's floating-point reading of a kernel is one correctly rounded
+operation per source operation, with `a * b + c` as a rounded product
+followed by a rounded sum and `tl.fma` as the only fused form. This is a
+verification premise, distinct from Triton's defaults above. Triton 3.7.1
+produces that code only under these premises, which a claim about a compiled
+kernel must state:
 
 - **`enable_fp_fusion=False`.** With the default (`True`) the compiler fuses
   `a * b + c`, `c - a * b`, a product assigned to a name and added later, and
@@ -31,7 +67,8 @@ under these premises, which a claim about a compiled kernel must state:
   `mul.f32` / `add.f32` without a rounding modifier, which lets the PTX
   backend fuse further. The fused pattern is chosen by the compiler, so it has
   no source-level description. With the option off every operation is
-  `mul.rn` / `add.rn` / `sub.rn`.
+  `mul.rn` / `add.rn` / `sub.rn`. This premise covers scalar arithmetic only;
+  it says nothing about `tl.dot`, which is described below.
 - **fp32 `/` is `div.full.f32` on NVIDIA targets** under either setting. That
   instruction is not the correctly rounded quotient; `tl.div_rn` is. Likewise
   `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
@@ -39,26 +76,97 @@ under these premises, which a claim about a compiled kernel must state:
   correctly rounded quotient describe `tl.div_rn`, or `/` on a backend with
   IEEE division.
 
-- **The order of a `tl.sum` is fixed by the launch layout, not by the source.**
-  For up to 32 lanes on one warp it is a butterfly tree with the widest
-  stride first: with lane `i` holding element `i`, 8 lanes give
-  `((x0+x4)+(x2+x6)) + ((x1+x5)+(x3+x7))` (read off the shuffle strides; the
-  lane assignment itself was not observed). More lanes first add within a
-  thread, and with several warps the per-warp results are combined through
-  shared memory, so the tree changes with the lane count and `num_warps`.
-  Floating-point theorems therefore take the reduction schedule as an
-  explicit parameter; a claim about a compiled kernel has to supply the
-  schedule of its layout.
-
-- **`tl.dot` on fp32 operands defaults to TF32 input precision**
-  (`inputPrecision = tf32` in the IR); `input_precision="ieee"` selects fp32
-  inputs. `acc += tl.dot(a, b)` becomes a dot with `acc` as its accumulator
-  operand, with no separate addition. The DSL keeps the written options on
-  the dot node and leaves its arithmetic to the model's `dot`, so a model of a
-  default fp32 dot has to describe the TF32 form.
-
 The recorded instructions are in
 `experiments/floating_point/triton_source_facts/report.txt`.
+
+### Reduction order of `tl.sum`
+
+The order in which a floating `tl.sum` adds its elements is chosen by the
+compiler from the distributed layout and the launch configuration; the source
+does not fix it.
+
+- **The tree depends on the configuration.** In the recorded probe, up to 32
+  lanes on one warp use a butterfly with the widest stride first: with lane
+  `i` holding element `i`, 8 lanes give `((x0+x4)+(x2+x6)) + ((x1+x5)+(x3+x7))`
+  (read off the shuffle strides; the lane assignment itself was not
+  observed). More lanes first add within a thread, and with several warps the
+  per-warp results are combined through shared memory. The block size,
+  `num_warps` and the data layout all change the tree; the report lists the
+  sequences for `num_warps=1` and `num_warps=4` at 4 to 256 lanes, and they
+  differ from 64 lanes on.
+- **There is no default tree.** `num_warps=4` is a default launch setting, but
+  the tree it gives still depends on the block size and layout, so there is no
+  single reduction order that a default `tl.sum` stands for.
+- **VeriTile takes the order as a parameter.** The FP32 scheduled semantics
+  ([`ScalarReduction.algebra`](../VeriTile/Triton/Float/ScalarReduction.lean),
+  [`Scheduled.Profile`](../VeriTile/Triton/Float/ScheduledIO.lean)) expand an
+  fp32 `reduceSum` along a [`ReductionPlan`](../VeriTile/Triton/Float/TermModel.lean):
+  an explicit addition tree over the inputs and padding zeros, chosen per
+  output position by a `Schedules` function. Equivalence theorems quantify
+  over every legal `Schedules` value and give the original and the candidate
+  program the same one.
+- **Different trees need a further argument.** When the two programs reduce
+  in different orders, an equivalence needs an additional justification, such
+  as the reassociation rules used by `RowWiseSum`; the shared quantified plan
+  does not supply it.
+- **Correspondence with the compiled tree is separate.** Applying a theorem to
+  a compiled kernel requires showing that the compiler's actual tree for that
+  layout and launch is one of the quantified plans. VeriTile does not derive
+  the tree from the compiler.
+- **Three reduction forms.** On the real (`.real`) channel `reduceSum` is the
+  mathematical sum. In the FP interpreter `reduceSum` is an opaque backend
+  operation that keeps its computation precision; only the fp32 case is
+  expanded along a plan, by the scheduled algebra above. `reduceSumTyped`
+  keeps an fp16 or bf16 input/accumulator/output channel and stays a separate
+  opaque operation with no plan, widening or fold law. Conclusions proved for
+  the fp32 scheduled sum do not carry over to other dtypes. Integer and
+  boolean sums (`reduceSumInt`, `reduceSumBool`) are exact and independent of
+  the order.
+
+### Precision of `tl.dot`
+
+On NVIDIA devices with TF32 Tensor Cores, Triton 3.7.1 does the following.
+
+- fp32 × fp32 defaults to TF32 input precision (`inputPrecision = tf32` in the
+  IR; the recorded `sm_90` PTX uses a `.tf32` MMA).
+  `input_precision="tf32"` selects the same mode explicitly, and
+  `input_precision="ieee"` keeps fp32 inputs.
+- bf16 × bf16 multiplies bf16 values (a `.bf16` MMA). The IR attribute still
+  reads `inputPrecision = tf32`, but the option only applies to fp32 operands,
+  so a bf16 dot is never a TF32 computation.
+- Input precision, accumulation precision and output type are separate. An
+  fp32 output does not mean that the products used full fp32 inputs.
+- IEEE input precision fixes neither the accumulation order nor whether
+  multiply–add is fused. Compiled for `sm_90`, an fp32 dot with
+  `input_precision="ieee"` is a sequence of `fma.rn.f32` instructions, with or
+  without `enable_fp_fusion`.
+
+VeriTile models these as follows.
+
+- The real semantics use mathematical matrix multiplication of real matrices,
+  after the declared operand channels are read as reals.
+- The FP semantics keep `dot`, `dotWithOptions`, `dotTyped` and `dotAcc` as
+  separate opaque backend primitives with their operand, result and option
+  arguments ([`Structural.Algebra`](../VeriTile/Triton/Float/Structural.lean)).
+  `dot` with options is never evaluated by the default `dot`, and `dotAcc` is
+  never evaluated as a dot followed by an addition.
+- In [`DotOptions`](../VeriTile/Triton/Core/Ast.lean), `none` means that the
+  source gave no value. The concrete backend interprets that default; VeriTile
+  does not equate it with an explicitly chosen mode.
+- The strict software profile `strictFP32`
+  ([`StrictBackend`](../VeriTile/Triton/Float/StrictBackend.lean)) defines
+  scalar arithmetic only. Its dot operations come from the backend it is given;
+  it does not supply a Tensor Core dot semantics.
+- The accumulation order, internal rounding and subnormal handling of a dot
+  are the backend's responsibility.
+
+The opaque primitives stay opaque; VeriTile proves no hardware conformance for
+them.
+
+The dot input-precision observations come from compiling with Triton 3.7.1 for
+`sm_90`. The fp32 TF32 attribute is in the recorded report. The MMA kinds, the
+bf16 case and the IEEE `fma.rn.f32` sequence come from an offline compilation
+check and are not part of the recorded probe. No kernel was executed.
 
 
 ## Unsigned integers
@@ -348,20 +456,52 @@ ComputeCorrect gap contract path (#1).
   paired-channel correctness surface.
 
 Omitted `axis` follows Triton's `axis=None` behavior: reduce over all
-dimensions. Explicit `axis=N` reduces one axis. Reductions are currently over
-`.real` tiles.
+dimensions. Explicit `axis=N` reduces one axis. A sum on the real channel is
+`reduceSum`; an fp16 or bf16 sum keeps its channel as `reduceSumTyped`, and
+integer and boolean sums use `reduceSumInt` and `reduceSumBool`. Their real
+and FP meanings, and the explicit FP32 reduction plans, are described under
+[Reduction order of `tl.sum`](#reduction-order-of-tlsum).
 
 ### Matrix Operations
 
 - `tl.dot(a, b)`.
   It operates on the trailing two dimensions:
   `[..., M, K] × [..., K, N] → [..., M, N]`.
-- `tl.dot(a, b, acc)` is accepted as the Triton accumulator form and lowers to
-  `acc + tl.dot(a, b)`.
+- `tl.dot(a, b, acc)` is accepted as the Triton accumulator form. On
+  floating operands it lowers to the single primitive `Op.dotAcc`, which keeps
+  the operand and accumulator channels and the dot options. On int8 operands
+  it lowers to an exact integer addition of `Op.dotInt` and the accumulator.
+- `tl.dot(..., out_dtype=..., input_precision=..., allow_tf32=...,
+  max_num_imprecise_acc=...)` options are retained in `DotOptions`.
 - `tl.trans(e)` is the trailing-two-axis transpose used by `tl.dot(Q, Kᵀ)`.
 
-The current `tl.dot` model is mathematical real matrix multiplication over the
-`.real` abstraction, not Triton's hardware-specific dot instruction semantics.
+`acc += tl.dot(a, b)` and `acc = tl.dot(a, b, acc)` are different source
+programs, and the three levels have to be kept apart:
+
+1. **Real semantics.** Both denote the same formula, `acc + a·b`, with
+   mathematical real matrix multiplication.
+2. **VeriTile's FP source semantics.** `acc += tl.dot(a, b)` keeps a separate
+   dot and a separate addition (`Op.add` of the accumulator and a dot
+   result). `acc = tl.dot(a, b, acc)` is the separate `Op.dotAcc` primitive.
+   The FP interpreter does not assume that the two agree
+   (`decomposition_is_not_assumed` in `tests/lean/FPDotAccumulator.lean`).
+3. **The Triton compiler.** Triton 3.7.1 contracts `acc += tl.dot(a, b)` into
+   one dot with `acc` as its accumulator operand, also with
+   `enable_fp_fusion=False`; compiled for `sm_90`, neither form keeps a
+   separate floating addition.
+
+The two FP forms are therefore not unconditionally equivalent. Relating them
+is the experimental `DOT-ADD-TO-DOTACC` rule
+([`DotContraction`](../VeriTile/Triton/Float/DotContraction.lean)), whose
+recorded evidence is **REJECT** and whose admission list
+([`DotAdmission`](../VeriTile/Triton/Float/DotAdmission.lean)) is empty; see
+[the dot experiment](../experiments/floating_point/dot/README.md) and
+[current FP rule usage](FPRemainingAdmissionGaps.md).
+
+The real `tl.dot` model is mathematical matrix multiplication, not Triton's
+hardware-specific dot instruction semantics; the FP primitives are opaque. See
+[Precision of `tl.dot`](#precision-of-tldot) for Triton's precision defaults
+and how VeriTile represents them.
 
 ### Memory Operations
 
@@ -980,7 +1120,7 @@ current semantic contract.
 | Shape construction | Limited | `tl.arange`, `tl.full`, `tl.zeros`, rank-1 `[:, None]` / `[None, :]`, literal-axis `tl.expand_dims` |
 | Shape/view ops | Limited | `tl.reshape`, `tl.view`, `tl.ravel`, `tl.permute`, `tl.flip`, `tl.join`, projection-form `tl.split(x, 0|1)` |
 | Transpose | Supported | `tl.trans(e)` swaps trailing two axes; arbitrary static permutations use `tl.permute(e, [axes])` |
-| Matrix multiply | Supported | `tl.dot(a, b)` and accumulator form `tl.dot(a, b, acc)` over mathematical `ℝ` |
+| Matrix multiply | Supported | `tl.dot(a, b)` and accumulator form `tl.dot(a, b, acc)`; real semantics is mathematical matrix multiplication over `ℝ`, FP semantics keeps `dot`, `dotWithOptions`, `dotTyped` and `dotAcc` as opaque backend primitives with their options |
 | Bitcast | Limited | 32-bit compute payloads `tl.uint32` / `tl.int32` / `tl.float32`; constant uint32 patterns project to algorithm values, runtime bitcast is expressible but compute-only |
 | Loads | Limited | Pointer-expression load, optional `mask`, optional `other`, optional `dtype=` for float/int*/uint* spelling-only integer channels; block-pointer load with `boundary_check` and `padding_option="zero"` |
 | Stores | Limited | Pointer-expression store, optional `mask`, value converted to the declared element type of the destination (else dtype inferred from value), optional matching `dtype=`; block-pointer store with `boundary_check` |
