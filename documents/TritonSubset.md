@@ -384,7 +384,8 @@ Supported loads:
 - `bp := tl.make_block_ptr($(region), base=$(base), shape=[...],
   strides=[...], offsets=[...], block_shape=[...])`
 - `bp2 := tl.advance(bp, [deltas...])`
-- `tl.load(bp, boundary_check=([axes...] : List Nat), padding_option="zero")`
+- `tl.load(bp, boundary_check=([axes...] : List Nat))` and
+  `tl.load(bp, boundary_check=([axes...] : List Nat), padding_option="zero")`
 
 Supported stores:
 
@@ -736,7 +737,13 @@ Supported stores:
 
 Unknown kwargs are rejected. For block pointers, `boundary_check` is supported
 only on block-pointer `tl.load` / `tl.store`; it cannot be mixed with `mask` or
-`other`. The only modeled `padding_option` is `"zero"`.
+`other`. A block-pointer load accepts `padding_option=""` (the default) and
+`"zero"`. As in Triton 3.7.1, where `""` means
+[an undefined value](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L2181),
+an omitted or empty option gives out-of-bounds lanes the state's unspecified
+value (`PaddingOption.unspecified`), not zero; `"zero"` gives zero. Triton's
+`"nan"` option is rejected. A masked pointer load without `other` likewise
+leaves masked-off lanes unspecified.
 
 The executable checker rejects block-pointer metadata rank mismatches
 (`parentShape`, `blockShape`, `strides`, and `offsets` must have the same
