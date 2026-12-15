@@ -76,14 +76,14 @@ theorem scalar_shape : scalarInterleave.surfaceBody =
     [.assign .nat [2] "pair" (.alg (.join (.constNat 1) (.constNat 2)))] := rfl
 
 def matrixInterleave : ComputeKernel := triton {
-  a = tl.full([2, 4], $(1))
-  b = tl.full([2, 4], $(2))
+  a = tl.full([2, 3], $(1))
+  b = tl.full([2, 3], $(2))
   pair = tl.interleave(a, b)
 }
 
 theorem matrix_last_axis : matrixInterleave.surfaceBody[2]? = some
-    (.assign .real [2,8] "pair" (.alg (.reshape [2,8]
-      (.join (.ref .real [2,4] "a") (.ref .real [2,4] "b"))))) := rfl
+    (.assign .real [2,6] "pair" (.alg (.reshape [2,6]
+      (.join (.ref .real [2,3] "a") (.ref .real [2,3] "b"))))) := rfl
 
 def integerBits : ComputeKernel := triton {
   u = $((2147483648 : Nat))
