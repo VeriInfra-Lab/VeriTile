@@ -2,8 +2,11 @@
 
 `FP.Structural` defines an operation on two bf16 or fp16 values as: widen both
 operands to fp32, apply the fp32 operation, narrow the result
-(`narrowBinary`, `narrowCompare`, `floatMaximum`, `floatMinimum`). This
-directory records the evidence for those definitions.
+(`narrowBinary`, `narrowFP32Binary`, `narrowCompare`, `floatMaximum`,
+`floatMinimum`). bf16 addition, subtraction and multiplication
+(`narrowFP32Binary`) carry the explicit fp32 precision on the widening casts
+and the operation, as the widened spelling below does. This directory records
+the evidence for those definitions.
 
 `compare_ptx.py` compiles two kernels per operation and compares the PTX:
 

@@ -398,10 +398,35 @@ is recorded in `experiments/floating_point/narrow_float_lowering/`.
 
 Division is included for completeness only. Triton gives `a / b` on two narrow
 values the type fp32, and the source language does the same, so a division at a
-narrow type does not arise from source. -/
+narrow type does not arise from source.
+
+The widening casts and the operation run in the ambient context `p`. bf16
+addition, subtraction and multiplication use `narrowFP32Binary` instead, which
+runs them at the explicit fp32 precision. -/
 def narrowBinary {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : FloatDType)
     (op : Binary) (a b : α) : α :=
   M.cast p .real d (M.binary p .real op (widenNarrow M p d a) (widenNarrow M p d b))
+
+/-- The precision an operation runs at when its source names `defaultPrecision`
+but no explicit ComputeOp tag is in effect. An explicit tag is kept. -/
+def resolvePrecision (defaultPrecision : ComputeDType) (explicit : Option ComputeDType) :
+    Option ComputeDType := some (explicit.getD defaultPrecision)
+
+/-- `a op b` on two bf16 values, for addition, subtraction and multiplication.
+Triton widens both operands to fp32, applies the fp32 operation and narrows the
+result: the code is the same as for
+`(a.to(tl.float32) op b.to(tl.float32)).to(tl.bfloat16)`. That spelling
+evaluates the widening casts and the operation at the explicit fp32 precision
+and the final narrowing in the ambient context, so this definition does too.
+An explicit ambient ComputeOp tag is kept (`resolvePrecision`).
+
+Unlike `narrowBinary` with `p = none`, the operation is therefore the fp32 one
+of the backend, not its untagged `.real` operation. The result is narrowed
+after each operation: a chain of bf16 operations rounds to bf16 at every step. -/
+def narrowFP32Binary {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : FloatDType)
+    (op : Binary) (a b : α) : α :=
+  let q := resolvePrecision .fp32 p
+  M.cast p .real d (M.binary q .real op (widenNarrow M q d a) (widenNarrow M q d b))
 
 /-- A comparison of two values of the 16-bit type `d` is the fp32 comparison
 of the widened values. -/
@@ -410,13 +435,19 @@ def narrowCompare {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : Fl
   compare.map fun test a b => test (widenNarrow M p d a) (widenNarrow M p d b)
 
 /-- Binary address arithmetic stays exact; floating arithmetic is opaque,
-except that bf16 and fp16 arithmetic is fp32 arithmetic between two casts. -/
+except that bf16 and fp16 arithmetic is fp32 arithmetic between two casts.
+bf16 addition, subtraction and multiplication run at the fp32 precision
+(`narrowFP32Binary`); the other narrow operations still use `narrowBinary`. -/
 def numeric {α : Type} (M : Algebra α) (p : Option ComputeDType) (op : Binary) :
     {dtype : TileDType} → NumericDType dtype → Value α dtype → Value α dtype → Value α dtype
   | _, .real => M.binary p .real op
   | _, .fp32 => M.binary p .fp32 op
   | _, .fp16 => narrowBinary M p .fp16 op
-  | _, .bf16 => narrowBinary M p .bf16 op
+  | _, .bf16 => match op with
+      | .add => narrowFP32Binary M p .bf16 .add
+      | .sub => narrowFP32Binary M p .bf16 .sub
+      | .mul => narrowFP32Binary M p .bf16 .mul
+      | op => narrowBinary M p .bf16 op
   | _, .f8e4 => M.binary p .f8e4 op
   | _, .f8e5 => M.binary p .f8e5 op
   | _, .nat => match op with
