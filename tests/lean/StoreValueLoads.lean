@@ -71,4 +71,10 @@ def wideBounds : ComputeKernel := triton {
   o = tl.arange(4294967296, 4294967300)
 }
 
+/-- error: tl.arange: Triton requires both start and end; write tl.arange(0, n) -/
+#guard_msgs (error) in
+def oneArgument : ComputeKernel := triton {
+  o = tl.arange(4)
+}
+
 end VeriTile.Tests.StoreValueLoads

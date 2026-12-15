@@ -8,7 +8,7 @@ Example:
 
   def naiveSoftmaxKernel (xReg yReg : RegionName) (N : Nat) : ComputeKernel := triton {
     pid  := tl.program_id(0)
-    offs := pid * $(N) + tl.arange($(N))
+    offs := pid * $(N) + tl.arange(0, $(N))
     x    := tl.load($(xReg) + offs)
     e    := tl.exp(x)
     s    := tl.sum(e)
@@ -32,7 +32,7 @@ Conventions:
     constexpr signed division/remainder. See Core.Integer for this boundary.
   * Statements are separated by newlines (no explicit terminator).
 
-Currently supported expressions: `tl.program_id(_)`, `tl.arange(_)` /
+Currently supported expressions: `tl.program_id(_)`,
 `tl.arange(start, end)`, `tl.exp(_)`, `tl.exp2(_)`, `tl.log(_)`, `tl.log2(_)`,
 `tl.sigmoid(_)`, `tl.sqrt(_)`, `tl.math.rsqrt(_)`/`tl.rsqrt(_)`, `libdevice.tanh(_)`, `tl.sin(_)`, `tl.cos(_)`,
 `libdevice.tan(_)`, `libdevice.atan(_)`, `libdevice.cosh(_)`, `libdevice.sinh(_)`, `tl.erf(_)`,
@@ -41,11 +41,11 @@ binary `+ - * /`, parens, identifiers, numerals, antiquotation (`$(t)` for
 Lean values in typed contexts / `RegionName` in pointer context).
 Pointer arithmetic supports `ptr + nat` and `nat + ptr`.
 
-The two-argument `tl.arange(start, end)` lowers to `start + tl.arange(end - start)`
-at macro time (no new AST constructor). The literal-0 special case
-`tl.arange(0, e)` collapses to `tl.arange(e)`, producing an AST identical to the
-single-argument form so existing proofs (e.g. via `scatter_readback`) remain
-applicable verbatim.
+`tl.arange(start, end)` lowers to `start + Op.arange (end - start)` at macro
+time (no new AST constructor). The literal-0 case `tl.arange(0, e)` lowers to
+`Op.arange e` directly, so existing proofs (e.g. via `scatter_readback`) remain
+applicable verbatim. Triton 3.7.1 has no one-argument `tl.arange`, and the DSL
+rejects it.
 
 Currently supported statements: assignment (`name := expr`),
 `tl.store(ptrExpr, value)`.
@@ -1565,8 +1565,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandNumPrograms e
   | `(tritonExpr| tl.num_programs(axis=$e:tritonExpr)) =>
       expandNumPrograms e
-  | `(tritonExpr| tl.arange($e:tritonExpr)) =>
-      expandArange e
+  | `(tritonExpr| tl.arange($_:tritonExpr)) =>
+      -- `triton.language.arange(start, end)` in Triton 3.7.1 has no default
+      -- for either argument.
+      Macro.throwErrorAt stx "tl.arange: Triton requires both start and end; write tl.arange(0, n)"
   | `(tritonExpr| tl.arange($s:tritonExpr, $e:tritonExpr)) => do
       -- Triton 3.7.1 rejects a bound outside [0, 2^32) (its `bound >> 32`
       -- test), a range that is empty, and a length that is not a power of
