@@ -349,6 +349,13 @@ the input dtype (an fp16 or bf16 tile stays narrow, as in Triton 3.7.1); on an
 integer input it is desugared to `tl.where(x < 0, 0 - x, x)` over exact
 integers, so `abs` of the minimum `int32` is not wrapped (see the integer
 width note above).
+In Triton 3.7.1 `tl.sigmoid(x)` is not a primitive: it is
+`1 / (1 + tl.exp(-x))`
+([`sigmoid`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L49)),
+so on the GPU it rounds through the approximate exponential and the full-range
+division. The DSL keeps it as one operator: the structural FP backends leave
+its value to the supplied residual algebra, so no FP theorem fixes the value
+of that composition.
 The `tl.math.*` namespace and `tl.extra.cuda.libdevice.*` aliases lower to
 the same mathematical operator at the algorithm layer; they are not proofs
 of CUDA libdevice's bit-level approximation, which belongs to the
