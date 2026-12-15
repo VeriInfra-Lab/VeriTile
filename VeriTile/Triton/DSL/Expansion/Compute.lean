@@ -1322,7 +1322,12 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
     return ← explicitFloatCast e'.dtype wide
   let eTerm ← widenedMathTerm "tl.sort" e'
   let dims := match e'.shape with | .dims ds => ds
-  let axisIdx ← parseAxisOnlyKwargs "tl.sort" dims kwargs
+  -- Without a `dim` Triton sorts along the last dimension.
+  let axisIdx ← if kwargs.isEmpty && !dims.isEmpty then pure (dims.length - 1)
+    else parseAxisOnlyKwargs "tl.sort" dims kwargs
+  -- Triton 3.7.1 sorts along the last dimension only.
+  if dims.length > 1 && axisIdx + 1 != dims.length then
+    Macro.throwError "tl.sort: only the last dimension can be sorted; Triton rejects this"
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
   keepFloatingPrecision "tl.sort" (← `(Op.sort (⟨$axisLit, by simp⟩) $eTerm)) e' .real e'.shape
 
@@ -1875,6 +1880,7 @@ partial def expandShapeDims (ctx : String) (dims : Array (TSyntax `tritonExpr)) 
         let tail ← shapeTerm rest
         `($d :: $tail)
   let shape ← shapeTerm dimTerms.toList
+  checkTensorNumel ctx (.dims dimTerms.toList)
   pure (shape, .dims dimTerms.toList)
 
 /-- Lower `tl.full([dims*], value)` to `Op.full`. The DSL value is
@@ -2120,6 +2126,7 @@ partial def expandReshapeLike (expandExpr : ExprExpander) (env : Env) (ctx : Str
   let e' ← expandExpr env e
   for d in dims do checkPowerOfTwoDim ctx d
   let (outShape, outDims) ← natListTerm ctx dims
+  checkTensorNumel ctx (SInfo.dims outDims)
   let inDims := match e'.shape with | .dims ds => ds
   match literalProduct? inDims, literalProduct? outDims with
   | some inProduct, some outProduct =>

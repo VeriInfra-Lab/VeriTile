@@ -1,0 +1,74 @@
+import VeriTile.Triton.DSL
+
+/-! Limits Triton 3.7.1 places on axes and tensor sizes.
+
+* `tl.program_id` and `tl.num_programs` take axis 0, 1 or 2.
+* A tensor has at most 2^20 elements.
+* `tl.sort` sorts along the last dimension, which is also its default. -/
+namespace VeriTile.Tests.AxisAndNumelLimits
+open VeriTile.Triton
+
+/-- error: tl.program_id: the axis must be 0, 1 or 2; Triton rejects this -/
+#guard_msgs in
+def programAxis (A : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.float32
+  p = tl.program_id(3)
+}
+
+/-- error: tl.num_programs: the axis must be 0, 1 or 2; Triton rejects this -/
+#guard_msgs in
+def numProgramsAxis (A : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.float32
+  p = tl.num_programs(3)
+}
+
+/-- error: tl.arange: a tensor of 2097152 elements exceeds Triton's maximum of 1048576; Triton rejects this -/
+#guard_msgs in
+def longArange (A : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.float32
+  o = tl.arange(0, 2097152)
+}
+
+/-- error: tl.full: a tensor of 2097152 elements exceeds Triton's maximum of 1048576; Triton rejects this -/
+#guard_msgs in
+def largeZeros (A : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.float32
+  z = tl.zeros([2048, 1024], dtype=tl.float32)
+}
+
+/-- error: arithmetic: a tensor of 2097152 elements exceeds Triton's maximum of 1048576; Triton rejects this -/
+#guard_msgs in
+def largeOuter (A : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.float32
+  z = tl.arange(0, 2048)[:, None] + tl.arange(0, 1024)[None, :]
+}
+
+/-- error: tl.sort: only the last dimension can be sorted; Triton rejects this -/
+#guard_msgs in
+def sortFirstAxis (A : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.float32
+  m = tl.reshape(tl.load(A + tl.arange(0, 32)), [4, 8])
+  y = tl.sort(m, 0)
+}
+
+def sortDefault (A : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.float32
+  m = tl.reshape(tl.load(A + tl.arange(0, 32)), [4, 8])
+  y = tl.sort(m)
+}
+
+def sortLast (A : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.float32
+  m = tl.reshape(tl.load(A + tl.arange(0, 32)), [4, 8])
+  y = tl.sort(m, 1)
+}
+
+example (A : RegionName) : (sortDefault A).surfaceBody = (sortLast A).surfaceBody := rfl
+
+/-- The largest tensor Triton accepts. -/
+def largestArange (_A : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.float32
+  o = tl.arange(0, 1048576)
+}
+
+end VeriTile.Tests.AxisAndNumelLimits

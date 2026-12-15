@@ -538,7 +538,32 @@ partial def termIsOne (t : TSyntax `term) : Bool :=
   | `(($e:term : $_:term)) => termIsOne e
   | _ => Bool.false
 
+private partial def dimNatLit? (t : TSyntax `term) : Option Nat :=
+  match t with
+  | `($n:num) => some n.getNat
+  | `(($e:term)) => dimNatLit? e
+  | `(($e:term : $_:term)) => dimNatLit? e
+  | _ => none
+
+/-- Triton 3.7.1 rejects a tensor of more than 2^20 elements
+(`TRITON_MAX_TENSOR_NUMEL`). The check applies when every dimension is a
+literal. -/
+def checkTensorNumel (ctx : String) (shape : SInfo) : MacroM Unit := do
+  match shape with
+  | .dims ds =>
+      let numel? := ds.foldl (fun acc d => do let p ← acc; let n ← dimNatLit? d; some (p * n)) (some 1)
+      if let some numel := numel? then
+        if numel > 1048576 then
+          Macro.throwError (ctx ++ ": a tensor of " ++ toString numel ++
+            " elements exceeds Triton's maximum of 1048576; Triton rejects this")
+
 def broadcastTerm (a b : SInfo) (ctx : String) :
+    MacroM (TSyntax `term × SInfo) := do
+  let out ← broadcastTermCore a b ctx
+  checkTensorNumel ctx out.2
+  return out
+where
+  broadcastTermCore (a b : SInfo) (ctx : String) :
     MacroM (TSyntax `term × SInfo) := do
   match a, b with
   | SInfo.dims [], SInfo.dims [] => pure (← `(Broadcast.nil), SInfo.dims [])
@@ -546,15 +571,15 @@ def broadcastTerm (a b : SInfo) (ctx : String) :
   | SInfo.dims (_ :: _), SInfo.dims [] => pure (← `(Broadcast.scalarR), a)
   | SInfo.dims (ad :: ads), SInfo.dims (bd :: bds) =>
       if (ad :: ads).length < (bd :: bds).length then
-        let (subBc, subShape) ← broadcastTerm (SInfo.dims (ad :: ads)) (SInfo.dims bds) ctx
+        let (subBc, subShape) ← broadcastTermCore (SInfo.dims (ad :: ads)) (SInfo.dims bds) ctx
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.leadL $subBc), SInfo.dims (bd :: outRest))
       else if (ad :: ads).length > (bd :: bds).length then
-        let (subBc, subShape) ← broadcastTerm (SInfo.dims ads) (SInfo.dims (bd :: bds)) ctx
+        let (subBc, subShape) ← broadcastTermCore (SInfo.dims ads) (SInfo.dims (bd :: bds)) ctx
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.leadR $subBc), SInfo.dims (ad :: outRest))
       else
-      let (subBc, subShape) ← broadcastTerm (SInfo.dims ads) (SInfo.dims bds) ctx
+      let (subBc, subShape) ← broadcastTermCore (SInfo.dims ads) (SInfo.dims bds) ctx
       if termKey ad == termKey bd then
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.consSame $subBc), SInfo.dims (ad :: outRest))

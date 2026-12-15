@@ -1617,6 +1617,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let length := (last - first).toNat
         if length &&& (length - 1) != 0 then
           Macro.throwErrorAt stx ("tl.arange: the length " ++ toString length ++ " is not a power of 2: Triton rejects this")
+        checkTensorNumel "tl.arange" (SInfo.vec ⟨Syntax.mkNumLit (toString length)⟩)
       expandArangeRangeWithEnv env s e
   | `(tritonExpr| tl.__uniform32_profiled($input:tritonExpr)) => do
       expandDirectUniform32 (← expandExpr env input)

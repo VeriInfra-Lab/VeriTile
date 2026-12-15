@@ -11,15 +11,22 @@ open Lean
 namespace VeriTile.Triton.DSL
 
 partial def expandProgramId (e : TSyntax `tritonExpr) : MacroM EOut := do
+  if let `(tritonExpr| $n:num) := e then
+    if n.getNat > 2 then
+      Macro.throwError "tl.program_id: the axis must be 0, 1 or 2; Triton rejects this"
   let axisTerm ← natDimTerm "tl.program_id(axis)" e
   pure ⟨← `(Op.programId $axisTerm), .nat, SInfo.scalar, none, none⟩
 
 partial def expandNumPrograms (e : TSyntax `tritonExpr) : MacroM EOut := do
+  if let `(tritonExpr| $n:num) := e then
+    if n.getNat > 2 then
+      Macro.throwError "tl.num_programs: the axis must be 0, 1 or 2; Triton rejects this"
   let axisTerm ← natDimTerm "tl.num_programs(axis)" e
   pure ⟨← `(Op.numPrograms $axisTerm), .nat, SInfo.scalar, none, none⟩
 
 partial def expandArange (e : TSyntax `tritonExpr) : MacroM EOut := do
   let eTerm ← natDimTerm "tl.arange(...)" e
+  checkTensorNumel "tl.arange" (SInfo.vec eTerm)
   pure ⟨← `(Op.arange $eTerm), .nat, SInfo.vec eTerm, none, none⟩
 
 private def sameRaw (a b : Syntax) : Bool :=
