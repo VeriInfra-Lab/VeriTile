@@ -910,7 +910,12 @@ or `tl.uint64` to produce typed memory nodes. The narrower spellings
 All `tl.uint*` spellings map to VeriTile's `.nat` channel for nonnegative
 index/block-table values. All `tl.int*` spellings map to VeriTile's `.int`
 channel, a mathematical signed-integer abstraction with no bit-width or
-overflow semantics. `tl.store`
+overflow semantics. One consequence changes a completed run's value, not
+only an overflowing one: Triton 3.7.1 gives a signed and an unsigned integer
+of the same width the unsigned type, so an int8 `-1` plus a uint8 `0` is the
+uint8 `255`, which `.to(tl.int32)` stores as 255. The DSL adds the
+mathematical values and stores -1. An int32 beside a uint32 is converted to
+its 32-bit unsigned value, as in Triton; the narrower widths are not. `tl.store`
 converts the value to the declared element type of its destination and
 otherwise takes the dtype of the value being stored, with optional matching
 `dtype=` syntax for Triton-like surface spelling.
