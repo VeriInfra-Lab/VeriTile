@@ -269,4 +269,23 @@ def sortLast : ComputeKernel := triton {
 /-- Triton sorts along the last dimension when `dim` is omitted. -/
 example : sortDefault = sortLast := rfl
 
+/-- error: tl.load: `dtype=` differs from the region's declared element type; Triton loads the pointer's element type -/
+#guard_msgs (error) in
+def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  tl.region Y = tl.float32
+  o = tl.arange(0, 4)
+  x = tl.load(X + o, dtype=tl.float16)
+  tl.store(Y + o, x.to(tl.float32))
+}
+
+/-- error: tl.load: `dtype=` differs from the region's declared element type; Triton loads the pointer's element type -/
+#guard_msgs (error) in
+def loadDTypeConflictCast (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  tl.region Y = tl.float32
+  o = tl.arange(0, 4)
+  tl.store(Y + o, tl.load(X + o, dtype=tl.float16).to(tl.float32))
+}
+
 end VeriTile.Tests.StoreValueLoads

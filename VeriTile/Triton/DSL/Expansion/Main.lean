@@ -3193,12 +3193,53 @@ private partial def hasFloatingRegister (env : Env) (raw : Syntax) : Bool :=
 
 mutual
 
+/-- In Triton 3.7.1 a load's element type is the pointer's element type;
+`tl.load` has no `dtype` parameter. The DSL's `dtype=` only annotates that type,
+so a source-written `dtype=` must agree with a declared region element type.
+This runs on the source before the annotation passes add their own `dtype=`. -/
+private partial def checkExplicitLoadDTypes (regions : Inference.RegionDTypes)
+    (pointers : Inference.PtrElems) (raw : Syntax) (root : Bool := Bool.true) : MacroM Unit := do
+  -- A nested statement (a loop or branch body) is checked when it is expanded,
+  -- against the pointer bindings in force there.
+  if !root && (raw.getKind.toString.splitOn "tritonStmt").length > 1 then return
+  for arg in raw.getArgs do
+    checkExplicitLoadDTypes regions pointers arg (root := Bool.false)
+  -- Only floating element types are compared: integer `dtype=` tags also
+  -- name raw-byte storage (for example int8 bytes under an fp8 bitcast), a
+  -- DSL convention that does not map one-to-one onto region tags.
+  let floating := [DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5]
+  let compare (given declared : DInfo) : MacroM Unit := do
+    if floating.contains given && floating.contains declared then
+        unless given == declared do
+          Macro.throwErrorAt raw "tl.load: `dtype=` differs from the region's declared element type; Triton loads the pointer's element type"
+  let check (p : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg) : MacroM Unit := do
+    let some declared := Inference.pointerElementDType? regions pointers p | return
+    for kw in kwargs do
+      match kw with
+      | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
+          if name.getId.eraseMacroScopes.toString == "dtype" then
+            let given? ← try pure (some (← expandStorageDType dt)) catch _ => pure none
+            if let some given := given? then compare given declared
+      | `(tritonMemKwarg| $name:ident = $v:tritonExpr) =>
+          if name.getId.eraseMacroScopes.toString == "dtype" then
+            let given? ← try pure (some (← expandStorageDTypeExpr v)) catch _ => pure none
+            if let some given := given? then compare given declared
+      | _ => pure ()
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+  | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_:tritonDType))
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_:tritonDType)) => check p kwargs
+  | _ => pure ()
+
 partial def expandStmt (env : Env) (pinned intPinned : List String)
     (regionDTypes : Inference.RegionDTypes) (ptrElems : Inference.PtrElems)
     (fpSource : FPSourceContext) (fpPtrElems : FPPtrProvenance)
     (facts : StaticBoolFacts) (stx : TSyntax `tritonStmt) :
     MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
+  checkExplicitLoadDTypes regionDTypes ptrElems stx.raw
   let annotate (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+    checkExplicitLoadDTypes regionDTypes ptrElems e.raw
     let raw ← annotatePointerElementCasts fpSource.regions fpSource.legacyPointerCasts fpPtrElems e.raw
     let raw ← if fpSource.callSignature then
         annotateWideFloatingLoadStorage fpSource.regions fpPtrElems raw Bool.true

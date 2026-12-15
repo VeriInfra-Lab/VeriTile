@@ -378,10 +378,7 @@ dimensions. Explicit `axis=N` reduces one axis. Reductions are currently over
 - `tl.dot(a, b)`.
   It operates on the trailing two dimensions:
   `[..., M, K] × [..., K, N] → [..., M, N]`.
-  As in Triton 3.7.1, both operands must be 2D or both 3D. The CUDA backend
-  additionally requires `K >= 16` (`K >= 32` for 8-bit operands) at compile
-  time; the DSL does not enforce this backend limit, and small-`K` dots in
-  tests are not compilable Triton programs.
+  As in Triton 3.7.1, both operands must be 2D or both 3D.
 - `tl.dot(a, b, acc)` is accepted as the Triton accumulator form and lowers to
   `acc + tl.dot(a, b)`.
 - `tl.trans(e)` is the trailing-two-axis transpose used by `tl.dot(Q, Kᵀ)`.
@@ -401,6 +398,10 @@ Supported loads:
 - `tl.load(ptr, other=other, mask=mask)`
 - `tl.load(ptr, dtype=tl.float32|tl.float16|tl.bfloat16|tl.int8|tl.int16|tl.int32|tl.int64|tl.uint8|tl.uint16|tl.uint32|tl.uint64)`
 - `tl.load(ptr, mask=mask, other=other, dtype=...)`
+  `dtype=` is a DSL annotation (Triton's `tl.load` has no such parameter: the
+  result has the pointer's element type). A floating `dtype=` must agree with
+  a declared floating `tl.region` element type; integer `dtype=` tags also name
+  raw-byte storage and are not compared.
 - `bp := tl.make_block_ptr($(region), base=$(base), shape=[...],
   strides=[...], offsets=[...], block_shape=[...])`
 - `bp2 := tl.advance(bp, [deltas...])`
