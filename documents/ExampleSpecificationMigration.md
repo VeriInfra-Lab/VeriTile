@@ -85,9 +85,27 @@ Welford and LayerNorm retain symbolic row length and stride. The strict FP count
 Welford requires a nonempty row because its empty mean divides by zero. These are
 per-program specifications: the original Welford sources write each scalar
 output at offset zero, so this does not assert a race-free multi-program
-Welford launch. Both real correctness proofs also cover zero-length rows under Lean's total
-real arithmetic. For Welford, that means zero mean and variance; for LayerNorm,
-there are no output lanes. The new `KernelIO₁ₓ₂.Implements` interface requires
+Welford launch.
+
+The real specifications state each formula only where it is defined; Mathlib's
+total conventions (`x / 0 = 0`, `sqrt` of a negative is `0`, `log 0 = 0`) are
+never what makes a formula mean what it says. Each example's `Proofs/Domain.lean`
+proves the domain from the headline premises:
+
+| Example | Headline premise | Domain proved |
+|---|---|---|
+| Welford | `0 < N` | the count is nonzero; `N · mean = Σ xs` and `N · variance = Σ (xs − mean)²` |
+| FusedLayerNorm | `0 < ε` (nonemptiness comes from the output index `i : Fin N`) | `N ≠ 0`, variance `≥ 0`, `variance + ε > 0` and a positive `sqrt` denominator |
+| HyperConnections, scalar | `tau ≠ 0` (no sign condition) | the logit quotient is a genuine division |
+| HyperConnections, matrix | `tau ≠ 0`, `0 < S`, `0 < T` | the tile Sinkhorn recurrence is a real recurrence whose every logarithm takes a positive sum |
+| Softmax, StableLogSumExp | existing `0 < B` | the exponential sum is positive |
+
+`0 < S` and `0 < T` are the Python contract: the sources call
+`tl.arange(0, S)` and `tl.arange(0, T)`, which Triton 3.7.1 rejects unless the
+end exceeds the start. The kernels themselves run for every input. Welford's
+`twopass_welford_empty_row` and `online_welford_empty_row` keep the empty row
+as a program fact (both outputs are written as `0`), which is not a mean or a
+variance. LayerNorm has no output lanes on an empty row. The new `KernelIO₁ₓ₂.Implements` interface requires
 both results and frames outside the union of the two output windows and any
 declared scratch windows.
 

@@ -357,32 +357,32 @@ example (N stride : Nat) (ε : ℝ) :
 
 section
 open scoped VeriTile.Triton.KernelIO₁ₓ₂
-example (N stride : Nat) (hN : N < 2^64) :
+example (N stride : Nat) (hN : N < 2^64) (hPos : 0 < N) :
     Spec.Real (WelfordCorrect.twopassIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) :=
-  WelfordCorrect.twopass_welford_correct N stride hN
-example (N stride : Nat) (hN : N < 2^64) :
+  WelfordCorrect.twopass_welford_correct N stride hN hPos
+example (N stride : Nat) (hN : N < 2^64) (hPos : 0 < N) :
     Spec.Real (WelfordCorrect.onlineIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) :=
-  WelfordCorrect.online_welford_correct N stride hN
+  WelfordCorrect.online_welford_correct N stride hN hPos
 end
 
 section
 open scoped VeriTile.Triton.KernelIO₃
-example (N stride : Nat) (hN : N < 2^64) (ε : ℝ) :
+example (N stride : Nat) (hN : N < 2^64) (ε : ℝ) (hε : 0 < ε) :
     Spec.Real (FusedLayerNormCorrect.twoPassIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i) :=
-  FusedLayerNormCorrect.two_pass_layernorm_correct N stride hN ε
-example (N stride : Nat) (hN : N < 2^64) (ε : ℝ) :
+  FusedLayerNormCorrect.two_pass_layernorm_correct N stride hN ε hε
+example (N stride : Nat) (hN : N < 2^64) (ε : ℝ) (hε : 0 < ε) :
     Spec.Real (FusedLayerNormCorrect.fusedIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i) :=
-  FusedLayerNormCorrect.fused_layernorm_correct N stride hN ε
+  FusedLayerNormCorrect.fused_layernorm_correct N stride hN ε hε
 end
 ''')
 
@@ -414,7 +414,7 @@ example : ∃ t,
     intro j
     simpa [initial] using DenoteSlot.state_read_ofFin
       (pid := 0) (region := "x") (off := 0) (arr := samples) (slots := [DenoteSlot.ofFin "x" 0 samples]) (by simp) (by simp) j
-  obtain ⟨t, he, hm, hv, hf⟩ := twopass_welford_correct 2 2 (by norm_num) alloc hd rfl
+  obtain ⟨t, he, hm, hv, hf⟩ := twopass_welford_correct 2 2 (by norm_num) (by norm_num) alloc hd rfl
     (FlatAlloc.ofList_closed _ _) 0 (by decide) (by decide) (by decide)
     (by simp [twopassIO]) samples initial rfl rfl (by simpa only [twopassIO, Nat.zero_mul, Nat.zero_add] using hx)
   refine ⟨t, he, ?_, ?_, ?_, ?_⟩

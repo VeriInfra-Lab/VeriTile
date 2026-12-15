@@ -67,19 +67,19 @@ end
 
 section
 open scoped VeriTile.Triton.KernelIO₃
-example (tau : ℝ) :
+example (tau : ℝ) (hτ : tau ≠ 0) :
     Spec.Real (HyperConnectionsDepth.optimizedIO tau ⊨ fun resMix branchOut hPost _ =>
       resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0) :=
-  HyperConnectionsDepth.mhc_depth_optimized_correctness tau
+  HyperConnectionsDepth.mhc_depth_optimized_correctness tau hτ
 end
 
 section
 open scoped VeriTile.Triton.KernelIO₃ₓ₂
-example (tau : ℝ) :
+example (tau : ℝ) (hτ : tau ≠ 0) :
     Spec.Real (HyperConnectionsWidth.optimizedIO tau ⊨ fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0,
        fun _ => Real.exp (hPre 0 / tau) * res 0)) :=
-  HyperConnectionsWidth.mhc_width_optimized_correctness tau
+  HyperConnectionsWidth.mhc_width_optimized_correctness tau hτ
 end
 
 section

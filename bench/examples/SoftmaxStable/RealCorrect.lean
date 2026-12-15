@@ -1,12 +1,15 @@
 import bench.examples.SoftmaxStable.IO
 import bench.examples.SoftmaxStable.Kernels
 import bench.examples.SoftmaxStable.Proofs.Real
+import bench.examples.SoftmaxStable.Proofs.Domain
 import bench.examples.OnlineSoftmax.Proofs.Real
 import VeriTile.Meta.StatementAudit
 
 /-! Real correctness of the sources in Kernels.lean.
 IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals.
+The row is nonempty (`0 < B`), so the exponential sum dividing each output is
+positive (`softmax_domain` in Proofs/Domain.lean). -/
 
 namespace VeriTile.Bench.Examples.SoftmaxStableCorrect
 open VeriTile.Bench.Examples.SoftmaxStable.Kernels

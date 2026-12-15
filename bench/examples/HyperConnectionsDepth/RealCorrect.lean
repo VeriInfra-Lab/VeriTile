@@ -1,6 +1,7 @@
 import bench.examples.HyperConnectionsDepth.IO
 import bench.examples.HyperConnectionsDepth.Kernels
 import bench.examples.HyperConnectionsDepth.Proofs.Real
+import bench.examples.HyperConnectionsDepth.Proofs.Domain
 import VeriTile.Triton.Math.Sinkhorn
 import VeriTile.Triton.Math.MatrixRewrite
 import VeriTile.Triton.Core
@@ -35,9 +36,10 @@ open VeriTile.Triton.KernelIO₃ (Implements)
 open scoped VeriTile.Triton.KernelIO₃
 
 /-- The scalar depth kernel implements residual + exp(logit / tau) * branch. -/
-specification mhc_depth_correctness (tau : ℝ) :
+specification mhc_depth_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     Spec.Real (mhcDepthIO tau ⊨ fun resMix branchOut hPost _ =>
       resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0) := by
+  have _domain := scalar_domain hτ
   refine KernelIO₃.Implements.intro _ ?_ ?_ ?_
   · exact mhcDepth_flattenOk tau
   · intro bounds s h1 h2 h3 h4 _
@@ -55,9 +57,10 @@ set_option maxHeartbeats 5000000
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
 /-- The optimized implementation computes the same independent real formula. -/
-specification mhc_depth_optimized_correctness (tau : ℝ) :
+specification mhc_depth_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     Spec.Real (optimizedIO tau ⊨ fun resMix branchOut hPost _ =>
       resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0) := by
+  have _domain := scalar_domain hτ
   refine KernelIO₃.Implements.intro _
     ?_ ?_ ?_
   · simp [optimizedKernel, Kernel.FlattenOk,
@@ -102,7 +105,8 @@ noncomputable def formula (res : Tile .real [S, D]) (branch : Tile .real [T, D])
   Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)
 
-specification mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
+specification mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ)
+    (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOriginal S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "out" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         ((formula (readMatrix s "res_mix" (s.pid * (S * D)) S D)
@@ -110,11 +114,13 @@ specification mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ) (s : Bloc
           (readMatrix s "h_post" 0 T S) tau iters).data i).unbotD 0) ∧
       (∀ (r : RegionName) o, (r ≠ "out" ∨ ∀ i : TileIndex [S, D],
         o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) → t.mem r o = s.mem r o)) := by
+  have _domain := matrix_domain hS hT hτ iters
   exact matrix_original_run S T D iters tau s
 
 #axiomsClean mhc_depth_matrix_correct
 
-specification mhc_depth_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
+specification mhc_depth_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
+    (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "out" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         ((formula (readMatrix s "res_mix" (s.pid * (S * D)) S D)
@@ -122,6 +128,7 @@ specification mhc_depth_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
           (readMatrix s "h_post" 0 T S) tau iters).data i).unbotD 0) ∧
       (∀ (r : RegionName) o, (r ≠ "out" ∨ ∀ i : TileIndex [S, D],
         o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) → t.mem r o = s.mem r o)) := by
+  have _domain := matrix_domain hS hT hτ iters
   exact matrix_optimized_run S T D iters tau s
 
 #axiomsClean mhc_depth_matrix_optimized_correct
@@ -131,10 +138,11 @@ open scoped VeriTile.Triton.KernelIO₃
 /-- Successful pointer-kernel execution, independent matrix formula and frame,
 for every disjoint placement whose buffers cover the declared windows. -/
 specification mhc_depth_matrix_flat_correctness (optimized : Bool)
-    (S T D iters : Nat) (tau : ℝ) :
+    (S T D iters : Nat) (tau : ℝ) (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) :
     Spec.Real (matrixIO optimized S T D iters tau ⊨ fun res branch logits i =>
       ((formula (matrixTile res) (matrixTile branch) (matrixTile logits) tau iters).data
         (matrixIndex i)).unbotD 0) := by
+  have _domain := matrix_domain hS hT hτ iters
   refine KernelIO₃.Implements.intro _ ?_ ?_ ?_
   · simpa only [matrixIO, apply_ite] using Memory.flattenOk optimized S T D iters tau
   · intro bounds s h1 h2 h3 h4 _
