@@ -140,6 +140,7 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .ite c a b => safeOp M p bounds s c ∧ safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .natRequire c a => safeOp M p bounds s c ∧ safeOp M p bounds s a
   | .intRequire c a => safeOp M p bounds s c ∧ safeOp M p bounds s a
+  | .natFit _ a | .intFit _ a => safeOp M p bounds s a
   | .reduceMin _ _ a => safeOp M p bounds s a
   | .reduceMax _ _ a => safeOp M p bounds s a
   | .reduceMaxNat _ _ a => safeOp M p bounds s a

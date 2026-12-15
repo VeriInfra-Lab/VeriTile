@@ -2054,9 +2054,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | some integer =>
           -- An unsigned sum wraps modulo 2^width. Modular addition does not
           -- depend on the order, so the exact sum reduced once is the result.
+          -- Triton adds pairwise in a reduction tree, and its debug
+          -- configuration checks every addition. The exact total is the
+          -- last addition, so it must fit.
           match unsignedWidth? env stx with
-          | some width => wrapUnsigned width "tl.sum" integer
-          | none => pure integer
+          | some width => fitInteger Bool.false width "tl.sum" integer
+          | none => signedFit env "integer tl.sum" stx integer
       | none => expandReduce expandExpr env "tl.sum" (← `(Op.reduceSum)) e kwargs
   | `(tritonExpr| tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       match ← expandReduceMinInteger? expandExpr env e kwargs with
@@ -2470,9 +2473,14 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           return ⟨← `(Op.const (-$n)), .real, SInfo.scalar, none, none⟩
       | _ => pure ()
       let a' := (← expandExpr env a).forgetStorageWidth
-      -- The negation of an unsigned value wraps: `(2^width - u) mod 2^width`.
+      -- The negation of an unsigned value is `0 - u`. Below 64 bits Triton's
+      -- debug configuration stops the program unless `u = 0`; uint64 wraps:
+      -- `(2^64 - u) mod 2^64`.
       if let some width := unsignedWidth? env a then
         let (bc, outShape) ← broadcastTerm SInfo.scalar a'.shape "unary -"
+        if width < 64 then
+          return ⟨← `(Op.natRequire (Op.ge ComparableDType.nat $bc (Op.constNat 0) $a'.term)
+            (Op.sub NumericDType.nat $bc (Op.constNat 0) $a'.term)), .nat, outShape, none, none⟩
         let (bcMod, _) ← broadcastTerm outShape SInfo.scalar "unary -"
         let modulus := Syntax.mkNumLit (toString (2 ^ width))
         return ⟨← `(Op.mod IntegralDType.nat $bcMod
@@ -2481,7 +2489,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       match a'.dtype with
       | .int =>
           let (bc, outShape) ← broadcastTerm SInfo.scalar a'.shape "unary -"
-          pure ⟨← `(Op.sub NumericDType.int $bc (Op.constInt 0) $a'.term),
+          signedFit env "integer unary -" stx ⟨← `(Op.sub NumericDType.int $bc (Op.constInt 0) $a'.term),
             .int, outShape, none, none⟩
       | .real | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 | .floatVar _ =>
           rejectFloat8 "unary -" a'.dtype
@@ -2540,7 +2548,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
               let out ← expandArith expandExpr env "arithmetic" (← `(Op.add)) a b
               match unsignedWidth? env stx with
                 | some width => wrapUnsigned width ("uint" ++ toString width ++ " arithmetic") out
-                | none => pure out
+                | none => signedFit env "integer +" stx out
   | `(tritonExpr| $a:tritonExpr - float ($arg:term)) => do
       let argString := toString arg.raw
       unless argString.contains "inf" && !argString.contains "-inf" do
@@ -2552,7 +2560,11 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let out ← expandArith expandExpr env "arithmetic" (← `(Op.sub)) a b
         match unsignedWidth? env stx with
         | some width => wrapUnsignedSub width ("uint" ++ toString width ++ " arithmetic") a'.shape out
-        | none => requireNaturalDifference out
+        | none =>
+            -- A difference on the natural carrier lies in the type when it
+            -- exists; a signed one is checked.
+            if storageCarrier out.dtype == .int then signedFit env "integer -" stx out
+            else requireNaturalDifference out
       else
         match ← expandStaticPtrExpr env stx with
         | some sp =>
@@ -2571,7 +2583,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           let out ← expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b
           match unsignedWidth? env stx with
                 | some width => wrapUnsigned width ("uint" ++ toString width ++ " arithmetic") out
-                | none => pure out
+                | none => signedFit env "integer *" stx out
   | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => do
       -- Triton's `/` is true division: two integer operands are both
       -- converted to fp32 and the quotient has type fp32.
@@ -5250,7 +5262,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
               unless precision == .fp32 || precision == .real do
                 Macro.throwError "tl.param: only FP32, FP64 and Int64 scalar arguments are supported"
               pure (key, DInfo.real, SInfo.scalar, some precision)
-        let nextEnv := binding :: env
+        let nextEnv := if binding.2.1 == DInfo.int then markSigned 64 (binding :: env) else binding :: env
         return ← expandStmts nextEnv pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts rest
       match ← ifReturnCond? st with
       | some cond => do

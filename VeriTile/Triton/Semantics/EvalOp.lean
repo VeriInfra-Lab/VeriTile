@@ -5,6 +5,7 @@ Expression evaluation for the typed Triton AST.
 -/
 
 import VeriTile.Triton.Semantics.Float8
+import VeriTile.Triton.Core.IntegerFit
 import VeriTile.Triton.Random.Values
 import VeriTile.Triton.Random.UniformValues
 import Batteries.Data.Nat.Bitwise
@@ -257,6 +258,14 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       let vc ← evalOp c s
       let va ← evalOp a s
       if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none
+  | .natFit t a, s => do
+      let va ← evalOp a s
+      let v ← t.fitNatAll va.data
+      some ⟨v⟩
+  | .intFit t a, s => do
+      let va ← evalOp a s
+      let v ← t.fitAll va.data
+      some ⟨v⟩
   | .transpose (batch := batch) a, s => do
       let va ← evalOp a s
       some (Tile.transpose batch va)
@@ -561,6 +570,22 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       let vc ← evalOp c s
       let va ← evalOp a s
       if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none) := by
+  simp [evalOp]
+
+@[simp] theorem evalOp_natFit {shape : TileShape}
+    (t : IntType) (a : Op .nat shape) (s : BlockState) :
+    evalOp (.natFit t a) s = (do
+      let va ← evalOp a s
+      let v ← t.fitNatAll va.data
+      some ⟨v⟩) := by
+  simp [evalOp]
+
+@[simp] theorem evalOp_intFit {shape : TileShape}
+    (t : IntType) (a : Op .int shape) (s : BlockState) :
+    evalOp (.intFit t a) s = (do
+      let va ← evalOp a s
+      let v ← t.fitAll va.data
+      some ⟨v⟩) := by
   simp [evalOp]
 
 @[simp] theorem evalOp_libdevicePowi

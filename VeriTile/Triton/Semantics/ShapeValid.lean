@@ -115,6 +115,8 @@ def Op.Closed : Op dtype shape → Prop
   | .ite _ _ _ => False
   | .natRequire _ _ => False
   | .intRequire _ _ => False
+  | .natFit _ a => a.Closed
+  | .intFit _ a => a.Closed
   | .reduceMin _ _ _ => False
   | .reduceMax _ _ _ => False
   | .reduceMaxNat _ _ _ => False
@@ -256,6 +258,7 @@ def Op.ShapesValid : Op dtype shape → Prop
   | .ite c a b => (TileShape.TritonValid (Op.shapeOf c) ∧ c.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .natRequire c a => (TileShape.TritonValid (Op.shapeOf c) ∧ c.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .intRequire c a => (TileShape.TritonValid (Op.shapeOf c) ∧ c.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
+  | .natFit _ a | .intFit _ a => TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid
   | .reduceMin _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .reduceMax _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .reduceMaxNat _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)

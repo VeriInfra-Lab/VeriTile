@@ -108,6 +108,63 @@ inductive IndexComputePrecision where
   | fp32 | fp64
   deriving DecidableEq, Repr
 
+/-- A Triton integer type: its signedness and bit width (8, 16, 32 or 64). -/
+structure IntType where
+  signed : Bool
+  width : Nat
+  deriving DecidableEq, Repr
+
+namespace IntType
+
+def i8 : IntType := ⟨Bool.true, 8⟩
+def i16 : IntType := ⟨Bool.true, 16⟩
+def i32 : IntType := ⟨Bool.true, 32⟩
+def i64 : IntType := ⟨Bool.true, 64⟩
+def u8 : IntType := ⟨Bool.false, 8⟩
+def u16 : IntType := ⟨Bool.false, 16⟩
+def u32 : IntType := ⟨Bool.false, 32⟩
+def u64 : IntType := ⟨Bool.false, 64⟩
+
+/-- The least value of the type. -/
+def lo (t : IntType) : Int := if t.signed then -(2 ^ (t.width - 1) : Int) else 0
+
+/-- The greatest value of the type. -/
+def hi (t : IntType) : Int := if t.signed then 2 ^ (t.width - 1) - 1 else 2 ^ t.width - 1
+
+/-- The value an exact integer result takes in this type, as Triton 3.7.1
+computes `+`, `-` and `*` in its reference debug configuration. Below 64 bits
+an out-of-range result stops the program (`tt.assert "intN overflow detected"`),
+so there is no value. A 64-bit result is not checked and wraps modulo 2^64. -/
+def fit (t : IntType) (v : Int) : Option Int :=
+  if t.width < 64 then
+    if t.lo ≤ v ∧ v ≤ t.hi then some v else none
+  else if t.signed then
+    some ((v + 2 ^ (t.width - 1)) % 2 ^ t.width - 2 ^ (t.width - 1))
+  else some (v % 2 ^ t.width)
+
+/-- `fit` on the natural carrier, which holds nonnegative values only: a
+negative value of the type has no representation there. -/
+def fitNat (t : IntType) (n : Nat) : Option Nat :=
+  match t.fit n with
+  | some r => if 0 ≤ r then some r.toNat else none
+  | none => none
+
+/-- `fitNat` on every element: no value unless every element fits. -/
+def fitNatAll {shape : TileShape} (t : IntType) (v : TileIndex shape → Nat) :
+    Option (TileIndex shape → Nat) :=
+  if (TileShape.allIndices shape).all (fun i => (t.fitNat (v i)).isSome) then
+    some (fun i => (t.fitNat (v i)).getD 0)
+  else none
+
+/-- `fit` on every element: no value unless every element fits. -/
+def fitAll {shape : TileShape} (t : IntType) (v : TileIndex shape → Int) :
+    Option (TileIndex shape → Int) :=
+  if (TileShape.allIndices shape).all (fun i => (t.fit (v i)).isSome) then
+    some (fun i => (t.fit (v i)).getD 0)
+  else none
+
+end IntType
+
 mutual
 
 inductive Op : TileDType → TileShape → Type where
@@ -271,6 +328,12 @@ inductive Op : TileDType → TileShape → Type where
   | natRequire : {shape : TileShape} → Op .bool shape → Op .nat shape → Op .nat shape
   /-- The signed counterpart of `natRequire`. -/
   | intRequire : {shape : TileShape} → Op .bool shape → Op .int shape → Op .int shape
+  /-- The result of an integer `+`, `-` or `*` (or a reduction built from
+  them) as a value of the Triton type `t`; see `IntType.fit`. The argument is
+  the exact result. Every element must fit, or the evaluation has no value. -/
+  | natFit : {shape : TileShape} → IntType → Op .nat shape → Op .nat shape
+  /-- The signed counterpart of `natFit`. -/
+  | intFit : {shape : TileShape} → IntType → Op .int shape → Op .int shape
   /-- Block-level floating minimum, independent of maximum and negation. -/
   | reduceMin : (axis : Fin shape.length) → (keepDims : Bool) →
                 Op .real shape →

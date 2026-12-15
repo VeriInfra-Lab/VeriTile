@@ -715,6 +715,12 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let vc ← evalOp M p c s
       let va ← evalOp M p a s
       if (TileShape.allIndices shape).all (fun i => vc i) then some va else none
+  | .natFit t a, s => do
+      let va ← evalOp M p a s
+      t.fitNatAll va
+  | .intFit t a, s => do
+      let va ← evalOp M p a s
+      t.fitAll va
   | .load d (.blockPtr ptr checkedAxes) mask padding, s => do
       let ptrs ← evalOp M p ptr s
       let read := fun i =>

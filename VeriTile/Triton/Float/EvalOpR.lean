@@ -262,6 +262,14 @@ noncomputable def evalOpR (R : RoundingModel) :
       let vc ← evalOpR R c s
       let va ← evalOpR R a s
       if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none
+  | .natFit t a, s => do
+      let va ← evalOpR R a s
+      let v ← t.fitNatAll va.data
+      some ⟨v⟩
+  | .intFit t a, s => do
+      let va ← evalOpR R a s
+      let v ← t.fitAll va.data
+      some ⟨v⟩
   | .transpose (batch := batch) a, s => do
       let va ← evalOpR R a s
       some (Tile.transpose batch va)
@@ -527,6 +535,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
       simp only [evalOpR, evalOp, evalOpR_triv c s, evalOpR_triv a s]
   | _, _, .intRequire c a, s => by
       simp only [evalOpR, evalOp, evalOpR_triv c s, evalOpR_triv a s]
+  | _, _, .natFit _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
+  | _, _, .intFit _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .transpose a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .reshape _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .remap _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]

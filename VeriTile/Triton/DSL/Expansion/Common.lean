@@ -702,6 +702,7 @@ arithmetic: a literal, a name that is not a kernel variable, and arithmetic
 on these. -/
 partial def pythonIntegerSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $_:num) => Bool.true
+  | `(tritonExpr| $($_:term)) => Bool.true
   | `(tritonExpr| $i:ident) => !env.any fun entry => entry.1 == i.getId.toString
   | `(tritonExpr| ($e:tritonExpr)) => pythonIntegerSyntax env e
   | `(tritonExpr| -$e:tritonExpr) => pythonIntegerSyntax env e
@@ -901,9 +902,12 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
           some (if envIsWideIndex env i.getId.toString then 64 else 32) else none)
   | `(tritonExpr| ($e:tritonExpr)) => signedWidthIn env regionWidth e
   | `(tritonExpr| tl.cast($_:tritonExpr, $dt:tritonDType)) => signedDTypeWidth? dt
-  | `(tritonExpr| tl.load($p:tritonExpr $[, $_:tritonMemKwarg]*))
-  | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*)) =>
-      pointer p
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+  | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      (kwargs.findSome? fun kw => match kw with
+        | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
+            if name.getId.eraseMacroScopes.toString == "dtype" then signedDTypeWidth? dt else none
+        | _ => none) <|> pointer p
   -- `tl.arange` is an int32 tensor in Triton; the library carries it as a
   -- natural number.
   | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr)) => some 32
@@ -984,7 +988,17 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
       else if stx.raw.isOfKind ``tritonDottedIdentMethodCast &&
           stx.raw[0].getId.eraseMacroScopes.toString.endsWith ".to" then
         signedDTypeWidth? ⟨stx.raw[2]⟩
-      else none
+      else
+        -- Every other form (indexing, `tl.multiple_of`, `tl.max_contiguous`,
+        -- a constructor without `dtype`) keeps the element type of its
+        -- operands, so the widest signed part inside is the result's width.
+        stx.raw.getArgs.foldl (init := none) fun acc child =>
+          if child.isAtom || child.isMissing then acc
+          else
+            match acc, signedWidthIn env regionWidth ⟨child⟩ with
+            | some x, some y => some (max x y)
+            | some x, none => some x
+            | none, other => other
 where
   pointer : TSyntax `tritonExpr → Option Nat
     | `(tritonExpr| $i:ident) => regionWidth i.getId.toString
@@ -1027,6 +1041,41 @@ def followSigned (env newEnv : Env) (regionWidth : String → Option Nat)
         | some width => markSigned width newEnv
         | none => newEnv
   | _, _ => newEnv
+
+/-- The `IntType` term of a Triton integer type. -/
+def intTypeTerm (signed : Bool) (width : Nat) : MacroM (TSyntax `term) :=
+  match signed, width with
+  | Bool.true, 8 => `(IntType.i8) | Bool.true, 16 => `(IntType.i16)
+  | Bool.true, 32 => `(IntType.i32) | Bool.true, 64 => `(IntType.i64)
+  | Bool.false, 8 => `(IntType.u8) | Bool.false, 16 => `(IntType.u16)
+  | Bool.false, 32 => `(IntType.u32) | Bool.false, 64 => `(IntType.u64)
+  | _, _ => Macro.throwError ("internal error: no Triton integer type of width " ++ toString width)
+
+/-- The exact result of a Triton integer `+`, `-` or `*` taken as a value of
+its type (`IntType.fit`): Triton 3.7.1's debug configuration stops the program
+when a result below 64 bits leaves its type, and a 64-bit result wraps. -/
+def fitInteger (signed : Bool) (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do
+  let carrier := storageCarrier e.dtype
+  unless carrier == .nat || carrier == .int do return e
+  if e.computeTerm.isSome then
+    Macro.throwError (ctx ++ ": materialize a compute-only integer value before arithmetic on it")
+  let ty ← intTypeTerm signed width
+  if carrier == .nat then
+    return { e with dtype := .nat, term := ← `(Op.natFit $ty $e.term) }
+  return { e with dtype := .int, term := ← `(Op.intFit $ty $e.term) }
+
+/-- `fitInteger` for an integer `+`, `-` or `*` whose type is not unsigned. A
+Python integer computation is not a Triton operation and is not checked. -/
+def signedFit (env : Env) (ctx : String) (stx : TSyntax `tritonExpr) (e : EOut) : MacroM EOut := do
+  let carrier := storageCarrier e.dtype
+  unless carrier == .nat || carrier == .int do return e
+  if pythonIntegerSyntax env stx then return e
+  -- Every other width comes from a recorded source: a conversion, int8,
+  -- int16 or int64 storage, an int64 parameter or `range` index. Without one
+  -- the value is int32, Triton's integer type for program indices, ranges
+  -- and Python integer arguments.
+  let width := (signedWidthIn env (fun _ => none) stx).getD 32
+  fitInteger Bool.true width ctx e
 
 /-- An update of an unsigned variable (`u += v`, `u = u + v`) written as the
 plain assignment of the unsigned expression, so the wrap at its width applies. -/
@@ -1321,11 +1370,13 @@ def wrapUnsignedOther (env : Env) (regionWidth : String → Option Nat)
   return ⟨raw⟩
 
 /-- An unsigned result reduced modulo 2^width, as Triton's instruction of
-that width leaves it. -/
+that width leaves it. Below 64 bits Triton's debug configuration checks the
+result instead, so the value must fit. -/
 def wrapUnsigned (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do
   unless e.dtype == .nat do return e
   if e.computeTerm.isSome then
     Macro.throwError (ctx ++ ": materialize a compute-only uint" ++ toString width ++ " value before arithmetic on it")
+  if width < 64 then return ← fitInteger Bool.false width ctx e
   let (bc, _) ← broadcastTerm e.shape SInfo.scalar ctx
   let modulus := Syntax.mkNumLit (toString (2 ^ width))
   return { e with term := ← `(Op.mod IntegralDType.nat $bc $e.term (Op.constNat $modulus)) }
@@ -1334,6 +1385,8 @@ def wrapUnsigned (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do
 natural-number difference floors at zero, so the minuend is lifted first. -/
 def wrapUnsignedSub (width : Nat) (ctx : String) (minuend : SInfo) (e : EOut) : MacroM EOut := do
   unless e.dtype == .nat do return e
+  -- Below 64 bits a negative difference stops the program.
+  if width < 64 then return ← requireNaturalDifference e
   let modulus := Syntax.mkNumLit (toString (2 ^ width))
   match e.term with
   | `(Op.sub $h $bc $x $y) =>
