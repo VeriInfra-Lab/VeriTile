@@ -1138,6 +1138,31 @@ partial def expandScanOp : TSyntax `tritonScanOp → MacroM (TSyntax `term)
              "`. Supported ops: sum, prod, max, min.")
   | _ => Macro.throwUnsupported
 
+/-- Triton 3.7.1 wraps a reduction or scan axis with `_wrap_axis`: an axis
+`a` with `-rank <= a < rank` is accepted and a negative one is `a + rank`.
+This rewrites `axis=-n` and a positional `-n` to the wrapped axis. -/
+def wrapNegativeAxes (ctx : String) (rank : Nat)
+    (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM (TSyntaxArray `tritonReduceKwarg) := do
+  let mut out : TSyntaxArray `tritonReduceKwarg := #[]
+  for kw in kwargs do
+    out := out.push (← wrapOne kw)
+  return out
+where
+  wrapOne (kw : TSyntax `tritonReduceKwarg) : MacroM (TSyntax `tritonReduceKwarg) := do
+    let wrap (n : TSyntax `num) : MacroM (TSyntax `num) := do
+      if n.getNat > rank then
+        Macro.throwError (ctx ++ ": axis `-" ++ toString n.getNat ++ "` out of bounds for rank "
+          ++ toString rank ++ ": Triton rejects this")
+      pure (Syntax.mkNumLit (toString ((rank - n.getNat) % rank)))
+    match kw with
+    | `(tritonReduceKwarg| axis = - $n:num) => do
+        let m ← wrap n
+        `(tritonReduceKwarg| axis = $m:num)
+    | `(tritonReduceKwarg| - $n:num) => do
+        let m ← wrap n
+        `(tritonReduceKwarg| $m:num)
+    | _ => pure kw
+
 partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
@@ -1153,7 +1178,7 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
   let mut seenAxis : Bool := Bool.false
   let mut axisIdx : Nat := 0
   let mut dirTerm : TSyntax `term ← `(ScanDirection.forward)
-  for kw in kwargs do
+  for kw in (← wrapNegativeAxes ctx dims.length kwargs) do
     match kw with
     | `(tritonReduceKwarg| reverse=True) =>
         dirTerm ← `(ScanDirection.reverse)
@@ -1195,7 +1220,7 @@ partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
     Macro.throwError (ctx ++ ": rank-≥ 1 input required")
   let mut seenAxis : Bool := Bool.false
   let mut axisIdx : Nat := 0
-  for kw in kwargs do
+  for kw in (← wrapNegativeAxes ctx dims.length kwargs) do
     match kw with
     | `(tritonReduceKwarg| $n:num) =>
         if seenAxis then
@@ -1326,7 +1351,7 @@ partial def expandReduce (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   let mut keepDims : Bool := Bool.false
   let mut axis? : Option Nat := none
   let mut dtype? : Option DInfo := none
-  for kw in kwargs do
+  for kw in (← wrapNegativeAxes ctx dims.length kwargs) do
     match kw with
     | `(tritonReduceKwarg| axis=None) =>
         if seenAxis then Macro.throwError (ctx ++ ": duplicate `axis=` kwarg")
@@ -1477,7 +1502,7 @@ partial def expandReduceMax (expandExpr : ExprExpander) (env : Env)
   let mut seenKeepDims : Bool := Bool.false
   let mut keepDims : Bool := Bool.false
   let mut axis? : Option Nat := none
-  for kw in kwargs do
+  for kw in (← wrapNegativeAxes "tl.max" dims.length kwargs) do
     match kw with
     | `(tritonReduceKwarg| $n:num) =>
         if seenAxis then
@@ -1616,7 +1641,7 @@ partial def expandReduceSumInteger? (expandExpr : ExprExpander) (env : Env)
   if dims.isEmpty then
     Macro.throwError "tl.sum: reduction expects a tile, got scalar"
   let mut axis? : Option Nat := none
-  for kw in kwargs do
+  for kw in (← wrapNegativeAxes "tl.sum" dims.length kwargs) do
     match kw with
     | `(tritonReduceKwarg| $n:num) | `(tritonReduceKwarg| axis = $n:num) =>
         if axis?.isSome then Macro.throwError "tl.sum: duplicate `axis=` kwarg"

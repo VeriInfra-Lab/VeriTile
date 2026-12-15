@@ -107,7 +107,7 @@ def parseMaxReturnIndicesKwargs (dims : List (TSyntax `term))
   let mut seenAxis : Bool := Bool.false
   let mut seenReturn : Bool := Bool.false
   let mut axisIdx : Nat := 0
-  for kw in kwargs do
+  for kw in (← wrapNegativeAxes "tl.max" dims.length kwargs) do
     match kw with
     | `(tritonReduceKwarg| $n:num) =>
         if seenAxis then

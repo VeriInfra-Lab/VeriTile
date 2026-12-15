@@ -352,6 +352,9 @@ ComputeCorrect gap contract path (#1).
 - `tl.max(x)`
 - `tl.sum(x, axis=N)` and the positional spelling `tl.sum(x, N)`
 - `tl.max(x, axis=N)` and the positional spelling `tl.max(x, N)`
+- A negative axis (`axis=-1`, or positionally `-1`) of a reduction or scan is
+  wrapped by the rank, as Triton 3.7.1's `_wrap_axis` does; an axis outside
+  `[-rank, rank)` is rejected.
 - `keep_dims=true|false`
 - `tl.max(x, axis=N, return_indices=True)` returns a (value, index) tuple
   consumable only via the multi-assign binding form

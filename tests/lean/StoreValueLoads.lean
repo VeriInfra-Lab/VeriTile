@@ -131,4 +131,28 @@ def rankFourDot : ComputeKernel := triton {
   c = tl.dot(a, b)
 }
 
+def lastAxisNegative : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  s = tl.sum(x, axis=-1)
+  m = tl.max(x, axis=-2)
+  c = tl.cumsum(x, axis=-1)
+}
+
+def lastAxisPositive : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  s = tl.sum(x, axis=1)
+  m = tl.max(x, axis=0)
+  c = tl.cumsum(x, axis=1)
+}
+
+/-- Triton wraps a negative reduction or scan axis by the rank. -/
+example : lastAxisNegative = lastAxisPositive := rfl
+
+/-- error: tl.sum: axis `-3` out of bounds for rank 2: Triton rejects this -/
+#guard_msgs (error) in
+def axisBelowRank : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  s = tl.sum(x, axis=-3)
+}
+
 end VeriTile.Tests.StoreValueLoads

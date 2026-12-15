@@ -214,6 +214,9 @@ syntax "eviction_policy=\"evict_first\"" : tritonMemKwarg
 syntax "eviction_policy=" str : tritonMemKwarg
 
 syntax "axis" "=" num : tritonReduceKwarg
+-- A negative axis counts from the end, as Triton's `_wrap_axis` does.
+syntax "axis" "=" "-" num : tritonReduceKwarg
+syntax "-" num : tritonReduceKwarg
 syntax "axis" "=" "None" : tritonReduceKwarg
 syntax num : tritonReduceKwarg
 syntax "keep_dims" "=" "false" : tritonReduceKwarg
