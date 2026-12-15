@@ -2616,8 +2616,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let (_, targetShape) ← expandShapeDims "tl.broadcast_to" dims.getElems
       let out ← coerceShape e'.term e'.shape targetShape "tl.broadcast_to"
       keepFloatingPrecision "tl.broadcast_to" out e' e'.dtype targetShape
-  | `(tritonExpr| tl.view($e:tritonExpr, [$dims:tritonExpr,*])) => do
-      expandReshapeLike expandExpr env "tl.view" e dims.getElems
+  | `(tritonExpr| tl.view($_e:tritonExpr, [$_dims:tritonExpr,*])) => do
+      -- Triton 3.7.1 `tl.view` is `reshape(..., can_reorder=True)`: the order
+      -- of the elements in the result is chosen by the compiler.
+      Macro.throwError "tl.view: Triton 3.7.1 lowers this to reshape with can_reorder=True, which does not preserve the element order; use tl.reshape"
   | `(tritonExpr| tl.ravel($e:tritonExpr)) => do
       expandRavel expandExpr env e
   | `(tritonExpr| tl.flip($e:tritonExpr, $ax:num)) => do
