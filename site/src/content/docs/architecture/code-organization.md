@@ -258,8 +258,8 @@ VeriTile/
     Float/                  Floating-dtype machinery only: dtype erasure
                             (Erasure, StateErasure) + the rounding model
                             (RoundingModel, EvalOpR, StepR, Refine, Pipeline).
-                            The rounding surfaces `Realizes`/`Refines`/
-                            `RefinesAt` live in `Float/Refine.lean`.
+                            The single-kernel rounding surface `Realizes`
+                            lives in `Float/Refine.lean`.
     Launch/                 Grid-launch composition: GridWriteFootprint,
                             GridFrames, mergeFrames, GridWritesDisjoint.
     Concurrency/            Grid-wide atomic-add correctness.

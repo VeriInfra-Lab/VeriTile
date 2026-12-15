@@ -13,7 +13,7 @@ spec.loader.exec_module(api)
 
 class DocApiTests(unittest.TestCase):
     def test_io_families_and_unicode_arities(self):
-        names = {'KernelIO₁.Implements', 'KernelIO₂.Implements', 'KernelIO₃.Equiv',
+        names = {'KernelIO₁.Implements', 'KernelIO₂.Implements', 'KernelIO₃.Implements',
                  'Masked2DKernelIO₁.Implements', 'KernelIO₃ₓ₂.Implements',
                  'StreamMetaGatherMasked3DKernelIO₃.ImplementsR',
                  'UKernelIO.Implements', 'KernelIO₉.missing',

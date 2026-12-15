@@ -306,9 +306,10 @@ semantics) and `VeriTile/Triton/Float/Refine.lean` (rounding models):
   outputs under exact semantics, with `expected : ι → α`.
 - `ComputeRefine.Realizes kernel s write expected` quantifies over all
   `RoundingModel`s, with `expected : RoundingModel → ι → α`.
-- `ComputeRefine.Refines R lhs rhs s scratch` and `RefinesAt R ...` compare two
-  kernels under a supplied model `R`. Their exact versions have the
-  `_without_Rounding` suffix.
+- `ComputeRefine.Refines_without_Rounding lhs rhs s scratch` and
+  `RefinesAt_without_Rounding ...` compare two kernels under exact semantics.
+  No two-kernel surface is parametric in a `RoundingModel`; floating-point
+  kernel equivalence is `VeriTile.Spec`'s `original ≡[R] candidate`.
 - `ComputeCorrect.Post`, `General`, and the `Output*` wrappers retain exact semantics.
 
 A `RoundingModel` requires identity on the real channel (`round_real`) and
@@ -320,7 +321,7 @@ bridge lemmas are described below.
 
 ## KernelIO `⊨` — the per-kernel headline surface
 
-The surfaces below (`Realizes`, `Refines`, …) are the *library* vocabulary. The
+The surfaces below (`Realizes`, `Refines_without_Rounding`, …) are the *library* vocabulary. The
 surface that the bench corpus actually states its headlines on is the **KernelIO
 `⊨` triple**, defined in
 [`VeriTile/Triton/Memory/KernelSpec.lean`](https://github.com/VeriInfra-Lab/VeriTile/blob/main/VeriTile/Triton/Memory/KernelSpec.lean). The signature variants cover different input/output arities, masks,
@@ -363,7 +364,6 @@ still owe it.
 | `io ⊨ f` | exact-ℝ: `exec`, no rounding |
 | `io ⊨[R] f` | rounding: `execR R`, output rounded at the signature's `outDType` |
 | `io ⊨[R, dtype] f` | same, with `outDType` written out — use this whenever a file states more than one output channel, since the 3-hole form prints an `.fp16` face and a `.real` face identically |
-| `io₁ ≡[R] io₂` | kernel-vs-kernel refinement, the `⊨` counterpart of `Refines` |
 
 `io ⊨[R] f` uses the supplied model `R`; universal quantification must be
 explicit in the theorem. A theorem valid for every `R` can be instantiated at
@@ -387,12 +387,11 @@ Only (3) is mathematical content; (1) and (2) are mechanical walks.
 | Goal | Use |
 |---|---|
 | **A bench-port / showcase headline** | a `KernelIO` skin's `⊨` (exact) or `⊨[R]` (rounded) — see the section above |
-| … kernel-vs-kernel, on the same surface | `io₁ ≡[R] io₂` |
+| Two kernels are floating-point equivalent | `original ≡[R] candidate` from `VeriTile.Spec` (rule table `R`), stated in `FPEquiv.lean` |
 | One kernel realizes an output spec (rounded) | `ComputeRefine.Realizes` |
 | … the exact-ℝ idealization of that spec | `ComputeCorrect.Realizes_without_Rounding` |
-| One kernel refines another, writes-equality (rounded) | `ComputeRefine.Refines` |
-| … the exact-ℝ idealization | `ComputeRefine.Refines_without_Rounding` |
-| Two kernels agree pointwise per declared address | `ComputeRefine.RefinesAt` (exact: `RefinesAt_without_Rounding`) |
+| One kernel refines another, writes-equality (exact ℝ) | `ComputeRefine.Refines_without_Rounding` |
+| Two kernels agree pointwise per declared address (exact ℝ) | `ComputeRefine.RefinesAt_without_Rounding` |
 | Complete sequential source grid | `ProgramIO.Implements` or `UKernelIO.RegionalScheduledImplements` |
 | Value/index pair on every lane | `ComputeCorrect.OutputPair` |
 | Value/index pair on active lanes only | `ComputeCorrect.OutputPairWhere` |
@@ -408,7 +407,7 @@ New example theorem statements should normally not expose those names directly.
 
 `Realizes_without_Rounding` and `ComputeRefine.Realizes` constrain outputs of
 successful executions; they do not by themselves establish success or
-termination. `Refines` likewise compares the results when both executions
+termination. `Refines_without_Rounding` likewise compares the results when both executions
 succeed. `RealizesFrame_without_Rounding` additionally preserves memory outside
 the write map. For a bench headline that bundles termination, outputs, and
 frame, prefer an appropriate `KernelIO` `⊨` / `⊨[R]` signature and inspect its
@@ -536,64 +535,63 @@ worth doing until a second heterogeneous-output kernel appears.
 
 ### `Realizes` vs `Refines` — the naming scheme
 
-VeriTile splits the two verification questions by name (each name is the
-rounding surface; append `_without_Rounding` for the exact-ℝ idealization):
+VeriTile splits the two verification questions by name:
 
 - **`Realizes`** — *a kernel realizes a spec* (one kernel vs expected
   outputs). `ComputeRefine.Realizes` is the rounding form;
   `ComputeCorrect.Realizes_without_Rounding` is the exact single-kernel
   workhorse that most ported kernels use.
 - **`Refines`** — *a kernel refines another kernel* (two kernels compared to
-  each other). `ComputeRefine.Refines` (writes-equality) and
-  `ComputeRefine.RefinesAt` (pointwise per-address relation), with their exact
-  mirrors `Refines_without_Rounding` / `RefinesAt_without_Rounding`.
+  each other) under exact semantics:
+  `ComputeRefine.Refines_without_Rounding` (writes-equality) and
+  `ComputeRefine.RefinesAt_without_Rounding` (pointwise per-address relation).
 
-### Writes-equality: `ComputeRefine.Refines`
+There is no two-kernel surface parametric in a `RoundingModel`. Floating-point
+kernel equivalence is stated once, with `VeriTile.Spec`'s
+`original ≡[R] candidate`, where `R` is a numerical rule table; see
+[the rewrite-rule guide](https://github.com/VeriInfra-Lab/VeriTile/blob/main/documents/FloatingPointRewriteRules.md).
 
-The canonical two-kernel surface is `ComputeRefine.Refines`. Under a rounding
-model `R` it runs both kernels from the same initial state through `execR R`
-and asserts that they performed **the same writes** — the two final memories
-agree at every cell outside a declared list of `scratch` regions:
+### Writes-equality: `ComputeRefine.Refines_without_Rounding`
+
+The exact two-kernel surface runs both kernels from the same initial state
+through `exec` and asserts that they performed **the same writes** — the two
+final memories agree at every cell outside a declared list of `scratch`
+regions:
 
 ```lean
-ComputeRefine.Refines R lhs rhs s scratch
--- := ExecRefineR R lhs rhs s (fun l r =>
+ComputeRefine.Refines_without_Rounding lhs rhs s scratch
+-- := ExecRefine lhs rhs s (fun l r =>
 --      ∀ region ∉ scratch, ∀ offset, l.mem region offset = r.mem region offset)
 ```
 
-Same write locations, same written values, one equation — for the given `R`.
-`scratch` names the regions the two kernels are *allowed* to disagree on — a
-pipeline's intermediate tensors (e.g. `[S]` for a fused-vs-unfused SwiGLU pair,
-or the `zReg`/`siluReg` temporaries in `FusedSiLU`). Pass `[]` when the two
-kernels must agree on all of memory. This is the surface every
-`*_refinement_view` theorem in `bench/examples/` lands on; the exact-ℝ variant
-`ComputeRefine.Refines_without_Rounding` (no `R`, running under `exec`) is the
-idealization used by the [FusedSiLU real-equivalence proof](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/FusedSiLU/Proofs/LegacyRealEquiv.lean).
+Same write locations, same written values, one equation. `scratch` names the
+regions the two kernels are *allowed* to disagree on — a pipeline's
+intermediate tensors (e.g. `[S]` for a fused-vs-unfused SwiGLU pair). Pass
+`[]` when the two kernels must agree on all of memory.
 
-### Pointwise: `ComputeRefine.RefinesAt`
+### Pointwise: `ComputeRefine.RefinesAt_without_Rounding`
 
 When the two kernels write to **different** target cells, or the comparison is
 a non-equality relation, use the pointwise form. It relates the two kernels'
 outputs through two independent `WriteMap`s:
 
 ```lean
-ComputeRefine.RefinesAt R lhs rhs s lhsWrite rhsWrite relation
+ComputeRefine.RefinesAt_without_Rounding lhs rhs s lhsWrite rhsWrite relation
 -- post: ∀ i, match lhsWrite i, rhsWrite i with
 --   | some la, some ra => relation i (read lhs' la) (read rhs' ra)
 --   | _, _ => True
 ```
 
-The carrier types of the two reads are inferred independently, so `RefinesAt`
-covers heterogeneous-layout comparisons and proof middleware. Use the same
-write map on both sides for ordinary same-buffer equivalence. `Refines` is the
-whole-memory form to reach for first; `RefinesAt` is the escape hatch when you
-genuinely need per-side values.
+The carrier types of the two reads are inferred independently, so the
+pointwise form covers heterogeneous-layout comparisons and proof middleware.
+Use the same write map on both sides for ordinary same-buffer equivalence.
+`Refines_without_Rounding` is the whole-memory form to reach for first.
 
 ### Rounding-model surfaces (narrow float, #1)
 
-The unqualified surfaces are the rounding surfaces: each is parametric over a
+The single-kernel rounding surfaces are parametric over a
 `R : RoundingModel` (`round : FloatDType → ℝ → ℝ`, with idempotence a defining
-field) and executes under the R-threaded semantics `execR`. They live in
+field) and execute under the R-threaded semantics `execR`. They live in
 [`VeriTile.Triton.Float.Refine`](https://github.com/VeriInfra-Lab/VeriTile/blob/main/VeriTile/Triton/Float/Refine.lean):
 
 - `ComputeRefine.Realizes kernel s write expected` — single kernel vs an
@@ -601,22 +599,12 @@ field) and executes under the R-threaded semantics `execR`. They live in
   *is* the rounding-event ledger: no `R.round` means the observed path is
   rounding-free; one `R.round` means one final quantization; nested
   `R.round`s count one event each.
-- `ComputeRefine.Refines R lhs rhs s scratch` — the writes-equality pair
-  surface under `R`.
-- `ComputeRefine.RefinesAt R lhs rhs s lhsWrite rhsWrite relation` — the
-  pointwise pair surface under `R`.
 
-The exact-ℝ idealizations are the `*_without_Rounding` mirrors, and they
-**degenerate out of** the rounding surfaces at the trivial model `.triv` (where
-`execR` collapses onto `exec`): the bridge `ComputeRefine.Realizes.toRealizes_without_Rounding`
-("rounding claim implies ideal correctness") turns any `Realizes` into an
-ordinary `ComputeCorrect.Realizes_without_Rounding` for `expected .triv`.
-Degeneration lemmas `refines_triv_iff` / `refinesAt_triv_iff` recover
-`Refines_without_Rounding` / `RefinesAt_without_Rounding` the same way. The
-gold-standard walkthrough for the ∀R compositional pattern is
-[FusedSwiglu real-equivalence proof](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/FusedSwiglu/Proofs/LegacyRealEquiv.lean); the
-boundary-rounding showcases (LogSumExp, softmax, Welford, LayerNorm, FusedSiLU)
-land on `Refines R` for a fixed `R`.
+The exact-ℝ idealization **degenerates out of** the rounding surface at the
+trivial model `.triv` (where `execR` collapses onto `exec`): the bridge
+`ComputeRefine.Realizes.toRealizes_without_Rounding` ("rounding claim implies
+ideal correctness") turns any `Realizes` into an ordinary
+`ComputeCorrect.Realizes_without_Rounding` for `expected .triv`.
 
 ### Equality helpers
 

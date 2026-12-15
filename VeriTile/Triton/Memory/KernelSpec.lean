@@ -5,8 +5,9 @@ The **KernelIO spec surface**: a kernel's headline correctness statement is
 `io ⊨ f` — "the kernel described by the IO signature `io` implements the
 mathematical function `f`" — a full Hoare triple packaged as one audited
 definition. Every IO signature carries `projection`, a proof that its compute
-kernel projects successfully. Unsupported effects cannot enter any exact,
-rounding, or equivalence contract through the legacy empty-program fallback:
+kernel projects successfully. Unsupported effects cannot enter any exact or
+rounding contract, or the floating-point equivalence views built on these
+signatures, through the legacy empty-program fallback:
 
 * **Precondition** (all universally quantified): any program id whose window
   is in bounds; any disjoint flat allocation of the declared buffers (∀ base
@@ -21,7 +22,7 @@ The per-kernel statement surface is just the `KernelIO₂` value (which buffer
 is which argument, buffer lengths, the per-program window) plus `f` — pure
 mathematics. `Implements` is the audit-once combinator.
 
-The module hosts **three relations** over these IO signatures:
+The module hosts **two relations** over these IO signatures:
 
 * **Correctness** — `io ⊨ f` (`Implements`, exact-ℝ `exec`): the kernel
   computes the mathematical function `f` on its declared windows.
@@ -31,14 +32,13 @@ The module hosts **three relations** over these IO signatures:
   output windows hold `R.round outDType (f …)` as typed cells. At
   `R := .triv` every cast is exact, so the exact surface is this relation's
   degeneration.
-* **Equivalence** — `io₁ ≡[R] io₂` (`Equiv`, rounding-model `execR R`): two
-  kernels sharing one IO signature make the same writes — the `⊨`-grade
-  form of the refinement surface. No `f` and **no input hypotheses** (equal
-  inputs are "the same launch state"); each kernel may declare private
-  `scratch` working buffers, which are allocated and writable but whose
-  post-state is outside every contract. Instances share the interface by
-  structure update (`{ referenceIO with kernel := …, scratch := … }`); the
-  relation reads the interface from its left argument.
+
+Kernel-pair equivalence is not a relation of this module. It is stated with
+`VeriTile.Spec`'s `original ≡[R] candidate` over a numerical rule table, on
+the floating-point views in `VeriTile.Triton.Float` that wrap these
+signatures. Each IO signature may declare private `scratch` working buffers,
+which are allocated and writable but whose post-state is outside every
+contract.
 
 Arity/shape variants carry the same field vocabulary throughout:
 `KernelIO₂`/`₁`/`₃`/`₃ₓ₂`/`₁ₓ₂` and the masked `MaskedKernelIO₂`/`₃ₓ₂`
