@@ -1900,8 +1900,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
             tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32)),
           tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32))))
   | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr)) => do
-      -- Triton emits a maximum followed by a minimum, with the result type
-      -- of that composition, and accepts floating operands only.
+      -- Triton 3.7.1 emits one `tt.clampf` with `propagateNan = none`. Off
+      -- NaN it equals a maximum followed by a minimum, whose result type it
+      -- takes; it accepts floating operands only.
       let x' ← expandExpr env x
       match x'.dtype with
       | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => pure ()
