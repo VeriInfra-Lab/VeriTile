@@ -221,4 +221,11 @@ def floatInvert : ComputeKernel := triton {
   z = ~x
 }
 
+/-- error: tl.flip: Triton has no `axis` keyword here; write `dim = N` -/
+#guard_msgs (error) in
+def flipAxisKeyword : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  g = tl.flip(x, axis=0)
+}
+
 end VeriTile.Tests.StoreValueLoads

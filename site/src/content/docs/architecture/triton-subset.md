@@ -359,7 +359,8 @@ ComputeCorrect gap contract path (#1).
   `[-rank, rank)` is rejected. `tl.flip` wraps a negative `dim` the same way,
   and `tl.expand_dims` wraps a negative axis by the result rank (`-1` appends
   a trailing unit axis). As in Triton, `tl.flip(x)` without a dimension is
-  rejected.
+  rejected, and so is `tl.flip(x, axis=N)`: Triton 3.7.1's `flip(x, dim=None)`
+  has no `axis` keyword.
 - `keep_dims=true|false`
 - `tl.max(x, axis=N, return_indices=True)` returns a (value, index) tuple
   consumable only via the multi-assign binding form

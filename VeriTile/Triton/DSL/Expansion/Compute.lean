@@ -2126,21 +2126,21 @@ partial def parseFlipKwargs (kwargs : TSyntaxArray `tritonReduceKwarg) :
   let mut axis? : Option Int := none
   for kw in kwargs do
     match kw with
-    | `(tritonReduceKwarg| axis = $n:num) =>
+    -- Triton 3.7.1's `flip(x, dim=None)` has no `axis` parameter.
+    | `(tritonReduceKwarg| axis = $_:num) | `(tritonReduceKwarg| axis = - $_:num)
+    | `(tritonReduceKwarg| axis=None) =>
+        Macro.throwError "tl.flip: Triton has no `axis` keyword here; write `dim = N`"
+    | `(tritonReduceKwarg| - $n:num) =>
         if axis?.isSome then
-          Macro.throwError "tl.flip: duplicate axis/dim kwarg"
-        axis? := some n.getNat
-    | `(tritonReduceKwarg| axis = - $n:num) | `(tritonReduceKwarg| - $n:num) =>
-        if axis?.isSome then
-          Macro.throwError "tl.flip: duplicate axis/dim kwarg"
+          Macro.throwError "tl.flip: duplicate dim argument"
         axis? := some (-(n.getNat : Int))
     | `(tritonReduceKwarg| $name:ident = $val:tritonExpr) =>
         let nm := name.getId.toString
         unless nm == "dim" do
           Macro.throwError
-            ("tl.flip: unsupported kwarg `" ++ nm ++ "`. Only `dim = N` / `axis = N` is supported.")
+            ("tl.flip: unsupported kwarg `" ++ nm ++ "`. Only `dim = N` is supported.")
         if axis?.isSome then
-          Macro.throwError "tl.flip: duplicate axis/dim kwarg"
+          Macro.throwError "tl.flip: duplicate dim argument"
         match pythonIntegerLiteralValue? val with
         | some v => axis? := some v
         | none => Macro.throwError "tl.flip: `dim=` must be a numeric literal"
@@ -2151,7 +2151,7 @@ partial def parseFlipKwargs (kwargs : TSyntaxArray `tritonReduceKwarg) :
     | _ => Macro.throwUnsupported
   match axis? with
   | some ax => pure ax
-  | none => Macro.throwError "tl.flip: explicit `dim = N` / `axis = N` is required"
+  | none => Macro.throwError "tl.flip: explicit `dim = N` is required"
 
 partial def expandReshapeLike (expandExpr : ExprExpander) (env : Env) (ctx : String)
     (e : TSyntax `tritonExpr) (dims : Array (TSyntax `tritonExpr)) :
