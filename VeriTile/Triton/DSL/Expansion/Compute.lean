@@ -2137,13 +2137,23 @@ partial def expandRavel (expandExpr : ExprExpander) (env : Env)
   let outShape ← shapeTermOfDims [product]
   keepFloatingPrecision "tl.ravel" (← `(Op.reshape $outShape $e'.term)) e' e'.dtype (.dims [product])
 
+/-- Triton 3.7.1 `join` and `interleave` broadcast their two operands to a
+common shape first (`semantic.join`, which calls `broadcast_impl_value`). -/
+partial def broadcastPair (ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
+  if a.shape.eq b.shape then return (a, b)
+  let (_, common) ← broadcastTerm a.shape b.shape ctx
+  let widen (e : EOut) : MacroM EOut := do
+    if e.shape.eq common then return e
+    keepFloatingPrecision ctx (← coerceShape e.term e.shape common ctx) e e.dtype common
+  return (← widen a, ← widen b)
+
 partial def expandJoin (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   unless a'.dtype == b'.dtype do
     Macro.throwError "tl.join: dtype mismatch"
-  ensureShape a'.shape b'.shape "tl.join"
+  let (a', b') ← broadcastPair "tl.join" a' b'
   let dims := match a'.shape with | .dims ds => ds
   let two : TSyntax `term ← `((2 : Nat))
   let term ← `(Op.join $a'.term $b'.term)
@@ -2152,7 +2162,8 @@ partial def expandJoin (expandExpr : ExprExpander) (env : Env)
     return ⟨term, a'.dtype, .dims (dims ++ [two]), computeTerm?, computeDType?⟩
   pure ⟨term, a'.dtype, .dims (dims ++ [two]), none, none⟩
 
-/-- Interleave equal tensors along their last axis (or join two scalars). The typed
+/-- Interleave two tensors, broadcast to a common shape, along their last axis
+(or join two scalars). The typed
 join/reshape graph retains every operand and its floating precision context. -/
 partial def expandInterleave (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
@@ -2160,7 +2171,7 @@ partial def expandInterleave (expandExpr : ExprExpander) (env : Env)
   let b' ← expandExpr env b
   unless a'.dtype == b'.dtype do
     Macro.throwError "tl.interleave: dtype mismatch"
-  ensureShape a'.shape b'.shape "tl.interleave"
+  let (a', b') ← broadcastPair "tl.interleave" a' b'
   let dims := match a'.shape with | .dims ds => ds
   if dims.isEmpty then
     let term ← `(Op.join $a'.term $b'.term)
