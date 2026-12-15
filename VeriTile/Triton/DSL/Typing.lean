@@ -351,6 +351,21 @@ def envPythonInteger? : Env → String → Option Int
       else envPythonInteger? (entry :: rest) name
   | _, _ => none
 
+/-- The literal value of the newest binding of `name`, when that binding is
+an integer literal, in or before a loop, whether its uses are the literal or
+the register Triton makes of it. -/
+def envIntegerLiteralValue? : Env → String → Option Int
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then none
+      else if entry.1 == name then
+        if fact.1 == pythonIntegerKey name || fact.1 == suspendedPythonIntegerKey name then
+          match fact.2.2.1 with
+          | .dims [n] => n.raw.isNatLit?.map fun v => if fact.2.1 == .int then -(v : Int) else (v : Int)
+          | _ => none
+        else none
+      else envIntegerLiteralValue? (entry :: rest) name
+  | _, _ => none
+
 /-- Whether the newest binding of `name` is an integer literal, in or before
 a loop. -/
 def envIsPythonInteger : Env → String → Bool
@@ -369,6 +384,20 @@ def entryIsFloating (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
   | .int | .int8 | .int32 | .nat | .bool | .ptr | .blockPtr => Bool.false
   | .real => entry.2.2.2.isSome
   | _ => Bool.true
+
+/-- Whether two bindings have one Triton type: the same dtype, shape and
+floating precision. fp32 and fp64 values share the `.real` register carrier
+and differ in their recorded precision; a `.real` value with no recorded
+precision is fp32, as the default floating type is, and an fp32 argument
+register holds an fp32 value. -/
+def bindingTypesAgree (a b : String × DInfo × SInfo × Option DInfo) : Bool :=
+  let precision : DInfo × Option DInfo → DInfo × Option DInfo
+    | (.fp32Argument, _) => (.real, some .fp32)
+    | (.real, none) => (.real, some .fp32)
+    | other => other
+  let (_, ad, ash, ac) := a
+  let (_, bd, bsh, bc) := b
+  ash.eq bsh && precision (ad, ac) == precision (bd, bc)
 
 def envIsFloatingValue : Env → String → Bool
   | [], _ => Bool.false

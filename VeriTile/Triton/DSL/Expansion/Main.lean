@@ -962,35 +962,17 @@ partial def expandBoolCondition (env : Env) (cond : TSyntax `tritonExpr) :
   | _ =>
       truthValue cond
 
-partial def mergeBranchEnv (base thenEnv elseEnv : Env) : Env :=
-  let baseNames := base.map (fun entry => entry.1)
-  let thenNew := thenEnv.filter (fun entry => !(baseNames.contains entry.1))
-  let elseNew := elseEnv.filter (fun entry => !(baseNames.contains entry.1))
-  let mergedNew :=
-    thenNew.filterMap (fun t =>
-      let (tn, td, ts, tc) := t
-      match elseNew.find? (fun e => e.1 == tn) with
-      | some e =>
-          let (_, ed, es, ec) := e
-          if td == ed && ts.eq es && tc == ec then some t
-          -- A default floating branch and an explicitly fp32 branch share
-          -- the real register carrier. Retain the joined fp32 compute tag.
-          else if td == .real && ed == .real && ts.eq es &&
-              ((tc == none && ec == some .fp32) || (tc == some .fp32 && ec == none)) then
-            some (tn, td, ts, some .fp32)
-          else none
-      | none => none)
-  if mergedNew.isEmpty then
-    thenNew ++ base
-  else
-    mergedNew ++ base
-
 /-- The environment after an `if` whose condition is a runtime value.
 
 Triton 3.7.1 requires a variable assigned in a branch to have one type on
 both paths: the other branch's assignment, or the value from before the `if`
-when the other branch leaves it alone. A mismatch is a compile error. A
-variable that exists on one path only is undefined after the `if`. -/
+when the other branch leaves it alone. A variable that exists before the `if`
+keeps its type there on both paths, even when the two branches agree on
+another one (`initial value for a is of type fp32, but the then block
+redefines it as fp16`). A mismatch is a compile error, and the type includes
+the floating precision, which the DSL records beside the `.real` register of
+fp32 and fp64 values. A variable that exists on one path only is undefined
+after the `if`. -/
 partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : MacroM Env := do
   let newOf (e : Env) : Env := e.take (e.length - base.length)
   let thenNew := newOf thenEnv
@@ -1006,14 +988,28 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
     if (envIsPythonInteger thenEnv name && envIsFloatingValue elseEnv name) ||
         (envIsPythonInteger elseEnv name && envIsFloatingValue thenEnv name) then
       Macro.throwError (ctx ++ ": `" ++ name ++ "` is an integer literal on one path through this `if` and a float on the other; Triton makes the literal int32 and rejects that. Write the literal as a float")
+    let mismatch : MacroM Unit :=
+      Macro.throwError (ctx ++ ": `" ++ name ++ "` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion")
     match thenEnv.find? (fun entry => entry.1 == name), elseEnv.find? (fun entry => entry.1 == name) with
-    | some (_, td, ts, tc), some (_, ed, es, ec) =>
+    | some thenEntry@(_, td, ts, tc), some elseEntry@(_, ed, es, ec) =>
         if td == ed && ts.eq es then
           if tc == ec then pure ()
           else if td == .real &&
               ((tc == none && ec == some .fp32) || (tc == some .fp32 && ec == none)) then
             joined := name :: joined
-          else dropped := name :: dropped
+          else if name.startsWith "__" then dropped := name :: dropped
+          -- fp32 and fp64 values share the `.real` register: their recorded
+          -- precision is the difference between their Triton types.
+          else mismatch
+          -- A variable bound before the `if` has that type on both paths.
+          -- A literal before the `if` is not a Triton value there, and the
+          -- integer widths are joined below.
+          if !name.startsWith "__" && !envIsPythonInteger base name then
+            if let some before := base.find? (fun entry => entry.1 == name) then
+              if entryIsFloating before || entryIsFloating thenEntry || entryIsFloating elseEntry then
+                for (path, label) in [(thenEntry, "then"), (elseEntry, "else")] do
+                  unless bindingTypesAgree before path do
+                    Macro.throwError (ctx ++ ": `" ++ name ++ "` has one type or shape before this `if` and its " ++ label ++ " path gives it another; Triton rejects that even when both paths agree. Give it one type, for example with an explicit conversion")
         else if name.startsWith "__" then dropped := name :: dropped
         -- An integer literal on one path is int32 where the paths join, so
         -- an int32 tensor on the other path is the same type.
@@ -1064,10 +1060,14 @@ partial def convertAssignmentsToInt32 (names : List String) (stmts : List (TSynt
 
 /-- A variable that enters a loop and is assigned in its body keeps one type.
 
-Triton 3.7.1 rejects a loop-carried variable whose dtype or shape changes in
-the body of a `range` loop. A `tl.static_range` loop is unrolled there and may
-change the type, but the DSL keeps it as a loop over typed registers, where
-the next iteration would read the register of the old type. -/
+Triton 3.7.1 rejects a loop-carried variable whose dtype, shape or floating
+precision changes in the body of a `range` or `while` loop: fp32 and fp64 are
+different types there although they share the DSL's `.real` register. A
+`tl.static_range` loop is unrolled there and may change the type, but the DSL
+keeps it as a loop over typed registers, where the next iteration would read
+the register of the old type and the statements after the loop would read the
+type it had before the loop. `expandStmts` expands such a loop iteration by
+iteration when its count is a literal. -/
 partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
   let assigned := exit.take (exit.length - entry.length)
   -- Triton 3.7.1 makes a Python integer that a `range` loop carries int32,
@@ -1080,13 +1080,14 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
         Macro.throwError ("loop: `" ++ name ++ "` is an integer literal before the loop and the body assigns it a float; Triton makes the literal int32 and rejects that. Write the literal as a float")
   -- Only the binding that leaves the body is carried to the next iteration.
   let mut seen : List String := []
-  for (name, dtype, shape, _) in assigned do
+  for binding in assigned do
+    let name := binding.1
     if seen.contains name then continue
     seen := name :: seen
     if (name.splitOn ": ").length == 1 && !name.startsWith "__" then
       match entry.find? (fun e => e.1 == name) with
-      | some (_, entryDType, entryShape, _) =>
-          unless dtype == entryDType && shape.eq entryShape do
+      | some before =>
+          unless binding.2.1 == before.2.1 && bindingTypesAgree before binding do
             Macro.throwError ("loop: `" ++ name ++ "` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop")
       | none => pure ()
 
