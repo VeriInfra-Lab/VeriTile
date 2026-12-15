@@ -2578,6 +2578,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       match kw with
       | `(tritonReduceKwarg| axis = $n:num) =>
           expandExpandDims expandExpr env e (axisIdx := n.getNat)
+      | `(tritonReduceKwarg| axis = - $n:num) | `(tritonReduceKwarg| - $n:num) =>
+          expandExpandDimsNegative expandExpr env e n.getNat
       | `(tritonReduceKwarg| $name:ident = $_) =>
           Macro.throwError
             ("tl.expand_dims: unknown kwarg `" ++ name.getId.toString ++
@@ -2606,7 +2608,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.ravel($e:tritonExpr)) => do
       expandRavel expandExpr env e
   | `(tritonExpr| tl.flip($e:tritonExpr, $ax:num)) => do
-      expandFlip expandExpr env e ax.getNat
+      expandFlip expandExpr env e (ax.getNat : Int)
   | `(tritonExpr| tl.flip($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       let ax ← parseFlipKwargs kwargs
       expandFlip expandExpr env e ax

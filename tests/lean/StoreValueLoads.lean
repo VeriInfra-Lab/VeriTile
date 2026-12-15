@@ -155,4 +155,38 @@ def axisBelowRank : ComputeKernel := triton {
   s = tl.sum(x, axis=-3)
 }
 
+def negativeViewAxes : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  e = tl.expand_dims(x, -1)
+  f = tl.expand_dims(x, axis=-3)
+  g = tl.flip(x, -1)
+  h = tl.flip(x, dim=-2)
+}
+
+def positiveViewAxes : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  e = tl.expand_dims(x, 2)
+  f = tl.expand_dims(x, axis=0)
+  g = tl.flip(x, 1)
+  h = tl.flip(x, dim=0)
+}
+
+/-- Triton wraps a negative `expand_dims` axis by the result rank and a
+negative `flip` dim by the input rank. -/
+example : negativeViewAxes = positiveViewAxes := rfl
+
+/-- error: tl.expand_dims: axis `-4` out of bounds for rank 2: Triton rejects this -/
+#guard_msgs (error) in
+def expandBelowRank : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  e = tl.expand_dims(x, -4)
+}
+
+/-- error: tl.flip: axis `-3` out of bounds for rank 2 -/
+#guard_msgs (error) in
+def flipBelowRank : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  g = tl.flip(x, -3)
+}
+
 end VeriTile.Tests.StoreValueLoads
