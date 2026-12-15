@@ -189,4 +189,36 @@ def flipBelowRank : ComputeKernel := triton {
   g = tl.flip(x, -3)
 }
 
+/-- error: runtime integer division: Triton rejects this operator on a floating operand -/
+#guard_msgs (error) in
+def floatFloorDiv : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.float32)
+  y = tl.zeros([4], dtype=tl.float32)
+  z = x // y
+}
+
+/-- error: `&`: Triton rejects this operator on a floating operand -/
+#guard_msgs (error) in
+def floatBitAnd : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.float32)
+  y = tl.zeros([4], dtype=tl.float32)
+  z = x & y
+}
+
+/-- error: `<<`: Triton rejects this operator on a floating operand -/
+#guard_msgs (error) in
+def floatShift : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.float32)
+  y = tl.zeros([4], dtype=tl.float32)
+  z = x << y
+}
+
+/-- error: boolean ~: Triton rejects this operator on a floating operand -/
+#guard_msgs (error) in
+def floatInvert : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.float32)
+  y = tl.zeros([4], dtype=tl.float32)
+  z = ~x
+}
+
 end VeriTile.Tests.StoreValueLoads

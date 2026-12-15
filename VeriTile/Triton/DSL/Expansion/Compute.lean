@@ -655,6 +655,11 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  -- A floating `%` is Triton's `frem`; Main lowers the forms it models before
+  -- reaching here, so only `//` is rejected as a floating operator.
+  unless ctx == "runtime integer remainder" do
+    rejectFloatingOperand ctx a'
+    rejectFloatingOperand ctx b'
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
   rejectSignedUnsignedDivision env ctx a b a' b'
@@ -785,6 +790,8 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
     (convertSigned : Bool := Bool.true) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  rejectFloatingOperand ctx a'
+  rejectFloatingOperand ctx b'
   -- A signed operand beside a uint32 or uint64 one. Triton converts it, but
   -- shifts a signed left operand right arithmetically: `s >> u` is the
   -- signed shift, then the conversion.
@@ -855,6 +862,8 @@ partial def expandBoolOrNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx 
     (boolOp natOp : TSyntax `term) (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  rejectFloatingOperand ctx a'
+  rejectFloatingOperand ctx b'
   if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
     return ← expandBoolOrNatBitwise expandExpr env ctx boolOp natOp a2 b2
   ensureAlgorithmOnly ctx a'
@@ -885,6 +894,7 @@ partial def expandBoolOrNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx 
 partial def expandBoolNot (expandExpr : ExprExpander) (env : Env) (ctx : String)
     (a : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
+  rejectFloatingOperand ctx a'
   ensureAlgorithmOnly ctx a'
   ensureDType .bool a'.dtype ctx
   pure ⟨← `(Op.boolNot $a'.term), .bool, a'.shape, none, none⟩

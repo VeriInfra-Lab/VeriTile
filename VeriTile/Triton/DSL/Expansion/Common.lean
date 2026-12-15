@@ -1427,6 +1427,17 @@ def explicitFiniteClassifier (precision : FinitePrecision) (e : EOut) : MacroM E
   pure ⟨unprojected, .bool, e.shape,
     some (← `(ComputeExpr.isFinite $precisionTerm $input)), none⟩
 
+/-- Triton 3.7.1 rejects integer-only operators on a floating operand:
+`//` (`semantic.floordiv` raises "unexpected type"), the bitwise operators and
+shifts (`bitwise_op_type_checking_impl`) and `~` (`semantic.invert`). A real
+value without a floating compute precision is not treated as floating, since
+it may be a lowered constexpr integer. -/
+def rejectFloatingOperand (ctx : String) (e : EOut) : MacroM Unit := do
+  let explicit := [DInfo.fp32, .fp16, .bf16, .f8e4, .f8e5].contains e.dtype
+  let computed := e.dtype == .real && e.computeDType?.isSome
+  if explicit || computed then
+    Macro.throwError (ctx ++ ": Triton rejects this operator on a floating operand")
+
 def ensureAlgorithmOnly (ctx : String) (e : EOut) : MacroM Unit := do
   if e.computeTerm.isSome then
     Macro.throwError
