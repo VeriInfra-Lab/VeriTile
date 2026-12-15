@@ -218,7 +218,8 @@ Supported channels:
   Symbolic bounds cannot be checked at expansion time; theorems that need a
   nonempty range state it as a premise (for example `0 < S`). Triton has no
   one-argument `tl.arange`, so the DSL rejects `tl.arange(n)`.
-- `tl.full([dims...], value)`. As in Triton 3.7.1, a literal block shape
+- `tl.full([dims...], value)`, with the dtype as `dtype=...` or positionally
+  (`tl.full([dims...], value, tl.float32)`). As in Triton 3.7.1, a literal block shape
   (here, in `tl.zeros` and in `tl.broadcast_to`) is rejected when a
   dimension `d` has `d & (d - 1) != 0` or the element count exceeds
   `2^20`; the same element limit applies to `tl.arange`. `$(...)`

@@ -112,4 +112,15 @@ def zeroFull : ComputeKernel := triton {
   z = tl.full([0], 0.0, dtype=tl.float32)
 }
 
+def positionalFull : ComputeKernel := triton {
+  z = tl.full([4], 0.0, tl.float32)
+}
+
+def keywordFull : ComputeKernel := triton {
+  z = tl.full([4], 0.0, dtype=tl.float32)
+}
+
+/-- Triton's `full(shape, value, dtype)` takes the dtype positionally too. -/
+example : positionalFull = keywordFull := rfl
+
 end VeriTile.Tests.StoreValueLoads
