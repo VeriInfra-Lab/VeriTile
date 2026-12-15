@@ -357,7 +357,8 @@ partial def expandStore (expandExpr : ExprExpander)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
     (positionalMask : Option (TSyntax `tritonExpr) := none)
     (destinationDType? : Option DInfo := none)
-    (sourceSignedWidth? sourceUnsignedWidth? : Option Nat := none) :
+    (sourceSignedWidth? sourceUnsignedWidth? : Option Nat := none)
+    (float64Destination : Bool := Bool.false) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskSeen := positionalMask.isSome
@@ -534,6 +535,10 @@ partial def expandStore (expandExpr : ExprExpander)
           | .int8 => some <$> `(tritonDType| tl.int8)
           | .int => some <$> `(tritonDType| tl.int64)
           | .nat => some <$> `(tritonDType| tl.uint32)
+          -- A region declared `tl.float64` holds real cells; Triton converts
+          -- an integer, a Bool or a narrower float stored into it to fp64.
+          | .real =>
+              if float64Destination then some <$> `(tritonDType| tl.float64) else pure none
           | _ => pure none
         match target? with
         | some target =>

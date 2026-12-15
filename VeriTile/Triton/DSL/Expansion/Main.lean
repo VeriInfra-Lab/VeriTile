@@ -3445,6 +3445,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         let p' ← expandExpr env p
         ensureDType .ptr p'.dtype (opName ++ " pointer")
         mkTerms (← `(MemAccess.ptr $p'.term)) p'.shape
+  -- A store through a region declared `tl.float64`, named directly.
+  let float64Pointer (p : TSyntax `tritonExpr) : MacroM Bool := do
+    match ← expandStaticPtrExpr env p with
+    | some sp =>
+        match regionTermName sp.region with
+        | some name => pure (Inference.regionIsFloat64 regionDTypes name)
+        | none => pure Bool.false
+    | none => pure Bool.false
   let pointerDTypeHint (p : TSyntax `tritonExpr) : MacroM (Option DInfo) := do
     match ← expandStaticPtrExpr env p with
     | some sp =>
@@ -3551,8 +3559,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     match elem with
     | .bf16 => if v'.dtype == .bf16 then pure v else `(tritonExpr| ($v:tritonExpr).to(tl.bfloat16))
     | .fp16 => if v'.dtype == .fp16 then pure v else `(tritonExpr| ($v:tritonExpr).to(tl.float16))
-    | .fp32 | .real =>
+    | .fp32 =>
         if integer || v'.dtype == .bf16 || v'.dtype == .fp16 then `(tritonExpr| ($v:tritonExpr).to(tl.float32))
+        else pure v
+    -- A region declared fp64: the operand becomes fp64, exactly for a float.
+    | .real =>
+        let wide : TSyntax `tritonDType ←
+          if ← float64Pointer p then `(tritonDType| tl.float64) else `(tritonDType| tl.float32)
+        if integer || v'.dtype == .bf16 || v'.dtype == .fp16 then `(tritonExpr| ($v:tritonExpr).to($wide:tritonDType))
         else pure v
     | .int32 =>
         let v ← wrapIntegerLiteral 32 v
@@ -4760,6 +4774,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       expandStore expandExpr expandStaticPtrExpr env p v kwargs (positionalMask := some mask)
         (destinationDType? := ← pointerDTypeHint p)
         (sourceSignedWidth? := signedWidth?) (sourceUnsignedWidth? := unsignedWidth?)
+        (float64Destination := ← float64Pointer p)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $kw0:tritonMemKwarg $[, $kwargs:tritonMemKwarg]*)) => do
       let signedWidth? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
       let unsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
@@ -4769,6 +4784,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       expandStore expandExpr expandStaticPtrExpr env p v (#[kw0] ++ kwargs)
         (destinationDType? := ← pointerDTypeHint p)
         (sourceSignedWidth? := signedWidth?) (sourceUnsignedWidth? := unsignedWidth?)
+        (float64Destination := ← float64Pointer p)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr)) => do
       let signedWidth? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
       let unsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
@@ -4778,6 +4794,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       expandStore expandExpr expandStaticPtrExpr env p v #[]
         (destinationDType? := ← pointerDTypeHint p)
         (sourceSignedWidth? := signedWidth?) (sourceUnsignedWidth? := unsignedWidth?)
+        (float64Destination := ← float64Pointer p)
   | `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let v ← atomicOperand "tl.atomic_add" p v
       expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs

@@ -918,11 +918,19 @@ records its width, which the integer carrier does not keep. -/
 def signedKey (width : Nat) (name : String) : String :=
   "tl.int" ++ toString width ++ " storage: " ++ name
 
+/-- The key under which a region declared `tl.float64` is also recorded: its
+element type is the real carrier, which an undeclared region also has. -/
+def float64Key (name : String) : String :=
+  "tl.float64 storage: " ++ name
+
 private def unsigned32Entry (name : String) (dt : TSyntax `tritonDType) : RegionDTypes :=
   match unsignedDTypeWidth? dt, signedDTypeWidth? dt with
   | some width, _ => [(unsignedKey width name, .nat)]
   | none, some width => [(signedKey width name, .int)]
-  | none, none => []
+  | none, none =>
+      match dt with
+      | `(tritonDType| tl.float64) => [(float64Key name, .real)]
+      | _ => []
 
 mutual
 
@@ -980,6 +988,10 @@ def collectRegionDTypes (stmts : List (TSyntax `tritonStmt)) : RegionDTypes :=
 /-- The width of the unsigned type the region was declared with. -/
 def regionUnsignedWidth? (decls : RegionDTypes) (name : String) : Option Nat :=
   [8, 16, 32, 64].find? fun width => decls.any (fun entry => entry.1 == unsignedKey width name)
+
+/-- Whether the region was declared `tl.float64`. -/
+def regionIsFloat64 (decls : RegionDTypes) (name : String) : Bool :=
+  decls.any (fun entry => entry.1 == float64Key name)
 
 /-- The width of the signed integer type the region was declared with. -/
 def regionSignedWidth? (decls : RegionDTypes) (name : String) : Option Nat :=
