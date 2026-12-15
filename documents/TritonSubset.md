@@ -138,7 +138,9 @@ operation/hardware fidelity.
 ### Control and Program IDs
 
 - `tl.program_id(axis)` and `tl.program_id(axis=axis)` where `axis` is a
-  numeric literal or `$(n)`. The runtime state stores `pids : Nat → Nat`,
+  numeric literal or `$(n)`. As in Triton 3.7.1, a literal axis other than
+  0, 1 or 2 is rejected (also for `tl.num_programs`); a `$(n)` axis is not
+  checked at expansion time. The runtime state stores `pids : Nat → Nat`,
   so every axis is total.
 - `tl.num_programs(axis)` and `tl.num_programs(axis=axis)`: the
   launch-grid dimension along `axis`. The runtime state stores

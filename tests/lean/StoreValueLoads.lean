@@ -71,6 +71,18 @@ def wideBounds : ComputeKernel := triton {
   o = tl.arange(4294967296, 4294967300)
 }
 
+/-- error: tl.program_id: the axis must be 0, 1 or 2 but got 3: Triton rejects this -/
+#guard_msgs (error) in
+def gridAxis : ComputeKernel := triton {
+  p = tl.program_id(3)
+}
+
+/-- error: tl.num_programs: the axis must be 0, 1 or 2 but got 3: Triton rejects this -/
+#guard_msgs (error) in
+def gridCount : ComputeKernel := triton {
+  p = tl.num_programs(axis=3)
+}
+
 /-- error: tl.arange: Triton requires both start and end; write tl.arange(0, n) -/
 #guard_msgs (error) in
 def oneArgument : ComputeKernel := triton {
