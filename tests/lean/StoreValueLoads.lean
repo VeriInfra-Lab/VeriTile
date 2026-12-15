@@ -59,4 +59,16 @@ def emptyRange : ComputeKernel := triton {
   o = tl.arange(4, 4)
 }
 
+/-- error: tl.arange: each bound must lie in [0, 2^32): Triton rejects this (arange must fit in int32) -/
+#guard_msgs (error) in
+def negativeStart : ComputeKernel := triton {
+  o = tl.arange(-4, 4)
+}
+
+/-- error: tl.arange: each bound must lie in [0, 2^32): Triton rejects this (arange must fit in int32) -/
+#guard_msgs (error) in
+def wideBounds : ComputeKernel := triton {
+  o = tl.arange(4294967296, 4294967300)
+}
+
 end VeriTile.Tests.StoreValueLoads
