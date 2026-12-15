@@ -1835,8 +1835,28 @@ def expandDotOptions (kwargs : Array (TSyntax `tritonReduceKwarg)) :
     Macro.throwError "tl.dot: specify only one of allow_tf32 and input_precision"
   return (result, resultHint)
 
+/-- Triton 3.7.1 validates every block shape (`_utils.validate_block_shape`):
+each dimension `d` satisfies `d & (d - 1) == 0` (so `0` passes), and the
+element count is at most `TRITON_MAX_TENSOR_NUMEL = 2^20`. Literal
+dimensions are known here; `$(...)` dimensions are not checked. -/
+def rejectInvalidBlockShape (ctx : String) (dims : Array (TSyntax `tritonExpr)) : MacroM Unit := do
+  let mut numel : Nat := 1
+  let mut known := Bool.true
+  for d in dims do
+    match pythonIntegerLiteralValue? d with
+    | some value =>
+        if value < 0 || (value.toNat &&& (value.toNat - 1)) != 0 then
+          Macro.throwErrorAt d (ctx ++ ": the dimension " ++ toString value ++
+            " is not a power of 2: Triton rejects this")
+        numel := numel * value.toNat
+    | none => known := Bool.false
+  if known && !dims.isEmpty && numel > 2 ^ 20 then
+    Macro.throwError (ctx ++ ": " ++ toString numel ++
+      " elements exceed Triton's maximum of 1048576: Triton rejects this")
+
 partial def expandShapeDims (ctx : String) (dims : Array (TSyntax `tritonExpr)) :
     MacroM (TSyntax `term × SInfo) := do
+  rejectInvalidBlockShape ctx dims
   let mut dimTerms : Array (TSyntax `term) := #[]
   for d in dims do
     dimTerms := dimTerms.push (← natDimTerm (ctx ++ " dims") d)

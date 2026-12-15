@@ -1581,6 +1581,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let length := (last - first).toNat
         if length &&& (length - 1) != 0 then
           Macro.throwErrorAt stx ("tl.arange: the length " ++ toString length ++ " is not a power of 2: Triton rejects this")
+        if length > 2 ^ 20 then
+          Macro.throwErrorAt stx ("tl.arange: " ++ toString length ++
+            " elements exceed Triton's maximum of 1048576: Triton rejects this")
       expandArangeRangeWithEnv env s e
   | `(tritonExpr| tl.__uniform32_profiled($input:tritonExpr)) => do
       expandDirectUniform32 (← expandExpr env input)
