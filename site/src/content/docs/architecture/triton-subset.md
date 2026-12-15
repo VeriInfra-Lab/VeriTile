@@ -344,8 +344,11 @@ Supported channels:
 - `tl.exp2` (Real semantics: `tl.exp(x * log(2))`)
 - `tl.abs`
 
-These operate on the `.real` channel. `tl.abs(x)` is desugared to
-`tl.where(x < 0, 0 - x, x)` in the current real-valued semantics.
+These operate on the `.real` channel. On a floating input `tl.abs(x)` keeps
+the input dtype (an fp16 or bf16 tile stays narrow, as in Triton 3.7.1); on an
+integer input it is desugared to `tl.where(x < 0, 0 - x, x)` over exact
+integers, so `abs` of the minimum `int32` is not wrapped (see the integer
+width note above).
 The `tl.math.*` namespace and `tl.extra.cuda.libdevice.*` aliases lower to
 the same mathematical operator at the algorithm layer; they are not proofs
 of CUDA libdevice's bit-level approximation, which belongs to the
