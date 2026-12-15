@@ -123,45 +123,52 @@ to the medium range `1/1000 < |x| < 19/5`. The proof dispatches on whether
 * **`|x| ≤ 83/100`** — closed by `approx_gelu_error_bound_083`, which applies
   the 9th-order tanh Taylor decomposition `gelu_gap_taylor9_decomposition`
   with explicit numerical bounds on each piece.
-* **Mid `83/100 < |x| < 19/5`** — closed by the standalone degree-20 Taylor
-  certificate from `VeriTile.Math.GeluTaylor20Cert` at midpoint `463/200`. -/
+* **Mid `83/100 < |x| < 19/5`** — closed by the degree-20 Taylor certificate
+  from `VeriTile.Math.GeluTaylor20Cert` at midpoint `463/200`: its proved
+  polynomial bound and the remainder hypothesis `hrem`. -/
 theorem approx_gelu_error_bound_medium {x : ℝ}
+    (hrem : GeluTaylor20Remainder)
     (_hxlow : approxGeLUEps < |x|) (hxhigh : |x| < 19/5) :
     |approxGeLUScalar x - exactGeLUScalar x| ≤ approxGeLUEps := by
-  exact approx_gelu_error_bound_medium_taylor20 _hxlow hxhigh
+  exact approx_gelu_error_bound_medium_taylor20 hrem _hxlow hxhigh
 
 /-- The `|x| > 1/1000` half of `approx_gelu_error_bound`. Dispatches via
 `approx_gelu_error_bound_tail_19_5` for `|x| ≥ 19/5` and
 `approx_gelu_error_bound_medium` for `1/1000 < |x| < 19/5`. -/
-theorem approx_gelu_error_bound_large {x : ℝ} (hx : approxGeLUEps < |x|) :
+theorem approx_gelu_error_bound_large {x : ℝ} (hrem : GeluTaylor20Remainder)
+    (hx : approxGeLUEps < |x|) :
     |approxGeLUScalar x - exactGeLUScalar x| ≤ approxGeLUEps := by
   rcases lt_or_ge (|x|) (19/5) with hmedium | hlarge
-  · exact approx_gelu_error_bound_medium hx hmedium
+  · exact approx_gelu_error_bound_medium hrem hx hmedium
   · -- `|x| ≥ 19/5`: discharge from the sharpened asymptotic tail bound.
     have h := approx_gelu_error_bound_tail_19_5 hlarge
     show |approxGeLUScalar x - exactGeLUScalar x| ≤ 1 / 1000
     exact h
 
-/-- The analytic/numerical approximation claim we need:
-    on this input tile, the tanh/sigmoid approximate GeLU differs from the
-    exact erf-based GeLU by at most `1e-3`.
+/-- The real-function approximation claim: on this input tile, the
+    tanh/sigmoid approximate GeLU differs from the exact erf-based GeLU by at
+    most `1e-3`, for every real input, under the Taylor-20 remainder
+    hypothesis `hrem`. This compares two real functions; it says nothing about
+    floating-point execution error.
 
 The proof case-splits on `|xs i|` against `approxGeLUEps = 1/1000`. The small
-case `|xs i| ≤ 1/1000` is closed unconditionally by the trivial linear bound
-`|approx − exact| ≤ |x|`. The large case is reduced to the still-pending
-quantitative gap statement `approx_gelu_error_bound_large`. -/
-theorem approx_gelu_error_bound {N : Nat} (xs : Fin N → ℝ) :
+case `|xs i| ≤ 1/1000` is closed by the linear bound `|approx − exact| ≤ |x|`.
+The large case uses `approx_gelu_error_bound_large`, whose only non-proved
+ingredient is `hrem` on `[83/100, 19/5]`. -/
+theorem approx_gelu_error_bound (hrem : GeluTaylor20Remainder) {N : Nat} (xs : Fin N → ℝ) :
     ∀ i : Fin N, |approxGeLUSpec xs i - exactGeLUSpec xs i| ≤ approxGeLUEps := by
   intro i
   unfold approxGeLUSpec exactGeLUSpec
   rcases le_or_gt (|xs i|) approxGeLUEps with hsmall | hlarge
   · exact (abs_approxGeLUScalar_sub_exactGeLUScalar_le_abs (xs i)).trans hsmall
-  · exact approx_gelu_error_bound_large hlarge
+  · exact approx_gelu_error_bound_large hrem hlarge
 
 /-- Every value written by the Triton approximate GeLU kernel is within `1e-3`
-    of the exact erf-based GeLU spec, assuming the scalar approximation theorem
-    above. -/
+    of the exact erf-based GeLU spec, under the Taylor-20 remainder hypothesis
+    `hrem`. The first conjunct (the kernel computes the approximation formula)
+    comes from `approx_gelu_kernel_correct` and does not use `hrem`. -/
 theorem approx_gelu_kernel_approximates_exact
+    (hrem : GeluTaylor20Remainder)
     (xReg outReg : RegionName)
     (blockSize : Nat) (hN : 0 < blockSize) (s : BlockState)
     (xs : Fin blockSize → ℝ)
@@ -175,15 +182,14 @@ theorem approx_gelu_kernel_approximates_exact
   constructor
   · rw [approx_gelu_kernel_correct xReg outReg blockSize hN s xs h_x i]
     rfl
-  · exact approx_gelu_error_bound xs i
+  · exact approx_gelu_error_bound hrem xs i
 
 /-- Sorry-free linear approximation: every value written by the Triton
     approximate GeLU kernel is within `|xs i|` of the exact erf-based GeLU
     spec. This is a strictly weaker bound than `approxGeLUEps = 1e-3` — the
     constant is `|xs i|` rather than `1/1000` — but it depends only on
-    `|tanh| ≤ 1` and `|realErf| ≤ 1` and is therefore established without the
-    quantitative `tanh`-vs-`realErf` analytic content still pending in
-    `approx_gelu_error_bound`. -/
+    `|tanh| ≤ 1` and `|realErf| ≤ 1` and therefore needs no Taylor remainder
+    hypothesis, unlike `approx_gelu_error_bound`. -/
 theorem approx_gelu_kernel_approximates_linearly
     (xReg outReg : RegionName)
     (blockSize : Nat) (hN : 0 < blockSize) (s : BlockState)
