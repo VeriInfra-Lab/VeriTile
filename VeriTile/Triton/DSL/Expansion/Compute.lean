@@ -1845,14 +1845,24 @@ def expandDotOptions (kwargs : Array (TSyntax `tritonReduceKwarg)) :
   return (result, resultHint)
 
 /-- Triton 3.7.1 rejects a block shape with an entry that is not a power of
-two (`validate_block_shape` in `_utils.py`, where `0` passes). Only literal
-entries are known here. -/
+two (`validate_block_shape` in `_utils.py`, where `0` passes) or with more
+than `TRITON_MAX_TENSOR_NUMEL = 1048576` elements. Only literal entries are
+known here. -/
 def requirePowerOfTwoDims (ctx : String) (dims : Array (TSyntax `tritonExpr)) : MacroM Unit := do
   for d in dims do
     if let `(tritonExpr| $n:num) := d then
       let v := n.getNat
       if v &&& (v - 1) != 0 then
         Macro.throwErrorAt d (ctx ++ ": the shape entry " ++ toString v ++ " is not a power of 2: Triton rejects this")
+  -- The same function caps the element count at `TRITON_MAX_TENSOR_NUMEL`.
+  let literal? : Option Nat := dims.foldl (fun acc d => acc.bind fun n =>
+    match d with
+    | `(tritonExpr| $m:num) => some (n * m.getNat)
+    | _ => none) (some 1)
+  if let some numel := literal? then
+    if numel > 1048576 then
+      Macro.throwError (ctx ++ ": " ++ toString numel ++
+        " elements exceed Triton's maximum tensor size of 1048576")
 
 partial def expandShapeDims (ctx : String) (dims : Array (TSyntax `tritonExpr)) :
     MacroM (TSyntax `term × SInfo) := do

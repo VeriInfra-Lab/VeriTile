@@ -1579,6 +1579,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let length := (last - first).toNat
         if length &&& (length - 1) != 0 then
           Macro.throwErrorAt stx ("tl.arange: the length " ++ toString length ++ " is not a power of 2: Triton rejects this")
+        -- Every block type is also capped at `TRITON_MAX_TENSOR_NUMEL`.
+        if length > 1048576 then
+          Macro.throwErrorAt stx ("tl.arange: the length " ++ toString length ++ " exceeds Triton's maximum tensor size of 1048576")
       expandArangeRangeWithEnv env s e
   | `(tritonExpr| tl.__uniform32_profiled($input:tritonExpr)) => do
       expandDirectUniform32 (← expandExpr env input)
