@@ -2605,6 +2605,14 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandTranspose expandExpr env e
   | `(tritonExpr| tl.permute($e:tritonExpr, [$axes:num,*])) => do
       expandPermute expandExpr env e axes.getElems.toList
+  | `(tritonExpr| tl.permute($e:tritonExpr, $a:num, $rest:num,*)) => do
+      expandPermute expandExpr env e (a :: rest.getElems.toList)
+  | `(tritonExpr| tl.permute($e:tritonExpr, ($a:num, $rest:num,*))) => do
+      expandPermute expandExpr env e (a :: rest.getElems.toList)
+  | `(tritonExpr| tl.trans($e:tritonExpr, $a:num, $rest:num,*)) => do
+      expandPermute expandExpr env e (a :: rest.getElems.toList)
+  | `(tritonExpr| tl.trans($e:tritonExpr, ($a:num, $rest:num,*))) => do
+      expandPermute expandExpr env e (a :: rest.getElems.toList)
   | `(tritonExpr| tl.reshape($e:tritonExpr, [$dims:tritonExpr,*])) => do
       expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
   | `(tritonExpr| tl.broadcast_to($e:tritonExpr, [$dims:tritonExpr,*])) => do
