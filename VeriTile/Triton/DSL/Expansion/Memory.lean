@@ -22,6 +22,22 @@ private def numArrayAsNatListTerm (axes : TSyntaxArray `num) :
         `(($d : Nat) :: $tail)
   go axisTerms.toList
 
+/-- A literal at a signed element type keeps its low bits, read as signed. -/
+private def wrapOther (dtype : DInfo) (v : Int) : Int :=
+  let width : Option Nat := match dtype with
+    | .int8 => some 8
+    | .int32 => some 32
+    | _ => none
+  match width with
+  | some w =>
+      let m := v % (2 ^ w : Int)
+      if m ≥ (2 ^ (w - 1) : Int) then m - 2 ^ w else m
+  | none => v
+
+private def intConst (v : Int) : MacroM (TSyntax `term) := do
+  let t : TSyntax `term := ⟨Syntax.mkNumLit (toString v.natAbs)⟩
+  if v < 0 then `(Op.constInt (-($t : Int))) else `(Op.constInt ($t : Int))
+
 private def expandLoadOtherAs? (dtype : DInfo) (e : TSyntax `tritonExpr) :
     MacroM (Option EOut) := do
   match dtype with
@@ -34,20 +50,15 @@ private def expandLoadOtherAs? (dtype : DInfo) (e : TSyntax `tritonExpr) :
       | _ => pure none
   | .int | .int8 | .int32 =>
       match e with
+      -- Triton 3.7.1 converts a literal `other` to the element type and keeps
+      -- its low bits: `other=300` on int8 is 44, `-129` is 127, and
+      -- `3000000000` on int32 is -1294967296.
       | `(tritonExpr| $n:num) =>
-          if dtype == .int8 && n.getNat ≥ 128 then
-            Macro.throwError "tl.load: int8 other must fit the signed byte range"
-          if dtype == .int32 && n.getNat ≥ 2147483648 then
-            Macro.throwError "tl.load: int32 other must fit the signed int32 range"
-          let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
-          pure (some ⟨← `(Op.constInt ($t : Int)), dtype, SInfo.scalar, none, none⟩)
+          let v := wrapOther dtype (Int.ofNat n.getNat)
+          pure (some ⟨← intConst v, dtype, SInfo.scalar, none, none⟩)
       | `(tritonExpr| -$n:num) =>
-          if dtype == .int8 && n.getNat > 128 then
-            Macro.throwError "tl.load: int8 other must fit the signed byte range"
-          if dtype == .int32 && n.getNat > 2147483648 then
-            Macro.throwError "tl.load: int32 other must fit the signed int32 range"
-          let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
-          pure (some ⟨← `(Op.constInt (-($t : Int))), dtype, SInfo.scalar, none, none⟩)
+          let v := wrapOther dtype (-(Int.ofNat n.getNat))
+          pure (some ⟨← intConst v, dtype, SInfo.scalar, none, none⟩)
       | `(tritonExpr| 0.0) =>
           pure (some ⟨← `(Op.constInt 0), dtype, SInfo.scalar, none, none⟩)
       | `(tritonExpr| $($t:term)) =>
