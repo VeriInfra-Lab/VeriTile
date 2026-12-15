@@ -2121,6 +2121,24 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           pure ⟨algTerm, dst.algDType, e'.shape,
             some (← `(ComputeExpr.compute $op)), none⟩
   | `(tritonExpr| tl.cast($e:tritonExpr, $dt:tritonDType)) => do
+      -- Triton 3.7.1 casts an integer literal to an integer type by keeping
+      -- its low bits: `tl.cast(3000000000, tl.int32)` is -1294967296 and
+      -- `tl.cast(-1, tl.uint8)` is 255.
+      let literal? : Option Int := match e with
+        | `(tritonExpr| $n:num) => some (Int.ofNat n.getNat)
+        | `(tritonExpr| -$n:num) => some (-(Int.ofNat n.getNat))
+        | _ => none
+      let wrapped? : Option Int := match literal?, signedCastWidth? dt, unsignedCastWidth? dt with
+        | some v, some w, _ =>
+            let m := v % (2 ^ w : Int)
+            some (if m ≥ (2 ^ (w - 1) : Int) then m - 2 ^ w else m)
+        | some v, none, some w => some (v % (2 ^ w : Int))
+        | _, _, _ => none
+      if let (some v, some wv) := (literal?, wrapped?) then
+        if v != wv then
+          let n : TSyntax `num := Syntax.mkNumLit (toString wv.natAbs)
+          let lit ← if wv < 0 then `(tritonExpr| -$n:num) else `(tritonExpr| $n:num)
+          return ← expandExpr env (← `(tritonExpr| tl.cast($lit, $dt)))
       let e' ← expandExpr env e
       if let some cast ← machineIntegerCast? dt e' then return cast
       let dst ← expandDType dt
