@@ -1844,8 +1844,19 @@ def expandDotOptions (kwargs : Array (TSyntax `tritonReduceKwarg)) :
     Macro.throwError "tl.dot: specify only one of allow_tf32 and input_precision"
   return (result, resultHint)
 
+/-- Triton 3.7.1 rejects a block shape with an entry that is not a power of
+two (`validate_block_shape` in `_utils.py`, where `0` passes). Only literal
+entries are known here. -/
+def requirePowerOfTwoDims (ctx : String) (dims : Array (TSyntax `tritonExpr)) : MacroM Unit := do
+  for d in dims do
+    if let `(tritonExpr| $n:num) := d then
+      let v := n.getNat
+      if v &&& (v - 1) != 0 then
+        Macro.throwErrorAt d (ctx ++ ": the shape entry " ++ toString v ++ " is not a power of 2: Triton rejects this")
+
 partial def expandShapeDims (ctx : String) (dims : Array (TSyntax `tritonExpr)) :
     MacroM (TSyntax `term × SInfo) := do
+  requirePowerOfTwoDims ctx dims
   let mut dimTerms : Array (TSyntax `term) := #[]
   for d in dims do
     dimTerms := dimTerms.push (← natDimTerm (ctx ++ " dims") d)
@@ -2097,6 +2108,7 @@ partial def parseFlipKwargs (kwargs : TSyntaxArray `tritonReduceKwarg) :
 partial def expandReshapeLike (expandExpr : ExprExpander) (env : Env) (ctx : String)
     (e : TSyntax `tritonExpr) (dims : Array (TSyntax `tritonExpr)) :
     MacroM EOut := do
+  requirePowerOfTwoDims ctx dims
   let e' ← expandExpr env e
   let (outShape, outDims) ← natListTerm ctx dims
   let inDims := match e'.shape with | .dims ds => ds
