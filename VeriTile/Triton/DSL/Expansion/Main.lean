@@ -1891,12 +1891,29 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32))))
   | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr)) => do
       -- Triton emits a maximum followed by a minimum, with the result type
-      -- of that composition, and accepts floating operands only.
+      -- of that composition, and accepts floating results only. Triton 3.7.1
+      -- `semantic.clamp` first makes tensors of the bounds, so an integer `x`
+      -- beside a floating bound is converted to fp32 (`semantic.py#L397`).
       let x' ← expandExpr env x
+      let floatingBound (stx : TSyntax `tritonExpr) : MacroM Bool := do
+        match stx with
+        | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => pure Bool.true
+        | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => pure Bool.false
+        | _ =>
+          let e ← expandExpr env stx
+          pure (match e.dtype with
+            | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => Bool.true
+            | _ => Bool.false)
       match x'.dtype with
-      | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => pure ()
+      | .real | .fp32 | .fp16 | .bf16 | .floatVar _ =>
+          expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))
+      | .nat | .int | .int8 | .int32 =>
+          if (← floatingBound lo) || (← floatingBound hi) then
+            expandExpr env (← `(tritonExpr|
+              tl.minimum(tl.maximum(tl.cast($x, tl.float32), $lo), $hi)))
+          else
+            Macro.throwError "tl.clamp: Triton clamps floating values only; an integer operand needs a floating bound or .to(tl.float32)"
       | _ => Macro.throwError "tl.clamp: an integer operand is not supported; convert it with .to(tl.float32)"
-      expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))
   | `(tritonExpr| tl.abs($e:tritonExpr)) => do
       let e' ← expandExpr env e
       -- Integer absolute value. Integers are mathematical here, so the

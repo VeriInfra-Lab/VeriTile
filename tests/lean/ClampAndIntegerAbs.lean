@@ -3,7 +3,9 @@ import VeriTile.Triton.DSL
 /-! `tl.clamp` and `tl.abs` on integers. Triton 3.7.1 lowers `tl.clamp` to a
 maximum followed by a minimum with the result type of that composition and
 rejects an integer operand with integer bounds; see
-`experiments/floating_point/triton_source_facts/report.txt`. -/
+`experiments/floating_point/triton_source_facts/report.txt`. An integer
+operand beside a floating bound is converted to fp32 first (`tt.clampf` after
+`arith.sitofp` in an offline Triton 3.7.1 compilation). -/
 namespace VeriTile.Tests.ClampAndIntegerAbs
 open VeriTile.Triton
 
@@ -36,13 +38,29 @@ example (X : RegionName) :
           (.castFloat .bf16 .fp32 (.ref .bf16 [] "x")) (.constFloat .fp32 0.0)))
         (.constFloat .fp32 1.0)))) := rfl
 
-/-- error: tl.clamp: an integer operand is not supported; convert it with .to(tl.float32) -/
+/-- error: tl.clamp: Triton clamps floating values only; an integer operand needs a floating bound or .to(tl.float32) -/
 #guard_msgs in
 def clampInt (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.int32
   x = tl.load(X)
   r = tl.clamp(x, 0, 1)
 }
+
+def clampIntFloatBounds (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  x = tl.load(X)
+  r = tl.clamp(x, 0, 1.0)
+}
+
+def clampIntFloatBoundsSpelled (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  x = tl.load(X)
+  r = tl.minimum(tl.maximum(tl.cast(x, tl.float32), 0), 1.0)
+}
+
+/-- An integer operand beside a floating bound is converted to fp32. -/
+example (X : RegionName) :
+    (clampIntFloatBounds X).surfaceBody = (clampIntFloatBoundsSpelled X).surfaceBody := rfl
 
 def absInt (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.int32

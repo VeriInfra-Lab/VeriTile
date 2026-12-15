@@ -409,7 +409,10 @@ Supported stores:
   takes the value's dtype.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
-  composition's result type, as in Triton. An integer operand is rejected; convert it first.
+  composition's result type, as in Triton. An integer `x` beside a floating
+  bound is converted to fp32 first, as Triton 3.7.1 makes tensors of the
+  bounds before typing `x`; with only integer bounds it is rejected, as in
+  Triton.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
 - `tl.sqrt_rn` on fp32 is the correctly rounded root, a different operation
   from `tl.sqrt` (an unspecified function, since Triton's instruction is
