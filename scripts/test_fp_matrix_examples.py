@@ -54,7 +54,7 @@ run_cmd do
         for side in ("Depth", "Width"):
             with self.subTest(side=side):
                 self.lean(f"""
-import bench.examples.HyperConnections{side}.RealCorrect
+import bench.examples.HyperConnections{side}.Correct
 open Lean Elab Command in
 run_cmd do
   let env ← getEnv
