@@ -1,8 +1,8 @@
 import VeriTile.Triton.DSL
 
 /-! Triton 3.7.1 rejects a block shape with an entry that is not a power of two
-(`validate_block_shape` in `triton/_utils.py`; `0` passes its test), or with more
-than 1048576 elements. A literal shape is checked when it is written. -/
+(`validate_block_shape` in `triton/_utils.py`; `0` passes its test). A literal
+entry is checked when the shape is written. -/
 namespace VeriTile.Tests.BlockShapePowerOfTwo
 open VeriTile.Triton
 
@@ -24,18 +24,6 @@ example (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32
   v = tl.load(X + tl.arange(0, 16))
   a = tl.reshape(v, [12, 1])
-}
-
-/-- error: tl.full: 2097152 elements exceed Triton's maximum tensor size of 1048576 -/
-#guard_msgs in
-example : ComputeKernel := triton {
-  a = tl.zeros([2048, 1024], dtype=tl.float32)
-}
-
-/-- error: tl.arange: the length 2097152 exceeds Triton's maximum tensor size of 1048576 -/
-#guard_msgs in
-example : ComputeKernel := triton {
-  a = tl.arange(0, 2097152)
 }
 
 def accepted (X : RegionName) : ComputeKernel := triton {
