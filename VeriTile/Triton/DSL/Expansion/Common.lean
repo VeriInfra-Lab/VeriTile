@@ -771,6 +771,17 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
             else none
         | _ => none
   | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) => unsignedWidthIn env regionWidth a
+  -- Shape operations keep the element type of their operand.
+  | `(tritonExpr| tl.reshape($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.view($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.broadcast_to($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.ravel($a:tritonExpr)) | `(tritonExpr| tl.trans($a:tritonExpr))
+  | `(tritonExpr| tl.permute($a:tritonExpr, [$_:num,*]))
+  | `(tritonExpr| tl.flip($a:tritonExpr, $_:num))
+  | `(tritonExpr| tl.flip($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.expand_dims($a:tritonExpr, $_:num))
+  | `(tritonExpr| tl.expand_dims($a:tritonExpr, $_:tritonReduceKwarg)) =>
+      unsignedWidthIn env regionWidth a
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
@@ -902,9 +913,19 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
-  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
       joinSignedWidth (signedWidthIn env regionWidth a) (signedWidthIn env regionWidth b)
+        (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
+  -- A branch that is a Python integer of 2^31 or more is uint32 or int64 in
+  -- Triton 3.7.1, so `tl.where(c, 3000000000, 0)` stored into int32 keeps the
+  -- low 32 bits.
+  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+      let wide (e : TSyntax `tritonExpr) : Option Nat :=
+        match e with
+        | `(tritonExpr| $n:num) => if n.getNat ≥ 2 ^ 31 then some 64 else none
+        | _ => none
+      joinSignedWidth (signedWidthIn env regionWidth a <|> wide a)
+        (signedWidthIn env regionWidth b <|> wide b)
         (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
   -- A Python integer beside a tensor is an int32 tensor in `tl.maximum` and
   -- `tl.minimum`: `tl.maximum(x, 1)` of an int8 `x` is int32.
@@ -916,6 +937,17 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
       | some x, some y => some (max x y)
       | _, _ => none
   | `(tritonExpr| tl.abs($a:tritonExpr)) => signedWidthIn env regionWidth a
+  -- Shape operations keep the element type of their operand.
+  | `(tritonExpr| tl.reshape($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.view($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.broadcast_to($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.ravel($a:tritonExpr)) | `(tritonExpr| tl.trans($a:tritonExpr))
+  | `(tritonExpr| tl.permute($a:tritonExpr, [$_:num,*]))
+  | `(tritonExpr| tl.flip($a:tritonExpr, $_:num))
+  | `(tritonExpr| tl.flip($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.expand_dims($a:tritonExpr, $_:num))
+  | `(tritonExpr| tl.expand_dims($a:tritonExpr, $_:tritonReduceKwarg)) =>
+      signedWidthIn env regionWidth a
   -- A reduction of a signed integer narrower than int32 is int32. A `dtype`
   -- argument changes the type and is not followed here.
   | `(tritonExpr| tl.sum($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*))
