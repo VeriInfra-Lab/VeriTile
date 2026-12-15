@@ -213,6 +213,12 @@ Supported channels:
   `tl.arange(0, end)` collapses to `tl.arange(end)`.
   Numeric literals and `$(...)` Lean `Nat` meta-expressions are accepted for
   both bounds.
+  As in Triton 3.7.1, literal bounds are rejected when either lies outside
+  `[0, 2^32)`, when `end <= start`, or when the length is not a power of 2.
+  Symbolic bounds cannot be checked at expansion time; theorems that need a
+  nonempty range state it as a premise (for example `0 < S`). Triton itself
+  has no one-argument `tl.arange`; that form is DSL shorthand for
+  `tl.arange(0, n)`.
 - `tl.full([dims...], value)`.
 - `tl.zeros([dims...])`, sugar for `tl.full([dims...], 0)`.
 - `e[:, None]` and `e[None, :]` for rank-1 inputs only.

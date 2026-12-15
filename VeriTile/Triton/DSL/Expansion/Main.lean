@@ -1568,9 +1568,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.arange($e:tritonExpr)) =>
       expandArange e
   | `(tritonExpr| tl.arange($s:tritonExpr, $e:tritonExpr)) => do
-      -- Triton 3.7.1 rejects a range that is empty or whose length is not a
-      -- power of two. With literal bounds the length is known here.
+      -- Triton 3.7.1 rejects a bound outside [0, 2^32) (its `bound >> 32`
+      -- test), a range that is empty, and a length that is not a power of
+      -- two, in that order. With literal bounds all three are known here.
       if let (some first, some last) := (pythonIntegerLiteralValue? s, pythonIntegerLiteralValue? e) then
+        if first < 0 ∨ first ≥ 2 ^ 32 ∨ last < 0 ∨ last ≥ 2 ^ 32 then
+          Macro.throwErrorAt stx "tl.arange: each bound must lie in [0, 2^32): Triton rejects this (arange must fit in int32)"
         if last ≤ first then
           Macro.throwErrorAt stx "tl.arange: the end must be greater than the start: Triton rejects this"
         let length := (last - first).toNat
