@@ -37,11 +37,28 @@ theorem numeric_bf16_other {α : Type} (M : Algebra α) (p : Option ComputeDType
       M.cast p .real .bf16 (M.binary p .real op (M.cast p .bf16 .real a) (M.cast p .bf16 .real b)) := by
   rcases hop with rfl | rfl | rfl <;> rfl
 
-/-- fp16 arithmetic is unchanged: the operation runs in the ambient context. -/
-theorem numeric_fp16 {α : Type} (M : Algebra α) (p : Option ComputeDType) (op : Binary) (a b : α) :
+/-- fp16 addition, subtraction and multiplication take the same form as at bf16:
+`(a.to(tl.float32) op b.to(tl.float32)).to(tl.float16)`. Every backend. -/
+theorem numeric_fp16 {α : Type} (M : Algebra α) (op : Binary) (a b : α)
+    (hop : op = .add ∨ op = .sub ∨ op = .mul) :
+    numeric M none op .fp16 a b =
+      M.cast none .real .fp16 (M.binary (some .fp32) .real op
+        (M.cast (some .fp32) .fp16 .real a) (M.cast (some .fp32) .fp16 .real b)) := by
+  rcases hop with rfl | rfl | rfl <;> rfl
+
+theorem numeric_fp16_tagged {α : Type} (M : Algebra α) (q : ComputeDType) (op : Binary)
+    (a b : α) (hop : op = .add ∨ op = .sub ∨ op = .mul) :
+    numeric M (some q) op .fp16 a b =
+      M.cast (some q) .real .fp16 (M.binary (some q) .real op
+        (M.cast (some q) .fp16 .real a) (M.cast (some q) .fp16 .real b)) := by
+  rcases hop with rfl | rfl | rfl <;> rfl
+
+/-- fp16 division, maximum and power keep the ambient context. -/
+theorem numeric_fp16_other {α : Type} (M : Algebra α) (p : Option ComputeDType) (op : Binary)
+    (a b : α) (hop : op = .div ∨ op = .max ∨ op = .pow) :
     numeric M p op .fp16 a b =
-      M.cast p .real .fp16 (M.binary p .real op (M.cast p .fp16 .real a) (M.cast p .fp16 .real b)) :=
-  rfl
+      M.cast p .real .fp16 (M.binary p .real op (M.cast p .fp16 .real a) (M.cast p .fp16 .real b)) := by
+  rcases hop with rfl | rfl | rfl <;> rfl
 
 /-- `tl.maximum` at bf16 and fp16 is the fp32 maximum between two casts. -/
 theorem maximum_narrow {α : Type} (M : Algebra α) (p : Option ComputeDType) (a b : α) :
@@ -128,10 +145,11 @@ def wideProduct (X Y : RegionName) : ComputeKernel := triton {
   result = (x.to(tl.float32) * y.to(tl.float32)).to(tl.bfloat16)
 }
 
-/-- The common result of a bf16 operation and its explicit widened spelling. -/
-abbrev widened {α : Type} (M : Algebra α) (op : Binary) (a b : α) : α :=
-  M.cast none .real .bf16 (M.binary (some .fp32) .real op
-    (M.cast (some .fp32) .bf16 .real a) (M.cast (some .fp32) .bf16 .real b))
+/-- The common result of an operation on the 16-bit type `d` and its explicit
+widened spelling. -/
+abbrev widened {α : Type} (M : Algebra α) (d : FloatDType) (op : Binary) (a b : α) : α :=
+  M.cast none .real d (M.binary (some .fp32) .real op
+    (M.cast (some .fp32) d .real a) (M.cast (some .fp32) d .real b))
 
 /-- The result register of a two-input program, at every lane. -/
 abbrev Computes {α : Type} [Inhabited α] (M : Algebra α) (K : ComputeKernel) (s : State α)
@@ -151,34 +169,34 @@ macro "run_source" : tactic => `(tactic| (
 
 theorem plainSum_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
     (s : State α) :
-    Computes M (plainSum X Y) s fun i => widened M .add (lhs s X i) (lhs s Y i) := by
+    Computes M (plainSum X Y) s fun i => widened M .bf16 .add (lhs s X i) (lhs s Y i) := by
   simp only [plainSum]; run_source
 
 theorem wideSum_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
     (s : State α) :
-    Computes M (wideSum X Y) s fun i => widened M .add (lhs s X i) (lhs s Y i) := by
+    Computes M (wideSum X Y) s fun i => widened M .bf16 .add (lhs s X i) (lhs s Y i) := by
   simp only [wideSum]; run_source
 
 theorem plainDiff_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
     (s : State α) :
-    Computes M (plainDiff X Y) s fun i => widened M .sub (lhs s X i) (lhs s Y i) := by
+    Computes M (plainDiff X Y) s fun i => widened M .bf16 .sub (lhs s X i) (lhs s Y i) := by
   simp only [plainDiff]; run_source
 
 theorem wideDiff_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
     (s : State α) :
-    Computes M (wideDiff X Y) s fun i => widened M .sub (lhs s X i) (lhs s Y i) := by
+    Computes M (wideDiff X Y) s fun i => widened M .bf16 .sub (lhs s X i) (lhs s Y i) := by
   simp only [wideDiff]; run_source
 
 /-- A product of two bf16 tiles in source: the backend's bf16 multiplication
 is not called, and the fp32 multiplication carries the fp32 precision. -/
 theorem source_product {α : Type} [Inhabited α] (M : Algebra α)
     (X Y : RegionName) (s : State α) :
-    Computes M (source X Y) s fun i => widened M .mul (lhs s X i) (lhs s Y i) := by
+    Computes M (source X Y) s fun i => widened M .bf16 .mul (lhs s X i) (lhs s Y i) := by
   simp only [source]; run_source
 
 theorem wideProduct_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
     (s : State α) :
-    Computes M (wideProduct X Y) s fun i => widened M .mul (lhs s X i) (lhs s Y i) := by
+    Computes M (wideProduct X Y) s fun i => widened M .bf16 .mul (lhs s X i) (lhs s Y i) := by
   simp only [wideProduct]; run_source
 
 /-- Acceptance A: on every backend and every input state, each bf16 operation
@@ -203,6 +221,182 @@ theorem plain_eq_wide {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionN
   exact ⟨⟨a, a', ha, ha', ra.trans ra'.symm⟩, ⟨b, b', hb, hb', rb.trans rb'.symm⟩,
     ⟨c, c', hc, hc', rc.trans rc'.symm⟩⟩
 
+/-! ## fp16 source programs
+
+The same three operations at fp16. No backend here models fp16 numerics; the
+theorems fix the operations and casts the source reaches, for every backend. -/
+
+/-- The fp16 result register of a two-input program, at every lane. -/
+abbrev HalfComputes {α : Type} [Inhabited α] (M : Algebra α) (K : ComputeKernel) (s : State α)
+    (f : TileIndex [2] → α) : Prop :=
+  ∃ t, FP.Structural.exec M K s = some t ∧ t.regs .fp16 [2] "result" = some f
+
+abbrev halfLane {α : Type} [Inhabited α] (s : State α) (X : RegionName) (i : TileIndex [2]) : α :=
+  (s.mem X i.1.val).read .fp16
+
+macro "run_half_source" : tactic => `(tactic| (
+  simp [HalfComputes, FP.Structural.exec, ComputeKernel.surfaceBody, run, step, evalExpr,
+    evalComputeOp, evalOp_unfold, State.setReg, ofFloat, toFloat,
+    Region.cast, ComputeDType.eraseDType, bop, numeric, narrowFP32Binary, resolvePrecision,
+    widenNarrow, Option.bind, Broadcast.leftIndex, Broadcast.rightIndex]
+  try rfl))
+
+def halfPlainSum (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float16
+  tl.region Y = tl.float16
+  i = tl.arange(0, 2)
+  x = tl.load(X + i)
+  y = tl.load(Y + i)
+  result = x + y
+}
+
+def halfWideSum (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float16
+  tl.region Y = tl.float16
+  i = tl.arange(0, 2)
+  x = tl.load(X + i)
+  y = tl.load(Y + i)
+  result = (x.to(tl.float32) + y.to(tl.float32)).to(tl.float16)
+}
+
+theorem halfPlainSum_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
+    (s : State α) :
+    HalfComputes M (halfPlainSum X Y) s fun i =>
+      widened M .fp16 .add (halfLane s X i) (halfLane s Y i) := by
+  simp only [halfPlainSum]; run_half_source
+
+theorem halfWideSum_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
+    (s : State α) :
+    HalfComputes M (halfWideSum X Y) s fun i =>
+      widened M .fp16 .add (halfLane s X i) (halfLane s Y i) := by
+  simp only [halfWideSum]; run_half_source
+
+def halfPlainDiff (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float16
+  tl.region Y = tl.float16
+  i = tl.arange(0, 2)
+  x = tl.load(X + i)
+  y = tl.load(Y + i)
+  result = x - y
+}
+
+def halfWideDiff (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float16
+  tl.region Y = tl.float16
+  i = tl.arange(0, 2)
+  x = tl.load(X + i)
+  y = tl.load(Y + i)
+  result = (x.to(tl.float32) - y.to(tl.float32)).to(tl.float16)
+}
+
+theorem halfPlainDiff_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
+    (s : State α) :
+    HalfComputes M (halfPlainDiff X Y) s fun i =>
+      widened M .fp16 .sub (halfLane s X i) (halfLane s Y i) := by
+  simp only [halfPlainDiff]; run_half_source
+
+theorem halfWideDiff_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
+    (s : State α) :
+    HalfComputes M (halfWideDiff X Y) s fun i =>
+      widened M .fp16 .sub (halfLane s X i) (halfLane s Y i) := by
+  simp only [halfWideDiff]; run_half_source
+
+def halfPlainProduct (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float16
+  tl.region Y = tl.float16
+  i = tl.arange(0, 2)
+  x = tl.load(X + i)
+  y = tl.load(Y + i)
+  result = x * y
+}
+
+def halfWideProduct (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float16
+  tl.region Y = tl.float16
+  i = tl.arange(0, 2)
+  x = tl.load(X + i)
+  y = tl.load(Y + i)
+  result = (x.to(tl.float32) * y.to(tl.float32)).to(tl.float16)
+}
+
+theorem halfPlainProduct_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
+    (s : State α) :
+    HalfComputes M (halfPlainProduct X Y) s fun i =>
+      widened M .fp16 .mul (halfLane s X i) (halfLane s Y i) := by
+  simp only [halfPlainProduct]; run_half_source
+
+theorem halfWideProduct_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
+    (s : State α) :
+    HalfComputes M (halfWideProduct X Y) s fun i =>
+      widened M .fp16 .mul (halfLane s X i) (halfLane s Y i) := by
+  simp only [halfWideProduct]; run_half_source
+
+/-- On every backend and every input state, each fp16 operation in source gives
+the same result as its explicit widened spelling. -/
+theorem half_plain_eq_wide {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
+    (s : State α) :
+    (∃ t t', FP.Structural.exec M (halfPlainSum X Y) s = some t ∧
+      FP.Structural.exec M (halfWideSum X Y) s = some t' ∧
+      t.regs .fp16 [2] "result" = t'.regs .fp16 [2] "result") ∧
+    (∃ t t', FP.Structural.exec M (halfPlainDiff X Y) s = some t ∧
+      FP.Structural.exec M (halfWideDiff X Y) s = some t' ∧
+      t.regs .fp16 [2] "result" = t'.regs .fp16 [2] "result") ∧
+    (∃ t t', FP.Structural.exec M (halfPlainProduct X Y) s = some t ∧
+      FP.Structural.exec M (halfWideProduct X Y) s = some t' ∧
+      t.regs .fp16 [2] "result" = t'.regs .fp16 [2] "result") := by
+  obtain ⟨a, ha, ra⟩ := halfPlainSum_computes M X Y s
+  obtain ⟨a', ha', ra'⟩ := halfWideSum_computes M X Y s
+  obtain ⟨b, hb, rb⟩ := halfPlainDiff_computes M X Y s
+  obtain ⟨b', hb', rb'⟩ := halfWideDiff_computes M X Y s
+  obtain ⟨c, hc, rc⟩ := halfPlainProduct_computes M X Y s
+  obtain ⟨c', hc', rc'⟩ := halfWideProduct_computes M X Y s
+  exact ⟨⟨a, a', ha, ha', ra.trans ra'.symm⟩, ⟨b, b', hb, hb', rb.trans rb'.symm⟩,
+    ⟨c, c', hc, hc', rc.trans rc'.symm⟩⟩
+
+def halfPlainChain (X Y Z : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float16
+  tl.region Y = tl.float16
+  tl.region Z = tl.float16
+  i = tl.arange(0, 2)
+  x = tl.load(X + i)
+  y = tl.load(Y + i)
+  z = tl.load(Z + i)
+  t = x + y
+  result = t - z
+}
+
+def halfWideChain (X Y Z : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float16
+  tl.region Y = tl.float16
+  tl.region Z = tl.float16
+  i = tl.arange(0, 2)
+  x = tl.load(X + i)
+  y = tl.load(Y + i)
+  z = tl.load(Z + i)
+  t = x.to(tl.float32) + y.to(tl.float32)
+  result = (t - z.to(tl.float32)).to(tl.float16)
+}
+
+/-- The fp16 chain narrows `x + y` to fp16 and widens it again for the
+subtraction: two fp16 roundings, not one. -/
+theorem halfPlainChain_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y Z : RegionName)
+    (s : State α) :
+    HalfComputes M (halfPlainChain X Y Z) s fun i =>
+      widened M .fp16 .sub (widened M .fp16 .add (halfLane s X i) (halfLane s Y i))
+        (halfLane s Z i) := by
+  simp only [halfPlainChain]; run_half_source
+
+/-- The explicit fp32 chain narrows once, at the end. -/
+theorem halfWideChain_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y Z : RegionName)
+    (s : State α) :
+    HalfComputes M (halfWideChain X Y Z) s fun i =>
+      M.cast none .real .fp16 (M.binary (some .fp32) .real .sub
+        (M.binary (some .fp32) .real .add
+          (M.cast (some .fp32) .fp16 .real (halfLane s X i))
+          (M.cast (some .fp32) .fp16 .real (halfLane s Y i)))
+        (M.cast (some .fp32) .fp16 .real (halfLane s Z i))) := by
+  simp only [halfWideChain]; run_half_source
+
 /-! ## The strict mixed backend -/
 
 section Mixed
@@ -220,7 +414,7 @@ abbrev narrowed (f : Word → Word → Word) (x y : Half) : Word :=
   widenBits (FP.cast .bf16 .ieeeValue (f (FP.cast .fp32 .ieeeValue x) (FP.cast .fp32 .ieeeValue y)))
 
 private theorem mixed_widened (rest : Algebra Word) (op : Binary) (x y : Half) :
-    widened (mixedFP32 rest) op (widenBits x) (widenBits y) =
+    widened (mixedFP32 rest) .bf16 op (widenBits x) (widenBits y) =
       widenBits (FP.cast .bf16 .ieeeValue ((mixedFP32 rest).binary (some .fp32) .real op
         (FP.cast .fp32 .ieeeValue x) (FP.cast .fp32 .ieeeValue y))) := by
   simp only [widened, mixedFP32_cast_widen_real, mixedFP32_cast_narrow_real]
@@ -345,7 +539,7 @@ def wideChain (X Y Z : RegionName) : ComputeKernel := triton {
 theorem plainChain_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y Z : RegionName)
     (s : State α) :
     Computes M (plainChain X Y Z) s fun i =>
-      widened M .sub (widened M .add (lhs s X i) (lhs s Y i)) (lhs s Z i) := by
+      widened M .bf16 .sub (widened M .bf16 .add (lhs s X i) (lhs s Y i)) (lhs s Z i) := by
   simp only [plainChain]; run_source
 
 theorem wideChain_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y Z : RegionName)
@@ -393,6 +587,11 @@ end Mixed
 #axiomsClean numeric_bf16_tagged
 #axiomsClean numeric_bf16_other
 #axiomsClean numeric_fp16
+#axiomsClean numeric_fp16_tagged
+#axiomsClean numeric_fp16_other
+#axiomsClean half_plain_eq_wide
+#axiomsClean halfPlainChain_computes
+#axiomsClean halfWideChain_computes
 #axiomsClean maximum_narrow
 #axiomsClean minimum_bf16
 #axiomsClean compare_narrow

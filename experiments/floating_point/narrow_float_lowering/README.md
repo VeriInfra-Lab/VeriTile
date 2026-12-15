@@ -3,7 +3,7 @@
 `FP.Structural` defines an operation on two bf16 or fp16 values as: widen both
 operands to fp32, apply the fp32 operation, narrow the result
 (`narrowBinary`, `narrowFP32Binary`, `narrowCompare`, `floatMaximum`,
-`floatMinimum`). bf16 addition, subtraction and multiplication
+`floatMinimum`). bf16 and fp16 addition, subtraction and multiplication
 (`narrowFP32Binary`) carry the explicit fp32 precision on the widening casts
 and the operation, as the widened spelling below does. This directory records
 the evidence for those definitions.
