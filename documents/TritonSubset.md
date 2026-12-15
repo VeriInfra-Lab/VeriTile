@@ -627,7 +627,9 @@ Supported stores:
   on a bf16 region an fp32 operand is rounded to bf16. The DSL used to take
   the type of the atomic from the operand, which added an integer into
   float memory and a real number into integer memory. The same holds for
-  `tl.atomic_xchg` and both operands of `tl.atomic_cas`. Element types
+  `tl.atomic_xchg`. `tl.atomic_cas` converts neither operand: its comparand
+  and new value must already have the pointer's element type and shape, or
+  Triton rejects the kernel, and so does the DSL. Element types
   Triton rejects are rejected: 8-bit and 16-bit integers and Bool for every
   atomic, and bf16, fp16 and the 8-bit floats for every atomic but
   `tl.atomic_add`.

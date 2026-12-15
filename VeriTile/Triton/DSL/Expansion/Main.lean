@@ -3526,6 +3526,24 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let narrow := [DInfo.bf16, .fp16, .f8e4, .f8e5].contains elem
     if narrow && op != "tl.atomic_add" then
       Macro.throwError (op ++ ": a bf16, fp16 or 8-bit floating element type: Triton rejects this (only tl.atomic_add accepts bf16 and fp16)")
+    if op == "tl.atomic_cas" then
+      -- Triton 3.7.1 converts neither operand of tl.atomic_cas: the comparand
+      -- and the new value must already have the pointer's element type and
+      -- shape, or the compiler rejects the kernel.
+      let p' ← expandExpr env p
+      let v' ← expandExpr env v
+      unless v'.shape.eq p'.shape do
+        Macro.throwError (op ++ ": an operand whose shape differs from the pointer's: Triton neither broadcasts nor converts the operands of tl.atomic_cas")
+      let signed? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
+      let unsigned? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
+      let same : Bool := match elem with
+        | .int32 => v'.dtype == .int32 || (v'.dtype == .int && signed? == some 32)
+        | .int => v'.dtype == .int && (signed? == some 64 || signed?.isNone) && unsigned?.isNone
+        | .nat => v'.dtype == .nat && unsigned? == width?
+        | other => v'.dtype == other
+      unless same do
+        Macro.throwError (op ++ ": an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas")
+      return v
     if width?.isSome then return ← unsignedStoredValue p v
     let v' ← expandExpr env v
     let integer := [DInfo.int, .int8, .int32, .nat, .bool].contains v'.dtype
