@@ -1142,10 +1142,19 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
-  -- Triton 3.7.1 widens a bf16, fp16 or 8-bit floating operand to fp32 and
-  -- accumulates in fp32.
-  if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
+  -- Triton 3.7.1 `tl.cumsum` and `tl.cumprod` widen a bf16 operand to fp32
+  -- and accumulate in fp32. They keep an fp16 operand and accumulate in
+  -- fp16 (`arith.addf`/`arith.mulf` on f16), and `tl.associative_scan`
+  -- widens neither. 8-bit floating scans do not compile. Only the scan at
+  -- fp32 or wider is modeled, so a narrow scan Triton keeps narrow is
+  -- rejected rather than computed in fp32.
+  if e'.dtype == .bf16 && (ctx == "tl.cumsum" || ctx == "tl.cumprod") then
     return ← expandScan expandExpr env ctx op (← `(tritonExpr| ($e:tritonExpr).to(tl.float32))) kwargs
+  if e'.dtype == .f8e4 || e'.dtype == .f8e5 then
+    Macro.throwError (ctx ++ ": Triton 3.7.1 does not compile a scan of an 8-bit floating operand")
+  if e'.dtype == .bf16 || e'.dtype == .fp16 then
+    Macro.throwError (ctx ++ ": Triton 3.7.1 accumulates this operand in its own " ++
+      "narrow type, which is not modeled; convert it with .to(tl.float32) to scan in fp32")
   let eTerm ← widenedMathTerm ctx e'
   let dims := match e'.shape with | .dims ds => ds
   if dims.isEmpty then

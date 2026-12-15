@@ -631,8 +631,13 @@ Supported stores:
   inside the argument is rounded. Both used to be exact. `tl.cumsum` and
   `tl.cumprod` accumulate in fp32; the order in which Triton combines the
   elements is a compilation result and is not fixed here. On bf16 or fp16,
-  `tl.sort` keeps the type, and `tl.cumsum` and `tl.cumprod` widen to fp32
-  first, as Triton 3.7.1 does.
+  `tl.sort` keeps the type. On bf16, `tl.cumsum` and `tl.cumprod` widen to
+  fp32 first, as Triton 3.7.1 does. Triton 3.7.1 keeps an fp16 operand of
+  `tl.cumsum` or `tl.cumprod`, and any bf16 or fp16 operand of
+  `tl.associative_scan`, and accumulates in that narrow type; such a scan is
+  rejected, and `.to(tl.float32)` written on the operand gives the fp32 scan.
+  A scan of an 8-bit floating operand does not compile in Triton 3.7.1 and
+  is rejected.
 - **An extremum of a signed integer and an integer literal is an integer.**
   `tl.minimum(i, 3)`, `tl.maximum(0, i)` and the builtin `min(i, 3)` on a
   signed integer tensor give a signed integer, as Triton 3.7.1's
