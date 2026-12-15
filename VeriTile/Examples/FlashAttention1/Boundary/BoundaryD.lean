@@ -1126,7 +1126,8 @@ theorem fa1_forward_correct_strided_boundaryD_raw
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       idx.2.1.val < D →
@@ -1147,7 +1148,7 @@ theorem fa1_forward_correct_strided_boundaryD_raw
               FA1MathBoundary.lPartial Bk
                 (padHeadD (Bd := Bd) Q) numKVBlocks
                 (padHeadD (Bd := Bd) K) scale numKVBlocks idx.1) := by
-  exact fa1_forward_correct_strided_boundaryD_raw_of_step
+  exact fa1_forward_correct_strided_boundaryD_raw_of_step (hShapes := hShapes)
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj
@@ -1187,7 +1188,8 @@ theorem fa1_forward_correct_strided_boundaryD
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       ∀ hDIdx : idx.2.1.val < D,
@@ -1202,7 +1204,7 @@ theorem fa1_forward_correct_strided_boundaryD
               + idx.1.val * sOM + idx.2.1.val * sOD) idx
       = some (attentionReal Q K V scale
             (idx.1, ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
-  exact fa1_forward_correct_strided_boundaryD_of_step hBk hSk hSkLe hDLe
+  exact fa1_forward_correct_strided_boundaryD_of_step (hShapes := hShapes) hBk hSk hSkLe hDLe
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj
@@ -2332,7 +2334,8 @@ theorem fa1_forward_correct_strided_causal_boundaryD_raw
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       idx.2.1.val < D →
@@ -2353,7 +2356,7 @@ theorem fa1_forward_correct_strided_causal_boundaryD_raw
               FA1MathCausalBoundary.lPartial Bk (s.pids 0 * M)
                 (padHeadD (Bd := Bd) Q) numKVBlocks
                 (padHeadD (Bd := Bd) K) scale numKVBlocks idx.1) := by
-  exact fa1_forward_correct_strided_causal_boundaryD_raw_of_step
+  exact fa1_forward_correct_strided_causal_boundaryD_raw_of_step (hShapes := hShapes)
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj
@@ -2394,7 +2397,8 @@ theorem fa1_forward_correct_strided_causal_boundaryD
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       ∀ hDIdx : idx.2.1.val < D,
@@ -2409,7 +2413,7 @@ theorem fa1_forward_correct_strided_causal_boundaryD
               + idx.1.val * sOM + idx.2.1.val * sOD) idx
       = some (attentionRealCausalBlock (s.pids 0 * M) Q K V scale
             (idx.1, ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
-  exact fa1_forward_correct_strided_causal_boundaryD_of_step hBk hSk hSkLe hDLe
+  exact fa1_forward_correct_strided_causal_boundaryD_of_step (hShapes := hShapes) hBk hSk hSkLe hDLe
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj

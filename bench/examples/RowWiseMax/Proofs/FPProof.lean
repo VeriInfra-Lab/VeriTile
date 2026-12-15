@@ -48,7 +48,7 @@ theorem legal_inputs (n B : Nat) (hB : 0<B) :
     · intro k;exact k.elim0
   · intro k j act;change Fin 1 at k;fin_cases k;rfl
 
-theorem equivalence_proof (n B : Nat) (R : Rules) : original n B ≡[R] candidate n B := by
+theorem equivalence_proof (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original n B ≡[R] candidate n B := by
   apply RoundedKernelPair.of_strict R.assumptions (original n B) (candidate n B) rfl rfl rfl
   intro M allowed vals dom bounds hb initial cells
   let s : State Ext := {initial with pids:=fun _=>0}
@@ -62,8 +62,8 @@ theorem equivalence_proof (n B : Nat) (R : Rules) : original n B ≡[R] candidat
     have h:=hb.2.2.1 (0:Fin 1) (0,()) trivial
     exact h
   let xs : Fin B→Ext := fun i=>(s.mem "x" (s.pids 0*n+i.val)).read .real
-  obtain ⟨a,ra,va,fa⟩:=RowWiseMaxFPEquiv.original_run M n B hB s xs (fun _=>rfl)
-  obtain ⟨b,rb,vb,fb⟩:=RowWiseMaxFPEquiv.inlined_run M n B hB s xs (fun _=>rfl)
+  obtain ⟨a,ra,va,fa⟩:=RowWiseMaxFPEquiv.original_run (hBlock := hBlock) (hBlock' := hBlock') M n B hB s xs (fun _=>rfl)
+  obtain ⟨b,rb,vb,fb⟩:=RowWiseMaxFPEquiv.inlined_run (hBlock := hBlock) (hBlock' := hBlock') M n B hB s xs (fun _=>rfl)
   have hs:=both_safe M n B hB s bounds pid hx hy
   refine ⟨?_,?_,a,b,?_,?_,?_,?_,?_⟩
   · change ScheduleSafe bounds [{kernel:=row_wise_maxKernel "x" "y" n B,backend:=M,pids:=fun _=>0}] initial

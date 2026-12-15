@@ -1935,7 +1935,7 @@ theorem ImplementsR.intro (io : MetaMasked2DKernelIO₁ₓ₂) {R : RoundingMode
   obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ m1 xs hu hm1 hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ m1 hm1 hb1 hbr hbw1 hbw2
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩

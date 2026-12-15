@@ -3467,10 +3467,11 @@ equation to a single flat address space. -/
 theorem FlatAlloc.execR_flattenR (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel) (k : Kernel)
     (s : BlockState) (hms : k.TraceSafeR R A.extent s) (hok : k.FlattenOkR)
-    (hu : s.undef = (fun _ _ => 0)) :
+    (hu : s.undef = (fun _ _ => 0)) (hv : k.ShapesValid) :
     execR R (A.flattenKernel k) (A.flattenState s)
       = (execR R k s).map A.flattenState := by
-  simp only [execR, FlatAlloc.flattenKernel]
+  have hv' : (A.flattenKernel k).ShapesValid := A.shapesValid_flattenStmts k.body hv
+  rw [execR_of_shapesValid R hv', execR_of_shapesValid R hv]
   exact A.stepStmtsR_flatten hd hcov R k.body s hms hok hu
 
 /-- **The flat-memory bridge under `R`** on the exact fragment `FlattenOk`
@@ -3481,10 +3482,10 @@ transports along this equation to a single flat address space. -/
 theorem FlatAlloc.execR_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel) (k : Kernel)
     (s : BlockState) (hms : k.TraceSafeR R A.extent s) (hok : k.FlattenOk)
-    (hu : s.undef = (fun _ _ => 0)) :
+    (hu : s.undef = (fun _ _ => 0)) (hv : k.ShapesValid) :
     execR R (A.flattenKernel k) (A.flattenState s)
       = (execR R k s).map A.flattenState :=
-  A.execR_flattenR hd hcov R k s hms hok.toR hu
+  A.execR_flattenR hd hcov R k s hms hok.toR hu hv
 
 /-- The flat image's memory is determined by the source memory: states that
 agree cell-for-cell flatten to states that agree cell-for-cell. -/
@@ -3511,7 +3512,7 @@ theorem FlatAlloc.refineR_mem_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (lhs rhs : Kernel) (s : BlockState)
     (hmsL : lhs.TraceSafeR R A.extent s) (hokL : lhs.FlattenOk)
     (hmsR : rhs.TraceSafeR R A.extent s) (hokR : rhs.FlattenOk)
-    (hu : s.undef = (fun _ _ => 0))
+    (hu : s.undef = (fun _ _ => 0)) (hvL : lhs.ShapesValid) (hvR : rhs.ShapesValid)
     (h : ∀ lhs' rhs', execR R lhs s = some lhs' →
       execR R rhs s = some rhs' → ∀ r o, lhs'.mem r o = rhs'.mem r o) :
     ∀ lhs' rhs',
@@ -3519,8 +3520,8 @@ theorem FlatAlloc.refineR_mem_flatten (A : FlatAlloc) (hd : A.Disjoint)
       execR R (A.flattenKernel rhs) (A.flattenState s) = some rhs' →
       ∀ r o, lhs'.mem r o = rhs'.mem r o := by
   intro lhs' rhs' hL hR
-  rw [A.execR_flatten hd hcov R lhs s hmsL hokL hu] at hL
-  rw [A.execR_flatten hd hcov R rhs s hmsR hokR hu] at hR
+  rw [A.execR_flatten hd hcov R lhs s hmsL hokL hu hvL] at hL
+  rw [A.execR_flatten hd hcov R rhs s hmsR hokR hu hvR] at hR
   cases hLs : execR R lhs s with
   | none => rw [hLs] at hL; exact absurd hL (by simp)
   | some sL =>

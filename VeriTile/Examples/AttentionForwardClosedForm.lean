@@ -1176,6 +1176,11 @@ theorem attention_forward_triton_exec_reduction
     (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     (stride_qz stride_qh Z H BLOCK_M BLOCK_N numKVBlocks
       HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE : Nat)
+    (hShapes : Kernel.ShapesValid (attention_forward_triton_surface Q K V Q_scale K_scale Out
+        stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
+        stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
+        Z H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
+        HEAD_ACTIVE STAGE).toAlgKernel)
     (hBN : 0 < BLOCK_N)
     (P : Nat → BlockState → Prop)
     (loopBody : List Stmt) (accAssign storeStmt : Stmt)
@@ -1217,7 +1222,8 @@ theorem attention_forward_triton_exec_reduction
   subst hfinalEq
   obtain ⟨sfin, hTail, hpostFin⟩ := hpost sLoop hPLoop
   refine ⟨sfin, ?_, hpostFin⟩
-  rw [exec, hbody, stepStmts.append_some hpre_eq, stepStmts.cons_some hLoopStmt, hTail]
+  rw [exec_of_shapesValid hShapes, hbody, stepStmts.append_some hpre_eq,
+    stepStmts.cons_some hLoopStmt, hTail]
 
 /-- **Step-lemma math heart**: the masked dot of the loaded `q`/`k` tiles equals
 `rawScore` over the row-masked query / key tiles, evaluated at the global key
@@ -2177,6 +2183,11 @@ theorem attention_forward_triton_closed_form_correct
     (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     (stride_qz stride_qh Z H BLOCK_M BLOCK_N numKVBlocks
       HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE : Nat)
+    (hShapes : Kernel.ShapesValid (attention_forward_triton_surface Q K V Q_scale K_scale Out
+        stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
+        stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
+        Z H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
+        HEAD_ACTIVE STAGE).toAlgKernel)
     (hH : 0 < H) (hBN : 0 < BLOCK_N) (hActiveLe : HEAD_ACTIVE ≤ BLOCK_DMODEL)
     (hHD : HEAD_ACTIVE ≤ HEAD_DIM) (hundef : ∀ rg o, s.undef rg o = 0)
     (idx : TileIndex [BLOCK_M, BLOCK_DMODEL])
@@ -2203,7 +2214,7 @@ theorem attention_forward_triton_closed_form_correct
     rcases numKVBlocks with _ | n
     · exact absurd hActive.1 (by simp)
     · omega
-  obtain ⟨sfin, hexec, hpost⟩ := attention_forward_triton_exec_reduction Q K V Q_scale K_scale Out s
+  obtain ⟨sfin, hexec, hpost⟩ := attention_forward_triton_exec_reduction (hShapes := hShapes) Q K V Q_scale K_scale Out s
     stride_qz stride_qh Z H BLOCK_M BLOCK_N numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE hBN
     (attnInvariant Q K V Q_scale K_scale Out s stride_qz stride_qh H BLOCK_M BLOCK_N numKVBlocks
       HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE)

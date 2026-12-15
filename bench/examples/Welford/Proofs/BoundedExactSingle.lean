@@ -51,8 +51,8 @@ private theorem two_pass_profile (x m v : RegionName) (n stride : Nat) (s : Stat
 private theorem online_profile (m v : RegionName) (n stride : Nat) (s : State Ext) :
     exec back (onlineWelfordKernel "x" m v n stride) s =
       exec (sourceEngine back) (onlineWelfordKernel "x" m v n stride) s := by
-  change run back (onlineWelfordKernel "x" m v n stride).surfaceBody s =
-    run (sourceEngine back) (onlineWelfordKernel "x" m v n stride).surfaceBody s
+  unfold FP.Structural.exec
+  congr 1
   rw [kernel_body]
   have mid (t : State Ext) :
       run back [.forLoop "i" n (body "x" stride)] t =
@@ -69,13 +69,13 @@ to completion and agree on every memory cell when the count does not wrap
 and the loaded inputs are finite. -/
 theorem bounded_outputs {n : Nat} (meanReg varReg : RegionName)
     (stride : Nat) (x : Fin n → ℝ) (s : State Ext)
-    (hn : 0 < n) (hWord : n < 2^64) (distinct : meanReg ≠ varReg)
+    (hBlock : n.isPowerOfTwo) (hBlock' : n ≤ 1048576) (hn : 0 < n) (hWord : n < 2^64) (distinct : meanReg ≠ varReg)
     (hx : ∀ i : Fin n, back.fp32Load
       ((s.mem "x" (s.pids 0 * stride + i.val)).read .real) = .fin (x i)) :
     ∃ a b, exec back (twopassWelfordKernel "x" meanReg varReg n stride) s = some a ∧
       exec back (onlineWelfordKernel "x" meanReg varReg n stride) s = some b ∧
       a.mem = b.mem := by
-  obtain ⟨a, ha, ham, hav, haf⟩ := twopass_run back "x" meanReg varReg stride
+  obtain ⟨a, ha, ham, hav, haf⟩ := twopass_run (hBlock := hBlock) (hBlock' := hBlock') back "x" meanReg varReg stride
     (fun i => Ext.fin (x i)) s hWord distinct hx
   obtain ⟨b, hb, hbm, hbv, hbf⟩ := online_run back "x" meanReg varReg stride
     (fun i => Ext.fin (x i)) s hWord distinct hx

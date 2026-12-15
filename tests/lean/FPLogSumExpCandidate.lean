@@ -74,7 +74,7 @@ theorem negative_center_in_place :
         (StableLogSumExp.Kernels.guarded_log_sum_expKernel "x" "x" 4) initial = some t ∧
       t.mem "x" 1 = .mk .bf16 (413 / 4) ∧
       ∀ (r : RegionName) o, (r ≠ "x" ∨ o ≠ 1) → t.mem r o = initial.mem r o := by
-  obtain ⟨t, ht, hv, hf⟩ := candidate_run model FP.Equational.seededSchedules lt le
+  obtain ⟨t, ht, hv, hf⟩ := candidate_run (hBlock := ⟨2, rfl⟩) (hBlock' := by decide) model FP.Equational.seededSchedules lt le
     (by simp [model]) (by simp [model]) "x" "x" 4 (by decide)
     (fun _ => 0) initial (fun _ => rfl)
   refine ⟨t, ht, ?_, hf⟩

@@ -20,10 +20,10 @@ set_option maxHeartbeats 1200000
 
 open scoped VeriTile.Spec
 
-specification silu_equiv (B : Nat) : fusedIO B ≡[R] unfusedIO B := by
+specification silu_equiv (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) : fusedIO B ≡[R] unfusedIO B := by
   apply Spec.FloatingPoint.ofStructural (lhs := fusedIO B) (rhs := unfusedIO B)
     (structural := IO₃Equiv) rfl rfl
-  exact Execution.equivalent B
+  exact Execution.equivalent (hBlock := hBlock) (hBlock' := hBlock') B
 
 #print_fp_assumptions silu_equiv
 

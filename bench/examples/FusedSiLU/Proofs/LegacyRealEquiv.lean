@@ -82,11 +82,24 @@ data-flow order (`keepReg` is the generic frame region), the block size, the
 state, the three per-lane input vectors, and the rounding model `R`. -/
 variable (xReg gateReg zReg siluReg residualReg outReg keepReg : RegionName)
 variable (blockSize : Nat) (s : BlockState)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact blockSize.isPowerOfTwo] [blockMax : Fact (blockSize ≤ 1048576)]
 variable (xs gates residuals : Fin blockSize → ℝ)
 variable (R : RoundingModel)
 
+private theorem block_pow : blockSize.isPowerOfTwo := blockPow.out
+private theorem block_max : blockSize ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow block_max
+
 /-! ## Supporting lemmas (private plumbing) -/
+/- After `obtain ⟨n, rfl⟩`, `simp` states the launch condition on `n`. -/
+private theorem succ_block_pow {n : Nat} [h : Fact (n + 1).isPowerOfTwo] : (n + 1).isPowerOfTwo := h.out
+private theorem succ_block_lt {n : Nat} [h : Fact (n + 1 ≤ 1048576)] : n < 1048576 := h.out
+attribute [local simp] succ_block_pow succ_block_lt
+
 section FusedSiLUEquiv.lemmas
+
 
 /-- Two `writeMemAsR` scatters over the same offsets agree cell-by-cell when
 their per-lane values agree — the rounding-store analogue of
@@ -642,8 +655,10 @@ the region-model equivalence — termination is unconditional, the
 (equal ℝ outputs, rounded identically at the boundary store), the frames are
 the unmasked scatter frame lemmas — with the flat-memory bridge side
 conditions (`FlattenOk` + `TraceSafeR` per kernel). -/
-specification silu_equiv (R : RoundingModel) (B : Nat) :
+specification silu_equiv (R : RoundingModel) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
     siluFusedIO B ≡[R] siluUnfusedIO B := by
+  haveI : Fact B.isPowerOfTwo := ⟨hBlock⟩
+  haveI : Fact (B ≤ 1048576) := ⟨hBlock'⟩
   refine KernelIO₃.Equiv.intro _ _ ?_ ?_ ?_ ?_ ?_
   · -- FlattenOk, fused
     exact fusedSiLU_flattenOk ⟨"x"⟩ ⟨"gate"⟩ ⟨"residual"⟩ ⟨"out"⟩ B
@@ -651,7 +666,7 @@ specification silu_equiv (R : RoundingModel) (B : Nat) :
     exact unfusedSiLU_flattenOk ⟨"x"⟩ ⟨"gate"⟩ ⟨"z"⟩ ⟨"silu"⟩ ⟨"residual"⟩ ⟨"out"⟩ B
   · -- TraceSafeR, fused (its accesses need no scratch bounds)
     intro bounds t h1 h2 h3 h4 _
-    simp only [siluFusedIO, siluUnfusedIO] at h1 h2 h3 h4 ⊢
+    simp only [siluFusedIO, siluUnfusedIO, hBlock, hBlock'] at h1 h2 h3 h4 ⊢
     exact fusedSiLU_traceSafeR ⟨"x"⟩ ⟨"gate"⟩ ⟨"residual"⟩ ⟨"out"⟩ B t R bounds
       h1 h2 h3 h4
   · -- TraceSafeR, unfused (z/silu bounds from the scratch-window hypothesis)
@@ -661,7 +676,7 @@ specification silu_equiv (R : RoundingModel) (B : Nat) :
       ⟨"out"⟩ B t R bounds h1 h2 h3 h4
       (hsc ⟨⟨"z"⟩, fun pid => pid * B, B⟩ (by simp))
       (hsc ⟨⟨"silu"⟩, fun pid => pid * B, B⟩ (by simp))
-  · -- the region-model equivalence, from ANY state s₀ (no input hypotheses)
+  · -- the region-model equivalence (hBlock := hBlock) (hBlock' := hBlock'), from ANY state s₀ (no input hypotheses)
     intro s₀
     simp only [siluFusedIO, siluUnfusedIO]
     -- termination of both sides
@@ -761,7 +776,7 @@ trusted statement) the file stops compiling. See
 #axiomsClean silu_equiv
 
 -- (2) The headline's statement surface is the two IO signatures plus the
--- audit-once kernel-equivalence combinator — NO spec (there are none), no
+-- audit-once kernel-equivalence (hBlock := hBlock) (hBlock' := hBlock') combinator — NO spec (there are none), no
 -- other project constant. If a spec-like definition ever creeps into the
 -- statement, this fails.
 #stmtSurfaceSubset silu_equiv ⊆

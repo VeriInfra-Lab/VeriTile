@@ -272,7 +272,7 @@ theorem ImplementsR.intro (io : StreamMetaMasked3DKernelIO₃)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ m xs ys zs hpre hu hm hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ m xs ys zs hpre hm hx hy hz hbm hbr1 hbr2 hbr3 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by
     rw [hregs]
     exact List.mem_append_right _ (by simp)
@@ -592,7 +592,7 @@ theorem ImplementsR.intro (io : StreamMetaGatherMasked3DKernelIO₂)
     hrun s₀ m G xs ys hpre hu hm hg hgo hx hy
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ m G xs ys hpre hm hg hgo hx hy hbm hbrG hbr1 hbr2 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by
     rw [hregs]
     exact List.mem_append_right _ (by simp)
@@ -913,7 +913,7 @@ theorem ImplementsR.intro (io : StreamMetaGatherMasked3DKernelIO₃)
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ m G xs ys zs hpre hm hg hgo hx hy hz
       hbm hbrG hbr1 hbr2 hbr3 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by
     rw [hregs]
     exact List.mem_append_right _ (by simp)

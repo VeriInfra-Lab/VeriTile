@@ -41,7 +41,8 @@ theorem legal_inputs (N stride : Nat) (ε : ℝ) (hn : 0<N) (hw : N<2^64) :
     · intro k; exact k.elim0
   · intro k j act; change Fin 3 at k; fin_cases k <;> rfl
 
-theorem equivalence_proof (N stride : Nat) (ε : ℝ) (R : Rules) :
+theorem equivalence_proof (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
+    (ε : ℝ) (R : Rules) :
     original N stride ε ≡[R] candidate N stride ε := by
   apply RoundedKernelPair.of_equivalent R (p:=original N stride ε) (q:=candidate N stride ε) rfl
   intro r ok plans vals adm std bounds hb initial cells xs hx ys hy
@@ -90,7 +91,7 @@ theorem equivalence_proof (N stride : Nat) (ε : ℝ) (R : Rules) :
   let gs : Fin N→Ext := fun i => M.fp32Load ((s.mem "gamma" i.val).read .real)
   let bs : Fin N→Ext := fun i => M.fp32Load ((s.mem "beta" i.val).read .real)
   obtain ⟨a,b,ra,rb,same,fa⟩ := admitted_outputs r ok plans "gamma" "beta" "y" stride ε x gs bs s
-    adm.1 adm.2 hx' (fun _=>rfl) (fun _=>rfl)
+    hBlock hBlock' adm.1 adm.2 hx' (fun _=>rfl) (fun _=>rfl)
   have hs := both_safe M N stride ε s bounds pid len bg bb by'
   have frameA : (IO.FP.io Ext N stride ε).Frame vals initial a := by
     intro rg off outside

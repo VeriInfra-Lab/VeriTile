@@ -55,8 +55,8 @@ private theorem two_pass_profile (r : Rounding) (_ok : AdmitsTable r) (plans : P
 private theorem online_profile (r : Rounding) (ok : AdmitsTable r) (plans : Plans) (m v : RegionName) (n stride : Nat) (s : State Ext) :
     exec (back r plans) (onlineWelfordKernel "x" m v n stride) s =
       exec (sourceEngine (base r plans)) (onlineWelfordKernel "x" m v n stride) s := by
-  change run (back r plans) (onlineWelfordKernel "x" m v n stride).surfaceBody s =
-    run (sourceEngine (base r plans)) (onlineWelfordKernel "x" m v n stride).surfaceBody s
+  unfold FP.Structural.exec
+  congr 1
   rw [kernel_body]
   have mid (t : State Ext) :
       run (back r plans) [.forLoop "i" n (body "x" stride)] t =
@@ -73,14 +73,14 @@ to completion and agree on every memory cell when the count does not wrap
 and the loaded inputs are finite. -/
 theorem admitted_outputs (r : Rounding) (ok : AdmitsTable r) (plans : Plans) {n : Nat} (meanReg varReg : RegionName)
     (stride : Nat) (x : Fin n → ℝ) (s : State Ext)
-    (hn : 0 < n) (hWord : n < 2^64) (distinct : meanReg ≠ varReg)
+    (hBlock : n.isPowerOfTwo) (hBlock' : n ≤ 1048576) (hn : 0 < n) (hWord : n < 2^64) (distinct : meanReg ≠ varReg)
     (hx : ∀ i : Fin n, (back r plans).fp32Load
       ((s.mem "x" (s.pids 0 * stride + i.val)).read .real) = .fin (x i)) :
     ∃ a b, exec (back r plans) (twopassWelfordKernel "x" meanReg varReg n stride) s = some a ∧
       exec (back r plans) (onlineWelfordKernel "x" meanReg varReg n stride) s = some b ∧
       a.mem = b.mem ∧
       (∀ rg off, (rg ≠ meanReg ∨ off ≠ 0) → (rg ≠ varReg ∨ off ≠ 0) → a.mem rg off = s.mem rg off) := by
-  obtain ⟨a, ha, ham, hav, haf⟩ := twopass_run (base r plans) "x" meanReg varReg stride
+  obtain ⟨a, ha, ham, hav, haf⟩ := twopass_run (hBlock := hBlock) (hBlock' := hBlock') (base r plans) "x" meanReg varReg stride
     (fun i => Ext.fin (x i)) s hWord distinct hx
   obtain ⟨b, hb, hbm, hbv, hbf⟩ := online_run (base r plans) "x" meanReg varReg stride
     (fun i => Ext.fin (x i)) s hWord distinct hx
@@ -104,7 +104,7 @@ theorem admitted_outputs (r : Rounding) (ok : AdmitsTable r) (plans : Plans) {n 
     rw [hav,hbv]
   exact (haf r o (by tauto) (by tauto)).trans (hbf r o (by tauto) (by tauto)).symm
 
-theorem both_safe (M : Algebra Ext) (N stride : Nat) (s : State Ext)
+theorem both_safe (M : Algebra Ext) (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (s : State Ext)
     (bounds : RegionName→Nat) (pid : s.pids 0=0) (len : N≤bounds "x")
     (hm : 0<bounds "mean") (hv : 0<bounds "variance") :
     TraceSafe M bounds (twopassWelfordKernel "x" "mean" "variance" N stride) s ∧

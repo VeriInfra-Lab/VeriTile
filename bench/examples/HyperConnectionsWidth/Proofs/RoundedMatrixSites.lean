@@ -79,8 +79,15 @@ theorem conditional_run_agrees (r : Rounding) (ok : AdmitsTable r) (plans : Plan
         ∃ x : Values Ext .real [S,T], v.regs .real [S,T] "h_pre_logits"=some x ∧ ∀ i, guards r .finite (x i)) :
     exec (RoundedKernelPair.backend r plans) (source Bool.false S T D I tau) initial =
     exec (RoundedKernelPair.backend r plans) (source Bool.true S T D I tau) initial := by
-  change run _ (source Bool.false S T D I tau).surfaceBody initial =
-    run _ (source Bool.true S T D I tau).surfaceBody initial
+  -- The two sources differ in two statements of the same shapes.
+  apply exec_congr_of_run
+  · have hsite (second : Bool) :
+        ComputeStmt.ShapesValidList (siteCode Bool.false S T D I tau second) ↔
+          ComputeStmt.ShapesValidList (siteCode Bool.true S T D I tau second) := by
+      cases second <;> simp [siteCode, source, matrixOriginal, matrixOptimizedKernel, ComputeKernel.surfaceBody, matrixKernel]
+    unfold ComputeKernel.ShapesValid
+    rw [source_parts Bool.false,source_parts Bool.true]
+    simp only [ComputeStmt.shapesValidList_append, hsite]
   rw [source_parts Bool.false,source_parts Bool.true]
   simp only [run_append]
   cases h : run (RoundedKernelPair.backend r plans) ((source Bool.false S T D I tau).surfaceBody.take 9) initial with

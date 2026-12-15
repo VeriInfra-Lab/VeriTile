@@ -1876,7 +1876,11 @@ answer. -/
 theorem exec_agreeOn (bounds : RegionBounds) (k : Kernel)
     (s₁ s₂ : BlockState) (hms : k.TraceSafe bounds s₁)
     (hag : s₁.AgreeOn bounds.Window s₂) :
-    OptionRel (BlockState.AgreeOn bounds.Window) (exec k s₁) (exec k s₂) :=
-  stepStmts_agreeOn bounds k.body s₁ s₂ hms hag
+    OptionRel (BlockState.AgreeOn bounds.Window) (exec k s₁) (exec k s₂) := by
+  by_cases hv : k.ShapesValid
+  · rw [exec_of_shapesValid hv, exec_of_shapesValid hv]
+    exact stepStmts_agreeOn bounds k.body s₁ s₂ hms hag
+  · rw [exec_of_not_shapesValid hv, exec_of_not_shapesValid hv]
+    exact OptionRel.none
 
 end VeriTile.Triton

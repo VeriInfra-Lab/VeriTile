@@ -240,7 +240,22 @@ end
 /-- Kernel execution under a rounding model. -/
 noncomputable def execR (R : RoundingModel) (k : Kernel) (s : BlockState) :
     Option BlockState :=
-  stepStmtsR R k.body s
+  shapeGuard k.ShapesValid (stepStmtsR R k.body s)
+
+theorem shapesValid_of_execR {R : RoundingModel} {k : Kernel} {s s' : BlockState}
+    (h : execR R k s = some s') : k.ShapesValid := by
+  unfold execR at h
+  exact (shapeGuard_eq_some.mp h).1
+
+theorem execR_of_not_shapesValid (R : RoundingModel) {k : Kernel} (h : ¬ k.ShapesValid)
+    (s : BlockState) : execR R k s = none := by
+  unfold execR
+  exact shapeGuard_neg h _
+
+theorem execR_of_shapesValid (R : RoundingModel) {k : Kernel} (h : k.ShapesValid)
+    (s : BlockState) : execR R k s = stepStmtsR R k.body s := by
+  unfold execR
+  exact shapeGuard_pos h _
 
 /-! ## Degeneration to the trivial model
 

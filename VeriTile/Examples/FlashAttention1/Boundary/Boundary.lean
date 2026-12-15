@@ -971,7 +971,8 @@ theorem fa1_forward_correct_strided_causal_boundary_raw
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       s.pids 0 * M + idx.1.val < S_q →
       observeTileAt
@@ -988,7 +989,7 @@ theorem fa1_forward_correct_strided_causal_boundary_raw
                 numKVBlocks idx /
               FA1MathCausalBoundary.lPartial Bk (s.pids 0 * M) Q numKVBlocks K scale
                 numKVBlocks idx.1) := by
-  exact fa1_forward_correct_strided_causal_boundary_raw_of_step
+  exact fa1_forward_correct_strided_causal_boundary_raw_of_step (hShapes := hShapes)
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj
@@ -1027,7 +1028,8 @@ theorem fa1_forward_correct_strided_causal_boundary
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       s.pids 0 * M + idx.1.val < S_q →
       observeTileAt
@@ -1041,7 +1043,7 @@ theorem fa1_forward_correct_strided_causal_boundary
               + idx.1.val * sOM + idx.2.1.val * sOD) idx
         = some (attentionRealCausalBlock (s.pids 0 * M) Q K V scale idx) := by
   intro idx hIdx
-  rw [fa1_forward_correct_strided_causal_boundary_raw hBk
+  rw [fa1_forward_correct_strided_causal_boundary_raw (hShapes := hShapes) hBk
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj idx hIdx]
@@ -1905,7 +1907,8 @@ theorem fa1_forward_correct_strided_boundary_raw
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       s.pids 0 * M + idx.1.val < S_q →
       observeTileAt
@@ -1922,7 +1925,7 @@ theorem fa1_forward_correct_strided_boundary_raw
                 numKVBlocks idx /
               FA1MathBoundary.lPartial Bk Q numKVBlocks K scale
                 numKVBlocks idx.1) := by
-  exact fa1_forward_correct_strided_boundary_raw_of_step
+  exact fa1_forward_correct_strided_boundary_raw_of_step (hShapes := hShapes)
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj
@@ -1966,7 +1969,8 @@ theorem fa1_forward_correct_strided_boundary
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       s.pids 0 * M + idx.1.val < S_q →
       observeTileAt
@@ -1980,7 +1984,7 @@ theorem fa1_forward_correct_strided_boundary
               + idx.1.val * sOM + idx.2.1.val * sOD) idx
         = some (attentionReal Q K V scale idx) := by
   intro idx hIdx
-  rw [fa1_forward_correct_strided_boundary_raw hBk
+  rw [fa1_forward_correct_strided_boundary_raw (hShapes := hShapes) hBk
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj idx hIdx]

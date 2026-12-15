@@ -62,6 +62,12 @@ hypotheses: the compact `InputLoadedAt` / `InputFeatureLoadedAt` input
 contracts. -/
 variable (xReg γReg βReg yReg : RegionName) (N rowStride : Nat) (hN : 0 < N) (ε : ℝ)
 variable (s : BlockState) (xs γs βs : Fin N → ℝ)
+/- Triton's launch condition on the row length (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact N.isPowerOfTwo] [blockMax : Fact (N ≤ 1048576)]
+private theorem block_pow_n : N.isPowerOfTwo := blockPow.out
+private theorem block_max_n : N ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_n block_max_n
 
 /-! ## Supporting lemmas (private plumbing) -/
 section LayerNorm.lemmas
@@ -920,8 +926,11 @@ is `layernorm_kernels_refinement_view`'s memory agreement, unpacked by the
 library `ComputeRefine.Refines.out` (Welford's identity + the shared bf16
 store; the `N = 0` degenerate window is vacuous) — with the flat-memory
 bridge side conditions (`FlattenOk` + `TraceSafeR` per kernel). -/
-specification layernorm_equiv (R : RoundingModel) (N rowStride : Nat) (hWord : N < 2^64) (ε : ℝ) :
+specification layernorm_equiv (R : RoundingModel) (N rowStride : Nat) (hBlock : N.isPowerOfTwo)
+    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) :
     layerNormTwoPassIO N rowStride ε ≡[R] layerNormFusedIO N rowStride ε := by
+  haveI : Fact N.isPowerOfTwo := ⟨hBlock⟩
+  haveI : Fact (N ≤ 1048576) := ⟨hBlock'⟩
   refine KernelIO₃.Equiv.intro _ _ ?_ ?_ ?_ ?_ ?_
   · -- FlattenOk, two-pass
     exact twoPass_flattenOk ⟨"x"⟩ ⟨"γ"⟩ ⟨"β"⟩ ⟨"y"⟩ N rowStride ε

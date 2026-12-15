@@ -54,19 +54,19 @@ def readSum {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α :=
     (fun i => M.fp32Load (xs i.1)) PUnit.unit
 
 @[equiv_exec] theorem forward_run {α : Type} [Inhabited α] (M : Algebra α)
-    (input output : RegionName) (stride B : Nat) (s : State α) (xs : Fin B → α)
+    (input output : RegionName) (stride B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem input (s.pids 0 * stride + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (forward input output stride B) s = some t ∧
       t.mem output (s.pids 0) = Cell.mk .real (readSum M B xs) ∧
       (∀ (r : RegionName) o, (r ≠ output ∨ o ≠ s.pids 0) → t.mem r o = s.mem r o) := by
   simp [forward, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold, numeric,
     FP.Structural.bop, store, TileShape.allIndices, TileShape.eraseAxis, Region.cast,
-    ComputeDType.eraseDType, hx, readSum]
+    ComputeDType.eraseDType, hx, readSum, hBlock, hBlock']
   intro r o hmiss
   exact (State.write_other _ output r (s.pids 0) o _ hmiss).trans rfl
 
 @[equiv_exec] theorem backward_run {α : Type} [Inhabited α] (M : Algebra α)
-    (input output : RegionName) (stride B : Nat) (s : State α) (xs : Fin B → α)
+    (input output : RegionName) (stride B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem input (s.pids 0 * stride + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (backward input output stride B) s = some t ∧
       t.mem output (s.pids 0) = Cell.mk .real (readSum M B (fun i => xs i.rev)) ∧
@@ -76,7 +76,7 @@ def readSum {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α :=
   have hlanes : ∀ x : Fin B, x.val ≤ B - 1 := fun x => by omega
   simp [backward, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold, numeric,
     FP.Structural.bop, store, TileShape.allIndices, TileShape.eraseAxis, Region.cast,
-    ComputeDType.eraseDType, hrev, readSum, natLe, hlanes]
+    ComputeDType.eraseDType, hrev, readSum, natLe, hlanes, hBlock, hBlock']
   intro r o hmiss
   exact (State.write_other _ output r (s.pids 0) o _ hmiss).trans rfl
 
@@ -90,19 +90,25 @@ def io (input output : RegionName) (stride B : Nat) (reversed : Bool) : KernelIO
   write := id
   projection := by cases reversed <;> rfl
 
-theorem renamed_equiv (input output : RegionName) (stride B : Nat) (R : Rules) :
+-- Both kernels execute only for a valid Triton block (a power of two of at
+-- most 2^20 lanes); the execution summaries take that launch condition.
+theorem renamed_equiv (input output : RegionName) (stride B : Nat)
+    (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) :
     io input output stride B Bool.false ≡[R] io input output stride B Bool.true := by
   split_equiv
   all_goals solve_fp
 
-theorem inplace_empty (stride : Nat) (R : Rules) :
-    io "buffer" "buffer" stride 0 Bool.false ≡[R] io "buffer" "buffer" stride 0 Bool.true := by
+-- The input and output may be the same buffer.
+theorem inplace_alias (stride B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+    (R : Rules) :
+    io "buffer" "buffer" stride B Bool.false ≡[R] io "buffer" "buffer" stride B Bool.true := by
   split_equiv
   all_goals solve_fp
 
 -- Verify that structural decomposition exposes a numerical relation, and that
 -- the difference is not changed into equality of the two address vectors.
-theorem exposed_output (stride B : Nat) (R : Rules) :
+theorem exposed_output (stride B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+    (R : Rules) :
     io "src" "dst" stride B Bool.false ≡[R] io "src" "dst" stride B Bool.true := by
   split_equiv
   change TermEq R.assumptions _ _
@@ -195,7 +201,7 @@ open Lean Elab Command in
 run_cmd do
   let env ← getEnv
   let deps := VeriTile.Meta.projValueClosure env
-    #[``renamed_equiv, ``inplace_empty, ``exposed_output] {}
+    #[``renamed_equiv, ``inplace_alias, ``exposed_output] {}
   if deps.contains ``VeriTile.Bench.Examples.RowWiseSumFPEquiv.rowwise_sum_equiv then
     throwError "The new kernels reused the completed example instead of composing generic lemmas"
 

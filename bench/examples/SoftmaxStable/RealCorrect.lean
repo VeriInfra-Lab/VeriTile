@@ -13,7 +13,7 @@ open VeriTile.Bench.Examples.SoftmaxStable.Kernels
 open VeriTile Triton Triton.TiledSoftmax
 open scoped VeriTile.Triton.KernelIO₁
 
-specification naive_softmax_correct (B : Nat) (hB : 0 < B) :
+specification naive_softmax_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     Spec.Real (naiveIO B ⊨ fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j)) := by
   have halg : (naiveIO B).kernel.toAlgKernel = (naiveMathKernel "x" "y" B).toAlgKernel := by
     simp [naiveIO, ComputeKernel.toAlgKernel, naive_projection]
@@ -23,10 +23,10 @@ specification naive_softmax_correct (B : Nat) (hB : 0 < B) :
     rw [halg]; exact naive_traceSafe "x" "y" B hB bounds s hx hy
   · intro s xs hx
     rw [halg]
-    obtain ⟨s1, he, hv, hf⟩ := naive_region_run B s xs hx
+    obtain ⟨s1, he, hv, hf⟩ := naive_region_run (hBlock := hBlock) (hBlock' := hBlock') B s xs hx
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
-specification stable_softmax_correct (B : Nat) (hB : 0 < B) :
+specification stable_softmax_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     Spec.Real (stableIO B ⊨ fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j)) := by
   have halg : (stableIO B).kernel.toAlgKernel =
       (OnlineSoftmax.RealSource.batchSoftmaxKernel "x" "y" B).toAlgKernel := by
@@ -37,7 +37,7 @@ specification stable_softmax_correct (B : Nat) (hB : 0 < B) :
     rw [halg]; exact OnlineSoftmax.batchSoftmax_traceSafe "x" "y" B bounds s hx hy
   · intro s xs hx
     rw [halg]
-    obtain ⟨s1, he, hv, hf⟩ := OnlineSoftmax.batchSoftmax_region_run B hB s xs hx
+    obtain ⟨s1, he, hv, hf⟩ := OnlineSoftmax.batchSoftmax_region_run B hBlock hBlock' hB s xs hx
     refine ⟨s1, he, fun i => ?_, fun r o hmiss _ => hf r o hmiss⟩
     change s1.readMem "y" (s.pid * B + i.val) = _
     rw [hv i, (OnlineSoftmax.online_softmax_recurrence_eq_batch hB xs).1,

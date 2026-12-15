@@ -320,7 +320,7 @@ theorem ImplementsR.intro (io : KernelIO₂) {R : RoundingModel}
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys hx hy
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ h1 h2 h3
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
   · intro j
@@ -702,8 +702,8 @@ theorem Equiv.intro (io₁ io₂ : KernelIO₁) {R : RoundingModel}
     hts₁ A.extent s₀ h1 h2 hsc1
   have hts₂' : (io₂.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts₂ A.extent s₀ h1 h2 hsc2
-  have hbridge1 := A.execR_flatten hd hcov R _ s₀ hts₁' hok₁ hu
-  have hbridge2 := A.execR_flatten hd hcov R _ s₀ hts₂' hok₂ hu
+  have hbridge1 := A.execR_flatten hd hcov R _ s₀ hts₁' hok₁ hu (shapesValid_of_execR hexec1)
+  have hbridge2 := A.execR_flatten hd hcov R _ s₀ hts₂' hok₂ hu (shapesValid_of_execR hexec2)
   have hmem : io₁.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, A.flattenState s2, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hbridge1, hexec1, Option.map_some]
@@ -1207,8 +1207,8 @@ theorem Equiv.intro (io₁ io₂ : KernelIO₃) {R : RoundingModel}
     hts₁ A.extent s₀ h1 h2 h3 h4 hsc1
   have hts₂' : (io₂.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts₂ A.extent s₀ h1 h2 h3 h4 hsc2
-  have hbridge1 := A.execR_flatten hd hcov R _ s₀ hts₁' hok₁ hu
-  have hbridge2 := A.execR_flatten hd hcov R _ s₀ hts₂' hok₂ hu
+  have hbridge1 := A.execR_flatten hd hcov R _ s₀ hts₁' hok₁ hu (shapesValid_of_execR hexec1)
+  have hbridge2 := A.execR_flatten hd hcov R _ s₀ hts₂' hok₂ hu (shapesValid_of_execR hexec2)
   have hmem : io₁.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, A.flattenState s2, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hbridge1, hexec1, Option.map_some]
@@ -1708,7 +1708,7 @@ theorem Implements.intro (io : KernelIO₁ₓ₂)
   subst hpid
   obtain ⟨s1, he, hv1, hv2, hf⟩ := hrun s₀ xs hx
   have hbridge := A.exec_flatten hd hcov _ s₀
-    (hts A.extent s₀ hin ho1 ho2 hsc) hok hu
+    (hts A.extent s₀ hin ho1 ho2 hsc) hok hu (shapesValid_of_exec he)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩
@@ -1864,8 +1864,8 @@ theorem Equiv.intro (io₁ io₂ : KernelIO₁ₓ₂) {R : RoundingModel}
     hts₁ A.extent s₀ h1 h2 h3 hsc1
   have hts₂' : (io₂.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts₂ A.extent s₀ h1 h2 h3 hsc2
-  have hbridge1 := A.execR_flatten hd hcov R _ s₀ hts₁' hok₁ hu
-  have hbridge2 := A.execR_flatten hd hcov R _ s₀ hts₂' hok₂ hu
+  have hbridge1 := A.execR_flatten hd hcov R _ s₀ hts₁' hok₁ hu (shapesValid_of_execR hexec1)
+  have hbridge2 := A.execR_flatten hd hcov R _ s₀ hts₂' hok₂ hu (shapesValid_of_execR hexec2)
   have hmem1 : io₁.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io₁.out2 ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, A.flattenState s2, ?_, ?_, ?_, ?_, ?_, ?_⟩

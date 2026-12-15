@@ -142,7 +142,7 @@ theorem ImplementsR.intro (io : UKernelIO) {R : RoundingModel}
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ vals hu hpins
   have hts' : Kernel.TraceSafeR R A.extent (io.kernel.toAlgKernel) s₀ :=
     hts A.extent s₀ vals hpins hib hob hsb
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
   · intro o j hj

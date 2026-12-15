@@ -40,7 +40,7 @@ theorem legal_inputs (B : Nat) :
     · intro k j act;change Fin 2 at k;fin_cases k <;> (change TileIndex [B] at j; change TileShape.linearIndex [B] j < B; simpa [TileShape.linearIndex,TileShape.product] using j.1.isLt)
   · intro k j act;change Fin 3 at k;fin_cases k <;> rfl
 
-theorem equivalence_proof (B : Nat) (R : Rules) : original B ≡[R] candidate B := by
+theorem equivalence_proof (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original B ≡[R] candidate B := by
   apply RoundedKernelPair.of_strict R.assumptions (original B) (candidate B) rfl rfl rfl
   intro M allowed vals dom bounds hb initial cells
   let s : State Ext := {initial with pids:=fun _=>0}
@@ -73,8 +73,8 @@ theorem equivalence_proof (B : Nat) (R : Rules) : original B ≡[R] candidate B 
   let x0 : Fin B→Ext := fun j=>(s.mem "x" (s.pids 0*B+j.val)).read .real
   let x1 : Fin B→Ext := fun j=>(s.mem "gate" (s.pids 0*B+j.val)).read .real
   let x2 : Fin B→Ext := fun j=>(s.mem "residual" (s.pids 0*B+j.val)).read .real
-  obtain ⟨a,ra,va,fa⟩:=FusedSiLUFPEquiv.unfused_run M B s x0 x1 x2 (fun _=>rfl) (fun _=>rfl) (fun _=>rfl)
-  obtain ⟨b,rb,vb,_,fb⟩:=FusedSiLUFPEquiv.fused_run M B s x0 x1 x2 (fun _=>rfl) (fun _=>rfl) (fun _=>rfl)
+  obtain ⟨a,ra,va,fa⟩:=FusedSiLUFPEquiv.unfused_run (hBlock := hBlock) (hBlock' := hBlock') M B s x0 x1 x2 (fun _=>rfl) (fun _=>rfl) (fun _=>rfl)
+  obtain ⟨b,rb,vb,_,fb⟩:=FusedSiLUFPEquiv.fused_run (hBlock := hBlock) (hBlock' := hBlock') M B s x0 x1 x2 (fun _=>rfl) (fun _=>rfl) (fun _=>rfl)
   have hs:=both_safe M B s bounds pid h0 h1 h2 h3 h4 h5
   refine ⟨?_,?_,a,b,?_,?_,?_,?_,?_⟩
   · change ScheduleSafe bounds [{kernel:=unfusedSiLUKernel "x" "gate" "residual" "z" "silu" "out" B,backend:=M,pids:=fun _=>0}] initial

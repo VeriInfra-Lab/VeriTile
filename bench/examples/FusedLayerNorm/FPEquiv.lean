@@ -12,9 +12,11 @@ open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
 noncomputable section
 
-specification equivalence (N stride : Nat) (ε : ℝ) (R : Rules) :
+/-- The row length is a valid Triton block: a power of two of at most 2^20. -/
+specification equivalence (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
+    (ε : ℝ) (R : Rules) :
     original N stride ε ≡[R] candidate N stride ε :=
-  equivalence_proof N stride ε R
+  equivalence_proof N stride hBlock hBlock' ε R
 
 #axiomsClean equivalence
 end

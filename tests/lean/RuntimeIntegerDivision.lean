@@ -38,7 +38,7 @@ noncomputable def realResults (k : ComputeKernel) (s : BlockState) :=
 theorem real_runtime (x y : Int) (hy : y ≠ 0) (s : BlockState) :
     realResults (runtime x y) s =
       some (some (Tile.scalar (x.tdiv y)), some (Tile.scalar (x.tmod y))) := by
-  simp only [realResults, runtime, ComputeKernel.toAlgorithm?,
+  simp only [shapes, realResults, runtime, ComputeKernel.toAlgorithm?,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     Except.bind, Except.toOption, bind, Option.bind_some, VeriTile.Triton.exec]
   simp only [stepStmts, stepStmt, eval_truncDiv, eval_truncMod]
@@ -54,7 +54,7 @@ theorem fp_runtime {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
     (x y : Int) (hy : y ≠ 0) (s : FP.Structural.State α) :
     fpResults M (runtime x y) s =
       some (some (fun _ => x.tdiv y), some (fun _ => x.tmod y)) := by
-  simp only [fpResults, runtime, FP.Structural.exec, FP.Structural.run,
+  simp only [shapes, fpResults, runtime, FP.Structural.exec, FP.Structural.run,
     FP.Structural.step, FP.Structural.evalExpr,
     FP.Structural.eval_truncDiv, FP.Structural.eval_truncMod]
   simp [FP.Structural.evalOp, FP.Structural.State.setReg, FP.Structural.numericEq,

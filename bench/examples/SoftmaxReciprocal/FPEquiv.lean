@@ -14,8 +14,8 @@ noncomputable section
 
 /-- The public result handles all denominator constructors, rather than
 requiring every valid reduction tree to have a finite nonzero sum. -/
-specification equivalence (B : Nat) (R : Rules) : original B ≡[R] candidate B :=
-  equivalence_proof B R
+specification equivalence (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original B ≡[R] candidate B :=
+  equivalence_proof (hBlock := hBlock) (hBlock' := hBlock') B R
 
 #axiomsClean equivalence
 end

@@ -45,7 +45,7 @@ theorem fused_body (x g b y : RegionName) (N stride : Nat) (ε : ℝ) :
 
 /-- Both reductions stay opaque. The final store preserves bf16 and frames
 all cells outside the original row; gamma and beta use feature offsets. -/
-theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (x g b y : RegionName) (stride : Nat) (ε : ℝ) (xs gs bs : Fin N → α) (s : State α) (hWord : N < 2^64)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem x (s.pids 0 * stride + i.val)).read .real) = xs i)
     (hg : ∀ i : Fin N, M.fp32Load ((s.mem g i.val).read .real) = gs i)
@@ -62,7 +62,8 @@ theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α)
   simp [sourceEngine, Algebra.withDefaultPrecision, resolvePrecision, ComputeDType.eraseDType,
     evalComputeOp, integralMod, hmod, twoPassLayerNormKernel, FP.Structural.exec, run, step, evalExpr, evalOp_unfold,
     numeric, FP.Structural.bop, store, TileShape.eraseAxis, Region.cast, ofFloat, toFloat,
-    hx, hg, hb, WelfordFPExecution.sumValue, twopassMean, twopassVariance, outputValue]
+    hx, hg, hb, WelfordFPExecution.sumValue, twopassMean, twopassVariance, outputValue,
+    hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     rfl
@@ -73,7 +74,7 @@ theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α)
 
 /-- The loop leaves input memory and pid intact; the original suffix reads
 x again and uses the unrounded statistics in its unchanged affine expression. -/
-theorem fused_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (x g b y : RegionName) (stride : Nat) (ε : ℝ) (xs gs bs : Fin N → α) (s : State α) (hWord : N < 2^64)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem x (s.pids 0 * stride + i.val)).read .real) = xs i)
     (hg : ∀ i : Fin N, M.fp32Load ((s.mem g i.val).read .real) = gs i)
@@ -88,7 +89,9 @@ theorem fused_run {α : Type} [Inhabited α] (M : Algebra α)
   have he : FP.Structural.exec (sourceEngine M) (fusedLayerNormKernel x g b y N stride ε) s =
       run (sourceEngine M) (WelfordFPExecution.initialCode ++ [.forLoop "i" N (WelfordFPExecution.body x stride)] ++
         suffix x g b y N stride ε) s :=
-    congrArg (fun code => run (sourceEngine M) code s) (fused_body x g b y N stride ε)
+    (exec_of_shapesValid _ (by
+        simp [fusedLayerNormKernel, ComputeKernel.surfaceBody, hBlock, hBlock']) s).trans
+      (congrArg (fun code => run (sourceEngine M) code s) (fused_body x g b y N stride ε))
   have hinj : Function.Injective (fun i : TileIndex [N] => s.pids 0 * stride + i.1.val) := by
     rintro ⟨a, _⟩ ⟨b, _⟩ hab
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
@@ -144,21 +147,6 @@ theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
   exact congrArg (fun stats : α × α => outputValue (engine M plans) ε x gamma beta stats.1 stats.2)
     (WelfordFPComparison.original_statistics R M D hM s plans xs empty N hN hc hi hs)
 
-/-- Empty output rows execute both original programs and preserve all memory;
-no arithmetic or count relation is needed for this boundary case. -/
-theorem empty_structural (x g b y : RegionName) (stride : Nat) (ε : ℝ) :
-    IO₃Equiv (fusedIO x g b y 0 stride ε) (twopassIO x g b y 0 stride ε) := by
-  refine ⟨by simp [PrivateScratch, fusedIO, twopassIO],
-    by simp [PrivateScratch, twopassIO], ?_⟩
-  intro α _ M s
-  simp [fusedIO, twopassIO, fusedLayerNormKernel, twoPassLayerNormKernel,
-    ComputeKernel.surfaceBody, FP.Structural.exec, run, step, evalExpr,
-    evalComputeOp, evalOp_unfold, store, ComputeDType.eraseDType,
-    TileShape.allIndices, TileShape.eraseAxis, TileShape.axisDim,
-    Region.cast, ofFloat, toFloat, numeric, FP.Structural.bop,
-    PrivateScratch, Frame, loop]
-
-
 def fused (x g b y : RegionName) (N stride : Nat) (ε : ℝ) (empty : ReductionPlan 0) :
     FP.Scheduled.IO₃ :=
   ⟨fusedIO x g b y N stride ε, FP.Scheduled.fp32, requirements x N stride empty⟩
@@ -176,8 +164,8 @@ original transformation. The primitive count obligations remain explicit;
 no output equality or whole-normalization atom is a premise. -/
 theorem original_runs_under_count {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
-    (x g b y : RegionName) (N stride : Nat) (hWord : N < 2^64) (ε : ℝ) (empty : ReductionPlan 0)
-    (hc : CountConversion M N)
+    (x g b y : RegionName) (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ)
+    (empty : ReductionPlan 0) (hc : CountConversion M N)
     (hd : (requirements x N stride empty plans).Holds M D s) :
     PrivateScratch (fused x g b y N stride ε empty).io ∧
     PrivateScratch (twopass x g b y N stride ε empty).io ∧
@@ -189,20 +177,18 @@ theorem original_runs_under_count {α : Type} [Inhabited α] (R : Rules) (M : Al
       (∀ i : Fin N, a.mem y (s.pids 0 * stride + i.val) = z.mem y (s.pids 0 * stride + i.val)) ∧
       Frame (fused x g b y N stride ε empty).io s a ∧
       Frame (twopass x g b y N stride ε empty).io s z := by
-  by_cases hzero : N = 0
-  · subst N
-    have h := empty_structural x g b y stride ε
-    exact ⟨h.1, h.2.1, h.2.2 α (engine M plans) s⟩
-  have hN : 0 < N := Nat.pos_of_ne_zero hzero
+  -- A valid Triton block is not empty.
+  have hN : 0 < N := Nat.pos_of_isPowerOfTwo hBlock
+  have hzero : N ≠ 0 := hN.ne'
   have hd' : (WelfordFPContract.requirements x N stride empty plans).Holds M D s := by
     simpa only [requirements, if_neg hzero] using hd
   obtain ⟨hi, hs⟩ := (WelfordFPContract.requirements_holds M D s x N stride empty plans).mp hd'
   let xs := WelfordFPContract.rowValues M s x stride
   let gs : Fin N → α := fun i => M.fp32Load ((s.mem g i.val).read .real)
   let bs : Fin N → α := fun i => M.fp32Load ((s.mem b i.val).read .real)
-  obtain ⟨a, ha, hva, hfa⟩ := fused_run (engine M plans) x g b y stride ε
+  obtain ⟨a, ha, hva, hfa⟩ := fused_run (engine M plans) hBlock hBlock' x g b y stride ε
     (rowPrefix xs N) gs bs s hWord (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-  obtain ⟨z, hz, hvz, hfz⟩ := twopass_run (engine M plans) x g b y stride ε
+  obtain ⟨z, hz, hvz, hfz⟩ := twopass_run (engine M plans) hBlock hBlock' x g b y stride ε
     (rowPrefix xs N) gs bs s hWord (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
   refine ⟨by simp [fused, PrivateScratch, fusedIO, twopassIO],
     by simp [twopass, PrivateScratch, twopassIO], a, z, ha, hz, ?_,

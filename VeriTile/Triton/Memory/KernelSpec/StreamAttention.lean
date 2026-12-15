@@ -287,7 +287,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃ₓ₂)
   obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ xs ys zs hpre hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs hpre hx hy hz hbr1 hbr2 hbr3 hbw1 hbw2
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩
@@ -668,7 +668,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₆ₓ₂)
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ x1s x2s x3s x4s x5s x6s hpre hx1 hx2 hx3 hx4 hx5 hx6
       hbr1 hbr2 hbr3 hbr4 hbr5 hbr6 hbw1 hbw2
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩
@@ -922,7 +922,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys zs hpre hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs hpre hx hy hz hbr1 hbr2 hbr3 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -1193,7 +1193,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₄)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys zs ws hu hx hy hz hw
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs ws hx hy hz hw hbr1 hbr2 hbr3 hbr4 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -1493,7 +1493,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₅)
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs ws vs hx hy hz hw hv
       hbr1 hbr2 hbr3 hbr4 hbr5 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -1800,7 +1800,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃ₓ₃)
     hrun s₀ xs ys zs hpre hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs hpre hx hy hz hbr1 hbr2 hbr3 hbw1 hbw2 hbw3
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   have hmem3 : io.out3 ∈ A.regions := by rw [hregs]; simp

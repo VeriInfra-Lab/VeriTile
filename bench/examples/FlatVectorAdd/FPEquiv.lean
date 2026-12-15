@@ -14,8 +14,8 @@ noncomputable section
 
 /-- The bound input cells are not needed for this rewrite: commutation holds on all Ext values,
 including non-finite values and inactive lanes. The actual stores and frame are proved above. -/
-specification equivalence (n B : Nat) (R : Rules) : original n B ≡[R] candidate n B :=
-  equivalence_proof n B R
+specification equivalence (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original n B ≡[R] candidate n B :=
+  equivalence_proof (hBlock := hBlock) (hBlock' := hBlock') n B R
 
 #axiomsClean equivalence
 end

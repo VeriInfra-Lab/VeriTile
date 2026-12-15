@@ -103,6 +103,17 @@ quantization) — there are deliberately **no** spec definitions. -/
 variable (X Y S OUT : RegionName) (ncols BLOCK_N : Nat) (s : BlockState)
 variable (xs ys : Fin BLOCK_N → ℝ)
 variable (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact BLOCK_N.isPowerOfTwo] [blockMax : Fact (BLOCK_N ≤ 1048576)]
+private theorem block_pow_1 : BLOCK_N.isPowerOfTwo := blockPow.out
+private theorem block_max_1 : BLOCK_N ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_1 block_max_1
+
+/- After `obtain ⟨n, rfl⟩`, `simp` states the launch condition on `n`. -/
+private theorem succ_block_pow {n : Nat} [h : Fact (n + 1).isPowerOfTwo] : (n + 1).isPowerOfTwo := h.out
+private theorem succ_block_lt {n : Nat} [h : Fact (n + 1 ≤ 1048576)] : n < 1048576 := h.out
+attribute [local simp] succ_block_pow succ_block_lt
 
 section Swiglu.lemmas
 
@@ -643,8 +654,10 @@ assembles the region-model equivalence — termination is unconditional, the
 agreement (idempotence of rounding), the frames are the masked scatter frame
 lemmas — with the flat-memory bridge side conditions (`FlattenOk` +
 `TraceSafeR` per kernel). -/
-specification swiglu_equiv (R : RoundingModel) (ncols B : Nat) :
+specification swiglu_equiv (R : RoundingModel) (ncols B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
     swigluFusedIO ncols B ≡[R] swigluUnfusedIO ncols B := by
+  haveI : Fact B.isPowerOfTwo := ⟨hBlock⟩
+  haveI : Fact (B ≤ 1048576) := ⟨hBlock'⟩
   refine MaskedKernelIO₂.Equiv.intro _ _ ?_ ?_ ?_ ?_ ?_
   · -- FlattenOk, fused
     exact swiglu_fused_flattenOk ⟨"X"⟩ ⟨"Y"⟩ ⟨"OUT"⟩ ncols B
@@ -652,7 +665,7 @@ specification swiglu_equiv (R : RoundingModel) (ncols B : Nat) :
     exact swiglu_unfused_flattenOk ⟨"X"⟩ ⟨"Y"⟩ ⟨"S"⟩ ⟨"OUT"⟩ ncols B
   · -- TraceSafeR, fused (its accesses need no scratch bounds)
     intro bounds t h1 h2 h3 _
-    simp only [swigluFusedIO, swigluUnfusedIO] at h1 h2 h3 ⊢
+    simp only [swigluFusedIO, swigluUnfusedIO, hBlock, hBlock'] at h1 h2 h3 ⊢
     exact swiglu_fused_traceSafeR ⟨"X"⟩ ⟨"Y"⟩ ⟨"OUT"⟩ ncols B t R bounds
       h1 h2 h3
   · -- TraceSafeR, unfused (S bounds from the scratch-window hypothesis)
@@ -661,7 +674,7 @@ specification swiglu_equiv (R : RoundingModel) (ncols B : Nat) :
     exact swiglu_unfused_traceSafeR ⟨"X"⟩ ⟨"Y"⟩ ⟨"S"⟩ ⟨"OUT"⟩ ncols B t R
       bounds h1 h2 h3
       (fun j hj => hsc (⟨"S"⟩, fun pid => pid * B) (by simp) j hj)
-  · -- the region-model equivalence, from ANY state s₀ (no input hypotheses)
+  · -- the region-model equivalence (hBlock := hBlock) (hBlock' := hBlock'), from ANY state s₀ (no input hypotheses)
     intro s₀
     simp only [swigluFusedIO, swigluUnfusedIO]
     -- termination of both sides
@@ -747,7 +760,7 @@ trusted statement) the file stops compiling. See
 #axiomsClean swiglu_equiv
 
 -- (2) The headline's statement surface is the two masked IO signatures plus
--- the audit-once kernel-equivalence combinator — NO spec (there are none),
+-- the audit-once kernel-equivalence (hBlock := hBlock) (hBlock' := hBlock') combinator — NO spec (there are none),
 -- no other project constant. If a spec-like definition ever creeps into the
 -- statement, this fails.
 #stmtSurfaceSubset swiglu_equiv ⊆

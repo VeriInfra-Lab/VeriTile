@@ -128,7 +128,7 @@ theorem negative_in_place_kernel :
       t.mem "x" 4 = .mk .real (-1) := by
   obtain ⟨t, ht, hv, hf⟩ := LogExp.FPEquiv.optimized_run model
     (fun a b => decide (a < b)) (fun a b => decide (a ≤ b))
-    (by simp [model]) (by simp [model]) "x" "x" 4
+    (by simp [model]) (by simp [model]) "x" "x" 4 ⟨2, rfl⟩ (by decide)
     (withInput (-1)) (fun _ => -1) (fun _ => rfl)
   refine ⟨t, ht, ?_, ?_⟩
   · norm_num [withInput, initial, LogExp.FPEquiv.output, LogExp.FPEquiv.loaded,
@@ -147,7 +147,7 @@ theorem reference_retains_output_cast (a : ℚ) :
       t.mem "y" 0 = .mk .real ((a + 11000) + 7) := by
   obtain ⟨t, ht, hv, _⟩ := LogExp.FPEquiv.original_run
     { model with cast := fun _ _ _ x => x + 7 }
-    "x" "y" 1 (withInput a) (fun _ => a) (fun _ => rfl)
+    "x" "y" 1 ⟨0, rfl⟩ (by decide) (withInput a) (fun _ => a) (fun _ => rfl)
   refine ⟨t, ht, ?_⟩
   have h := hv ⟨0, by decide⟩
   norm_num [withInput, initial, LogExp.FPEquiv.output, LogExp.FPEquiv.loaded,
@@ -166,7 +166,7 @@ theorem candidate_retains_output_cast (a : ℚ) :
     { model with cast := fun _ _ _ x => x + 7 }
     (fun a b => decide (a < b)) (fun a b => decide (a ≤ b))
     (by simp [model]) (by simp [model])
-    "x" "y" 1 (withInput a) (fun _ => a) (fun _ => rfl)
+    "x" "y" 1 ⟨0, rfl⟩ (by decide) (withInput a) (fun _ => a) (fun _ => rfl)
   refine ⟨t, ht, ?_⟩
   simpa [withInput, initial, LogExp.FPEquiv.output, LogExp.FPEquiv.loaded,
     FP.LogExp.value, FP.LogExp.Backend.logOp, model] using hv ⟨0, by decide⟩
@@ -174,9 +174,9 @@ theorem candidate_retains_output_cast (a : ℚ) :
 -- The public proof is about both source kernels, with symbolic dimensions.
 open scoped VeriTile.Spec in
 theorem source_kernel_spec (R : FP.LogExp.Rules)
-    (x y : RegionName) (B : Nat) :
+    (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
     LogExp.FPEquiv.originalIO x y B ≡[R] LogExp.FPEquiv.optimizedIO x y B :=
-  LogExp.FPEquiv.log_exp_equiv R x y B
+  LogExp.FPEquiv.log_exp_equiv R x y B hBlock hBlock'
 
 -- Changing the default precision changes the contract, even for identical code.
 theorem precision_is_in_signature (B : Nat) :

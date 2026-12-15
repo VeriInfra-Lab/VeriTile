@@ -112,7 +112,7 @@ private theorem right_value : output back (FP.Reciprocal.reciprocal .fp64_fp32 b
 
 private theorem actual_left : ∃ t, exec back left (g.on left back |>.initial initial) = some t ∧
     t.mem "y" 0 = Cell.mk .real (.fin direct64) := by
-  obtain ⟨t,ran,h,_⟩:=original_run back 2 (by decide) (g.on left back |>.initial initial) xs
+  obtain ⟨t,ran,h,_⟩:=original_run back 2 ⟨1, rfl⟩ (by decide) (by decide) (g.on left back |>.initial initial) xs
     (fun i=>by simp [g,LaunchProgram.on,Invocation.initial,bindRegisters,initial,xs])
   refine ⟨t,ran,?_⟩
   have e:=h (0:Fin 2)
@@ -122,7 +122,7 @@ private theorem actual_left : ∃ t, exec back left (g.on left back |>.initial i
 
 private theorem actual_right : ∃ t, exec back right (g.on right back |>.initial initial) = some t ∧
     t.mem "y" 0 = Cell.mk .real (.fin product64) := by
-  obtain ⟨t,ran,h,_⟩:=reciprocal_run back 2 (by decide) (g.on right back |>.initial initial) xs
+  obtain ⟨t,ran,h,_⟩:=reciprocal_run back 2 ⟨1, rfl⟩ (by decide) (by decide) (g.on right back |>.initial initial) xs
     (fun i=>by simp [g,LaunchProgram.on,Invocation.initial,bindRegisters,initial,xs])
   refine ⟨t,ran,?_⟩
   have e:=h (0:Fin 2)

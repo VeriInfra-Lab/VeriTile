@@ -55,11 +55,12 @@ def laneSource (x : Int) (N : Nat) : ComputeKernel :=
   }
 
 theorem constexpr_and_signed_cast {α : Type} [Inhabited α] (M : Algebra α)
-    (x : Int) (N : Nat) (s : State α) :
+    (x : Int) (N : Nat) (s : State α)
+    (hN : (N / 2).isPowerOfTwo) (hN' : N / 2 ≤ 1048576) :
     ∃ t, exec M (laneSource x N) s=some t ∧
       t.regs .int [N/2] "result"=some (fun i=>(i.1.val : Int)+x) := by
   simp [laneSource,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
-    Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat]
+    Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat,hN,hN']
   rfl
 
 /-- error: JIT helper references an unbound name: secret -/

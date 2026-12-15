@@ -29,12 +29,12 @@ def stable (x y : RegionName) (B : Nat) : FP.Kernel₁ :=
 
 /-- Row length is symbolic. The shared contract retains the intermediate
 finite/nonzero domain. `R` contains every numerical rule the proof uses. -/
-specification softmax_stable_equiv (B : Nat) (hB : 0 < B) (R : Rules) :
+specification softmax_stable_equiv (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : Rules) :
     stable "x" "y" B ≡[R] naive "x" "y" B := by
   apply Spec.FloatingPoint.ofNumerical (lhs := stable "x" "y" B) (rhs := naive "x" "y" B)
     (structural := fun _ _ => False) rfl rfl
   apply FP.Kernel₁.ofExecution
-  exact SoftmaxStableFPContract.equivalent B hB R
+  exact SoftmaxStableFPContract.equivalent (hBlock := hBlock) (hBlock' := hBlock') B hB R
 
 #print_fp_assumptions softmax_stable_equiv
 #guard_msgs (drop info) in

@@ -363,7 +363,7 @@ theorem Implements.intro (io : StreamMasked3DKernelIO₃ₓ₂)
   obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ xs ys zs hpre hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafe A.extent s₀ :=
     hts A.extent s₀ xs ys zs hpre hx hy hz hbr1 hbr2 hbr3 hbw1 hbw2
-  have hbridge := A.exec_flatten hd hcov _ s₀ hts' hok hu
+  have hbridge := A.exec_flatten hd hcov _ s₀ hts' hok hu (shapesValid_of_exec hexec)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩

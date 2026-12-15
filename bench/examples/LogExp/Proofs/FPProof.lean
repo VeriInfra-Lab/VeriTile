@@ -57,7 +57,7 @@ private theorem right_value : output back (FP.LogExp.value .libdevice back Ext.l
 
 private theorem actual_left : ∃ t, exec back left (g.on left back |>.initial initial) = some t ∧
     t.mem "y" 0 = Cell.mk .real (.fin (1 - 1/(2:ℝ)^24)) := by
-  obtain ⟨t,ran,values,_⟩ := original_run back "x" "y" 1 (g.on left back |>.initial initial) (fun _=>.fin 1) (fun _=>rfl)
+  obtain ⟨t,ran,values,_⟩ := original_run back "x" "y" 1 ⟨0, rfl⟩ (by decide) (g.on left back |>.initial initial) (fun _=>.fin 1) (fun _=>rfl)
   refine ⟨t,?_,?_⟩
   · -- Source operations have explicit fp32 tags.
     simpa [left,log_expKernel,FP.Structural.exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -69,7 +69,7 @@ private theorem actual_left : ∃ t, exec back left (g.on left back |>.initial i
 
 private theorem actual_right : ∃ t, exec back right (g.on right back |>.initial initial) = some t ∧
     t.mem "y" 0 = Cell.mk .real (.fin 1) := by
-  obtain ⟨t,ran,values,_⟩:=optimized_run back Ext.lt Ext.le rfl rfl "x" "y" 1 (g.on right back |>.initial initial) (fun _=>.fin 1) (fun _=>rfl)
+  obtain ⟨t,ran,values,_⟩:=optimized_run back Ext.lt Ext.le rfl rfl "x" "y" 1 ⟨0, rfl⟩ (by decide) (g.on right back |>.initial initial) (fun _=>.fin 1) (fun _=>rfl)
   refine ⟨t,?_,?_⟩
   · have lt : back.compareLt none .real = back.compareLt (some .fp32) .real := rfl
     have le : back.compareLe none .real = back.compareLe (some .fp32) .real := rfl

@@ -229,4 +229,9 @@ theorem onlineWelfordLoopBody_castFree (R : RoundingModel)
     evalOpR.eq_def, evalOp]
   rfl
 
+/-- The loop body only builds scalar tiles, so it always has valid shapes. -/
+@[simp] theorem onlineWelfordLoopBody_shapesValid (xReg : RegionName) (blockSize : Nat) :
+    Stmt.ShapesValidList (onlineWelfordLoopBody xReg blockSize) := by
+  simp [onlineWelfordLoopBody]
+
 end VeriTile.Examples

@@ -31,7 +31,7 @@ local registers BEFORE the scatter to `outReg`, so even if `outReg`
 aliases `xReg` or `yReg`, the result is correct. -/
 theorem add_kernel_masked_correct
     (xReg yReg outReg : RegionName)
-    (blockSize nElements : Nat) (_hBlockSize : 0 < blockSize)
+    (blockSize nElements : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576) (_hBlockSize : 0 < blockSize)
     (s : BlockState) (xs ys : Fin blockSize → ℝ)
     (h_x : ∀ j : Fin blockSize, s.pid * blockSize + j.val < nElements →
       s.readMem xReg (s.pid * blockSize + j.val) = xs j)
@@ -50,7 +50,7 @@ theorem add_kernel_masked_correct
     rfl
   simp [observeAt, exec, flat_vector_addKernel, stepStmts, stepStmt, evalOp,
         Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul,
-        ComparableDType.lt]
+        ComparableDType.lt, hBlock, hBlock']
   rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ h_inj (i, PUnit.unit)]
   by_cases hi : s.pid * blockSize + i.val < nElements
   · simp [hi, h_x i hi, h_y i hi]
@@ -83,7 +83,7 @@ set_option maxHeartbeats 1600000 in
 store is preserved by the run — in particular every cell of every region
 other than `outReg`, and the *inactive* lanes of the output window itself. -/
 private theorem addKernelMasked_frame (xReg yReg outReg : RegionName)
-    (B n : Nat) (s s1 : BlockState)
+    (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s s1 : BlockState)
     (hExec : exec ((flat_vector_addKernel xReg yReg outReg B n
       ).toAlgKernel) s = some s1)
     (r : RegionName) (o : Nat)
@@ -92,7 +92,7 @@ private theorem addKernelMasked_frame (xReg yReg outReg : RegionName)
     s1.mem r o = s.mem r o := by
   simp [exec, flat_vector_addKernel, ComputeKernel.toAlgKernel,
     stepStmts, stepStmt, evalOp, Tile.bop, Tile.cop, NumericDType.add,
-    NumericDType.mul, ComparableDType.lt] at hExec
+    NumericDType.mul, ComparableDType.lt, hBlock, hBlock'] at hExec
   subst hExec
   refine Eq.trans (foldl_store_preserve_cell _ _ _ r o _ _ ?_) rfl
   intro k _ hmk hc
@@ -102,7 +102,7 @@ private theorem addKernelMasked_frame (xReg yReg outReg : RegionName)
 output values, and frame off the active output lanes, from any launch state
 whose input windows are loaded at the **active lanes only**. This is what
 the `⊨` headline transports to flat memory. -/
-theorem addKernelMasked_region_run (B n : Nat) (hB : 0 < B)
+theorem addKernelMasked_region_run (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B)
     (s₀ : BlockState) (xs ys : Fin B → ℝ)
     (hx : ∀ j : Fin B, s₀.pid * B + j.val < n →
       s₀.readMem ⟨"x"⟩ (s₀.pid * B + j.val) = xs j)
@@ -116,7 +116,7 @@ theorem addKernelMasked_region_run (B n : Nat) (hB : 0 < B)
           (r ≠ ⟨"out"⟩ ∨ ∀ j : Fin B, s₀.pid * B + j.val < n →
             o ≠ s₀.pid * B + j.val) →
           s1.mem r o = s₀.mem r o) := by
-  have hobs := add_kernel_masked_correct ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B n hB s₀ xs ys
+  have hobs := add_kernel_masked_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B n hB s₀ xs ys
     hx hy
   rw [show exec (flat_vector_addKernel ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B n) s₀
       = exec ((flat_vector_addKernel ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B n).toAlgKernel) s₀
@@ -132,7 +132,7 @@ theorem addKernelMasked_region_run (B n : Nat) (hB : 0 < B)
       · have := hobs j
         rw [hsrc] at this
         simpa [observeAt, hj] using this
-      · refine addKernelMasked_frame ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B n s₀ s1 hsrc r o
+      · refine addKernelMasked_frame (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B n s₀ s1 hsrc r o
           (fun i hi ⟨hr, ho⟩ => ?_)
         rcases hcond with hne | hno
         · exact hne hr.symm

@@ -205,7 +205,7 @@ theorem ImplementsR.intro (io : StreamEmitMasked2DKernelIO₂)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys hu hx hy
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys hx hy hbr1 hbr2 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -384,7 +384,7 @@ theorem ImplementsR.intro (io : StreamEmitMasked2DKernelIO₁)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs hu hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs hx hbr1 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -649,7 +649,7 @@ theorem ImplementsR.intro (io : StreamGridStrideEmitMasked2DKernelIO₁)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs hpre hu hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs hpre hx hbr1 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -873,7 +873,7 @@ theorem ImplementsR.intro (io : StreamEmitMasked2DKernelIO₃)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys zs hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs hx hy hz hbr1 hbr2 hbr3 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -1065,7 +1065,7 @@ theorem ImplementsR.intro (io : StreamEmitMasked3DKernelIO₁)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs hu hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs hx hbr1 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -1414,7 +1414,7 @@ theorem ImplementsR.intro (io : StreamMetaEmitMasked3DKernelIO₂)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ m xs ys hu hm hx hy
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ m xs ys hm hx hy hbm hbr1 hbr2 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by
     rw [hregs]
     exact List.mem_append_right _ (by simp)
@@ -1649,7 +1649,7 @@ theorem ImplementsR.intro (io : StreamGroupedEmitMasked3DKernelIO)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs hu hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs hx hbr hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : ∀ o : Fin io.nOut, io.out o ∈ A.regions := by
     intro o
     rw [hregs]

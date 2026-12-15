@@ -58,7 +58,9 @@ theorem runtime_grid_formula (out : Region .nat) (s : BlockState) (gx gy : Nat)
       exact Stmt.TraceSafeList.nil_intro
   · intro _ _
     refine ⟨s.writeMemTyped .nat (Region.cast out) 0 (gx * 100 + gy), ?_, ?_, ?_⟩
-    · change stepStmts [Stmt.store .nat [] (.region out (.constNat 0))
+    · rw [exec_of_shapesValid ?hv]
+      case hv => simp [io, source]
+      change stepStmts [Stmt.store .nat [] (.region out (.constNat 0))
         (.add .nat .nil (.mul .nat .nil (.numPrograms 0) (.constNat 100)) (.numPrograms 1)) .none] s = _
       simp only [stepStmts, stepStmt, evalOp.eq_def, bind, Option.bind_some,
         TileShape.allIndices, List.foldl_cons, List.foldl_nil, Tile.scalar,

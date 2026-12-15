@@ -198,7 +198,7 @@ theorem ImplementsR.intro (io : StreamMasked2DKernelIO₂) {R : RoundingModel}
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys hu hx hy
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys hx hy hbr1 hbr2 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -378,7 +378,7 @@ theorem ImplementsR.intro (io : StreamMasked2DKernelIO₁) {R : RoundingModel}
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs hu hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs hx hbr1 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -679,7 +679,7 @@ theorem ImplementsR.intro (io : StreamMetaMasked3DKernelIO₂)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ m xs ys hu hm hx hy
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ m xs ys hm hx hy hbm hbr1 hbr2 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by
     rw [hregs]
     exact List.mem_append_right _ (by simp)

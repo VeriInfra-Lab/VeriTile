@@ -31,13 +31,16 @@ def optimizedIO (xReg yReg : RegionName) (B : Nat) : FP.PrefixKernel₁ :=
     io := (originalIO xReg yReg B).io.withKernel (log_exp_guardedKernel xReg yReg B) }
 
 /-- Under the admitted guarded relation, both kernels succeed, write equivalent
-fp32 outputs and preserve all other memory. Dimensions remain symbolic. -/
+fp32 outputs and preserve all other memory. Dimensions remain symbolic; Triton
+compiles the kernels only when `blockSize` is a power of 2 within the tensor
+size limit. -/
 specification log_exp_equiv (R : Rules)
-    (xReg yReg : RegionName) (blockSize : Nat) :
+    (xReg yReg : RegionName) (blockSize : Nat)
+    (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576) :
     originalIO xReg yReg blockSize ≡[R] optimizedIO xReg yReg blockSize := by
   apply Spec.FloatingPoint.ofNumerical (lhs := originalIO xReg yReg blockSize)
     (rhs := optimizedIO xReg yReg blockSize) (structural := fun _ _ => False) rfl rfl
-  exact Execution.equivalent R xReg yReg blockSize
+  exact Execution.equivalent (hBlock := hBlock) (hBlock' := hBlock') R xReg yReg blockSize
 
 #print_fp_assumptions log_exp_equiv
 

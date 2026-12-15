@@ -10,6 +10,7 @@ explicit numerical operations. Unsupported syntax fails. A structural proof
 must establish successful executions, not equality of two failures.
 -/
 import VeriTile.Triton.Core.Ast
+import VeriTile.Triton.Semantics.ShapeValid
 import VeriTile.Triton.Core.DiscreteReduction
 import VeriTile.Triton.Core.Reshape
 
@@ -1160,9 +1161,26 @@ decreasing_by all_goals omega
 
 end
 
-noncomputable def exec {α : Type} [Inhabited α] (M : Algebra α) :
-    ComputeKernel → State α → Option (State α)
-  | .mk _ _ code, s => run M code s
+/-- A kernel with an invalid tensor shape has no execution, as Triton does
+not compile it (`ComputeKernel.ShapesValid`). -/
+noncomputable def exec {α : Type} [Inhabited α] (M : Algebra α)
+    (k : ComputeKernel) (s : State α) : Option (State α) :=
+  shapeGuard k.ShapesValid (run M k.surfaceBody s)
+
+/-- Two programs with the same shape validity and the same statement-level
+run have the same execution. Rewrites that keep every tensor shape use this. -/
+theorem exec_congr_of_run {α : Type} [Inhabited α] {M : Algebra α} {k k' : ComputeKernel}
+    {s : State α} (hv : k.ShapesValid ↔ k'.ShapesValid)
+    (hr : run M k.surfaceBody s = run M k'.surfaceBody s) : exec M k s = exec M k' s := by
+  unfold exec
+  by_cases h : k.ShapesValid
+  · rw [shapeGuard_pos h, shapeGuard_pos (hv.mp h), hr]
+  · rw [shapeGuard_neg h, shapeGuard_neg (fun h' => h (hv.mpr h'))]
+
+theorem exec_of_shapesValid {α : Type} [Inhabited α] (M : Algebra α) {k : ComputeKernel}
+    (h : k.ShapesValid) (s : State α) : exec M k s = run M k.surfaceBody s := by
+  unfold exec
+  exact shapeGuard_pos h _
 
 theorem run_append {α : Type} [Inhabited α] (M : Algebra α)
     (before after : List ComputeStmt) (s : State α) :
@@ -1179,14 +1197,24 @@ theorem exec_seq_cons {α : Type} [Inhabited α] (M : Algebra α)
     (ins outs : List RegionName) (k : ComputeKernel) (ks : List ComputeKernel) (s : State α) :
     exec M (ComputeKernel.seq ins outs (k :: ks)) s =
       (exec M k s).bind (exec M (ComputeKernel.seq ins outs ks)) := by
-  cases k
-  simp only [ComputeKernel.seq, ComputeKernel.surfaceBody, List.flatMap_cons,
-    exec, run_append]
+  classical
+  have hb : (ComputeKernel.seq ins outs (k :: ks)).surfaceBody =
+      k.surfaceBody ++ (ComputeKernel.seq ins outs ks).surfaceBody := by
+    simp [ComputeKernel.seq, ComputeKernel.surfaceBody]
+  unfold exec
+  rw [hb, run_append]
+  by_cases h1 : k.ShapesValid <;>
+    by_cases h2 : (ComputeKernel.seq ins outs ks).ShapesValid <;>
+    simp only [ComputeKernel.shapesValid_seq_cons, h1, h2, and_self, and_true, and_false,
+      true_and, false_and, shapeGuard_true, shapeGuard_false, Option.bind_none]
+  cases run M k.surfaceBody s <;> rfl
 
 theorem exec_seq_nil {α : Type} [Inhabited α] (M : Algebra α)
     (ins outs : List RegionName) (s : State α) :
     exec M (ComputeKernel.seq ins outs []) s = some s := by
-  simp [ComputeKernel.seq, exec, run]
+  classical
+  rw [exec_of_shapesValid M (ComputeKernel.shapesValid_seq_nil ins outs)]
+  simp [ComputeKernel.seq, ComputeKernel.surfaceBody, run]
 
 /-- Empty typed maxima fail before invoking the opaque backend. -/
 @[simp] theorem evalOp_reduceMaxTyped_empty {α : Type} [Inhabited α]

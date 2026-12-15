@@ -69,6 +69,11 @@ open scoped VeriTile.Triton.KernelIO₁
 
 
 /-! ## Supporting lemma (private plumbing) -/
+/- After `obtain ⟨n, rfl⟩`, `simp` states the launch condition on `n`. -/
+private theorem succ_block_pow {n : Nat} [h : Fact (n + 1).isPowerOfTwo] : (n + 1).isPowerOfTwo := h.out
+private theorem succ_block_lt {n : Nat} [h : Fact (n + 1 ≤ 1048576)] : n < 1048576 := h.out
+attribute [local simp] succ_block_pow succ_block_lt
+
 section SoftmaxReciprocal.lemmas
 
 /-- Two `writeMemAsR` scatters over the same offsets agree cell-by-cell when
@@ -101,6 +106,12 @@ section SoftmaxReciprocal.theorems
 (nonempty), the state, and the rounding model `R`. -/
 variable (xReg yReg : RegionName) (N : Nat) (hN : 0 < N) (s : BlockState)
 variable (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact N.isPowerOfTwo] [blockMax : Fact (N ≤ 1048576)]
+private theorem block_pow_1 : N.isPowerOfTwo := blockPow.out
+private theorem block_max_1 : N ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_1 block_max_1
 
 include hN in
 /-- **divide refines reciprocal** (`ComputeRefine.Refines R`, no scratch): for
@@ -116,6 +127,8 @@ theorem softmax_reciprocal_refinement_view :
       (stable_softmaxKernel xReg yReg N)
       (reciprocal_softmaxKernel xReg yReg N) s [] := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   apply ComputeKernel.computeRefineR_of_toAlgKernel rfl rfl
   intro s0 lhs' rhs' hL hR hs0
   subst s0
@@ -154,12 +167,20 @@ section SoftmaxReciprocal.regionRun
 
 variable (xReg yReg : RegionName) (N : Nat) (s : BlockState)
 variable (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact N.isPowerOfTwo] [blockMax : Fact (N ≤ 1048576)]
+private theorem block_pow_2 : N.isPowerOfTwo := blockPow.out
+private theorem block_max_2 : N ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_2 block_max_2
 
 /-- The divide kernel terminates under `execR R` from every state. -/
 private theorem softmaxDiv_execR_isSome (hN : 0 < N) :
     ∃ s', execR R ((stable_softmaxKernel xReg yReg N).toAlgKernel) s
       = some s' := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   simp [execR, stable_softmaxKernel, stepStmtsR, stepStmtR, evalOpR.eq_def,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
         NumericDType.div, ComputeExpr.toAlgorithm?,
@@ -171,6 +192,8 @@ private theorem softmaxRecip_execR_isSome (hN : 0 < N) :
     ∃ s', execR R ((reciprocal_softmaxKernel xReg yReg N).toAlgKernel) s
       = some s' := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   simp [execR, reciprocal_softmaxKernel, stepStmtsR, stepStmtR, evalOpR.eq_def,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
         NumericDType.div, ComputeExpr.toAlgorithm?,
@@ -186,6 +209,8 @@ private theorem softmaxDiv_preservesR (hN : 0 < N) (s' : BlockState)
     (hcond : r ≠ yReg ∨ ∀ j : Fin N, o ≠ s.pid * N + j.val) :
     s'.mem r o = s.mem r o := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   simp only [BlockState.pid_eq] at hcond
   simp [execR, stable_softmaxKernel, stepStmtsR, stepStmtR, evalOpR.eq_def,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
@@ -209,6 +234,8 @@ private theorem softmaxRecip_preservesR (hN : 0 < N) (s' : BlockState)
     (hcond : r ≠ yReg ∨ ∀ j : Fin N, o ≠ s.pid * N + j.val) :
     s'.mem r o = s.mem r o := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   simp only [BlockState.pid_eq] at hcond
   simp [execR, reciprocal_softmaxKernel, stepStmtsR, stepStmtR, evalOpR.eq_def,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
@@ -240,6 +267,12 @@ section SoftmaxReciprocal.bridge
 
 variable (xReg yReg : RegionName) (N : Nat) (s : BlockState)
 variable (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact N.isPowerOfTwo] [blockMax : Fact (N ≤ 1048576)]
+private theorem block_pow_3 : N.isPowerOfTwo := blockPow.out
+private theorem block_max_3 : N ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_3 block_max_3
 
 /-- The divide kernel sits inside the bridge's covered fragment. -/
 theorem softmaxDiv_flattenOk :
@@ -266,6 +299,8 @@ theorem softmaxDiv_traceSafeR (hN : 0 < N) (bounds : RegionBounds)
     Kernel.TraceSafeR R bounds
       ((stable_softmaxKernel xReg yReg N).toAlgKernel) s := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy
   simp [stable_softmaxKernel, ComputeKernel.toAlgKernel, ComputeExpr.toAlgorithm?,
@@ -290,6 +325,8 @@ theorem softmaxRecip_traceSafeR (hN : 0 < N) (bounds : RegionBounds)
     Kernel.TraceSafeR R bounds
       ((reciprocal_softmaxKernel xReg yReg N).toAlgKernel) s := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy
   simp [reciprocal_softmaxKernel, ComputeKernel.toAlgKernel, ComputeExpr.toAlgorithm?,
@@ -346,9 +383,11 @@ equivalence — termination and the frames from the computational unfold, the
 bf16 store), unpacked at the execution pair by the library
 `ComputeRefine.Refines.out` — with the flat-memory bridge side conditions
 (`FlattenOk` + `TraceSafeR` per kernel). -/
-specification softmax_reciprocal_equiv (R : RoundingModel) (B : Nat)
+specification softmax_reciprocal_equiv (R : RoundingModel) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) :
     softmaxDivIO B ≡[R] softmaxRecipIO B := by
+  haveI : Fact B.isPowerOfTwo := ⟨hBlock⟩
+  haveI : Fact (B ≤ 1048576) := ⟨hBlock'⟩
   refine KernelIO₁.Equiv.intro _ _ ?_ ?_ ?_ ?_ ?_
   · -- FlattenOk, divide
     exact softmaxDiv_flattenOk ⟨"x"⟩ ⟨"y"⟩ B
@@ -356,13 +395,13 @@ specification softmax_reciprocal_equiv (R : RoundingModel) (B : Nat)
     exact softmaxRecip_flattenOk ⟨"x"⟩ ⟨"y"⟩ B
   · -- TraceSafeR, divide
     intro bounds t h1 h2 _
-    simp only [softmaxDivIO] at h1 h2 ⊢
+    simp only [softmaxDivIO, hBlock, hBlock'] at h1 h2 ⊢
     exact softmaxDiv_traceSafeR ⟨"x"⟩ ⟨"y"⟩ B t R hB bounds h1 h2
   · -- TraceSafeR, reciprocal (window hypotheses are io₁'s = the shared ones)
     intro bounds t h1 h2 _
     simp only [softmaxDivIO, softmaxRecipIO] at h1 h2 ⊢
     exact softmaxRecip_traceSafeR ⟨"x"⟩ ⟨"y"⟩ B t R hB bounds h1 h2
-  · -- the region-model equivalence, from ANY state s₀ (no input hypotheses)
+  · -- the region-model equivalence (hBlock := hBlock) (hBlock' := hBlock'), from ANY state s₀ (no input hypotheses)
     intro s₀
     simp only [softmaxDivIO, softmaxRecipIO]
     obtain ⟨s1, hexec1⟩ := softmaxDiv_execR_isSome ⟨"x"⟩ ⟨"y"⟩ B s₀ R hB
@@ -400,7 +439,7 @@ trusted statement) the file stops compiling. See
 #axiomsClean softmax_reciprocal_equiv
 
 -- (2) The headline's statement surface is the two IO signatures plus the
--- audit-once kernel-equivalence combinator — NO spec (there are none on the
+-- audit-once kernel-equivalence (hBlock := hBlock) (hBlock' := hBlock') combinator — NO spec (there are none on the
 -- rounding layer), no other project constant.
 #stmtSurfaceSubset softmax_reciprocal_equiv ⊆
   [softmaxDivIO, softmaxRecipIO, VeriTile.Triton.KernelIO₁.Equiv,

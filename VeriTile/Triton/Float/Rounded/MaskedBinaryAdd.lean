@@ -87,26 +87,27 @@ theorem roundedGood (r : Rounding) (plans : Plans) :
   congr 1
   cases a <;> cases b <;> simp [Ext.add, add_comm]
 
-private def leftExecution (M : Algebra Ext) (n B : Nat) (s : State Ext) :
+private def leftExecution (M : Algebra Ext) (n B : Nat) (hB : B.isPowerOfTwo) (hB' : B ≤ 1048576) (s : State Ext) :
     {t : State Ext // FP.Structural.exec M (originalKernel n B) s = some t} := by
   refine ⟨?_, ?_⟩
   swap
   simp [originalKernel, add_kernel, FP.Structural.exec, run, step, evalExpr,
     evalComputeOp, evalOp_unfold, Option.bind, numeric, numericLt, natLt, bop,
-    store, Region.cast, State.setReg, ComputeDType.eraseDType]
+    store, Region.cast, State.setReg, ComputeDType.eraseDType, hB, hB']
   rfl
 
-private def rightExecution (M : Algebra Ext) (n B : Nat) (s : State Ext) :
+private def rightExecution (M : Algebra Ext) (n B : Nat) (hB : B.isPowerOfTwo) (hB' : B ≤ 1048576) (s : State Ext) :
     {t : State Ext // FP.Structural.exec M (commutedKernel n B) s = some t} := by
   refine ⟨?_, ?_⟩
   swap
   simp [commutedKernel, add_commuted_kernel, FP.Structural.exec, run, step, evalExpr,
     evalComputeOp, evalOp_unfold, Option.bind, numeric, numericLt, natLt, bop,
-    store, Region.cast, State.setReg, ComputeDType.eraseDType]
+    store, Region.cast, State.setReg, ComputeDType.eraseDType, hB, hB']
   rfl
 
-private theorem sameMemory (M : Algebra Ext) (good : Good M) (n B : Nat) (s : State Ext) :
-    (leftExecution M n B s).val.mem = (rightExecution M n B s).val.mem := by
+private theorem sameMemory (M : Algebra Ext) (good : Good M) (n B : Nat) (hB : B.isPowerOfTwo) (hB' : B ≤ 1048576)
+    (s : State Ext) :
+    (leftExecution M n B hB hB' s).val.mem = (rightExecution M n B hB hB' s).val.mem := by
   simp only [leftExecution, rightExecution, bop, Broadcast.leftIndex,
     Broadcast.rightIndex, decide_eq_true_eq,
     State.masked_scatter_memory,
@@ -146,9 +147,9 @@ private theorem safe_right (M : Algebra Ext) (n B : Nat) (bounds : RegionName �
   repeat' apply And.intro
   all_goals first | exact True.intro | exact hx | exact hy | exact ho
 
-private theorem frame_left (M : Algebra Ext) (n B : Nat) (s : State Ext)
+private theorem frame_left (M : Algebra Ext) (n B : Nat) (hB : B.isPowerOfTwo) (hB' : B ≤ 1048576) (s : State Ext)
     (pid : s.pids 0 = 0) (vals : (io Ext n B).Inputs) :
-    (io Ext n B).Frame vals s (leftExecution M n B s).val := by
+    (io Ext n B).Frame vals s (leftExecution M n B hB hB' s).val := by
   intro r o outside
   simp only [leftExecution, bop, Broadcast.leftIndex, Broadcast.rightIndex,
     decide_eq_true_eq, pid, Nat.zero_mul, Nat.zero_add, Option.getD_some]
@@ -165,7 +166,10 @@ private theorem frame_left (M : Algebra Ext) (n B : Nat) (s : State Ext)
     simpa [TileShape.linearIndex, TileShape.product] using hf.resolve_left (not_not_intro h)
   · exact Or.inl h
 
-theorem agree (M : Algebra Ext) (good : Good M) (n B : Nat) (allowed : (io Ext n B).Inputs → Prop) :
+/-- Triton compiles the kernel only when `BLOCK_SIZE` is a power of 2 within
+the tensor size limit; otherwise neither program executes. -/
+theorem agree (M : Algebra Ext) (good : Good M) (n B : Nat) (hB : B.isPowerOfTwo) (hB' : B ≤ 1048576)
+    (allowed : (io Ext n B).Inputs → Prop) :
     ProgramIO.Implementation.Equivalent
       (single (originalKernel n B) M (fun v => admissible n B v ∧ allowed v))
       (single (commutedKernel n B) M (fun v => admissible n B v ∧ allowed v)) := by
@@ -200,10 +204,10 @@ theorem agree (M : Algebra Ext) (good : Good M) (n B : Nat) (allowed : (io Ext n
     have hb := inb.2.2.1 k (i,PUnit.unit) hm
     change TileShape.linearIndex [B] (i,PUnit.unit) < bounds "out" at hb
     simpa [TileShape.linearIndex,TileShape.product] using hb
-  let a := (leftExecution M n B s).val
-  let b := (rightExecution M n B s).val
-  have mem : a.mem = b.mem := sameMemory M good n B s
-  have frame : (io Ext n B).Frame vals initial a := frame_left M n B s pid vals
+  let a := (leftExecution M n B hB hB' s).val
+  let b := (rightExecution M n B hB hB' s).val
+  have mem : a.mem = b.mem := sameMemory M good n B hB hB' s
+  have frame : (io Ext n B).Frame vals initial a := frame_left M n B hB hB' s pid vals
   refine ⟨?_, ?_, a, b, ?_, ?_, ?_, frame, ?_⟩
   · change ScheduleSafe bounds [{ kernel := originalKernel n B, backend := M, pids := fun _ => 0 }] initial
     rw [scheduleSafe_singleton]
@@ -212,9 +216,9 @@ theorem agree (M : Algebra Ext) (good : Good M) (n B : Nat) (allowed : (io Ext n
     rw [scheduleSafe_singleton]
     exact safe_right M n B bounds s pid hx hy ho
   · change runSchedule [{ kernel := originalKernel n B, backend := M, pids := fun _ => 0 }] initial = some a
-    rw [runSchedule_singleton]; exact (leftExecution M n B s).property
+    rw [runSchedule_singleton]; exact (leftExecution M n B hB hB' s).property
   · change runSchedule [{ kernel := commutedKernel n B, backend := M, pids := fun _ => 0 }] initial = some b
-    rw [runSchedule_singleton]; exact (rightExecution M n B s).property
+    rw [runSchedule_singleton]; exact (rightExecution M n B hB hB' s).property
   · intro o j hj
     change mapCell id (a.mem _ _) = mapCell id (b.mem _ _)
     rw [mem]

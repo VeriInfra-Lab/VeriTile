@@ -44,7 +44,7 @@ theorem legal_inputs (N stride : Nat) (hn : 0<N) (hw : N<2^64) :
     · intro k; exact k.elim0
   · intro k j act; change Fin 1 at k; fin_cases k; rfl
 
-theorem equivalence_proof (N stride : Nat) (R : Rules) :
+theorem equivalence_proof (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (R : Rules) :
     original N stride ≡[R] candidate N stride := by
   apply RoundedKernelPair.of_equivalent R (p:=original N stride) (q:=candidate N stride) rfl
   intro r ok plans vals adm std bounds hb initial cells xs hx ys hy
@@ -84,9 +84,9 @@ theorem equivalence_proof (N stride : Nat) (R : Rules) :
     rw [e,hv]
     exact Admitted.standard_load_finite r plans v bv
   choose x hx' using finite
-  obtain ⟨a,b,ra,rb,same,fa⟩ := admitted_outputs r ok plans "mean" "variance" stride x s
+  obtain ⟨a,b,ra,rb,same,fa⟩ := admitted_outputs (hBlock := hBlock) (hBlock' := hBlock') r ok plans "mean" "variance" stride x s
     adm.1 adm.2 (by decide) hx'
-  have hs := both_safe M N stride s bounds pid len bm bv
+  have hs := both_safe (hBlock := hBlock) (hBlock' := hBlock') M N stride s bounds pid len bm bv
   have frameA : (IO.FP.io Ext N stride).Frame vals initial a := by
     intro rg off outside
     have hm := outside.1 (0:Fin 2) ((0:Fin 1),()) trivial

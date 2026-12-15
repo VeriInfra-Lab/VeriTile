@@ -22,10 +22,10 @@ open scoped VeriTile.Spec
 
 /-- Both original kernels compute the same numerical expression on active
 lanes. Dimensions are arbitrary, including zero and partial blocks. -/
-specification swiglu_equiv (n B : Nat) : fusedIO n B ≡[R] unfusedIO n B := by
+specification swiglu_equiv (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) : fusedIO n B ≡[R] unfusedIO n B := by
   apply Spec.FloatingPoint.ofStructural (lhs := fusedIO n B) (rhs := unfusedIO n B)
     (structural := MaskedIO₂Equiv) rfl rfl
-  exact Execution.equivalent n B
+  exact Execution.equivalent (hBlock := hBlock) (hBlock' := hBlock') n B
 
 #print_fp_assumptions swiglu_equiv
 

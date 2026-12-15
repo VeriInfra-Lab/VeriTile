@@ -565,7 +565,10 @@ theorem FlatAlloc.execR_flatten_deadPtrTail (A : FlatAlloc)
     ∃ s', execR R (A.flattenKernel k) (A.flattenState s₀) = some s' ∧
       s'.ObsAgree (A.flattenState s1) := by
   intro s1 hrun
-  simp only [execR, hbody] at hrun
+  have hv := shapesValid_of_execR hrun
+  have hvF : (A.flattenKernel k).ShapesValid := A.shapesValid_flattenStmts k.body hv
+  rw [execR_of_shapesValid R hv] at hrun
+  simp only [hbody] at hrun
   rw [stepStmtsR_append R pre _ s₀] at hrun
   cases hpre : stepStmtsR R pre s₀ with
   | none =>
@@ -594,7 +597,8 @@ theorem FlatAlloc.execR_flatten_deadPtrTail (A : FlatAlloc)
               eOp stOp core tail htail hokCore hokB hokE hokS sP huP hmsB
               hmsE hmsS P hloop' sL hstmt
           refine ⟨t, ?_, hsl ▸ hobs⟩
-          simp only [execR, FlatAlloc.flattenKernel, hbody]
+          rw [execR_of_shapesValid R hvF]
+          simp only [FlatAlloc.flattenKernel, hbody]
           rw [A.flattenStmts_append pre _,
             stepStmtsR_append R (A.flattenStmts pre) _ _,
             A.stepStmtsR_flatten hd hcov R pre s₀ hmsPre hokPre hu, hpre,

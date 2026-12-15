@@ -5,6 +5,7 @@ Statement stepping, kernel execution, and execution-state preservation lemmas.
 -/
 
 import VeriTile.Triton.Semantics.EvalOp
+import VeriTile.Triton.Semantics.ShapeValid
 import VeriTile.Triton.Semantics.AtomicReduction
 
 namespace VeriTile.Triton
@@ -474,8 +475,31 @@ namespace stepForRangeIntAux
 
 end stepForRangeIntAux
 
+/-- Triton compiles a kernel only when every tensor shape in it is valid
+(`Kernel.ShapesValid`); a kernel with an invalid shape has no execution. -/
 noncomputable def exec (k : Kernel) (s : BlockState) : Option BlockState :=
-  stepStmts k.body s
+  shapeGuard k.ShapesValid (stepStmts k.body s)
+
+theorem exec_of_shapesValid {k : Kernel} (h : k.ShapesValid) (s : BlockState) :
+    exec k s = stepStmts k.body s := by
+  unfold exec
+  exact shapeGuard_pos h _
+
+theorem shapesValid_of_exec {k : Kernel} {s s' : BlockState} (h : exec k s = some s') :
+    k.ShapesValid := by
+  classical
+  unfold exec at h
+  exact (shapeGuard_eq_some.mp h).1
+
+theorem stepStmts_of_exec {k : Kernel} {s s' : BlockState} (h : exec k s = some s') :
+    stepStmts k.body s = some s' := by
+  rw [← exec_of_shapesValid (shapesValid_of_exec h)]
+  exact h
+
+theorem exec_of_not_shapesValid {k : Kernel} (h : ¬ k.ShapesValid) (s : BlockState) :
+    exec k s = none := by
+  unfold exec
+  exact shapeGuard_neg h _
 
 theorem stepStmt_atomicAdd_regs {dtype : TileDType} (hnum : NumericDType dtype)
     {shape : TileShape} {mem : MemAccess dtype shape} {val : Op dtype shape}
@@ -1017,7 +1041,9 @@ end
 theorem exec_pid {k : Kernel} {s s' : BlockState}
     (h : exec k s = some s') :
     s'.pid = s.pid := by
-  exact stepStmts_pid h
+  classical
+  unfold exec at h
+  exact stepStmts_pid (shapeGuard_eq_some.mp h).2
 
 example : evalOp (.const 5) default = some (Tile.scalar (some 5)) := by
   unfold evalOp

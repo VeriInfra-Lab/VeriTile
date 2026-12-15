@@ -19,26 +19,26 @@ private theorem cmp_lt (r : Rounding) (plans : Plans) (p : Option ComputeDType) 
 private theorem cmp_eq (r : Rounding) (plans : Plans) (p : Option ComputeDType) (d : FloatDType) :
     (model r plans).compareEq p d=some Ext.eq := rfl
 
-private def leftExecution (r : Rounding) (plans : Plans) (lr wd b1 b2 : ℝ) (n B : Nat) (s : State Ext) :
+private def leftExecution (r : Rounding) (plans : Plans) (lr wd b1 b2 : ℝ) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State Ext) :
     {t : State Ext // FP.Structural.exec (model r plans) (originalKernel lr wd b1 b2 n B) s=some t} := by
   refine ⟨?_,?_⟩
   swap
   simp (maxSteps:=1000000) [originalKernel,update_fn_kernel,FP.Structural.exec,run,step,evalExpr,evalComputeOp,
     evalOp_unfold,Option.bind,numeric,numericLt,numericEq,natLt,bop,store,Region.cast,State.setReg,
-    ComputeDType.eraseDType,cmp_lt,cmp_eq,State.scatter_regs,State.masked_scatter_regs,State.masked_scatter_pids,decide_eq_true_eq]
+    ComputeDType.eraseDType,cmp_lt,cmp_eq,State.scatter_regs,State.masked_scatter_regs,State.masked_scatter_pids,decide_eq_true_eq,hBlock,hBlock']
   rfl
 
-private def rightExecution (r : Rounding) (plans : Plans) (lr wd b1 b2 : ℝ) (n B : Nat) (s : State Ext) :
+private def rightExecution (r : Rounding) (plans : Plans) (lr wd b1 b2 : ℝ) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State Ext) :
     {t : State Ext // FP.Structural.exec (model r plans) (optimizedKernel lr wd b1 b2 n B) s=some t} := by
   refine ⟨?_,?_⟩
   swap
   simp (maxSteps:=1000000) [optimizedKernel,commuted_updateKernel,FP.Structural.exec,run,step,evalExpr,evalComputeOp,
     evalOp_unfold,Option.bind,numeric,numericLt,numericEq,natLt,bop,store,Region.cast,State.setReg,
-    ComputeDType.eraseDType,cmp_lt,cmp_eq,State.scatter_regs,State.masked_scatter_regs,State.masked_scatter_pids,decide_eq_true_eq]
+    ComputeDType.eraseDType,cmp_lt,cmp_eq,State.scatter_regs,State.masked_scatter_regs,State.masked_scatter_pids,decide_eq_true_eq,hBlock,hBlock']
   rfl
 
-private theorem sameMemory (r : Rounding) (plans : Plans) (lr wd b1 b2 : ℝ) (n B : Nat) (s : State Ext) :
-    (leftExecution r plans lr wd b1 b2 n B s).val.mem=(rightExecution r plans lr wd b1 b2 n B s).val.mem := by
+private theorem sameMemory (r : Rounding) (plans : Plans) (lr wd b1 b2 : ℝ) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State Ext) :
+    (leftExecution (hBlock := hBlock) (hBlock' := hBlock') r plans lr wd b1 b2 n B s).val.mem=(rightExecution (hBlock := hBlock) (hBlock' := hBlock') r plans lr wd b1 b2 n B s).val.mem := by
   simp only [leftExecution,rightExecution,bop,Broadcast.leftIndex,Broadcast.rightIndex,decide_eq_true_eq,
     State.masked_scatter_memory,State.setReg_mem]
   congr 1
@@ -65,9 +65,9 @@ private theorem both_safe (r : Rounding) (plans : Plans) (lr wd b1 b2 : ℝ) (n 
   all_goals repeat' apply And.intro
   all_goals first | exact hp | exact hg | exact hm | trivial
 
-private theorem frame_left (r : Rounding) (plans : Plans) (lr wd b1 b2 : ℝ) (n B : Nat) (s : State Ext)
+private theorem frame_left (r : Rounding) (plans : Plans) (lr wd b1 b2 : ℝ) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State Ext)
     (pid : s.pids 0=0) (vals : (IO.FP.io Ext lr wd b1 b2 n B).Inputs) :
-    (IO.FP.io Ext lr wd b1 b2 n B).Frame vals s (leftExecution r plans lr wd b1 b2 n B s).val := by
+    (IO.FP.io Ext lr wd b1 b2 n B).Frame vals s (leftExecution (hBlock := hBlock) (hBlock' := hBlock') r plans lr wd b1 b2 n B s).val := by
   intro rg off outside
   have h0 : rg≠"p" ∨ ∀ i : TileIndex [B], i∈TileShape.allIndices [B] → i.1.val<n → off≠i.1.val := by
     by_cases h:rg="p"
@@ -113,7 +113,7 @@ theorem legal_inputs (lr wd b1 b2 : ℝ) (n B : Nat) :
     · intro k;exact k.elim0
   · intro k j act;change Fin 3 at k;fin_cases k <;> rfl
 
-theorem equivalence_proof (lr wd b1 b2 : ℝ) (n B : Nat) (R : Rules) :
+theorem equivalence_proof (lr wd b1 b2 : ℝ) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) :
     original lr wd b1 b2 n B ≡[R] candidate lr wd b1 b2 n B := by
   apply RoundedKernelPair.of_equivalent R
     (p:=original lr wd b1 b2 n B) (q:=candidate lr wd b1 b2 n B) rfl
@@ -148,16 +148,16 @@ theorem equivalence_proof (lr wd b1 b2 : ℝ) (n B : Nat) (R : Rules) :
     change TileShape.linearIndex [B] (i,())<_ at h
     simpa [TileShape.linearIndex,TileShape.product] using h
   have safe:=both_safe r plans lr wd b1 b2 n B s bounds pid hinput0 hinput1 hinput2
-  let u:=(leftExecution r plans lr wd b1 b2 n B s).val
-  let v:=(rightExecution r plans lr wd b1 b2 n B s).val
-  have mem : u.mem=v.mem := sameMemory r plans lr wd b1 b2 n B s
+  let u:=(leftExecution (hBlock := hBlock) (hBlock' := hBlock') r plans lr wd b1 b2 n B s).val
+  let v:=(rightExecution (hBlock := hBlock) (hBlock' := hBlock') r plans lr wd b1 b2 n B s).val
+  have mem : u.mem=v.mem := sameMemory (hBlock := hBlock) (hBlock' := hBlock') r plans lr wd b1 b2 n B s
   have frame : (IO.FP.io Ext lr wd b1 b2 n B).Frame vals initial u :=
-    frame_left r plans lr wd b1 b2 n B s pid vals
+    frame_left (hBlock := hBlock) (hBlock' := hBlock') r plans lr wd b1 b2 n B s pid vals
   refine ⟨⟨safe.1,fun _ _=>trivial⟩,⟨safe.2,fun _ _=>trivial⟩,u,v,?_,?_,?_,frame,?_⟩
   · change (FP.Structural.exec (model r plans) a s).bind some=some u
-    exact congrArg (fun x : Option (State Ext)=>x.bind some) (leftExecution r plans lr wd b1 b2 n B s).property
+    exact congrArg (fun x : Option (State Ext)=>x.bind some) (leftExecution (hBlock := hBlock) (hBlock' := hBlock') r plans lr wd b1 b2 n B s).property
   · change (FP.Structural.exec (model r plans) z s).bind some=some v
-    exact congrArg (fun x : Option (State Ext)=>x.bind some) (rightExecution r plans lr wd b1 b2 n B s).property
+    exact congrArg (fun x : Option (State Ext)=>x.bind some) (rightExecution (hBlock := hBlock) (hBlock' := hBlock') r plans lr wd b1 b2 n B s).property
   · intro o j act;unfold outputCell;rw [mem]
   · intro rg off outside;rw [←mem];exact frame rg off outside
 

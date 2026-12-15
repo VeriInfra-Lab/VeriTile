@@ -16,7 +16,7 @@ open VeriTile.Examples (InputRowLoadedAt onlineWelfordLoopBody)
 open WelfordCorrect (stepStmt_assign_inv welfordLoop_traceSafe welfordBody_pid_preserved)
 open scoped VeriTile.Triton.KernelIO₃
 
-specification two_pass_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε : ℝ) :
+specification two_pass_layernorm_correct (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) :
     Spec.Real (twoPassIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
@@ -33,12 +33,12 @@ specification two_pass_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε
   · intro s xs gs bs hx hg hb
     rw [halg]
     simp only [twoPassIO, Nat.zero_add] at hg hb
-    obtain ⟨t, he, hv, hf⟩ := twoPass_region_run N stride hWord ε s xs gs bs hx hg hb
+    obtain ⟨t, he, hv, hf⟩ := twoPass_region_run (hBlock := hBlock) (hBlock' := hBlock') N stride hWord ε s xs gs bs hx hg hb
     refine ⟨t, he, ?_, ?_⟩
     · simpa [twoPassMean, twoPassS] using hv
     · intro r o hmiss _; exact hf r o hmiss
 
-specification fused_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε : ℝ) :
+specification fused_layernorm_correct (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) :
     Spec.Real (fusedIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
@@ -55,7 +55,7 @@ specification fused_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε : 
   · intro s xs gs bs hx hg hb
     rw [halg]
     simp only [fusedIO, Nat.zero_add] at hg hb
-    obtain ⟨t, he, hv, hf⟩ := fused_region_run N stride hWord ε s xs gs bs hx hg hb
+    obtain ⟨t, he, hv, hf⟩ := fused_region_run (hBlock := hBlock) (hBlock' := hBlock') N stride hWord ε s xs gs bs hx hg hb
     refine ⟨t, he, ?_, ?_⟩
     · simpa [twoPassMean, twoPassS] using hv
     · intro r o hmiss _; exact hf r o hmiss

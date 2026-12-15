@@ -102,7 +102,8 @@ noncomputable def formula (res : Tile .real [S, D]) (branch : Tile .real [T, D])
   Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)
 
-specification mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
+specification mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ)
+    (hShape : MatrixShapes S T D) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOriginal S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "out" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         ((formula (readMatrix s "res_mix" (s.pid * (S * D)) S D)
@@ -110,11 +111,12 @@ specification mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ) (s : Bloc
           (readMatrix s "h_post" 0 T S) tau iters).data i).unbotD 0) ∧
       (∀ (r : RegionName) o, (r ≠ "out" ∨ ∀ i : TileIndex [S, D],
         o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) → t.mem r o = s.mem r o)) := by
-  exact matrix_original_run S T D iters tau s
+  exact matrix_original_run S T D iters tau hShape s
 
 #axiomsClean mhc_depth_matrix_correct
 
-specification mhc_depth_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
+specification mhc_depth_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
+    (hShape : MatrixShapes S T D) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "out" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         ((formula (readMatrix s "res_mix" (s.pid * (S * D)) S D)
@@ -122,7 +124,7 @@ specification mhc_depth_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
           (readMatrix s "h_post" 0 T S) tau iters).data i).unbotD 0) ∧
       (∀ (r : RegionName) o, (r ≠ "out" ∨ ∀ i : TileIndex [S, D],
         o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) → t.mem r o = s.mem r o)) := by
-  exact matrix_optimized_run S T D iters tau s
+  exact matrix_optimized_run S T D iters tau hShape s
 
 #axiomsClean mhc_depth_matrix_optimized_correct
 
@@ -131,7 +133,7 @@ open scoped VeriTile.Triton.KernelIO₃
 /-- Successful pointer-kernel execution, independent matrix formula and frame,
 for every disjoint placement whose buffers cover the declared windows. -/
 specification mhc_depth_matrix_flat_correctness (optimized : Bool)
-    (S T D iters : Nat) (tau : ℝ) :
+    (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShapes S T D) :
     Spec.Real (matrixIO optimized S T D iters tau ⊨ fun res branch logits i =>
       ((formula (matrixTile res) (matrixTile branch) (matrixTile logits) tau iters).data
         (matrixIndex i)).unbotD 0) := by
@@ -141,7 +143,7 @@ specification mhc_depth_matrix_flat_correctness (optimized : Bool)
     simp only [matrixIO, Nat.zero_add] at h1 h2 h3 h4
     simpa only [matrixIO, apply_ite] using Memory.traceSafe optimized S T D iters tau bounds s h1 h2 h3 h4
   · intro s xs ys zs hx hy hz
-    obtain ⟨t, ht, hv, hf⟩ := matrix_region_run optimized S T D iters tau s xs ys zs hx hy hz
+    obtain ⟨t, ht, hv, hf⟩ := matrix_region_run optimized S T D iters tau hShape s xs ys zs hx hy hz
     refine ⟨t, ?_, hv, fun r o h _ => hf r o h⟩
     simpa only [matrixIO, apply_ite] using ht
 

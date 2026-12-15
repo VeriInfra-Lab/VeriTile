@@ -87,7 +87,7 @@ theorem observations (eraseCast : Bool) (i : Fin 2) :
   have cases : i = 0 ∨ i = 1 := by omega
   rcases cases with rfl | rfl <;> cases eraseCast <;>
     norm_num [Scheduled.observe₁, original, optimized, writeZero, writeOne,
-      Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold, store,
+      Structural.exec, ComputeKernel.surfaceBody, run, step, evalExpr, evalComputeOp, evalOp_unfold, store,
       State.setReg, State.write, Scheduled.Profile.algebra, Scheduled.fp32,
       ScalarReduction.algebra, Algebra.withDefaultPrecision, model, initial,
       Software.strictFP32, Software.scalarFP32, Software.fp32Context, residual, zero, one,

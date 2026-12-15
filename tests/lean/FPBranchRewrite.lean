@@ -50,6 +50,8 @@ theorem nested_arms (R : FP.ScalarArithmetic.Rules) :
 
 -- An absent guard, the wrong arm, or a guard before a different prefix cannot
 -- justify the rewrite. Keep matching signatures so these test the proof path.
+-- The rejected searches walk the whole rule set before failing.
+set_option maxHeartbeats 4000000 in
 set_option linter.unusedVariables false in
 example (R : FP.ScalarArithmetic.Rules) : True := by
   fail_if_success

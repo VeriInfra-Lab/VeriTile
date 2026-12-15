@@ -258,7 +258,7 @@ theorem online_projection (xReg meanReg varReg : RegionName) (N stride : Nat) :
   exact projected_erasure (onlineWelfordKernel xReg meanReg varReg N stride) _ rfl
 
 /-- Direct mean/variance computation, including the totalized empty-row case. -/
-theorem twopass_region_run (N stride : Nat) (hWord : N < 2^64) (s : BlockState) (xs : Fin N → ℝ)
+theorem twopass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (s : BlockState) (xs : Fin N → ℝ)
     (hx : InputRowLoadedAt s "x" stride N xs) :
     ∃ t, exec (twopassMathKernel "x" "mean" "var" N stride).toAlgKernel s = some t ∧
       t.readMem "mean" 0 = twoPassMean xs ∧
@@ -273,7 +273,7 @@ theorem twopass_region_run (N stride : Nat) (hWord : N < 2^64) (s : BlockState) 
   simp [twoPassStatements, twopassMathKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Tile.bop, Tile.natToReal, NumericDType.add, NumericDType.mul, NumericDType.sub,
     NumericDType.div, Tile.reduceSumDrop,
-    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hmod]
+    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hmod, hBlock, hBlock']
   refine ⟨?_, ?_, ?_⟩
   · simp [hx, twoPassMean]
     rfl

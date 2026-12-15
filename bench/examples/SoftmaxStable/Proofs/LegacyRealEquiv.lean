@@ -79,6 +79,11 @@ open scoped VeriTile.Triton.KernelIO₁
 
 
 /-! ## Supporting lemma (private plumbing) -/
+/- After `obtain ⟨n, rfl⟩`, `simp` states the launch condition on `n`. -/
+private theorem succ_block_pow {n : Nat} [h : Fact (n + 1).isPowerOfTwo] : (n + 1).isPowerOfTwo := h.out
+private theorem succ_block_lt {n : Nat} [h : Fact (n + 1 ≤ 1048576)] : n < 1048576 := h.out
+attribute [local simp] succ_block_pow succ_block_lt
+
 section Softmax.lemmas
 
 /-- Two `writeMemAsR` scatters over the same offsets agree cell-by-cell when
@@ -111,6 +116,12 @@ section Softmax.theorems
 (nonempty), the state, and the rounding model `R`. -/
 variable (xReg yReg : RegionName) (blockSize : Nat) (hN : 0 < blockSize) (s : BlockState)
 variable (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact blockSize.isPowerOfTwo] [blockMax : Fact (blockSize ≤ 1048576)]
+private theorem block_pow_1 : blockSize.isPowerOfTwo := blockPow.out
+private theorem block_max_1 : blockSize ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_1 block_max_1
 
 include hN in
 /-- **naive refines stable** (`ComputeRefine.Refines R`, no scratch): for the
@@ -127,6 +138,8 @@ theorem softmax_kernels_refinement_view :
       (naive_softmaxKernel xReg yReg blockSize)
       (stable_softmaxKernel xReg yReg blockSize) s [] := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   apply ComputeKernel.computeRefineR_of_toAlgKernel rfl rfl
   intro s0 lhs' rhs' hL hR hs0
   subst s0
@@ -168,6 +181,12 @@ section Softmax.run
 
 variable (xReg yReg : RegionName) (blockSize : Nat) (hN : 0 < blockSize)
 variable (s : BlockState) (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact blockSize.isPowerOfTwo] [blockMax : Fact (blockSize ≤ 1048576)]
+private theorem block_pow_2 : blockSize.isPowerOfTwo := blockPow.out
+private theorem block_max_2 : blockSize ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_2 block_max_2
 
 include hN in
 /-- The naive kernel terminates under `execR R` from every state. -/
@@ -175,6 +194,8 @@ private theorem softmax_naive_execR_isSome :
     ∃ s', execR R ((naive_softmaxKernel xReg yReg blockSize).toAlgKernel) s
       = some s' := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   simp [execR, naive_softmaxKernel, stepStmtsR, stepStmtR, evalOpR.eq_def,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.div,
         ComputeExpr.toAlgorithm?, Tile.reduceSumDrop,
@@ -187,6 +208,8 @@ private theorem softmax_stable_execR_isSome :
     ∃ s', execR R ((stable_softmaxKernel xReg yReg blockSize).toAlgKernel) s
       = some s' := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   simp [execR, stable_softmaxKernel, stepStmtsR, stepStmtR, evalOpR.eq_def,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
         NumericDType.div, ComputeExpr.toAlgorithm?,
@@ -202,6 +225,8 @@ private theorem softmax_naive_frameR (s' : BlockState) (r : RegionName) (o : Nat
       = some s') :
     s'.mem r o = s.mem r o := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   simp [execR, naive_softmaxKernel, stepStmtsR, stepStmtR, evalOpR.eq_def,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.div,
         ComputeExpr.toAlgorithm?, Tile.reduceSumDrop,
@@ -223,6 +248,8 @@ private theorem softmax_stable_frameR (s' : BlockState) (r : RegionName) (o : Na
       = some s') :
     s'.mem r o = s.mem r o := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   simp [execR, stable_softmaxKernel, stepStmtsR, stepStmtR, evalOpR.eq_def,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
         NumericDType.div, ComputeExpr.toAlgorithm?,
@@ -252,6 +279,12 @@ section Softmax.bridge
 
 variable (xReg yReg : RegionName) (blockSize : Nat) (hN : 0 < blockSize)
 variable (s : BlockState) (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact blockSize.isPowerOfTwo] [blockMax : Fact (blockSize ≤ 1048576)]
+private theorem block_pow_3 : blockSize.isPowerOfTwo := blockPow.out
+private theorem block_max_3 : blockSize ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_3 block_max_3
 
 /-- The naive kernel sits inside the bridge's covered fragment. -/
 theorem softmax_naive_flattenOk :
@@ -279,6 +312,8 @@ theorem softmax_naive_traceSafeR (bounds : RegionBounds)
     Kernel.TraceSafeR R bounds
       ((naive_softmaxKernel xReg yReg blockSize).toAlgKernel) s := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy
   simp [naive_softmaxKernel, ComputeKernel.toAlgKernel, ComputeExpr.toAlgorithm?,
@@ -303,6 +338,8 @@ theorem softmax_stable_traceSafeR (bounds : RegionBounds)
     Kernel.TraceSafeR R bounds
       ((stable_softmaxKernel xReg yReg blockSize).toAlgKernel) s := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy
   simp [stable_softmaxKernel, ComputeKernel.toAlgKernel, ComputeExpr.toAlgorithm?,
@@ -355,8 +392,10 @@ region-level refinement theorem's whole-memory agreement
 (shift-cancellation + the shared bf16 store), the frames are the unmasked
 scatter frame lemmas — with the flat-memory bridge side conditions
 (`FlattenOk` + `TraceSafeR` per kernel). -/
-specification softmax_stable_equiv (R : RoundingModel) (B : Nat) (hB : 0 < B) :
+specification softmax_stable_equiv (R : RoundingModel) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     softmaxNaiveIO B ≡[R] softmaxStableIO B := by
+  haveI : Fact B.isPowerOfTwo := ⟨hBlock⟩
+  haveI : Fact (B ≤ 1048576) := ⟨hBlock'⟩
   refine KernelIO₁.Equiv.intro _ _ ?_ ?_ ?_ ?_ ?_
   · -- FlattenOk, naive
     exact softmax_naive_flattenOk ⟨"x"⟩ ⟨"y"⟩ B
@@ -364,7 +403,7 @@ specification softmax_stable_equiv (R : RoundingModel) (B : Nat) (hB : 0 < B) :
     exact softmax_stable_flattenOk ⟨"x"⟩ ⟨"y"⟩ B
   · -- TraceSafeR, naive (no scratch: third hypothesis vacuous)
     intro bounds t h1 h2 _
-    simp only [softmaxNaiveIO, softmaxStableIO] at h1 h2 ⊢
+    simp only [softmaxNaiveIO, softmaxStableIO, hBlock, hBlock'] at h1 h2 ⊢
     exact softmax_naive_traceSafeR ⟨"x"⟩ ⟨"y"⟩ B hB t R bounds h1 h2
   · -- TraceSafeR, stable
     intro bounds t h1 h2 _

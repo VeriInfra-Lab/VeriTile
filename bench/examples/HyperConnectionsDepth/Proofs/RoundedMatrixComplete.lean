@@ -1,5 +1,6 @@
 import bench.examples.HyperConnectionsDepth.Proofs.RoundedMatrixLoop
 import bench.examples.HyperConnectionsDepth.Proofs.RoundedMatrixTail
+import bench.examples.HyperConnectionsDepth.Proofs.Shapes
 namespace VeriTile.Bench.Examples.HyperConnectionsDepth.RoundedFP.Matrix
 open VeriTile Triton FP.Structural RoundedExt
 open VeriTile.Bench.Examples.HyperConnectionsDepth.Kernels
@@ -11,7 +12,8 @@ set_option maxRecDepth 30000
 private def flatIndex {a b : Nat} (i : Fin a) (j : Fin b) : Fin (a*b) :=
   ⟨i.val*b+j.val,by have h:=i.isLt;have h':=j.isLt;nlinarith⟩
 
-theorem complete_matrix (S T D I : Nat) (tau : ℝ) (R : Rules) :
+theorem complete_matrix (S T D I : Nat) (tau : ℝ)
+    (hShape : MatrixCorrect.MatrixShapes S T D) (R : Rules) :
     original S T D I tau ≡[R] candidate S T D I tau := by
   apply RoundedKernelPair.of_equivalent R (p:=original S T D I tau) (q:=candidate S T D I tau) rfl
   intro r ok plans vals adm std bounds hb initial cells xs hx ys hy
@@ -67,7 +69,11 @@ theorem complete_matrix (S T D I : Nat) (tau : ℝ) (R : Rules) :
     · exact tail_safe r plans cand S T D I tau s mid midReady bounds write
   have exec (cand : Bool) (t : State Ext) (ht:run M (suffix cand S T D I tau) mid=some t) :
       FP.Structural.exec M (source cand S T D I tau) s=some t := by
-    change run M (source cand S T D I tau).surfaceBody s=some t
+    have hv : (source cand S T D I tau).ShapesValid := by
+      cases cand
+      · exact MatrixCorrect.matrixOriginal_computeShapesValid hShape
+      · exact MatrixCorrect.matrixOptimized_computeShapesValid hShape
+    rw [FP.Structural.exec_of_shapesValid _ hv]
     rw [source_split,List.append_assoc,run_append,ran]
     simp only [List.singleton_append,run,step,Nat.zero_add] at *
     change (loop M "iter" 0 I (loopCode S T D I tau) pre).bind (fun x=>run M (suffix cand S T D I tau) x)=some t

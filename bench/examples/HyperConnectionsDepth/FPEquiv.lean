@@ -24,8 +24,10 @@ open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
 noncomputable section
 
-specification equivalence (S T D I : Nat) (tau : ℝ) (R : Rules) : original S T D I tau ≡[R] candidate S T D I tau :=
-  equivalence_proof S T D I tau R
+/-- The matrix sizes satisfy Triton's launch condition (`MatrixShapes`). -/
+specification equivalence (S T D I : Nat) (tau : ℝ) (hShape : MatrixCorrect.MatrixShapes S T D)
+    (R : Rules) : original S T D I tau ≡[R] candidate S T D I tau :=
+  equivalence_proof S T D I tau hShape R
 
 #axiomsClean equivalence
 end

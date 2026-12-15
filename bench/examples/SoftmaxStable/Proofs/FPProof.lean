@@ -81,7 +81,7 @@ private theorem right_value : normalizedValue back (shifted back (fun _ : Fin 1=
 
 private theorem actual_left : ∃ t, exec back left (g.on left back |>.initial initial) = some t ∧
     t.mem "y" 0 = Cell.mk .bf16 Ext.nan := by
-  obtain ⟨t,ran,values,_⟩:=naive_run back "x" "y" 1 (fun _=>.fin 128) (g.on left back |>.initial initial) (fun _=>load128)
+  obtain ⟨t,ran,values,_⟩:=naive_run back "x" "y" 1 ⟨0, rfl⟩ (by decide) (fun _=>.fin 128) (g.on left back |>.initial initial) (fun _=>load128)
   refine ⟨t,ran,?_⟩
   have e := values (0:Fin 1)
   change t.mem "y" 0 = Cell.mk .bf16 (normalizedValue back (exponentials back (fun _ : Fin 1=>.fin 128)) 0) at e
@@ -89,7 +89,7 @@ private theorem actual_left : ∃ t, exec back left (g.on left back |>.initial i
 
 private theorem actual_right : ∃ t, exec back right (g.on right back |>.initial initial) = some t ∧
     t.mem "y" 0 = Cell.mk .bf16 (Ext.fin 1) := by
-  obtain ⟨t,ran,values,_⟩:=stable_run back "x" "y" 1 (by decide) (fun _=>.fin 128) (g.on right back |>.initial initial) (fun _=>load128)
+  obtain ⟨t,ran,values,_⟩:=stable_run back "x" "y" 1 ⟨0, rfl⟩ (by decide) (by decide) (fun _=>.fin 128) (g.on right back |>.initial initial) (fun _=>load128)
   refine ⟨t,ran,?_⟩
   have e := values (0:Fin 1)
   change t.mem "y" 0 = Cell.mk .bf16 (normalizedValue back (shifted back (fun _ : Fin 1=>.fin 128)) 0) at e

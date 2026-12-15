@@ -287,6 +287,15 @@ Supported channels:
 - `tl.trans(e)` swaps the trailing two axes, with any leading axes treated as
   a batch prefix.
 
+Triton 3.7.1 compiles a kernel only when every tensor in it has a valid
+shape. Each dimension must be a power of 2 and the tensor can have at most
+2^20 elements. A kernel that breaks either condition has no execution in the
+semantics (`Kernel.ShapesValid`, `ComputeKernel.ShapesValid`). The check
+covers the whole function, as Triton's does: both arms of an `if` on a
+runtime value are checked, and an arm whose constexpr condition is false is
+not. Theorems about a kernel with symbolic block sizes therefore take these
+sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
+
 ### Arithmetic, Comparisons, and Broadcasting
 
 - Arithmetic: `+`, `-`, `*`, `/` on numeric values.

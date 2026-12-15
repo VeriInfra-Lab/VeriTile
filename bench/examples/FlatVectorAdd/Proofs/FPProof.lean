@@ -11,26 +11,26 @@ set_option maxRecDepth 24000
 set_option maxHeartbeats 6000000
 set_option linter.unusedSimpArgs false
 
-private def leftExecution (M : Algebra Ext) (n B : Nat) (s : State Ext) :
+private def leftExecution (M : Algebra Ext) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State Ext) :
     {t : State Ext // FP.Structural.exec M (originalKernel n B) s = some t} := by
   refine ⟨?_, ?_⟩
   swap
   simp [originalKernel, flat_vector_addKernel, FP.Structural.exec, run, step, evalExpr,
     evalComputeOp, evalOp_unfold, Option.bind, numeric, numericLt, natLt, bop,
-    store, Region.cast, State.setReg, ComputeDType.eraseDType]
+    store, Region.cast, State.setReg, ComputeDType.eraseDType, hBlock, hBlock']
   rfl
 
-private def rightExecution (M : Algebra Ext) (n B : Nat) (s : State Ext) :
+private def rightExecution (M : Algebra Ext) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State Ext) :
     {t : State Ext // FP.Structural.exec M (optimizedKernel n B) s = some t} := by
   refine ⟨?_, ?_⟩
   swap
   simp [optimizedKernel, flat_vector_add_commutedKernel, FP.Structural.exec, run, step, evalExpr,
     evalComputeOp, evalOp_unfold, Option.bind, numeric, numericLt, natLt, bop,
-    store, Region.cast, State.setReg, ComputeDType.eraseDType]
+    store, Region.cast, State.setReg, ComputeDType.eraseDType, hBlock, hBlock']
   rfl
 
-private theorem sameMemory (M : Algebra Ext) (good : MaskedBinaryAdd.Good M) (n B : Nat) (s : State Ext) :
-    (leftExecution M n B s).val.mem = (rightExecution M n B s).val.mem := by
+private theorem sameMemory (M : Algebra Ext) (good : MaskedBinaryAdd.Good M) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State Ext) :
+    (leftExecution (hBlock := hBlock) (hBlock' := hBlock') M n B s).val.mem = (rightExecution (hBlock := hBlock) (hBlock' := hBlock') M n B s).val.mem := by
   simp only [leftExecution, rightExecution, bop, Broadcast.leftIndex,
     Broadcast.rightIndex, decide_eq_true_eq,
     State.masked_scatter_memory,
@@ -70,9 +70,9 @@ private theorem safe_right (M : Algebra Ext) (n B : Nat) (bounds : RegionName �
   repeat' apply And.intro
   all_goals first | exact True.intro | exact hx | exact hy | exact ho
 
-private theorem frame_left (M : Algebra Ext) (n B : Nat) (s : State Ext)
+private theorem frame_left (M : Algebra Ext) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State Ext)
     (pid : s.pids 0 = 0) (vals : (IO.FP.io Ext n B).Inputs) :
-    (IO.FP.io Ext n B).Frame vals s (leftExecution M n B s).val := by
+    (IO.FP.io Ext n B).Frame vals s (leftExecution (hBlock := hBlock) (hBlock' := hBlock') M n B s).val := by
   intro r o outside
   simp only [leftExecution, bop, Broadcast.leftIndex, Broadcast.rightIndex,
     decide_eq_true_eq, pid, Nat.zero_mul, Nat.zero_add, Option.getD_some]
@@ -89,7 +89,7 @@ private theorem frame_left (M : Algebra Ext) (n B : Nat) (s : State Ext)
     simpa [TileShape.linearIndex, TileShape.product] using hf.resolve_left (not_not_intro h)
   · exact Or.inl h
 
-theorem agree (M : Algebra Ext) (good : MaskedBinaryAdd.Good M) (n B : Nat) (allowed : (IO.FP.io Ext n B).Inputs → Prop) :
+theorem agree (M : Algebra Ext) (good : MaskedBinaryAdd.Good M) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (allowed : (IO.FP.io Ext n B).Inputs → Prop) :
     ProgramIO.Implementation.Equivalent
       (single (originalKernel n B) M (fun v => IO.FP.admissible n B v ∧ allowed v))
       (single (optimizedKernel n B) M (fun v => IO.FP.admissible n B v ∧ allowed v)) := by
@@ -124,10 +124,10 @@ theorem agree (M : Algebra Ext) (good : MaskedBinaryAdd.Good M) (n B : Nat) (all
     have hb := inb.2.2.1 k (i,PUnit.unit) hm
     change TileShape.linearIndex [B] (i,PUnit.unit) < bounds "out" at hb
     simpa [TileShape.linearIndex,TileShape.product] using hb
-  let a := (leftExecution M n B s).val
-  let b := (rightExecution M n B s).val
-  have mem : a.mem = b.mem := sameMemory M good n B s
-  have frame : (IO.FP.io Ext n B).Frame vals initial a := frame_left M n B s pid vals
+  let a := (leftExecution (hBlock := hBlock) (hBlock' := hBlock') M n B s).val
+  let b := (rightExecution (hBlock := hBlock) (hBlock' := hBlock') M n B s).val
+  have mem : a.mem = b.mem := sameMemory (hBlock := hBlock) (hBlock' := hBlock') M good n B s
+  have frame : (IO.FP.io Ext n B).Frame vals initial a := frame_left (hBlock := hBlock) (hBlock' := hBlock') M n B s pid vals
   refine ⟨?_, ?_, a, b, ?_, ?_, ?_, frame, ?_⟩
   · change ScheduleSafe bounds [{ kernel := originalKernel n B, backend := M, pids := fun _ => 0 }] initial
     rw [scheduleSafe_singleton]
@@ -136,9 +136,9 @@ theorem agree (M : Algebra Ext) (good : MaskedBinaryAdd.Good M) (n B : Nat) (all
     rw [scheduleSafe_singleton]
     exact safe_right M n B bounds s pid hx hy ho
   · change runSchedule [{ kernel := originalKernel n B, backend := M, pids := fun _ => 0 }] initial = some a
-    rw [runSchedule_singleton]; exact (leftExecution M n B s).property
+    rw [runSchedule_singleton]; exact (leftExecution (hBlock := hBlock) (hBlock' := hBlock') M n B s).property
   · change runSchedule [{ kernel := optimizedKernel n B, backend := M, pids := fun _ => 0 }] initial = some b
-    rw [runSchedule_singleton]; exact (rightExecution M n B s).property
+    rw [runSchedule_singleton]; exact (rightExecution (hBlock := hBlock) (hBlock' := hBlock') M n B s).property
   · intro o j hj
     change mapCell id (a.mem _ _) = mapCell id (b.mem _ _)
     rw [mem]
@@ -181,11 +181,11 @@ theorem legal_inputs (n B : Nat) :
 
 /-- The bound input cells are not needed for this rewrite: commutation holds on all Ext values,
 including non-finite values and inactive lanes. The actual stores and frame are proved above. -/
-theorem equivalence_proof (n B : Nat) (R : Rules) : original n B ≡[R] candidate n B := by
+theorem equivalence_proof (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original n B ≡[R] candidate n B := by
   apply RoundedKernelPair.of_strict_on R.assumptions (original n B) (candidate n B) rfl rfl rfl
     MaskedBinaryAdd.Good MaskedBinaryAdd.roundedGood
   intro M good allowed
-  exact agree M good n B allowed
+  exact agree (hBlock := hBlock) (hBlock' := hBlock') M good n B allowed
 
 #axiomsClean legal_inputs
 #axiomsClean agree

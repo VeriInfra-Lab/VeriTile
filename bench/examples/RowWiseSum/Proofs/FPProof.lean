@@ -58,7 +58,7 @@ theorem reduction_agrees (r : Rounding) (ok : AdmitsTable r) (plans : Plans)
 
 /-- Conditional full public judgment. The added premise is not part of the
     published problem and is not asserted for all StandardInputs. -/
-theorem conditional_equivalence_proof (n B : Nat) (hB : 0 < B) (R : Rules)
+theorem conditional_equivalence_proof (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : Rules)
     (ready : ∀ r : Rounding, AdmitsTable r → ∀ plans vals,
       IO.FP.admissible n B vals → StandardInputs (IO.FP.io Ext n B) vals →
       ∀ initial : State Ext, (IO.FP.io Ext n B).InputCells vals initial →
@@ -81,8 +81,8 @@ theorem conditional_equivalence_proof (n B : Nat) (hB : 0 < B) (R : Rules)
     simpa [TileShape.linearIndex,TileShape.product] using h
   have by' : 0<bounds "y" := hb.2.2.1 (0:Fin 1) (0,()) trivial
   let x : Fin B→Ext := fun i=>(s.mem "x" (s.pids 0*n+i.val)).read .real
-  obtain ⟨a,ra,va,fa⟩:=original_run M n B s x (fun _=>rfl)
-  obtain ⟨b,rb,vb,fb⟩:=reversed_run M n B hB s x (fun _=>rfl)
+  obtain ⟨a,ra,va,fa⟩:=original_run (hBlock := hBlock) (hBlock' := hBlock') M n B s x (fun _=>rfl)
+  obtain ⟨b,rb,vb,fb⟩:=reversed_run (hBlock := hBlock) (hBlock' := hBlock') M n B hB s x (fun _=>rfl)
   have hs:=both_safe M n B hB s bounds pid bx by'
   have same : reducedValue M B x = reducedValue M B (fun j=>x j.rev) :=
     reduction_agrees r ok plans B x (by simpa [x,pid,s,g,LaunchProgram.on,Invocation.initial,bindRegisters] using ready r ok plans vals adm std initial cells)

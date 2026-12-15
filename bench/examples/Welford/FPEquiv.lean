@@ -12,9 +12,9 @@ open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
 noncomputable section
 
-specification equivalence (N stride : Nat) (R : Rules) :
+specification equivalence (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (R : Rules) :
     original N stride ≡[R] candidate N stride :=
-  equivalence_proof N stride R
+  equivalence_proof (hBlock := hBlock) (hBlock' := hBlock') N stride R
 
 #axiomsClean equivalence
 end

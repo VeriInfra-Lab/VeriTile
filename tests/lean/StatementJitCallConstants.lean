@@ -101,12 +101,15 @@ def shapeSource (N : Nat) : ComputeKernel :=
     DOUBLE: tl.constexpr = N * 2
     offsets = tl.arange(0, DOUBLE).to(tl.int64)
   }
-/-- Caller constexpr aliases preserve the complete output tile, also at N=0. -/
-theorem output_shape {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (s : State α) :
+/-- Caller constexpr aliases preserve the complete output tile. Triton
+compiles `tl.arange(0, N * 2)` only when `N * 2` is a power of 2 within the
+tensor size limit, so the program executes exactly under that condition. -/
+theorem output_shape {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (s : State α)
+    (hN : (N * 2).isPowerOfTwo) (hN' : N * 2 ≤ 1048576) :
     ∃ t, exec M (shapeSource N) s=some t ∧
       t.regs .int [N*2] "offsets"=some (fun i=>(i.1.val : Int)) := by
   simp [shapeSource,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
-    Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat]
+    Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat,hN,hN']
   try rfl
 
 def hygieneSignature : CallSignature := {signature with scalars := [("value",.integer)]}

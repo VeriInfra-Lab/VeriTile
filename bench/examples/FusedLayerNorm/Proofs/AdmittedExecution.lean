@@ -57,8 +57,8 @@ private theorem two_pass_profile (r : Rounding) (_ok : AdmitsTable r) (plans : P
 private theorem fused_profile (r : Rounding) (ok : AdmitsTable r) (plans : Plans) (g b y : RegionName) (n stride : Nat) (ε : ℝ) (s : State Ext) :
     exec (back r plans) (fusedLayerNormKernel "x" g b y n stride ε) s =
       exec (sourceEngine (base r plans)) (fusedLayerNormKernel "x" g b y n stride ε) s := by
-  change run (back r plans) (fusedLayerNormKernel "x" g b y n stride ε).surfaceBody s =
-    run (sourceEngine (base r plans)) (fusedLayerNormKernel "x" g b y n stride ε).surfaceBody s
+  unfold FP.Structural.exec
+  congr 1
   rw [LayerNormFPExecution.fused_body]
   have mid (t : State Ext) :
       run (back r plans) [.forLoop "i" n (body "x" stride)] t =
@@ -75,7 +75,7 @@ the rounded sqrt and BF16 writeback) returns the same memory for both actual
 kernels under the admitted rounded-real backend. -/
 theorem admitted_outputs (r : Rounding) (ok : AdmitsTable r) (plans : Plans) {n : Nat} (gammaReg betaReg yReg : RegionName)
     (stride : Nat) (ε : ℝ) (x : Fin n → ℝ) (gs bs : Fin n → Ext) (s : State Ext)
-    (hn : 0 < n) (hWord : n < 2^64)
+    (hBlock : n.isPowerOfTwo) (hBlock' : n ≤ 1048576) (hn : 0 < n) (hWord : n < 2^64)
     (hx : ∀ i : Fin n, (back r plans).fp32Load
       ((s.mem "x" (s.pids 0 * stride + i.val)).read .real) = .fin (x i))
     (hg : ∀ i : Fin n, (back r plans).fp32Load ((s.mem gammaReg i.val).read .real) = gs i)
@@ -86,9 +86,9 @@ theorem admitted_outputs (r : Rounding) (ok : AdmitsTable r) (plans : Plans) {n 
         (fusedLayerNormKernel "x" gammaReg betaReg yReg n stride ε) s = some b ∧
       a.mem = b.mem ∧
       (∀ rg off, (rg ≠ yReg ∨ ∀ i : Fin n, off ≠ s.pids 0*stride+i.val) → a.mem rg off = s.mem rg off) := by
-  obtain ⟨a, ha, hav, haf⟩ := LayerNormFPExecution.twopass_run (base r plans)
+  obtain ⟨a, ha, hav, haf⟩ := LayerNormFPExecution.twopass_run (base r plans) hBlock hBlock'
     "x" gammaReg betaReg yReg stride ε (fun i => Ext.fin (x i)) gs bs s hWord hx hg hb
-  obtain ⟨b, hb', hbv, hbf⟩ := LayerNormFPExecution.fused_run (base r plans)
+  obtain ⟨b, hb', hbv, hbf⟩ := LayerNormFPExecution.fused_run (base r plans) hBlock hBlock'
     "x" gammaReg betaReg yReg stride ε (fun i => Ext.fin (x i)) gs bs s hWord hx hg hb
   have stats := statistics_agree r ok plans x hn
   dsimp only at stats

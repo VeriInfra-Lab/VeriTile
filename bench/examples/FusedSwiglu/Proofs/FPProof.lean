@@ -42,7 +42,7 @@ theorem legal_inputs (n B : Nat) :
     · intro k j act;change Fin 1 at k;fin_cases k <;> (change TileIndex [B] at j; change TileShape.linearIndex [B] j < B; simpa [TileShape.linearIndex,TileShape.product] using j.1.isLt)
   · intro k j act;change Fin 2 at k;fin_cases k <;> rfl
 
-theorem equivalence_proof (n B : Nat) (R : Rules) : original n B ≡[R] candidate n B := by
+theorem equivalence_proof (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original n B ≡[R] candidate n B := by
   apply RoundedKernelPair.of_strict R.assumptions (original n B) (candidate n B) rfl rfl rfl
   intro M allowed vals dom bounds hb initial cells
   let s : State Ext := {initial with pids:=fun _=>0}
@@ -70,8 +70,8 @@ theorem equivalence_proof (n B : Nat) (R : Rules) : original n B ≡[R] candidat
     simpa [TileShape.linearIndex,TileShape.product] using h
   let x0 : Fin B→Ext := fun j=>(s.mem "X" (s.pids 0*B+j.val)).read .real
   let x1 : Fin B→Ext := fun j=>(s.mem "Y" (s.pids 0*B+j.val)).read .real
-  obtain ⟨a,ra,va,fa⟩:=FusedSwigluFPEquiv.unfused_run M n B s x0 x1 (fun _ _=>rfl) (fun _ _=>rfl)
-  obtain ⟨b,rb,vb,_, fb⟩:=FusedSwigluFPEquiv.fused_run M n B s x0 x1 (fun _ _=>rfl) (fun _ _=>rfl)
+  obtain ⟨a,ra,va,fa⟩:=FusedSwigluFPEquiv.unfused_run (hBlock := hBlock) (hBlock' := hBlock') M n B s x0 x1 (fun _ _=>rfl) (fun _ _=>rfl)
+  obtain ⟨b,rb,vb,_, fb⟩:=FusedSwigluFPEquiv.fused_run (hBlock := hBlock) (hBlock' := hBlock') M n B s x0 x1 (fun _ _=>rfl) (fun _ _=>rfl)
   have hs:=both_safe M n B s bounds pid h0 h1 h2 h3
   refine ⟨?_,?_,a,b,?_,?_,?_,?_,?_⟩
   · change ScheduleSafe bounds [{kernel:=swiglu_unfused "X" "Y" "S" "OUT" n B,backend:=M,pids:=fun _=>0}] initial

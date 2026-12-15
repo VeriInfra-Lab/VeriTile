@@ -49,7 +49,7 @@ theorem legal_inputs (B : Nat) (hB : 0<B) :
 
 /-- The public result handles all denominator constructors, rather than
 requiring every valid reduction tree to have a finite nonzero sum. -/
-theorem equivalence_proof (B : Nat) (R : Rules) : original B ≡[R] candidate B := by
+theorem equivalence_proof (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original B ≡[R] candidate B := by
   apply RoundedKernelPair.of_equivalent R (p:=original B) (q:=candidate B) rfl
   intro r ok plans vals adm std bounds hb initial cells xs hx ys hy
   let ka:=originalKernel "x" "y" B
@@ -83,8 +83,8 @@ theorem equivalence_proof (B : Nat) (R : Rules) : original B ≡[R] candidate B 
     exact h
   have hn := numerator_finite r plans B adm x input_bounded
   have hd := denominator_grid r plans B x
-  obtain ⟨a,ra,va,fa⟩:=original_run M B adm s x (fun _=>rfl)
-  obtain ⟨b,rb,vb,fb⟩:=reciprocal_run M B adm s x (fun _=>rfl)
+  obtain ⟨a,ra,va,fa⟩:=original_run (hBlock := hBlock) (hBlock' := hBlock') M B adm s x (fun _=>rfl)
+  obtain ⟨b,rb,vb,fb⟩:=reciprocal_run (hBlock := hBlock) (hBlock' := hBlock') M B adm s x (fun _=>rfl)
   have hs:=both_safe M B adm s bounds pid bx by'
   refine ⟨⟨hs.1,by intros;trivial⟩,⟨hs.2,by intros;trivial⟩,a,b,?_,?_,?_,?_,?_⟩
   · change (exec M ka s).bind some=some a

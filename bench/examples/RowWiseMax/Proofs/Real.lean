@@ -26,15 +26,17 @@ open VeriTile.Examples
 /-- Value half: after the run on a state where row `s.pid` of `xReg` holds
 the non-empty tile `xs`, the cell `yReg[s.pid]` equals `max xs`. -/
 theorem rowWiseMax_correct
-    (xReg yReg : RegionName) (nCol blockSize : Nat) (hN : 0 < blockSize)
+    (xReg yReg : RegionName) (nCol blockSize : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576) (hN : 0 < blockSize)
     (s : BlockState) (xs : Fin blockSize → ℝ)
     (h_x : InputRowLoadedAt s xReg nCol blockSize xs) :
     observeRowAt (exec (row_wise_maxKernel xReg yReg nCol blockSize) s) yReg s.pid
       = some (Triton.TiledReduction.tileMax hN xs) := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  replace hBlock : (n + 1).isPowerOfTwo := hBlock
+  replace hBlock' : n < 1048576 := hBlock'
   simp [observeRowAt, exec, row_wise_maxKernel, stepStmts, stepStmt,
         Tile.bop, NumericDType.mul, NumericDType.add,
-        Triton.TiledReduction.tileMax]
+        Triton.TiledReduction.tileMax, hBlock, hBlock']
   unfold InputRowLoadedAt at h_x
   simp_rw [h_x]
   apply Exists.intro
@@ -50,14 +52,16 @@ theorem rowWiseMax_correct
 cell unchanged. Non-emptiness is needed here because `Tile.reduceMax`
 (hence the kernel's termination) is only defined on positive-length axes. -/
 private theorem rowWiseMax_frame (xReg yReg : RegionName)
-    (nCol B : Nat) (hB : 0 < B) (s s1 : BlockState)
+    (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s s1 : BlockState)
     (hExec : exec ((row_wise_maxKernel xReg yReg nCol B).toAlgKernel) s
       = some s1)
     (r : RegionName) (o : Nat) (hmiss : ¬(yReg = r ∧ s.pid = o)) :
     s1.mem r o = s.mem r o := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  replace hBlock : (n + 1).isPowerOfTwo := hBlock
+  replace hBlock' : n < 1048576 := hBlock'
   simp [exec, row_wise_maxKernel, ComputeKernel.toAlgKernel, stepStmts,
-    stepStmt, Tile.bop, NumericDType.add, NumericDType.mul] at hExec
+    stepStmt, Tile.bop, NumericDType.add, NumericDType.mul, hBlock, hBlock'] at hExec
   repeat unfold evalOp at hExec
   simp [Tile.reduceMax, Tile.reduceMaxDrop, TileShape.axisDim,
     TileShape.eraseAxis, TileShape.insertAxisIndex] at hExec
@@ -68,7 +72,7 @@ private theorem rowWiseMax_frame (xReg yReg : RegionName)
 /-- **The region-model Hoare triple** — termination, the output-cell value,
 and frame, from any launch state whose input row window is loaded. This is
 what the `⊨` headline transports to flat memory. -/
-theorem rowWiseMax_region_run (nCol B : Nat) (hB : 0 < B)
+theorem rowWiseMax_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B)
     (s₀ : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ j : Fin B, s₀.readMem ⟨"x"⟩ (s₀.pid * nCol + j.val) = xs j) :
     ∃ s1, exec ((row_wise_maxKernel ⟨"x"⟩ ⟨"y"⟩ nCol B).toAlgKernel) s₀
@@ -78,7 +82,7 @@ theorem rowWiseMax_region_run (nCol B : Nat) (hB : 0 < B)
       ∧ (∀ r o,
           (r ≠ ⟨"y"⟩ ∨ ∀ j : Fin 1, o ≠ s₀.pid + j.val) →
           s1.mem r o = s₀.mem r o) := by
-  have hobs := rowWiseMax_correct ⟨"x"⟩ ⟨"y"⟩ nCol B hB s₀ xs hx
+  have hobs := rowWiseMax_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ nCol B hB s₀ xs hx
   rw [show exec (row_wise_maxKernel ⟨"x"⟩ ⟨"y"⟩ nCol B) s₀
       = exec ((row_wise_maxKernel ⟨"x"⟩ ⟨"y"⟩ nCol B).toAlgKernel) s₀ from rfl]
     at hobs
@@ -91,7 +95,7 @@ theorem rowWiseMax_region_run (nCol B : Nat) (hB : 0 < B)
       refine ⟨s1, rfl, fun j => ?_, fun r o hcond => ?_⟩
       · have hj : (j : Nat) = 0 := Nat.lt_one_iff.mp j.isLt
         simpa [observeRowAt, hj] using hobs
-      · refine rowWiseMax_frame ⟨"x"⟩ ⟨"y"⟩ nCol B hB s₀ s1 hsrc r o
+      · refine rowWiseMax_frame (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ nCol B hB s₀ s1 hsrc r o
           (fun ⟨hr, ho⟩ => ?_)
         rcases hcond with hne | hno
         · exact hne hr.symm
@@ -209,7 +213,7 @@ section Optimized
 
 set_option maxHeartbeats 1600000
 
-theorem inlined_region_run (nCol B : Nat) (hB : 0 < B)
+theorem inlined_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B)
     (s : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * nCol + i.val) = xs i) :
     ∃ t, exec (row_wise_max_inlinedKernel "x" "y" nCol B).toAlgKernel s = some t ∧
@@ -217,10 +221,12 @@ theorem inlined_region_run (nCol B : Nat) (hB : 0 < B)
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin 1, o ≠ s.pid + i.val) →
         t.mem r o = s.mem r o) := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  replace hBlock : (n + 1).isPowerOfTwo := hBlock
+  replace hBlock' : n < 1048576 := hBlock'
   simp [row_wise_max_inlinedKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Tile.bop, NumericDType.add, NumericDType.mul,
     Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex]
+    TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨?_, ?_⟩
   · simpa [TiledReduction.tileMax, ← BlockState.pid_eq]
       using congrArg (fun f : Fin (n+1) → ℝ => Finset.univ.sup' Finset.univ_nonempty f) (funext hx)

@@ -359,8 +359,8 @@ theorem Equiv.intro (io₁ io₂ : MaskedKernelIO₂) {R : RoundingModel}
     hts₁ A.extent s₀ h1 h2 h3 hsc1
   have hts₂' : (io₂.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts₂ A.extent s₀ h1 h2 h3 hsc2
-  have hbridge1 := A.execR_flatten hd hcov R _ s₀ hts₁' hok₁ hu
-  have hbridge2 := A.execR_flatten hd hcov R _ s₀ hts₂' hok₂ hu
+  have hbridge1 := A.execR_flatten hd hcov R _ s₀ hts₁' hok₁ hu (shapesValid_of_execR hexec1)
+  have hbridge2 := A.execR_flatten hd hcov R _ s₀ hts₂' hok₂ hu (shapesValid_of_execR hexec2)
   have hmem : io₁.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, A.flattenState s2, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hbridge1, hexec1, Option.map_some]

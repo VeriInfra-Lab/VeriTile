@@ -162,14 +162,14 @@ private theorem reduce_eq {shape : TileShape} (ax : Fin shape.length) (keep : Bo
 
 private theorem actual_left : ∃ t, exec back left (g.on left back |>.initial initial) = some t ∧
     t.mem "y" 0 = Cell.mk .bf16 (.fin (155/(2:ℝ)^23)) := by
-  obtain ⟨t,ran,h,_⟩:=direct_run back "x" "y" 2 xs (g.on left back |>.initial initial)
+  obtain ⟨t,ran,h,_⟩:=direct_run (hBlock := ⟨1, rfl⟩) (hBlock' := by decide) back "x" "y" 2 xs (g.on left back |>.initial initial)
     (fun i=>by simpa [g,LaunchProgram.on,Invocation.initial,bindRegisters,initial] using loaded i)
   refine ⟨t,ran,?_⟩
   change t.mem "y" 0=Cell.mk .bf16 (directValue back xs) at h
   rwa [direct_value] at h
 private theorem actual_right : ∃ t, exec back right (g.on right back |>.initial initial) = some t ∧
     t.mem "y" 0 = Cell.mk .bf16 (.fin (156/(2:ℝ)^23)) := by
-  obtain ⟨t,ran,h,_⟩:=candidate_run back plans.sums Ext.lt Ext.le rfl rfl "x" "y" 2 (by decide) xs
+  obtain ⟨t,ran,h,_⟩:=candidate_run (hBlock := ⟨1, rfl⟩) (hBlock' := by decide) back plans.sums Ext.lt Ext.le rfl rfl "x" "y" 2 (by decide) xs
     (g.on right back |>.initial initial) (fun i=>by simpa [g,LaunchProgram.on,Invocation.initial,bindRegisters,initial] using loaded i)
   refine ⟨t,?_,?_⟩
   · simpa [right,guarded_log_sum_expKernel,FP.Structural.exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
