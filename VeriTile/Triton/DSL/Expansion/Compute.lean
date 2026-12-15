@@ -1658,6 +1658,13 @@ Algorithm-typed operands retain the real-channel dot. Explicit floating
 operands/results use `Op.dotTyped`, so the original input channels and the
 selected output type survive nested arithmetic and stores. Integer operands
 use `Op.dotInt`. Mixed integer/floating operands are rejected. -/
+partial def termNatLit? (t : TSyntax `term) : Option Nat :=
+  match t with
+  | `($n:num) => some n.getNat
+  | `(($e:term)) => termNatLit? e
+  | `(($e:term : $_:term)) => termNatLit? e
+  | _ => none
+
 partial def expandDot (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) (options : Option (TSyntax `term) := none)
     (resultHint : Option DInfo := none) : MacroM EOut := do
@@ -1716,6 +1723,14 @@ partial def expandDot (expandExpr : ExprExpander) (env : Env)
     Macro.throwError
       ("tl.dot: inner dim mismatch — LHS innermost `" ++ termKey aK ++
        "` ≠ RHS outer-trailing `" ++ termKey bK ++ "`")
+  -- Triton 3.7.1 on NVIDIA asserts K ≥ 16, or K ≥ 32 for 8-bit operands
+  -- (`min_dot_size` in `backends/nvidia/compiler.py`). M and N may be 1.
+  let eightBit := aRaw.dtype == .int8 || aRaw.dtype == .f8e4 || aRaw.dtype == .f8e5
+  let minK := if eightBit then 32 else 16
+  if let some k := termNatLit? aK then
+    if k < minK then
+      Macro.throwError ("tl.dot: K = " ++ toString k ++ " is below " ++ toString minK ++
+        ", the smallest inner dimension Triton accepts for these operands")
   -- Pin the implicit `batch` / `M` / `K` / `N` arguments via named
   -- positions; the unification `batch ++ [M, K] = ...` is not
   -- invertible automatically through `List.append`.
@@ -2006,13 +2021,6 @@ partial def expandTranspose (expandExpr : ExprExpander) (env : Env)
 
 partial def shapeTermOfDims (dims : List (TSyntax `term)) : MacroM (TSyntax `term) := do
   (SInfo.dims dims).term
-
-partial def termNatLit? (t : TSyntax `term) : Option Nat :=
-  match t with
-  | `($n:num) => some n.getNat
-  | `(($e:term)) => termNatLit? e
-  | `(($e:term : $_:term)) => termNatLit? e
-  | _ => none
 
 partial def literalProduct? (dims : List (TSyntax `term)) : Option Nat :=
   dims.foldl
