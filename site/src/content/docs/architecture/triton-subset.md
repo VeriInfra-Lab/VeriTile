@@ -370,6 +370,10 @@ dimensions. Explicit `axis=N` reduces one axis. Reductions are currently over
 - `tl.dot(a, b)`.
   It operates on the trailing two dimensions:
   `[..., M, K] × [..., K, N] → [..., M, N]`.
+  As in Triton 3.7.1, both operands must be 2D or both 3D. The CUDA backend
+  additionally requires `K >= 16` (`K >= 32` for 8-bit operands) at compile
+  time; the DSL does not enforce this backend limit, and small-`K` dots in
+  tests are not compilable Triton programs.
 - `tl.dot(a, b, acc)` is accepted as the Triton accumulator form and lowers to
   `acc + tl.dot(a, b)`.
 - `tl.trans(e)` is the trailing-two-axis transpose used by `tl.dot(Q, Kᵀ)`.

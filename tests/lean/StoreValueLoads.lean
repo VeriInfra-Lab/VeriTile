@@ -123,4 +123,12 @@ def keywordFull : ComputeKernel := triton {
 /-- Triton's `full(shape, value, dtype)` takes the dtype positionally too. -/
 example : positionalFull = keywordFull := rfl
 
+/-- error: tl.dot: operands of rank 4: Triton rejects this (both inputs must be 2D or 3D) -/
+#guard_msgs (error) in
+def rankFourDot : ComputeKernel := triton {
+  a = tl.zeros([2, 2, 16, 16], dtype=tl.float32)
+  b = tl.zeros([2, 2, 16, 16], dtype=tl.float32)
+  c = tl.dot(a, b)
+}
+
 end VeriTile.Tests.StoreValueLoads

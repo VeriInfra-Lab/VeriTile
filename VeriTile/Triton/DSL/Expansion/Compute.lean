@@ -1694,6 +1694,11 @@ partial def expandDot (expandExpr : ExprExpander) (env : Env)
     Macro.throwError
       ("tl.dot: rank mismatch — LHS rank " ++ toString aDims.length ++
        ", RHS rank " ++ toString bDims.length)
+  -- Triton 3.7.1 (`semantic.dot`) takes 2D or 3D operands only.
+  if aDims.length > 3 then
+    Macro.throwError
+      ("tl.dot: operands of rank " ++ toString aDims.length ++
+       ": Triton rejects this (both inputs must be 2D or 3D)")
   let aBatch := aDims.dropLast.dropLast
   let bBatch := bDims.dropLast.dropLast
   unless termListEq aBatch bBatch do
