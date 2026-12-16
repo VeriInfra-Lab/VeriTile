@@ -209,6 +209,11 @@ type's range, signed or unsigned. The DSL follows it.
   (`math.absi`, so the absolute value of the most negative value is itself),
   conversions, pointer arithmetic, the induction variable of a `for` loop,
   `tl.umulhi`, and the internals of `tl.rand` and the Philox functions.
+- **Known divergence: integer atomics.** Triton 3.7.1 lowers
+  `tl.atomic_add` on integer storage to LLVM `atomicrmw add`, which wraps at
+  the storage width and is not sanitized. The DSL adds exactly, so an int32 or
+  uint32 cell can receive a value outside its type. Results about such a
+  kernel hold only when every atomic sum fits the storage type.
 - **An integer `tl.sum`** adds pairwise in a reduction tree whose order is
   not specified, and every addition is checked. Each partial sum lies between
   the sum of the negative lanes and the sum of the positive lanes, and some
