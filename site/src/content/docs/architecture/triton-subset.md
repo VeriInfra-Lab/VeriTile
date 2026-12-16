@@ -676,8 +676,10 @@ Supported stores:
 - **`tl.full` with an integer type keeps the low bits of its fill value.**
   As in Triton 3.7.1, `tl.full([], 300, dtype=tl.uint8)` is 44. A negative
   fill value with an unsigned type is rejected, as Triton rejects it. A
-  fill value that wraps to a negative number in a signed type
-  (`tl.full([], 200, dtype=tl.int8)`, which is -56 in Triton) is rejected.
+  signed type takes negative fill values (`tl.full([4], -1, dtype=tl.int32)`)
+  and wraps to its width: `tl.full([], 200, dtype=tl.int8)` is -56. Triton
+  passes the fill value through an int64 for a signed type and a uint64 for
+  an unsigned one, so a value outside that range is rejected.
 - **An integer literal on one path through `if` joins a program index on
   the other.** After `a = 1`, a branch that assigns `tl.program_id(0)` or
   another natural int32 value is accepted, as in Triton 3.7.1, and `a` is a

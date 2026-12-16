@@ -30,13 +30,13 @@ def signedCasts (X : RegionName) (B : Nat) : ComputeKernel :=
     value = tl.load(X + offset)
   }
 theorem complete_signed_casts : signedCasts=PythonFullConstructorReference.signedCasts := by rfl
--- Unsupported values fail instead of being coerced away.
-/-- error: tl.cast: signed integer casts are not modeled yet -/
-#guard_msgs (error) in
-example (B : Nat) : ComputeKernel :=
+-- A negative fill value of a signed type is that value, as in Triton 3.7.1.
+def negativeFill (B : Nat) : ComputeKernel :=
   with_triton_signature constructorSignature in triton {
     ints = tl.full((B,), -3, tl.int64)
   }
+example (B : Nat) : (negativeFill B).surfaceBody[0]? =
+    some (.assign .int [B] "ints" (.alg (.full [B] (.constInt (-3))))) := rfl
 #axiomsClean complete_constructors
 #axiomsClean complete_signed_casts
 end VeriTile.Tests.PythonFullConstructors

@@ -1097,8 +1097,15 @@ def wrapIntegerFill (dt : TSyntax `tritonDType) (v : TSyntax `tritonExpr) :
     | some width, _ =>
         if value < 0 then
           Macro.throwErrorAt v ("tl.full: a negative fill value with an unsigned type: Triton rejects this")
+        -- An unsigned fill value passes through a uint64.
+        if value ≥ (2 ^ 64 : Int) then
+          Macro.throwErrorAt v ("tl.full: a fill value of 2^64 or more: Triton rejects this")
         pure (some (value % (2 ^ width : Int)))
     | none, some width =>
+        -- Triton passes a signed fill value through an int64, so a value
+        -- outside the int64 range is rejected whatever the width.
+        if value ≥ (2 ^ 63 : Int) || value < -(2 ^ 63 : Int) then
+          Macro.throwErrorAt v ("tl.full: a fill value outside the int64 range: Triton rejects this for a signed type")
         let low := value % (2 ^ width : Int)
         pure (some (if low ≥ (2 ^ (width - 1) : Int) then low - (2 ^ width : Int) else low))
     | none, none => pure none

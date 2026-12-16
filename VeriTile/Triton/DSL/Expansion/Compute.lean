@@ -2028,6 +2028,10 @@ partial def expandFull (expandExpr : ExprExpander) (env : Env)
         | `(tritonExpr| $n:num) =>
             let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
             pure ⟨← `(Op.constInt ($t : Int)), .int, SInfo.scalar, none, none⟩
+        -- A negative Python integer fills a signed tensor with that value.
+        | `(tritonExpr| -$n:num) =>
+            let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
+            pure ⟨← `(Op.constInt (-($t : Int))), .int, SInfo.scalar, none, none⟩
         | _ =>
             match ← expandLeanAntiquoteAs? targetDType v with
             | some out => pure out

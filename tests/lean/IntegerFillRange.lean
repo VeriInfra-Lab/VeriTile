@@ -3,6 +3,8 @@ import VeriTile.Triton
 /-!
 `tl.full` with an integer type: Triton 3.7.1 builds the constant from the low
 bits of the fill value, and arithmetic on the result wraps at the type's width.
+The fill value passes through an int64 for a signed type and a uint64 for an
+unsigned one, so a value outside that range is rejected.
 -/
 
 namespace VeriTile.Tests.IntegerFillRange
@@ -32,6 +34,36 @@ example : fills.surfaceBody[3]? = some (.assign .nat [] "sum" (.alg
 #guard_msgs (error) in
 def negative : ComputeKernel := triton {
   byte = tl.full([], -1, dtype=tl.uint8)
+}
+
+/-- A negative fill value of a signed type is that value; -200 in int8 is 56. -/
+def signedFills : ComputeKernel := triton {
+  minus = tl.full([4], -1, dtype=tl.int32)
+  byte = tl.full([], -200, dtype=tl.int8)
+  low = tl.full([], -9223372036854775808, dtype=tl.int64)
+  wrapped = tl.full([], 200, dtype=tl.int8)
+}
+
+example : signedFills.surfaceBody[0]? =
+    some (.assign .int [4] "minus" (.alg (.full [4] (.constInt (-1))))) := rfl
+
+example : signedFills.surfaceBody[1]? =
+    some (.assign .int [] "byte" (.alg (.full [] (.constInt 56)))) := rfl
+
+/-- 200 in int8 is -56. -/
+example : signedFills.surfaceBody[3]? =
+    some (.assign .int [] "wrapped" (.alg (.full [] (.constInt (-56))))) := rfl
+
+/-- error: tl.full: a fill value outside the int64 range: Triton rejects this for a signed type -/
+#guard_msgs (error) in
+def wideSigned : ComputeKernel := triton {
+  word = tl.full([], 9223372036854775808, dtype=tl.int32)
+}
+
+/-- error: tl.full: a fill value of 2^64 or more: Triton rejects this -/
+#guard_msgs (error) in
+def wideUnsigned : ComputeKernel := triton {
+  byte = tl.full([], 18446744073709551616, dtype=tl.uint8)
 }
 
 end VeriTile.Tests.IntegerFillRange
