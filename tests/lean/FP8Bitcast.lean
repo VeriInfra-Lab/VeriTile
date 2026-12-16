@@ -28,7 +28,7 @@ theorem following_cast : (source "K" "O").surfaceBody[4]? = some
 
 def explicitLoad (K : RegionName) : ComputeKernel := triton {
   raw = tl.load(K + $(0), dtype=tl.int8)
-  bits = tl.bitcast(raw, tl.float8e5)
+  bits = tl.cast(raw, tl.float8e5, bitcast=True)
 }
 
 theorem explicit_load_width : (explicitLoad "K").surfaceBody[1]? = some

@@ -185,7 +185,8 @@ with no assertion about probability distributions or mutable RNG state.
 
 ## Bitcast Policy
 
-`tl.bitcast` is compute-only. It must not be modeled as numeric `tl.cast`, and
+A bitcast (`tl.cast(x, dtype, bitcast=True)` or `x.to(dtype, bitcast=True)`,
+lowered through the DSL's internal `tl.bitcast` form) is compute-only. It must not be modeled as numeric `tl.cast`, and
 it must not become an `AlgOp.bitcast`.
 
 The DSL accepts 32-bit payload reinterpretation among `tl.uint32`, `tl.int32`,

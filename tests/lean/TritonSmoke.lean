@@ -199,31 +199,18 @@ example (post : ComputeKernel.AlgSpec) :
     ¬ ComputeCorrect.General effectMarkerSmoke post :=
   ComputeKernel.not_computeCorrect_of_toAlgorithm_error rfl
 
+-- Triton 3.7.1 has no `tl.async_copy` or `tl.async_wait`.
+/-- error: tl.async_copy: Triton 3.7.1 has no function tl.async_copy -/
+#guard_msgs in
 def asyncCopySurfaceSmoke (srcReg dstReg : RegionName) : ComputeKernel := triton {
   tl.async_copy($(dstReg), $(srcReg))
 }
 
-example (srcReg dstReg : RegionName) :
-    (asyncCopySurfaceSmoke srcReg dstReg).toAlgorithm? =
-      Except.error (.requiresEffectProjection "tl.async_copy") := by
-  rfl
-
-example (srcReg dstReg : RegionName) (post : ComputeKernel.AlgSpec) :
-    ¬ ComputeCorrect.General (asyncCopySurfaceSmoke srcReg dstReg) post :=
-  ComputeKernel.not_computeCorrect_of_toAlgorithm_error rfl
-
+/-- error: tl.async_wait: Triton 3.7.1 has no function tl.async_wait -/
+#guard_msgs in
 def asyncWaitSurfaceSmoke : ComputeKernel := triton {
   tl.async_wait()
 }
-
-example :
-    asyncWaitSurfaceSmoke.toAlgorithm? =
-      Except.error (.requiresEffectProjection "tl.async_wait") := by
-  rfl
-
-example (post : ComputeKernel.AlgSpec) :
-    ¬ ComputeCorrect.General asyncWaitSurfaceSmoke post :=
-  ComputeKernel.not_computeCorrect_of_toAlgorithm_error rfl
 
 def debugBarrierSurfaceSmoke : ComputeKernel := triton {
   tl.debug_barrier()
@@ -583,20 +570,20 @@ example (xReg : RegionName) (N : Nat) :
 /-- Constant bit reinterpretation is accepted only when it can be projected to
 an algorithm-layer value by the computable decoder. -/
 def bitcastConstantSmoke (outReg : RegionName) : ComputeKernel := triton {
-  one := tl.bitcast(0x3f800000, tl.float32)
+  one := tl.cast(0x3f800000, tl.float32, bitcast=True)
   tl.store($(outReg), one)
 }
 
 /-- The compute-facing surface keeps `tl.bitcast` as a `ComputeOp` until
 `ComputeKernel.toAlgorithm?` projects it through the shared decoder. -/
 def bitcastConstantComputeSmoke (outReg : RegionName) : ComputeKernel := triton {
-  one := tl.bitcast(0x3f800000, tl.float32)
+  one := tl.cast(0x3f800000, tl.float32, bitcast=True)
   tl.store($(outReg), one)
 }
 
 /-- Constant uint32-to-int32 bit reinterpretation projects to mathematical Int. -/
 def bitcastConstantIntSmoke (outReg : RegionName) : ComputeKernel := triton {
-  minusOne := tl.bitcast(0xffffffff, tl.int32)
+  minusOne := tl.cast(0xffffffff, tl.int32, bitcast=True)
   tl.store($(outReg), minusOne)
 }
 
@@ -613,14 +600,14 @@ example :
 to AlgorithmCorrect_without_Rounding until a compute-level numeric semantics handles it. -/
 def bitcastRuntimeSmoke (bitsReg outReg : RegionName) : ComputeKernel := triton {
   bits := tl.load($(bitsReg), dtype=tl.uint32)
-  y := tl.bitcast(bits, tl.float32)
+  y := tl.cast(bits, tl.float32, bitcast=True)
   tl.store($(outReg), y)
 }
 
 /-- Runtime integer reinterpretation follows the same compute-only path. -/
 def bitcastRuntimeIntSmoke (bitsReg outReg : RegionName) : ComputeKernel := triton {
   bits := tl.load($(bitsReg), dtype=tl.uint32)
-  y := tl.bitcast(bits, tl.int32)
+  y := tl.cast(bits, tl.int32, bitcast=True)
   tl.store($(outReg), y)
 }
 

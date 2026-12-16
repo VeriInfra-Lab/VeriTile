@@ -5395,19 +5395,36 @@ private partial def setTensorMethodInfo (ref : Syntax) : Syntax → Syntax
   | .ident _ raw val pre => .ident (SourceInfo.fromRef ref) raw val pre
   | .missing => .missing
 
-/-- Triton 3.7.1 has no `tl.logical_and`, `tl.logical_or` or `tl.logical_not`. -/
-partial def rejectLogicalFunctions (stx : Syntax) : TermElabM Unit := do
+/-- Function spellings the DSL uses internally that Triton 3.7.1 does not have,
+with the message for a source use. Prepasses generate some of them (for
+example `tl.bitcast`), so only atoms that come from the source are checked. -/
+def missingTritonFunctions : List (String × String) :=
+  [("tl.logical_and(", "tl.logical_and: Triton 3.7.1 has no function tl.logical_and; write a.logical_and(b), or a & b on Bool tensors"),
+   ("tl.logical_or(", "tl.logical_or: Triton 3.7.1 has no function tl.logical_or; write a.logical_or(b), or a | b on Bool tensors"),
+   ("tl.logical_not(", "tl.logical_not: Triton 3.7.1 has no function tl.logical_not; write `not a`"),
+   ("tl.bitcast(", "tl.bitcast: Triton 3.7.1 has no function tl.bitcast; write tl.cast(x, dtype, bitcast=True) or x.to(dtype, bitcast=True)"),
+   ("tl.async_copy(", "tl.async_copy: Triton 3.7.1 has no function tl.async_copy"),
+   ("tl.async_wait()", "tl.async_wait: Triton 3.7.1 has no function tl.async_wait")]
+
+/-- Reject a source use of a function Triton 3.7.1 does not have. A prepass may
+reparse generated text, so an atom counts as source only when the file holds
+its text at its position. -/
+partial def rejectMissingTritonFunctions (stx : Syntax) : TermElabM Unit := do
   if let .node _ _ args := stx then
-    if let some (Syntax.atom _ head) := args[0]? then
-      if head == "tl.logical_and(" || head == "tl.logical_or(" then
-        let op := (head.drop 3).dropRight 1
-        throwErrorAt stx m!"tl.{op}: Triton 3.7.1 has no function tl.{op}; write a.{op}(b), or {if op == "logical_and" then "a & b" else "a | b"} on Bool tensors"
-      if head == "tl.logical_not(" then
-        throwErrorAt stx m!"tl.logical_not: Triton 3.7.1 has no function tl.logical_not; write `not a`"
-    args.forM rejectLogicalFunctions
+    if let some atom@(Syntax.atom (.original _ pos _ _) head) := args[0]? then
+      if let some (_, msg) := missingTritonFunctions.find? (·.1 == head) then
+        let source := (← getFileMap).source
+        let stop : String.Pos.Raw := ⟨pos.byteIdx + head.utf8ByteSize⟩
+        if String.Pos.Raw.extract source pos stop == head then
+          throwErrorAt atom msg
+    args.forM rejectMissingTritonFunctions
 
 /-- Rewrite every tensor method call in a statement to its function form. -/
 partial def desugarTensorMethods (stx : Syntax) : TermElabM Syntax := do
+  if stx.getKind == ``tritonCastBitcast || stx.getKind == ``tritonCastBitcastLower then
+    let x : TSyntax `tritonExpr := ⟨← desugarTensorMethods stx[1]⟩
+    let dt : TSyntax `tritonDType := ⟨stx[3]⟩
+    return (← withRef stx `(tritonExpr| tl.bitcast($x, $dt))).raw
   if isTensorMethodNode stx then
     let text ← renderTensorMethods stx
     match Parser.runParserCategory (← getEnv) `tritonExpr text with
@@ -5420,7 +5437,7 @@ partial def desugarTensorMethods (stx : Syntax) : TermElabM Syntax := do
 
 elab_rules : term
   | `(triton { $stmts:tritonStmt* }) => do
-      for st in stmts do rejectLogicalFunctions st.raw
+      for st in stmts do rejectMissingTritonFunctions st.raw
       let stmts : Array (TSyntax `tritonStmt) ←
         stmts.mapM fun st => do return ⟨← desugarTensorMethods st.raw⟩
       -- Pre-pass: scan the body for identifiers that appear in `.nat`-pinning
