@@ -262,6 +262,19 @@ private def floatingIntegerCast? (dst : TSyntax `tritonDType) (src : EOut) :
   return some ⟨← `(Op.floatToNat $precision $sourceDType $bits $child),
     .nat, src.shape, none, none⟩
 
+/-- A `tl.load` that names its storage with `dtype=`. -/
+private def loadDTypeKwarg (kwargs : TSyntaxArray `tritonMemKwarg) : Bool :=
+  kwargs.any fun kw => match kw with
+    | `(tritonMemKwarg| $name:ident = $_:tritonDType) =>
+        name.getId.eraseMacroScopes.toString == "dtype"
+    | `(tritonMemKwarg| $name:ident = $_:tritonExpr) =>
+        name.getId.eraseMacroScopes.toString == "dtype"
+    | _ => Bool.false
+
+/-- A `.to` target that is a floating type. -/
+private def floatingCastTarget (dst : DInfo) : Bool :=
+  [DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].contains dst
+
 /-- Machine casts must be evaluated before forgetting source storage width.
 Signed i8/i16/i32 narrowing keeps the low word and reinterprets its sign.
 This preserves explicit casts; it does not attach i16 width to all arithmetic. -/
@@ -1904,8 +1917,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
             tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32)),
           tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32))))
   | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr)) => do
-      -- Triton emits a maximum followed by a minimum, with the result type
-      -- of that composition, and accepts floating operands only.
+      -- Triton 3.7.1 emits one `tt.clampf` with `propagateNan = none`. Off
+      -- NaN it equals a maximum followed by a minimum, whose result type it
+      -- takes; it accepts floating operands only.
       let x' ← expandExpr env x
       match x'.dtype with
       | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => pure ()
@@ -2266,6 +2280,11 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandLoad expandExpr expandStaticPtrExpr env p kwargs (positionalMask := some mask)
   | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) => do
       let dst ← expandDType dt
+      -- With an explicit `dtype=` the storage is fixed, so a floating `.to`
+      -- is a real conversion of the loaded value, as in Triton.
+      if loadDTypeKwarg kwargs && floatingCastTarget dst then
+        return ← expandExpr env (← `(tritonExpr|
+          (tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($dt:tritonDType)))
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
         (defaultDType := some dst) (positionalMask := some mask)
       if let some cast ← machineIntegerCast? dt loaded then return cast
@@ -2278,6 +2297,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandLoad expandExpr expandStaticPtrExpr env p kwargs
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) => do
       let dst ← expandDType dt
+      if loadDTypeKwarg kwargs && floatingCastTarget dst then
+        return ← expandExpr env (← `(tritonExpr|
+          (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($dt:tritonDType)))
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs (defaultDType := some dst)
       if let some cast ← machineIntegerCast? dt loaded then return cast
       return loaded
@@ -2479,7 +2501,23 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           (← `(tritonExpr| ($a:tritonExpr).to(tl.float32)))
           (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
       else
-        expandArith expandExpr env "arithmetic" (← `(Op.div)) a b
+        -- A bf16 or fp16 tensor divided by, or dividing, a Python number:
+        -- Triton 3.7.1 extends the tensor to fp32, makes the number an fp32
+        -- constant and divides in fp32, as with an explicit `.to(tl.float32)`.
+        let narrow (e : EOut) : Bool := e.dtype == .bf16 || e.dtype == .fp16
+        let number (stx : TSyntax `tritonExpr) : Bool :=
+          match stx with
+          | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific)
+          | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => Bool.true
+          | _ => Bool.false
+        if narrow a' && number b then
+          expandArith expandExpr env "arithmetic" (← `(Op.div))
+            (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
+        else if number a && narrow b' then
+          expandArith expandExpr env "arithmetic" (← `(Op.div))
+            a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
+        else
+          expandArith expandExpr env "arithmetic" (← `(Op.div)) a b
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
       expandIntegralArith expandExpr env "runtime integer division" (← `(Op.tritonDiv)) a b
   | `(tritonExpr| _div_up($a:tritonExpr, $b:tritonExpr)) => do
@@ -2533,6 +2571,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandIntegralArith expandExpr env "runtime integer remainder" (← `(Op.tritonMod)) a b
   | `(tritonExpr| tl.where($c:tritonExpr, $a:tritonExpr, $b:tritonExpr)) => do
       let c' ← expandExpr env c
+      -- Triton 3.7.1 casts a floating condition to int1 with `cmpf une`
+      -- against zero, the comparison `c != 0.0` lowers to.
+      if [DInfo.real, .fp32, .fp16, .bf16].contains c'.dtype then
+        return ← expandExpr env (← `(tritonExpr| tl.where(($c:tritonExpr) != 0.0, $a:tritonExpr, $b:tritonExpr)))
       expandWhereFromCond env c' a b
   | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) => do
       let c' ← expandBoolCondition env c
@@ -2599,7 +2641,31 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandTranspose expandExpr env e
   | `(tritonExpr| tl.permute($e:tritonExpr, [$axes:num,*])) => do
       expandPermute expandExpr env e axes.getElems.toList
+  | `(tritonExpr| tl.permute($e:tritonExpr, $a:num, $rest:num,*)) => do
+      expandPermute expandExpr env e (a :: rest.getElems.toList)
+  | `(tritonExpr| tl.permute($e:tritonExpr, ($a:num, $rest:num,*))) => do
+      expandPermute expandExpr env e (a :: rest.getElems.toList)
+  | `(tritonExpr| tl.trans($e:tritonExpr, $a:num, $rest:num,*)) => do
+      expandPermute expandExpr env e (a :: rest.getElems.toList)
+  | `(tritonExpr| tl.trans($e:tritonExpr, ($a:num, $rest:num,*))) => do
+      expandPermute expandExpr env e (a :: rest.getElems.toList)
   | `(tritonExpr| tl.reshape($e:tritonExpr, [$dims:tritonExpr,*])) => do
+      expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
+  | `(tritonExpr| tl.reshape($e:tritonExpr, ($dims:tritonExpr,*))) => do
+      expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
+  | `(tritonExpr| tl.reshape($e:tritonExpr, ($d:tritonExpr,))) => do
+      expandReshapeLike expandExpr env "tl.reshape" e #[d]
+  | `(tritonExpr| tl.reshape($e:tritonExpr, $n:num)) => do
+      expandReshapeLike expandExpr env "tl.reshape" e #[← `(tritonExpr| $n:num)]
+  | `(tritonExpr| tl.reshape($e:tritonExpr, $d:tritonExpr, $rest:tritonExpr,*)) => do
+      expandReshapeLike expandExpr env "tl.reshape" e (#[d] ++ rest.getElems)
+  | `(tritonExpr| tl.reshape($e:tritonExpr, [$dims:tritonExpr,*], can_reorder=$flag:ident)) => do
+      unless flag.getId == `False do
+        Macro.throwErrorAt flag "tl.reshape: only can_reorder=False is modeled; with can_reorder=True Triton 3.7.1 does not preserve the element order"
+      expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
+  | `(tritonExpr| tl.reshape($e:tritonExpr, ($dims:tritonExpr,*), can_reorder=$flag:ident)) => do
+      unless flag.getId == `False do
+        Macro.throwErrorAt flag "tl.reshape: only can_reorder=False is modeled; with can_reorder=True Triton 3.7.1 does not preserve the element order"
       expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
   | `(tritonExpr| tl.broadcast_to($e:tritonExpr, [$dims:tritonExpr,*])) => do
       -- `tl.broadcast_to(e, [dims*])`: broadcast `e` to the literal target
@@ -2610,8 +2676,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let (_, targetShape) ← expandShapeDims "tl.broadcast_to" dims.getElems
       let out ← coerceShape e'.term e'.shape targetShape "tl.broadcast_to"
       keepFloatingPrecision "tl.broadcast_to" out e' e'.dtype targetShape
-  | `(tritonExpr| tl.view($e:tritonExpr, [$dims:tritonExpr,*])) => do
-      expandReshapeLike expandExpr env "tl.view" e dims.getElems
+  | `(tritonExpr| tl.view($_e:tritonExpr, [$_dims:tritonExpr,*])) => do
+      -- Triton 3.7.1 `tl.view` is `reshape(..., can_reorder=True)`: the order
+      -- of the elements in the result is chosen by the compiler.
+      Macro.throwError "tl.view: Triton 3.7.1 lowers this to reshape with can_reorder=True, which does not preserve the element order; use tl.reshape"
   | `(tritonExpr| tl.ravel($e:tritonExpr)) => do
       expandRavel expandExpr env e
   | `(tritonExpr| tl.flip($e:tritonExpr, $ax:num)) => do
