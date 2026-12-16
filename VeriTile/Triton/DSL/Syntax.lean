@@ -112,6 +112,11 @@ syntax "tl.logical_and(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.logical_or(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.logical_not(" tritonExpr ")" : tritonExpr
 syntax "tl.cdiv(" tritonExpr ", " tritonExpr ")" : tritonExpr
+-- `tl.add`, `tl.sub` and `tl.mul` are what `+`, `-` and `*` call in Triton
+-- 3.7.1; the expansion rewrites them to those operators.
+syntax "tl.add(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.sub(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.mul(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "_div_up(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "min(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.maximum(" tritonExpr ", " tritonExpr ")" : tritonExpr

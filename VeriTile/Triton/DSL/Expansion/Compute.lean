@@ -396,7 +396,7 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     let bb ← scalarLiteralAt a'.dtype b'
     pure (aa, bb)
   if isDivision then rejectSignedUnsignedDivision env ctx a b a' b'
-  else if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+  else if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' (minWidth := 8) then
     return ← expandArith expandExpr env ctx op a2 b2
   let (a', b') ← coerceNatIntOperands ctx a' b'
   let (a', b') ←
@@ -822,7 +822,8 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
     if let some (signedFirst, width, signedDType) := signedBesideUnsigned? env a b a' b' then
       let right := match op with | `(Op.shiftRight) => Bool.true | _ => Bool.false
       if signedFirst && right then
-        let target ← unsignedTargetOfSigned ctx width signedDType
+        let some target ← unsignedTargetOfSigned ctx width signedDType
+          | Macro.throwError (ctx ++ ": unexpected unsigned width")
         let shifted ← expandNatBitwise expandExpr env ctx op a b none (convertSigned := Bool.false)
         let bits := Syntax.mkNumLit (toString (if target.raw.reprint.getD "" |>.contains "64" then 64 else 32))
         return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
@@ -887,7 +888,7 @@ partial def expandBoolOrNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx 
   let b' ← expandExpr env b
   rejectFloatingOperand ctx a'
   rejectFloatingOperand ctx b'
-  if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+  if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' (minWidth := 8) then
     return ← expandBoolOrNatBitwise expandExpr env ctx boolOp natOp a2 b2
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
@@ -1012,7 +1013,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
       pure a'
   let a' ← fp32ComparisonConstant b' a'
   let b' ← fp32ComparisonConstant a' b'
-  if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+  if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' (minWidth := 8) then
     return ← expandCmp expandExpr env ctx op a2 b2
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureComputeCmpComposable ctx a'
@@ -1122,7 +1123,7 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     | none => match ← widened b' a a' with
       | some (y, x) => pure (x, y)
       | none => pure (← scalarLiteralAt b'.dtype a', ← scalarLiteralAt a'.dtype b')
-  if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b aa bb then
+  if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b aa bb (minWidth := 8) then
     return ← expandMinMax expandExpr env ctx cmp a2 b2
   let (a', b') ← coerceNatIntOperands ctx aa bb
   -- A bf16 operand is promoted to fp32 before the operands are unified, so
