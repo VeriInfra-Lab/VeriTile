@@ -177,4 +177,13 @@ example (s : BlockState) : evalOp (Op.natFit IntType.i32 (.mod .nat .nil
     (.shiftLeft .nil (.constNat 3) (.constNat 30)) (.constNat 4294967296))) s = none := by
   simp [evalOp, Tile.bop, IntegralDType.mod]
 
+/-- The negation of the int32 program index is `0 - pid`, checked at int32. -/
+def negated : ComputeKernel := triton {
+  pid = tl.program_id(0)
+  n = -pid
+}
+
+example : negated.surfaceBody[1]? = some (.assign .int [] "n"
+    (.alg (.intFit IntType.i32 (.sub .int .nil (.constInt 0) (.castNatToInt (ref .nat "pid")))))) := rfl
+
 end VeriTile.Tests.IntegerOverflow

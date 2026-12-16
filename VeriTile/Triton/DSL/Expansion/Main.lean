@@ -2523,6 +2523,13 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           let (bc, outShape) ← broadcastTerm SInfo.scalar a'.shape "unary -"
           signedFit env "integer unary -" stx ⟨← `(Op.sub NumericDType.int $bc (Op.constInt 0) $a'.term),
             .int, outShape, none, none⟩
+      -- A signed value held as a natural number (a program index, a range
+      -- index): its negation is signed, checked at its type.
+      | .nat =>
+          ensureAlgorithmOnly "unary -" a'
+          let (bc, outShape) ← broadcastTerm SInfo.scalar a'.shape "unary -"
+          signedFit env "integer unary -" stx ⟨← `(Op.sub NumericDType.int $bc (Op.constInt 0)
+            (Op.castNatToInt $a'.term)), .int, outShape, none, none⟩
       | .real | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 | .floatVar _ =>
           rejectFloat8 "unary -" a'.dtype
           let dtype ← a'.dtype.floatProof
