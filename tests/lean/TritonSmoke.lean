@@ -1979,18 +1979,18 @@ example (s : BlockState) (x : Op .int [4]) (v : Tile .int [4])
 
 /-! ### Integer `tl.dot` (`Op.dotInt`): int32-accumulator matmul -/
 
-/-- Two `.int`-channel 2×2 loads feeding an integer `tl.dot` into an
+/-- Two `.int`-channel 16×16 loads feeding an integer `tl.dot` into an
 int32 zero accumulator via `+=`, then an int×real promotion
 (`Op.intToReal`) on the way to the store — the `int8_dequant_matmul`
 accumulator shape in miniature. -/
 def dotIntSmoke (aReg bReg : Region .int) (outReg : RegionName) :
     ComputeKernel := triton {
-  rm = tl.arange(0, $(2))
-  rn = tl.arange(0, $(2))
-  offs = rm[:, None] * $(2) + rn[None, :]
+  rm = tl.arange(0, $(16))
+  rn = tl.arange(0, $(16))
+  offs = rm[:, None] * $(16) + rn[None, :]
   a = tl.load($((aReg : Region .int)) + offs)
   b = tl.load($((bReg : Region .int)) + offs)
-  acc = tl.zeros([$(2), $(2)], dtype=tl.int32)
+  acc = tl.zeros([$(16), $(16)], dtype=tl.int32)
   acc += tl.dot(a, b)
   out = acc * $((0.5 : ℝ))
   tl.store($(outReg) + offs, out)

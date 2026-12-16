@@ -1200,10 +1200,19 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
-  -- Triton 3.7.1 widens a bf16, fp16 or 8-bit floating operand to fp32 and
-  -- accumulates in fp32.
-  if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
+  -- Triton 3.7.1 `tl.cumsum` and `tl.cumprod` widen a bf16 operand to fp32
+  -- and accumulate in fp32. They keep an fp16 operand and accumulate in
+  -- fp16 (`arith.addf`/`arith.mulf` on f16), and `tl.associative_scan`
+  -- widens neither. 8-bit floating scans do not compile. Only the scan at
+  -- fp32 or wider is modeled, so a narrow scan Triton keeps narrow is
+  -- rejected rather than computed in fp32.
+  if e'.dtype == .bf16 && (ctx == "tl.cumsum" || ctx == "tl.cumprod") then
     return ← expandScan expandExpr env ctx op (← `(tritonExpr| ($e:tritonExpr).to(tl.float32))) kwargs
+  if e'.dtype == .f8e4 || e'.dtype == .f8e5 then
+    Macro.throwError (ctx ++ ": Triton 3.7.1 does not compile a scan of an 8-bit floating operand")
+  if e'.dtype == .bf16 || e'.dtype == .fp16 then
+    Macro.throwError (ctx ++ ": Triton 3.7.1 accumulates this operand in its own " ++
+      "narrow type, which is not modeled; convert it with .to(tl.float32) to scan in fp32")
   let eTerm ← widenedMathTerm ctx e'
   let dims := match e'.shape with | .dims ds => ds
   if dims.isEmpty then
@@ -1751,6 +1760,13 @@ Algorithm-typed operands retain the real-channel dot. Explicit floating
 operands/results use `Op.dotTyped`, so the original input channels and the
 selected output type survive nested arithmetic and stores. Integer operands
 use `Op.dotInt`. Mixed integer/floating operands are rejected. -/
+partial def termNatLit? (t : TSyntax `term) : Option Nat :=
+  match t with
+  | `($n:num) => some n.getNat
+  | `(($e:term)) => termNatLit? e
+  | `(($e:term : $_:term)) => termNatLit? e
+  | _ => none
+
 partial def expandDot (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) (options : Option (TSyntax `term) := none)
     (resultHint : Option DInfo := none) : MacroM EOut := do
@@ -1814,6 +1830,14 @@ partial def expandDot (expandExpr : ExprExpander) (env : Env)
     Macro.throwError
       ("tl.dot: inner dim mismatch — LHS innermost `" ++ termKey aK ++
        "` ≠ RHS outer-trailing `" ++ termKey bK ++ "`")
+  -- Triton 3.7.1 on NVIDIA asserts K ≥ 16, or K ≥ 32 for 8-bit operands
+  -- (`min_dot_size` in `backends/nvidia/compiler.py`). M and N may be 1.
+  let eightBit := aRaw.dtype == .int8 || aRaw.dtype == .f8e4 || aRaw.dtype == .f8e5
+  let minK := if eightBit then 32 else 16
+  if let some k := termNatLit? aK then
+    if k < minK then
+      Macro.throwError ("tl.dot: K = " ++ toString k ++ " is below " ++ toString minK ++
+        ", the smallest inner dimension Triton accepts for these operands")
   -- Pin the implicit `batch` / `M` / `K` / `N` arguments via named
   -- positions; the unification `batch ++ [M, K] = ...` is not
   -- invertible automatically through `List.append`.
@@ -2104,13 +2128,6 @@ partial def expandTranspose (expandExpr : ExprExpander) (env : Env)
 partial def shapeTermOfDims (dims : List (TSyntax `term)) : MacroM (TSyntax `term) := do
   (SInfo.dims dims).term
 
-partial def termNatLit? (t : TSyntax `term) : Option Nat :=
-  match t with
-  | `($n:num) => some n.getNat
-  | `(($e:term)) => termNatLit? e
-  | `(($e:term : $_:term)) => termNatLit? e
-  | _ => none
-
 partial def literalProduct? (dims : List (TSyntax `term)) : Option Nat :=
   dims.foldl
     (fun acc d => do
@@ -2255,13 +2272,23 @@ partial def expandRavel (expandExpr : ExprExpander) (env : Env)
   let outShape ← shapeTermOfDims [product]
   keepFloatingPrecision "tl.ravel" (← `(Op.reshape $outShape $e'.term)) e' e'.dtype (.dims [product])
 
+/-- Triton 3.7.1 `join` and `interleave` broadcast their two operands to a
+common shape first (`semantic.join`, which calls `broadcast_impl_value`). -/
+partial def broadcastPair (ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
+  if a.shape.eq b.shape then return (a, b)
+  let (_, common) ← broadcastTerm a.shape b.shape ctx
+  let widen (e : EOut) : MacroM EOut := do
+    if e.shape.eq common then return e
+    keepFloatingPrecision ctx (← coerceShape e.term e.shape common ctx) e e.dtype common
+  return (← widen a, ← widen b)
+
 partial def expandJoin (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   unless a'.dtype == b'.dtype do
     Macro.throwError "tl.join: dtype mismatch"
-  ensureShape a'.shape b'.shape "tl.join"
+  let (a', b') ← broadcastPair "tl.join" a' b'
   let dims := match a'.shape with | .dims ds => ds
   let two : TSyntax `term ← `((2 : Nat))
   let term ← `(Op.join $a'.term $b'.term)
@@ -2270,7 +2297,8 @@ partial def expandJoin (expandExpr : ExprExpander) (env : Env)
     return ⟨term, a'.dtype, .dims (dims ++ [two]), computeTerm?, computeDType?⟩
   pure ⟨term, a'.dtype, .dims (dims ++ [two]), none, none⟩
 
-/-- Interleave equal tensors along their last axis (or join two scalars). The typed
+/-- Interleave two tensors, broadcast to a common shape, along their last axis
+(or join two scalars). The typed
 join/reshape graph retains every operand and its floating precision context. -/
 partial def expandInterleave (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
@@ -2278,7 +2306,7 @@ partial def expandInterleave (expandExpr : ExprExpander) (env : Env)
   let b' ← expandExpr env b
   unless a'.dtype == b'.dtype do
     Macro.throwError "tl.interleave: dtype mismatch"
-  ensureShape a'.shape b'.shape "tl.interleave"
+  let (a', b') ← broadcastPair "tl.interleave" a' b'
   let dims := match a'.shape with | .dims ds => ds
   if dims.isEmpty then
     let term ← `(Op.join $a'.term $b'.term)
