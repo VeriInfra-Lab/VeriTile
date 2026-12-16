@@ -219,6 +219,9 @@ syntax "eviction_policy=\"evict_first\"" : tritonMemKwarg
 syntax "eviction_policy=" str : tritonMemKwarg
 
 syntax "axis" "=" num : tritonReduceKwarg
+-- A negative axis counts from the end, as Triton's `_wrap_axis` does.
+syntax "axis" "=" "-" num : tritonReduceKwarg
+syntax "-" num : tritonReduceKwarg
 syntax "axis" "=" "None" : tritonReduceKwarg
 syntax num : tritonReduceKwarg
 syntax "keep_dims" "=" "false" : tritonReduceKwarg
@@ -314,6 +317,8 @@ syntax "tl.broadcast_to(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 
 syntax "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ")" : tritonExpr
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" tritonDType ")" : tritonExpr
+-- `triton.language.full(shape, value, dtype)` also takes the dtype positionally.
+syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " tritonDType ")" : tritonExpr
 syntax (priority := high) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" ident ")" : tritonExpr
 syntax "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" ident "." ident "." ident ")" : tritonExpr
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " ident "=" tritonDType ", " ident "=" tritonExpr ")" : tritonExpr

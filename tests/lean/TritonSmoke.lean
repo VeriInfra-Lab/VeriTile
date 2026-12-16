@@ -379,7 +379,7 @@ def argSortOpsSmoke (xReg idxReg outReg : RegionName) (N : Nat) : ComputeKernel 
   x    := tl.load($(xReg) + offs)
   imax := tl.argmax(x, axis = 0)
   imin := tl.argmin(x, axis = 0)
-  y    := tl.sort(x, axis = 0)
+  y    := tl.sort(x, dim = 0)
   tl.store($(idxReg), imax + imin)
   tl.store($(outReg) + offs, y)
 }
