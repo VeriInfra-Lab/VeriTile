@@ -320,7 +320,8 @@ partial def expandStore (expandExpr : ExprExpander)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
     (positionalMask : Option (TSyntax `tritonExpr) := none)
     (destinationDType? : Option DInfo := none)
-    (destinationUnsignedWidth? valueUnsignedWidth? : Option Nat := none) :
+    (destinationUnsignedWidth? valueUnsignedWidth? : Option Nat := none)
+    (destinationInt16 : Bool := Bool.false) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskSeen := positionalMask.isSome
@@ -399,7 +400,7 @@ partial def expandStore (expandExpr : ExprExpander)
   let storeExpected := dtype?.getD .real
   -- Triton makes a Python integer an int32 or int64 tensor and then
   -- converts it to the element type, so a literal that does not fit an int8,
-  -- int32 or unsigned region is stored as its low bits: 300 to int8 is 44
+  -- int16, int32 or unsigned region is stored as its low bits: 300 to int8 is 44
   -- and -1 to uint8 is 255.
   let v ← do
     let destination? : Option DInfo :=
@@ -408,6 +409,7 @@ partial def expandStore (expandExpr : ExprExpander)
     let wrapped? : Option Int := match destination? with
       | some .int8 => some (BitVec.ofInt 8 n).toInt
       | some .int32 => some (BitVec.ofInt 32 n).toInt
+      | some .int => if destinationInt16 then some (BitVec.ofInt 16 n).toInt else none
       | some .nat => destinationUnsignedWidth?.map fun width => n % (2 ^ width : Int)
       | _ => none
     match wrapped? with
@@ -432,8 +434,9 @@ partial def expandStore (expandExpr : ExprExpander)
   -- than the region, are stored as they are. An index on the natural carrier
   -- (a program id, a `tl.arange` value) is an int32 in Triton and is stored
   -- unchanged to 32-bit and 64-bit storage; a value beyond 2^31 there is
-  -- int32 overflow, which the model does not track. Regions declared int16
-  -- or int64 do not record their width and keep the value unchanged.
+  -- int32 overflow, which the model does not track. A value stored to int16
+  -- storage keeps its low 16 bits read as signed; int64 storage keeps the
+  -- value, since a value beyond 64 bits is overflow the model does not track.
   let destination? : Option DInfo :=
     if boundaryCheck?.isSome then none else destinationDType?
   let integral (d : DInfo) : Bool := d == .nat || d == .int || d == .int8 || d == .int32
@@ -458,6 +461,9 @@ partial def expandStore (expandExpr : ExprExpander)
           else if dst == .int32 then
             v'.dtype == .int32 || v'.dtype == .int8 || (integral v'.dtype && fitsSigned 32) ||
               (v'.dtype == .nat && valueUnsignedWidth?.isNone)
+          else if dst == .int && destinationInt16 then
+            v'.dtype == .int8 || (integral v'.dtype && fitsSigned 16) ||
+              (v'.dtype == .nat && valueUnsignedWidth? == some 8)
           else if dst == .nat then
             match destinationUnsignedWidth? with
             | some width =>
@@ -475,7 +481,9 @@ partial def expandStore (expandExpr : ExprExpander)
           | .f8e5 => some <$> `(tritonDType| tl.float8e5)
           | .int32 => some <$> `(tritonDType| tl.int32)
           | .int8 => some <$> `(tritonDType| tl.int8)
-          | .int => some <$> `(tritonDType| tl.int64)
+          | .int =>
+              if destinationInt16 then some <$> `(tritonDType| tl.int16)
+              else some <$> `(tritonDType| tl.int64)
           | .nat => match destinationUnsignedWidth? with
               | some 8 => some <$> `(tritonDType| tl.uint8)
               | some 16 => some <$> `(tritonDType| tl.uint16)

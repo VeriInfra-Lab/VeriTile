@@ -105,6 +105,26 @@ example (A B U V : RegionName) : (narrow A B U V).surfaceBody[10]? = some (.stor
 example (A B U V : RegionName) : (narrow A B U V).surfaceBody[11]? = some (.store .int [4]
     (.region (Region.cast B) (.ref .nat [4] "o")) (.alg (.castNatToInt (.ref .nat [4] "o"))) .none) := rfl
 
+/-- int16 storage records its width: an int32 value keeps its low 16 bits,
+40000 is stored as -25536, and int64 storage keeps the value. -/
+def narrow16 (H B L : RegionName) : ComputeKernel := triton {
+  tl.region H = tl.int16, B = tl.int32, L = tl.int64
+  x = tl.load(B)
+  tl.store(H, x)
+  tl.store(H, 40000)
+  tl.store(L, x)
+}
+
+example (H B L : RegionName) : (narrow16 H B L).surfaceBody[1]? = some (.store .int []
+    (.region (Region.cast H) (.constNat 0)) (.alg (.intToSigned 16 (.ref .int [] "x"))) .none) := rfl
+
+example (H B L : RegionName) : (narrow16 H B L).surfaceBody[2]? = some (.store .int []
+    (.region (Region.cast H) (.constNat 0))
+    (.alg (Op.floatToInt none FloatDType.real 16 (.const (-25536)))) .none) := rfl
+
+example (H B L : RegionName) : (narrow16 H B L).surfaceBody[3]? = some (.store .int []
+    (.region (Region.cast L) (.constNat 0)) (.alg (.ref .int [] "x")) .none) := rfl
+
 /-- The value stored from an int32 300 to int8 storage is 44. -/
 example (s : BlockState) :
     evalOp (Op.intToSigned 8 (Op.constInt 300 : Op .int [])) s = some (Tile.scalar 44) := by
