@@ -208,4 +208,15 @@ example (B V H : RegionName) : (mixedNarrow B V H).surfaceBody[4]? = some (.assi
 example (B V H : RegionName) : (mixedNarrow B V H).surfaceBody[5]? = some (.assign .bool [] "wider"
     (.alg (.lt .int .nil (ref .int "h") (.castNatToInt (ref .nat "v"))))) := rfl
 
+/-- A bitwise operation converts the same way: `int8 ^ uint8` is uint8. -/
+def mixedBits (B V : RegionName) : ComputeKernel := triton {
+  tl.region B = tl.int8, V = tl.uint8
+  b = tl.load(B)
+  v = tl.load(V)
+  x = b ^ v
+}
+
+example (B V : RegionName) : (mixedBits B V).surfaceBody[2]? = some (.assign .nat [] "x"
+    (.alg (.bitXor .nil (.intToUnsigned 8 (ref .int "b")) (ref .nat "v")))) := rfl
+
 end VeriTile.Tests.IntegerOverflow

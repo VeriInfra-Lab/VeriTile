@@ -839,14 +839,18 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
   -- shifts a signed left operand right arithmetically: `s >> u` is the
   -- signed shift, then the conversion.
   if convertSigned then
-    if let some (signedFirst, width, signedDType) := signedBesideUnsigned? env a b a' b' then
-      let right := match op with | `(Op.shiftRight) => Bool.true | _ => Bool.false
-      if signedFirst && right then
-        let target ← unsignedTargetOfSigned ctx width signedDType
-        let shifted ← expandNatBitwise expandExpr env ctx op a b none (convertSigned := Bool.false)
-        let bits := Syntax.mkNumLit (toString (if target.raw.reprint.getD "" |>.contains "64" then 64 else 32))
-        return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
+    if let some (signedFirst, _, _) := signedBesideUnsigned? env a b a' b' (minWidth := 8) then
       if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+        let right := match op with | `(Op.shiftRight) => Bool.true | _ => Bool.false
+        if signedFirst && right then
+          let target? : Option Nat := match a2 with
+            | `(tritonExpr| tl.cast($_:tritonExpr, $t:tritonDType)) => unsignedDTypeWidth? t
+            | _ => none
+          let some width := target? |
+            Macro.throwError (ctx ++ ": unexpected signed-to-unsigned conversion")
+          let shifted ← expandNatBitwise expandExpr env ctx op a b none (convertSigned := Bool.false)
+          let bits := Syntax.mkNumLit (toString width)
+          return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
         return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
