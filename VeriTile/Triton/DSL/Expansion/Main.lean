@@ -412,20 +412,26 @@ partial def expandNatExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) :
       let a' ← expandNatExpectedExpr env a
       let b' ← expandNatExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "nat expression"
-      pure ⟨← `(Op.add NumericDType.nat $bc $a'.term $b'.term),
-        .nat, outShape, none, none⟩
+      let out : EOut := ⟨← `(Op.add NumericDType.nat $bc $a'.term $b'.term), .nat, outShape, none, none⟩
+      match arithUnsignedWidth? env stx with
+      | some width => wrapUnsigned width ("uint" ++ toString width ++ " arithmetic") out
+      | none => signedFit env "integer +" stx out
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => do
       let a' ← expandNatExpectedExpr env a
       let b' ← expandNatExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "nat expression"
-      requireNaturalDifference ⟨← `(Op.sub NumericDType.nat $bc $a'.term $b'.term),
-        .nat, outShape, none, none⟩
+      let out : EOut := ⟨← `(Op.sub NumericDType.nat $bc $a'.term $b'.term), .nat, outShape, none, none⟩
+      match arithUnsignedWidth? env stx with
+      | some width => wrapUnsignedSub width ("uint" ++ toString width ++ " arithmetic") a'.shape out
+      | none => requireNaturalDifference out
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do
       let a' ← expandNatExpectedExpr env a
       let b' ← expandNatExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "nat expression"
-      pure ⟨← `(Op.mul NumericDType.nat $bc $a'.term $b'.term),
-        .nat, outShape, none, none⟩
+      let out : EOut := ⟨← `(Op.mul NumericDType.nat $bc $a'.term $b'.term), .nat, outShape, none, none⟩
+      match arithUnsignedWidth? env stx with
+      | some width => wrapUnsigned width ("uint" ++ toString width ++ " arithmetic") out
+      | none => signedFit env "integer *" stx out
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
       let a' ← expandNatExpectedExpr env a
       let b' ← expandNatExpectedExpr env b
@@ -438,8 +444,10 @@ partial def expandNatExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) :
       let a' ← expandNatExpectedExpr env a
       let b' ← expandNatExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "nat expression"
-      let num ← `(Op.sub NumericDType.nat $bc
-        (Op.add NumericDType.nat $bc $a'.term $b'.term) $one)
+      -- `_div_up` is a jit helper of plain operators, so its sum is checked.
+      let sum ← signedFit env "_div_up" stx
+        ⟨← `(Op.add NumericDType.nat $bc $a'.term $b'.term), .nat, outShape, none, none⟩
+      let num ← `(Op.sub NumericDType.nat $bc $sum.term $one)
       let b' ← requireNonzeroDivisor "_div_up" a' b'
       pure ⟨← `(Op.floorDiv IntegralDType.nat $bc $num $b'.term),
         .nat, outShape, none, none⟩
@@ -566,25 +574,25 @@ partial def expandIntExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) :
   | `(tritonExpr| -$e:tritonExpr) => do
       let e' ← expandIntExpectedExpr env e
       let (bc, shape) ← broadcastTerm SInfo.scalar e'.shape "int negation"
-      pure ⟨← `(Op.sub NumericDType.int $bc (Op.constInt 0) $e'.term),
+      signedFit env "integer unary -" stx ⟨← `(Op.sub NumericDType.int $bc (Op.constInt 0) $e'.term),
         .int, shape, none, none⟩
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => do
       let a' ← expandIntExpectedExpr env a
       let b' ← expandIntExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "int expression"
-      pure ⟨← `(Op.add NumericDType.int $bc $a'.term $b'.term),
+      signedFit env "integer +" stx ⟨← `(Op.add NumericDType.int $bc $a'.term $b'.term),
         .int, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => do
       let a' ← expandIntExpectedExpr env a
       let b' ← expandIntExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "int expression"
-      pure ⟨← `(Op.sub NumericDType.int $bc $a'.term $b'.term),
+      signedFit env "integer -" stx ⟨← `(Op.sub NumericDType.int $bc $a'.term $b'.term),
         .int, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do
       let a' ← expandIntExpectedExpr env a
       let b' ← expandIntExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "int expression"
-      pure ⟨← `(Op.mul NumericDType.int $bc $a'.term $b'.term),
+      signedFit env "integer *" stx ⟨← `(Op.mul NumericDType.int $bc $a'.term $b'.term),
         .int, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
       let a' ← expandIntExpectedExpr env a
@@ -1952,11 +1960,22 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))
   | `(tritonExpr| tl.abs($e:tritonExpr)) => do
       let e' ← expandExpr env e
-      -- Integer absolute value. Integers are mathematical here, so the
-      -- overflow of the most negative machine value is not represented.
+      -- Integer absolute value is `math.absi`, which is not checked for
+      -- overflow: the most negative value of the type is its own absolute
+      -- value, as the low bits of its negation.
       if e'.dtype == .nat then return e'
       if e'.dtype == .int || e'.dtype == .int8 || e'.dtype == .int32 then
-        return ← expandExpr env (← `(tritonExpr| tl.where(($e) < 0, -($e), $e)))
+        let x := e'.forgetStorageWidth
+        let (bc, _) ← broadcastTerm x.shape SInfo.scalar "tl.abs"
+        let (negBc, _) ← broadcastTerm SInfo.scalar x.shape "tl.abs"
+        let magnitude ← `(Op.where (Op.lt ComparableDType.int $bc $x.term (Op.constInt 0))
+          (Op.sub NumericDType.int $negBc (Op.constInt 0) $x.term) $x.term)
+        let width := (signedWidthIn env (fun _ => none) e).getD 32
+        let term ← if width < 64 then
+            let bits : TSyntax `term := ⟨Syntax.mkNumLit (toString width)⟩
+            `(Op.intToSigned $bits $magnitude)
+          else `(Op.intFit IntType.i64 $magnitude)
+        return ⟨term, .int, x.shape, none, none⟩
       let dtype ← e'.dtype.floatProof
       let term ← `(Op.absFloat $dtype $e'.term)
       match e'.computeDType? with
@@ -2050,16 +2069,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       pure ⟨term, .real, .dims [← `(1), ← `(1)],
         some (← fp32ComputeExpr term), some .fp32⟩
   | `(tritonExpr| tl.sum($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
-      match ← expandReduceSumInteger? expandExpr env e kwargs with
-      | some integer =>
-          -- An unsigned sum wraps modulo 2^width. Modular addition does not
-          -- depend on the order, so the exact sum reduced once is the result.
-          -- Triton adds pairwise in a reduction tree, and its debug
-          -- configuration checks every addition. The exact total is the
-          -- last addition, so it must fit.
-          match unsignedWidth? env stx with
-          | some width => fitInteger Bool.false width "tl.sum" integer
-          | none => signedFit env "integer tl.sum" stx integer
+      match ← expandReduceSumInteger? expandExpr env stx e kwargs with
+      | some integer => pure integer
       | none => expandReduce expandExpr env "tl.sum" (← `(Op.reduceSum)) e kwargs
   | `(tritonExpr| tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       match ← expandReduceMinInteger? expandExpr env e kwargs with
@@ -2439,7 +2450,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let out ← expandNatBitwise expandExpr env "`<<`" (← `(Op.shiftLeft)) a b
         (unsignedWidth := width)
       match width with
-      | some width => wrapUnsigned width "unsigned shift" out
+      | some width => wrapUnsignedModulo width "unsigned shift" out
       | none => pure out
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => do
       expandNatBitwise expandExpr env "`>>`" (← `(Op.shiftRight)) a b
@@ -2546,7 +2557,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
               pure ⟨← `(Op.ptrAdd $bc $b'.term $aNat.term), .ptr, outShape, none, none⟩
           | _, _ =>
               let out ← expandArith expandExpr env "arithmetic" (← `(Op.add)) a b
-              match unsignedWidth? env stx with
+              match arithUnsignedWidth? env stx with
                 | some width => wrapUnsigned width ("uint" ++ toString width ++ " arithmetic") out
                 | none => signedFit env "integer +" stx out
   | `(tritonExpr| $a:tritonExpr - float ($arg:term)) => do
@@ -2558,7 +2569,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let a' ← expandExpr env a
       if a'.dtype != .ptr then
         let out ← expandArith expandExpr env "arithmetic" (← `(Op.sub)) a b
-        match unsignedWidth? env stx with
+        match arithUnsignedWidth? env stx with
         | some width => wrapUnsignedSub width ("uint" ++ toString width ++ " arithmetic") a'.shape out
         | none =>
             -- A difference on the natural carrier lies in the type when it
@@ -2581,7 +2592,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | some out => pure out
       | none =>
           let out ← expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b
-          match unsignedWidth? env stx with
+          match arithUnsignedWidth? env stx with
                 | some width => wrapUnsigned width ("uint" ++ toString width ++ " arithmetic") out
                 | none => signedFit env "integer *" stx out
   | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => do
@@ -2612,8 +2623,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let a' ← expandNatExpectedExpr env a
       let b' ← expandNatExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "_div_up"
-      let num ← `(Op.sub NumericDType.nat $bc
-        (Op.add NumericDType.nat $bc $a'.term $b'.term) $one)
+      -- `_div_up` is a jit helper of plain operators, so its sum is checked.
+      let sum ← signedFit env "_div_up" stx
+        ⟨← `(Op.add NumericDType.nat $bc $a'.term $b'.term), .nat, outShape, none, none⟩
+      let num ← `(Op.sub NumericDType.nat $bc $sum.term $one)
       let b' ← requireNonzeroDivisor "_div_up" a' b'
       pure ⟨← `(Op.floorDiv IntegralDType.nat $bc $num $b'.term),
         .nat, outShape, none, none⟩
@@ -3908,6 +3921,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let regionWidth := Inference.regionUnsignedWidth? regionDTypes
     let width := joinUnsignedWidth (unsignedPointerWidth? env regionWidth p)
       (unsignedWidthIn env regionWidth rhs) Bool.false (pythonIntegerSyntax env rhs)
+    if out.dtype == .int then
+      let source ← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*) - $rhs)
+      return ← emitAssign dest (← signedFit env "integer -" source out)
     match width with
     | some width =>
         emitAssign dest (← wrapUnsignedSub width ("uint" ++ toString width ++ " arithmetic") load'.shape out)
@@ -4006,6 +4022,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let e' : EOut :=
         { term := eTerm, dtype := lhs.dtype, shape := outShape,
           computeTerm := computeTerm?, computeDType? := computeDType? }
+      -- Integer updates are checked like the binary operators they abbreviate.
+      let e' ← signedFit env "integer +" (← `(tritonExpr| $old:ident + $rhs:tritonExpr)) e'
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
       let exprTerm ←
@@ -4607,6 +4625,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
             let e' : EOut :=
               { term := eTerm, dtype := lhs.dtype, shape := outShape,
                 computeTerm := computeTerm?, computeDType? := computeDType? }
+            -- Integer updates are checked like the binary operators they abbreviate.
+            let e' ← signedFit env "integer +" (← `(tritonExpr| $i:ident + $e:tritonExpr)) e'
             let dt ← e'.dtype.term
             let sh ← e'.shape.term
             let exprTerm ←
@@ -4697,6 +4717,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let e' : EOut :=
         { term := eTerm, dtype := lhs.dtype, shape := outShape,
           computeTerm := computeTerm?, computeDType? := computeDType? }
+      -- Integer updates are checked like the binary operators they abbreviate.
+      let e' ← if e'.dtype == .nat then requireNaturalDifference e'
+        else signedFit env "integer -" (← `(tritonExpr| $i:ident - $e:tritonExpr)) e'
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
       let exprTerm ←
@@ -4750,6 +4773,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let e' : EOut :=
         { term := eTerm, dtype := lhs.dtype, shape := outShape,
           computeTerm := computeTerm?, computeDType? := computeDType? }
+      -- Integer updates are checked like the binary operators they abbreviate.
+      let e' ← signedFit env "integer *" (← `(tritonExpr| $i:ident * $e:tritonExpr)) e'
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
       let exprTerm ←

@@ -13,7 +13,7 @@ def source (i : Nat) : ComputeKernel := triton {
 def expected (i : Nat) : ComputeKernel := .mk [] [] [
   .assign .nat [] "index" (.alg (.constNat i)),
   .assign .nat [] "mask" (.alg (.shiftLeft .nil (.constNat 3)
-    (.mul .nat .nil (.constNat 2) (.ref .nat [] "index")))),
+    (.natFit IntType.i32 (.mul .nat .nil (.constNat 2) (.ref .nat [] "index"))))),
   .assign .nat [] "result" (.alg (.bitAnd .nil (.ref .nat [] "mask") (.constNat 3)))]
 
 theorem complete_program (i : Nat) : source i=expected i := rfl

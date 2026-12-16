@@ -22,38 +22,37 @@ def source (U L : RegionName) : ComputeKernel := triton {
   f = tl.where(pid > 2, pid, -1)
 }
 
-/-- uint32 storage: a natural load, and the sum wraps modulo 2^32. -/
+/-- uint32 storage: a natural load, and the sum is checked against uint32. -/
 example (U L : RegionName) :
     (source U L).surfaceBody[1]? = some (.assign .nat [] "a" (.alg
-      (.mod .nat .nil
-        (.add .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none) (.constNat 1))
-        (.constNat 4294967296)))) := rfl
+      (.natFit IntType.u32
+        (.add .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none) (.constNat 1))))) := rfl
 
-/-- A uint32 difference wraps; it is not a guarded natural difference. -/
+/-- A uint32 difference below zero stops the program. -/
 example (U L : RegionName) :
     (source U L).surfaceBody[2]? = some (.assign .nat [] "b" (.alg
-      (.mod .nat .nil
-        (.sub .nat .nil
-          (.add .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none)
-            (.constNat 4294967296))
+      (.natRequire
+        (.ge .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none)
           (.load .nat (.region (Region.cast U) (.constNat 1)) .none))
-        (.constNat 4294967296)))) := rfl
+        (.sub .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none)
+          (.load .nat (.region (Region.cast U) (.constNat 1)) .none))))) := rfl
 
-/-- int64 storage: a signed load and signed arithmetic. -/
+/-- int64 storage: a signed load and signed arithmetic, which wraps modulo
+2^64 and is not checked. -/
 example (U L : RegionName) :
     (source U L).surfaceBody[3]? = some (.assign .int [] "c" (.alg
-      (.add .int .nil (.load .int (.region (Region.cast L) (.constNat 0)) .none)
-        (.constInt 1)))) := rfl
+      (.intFit IntType.i64 (.add .int .nil (.load .int (.region (Region.cast L) (.constNat 0)) .none)
+        (.constInt 1))))) := rfl
 
 /-- `.to(tl.float32)` converts the integer read; it does not retype the storage. -/
 example (U L : RegionName) :
     (source U L).surfaceBody[4]? = some (.assign .real [] "d" (.compute
       (.alg .fp32 (.intToReal (.load .int (.region (Region.cast L) (.constNat 0)) .none))))) := rfl
 
-/-- `pid + -1` is signed integer arithmetic, not real arithmetic. -/
+/-- `pid + -1` is checked int32 arithmetic, not real arithmetic. -/
 example (U L : RegionName) :
     (source U L).surfaceBody[5]? = some (.assign .int [] "e" (.alg
-      (.add .int .nil (.castNatToInt (.ref .nat [] "pid")) (.constInt (-1))))) := rfl
+      (.intFit IntType.i32 (.add .int .nil (.castNatToInt (.ref .nat [] "pid")) (.constInt (-1)))))) := rfl
 
 example (U L : RegionName) :
     (source U L).surfaceBody[6]? = some (.assign .int [] "f" (.alg

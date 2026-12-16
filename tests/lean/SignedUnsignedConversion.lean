@@ -29,8 +29,7 @@ example (S U V : RegionName) : (mixed S U V).surfaceBody[3]? = some (.assign .na
 
 /-- Beside uint32 an int32 becomes uint32. -/
 example (S U V : RegionName) : (mixed S U V).surfaceBody[4]? = some (.assign .nat [] "product" (.alg
-    (.mod .nat .nil (.mul .nat .nil (.intToUnsigned 32 (.ref .int [] "s")) (.ref .nat [] "u"))
-      (.constNat 4294967296)))) := rfl
+    (.natFit IntType.u32 (.mul .nat .nil (.intToUnsigned 32 (.ref .int [] "s")) (.ref .nat [] "u"))))) := rfl
 
 /-- The comparison is unsigned: a negative `s` is a large uint64. -/
 example (S U V : RegionName) : (mixed S U V).surfaceBody[5]? = some (.assign .bool [] "less" (.alg

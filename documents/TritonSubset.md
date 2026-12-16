@@ -50,12 +50,12 @@ What the configuration gives, as compiled
 - **Signed overflow is an error, not a wrapped value.** For `+`, `-` and
   `*` on signed integers narrower than 64 bits Triton computes the result in
   int64 and asserts that it fits (`int32 overflow detected for operation
-  add`). The assertion is emitted only in debug mode; without it the same
-  kernel wraps silently. The DSL reads these operations on unbounded
-  integers, which is the kernel's result exactly when no assertion fires.
-  Debug mode leaves the floating-point instructions unchanged. The check
-  does not cover int64 arithmetic, shifts or conversions: for those, "no
-  overflow" stays a premise that nothing checks.
+  add`). The same check covers unsigned types narrower than 64 bits. The
+  assertion is emitted only in debug mode; without it the same kernel wraps
+  silently. The DSL models the assertion: such an operation has no value when
+  the result leaves its type (see "Integer overflow"). Debug mode leaves the
+  floating-point instructions unchanged. The check does not cover int64 and
+  uint64 arithmetic, which the DSL wraps modulo 2^64.
 
 LLVM's `O3` pass pipeline has no switch in Triton 3.7.1 and runs under this
 configuration too. Without fast-math flags it does not reorder or merge
@@ -132,8 +132,8 @@ say the difference is visible on a GPU.
 
 The DSL keeps unsigned values on the natural numbers. Triton 3.7.1 converts
 an int32 operand beside a uint32 operand to uint32 (`i + u`, `i - u`,
-`tl.maximum(i, u)`, `i < u`), wraps unsigned arithmetic modulo 2^32, and
-rejects `i // u` and `i % u`.
+`tl.maximum(i, u)`, `i < u`), checks unsigned `+`, `-` and `*` for overflow
+(see "Integer overflow"), and rejects `i // u` and `i % u`.
 
 - A variable assigned from a load of a region declared `tl.uint32`, directly
   or through a pointer variable into that region, is recorded as unsigned
@@ -141,10 +141,11 @@ rejects `i // u` and `i % u`.
   in `+ - * // % & | ^ << >>`, unary `-` and `~`, `tl.where`, `tl.maximum`,
   `tl.minimum`, or a conversion to `tl.uint32`, is uint32, and so is a
   variable assigned or updated (`+=`, `-=`, `*=`) from one.
-- uint32 `+`, `*` and `<<` are reduced modulo 2^32, and `u - v` is
-  `(u + 2^32 - v) mod 2^32`, as the 32-bit instructions leave them. `~u` is
-  `2^32 - 1 - u`, `-u` is `(2^32 - u) mod 2^32`, and a uint32 value converts
-  to bf16 or fp16 with one rounding.
+- uint32 `+` and `*` have a value only below 2^32, `u - v` only for `u ≥ v`,
+  and `-u` only for `u = 0`: the debug-mode check stops the program
+  otherwise. `<<` is not checked and keeps the low 32 bits. `~u` is
+  `2^32 - 1 - u`, and a uint32 value converts to bf16 or fp16 with one
+  rounding.
 - A signed integer beside a uint32 expression in arithmetic, `//`, `%`, a
   comparison or `tl.maximum`/`tl.minimum` is rejected: Triton converts it to
   uint32, where a negative value wraps, and the DSL does not model that
@@ -162,11 +163,63 @@ rejects `i // u` and `i % u`.
   `tl.minimum` it is the uint32 value `2^32 - n`, compared unsigned, as in
   Triton.
 - A shift count of a uint32 value outside `[0, 32)` has no value.
-- Premise that remains: signed integer arithmetic does not leave its type's
-  range. The DSL computes signed values on mathematical integers.
+- Signed integer arithmetic is checked as described in "Integer overflow".
 
 Evidence: `experiments/floating_point/triton_source_facts/report.txt`,
 "int32 beside uint32" and "uint32 arithmetic".
+
+## Integer overflow
+
+Triton 3.7.1 with `debug=True` (the reference configuration) checks integer
+`+`, `-` and `*` below 64 bits: `binary_op_sanitize_overflow_impl` computes
+both operands in int64 and asserts that the result lies in the operand
+type's range, signed or unsigned. The DSL follows it.
+
+- **Checked operations have no value when the result leaves its type.**
+  `Op.natFit t e` and `Op.intFit t e` carry the Triton type `t` (`IntType`:
+  signedness and width). Below 64 bits the result must lie in the type's
+  range; otherwise the program stops. int64 and uint64 results are not
+  checked and keep the low 64 bits. A subtraction of values held as natural
+  numbers below 64 bits must not be negative (`Op.natRequire`), which is the
+  same check for unsigned types and for nonnegative int32 indices.
+- **Which operations are checked**: binary `+`, `-`, `*`, unary `-` (Triton's
+  `0 - x`), the updates `+=`, `-=`, `*=`, and these operators inside jit
+  helpers written with them, such as `tl.cdiv` (`(x + div - 1) // div`). The
+  checked type is the operation's Triton type: the wider operand type, a
+  Python integer taking the type of the tensor beside it, and int32 for a
+  value with no recorded type (program indices, `tl.arange`, `range` indices
+  and integer arguments). A call argument declared `tl.int32` or `tl.int64`
+  in the call signature is a tensor of that type, not a Python integer, so
+  arithmetic on it is checked at its width.
+- **Signed `//` and `%`** lower to LLVM `sdiv` and `srem` (`floordiv`,
+  `mod`), which are not sanitized and are undefined for the least value of
+  the type divided by -1. At every width, int64 included, that case has no
+  value (`Op.intRequire`), as a zero divisor has none. A divisor that cannot
+  be -1 (a natural value or a literal other than -1) adds no condition. Python
+  integers keep Python arithmetic.
+- **Which operations are not checked**: int64 and uint64 arithmetic, other
+  `//` and `%`, shifts (which keep the low bits), the bitwise operations, `tl.abs`
+  (`math.absi`, so the absolute value of the most negative value is itself),
+  conversions, pointer arithmetic, the induction variable of a `for` loop,
+  `tl.umulhi`, and the internals of `tl.rand` and the Philox functions.
+- **An integer `tl.sum`** adds pairwise in a reduction tree whose order is
+  not specified, and every addition is checked. Each partial sum lies between
+  the sum of the negative lanes and the sum of the positive lanes, and some
+  order of addition reaches each of them. So a signed sum below 64 bits has a
+  value only when both of those sums lie in the result type; a sum of
+  unsigned values or of nonnegative indices has a value when the total fits.
+- **Proofs** about a kernel with checked index arithmetic need the bound,
+  for example `pid * N + BLOCK ≤ 2^31`. `VeriTile/Triton/Core/IntegerFit.lean`
+  states each type's range and lifts it to tiles; simp evaluates a check
+  whose elements are numerals. It states the 64-bit wrap with `wrapInt64`
+  and `wrapNat64`, which the kernel cannot unfold: unfolding the modular
+  formula on a symbolic value makes the kernel add the literal 2^63 one
+  successor at a time. In-range values simplify to themselves.
+
+Evidence: Triton 3.7.1 `language/semantic.py`
+(`binary_op_sanitize_overflow_impl`, called by `add`, `sub` and `mul`;
+`floordiv` and `mod` call `create_sdiv` and `create_srem`), and offline
+compilation with `debug=True` of kernels for each operation above.
 
 ## Scope Summary
 
@@ -321,7 +374,7 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   cannot hold either, so `x - y` is `Op.natRequire (x ≥ y) (x - y)` and has no
   value otherwise. A theorem about a kernel with such a difference has to
   establish the order (for example `0 < N` for `N - 1`). Two literals in order
-  carry no condition. uint32 differences wrap instead; see "Unsigned
+  carry no condition. uint32 differences have the same condition; see "Unsigned
   integers".
 - Integer floor division and remainder: `//` and `%` on `.nat` / `.int`.
   Triton's division instructions are undefined for a zero divisor (`x // 0`
@@ -592,23 +645,23 @@ Supported stores:
   of the negated values; model integers are unbounded, so this is the
   minimum.
 - **`tl.sum` of an integer tile** stays on the integer channel
-  (`Op.reduceSumInt`): int32 for int8 and int32 values, int64 kept. Model
-  integers are unbounded, so a sum that leaves the storage width is outside
-  the model. The sum of `tl.uint32` values wraps modulo 2^32: the exact sum
-  is reduced once, which equals Triton's result because modular addition does
-  not depend on the order. The sum, maximum and minimum of uint32 values are
-  uint32, so later arithmetic on them wraps.
+  (`Op.reduceSumInt`): int32 for int8, int16 and int32 values, int64 kept,
+  uint32 for narrower unsigned values. Its additions are checked for overflow
+  (see "Integer overflow"). The sum, maximum and minimum of uint32 values are
+  uint32, so later arithmetic on them is checked against uint32.
 - **A uint32 value stays uint32 through operations that keep its element
   type**: indexing, `tl.abs`, `tl.flip`, `tl.trans`, `tl.expand_dims`,
   reshapes, broadcasts and `tl.zeros_like`. Later arithmetic on the result
-  wraps modulo 2^32. A comparison, `tl.argmax`, `tl.argmin` and a conversion
+  is checked against uint32. A comparison, `tl.argmax`, `tl.argmin` and a conversion
   to another type do not give uint32.
-- **uint8, uint16 and uint64 values wrap at their own width**, like uint32:
-  `+`, `-`, `*`, `<<`, unary `-` and `~` reduce modulo 2^8, 2^16 or 2^64.
+- **uint8 and uint16 values are checked at their own width**, like uint32:
+  `+`, `-`, `*` and unary `-` have a value only inside [0, 2^8) or
+  [0, 2^16); `<<` and `~` keep the low bits. uint64 arithmetic is not
+  checked and wraps modulo 2^64.
   The width of a result follows Triton 3.7.1: two unsigned operands give the
   wider one; a Python integer takes the tensor's width in arithmetic and
-  `tl.where`; an int32 tensor beside uint8 or uint16 gives int32, which does
-  not wrap in the model; `tl.sum` of uint8 or uint16 is uint32 and their
+  `tl.where`; an int32 tensor beside uint8 or uint16 gives int32, checked at
+  int32; `tl.sum` of uint8 or uint16 is uint32 and their
   `tl.max`, `tl.min` and `tl.maximum` with a Python integer are int32. A
   signed tensor beside a uint64 value is rejected, as beside uint32.
 - **A Python integer must fit the integer tensor beside it** in arithmetic,
@@ -749,7 +802,7 @@ Supported stores:
   Triton 3.7.1.** Beside uint64 the signed operand becomes uint64; beside
   uint32 an operand recorded as int8 or int32 becomes uint32. A negative
   value wraps, and the operation is the unsigned one: `s < u` compares
-  unsigned, `s + u` wraps at the unsigned width, `tl.where` and `tl.maximum`
+  unsigned, `s + u` is checked at the unsigned width, `tl.where` and `tl.maximum`
   give the unsigned type. `s >> u` shifts the signed value arithmetically and
   converts the result. `/`, `//` and `%` between a signed and an unsigned
   integer of any width are rejected, as Triton rejects them. The result of
@@ -1144,8 +1197,14 @@ A lifter is only useful for kernels whose operations are already representable.
 - Higher-rank bracket slicing beyond the currently supported rank-1
   `[:, None]` / `[None, :]` forms. Use `tl.expand_dims(e, axis=N)` for
   explicit unit-axis insertion.
-- Integer widths, overflow, signedness, and signed bitwise behavior. The `.nat`
-  channel is mathematical `Nat`.
+- The integer type of a runtime integer argument. Triton specializes a Python
+  integer argument as int32 when it fits and int64 otherwise; the DSL treats a
+  caller value substituted into the source as a Python constant, and declares
+  a `tl.param` integer scalar int64 whatever its value. An int8 tensor beside
+  such an argument is checked at the argument's type in Triton.
+- A Python integer that does not fit the tensor type beside it is a compile
+  error in Triton (`Scalar 300 is out of range for type int8`); the DSL checks
+  literals but not every constant expression for it.
 
 ## Documentation Generation
 

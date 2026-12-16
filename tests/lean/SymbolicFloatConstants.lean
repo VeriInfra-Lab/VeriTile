@@ -43,9 +43,6 @@ theorem three_iterations {α : Type} [Inhabited α] (M : Algebra α) (s : State 
     numericLt,natLt,State.setReg,ComputeDType.eraseDType]
   rw [rangeInt]
   simp [State.setReg,bop,Broadcast.leftIndex,Broadcast.rightIndex]
-  funext i
-  cases i
-  rfl
 
 def tuple (N B : Nat) : ComputeKernel :=
   with_triton_call signature call_args [N := N] fp32_constants [EPS] in triton {

@@ -68,12 +68,12 @@ def nested (X Z : RegionName) (count shiftZero : Nat) : ComputeKernel := triton 
 unsigned low-bit encoding, including under integer-to-float conversion. -/
 theorem nested_keeps_signed_ops (X Z : RegionName) (count shiftZero : Nat) :
     (nested X Z count shiftZero).surfaceBody[2]? = some
-      (.assign .real [] "value" (.alg (Op.intToReal
+      (.assign .real [] "value" (.alg (Op.intToReal (.intFit IntType.i32
         (Op.sub .int .nil
           (Op.intBitAnd 32 .nil
             (Op.intShiftRight .nil (.ref .int [] "packed") (count32 count)) (.constInt 15))
           (Op.intBitAnd 32 .nil
-            (Op.intShiftRight .nil (.ref .int [] "zero") (count32 shiftZero)) (.constInt 15)))))) := by
+            (Op.intShiftRight .nil (.ref .int [] "zero") (count32 shiftZero)) (.constInt 15))))))) := by
   rfl
 
 #axiomsClean source_keeps_signed_ops

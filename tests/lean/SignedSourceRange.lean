@@ -42,7 +42,7 @@ def integerExpressions : ComputeKernel :=
   }
 
 theorem integer_arithmetic : integerExpressions.surfaceBody=
-    [.assign .int [] "last" (.alg (.sub .int .nil (.ref .int [] "offset") (.constInt 1))),
+    [.assign .int [] "last" (.alg (.intFit IntType.i64 (.sub .int .nil (.ref .int [] "offset") (.constInt 1)))),
      .assign .int [] "safe" (.alg (.where
        (.gt .int .nil (.ref .int [] "offset") (.constInt 0))
        (.ref .int [] "offset") (.constInt 0)))] := by rfl
@@ -66,10 +66,10 @@ def quotientRemainderCeiling (B : Nat) : ComputeKernel :=
   }
 
 theorem quotient_remainder_ceiling (B : Nat) : (quotientRemainderCeiling B).surfaceBody=
-    [.assign .int [] "q" (.alg (.add .int .nil
+    [.assign .int [] "q" (.alg (.intFit IntType.i64 (.add .int .nil
       (.tritonDiv .int .nil (.ref .int [] "M") (nonzero (.castNatToInt (.constNat B))))
       (.boolToInt (.ne .int .nil
-        (.tritonMod .int .nil (.ref .int [] "M") (nonzero (.castNatToInt (.constNat B)))) (.constInt 0)))))] := by rfl
+        (.tritonMod .int .nil (.ref .int [] "M") (nonzero (.castNatToInt (.constNat B)))) (.constInt 0))))))] := by rfl
 
 #axiomsClean quotient_remainder_ceiling
 /-- Address inference must retain the source's signed vector cast. -/
@@ -91,8 +91,8 @@ def signedCeiling : ComputeKernel :=
 
 theorem signed_ceiling_type : signedCeiling.surfaceBody=
     [.assign .int [] "blocks" (.alg (.tritonDiv .int .nil
-      (.add .int .nil (.ref .int [] "N")
-        (.sub .int .nil (.constInt 8) (.constInt 1)))
+      (.intFit IntType.i64 (.add .int .nil (.ref .int [] "N")
+        (.sub .int .nil (.constInt 8) (.constInt 1))))
       (.constInt 8)))] := by rfl
 
 /-- Signed operands are not clipped to a natural number before the library body. -/
@@ -104,7 +104,8 @@ theorem signed_ceiling_negative {α : Type} [Inhabited α] (A : FP.Structural.Al
   simp [signedCeiling,ComputeKernel.surfaceBody,FP.Structural.exec,FP.Structural.run,
     FP.Structural.step,FP.Structural.stepAlg,FP.Structural.evalExpr,FP.Structural.evalOp_unfold,
     FP.Structural.numeric,FP.Structural.numericLt,FP.Structural.numericEq,
-    FP.Structural.integralFloorDiv,FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex]
+    FP.Structural.integralFloorDiv,FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,
+    IntType.fitAll, IntType.fit, IntType.i64]
 
 #axiomsClean signed_ceiling_negative
 

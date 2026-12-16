@@ -94,6 +94,6 @@ def int32IntoInt32 (A O : RegionName) : ComputeKernel := triton {
 
 example (A O : RegionName) : (int32IntoInt32 A O).surfaceBody.getLast? =
     some (.store .int [8] (.region (Region.cast O) (.ref .nat [8] "o"))
-      (.alg (Op.add .int .scalarR (.ref .int [8] "x") (.constInt 1))) .none) := rfl
+      (.alg (.intFit IntType.i32 (Op.add .int .scalarR (.ref .int [8] "x") (.constInt 1)))) .none) := rfl
 
 end VeriTile.Tests.StoreNarrowsIntegers

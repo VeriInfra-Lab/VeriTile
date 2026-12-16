@@ -96,10 +96,11 @@ def windowBound : ComputeKernel := triton {
 }
 
 theorem signed_context_lowering : windowBound.surfaceBody = [
-    .assign .int [] "quotient" (.alg (.add .int .nil
+    .assign .int [] "quotient" (.alg (.intFit IntType.i32 (.add .int .nil
       (Op.truncDiv .nil
-        (.sub .int .nil (.castNatToInt (.programId 0)) (.constInt 7)) (.constInt 3))
-      (.constInt 0)))] := rfl
+        (.intFit IntType.i32 (.sub .int .nil (.castNatToInt (.programId 0)) (.constInt 7)))
+        (.constInt 3))
+      (.constInt 0))))] := rfl
 
 def natural : ComputeKernel := triton {
   quotient = tl.program_id(0) // $(3)

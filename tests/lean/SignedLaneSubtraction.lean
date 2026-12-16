@@ -36,7 +36,12 @@ theorem difference_is_signed {α : Type} [Inhabited α] (M : Algebra α)
   · simp [copied,ComputeKernel.surfaceBody,run,step,evalExpr,evalOp_unfold,
       Option.bind,numeric,bop,State.setReg,integralMod,natLt,lanes,narrow,small,
       Broadcast.leftIndex,Broadcast.rightIndex,TileShape.dropInsertedIndex,IntegerExpr.sameShape]
-    rfl
+    -- The int32 difference of two lanes below 2^31 has a value.
+    rw [IntType.fitAll_of_forall IntType.i32 _ ?fits]
+    · rfl
+    · intro i
+      simp only [bop, Broadcast.leftIndex, Broadcast.rightIndex, IntType.i32_fit]
+      rw [if_pos (by constructor <;> omega)]
   · simp [State.setReg]
   · simp [State.setReg]
 

@@ -19,7 +19,7 @@ def rebound (I U : RegionName) : ComputeKernel := triton {
 the sum after the rebinding is an ordinary signed sum. -/
 example (I U : RegionName) :
     (rebound I U).surfaceBody[3]? = some (.assign .int [] "r"
-      (.alg (.add .int .nil (.ref .int [] "i") (.castNatToInt (.ref .nat [] "u"))))) := rfl
+      (.alg (.intFit IntType.i32 (.add .int .nil (.ref .int [] "i") (.castNatToInt (.ref .nat [] "u")))))) := rfl
 
 def complement (U : RegionName) : ComputeKernel := triton {
   tl.region U = tl.uint32
@@ -39,11 +39,12 @@ def negateAndNarrow (U O : RegionName) : ComputeKernel := triton {
   tl.store(O, u)
 }
 
-/-- The negation of a uint32 value wraps modulo 2^32. -/
+/-- The negation of a uint32 value is `0 - u`, which is checked: it has a
+value only for `u = 0`. -/
 example (U O : RegionName) :
     (negateAndNarrow U O).surfaceBody[1]? = some (.assign .nat [] "n"
-      (.alg (.mod .nat .nil (.sub .nat .nil (.constNat 4294967296) (.ref .nat [] "u"))
-        (.constNat 4294967296)))) := rfl
+      (.alg (.natRequire (.ge .nat .nil (.constNat 0) (.ref .nat [] "u"))
+        (.sub .nat .nil (.constNat 0) (.ref .nat [] "u"))))) := rfl
 
 /-- A uint32 value stored through a bf16 pointer is rounded once; it is exact
 in fp64. -/

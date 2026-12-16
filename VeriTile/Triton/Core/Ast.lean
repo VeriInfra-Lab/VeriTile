@@ -116,14 +116,14 @@ structure IntType where
 
 namespace IntType
 
-def i8 : IntType := ⟨Bool.true, 8⟩
-def i16 : IntType := ⟨Bool.true, 16⟩
-def i32 : IntType := ⟨Bool.true, 32⟩
-def i64 : IntType := ⟨Bool.true, 64⟩
-def u8 : IntType := ⟨Bool.false, 8⟩
-def u16 : IntType := ⟨Bool.false, 16⟩
-def u32 : IntType := ⟨Bool.false, 32⟩
-def u64 : IntType := ⟨Bool.false, 64⟩
+abbrev i8 : IntType := ⟨Bool.true, 8⟩
+abbrev i16 : IntType := ⟨Bool.true, 16⟩
+abbrev i32 : IntType := ⟨Bool.true, 32⟩
+abbrev i64 : IntType := ⟨Bool.true, 64⟩
+abbrev u8 : IntType := ⟨Bool.false, 8⟩
+abbrev u16 : IntType := ⟨Bool.false, 16⟩
+abbrev u32 : IntType := ⟨Bool.false, 32⟩
+abbrev u64 : IntType := ⟨Bool.false, 64⟩
 
 /-- The least value of the type. -/
 def lo (t : IntType) : Int := if t.signed then -(2 ^ (t.width - 1) : Int) else 0

@@ -662,6 +662,25 @@ partial def expandBoolMaskMul? (expandExpr : ExprExpander) (env : Env)
       pure (some (← expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b))
   | _, _ => pure none
 
+/-- Triton 3.7.1 lowers signed `//` and `%` to LLVM `sdiv` and `srem`, which
+are undefined for the least value divided by -1 at every width and are not
+sanitized. That case has no value. A divisor that cannot be -1 (a natural
+value or a literal other than -1) needs no condition. Python integers keep
+Python arithmetic. -/
+def definedSignedDivision (env : Env) (ctx : String) (a b : TSyntax `tritonExpr)
+    (divisorNatural : Bool) (xShape yShape : SInfo) (bc x y result : TSyntax `term) :
+    MacroM (TSyntax `term) := do
+  let otherLiteral := (pythonIntegerLiteralValue? b).any (· ≠ -1)
+  if divisorNatural || otherLiteral then return result
+  let whole ← `(tritonExpr| $a // $b)
+  if pythonIntegerSyntax env whole then return result
+  let width := (signedWidthIn env (fun _ => none) whole).getD 32
+  let lo : TSyntax `num := ⟨Syntax.mkNumLit (toString (2 ^ (width - 1)))⟩
+  let (bcx, _) ← broadcastTerm xShape SInfo.scalar ctx
+  let (bcy, _) ← broadcastTerm yShape SInfo.scalar ctx
+  `(Op.intRequire (Op.boolOr $bc (Op.ne ComparableDType.int $bcx $x (Op.constInt (-$lo)))
+      (Op.ne ComparableDType.int $bcy $y (Op.constInt (-1)))) $result)
+
 partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
@@ -669,6 +688,7 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
   rejectSignedUnsignedDivision env ctx a b a' b'
+  let divisorNatural := b'.dtype == .nat
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
@@ -676,8 +696,15 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
     Macro.throwError (ctx ++ ": dtype mismatch")
   let ip ← a'.dtype.integralProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
+  let x := a'.term
+  let y := b'.term
   let b' ← requireNonzeroDivisor ctx a' b'
-  pure ⟨← `($op $ip $bc $a'.term $b'.term), a'.dtype, outShape, none, none⟩
+  let result ← `($op $ip $bc $a'.term $b'.term)
+  if storageCarrier a'.dtype == .int then
+    return ⟨← definedSignedDivision env ctx a b divisorNatural a'.shape b'.shape bc x y result,
+      a'.dtype,
+      outShape, none, none⟩
+  pure ⟨result, a'.dtype, outShape, none, none⟩
 
 partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
@@ -688,6 +715,7 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
   if a'.dtype == .int || b'.dtype == .int then
+    let divisorNatural := b'.dtype == .nat
     let a' ← if a'.dtype == .nat then
       pure { a' with term := ← `(Op.castNatToInt $a'.term), dtype := .int }
       else pure a'
@@ -702,11 +730,19 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
     let (divBc, divShape) ← broadcastTerm outShape b'.shape "tl.cdiv"
     ensureShape outShape divShape "tl.cdiv"
     -- Triton's standard-library body is (x + (div - 1)) // div.
-    let adjusted ← `(Op.sub NumericDType.int $subBc $b'.term (Op.constInt 1))
-    let numerator ← `(Op.add NumericDType.int $addBc $a'.term $adjusted)
+    -- Both operations are checked for overflow, as plain jit operators.
+    let width ← `(tritonExpr| $a + $b)
+    -- A constant divisor is a constexpr argument: `div - 1` is Python's.
+    let adjusted : EOut := ⟨← `(Op.sub NumericDType.int $subBc $b'.term (Op.constInt 1)), .int, b'.shape, none, none⟩
+    let adjusted ← if pythonIntegerSyntax env b then pure adjusted
+      else signedFit env "tl.cdiv" width adjusted
+    let numerator ← signedFit env "tl.cdiv" width
+      ⟨← `(Op.add NumericDType.int $addBc $a'.term $adjusted.term), .int, outShape, none, none⟩
+    let numerator := numerator.term
     let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
-    return ⟨← `(Op.tritonDiv IntegralDType.int $divBc $numerator $divisor.term),
-      .int, outShape, none, none⟩
+    let quotient ← `(Op.tritonDiv IntegralDType.int $divBc $numerator $divisor.term)
+    return ⟨← definedSignedDivision env "tl.cdiv" width b divisorNatural outShape b'.shape divBc
+        numerator b'.term quotient, .int, outShape, none, none⟩
   ensureDType .nat a'.dtype "tl.cdiv lhs"
   ensureDType .nat b'.dtype "tl.cdiv rhs"
   let (addBc, outShape) ← broadcastTerm a'.shape b'.shape "tl.cdiv"
@@ -714,7 +750,10 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   ensureShape outShape subShape "tl.cdiv"
   let (divBc, divShape) ← broadcastTerm outShape b'.shape "tl.cdiv"
   ensureShape outShape divShape "tl.cdiv"
-  let sumTerm ← `(Op.add NumericDType.nat $addBc $a'.term $b'.term)
+  -- Triton's `(x + div - 1) // div` checks the sum for overflow.
+  let sum ← signedFit env "tl.cdiv" (← `(tritonExpr| $a + $b))
+    ⟨← `(Op.add NumericDType.nat $addBc $a'.term $b'.term), .nat, outShape, none, none⟩
+  let sumTerm := sum.term
   let numerator ← `(Op.sub NumericDType.nat $subBc $sumTerm (Op.constNat 1))
   let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
   pure ⟨← `(Op.div NumericDType.nat $divBc $numerator $divisor.term), .nat, outShape, none, none⟩
@@ -1634,7 +1673,7 @@ Triton 3.7.1 gives int32 for int8 and int32 values and keeps int64. Model
 integers are unbounded, so a sum that leaves the storage width is outside the
 model. The caller rejects `tl.uint32` values, whose sum wraps modulo 2^32. -/
 partial def expandReduceSumInteger? (expandExpr : ExprExpander) (env : Env)
-    (e : TSyntax `tritonExpr)
+    (stx e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM (Option EOut) := do
   let e' ← expandExpr env e
   let integer := match e'.dtype with
@@ -1655,21 +1694,48 @@ partial def expandReduceSumInteger? (expandExpr : ExprExpander) (env : Env)
         axis? := some n.getNat
     | _ => Macro.throwError "tl.sum: an integer sum supports only `axis = N`"
   let signed ← if e'.dtype == .nat then `(Op.castNatToInt $e'.term) else pure e'.term
-  let (sum, outDims) ← match axis? with
+  let reduce (input : TSyntax `term) : MacroM (TSyntax `term × List (TSyntax `term)) :=
+    match axis? with
     | some axisIdx => do
         let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
-        pure (← `(Op.reduceSumInt (⟨$axisLit, by simp⟩) Bool.false $signed), ← eraseNth dims axisIdx)
+        pure (← `(Op.reduceSumInt (⟨$axisLit, by simp⟩) Bool.false $input), ← eraseNth dims axisIdx)
     | none => do
-        let mut term := signed
+        let mut term := input
         for j in [:dims.length] do
           let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString (dims.length - 1 - j))⟩
           term ← `(Op.reduceSumInt
             (⟨$axisLit, by simp [TileShape.eraseAxis, TileShape.reduceShape]⟩) Bool.false $term)
         pure (term, [])
-  match e'.dtype with
-  | .nat => return some ⟨← `(Op.castIntToNat $sum), .nat, .dims outDims, none, none⟩
-  | .int => return some ⟨sum, .int, .dims outDims, none, none⟩
-  | _ => return some ⟨sum, .int32, .dims outDims, none, none⟩
+  let (sum, outDims) ← reduce signed
+  let out : EOut := match e'.dtype with
+    | .nat => ⟨sum, .nat, .dims outDims, none, none⟩
+    | .int => ⟨sum, .int, .dims outDims, none, none⟩
+    | _ => ⟨sum, .int32, .dims outDims, none, none⟩
+  let out ← if e'.dtype == .nat then pure { out with term := ← `(Op.castIntToNat $sum) } else pure out
+  -- Triton adds the lanes pairwise in a reduction tree, and its debug
+  -- configuration checks every addition. Every partial sum lies between the
+  -- sum of the negative lanes and the sum of the positive lanes, and some
+  -- order of addition reaches each of them; the order is not specified. So
+  -- the program has a value only when both lie in the result type, which
+  -- implies the total does. Values of one sign need only the total. A sum
+  -- below 32 bits is int32 or uint32.
+  if let some width := unsignedWidth? env stx then
+    return some (← fitInteger Bool.false (max 32 width) "tl.sum" out)
+  let width := max 32 ((signedWidthIn env (fun _ => none) stx).getD 32)
+  if e'.dtype == .nat || width ≥ 64 then
+    return some (← fitInteger Bool.true width "tl.sum" out)
+  let ty ← intTypeTerm Bool.true width
+  let shapeTerm ← e'.shape.term
+  let (bc, _) ← broadcastTerm e'.shape SInfo.scalar "tl.sum"
+  let zero ← `(Op.full $shapeTerm (Op.constInt 0))
+  let (positive, _) ← reduce (← `(Op.where (Op.gt ComparableDType.int $bc $signed (Op.constInt 0)) $signed $zero))
+  let (negative, _) ← reduce (← `(Op.where (Op.lt ComparableDType.int $bc $signed (Op.constInt 0)) $signed $zero))
+  let (outBc, _) ← broadcastTerm out.shape SInfo.scalar "tl.sum"
+  let (andBc, _) ← broadcastTerm out.shape out.shape "tl.sum"
+  let bounded ← `(Op.boolAnd $andBc
+    (Op.ge ComparableDType.int $outBc (Op.intFit $ty $positive) (Op.constInt 0))
+    (Op.le ComparableDType.int $outBc (Op.intFit $ty $negative) (Op.constInt 0)))
+  return some { out with term := ← `(Op.intRequire $bounded $out.term) }
 
 /-- Lower a `tl.dot(a, b)` to `Op.dot a b` (or `Op.dotInt` on the `.int`
 channel).

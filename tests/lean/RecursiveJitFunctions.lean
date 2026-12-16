@@ -58,8 +58,6 @@ theorem promoted_update {α : Type} [Inhabited α] (M : Algebra α) (s : State �
   simp [run,step,evalExpr,evalOp_unfold,Option.bind,numeric,numericLt,natLt,State.setReg,bop]
   rw [rangeInt]
   simp [State.setReg]
-  funext i
-  simp [bop,Broadcast.leftIndex,Broadcast.rightIndex]
 
 theorem reject_constexpr_write (N : Int) (B : Nat) (FLAG : Bool) : True := by
   fail_if_success

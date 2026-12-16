@@ -38,8 +38,8 @@ theorem signed_bounds (rows cols out : Region .int) :
 theorem signed_product_used_by_address (rows cols out : Region .int) :
     ((Source.intRange? (kernel rows cols out).surfaceBody "i").map (·.body)).bind
       (fun body => assignment body "shifted") = some
-        (.assign .int [] "shifted" (.alg (.mul .int .nil
-          (.ref .int [] "col") (.castNatToInt (.constNat 2))))) := rfl
+        (.assign .int [] "shifted" (.alg (.intFit IntType.i32 (.mul .int .nil
+          (.ref .int [] "col") (.castNatToInt (.constNat 2)))))) := rfl
 
 theorem signed_load_is_not_natural_range (rows cols out : Region .int) :
     Source.dynamicRange? (kernel rows cols out).surfaceBody "i" = none := rfl
