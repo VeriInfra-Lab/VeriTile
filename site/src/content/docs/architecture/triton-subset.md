@@ -609,7 +609,9 @@ Supported stores:
   `tl.where`; an int32 tensor beside uint8 or uint16 gives int32, which does
   not wrap in the model; an int8 value beside uint8 or uint16 is converted to
   that unsigned type, as C's usual arithmetic conversions give (an int8 -1
-  plus a uint8 0 is 255, and `a < u` compares unsigned values). This is
+  plus a uint8 0 is 255, `a < u` compares unsigned values, and `&`, `|`
+  and `^` act on the converted bits; a shift by or of such a value below 32
+  bits is not converted). This is
   recognised for an int8 variable, conversion or inline load. An int16 value
   (loaded from int16 storage, an int16 conversion or such a load written
   inline) beside uint16 or uint32 is converted to that unsigned type too,

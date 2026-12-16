@@ -827,8 +827,11 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
         let shifted ← expandNatBitwise expandExpr env ctx op a b none (convertSigned := Bool.false)
         let bits := Syntax.mkNumLit (toString (if target.raw.reprint.getD "" |>.contains "64" then 64 else 32))
         return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
-      if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
-        return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
+    -- Shifts below 32 bits are not converted here; `^` is, from uint8 up.
+    let shift := match op with | `(Op.shiftRight) | `(Op.shiftLeft) => Bool.true | _ => Bool.false
+    if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b'
+        (minWidth := if shift then 32 else 8) then
+      return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
   if let some width := signedStorageWidth? a'.dtype then

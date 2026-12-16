@@ -149,4 +149,16 @@ def shortBesideByte (A U : RegionName) : ComputeKernel := triton {
 example (A U : RegionName) : ∃ e,
     (shortBesideByte A U).surfaceBody[2]? = some (.assign .int [] "s" e) := ⟨_, rfl⟩
 
+/-- `^` converts an int8 beside uint8 as `|` does: Triton makes both uint8. -/
+def byteXor (A U : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int8, U = tl.uint8
+  a = tl.load(A)
+  u = tl.load(U)
+  s = a ^ u
+}
+
+example (A U : RegionName) :
+    (byteXor A U).surfaceBody[2]? = some (.assign .nat [] "s"
+      (.alg (.bitXor .nil (.intToUnsigned 8 (.ref .int [] "a")) (.ref .nat [] "u")))) := rfl
+
 end VeriTile.Tests.SignedBesideUnsigned
