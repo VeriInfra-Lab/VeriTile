@@ -334,7 +334,9 @@ Supported channels:
   or `axis=N`); arg ties return the smallest axis index. `tl.sort` follows
   Triton's `sort(x, dim=None, descending=False)`: the keyword is `dim`, it
   defaults to the last dimension, and any other dimension (including `-1`,
-  which Triton does not wrap) is rejected. Only ascending order is modeled.
+  which Triton does not wrap) is rejected. `descending=True` lowers to the
+  ascending sort reversed along the last dimension (`tl.flip`); equal values
+  are interchangeable, so the result is the same.
 - Shape/view ops: `tl.reshape`, `tl.ravel`, `tl.permute`,
   `tl.flip`, `tl.join`, and projection-form `tl.split(x, 0|1)`. Views are
   modeled as row-major reshape or typed index remaps. `tl.reshape` takes the

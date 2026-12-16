@@ -1301,7 +1301,7 @@ partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
 /-- `tl.sort(x, dim=None, descending=False)` in Triton 3.7.1
 (`standard.sort_impl`): the keyword is `dim`, it defaults to the last
 dimension, and `static_assert(dim == rank - 1)` rejects every other value,
-including an unwrapped `-1`. Only ascending order is modeled. -/
+including an unwrapped `-1`. `descending=True` is handled by `expandSort`. -/
 partial def parseSortKwargs (dims : List (TSyntax `term))
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM Nat := do
   if dims.isEmpty then
@@ -1323,8 +1323,8 @@ partial def parseSortKwargs (dims : List (TSyntax `term))
           | none => Macro.throwError "tl.sort: `dim=` must be a numeric literal"
         else if nm == "descending" then
           match val with
-          | `(tritonExpr| False) => pure ()
-          | _ => Macro.throwError "tl.sort: only ascending order (`descending=False`) is modeled"
+          | `(tritonExpr| False) | `(tritonExpr| True) => pure ()
+          | _ => Macro.throwError "tl.sort: `descending=` must be True or False"
         else
           Macro.throwError ("tl.sort: unsupported kwarg `" ++ nm ++ "`. Only `dim = N` is supported.")
     | _ => Macro.throwUnsupported
@@ -1403,6 +1403,21 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
+  -- `descending=True` orders the last dimension from largest to smallest.
+  -- Equal values are interchangeable, so this is the ascending sort read
+  -- backwards along that dimension.
+  let isDescending (kw : TSyntax `tritonReduceKwarg) : Bool :=
+    match kw with
+    | `(tritonReduceKwarg| $name:ident = True) => name.getId.toString == "descending"
+    | _ => Bool.false
+  if kwargs.any isDescending then
+    let dims := match e'.shape with | .dims ds => ds
+    if dims.isEmpty then
+      Macro.throwError "tl.sort: rank-≥ 1 input required"
+    let lastLit : TSyntax `num := Syntax.mkNumLit (toString (dims.length - 1))
+    let rest : TSyntaxArray `tritonReduceKwarg := kwargs.filter (fun kw => !isDescending kw)
+    return ← expandExpr env
+      (← `(tritonExpr| tl.flip(tl.sort($e:tritonExpr $[, $rest:tritonReduceKwarg]*), $lastLit:num)))
   -- Sorting moves elements, so a bf16 or fp16 result keeps its type. The
   -- values are compared after an exact widening and narrowed back unchanged.
   if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
