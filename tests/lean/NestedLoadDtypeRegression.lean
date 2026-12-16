@@ -36,13 +36,25 @@ def rebound (x y out : RegionName) : ComputeKernel := triton {
   tl.store(out, first + second)
 }
 
-/-- The internal hint never replaces an explicit dtype, and applies equally
-when the nested load is an update operand. -/
+/-- The internal hint never replaces an explicit dtype on a region without a
+declared element type, and applies equally when the nested load is an update
+operand. -/
 def explicitStorage (x y : RegionName) : ComputeKernel := triton {
+  tl.region y = tl.float32
+  v = tl.load(x, dtype=tl.float16).to(tl.float32) * 2.0
+  tl.store(y, v)
+}
+
+/- Triton 3.7.1 reads a pointer's own element type; a `dtype=` that differs
+from the declared element type of the region has no Triton counterpart. -/
+/-- error: tl.load: `dtype=` differs from the declared element type of the region; Triton 3.7.1 reads the pointer's element type and has no `dtype` argument. Load the region and convert with .to(...) -/
+#guard_msgs in
+def conflictingStorage (x y : RegionName) : ComputeKernel := triton {
   tl.region x = tl.bfloat16, y = tl.float32
   v = tl.load(x, dtype=tl.float16).to(tl.float32) * 2.0
   tl.store(y, v)
 }
+
 
 def nestedUpdate (x y : RegionName) : ComputeKernel := triton {
   tl.region x = tl.float16, y = tl.float32

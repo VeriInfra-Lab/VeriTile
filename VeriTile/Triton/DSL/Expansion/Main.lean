@@ -2817,7 +2817,23 @@ partial def annotateFloatingLoadStorage (regions : Inference.RegionDTypes)
       MacroM (Option (TSyntax `tritonMemKwarg)) := do
     for kw in kwargs do
       match kw with
-      | `(tritonMemKwarg| $name:ident = $_:tritonDType)
+      | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
+          if name.getId.eraseMacroScopes.toString == "dtype" then
+            -- Triton 3.7.1 `tl.load` has no `dtype` parameter; the pointer's
+            -- element type decides what is read. An explicit `dtype=` may
+            -- restate a declared element type, never replace it.
+            -- Only a `tl.region` declaration counts; pointer element types are
+            -- themselves inferred from loads, explicit `dtype=` included.
+            -- A parameter typed `RegionName` is an implicit `.real` region,
+            -- the same default an undeclared region gets, so `.real` is not
+            -- compared.
+            if let some region := Inference.pointerElementDType? regions [] p then
+              let explicit ← expandStorageDType dt
+              unless region == .real || explicit == region do
+                Macro.throwError ("tl.load: `dtype=` differs from the declared element type of " ++
+                  "the region; Triton 3.7.1 reads the pointer's element type and has no `dtype` " ++
+                  "argument. Load the region and convert with .to(...)")
+            return none
       | `(tritonMemKwarg| $name:ident = $_:tritonExpr) =>
           if name.getId.eraseMacroScopes.toString == "dtype" then return none
       | _ => pure ()
