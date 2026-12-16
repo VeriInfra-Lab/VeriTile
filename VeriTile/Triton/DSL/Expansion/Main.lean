@@ -278,7 +278,8 @@ private def floatingCastTarget (dst : DInfo) : Bool :=
 /-- Machine casts must be evaluated before forgetting source storage width.
 Signed i8/i16/i32 narrowing keeps the low word and reinterprets its sign.
 This preserves explicit casts; it does not attach i16 width to all arithmetic. -/
-private def machineIntegerCast? (dst : TSyntax `tritonDType) (src : EOut) :
+private def machineIntegerCast? (dst : TSyntax `tritonDType) (src : EOut)
+    (srcUnsignedWidth : Option Nat := none) :
     MacroM (Option EOut) := do
   if let some cast ← floatingIntegerCast? dst src then return some cast
   if let `(tritonDType| tl.int8) := dst then
@@ -312,6 +313,9 @@ private def machineIntegerCast? (dst : TSyntax `tritonDType) (src : EOut) :
   if let `(tritonDType| tl.int64) := dst then
     if src.dtype == .bool then
       return some ⟨← `(Op.boolToInt $src.term),.int,src.shape,none,none⟩
+    -- A uint64 value is reinterpreted: one of 2^63 or more is negative.
+    if src.dtype == .nat && srcUnsignedWidth == some 64 then
+      return some ⟨← `(Op.intToSigned 64 (Op.castNatToInt $src.term)),.int,src.shape,none,none⟩
   let some width := unsignedCastWidth? dst | return none
   let bits : TSyntax `term := ⟨Syntax.mkNumLit (toString width)⟩
   let term ← match src.dtype with
@@ -778,7 +782,7 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     return ← expandWhereFromCond env c' a2 b2
   -- Triton's result is unsigned when one branch is uint32 or uint64: a
   -- signed branch is converted.
-  if let some (a2, b2) ← convertSignedBesideUnsigned env "tl.where" a b a' b' then
+  if let some (a2, b2) ← convertSignedBesideUnsigned env "tl.where" a b a' b' (minWidth := 8) then
     return ← expandWhereFromCond env c' a2 b2
   -- An integer branch beside a Python float or an fp32 branch is converted
   -- to fp32, and the result is fp32.
@@ -1387,7 +1391,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
                 (← `(tritonExpr| ($source:ident).to(tl.int32).to(tl.float32).to($dt:tritonDType)))
             if dst == .fp32 || dst == .real then
               return ← expandExpr env (← `(tritonExpr| ($source:ident).to(tl.int32).to($dt:tritonDType)))
-          if let some cast ← machineIntegerCast? dt e' then return cast
+          if let some cast ← machineIntegerCast? dt e'
+              (srcUnsignedWidth := envUnsignedWidth? env name) then return cast
           match dst with
           | .bool =>
               -- Triton converts to Bool by comparing with zero.
@@ -1498,7 +1503,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
                 (← `(tritonExpr| ($e).to(tl.int32).to(tl.float32).to($dt:tritonDType)))
             if dst == .fp32 || dst == .real then
               return ← expandExpr env (← `(tritonExpr| ($e).to(tl.int32).to($dt:tritonDType)))
-          if let some cast ← machineIntegerCast? dt e' then return cast
+          if let some cast ← machineIntegerCast? dt e'
+              (srcUnsignedWidth := unsignedWidth? env e) then return cast
           match e'.dtype, dst with
           | .real, .nat | .fp32, .nat | .fp16, .nat | .bf16, .nat
           | .f8e4, .nat | .f8e5, .nat
@@ -2068,7 +2074,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
             some (← `(ComputeExpr.compute $op)), none⟩
   | `(tritonExpr| tl.cast($e:tritonExpr, $dt:tritonDType)) => do
       let e' ← expandExpr env e
-      if let some cast ← machineIntegerCast? dt e' then return cast
+      if let some cast ← machineIntegerCast? dt e'
+          (srcUnsignedWidth := unsignedWidth? env e) then return cast
       let dst ← expandDType dt
       match dst with
       | .nat =>
@@ -3235,6 +3242,30 @@ private partial def annotateIntegerLoads (regions : Inference.RegionDTypes)
       let kwargs := kwargs.push kw
       return (← `(tritonExpr| (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($dt:tritonDType))).raw
   | _ => return raw
+
+
+/-- Triton 3.7.1's tensor operators `+`, `-` and `*` call `tl.add`, `tl.sub`
+and `tl.mul` with the same arguments, so these calls are rewritten to the
+operators before any other pass. Two Python numbers are rejected: Triton makes
+them tensors there, while the operator form would fold them as constants. -/
+partial def rewriteFunctionalArith (stx : Syntax) : MacroM Syntax := do
+  let stx ← match stx with
+    | .node info kind args => pure (.node info kind (← args.mapM rewriteFunctionalArith))
+    | other => pure other
+  let number (e : TSyntax `tritonExpr) : Bool :=
+    e.raw.isOfKind numLitKind || e.raw.isOfKind scientificLitKind ||
+      (e.raw.getNumArgs == 1 && (e.raw[0].isOfKind numLitKind || e.raw[0].isOfKind scientificLitKind))
+  let guard (name : String) (a b : TSyntax `tritonExpr) : MacroM Unit := do
+    if number a && number b then
+      Macro.throwError (name ++ " of two Python numbers is not supported; write the operator or convert one to a tensor")
+  match (⟨stx⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| tl.add($a:tritonExpr, $b:tritonExpr)) => do
+      guard "tl.add" a b; return (← `(tritonExpr| (($a) + ($b)))).raw
+  | `(tritonExpr| tl.sub($a:tritonExpr, $b:tritonExpr)) => do
+      guard "tl.sub" a b; return (← `(tritonExpr| (($a) - ($b)))).raw
+  | `(tritonExpr| tl.mul($a:tritonExpr, $b:tritonExpr)) => do
+      guard "tl.mul" a b; return (← `(tritonExpr| (($a) * ($b)))).raw
+  | _ => return stx
 
 /-- Signed-use propagation must not turn arithmetic on an already typed
 floating register into integer arithmetic merely because its other operand
@@ -5316,7 +5347,7 @@ elab_rules : term
       let finiteSourceExternalNames ← collectFiniteSourceExternalNames
       let expanded ← liftMacroM do
         let sourceStmts ← stmts.toList.mapM fun st => do
-          return (⟨← Inference.normalizeControlFlow st.raw⟩ : TSyntax `tritonStmt)
+          return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st.raw)⟩ : TSyntax `tritonStmt)
         let mut explicitPorts : Option (Array (TSyntax `term) × Array (TSyntax `term)) := none
         let mut sourceBody : List (TSyntax `tritonStmt) := []
         for st in sourceStmts do
