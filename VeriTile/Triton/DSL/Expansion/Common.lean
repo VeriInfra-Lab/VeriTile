@@ -1238,6 +1238,10 @@ def roundingModeCast? (stx : TSyntax `tritonExpr) :
   match stx with
   | `(tritonExpr| tl.cast($e:tritonExpr, $dt:tritonDType, fp_downcast_rounding=$m:str)) =>
       return some (e, dt, m)
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType, fp_downcast_rounding=$m:str)) =>
+      return some (← `(tritonExpr| (tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*))), dt, m)
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType, fp_downcast_rounding=$m:str)) =>
+      return some (← `(tritonExpr| (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))), dt, m)
   | _ =>
   let args := stx.raw.getArgs
   let k := stx.raw.getKind
@@ -1256,15 +1260,30 @@ def roundingModeCast? (stx : TSyntax `tritonExpr) :
     else return none
   else return none
 
-/-- Bit width of a floating operand; a `.real` value needs its precision. -/
-def floatSourceWidth? (e : EOut) : Option Nat :=
+/-- Bit width of a floating operand. A `.real` value takes its precision from
+the operand's record or its compute node; an unannotated `.real` value is fp32,
+as in `EOut.scopedFloatingTerm`, except a bare literal, whose width is unknown. -/
+def floatSourceWidth? (e : EOut) : MacroM (Option Nat) := do
   match e.dtype, e.computeDType? with
-  | .fp16, _ | .bf16, _ => some 16
-  | .f8e4, _ | .f8e5, _ => some 8
-  | .fp32, _ => some 32
-  | .real, some .fp32 => some 32
-  | .real, some .real => some 64
-  | _, _ => none
+  | .fp16, _ | .bf16, _ => return some 16
+  | .f8e4, _ | .f8e5, _ => return some 8
+  | .fp32, _ => return some 32
+  | .real, some .fp32 => return some 32
+  | .real, some .real => return some 64
+  | .real, none =>
+      let some ce := e.computeTerm
+        | match e.term with
+          | `(Op.const $_) | `(Op.constFloat $_ $_) => return none
+          | _ => return some 32
+      match ce with
+      | `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp32 $_))
+      | `(ComputeExpr.compute (ComputeOp.load ComputeDType.fp32 $_ $_))
+      | `(ComputeExpr.compute (ComputeOp.load ComputeDType.fp32 $_ $_ $_)) => return some 32
+      | `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp64 $_))
+      | `(ComputeExpr.compute (ComputeOp.load ComputeDType.fp64 $_ $_))
+      | `(ComputeExpr.compute (ComputeOp.load ComputeDType.fp64 $_ $_ $_)) => return some 64
+      | _ => return none
+  | _, _ => return none
 
 /-- Bit width of a floating cast destination (`.real` is `tl.float64`). -/
 def floatTargetWidth? : DInfo → Option Nat

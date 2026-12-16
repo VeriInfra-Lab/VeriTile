@@ -60,6 +60,29 @@ example (X : RegionName) :
         (.withPrecision .real .fp32 (.mul .real .scalarR (.ref .real [16] "x") (.const 2.0)))))) :=
   rfl
 
+def fromLoad (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  o = tl.arange(0, 16)
+  a = tl.load(X + o).to(tl.float16, fp_downcast_rounding="rtz")
+  b = tl.load(X + o, mask=o < 8, other=0.0).to(tl.bfloat16, fp_downcast_rounding="rtz")
+}
+
+def fromParenthesizedLoad (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  o = tl.arange(0, 16)
+  a = (tl.load(X + o)).to(tl.float16, fp_downcast_rounding="rtz")
+  b = (tl.load(X + o, mask=o < 8, other=0.0)).to(tl.bfloat16, fp_downcast_rounding="rtz")
+}
+
+/-- The option also applies directly to a load, with or without a mask. -/
+example (X : RegionName) : fromLoad X = fromParenthesizedLoad X := rfl
+
+example (X : RegionName) :
+    (fromLoad X).surfaceBody[1]? = some (.assign .fp16 [16] "a"
+      (.alg (.castFloatTowardZero .real .fp16
+        (.withPrecision .real .fp32
+          (.load .real (MemAccess.region X (.ref .nat [16] "o")) .none))))) := rfl
+
 /-- The rounding model rounds an `"rtz"` conversion with `roundTowardZero`. -/
 example (R : RoundingModel) (a : Op FloatDType.real.toTileDType [16]) (s : BlockState) :
     evalOpR R (.castFloatTowardZero .real .fp16 a) s = (do

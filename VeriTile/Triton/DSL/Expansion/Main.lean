@@ -1462,7 +1462,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           mode ++ "\"")
       let e' ← expandExpr env e
       let dst ← expandDType dt
-      let some sw := floatSourceWidth? e'
+      let some sw ← floatSourceWidth? e'
         | Macro.throwError "fp_downcast_rounding: the operand must be a floating value of known precision"
       let some dw := floatTargetWidth? dst
         | Macro.throwError "fp_downcast_rounding: the destination must be a floating type"
