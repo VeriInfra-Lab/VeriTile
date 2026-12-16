@@ -3243,6 +3243,30 @@ private partial def annotateIntegerLoads (regions : Inference.RegionDTypes)
       return (← `(tritonExpr| (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($dt:tritonDType))).raw
   | _ => return raw
 
+
+/-- Triton 3.7.1's tensor operators `+`, `-` and `*` call `tl.add`, `tl.sub`
+and `tl.mul` with the same arguments, so these calls are rewritten to the
+operators before any other pass. Two Python numbers are rejected: Triton makes
+them tensors there, while the operator form would fold them as constants. -/
+partial def rewriteFunctionalArith (stx : Syntax) : MacroM Syntax := do
+  let stx ← match stx with
+    | .node info kind args => pure (.node info kind (← args.mapM rewriteFunctionalArith))
+    | other => pure other
+  let number (e : TSyntax `tritonExpr) : Bool :=
+    e.raw.isOfKind numLitKind || e.raw.isOfKind scientificLitKind ||
+      (e.raw.getNumArgs == 1 && (e.raw[0].isOfKind numLitKind || e.raw[0].isOfKind scientificLitKind))
+  let guard (name : String) (a b : TSyntax `tritonExpr) : MacroM Unit := do
+    if number a && number b then
+      Macro.throwError (name ++ " of two Python numbers is not supported; write the operator or convert one to a tensor")
+  match (⟨stx⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| tl.add($a:tritonExpr, $b:tritonExpr)) => do
+      guard "tl.add" a b; return (← `(tritonExpr| (($a) + ($b)))).raw
+  | `(tritonExpr| tl.sub($a:tritonExpr, $b:tritonExpr)) => do
+      guard "tl.sub" a b; return (← `(tritonExpr| (($a) - ($b)))).raw
+  | `(tritonExpr| tl.mul($a:tritonExpr, $b:tritonExpr)) => do
+      guard "tl.mul" a b; return (← `(tritonExpr| (($a) * ($b)))).raw
+  | _ => return stx
+
 /-- Signed-use propagation must not turn arithmetic on an already typed
 floating register into integer arithmetic merely because its other operand
 is an invocation integer. -/
@@ -5323,7 +5347,7 @@ elab_rules : term
       let finiteSourceExternalNames ← collectFiniteSourceExternalNames
       let expanded ← liftMacroM do
         let sourceStmts ← stmts.toList.mapM fun st => do
-          return (⟨← Inference.normalizeControlFlow st.raw⟩ : TSyntax `tritonStmt)
+          return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st.raw)⟩ : TSyntax `tritonStmt)
         let mut explicitPorts : Option (Array (TSyntax `term) × Array (TSyntax `term)) := none
         let mut sourceBody : List (TSyntax `tritonStmt) := []
         for st in sourceStmts do

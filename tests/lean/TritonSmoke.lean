@@ -2071,4 +2071,30 @@ example (s : BlockState) (x : Op .nat [2, 1]) (v : Tile .nat [2, 1])
 #axiomsClean launch_noop_for_all_programs_some
 #axiomsClean nat_load_store_correct_view
 
+/-- `tl.add`, `tl.sub` and `tl.mul` are the functions Triton 3.7.1's `+`, `-`
+and `*` call, so they expand to the same statements. -/
+def functionalArith (X : RegionName) : ComputeKernel := triton {
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  a = tl.add(x, 1.0)
+  b = tl.sub(a, x)
+  c = tl.mul(b, 2.0)
+}
+
+def operatorArith (X : RegionName) : ComputeKernel := triton {
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  a = (x) + (1.0)
+  b = (a) - (x)
+  c = (b) * (2.0)
+}
+
+example (X : RegionName) : functionalArith X = operatorArith X := rfl
+
+/-- error: tl.add of two Python numbers is not supported; write the operator or convert one to a tensor -/
+#guard_msgs (error) in
+def functionalNumbers : ComputeKernel := triton {
+  a = tl.add(2, 3)
+}
+
 end VeriTile.Bench.Examples.TritonSmoke
