@@ -636,8 +636,12 @@ Supported stores:
   and Bool for every atomic, and bf16, fp16 and the 8-bit floats for every
   atomic but `tl.atomic_add`. `tl.atomic_and` and `tl.atomic_or` are checked
   the same way, though like `tl.atomic_max`, `tl.atomic_min` and
-  `tl.atomic_xor` they have no execution semantics yet. `tl.atomic_xchg` on
-  fp32 or fp64 storage is rejected, though Triton accepts it.
+  `tl.atomic_xor` they have no execution semantics yet. A Python float
+  operand on fp32 or fp64 storage is an fp32 constant first, as in Triton:
+  `tl.atomic_xchg(X + o, 0.1)` writes the fp32 value of 0.1, on fp64
+  storage too. An fp32 operand that is computed rather than loaded or
+  written as a literal is rejected by `tl.atomic_xchg` and `tl.atomic_cas`,
+  though Triton accepts it.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
   An integer tensor is a variable or a value with a shape; a literal or a
   named constant is a Python number and keeps the literal rules, so

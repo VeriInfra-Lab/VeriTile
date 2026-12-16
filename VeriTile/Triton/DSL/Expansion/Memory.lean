@@ -107,6 +107,25 @@ private def dtypeName : DInfo → String
   | .blockPtr => "blockPtr"
   | .floatVar name => name
 
+/-- A Python float is an fp32 constant in Triton 3.7.1 when it lies in the
+normal fp32 range: a real literal that fp32 does not hold exactly becomes the
+fp32 value of the literal. Other values are returned unchanged. -/
+def literalThroughFP32 (e : EOut) : MacroM EOut := do
+  if e.dtype != .real then return e
+  match e.term with
+  | `(Op.const $v) =>
+      match literalRational? v with
+      | some (_, n, d) =>
+          match pythonFloatAsFP32? n d with
+          | some v32 =>
+              if sameRational v32 (n, d) then pure e
+              else pure { e with term := ← `(Op.castFloat FloatDType.fp32 FloatDType.real
+                (Op.constFloat FloatDType.fp32 $v)) }
+          | none => pure e
+      | none => pure e
+  | _ => pure e
+
+
 partial def expandLoad (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
@@ -240,20 +259,7 @@ partial def expandLoad (expandExpr : ExprExpander)
           -- where rounding through fp32 differs.)
           let other' ← do
             let floatStorage := outDType == .real && (dtype? == some .real || fp64Storage)
-            if !floatStorage || other'.dtype != .real then
-              pure other'
-            else match other'.term with
-              | `(Op.const $v) =>
-                  match literalRational? v with
-                  | some (_, n, d) =>
-                      match pythonFloatAsFP32? n d with
-                      | some v32 =>
-                          if sameRational v32 (n, d) then pure other'
-                          else pure { other' with term := ← `(Op.castFloat FloatDType.fp32 FloatDType.real
-                            (Op.constFloat FloatDType.fp32 $v)) }
-                      | none => pure other'
-                  | none => pure other'
-              | _ => pure other'
+            if !floatStorage then pure other' else literalThroughFP32 other'
           -- Triton converts `other` to the pointer element dtype, including
           -- signed integer narrowing before a masked value enters the program.
           -- fp32 uses the existing real-carrier compute-load representation.
@@ -646,7 +652,8 @@ partial def expandStore (expandExpr : ExprExpander)
 
 partial def expandAtomicAdd (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
-    (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg) :
+    (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
+    (fp32Literal : Bool := Bool.false) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut dtype? : Option DInfo := none
@@ -685,6 +692,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
     | some out => pure out
     | none => expandExpr env v
   let v' := v'.forgetStorageWidth
+  -- On fp32 or fp64 storage a float literal operand is the fp32 constant.
+  let v' ← if fp32Literal then literalThroughFP32 v' else pure v'
   let valueExpr ←
     match v'.computeTerm with
     | some ce => pure ce
