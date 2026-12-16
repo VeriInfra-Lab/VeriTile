@@ -1141,6 +1141,30 @@ partial def expandScanOp : TSyntax `tritonScanOp → MacroM (TSyntax `term)
 partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
+  -- `tl.cumsum(input, axis=0, reverse=False, dtype=None)` in Triton 3.7.1
+  -- widens bf16 to fp32 and then converts the input to `dtype`. For an fp32,
+  -- fp64 or integer `dtype` that is the conversion of the input to `dtype`;
+  -- a narrow floating `dtype` accumulates in that type, which is not modeled.
+  -- `tl.cumprod` has no `dtype` parameter.
+  if ctx == "tl.cumsum" then
+    let isDType (kw : TSyntax `tritonReduceKwarg) : Bool := match kw with
+      | `(tritonReduceKwarg| $name:ident=$_:tritonDType) => name.getId == `dtype
+      | `(tritonReduceKwarg| $name:ident = $_:tritonExpr) => name.getId == `dtype
+      | _ => Bool.false
+    let dtypeKws := kwargs.filter isDType
+    if dtypeKws.size > 1 then Macro.throwError (ctx ++ ": duplicate `dtype=` kwarg")
+    if let some kw := dtypeKws.toList.head? then
+      let rest := kwargs.filter (!isDType ·)
+      match kw with
+      | `(tritonReduceKwarg| $_:ident=$dt:tritonDType) =>
+          let d ← expandDType dt
+          if d == .bf16 || d == .fp16 || d == .f8e4 || d == .f8e5 then
+            Macro.throwError (ctx ++ ": Triton 3.7.1 accumulates in the narrow `dtype`, " ++
+              "which is not modeled; use dtype=tl.float32")
+          return ← expandScan expandExpr env ctx op (← `(tritonExpr| ($e:tritonExpr).to($dt:tritonDType))) rest
+      | `(tritonReduceKwarg| $_:ident = None) =>
+          return ← expandScan expandExpr env ctx op e rest
+      | _ => Macro.throwError (ctx ++ ": `dtype=` must name a Triton dtype")
   let e' ← expandExpr env e
   -- Triton 3.7.1 `tl.cumsum` and `tl.cumprod` widen a bf16 operand to fp32
   -- and accumulate in fp32. They keep an fp16 operand and accumulate in

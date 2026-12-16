@@ -238,7 +238,8 @@ Supported channels:
   nonempty range state it as a premise (for example `0 < S`). Triton itself
   has no one-argument `tl.arange`; that form is DSL shorthand for
   `tl.arange(0, n)`.
-- `tl.full([dims...], value)`.
+- `tl.full([dims...], value)`, and `tl.full([dims...], value, dtype)` with the
+  dtype as a keyword or, as in Triton 3.7.1's signature, positionally.
 - `tl.zeros([dims...])`, sugar for `tl.full([dims...], 0)`.
 - `e[:, None]` and `e[None, :]` for rank-1 inputs only.
   These lower to `Op.expandDim`.
@@ -314,7 +315,9 @@ Supported channels:
   precision. This spelling does not introduce a standalone positive-infinity
   value into the real carrier, or assume an FP identity for the operation.
 - Directed scans: `tl.cumsum`, `tl.cumprod`, and `tl.associative_scan(x, op,
-  axis=N)` on `.real` tiles, each accepting `reverse=True/False`:
+  axis=N)` on `.real` tiles, each accepting `reverse=True/False`. `tl.cumsum`
+  also accepts `dtype=`, which converts the input first, as in Triton 3.7.1;
+  a narrow floating `dtype` accumulates in that type and is rejected:
   `forward` is the prefix fold, `reverse` the suffix fold along the scanned
   axis. The supported associative op names are the closed enum `sum`, `prod`,
   `max`, `min`; arbitrary user functions are not embedded in the AST.
@@ -1080,8 +1083,11 @@ A lifter is only useful for kernels whose operations are already representable.
   but VeriTile still does not model a sequential or concurrent launch executor,
   overlapping ordinary writes, races, full CUDA atomic memory ordering, or
   scheduling.
-- Caches and performance hints such as `cache_modifier`, `eviction_policy`,
-  `volatile`, or `is_volatile`.
+- Cache and ordering hints beyond the accepted ones: `tl.load` and `tl.store`
+  accept `eviction_policy`, the Triton 3.7.1 `cache_modifier` values (load:
+  `.ca`, `.cg`, `.cv`; store: `.wb`, `.cg`, `.cs`, `.wt`) and, on `tl.load`,
+  `volatile=True/False`, all without effect on single-program semantics.
+  Other values are rejected as Triton rejects them.
 - Higher-rank bracket slicing beyond the currently supported rank-1
   `[:, None]` / `[None, :]` forms. Use `tl.expand_dims(e, axis=N)` for
   explicit unit-axis insertion.
