@@ -278,7 +278,8 @@ private def floatingCastTarget (dst : DInfo) : Bool :=
 /-- Machine casts must be evaluated before forgetting source storage width.
 Signed i8/i16/i32 narrowing keeps the low word and reinterprets its sign.
 This preserves explicit casts; it does not attach i16 width to all arithmetic. -/
-private def machineIntegerCast? (dst : TSyntax `tritonDType) (src : EOut) :
+private def machineIntegerCast? (dst : TSyntax `tritonDType) (src : EOut)
+    (srcUnsignedWidth : Option Nat := none) :
     MacroM (Option EOut) := do
   if let some cast ← floatingIntegerCast? dst src then return some cast
   if let `(tritonDType| tl.int8) := dst then
@@ -312,6 +313,9 @@ private def machineIntegerCast? (dst : TSyntax `tritonDType) (src : EOut) :
   if let `(tritonDType| tl.int64) := dst then
     if src.dtype == .bool then
       return some ⟨← `(Op.boolToInt $src.term),.int,src.shape,none,none⟩
+    -- A uint64 value is reinterpreted: one of 2^63 or more is negative.
+    if src.dtype == .nat && srcUnsignedWidth == some 64 then
+      return some ⟨← `(Op.intToSigned 64 (Op.castNatToInt $src.term)),.int,src.shape,none,none⟩
   let some width := unsignedCastWidth? dst | return none
   let bits : TSyntax `term := ⟨Syntax.mkNumLit (toString width)⟩
   let term ← match src.dtype with
@@ -1387,7 +1391,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
                 (← `(tritonExpr| ($source:ident).to(tl.int32).to(tl.float32).to($dt:tritonDType)))
             if dst == .fp32 || dst == .real then
               return ← expandExpr env (← `(tritonExpr| ($source:ident).to(tl.int32).to($dt:tritonDType)))
-          if let some cast ← machineIntegerCast? dt e' then return cast
+          if let some cast ← machineIntegerCast? dt e'
+              (srcUnsignedWidth := envUnsignedWidth? env name) then return cast
           match dst with
           | .bool =>
               -- Triton converts to Bool by comparing with zero.
@@ -1498,7 +1503,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
                 (← `(tritonExpr| ($e).to(tl.int32).to(tl.float32).to($dt:tritonDType)))
             if dst == .fp32 || dst == .real then
               return ← expandExpr env (← `(tritonExpr| ($e).to(tl.int32).to($dt:tritonDType)))
-          if let some cast ← machineIntegerCast? dt e' then return cast
+          if let some cast ← machineIntegerCast? dt e'
+              (srcUnsignedWidth := unsignedWidth? env e) then return cast
           match e'.dtype, dst with
           | .real, .nat | .fp32, .nat | .fp16, .nat | .bf16, .nat
           | .f8e4, .nat | .f8e5, .nat
@@ -2068,7 +2074,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
             some (← `(ComputeExpr.compute $op)), none⟩
   | `(tritonExpr| tl.cast($e:tritonExpr, $dt:tritonDType)) => do
       let e' ← expandExpr env e
-      if let some cast ← machineIntegerCast? dt e' then return cast
+      if let some cast ← machineIntegerCast? dt e'
+          (srcUnsignedWidth := unsignedWidth? env e) then return cast
       let dst ← expandDType dt
       match dst with
       | .nat =>

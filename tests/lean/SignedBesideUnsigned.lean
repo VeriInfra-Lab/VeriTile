@@ -92,4 +92,16 @@ example (A B U V : RegionName) :
 /-- The converted int8 -1 is 255. -/
 example : (BitVec.ofInt 8 (-1)).toNat = 255 := by decide
 
+/-- A uint64 value converted to int64 is reinterpreted, as Triton's
+same-width integer cast is: one of 2^63 or more becomes negative. -/
+def reinterpret64 (U : RegionName) : ComputeKernel := triton {
+  tl.region U = tl.uint64
+  u = tl.load(U)
+  s = u.to(tl.int64)
+}
+
+example (U : RegionName) :
+    (reinterpret64 U).surfaceBody[1]? = some (.assign .int [] "s"
+      (.alg (.intToSigned 64 (.castNatToInt (.ref .nat [] "u"))))) := rfl
+
 end VeriTile.Tests.SignedBesideUnsigned
