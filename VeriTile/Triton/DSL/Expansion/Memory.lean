@@ -321,7 +321,8 @@ partial def expandStore (expandExpr : ExprExpander)
     (positionalMask : Option (TSyntax `tritonExpr) := none)
     (destinationDType? : Option DInfo := none)
     (destinationUnsignedWidth? valueUnsignedWidth? : Option Nat := none)
-    (destinationInt16 : Bool := Bool.false) :
+    (destinationInt16 : Bool := Bool.false)
+    (destinationFP64 : Bool := Bool.false) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskSeen := positionalMask.isSome
@@ -481,8 +482,10 @@ partial def expandStore (expandExpr : ExprExpander)
           | .bf16 => some <$> `(tritonDType| tl.bfloat16)
           | .f8e4 => some <$> `(tritonDType| tl.float8e4nv)
           | .f8e5 => some <$> `(tritonDType| tl.float8e5)
-          -- A declared fp64 region: an integer or narrower float is converted.
-          | .real => some <$> `(tritonDType| tl.float64)
+          -- Storage declared fp64 (not an untyped `.real` region): an integer
+          -- or narrower float is converted.
+          | .real =>
+              if destinationFP64 then some <$> `(tritonDType| tl.float64) else pure none
           | .int32 => some <$> `(tritonDType| tl.int32)
           | .int8 => some <$> `(tritonDType| tl.int8)
           | .int =>
