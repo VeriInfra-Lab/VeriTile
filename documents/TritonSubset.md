@@ -387,6 +387,8 @@ ComputeCorrect gap contract path (#1).
 - `tl.max(x)`
 - `tl.sum(x, axis=N)` and the positional spelling `tl.sum(x, N)`
 - `tl.max(x, axis=N)` and the positional spelling `tl.max(x, N)`
+- As in Triton 3.7.1, `tl.max` and `tl.min` widen an fp16 or bf16 input to
+  fp32 before reducing, so the result is fp32; `tl.sum` keeps the input type.
 - A negative axis (`axis=-1`, or positionally `-1`) of a reduction or scan is
   wrapped by the rank, as Triton 3.7.1's `_wrap_axis` does; an axis outside
   `[-rank, rank)` is rejected. `tl.flip` wraps a negative `dim` the same way,

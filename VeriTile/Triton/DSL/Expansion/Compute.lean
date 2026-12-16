@@ -1423,6 +1423,11 @@ partial def expandReduce (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let original ← expandExpr env e
+  -- Triton 3.7.1 `tl.min` (`language/standard.py`) widens bf16, and then any
+  -- floating input narrower than 32 bits, to fp32 before reducing, so the
+  -- result is fp32. That is the conversion written in the source here.
+  if ctx == "tl.min" && (original.dtype == .fp16 || original.dtype == .bf16) then
+    return ← expandReduce expandExpr env ctx op (← `(tritonExpr| ($e:tritonExpr).to(tl.float32))) kwargs
   -- Minimum currently has a real-channel node (including fp32/fp64 compute
   -- annotations). Reject other channels until their typed reduction is
   -- represented, rather than silently inserting a floating conversion.
