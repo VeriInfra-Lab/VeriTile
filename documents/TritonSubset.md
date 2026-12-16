@@ -396,13 +396,19 @@ Supported stores:
   destination region, as Triton does: a floating value is rounded to a
   narrower floating element type, a floating value stored through an integer
   pointer is truncated, and an integer stored through an fp32 pointer is
-  converted to fp32. Integer widths are not modelled, so an integer value in
-  an integer region keeps its value. Its carrier follows the region: a
-  nonnegative value (a program id, a `tl.arange` index) stored to signed
-  storage is written as a signed cell, which a load of that region reads
-  back; a signed value stored to unsigned storage is rejected, because
-  Triton converts it and it wraps when negative (convert it explicitly with
-  `.to(tl.uint32)`). Further, an integer stored through a
+  converted to fp32. An integer stored to narrower integer storage keeps its
+  low bits, as Triton's conversion does: to int8 or int32 storage the low 8
+  or 32 bits are read as a signed number (an int32 300 stored to int8 is 44),
+  and to uint8, uint16 or uint32 storage the value is reduced modulo 2^8,
+  2^16 or 2^32 (-1 stored to uint8 is 255; a signed value stored to uint32
+  wraps when negative). An integer literal outside the range is folded the
+  same way. A value no wider than the storage is stored as it is. An index
+  (a program id, a `tl.arange` value) is an int32 in Triton and is stored
+  unchanged to 32-bit and 64-bit storage; its overflow beyond 2^31 is int32
+  arithmetic overflow, which the model does not track. Storage declared
+  int16 or int64 does not record its width and keeps the value. The carrier
+  follows the region: a nonnegative index stored to signed storage is written
+  as a signed cell, which a load of that region reads back. Further, an integer stored through a
   narrow floating pointer is rejected (write the conversion via fp32). A
   Bool stored through an integer pointer is stored as 0 or 1, and through a
   floating pointer as 1.0 or 0.0. A pointer with no declared element type

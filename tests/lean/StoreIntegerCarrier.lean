@@ -1,4 +1,5 @@
 import VeriTile.Triton
+import VeriTile.Triton.Float.SignedCast
 
 /-!
 A store writes the carrier of its destination. Signed storage holds signed
@@ -37,12 +38,78 @@ example (I U : RegionName) (hIU : I ≠ U) (s : BlockState) :
     Tile.scalar, hIU, -Tile.scalar_eta]
   simp [MemCell.readAs]
 
-/-- error: tl.store: a signed integer stored to unsigned storage is converted and wraps when negative; convert it explicitly, for example with `.to(tl.uint32)` -/
-#guard_msgs (error) in
-example (I U : RegionName) : ComputeKernel := triton {
+/-- A signed value stored to uint32 storage is converted as Triton converts
+it: reduced modulo 2^32, so -1 is stored as 4294967295. -/
+def signedToUnsigned (I U : RegionName) : ComputeKernel := triton {
   tl.region I = tl.int32, U = tl.uint32
   i = tl.load(I)
   tl.store(U, i)
 }
+
+example (I U : RegionName) :
+    (signedToUnsigned I U).surfaceBody[1]? = some (.store .nat []
+      (.region (Region.cast U) (.constNat 0)) (.alg (.intToUnsigned 32 (.ref .int [] "i"))) .none) := rfl
+
+/-!
+An integer stored to narrower storage keeps its low bits, as Triton's
+conversion to the element type does: an int32 value stored to int8 storage
+is read as a signed 8-bit number, so 300 becomes 44, and stored to uint8
+storage it is reduced modulo 2^8, so -1 becomes 255. A literal outside the
+range is folded the same way.
+-/
+
+def narrow (A B U V : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int8, B = tl.int32, U = tl.uint8, V = tl.uint16
+  o = tl.arange(0, 4)
+  x = tl.load(B + o)
+  tl.store(A + o, x)
+  tl.store(U + o, x)
+  tl.store(U + o, o)
+  tl.store(A + o, 300)
+  tl.store(U + o, -1)
+  u = tl.load(U + o)
+  tl.store(V + o, u)
+  y = tl.load(A + o)
+  tl.store(B + o, y)
+  tl.store(B + o, o)
+}
+
+example (A B U V : RegionName) : (narrow A B U V).surfaceBody[2]? = some (.store .int [4]
+    (.region (Region.cast A) (.ref .nat [4] "o")) (.alg (.intToSigned 8 (.ref .int [4] "x"))) .none) := rfl
+
+example (A B U V : RegionName) : (narrow A B U V).surfaceBody[3]? = some (.store .nat [4]
+    (.region (Region.cast U) (.ref .nat [4] "o")) (.alg (.intToUnsigned 8 (.ref .int [4] "x"))) .none) := rfl
+
+example (A B U V : RegionName) : (narrow A B U V).surfaceBody[4]? = some (.store .nat [4]
+    (.region (Region.cast U) (.ref .nat [4] "o")) (.alg (.natToUnsigned 8 (.ref .nat [4] "o"))) .none) := rfl
+
+/-- 300 stored to int8 storage is 44. -/
+example (A B U V : RegionName) : (narrow A B U V).surfaceBody[5]? = some (.store .int [4]
+    (.region (Region.cast A) (.ref .nat [4] "o"))
+    (.alg ((Op.floatToInt none FloatDType.real 8 (.const 44)).broadcast [4])) .none) := rfl
+
+/-- -1 stored to uint8 storage is 255. -/
+example (A B U V : RegionName) : (narrow A B U V).surfaceBody[6]? = some (.store .nat [4]
+    (.region (Region.cast U) (.ref .nat [4] "o"))
+    (.alg ((Op.floatToNat none FloatDType.real 8 (.const 255)).broadcast [4])) .none) := rfl
+
+/-- A uint8 value fits uint16 storage and is stored as it is. -/
+example (A B U V : RegionName) : (narrow A B U V).surfaceBody[8]? = some (.store .nat [4]
+    (.region (Region.cast V) (.ref .nat [4] "o")) (.alg (.ref .nat [4] "u")) .none) := rfl
+
+/-- An int8 value fits int32 storage and is stored as it is. -/
+example (A B U V : RegionName) : (narrow A B U V).surfaceBody[10]? = some (.store .int [4]
+    (.region (Region.cast B) (.ref .nat [4] "o")) (.alg (.ref .int [4] "y")) .none) := rfl
+
+/-- An index is an int32 in Triton and is stored to int32 storage unchanged. -/
+example (A B U V : RegionName) : (narrow A B U V).surfaceBody[11]? = some (.store .int [4]
+    (.region (Region.cast B) (.ref .nat [4] "o")) (.alg (.castNatToInt (.ref .nat [4] "o"))) .none) := rfl
+
+/-- The value stored from an int32 300 to int8 storage is 44. -/
+example (s : BlockState) :
+    evalOp (Op.intToSigned 8 (Op.constInt 300 : Op .int [])) s = some (Tile.scalar 44) := by
+  rw [eval_intToSigned]
+  simp only [evalOp, bind, pure, Option.bind_some]
+  congr 1
 
 end VeriTile.Tests.StoreIntegerCarrier
