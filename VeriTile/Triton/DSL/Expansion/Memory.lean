@@ -407,6 +407,18 @@ partial def expandStore (expandExpr : ExprExpander)
   let destination? : Option DInfo :=
     if boundaryCheck?.isSome then none else destinationDType?
   let integral (d : DInfo) : Bool := d == .nat || d == .int || d == .int8 || d == .int32
+  -- Triton 3.7.1 `tl.store` has no `dtype` parameter; the pointer's element
+  -- type decides the stored type. An explicit `dtype=` may restate a declared
+  -- element type, never contradict it. A `RegionName` parameter is an
+  -- implicit `.real` region, the default an undeclared region gets, so `.real`
+  -- is not compared; integer widths are not modelled, so integer types agree.
+  if let (some explicit, some region) := (dtype?, destination?) then
+    let agrees := region == .real || explicit == region ||
+      (region == .fp32 && explicit == .real) || (integral region && integral explicit)
+    unless agrees do
+      Macro.throwError ("tl.store: `dtype=" ++ dtypeName explicit ++ "` differs from the declared " ++
+        dtypeName region ++ " element type of the region; Triton 3.7.1 stores at the pointer's " ++
+        "element type and has no `dtype` argument")
   let v' ← match destination? with
     | none => pure v'
     | some dst => do

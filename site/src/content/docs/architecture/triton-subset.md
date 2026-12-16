@@ -941,9 +941,9 @@ Stmt.store : TileDType → MemAccess shape → Op ... → MaskOpt dtype shape �
 Triton 3.7.1 `tl.load` and `tl.store` have no `dtype` parameter: the pointer's
 element type decides the access. The DSL keeps `dtype=` as the way to give an
 element type to a region that has no `tl.region` declaration. On a region
-declared with an element type other than the `.real` default, a `dtype=`
-that differs from it is rejected, since it would read the region's memory as
-another type.
+declared with an element type other than the `.real` default, a `dtype=` on
+`tl.load` or `tl.store` that differs from it is rejected, since it would
+access the region's memory as another type.
 The public DSL defaults `tl.load` to `.real`, but accepts `dtype=...` with
 `tl.float32`, `tl.float16`, `tl.bfloat16`, `tl.int32`, `tl.int64`, `tl.uint32`,
 or `tl.uint64` to produce typed memory nodes. The narrower spellings

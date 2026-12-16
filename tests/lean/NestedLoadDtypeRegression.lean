@@ -56,6 +56,20 @@ def conflictingStorage (x y : RegionName) : ComputeKernel := triton {
 }
 
 
+/-- error: tl.store: `dtype=fp16` differs from the declared bf16 element type of the region; Triton 3.7.1 stores at the pointer's element type and has no `dtype` argument -/
+#guard_msgs in
+def conflictingStore (x y : RegionName) : ComputeKernel := triton {
+  tl.region x = tl.float16, y = tl.bfloat16
+  v = tl.load(x)
+  tl.store(y, v, dtype=tl.float16)
+}
+
+def restatedStore (x y : RegionName) : ComputeKernel := triton {
+  tl.region x = tl.float16, y = tl.float16
+  v = tl.load(x)
+  tl.store(y, v, dtype=tl.float16)
+}
+
 def nestedUpdate (x y : RegionName) : ComputeKernel := triton {
   tl.region x = tl.float16, y = tl.float32
   v = 0.0
