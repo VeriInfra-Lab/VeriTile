@@ -1869,8 +1869,15 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- normal fp32 magnitude. The truncation goes through a 64-bit integer,
       -- so a larger value has no value here.
       let x' ← expandExpr env x
+      -- For fp64 Triton emits `cvt.rmi.f64.f64`, which does not flush a
+      -- subnormal input: `t - 1` when `x < t`, else `t`.
+      if x'.dtype == .real && x'.computeDType? == some .real then
+        return ← expandExpr env (← `(tritonExpr|
+          tl.where(($x:tritonExpr) < tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64),
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64) - 1.0,
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64))))
       unless x'.dtype == .real && x'.computeDType? == some .fp32 do
-        Macro.throwError "tl.floor: Triton accepts fp32 or fp64 operands only; fp32 is modeled"
+        Macro.throwError "tl.floor: Triton accepts fp32 or fp64 operands only"
       expandExpr env (← `(tritonExpr|
         tl.where(($x:tritonExpr) < tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32),
           tl.where(($x:tritonExpr) <= -1.1754943508222875e-38,
@@ -1881,8 +1888,15 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- Triton emits `cvt.rpi.ftz.f32.f32`: `t + 1` when `x > t` and `x` is
       -- not subnormal, else `t`.
       let x' ← expandExpr env x
+      -- For fp64 Triton emits `cvt.rpi.f64.f64`, which does not flush a
+      -- subnormal input: `t + 1` when `x > t`, else `t`.
+      if x'.dtype == .real && x'.computeDType? == some .real then
+        return ← expandExpr env (← `(tritonExpr|
+          tl.where(($x:tritonExpr) > tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64),
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64) + 1.0,
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64))))
       unless x'.dtype == .real && x'.computeDType? == some .fp32 do
-        Macro.throwError "tl.ceil: Triton accepts fp32 or fp64 operands only; fp32 is modeled"
+        Macro.throwError "tl.ceil: Triton accepts fp32 or fp64 operands only"
       expandExpr env (← `(tritonExpr|
         tl.where(($x:tritonExpr) > tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32),
           tl.where(($x:tritonExpr) >= 1.1754943508222875e-38,

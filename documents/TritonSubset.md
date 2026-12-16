@@ -431,8 +431,10 @@ Supported stores:
   with a subnormal input flushed to zero first, so the floor of a negative
   subnormal is 0. They are expressed through truncation toward zero and one
   correction step. The truncation goes through a 64-bit integer, so a value
-  outside that range has no floating-point value here. bf16 and fp16 operands
-  are rejected, as in Triton.
+  outside that range has no floating-point value here. On fp64 they follow
+  `cvt.rmi.f64.f64` and `cvt.rpi.f64.f64`, which flush nothing, so the floor
+  of a negative subnormal is -1. bf16 and fp16 operands are rejected, as in
+  Triton.
 - On int32 values, `<<` and `>>` take a literal, natural or signed count (the
   left shift is reduced to the signed 32-bit range, the right shift is
   arithmetic) and `~x` is `-x - 1`. Triton's result is poison for a count
