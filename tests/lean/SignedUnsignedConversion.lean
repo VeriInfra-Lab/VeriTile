@@ -63,15 +63,19 @@ def trueDivision (S B : RegionName) : ComputeKernel := triton {
   q = s / b
 }
 
-/-- error: arithmetic: a signed integer beside a uint32 value is converted to uint32 in Triton when it is at most 32 bits wide, and the uint32 is widened when it is int64; the signed width is not recorded here. Convert one of them explicitly -/
-#guard_msgs (error) in
-def unknownWidth (S U : RegionName) : ComputeKernel := triton {
+/-- An int32 sum keeps its recorded width: beside uint32 it converts to
+uint32, and the sum is checked there. -/
+def recordedWidth (S U : RegionName) : ComputeKernel := triton {
   tl.region S = tl.int32, U = tl.uint32
   s = tl.load(S)
   u = tl.load(U)
   t = s + 1
   r = t + u
 }
+
+example (S U : RegionName) : (recordedWidth S U).surfaceBody[3]? = some (.assign .nat [] "r"
+    (.alg (.natFit IntType.u32 (.add .nat .nil (.intToUnsigned 32 (.ref .int [] "t"))
+      (.ref .nat [] "u"))))) := rfl
 
 /-! A Bool is unsigned in a division: Triton 3.7.1 rejects it beside a signed
 integer or a Python integer. (Beside an unsigned integer Triton accepts it;

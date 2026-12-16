@@ -186,4 +186,26 @@ def negated : ComputeKernel := triton {
 example : negated.surfaceBody[1]? = some (.assign .int [] "n"
     (.alg (.intFit IntType.i32 (.sub .int .nil (.constInt 0) (.castNatToInt (ref .nat "pid")))))) := rfl
 
+/-! A signed operand beside an unsigned one of at least its width converts
+to the unsigned type (`integer_promote_impl`); a wider signed type wins. -/
+
+def mixedNarrow (B V H : RegionName) : ComputeKernel := triton {
+  tl.region B = tl.int8, V = tl.uint8, H = tl.int16
+  b = tl.load(B)
+  v = tl.load(V)
+  h = tl.load(H)
+  less = b < v
+  total = b + v
+  wider = h < v
+}
+
+example (B V H : RegionName) : (mixedNarrow B V H).surfaceBody[3]? = some (.assign .bool [] "less"
+    (.alg (.lt .nat .nil (.intToUnsigned 8 (ref .int "b")) (ref .nat "v")))) := rfl
+
+example (B V H : RegionName) : (mixedNarrow B V H).surfaceBody[4]? = some (.assign .nat [] "total"
+    (.alg (.natFit IntType.u8 (.add .nat .nil (.intToUnsigned 8 (ref .int "b")) (ref .nat "v"))))) := rfl
+
+example (B V H : RegionName) : (mixedNarrow B V H).surfaceBody[5]? = some (.assign .bool [] "wider"
+    (.alg (.lt .int .nil (ref .int "h") (.castNatToInt (ref .nat "v"))))) := rfl
+
 end VeriTile.Tests.IntegerOverflow

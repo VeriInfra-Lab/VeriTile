@@ -672,8 +672,10 @@ Supported stores:
   checked and wraps modulo 2^64.
   The width of a result follows Triton 3.7.1: two unsigned operands give the
   wider one; a Python integer takes the tensor's width in arithmetic and
-  `tl.where`; an int32 tensor beside uint8 or uint16 gives int32, checked at
-  int32; `tl.sum` of uint8 or uint16 is uint32 and their
+  `tl.where`; a signed tensor beside an unsigned one is converted to the
+  unsigned type unless it is wider (`integer_promote_impl`), so `int8 + uint8`
+  is a uint8 sum and `int8 < uint8` compares in uint8, while an int32 tensor
+  beside uint8 or uint16 gives int32, checked at int32; `tl.sum` of uint8 or uint16 is uint32 and their
   `tl.max`, `tl.min` and `tl.maximum` with a Python integer are int32. A
   signed tensor beside a uint64 value is rejected, as beside uint32.
 - **A Python integer must fit the integer tensor beside it** in arithmetic,
