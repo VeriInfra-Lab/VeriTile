@@ -262,6 +262,19 @@ private def floatingIntegerCast? (dst : TSyntax `tritonDType) (src : EOut) :
   return some ⟨← `(Op.floatToNat $precision $sourceDType $bits $child),
     .nat, src.shape, none, none⟩
 
+/-- A `tl.load` that names its storage with `dtype=`. -/
+private def loadDTypeKwarg (kwargs : TSyntaxArray `tritonMemKwarg) : Bool :=
+  kwargs.any fun kw => match kw with
+    | `(tritonMemKwarg| $name:ident = $_:tritonDType) =>
+        name.getId.eraseMacroScopes.toString == "dtype"
+    | `(tritonMemKwarg| $name:ident = $_:tritonExpr) =>
+        name.getId.eraseMacroScopes.toString == "dtype"
+    | _ => Bool.false
+
+/-- A `.to` target that is a floating type. -/
+private def floatingCastTarget (dst : DInfo) : Bool :=
+  [DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].contains dst
+
 /-- Machine casts must be evaluated before forgetting source storage width.
 Signed i8/i16/i32 narrowing keeps the low word and reinterprets its sign.
 This preserves explicit casts; it does not attach i16 width to all arithmetic. -/
@@ -1890,8 +1903,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
             tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32)),
           tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32))))
   | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr)) => do
-      -- Triton emits a maximum followed by a minimum, with the result type
-      -- of that composition, and accepts floating operands only.
+      -- Triton 3.7.1 emits one `tt.clampf` with `propagateNan = none`. Off
+      -- NaN it equals a maximum followed by a minimum, whose result type it
+      -- takes; it accepts floating operands only.
       let x' ← expandExpr env x
       match x'.dtype with
       | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => pure ()
@@ -2252,6 +2266,11 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandLoad expandExpr expandStaticPtrExpr env p kwargs (positionalMask := some mask)
   | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) => do
       let dst ← expandDType dt
+      -- With an explicit `dtype=` the storage is fixed, so a floating `.to`
+      -- is a real conversion of the loaded value, as in Triton.
+      if loadDTypeKwarg kwargs && floatingCastTarget dst then
+        return ← expandExpr env (← `(tritonExpr|
+          (tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($dt:tritonDType)))
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
         (defaultDType := some dst) (positionalMask := some mask)
       if let some cast ← machineIntegerCast? dt loaded then return cast
@@ -2264,6 +2283,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandLoad expandExpr expandStaticPtrExpr env p kwargs
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) => do
       let dst ← expandDType dt
+      if loadDTypeKwarg kwargs && floatingCastTarget dst then
+        return ← expandExpr env (← `(tritonExpr|
+          (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($dt:tritonDType)))
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs (defaultDType := some dst)
       if let some cast ← machineIntegerCast? dt loaded then return cast
       return loaded
