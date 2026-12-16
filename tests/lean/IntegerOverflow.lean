@@ -4,7 +4,8 @@ import VeriTile.Triton
 Integer overflow as Triton 3.7.1 with `debug=True` checks it
 (`binary_op_sanitize_overflow_impl`): `+`, `-` and `*` below 64 bits have
 no value when the result leaves the operand type, signed or unsigned; int64
-results keep the low 64 bits; shifts and `tl.abs` are not checked. Signed
+results keep the low 64 bits; `tl.abs` is not checked and shifts keep the
+low bits, a count of the width or more having no value. Signed
 `//` and `%` of the least value by -1 have no value at every width.
 -/
 
@@ -144,5 +145,36 @@ example (s : BlockState) :
       (.ne .int .nil (.constInt (-1)) (.constInt (-1))))
       (Op.tritonDiv IntegralDType.int .nil (.constInt (-2147483648)) (.constInt (-1)))) s = none := by
   simp [evalOp, Tile.bop, ComparableDType.ne]
+
+/-! `<<` is LLVM `shl` at the operation's type: the low bits are kept, and
+a count of the width or more is poison, so it has no value. An int32 value
+held as a natural number has no value when the shifted bits are negative. -/
+
+def shifts (L : RegionName) (n : Nat) : ComputeKernel := triton {
+  tl.region L = tl.int64
+  pid = tl.program_id(0)
+  a = pid << $(n)
+  l = tl.load(L)
+  m = l << $(n)
+  c = pid >> $(n)
+}
+
+abbrev countBelow (w : Nat) (n : Nat) : Op .nat [] :=
+  .natRequire (.lt .nat .nil (.constNat n) (.constNat w)) (.constNat n)
+
+example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[1]? = some (.assign .nat [] "a"
+    (.alg (.natFit IntType.i32 (.mod .nat .nil (.shiftLeft .nil (ref .nat "pid") (countBelow 32 n))
+      (.constNat 4294967296))))) := rfl
+
+example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[3]? = some (.assign .int [] "m"
+    (.alg (.intToSigned 64 (Op.intShiftLeft .nil (ref .int "l") (countBelow 64 n))))) := rfl
+
+example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[4]? = some (.assign .nat [] "c"
+    (.alg (.shiftRight .nil (ref .nat "pid") (countBelow 32 n)))) := rfl
+
+/-- 3 << 30 is negative in int32: no value on the natural carrier. -/
+example (s : BlockState) : evalOp (Op.natFit IntType.i32 (.mod .nat .nil
+    (.shiftLeft .nil (.constNat 3) (.constNat 30)) (.constNat 4294967296))) s = none := by
+  simp [evalOp, Tile.bop, IntegralDType.mod]
 
 end VeriTile.Tests.IntegerOverflow

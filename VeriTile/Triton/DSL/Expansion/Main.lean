@@ -2442,19 +2442,40 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         return ← expandExpr env (← `(tritonExpr| ($a2) << ($b2)))
       if left.dtype == .int8 || left.dtype == .int32 then
         return ← expandNatBitwise expandExpr env "`<<`" (← `(Op.shiftLeft)) a b
+      -- Triton 3.7.1 lowers `<<` to LLVM `shl` at the operation's type: the
+      -- low bits are kept, and a count of the width or more is poison, so it
+      -- has no value. A value with no recorded type is int32.
+      let signedWidth := (signedWidthIn env (fun _ => none) stx).getD 32
       if left.forgetStorageWidth.dtype == .int then
         let right ← expandNatExpectedExpr env b
+        let right ← shiftCountInRange "signed left shift" signedWidth none right
         let (bc, shape) ← broadcastTerm left.shape right.shape "signed left shift"
-        return ⟨← `(Op.intShiftLeft $bc $left.term $right.term), .int, shape, none, none⟩
+        let bits : TSyntax `num := ⟨Syntax.mkNumLit (toString signedWidth)⟩
+        return ⟨← `(Op.intToSigned $bits (Op.intShiftLeft $bc $left.term $right.term)),
+          .int, shape, none, none⟩
       let width := unsignedWidth? env stx
+      let python := pythonIntegerSyntax env stx
+      let countWidth := width <|> (if python then none else some signedWidth)
       let out ← expandNatBitwise expandExpr env "`<<`" (← `(Op.shiftLeft)) a b
-        (unsignedWidth := width)
+        (unsignedWidth := countWidth)
       match width with
       | some width => wrapUnsignedModulo width "unsigned shift" out
-      | none => pure out
+      | none =>
+          if python then pure out
+          else
+            -- A signed value held as a natural number: the low bits are its
+            -- two's-complement form, and a negative result has no
+            -- representation on the natural carrier.
+            let low ← wrapUnsignedModulo signedWidth "signed left shift" out
+            let bits : TSyntax `num := ⟨Syntax.mkNumLit (toString signedWidth)⟩
+            pure { low with term := ← `(Op.natFit ⟨Bool.true, $bits⟩ $low.term) }
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => do
+      -- A count of the width or more is poison in LLVM `ashr` and `lshr`.
+      let countWidth := unsignedWidth? env stx <|>
+        (if pythonIntegerSyntax env stx then none
+         else some ((signedWidthIn env (fun _ => none) stx).getD 32))
       expandNatBitwise expandExpr env "`>>`" (← `(Op.shiftRight)) a b
-        (unsignedWidth := unsignedWidth? env stx)
+        (unsignedWidth := countWidth)
   | `(tritonExpr| ~$a:tritonExpr) => do
       let a' ← expandExpr env a
       -- Two's-complement complement of a signed integer is `-x - 1`, which

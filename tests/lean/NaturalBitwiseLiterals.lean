@@ -10,10 +10,14 @@ def source (i : Nat) : ComputeKernel := triton {
   result = mask & 3
 }
 
+/-- The int32 shift count, which must be below 32; the shift keeps the low
+32 bits and must not be negative on the natural carrier. -/
+abbrev count : Op .nat [] := .natFit IntType.i32 (.mul .nat .nil (.constNat 2) (.ref .nat [] "index"))
+
 def expected (i : Nat) : ComputeKernel := .mk [] [] [
   .assign .nat [] "index" (.alg (.constNat i)),
-  .assign .nat [] "mask" (.alg (.shiftLeft .nil (.constNat 3)
-    (.natFit IntType.i32 (.mul .nat .nil (.constNat 2) (.ref .nat [] "index"))))),
+  .assign .nat [] "mask" (.alg (.natFit IntType.i32 (.mod .nat .nil (.shiftLeft .nil (.constNat 3)
+    (.natRequire (.lt .nat .nil count (.constNat 32)) count)) (.constNat 4294967296)))),
   .assign .nat [] "result" (.alg (.bitAnd .nil (.ref .nat [] "mask") (.constNat 3)))]
 
 theorem complete_program (i : Nat) : source i=expected i := rfl

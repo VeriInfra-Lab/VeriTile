@@ -197,8 +197,13 @@ type's range, signed or unsigned. The DSL follows it.
   value (`Op.intRequire`), as a zero divisor has none. A divisor that cannot
   be -1 (a natural value or a literal other than -1) adds no condition. Python
   integers keep Python arithmetic.
+- **Shifts** lower to LLVM `shl`, `ashr` and `lshr` at the operation's type
+  (int32 for a value with no recorded type). `<<` keeps the low bits, and a
+  count of the width or more is poison, so it has no value. An int32 or int64
+  value held as a natural number has no value when the shifted bits are
+  negative, as for `natFit`. Python integers keep Python arithmetic.
 - **Which operations are not checked**: int64 and uint64 arithmetic, other
-  `//` and `%`, shifts (which keep the low bits), the bitwise operations, `tl.abs`
+  `//` and `%`, the bitwise operations, `tl.abs`
   (`math.absi`, so the absolute value of the most negative value is itself),
   conversions, pointer arithmetic, the induction variable of a `for` loop,
   `tl.umulhi`, and the internals of `tl.rand` and the Philox functions.
