@@ -130,8 +130,10 @@ def parseMaxReturnIndicesKwargs (dims : List (TSyntax `term))
     | `(tritonReduceKwarg| return_indices=False)
     | `(tritonReduceKwarg| return_indices=false) =>
         Macro.throwError "tl.max tuple binding requires `return_indices=True`"
+    | `(tritonReduceKwarg| keep_dims=False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         Macro.throwError "tl.max return_indices: `keep_dims` is not supported"
+    | `(tritonReduceKwarg| keep_dims=True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         Macro.throwError "tl.max return_indices: `keep_dims` is not supported"
     | `(tritonReduceKwarg| $name:ident = $value:tritonExpr) =>

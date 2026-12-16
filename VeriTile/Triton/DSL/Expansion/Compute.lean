@@ -1177,8 +1177,10 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
             (ctx ++ ": axis `" ++ toString n.getNat ++ "` out of bounds for rank "
              ++ toString dims.length)
         axisIdx := n.getNat
+    | `(tritonReduceKwarg| keep_dims=False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         Macro.throwError (ctx ++ ": `keep_dims` is not meaningful for prefix scans")
+    | `(tritonReduceKwarg| keep_dims=True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         Macro.throwError (ctx ++ ": `keep_dims` is not meaningful for prefix scans")
     | `(tritonReduceKwarg| $name:ident = $_) =>
@@ -1215,8 +1217,10 @@ partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
             (ctx ++ ": axis `" ++ toString n.getNat ++ "` out of bounds for rank "
              ++ toString dims.length)
         axisIdx := n.getNat
+    | `(tritonReduceKwarg| keep_dims=False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         Macro.throwError (ctx ++ ": `keep_dims` is not supported")
+    | `(tritonReduceKwarg| keep_dims=True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         Macro.throwError (ctx ++ ": `keep_dims` is not supported")
     | `(tritonReduceKwarg| $name:ident = $_) =>
@@ -1340,9 +1344,11 @@ partial def expandReduce (expandExpr : ExprExpander) (env : Env) (ctx : String) 
             (ctx ++ ": axis `" ++ toString n.getNat ++ "` out of bounds for rank "
              ++ toString dims.length)
         axis? := some n.getNat
+    | `(tritonReduceKwarg| keep_dims=False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         if seenKeepDims then Macro.throwError (ctx ++ ": duplicate `keep_dims=` kwarg")
         seenKeepDims := Bool.true
+    | `(tritonReduceKwarg| keep_dims=True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         if seenKeepDims then Macro.throwError (ctx ++ ": duplicate `keep_dims=` kwarg")
         seenKeepDims := Bool.true
@@ -1497,10 +1503,12 @@ partial def expandReduceMax (expandExpr : ExprExpander) (env : Env)
             ("tl.max: axis `" ++ toString n.getNat ++ "` out of bounds for rank "
              ++ toString dims.length)
         axis? := some n.getNat
+    | `(tritonReduceKwarg| keep_dims=False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         if seenKeepDims then
           Macro.throwError "tl.max: duplicate `keep_dims=` kwarg"
         seenKeepDims := Bool.true
+    | `(tritonReduceKwarg| keep_dims=True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         if seenKeepDims then
           Macro.throwError "tl.max: duplicate `keep_dims=` kwarg"
@@ -2076,8 +2084,10 @@ partial def parseFlipKwargs (kwargs : TSyntaxArray `tritonReduceKwarg) :
         match val with
         | `(tritonExpr| $n:num) => axis? := some n.getNat
         | _ => Macro.throwError "tl.flip: `dim=` must be a numeric literal"
+    | `(tritonReduceKwarg| keep_dims=False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         Macro.throwError "tl.flip: `keep_dims` is not supported"
+    | `(tritonReduceKwarg| keep_dims=True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         Macro.throwError "tl.flip: `keep_dims` is not supported"
     | _ => Macro.throwUnsupported
