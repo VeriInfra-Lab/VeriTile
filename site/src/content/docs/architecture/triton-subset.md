@@ -451,13 +451,23 @@ Supported stores:
   destination region, as Triton does: a floating value is rounded to a
   narrower floating element type, a floating value stored through an integer
   pointer is truncated, and an integer stored through an fp32 pointer is
-  converted to fp32. Integer widths are not modelled, so an integer value in
-  an integer region keeps its value. Its carrier follows the region: a
-  nonnegative value (a program id, a `tl.arange` index) stored to signed
-  storage is written as a signed cell, which a load of that region reads
-  back; a signed value stored to unsigned storage is rejected, because
-  Triton converts it and it wraps when negative (convert it explicitly with
-  `.to(tl.uint32)`). Further, an integer stored through a
+  converted to fp32. An integer stored to narrower integer storage keeps its
+  low bits, as Triton's conversion does: to int8, int16 or int32 storage the
+  low 8, 16 or 32 bits are read as a signed number (an int32 300 stored to
+  int8 is 44),
+  and to uint8, uint16 or uint32 storage the value is reduced modulo 2^8,
+  2^16 or 2^32 (-1 stored to uint8 is 255; a signed value stored to uint32
+  wraps when negative). An integer literal outside the range is folded the
+  same way. A value no wider than the storage is stored as it is. An index
+  (a program id, a `tl.arange` value) is an int32 in Triton and is stored
+  unchanged to 32-bit and 64-bit storage; its overflow beyond 2^31 is int32
+  arithmetic overflow, which the model does not track. int64 storage keeps
+  the value: a value beyond 64 bits is overflow the model does not track. A
+  uint64 value stored to int64 storage is reinterpreted, so one of 2^63 or
+  more is negative. A value stored to fp64 storage is converted to fp64: an
+  integer, fp16, bf16 or fp8 value is widened, as Triton's conversion does. The carrier
+  follows the region: a nonnegative index stored to signed storage is written
+  as a signed cell, which a load of that region reads back. Further, an integer stored through a
   narrow floating pointer is rejected (write the conversion via fp32). A
   Bool stored through an integer pointer is stored as 0 or 1, and through a
   floating pointer as 1.0 or 0.0. A pointer with no declared element type
@@ -476,8 +486,10 @@ Supported stores:
   with a subnormal input flushed to zero first, so the floor of a negative
   subnormal is 0. They are expressed through truncation toward zero and one
   correction step. The truncation goes through a 64-bit integer, so a value
-  outside that range has no floating-point value here. bf16 and fp16 operands
-  are rejected, as in Triton.
+  outside that range has no floating-point value here. On fp64 they follow
+  `cvt.rmi.f64.f64` and `cvt.rpi.f64.f64`, which flush nothing, so the floor
+  of a negative subnormal is -1. bf16 and fp16 operands are rejected, as in
+  Triton.
 - On int32 values, `<<` and `>>` take a literal, natural or signed count (the
   left shift is reduced to the signed 32-bit range, the right shift is
   arithmetic) and `~x` is `-x - 1`. Triton's result is poison for a count
@@ -618,9 +630,12 @@ Supported stores:
   the type of the atomic from the operand, which added an integer into
   float memory and a real number into integer memory. The same holds for
   `tl.atomic_xchg` and both operands of `tl.atomic_cas`. Element types
-  Triton rejects are rejected: 8-bit and 16-bit integers and Bool for every
-  atomic, and bf16, fp16 and the 8-bit floats for every atomic but
-  `tl.atomic_add`.
+  Triton rejects are rejected: 8-bit and 16-bit integers (int16 included)
+  and Bool for every atomic, and bf16, fp16 and the 8-bit floats for every
+  atomic but `tl.atomic_add`. `tl.atomic_and` and `tl.atomic_or` are checked
+  the same way, though like `tl.atomic_max`, `tl.atomic_min` and
+  `tl.atomic_xor` they have no execution semantics yet. `tl.atomic_xchg` on
+  fp32 or fp64 storage is rejected, though Triton accepts it.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
   An integer tensor is a variable or a value with a shape; a literal or a
   named constant is a Python number and keeps the literal rules, so
@@ -665,7 +680,10 @@ Supported stores:
   converted to fp32 for the store, as in Triton 3.7.1. The same holds for
   `other=tl.load(...)`. Beside fp32 storage, an `other` of a narrow float or
   integer type is converted to fp32. Beside unsigned storage, an integer
-  literal `other` keeps its low bits.
+  literal `other` keeps its low bits. A Python float `other` in the normal
+  fp32 range is an fp32 constant first: beside fp64 storage `other=0.1` is
+  the fp32 value of 0.1 widened, when the load is assigned directly to a
+  name.
 - **`tl.arange` with literal bounds must have a power-of-two length.**
   Triton 3.7.1 rejects other lengths and an end not above the start; so does
   the DSL when both bounds are literals. A symbolic length is not checked.

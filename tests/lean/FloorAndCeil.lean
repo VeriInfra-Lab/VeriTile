@@ -41,12 +41,23 @@ example (X : RegionName) :
           (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
         (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))))) := rfl
 
-/-- error: tl.floor: Triton accepts fp32 or fp64 operands only; fp32 is modeled -/
+/-- error: tl.floor: Triton accepts fp32 or fp64 operands only -/
 #guard_msgs in
 def narrowFloor (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.bfloat16
   x = tl.load(X)
   r = tl.floor(x)
 }
+
+/-- On fp64 the floor has no flush to zero: `t - 1` when `x < t`, else `t`. -/
+def wideFloor (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float64
+  x = tl.load(X)
+  r = tl.floor(x)
+  c = tl.ceil(x)
+}
+
+example (X : RegionName) : ∃ a b c, (wideFloor X).surfaceBody[1]? = some (.assign .real [] "r"
+    (.compute (.alg .fp64 (.where (.lt .real .nil a b) c b)))) := ⟨_, _, _, rfl⟩
 
 end VeriTile.Tests.FloorAndCeil

@@ -1893,8 +1893,15 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- normal fp32 magnitude. The truncation goes through a 64-bit integer,
       -- so a larger value has no value here.
       let x' ← expandExpr env x
+      -- For fp64 Triton emits `cvt.rmi.f64.f64`, which does not flush a
+      -- subnormal input: `t - 1` when `x < t`, else `t`.
+      if x'.dtype == .real && x'.computeDType? == some .real then
+        return ← expandExpr env (← `(tritonExpr|
+          tl.where(($x:tritonExpr) < tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64),
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64) - 1.0,
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64))))
       unless x'.dtype == .real && x'.computeDType? == some .fp32 do
-        Macro.throwError "tl.floor: Triton accepts fp32 or fp64 operands only; fp32 is modeled"
+        Macro.throwError "tl.floor: Triton accepts fp32 or fp64 operands only"
       expandExpr env (← `(tritonExpr|
         tl.where(($x:tritonExpr) < tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32),
           tl.where(($x:tritonExpr) <= -1.1754943508222875e-38,
@@ -1905,8 +1912,15 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- Triton emits `cvt.rpi.ftz.f32.f32`: `t + 1` when `x > t` and `x` is
       -- not subnormal, else `t`.
       let x' ← expandExpr env x
+      -- For fp64 Triton emits `cvt.rpi.f64.f64`, which does not flush a
+      -- subnormal input: `t + 1` when `x > t`, else `t`.
+      if x'.dtype == .real && x'.computeDType? == some .real then
+        return ← expandExpr env (← `(tritonExpr|
+          tl.where(($x:tritonExpr) > tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64),
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64) + 1.0,
+            tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64))))
       unless x'.dtype == .real && x'.computeDType? == some .fp32 do
-        Macro.throwError "tl.ceil: Triton accepts fp32 or fp64 operands only; fp32 is modeled"
+        Macro.throwError "tl.ceil: Triton accepts fp32 or fp64 operands only"
       expandExpr env (← `(tritonExpr|
         tl.where(($x:tritonExpr) > tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32),
           tl.where(($x:tritonExpr) >= 1.1754943508222875e-38,
@@ -3482,7 +3496,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   -- Triton rejects every other element type.
   let atomicOperand (op : String) (p v : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
     let width? := unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes) p
-    if width? == some 8 || width? == some 16 then
+    if width? == some 8 || width? == some 16 ||
+        (unsignedPointerWidth? [] (Inference.regionInt16Width? regionDTypes) p).isSome then
       Macro.throwError (op ++ ": an 8-bit or 16-bit integer element type: Triton rejects this")
     let some elem ← pointerDTypeHint p | return v
     if elem == .int8 || elem == .bool then
@@ -4324,16 +4339,19 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
         (defaultDType := hint) (positionalMask := some mask)
+        (fp64Storage := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
       markUnsignedLoad p (← emitAssign i (← preserveWideLoad p loaded))
   | `(tritonStmt| $i:ident = tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
         (defaultDType := hint) (positionalMask := some mask)
+        (fp64Storage := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
       markUnsignedLoad p (← emitAssign i (← preserveWideLoad p loaded))
   | `(tritonStmt| $i:ident := tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let nameLit ← identAsStr i
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs (defaultDType := hint)
+        (fp64Storage := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
       let e' ← preserveWideLoad p loaded
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
@@ -4349,6 +4367,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let nameLit ← identAsStr i
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs (defaultDType := hint)
+        (fp64Storage := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
       let e' ← preserveWideLoad p loaded
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
@@ -4687,14 +4706,32 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v kwargs (positionalMask := some mask)
         (destinationDType? := ← pointerDTypeHint p)
+        (destinationUnsignedWidth? :=
+          unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes) p)
+        (valueUnsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v)
+        (destinationInt16 :=
+          (unsignedPointerWidth? [] (Inference.regionInt16Width? regionDTypes) p).isSome)
+        (destinationFP64 := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $kw0:tritonMemKwarg $[, $kwargs:tritonMemKwarg]*)) => do
       let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v (#[kw0] ++ kwargs)
         (destinationDType? := ← pointerDTypeHint p)
+        (destinationUnsignedWidth? :=
+          unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes) p)
+        (valueUnsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v)
+        (destinationInt16 :=
+          (unsignedPointerWidth? [] (Inference.regionInt16Width? regionDTypes) p).isSome)
+        (destinationFP64 := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr)) => do
       let v ← storedValueLoads v
       expandStore expandExpr expandStaticPtrExpr env p v #[]
         (destinationDType? := ← pointerDTypeHint p)
+        (destinationUnsignedWidth? :=
+          unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes) p)
+        (valueUnsignedWidth? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v)
+        (destinationInt16 :=
+          (unsignedPointerWidth? [] (Inference.regionInt16Width? regionDTypes) p).isSome)
+        (destinationFP64 := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
   | `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let v ← atomicOperand "tl.atomic_add" p v
       expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs
@@ -4705,8 +4742,10 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       discard <| atomicOperand "tl.atomic_min" p v
       unsupportedAtomic2 "tl.atomic_min" p v
   | `(tritonStmt| tl.atomic_and($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+      discard <| atomicOperand "tl.atomic_and" p v
       unsupportedAtomic2 "tl.atomic_and" p v
   | `(tritonStmt| tl.atomic_or($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+      discard <| atomicOperand "tl.atomic_or" p v
       unsupportedAtomic2 "tl.atomic_or" p v
   | `(tritonStmt| tl.atomic_xor($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
       discard <| atomicOperand "tl.atomic_xor" p v

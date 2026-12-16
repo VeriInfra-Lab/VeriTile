@@ -913,10 +913,19 @@ region can have this name, so ordinary lookups never see it. -/
 def unsignedKey (width : Nat) (name : String) : String :=
   "tl.uint" ++ toString width ++ " storage: " ++ name
 
+/-- The key under which a region declared `tl.int16` is also recorded. Its
+element type is the signed carrier shared with int64; this entry keeps the
+width so that a store can truncate to it. -/
+def int16Key (name : String) : String :=
+  "tl.int16 storage: " ++ name
+
 private def unsigned32Entry (name : String) (dt : TSyntax `tritonDType) : RegionDTypes :=
   match unsignedDTypeWidth? dt with
   | some width => [(unsignedKey width name, .nat)]
-  | none => []
+  | none =>
+      match dt with
+      | `(tritonDType| tl.int16) => [(int16Key name, .int)]
+      | _ => []
 
 mutual
 
@@ -970,6 +979,10 @@ consults this map when defaulting the dtype of `tl.load` / `tl.store`
 accesses that target a declared region. -/
 def collectRegionDTypes (stmts : List (TSyntax `tritonStmt)) : RegionDTypes :=
   regionDTypesFromStmts stmts
+
+/-- 16 when the region was declared `tl.int16`. -/
+def regionInt16Width? (decls : RegionDTypes) (name : String) : Option Nat :=
+  if decls.any (fun entry => entry.1 == int16Key name) then some 16 else none
 
 /-- The width of the unsigned type the region was declared with. -/
 def regionUnsignedWidth? (decls : RegionDTypes) (name : String) : Option Nat :=

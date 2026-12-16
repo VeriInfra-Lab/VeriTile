@@ -55,4 +55,22 @@ def narrowExchange (H : RegionName) : ComputeKernel := triton {
   tl.atomic_xchg(H + o, h)
 }
 
+/-- error: tl.atomic_add: an 8-bit or 16-bit integer element type: Triton rejects this -/
+#guard_msgs (error) in
+def shorts (S : RegionName) : ComputeKernel := triton {
+  tl.region S = tl.int16
+  o = tl.arange(0, 4)
+  s = tl.load(S + o)
+  tl.atomic_add(S + o, s)
+}
+
+/-- error: tl.atomic_or: a bf16, fp16 or 8-bit floating element type: Triton rejects this (only tl.atomic_add accepts bf16 and fp16) -/
+#guard_msgs (error) in
+def halfOr (H : RegionName) : ComputeKernel := triton {
+  tl.region H = tl.float16
+  o = tl.arange(0, 4)
+  h = tl.load(H + o)
+  tl.atomic_or(H + o, h)
+}
+
 end VeriTile.Tests.AtomicOperandTypes
