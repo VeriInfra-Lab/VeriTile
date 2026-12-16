@@ -2360,6 +2360,14 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | some width => wrapUnsigned width "unsigned shift" out
       | none => pure out
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => do
+      let left ← expandExpr env a
+      -- A computed signed value such as `i - 100` has the mathematical
+      -- `.int` type. Triton shifts it arithmetically (`arith.shrsi`), which
+      -- is the floor division by `2^count` and needs no width, as `<<` above.
+      if left.dtype == .int && (unsignedWidth? env b).isNone then
+        let right ← expandNatExpectedExpr env b
+        let (bc, shape) ← broadcastTerm left.shape right.shape "signed right shift"
+        return ⟨← `(Op.intShiftRight $bc $left.term $right.term), .int, shape, none, none⟩
       expandNatBitwise expandExpr env "`>>`" (← `(Op.shiftRight)) a b
         (unsignedWidth := unsignedWidth? env stx)
   | `(tritonExpr| ~$a:tritonExpr) => do

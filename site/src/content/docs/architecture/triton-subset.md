@@ -118,6 +118,11 @@ rejects `i // u` and `i % u`.
   `tl.minimum` it is the uint32 value `2^32 - n`, compared unsigned, as in
   Triton.
 - A shift count of a uint32 value outside `[0, 32)` has no value.
+- A computed signed value such as `i - 100` has the mathematical `.int` type.
+  `>>` on it is Triton's arithmetic shift (`arith.shrsi`), the floor division
+  by `2^count`, and `<<` multiplies by `2^count`; neither needs a width. The
+  count's bound below the width is a premise. `&`, `|` and `^` need a width
+  and are rejected on such a value.
 - Premise that remains: signed integer arithmetic does not leave its type's
   range. The DSL computes signed values on mathematical integers.
 
