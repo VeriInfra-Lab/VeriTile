@@ -347,7 +347,9 @@ Supported channels:
 
 - `tl.exp`
 - `tl.log`
-- `tl.sigmoid`
+- `tl.sigmoid`, which lowers to `1 / (1 + tl.exp(-x))`: Triton 3.7.1 defines
+  it in `standard.py` as that jit function, so it accepts fp32 and fp64
+  operands only and equals the explicit spelling
 - `tl.sqrt`
 - `libdevice.tanh`
 - `tl.sin`, `tl.math.sin`
@@ -901,7 +903,10 @@ The exact algorithm layer uses an `ℝ` abstraction:
 
 - Real data is modeled as `WithBot ℝ`.
 - `-inf` is modeled exactly as `⊥`.
-- `exp ⊥ = 0` and `sigmoid ⊥ = 0` are built into the semantics.
+- `exp ⊥ = 0` is built into the semantics. Negation keeps `⊥` (there is no
+  `+inf`), so `tl.sigmoid(-inf)`, which is `1 / (1 + exp(-x))`, evaluates to
+  `1` here where IEEE gives `0`. The core
+  `Op.sigmoid`, with `sigmoid ⊥ = 0`, is no longer produced by the DSL.
 - Memory stores demote `⊥` with a default value; well-formed kernels should not
   store `⊥`.
 

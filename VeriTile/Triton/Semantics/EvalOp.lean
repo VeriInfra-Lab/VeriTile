@@ -400,6 +400,21 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       some ⟨fun _ => v.data PUnit.unit⟩) := by
   simp [evalOp]
 
+theorem evalOp_negFloat (dtype : FloatDType) (a : Op dtype.toTileDType shape)
+    (s : BlockState) :
+    evalOp (.negFloat dtype a) s = (do
+      let va ← evalOp a s
+      some ⟨fun i => dtype.ofWithBot ((dtype.toWithBot (va.data i)).map (fun x => -x))⟩) := by
+  simp [evalOp]
+
+/-- `evalOp_negFloat` at the exact dtype, stated at the `TileDType.real` index
+that a DSL-lowered negation carries, so `simp` can use it. -/
+@[simp] theorem evalOp_negFloat_real (a : Op .real shape) (s : BlockState) :
+    @evalOp .real shape (.negFloat .real a) s = (do
+      let va ← evalOp a s
+      some ⟨fun i => Option.map (fun x => -x) (va.data i)⟩) :=
+  evalOp_negFloat .real a s
+
 @[simp] theorem evalOp_expandDim (axis : Fin (shape.length + 1))
     (e : Op dtype shape) (s : BlockState) :
     evalOp (.expandDim axis e) s = (do

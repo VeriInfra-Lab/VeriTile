@@ -87,7 +87,7 @@ theorem silu_region_run (n B : Nat) (s : BlockState) (xs : Fin B → ℝ)
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt]
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
-    simp [hi, hxs i hi]
+    simp [hi, hxs i hi, NumericDType.div, WithBot.map, Real.sigmoid_def]
   · refine Eq.trans (foldl_store_preserve_cell _ _ _ r o _ _ ?_) rfl
     intro k _ hk hc
     rcases hmiss with hr | ho
@@ -137,7 +137,7 @@ theorem fused_region_run (n B : Nat) (s : BlockState) (xs ys : Fin B → ℝ)
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt]
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
-    simp [hi, hxs i hi, hys i hi]
+    simp [hi, hxs i hi, hys i hi, NumericDType.div, WithBot.map, Real.sigmoid_def]
   · refine Eq.trans (foldl_store_preserve_cell _ _ _ r o _ _ ?_) rfl
     intro k _ hk hc
     rcases hmiss with hr | ho

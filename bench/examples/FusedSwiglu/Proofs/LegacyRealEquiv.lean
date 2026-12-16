@@ -162,7 +162,7 @@ private theorem swiglu_fused_realizesR
   have hx := h_x i
   have hy := h_y i
   simp only [BlockState.pid_eq] at hx hy
-  simp [hActive, floatCell, TiledActivation.silu,
+  simp [hActive, floatCell, TiledActivation.silu, WithBot.map, Real.sigmoid_def,
         tile_elementwise, hx, hy, RoundingModel.cast, RoundingModel.storeValue,
         FloatDType.storeValue, FloatDType.ofReal]
 
@@ -194,7 +194,7 @@ private theorem silu_step_realizesR (h_x : InputLoadedAt s X BLOCK_N xs) :
   rw [BlockState.scatter_memcell_R_prop_masked_nd R .bf16 _ _ _ _ h_inj (i, PUnit.unit)]
   have hx := h_x i
   simp only [BlockState.pid_eq] at hx
-  simp [hActive, floatCell, TiledActivation.silu,
+  simp [hActive, floatCell, TiledActivation.silu, WithBot.map, Real.sigmoid_def,
         tile_elementwise, hx, RoundingModel.cast, RoundingModel.storeValue,
         FloatDType.storeValue, FloatDType.ofReal]
 

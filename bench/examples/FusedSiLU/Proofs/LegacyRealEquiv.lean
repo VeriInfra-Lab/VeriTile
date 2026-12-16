@@ -123,7 +123,7 @@ private theorem execR_siluStepSilu (t : BlockState) :
     execR R (silu_activationKernel zReg siluReg blockSize) t
       = exec (silu_activationKernel zReg siluReg blockSize) t := by
   simp [execR, exec, silu_activationKernel, stepStmtsR, stepStmts, stepStmtR, stepStmt,
-        evalOpR.eq_def, evalOp, Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
+        evalOpR.eq_def, evalOp, Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.div, WithBot.map,
         BlockState.writeMemTypedR, ComputeExpr.toAlgorithm?]
 
 /-- The unfused pipeline's `execR` splits into its three stages run in sequence
@@ -203,7 +203,7 @@ private theorem silu_step_silu_correct (zs : Fin blockSize → ℝ)
         Triton.TiledActivation.silu]
   unfold InputLoadedAt at _h_z
   rw [BlockState.scatter_readback_nd _ _ _ h_inj (i, PUnit.unit)]
-  simp [_h_z]
+  simp [_h_z, NumericDType.div, Real.sigmoid_def]
 
 private theorem silu_step_silu_preserves (zs : Fin blockSize → ℝ)
     (_h_z : InputLoadedAt s zReg blockSize zs)
@@ -214,12 +214,12 @@ private theorem silu_step_silu_preserves (zs : Fin blockSize → ℝ)
         = some (s.readMem keepReg (s.pid * blockSize + i.val)) := by
   intro i
   simp [observeAt, exec, silu_activationKernel, stepStmts, stepStmt, evalOp,
-        Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul]
+        Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.div, WithBot.map]
   unfold InputLoadedAt at _h_z
   simp_rw [_h_z]
   rw [BlockState.scatter_preserves_other_region siluReg
         (fun k : TileIndex [blockSize] => s.pid * blockSize + k.1.val)
-        (fun k : TileIndex [blockSize] => zs k.1 * Real.sigmoid (zs k.1))
+        (fun k : TileIndex [blockSize] => zs k.1 * (1 + Real.exp (-zs k.1))⁻¹)
         keepReg h_keep (s.pid * blockSize + i.val)]
   simp [BlockState.pid_eq]
 
@@ -491,7 +491,7 @@ theorem silu_kernels_refinement_view
           have hres2k := h_res2 k.1
           rw [hpid2s] at hsiluk hres2k
           simp [hxk, hgk, hresk, hsiluk, hres2k,
-                Triton.TiledActivation.silu]
+                Triton.TiledActivation.silu, Real.sigmoid_def]
         · -- the two scatter bases agree at the observed cell
           simp only [BlockState.setReg_mem]
           rw [silu_step_silu_mem_frame zReg siluReg blockSize s1 h2 hrsilu o,
