@@ -58,6 +58,8 @@ syntax (name := tritonUnsignedMulProfiled) "tl.__unsigned_mul_profiled(" num ", 
 syntax (name := tritonSignedAnd64Profiled) "tl.__signed_and64_profiled(" term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax (name := tritonSignedShift64Profiled) "tl.__signed_shift64_profiled(" tritonExpr ", " num ")" : tritonExpr
 syntax "tl.div_rn(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.fdiv(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.fdiv(" tritonExpr ", " tritonExpr ", " ident "=" tritonExpr ")" : tritonExpr
 syntax "tl.sqrt_rn(" tritonExpr ")" : tritonExpr
 syntax "tl.exp(" tritonExpr ")" : tritonExpr
 syntax "libdevice.exp(" tritonExpr ")" : tritonExpr

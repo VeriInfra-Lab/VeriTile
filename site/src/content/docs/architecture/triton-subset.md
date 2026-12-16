@@ -35,7 +35,10 @@ under these premises, which a claim about a compiled kernel must state:
   no source-level description. With the option off every operation is
   `mul.rn` / `add.rn` / `sub.rn`.
 - **fp32 `/` is `div.full.f32` on NVIDIA targets** under either setting. That
-  instruction is not the correctly rounded quotient; `tl.div_rn` is. Likewise
+  instruction is not the correctly rounded quotient; `tl.div_rn` is.
+  `tl.fdiv(x, y)` is the same instruction as `/`, also with
+  `ieee_rounding=True`, which Triton 3.7.1 ignores; it takes two fp32 or two
+  fp64 operands (fp16 and bf16 do not compile, integers are rejected). Likewise
   `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
   instructions and `tl.sqrt_rn` is the rounded root. `tl.log`, `tl.log2`, `tl.sin`,
   `tl.cos` and `tl.erf` compile to inline polynomial code (`fma.rn.ftz.f32`

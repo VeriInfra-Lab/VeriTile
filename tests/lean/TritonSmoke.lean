@@ -2097,4 +2097,32 @@ def functionalNumbers : ComputeKernel := triton {
   a = tl.add(2, 3)
 }
 
+/-- `tl.fdiv` is `/` in Triton 3.7.1 (`div.full.f32` on fp32), with or without
+`ieee_rounding=True`. -/
+def fdivCalls (X B : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, B = tl.float32
+  x = tl.load(X)
+  b = tl.load(B)
+  r = tl.fdiv(x, b)
+  q = tl.fdiv(x, b, ieee_rounding=True)
+}
+
+def slashCalls (X B : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, B = tl.float32
+  x = tl.load(X)
+  b = tl.load(B)
+  r = x / b
+  q = x / b
+}
+
+example (X B : RegionName) : fdivCalls X B = slashCalls X B := rfl
+
+/-- error: tl.fdiv: operands must both be fp32 or both fp64 (a Python float beside fp32); Triton rejects integer operands and does not compile fp16 or bf16 -/
+#guard_msgs (error) in
+def fdivInteger (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  x = tl.load(X)
+  r = tl.fdiv(x, 3)
+}
+
 end VeriTile.Bench.Examples.TritonSmoke

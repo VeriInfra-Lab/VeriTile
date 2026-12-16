@@ -1655,6 +1655,37 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.rand($_:tritonExpr, $_:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.rand($_:tritonExpr, $_:tritonExpr, n_rounds=$_:tritonExpr)) =>
       Macro.throwError "tl.rand requires source-profile preprocessing in a triton block"
+  | `(tritonExpr| tl.fdiv($a:tritonExpr, $b:tritonExpr, $name:ident = $_:tritonExpr)) => do
+      unless name.getId.eraseMacroScopes.toString == "ieee_rounding" do
+        Macro.throwError "tl.fdiv: the only keyword is `ieee_rounding`"
+      -- Triton 3.7.1 ignores `ieee_rounding`: the division is `div.full.f32`
+      -- on fp32 either way.
+      expandExpr env (← `(tritonExpr| tl.fdiv($a, $b)))
+  | `(tritonExpr| tl.fdiv($a:tritonExpr, $b:tritonExpr)) => do
+      -- Triton 3.7.1's `fdiv` converts both operands to tensors, requires
+      -- floating types and emits the same instruction as `/`: `div.full.f32`
+      -- on fp32 and `div.rn.f64` on fp64. fp16 and bf16 do not compile, and a
+      -- Python integer becomes an int32 tensor, which is rejected.
+      let a' ← expandExpr env a
+      let b' ← expandExpr env b
+      let floatLiteral (stx : TSyntax `tritonExpr) : Bool :=
+        match stx with
+        | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
+        | _ => Bool.false
+      let precision (stx : TSyntax `tritonExpr) (e : EOut) : Option DInfo :=
+        if floatLiteral stx then none
+        else if e.dtype == .real then e.computeDType? else some e.dtype
+      let pa := precision a a'
+      let pb := precision b b'
+      let ok (p : Option DInfo) : Bool := p == some .fp32 || p == some .real
+      -- A Python float becomes an fp32 tensor first; beside fp32 that is the
+      -- constant `/` uses, so only that pairing is accepted for a literal.
+      let accepted :=
+        (ok pa && pa == pb) ||
+        (floatLiteral a && pb == some .fp32) || (floatLiteral b && pa == some .fp32)
+      unless accepted do
+        Macro.throwError "tl.fdiv: operands must both be fp32 or both fp64 (a Python float beside fp32); Triton rejects integer operands and does not compile fp16 or bf16"
+      expandExpr env (← `(tritonExpr| ($a) / ($b)))
   | `(tritonExpr| tl.div_rn($a:tritonExpr, $b:tritonExpr)) => do
       let a' ← expandExpr env a
       let b' ← expandExpr env b
