@@ -26,7 +26,7 @@ example (X : RegionName) :
     (overFloat X).surfaceBody[1]? = some (.assign .real [4] "r"
       (.compute (.alg .fp32 (.div .real .scalarR
         (.castFloat .fp16 .real
-          (.load .fp16 ((MemAccess.region { name := X }).cast (.ref .nat [4] "i")) .none))
+          (.load .fp16 (MemAccess.region (Region.cast X) (.ref .nat [4] "i")) .none))
         (.const 3.0))))) := rfl
 
 example (X : RegionName) :

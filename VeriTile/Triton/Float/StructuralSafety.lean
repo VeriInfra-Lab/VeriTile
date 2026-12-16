@@ -79,6 +79,7 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .withPrecision _ precision e =>
       safeOp M (some (match precision with | .fp32 => .fp32 | .fp64 => .fp64)) bounds s e
   | .castFloat _ _ e => safeOp M p bounds s e
+  | .castFloatTowardZero _ _ e => safeOp M p bounds s e
   | .castNatToInt e => safeOp M p bounds s e
   | .negFloat _ e => safeOp M p bounds s e
   | .absFloat _ e => safeOp M p bounds s e

@@ -1231,6 +1231,49 @@ def methodBitcast? (stx : TSyntax `tritonExpr) :
     else none
   else none
 
+/-- A cast with Triton's `fp_downcast_rounding` option:
+`x.to(dt, fp_downcast_rounding=m)` or `tl.cast(x, dt, fp_downcast_rounding=m)`. -/
+def roundingModeCast? (stx : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonDType × TSyntax `str)) := do
+  match stx with
+  | `(tritonExpr| tl.cast($e:tritonExpr, $dt:tritonDType, fp_downcast_rounding=$m:str)) =>
+      return some (e, dt, m)
+  | _ =>
+  let args := stx.raw.getArgs
+  let k := stx.raw.getKind
+  if k == ``tritonMethodCastRounding then
+    -- operand "." "to" "(" dtype "," keyword "=" mode ")"
+    if h : args.size = 10 then return some (⟨args[0]⟩, ⟨args[4]⟩, ⟨args[8]⟩)
+    else return none
+  else if k == ``tritonDottedIdentMethodCastRounding then
+    -- `name.to` "(" dtype "," keyword "=" mode ")"
+    if h : args.size = 8 then
+      match dottedToBaseName? ⟨args[0]⟩ with
+      | some name =>
+          let source := mkIdent (Name.mkSimple name)
+          return some (← `(tritonExpr| $source:ident), ⟨args[2]⟩, ⟨args[6]⟩)
+      | none => return none
+    else return none
+  else return none
+
+/-- Bit width of a floating operand; a `.real` value needs its precision. -/
+def floatSourceWidth? (e : EOut) : Option Nat :=
+  match e.dtype, e.computeDType? with
+  | .fp16, _ | .bf16, _ => some 16
+  | .f8e4, _ | .f8e5, _ => some 8
+  | .fp32, _ => some 32
+  | .real, some .fp32 => some 32
+  | .real, some .real => some 64
+  | _, _ => none
+
+/-- Bit width of a floating cast destination (`.real` is `tl.float64`). -/
+def floatTargetWidth? : DInfo → Option Nat
+  | .real => some 64
+  | .fp32 => some 32
+  | .fp16 | .bf16 => some 16
+  | .f8e4 | .f8e5 => some 8
+  | _ => none
+
 def methodCast? (stx : TSyntax `tritonExpr) :
     Option (TSyntax `tritonExpr × TSyntax `tritonDType) :=
   let k := stx.raw.getKind

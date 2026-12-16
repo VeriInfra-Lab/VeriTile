@@ -20,7 +20,8 @@ private def methodCastExpr? (stx : TSyntax `tritonExpr) : Option (TSyntax `trito
       k == ``tritonIdentMethodCastSpaced || k == ``tritonMethodCastElementTy ||
       k == ``tritonMethodCastElementTyIdent || k == ``tritonIdentMethodCastElementTyIdent ||
       k == ``tritonIdentMethodCastElementTyIdentSpaced || k == ``tritonMethodCastDTypeIdent ||
-      k == ``tritonIdentMethodCastDTypeIdent || k == ``tritonIdentMethodCastDTypeIdentSpaced then
+      k == ``tritonIdentMethodCastDTypeIdent || k == ``tritonIdentMethodCastDTypeIdentSpaced ||
+      k == ``tritonMethodCastRounding then
     let args := stx.raw.getArgs
     if h : 0 < args.size then
       some ⟨args[0]⟩
@@ -251,6 +252,8 @@ private partial def exprRegions (assigned : RegionBindings) :
       exprRegions assigned e ++ kwargRegions
   | `(tritonExpr| tl.toReal($e:tritonExpr))      => exprRegions assigned e
   | `(tritonExpr| tl.cast($e:tritonExpr, $_:tritonDType)) => exprRegions assigned e
+  | `(tritonExpr| tl.cast($e:tritonExpr, $_:tritonDType, fp_downcast_rounding=$_:str)) =>
+      exprRegions assigned e
   | `(tritonExpr| tl.extra.cuda.libdevice.llrint($e:tritonExpr))
   | `(tritonExpr| tl.extra.cuda.libdevice.finitef($e:tritonExpr))
   | `(tritonExpr| tl.extra.cuda.libdevice.isfinited($e:tritonExpr))

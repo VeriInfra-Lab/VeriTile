@@ -147,6 +147,7 @@ def Op.SafeAtR (R : RoundingModel) (bounds : RegionBounds) (s : BlockState) : Op
   | .full _ e => e.SafeAtR R bounds s
   | .withPrecision _ _ e => e.SafeAtR R bounds s
   | .castFloat _ _ e => e.SafeAtR R bounds s
+  | .castFloatTowardZero _ _ e => e.SafeAtR R bounds s
   | .castNatToInt e => e.SafeAtR R bounds s
   | .negFloat _ e => e.SafeAtR R bounds s
   | .absFloat _ e => e.SafeAtR R bounds s
@@ -385,6 +386,13 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .floatToInt .., s, hms, hok, hu => by simp only [flattenOp, evalOpR, Option.map_none]
   | _, _, .floatToNat .., s, hms, hok, hu => by simp only [flattenOp, evalOpR, Option.map_none]
   | _, _, .castFloat src dst a, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
+        A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
+        A.trTileFun_data dst.toTileDType_ne_ptr dst.toTileDType_ne_blockPtr,
+        Option.map_id, id_eq]
+  | _, _, .castFloatTowardZero src dst a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
       simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,

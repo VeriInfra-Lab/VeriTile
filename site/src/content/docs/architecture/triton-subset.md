@@ -53,6 +53,17 @@ under these premises, which a claim about a compiled kernel must state:
   clamp the same way. int32 has no direct fp8 conversion; integer to fp16
   or bf16 is one `cvt.rn` rounding, which the DSL reproduces by converting
   through fp64, exact for every int32.
+- **`fp_downcast_rounding`.** `x.to(dt, fp_downcast_rounding=m)` and
+  `tl.cast(x, dt, fp_downcast_rounding=m)` accept `"rtne"` (the default
+  rounding) and `"rtz"`, as Triton 3.7.1 does. Triton allows the option only
+  on a narrowing floating conversion; on a same-type cast it returns the
+  operand. Of the `"rtz"` conversions only fp32 to fp16 (`cvt.rz.f16.f32`),
+  bf16 (`cvt.rz.bf16.f32`) and `float8e5` (`cvt.rz.f16.f32`, then the high
+  byte, which truncates) compile for sm_90; fp64 sources and the other fp8
+  conversions fail in Triton's backend, and the DSL rejects them. An `"rtz"`
+  conversion lowers to `Op.castFloatTowardZero`, which a rounding model rounds
+  with `RoundingModel.roundTowardZero` and floating execution with the
+  `castTowardZero` callback; execution fails without that callback.
 - **`tl.sigmoid` is a composite in Triton.** Triton 3.7.1 defines it as
   `1 / (1 + exp(-x))` (`language/standard.py`), which on fp32 compiles to
   `0 - x`, a multiply by `log2(e)`, `ex2.approx.f32`, an add of `1` and
@@ -915,7 +926,9 @@ than certifying compiler or GPU conformance. Concrete IEEE rounding, NaNs, signe
 overflow, underflow, denormals, exception flags, hardware dot precision, and
 fast-math rewrites are not fully modeled. The separate `RoundingModel` layer
 applies abstract rounding at explicit float casts and stores, with real-channel
-identity (`round_real`) and idempotence (`round_idem`). These contracts do not
+identity (`round_real`) and idempotence (`round_idem`); toward-zero
+conversions use the separate `roundTowardZero`, with the same two
+properties. These contracts do not
 establish hardware numerical error bounds. See
 [`SemanticCaveats.md`](/VeriTile/architecture/semantic-caveats/) for the review checklist around
 partial math functions, fixed-width integers, pointer offsets, and total

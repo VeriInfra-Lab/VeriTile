@@ -93,6 +93,10 @@ structure Algebra (α : Type) where
   floatToNat : Option IndexComputePrecision → FloatDType → Nat → Option (α → Option Nat) :=
     fun _ _ _ => none
   cast : Option ComputeDType → FloatDType → FloatDType → α → α
+  /-- Toward-zero narrowing conversion (`fp_downcast_rounding="rtz"`), kept
+  apart from `cast`. Missing support fails, including on an empty tile. -/
+  castTowardZero : Option ComputeDType → FloatDType → FloatDType → Option (α → α) :=
+    fun _ _ _ => none
   fromNat : Option ComputeDType → Nat → α
   fromInt : Option ComputeDType → Int → α
   fp32Bits : Float32Bits → α
@@ -588,6 +592,10 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
   | .castFloat src dst e, s => do
       let v ← evalOp M p e s
       return fun i => ofFloat dst (M.cast p src dst (toFloat src (v i)))
+  | .castFloatTowardZero src dst e, s => do
+      let convert ← M.castTowardZero p src dst
+      let v ← evalOp M p e s
+      return fun i => ofFloat dst (convert (toFloat src (v i)))
   | .decodeFloat8E5 dst e, s => do
       let decode ← M.float8E5Bits
       let v ← evalOp M p e s

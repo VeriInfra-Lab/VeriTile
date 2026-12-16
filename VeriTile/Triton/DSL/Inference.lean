@@ -356,6 +356,10 @@ private partial def directPinsFromExpr (assigned : Assigned) :
     -- Address uses of the result still propagate through `natDeps`.
     []
   else
+  if stx.raw.getKind == ``VeriTile.Triton.DSL.tritonMethodCastRounding then
+    let args := stx.raw.getArgs
+    if h : 0 < args.size then directPinsFromExpr assigned ⟨args[0]⟩ else []
+  else
   if stx.raw.getKind == ``VeriTile.Triton.DSL.tritonMethodCast ||
       stx.raw.getKind == ``VeriTile.Triton.DSL.tritonMethodCastDTypeIdent ||
       stx.raw.getKind == ``VeriTile.Triton.DSL.tritonMethodCastElementTy ||
@@ -378,6 +382,8 @@ private partial def directPinsFromExpr (assigned : Assigned) :
   else
   match stx with
   | `(tritonExpr| ($e:tritonExpr)) => directPinsFromExpr assigned e
+  | `(tritonExpr| tl.cast($e:tritonExpr, $_:tritonDType, fp_downcast_rounding=$_:str)) =>
+      directPinsFromExpr assigned e
   | `(tritonExpr| tl.toReal($e:tritonExpr)) => natExprIdents e
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $align:tritonExpr)) =>
       directPinsFromExpr assigned e ++ directPinsFromExpr assigned align

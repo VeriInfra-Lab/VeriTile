@@ -1450,6 +1450,44 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
     else
       Macro.throwUnsupported
   else
+  match ← roundingModeCast? stx with
+  | some (e, dt, modeLit) =>
+      -- Triton 3.7.1 `semantic.cast`: the option is allowed only on a
+      -- narrowing floating conversion (or a same-type no-op, which returns
+      -- the operand); "rtne" is the default rounding. Of the "rtz"
+      -- conversions only fp32 to fp16, bf16 and float8e5 compile for sm_90.
+      let mode := modeLit.getString
+      unless mode == "rtne" || mode == "rtz" do
+        Macro.throwError ("fp_downcast_rounding: Triton 3.7.1 accepts only \"rtne\" and \"rtz\", not \"" ++
+          mode ++ "\"")
+      let e' ← expandExpr env e
+      let dst ← expandDType dt
+      let some sw := floatSourceWidth? e'
+        | Macro.throwError "fp_downcast_rounding: the operand must be a floating value of known precision"
+      let some dw := floatTargetWidth? dst
+        | Macro.throwError "fp_downcast_rounding: the destination must be a floating type"
+      let sameType := sw == dw && (dw ≥ 32 || e'.dtype == dst)
+      if sameType then
+        explicitFloatCast dst e'
+      else if dw < sw then
+        if mode == "rtne" then
+          explicitFloatCast dst e'
+        else
+          unless sw == 32 && (dst == .fp16 || dst == .bf16 || dst == .f8e5) do
+            Macro.throwError
+              "fp_downcast_rounding=\"rtz\": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported"
+          let srcProof ← e'.dtype.floatProof
+          let dstProof ← dst.floatProof
+          let alg ← `(Op.castFloatTowardZero $srcProof $dstProof $e'.term)
+          let child ← e'.scopedFloatingTerm
+          let fp ← `(Op.castFloatTowardZero $srcProof $dstProof $child)
+          let ct ← if fp.raw == alg.raw then pure none
+            else pure (some (← `(ComputeExpr.alg $fp)))
+          pure ⟨alg, dst, e'.shape, ct, none⟩
+      else
+        Macro.throwError
+          "fp_downcast_rounding: Triton 3.7.1 accepts this option only on a narrowing floating conversion"
+  | none =>
   match roundCast? stx with
   | some (e, dt) =>
       -- `.round_to(tl.floatXX)`: always the FloatDType rounding channel —

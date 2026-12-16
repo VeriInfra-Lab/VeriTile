@@ -5,10 +5,12 @@ Abstract rounding models (#447).
 
 Floating-point casts and narrowing stores become *semantic events*: an
 application of an opaque per-dtype rounding function `round : FloatDType →
-ℝ → ℝ`. Nothing is assumed about `round` beyond identity on the `.real`
-channel, so theorems parametric in a `RoundingModel` are *rounding-invariant*:
-they pin down the structure of the rounding events (how many, where) while
-saying nothing about their magnitude.
+ℝ → ℝ`. A conversion with `fp_downcast_rounding="rtz"` uses the separate
+`roundTowardZero` instead. Nothing is assumed about either function beyond
+identity on the `.real` channel and idempotence, so theorems parametric in
+a `RoundingModel` are *rounding-invariant*: they pin down the structure of
+the rounding events (how many, where) while saying nothing about their
+magnitude.
 
 The trivial model (`RoundingModel.triv`, every `round` is the identity) is
 exactly the current semantics; the degeneration lemmas in
@@ -42,14 +44,25 @@ structure RoundingModel where
   A function without it is not a rounding, so it is a defining field of the
   model rather than an opt-in mixin like `MonoRounding`/`OddRounding`. -/
   round_idem : ∀ dtype x, round dtype (round dtype x) = round dtype x
+  /-- The toward-zero rounding of `fp_downcast_rounding="rtz"` conversions,
+  one per destination dtype. It is a separate function: nothing relates it
+  to `round`. -/
+  roundTowardZero : FloatDType → ℝ → ℝ
+  roundTowardZero_real : roundTowardZero .real = id
+  roundTowardZero_idem : ∀ dtype x,
+    roundTowardZero dtype (roundTowardZero dtype x) = roundTowardZero dtype x
 
 namespace RoundingModel
 
 /-- The trivial model: every cast/store is exact. This *is* the current
 semantics — see the degeneration lemmas `evalOpR_triv` / `stepStmtR_triv`. -/
-def triv : RoundingModel := ⟨fun _ => id, rfl, fun _ _ => rfl⟩
+def triv : RoundingModel :=
+  ⟨fun _ => id, rfl, fun _ _ => rfl, fun _ => id, rfl, fun _ _ => rfl⟩
 
 @[simp] theorem triv_round (dtype : FloatDType) : triv.round dtype = id := rfl
+
+@[simp] theorem triv_roundTowardZero (dtype : FloatDType) :
+    triv.roundTowardZero dtype = id := rfl
 
 @[simp] theorem round_real_apply (R : RoundingModel) (x : ℝ) :
     R.round .real x = x := by
@@ -89,6 +102,17 @@ def cast (R : RoundingModel) (src dst : FloatDType)
     triv.cast src dst = FloatDType.cast src dst := by
   funext x
   simp [cast, FloatDType.cast]
+
+/-- `R`-aware toward-zero cast (`Op.castFloatTowardZero`): like `cast`, but the
+value is rounded with `roundTowardZero` at the destination. -/
+def castTowardZero (R : RoundingModel) (src dst : FloatDType)
+    (x : TileCarrier src.toTileDType) : TileCarrier dst.toTileDType :=
+  dst.ofWithBot ((src.toWithBot x).map (R.roundTowardZero dst))
+
+@[simp] theorem triv_castTowardZero (src dst : FloatDType) :
+    triv.castTowardZero src dst = FloatDType.cast src dst := by
+  funext x
+  simp [castTowardZero, FloatDType.cast]
 
 /-- `R`-aware store demotion: the stored value is quantized at the *buffer's*
 dtype (after the `⊥ ↦ 0` finite fallback, matching `FloatDType.storeValue`).

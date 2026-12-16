@@ -360,6 +360,7 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
   | .full _ e => e.check ctx
   | .withPrecision _ _ e => e.check ctx
   | .castFloat _ _ e => e.check ctx
+  | .castFloatTowardZero _ _ e => e.check ctx
   | .castNatToInt e => e.check ctx
   | .negFloat _ e => e.check ctx
   | .absFloat _ e => e.check ctx

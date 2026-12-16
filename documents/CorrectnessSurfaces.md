@@ -310,7 +310,9 @@ semantics) and `VeriTile/Triton/Float/Refine.lean` (rounding models):
 - `ComputeCorrect.Post`, `General`, and the `Output*` wrappers retain exact semantics.
 
 A `RoundingModel` requires identity on the real channel (`round_real`) and
-idempotence (`round_idem`). Monotonicity, oddness, and grid nesting are optional
+idempotence (`round_idem`). Its separate toward-zero rounding
+`roundTowardZero` (for `fp_downcast_rounding="rtz"` conversions) has the same
+two properties. Monotonicity, oddness, and grid nesting are optional
 hypotheses. The model records rounding at explicit float casts and stores;
 it does not model IEEE-754 rounding at every arithmetic operation or establish
 numerical error bounds. At `R := .triv`, `execR` degenerates to `exec`; the

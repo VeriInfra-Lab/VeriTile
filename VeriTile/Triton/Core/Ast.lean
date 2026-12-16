@@ -148,6 +148,13 @@ inductive Op : TileDType → TileShape → Type where
   | withPrecision : (dtype : FloatDType) → IndexComputePrecision →
       Op dtype.toTileDType shape → Op dtype.toTileDType shape
   | castFloat : (src dst : FloatDType) → Op src.toTileDType shape → Op dst.toTileDType shape
+  /-- Toward-zero narrowing conversion, `x.to(dst, fp_downcast_rounding="rtz")`.
+  It is kept apart from `castFloat`, which rounds to nearest even. The exact
+  semantics crosses the value exactly as `castFloat` does; rounding models and
+  floating execution apply a separate toward-zero rounding, and floating
+  execution fails when no such conversion is supplied. -/
+  | castFloatTowardZero : (src dst : FloatDType) → Op src.toTileDType shape →
+      Op dst.toTileDType shape
   /-- Source negation `-a` at a floating type. The exact semantics negates the
   value; the floating semantics follows Triton, which emits `0 - a` at that
   type, so the negation of `+0` is `+0`. -/

@@ -74,6 +74,9 @@ noncomputable def evalOpR (R : RoundingModel) :
   | .castFloat src dst a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => R.cast src dst (va.data i)⟩
+  | .castFloatTowardZero src dst a, s => do
+      let va ← evalOpR R a s
+      some ⟨fun i => R.castTowardZero src dst (va.data i)⟩
   | .negFloat dtype a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => dtype.ofWithBot ((dtype.toWithBot (va.data i)).map (fun x => -x))⟩
@@ -403,6 +406,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
       simpa only [evalOpR, evalOp] using evalOpR_triv a s
   | _, _, .castFloat src dst a, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, RoundingModel.triv_cast]
+  | _, _, .castFloatTowardZero src dst a, s => by
+      simp only [evalOpR, evalOp, evalOpR_triv a s, RoundingModel.triv_castTowardZero]
   | _, _, .negFloat dtype a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .absFloat dtype a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .floatToInt .., _ => by simp only [evalOpR, evalOp]
@@ -595,6 +600,14 @@ end
     evalOpR R (.castFloat src dst a) s = (do
       let va ← evalOpR R a s
       some (⟨fun i => R.cast src dst (va.data i)⟩ : Tile dst.toTileDType shape)) := by
+  simp [evalOpR]
+
+@[simp] theorem evalOpR_castFloatTowardZero (R : RoundingModel) (src dst : FloatDType)
+    {shape : TileShape} (a : Op src.toTileDType shape) (s : BlockState) :
+    evalOpR R (.castFloatTowardZero src dst a) s = (do
+      let va ← evalOpR R a s
+      some (⟨fun i => R.castTowardZero src dst (va.data i)⟩ :
+        Tile dst.toTileDType shape)) := by
   simp [evalOpR]
 
 end VeriTile.Triton
