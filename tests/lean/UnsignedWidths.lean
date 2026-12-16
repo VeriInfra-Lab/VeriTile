@@ -76,4 +76,18 @@ example (W I : RegionName) : (signedBesideWide W I).surfaceBody.getLast? =
         (.intToUnsigned 64 (.ref .int [4] "i")))
         (.constNat 18446744073709551616)))) := rfl
 
+/-- `tl.sum` of a Bool tensor is uint32 in Triton 3.7.1, so arithmetic on it
+wraps at 2^32. -/
+def boolCount (A : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.float32
+  o = tl.arange(0, 4)
+  m = tl.load(A + o) > 0
+  s = tl.sum(m, 0)
+  r = s * 2147483648
+}
+
+example (A : RegionName) : (boolCount A).surfaceBody[3]? = some (.assign .nat [] "r"
+    (.alg (.mod .nat .nil (.mul .nat .nil (.ref .nat [] "s") (.constNat 2147483648))
+      (.constNat 4294967296)))) := rfl
+
 end VeriTile.Tests.UnsignedWidths

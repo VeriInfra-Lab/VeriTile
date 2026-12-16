@@ -750,6 +750,23 @@ def joinUnsignedWidth (a b : Option Nat) (aPython bPython : Bool)
   | none, some y => if aPython || y ≥ 32 || (aInt16 && y ≥ 16) then some y else none
   | none, none => none
 
+/-- An operand known to be a Bool tensor: a comparison, a Bool variable, or
+`~`, `&`, `|` of such operands. -/
+partial def boolSyntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) =>
+      match env.find? (fun entry => entry.1 == i.getId.toString) with
+      | some (_, .bool, _, _) => Bool.true
+      | _ => Bool.false
+  | `(tritonExpr| ($e:tritonExpr)) => boolSyntax env e
+  | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr == $_:tritonExpr) | `(tritonExpr| $_:tritonExpr != $_:tritonExpr) =>
+      Bool.true
+  | `(tritonExpr| ~$a:tritonExpr) => boolSyntax env a
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) =>
+      boolSyntax env a && boolSyntax env b
+  | _ => Bool.false
+
 /-- The unsigned width of an expression's Triton type: 8, 16, 32 or 64, or
 `none` when the type is not unsigned. A variable carries the width recorded
 when it was assigned; a conversion or a load names it; arithmetic, bitwise
@@ -784,9 +801,10 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
         (int8Syntax env a) (int8Syntax env b) (int16Syntax env a) (int16Syntax env b)
   -- Triton 3.7.1: reductions widen uint8 and uint16 to 32 bits first. The
   -- sum is then uint32; the maximum and minimum are int32. uint32 and uint64
-  -- keep their type.
+  -- keep their type. The sum of a Bool tensor is uint32 too.
   | `(tritonExpr| tl.sum($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
-      (unsignedWidthIn env regionWidth a).map (max 32)
+      (unsignedWidthIn env regionWidth a).map (max 32) <|>
+        (if boolSyntax env a then some 32 else none)
   | `(tritonExpr| tl.max($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       (unsignedWidthIn env regionWidth a).filter (· ≥ 32)
