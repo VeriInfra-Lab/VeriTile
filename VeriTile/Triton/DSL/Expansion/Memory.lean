@@ -471,7 +471,9 @@ partial def expandStore (expandExpr : ExprExpander)
                   (valueUnsignedWidth?.any (· ≤ width) || fitsUnsigned width ||
                     (valueUnsignedWidth?.isNone && 32 ≤ width))
             | none => integral v'.dtype
-          else if integral dst then integral v'.dtype
+          else if integral dst then
+            -- int64 storage reinterprets a uint64 value: 2^63 or more is negative.
+            integral v'.dtype && !(v'.dtype == .nat && valueUnsignedWidth? == some 64)
           else dst == v'.dtype
         let target? : Option (TSyntax `tritonDType) ← match dst with
           | .fp32 => some <$> `(tritonDType| tl.float32)
@@ -479,6 +481,8 @@ partial def expandStore (expandExpr : ExprExpander)
           | .bf16 => some <$> `(tritonDType| tl.bfloat16)
           | .f8e4 => some <$> `(tritonDType| tl.float8e4nv)
           | .f8e5 => some <$> `(tritonDType| tl.float8e5)
+          -- A declared fp64 region: an integer or narrower float is converted.
+          | .real => some <$> `(tritonDType| tl.float64)
           | .int32 => some <$> `(tritonDType| tl.int32)
           | .int8 => some <$> `(tritonDType| tl.int8)
           | .int =>
@@ -493,6 +497,9 @@ partial def expandStore (expandExpr : ExprExpander)
         match target? with
         | some target =>
             if same then pure v'
+            else if dst == .int && v'.dtype == .nat && valueUnsignedWidth? == some 64 then
+              pure { v' with term := ← `(Op.intToSigned 64 (Op.castNatToInt $v'.term)),
+                             dtype := .int, computeTerm := none }
             else if v'.dtype == .bool && !integral dst then
               -- Triton stores 1.0 or 0.0, both exact in every float format.
               let selected ← `(tritonExpr| tl.where($v:tritonExpr, 1.0, 0.0))

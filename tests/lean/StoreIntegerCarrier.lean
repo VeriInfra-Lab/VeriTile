@@ -132,4 +132,27 @@ example (s : BlockState) :
   simp only [evalOp, bind, pure, Option.bind_some]
   congr 1
 
+/-- Triton converts a stored value to the element type: an int32 or fp16
+value stored to fp64 storage is widened, and a uint64 value stored to int64
+storage is reinterpreted. -/
+def wide (I H U D L : RegionName) : ComputeKernel := triton {
+  tl.region I = tl.int32, H = tl.float16, U = tl.uint64, D = tl.float64, L = tl.int64
+  i = tl.load(I)
+  h = tl.load(H)
+  u = tl.load(U)
+  tl.store(D, i)
+  tl.store(D, h)
+  tl.store(L, u)
+}
+
+example (I H U D L : RegionName) :
+    (wide I H U D L).surfaceBody[3]? = some (.store .real []
+      (.region D (.constNat 0))
+      (.compute (.alg .fp64 (.intToReal (.ref .int [] "i")))) .none) := rfl
+
+example (I H U D L : RegionName) :
+    (wide I H U D L).surfaceBody[5]? = some (.store .int []
+      (.region (.cast L) (.constNat 0))
+      (.alg (.intToSigned 64 (.castNatToInt (.ref .nat [] "u")))) .none) := rfl
+
 end VeriTile.Tests.StoreIntegerCarrier

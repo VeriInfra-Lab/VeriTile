@@ -407,7 +407,10 @@ Supported stores:
   (a program id, a `tl.arange` value) is an int32 in Triton and is stored
   unchanged to 32-bit and 64-bit storage; its overflow beyond 2^31 is int32
   arithmetic overflow, which the model does not track. int64 storage keeps
-  the value: a value beyond 64 bits is overflow the model does not track. The carrier
+  the value: a value beyond 64 bits is overflow the model does not track. A
+  uint64 value stored to int64 storage is reinterpreted, so one of 2^63 or
+  more is negative. A value stored to fp64 storage is converted to fp64: an
+  integer, fp16, bf16 or fp8 value is widened, as Triton's conversion does. The carrier
   follows the region: a nonnegative index stored to signed storage is written
   as a signed cell, which a load of that region reads back. Further, an integer stored through a
   narrow floating pointer is rejected (write the conversion via fp32). A
