@@ -72,7 +72,7 @@ def fa1LoopBody (kReg vReg : RegionName)
       (Op.reduceMax (shape := [M, Bk]) ⟨1, by simp⟩ (keepDims := Bool.false)
         (Op.ref .real [M, Bk] "scores"))
   , Stmt.assign .real [M] "m_new"
-      (Op.max2 (Broadcast.consSame Broadcast.nil)
+      (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
         (Op.ref .real [M] "m_i")
         (Op.ref .real [M] "m_block"))
   , Stmt.assign .real [M] "alpha"
@@ -581,7 +581,7 @@ def fa1LoopBodyStrided (kReg vReg : RegionName)
       (Op.reduceMax (shape := [M, Bk]) ⟨1, by simp⟩ (keepDims := Bool.false)
         (Op.ref .real [M, Bk] "scores"))
   , Stmt.assign .real [M] "m_new"
-      (Op.max2 (Broadcast.consSame Broadcast.nil)
+      (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
         (Op.ref .real [M] "m_i")
         (Op.ref .real [M] "m_block"))
   , Stmt.assign .real [M] "alpha"
@@ -673,7 +673,7 @@ def fa1LoopBodyStridedCausal (kReg vReg : RegionName)
       (Op.reduceMax (shape := [M, Bk]) ⟨1, by simp⟩ (keepDims := Bool.false)
         (Op.ref .real [M, Bk] "scores"))
   , Stmt.assign .real [M] "m_new"
-      (Op.max2 (Broadcast.consSame Broadcast.nil)
+      (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
         (Op.ref .real [M] "m_i")
         (Op.ref .real [M] "m_block"))
   , Stmt.assign .real [M] "alpha"

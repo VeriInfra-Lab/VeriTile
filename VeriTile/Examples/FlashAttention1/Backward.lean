@@ -112,7 +112,7 @@ def fa1ForwardKernelWithLSE
 
     scores  := tl.dot(q, tl.trans(k)) * $(scale)
     m_block := tl.max(scores, axis = 1)
-    m_new   := tl.max(m_i, m_block)
+    m_new   := tl.maximum(m_i, m_block)
     alpha   := tl.exp(m_i - m_new)
     p       := tl.exp(scores - m_new[:, None])
     l_new   := alpha * l_i + tl.sum(p, axis = 1)

@@ -5,6 +5,7 @@ Split-out support for FlashAttention-1 v1 boundary proofs.
 -/
 
 import VeriTile.Examples.FlashAttention1.Boundary.Core
+import VeriTile.Triton.Float.MaximumPrimitive
 
 namespace VeriTile.Examples
 
@@ -829,9 +830,10 @@ theorem fa1_step_strided_boundaryD
     simp [evalOp, Tile.bop, NumericDType.add, NumericDType.mul]
   have h_mNew_eval :
       evalOp
-        (Op.max2 (Broadcast.consSame Broadcast.nil)
+        (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
           (Op.ref .real [M] "m_i")
           (Op.ref .real [M] "m_block")) s12 = some mNew := by
+    rw [evalOp_maximumFloat_real]
     simp [evalOp, s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1, s0,
       mNew, Qp, Kp, Tile.bop, hm]
   have h_alpha_eval :
@@ -2023,9 +2025,10 @@ theorem fa1_step_strided_causal_boundaryD
     simp [evalOp, Tile.bop, NumericDType.add, NumericDType.mul]
   have h_mNew_eval :
       evalOp
-        (Op.max2 (Broadcast.consSame Broadcast.nil)
+        (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
           (Op.ref .real [M] "m_i")
           (Op.ref .real [M] "m_block")) s14 = some mNew := by
+    rw [evalOp_maximumFloat_real]
     simp [evalOp, s14, s13, s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1, s0,
       mNew, Qp, Kp, qStart, Tile.bop, hm]
   have h_alpha_eval :

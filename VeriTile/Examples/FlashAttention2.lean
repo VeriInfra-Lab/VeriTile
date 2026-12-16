@@ -16,6 +16,7 @@ import VeriTile.Triton.Semantics.StreamingAccumulator
 import VeriTile.Triton.Math.Softmax
 import VeriTile.Triton.Launch.Grid
 import VeriTile.Meta.Specification
+import VeriTile.Triton.Float.MaximumPrimitive
 
 namespace VeriTile.Examples
 
@@ -1755,7 +1756,7 @@ def fa2ScalarMergedMaxKernel
   pid     := tl.program_id(0)
   m_left  := tl.load($(mLeftReg) + pid)
   m_right := tl.load($(mRightReg) + pid)
-  m       := tl.max(m_left, m_right)
+  m       := tl.maximum(m_left, m_right)
   tl.store($(mMergedReg) + pid, m)
 }
 
@@ -1775,6 +1776,8 @@ specification fa2ScalarMergedMaxKernel_correct_view
   subst s0
   simp [exec, fa2ScalarMergedMaxKernel, stepStmts, stepStmt, evalOp,
         hmLeft, hmRight, BlockState.writeMemTyped_real] at hExec ⊢
+  erw [evalOp_maximumFloat_real] at hExec
+  simp [evalOp, BlockState.writeMemTyped_real] at hExec
   subst s'
   intro _
   simp [ComputeCorrect.WriteMap.scalar, BlockState.writeMem_readMem]

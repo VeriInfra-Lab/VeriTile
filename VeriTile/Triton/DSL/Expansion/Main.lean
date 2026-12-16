@@ -1950,12 +1950,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | `(tritonExpr| $n:num) =>
           expandReduceMax expandExpr env a #[← `(tritonReduceKwarg| $n:num)]
       | _ =>
-          let a' ← expandExpr env a
-          let b' ← expandExpr env b
-          ensureDType .real a'.dtype "tl.max"
-          ensureDType .real b'.dtype "tl.max"
-          let (bc, outShape) ← broadcastTerm a'.shape b'.shape "tl.max"
-          pure ⟨← `(Op.max2 $bc $a'.term $b'.term), .real, outShape, none, none⟩
+          -- `tl.max(input, axis=None, ...)`: Triton 3.7.1 reads the second
+          -- positional argument as the reduction axis and rejects a tensor
+          -- or float there. The element-wise maximum is `tl.maximum`.
+          Macro.throwErrorAt b "tl.max: Triton 3.7.1 reads the second positional argument as the reduction axis, which must be an integer constant; the element-wise maximum of two tensors is tl.maximum(a, b)"
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr)) => do
       expandMinMax expandExpr env "tl.maximum" (← `(Op.gt)) a b
   | `(tritonExpr| tl.minimum($a:tritonExpr, float ($arg:term))) => do
