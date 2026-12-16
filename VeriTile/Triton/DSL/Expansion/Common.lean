@@ -629,15 +629,21 @@ def coerceFloatOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
 def coerceRealArithOperands (ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
   let a := a.forgetStorageWidth
   let b := b.forgetStorageWidth
+  -- Triton converts an integer to the floating operand's type: beside fp64
+  -- it is one conversion to fp64 (`sitofp`/`uitofp` to f64), not through fp32.
+  -- The converted operand takes the floating operand's precision.
+  let besideFP64 (other : EOut) (e : EOut) : EOut :=
+    if other.computeDType? == some .real && e.computeDType?.isNone && e.computeTerm.isNone then
+      { e with computeDType? := some .real } else e
   match a.dtype, b.dtype with
   | .real, .nat =>
-      pure (a, { b with term := ← `(Op.natToReal $b.term), dtype := .real })
+      pure (a, besideFP64 a { b with term := ← `(Op.natToReal $b.term), dtype := .real })
   | .nat, .real =>
-      pure ({ a with term := ← `(Op.natToReal $a.term), dtype := .real }, b)
+      pure (besideFP64 b { a with term := ← `(Op.natToReal $a.term), dtype := .real }, b)
   | .real, .int =>
-      pure (a, { b with term := ← `(Op.intToReal $b.term), dtype := .real })
+      pure (a, besideFP64 a { b with term := ← `(Op.intToReal $b.term), dtype := .real })
   | .int, .real =>
-      pure ({ a with term := ← `(Op.intToReal $a.term), dtype := .real }, b)
+      pure (besideFP64 b { a with term := ← `(Op.intToReal $a.term), dtype := .real }, b)
   | .real, .fp32 | .real, .fp16 | .real, .bf16 | .real, .f8e4 | .real, .f8e5 | .real, .floatVar _ =>
       let promoted ← coerceFloatOperand .real b
       pure (a, { promoted with computeDType? := a.computeDType? })

@@ -269,7 +269,10 @@ Supported channels:
 - An integer beside a Python float or an fp32 value in a comparison,
   `tl.maximum`, `tl.minimum` or `tl.where` is converted to fp32, and the
   extremum or selected value is fp32 (`i < 2.5`, `i < x`,
-  `tl.maximum(i, 2.5)`, `tl.where(c, i, 0.5)`).
+  `tl.maximum(i, 2.5)`, `tl.where(c, i, 0.5)`). Beside an fp64 value an
+  integer is converted to fp64 in one step (Triton emits `sitofp`/`uitofp`
+  to f64), not through fp32, in arithmetic, `/`, comparisons and
+  `tl.maximum`/`tl.minimum`.
 - A Bool tensor times a Python float (`mask * 0.1`) is an fp32 product: the
   float is an fp32 constant, as in Triton. A Bool tensor times an integer
   literal is a signed integer tensor (int32 in Triton).
