@@ -56,6 +56,15 @@ theorem evaluatesNat (value : Nat) :
     all_goals norm_num [h]
   · simp [BlockState.setReg_same]
 
+/-- error: tl.where: a floating condition is not supported (Triton treats NaN as true); compare it explicitly, e.g. x != 0 -/
+#guard_msgs in
+def floatingCondition (C X : RegionName) : ComputeKernel := triton {
+  tl.region C = tl.float32, X = tl.float32
+  c = tl.load(C)
+  x = tl.load(X)
+  y = tl.where(c, x, 0.0)
+}
+
 #guard_msgs (drop info) in
 #auditModuleAxioms
 end

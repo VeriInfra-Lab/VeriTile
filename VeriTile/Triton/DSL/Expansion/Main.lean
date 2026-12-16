@@ -796,6 +796,10 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
         let (bc, _) ← broadcastTerm c'.shape c'.shape "tl.where integer condition"
         pure ⟨← `(Op.ne ComparableDType.nat $bc $c'.term $zero),
           .bool, c'.shape, none, none⟩
+    -- Triton 3.7.1 casts a floating condition with `cmpf une x, 0`, so a
+    -- NaN condition is true; that case is not modeled.
+    | .real | .fp32 | .fp16 | .bf16 | .floatVar _ =>
+        Macro.throwError "tl.where: a floating condition is not supported (Triton treats NaN as true); compare it explicitly, e.g. x != 0"
     | _ => pure c'
   ensureDType .bool c'.dtype "tl.where condition"
   let expandNatToIntBranch (e : TSyntax `tritonExpr) (out : EOut) : MacroM EOut := do
