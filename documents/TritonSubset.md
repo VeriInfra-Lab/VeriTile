@@ -82,6 +82,23 @@ The recorded instructions are in
 `experiments/floating_point/triton_source_facts/report.txt`.
 
 
+## DSL-only spellings
+
+Triton 3.7.1 does not compile the following spellings (offline sm_90
+checks). They are DSL extensions, used mainly to write exact `.real`
+kernels and tests; a kernel that uses one is not a Triton source.
+
+| DSL spelling | Triton 3.7.1 | Nearest Triton spelling |
+|---|---|---|
+| `tl.toReal(x)` | no such function | `x.to(tl.float32)`, which rounds; `tl.toReal` is exact |
+| `tl.zeros([dims])`, `tl.full([dims], v)` without a dtype | `missing a required argument: 'dtype'` | `tl.zeros([dims], dtype=tl.float32)`; the dtype-less DSL form is the exact `.real` channel |
+| `-inf` | not a Python name | `-float("inf")` |
+| `dtype=` on `tl.load` / `tl.store` | `unexpected keyword argument 'dtype'`; the pointer's element type decides the access | declare the region's element type; the DSL uses `dtype=` to type a region that has none |
+
+The region and port declarations (`tl.region`, `tl.ports`), Lean
+antiquotations `$(...)`, and the `tl.for` / `tl.if` statement forms are DSL
+structure with no Triton counterpart.
+
 ## Unsigned integers
 
 The DSL keeps unsigned values on the natural numbers. Triton 3.7.1 converts
