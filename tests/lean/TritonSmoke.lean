@@ -704,7 +704,7 @@ def booleanSurfaceSmoke (N : Nat) : ComputeKernel := triton {
   offs := tl.arange(0, $(N))
   a    := offs < $(N)
   b    := (offs % $(2)) == $(0)
-  c    := tl.logical_or(a, tl.logical_not(b))
+  c    := a.logical_or(not b)
   d    := (a & b) | ~c
 }
 

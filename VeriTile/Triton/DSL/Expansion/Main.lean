@@ -5303,8 +5303,126 @@ partial def rewriteIdentAliases (aliases : List (String × String)) (stx : Synta
         Syntax.node info kind (args.map (rewriteIdentAliases aliases))
     | other => other
 
+/-! ### Tensor methods
+
+Triton 3.7.1 defines each tensor member with `_tensor_member_fn`, so
+`x.f(args)` is `tl.f(x, args)`. The `triton { }` elaborator renders a method
+call as that function call and reparses it before expansion; a nested method
+call is rendered inside its receiver or arguments. -/
+
+/-- Tensor members whose function form the DSL expands. `logical_and` and
+`logical_or` are members only (`tl.logical_and` does not exist in Triton
+3.7.1); they render as the DSL's internal function spelling. -/
+def tensorMethodNames : List String :=
+  ["abs", "advance", "argmax", "argmin", "associative_scan", "broadcast_to", "cast",
+   "cdiv", "ceil", "cos", "cumprod", "cumsum", "erf", "exp", "exp2", "expand_dims",
+   "flip", "floor", "gather", "histogram", "log", "log2", "logical_and", "logical_or",
+   "max", "min", "permute", "ravel", "reduce", "reduce_or", "reshape", "rsqrt",
+   "sigmoid", "sin", "softmax", "sort", "split", "sqrt", "sqrt_rn", "sum", "trans",
+   "view", "xor_sum"]
+
+/-- Members that are statements, not expressions. -/
+def tensorStatementMethodNames : List String :=
+  ["store", "atomic_add", "atomic_and", "atomic_cas", "atomic_max", "atomic_min",
+   "atomic_or", "atomic_xchg", "atomic_xor"]
+
+/-- Module prefixes whose dotted calls are functions, not tensor methods. -/
+def tensorMethodModulePrefixes : List String :=
+  ["tl", "triton", "libdevice", "triton_helpers", "math"]
+
+/-- A dotted call `x.f` whose last component is a tensor member, split into the
+receiver text and the member name. -/
+def dottedTensorMethod? (id : Syntax) : Option (String × String) :=
+  if !id.isIdent then none else
+  let parts := id.getId.eraseMacroScopes.components.map toString
+  match parts.reverse with
+  | name :: recvRev@(_ :: _) =>
+      let recv := recvRev.reverse
+      if tensorMethodModulePrefixes.contains recv.head! then none
+      -- `x.to(...)` keeps its dedicated forms, including helper calls that a
+      -- prepass resolves (`x.to(out.type.element_ty)`).
+      else if tensorMethodNames.contains name || tensorStatementMethodNames.contains name then
+        some (".".intercalate recv, name)
+      else none
+  | _ => none
+
+private def isTensorMethodNode (stx : Syntax) : Bool :=
+  match stx with
+  | .node _ kind args =>
+      kind == ``tritonTensorMethodCall ||
+      ((kind == ``tritonDottedTensorMethodCall || kind == ``tritonSourceHelperCall ||
+          kind == ``tritonSourceIsFP64Dotted) &&
+        (dottedTensorMethod? args[0]!).isSome)
+  | _ => Bool.false
+
+private def tensorMethodCallText (ref : Syntax) (name recv inner close : String) :
+    TermElabM String := do
+  if tensorStatementMethodNames.contains name then
+    throwErrorAt ref m!"tensor method .{name}(...): this member is a statement in Triton 3.7.1; write tl.{name}(x, ...) as a statement"
+  if name == "to" then
+    throwErrorAt ref m!"tensor method .to(...): this form of the conversion is not supported; see the .to forms in TritonSubset.md"
+  unless tensorMethodNames.contains name do
+    throwErrorAt ref m!"tensor method .{name}(...): Triton 3.7.1 tensors have no member {name}"
+  let inner := inner.trimAscii.toString
+  let sep := if inner.isEmpty then "" else ", "
+  return s!"tl.{name}({recv.trimAsciiEnd}{sep}{inner}{close}"
+
+/-- Source text of a subtree, with every tensor method rendered as the
+corresponding `tl.f(x, ...)` call. -/
+partial def renderTensorMethods (stx : Syntax) : TermElabM String := do
+  let concat (args : Array Syntax) : TermElabM String :=
+    args.foldlM (fun acc a => do return acc ++ (← renderTensorMethods a)) ""
+  match stx with
+  | .node _ kind args =>
+      if kind == choiceKind then
+        renderTensorMethods args[0]!
+      else if kind == ``tritonTensorMethodCall then
+        let recv ← renderTensorMethods args[0]!
+        let name := args[2]!.getId.eraseMacroScopes.toString
+        tensorMethodCallText stx name recv (← renderTensorMethods args[4]!)
+          (← renderTensorMethods args[5]!)
+      else if isTensorMethodNode stx then
+        let some (recv, name) := dottedTensorMethod? args[0]! | concat args
+        -- `ident ( args )`: the arguments sit between the parentheses.
+        let inner ← concat (args.extract 2 (args.size - 1))
+        tensorMethodCallText stx name recv inner (← renderTensorMethods args.back!)
+      else concat args
+  | other => return other.reprint.getD ""
+
+private partial def setTensorMethodInfo (ref : Syntax) : Syntax → Syntax
+  | .node _ kind args => .node (SourceInfo.fromRef ref) kind (args.map (setTensorMethodInfo ref))
+  | .atom _ val => .atom (SourceInfo.fromRef ref) val
+  | .ident _ raw val pre => .ident (SourceInfo.fromRef ref) raw val pre
+  | .missing => .missing
+
+/-- Triton 3.7.1 has no `tl.logical_and`, `tl.logical_or` or `tl.logical_not`. -/
+partial def rejectLogicalFunctions (stx : Syntax) : TermElabM Unit := do
+  if let .node _ _ args := stx then
+    if let some (Syntax.atom _ head) := args[0]? then
+      if head == "tl.logical_and(" || head == "tl.logical_or(" then
+        let op := (head.drop 3).dropRight 1
+        throwErrorAt stx m!"tl.{op}: Triton 3.7.1 has no function tl.{op}; write a.{op}(b), or {if op == "logical_and" then "a & b" else "a | b"} on Bool tensors"
+      if head == "tl.logical_not(" then
+        throwErrorAt stx m!"tl.logical_not: Triton 3.7.1 has no function tl.logical_not; write `not a`"
+    args.forM rejectLogicalFunctions
+
+/-- Rewrite every tensor method call in a statement to its function form. -/
+partial def desugarTensorMethods (stx : Syntax) : TermElabM Syntax := do
+  if isTensorMethodNode stx then
+    let text ← renderTensorMethods stx
+    match Parser.runParserCategory (← getEnv) `tritonExpr text with
+    | .ok parsed => return setTensorMethodInfo stx parsed
+    | .error err =>
+        throwErrorAt stx m!"tensor method: the function form `{text.trimAscii}` is not supported by the DSL ({err})"
+  match stx with
+  | .node info kind args => return .node info kind (← args.mapM desugarTensorMethods)
+  | other => return other
+
 elab_rules : term
   | `(triton { $stmts:tritonStmt* }) => do
+      for st in stmts do rejectLogicalFunctions st.raw
+      let stmts : Array (TSyntax `tritonStmt) ←
+        stmts.mapM fun st => do return ⟨← desugarTensorMethods st.raw⟩
       -- Pre-pass: scan the body for identifiers that appear in `.nat`-pinning
       -- positions (offsets of static-ptr-add chains). The `expandStmt` cases
       -- for `name = tl.load(p)` / `name := tl.load(p)` consult this list

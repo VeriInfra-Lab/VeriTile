@@ -52,6 +52,23 @@ syntax (name := tritonRandRoundsKw) "tl.rand(" tritonExpr ", " tritonExpr "," "n
 syntax (name := tritonRandProfiled) "tl.__rand_profiled(" term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 -- Only explicitly bound source helpers are admitted by the random prepass.
 syntax (name := tritonSourceHelperCall) (priority := low) ident "(" tritonExpr ")" : tritonExpr
+-- A Triton tensor method `x.f(args)` is `tl.f(x, args)` (Triton 3.7.1 binds
+-- each tensor member with `_tensor_member_fn`). These forms are only parsed
+-- here; the `triton { }` elaborator rewrites them to the function call before
+-- expansion. Specific method forms such as `.to(...)` take precedence.
+declare_syntax_cat tritonMethodArg
+syntax tritonExpr : tritonMethodArg
+syntax ident "=" tritonExpr : tritonMethodArg
+syntax ident "=" tritonDType : tritonMethodArg
+syntax ident "=" str : tritonMethodArg
+syntax "(" tritonExpr,* ")" : tritonMethodArg
+syntax "[" tritonExpr,* "]" : tritonMethodArg
+syntax tritonReduceKwarg : tritonMethodArg
+syntax tritonMemKwarg : tritonMethodArg
+syntax:max (name := tritonTensorMethodCall) (priority := 50)
+  tritonExpr:max noWs "." ident noWs "(" tritonMethodArg,* ")" : tritonExpr
+syntax:max (name := tritonDottedTensorMethodCall) (priority := 50)
+  ident noWs "(" tritonMethodArg,* ")" : tritonExpr
 syntax (name := tritonUniform32Profiled) "tl.__uniform32_profiled(" tritonExpr ")" : tritonExpr
 syntax (name := tritonUnsignedAddProfiled) "tl.__unsigned_add_profiled(" num ", " term ", " term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax (name := tritonUnsignedMulProfiled) "tl.__unsigned_mul_profiled(" num ", " term ", " term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
