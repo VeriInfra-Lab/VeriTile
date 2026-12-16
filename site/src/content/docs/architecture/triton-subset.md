@@ -37,9 +37,30 @@ under these premises, which a claim about a compiled kernel must state:
 - **fp32 `/` is `div.full.f32` on NVIDIA targets** under either setting. That
   instruction is not the correctly rounded quotient; `tl.div_rn` is. Likewise
   `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
-  instructions and `tl.sqrt_rn` is the rounded root. Theorems that use the
+  instructions and `tl.sqrt_rn` is the rounded root. `tl.log`, `tl.log2`, `tl.sin`,
+  `tl.cos` and `tl.erf` compile to inline polynomial code (`fma.rn.ftz.f32`
+  steps, and `ex2.approx.ftz.f32` inside `tl.erf`), which is not correctly
+  rounded either. The `.ftz` forms flush subnormal inputs and results to
+  zero. The model's unary functions for these operations are parameters; a
+  model of a compiled kernel has to describe these routines. Theorems that use the
   correctly rounded quotient describe `tl.div_rn`, or `/` on a backend with
   IEEE division.
+- **Conversions to fp8 saturate.** On sm_90 Triton 3.7.1 converts fp32,
+  fp16 and bf16 (through fp32) to `float8e4nv` and `float8e5` with
+  `cvt.rn.satfinite`: round to nearest even, and a finite value beyond the
+  range becomes the largest finite value of its sign (448 for e4m3, 57344
+  for e5m2) rather than an infinity. A model of these conversions has to
+  clamp the same way. int32 has no direct fp8 conversion; integer to fp16
+  or bf16 is one `cvt.rn` rounding, which the DSL reproduces by converting
+  through fp64, exact for every int32.
+- **`tl.sigmoid` is a composite in Triton.** Triton 3.7.1 defines it as
+  `1 / (1 + exp(-x))` (`language/standard.py`), which on fp32 compiles to
+  `0 - x`, a multiply by `log2(e)`, `ex2.approx.f32`, an add of `1` and
+  `div.full.f32`: five roundings. The DSL keeps `tl.sigmoid` as one
+  `Op.sigmoid` node, which the floating-point model evaluates with its
+  `.sigmoid` unary function. A model of a compiled kernel has to define that
+  function as this composite; a single correctly rounded sigmoid is not
+  what the GPU computes.
 
 - **The order of a `tl.sum` is fixed by the launch layout, not by the source.**
   For up to 32 lanes on one warp it is a butterfly tree with the widest
@@ -302,9 +323,15 @@ Supported channels:
 - Index/order ops: `tl.argmax`, `tl.argmin`, and `tl.sort` on `.real` tiles
   with static `axis=N`. Arg ties return the smallest axis index; sort is
   ascending along the selected axis.
-- Shape/view ops: `tl.reshape`, `tl.view`, `tl.ravel`, `tl.permute`,
+- Shape/view ops: `tl.reshape`, `tl.ravel`, `tl.permute`,
   `tl.flip`, `tl.join`, and projection-form `tl.split(x, 0|1)`. Views are
-  modeled as row-major reshape or typed index remaps. `tl.split` is exposed
+  modeled as row-major reshape or typed index remaps. `tl.reshape` takes the
+  shape as a list, a tuple, separate arguments or one number, with or without
+  `can_reorder=False`; `can_reorder=True` is rejected. As in Triton 3.7.1,
+  `tl.join` and `tl.interleave` broadcast their operands to a common shape
+  first; the operands must have one dtype. `tl.view` is rejected:
+  Triton 3.7.1 lowers it to `reshape(..., can_reorder=True)`, which does not
+  preserve the element order. `tl.split` is exposed
   as two projections because the Lean DSL does not yet have tuple
   destructuring syntax for `a, b = tl.split(x)`.
 - Broadcasting is ND and follows the current `Broadcast` witness:
@@ -631,8 +658,13 @@ Supported stores:
   inside the argument is rounded. Both used to be exact. `tl.cumsum` and
   `tl.cumprod` accumulate in fp32; the order in which Triton combines the
   elements is a compilation result and is not fixed here. On bf16 or fp16,
-  `tl.sort` keeps the type, and `tl.cumsum` and `tl.cumprod` widen to fp32
-  first, as Triton 3.7.1 does.
+  `tl.sort` keeps the type. On bf16, `tl.cumsum` and `tl.cumprod` widen to
+  fp32 first, as Triton 3.7.1 does. Triton 3.7.1 keeps an fp16 operand of
+  `tl.cumsum` or `tl.cumprod`, and any bf16 or fp16 operand of
+  `tl.associative_scan`, and accumulates in that narrow type; such a scan is
+  rejected, and `.to(tl.float32)` written on the operand gives the fp32 scan.
+  A scan of an 8-bit floating operand does not compile in Triton 3.7.1 and
+  is rejected.
 - **An extremum of a signed integer and an integer literal is an integer.**
   `tl.minimum(i, 3)`, `tl.maximum(0, i)` and the builtin `min(i, 3)` on a
   signed integer tensor give a signed integer, as Triton 3.7.1's
@@ -986,7 +1018,7 @@ current semantic contract.
 | Index/order ops | Limited | `tl.argmax`, `tl.argmin`, `tl.sort` over `.real` or floating-tagged tiles with static `axis=N`; arg ties return the smallest axis index, sort is ascending |
 | Broadcast | Supported | ND same-dim, scalar-to-tile, and dimension-`1` expansion |
 | Shape construction | Limited | `tl.arange`, `tl.full`, `tl.zeros`, rank-1 `[:, None]` / `[None, :]`, literal-axis `tl.expand_dims` |
-| Shape/view ops | Limited | `tl.reshape`, `tl.view`, `tl.ravel`, `tl.permute`, `tl.flip`, `tl.join`, projection-form `tl.split(x, 0|1)` |
+| Shape/view ops | Limited | `tl.reshape`, `tl.ravel`, `tl.permute`, `tl.flip`, `tl.join`, projection-form `tl.split(x, 0|1)` |
 | Transpose | Supported | `tl.trans(e)` swaps trailing two axes; arbitrary static permutations use `tl.permute(e, [axes])` |
 | Matrix multiply | Supported | `tl.dot(a, b)` and accumulator form `tl.dot(a, b, acc)` over mathematical `ℝ` |
 | Bitcast | Limited | 32-bit compute payloads `tl.uint32` / `tl.int32` / `tl.float32`; constant uint32 patterns project to algorithm values, runtime bitcast is expressible but compute-only |

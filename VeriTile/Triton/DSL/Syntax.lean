@@ -279,7 +279,21 @@ syntax "tl.expand_dims(" tritonExpr ", " num ")" : tritonExpr
 
 syntax "tl.trans(" tritonExpr ")" : tritonExpr
 syntax "tl.permute(" tritonExpr ", " "[" num,* "]" ")" : tritonExpr
+-- Triton 3.7.1 also takes the permutation as separate arguments or as a
+-- tuple, and `tl.trans` with explicit dims is `tl.permute`.
+syntax "tl.permute(" tritonExpr ", " num ", " num,+ ")" : tritonExpr
+syntax "tl.permute(" tritonExpr ", " "(" num ", " num,+ ")" ")" : tritonExpr
+syntax "tl.trans(" tritonExpr ", " num ", " num,+ ")" : tritonExpr
+syntax "tl.trans(" tritonExpr ", " "(" num ", " num,+ ")" ")" : tritonExpr
 syntax "tl.reshape(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
+-- Triton 3.7.1 also takes the shape as a tuple, as separate arguments or as
+-- one number, and accepts `can_reorder=False`; each is the list form.
+syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,* ")" ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr "," ")" ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " num ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " tritonExpr ", " tritonExpr,+ ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " "[" tritonExpr,* "]" ", " &"can_reorder" "=" ident ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,* ")" ", " &"can_reorder" "=" ident ")" : tritonExpr
 syntax "tl.view(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 syntax "tl.ravel(" tritonExpr ")" : tritonExpr
 syntax "tl.flip(" tritonExpr ", " num ")" : tritonExpr

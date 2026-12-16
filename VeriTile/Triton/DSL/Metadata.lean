@@ -292,8 +292,27 @@ private partial def exprRegions (assigned : RegionBindings) :
       exprRegions assigned p
   | `(tritonExpr| tl.permute($e:tritonExpr, [$_:num,*])) =>
       exprRegions assigned e
+  | `(tritonExpr| tl.permute($e:tritonExpr, $_:num, $_:num,*)) =>
+      exprRegions assigned e
+  | `(tritonExpr| tl.permute($e:tritonExpr, ($_:num, $_:num,*))) =>
+      exprRegions assigned e
+  | `(tritonExpr| tl.trans($e:tritonExpr, $_:num, $_:num,*)) =>
+      exprRegions assigned e
+  | `(tritonExpr| tl.trans($e:tritonExpr, ($_:num, $_:num,*))) =>
+      exprRegions assigned e
   | `(tritonExpr| tl.reshape($e:tritonExpr, [$dims:tritonExpr,*])) =>
       dims.getElems.foldl (fun acc d => acc ++ exprRegions assigned d) (exprRegions assigned e)
+  | `(tritonExpr| tl.reshape($e:tritonExpr, ($dims:tritonExpr,*)))
+  | `(tritonExpr| tl.reshape($e:tritonExpr, [$dims:tritonExpr,*], can_reorder=$_:ident))
+  | `(tritonExpr| tl.reshape($e:tritonExpr, ($dims:tritonExpr,*), can_reorder=$_:ident)) =>
+      dims.getElems.foldl (fun acc d => acc ++ exprRegions assigned d) (exprRegions assigned e)
+  | `(tritonExpr| tl.reshape($e:tritonExpr, ($d:tritonExpr,))) =>
+      exprRegions assigned e ++ exprRegions assigned d
+  | `(tritonExpr| tl.reshape($e:tritonExpr, $_:num)) =>
+      exprRegions assigned e
+  | `(tritonExpr| tl.reshape($e:tritonExpr, $d:tritonExpr, $rest:tritonExpr,*)) =>
+      rest.getElems.foldl (fun acc d => acc ++ exprRegions assigned d)
+        (exprRegions assigned e ++ exprRegions assigned d)
   | `(tritonExpr| tl.view($e:tritonExpr, [$dims:tritonExpr,*])) =>
       dims.getElems.foldl (fun acc d => acc ++ exprRegions assigned d) (exprRegions assigned e)
   | `(tritonExpr| tl.ravel($e:tritonExpr)) =>
