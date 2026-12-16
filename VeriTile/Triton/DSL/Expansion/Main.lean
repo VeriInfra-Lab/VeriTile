@@ -4774,6 +4774,17 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
         ← `(ComputeStmt.ifThen (Op.constBool Bool.false) []), env,
         Bool.false)
+  | `(tritonStmt| tl.device_assert($cond:tritonExpr $[, $_msg:str]? $[, mask = $mask?]?)) => do
+      -- With the default `debug=False`, Triton 3.7.1 emits no `tt.assert`
+      -- and no trap for `tl.device_assert` (offline sm_90 compile); only
+      -- `debug=True` keeps the check. The model assumes the default, so the
+      -- statement has no effect. Its operands are still expanded, so a
+      -- malformed condition or mask is rejected.
+      discard <| expandExpr env cond
+      if let some mask := mask? then discard <| expandExpr env mask
+      pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
+        ← `(ComputeStmt.alg (Stmt.ifThen (Op.constBool Bool.false) [])), env,
+        Bool.false)
   | `(tritonStmt| tl.static_assert($cond:tritonExpr $[, $_msg:str]?)) => do
       discard <| expandExpr env cond
       pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
