@@ -3239,7 +3239,10 @@ private partial def annotateIntegerLoads (regions : Inference.RegionDTypes)
       | some _ => `(tritonDType| tl.uint64)
       | none => match Inference.pointerElementDType? regions pointers p with
         | some .nat => `(tritonDType| tl.natural_view)
-        | some .int => `(tritonDType| tl.int64)
+        | some .int =>
+            if (unsignedPointerWidth? [] (Inference.regionInt16Width? regions) p).isSome then
+              `(tritonDType| tl.int16)
+            else `(tritonDType| tl.int64)
         | some .int8 => `(tritonDType| tl.int8)
         | _ => return none
     let kwName : Ident := mkIdent `dtype
@@ -3525,6 +3528,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     if let some width := unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes) p then
       return (out.1, out.2.1, markUnsigned width out.2.2.1, out.2.2.2)
+    if (unsignedPointerWidth? [] (Inference.regionInt16Width? regionDTypes) p).isSome then
+      return (out.1, out.2.1, markInt16 out.2.2.1, out.2.2.2)
     match ← expandStaticPtrExpr env p with
     | some sp =>
         match regionTermName sp.region with

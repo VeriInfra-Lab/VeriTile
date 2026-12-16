@@ -610,8 +610,10 @@ Supported stores:
   not wrap in the model; an int8 value beside uint8 or uint16 is converted to
   that unsigned type, as C's usual arithmetic conversions give (an int8 -1
   plus a uint8 0 is 255, and `a < u` compares unsigned values). This is
-  recognised for an int8 variable, conversion or inline load; an int16 value
-  beside uint16 is kept signed, though Triton makes it unsigned; a uint64 value converted to int64 is reinterpreted, so one of
+  recognised for an int8 variable, conversion or inline load. An int16 value
+  (loaded from int16 storage, an int16 conversion or such a load written
+  inline) beside uint16 or uint32 is converted to that unsigned type too,
+  and beside uint8 it keeps its type; a uint64 value converted to int64 is reinterpreted, so one of
   2^63 or more is negative; `tl.sum` of uint8 or uint16 is uint32 and their
   `tl.max`, `tl.min` and `tl.maximum` with a Python integer are int32. A
   signed tensor beside a uint64 value is rejected, as beside uint32.

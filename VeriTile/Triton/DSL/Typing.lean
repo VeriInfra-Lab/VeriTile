@@ -459,6 +459,26 @@ def markUnsigned (width : Nat) (env : Env) : Env :=
       else env
   | [] => env
 
+/-- The key of the fact entry marking a signed binding as an int16 value. The
+signed carrier erases integer widths; Triton 3.7.1 converts an int16 beside a
+uint16 or uint32 value to that unsigned type, so this width is recorded. -/
+def int16ValueKey (name : String) : String := "tl.int16 value: " ++ name
+
+def markInt16 (env : Env) : Env :=
+  match env with
+  | entry :: rest =>
+      if entry.2.1 == .int then (int16ValueKey entry.1, .int, .dims [], none) :: entry :: rest
+      else env
+  | [] => env
+
+/-- Whether the newest binding of `name` is recorded as an int16 value. -/
+def envInt16 : Env → String → Bool
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then Bool.false
+      else if entry.1 == name then fact.1 == int16ValueKey name
+      else envInt16 (entry :: rest) name
+  | _, _ => Bool.false
+
 def lookupComputeDType? (env : Env) (name : String) : Option DInfo :=
   match env.find? (fun entry => entry.1 == name) with
   | some (_, _, _, computeDType?) => computeDType?

@@ -715,17 +715,33 @@ partial def int8Syntax (env : Env) : TSyntax `tritonExpr → Bool
         | _ => Bool.false
   | _ => Bool.false
 
+/-- An operand recorded as an int16 value: a name loaded from int16 storage or
+assigned an int16 conversion, the conversion itself, or a load of int16
+storage written inline. -/
+partial def int16Syntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) => envInt16 env i.getId.toString
+  | `(tritonExpr| ($e:tritonExpr)) => int16Syntax env e
+  | `(tritonExpr| tl.cast($_:tritonExpr, tl.int16)) => Bool.true
+  | `(tritonExpr| ($_:tritonExpr).to(tl.int16)) => Bool.true
+  | `(tritonExpr| tl.load($_:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+  | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      kwargs.any fun kw => match kw with
+        | `(tritonMemKwarg| $name:ident = tl.int16) => name.getId.eraseMacroScopes.toString == "dtype"
+        | _ => Bool.false
+  | _ => Bool.false
+
 /-- Triton 3.7.1 integer promotion, for the unsigned widths of two operands.
 Two unsigned operands give the wider type. A Python integer, or an int8
 (`aPython` / `bPython`), takes the type of the unsigned tensor beside it. Any
 other integer operand here is int32: beside uint32 or uint64 the result is
 that unsigned type, beside uint8 or uint16 it is int32, which is not
 unsigned. -/
-def joinUnsignedWidth (a b : Option Nat) (aPython bPython : Bool) : Option Nat :=
+def joinUnsignedWidth (a b : Option Nat) (aPython bPython : Bool)
+    (aInt16 bInt16 : Bool := Bool.false) : Option Nat :=
   match a, b with
   | some x, some y => some (max x y)
-  | some x, none => if bPython || x ≥ 32 then some x else none
-  | none, some y => if aPython || y ≥ 32 then some y else none
+  | some x, none => if bPython || x ≥ 32 || (bInt16 && x ≥ 16) then some x else none
+  | none, some y => if aPython || y ≥ 32 || (aInt16 && y ≥ 16) then some y else none
   | none, none => none
 
 /-- The unsigned width of an expression's Triton type: 8, 16, 32 or 64, or
@@ -753,12 +769,13 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
       joinUnsignedWidth (unsignedWidthIn env regionWidth a) (unsignedWidthIn env regionWidth b)
         (pythonIntegerSyntax env a || int8Syntax env a) (pythonIntegerSyntax env b || int8Syntax env b)
+        (int16Syntax env a) (int16Syntax env b)
   -- Triton 3.7.1 makes a Python integer int32 here: `tl.maximum(b, 1)` of a
   -- uint8 value is int32.
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
       joinUnsignedWidth (unsignedWidthIn env regionWidth a) (unsignedWidthIn env regionWidth b)
-        (int8Syntax env a) (int8Syntax env b)
+        (int8Syntax env a) (int8Syntax env b) (int16Syntax env a) (int16Syntax env b)
   -- Triton 3.7.1: reductions widen uint8 and uint16 to 32 bits first. The
   -- sum is then uint32; the maximum and minimum are int32. uint32 and uint64
   -- keep their type.
@@ -823,6 +840,12 @@ def followUnsigned (env newEnv : Env) (regionWidth : String → Option Nat)
         match value, envUnsignedWidth? newEnv name with
         | some width, none => markUnsigned width newEnv
         | _, _ => newEnv
+      else if entry.2.1 == .int && !envInt16 newEnv name &&
+          (match stmt with
+           | `(tritonStmt| $_:ident = $e:tritonExpr) | `(tritonStmt| $_:ident := $e:tritonExpr) =>
+               int16Syntax env e
+           | _ => Bool.false) then
+        markInt16 newEnv
       else if entry.2.1 == .ptr then
         match pointer, envUnsignedPointerWidth? newEnv name with
         | some width, none => markUnsignedPointer width newEnv
@@ -1170,17 +1193,19 @@ int32 becomes uint32, but an int64 keeps its type and the uint32 is widened,
 so the signed operand's width must be recorded; arithmetic on the integer
 carrier does not record one. Beside uint8 or uint16 an int8 becomes that
 unsigned type (int8 + uint8 is uint8, so -1 + 0 is 255), and an int32 keeps
-its type. An integer of unrecorded width beside uint8 or uint16 is kept
-signed: right for int32 and int64, while an int16 beside uint16 would become
-uint16 in Triton, and so would an int8 load written inline. -/
-def unsignedTargetOfSigned (ctx : String) (width : Nat) (signedDType : DInfo) :
+its type. A recorded int16 (`int16`) becomes uint16 beside uint16 and uint32
+beside uint32. An integer of unrecorded width beside uint8 or uint16 is kept
+signed: right for int32 and int64. -/
+def unsignedTargetOfSigned (ctx : String) (width : Nat) (signedDType : DInfo)
+    (int16 : Bool := Bool.false) :
     MacroM (Option (TSyntax `tritonDType)) := do
   if width == 64 then some <$> `(tritonDType| tl.uint64)
   else if width == 32 then
-    if signedDType == .int32 || signedDType == .int8 then some <$> `(tritonDType| tl.uint32)
+    if signedDType == .int32 || signedDType == .int8 || int16 then some <$> `(tritonDType| tl.uint32)
     else Macro.throwError (ctx ++ ": a signed integer beside a uint32 value is converted to uint32 in Triton when it is at most 32 bits wide, and the uint32 is widened when it is int64; the signed width is not recorded here. Convert one of them explicitly")
   else if signedDType == .int8 then
     if width == 16 then some <$> `(tritonDType| tl.uint16) else some <$> `(tritonDType| tl.uint8)
+  else if int16 && width == 16 then some <$> `(tritonDType| tl.uint16)
   else pure none
 
 /-- Triton converts a signed integer beside an unsigned value of at least
@@ -1194,8 +1219,10 @@ def convertSignedBesideUnsigned (env : Env) (ctx : String)
     signedBesideUnsigned? env a b a' b' (minWidth := minWidth) | return none
   -- Below 32 bits the conversion applies only to an operand the unsigned
   -- width record also sees as int8, so that the result wraps at that width.
-  if width < 32 && !int8Syntax env (if signedFirst then a else b) then return none
-  let some target ← unsignedTargetOfSigned ctx width signedDType | return none
+  let operand := if signedFirst then a else b
+  let int16 := int16Syntax env operand
+  if width < 32 && !int8Syntax env operand && !(int16 && width == 16) then return none
+  let some target ← unsignedTargetOfSigned ctx width signedDType (int16 := int16) | return none
   if signedFirst then return some (← `(tritonExpr| ($a).to($target:tritonDType)), b)
   else return some (a, ← `(tritonExpr| ($b).to($target:tritonDType)))
 

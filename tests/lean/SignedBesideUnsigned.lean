@@ -117,4 +117,36 @@ example (A U : RegionName) : ∃ a,
       (.alg (.mod .nat .nil (.add .nat .nil (.intToUnsigned 8 a) (.ref .nat [] "u"))
         (.constNat 256)))) := ⟨_, rfl⟩
 
+/-- An int16 value beside uint16 is converted to uint16, as Triton makes the
+sum uint16: a loaded int16, an inline load of int16 storage and an int16
+conversion. -/
+def shortMixed (A U : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int16, U = tl.uint16
+  a = tl.load(A)
+  u = tl.load(U)
+  s = a + u
+  t = tl.load(A) + u
+}
+
+example (A U : RegionName) :
+    (shortMixed A U).surfaceBody[2]? = some (.assign .nat [] "s"
+      (.alg (.mod .nat .nil (.add .nat .nil (.intToUnsigned 16 (.ref .int [] "a")) (.ref .nat [] "u"))
+        (.constNat 65536)))) := rfl
+
+example (A U : RegionName) : ∃ a,
+    (shortMixed A U).surfaceBody[3]? = some (.assign .nat [] "t"
+      (.alg (.mod .nat .nil (.add .nat .nil (.intToUnsigned 16 a) (.ref .nat [] "u"))
+        (.constNat 65536)))) := ⟨_, rfl⟩
+
+/-- Beside uint8 an int16 keeps its type, as in Triton. -/
+def shortBesideByte (A U : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int16, U = tl.uint8
+  a = tl.load(A)
+  u = tl.load(U)
+  s = a + u
+}
+
+example (A U : RegionName) : ∃ e,
+    (shortBesideByte A U).surfaceBody[2]? = some (.assign .int [] "s" e) := ⟨_, rfl⟩
+
 end VeriTile.Tests.SignedBesideUnsigned
