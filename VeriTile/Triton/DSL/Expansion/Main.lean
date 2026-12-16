@@ -3328,7 +3328,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   -- Triton rejects every other element type.
   let atomicOperand (op : String) (p v : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
     let width? := unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes) p
-    if width? == some 8 || width? == some 16 then
+    if width? == some 8 || width? == some 16 ||
+        (unsignedPointerWidth? [] (Inference.regionInt16Width? regionDTypes) p).isSome then
       Macro.throwError (op ++ ": an 8-bit or 16-bit integer element type: Triton rejects this")
     let some elem ← pointerDTypeHint p | return v
     if elem == .int8 || elem == .bool then
@@ -4573,8 +4574,10 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       discard <| atomicOperand "tl.atomic_min" p v
       unsupportedAtomic2 "tl.atomic_min" p v
   | `(tritonStmt| tl.atomic_and($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+      discard <| atomicOperand "tl.atomic_and" p v
       unsupportedAtomic2 "tl.atomic_and" p v
   | `(tritonStmt| tl.atomic_or($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
+      discard <| atomicOperand "tl.atomic_or" p v
       unsupportedAtomic2 "tl.atomic_or" p v
   | `(tritonStmt| tl.atomic_xor($p:tritonExpr, $v:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) =>
       discard <| atomicOperand "tl.atomic_xor" p v

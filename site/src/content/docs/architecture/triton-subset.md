@@ -565,9 +565,12 @@ Supported stores:
   the type of the atomic from the operand, which added an integer into
   float memory and a real number into integer memory. The same holds for
   `tl.atomic_xchg` and both operands of `tl.atomic_cas`. Element types
-  Triton rejects are rejected: 8-bit and 16-bit integers and Bool for every
-  atomic, and bf16, fp16 and the 8-bit floats for every atomic but
-  `tl.atomic_add`.
+  Triton rejects are rejected: 8-bit and 16-bit integers (int16 included)
+  and Bool for every atomic, and bf16, fp16 and the 8-bit floats for every
+  atomic but `tl.atomic_add`. `tl.atomic_and` and `tl.atomic_or` are checked
+  the same way, though like `tl.atomic_max`, `tl.atomic_min` and
+  `tl.atomic_xor` they have no execution semantics yet. `tl.atomic_xchg` on
+  fp32 or fp64 storage is rejected, though Triton accepts it.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
   An integer tensor is a variable or a value with a shape; a literal or a
   named constant is a Python number and keeps the literal rules, so
