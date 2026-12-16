@@ -3,7 +3,8 @@ import VeriTile.Triton.DSL
 /-! fp32 `%`. Triton 3.7.1 lowers it to `div.rn.f32`, `cvt.rzi.f32.f32`,
 `neg.f32`, `fma.rn.f32` ("fp32 `%`" in
 `experiments/floating_point/triton_source_facts/report.txt`): the rounded
-quotient is truncated toward zero and one fused operation follows. -/
+quotient is truncated toward zero and one fused operation follows. The
+quotient is `tl.div_rn`'s, not the `div.full.f32` of `/`. -/
 namespace VeriTile.Tests.FloatRemainder
 open VeriTile.Triton
 
@@ -18,7 +19,7 @@ example (X Y : RegionName) :
     (remainder X Y).surfaceBody[2]? = some (.assign .real [] "r"
       (.fma .fp32 .nil .nil
         (.compute (.alg .fp32 (.negFloat .real (.intToReal
-          (.floatToInt (some .fp32) .real 64 (.div .real .nil (.ref .real [] "x") (.ref .real [] "y")))))))
+          (.floatToInt (some .fp32) .real 64 (.divRN .nil (.ref .real [] "x") (.ref .real [] "y")))))))
         (.compute (.alg .fp32 (.ref .real [] "y")))
         (.compute (.alg .fp32 (.ref .real [] "x"))))) := rfl
 
@@ -34,7 +35,7 @@ example (X Y : RegionName) :
     (narrowRemainder X Y).surfaceBody[2]? = some (.assign .real [] "r"
       (.fma .fp32 .nil .nil
         (.compute (.alg .fp32 (.negFloat .real (.intToReal
-          (.floatToInt (some .fp32) .real 64 (.div .real .nil
+          (.floatToInt (some .fp32) .real 64 (.divRN .nil
             (.castFloat .bf16 .real (.ref .bf16 [] "x"))
             (.castFloat .fp16 .real (.ref .fp16 [] "y"))))))))
         (.compute (.alg .fp32 (.castFloat .fp16 .real (.ref .fp16 [] "y"))))
@@ -63,7 +64,7 @@ example (I Y : RegionName) :
     (integerBesideFloat I Y).surfaceBody[2]? = some (.assign .real [] "r"
       (.fma .fp32 .nil .nil
         (.compute (.alg .fp32 (.negFloat .real (.intToReal
-          (.floatToInt (some .fp32) .real 64 (.div .real .nil
+          (.floatToInt (some .fp32) .real 64 (.divRN .nil
             (.intToReal (.ref .int [] "i")) (.ref .real [] "y")))))))
         (.compute (.alg .fp32 (.ref .real [] "y")))
         (.compute (.alg .fp32 (.intToReal (.ref .int [] "i")))))) := rfl
