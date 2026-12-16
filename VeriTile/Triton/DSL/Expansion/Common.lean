@@ -707,6 +707,12 @@ partial def int8Syntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| ($e:tritonExpr)) => int8Syntax env e
   | `(tritonExpr| tl.cast($_:tritonExpr, tl.int8)) => Bool.true
   | `(tritonExpr| ($_:tritonExpr).to(tl.int8)) => Bool.true
+  -- An inline load of int8 storage carries `dtype=tl.int8` by this point.
+  | `(tritonExpr| tl.load($_:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+  | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      kwargs.any fun kw => match kw with
+        | `(tritonMemKwarg| $name:ident = tl.int8) => name.getId.eraseMacroScopes.toString == "dtype"
+        | _ => Bool.false
   | _ => Bool.false
 
 /-- Triton 3.7.1 integer promotion, for the unsigned widths of two operands.

@@ -104,4 +104,17 @@ example (U : RegionName) :
     (reinterpret64 U).surfaceBody[1]? = some (.assign .int [] "s"
       (.alg (.intToSigned 64 (.castNatToInt (.ref .nat [] "u"))))) := rfl
 
+/-- An inline load of int8 storage beside uint8 is converted too, as Triton
+makes the sum uint8. -/
+def inlineByte (A U : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int8, U = tl.uint8
+  u = tl.load(U)
+  s = tl.load(A) + u
+}
+
+example (A U : RegionName) : ∃ a,
+    (inlineByte A U).surfaceBody[1]? = some (.assign .nat [] "s"
+      (.alg (.mod .nat .nil (.add .nat .nil (.intToUnsigned 8 a) (.ref .nat [] "u"))
+        (.constNat 256)))) := ⟨_, rfl⟩
+
 end VeriTile.Tests.SignedBesideUnsigned
