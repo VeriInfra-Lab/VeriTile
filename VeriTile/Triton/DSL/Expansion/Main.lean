@@ -778,7 +778,7 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     return ← expandWhereFromCond env c' a2 b2
   -- Triton's result is unsigned when one branch is uint32 or uint64: a
   -- signed branch is converted.
-  if let some (a2, b2) ← convertSignedBesideUnsigned env "tl.where" a b a' b' then
+  if let some (a2, b2) ← convertSignedBesideUnsigned env "tl.where" a b a' b' (minWidth := 8) then
     return ← expandWhereFromCond env c' a2 b2
   -- An integer branch beside a Python float or an fp32 branch is converted
   -- to fp32, and the result is fp32.

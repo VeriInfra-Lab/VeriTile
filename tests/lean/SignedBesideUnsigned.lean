@@ -53,4 +53,43 @@ example (U O : RegionName) :
       (.alg (.castFloat .real .bf16 (.withPrecision .real .fp64 (.natToReal (.ref .nat [] "u")))))
       .none) := rfl
 
+/-! An int8 value beside a uint8 or uint16 value is converted to that
+unsigned type, as C's usual arithmetic conversions give and Triton 3.7.1
+compiles: the sum wraps at the unsigned width, so an int8 -1 plus a uint8 0
+is 255. An int32 beside uint8 keeps its type. -/
+
+def narrowMixed (A B U V : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int8, B = tl.int32, U = tl.uint8, V = tl.uint16
+  a = tl.load(A)
+  b = tl.load(B)
+  u = tl.load(U)
+  v = tl.load(V)
+  s = a + u
+  t = v + a
+  w = b + u
+  c = a < u
+}
+
+example (A B U V : RegionName) :
+    (narrowMixed A B U V).surfaceBody[4]? = some (.assign .nat [] "s"
+      (.alg (.mod .nat .nil (.add .nat .nil (.intToUnsigned 8 (.ref .int [] "a")) (.ref .nat [] "u"))
+        (.constNat 256)))) := rfl
+
+example (A B U V : RegionName) :
+    (narrowMixed A B U V).surfaceBody[5]? = some (.assign .nat [] "t"
+      (.alg (.mod .nat .nil (.add .nat .nil (.ref .nat [] "v") (.intToUnsigned 16 (.ref .int [] "a")))
+        (.constNat 65536)))) := rfl
+
+example (A B U V : RegionName) :
+    (narrowMixed A B U V).surfaceBody[6]? = some (.assign .int [] "w"
+      (.alg (.add .int .nil (.ref .int [] "b") (.castNatToInt (.ref .nat [] "u"))))) := rfl
+
+/-- The comparison is unsigned too: an int8 -1 is not below a uint8 0. -/
+example (A B U V : RegionName) :
+    (narrowMixed A B U V).surfaceBody[7]? = some (.assign .bool [] "c"
+      (.alg (.lt .nat .nil (.intToUnsigned 8 (.ref .int [] "a")) (.ref .nat [] "u")))) := rfl
+
+/-- The converted int8 -1 is 255. -/
+example : (BitVec.ofInt 8 (-1)).toNat = 255 := by decide
+
 end VeriTile.Tests.SignedBesideUnsigned
