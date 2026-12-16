@@ -111,7 +111,8 @@ partial def expandLoad (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
     (defaultDType : Option DInfo := none)
-    (positionalMask : Option (TSyntax `tritonExpr) := none) :
+    (positionalMask : Option (TSyntax `tritonExpr) := none)
+    (fp64Storage : Bool := Bool.false) :
     MacroM EOut := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskSeen := positionalMask.isSome
@@ -232,6 +233,27 @@ partial def expandLoad (expandExpr : ExprExpander)
             match ← expandLoadOtherAs? outDType other with
             | some out => pure out
             | none => expandExpr env other
+          -- A Python float `other` is an fp32 constant in Triton 3.7.1 when it
+          -- lies in the normal fp32 range, and only then is it converted to
+          -- the element type: `other=0.1` for fp64 storage is the fp32 value
+          -- of 0.1 widened. (Narrow storage already takes the fp32 value
+          -- where rounding through fp32 differs.)
+          let other' ← do
+            let floatStorage := outDType == .real && (dtype? == some .real || fp64Storage)
+            if !floatStorage || other'.dtype != .real then
+              pure other'
+            else match other'.term with
+              | `(Op.const $v) =>
+                  match literalRational? v with
+                  | some (_, n, d) =>
+                      match pythonFloatAsFP32? n d with
+                      | some v32 =>
+                          if sameRational v32 (n, d) then pure other'
+                          else pure { other' with term := ← `(Op.castFloat FloatDType.fp32 FloatDType.real
+                            (Op.constFloat FloatDType.fp32 $v)) }
+                      | none => pure other'
+                  | none => pure other'
+              | _ => pure other'
           -- Triton converts `other` to the pointer element dtype, including
           -- signed integer narrowing before a masked value enters the program.
           -- fp32 uses the existing real-carrier compute-load representation.

@@ -612,7 +612,10 @@ Supported stores:
   converted to fp32 for the store, as in Triton 3.7.1. The same holds for
   `other=tl.load(...)`. Beside fp32 storage, an `other` of a narrow float or
   integer type is converted to fp32. Beside unsigned storage, an integer
-  literal `other` keeps its low bits.
+  literal `other` keeps its low bits. A Python float `other` in the normal
+  fp32 range is an fp32 constant first: beside fp64 storage `other=0.1` is
+  the fp32 value of 0.1 widened, when the load is assigned directly to a
+  name.
 - **`tl.arange` with literal bounds must have a power-of-two length.**
   Triton 3.7.1 rejects other lengths and an end not above the start; so does
   the DSL when both bounds are literals. A symbolic length is not checked.

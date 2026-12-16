@@ -112,6 +112,28 @@ example (x : RegionName) (N B : Nat) :
       (maskedDirect x N B).surfaceBody.getLast?.map hasFP64Profile = some Bool.true :=
   ⟨rfl, rfl, rfl⟩
 
+/-- Triton makes a Python float `other` an fp32 constant before converting
+it to the element type: beside fp64 storage `other=0.1` is the fp32 value of
+0.1 widened. Beside fp16 storage both roundings of 0.1 agree, so it stays. -/
+def floatOther (D H : RegionName) : ComputeKernel := triton {
+  tl.region D = tl.float64, H = tl.float16
+  o = tl.arange(0, 4)
+  d = tl.load(D + o, mask=o < 2, other=0.1)
+  h = tl.load(H + o, mask=o < 2, other=0.1)
+}
+
+example (D H : RegionName) :
+    (floatOther D H).surfaceBody[1]? = some (.assign .real [4] "d"
+      (.compute (.alg .fp64 (.load .real (.region D (.ref .nat [4] "o"))
+        (.maskOther (.lt .nat .scalarR (.ref .nat [4] "o") (.constNat 2))
+          ((Op.castFloat .fp32 .real (.constFloat .fp32 0.1)).broadcast [4])))))) := rfl
+
+example (D H : RegionName) :
+    (floatOther D H).surfaceBody[2]? = some (.assign .fp16 [4] "h"
+      (.alg (.load .fp16 (.region (Region.cast H) (.ref .nat [4] "o"))
+        (.maskOther (.lt .nat .scalarR (.ref .nat [4] "o") (.constNat 2))
+          ((Op.castFloat .real .fp16 (.const 0.1)).broadcast [4]))))) := rfl
+
 #guard_msgs (drop info) in
 #auditModuleAxioms
 end VeriTile.Tests.Float64LoadCast

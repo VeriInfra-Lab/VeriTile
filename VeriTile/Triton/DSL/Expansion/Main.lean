@@ -4170,16 +4170,19 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
         (defaultDType := hint) (positionalMask := some mask)
+        (fp64Storage := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
       markUnsignedLoad p (← emitAssign i (← preserveWideLoad p loaded))
   | `(tritonStmt| $i:ident = tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
         (defaultDType := hint) (positionalMask := some mask)
+        (fp64Storage := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
       markUnsignedLoad p (← emitAssign i (← preserveWideLoad p loaded))
   | `(tritonStmt| $i:ident := tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let nameLit ← identAsStr i
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs (defaultDType := hint)
+        (fp64Storage := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
       let e' ← preserveWideLoad p loaded
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
@@ -4195,6 +4198,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let nameLit ← identAsStr i
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs (defaultDType := hint)
+        (fp64Storage := (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real)
       let e' ← preserveWideLoad p loaded
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
