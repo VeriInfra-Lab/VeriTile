@@ -2455,7 +2455,9 @@ theorem stepStmtR_undef (R : MachineModel) : ∀ (st : Stmt) (s s' : BlockState)
   | .forRange idx start stop step body, s, s', hok, h => by
       simp only [Stmt.FlattenOkR] at hok
       simp only [stepStmtR] at h
-      exact stepForRangeAuxR_undef R idx start stop step body s s' hok h
+      split at h
+      · exact stepForRangeAuxR_undef R idx start stop step body s s' hok h
+      · cases h
   | .forRangeDyn idx start stop step body, s, s', hok, h => by
       simp only [Stmt.FlattenOkR] at hok
       simp only [stepStmtR] at h
@@ -2471,10 +2473,12 @@ theorem stepStmtR_undef (R : MachineModel) : ∀ (st : Stmt) (s s' : BlockState)
               | none => rw [h3] at h; exact absurd h (by simp)
               | some c =>
                   rw [h3] at h
-                  replace h : stepForRangeAuxR R idx (a.data PUnit.unit)
-                      (b.data PUnit.unit) (c.data PUnit.unit) body s
+                  replace h : (if R.LoopEnds _ _ _ then stepForRangeAuxR R idx (a.data PUnit.unit)
+                      (b.data PUnit.unit) (c.data PUnit.unit) body s else none)
                       = some s' := h
-                  exact stepForRangeAuxR_undef R idx _ _ _ body s s' hok.2.2.2 h
+                  split at h
+                  · exact stepForRangeAuxR_undef R idx _ _ _ body s s' hok.2.2.2 h
+                  · cases h
   | .forRangeInt idx start stop step body, s, s', hok, h => by
       simp only [Stmt.FlattenOkR] at hok
       simp only [stepStmtR] at h
@@ -2490,10 +2494,12 @@ theorem stepStmtR_undef (R : MachineModel) : ∀ (st : Stmt) (s s' : BlockState)
               | none => rw [h3] at h; exact absurd h (by simp)
               | some c =>
                   rw [h3] at h
-                  replace h : stepForRangeIntAuxR R idx (a.data PUnit.unit)
-                      (b.data PUnit.unit) (c.data PUnit.unit) body s
+                  replace h : (if R.LoopEnds _ _ _ then stepForRangeIntAuxR R idx (a.data PUnit.unit)
+                      (b.data PUnit.unit) (c.data PUnit.unit) body s else none)
                       = some s' := h
-                  exact stepForRangeIntAuxR_undef R idx _ _ _ body s s' hok.2.2.2 h
+                  split at h
+                  · exact stepForRangeIntAuxR_undef R idx _ _ _ body s s' hok.2.2.2 h
+                  · cases h
   | .ifThen c body, s, s', hok, h => by
       simp only [Stmt.FlattenOkR] at hok
       simp only [stepStmtR] at h
@@ -3690,7 +3696,9 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
       simp only [Stmt.TraceSafeR] at hms
       simp only [Stmt.FlattenOkR] at hok
       simp only [FlatAlloc.flattenStmt, stepStmtR]
-      exact A.stepForRangeAuxR_flatten hd hcov R idx start stop step body s hms hok hu
+      split
+      · exact A.stepForRangeAuxR_flatten hd hcov R idx start stop step body s hms hok hu
+      · rfl
   | .forRangeDyn idx start stop step body, s, hms, hok, hu => by
       simp only [Stmt.TraceSafeR] at hms
       simp only [Stmt.FlattenOkR] at hok
@@ -3723,8 +3731,12 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                   replace hmsb : Stmt.forRangeTraceSafeR R A.extent idx
                       (a.data PUnit.unit) (b.data PUnit.unit)
                       (c.data PUnit.unit) body s := hmsb
-                  exact A.stepForRangeAuxR_flatten hd hcov R idx _ _ _ body s
-                    hmsb hokb hu
+                  show (if R.LoopEnds _ _ _ then _ else none) =
+                    Option.map _ (if R.LoopEnds _ _ _ then _ else none)
+                  split
+                  · exact A.stepForRangeAuxR_flatten hd hcov R idx _ _ _ body s
+                      hmsb hokb hu
+                  · rfl
   | .forRangeInt idx start stop step body, s, hms, hok, hu => by
       simp only [Stmt.TraceSafeR] at hms
       simp only [Stmt.FlattenOkR] at hok
@@ -3757,8 +3769,12 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                   replace hmsb : Stmt.forRangeIntTraceSafeR R A.extent idx
                       (a.data PUnit.unit) (b.data PUnit.unit)
                       (c.data PUnit.unit) body s := hmsb
-                  exact A.stepForRangeIntAuxR_flatten hd hcov R idx _ _ _ body s
-                    hmsb hokb hu
+                  show (if R.LoopEnds _ _ _ then _ else none) =
+                    Option.map _ (if R.LoopEnds _ _ _ then _ else none)
+                  split
+                  · exact A.stepForRangeIntAuxR_flatten hd hcov R idx _ _ _ body s
+                      hmsb hokb hu
+                  · rfl
   | .ifThen c body, s, hms, hok, hu => by
       simp only [Stmt.TraceSafeR] at hms
       simp only [Stmt.FlattenOkR] at hok

@@ -53,6 +53,31 @@ def withInt (M : MachineModel) (m : IntMode) : MachineModel := { M with int := m
 @[simp] theorem withInt_round (M : MachineModel) (m : IntMode) : (M.withInt m).round = M.round := rfl
 @[simp] theorem withInt_int (M : MachineModel) (m : IntMode) : (M.withInt m).int = m := rfl
 
+/-- Whether `for i in range(start, stop, step)` ends at `stop`. Triton 3.7.1
+lowers the loop to `scf.for`, whose LLVM form adds the step to the int32
+index with a wrapping `add`, unchecked even with `debug=True`, and goes on
+while the sum is below `stop`. A loop whose last index plus the step passes
+2^31 - 1 does not end at `stop`, and the machine modes give it no value. The
+exact mode always ends it at `stop`. A loop with int64 bounds has an int64
+index in Triton; the condition is stronger than it needs to be there. -/
+def LoopEnds (M : MachineModel) (start stop : Int) (step : Nat) : Prop :=
+  M.int = .exact ∨ stop ≤ start ∨ start + step * ((stop - start - 1) / step + 1) < 2 ^ 31
+
+instance (M : MachineModel) (start stop : Int) (step : Nat) :
+    Decidable (M.LoopEnds start stop step) := by
+  unfold LoopEnds; infer_instance
+
+@[simp] theorem loopEnds_coe (R : RoundingModel) (start stop : Int) (step : Nat) :
+    (R : MachineModel).LoopEnds start stop step := Or.inl rfl
+
+/-- A loop that ends in the strict mode ends in every mode. -/
+theorem loopEnds_of_strict {R : RoundingModel} {start stop : Int} {step : Nat}
+    (h : (strict R).LoopEnds start stop step) (m : IntMode) :
+    (⟨R, m⟩ : MachineModel).LoopEnds start stop step := by
+  rcases h with h | h
+  · simp [strict] at h
+  · exact Or.inr h
+
 end MachineModel
 
 /-- `triton R`: Triton 3.7.1's machine model with rounding `R`. -/

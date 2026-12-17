@@ -495,9 +495,12 @@ theorem FlatAlloc.stepStmtR_forRangeDyn_flatten_deadPtrTail (A : FlatAlloc)
               exact absurd hrun (by simp)
           | some sv =>
               rw [hs] at hrun
-              replace hrun : stepForRangeAuxR R idx (bv.data PUnit.unit)
-                  (ev.data PUnit.unit) (sv.data PUnit.unit) (core ++ tail) s
+              replace hrun : (if R.LoopEnds _ _ _ then stepForRangeAuxR R idx (bv.data PUnit.unit)
+                  (ev.data PUnit.unit) (sv.data PUnit.unit) (core ++ tail) s else none)
                   = some s_fin := hrun
+              split at hrun
+              case isFalse => cases hrun
+              rename_i hl
               obtain ⟨hP0, hstep⟩ := hloop bv ev sv hb he hs
               obtain ⟨t, ht, hobs, hdef⟩ :=
                 A.stepForRangeAuxR_flatten_deadPtrTail hd hcov R idx
@@ -523,6 +526,8 @@ theorem FlatAlloc.stepStmtR_forRangeDyn_flatten_deadPtrTail (A : FlatAlloc)
                     A.trTileFun_data (d := .nat) (by decide) (by decide),
                     Option.map_id, id_eq],
                 hs]
+              show (if R.LoopEnds _ _ _ then _ else none) = some t
+              rw [if_pos hl]
               exact ht
 
 /-- **Top-level dead-write-tolerant flat bridge** for kernels of the shape

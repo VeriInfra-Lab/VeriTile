@@ -345,4 +345,18 @@ example (s : BlockState) (m : IntMode) : evalOpR ⟨R, m⟩
     simp [evalOpR, IntCheck.fitNatAll, IntCheck.fitNat, IntCheck.fit, NumericDType.add,
       NumericDType.sub, Tile.bop])
 
+/-! A stepped loop adds its step to an int32 index with a wrapping `add`,
+unchecked even with `debug=True` (Triton 3.7.1, offline compilation). In
+`range(0, 2^31 - 1, 2^30)` the index after 2^30 is 2^31, which wraps below the
+bound, so Triton's loop does not end. The machine modes give it no value;
+`exec` ends it at the bound. -/
+
+example (s : BlockState) (m : IntMode) (hm : m ≠ .exact) :
+    stepStmtR ⟨R, m⟩ (.forRange "i" 0 2147483647 1073741824 []) s = none := by
+  simp [stepStmtR, MachineModel.LoopEnds, hm]
+
+/-- A step of 1 always ends: the last index plus 1 is the bound. -/
+example : (MachineModel.triton R).LoopEnds 0 2147483647 1 := by
+  simp [MachineModel.LoopEnds]
+
 end VeriTile.Tests.IntegerOverflow

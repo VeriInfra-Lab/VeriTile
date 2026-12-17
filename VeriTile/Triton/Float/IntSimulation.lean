@@ -447,7 +447,11 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
   | .forRange idx start stop step body, s => by
       intro s' hv
       simp only [stepStmtR] at hv ⊢
-      exact stepForRangeAuxR_of_strict R md idx start stop step body s s' hv
+      split at hv
+      · rename_i hl
+        rw [if_pos (MachineModel.loopEnds_of_strict hl md)]
+        exact stepForRangeAuxR_of_strict R md idx start stop step body s s' hv
+      · cases hv
   | .forRangeDyn idx start stop step body, s => by
       intro s' hv
       simp only [stepStmtR, Option.bind_eq_bind] at hv ⊢
@@ -457,7 +461,11 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
       rw [evalOpR_of_strict R md start s a ha, Option.bind_some,
         evalOpR_of_strict R md stop s b hb, Option.bind_some,
         evalOpR_of_strict R md step s c hc, Option.bind_some]
-      exact stepForRangeAuxR_of_strict R md idx _ _ _ body s s' hv
+      split at hv
+      · rename_i hl
+        rw [if_pos (MachineModel.loopEnds_of_strict hl md)]
+        exact stepForRangeAuxR_of_strict R md idx _ _ _ body s s' hv
+      · cases hv
   | .forRangeInt idx start stop step body, s => by
       intro s' hv
       simp only [stepStmtR, Option.bind_eq_bind] at hv ⊢
@@ -467,7 +475,11 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
       rw [evalOpR_of_strict R md start s a ha, Option.bind_some,
         evalOpR_of_strict R md stop s b hb, Option.bind_some,
         evalOpR_of_strict R md step s c hc, Option.bind_some]
-      exact stepForRangeIntAuxR_of_strict R md idx _ _ _ body s s' hv
+      split at hv
+      · rename_i hl
+        rw [if_pos (MachineModel.loopEnds_of_strict hl md)]
+        exact stepForRangeIntAuxR_of_strict R md idx _ _ _ body s s' hv
+      · cases hv
   | .ifThen _ body, s => by
       strict_stmt_arm (evalOpR_of_strict R md), (stepStmtsR_of_strict R md)
   | .ifThenElse _ thenBody elseBody, s => by

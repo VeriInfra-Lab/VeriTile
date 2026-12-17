@@ -228,19 +228,26 @@ noncomputable def stepStmtR (R : MachineModel) : Stmt → BlockState → Option 
   | .forLoop idx n body, s =>
       stepForLoopAuxR R idx 0 n body s
   | .forRange idx start stop step body, s =>
-      stepForRangeAuxR R idx start stop step body s
+      -- A stepped loop ends at `stop` only while its index stays in int32
+      -- (`MachineModel.LoopEnds`); `range(n)` (`forLoop`) always does.
+      if R.LoopEnds start stop step then stepForRangeAuxR R idx start stop step body s
+      else none
   | .forRangeDyn idx start stop step body, s => do
       let start' ← evalOpR R start s
       let stop' ← evalOpR R stop s
       let step' ← evalOpR R step s
-      stepForRangeAuxR R idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
-        (step'.data PUnit.unit) body s
+      if R.LoopEnds (start'.data PUnit.unit) (stop'.data PUnit.unit) (step'.data PUnit.unit) then
+        stepForRangeAuxR R idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
+          (step'.data PUnit.unit) body s
+      else none
   | .forRangeInt idx start stop step body, s => do
       let start' ← evalOpR R start s
       let stop' ← evalOpR R stop s
       let step' ← evalOpR R step s
-      stepForRangeIntAuxR R idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
-        (step'.data PUnit.unit) body s
+      if R.LoopEnds (start'.data PUnit.unit) (stop'.data PUnit.unit) (step'.data PUnit.unit) then
+        stepForRangeIntAuxR R idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
+          (step'.data PUnit.unit) body s
+      else none
   | .ifThen cond body, s => do
       let c ← evalOpR R cond s
       if c.data PUnit.unit then stepStmtsR R body s else some s
@@ -352,10 +359,11 @@ theorem stepStmtR_triv : ∀ (st : Stmt) (s : BlockState),
   | .forLoop idx n body, s => by
       simp only [stepStmtR, stepStmt, stepForLoopAuxR_triv idx 0 n body s]
   | .forRange idx start stop step body, s => by
-      simp only [stepStmtR, stepStmt, stepForRangeAuxR_triv idx start stop step body s]
+      simp only [stepStmtR, stepStmt, MachineModel.loopEnds_coe, if_true,
+        stepForRangeAuxR_triv idx start stop step body s]
   | .forRangeDyn idx start stop step body, s => by
       simp only [stepStmtR, stepStmt, evalOpR_triv start s, evalOpR_triv stop s,
-        evalOpR_triv step s]
+        evalOpR_triv step s, MachineModel.loopEnds_coe, if_true]
       cases evalOp start s with
       | none => rfl
       | some start' =>
@@ -369,7 +377,7 @@ theorem stepStmtR_triv : ∀ (st : Stmt) (s : BlockState),
               (step'.data PUnit.unit) body s
   | .forRangeInt idx start stop step body, s => by
       simp only [stepStmtR, stepStmt, evalOpR_triv start s, evalOpR_triv stop s,
-        evalOpR_triv step s]
+        evalOpR_triv step s, MachineModel.loopEnds_coe, if_true]
       cases evalOp start s with
       | none => rfl
       | some start' =>
@@ -578,11 +586,19 @@ theorem evalOpR_ref (R : MachineModel) {dtype : TileDType} {shape : TileShape}
 /-- `stepStmtR` on a static `forRange` is the R loop auxiliary (pair with
 `stepForRangeAuxR_castFree` to transport an exact loop-invariant stack to
 `execR`). -/
-theorem stepStmtR_forRange (R : MachineModel) (idx : RegName)
+theorem stepStmtR_forRange (R : RoundingModel) (idx : RegName)
     (start stop step : Nat) (body : List Stmt) (s : BlockState) :
     stepStmtR R (.forRange idx start stop step body) s
       = stepForRangeAuxR R idx start stop step body s := by
-  simp only [stepStmtR]
+  simp only [stepStmtR, MachineModel.loopEnds_coe, if_true]
+
+/-- In a machine mode the loop must end at `stop` (`MachineModel.LoopEnds`). -/
+theorem stepStmtR_forRange_of_loopEnds (R : MachineModel) (idx : RegName)
+    (start stop step : Nat) (body : List Stmt) (s : BlockState)
+    (h : R.LoopEnds start stop step) :
+    stepStmtR R (.forRange idx start stop step body) s
+      = stepForRangeAuxR R idx start stop step body s := by
+  simp only [stepStmtR, h, if_true]
 
 /-! ## R-scatter readback (#447 Phase C)
 

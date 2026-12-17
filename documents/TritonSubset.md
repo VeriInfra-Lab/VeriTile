@@ -275,15 +275,18 @@ Triton type, and a **machine model** chooses the meaning.
   every mode, as Triton's truncation does. Pointer arithmetic adds an offset
   whose own computation is recorded. The internals of `tl.rand` and the
   Philox functions are not recorded.
-- **Loop increments are not recorded.** Triton 3.7.1 lowers
-  `for i in range(a, b, s)` to `scf.for` over the promoted integer type of
-  `a`, `b` and `s`, usually int32. Its LLVM form adds `s` with a wrapping
-  `add` and continues while `i + s < b`, with no check even with
-  `debug=True`. When the last `i + s` leaves the type it wraps, and the loop
-  does not end at `b`. Every mode of the model ends the loop at `b`, so a
-  statement about such a loop holds for Triton only when the last `i + s`
-  fits in the type (offline compilation of a loop with int32 bounds and
-  step).
+- **Loop increments.** Triton 3.7.1 lowers `for i in range(a, b, s)` to
+  `scf.for` over the promoted integer type of `a`, `b` and `s`, usually
+  int32. Its LLVM form adds `s` with a wrapping `add` and continues while
+  `i + s < b`, with no check even with `debug=True` (offline compilation of a
+  loop with int32 bounds and step). When the last `i + s` leaves the type it
+  wraps, and the loop does not end at `b`. In `triton R`, `tritonDebug R` and
+  the strict mode a stepped loop (`forRange`, `forRangeDyn`, `forRangeInt`)
+  has a value only when its last index plus the step is below 2^31
+  (`MachineModel.LoopEnds`); `exec` and the exact mode end it at `b`.
+  `range(n)` (`forLoop`) always ends, as its last index plus 1 is `n`. A loop
+  with int64 bounds has an int64 index in Triton, so the condition is
+  stronger than it needs to be there.
 - **Integer atomics.** Triton 3.7.1 lowers `tl.atomic_add` on integer
   storage to `tt.atomic_rmw` (LLVM `atomicrmw add`), which keeps the low bits
   of the sum at the storage width and is not checked even with `debug=True`.
