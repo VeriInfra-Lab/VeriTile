@@ -424,18 +424,20 @@ def dtypeToSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel := triton 
 
 /-- DSL smoke test for typed floating memory surface syntax. -/
 def dtypeLoadStoreSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel := triton {
+  tl.region xReg = tl.float32
   offs := tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs, dtype=tl.float32)
+  x    := tl.load(xReg + offs)
   y    := x + (1).to(tl.float32)
   tl.store($(outReg) + offs, y)
 }
 
 /-- DSL smoke test for masked typed floating load/store surface syntax. -/
 def dtypeMaskedLoadStoreSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel := triton {
+  tl.region xReg = tl.float32
   offs := tl.arange(0, $(N))
   mask := offs < $(N)
   zero := (0).to(tl.float32)
-  x    := tl.load($(xReg) + offs, mask=mask, other=zero, dtype=tl.float32)
+  x    := tl.load(xReg + offs, mask=mask, other=zero)
   tl.store($(outReg) + offs, x, mask=mask)
 }
 
@@ -473,8 +475,9 @@ def fp32ToComputeSmoke (N : Nat) : ComputeKernel := triton {
 }
 
 def fp32LoadComputeSmoke (xReg : RegionName) (N : Nat) : ComputeKernel := triton {
+  tl.region xReg = tl.float32
   offs := tl.arange(0, $(N))
-  x := tl.load($(xReg) + offs, dtype=tl.float32)
+  x := tl.load(xReg + offs)
 }
 
 example (N : Nat) :
@@ -612,14 +615,16 @@ example :
 /-- Runtime bitcast is expressible in the compute AST, but cannot be projected
 to AlgorithmCorrect_without_Rounding until a compute-level numeric semantics handles it. -/
 def bitcastRuntimeSmoke (bitsReg outReg : RegionName) : ComputeKernel := triton {
-  bits := tl.load($(bitsReg), dtype=tl.uint32)
+  tl.region bitsReg = tl.uint32
+  bits := tl.load(bitsReg)
   y := tl.bitcast(bits, tl.float32)
   tl.store($(outReg), y)
 }
 
 /-- Runtime integer reinterpretation follows the same compute-only path. -/
 def bitcastRuntimeIntSmoke (bitsReg outReg : RegionName) : ComputeKernel := triton {
-  bits := tl.load($(bitsReg), dtype=tl.uint32)
+  tl.region bitsReg = tl.uint32
+  bits := tl.load(bitsReg)
   y := tl.bitcast(bits, tl.int32)
   tl.store($(outReg), y)
 }
@@ -726,7 +731,8 @@ def argmax2IndexStoreKernel (xReg outReg : RegionName) : ComputeKernel := triton
 
 /-- #20 symmetry smoke: load a Nat/index cell from HBM and store it back out. -/
 def natLoadStoreKernel (idxReg outReg : RegionName) : ComputeKernel := triton {
-  idx := tl.load($(idxReg), dtype=tl.uint64)
+  tl.region idxReg = tl.uint64
+  idx := tl.load(idxReg)
   tl.store($(outReg), idx)
 }
 
@@ -752,28 +758,32 @@ example (idxReg : Region .nat) (outReg : RegionName) :
 
 /-- `tl.uint32` is also an index-like HBM dtype and maps to VeriTile `.nat`. -/
 def uint32LoadStoreSmoke (idxReg outReg : RegionName) : ComputeKernel := triton {
-  idx := tl.load($(idxReg), dtype=tl.uint32)
+  tl.region idxReg = tl.uint32
+  idx := tl.load(idxReg)
   tl.store($(outReg), idx)
 }
 
 /-- Narrow unsigned integer spellings also map to VeriTile's `.nat` channel. -/
 def uint8Uint16LoadStoreSmoke (idx8Reg idx16Reg out8Reg out16Reg : RegionName) : ComputeKernel := triton {
-  idx8  := tl.load($(idx8Reg), dtype=tl.uint8)
-  idx16 := tl.load($(idx16Reg), dtype=tl.uint16)
+  tl.region idx8Reg = tl.uint8, idx16Reg = tl.uint16
+  idx8  := tl.load(idx8Reg)
+  idx16 := tl.load(idx16Reg)
   tl.store($(out8Reg), idx8)
   tl.store($(out16Reg), idx16)
 }
 
 /-- Signed integer HBM dtypes map to VeriTile's mathematical `.int` channel. -/
 def int64LoadStoreSmoke (idxReg outReg : RegionName) : ComputeKernel := triton {
-  idx := tl.load($(idxReg), dtype=tl.int64)
+  tl.region idxReg = tl.int64
+  idx := tl.load(idxReg)
   tl.store($(outReg), idx)
 }
 
 /-- Narrow signed integer spellings also map to VeriTile's `.int` channel. -/
 def int8Int16LoadStoreSmoke (idx8Reg idx16Reg out8Reg out16Reg : RegionName) : ComputeKernel := triton {
-  idx8  := tl.load($(idx8Reg), dtype=tl.int8)
-  idx16 := tl.load($(idx16Reg), dtype=tl.int16)
+  tl.region idx8Reg = tl.int8, idx16Reg = tl.int16
+  idx8  := tl.load(idx8Reg)
+  idx16 := tl.load(idx16Reg)
   tl.store($(out8Reg), idx8)
   tl.store($(out16Reg), idx16)
 }
@@ -791,15 +801,17 @@ def natToIntWhereSmoke (outReg : Region .int) (N : Nat) : ComputeKernel := trito
 
 /-- Masked integer HBM load with a Nat `other=` value. -/
 def uint64MaskedLoadStoreSmoke (idxReg outReg : RegionName) : ComputeKernel := triton {
+  tl.region idxReg = tl.uint64
   mask := $(0) < $(0)
-  idx  := tl.load($(idxReg), mask=mask, other=$(0), dtype=tl.uint64)
+  idx  := tl.load(idxReg, mask=mask, other=$(0))
   tl.store($(outReg), idx)
 }
 
 /-- Pointer-register typed integer load. -/
 def uint64PointerRegisterLoadSmoke (idxReg outReg : RegionName) : ComputeKernel := triton {
-  ptr := $(idxReg) + $(0)
-  idx := tl.load(ptr, dtype=tl.uint64)
+  tl.region idxReg = tl.uint64
+  ptr := idxReg + $(0)
+  idx := tl.load(ptr)
   tl.store($(outReg), idx)
 }
 
@@ -810,8 +822,9 @@ it into pointer arithmetic, then issue an ordinary second load. This is the
 shared surface pattern for embedding lookup, label lookup, and paged KV. -/
 def indirectLoadSmoke (idxReg dataReg outReg : RegionName)
     (N stride : Nat) : ComputeKernel := triton {
+  tl.region idxReg = tl.uint64
   offs := tl.arange(0, $(N))
-  idx  := tl.load($(idxReg) + offs, dtype=tl.uint64)
+  idx  := tl.load(idxReg + offs)
   ptrs := $(dataReg) + idx * $(stride)
   x    := tl.load(ptrs)
   tl.store($(outReg) + offs, x)
@@ -822,9 +835,10 @@ page address. This deliberately uses the same typed load + pointer arithmetic
 primitive as `indirectLoadSmoke`, not a special gather AST node. -/
 def pagedKVAddressSmoke (blockTableReg kReg outReg : RegionName)
     (T D pageSize pageStride tokenStride dStride : Nat) : ComputeKernel := triton {
+  tl.region blockTableReg = tl.uint64
   token := tl.arange(0, $(T))
   d     := tl.arange(0, $(D))
-  block := tl.load($(blockTableReg) + (token // $(pageSize)), dtype=tl.uint64)
+  block := tl.load(blockTableReg + (token // $(pageSize)))
   ptrs  := $(kReg)
     + block[:, None] * $(pageStride)
     + (token[:, None] % $(pageSize)) * $(tokenStride)

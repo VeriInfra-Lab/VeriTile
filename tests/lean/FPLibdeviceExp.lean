@@ -23,7 +23,7 @@ theorem nested_symbols_preserved : mixed.surfaceBody = [
       (.libdeviceExp (.const 1)) (.exp (.const 1))))] := rfl
 
 def mixedFP32 : ComputeKernel := triton {
-  a := tl.load($(("x" : RegionName)) + 0, dtype=tl.float32)
+  a := tl.load($(("x" : Region .fp32)) + 0)
   e := libdevice.exp(a) + tl.exp(a)
 }
 

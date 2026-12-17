@@ -1067,6 +1067,9 @@ private partial def rootedPtrDType (regionDTypes : RegionDTypes)
           | none => none
   | `(tritonExpr| $a:tritonExpr + $_:tritonExpr) =>
       rootedPtrDType regionDTypes ptrElems a
+  -- Subtracting an offset keeps the pointer's element type.
+  | `(tritonExpr| $a:tritonExpr - $_:tritonExpr) =>
+      rootedPtrDType regionDTypes ptrElems a
   -- `tl.make_block_ptr(base=…)`: a block pointer knows its element type —
   -- it is the base region's. Recursing on the base lets `tl.load(bp, …)`
   -- through a block-ptr register default to the base's element dtype (the

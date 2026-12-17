@@ -269,7 +269,7 @@ def sortLast : ComputeKernel := triton {
 /-- Triton sorts along the last dimension when `dim` is omitted. -/
 example : sortDefault = sortLast := rfl
 
-/-- error: tl.load: `dtype=` differs from the region's declared element type; Triton loads the pointer's element type -/
+/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
 #guard_msgs (error) in
 def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32
@@ -279,13 +279,22 @@ def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton {
   tl.store(Y + o, x.to(tl.float32))
 }
 
-/-- error: tl.load: `dtype=` differs from the region's declared element type; Triton loads the pointer's element type -/
+/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
 #guard_msgs (error) in
 def loadDTypeConflictCast (X Y : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32
   tl.region Y = tl.float32
   o = tl.arange(0, 4)
   tl.store(Y + o, tl.load(X + o, dtype=tl.float16).to(tl.float32))
+}
+
+/-- error: tl.store: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
+#guard_msgs (error) in
+def storeDType (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  tl.region Y = tl.float32
+  o = tl.arange(0, 4)
+  tl.store(Y + o, tl.load(X + o), dtype=tl.float32)
 }
 
 -- Triton 3.7.1 `tl.fma` turns a Python float literal into an fp32 tensor
