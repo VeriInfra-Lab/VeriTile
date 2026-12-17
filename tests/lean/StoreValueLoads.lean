@@ -297,6 +297,25 @@ def storeDType (X Y : RegionName) : ComputeKernel := triton {
   tl.store(Y + o, tl.load(X + o), dtype=tl.float32)
 }
 
+/-- An int64 load nested in an address keeps the signed channel when the
+region is declared, as Triton's int64 arithmetic does. -/
+def nestedInt64Index (x p o : RegionName) : ComputeKernel := triton {
+  tl.region x = tl.float32, p = tl.int64, o = tl.float32
+  z = tl.arange(0, 4)
+  v = tl.load(x + (z + (tl.load(p + z) % 1024)))
+  tl.store(o + z, v)
+}
+
+theorem nested_int64_index_signed (x p o : RegionName) :
+    (nestedInt64Index x p o).surfaceBody[1]? = some
+      (.assign .real [4] "v" (.compute (.load .fp32
+        (.region x (.castIntToNat (.add .int (.consSame .nil)
+          (.castNatToInt (.ref .nat [4] "z"))
+          (.tritonMod .int .scalarR
+            (.load .int (.region (Region.cast p) (.ref .nat [4] "z")) .none)
+            (.constInt 1024)))))
+        .none))) := rfl
+
 -- Triton 3.7.1 `tl.fma` turns a Python float literal into an fp32 tensor
 -- and an integer literal into an int32 tensor before promotion.
 def fmaFloatLiterals : ComputeKernel := triton {
