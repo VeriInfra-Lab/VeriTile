@@ -38,7 +38,7 @@ Notes on individual constructors:
                 offset arithmetic, tile lengths, and program-id-derived
                 indices). See RP2 for the rationale behind separating the
                 `ℝ` and `Nat` channels.
-* `negInf` is a sentinel for `tl.full((), -inf)` used in
+* `negInf` is a sentinel for `tl.full((), -float("inf"), dtype=tl.float32)` used in
   `tl.full(... -float("inf"))`.
 * `programId axis` returns the current `tl.program_id(axis)` as a `Nat`
                     scalar. Out-of-range axes evaluate to `0` per the

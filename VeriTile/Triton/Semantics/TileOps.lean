@@ -1031,7 +1031,7 @@ def Tile.expandDim {dtype : TileDType} {shape : TileShape}
 at the spec / boundary layer: `BlockState.readMem` reads ℝ, never `⊥`, so a
 `tl.load`-fed kernel input is naturally a `TileIndex shape → ℝ`. The
 `⊥` sentinel of `WithBot ℝ` is reserved for `-inf` / masked-off /
-`tl.full(_, -inf)` values introduced *inside* a kernel; spec-level
+`tl.full(_, -float("inf"), dtype=...)` values introduced *inside* a kernel; spec-level
 inputs and outputs should round-trip through `ofReal` / `unbotD 0`. -/
 def Tile.ofReal {shape : TileShape} (x : TileIndex shape → ℝ) :
     Tile .real shape :=

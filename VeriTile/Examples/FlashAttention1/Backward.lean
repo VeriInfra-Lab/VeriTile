@@ -99,9 +99,9 @@ def fa1ForwardKernelWithLSE
   q_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
   q      := tl.load($(qReg) + q_ptrs)
 
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -446,14 +446,14 @@ def fa1BackwardAtomicDQCausalKernel
 
   scores_all_raw := tl.dot(q, tl.trans(k_all)) * $(scale)
   causal_all     := offs_m[:, None] >= offs_n[None, :]
-  scores_all     := tl.where(causal_all, scores_all_raw, -inf)
+  scores_all     := tl.where(causal_all, scores_all_raw, -float("inf"))
   p_all          := tl.exp(scores_all - lse[:, None])
   dP_all         := tl.dot(dO, tl.trans(v_all))
   corr           := tl.sum(p_all * dP_all, axis = 1)
 
   scores_block_raw := tl.dot(q, tl.trans(k_block)) * $(scale)
   causal_block     := offs_m[:, None] >= offs_b[None, :]
-  scores_block     := tl.where(causal_block, scores_block_raw, -inf)
+  scores_block     := tl.where(causal_block, scores_block_raw, -float("inf"))
   p_block          := tl.exp(scores_block - lse[:, None])
   dV_block         := tl.dot(tl.trans(p_block), dO)
   dP_block         := tl.dot(dO, tl.trans(v_block))
