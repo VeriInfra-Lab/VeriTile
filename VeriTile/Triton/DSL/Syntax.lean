@@ -460,6 +460,8 @@ syntax "tl.atomic_xchg(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : 
 syntax "tl.atomic_cas(" tritonExpr ", " tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonStmt
 syntax ident ", " ident " = " "tl.max(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
 syntax ident ", " ident " := " "tl.max(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
+syntax ident ", " ident " = " "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
+syntax ident ", " ident " := " "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
 syntax "tl.async_copy(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonStmt
 syntax "tl.async_wait()" : tritonStmt
 syntax "tl.debug_barrier()" : tritonStmt

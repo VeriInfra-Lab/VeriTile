@@ -102,52 +102,54 @@ def extractDTypeKwarg (kwargs : TSyntaxArray `tritonMemKwarg) :
     | _ => pure ()
   return none
 
+/-- The keywords of `tl.max` / `tl.min` with `return_indices=True`. `ctx` is
+the function name used in messages. -/
 def parseMaxReturnIndicesKwargs (dims : List (TSyntax `term))
-    (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM Nat := do
+    (kwargs : TSyntaxArray `tritonReduceKwarg) (ctx : String := "tl.max") : MacroM Nat := do
   let mut seenAxis : Bool := Bool.false
   let mut seenReturn : Bool := Bool.false
   let mut axisIdx : Nat := 0
-  for kw in (← wrapNegativeAxes "tl.max" dims.length kwargs) do
+  for kw in (← wrapNegativeAxes ctx dims.length kwargs) do
     match kw with
     | `(tritonReduceKwarg| $n:num) =>
         if seenAxis then
-          Macro.throwError "tl.max return_indices: duplicate axis"
+          Macro.throwError (ctx ++ " return_indices: duplicate axis")
         seenAxis := Bool.true
         if n.getNat ≥ dims.length then
-          Macro.throwError "tl.max return_indices: axis out of bounds"
+          Macro.throwError (ctx ++ " return_indices: axis out of bounds")
         axisIdx := n.getNat
     | `(tritonReduceKwarg| axis = $n:num) =>
         if seenAxis then
-          Macro.throwError "tl.max return_indices: duplicate axis"
+          Macro.throwError (ctx ++ " return_indices: duplicate axis")
         seenAxis := Bool.true
         if n.getNat ≥ dims.length then
-          Macro.throwError "tl.max return_indices: axis out of bounds"
+          Macro.throwError (ctx ++ " return_indices: axis out of bounds")
         axisIdx := n.getNat
     | `(tritonReduceKwarg| return_indices=True)
     | `(tritonReduceKwarg| return_indices=true) =>
-        if seenReturn then Macro.throwError "tl.max return_indices: duplicate return_indices"
+        if seenReturn then Macro.throwError (ctx ++ " return_indices: duplicate return_indices")
         seenReturn := Bool.true
     | `(tritonReduceKwarg| return_indices=False)
     | `(tritonReduceKwarg| return_indices=false) =>
-        Macro.throwError "tl.max tuple binding requires `return_indices=True`"
+        Macro.throwError (ctx ++ " tuple binding requires `return_indices=True`")
     | `(tritonReduceKwarg| keep_dims = false) =>
-        Macro.throwError "tl.max return_indices: `keep_dims` is not supported"
+        Macro.throwError (ctx ++ " return_indices: `keep_dims` is not supported")
     | `(tritonReduceKwarg| keep_dims = true) =>
-        Macro.throwError "tl.max return_indices: `keep_dims` is not supported"
+        Macro.throwError (ctx ++ " return_indices: `keep_dims` is not supported")
     | `(tritonReduceKwarg| $name:ident = $value:tritonExpr) =>
         let nm := name.getId.toString
         if nm == "return_indices_tie_break_left" then
           match value with
           | `(tritonExpr| True) | `(tritonExpr| true) => pure ()
-          | _ => Macro.throwError "tl.max return_indices: only literal True leftmost tie breaking is supported"
+          | _ => Macro.throwError (ctx ++ " return_indices: only literal True leftmost tie breaking is supported")
         else
           Macro.throwError
-            ("tl.max return_indices: unsupported kwarg `" ++ nm ++ "`")
+            ((ctx ++ " return_indices: unsupported kwarg `") ++ nm ++ "`")
     | _ => Macro.throwUnsupported
   unless seenReturn do
-    Macro.throwError "tl.max tuple binding requires `return_indices=True`"
+    Macro.throwError (ctx ++ " tuple binding requires `return_indices=True`")
   unless seenAxis do
-    Macro.throwError "tl.max return_indices requires an explicit axis"
+    Macro.throwError (ctx ++ " return_indices requires an explicit axis")
   pure axisIdx
 
 private def typedRegionAntiquote? (r : TSyntax `term) :
@@ -3348,6 +3350,54 @@ private partial def checkExplicitLoadDTypes (regions : Inference.RegionDTypes)
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_:tritonDType)) => check p kwargs
   | _ => pure ()
 
+/-- `v, i = tl.min(e, axis, return_indices=True)`. Triton 3.7.1
+(`standard.min`) promotes bf16 to fp32 and then reduces the value and its
+index together, keeping the leftmost index on ties. In the exact model that
+pair is the ordinary minimum and the smallest-index argmin along the same
+axis, so this lowers to `tl.min(e, axis=N)` and `tl.argmin(e, axis=N)`.
+Triton keeps an fp16 or 8-bit floating operand narrow in this branch, which
+the index-carrying minimum does not model yet, so those are rejected. -/
+partial def expandMinReturnIndices (env : Env) (valueName indexName : TSyntax `ident)
+    (e : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonReduceKwarg) :
+    MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
+  let original ← expandExpr env e
+  let e ← if original.dtype == .bf16 then `(tritonExpr| ($e:tritonExpr).to(tl.float32))
+    else pure e
+  match original.dtype with
+  | .real | .bf16 => pure ()
+  | .fp16 | .f8e4 | .f8e5 =>
+      Macro.throwError ("tl.min return_indices: Triton 3.7.1 keeps this operand in its own " ++
+        "narrow type, which is not modeled; convert it with .to(tl.float32)")
+  | _ => Macro.throwError "tl.min return_indices: unsupported or unspecialized storage dtype"
+  let dims := match original.shape with | .dims ds => ds
+  let axisIdx ← parseMaxReturnIndicesKwargs dims kwargs "tl.min"
+  let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
+  let value ← expandExpr env (← `(tritonExpr| tl.min($e:tritonExpr, axis = $axisLit:num)))
+  let index ← expandExpr env (← `(tritonExpr| tl.argmin($e:tritonExpr, axis = $axisLit:num)))
+  let valueLit ← identAsStr valueName
+  let indexLit ← identAsStr indexName
+  let vdt ← value.dtype.term
+  let vsh ← value.shape.term
+  let idt ← index.dtype.term
+  let ish ← index.shape.term
+  let valueExpr ← match value.computeTerm with
+    | some x => pure x
+    | none => `(ComputeExpr.alg $value.term)
+  let indexExpr ← match index.computeTerm with
+    | some x => pure x
+    | none => `(ComputeExpr.alg $index.term)
+  let entries (n : TSyntax `ident) (o : EOut) : Env :=
+    [(n.getId.eraseMacroScopes.toString, o.dtype, o.shape, o.computeDType?),
+     (n.getId.getString!, o.dtype, o.shape, o.computeDType?),
+     (n.getId.toString, o.dtype, o.shape, o.computeDType?)]
+  let env' := entries indexName index ++ entries valueName value ++ env
+  pure (← `(Stmt.ifThen (Op.constBool Bool.true)
+            [Stmt.assign $vdt $vsh $valueLit $value.term, Stmt.assign $idt $ish $indexLit $index.term]),
+    ← `(ComputeStmt.ifThen (Op.constBool Bool.true)
+            [ComputeStmt.assign $vdt $vsh $valueLit $valueExpr,
+             ComputeStmt.assign $idt $ish $indexLit $indexExpr]),
+    env', value.computeTerm.isSome || index.computeTerm.isSome)
+
 partial def expandStmt (env : Env) (pinned intPinned : List String)
     (regionDTypes : Inference.RegionDTypes) (ptrElems : Inference.PtrElems)
     (fpSource : FPSourceContext) (fpPtrElems : FPPtrProvenance)
@@ -4020,6 +4070,10 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (← `(Stmt.ifThen (Op.constBool Bool.true) [$valueStmt, $indexStmt]),
         ← `(ComputeStmt.ifThen (Op.constBool Bool.true) [$valueCompute, $indexCompute]),
         env', valueExpr?.isSome)
+  | `(tritonStmt| $valueName:ident, $indexName:ident = tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
+      expandMinReturnIndices env valueName indexName e kwargs
+  | `(tritonStmt| $valueName:ident, $indexName:ident := tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
+      expandMinReturnIndices env valueName indexName e kwargs
   | `(tritonStmt| $lhs0:ident, $lhs1:ident = tl.broadcast($a:tritonExpr, $b:tritonExpr)) => do
       let a' ← expandExpr env a
       let b' ← expandExpr env b
