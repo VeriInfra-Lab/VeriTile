@@ -323,4 +323,26 @@ example (A B : RegionName) : ∃ (bc : Broadcast [1, 1] [1, 1] [1, 1]) (d : Op .
       (.alg (.intFit IntType.i32 (.add .int bc (.ref .int [1, 1] "acc") d)))) :=
   ⟨_, _, rfl⟩
 
+/-! `tl.cdiv(x, d)` is `(x + (d - 1)) // d` in Triton 3.7.1, and the checked
+sum is `x + (d - 1)`. With `x + d = 2^31` that sum is 2^31 - 1 and fits, so the
+record is on `x + d - 1`, not on `x + d`. -/
+
+def ceiled : ComputeKernel := triton {
+  n = tl.program_id(0)
+  blocks = tl.cdiv(n, 64)
+}
+
+example : ∃ (d : Op .nat []), ceiled.surfaceBody[1]? = some (.assign .nat [] "blocks"
+    (.alg (.div .nat .nil (.natFit IntType.i32
+      (.sub .nat .nil (.add .nat .nil (ref .nat "n") (.constNat 64)) (.constNat 1))) d))) :=
+  ⟨_, rfl⟩
+
+/-- At the boundary the numerator has a value in every mode. -/
+example (s : BlockState) (m : IntMode) : evalOpR ⟨R, m⟩
+    (Op.natFit IntType.i32 (.sub .nat .nil (.add .nat .nil (.constNat 2147483584) (.constNat 64))
+      (.constNat 1))) s = some ⟨fun _ => 2147483647⟩ :=
+  evalOpR_of_strict R m _ _ _ (by
+    simp [evalOpR, IntCheck.fitNatAll, IntCheck.fitNat, IntCheck.fit, NumericDType.add,
+      NumericDType.sub, Tile.bop])
+
 end VeriTile.Tests.IntegerOverflow

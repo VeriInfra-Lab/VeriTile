@@ -783,13 +783,15 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   ensureShape outShape subShape "tl.cdiv"
   let (divBc, divShape) ← broadcastTerm outShape b'.shape "tl.cdiv"
   ensureShape outShape divShape "tl.cdiv"
-  -- Triton's `(x + div - 1) // div` checks the sum for overflow.
-  let sum ← signedFit env "tl.cdiv" (← `(tritonExpr| $a + $b))
-    ⟨← `(Op.add NumericDType.nat $addBc $a'.term $b'.term), .nat, outShape, none, none⟩
-  let sumTerm := sum.term
-  let numerator ← `(Op.sub NumericDType.nat $subBc $sumTerm (Op.constNat 1))
+  -- Triton's standard-library body is `(x + (div - 1)) // div`, and the
+  -- checked sum is `x + (div - 1)`. For a nonzero natural divisor that is
+  -- `x + div - 1`, so the record is on it, not on `x + div`, which can leave
+  -- int32 when Triton's sum does not. `div - 1` never leaves int32.
+  let numerator ← signedFit env "tl.cdiv" (← `(tritonExpr| $a + $b))
+    ⟨← `(Op.sub NumericDType.nat $subBc (Op.add NumericDType.nat $addBc $a'.term $b'.term)
+      (Op.constNat 1)), .nat, outShape, none, none⟩
   let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
-  pure ⟨← `(Op.div NumericDType.nat $divBc $numerator $divisor.term), .nat, outShape, none, none⟩
+  pure ⟨← `(Op.div NumericDType.nat $divBc $numerator.term $divisor.term), .nat, outShape, none, none⟩
 
 partial def expandBoolBin (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do

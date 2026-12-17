@@ -494,7 +494,9 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   condition, and neither does a division of two values Python computes before
   compilation, where a zero divisor is a Python error and no kernel exists.
 - `tl.cdiv(x, y)` on `.nat`, lowered as `(x + y - 1) / y` with the current
-  mathematical `Nat` semantics.
+  mathematical `Nat` semantics. Triton 3.7.1 computes `(x + (y - 1)) // y`
+  and checks `x + (y - 1)`, so the int32 record is on `x + y - 1`, which is
+  that sum for a nonzero divisor.
 - `tl.add(x, y)`, `tl.sub(x, y)` and `tl.mul(x, y)` are what `+`, `-` and
   `*` call in Triton 3.7.1, so they are rewritten to those operators before
   expansion. A call on two Python numbers is rejected: Triton makes them
