@@ -28,7 +28,7 @@ statements (`pid`, `offs`, `x32`-load, `x`-copy, running `max`, `exp`, `sum`, `y
 raw store), with the `.to(tl.float64)`/`.to(tl.float32)` casts erased. Every
 obligation below rewrites the erased kernel's projection along this equation
 first, then runs the plain computational walk on the literal body. -/
-private theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
+theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
     (stable_softmax_fp64Kernel xReg yReg N).eraseDType.toAlgKernel
       = Kernel.mk [xReg] [yReg]
           [Stmt.assign TileDType.nat [] "pid" (Op.programId 0),
@@ -72,7 +72,7 @@ private theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
 statement list: the plain reciprocal-form stable softmax — ten statements
 (the same prefix, then `inv_s = 1/s`, `y = e·inv_s`, raw store), casts
 erased. -/
-private theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
+theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
     (reciprocal_softmax_fp64Kernel xReg yReg N).eraseDType.toAlgKernel
       = Kernel.mk [xReg] [yReg]
           [Stmt.assign TileDType.nat [] "pid" (Op.programId 0),

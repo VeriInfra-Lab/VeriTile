@@ -60,16 +60,14 @@ theorem execPipelineR_triv_cons (k : ComputeKernel) (ks : List ComputeKernel)
 
 /-! ## The syntactic split of the concatenated kernel -/
 
-private theorem foldl_execR_none (R : RoundingModel) (ks : List ComputeKernel) :
+private theorem foldl_execR_none (R : MachineModel) (ks : List ComputeKernel) :
     ks.foldl (fun acc k => acc.bind fun s' => execR R k.toAlgKernel s') none = none := by
   induction ks with
   | nil => rfl
   | cons k ks ih => simpa using ih
 
-/-- Executing the concatenated kernel `ComputeKernel.seq inputs outputs ks`
-is the **no-reset** left fold of the stage executions: registers flow freely
-across the stage seams. Contrast with `execPipelineR`, which resets them. -/
-theorem execR_toAlgKernel_seq (R : RoundingModel)
+/-- `execR_toAlgKernel_seq` under any machine model, integer mode included. -/
+theorem execR_toAlgKernel_seq_machine (R : MachineModel)
     (inputs outputs : List RegionName) (ks : List ComputeKernel) (s : BlockState)
     (hproj : ∀ k ∈ ks, k.toAlgorithm? = Except.ok k.toAlgKernel) :
     execR R (ComputeKernel.seq inputs outputs ks).toAlgKernel s =
@@ -106,6 +104,16 @@ theorem execR_toAlgKernel_seq (R : RoundingModel)
       · rw [List.foldl_cons, Option.bind_some, hk, shapeGuard_neg hvk,
           execR_of_not_shapesValid R (fun hv => hvk (hsplit.mp hv).1)]
         exact (foldl_execR_none R ks).symm
+
+/-- Executing the concatenated kernel `ComputeKernel.seq inputs outputs ks`
+is the **no-reset** left fold of the stage executions: registers flow freely
+across the stage seams. Contrast with `execPipelineR`, which resets them. -/
+theorem execR_toAlgKernel_seq (R : RoundingModel)
+    (inputs outputs : List RegionName) (ks : List ComputeKernel) (s : BlockState)
+    (hproj : ∀ k ∈ ks, k.toAlgorithm? = Except.ok k.toAlgKernel) :
+    execR R (ComputeKernel.seq inputs outputs ks).toAlgKernel s =
+      ks.foldl (fun acc k => acc.bind fun s' => execR R k.toAlgKernel s') (some s) :=
+  execR_toAlgKernel_seq_machine R inputs outputs ks s hproj
 
 /-! ## State agreement up to registers -/
 

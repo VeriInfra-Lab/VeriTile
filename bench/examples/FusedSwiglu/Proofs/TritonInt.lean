@@ -20,7 +20,7 @@ attribute [local simp] ComputeKernel.seq ComputeKernel.surfaceBody
   MemAccess.eraseDType.eq_def MaskOpt.eraseDType.eq_def
   VeriTile.Triton.eraseDType NumericDType.eraseDType ComparableDType.eraseDType
   IntegralDType.eraseDType ComputeDType.eraseDType
-attribute [local simp] swiglu_fusedKernel
+attribute [local simp] swiglu_fusedKernel silu_stepKernel mul_stepKernel swiglu_unfused
 
 @[simp] private theorem except_ok_bind {α β ε : Type _} (a : α)
     (f : α → Except ε β) :
@@ -113,5 +113,131 @@ theorem fused_traceSafe_strict (n B : Nat) (R : RoundingModel)
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
     i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨h0, h1, h2⟩
+
+/-- The erased `silu_step_math` stage in the strict integer mode. -/
+theorem silu_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+    (R : RoundingModel) (s : BlockState) (xs : Fin B → ℝ)
+    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hx : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "x" (s.pid * B + i.val) = xs i) :
+    ∃ s1, execR (MachineModel.strict R) (silu_step_math "x" "s" n B).toAlgKernel s = some s1 ∧
+      s1.pid = s.pid ∧
+      (∀ i : Fin B, s.pid * B + i.val < n →
+        s1.readMem "s" (s.pid * B + i.val) = xs i * Real.sigmoid (xs i)) ∧
+      (∀ (r : RegionName) o,
+        (r ≠ "s" ∨ ∀ i : Fin B, s.pid * B + i.val < n → o ≠ s.pid * B + i.val) →
+        s1.mem r o = s.mem r o) := by
+  have hinj : Function.Injective (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) := by
+    rintro ⟨a, _⟩ ⟨b, _⟩ hab
+    obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
+    rfl
+  simp only [BlockState.pid_eq] at hx hgrid ⊢
+  simp [silu_step_math, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
+    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
+    hBlock, hBlock', i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+  refine ⟨?_, fun i hi => ?_, fun r o hmiss => ?_⟩
+  · simp [BlockState.foldl_writeMem_prop_masked_pids]
+  · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
+    simp [hi, hx i hi]
+  · refine Eq.trans (foldl_masked_store_preserve _ _ _ r o _ _ ?_) rfl
+    intro k _ hk hc
+    rcases hmiss with hr | ho
+    · exact hr hc.1.symm
+    · exact ho k.1 hk hc.2.symm
+
+/-- The erased `mul_step_math` stage in the strict integer mode. -/
+theorem mul_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+    (R : RoundingModel) (s : BlockState) (ss ys : Fin B → ℝ)
+    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hs : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "s" (s.pid * B + i.val) = ss i)
+    (hy : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "y" (s.pid * B + i.val) = ys i) :
+    ∃ s1, execR (MachineModel.strict R) (mul_step_math "s" "y" "out" n B).toAlgKernel s = some s1 ∧
+      s1.pid = s.pid ∧
+      (∀ i : Fin B, s.pid * B + i.val < n →
+        s1.readMem "out" (s.pid * B + i.val) = ss i * ys i) ∧
+      (∀ (r : RegionName) o,
+        (r ≠ "out" ∨ ∀ i : Fin B, s.pid * B + i.val < n → o ≠ s.pid * B + i.val) →
+        s1.mem r o = s.mem r o) := by
+  have hinj : Function.Injective (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) := by
+    rintro ⟨a, _⟩ ⟨b, _⟩ hab
+    obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
+    rfl
+  simp only [BlockState.pid_eq] at hs hy hgrid ⊢
+  simp [mul_step_math, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
+    Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
+    hBlock, hBlock', i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+  refine ⟨?_, fun i hi => ?_, fun r o hmiss => ?_⟩
+  · simp [BlockState.foldl_writeMem_prop_masked_pids]
+  · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
+    simp [hi, hs i hi, hy i hi]
+  · refine Eq.trans (foldl_masked_store_preserve _ _ _ r o _ _ ?_) rfl
+    intro k _ hk hc
+    rcases hmiss with hr | ho
+    · exact hr hc.1.symm
+    · exact ho k.1 hk hc.2.symm
+
+theorem unfused_exec_split_strict (n B : Nat) (R : RoundingModel) (s : BlockState) :
+    execR (MachineModel.strict R) (swiglu_unfused_math "x" "y" "s" "out" n B).toAlgKernel s =
+      (execR (MachineModel.strict R) (silu_step_math "x" "s" n B).toAlgKernel s).bind (fun s1 =>
+        execR (MachineModel.strict R) (mul_step_math "s" "y" "out" n B).toAlgKernel s1) := by
+  have h := execR_toAlgKernel_seq_machine (MachineModel.strict R) ["x", "y"] ["out"]
+    [silu_step_math "x" "s" n B, mul_step_math "s" "y" "out" n B] s (by
+      intro k hk
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+      rcases hk with rfl | rfl <;> simp [silu_step_math, mul_step_math])
+  simpa [silu_step_math, mul_step_math, swiglu_unfused_math, List.foldl_cons,
+    List.foldl_nil, Option.bind_some] using h
+
+/-- The erased unfused kernel (SiLU into the scratch `s`, then the product)
+in the strict integer mode. -/
+theorem unfused_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+    (R : RoundingModel) (s : BlockState) (xs ys : Fin B → ℝ)
+    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hx : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "x" (s.pid * B + i.val) = xs i)
+    (hy : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "y" (s.pid * B + i.val) = ys i) :
+    ∃ s2, execR (MachineModel.strict R) (swiglu_unfused_math "x" "y" "s" "out" n B).toAlgKernel s
+        = some s2 ∧
+      (∀ i : Fin B, s.pid * B + i.val < n → s2.readMem "out" (s.pid * B + i.val) =
+        (xs i * Real.sigmoid (xs i)) * ys i) ∧
+      (∀ (r : RegionName) o,
+        (r ≠ "out" ∨ ∀ i : Fin B, s.pid * B + i.val < n → o ≠ s.pid * B + i.val) →
+        (r ≠ "s" ∨ ∀ i : Fin B, s.pid * B + i.val < n → o ≠ s.pid * B + i.val) →
+        s2.mem r o = s.mem r o) := by
+  obtain ⟨s1, he1, hp1, hs, hf1⟩ := silu_strict_run n B hBlock hBlock' R s xs hgrid hx
+  have hs' : ∀ i : Fin B, s1.pid * B + i.val < n →
+      s1.readMem "s" (s1.pid * B + i.val) = xs i * Real.sigmoid (xs i) := by
+    simpa only [hp1] using hs
+  have hy' : ∀ i : Fin B, s1.pid * B + i.val < n →
+      s1.readMem "y" (s1.pid * B + i.val) = ys i := by
+    intro i hi
+    rw [hp1] at hi ⊢
+    exact (BlockState.readMem_congr (hf1 "y" _ (Or.inl (by decide)))).trans (hy i hi)
+  obtain ⟨s2, he2, -, hv, hf2⟩ := mul_strict_run n B hBlock hBlock' R s1
+    (fun i => xs i * Real.sigmoid (xs i)) ys (by rwa [hp1]) hs' hy'
+  refine ⟨s2, ?_, ?_, ?_⟩
+  · rw [unfused_exec_split_strict, he1, Option.bind_some, he2]
+  · simpa only [hp1] using hv
+  · intro r o ho hs
+    exact (hf2 r o (by simpa only [hp1] using ho)).trans (hf1 r o hs)
+
+set_option maxHeartbeats 1600000 in
+/-- The strict-mode safety walk of the unfused kernel. -/
+theorem unfused_traceSafe_strict (n B : Nat) (R : RoundingModel)
+    (bounds : RegionBounds) (s : BlockState)
+    (hgrid : s.pid * B + B ≤ 2147483648)
+    (h0 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
+    (h1 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
+    (h2 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "s")
+    (h3 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "out") :
+    Kernel.TraceSafeR (MachineModel.strict R) bounds
+      (swiglu_unfused_math "x" "y" "s" "out" n B).toAlgKernel s := by
+  unfold Kernel.TraceSafeR
+  simp only [BlockState.pid_eq] at h0 h1 h2 h3 hgrid
+  simp [swiglu_unfused_math, Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def,
+    MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
+    MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
+    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
+    BlockState.foldl_writeMem_prop_masked_pids, BlockState.writeMemTypedR,
+    i32_start B _ hgrid, i32_lanes B _ hgrid]
+  exact ⟨h0, h2, h1, h3⟩
 
 end VeriTile.Bench.Examples.FusedSwigluCorrect
