@@ -39,12 +39,12 @@ def negateAndNarrow (U O : RegionName) : ComputeKernel := triton {
   tl.store(O, u)
 }
 
-/-- The negation of a uint32 value is `0 - u`, which is checked: it has a
-value only for `u = 0`. -/
+/-- The negation of a uint32 value is `0 - u`, a checked uint32 result:
+debug mode stops the program unless `u = 0`, and otherwise it wraps. -/
 example (U O : RegionName) :
     (negateAndNarrow U O).surfaceBody[1]? = some (.assign .nat [] "n"
-      (.alg (.natRequire (.ge .nat .nil (.constNat 0) (.ref .nat [] "u"))
-        (.sub .nat .nil (.constNat 0) (.ref .nat [] "u"))))) := rfl
+      (.alg (.castIntToNat (.intFit IntType.u32
+        (.sub .int .nil (.constInt 0) (.castNatToInt (.ref .nat [] "u"))))))) := rfl
 
 /-- A uint32 value stored through a bf16 pointer is rounded once; it is exact
 in fp64. -/

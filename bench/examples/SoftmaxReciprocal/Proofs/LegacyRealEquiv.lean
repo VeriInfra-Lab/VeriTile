@@ -443,7 +443,7 @@ trusted statement) the file stops compiling. See
 -- rounding layer), no other project constant.
 #stmtSurfaceSubset softmax_reciprocal_equiv ⊆
   [softmaxDivIO, softmaxRecipIO, VeriTile.Triton.KernelIO₁.Equiv,
-   RoundingModel]
+   RoundingModel, MachineModel, MachineModel.mk, IntMode.exact]
 
 
 end VeriTile.Bench.Examples.SoftmaxReciprocal

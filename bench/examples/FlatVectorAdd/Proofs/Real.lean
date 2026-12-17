@@ -180,9 +180,9 @@ theorem addKernelMasked_traceSafe (xReg yReg outReg : RegionName)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
-  rw [show evalOp (Op.add .nat .scalarL
-      (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat B))
-      (Op.arange B))
+  rw [show evalOp (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat B)))
+      (Op.arange B)))
       (s.setReg "pid" .nat [] (Tile.scalar (dtype := .nat) (s.pids 0)))
       = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by
     simp [Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,

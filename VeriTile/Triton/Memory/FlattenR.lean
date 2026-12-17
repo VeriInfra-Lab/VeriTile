@@ -55,7 +55,7 @@ namespace VeriTile.Triton
 (`base + off`, as built by `flattenAccess`) under `evalOpR R` shifts every
 lane of the source offsets by `b` (the shift is pure `Nat` arithmetic; `R`
 never fires). -/
-theorem evalOpR_shiftAdd (R : RoundingModel) {sh : TileShape} (b : Nat)
+theorem evalOpR_shiftAdd (R : MachineModel) {sh : TileShape} (b : Nat)
     (off : Op .nat sh) (s : BlockState) :
     evalOpR R (.add .nat (FlatAlloc.shiftBroadcast sh) (.constNat b) off) s
       = (evalOpR R off s).map fun t => ⟨fun i => b + t.data i⟩ := by
@@ -81,7 +81,7 @@ namespace MaskOpt
 
 /-- Lanes active for a memory operation under a mask in state `s`, with the
 mask evaluated by `evalOpR R` (mirror of `MaskOpt.Active`). -/
-def ActiveR (R : RoundingModel) (s : BlockState) :
+def ActiveR (R : MachineModel) (s : BlockState) :
     (mask : MaskOpt dtype shape) → TileIndex shape → Prop
   | .none => fun _ => True
   | .mask m => fun i =>
@@ -95,7 +95,7 @@ end MaskOpt
 (mirror of `memAccessActiveAddressSafe`; the redundant `Op.MemorySafe`
 conjunct of the `.ptr`/`.blockPtr` forms is dropped — the bridge never
 uses it). -/
-def memAccessActiveAddressSafeR {dtype : TileDType} (R : RoundingModel)
+def memAccessActiveAddressSafeR {dtype : TileDType} (R : MachineModel)
     (bounds : RegionBounds) (mem : MemAccess dtype shape) (s : BlockState)
     (active : TileIndex shape → Prop) : Prop :=
   match mem with
@@ -117,7 +117,7 @@ def memAccessActiveAddressSafeR {dtype : TileDType} (R : RoundingModel)
             bp.address idx < bounds bp.region
 
 /-- Namespace-facing wrapper for `R`-active address bounds. -/
-abbrev MemAccess.ActiveAddressSafeR {dtype : TileDType} (R : RoundingModel)
+abbrev MemAccess.ActiveAddressSafeR {dtype : TileDType} (R : MachineModel)
     (bounds : RegionBounds) (mem : MemAccess dtype shape) (s : BlockState)
     (active : TileIndex shape → Prop) : Prop :=
   memAccessActiveAddressSafeR R bounds mem s active
@@ -127,7 +127,7 @@ set_option maxHeartbeats 1600000 in
 bounds **in the given state**, with masks/addresses evaluated under `R`.
 The `ptrSub` clause additionally carries the per-state no-underflow side
 condition (see the module docstring). -/
-def Op.SafeAtR (R : RoundingModel) (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
+def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .const _ => True
   | .constFloat _ _ => True
   | .constNat _ => True
@@ -269,7 +269,7 @@ def Op.SafeAtR (R : RoundingModel) (bounds : RegionBounds) (s : BlockState) : Op
 /-- `mapM`-level commutation for dynamic block-pointer offset lists: if every
 member op evaluates identically after translation, so does the scalar-offset
 `mapM`. -/
-private theorem mapM_data_flattenR {dtype : TileDType} (R : RoundingModel) (A : FlatAlloc) (s' s : BlockState) :
+private theorem mapM_data_flattenR {dtype : TileDType} (R : MachineModel) (A : FlatAlloc) (s' s : BlockState) :
     ∀ (l : List (Op dtype [])),
       (∀ off ∈ l, evalOpR R (A.flattenOp off) s' = evalOpR R off s) →
       (l.map A.flattenOp).mapM (fun off => do
@@ -296,7 +296,7 @@ translated value. The in-bounds obligations come from the per-execution
 address below extent" into membership in the allocation's region list
 (regions outside it have extent `0`, so no active access can touch them). -/
 theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel) :
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel) :
     ∀ {d : TileDType} {sh : TileShape} (e : Op d sh) (s : BlockState),
       e.SafeAtR R A.extent s → e.FlattenOkR → s.undef = (fun _ _ => 0) →
       evalOpR R (A.flattenOp e) (A.flattenState s)
@@ -1661,14 +1661,14 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                             rw [A.trCarrier_data hdt.1 hdt.2]
 
 /-- Address-form children are safe at `s`. -/
-def MemAccess.SafeAtR (R : RoundingModel) (bounds : RegionBounds) (s : BlockState) :
+def MemAccess.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) :
     {d : TileDType} → {sh : TileShape} → MemAccess d sh → Prop
   | _, _, .region _ off => off.SafeAtR R bounds s
   | _, _, .ptr p => p.SafeAtR R bounds s
   | _, _, .blockPtr p _ => p.SafeAtR R bounds s
 
 /-- Mask children are safe at `s`. -/
-def MaskOpt.SafeAtR (R : RoundingModel) (bounds : RegionBounds) (s : BlockState) :
+def MaskOpt.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) :
     {d : TileDType} → {sh : TileShape} → MaskOpt d sh → Prop
   | _, _, .none => True
   | _, _, .mask m => m.SafeAtR R bounds s
@@ -1681,12 +1681,12 @@ mutual
 /-- Per-execution safety: the statement's own accesses are in bounds in the
 state it runs in, and every successor state reached by the actual execution
 is recursively safe. A failing step has no successors to constrain. -/
-def Stmt.TraceSafeR (R : RoundingModel) (bounds : RegionBounds) : Stmt → BlockState → Prop
+def Stmt.TraceSafeR (R : MachineModel) (bounds : RegionBounds) : Stmt → BlockState → Prop
   | .assign _ _ _ e, s => e.SafeAtR R bounds s
   | .store _ _ mem val mask, s =>
       mem.SafeAtR R bounds s ∧ val.SafeAtR R bounds s ∧ mask.SafeAtR R bounds s ∧
       mem.ActiveAddressSafeR R bounds s (mask.ActiveR R s)
-  | .atomicAdd _ _ mem val mask, s =>
+  | .atomicAdd _ _ mem val mask _, s =>
       mem.SafeAtR R bounds s ∧ val.SafeAtR R bounds s ∧ mask.SafeAtR R bounds s ∧
       mem.ActiveAddressSafeR R bounds s (mask.ActiveR R s)
   | .atomicRMW _ _ _ mem input extra mask _, s =>
@@ -1732,7 +1732,7 @@ def Stmt.TraceSafeR (R : RoundingModel) (bounds : RegionBounds) : Stmt → Block
     all_goals omega
 
 /-- Per-execution safety for a statement list. -/
-def Stmt.TraceSafeListR (R : RoundingModel) (bounds : RegionBounds) : List Stmt → BlockState → Prop
+def Stmt.TraceSafeListR (R : MachineModel) (bounds : RegionBounds) : List Stmt → BlockState → Prop
   | [], _ => True
   | st :: rest, s =>
       st.TraceSafeR R bounds s ∧
@@ -1743,7 +1743,7 @@ def Stmt.TraceSafeListR (R : RoundingModel) (bounds : RegionBounds) : List Stmt 
   decreasing_by all_goals (simp_wf; omega)
 
 /-- Per-execution safety through a `forLoop` unrolling. -/
-def Stmt.forLoopTraceSafeR (R : RoundingModel) (bounds : RegionBounds) (idx : RegName)
+def Stmt.forLoopTraceSafeR (R : MachineModel) (bounds : RegionBounds) (idx : RegName)
     (start n : Nat) (body : List Stmt) (s : BlockState) : Prop :=
   if start < n then
     Stmt.TraceSafeListR R bounds body (s.setReg idx .nat [] (Tile.scalar start)) ∧
@@ -1755,7 +1755,7 @@ def Stmt.forLoopTraceSafeR (R : RoundingModel) (bounds : RegionBounds) (idx : Re
   decreasing_by all_goals (simp_wf; omega)
 
 /-- Per-execution safety through a `forRange` unrolling. -/
-def Stmt.forRangeTraceSafeR (R : RoundingModel) (bounds : RegionBounds) (idx : RegName)
+def Stmt.forRangeTraceSafeR (R : MachineModel) (bounds : RegionBounds) (idx : RegName)
     (cur stop step : Nat) (body : List Stmt) (s : BlockState) : Prop :=
   if step = 0 then True
   else if cur < stop then
@@ -1768,7 +1768,7 @@ def Stmt.forRangeTraceSafeR (R : RoundingModel) (bounds : RegionBounds) (idx : R
   termination_by (sizeOf body + 1, stop - cur)
   decreasing_by all_goals (simp_wf; omega)
 
-def Stmt.forRangeIntTraceSafeR (R : RoundingModel) (bounds : RegionBounds) (idx : RegName)
+def Stmt.forRangeIntTraceSafeR (R : MachineModel) (bounds : RegionBounds) (idx : RegName)
     (cur stop : Int) (step : Nat) (body : List Stmt) (s : BlockState) : Prop :=
   if step = 0 then True
   else if cur < stop then
@@ -1786,7 +1786,7 @@ end
 
 /-- Introduction form for `TraceSafeList` at a cons: prove the head safe and
 the tail safe for whatever successor the step actually produces. -/
-theorem Stmt.TraceSafeListR.cons_intro {R : RoundingModel}
+theorem Stmt.TraceSafeListR.cons_intro {R : MachineModel}
     {bounds : RegionBounds} {st : Stmt}
     {rest : List Stmt} {s : BlockState}
     (h1 : st.TraceSafeR R bounds s)
@@ -1800,7 +1800,7 @@ theorem Stmt.TraceSafeListR.cons_intro {R : RoundingModel}
   | some s' => exact h2 s' h
 
 /-- `TraceSafeList` of `[]` is trivial (registered for terminal steps). -/
-theorem Stmt.TraceSafeListR.nil_intro {R : RoundingModel}
+theorem Stmt.TraceSafeListR.nil_intro {R : MachineModel}
     {bounds : RegionBounds}
     {s : BlockState} : Stmt.TraceSafeListR R bounds [] s := by
   rw [Stmt.TraceSafeListR]
@@ -1810,7 +1810,7 @@ theorem Stmt.TraceSafeListR.nil_intro {R : RoundingModel}
 first part is and every successor it actually reaches makes the second part
 trace-safe. Pairs with `stepStmtsR_cons_some` to walk a decomposed kernel body
 (prefix ++ loop ++ tail) one segment at a time. -/
-theorem Stmt.TraceSafeListR.append_intro {R : RoundingModel} {bounds : RegionBounds} :
+theorem Stmt.TraceSafeListR.append_intro {R : MachineModel} {bounds : RegionBounds} :
     ∀ (l1 : List Stmt) {l2 : List Stmt} (s : BlockState),
       Stmt.TraceSafeListR R bounds l1 s →
       (∀ s', stepStmtsR R l1 s = some s' → Stmt.TraceSafeListR R bounds l2 s') →
@@ -1827,7 +1827,7 @@ theorem Stmt.TraceSafeListR.append_intro {R : RoundingModel} {bounds : RegionBou
 /-- Statements safe at *every* state are trace-safe as a list from any state
 (covers register-only assign runs, where no successor computation is
 needed). -/
-theorem Stmt.TraceSafeListR.of_forall {R : RoundingModel} {bounds : RegionBounds} :
+theorem Stmt.TraceSafeListR.of_forall {R : MachineModel} {bounds : RegionBounds} :
     ∀ (l : List Stmt) (s : BlockState),
       (∀ st ∈ l, ∀ s', Stmt.TraceSafeR R bounds st s') →
       Stmt.TraceSafeListR R bounds l s
@@ -1846,7 +1846,7 @@ matmul family) pin the loop-carried pointer registers' in-bounds addresses
 with `P` and prove the per-iteration obligation once. The `step = 0` and
 `stop ≤ cur` cases are vacuously safe, so no positivity hypothesis on `step`
 is needed. -/
-theorem Stmt.forRangeTraceSafeR_inv (R : RoundingModel) (bounds : RegionBounds)
+theorem Stmt.forRangeTraceSafeR_inv (R : MachineModel) (bounds : RegionBounds)
     (idx : RegName) (stop step : Nat) (body : List Stmt)
     (P : Nat → BlockState → Prop)
     (hstep : ∀ c s, c < stop → P c s →
@@ -1868,7 +1868,7 @@ theorem Stmt.forRangeTraceSafeR_inv (R : RoundingModel) (bounds : RegionBounds)
   termination_by cur _ _ => stop - cur
   decreasing_by omega
 
-theorem Stmt.forRangeIntTraceSafeR_inv (R : RoundingModel) (bounds : RegionBounds)
+theorem Stmt.forRangeIntTraceSafeR_inv (R : MachineModel) (bounds : RegionBounds)
     (idx : RegName) (stop : Int) (step : Nat) (body : List Stmt)
     (P : Int → BlockState → Prop)
     (hstep : ∀ c s, c < stop → P c s →
@@ -1891,7 +1891,7 @@ theorem Stmt.forRangeIntTraceSafeR_inv (R : RoundingModel) (bounds : RegionBound
   decreasing_by omega
 
 /-- Kernel-level per-execution safety. -/
-def Kernel.TraceSafeR (R : RoundingModel) (bounds : RegionBounds) (k : Kernel)
+def Kernel.TraceSafeR (R : MachineModel) (bounds : RegionBounds) (k : Kernel)
     (s : BlockState) : Prop :=
   Stmt.TraceSafeListR R bounds k.body s
 
@@ -1905,11 +1905,11 @@ variable (A : FlatAlloc)
 stored cell is `MemCell.of _ (fd.ofReal (R.storeValue fd v))` on both sides
 (float carriers translate identically), so this is `flattenState_writeMemTyped`
 with the rounded cell. -/
-theorem flattenState_writeMemAsR (hd : A.Disjoint) (R : RoundingModel)
+theorem flattenState_writeMemAsR (hd : A.Disjoint) (R : MachineModel)
     (s : BlockState) {r : RegionName} (hr : r ∈ A.regions) {o : Nat}
     (ho : o < A.extent r) (fd : FloatDType) (v : TileCarrier fd.toTileDType) :
-    A.flattenState (s.writeMemAsR R fd r o v)
-      = (A.flattenState s).writeMemAsR R fd A.flat (A.addr r o) v := by
+    A.flattenState (s.writeMemAsR R.round fd r o v)
+      = (A.flattenState s).writeMemAsR R.round fd A.flat (A.addr r o) v := by
   cases fd <;>
   · refine BlockState.ext (fun r' o' => ?_) (fun _ _ _ => rfl) (fun _ => rfl)
       (fun _ _ => rfl) (fun _ => rfl)
@@ -1934,11 +1934,11 @@ theorem flattenState_writeMemAsR (hd : A.Disjoint) (R : RoundingModel)
 /-- Flattening commutes with a single in-bounds `writeMemTypedR`: narrowing
 float channels route through `flattenState_writeMemAsR`, every other channel
 is the exact `flattenState_writeMemTyped`. -/
-theorem flattenState_writeMemTypedR (hd : A.Disjoint) (R : RoundingModel)
+theorem flattenState_writeMemTypedR (hd : A.Disjoint) (R : MachineModel)
     (s : BlockState) {r : RegionName} (hr : r ∈ A.regions) {o : Nat}
     (ho : o < A.extent r) (d : TileDType) (v : TileCarrier d) :
-    A.flattenState (s.writeMemTypedR R d r o v)
-      = (A.flattenState s).writeMemTypedR R d A.flat (A.addr r o)
+    A.flattenState (s.writeMemTypedR R.round d r o v)
+      = (A.flattenState s).writeMemTypedR R.round d A.flat (A.addr r o)
           (A.trCarrier d v) := by
   cases d
   case fp32 => exact A.flattenState_writeMemAsR hd R s hr ho .fp32 v
@@ -1960,17 +1960,17 @@ variable (A : FlatAlloc)
 flattening, provided every active write is in bounds. The per-lane
 `reg`/`off`/`v`/`act` functions cover all three access forms at once. -/
 theorem flattenState_foldl_storeR (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel)
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel)
     {ι : Type _} {d : TileDType} (l : List ι) (s : BlockState)
     (act : ι → Bool) (reg : ι → RegionName) (off : ι → Nat)
     (v : ι → TileCarrier d)
     (hbound : ∀ i ∈ l, act i = true → off i < A.extent (reg i)) :
     A.flattenState (l.foldl
       (fun acc i => if act i
-        then acc.writeMemTypedR R d (reg i) (off i) (v i) else acc) s)
+        then acc.writeMemTypedR R.round d (reg i) (off i) (v i) else acc) s)
       = l.foldl
         (fun acc i => if act i
-          then acc.writeMemTypedR R d A.flat (A.addr (reg i) (off i))
+          then acc.writeMemTypedR R.round d A.flat (A.addr (reg i) (off i))
             (A.trCarrier d (v i)) else acc) (A.flattenState s) := by
   induction l generalizing s with
   | nil => rfl
@@ -1993,7 +1993,7 @@ value may depend on the running accumulator (the `atomicAdd` shape). The
 `hv` hypothesis relates the two per-lane value functions across the
 flattening at every intermediate state. -/
 theorem flattenState_foldl_rmwR (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel)
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel)
     {ι : Type _} {d : TileDType} (l : List ι) (s : BlockState)
     (act : ι → Bool) (reg : ι → RegionName) (off : ι → Nat)
     (v vf : BlockState → ι → TileCarrier d)
@@ -2002,10 +2002,10 @@ theorem flattenState_foldl_rmwR (hd : A.Disjoint)
       vf (A.flattenState acc) i = A.trCarrier d (v acc i)) :
     A.flattenState (l.foldl
       (fun acc i => if act i
-        then acc.writeMemTypedR R d (reg i) (off i) (v acc i) else acc) s)
+        then acc.writeMemTypedR R.round d (reg i) (off i) (v acc i) else acc) s)
       = l.foldl
         (fun acc i => if act i
-          then acc.writeMemTypedR R d A.flat (A.addr (reg i) (off i))
+          then acc.writeMemTypedR R.round d A.flat (A.addr (reg i) (off i))
             (vf acc i) else acc) (A.flattenState s) := by
   induction l generalizing s with
   | nil => rfl
@@ -2025,22 +2025,69 @@ theorem flattenState_foldl_rmwR (hd : A.Disjoint)
         exact ih _ (fun i hi hact => hbound i (List.mem_cons_of_mem _ hi) hact)
           (fun acc i hi hact => hv acc i (List.mem_cons_of_mem _ hi) hact)
 
+/-- `flattenState_foldl_rmwR` for the machine layer's integer atomics: each
+lane's sum passes through a partial fit `f`, and the fold stops at the first
+lane without a value. On a data carrier (`htr`) flattening commutes with it. -/
+theorem flattenState_foldlM_rmwR (hd : A.Disjoint)
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel)
+    {ι : Type _} {d : TileDType} (l : List ι) (s : BlockState)
+    (act : ι → Bool) (reg : ι → RegionName) (off : ι → Nat)
+    (f : TileCarrier d → Option (TileCarrier d))
+    (v vf : BlockState → ι → TileCarrier d)
+    (htr : ∀ x : TileCarrier d, A.trCarrier d x = x)
+    (hbound : ∀ i ∈ l, act i = true → off i < A.extent (reg i))
+    (hv : ∀ acc i, i ∈ l → act i = true →
+      vf (A.flattenState acc) i = A.trCarrier d (v acc i)) :
+    (l.foldlM
+      (fun acc i => if act i
+        then (f (v acc i)).map (acc.writeMemTypedR R.round d (reg i) (off i))
+        else some acc) s).map A.flattenState
+      = l.foldlM
+        (fun acc i => if act i
+          then (f (vf acc i)).map
+            (acc.writeMemTypedR R.round d A.flat (A.addr (reg i) (off i)))
+          else some acc) (A.flattenState s) := by
+  induction l generalizing s with
+  | nil => rfl
+  | cons j rest ih =>
+      simp only [List.foldlM_cons, Option.bind_eq_bind]
+      have hb' : ∀ i ∈ rest, act i = true → off i < A.extent (reg i) :=
+        fun i hi hact => hbound i (List.mem_cons_of_mem _ hi) hact
+      have hv' : ∀ acc i, i ∈ rest → act i = true →
+          vf (A.flattenState acc) i = A.trCarrier d (v acc i) :=
+        fun acc i hi hact => hv acc i (List.mem_cons_of_mem _ hi) hact
+      by_cases hj : act j = true
+      · have hb := hbound j (List.mem_cons_self ..) hj
+        have hrj : reg j ∈ A.regions := by
+          by_contra hnr
+          rw [hcov _ hnr] at hb
+          exact absurd hb (Nat.not_lt_zero _)
+        rw [if_pos hj, if_pos hj, hv s j (List.mem_cons_self ..) hj, htr]
+        cases hfj : f (v s j) with
+        | none => rfl
+        | some x =>
+            simp only [Option.map_some, Option.bind_some]
+            rw [ih _ hb' hv', A.flattenState_writeMemTypedR hd R s hrj hb d x, htr]
+      · rw [if_neg hj, if_neg hj]
+        simp only [Option.bind_some]
+        exact ih _ hb' hv'
+
 end FlatAlloc
 
 /-! ## `stepStmtR` preserves `undef` on the covered fragment -/
 
-@[simp] theorem BlockState.writeMemTypedR_undef (R : RoundingModel)
+@[simp] theorem BlockState.writeMemTypedR_undef (R : MachineModel)
     (s : BlockState) (dtype : TileDType) (region : RegionName) (offset : Nat)
     (v : TileCarrier dtype) (r : RegionName) (o : Nat) :
-    (s.writeMemTypedR R dtype region offset v).undef r o = s.undef r o := by
+    (s.writeMemTypedR R.round dtype region offset v).undef r o = s.undef r o := by
   cases dtype <;> rfl
 
-private theorem foldl_guarded_writeR_undef (R : RoundingModel)
+private theorem foldl_guarded_writeR_undef (R : MachineModel)
     {ι : Type _} {d : TileDType}
     (l : List ι) (s : BlockState) (act : ι → Bool) (reg : ι → RegionName)
     (off : ι → Nat) (v : BlockState → ι → TileCarrier d) :
     (l.foldl (fun acc i => if act i
-      then acc.writeMemTypedR R d (reg i) (off i) (v acc i) else acc) s).undef
+      then acc.writeMemTypedR R.round d (reg i) (off i) (v acc i) else acc) s).undef
       = s.undef := by
   induction l generalizing s with
   | nil => rfl
@@ -2053,10 +2100,48 @@ private theorem foldl_guarded_writeR_undef (R : RoundingModel)
       · rw [if_neg hj]
         exact ih _
 
+/-- `foldl_guarded_writeR_undef` for the lane fold of an integer atomic. -/
+private theorem foldlM_guarded_writeR_undef (R : MachineModel)
+    {ι : Type _} {d : TileDType} :
+    ∀ (l : List ι) (s s' : BlockState) (act : ι → Bool) (reg : ι → RegionName)
+      (off : ι → Nat) (v : BlockState → ι → Option (TileCarrier d)),
+      l.foldlM (fun acc i => if act i
+        then (v acc i).map (acc.writeMemTypedR R.round d (reg i) (off i))
+        else some acc) s = some s' → s'.undef = s.undef
+  | [], s, s', _, _, _, _, h => by
+      simp only [List.foldlM_nil, Option.pure_def, Option.some.injEq] at h
+      rw [h]
+  | j :: rest, s, s', act, reg, off, v, h => by
+      simp only [List.foldlM_cons, Option.bind_eq_bind] at h
+      obtain ⟨a, ha, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [foldlM_guarded_writeR_undef R rest a s' act reg off v h]
+      split_ifs at ha
+      · obtain ⟨x, -, rfl⟩ := Option.map_eq_some_iff.mp ha
+        funext rr oo
+        exact BlockState.writeMemTypedR_undef ..
+      · cases ha; rfl
+
+set_option maxHeartbeats 1600000 in
+/-- An integer atomic the machine fits never changes `undef`. -/
+private theorem stepStmtR_atomicAdd_fit_undef (R : MachineModel) {d : TileDType}
+    (nd : NumericDType d) {sh : TileShape} (mem : MemAccess d sh) (val : Op d sh)
+    (mask : MaskOpt d sh) {width : Option IntCheck}
+    {fit : TileCarrier d → Option (TileCarrier d)}
+    (hfit : R.int.atomicFit? width d = some fit) {s s' : BlockState}
+    (h : stepStmtR R (.atomicAdd nd sh mem val mask width) s = some s') :
+    s'.undef = s.undef := by
+  rw [stepStmtR.eq_def] at h
+  simp only [hfit] at h
+  rcases mask with _ | m | ⟨m, o⟩ <;> rcases mem with ⟨r, off⟩ | p | ⟨p, bc⟩ <;>
+  · simp only [Option.bind_eq_bind, Option.pure_def, Option.bind_map,
+      Function.comp_def, Option.bind_eq_some_iff] at h
+    repeat (obtain ⟨_, -, h⟩ := (h : ∃ _, _ ∧ _))
+    exact foldlM_guarded_writeR_undef R _ _ _ _ _ _ _ h
+
 mutual
 
 /-- On the covered fragment, stepping a statement never changes `undef`. -/
-theorem stepStmtR_undef (R : RoundingModel) : ∀ (st : Stmt) (s s' : BlockState),
+theorem stepStmtR_undef (R : MachineModel) : ∀ (st : Stmt) (s s' : BlockState),
     st.FlattenOkR → stepStmtR R st s = some s' → s'.undef = s.undef
   | .assign d sh n e, s, s', _, h => by
       simp only [stepStmtR] at h
@@ -2210,7 +2295,10 @@ theorem stepStmtR_undef (R : RoundingModel) : ∀ (st : Stmt) (s s' : BlockState
                         = some s' := h
                     obtain rfl := Option.some_inj.mp h
                     exact foldl_guarded_writeR_undef ..
-  | .atomicAdd nd sh mem val mask, s, s', _, h => by
+  | @Stmt.atomicAdd d nd sh mem val mask width, s, s', _, h => by
+      cases hfit : R.int.atomicFit? width d
+      case some fit => exact stepStmtR_atomicAdd_fit_undef R nd mem val mask hfit h
+      rw [stepStmtR_atomicAdd_of_atomicFit_none hfit] at h
       rcases mask with _ | m | ⟨m, o⟩ <;> rcases mem with ⟨r, off⟩ | p | ⟨p, bc⟩
       · simp only [stepStmtR] at h
         cases hvv : evalOpR R val s with
@@ -2443,7 +2531,7 @@ theorem stepStmtR_undef (R : RoundingModel) : ∀ (st : Stmt) (s s' : BlockState
     all_goals omega
 
 /-- List version of `stepStmtR_undef R`. -/
-theorem stepStmtsR_undef (R : RoundingModel) : ∀ (l : List Stmt) (s s' : BlockState),
+theorem stepStmtsR_undef (R : MachineModel) : ∀ (l : List Stmt) (s s' : BlockState),
     StmtList.FlattenOkR l → stepStmtsR R l s = some s' → s'.undef = s.undef
   | [], s, s', _, h => by
       simp only [stepStmtsR] at h
@@ -2463,7 +2551,7 @@ theorem stepStmtsR_undef (R : RoundingModel) : ∀ (l : List Stmt) (s s' : Block
   decreasing_by all_goals (simp_wf; omega)
 
 /-- `forLoop` auxiliary version of `stepStmtR_undef R`. -/
-theorem stepForLoopAuxR_undef (R : RoundingModel) : ∀ (idx : RegName) (start n : Nat)
+theorem stepForLoopAuxR_undef (R : MachineModel) : ∀ (idx : RegName) (start n : Nat)
     (body : List Stmt) (s s' : BlockState),
     StmtList.FlattenOkR body →
     stepForLoopAuxR R idx start n body s = some s' → s'.undef = s.undef
@@ -2484,7 +2572,7 @@ theorem stepForLoopAuxR_undef (R : RoundingModel) : ∀ (idx : RegName) (start n
   decreasing_by all_goals (simp_wf; omega)
 
 /-- `forRange` auxiliary version of `stepStmtR_undef R`. -/
-theorem stepForRangeAuxR_undef (R : RoundingModel) : ∀ (idx : RegName) (cur stop step : Nat)
+theorem stepForRangeAuxR_undef (R : MachineModel) : ∀ (idx : RegName) (cur stop step : Nat)
     (body : List Stmt) (s s' : BlockState),
     StmtList.FlattenOkR body →
     stepForRangeAuxR R idx cur stop step body s = some s' → s'.undef = s.undef
@@ -2508,7 +2596,7 @@ theorem stepForRangeAuxR_undef (R : RoundingModel) : ∀ (idx : RegName) (cur st
   termination_by _ cur stop step body _ _ _ _ => (sizeOf body + 1, stop - cur)
   decreasing_by all_goals (simp_wf; omega)
 
-theorem stepForRangeIntAuxR_undef (R : RoundingModel) : ∀ (idx : RegName) (cur stop : Int) (step : Nat)
+theorem stepForRangeIntAuxR_undef (R : MachineModel) : ∀ (idx : RegName) (cur stop : Int) (step : Nat)
     (body : List Stmt) (s s' : BlockState),
     StmtList.FlattenOkR body →
     stepForRangeIntAuxR R idx cur stop step body s = some s' → s'.undef = s.undef
@@ -2536,13 +2624,417 @@ end
 
 /-! ## Statement-level bridge under `R` -/
 
+set_option maxHeartbeats 1600000 in
+/-- The statement-level bridge for an integer atomic the machine fits: its
+lane fold, which stops at a sum without a value, commutes with flattening as
+the exact one does (`flattenState_foldlM_rmwR`). -/
+theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoint)
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel) {d : TileDType}
+    (nd : NumericDType d) {sh : TileShape} (mem : MemAccess d sh) (val : Op d sh)
+    (mask : MaskOpt d sh) {width : Option IntCheck}
+    {fit : TileCarrier d → Option (TileCarrier d)}
+    (hfit : R.int.atomicFit? width d = some fit) (s : BlockState)
+    (hms : (Stmt.atomicAdd nd sh mem val mask width).TraceSafeR R A.extent s)
+    (hok : (Stmt.atomicAdd nd sh mem val mask width).FlattenOkR)
+    (hu : s.undef = fun _ _ => 0) :
+    stepStmtR R (A.flattenStmt (.atomicAdd nd sh mem val mask width)) (A.flattenState s)
+      = (stepStmtR R (.atomicAdd nd sh mem val mask width) s).map A.flattenState := by
+  simp only [Stmt.TraceSafeR] at hms
+  simp only [Stmt.FlattenOkR] at hok
+  simp only [FlatAlloc.flattenStmt]
+  rw [stepStmtR.eq_def, stepStmtR.eq_def]
+  simp only [hfit]
+  rcases mask with _ | m | ⟨m, o⟩ <;> rcases mem with ⟨r, off⟩ | p | ⟨p, bc⟩ <;>
+    simp only [FlatAlloc.flattenAccess, FlatAlloc.flattenMask]
+  · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
+    obtain ⟨hokmem, hokval, hokmask⟩ := hok
+    simp only [MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR] at haddr
+    try simp only
+    rw [A.evalOpR_flatten hd hcov R val s hmsval hokval hu,
+      A.trTileFun_data nd.ne_ptr nd.ne_blockPtr, Option.map_id, id_eq]
+    cases hvv : evalOpR R val s with
+    | none => rfl
+    | some values =>
+        rw [evalOpR_shiftAdd,
+          show evalOpR R (A.flattenOp off) (A.flattenState s) = evalOpR R off s from by
+            rw [A.evalOpR_flatten hd hcov R off s hmsmem hokmem hu,
+              A.trTileFun_data (d := .nat) (by decide) (by decide),
+              Option.map_id, id_eq]]
+        cases hoffs : evalOpR R off s with
+        | none => rfl
+        | some offs =>
+            have hfold := A.flattenState_foldlM_rmwR hd hcov R
+              (TileShape.allIndices sh) s (f := fit)
+              (htr := A.trCarrier_data nd.ne_ptr nd.ne_blockPtr)
+              (act := fun _ => true)
+              (reg := fun _ => (Region.cast r : RegionName))
+              (off := fun i => offs.data i)
+              (v := fun acc i => nd.add (acc.readMemValue _ (Region.cast r) (offs.data i)) (values.data i))
+              (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
+              (fun i _ _ => haddr offs hoffs i trivial)
+              (fun acc i _ _ => by
+                simp only []
+                have hb2 := haddr offs hoffs i trivial
+                have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
+                  by_contra hnr
+                  rw [hcov _ hnr] at hb2
+                  exact absurd hb2 (Nat.not_lt_zero _)
+                rw [A.flattenState_readMemValue hd acc hr2 hb2 _
+                    ⟨nd.ne_ptr, nd.ne_blockPtr⟩,
+                  A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
+            exact hfold.symm
+  · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
+    obtain ⟨hokmem, hokval, hokmask⟩ := hok
+    simp only [MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR] at haddr
+    try simp only
+    rw [A.evalOpR_flatten hd hcov R val s hmsval hokval hu,
+      A.trTileFun_data nd.ne_ptr nd.ne_blockPtr, Option.map_id, id_eq]
+    cases hvv : evalOpR R val s with
+    | none => rfl
+    | some values =>
+        rw [A.evalOpR_flatten hd hcov R p s hmsmem hokmem hu]
+        cases hps : evalOpR R p s with
+        | none => rfl
+        | some ps =>
+            have hfold := A.flattenState_foldlM_rmwR hd hcov R
+              (TileShape.allIndices sh) s (f := fit)
+              (htr := A.trCarrier_data nd.ne_ptr nd.ne_blockPtr)
+              (act := fun _ => true)
+              (reg := fun i => (ps.data i).1)
+              (off := fun i => (ps.data i).2)
+              (v := fun acc i => nd.add (acc.readMemValue _ (ps.data i).1 (ps.data i).2) (values.data i))
+              (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2)) (values.data i))
+              (fun i _ _ => haddr ps hps i trivial)
+              (fun acc i _ _ => by
+                simp only []
+                have hb2 := haddr ps hps i trivial
+                have hr2 : (ps.data i).1 ∈ A.regions := by
+                  by_contra hnr
+                  rw [hcov _ hnr] at hb2
+                  exact absurd hb2 (Nat.not_lt_zero _)
+                rw [A.flattenState_readMemValue hd acc hr2 hb2 _
+                    ⟨nd.ne_ptr, nd.ne_blockPtr⟩,
+                  A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
+            exact hfold.symm
+  · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
+    obtain ⟨hokmem, hokval, hokmask⟩ := hok
+    simp only [MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR] at haddr
+    try simp only
+    rw [A.evalOpR_flatten hd hcov R val s hmsval hokval hu,
+      A.trTileFun_data nd.ne_ptr nd.ne_blockPtr, Option.map_id, id_eq]
+    cases hvv : evalOpR R val s with
+    | none => rfl
+    | some values =>
+        rw [A.evalOpR_flatten hd hcov R p s hmsmem hokmem hu]
+        cases hps : evalOpR R p s with
+        | none => rfl
+        | some ps =>
+            have hfold := A.flattenState_foldlM_rmwR hd hcov R
+              (TileShape.allIndices sh) s (f := fit)
+              (htr := A.trCarrier_data nd.ne_ptr nd.ne_blockPtr)
+              (act := fun i => true && (ps.data i).inBounds (TileShape.indexToList sh i) bc)
+              (reg := fun i => (ps.data i).region)
+              (off := fun i => (ps.data i).address (TileShape.indexToList sh i))
+              (v := fun acc i => nd.add (acc.readMemValue _ (ps.data i).region ((ps.data i).address (TileShape.indexToList sh i))) (values.data i))
+              (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).region ((ps.data i).address (TileShape.indexToList sh i)))) (values.data i))
+              (fun i _ hact => by
+                simp only [Bool.and_eq_true] at hact
+                exact haddr ps hps i trivial hact.2)
+              (fun acc i _ hact => by
+                simp only []
+                simp only [Bool.and_eq_true] at hact
+                have hb2 := haddr ps hps i trivial hact.2
+                have hr2 : (ps.data i).region ∈ A.regions := by
+                  by_contra hnr
+                  rw [hcov _ hnr] at hb2
+                  exact absurd hb2 (Nat.not_lt_zero _)
+                rw [A.flattenState_readMemValue hd acc hr2 hb2 _
+                    ⟨nd.ne_ptr, nd.ne_blockPtr⟩,
+                  A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
+            refine Eq.trans ?_ hfold.symm
+            simp only [Option.bind_eq_bind, Option.map_some, Option.bind_some]
+            congr 1
+            funext acc i
+            simp only [FlatAlloc.trTile, FlatAlloc.trCarrier_blockPtr_region,
+              FlatAlloc.trCarrier_blockPtr_address,
+              FlatAlloc.trCarrier_blockPtr_inBounds]
+            rfl
+  · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
+    obtain ⟨hokmem, hokval, hokmask⟩ := hok
+    simp only [MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR] at haddr
+    try simp only
+    rw [A.evalOpR_flatten hd hcov R val s hmsval hokval hu,
+      A.trTileFun_data nd.ne_ptr nd.ne_blockPtr, Option.map_id, id_eq]
+    cases hvv : evalOpR R val s with
+    | none => rfl
+    | some values =>
+        rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
+            rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask hu,
+              A.trTileFun_data (d := .bool) (by decide) (by decide),
+              Option.map_id, id_eq]]
+        cases hm : evalOpR R m s with
+        | none => rfl
+        | some ms =>
+            rw [evalOpR_shiftAdd,
+              show evalOpR R (A.flattenOp off) (A.flattenState s) = evalOpR R off s from by
+                rw [A.evalOpR_flatten hd hcov R off s hmsmem hokmem hu,
+                  A.trTileFun_data (d := .nat) (by decide) (by decide),
+                  Option.map_id, id_eq]]
+            cases hoffs : evalOpR R off s with
+            | none => rfl
+            | some offs =>
+                have hfold := A.flattenState_foldlM_rmwR hd hcov R
+                  (TileShape.allIndices sh) s (f := fit)
+                  (htr := A.trCarrier_data nd.ne_ptr nd.ne_blockPtr)
+                  (act := fun i => ms.data i)
+                  (reg := fun _ => (Region.cast r : RegionName))
+                  (off := fun i => offs.data i)
+                  (v := fun acc i => nd.add (acc.readMemValue _ (Region.cast r) (offs.data i)) (values.data i))
+                  (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
+                  (fun i _ hact => haddr offs hoffs i ⟨ms, hm, hact⟩)
+                  (fun acc i _ hact => by
+                    simp only []
+                    have hb2 := haddr offs hoffs i ⟨ms, hm, hact⟩
+                    have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
+                      by_contra hnr
+                      rw [hcov _ hnr] at hb2
+                      exact absurd hb2 (Nat.not_lt_zero _)
+                    rw [A.flattenState_readMemValue hd acc hr2 hb2 _
+                        ⟨nd.ne_ptr, nd.ne_blockPtr⟩,
+                      A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
+                exact hfold.symm
+  · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
+    obtain ⟨hokmem, hokval, hokmask⟩ := hok
+    simp only [MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR] at haddr
+    try simp only
+    rw [A.evalOpR_flatten hd hcov R val s hmsval hokval hu,
+      A.trTileFun_data nd.ne_ptr nd.ne_blockPtr, Option.map_id, id_eq]
+    cases hvv : evalOpR R val s with
+    | none => rfl
+    | some values =>
+        rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
+            rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask hu,
+              A.trTileFun_data (d := .bool) (by decide) (by decide),
+              Option.map_id, id_eq]]
+        cases hm : evalOpR R m s with
+        | none => rfl
+        | some ms =>
+            rw [A.evalOpR_flatten hd hcov R p s hmsmem hokmem hu]
+            cases hps : evalOpR R p s with
+            | none => rfl
+            | some ps =>
+                have hfold := A.flattenState_foldlM_rmwR hd hcov R
+                  (TileShape.allIndices sh) s (f := fit)
+                  (htr := A.trCarrier_data nd.ne_ptr nd.ne_blockPtr)
+                  (act := fun i => ms.data i)
+                  (reg := fun i => (ps.data i).1)
+                  (off := fun i => (ps.data i).2)
+                  (v := fun acc i => nd.add (acc.readMemValue _ (ps.data i).1 (ps.data i).2) (values.data i))
+                  (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2)) (values.data i))
+                  (fun i _ hact => haddr ps hps i ⟨ms, hm, hact⟩)
+                  (fun acc i _ hact => by
+                    simp only []
+                    have hb2 := haddr ps hps i ⟨ms, hm, hact⟩
+                    have hr2 : (ps.data i).1 ∈ A.regions := by
+                      by_contra hnr
+                      rw [hcov _ hnr] at hb2
+                      exact absurd hb2 (Nat.not_lt_zero _)
+                    rw [A.flattenState_readMemValue hd acc hr2 hb2 _
+                        ⟨nd.ne_ptr, nd.ne_blockPtr⟩,
+                      A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
+                exact hfold.symm
+  · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
+    obtain ⟨hokmem, hokval, hokmask⟩ := hok
+    simp only [MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR] at haddr
+    try simp only
+    rw [A.evalOpR_flatten hd hcov R val s hmsval hokval hu,
+      A.trTileFun_data nd.ne_ptr nd.ne_blockPtr, Option.map_id, id_eq]
+    cases hvv : evalOpR R val s with
+    | none => rfl
+    | some values =>
+        rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
+            rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask hu,
+              A.trTileFun_data (d := .bool) (by decide) (by decide),
+              Option.map_id, id_eq]]
+        cases hm : evalOpR R m s with
+        | none => rfl
+        | some ms =>
+            rw [A.evalOpR_flatten hd hcov R p s hmsmem hokmem hu]
+            cases hps : evalOpR R p s with
+            | none => rfl
+            | some ps =>
+                have hfold := A.flattenState_foldlM_rmwR hd hcov R
+                  (TileShape.allIndices sh) s (f := fit)
+                  (htr := A.trCarrier_data nd.ne_ptr nd.ne_blockPtr)
+                  (act := fun i => ms.data i && (ps.data i).inBounds (TileShape.indexToList sh i) bc)
+                  (reg := fun i => (ps.data i).region)
+                  (off := fun i => (ps.data i).address (TileShape.indexToList sh i))
+                  (v := fun acc i => nd.add (acc.readMemValue _ (ps.data i).region ((ps.data i).address (TileShape.indexToList sh i))) (values.data i))
+                  (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).region ((ps.data i).address (TileShape.indexToList sh i)))) (values.data i))
+                  (fun i _ hact => by
+                    simp only [Bool.and_eq_true] at hact
+                    exact haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2)
+                  (fun acc i _ hact => by
+                    simp only []
+                    simp only [Bool.and_eq_true] at hact
+                    have hb2 := haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2
+                    have hr2 : (ps.data i).region ∈ A.regions := by
+                      by_contra hnr
+                      rw [hcov _ hnr] at hb2
+                      exact absurd hb2 (Nat.not_lt_zero _)
+                    rw [A.flattenState_readMemValue hd acc hr2 hb2 _
+                        ⟨nd.ne_ptr, nd.ne_blockPtr⟩,
+                      A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
+                refine Eq.trans ?_ hfold.symm
+                simp only [Option.bind_eq_bind, Option.map_some, Option.bind_some]
+                congr 1
+                funext acc i
+                simp only [FlatAlloc.trTile, FlatAlloc.trCarrier_blockPtr_region,
+                  FlatAlloc.trCarrier_blockPtr_address,
+                  FlatAlloc.trCarrier_blockPtr_inBounds]
+                rfl
+  · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
+    obtain ⟨hokmem, hokval, hokmask⟩ := hok
+    simp only [MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR] at haddr
+    try simp only
+    rw [A.evalOpR_flatten hd hcov R val s hmsval hokval hu,
+      A.trTileFun_data nd.ne_ptr nd.ne_blockPtr, Option.map_id, id_eq]
+    cases hvv : evalOpR R val s with
+    | none => rfl
+    | some values =>
+        rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
+            rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+              A.trTileFun_data (d := .bool) (by decide) (by decide),
+              Option.map_id, id_eq]]
+        cases hm : evalOpR R m s with
+        | none => rfl
+        | some ms =>
+            rw [evalOpR_shiftAdd,
+              show evalOpR R (A.flattenOp off) (A.flattenState s) = evalOpR R off s from by
+                rw [A.evalOpR_flatten hd hcov R off s hmsmem hokmem hu,
+                  A.trTileFun_data (d := .nat) (by decide) (by decide),
+                  Option.map_id, id_eq]]
+            cases hoffs : evalOpR R off s with
+            | none => rfl
+            | some offs =>
+                have hfold := A.flattenState_foldlM_rmwR hd hcov R
+                  (TileShape.allIndices sh) s (f := fit)
+                  (htr := A.trCarrier_data nd.ne_ptr nd.ne_blockPtr)
+                  (act := fun i => ms.data i)
+                  (reg := fun _ => (Region.cast r : RegionName))
+                  (off := fun i => offs.data i)
+                  (v := fun acc i => nd.add (acc.readMemValue _ (Region.cast r) (offs.data i)) (values.data i))
+                  (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
+                  (fun i _ hact => haddr offs hoffs i ⟨ms, hm, hact⟩)
+                  (fun acc i _ hact => by
+                    simp only []
+                    have hb2 := haddr offs hoffs i ⟨ms, hm, hact⟩
+                    have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
+                      by_contra hnr
+                      rw [hcov _ hnr] at hb2
+                      exact absurd hb2 (Nat.not_lt_zero _)
+                    rw [A.flattenState_readMemValue hd acc hr2 hb2 _
+                        ⟨nd.ne_ptr, nd.ne_blockPtr⟩,
+                      A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
+                exact hfold.symm
+  · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
+    obtain ⟨hokmem, hokval, hokmask⟩ := hok
+    simp only [MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR] at haddr
+    try simp only
+    rw [A.evalOpR_flatten hd hcov R val s hmsval hokval hu,
+      A.trTileFun_data nd.ne_ptr nd.ne_blockPtr, Option.map_id, id_eq]
+    cases hvv : evalOpR R val s with
+    | none => rfl
+    | some values =>
+        rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
+            rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+              A.trTileFun_data (d := .bool) (by decide) (by decide),
+              Option.map_id, id_eq]]
+        cases hm : evalOpR R m s with
+        | none => rfl
+        | some ms =>
+            rw [A.evalOpR_flatten hd hcov R p s hmsmem hokmem hu]
+            cases hps : evalOpR R p s with
+            | none => rfl
+            | some ps =>
+                have hfold := A.flattenState_foldlM_rmwR hd hcov R
+                  (TileShape.allIndices sh) s (f := fit)
+                  (htr := A.trCarrier_data nd.ne_ptr nd.ne_blockPtr)
+                  (act := fun i => ms.data i)
+                  (reg := fun i => (ps.data i).1)
+                  (off := fun i => (ps.data i).2)
+                  (v := fun acc i => nd.add (acc.readMemValue _ (ps.data i).1 (ps.data i).2) (values.data i))
+                  (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2)) (values.data i))
+                  (fun i _ hact => haddr ps hps i ⟨ms, hm, hact⟩)
+                  (fun acc i _ hact => by
+                    simp only []
+                    have hb2 := haddr ps hps i ⟨ms, hm, hact⟩
+                    have hr2 : (ps.data i).1 ∈ A.regions := by
+                      by_contra hnr
+                      rw [hcov _ hnr] at hb2
+                      exact absurd hb2 (Nat.not_lt_zero _)
+                    rw [A.flattenState_readMemValue hd acc hr2 hb2 _
+                        ⟨nd.ne_ptr, nd.ne_blockPtr⟩,
+                      A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
+                exact hfold.symm
+  · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
+    obtain ⟨hokmem, hokval, hokmask⟩ := hok
+    simp only [MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR] at haddr
+    try simp only
+    rw [A.evalOpR_flatten hd hcov R val s hmsval hokval hu,
+      A.trTileFun_data nd.ne_ptr nd.ne_blockPtr, Option.map_id, id_eq]
+    cases hvv : evalOpR R val s with
+    | none => rfl
+    | some values =>
+        rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
+            rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+              A.trTileFun_data (d := .bool) (by decide) (by decide),
+              Option.map_id, id_eq]]
+        cases hm : evalOpR R m s with
+        | none => rfl
+        | some ms =>
+            rw [A.evalOpR_flatten hd hcov R p s hmsmem hokmem hu]
+            cases hps : evalOpR R p s with
+            | none => rfl
+            | some ps =>
+                have hfold := A.flattenState_foldlM_rmwR hd hcov R
+                  (TileShape.allIndices sh) s (f := fit)
+                  (htr := A.trCarrier_data nd.ne_ptr nd.ne_blockPtr)
+                  (act := fun i => ms.data i && (ps.data i).inBounds (TileShape.indexToList sh i) bc)
+                  (reg := fun i => (ps.data i).region)
+                  (off := fun i => (ps.data i).address (TileShape.indexToList sh i))
+                  (v := fun acc i => nd.add (acc.readMemValue _ (ps.data i).region ((ps.data i).address (TileShape.indexToList sh i))) (values.data i))
+                  (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).region ((ps.data i).address (TileShape.indexToList sh i)))) (values.data i))
+                  (fun i _ hact => by
+                    simp only [Bool.and_eq_true] at hact
+                    exact haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2)
+                  (fun acc i _ hact => by
+                    simp only []
+                    simp only [Bool.and_eq_true] at hact
+                    have hb2 := haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2
+                    have hr2 : (ps.data i).region ∈ A.regions := by
+                      by_contra hnr
+                      rw [hcov _ hnr] at hb2
+                      exact absurd hb2 (Nat.not_lt_zero _)
+                    rw [A.flattenState_readMemValue hd acc hr2 hb2 _
+                        ⟨nd.ne_ptr, nd.ne_blockPtr⟩,
+                      A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
+                refine Eq.trans ?_ hfold.symm
+                simp only [Option.bind_eq_bind, Option.map_some, Option.bind_some]
+                congr 1
+                funext acc i
+                simp only [FlatAlloc.trTile, FlatAlloc.trCarrier_blockPtr_region,
+                  FlatAlloc.trCarrier_blockPtr_address,
+                  FlatAlloc.trCarrier_blockPtr_inBounds]
+                rfl
+
 mutual
 
 /-- **Statement-level bridge under `R`**: on the covered fragment, stepping
 the translated statement with `stepStmtR R` in the flattened state is the
 flattening of the source `R`-step. -/
 theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel) :
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel) :
     ∀ (st : Stmt) (s : BlockState),
       st.TraceSafeR R A.extent s → st.FlattenOkR → s.undef = (fun _ _ => 0) →
       stepStmtR R (A.flattenStmt st) (A.flattenState s)
@@ -2791,10 +3283,14 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       FlatAlloc.trCarrier_blockPtr_address,
                       FlatAlloc.trCarrier_blockPtr_inBounds]
                     rfl
-  | .atomicAdd nd sh mem val mask, s, hms, hok, hu => by
+  | @Stmt.atomicAdd d nd sh mem val mask width, s, hms, hok, hu => by
+      cases hfit : R.int.atomicFit? width d
+      case some fit =>
+        exact A.stepStmtR_flatten_atomicAdd_fit hd hcov R nd mem val mask hfit s hms hok hu
       simp only [Stmt.TraceSafeR] at hms
       simp only [Stmt.FlattenOkR] at hok
       simp only [FlatAlloc.flattenStmt]
+      rw [stepStmtR_atomicAdd_of_atomicFit_none hfit, stepStmtR_atomicAdd_of_atomicFit_none hfit]
       rcases mask with _ | m | ⟨m, o⟩ <;> rcases mem with ⟨r, off⟩ | p | ⟨p, bc⟩ <;>
         simp only [FlatAlloc.flattenAccess, FlatAlloc.flattenMask]
       · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
@@ -3326,7 +3822,7 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
 
 /-- List version of the statement bridge. -/
 theorem FlatAlloc.stepStmtsR_flatten (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel) :
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel) :
     ∀ (l : List Stmt) (s : BlockState),
       Stmt.TraceSafeListR R A.extent l s → StmtList.FlattenOkR l →
       s.undef = (fun _ _ => 0) →
@@ -3353,7 +3849,7 @@ theorem FlatAlloc.stepStmtsR_flatten (A : FlatAlloc) (hd : A.Disjoint)
 
 /-- `forLoop` auxiliary bridge. -/
 theorem FlatAlloc.stepForLoopAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel) :
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel) :
     ∀ (idx : RegName) (start n : Nat) (body : List Stmt) (s : BlockState),
       Stmt.forLoopTraceSafeR R A.extent idx start n body s →
       StmtList.FlattenOkR body → s.undef = (fun _ _ => 0) →
@@ -3388,7 +3884,7 @@ theorem FlatAlloc.stepForLoopAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
 
 /-- `forRange` auxiliary bridge. -/
 theorem FlatAlloc.stepForRangeAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel) :
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel) :
     ∀ (idx : RegName) (cur stop step : Nat) (body : List Stmt)
       (s : BlockState),
       Stmt.forRangeTraceSafeR R A.extent idx cur stop step body s →
@@ -3428,7 +3924,7 @@ theorem FlatAlloc.stepForRangeAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
   decreasing_by all_goals (simp_wf; omega)
 
 theorem FlatAlloc.stepForRangeIntAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel) :
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel) :
     ∀ (idx : RegName) (cur stop : Int) (step : Nat) (body : List Stmt)
       (s : BlockState),
       Stmt.forRangeIntTraceSafeR R A.extent idx cur stop step body s →
@@ -3476,7 +3972,7 @@ is discharged per trace by `Op.SafeAtR`): running the translated kernel under
 run. Every region-model rounding-surface theorem transports along this
 equation to a single flat address space. -/
 theorem FlatAlloc.execR_flattenR (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel) (k : Kernel)
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel) (k : Kernel)
     (s : BlockState) (hms : k.TraceSafeR R A.extent s) (hok : k.FlattenOkR)
     (hu : s.undef = (fun _ _ => 0)) (hv : k.ShapesValid) :
     execR R (A.flattenKernel k) (A.flattenState s)
@@ -3491,7 +3987,7 @@ translated kernel under `execR R` on the flattened state is the flattening
 of the source `execR R` run. Every region-model rounding-surface theorem
 transports along this equation to a single flat address space. -/
 theorem FlatAlloc.execR_flatten (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel) (k : Kernel)
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel) (k : Kernel)
     (s : BlockState) (hms : k.TraceSafeR R A.extent s) (hok : k.FlattenOk)
     (hu : s.undef = (fun _ _ => 0)) (hv : k.ShapesValid) :
     execR R (A.flattenKernel k) (A.flattenState s)
@@ -3519,7 +4015,7 @@ conclusion shape — final memories agree at every cell), then the flat-model
 runs of their translations from the flattened state do too. The safety and
 fragment side conditions are per kernel, exactly as in `execR_flatten`. -/
 theorem FlatAlloc.refineR_mem_flatten (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : RoundingModel)
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel)
     (lhs rhs : Kernel) (s : BlockState)
     (hmsL : lhs.TraceSafeR R A.extent s) (hokL : lhs.FlattenOk)
     (hmsR : rhs.TraceSafeR R A.extent s) (hokR : rhs.FlattenOk)

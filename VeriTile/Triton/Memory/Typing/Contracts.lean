@@ -260,7 +260,7 @@ def Stmt.RespectsRegionTyping (Γ : RegionTyping) : Stmt → Prop
   | .store dtype _ mem val mask =>
       mem.RespectsRegionTyping Γ dtype ∧
       val.RespectsRegionTyping Γ ∧ mask.RespectsRegionTyping Γ
-  | @Stmt.atomicAdd dtype _ _ mem val mask =>
+  | @Stmt.atomicAdd dtype _ _ mem val mask _ =>
       mem.RespectsRegionTyping Γ dtype ∧
       val.RespectsRegionTyping Γ ∧ mask.RespectsRegionTyping Γ
   | .atomicRMW _ dtype _ mem input extraInput mask _ =>

@@ -664,22 +664,25 @@ partial def expandBoolMaskMul? (expandExpr : ExprExpander) (env : Env)
 
 /-- Triton 3.7.1 lowers signed `//` and `%` to LLVM `sdiv` and `srem`, which
 are undefined for the least value divided by -1 at every width and are not
-sanitized. That case has no value. A divisor that cannot be -1 (a natural
-value or a literal other than -1) needs no condition. Python integers keep
-Python arithmetic. -/
+sanitized. Inside the type that is the one quotient outside it, so the
+integer modes check the quotient's range (`FitKind.undefined`); `exec` keeps
+the exact result. A remainder is checked through its quotient, which `exec`
+compares with itself. A divisor that cannot be -1 (a natural value or a
+literal other than -1) needs no check. Python integers keep Python
+arithmetic. -/
 def definedSignedDivision (env : Env) (ctx : String) (a b : TSyntax `tritonExpr)
-    (divisorNatural : Bool) (xShape yShape : SInfo) (bc x y result : TSyntax `term) :
-    MacroM (TSyntax `term) := do
+    (divisorNatural : Bool) (outShape : SInfo) (quotient result : TSyntax `term)
+    (isQuotient : Bool) : MacroM (TSyntax `term) := do
   let otherLiteral := (pythonIntegerLiteralValue? b).any (· ≠ -1)
   if divisorNatural || otherLiteral then return result
   let whole ← `(tritonExpr| $a // $b)
   if pythonIntegerSyntax env whole then return result
   let width := (signedWidthIn env (fun _ => none) whole).getD 32
-  let lo : TSyntax `num := ⟨Syntax.mkNumLit (toString (2 ^ (width - 1)))⟩
-  let (bcx, _) ← broadcastTerm xShape SInfo.scalar ctx
-  let (bcy, _) ← broadcastTerm yShape SInfo.scalar ctx
-  `(Op.intRequire (Op.boolOr $bc (Op.ne ComparableDType.int $bcx $x (Op.constInt (-$lo)))
-      (Op.ne ComparableDType.int $bcy $y (Op.constInt (-1)))) $result)
+  let ty ← intTypeTerm Bool.true width
+  if isQuotient then return ← `(Op.intFit ⟨$ty, FitKind.undefined⟩ $result)
+  let (same, _) ← broadcastTerm outShape outShape ctx
+  `(Op.intRequire (Op.ge ComparableDType.int $same
+      (Op.intFit ⟨$ty, FitKind.undefined⟩ $quotient) $quotient) $result)
 
 partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
@@ -701,7 +704,9 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
   let b' ← requireNonzeroDivisor ctx a' b'
   let result ← `($op $ip $bc $a'.term $b'.term)
   if storageCarrier a'.dtype == .int then
-    return ⟨← definedSignedDivision env ctx a b divisorNatural a'.shape b'.shape bc x y result,
+    let isQuotient := match op with | `(Op.tritonDiv) => Bool.true | _ => Bool.false
+    let quotient ← `(Op.tritonDiv $ip $bc $x $y)
+    return ⟨← definedSignedDivision env ctx a b divisorNatural outShape quotient result isQuotient,
       a'.dtype,
       outShape, none, none⟩
   pure ⟨result, a'.dtype, outShape, none, none⟩
@@ -741,8 +746,8 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
     let numerator := numerator.term
     let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
     let quotient ← `(Op.tritonDiv IntegralDType.int $divBc $numerator $divisor.term)
-    return ⟨← definedSignedDivision env "tl.cdiv" width b divisorNatural outShape b'.shape divBc
-        numerator b'.term quotient, .int, outShape, none, none⟩
+    return ⟨← definedSignedDivision env "tl.cdiv" width b divisorNatural outShape quotient
+        quotient Bool.true, .int, outShape, none, none⟩
   ensureDType .nat a'.dtype "tl.cdiv lhs"
   ensureDType .nat b'.dtype "tl.cdiv rhs"
   let (addBc, outShape) ← broadcastTerm a'.shape b'.shape "tl.cdiv"
@@ -803,8 +808,8 @@ have no defined result for a negative count or a count of the width or more,
 so the count exists only inside `[0, width)`. A literal count inside the range
 needs no condition. `signed` is the count before its conversion to the
 natural carrier. -/
-def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count : EOut) :
-    MacroM EOut := do
+def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count : EOut)
+    (machine : Bool := Bool.false) : MacroM EOut := do
   unless count.dtype == .nat do return count
   let rec literal? (raw : Syntax) (fuel : Nat) : Option Nat :=
     match fuel with
@@ -820,6 +825,12 @@ def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count
     | `(Op.constNat $n:term) => (literal? n.raw 8).any (fun value => decide (value < width))
     | _ => Bool.false
   if literalInRange then return count
+  -- A count checked by the machine layer: `exec` keeps it, and the integer
+  -- modes give it a value only inside `[0, width)`, the range of an unsigned
+  -- type of `log2 width` bits.
+  if machine then
+    let bits : TSyntax `num := ⟨Syntax.mkNumLit (toString (Nat.log2 width))⟩
+    return { count with term := ← `(Op.natFit ⟨⟨Bool.false, $bits⟩, FitKind.undefined⟩ $count.term) }
   let widthLit : TSyntax `num := ⟨Syntax.mkNumLit (toString width)⟩
   let (bc, _) ← broadcastTerm count.shape SInfo.scalar ctx
   let below ← `(Op.lt ComparableDType.nat $bc $count.term (Op.constNat $widthLit))
@@ -832,7 +843,8 @@ def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count
 
 partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) (unsignedWidth : Option Nat := none)
-    (convertSigned : Bool := Bool.true) : MacroM EOut := do
+    (convertSigned : Bool := Bool.true) (machineCountWidth : Option Nat := none) :
+    MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   -- A signed operand beside a uint32 or uint64 one. Triton converts it, but
@@ -852,6 +864,7 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
           let bits := Syntax.mkNumLit (toString width)
           return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
         return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
+          (machineCountWidth := machineCountWidth)
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
   if let some width := signedStorageWidth? a'.dtype then
@@ -906,9 +919,10 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
   let b' ← literalInIntegerContext .nat b b'
   ensureDType .nat a'.dtype ctx
   ensureDType .nat b'.dtype ctx
-  let b' ← match unsignedWidth with
-    | some width => shiftCountInRange ctx width none b'
-    | none => pure b'
+  let b' ← match unsignedWidth, machineCountWidth with
+    | some width, _ => shiftCountInRange ctx width none b'
+    | none, some width => shiftCountInRange ctx width none b' (machine := Bool.true)
+    | none, none => pure b'
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   pure ⟨← `($op $bc $a'.term $b'.term), .nat, outShape, none, none⟩
 
@@ -1720,9 +1734,10 @@ partial def expandReduceSumInteger? (expandExpr : ExprExpander) (env : Env)
   -- configuration checks every addition. Every partial sum lies between the
   -- sum of the negative lanes and the sum of the positive lanes, and some
   -- order of addition reaches each of them; the order is not specified. So
-  -- the program has a value only when both lie in the result type, which
-  -- implies the total does. Values of one sign need only the total. A sum
-  -- below 32 bits is int32 or uint32.
+  -- a checked sum has a value only when both lie in the result type, which
+  -- implies the total does. Values of one sign need only the total. Without
+  -- the check every order gives the total modulo the width. A sum below 32
+  -- bits is int32 or uint32.
   if let some width := unsignedWidth? env stx then
     return some (← fitInteger Bool.false (max 32 width) "tl.sum" out)
   let width := max 32 ((signedWidthIn env (fun _ => none) stx).getD 32)
@@ -1734,12 +1749,17 @@ partial def expandReduceSumInteger? (expandExpr : ExprExpander) (env : Env)
   let zero ← `(Op.full $shapeTerm (Op.constInt 0))
   let (positive, _) ← reduce (← `(Op.where (Op.gt ComparableDType.int $bc $signed (Op.constInt 0)) $signed $zero))
   let (negative, _) ← reduce (← `(Op.where (Op.lt ComparableDType.int $bc $signed (Op.constInt 0)) $signed $zero))
-  let (outBc, _) ← broadcastTerm out.shape SInfo.scalar "tl.sum"
   let (andBc, _) ← broadcastTerm out.shape out.shape "tl.sum"
+  -- The extreme partial sums are recorded as checked results whose values
+  -- are discarded (`x ≥ x`): a machine model that checks additions requires
+  -- them in the type, and one that wraps adds no condition. The total is
+  -- itself a checked result of the type.
+  let positive ← `(Op.intFit $ty $positive)
+  let negative ← `(Op.intFit $ty $negative)
   let bounded ← `(Op.boolAnd $andBc
-    (Op.ge ComparableDType.int $outBc (Op.intFit $ty $positive) (Op.constInt 0))
-    (Op.le ComparableDType.int $outBc (Op.intFit $ty $negative) (Op.constInt 0)))
-  return some { out with term := ← `(Op.intRequire $bounded $out.term) }
+    (Op.ge ComparableDType.int $andBc $positive $positive)
+    (Op.ge ComparableDType.int $andBc $negative $negative))
+  return some { out with term := ← `(Op.intRequire $bounded (Op.intFit $ty $out.term)) }
 
 /-- Lower a `tl.dot(a, b)` to `Op.dot a b` (or `Op.dotInt` on the `.int`
 channel).

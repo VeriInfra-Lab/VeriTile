@@ -113,10 +113,10 @@ private theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
       = Kernel.mk [xReg] [yReg]
           [Stmt.assign TileDType.nat [] "pid" (Op.programId 0),
            Stmt.assign TileDType.nat [N] "offs"
-             (Op.add NumericDType.nat Broadcast.scalarL
-               (Op.mul NumericDType.nat Broadcast.nil
-                 (Op.ref TileDType.nat [] "pid") (Op.constNat N))
-               (Op.arange N)),
+             (Op.natFit (IntType.i32 : IntCheck) (Op.add NumericDType.nat Broadcast.scalarL
+               (Op.natFit (IntType.i32 : IntCheck) (Op.mul NumericDType.nat Broadcast.nil
+                 (Op.ref TileDType.nat [] "pid") (Op.constNat N)))
+               (Op.arange N))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
                (MemAccess.region xReg (Op.ref TileDType.nat [N] "offs"))
@@ -157,10 +157,10 @@ private theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
       = Kernel.mk [xReg] [yReg]
           [Stmt.assign TileDType.nat [] "pid" (Op.programId 0),
            Stmt.assign TileDType.nat [N] "offs"
-             (Op.add NumericDType.nat Broadcast.scalarL
-               (Op.mul NumericDType.nat Broadcast.nil
-                 (Op.ref TileDType.nat [] "pid") (Op.constNat N))
-               (Op.arange N)),
+             (Op.natFit (IntType.i32 : IntCheck) (Op.add NumericDType.nat Broadcast.scalarL
+               (Op.natFit (IntType.i32 : IntCheck) (Op.mul NumericDType.nat Broadcast.nil
+                 (Op.ref TileDType.nat [] "pid") (Op.constNat N)))
+               (Op.arange N))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
                (MemAccess.region xReg (Op.ref TileDType.nat [N] "offs"))
@@ -583,6 +583,6 @@ trusted statement) the file stops compiling. See
 -- definition-click away from the headline.
 #stmtSurfaceSubset float_softmax_reciprocal_equiv ⊆
   [floatSoftmaxDivIO, floatSoftmaxRecipIO, VeriTile.Triton.KernelIO₁.Equiv,
-   RoundingModel]
+   RoundingModel, MachineModel, MachineModel.mk, IntMode.exact]
 
 end VeriTile.Bench.Examples.FloatDTypeEquiv

@@ -28,14 +28,13 @@ example (U L : RegionName) :
       (.natFit IntType.u32
         (.add .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none) (.constNat 1))))) := rfl
 
-/-- A uint32 difference below zero stops the program. -/
+/-- A uint32 difference is a checked uint32 result, taken on the integers:
+debug mode stops the program below zero, and otherwise it wraps. -/
 example (U L : RegionName) :
     (source U L).surfaceBody[2]? = some (.assign .nat [] "b" (.alg
-      (.natRequire
-        (.ge .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none)
-          (.load .nat (.region (Region.cast U) (.constNat 1)) .none))
-        (.sub .nat .nil (.load .nat (.region (Region.cast U) (.constNat 0)) .none)
-          (.load .nat (.region (Region.cast U) (.constNat 1)) .none))))) := rfl
+      (.castIntToNat (.intFit IntType.u32
+        (.sub .int .nil (.castNatToInt (.load .nat (.region (Region.cast U) (.constNat 0)) .none))
+          (.castNatToInt (.load .nat (.region (Region.cast U) (.constNat 1)) .none))))))) := rfl
 
 /-- int64 storage: a signed load and signed arithmetic, which wraps modulo
 2^64 and is not checked. -/

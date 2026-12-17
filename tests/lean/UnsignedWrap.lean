@@ -1,9 +1,10 @@
 import VeriTile.Triton.DSL
 
-/-! uint32 arithmetic in Triton 3.7.1 with `debug=True`. `+`, `-` and `*`
-are checked: the result must lie in [0, 2^32), otherwise the program stops
-(`binary_op_sanitize_overflow_impl` computes both operands in int64 and
-asserts the range). `<<` is not checked and keeps the low 32 bits. `//` and
+/-! uint32 arithmetic in Triton 3.7.1. `+`, `-` and `*` are checked uint32
+results: with `debug=True` the result must lie in [0, 2^32), otherwise the
+program stops (`binary_op_sanitize_overflow_impl` computes both operands in
+int64 and asserts the range); without it they wrap. A difference is taken on
+the integers. `<<` is not checked and keeps the low 32 bits. `//` and
 `%` (whose divisor must be nonzero), `>>`, the bitwise operations and
 `tl.where` stay within 32 bits by themselves. The uint32 record follows the
 value through arithmetic, updates, `tl.where` and pointer variables. -/
@@ -16,8 +17,9 @@ abbrev wrap (e : Op .nat []) : Op .nat [] := .mod .nat .nil e (.constNat 4294967
 /-- The checked uint32 result. -/
 abbrev fit (e : Op .nat []) : Op .nat [] := .natFit IntType.u32 e
 
-/-- A difference that must not be negative. -/
-abbrev diff (x y : Op .nat []) : Op .nat [] := .natRequire (.ge .nat .nil x y) (.sub .nat .nil x y)
+/-- A checked uint32 difference, taken on the integers. -/
+abbrev diff (x y : Op .nat []) : Op .nat [] :=
+  .castIntToNat (.intFit IntType.u32 (.sub .int .nil (.castNatToInt x) (.castNatToInt y)))
 
 abbrev u : Op .nat [] := .ref .nat [] "u"
 abbrev v : Op .nat [] := .ref .nat [] "v"

@@ -641,7 +641,7 @@ def Stmt.check (ctx : CheckCtx) : Stmt → Except CheckError CheckCtx
       mask.check ctx
       mem.check ctx dtype
       .ok ctx
-  | @Stmt.atomicAdd dtype _ _ mem val mask => do
+  | @Stmt.atomicAdd dtype _ _ mem val mask _ => do
       val.check ctx
       mask.check ctx
       mem.check ctx dtype

@@ -1970,11 +1970,11 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let (negBc, _) ← broadcastTerm SInfo.scalar x.shape "tl.abs"
         let magnitude ← `(Op.where (Op.lt ComparableDType.int $bc $x.term (Op.constInt 0))
           (Op.sub NumericDType.int $negBc (Op.constInt 0) $x.term) $x.term)
+        -- `math.absi` is not checked: the least value is its own absolute
+        -- value, as its type keeps it (`FitKind.wraps`).
         let width := (signedWidthIn env (fun _ => none) e).getD 32
-        let term ← if width < 64 then
-            let bits : TSyntax `term := ⟨Syntax.mkNumLit (toString width)⟩
-            `(Op.intToSigned $bits $magnitude)
-          else `(Op.intFit IntType.i64 $magnitude)
+        let ty ← intTypeTerm Bool.true width
+        let term ← `(Op.intFit ⟨$ty, FitKind.wraps⟩ $magnitude)
         return ⟨term, .int, x.shape, none, none⟩
       let dtype ← e'.dtype.floatProof
       let term ← `(Op.absFloat $dtype $e'.term)
@@ -2443,39 +2443,38 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       if left.dtype == .int8 || left.dtype == .int32 then
         return ← expandNatBitwise expandExpr env "`<<`" (← `(Op.shiftLeft)) a b
       -- Triton 3.7.1 lowers `<<` to LLVM `shl` at the operation's type: the
-      -- low bits are kept, and a count of the width or more is poison, so it
-      -- has no value. A value with no recorded type is int32.
+      -- low bits are kept in every configuration (`FitKind.wraps`), and a
+      -- count of the width or more is poison (`FitKind.undefined`). Both are
+      -- read by the integer modes; `exec` keeps the exact shift. A value with
+      -- no recorded type is int32.
       let signedWidth := (signedWidthIn env (fun _ => none) stx).getD 32
+      let signedTy ← intTypeTerm Bool.true signedWidth
       if left.forgetStorageWidth.dtype == .int then
         let right ← expandNatExpectedExpr env b
         let right ← shiftCountInRange "signed left shift" signedWidth none right
+          (machine := Bool.true)
         let (bc, shape) ← broadcastTerm left.shape right.shape "signed left shift"
-        let bits : TSyntax `num := ⟨Syntax.mkNumLit (toString signedWidth)⟩
-        return ⟨← `(Op.intToSigned $bits (Op.intShiftLeft $bc $left.term $right.term)),
+        return ⟨← `(Op.intFit ⟨$signedTy, FitKind.wraps⟩ (Op.intShiftLeft $bc $left.term $right.term)),
           .int, shape, none, none⟩
       let width := unsignedWidth? env stx
       let python := pythonIntegerSyntax env stx
-      let countWidth := width <|> (if python then none else some signedWidth)
       let out ← expandNatBitwise expandExpr env "`<<`" (← `(Op.shiftLeft)) a b
-        (unsignedWidth := countWidth)
+        (unsignedWidth := width)
+        (machineCountWidth := if width.isNone && !python then some signedWidth else none)
       match width with
       | some width => wrapUnsignedModulo width "unsigned shift" out
       | none =>
           if python then pure out
-          else
-            -- A signed value held as a natural number: the low bits are its
-            -- two's-complement form, and a negative result has no
-            -- representation on the natural carrier.
-            let low ← wrapUnsignedModulo signedWidth "signed left shift" out
-            let bits : TSyntax `num := ⟨Syntax.mkNumLit (toString signedWidth)⟩
-            pure { low with term := ← `(Op.natFit ⟨Bool.true, $bits⟩ $low.term) }
+          -- A signed value held as a natural number: its low bits in the
+          -- type; a negative result has no representation on this carrier.
+          else pure { out with term := ← `(Op.natFit ⟨$signedTy, FitKind.wraps⟩ $out.term) }
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => do
       -- A count of the width or more is poison in LLVM `ashr` and `lshr`.
-      let countWidth := unsignedWidth? env stx <|>
-        (if pythonIntegerSyntax env stx then none
-         else some ((signedWidthIn env (fun _ => none) stx).getD 32))
+      let python := pythonIntegerSyntax env stx
+      let signedWidth := (signedWidthIn env (fun _ => none) stx).getD 32
       expandNatBitwise expandExpr env "`>>`" (← `(Op.shiftRight)) a b
-        (unsignedWidth := countWidth)
+        (unsignedWidth := unsignedWidth? env stx)
+        (machineCountWidth := if python then none else some signedWidth)
   | `(tritonExpr| ~$a:tritonExpr) => do
       let a' ← expandExpr env a
       -- Two's-complement complement of a signed integer is `-x - 1`, which
@@ -2505,14 +2504,16 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           return ⟨← `(Op.const (-$n)), .real, SInfo.scalar, none, none⟩
       | _ => pure ()
       let a' := (← expandExpr env a).forgetStorageWidth
-      -- The negation of an unsigned value is `0 - u`. Below 64 bits Triton's
-      -- debug configuration stops the program unless `u = 0`; uint64 wraps:
+      -- The negation of an unsigned value is `0 - u`, a checked uint result
+      -- below 64 bits (`exec` reduces it modulo 2^width); uint64 wraps:
       -- `(2^64 - u) mod 2^64`.
       if let some width := unsignedWidth? env a then
         let (bc, outShape) ← broadcastTerm SInfo.scalar a'.shape "unary -"
         if width < 64 then
-          return ⟨← `(Op.natRequire (Op.ge ComparableDType.nat $bc (Op.constNat 0) $a'.term)
-            (Op.sub NumericDType.nat $bc (Op.constNat 0) $a'.term)), .nat, outShape, none, none⟩
+          let ty ← intTypeTerm Bool.false width
+          return ⟨← `(Op.castIntToNat (Op.intFit $ty
+            (Op.sub NumericDType.int $bc (Op.constInt 0) (Op.castNatToInt $a'.term)))),
+            .nat, outShape, none, none⟩
         let (bcMod, _) ← broadcastTerm outShape SInfo.scalar "unary -"
         let modulus := Syntax.mkNumLit (toString (2 ^ width))
         return ⟨← `(Op.mod IntegralDType.nat $bcMod
@@ -4898,7 +4899,20 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         (float64Destination := ← float64Pointer p)
   | `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let v ← atomicOperand "tl.atomic_add" p v
-      expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs
+      -- The integer element type the sum is written to, when the pointer's
+      -- storage records one: a declared uint32 or uint64 region, an int32
+      -- element, or the int64 carrier `.int`.
+      let width : Option (TSyntax `term) ←
+        match unsignedPointerWidth? env (Inference.regionUnsignedWidth? regionDTypes) p with
+        | some w =>
+            let wl : TSyntax `num := Syntax.mkNumLit (toString w)
+            pure (some (← `((⟨⟨Bool.false, $wl⟩, FitKind.wraps⟩ : IntCheck))))
+        | none =>
+            match ← pointerDTypeHint p with
+            | some .int32 => pure (some (← `((⟨IntType.i32, FitKind.wraps⟩ : IntCheck))))
+            | some .int => pure (some (← `((⟨IntType.i64, FitKind.wraps⟩ : IntCheck))))
+            | _ => pure none
+      expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs width
   | `(tritonStmt| tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       checkOpaqueAtomicKwargs "tl.atomic_max" kwargs
       discard <| atomicOperand "tl.atomic_max" p v

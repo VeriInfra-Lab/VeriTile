@@ -781,7 +781,7 @@ trusted statement) the file stops compiling. See
 -- statement, this fails.
 #stmtSurfaceSubset silu_equiv ⊆
   [siluFusedIO, siluUnfusedIO, VeriTile.Triton.KernelIO₃.Equiv,
-   RoundingModel]
+   RoundingModel, MachineModel, MachineModel.mk, IntMode.exact]
 
 -- (There is no `#specNonCircular` gate: the file defines no specs at all, so a
 -- self-referential spec is impossible by construction.)

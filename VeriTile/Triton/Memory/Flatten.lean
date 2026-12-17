@@ -372,8 +372,8 @@ def flattenStmt (A : FlatAlloc) : Stmt → Stmt
   | .assign d sh n e => .assign d sh n (A.flattenOp e)
   | .store d sh mem v mask =>
       .store d sh (A.flattenAccess mem) (A.flattenOp v) (A.flattenMask mask)
-  | .atomicAdd nd sh mem v mask =>
-      .atomicAdd nd sh (A.flattenAccess mem) (A.flattenOp v) (A.flattenMask mask)
+  | .atomicAdd nd sh mem v mask width =>
+      .atomicAdd nd sh (A.flattenAccess mem) (A.flattenOp v) (A.flattenMask mask) width
   | .atomicRMW op d sh mem input extra mask dest =>
       .atomicRMW op d sh (A.flattenAccess mem) (A.flattenOp input)
         (extra.map A.flattenOp) (A.flattenMask mask) dest
@@ -2638,7 +2638,7 @@ def Stmt.TraceSafe (bounds : RegionBounds) : Stmt → BlockState → Prop
   | .store _ _ mem val mask, s =>
       mem.SafeAt bounds s ∧ val.SafeAt bounds s ∧ mask.SafeAt bounds s ∧
       mem.ActiveAddressSafe bounds s (mask.Active s)
-  | .atomicAdd _ _ mem val mask, s =>
+  | .atomicAdd _ _ mem val mask _, s =>
       mem.SafeAt bounds s ∧ val.SafeAt bounds s ∧ mask.SafeAt bounds s ∧
       mem.ActiveAddressSafe bounds s (mask.Active s)
   | .atomicRMW _ _ _ mem input extra mask _, s =>
@@ -3342,7 +3342,7 @@ def Stmt.FlattenOk : Stmt → Prop
         | .none => True
         | .mask m => m.FlattenOk
         | .maskOther m o => m.FlattenOk ∧ o.FlattenOk)
-  | .atomicAdd _ _ mem val mask =>
+  | .atomicAdd _ _ mem val mask _ =>
       (match mem with
         | .region _ off => off.FlattenOk
         | .ptr p => p.FlattenOk
@@ -3396,7 +3396,7 @@ def Stmt.FlattenOkR : Stmt → Prop
         | .none => True
         | .mask m => m.FlattenOkR
         | .maskOther m o => m.FlattenOkR ∧ o.FlattenOkR)
-  | .atomicAdd _ _ mem val mask =>
+  | .atomicAdd _ _ mem val mask _ =>
       (match mem with
         | .region _ off => off.FlattenOkR
         | .ptr p => p.FlattenOkR
@@ -3452,7 +3452,7 @@ theorem Stmt.FlattenOk.toR : ∀ (st : Stmt), st.FlattenOk → st.FlattenOkR
         | none => trivial
         | mask m => exact hmask.toR
         | maskOther m o => exact ⟨hmask.1.toR, hmask.2.toR⟩
-  | .atomicAdd _ _ mem val mask, h => by
+  | .atomicAdd _ _ mem val mask _, h => by
       simp only [Stmt.FlattenOk] at h
       simp only [Stmt.FlattenOkR]
       obtain ⟨hmem, hval, hmask⟩ := h
@@ -3759,7 +3759,7 @@ theorem stepStmt_undef : ∀ (st : Stmt) (s s' : BlockState),
                         = some s' := h
                     obtain rfl := Option.some_inj.mp h
                     exact foldl_guarded_write_undef ..
-  | .atomicAdd nd sh mem val mask, s, s', _, h => by
+  | .atomicAdd nd sh mem val mask _, s, s', _, h => by
       rcases mask with _ | m | ⟨m, o⟩ <;> rcases mem with ⟨r, off⟩ | p | ⟨p, bc⟩
       · simp only [stepStmt] at h
         cases hvv : evalOp val s with
@@ -4353,7 +4353,7 @@ theorem FlatAlloc.stepStmt_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       FlatAlloc.trCarrier_blockPtr_address,
                       FlatAlloc.trCarrier_blockPtr_inBounds]
                     rfl
-  | .atomicAdd nd sh mem val mask, s, hms, hok, hu => by
+  | .atomicAdd nd sh mem val mask _, s, hms, hok, hu => by
       simp only [Stmt.TraceSafe] at hms
       simp only [Stmt.FlattenOk] at hok
       simp only [FlatAlloc.flattenStmt]
@@ -5907,7 +5907,7 @@ theorem FlatAlloc.shapesValid_flattenStmt (A : FlatAlloc) :
       simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
       exact ⟨h.1, A.shapesValid_flattenAccess mem h.2.1, A.shapesValid_flattenOp v h.2.2.1,
         A.shapesValid_flattenMask mask h.2.2.2⟩
-  | .atomicAdd nd sh mem v mask, h => by
+  | .atomicAdd nd sh mem v mask _, h => by
       simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
       exact ⟨h.1, A.shapesValid_flattenAccess mem h.2.1, A.shapesValid_flattenOp v h.2.2.1,
         A.shapesValid_flattenMask mask h.2.2.2⟩

@@ -210,7 +210,7 @@ theorem FlatAlloc.flattenStmts_append (A : FlatAlloc) :
 
 /-- `evalOpR` of a pointer self-decrement is the mapped register lookup:
 total once the slot is defined, regardless of underflow. -/
-theorem evalOpR_ptrDec (R : RoundingModel) {sh : TileShape}
+theorem evalOpR_ptrDec (R : MachineModel) {sh : TileShape}
     (bc : Broadcast sh [] sh) (n : RegName) (k : Nat) (s : BlockState) :
     evalOpR R (Op.ptrSub bc (Op.ref .ptr sh n) (Op.constNat k)) s
       = (s.regs .ptr sh n).map (fun p => Tile.ptrSub bc p (Tile.scalar k)) := by
@@ -226,7 +226,7 @@ registers — memory, program ids, grid dims and undef all survive verbatim.
 *other* dtypes/shapes, so the domain claim is not provable without a
 no-stale-alias hypothesis; the tolerant bridge threads domain agreement in
 Lemma B instead, where both runs write the same slot in lockstep.) -/
-theorem stepStmtsR_ptrDecTail_frame (R : RoundingModel) :
+theorem stepStmtsR_ptrDecTail_frame (R : MachineModel) :
     ∀ (L : List Stmt) (s s1 : BlockState), StmtList.PtrDecTail L →
       stepStmtsR R L s = some s1 →
       s1.mem = s.mem ∧ s1.pids = s.pids ∧ s1.numPids = s.numPids ∧
@@ -260,7 +260,7 @@ image and domain agreement with `s1`. No trace-safety hypothesis: `evalOpR`
 of ptrSub-of-ref-of-constNat succeeds on any state whose ref slot is
 defined, underflowing or not. -/
 theorem FlatAlloc.stepStmtsR_ptrDecTail_tolerant (A : FlatAlloc)
-    (R : RoundingModel) :
+    (R : MachineModel) :
     ∀ (L : List Stmt) (s s1 u : BlockState), StmtList.PtrDecTail L →
       stepStmtsR R L s = some s1 → RegsDefEq u s →
       u.ObsAgree (A.flattenState s) →
@@ -325,7 +325,7 @@ observationally agrees with the flat image of the region result, with
 register domains agreeing. -/
 theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
     (hd : A.Disjoint) (hcov : ∀ r, r ∉ A.regions → A.extent r = 0)
-    (R : RoundingModel) (idx : RegName) (stop step : Nat)
+    (R : MachineModel) (idx : RegName) (stop step : Nat)
     (core tail : List Stmt) (htail : StmtList.PtrDecTail tail)
     (hokCore : StmtList.FlattenOkR core)
     (P : Nat → BlockState → Prop)
@@ -445,7 +445,7 @@ obligations are stated relative to the *evaluated* bounds, keeping them in
 the consumer's `hts`-obligation vocabulary. -/
 theorem FlatAlloc.stepStmtR_forRangeDyn_flatten_deadPtrTail (A : FlatAlloc)
     (hd : A.Disjoint) (hcov : ∀ r, r ∉ A.regions → A.extent r = 0)
-    (R : RoundingModel) (idx : RegName) (bOp eOp stOp : Op .nat [])
+    (R : MachineModel) (idx : RegName) (bOp eOp stOp : Op .nat [])
     (core tail : List Stmt) (htail : StmtList.PtrDecTail tail)
     (hokCore : StmtList.FlattenOkR core)
     (hokB : bOp.FlattenOkR) (hokE : eOp.FlattenOkR) (hokS : stOp.FlattenOkR)
@@ -535,7 +535,7 @@ agreement with the flat image of the region result rather than equality —
 which is all any memory-level consumer (readback + frame legs) needs. -/
 theorem FlatAlloc.execR_flatten_deadPtrTail (A : FlatAlloc)
     (hd : A.Disjoint) (hcov : ∀ r, r ∉ A.regions → A.extent r = 0)
-    (R : RoundingModel) (k : Kernel) (pre : List Stmt) (idx : RegName)
+    (R : MachineModel) (k : Kernel) (pre : List Stmt) (idx : RegName)
     (bOp eOp stOp : Op .nat []) (core tail : List Stmt)
     (hbody : k.body
       = pre ++ [Stmt.forRangeDyn idx bOp eOp stOp (core ++ tail)])

@@ -70,7 +70,7 @@ structure StreamMasked2DKernelIO₂ where
   C : Nat
   /-- The output buffer's floating dtype — the quantization grid of the
   terminal boundary store. `⊨[R]`'s postcondition reads the output back as
-  `outDType`-typed cells holding `outDType.ofReal (R.round outDType (f …))`;
+  `outDType`-typed cells holding `outDType.ofReal (R.round.round outDType (f …))`;
   an fp16-storing streaming kernel sets `.fp16`. `.real` (the default) is an
   unrounded store — exact under `execR R`, so the default recovers the
   exact genre. -/
@@ -100,11 +100,11 @@ execution is `execR R`, and the single output readback is the
 inputs: the terminal cell holds the *ideal* real value `f pid₀ pid₁ xs ys j`
 of the whole `T`-step fold, quantized **once** at the declared grid
 `outDType` — read back through `readMemAs io.outDType` as
-`io.outDType.ofReal (R.round io.outDType (f …))`. Frame: every flat cell
+`io.outDType.ofReal (R.round.round io.outDType (f …))`. Frame: every flat cell
 outside the write-active output window is untouched. At `R := .triv` and
 `outDType := .real` the store is exact and this is the exact streaming
 contract. -/
-def ImplementsR (io : StreamMasked2DKernelIO₂) (R : RoundingModel)
+def ImplementsR (io : StreamMasked2DKernelIO₂) (R : MachineModel)
     (f : Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → Fin io.C → ℝ) : Prop :=
   ∀ A : FlatAlloc,
@@ -134,7 +134,7 @@ def ImplementsR (io : StreamMasked2DKernelIO₂) (R : RoundingModel)
           s'.readMemAs io.outDType A.flat
               (A.addr io.out (io.write pid₀ pid₁ j))
             = io.outDType.ofReal
-                (R.round io.outDType (f pid₀ pid₁ xs ys j)))
+                (R.round.round io.outDType (f pid₀ pid₁ xs ys j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             (∀ j : Fin io.C, io.writeMask pid₀ pid₁ j →
@@ -156,7 +156,7 @@ rounded readback of the terminal store, and the single-output frame; the
 `undef` pin is threaded in for masked loads without an `other=` default).
 `hrun` is where the consumer runs its `forRange` invariant argument — the
 skin does not prove the loop. -/
-theorem ImplementsR.intro (io : StreamMasked2DKernelIO₂) {R : RoundingModel}
+theorem ImplementsR.intro (io : StreamMasked2DKernelIO₂) {R : MachineModel}
     {f : Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → Fin io.C → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -185,7 +185,7 @@ theorem ImplementsR.intro (io : StreamMasked2DKernelIO₂) {R : RoundingModel}
             s1.readMemAs io.outDType io.out
                 (io.write (s₀.pids 0) (s₀.pids 1) j)
               = io.outDType.ofReal
-                  (R.round io.outDType (f (s₀.pids 0) (s₀.pids 1) xs ys j)))
+                  (R.round.round io.outDType (f (s₀.pids 0) (s₀.pids 1) xs ys j)))
         ∧ (∀ r o,
             (r ≠ io.out ∨
               ∀ j : Fin io.C, io.writeMask (s₀.pids 0) (s₀.pids 1) j →
@@ -269,7 +269,7 @@ structure StreamMasked2DKernelIO₁ where
   C : Nat
   /-- The output buffer's floating dtype — the quantization grid of the
   terminal boundary store. `⊨[R]`'s postcondition reads the output back as
-  `outDType`-typed cells holding `outDType.ofReal (R.round outDType (f …))`;
+  `outDType`-typed cells holding `outDType.ofReal (R.round.round outDType (f …))`;
   an fp16-storing streaming kernel sets `.fp16`. `.real` (the default) is an
   unrounded store — exact under `execR R`, so the default recovers the
   exact genre. -/
@@ -295,11 +295,11 @@ readback is the `KernelIO₂.ImplementsR` contract per lane, generalized to
 the streamed input: the terminal cell holds the *ideal* real value
 `f pid₀ pid₁ xs j` of the whole `T`-step fold, quantized **once** at the
 declared grid `outDType` — read back through `readMemAs io.outDType` as
-`io.outDType.ofReal (R.round io.outDType (f …))`. Frame: every flat cell
+`io.outDType.ofReal (R.round.round io.outDType (f …))`. Frame: every flat cell
 outside the write-active output window is untouched. At `R := .triv` and
 `outDType := .real` the store is exact and this is the exact streaming
 contract. -/
-def ImplementsR (io : StreamMasked2DKernelIO₁) (R : RoundingModel)
+def ImplementsR (io : StreamMasked2DKernelIO₁) (R : MachineModel)
     (f : Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) → Fin io.C → ℝ) : Prop :=
   ∀ A : FlatAlloc,
     A.Disjoint →
@@ -323,7 +323,7 @@ def ImplementsR (io : StreamMasked2DKernelIO₁) (R : RoundingModel)
           s'.readMemAs io.outDType A.flat
               (A.addr io.out (io.write pid₀ pid₁ j))
             = io.outDType.ofReal
-                (R.round io.outDType (f pid₀ pid₁ xs j)))
+                (R.round.round io.outDType (f pid₀ pid₁ xs j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             (∀ j : Fin io.C, io.writeMask pid₀ pid₁ j →
@@ -344,7 +344,7 @@ readback of the terminal store, and the single-output frame; the `undef`
 pin is threaded in for masked loads without an `other=` default). `hrun` is
 where the consumer runs its `forRange` invariant argument — the skin does
 not prove the loop. -/
-theorem ImplementsR.intro (io : StreamMasked2DKernelIO₁) {R : RoundingModel}
+theorem ImplementsR.intro (io : StreamMasked2DKernelIO₁) {R : MachineModel}
     {f : Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) → Fin io.C → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
     (hts : ∀ (bounds : RegionBounds) (s : BlockState)
@@ -365,7 +365,7 @@ theorem ImplementsR.intro (io : StreamMasked2DKernelIO₁) {R : RoundingModel}
             s1.readMemAs io.outDType io.out
                 (io.write (s₀.pids 0) (s₀.pids 1) j)
               = io.outDType.ofReal
-                  (R.round io.outDType (f (s₀.pids 0) (s₀.pids 1) xs j)))
+                  (R.round.round io.outDType (f (s₀.pids 0) (s₀.pids 1) xs j)))
         ∧ (∀ r o,
             (r ≠ io.out ∨
               ∀ j : Fin io.C, io.writeMask (s₀.pids 0) (s₀.pids 1) j →
@@ -492,7 +492,7 @@ structure StreamMetaMasked3DKernelIO₂ where
   C : Nat
   /-- The output buffer's floating dtype — the quantization grid of the
   terminal boundary store. `⊨[R]`'s postcondition reads the output back as
-  `outDType`-typed cells holding `outDType.ofReal (R.round outDType (f …))`;
+  `outDType`-typed cells holding `outDType.ofReal (R.round.round outDType (f …))`;
   an fp16-storing streaming kernel sets `.fp16`. `.real` (the default) is an
   unrounded store — exact under `execR R`, so the default recovers the
   exact genre. -/
@@ -545,11 +545,11 @@ the single output readback is the streamed contract per write-active lane:
 the terminal cell holds the *ideal* real value `f pid₀ pid₁ pid₂ m xs ys j`
 of the whole `T`-step fold, quantized **once** at the declared grid
 `outDType` — read back through `readMemAs io.outDType` as
-`io.outDType.ofReal (R.round io.outDType (f …))`. Frame: every flat cell
+`io.outDType.ofReal (R.round.round io.outDType (f …))`. Frame: every flat cell
 outside the write-active output window is untouched. At `R := .triv` and
 `outDType := .real` the store is exact and this is the exact streaming
 contract. -/
-def ImplementsR (io : StreamMetaMasked3DKernelIO₂) (R : RoundingModel)
+def ImplementsR (io : StreamMetaMasked3DKernelIO₂) (R : MachineModel)
     (f : Nat → Nat → Nat → io.Meta → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → Fin io.C → ℝ) : Prop :=
   ∀ A : FlatAlloc,
@@ -584,7 +584,7 @@ def ImplementsR (io : StreamMetaMasked3DKernelIO₂) (R : RoundingModel)
           s'.readMemAs io.outDType A.flat
               (A.addr io.out (io.write pid₀ pid₁ pid₂ m j))
             = io.outDType.ofReal
-                (R.round io.outDType (f pid₀ pid₁ pid₂ m xs ys j)))
+                (R.round.round io.outDType (f pid₀ pid₁ pid₂ m xs ys j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             (∀ j : Fin io.C, io.writeMask pid₀ pid₁ pid₂ m j →
@@ -610,7 +610,7 @@ obligations verbatim, no flattening transport needed. `hrun` is where the
 consumer runs its `forRange` invariant argument — the skin does not prove
 the loop. -/
 theorem ImplementsR.intro (io : StreamMetaMasked3DKernelIO₂)
-    {R : RoundingModel}
+    {R : MachineModel}
     {f : Nat → Nat → Nat → io.Meta → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → Fin io.C → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -662,7 +662,7 @@ theorem ImplementsR.intro (io : StreamMetaMasked3DKernelIO₂)
             s1.readMemAs io.outDType io.out
                 (io.write (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) m j)
               = io.outDType.ofReal
-                  (R.round io.outDType
+                  (R.round.round io.outDType
                     (f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) m xs ys j)))
         ∧ (∀ r o,
             (r ≠ io.out ∨

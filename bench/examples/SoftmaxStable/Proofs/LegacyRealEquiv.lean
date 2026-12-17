@@ -454,7 +454,7 @@ trusted statement) the file stops compiling. See
 -- statement, this fails.
 #stmtSurfaceSubset softmax_stable_equiv ⊆
   [softmaxNaiveIO, softmaxStableIO, VeriTile.Triton.KernelIO₁.Equiv,
-   RoundingModel]
+   RoundingModel, MachineModel, MachineModel.mk, IntMode.exact]
 
 
 end VeriTile.Bench.Examples.Softmax

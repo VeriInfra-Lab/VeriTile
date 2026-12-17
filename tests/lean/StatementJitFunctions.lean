@@ -54,20 +54,17 @@ def laneSource (x : Int) (N : Nat) : ComputeKernel :=
     result = lanes(x, N)
   }
 
-/-- The int64 sum wraps modulo 2^64 and is not checked, so it is the exact
-sum when `x` and `x + N` lie in the int64 range. -/
+/-- The int64 sum is recorded at int64; the exact reading computes it in
+the integers, so it is the integer sum. -/
 theorem constexpr_and_signed_cast {α : Type} [Inhabited α] (M : Algebra α)
     (x : Int) (N : Nat) (s : State α)
-    (hN : (N / 2).isPowerOfTwo) (hN' : N / 2 ≤ 1048576)
-    (hx : -9223372036854775808 ≤ x) (hx' : x + N < 9223372036854775808) :
+    (hN : (N / 2).isPowerOfTwo) (hN' : N / 2 ≤ 1048576) :
     ∃ t, exec M (laneSource x N) s=some t ∧
       t.regs .int [N/2] "result"=some (fun i=>(i.1.val : Int)+x) := by
   simp [laneSource,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
     Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat,hN,hN']
   funext i
-  have hi : (i.1.val : Int) < N := by have := i.1.isLt; omega
   simp only [bop, Broadcast.leftIndex, Broadcast.rightIndex, numeric]
-  rw [IntType.wrapInt64_of_range _ (by omega)]
 
 /-- error: JIT helper references an unbound name: secret -/
 #guard_msgs in

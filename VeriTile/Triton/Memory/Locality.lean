@@ -1385,7 +1385,7 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
                       (fun i => (ps.data i).region) (fun i => (ps.data i).address (TileShape.indexToList sh i))
                       (fun i => values.data i) (fun i => ms.data i && (ps.data i).inBounds (TileShape.indexToList sh i) bc)
                       bounds.Window (TileShape.allIndices sh) s₁ s₂ hag)
-  | .atomicAdd hnum sh mem val mask, s₁, s₂, hms, hag => by
+  | .atomicAdd hnum sh mem val mask _, s₁, s₂, hms, hag => by
       simp only [Stmt.TraceSafe] at hms
       rcases mask with _ | m | ⟨m, o⟩ <;> rcases mem with ⟨r, off⟩ | p | ⟨p, bc⟩
       · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms

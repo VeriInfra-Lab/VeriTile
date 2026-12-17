@@ -28,8 +28,8 @@ def wrapped (X : RegionName) : ComputeKernel :=
     result = wrapping(x, BIAS, OFFSET)
   }
 
-/-- Both uint8 operations are checked, as in Triton's debug configuration:
-the subtraction exists for `x ≥ 1` and the sum for `x - 1 + 127 < 256`. No
+/-- Both uint8 operations are recorded at uint8 and keep the low 8 bits in the
+exact reading; for `x ≥ 1` and `x - 1 + 127 < 256` neither wraps. No
 floating backend operation can change either integer operation. -/
 theorem two_byte_operations {α : Type} [Inhabited α] (M : Algebra α)
     (X : RegionName) (s : State α)
@@ -41,6 +41,11 @@ theorem two_byte_operations {α : Type} [Inhabited α] (M : Algebra α)
   simp [wrapped,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
     Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat,
     numeric,bop,Broadcast.leftIndex,Broadcast.rightIndex,Region.cast,Cell.read,natLe,h1,h2]
+  have key : ∀ v : Nat, 1 ≤ v → v - 1 + 127 < 256 →
+      (Int.toNat (((v : Int) - 1) % 256) + 127) % 256 = v - 1 + 127 := by
+    intro v h1 h2; omega
+  funext _
+  exact key _ h1 h2
 
 
 def signedSelection : StatementJitFunction :=

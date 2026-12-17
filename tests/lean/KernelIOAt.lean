@@ -68,7 +68,7 @@ theorem runtime_grid_formula (out : Region .nat) (s : BlockState) (gx gy : Nat)
       simp only [stepStmts, stepStmt, evalOp.eq_def, bind, Option.bind_some,
         TileShape.allIndices, List.foldl_cons, List.foldl_nil, Tile.scalar,
         Tile.bop, Broadcast.leftIndex, Broadcast.rightIndex, NumericDType.mul, NumericDType.add, hx, hy,
-        IntType.i32_fitNatAll_scalar, if_pos (show gx * 100 < 2147483648 by omega), if_pos hg]
+        IntType.i32]
       rfl
     · intro o j _
       simp [io, ChanTy.read]

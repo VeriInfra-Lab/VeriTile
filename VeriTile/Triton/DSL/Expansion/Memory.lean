@@ -696,7 +696,8 @@ def atomicOrderingKwarg (op : String) (kw : TSyntax `tritonMemKwarg) : MacroM Bo
 
 partial def expandAtomicAdd (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
-    (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg) :
+    (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
+    (width : Option (TSyntax `term) := none) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   for kw in kwargs do
@@ -735,6 +736,12 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
     | none => `(ComputeExpr.alg $v'.term)
   let atomicDType := v'.dtype
   let hnum ← atomicDType.numericProof
+  -- The element type of the memory an integer sum is written to: Triton 3.7.1
+  -- keeps its low bits there (see `IntMode.atomicFit?`). The default `none`
+  -- is the exact reading, as for a floating element.
+  let widthTerm : TSyntax `term ← match width with
+    | some w => `((some $w : Option IntCheck))
+    | none => `((none : Option IntCheck))
   match maskTerm with
   | none =>
       match ← expandStaticPtrExpr env p with
@@ -745,8 +752,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             match v'.computeTerm with
             | some _ => pure valueExpr
             | none => `(ComputeExpr.alg $vTerm)
-          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $vTerm MaskOpt.none),
-            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $valueExpr' MaskOpt.none),
+          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $vTerm MaskOpt.none $widthTerm),
+            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $valueExpr' MaskOpt.none $widthTerm),
             env, v'.computeTerm.isSome)
       | none =>
           let p' ← expandExpr env p
@@ -757,8 +764,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             match v'.computeTerm with
             | some _ => pure valueExpr
             | none => `(ComputeExpr.alg $vTerm)
-          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm MaskOpt.none),
-            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $valueExpr' MaskOpt.none),
+          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm MaskOpt.none $widthTerm),
+            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $valueExpr' MaskOpt.none $widthTerm),
             env, v'.computeTerm.isSome)
   | some (m, mShape) =>
       match ← expandStaticPtrExpr env p with
@@ -770,8 +777,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             match v'.computeTerm with
             | some _ => pure valueExpr
             | none => `(ComputeExpr.alg $vTerm)
-          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $vTerm (MaskOpt.mask $m')),
-            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $valueExpr' (MaskOpt.mask $m')),
+          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $vTerm (MaskOpt.mask $m') $widthTerm),
+            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $valueExpr' (MaskOpt.mask $m') $widthTerm),
             env, v'.computeTerm.isSome)
       | none =>
           let p' ← expandExpr env p
@@ -783,8 +790,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             match v'.computeTerm with
             | some _ => pure valueExpr
             | none => `(ComputeExpr.alg $vTerm)
-          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm (MaskOpt.mask $m')),
-            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $valueExpr' (MaskOpt.mask $m')),
+          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm (MaskOpt.mask $m') $widthTerm),
+            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $valueExpr' (MaskOpt.mask $m') $widthTerm),
             env, v'.computeTerm.isSome)
 
 end VeriTile.Triton.DSL

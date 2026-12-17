@@ -94,7 +94,7 @@ This is proof vocabulary only: it does not replace `stepStmt` and it is not a
 scheduler. Non-atomic statements emit no atomic events.
 -/
 noncomputable def atomicTraceEvents (tid : ThreadId) (s : BlockState) : Stmt → Option Trace
-  | @Stmt.atomicAdd dtype _ shape mem value mask => do
+  | @Stmt.atomicAdd dtype _ shape mem value mask _ => do
       let values ← evalOp value s
       let active ← evalMask s mask
       match mem with

@@ -6,8 +6,9 @@ LLVM `sdiv`, `udiv`, `srem`, `urem`, undefined for a zero divisor, and stores
 in `experiments/floating_point/triton_source_facts/report.txt`). The divisor
 is therefore `Op.natRequire` / `Op.intRequire`: it exists only when nonzero.
 A nonzero literal divisor carries no condition, and neither does a division
-of two values Python computes before compilation. A signed runtime divisor
-also excludes -2^31 // -1 (see `IntegerOverflow`). -/
+of two values Python computes before compilation. A signed runtime quotient
+is also an undefined result outside its type, -2^31 // -1 (see
+`IntegerOverflow`). -/
 namespace VeriTile.Tests.IntegerDivisionByZero
 open VeriTile.Triton
 
@@ -39,8 +40,7 @@ example (I : RegionName) (N B : Nat) :
       [some (.inl (Op.tritonDiv .nat .nil pid (.constNat 4))),
        some (.inl (Op.tritonDiv .nat .nil pid (nonzero (.constNat B)))),
        some (.inl (Op.tritonMod .nat .nil pid (nonzero (.constNat B)))),
-       some (.inr (.intRequire (.boolOr .nil (.ne .int .nil x (.constInt (-2147483648)))
-         (.ne .int .nil x (.constInt (-1))))
+       some (.inr (.intFit ⟨IntType.i32, FitKind.undefined⟩
          (Op.tritonDiv .int .nil x (.intRequire (.ne .int .nil x (.constInt 0)) x)))),
        some (.inr (Op.tritonMod .int .nil x (.constInt 3))),
        some (.inl (Op.tritonDiv .nat .nil (.constNat N) (.constNat B))),

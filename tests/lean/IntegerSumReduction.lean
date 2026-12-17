@@ -5,9 +5,11 @@ import VeriTile.Triton
 values and keeps int64. Triton adds the lanes pairwise in a reduction tree
 whose order is not specified, and `debug=True` checks every addition. Every
 partial sum lies between the sum of the negative lanes and the sum of the
-positive lanes, so a signed sum below 64 bits has a value only when both lie
-in the result type. A sum of `tl.uint32` values or of nonnegative indices has
-a value when the total fits, and the result of a uint32 reduction is uint32.
+positive lanes, so the DSL records both, and the total, as checked results of
+the result type: with `debug=True` a signed sum below 64 bits has a value only
+when all three lie in the type, and without it the total wraps, which every
+order of addition gives. A sum of `tl.uint32` values or of nonnegative indices
+records the total, and the result of a uint32 reduction is uint32.
 -/
 
 namespace VeriTile.Tests.IntegerSumReduction
@@ -37,12 +39,14 @@ abbrev i : Op .int [4] := .ref .int [4] "i"
 abbrev part (side : Op .bool [4]) : Op .int [] :=
   .intFit IntType.i32 (.reduceSumInt ⟨0, by simp⟩ Bool.false (.where side i (.full [4] (.constInt 0))))
 
+/-- Both partial sums are evaluated as checked results; their values are
+discarded (`p ≥ p`). -/
 example (I : RegionName) : (signed I).surfaceBody[2]? = some (.assign .int [] "total" (.alg
     (.intRequire
       (.boolAnd .nil
-        (.ge .int .nil (part (.gt .int .scalarR i (.constInt 0))) (.constInt 0))
-        (.le .int .nil (part (.lt .int .scalarR i (.constInt 0))) (.constInt 0)))
-      (.reduceSumInt ⟨0, by simp⟩ Bool.false i)))) := rfl
+        (.ge .int .nil (part (.gt .int .scalarR i (.constInt 0))) (part (.gt .int .scalarR i (.constInt 0))))
+        (.ge .int .nil (part (.lt .int .scalarR i (.constInt 0))) (part (.lt .int .scalarR i (.constInt 0)))))
+      (.intFit IntType.i32 (.reduceSumInt ⟨0, by simp⟩ Bool.false i))))) := rfl
 
 /-- A nonnegative index tile keeps its natural carrier. -/
 example (I : RegionName) : (signed I).surfaceBody[3]? = some (.assign .nat [] "count" (.alg

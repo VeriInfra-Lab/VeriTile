@@ -63,6 +63,6 @@ def same (A O : RegionName) : ComputeKernel := triton {
 
 example (A O : RegionName) : (same A O).surfaceBody.getLast? =
     some (.atomicAdd .int [8] (.region (Region.cast O) (.ref .nat [8] "o"))
-      (.alg (.ref .int [8] "x")) .none) := rfl
+      (.alg (.ref .int [8] "x")) .none (some ⟨IntType.i32, FitKind.wraps⟩)) := rfl
 
 end VeriTile.Tests.AtomicValueConversion

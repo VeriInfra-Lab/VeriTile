@@ -258,14 +258,16 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       let vc ← evalOp c s
       let va ← evalOp a s
       if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none
-  | .natFit t a, s => do
-      let va ← evalOp a s
-      let v ← t.fitNatAll va.data
-      some ⟨v⟩
-  | .intFit t a, s => do
-      let va ← evalOp a s
-      let v ← t.fitAll va.data
-      some ⟨v⟩
+  | .natFit c a, s =>
+      if c.ty.signed || c.kind == .undefined then evalOp a s
+      else do
+        let va ← evalOp a s
+        some ⟨fun i => va.data i % 2 ^ c.ty.width⟩
+  | .intFit c a, s =>
+      if c.ty.signed || c.kind == .undefined then evalOp a s
+      else do
+        let va ← evalOp a s
+        some ⟨fun i => va.data i % 2 ^ c.ty.width⟩
   | .transpose (batch := batch) a, s => do
       let va ← evalOp a s
       some (Tile.transpose batch va)
@@ -572,21 +574,52 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none) := by
   simp [evalOp]
 
+/-- `exec` reads an integer result exactly: a signed result is the exact
+integer, an unsigned one is reduced modulo `2^width`. The machine modes of
+`evalOpR` read it as Triton does (`IntCheck.fit`). -/
 @[simp] theorem evalOp_natFit {shape : TileShape}
-    (t : IntType) (a : Op .nat shape) (s : BlockState) :
-    evalOp (.natFit t a) s = (do
-      let va ← evalOp a s
-      let v ← t.fitNatAll va.data
-      some ⟨v⟩) := by
-  simp [evalOp]
+    (c : IntCheck) (a : Op .nat shape) (s : BlockState) :
+    evalOp (.natFit c a) s =
+      (if c.ty.signed || c.kind == .undefined then evalOp a s
+      else do
+        let va ← evalOp a s
+        some ⟨fun i => va.data i % 2 ^ c.ty.width⟩) := by
+  rw [evalOp]
 
 @[simp] theorem evalOp_intFit {shape : TileShape}
-    (t : IntType) (a : Op .int shape) (s : BlockState) :
-    evalOp (.intFit t a) s = (do
-      let va ← evalOp a s
-      let v ← t.fitAll va.data
-      some ⟨v⟩) := by
-  simp [evalOp]
+    (c : IntCheck) (a : Op .int shape) (s : BlockState) :
+    evalOp (.intFit c a) s =
+      (if c.ty.signed || c.kind == .undefined then evalOp a s
+      else do
+        let va ← evalOp a s
+        some ⟨fun i => va.data i % 2 ^ c.ty.width⟩) := by
+  rw [evalOp]
+
+/-- A signed integer result is its exact value in `exec`. -/
+theorem evalOp_natFit_signed {shape : TileShape} {c : IntCheck} (h : c.ty.signed = true)
+    (a : Op .nat shape) (s : BlockState) : evalOp (.natFit c a) s = evalOp a s := by
+  simp [h]
+
+theorem evalOp_intFit_signed {shape : TileShape} {c : IntCheck} (h : c.ty.signed = true)
+    (a : Op .int shape) (s : BlockState) : evalOp (.intFit c a) s = evalOp a s := by
+  simp [h]
+
+/-- The int32 index arithmetic Triton records is its exact value in `exec`. -/
+@[simp] theorem evalOp_natFit_i32 {shape : TileShape} (a : Op .nat shape) (s : BlockState) :
+    evalOp (.natFit (IntType.i32 : IntCheck) a) s = evalOp a s :=
+  evalOp_natFit_signed rfl a s
+
+@[simp] theorem evalOp_intFit_i32 {shape : TileShape} (a : Op .int shape) (s : BlockState) :
+    evalOp (.intFit (IntType.i32 : IntCheck) a) s = evalOp a s :=
+  evalOp_intFit_signed rfl a s
+
+@[simp] theorem evalOp_natFit_i64 {shape : TileShape} (a : Op .nat shape) (s : BlockState) :
+    evalOp (.natFit (IntType.i64 : IntCheck) a) s = evalOp a s :=
+  evalOp_natFit_signed rfl a s
+
+@[simp] theorem evalOp_intFit_i64 {shape : TileShape} (a : Op .int shape) (s : BlockState) :
+    evalOp (.intFit (IntType.i64 : IntCheck) a) s = evalOp a s :=
+  evalOp_intFit_signed rfl a s
 
 @[simp] theorem evalOp_libdevicePowi
     (bc : Broadcast a b shape) (x : Op .real a) (n : Op .int b)

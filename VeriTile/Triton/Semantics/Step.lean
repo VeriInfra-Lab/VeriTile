@@ -168,7 +168,7 @@ noncomputable def stepStmt : Stmt → BlockState → Option BlockState
               if active i && bp.inBounds idx boundaryCheck then
                 acc.writeMemTyped dtype bp.region (bp.address idx) (writeValue i)
               else acc) s)
-  | @Stmt.atomicAdd dtype h shape mem val mask, s => do
+  | @Stmt.atomicAdd dtype h shape mem val mask _, s => do
       let values ← evalOp val s
       let mkActive : Option (TileIndex shape → Bool) :=
         match mask with
@@ -503,8 +503,8 @@ theorem exec_of_not_shapesValid {k : Kernel} (h : ¬ k.ShapesValid) (s : BlockSt
 
 theorem stepStmt_atomicAdd_regs {dtype : TileDType} (hnum : NumericDType dtype)
     {shape : TileShape} {mem : MemAccess dtype shape} {val : Op dtype shape}
-    {mask : MaskOpt dtype shape} {s s' : BlockState}
-    (h : stepStmt (Stmt.atomicAdd hnum shape mem val mask) s = some s')
+    {mask : MaskOpt dtype shape} {width : Option IntCheck} {s s' : BlockState}
+    (h : stepStmt (Stmt.atomicAdd hnum shape mem val mask width) s = some s')
     (dtype' : TileDType) (shape' : TileShape) (name : RegName) :
     s'.regs dtype' shape' name = s.regs dtype' shape' name := by
   cases hval : evalOp val s with
@@ -638,8 +638,8 @@ Used by FA-style backward kernels (`fa1BackwardAtomicDQ*`,
 leading atomic dQ store before the tail dK/dV stores can use them. -/
 theorem stepStmt_atomicAdd_lift_regs {dtype : TileDType} (hnum : NumericDType dtype)
     {shape : TileShape} {mem : MemAccess dtype shape} {val : Op dtype shape}
-    {mask : MaskOpt dtype shape} {s s' : BlockState}
-    (h : stepStmt (Stmt.atomicAdd hnum shape mem val mask) s = some s')
+    {mask : MaskOpt dtype shape} {width : Option IntCheck} {s s' : BlockState}
+    (h : stepStmt (Stmt.atomicAdd hnum shape mem val mask width) s = some s')
     {dtype' : TileDType} {shape' : TileShape} {name : RegName}
     {t : Tile dtype' shape'} (hPre : s.regs dtype' shape' name = some t) :
     s'.regs dtype' shape' name = some t := by
@@ -781,7 +781,7 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
                   (fun i : TileIndex shape =>
                     masks.data i && (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
                   (TileShape.allIndices shape) s
-  case atomicAdd dtype hnum shape mem val mask =>
+  case atomicAdd dtype hnum shape mem val mask _ =>
     cases hval : evalOp val s with
     | none =>
         unfold stepStmt at h
@@ -1077,7 +1077,7 @@ conservatively as possibly-writing. -/
 def storeFree : Stmt → Bool
   | .assign _ _ _ _ => Bool.true
   | .store _ _ _ _ _ => Bool.false
-  | .atomicAdd _ _ _ _ _ => Bool.false
+  | .atomicAdd _ _ _ _ _ _ => Bool.false
   | .atomicRMW _ _ _ _ _ _ _ _ => Bool.false
   | .forLoop _ _ _ => Bool.false
   | .forRange _ _ _ _ _ => Bool.false
@@ -1099,7 +1099,7 @@ theorem storeFree_stepStmt_mem (st : Stmt) (s s' : BlockState)
       | none => simp [stepStmt, hv] at h
       | some v => simp [stepStmt, hv] at h; subst h; rfl
   | .store _ _ _ _ _ => simp [storeFree] at hsf
-  | .atomicAdd _ _ _ _ _ => simp [storeFree] at hsf
+  | .atomicAdd _ _ _ _ _ _ => simp [storeFree] at hsf
   | .atomicRMW _ _ _ _ _ _ _ _ => simp [storeFree] at hsf
   | .ifThen cond body =>
       cases hc : evalOp cond s with

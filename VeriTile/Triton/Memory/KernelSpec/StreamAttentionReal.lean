@@ -61,7 +61,7 @@ theorem Implements.of_identityRounding (io : StreamMasked3DKernelIO₃)
     (f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       Fin io.C → ℝ)
-    (h : ImplementsR io .triv f) : Implements io f := by
+    (h : ImplementsR io RoundingModel.triv f) : Implements io f := by
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h
@@ -132,7 +132,7 @@ theorem Implements.of_identityRounding (io : StreamMasked3DKernelIO₄)
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.T → Fin io.B4 → ℝ) →
       Fin io.C → ℝ)
-    (h : ImplementsR io .triv f) : Implements io f := by
+    (h : ImplementsR io RoundingModel.triv f) : Implements io f := by
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h
@@ -207,7 +207,7 @@ theorem Implements.of_identityRounding (io : StreamMasked3DKernelIO₅)
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.T → Fin io.B4 → ℝ) → (Fin io.T → Fin io.B5 → ℝ) →
       Fin io.C → ℝ)
-    (h : ImplementsR io .triv f) : Implements io f := by
+    (h : ImplementsR io RoundingModel.triv f) : Implements io f := by
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h

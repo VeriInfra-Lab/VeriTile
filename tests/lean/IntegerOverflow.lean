@@ -1,12 +1,15 @@
 import VeriTile.Triton
 
 /-!
-Integer overflow as Triton 3.7.1 with `debug=True` checks it
-(`binary_op_sanitize_overflow_impl`): `+`, `-` and `*` below 64 bits have
-no value when the result leaves the operand type, signed or unsigned; int64
-results keep the low 64 bits; `tl.abs` is not checked and shifts keep the
-low bits, a count of the width or more having no value. Signed
-`//` and `%` of the least value by -1 have no value at every width.
+Integer overflow in Triton 3.7.1. Each integer `+`, `-` and `*` is recorded
+with its Triton type, and the machine model decides its value:
+`triton R` (the default configuration) wraps it, `MachineModel.tritonDebug R`
+(`debug=True`) stops the program when a result below 64 bits leaves its type
+and wraps int64, and `exec` (the exact reading) keeps signed results exact
+and unsigned results modulo 2^width. `tl.abs` (`math.absi`) and `<<` wrap in
+every Triton configuration; a shift count of the width or more and signed
+`//` and `%` of the least value by -1 are undefined results, which have no
+value outside their type.
 -/
 
 namespace VeriTile.Tests.IntegerOverflow
@@ -56,50 +59,72 @@ example (I B L U : RegionName) : (kernel I B L U).surfaceBody[9]? = some (.assig
 example (I B L U : RegionName) : (kernel I B L U).surfaceBody[10]? = some (.assign .nat [] "shifted"
     (.alg (.mod .nat .nil (.shiftLeft .nil (ref .nat "u") (.constNat 7)) (.constNat 256)))) := rfl
 
-/-- `tl.abs` is `math.absi`, which is not checked. -/
+/-- `tl.abs` is `math.absi`, which is not checked: an int32 result that
+wraps in every Triton configuration. -/
 example (I B L U : RegionName) : (kernel I B L U).surfaceBody[11]? = some (.assign .int [] "magnitude"
-    (.alg (.intToSigned 32 (.where (.lt .int .nil (ref .int "i") (.constInt 0))
+    (.alg (.intFit ⟨IntType.i32, FitKind.wraps⟩ (.where (.lt .int .nil (ref .int "i") (.constInt 0))
       (.sub .int .nil (.constInt 0) (ref .int "i")) (ref .int "i"))))) := rfl
 
-/-! Values. -/
+/-! Values under each machine model. -/
 
-/-- 2^31 - 1 + 1 leaves int32: no value. -/
-example (s : BlockState) :
-    evalOp (Op.natFit IntType.i32 (.add .nat .nil (.constNat 2147483647) (.constNat 1))) s = none := by
-  simp [evalOp, NumericDType.add, NumericDType.sub, Tile.bop]
+abbrev R := RoundingModel.triv
 
-/-- 2^31 - 2 + 1 fits. -/
-example (s : BlockState) :
-    evalOp (Op.natFit IntType.i32 (.add .nat .nil (.constNat 2147483646) (.constNat 1))) s =
-      some ⟨fun _ => 2147483647⟩ := by
-  simp [evalOp, NumericDType.add, NumericDType.sub, Tile.bop]
+/-- 2^31 - 1 + 1 leaves int32: `debug=True` stops the program. -/
+example (s : BlockState) : evalOpR (MachineModel.tritonDebug R)
+    (Op.intFit IntType.i32 (.add .int .nil (.constInt 2147483647) (.constInt 1))) s = none := by
+  simp [evalOpR, IntCheck.fitAll, IntCheck.fit, NumericDType.add, Tile.bop]
 
-/-- -128 - 1 leaves int8. -/
-example (s : BlockState) :
-    evalOp (Op.intFit IntType.i8 (.sub .int .nil (.constInt (-128)) (.constInt 1))) s = none := by
-  simp [evalOp, NumericDType.add, NumericDType.sub, Tile.bop]
-
-/-- 255 + 1 leaves uint8. -/
-example (s : BlockState) :
-    evalOp (Op.natFit IntType.u8 (.add .nat .nil (.constNat 255) (.constNat 1))) s = none := by
-  simp [evalOp, NumericDType.add, NumericDType.sub, Tile.bop]
-
-/-- int64 wraps: 2^63 - 1 + 1 is -2^63. -/
-example (s : BlockState) :
-    evalOp (Op.intFit IntType.i64 (.add .int .nil (.constInt 9223372036854775807) (.constInt 1))) s =
-      some ⟨fun _ => -9223372036854775808⟩ := by
-  simp [evalOp, NumericDType.add, Tile.bop, IntType.wrapInt64_def]
-
-/-- The negation inside `tl.abs` of -2^31 keeps the low 32 bits: it is -2^31. -/
-example (s : BlockState) :
-    evalOp (Op.intToSigned 32 (.sub .int .nil (.constInt 0) (.constInt (-2147483648)))) s =
+/-- Without `debug=True` it wraps to -2^31. -/
+example (s : BlockState) : evalOpR (triton R)
+    (Op.intFit IntType.i32 (.add .int .nil (.constInt 2147483647) (.constInt 1))) s =
       some ⟨fun _ => -2147483648⟩ := by
-  simp [evalOp, NumericDType.add, NumericDType.sub, NumericDType.mul, Tile.bop, Tile.cop,
-    Tile.select, IntegralDType.mod, ComparableDType.lt]
+  simp [evalOpR, IntCheck.fitAll, IntCheck.fit, NumericDType.add, Tile.bop, IntType.wrap_def]
 
-/-! An integer sum whose total fits but some order of addition overflows has
-no value: 2^31 - 1, 1 and -5 total 2^31 - 5, but adding the first two
-first leaves int32. -/
+/-- The exact reading keeps the integer 2^31. -/
+example (s : BlockState) :
+    evalOp (Op.intFit IntType.i32 (.add .int .nil (.constInt 2147483647) (.constInt 1))) s =
+      some ⟨fun _ => 2147483648⟩ := by
+  simp [evalOp, NumericDType.add, Tile.bop]
+
+/-- 2^31 - 2 + 1 fits in every mode. -/
+example (s : BlockState) (m : IntMode) : evalOpR ⟨R, m⟩
+    (Op.natFit IntType.i32 (.add .nat .nil (.constNat 2147483646) (.constNat 1))) s =
+      some ⟨fun _ => 2147483647⟩ :=
+  evalOpR_of_strict R m _ _ _ (by
+    simp [evalOpR, IntCheck.fitNatAll, IntCheck.fitNat, IntCheck.fit, NumericDType.add, Tile.bop])
+
+/-- -128 - 1 leaves int8: `debug=True` stops the program. -/
+example (s : BlockState) : evalOpR (MachineModel.tritonDebug R)
+    (Op.intFit IntType.i8 (.sub .int .nil (.constInt (-128)) (.constInt 1))) s = none := by
+  simp [evalOpR, IntCheck.fitAll, IntCheck.fit, NumericDType.sub, Tile.bop]
+
+/-- 255 + 1 leaves uint8: `debug=True` stops the program; the exact reading
+and the default configuration keep the low 8 bits. -/
+example (s : BlockState) : evalOpR (MachineModel.tritonDebug R)
+    (Op.natFit IntType.u8 (.add .nat .nil (.constNat 255) (.constNat 1))) s = none := by
+  simp [evalOpR, IntCheck.fitNatAll, IntCheck.fitNat, IntCheck.fit, NumericDType.add, Tile.bop]
+
+example (s : BlockState) :
+    evalOp (Op.natFit IntType.u8 (.add .nat .nil (.constNat 255) (.constNat 1))) s =
+      some ⟨fun _ => 0⟩ := by
+  simp [evalOp, NumericDType.add, Tile.bop]
+
+/-- int64 wraps under `debug=True` too: 2^63 - 1 + 1 is -2^63. -/
+example (s : BlockState) : evalOpR (MachineModel.tritonDebug R)
+    (Op.intFit IntType.i64 (.add .int .nil (.constInt 9223372036854775807) (.constInt 1))) s =
+      some ⟨fun _ => -9223372036854775808⟩ := by
+  simp [evalOpR, IntCheck.fitAll, IntCheck.fit, NumericDType.add, Tile.bop, IntType.wrap_def]
+
+/-- `tl.abs` of -2^31 is -2^31 under `debug=True`: `math.absi` is not checked. -/
+example (s : BlockState) : evalOpR (MachineModel.tritonDebug R)
+    (Op.intFit ⟨IntType.i32, FitKind.wraps⟩ (.sub .int .nil (.constInt 0) (.constInt (-2147483648)))) s =
+      some ⟨fun _ => -2147483648⟩ := by
+  simp [evalOpR, IntCheck.fitAll, IntCheck.fit, NumericDType.sub, Tile.bop, IntType.wrap_def]
+
+/-! An integer sum whose total fits but some order of addition overflows:
+2^31 - 1, 1 and -5 total 2^31 - 5, but adding the first two first leaves
+int32. With `debug=True` it has no value; without it every order wraps to the
+total. -/
 
 def summed (I : RegionName) : ComputeKernel := triton {
   tl.region I = tl.int32
@@ -107,16 +132,33 @@ def summed (I : RegionName) : ComputeKernel := triton {
   total = tl.sum(i, axis=0)
 }
 
-/-- The sum of the positive lanes is bounded, as is the sum of the negative
-lanes; the total is not checked again. -/
+/-- The sums of the positive and of the negative lanes are checked results,
+and so is the total. -/
 example (I : RegionName) : ∃ t, (summed I).surfaceBody[1]? = some (.assign .int [] "total" (.alg t)) ∧
     ∃ bound, t = .intRequire bound
-      (.reduceSumInt ⟨0, by simp⟩ Bool.false (.ref .int [4] "i")) :=
+      (.intFit IntType.i32 (.reduceSumInt ⟨0, by simp⟩ Bool.false (.ref .int [4] "i"))) :=
   ⟨_, rfl, _, rfl⟩
 
+/-- The shape of that condition on a sum of two lanes of 2^31 - 1, which
+leaves int32. -/
+abbrev twoLanes : Op .int [] :=
+  .intFit IntType.i32 (.add .int .nil (.constInt 2147483647) (.constInt 2147483647))
+
+/-- With `debug=True` the sum has no value. -/
+example (s : BlockState) : evalOpR (MachineModel.tritonDebug R)
+    (.intRequire (.ge .int .nil twoLanes twoLanes) twoLanes) s = none := by
+  simp [evalOpR, IntCheck.fitAll, IntCheck.fit, NumericDType.add, Tile.bop]
+
+/-- Without it the sum wraps to -2. -/
+example (s : BlockState) : evalOpR (triton R)
+    (.intRequire (.ge .int .nil twoLanes twoLanes) twoLanes) s = some ⟨fun _ => -2⟩ := by
+  simp [evalOpR, IntCheck.fitAll, IntCheck.fit, NumericDType.add, Tile.bop, IntType.wrap_def,
+    Tile.cop, ComparableDType.ge]
+
 /-! Signed `//` and `%` lower to LLVM `sdiv` and `srem`, which Triton 3.7.1
-does not sanitize and which are undefined for the least value divided by -1.
-That case has no value at every width; int64 does not wrap here. -/
+does not sanitize and which are undefined for the least value divided by -1:
+the quotient is an undefined result of its type, at every width. The
+remainder requires the same quotient. -/
 
 def divided (I L : RegionName) : ComputeKernel := triton {
   tl.region I = tl.int32, L = tl.int64
@@ -127,24 +169,18 @@ def divided (I L : RegionName) : ComputeKernel := triton {
   remainder = l % l
 }
 
-/-- The int32 quotient exists unless `i = -2^31` and `j = -1`. -/
 example (I L : RegionName) : ∃ y, (divided I L).surfaceBody[3]? = some (.assign .int [] "quotient"
-    (.alg (.intRequire (.boolOr .nil (.ne .int .nil (ref .int "i") (.constInt (-2147483648)))
-      (.ne .int .nil (ref .int "j") (.constInt (-1))))
+    (.alg (.intFit ⟨IntType.i32, FitKind.undefined⟩
       (Op.tritonDiv IntegralDType.int .nil (ref .int "i") y)))) := ⟨_, rfl⟩
 
-/-- The int64 bound is -2^63. -/
-example (I L : RegionName) : ∃ y, (divided I L).surfaceBody[4]? = some (.assign .int [] "remainder"
-    (.alg (.intRequire (.boolOr .nil (.ne .int .nil (ref .int "l") (.constInt (-9223372036854775808)))
-      (.ne .int .nil (ref .int "l") (.constInt (-1))))
-      (Op.tritonMod IntegralDType.int .nil (ref .int "l") y)))) := ⟨_, rfl⟩
+example (I L : RegionName) : ∃ q y, (divided I L).surfaceBody[4]? = some (.assign .int [] "remainder"
+    (.alg (.intRequire (.ge .int .nil (.intFit ⟨IntType.i64, FitKind.undefined⟩ q) q)
+      (Op.tritonMod IntegralDType.int .nil (ref .int "l") y)))) := ⟨_, _, rfl⟩
 
-/-- -2^31 // -1 has no value. -/
-example (s : BlockState) :
-    evalOp (Op.intRequire (.boolOr .nil (.ne .int .nil (.constInt (-2147483648)) (.constInt (-2147483648)))
-      (.ne .int .nil (.constInt (-1)) (.constInt (-1))))
+/-- -2^31 // -1 has no value under Triton's machine models. -/
+example (s : BlockState) : evalOpR (triton R) (.intFit ⟨IntType.i32, FitKind.undefined⟩
       (Op.tritonDiv IntegralDType.int .nil (.constInt (-2147483648)) (.constInt (-1)))) s = none := by
-  simp [evalOp, Tile.bop, ComparableDType.ne]
+  simp [evalOpR, IntCheck.fitAll, IntCheck.fit, Tile.bop, NumericDType.add, NumericDType.sub]
 
 /-! `<<` is LLVM `shl` at the operation's type: the low bits are kept, and
 a count of the width or more is poison, so it has no value. An int32 value
@@ -159,23 +195,29 @@ def shifts (L : RegionName) (n : Nat) : ComputeKernel := triton {
   c = pid >> $(n)
 }
 
-abbrev countBelow (w : Nat) (n : Nat) : Op .nat [] :=
-  .natRequire (.lt .nat .nil (.constNat n) (.constNat w)) (.constNat n)
+/-- A count of the width or more is poison: an undefined result outside the
+unsigned type of `log2 width` bits. -/
+abbrev countBelow (bits : Nat) (n : Nat) : Op .nat [] :=
+  .natFit ⟨⟨Bool.false, bits⟩, FitKind.undefined⟩ (.constNat n)
 
 example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[1]? = some (.assign .nat [] "a"
-    (.alg (.natFit IntType.i32 (.mod .nat .nil (.shiftLeft .nil (ref .nat "pid") (countBelow 32 n))
-      (.constNat 4294967296))))) := rfl
+    (.alg (.natFit ⟨IntType.i32, FitKind.wraps⟩ (.shiftLeft .nil (ref .nat "pid") (countBelow 5 n))))) := rfl
 
 example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[3]? = some (.assign .int [] "m"
-    (.alg (.intToSigned 64 (Op.intShiftLeft .nil (ref .int "l") (countBelow 64 n))))) := rfl
+    (.alg (.intFit ⟨IntType.i64, FitKind.wraps⟩ (Op.intShiftLeft .nil (ref .int "l") (countBelow 6 n))))) := rfl
 
 example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[4]? = some (.assign .nat [] "c"
-    (.alg (.shiftRight .nil (ref .nat "pid") (countBelow 32 n)))) := rfl
+    (.alg (.shiftRight .nil (ref .nat "pid") (countBelow 5 n)))) := rfl
 
-/-- 3 << 30 is negative in int32: no value on the natural carrier. -/
-example (s : BlockState) : evalOp (Op.natFit IntType.i32 (.mod .nat .nil
-    (.shiftLeft .nil (.constNat 3) (.constNat 30)) (.constNat 4294967296))) s = none := by
-  simp [evalOp, Tile.bop, IntegralDType.mod]
+/-- 3 << 30 is negative in int32: no value on the natural carrier under
+`triton R`. -/
+example (s : BlockState) : evalOpR (triton R) (Op.natFit ⟨IntType.i32, FitKind.wraps⟩
+    (.shiftLeft .nil (.constNat 3) (.constNat 30))) s = none := by
+  simp [evalOpR, IntCheck.fitNatAll, IntCheck.fitNat, IntCheck.fit, Tile.bop, IntType.wrap_def]
+
+/-- A count of 32 has no value under `triton R`. -/
+example (s : BlockState) : evalOpR (triton R) (countBelow 5 32) s = none := by
+  simp [evalOpR, IntCheck.fitNatAll, IntCheck.fitNat, IntCheck.fit, IntType.hi]
 
 /-- The negation of the int32 program index is `0 - pid`, checked at int32. -/
 def negated : ComputeKernel := triton {

@@ -105,7 +105,7 @@ theorem signed_ceiling_negative {α : Type} [Inhabited α] (A : FP.Structural.Al
     FP.Structural.step,FP.Structural.stepAlg,FP.Structural.evalExpr,FP.Structural.evalOp_unfold,
     FP.Structural.numeric,FP.Structural.numericLt,FP.Structural.numericEq,
     FP.Structural.integralFloorDiv,FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,
-    IntType.fitAll, IntType.fit, IntType.i64]
+    IntType.i64]
 
 #axiomsClean signed_ceiling_negative
 

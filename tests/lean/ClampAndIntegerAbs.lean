@@ -51,10 +51,11 @@ def absInt (X : RegionName) : ComputeKernel := triton {
 }
 
 /-- Integer absolute value is `math.absi`, which is not checked: the result
-keeps the low 32 bits, so the absolute value of -2^31 is -2^31. -/
+is an int32 result that wraps in every Triton configuration, so under
+`triton R` the absolute value of -2^31 is -2^31. -/
 example (X : RegionName) :
     (absInt X).surfaceBody[1]? = some (.assign .int [] "r"
-      (.alg (.intToSigned 32 (.where (.lt .int .nil (.ref .int [] "x") (.constInt 0))
+      (.alg (.intFit ⟨IntType.i32, FitKind.wraps⟩ (.where (.lt .int .nil (.ref .int [] "x") (.constInt 0))
         (.sub .int .nil (.constInt 0) (.ref .int [] "x")) (.ref .int [] "x"))))) := rfl
 
 end VeriTile.Tests.ClampAndIntegerAbs

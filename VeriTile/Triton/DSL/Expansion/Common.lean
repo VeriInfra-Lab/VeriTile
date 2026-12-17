@@ -1446,8 +1446,16 @@ def wrapUnsigned (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do
 natural-number difference floors at zero, so the minuend is lifted first. -/
 def wrapUnsignedSub (width : Nat) (ctx : String) (minuend : SInfo) (e : EOut) : MacroM EOut := do
   unless e.dtype == .nat do return e
-  -- Below 64 bits a negative difference stops the program.
-  if width < 64 then return ← requireNaturalDifference e
+  -- Below 64 bits the difference is a checked uint result: its exact value
+  -- is taken on the integers and reduced modulo 2^width by `exec`, and the
+  -- integer modes check or wrap it.
+  if width < 64 then
+    match e.term with
+    | `(Op.sub $_ $bc $x $y) =>
+        let ty ← intTypeTerm Bool.false width
+        return { e with term := ← `(Op.castIntToNat (Op.intFit $ty
+          (Op.sub NumericDType.int $bc (Op.castNatToInt $x) (Op.castNatToInt $y)))) }
+    | _ => Macro.throwError (ctx ++ ": uint" ++ toString width ++ " subtraction has an unexpected form")
   let modulus := Syntax.mkNumLit (toString (2 ^ width))
   match e.term with
   | `(Op.sub $h $bc $x $y) =>

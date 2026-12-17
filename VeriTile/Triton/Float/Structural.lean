@@ -715,12 +715,16 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let vc ← evalOp M p c s
       let va ← evalOp M p a s
       if (TileShape.allIndices shape).all (fun i => vc i) then some va else none
-  | .natFit t a, s => do
-      let va ← evalOp M p a s
-      t.fitNatAll va
-  | .intFit t a, s => do
-      let va ← evalOp M p a s
-      t.fitAll va
+  | .natFit c a, s =>
+      if c.ty.signed || c.kind == .undefined then evalOp M p a s
+      else do
+        let va ← evalOp M p a s
+        return fun i => va i % 2 ^ c.ty.width
+  | .intFit c a, s =>
+      if c.ty.signed || c.kind == .undefined then evalOp M p a s
+      else do
+        let va ← evalOp M p a s
+        return fun i => va i % 2 ^ c.ty.width
   | .load d (.blockPtr ptr checkedAxes) mask padding, s => do
       let ptrs ← evalOp M p ptr s
       let read := fun i =>
@@ -1070,7 +1074,7 @@ noncomputable def stepAlg {α : Type} [Inhabited α] (M : Algebra α) :
       return s.setReg n d sh v
   | .store _ _ mem e mask, s => do
       store M mem mask (← evalOp M none e s) s
-  | .atomicAdd nd _ mem e mask, s => do
+  | .atomicAdd nd _ mem e mask _, s => do
       atomicAdd M nd mem mask (← evalOp M none e s) s
   | _, _ => none
 
@@ -1084,7 +1088,7 @@ noncomputable def step {α : Type} [Inhabited α] (M : Algebra α) :
       return s.setReg n d sh v
   | .store _ _ mem e mask, s => do
       store M mem mask (← evalExpr M e s) s
-  | .atomicAdd nd _ mem e mask, s => do
+  | .atomicAdd nd _ mem e mask _, s => do
       atomicAdd M nd mem mask (← evalExpr M e s) s
   | .forLoop idx n body, s => loop M idx 0 n body s
   | .forRange idx start stop stride body, s => range M idx start stop stride body s

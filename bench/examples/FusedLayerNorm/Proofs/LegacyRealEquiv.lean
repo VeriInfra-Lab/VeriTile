@@ -442,9 +442,9 @@ private theorem twoPass_traceSafeR (R : RoundingModel) (bounds : RegionBounds)
   refine Stmt.TraceSafeListR.cons_intro (by simp [Stmt.TraceSafeR, Op.SafeAtR]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmtR_assign_inv hs2
-  rw [show evalOpR R (Op.add .nat .scalarL
-      (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride))
-      (Op.arange N)) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
+  rw [show evalOpR R (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
+      (Op.arange N))) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
       = some ⟨fun i => s.pids 0 * rowStride + i.1.val⟩ from by
     simp [evalOpR.eq_def, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
       Tile.vec, BlockState.setReg]] at hv2
@@ -551,9 +551,9 @@ private theorem welfordBody_traceSafeR (xReg : RegionName) (N rowStride : Nat)
     refine ⟨by simp, trivial, ?_⟩
     simp only [memAccessActiveAddressSafeR]
     intro offsets hoffs i _
-    rw [show evalOpR R (Op.add .nat .nil
-        (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride))
-        (Op.ref .nat [] "i")) (t.setReg "i" .nat [] (Tile.scalar k))
+    rw [show evalOpR R (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
+        (Op.ref .nat [] "i"))) (t.setReg "i" .nat [] (Tile.scalar k))
         = some (Tile.scalar (pid₀ * rowStride + k)) from by
       simp [evalOpR.eq_def, Tile.bop, NumericDType.nat_add,
         NumericDType.nat_mul, BlockState.setReg, hpid]] at hoffs
@@ -717,9 +717,9 @@ private theorem fused_traceSafeR (R : RoundingModel) (bounds : RegionBounds)
   refine Stmt.TraceSafeListR.cons_intro (by simp [Stmt.TraceSafeR, Op.SafeAtR]) ?_
   intro s8 hs8
   obtain ⟨v8, hv8, rfl⟩ := stepStmtR_assign_inv hs8
-  rw [show evalOpR R (Op.add .nat .scalarL
-      (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride))
-      (Op.arange N))
+  rw [show evalOpR R (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
+      (Op.arange N)))
       ((((s4.setReg "μ" .real [] v5).setReg "count" .real [] vc).setReg "v" .real [] v6).setReg
         "σ_inv" .real [] v7)
       = some ⟨fun i => s.pids 0 * rowStride + i.1.val⟩ from by
@@ -1009,7 +1009,7 @@ trusted statement) the file stops compiling. See
 -- statement, this fails.
 #stmtSurfaceSubset layernorm_equiv ⊆
   [layerNormTwoPassIO, layerNormFusedIO, VeriTile.Triton.KernelIO₃.Equiv,
-   RoundingModel]
+   RoundingModel, MachineModel, MachineModel.mk, IntMode.exact]
 
 -- (There is no `#specNonCircular` gate: the file defines no specs at all, so a
 -- self-referential spec is impossible by construction.)

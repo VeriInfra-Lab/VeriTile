@@ -47,15 +47,12 @@ What the configuration gives, as compiled
 - The LLVM IR carries no fast-math flags, and `(a + b) - b` keeps both
   operations. `a * 2.0` is emitted as `a + a`, which has the same value.
 - `tl.dot` on fp32 operands has no TF32 input precision.
-- **Signed overflow is an error, not a wrapped value.** For `+`, `-` and
-  `*` on signed integers narrower than 64 bits Triton computes the result in
-  int64 and asserts that it fits (`int32 overflow detected for operation
-  add`). The same check covers unsigned types narrower than 64 bits. The
-  assertion is emitted only in debug mode; without it the same kernel wraps
-  silently. The DSL models the assertion: such an operation has no value when
-  the result leaves its type (see "Integer overflow"). Debug mode leaves the
-  floating-point instructions unchanged. The check does not cover int64 and
-  uint64 arithmetic, which the DSL wraps modulo 2^64.
+- **Integer overflow depends on `debug`.** For `+`, `-` and `*` below 64
+  bits, debug mode computes the result in int64 and asserts that it fits
+  (`int32 overflow detected for operation add`); without it the same kernel
+  wraps. The DSL states both, as the machine models `MachineModel.tritonDebug R`
+  and `triton R` (see "Integer overflow"). Debug mode leaves the
+  floating-point instructions unchanged.
 
 LLVM's `O3` pass pipeline has no switch in Triton 3.7.1 and runs under this
 configuration too. Without fast-math flags it does not reorder or merge
@@ -141,9 +138,12 @@ an int32 operand beside a uint32 operand to uint32 (`i + u`, `i - u`,
   in `+ - * // % & | ^ << >>`, unary `-` and `~`, `tl.where`, `tl.maximum`,
   `tl.minimum`, or a conversion to `tl.uint32`, is uint32, and so is a
   variable assigned or updated (`+=`, `-=`, `*=`) from one.
-- uint32 `+` and `*` have a value only below 2^32, `u - v` only for `u ≥ v`,
-  and `-u` only for `u = 0`: the debug-mode check stops the program
-  otherwise. `<<` is not checked and keeps the low 32 bits. `~u` is
+- uint32 `+`, `*`, `u - v` and `-u` are recorded as checked uint32 results
+  (see Integer overflow below): `triton R` keeps their low 32 bits, so
+  `u - v` with `u < v` is `2^32 + u - v`; `tritonDebug R` has a value only
+  for a result in `[0, 2^32)`, as Triton's debug-mode check stops the program
+  otherwise; `exec` reduces them modulo 2^32. `<<` is not checked and keeps
+  the low 32 bits in every mode. `~u` is
   `2^32 - 1 - u`, and a uint32 value converts to bf16 or fp16 with one
   rounding.
 - A signed integer beside a uint32 expression in arithmetic, `//`, `%`, a
@@ -170,66 +170,97 @@ Evidence: `experiments/floating_point/triton_source_facts/report.txt`,
 
 ## Integer overflow
 
-Triton 3.7.1 with `debug=True` (the reference configuration) checks integer
-`+`, `-` and `*` below 64 bits: `binary_op_sanitize_overflow_impl` computes
-both operands in int64 and asserts that the result lies in the operand
-type's range, signed or unsigned. The DSL follows it.
+Triton 3.7.1 gives integer `+`, `-` and `*` below 64 bits two meanings.
+Without `debug=True` they wrap at the operation's type. With `debug=True`,
+`binary_op_sanitize_overflow_impl` computes both operands in int64 and
+asserts that the result lies in the type's range, signed or unsigned, and
+the program stops otherwise. The DSL records each such operation with its
+Triton type, and a **machine model** chooses the meaning.
 
-- **Checked operations have no value when the result leaves its type.**
-  `Op.natFit t e` and `Op.intFit t e` carry the Triton type `t` (`IntType`:
-  signedness and width). Below 64 bits the result must lie in the type's
-  range; otherwise the program stops. int64 and uint64 results are not
-  checked and keep the low 64 bits. A subtraction of values held as natural
-  numbers below 64 bits must not be negative (`Op.natRequire`), which is the
-  same check for unsigned types and for nonnegative int32 indices.
-- **Which operations are checked**: binary `+`, `-`, `*`, unary `-` (Triton's
-  `0 - x`), the updates `+=`, `-=`, `*=`, and these operators inside jit
-  helpers written with them, such as `tl.cdiv` (`(x + div - 1) // div`). The
-  checked type is the operation's Triton type: the wider operand type, a
-  Python integer taking the type of the tensor beside it, and int32 for a
-  value with no recorded type (program indices, `tl.arange`, `range` indices
-  and integer arguments). A call argument declared `tl.int32` or `tl.int64`
-  in the call signature is a tensor of that type, not a Python integer, so
-  arithmetic on it is checked at its width.
-- **Signed `//` and `%`** lower to LLVM `sdiv` and `srem` (`floordiv`,
-  `mod`), which are not sanitized and are undefined for the least value of
-  the type divided by -1. At every width, int64 included, that case has no
-  value (`Op.intRequire`), as a zero divisor has none. A divisor that cannot
-  be -1 (a natural value or a literal other than -1) adds no condition. Python
-  integers keep Python arithmetic.
-- **Shifts** lower to LLVM `shl`, `ashr` and `lshr` at the operation's type
-  (int32 for a value with no recorded type). `<<` keeps the low bits, and a
-  count of the width or more is poison, so it has no value. An int32 or int64
-  value held as a natural number has no value when the shifted bits are
-  negative, as for `natFit`. Python integers keep Python arithmetic.
-- **Which operations are not checked**: int64 and uint64 arithmetic, other
-  `//` and `%`, the bitwise operations, `tl.abs`
-  (`math.absi`, so the absolute value of the most negative value is itself),
-  conversions, pointer arithmetic, the induction variable of a `for` loop,
-  `tl.umulhi`, and the internals of `tl.rand` and the Philox functions.
-- **Known divergence: integer atomics.** Triton 3.7.1 lowers
-  `tl.atomic_add` on integer storage to LLVM `atomicrmw add`, which wraps at
-  the storage width and is not sanitized. The DSL adds exactly, so an int32 or
-  uint32 cell can receive a value outside its type. Results about such a
-  kernel hold only when every atomic sum fits the storage type.
+- **The record.** `Op.natFit c e` and `Op.intFit c e` mark an integer result
+  with an `IntCheck`: the Triton type (`IntType`: signedness and width) and
+  a `FitKind`. `checked` is an operation Triton sanitizes (`+`, `-`, `*`,
+  unary `-` as `0 - x`, the updates `+=`, `-=`, `*=`, and these inside jit
+  helpers such as `tl.cdiv`). `wraps` is an operation that wraps in every
+  configuration (`<<`, `tl.abs`, which is `math.absi`). `undefined` is a
+  result LLVM leaves undefined: a shift count of the width or more (poison),
+  and signed `//` and `%` of the type's least value by -1 (`sdiv`, `srem`).
+  The type of an operation is the wider operand type, a Python integer
+  taking the type of the tensor beside it, and int32 for a value with no
+  recorded type (program indices, `tl.arange`, `range` indices and integer
+  arguments). A call argument declared `tl.int32` or `tl.int64` is a tensor
+  of that type.
+- **Machine models.** `MachineModel` pairs a floating-point `RoundingModel`
+  with an `IntMode` (`VeriTile/Triton/Float/MachineModel.lean`), and
+  `execR M` runs a kernel under `M`:
+  - `.exact`: signed results are mathematical integers and unsigned results
+    keep their low bits. This is `exec`, and a rounding model `R` written
+    where a machine model is expected means `{ round := R, int := .exact }`,
+    so `⊨[R]` keeps its meaning.
+  - `triton R` (`.wrap`): Triton 3.7.1 without `debug=True`. Every recorded
+    result is reduced to its type, two's complement for signed types; an
+    `undefined` result outside its type has no value.
+  - `MachineModel.tritonDebug R` (`.trap`): `debug=True`. A `checked` result
+    below 64 bits outside its type stops the program; int64 and uint64 and
+    `wraps` results wrap; an `undefined` result outside its type has no
+    value.
+  - `MachineModel.strict R` (`.strict`): every recorded result must lie in
+    its type.
+- **Simulation.** A run that succeeds in the strict mode gives the same
+  final state in every mode (`execR_of_strict`,
+  `VeriTile/Triton/Float/IntSimulation.lean`). Each interface lifts it:
+  `KernelIO₃.ImplementsR.of_strict`, `triton_of_strict` and
+  `UKernelIO.ImplementsR.of_strict`. So a kernel proved under the strict mode,
+  with the launch bounds that keep its integers in range, is proved for
+  Triton with and without `debug=True`.
+- **Launch grid.** `KernelIO₃` has an optional `grid`; `⊨[M, od]` then
+  quantifies only over program indices below it. `fusedGridIO B g` in
+  `bench/examples/FusedSiLU/TritonCorrect.lean` is FusedSiLU on a grid of
+  `g` programs, and `fused_silu_triton` proves it under `triton R` from
+  `g * B ≤ 2^31`; the strict-mode proof needs the int32 offsets
+  `pid * B + j` to be below 2^31.
+- **Carrier rules stay in every mode.** A subtraction of values held as
+  natural numbers that are signed int32 indices must not be negative
+  (`Op.natRequire`), signed `%` requires its quotient to be defined, an
+  integer `tl.sum` requires its partial sums to be defined (see below), and
+  a division by zero has no value. These are conditions of the DSL's value
+  representation, not of a Triton configuration; in the exact mode the `%`
+  and `tl.sum` conditions always hold.
+- **Not recorded**: other `//` and `%`, the bitwise operations, conversions,
+  pointer arithmetic, the induction variable of a `for` loop, `tl.umulhi`,
+  and the internals of `tl.rand` and the Philox functions.
+- **Integer atomics.** Triton 3.7.1 lowers `tl.atomic_add` on integer
+  storage to `tt.atomic_rmw` (LLVM `atomicrmw add`), which keeps the low bits
+  of the sum at the storage width and is not checked even with `debug=True`.
+  The lowering records the element type on the statement
+  (`Stmt.atomicAdd … (some c)`): uint32 and uint64 regions, an int32 element,
+  and the int64 carrier `.int`. `exec` and the exact mode ignore it. `triton R`
+  and `tritonDebug R` both wrap the sum, and the strict mode has no value for
+  a sum outside the type (`IntMode.atomicFit?`), so the simulation theorem
+  covers atomics too. A `.nat` region declared without an unsigned type
+  records no width and is read exactly. `max`, `min`, `xchg` and `cas` never
+  leave the range of their operands and need no record.
 - **An integer `tl.sum`** adds pairwise in a reduction tree whose order is
-  not specified, and every addition is checked. Each partial sum lies between
-  the sum of the negative lanes and the sum of the positive lanes, and some
-  order of addition reaches each of them. So a signed sum below 64 bits has a
-  value only when both of those sums lie in the result type; a sum of
-  unsigned values or of nonnegative indices has a value when the total fits.
-- **Proofs** about a kernel with checked index arithmetic need the bound,
-  for example `pid * N + BLOCK ≤ 2^31`. `VeriTile/Triton/Core/IntegerFit.lean`
-  states each type's range and lifts it to tiles; simp evaluates a check
-  whose elements are numerals. It states the 64-bit wrap with `wrapInt64`
-  and `wrapNat64`, which the kernel cannot unfold: unfolding the modular
-  formula on a symbolic value makes the kernel add the literal 2^63 one
-  successor at a time. In-range values simplify to themselves.
+  not specified. Each partial sum lies between the sum of the negative lanes
+  and the sum of the positive lanes, and some order of addition reaches each
+  of them. For a signed sum below 64 bits the DSL records the total and
+  both of those sums as `checked` results: under `tritonDebug R` the sum has
+  a value only when all three lie in the type, and under `triton R` it is the
+  total modulo the width, which every order of addition gives. An unsigned
+  sum, or a sum of nonnegative indices, records only the total.
+- **Lemmas.** `VeriTile/Triton/Core/IntegerFit.lean` states each type's
+  range, `IntCheck.fitNatAll_strict_of_forall` and
+  `IntCheck.fitAll_strict_of_forall` discharge a strict check from a bound on
+  every lane, and `IntCheck.fit_of_strict` gives the other modes. The wrap
+  `IntType.wrap` is opaque to the kernel, which would otherwise add 2^63 one
+  successor at a time; `IntType.wrap_of_range` states that an in-range
+  value is its own wrap.
 
 Evidence: Triton 3.7.1 `language/semantic.py`
 (`binary_op_sanitize_overflow_impl`, called by `add`, `sub` and `mul`;
 `floordiv` and `mod` call `create_sdiv` and `create_srem`), and offline
-compilation with `debug=True` of kernels for each operation above.
+compilation with and without `debug=True` of kernels for each operation
+above.
 
 ## Scope Summary
 
