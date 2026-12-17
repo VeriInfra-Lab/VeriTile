@@ -289,6 +289,13 @@ Triton type, and a **machine model** chooses the meaning.
   covers atomics too. A `.nat` region declared without an unsigned type
   records no width and is read exactly. `max`, `min`, `xchg` and `cas` never
   leave the range of their operands and need no record.
+- **An int8 `tl.dot`** has an int32 result (`semantic.dot`), accumulated
+  with no overflow check even with `debug=True`. `triton R` and
+  `tritonDebug R` read `Op.dotInt` as an int32 result that keeps its low 32
+  bits, the strict mode has no value for a sum outside int32, and `exec`
+  keeps the exact sum. The accumulator of `tl.dot(a, b, acc)` is added inside
+  the dot, so that sum is recorded as wrapping too; `acc + tl.dot(a, b)` is
+  an ordinary checked `+`.
 - **An integer `tl.sum`** adds pairwise in a reduction tree whose order is
   not specified. Each partial sum lies between the sum of the negative lanes
   and the sum of the positive lanes, and some order of addition reaches each

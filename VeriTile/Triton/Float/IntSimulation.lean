@@ -141,7 +141,22 @@ theorem evalOpR_of_strict (R : RoundingModel) (md : IntMode) :
   | _, _, .dot a b _, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .dotTyped _ _ _ a b _, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .dotAcc _ _ _ a b acc _, s => by strict_arm (evalOpR_of_strict R md)
-  | _, _, .dotInt a b _, s => by strict_arm (evalOpR_of_strict R md)
+  | _, _, .dotInt a b _, s => by
+      intro v hv
+      simp only [evalOpR, MachineModel.strict_int, Option.bind_eq_bind, Option.pure_def] at hv
+      obtain ⟨va, ha, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨vb, hb, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨r, hr, hv⟩ := Option.bind_eq_some_iff.mp hv
+      cases hv
+      have ha' := evalOpR_of_strict R md a s va ha
+      have hb' := evalOpR_of_strict R md b s vb hb
+      obtain ⟨rfl, -⟩ := IntCheck.fitAll_strict_eq _ hr
+      cases md
+      case exact =>
+        simp only [evalOpR, ha', hb', Option.bind_eq_bind, Option.bind_some]
+      all_goals
+        simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, ha', hb', Option.bind_some,
+          IntCheck.fitAll_of_strict _ hr]
   | _, _, .expandDim _ a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .where c a b, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .ite c a b, s => by strict_arm (evalOpR_of_strict R md)

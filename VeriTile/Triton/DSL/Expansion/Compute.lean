@@ -2000,7 +2000,10 @@ partial def expandDotAcc (expandExpr : ExprExpander) (env : Env)
   if dot.dtype == .int then
     ensureDType .int acc'.dtype "tl.dot accumulator"
     let (bc, outShape) ← broadcastTerm dot.shape acc'.shape "tl.dot accumulator"
-    return ⟨← `(Op.add NumericDType.int $bc $dot.term $acc'.term),
+    -- The accumulator is added inside `tt.dot`, not by a checked `+`: the
+    -- sum keeps its low 32 bits in every Triton configuration.
+    return ⟨← `(Op.intFit ⟨IntType.i32, FitKind.wraps⟩
+        (Op.add NumericDType.int $bc $dot.term $acc'.term)),
       .int, outShape, none, none⟩
   unless acc'.dtype == .real || acc'.dtype == .fp32 || acc'.dtype == .fp16 do
     Macro.throwError "tl.dot accumulator must have float16 or float32 precision"

@@ -242,10 +242,20 @@ noncomputable def evalOpR (R : MachineModel) :
         ⟨fun i => FloatDType.cast right .real (vb.data i)⟩
       some ⟨fun i => FloatDType.cast .real out
         (WithBot.realAdd (product.data i) (FloatDType.cast out .real (vc.data i)))⟩
-  | .dotInt (batch := batch) a b _, s => do
-      let va ← evalOpR R a s
-      let vb ← evalOpR R b s
-      some (Tile.dotInt batch va vb)
+  | .dotInt (batch := batch) a b _, s =>
+      -- Triton 3.7.1 multiplies int8 operands into an int32 result with no
+      -- overflow check, even under `debug=True` (`semantic.dot`): the machine
+      -- modes read it as an int32 result that wraps.
+      match R.int with
+      | .exact => do
+          let va ← evalOpR R a s
+          let vb ← evalOpR R b s
+          some (Tile.dotInt batch va vb)
+      | m => do
+          let va ← evalOpR R a s
+          let vb ← evalOpR R b s
+          let v ← (⟨IntType.i32, FitKind.wraps⟩ : IntCheck).fitAll m (Tile.dotInt batch va vb).data
+          some ⟨v⟩
   | .expandDim axis a, s => return Tile.expandDim axis (← evalOpR R a s)
   | .where c a b, s => do
       let vc ← evalOpR R c s

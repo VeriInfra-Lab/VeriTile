@@ -261,4 +261,66 @@ def mixedBits (B V : RegionName) : ComputeKernel := triton {
 example (B V : RegionName) : (mixedBits B V).surfaceBody[2]? = some (.assign .nat [] "x"
     (.alg (.bitXor .nil (.intToUnsigned 8 (ref .int "b")) (ref .nat "v")))) := rfl
 
+/-! An int8 `tl.dot` has an int32 result, accumulated with no overflow
+check even under `debug=True` (Triton 3.7.1 `semantic.dot`): its sums keep
+their low 32 bits. The accumulator of `tl.dot(a, b, acc)` is added inside the
+dot, so that sum is unchecked too. -/
+
+/-- 65536 · 32768 = 2^31 leaves int32: `debug=True` and the default
+configuration both wrap it to -2^31. -/
+example (m : IntMode) (hm : m = .wrap ∨ m = .trap) (a b : Op .int [1, 1]) (s : BlockState)
+    (ha : evalOpR ⟨R, m⟩ a s = some ⟨fun _ => 65536⟩)
+    (hb : evalOpR ⟨R, m⟩ b s = some ⟨fun _ => 32768⟩) :
+    evalOpR ⟨R, m⟩ (Op.dotInt (batch := []) a b {}) s = some ⟨fun _ => -2147483648⟩ := by
+  rcases hm with rfl | rfl <;>
+  · simp only [evalOpR]
+    simp [ha, hb, IntCheck.fitAll, IntCheck.fit, IntType.wrap_def, TileShape.allIndices,
+      Tile.dotInt]
+
+/-- The strict mode has no value for it, and the exact reading keeps 2^31. -/
+example (a b : Op .int [1, 1]) (s : BlockState)
+    (ha : evalOpR (MachineModel.strict R) a s = some ⟨fun _ => 65536⟩)
+    (hb : evalOpR (MachineModel.strict R) b s = some ⟨fun _ => 32768⟩) :
+    evalOpR (MachineModel.strict R) (Op.dotInt (batch := []) a b {}) s = none := by
+  simp only [evalOpR, MachineModel.strict_int]
+  simp [ha, hb, IntCheck.fitAll, IntCheck.fit, TileShape.allIndices, Tile.dotInt]
+
+example (a b : Op .int [1, 1]) (s : BlockState)
+    (ha : evalOp a s = some ⟨fun _ => 65536⟩) (hb : evalOp b s = some ⟨fun _ => 32768⟩) :
+    evalOp (Op.dotInt (batch := []) a b {}) s = some ⟨fun _ => 2147483648⟩ := by
+  simp only [evalOp]
+  erw [ha, hb]
+  simp [Tile.dotInt]
+
+def accumulated (A B : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int8, B = tl.int8
+  i = tl.arange(0, 32)
+  a = tl.load(A + i[None, :])
+  b = tl.load(B + i[:, None])
+  acc = tl.zeros([1, 1], dtype=tl.int32)
+  acc = tl.dot(a, b, acc)
+}
+
+/-- The fused accumulator sum is an int32 result that wraps. -/
+example (A B : RegionName) : ∃ (bc : Broadcast [1, 1] [1, 1] [1, 1]) (d : Op .int [1, 1]),
+    (accumulated A B).surfaceBody[4]? = some (.assign .int [1, 1] "acc"
+      (.alg (.intFit ⟨IntType.i32, FitKind.wraps⟩ (.add .int bc d (.ref .int [1, 1] "acc"))))) :=
+  ⟨_, _, rfl⟩
+
+def added (A B : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int8, B = tl.int8
+  i = tl.arange(0, 32)
+  a = tl.load(A + i[None, :])
+  b = tl.load(B + i[:, None])
+  acc = tl.zeros([1, 1], dtype=tl.int32)
+  acc = acc + tl.dot(a, b)
+}
+
+/-- A written `acc + tl.dot(a, b)` is an ordinary int32 `+`, checked under
+`debug=True`; only the dot's own sum wraps. -/
+example (A B : RegionName) : ∃ (bc : Broadcast [1, 1] [1, 1] [1, 1]) (d : Op .int [1, 1]),
+    (added A B).surfaceBody[4]? = some (.assign .int [1, 1] "acc"
+      (.alg (.intFit IntType.i32 (.add .int bc (.ref .int [1, 1] "acc") d)))) :=
+  ⟨_, _, rfl⟩
+
 end VeriTile.Tests.IntegerOverflow
