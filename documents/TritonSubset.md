@@ -246,9 +246,10 @@ Triton type, and a **machine model** chooses the meaning.
   int32 offsets `pid * B + j` to be below 2^31. `add_kernel_triton` in
   `bench/examples/VectorAdd/TritonCorrect.lean`, `flat_add_triton`
   (FlatVectorAdd) and the `TritonCorrect.lean` files of FloatDTypeAdd,
-  FusedSwiglu, LogExp, RowWiseSum, RowWiseMax, SoftmaxStable,
+  FusedLayerNorm, FusedSwiglu, LogExp, RowWiseSum, RowWiseMax, SoftmaxStable,
   SoftmaxReciprocal, StableLogSumExp and FloatDTypeSoftmax are the same
-  statement for those kernels, covering both kernels of each example; in the masked ones the offsets are
+  statement for those kernels, covering both kernels of each example
+  (FusedLayerNorm: its two-pass kernel); in the masked ones the offsets are
   computed for every lane before the mask. In `x + row * nCol + cols` the
   two offsets are added to the pointer one at a time, so only `row * nCol` is
   an int32 result and the row kernels need `(g - 1) * nCol < 2^31`. All of them are about the type-erased kernel with the output read as
