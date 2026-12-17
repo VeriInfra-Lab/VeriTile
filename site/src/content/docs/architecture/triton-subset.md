@@ -247,15 +247,15 @@ Triton type, and a **machine model** chooses the meaning.
   under `triton R` from `g * B ≤ 2^31`; the strict-mode proof needs the
   int32 offsets `pid * B + j` to be below 2^31. `add_kernel_triton` in
   `bench/examples/VectorAdd/TritonCorrect.lean`, `flat_add_triton`
-  (FlatVectorAdd) and the `TritonCorrect.lean` files of FloatDTypeAdd,
-  FusedLayerNorm, FusedSwiglu, LogExp, RowWiseSum, RowWiseMax, SoftmaxStable,
+  (FlatVectorAdd) and the `TritonCorrect.lean` files of AdamUpdateGridLaunch
+  (two in-place outputs), FloatDTypeAdd, FusedLayerNorm, FusedSwiglu, LogExp, RowWiseSum, RowWiseMax, SoftmaxStable,
   SoftmaxReciprocal, StableLogSumExp and FloatDTypeSoftmax are the same
   statement for those kernels, covering both kernels of each example
   (FusedLayerNorm: its two-pass kernel); in the masked ones the offsets are
   computed for every lane before the mask. In `x + row * nCol + cols` the
   two offsets are added to the pointer one at a time, so only `row * nCol` is
-  an int32 result and the row kernels need `(g - 1) * nCol < 2^31`. All of them are about the type-erased kernel with the output read as
-  reals, so they state the integer semantics and not the fp32 rounding.
+  an int32 result and the row kernels need `(g - 1) * nCol < 2^31`. All of
+  them are about the type-erased kernel with the outputs read as reals, so they state the integer semantics and not the fp32 rounding.
 - **Carrier rules stay in every mode.** A subtraction of values held as
   natural numbers that are signed int32 indices must not be negative
   (`Op.natRequire`), signed `%` requires its quotient to be defined, an
