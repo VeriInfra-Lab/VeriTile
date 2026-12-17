@@ -245,10 +245,10 @@ Triton type, and a **machine model** chooses the meaning.
   under `triton R` from `g * B ≤ 2^31`; the strict-mode proof needs the
   int32 offsets `pid * B + j` to be below 2^31. `add_kernel_triton` in
   `bench/examples/VectorAdd/TritonCorrect.lean`, `flat_add_triton`
-  (FlatVectorAdd) and the `TritonCorrect.lean` files of FusedSwiglu (fused
-  and unfused), LogExp, RowWiseSum, RowWiseMax, SoftmaxStable,
+  (FlatVectorAdd) and the `TritonCorrect.lean` files of FloatDTypeAdd,
+  FusedSwiglu, LogExp, RowWiseSum, RowWiseMax, SoftmaxStable,
   SoftmaxReciprocal, StableLogSumExp and FloatDTypeSoftmax are the same
-  statement for those kernels; in the masked ones the offsets are
+  statement for those kernels, covering both kernels of each example; in the masked ones the offsets are
   computed for every lane before the mask. In `x + row * nCol + cols` the
   two offsets are added to the pointer one at a time, so only `row * nCol` is
   an int32 result and the row kernels need `(g - 1) * nCol < 2^31`. All of them are about the type-erased kernel with the output read as

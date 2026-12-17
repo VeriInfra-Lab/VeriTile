@@ -122,4 +122,60 @@ theorem flat_add_traceSafe_strict (B n : Nat) (R : RoundingModel)
     i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨hx, hy, ho⟩
 
+/-- The commuted kernel (`y + x`) has no statement the flattening bridge rejects. -/
+theorem flat_add_commuted_erased_flattenOk (B n : Nat) :
+    (flat_vector_add_commutedKernel "x" "y" "out" B n).eraseDType.toAlgKernel.FlattenOk := by
+  simp [Kernel.FlattenOk, flat_vector_add_commutedKernel, StmtList.FlattenOk, Stmt.FlattenOk,
+    Op.FlattenOk.eq_def]
+
+/-- The erased commuted kernel (`y + x`) run in the strict integer mode: each active lane of the
+output tile holds the sum, and nothing else changes. -/
+theorem flat_add_commuted_strict_run (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+    (R : RoundingModel) (s : BlockState) (xs ys : Fin B → ℝ)
+    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hxs : ∀ j : Fin B, s.pid * B + j.val < n → s.readMem "x" (s.pid * B + j.val) = xs j)
+    (hys : ∀ j : Fin B, s.pid * B + j.val < n → s.readMem "y" (s.pid * B + j.val) = ys j) :
+    ∃ s1, execR (MachineModel.strict R)
+        (flat_vector_add_commutedKernel "x" "y" "out" B n).eraseDType.toAlgKernel s = some s1 ∧
+      (∀ j : Fin B, s.pid * B + j.val < n →
+        s1.readMem "out" (s.pid * B + j.val) = xs j + ys j) ∧
+      (∀ (r : RegionName) o, (r ≠ "out" ∨ ∀ j : Fin B, s.pid * B + j.val < n →
+          o ≠ s.pid * B + j.val) →
+        s1.mem r o = s.mem r o) := by
+  have hinj : Function.Injective (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) := by
+    rintro ⟨a, _⟩ ⟨b, _⟩ hab
+    obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
+    rfl
+  simp only [BlockState.pid_eq] at hxs hys hgrid ⊢
+  simp [flat_vector_add_commutedKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
+    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
+    hBlock, hBlock', i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+  refine ⟨fun j hj => ?_, fun r o hmiss => ?_⟩
+  · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (j, PUnit.unit)]
+    simpa [hj, hxs j hj, hys j hj] using add_comm (ys j) (xs j)
+  · refine Eq.trans (foldl_masked_store_preserve _ _ _ r o _ _ ?_) rfl
+    intro k _ hk hc
+    rcases hmiss with hr | ho
+    · exact hr hc.1.symm
+    · exact ho k.1 hk hc.2.symm
+
+set_option maxHeartbeats 1600000 in
+/-- The strict-mode safety walk of the commuted kernel. -/
+theorem flat_add_commuted_traceSafe_strict (B n : Nat) (R : RoundingModel)
+    (bounds : RegionBounds) (s : BlockState)
+    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hx : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
+    (hy : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
+    (ho : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "out") :
+    Kernel.TraceSafeR (MachineModel.strict R) bounds
+      (flat_vector_add_commutedKernel "x" "y" "out" B n).eraseDType.toAlgKernel s := by
+  unfold Kernel.TraceSafeR
+  simp only [BlockState.pid_eq] at hx hy ho hgrid
+  simp [flat_vector_add_commutedKernel, Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def,
+    MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
+    MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
+    Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
+    i32_start B _ hgrid, i32_lanes B _ hgrid]
+  exact ⟨hx, hy, ho⟩
+
 end VeriTile.Bench.Examples.FlatVectorAdd
