@@ -1047,14 +1047,14 @@ def fa2BackwardAtomicDQCausalTwoBlockPartitionKernel
 
   scores_all_raw := tl.dot(q, tl.trans(k_all)) * $(scale)
   causal_all     := offs_m[:, None] >= offs_n[None, :]
-  scores_all     := tl.where(causal_all, scores_all_raw, -inf)
+  scores_all     := tl.where(causal_all, scores_all_raw, -float("inf"))
   p_all          := tl.exp(scores_all - lse[:, None])
   dP_all         := tl.dot(dO, tl.trans(v_all))
   corr           := tl.sum(p_all * dP_all, axis = 1)
 
   scores_block_raw := tl.dot(q, tl.trans(k_block)) * $(scale)
   causal_block     := offs_m[:, None] >= offs_b[None, :]
-  scores_block     := tl.where(causal_block, scores_block_raw, -inf)
+  scores_block     := tl.where(causal_block, scores_block_raw, -float("inf"))
   p_block          := tl.exp(scores_block - lse[:, None])
   dV_block         := tl.dot(tl.trans(p_block), dO)
   dP_block         := tl.dot(dO, tl.trans(v_block))
