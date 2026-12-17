@@ -26,7 +26,8 @@ example (X H I : RegionName) : (converted X H I).surfaceBody[3]? = some (.atomic
 
 /-- A float operand of an int32 atomic is truncated to an integer. -/
 example (X H I : RegionName) : ∃ e, (converted X H I).surfaceBody[4]? = some (.atomicAdd .int [4]
-    (.region (Region.cast I) (.ref .nat [4] "o")) (.alg (.floatToInt (some .fp32) .real 32 e)) .none) :=
+    (.region (Region.cast I) (.ref .nat [4] "o")) (.alg (.floatToInt (some .fp32) .real 32 e)) .none
+    (some ⟨IntType.i32, FitKind.wraps⟩)) :=
   ⟨_, rfl⟩
 
 /-- An fp32 operand of a bf16 atomic is rounded to bf16. -/

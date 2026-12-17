@@ -6,10 +6,9 @@ import VeriTile.Triton.Float.GuardedStrict
 namespace VeriTile.Triton.FP.Guarded
 open Structural
 
-/-- An interpretation of the fixed strict FP32 theory plus the displayed
-experimental assumptions, observed at scalar `out`. The strict theory's
-software identity is fixed in this type; this does not assert that its software
-model satisfies the additional experimental equalities. Both executions
+/-- An interpretation of the displayed experimental assumptions, observed at
+scalar `out`. This does not assert that a software model satisfies those
+equalities. Both executions
 must exist, and both operand domains must hold, before a law can be used.
 
 The theory is about FP32 values. Its laws are therefore required only on
@@ -20,7 +19,7 @@ reaches them, and a law about FP32 values says nothing about them. -/
 def Models {α : Type} [Inhabited α] (R : Spec.Assumptions GuardedFragment)
     (M : Algebra α) (D : Domain α) : Prop :=
   (∀ kind x, D kind x → Word M x) ∧
-  ∀ lhs rhs, @Spec.Derivation GuardedFragment fp32Theory R [lhs] [rhs] →
+  ∀ lhs rhs, Spec.Derivation R [lhs] [rhs] →
     ∀ s, WordState M s →
       TypedScalarDomain D lhs.dtype lhs.guards s → TypedScalarDomain D rhs.dtype rhs.guards s →
       ∀ a b, run (fragmentAlgebra lhs M) lhs.code s = some a →
@@ -40,14 +39,24 @@ theorem strict_faithful (rest : Algebra (FP.Value .fp32)) :
 theorem strict_word (rest : Algebra (FP.Value .fp32)) (x : FP.Value .fp32) :
     Word (Software.strictFP32 rest) x := ⟨x, rfl⟩
 
-/-- A concrete witness for the strict theory with no experimental rules.
-This does not assert that the same implementation models any relaxed atom. -/
+/-- With no admitted rule, a derivation relates a fragment list only to itself. -/
+theorem derivation_empty_eq {lhs rhs : List GuardedFragment}
+    (h : Spec.Derivation ([] : Spec.Assumptions GuardedFragment) lhs rhs) : lhs = rhs := by
+  induction h with
+  | refl _ => rfl
+  | atom _ member _ => simp at member
+  | symm _ ih => exact ih.symm
+  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+  | frame _ _ _ ih => rw [ih]
+
+/-- A concrete witness with no experimental rules.
+This does not assert that the same implementation models any admitted atom. -/
 theorem strict_models_empty (rest : Algebra (FP.Value .fp32)) :
     Models [] (Software.strictFP32 rest) strictDomain := by
   refine ⟨fun _ x _ => strict_word rest x, ?_⟩
-  intro lhs rhs proof s _ hl _ a b ha hb
-  have certificate := (List.forall₂_cons.mp (certified_of_empty proof)).1
-  simpa only [ha, hb, Option.map_some, Option.some.injEq] using certificate.2 rest s hl
+  intro lhs rhs proof s _ _ _ a b ha hb
+  obtain rfl : lhs = rhs := List.singleton_injective (derivation_empty_eq proof)
+  exact congrArg _ (Option.some.inj (ha.symm.trans hb))
 
 structure RegisterGuard where
   name : RegName
@@ -90,7 +99,6 @@ def Equivalent (R : Spec.Assumptions GuardedFragment) (lhs rhs : IO) : Prop :=
 
 instance : Spec.ProgramSyntax IO where
   Statement := GuardedFragment
-  theory := fp32Theory
   Signature := IO₁Signature × Precondition × Option ComputeDType
   signature p := (io₁Signature p.io, p.domain, p.defaultPrecision)
   body p := [⟨[], p.io.kernel.surfaceBody, .real, none⟩]
@@ -120,7 +128,6 @@ theorem Equivalent₁ₓ₂.ofStructural (R : Spec.Assumptions GuardedFragment) 
 
 instance : Spec.ProgramSyntax IO₁ₓ₂ where
   Statement := GuardedFragment
-  theory := fp32Theory
   Signature := IO₁ₓ₂Signature × Precondition
   signature p := (io₁ₓ₂Signature p.io, p.domain)
   body p := [⟨[], p.io.kernel.surfaceBody, .real, none⟩]

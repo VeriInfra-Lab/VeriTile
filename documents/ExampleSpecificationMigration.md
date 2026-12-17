@@ -9,7 +9,7 @@ Each completed case has a real correctness file and an independent FP equivalenc
 The correctness statement is `Spec.Real (io ⊨ mathematical_formula)`.
 The FP statement is `originalKernel … ≡[R] optimizedKernel …` (or the corresponding
 IO contracts for transformations with private scratch), with
-`#print_fp_assumptions` separating the empirical atoms and strict certificates
+`#print_fp_assumptions` listing the empirical atoms
 actually used by its proof. Both proof files import the shared sources in `Kernels.lean`. FP execution
 and contract helpers live in the example's `Proofs/FP.lean` and never import the
 correctness counterpart. See the [example index](../bench/examples/README.md)
@@ -103,9 +103,10 @@ proves the domain from the headline premises:
 `0 < S` and `0 < T` are the Python contract: the sources call
 `tl.arange(0, S)` and `tl.arange(0, T)`, which Triton 3.7.1 rejects unless the
 end exceeds the start. The kernels themselves run for every input. Welford's
-`twopass_welford_empty_row` and `online_welford_empty_row` keep the empty row
-as a program fact (both outputs are written as `0`), which is not a mean or a
-variance. LayerNorm has no output lanes on an empty row. The new `KernelIO₁ₓ₂.Implements` interface requires
+`online_welford_empty_row` keeps the empty row as a program fact (both outputs
+are written as `0`), which is not a mean or a variance; the two-pass kernel
+loads `tl.arange(0, N)`, so its statements take `N` a power of two and it has
+no empty row. LayerNorm has no output lanes on an empty row. The new `KernelIO₁ₓ₂.Implements` interface requires
 both results and frames outside the union of the two output windows and any
 declared scratch windows.
 
@@ -114,9 +115,8 @@ declared scratch windows.
 The main, supplemental and bounded-count reports retain historical precision
 instances. Experimental admission uses a local-ULP mean-bias budget (`tau=0.05`,
 five SEs) and a peak absolute-error ratio gate; z is diagnostic. Only dual-PASS
-rows enter the generated historical tables. [CurrentAdmission](../VeriTile/Triton/Float/CurrentAdmission.lean)
-separately removes matching strict certificates from the current experimental
-pool. No table contains a whole softmax, logsumexp, normalization, reduction or
+rows enter the generated historical tables. A proof in a software IEEE model does not remove a row; only a rule the
+rounding axioms prove is used without one. No table contains a whole softmax, logsumexp, normalization, reduction or
 recurrence atom.
 
 The supplemental EXP-SUB implementation uses libdevice.exp. Its bf16,
@@ -147,8 +147,9 @@ loads, which these examples do not use. This is not a complete IEEE evaluator.
 [The current proof boundaries](FPRemainingAdmissionGaps.md) distinguish actual
 dependencies from available catalogue entries. Historical main-table-only
 countermodels do not establish a gap in the combined strict and empirical theory.
-The historical unconditional logsumexp shift's general FP specification is refuted
-under the currently selected atomic theory by the `refutation` declarations in
+The unconditional logsumexp shift is refuted: the current result is the
+`refutation` in [StableLogSumExp/FPEquiv.lean](../bench/examples/StableLogSumExp/FPEquiv.lean);
+the earlier countermodel in the software model is in
 [Unconditional.lean](../bench/examples/StableLogSumExp/Proofs/Unconditional.lean).
 The singleton countermodel satisfies all selected rules and domain checks,
 while the kernels store different outputs. This is a logical disproof under
@@ -166,9 +167,8 @@ without changing its direct reference. Its scheduled IO contract requires fp32
 comparison support, not an assumed branch outcome. The frozen measurements are
 in the [log report](../experiments/floating_point/supplement/log_report/summary.md).
 
-The current `Spec.Derivation` supports empirical atoms, fixed-theory strict
-certificates, symmetry, transitivity and common sequential context. A
-`ProgramSyntax` view selects its strict theory and may additionally enable independently
+The current `Spec.Derivation` supports empirical atoms, symmetry, transitivity and common sequential context. A
+`ProgramSyntax` view may enable independently
 proved structural execution steps through `Spec.ProgramDerivation`, without
 changing the public `≡[R]` notation or the existing syntax-only views. Each step
 preserves the public signature; syntax steps also preserve private scratch
@@ -240,8 +240,7 @@ Stable softmax has independent libdevice source definitions and a scheduled
 one-input contract. `SoftmaxStableFPEquiv.softmax_stable_equiv` derives its
 reduction and normalization from the admitted scalar arithmetic and libdevice
 EXP-SUB atoms. Max and bf16 casts remain opaque; the row length is symbolic
-and positive. `#print_fp_assumptions` separates strict certificates from the
-empirical scalar dependencies.
+and positive. `#print_fp_assumptions` lists the empirical scalar dependencies.
 
 `OnlineSoftmaxFPEquiv.online_softmax_equiv` compares `batch` with `online`
 using `Float/ScheduledIO`. The complete online source runs the recurrence,
@@ -272,8 +271,7 @@ bf16 memory cell a real memory cell. This distinction matters for the
 
 ## Validation
 
-The current strict-rule classification is in
-[CurrentAdmission](../VeriTile/Triton/Float/CurrentAdmission.lean).
+No rule is used without a row.
 Proof builds, regression checks and independent replay validate the current
 source tree. Experimental rules retain the reports required by their admission.
 
@@ -289,5 +287,5 @@ TritonBenchVectorAddition; run that command in a VeriTileBench checkout. Check:
   certificates, used empirical instances and unresolved external premises.
 
 Run axiom/statement audits and the independent comparator for changed proofs.
-Reuse matching strict certificates and frozen experimental evidence; a change
+Reuse frozen experimental evidence; a change
 of relation, precision, backend or domain needs its own applicable evidence.
