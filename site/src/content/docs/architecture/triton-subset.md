@@ -271,9 +271,13 @@ Triton type, and a **machine model** chooses the meaning.
   a division by zero has no value. These are conditions of the DSL's value
   representation, not of a Triton configuration; in the exact mode the `%`
   and `tl.sum` conditions always hold.
-- **Not recorded**: other `//` and `%`, the bitwise operations, conversions,
-  pointer arithmetic, the induction variable of a `for` loop, `tl.umulhi`,
-  and the internals of `tl.rand` and the Philox functions.
+- **Not recorded, because the result stays in its type**: other `//` and
+  `%`, `&`, `|`, `^` and `>>`, `tl.umulhi`, and the induction variable of a
+  `for` loop, which stays below its bound. A conversion to a narrower signed
+  type is its own operation (`Op.intToSigned`), which keeps the low bits in
+  every mode, as Triton's truncation does. Pointer arithmetic adds an offset
+  whose own computation is recorded. The internals of `tl.rand` and the
+  Philox functions are not recorded.
 - **Integer atomics.** Triton 3.7.1 lowers `tl.atomic_add` on integer
   storage to `tt.atomic_rmw` (LLVM `atomicrmw add`), which keeps the low bits
   of the sum at the storage width and is not checked even with `debug=True`.
