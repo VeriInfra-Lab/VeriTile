@@ -60,7 +60,7 @@ theorem byte_store_uses_integer_channel : (integerStores "K" "O").surfaceBody[1]
 
 theorem arithmetic_store_uses_integer_channel : (integerStores "K" "O").surfaceBody[2]? = some
     (.store .int [] (.region "O" (.constNat 1))
-      (.alg (.add .int .nil (.ref .int [] "raw") (.ref .int [] "raw"))) .none) := rfl
+      (.alg (.intFit IntType.i8 (.add .int .nil (.ref .int [] "raw") (.ref .int [] "raw")))) .none) := rfl
 
 /-- error: tl.bitcast(..., tl.float8e5): requires a known int8 source width -/
 #guard_msgs in

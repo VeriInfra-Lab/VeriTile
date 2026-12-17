@@ -7,6 +7,7 @@ boundary. This module preserves the public `VeriTile.Triton` namespaces.
 
 import VeriTile.Triton.Memory.Flatten
 import VeriTile.Triton.Memory.FlattenR
+import VeriTile.Triton.Float.IntSimulation
 import VeriTile.Triton.Memory.Denotation
 import VeriTile.Triton.Memory.KernelCore
 
@@ -38,7 +39,7 @@ Two deliberate restrictions, both stated rather than worked around:
 
 It lives in this file rather than beside the structure because it needs the
 `FlattenR` bridge, which `KernelCore` does not import. -/
-def ImplementsR (io : UKernelIO) (R : RoundingModel)
+def ImplementsR (io : UKernelIO) (R : MachineModel)
     (od : Fin io.nOut → FloatDType)
     (f : Nat → Nat → io.Ctx → (o : Fin io.nOut) → Fin (io.oarity o) → ℝ) :
     Prop :=
@@ -72,7 +73,7 @@ def ImplementsR (io : UKernelIO) (R : RoundingModel)
           io.omask o vals pid₀ pid₁ pid₂ j →
           s'.readMemAs (od o) A.flat
               (A.addr (io.obuf o) (io.owin o vals pid₀ pid₁ pid₂ j))
-            = (od o).ofReal (R.round (od o) (f pid₀ pid₁ vals o j)))
+            = (od o).ofReal (R.round.round (od o) (f pid₀ pid₁ vals o j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ((∀ (o : Fin io.nOut) (j : Fin (io.oarity o)),
@@ -87,7 +88,7 @@ def ImplementsR (io : UKernelIO) (R : RoundingModel)
 and **the** flattening bridge for every single-shot skin's `⊨[R]` face.
 Obligations are the family's usual three: `FlattenOk`, the `TraceSafeR R`
 safety walk, and the region-model rounded Hoare triple. -/
-theorem ImplementsR.intro (io : UKernelIO) {R : RoundingModel}
+theorem ImplementsR.intro (io : UKernelIO) {R : MachineModel}
     {od : Fin io.nOut → FloatDType}
     {f : Nat → Nat → io.Ctx → (o : Fin io.nOut) → Fin (io.oarity o) → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -122,7 +123,7 @@ theorem ImplementsR.intro (io : UKernelIO) {R : RoundingModel}
             s1.readMemAs (od o) (io.obuf o)
                 (io.owin o vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = (od o).ofReal
-                  (R.round (od o) (f (s₀.pids 0) (s₀.pids 1) vals o j)))
+                  (R.round.round (od o) (f (s₀.pids 0) (s₀.pids 1) vals o j)))
         ∧ (∀ r o',
             (∀ (oc : Fin io.nOut) (j : Fin (io.oarity oc)),
               io.omask oc vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
@@ -142,7 +143,7 @@ theorem ImplementsR.intro (io : UKernelIO) {R : RoundingModel}
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ vals hu hpins
   have hts' : Kernel.TraceSafeR R A.extent (io.kernel.toAlgKernel) s₀ :=
     hts A.extent s₀ vals hpins hib hob hsb
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
   · intro o j hj
@@ -182,6 +183,18 @@ theorem ImplementsR.intro (io : UKernelIO) {R : RoundingModel}
               · exact hn.2 t j hj (by rw [hoeq, hoj])
             · exact Or.inl hrs
     · simp only [FlatAlloc.flattenState, if_neg hr]
+
+/-- A contract met in the strict integer mode is met, with the same final
+states, in every integer mode (`execR_of_strict`). -/
+theorem ImplementsR.of_strict (io : UKernelIO) {R : RoundingModel}
+    {od : Fin io.nOut → FloatDType}
+    {f : Nat → Nat → io.Ctx → (o : Fin io.nOut) → Fin (io.oarity o) → ℝ}
+    (h : io.ImplementsR (MachineModel.strict R) od f) (md : IntMode) :
+    io.ImplementsR ⟨R, md⟩ od f := by
+  intro A hd hregs hcov pid₀ pid₁ pid₂ vals s₀ h0 h1 h2 hu hib hob hsb hpins
+  obtain ⟨s', hexec, hval, hframe⟩ :=
+    h A hd hregs hcov pid₀ pid₁ pid₂ vals s₀ h0 h1 h2 hu hib hob hsb hpins
+  exact ⟨s', execR_of_strict R md hexec, hval, hframe⟩
 
 end UKernelIO
 

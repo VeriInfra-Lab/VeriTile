@@ -40,7 +40,7 @@ theorem evalOp_maximumFloat_real_select (bc : Broadcast a b out)
 
 /-- The rounding-model interpreter has the same mathematical max projection;
 its operand evaluation still uses the supplied rounding model. -/
-theorem evalOpR_maximumFloat_real (R : RoundingModel) (bc : Broadcast a b out)
+theorem evalOpR_maximumFloat_real (R : MachineModel) (bc : Broadcast a b out)
     (x : Op .real a) (y : Op .real b) (s : BlockState) :
     evalOpR R (.maximumFloat .real bc x y) s = evalOpR R (.max2 bc x y) s := by
   simp only [evalOpR, FloatDType.toWithBot, FloatDType.ofWithBot]
@@ -48,7 +48,7 @@ theorem evalOpR_maximumFloat_real (R : RoundingModel) (bc : Broadcast a b out)
 
 /-- Compatibility with the former mathematical comparison/select lowering.
 This is only a theorem about WithBot Real, never a law for IEEE NaN payloads. -/
-theorem evalOpR_maximumFloat_real_select (R : RoundingModel) (bc : Broadcast a b out)
+theorem evalOpR_maximumFloat_real_select (R : MachineModel) (bc : Broadcast a b out)
     (x : Op .real a) (y : Op .real b) (s : BlockState) :
     evalOpR R (.maximumFloat .real bc x y) s =
       evalOpR R (.where (.gt .real bc x y)

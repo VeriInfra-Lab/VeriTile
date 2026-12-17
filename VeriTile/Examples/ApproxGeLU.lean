@@ -53,7 +53,7 @@ This is the operational statement: the embedded Triton kernel computes exactly
 the tanh/sigmoid approximation represented by `approxGeLUSpec`. -/
 theorem approx_gelu_kernel_correct
     (xReg outReg : RegionName)
-    (blockSize : Nat) (_hN : 0 < blockSize) (s : BlockState)
+    (blockSize : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576) (_hN : 0 < blockSize) (s : BlockState)
     (xs : Fin blockSize → ℝ)
     (_h_x : InputLoadedAt s xReg blockSize xs) :
     ∀ i : Fin blockSize,
@@ -66,7 +66,7 @@ theorem approx_gelu_kernel_correct
     injective_offset_singleton (s.pid * blockSize)
   simp [observeAt, exec, approxGeLUKernel, stepStmts, stepStmt, evalOp,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
-        NumericDType.sub, NumericDType.div, approxGeLUSpec, approxGeLUScalar]
+        NumericDType.sub, NumericDType.div, approxGeLUSpec, approxGeLUScalar, hBlock, hBlock']
   unfold InputLoadedAt at _h_x
   rw [BlockState.scatter_readback_nd _ _ _ h_inj (i, PUnit.unit)]
   simp [_h_x]
@@ -76,7 +76,7 @@ theorem approx_gelu_kernel_correct
 /-- View-level surface for `approx_gelu_kernel_correct`. -/
 theorem approx_gelu_kernel_correct_exec_view
     (xReg outReg : RegionName)
-    (blockSize : Nat) (hN : 0 < blockSize) (s : BlockState)
+    (blockSize : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576) (hN : 0 < blockSize) (s : BlockState)
     (xs : Fin blockSize → ℝ)
     (h_x : TensorView.loaded s (programTileView s xReg blockSize)
       (fun idx : TileIndex [blockSize] => xs idx.1)) :
@@ -89,12 +89,12 @@ theorem approx_gelu_kernel_correct_exec_view
     (N := blockSize) (xs := xs) h_x
   simpa [TensorView.observe, observeTileAt, programTileView,
          TensorView.offset, Offset.strided, observeAt]
-    using approx_gelu_kernel_correct xReg outReg blockSize hN s xs hx idx.1
+    using approx_gelu_kernel_correct (hBlock := hBlock) (hBlock' := hBlock') xReg outReg blockSize hN s xs hx idx.1
 
 /-- Compute-facing view-level surface for `approx_gelu_kernel_correct`. -/
 specification approx_gelu_kernel_correct_view
     (xReg outReg : RegionName)
-    (blockSize : Nat) (hN : 0 < blockSize) (s : BlockState)
+    (blockSize : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576) (hN : 0 < blockSize) (s : BlockState)
     (xs : Fin blockSize → ℝ)
     (h_x : TensorView.loaded s (programTileView s xReg blockSize)
       (fun idx : TileIndex [blockSize] => xs idx.1)) :
@@ -108,7 +108,7 @@ specification approx_gelu_kernel_correct_view
   intro s0 s' hExec hs0
   subst s0
   intro idx
-  have hview := approx_gelu_kernel_correct_exec_view xReg outReg blockSize hN s xs h_x idx
+  have hview := approx_gelu_kernel_correct_exec_view (hBlock := hBlock) (hBlock' := hBlock') xReg outReg blockSize hN s xs h_x idx
   rw [hExec] at hview
   simpa [ComputeCorrect.WriteMap.ofTensorView, TensorView.observe,
     observeTileAt] using hview
@@ -163,7 +163,7 @@ theorem approx_gelu_error_bound {N : Nat} (xs : Fin N → ℝ) :
     above. -/
 theorem approx_gelu_kernel_approximates_exact
     (xReg outReg : RegionName)
-    (blockSize : Nat) (hN : 0 < blockSize) (s : BlockState)
+    (blockSize : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576) (hN : 0 < blockSize) (s : BlockState)
     (xs : Fin blockSize → ℝ)
     (h_x : InputLoadedAt s xReg blockSize xs) :
     ∀ i : Fin blockSize,
@@ -173,7 +173,7 @@ theorem approx_gelu_kernel_approximates_exact
       ∧ |approxGeLUSpec xs i - exactGeLUSpec xs i| ≤ approxGeLUEps := by
   intro i
   constructor
-  · rw [approx_gelu_kernel_correct xReg outReg blockSize hN s xs h_x i]
+  · rw [approx_gelu_kernel_correct (hBlock := hBlock) (hBlock' := hBlock') xReg outReg blockSize hN s xs h_x i]
     rfl
   · exact approx_gelu_error_bound xs i
 
@@ -186,7 +186,7 @@ theorem approx_gelu_kernel_approximates_exact
     `approx_gelu_error_bound`. -/
 theorem approx_gelu_kernel_approximates_linearly
     (xReg outReg : RegionName)
-    (blockSize : Nat) (hN : 0 < blockSize) (s : BlockState)
+    (blockSize : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576) (hN : 0 < blockSize) (s : BlockState)
     (xs : Fin blockSize → ℝ)
     (h_x : InputLoadedAt s xReg blockSize xs) :
     ∀ i : Fin blockSize,
@@ -196,7 +196,7 @@ theorem approx_gelu_kernel_approximates_linearly
       ∧ |approxGeLUSpec xs i - exactGeLUSpec xs i| ≤ |xs i| := by
   intro i
   refine ⟨?_, ?_⟩
-  · rw [approx_gelu_kernel_correct xReg outReg blockSize hN s xs h_x i]; rfl
+  · rw [approx_gelu_kernel_correct (hBlock := hBlock) (hBlock' := hBlock') xReg outReg blockSize hN s xs h_x i]; rfl
   · exact abs_approxGeLUScalar_sub_exactGeLUScalar_le_abs (xs i)
 
 

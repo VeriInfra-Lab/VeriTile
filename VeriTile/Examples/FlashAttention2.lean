@@ -811,7 +811,9 @@ theorem fa2BackwardAtomicDQTwoBlockPartitionKernel_statefulTrace_blockContributi
           M D Bk scale).toAlgKernel.body.drop 29)
         (FA1Backward.fa1BackwardAtomicDQPreAtomicState
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk 2 scale s) =
-        some final) :
+        some final)
+    (hShapes : Kernel.ShapesValid
+      (fa2BackwardAtomicDQTwoBlockPartitionKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa2BackwardAtomicDQTwoBlockPartitionKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk scale).toAlgKernel
@@ -845,6 +847,7 @@ theorem fa2BackwardAtomicDQTwoBlockPartitionKernel_statefulTrace_blockContributi
       Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE
   simpa [fa2BackwardAtomicDQTwoBlockPartitionKernel, sPre] using
     FA1Backward.fa1BackwardAtomicDQKernel_statefulTrace_blockContribution
+      (hShapes := hShapes)
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       scale tid s sPre final Q K V dO LSE block
       hPre hPtrs hVal (by
@@ -914,8 +917,7 @@ specification fa2BackwardAtomicDQTwoBlockPartitionKernel_statefulTrace_blockCont
           stepStmts
             ((fa2BackwardAtomicDQTwoBlockPartitionKernel
               qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-              M D Bk scale).toAlgKernel.body) s by
-      rfl] at hExec'
+              M D Bk scale).toAlgKernel.body) s from exec_of_shapesValid (shapesValid_of_exec hExec) s] at hExec'
     rw [show
         (fa2BackwardAtomicDQTwoBlockPartitionKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
@@ -930,6 +932,7 @@ specification fa2BackwardAtomicDQTwoBlockPartitionKernel_statefulTrace_blockCont
     rw [stepStmts.append_some hPre] at hExec'
     exact hExec'
   exact fa2BackwardAtomicDQTwoBlockPartitionKernel_statefulTrace_blockContribution_from_inputs
+    (hShapes := shapesValid_of_exec hExec)
     qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
     scale tid s final Q K V dO LSE block hPid hQ hK hV hdO hLSE hTailStep
 
@@ -1105,7 +1108,9 @@ specification fa2BackwardAtomicDQCausalTwoBlockPartitionKernel_statefulTrace_blo
           M D Bk scale).toAlgKernel.body.drop 33)
         (FA1Backward.fa1BackwardAtomicDQCausalPreAtomicState
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk 2 scale s) =
-        some final) :
+        some final)
+    (hShapes : Kernel.ShapesValid
+      (fa2BackwardAtomicDQCausalTwoBlockPartitionKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa2BackwardAtomicDQCausalTwoBlockPartitionKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk scale).toAlgKernel
@@ -1139,6 +1144,7 @@ specification fa2BackwardAtomicDQCausalTwoBlockPartitionKernel_statefulTrace_blo
       Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE
   simpa [fa2BackwardAtomicDQCausalTwoBlockPartitionKernel, sPre] using
     FA1Backward.fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution
+      (hShapes := hShapes)
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       scale tid s sPre final Q K V dO LSE block
       hPre hPtrs hVal (by
@@ -1611,6 +1617,7 @@ specification fa2ScalarScoreMaxKernel_correct_view
   apply ComputeKernel.computeCorrect_of_toAlgKernel rfl
   intro s0 s' hExec hs0
   subst s0
+  replace hExec := stepStmts_of_exec hExec
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hBk.ne'
   simp [exec, fa2ScalarScoreMaxKernel, stepStmts, stepStmt, VeriTile.Triton.evalOp_reduceMax,
         Tile.reduceMax, Tile.reduceMaxDrop, TileShape.axisDim,
@@ -1852,6 +1859,7 @@ specification fa2ScalarValueFragmentKernel_correct_view
   apply ComputeKernel.computeCorrect_of_toAlgKernel rfl
   intro s0 s' hExec hs0
   subst s0
+  replace hExec := stepStmts_of_exec hExec
   simp [exec, fa2ScalarValueFragmentKernel, stepStmts, stepStmt, evalOp,
         Tile.bop, NumericDType.add, NumericDType.mul,
         BlockState.writeMemTyped_real] at hExec ⊢
@@ -2006,6 +2014,7 @@ specification fa2ScalarFragmentSummaryKernel_correct_view
   apply ComputeKernel.computeCorrect_of_toAlgKernel rfl
   intro s0 s' hExec hs0
   subst s0
+  replace hExec := stepStmts_of_exec hExec
   intro ch
   fin_cases ch
   · simp [exec, fa2ScalarFragmentSummaryKernel, stepStmts, stepStmt, evalOp,
@@ -2132,6 +2141,7 @@ specification fa2ScoreFragmentKernel_correct_view
   apply ComputeKernel.computeCorrect_of_toAlgKernel rfl
   intro s0 s' hExec hs0
   subst s0
+  replace hExec := stepStmts_of_exec hExec
   simp [exec, fa2ScoreFragmentKernel, stepStmts, stepStmt, evalOp, Option.bind,
     Tile.bop, Tile.dot, Tile.transpose, NumericDType.add, NumericDType.mul,
     BlockState.writeMemTyped_real, fa2ScoreFragmentSpec] at hExec ⊢
@@ -2428,10 +2438,8 @@ specification fa2ScalarTwoBlockForwardKernel_correct_view
   apply ComputeKernel.computeCorrect_of_toAlgKernel rfl
   intro s0 s' hExec hs0
   subst s0
-  have hRead :
-      exec (fa2ScalarTwoBlockForwardKernel
-        scoreLeftReg valueLeftReg scoreRightReg valueRightReg
-        mLeftReg mRightReg mMergedReg outReg Bk) s = some s' := hExec
+  replace hExec := stepStmts_of_exec hExec
+  have hRead := hExec
   simp [exec, fa2ScalarTwoBlockForwardKernel, stepStmts, stepStmt, evalOp,
     hmLeft, hmRight, hmMerged, Tile.bop, Tile.uop, Tile.reduceSum,
     Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
@@ -3009,7 +3017,7 @@ Every program instance may correspond to a different 4D output coordinate; the
 kernel writes that coordinate's `attentionReal4D` result at its scalar output
 slot. -/
 specification fa2ScalarTwoBlockForwardKernel_forAll_attentionReal4D_view
-    {B H S_q D Bk : Nat} {g : Grid}
+    {B H S_q D Bk : Nat} {g : Grid} (hBlock : Bk.isPowerOfTwo) (hBlock' : Bk ≤ 1048576)
     (scoreLeftReg valueLeftReg scoreRightReg valueRightReg
       mLeftReg mRightReg mMergedReg outReg : RegionName)
     (s : BlockState)
@@ -3090,7 +3098,7 @@ specification fa2ScalarTwoBlockForwardKernel_forAll_attentionReal4D_view
       Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
       NumericDType.sub, NumericDType.div, WithBot.realExp, WithBot.realDiv,
-      BlockState.writeMemTyped_real]
+      BlockState.writeMemTyped_real, hBlock, hBlock']
     repeat unfold evalOp
     simp [Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,

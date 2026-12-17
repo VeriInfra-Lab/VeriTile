@@ -94,7 +94,7 @@ This is proof vocabulary only: it does not replace `stepStmt` and it is not a
 scheduler. Non-atomic statements emit no atomic events.
 -/
 noncomputable def atomicTraceEvents (tid : ThreadId) (s : BlockState) : Stmt → Option Trace
-  | @Stmt.atomicAdd dtype _ shape mem value mask => do
+  | @Stmt.atomicAdd dtype _ shape mem value mask _ => do
       let values ← evalOp value s
       let active ← evalMask s mask
       match mem with
@@ -288,7 +288,7 @@ noncomputable def AtomicTraceStatefulList
 noncomputable def AtomicTraceStateful
     (k : Kernel) (tid : ThreadId) (s : BlockState) (trace : Trace)
     (final : BlockState) : Prop :=
-  AtomicTraceStatefulList tid k.body s = some (trace, final)
+  k.ShapesValid ∧ AtomicTraceStatefulList tid k.body s = some (trace, final)
 
 @[simp] theorem AtomicTraceStatefulList_nil (tid : ThreadId) (s : BlockState) :
     AtomicTraceStatefulList tid [] s = some ([], s) := rfl
@@ -424,7 +424,8 @@ theorem AtomicTraceStateful_final_eq_exec
     {k : Kernel} {tid : ThreadId} {s final : BlockState} {trace : Trace}
     (hTrace : Kernel.AtomicTraceStateful k tid s trace final) :
     exec k s = some final := by
-  exact AtomicTraceStatefulList_final_eq_stepStmts hTrace
+  rw [exec_of_shapesValid hTrace.1]
+  exact AtomicTraceStatefulList_final_eq_stepStmts hTrace.2
 
 /-- One program instance's stateful execution trace and final state. -/
 structure ProgramRun (k : Kernel) (g : Grid) (s : BlockState)
@@ -484,9 +485,11 @@ theorem AtomicTraceStateful_of_dropPrefix
       ∀ st ∈ k.body.take n, ∀ s0, Stmt.atomicTraceEvents tid s0 st = some [])
     (hPrefixStep : stepStmts (k.body.take n) s = some sPrefix)
     (hTail :
-      AtomicTraceStatefulList tid (k.body.drop n) sPrefix = some (trace, final)) :
+      AtomicTraceStatefulList tid (k.body.drop n) sPrefix = some (trace, final))
+    (hv : k.ShapesValid) :
     AtomicTraceStateful k tid s trace final := by
   rw [AtomicTraceStateful]
+  refine ⟨hv, ?_⟩
   rw [show k.body = k.body.take n ++ k.body.drop n by
     exact (List.take_append_drop n k.body).symm]
   apply AtomicTraceStatefulList_append_of_stepPrefix

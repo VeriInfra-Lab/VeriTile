@@ -48,7 +48,7 @@ example (N stride : Nat) :
     (WelfordCorrect.twopassIO N stride).kernel =
       (WelfordFPExecution.twopassIO "x" "mean" "var" N stride).kernel.eraseDType := rfl
 example (x y : RegionName) (N : Nat) :
-    (OnlineSoftmax.Kernels.onlineNormalizerKernel x y N).surfaceBody =
+    (OnlineSoftmax.SourceDecomposition.normalizerSource x y N).surfaceBody =
       OnlineSoftmaxFPExecution.initialCode ++
         [.forLoop "i" N (OnlineSoftmaxFPExecution.body x N)] :=
   OnlineSoftmaxFPExecution.kernel_body x y N

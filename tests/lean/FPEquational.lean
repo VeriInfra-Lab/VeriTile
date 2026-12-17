@@ -79,8 +79,7 @@ theorem repeated_cast_cannot_be_removed (R : Spec.Assumptions ComputeStmt) :
   have hw := weight_preserved h
   simp [weight, cost, Term.evaluate] at hw
 
-/-- The default syntax-only theory has no strict certificates. This claim is
-intentionally not made for the guarded FP32 theory, which has strict laws. -/
+/-- With no rule, a derivation is syntactic equality. -/
 theorem no_rules_means_syntax_equality {Statement : Type} {a b : List Statement}
     (h : Spec.Derivation [] a b) : a = b := by
   induction h with
@@ -89,7 +88,6 @@ theorem no_rules_means_syntax_equality {Statement : Type} {a b : List Statement}
   | symm _ ih => exact ih.symm
   | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
   | frame _ _ _ ih => rw [ih]
-  | strict certificate => exact certificate.elim
 
 theorem precision_cannot_be_erased (R : Spec.Assumptions ComputeStmt) :
     ¬ TermEq R ((Term.leaf (0 : Nat)).add (.leaf 1))

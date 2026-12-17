@@ -303,16 +303,13 @@ def natBitwiseOpsSmoke (outReg : RegionName) (N : Nat) : ComputeKernel := triton
   tl.store($(outReg) + offs, e)
 }
 
-/-- Prefix scan surface smoke. `tl.associative_scan` accepts the closed
-`ScanOp` enum (`sum/prod/max/min`) rather than arbitrary functions. -/
+/-- Prefix scan surface smoke. -/
 def scanOpsSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel := triton {
   offs := tl.arange(0, $(N))
   x    := tl.load($(xReg) + offs)
   s    := tl.cumsum(x, axis = 0)
   p    := tl.cumprod(x, axis = 0)
-  m    := tl.associative_scan(x, max, axis = 0)
-  n    := tl.associative_scan(x, min, axis = 0)
-  y    := s + p + m + n
+  y    := s + p
   tl.store($(outReg) + offs, y)
 }
 
@@ -325,8 +322,7 @@ def reverseScanOpsSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel := 
   r    := tl.cumsum(x, axis = 0, reverse=True)
   f    := tl.cumsum(x, axis = 0, reverse=False)
   q    := tl.cumprod(x, reverse=True, axis = 0)
-  m    := tl.associative_scan(x, max, axis = 0, reverse=True)
-  y    := r + f + q + m
+  y    := r + f + q
   tl.store($(outReg) + offs, y)
 }
 
@@ -948,7 +944,7 @@ theorem int_load_store_correct
     Option.bind, Option.map, MemCell.readAs_of_same]
 
 theorem indirect_load_correct_exec_view
-    (idxReg dataReg outReg : RegionName) (N stride : Nat)
+    (idxReg dataReg outReg : RegionName) (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (s : BlockState) (i : TileIndex [N]) :
     TensorView.observe
         (exec (indirectLoadCoreKernel idxReg dataReg outReg N stride) s)
@@ -956,7 +952,7 @@ theorem indirect_load_correct_exec_view
       some (IndirectView.observe (indirectLoadView idxReg dataReg N stride) s i PUnit.unit) := by
   simp [indirectLoadCoreKernel, indirectLoadView, linearOutView, exec, stepStmts,
     stepStmt, evalOp, TensorView.observe, observeTileAt, TensorView.offset,
-    Offset.strided, Tile.ptrAdd, Tile.bop]
+    Offset.strided, Tile.ptrAdd, Tile.bop, hBlock, hBlock']
   rw [BlockState.scatter_readback_nd]
   · simp [IndirectView.observe, NumericDType.mul]
   · intro a b h
@@ -968,7 +964,7 @@ theorem indirect_load_correct_exec_view
     exact Fin.ext h
 
 specification indirect_load_correct_view
-    (idxReg dataReg outReg : RegionName) (N stride : Nat)
+    (idxReg dataReg outReg : RegionName) (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (s : BlockState) (i : TileIndex [N]) :
     ComputeCorrect.General
       ((indirectLoadCoreKernel idxReg dataReg outReg N stride))
@@ -980,7 +976,7 @@ specification indirect_load_correct_view
   apply ComputeKernel.computeCorrect_of_toAlgKernel rfl
   intro s0 s' hExec hs0
   subst s0
-  have hview := indirect_load_correct_exec_view idxReg dataReg outReg N stride s i
+  have hview := indirect_load_correct_exec_view (hBlock := hBlock) (hBlock' := hBlock') idxReg dataReg outReg N stride s i
   rw [hExec] at hview
   simpa using hview
 

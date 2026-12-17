@@ -3,8 +3,8 @@ import VeriTile.Triton
 /-!
 A uint32 value stays uint32 through every operation that keeps its element
 type: indexing, `tl.abs`, `tl.flip`, `tl.trans`, `tl.expand_dims`,
-`tl.zeros_like`. Arithmetic on the result wraps modulo 2^32, as on the value
-itself. An index (`tl.argmax`), a comparison and a conversion to another type
+`tl.zeros_like`. Arithmetic on the result is checked against uint32, as on
+the value itself. An index (`tl.argmax`), a comparison and a conversion to another type
 are not uint32.
 -/
 
@@ -26,15 +26,13 @@ def views (U : RegionName) : ComputeKernel := triton {
 }
 
 example (U : RegionName) : (views U).surfaceBody[2]? = some (.assign .nat [4, 1] "a" (.alg
-    (.mod .nat .scalarR (.add .nat .scalarR (.ref .nat [4, 1] "column") (.constNat 1))
-      (.constNat 4294967296)))) := rfl
+    (.natFit IntType.u32 (.add .nat .scalarR (.ref .nat [4, 1] "column") (.constNat 1))))) := rfl
 
 example (U : RegionName) : (views U).surfaceBody[4]? = some (.assign .nat [4] "b" (.alg
-    (.mod .nat .scalarR (.add .nat .scalarR (.ref .nat [4] "flipped") (.constNat 1))
-      (.constNat 4294967296)))) := rfl
+    (.natFit IntType.u32 (.add .nat .scalarR (.ref .nat [4] "flipped") (.constNat 1))))) := rfl
 
-/-- The index of the maximum is int32, not uint32: no wrap at 2^32. -/
+/-- The index of the maximum is int32, not uint32: the check is at int32. -/
 example (U : RegionName) : (views U).surfaceBody[6]? = some (.assign .nat [] "c" (.alg
-    (.add .nat .nil (.ref .nat [] "index") (.constNat 1)))) := rfl
+    (.natFit IntType.i32 (.add .nat .nil (.ref .nat [] "index") (.constNat 1))))) := rfl
 
 end VeriTile.Tests.Unsigned32ThroughViews
