@@ -270,12 +270,20 @@ Triton type, and a **machine model** chooses the meaning.
   representation, not of a Triton configuration; in the exact mode the `%`
   and `tl.sum` conditions always hold.
 - **Not recorded, because the result stays in its type**: other `//` and
-  `%`, `&`, `|`, `^` and `>>`, `tl.umulhi`, and the induction variable of a
-  `for` loop, which stays below its bound. A conversion to a narrower signed
+  `%`, `&`, `|`, `^` and `>>`, and `tl.umulhi`. A conversion to a narrower signed
   type is its own operation (`Op.intToSigned`), which keeps the low bits in
   every mode, as Triton's truncation does. Pointer arithmetic adds an offset
   whose own computation is recorded. The internals of `tl.rand` and the
   Philox functions are not recorded.
+- **Loop increments are not recorded.** Triton 3.7.1 lowers
+  `for i in range(a, b, s)` to `scf.for` over the promoted integer type of
+  `a`, `b` and `s`, usually int32. Its LLVM form adds `s` with a wrapping
+  `add` and continues while `i + s < b`, with no check even with
+  `debug=True`. When the last `i + s` leaves the type it wraps, and the loop
+  does not end at `b`. Every mode of the model ends the loop at `b`, so a
+  statement about such a loop holds for Triton only when the last `i + s`
+  fits in the type (offline compilation of a loop with int32 bounds and
+  step).
 - **Integer atomics.** Triton 3.7.1 lowers `tl.atomic_add` on integer
   storage to `tt.atomic_rmw` (LLVM `atomicrmw add`), which keeps the low bits
   of the sum at the storage width and is not checked even with `debug=True`.
