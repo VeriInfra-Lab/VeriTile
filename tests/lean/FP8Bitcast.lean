@@ -27,7 +27,8 @@ theorem following_cast : (source "K" "O").surfaceBody[4]? = some
         (.withPrecision .f8e5 .fp32 (.ref .f8e5 [2] "bits"))))) := rfl
 
 def explicitLoad (K : RegionName) : ComputeKernel := triton {
-  raw = tl.load(K + $(0), dtype=tl.int8)
+  tl.region K = tl.int8
+  raw = tl.load(K + $(0))
   bits = tl.bitcast(raw, tl.float8e5)
 }
 
@@ -45,13 +46,15 @@ theorem parenthesized_form : (parenthesized "K").surfaceBody[1]? = some
     (.assign .f8e5 [] "bits" (.alg
       (.decodeFloat8E5 .f8e5 (.ref .int [] "raw")))) := rfl
 
-/-- Storage provenance must not interfere with existing integer stores.
-Their carrier remains mathematical Int; this asserts no narrowing rule. -/
+/-- Storage provenance must not interfere with existing integer stores. A
+store into the int8 region keeps the low byte of the int8 sum, as Triton's
+int8 arithmetic does; storing the loaded byte itself needs no conversion. -/
 def integerStores (K Out : RegionName) : ComputeKernel := triton {
+  tl.region Out = tl.int8
   tl.region K = tl.int8
   raw = tl.load(K + $(0))
-  tl.store(Out + $(0), raw, dtype=tl.int8)
-  tl.store(Out + $(1), raw + raw, dtype=tl.int8)
+  tl.store(Out + $(0), raw)
+  tl.store(Out + $(1), raw + raw)
 }
 
 theorem byte_store_uses_integer_channel : (integerStores "K" "O").surfaceBody[1]? = some

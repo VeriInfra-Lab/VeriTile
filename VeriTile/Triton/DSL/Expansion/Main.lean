@@ -3500,12 +3500,100 @@ private partial def hasFloatingRegister (env : Env) (raw : Syntax) : Bool :=
       | _ => Bool.false)
   else raw.getArgs.any (hasFloatingRegister env)
 
+/-- `tl.region` declarations of concrete element types, with the declared type. -/
+private partial def declaredRegionTypes (raw : Syntax) : List (String × TSyntax `tritonDType) :=
+  let concrete (dt : TSyntax `tritonDType) : Bool :=
+    match dt with
+    | `(tritonDType| tl.int1) | `(tritonDType| tl.int8) | `(tritonDType| tl.int16)
+    | `(tritonDType| tl.int32) | `(tritonDType| tl.int64) | `(tritonDType| tl.uint8)
+    | `(tritonDType| tl.uint16) | `(tritonDType| tl.uint32) | `(tritonDType| tl.uint64)
+    | `(tritonDType| tl.float64) | `(tritonDType| tl.float32) | `(tritonDType| tl.float16)
+    | `(tritonDType| tl.bfloat16) | `(tritonDType| tl.float8e4nv) | `(tritonDType| tl.float8e5) => Bool.true
+    | _ => Bool.false
+  match (⟨raw⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| tl.region $i:ident = $dt:tritonDType $[, $is:ident = $dts:tritonDType]*) =>
+      ((#[(i, dt)] ++ is.zip dts).toList.filter (fun e => concrete e.2)).map
+        (fun e => (e.1.getId.toString, e.2))
+  | _ => raw.getArgs.toList.foldl (fun acc a => acc ++ declaredRegionTypes a) []
+
+/-- The region a load reads when its pointer is a declared region plus or minus
+offsets. -/
+private partial def loadRegionRoot? (e : TSyntax `tritonExpr) : Option String :=
+  match e with
+  | `(tritonExpr| $r:ident) => some r.getId.toString
+  | `(tritonExpr| ($inner:tritonExpr)) => loadRegionRoot? inner
+  | `(tritonExpr| $a:tritonExpr + $_:tritonExpr) => loadRegionRoot? a
+  | `(tritonExpr| $a:tritonExpr - $_:tritonExpr) => loadRegionRoot? a
+  | _ => none
+
+/-- A load of a region declared with a concrete element type gets that type as a
+generated `dtype=` before any inference pass reads the body. Several passes read
+only such an annotation: the ones that decide whether index arithmetic is signed,
+the fp32 compute annotation of mixed arithmetic, and the storage type of a load
+inside `tl.cast`. A declared region therefore gives the same kernel as the former
+source spelling with `dtype=`. The
+generated keyword has no source position and is not rejected. -/
+private partial def annotateDeclaredRegionLoads
+    (regions : List (String × TSyntax `tritonDType)) (raw : Syntax) : MacroM Syntax := do
+  let raw ← match raw with
+    | .node info kind args =>
+        pure (.node info kind (← args.mapM (annotateDeclaredRegionLoads regions)))
+    | other => pure other
+  let hasDType (kwargs : TSyntaxArray `tritonMemKwarg) : Bool :=
+    kwargs.any fun kw => match kw with
+      | `(tritonMemKwarg| $name:ident = $_:tritonDType)
+      | `(tritonMemKwarg| $name:ident = $_:tritonExpr) =>
+          name.getId.eraseMacroScopes.toString == "dtype"
+      | _ => Bool.false
+  let keyword? (p : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonMemKwarg)) := do
+    let some root := loadRegionRoot? p | return none
+    let some entry := regions.find? (fun e => e.1 == root) | return none
+    let kwName : Ident := mkIdent `dtype
+    let dt := entry.2
+    return some (← `(tritonMemKwarg| $kwName:ident = $dt:tritonDType))
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      if hasDType kwargs then return raw
+      let some kw ← keyword? p | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*))).raw
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      if hasDType kwargs then return raw
+      let some kw ← keyword? p | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))).raw
+  | _ => return raw
+
+/-- Triton 3.7.1's `load(pointer, mask, other, boundary_check, padding_option,
+cache_modifier, eviction_policy, volatile)` and `store(pointer, value, mask,
+boundary_check, cache_modifier, eviction_policy)` take no `dtype`: the
+pointer's element type decides the access, and a source that passes one
+does not compile. -/
+private def rejectDTypeKeyword (ctx : String) (kwargs : TSyntaxArray `tritonMemKwarg) : MacroM Unit := do
+  for kw in kwargs do
+    let named? : Option (TSyntax `ident) := match kw with
+      | `(tritonMemKwarg| $name:ident = $_:tritonDType) => some name
+      | `(tritonMemKwarg| $name:ident = $_:tritonExpr) => some name
+      | _ => none
+    -- Only a keyword written in the source is rejected. Annotation passes
+    -- (for example `SignedByteReads`) add their own `dtype=`, which carries
+    -- no original source position.
+    if let some name := named? then
+      let written := match name.raw.getHeadInfo with
+        | .original .. => Bool.true
+        | _ => Bool.false
+      if written && name.getId.eraseMacroScopes.toString == "dtype" then
+        Macro.throwErrorAt kw (ctx ++ ": Triton 3.7.1 has no `dtype=` argument; the " ++
+          "pointer's element type decides the access. Declare it with " ++
+          "`tl.region R = tl.float32`, or convert the loaded value with `.to(...)`")
+
 mutual
 
 /-- In Triton 3.7.1 a load's element type is the pointer's element type;
-`tl.load` has no `dtype` parameter. The DSL's `dtype=` only annotates that type,
-so a source-written `dtype=` must agree with a declared region element type.
-This runs on the source before the annotation passes add their own `dtype=`. -/
+`tl.load` and `tl.store` have no `dtype` parameter, so a `dtype=` written in
+the source is rejected (`rejectDTypeKeyword`). This runs on the source before
+the annotation passes add their own `dtype=`, which the later comparison
+against a declared floating region type still checks. -/
 private partial def checkExplicitLoadDTypes (regions : Inference.RegionDTypes)
     (pointers : Inference.PtrElems) (fpRegions : Inference.RegionDTypes)
     (fpPointers : FPPtrProvenance) (raw : Syntax) (root : Bool := Bool.true) : MacroM Unit := do
@@ -3541,8 +3629,17 @@ private partial def checkExplicitLoadDTypes (regions : Inference.RegionDTypes)
   | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*))
   | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_:tritonDType))
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))
-  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_:tritonDType)) => check p kwargs
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_:tritonDType)) =>
+      rejectDTypeKeyword "tl.load" kwargs
+      check p kwargs
   | _ => pure ()
+  match (⟨raw⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| tl.store($_:tritonExpr, $_:tritonExpr, $kw0:tritonMemKwarg $[, $kwargs:tritonMemKwarg]*)) =>
+      rejectDTypeKeyword "tl.store" (#[kw0] ++ kwargs)
+  | `(tritonStmt| tl.store($_:tritonExpr, $_:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      rejectDTypeKeyword "tl.store" kwargs
+  | _ => pure ()
+
 
 partial def expandStmt (env : Env) (pinned intPinned : List String)
     (regionDTypes : Inference.RegionDTypes) (ptrElems : Inference.PtrElems)
@@ -5845,6 +5942,10 @@ elab_rules : term
         let stmtList : List (TSyntax `tritonStmt) :=
           finiteStmts.map fun st => ⟨rewriteIdentAliases natEqAliases st.raw⟩
         let stmtList ← RandomProfile.prepare stmtList
+        let declaredRegions := stmtList.foldl (fun acc st => acc ++ declaredRegionTypes st.raw) []
+        let stmtList ← if declaredRegions.isEmpty then pure stmtList else
+          stmtList.mapM fun st => do
+            return (⟨← annotateDeclaredRegionLoads declaredRegions st.raw⟩ : TSyntax `tritonStmt)
         let pinned := Inference.collectNatPinned stmtList
         let intPinned := Inference.collectIntPinned stmtList
         -- Pre-pass: collect `region <name> = <dtype>` directives so the

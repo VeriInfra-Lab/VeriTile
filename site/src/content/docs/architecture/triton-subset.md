@@ -652,12 +652,12 @@ Supported loads:
 - `tl.load(ptr, mask=mask)`
 - `tl.load(ptr, mask=mask, other=other)`
 - `tl.load(ptr, other=other, mask=mask)`
-- `tl.load(ptr, dtype=tl.float32|tl.float16|tl.bfloat16|tl.int8|tl.int16|tl.int32|tl.int64|tl.uint8|tl.uint16|tl.uint32|tl.uint64)`
-- `tl.load(ptr, mask=mask, other=other, dtype=...)`
-  `dtype=` is a DSL annotation (Triton's `tl.load` has no such parameter: the
-  result has the pointer's element type). A floating `dtype=` must agree with
-  a declared floating `tl.region` element type; integer `dtype=` tags also name
-  raw-byte storage and are not compared.
+- The loaded value has the pointer's element type: the region's
+  `tl.region R = tl.float32|tl.float16|tl.bfloat16|tl.int8|tl.int16|tl.int32|tl.int64|tl.uint8|tl.uint16|tl.uint32|tl.uint64`
+  declaration, or a typed antiquotation `$((r : Region .fp32))`. A pointer
+  register (`p = R + offs`, `p - n`) and a block pointer keep the element type
+  of their base. Triton 3.7.1's `tl.load` has no `dtype=` argument, and the
+  DSL rejects one written in the source.
 - `bp := tl.make_block_ptr($(region), base=$(base), shape=[...],
   strides=[...], offsets=[...], block_shape=[...])`
 - `bp2 := tl.advance(bp, [deltas...])`
@@ -1055,7 +1055,8 @@ Supported stores:
 - An unsigned scalar whose origin the DSL has not recorded (a `tl.for`
   index, for example) is accepted beside dyadic float literals only (`0.5`,
   `2.0`), and the result is the fp32 tensor reading.
-- `tl.store(ptr, value, dtype=...)`, where `dtype` must match the stored dtype.
+- `tl.store` has no `dtype=` argument either; the destination's declared
+  element type decides the stored type.
 - `tl.store(bp, value, boundary_check=([axes...] : List Nat))`
 
 Unknown kwargs are rejected. For block pointers, `boundary_check` is supported
@@ -1218,17 +1219,17 @@ Op.load    : TileDType → MemAccess shape → MaskOpt dtype shape → Op ...
 Stmt.store : TileDType → MemAccess shape → Op ... → MaskOpt dtype shape → Stmt
 ```
 
-The public DSL defaults `tl.load` to `.real`, but accepts `dtype=...` with
-`tl.float32`, `tl.float16`, `tl.bfloat16`, `tl.int32`, `tl.int64`, `tl.uint32`,
-or `tl.uint64` to produce typed memory nodes. The narrower spellings
-`tl.int8`, `tl.int16`, `tl.uint8`, and `tl.uint16` are also accepted.
+The public DSL defaults `tl.load` from an undeclared region to `.real`. A
+`tl.region` declaration with `tl.float32`, `tl.float16`, `tl.bfloat16`,
+`tl.int8`, `tl.int16`, `tl.int32`, `tl.int64`, `tl.uint8`, `tl.uint16`,
+`tl.uint32` or `tl.uint64` produces typed memory nodes.
 All `tl.uint*` spellings map to VeriTile's `.nat` channel for nonnegative
 index/block-table values. All `tl.int*` spellings map to VeriTile's `.int`
 channel, a mathematical signed-integer abstraction with no bit-width or
 overflow semantics. `tl.store`
 converts the value to the declared element type of its destination and
-otherwise takes the dtype of the value being stored, with optional matching
-`dtype=` syntax for Triton-like surface spelling.
+otherwise takes the dtype of the value being stored; as in Triton, it takes
+no `dtype=`.
 
 Float theorem policy: exact algorithm contracts use mathematical values.
 Rounding contracts use `execR` and retain representable cast/store events in
@@ -1312,8 +1313,8 @@ current semantic contract.
 | Transpose | Supported | `tl.trans(e)` swaps trailing two axes; arbitrary static permutations use `tl.permute(e, [axes])` |
 | Matrix multiply | Supported | `tl.dot(a, b)` and accumulator form `tl.dot(a, b, acc)` over mathematical `ℝ` |
 | Bitcast | Limited | 32-bit compute payloads `tl.uint32` / `tl.int32` / `tl.float32`; constant uint32 patterns project to algorithm values, runtime bitcast is expressible but compute-only |
-| Loads | Limited | Pointer-expression load, optional `mask`, optional `other`, optional `dtype=` for float/int*/uint* spelling-only integer channels; block-pointer load with `boundary_check` and `padding_option="zero"` |
-| Stores | Limited | Pointer-expression store, optional `mask`, value converted to the declared element type of the destination (else dtype inferred from value), optional matching `dtype=`; block-pointer store with `boundary_check` |
+| Loads | Limited | Pointer-expression load, optional `mask`, optional `other`, element type from the region declaration (no `dtype=`, as in Triton); block-pointer load with `boundary_check` and `padding_option="zero"` |
+| Stores | Limited | Pointer-expression store, optional `mask`, value converted to the declared element type of the destination (else dtype inferred from value), no `dtype=`; block-pointer store with `boundary_check` |
 | Memory bounds safety | Limited | `Kernel.MemorySafe` / `ComputeKernel.MemorySafe` prove active-lane region bounds for direct, pointer, and block-pointer memory operations; no alias, race, frame, or permission model |
 | Memory frame contracts | Limited | Predicate-level `WriteFootprint`, `BlockState.WriteWithin`, `Stmt.StoreAddressesWithin`, and `Kernel.ExecFrame` surface for single-program write-frame reasoning; `tileImage` / `activeTileImage` helpers cover common store footprints, and unrelated-region preservation helpers cover common frame readback goals |
 | Disjoint grid composition | Limited | `Kernel.GridFrames`, `GridWritesDisjoint`, and `mergeFrames` merge explicit per-program frames with pairwise-disjoint write footprints; no overlapping writes or scheduling semantics |

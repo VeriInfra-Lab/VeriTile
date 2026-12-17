@@ -11,9 +11,9 @@ open scoped VeriTile.Spec
 
 /-- Compare candidates to separately translated source expressions. -/
 def expressions : ComputeKernel := triton {
-  a := tl.load($(("x" : RegionName)) + 0, dtype=tl.float32)
-  b := tl.load($(("y" : RegionName)) + 0, dtype=tl.float32)
-  c := tl.load($(("z" : RegionName)) + 0, dtype=tl.float32)
+  a := tl.load($(("x" : Region .fp32)) + 0)
+  b := tl.load($(("y" : Region .fp32)) + 0)
+  c := tl.load($(("z" : Region .fp32)) + 0)
   out := libdevice.exp(a - b)
   out := libdevice.exp(a) / libdevice.exp(b)
   out := tl.exp(a - b)
