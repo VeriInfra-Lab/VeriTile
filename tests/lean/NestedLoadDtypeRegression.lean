@@ -36,10 +36,19 @@ def rebound (x y out : RegionName) : ComputeKernel := triton {
   tl.store(out, first + second)
 }
 
-/-- The internal hint never replaces an explicit dtype, and applies equally
-when the nested load is an update operand. -/
+/-- error: tl.load: `dtype=` differs from the region's declared element type; Triton loads the pointer's element type -/
+#guard_msgs (error) in
+/-- Triton 3.7.1 loads the pointer's element type, so an explicit `dtype=`
+cannot reinterpret a bf16 region as fp16. -/
 def explicitStorage (x y : RegionName) : ComputeKernel := triton {
   tl.region x = tl.bfloat16, y = tl.float32
+  v = tl.load(x, dtype=tl.float16).to(tl.float32) * 2.0
+  tl.store(y, v)
+}
+
+/-- An explicit `dtype=` that agrees with the region is kept. -/
+def explicitStorageAgrees (x y : RegionName) : ComputeKernel := triton {
+  tl.region x = tl.float16, y = tl.float32
   v = tl.load(x, dtype=tl.float16).to(tl.float32) * 2.0
   tl.store(y, v)
 }
@@ -85,8 +94,8 @@ theorem rebound_storage_tracks_current_pointer :
     ComputeExpr.toAlgorithm?,ComputeOp.toAlgorithm?,Except.toOption,Option.bind]
 
 theorem explicit_storage_is_preserved :
-    assignedType? (explicitStorage "x" "y").surfaceBody = some .fp16 := by
-  simp [assignedType?,loadedType?,explicitStorage,ComputeKernel.surfaceBody,
+    assignedType? (explicitStorageAgrees "x" "y").surfaceBody = some .fp16 := by
+  simp [assignedType?,loadedType?,explicitStorageAgrees,ComputeKernel.surfaceBody,
     ComputeExpr.toAlgorithm?,ComputeOp.toAlgorithm?,Except.toOption,Option.bind]
 
 def updateType? {d : TileDType} {sh : TileShape} : Op d sh → Option TileDType

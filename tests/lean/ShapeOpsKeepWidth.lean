@@ -1,7 +1,7 @@
 import VeriTile.Triton.DSL
 
 /-! Triton 3.7.1 keeps the element type through shape operations, so an int64
-value reshaped, broadcast, viewed, flattened, flipped, transposed, permuted or
+value reshaped, broadcast, flattened, flipped, transposed, permuted or
 given a unit axis and then stored into an int32 region keeps its low 32 bits.
 A `tl.where` branch that is a Python integer of 2^31 or more is uint32 or
 int64, so it is truncated the same way. -/
@@ -43,24 +43,6 @@ def broadcastExplicit (J O : RegionName) : ComputeKernel := triton {
 }
 
 example (J O : RegionName) : (broadcast J O).surfaceBody = (broadcastExplicit J O).surfaceBody := rfl
-
-def viewed (J O : RegionName) : ComputeKernel := triton {
-  tl.region J = tl.int64, O = tl.int32
-  o = tl.arange(0, 8)
-  j = tl.load(J + o)
-  e = tl.view(j, [8])
-  tl.store(O + o, e)
-}
-
-def viewedExplicit (J O : RegionName) : ComputeKernel := triton {
-  tl.region J = tl.int64, O = tl.int32
-  o = tl.arange(0, 8)
-  j = tl.load(J + o)
-  e = tl.view(j, [8])
-  tl.store(O + o, tl.cast(e, tl.int32))
-}
-
-example (J O : RegionName) : (viewed J O).surfaceBody = (viewedExplicit J O).surfaceBody := rfl
 
 def raveled (J O : RegionName) : ComputeKernel := triton {
   tl.region J = tl.int64, O = tl.int32

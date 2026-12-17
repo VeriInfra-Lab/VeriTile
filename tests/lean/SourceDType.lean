@@ -114,14 +114,14 @@ def nestedStore (V : RegionName) : ComputeKernel := triton (dtype V := SourceDTy
   }
 }
 
-/-- error: tl.argmax: `axis` is a required argument; Triton rejects a call without it -/
+/-- error: tl.argmax: Triton requires an axis argument -/
 #guard_msgs in
 def ambiguousUnsignedAxis : ComputeKernel := triton {
   x = tl.arange(0, 4)
   index = tl.argmax(x[:, None])
 }
 
-/-- error: tl.argmax: `axis` is a required argument; Triton rejects a call without it -/
+/-- error: tl.argmax: Triton requires an axis argument -/
 #guard_msgs in
 def ambiguousBoolAxis : ComputeKernel := triton {
   x = tl.arange(0, 4)

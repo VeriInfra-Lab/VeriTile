@@ -14,13 +14,13 @@ def accepted : ComputeKernel := triton {
   tl.static_assert(2 * 4 >= 8, "block")
 }
 
-/-- error: tl.full: the dimension 3 is not a power of 2; Triton rejects this -/
+/-- error: tl.full: the dimension 3 is not a power of 2: Triton rejects this -/
 #guard_msgs in
 example : ComputeKernel := triton {
   a = tl.zeros([3], dtype=tl.int32)
 }
 
-/-- error: tl.full: the dimension 6 is not a power of 2; Triton rejects this -/
+/-- error: tl.full: the dimension 6 is not a power of 2: Triton rejects this -/
 #guard_msgs in
 example : ComputeKernel := triton {
   a = tl.full([2, 6], 1, dtype=tl.int32)
@@ -33,7 +33,7 @@ example : ComputeKernel := triton {
   b = tl.reshape(a, [3, 3])
 }
 
-/-- error: tl.broadcast_to: the dimension 3 is not a power of 2; Triton rejects this -/
+/-- error: tl.broadcast_to: the dimension 3 is not a power of 2: Triton rejects this -/
 #guard_msgs in
 example : ComputeKernel := triton {
   a = tl.zeros([1, 8], dtype=tl.int32)

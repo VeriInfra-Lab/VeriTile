@@ -54,4 +54,70 @@ example (U O : RegionName) :
       (.alg (.castFloat .real .bf16 (.withPrecision .real .fp64 (.natToReal (.ref .nat [] "u")))))
       .none) := rfl
 
+/-! An int8 value beside a uint8 or uint16 value is converted to that
+unsigned type, as C's usual arithmetic conversions give and Triton 3.7.1
+compiles: the sum is a uint8 or uint16 result, so an int8 -1 plus a uint8 0
+is 255. An int32 beside uint8 keeps its type. The results record their Triton
+type (`natFit`, `intFit`), which each machine mode reads. -/
+
+def narrowMixed (A B U V : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int8, B = tl.int32, U = tl.uint8, V = tl.uint16
+  a = tl.load(A)
+  b = tl.load(B)
+  u = tl.load(U)
+  v = tl.load(V)
+  s = a + u
+  t = v + a
+  w = b + u
+  c = a < u
+}
+
+example (A B U V : RegionName) :
+    (narrowMixed A B U V).surfaceBody[4]? = some (.assign .nat [] "s"
+      (.alg (.natFit ⟨IntType.u8, .checked⟩
+        (.add .nat .nil (.intToUnsigned 8 (.ref .int [] "a")) (.ref .nat [] "u"))))) := rfl
+
+example (A B U V : RegionName) :
+    (narrowMixed A B U V).surfaceBody[5]? = some (.assign .nat [] "t"
+      (.alg (.natFit ⟨IntType.u16, .checked⟩
+        (.add .nat .nil (.ref .nat [] "v") (.intToUnsigned 16 (.ref .int [] "a")))))) := rfl
+
+example (A B U V : RegionName) :
+    (narrowMixed A B U V).surfaceBody[6]? = some (.assign .int [] "w"
+      (.alg (.intFit ⟨IntType.i32, .checked⟩
+        (.add .int .nil (.ref .int [] "b") (.castNatToInt (.ref .nat [] "u")))))) := rfl
+
+/-- The comparison is unsigned too: an int8 -1 is not below a uint8 0. -/
+example (A B U V : RegionName) :
+    (narrowMixed A B U V).surfaceBody[7]? = some (.assign .bool [] "c"
+      (.alg (.lt .nat .nil (.intToUnsigned 8 (.ref .int [] "a")) (.ref .nat [] "u")))) := rfl
+
+/-- The converted int8 -1 is 255. -/
+example : (BitVec.ofInt 8 (-1)).toNat = 255 := by decide
+
+/-- A uint64 value converted to int64 is reinterpreted, as Triton's
+same-width integer cast is: one of 2^63 or more becomes negative. -/
+def reinterpret64 (U : RegionName) : ComputeKernel := triton {
+  tl.region U = tl.uint64
+  u = tl.load(U)
+  s = u.to(tl.int64)
+}
+
+example (U : RegionName) :
+    (reinterpret64 U).surfaceBody[1]? = some (.assign .int [] "s"
+      (.alg (.intToSigned 64 (.castNatToInt (.ref .nat [] "u"))))) := rfl
+
+/-- An inline load of int8 storage beside uint8 is converted too, as Triton
+makes the sum uint8. -/
+def inlineByte (A U : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int8, U = tl.uint8
+  u = tl.load(U)
+  s = tl.load(A) + u
+}
+
+example (A U : RegionName) : ∃ a,
+    (inlineByte A U).surfaceBody[1]? = some (.assign .nat [] "s"
+      (.alg (.natFit ⟨IntType.u8, .checked⟩
+        (.add .nat .nil (.intToUnsigned 8 a) (.ref .nat [] "u"))))) := ⟨_, rfl⟩
+
 end VeriTile.Tests.SignedBesideUnsigned

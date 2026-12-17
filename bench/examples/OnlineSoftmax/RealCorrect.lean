@@ -1,6 +1,7 @@
 import bench.examples.OnlineSoftmax.IO
 import bench.examples.OnlineSoftmax.Kernels
 import bench.examples.OnlineSoftmax.Proofs.Real
+import bench.examples.OnlineSoftmax.Proofs.Domain
 import VeriTile.Triton.Core
 import VeriTile.Triton.Semantics
 import VeriTile.Triton.Float
@@ -14,7 +15,10 @@ import VeriTile.Meta.StatementAudit
 
 /-! Real correctness of the sources in Kernels.lean.
 IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals.
+Every row is nonempty, so each denominator is a positive exponential sum; the
+batch statement's `unbotD` reads a real sum, not its default
+(Proofs/Domain.lean). -/
 
 namespace VeriTile.Bench.Examples.OnlineSoftmax
 open VeriTile.Bench.Examples.OnlineSoftmax.Kernels

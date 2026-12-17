@@ -923,6 +923,11 @@ element type is the real carrier, which an undeclared region also has. -/
 def float64Key (name : String) : String :=
   "tl.float64 storage: " ++ name
 
+/-- The key under which a region declared `tl.int16` is also recorded: the
+signed key of width 16. -/
+def int16Key (name : String) : String :=
+  signedKey 16 name
+
 private def unsigned32Entry (name : String) (dt : TSyntax `tritonDType) : RegionDTypes :=
   match unsignedDTypeWidth? dt, signedDTypeWidth? dt with
   | some width, _ => [(unsignedKey width name, .nat)]
@@ -984,6 +989,10 @@ consults this map when defaulting the dtype of `tl.load` / `tl.store`
 accesses that target a declared region. -/
 def collectRegionDTypes (stmts : List (TSyntax `tritonStmt)) : RegionDTypes :=
   regionDTypesFromStmts stmts
+
+/-- 16 when the region was declared `tl.int16`. -/
+def regionInt16Width? (decls : RegionDTypes) (name : String) : Option Nat :=
+  if decls.any (fun entry => entry.1 == int16Key name) then some 16 else none
 
 /-- The width of the unsigned type the region was declared with. -/
 def regionUnsignedWidth? (decls : RegionDTypes) (name : String) : Option Nat :=

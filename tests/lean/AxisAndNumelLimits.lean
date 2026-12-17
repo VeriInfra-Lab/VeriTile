@@ -8,28 +8,28 @@ import VeriTile.Triton.DSL
 namespace VeriTile.Tests.AxisAndNumelLimits
 open VeriTile.Triton
 
-/-- error: tl.program_id: the axis must be 0, 1 or 2; Triton rejects this -/
+/-- error: tl.program_id: the axis must be 0, 1 or 2 but got 3: Triton rejects this -/
 #guard_msgs in
 def programAxis (A : RegionName) : ComputeKernel := triton {
   tl.region A = tl.float32
   p = tl.program_id(3)
 }
 
-/-- error: tl.num_programs: the axis must be 0, 1 or 2; Triton rejects this -/
+/-- error: tl.num_programs: the axis must be 0, 1 or 2 but got 3: Triton rejects this -/
 #guard_msgs in
 def numProgramsAxis (A : RegionName) : ComputeKernel := triton {
   tl.region A = tl.float32
   p = tl.num_programs(3)
 }
 
-/-- error: tl.arange: a tensor of 2097152 elements exceeds Triton's maximum of 1048576; Triton rejects this -/
+/-- error: tl.arange: 2097152 elements exceed Triton's maximum of 1048576: Triton rejects this -/
 #guard_msgs in
 def longArange (A : RegionName) : ComputeKernel := triton {
   tl.region A = tl.float32
   o = tl.arange(0, 2097152)
 }
 
-/-- error: tl.full: a tensor of 2097152 elements exceeds Triton's maximum of 1048576; Triton rejects this -/
+/-- error: tl.full: 2097152 elements exceed Triton's maximum of 1048576: Triton rejects this -/
 #guard_msgs in
 def largeZeros (A : RegionName) : ComputeKernel := triton {
   tl.region A = tl.float32
@@ -43,7 +43,7 @@ def largeOuter (A : RegionName) : ComputeKernel := triton {
   z = tl.arange(0, 2048)[:, None] + tl.arange(0, 1024)[None, :]
 }
 
-/-- error: tl.sort: only the last dimension can be sorted; Triton rejects this -/
+/-- error: tl.sort: dim 0 is not the last dimension 1: Triton sorts only along the last dimension -/
 #guard_msgs in
 def sortFirstAxis (A : RegionName) : ComputeKernel := triton {
   tl.region A = tl.float32

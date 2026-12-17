@@ -112,6 +112,11 @@ syntax "tl.logical_and(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.logical_or(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.logical_not(" tritonExpr ")" : tritonExpr
 syntax "tl.cdiv(" tritonExpr ", " tritonExpr ")" : tritonExpr
+-- `tl.add`, `tl.sub` and `tl.mul` are what `+`, `-` and `*` call in Triton
+-- 3.7.1; the expansion rewrites them to those operators.
+syntax "tl.add(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.sub(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.mul(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "_div_up(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "min(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.maximum(" tritonExpr ", " tritonExpr ")" : tritonExpr
@@ -226,6 +231,9 @@ syntax "volatile=True" : tritonMemKwarg
 syntax "volatile=False" : tritonMemKwarg
 
 syntax "axis" "=" num : tritonReduceKwarg
+-- A negative axis counts from the end, as Triton's `_wrap_axis` does.
+syntax "axis" "=" "-" num : tritonReduceKwarg
+syntax "-" num : tritonReduceKwarg
 syntax "axis" "=" "None" : tritonReduceKwarg
 syntax num : tritonReduceKwarg
 syntax "keep_dims" "=" "false" : tritonReduceKwarg
@@ -291,7 +299,21 @@ syntax "tl.expand_dims(" tritonExpr ", " num ")" : tritonExpr
 
 syntax "tl.trans(" tritonExpr ")" : tritonExpr
 syntax "tl.permute(" tritonExpr ", " "[" num,* "]" ")" : tritonExpr
+-- Triton 3.7.1 also takes the permutation as separate arguments or as a
+-- tuple, and `tl.trans` with explicit dims is `tl.permute`.
+syntax "tl.permute(" tritonExpr ", " num ", " num,+ ")" : tritonExpr
+syntax "tl.permute(" tritonExpr ", " "(" num ", " num,+ ")" ")" : tritonExpr
+syntax "tl.trans(" tritonExpr ", " num ", " num,+ ")" : tritonExpr
+syntax "tl.trans(" tritonExpr ", " "(" num ", " num,+ ")" ")" : tritonExpr
 syntax "tl.reshape(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
+-- Triton 3.7.1 also takes the shape as a tuple, as separate arguments or as
+-- one number, and accepts `can_reorder=False`; each is the list form.
+syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,* ")" ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr "," ")" ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " num ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " tritonExpr ", " tritonExpr,+ ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " "[" tritonExpr,* "]" ", " &"can_reorder" "=" ident ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,* ")" ", " &"can_reorder" "=" ident ")" : tritonExpr
 syntax "tl.view(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 syntax "tl.ravel(" tritonExpr ")" : tritonExpr
 syntax "tl.flip(" tritonExpr ", " num ")" : tritonExpr
@@ -307,6 +329,8 @@ syntax "tl.broadcast_to(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 
 syntax "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ")" : tritonExpr
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" tritonDType ")" : tritonExpr
+-- `triton.language.full(shape, value, dtype)` also takes the dtype positionally.
+syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " tritonDType ")" : tritonExpr
 syntax (priority := high) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" ident ")" : tritonExpr
 syntax "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" ident "." ident "." ident ")" : tritonExpr
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " ident "=" tritonDType ", " ident "=" tritonExpr ")" : tritonExpr

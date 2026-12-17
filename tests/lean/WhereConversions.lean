@@ -3,7 +3,7 @@ import VeriTile.Triton
 /-!
 Conversions Triton 3.7.1 applies in `tl.where` and `tl.fma`:
 
-* a floating condition becomes Bool by `value != 0`;
+* a floating condition becomes Bool by `value != 0.0`;
 * a Bool branch beside a branch of another type is converted to that type;
 * an integer or Bool operand of `tl.fma` beside an fp32 operand becomes fp32.
 -/
@@ -23,7 +23,7 @@ def floatConditionWritten (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32
   o = tl.arange(0, 4)
   x = tl.load(X + o)
-  r = tl.where(x != 0, x, 0.0)
+  r = tl.where(x != 0.0, x, 0.0)
 }
 
 example : floatCondition = floatConditionWritten := rfl

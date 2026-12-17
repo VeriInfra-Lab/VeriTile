@@ -122,7 +122,8 @@ partial def expandLoad (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
     (defaultDType : Option DInfo := none)
-    (positionalMask : Option (TSyntax `tritonExpr) := none) :
+    (positionalMask : Option (TSyntax `tritonExpr) := none)
+    (fp64Storage : Bool := Bool.false) :
     MacroM EOut := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskSeen := positionalMask.isSome
@@ -261,6 +262,27 @@ partial def expandLoad (expandExpr : ExprExpander)
             match ← expandLoadOtherAs? outDType other with
             | some out => pure out
             | none => expandExpr env other
+          -- A Python float `other` is an fp32 constant in Triton 3.7.1 when it
+          -- lies in the normal fp32 range, and only then is it converted to
+          -- the element type: `other=0.1` for fp64 storage is the fp32 value
+          -- of 0.1 widened. (Narrow storage already takes the fp32 value
+          -- where rounding through fp32 differs.)
+          let other' ← do
+            let floatStorage := outDType == .real && (dtype? == some .real || fp64Storage)
+            if !floatStorage || other'.dtype != .real then
+              pure other'
+            else match other'.term with
+              | `(Op.const $v) =>
+                  match literalRational? v with
+                  | some (_, n, d) =>
+                      match pythonFloatAsFP32? n d with
+                      | some v32 =>
+                          if sameRational v32 (n, d) then pure other'
+                          else pure { other' with term := ← `(Op.castFloat FloatDType.fp32 FloatDType.real
+                            (Op.constFloat FloatDType.fp32 $v)) }
+                      | none => pure other'
+                  | none => pure other'
+              | _ => pure other'
           -- Triton converts `other` to the pointer element dtype, including
           -- signed integer narrowing before a masked value enters the program.
           -- fp32 uses the existing real-carrier compute-load representation.
@@ -368,8 +390,10 @@ partial def expandStore (expandExpr : ExprExpander)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
     (positionalMask : Option (TSyntax `tritonExpr) := none)
     (destinationDType? : Option DInfo := none)
-    (sourceSignedWidth? sourceUnsignedWidth? : Option Nat := none)
-    (float64Destination : Bool := Bool.false) :
+    (destinationUnsignedWidth? valueUnsignedWidth? : Option Nat := none)
+    (destinationInt16 : Bool := Bool.false)
+    (sourceSignedWidth? : Option Nat := none)
+    (destinationFP64 : Bool := Bool.false) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskSeen := positionalMask.isSome
@@ -458,33 +482,48 @@ partial def expandStore (expandExpr : ExprExpander)
             Macro.throwError msg
     | _ => Macro.throwUnsupported
   let storeExpected := dtype?.getD .real
+  -- Triton makes a Python integer an int32 or int64 tensor and then
+  -- converts it to the element type, so a literal that does not fit an int8,
+  -- int16, int32 or unsigned region is stored as its low bits: 300 to int8 is 44
+  -- and -1 to uint8 is 255.
+  let v ← do
+    let destination? : Option DInfo :=
+      if boundaryCheck?.isSome then none else destinationDType?
+    let some n := pythonIntegerLiteralValue? v | pure v
+    let wrapped? : Option Int := match destination? with
+      | some .int8 => some (BitVec.ofInt 8 n).toInt
+      | some .int32 => some (BitVec.ofInt 32 n).toInt
+      | some .int => if destinationInt16 then some (BitVec.ofInt 16 n).toInt else none
+      | some .nat => destinationUnsignedWidth?.map fun width => n % (2 ^ width : Int)
+      | _ => none
+    match wrapped? with
+    | some m =>
+        if m == n then pure v
+        else
+          let lit : TSyntax `num := Syntax.mkNumLit (toString m.natAbs)
+          if m < 0 then `(tritonExpr| -$lit:num) else `(tritonExpr| $lit:num)
+    | none => pure v
   let v' ←
     match ← expandLeanAntiquoteAs? storeExpected v with
     | some out => pure out
     | none => expandExpr env v
   -- Triton converts a stored value to the element type of the pointer. When
   -- the destination region has a declared element type that differs from the
-  -- value's, apply the same conversion as an explicit `tl.cast`. Integer
-  -- values in integer regions are left alone: integer widths are not modelled.
+  -- value's, apply the same conversion as an explicit `tl.cast`. An integer
+  -- stored to an int8 or int32 region keeps its low 8 or 32 bits read as a
+  -- signed number, as Triton's `trunci` does: 300 stored to int8 is 44. An
+  -- integer stored to a uint8, uint16 or uint32 region is reduced modulo
+  -- 2^8, 2^16 or 2^32, so -1 stored to uint8 is 255. A Python integer
+  -- literal that already fits the region, and an unsigned value no wider
+  -- than the region, are stored as they are. An index on the natural carrier
+  -- (a program id, a `tl.arange` value) is an int32 in Triton and is stored
+  -- unchanged to 32-bit and 64-bit storage; a value beyond 2^31 there is
+  -- int32 overflow, which the model does not track. A value stored to int16
+  -- storage keeps its low 16 bits read as signed; int64 storage keeps the
+  -- value, since a value beyond 64 bits is overflow the model does not track.
   let destination? : Option DInfo :=
     if boundaryCheck?.isSome then none else destinationDType?
   let integral (d : DInfo) : Bool := d == .nat || d == .int || d == .int8 || d == .int32
-  -- A Python integer outside the element type keeps its low bits: Triton
-  -- 3.7.1 stores -1294967296 for `tl.store(p, 3000000000)` into int32.
-  let literal? : Option Int := match v with
-    | `(tritonExpr| $n:num) => some (Int.ofNat n.getNat)
-    | `(tritonExpr| -$e:tritonExpr) =>
-        match e with
-        | `(tritonExpr| $n:num) => some (-(Int.ofNat n.getNat))
-        | _ => none
-    | _ => none
-  let width? : Option Nat := match destination? with
-    | some .int32 => some 32
-    | some .int8 => some 8
-    | _ => none
-  let v ← match width? with
-    | some width => wrapIntegerLiteral width v
-    | none => pure v
   -- Triton 3.7.1 does not convert a value stored through a block pointer: the
   -- element types must be equal. The kinds, the float formats and the known
   -- integer widths are compared here.
@@ -499,14 +538,14 @@ partial def expandStore (expandExpr : ExprExpander)
         d == .real || d == .fp32 || d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
       let narrowFloat (d : DInfo) : Bool := d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
       let valueWidth? : Option Nat :=
-        if literal?.isSome then some 32 else sourceSignedWidth?
+        if (pythonIntegerLiteralValue? v).isSome then some 32 else sourceSignedWidth?
       let dstWidth? : Option Nat := match dst with
         | .int32 => some 32
         | .int8 => some 8
         | _ => none
       let mismatch :=
-        (integral dst && !integral v'.dtype && literal?.isNone) ||
-        (floating dst && (!floating v'.dtype || literal?.isSome)) ||
+        (integral dst && !integral v'.dtype && (pythonIntegerLiteralValue? v).isNone) ||
+        (floating dst && (!floating v'.dtype || (pythonIntegerLiteralValue? v).isSome)) ||
         (narrowFloat dst && v'.dtype != dst) ||
         (dst == .fp32 && narrowFloat v'.dtype) ||
         (integral dst && integral v'.dtype &&
@@ -517,24 +556,49 @@ partial def expandStore (expandExpr : ExprExpander)
         Macro.throwError
           "tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly"
   let destination? := if blockStore then none else destination?
+  let fitsSigned (width : Nat) : Bool :=
+    match pythonIntegerLiteralValue? v with
+    | some n => (BitVec.ofInt width n).toInt == n
+    | none => Bool.false
+  let fitsUnsigned (width : Nat) : Bool :=
+    match pythonIntegerLiteralValue? v with
+    | some n => 0 ≤ n && n < 2 ^ width
+    | none => Bool.false
   let v' ← match destination? with
     | none => pure v'
     | some dst => do
+        -- A call adapter that already wrote the store conversion
+        -- (`tl.implicit_store_cast`) is not converted a second time.
+        let converted := match v with
+          | `(tritonExpr| tl.implicit_store_cast($_:tritonExpr, $_:tritonDType)) => Bool.true
+          | _ => Bool.false
         let same :=
+          if converted && integral dst && integral v'.dtype then Bool.true
           -- A declared fp32 region holds the real carrier at fp32 precision;
           -- a value on the typed fp32 carrier is moved onto it by the cast.
-          if dst == .fp32 then
+          else if dst == .fp32 then
             v'.dtype == .real && v'.computeDType? == some .fp32
+          else if dst == .int8 then
+            v'.dtype == .int8 || (integral v'.dtype && fitsSigned 8) ||
+              (v'.dtype == .int && sourceSignedWidth?.any (· ≤ 8))
+          else if dst == .int32 then
+            v'.dtype == .int32 || v'.dtype == .int8 || (integral v'.dtype && fitsSigned 32) ||
+              (v'.dtype == .int && sourceSignedWidth?.any (· ≤ 32)) ||
+              (v'.dtype == .nat && valueUnsignedWidth?.isNone)
+          else if dst == .int && destinationInt16 then
+            v'.dtype == .int8 || (integral v'.dtype && fitsSigned 16) ||
+              (v'.dtype == .int && sourceSignedWidth?.any (· ≤ 16)) ||
+              (v'.dtype == .nat && valueUnsignedWidth? == some 8)
+          else if dst == .nat then
+            match destinationUnsignedWidth? with
+            | some width =>
+                v'.dtype == .nat &&
+                  (valueUnsignedWidth?.any (· ≤ width) || fitsUnsigned width ||
+                    (valueUnsignedWidth?.isNone && 32 ≤ width))
+            | none => integral v'.dtype
           else if integral dst then
-            -- Triton truncates a wider integer to the element type and
-            -- reinterprets an unsigned one of the same width. The conversion
-            -- is applied when the width of the value is known.
-            let narrows :=
-              match width?, sourceSignedWidth?, sourceUnsignedWidth? with
-              | some width, some source, _ => width < source
-              | some width, none, some source => width ≤ source
-              | _, _, _ => Bool.false
-            integral v'.dtype && !narrows
+            -- int64 storage reinterprets a uint64 value: 2^63 or more is negative.
+            integral v'.dtype && !(v'.dtype == .nat && valueUnsignedWidth? == some 64)
           else dst == v'.dtype
         let target? : Option (TSyntax `tritonDType) ← match dst with
           | .fp32 => some <$> `(tritonDType| tl.float32)
@@ -542,18 +606,27 @@ partial def expandStore (expandExpr : ExprExpander)
           | .bf16 => some <$> `(tritonDType| tl.bfloat16)
           | .f8e4 => some <$> `(tritonDType| tl.float8e4nv)
           | .f8e5 => some <$> `(tritonDType| tl.float8e5)
+          -- Storage declared fp64 (not an untyped `.real` region): an integer
+          -- or narrower float is converted.
+          | .real =>
+              if destinationFP64 then some <$> `(tritonDType| tl.float64) else pure none
           | .int32 => some <$> `(tritonDType| tl.int32)
           | .int8 => some <$> `(tritonDType| tl.int8)
-          | .int => some <$> `(tritonDType| tl.int64)
-          | .nat => some <$> `(tritonDType| tl.uint32)
-          -- A region declared `tl.float64` holds real cells; Triton converts
-          -- an integer, a Bool or a narrower float stored into it to fp64.
-          | .real =>
-              if float64Destination then some <$> `(tritonDType| tl.float64) else pure none
+          | .int =>
+              if destinationInt16 then some <$> `(tritonDType| tl.int16)
+              else some <$> `(tritonDType| tl.int64)
+          | .nat => match destinationUnsignedWidth? with
+              | some 8 => some <$> `(tritonDType| tl.uint8)
+              | some 16 => some <$> `(tritonDType| tl.uint16)
+              | some 64 => some <$> `(tritonDType| tl.uint64)
+              | _ => some <$> `(tritonDType| tl.uint32)
           | _ => pure none
         match target? with
         | some target =>
             if same then pure v'
+            else if dst == .int && v'.dtype == .nat && valueUnsignedWidth? == some 64 then
+              pure { v' with term := ← `(Op.intToSigned 64 (Op.castNatToInt $v'.term)),
+                             dtype := .int, computeTerm := none }
             else if v'.dtype == .bool && !integral dst then
               -- Triton stores 1.0 or 0.0, both exact in every float format.
               let selected ← `(tritonExpr| tl.where($v:tritonExpr, 1.0, 0.0))
@@ -570,7 +643,7 @@ partial def expandStore (expandExpr : ExprExpander)
         let signed (d : DInfo) : Bool := d == .int || d == .int8 || d == .int32
         if signed dst && v'.dtype == .nat then
           pure { v' with term := ← `(Op.castNatToInt $v'.term), dtype := .int, computeTerm := none }
-        else if dst == .nat && signed v'.dtype then
+        else if dst == .nat && signed v'.dtype && destinationUnsignedWidth?.isNone then
           Macro.throwError "tl.store: a signed integer stored to unsigned storage is converted and wraps when negative; convert it explicitly, for example with `.to(tl.uint32)`"
         else pure v'
     | none => pure v'

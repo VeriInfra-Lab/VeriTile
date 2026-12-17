@@ -732,6 +732,25 @@ partial def pythonIntegerSyntax (env : Env) : TSyntax `tritonExpr → Bool
       pythonIntegerSyntax env a && pythonIntegerSyntax env b
   | _ => Bool.false
 
+/-- An expression whose Triton type is int8: a variable recorded as int8 or a
+conversion to int8. Beside a uint8 or uint16 value Triton converts it to that
+unsigned type. An int8 load written inline is not recognised here. -/
+partial def int8Syntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) =>
+      match env.find? (·.1 == i.getId.toString) with
+      | some entry => entry.2.1 == .int8
+      | none => Bool.false
+  | `(tritonExpr| ($e:tritonExpr)) => int8Syntax env e
+  | `(tritonExpr| tl.cast($_:tritonExpr, tl.int8)) => Bool.true
+  | `(tritonExpr| ($_:tritonExpr).to(tl.int8)) => Bool.true
+  -- An inline load of int8 storage carries `dtype=tl.int8` by this point.
+  | `(tritonExpr| tl.load($_:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+  | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      kwargs.any fun kw => match kw with
+        | `(tritonMemKwarg| $name:ident = tl.int8) => name.getId.eraseMacroScopes.toString == "dtype"
+        | _ => Bool.false
+  | _ => Bool.false
+
 /-- The value of a condition written with integer literals only, when it has
 one: integer arithmetic, comparisons, `and`, `or`, `not`. -/
 partial def literalInteger? : TSyntax `tritonExpr → Option Int
@@ -954,7 +973,7 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
       joinUnsignedWidth (unsignedWidthIn env regionWidth a) (unsignedWidthIn env regionWidth b)
-        Bool.false Bool.false
+        (int8Syntax env a) (int8Syntax env b)
   -- Triton 3.7.1: reductions widen uint8 and uint16 to 32 bits first. The
   -- sum is then uint32; the maximum and minimum are int32. uint32 and uint64
   -- keep their type.
@@ -1482,11 +1501,17 @@ def signedBesideUnsigned? (env : Env) (a b : TSyntax `tritonExpr) (a' b' : EOut)
   (if signed b b' then (wide a).map fun width => (Bool.false, width, b'.dtype) else none) <|>
     (if signed a a' then (wide b).map fun width => (Bool.true, width, a'.dtype) else none)
 
-/-- The unsigned type Triton 3.7.1 converts a signed operand to. Beside uint64
-every signed type becomes uint64. Beside uint32 an int8, int16 or int32
-becomes uint32, but an int64 keeps its type and the uint32 is widened, so the
-signed operand's width must be recorded; arithmetic on the integer carrier
-does not record one. -/
+/-- The unsigned type Triton 3.7.1 converts a signed operand to, or `none`
+when the signed type is kept. Triton follows C's usual arithmetic
+conversions: the unsigned type wins when it is at least as wide. Beside
+uint64 every signed type becomes uint64. Beside uint32 an int8, int16 or
+int32 becomes uint32, but an int64 keeps its type and the uint32 is widened,
+so the signed operand's width must be recorded; arithmetic on the integer
+carrier does not record one. Beside uint8 or uint16 an int8 becomes that
+unsigned type (int8 + uint8 is uint8, so -1 + 0 is 255), and an int32 keeps
+its type. An integer of unrecorded width beside uint8 or uint16 is kept
+signed: right for int32 and int64, while an int16 beside uint16 would become
+uint16 in Triton, and so would an int8 load written inline. -/
 def unsignedTargetOfSigned (ctx : String) (width : Nat) (signedDType : DInfo) :
     MacroM (TSyntax `tritonDType) := do
   if width == 64 then `(tritonDType| tl.uint64)
@@ -1500,7 +1525,7 @@ is a uint32 sum. A wider signed type keeps the signed operation, with the
 unsigned value widened, which the integer carrier does already. The operands
 with that conversion written out, when it applies. -/
 def convertSignedBesideUnsigned (env : Env) (ctx : String)
-    (a b : TSyntax `tritonExpr) (a' b' : EOut) :
+    (a b : TSyntax `tritonExpr) (a' b' : EOut) (minWidth : Nat := 32) :
     MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
   let some (signedFirst, width, signedDType) := signedBesideUnsigned? env a b a' b' (minWidth := 8)
     | return none
@@ -1823,6 +1848,17 @@ def explicitFiniteClassifier (precision : FinitePrecision) (e : EOut) : MacroM E
   let unprojected ← `(Op.ref TileDType.bool $shape "__compute_isfinite_unprojected__")
   pure ⟨unprojected, .bool, e.shape,
     some (← `(ComputeExpr.isFinite $precisionTerm $input)), none⟩
+
+/-- Triton 3.7.1 rejects integer-only operators on a floating operand:
+`//` (`semantic.floordiv` raises "unexpected type"), the bitwise operators and
+shifts (`bitwise_op_type_checking_impl`) and `~` (`semantic.invert`). A real
+value without a floating compute precision is not treated as floating, since
+it may be a lowered constexpr integer. -/
+def rejectFloatingOperand (ctx : String) (e : EOut) : MacroM Unit := do
+  let explicit := [DInfo.fp32, .fp16, .bf16, .f8e4, .f8e5].contains e.dtype
+  let computed := e.dtype == .real && e.computeDType?.isSome
+  if explicit || computed then
+    Macro.throwError (ctx ++ ": Triton rejects this operator on a floating operand")
 
 def ensureAlgorithmOnly (ctx : String) (e : EOut) : MacroM Unit := do
   if e.computeTerm.isSome then
