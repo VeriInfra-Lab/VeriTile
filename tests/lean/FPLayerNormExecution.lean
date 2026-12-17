@@ -25,7 +25,7 @@ example (x g b y : RegionName) (N stride : Nat) (ε : ℝ) :
 -- The loop's memory preservation makes the second read sound even in-place;
 -- the execution theorem needs no disjointness assumption on the input ports.
 example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (ε : ℝ)
-    (hWord : N < 2^64)
+    (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64)
     (xs gs bs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * stride + i.val)).read .real) = xs i)
     (hg : ∀ i : Fin N, M.fp32Load ((s.mem "gamma" i.val).read .real) = gs i)
@@ -37,7 +37,7 @@ example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (ε : ℝ)
           (WelfordFPExecution.recurrence (sourceEngine M) xs N).1
           (onlineVariance (sourceEngine M) xs))) ∧
       (∀ (r : RegionName) o, (r ≠ "x" ∨ ∀ i : Fin N, o ≠ s.pids 0 * stride + i.val) → t.mem r o = s.mem r o) :=
-  fused_run M "x" "gamma" "beta" "x" stride ε xs gs bs s hWord hx hg hb
+  fused_run M hBlock hBlock' "x" "gamma" "beta" "x" stride ε xs gs bs s hWord hx hg hb
 
 private noncomputable def model : Algebra ℚ where
   literal := fun _ _ r => if r = 0 then 0 else 1
@@ -125,16 +125,19 @@ theorem output_neighbor_stays_framed :
   simp [initial, State.write] at hv
 
 -- A nontrivial whole-kernel premise remains explicitly unresolved in the
--- assumption printer. A derived empty-row structural boundary prints none.
+-- assumption printer.
 specification opaque_layernorm
     (h : FP.Scheduled.Equivalent₃ [] lhs rhs) : lhs ≡[[]] rhs :=
   Spec.FloatingPoint.ofNumerical (structural := fun _ _ => False) rfl rfl h
 
-specification empty_layernorm :
-    (LayerNormFPContract.fused "x" "gamma" "beta" "y" 0 8 1 empty) ≡[[]]
-      (LayerNormFPContract.twopass "x" "gamma" "beta" "y" 0 8 1 empty) :=
-  Spec.FloatingPoint.ofNumerical (structural := fun _ _ => False) rfl rfl
-    (FP.Scheduled.Equivalent₃.ofStructural [] rfl (LayerNormFPContract.empty_structural _ _ _ _ _ _))
+-- An empty row is not a valid Triton block (`tl.arange(0, 0)`), so neither
+-- original program executes; no empty-row equivalence is derivable.
+theorem empty_rows_have_no_execution {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+    FP.Structural.exec M (fusedLayerNormKernel "x" "gamma" "beta" "y" 0 8 1) s = none ∧
+      FP.Structural.exec M (twoPassLayerNormKernel "x" "gamma" "beta" "y" 0 8 1) s = none := by
+  constructor <;>
+    simp [FP.Structural.exec, fusedLayerNormKernel, twoPassLayerNormKernel,
+      ComputeKernel.surfaceBody, Nat.not_isPowerOfTwo_zero]
 
 #axiomsClean WelfordFPExecution.loop_run_with_pid
 #axiomsClean WelfordFPComparison.original_statistics
@@ -149,8 +152,7 @@ specification empty_layernorm :
 #axiomsClean precision_is_observable
 #axiomsClean reduction_profile_is_observable
 #axiomsClean statistics_domain_is_observable
-#axiomsClean empty_layernorm
+#axiomsClean empty_rows_have_no_execution
 #print_fp_assumptions opaque_layernorm
-#print_fp_assumptions empty_layernorm
 
 end FPLayerNormExecutionTests

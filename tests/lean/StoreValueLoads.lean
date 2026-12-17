@@ -23,8 +23,8 @@ def stores (X H I U : RegionName) : ComputeKernel := triton {
 converts the result to fp32. -/
 example (X H I U : RegionName) : (stores X H I U).surfaceBody[1]? = some
     (.store .real [4] (.region X (.ref .nat [4] "o"))
-      (.compute (.alg .fp32 (.intToReal (.add .int .scalarR
-        (.load .int (.region (Region.cast I) (.ref .nat [4] "o")) .none) (.constInt 1)))))
+      (.compute (.alg .fp32 (.intToReal (.intFit IntType.i32 (.add .int .scalarR
+        (.load .int (.region (Region.cast I) (.ref .nat [4] "o")) .none) (.constInt 1))))))
       .none) := rfl
 
 /-- The bf16 load is a bf16 load, widened for the fp32 store. -/

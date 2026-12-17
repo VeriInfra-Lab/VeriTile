@@ -1,6 +1,6 @@
 /- Implementation identity and admitted libdevice exp-sub binding.
 These rational fixtures are logical checks, not additional GPU evidence. -/
-import bench.examples.SoftmaxStable.FPEquiv
+import bench.examples.SoftmaxStable.Proofs.LegacyFPEquiv
 import Mathlib.Tactic.NormNum
 
 open VeriTile.Bench.Examples.SoftmaxStable.Kernels

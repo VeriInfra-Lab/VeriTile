@@ -30,9 +30,7 @@ def signedCasts (X : RegionName) (B : Nat) : ComputeKernel :=
     value = tl.load(X + offset)
   }
 theorem complete_signed_casts : signedCasts=PythonFullConstructorReference.signedCasts := by rfl
--- Unsupported values fail instead of being coerced away.
-/-- error: tl.cast: signed integer casts are not modeled yet -/
-#guard_msgs (error) in
+-- Triton 3.7.1 accepts a negative fill value with a signed integer type.
 example (B : Nat) : ComputeKernel :=
   with_triton_signature constructorSignature in triton {
     ints = tl.full((B,), -3, tl.int64)

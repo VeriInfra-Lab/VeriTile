@@ -26,7 +26,7 @@ theorem evaluates (value : Int) :
   · by_cases h : value=0
     all_goals simp only [choose,ComputeKernel.toAlgKernel,ComputeKernel.toAlgorithm?,
       ComputeStmt.listToAlgorithm?,ComputeStmt.toAlgorithm?,ComputeExpr.toAlgorithm?,
-      Except.bind,bind,exec,stepStmts,stepStmt,evalOp.eq_def,Tile.select,Tile.cop,Tile.scalar,
+      Except.bind,bind,exec,shapes,stepStmts,stepStmt,evalOp.eq_def,Tile.select,Tile.cop,Tile.scalar,
       ComparableDType.ne,Tile.bop,NumericDType.sub,Option.bind,Broadcast.leftIndex,Broadcast.rightIndex]
     all_goals norm_num [h]
   · simp [BlockState.setReg_same]
@@ -51,7 +51,7 @@ theorem evaluatesNat (value : Nat) :
   · by_cases h : value=0
     all_goals simp only [chooseNat,ComputeKernel.toAlgKernel,ComputeKernel.toAlgorithm?,
       ComputeStmt.listToAlgorithm?,ComputeStmt.toAlgorithm?,ComputeExpr.toAlgorithm?,
-      Except.bind,bind,exec,stepStmts,stepStmt,evalOp.eq_def,Tile.select,Tile.cop,Tile.scalar,
+      Except.bind,bind,exec,shapes,stepStmts,stepStmt,evalOp.eq_def,Tile.select,Tile.cop,Tile.scalar,
       ComparableDType.ne,Tile.bop,NumericDType.sub,Option.bind,Broadcast.leftIndex,Broadcast.rightIndex]
     all_goals norm_num [h]
   · simp [BlockState.setReg_same]
