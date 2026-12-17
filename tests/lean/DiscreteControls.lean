@@ -92,7 +92,7 @@ def unsupportedTie (input : Region .int) : ComputeKernel := triton {
   indices = tl.argmax(values, 0, tie_break_left=False)
 }
 
-/-- error: tl.argmax: signed integer tiles of rank > 1 require an explicit axis -/
+/-- error: tl.argmax: Triton requires an axis argument -/
 #guard_msgs in
 def unsupportedImplicitAxis (input : Region .int) : ComputeKernel := triton {
   tl.region input = tl.int32
