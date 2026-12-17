@@ -45,6 +45,10 @@ structure KernelIO₂ where
   proves the kernel's actual store cast matches. `.real` (the default)
   means an unrounded store — the exact relation `⊨` ignores this field. -/
   outDType : FloatDType := .real
+  /-- The launch grid, when the contract bounds it: every program index is
+  below it. Only the machine-model relation `⊨[M]` reads it; Triton's
+  32-bit index arithmetic needs it (`grid * B ≤ 2^31`). -/
+  grid : Option Nat := none
 
 namespace KernelIO₂
 
@@ -268,6 +272,7 @@ def ImplementsR (io : KernelIO₂) (R : MachineModel)
     A.regions = [io.in1, io.in2, io.out] →
     (∀ r, r ∉ A.regions → A.extent r = 0) →
   ∀ pid : Nat,
+    (∀ g, io.grid = some g → pid < g) →
     io.read1 pid + io.B ≤ A.extent io.in1 →
     io.read2 pid + io.B ≤ A.extent io.in2 →
     io.write pid + io.B ≤ A.extent io.out →
@@ -300,11 +305,13 @@ theorem ImplementsR.intro (io : KernelIO₂) {R : MachineModel}
     {f : (Fin io.B → ℝ) → (Fin io.B → ℝ) → Fin io.B → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
     (hts : ∀ (bounds : RegionBounds) (s : BlockState),
+      (∀ g, io.grid = some g → s.pid < g) →
       io.read1 s.pid + io.B ≤ bounds io.in1 →
       io.read2 s.pid + io.B ≤ bounds io.in2 →
       io.write s.pid + io.B ≤ bounds io.out →
       (io.kernel.toAlgKernel).TraceSafeR R bounds s)
     (hrun : ∀ (s₀ : BlockState) (xs ys : Fin io.B → ℝ),
+      (∀ g, io.grid = some g → s₀.pid < g) →
       (∀ j : Fin io.B, s₀.readMem io.in1 (io.read1 s₀.pid + j.val) = xs j) →
       (∀ j : Fin io.B, s₀.readMem io.in2 (io.read2 s₀.pid + j.val) = ys j) →
       ∃ s1, execR R (io.kernel.toAlgKernel) s₀ = some s1
@@ -315,11 +322,11 @@ theorem ImplementsR.intro (io : KernelIO₂) {R : MachineModel}
             (r ≠ io.out ∨ ∀ j : Fin io.B, o ≠ io.write s₀.pid + j.val) →
             s1.mem r o = s₀.mem r o)) :
     io.ImplementsR R f := by
-  intro A hd hregs hcov pid h1 h2 h3 xs ys s₀ hpid hu hx hy
+  intro A hd hregs hcov pid hgrid h1 h2 h3 xs ys s₀ hpid hu hx hy
   subst hpid
-  obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys hx hy
+  obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys hgrid hx hy
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
-    hts A.extent s₀ h1 h2 h3
+    hts A.extent s₀ hgrid h1 h2 h3
   have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -352,7 +359,26 @@ theorem ImplementsR.intro (io : KernelIO₂) {R : MachineModel}
           · exact Or.inl hro
     · simp only [FlatAlloc.flattenState, if_neg hr]
 
+/-- A contract met in the strict integer mode is met, with the same final
+states, in every integer mode (`execR_of_strict`). -/
+theorem ImplementsR.of_strict (io : KernelIO₂) {R : RoundingModel}
+    {f : (Fin io.B → ℝ) → (Fin io.B → ℝ) → Fin io.B → ℝ}
+    (h : io.ImplementsR (MachineModel.strict R) f) (md : IntMode) :
+    io.ImplementsR ⟨R, md⟩ f := by
+  intro A hd hregs hcov pid hgrid h1 h2 h3 xs ys s₀ hpid hu hx hy
+  obtain ⟨s', hexec, hval, hframe⟩ :=
+    h A hd hregs hcov pid hgrid h1 h2 h3 xs ys s₀ hpid hu hx hy
+  exact ⟨s', execR_of_strict R md hexec, hval, hframe⟩
+
+/-- Triton 3.7.1's default configuration from the strict mode. -/
+theorem ImplementsR.triton_of_strict (io : KernelIO₂) {R : RoundingModel}
+    {f : (Fin io.B → ℝ) → (Fin io.B → ℝ) → Fin io.B → ℝ}
+    (h : io.ImplementsR (MachineModel.strict R) f) :
+    io.ImplementsR (triton R) f :=
+  ImplementsR.of_strict io h .wrap
+
 end KernelIO₂
+
 /-- IO signature of a **one-input / one-output** kernel. Unlike `KernelIO₂`,
 the input and output tile lengths are independent (`Bin`/`Bout`) — this
 covers whole-tile maps (softmax: `Bin = Bout = B`) as well as reductions
