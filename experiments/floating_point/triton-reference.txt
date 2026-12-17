@@ -11,6 +11,8 @@ config: TRITON_DEFAULT_FP_FUSION=0
 config: TRITON_F32_DEFAULT=ieee
 config: DISABLE_PTXAS_OPT=1
 # Debug mode keeps Triton's device assertions, including the overflow check
-# it writes for signed `+`, `-` and `*` on integers narrower than 64 bits.
-# Without it the check is dropped and an overflow wraps silently.
+# it writes for `+`, `-`, `*` and unary `-` on integers narrower than 64 bits,
+# signed or unsigned: the result, computed in int64, must lie in the operand
+# type's range (`binary_op_sanitize_overflow_impl`). `<<` is never checked.
+# Without debug the check is dropped and an overflow wraps silently.
 config: TRITON_DEBUG=1
