@@ -249,9 +249,10 @@ Triton type, and a **machine model** chooses the meaning.
   (two in-place outputs), FloatDTypeAdd, FusedLayerNorm, FusedSwiglu, LogExp,
   OnlineSoftmax, RowWiseSum, RowWiseMax, SoftmaxStable, SoftmaxReciprocal,
   StableLogSumExp, FloatDTypeSoftmax and Welford are the same statement for
-  those kernels, covering both kernels of each example except
-  OnlineSoftmax's online kernel (the Welford loops of Welford and FusedLayerNorm
-  read `pid * stride + i` per iteration and are covered); in the masked ones the offsets are
+  those kernels, covering both kernels of each example (the loops of
+  OnlineSoftmax, Welford and FusedLayerNorm read `pid * stride + i` per
+  iteration; each runs to the same state in the strict mode as in the exact
+  semantics); in the masked ones the offsets are
   computed for every lane before the mask. In `x + row * nCol + cols` the
   two offsets are added to the pointer one at a time, so only `row * nCol` is
   an int32 result and the row kernels need `(g - 1) * nCol < 2^31`. All of
