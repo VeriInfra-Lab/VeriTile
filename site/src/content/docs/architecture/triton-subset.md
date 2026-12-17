@@ -233,18 +233,23 @@ Triton type, and a **machine model** chooses the meaning.
 - **Simulation.** A run that succeeds in the strict mode gives the same
   final state in every mode (`execR_of_strict`,
   `VeriTile/Triton/Float/IntSimulation.lean`). Each interface lifts it:
-  `KernelIO₂.ImplementsR.of_strict`, `KernelIO₃.ImplementsR.of_strict`,
-  their `triton_of_strict`, and `UKernelIO.ImplementsR.of_strict`. So a kernel proved under the strict mode,
+  `KernelIO₂`, `KernelIO₃` and `MaskedKernelIO₂` have
+  `ImplementsR.of_strict` and `triton_of_strict`, and
+  `UKernelIO.ImplementsR.of_strict`. So a kernel proved under the strict mode,
   with the launch bounds that keep its integers in range, is proved for
   Triton with and without `debug=True`.
-- **Launch grid.** `KernelIO₂` and `KernelIO₃` have an optional `grid`;
-  `⊨[M]` and `⊨[M, od]` then quantify only over program indices below it.
+- **Launch grid.** `KernelIO₂`, `KernelIO₃` and `MaskedKernelIO₂` have an
+  optional `grid`; `⊨[M]` and `⊨[M, od]` then quantify only over program
+  indices below it (`MaskedKernelIO₂.ImplementsR.intro_grid` assembles a
+  proof that uses it).
   `fusedGridIO B g` in `bench/examples/FusedSiLU/TritonCorrect.lean` is
   FusedSiLU on a grid of `g` programs, and `fused_silu_triton` proves it
   under `triton R` from `g * B ≤ 2^31`; the strict-mode proof needs the
   int32 offsets `pid * B + j` to be below 2^31. `add_kernel_triton` in
-  `bench/examples/VectorAdd/TritonCorrect.lean` is the same statement for
-  VectorAdd. Both are about the type-erased kernel with the output read as
+  `bench/examples/VectorAdd/TritonCorrect.lean`, `flat_add_triton`
+  (FlatVectorAdd) and `fused_swiglu_triton` (fused SwiGLU) are the same
+  statement for those kernels; in the masked ones the offsets are computed
+  for every lane before the mask. All of them are about the type-erased kernel with the output read as
   reals, so they state the integer semantics and not the fp32 rounding.
 - **Carrier rules stay in every mode.** A subtraction of values held as
   natural numbers that are signed int32 indices must not be negative
