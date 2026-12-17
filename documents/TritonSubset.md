@@ -236,8 +236,9 @@ Triton type, and a **machine model** chooses the meaning.
   `UKernelIO.ImplementsR.of_strict`. So a kernel proved under the strict mode,
   with the launch bounds that keep its integers in range, is proved for
   Triton with and without `debug=True`.
-- **Launch grid.** `KernelIO₁`, `KernelIO₂`, `KernelIO₃` and `MaskedKernelIO₂`
-  have an optional `grid`; `⊨[M]` and `⊨[M, od]` then quantify only over program
+- **Launch grid.** `KernelIO₁`, `KernelIO₂`, `KernelIO₃`, `KernelIO₁ₓ₂`,
+  `KernelIO₃ₓ₂`, `MaskedKernelIO₂` and `MaskedKernelIO₃ₓ₂` have an optional
+  `grid`; `⊨[M]` and `⊨[M, od]` then quantify only over program
   indices below it (`MaskedKernelIO₂.ImplementsR.intro_grid` assembles a
   proof that uses it).
   `fusedGridIO B g` in `bench/examples/FusedSiLU/TritonCorrect.lean` is
@@ -246,13 +247,17 @@ Triton type, and a **machine model** chooses the meaning.
   int32 offsets `pid * B + j` to be below 2^31. `add_kernel_triton` in
   `bench/examples/VectorAdd/TritonCorrect.lean`, `flat_add_triton`
   (FlatVectorAdd) and the `TritonCorrect.lean` files of AdamUpdateGridLaunch
-  (two in-place outputs), FloatDTypeAdd, FusedLayerNorm, FusedSwiglu, LogExp,
-  OnlineSoftmax, RowWiseSum, RowWiseMax, SoftmaxStable, SoftmaxReciprocal,
-  StableLogSumExp, FloatDTypeSoftmax and Welford are the same statement for
-  those kernels, covering both kernels of each example (the loops of
-  OnlineSoftmax, Welford and FusedLayerNorm read `pid * stride + i` per
-  iteration; each runs to the same state in the strict mode as in the exact
-  semantics); in the masked ones the offsets are
+  (two in-place outputs), FloatDTypeAdd, FusedLayerNorm, FusedSwiglu,
+  HyperConnectionsDepth, HyperConnectionsWidth, LogExp, OnlineSoftmax,
+  RowWiseSum, RowWiseMax, SoftmaxStable, SoftmaxReciprocal, StableLogSumExp,
+  FloatDTypeSoftmax and Welford are the same statement for those kernels,
+  covering every kernel of each example. A kernel with a loop runs to the same
+  state in the strict mode as in the exact semantics, segment by segment
+  (`VeriTile/Triton/Memory/StrictLoop.lean`): the loops of OnlineSoftmax,
+  Welford and FusedLayerNorm read `pid * stride + i` per iteration, and the
+  Sinkhorn loops of the HyperConnections matrix kernels compute no integer.
+  The HyperConnections scalar kernels address `pid` and `0` and need no
+  launch bound. In the masked ones the offsets are
   computed for every lane before the mask. In `x + row * nCol + cols` the
   two offsets are added to the pointer one at a time, so only `row * nCol` is
   an int32 result and the row kernels need `(g - 1) * nCol < 2^31`. All of

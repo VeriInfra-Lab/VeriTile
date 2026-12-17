@@ -1,4 +1,5 @@
 import bench.examples.OnlineSoftmax.Proofs.Real
+import VeriTile.Triton.Memory.StrictLoop
 
 /-! OnlineSoftmax's two kernels in Triton 3.7.1's integer semantics.
 
@@ -114,31 +115,6 @@ private theorem i32_scalar (v : Nat) (h : v < 2147483648) :
     simp only [Tile.scalar, IntCheck.i32_hi]
     omega
 
-/-- A loop whose body steps identically in the strict integer mode and in the
-exact semantics while the `pid` register holds `p`, and whose body keeps that
-register, runs identically as a whole. -/
-theorem loopR_eq_of_body (R : RoundingModel) (N p : Nat) (body : List Stmt)
-    (hbody : ∀ (t : BlockState) (k : Nat), t.regs .nat [] "pid" = some (Tile.scalar p) → k < N →
-      stepStmtsR (MachineModel.strict R) body (t.setReg "i" .nat [] (Tile.scalar k)) =
-        stepStmts body (t.setReg "i" .nat [] (Tile.scalar k)))
-    (hpres : ∀ t t' : BlockState, stepStmts body t = some t' →
-      t'.regs .nat [] "pid" = t.regs .nat [] "pid") :
-    ∀ (start : Nat) (t : BlockState), t.regs .nat [] "pid" = some (Tile.scalar p) →
-      stepForLoopAuxR (MachineModel.strict R) "i" start N body t =
-        stepForLoopAux "i" start N body t
-  | start, t, hpid => by
-      rw [stepForLoopAuxR, stepForLoopAux]
-      by_cases hlt : start < N
-      · simp only [if_pos hlt]
-        rw [hbody t start hpid hlt]
-        cases h : stepStmts body (t.setReg "i" .nat [] (Tile.scalar start)) with
-        | none => rfl
-        | some s' =>
-            exact loopR_eq_of_body R N p body hbody hpres (start + 1) s'
-              (by rw [hpres _ _ h]; simp [BlockState.setReg, hpid])
-      · simp only [if_neg hlt]
-  termination_by start => N - start
-
 /-- The online kernel steps identically in the strict integer mode and in the
 exact semantics while `pid * N + N ≤ 2^31`. -/
 theorem online_strict_eq (N : Nat) (R : RoundingModel) (s : BlockState)
@@ -148,7 +124,8 @@ theorem online_strict_eq (N : Nat) (R : RoundingModel) (s : BlockState)
   simp only [BlockState.pid_eq] at hgrid
   simp [stepStmtsR, stepStmts, stepStmtR, stepStmt, evalOpR.eq_def, evalOp, BlockState.setReg,
     Tile.bop, NumericDType.nat_add, NumericDType.nat_mul, Tile.vec]
-  rw [loopR_eq_of_body R N (s.pids 0) _ ?hb ?hp 0 _ (by simp)]
+  rw [stepForLoopAuxR_eq_of_body _ "i" N _ (fun t => t.regs .nat [] "pid" = some (Tile.scalar (s.pids 0)))
+    ?hb ?hp 0 _ (by simp)]
   case hb =>
     intro t k hpid hk
     simp [stepStmtsR, stepStmts, stepStmtR, stepStmt, evalOpR.eq_def, evalOp, BlockState.setReg,
@@ -156,7 +133,7 @@ theorem online_strict_eq (N : Nat) (R : RoundingModel) (s : BlockState)
       i32_scalar (s.pids 0 * N) (by omega), i32_scalar (s.pids 0 * N + k) (by omega)]
     rfl
   case hp =>
-    intro t t' h
+    intro t t' k hpid _ h
     obtain ⟨u1, h1, h⟩ := TraceProofs.cons_inv h
     obtain ⟨v1, _, rfl⟩ := TraceProofs.assign_inv h1
     obtain ⟨u2, h2, h⟩ := TraceProofs.cons_inv h
@@ -167,7 +144,7 @@ theorem online_strict_eq (N : Nat) (R : RoundingModel) (s : BlockState)
     obtain ⟨v4, _, rfl⟩ := TraceProofs.assign_inv h4
     have ht := Option.some.inj (by simpa using h)
     subst t'
-    simp [BlockState.setReg]
+    simp [BlockState.setReg, hpid]
   split
   · rename_i s' hL
     simp only [hL]
@@ -176,33 +153,6 @@ theorem online_strict_eq (N : Nat) (R : RoundingModel) (s : BlockState)
     rfl
   · rename_i hL
     simp [hL]
-
-/-- Strict-mode safety of a loop whose body is safe, steps as in the exact
-semantics and keeps the `pid` register, while that register holds `p`. -/
-theorem loopTraceSafeR_of_body (R : RoundingModel) (bounds : RegionBounds) (N p : Nat)
-    (body : List Stmt)
-    (hsafe : ∀ (t : BlockState) (k : Nat), t.regs .nat [] "pid" = some (Tile.scalar p) → k < N →
-      Stmt.TraceSafeListR (MachineModel.strict R) bounds body (t.setReg "i" .nat [] (Tile.scalar k)))
-    (hbody : ∀ (t : BlockState) (k : Nat), t.regs .nat [] "pid" = some (Tile.scalar p) → k < N →
-      stepStmtsR (MachineModel.strict R) body (t.setReg "i" .nat [] (Tile.scalar k)) =
-        stepStmts body (t.setReg "i" .nat [] (Tile.scalar k)))
-    (hpres : ∀ t t' : BlockState, stepStmts body t = some t' →
-      t'.regs .nat [] "pid" = t.regs .nat [] "pid") :
-    ∀ (start : Nat) (t : BlockState), t.regs .nat [] "pid" = some (Tile.scalar p) →
-      Stmt.forLoopTraceSafeR (MachineModel.strict R) bounds "i" start N body t
-  | start, t, hpid => by
-      rw [Stmt.forLoopTraceSafeR]
-      by_cases hlt : start < N
-      · rw [if_pos hlt]
-        refine ⟨hsafe t start hpid hlt, ?_⟩
-        rw [hbody t start hpid hlt]
-        cases h : stepStmts body (t.setReg "i" .nat [] (Tile.scalar start)) with
-        | none => trivial
-        | some s' =>
-            exact loopTraceSafeR_of_body R bounds N p body hsafe hbody hpres (start + 1) s'
-              (by rw [hpres _ _ h]; simp [BlockState.setReg, hpid])
-      · rw [if_neg hlt]; trivial
-  termination_by start => N - start
 
 theorem online_traceSafe_strict (N : Nat) (R : RoundingModel) (bounds : RegionBounds)
     (s : BlockState) (hgrid : s.pid * N + N ≤ 2147483648)
@@ -215,7 +165,8 @@ theorem online_traceSafe_strict (N : Nat) (R : RoundingModel) (bounds : RegionBo
     MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def, MemAccess.ActiveAddressSafeR,
     memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg, Tile.bop,
     NumericDType.nat_add, NumericDType.nat_mul, Tile.vec]
-  refine ⟨loopTraceSafeR_of_body R bounds N (s.pids 0) _ ?hs ?hb ?hp 0 _ (by simp), ?_⟩
+  refine ⟨forLoopTraceSafeR_of_body _ bounds "i" N _
+    (fun t => t.regs .nat [] "pid" = some (Tile.scalar (s.pids 0))) ?hs ?hb ?hp 0 _ (by simp), ?_⟩
   case hs =>
     intro t k hpid hk
     simp [Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def, MemAccess.SafeAtR,
@@ -234,7 +185,7 @@ theorem online_traceSafe_strict (N : Nat) (R : RoundingModel) (bounds : RegionBo
       i32_scalar (s.pids 0 * N) (by omega), i32_scalar (s.pids 0 * N + k) (by omega)]
     rfl
   case hp =>
-    intro t t' h
+    intro t t' k hpid _ h
     obtain ⟨u1, h1, h⟩ := TraceProofs.cons_inv h
     obtain ⟨v1, _, rfl⟩ := TraceProofs.assign_inv h1
     obtain ⟨u2, h2, h⟩ := TraceProofs.cons_inv h
@@ -245,8 +196,9 @@ theorem online_traceSafe_strict (N : Nat) (R : RoundingModel) (bounds : RegionBo
     obtain ⟨v4, _, rfl⟩ := TraceProofs.assign_inv h4
     have ht := Option.some.inj (by simpa using h)
     subst t'
-    simp [BlockState.setReg]
-  rw [loopR_eq_of_body R N (s.pids 0) _ ?hb2 ?hp2 0 _ (by simp)]
+    simp [BlockState.setReg, hpid]
+  rw [stepForLoopAuxR_eq_of_body _ "i" N _ (fun t => t.regs .nat [] "pid" = some (Tile.scalar (s.pids 0)))
+    ?hb2 ?hp2 0 _ (by simp)]
   case hb2 =>
     intro t k hpid hk
     simp [stepStmtsR, stepStmts, stepStmtR, stepStmt, evalOpR.eq_def, evalOp, BlockState.setReg,
@@ -254,7 +206,7 @@ theorem online_traceSafe_strict (N : Nat) (R : RoundingModel) (bounds : RegionBo
       i32_scalar (s.pids 0 * N) (by omega), i32_scalar (s.pids 0 * N + k) (by omega)]
     rfl
   case hp2 =>
-    intro t t' h
+    intro t t' k hpid _ h
     obtain ⟨u1, h1, h⟩ := TraceProofs.cons_inv h
     obtain ⟨v1, _, rfl⟩ := TraceProofs.assign_inv h1
     obtain ⟨u2, h2, h⟩ := TraceProofs.cons_inv h
@@ -265,7 +217,7 @@ theorem online_traceSafe_strict (N : Nat) (R : RoundingModel) (bounds : RegionBo
     obtain ⟨v4, _, rfl⟩ := TraceProofs.assign_inv h4
     have ht := Option.some.inj (by simpa using h)
     subst t'
-    simp [BlockState.setReg]
+    simp [BlockState.setReg, hpid]
   split
   · rename_i s' hL
     have hp' : s'.pids 0 = s.pids 0 := by simpa using stepForLoopAux_pid hL
