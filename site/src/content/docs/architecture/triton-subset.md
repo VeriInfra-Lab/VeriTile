@@ -213,7 +213,12 @@ Triton type, and a **machine model** chooses the meaning.
   taking the type of the tensor beside it, and int32 for a value with no
   recorded type (program indices, `tl.arange`, `range` indices and integer
   arguments). A call argument declared `tl.int32` or `tl.int64` is a tensor
-  of that type.
+  of that type. Triton 3.7.1 specializes an undeclared integer argument by
+  its value: int32 within int32 and int64 outside it (`mangle_type(2**31)` is
+  `i64`). The model types it int32, so a result computed from an argument of
+  2^31 or more wraps at 32 bits in `triton R` where Triton computes it in
+  int64. A statement obtained from the strict mode, where every result lies
+  in int32, is unaffected.
 - **Machine models.** `MachineModel` pairs a floating-point `RoundingModel`
   with an `IntMode` (`VeriTile/Triton/Float/MachineModel.lean`), and
   `execR M` runs a kernel under `M`:
