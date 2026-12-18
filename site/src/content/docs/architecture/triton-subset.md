@@ -763,6 +763,9 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
 - Index/order ops: `tl.argmax`, `tl.argmin`, and `tl.sort` on `.real` tiles
   with static `axis=N`. Arg ties return the smallest axis index; sort is
   ascending along the selected axis.
+  which Triton does not wrap) is rejected. `descending=True` lowers to the
+  ascending sort reversed along the last dimension (`tl.flip`); equal values
+  are interchangeable, so the result is the same.
 - Shape/view ops: `tl.reshape`, `tl.ravel`, `tl.permute`,
   `tl.flip`, `tl.join`, and projection-form `tl.split(x, 0|1)`. Views are
   modeled as row-major reshape or typed index remaps. `tl.reshape` takes the
