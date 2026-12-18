@@ -1,6 +1,6 @@
 /- Boundary checks for conditional admission and precision-preserving rewrites. -/
-import bench.examples.SoftmaxReciprocal.FPEquiv
-import bench.examples.FloatDTypeSoftmax.FPEquiv
+import bench.examples.SoftmaxReciprocal.Proofs.LegacyFPEquiv
+import bench.examples.FloatDTypeSoftmax.Proofs.LegacyFPEquiv
 
 open VeriTile.Bench.Examples.FloatDTypeSoftmax.Kernels
 open VeriTile.Bench.Examples.SoftmaxReciprocal.Kernels
@@ -75,12 +75,12 @@ example : quotient .fp64_fp32 M 2 1 ≠ M.binary (some .fp64) .real .div 2 1 := 
 
 -- Both examples retain symbolic dimensions and their actual input contracts.
 open VeriTile.Bench.Examples
-example (B : Nat) (hB : 0 < B) (R : SoftmaxReciprocalFPEquiv.Rules) :
+example (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : SoftmaxReciprocalFPEquiv.Rules) :
     SoftmaxReciprocalFPEquiv.originalIO B ≡[R] SoftmaxReciprocalFPEquiv.reciprocalIO B :=
-  SoftmaxReciprocalFPEquiv.softmax_reciprocal_equiv R B hB
-example (B : Nat) (hB : 0 < B) (R : FloatDTypeSoftmaxFPEquiv.Rules) :
+  SoftmaxReciprocalFPEquiv.softmax_reciprocal_equiv (hBlock := hBlock) (hBlock' := hBlock') R B hB
+example (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : FloatDTypeSoftmaxFPEquiv.Rules) :
     FloatDTypeSoftmaxFPEquiv.originalIO B ≡[R] FloatDTypeSoftmaxFPEquiv.reciprocalIO B :=
-  FloatDTypeSoftmaxFPEquiv.softmax_reciprocal_equiv R B hB
+  FloatDTypeSoftmaxFPEquiv.softmax_reciprocal_equiv (hBlock := hBlock) (hBlock' := hBlock') R B hB
 
 -- An input-domain change is a public signature change, not a structural rewrite.
 example (B : Nat) :

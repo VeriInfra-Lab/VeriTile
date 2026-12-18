@@ -22,7 +22,7 @@ open VeriTile.Examples
 holds the elementwise sum. -/
 theorem add_kernel_correct
     (xReg yReg outReg : RegionName)
-    (blockSize : Nat) (_hBlockSize : 0 < blockSize)
+    (blockSize : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576) (_hBlockSize : 0 < blockSize)
     (s : BlockState) (xs ys : Fin blockSize → ℝ)
     (_h_x : InputLoadedAt s xReg blockSize xs)
     (_h_y : InputLoadedAt s yReg blockSize ys) :
@@ -36,7 +36,7 @@ theorem add_kernel_correct
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
   simp [observeAt, exec, add_kernel, stepStmts, stepStmt, Tile.bop,
-        NumericDType.add, NumericDType.mul]
+        NumericDType.add, NumericDType.mul, hBlock, hBlock']
   unfold InputLoadedAt at _h_x _h_y
   rw [BlockState.scatter_readback_nd _ _ _ h_inj (i, PUnit.unit)]
   simp [_h_x, _h_y]
@@ -62,13 +62,13 @@ private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
 /-- Frame half: every memory cell other than the output window is preserved
 by the run. -/
 private theorem addKernel_frame (xReg yReg outReg : RegionName)
-    (B : Nat) (s s1 : BlockState)
+    (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s s1 : BlockState)
     (hExec : exec ((add_kernel xReg yReg outReg B).toAlgKernel) s = some s1)
     (r : RegionName) (o : Nat)
     (hmiss : ∀ i : Fin B, ¬(outReg = r ∧ s.pid * B + i.val = o)) :
     s1.mem r o = s.mem r o := by
   simp [exec, add_kernel, ComputeKernel.toAlgKernel, stepStmts, stepStmt,
-    Tile.bop, NumericDType.add, NumericDType.mul] at hExec
+    Tile.bop, NumericDType.add, NumericDType.mul, hBlock, hBlock'] at hExec
   subst hExec
   refine Eq.trans (foldl_store_preserve_cell _ _ r o _ _ ?_) rfl
   intro k _ hc
@@ -77,7 +77,7 @@ private theorem addKernel_frame (xReg yReg outReg : RegionName)
 /-- **The region-model Hoare triple** — termination, output-window values,
 and frame, from any launch state whose input windows are loaded. This is
 what the `⊨` headline transports to flat memory. -/
-theorem addKernel_region_run (B : Nat) (hB : 0 < B)
+theorem addKernel_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B)
     (s₀ : BlockState) (xs ys : Fin B → ℝ)
     (hx : ∀ j : Fin B, s₀.readMem ⟨"x"⟩ (s₀.pid * B + j.val) = xs j)
     (hy : ∀ j : Fin B, s₀.readMem ⟨"y"⟩ (s₀.pid * B + j.val) = ys j) :
@@ -87,7 +87,7 @@ theorem addKernel_region_run (B : Nat) (hB : 0 < B)
       ∧ (∀ r o,
           (r ≠ ⟨"out"⟩ ∨ ∀ j : Fin B, o ≠ s₀.pid * B + j.val) →
           s1.mem r o = s₀.mem r o) := by
-  have hobs := add_kernel_correct ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B hB s₀ xs ys hx hy
+  have hobs := add_kernel_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B hB s₀ xs ys hx hy
   rw [show exec (add_kernel ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B) s₀
       = exec ((add_kernel ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B).toAlgKernel) s₀ from rfl]
     at hobs
@@ -101,7 +101,7 @@ theorem addKernel_region_run (B : Nat) (hB : 0 < B)
       · have := hobs j
         rw [hsrc] at this
         simpa [observeAt] using this
-      · refine addKernel_frame ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B s₀ s1 hsrc r o
+      · refine addKernel_frame (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B s₀ s1 hsrc r o
           (fun i ⟨hr, ho⟩ => ?_)
         rcases hcond with hne | hno
         · exact hne hr.symm
@@ -144,9 +144,9 @@ theorem addKernel_traceSafe (xReg yReg outReg : RegionName)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
-  rw [show evalOp (Op.add .nat .scalarL
-      (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat B))
-      (Op.arange B))
+  rw [show evalOp (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat B)))
+      (Op.arange B)))
       (s.setReg "pid" .nat [] (Tile.scalar (dtype := .nat) (s.pids 0)))
       = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by
     simp [Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,

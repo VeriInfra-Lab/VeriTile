@@ -35,7 +35,7 @@ theorem ceil65 {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
   simp [copiedCaller,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
     evalOp_unfold,numeric,numericEq,numericLt,FP.Structural.bop,
     integralFloorDiv,integralMod,Option.bind,State.setReg]
-  rfl
+  all_goals (funext _; simp [FP.Structural.bop, Broadcast.leftIndex, Broadcast.rightIndex])
 
 /-- Runtime signed division truncates toward zero, with signed remainder:
 https://triton-lang.org/main/python-api/triton-semantics.html#differences-with-numpy
@@ -46,7 +46,7 @@ theorem ceil_negative {α : Type} [Inhabited α] (M : Algebra α) (s : State α)
   simp [copiedCaller,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
     evalOp_unfold,numeric,numericEq,numericLt,FP.Structural.bop,
     integralFloorDiv,integralMod,Option.bind,State.setReg]
-  rfl
+  all_goals (funext _; simp [FP.Structural.bop, Broadcast.leftIndex, Broadcast.rightIndex])
 
 theorem reject_non_invocation : True := by
   fail_if_success
