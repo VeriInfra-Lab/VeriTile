@@ -392,7 +392,7 @@ def fa1ForwardKernelStridedBoundaryD
   q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
   q_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
   q_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  q_mask     := tl.logical_and(q_seq_mask, q_d_mask)
+  q_mask     := q_seq_mask.logical_and(q_d_mask)
   q          := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
 
   m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
@@ -405,7 +405,7 @@ def fa1ForwardKernelStridedBoundaryD
     v_ptrs  := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
     kv_seq_mask := (offs_n[:, None] + offs_d[None, :] * $(0)) < $(S_k)
     kv_d_mask   := (offs_n[:, None] * $(0) + offs_d[None, :]) < $(D)
-    kv_mask     := tl.logical_and(kv_seq_mask, kv_d_mask)
+    kv_mask     := kv_seq_mask.logical_and(kv_d_mask)
     k       := tl.load($(kReg) + k_ptrs, mask=kv_mask, other=0)
     v       := tl.load($(vReg) + v_ptrs, mask=kv_mask, other=0)
 
@@ -426,7 +426,7 @@ def fa1ForwardKernelStridedBoundaryD
   o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
   o_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
   o_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  o_mask     := tl.logical_and(o_seq_mask, o_d_mask)
+  o_mask     := o_seq_mask.logical_and(o_d_mask)
   tl.store($(outReg) + o_ptrs, out, mask=o_mask)
 }
 
@@ -457,7 +457,7 @@ def fa1ForwardKernelStridedCausalBoundaryD
   q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
   q_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
   q_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  q_mask     := tl.logical_and(q_seq_mask, q_d_mask)
+  q_mask     := q_seq_mask.logical_and(q_d_mask)
   q          := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
 
   m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
@@ -470,7 +470,7 @@ def fa1ForwardKernelStridedCausalBoundaryD
     v_ptrs  := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
     kv_seq_mask := (offs_n[:, None] + offs_d[None, :] * $(0)) < $(S_k)
     kv_d_mask   := (offs_n[:, None] * $(0) + offs_d[None, :]) < $(D)
-    kv_mask     := tl.logical_and(kv_seq_mask, kv_d_mask)
+    kv_mask     := kv_seq_mask.logical_and(kv_d_mask)
     k       := tl.load($(kReg) + k_ptrs, mask=kv_mask, other=0)
     v       := tl.load($(vReg) + v_ptrs, mask=kv_mask, other=0)
 
@@ -493,7 +493,7 @@ def fa1ForwardKernelStridedCausalBoundaryD
   o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
   o_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
   o_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  o_mask     := tl.logical_and(o_seq_mask, o_d_mask)
+  o_mask     := o_seq_mask.logical_and(o_d_mask)
   tl.store($(outReg) + o_ptrs, out, mask=o_mask)
 }
 
@@ -534,7 +534,7 @@ def fa1NaiveForwardKernelStridedBoundaryD
   q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
   q_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
   q_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  q_mask     := tl.logical_and(q_seq_mask, q_d_mask)
+  q_mask     := q_seq_mask.logical_and(q_d_mask)
   q          := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
 
   k_ptrs := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
@@ -552,7 +552,7 @@ def fa1NaiveForwardKernelStridedBoundaryD
   o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
   o_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
   o_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  o_mask     := tl.logical_and(o_seq_mask, o_d_mask)
+  o_mask     := o_seq_mask.logical_and(o_d_mask)
   tl.store($(outReg) + o_ptrs, out, mask=o_mask)
 }
 
@@ -584,7 +584,7 @@ def fa1NaiveForwardKernelStridedCausalBoundaryD
   q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
   q_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
   q_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  q_mask     := tl.logical_and(q_seq_mask, q_d_mask)
+  q_mask     := q_seq_mask.logical_and(q_d_mask)
   q          := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
 
   k_ptrs := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
@@ -604,7 +604,7 @@ def fa1NaiveForwardKernelStridedCausalBoundaryD
   o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
   o_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
   o_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  o_mask     := tl.logical_and(o_seq_mask, o_d_mask)
+  o_mask     := o_seq_mask.logical_and(o_d_mask)
   tl.store($(outReg) + o_ptrs, out, mask=o_mask)
 }
 
