@@ -83,13 +83,6 @@ theorem domain_strict (kind : GuardKind) (x : Number) (h : domain kind x) :
     subst x
     exact ⟨1, by decide +kernel, by decide⟩
 
-/-- Strict certificates use actual software execution and the proved guard
-inclusion, without an extra interpretation hypothesis. -/
-theorem strict_certificates (lhs rhs : List GuardedFragment)
-    (h : fp32Theory.Certified lhs rhs) :
-    List.Forall₂ (FragmentSound algebra domain) lhs rhs :=
-  strict_software_interpretation rest domain domain_strict lhs rhs h
-
 private theorem finite_register (s : State Number) (gs : List OperandGuard)
     (hd : ScalarDomain domain gs s) (name : RegName) (hm : ⟨name, .finite⟩ ∈ gs) :
     ∃ b : Bool, s.regs .real [] name = some (fun _ => value b) := by
@@ -220,8 +213,6 @@ private theorem exponential_entries (R : Exponential.Rules) (entry)
   rcases List.mem_append.mp member with arithmetic | exponential
   · obtain ⟨atom, _, he⟩ := List.mem_filterMap.mp arithmetic
     unfold ScalarArithmetic.Atom.entry? at he
-    split at he
-    · cases he
     cases hr : atom.report? with
     | none => simp [hr] at he
     | some row =>
@@ -230,8 +221,6 @@ private theorem exponential_entries (R : Exponential.Rules) (entry)
         exact .cons (arithmetic_atom atom) .nil
   · obtain ⟨atom, _, he⟩ := List.mem_filterMap.mp exponential
     unfold Exponential.Atom.entry? at he
-    split at he
-    · cases he
     cases hr : atom.report? with
     | none => simp [hr] at he
     | some row =>
@@ -241,13 +230,12 @@ private theorem exponential_entries (R : Exponential.Rules) (entry)
 
 theorem exponential_models (R : Exponential.Rules) : Models R.assumptions algebra domain :=
   models_of_atoms algebra domain R.assumptions (fun _ x _ => strict_word rest x)
-    (exponential_entries R) strict_certificates
+    (exponential_entries R)
 
 /-- Every selected arithmetic, exp and log entry holds with its actual guards.
 The resulting model covers the complete derivation closure. -/
 theorem models (R : LogSumExp.Rules) : Models R.assumptions algebra domain := by
   apply models_of_atoms algebra domain R.assumptions (fun _ x _ => strict_word rest x) ?_
-    strict_certificates
   intro entry member
   rcases List.mem_append.mp member with exponential | logarithmic
   · exact exponential_entries R.exponential entry exponential
@@ -305,7 +293,6 @@ theorem scalar_outputs_different :
   decide +kernel
 
 #axiomsClean domain_strict
-#axiomsClean strict_certificates
 #axiomsClean arithmetic_atom
 #axiomsClean exponential_atom
 #axiomsClean models

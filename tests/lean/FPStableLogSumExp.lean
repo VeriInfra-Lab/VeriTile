@@ -17,13 +17,13 @@ theorem candidate_empty_fails {α : Type} [Inhabited α] (M : Algebra α) (s : S
     numeric, TileShape.axisDim, TileShape.eraseAxis, Region.cast]
 
 -- Scalar output can alias input: the complete row was read before the store.
-example {α : Type} [Inhabited α] (M : Algebra α) (B : Nat)
+example {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem "x" (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec M (direct_log_sum_expKernel "x" "x" B) s = some t ∧
       t.mem "x" (s.pids 0) = .mk .bf16 (directValue M xs) ∧
       (∀ (r : RegionName) o, (r ≠ "x" ∨ o ≠ s.pids 0) → t.mem r o = s.mem r o) :=
-  direct_run M "x" "x" B xs s hx
+  direct_run (hBlock := hBlock) (hBlock' := hBlock') M "x" "x" B xs s hx
 
 private noncomputable def model (logarithm : ℚ → ℚ) : Algebra ℚ where
   literal := fun _ _ r => if r = 0 then 0 else 1
@@ -148,7 +148,7 @@ theorem rebuilt_log_exp {α : Type} (M : Algebra α) (D : FP.Guarded.Domain α)
     (h : FP.LogSumExpShift.LogLibdeviceExp M D) : FP.LogSumExpShift.LogLibdeviceExp M D :=
   ⟨fun a ha => h.apply a ha⟩
 
-theorem rebuilt_count {α : Type} (M : Algebra α) (N : Nat)
+theorem rebuilt_count {α : Type} (M : Algebra α) (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (h : FP.WelfordInduction.CountConversion M N) : FP.WelfordInduction.CountConversion M N :=
   ⟨h.zero, fun i hi => h.successor i hi⟩
 

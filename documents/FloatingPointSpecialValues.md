@@ -61,7 +61,7 @@ admission. The exact special-value facts use their model certificates.
 
 `Exponential.lean` connects the four FP32 special-value atoms to actual
 `run`/scalar-output observations in the fixed `Software.strictFP32` backend.
-Their `Atom.entry?` is `none`; these facts use strict certificates and do not enter `R`.
+They are admitted rows of `R` like every other rule.
 The public rewrite API still preserves the two intrinsic identities.
 `EXP-SUB` is selected through empirical evidence.
 

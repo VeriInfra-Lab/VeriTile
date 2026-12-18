@@ -380,7 +380,7 @@ Cross-cutting subsystems plug into the same `BlockState`:
 ```
 def naiveSoftmaxKernel (xReg yReg : RegionName) (N : Nat) : Kernel := triton {
   pid  := tl.program_id(0)
-  offs := pid * $(N) + tl.arange($(N))
+  offs := pid * $(N) + tl.arange(0, $(N))
   x    := tl.load($(xReg) + offs)
   e    := tl.exp(x);  s := tl.sum(e);  y := e / s
   tl.store($(yReg) + offs, y)

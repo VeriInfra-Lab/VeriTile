@@ -31,8 +31,7 @@ private def fpPremiseType (name : Name) : Bool :=
     `VeriTile.Triton.FP.Structural.ValueRelated].contains name
 
 private def forbidden (name : Name) : Bool :=
-  #[``Spec.Derivation.atom, ``Spec.Derivation.strict,
-    ``Spec.ProgramDerivation.numerical].contains name
+  #[``Spec.Derivation.atom, ``Spec.ProgramDerivation.numerical].contains name
 
 /-- A binder can hide a certificate inside a project record, not just in its
 headline type. Traverse constructor types as well as declaration definitions.
@@ -52,8 +51,8 @@ private partial def premiseHasFP (work : List Name) (seen : NameSet := {}) : Cor
     if let .inductInfo info := info then next := next ++ info.ctors.toArray
     premiseHasFP (next.toList ++ rest) seen
 
-/-- This strict shortcut can print `none` only after rejecting every way a
-closed project dependency could construct or conceal an atomic/strict step.
+/-- This shortcut can print `none` only after rejecting every way a
+closed project dependency could construct or conceal an atomic step.
 It does not infer that an empty declared rule table implies no assumptions. -/
 elab "#print_fp_assumptions " id:ident " closed_structural" : command => do
   let name ← liftCoreM <| realizeGlobalConstNoOverload id

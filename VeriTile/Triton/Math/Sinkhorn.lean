@@ -1,5 +1,6 @@
 import VeriTile.Triton.Semantics
 import VeriTile.Triton.KernelLemmas
+import VeriTile.Triton.Math.RealDomain
 
 /-! Finite log-domain Sinkhorn normalization. The mathematical recurrence is
 uᵢ = -log Σⱼ exp(zᵢⱼ + vⱼ), then vⱼ = -log Σᵢ exp(zᵢⱼ + uᵢ).
@@ -77,6 +78,97 @@ def readMatrix (s : BlockState) (r : RegionName) (base : Nat) (A B : Nat) : Tile
 
 noncomputable def scale (z : Tile .real [A, B]) (tau : ℝ) : Tile .real [A, B] :=
   Tile.bop WithBot.realDiv .scalarR z (Tile.scalar (tau : WithBot ℝ))
+
+/-! ## The real recurrence and the domains of its logarithms
+
+On real input matrices every tile entry above is a real number. The row
+update takes the logarithm of a sum over the `B` columns, and the column update
+over the `A` rows. Both sums are positive when they are nonempty, which is
+where the logarithms have their usual meaning. -/
+
+/-- The real matrix behind a tile of real entries. -/
+def ofReal (z : Fin A → Fin B → ℝ) : Tile .real [A, B] :=
+  ⟨fun i => (z i.1 i.2.1 : WithBot ℝ)⟩
+
+/-- The real vector behind a tile of real entries. -/
+def vecOfReal (u : Fin A → ℝ) : Tile .real [A] :=
+  ⟨fun i => (u i.1 : WithBot ℝ)⟩
+
+/-- uᵢ = -log Σⱼ exp(zᵢⱼ + vⱼ). -/
+noncomputable def realRow (z : Fin A → Fin B → ℝ) (v : Fin B → ℝ) (i : Fin A) : ℝ :=
+  -Real.log (∑ j, Real.exp (z i j + v j))
+
+/-- vⱼ = -log Σᵢ exp(zᵢⱼ + uᵢ). -/
+noncomputable def realCol (z : Fin A → Fin B → ℝ) (u : Fin A → ℝ) (j : Fin B) : ℝ :=
+  -Real.log (∑ i, Real.exp (z i j + u i))
+
+noncomputable def realIterates (z : Fin A → Fin B → ℝ) : Nat → (Fin A → ℝ) × (Fin B → ℝ)
+  | 0 => (fun _ => 0, fun _ => 0)
+  | i + 1 => let u := realRow z (realIterates z i).2; (u, realCol z u)
+
+theorem scale_ofReal (z : Fin A → Fin B → ℝ) (tau : ℝ) :
+    scale (ofReal z) tau = ofReal (fun i j => z i j / tau) := by
+  unfold scale ofReal; congr 1
+
+theorem rowUpdate_ofReal (z : Fin A → Fin B → ℝ) (v : Fin B → ℝ) :
+    rowUpdate (ofReal z) (vecOfReal v) = vecOfReal (realRow z v) := by
+  unfold rowUpdate vecOfReal ofReal realRow
+  apply Tile.ext; rintro ⟨i, ⟨⟩⟩
+  simp [Tile.reduceSum, Tile.reduceSumDrop, Tile.bop_data, Tile.uop_data,
+    Tile.expandDim_data, TileShape.insertAxisIndex, TileShape.axisDim,
+    Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta, ← WithBot.coe_zero]
+  simp only [← WithBot.coe_add, WithBot.realExp_coe, ← WithBot.coe_sum, WithBot.realLog_coe,
+    Option.map₂_coe_coe, zero_sub]
+  rfl
+
+theorem colUpdate_ofReal (z : Fin A → Fin B → ℝ) (u : Fin A → ℝ) :
+    colUpdate (ofReal z) (vecOfReal u) = vecOfReal (realCol z u) := by
+  unfold colUpdate vecOfReal ofReal realCol
+  apply Tile.ext; rintro ⟨j, ⟨⟩⟩
+  simp [Tile.reduceSum, Tile.reduceSumDrop, Tile.bop_data, Tile.uop_data,
+    Tile.expandDim_data, TileShape.insertAxisIndex, TileShape.axisDim,
+    Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta, ← WithBot.coe_zero]
+  simp only [← WithBot.coe_add, WithBot.realExp_coe, ← WithBot.coe_sum, WithBot.realLog_coe,
+    Option.map₂_coe_coe, zero_sub]
+  rfl
+
+/-- On real input the tile recurrence is the real recurrence. -/
+theorem iterates_ofReal (z : Fin A → Fin B → ℝ) :
+    ∀ k, iterates (ofReal z) k = (vecOfReal (realIterates z k).1, vecOfReal (realIterates z k).2)
+  | 0 => rfl
+  | k + 1 => by
+      simp only [iterates, realIterates, iterates_ofReal z k, rowUpdate_ofReal, colUpdate_ofReal]
+
+/-- Every logarithm the recurrence takes has a positive argument when the
+reduced dimension is nonempty: the row update sums over the `B` columns and
+the column update over the `A` rows. -/
+theorem realIterates_log_args_pos (z : Fin A → Fin B → ℝ) (hA : 0 < A) (hB : 0 < B) (k : Nat) :
+    (∀ i : Fin A, 0 < ∑ j, Real.exp (z i j + (realIterates z k).2 j)) ∧
+    (∀ j : Fin B, 0 < ∑ i, Real.exp (z i j + (realRow z (realIterates z k).2) i)) :=
+  ⟨fun _ => RealDomain.sum_exp_pos hB _, fun _ => RealDomain.sum_exp_pos hA _⟩
+
+/-- A matrix read from memory is the tile of its real entries. -/
+theorem readMatrix_eq_ofReal (s : BlockState) (r : RegionName) (base A B : Nat) :
+    readMatrix s r base A B = ofReal (fun i j => s.readMem r (base + i.val * B + j.val)) := rfl
+
+/-- The domain of the temperature-scaled recurrence. With `tau ≠ 0` the
+logits are divided by a nonzero temperature (`z / tau * tau = z`). With both
+dimensions nonempty, at every iteration below `iters` the row and column
+updates take logarithms of positive sums. The tile recurrence of the
+formula is this real recurrence. -/
+theorem scaled_domain (z : Fin A → Fin B → ℝ) {tau : ℝ} (hτ : tau ≠ 0)
+    (hA : 0 < A) (hB : 0 < B) (iters : Nat) :
+    let zτ := fun i j => z i j / tau
+    (∀ i j, zτ i j * tau = z i j) ∧
+    (∀ k < iters,
+      (∀ i, 0 < ∑ j, Real.exp (zτ i j + (realIterates zτ k).2 j)) ∧
+      (∀ j, 0 < ∑ i, Real.exp (zτ i j + (realRow zτ (realIterates zτ k).2) i))) ∧
+    iterates (scale (ofReal z) tau) iters =
+      (vecOfReal (realIterates zτ iters).1, vecOfReal (realIterates zτ iters).2) := by
+  refine ⟨fun i j => div_mul_cancel₀ (z i j) hτ,
+    fun k _ => realIterates_log_args_pos _ hA hB k, ?_⟩
+  rw [scale_ofReal]
+  exact iterates_ofReal _ iters
 
 theorem address_injective (base S D : Nat) :
     Function.Injective (fun i : TileIndex [S, D] => base + i.1.val * D + i.2.1.val) := by
