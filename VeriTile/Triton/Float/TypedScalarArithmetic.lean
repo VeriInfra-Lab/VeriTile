@@ -1,9 +1,10 @@
 import VeriTile.Triton.Float.ScalarArithmeticLaws
 import VeriTile.Meta.StatementAudit
 
-/-! Strict multiplication commutation for actual `.fp32` operands and output.
-The fixed software theory certifies this typed execution directly; no coherence
-between `.real` and `.fp32` channels and no new experimental binding is assumed.
+/-! Multiplication commutation for actual `.fp32` operands and output.
+It is admitted through the `MUL-COMMUTE` row of the report, whose input,
+computation and output are all fp32; the typed fragments are bound to that
+row and carry their own validation premise.
 -/
 namespace VeriTile.Triton.FP.TypedScalarArithmetic
 open Structural Guarded
@@ -17,11 +18,18 @@ def rhs : GuardedFragment := ⟨guards,
   [.assign .fp32 [] "out" (.alg
     (.mul .fp32 .nil (.ref .fp32 [] "b") (.ref .fp32 [] "a")))], .fp32, some .fp32⟩
 
+/-- The accepted `MUL-COMMUTE` row. -/
+def row : ReportedScalarRule := ScalarArithmetic.report .mulCommute (by decide)
+
+/-- The typed fragments bound to that row. -/
+def entry : Spec.RuleEntry GuardedFragment := row.report.bind [lhs] [rhs]
+
 structure Rules where
   scalar : ScalarArithmetic.Rules
+  typedValidated : Spec.EvidenceValidated entry.rule entry.evidence
 
 def Rules.assumptions (R : Rules) : Spec.Assumptions GuardedFragment :=
-  R.scalar.assumptions
+  R.scalar.assumptions ++ [entry]
 instance : CoeOut Rules (Spec.Assumptions GuardedFragment) := ⟨Rules.assumptions⟩
 
 theorem include_derivation {A B : Spec.Assumptions GuardedFragment}
@@ -30,45 +38,26 @@ theorem include_derivation {A B : Spec.Assumptions GuardedFragment}
   induction h with
   | refl code => exact .refl code
   | atom e he ha => exact .atom e (subset e he) ha
-  | strict certificate => exact .strict certificate
   | symm _ ih => exact .symm ih
   | trans _ _ ih₁ ih₂ => exact .trans ih₁ ih₂
   | frame pre post _ ih => exact .frame pre post ih
 
 theorem scalar_models {α : Type} [Inhabited α] (R : Rules)
     (M : Algebra α) (D : Domain α) (hM : Models R.assumptions M D) :
-    Models R.scalar.assumptions M D := hM
+    Models R.scalar.assumptions M D :=
+  ⟨hM.1, fun lhs rhs h => hM.2 lhs rhs
+    (include_derivation (fun _ member => List.mem_append_left _ member) h)⟩
 
-/-- The original typed instructions, finite guards and FP32 default precision
-are certified by executing them in the fixed software profile. The numeric
-step reuses the shared all-word multiplication theorem. -/
-theorem strict_certificate : StrictFragmentSound lhs rhs := by
-  refine ⟨rfl, ?_⟩
-  intro rest s hd
-  obtain ⟨a, ha, _⟩ := hd ⟨"a", .finite⟩ (by simp [lhs, guards])
-  obtain ⟨b, hb, _⟩ := hd ⟨"b", .finite⟩ (by simp [lhs, guards])
-  change s.regs .fp32 [] "a" = some a at ha
-  change s.regs .fp32 [] "b" = some b at hb
-  simp [lhs, rhs, run, step, evalExpr, evalOp_unfold,
-    numeric, ha, hb, scalarOutput, State.setReg, toFloat,
-    fragmentAlgebra, Algebra.withDefaultPrecision, Software.strictFP32,
-    Software.scalarFP32, Software.fp32Context, resolvePrecision]
-  funext i
-  exact ScalarOpsLaws.mul_comm .ieeeValue (a i) (b i)
-
-theorem strict_admitted (R : Spec.Assumptions GuardedFragment) :
-    Spec.Derivation R [lhs] [rhs] :=
-  strict_derivation R strict_certificate
-
-/-- Compatibility name: this derivation uses a strict certificate, with no
-typed experimental entry or validation field. -/
+/-- The typed commutation is the admitted entry. -/
 theorem admitted (R : Rules) : Spec.Derivation R.assumptions [lhs] [rhs] :=
-  strict_admitted R.assumptions
+  .atom entry (List.mem_append_right _ (List.mem_singleton.mpr rfl))
+    (row.report.admit _ _ R.typedValidated)
 
 /-- The typed output is observed directly. No cast injectivity, real-channel
 law, or desired whole-program equality is a premise. -/
-theorem mul_comm_strict {α : Type} [Inhabited α] {R : Spec.Assumptions GuardedFragment}
+theorem mul_comm_of {α : Type} [Inhabited α] {R : Spec.Assumptions GuardedFragment}
     (M : Algebra α) (D : Domain α) (hM : Models R M D)
+    (derived : Spec.Derivation R [lhs] [rhs])
     (_s : State α) (a b : α) (ha : D .finite a) (hb : D .finite b) :
     M.binary (some .fp32) .fp32 .mul a b =
       M.binary (some .fp32) .fp32 .mul b a := by
@@ -82,25 +71,21 @@ theorem mul_comm_strict {α : Type} [Inhabited α] {R : Spec.Assumptions Guarded
     rcases hg with rfl | rfl
     · exact ⟨fun _ => a, by simp [t, State.setReg], ha⟩
     · exact ⟨fun _ => b, by simp [t, State.setReg], hb⟩
-  have h := hM.2 lhs rhs (strict_admitted R) t ht hd hd
+  have h := hM.2 lhs rhs derived t ht hd hd
   simp only [lhs, rhs, run, step, evalExpr, evalOp_unfold,
     numeric, State.setReg_same, t] at h
   simp [scalarOutput, State.setReg, toFloat] at h
   exact congrFun h PUnit.unit
 
-/-- Compatibility wrapper for callers carrying scalar empirical rules. The
-typed commutation itself uses only the fixed strict theory. -/
 theorem mul_comm {α : Type} [Inhabited α] (R : Rules)
     (M : Algebra α) (D : Domain α) (hM : Models R.assumptions M D)
     (s : State α) (a b : α) (ha : D .finite a) (hb : D .finite b) :
     M.binary (some .fp32) .fp32 .mul a b =
       M.binary (some .fp32) .fp32 .mul b a :=
-  mul_comm_strict M D hM s a b ha hb
+  mul_comm_of M D hM (admitted R) s a b ha hb
 
-#axiomsClean strict_certificate
-#axiomsClean strict_admitted
 #axiomsClean admitted
-#axiomsClean mul_comm_strict
+#axiomsClean mul_comm_of
 #axiomsClean mul_comm
 #guard_msgs (drop info) in
 #auditModuleAxioms

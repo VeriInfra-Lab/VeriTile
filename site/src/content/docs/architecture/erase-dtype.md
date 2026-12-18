@@ -88,7 +88,7 @@ tag while the algorithm view uses `.real`:
 
 - `tl.zeros([N], dtype=tl.float32)` and
   `tl.full([N], value, dtype=tl.float32)` emit `ComputeOp.full` tagged fp32.
-- `tl.load(ptr, dtype=tl.float32)` emits `ComputeOp.load .fp32 ...` and
+- `tl.load(ptr)` from a region declared `tl.float32` emits `ComputeOp.load .fp32 ...` and
   projects to `Op.load .real ...`.
 - `tl.cast(e, tl.float32)` and `(e).to(tl.float32)` emit a fp32 compute
   annotation over the projected real cast.

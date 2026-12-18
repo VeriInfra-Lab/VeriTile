@@ -38,7 +38,7 @@ def normalizedValue {α : Type} (M : Algebra α) (xs : Fin B → α) (i : Fin B)
   M.cast none .real .bf16 (M.binary (some .fp32) .real .div (xs i) (rowSum M xs))
 
 theorem naive_run {α : Type} [Inhabited α] (M : Algebra α)
-    (x y : RegionName) (B : Nat) (xs : Fin B → α) (s : State α)
+    (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem x (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec M (naive_softmaxKernel x y B) s = some t ∧
       (∀ i : Fin B, t.mem y (s.pids 0 * B + i.val) = .mk .bf16
@@ -50,7 +50,7 @@ theorem naive_run {α : Type} [Inhabited α] (M : Algebra α)
     rfl
   simp [naive_softmaxKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold,
     ComputeDType.eraseDType, numeric, FP.Structural.bop, store, TileShape.eraseAxis, Region.cast, ofFloat, toFloat,
-    hx, normalizedValue, exponentials, rowSum]
+    hx, normalizedValue, exponentials, rowSum, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     rfl
@@ -62,7 +62,7 @@ theorem naive_run {α : Type} [Inhabited α] (M : Algebra α)
 /-- Max reduction requires a nonempty source row. No max property is needed
 for this execution theorem, and input/output aliasing is allowed. -/
 theorem stable_run {α : Type} [Inhabited α] (M : Algebra α)
-    (x y : RegionName) (B : Nat) (hB : 0 < B) (xs : Fin B → α) (s : State α)
+    (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem x (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec M (stable_softmaxKernel x y B) s = some t ∧
       (∀ i : Fin B, t.mem y (s.pids 0 * B + i.val) = .mk .bf16
@@ -74,7 +74,7 @@ theorem stable_run {α : Type} [Inhabited α] (M : Algebra α)
     rfl
   simp [stable_softmaxKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold,
     ComputeDType.eraseDType, numeric, FP.Structural.bop, store, TileShape.axisDim, TileShape.eraseAxis, hB,
-    Region.cast, ofFloat, toFloat, hx, normalizedValue, shifted, maximum, rowSum]
+    Region.cast, ofFloat, toFloat, hx, normalizedValue, shifted, maximum, rowSum, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     rfl
@@ -180,7 +180,7 @@ all other memory under the selected arithmetic theory, syntactic domain and
 matching scalar EXP-SUB law. The final composition below binds that law to admission. -/
 theorem original_runs_under_exp {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
-    (x y : RegionName) (B : Nat) (hB : 0 < B)
+    (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B)
     (hExp : FP.SoftmaxShift.LibdeviceExpSub M D) (hd : (requirements x B plans).Holds M D s) :
     IO₁PrivateScratch (stable x y B).io ∧ IO₁PrivateScratch (naive x y B).io ∧
     ∃ a b,
@@ -190,8 +190,8 @@ theorem original_runs_under_exp {α : Type} [Inhabited α] (R : Rules) (M : Alge
       IO₁Frame (stable x y B).io s a ∧ IO₁Frame (naive x y B).io s b := by
   let xs := rowValues M s x B
   have hd' := (requirements_holds M D s x B plans).mp hd
-  obtain ⟨a, ha, hva, hfa⟩ := stable_run (engine M plans) x y B hB xs s (fun _ => rfl)
-  obtain ⟨b, hb, hvb, hfb⟩ := naive_run (engine M plans) x y B xs s (fun _ => rfl)
+  obtain ⟨a, ha, hva, hfa⟩ := stable_run (hBlock := hBlock) (hBlock' := hBlock') (engine M plans) x y B hB xs s (fun _ => rfl)
+  obtain ⟨b, hb, hvb, hfb⟩ := naive_run (hBlock := hBlock) (hBlock' := hBlock') (engine M plans) x y B xs s (fun _ => rfl)
   refine ⟨by simp [stable, IO₁PrivateScratch, stableIO, naiveIO],
     by simp [naive, IO₁PrivateScratch, naiveIO], a, b, ha, hb, ?_,
     (fun r o ho _ => hfa r o ho), (fun r o ho _ => hfb r o ho)⟩
@@ -199,15 +199,15 @@ theorem original_runs_under_exp {α : Type} [Inhabited α] (R : Rules) (M : Alge
   exact (hva i).trans ((congrArg (Cell.mk .bf16)
     (original_values R M D hM s plans hExp xs hd' i)).trans (hvb i).symm)
 
-/-- Combine the fixed strict scalar theory with the admitted exponential
-and arithmetic relaxations in both complete executions, retaining the
+/-- Combine the admitted exponential
+and arithmetic rules in both complete executions, retaining the
 numerical domain, bf16 outputs and memory frames. -/
-theorem equivalent (B : Nat) (hB : 0 < B) (R : FP.Exponential.Rules) :
+theorem equivalent (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : FP.Exponential.Rules) :
     FP.Scheduled.Equivalent₁ R.assumptions (stable "x" "y" B) (naive "x" "y" B) := by
   refine ⟨by simp [stable, IO₁PrivateScratch, stableIO, naiveIO],
     by simp [naive, IO₁PrivateScratch, naiveIO], ?_⟩
   intro α _ M D hM plans s hd
-  exact (original_runs_under_exp R.arithmetic M D (FP.Exponential.arithmetic_models R M D hM)
+  exact (original_runs_under_exp (hBlock := hBlock) (hBlock' := hBlock') R.arithmetic M D (FP.Exponential.arithmetic_models R M D hM)
     s plans "x" "y" B hB (FP.Exponential.exp_sub R M D hM s) hd).2.2
 
 end VeriTile.Bench.Examples.SoftmaxStableFPContract

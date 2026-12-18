@@ -94,11 +94,11 @@ def nestedLoadedSeeds (Seeds : RegionName) : ComputeKernel := triton {
     tl.arange(0, 4), n_rounds=7)
   functional_parens = tl.rand(tl.cast(((tl.load(Seeds + tl.program_id(0)))), tl.uint32),
     tl.arange(0, 4), n_rounds=7)
-  explicit_dtype = tl.rand(tl.load(Seeds + tl.program_id(0), dtype=tl.int64).to(tl.uint32),
+  explicit_dtype = tl.rand(tl.load(Seeds + tl.program_id(0)).to(tl.uint32),
     tl.arange(0, 4), n_rounds=7)
-  explicit_parens = tl.rand(((tl.load(Seeds + tl.program_id(0), dtype=tl.int64))).to(tl.uint32),
+  explicit_parens = tl.rand(((tl.load(Seeds + tl.program_id(0)))).to(tl.uint32),
     tl.arange(0, 4), n_rounds=7)
-  explicit_functional = tl.rand(tl.cast((tl.load(Seeds + tl.program_id(0), dtype=tl.int64)), tl.uint32),
+  explicit_functional = tl.rand(tl.cast((tl.load(Seeds + tl.program_id(0))), tl.uint32),
     tl.arange(0, 4), n_rounds=7)
 }
 
@@ -121,7 +121,7 @@ def nestedLoadedSeeds64 (Seeds : RegionName) : ComputeKernel := triton {
   tl.region Seeds = tl.int64
   direct64 = tl.rand(tl.load(Seeds + tl.program_id(0)).to(tl.uint64), tl.arange(0, 4), 7)
   deep64 = tl.rand((((tl.load(Seeds + tl.program_id(0))))).to(tl.uint64), tl.arange(0, 4), 7)
-  functional64 = tl.rand(tl.cast(((tl.load(Seeds + tl.program_id(0), dtype=tl.int64))), tl.uint64),
+  functional64 = tl.rand(tl.cast(((tl.load(Seeds + tl.program_id(0)))), tl.uint64),
     tl.arange(0, 4), 7)
 }
 
@@ -141,7 +141,7 @@ theorem nested_signed_seed64_storage (Seeds : RegionName) :
 def directlyStoredRandom (Seeds Out : RegionName) : ComputeKernel := triton {
   tl.region Seeds = tl.int64
   tl.store(Out + tl.arange(0, 4),
-    tl.rand(tl.load(Seeds + tl.program_id(0), dtype=tl.int64).to(tl.uint32),
+    tl.rand(tl.load(Seeds + tl.program_id(0)).to(tl.uint32),
       tl.arange(0, 4), n_rounds=7))
 }
 

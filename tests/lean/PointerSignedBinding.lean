@@ -24,8 +24,8 @@ theorem named_pointer_keeps_pointer_type (X : RegionName) (B : Nat) :
 pointer inference and of its eventual use as a memory offset. -/
 theorem offset_keeps_signed_type (X : RegionName) (B : Nat) :
     (kernel X B).toAlgKernel.body[0]? = some
-      (.assign .int [B] "offset" (.add .int .scalarL (.constInt (-1))
-        (.castNatToInt (.arange B)))) := rfl
+      (.assign .int [B] "offset" (.intFit IntType.i32 (.add .int .scalarL (.constInt (-1))
+        (.castNatToInt (.arange B))))) := rfl
 
 /-- Copying the derived pointer must preserve its pointer register channel too. -/
 theorem alias_keeps_pointer_type (X : RegionName) (B : Nat) :

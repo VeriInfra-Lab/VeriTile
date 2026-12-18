@@ -129,6 +129,11 @@ syntax "tl.logical_and(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.logical_or(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.logical_not(" tritonExpr ")" : tritonExpr
 syntax "tl.cdiv(" tritonExpr ", " tritonExpr ")" : tritonExpr
+-- `tl.add`, `tl.sub` and `tl.mul` are what `+`, `-` and `*` call in Triton
+-- 3.7.1; the expansion rewrites them to those operators.
+syntax "tl.add(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.sub(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.mul(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "_div_up(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "min(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.maximum(" tritonExpr ", " tritonExpr ")" : tritonExpr
@@ -145,6 +150,9 @@ syntax "tl.cast(" tritonExpr ", " tritonDType ")" : tritonExpr
 -- Internal call-signature lowering of the destination conversion. Unlike an
 -- explicit source cast, storing a value already in that dtype is an identity.
 syntax "tl.implicit_store_cast(" tritonExpr ", " tritonDType ")" : tritonExpr
+-- Internal: an operand of the modelled `add.u32` inline assembly. It is the
+-- operand itself, and only a 32-bit integer is accepted.
+syntax "tl.asm_word32_operand(" tritonExpr ")" : tritonExpr
 syntax "tl.bitcast(" tritonExpr ", " tritonDType ")" : tritonExpr
 -- Triton 3.7.1 spells a bitcast `tl.cast(x, dtype, bitcast=True)`; the
 -- elaborator rewrites it to the internal `tl.bitcast` form above.
@@ -235,8 +243,20 @@ syntax "padding_option=" str : tritonMemKwarg
 syntax "eviction_policy=\"evict_last\"" : tritonMemKwarg
 syntax "eviction_policy=\"evict_first\"" : tritonMemKwarg
 syntax "eviction_policy=" str : tritonMemKwarg
+-- Cache and volatility hints. Triton 3.7.1 checks their values and they do
+-- not change what a load reads or a store writes.
+syntax "cache_modifier=" str : tritonMemKwarg
+-- The memory order and scope of an atomic. Triton 3.7.1 accepts `sem` in
+-- {relaxed, acquire, release, acq_rel} and `scope` in {gpu, cta, sys}.
+syntax "sem=" str : tritonMemKwarg
+syntax "scope=" str : tritonMemKwarg
+syntax "volatile=True" : tritonMemKwarg
+syntax "volatile=False" : tritonMemKwarg
 
 syntax "axis" "=" num : tritonReduceKwarg
+-- A negative axis counts from the end, as Triton's `_wrap_axis` does.
+syntax "axis" "=" "-" num : tritonReduceKwarg
+syntax "-" num : tritonReduceKwarg
 syntax "axis" "=" "None" : tritonReduceKwarg
 syntax num : tritonReduceKwarg
 syntax "keep_dims" "=" "false" : tritonReduceKwarg
@@ -332,6 +352,8 @@ syntax "tl.broadcast_to(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 
 syntax "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ")" : tritonExpr
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" tritonDType ")" : tritonExpr
+-- `triton.language.full(shape, value, dtype)` also takes the dtype positionally.
+syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " tritonDType ")" : tritonExpr
 syntax (priority := high) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" ident ")" : tritonExpr
 syntax "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" ident "." ident "." ident ")" : tritonExpr
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " ident "=" tritonDType ", " ident "=" tritonExpr ")" : tritonExpr
