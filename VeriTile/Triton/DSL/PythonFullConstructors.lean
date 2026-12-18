@@ -6,8 +6,8 @@ values, dtype, casts and source statements. Unsupported typed constructors
 continue to fail rather than being replaced by a value of another type. -/
 namespace VeriTile.Triton.DSL.PythonFullConstructors
 open Lean Elab Term Meta
-syntax (name := positionalFull) "tl.full(" "[" tritonExpr,* "]" ", "
-  tritonExpr ", " tritonDType ")" : tritonExpr
+-- The positional constructor `tl.full(shape, value, dtype)` is the core rule
+-- `FloatDTypeConstants.fullPositionalType` in `DSL/Syntax.lean`.
 
 private partial def lower (raw : Syntax) : MacroM Syntax := do
   if raw.getKind == choiceKind then return ← lower raw[0]!
@@ -34,9 +34,11 @@ private partial def lower (raw : Syntax) : MacroM Syntax := do
       let receiver:=mkIdent (callee.dropEnd 3).toString.toName
       let result ← `(tritonExpr| tl.cast($receiver:ident, $dt:tritonDType))
       return ← lower result.raw
-  if raw.getKind == ``positionalFull then
-    let `(tritonExpr| tl.full([$dims:tritonExpr,*], $value:tritonExpr, $dt:tritonDType)) := raw
-      | Macro.throwError "expected a complete positional full constructor"
+  if raw.getKind == ``FloatDTypeConstants.fullPositionalType then
+    -- Fields of `tl.full( [ dims ] , value , dtype )`, read by position.
+    let dims : Syntax.TSepArray `tritonExpr "," := ⟨raw[2].getArgs⟩
+    let value : TSyntax `tritonExpr := ⟨raw[5]⟩
+    let dt : TSyntax `tritonDType := ⟨raw[7]⟩
     let result ← `(tritonExpr| tl.full([$dims:tritonExpr,*], $value:tritonExpr, dtype=$dt:tritonDType))
     return ← lower result.raw
   return raw.setArgs (← raw.getArgs.mapM lower)

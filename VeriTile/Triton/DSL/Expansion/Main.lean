@@ -102,52 +102,54 @@ def extractDTypeKwarg (kwargs : TSyntaxArray `tritonMemKwarg) :
     | _ => pure ()
   return none
 
+/-- The keywords of `tl.max` / `tl.min` with `return_indices=True`. `ctx` is
+the function name used in messages. -/
 def parseMaxReturnIndicesKwargs (dims : List (TSyntax `term))
-    (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM Nat := do
+    (kwargs : TSyntaxArray `tritonReduceKwarg) (ctx : String := "tl.max") : MacroM Nat := do
   let mut seenAxis : Bool := Bool.false
   let mut seenReturn : Bool := Bool.false
   let mut axisIdx : Nat := 0
-  for kw in (← wrapNegativeAxes "tl.max" dims.length kwargs) do
+  for kw in (← wrapNegativeAxes ctx dims.length kwargs) do
     match kw with
     | `(tritonReduceKwarg| $n:num) =>
         if seenAxis then
-          Macro.throwError "tl.max return_indices: duplicate axis"
+          Macro.throwError (ctx ++ " return_indices: duplicate axis")
         seenAxis := Bool.true
         if n.getNat ≥ dims.length then
-          Macro.throwError "tl.max return_indices: axis out of bounds"
+          Macro.throwError (ctx ++ " return_indices: axis out of bounds")
         axisIdx := n.getNat
     | `(tritonReduceKwarg| axis = $n:num) =>
         if seenAxis then
-          Macro.throwError "tl.max return_indices: duplicate axis"
+          Macro.throwError (ctx ++ " return_indices: duplicate axis")
         seenAxis := Bool.true
         if n.getNat ≥ dims.length then
-          Macro.throwError "tl.max return_indices: axis out of bounds"
+          Macro.throwError (ctx ++ " return_indices: axis out of bounds")
         axisIdx := n.getNat
     | `(tritonReduceKwarg| return_indices=True)
     | `(tritonReduceKwarg| return_indices=true) =>
-        if seenReturn then Macro.throwError "tl.max return_indices: duplicate return_indices"
+        if seenReturn then Macro.throwError (ctx ++ " return_indices: duplicate return_indices")
         seenReturn := Bool.true
     | `(tritonReduceKwarg| return_indices=False)
     | `(tritonReduceKwarg| return_indices=false) =>
-        Macro.throwError "tl.max tuple binding requires `return_indices=True`"
+        Macro.throwError (ctx ++ " tuple binding requires `return_indices=True`")
     | `(tritonReduceKwarg| keep_dims = false) =>
-        Macro.throwError "tl.max return_indices: `keep_dims` is not supported"
+        Macro.throwError (ctx ++ " return_indices: `keep_dims` is not supported")
     | `(tritonReduceKwarg| keep_dims = true) =>
-        Macro.throwError "tl.max return_indices: `keep_dims` is not supported"
+        Macro.throwError (ctx ++ " return_indices: `keep_dims` is not supported")
     | `(tritonReduceKwarg| $name:ident = $value:tritonExpr) =>
         let nm := name.getId.toString
         if nm == "return_indices_tie_break_left" then
           match value with
           | `(tritonExpr| True) | `(tritonExpr| true) => pure ()
-          | _ => Macro.throwError "tl.max return_indices: only literal True leftmost tie breaking is supported"
+          | _ => Macro.throwError (ctx ++ " return_indices: only literal True leftmost tie breaking is supported")
         else
           Macro.throwError
-            ("tl.max return_indices: unsupported kwarg `" ++ nm ++ "`")
+            ((ctx ++ " return_indices: unsupported kwarg `") ++ nm ++ "`")
     | _ => Macro.throwUnsupported
   unless seenReturn do
-    Macro.throwError "tl.max tuple binding requires `return_indices=True`"
+    Macro.throwError (ctx ++ " tuple binding requires `return_indices=True`")
   unless seenAxis do
-    Macro.throwError "tl.max return_indices requires an explicit axis"
+    Macro.throwError (ctx ++ " return_indices requires an explicit axis")
   pure axisIdx
 
 private def typedRegionAntiquote? (r : TSyntax `term) :
@@ -2127,6 +2129,55 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | none => expandReduce expandExpr env "tl.min" (← `(Op.reduceMin)) e kwargs
   | `(tritonExpr| tl.max($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       expandReduceMax expandExpr env e kwargs
+  | `(tritonExpr| tl.softmax($x:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
+      -- Triton 3.7.1 `softmax(x, dim=None, keep_dims=False, ieee_rounding=False)`
+      -- (`language/standard.py`) is the composite below with `dim` defaulting
+      -- to 0, and compiles to the same PTX as it. Its last step,
+      -- `math.fdiv(num, den, ieee_rounding)`, emits `div.full.f32` for either
+      -- flag value, which is the DSL's `/`, so `ieee_rounding` changes nothing.
+      let mut dim? : Option Nat := none
+      let mut keepDims? : Option Bool := none
+      let mut ieeeSeen := Bool.false
+      let mut positional := 0
+      for kw in kwargs do
+        match kw with
+        | `(tritonReduceKwarg| $n:num) =>
+            unless positional == 0 && dim?.isNone do
+              Macro.throwError "tl.softmax: only `dim` may be given positionally"
+            positional := positional + 1
+            dim? := some n.getNat
+        | `(tritonReduceKwarg| keep_dims = true) | `(tritonReduceKwarg| keep_dims = false) =>
+            if keepDims?.isSome then Macro.throwError "tl.softmax: duplicate `keep_dims=` kwarg"
+            keepDims? := some (match kw with | `(tritonReduceKwarg| keep_dims = true) => Bool.true | _ => Bool.false)
+        | `(tritonReduceKwarg| $name:ident = $v:tritonExpr) =>
+            match name.getId.eraseMacroScopes.toString with
+            | "dim" =>
+                if dim?.isSome then Macro.throwError "tl.softmax: duplicate `dim=` argument"
+                match v with
+                | `(tritonExpr| None) => dim? := some 0
+                | `(tritonExpr| $n:num) => dim? := some n.getNat
+                | _ => Macro.throwError "tl.softmax: `dim=` must be an integer constant or None"
+            | "ieee_rounding" =>
+                if ieeeSeen then Macro.throwError "tl.softmax: duplicate `ieee_rounding=` kwarg"
+                ieeeSeen := Bool.true
+                match v with
+                | `(tritonExpr| True) | `(tritonExpr| False) | `(tritonExpr| true) | `(tritonExpr| false) => pure ()
+                | _ => Macro.throwError "tl.softmax: `ieee_rounding=` must be True or False"
+            | other =>
+                Macro.throwError ("tl.softmax: unknown kwarg `" ++ other ++
+                  "`. Triton 3.7.1 softmax takes `dim`, `keep_dims` and `ieee_rounding`.")
+        | `(tritonReduceKwarg| axis = $_:num) | `(tritonReduceKwarg| axis = None) =>
+            Macro.throwError ("tl.softmax: unknown kwarg `axis`. " ++
+              "Triton 3.7.1 softmax takes `dim`, `keep_dims` and `ieee_rounding`.")
+        | _ => Macro.throwError "tl.softmax: unsupported argument; Triton 3.7.1 softmax takes `dim`, `keep_dims` and `ieee_rounding`"
+      let dimLit : TSyntax `num := Syntax.mkNumLit (toString (dim?.getD 0))
+      let keep := keepDims?.getD Bool.false
+      let mx ← if keep then `(tritonExpr| tl.max($x:tritonExpr, axis = $dimLit, keep_dims = true))
+        else `(tritonExpr| tl.max($x:tritonExpr, axis = $dimLit))
+      let num ← `(tritonExpr| tl.exp(($x:tritonExpr) - ($mx:tritonExpr)))
+      let den ← if keep then `(tritonExpr| tl.sum($num:tritonExpr, axis = $dimLit, keep_dims = true))
+        else `(tritonExpr| tl.sum($num:tritonExpr, axis = $dimLit))
+      expandExpr env (← `(tritonExpr| ($num:tritonExpr) / ($den:tritonExpr)))
   | `(tritonExpr| tl.toReal($e:tritonExpr)) => do
       let e' ← expandExpr env e
       match e'.dtype with
@@ -2530,6 +2581,16 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- A count of the width or more is poison in LLVM `ashr` and `lshr`.
       let python := pythonIntegerSyntax env stx
       let signedWidth := (signedWidthIn env (fun _ => none) stx).getD 32
+      let left ← expandExpr env a
+      -- A computed signed value such as `i - 100` has the mathematical
+      -- `.int` type. Triton shifts it arithmetically (`arith.shrsi`), which
+      -- is the floor division by `2^count` and needs no width, as `<<` above.
+      if left.dtype == .int && (unsignedWidth? env b).isNone then
+        let right ← expandNatExpectedExpr env b
+        let right ← shiftCountInRange "signed right shift" signedWidth none right
+          (machine := Bool.true)
+        let (bc, shape) ← broadcastTerm left.shape right.shape "signed right shift"
+        return ⟨← `(Op.intShiftRight $bc $left.term $right.term), .int, shape, none, none⟩
       expandNatBitwise expandExpr env "`>>`" (← `(Op.shiftRight)) a b
         (unsignedWidth := unsignedWidth? env stx)
         (machineCountWidth := if python then none else some signedWidth)
@@ -3649,6 +3710,54 @@ private partial def checkExplicitLoadDTypes (regions : Inference.RegionDTypes)
   | _ => pure ()
 
 
+/-- `v, i = tl.min(e, axis, return_indices=True)`. Triton 3.7.1
+(`standard.min`) promotes bf16 to fp32 and then reduces the value and its
+index together, keeping the leftmost index on ties. In the exact model that
+pair is the ordinary minimum and the smallest-index argmin along the same
+axis, so this lowers to `tl.min(e, axis=N)` and `tl.argmin(e, axis=N)`.
+Triton keeps an fp16 or 8-bit floating operand narrow in this branch, which
+the index-carrying minimum does not model yet, so those are rejected. -/
+partial def expandMinReturnIndices (env : Env) (valueName indexName : TSyntax `ident)
+    (e : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonReduceKwarg) :
+    MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
+  let original ← expandExpr env e
+  let e ← if original.dtype == .bf16 then `(tritonExpr| ($e:tritonExpr).to(tl.float32))
+    else pure e
+  match original.dtype with
+  | .real | .bf16 => pure ()
+  | .fp16 | .f8e4 | .f8e5 =>
+      Macro.throwError ("tl.min return_indices: Triton 3.7.1 keeps this operand in its own " ++
+        "narrow type, which is not modeled; convert it with .to(tl.float32)")
+  | _ => Macro.throwError "tl.min return_indices: unsupported or unspecialized storage dtype"
+  let dims := match original.shape with | .dims ds => ds
+  let axisIdx ← parseMaxReturnIndicesKwargs dims kwargs "tl.min"
+  let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
+  let value ← expandExpr env (← `(tritonExpr| tl.min($e:tritonExpr, axis = $axisLit:num)))
+  let index ← expandExpr env (← `(tritonExpr| tl.argmin($e:tritonExpr, axis = $axisLit:num)))
+  let valueLit ← identAsStr valueName
+  let indexLit ← identAsStr indexName
+  let vdt ← value.dtype.term
+  let vsh ← value.shape.term
+  let idt ← index.dtype.term
+  let ish ← index.shape.term
+  let valueExpr ← match value.computeTerm with
+    | some x => pure x
+    | none => `(ComputeExpr.alg $value.term)
+  let indexExpr ← match index.computeTerm with
+    | some x => pure x
+    | none => `(ComputeExpr.alg $index.term)
+  let entries (n : TSyntax `ident) (o : EOut) : Env :=
+    [(n.getId.eraseMacroScopes.toString, o.dtype, o.shape, o.computeDType?),
+     (n.getId.getString!, o.dtype, o.shape, o.computeDType?),
+     (n.getId.toString, o.dtype, o.shape, o.computeDType?)]
+  let env' := entries indexName index ++ entries valueName value ++ env
+  pure (← `(Stmt.ifThen (Op.constBool Bool.true)
+            [Stmt.assign $vdt $vsh $valueLit $value.term, Stmt.assign $idt $ish $indexLit $index.term]),
+    ← `(ComputeStmt.ifThen (Op.constBool Bool.true)
+            [ComputeStmt.assign $vdt $vsh $valueLit $valueExpr,
+             ComputeStmt.assign $idt $ish $indexLit $indexExpr]),
+    env', value.computeTerm.isSome || index.computeTerm.isSome)
+
 partial def expandStmt (env : Env) (pinned intPinned : List String)
     (regionDTypes : Inference.RegionDTypes) (ptrElems : Inference.PtrElems)
     (fpSource : FPSourceContext) (fpPtrElems : FPPtrProvenance)
@@ -4454,6 +4563,10 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (← `(Stmt.ifThen (Op.constBool Bool.true) [$valueStmt, $indexStmt]),
         ← `(ComputeStmt.ifThen (Op.constBool Bool.true) [$valueCompute, $indexCompute]),
         env', valueExpr?.isSome)
+  | `(tritonStmt| $valueName:ident, $indexName:ident = tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
+      expandMinReturnIndices env valueName indexName e kwargs
+  | `(tritonStmt| $valueName:ident, $indexName:ident := tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
+      expandMinReturnIndices env valueName indexName e kwargs
   | `(tritonStmt| $lhs0:ident, $lhs1:ident = tl.broadcast($a:tritonExpr, $b:tritonExpr)) => do
       let a' ← expandExpr env a
       let b' ← expandExpr env b
@@ -5248,6 +5361,17 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
         ← `(ComputeStmt.ifThen (Op.constBool Bool.false) []), env,
         Bool.false)
+  | `(tritonStmt| tl.device_assert($cond:tritonExpr $[, $_msg:str]? $[, mask = $mask?]?)) => do
+      -- With the default `debug=False`, Triton 3.7.1 emits no `tt.assert`
+      -- and no trap for `tl.device_assert` (offline sm_90 compile); only
+      -- `debug=True` keeps the check. The model assumes the default, so the
+      -- statement has no effect. Its operands are still expanded, so a
+      -- malformed condition or mask is rejected.
+      discard <| expandExpr env cond
+      if let some mask := mask? then discard <| expandExpr env mask
+      pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
+        ← `(ComputeStmt.alg (Stmt.ifThen (Op.constBool Bool.false) [])), env,
+        Bool.false)
   | `(tritonStmt| tl.static_assert($cond:tritonExpr $[, $_msg:str]?)) => do
       -- Triton 3.7.1 rejects an assertion that is false, one that is a bare
       -- integer, and one that reads the launch. Those written with literals
@@ -5921,8 +6045,126 @@ partial def rewriteIdentAliases (aliases : List (String × String)) (stx : Synta
         Syntax.node info kind (args.map (rewriteIdentAliases aliases))
     | other => other
 
+/-! ### Tensor methods
+
+Triton 3.7.1 defines each tensor member with `_tensor_member_fn`, so
+`x.f(args)` is `tl.f(x, args)`. The `triton { }` elaborator renders a method
+call as that function call and reparses it before expansion; a nested method
+call is rendered inside its receiver or arguments. -/
+
+/-- Tensor members whose function form the DSL expands. `logical_and` and
+`logical_or` are members only (`tl.logical_and` does not exist in Triton
+3.7.1); they render as the DSL's internal function spelling. -/
+def tensorMethodNames : List String :=
+  ["abs", "advance", "argmax", "argmin", "associative_scan", "broadcast_to", "cast",
+   "cdiv", "ceil", "cos", "cumprod", "cumsum", "erf", "exp", "exp2", "expand_dims",
+   "flip", "floor", "gather", "histogram", "log", "log2", "logical_and", "logical_or",
+   "max", "min", "permute", "ravel", "reduce", "reduce_or", "reshape", "rsqrt",
+   "sigmoid", "sin", "softmax", "sort", "split", "sqrt", "sqrt_rn", "sum", "trans",
+   "view", "xor_sum"]
+
+/-- Members that are statements, not expressions. -/
+def tensorStatementMethodNames : List String :=
+  ["store", "atomic_add", "atomic_and", "atomic_cas", "atomic_max", "atomic_min",
+   "atomic_or", "atomic_xchg", "atomic_xor"]
+
+/-- Module prefixes whose dotted calls are functions, not tensor methods. -/
+def tensorMethodModulePrefixes : List String :=
+  ["tl", "triton", "libdevice", "triton_helpers", "math"]
+
+/-- A dotted call `x.f` whose last component is a tensor member, split into the
+receiver text and the member name. -/
+def dottedTensorMethod? (id : Syntax) : Option (String × String) :=
+  if !id.isIdent then none else
+  let parts := id.getId.eraseMacroScopes.components.map toString
+  match parts.reverse with
+  | name :: recvRev@(_ :: _) =>
+      let recv := recvRev.reverse
+      if tensorMethodModulePrefixes.contains recv.head! then none
+      -- `x.to(...)` keeps its dedicated forms, including helper calls that a
+      -- prepass resolves (`x.to(out.type.element_ty)`).
+      else if tensorMethodNames.contains name || tensorStatementMethodNames.contains name then
+        some (".".intercalate recv, name)
+      else none
+  | _ => none
+
+private def isTensorMethodNode (stx : Syntax) : Bool :=
+  match stx with
+  | .node _ kind args =>
+      kind == ``tritonTensorMethodCall ||
+      ((kind == ``tritonDottedTensorMethodCall || kind == ``tritonSourceHelperCall ||
+          kind == ``tritonSourceIsFP64Dotted) &&
+        (dottedTensorMethod? args[0]!).isSome)
+  | _ => Bool.false
+
+private def tensorMethodCallText (ref : Syntax) (name recv inner close : String) :
+    TermElabM String := do
+  if tensorStatementMethodNames.contains name then
+    throwErrorAt ref m!"tensor method .{name}(...): this member is a statement in Triton 3.7.1; write tl.{name}(x, ...) as a statement"
+  if name == "to" then
+    throwErrorAt ref m!"tensor method .to(...): this form of the conversion is not supported; see the .to forms in TritonSubset.md"
+  unless tensorMethodNames.contains name do
+    throwErrorAt ref m!"tensor method .{name}(...): Triton 3.7.1 tensors have no member {name}"
+  let inner := inner.trimAscii.toString
+  let sep := if inner.isEmpty then "" else ", "
+  return s!"tl.{name}({recv.trimAsciiEnd}{sep}{inner}{close}"
+
+/-- Source text of a subtree, with every tensor method rendered as the
+corresponding `tl.f(x, ...)` call. -/
+partial def renderTensorMethods (stx : Syntax) : TermElabM String := do
+  let concat (args : Array Syntax) : TermElabM String :=
+    args.foldlM (fun acc a => do return acc ++ (← renderTensorMethods a)) ""
+  match stx with
+  | .node _ kind args =>
+      if kind == choiceKind then
+        renderTensorMethods args[0]!
+      else if kind == ``tritonTensorMethodCall then
+        let recv ← renderTensorMethods args[0]!
+        let name := args[2]!.getId.eraseMacroScopes.toString
+        tensorMethodCallText stx name recv (← renderTensorMethods args[4]!)
+          (← renderTensorMethods args[5]!)
+      else if isTensorMethodNode stx then
+        let some (recv, name) := dottedTensorMethod? args[0]! | concat args
+        -- `ident ( args )`: the arguments sit between the parentheses.
+        let inner ← concat (args.extract 2 (args.size - 1))
+        tensorMethodCallText stx name recv inner (← renderTensorMethods args.back!)
+      else concat args
+  | other => return other.reprint.getD ""
+
+private partial def setTensorMethodInfo (ref : Syntax) : Syntax → Syntax
+  | .node _ kind args => .node (SourceInfo.fromRef ref) kind (args.map (setTensorMethodInfo ref))
+  | .atom _ val => .atom (SourceInfo.fromRef ref) val
+  | .ident _ raw val pre => .ident (SourceInfo.fromRef ref) raw val pre
+  | .missing => .missing
+
+/-- Triton 3.7.1 has no `tl.logical_and`, `tl.logical_or` or `tl.logical_not`. -/
+partial def rejectLogicalFunctions (stx : Syntax) : TermElabM Unit := do
+  if let .node _ _ args := stx then
+    if let some (Syntax.atom _ head) := args[0]? then
+      if head == "tl.logical_and(" || head == "tl.logical_or(" then
+        let op := (head.drop 3).dropRight 1
+        throwErrorAt stx m!"tl.{op}: Triton 3.7.1 has no function tl.{op}; write a.{op}(b), or {if op == "logical_and" then "a & b" else "a | b"} on Bool tensors"
+      if head == "tl.logical_not(" then
+        throwErrorAt stx m!"tl.logical_not: Triton 3.7.1 has no function tl.logical_not; write `not a`"
+    args.forM rejectLogicalFunctions
+
+/-- Rewrite every tensor method call in a statement to its function form. -/
+partial def desugarTensorMethods (stx : Syntax) : TermElabM Syntax := do
+  if isTensorMethodNode stx then
+    let text ← renderTensorMethods stx
+    match Parser.runParserCategory (← getEnv) `tritonExpr text with
+    | .ok parsed => return setTensorMethodInfo stx parsed
+    | .error err =>
+        throwErrorAt stx m!"tensor method: the function form `{text.trimAscii}` is not supported by the DSL ({err})"
+  match stx with
+  | .node info kind args => return .node info kind (← args.mapM desugarTensorMethods)
+  | other => return other
+
 elab_rules : term
   | `(triton { $stmts:tritonStmt* }) => do
+      for st in stmts do rejectLogicalFunctions st.raw
+      let stmts : Array (TSyntax `tritonStmt) ←
+        stmts.mapM fun st => do return ⟨← desugarTensorMethods st.raw⟩
       -- Pre-pass: scan the body for identifiers that appear in `.nat`-pinning
       -- positions (offsets of static-ptr-add chains). The `expandStmt` cases
       -- for `name = tl.load(p)` / `name := tl.load(p)` consult this list
