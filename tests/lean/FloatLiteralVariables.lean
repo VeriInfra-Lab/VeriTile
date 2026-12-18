@@ -62,4 +62,32 @@ example (I : RegionName) : (chosen I).surfaceBody[1]? = some (.assign .real [] "
 example (I : RegionName) : (chosen I).surfaceBody[2]? = some (.assign .real [] "q"
     (.compute (.alg .fp32 (.mul .real .nil (.ref .real [] "r") (.const 2.5))))) := rfl
 
+/-- Beside a bf16 tensor the variable is an fp32 tensor: `r = 0.1; h * r` is
+an fp32 product of the widened `h`, while `h * 0.1` is a bf16 one (Triton
+3.7.1: `extf bf16 to f32; mulf f32` and `mulf bf16`). Through a loop or an
+`if` the variable keeps that fp32 type. -/
+def besideBF16 (H : RegionName) : ComputeKernel := triton {
+  tl.region H = tl.bfloat16
+  h = tl.load(H)
+  r = 0.1
+  named = h * r
+  inline = h * 0.1
+  for j in range(2) {
+    r = r * 2.0
+  }
+  if tl.program_id(0) > 0 {
+    r = r + 1.0
+  }
+  after = h * r
+}
+
+example (H : RegionName) : (besideBF16 H).surfaceBody[2]? = some (.assign .real [] "named"
+    (.compute (.alg .fp32 (.mul .real .nil (.castFloat .bf16 .real (.ref .bf16 [] "h")) (.ref .real [] "r"))))) := rfl
+
+example (H : RegionName) : ∃ x, (besideBF16 H).surfaceBody[3]? = some (.assign .bf16 [] "inline"
+    (.alg (.mul .bf16 .nil (.ref .bf16 [] "h") x))) := ⟨_, rfl⟩
+
+example (H : RegionName) : (besideBF16 H).surfaceBody[6]? = some (.assign .real [] "after"
+    (.compute (.alg .fp32 (.mul .real .nil (.castFloat .bf16 .real (.ref .bf16 [] "h")) (.ref .real [] "r"))))) := rfl
+
 end VeriTile.Tests.FloatLiteralVariables

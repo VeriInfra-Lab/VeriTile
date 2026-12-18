@@ -61,7 +61,7 @@ def subsequentBool (input : RegionName) : ComputeKernel := triton {
   tl.region input = tl.float32
   in0 = tl.load(input + tl.arange(0, 4))
   out0 = tl.extra.cuda.libdevice.finitef(in0)
-  opposite = tl.logical_not(out0)
+  opposite = not out0
 }
 
 theorem bool_register_retained (input : RegionName) :

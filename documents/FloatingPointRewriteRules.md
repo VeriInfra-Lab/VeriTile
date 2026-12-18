@@ -183,6 +183,9 @@ DIV-RCP、SQRT-RSQRT 等具有定义域前提的规则，需要明确从探针�
 - 结构和内存性质：`LAYOUT-INVERSE`、`STORE-LOAD-FORWARD`。
 
 前两组由 Lean 根据已准入关系和结构性推导证明；后一组需要索引、别名与内存条件的证明。整 kernel 数值实验即使通过，也不能将这些结论直接加入 `R`。
+整段 GEMM 的 `DOT-ACC-FUSE` 不是原子。另有一条固定局部模板的实验候选规则 `DOT-ADD-TO-DOTACC`（32×32 FP32 输入与累加器、K=32、TF32 输入精度），比较 `acc += tl.dot(a, b)` 与 `acc = tl.dot(a, b, acc)`；其记录结果为 **REJECT**，`DotAdmission.all` 为空，见 [dot 实验](../experiments/floating_point/dot/README.md)。两种 FP 写法在 VeriTile 中是不同的原语组合，不被视为无条件等价，见 [TritonSubset 的矩阵运算说明](TritonSubset.md#matrix-operations)。
+
+前两组由 Lean 根据局部严格定理、已准入关系和结构性推导证明；后一组需要索引、别名与内存条件的证明。整 kernel 数值实验即使通过，也不能将这些结论直接加入 `R`。
 
 示例的[实际规则用量与适用边界](FPRemainingAdmissionGaps.md)分别记录实验依赖和未准入替换。
 证明须保留非零分母、具体 intrinsic、精度和 guarded fallback 等条件。
