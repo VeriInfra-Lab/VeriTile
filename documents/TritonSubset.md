@@ -294,6 +294,22 @@ The dot input-precision observations come from compiling with Triton 3.7.1 for
 `sm_90`. The fp32 TF32 attribute is in the recorded report. The MMA kinds, the
 bf16 case and the IEEE `fma.rn.f32` sequence come from an offline compilation
 check and are not part of the recorded probe. No kernel was executed.
+## DSL-only spellings
+
+Triton 3.7.1 does not compile the following spellings (offline sm_90
+checks). They are DSL extensions, used mainly to write exact `.real`
+kernels and tests; a kernel that uses one is not a Triton source.
+
+| DSL spelling | Triton 3.7.1 | Nearest Triton spelling |
+|---|---|---|
+| `tl.toReal(x)` | no such function | `x.to(tl.float32)`, which rounds; `tl.toReal` is exact |
+| `tl.zeros([dims])`, `tl.full([dims], v)` without a dtype | `missing a required argument: 'dtype'` ([`full`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L1685), [`zeros`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L120)) | `tl.zeros([dims], dtype=tl.float32)`; the dtype-less DSL form is the exact `.real` channel, with no rounding |
+| `-inf` | not a Python name | `-float("inf")` |
+| `dtype=` on `tl.load` / `tl.store` | `unexpected keyword argument 'dtype'`; the pointer's element type decides the access | declare the region's element type; the DSL uses `dtype=` to type a region that has none |
+
+The region and port declarations (`tl.region`, `tl.ports`), Lean
+antiquotations `$(...)`, and the `tl.for` / `tl.if` statement forms are DSL
+structure with no Triton counterpart.
 
 
 ## Unsigned integers
@@ -604,7 +620,9 @@ Supported channels:
   dimension `d` has `d & (d - 1) != 0` or the element count exceeds
   `2^20`; the same element limit applies to `tl.arange`. `$(...)`
   dimensions are not checked at expansion time.
-- `tl.zeros([dims...])`, sugar for `tl.full([dims...], 0)`.
+- `tl.zeros([dims...], dtype=...)`, sugar for `tl.full([dims...], 0, dtype=...)`.
+- Without a dtype, `tl.full([dims...], value)` and `tl.zeros([dims...])` are
+  DSL shorthand, not Triton: see [DSL-only spellings](#dsl-only-spellings).
 - `e[:, None]` and `e[None, :]` for rank-1 inputs only.
   These lower to `Op.expandDim`.
 - `tl.expand_dims(e, axis=N)` and `tl.expand_dims(e, N)` insert a unit axis
@@ -660,6 +678,10 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   mathematical `Nat` semantics. Triton 3.7.1 computes `(x + (y - 1)) // y`
   and checks `x + (y - 1)`, so the int32 record is on `x + y - 1`, which is
   that sum for a nonzero divisor.
+  mathematical `Nat` semantics. On signed integers it is Triton's own body
+  `(x + (y - 1)) // y` ([`cdiv`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L34)),
+  whose `//` truncates toward zero: for a negative `x` this is not the
+  ceiling (`tl.cdiv(-6, 4)` is 0).
 - `tl.add(x, y)`, `tl.sub(x, y)` and `tl.mul(x, y)` are what `+`, `-` and
   `*` call in Triton 3.7.1, so they are rewritten to those operators before
   expansion. A call on two Python numbers is rejected: Triton makes them
@@ -745,8 +767,11 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
 - `tl.exp2` (Real semantics: `tl.exp(x * log(2))`)
 - `tl.abs`
 
-These operate on the `.real` channel. `tl.abs(x)` is desugared to
-`tl.where(x < 0, 0 - x, x)` in the current real-valued semantics.
+These operate on the `.real` channel. On a floating input `tl.abs(x)` keeps
+the input dtype (an fp16 or bf16 tile stays narrow, as in Triton 3.7.1); on an
+integer input it is desugared to `tl.where(x < 0, 0 - x, x)` over exact
+integers, so `abs` of the minimum `int32` is not wrapped (see the integer
+width note above).
 The `tl.math.*` namespace and `tl.extra.cuda.libdevice.*` aliases lower to
 the same mathematical operator at the algorithm layer; they are not proofs
 of CUDA libdevice's bit-level approximation, which belongs to the
@@ -1486,7 +1511,7 @@ current semantic contract.
 | Loops | Supported | Bounded `tl.for`; `tl.static_range` alias backed by the same loop AST |
 | Conditionals | Limited | Scalar `if cond { ... }` and `tl.if cond { ... }` (and `... else { ... }`); no `break` or `continue` |
 | Multi-assign | Supported | `x, y = e1, e2` parallel binding; `value, index = tl.max(..., return_indices=True)` tuple-op binding |
-| Arithmetic | Supported | `+`, `-`, `*`, `/` (and `tl.add`, `tl.sub`, `tl.mul`) on same-channel numeric operands; `//`, `%` on integer channels; `tl.cdiv` on `.nat`; `ptr + nat` for pointer offsets |
+| Arithmetic | Supported | `+`, `-`, `*`, `/` (and `tl.add`, `tl.sub`, `tl.mul`) on same-channel numeric operands; `//`, `%` on integer channels; `tl.cdiv` on integer channels; `ptr + nat` for pointer offsets |
 | Comparisons | Supported | `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or `.nat` |
 | Boolean ops | Supported | `tl.logical_and`, `tl.logical_or`, `tl.logical_not`, plus `&`, `|`, `~` mask spellings |
 | Nat bitwise ops | Limited | `&`, `|`, `^`, `<<`, `>>` on `.nat`; no `.nat ~` and no signed fixed-width bitwise semantics yet |
