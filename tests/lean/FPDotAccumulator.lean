@@ -183,6 +183,37 @@ example (R : FP.ScalarArithmetic.Rules) : True := by
       solve_fp
   trivial
 
+/-! Triton 3.7.1 also takes the accumulator by keyword, alone or with other
+options, and checks the precision name. -/
+
+def halfKeywordSource : ComputeKernel := triton {
+  a = tl.full([16, 16], 2, dtype=tl.float16)
+  b = tl.full([16, 16], 3, dtype=tl.float16)
+  acc = tl.full([16, 16], 7, dtype=tl.float32)
+  acc = tl.dot(a, b, acc=acc)
+}
+
+theorem keyword_accumulator_is_the_positional_one :
+    halfKeywordSource.surfaceBody = halfSource.surfaceBody := rfl
+
+def bfloatKeywordSource : ComputeKernel := triton {
+  a = tl.full([16, 16], 2, dtype=tl.bfloat16)
+  b = tl.full([16, 16], 3, dtype=tl.bfloat16)
+  acc = tl.full([16, 16], 7, dtype=tl.float32)
+  acc = tl.dot(a, b, input_precision="ieee", acc=acc)
+}
+
+theorem keyword_accumulator_keeps_options :
+    bfloatKeywordSource.surfaceBody = bfloatSource.surfaceBody := rfl
+
+/-- error: tl.dot: input_precision `zz` is not one of tf32, tf32x3, ieee, bf16x3, bf16x6; Triton rejects this -/
+#guard_msgs in
+example : ComputeKernel := triton {
+  a = tl.full([16, 16], 2, dtype=tl.float32)
+  b = tl.full([16, 16], 3, dtype=tl.float32)
+  c = tl.dot(a, b, input_precision="zz")
+}
+
 #guard_msgs (drop info) in
 #auditModuleAxioms
 end FPDotAccumulatorTests

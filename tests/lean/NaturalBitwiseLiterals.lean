@@ -10,10 +10,15 @@ def source (i : Nat) : ComputeKernel := triton {
   result = mask & 3
 }
 
+/-- The int32 shift count. A count of 32 or more is poison, an undefined
+result outside `[0, 32)`; the shift is an int32 result that wraps in every
+Triton configuration, and on the natural carrier it must not be negative. -/
+abbrev count : Op .nat [] := .natFit IntType.i32 (.mul .nat .nil (.constNat 2) (.ref .nat [] "index"))
+
 def expected (i : Nat) : ComputeKernel := .mk [] [] [
   .assign .nat [] "index" (.alg (.constNat i)),
-  .assign .nat [] "mask" (.alg (.shiftLeft .nil (.constNat 3)
-    (.mul .nat .nil (.constNat 2) (.ref .nat [] "index")))),
+  .assign .nat [] "mask" (.alg (.natFit ⟨IntType.i32, FitKind.wraps⟩ (.shiftLeft .nil (.constNat 3)
+    (.natFit ⟨⟨Bool.false, 5⟩, FitKind.undefined⟩ count)))),
   .assign .nat [] "result" (.alg (.bitAnd .nil (.ref .nat [] "mask") (.constNat 3)))]
 
 theorem complete_program (i : Nat) : source i=expected i := rfl

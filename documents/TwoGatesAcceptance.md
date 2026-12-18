@@ -14,8 +14,7 @@ Lean 负责检查这些假设怎样接到实际源码和组合推导，公开结
 实数数学正确性、索引、内存安全、归约和调度仍须分别证明。
 
 基本关系是标量表达式对；完整 softmax、Welford、LayerNorm 等不是一条新的准入原子。
-当前目录的严格证明与实验规则分类见
-[CurrentAdmission.lean](../VeriTile/Triton/Float/CurrentAdmission.lean)。
+每一条规则都需要判决，加法与乘法交换也不例外；软件 IEEE 模型中的证明不代替判决。
 实验记录不自动回写 Lean 准入，也不把未测精度或域外配置算作通过。
 
 ## 冻结的执行契约

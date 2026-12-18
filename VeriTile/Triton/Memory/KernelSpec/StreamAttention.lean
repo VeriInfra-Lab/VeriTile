@@ -121,13 +121,13 @@ relations (∀ disjoint allocation, ∀ pids — three of them, ∀ launch state
 with all three masked input streams loaded exact-ℝ step by step), the
 execution is `execR R`, and each output readback is the
 `KernelIO₂.ImplementsR` contract per lane at its **own** grid: `out1`
-holds `io.out1DType.ofReal (R.round io.out1DType ((f …).1 j))` and `out2`
-holds `io.out2DType.ofReal (R.round io.out2DType ((f …).2 j))` — each
+holds `io.out1DType.ofReal (R.round.round io.out1DType ((f …).1 j))` and `out2`
+holds `io.out2DType.ofReal (R.round.round io.out2DType ((f …).2 j))` — each
 terminal cell the *ideal* real value of the whole `T`-step fold,
 quantized **once**. Frame: every flat cell outside the two write-active
 output windows is untouched. At `R := .triv` and `.real` grids both
 stores are exact and this is the exact streaming contract. -/
-def ImplementsR (io : StreamMasked3DKernelIO₃ₓ₂) (R : RoundingModel)
+def ImplementsR (io : StreamMasked3DKernelIO₃ₓ₂) (R : MachineModel)
     (f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.C1 → ℝ) × (Fin io.C2 → ℝ)) : Prop :=
@@ -166,13 +166,13 @@ def ImplementsR (io : StreamMasked3DKernelIO₃ₓ₂) (R : RoundingModel)
           s'.readMemAs io.out1DType A.flat
               (A.addr io.out1 (io.write1 pid₀ pid₁ pid₂ j))
             = io.out1DType.ofReal
-                (R.round io.out1DType
+                (R.round.round io.out1DType
                   ((f pid₀ pid₁ pid₂ xs ys zs).1 j)))
       ∧ (∀ j : Fin io.C2, io.writeMask2 pid₀ pid₁ pid₂ j →
           s'.readMemAs io.out2DType A.flat
               (A.addr io.out2 (io.write2 pid₀ pid₁ pid₂ j))
             = io.out2DType.ofReal
-                (R.round io.out2DType
+                (R.round.round io.out2DType
                   ((f pid₀ pid₁ pid₂ xs ys zs).2 j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
@@ -197,7 +197,7 @@ in for masked loads without an `other=` default). `hrun` is where the
 consumer runs its `forRange` invariant argument — the skin does not
 prove the loop. -/
 theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃ₓ₂)
-    {R : RoundingModel}
+    {R : MachineModel}
     {f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.C1 → ℝ) × (Fin io.C2 → ℝ)}
@@ -259,14 +259,14 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃ₓ₂)
             s1.readMemAs io.out1DType io.out1
                 (io.write1 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = io.out1DType.ofReal
-                  (R.round io.out1DType
+                  (R.round.round io.out1DType
                     ((f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) xs ys zs).1 j)))
         ∧ (∀ j : Fin io.C2,
             io.writeMask2 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
             s1.readMemAs io.out2DType io.out2
                 (io.write2 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = io.out2DType.ofReal
-                  (R.round io.out2DType
+                  (R.round.round io.out2DType
                     ((f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) xs ys zs).2 j)))
         ∧ (∀ r oo,
             ((∀ j : Fin io.C1,
@@ -287,7 +287,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃ₓ₂)
   obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ xs ys zs hpre hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs hpre hx hy hz hbr1 hbr2 hbr3 hbw1 hbw2
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩
@@ -444,7 +444,7 @@ surface. Identical in shape to `StreamMasked3DKernelIO₃ₓ₂.ImplementsR`
 with three more pinned input streams: each terminal cell holds the
 *ideal* real value of the whole `T`-step fold at its own output's grid,
 quantized **once**; frame outside the two write-active windows. -/
-def ImplementsR (io : StreamMasked3DKernelIO₆ₓ₂) (R : RoundingModel)
+def ImplementsR (io : StreamMasked3DKernelIO₆ₓ₂) (R : MachineModel)
     (f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) →
       (Fin io.T → Fin io.B3 → ℝ) →
@@ -506,13 +506,13 @@ def ImplementsR (io : StreamMasked3DKernelIO₆ₓ₂) (R : RoundingModel)
           s'.readMemAs io.out1DType A.flat
               (A.addr io.out1 (io.write1 pid₀ pid₁ pid₂ j))
             = io.out1DType.ofReal
-                (R.round io.out1DType
+                (R.round.round io.out1DType
                   ((f pid₀ pid₁ pid₂ x1s x2s x3s x4s x5s x6s).1 j)))
       ∧ (∀ j : Fin io.C2, io.writeMask2 pid₀ pid₁ pid₂ j →
           s'.readMemAs io.out2DType A.flat
               (A.addr io.out2 (io.write2 pid₀ pid₁ pid₂ j))
             = io.out2DType.ofReal
-                (R.round io.out2DType
+                (R.round.round io.out2DType
                   ((f pid₀ pid₁ pid₂ x1s x2s x3s x4s x5s x6s).2 j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
@@ -530,7 +530,7 @@ widening of `StreamMasked3DKernelIO₃ₓ₂.ImplementsR.intro`. `hrun` is
 where the consumer runs its loop-invariant argument — the skin does not
 prove the loop. -/
 theorem ImplementsR.intro (io : StreamMasked3DKernelIO₆ₓ₂)
-    {R : RoundingModel}
+    {R : MachineModel}
     {f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) → (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) → (Fin io.T → Fin io.B4 → ℝ) → (Fin io.T → Fin io.B5 → ℝ) → (Fin io.T → Fin io.B6 → ℝ) →
       (Fin io.C1 → ℝ) × (Fin io.C2 → ℝ)}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -636,7 +636,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₆ₓ₂)
             s1.readMemAs io.out1DType io.out1
                 (io.write1 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = io.out1DType.ofReal
-                  (R.round io.out1DType
+                  (R.round.round io.out1DType
                     ((f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2)
                       x1s x2s x3s x4s x5s x6s).1 j)))
         ∧ (∀ j : Fin io.C2,
@@ -644,7 +644,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₆ₓ₂)
             s1.readMemAs io.out2DType io.out2
                 (io.write2 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = io.out2DType.ofReal
-                  (R.round io.out2DType
+                  (R.round.round io.out2DType
                     ((f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2)
                       x1s x2s x3s x4s x5s x6s).2 j)))
         ∧ (∀ r oo,
@@ -668,7 +668,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₆ₓ₂)
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ x1s x2s x3s x4s x5s x6s hpre hx1 hx2 hx3 hx4 hx5 hx6
       hbr1 hbr2 hbr3 hbr4 hbr5 hbr6 hbw1 hbw2
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩
@@ -784,11 +784,11 @@ single-surface design note). Same full Hoare triple as
 the terminal cell holds the *ideal* real value `f pid₀ pid₁ pid₂ xs ys
 zs j` of the whole `T`-step fold, quantized **once** at the declared
 grid `outDType` — read back through `readMemAs io.outDType` as
-`io.outDType.ofReal (R.round io.outDType (f …))`. Frame: every flat cell
+`io.outDType.ofReal (R.round.round io.outDType (f …))`. Frame: every flat cell
 outside the write-active output window is untouched. At `R := .triv` and
 `outDType := .real` the store is exact and this is the exact streaming
 contract. -/
-def ImplementsR (io : StreamMasked3DKernelIO₃) (R : RoundingModel)
+def ImplementsR (io : StreamMasked3DKernelIO₃) (R : MachineModel)
     (f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       Fin io.C → ℝ) : Prop :=
@@ -825,7 +825,7 @@ def ImplementsR (io : StreamMasked3DKernelIO₃) (R : RoundingModel)
           s'.readMemAs io.outDType A.flat
               (A.addr io.out (io.write pid₀ pid₁ pid₂ j))
             = io.outDType.ofReal
-                (R.round io.outDType (f pid₀ pid₁ pid₂ xs ys zs j)))
+                (R.round.round io.outDType (f pid₀ pid₁ pid₂ xs ys zs j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             (∀ j : Fin io.C, io.writeMask pid₀ pid₁ pid₂ j →
@@ -846,7 +846,7 @@ in for masked loads without an `other=` default). `hrun` is where the
 consumer runs its `forRange` invariant argument — the skin does not
 prove the loop. -/
 theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃)
-    {R : RoundingModel}
+    {R : MachineModel}
     {f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       Fin io.C → ℝ}
@@ -905,7 +905,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃)
             s1.readMemAs io.outDType io.out
                 (io.write (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = io.outDType.ofReal
-                  (R.round io.outDType
+                  (R.round.round io.outDType
                     (f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) xs ys zs j)))
         ∧ (∀ r o,
             (r ≠ io.out ∨
@@ -922,7 +922,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys zs hpre hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs hpre hx hy hz hbr1 hbr2 hbr3 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -1038,11 +1038,11 @@ single-surface design note). Same full Hoare triple as
 threaded through: the terminal cell holds the *ideal* real value
 `f pid₀ pid₁ pid₂ xs ys zs ws j` of the whole `T`-step fold, quantized
 **once** at the declared grid `outDType` — read back through
-`readMemAs io.outDType` as `io.outDType.ofReal (R.round io.outDType
+`readMemAs io.outDType` as `io.outDType.ofReal (R.round.round io.outDType
 (f …))`. Frame: every flat cell outside the write-active output window
 is untouched. At `R := .triv` and `outDType := .real` the store is exact
 and this is the exact streaming contract. -/
-def ImplementsR (io : StreamMasked3DKernelIO₄) (R : RoundingModel)
+def ImplementsR (io : StreamMasked3DKernelIO₄) (R : MachineModel)
     (f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.T → Fin io.B4 → ℝ) → Fin io.C → ℝ) : Prop :=
@@ -1083,7 +1083,7 @@ def ImplementsR (io : StreamMasked3DKernelIO₄) (R : RoundingModel)
           s'.readMemAs io.outDType A.flat
               (A.addr io.out (io.write pid₀ pid₁ pid₂ j))
             = io.outDType.ofReal
-                (R.round io.outDType (f pid₀ pid₁ pid₂ xs ys zs ws j)))
+                (R.round.round io.outDType (f pid₀ pid₁ pid₂ xs ys zs ws j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             (∀ j : Fin io.C, io.writeMask pid₀ pid₁ pid₂ j →
@@ -1104,7 +1104,7 @@ in for masked loads without an `other=` default). `hrun` is where the
 consumer runs its `forRange` invariant argument — the skin does not
 prove the loop. -/
 theorem ImplementsR.intro (io : StreamMasked3DKernelIO₄)
-    {R : RoundingModel}
+    {R : MachineModel}
     {f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.T → Fin io.B4 → ℝ) → Fin io.C → ℝ}
@@ -1175,7 +1175,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₄)
             s1.readMemAs io.outDType io.out
                 (io.write (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = io.outDType.ofReal
-                  (R.round io.outDType
+                  (R.round.round io.outDType
                     (f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2)
                       xs ys zs ws j)))
         ∧ (∀ r o,
@@ -1193,7 +1193,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₄)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys zs ws hu hx hy hz hw
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs ws hx hy hz hw hbr1 hbr2 hbr3 hbr4 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -1315,11 +1315,11 @@ single-surface design note). Same full Hoare triple as
 threaded through: the terminal cell holds the *ideal* real value
 `f pid₀ pid₁ pid₂ xs ys zs ws vs j` of the whole `T`-step fold,
 quantized **once** at the declared grid `outDType` — read back through
-`readMemAs io.outDType` as `io.outDType.ofReal (R.round io.outDType
+`readMemAs io.outDType` as `io.outDType.ofReal (R.round.round io.outDType
 (f …))`. Frame: every flat cell outside the write-active output window
 is untouched. At `R := .triv` and `outDType := .real` the store is exact
 and this is the exact streaming contract. -/
-def ImplementsR (io : StreamMasked3DKernelIO₅) (R : RoundingModel)
+def ImplementsR (io : StreamMasked3DKernelIO₅) (R : MachineModel)
     (f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.T → Fin io.B4 → ℝ) → (Fin io.T → Fin io.B5 → ℝ) →
@@ -1365,7 +1365,7 @@ def ImplementsR (io : StreamMasked3DKernelIO₅) (R : RoundingModel)
           s'.readMemAs io.outDType A.flat
               (A.addr io.out (io.write pid₀ pid₁ pid₂ j))
             = io.outDType.ofReal
-                (R.round io.outDType
+                (R.round.round io.outDType
                   (f pid₀ pid₁ pid₂ xs ys zs ws vs j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
@@ -1387,7 +1387,7 @@ in for masked loads without an `other=` default). `hrun` is where the
 consumer runs its `forRange` invariant argument — the skin does not
 prove the loop. -/
 theorem ImplementsR.intro (io : StreamMasked3DKernelIO₅)
-    {R : RoundingModel}
+    {R : MachineModel}
     {f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.T → Fin io.B4 → ℝ) → (Fin io.T → Fin io.B5 → ℝ) →
@@ -1473,7 +1473,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₅)
             s1.readMemAs io.outDType io.out
                 (io.write (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = io.outDType.ofReal
-                  (R.round io.outDType
+                  (R.round.round io.outDType
                     (f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2)
                       xs ys zs ws vs j)))
         ∧ (∀ r o,
@@ -1493,7 +1493,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₅)
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs ws vs hx hy hz hw hv
       hbr1 hbr2 hbr3 hbr4 hbr5 hbw
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem : io.out ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -1620,7 +1620,7 @@ namespace StreamMasked3DKernelIO₃ₓ₃
 widening; each terminal cell holds its component of `f`'s triple,
 quantized **once** at its own grid; frame outside the three write-active
 windows). -/
-def ImplementsR (io : StreamMasked3DKernelIO₃ₓ₃) (R : RoundingModel)
+def ImplementsR (io : StreamMasked3DKernelIO₃ₓ₃) (R : MachineModel)
     (f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.C1 → ℝ) × (Fin io.C2 → ℝ) × (Fin io.C3 → ℝ)) : Prop :=
@@ -1661,19 +1661,19 @@ def ImplementsR (io : StreamMasked3DKernelIO₃ₓ₃) (R : RoundingModel)
           s'.readMemAs io.out1DType A.flat
               (A.addr io.out1 (io.write1 pid₀ pid₁ pid₂ j))
             = io.out1DType.ofReal
-                (R.round io.out1DType
+                (R.round.round io.out1DType
                   ((f pid₀ pid₁ pid₂ xs ys zs).1 j)))
       ∧ (∀ j : Fin io.C2, io.writeMask2 pid₀ pid₁ pid₂ j →
           s'.readMemAs io.out2DType A.flat
               (A.addr io.out2 (io.write2 pid₀ pid₁ pid₂ j))
             = io.out2DType.ofReal
-                (R.round io.out2DType
+                (R.round.round io.out2DType
                   ((f pid₀ pid₁ pid₂ xs ys zs).2.1 j)))
       ∧ (∀ j : Fin io.C3, io.writeMask3 pid₀ pid₁ pid₂ j →
           s'.readMemAs io.out3DType A.flat
               (A.addr io.out3 (io.write3 pid₀ pid₁ pid₂ j))
             = io.out3DType.ofReal
-                (R.round io.out3DType
+                (R.round.round io.out3DType
                   ((f pid₀ pid₁ pid₂ xs ys zs).2.2 j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
@@ -1695,7 +1695,7 @@ widening of `StreamMasked3DKernelIO₃ₓ₂.ImplementsR.intro` (obligations:
 with per-output region guards). `hrun` is the consumer's `forRange`
 invariant obligation — the skin does not prove the loop. -/
 theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃ₓ₃)
-    {R : RoundingModel}
+    {R : MachineModel}
     {f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.C1 → ℝ) × (Fin io.C2 → ℝ) × (Fin io.C3 → ℝ)}
@@ -1760,21 +1760,21 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃ₓ₃)
             s1.readMemAs io.out1DType io.out1
                 (io.write1 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = io.out1DType.ofReal
-                  (R.round io.out1DType
+                  (R.round.round io.out1DType
                     ((f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) xs ys zs).1 j)))
         ∧ (∀ j : Fin io.C2,
             io.writeMask2 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
             s1.readMemAs io.out2DType io.out2
                 (io.write2 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = io.out2DType.ofReal
-                  (R.round io.out2DType
+                  (R.round.round io.out2DType
                     ((f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) xs ys zs).2.1 j)))
         ∧ (∀ j : Fin io.C3,
             io.writeMask3 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
             s1.readMemAs io.out3DType io.out3
                 (io.write3 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = io.out3DType.ofReal
-                  (R.round io.out3DType
+                  (R.round.round io.out3DType
                     ((f (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) xs ys zs).2.2 j)))
         ∧ (∀ r oo,
             ((∀ j : Fin io.C1,
@@ -1800,7 +1800,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃ₓ₃)
     hrun s₀ xs ys zs hpre hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ xs ys zs hpre hx hy hz hbr1 hbr2 hbr3 hbw1 hbw2 hbw3
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   have hmem3 : io.out3 ∈ A.regions := by rw [hregs]; simp

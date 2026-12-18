@@ -424,6 +424,40 @@ set_option maxHeartbeats 6400000
 
 set_option linter.unusedSimpArgs false
 
+/-- Triton's launch-time shape condition for the matrix kernels: every tile
+dimension is a power of two and every two-dimensional tile has at most 2^20
+elements (Triton rejects other block shapes at compile time). -/
+def MatrixShapes (S T D : Nat) : Prop :=
+  S.isPowerOfTwo ∧ T.isPowerOfTwo ∧ D.isPowerOfTwo ∧
+    S * S ≤ 1048576 ∧ S * T ≤ 1048576 ∧ S * D ≤ 1048576 ∧ T * D ≤ 1048576
+
+theorem MatrixShapes.facts {S T D : Nat} (h : MatrixShapes S T D) :
+    S.isPowerOfTwo ∧ T.isPowerOfTwo ∧ D.isPowerOfTwo ∧
+    S * S ≤ 1048576 ∧ S * T ≤ 1048576 ∧ S * D ≤ 1048576 ∧ T * D ≤ 1048576 ∧
+    T * S ≤ 1048576 ∧ D * S ≤ 1048576 ∧ D * T ≤ 1048576 ∧
+    S ≤ 1048576 ∧ T ≤ 1048576 ∧ D ≤ 1048576 := by
+  obtain ⟨hS, hT, hD, h1, h2, h3, h4⟩ := h
+  have pS := Nat.pos_of_isPowerOfTwo hS
+  refine ⟨hS, hT, hD, h1, h2, h3, h4, by rwa [Nat.mul_comm], by rwa [Nat.mul_comm],
+    by rwa [Nat.mul_comm], ?_, ?_, ?_⟩
+  · exact le_trans (Nat.le_mul_of_pos_right S pS) h1
+  · exact le_trans (Nat.le_mul_of_pos_left T pS) h2
+  · exact le_trans (Nat.le_mul_of_pos_left D pS) h3
+
+theorem matrixOriginal_shapesValid {S T D iters : Nat} {tau : ℝ} (h : MatrixShapes S T D) :
+    (matrixOriginal S T D iters tau).toAlgKernel.ShapesValid := by
+  obtain ⟨hS, hT, hD, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h.facts
+  simp [matrixOriginal, matrixKernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
+    ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
+    ComputeOp.toAlgorithm?, Except.bind, bind, TileShape.eraseAxis, *]
+
+theorem matrixOptimized_shapesValid {S T D iters : Nat} {tau : ℝ} (h : MatrixShapes S T D) :
+    (matrixOptimizedKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau).toAlgKernel.ShapesValid := by
+  obtain ⟨hS, hT, hD, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h.facts
+  simp [matrixOptimizedKernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
+    ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
+    ComputeOp.toAlgorithm?, Except.bind, bind, TileShape.eraseAxis, *]
+
 theorem prefix_run (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
     ∃ a, stepStmts ((matrixOriginal S T D iters tau).body.take 12) s = some a ∧
       a.regs .real [S, S] "z" = some (scale (readMatrix s "h_res" 0 S S) tau) ∧
@@ -443,7 +477,8 @@ theorem prefix_run (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
 
 open scoped VeriTile.Triton.KernelIO₃ₓ₂
 
-theorem matrix_original_run (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
+theorem matrix_original_run (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShapes S T D)
+    (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOriginal S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "res_mix" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         (((fun {S D : Nat} (res : Tile .real [S, D]) (logits : Tile .real [S, S])
@@ -501,6 +536,7 @@ Tile.dot [] (weights (scale logits tau) iters) res)
         [.forLoop "iter" iters (LogSinkhorn.body S S)] ++
         ((matrixOriginal S T D iters tau).body.drop 13).take 7 ++
         .forLoop "iter" iters (LogSinkhorn.body S T) :: (matrixOriginal S T D iters tau).body.drop 21 := rfl
+  rw [exec_of_shapesValid (matrixOriginal_shapesValid hShape)]
   change ∃ v, stepStmts _ s = some v ∧ _
   rw [hbody, List.append_assoc, List.append_assoc, stepStmts.append_some ha]
   change ∃ v, stepStmts (.forLoop "iter" iters (LogSinkhorn.body S S) :: _) a = some v ∧ _
@@ -526,7 +562,8 @@ Tile.dot [] (weights (scale logits tau) iters) res)
     rw [scatter_frame _ _ _ _ _ r o (by simpa using hB), scatter_frame _ _ _ _ _ r o (by simpa using hR)]
     exact congrFun (congrFun (hum.trans hqm) r) o
 
-theorem matrix_optimized_run (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
+theorem matrix_optimized_run (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShapes S T D)
+    (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOptimizedKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "res_mix" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         (((fun {S D : Nat} (res : Tile .real [S, D]) (logits : Tile .real [S, S])
@@ -542,11 +579,12 @@ Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) res) (readMat
         (r ≠ "res_mix" ∨ ∀ i : TileIndex [S, D], o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) →
         (r ≠ "branch_in" ∨ ∀ i : TileIndex [T, D], o ≠ s.pid * (T * D) + i.1.val * D + i.2.1.val) →
         t.mem r o = s.mem r o)) := by
-  obtain ⟨t, ht, post⟩ := matrix_original_run S T D iters tau s
+  obtain ⟨t, ht, post⟩ := matrix_original_run S T D iters tau hShape s
   refine ⟨t, ?_, post⟩
-  have hmid : exec (matrixMiddleKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau) s = some t :=
+  rw [exec_of_shapesValid (matrixOptimized_shapesValid hShape)]
+  have hmid : stepStmts (matrixMiddleKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau).toAlgKernel.body s = some t :=
     MatrixRewrite.div_mul_rcp ((matrixOriginal S T D iters tau).body.take 9)
-      ((matrixOriginal S T D iters tau).body.drop 10) "z" _ tau s t ht
+      ((matrixOriginal S T D iters tau).body.drop 10) "z" _ tau s t (stepStmts_of_exec ht)
   exact MatrixRewrite.div_mul_rcp
     ((matrixMiddleKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau).body.take 17)
     ((matrixMiddleKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau).body.drop 18)
@@ -555,6 +593,7 @@ Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) res) (readMat
 /-- Transport both matrix outputs and their shared memory frame to the flat
 input/output windows used by the public correctness specification. -/
 theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
+    (hShape : MatrixShapes S T D)
     (s : BlockState) (xs : Fin (S * D) → ℝ) (ys : Fin (S * S) → ℝ)
     (zs : Fin (S * T) → ℝ)
     (hx : ∀ i, s.readMem "res" (s.pid * (S * D) + i.val) = xs i)
@@ -575,7 +614,7 @@ theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
         t.mem r o = s.mem r o) := by
   cases optimized
   ·
-    obtain ⟨t, ht, hv1, hv2, hf⟩ := matrix_original_run S T D iters tau s
+    obtain ⟨t, ht, hv1, hv2, hf⟩ := matrix_original_run S T D iters tau hShape s
     have hxs := readMatrix_eq_tile s "res" (s.pid * (S * D)) S D xs hx
     have hys := readMatrix_eq_tile s "h_res" 0 S S ys hy
     have hzs := readMatrix_eq_tile s "h_pre" 0 S T zs hz
@@ -593,7 +632,7 @@ theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
         · exact Or.inl h
         · exact Or.inr (fun i => by simpa [finProdFinEquiv, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm, Nat.mul_comm] using (h (finProdFinEquiv (i.1, i.2.1))))
   ·
-    obtain ⟨t, ht, hv1, hv2, hf⟩ := matrix_optimized_run S T D iters tau s
+    obtain ⟨t, ht, hv1, hv2, hf⟩ := matrix_optimized_run S T D iters tau hShape s
     have hxs := readMatrix_eq_tile s "res" (s.pid * (S * D)) S D xs hx
     have hys := readMatrix_eq_tile s "h_res" 0 S S ys hy
     have hzs := readMatrix_eq_tile s "h_pre" 0 S T zs hz

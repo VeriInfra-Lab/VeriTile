@@ -61,7 +61,7 @@ theorem optimized_traceSafe (xReg yReg : RegionName) (B : Nat)
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx,
     fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hy⟩
 
-theorem original_run (xReg yReg : RegionName) (B : Nat)
+theorem original_run (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (s : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem xReg (s.pid * B + i.val) = xs i) :
     ∃ t, exec (log_expKernel xReg yReg B).toAlgKernel s = some t ∧
@@ -76,7 +76,7 @@ theorem original_run (xReg yReg : RegionName) (B : Nat)
   simp [log_expKernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     ComputeOp.toAlgorithm?, ComputeDType.eraseDType, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul]
+    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hx, FloatDType.cast]
@@ -88,7 +88,7 @@ theorem original_run (xReg yReg : RegionName) (B : Nat)
           (fun k _ => Ne.symm (ho k.1)) _).trans rfl
       · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
 
-theorem optimized_run (xReg yReg : RegionName) (B : Nat)
+theorem optimized_run (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (s : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem xReg (s.pid * B + i.val) = xs i) :
     ∃ t, exec (log_exp_guardedKernel xReg yReg B).toAlgKernel s = some t ∧
@@ -103,7 +103,7 @@ theorem optimized_run (xReg yReg : RegionName) (B : Nat)
   simp [log_exp_guardedKernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     ComputeOp.toAlgorithm?, ComputeDType.eraseDType, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul]
+    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hx, WithBot.realExp, WithBot.realLog, FloatDType.cast]

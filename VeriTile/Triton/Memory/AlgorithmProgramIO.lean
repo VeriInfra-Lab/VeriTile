@@ -27,7 +27,7 @@ namespace AlgorithmStage
 /-- Ordinary stages use the already established source-derived disjoint frames
 and merge relation. Single stages use the fixed identity-rounding executor. -/
 def Runs : AlgorithmStage → BlockState → BlockState → Prop
-  | .single source launch,s,t => execR .triv source.kernel.toAlgKernel (launch.initial s)=some t
+  | .single source launch,s,t => execR RoundingModel.triv source.kernel.toAlgKernel (launch.initial s)=some t
   | .ordinary source grid,s,t => Nonempty (Kernel.GridLaunchedOrdinary source.kernel.toAlgKernel grid s t)
 
 /-- Source access safety of the existing nonrounding Algorithm executor.

@@ -28,15 +28,15 @@ statements (`pid`, `offs`, `x32`-load, `x`-copy, running `max`, `exp`, `sum`, `y
 raw store), with the `.to(tl.float64)`/`.to(tl.float32)` casts erased. Every
 obligation below rewrites the erased kernel's projection along this equation
 first, then runs the plain computational walk on the literal body. -/
-private theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
+theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
     (stable_softmax_fp64Kernel xReg yReg N).eraseDType.toAlgKernel
       = Kernel.mk [xReg] [yReg]
           [Stmt.assign TileDType.nat [] "pid" (Op.programId 0),
            Stmt.assign TileDType.nat [N] "offs"
-             (Op.add NumericDType.nat Broadcast.scalarL
-               (Op.mul NumericDType.nat Broadcast.nil
-                 (Op.ref TileDType.nat [] "pid") (Op.constNat N))
-               (Op.arange N)),
+             (Op.natFit (IntType.i32 : IntCheck) (Op.add NumericDType.nat Broadcast.scalarL
+               (Op.natFit (IntType.i32 : IntCheck) (Op.mul NumericDType.nat Broadcast.nil
+                 (Op.ref TileDType.nat [] "pid") (Op.constNat N)))
+               (Op.arange N))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
                (MemAccess.region xReg (Op.ref TileDType.nat [N] "offs"))
@@ -72,15 +72,15 @@ private theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
 statement list: the plain reciprocal-form stable softmax — ten statements
 (the same prefix, then `inv_s = 1/s`, `y = e·inv_s`, raw store), casts
 erased. -/
-private theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
+theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
     (reciprocal_softmax_fp64Kernel xReg yReg N).eraseDType.toAlgKernel
       = Kernel.mk [xReg] [yReg]
           [Stmt.assign TileDType.nat [] "pid" (Op.programId 0),
            Stmt.assign TileDType.nat [N] "offs"
-             (Op.add NumericDType.nat Broadcast.scalarL
-               (Op.mul NumericDType.nat Broadcast.nil
-                 (Op.ref TileDType.nat [] "pid") (Op.constNat N))
-               (Op.arange N)),
+             (Op.natFit (IntType.i32 : IntCheck) (Op.add NumericDType.nat Broadcast.scalarL
+               (Op.natFit (IntType.i32 : IntCheck) (Op.mul NumericDType.nat Broadcast.nil
+                 (Op.ref TileDType.nat [] "pid") (Op.constNat N)))
+               (Op.arange N))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
                (MemAccess.region xReg (Op.ref TileDType.nat [N] "offs"))
@@ -139,13 +139,15 @@ theorem div_traceSafe (xReg yReg : RegionName) (B : Nat) (hB : 0 < B)
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx,
     fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hy⟩
 
-theorem div_region_run (B : Nat) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
+theorem div_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * B + i.val) = xs i) :
     ∃ s1, exec (stable_softmax_fp64Kernel "x" "y" B).eraseDType.toAlgKernel s = some s1 ∧
       (∀ i : Fin B, s1.readMem "y" (s.pid * B + i.val) = naiveSpec xs i) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin B, o ≠ s.pid * B + i.val) →
         s1.mem r o = s.mem r o) := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  replace hBlock : (n + 1).isPowerOfTwo := hBlock
+  replace hBlock' : n < 1048576 := hBlock'
   have hinj : Function.Injective (fun i : TileIndex [n+1] => s.pids 0 * (n+1) + i.1.val) := by
     rintro ⟨a, _⟩ ⟨b, _⟩ hab
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
@@ -155,7 +157,7 @@ theorem div_region_run (B : Nat) (hB : 0 < B) (s : BlockState) (xs : Fin B → �
   simp [exec, stepStmts, stepStmt, evalOp.eq_def,
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
     NumericDType.div, Tile.reduceSumDrop, Tile.reduceMaxDrop,
-    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
+    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp only [hx]
@@ -193,13 +195,15 @@ theorem recip_traceSafe (xReg yReg : RegionName) (B : Nat) (hB : 0 < B)
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx,
     fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hy⟩
 
-theorem recip_region_run (B : Nat) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
+theorem recip_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * B + i.val) = xs i) :
     ∃ s1, exec (reciprocal_softmax_fp64Kernel "x" "y" B).eraseDType.toAlgKernel s = some s1 ∧
       (∀ i : Fin B, s1.readMem "y" (s.pid * B + i.val) = naiveSpec xs i) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin B, o ≠ s.pid * B + i.val) →
         s1.mem r o = s.mem r o) := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  replace hBlock : (n + 1).isPowerOfTwo := hBlock
+  replace hBlock' : n < 1048576 := hBlock'
   have hinj : Function.Injective (fun i : TileIndex [n+1] => s.pids 0 * (n+1) + i.1.val) := by
     rintro ⟨a, _⟩ ⟨b, _⟩ hab
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
@@ -209,7 +213,7 @@ theorem recip_region_run (B : Nat) (hB : 0 < B) (s : BlockState) (xs : Fin B →
   simp [exec, stepStmts, stepStmt, evalOp.eq_def,
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
     NumericDType.div, Tile.reduceSumDrop, Tile.reduceMaxDrop,
-    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
+    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp only [hx, ← div_eq_mul_inv]

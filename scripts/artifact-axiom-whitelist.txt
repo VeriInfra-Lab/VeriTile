@@ -5,4 +5,5 @@
 #
 # Keep this list intentionally small. Adding an entry is a design decision:
 # the axiom becomes part of the trusted base of the artifact.
-VeriTile/Math/GeluTaylor20Cert.lean:geluError_mid_taylor20_approx
+#
+# The list is currently empty: the project declares no axioms of its own.
