@@ -191,7 +191,10 @@ set_option linter.unusedSimpArgs false
 
 theorem full_source_executes : ∃ t,
     FP.Structural.exec (model.withDefaultPrecision .fp32) (source "out") initial = some t := by
-  simp [source, FP.Structural.exec, run, step, FP.Structural.evalExpr,
+  -- The int32 offsets `i * 16 + j` of the 16 × 16 tile fit.
+  have h1 : ∀ k : Fin 16, (k : Nat) * 16 < 2147483648 := fun k => by omega
+  have h2 : ∀ a b : Fin 16, (a : Nat) * 16 + b < 2147483648 := fun a b => by omega
+  simp [h1, h2, source, FP.Structural.exec, run, step, FP.Structural.evalExpr,
     evalComputeOp, evalOp_unfold, Option.bind, model, initial, Algebra.withDefaultPrecision,
     resolvePrecision, ComputeDType.eraseDType, numeric, bop, FP.Structural.store, State.setReg]
 

@@ -40,7 +40,9 @@ corrections to historical proof claims.
 
 ## Evidence boundaries
 
-The GeLU Taylor-20 remainder is still a disclosed, whitelisted axiom. Samples
+The GeLU Taylor-20 remainder is no longer an axiom. It is the explicit
+hypothesis `GeluTaylor20Remainder` of the theorems that use it, and the axiom
+whitelist is empty. Samples
 and evaluations at polynomial extrema are now explicitly described as
 checkpoint evidence; they are not an interval certificate or a proof of the
 residual bound. The trust and research notes agree.

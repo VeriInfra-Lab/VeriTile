@@ -525,9 +525,15 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
                 liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.fp32 $value:term : ℝ)))
             | .integer | .i32 | .i64 => do
                 if ← isDefEq dtype (mkConst ``Nat) then
-                  liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural $value:term : Nat)))
+                  match kind with
+                  | .i32 => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $value:term : Nat)))
+                  | .i64 => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $value:term : Nat)))
+                  | _ => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural $value:term : Nat)))
                 else if ← isDefEq dtype (mkConst ``Int) then
-                  liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer $value:term : Int)))
+                  match kind with
+                  | .i32 => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer32 $value:term : Int)))
+                  | .i64 => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $value:term : Int)))
+                  | _ => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer $value:term : Int)))
                 else throwErrorAt value "per-call integer value must have a Nat or Int carrier"
             | .fp64 => throwErrorAt value "per-call FP64 specialization is unsupported; use runtime scalar binding"
           values := values ++ [(name, expression)]
@@ -655,7 +661,10 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       return result.replace fun e =>
         if e.isAppOfArity ``CallValue.fp32 1 ||
             e.isAppOfArity ``CallValue.natural 1 ||
-            e.isAppOfArity ``CallValue.integer 1 then some e.appArg! else none
+            e.isAppOfArity ``CallValue.integer 1 ||
+            e.isAppOfArity ``CallValue.natural32 1 || e.isAppOfArity ``CallValue.integer32 1 ||
+            e.isAppOfArity ``CallValue.natural64 1 ||
+            e.isAppOfArity ``CallValue.integer64 1 then some e.appArg! else none
 
 @[term_elab withSignature] def elaborateSignature : TermElab := fun stx expected =>
   elaborateCall ⟨stx[1]⟩ stx.getArgs.back! none expected

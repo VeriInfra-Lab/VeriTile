@@ -38,7 +38,6 @@ def Numerical (R : Spec.Assumptions FP.GuardedFragment)
 
 instance : Spec.ProgramSyntax (GuardedProgram io allowed domain) where
   Statement := FP.GuardedFragment
-  theory := FP.Guarded.fp32Theory
   Signature := List TileDType
   signature := GuardedProgram.outputPrecision
   body := fun p => p.jobs.map fun job => ⟨[], job.kernel.surfaceBody, .real, none⟩

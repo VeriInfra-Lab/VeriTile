@@ -83,7 +83,8 @@ theorem fa1_forward_softcap_blockrec_raw_of_step
             stepStmts (fa1ScoreLoopBodySoftcap kReg vReg M D Bk scale softcap)
               (st.setReg "n" .nat [] (Tile.scalar i)) = some st' ∧
             P_fa1_score_blockrec qReg kReg vReg s.pid Q K V allVisible
-              (softcapDotScore softcap Q K scale) (i + 1) st') :
+              (softcapDotScore softcap Q K scale) (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelSoftcap qReg kReg vReg outReg M D Bk numKVBlocks scale softcap)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -97,6 +98,7 @@ theorem fa1_forward_softcap_blockrec_raw_of_step
             lScoreBlockPartial allVisible (softcapDotScore softcap Q K scale)
               numKVBlocks idx.1) := by
   intro idx
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [fa1ForwardKernelSoftcap_body_eq]
   exact fa1_score_blockrec_forward_raw_of_step qReg kReg vReg outReg Q K V
@@ -126,7 +128,8 @@ theorem fa1_forward_alibi_blockrec_raw_of_step
             stepStmts (fa1ScoreLoopBodyAlibi kReg vReg M D Bk scale slope)
               (st.setReg "n" .nat [] (Tile.scalar i)) = some st' ∧
             P_fa1_score_blockrec qReg kReg vReg s.pid Q K V allVisible
-              (alibiScore qStart slope Q K scale) (i + 1) st') :
+              (alibiScore qStart slope Q K scale) (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelAlibi qReg kReg vReg outReg M D Bk numKVBlocks scale slope)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -140,6 +143,7 @@ theorem fa1_forward_alibi_blockrec_raw_of_step
             lScoreBlockPartial allVisible (alibiScore qStart slope Q K scale)
               numKVBlocks idx.1) := by
   intro idx
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [fa1ForwardKernelAlibi_body_eq]
   exact fa1_score_blockrec_forward_raw_of_step qReg kReg vReg outReg Q K V
@@ -169,7 +173,8 @@ theorem fa1_forward_slidingWindow_blockrec_raw_of_step
             stepStmts (fa1ScoreLoopBodySlidingWindow kReg vReg M D Bk window scale)
               (st.setReg "n" .nat [] (Tile.scalar i)) = some st' ∧
             P_fa1_score_blockrec qReg kReg vReg s.pid Q K V
-              (slidingVisible window qStart) (dotScore Q K scale) (i + 1) st') :
+              (slidingVisible window qStart) (dotScore Q K scale) (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelSlidingWindow qReg kReg vReg outReg M D Bk numKVBlocks window scale)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -183,6 +188,7 @@ theorem fa1_forward_slidingWindow_blockrec_raw_of_step
             lScoreBlockPartial (slidingVisible window qStart) (dotScore Q K scale)
               numKVBlocks idx.1) := by
   intro idx
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [fa1ForwardKernelSlidingWindow_body_eq]
   exact fa1_score_blockrec_forward_raw_of_step qReg kReg vReg outReg Q K V
@@ -218,7 +224,8 @@ theorem fa1_forward_alibiSlidingSoftcap_blockrec_raw_of_step
             P_fa1_score_blockrec qReg kReg vReg s.pid Q K V
               (slidingVisible window qStart)
               (fun r c => softcapScore softcap (alibiScore qStart slope Q K scale r c))
-              (i + 1) st') :
+              (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelAlibiSlidingSoftcap qReg kReg vReg outReg M D Bk numKVBlocks window scale slope softcap)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -234,6 +241,7 @@ theorem fa1_forward_alibiSlidingSoftcap_blockrec_raw_of_step
               (fun r c => softcapScore softcap (alibiScore qStart slope Q K scale r c))
               numKVBlocks idx.1) := by
   intro idx
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [fa1ForwardKernelAlibiSlidingSoftcap_body_eq]
   exact fa1_score_blockrec_forward_raw_of_step qReg kReg vReg outReg Q K V
@@ -254,7 +262,8 @@ theorem fa1_forward_softcap_blockrec_raw
     (hK : InputAt s kReg
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) K)
     (hV : InputAt s vReg
-        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V) :
+        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V)
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelSoftcap qReg kReg vReg outReg M D Bk numKVBlocks scale softcap)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -272,7 +281,7 @@ theorem fa1_forward_softcap_blockrec_raw
     scale softcap s hQ hK hV
     (fun i st hi hP =>
       fa1_score_loop_stepSoftcap_correct hBk qReg kReg vReg s.pid Q K V
-        scale softcap i st hi hP) idx
+        scale softcap i st hi hP) hShapes idx
 
 theorem fa1_forward_alibi_blockrec_raw
     {M D Bk numKVBlocks : Nat} (hBk : 0 < Bk)
@@ -288,7 +297,8 @@ theorem fa1_forward_alibi_blockrec_raw
     (hK : InputAt s kReg
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) K)
     (hV : InputAt s vReg
-        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V) :
+        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V)
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelAlibi qReg kReg vReg outReg M D Bk numKVBlocks scale slope)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -306,7 +316,7 @@ theorem fa1_forward_alibi_blockrec_raw
     Q K V scale s hQ hK hV
     (fun i st hi hP =>
       fa1_score_loop_stepAlibi_correct hBk qReg kReg vReg s.pid qStart slope Q K V
-        scale i st hi hqStart hP) idx
+        scale i st hi hqStart hP) hShapes idx
 
 theorem fa1_forward_slidingWindow_blockrec_raw
     {M D Bk numKVBlocks : Nat} (hBk : 0 < Bk)
@@ -322,7 +332,8 @@ theorem fa1_forward_slidingWindow_blockrec_raw
     (hK : InputAt s kReg
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) K)
     (hV : InputAt s vReg
-        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V) :
+        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V)
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelSlidingWindow qReg kReg vReg outReg M D Bk numKVBlocks window scale)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -340,7 +351,7 @@ theorem fa1_forward_slidingWindow_blockrec_raw
     qStart window Q K V scale s hQ hK hV
     (fun i st hi hP =>
       fa1_score_loop_stepSlidingWindow_correct hBk qReg kReg vReg s.pid qStart
-        window Q K V scale i st hi hqStart hP) idx
+        window Q K V scale i st hi hqStart hP) hShapes idx
 
 theorem fa1_forward_alibiSlidingSoftcap_blockrec_raw
     {M D Bk numKVBlocks : Nat} (hBk : 0 < Bk)
@@ -356,7 +367,8 @@ theorem fa1_forward_alibiSlidingSoftcap_blockrec_raw
     (hK : InputAt s kReg
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) K)
     (hV : InputAt s vReg
-        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V) :
+        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V)
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelAlibiSlidingSoftcap qReg kReg vReg outReg M D Bk numKVBlocks window scale slope softcap)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -376,7 +388,7 @@ theorem fa1_forward_alibiSlidingSoftcap_blockrec_raw
     qStart window slope softcap Q K V scale s hQ hK hV
     (fun i st hi hP =>
       fa1_score_loop_stepAlibiSlidingSoftcap_correct hBk qReg kReg vReg s.pid
-        qStart window slope softcap Q K V scale i st hi hqStart hP) idx
+        qStart window slope softcap Q K V scale i st hi hqStart hP) hShapes idx
 
 theorem fa1_forward_softcap_correct
     {M D Bk numKVBlocks : Nat} (hBk : 0 < Bk)
@@ -390,7 +402,8 @@ theorem fa1_forward_softcap_correct
     (hK : InputAt s kReg
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) K)
     (hV : InputAt s vReg
-        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V) :
+        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V)
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelSoftcap qReg kReg vReg outReg M D Bk numKVBlocks scale softcap)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -401,7 +414,7 @@ theorem fa1_forward_softcap_correct
         = some (attentionRealSoftcap softcap Q K V scale idx) := by
   intro idx
   have hraw :=
-    fa1_forward_softcap_blockrec_raw hBk qReg kReg vReg outReg Q K V
+    fa1_forward_softcap_blockrec_raw (hShapes := hShapes) hBk qReg kReg vReg outReg Q K V
       scale softcap s hQ hK hV idx
   simpa [oScoreBlockPartial_div_lScoreBlockPartial_eq_attentionRealSoftcap
     softcap Q K V scale idx] using hraw
@@ -420,7 +433,8 @@ theorem fa1_forward_alibi_correct
     (hK : InputAt s kReg
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) K)
     (hV : InputAt s vReg
-        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V) :
+        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V)
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelAlibi qReg kReg vReg outReg M D Bk numKVBlocks scale slope)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -431,7 +445,7 @@ theorem fa1_forward_alibi_correct
         = some (attentionRealAlibi qStart slope Q K V scale idx) := by
   intro idx
   have hraw :=
-    fa1_forward_alibi_blockrec_raw hBk qReg kReg vReg outReg qStart slope
+    fa1_forward_alibi_blockrec_raw (hShapes := hShapes) hBk qReg kReg vReg outReg qStart slope
       Q K V scale s hqStart hQ hK hV idx
   simpa [oScoreBlockPartial_div_lScoreBlockPartial_eq_attentionRealAlibi
     qStart slope Q K V scale idx] using hraw
@@ -450,7 +464,8 @@ theorem fa1_forward_slidingWindow_correct
     (hK : InputAt s kReg
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) K)
     (hV : InputAt s vReg
-        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V) :
+        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V)
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelSlidingWindow qReg kReg vReg outReg M D Bk numKVBlocks window scale)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -461,7 +476,7 @@ theorem fa1_forward_slidingWindow_correct
         = some (attentionRealSlidingWindow qStart window Q K V scale idx) := by
   intro idx
   have hraw :=
-    fa1_forward_slidingWindow_blockrec_raw hBk qReg kReg vReg outReg
+    fa1_forward_slidingWindow_blockrec_raw (hShapes := hShapes) hBk qReg kReg vReg outReg
       qStart window Q K V scale s hqStart hQ hK hV idx
   simpa [oScoreBlockPartial_div_lScoreBlockPartial_eq_attentionRealSlidingWindow
     qStart window Q K V scale idx] using hraw
@@ -480,7 +495,8 @@ theorem fa1_forward_alibiSlidingSoftcap_correct
     (hK : InputAt s kReg
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) K)
     (hV : InputAt s vReg
-        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V) :
+        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V)
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelAlibiSlidingSoftcap qReg kReg vReg outReg M D Bk numKVBlocks window scale slope softcap)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec
@@ -493,7 +509,7 @@ theorem fa1_forward_alibiSlidingSoftcap_correct
             Q K V scale idx) := by
   intro idx
   have hraw :=
-    fa1_forward_alibiSlidingSoftcap_blockrec_raw hBk qReg kReg vReg outReg
+    fa1_forward_alibiSlidingSoftcap_blockrec_raw (hShapes := hShapes) hBk qReg kReg vReg outReg
       qStart window slope softcap Q K V scale s hqStart hQ hK hV idx
   simpa [oScoreBlockPartial_div_lScoreBlockPartial_eq_attentionRealAlibiSlidingSoftcap
     qStart window slope softcap Q K V scale idx] using hraw

@@ -1,0 +1,45 @@
+triton 3.7.1
+
+== the reference configuration, as Triton reads it
+  DISABLE_PTXAS_OPT=1
+  TRITON_DEBUG=1
+  TRITON_DEFAULT_FP_FUSION=0
+  TRITON_F32_DEFAULT=ieee
+  enable_fp_fusion option: False
+  default fp32 dot input precision: ieee
+  ptxas optimization disabled: True
+  debug option: True
+
+== fp32 arithmetic: PTX instructions; LLVM fast-math flags
+  a * b + c: mul.rn.f32 add.rn.f32; fast-math flags: none
+  c - a * b: mul.rn.f32 sub.rn.f32; fast-math flags: none
+  a + b + c: add.rn.f32 add.rn.f32; fast-math flags: none
+  (a + b) - b: add.rn.f32 sub.rn.f32; fast-math flags: none
+  a * 2.0: add.rn.f32; fast-math flags: none
+  tl.fma(a, b, c): fma.rn.f32; fast-math flags: none
+  a / b: div.full.f32; fast-math flags: none
+  tl.div_rn(a, b): div.rn.f32; fast-math flags: none
+  tl.sqrt(a): sqrt.approx.ftz.f32; fast-math flags: none
+  tl.sqrt_rn(a): sqrt.rn.f32; fast-math flags: none
+  tl.rsqrt(a): rsqrt.approx.ftz.f32; fast-math flags: none
+  tl.exp(a): mul.rn.f32 ex2.approx.f32; fast-math flags: none
+  tl.log(a): mul.rn.f32 fma.rn.ftz.f32 add.rn.f32 fma.rn.ftz.f32 fma.rn.ftz.f32 fma.rn.ftz.f32 fma.rn.ftz.f32 fma.rn.ftz.f32 fma.rn.ftz.f32 fma.rn.ftz.f32 fma.rn.ftz.f32 mul.rn.f32 fma.rn.ftz.f32 fma.rn.ftz.f32 fma.rn.ftz.f32; fast-math flags: none
+  tl.sum(a * b, axis=0): mul.rn.f32 add.rn.f32 add.rn.f32 add.rn.f32 add.rn.f32 add.rn.f32; fast-math flags: none
+
+== signed integer overflow: the device assertions Triton emits (TTIR)
+  int32 i * 3 + j - 7, debug=True: int32 overflow detected for operation mul; int32 overflow detected for operation add; int32 overflow detected for operation sub
+  int32 i * 3 + j - 7, debug=False: no assertion
+  int64 i * 3 + j - 7, debug=True: no assertion
+  int64 i * 3 + j - 7, debug=False: no assertion
+
+== debug mode leaves the floating-point instructions unchanged
+  a * b + c: same
+  a / b: same
+  tl.sum(a * b, axis=0): same
+
+== tl.dot on fp32 operands with no input_precision argument (TTIR)
+  %r = tt.dot %r, %r, %r : tensor<16x16xf32> * tensor<16x16xf32> -> tensor<16x16xf32>
+  TF32 input precision: no
+
+== the machine code is produced by ptxas without optimization
+  cubin produced: True

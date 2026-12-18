@@ -45,8 +45,8 @@ uint64 count conversion. The algorithm equalities below connect these proof
 steps to the authoritative raw Python programs. -/
 def twoPassStatements (x mean variance : RegionName) (N stride : Nat) : List Stmt :=
   [.assign .nat [] "pid" (.programId 0),
-   .assign .nat [N] "offs" (.add .nat .scalarL
-     (.mul .nat .nil (.ref .nat [] "pid") (.constNat stride)) (.arange N)),
+   .assign .nat [N] "offs" (Op.natFit (IntType.i32 : IntCheck) (.add .nat .scalarL
+     (Op.natFit (IntType.i32 : IntCheck) (.mul .nat .nil (.ref .nat [] "pid") (.constNat stride))) (.arange N))),
    .assign .real [N] "x" (.load .real (.region x (.ref .nat [N] "offs")) .none),
    .assign .real [] "count" (.natToReal (.full []
      (.mod .nat (IntegerExpr.sameShape []) (.constNat N) (.full [] (.constNat (2^64)))))),
@@ -258,7 +258,7 @@ theorem online_projection (xReg meanReg varReg : RegionName) (N stride : Nat) :
   exact projected_erasure (onlineWelfordKernel xReg meanReg varReg N stride) _ rfl
 
 /-- Direct mean/variance computation, including the totalized empty-row case. -/
-theorem twopass_region_run (N stride : Nat) (hWord : N < 2^64) (s : BlockState) (xs : Fin N → ℝ)
+theorem twopass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (s : BlockState) (xs : Fin N → ℝ)
     (hx : InputRowLoadedAt s "x" stride N xs) :
     ∃ t, exec (twopassMathKernel "x" "mean" "var" N stride).toAlgKernel s = some t ∧
       t.readMem "mean" 0 = twoPassMean xs ∧
@@ -273,7 +273,7 @@ theorem twopass_region_run (N stride : Nat) (hWord : N < 2^64) (s : BlockState) 
   simp [twoPassStatements, twopassMathKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Tile.bop, Tile.natToReal, NumericDType.add, NumericDType.mul, NumericDType.sub,
     NumericDType.div, Tile.reduceSumDrop,
-    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hmod]
+    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hmod, hBlock, hBlock']
   refine ⟨?_, ?_, ?_⟩
   · simp [hx, twoPassMean]
     rfl
@@ -410,9 +410,9 @@ theorem twopass_traceSafe (bounds : RegionBounds)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
-  rw [show evalOp  (Op.add .nat .scalarL
-      (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride))
-      (Op.arange blockSize)) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
+  rw [show evalOp  (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
+      (Op.arange blockSize))) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
       = some ⟨fun i => s.pids 0 * rowStride + i.1.val⟩ from by
     simp [evalOp.eq_def, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
       Tile.vec, BlockState.setReg]] at hv2
@@ -470,9 +470,9 @@ private theorem welfordBody_traceSafe (xReg : RegionName)
     refine ⟨by simp, trivial, ?_⟩
     simp only [memAccessActiveAddressSafe]
     intro offsets hoffs i _
-    rw [show evalOp  (Op.add .nat .nil
-        (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride))
-        (Op.ref .nat [] "i")) (t.setReg "i" .nat [] (Tile.scalar k))
+    rw [show evalOp  (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
+        (Op.ref .nat [] "i"))) (t.setReg "i" .nat [] (Tile.scalar k))
         = some (Tile.scalar (pid₀ * rowStride + k)) from by
       simp [evalOp.eq_def, Tile.bop, NumericDType.nat_add,
         NumericDType.nat_mul, BlockState.setReg, hpid]] at hoffs
