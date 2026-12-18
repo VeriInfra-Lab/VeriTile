@@ -55,7 +55,7 @@ def byteExpected (X Y : RegionName) (N : Nat) : ComputeKernel :=
   with_triton_call {byteSignature with constexpr:=[]} call_args [N := N] in triton {
     for i in range(0, N) {
       x = tl.load(X + i)
-      x = tl.bitcast(x, tl.float8e5)
+      x = tl.cast(x, tl.float8e5, bitcast=True)
       x = x.to(tl.float32)
       x = x.to(tl.float16)
       tl.store(Y + i, x)
