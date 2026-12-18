@@ -59,7 +59,7 @@ theorem domain_values {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α
       exact h
 
 theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
-    (xReg yReg : RegionName) (B : Nat) (s : State α) (xs : Fin B → α)
+    (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem xReg (s.pids 0 * B + i.val)).read .real = xs i) :
     ∃ t, Structural.exec (engine M) (log_expKernel xReg yReg B) s = some t ∧
       (∀ i : Fin B, t.mem yReg (s.pids 0 * B + i.val) =
@@ -72,7 +72,7 @@ theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
     rfl
   simp [log_expKernel, Structural.exec, run, step, evalExpr, evalComputeOp,
     evalOp_unfold, ComputeDType.eraseDType, engine, Algebra.withDefaultPrecision,
-    resolvePrecision, numeric, bop, store, toFloat, ofFloat]
+    resolvePrecision, numeric, bop, store, toFloat, ofFloat, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     simp [hx, output, loaded, referenceValue, Backend.logOp]
@@ -85,7 +85,7 @@ theorem optimized_run {α : Type} [Inhabited α] (M : Algebra α)
     (lt le : α → α → Bool)
     (hlt : M.compareLt (some .fp32) .real = some lt)
     (hle : M.compareLe (some .fp32) .real = some le)
-    (xReg yReg : RegionName) (B : Nat) (s : State α) (xs : Fin B → α)
+    (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem xReg (s.pids 0 * B + i.val)).read .real = xs i) :
     ∃ t, Structural.exec (engine M) (log_exp_guardedKernel xReg yReg B) s = some t ∧
       (∀ i : Fin B, t.mem yReg (s.pids 0 * B + i.val) = Cell.mk .real
@@ -99,7 +99,7 @@ theorem optimized_run {α : Type} [Inhabited α] (M : Algebra α)
   simp [log_exp_guardedKernel, Structural.exec, run, step, evalExpr, evalComputeOp,
     evalOp_unfold, ComputeDType.eraseDType, engine, Algebra.withDefaultPrecision,
     resolvePrecision, numeric, numericLt, numericLe, bop, hlt, hle,
-    store, toFloat, ofFloat]
+    store, toFloat, ofFloat, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     simp [hx, output, loaded, value, Backend.logOp, half_eq, upper_eq, zero_eq]
@@ -132,7 +132,8 @@ def optimizedIO (xReg yReg : RegionName) (B : Nat) : FP.PrefixKernel₁ :=
     io := (originalIO xReg yReg B).io.withKernel (log_exp_guardedKernel xReg yReg B) }
 
 /-- Compose execution, numerical laws and the memory frames. -/
-theorem equivalent (R : Rules) (xReg yReg : RegionName) (blockSize : Nat) :
+theorem equivalent (R : Rules) (xReg yReg : RegionName) (blockSize : Nat)
+    (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576) :
     FP.Guarded.Equivalent R.assumptions (originalIO xReg yReg blockSize) (optimizedIO xReg yReg blockSize) := by
   refine ⟨?_, ?_, ?_⟩
   · simp [IO₁PrivateScratch, originalIO]
@@ -140,8 +141,8 @@ theorem equivalent (R : Rules) (xReg yReg : RegionName) (blockSize : Nat) :
   · intro α _ M D hM s hs
     let xs : Fin blockSize → α := fun i => (s.mem xReg (s.pids 0 * blockSize + i.val)).read .real
     obtain ⟨lt, le, hlt, hle, hf⟩ := domain_values M D xReg blockSize s xs (fun _ => rfl) hs
-    obtain ⟨a, ha, hva, hfa⟩ := original_run M xReg yReg blockSize s xs (fun _ => rfl)
-    obtain ⟨b, hb, hvb, hfb⟩ := optimized_run M lt le hlt hle xReg yReg blockSize s xs (fun _ => rfl)
+    obtain ⟨a, ha, hva, hfa⟩ := original_run (hBlock := hBlock) (hBlock' := hBlock') M xReg yReg blockSize s xs (fun _ => rfl)
+    obtain ⟨b, hb, hvb, hfb⟩ := optimized_run (hBlock := hBlock) (hBlock' := hBlock') M lt le hlt hle xReg yReg blockSize s xs (fun _ => rfl)
     refine ⟨a, b, ha, hb, ?_, ?_, ?_⟩
     · intro i
       change a.mem yReg (s.pids 0 * blockSize + i.val) = b.mem yReg (s.pids 0 * blockSize + i.val)

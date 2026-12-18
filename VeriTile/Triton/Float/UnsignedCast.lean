@@ -15,7 +15,7 @@ theorem eval_intToUnsigned (width : Nat) (value : Op .int shape) (s : BlockState
     simp only [Op.intToUnsigned, evalOp, h, bind, pure, Option.bind_none, Option.bind_some,
       Tile.bop, Tile.scalar, IntegralDType.mod, IntegerExpr.same_left, IntegerExpr.same_right]
 
-theorem evalOpR_intToUnsigned (R : RoundingModel) (width : Nat)
+theorem evalOpR_intToUnsigned (R : MachineModel) (width : Nat)
     (value : Op .int shape) (s : BlockState) :
     evalOpR R (Op.intToUnsigned width value) s = (do
       let t ← evalOpR R value s

@@ -61,7 +61,7 @@ theorem Implements.of_identityRounding (io : StreamMasked3DKernelIO₃)
     (f : Nat → Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       Fin io.C → ℝ)
-    (h : ImplementsR io .triv f) : Implements io f := by
+    (h : ImplementsR io RoundingModel.triv f) : Implements io f := by
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h
@@ -132,7 +132,7 @@ theorem Implements.of_identityRounding (io : StreamMasked3DKernelIO₄)
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.T → Fin io.B4 → ℝ) →
       Fin io.C → ℝ)
-    (h : ImplementsR io .triv f) : Implements io f := by
+    (h : ImplementsR io RoundingModel.triv f) : Implements io f := by
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h
@@ -207,7 +207,7 @@ theorem Implements.of_identityRounding (io : StreamMasked3DKernelIO₅)
       (Fin io.T → Fin io.B2 → ℝ) → (Fin io.T → Fin io.B3 → ℝ) →
       (Fin io.T → Fin io.B4 → ℝ) → (Fin io.T → Fin io.B5 → ℝ) →
       Fin io.C → ℝ)
-    (h : ImplementsR io .triv f) : Implements io f := by
+    (h : ImplementsR io RoundingModel.triv f) : Implements io f := by
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h
@@ -363,7 +363,7 @@ theorem Implements.intro (io : StreamMasked3DKernelIO₃ₓ₂)
   obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ xs ys zs hpre hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafe A.extent s₀ :=
     hts A.extent s₀ xs ys zs hpre hx hy hz hbr1 hbr2 hbr3 hbw1 hbw2
-  have hbridge := A.exec_flatten hd hcov _ s₀ hts' hok hu
+  have hbridge := A.exec_flatten hd hcov _ s₀ hts' hok hu (shapesValid_of_exec hexec)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩

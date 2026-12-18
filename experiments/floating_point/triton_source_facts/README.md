@@ -188,6 +188,14 @@ conformance claim.
   constant and the arithmetic beside it is fp64; inline, the same literal is
   an fp32 constant. Section "arithmetic on integer literals, and assigned
   floats outside the fp32 range".
+- **`tl.broadcast_to`.** A scalar tensor broadcasts to any shape; any other
+  tensor only to a shape of its own rank; a Python number is rejected.
+  Section "tl.broadcast_to and rank".
+- **Bool and integer operands of `tl.where` and `tl.fma`.** A floating
+  condition is compared with zero; a Bool branch is converted to the other
+  branch's type; an integer or Bool operand of `tl.fma` beside fp32 is
+  converted to fp32. Section "tl.where
+  and tl.fma: Bool and integer operands".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give
@@ -203,7 +211,11 @@ conformance claim.
   (truncation), int32 into an fp32 pointer is `cvt.rn`, and fp32 into an fp8
   pointer is a saturating conversion.
 
-## Compilation premises
+## What the compiler does to floating-point operations
+
+VeriTile reads kernels under the reference configuration
+(`../reference_configuration/`), which turns fusion off. This section records
+both settings.
 
 With the default `enable_fp_fusion=True`, `a * b + c` (also through a named
 product, and inside a `tl.sum` step) is one `fma`, and the remaining

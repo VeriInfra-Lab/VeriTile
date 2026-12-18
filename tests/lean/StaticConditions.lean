@@ -108,10 +108,14 @@ theorem stringRepeated_exec {α : Type} [Inhabited α] (M : Algebra α)
     ∃ t, run (engine M) (stringRepeated kind).surfaceBody s = some t := by
   by_cases h : kind = "wide" <;> static_run_simp <;> simp_all
 
+/-- The int32 offset sum exists only below 2^31. -/
 theorem readOffsets_exec {α : Type} [Inhabited α] (M : Algebra α)
-    (s : State α) (flag : Bool) (offset : Nat) :
+    (s : State α) (flag : Bool) (offset : Nat)
+    (h1 : s.pids 0 + offset < 2147483648)
+    (h2 : s.pids 0 + (s.mem "I" 0).read .nat < 2147483648) :
     ∃ t, run (engine M) (readOffsets "X" "I" offset flag).surfaceBody s = some t := by
-  cases flag <;> static_run_simp
+  simp only [Cell.read] at h2
+  cases flag <;> static_run_simp <;> simp [h1, h2]
 
 #axiomsClean readOffsets_exec
 #axiomsClean repeated_exec

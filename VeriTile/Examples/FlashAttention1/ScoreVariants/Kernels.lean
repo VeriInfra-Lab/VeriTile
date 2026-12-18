@@ -27,7 +27,7 @@ def alibiScoreSmokeKernel (qReg kReg scoreReg : RegionName)
   q      := tl.load($(qReg) + q_ptrs)
   k      := tl.load($(kReg) + k_ptrs)
   raw    := tl.dot(q, tl.trans(k)) * $(scale)
-  delta  := tl.toReal(offs_n[None, :]) - tl.toReal(offs_m[:, None])
+  delta  := offs_n[None, :].to(tl.float32) - offs_m[:, None].to(tl.float32)
   dist   := tl.maximum(delta, 0 - delta)
   bias   := 0 - $(slope) * dist
   scores := raw + bias
@@ -47,10 +47,10 @@ def slidingWindowScoreSmokeKernel (qReg kReg scoreReg : RegionName)
   q      := tl.load($(qReg) + q_ptrs)
   k      := tl.load($(kReg) + k_ptrs)
   raw    := tl.dot(q, tl.trans(k)) * $(scale)
-  delta  := tl.toReal(offs_n[None, :]) - tl.toReal(offs_m[:, None])
+  delta  := offs_n[None, :].to(tl.float32) - offs_m[:, None].to(tl.float32)
   dist   := tl.maximum(delta, 0 - delta)
   mask   := dist < $((window : ℝ))
-  scores := tl.where(mask, raw, -inf)
+  scores := tl.where(mask, raw, -float("inf"))
   s_ptrs := offs_m[:, None] * $(Bk) + offs_n[None, :]
   tl.store($(scoreReg) + s_ptrs, scores)
 }
@@ -83,9 +83,9 @@ def fa1ForwardKernelAlibi
   offs_d := tl.arange(0, $(D))
   q_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
   q      := tl.load($(qReg) + q_ptrs)
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -94,7 +94,7 @@ def fa1ForwardKernelAlibi
     k       := tl.load($(kReg) + k_ptrs)
     v       := tl.load($(vReg) + v_ptrs)
     raw     := tl.dot(q, tl.trans(k)) * $(scale)
-    delta   := tl.toReal(offs_n[None, :]) - tl.toReal(offs_m[:, None])
+    delta   := offs_n[None, :].to(tl.float32) - offs_m[:, None].to(tl.float32)
     dist    := tl.maximum(delta, 0 - delta)
     scores  := raw + (0 - $(slope) * dist)
     m_block := tl.max(scores, axis = 1)
@@ -121,9 +121,9 @@ def fa1ForwardKernelSlidingWindow
   offs_d := tl.arange(0, $(D))
   q_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
   q      := tl.load($(qReg) + q_ptrs)
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -132,10 +132,10 @@ def fa1ForwardKernelSlidingWindow
     k       := tl.load($(kReg) + k_ptrs)
     v       := tl.load($(vReg) + v_ptrs)
     raw     := tl.dot(q, tl.trans(k)) * $(scale)
-    delta   := tl.toReal(offs_n[None, :]) - tl.toReal(offs_m[:, None])
+    delta   := offs_n[None, :].to(tl.float32) - offs_m[:, None].to(tl.float32)
     dist    := tl.maximum(delta, 0 - delta)
     visible := dist < $((window : ℝ))
-    scores  := tl.where(visible, raw, -inf)
+    scores  := tl.where(visible, raw, -float("inf"))
     m_block := tl.max(scores, axis = 1)
     m_new   := tl.maximum(m_i, m_block)
     alpha   := tl.exp(m_i - m_new)
@@ -160,9 +160,9 @@ def fa1ForwardKernelSoftcap
   offs_d := tl.arange(0, $(D))
   q_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
   q      := tl.load($(qReg) + q_ptrs)
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -196,9 +196,9 @@ def fa1ForwardKernelAlibiSlidingSoftcap
   offs_d := tl.arange(0, $(D))
   q_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
   q      := tl.load($(qReg) + q_ptrs)
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -207,12 +207,12 @@ def fa1ForwardKernelAlibiSlidingSoftcap
     k       := tl.load($(kReg) + k_ptrs)
     v       := tl.load($(vReg) + v_ptrs)
     raw     := tl.dot(q, tl.trans(k)) * $(scale)
-    delta   := tl.toReal(offs_n[None, :]) - tl.toReal(offs_m[:, None])
+    delta   := offs_n[None, :].to(tl.float32) - offs_m[:, None].to(tl.float32)
     dist    := tl.maximum(delta, 0 - delta)
     biased  := raw + (0 - $(slope) * dist)
     capped  := $(softcap) * libdevice.tanh(biased / $(softcap))
     visible := dist < $((window : ℝ))
-    scores  := tl.where(visible, capped, -inf)
+    scores  := tl.where(visible, capped, -float("inf"))
     m_block := tl.max(scores, axis = 1)
     m_new   := tl.maximum(m_i, m_block)
     alpha   := tl.exp(m_i - m_new)
