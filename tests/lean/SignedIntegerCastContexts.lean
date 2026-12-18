@@ -59,9 +59,9 @@ arithmetic channel. Storage metadata must not reject their subtraction. -/
 theorem subtract_loaded_signed (Left Right : RegionName) :
     (subtractLoaded Left Right).surfaceBody = [
       .assign .int [] "right" (.alg (.load .int (.region Right (.constNat 0)) .none .zero)),
-      .assign .int [] "difference" (.alg (.sub .int .nil
+      .assign .int [] "difference" (.alg (.intFit IntType.i32 (.sub .int .nil
         (.load .int (.region Left (.constNat 0)) .none .zero)
-        (.ref .int [] "right")))] := rfl
+        (.ref .int [] "right"))))] := rfl
 
 def subtractNaturalOffset (Left : RegionName) : ComputeKernel := triton {
   tl.region Left = tl.int32
@@ -74,9 +74,9 @@ negative results until any later address conversion. -/
 theorem subtract_loaded_natural_offset (Left : RegionName) :
     (subtractNaturalOffset Left).surfaceBody = [
       .assign .nat [] "offset" (.alg (.programId 0)),
-      .assign .int [] "difference" (.alg (.sub .int .nil
+      .assign .int [] "difference" (.alg (.intFit IntType.i32 (.sub .int .nil
         (.load .int (.region Left (.constNat 0)) .none .zero)
-        (.castNatToInt (.ref .nat [] "offset"))))] := rfl
+        (.castNatToInt (.ref .nat [] "offset")))))] := rfl
 
 #axiomsClean subtract_loaded_signed
 #axiomsClean subtract_loaded_natural_offset

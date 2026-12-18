@@ -8,7 +8,7 @@ open scoped VeriTile.Spec
 
 /-- Separate source expressions ensure that changing log does not change exp. -/
 def references : ComputeKernel := triton {
-  a := tl.load($(("x" : RegionName)) + 0, dtype=tl.float32)
+  a := tl.load($(("x" : Region .fp32)) + 0)
   out := tl.log(tl.exp(a))
   out := libdevice.log(tl.exp(a))
   out := tl.log(libdevice.exp(a))

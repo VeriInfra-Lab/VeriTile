@@ -26,7 +26,8 @@ theorem fa1_forward_correct_4D_boundary_slice
         (Offset.strided [B, H, S_k, D] [sKB, sKH, sKN, sKD] 0) K4D)
     (hV4D : InputAt s vReg
         (Offset.strided [B, H, S_k, D] [sVB, sVH, sVN, sVD] 0) V4D)
-    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD]) :
+    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD])
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       s.pids 0 * M + idx.1.val < S_q →
       observeTileAt
@@ -132,7 +133,7 @@ theorem fa1_forward_correct_4D_boundary_slice
     have := hab
     simp only at this
     omega
-  exact fa1_forward_correct_strided_boundary hBk hSk hSkLe
+  exact fa1_forward_correct_strided_boundary (hShapes := hShapes) hBk hSk hSkLe
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD
@@ -157,7 +158,8 @@ theorem fa1_forward_correct_4D_boundary
         (Offset.strided [B, H, S_k, D] [sKB, sKH, sKN, sKD] 0) K4D)
     (hV4D : InputAt s vReg
         (Offset.strided [B, H, S_k, D] [sVB, sVH, sVN, sVD] 0) V4D)
-    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD]) :
+    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD])
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       observeTileAt
@@ -174,7 +176,7 @@ theorem fa1_forward_correct_4D_boundary
              ⟨s.pids 0 * M + idx.1.val, by have := idx.1.isLt; omega⟩,
              idx.2.1, PUnit.unit)) := by
   intro idx hLt
-  rw [fa1_forward_correct_4D_boundary_slice hBk hSk hSkLe
+  rw [fa1_forward_correct_4D_boundary_slice (hShapes := hShapes) hBk hSk hSkLe
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD
@@ -213,7 +215,8 @@ theorem fa1_forward_correct_4D_boundaryD
         (Offset.strided [B, H, S_k, D] [sKB, sKH, sKN, sKD] 0) K4D)
     (hV4D : InputAt s vReg
         (Offset.strided [B, H, S_k, D] [sVB, sVH, sVN, sVD] 0) V4D)
-    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD]) :
+    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD])
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, Bd],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       ∀ hDIdx : idx.2.1.val < D,
@@ -312,7 +315,7 @@ theorem fa1_forward_correct_4D_boundaryD
     have := hab
     simp only at this
     omega
-  rw [fa1_forward_correct_strided_boundaryD hBk hSk hSkLe hDLe
+  rw [fa1_forward_correct_strided_boundaryD (hShapes := hShapes) hBk hSk hSkLe hDLe
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD
@@ -349,7 +352,8 @@ theorem fa1_forward_correct_4D_causal_boundaryD
         (Offset.strided [B, H, S_k, D] [sKB, sKH, sKN, sKD] 0) K4D)
     (hV4D : InputAt s vReg
         (Offset.strided [B, H, S_k, D] [sVB, sVH, sVN, sVD] 0) V4D)
-    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD]) :
+    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD])
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, Bd],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       ∀ hDIdx : idx.2.1.val < D,
@@ -448,7 +452,7 @@ theorem fa1_forward_correct_4D_causal_boundaryD
     have := hab
     simp only at this
     omega
-  rw [fa1_forward_correct_strided_causal_boundaryD hBk hSk hSkLe hDLe
+  rw [fa1_forward_correct_strided_causal_boundaryD (hShapes := hShapes) hBk hSk hSkLe hDLe
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD
@@ -485,7 +489,8 @@ theorem fa1_forward_correct_4D_causal_boundary_slice
         (Offset.strided [B, H, S_k, D] [sKB, sKH, sKN, sKD] 0) K4D)
     (hV4D : InputAt s vReg
         (Offset.strided [B, H, S_k, D] [sVB, sVH, sVN, sVD] 0) V4D)
-    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD]) :
+    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD])
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       s.pids 0 * M + idx.1.val < S_q →
       observeTileAt
@@ -585,7 +590,7 @@ theorem fa1_forward_correct_4D_causal_boundary_slice
     have := hab
     simp only at this
     omega
-  exact fa1_forward_correct_strided_causal_boundary hBk hSk hSkLe
+  exact fa1_forward_correct_strided_causal_boundary (hShapes := hShapes) hBk hSk hSkLe
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD
@@ -612,7 +617,8 @@ theorem fa1_forward_correct_4D_causal_boundary
         (Offset.strided [B, H, S_k, D] [sKB, sKH, sKN, sKD] 0) K4D)
     (hV4D : InputAt s vReg
         (Offset.strided [B, H, S_k, D] [sVB, sVH, sVN, sVD] 0) V4D)
-    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD]) :
+    (hOValid : Offset.StridesValid [B, H, S_q, D] [sOB, sOH, sOM, sOD])
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       observeTileAt
@@ -629,7 +635,7 @@ theorem fa1_forward_correct_4D_causal_boundary
              ⟨s.pids 0 * M + idx.1.val, by have := idx.1.isLt; omega⟩,
              idx.2.1, PUnit.unit)) := by
   intro idx hLt
-  rw [fa1_forward_correct_4D_causal_boundary_slice hBk hSk hSkLe
+  rw [fa1_forward_correct_4D_causal_boundary_slice (hShapes := hShapes) hBk hSk hSkLe
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD
@@ -653,7 +659,8 @@ theorem fa1_forward_correct_4D_boundary_layout
     (hPidB : s.pids 2 < B) (hPidH : s.pids 1 < H)
     (hQ4D : TensorView.loaded s (layout.qView qReg) Q4D)
     (hK4D : TensorView.loaded s (layout.kView kReg) K4D)
-    (hV4D : TensorView.loaded s (layout.vView vReg) V4D) :
+    (hV4D : TensorView.loaded s (layout.vView vReg) V4D)
+    (hShapes : Kernel.ShapesValid (layout.boundaryKernel qReg kReg vReg outReg M Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, D],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       observeTileAt
@@ -670,7 +677,7 @@ theorem fa1_forward_correct_4D_boundary_layout
          TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_forward_correct_4D_boundary hBk hSk hSkLe
+    using fa1_forward_correct_4D_boundary (hShapes := hShapes) hBk hSk hSkLe
       qReg kReg vReg outReg
       layout.qB layout.qH layout.qS layout.qD
       layout.kB layout.kH layout.kS layout.kD
@@ -691,7 +698,8 @@ theorem fa1_forward_correct_4D_causal_boundary_layout
     (hPidB : s.pids 2 < B) (hPidH : s.pids 1 < H)
     (hQ4D : TensorView.loaded s (layout.qView qReg) Q4D)
     (hK4D : TensorView.loaded s (layout.kView kReg) K4D)
-    (hV4D : TensorView.loaded s (layout.vView vReg) V4D) :
+    (hV4D : TensorView.loaded s (layout.vView vReg) V4D)
+    (hShapes : Kernel.ShapesValid (layout.causalBoundaryKernel qReg kReg vReg outReg M Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, D],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       observeTileAt
@@ -708,7 +716,7 @@ theorem fa1_forward_correct_4D_causal_boundary_layout
          TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_forward_correct_4D_causal_boundary hBk hSk hSkLe
+    using fa1_forward_correct_4D_causal_boundary (hShapes := hShapes) hBk hSk hSkLe
       qReg kReg vReg outReg
       layout.qB layout.qH layout.qS layout.qD
       layout.kB layout.kH layout.kS layout.kD
@@ -732,7 +740,8 @@ theorem fa1_forward_correct_4D_boundaryD_layout
     (hPidB : s.pids 2 < B) (hPidH : s.pids 1 < H)
     (hQ4D : TensorView.loaded s (layout.qView qReg) Q4D)
     (hK4D : TensorView.loaded s (layout.kView kReg) K4D)
-    (hV4D : TensorView.loaded s (layout.vView vReg) V4D) :
+    (hV4D : TensorView.loaded s (layout.vView vReg) V4D)
+    (hShapes : Kernel.ShapesValid (layout.boundaryKernelD qReg kReg vReg outReg M Bd Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, Bd],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       ∀ hDIdx : idx.2.1.val < D,
@@ -750,7 +759,7 @@ theorem fa1_forward_correct_4D_boundaryD_layout
          TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_forward_correct_4D_boundaryD hBk hSk hSkLe hDLe
+    using fa1_forward_correct_4D_boundaryD (hShapes := hShapes) hBk hSk hSkLe hDLe
       qReg kReg vReg outReg
       layout.qB layout.qH layout.qS layout.qD
       layout.kB layout.kH layout.kS layout.kD
@@ -773,7 +782,8 @@ theorem fa1_forward_correct_4D_causal_boundaryD_layout
     (hPidB : s.pids 2 < B) (hPidH : s.pids 1 < H)
     (hQ4D : TensorView.loaded s (layout.qView qReg) Q4D)
     (hK4D : TensorView.loaded s (layout.kView kReg) K4D)
-    (hV4D : TensorView.loaded s (layout.vView vReg) V4D) :
+    (hV4D : TensorView.loaded s (layout.vView vReg) V4D)
+    (hShapes : Kernel.ShapesValid (layout.causalBoundaryKernelD qReg kReg vReg outReg M Bd Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, Bd],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       ∀ hDIdx : idx.2.1.val < D,
@@ -791,7 +801,7 @@ theorem fa1_forward_correct_4D_causal_boundaryD_layout
          TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_forward_correct_4D_causal_boundaryD hBk hSk hSkLe hDLe
+    using fa1_forward_correct_4D_causal_boundaryD (hShapes := hShapes) hBk hSk hSkLe hDLe
       qReg kReg vReg outReg
       layout.qB layout.qH layout.qS layout.qD
       layout.kB layout.kH layout.kS layout.kD
@@ -810,7 +820,8 @@ theorem fa1_forward_correct_4D_boundary_views
     (hPidB : s.pids 2 < B) (hPidH : s.pids 1 < H)
     (hQ4D : TensorView.loaded s views.qView Q4D)
     (hK4D : TensorView.loaded s views.kView K4D)
-    (hV4D : TensorView.loaded s views.vView V4D) :
+    (hV4D : TensorView.loaded s views.vView V4D)
+    (hShapes : Kernel.ShapesValid (views.boundaryKernel M Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, D],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       observeTileAt
@@ -823,7 +834,7 @@ theorem fa1_forward_correct_4D_boundary_views
   intro idx hLt
   simpa [FA1Views4D.boundaryKernel, FA1Views4D.outBlockOffset,
          FA1Views4D.qView, FA1Views4D.kView, FA1Views4D.vView]
-    using fa1_forward_correct_4D_boundary_layout hBk hSk hSkLe views.layout
+    using fa1_forward_correct_4D_boundary_layout (hShapes := hShapes) hBk hSk hSkLe views.layout
       views.qReg views.kReg views.vReg views.outReg
       Q4D K4D V4D scale s hPidB hPidH
       hQ4D hK4D hV4D idx hLt
@@ -839,7 +850,8 @@ theorem fa1_forward_correct_4D_causal_boundary_views
     (hPidB : s.pids 2 < B) (hPidH : s.pids 1 < H)
     (hQ4D : TensorView.loaded s views.qView Q4D)
     (hK4D : TensorView.loaded s views.kView K4D)
-    (hV4D : TensorView.loaded s views.vView V4D) :
+    (hV4D : TensorView.loaded s views.vView V4D)
+    (hShapes : Kernel.ShapesValid (views.causalBoundaryKernel M Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, D],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       observeTileAt
@@ -852,7 +864,7 @@ theorem fa1_forward_correct_4D_causal_boundary_views
   intro idx hLt
   simpa [FA1Views4D.causalBoundaryKernel, FA1Views4D.outBlockOffset,
          FA1Views4D.qView, FA1Views4D.kView, FA1Views4D.vView]
-    using fa1_forward_correct_4D_causal_boundary_layout hBk hSk hSkLe views.layout
+    using fa1_forward_correct_4D_causal_boundary_layout (hShapes := hShapes) hBk hSk hSkLe views.layout
       views.qReg views.kReg views.vReg views.outReg
       Q4D K4D V4D scale s hPidB hPidH
       hQ4D hK4D hV4D idx hLt
@@ -869,7 +881,8 @@ theorem fa1_forward_correct_4D_boundaryD_views
     (hPidB : s.pids 2 < B) (hPidH : s.pids 1 < H)
     (hQ4D : TensorView.loaded s views.qView Q4D)
     (hK4D : TensorView.loaded s views.kView K4D)
-    (hV4D : TensorView.loaded s views.vView V4D) :
+    (hV4D : TensorView.loaded s views.vView V4D)
+    (hShapes : Kernel.ShapesValid (views.boundaryKernelD M Bd Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, Bd],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       ∀ hDIdx : idx.2.1.val < D,
@@ -883,7 +896,7 @@ theorem fa1_forward_correct_4D_boundaryD_views
   intro idx hLt hDIdx
   simpa [FA1Views4D.boundaryKernelD, FA1Views4D.outBlockOffsetD,
          FA1Views4D.qView, FA1Views4D.kView, FA1Views4D.vView]
-    using fa1_forward_correct_4D_boundaryD_layout hBk hSk hSkLe hDLe views.layout
+    using fa1_forward_correct_4D_boundaryD_layout (hShapes := hShapes) hBk hSk hSkLe hDLe views.layout
       views.qReg views.kReg views.vReg views.outReg
       Q4D K4D V4D scale s hPidB hPidH
       hQ4D hK4D hV4D idx hLt hDIdx
@@ -900,7 +913,8 @@ theorem fa1_forward_correct_4D_causal_boundaryD_views
     (hPidB : s.pids 2 < B) (hPidH : s.pids 1 < H)
     (hQ4D : TensorView.loaded s views.qView Q4D)
     (hK4D : TensorView.loaded s views.kView K4D)
-    (hV4D : TensorView.loaded s views.vView V4D) :
+    (hV4D : TensorView.loaded s views.vView V4D)
+    (hShapes : Kernel.ShapesValid (views.causalBoundaryKernelD M Bd Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, Bd],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       ∀ hDIdx : idx.2.1.val < D,
@@ -914,7 +928,7 @@ theorem fa1_forward_correct_4D_causal_boundaryD_views
   intro idx hLt hDIdx
   simpa [FA1Views4D.causalBoundaryKernelD, FA1Views4D.outBlockOffsetD,
          FA1Views4D.qView, FA1Views4D.kView, FA1Views4D.vView]
-    using fa1_forward_correct_4D_causal_boundaryD_layout hBk hSk hSkLe hDLe views.layout
+    using fa1_forward_correct_4D_causal_boundaryD_layout (hShapes := hShapes) hBk hSk hSkLe hDLe views.layout
       views.qReg views.kReg views.vReg views.outReg
       Q4D K4D V4D scale s hPidB hPidH
       hQ4D hK4D hV4D idx hLt hDIdx

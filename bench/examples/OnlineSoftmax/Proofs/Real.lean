@@ -191,10 +191,10 @@ open VeriTile.Examples
 private def onlineSoftmaxLoopBody (xReg : RegionName) (N : Nat) : List Stmt :=
   [Stmt.assign .real [] "xi"
       (Op.load .real (MemAccess.region xReg
-        (Op.add .nat .nil
-          (Op.mul .nat .nil (Op.ref .nat [] "pid")
-            (Op.constNat N))
-          (Op.ref .nat [] "i"))) MaskOpt.none),
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
+            (Op.constNat N)))
+          (Op.ref .nat [] "i")))) MaskOpt.none),
     Stmt.assign .real [] "m_new"
       (Op.max2 .nil (Op.ref .real [] "m") (Op.ref .real [] "xi")),
     Stmt.assign .real [] "l"
@@ -450,7 +450,7 @@ termination equals `onlineSoftmaxM xs N : WithBot ℝ`, which by the math
 identity equals `↑(tileMax xs)`. Same for `l`. No range precondition on
 input data. -/
 theorem online_normalizer_run
-    (xReg yReg : RegionName) (N : Nat) (_hN : 0 < N)
+    (xReg yReg : RegionName) (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (_hN : 0 < N)
     (s : BlockState) (xs : Fin N → ℝ)
     (_h_x : InputLoadedAt s xReg N xs) :
     ∃ t, exec (onlineNormalizerKernel xReg yReg N) s = some t ∧
@@ -464,7 +464,7 @@ theorem online_normalizer_run
   have h_init : P_online_softmax xs xReg s 0 s0 := by
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · show s0.regs .real [] "m" = some (Tile.scalar (onlineSoftmaxM xs 0))
-      simp [s0, BlockState.setReg]
+      simp [s0, BlockState.setReg, hBlock, hBlock']
       rfl
     · show s0.regs .real [] "l" = some (Tile.scalar (onlineSoftmaxL xs 0))
       simp [s0, BlockState.setReg]
@@ -492,10 +492,10 @@ theorem online_normalizer_run
       stepForLoopAux "i" 0 N
         [Stmt.assign .real [] "xi"
             (Op.load .real (MemAccess.region xReg
-              (Op.add .nat .nil
-                (Op.mul .nat .nil (Op.ref .nat [] "pid")
-                  (Op.constNat N))
-                (Op.ref .nat [] "i"))) MaskOpt.none),
+              (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
+                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
+                  (Op.constNat N)))
+                (Op.ref .nat [] "i")))) MaskOpt.none),
           Stmt.assign .real [] "m_new"
             (Op.max2 .nil (Op.ref .real [] "m") (Op.ref .real [] "xi")),
           Stmt.assign .real [] "l"
@@ -537,6 +537,8 @@ theorem online_normalizer_run
     MemAccess.eraseDType.eq_def, MaskOpt.eraseDType.eq_def, VeriTile.Triton.eraseDType,
     NumericDType.eraseDType, ComparableDType.eraseDType, ComputeDType.eraseDType,
     Except.bind, bind]
+    rw [exec_of_shapesValid ?hv]
+    case hv => simp [onlineSoftmaxLoopBody, hBlock, hBlock']
     show stepStmts _ s = some sLoop
     show stepStmts
         [ .assign .nat [] "pid" (.programId 0)
@@ -551,14 +553,14 @@ theorem online_normalizer_run
   exact ⟨sLoop, hExec, hm, hl, _hpid, hmem⟩
 
 /-- The recurrence-only helper returns the mathematical normalizer in registers. -/
-theorem online_softmax_correct (xReg yReg : RegionName) (N : Nat) (hN : 0 < N)
+theorem online_softmax_correct (xReg yReg : RegionName) (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N)
     (s : BlockState) (xs : Fin N → ℝ) (hx : InputLoadedAt s xReg N xs) :
     let final := exec (onlineNormalizerKernel xReg yReg N) s
     final.bind (fun s' => (s'.regs .real [] "m").map (fun t => t.data PUnit.unit))
         = some (onlineSoftmaxM xs N)
     ∧ final.bind (fun s' => (s'.regs .real [] "l").map (fun t => t.data PUnit.unit))
         = some (onlineSoftmaxL xs N) := by
-  obtain ⟨t, ht, hm, hl, _, _⟩ := online_normalizer_run xReg yReg N hN s xs hx
+  obtain ⟨t, ht, hm, hl, _, _⟩ := online_normalizer_run (hBlock := hBlock) (hBlock' := hBlock') xReg yReg N hN s xs hx
   change ((exec _ s).bind _ = _) ∧ ((exec _ s).bind _ = _)
   rw [ht]
   simp only [Option.bind_some, hm, hl, Option.map_some]
@@ -575,12 +577,14 @@ Statement-walk proof; the online-recurrence reading is layered on in
 `batchSoftmax_region_run` via `online_softmax_recurrence_eq_batch`. -/
 private theorem batchSoftmax_correct
     (xReg yReg : RegionName)
-    (B : Nat) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
+    (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
     (_h_x : InputLoadedAt s xReg B xs) :
     ∀ i : Fin B,
       observeAt (exec (batchSoftmaxKernel xReg yReg B) s) yReg B s.pid i
         = some (stableSpec xs (tileMax hB xs) i) := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  replace hBlock : (n + 1).isPowerOfTwo := hBlock
+  replace hBlock' : n < 1048576 := hBlock'
   intro i
   have h_inj : Function.Injective
       (fun idx : TileIndex [n + 1] => s.pid * (n + 1) + idx.1.val) := by
@@ -590,7 +594,7 @@ private theorem batchSoftmax_correct
   simp [observeAt, exec, batchSoftmaxKernel, stableSoftmaxKernel, stepStmts,
         stepStmt, Tile.bop, Tile.uop,
         NumericDType.add, NumericDType.mul, NumericDType.sub,
-        NumericDType.div, stableSpec, tileMax]
+        NumericDType.div, stableSpec, tileMax, hBlock, hBlock']
   repeat unfold evalOp
   simp [Tile.reduceSum, Tile.reduceSumDrop,
         Tile.reduceMax, Tile.reduceMaxDrop,
@@ -648,18 +652,20 @@ theorem normalization_region_run (x y : RegionName) (N : Nat)
 by the run. Non-emptiness is needed because `Tile.reduceMax` (hence the
 kernel's termination) is only defined on positive-length axes. -/
 private theorem batchSoftmax_frame (xReg yReg : RegionName)
-    (B : Nat) (hB : 0 < B) (s s1 : BlockState)
+    (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s s1 : BlockState)
     (hExec : exec ((batchSoftmaxKernel xReg yReg B).toAlgKernel) s
       = some s1)
     (r : RegionName) (o : Nat)
     (hmiss : ∀ i : Fin B, ¬(yReg = r ∧ s.pid * B + i.val = o)) :
     s1.mem r o = s.mem r o := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  replace hBlock : (n + 1).isPowerOfTwo := hBlock
+  replace hBlock' : n < 1048576 := hBlock'
   simp [exec, batchSoftmaxKernel, stableSoftmaxKernel,
     ComputeKernel.toAlgKernel, stepStmts,
     stepStmt, Tile.bop, Tile.uop,
     NumericDType.add, NumericDType.mul, NumericDType.sub,
-    NumericDType.div] at hExec
+    NumericDType.div, hBlock, hBlock'] at hExec
   repeat unfold evalOp at hExec
   simp [Tile.reduceSum, Tile.reduceSumDrop, Tile.reduceMax, Tile.reduceMaxDrop,
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex] at hExec
@@ -674,7 +680,7 @@ output window holding the **online recurrence** `exp (xs j − M_B) / L_B`
 `online_softmax_recurrence_eq_batch`), and frame, from any launch state
 whose input window is loaded. This is what the `⊨` headline transports to
 flat memory. -/
-theorem batchSoftmax_region_run (B : Nat) (hB : 0 < B)
+theorem batchSoftmax_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B)
     (s₀ : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ j : Fin B, s₀.readMem ⟨"x"⟩ (s₀.pid * B + j.val) = xs j) :
     ∃ s1, exec ((batchSoftmaxKernel ⟨"x"⟩ ⟨"y"⟩ B).toAlgKernel) s₀
@@ -694,7 +700,7 @@ theorem batchSoftmax_region_run (B : Nat) (hB : 0 < B)
       = ∑ k, Real.exp (xs k - tileMax hB xs) := by
     rw [(online_softmax_recurrence_eq_batch hB xs).2]
     exact WithBot.unbotD_coe 0 _
-  have hobs := batchSoftmax_correct ⟨"x"⟩ ⟨"y"⟩ B hB s₀ xs hx
+  have hobs := batchSoftmax_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ B hB s₀ xs hx
   rw [show exec (batchSoftmaxKernel ⟨"x"⟩ ⟨"y"⟩ B) s₀
       = exec ((batchSoftmaxKernel ⟨"x"⟩ ⟨"y"⟩ B).toAlgKernel) s₀ from rfl]
     at hobs
@@ -709,7 +715,7 @@ theorem batchSoftmax_region_run (B : Nat) (hB : 0 < B)
         rw [hsrc] at this
         rw [hM, hL]
         simpa [observeAt, stableSpec] using this
-      · refine batchSoftmax_frame ⟨"x"⟩ ⟨"y"⟩ B hB s₀ s1 hsrc r o
+      · refine batchSoftmax_frame (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ B hB s₀ s1 hsrc r o
           (fun i ⟨hr, ho⟩ => ?_)
         rcases hcond with hne | hno
         · exact hne hr.symm
@@ -777,9 +783,9 @@ theorem batchSoftmax_traceSafe (xReg yReg : RegionName)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
-  rw [show evalOp (Op.add .nat .scalarL
-      (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat B))
-      (Op.arange B))
+  rw [show evalOp (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat B)))
+      (Op.arange B)))
       (s.setReg "pid" .nat [] (Tile.scalar (dtype := .nat) (s.pids 0)))
       = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by
     simp [Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
@@ -825,17 +831,17 @@ theorem batchSoftmax_flattenOk (xReg yReg : RegionName) (B : Nat) :
   simp [batchSoftmaxKernel, stableSoftmaxKernel, ComputeKernel.toAlgKernel,
     StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
 
-theorem online_output_run (N : Nat) (hN : 0 < N)
+theorem online_output_run (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N)
     (s : BlockState) (xs : Fin N → ℝ) (hx : InputLoadedAt s "x" N xs) :
     Spec.Real (∃ t, exec (onlineSoftmaxKernel "x" "y" N) s = some t ∧
       (∀ i : Fin N, t.readMem "y" (s.pid * N + i.val) =
         Real.exp (xs i - tileMax hN xs) / ∑ j, Real.exp (xs j - tileMax hN xs)) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin N, o ≠ s.pid * N + i.val) → t.mem r o = s.mem r o)) := by
-  obtain ⟨a, ha, hm, hl, hpid, hmem⟩ := online_normalizer_run "x" "y" N hN s xs hx
+  obtain ⟨a, ha, hm, hl, hpid, hmem⟩ := online_normalizer_run (hBlock := hBlock) (hBlock' := hBlock') "x" "y" N hN s xs hx
   rw [(online_softmax_recurrence_eq_batch hN xs).1] at hm
   rw [(online_softmax_recurrence_eq_batch hN xs).2] at hl
   have hx' : InputLoadedAt a "x" N xs := by
-    simpa [InputLoadedAt, BlockState.readMem, hpid, hmem] using hx
+    simpa [InputLoadedAt, BlockState.readMem, hpid, hmem, hBlock, hBlock'] using hx
   obtain ⟨b, hb, hout, hf⟩ := normalization_region_run "x" "y" N a xs _ _ hm hl hx'
   refine ⟨b, ?_, ?_, ?_⟩
   · have hbody : (onlineSoftmaxKernel "x" "y" N).toAlgKernel.body =
@@ -850,9 +856,11 @@ theorem online_output_run (N : Nat) (hN : 0 < N)
     MemAccess.eraseDType.eq_def, MaskOpt.eraseDType.eq_def, VeriTile.Triton.eraseDType,
     NumericDType.eraseDType, ComparableDType.eraseDType, ComputeDType.eraseDType,
     Except.bind, bind]
+    rw [exec_of_shapesValid ?hv]
+    case hv => simp [onlineSoftmaxLoopBody, hBlock, hBlock']
     change stepStmts _ s = some b
     rw [hbody]
-    exact (stepStmts.append_some ha).trans hb
+    exact (stepStmts.append_some (stepStmts_of_exec ha)).trans hb
   · simpa [hpid, batchSoftmaxM, batchSoftmaxL] using hout
   · simpa [hpid, hmem] using hf
 

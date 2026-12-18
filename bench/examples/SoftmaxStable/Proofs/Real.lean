@@ -49,7 +49,7 @@ theorem stable_projection (xReg yReg : RegionName) (B : Nat) :
   simp [naiveMathKernel]
 
 /-- Value, termination, and untouched-memory obligations for the naive kernel. -/
-theorem naive_region_run (B : Nat) (s : BlockState) (xs : Fin B → ℝ)
+theorem naive_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * B + i.val) = xs i) :
     ∃ s1, exec (naiveMathKernel "x" "y" B).toAlgKernel s = some s1 ∧
       (∀ i : Fin B, s1.readMem "y" (s.pid * B + i.val) = naiveSpec xs i) ∧
@@ -59,10 +59,10 @@ theorem naive_region_run (B : Nat) (s : BlockState) (xs : Fin B → ℝ)
     rintro ⟨a, _⟩ ⟨b, _⟩ hab
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
-  simp only [BlockState.pid_eq] at hx ⊢
+  simp only [BlockState.pid_eq, hBlock, hBlock'] at hx ⊢
   simp [naiveMathKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.div,
-    Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
+    Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hx, naiveSpec]

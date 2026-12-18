@@ -40,12 +40,7 @@ theorem loop_add_commute (R : FP.ScalarArithmetic.Rules) (stop : Nat) :
 
 /-- info: FP assumptions used by loop_add_commute:
 ---
-info:   none
----
-info: Strict model certificates used by loop_add_commute:
----
-info:   model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values
-    certificate: List.Forall₂.cons (FP.ScalarArithmetic.strict_certificate FP.ScalarArithmetic.Atom.addCommute rfl) List.Forall₂.nil -/
+info:   add_commute -/
 #guard_msgs in
 #print_fp_assumptions loop_add_commute
 
@@ -84,12 +79,7 @@ theorem nested_ranges (R : FP.ScalarArithmetic.Rules) (outer innerStop : Nat) :
 
 /-- info: FP assumptions used by nested_ranges:
 ---
-info:   none
----
-info: Strict model certificates used by nested_ranges:
----
-info:   model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values
-    certificate: List.Forall₂.cons (FP.ScalarArithmetic.strict_certificate FP.ScalarArithmetic.Atom.addCommute rfl) List.Forall₂.nil -/
+info:   add_commute -/
 #guard_msgs in
 #print_fp_assumptions nested_ranges
 
@@ -121,10 +111,14 @@ example (R : FP.ScalarArithmetic.Rules) : True := by
       all_goals solve_fp
   trivial
 
-example : program false 2 ≡[([] : Spec.Assumptions FP.GuardedFragment)]
-    program true 2 := by
-  split_equiv
-  all_goals solve_fp
+-- An empty rule table supplies no commutation.
+example : True := by
+  fail_if_success
+    have : program false 2 ≡[([] : Spec.Assumptions FP.GuardedFragment)]
+        program true 2 := by
+      split_equiv
+      all_goals solve_fp
+  trivial
 
 private def model : Algebra Nat where
   literal := fun _ _ _ => 1
@@ -208,12 +202,7 @@ theorem explicit_cast_preserved (R : FP.ScalarArithmetic.Rules) :
 
 /-- info: FP assumptions used by explicit_cast_preserved:
 ---
-info:   none
----
-info: Strict model certificates used by explicit_cast_preserved:
----
-info:   model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values
-    certificate: List.Forall₂.cons (FP.ScalarArithmetic.strict_certificate FP.ScalarArithmetic.Atom.mulCommute rfl) List.Forall₂.nil -/
+info:   mul_commute -/
 #guard_msgs in
 #print_fp_assumptions explicit_cast_preserved
 

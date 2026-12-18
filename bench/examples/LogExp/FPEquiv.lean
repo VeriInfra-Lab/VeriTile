@@ -1,47 +1,20 @@
-import bench.examples.LogExp.IO
-import bench.examples.LogExp.Contract
-import VeriTile.Triton.Source
-import bench.examples.LogExp.Kernels
-import bench.examples.LogExp.Proofs.FP
-import VeriTile.Triton.Float.LogExp
-import VeriTile.Triton.Float.Kernel
+import bench.examples.LogExp.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
 
-/-! FP equivalence of the sources in Kernels.lean.
-The IO contracts and required numerical domains are stated below; detailed
-execution and scalar derivations are in Proofs/FP.lean. -/
+/-! LogExp: the public floating-point statement in the rounded-real semantics.
 
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
+
+namespace VeriTile.Bench.Examples.LogExp.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
+open scoped VeriTile.Spec
 noncomputable section
 
-namespace VeriTile.Bench.Examples.LogExp.FPEquiv
-open Triton FP FP.Structural FP.Guarded FP.LogExp
-open scoped VeriTile.Spec
+refutation inequivalence (R : Rules) : original 1 ≡[R] candidate 1 :=
+  inequivalence_proof R
 
-set_option maxHeartbeats 1600000
-
-/-- The original kernel's input/output windows, domain and fp32 profile. -/
-def originalIO (xReg yReg : RegionName) (B : Nat) : FP.PrefixKernel₁ where
-  io := typedIO xReg yReg B
-  domain := domain xReg B
-  defaultPrecision := some .fp32
-
-/-- Same interface and domain; the implementation is `optimizedKernel`. -/
-def optimizedIO (xReg yReg : RegionName) (B : Nat) : FP.PrefixKernel₁ :=
-  { originalIO xReg yReg B with
-    io := (originalIO xReg yReg B).io.withKernel (log_exp_guardedKernel xReg yReg B) }
-
-/-- Under the admitted guarded relation, both kernels succeed, write equivalent
-fp32 outputs and preserve all other memory. Dimensions remain symbolic. -/
-specification log_exp_equiv (R : Rules)
-    (xReg yReg : RegionName) (blockSize : Nat) :
-    originalIO xReg yReg blockSize ≡[R] optimizedIO xReg yReg blockSize := by
-  apply Spec.FloatingPoint.ofNumerical (lhs := originalIO xReg yReg blockSize)
-    (rhs := optimizedIO xReg yReg blockSize) (structural := fun _ _ => False) rfl rfl
-  exact Execution.equivalent R xReg yReg blockSize
-
-#print_fp_assumptions log_exp_equiv
-
-#guard_msgs (drop info) in
-#auditModuleAxioms
-
-end VeriTile.Bench.Examples.LogExp.FPEquiv
+#axiomsClean inequivalence
+end
+end VeriTile.Bench.Examples.LogExp.RoundedFP

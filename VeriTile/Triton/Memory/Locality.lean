@@ -566,6 +566,12 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds c s₁ s₂ hag hms.1,
         evalOp_agreeOn bounds a s₁ s₂ hag hms.2]
+  | _, _, .intFit t a, s₁, s₂, hag, hms => by
+      simp only [Op.SafeAt] at hms
+      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
+  | _, _, .natFit t a, s₁, s₂, hag, hms => by
+      simp only [Op.SafeAt] at hms
+      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
   | _, _, .reduceMin ax kd a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
@@ -1379,7 +1385,7 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
                       (fun i => (ps.data i).region) (fun i => (ps.data i).address (TileShape.indexToList sh i))
                       (fun i => values.data i) (fun i => ms.data i && (ps.data i).inBounds (TileShape.indexToList sh i) bc)
                       bounds.Window (TileShape.allIndices sh) s₁ s₂ hag)
-  | .atomicAdd hnum sh mem val mask, s₁, s₂, hms, hag => by
+  | .atomicAdd hnum sh mem val mask _, s₁, s₂, hms, hag => by
       simp only [Stmt.TraceSafe] at hms
       rcases mask with _ | m | ⟨m, o⟩ <;> rcases mem with ⟨r, off⟩ | p | ⟨p, bc⟩
       · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
@@ -1876,7 +1882,11 @@ answer. -/
 theorem exec_agreeOn (bounds : RegionBounds) (k : Kernel)
     (s₁ s₂ : BlockState) (hms : k.TraceSafe bounds s₁)
     (hag : s₁.AgreeOn bounds.Window s₂) :
-    OptionRel (BlockState.AgreeOn bounds.Window) (exec k s₁) (exec k s₂) :=
-  stepStmts_agreeOn bounds k.body s₁ s₂ hms hag
+    OptionRel (BlockState.AgreeOn bounds.Window) (exec k s₁) (exec k s₂) := by
+  by_cases hv : k.ShapesValid
+  · rw [exec_of_shapesValid hv, exec_of_shapesValid hv]
+    exact stepStmts_agreeOn bounds k.body s₁ s₂ hms hag
+  · rw [exec_of_not_shapesValid hv, exec_of_not_shapesValid hv]
+    exact OptionRel.none
 
 end VeriTile.Triton
