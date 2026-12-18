@@ -689,8 +689,16 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   `sanitize_overflow` argument, a debug-mode check, is not accepted.
 - Pointwise comparisons: `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or
   `.nat`, producing `.bool`.
-- Boolean ops: `tl.logical_and`, `tl.logical_or`, `tl.logical_not`, plus mask
-  operator spellings `a & b`, `a | b`, and `~a` on `.bool` values.
+- Boolean ops: the tensor members `a.logical_and(b)` and `a.logical_or(b)`,
+  `not a`, and the mask operator spellings `a & b`, `a | b` and `~a` on
+  `.bool` values. Triton 3.7.1 has no functions `tl.logical_and`,
+  `tl.logical_or` or `tl.logical_not`, so those spellings are rejected.
+- Tensor methods: Triton 3.7.1 defines each tensor member as the `tl`
+  function with the tensor as its first argument, so `x.f(args)` is
+  `tl.f(x, args)` (for example `m.reshape(2, 8)`, `acc.sum(axis=1)`,
+  `k.trans()`, `x.exp().sum(axis=1)`). A method is supported exactly when its
+  function form is. The memory members (`x.store`, `x.atomic_add`, ...) are
+  statements and are not accepted as methods.
 - Nat bitwise ops: `&`, `|`, `^`, `<<`, `>>` on the `.nat` channel. `~` is
   not modeled for `.nat`, because mathematical naturals do not have a finite
   width; signed/fixed-width bitwise semantics is deferred to the fixed-width
@@ -1513,7 +1521,8 @@ current semantic contract.
 | Multi-assign | Supported | `x, y = e1, e2` parallel binding; `value, index = tl.max(..., return_indices=True)` tuple-op binding |
 | Arithmetic | Supported | `+`, `-`, `*`, `/` (and `tl.add`, `tl.sub`, `tl.mul`) on same-channel numeric operands; `//`, `%` on integer channels; `tl.cdiv` on integer channels; `ptr + nat` for pointer offsets |
 | Comparisons | Supported | `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or `.nat` |
-| Boolean ops | Supported | `tl.logical_and`, `tl.logical_or`, `tl.logical_not`, plus `&`, `|`, `~` mask spellings |
+| Boolean ops | Supported | `a.logical_and(b)`, `a.logical_or(b)`, `not a`, plus `&`, `|`, `~` mask spellings; `tl.logical_*` functions do not exist in Triton 3.7.1 |
+| Tensor methods | Supported | `x.f(args)` as `tl.f(x, args)` for every `tl.f` the DSL supports |
 | Nat bitwise ops | Limited | `&`, `|`, `^`, `<<`, `>>` on `.nat`; no `.nat ~` and no signed fixed-width bitwise semantics yet |
 | Pointwise select | Supported | `tl.where(cond, a, b)` with scalar lifting and matching non-scalar shapes |
 | Unary math | Supported | `tl.exp`, `tl.exp2`, `tl.log`, `tl.log2`, `tl.sigmoid`, `tl.sqrt`, `libdevice.tanh`, `tl.sin`, `tl.cos`, `libdevice.tan`, `libdevice.atan`, `libdevice.cosh`, `libdevice.sinh`, `tl.erf`, `tl.extra.cuda.libdevice.erf`; floating dtype tags project to `.real` for algorithm proofs |
