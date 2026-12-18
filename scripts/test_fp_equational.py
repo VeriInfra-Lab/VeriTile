@@ -50,9 +50,8 @@ run_cmd do
 '''
         output = self.lean(source)
         self.assertIn("FP assumptions used by rowwise_sum_equiv:\n", output)
-        self.assertNotIn("\n  add_commute\n", output)
-        self.assertIn("Strict model certificates used by rowwise_sum_equiv:", output)
-        self.assertIn("ScalarArithmetic.Atom.addCommute", output)
+        self.assertIn("\n  add_commute\n", output)
+        self.assertNotIn("Strict model certificates used by", output)
         self.assertNotIn("unresolved FP proof:", output)
         self.assertIn("\n  add_assoc\n", output)
         self.assertIn("\n  add_zero\n", output)

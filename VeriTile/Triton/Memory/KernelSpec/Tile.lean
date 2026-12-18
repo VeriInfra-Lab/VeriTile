@@ -225,14 +225,14 @@ theorem Implements.intro (io : MaskedTileKernelIO₁)
 `io ⊨[R, outDType] f` for the tile-indexed masked one-input family. Verbatim
 `Implements` with two changes: the kernel runs under `execR R`, and each active
 output cell is read back at `outDType` and must hold
-`R.round outDType (f pid xs i)`.
+`R.round.round outDType (f pid xs i)`.
 
 `outDType` is the dtype the kernel's terminal store writes at, and it is an
 explicit argument rather than a field of `io` for the same reason as elsewhere in
 this file: `Implements` and `ImplementsR` would otherwise print with the same
 signature, and a three-hole `io ⊨[R] f` would render the `.fp16` and `.real`
 faces identically. -/
-def ImplementsR (io : MaskedTileKernelIO₁) (R : RoundingModel)
+def ImplementsR (io : MaskedTileKernelIO₁) (R : MachineModel)
     (outDType : FloatDType)
     (f : Nat → (TileIndex io.shape → ℝ) → TileIndex io.shape → ℝ) : Prop :=
   ∀ A : FlatAlloc,
@@ -254,7 +254,7 @@ def ImplementsR (io : MaskedTileKernelIO₁) (R : RoundingModel)
         = some s'
       ∧ (∀ i : TileIndex io.shape, io.writeMask pid i →
           s'.readMemAs outDType A.flat (A.addr io.out (io.write pid i))
-            = outDType.ofReal (R.round outDType (f pid xs i)))
+            = outDType.ofReal (R.round.round outDType (f pid xs i)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ∀ i : TileIndex io.shape, io.writeMask pid i →
@@ -269,7 +269,7 @@ def ImplementsR (io : MaskedTileKernelIO₁) (R : RoundingModel)
 core `UKernelIO.ImplementsR.intro` (at the constant output grid
 `fun _ => outDType`). Obligations are the usual three, with the safety walk at
 `Kernel.TraceSafeR R` and `hrun` returning a rounded region-model triple. -/
-theorem ImplementsR.intro (io : MaskedTileKernelIO₁) {R : RoundingModel}
+theorem ImplementsR.intro (io : MaskedTileKernelIO₁) {R : MachineModel}
     {outDType : FloatDType}
     {f : Nat → (TileIndex io.shape → ℝ) → TileIndex io.shape → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -285,7 +285,7 @@ theorem ImplementsR.intro (io : MaskedTileKernelIO₁) {R : RoundingModel}
       ∃ s1, execR R (io.kernel.toAlgKernel) s₀ = some s1
         ∧ (∀ i : TileIndex io.shape, io.writeMask s₀.pid i →
             s1.readMemAs outDType io.out (io.write s₀.pid i)
-              = outDType.ofReal (R.round outDType (f s₀.pid xs i)))
+              = outDType.ofReal (R.round.round outDType (f s₀.pid xs i)))
         ∧ (∀ r o,
             (r ≠ io.out ∨
               ∀ i : TileIndex io.shape, io.writeMask s₀.pid i →
@@ -340,10 +340,10 @@ theorem ImplementsR.intro (io : MaskedTileKernelIO₁) {R : RoundingModel}
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
-    show outDType.ofReal (R.round outDType (f pid
+    show outDType.ofReal (R.round.round outDType (f pid
         (fun i => xs ((TileShape.allIndices io.shape).get (tilePos io.shape i)))
         ((TileShape.allIndices io.shape).get j)))
-      = outDType.ofReal (R.round outDType
+      = outDType.ofReal (R.round.round outDType
           (f pid xs ((TileShape.allIndices io.shape).get j)))
     rw [hxs]
   · intro r' o' hcond
@@ -892,14 +892,14 @@ theorem Implements.intro (io : MaskedTileShapedKernelIO₂)
 `io ⊨[R, outDType] f` for the per-channel-shape two-input family. Verbatim
 `Implements` with two changes: the kernel runs under `execR R`, and each active
 output cell is read back at `outDType` and must hold
-`R.round outDType (f pid₀ pid₁ xs ys o)`.
+`R.round.round outDType (f pid₀ pid₁ xs ys o)`.
 
 This is the face a **narrowing** contraction wants: when the kernel's terminal
 cast names a rounding grid (`.to(tl.float16)` lowers to
 `Op.castFloat _ .fp16`, unlike `.to(tl.float32)` which erases to `.real`), the
-`R.round outDType` on the right is not decoration — it is the quantization the
+`R.round.round outDType` on the right is not decoration — it is the quantization the
 kernel actually performs, and `f` stays the exact ℝ contraction. -/
-def ImplementsR (io : MaskedTileShapedKernelIO₂) (R : RoundingModel)
+def ImplementsR (io : MaskedTileShapedKernelIO₂) (R : MachineModel)
     (outDType : FloatDType)
     (f : Nat → Nat → (TileIndex io.shape1 → ℝ) → (TileIndex io.shape2 → ℝ) →
       TileIndex io.shapeOut → ℝ) : Prop :=
@@ -928,7 +928,7 @@ def ImplementsR (io : MaskedTileShapedKernelIO₂) (R : RoundingModel)
         = some s'
       ∧ (∀ o : TileIndex io.shapeOut, io.writeMask pid₀ pid₁ o →
           s'.readMemAs outDType A.flat (A.addr io.out (io.write pid₀ pid₁ o))
-            = outDType.ofReal (R.round outDType (f pid₀ pid₁ xs ys o)))
+            = outDType.ofReal (R.round.round outDType (f pid₀ pid₁ xs ys o)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ∀ o : TileIndex io.shapeOut, io.writeMask pid₀ pid₁ o →
@@ -942,7 +942,7 @@ def ImplementsR (io : MaskedTileShapedKernelIO₂) (R : RoundingModel)
 `Implements.intro`, riding the same `toU` embedding through the family's rounding
 core `UKernelIO.ImplementsR.intro` (at the constant output grid
 `fun _ => outDType`). -/
-theorem ImplementsR.intro (io : MaskedTileShapedKernelIO₂) {R : RoundingModel}
+theorem ImplementsR.intro (io : MaskedTileShapedKernelIO₂) {R : MachineModel}
     {outDType : FloatDType}
     {f : Nat → Nat → (TileIndex io.shape1 → ℝ) → (TileIndex io.shape2 → ℝ) →
       TileIndex io.shapeOut → ℝ}
@@ -966,7 +966,7 @@ theorem ImplementsR.intro (io : MaskedTileShapedKernelIO₂) {R : RoundingModel}
             io.writeMask (s₀.pids 0) (s₀.pids 1) o →
             s1.readMemAs outDType io.out (io.write (s₀.pids 0) (s₀.pids 1) o)
               = outDType.ofReal
-                  (R.round outDType (f (s₀.pids 0) (s₀.pids 1) xs ys o)))
+                  (R.round.round outDType (f (s₀.pids 0) (s₀.pids 1) xs ys o)))
         ∧ (∀ r o',
             (r ≠ io.out ∨
               ∀ o : TileIndex io.shapeOut,
@@ -1051,13 +1051,13 @@ theorem ImplementsR.intro (io : MaskedTileShapedKernelIO₂) {R : RoundingModel}
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
-    show outDType.ofReal (R.round outDType (f pid₀ pid₁
+    show outDType.ofReal (R.round.round outDType (f pid₀ pid₁
         (fun i =>
           xs ((TileShape.allIndices io.shape1).get (tilePos io.shape1 i)))
         (fun i =>
           ys ((TileShape.allIndices io.shape2).get (tilePos io.shape2 i)))
         ((TileShape.allIndices io.shapeOut).get j)))
-      = outDType.ofReal (R.round outDType
+      = outDType.ofReal (R.round.round outDType
           (f pid₀ pid₁ xs ys ((TileShape.allIndices io.shapeOut).get j)))
     rw [hxs, hys]
   · intro r' o' hcond

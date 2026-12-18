@@ -122,7 +122,7 @@ theorem displayed_values (s : BlockState)
       observeAt (exec (add_kernel ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ 4) s) ⟨"out"⟩ 4 s.pid i
         = some (({vector(actual)} : Fin 4 → ℝ) i) := by
   intro i
-  rw [add_kernel_correct ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ 4 (by decide) s _ _ hx hy]
+  rw [add_kernel_correct ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ 4 (by simp) (by decide) (by decide) s _ _ hx hy]
   fin_cases i <;> norm_num
 
 #axiomsClean displayed_values

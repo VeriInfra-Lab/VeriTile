@@ -1,5 +1,9 @@
 # Decomposing, proving and disproving program equivalence
 
+> No step is free of evidence: every arithmetic rewrite, commutation of `+`
+> and `*` included, is an admitted row of the rule table. A statement
+> under the empty rule list `≡[[]]` now needs a rule table parameter.
+
 The two tactics compose syntax derivations using the existing equivalence
 notation. Guarded atoms keep their conditions in those syntax fragments:
 
@@ -20,8 +24,8 @@ theorem association_atom (R : Rules) : [lhs .addAssociate] ≡[R] [rhs .addAssoc
 
 Both tactics construct proof terms checked by Lean. Lifting this scalar atom
 to a program additionally requires its conditions at the actual operand
-values. The association example uses an admitted experimental rule; commutation
-at matching FP32 sites can instead use a strict model certificate. [VectorAdd/FPEquiv.lean](../bench/examples/VectorAdd/FPEquiv.lean) uses
+values. The association example uses an admitted experimental rule, and so does
+commutation at matching FP32 sites. [VectorAdd/FPEquiv.lean](../bench/examples/VectorAdd/FPEquiv.lean) uses
 the two tactics to apply the checked `GuardedRewrite.add_commute` bridge; a raw report row
 must not be rebound to an unguarded program fragment.
 
@@ -89,7 +93,7 @@ Import `VeriTile.Triton.Float.RewriteTactics` to use `split_equiv` followed
 by `all_goals solve_fp`. The semantic adapter retains the program-point domains
 and applies the checked bridge lemmas, including explicit fp32 compute tags.
 The scalar HyperConnectionsWidth example composes two sites and reports
-`mul_commute` as a strict model certificate, with no experimental atom. It uses the same decomposition path as the matrix examples
+`mul_commute` as its experimental atom. It uses the same decomposition path as the matrix examples
 below, with the source's explicit precision instead of a default fp32 profile.
 
 ## General matrix program rewrites
@@ -127,7 +131,7 @@ strides; its sole numerical assumption is `div_mul_rcp`.
 
 `Site.addScalar` checks both a tile and a scalar after the actual prefix. Its
 contextual lemma swaps `tile + scalar` (scalar-right broadcast) to
-`scalar + tile` (scalar-left broadcast), using the matching strict FP32 `add_commute` certificate. The scalar
+`scalar + tile` (scalar-left broadcast), using the admitted `add_commute` row. The scalar
 may be a literal or a computed value. Both operands must be finite; positivity
 and nonzero are not required. The `add_value/FPEquiv.lean` benchmark uses this
 path with symbolic element count, block size and scalar value. A guard on the
@@ -236,14 +240,13 @@ checks every intermediate operand on both paths. Tree normalization justifies
 its zero steps using the existing `add_zero` atom. The statement covers symbolic
 row sizes, including zero, successful execution and both memory frames.
 
-Abridged report (the strict section also prints the model identity and certificate term):
+Report:
 
 ```text
 FP assumptions used by rowwise_sum_equiv:
   add_assoc
-  add_zero
-Strict model certificates used by rowwise_sum_equiv:
   add_commute
+  add_zero
 ```
 
 Run `python3 -m unittest scripts.test_equiv_tactics` for the tactic regressions.
