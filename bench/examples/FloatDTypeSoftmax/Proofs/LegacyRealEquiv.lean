@@ -95,6 +95,11 @@ private theorem erased_projection (ck : ComputeKernel)
 
 
 /-! ## Supporting lemmas (private plumbing) -/
+/- After `obtain ⟨n, rfl⟩`, `simp` states the launch condition on `n`. -/
+private theorem succ_block_pow {n : Nat} [h : Fact (n + 1).isPowerOfTwo] : (n + 1).isPowerOfTwo := h.out
+private theorem succ_block_lt {n : Nat} [h : Fact (n + 1 ≤ 1048576)] : n < 1048576 := h.out
+attribute [local simp] succ_block_pow succ_block_lt
+
 section FloatDTypeEquiv.lemmas
 
 /-- The erased fp32 divide kernel's projected body, pinned to its literal
@@ -108,10 +113,10 @@ private theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
       = Kernel.mk [xReg] [yReg]
           [Stmt.assign TileDType.nat [] "pid" (Op.programId 0),
            Stmt.assign TileDType.nat [N] "offs"
-             (Op.add NumericDType.nat Broadcast.scalarL
-               (Op.mul NumericDType.nat Broadcast.nil
-                 (Op.ref TileDType.nat [] "pid") (Op.constNat N))
-               (Op.arange N)),
+             (Op.natFit (IntType.i32 : IntCheck) (Op.add NumericDType.nat Broadcast.scalarL
+               (Op.natFit (IntType.i32 : IntCheck) (Op.mul NumericDType.nat Broadcast.nil
+                 (Op.ref TileDType.nat [] "pid") (Op.constNat N)))
+               (Op.arange N))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
                (MemAccess.region xReg (Op.ref TileDType.nat [N] "offs"))
@@ -152,10 +157,10 @@ private theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
       = Kernel.mk [xReg] [yReg]
           [Stmt.assign TileDType.nat [] "pid" (Op.programId 0),
            Stmt.assign TileDType.nat [N] "offs"
-             (Op.add NumericDType.nat Broadcast.scalarL
-               (Op.mul NumericDType.nat Broadcast.nil
-                 (Op.ref TileDType.nat [] "pid") (Op.constNat N))
-               (Op.arange N)),
+             (Op.natFit (IntType.i32 : IntCheck) (Op.add NumericDType.nat Broadcast.scalarL
+               (Op.natFit (IntType.i32 : IntCheck) (Op.mul NumericDType.nat Broadcast.nil
+                 (Op.ref TileDType.nat [] "pid") (Op.constNat N)))
+               (Op.arange N))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
                (MemAccess.region xReg (Op.ref TileDType.nat [N] "offs"))
@@ -219,6 +224,12 @@ section FloatDTypeEquiv.theorems
 (nonempty), the state, and the rounding model `R`. -/
 variable (xReg yReg : RegionName) (N : Nat) (hN : 0 < N) (s : BlockState)
 variable (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact N.isPowerOfTwo] [blockMax : Fact (N ≤ 1048576)]
+private theorem block_pow_1 : N.isPowerOfTwo := blockPow.out
+private theorem block_max_1 : N ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_1 block_max_1
 
 include hN in
 /-- **divide refines reciprocal** (`ComputeRefine.Refines R`, no scratch, on
@@ -233,6 +244,8 @@ theorem softmax_reciprocal_refinement_view :
       ((stable_softmax_fp64Kernel xReg yReg N).eraseDType)
       ((reciprocal_softmax_fp64Kernel xReg yReg N).eraseDType) s [] := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   apply ComputeKernel.computeRefineR_of_toAlgKernel
     (erased_projection _ (by rfl)) (erased_projection _ (by rfl))
   intro s0 lhs' rhs' hL hR hs0
@@ -275,6 +288,12 @@ section FloatDTypeEquiv.regionRun
 
 variable (xReg yReg : RegionName) (N : Nat) (s : BlockState)
 variable (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact N.isPowerOfTwo] [blockMax : Fact (N ≤ 1048576)]
+private theorem block_pow_2 : N.isPowerOfTwo := blockPow.out
+private theorem block_max_2 : N ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_2 block_max_2
 
 /-- The erased divide kernel terminates under `execR R` from every state. -/
 private theorem softmaxDiv_execR_isSome (hN : 0 < N) :
@@ -282,6 +301,8 @@ private theorem softmaxDiv_execR_isSome (hN : 0 < N) :
         (((stable_softmax_fp64Kernel xReg yReg N).eraseDType).toAlgKernel) s
       = some s' := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   rw [floatStable_erased_toAlg]
   simp [execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
@@ -296,6 +317,8 @@ private theorem softmaxRecip_execR_isSome (hN : 0 < N) :
         (((reciprocal_softmax_fp64Kernel xReg yReg N).eraseDType).toAlgKernel) s
       = some s' := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   rw [floatRecip_erased_toAlg]
   simp [execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
@@ -313,6 +336,8 @@ private theorem softmaxDiv_preservesR (hN : 0 < N) (s' : BlockState)
     (hcond : r ≠ yReg ∨ ∀ j : Fin N, o ≠ s.pid * N + j.val) :
     s'.mem r o = s.mem r o := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   simp only [BlockState.pid_eq] at hcond
   rw [floatStable_erased_toAlg] at hExec
   simp [execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
@@ -338,6 +363,8 @@ private theorem softmaxRecip_preservesR (hN : 0 < N) (s' : BlockState)
     (hcond : r ≠ yReg ∨ ∀ j : Fin N, o ≠ s.pid * N + j.val) :
     s'.mem r o = s.mem r o := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   simp only [BlockState.pid_eq] at hcond
   rw [floatRecip_erased_toAlg] at hExec
   simp [execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
@@ -371,6 +398,12 @@ section FloatDTypeEquiv.bridge
 
 variable (xReg yReg : RegionName) (N : Nat) (s : BlockState)
 variable (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact N.isPowerOfTwo] [blockMax : Fact (N ≤ 1048576)]
+private theorem block_pow_3 : N.isPowerOfTwo := blockPow.out
+private theorem block_max_3 : N ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_3 block_max_3
 
 /-- The erased divide kernel sits inside the bridge's covered fragment. -/
 theorem softmaxDiv_flattenOk :
@@ -397,6 +430,8 @@ theorem softmaxDiv_traceSafeR (hN : 0 < N) (bounds : RegionBounds)
     Kernel.TraceSafeR R bounds
       (((stable_softmax_fp64Kernel xReg yReg N).eraseDType).toAlgKernel) s := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   rw [floatStable_erased_toAlg]
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy
@@ -421,6 +456,8 @@ theorem softmaxRecip_traceSafeR (hN : 0 < N) (bounds : RegionBounds)
     Kernel.TraceSafeR R bounds
       (((reciprocal_softmax_fp64Kernel xReg yReg N).eraseDType).toAlgKernel) s := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
+  haveI : Fact (n + 1).isPowerOfTwo := ⟨blockPow.out⟩
+  haveI : Fact (n + 1 ≤ 1048576) := ⟨blockMax.out⟩
   rw [floatRecip_erased_toAlg]
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy
@@ -483,9 +520,11 @@ kernels — termination and the frames from the computational unfold, the
 unpacked at the execution pair by the library `ComputeRefine.Refines.out` —
 plus the flat-memory bridge side conditions (`FlattenOk` + `TraceSafeR` per
 kernel). -/
-specification float_softmax_reciprocal_equiv (R : RoundingModel) (B : Nat)
+specification float_softmax_reciprocal_equiv (R : RoundingModel) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) :
     floatSoftmaxDivIO B ≡[R] floatSoftmaxRecipIO B := by
+  haveI : Fact B.isPowerOfTwo := ⟨hBlock⟩
+  haveI : Fact (B ≤ 1048576) := ⟨hBlock'⟩
   refine KernelIO₁.Equiv.intro _ _ ?_ ?_ ?_ ?_ ?_
   · -- FlattenOk, divide
     exact softmaxDiv_flattenOk ⟨"x"⟩ ⟨"y"⟩ B
@@ -493,7 +532,7 @@ specification float_softmax_reciprocal_equiv (R : RoundingModel) (B : Nat)
     exact softmaxRecip_flattenOk ⟨"x"⟩ ⟨"y"⟩ B
   · -- TraceSafeR, divide
     intro bounds t h1 h2 _
-    simp only [floatSoftmaxDivIO] at h1 h2 ⊢
+    simp only [floatSoftmaxDivIO, hBlock, hBlock'] at h1 h2 ⊢
     exact softmaxDiv_traceSafeR ⟨"x"⟩ ⟨"y"⟩ B t R hB bounds h1 h2
   · -- TraceSafeR, reciprocal (window hypotheses are io₁'s = the shared ones)
     intro bounds t h1 h2 _
@@ -544,6 +583,6 @@ trusted statement) the file stops compiling. See
 -- definition-click away from the headline.
 #stmtSurfaceSubset float_softmax_reciprocal_equiv ⊆
   [floatSoftmaxDivIO, floatSoftmaxRecipIO, VeriTile.Triton.KernelIO₁.Equiv,
-   RoundingModel]
+   RoundingModel, MachineModel, MachineModel.mk, IntMode.exact]
 
 end VeriTile.Bench.Examples.FloatDTypeEquiv

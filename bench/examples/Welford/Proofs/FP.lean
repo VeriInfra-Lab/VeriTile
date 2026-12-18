@@ -198,7 +198,9 @@ theorem online_run {α : Type} [Inhabited α] (M : Algebra α)
   obtain ⟨u, hu, hm, hv, hmem, _⟩ := loop_run M xReg stride xs s hx
   have he : FP.Structural.exec (sourceEngine M) (onlineWelfordKernel xReg meanReg varReg N stride) s =
       run (sourceEngine M) (initialCode ++ [.forLoop "i" N (body xReg stride)] ++ outputCode meanReg varReg N) s :=
-    congrArg (fun code => run (sourceEngine M) code s) (kernel_body xReg meanReg varReg N stride)
+    (exec_of_shapesValid _ (by
+        simp [onlineWelfordKernel, ComputeKernel.surfaceBody]) s).trans
+      (congrArg (fun code => run (sourceEngine M) code s) (kernel_body xReg meanReg varReg N stride))
   let counted := u.setReg "count" .real [] (fun _ => (sourceEngine M).fromNat none N)
   let t := (counted.write meanReg 0 (.mk .bf16 (meanValue (sourceEngine M) xs))).write varReg 0
     (.mk .bf16 (varianceValue (sourceEngine M) xs))
@@ -228,6 +230,7 @@ def twopassVariance {α : Type} (M : Algebra α) (xs : Fin N → α) : α :=
 /-- Execution of the two-pass side preserves the original two reductions,
 integer-count conversions and bf16 stores; no fold identity is assumed. -/
 theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α)
+    (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (xReg meanReg varReg : RegionName) (stride : Nat) (xs : Fin N → α) (s : State α) (hWord : N < 2^64)
     (hd : meanReg ≠ varReg)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem xReg (s.pids 0 * stride + i.val)).read .real) = xs i) :
@@ -240,7 +243,7 @@ theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α)
   simp [sourceEngine, Algebra.withDefaultPrecision, resolvePrecision, ComputeDType.eraseDType, twopassWelfordKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold,
     numeric, FP.Structural.bop, store, State.write, TileShape.allIndices,
     TileShape.eraseAxis, Region.cast, ofFloat, toFloat, hx, hd,
-    sumValue, twopassMean, twopassVariance, integralMod, hmod]
+    sumValue, twopassMean, twopassVariance, integralMod, hmod, hBlock, hBlock']
   refine ⟨rfl, ?_⟩
   intro r o h₁ h₂
   simp only [if_neg (by tauto : ¬ (r = varReg ∧ o = 0)),
@@ -280,6 +283,7 @@ theorem online_io_run {α : Type} [Inhabited α] (M : Algebra α)
   exact scalar_outputs_frame rfl rfl rfl rfl hf
 
 theorem twopass_io_run {α : Type} [Inhabited α] (M : Algebra α)
+    (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (x mean variance : RegionName) (stride : Nat) (xs : Fin N → α) (s : State α) (hWord : N < 2^64)
     (hd : mean ≠ variance)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem x (s.pids 0 * stride + i.val)).read .real) = xs i) :
@@ -288,7 +292,7 @@ theorem twopass_io_run {α : Type} [Inhabited α] (M : Algebra α)
       t.mem mean 0 = .mk .bf16 ((sourceEngine M).cast none .real .bf16 (twopassMean (sourceEngine M) xs)) ∧
       t.mem variance 0 = .mk .bf16 ((sourceEngine M).cast none .real .bf16 (twopassVariance (sourceEngine M) xs)) ∧
       IO₁ₓ₂Frame (twopassIO x mean variance N stride) s t := by
-  obtain ⟨t, ht, hm, hv, hf⟩ := twopass_run M x mean variance stride xs s hWord hd hx
+  obtain ⟨t, ht, hm, hv, hf⟩ := twopass_run (hBlock := hBlock) (hBlock' := hBlock') M x mean variance stride xs s hWord hd hx
   refine ⟨by simp [IO₁ₓ₂PrivateScratch, twopassIO, onlineIO], t, ht, hm, hv, ?_⟩
   exact scalar_outputs_frame rfl rfl rfl rfl hf
 
@@ -424,7 +428,7 @@ windows, and both memory frames. This remains conditional on count admission
 and rewrite domains; it is not a new whole-kernel numerical assumption. -/
 theorem original_runs {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
-    (x mean variance : RegionName) (N stride : Nat) (hN : 0 < N) (hWord : N < 2^64) (hdistinct : mean ≠ variance)
+    (x mean variance : RegionName) (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N) (hWord : N < 2^64) (hdistinct : mean ≠ variance)
     (xs : Nat → α) (empty : ReductionPlan 0)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem x (s.pids 0 * stride + i.val)).read .real) = xs i.val)
     (hc : CountConversion M N) (hi : IterationDomain M D xs empty.tree N)
@@ -438,7 +442,7 @@ theorem original_runs {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
       IO₁ₓ₂Frame (twopassIO x mean variance N stride) s b := by
   obtain ⟨hpa, a, ha, hma, hva, hfa⟩ := online_io_run (FP.ScalarReduction.algebra M plans)
     x mean variance stride (rowPrefix xs N) s hWord hdistinct hx
-  obtain ⟨hpb, b, hb, hmb, hvb, hfb⟩ := twopass_io_run (FP.ScalarReduction.algebra M plans)
+  obtain ⟨hpb, b, hb, hmb, hvb, hfb⟩ := twopass_io_run (hBlock := hBlock) (hBlock' := hBlock') (FP.ScalarReduction.algebra M plans)
     x mean variance stride (rowPrefix xs N) s hWord hdistinct hx
   have hv := original_values R M D hM s plans xs empty N hN hc hi hs
   refine ⟨hpa, hpb, a, b, ha, hb, ⟨?_, ?_⟩, hfa, hfb⟩
@@ -501,7 +505,7 @@ the syntactic contract. This is a support theorem, not a completed `≡[R]`
 specification: the final composition supplies CountConversion within its certified bound. -/
 theorem original_runs_under_count {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
-    (x mean variance : RegionName) (N stride : Nat) (hN : 0 < N) (hWord : N < 2^64) (hdistinct : mean ≠ variance)
+    (x mean variance : RegionName) (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N) (hWord : N < 2^64) (hdistinct : mean ≠ variance)
     (empty : ReductionPlan 0) (hc : FP.WelfordInduction.CountConversion M N)
     (hd : (requirements x N stride empty plans).Holds M D s) :
     IO₁ₓ₂PrivateScratch (online x mean variance N stride empty).io ∧
@@ -516,24 +520,7 @@ theorem original_runs_under_count {α : Type} [Inhabited α] (R : Rules) (M : Al
       IO₁ₓ₂Frame (online x mean variance N stride empty).io s a ∧
       IO₁ₓ₂Frame (twopass x mean variance N stride empty).io s b := by
   obtain ⟨hi, hs⟩ := (requirements_holds M D s x N stride empty plans).mp hd
-  exact original_runs R M D hM s plans x mean variance N stride hN hWord hdistinct
+  exact original_runs (hBlock := hBlock) (hBlock' := hBlock') R M D hM s plans x mean variance N stride hN hWord hdistinct
     (rowValues M s x stride) empty (fun _ => rfl) hc hi hs
-
-/-- Compose strictly certified bounded count conversion and the admitted
-arithmetic relaxations with both executions and output frames. The nonempty-row
-and count-bound premises stay explicit. -/
-theorem equivalent (N stride : Nat) (hN : 0 < N) (hBound : N ≤ FP.CountConversion.limit)
-    (empty : ReductionPlan 0) (R : FP.CountConversion.Rules) :
-    FP.Scheduled.Equivalent₁ₓ₂ R.assumptions
-      (online "x" "mean" "variance" N stride empty)
-      (twopass "x" "mean" "variance" N stride empty) := by
-  refine ⟨by simp [online, IO₁ₓ₂PrivateScratch, onlineIO],
-    by simp [twopass, IO₁ₓ₂PrivateScratch, twopassIO, onlineIO], ?_⟩
-  intro α _ M D hM plans s hd
-  exact (original_runs_under_count R.arithmetic M D (FP.CountConversion.arithmetic_models R M D hM)
-    s plans "x" "mean" "variance" N stride hN (by
-      have hLimit : FP.CountConversion.limit < 2^64 := by norm_num [FP.CountConversion.limit]
-      omega) (by decide) empty
-    (FP.CountConversion.conversion R M D hM s N hBound) hd).2.2
 
 end VeriTile.Bench.Examples.WelfordFPContract

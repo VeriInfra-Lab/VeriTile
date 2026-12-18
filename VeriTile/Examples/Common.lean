@@ -198,10 +198,10 @@ cast-free degeneration are consumer-independent. -/
 def onlineWelfordLoopBody (xReg : RegionName) (blockSize : Nat) : List Stmt :=
   [Stmt.assign .real [] "xi"
       (Op.load .real (MemAccess.region xReg
-        (Op.add .nat .nil
-          (Op.mul .nat .nil (Op.ref .nat [] "pid")
-            (Op.constNat blockSize))
-          (Op.ref .nat [] "i"))) MaskOpt.none),
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
+            (Op.constNat blockSize)))
+          (Op.ref .nat [] "i")))) MaskOpt.none),
     Stmt.assign .real [] "delta"
       (Op.sub .real .nil (Op.ref .real [] "xi")
         (Op.ref .real [] "M")),
@@ -228,5 +228,10 @@ theorem onlineWelfordLoopBody_castFree (R : RoundingModel)
   simp only [onlineWelfordLoopBody, stepStmtsR, stepStmts, stepStmtR, stepStmt,
     evalOpR.eq_def, evalOp]
   rfl
+
+/-- The loop body only builds scalar tiles, so it always has valid shapes. -/
+@[simp] theorem onlineWelfordLoopBody_shapesValid (xReg : RegionName) (blockSize : Nat) :
+    Stmt.ShapesValidList (onlineWelfordLoopBody xReg blockSize) := by
+  simp [onlineWelfordLoopBody]
 
 end VeriTile.Examples

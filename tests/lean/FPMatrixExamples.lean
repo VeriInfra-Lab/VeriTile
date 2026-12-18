@@ -2,6 +2,7 @@ import bench.examples.HyperConnectionsDepth.FPEquiv
 import bench.examples.HyperConnectionsWidth.FPEquiv
 
 /- Successful, nonsquare matrix executions with two normalization iterations.
+Every dimension is a power of two, as Triton requires of a block shape.
 These abstract execution witnesses are not numerical admission experiments. -/
 namespace FPMatrixExamplesTests
 open VeriTile Triton FP.Structural VeriTile.Bench.Examples
@@ -32,28 +33,28 @@ private def initial : State Nat where
   undef := fun d _ _ => defaultValue d
 
 example : ∃ t, FP.Structural.exec model
-    (HyperConnectionsDepth.Kernels.matrixOriginal 2 3 4 2 1) initial = some t := by
+    (HyperConnectionsDepth.Kernels.matrixOriginal 2 4 8 2 1) initial = some t := by
   simp [HyperConnectionsDepth.Kernels.matrixOriginal, HyperConnectionsDepth.Kernels.matrixKernel,
     FP.Structural.exec, run, step, loop, FP.Structural.evalExpr, evalOp_unfold, model,
     initial, State.setReg, bop, numeric, store, Option.bind, evalComputeOp,
     ComputeDType.eraseDType, Region.cast]
 
 example : ∃ t, FP.Structural.exec model
-    (HyperConnectionsDepth.Kernels.matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" 2 3 4 2 1) initial = some t := by
+    (HyperConnectionsDepth.Kernels.matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" 2 4 8 2 1) initial = some t := by
   simp [HyperConnectionsDepth.Kernels.matrixOptimizedKernel,
     FP.Structural.exec, run, step, loop, FP.Structural.evalExpr, evalOp_unfold, model,
     initial, State.setReg, bop, numeric, store, Option.bind, evalComputeOp,
     ComputeDType.eraseDType, Region.cast]
 
 example : ∃ t, FP.Structural.exec model
-    (HyperConnectionsWidth.Kernels.matrixOriginal 2 3 4 2 1) initial = some t := by
+    (HyperConnectionsWidth.Kernels.matrixOriginal 2 4 8 2 1) initial = some t := by
   simp (config := { maxSteps := 500000 }) [HyperConnectionsWidth.Kernels.matrixOriginal, HyperConnectionsWidth.Kernels.matrixKernel,
     FP.Structural.exec, run, step, loop, FP.Structural.evalExpr, evalOp_unfold, model,
     initial, State.setReg, bop, numeric, store, Option.bind, evalComputeOp,
     ComputeDType.eraseDType, Region.cast]
 
 example : ∃ t, FP.Structural.exec model
-    (HyperConnectionsWidth.Kernels.matrixOptimizedKernel "res" "h_res" "h_pre" "res_mix" "branch_in" 2 3 4 2 1) initial = some t := by
+    (HyperConnectionsWidth.Kernels.matrixOptimizedKernel "res" "h_res" "h_pre" "res_mix" "branch_in" 2 4 8 2 1) initial = some t := by
   simp (config := { maxSteps := 500000 }) [HyperConnectionsWidth.Kernels.matrixOptimizedKernel,
     FP.Structural.exec, run, step, loop, FP.Structural.evalExpr, evalOp_unfold, model,
     initial, State.setReg, bop, numeric, store, Option.bind, evalComputeOp,

@@ -41,7 +41,7 @@ theorem exponential_report_matches :
   unfold fp32Rule
   decide
 
--- Count reports are historical metadata, independent of current strict rules.
+-- Count reports are historical metadata, independent of the current rule entries.
 open CountConversion in
 theorem count_report_matches (a : Atom) :
     let report := match a with | .zero => CountAdmission.zero | .successor => CountAdmission.successor

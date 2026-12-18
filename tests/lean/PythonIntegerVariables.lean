@@ -22,12 +22,12 @@ def uses (I B : RegionName) : ComputeKernel := triton {
 
 /-- Beside an int32 value the sum is integer arithmetic on the variable. -/
 example (I B : RegionName) : (uses I B).surfaceBody[3]? = some (.assign .int [] "signed"
-    (.alg (.add .int .nil (.ref .int [] "a") (.ref .int [] "i")))) := rfl
+    (.alg (.intFit IntType.i32 (.add .int .nil (.ref .int [] "a") (.ref .int [] "i"))))) := rfl
 
 /-- Beside a uint8 value the variable is still int32: the uint8 value is
 widened and the sum is a signed one, as Triton's `extui` to i32 and `addi`. -/
 example (I B : RegionName) : (uses I B).surfaceBody[4]? = some (.assign .int [] "small"
-    (.alg (.add .int .nil (.castNatToInt (.ref .nat [] "byte")) (.ref .int [] "a")))) := rfl
+    (.alg (.intFit IntType.i32 (.add .int .nil (.castNatToInt (.ref .nat [] "byte")) (.ref .int [] "a"))))) := rfl
 
 /-- Beside a Python float the variable is converted to fp32, and a literal
 that uint8 cannot hold is no obstacle: the variable is int32. -/
@@ -44,7 +44,7 @@ example (B : RegionName) : (floats B).surfaceBody[2]? = some (.assign .real [] "
     (.compute (.alg .fp32 (.mul .real .nil (.intToReal (.ref .int [] "a")) (.const 2.5))))) := rfl
 
 example (B : RegionName) : (floats B).surfaceBody[4]? = some (.assign .int [] "sum"
-    (.alg (.add .int .nil (.castNatToInt (.ref .nat [] "byte")) (.ref .int [] "big")))) := rfl
+    (.alg (.intFit IntType.i32 (.add .int .nil (.castNatToInt (.ref .nat [] "byte")) (.ref .int [] "big"))))) := rfl
 
 /-- A loop body may reassign the variable, so after the loop a use reads it. -/
 def counted (I : RegionName) : ComputeKernel := triton {
@@ -56,7 +56,7 @@ def counted (I : RegionName) : ComputeKernel := triton {
 }
 
 example (I : RegionName) : (counted I).surfaceBody[3]? = some (.assign .int [] "total"
-    (.alg (.add .int .nil (.ref .int [] "count") (.ref .int [] "i")))) := rfl
+    (.alg (.intFit IntType.i32 (.add .int .nil (.ref .int [] "count") (.ref .int [] "i"))))) := rfl
 
 /-- error: loop: `acc` is an integer literal before the loop and the body assigns it a float; Triton makes the literal int32 and rejects that. Write the literal as a float -/
 #guard_msgs (error) in

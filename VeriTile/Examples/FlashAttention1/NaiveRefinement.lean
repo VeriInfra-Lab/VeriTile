@@ -57,7 +57,8 @@ theorem fa1_boundaryD_refines_naive_reference_exec_views
     (hPidB : s.pids 2 < B) (hPidH : s.pids 1 < H)
     (hQ4D : TensorView.loaded s views.qView Q4D)
     (hK4D : TensorView.loaded s views.kView K4D)
-    (hV4D : TensorView.loaded s views.vView V4D) :
+    (hV4D : TensorView.loaded s views.vView V4D)
+    (hShapes : Kernel.ShapesValid (views.boundaryKernelD M Bd Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, Bd],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       ∀ hDIdx : idx.2.1.val < D,
@@ -70,7 +71,7 @@ theorem fa1_boundaryD_refines_naive_reference_exec_views
              ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
   intro idx hLt hDIdx
   simpa [fa1NaiveReference4D]
-    using fa1_forward_correct_4D_boundaryD_views hBk hSk hSkLe hDLe
+    using fa1_forward_correct_4D_boundaryD_views (hShapes := hShapes) hBk hSk hSkLe hDLe
       views Q4D K4D V4D scale s hPidB hPidH hQ4D hK4D hV4D idx hLt hDIdx
 
 /-- Compute-facing FA-1 boundary+D-tail correctness against the naive direct
@@ -102,7 +103,7 @@ specification fa1_boundaryD_refines_naive_reference_views
   intro s0 s' hExec hs0
   subst s0
   intro idx
-  have hview := fa1_boundaryD_refines_naive_reference_exec_views hBk hSk hSkLe hDLe
+  have hview := fa1_boundaryD_refines_naive_reference_exec_views (hShapes := shapesValid_of_exec hExec) hBk hSk hSkLe hDLe
     views Q4D K4D V4D scale s hPidB hPidH hQ4D hK4D hV4D idx.1 idx.2.1 idx.2.2
   rw [hExec] at hview
   simpa [observeTileAt] using hview
@@ -119,7 +120,8 @@ theorem fa1_causal_boundaryD_refines_naive_reference_exec_views
     (hPidB : s.pids 2 < B) (hPidH : s.pids 1 < H)
     (hQ4D : TensorView.loaded s views.qView Q4D)
     (hK4D : TensorView.loaded s views.kView K4D)
-    (hV4D : TensorView.loaded s views.vView V4D) :
+    (hV4D : TensorView.loaded s views.vView V4D)
+    (hShapes : Kernel.ShapesValid (views.causalBoundaryKernelD M Bd Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, Bd],
       ∀ hLt : s.pids 0 * M + idx.1.val < S_q,
       ∀ hDIdx : idx.2.1.val < D,
@@ -132,7 +134,7 @@ theorem fa1_causal_boundaryD_refines_naive_reference_exec_views
              ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
   intro idx hLt hDIdx
   simpa [fa1NaiveCausalReference4D]
-    using fa1_forward_correct_4D_causal_boundaryD_views hBk hSk hSkLe hDLe
+    using fa1_forward_correct_4D_causal_boundaryD_views (hShapes := hShapes) hBk hSk hSkLe hDLe
       views Q4D K4D V4D scale s hPidB hPidH hQ4D hK4D hV4D idx hLt hDIdx
 
 /-- Compute-facing causal FA-1 boundary+D-tail correctness against the naive
@@ -164,7 +166,7 @@ specification fa1_causal_boundaryD_refines_naive_reference_views
   intro s0 s' hExec hs0
   subst s0
   intro idx
-  have hview := fa1_causal_boundaryD_refines_naive_reference_exec_views hBk hSk hSkLe hDLe
+  have hview := fa1_causal_boundaryD_refines_naive_reference_exec_views (hShapes := shapesValid_of_exec hExec) hBk hSk hSkLe hDLe
     views Q4D K4D V4D scale s hPidB hPidH hQ4D hK4D hV4D idx.1 idx.2.1 idx.2.2
   rw [hExec] at hview
   simpa [observeTileAt] using hview

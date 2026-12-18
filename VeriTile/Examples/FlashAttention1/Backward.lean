@@ -99,9 +99,9 @@ def fa1ForwardKernelWithLSE
   q_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
   q      := tl.load($(qReg) + q_ptrs)
 
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -446,14 +446,14 @@ def fa1BackwardAtomicDQCausalKernel
 
   scores_all_raw := tl.dot(q, tl.trans(k_all)) * $(scale)
   causal_all     := offs_m[:, None] >= offs_n[None, :]
-  scores_all     := tl.where(causal_all, scores_all_raw, -inf)
+  scores_all     := tl.where(causal_all, scores_all_raw, -float("inf"))
   p_all          := tl.exp(scores_all - lse[:, None])
   dP_all         := tl.dot(dO, tl.trans(v_all))
   corr           := tl.sum(p_all * dP_all, axis = 1)
 
   scores_block_raw := tl.dot(q, tl.trans(k_block)) * $(scale)
   causal_block     := offs_m[:, None] >= offs_b[None, :]
-  scores_block     := tl.where(causal_block, scores_block_raw, -inf)
+  scores_block     := tl.where(causal_block, scores_block_raw, -float("inf"))
   p_block          := tl.exp(scores_block - lse[:, None])
   dV_block         := tl.dot(tl.trans(p_block), dO)
   dP_block         := tl.dot(dO, tl.trans(v_block))
@@ -2286,12 +2286,14 @@ theorem fa1BackwardAtomicDQKernel_statefulTrace_of_tail
       Kernel.AtomicTraceStatefulList tid
         ((fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel.body.drop 29) sPre =
-        some (trace, final)) :
+        some (trace, final))
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk numKVBlocks scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel
         tid s trace final := by
-  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 29)
+  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 29) (hv := hShapes)
   · exact fa1BackwardAtomicDQPreAtomic_traceEvents_empty
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       M D Bk numKVBlocks scale tid
@@ -2313,12 +2315,14 @@ theorem fa1BackwardAtomicDQCausalKernel_statefulTrace_of_tail
       Kernel.AtomicTraceStatefulList tid
         ((fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel.body.drop 33) sPre =
-        some (trace, final)) :
+        some (trace, final))
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk numKVBlocks scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel
         tid s trace final := by
-  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 33)
+  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 33) (hv := hShapes)
   · exact fa1BackwardAtomicDQCausalPreAtomic_traceEvents_empty
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       M D Bk numKVBlocks scale tid
@@ -2342,13 +2346,15 @@ theorem fa1BackwardAtomicDQBoundaryKernel_statefulTrace_of_tail
         ((fa1BackwardAtomicDQBoundaryKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bk numKVBlocks qStart scale).toAlgKernel.body.drop 36) sPre =
-        some (trace, final)) :
+        some (trace, final))
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQBoundaryKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg S_q M D Bk numKVBlocks qStart scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQBoundaryKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bk numKVBlocks qStart scale).toAlgKernel
         tid s trace final := by
-  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 36)
+  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 36) (hv := hShapes)
   · exact fa1BackwardAtomicDQBoundaryPreAtomic_traceEvents_empty
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       S_q M D Bk numKVBlocks qStart scale tid
@@ -2372,13 +2378,15 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_statefulTrace_of_tail
         ((fa1BackwardAtomicDQCausalBoundaryKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bk numKVBlocks qStart scale).toAlgKernel.body.drop 40) sPre =
-        some (trace, final)) :
+        some (trace, final))
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQCausalBoundaryKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg S_q M D Bk numKVBlocks qStart scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQCausalBoundaryKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bk numKVBlocks qStart scale).toAlgKernel
         tid s trace final := by
-  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 40)
+  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 40) (hv := hShapes)
   · exact fa1BackwardAtomicDQCausalBoundaryPreAtomic_traceEvents_empty
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       S_q M D Bk numKVBlocks qStart scale tid
@@ -2402,13 +2410,15 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_statefulTrace_of_tail
         ((fa1BackwardAtomicDQBoundaryDKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel.body.drop 40) sPre =
-        some (trace, final)) :
+        some (trace, final))
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQBoundaryDKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQBoundaryDKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel
         tid s trace final := by
-  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 40)
+  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 40) (hv := hShapes)
   · exact fa1BackwardAtomicDQBoundaryDPreAtomic_traceEvents_empty
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       S_q M D Bd Bk numKVBlocks qStart scale tid
@@ -2432,13 +2442,15 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_statefulTrace_of_tail
         ((fa1BackwardAtomicDQCausalBoundaryDKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel.body.drop 44) sPre =
-        some (trace, final)) :
+        some (trace, final))
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQCausalBoundaryDKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQCausalBoundaryDKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel
         tid s trace final := by
-  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 44)
+  apply Kernel.AtomicTraceStateful_of_dropPrefix (n := 44) (hv := hShapes)
   · exact fa1BackwardAtomicDQCausalBoundaryDPreAtomic_traceEvents_empty
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       S_q M D Bd Bk numKVBlocks qStart scale tid
@@ -3020,7 +3032,9 @@ theorem fa1BackwardAtomicDQKernel_statefulTrace_blockContribution
       stepStmts
         ((fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel.body.drop 29) sPre =
-        some final) :
+        some final)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk numKVBlocks scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel
@@ -3030,7 +3044,7 @@ theorem fa1BackwardAtomicDQKernel_statefulTrace_blockContribution
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
             (some (dQBlockContribution Q K V dO LSE scale block i))))
         final := by
-  apply fa1BackwardAtomicDQKernel_statefulTrace_of_tail
+  apply fa1BackwardAtomicDQKernel_statefulTrace_of_tail (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
     (lseReg := lseReg) (dQReg := dQReg) (dKReg := dKReg) (dVReg := dVReg)
     (M := M) (D := D) (Bk := Bk) (numKVBlocks := numKVBlocks)
@@ -3063,7 +3077,9 @@ theorem fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution
       stepStmts
         ((fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel.body.drop 33) sPre =
-        some final) :
+        some final)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk numKVBlocks scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel
@@ -3073,7 +3089,7 @@ theorem fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
             (some (dQBlockContributionCausal Q K V dO LSE scale block i))))
         final := by
-  apply fa1BackwardAtomicDQCausalKernel_statefulTrace_of_tail
+  apply fa1BackwardAtomicDQCausalKernel_statefulTrace_of_tail (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
     (lseReg := lseReg) (dQReg := dQReg) (dKReg := dKReg) (dVReg := dVReg)
     (M := M) (D := D) (Bk := Bk) (numKVBlocks := numKVBlocks)
@@ -3111,7 +3127,9 @@ theorem fa1BackwardAtomicDQBoundaryKernel_statefulTrace_blockContribution
         ((fa1BackwardAtomicDQBoundaryKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bk numKVBlocks qStart scale).toAlgKernel.body.drop 36) sPre =
-        some final) :
+        some final)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQBoundaryKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg S_q M D Bk numKVBlocks qStart scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQBoundaryKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
@@ -3125,7 +3143,7 @@ theorem fa1BackwardAtomicDQBoundaryKernel_statefulTrace_blockContribution
           else
             none)
         final := by
-  apply fa1BackwardAtomicDQBoundaryKernel_statefulTrace_of_tail
+  apply fa1BackwardAtomicDQBoundaryKernel_statefulTrace_of_tail (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
     (lseReg := lseReg) (dQReg := dQReg) (dKReg := dKReg) (dVReg := dVReg)
     (S_q := S_q) (M := M) (D := D) (Bk := Bk)
@@ -3164,7 +3182,9 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_statefulTrace_blockContribution
         ((fa1BackwardAtomicDQCausalBoundaryKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bk numKVBlocks qStart scale).toAlgKernel.body.drop 40) sPre =
-        some final) :
+        some final)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQCausalBoundaryKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg S_q M D Bk numKVBlocks qStart scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQCausalBoundaryKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
@@ -3178,7 +3198,7 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_statefulTrace_blockContribution
           else
             none)
         final := by
-  apply fa1BackwardAtomicDQCausalBoundaryKernel_statefulTrace_of_tail
+  apply fa1BackwardAtomicDQCausalBoundaryKernel_statefulTrace_of_tail (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
     (lseReg := lseReg) (dQReg := dQReg) (dKReg := dKReg) (dVReg := dVReg)
     (S_q := S_q) (M := M) (D := D) (Bk := Bk)
@@ -3217,7 +3237,9 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_statefulTrace_blockContribution
         ((fa1BackwardAtomicDQBoundaryDKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel.body.drop 40) sPre =
-        some final) :
+        some final)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQBoundaryDKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQBoundaryDKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
@@ -3231,7 +3253,7 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_statefulTrace_blockContribution
           else
             none)
         final := by
-  apply fa1BackwardAtomicDQBoundaryDKernel_statefulTrace_of_tail
+  apply fa1BackwardAtomicDQBoundaryDKernel_statefulTrace_of_tail (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
     (lseReg := lseReg) (dQReg := dQReg) (dKReg := dKReg) (dVReg := dVReg)
     (S_q := S_q) (M := M) (D := D) (Bd := Bd) (Bk := Bk)
@@ -3270,7 +3292,9 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_statefulTrace_blockContribution
         ((fa1BackwardAtomicDQCausalBoundaryDKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel.body.drop 44) sPre =
-        some final) :
+        some final)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQCausalBoundaryDKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQCausalBoundaryDKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
@@ -3284,7 +3308,7 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_statefulTrace_blockContribution
           else
             none)
         final := by
-  apply fa1BackwardAtomicDQCausalBoundaryDKernel_statefulTrace_of_tail
+  apply fa1BackwardAtomicDQCausalBoundaryDKernel_statefulTrace_of_tail (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
     (lseReg := lseReg) (dQReg := dQReg) (dKReg := dKReg) (dVReg := dVReg)
     (S_q := S_q) (M := M) (D := D) (Bd := Bd) (Bk := Bk)
@@ -3497,7 +3521,9 @@ theorem fa1BackwardAtomicDQKernel_statefulTrace_blockContribution_from_inputs
           M D Bk numKVBlocks scale).toAlgKernel.body.drop 29)
         (fa1BackwardAtomicDQPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale s) =
-        some final) :
+        some final)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk numKVBlocks scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel
@@ -3507,7 +3533,7 @@ theorem fa1BackwardAtomicDQKernel_statefulTrace_blockContribution_from_inputs
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
             (some (dQBlockContribution Q K V dO LSE scale block i))))
         final := by
-  apply fa1BackwardAtomicDQKernel_statefulTrace_blockContribution
+  apply fa1BackwardAtomicDQKernel_statefulTrace_blockContribution (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
     (lseReg := lseReg) (dQReg := dQReg) (dKReg := dKReg) (dVReg := dVReg)
     (scale := scale) (tid := tid) (sPre :=
@@ -3554,7 +3580,9 @@ specification fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution_fr
           M D Bk numKVBlocks scale).toAlgKernel.body.drop 33)
         (fa1BackwardAtomicDQCausalPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale s) =
-        some final) :
+        some final)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk numKVBlocks scale).toAlgKernel) :
     Kernel.AtomicTraceStateful
         (fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel
@@ -3574,7 +3602,7 @@ specification fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution_fr
     fa1BackwardAtomicDQCausalPreAtomic_facts
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE
-  apply fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution
+  apply fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
     (lseReg := lseReg) (dQReg := dQReg) (dKReg := dKReg) (dVReg := dVReg)
     (scale := scale) (tid := tid) (sPre := sPre)
@@ -3644,8 +3672,7 @@ specification fa1BackwardAtomicDQKernel_statefulTrace_blockContribution_from_inp
               M D Bk numKVBlocks scale).toAlgKernel s =
           stepStmts
             ((fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-              M D Bk numKVBlocks scale).toAlgKernel.body) s by
-      rfl] at hExec'
+              M D Bk numKVBlocks scale).toAlgKernel.body) s from exec_of_shapesValid (shapesValid_of_exec hExec) s] at hExec'
     rw [show
         (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel.body =
@@ -3657,6 +3684,7 @@ specification fa1BackwardAtomicDQKernel_statefulTrace_blockContribution_from_inp
     rw [stepStmts.append_some hPre] at hExec'
     exact hExec'
   exact fa1BackwardAtomicDQKernel_statefulTrace_blockContribution_from_inputs
+    (hShapes := shapesValid_of_exec hExec)
     qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
     scale tid s final Q K V dO LSE block
     hPid hQ hK hV hdO hLSE hTailStep
@@ -4358,7 +4386,9 @@ specification fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
     (hLSE : InputAt (shape := [M]) s lseReg
         (fun idx : TileIndex [M] => idx.1.val)
         (fun idx : TileIndex [M] => LSE idx.1))
-    (hdKdV : dKReg ≠ dVReg) :
+    (hdKdV : dKReg ≠ dVReg)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk numKVBlocks scale).toAlgKernel) :
     let bw := attentionBackwardReal Q K V dO LSE scale
     let base := block.val * Bk * D
     (∀ idx : TileIndex [Bk, D],
@@ -4450,8 +4480,7 @@ specification fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
               M D Bk numKVBlocks scale).toAlgKernel s =
           stepStmts
             ((fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-              M D Bk numKVBlocks scale).toAlgKernel.body) s by
-      rfl]
+              M D Bk numKVBlocks scale).toAlgKernel.body) s from exec_of_shapesValid hShapes s]
     rw [show
         (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel.body =
@@ -4535,7 +4564,9 @@ specification fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
     (hLSE : InputAt (shape := [M]) s lseReg
         (fun idx : TileIndex [M] => idx.1.val)
         (fun idx : TileIndex [M] => LSE idx.1))
-    (hdKdV : dKReg ≠ dVReg) :
+    (hdKdV : dKReg ≠ dVReg)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk numKVBlocks scale).toAlgKernel) :
     let bw := attentionBackwardRealCausal Q K V dO LSE scale
     let base := block.val * Bk * D
     (∀ idx : TileIndex [Bk, D],
@@ -4613,8 +4644,7 @@ specification fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
               M D Bk numKVBlocks scale).toAlgKernel s =
           stepStmts
             ((fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-              M D Bk numKVBlocks scale).toAlgKernel.body) s by
-      rfl]
+              M D Bk numKVBlocks scale).toAlgKernel.body) s from exec_of_shapesValid hShapes s]
     rw [show
         (fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel.body =
@@ -6659,6 +6689,7 @@ specification fa1BackwardAtomicDQKernel_gridLaunched_backward_correct
         unfold BlockState.readMem
         rw [hMem]
       have hTail := (fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
+        (hShapes := shapesValid_of_exec (hLaunch.frames (owner block)).h_exec)
         qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
         scale (s.withGridIndex (owner block)) Q K V dO LSE block
         (hOwnerPid block) (hQ block) (hK block) (hV block) (hdO block)
@@ -6678,6 +6709,7 @@ specification fa1BackwardAtomicDQKernel_gridLaunched_backward_correct
         unfold BlockState.readMem
         rw [hMem]
       have hTail := (fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
+        (hShapes := shapesValid_of_exec (hLaunch.frames (owner block)).h_exec)
         qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
         scale (s.withGridIndex (owner block)) Q K V dO LSE block
         (hOwnerPid block) (hQ block) (hK block) (hV block) (hdO block)
@@ -6780,6 +6812,7 @@ specification fa1BackwardAtomicDQCausalKernel_gridLaunched_backward_correct
         unfold BlockState.readMem
         rw [hMem]
       have hTail := (fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
+        (hShapes := shapesValid_of_exec (hLaunch.frames (owner block)).h_exec)
         qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
         scale (s.withGridIndex (owner block)) Q K V dO LSE block
         (hOwnerPid block) (hQ block) (hK block) (hV block) (hdO block)
@@ -6799,6 +6832,7 @@ specification fa1BackwardAtomicDQCausalKernel_gridLaunched_backward_correct
         unfold BlockState.readMem
         rw [hMem]
       have hTail := (fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
+        (hShapes := shapesValid_of_exec (hLaunch.frames (owner block)).h_exec)
         qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
         scale (s.withGridIndex (owner block)) Q K V dO LSE block
         (hOwnerPid block) (hQ block) (hK block) (hV block) (hdO block)
@@ -7033,7 +7067,9 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
     (hInjQ : Function.Injective qOff)
     (hInjK : Function.Injective kOff)
     (hInjV : Function.Injective vOff)
-    (hdQdK : dQReg ≠ dKReg) (hdQdV : dQReg ≠ dVReg) (hdKdV : dKReg ≠ dVReg) :
+    (hdQdK : dQReg ≠ dKReg) (hdQdV : dQReg ≠ dVReg) (hdKdV : dKReg ≠ dVReg)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardStrippedKernelStrided qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M S D stride_qb stride_qh stride_qs stride_qd stride_kb stride_kh stride_kn stride_kd stride_vb stride_vh stride_vn stride_vd stride_dob stride_doh stride_dom stride_dod stride_lseb stride_lseh stride_lsem stride_dqb stride_dqh stride_dqs stride_dqd stride_dkb stride_dkh stride_dkn stride_dkd stride_dvb stride_dvh stride_dvn stride_dvd scale).toAlgKernel) :
     (∀ idx : TileIndex [M, D],
       observeTileAt
         (exec (fa1BackwardStrippedKernelStrided
@@ -7129,8 +7165,7 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
               stride_dqb stride_dqh stride_dqs stride_dqd
               stride_dkb stride_dkh stride_dkn stride_dkd
               stride_dvb stride_dvh stride_dvn stride_dvd
-              scale).toAlgKernel.body) s by
-      rfl]
+              scale).toAlgKernel.body) s from exec_of_shapesValid hShapes s]
     rw [show
         (fa1BackwardStrippedKernelStrided
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M S D
@@ -7305,6 +7340,7 @@ theorem fa1BackwardStrippedKernelStrided_realizes_of_prefix
   apply ComputeKernel.computeCorrect_of_toAlgKernel rfl
   intro s0 s' hExec hs0 out
   subst s0
+  specialize hObs (shapesValid_of_exec hExec)
   cases out with
   | inl idx =>
       have h := hObs.1 idx
@@ -8161,7 +8197,9 @@ specification fa1BackwardStrippedKernel_correct
         (fun idx : TileIndex [M] => idx.1.val)
         (fun idx : TileIndex [M] => LSE idx.1))
     (hOutDisjoint :
-      dQReg ≠ dKReg ∧ dQReg ≠ dVReg ∧ dKReg ≠ dVReg) :
+      dQReg ≠ dKReg ∧ dQReg ≠ dVReg ∧ dKReg ≠ dVReg)
+    (hShapes : Kernel.ShapesValid
+      (fa1BackwardStrippedKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M S D scale).toAlgKernel) :
     let bw := attentionBackwardReal Q K V dO LSE scale
     (∀ idx : TileIndex [M, D],
       observeTileAt
@@ -8460,8 +8498,7 @@ specification fa1BackwardStrippedKernel_correct
           dQReg dKReg dVReg M S D scale) s =
           stepStmts
             ((fa1BackwardStrippedKernel qReg kReg vReg dOReg lseReg
-              dQReg dKReg dVReg M S D scale).toAlgKernel.body) s by
-      rfl]
+              dQReg dKReg dVReg M S D scale).toAlgKernel.body) s from exec_of_shapesValid hShapes s]
     rw [show
         (fa1BackwardStrippedKernel qReg kReg vReg dOReg lseReg
           dQReg dKReg dVReg M S D scale).toAlgKernel.body =

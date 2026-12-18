@@ -2,7 +2,8 @@ import VeriTile.Triton.Float.ScalarBackend
 import VeriTile.Triton.Float.MaximumExact
 import VeriTile.Triton.Float.ExponentialExact
 
-/-! The fixed software profile used to certify shared strict FP32 rules.
+/-! The fixed software IEEE profile. It certifies no rule; it supplies bit-level
+facts and one model of the rule tables.
 Arithmetic and integer conversion use nearest-even without flushing. Maximum
 uses the existing maxnum profile. The two exponential primitives use their
 separate documented special-value dispatches, with arbitrary finite residual

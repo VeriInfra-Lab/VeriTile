@@ -25,7 +25,7 @@ theorem eval_intToSigned (width : Nat) (value : Op .int shape) (s : BlockState) 
   ext i
   exact signedBits_int_mod width _
 
-theorem evalOpR_intToSigned (R : RoundingModel) (width : Nat)
+theorem evalOpR_intToSigned (R : MachineModel) (width : Nat)
     (value : Op .int shape) (s : BlockState) :
     evalOpR R (Op.intToSigned width value) s = (do
       let t ← evalOpR R value s
@@ -58,7 +58,7 @@ theorem eval_boolToInt (value : Op .bool shape) (s : BlockState) :
     simp only [Op.boolToInt, evalOp, h, bind, pure, Option.bind_none,
       Option.bind_some, Tile.select, Tile.scalar]
 
-theorem evalOpR_boolToInt (R : RoundingModel) (value : Op .bool shape) (s : BlockState) :
+theorem evalOpR_boolToInt (R : MachineModel) (value : Op .bool shape) (s : BlockState) :
     evalOpR R (Op.boolToInt value) s = (do
       let t ← evalOpR R value s
       pure ⟨fun i => if t.data i then (1 : Int) else 0⟩) := by
