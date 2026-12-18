@@ -49,7 +49,7 @@ theorem Implements.of_identityRounding (io : StreamEmitMasked2DKernelIO₁)
     (hreal : io.outDType = .real)
     (f : Nat → Nat → (Fin io.T → Fin io.B1 → ℝ) →
       Fin io.T → Fin io.C → ℝ)
-    (h : ImplementsR io .triv f) : Implements io f := by
+    (h : ImplementsR io RoundingModel.triv f) : Implements io f := by
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h

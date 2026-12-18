@@ -72,11 +72,38 @@ def writeMemTypedR (R : RoundingModel) (s : BlockState) (dtype : TileDType)
 
 end BlockState
 
+/-- How the machine reads the sum an integer `tl.atomic_add` writes to memory
+whose element type is `c`, or `none` when it reads it as `stepStmt` does.
+
+Triton 3.7.1 lowers `tl.atomic_add` to `tt.atomic_rmw`, a hardware add on the
+element type, and inserts no overflow check for it even with `debug=True`: the
+sum always keeps its low bits. Its kind is therefore `wraps` in every mode
+(`wrap` and `trap` both wrap), and `strict` gives no value for a sum outside
+the type. `exact`, a missing width, and a non-integer element are the exact
+semantics of `stepStmt`, unchanged. -/
+@[reducible] def IntMode.atomicFit? (m : IntMode) (w : Option IntCheck) (dtype : TileDType) :
+    Option (TileCarrier dtype → Option (TileCarrier dtype)) :=
+  match w with
+  | none => none
+  | some c =>
+      match m, dtype with
+      | .exact, _ => none
+      | m, .int => some fun v => IntCheck.fit m { c with kind := .wraps } v
+      | m, .nat => some fun v => IntCheck.fitNat m { c with kind := .wraps } v
+      | _, _ => none
+
+@[simp] theorem IntMode.atomicFit?_exact (w : Option IntCheck) (dtype : TileDType) :
+    IntMode.exact.atomicFit? w dtype = none := by
+  cases w <;> rfl
+
+@[simp] theorem IntMode.atomicFit?_none (m : IntMode) (dtype : TileDType) :
+    m.atomicFit? none dtype = none := rfl
+
 mutual
 
 /-- `stepStmt` parametrized by a `RoundingModel`. See the module docstring
 for the two rounding-event sites and the `atomicRMW` scope note. -/
-noncomputable def stepStmtR (R : RoundingModel) : Stmt → BlockState → Option BlockState
+noncomputable def stepStmtR (R : MachineModel) : Stmt → BlockState → Option BlockState
   | .assign dtype shape name e, s => do
       let v ← evalOpR R e s
       some (s.setReg name dtype shape v)
@@ -96,14 +123,14 @@ noncomputable def stepStmtR (R : RoundingModel) : Stmt → BlockState → Option
           let offsets ← evalOpR R off s
           some ((TileShape.allIndices shape).foldl
             (fun acc i =>
-              if active i then acc.writeMemTypedR R dtype (Region.cast region) (offsets.data i) (writeValue i)
+              if active i then acc.writeMemTypedR R.round dtype (Region.cast region) (offsets.data i) (writeValue i)
               else acc) s)
       | .ptr ptr => do
           let ptrs ← evalOpR R ptr s
           some ((TileShape.allIndices shape).foldl
             (fun acc i =>
               let p := ptrs.data i
-              if active i then acc.writeMemTypedR R dtype p.1 p.2 (writeValue i)
+              if active i then acc.writeMemTypedR R.round dtype p.1 p.2 (writeValue i)
               else acc) s)
       | .blockPtr ptr boundaryCheck => do
           let ptrTile ← evalOpR R ptr s
@@ -112,48 +139,87 @@ noncomputable def stepStmtR (R : RoundingModel) : Stmt → BlockState → Option
               let bp := ptrTile.data i
               let idx := TileShape.indexToList shape i
               if active i && bp.inBounds idx boundaryCheck then
-                acc.writeMemTypedR R dtype bp.region (bp.address idx) (writeValue i)
+                acc.writeMemTypedR R.round dtype bp.region (bp.address idx) (writeValue i)
               else acc) s)
-  | @Stmt.atomicAdd dtype h shape mem val mask, s => do
-      let values ← evalOpR R val s
-      let mkActive : Option (TileIndex shape → Bool) :=
-        match mask with
-        | .none => some (fun _ : TileIndex shape => true)
-        | .mask mask =>
-            (evalOpR R mask s).map fun masks => fun i : TileIndex shape => masks.data i
-        | .maskOther mask _ =>
-            (evalOpR R mask s).map fun masks => fun i : TileIndex shape => masks.data i
-      let active ← mkActive
-      let atomicValue : BlockState → RegionName → Nat → TileIndex shape → TileCarrier dtype :=
-        fun acc region offset i =>
-          h.add (acc.readMemValue dtype region offset) (values.data i)
-      match mem with
-      | .region region off => do
-          let offsets ← evalOpR R off s
-          some ((TileShape.allIndices shape).foldl
-            (fun acc i =>
-              if active i then
-                acc.writeMemTypedR R dtype (Region.cast region) (offsets.data i)
-                  (atomicValue acc (Region.cast region) (offsets.data i) i)
-              else acc) s)
-      | .ptr ptr => do
-          let ptrs ← evalOpR R ptr s
-          some ((TileShape.allIndices shape).foldl
-            (fun acc i =>
-              let p := ptrs.data i
-              if active i then
-                acc.writeMemTypedR R dtype p.1 p.2 (atomicValue acc p.1 p.2 i)
-              else acc) s)
-      | .blockPtr ptr boundaryCheck => do
-          let ptrTile ← evalOpR R ptr s
-          some ((TileShape.allIndices shape).foldl
-            (fun acc i =>
-              let bp := ptrTile.data i
-              let idx := TileShape.indexToList shape i
-              if active i && bp.inBounds idx boundaryCheck then
-                acc.writeMemTypedR R dtype bp.region (bp.address idx)
-                  (atomicValue acc bp.region (bp.address idx) i)
-              else acc) s)
+  | @Stmt.atomicAdd dtype h shape mem val mask width, s =>
+      match R.int.atomicFit? width dtype with
+      | none => do
+          let values ← evalOpR R val s
+          let mkActive : Option (TileIndex shape → Bool) :=
+            match mask with
+            | .none => some (fun _ : TileIndex shape => true)
+            | .mask mask =>
+                (evalOpR R mask s).map fun masks => fun i : TileIndex shape => masks.data i
+            | .maskOther mask _ =>
+                (evalOpR R mask s).map fun masks => fun i : TileIndex shape => masks.data i
+          let active ← mkActive
+          let atomicValue : BlockState → RegionName → Nat → TileIndex shape → TileCarrier dtype :=
+            fun acc region offset i =>
+              h.add (acc.readMemValue dtype region offset) (values.data i)
+          match mem with
+          | .region region off => do
+              let offsets ← evalOpR R off s
+              some ((TileShape.allIndices shape).foldl
+                (fun acc i =>
+                  if active i then
+                    acc.writeMemTypedR R.round dtype (Region.cast region) (offsets.data i)
+                      (atomicValue acc (Region.cast region) (offsets.data i) i)
+                  else acc) s)
+          | .ptr ptr => do
+              let ptrs ← evalOpR R ptr s
+              some ((TileShape.allIndices shape).foldl
+                (fun acc i =>
+                  let p := ptrs.data i
+                  if active i then
+                    acc.writeMemTypedR R.round dtype p.1 p.2 (atomicValue acc p.1 p.2 i)
+                  else acc) s)
+          | .blockPtr ptr boundaryCheck => do
+              let ptrTile ← evalOpR R ptr s
+              some ((TileShape.allIndices shape).foldl
+                (fun acc i =>
+                  let bp := ptrTile.data i
+                  let idx := TileShape.indexToList shape i
+                  if active i && bp.inBounds idx boundaryCheck then
+                    acc.writeMemTypedR R.round dtype bp.region (bp.address idx)
+                      (atomicValue acc bp.region (bp.address idx) i)
+                  else acc) s)
+      | some fit => do
+          let values ← evalOpR R val s
+          let mkActive : Option (TileIndex shape → Bool) :=
+            match mask with
+            | .none => some (fun _ : TileIndex shape => true)
+            | .mask mask =>
+                (evalOpR R mask s).map fun masks => fun i : TileIndex shape => masks.data i
+            | .maskOther mask _ =>
+                (evalOpR R mask s).map fun masks => fun i : TileIndex shape => masks.data i
+          let active ← mkActive
+          -- One lane: the machine value of the running sum, written back.
+          let atomicStep : BlockState → RegionName → Nat → TileIndex shape → Option BlockState :=
+            fun acc region offset i =>
+              (fit (h.add (acc.readMemValue dtype region offset) (values.data i))).map
+                (acc.writeMemTypedR R.round dtype region offset)
+          match mem with
+          | .region region off => do
+              let offsets ← evalOpR R off s
+              (TileShape.allIndices shape).foldlM
+                (fun acc i =>
+                  if active i then atomicStep acc (Region.cast region) (offsets.data i) i
+                  else some acc) s
+          | .ptr ptr => do
+              let ptrs ← evalOpR R ptr s
+              (TileShape.allIndices shape).foldlM
+                (fun acc i =>
+                  let p := ptrs.data i
+                  if active i then atomicStep acc p.1 p.2 i else some acc) s
+          | .blockPtr ptr boundaryCheck => do
+              let ptrTile ← evalOpR R ptr s
+              (TileShape.allIndices shape).foldlM
+                (fun acc i =>
+                  let bp := ptrTile.data i
+                  let idx := TileShape.indexToList shape i
+                  if active i && bp.inBounds idx boundaryCheck then
+                    atomicStep acc bp.region (bp.address idx) i
+                  else some acc) s
   | .atomicRMW op dtype shape mem input extraInput mask dest, s =>
       -- Deliberate delegation: RMW writes are exact cell replacements even in
       -- the base semantics (`writeCell`), and RMW inputs evaluate under the
@@ -162,19 +228,26 @@ noncomputable def stepStmtR (R : RoundingModel) : Stmt → BlockState → Option
   | .forLoop idx n body, s =>
       stepForLoopAuxR R idx 0 n body s
   | .forRange idx start stop step body, s =>
-      stepForRangeAuxR R idx start stop step body s
+      -- A stepped loop ends at `stop` only while its index stays in int32
+      -- (`MachineModel.LoopEnds`); `range(n)` (`forLoop`) always does.
+      if R.LoopEnds start stop step then stepForRangeAuxR R idx start stop step body s
+      else none
   | .forRangeDyn idx start stop step body, s => do
       let start' ← evalOpR R start s
       let stop' ← evalOpR R stop s
       let step' ← evalOpR R step s
-      stepForRangeAuxR R idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
-        (step'.data PUnit.unit) body s
+      if R.LoopEnds (start'.data PUnit.unit) (stop'.data PUnit.unit) (step'.data PUnit.unit) then
+        stepForRangeAuxR R idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
+          (step'.data PUnit.unit) body s
+      else none
   | .forRangeInt idx start stop step body, s => do
       let start' ← evalOpR R start s
       let stop' ← evalOpR R stop s
       let step' ← evalOpR R step s
-      stepForRangeIntAuxR R idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
-        (step'.data PUnit.unit) body s
+      if R.LoopEnds (start'.data PUnit.unit) (stop'.data PUnit.unit) (step'.data PUnit.unit) then
+        stepForRangeIntAuxR R idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
+          (step'.data PUnit.unit) body s
+      else none
   | .ifThen cond body, s => do
       let c ← evalOpR R cond s
       if c.data PUnit.unit then stepStmtsR R body s else some s
@@ -188,7 +261,7 @@ decreasing_by
   all_goals (have : 0 < sizeOf idx := by cases idx; simp)
   all_goals omega
 
-noncomputable def stepStmtsR (R : RoundingModel) : List Stmt → BlockState → Option BlockState
+noncomputable def stepStmtsR (R : MachineModel) : List Stmt → BlockState → Option BlockState
   | [], s => some s
   | st :: rest, s =>
       match stepStmtR R st s with
@@ -197,7 +270,7 @@ noncomputable def stepStmtsR (R : RoundingModel) : List Stmt → BlockState → 
 termination_by l _ => (sizeOf l, 0)
 decreasing_by all_goals (simp_wf; omega)
 
-noncomputable def stepForLoopAuxR (R : RoundingModel)
+noncomputable def stepForLoopAuxR (R : MachineModel)
     (idx : RegName) (start n : Nat) (body : List Stmt) :
     BlockState → Option BlockState
   | s =>
@@ -209,7 +282,7 @@ noncomputable def stepForLoopAuxR (R : RoundingModel)
 termination_by _ => (sizeOf body + 1, n - start)
 decreasing_by all_goals omega
 
-noncomputable def stepForRangeAuxR (R : RoundingModel)
+noncomputable def stepForRangeAuxR (R : MachineModel)
     (idx : RegName) (cur stop step : Nat) (body : List Stmt) :
     BlockState → Option BlockState
   | s =>
@@ -222,7 +295,7 @@ noncomputable def stepForRangeAuxR (R : RoundingModel)
 termination_by _ => (sizeOf body + 1, stop - cur)
 decreasing_by all_goals omega
 
-noncomputable def stepForRangeIntAuxR (R : RoundingModel)
+noncomputable def stepForRangeIntAuxR (R : MachineModel)
     (idx : RegName) (cur stop : Int) (step : Nat) (body : List Stmt) :
     BlockState → Option BlockState
   | s =>
@@ -238,9 +311,24 @@ decreasing_by all_goals omega
 end
 
 /-- Kernel execution under a rounding model. -/
-noncomputable def execR (R : RoundingModel) (k : Kernel) (s : BlockState) :
+noncomputable def execR (R : MachineModel) (k : Kernel) (s : BlockState) :
     Option BlockState :=
-  stepStmtsR R k.body s
+  shapeGuard k.ShapesValid (stepStmtsR R k.body s)
+
+theorem shapesValid_of_execR {R : MachineModel} {k : Kernel} {s s' : BlockState}
+    (h : execR R k s = some s') : k.ShapesValid := by
+  unfold execR at h
+  exact (shapeGuard_eq_some.mp h).1
+
+theorem execR_of_not_shapesValid (R : MachineModel) {k : Kernel} (h : ¬ k.ShapesValid)
+    (s : BlockState) : execR R k s = none := by
+  unfold execR
+  exact shapeGuard_neg h _
+
+theorem execR_of_shapesValid (R : MachineModel) {k : Kernel} (h : k.ShapesValid)
+    (s : BlockState) : execR R k s = stepStmtsR R k.body s := by
+  unfold execR
+  exact shapeGuard_pos h _
 
 /-! ## Degeneration to the trivial model
 
@@ -262,18 +350,20 @@ theorem stepStmtR_triv : ∀ (st : Stmt) (s : BlockState),
   | .store dtype shape mem val mask, s => by
       cases mem <;> cases mask <;>
         simp only [stepStmtR, stepStmt, evalOpR_triv, BlockState.writeMemTypedR_triv]
-  | @Stmt.atomicAdd dtype h shape mem val mask, s => by
+  | @Stmt.atomicAdd dtype h shape mem val mask _, s => by
       cases mem <;> cases mask <;>
-        simp only [stepStmtR, stepStmt, evalOpR_triv, BlockState.writeMemTypedR_triv]
+        simp only [stepStmtR, stepStmt, evalOpR_triv, BlockState.writeMemTypedR_triv,
+          IntMode.atomicFit?_exact]
   | .atomicRMW op dtype shape mem input extraInput mask dest, s => by
       simp only [stepStmtR]
   | .forLoop idx n body, s => by
       simp only [stepStmtR, stepStmt, stepForLoopAuxR_triv idx 0 n body s]
   | .forRange idx start stop step body, s => by
-      simp only [stepStmtR, stepStmt, stepForRangeAuxR_triv idx start stop step body s]
+      simp only [stepStmtR, stepStmt, MachineModel.loopEnds_coe, if_true,
+        stepForRangeAuxR_triv idx start stop step body s]
   | .forRangeDyn idx start stop step body, s => by
       simp only [stepStmtR, stepStmt, evalOpR_triv start s, evalOpR_triv stop s,
-        evalOpR_triv step s]
+        evalOpR_triv step s, MachineModel.loopEnds_coe, if_true]
       cases evalOp start s with
       | none => rfl
       | some start' =>
@@ -287,7 +377,7 @@ theorem stepStmtR_triv : ∀ (st : Stmt) (s : BlockState),
               (step'.data PUnit.unit) body s
   | .forRangeInt idx start stop step body, s => by
       simp only [stepStmtR, stepStmt, evalOpR_triv start s, evalOpR_triv stop s,
-        evalOpR_triv step s]
+        evalOpR_triv step s, MachineModel.loopEnds_coe, if_true]
       cases evalOp start s with
       | none => rfl
       | some start' =>
@@ -390,7 +480,7 @@ evalOpR.eq_def, evalOp]; rfl` on the concrete cast-free body. -/
 
 /-- `forLoop` auxiliary cast-free degeneration: if the body steps identically
 under `stepStmtsR R` and `stepStmts`, so does the whole loop fold. -/
-theorem stepForLoopAuxR_castFree (R : RoundingModel) (body : List Stmt)
+theorem stepForLoopAuxR_castFree (R : MachineModel) (body : List Stmt)
     (hbody : ∀ t : BlockState, stepStmtsR R body t = stepStmts body t) (idx : RegName) :
     ∀ (start n : Nat) (s : BlockState),
       stepForLoopAuxR R idx start n body s = stepForLoopAux idx start n body s
@@ -408,7 +498,7 @@ theorem stepForLoopAuxR_castFree (R : RoundingModel) (body : List Stmt)
 /-- `forRange` auxiliary cast-free degeneration: the `forRange` mirror of
 `stepForLoopAuxR_castFree`. If the body steps identically under
 `stepStmtsR R` and `stepStmts`, the whole strided fold does too. -/
-theorem stepForRangeAuxR_castFree (R : RoundingModel) (body : List Stmt)
+theorem stepForRangeAuxR_castFree (R : MachineModel) (body : List Stmt)
     (hbody : ∀ t : BlockState, stepStmtsR R body t = stepStmts body t) (idx : RegName) :
     ∀ (cur stop step : Nat) (s : BlockState),
       stepForRangeAuxR R idx cur stop step body s = stepForRangeAux idx cur stop step body s
@@ -426,7 +516,7 @@ theorem stepForRangeAuxR_castFree (R : RoundingModel) (body : List Stmt)
   termination_by cur stop _ _ => stop - cur
   decreasing_by omega
 
-theorem stepForRangeIntAuxR_castFree (R : RoundingModel) (body : List Stmt)
+theorem stepForRangeIntAuxR_castFree (R : MachineModel) (body : List Stmt)
     (hbody : ∀ t : BlockState, stepStmtsR R body t = stepStmts body t) (idx : RegName) :
     ∀ (cur stop : Int) (step : Nat) (s : BlockState),
       stepForRangeIntAuxR R idx cur stop step body s = stepForRangeIntAux idx cur stop step body s
@@ -454,21 +544,21 @@ loop-bearing kernels thread successor states with. -/
 
 /-- `stepStmtsR` on the empty list succeeds with the state unchanged (the
 R-mirror of `stepStmts.nil`). -/
-theorem stepStmtsR_nil (R : RoundingModel) (s : BlockState) :
+theorem stepStmtsR_nil (R : MachineModel) (s : BlockState) :
     stepStmtsR R [] s = some s := by
   simp only [stepStmtsR]
 
 /-- `stepStmtsR` cons chaining: once the head statement steps, the walk
 continues on the tail from its successor (the R-mirror of
 `stepStmts.cons_some`). -/
-theorem stepStmtsR_cons_some {R : RoundingModel} {st : Stmt} {rest : List Stmt}
+theorem stepStmtsR_cons_some {R : MachineModel} {st : Stmt} {rest : List Stmt}
     {s s' : BlockState} (h : stepStmtR R st s = some s') :
     stepStmtsR R (st :: rest) s = stepStmtsR R rest s' := by
   simp only [stepStmtsR, h]
 
 /-- A successful `evalOpR` steps the corresponding assign to its `setReg`
 successor (the R-mirror of `stepStmt_assign_eq_some`). -/
-theorem stepStmtR_assign_eq_some {R : RoundingModel} {dtype : TileDType}
+theorem stepStmtR_assign_eq_some {R : MachineModel} {dtype : TileDType}
     {shape : TileShape} {name : RegName} {e : Op dtype shape} {s : BlockState}
     {v : Tile dtype shape} (h : evalOpR R e s = some v) :
     stepStmtR R (.assign dtype shape name e) s = some (s.setReg name dtype shape v) := by
@@ -477,7 +567,7 @@ theorem stepStmtR_assign_eq_some {R : RoundingModel} {dtype : TileDType}
 /-- Inversion of a successful R-step of an assign: the successor is a
 `setReg` of the evaluated value. Lets a `TraceSafeListR` walk thread successor
 states of register-only statements without computing their values. -/
-theorem stepStmtR_assign_inv {R : RoundingModel} {dtype : TileDType}
+theorem stepStmtR_assign_inv {R : MachineModel} {dtype : TileDType}
     {shape : TileShape} {name : RegName} {e : Op dtype shape} {s s' : BlockState}
     (h : stepStmtR R (.assign dtype shape name e) s = some s') :
     ∃ v, evalOpR R e s = some v ∧ s' = s.setReg name dtype shape v := by
@@ -488,7 +578,7 @@ theorem stepStmtR_assign_inv {R : RoundingModel} {dtype : TileDType}
       exact ⟨v, rfl, h.symm⟩
 
 /-- `evalOpR` on a register reference is the register file (R-independent). -/
-theorem evalOpR_ref (R : RoundingModel) {dtype : TileDType} {shape : TileShape}
+theorem evalOpR_ref (R : MachineModel) {dtype : TileDType} {shape : TileShape}
     (name : RegName) (s : BlockState) :
     evalOpR R (Op.ref dtype shape name) s = s.regs dtype shape name := by
   simp only [evalOpR]
@@ -500,7 +590,15 @@ theorem stepStmtR_forRange (R : RoundingModel) (idx : RegName)
     (start stop step : Nat) (body : List Stmt) (s : BlockState) :
     stepStmtR R (.forRange idx start stop step body) s
       = stepForRangeAuxR R idx start stop step body s := by
-  simp only [stepStmtR]
+  simp only [stepStmtR, MachineModel.loopEnds_coe, if_true]
+
+/-- In a machine mode the loop must end at `stop` (`MachineModel.LoopEnds`). -/
+theorem stepStmtR_forRange_of_loopEnds (R : MachineModel) (idx : RegName)
+    (start stop step : Nat) (body : List Stmt) (s : BlockState)
+    (h : R.LoopEnds start stop step) :
+    stepStmtR R (.forRange idx start stop step body) s
+      = stepForRangeAuxR R idx start stop step body s := by
+  simp only [stepStmtR, h, if_true]
 
 /-! ## R-scatter readback (#447 Phase C)
 
@@ -833,12 +931,23 @@ namespace VeriTile.Triton
 /-- `stepStmtsR` splits over list concatenation: running `xs ++ ys` is
 running `xs`, then (if it succeeds) running `ys` from the resulting state.
 The n-ary pipeline split (`execR_toAlgKernel_seq`) is built on this. -/
-theorem stepStmtsR_append (R : RoundingModel) (xs ys : List Stmt) (s : BlockState) :
+theorem stepStmtsR_append (R : MachineModel) (xs ys : List Stmt) (s : BlockState) :
     stepStmtsR R (xs ++ ys) s = (stepStmtsR R xs s).bind (fun s' => stepStmtsR R ys s') := by
   induction xs generalizing s with
   | nil => simp [stepStmtsR]
   | cons st rest ih =>
       simp [stepStmtsR]
       cases stepStmtR R st s <;> simp [ih]
+
+/-- An atomic the machine reads exactly (`atomicFit? = none`) steps as the
+atomic without a recorded width. -/
+theorem stepStmtR_atomicAdd_of_atomicFit_none {R : MachineModel} {dtype : TileDType}
+    {h : NumericDType dtype} {shape : TileShape} {mem : MemAccess dtype shape}
+    {val : Op dtype shape} {mask : MaskOpt dtype shape} {width : Option IntCheck}
+    (hfit : R.int.atomicFit? width dtype = none) {s : BlockState} :
+    stepStmtR R (.atomicAdd h shape mem val mask width) s =
+      stepStmtR R (.atomicAdd h shape mem val mask) s := by
+  rw [stepStmtR.eq_def, stepStmtR.eq_def]
+  simp only [hfit, IntMode.atomicFit?_none]
 
 end VeriTile.Triton

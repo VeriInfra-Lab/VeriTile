@@ -181,4 +181,52 @@ example (O X : RegionName) : ∃ t e, (constexprWiden O X Bool.true).surfaceBody
      .store .real [] (.region O (.constNat 0)) (.compute (.alg .fp32 (.ref .real [] "b"))) .none]) :=
   ⟨_, _, rfl⟩
 
+/-! An int32 value read from memory and arithmetic on it have one Triton
+type, on one path or on both. Integers of two widths do not. -/
+
+def loadedBesideArithmetic (A O NR : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int32, O = tl.int32, NR = tl.int32
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  n = tl.load(NR)
+  y = x
+  if n > 0 {
+    y = x + 1
+  }
+  if n > 1 {
+    z = x
+  } else {
+    z = x + 1
+  }
+  tl.store(O + o, y + z)
+}
+
+/-- error: if: `y` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
+#guard_msgs (error) in
+example (A O NR : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int32, O = tl.int32, NR = tl.int32
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  n = tl.load(NR)
+  y = x + 1
+  if n > 0 {
+    y = (x + 1).to(tl.int64)
+  }
+  tl.store(O + o, y)
+}
+
+/-- error: if: `y` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
+#guard_msgs (error) in
+example (A O NR : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int32, O = tl.int32, NR = tl.int32
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  n = tl.load(NR)
+  y = x
+  if n > 0 {
+    y = x.to(tl.int64)
+  }
+  tl.store(O + o, y)
+}
+
 end VeriTile.Tests.BranchVariableTypes
