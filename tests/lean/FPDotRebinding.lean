@@ -5,9 +5,9 @@ open VeriTile.Triton
 
 def dotSource (A B : RegionName) : ComputeKernel := triton {
   tl.region A = tl.float32, B = tl.float32
-  i = tl.arange(0, 2)
-  a = tl.load(A + i[:, None] * 2 + i[None, :])
-  b = tl.load(B + i[:, None] * 2 + i[None, :])
+  i = tl.arange(0, 16)
+  a = tl.load(A + i[:, None] * 16 + i[None, :])
+  b = tl.load(B + i[:, None] * 16 + i[None, :])
   score = tl.dot(a, b, allow_tf32=false)
   square = score * score
 }

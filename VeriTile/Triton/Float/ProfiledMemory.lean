@@ -45,7 +45,6 @@ def Equivalent (R : Spec.Assumptions GuardedFragment) (lhs rhs : Program) : Prop
 
 instance : Spec.ProgramSyntax Program where
   Statement := GuardedFragment
-  theory := Guarded.fp32Theory
   Signature := (List RegionName × List RegionName) × List Site
   signature p := ((p.kernel.inputs, p.kernel.outputs), p.domain)
   body p := [⟨[], p.kernel.surfaceBody, .real, none⟩]

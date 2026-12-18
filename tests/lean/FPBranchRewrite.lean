@@ -34,12 +34,7 @@ theorem else_arm (R : FP.ScalarArithmetic.Rules) :
 
 /-- info: FP assumptions used by then_arm:
 ---
-info:   none
----
-info: Strict model certificates used by then_arm:
----
-info:   model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values
-    certificate: List.Forall₂.cons (FP.ScalarArithmetic.strict_certificate FP.ScalarArithmetic.Atom.addCommute rfl) List.Forall₂.nil -/
+info:   add_commute -/
 #guard_msgs in
 #print_fp_assumptions then_arm
 
@@ -55,6 +50,8 @@ theorem nested_arms (R : FP.ScalarArithmetic.Rules) :
 
 -- An absent guard, the wrong arm, or a guard before a different prefix cannot
 -- justify the rewrite. Keep matching signatures so these test the proof path.
+-- The rejected searches walk the whole rule set before failing.
+set_option maxHeartbeats 4000000 in
 set_option linter.unusedVariables false in
 example (R : FP.ScalarArithmetic.Rules) : True := by
   fail_if_success

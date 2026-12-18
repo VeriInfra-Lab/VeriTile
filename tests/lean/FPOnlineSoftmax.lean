@@ -162,7 +162,8 @@ example {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (xs : Fin N → α
 
 -- The batch side retains its real-typed row store, including an aliased
 -- destination, rather than borrowing the bf16 store from SoftmaxStable.
-example {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (hN : 0 < N)
+example {α : Type} [Inhabited α] (M : Algebra α) (N : Nat)
+    (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N)
     (xs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * N + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec (OnlineSoftmaxFPExecution.sourceEngine M)
@@ -170,7 +171,7 @@ example {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (hN : 0 < N)
       (∀ i : Fin N, t.mem "x" (s.pids 0 * N + i.val) =
         .mk .real (OnlineSoftmaxFPBatch.outputValue (OnlineSoftmaxFPExecution.sourceEngine M) xs i)) ∧
       (∀ (r : RegionName) o, (r ≠ "x" ∨ ∀ i : Fin N, o ≠ s.pids 0 * N + i.val) → t.mem r o = s.mem r o) :=
-  OnlineSoftmaxFPBatch.batch_run M "x" "x" N hN xs s hx
+  OnlineSoftmaxFPBatch.batch_run M "x" "x" N hBlock hBlock' hN xs s hx
 
 #axiomsClean FP.OnlineSoftmax.initial_recovery
 #axiomsClean FP.OnlineSoftmax.step_recovery

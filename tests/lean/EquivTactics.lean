@@ -1,9 +1,9 @@
 import VeriTile.Meta.FPProve
 import VeriTile.Meta.StatementAudit
-import bench.examples.FlatVectorAdd.FPEquiv
-import bench.examples.VectorAdd.FPEquiv
-import bench.examples.FloatDTypeAdd.FPEquiv
-import bench.examples.HyperConnectionsWidth.FPEquiv
+import bench.examples.FlatVectorAdd.Proofs.LegacyFPEquiv
+import bench.examples.VectorAdd.Proofs.LegacyFPEquiv
+import bench.examples.FloatDTypeAdd.Proofs.LegacyFPEquiv
+import bench.examples.HyperConnectionsWidth.Proofs.LegacyFPEquiv
 
 /-!
 Proof-producing decomposition and search: multiple differences, insertion,
@@ -197,23 +197,13 @@ theorem active_mask_retained (n B : Nat) (R : FlatVectorAddFPEquiv.Rules) : True
 -- The unchanged printer reports the atom used by the generated proof.
 /-- info: FP assumptions used by imported_fp_rule:
 ---
-info:   none
----
-info: Strict model certificates used by imported_fp_rule:
----
-info:   model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values
-    certificate: List.Forall₂.cons (FP.ScalarArithmetic.strict_certificate FP.ScalarArithmetic.Atom.addCommute rfl) List.Forall₂.nil -/
+info:   add_commute -/
 #guard_msgs in
 #print_fp_assumptions imported_fp_rule
 
 /-- info: FP assumptions used by two_fp_sites:
 ---
-info:   none
----
-info: Strict model certificates used by two_fp_sites:
----
-info:   model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values
-    certificate: List.Forall₂.cons (FP.ScalarArithmetic.strict_certificate FP.ScalarArithmetic.Atom.mulCommute rfl) List.Forall₂.nil -/
+info:   mul_commute -/
 #guard_msgs in
 #print_fp_assumptions two_fp_sites
 

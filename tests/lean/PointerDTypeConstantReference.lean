@@ -6,13 +6,13 @@ def reference (X Y : RegionName) : SourceDType → ComputeKernel
   | .fp32 => triton {
       tl.ports inputs=[X], outputs=[Y]
       tl.region X = tl.float32, Y = tl.float32
-      value = tl.load(X, dtype=tl.float32)
+      value = tl.load(X)
       tl.store(Y, value)
     }
   | kind => triton (dtype Y := kind) {
     tl.ports inputs=[X], outputs=[Y]
     tl.region X = tl.float32
-    value = tl.load(X, dtype=tl.float32)
+    value = tl.load(X)
     if Y.dtype.element_ty.is_int() {
       is_bool : tl.constexpr = Y.dtype.element_ty.is_int1()
       width : tl.constexpr = (8 if is_bool else Y.dtype.element_ty.primitive_bitwidth)

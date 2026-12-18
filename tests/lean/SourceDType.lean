@@ -114,14 +114,14 @@ def nestedStore (V : RegionName) : ComputeKernel := triton (dtype V := SourceDTy
   }
 }
 
-/-- error: tl.argmax: unsigned integer tiles of rank > 1 require an explicit axis -/
+/-- error: tl.argmax: Triton requires an axis argument -/
 #guard_msgs in
 def ambiguousUnsignedAxis : ComputeKernel := triton {
   x = tl.arange(0, 4)
   index = tl.argmax(x[:, None])
 }
 
-/-- error: tl.argmax: boolean tiles of rank > 1 require an explicit axis -/
+/-- error: tl.argmax: Triton requires an axis argument -/
 #guard_msgs in
 def ambiguousBoolAxis : ComputeKernel := triton {
   x = tl.arange(0, 4)

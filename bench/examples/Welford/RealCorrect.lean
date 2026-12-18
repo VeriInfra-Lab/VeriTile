@@ -1,6 +1,7 @@
 import bench.examples.Welford.IO
 import bench.examples.Welford.Kernels
 import bench.examples.Welford.Proofs.Real
+import bench.examples.Welford.Proofs.Domain
 import VeriTile.Triton
 import VeriTile.Examples.Common
 import VeriTile.Meta.StatementAudit
@@ -18,63 +19,31 @@ open VeriTile.Triton.TiledReduction.WelfordRec
 open VeriTile.Examples (InputRowLoadedAt onlineWelfordLoopBody)
 open scoped VeriTile.Triton.KernelIO₁ₓ₂
 
-specification twopass_welford_correct (N stride : Nat) (hWord : N < 2^64) :
+/-- The population mean and variance of a nonempty row. The kernel's
+quotients divide by the count, which is a genuine division only for `0 < N`
+(`welford_domain`); the empty row is the separate program fact below. -/
+specification twopass_welford_correct (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (hN : 0 < N) :
     Spec.Real (twopassIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) := by
-  have halg : (twopassIO N stride).kernel.toAlgKernel =
-      (twopassMathKernel "x" "mean" "var" N stride).toAlgKernel := rfl
-  refine KernelIO₁ₓ₂.Implements.intro _ ?_ ?_ ?_
-  · rw [halg]; exact twopass_flattenOk "x" "mean" "var" N stride
-  · intro bounds s hx hm hv _
-    rw [halg]; exact twopass_traceSafe "x" "mean" "var" N stride s bounds hx hm hv
-  · intro s xs hx
-    rw [halg]
-    obtain ⟨t, he, hm, hv, hf⟩ := twopass_region_run N stride hWord s xs hx
-    refine ⟨t, he, ?_, ?_, ?_⟩
-    · intro i
-      have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
-      simpa [hi, twoPassMean] using hm
-    · intro i
-      have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
-      simpa [hi, twoPassS, twoPassMean] using hv
-    · intro r o hm hv _
-      apply hf r o
-      · rcases hm with h | h
-        · exact Or.inl h
-        · exact Or.inr (h ⟨0, Nat.zero_lt_one⟩)
-      · rcases hv with h | h
-        · exact Or.inl h
-        · exact Or.inr (h ⟨0, Nat.zero_lt_one⟩)
+  have _domain := welford_domain (N := N) hN
+  exact twopass_welford_total N stride hBlock hBlock' hWord
 
-specification online_welford_correct (N stride : Nat) (hWord : N < 2^64) :
+/-- The online recurrence computes the same population statistics. -/
+specification online_welford_correct (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) :
     Spec.Real (onlineIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) := by
-  have halg : (onlineIO N stride).kernel.toAlgKernel =
-      (onlineMathKernel "x" "mean" "var" N stride).toAlgKernel := rfl
-  refine KernelIO₁ₓ₂.Implements.intro _ ?_ ?_ ?_
-  · rw [halg]; exact online_flattenOk "x" "mean" "var" N stride
-  · intro bounds s hx hm hv _
-    rw [halg]; exact online_traceSafe "x" "mean" "var" N stride s bounds hx hm hv
-  · intro s xs hx
-    rw [halg]
-    obtain ⟨t, he, hm, hv, hf⟩ := online_region_run N stride hWord s xs hx
-    refine ⟨t, he, ?_, ?_, ?_⟩
-    · intro i
-      have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
-      simpa [hi, twoPassMean] using hm
-    · intro i
-      have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
-      simpa [hi, twoPassS, twoPassMean] using hv
-    · intro r o hm hv _
-      apply hf r o
-      · rcases hm with h | h
-        · exact Or.inl h
-        · exact Or.inr (h ⟨0, Nat.zero_lt_one⟩)
-      · rcases hv with h | h
-        · exact Or.inl h
-        · exact Or.inr (h ⟨0, Nat.zero_lt_one⟩)
+  have _domain := welford_domain (N := N) hN
+  exact online_welford_total N stride hWord
+
+/-- Program behavior on an empty row of the online kernel: it runs, writes
+zero to both outputs and keeps every other cell. These zeros are not a mean
+or a variance. The two-pass kernel has no empty row: it loads
+`tl.arange(0, N)`, which Triton 3.7.1 rejects for `N = 0`. -/
+theorem online_welford_empty_row (stride : Nat) :
+    onlineIO 0 stride ⊨ fun _ => ((fun _ => 0), (fun _ => 0)) := by
+  simpa using online_welford_total 0 stride (by norm_num)
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

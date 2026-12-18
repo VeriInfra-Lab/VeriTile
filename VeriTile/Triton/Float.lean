@@ -22,6 +22,8 @@ import VeriTile.Triton.Correctness
 import VeriTile.Triton.Float.RoundingModel
 import VeriTile.Triton.Float.EvalOpR
 import VeriTile.Triton.Float.StepR
+import VeriTile.Triton.Float.MachineModel
+import VeriTile.Triton.Float.IntSimulation
 import VeriTile.Triton.Float.Refine
 import VeriTile.Triton.Float.Pipeline
 import VeriTile.Triton.Float.BitValue
