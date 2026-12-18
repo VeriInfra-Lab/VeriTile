@@ -2003,12 +2003,29 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr)) => do
       -- Triton 3.7.1 emits one `tt.clampf` with `propagateNan = none`. Off
       -- NaN it equals a maximum followed by a minimum, whose result type it
-      -- takes; it accepts floating operands only.
+      -- takes; it accepts floating results only. `semantic.clamp` first makes
+      -- tensors of the bounds, so an integer `x` beside a floating bound is
+      -- converted to fp32 (`semantic.py#L397`).
       let x' ← expandExpr env x
+      let floatingBound (stx : TSyntax `tritonExpr) : MacroM Bool := do
+        match stx with
+        | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => pure Bool.true
+        | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => pure Bool.false
+        | _ =>
+          let e ← expandExpr env stx
+          pure (match e.dtype with
+            | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => Bool.true
+            | _ => Bool.false)
       match x'.dtype with
-      | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => pure ()
+      | .real | .fp32 | .fp16 | .bf16 | .floatVar _ =>
+          expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))
+      | .nat | .int | .int8 | .int32 =>
+          if (← floatingBound lo) || (← floatingBound hi) then
+            expandExpr env (← `(tritonExpr|
+              tl.minimum(tl.maximum(tl.cast($x, tl.float32), $lo), $hi)))
+          else
+            Macro.throwError "tl.clamp: Triton clamps floating values only; an integer operand needs a floating bound or .to(tl.float32)"
       | _ => Macro.throwError "tl.clamp: an integer operand is not supported; convert it with .to(tl.float32)"
-      expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))
   | `(tritonExpr| tl.abs($e:tritonExpr)) => do
       let e' ← expandExpr env e
       -- Integer absolute value is `math.absi`, which is not checked for
