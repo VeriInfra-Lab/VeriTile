@@ -286,6 +286,43 @@ def envUnsignedWidth? : Env → String → Option Nat
       else envUnsignedWidth? (entry :: rest) name
   | _, _ => none
 
+/-- The key of the fact entry placed directly in front of a variable's entry
+when the variable has a known signed Triton type. The integer carrier does not
+record the width; this entry does, for the variable's newest binding only. -/
+def signedValueKey (width : Nat) (name : String) : String :=
+  "tl.int" ++ toString width ++ " value: " ++ name
+
+/-- The width of a signed Triton integer type. -/
+def signedDTypeWidth? : TSyntax `tritonDType → Option Nat
+  | `(tritonDType| tl.int8) => some 8
+  | `(tritonDType| tl.int16) => some 16
+  | `(tritonDType| tl.int32) => some 32
+  | `(tritonDType| tl.int64) => some 64
+  | _ => none
+
+/-- The Triton type carrier of a value: the storage tags `.int8` and `.int32`
+are the signed integer carrier. -/
+def storageCarrier : DInfo → DInfo
+  | .int8 | .int32 => .int
+  | other => other
+
+/-- The signed width recorded for the newest binding of `name`. -/
+def envSignedWidth? : Env → String → Option Nat
+  | fact :: entry :: rest, name =>
+      if fact.1 == name then none
+      else if entry.1 == name then
+        unsignedWidths.find? fun width => fact.1 == signedValueKey width name
+      else envSignedWidth? (entry :: rest) name
+  | _, _ => none
+
+def markSigned (width : Nat) (env : Env) : Env :=
+  match env with
+  | entry :: rest =>
+      if entry.2.1 == .int || entry.2.1 == .int8 || entry.2.1 == .int32 || entry.2.1 == .nat then
+        (signedValueKey width entry.1, .int, .dims [], none) :: entry :: rest
+      else env
+  | [] => env
+
 /-- The key of the fact entry placed in front of the index of a `range` loop.
 Triton keeps such a loop as a loop, and its index is an int32 tensor, so
 arithmetic with a Python float is fp32 tensor arithmetic. A `tl.static_range`
@@ -304,6 +341,25 @@ def markTensorIndex (env : Env) : Env :=
   match env with
   | entry :: rest => (tensorIndexKey entry.1, .nat, .dims [], none) :: entry :: rest
   | [] => env
+
+/-- The key of the fact entry placed in front of the `tensorIndexKey` entry of a
+`range` loop whose bounds make the index int64. Triton gives the index the
+promoted type of the bounds; it is int32 otherwise. -/
+def wideIndexKey (name : String) : String := "int64 tensor index: " ++ name
+
+/-- Whether the newest binding of `name` is an int64 `range` index. -/
+def envIsWideIndex : Env → String → Bool
+  | wide :: fact :: entry :: rest, name =>
+      if wide.1 == name || fact.1 == name then Bool.false
+      else if entry.1 == name then wide.1 == wideIndexKey name && fact.1 == tensorIndexKey name
+      else envIsWideIndex (fact :: entry :: rest) name
+  | _, _ => Bool.false
+
+def markWideIndex (wide : Bool) (env : Env) : Env :=
+  match wide, env with
+  | Bool.true, fact :: entry :: rest =>
+      (wideIndexKey entry.1, .nat, .dims [], none) :: fact :: entry :: rest
+  | _, _ => env
 
 /-- The key of the fact entry placed in front of the index of a
 `tl.static_range` loop. Triton unrolls such a loop and its index is a Python
@@ -482,7 +538,32 @@ partial def termIsOne (t : TSyntax `term) : Bool :=
   | `(($e:term : $_:term)) => termIsOne e
   | _ => Bool.false
 
+private partial def dimNatLit? (t : TSyntax `term) : Option Nat :=
+  match t with
+  | `($n:num) => some n.getNat
+  | `(($e:term)) => dimNatLit? e
+  | `(($e:term : $_:term)) => dimNatLit? e
+  | _ => none
+
+/-- Triton 3.7.1 rejects a tensor of more than 2^20 elements
+(`TRITON_MAX_TENSOR_NUMEL`). The check applies when every dimension is a
+literal. -/
+def checkTensorNumel (ctx : String) (shape : SInfo) : MacroM Unit := do
+  match shape with
+  | .dims ds =>
+      let numel? := ds.foldl (fun acc d => do let p ← acc; let n ← dimNatLit? d; some (p * n)) (some 1)
+      if let some numel := numel? then
+        if numel > 1048576 then
+          Macro.throwError (ctx ++ ": a tensor of " ++ toString numel ++
+            " elements exceeds Triton's maximum of 1048576; Triton rejects this")
+
 def broadcastTerm (a b : SInfo) (ctx : String) :
+    MacroM (TSyntax `term × SInfo) := do
+  let out ← broadcastTermCore a b ctx
+  checkTensorNumel ctx out.2
+  return out
+where
+  broadcastTermCore (a b : SInfo) (ctx : String) :
     MacroM (TSyntax `term × SInfo) := do
   match a, b with
   | SInfo.dims [], SInfo.dims [] => pure (← `(Broadcast.nil), SInfo.dims [])
@@ -490,15 +571,15 @@ def broadcastTerm (a b : SInfo) (ctx : String) :
   | SInfo.dims (_ :: _), SInfo.dims [] => pure (← `(Broadcast.scalarR), a)
   | SInfo.dims (ad :: ads), SInfo.dims (bd :: bds) =>
       if (ad :: ads).length < (bd :: bds).length then
-        let (subBc, subShape) ← broadcastTerm (SInfo.dims (ad :: ads)) (SInfo.dims bds) ctx
+        let (subBc, subShape) ← broadcastTermCore (SInfo.dims (ad :: ads)) (SInfo.dims bds) ctx
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.leadL $subBc), SInfo.dims (bd :: outRest))
       else if (ad :: ads).length > (bd :: bds).length then
-        let (subBc, subShape) ← broadcastTerm (SInfo.dims ads) (SInfo.dims (bd :: bds)) ctx
+        let (subBc, subShape) ← broadcastTermCore (SInfo.dims ads) (SInfo.dims (bd :: bds)) ctx
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.leadR $subBc), SInfo.dims (ad :: outRest))
       else
-      let (subBc, subShape) ← broadcastTerm (SInfo.dims ads) (SInfo.dims bds) ctx
+      let (subBc, subShape) ← broadcastTermCore (SInfo.dims ads) (SInfo.dims bds) ctx
       if termKey ad == termKey bd then
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.consSame $subBc), SInfo.dims (ad :: outRest))

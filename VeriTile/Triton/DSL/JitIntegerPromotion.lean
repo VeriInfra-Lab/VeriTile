@@ -2,8 +2,9 @@ import VeriTile.Triton.DSL.StatementJitFunctions
 
 /-! Source integer promotion for closed statement helpers. Track uint8 loads
 from declared pointer storage, casts, aliases and elementwise expressions.
-Unsigned arithmetic wraps after each operation; an integer scalar in `where`
-inherits the other branch's signed32 tensor type. These are implicit source
+uint8 arithmetic keeps its source form: the expansion checks each operation
+at eight bits, as Triton 3.7.1 does with `debug=True`. An integer scalar in
+`where` inherits the other branch's signed32 tensor type. These are implicit source
 conversions, inserted only in elaboration, following Triton's scalar rules:
 https://triton-lang.org/main/python-api/triton-semantics.html#type-promotion -/
 namespace VeriTile.Triton.DSL.JitIntegerPromotion
@@ -132,19 +133,6 @@ private partial def lower (facts : Facts) (raw : Syntax) : MacroM Syntax := do
             Macro.throwError "uint8 weak scalar outside the supported range 0..255"
         else unless kind? facts [] literal==some .byte do
           Macro.throwError "uint8 arithmetic requires another byte tensor or a closed weak integer"
-  let operation:=match expression with
-    | `(tritonExpr| $left:tritonExpr + $right:tritonExpr)=>some (left,right,0)
-    | `(tritonExpr| $left:tritonExpr - $right:tritonExpr)=>some (left,right,1)
-    | `(tritonExpr| $left:tritonExpr * $right:tritonExpr)=>some (left,right,2)
-    | _=>none
-  if let some (left,right,operator):=operation then
-    if kind? facts [] expression==some .byte then
-      let left ← `(tritonExpr| tl.cast($left:tritonExpr, tl.int64))
-      let right ← `(tritonExpr| tl.cast($right:tritonExpr, tl.int64))
-      let widened ← if operator==0 then `(tritonExpr| $left + $right)
-        else if operator==1 then `(tritonExpr| $left - $right)
-        else `(tritonExpr| $left * $right)
-      return (← `(tritonExpr| tl.cast($widened:tritonExpr, tl.uint8))).raw
   return raw
 
 def normalize (byteInputs : List Name) (body : Array Syntax) : MacroM (Array Syntax) := do

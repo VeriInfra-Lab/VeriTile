@@ -28,13 +28,13 @@ open VeriTile.Examples
 /-- Value half: after the run on a state where row `s.pid` of `xReg` holds
 the tile `xs`, the cell `yReg[s.pid]` equals `∑ xs`. -/
 theorem rowWiseSum_correct
-    (xReg yReg : RegionName) (nCol blockSize : Nat)
+    (xReg yReg : RegionName) (nCol blockSize : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576)
     (s : BlockState) (xs : Fin blockSize → ℝ)
     (h_x : InputRowLoadedAt s xReg nCol blockSize xs) :
     observeRowAt (exec (row_wise_sumKernel xReg yReg nCol blockSize) s) yReg s.pid
       = some (∑ k, xs k) := by
   simp [observeRowAt, exec, row_wise_sumKernel, stepStmts, stepStmt,
-        Tile.bop, TileShape.eraseAxis, NumericDType.mul, NumericDType.add]
+        Tile.bop, TileShape.eraseAxis, NumericDType.mul, NumericDType.add, hBlock, hBlock']
   unfold InputRowLoadedAt at h_x
   simp_rw [h_x]
   apply Exists.intro
@@ -49,13 +49,13 @@ theorem rowWiseSum_correct
 /-- Frame half: the single-cell store at `y[pid]` leaves every other memory
 cell unchanged. -/
 private theorem rowWiseSum_frame (xReg yReg : RegionName)
-    (nCol B : Nat) (s s1 : BlockState)
+    (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s s1 : BlockState)
     (hExec : exec ((row_wise_sumKernel xReg yReg nCol B).toAlgKernel) s
       = some s1)
     (r : RegionName) (o : Nat) (hmiss : ¬(yReg = r ∧ s.pid = o)) :
     s1.mem r o = s.mem r o := by
   simp [exec, row_wise_sumKernel, ComputeKernel.toAlgKernel, stepStmts,
-    stepStmt, Tile.bop, NumericDType.add, NumericDType.mul] at hExec
+    stepStmt, Tile.bop, NumericDType.add, NumericDType.mul, hBlock, hBlock'] at hExec
   repeat unfold evalOp at hExec
   simp [Tile.reduceSum, Tile.reduceSumDrop, TileShape.axisDim,
     TileShape.eraseAxis, TileShape.insertAxisIndex] at hExec
@@ -66,7 +66,7 @@ private theorem rowWiseSum_frame (xReg yReg : RegionName)
 /-- **The region-model Hoare triple** — termination, the output-cell value,
 and frame, from any launch state whose input row window is loaded. This is
 what the `⊨` headline transports to flat memory. -/
-theorem rowWiseSum_region_run (nCol B : Nat)
+theorem rowWiseSum_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (s₀ : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ j : Fin B, s₀.readMem ⟨"x"⟩ (s₀.pid * nCol + j.val) = xs j) :
     ∃ s1, exec ((row_wise_sumKernel ⟨"x"⟩ ⟨"y"⟩ nCol B).toAlgKernel) s₀
@@ -75,7 +75,7 @@ theorem rowWiseSum_region_run (nCol B : Nat)
       ∧ (∀ r o,
           (r ≠ ⟨"y"⟩ ∨ ∀ j : Fin 1, o ≠ s₀.pid + j.val) →
           s1.mem r o = s₀.mem r o) := by
-  have hobs := rowWiseSum_correct ⟨"x"⟩ ⟨"y"⟩ nCol B s₀ xs hx
+  have hobs := rowWiseSum_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ nCol B s₀ xs hx
   rw [show exec (row_wise_sumKernel ⟨"x"⟩ ⟨"y"⟩ nCol B) s₀
       = exec ((row_wise_sumKernel ⟨"x"⟩ ⟨"y"⟩ nCol B).toAlgKernel) s₀ from rfl]
     at hobs
@@ -88,7 +88,7 @@ theorem rowWiseSum_region_run (nCol B : Nat)
       refine ⟨s1, rfl, fun j => ?_, fun r o hcond => ?_⟩
       · have hj : (j : Nat) = 0 := Nat.lt_one_iff.mp j.isLt
         simpa [observeRowAt, hj] using hobs
-      · refine rowWiseSum_frame ⟨"x"⟩ ⟨"y"⟩ nCol B s₀ s1 hsrc r o
+      · refine rowWiseSum_frame (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ nCol B s₀ s1 hsrc r o
           (fun ⟨hr, ho⟩ => ?_)
         rcases hcond with hne | hno
         · exact hne hr.symm
@@ -118,12 +118,12 @@ private theorem rowCols_activeAddressSafe (nCol B : Nat)
     (reg : RegionName) (hreg : pid₀ * nCol + B ≤ bounds reg) :
     MemAccess.ActiveAddressSafe bounds
       (MemAccess.region reg (Op.add .nat .scalarL
-        (Op.mul .nat .nil (Op.ref .nat [] "row") (Op.constNat nCol))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "row") (Op.constNat nCol)))
         (Op.ref .nat [B] "cols"))) t active := by
   simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
   intro offsets hoffs i _
   rw [show evalOp (Op.add .nat .scalarL
-      (Op.mul .nat .nil (Op.ref .nat [] "row") (Op.constNat nCol))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "row") (Op.constNat nCol)))
       (Op.ref .nat [B] "cols")) t
       = some ⟨fun i => pid₀ * nCol + i.1.val⟩ from by
     simp [hrow, hcols, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
@@ -206,7 +206,7 @@ section Optimized
 
 set_option maxHeartbeats 1600000
 
-theorem reversed_region_run (nCol B : Nat) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
+theorem reversed_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * nCol + i.val) = xs i) :
     ∃ t, exec (row_wise_sum_reversedKernel "x" "y" nCol B).toAlgKernel s = some t ∧
       (∀ i : Fin 1, t.readMem "y" (s.pid + i.val) = ∑ k, xs k) ∧
@@ -218,7 +218,7 @@ theorem reversed_region_run (nCol B : Nat) (hB : 0 < B) (s : BlockState) (xs : F
   simp [row_wise_sum_reversedKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
     Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex, hB1]
+    TileShape.insertAxisIndex, hB1, hBlock, hBlock']
   have hlanes : ∀ (a : Fin B) (b : TileIndex []), (a, b) ∈ TileShape.allIndices [B] → a.val ≤ B - 1 :=
     fun a _ _ => by omega
   rw [if_pos hlanes]

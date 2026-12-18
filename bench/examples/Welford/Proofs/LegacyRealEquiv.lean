@@ -74,8 +74,19 @@ is needed, and per-declaration hypotheses (the `InputRowLoadedAt` /
 stay on the signatures that need them. -/
 variable (xReg meanReg varReg : RegionName) (blockSize rowStride : Nat) (hN : 0 < blockSize)
 variable (s : BlockState) (xs : Fin blockSize → ℝ) (R : RoundingModel)
+/- Triton's launch condition on the block size (a power of two of at most
+2^20 lanes); without it the kernels have no execution. -/
+variable [blockPow : Fact blockSize.isPowerOfTwo] [blockMax : Fact (blockSize ≤ 1048576)]
+private theorem block_pow_1 : blockSize.isPowerOfTwo := blockPow.out
+private theorem block_max_1 : blockSize ≤ 1048576 := blockMax.out
+attribute [local simp] block_pow_1 block_max_1
 
 /-! ## Supporting lemmas (private plumbing) -/
+/- After `obtain ⟨n, rfl⟩`, `simp` states the launch condition on `n`. -/
+private theorem succ_block_pow {n : Nat} [h : Fact (n + 1).isPowerOfTwo] : (n + 1).isPowerOfTwo := h.out
+private theorem succ_block_lt {n : Nat} [h : Fact (n + 1 ≤ 1048576)] : n < 1048576 := h.out
+attribute [local simp] succ_block_pow succ_block_lt
+
 section Welford.lemmas
 
 -- Welford two-pass/recurrence math (twoPassMean/twoPassS/welfordMean/welfordS +
@@ -210,7 +221,7 @@ private noncomputable def roundedCell (R : RoundingModel) (v : ℝ) : MemCell :=
 at `(varReg, 0)`, the mean store at `(meanReg, 0)` (both bf16-rounded), and every
 other cell is untouched. -/
 private theorem twopass_execR_mem (R : RoundingModel)
-    (xReg meanReg varReg : RegionName) (blockSize : Nat)
+    (xReg meanReg varReg : RegionName) (blockSize : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576)
     (s lhs' : BlockState) (xs : Fin blockSize → ℝ)
     (h_x : InputRowLoadedAt s xReg rowStride blockSize xs)
     (hWord : blockSize < 2^64)
@@ -227,7 +238,7 @@ private theorem twopass_execR_mem (R : RoundingModel)
     NumericDType.mul, NumericDType.sub, NumericDType.div,
     hmod, ComputeExpr.toAlgorithm?, Tile.reduceSum, Tile.reduceSumDrop,
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
-    WithBot.realMul] at hL
+    WithBot.realMul, hBlock, hBlock'] at hL
   unfold InputRowLoadedAt at h_x
   subst hL
   by_cases hvar : r = varReg ∧ o = 0
@@ -278,13 +289,15 @@ private theorem online_execR_mem (R : RoundingModel)
           _ _ hstep r o]
         exact hMem r o)
   rcases hPloop with ⟨hM, hS, _hpidReg, _hpid, _hX⟩
+  have hbodyV : Stmt.ShapesValidList (onlineWelfordLoopBody xReg rowStride) := by
+    simp [onlineWelfordLoopBody]
   have hLoopR :
       stepForLoopAuxR R "i" 0 blockSize (onlineWelfordLoopBody xReg rowStride) s0
         = some sLoop := by
     rw [stepForLoopAuxR_castFree R (onlineWelfordLoopBody xReg rowStride)
       (onlineWelfordLoopBody_castFree R xReg rowStride) "i" 0 blockSize s0]
     simpa [stepForLoopAux.forLoop_unfold] using hLoop
-  simp [execR, native_online_algorithm, nativeOnlineStatements, onlineStatements, stepStmtsR, stepStmtR, evalOpR.eq_def,
+  simp [execR, native_online_algorithm, nativeOnlineStatements, onlineStatements, hbodyV, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.natToReal, IntegralDType.mod, hmod, ComputeExpr.toAlgorithm?] at hR
   have hzero : (0.0 : ℝ) = 0 := by norm_num
   simp only [hzero] at hR
@@ -368,6 +381,8 @@ private theorem online_execR_isSome (R : RoundingModel)
       h_init
       (fun i st hi hP => online_welford_step rowStride xs xReg s.pid i st hi hP)
   rcases hPloop with ⟨hM, hS, _hpidReg, _hpid, _hX⟩
+  have hbodyV : Stmt.ShapesValidList (onlineWelfordLoopBody xReg rowStride) := by
+    simp [onlineWelfordLoopBody]
   have hLoopR :
       stepForLoopAuxR R "i" 0 blockSize (onlineWelfordLoopBody xReg rowStride) s0
         = some sLoop := by
@@ -375,7 +390,7 @@ private theorem online_execR_isSome (R : RoundingModel)
       (onlineWelfordLoopBody_castFree R xReg rowStride) "i" 0 blockSize s0]
     simpa [stepForLoopAux.forLoop_unfold] using hLoop
   rw [← Option.isSome_iff_exists]
-  simp [execR, native_online_algorithm, nativeOnlineStatements, onlineStatements, stepStmtsR, stepStmtR, evalOpR.eq_def,
+  simp [execR, native_online_algorithm, nativeOnlineStatements, onlineStatements, hbodyV, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.natToReal, IntegralDType.mod, ComputeExpr.toAlgorithm?]
   have hzero : (0.0 : ℝ) = 0 := by norm_num
   simp only [hzero]
@@ -421,7 +436,7 @@ theorem welford_kernels_refinement_view
   intro s0 lhs' rhs' hL hR hs0
   subst s0
   intro r _hr o
-  rw [twopass_execR_mem rowStride R xReg meanReg varReg blockSize s lhs' xs h_x hWord h_mv hL r o,
+  rw [twopass_execR_mem (hBlock := blockPow.out) (hBlock' := blockMax.out) rowStride R xReg meanReg varReg blockSize s lhs' xs h_x hWord h_mv hL r o,
     online_execR_mem rowStride R xReg meanReg varReg blockSize s rhs' xs h_x hWord h_mv hR r o]
   by_cases hvar : r = varReg ∧ o = 0
   · simp only [if_pos hvar]
@@ -557,9 +572,9 @@ theorem twopass_traceSafeR (bounds : RegionBounds)
   refine Stmt.TraceSafeListR.cons_intro (by simp [Stmt.TraceSafeR, Op.SafeAtR]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmtR_assign_inv hs2
-  rw [show evalOpR R (Op.add .nat .scalarL
-      (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride))
-      (Op.arange blockSize)) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
+  rw [show evalOpR R (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
+      (Op.arange blockSize))) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
       = some ⟨fun i => s.pids 0 * rowStride + i.1.val⟩ from by
     simp [evalOpR.eq_def, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
       Tile.vec, BlockState.setReg]] at hv2
@@ -630,9 +645,9 @@ private theorem welfordBody_traceSafeR (xReg : RegionName)
     refine ⟨by simp, trivial, ?_⟩
     simp only [memAccessActiveAddressSafeR]
     intro offsets hoffs i _
-    rw [show evalOpR R (Op.add .nat .nil
-        (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride))
-        (Op.ref .nat [] "i")) (t.setReg "i" .nat [] (Tile.scalar k))
+    rw [show evalOpR R (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
+        (Op.ref .nat [] "i"))) (t.setReg "i" .nat [] (Tile.scalar k))
         = some (Tile.scalar (pid₀ * rowStride + k)) from by
       simp [evalOpR.eq_def, Tile.bop, NumericDType.nat_add,
         NumericDType.nat_mul, BlockState.setReg, hpid]] at hoffs
@@ -805,9 +820,11 @@ memory characterizations glued by Welford's identity (`welford_eq_two_pass`,
 totalized at `blockSize = 0`), the frames are those same characterizations
 read everywhere outside the two output cells — with the flat-memory bridge side conditions
 (`FlattenOk` + `TraceSafeR` per kernel). -/
-specification welford_equiv (R : RoundingModel) (blockSize rowStride : Nat)
+specification welford_equiv (R : RoundingModel) (blockSize rowStride : Nat) (hBlock : blockSize.isPowerOfTwo) (hBlock' : blockSize ≤ 1048576)
     (hWord : blockSize < 2^64) :
     welfordTwoPassIO blockSize rowStride ≡[R] welfordOnlineIO blockSize rowStride := by
+  haveI : Fact blockSize.isPowerOfTwo := ⟨hBlock⟩
+  haveI : Fact (blockSize ≤ 1048576) := ⟨hBlock'⟩
   refine KernelIO₁ₓ₂.Equiv.intro _ _ ?_ ?_ ?_ ?_ ?_
   · -- FlattenOk, two-pass
     exact twopass_flattenOk ⟨"x"⟩ ⟨"mean"⟩ ⟨"var"⟩ blockSize rowStride
@@ -823,7 +840,7 @@ specification welford_equiv (R : RoundingModel) (blockSize rowStride : Nat)
     simp only [welfordTwoPassIO] at h1 h2 h3
     exact online_traceSafeR ⟨"x"⟩ ⟨"mean"⟩ ⟨"var"⟩ blockSize rowStride t R
       bounds (by simpa using h1) (by omega) (by omega)
-  · -- the region-model equivalence, from ANY state s₀ (no input hypotheses)
+  · -- the region-model equivalence (hBlock := hBlock) (hBlock' := hBlock'), from ANY state s₀ (no input hypotheses)
     intro s₀
     simp only [welfordTwoPassIO, welfordOnlineIO]
     -- the input row both kernels actually see: whatever s₀ holds
@@ -837,7 +854,7 @@ specification welford_equiv (R : RoundingModel) (blockSize rowStride : Nat)
     obtain ⟨s2, hexec2⟩ :=
       online_execR_isSome rowStride R ⟨"x"⟩ ⟨"mean"⟩ ⟨"var"⟩ blockSize s₀ _ h_x
     -- the per-kernel cell-level memory characterizations
-    have hmem1 := twopass_execR_mem rowStride R ⟨"x"⟩ ⟨"mean"⟩ ⟨"var"⟩
+    have hmem1 := twopass_execR_mem (hBlock := hBlock) (hBlock' := hBlock') rowStride R ⟨"x"⟩ ⟨"mean"⟩ ⟨"var"⟩
       blockSize s₀ s1 _ h_x hWord h_mv hexec1
     have hmem2 := online_execR_mem rowStride R ⟨"x"⟩ ⟨"mean"⟩ ⟨"var"⟩
       blockSize s₀ s2 _ h_x hWord h_mv hexec2
@@ -903,12 +920,12 @@ trusted statement) the file stops compiling. See
 #axiomsClean welford_equiv
 
 -- (2) The headline's statement surface is the two IO signatures plus the
--- audit-once kernel-equivalence combinator — NO spec (there are none), no
+-- audit-once kernel-equivalence (hBlock := hBlock) (hBlock' := hBlock') combinator — NO spec (there are none), no
 -- other project constant. If a spec-like definition ever creeps into the
 -- statement, this fails.
 #stmtSurfaceSubset welford_equiv ⊆
   [welfordTwoPassIO, welfordOnlineIO, VeriTile.Triton.KernelIO₁ₓ₂.Equiv,
-   RoundingModel]
+   RoundingModel, MachineModel, MachineModel.mk, IntMode.exact]
 
 
 end VeriTile.Bench.Examples.Welford

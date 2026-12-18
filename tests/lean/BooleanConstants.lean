@@ -27,16 +27,16 @@ def booleans (I U : RegionName) : ComputeKernel := triton {
 
 /-- `True` beside an integer is 1. -/
 example (I U : RegionName) : (booleans I U).surfaceBody[6]? = some (.assign .int [] "successor"
-    (.alg (.add .int .nil (.ref .int [] "i") (.boolToInt (.constBool Bool.true))))) := rfl
+    (.alg (.intFit IntType.i32 (.add .int .nil (.ref .int [] "i") (.boolToInt (.constBool Bool.true)))))) := rfl
 
 /-- `True` beside a Bool is a Bool constant. -/
 example (I U : RegionName) : (booleans I U).surfaceBody[7]? = some (.assign .bool [] "kept"
     (.alg (.boolAnd .nil (.ref .bool [] "c") (.constBool Bool.true)))) := rfl
 
-/-- A Bool beside a uint8 value becomes uint8, and the sum wraps there. -/
+/-- A Bool beside a uint8 value becomes uint8, and the sum is checked there. -/
 example (I U : RegionName) : (booleans I U).surfaceBody[8]? = some (.assign .nat [] "byte" (.alg
-    (.mod .nat .nil (.add .nat .nil (.castIntToNat (.boolToInt (.ref .bool [] "c")))
-      (.ref .nat [] "u")) (.constNat 256)))) := rfl
+    (.natFit IntType.u8 (.add .nat .nil (.castIntToNat (.boolToInt (.ref .bool [] "c")))
+      (.ref .nat [] "u"))))) := rfl
 
 /-- The maximum of two Bool values is disjunction, the minimum conjunction. -/
 example (I U : RegionName) : (booleans I U).surfaceBody[9]? = some (.assign .bool [] "either"

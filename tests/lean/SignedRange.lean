@@ -34,7 +34,7 @@ theorem signed_lowering : changingBounds.surfaceBody = [
     .forRangeInt "i" (.ref .int [] "lo") (.ref .int [] "hi")
       (.ref .nat [] "stride") [
         .assign .int [] "total" (.alg
-          (.add .int .nil (.ref .int [] "total") (.ref .int [] "i"))),
+          (.intFit IntType.i32 (.add .int .nil (.ref .int [] "total") (.ref .int [] "i")))),
         .assign .int [] "lo" (.alg (.constInt (-99))),
         .assign .int [] "hi" (.alg (.constInt (-100))),
         .assign .nat [] "stride" (.alg (.constNat 0))]] := rfl
