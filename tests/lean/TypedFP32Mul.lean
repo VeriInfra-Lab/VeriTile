@@ -57,7 +57,7 @@ private theorem nonzero_register (s : State ℝ) (gs : List FP.OperandGuard)
   simpa only [domain, eqv] using hn
 
 /-- This interpretation satisfies the real-channel scalar candidates locally.
-It is not claimed to interpret the fixed strict FP32 theory. -/
+It is not claimed to interpret the typed multiplication entry. -/
 private theorem arithmetic_atom (atom : FP.ScalarArithmetic.Atom) :
     FP.FragmentSound model domain (FP.ScalarArithmetic.lhs atom)
       (FP.ScalarArithmetic.rhs atom) := by
@@ -100,8 +100,6 @@ theorem empirical_atoms_sound (R : FP.ScalarArithmetic.Rules) :
   intro entry member
   obtain ⟨atom, _, he⟩ := List.mem_filterMap.mp member
   unfold FP.ScalarArithmetic.Atom.entry? at he
-  split at he
-  · simp at he
   cases hr : atom.report? with
   | none => simp [hr] at he
   | some row =>
@@ -162,7 +160,7 @@ example : ¬ FP.Guarded.TypedScalarDomain domain .fp32 FP.TypedScalarArithmetic.
   simp [empty, State.setReg] at hv
 
 /-- Empirical real-channel atoms alone permit a noncommutative typed channel.
-The additional strict theory below correctly rejects this interpretation. -/
+The typed entry below rejects this interpretation. -/
 theorem empirical_atoms_insufficient (R : FP.ScalarArithmetic.Rules) :
     (∀ e ∈ R.assumptions, List.Forall₂ (FP.FragmentSound model domain) e.rule.lhs e.rule.rhs) ∧
     model.binary (some .fp32) .fp32 .mul 1 2 ≠
@@ -170,15 +168,13 @@ theorem empirical_atoms_insufficient (R : FP.ScalarArithmetic.Rules) :
   refine ⟨empirical_atoms_sound R, ?_⟩
   norm_num [model]
 
-/-- Typed multiplication now has an actual execution certificate, without any
-empirical rule or separately validated typed binding. -/
-theorem typed_derivation_without_experiments :
-    Spec.Derivation ([] : Spec.Assumptions FP.GuardedFragment)
+/-- Typed multiplication commutation is the admitted `MUL-COMMUTE` entry. -/
+theorem typed_derivation (R : FP.TypedScalarArithmetic.Rules) :
+    Spec.Derivation R.assumptions
       [FP.TypedScalarArithmetic.lhs] [FP.TypedScalarArithmetic.rhs] :=
-  FP.TypedScalarArithmetic.strict_admitted []
+  FP.TypedScalarArithmetic.admitted R
 
-/-- A concrete, inhabited interpretation of the strict-only theory. No
-unproved strict-model premise is added to the countermodel test. -/
+/-- A concrete, inhabited interpretation of the empty rule table. -/
 theorem strict_model_exists (rest : Algebra (FP.Value .fp32)) :
     FP.Guarded.Models [] (FP.Software.strictFP32 rest) FP.Guarded.strictDomain :=
   FP.Guarded.strict_models_empty rest
@@ -210,12 +206,12 @@ theorem strict_domain_inhabited :
     · change (FP.Value.ofBits .fp32 0x40000000).toRat?.isSome = true
       decide +kernel
 
-/-- The previous noncommutative interpretation fails the strict theory, even
-though it satisfies the empirical real-channel atoms. -/
-theorem noncommutative_model_rejected (R : Spec.Assumptions FP.GuardedFragment) :
-    ¬ FP.Guarded.Models R model domain := by
+/-- The noncommutative interpretation fails a table with the typed entry, even
+though it satisfies the real-channel atoms. -/
+theorem noncommutative_model_rejected (R : FP.TypedScalarArithmetic.Rules) :
+    ¬ FP.Guarded.Models R.assumptions model domain := by
   intro h
-  have obs := h.2 _ _ (FP.TypedScalarArithmetic.strict_admitted R)
+  have obs := h.2 _ _ (FP.TypedScalarArithmetic.admitted R)
     inputs inputs_words typed_domain_inhabited typed_domain_inhabited
   simp [FP.TypedScalarArithmetic.lhs, FP.TypedScalarArithmetic.rhs,
     FP.Guarded.fragmentAlgebra, FP.Guarded.scalarOutput, Algebra.withDefaultPrecision,
@@ -233,7 +229,7 @@ example (gs : List FP.OperandGuard) (code : List ComputeStmt) (M : Algebra ℝ) 
 example (s : State ℝ) : FP.Guarded.scalarOutput .real s = s.regs .real [] "out" := by simp
 
 #axiomsClean empirical_atoms_sound
-#axiomsClean typed_derivation_without_experiments
+#axiomsClean typed_derivation
 #axiomsClean strict_model_exists
 #axiomsClean strict_domain_inhabited
 #axiomsClean noncommutative_model_rejected

@@ -1070,6 +1070,33 @@ tl.exp(i): fails (Expected dtype ['fp32', 'fp64'] but got int32)
   static_range: r = j * 0.1; q = x * r: constants 1.000000e-01 f32; mulf on f32
   static_range: q = h * (j + 1): constants 2 i32, 2.000000e+00 bf16; mulf on bf16
 
+== tl.broadcast_to and rank (source IR)
+result <['4', '4'], fp32>
+  tl.broadcast_to(s, [4, 4]): accepted
+  tl.broadcast_to(x, [4, 4]): rejected: Cannot broadcast, rank mismatch: ['4'], [4, 4]
+result <['4', '4'], fp32>
+  tl.broadcast_to(x[None, :], [4, 4]): accepted
+  tl.broadcast_to(z, [4, 4, 4]): rejected: Cannot broadcast, rank mismatch: ['4', '4'], [4, 4, 4]
+  tl.broadcast_to(1.5, [4, 4]): rejected: 'constexpr_type' object has no attribute 'is_block'
+result <['4', '4'], fp32>
+  z + x: accepted
+
+== tl.where and tl.fma: Bool and integer operands (source IR)
+c = x > 0.0 and d = x > 1.0 are Bool tensors
+  tl.where(x, x, 0.0): tensor<4xi1>, tensor<4xf32>; conversions: cmpf une
+  tl.where(h, x, 0.0): tensor<4xi1>, tensor<4xf32>; conversions: extf cmpf une
+  tl.where(c, True, 0): tensor<4xi1>, tensor<4xi32>; conversions: none
+  tl.where(c, True, False): tensor<4xi1>, tensor<4xi1>; conversions: none
+  tl.where(c, True, 2.5): tensor<4xi1>, tensor<4xf32>; conversions: none
+  tl.where(c, True, x): tensor<4xi1>, tensor<4xf32>; conversions: none
+  tl.where(c, True, i): tensor<4xi1>, tensor<4xi32>; conversions: none
+  tl.where(c, d, 0): tensor<4xi1>, tensor<4xi32>; conversions: extui
+  tl.where(c, d, i): tensor<4xi1>, tensor<4xi32>; conversions: extui
+  tl.fma(x, i, x): tensor<4xf32>; conversions: sitofp
+  tl.fma(i, x, x): tensor<4xf32>; conversions: sitofp
+  tl.fma(x, x, u): tensor<4xf32>; conversions: uitofp
+  tl.fma(x, c, x): tensor<4xf32>; conversions: uitofp
+
 == math function names
 tanh: tl=False tl.math=False libdevice=True
 tan: tl=False tl.math=False libdevice=True

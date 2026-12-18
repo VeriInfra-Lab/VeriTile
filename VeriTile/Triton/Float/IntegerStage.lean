@@ -117,7 +117,8 @@ noncomputable def run {α : Type} [Inhabited α] (M : Algebra α)
 
 noncomputable def exec {α : Type} [Inhabited α] (M : Algebra α)
     (round : Option (Llrint64 α)) (kernel : TypedKernel) (s : State α) : Option (State α) :=
-  run M round kernel.integerStorage kernel.runtimeRegisters kernel.program.surfaceBody s
+  shapeGuard kernel.program.ShapesValid
+    (run M round kernel.integerStorage kernel.runtimeRegisters kernel.program.surfaceBody s)
 
 theorem missing_llrint_fails {α : Type} [Inhabited α] (M : Algebra α)
     (arg : ComputeExpr .real shape) (s : State α) :

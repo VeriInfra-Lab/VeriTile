@@ -13,9 +13,11 @@ def abi : CallSignature where
 def source (X : RegionName) : ComputeKernel :=
   with_python_block_advances in
   with_triton_call abi call_args [] in triton {
+    row = tl.make_block_ptr(base=X, shape=(1, 16), strides=(16, 1), offsets=(0, 0), block_shape=(1, 16), order=(1, 0))
+    column = tl.make_block_ptr(base=X, shape=(16, 1), strides=(1, 1), offsets=(0, 0), block_shape=(16, 1), order=(1, 0))
     ptr = tl.make_block_ptr(base=X, shape=(1, 1), strides=(1, 1), offsets=(0, 0), block_shape=(1, 1), order=(1, 0))
-    left = tl.load(ptr)
-    right = tl.load(ptr)
+    left = tl.load(row)
+    right = tl.load(column)
     value = tl.load(ptr)
     value += tl.dot(left, right)
   }
@@ -25,8 +27,8 @@ def input {α : Type} [Inhabited α] (s : State α) : Values α .fp32 [1,1] :=
 /-- A scalar-result primitive stub is supplied at its actual typed FP32 port.
 Both storage-to-compute conversions remain explicit for arbitrary algebras. -/
 theorem update_ports {α : Type} [Inhabited α] (M : Algebra α) (s : State α) (dot : α)
-    (available : ∀ left right : Values α .fp32 [1,1],
-      M.dotTyped (some .fp32) .fp32 .fp32 .fp32 {} (batch:=[]) (m:=1) (k:=1) (n:=1)
+    (available : ∀ (left : Values α .fp32 [1,16]) (right : Values α .fp32 [16,1]),
+      M.dotTyped (some .fp32) .fp32 .fp32 .fp32 {} (batch:=[]) (m:=1) (k:=16) (n:=1)
         left right=some (fun _=>dot)) :
     ∃ t, exec M (source "X") s=some t ∧ t.mem=s.mem ∧
       t.regs .real [1,1] "value"=some (fun _=>

@@ -32,14 +32,14 @@ def stableValue {α : Type} (M : Algebra α) (xs : Fin B → α) : α :=
     (M.unary (some .fp32) .log (rowSum M (shifted M xs))))
 
 theorem direct_run {α : Type} [Inhabited α] (M : Algebra α)
-    (x y : RegionName) (B : Nat) (xs : Fin B → α) (s : State α)
+    (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem x (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec M (direct_log_sum_expKernel x y B) s = some t ∧
       t.mem y (s.pids 0) = .mk .bf16 (directValue M xs) ∧
       (∀ r o, (r ≠ y ∨ o ≠ s.pids 0) → t.mem r o = s.mem r o) := by
   simp [direct_log_sum_expKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold,
     ComputeDType.eraseDType, numeric, FP.Structural.bop, store, State.write, TileShape.allIndices,
-    TileShape.eraseAxis, Region.cast, ofFloat, toFloat, hx, directValue, exponentials, rowSum]
+    TileShape.eraseAxis, Region.cast, ofFloat, toFloat, hx, directValue, exponentials, rowSum, hBlock, hBlock']
   refine ⟨rfl, ?_⟩
   intro r o hmiss hr ho
   exact (hmiss.elim (fun h => h hr) (fun h => h ho)).elim
@@ -77,7 +77,7 @@ theorem candidate_run {α : Type} [Inhabited α] (M : Algebra α)
     (plans : Schedules) (lt le : α → α → Bool)
     (hlt : M.compareLt (some .fp32) .real = some lt)
     (hle : M.compareLe (some .fp32) .real = some le)
-    (x y : RegionName) (B : Nat) (hB : 0 < B) (xs : Fin B → α) (s : State α)
+    (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem x (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec (FP.Scheduled.fp32.algebra M plans) (guarded_log_sum_expKernel x y B) s = some t ∧
       t.mem y (s.pids 0) = .mk .bf16 (candidateValue M plans lt le xs) ∧
@@ -89,7 +89,7 @@ theorem candidate_run {α : Type} [Inhabited α] (M : Algebra α)
   simp [guarded_log_sum_expKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold,
     ComputeDType.eraseDType, numeric, numericLt, numericLe, FP.Structural.bop, store, State.write, TileShape.allIndices,
     TileShape.axisDim, TileShape.eraseAxis, hB, Region.cast, ofFloat, toFloat,
-    hx, hlt, hle, hlt', hle']
+    hx, hlt, hle, hlt', hle', hBlock, hBlock']
   refine ⟨?_, ?_⟩
   · simp [candidateValue, FP.LogSumExpCandidate.finish, FP.LogExp.value, FP.LogExp.Backend.logOp,
       E, FP.Scheduled.Profile.algebra, FP.Scheduled.fp32, FP.ScalarReduction.algebra,
@@ -204,7 +204,7 @@ theorem candidate_runs {α : Type} [Inhabited α] (R : FP.LogSumExp.Rules)
     (s : State α) (plans : Schedules) (lt le : α → α → Bool)
     (hlt : M.compareLt (some .fp32) .real = some lt)
     (hle : M.compareLe (some .fp32) .real = some le)
-    (x y : RegionName) (B : Nat) (hB : 0 < B)
+    (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B)
     (hd : (requirements x B plans).Holds M D s) :
     ∃ a b,
       FP.Structural.exec (engine M plans) (guarded_log_sum_expKernel x y B) s = some a ∧
@@ -213,8 +213,8 @@ theorem candidate_runs {α : Type} [Inhabited α] (R : FP.LogSumExp.Rules)
       IO₁Frame (optimizedIO x y B) s a ∧ IO₁Frame (directIO x y B) s b := by
   let xs := rowValues M s x B
   have hd' := (requirements_holds M D s x B plans).mp hd
-  obtain ⟨a, ha, hva, hfa⟩ := candidate_run M plans lt le hlt hle x y B hB xs s (fun _ => rfl)
-  obtain ⟨b, hb, hvb, hfb⟩ := direct_run (engine M plans) x y B xs s (fun _ => rfl)
+  obtain ⟨a, ha, hva, hfa⟩ := candidate_run (hBlock := hBlock) (hBlock' := hBlock') M plans lt le hlt hle x y B hB xs s (fun _ => rfl)
+  obtain ⟨b, hb, hvb, hfb⟩ := direct_run (hBlock := hBlock) (hBlock' := hBlock') (engine M plans) x y B xs s (fun _ => rfl)
   refine ⟨a, b, ha, hb, ?_, ?_, ?_⟩
   · exact hva.trans ((congrArg (Cell.mk .bf16)
       (candidate_values R M D hM s plans lt le hlt hle xs hd')).trans hvb.symm)
@@ -227,7 +227,7 @@ theorem candidate_runs {α : Type} [Inhabited α] (R : FP.LogSumExp.Rules)
 
 /-- Compose successful execution, output agreement and the memory frame
 into the public IO equivalence contract under the same scalar assumptions. -/
-theorem candidate_equivalent (B : Nat) (hB : 0 < B) (R : FP.LogSumExp.Rules) :
+theorem candidate_equivalent (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : FP.LogSumExp.Rules) :
     FP.Scheduled.ConditionalEquivalent₁ R.assumptions
       (optimized "x" "y" B) (original "x" "y" B) := by
   refine ⟨by simp [optimized, IO₁PrivateScratch, optimizedIO, directIO],
@@ -244,7 +244,7 @@ theorem candidate_equivalent (B : Nat) (hB : 0 < B) (R : FP.LogSumExp.Rules) :
     | none => simp [FP.Scheduled.Comparison.Supported, he] at h
     | some le => exact ⟨le, rfl⟩
   obtain ⟨a, b, ha, hb, hout, hfa, hfb⟩ :=
-    candidate_runs R M D hM s plans lt le hlt hle "x" "y" B hB hd
+    candidate_runs (hBlock := hBlock) (hBlock' := hBlock') R M D hM s plans lt le hlt hle "x" "y" B hB hd
   refine ⟨a, b, ha, hb, ?_, hfa, hfb⟩
   intro i
   simpa only [optimized, original, optimizedIO, directIO, Fin.val_eq_zero, Nat.add_zero] using hout
