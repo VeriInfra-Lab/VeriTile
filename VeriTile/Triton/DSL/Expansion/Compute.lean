@@ -1421,6 +1421,7 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
   -- Triton 3.7.1: `axis` has no default in `tl.argmax` and `tl.argmin`.
   let hasAxis := kwargs.any fun kw => match kw with
     | `(tritonReduceKwarg| $_:num) | `(tritonReduceKwarg| axis = $_:num) => Bool.true
+    | `(tritonReduceKwarg| - $_:num) | `(tritonReduceKwarg| axis = - $_:num) => Bool.true
     | _ => Bool.false
   unless hasAxis do
     Macro.throwError (ctx ++ ": Triton requires an axis argument")
