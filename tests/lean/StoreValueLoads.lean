@@ -148,6 +148,30 @@ def lastAxisPositive : ComputeKernel := triton {
 /-- Triton wraps a negative reduction or scan axis by the rank. -/
 example : lastAxisNegative = lastAxisPositive := rfl
 
+def argAxisNegative : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  a = tl.argmax(x, axis=-1)
+  b = tl.argmin(x, -2)
+  c = tl.argmax(x, -1, tie_break_left=True)
+}
+
+def argAxisPositive : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  a = tl.argmax(x, axis=1)
+  b = tl.argmin(x, 0)
+  c = tl.argmax(x, 1, tie_break_left=True)
+}
+
+/-- `tl.argmax` and `tl.argmin` wrap a negative axis the same way. -/
+example : argAxisNegative = argAxisPositive := rfl
+
+/-- error: tl.argmin: axis `-3` out of bounds for rank 2: Triton rejects this -/
+#guard_msgs (error) in
+def argAxisBelowRank : ComputeKernel := triton {
+  x = tl.zeros([4, 8], dtype=tl.float32)
+  b = tl.argmin(x, axis=-3)
+}
+
 /-- error: tl.sum: axis `-3` out of bounds for rank 2: Triton rejects this -/
 #guard_msgs (error) in
 def axisBelowRank : ComputeKernel := triton {
