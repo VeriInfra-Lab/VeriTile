@@ -41,8 +41,10 @@ private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : 
           let result ← `(tritonExpr| tl.cast($value:ident, $dt:tritonDType))
           return ← lower values result.raw
   if raw.getKind == ``fullPositionalType then
-    let `(tritonExpr| tl.full([$dims:tritonExpr,*], $value:tritonExpr, $dt:tritonDType)) := raw
-      | Macro.throwError "expected a complete positional full constructor"
+    -- Fields of `tl.full( [ dims ] , value , dtype )`, read by position.
+    let dims : Syntax.TSepArray `tritonExpr "," := ⟨raw[2].getArgs⟩
+    let value : TSyntax `tritonExpr := ⟨raw[5]⟩
+    let dt : TSyntax `tritonDType := ⟨raw[7]⟩
     let value ← if dt.raw.getAtomVal == "tl.int64" || dt.raw[0]?.any (fun x=>x.getAtomVal=="tl.int64") then
       `(tritonExpr| tl.cast($value:tritonExpr, tl.int64)) else pure value
     let result ← `(tritonExpr| tl.full([$dims:tritonExpr,*], $value:tritonExpr, dtype=$dt:tritonDType))
