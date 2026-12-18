@@ -81,6 +81,15 @@ operation, not optimizations, and no setting changes them:
   clamp the same way. int32 has no direct fp8 conversion; integer to fp16
   or bf16 is one `cvt.rn` rounding, which the DSL reproduces by converting
   through fp64, exact for every int32.
+- **`tl.softmax` is the source composite.** Triton 3.7.1 defines
+  `softmax(x, dim=None, keep_dims=False, ieee_rounding=False)` as
+  `exp(x - max(x, dim)) / sum(exp(...), dim)` with `dim` defaulting to 0,
+  and it compiles to the same PTX as that composite at fp32, fp16 and bf16.
+  The DSL lowers `tl.softmax` to the composite, so each step has the type
+  and rounding of the corresponding operation. Its division is
+  `div.full.f32` for either `ieee_rounding` value, so the flag is accepted
+  and has no effect. With `keep_dims=False` a `dim=1` softmax subtracts a
+  rank-reduced maximum, which broadcasts against the last axis as in Triton.
 - **`tl.sigmoid` is a composite in Triton.** Triton 3.7.1 defines it as
   `1 / (1 + exp(-x))` (`language/standard.py`), which on fp32 compiles to
   `0 - x`, a multiply by `log2(e)`, `ex2.approx.f32`, an add of `1` and

@@ -2119,6 +2119,55 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | none => expandReduce expandExpr env "tl.min" (← `(Op.reduceMin)) e kwargs
   | `(tritonExpr| tl.max($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       expandReduceMax expandExpr env e kwargs
+  | `(tritonExpr| tl.softmax($x:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
+      -- Triton 3.7.1 `softmax(x, dim=None, keep_dims=False, ieee_rounding=False)`
+      -- (`language/standard.py`) is the composite below with `dim` defaulting
+      -- to 0, and compiles to the same PTX as it. Its last step,
+      -- `math.fdiv(num, den, ieee_rounding)`, emits `div.full.f32` for either
+      -- flag value, which is the DSL's `/`, so `ieee_rounding` changes nothing.
+      let mut dim? : Option Nat := none
+      let mut keepDims? : Option Bool := none
+      let mut ieeeSeen := Bool.false
+      let mut positional := 0
+      for kw in kwargs do
+        match kw with
+        | `(tritonReduceKwarg| $n:num) =>
+            unless positional == 0 && dim?.isNone do
+              Macro.throwError "tl.softmax: only `dim` may be given positionally"
+            positional := positional + 1
+            dim? := some n.getNat
+        | `(tritonReduceKwarg| keep_dims = true) | `(tritonReduceKwarg| keep_dims = false) =>
+            if keepDims?.isSome then Macro.throwError "tl.softmax: duplicate `keep_dims=` kwarg"
+            keepDims? := some (match kw with | `(tritonReduceKwarg| keep_dims = true) => Bool.true | _ => Bool.false)
+        | `(tritonReduceKwarg| $name:ident = $v:tritonExpr) =>
+            match name.getId.eraseMacroScopes.toString with
+            | "dim" =>
+                if dim?.isSome then Macro.throwError "tl.softmax: duplicate `dim=` argument"
+                match v with
+                | `(tritonExpr| None) => dim? := some 0
+                | `(tritonExpr| $n:num) => dim? := some n.getNat
+                | _ => Macro.throwError "tl.softmax: `dim=` must be an integer constant or None"
+            | "ieee_rounding" =>
+                if ieeeSeen then Macro.throwError "tl.softmax: duplicate `ieee_rounding=` kwarg"
+                ieeeSeen := Bool.true
+                match v with
+                | `(tritonExpr| True) | `(tritonExpr| False) | `(tritonExpr| true) | `(tritonExpr| false) => pure ()
+                | _ => Macro.throwError "tl.softmax: `ieee_rounding=` must be True or False"
+            | other =>
+                Macro.throwError ("tl.softmax: unknown kwarg `" ++ other ++
+                  "`. Triton 3.7.1 softmax takes `dim`, `keep_dims` and `ieee_rounding`.")
+        | `(tritonReduceKwarg| axis = $_:num) | `(tritonReduceKwarg| axis = None) =>
+            Macro.throwError ("tl.softmax: unknown kwarg `axis`. " ++
+              "Triton 3.7.1 softmax takes `dim`, `keep_dims` and `ieee_rounding`.")
+        | _ => Macro.throwError "tl.softmax: unsupported argument; Triton 3.7.1 softmax takes `dim`, `keep_dims` and `ieee_rounding`"
+      let dimLit : TSyntax `num := Syntax.mkNumLit (toString (dim?.getD 0))
+      let keep := keepDims?.getD Bool.false
+      let mx ← if keep then `(tritonExpr| tl.max($x:tritonExpr, axis = $dimLit, keep_dims = true))
+        else `(tritonExpr| tl.max($x:tritonExpr, axis = $dimLit))
+      let num ← `(tritonExpr| tl.exp(($x:tritonExpr) - ($mx:tritonExpr)))
+      let den ← if keep then `(tritonExpr| tl.sum($num:tritonExpr, axis = $dimLit, keep_dims = true))
+        else `(tritonExpr| tl.sum($num:tritonExpr, axis = $dimLit))
+      expandExpr env (← `(tritonExpr| ($num:tritonExpr) / ($den:tritonExpr)))
   | `(tritonExpr| tl.toReal($e:tritonExpr)) => do
       let e' ← expandExpr env e
       match e'.dtype with
