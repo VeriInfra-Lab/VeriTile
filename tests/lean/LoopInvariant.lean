@@ -151,6 +151,8 @@ theorem nestedCounterKernel_correct
   obtain ⟨s_final, hLoop, hFinal⟩ :=
     nestedCounter_correct M N s0 hInit
   refine ⟨s_final, ?_, hFinal⟩
-  simp [nestedCounterKernel, exec, stepStmts, stepStmt, evalOp, s0, hLoop]
+  rw [exec_of_shapesValid (by simp [nestedCounterKernel, nestedCounterOuterBody,
+    nestedCounterInnerBody])]
+  simp [nestedCounterKernel, stepStmts, stepStmt, evalOp, s0, hLoop]
 
 end VeriTile.Bench.Examples.LoopInvariant

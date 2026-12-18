@@ -19,7 +19,7 @@ def rebound (I U : RegionName) : ComputeKernel := triton {
 the sum after the rebinding is an ordinary signed sum. -/
 example (I U : RegionName) :
     (rebound I U).surfaceBody[3]? = some (.assign .int [] "r"
-      (.alg (.add .int .nil (.ref .int [] "i") (.castNatToInt (.ref .nat [] "u"))))) := rfl
+      (.alg (.intFit IntType.i32 (.add .int .nil (.ref .int [] "i") (.castNatToInt (.ref .nat [] "u")))))) := rfl
 
 def complement (U : RegionName) : ComputeKernel := triton {
   tl.region U = tl.uint32
@@ -39,11 +39,12 @@ def negateAndNarrow (U O : RegionName) : ComputeKernel := triton {
   tl.store(O, u)
 }
 
-/-- The negation of a uint32 value wraps modulo 2^32. -/
+/-- The negation of a uint32 value is `0 - u`, a checked uint32 result:
+debug mode stops the program unless `u = 0`, and otherwise it wraps. -/
 example (U O : RegionName) :
     (negateAndNarrow U O).surfaceBody[1]? = some (.assign .nat [] "n"
-      (.alg (.mod .nat .nil (.sub .nat .nil (.constNat 4294967296) (.ref .nat [] "u"))
-        (.constNat 4294967296)))) := rfl
+      (.alg (.castIntToNat (.intFit IntType.u32
+        (.sub .int .nil (.constInt 0) (.castNatToInt (.ref .nat [] "u"))))))) := rfl
 
 /-- A uint32 value stored through a bf16 pointer is rounded once; it is exact
 in fp64. -/
@@ -55,8 +56,9 @@ example (U O : RegionName) :
 
 /-! An int8 value beside a uint8 or uint16 value is converted to that
 unsigned type, as C's usual arithmetic conversions give and Triton 3.7.1
-compiles: the sum wraps at the unsigned width, so an int8 -1 plus a uint8 0
-is 255. An int32 beside uint8 keeps its type. -/
+compiles: the sum is a uint8 or uint16 result, so an int8 -1 plus a uint8 0
+is 255. An int32 beside uint8 keeps its type. The results record their Triton
+type (`natFit`, `intFit`), which each machine mode reads. -/
 
 def narrowMixed (A B U V : RegionName) : ComputeKernel := triton {
   tl.region A = tl.int8, B = tl.int32, U = tl.uint8, V = tl.uint16
@@ -72,17 +74,18 @@ def narrowMixed (A B U V : RegionName) : ComputeKernel := triton {
 
 example (A B U V : RegionName) :
     (narrowMixed A B U V).surfaceBody[4]? = some (.assign .nat [] "s"
-      (.alg (.mod .nat .nil (.add .nat .nil (.intToUnsigned 8 (.ref .int [] "a")) (.ref .nat [] "u"))
-        (.constNat 256)))) := rfl
+      (.alg (.natFit ⟨IntType.u8, .checked⟩
+        (.add .nat .nil (.intToUnsigned 8 (.ref .int [] "a")) (.ref .nat [] "u"))))) := rfl
 
 example (A B U V : RegionName) :
     (narrowMixed A B U V).surfaceBody[5]? = some (.assign .nat [] "t"
-      (.alg (.mod .nat .nil (.add .nat .nil (.ref .nat [] "v") (.intToUnsigned 16 (.ref .int [] "a")))
-        (.constNat 65536)))) := rfl
+      (.alg (.natFit ⟨IntType.u16, .checked⟩
+        (.add .nat .nil (.ref .nat [] "v") (.intToUnsigned 16 (.ref .int [] "a")))))) := rfl
 
 example (A B U V : RegionName) :
     (narrowMixed A B U V).surfaceBody[6]? = some (.assign .int [] "w"
-      (.alg (.add .int .nil (.ref .int [] "b") (.castNatToInt (.ref .nat [] "u"))))) := rfl
+      (.alg (.intFit ⟨IntType.i32, .checked⟩
+        (.add .int .nil (.ref .int [] "b") (.castNatToInt (.ref .nat [] "u")))))) := rfl
 
 /-- The comparison is unsigned too: an int8 -1 is not below a uint8 0. -/
 example (A B U V : RegionName) :
@@ -114,8 +117,8 @@ def inlineByte (A U : RegionName) : ComputeKernel := triton {
 
 example (A U : RegionName) : ∃ a,
     (inlineByte A U).surfaceBody[1]? = some (.assign .nat [] "s"
-      (.alg (.mod .nat .nil (.add .nat .nil (.intToUnsigned 8 a) (.ref .nat [] "u"))
-        (.constNat 256)))) := ⟨_, rfl⟩
+      (.alg (.natFit ⟨IntType.u8, .checked⟩
+        (.add .nat .nil (.intToUnsigned 8 a) (.ref .nat [] "u"))))) := ⟨_, rfl⟩
 
 /-- An int16 value beside uint16 is converted to uint16, as Triton makes the
 sum uint16: a loaded int16, an inline load of int16 storage and an int16

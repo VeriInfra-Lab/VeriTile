@@ -188,6 +188,14 @@ conformance claim.
   constant and the arithmetic beside it is fp64; inline, the same literal is
   an fp32 constant. Section "arithmetic on integer literals, and assigned
   floats outside the fp32 range".
+- **`tl.broadcast_to`.** A scalar tensor broadcasts to any shape; any other
+  tensor only to a shape of its own rank; a Python number is rejected.
+  Section "tl.broadcast_to and rank".
+- **Bool and integer operands of `tl.where` and `tl.fma`.** A floating
+  condition is compared with zero; a Bool branch is converted to the other
+  branch's type; an integer or Bool operand of `tl.fma` beside fp32 is
+  converted to fp32. Section "tl.where
+  and tl.fma: Bool and integer operands".
 - **Reductions.** `tl.max` and `tl.min` of bf16 or fp16 give fp32, so a later
   product with the narrow tensor is an fp32 product; `tl.sum` keeps the
   narrow type. Integer `tl.max`, `tl.min` and `tl.sum` of 8-bit operands give
@@ -203,7 +211,11 @@ conformance claim.
   (truncation), int32 into an fp32 pointer is `cvt.rn`, and fp32 into an fp8
   pointer is a saturating conversion.
 
-## Compilation premises
+## What the compiler does to floating-point operations
+
+VeriTile reads kernels under the reference configuration
+(`../reference_configuration/`), which turns fusion off. This section records
+both settings.
 
 With the default `enable_fp_fusion=True`, `a * b + c` (also through a named
 product, and inside a `tl.sum` step) is one `fma`, and the remaining
@@ -335,3 +347,40 @@ value (three significant bits up to 57344 for `float8e5`); a zero fill value
 is a null constant. `other=`, `tl.cast` and a stored Python float
 build an fp32 constant and convert it with `fp_to_fp`, round to nearest even.
 The source IR is read before the backend passes.
+
+## Precision through control flow and integer operands
+
+`control_flow_precision.py` compiles the cases of this section; its output is
+`control_flow_precision.txt`
+(`python control_flow_precision.py > control_flow_precision.txt 2>/dev/null`).
+
+- **`tl.static_range` follows the unrolled iterations.** After
+  `a = tl.load(X)` on fp32 and `for j in tl.static_range(N): a = a.to(tl.float64)`,
+  `a` is fp32 for `N = 0` and fp64 for `N ≥ 1`; `b = a + 1.0; c = b - a` is
+  then `cvt.f64.f32`, `add.f64`, `sub.f64` and `cvt.rn.f32.f64` at the store.
+  Nested loops, an fp64 value converted to fp32 in the body, and an fp16
+  conversion in the body behave the same way. A body that converts to fp64
+  and back leaves `a` fp32. The source language expands such a loop
+  iteration by iteration and keeps a loop when every carried variable keeps
+  its type (`tests/lean/StaticRangeUnrolled.lean`).
+- **A runtime `if`, `range` and `while` keep the type of a variable bound
+  before them.** `if tl.program_id(0) > 0: a = a.to(tl.float64)`, the same
+  conversion in a `range` or `while` body, and an `if`/`else` whose two
+  branches both assign an fp16 load to an fp32 `a` are rejected
+  (`initial value for a is of type fp32[], but the then block redefines it as
+  fp16[]`; `Loop-carried variable a has initial type fp32 but is re-assigned
+  to fp64 in loop!`). A conversion to fp64 and back, and an fp64 temporary
+  converted back to fp32, are accepted. A constexpr `if` is resolved before
+  the check, and after it `a` is fp64 (`tests/lean/BranchVariableTypes.lean`,
+  `tests/lean/LoopCarriedVariableTypes.lean`).
+- **A zero-dimensional integer tensor beside bf16 or fp16.** A variable
+  assigned an integer literal, a load, `tl.program_id`, a conversion, and
+  arithmetic on them are int32 tensors: beside bf16 both operands become fp32
+  (`h * a`, `h * (a)`, `h * tl.load(I)`, `h * tl.program_id(0)`,
+  `h * (i + 1)`), beside fp16 the integer becomes fp16 (`f * a`). A literal,
+  `(1 + 2)`, a constexpr, `tl.cdiv` of constexprs, a `tl.static_range` index
+  and arithmetic on it are Python integers and `h * 3` stays bf16. A
+  Python float assigned to a variable is an fp32 tensor, so `r = 0.1; h * r`
+  is fp32 while `h * 0.1` is bf16. A comparison, `tl.maximum`, `tl.minimum`
+  and `tl.where` follow the same classification; `/` and `%` are fp32 for
+  both narrow types (`tests/lean/NarrowBesideIntegerTensor.lean`).

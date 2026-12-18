@@ -120,8 +120,8 @@ def fp4Scale (S : RegionName) : ComputeKernel := triton {
 theorem fp4_scale_exact (S : RegionName) : (fp4Scale S).surfaceBody = [
     .assign .nat [] "s" (.alg (.load .nat (.region S (.constNat 0)) .none .zero)),
     .assign .int [] "offset" (.alg (Op.intToSigned 16
-      (.sub .int .nil (Op.intToSigned 16 (.castNatToInt (.ref .nat [] "s")))
-        (.constInt 127)))),
+      (.intFit IntType.i16 (.sub .int .nil (Op.intToSigned 16 (.castNatToInt (.ref .nat [] "s")))
+        (.constInt 127))))),
     .assign .int [] "exponent" (.alg (Op.intToSigned 32 (.ref .int [] "offset")))] := rfl
 
 def unsignedLoaded (S : RegionName) : ComputeKernel := triton {

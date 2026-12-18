@@ -20,15 +20,15 @@ theorem stable_empty_fails {α : Type} [Inhabited α] (M : Algebra α) (s : Stat
 
 -- Source reads precede the store, so output aliasing does not invalidate
 -- either the typed output equation or the frame around the row.
-example {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hB : 0 < B)
-    (xs : Fin B → α) (s : State α)
+example {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo)
+    (hBlock' : B ≤ 1048576) (hB : 0 < B) (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem "x" (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec M (stable_softmaxKernel "x" "x" B) s = some t ∧
       (∀ i : Fin B, t.mem "x" (s.pids 0 * B + i.val) = .mk .bf16
         (normalizedValue M (shifted M xs) i)) ∧
       (∀ (r : RegionName) o, (r ≠ "x" ∨ ∀ i : Fin B, o ≠ s.pids 0 * B + i.val) →
         t.mem r o = s.mem r o) :=
-  stable_run M "x" "x" B hB xs s hx
+  stable_run M "x" "x" B hBlock hBlock' hB xs s hx
 
 private noncomputable def model (exponential : ℚ → ℚ) : Algebra ℚ where
   literal := fun _ _ r => if r = 0 then 0 else 1
@@ -132,18 +132,18 @@ theorem domain_is_observable :
 
 -- This self comparison exercises the new scheduled IO instance, including
 -- successful empty-row execution. It is not the target softmax rewrite.
-private theorem naive_self (B : Nat) : IO₁Equiv (naiveIO "x" "y" B) (naiveIO "x" "y" B) := by
+private theorem naive_self (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) : IO₁Equiv (naiveIO "x" "y" B) (naiveIO "x" "y" B) := by
   refine ⟨by simp [IO₁PrivateScratch, naiveIO], by simp [IO₁PrivateScratch, naiveIO], ?_⟩
   intro α _ M s
-  obtain ⟨t, ht, _, hf⟩ := naive_run M "x" "y" B
+  obtain ⟨t, ht, _, hf⟩ := naive_run (hBlock := hBlock) (hBlock' := hBlock') M "x" "y" B
     (SoftmaxStableFPContract.rowValues M s "x" B) s (fun _ => rfl)
   exact ⟨t, t, ht, ht, fun _ => rfl, fun r o ho _ => hf r o ho, fun r o ho _ => hf r o ho⟩
 
-specification naive_self_spec (B : Nat) :
+specification naive_self_spec (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
     (SoftmaxStableFPContract.naive "x" "y" B) ≡[[]]
       (SoftmaxStableFPContract.naive "x" "y" B) :=
   Spec.FloatingPoint.ofNumerical (structural := fun _ _ => False) rfl rfl
-    (FP.Scheduled.Equivalent₁.ofStructural [] rfl (naive_self B))
+    (FP.Scheduled.Equivalent₁.ofStructural [] rfl (naive_self (hBlock := hBlock) (hBlock' := hBlock') B))
 
 specification opaque_softmax (h : FP.Scheduled.Equivalent₁ [] lhs rhs) : lhs ≡[[]] rhs :=
   Spec.FloatingPoint.ofNumerical (structural := fun _ _ => False) rfl rfl h

@@ -27,14 +27,14 @@ attribute [local simp] VeriTile.Triton.ComputeExpr.toAlgorithm?
 open VeriTile.Examples
 
 /-- The original kernel computes the maximum of a nonempty input row. -/
-specification rowWiseMax_correctness (nCol B : Nat) (hB : 0 < B) :
+specification rowWiseMax_correctness (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     Spec.Real (rowWiseMaxIO nCol B ⊨ fun xs _ => Triton.TiledReduction.tileMax hB xs) := by
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
   · exact rowWiseMax_flattenOk ⟨"x"⟩ ⟨"y"⟩ nCol B
   · intro bounds s h1 h2 _
     exact rowWiseMax_traceSafe ⟨"x"⟩ ⟨"y"⟩ nCol B bounds s h1 h2
   · intro s₀ xs hx
-    obtain ⟨s1, hexec, hval, hframe⟩ := rowWiseMax_region_run nCol B hB s₀ xs hx
+    obtain ⟨s1, hexec, hval, hframe⟩ := rowWiseMax_region_run (hBlock := hBlock) (hBlock' := hBlock') nCol B hB s₀ xs hx
     -- scratch is empty, so its frame side condition is vacuous
     exact ⟨s1, hexec, hval, fun r o hout _ => hframe r o hout⟩
 
@@ -43,13 +43,15 @@ section Optimized
 set_option maxHeartbeats 1600000
 
 /-- The optimized source computes the same mathematical row reduction. -/
-specification rowWiseMax_inlined_correctness (nCol B : Nat) (hB : 0 < B) :
+specification rowWiseMax_inlined_correctness (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     Spec.Real (inlinedIO nCol B ⊨ fun xs _ => Triton.TiledReduction.tileMax hB xs) := by
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
   · simp [inlinedIO, row_wise_max_inlinedKernel, Kernel.FlattenOk,
       StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
   · intro bounds s hx hy _
     obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+    replace hBlock : (n + 1).isPowerOfTwo := hBlock
+    replace hBlock' : n < 1048576 := hBlock'
     simpa [inlinedIO, rowWiseMaxIO, Kernel.TraceSafe, row_wise_max_inlinedKernel, row_wise_maxKernel,
       Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
       MemAccess.SafeAt, MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe,
@@ -58,7 +60,7 @@ specification rowWiseMax_inlined_correctness (nCol B : Nat) (hB : 0 < B) :
       TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, and_comm]
       using rowWiseMax_traceSafe "x" "y" nCol (n+1) bounds s hx hy
   · intro s xs hx
-    obtain ⟨t, he, hv, hf⟩ := inlined_region_run nCol B hB s xs hx
+    obtain ⟨t, he, hv, hf⟩ := inlined_region_run (hBlock := hBlock) (hBlock' := hBlock') nCol B hB s xs hx
     exact ⟨t, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
 #axiomsClean rowWiseMax_inlined_correctness

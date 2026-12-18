@@ -195,7 +195,7 @@ theorem Implements.intro (io : SignedScatterIO)
   subst q
   obtain ⟨t,ht,hv,hf⟩ := hrun s g₁ g₂ g₃ m₁ m₂ ids cnts xs hg₁ hg₂ hg₃ hs he hid hcnt hxs
   have safe := hts A.extent s m₁ m₂ ids hs he hid hb₁ hb₂ hb₃ hm₁ hm₂ hi hc hx hw
-  have bridge := A.exec_flatten hd hcov _ s safe hok hu
+  have bridge := A.exec_flatten hd hcov _ s safe hok hu (shapesValid_of_exec ht)
   refine ⟨A.flattenState t,?_,?_,?_⟩
   · rw [bridge,ht,Option.map_some]
   · intro inj j hj

@@ -1,44 +1,20 @@
-import bench.examples.SoftmaxStable.IO
-import bench.examples.SoftmaxStable.Contract
-import bench.examples.SoftmaxStable.Kernels
-/- Stable versus naive softmax using the shared strictly certified scalar
-theory and admitted numerical relaxations.
-Both implementations use libdevice.exp: the measured tl.exp exp-sub relation
-failed the configured bias gate (0.1608954387 ULP > 0.05). -/
-import bench.examples.SoftmaxStable.Proofs.FP
-import VeriTile.Triton.Float.ExponentialLaws
-import VeriTile.Triton.Float.Kernel
+import bench.examples.SoftmaxStable.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
 
-namespace VeriTile.Bench.Examples.SoftmaxStableFPEquiv
-open VeriTile.Bench.Examples.SoftmaxStable.Kernels
-open VeriTile Triton FP.Structural FP.Exponential
-open SoftmaxStableFPContract SoftmaxStableFPExecution
+/-! SoftmaxStable: the public floating-point statement in the rounded-real semantics.
+
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
+
+namespace VeriTile.Bench.Examples.SoftmaxStable.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
-open SoftmaxStableFPContract (rowExpressions center rowPlan)
-open _root_.VeriTile.Triton.FP.Equational (Schedules)
-open FP.GuardExpression
+noncomputable section
 
-def naive (x y : RegionName) (B : Nat) : FP.Kernel₁ where
-  io := naiveIO x y B
-  profile := FP.fp32
-  domain := requirements x B
-  comparisons := []
+refutation inequivalence (R : Rules) : original 1 ≡[R] candidate 1 :=
+  inequivalence_proof R
 
-def stable (x y : RegionName) (B : Nat) : FP.Kernel₁ :=
-  { naive x y B with io := stableIO x y B }
-
-/-- Row length is symbolic. The shared contract retains the intermediate
-finite/nonzero domain. `R` contains the admitted numerical relaxations;
-strictly certified scalar rules belong to the fixed statement theory. -/
-specification softmax_stable_equiv (B : Nat) (hB : 0 < B) (R : Rules) :
-    stable "x" "y" B ≡[R] naive "x" "y" B := by
-  apply Spec.FloatingPoint.ofNumerical (lhs := stable "x" "y" B) (rhs := naive "x" "y" B)
-    (structural := fun _ _ => False) rfl rfl
-  apply FP.Kernel₁.ofExecution
-  exact SoftmaxStableFPContract.equivalent B hB R
-
-#print_fp_assumptions softmax_stable_equiv
-#guard_msgs (drop info) in
-#auditModuleAxioms
-end VeriTile.Bench.Examples.SoftmaxStableFPEquiv
+#axiomsClean inequivalence
+end
+end VeriTile.Bench.Examples.SoftmaxStable.RoundedFP

@@ -56,7 +56,9 @@ theorem third_axis_formula (out : Region .nat) :
       exact Stmt.TraceSafeList.nil_intro
   · intro s vals _ _
     refine ⟨s.writeMemTyped .nat (Region.cast out) 0 (s.pids 2), ?_, ?_, ?_⟩
-    · change stepStmts [Stmt.store .nat [] (.region out (.constNat 0)) (.programId 2) .none] s = _
+    · rw [exec_of_shapesValid ?hv]
+      case hv => simp [io, source]
+      change stepStmts [Stmt.store .nat [] (.region out (.constNat 0)) (.programId 2) .none] s = _
       have he : stepStmt (Stmt.store .nat [] (.region out (.constNat 0)) (.programId 2) .none) s =
           some (s.writeMemTyped .nat (Region.cast out) 0 (s.pids 2)) := by
         rw [stepStmt]

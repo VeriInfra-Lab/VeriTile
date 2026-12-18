@@ -72,7 +72,7 @@ def positiveInfinity (out : RegionName) : ComputeKernel :=
 
 def encodedInfinity (out : RegionName) : ComputeKernel :=
   with_triton_signature outputSignature in triton {
-    value = tl.bitcast(tl.full([], 2139095040, dtype=tl.uint32), tl.float32)
+    value = tl.cast(tl.full([], 2139095040, dtype=tl.uint32), tl.float32, bitcast=True)
     tl.store(out, value)
   }
 

@@ -238,31 +238,76 @@ def pythonIndexArith (env : Env) (op : TSyntax `term) (a : TSyntax `tritonExpr) 
   unless (indexA || indexB) && (floatA || floatB || division) do return none
   return some (← pythonDoubleOut (← `($op NumericDType.real Broadcast.nil $da $db)))
 
+/-- Whether `stx` is a runtime integer value in Triton rather than a Python
+number: a variable the kernel binds (an assigned integer literal is an int32
+tensor), a load, a program id, a conversion, or arithmetic with such a value.
+A literal, a name the kernel does not bind (a constexpr), the index of a
+`tl.static_range` loop, and arithmetic on these are Python numbers.
+Parentheses do not change the classification. Any other form is not taken to
+be a tensor. -/
+partial def integerTensorSyntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($inner:tritonExpr)) => integerTensorSyntax env inner
+  | `(tritonExpr| $i:ident) =>
+      let name := i.getId.toString
+      env.any (fun entry => entry.1 == name) && !envIsPythonIndex env name &&
+        (envPythonInteger? env name).isNone
+  | `(tritonExpr| -$e:tritonExpr) => integerTensorSyntax env e
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => integerTensorSyntax env a || integerTensorSyntax env b
+  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => integerTensorSyntax env a || integerTensorSyntax env b
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => integerTensorSyntax env a || integerTensorSyntax env b
+  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => integerTensorSyntax env a || integerTensorSyntax env b
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => integerTensorSyntax env a || integerTensorSyntax env b
+  | stx =>
+      -- Every spelling of a load, a program id and a conversion.
+      let raw := stx.raw
+      (raw.getNumArgs ≥ 1 && raw[0].isAtom &&
+        ["tl.load(", "tl.program_id(", "tl.program_id(axis=", "tl.num_programs(",
+          "tl.num_programs(axis=", "tl.cast("].contains raw[0].getAtomVal.trimAscii.toString) ||
+      raw.getArgs.any (fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "to")
+
+/-- Whether `stx` names a variable assigned an integer literal in the int32
+range, possibly in parentheses. -/
+partial def int32LiteralVariable (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($inner:tritonExpr)) => int32LiteralVariable env inner
+  | `(tritonExpr| $i:ident) =>
+      match envIntegerLiteralValue? env i.getId.toString with
+      | some v => -2^31 ≤ v && v < 2^31
+      | none => Bool.false
+  | _ => Bool.false
+
 /-- A bf16 or fp16 tensor beside an integer tensor, as Triton 3.7.1 types
 it. With bf16 both operands are converted to fp32. With fp16 the integer is
 converted to fp16, except in a true division or remainder, where both are
-converted to fp32. An integer tensor is a variable or a value with a shape;
-a literal or a named constant is a Python number and follows the literal
-rules. Returns the rewritten operands, or `none` when the rule does not
-apply. -/
+converted to fp32. An integer tensor is a value with a shape or a
+zero-dimensional runtime integer (`integerTensorSyntax`): `h * a` after
+`a = 3`, `h * (a)`, `h * tl.load(I)` and `h * tl.program_id(0)` are fp32
+products of a bf16 `h`. A literal, a named constant or a `tl.static_range`
+index is a Python number and follows the literal rules: `h * 3`,
+`h * (1 + 2)` and `h * C` stay bf16. The rule is symmetric in the operands.
+Returns the rewritten operands, or `none` when the rule does not apply. -/
 def narrowBesideIntegerTensor (env : Env) (a b : TSyntax `tritonExpr) (a' b' : EOut)
     (division : Bool) : MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
   let integerTensor (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
     [DInfo.int, .int8, .int32, .nat].contains e.dtype &&
       ((match e.shape with | .dims [] => Bool.false | _ => Bool.true) ||
-        (match stx with
-          | `(tritonExpr| $i:ident) => env.any (fun entry => entry.1 == i.getId.toString)
-          | _ => Bool.false))
+        integerTensorSyntax env stx)
   let narrow (e : EOut) : Bool := e.dtype == .bf16 || e.dtype == .fp16
   let toFP32 (f : EOut) : Bool := f.dtype == .bf16 || division
+  -- A variable assigned an integer literal in the int32 range is an int32
+  -- tensor in Triton (`sitofp i32 to f16` beside fp16), although the DSL
+  -- keeps it in the integer channel without a width; the conversion names
+  -- the width. Integer arithmetic has no known width and is not converted.
+  let toFP16 (stx : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+    if int32LiteralVariable env stx then `(tritonExpr| (tl.cast($stx:tritonExpr, tl.int32)).to(tl.float16))
+    else `(tritonExpr| ($stx:tritonExpr).to(tl.float16))
   if narrow a' && integerTensor b b' then
     if toFP32 a' then
       return some (← `(tritonExpr| ($a:tritonExpr).to(tl.float32)), ← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
-    return some (a, ← `(tritonExpr| ($b:tritonExpr).to(tl.float16)))
+    return some (a, ← toFP16 b)
   if narrow b' && integerTensor a a' then
     if toFP32 b' then
       return some (← `(tritonExpr| ($a:tritonExpr).to(tl.float32)), ← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
-    return some (← `(tritonExpr| ($a:tritonExpr).to(tl.float16)), b)
+    return some (← toFP16 a, b)
   return none
 
 partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
@@ -491,6 +536,17 @@ partial def expandFma (expandExpr : ExprExpander) (env : Env)
       if fp32Operand e || e.dtype == targetInfo then pure stx
       else `(tritonExpr| tl.cast($stx:tritonExpr, $target:tritonDType))
     return ← expandFma expandExpr env (← convert a a') (← convert b b') (← convert c c')
+  -- An integer or Bool tensor beside an fp32 operand is converted to fp32.
+  let integral (d : DInfo) : Bool :=
+    d == .nat || d == .int || d == .int32 || d == .int8 || d == .bool
+  if operands.any fp32Operand && operands.any (fun e => integral e.dtype) then
+    let convert (stx : TSyntax `tritonExpr) (e : EOut) : MacroM (TSyntax `tritonExpr) := do
+      if integral e.dtype && (← expandLeanAntiquoteAs? .real stx).isNone then
+        `(tritonExpr| ($stx:tritonExpr).to(tl.float32))
+      else pure stx
+    let (a2, b2, c2) := (← convert a a', ← convert b b', ← convert c c')
+    unless a2 == a && b2 == b && c2 == c do
+      return ← expandFma expandExpr env a2 b2 c2
   let values := [a', b', c']
   for value in values do
     ensureDType .real value.dtype "tl.fma: operands must have explicit fp32/fp64 floating interpretation"
@@ -674,6 +730,28 @@ partial def expandBoolMaskMul? (expandExpr : ExprExpander) (env : Env)
       pure (some (← expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b))
   | _, _ => pure none
 
+/-- Triton 3.7.1 lowers signed `//` and `%` to LLVM `sdiv` and `srem`, which
+are undefined for the least value divided by -1 at every width and are not
+sanitized. Inside the type that is the one quotient outside it, so the
+integer modes check the quotient's range (`FitKind.undefined`); `exec` keeps
+the exact result. A remainder is checked through its quotient, which `exec`
+compares with itself. A divisor that cannot be -1 (a natural value or a
+literal other than -1) needs no check. Python integers keep Python
+arithmetic. -/
+def definedSignedDivision (env : Env) (ctx : String) (a b : TSyntax `tritonExpr)
+    (divisorNatural : Bool) (outShape : SInfo) (quotient result : TSyntax `term)
+    (isQuotient : Bool) : MacroM (TSyntax `term) := do
+  let otherLiteral := (pythonIntegerLiteralValue? b).any (· ≠ -1)
+  if divisorNatural || otherLiteral then return result
+  let whole ← `(tritonExpr| $a // $b)
+  if pythonIntegerSyntax env whole then return result
+  let width := (signedWidthIn env (fun _ => none) whole).getD 32
+  let ty ← intTypeTerm Bool.true width
+  if isQuotient then return ← `(Op.intFit ⟨$ty, FitKind.undefined⟩ $result)
+  let (same, _) ← broadcastTerm outShape outShape ctx
+  `(Op.intRequire (Op.ge ComparableDType.int $same
+      (Op.intFit ⟨$ty, FitKind.undefined⟩ $quotient) $quotient) $result)
+
 partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
@@ -686,6 +764,7 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
   rejectSignedUnsignedDivision env ctx a b a' b'
+  let divisorNatural := b'.dtype == .nat
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
@@ -693,8 +772,17 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
     Macro.throwError (ctx ++ ": dtype mismatch")
   let ip ← a'.dtype.integralProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
+  let x := a'.term
+  let y := b'.term
   let b' ← requireNonzeroDivisor ctx a' b'
-  pure ⟨← `($op $ip $bc $a'.term $b'.term), a'.dtype, outShape, none, none⟩
+  let result ← `($op $ip $bc $a'.term $b'.term)
+  if storageCarrier a'.dtype == .int then
+    let isQuotient := match op with | `(Op.tritonDiv) => Bool.true | _ => Bool.false
+    let quotient ← `(Op.tritonDiv $ip $bc $x $y)
+    return ⟨← definedSignedDivision env ctx a b divisorNatural outShape quotient result isQuotient,
+      a'.dtype,
+      outShape, none, none⟩
+  pure ⟨result, a'.dtype, outShape, none, none⟩
 
 partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
@@ -705,6 +793,7 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
   if a'.dtype == .int || b'.dtype == .int then
+    let divisorNatural := b'.dtype == .nat
     let a' ← if a'.dtype == .nat then
       pure { a' with term := ← `(Op.castNatToInt $a'.term), dtype := .int }
       else pure a'
@@ -719,11 +808,19 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
     let (divBc, divShape) ← broadcastTerm outShape b'.shape "tl.cdiv"
     ensureShape outShape divShape "tl.cdiv"
     -- Triton's standard-library body is (x + (div - 1)) // div.
-    let adjusted ← `(Op.sub NumericDType.int $subBc $b'.term (Op.constInt 1))
-    let numerator ← `(Op.add NumericDType.int $addBc $a'.term $adjusted)
+    -- Both operations are checked for overflow, as plain jit operators.
+    let width ← `(tritonExpr| $a + $b)
+    -- A constant divisor is a constexpr argument: `div - 1` is Python's.
+    let adjusted : EOut := ⟨← `(Op.sub NumericDType.int $subBc $b'.term (Op.constInt 1)), .int, b'.shape, none, none⟩
+    let adjusted ← if pythonIntegerSyntax env b then pure adjusted
+      else signedFit env "tl.cdiv" width adjusted
+    let numerator ← signedFit env "tl.cdiv" width
+      ⟨← `(Op.add NumericDType.int $addBc $a'.term $adjusted.term), .int, outShape, none, none⟩
+    let numerator := numerator.term
     let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
-    return ⟨← `(Op.tritonDiv IntegralDType.int $divBc $numerator $divisor.term),
-      .int, outShape, none, none⟩
+    let quotient ← `(Op.tritonDiv IntegralDType.int $divBc $numerator $divisor.term)
+    return ⟨← definedSignedDivision env "tl.cdiv" width b divisorNatural outShape quotient
+        quotient Bool.true, .int, outShape, none, none⟩
   ensureDType .nat a'.dtype "tl.cdiv lhs"
   ensureDType .nat b'.dtype "tl.cdiv rhs"
   let (addBc, outShape) ← broadcastTerm a'.shape b'.shape "tl.cdiv"
@@ -731,10 +828,15 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   ensureShape outShape subShape "tl.cdiv"
   let (divBc, divShape) ← broadcastTerm outShape b'.shape "tl.cdiv"
   ensureShape outShape divShape "tl.cdiv"
-  let sumTerm ← `(Op.add NumericDType.nat $addBc $a'.term $b'.term)
-  let numerator ← `(Op.sub NumericDType.nat $subBc $sumTerm (Op.constNat 1))
+  -- Triton's standard-library body is `(x + (div - 1)) // div`, and the
+  -- checked sum is `x + (div - 1)`. For a nonzero natural divisor that is
+  -- `x + div - 1`, so the record is on it, not on `x + div`, which can leave
+  -- int32 when Triton's sum does not. `div - 1` never leaves int32.
+  let numerator ← signedFit env "tl.cdiv" (← `(tritonExpr| $a + $b))
+    ⟨← `(Op.sub NumericDType.nat $subBc (Op.add NumericDType.nat $addBc $a'.term $b'.term)
+      (Op.constNat 1)), .nat, outShape, none, none⟩
   let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
-  pure ⟨← `(Op.div NumericDType.nat $divBc $numerator $divisor.term), .nat, outShape, none, none⟩
+  pure ⟨← `(Op.div NumericDType.nat $divBc $numerator.term $divisor.term), .nat, outShape, none, none⟩
 
 partial def expandBoolBin (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
@@ -781,8 +883,8 @@ have no defined result for a negative count or a count of the width or more,
 so the count exists only inside `[0, width)`. A literal count inside the range
 needs no condition. `signed` is the count before its conversion to the
 natural carrier. -/
-def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count : EOut) :
-    MacroM EOut := do
+def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count : EOut)
+    (machine : Bool := Bool.false) : MacroM EOut := do
   unless count.dtype == .nat do return count
   let rec literal? (raw : Syntax) (fuel : Nat) : Option Nat :=
     match fuel with
@@ -798,6 +900,12 @@ def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count
     | `(Op.constNat $n:term) => (literal? n.raw 8).any (fun value => decide (value < width))
     | _ => Bool.false
   if literalInRange then return count
+  -- A count checked by the machine layer: `exec` keeps it, and the integer
+  -- modes give it a value only inside `[0, width)`, the range of an unsigned
+  -- type of `log2 width` bits.
+  if machine then
+    let bits : TSyntax `num := ⟨Syntax.mkNumLit (toString (Nat.log2 width))⟩
+    return { count with term := ← `(Op.natFit ⟨⟨Bool.false, $bits⟩, FitKind.undefined⟩ $count.term) }
   let widthLit : TSyntax `num := ⟨Syntax.mkNumLit (toString width)⟩
   let (bc, _) ← broadcastTerm count.shape SInfo.scalar ctx
   let below ← `(Op.lt ComparableDType.nat $bc $count.term (Op.constNat $widthLit))
@@ -810,7 +918,8 @@ def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count
 
 partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) (unsignedWidth : Option Nat := none)
-    (convertSigned : Bool := Bool.true) : MacroM EOut := do
+    (convertSigned : Bool := Bool.true) (machineCountWidth : Option Nat := none) :
+    MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   rejectFloatingOperand ctx a'
@@ -819,19 +928,20 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
   -- shifts a signed left operand right arithmetically: `s >> u` is the
   -- signed shift, then the conversion.
   if convertSigned then
-    if let some (signedFirst, width, signedDType) := signedBesideUnsigned? env a b a' b' then
-      let right := match op with | `(Op.shiftRight) => Bool.true | _ => Bool.false
-      if signedFirst && right then
-        let some target ← unsignedTargetOfSigned ctx width signedDType
-          | Macro.throwError (ctx ++ ": unexpected unsigned width")
-        let shifted ← expandNatBitwise expandExpr env ctx op a b none (convertSigned := Bool.false)
-        let bits := Syntax.mkNumLit (toString (if target.raw.reprint.getD "" |>.contains "64" then 64 else 32))
-        return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
-    -- Shifts below 32 bits are not converted here; `^` is, from uint8 up.
-    let shift := match op with | `(Op.shiftRight) | `(Op.shiftLeft) => Bool.true | _ => Bool.false
-    if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b'
-        (minWidth := if shift then 32 else 8) then
-      return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
+    if let some (signedFirst, _, _) := signedBesideUnsigned? env a b a' b' (minWidth := 8) then
+      if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+        let right := match op with | `(Op.shiftRight) => Bool.true | _ => Bool.false
+        if signedFirst && right then
+          let target? : Option Nat := match a2 with
+            | `(tritonExpr| tl.cast($_:tritonExpr, $t:tritonDType)) => unsignedDTypeWidth? t
+            | _ => none
+          let some width := target? |
+            Macro.throwError (ctx ++ ": unexpected signed-to-unsigned conversion")
+          let shifted ← expandNatBitwise expandExpr env ctx op a b none (convertSigned := Bool.false)
+          let bits := Syntax.mkNumLit (toString width)
+          return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
+        return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
+          (machineCountWidth := machineCountWidth)
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
   if let some width := signedStorageWidth? a'.dtype then
@@ -848,6 +958,13 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
     let b' : EOut ← if signedCount.isSome then
         pure { b' with term := ← `(Op.castIntToNat $b'.term), dtype := .nat }
       else pure b'
+    -- Triton widens the shifted value to the count's type first, so a
+    -- wider count gives a wider result than the one written here.
+    if shift then
+      if let some countWidth := signedWidthIn env (fun _ => none) b then
+        if countWidth > width && !pythonIntegerSyntax env b then
+          Macro.throwError
+            (ctx ++ ": the shift count is a wider integer than the shifted value; Triton widens the value to the count's type first. Convert one of them explicitly")
     let b' ← if shift then shiftCountInRange ctx width signedCount b' else pure b'
     match op with
     | `(Op.shiftRight) =>
@@ -879,9 +996,10 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
   let b' ← literalInIntegerContext .nat b b'
   ensureDType .nat a'.dtype ctx
   ensureDType .nat b'.dtype ctx
-  let b' ← match unsignedWidth with
-    | some width => shiftCountInRange ctx width none b'
-    | none => pure b'
+  let b' ← match unsignedWidth, machineCountWidth with
+    | some width, _ => shiftCountInRange ctx width none b'
+    | none, some width => shiftCountInRange ctx width none b' (machine := Bool.true)
+    | none, none => pure b'
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   pure ⟨← `($op $bc $a'.term $b'.term), .nat, outShape, none, none⟩
 
@@ -1203,6 +1321,30 @@ where
 partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
+  -- `tl.cumsum(input, axis=0, reverse=False, dtype=None)` in Triton 3.7.1
+  -- widens bf16 to fp32 and then converts the input to `dtype`. For an fp32,
+  -- fp64 or integer `dtype` that is the conversion of the input to `dtype`;
+  -- a narrow floating `dtype` accumulates in that type, which is not modeled.
+  -- `tl.cumprod` has no `dtype` parameter.
+  if ctx == "tl.cumsum" then
+    let isDType (kw : TSyntax `tritonReduceKwarg) : Bool := match kw with
+      | `(tritonReduceKwarg| $name:ident=$_:tritonDType) => name.getId == `dtype
+      | `(tritonReduceKwarg| $name:ident = $_:tritonExpr) => name.getId == `dtype
+      | _ => Bool.false
+    let dtypeKws := kwargs.filter isDType
+    if dtypeKws.size > 1 then Macro.throwError (ctx ++ ": duplicate `dtype=` kwarg")
+    if let some kw := dtypeKws.toList.head? then
+      let rest := kwargs.filter (!isDType ·)
+      match kw with
+      | `(tritonReduceKwarg| $_:ident=$dt:tritonDType) =>
+          let d ← expandDType dt
+          if d == .bf16 || d == .fp16 || d == .f8e4 || d == .f8e5 then
+            Macro.throwError (ctx ++ ": Triton 3.7.1 accumulates in the narrow `dtype`, " ++
+              "which is not modeled; use dtype=tl.float32")
+          return ← expandScan expandExpr env ctx op (← `(tritonExpr| ($e:tritonExpr).to($dt:tritonDType))) rest
+      | `(tritonReduceKwarg| $_:ident = None) =>
+          return ← expandScan expandExpr env ctx op e rest
+      | _ => Macro.throwError (ctx ++ ": `dtype=` must name a Triton dtype")
   let e' ← expandExpr env e
   -- Triton 3.7.1 `tl.cumsum` and `tl.cumprod` widen a bf16 operand to fp32
   -- and accumulate in fp32. They keep an fp16 operand and accumulate in
@@ -1304,7 +1446,7 @@ partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
 /-- `tl.sort(x, dim=None, descending=False)` in Triton 3.7.1
 (`standard.sort_impl`): the keyword is `dim`, it defaults to the last
 dimension, and `static_assert(dim == rank - 1)` rejects every other value,
-including an unwrapped `-1`. Only ascending order is modeled. -/
+including an unwrapped `-1`. `descending=True` is handled by `expandSort`. -/
 partial def parseSortKwargs (dims : List (TSyntax `term))
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM Nat := do
   if dims.isEmpty then
@@ -1326,8 +1468,8 @@ partial def parseSortKwargs (dims : List (TSyntax `term))
           | none => Macro.throwError "tl.sort: `dim=` must be a numeric literal"
         else if nm == "descending" then
           match val with
-          | `(tritonExpr| False) => pure ()
-          | _ => Macro.throwError "tl.sort: only ascending order (`descending=False`) is modeled"
+          | `(tritonExpr| False) | `(tritonExpr| True) => pure ()
+          | _ => Macro.throwError "tl.sort: `descending=` must be True or False"
         else
           Macro.throwError ("tl.sort: unsupported kwarg `" ++ nm ++ "`. Only `dim = N` is supported.")
     | _ => Macro.throwUnsupported
@@ -1345,6 +1487,12 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let original ← expandExpr env e
+  -- Triton 3.7.1: `axis` has no default in `tl.argmax` and `tl.argmin`.
+  let hasAxis := kwargs.any fun kw => match kw with
+    | `(tritonReduceKwarg| $_:num) | `(tritonReduceKwarg| axis = $_:num) => Bool.true
+    | _ => Bool.false
+  unless hasAxis do
+    Macro.throwError (ctx ++ ": Triton requires an axis argument")
   if ctx != "tl.argmax" then
     let eTerm ← widenedMathTerm ctx original
     -- The index result carries no precision, so an operand computed in fp32
@@ -1381,16 +1529,10 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
   let term ← match e'.dtype with
     | .nat => do
-        if axisKwargs.isEmpty && dims.length != 1 then
-          Macro.throwError "tl.argmax: unsigned integer tiles of rank > 1 require an explicit axis"
         `(Op.argMaxInt (⟨$axisLit, by simp⟩) (Op.castNatToInt $e'.term))
     | .bool => do
-        if axisKwargs.isEmpty && dims.length != 1 then
-          Macro.throwError "tl.argmax: boolean tiles of rank > 1 require an explicit axis"
         `(Op.argMaxInt (⟨$axisLit, by simp⟩) (Op.boolToInt $e'.term))
     | .int | .int8 | .int32 => do
-        if axisKwargs.isEmpty && dims.length != 1 then
-          Macro.throwError "tl.argmax: signed integer tiles of rank > 1 require an explicit axis"
         `(Op.argMaxInt (⟨$axisLit, by simp⟩) $e'.term)
     | .real => match e'.computeDType? with
       | some .fp32 => `(Op.argMaxTyped FloatDType.real (⟨$axisLit, by simp⟩) $e'.term (some IndexComputePrecision.fp32))
@@ -1406,6 +1548,21 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
+  -- `descending=True` orders the last dimension from largest to smallest.
+  -- Equal values are interchangeable, so this is the ascending sort read
+  -- backwards along that dimension.
+  let isDescending (kw : TSyntax `tritonReduceKwarg) : Bool :=
+    match kw with
+    | `(tritonReduceKwarg| $name:ident = True) => name.getId.toString == "descending"
+    | _ => Bool.false
+  if kwargs.any isDescending then
+    let dims := match e'.shape with | .dims ds => ds
+    if dims.isEmpty then
+      Macro.throwError "tl.sort: rank-≥ 1 input required"
+    let lastLit : TSyntax `num := Syntax.mkNumLit (toString (dims.length - 1))
+    let rest : TSyntaxArray `tritonReduceKwarg := kwargs.filter (fun kw => !isDescending kw)
+    return ← expandExpr env
+      (← `(tritonExpr| tl.flip(tl.sort($e:tritonExpr $[, $rest:tritonReduceKwarg]*), $lastLit:num)))
   -- Sorting moves elements, so a bf16 or fp16 result keeps its type. The
   -- values are compared after an exact widening and narrowed back unchanged.
   if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
@@ -1720,7 +1877,7 @@ Triton 3.7.1 gives int32 for int8 and int32 values and keeps int64. Model
 integers are unbounded, so a sum that leaves the storage width is outside the
 model. The caller rejects `tl.uint32` values, whose sum wraps modulo 2^32. -/
 partial def expandReduceSumInteger? (expandExpr : ExprExpander) (env : Env)
-    (e : TSyntax `tritonExpr)
+    (stx e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM (Option EOut) := do
   let e' ← expandExpr env e
   let integer := match e'.dtype with
@@ -1741,21 +1898,54 @@ partial def expandReduceSumInteger? (expandExpr : ExprExpander) (env : Env)
         axis? := some n.getNat
     | _ => Macro.throwError "tl.sum: an integer sum supports only `axis = N`"
   let signed ← if e'.dtype == .nat then `(Op.castNatToInt $e'.term) else pure e'.term
-  let (sum, outDims) ← match axis? with
+  let reduce (input : TSyntax `term) : MacroM (TSyntax `term × List (TSyntax `term)) :=
+    match axis? with
     | some axisIdx => do
         let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
-        pure (← `(Op.reduceSumInt (⟨$axisLit, by simp⟩) Bool.false $signed), ← eraseNth dims axisIdx)
+        pure (← `(Op.reduceSumInt (⟨$axisLit, by simp⟩) Bool.false $input), ← eraseNth dims axisIdx)
     | none => do
-        let mut term := signed
+        let mut term := input
         for j in [:dims.length] do
           let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString (dims.length - 1 - j))⟩
           term ← `(Op.reduceSumInt
             (⟨$axisLit, by simp [TileShape.eraseAxis, TileShape.reduceShape]⟩) Bool.false $term)
         pure (term, [])
-  match e'.dtype with
-  | .nat => return some ⟨← `(Op.castIntToNat $sum), .nat, .dims outDims, none, none⟩
-  | .int => return some ⟨sum, .int, .dims outDims, none, none⟩
-  | _ => return some ⟨sum, .int32, .dims outDims, none, none⟩
+  let (sum, outDims) ← reduce signed
+  let out : EOut := match e'.dtype with
+    | .nat => ⟨sum, .nat, .dims outDims, none, none⟩
+    | .int => ⟨sum, .int, .dims outDims, none, none⟩
+    | _ => ⟨sum, .int32, .dims outDims, none, none⟩
+  let out ← if e'.dtype == .nat then pure { out with term := ← `(Op.castIntToNat $sum) } else pure out
+  -- Triton adds the lanes pairwise in a reduction tree, and its debug
+  -- configuration checks every addition. Every partial sum lies between the
+  -- sum of the negative lanes and the sum of the positive lanes, and some
+  -- order of addition reaches each of them; the order is not specified. So
+  -- a checked sum has a value only when both lie in the result type, which
+  -- implies the total does. Values of one sign need only the total. Without
+  -- the check every order gives the total modulo the width. A sum below 32
+  -- bits is int32 or uint32.
+  if let some width := unsignedWidth? env stx then
+    return some (← fitInteger Bool.false (max 32 width) "tl.sum" out)
+  let width := max 32 ((signedWidthIn env (fun _ => none) stx).getD 32)
+  if e'.dtype == .nat || width ≥ 64 then
+    return some (← fitInteger Bool.true width "tl.sum" out)
+  let ty ← intTypeTerm Bool.true width
+  let shapeTerm ← e'.shape.term
+  let (bc, _) ← broadcastTerm e'.shape SInfo.scalar "tl.sum"
+  let zero ← `(Op.full $shapeTerm (Op.constInt 0))
+  let (positive, _) ← reduce (← `(Op.where (Op.gt ComparableDType.int $bc $signed (Op.constInt 0)) $signed $zero))
+  let (negative, _) ← reduce (← `(Op.where (Op.lt ComparableDType.int $bc $signed (Op.constInt 0)) $signed $zero))
+  let (andBc, _) ← broadcastTerm out.shape out.shape "tl.sum"
+  -- The extreme partial sums are recorded as checked results whose values
+  -- are discarded (`x ≥ x`): a machine model that checks additions requires
+  -- them in the type, and one that wraps adds no condition. The total is
+  -- itself a checked result of the type.
+  let positive ← `(Op.intFit $ty $positive)
+  let negative ← `(Op.intFit $ty $negative)
+  let bounded ← `(Op.boolAnd $andBc
+    (Op.ge ComparableDType.int $andBc $positive $positive)
+    (Op.ge ComparableDType.int $andBc $negative $negative))
+  return some { out with term := ← `(Op.intRequire $bounded (Op.intFit $ty $out.term)) }
 
 /-- Lower a `tl.dot(a, b)` to `Op.dot a b` (or `Op.dotInt` on the `.int`
 channel).
@@ -1896,7 +2086,10 @@ partial def expandDotAcc (expandExpr : ExprExpander) (env : Env)
   if dot.dtype == .int then
     ensureDType .int acc'.dtype "tl.dot accumulator"
     let (bc, outShape) ← broadcastTerm dot.shape acc'.shape "tl.dot accumulator"
-    return ⟨← `(Op.add NumericDType.int $bc $dot.term $acc'.term),
+    -- The accumulator is added inside `tt.dot`, not by a checked `+`: the
+    -- sum keeps its low 32 bits in every Triton configuration.
+    return ⟨← `(Op.intFit ⟨IntType.i32, FitKind.wraps⟩
+        (Op.add NumericDType.int $bc $dot.term $acc'.term)),
       .int, outShape, none, none⟩
   unless acc'.dtype == .real || acc'.dtype == .fp32 || acc'.dtype == .fp16 do
     Macro.throwError "tl.dot accumulator must have float16 or float32 precision"
@@ -1945,7 +2138,11 @@ def expandDotOptions (kwargs : Array (TSyntax `tritonReduceKwarg)) :
           resultHint := some info
           let dtype ← info.term
           pure ("out_dtype", ← `({ $result with outDType := some $dtype }))
-      | `(tritonReduceKwarg| input_precision=$mode:str) =>
+      | `(tritonReduceKwarg| input_precision=$mode:str) => do
+          unless ["tf32", "tf32x3", "ieee", "bf16x3", "bf16x6"].contains mode.getString do
+            Macro.throwError
+              ("tl.dot: input_precision `" ++ mode.getString ++
+                "` is not one of tf32, tf32x3, ieee, bf16x3, bf16x6; Triton rejects this")
           pure ("input_precision", ← `({ $result with inputPrecision := some $mode }))
       | `(tritonReduceKwarg| $key:ident=$value:tritonExpr) => do
           let name := key.getId.toString
@@ -1994,6 +2191,7 @@ partial def expandShapeDims (ctx : String) (dims : Array (TSyntax `tritonExpr)) 
   rejectInvalidBlockShape ctx dims
   let mut dimTerms : Array (TSyntax `term) := #[]
   for d in dims do
+    checkPowerOfTwoDim ctx d
     dimTerms := dimTerms.push (← natDimTerm (ctx ++ " dims") d)
   let rec shapeTerm : List (TSyntax `term) → MacroM (TSyntax `term)
     | [] => `(([] : TileShape))
@@ -2001,6 +2199,7 @@ partial def expandShapeDims (ctx : String) (dims : Array (TSyntax `tritonExpr)) 
         let tail ← shapeTerm rest
         `($d :: $tail)
   let shape ← shapeTerm dimTerms.toList
+  checkTensorNumel ctx (.dims dimTerms.toList)
   pure (shape, .dims dimTerms.toList)
 
 /-- Lower `tl.full([dims*], value)` to `Op.full`. The DSL value is
@@ -2028,7 +2227,16 @@ partial def expandFull (expandExpr : ExprExpander) (env : Env)
         | `(tritonExpr| $n:num) =>
             let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
             pure ⟨← `(Op.constInt ($t : Int)), .int, SInfo.scalar, none, none⟩
-        -- A negative Python integer fills a signed tensor with that value.
+        -- A negative Python integer fills a signed tensor with itself.
+        | `(tritonExpr| -$n:num) =>
+            let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
+            pure ⟨← `(Op.constInt (-($t : Int))), .int, SInfo.scalar, none, none⟩
+        | _ =>
+            match ← expandLeanAntiquoteAs? targetDType v with
+            | some out => pure out
+            | none => expandExpr env v
+    | some .int8 | some .int32 =>
+        match v with
         | `(tritonExpr| -$n:num) =>
             let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
             pure ⟨← `(Op.constInt (-($t : Int))), .int, SInfo.scalar, none, none⟩
@@ -2249,7 +2457,9 @@ partial def expandReshapeLike (expandExpr : ExprExpander) (env : Env) (ctx : Str
     (e : TSyntax `tritonExpr) (dims : Array (TSyntax `tritonExpr)) :
     MacroM EOut := do
   let e' ← expandExpr env e
+  for d in dims do checkPowerOfTwoDim ctx d
   let (outShape, outDims) ← natListTerm ctx dims
+  checkTensorNumel ctx (SInfo.dims outDims)
   let inDims := match e'.shape with | .dims ds => ds
   match literalProduct? inDims, literalProduct? outDims with
   | some inProduct, some outProduct =>
@@ -2401,11 +2611,8 @@ partial def expandSlicerNone (expandExpr : ExprExpander) (env : Env)
   let dims := match e'.shape with | .dims ds => ds
   if dims.length == 0 then
     return ← expandExpandDims expandExpr env e (axisIdx := 0)
-  if dims.length != 1 then
-    Macro.throwError
-      ("[:, None] / [None, :]: rank-1 input required, got rank " ++
-       toString dims.length ++
-       ". Use `tl.expand_dims(e, axis=N)` for general-rank insertion.")
+  -- Triton 3.7.1 inserts the unit axis at the position of `None` at every
+  -- rank: `m[:, None]` of shape `[2, 4]` is `[2, 1, 4]`.
   expandExpandDims expandExpr env e (axisIdx := axisIdx)
 
 end VeriTile.Triton.DSL

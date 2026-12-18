@@ -277,7 +277,7 @@ run_cmd do
   | .error _ => pure ()
   | .ok _ => Lean.throwError "dynamic store cache hint unexpectedly parsed"
 
-/-- error: tl.store: eviction_policy requires literal evict_first or evict_last -/
+/-- error: tl.store: eviction policy `unknown` is not supported; Triton rejects this -/
 #guard_msgs in
 def unknownStoreHint (out : Region TileDType.real) : ComputeKernel := triton {
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="unknown")

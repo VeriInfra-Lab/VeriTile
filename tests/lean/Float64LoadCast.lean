@@ -139,13 +139,15 @@ conversion of the loaded value, as `x.to(...)` is in Triton. It must not be
 dropped or turned into a load of the target type. -/
 
 def widenKwarg (x : RegionName) (B : Nat) : ComputeKernel := triton {
+  tl.region x = tl.float32
   offsets = tl.arange(0, $(B))
-  value = tl.load(x + offsets, dtype=tl.float32).to(tl.float64)
+  value = tl.load(x + offsets).to(tl.float64)
 }
 
 def widenKwargParenthesized (x : RegionName) (B : Nat) : ComputeKernel := triton {
+  tl.region x = tl.float32
   offsets = tl.arange(0, $(B))
-  value = (tl.load(x + offsets, dtype=tl.float32)).to(tl.float64)
+  value = (tl.load(x + offsets)).to(tl.float64)
 }
 
 def widenRegion (x : RegionName) (B : Nat) : ComputeKernel := triton {
@@ -166,13 +168,15 @@ example (x : RegionName) (B : Nat) :
   ⟨rfl, rfl, rfl⟩
 
 def widenKwargNested (x : RegionName) (B : Nat) : ComputeKernel := triton {
+  tl.region x = tl.float32
   offsets = tl.arange(0, $(B))
-  value = tl.load(x + offsets, dtype=tl.float32).to(tl.float64) * 2.0
+  value = tl.load(x + offsets).to(tl.float64) * 2.0
 }
 
 def widenKwargNestedParenthesized (x : RegionName) (B : Nat) : ComputeKernel := triton {
+  tl.region x = tl.float32
   offsets = tl.arange(0, $(B))
-  value = (tl.load(x + offsets, dtype=tl.float32)).to(tl.float64) * 2.0
+  value = (tl.load(x + offsets)).to(tl.float64) * 2.0
 }
 
 /-- Inside arithmetic the product is computed in fp64. -/
@@ -182,10 +186,11 @@ example (x : RegionName) (B : Nat) :
   ⟨rfl, rfl⟩
 
 def widenKwargDot (x y : RegionName) : ComputeKernel := triton {
+  tl.region x = tl.float32, y = tl.float32
   i = tl.arange(0, 16)
   offsets = i[:, None] * 16 + i[None, :]
-  c = tl.dot(tl.load(x + offsets, dtype=tl.float32).to(tl.float64),
-    tl.load(y + offsets, dtype=tl.float32).to(tl.float64))
+  c = tl.dot(tl.load(x + offsets).to(tl.float64),
+    tl.load(y + offsets).to(tl.float64))
 }
 
 /-- A following `tl.dot` sees fp64 operands and is an fp64 dot, as in Triton. -/
@@ -193,23 +198,27 @@ example (x y : RegionName) :
     (widenKwargDot x y).surfaceBody.getLast?.map hasFP64Profile = some Bool.true := rfl
 
 def narrowKwargFP16 (x : RegionName) (B : Nat) : ComputeKernel := triton {
+  tl.region x = tl.float32
   offsets = tl.arange(0, $(B))
-  value = tl.load(x + offsets, dtype=tl.float32).to(tl.float16)
+  value = tl.load(x + offsets).to(tl.float16)
 }
 
 def narrowKwargFP16Parenthesized (x : RegionName) (B : Nat) : ComputeKernel := triton {
+  tl.region x = tl.float32
   offsets = tl.arange(0, $(B))
-  value = (tl.load(x + offsets, dtype=tl.float32)).to(tl.float16)
+  value = (tl.load(x + offsets)).to(tl.float16)
 }
 
 def widenKwargFP16 (x : RegionName) (B : Nat) : ComputeKernel := triton {
+  tl.region x = tl.float16
   offsets = tl.arange(0, $(B))
-  value = tl.load(x + offsets, dtype=tl.float16).to(tl.float32)
+  value = tl.load(x + offsets).to(tl.float32)
 }
 
 def widenKwargFP16Parenthesized (x : RegionName) (B : Nat) : ComputeKernel := triton {
+  tl.region x = tl.float16
   offsets = tl.arange(0, $(B))
-  value = (tl.load(x + offsets, dtype=tl.float16)).to(tl.float32)
+  value = (tl.load(x + offsets)).to(tl.float32)
 }
 
 /-- Narrowing to fp16 and widening from fp16 keep their conversions too. -/

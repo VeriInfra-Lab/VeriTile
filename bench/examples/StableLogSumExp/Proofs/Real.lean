@@ -65,18 +65,20 @@ theorem direct_traceSafe (xReg yReg : RegionName) (B : Nat) (hB : 0 < B)
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx, hy⟩
 
-theorem direct_region_run (B : Nat) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
+theorem direct_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * B + i.val) = xs i) :
     ∃ s1, exec (directMathKernel "x" "y" B).toAlgKernel s = some s1 ∧
       (∀ i : Fin 1, s1.readMem "y" (s.pid + i.val) = Real.log (∑ i, Real.exp (xs i))) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin 1, o ≠ s.pid + i.val) →
         s1.mem r o = s.mem r o) := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  replace hBlock : (n + 1).isPowerOfTwo := hBlock
+  replace hBlock' : n < 1048576 := hBlock'
   simp only [BlockState.pid_eq] at hx ⊢
   simp [directMathKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
     Tile.reduceSumDrop,
-    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
+    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨?_, ?_⟩
   · simp [hx]
     try rfl
@@ -128,13 +130,15 @@ theorem candidate_traceSafe (xReg yReg : RegionName) (B : Nat) (hB : 0 < B)
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx, hy⟩
 
 set_option maxRecDepth 8000 in
-theorem candidate_region_run (B : Nat) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
+theorem candidate_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : BlockState) (xs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * B + i.val) = xs i) :
     ∃ t, exec (guarded_log_sum_expKernel "x" "y" B).eraseDType.toAlgKernel s = some t ∧
       (∀ i : Fin 1, t.readMem "y" (s.pid + i.val) = Real.log (∑ j, Real.exp (xs j))) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin 1, o ≠ s.pid + i.val) →
         t.mem r o = s.mem r o) := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  replace hBlock : (n + 1).isPowerOfTwo := hBlock
+  replace hBlock' : n < 1048576 := hBlock'
   simp only [BlockState.pid_eq] at hx ⊢
   simp [guarded_log_sum_expKernel, ComputeKernel.eraseDType, ComputeKernel.toAlgKernel,
     ComputeStmt.toAlgorithm?, ComputeStmt.listToAlgorithm?, ComputeExpr.toAlgorithm?,
@@ -144,7 +148,7 @@ theorem candidate_region_run (B : Nat) (hB : 0 < B) (s : BlockState) (xs : Fin B
     exec, stepStmts, stepStmt, evalOp.eq_def,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, NumericDType.sub,
     Tile.reduceSumDrop, Tile.reduceMaxDrop,
-    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
+    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨?_, ?_⟩
   · have hs (m : ℝ) : Real.log (∑ i, Real.exp (xs i - m)) + m =
         Real.log (∑ i, Real.exp (xs i)) := by
