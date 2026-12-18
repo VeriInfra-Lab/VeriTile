@@ -1,0 +1,77 @@
+triton 3.7.1
+
+== tl.static_range: a variable that changes precision in the body (X is *fp32)
+  to fp64 in the body, N=0: to fp64 in the body 0 a -> fp32 c -> fp32 | ld.global.b32 add.f32 sub.f32 setp.eq.b32
+  to fp64 in the body, N=1: to fp64 in the body 1 a -> fp64 c -> fp64 | ld.global.b32 cvt.f64.f32 add.f64 sub.f64 cvt.rn.f32.f64 setp.eq.b32
+  to fp64 in the body, N=2: to fp64 in the body 2 a -> fp64 c -> fp64 | ld.global.b32 cvt.f64.f32 add.f64 sub.f64 cvt.rn.f32.f64 setp.eq.b32
+  to fp64 then back to fp32, N=0: to fp64 then back to fp32 0 a -> fp32 c -> fp32 | ld.global.b32 add.f32 sub.f32 setp.eq.b32
+  to fp64 then back to fp32, N=1: to fp64 then back to fp32 1 a -> fp32 c -> fp32 | ld.global.b32 add.f32 sub.f32 setp.eq.b32
+  to fp64 then back to fp32, N=2: to fp64 then back to fp32 2 a -> fp32 c -> fp32 | ld.global.b32 add.f32 sub.f32 setp.eq.b32
+  nested, inner to fp64, N=0: nested, inner to fp64 0 a -> fp32 c -> fp32 | ld.global.b32 add.f32 sub.f32 setp.eq.b32
+  nested, inner to fp64, N=1: nested, inner to fp64 1 a -> fp64 c -> fp64 | ld.global.b32 cvt.f64.f32 add.f64 sub.f64 cvt.rn.f32.f64 setp.eq.b32
+  nested, inner to fp64, N=2: nested, inner to fp64 2 a -> fp64 c -> fp64 | ld.global.b32 cvt.f64.f32 add.f64 sub.f64 cvt.rn.f32.f64 setp.eq.b32
+  fp64 to fp32 in the body, N=0: fp64 to fp32 in the body 0 a -> fp64 c -> fp64 | ld.global.b32 cvt.f64.f32 add.f64 sub.f64 cvt.rn.f32.f64 setp.eq.b32
+  fp64 to fp32 in the body, N=1: fp64 to fp32 in the body 1 a -> fp32 c -> fp32 | ld.global.b32 add.f32 sub.f32 setp.eq.b32
+  fp64 to fp32 in the body, N=2: fp64 to fp32 in the body 2 a -> fp32 c -> fp32 | ld.global.b32 add.f32 sub.f32 setp.eq.b32
+  to fp16 in the body, N=0: to fp16 in the body 0 a -> fp32 c -> fp32 | ld.global.b32 add.f32 sub.f32 setp.eq.b32
+  to fp16 in the body, N=1: to fp16 in the body 1 a -> fp16 c -> fp16 | ld.global.b32 cvt.rn.f16.f32 add.f16 sub.f16 cvt.f32.f16 setp.eq.b32
+  to fp16 in the body, N=2: to fp16 in the body 2 a -> fp16 c -> fp16 | ld.global.b32 cvt.rn.f16.f32 add.f16 sub.f16 cvt.f32.f16 setp.eq.b32
+  accumulate in fp64, N=0: accumulate in fp64 0 a -> fp64 c -> fp64 | ld.global.b32 cvt.f64.f32 add.f64 sub.f64 cvt.rn.f32.f64 setp.eq.b32
+  accumulate in fp64, N=1: accumulate in fp64 1 a -> fp64 c -> fp64 | ld.global.b32 cvt.f64.f32 add.f64 sub.f64 cvt.rn.f32.f64 setp.eq.b32
+  accumulate in fp64, N=2: accumulate in fp64 2 a -> fp64 c -> fp64 | ld.global.b32 cvt.f64.f32 add.f64 sub.f64 cvt.rn.f32.f64 setp.eq.b32
+
+== runtime if, constexpr if, range and while (X is *fp32, H is *fp16)
+  runtime if, to fp64: rejected: AssertionError('initial value for `a` is of type fp32[], but the then block redefines it as fp64[]')
+  runtime if, to fp64 then back: accepted: runtime if, to fp64 then back a -> fp32 b -> fp32
+  runtime if/else, both fp16 loads: rejected: AssertionError('initial value for `a` is of type fp32[], but the then block redefines it as fp16[]')
+  runtime if/else, both to fp64: rejected: AssertionError('initial value for `a` is of type fp32[], but the then block redefines it as fp64[]')
+  constexpr if, to fp64: accepted: constexpr if, to fp64 a -> fp64 b -> fp64
+  range, to fp64: rejected: AssertionError('Loop-carried variable a has initial type fp32 but is re-assigned to fp64 in loop! Please make sure that the type stays consistent.')
+  range, to fp64 then back: accepted: range, to fp64 then back a -> fp32 b -> fp32
+  range, fp64 temporary: accepted: range, fp64 temporary a -> fp32 b -> fp32
+  while, to fp64: rejected: AssertionError('Loop-carried variable a has initial type fp32 but is re-assigned to fp64 in loop! Please make sure that the type stays consistent.')
+
+== mixed operands (H is *bf16, F is *fp16, I is *i32, n is an i32 argument, C is constexpr 3)
+  static_range: h * j: bf16 | source IR: mulf bf16; mulf bf16; extf bf16 to f32
+  static_range: h * (j + 1): bf16 | source IR: mulf bf16; mulf bf16; extf bf16 to f32
+  h * n (int32 argument): fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; mulf f32
+  h * tl.cdiv(C, 2): bf16 | source IR: mulf bf16; extf bf16 to f32
+  h * (C + 1): bf16 | source IR: mulf bf16; extf bf16 to f32
+  i = tl.load(I); h * (i + 1): fp32 | source IR: extsi i32 to i64; extsi i32 to i64; addi i64; cmpi i64; cmpi i64; andi i1; addi i32; extf bf16 to f32; sitofp i32 to f32; mulf f32
+  h * tl.load(I).to(tl.int64): fp32 | source IR: extsi i32 to i64; extf bf16 to f32; sitofp i64 to f32; mulf f32
+  a = 3; f % a: fp32 | source IR: extf f16 to f32; sitofp i32 to f32; remf f32
+  f % tl.load(I): fp32 | source IR: extf f16 to f32; sitofp i32 to f32; remf f32
+  a = 3; h * a: fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; mulf f32
+  a = 3; h * (a): fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; mulf f32
+  a = 3; (a) * h: fp32 | source IR: sitofp i32 to f32; extf bf16 to f32; mulf f32
+  h * tl.load(I): fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; mulf f32
+  tl.load(I) * h: fp32 | source IR: sitofp i32 to f32; extf bf16 to f32; mulf f32
+  h * (tl.load(I)): fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; mulf f32
+  h * tl.program_id(0): fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; mulf f32
+  i = tl.load(I); h + i: fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; addf f32
+  i = tl.load(I); h - i: fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; subf f32
+  i = tl.load(I); i - h: fp32 | source IR: sitofp i32 to f32; extf bf16 to f32; subf f32
+  a = 3; f * a: fp16 | source IR: sitofp i32 to f16; mulf f16; extf f16 to f32
+  f * tl.load(I): fp16 | source IR: sitofp i32 to f16; mulf f16; extf f16 to f32
+  h * 3: bf16 | source IR: mulf bf16; extf bf16 to f32
+  h * (3): bf16 | source IR: mulf bf16; extf bf16 to f32
+  h * (1 + 2): bf16 | source IR: mulf bf16; extf bf16 to f32
+  h * 0.1: bf16 | source IR: mulf bf16; extf bf16 to f32
+  r = 0.1; h * r: fp32 | source IR: extf bf16 to f32; mulf f32
+  h * C: bf16 | source IR: mulf bf16; extf bf16 to f32
+  h * (C): bf16 | source IR: mulf bf16; extf bf16 to f32
+  a = 3; h < a: int1 | source IR: extf bf16 to f32; sitofp i32 to f32; cmpf f32; uitofp i1 to f32
+  h < tl.load(I): int1 | source IR: extf bf16 to f32; sitofp i32 to f32; cmpf f32; uitofp i1 to f32
+  h < 3: int1 | source IR: extf bf16 to f32; sitofp i32 to f32; cmpf f32; uitofp i1 to f32
+  a = 3; tl.maximum(h, a): fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; maxnumf f32
+  tl.minimum(tl.load(I), h): fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; minnumf f32
+  a = 3; tl.where(h < h, h, a): fp32 | source IR: cmpf bf16; extf bf16 to f32; sitofp i32 to f32; select f32
+  tl.where(h < h, tl.load(I), h): fp32 | source IR: cmpf bf16; sitofp i32 to f32; extf bf16 to f32; select f32
+  tl.where(h < h, h, 3): bf16 | source IR: cmpf bf16; select bf16; extf bf16 to f32
+  a = 3; f < a: int1 | source IR: sitofp i32 to f16; cmpf f16; uitofp i1 to f32
+  a = 3; tl.maximum(f, a): fp16 | source IR: sitofp i32 to f16; maxnumf f16; extf f16 to f32
+  a = 3; tl.where(f < f, f, a): fp16 | source IR: cmpf f16; sitofp i32 to f16; select f16; extf f16 to f32
+  a = 3; h / a: fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; divf f32
+  a = 3; f / a: fp32 | source IR: extf f16 to f32; sitofp i32 to f32; divf f32
+  i = tl.load(I); h < i: int1 | source IR: extf bf16 to f32; sitofp i32 to f32; cmpf f32; uitofp i1 to f32
+  a = 3; h % a: fp32 | source IR: extf bf16 to f32; sitofp i32 to f32; remf f32

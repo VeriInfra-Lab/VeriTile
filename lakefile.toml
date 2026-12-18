@@ -49,6 +49,12 @@ globs = ["VeriTile.Math.+"]
 [[lean_lib]]
 name = "FPFrontendRegressions"
 globs = [
+  "tests.lean.MinReturnIndices",
+  "tests.lean.ComputedSignedShiftRight",
+  "tests.lean.SortDescending",
+  "tests.lean.DeviceAssert",
+  "tests.lean.SoftmaxComposite",
+  "tests.lean.KwargCoverage",
   "tests.lean.FPDebugBarrier",
   "tests.lean.ConditionalCast",
   "tests.lean.RegisterDTypeLoad",
@@ -209,6 +215,12 @@ globs = [
 name = "FinalRegressions"
 # These modules are owned by VeriTile. VeriTileBench has its own tests.lean modules.
 globs = [
+  "tests.lean.MinReturnIndices",
+  "tests.lean.ComputedSignedShiftRight",
+  "tests.lean.SortDescending",
+  "tests.lean.DeviceAssert",
+  "tests.lean.SoftmaxComposite",
+  "tests.lean.KwargCoverage",
   "tests.lean.AdvancePointerProvenance",
   "tests.lean.AlgorithmProgramIO",
   "tests.lean.AlgorithmScheduledIO",

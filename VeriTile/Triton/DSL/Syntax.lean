@@ -276,6 +276,7 @@ tree annotation records the compiler configuration; it supplies no FP law. -/
 syntax "tl.sum(" tritonExpr ", " "axis" "=" num ", " "tree=" "$(" term ")"
   ", " "keep_dims" "=" "true" ")" : tritonExpr
 syntax "tl.max(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
+syntax "tl.softmax(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.max(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax ident : tritonScanOp
@@ -351,6 +352,10 @@ syntax "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.broadcast_to(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 
 syntax "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ")" : tritonExpr
+-- Triton 3.7.1 `tl.full(shape, value, dtype)` with a positional dtype. The
+-- kind keeps the name the optional constexpr adapters already match on.
+syntax (name := FloatDTypeConstants.fullPositionalType) "tl.full(" "[" tritonExpr,* "]" ", "
+  tritonExpr ", " tritonDType ")" : tritonExpr
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" tritonDType ")" : tritonExpr
 -- `triton.language.full(shape, value, dtype)` also takes the dtype positionally.
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " tritonDType ")" : tritonExpr
@@ -495,11 +500,14 @@ syntax "tl.atomic_xchg(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : 
 syntax "tl.atomic_cas(" tritonExpr ", " tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonStmt
 syntax ident ", " ident " = " "tl.max(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
 syntax ident ", " ident " := " "tl.max(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
+syntax ident ", " ident " = " "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
+syntax ident ", " ident " := " "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
 syntax "tl.async_copy(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonStmt
 syntax "tl.async_wait()" : tritonStmt
 syntax "tl.debug_barrier()" : tritonStmt
 syntax "tl.static_print(" term ")" : tritonStmt
 syntax "tl.static_assert(" tritonExpr ("," str)? ")" : tritonStmt
+syntax "tl.device_assert(" tritonExpr ("," str)? ("," &"mask" "=" tritonExpr)? ")" : tritonStmt
 syntax (name := tritonReturn) "return" : tritonStmt
 syntax "tl.for " ident " in " "$(" term ")" " { " tritonStmt* " }" : tritonStmt
 syntax "tl.for " ident " in " num " { " tritonStmt* " }" : tritonStmt

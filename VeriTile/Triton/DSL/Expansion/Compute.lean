@@ -238,31 +238,76 @@ def pythonIndexArith (env : Env) (op : TSyntax `term) (a : TSyntax `tritonExpr) 
   unless (indexA || indexB) && (floatA || floatB || division) do return none
   return some (← pythonDoubleOut (← `($op NumericDType.real Broadcast.nil $da $db)))
 
+/-- Whether `stx` is a runtime integer value in Triton rather than a Python
+number: a variable the kernel binds (an assigned integer literal is an int32
+tensor), a load, a program id, a conversion, or arithmetic with such a value.
+A literal, a name the kernel does not bind (a constexpr), the index of a
+`tl.static_range` loop, and arithmetic on these are Python numbers.
+Parentheses do not change the classification. Any other form is not taken to
+be a tensor. -/
+partial def integerTensorSyntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($inner:tritonExpr)) => integerTensorSyntax env inner
+  | `(tritonExpr| $i:ident) =>
+      let name := i.getId.toString
+      env.any (fun entry => entry.1 == name) && !envIsPythonIndex env name &&
+        (envPythonInteger? env name).isNone
+  | `(tritonExpr| -$e:tritonExpr) => integerTensorSyntax env e
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => integerTensorSyntax env a || integerTensorSyntax env b
+  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => integerTensorSyntax env a || integerTensorSyntax env b
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => integerTensorSyntax env a || integerTensorSyntax env b
+  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => integerTensorSyntax env a || integerTensorSyntax env b
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => integerTensorSyntax env a || integerTensorSyntax env b
+  | stx =>
+      -- Every spelling of a load, a program id and a conversion.
+      let raw := stx.raw
+      (raw.getNumArgs ≥ 1 && raw[0].isAtom &&
+        ["tl.load(", "tl.program_id(", "tl.program_id(axis=", "tl.num_programs(",
+          "tl.num_programs(axis=", "tl.cast("].contains raw[0].getAtomVal.trimAscii.toString) ||
+      raw.getArgs.any (fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "to")
+
+/-- Whether `stx` names a variable assigned an integer literal in the int32
+range, possibly in parentheses. -/
+partial def int32LiteralVariable (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($inner:tritonExpr)) => int32LiteralVariable env inner
+  | `(tritonExpr| $i:ident) =>
+      match envIntegerLiteralValue? env i.getId.toString with
+      | some v => -2^31 ≤ v && v < 2^31
+      | none => Bool.false
+  | _ => Bool.false
+
 /-- A bf16 or fp16 tensor beside an integer tensor, as Triton 3.7.1 types
 it. With bf16 both operands are converted to fp32. With fp16 the integer is
 converted to fp16, except in a true division or remainder, where both are
-converted to fp32. An integer tensor is a variable or a value with a shape;
-a literal or a named constant is a Python number and follows the literal
-rules. Returns the rewritten operands, or `none` when the rule does not
-apply. -/
+converted to fp32. An integer tensor is a value with a shape or a
+zero-dimensional runtime integer (`integerTensorSyntax`): `h * a` after
+`a = 3`, `h * (a)`, `h * tl.load(I)` and `h * tl.program_id(0)` are fp32
+products of a bf16 `h`. A literal, a named constant or a `tl.static_range`
+index is a Python number and follows the literal rules: `h * 3`,
+`h * (1 + 2)` and `h * C` stay bf16. The rule is symmetric in the operands.
+Returns the rewritten operands, or `none` when the rule does not apply. -/
 def narrowBesideIntegerTensor (env : Env) (a b : TSyntax `tritonExpr) (a' b' : EOut)
     (division : Bool) : MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
   let integerTensor (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
     [DInfo.int, .int8, .int32, .nat].contains e.dtype &&
       ((match e.shape with | .dims [] => Bool.false | _ => Bool.true) ||
-        (match stx with
-          | `(tritonExpr| $i:ident) => env.any (fun entry => entry.1 == i.getId.toString)
-          | _ => Bool.false))
+        integerTensorSyntax env stx)
   let narrow (e : EOut) : Bool := e.dtype == .bf16 || e.dtype == .fp16
   let toFP32 (f : EOut) : Bool := f.dtype == .bf16 || division
+  -- A variable assigned an integer literal in the int32 range is an int32
+  -- tensor in Triton (`sitofp i32 to f16` beside fp16), although the DSL
+  -- keeps it in the integer channel without a width; the conversion names
+  -- the width. Integer arithmetic has no known width and is not converted.
+  let toFP16 (stx : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+    if int32LiteralVariable env stx then `(tritonExpr| (tl.cast($stx:tritonExpr, tl.int32)).to(tl.float16))
+    else `(tritonExpr| ($stx:tritonExpr).to(tl.float16))
   if narrow a' && integerTensor b b' then
     if toFP32 a' then
       return some (← `(tritonExpr| ($a:tritonExpr).to(tl.float32)), ← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
-    return some (a, ← `(tritonExpr| ($b:tritonExpr).to(tl.float16)))
+    return some (a, ← toFP16 b)
   if narrow b' && integerTensor a a' then
     if toFP32 b' then
       return some (← `(tritonExpr| ($a:tritonExpr).to(tl.float32)), ← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
-    return some (← `(tritonExpr| ($a:tritonExpr).to(tl.float16)), b)
+    return some (← toFP16 a, b)
   return none
 
 partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
@@ -1276,6 +1321,30 @@ where
 partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
+  -- `tl.cumsum(input, axis=0, reverse=False, dtype=None)` in Triton 3.7.1
+  -- widens bf16 to fp32 and then converts the input to `dtype`. For an fp32,
+  -- fp64 or integer `dtype` that is the conversion of the input to `dtype`;
+  -- a narrow floating `dtype` accumulates in that type, which is not modeled.
+  -- `tl.cumprod` has no `dtype` parameter.
+  if ctx == "tl.cumsum" then
+    let isDType (kw : TSyntax `tritonReduceKwarg) : Bool := match kw with
+      | `(tritonReduceKwarg| $name:ident=$_:tritonDType) => name.getId == `dtype
+      | `(tritonReduceKwarg| $name:ident = $_:tritonExpr) => name.getId == `dtype
+      | _ => Bool.false
+    let dtypeKws := kwargs.filter isDType
+    if dtypeKws.size > 1 then Macro.throwError (ctx ++ ": duplicate `dtype=` kwarg")
+    if let some kw := dtypeKws.toList.head? then
+      let rest := kwargs.filter (!isDType ·)
+      match kw with
+      | `(tritonReduceKwarg| $_:ident=$dt:tritonDType) =>
+          let d ← expandDType dt
+          if d == .bf16 || d == .fp16 || d == .f8e4 || d == .f8e5 then
+            Macro.throwError (ctx ++ ": Triton 3.7.1 accumulates in the narrow `dtype`, " ++
+              "which is not modeled; use dtype=tl.float32")
+          return ← expandScan expandExpr env ctx op (← `(tritonExpr| ($e:tritonExpr).to($dt:tritonDType))) rest
+      | `(tritonReduceKwarg| $_:ident = None) =>
+          return ← expandScan expandExpr env ctx op e rest
+      | _ => Macro.throwError (ctx ++ ": `dtype=` must name a Triton dtype")
   let e' ← expandExpr env e
   -- Triton 3.7.1 `tl.cumsum` and `tl.cumprod` widen a bf16 operand to fp32
   -- and accumulate in fp32. They keep an fp16 operand and accumulate in
@@ -1377,7 +1446,7 @@ partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
 /-- `tl.sort(x, dim=None, descending=False)` in Triton 3.7.1
 (`standard.sort_impl`): the keyword is `dim`, it defaults to the last
 dimension, and `static_assert(dim == rank - 1)` rejects every other value,
-including an unwrapped `-1`. Only ascending order is modeled. -/
+including an unwrapped `-1`. `descending=True` is handled by `expandSort`. -/
 partial def parseSortKwargs (dims : List (TSyntax `term))
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM Nat := do
   if dims.isEmpty then
@@ -1399,8 +1468,8 @@ partial def parseSortKwargs (dims : List (TSyntax `term))
           | none => Macro.throwError "tl.sort: `dim=` must be a numeric literal"
         else if nm == "descending" then
           match val with
-          | `(tritonExpr| False) => pure ()
-          | _ => Macro.throwError "tl.sort: only ascending order (`descending=False`) is modeled"
+          | `(tritonExpr| False) | `(tritonExpr| True) => pure ()
+          | _ => Macro.throwError "tl.sort: `descending=` must be True or False"
         else
           Macro.throwError ("tl.sort: unsupported kwarg `" ++ nm ++ "`. Only `dim = N` is supported.")
     | _ => Macro.throwUnsupported
@@ -1479,6 +1548,21 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
+  -- `descending=True` orders the last dimension from largest to smallest.
+  -- Equal values are interchangeable, so this is the ascending sort read
+  -- backwards along that dimension.
+  let isDescending (kw : TSyntax `tritonReduceKwarg) : Bool :=
+    match kw with
+    | `(tritonReduceKwarg| $name:ident = True) => name.getId.toString == "descending"
+    | _ => Bool.false
+  if kwargs.any isDescending then
+    let dims := match e'.shape with | .dims ds => ds
+    if dims.isEmpty then
+      Macro.throwError "tl.sort: rank-≥ 1 input required"
+    let lastLit : TSyntax `num := Syntax.mkNumLit (toString (dims.length - 1))
+    let rest : TSyntaxArray `tritonReduceKwarg := kwargs.filter (fun kw => !isDescending kw)
+    return ← expandExpr env
+      (← `(tritonExpr| tl.flip(tl.sort($e:tritonExpr $[, $rest:tritonReduceKwarg]*), $lastLit:num)))
   -- Sorting moves elements, so a bf16 or fp16 result keeps its type. The
   -- values are compared after an exact widening and narrowed back unchanged.
   if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
