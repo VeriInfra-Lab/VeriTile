@@ -116,7 +116,7 @@ private partial def normalizeRanges (raw : Syntax) : MacroM Syntax := do
 nodes before selecting a parser alternative, retaining the declared dtype. -/
 private partial def fullConstructors (raw : Syntax) : MacroM Syntax := do
   let raw:=raw.setArgs (← raw.getArgs.mapM fullConstructors)
-  if [``FloatDTypeConstants.fullPositionalType,``PythonFullConstructors.positionalFull].contains raw.getKind then
+  if [``FloatDTypeConstants.fullPositionalType].contains raw.getKind then
     unless raw.getNumArgs==9 do Macro.throwErrorAt raw "invalid positional full constructor"
     let dims: Array (TSyntax `tritonExpr):=raw[2].getSepArgs.map (⟨·⟩)
     let value : TSyntax `tritonExpr:=⟨raw[5]⟩

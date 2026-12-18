@@ -11,6 +11,24 @@ open Lean
 
 namespace VeriTile.Triton.DSL
 
+/-- `cache_modifier=` and `volatile=` on `tl.load`/`tl.store` are cache and
+ordering hints with no effect on single-program memory semantics. Triton 3.7.1
+accepts only these literal values and raises an error for any other. -/
+def checkMemoryHint (op : String) (name : String) (val : TSyntax `tritonExpr) : MacroM Unit := do
+  match name with
+  | "cache_modifier" =>
+      let allowed := if op == "tl.load" then ["", ".ca", ".cg", ".cv"] else ["", ".wb", ".cg", ".cs", ".wt"]
+      match val with
+      | `(tritonExpr| $s:str) =>
+          unless allowed.contains s.getString do
+            Macro.throwError s!"{op}: Triton 3.7.1 does not support cache_modifier \"{s.getString}\""
+      | _ => Macro.throwError s!"{op}: cache_modifier must be a string literal"
+  | _ =>
+      match val with
+      | `(tritonExpr| True) | `(tritonExpr| False) | `(tritonExpr| true) | `(tritonExpr| false) => pure ()
+      | _ => Macro.throwError s!"{op}: volatile must be True or False"
+
+
 private def numArrayAsNatListTerm (axes : TSyntaxArray `num) :
     MacroM (TSyntax `term) := do
   let axisTerms : Array (TSyntax `term) :=
@@ -205,10 +223,12 @@ partial def expandLoad (expandExpr : ExprExpander)
             if dtype?.isSome then
               Macro.throwError "tl.load: duplicate `dtype=` kwarg"
             dtype? := some (← expandStorageDTypeExpr val)
+        | "cache_modifier" | "volatile" =>
+            checkMemoryHint "tl.load" name.getId.getString! val
         | unknown =>
             let msg : String :=
               "tl.load: unknown kwarg `" ++ unknown ++
-              "`. Only `mask`, `other`, `dtype`, `boundary_check`, `padding_option`, and `eviction_policy` are recognized."
+              "`. Only `mask`, `other`, `dtype`, `boundary_check`, `padding_option`, `cache_modifier`, `eviction_policy` and `volatile` are recognized."
             Macro.throwError msg
     | _ => Macro.throwUnsupported
   let explicitOrDefaultDType := dtype?.orElse (fun _ => defaultDType)
@@ -475,6 +495,8 @@ partial def expandStore (expandExpr : ExprExpander)
             dtype? := some (← expandDTypeExpr kval)
         | "eviction_policy" =>
             Macro.throwError "tl.store: eviction_policy requires literal evict_first or evict_last"
+        | "cache_modifier" =>
+            checkMemoryHint "tl.store" "cache_modifier" kval
         | unknown =>
             let msg : String :=
               "tl.store: unknown kwarg `" ++ unknown ++
