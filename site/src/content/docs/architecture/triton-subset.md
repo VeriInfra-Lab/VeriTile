@@ -1128,7 +1128,8 @@ Supported stores:
   tensor to any shape, and any other tensor only to a shape of its own rank:
   `tl.broadcast_to(x, [4, 4])` with `x` of shape `[4]` is rejected, and
   `tl.broadcast_to(x[None, :], [4, 4])` is the way to write it. A Python
-  number is rejected too. The DSL used to accept both.
+  number or bool is rejected too (write the tile with `tl.full`). The DSL
+  used to accept all three.
 - **The operand of an atomic is converted to the pointer's element type**,
   as Triton 3.7.1 does. `tl.atomic_add(X + o, i)` on an fp32 region converts
   the int32 value to fp32 and adds in fp32; on an int32 region a float
