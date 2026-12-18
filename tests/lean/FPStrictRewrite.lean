@@ -105,14 +105,14 @@ private def profiledProgram (swapped : Bool) : ProfiledRewrite.Program :=
     [.add readPrefix [4] (operand "x") (operand "y")]⟩
 
 -- Public implementation equivalence retains its source syntax and domain;
--- strictly proved commutation needs no empirical entries in the rule table.
-theorem guarded_empty_rules :
-    guardedProgram false ≡[([] : Spec.Assumptions GuardedFragment)] guardedProgram true := by
+-- commutation is the admitted row of the scalar rule table.
+theorem guarded_empty_rules (R : ScalarArithmetic.Rules) :
+    guardedProgram false ≡[R] guardedProgram true := by
   split_equiv
   all_goals solve_fp
 
-theorem profiled_empty_rules :
-    profiledProgram false ≡[([] : Spec.Assumptions GuardedFragment)] profiledProgram true := by
+theorem profiled_empty_rules (R : ScalarArithmetic.Rules) :
+    profiledProgram false ≡[R] profiledProgram true := by
   split_equiv
   all_goals solve_fp
 

@@ -3,7 +3,7 @@ import VeriTile.Triton.Float.ClosedStructuralAudit
 namespace VeriTile.Tests.ClosedStructuralAudit
 open scoped VeriTile.Spec
 
--- A closed syntax proof has neither numerical atoms nor strict certificates.
+-- A closed syntax proof has no numerical atoms.
 theorem identity (code : List Nat) : code ≡[[]] code :=
   VeriTile.Spec.FloatingPoint.refl code
 /-- info: FP assumptions used by identity:
@@ -31,22 +31,6 @@ theorem opaqueUse : ([] : List Nat) ≡[[]] [] := hidden
 #guard_msgs in
 #print_fp_assumptions opaqueUse closed_structural
 
-namespace Strict
-abbrev model : VeriTile.Spec.StatementTheory Nat := ⟨"unit-test", fun _ _ => True⟩
-instance view : VeriTile.Spec.ProgramSyntax Unit where
-  Statement := Nat
-  theory := model
-  Signature := Unit
-  signature := fun _ => ()
-  body := fun _ => []
-theorem numerical : () ≡[[]] () :=
-  VeriTile.Spec.FloatingPoint.ofDerivation rfl trivial
-    (@VeriTile.Spec.Derivation.strict Nat model [] [] [] trivial)
-/-- error: closed structural audit found numerical evidence constructor VeriTile.Spec.Derivation.strict -/
-#guard_msgs in
-#print_fp_assumptions numerical closed_structural
-end Strict
-
 namespace Numerical
 instance view : VeriTile.Spec.ProgramSyntax Bool where
   Statement := Nat
@@ -63,6 +47,5 @@ theorem numerical : false ≡[[]] true :=
 end Numerical
 
 #axiomsClean identity
-#axiomsClean Strict.numerical
 #axiomsClean Numerical.numerical
 end VeriTile.Tests.ClosedStructuralAudit

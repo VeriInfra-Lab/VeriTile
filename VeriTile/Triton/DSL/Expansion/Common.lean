@@ -365,8 +365,19 @@ partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat
       let (floatA, n₁, _) ← pythonConstant? a
       let (floatB, n₂, _) ← pythonConstant? b
       if floatA || floatB || n₂ == 0 then none else some (Bool.false, Int.fmod n₁ n₂, 1)
+  -- Shifts and bitwise operations on two non-negative integers.
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) => bitwise a b fun m n => m <<< n
+  | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => bitwise a b fun m n => m >>> n
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) => bitwise a b fun m n => m &&& n
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) => bitwise a b fun m n => m ||| n
+  | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => bitwise a b fun m n => m ^^^ n
   | _ => none
 where
+  bitwise (a b : TSyntax `tritonExpr) (op : Nat → Nat → Nat) : Option (Bool × Int × Nat) := do
+    let (floatA, n₁, _) ← pythonConstant? a
+    let (floatB, n₂, _) ← pythonConstant? b
+    if floatA || floatB || n₁ < 0 || n₂ < 0 || n₂ > 4096 then none
+    else some (Bool.false, (op n₁.toNat n₂.toNat : Nat), 1)
   /-- Round a positive fraction to a double; `none` outside a range that
   keeps clear of overflow and subnormals. -/
   toDouble (n d : Nat) : Option (Bool × Int × Nat) :=
@@ -431,7 +442,10 @@ partial def foldedPythonNumber? (stx : TSyntax `tritonExpr) : MacroM (Option (TS
     | `(tritonExpr| ($inner:tritonExpr)) => compound inner
     | `(tritonExpr| $_:tritonExpr + $_:tritonExpr) | `(tritonExpr| $_:tritonExpr - $_:tritonExpr)
     | `(tritonExpr| $_:tritonExpr * $_:tritonExpr) | `(tritonExpr| $_:tritonExpr / $_:tritonExpr)
-    | `(tritonExpr| $_:tritonExpr // $_:tritonExpr) | `(tritonExpr| $_:tritonExpr % $_:tritonExpr) => Bool.true
+    | `(tritonExpr| $_:tritonExpr // $_:tritonExpr) | `(tritonExpr| $_:tritonExpr % $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr << $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >> $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr & $_:tritonExpr) | `(tritonExpr| $_:tritonExpr | $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr ^ $_:tritonExpr) => Bool.true
     | _ => Bool.false
   unless compound stx do return none
   if let some (Bool.false, value, _) := pythonConstant? stx then
@@ -496,6 +510,14 @@ def expandLeanAntiquoteAs? (dtype : DInfo) (e : TSyntax `tritonExpr) :
       if dtype != .nat then return none
       return some ⟨← `(Op.constNat $value), .nat, SInfo.scalar, none, none⟩
   | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer $value:term : Int))) =>
+      if dtype != .int then return none
+      return some ⟨← `(Op.constInt $value), .int, SInfo.scalar, none, none⟩
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $value:term : Nat)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $value:term : Nat))) =>
+      if dtype != .nat then return none
+      return some ⟨← `(Op.constNat $value), .nat, SInfo.scalar, none, none⟩
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer32 $value:term : Int)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $value:term : Int))) =>
       if dtype != .int then return none
       return some ⟨← `(Op.constInt $value), .int, SInfo.scalar, none, none⟩
   | _ => pure ()
@@ -687,11 +709,25 @@ partial def unsignedPointerWidth? (env : Env) (regionWidth : String → Option N
   | `(tritonExpr| $a:tritonExpr - $_:tritonExpr) => unsignedPointerWidth? env regionWidth a
   | _ => none
 
+/-- The width of a call argument declared `tl.int32` or `tl.int64`. -/
+def declaredCallWidth? : TSyntax `tritonExpr → Option Nat
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $_:term : Nat)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer32 $_:term : Int))) => some 32
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $_:term : Nat)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $_:term : Int))) => some 64
+  | _ => none
+
 /-- A Python integer, which Triton gives the type of the tensor beside it in
 arithmetic: a literal, a name that is not a kernel variable, and arithmetic
 on these. -/
 partial def pythonIntegerSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $_:num) => Bool.true
+  -- A call argument declared `tl.int32` or `tl.int64` is a tensor.
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $_:term : Nat)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer32 $_:term : Int)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $_:term : Nat)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $_:term : Int))) => Bool.false
+  | `(tritonExpr| $($_:term)) => Bool.true
   | `(tritonExpr| $i:ident) => !env.any fun entry => entry.1 == i.getId.toString
   | `(tritonExpr| ($e:tritonExpr)) => pythonIntegerSyntax env e
   | `(tritonExpr| -$e:tritonExpr) => pythonIntegerSyntax env e
@@ -700,16 +736,200 @@ partial def pythonIntegerSyntax (env : Env) : TSyntax `tritonExpr → Bool
       pythonIntegerSyntax env a && pythonIntegerSyntax env b
   | _ => Bool.false
 
-/-- Triton 3.7.1 integer promotion, for the unsigned widths of two operands.
-Two unsigned operands give the wider type. A Python integer takes the type of
-the tensor beside it. Any other integer operand here is int32: beside uint32
-or uint64 the result is that unsigned type, beside uint8 or uint16 it is
-int32, which is not unsigned. -/
-def joinUnsignedWidth (a b : Option Nat) (aPython bPython : Bool) : Option Nat :=
+/-- An expression whose Triton type is int8: a variable recorded as int8 or a
+conversion to int8. Beside a uint8 or uint16 value Triton converts it to that
+unsigned type. An int8 load written inline is not recognised here. -/
+partial def int8Syntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) =>
+      match env.find? (·.1 == i.getId.toString) with
+      | some entry => entry.2.1 == .int8
+      | none => Bool.false
+  | `(tritonExpr| ($e:tritonExpr)) => int8Syntax env e
+  | `(tritonExpr| tl.cast($_:tritonExpr, tl.int8)) => Bool.true
+  | `(tritonExpr| ($_:tritonExpr).to(tl.int8)) => Bool.true
+  -- An inline load of int8 storage carries `dtype=tl.int8` by this point.
+  | `(tritonExpr| tl.load($_:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+  | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      kwargs.any fun kw => match kw with
+        | `(tritonMemKwarg| $name:ident = tl.int8) => name.getId.eraseMacroScopes.toString == "dtype"
+        | _ => Bool.false
+  | _ => Bool.false
+
+/-- The value of a condition written with integer literals only, when it has
+one: integer arithmetic, comparisons, `and`, `or`, `not`. -/
+partial def literalInteger? : TSyntax `tritonExpr → Option Int
+  | `(tritonExpr| $n:num) => some (Int.ofNat n.getNat)
+  | `(tritonExpr| ($e:tritonExpr)) => literalInteger? e
+  | `(tritonExpr| -$e:tritonExpr) => (literalInteger? e).map (- ·)
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => do pure ((← literalInteger? a) + (← literalInteger? b))
+  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => do pure ((← literalInteger? a) - (← literalInteger? b))
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do pure ((← literalInteger? a) * (← literalInteger? b))
+  | _ => none
+
+partial def literalCondition? : TSyntax `tritonExpr → Option Bool
+  | `(tritonExpr| ($e:tritonExpr)) => literalCondition? e
+  | `(tritonExpr| True) => some Bool.true
+  | `(tritonExpr| False) => some Bool.false
+  | `(tritonExpr| not $e:tritonExpr) => (literalCondition? e).map (! ·)
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => do pure ((← literalCondition? a) && (← literalCondition? b))
+  | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) => do pure (decide ((← literalInteger? a) = (← literalInteger? b)))
+  | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) => do pure (decide ((← literalInteger? a) ≠ (← literalInteger? b)))
+  | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) => do pure (decide ((← literalInteger? a) < (← literalInteger? b)))
+  | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) => do pure (decide ((← literalInteger? a) ≤ (← literalInteger? b)))
+  | `(tritonExpr| $a:tritonExpr > $b:tritonExpr) => do pure (decide ((← literalInteger? a) > (← literalInteger? b)))
+  | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr) => do pure (decide ((← literalInteger? a) ≥ (← literalInteger? b)))
+  | _ => none
+
+/-- A condition that reads the launch: the program index, the grid, or memory.
+Triton cannot decide such a condition at compile time. -/
+partial def readsLaunch (stx : Syntax) : Bool :=
+  (stx.isAtom && ["tl.program_id(", "tl.program_id(axis=", "tl.num_programs(",
+    "tl.num_programs(axis=", "tl.load("].contains stx.getAtomVal.trimAscii.toString) ||
+  stx.getArgs.any readsLaunch
+
+/-- Triton 3.7.1 promotion of two signed integer operands: the wider type; a
+Python integer takes the type of the tensor beside it. An operand without a
+recorded width is int32, Triton's type of program indices, ranges and Python
+integer arguments. `none` when neither width is known. -/
+def joinSignedWidth (a b : Option Nat) (aPython bPython : Bool) : Option Nat :=
   match a, b with
   | some x, some y => some (max x y)
-  | some x, none => if bPython || x ≥ 32 then some x else none
-  | none, some y => if aPython || y ≥ 32 then some y else none
+  | some x, none => if bPython then some x else some (max x 32)
+  | none, some y => if aPython then some y else some (max y 32)
+  | none, none => none
+
+/-- The width of an expression's signed Triton integer type when the syntax
+determines it: a variable with a recorded width, the index of a `range` loop,
+a conversion, a load from a declared region, a constructor with a `dtype`, and
+arithmetic on these. Every other form gives `none`. -/
+partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
+    TSyntax `tritonExpr → Option Nat
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $_:term : Nat)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer32 $_:term : Int))) => some 32
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $_:term : Nat)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $_:term : Int))) => some 64
+  | `(tritonExpr| $i:ident) =>
+      envSignedWidth? env i.getId.toString <|>
+        (if envIsTensorIndex env i.getId.toString then
+          some (if envIsWideIndex env i.getId.toString then 64 else 32) else none)
+  | `(tritonExpr| ($e:tritonExpr)) => signedWidthIn env regionWidth e
+  | `(tritonExpr| tl.cast($_:tritonExpr, $dt:tritonDType)) => signedDTypeWidth? dt
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+  | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      (kwargs.findSome? fun kw => match kw with
+        | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
+            if name.getId.eraseMacroScopes.toString == "dtype" then signedDTypeWidth? dt else none
+        | _ => none) <|> pointer p
+  -- `tl.arange` is an int32 tensor in Triton; the library carries it as a
+  -- natural number.
+  | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr)) => some 32
+  -- The program index and the grid size are int32.
+  | `(tritonExpr| tl.program_id($_:tritonExpr)) | `(tritonExpr| tl.program_id(axis=$_:tritonExpr))
+  | `(tritonExpr| tl.num_programs($_:tritonExpr)) | `(tritonExpr| tl.num_programs(axis=$_:tritonExpr)) =>
+      some 32
+  | `(tritonExpr| tl.load($_:tritonExpr $[, $_:tritonMemKwarg]*).to($dt:tritonDType))
+  | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*).to($dt:tritonDType)) =>
+      signedDTypeWidth? dt
+  | `(tritonExpr| tl.zeros([$_:tritonExpr,*], dtype=$dt:tritonDType))
+  | `(tritonExpr| tl.zeros([$_:tritonExpr,*], $dt:tritonDType))
+  | `(tritonExpr| tl.full([$_:tritonExpr,*], $_:tritonExpr, dtype=$dt:tritonDType)) =>
+      signedDTypeWidth? dt
+  | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) => signedWidthIn env regionWidth a
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
+      joinSignedWidth (signedWidthIn env regionWidth a) (signedWidthIn env regionWidth b)
+        (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
+  -- A branch that is a Python integer of 2^31 or more is uint32 or int64 in
+  -- Triton 3.7.1, so `tl.where(c, 3000000000, 0)` stored into int32 keeps the
+  -- low 32 bits.
+  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+      let wide (e : TSyntax `tritonExpr) : Option Nat :=
+        match e with
+        | `(tritonExpr| $n:num) => if n.getNat ≥ 2 ^ 31 then some 64 else none
+        | _ => none
+      joinSignedWidth (signedWidthIn env regionWidth a <|> wide a)
+        (signedWidthIn env regionWidth b <|> wide b)
+        (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
+  -- A Python integer beside a tensor is an int32 tensor in `tl.maximum` and
+  -- `tl.minimum`: `tl.maximum(x, 1)` of an int8 `x` is int32.
+  | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
+      let width (e : TSyntax `tritonExpr) : Option Nat :=
+        signedWidthIn env regionWidth e <|> (if pythonIntegerSyntax env e then some 32 else none)
+      match width a, width b with
+      | some x, some y => some (max x y)
+      | _, _ => none
+  | `(tritonExpr| tl.abs($a:tritonExpr)) => signedWidthIn env regionWidth a
+  -- Shape operations keep the element type of their operand.
+  | `(tritonExpr| tl.reshape($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.view($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.broadcast_to($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.ravel($a:tritonExpr)) | `(tritonExpr| tl.trans($a:tritonExpr))
+  | `(tritonExpr| tl.permute($a:tritonExpr, [$_:num,*]))
+  | `(tritonExpr| tl.flip($a:tritonExpr, $_:num))
+  | `(tritonExpr| tl.flip($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.expand_dims($a:tritonExpr, $_:num))
+  | `(tritonExpr| tl.expand_dims($a:tritonExpr, $_:tritonReduceKwarg)) =>
+      signedWidthIn env regionWidth a
+  -- A reduction of a signed integer narrower than int32 is int32. A `dtype`
+  -- argument changes the type and is not followed here.
+  | `(tritonExpr| tl.sum($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.max($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.min($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+      let plain := kwargs.all fun kw => match kw with
+        | `(tritonReduceKwarg| axis = $_:num) | `(tritonReduceKwarg| $_:num)
+        | `(tritonReduceKwarg| keep_dims = true) | `(tritonReduceKwarg| keep_dims = false) => Bool.true
+        | _ => Bool.false
+      if plain then (signedWidthIn env regionWidth a).map (max 32) else none
+  -- `tl.max(x, 0)` also reads as the two-expression form.
+  | `(tritonExpr| tl.max($a:tritonExpr, $b:tritonExpr)) =>
+      match b with
+      | `(tritonExpr| $_:num) => (signedWidthIn env regionWidth a).map (max 32)
+      | _ => none
+  -- An index is int32 whatever was searched.
+  | `(tritonExpr| tl.argmax($_:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.argmin($_:tritonExpr $[, $_:tritonReduceKwarg]*)) => some 32
+  | stx =>
+      if stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
+          stx.raw.isOfKind ``tritonIdentMethodCastSpaced then
+        signedDTypeWidth? ⟨stx.raw[4]⟩
+      -- `x.to(dtype)` on a name lexes as the dotted identifier `x.to`.
+      else if stx.raw.isOfKind ``tritonDottedIdentMethodCast &&
+          stx.raw[0].getId.eraseMacroScopes.toString.endsWith ".to" then
+        signedDTypeWidth? ⟨stx.raw[2]⟩
+      else
+        -- Every other form (indexing, `tl.multiple_of`, `tl.max_contiguous`,
+        -- a constructor without `dtype`) keeps the element type of its
+        -- operands, so the widest signed part inside is the result's width.
+        stx.raw.getArgs.foldl (init := none) fun acc child =>
+          if child.isAtom || child.isMissing then acc
+          else
+            match acc, signedWidthIn env regionWidth ⟨child⟩ with
+            | some x, some y => some (max x y)
+            | some x, none => some x
+            | none, other => other
+where
+  pointer : TSyntax `tritonExpr → Option Nat
+    | `(tritonExpr| $i:ident) => regionWidth i.getId.toString
+    | `(tritonExpr| ($e:tritonExpr)) => pointer e
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => pointer a <|> pointer b
+    | `(tritonExpr| $a:tritonExpr - $_:tritonExpr) => pointer a
+    | _ => none
+
+/-- Triton 3.7.1 integer promotion (`integer_promote_impl`), for the unsigned
+widths of two operands. Two unsigned operands give the wider type. A Python
+integer takes the type of the tensor beside it. A signed operand converts to
+the unsigned type unless it is wider; its width is `aSigned`/`bSigned` when
+recorded and int32 otherwise. -/
+def joinUnsignedWidth (a b : Option Nat) (aPython bPython : Bool)
+    (aSigned bSigned : Option Nat := none) : Option Nat :=
+  match a, b with
+  | some x, some y => some (max x y)
+  | some x, none => if bPython || bSigned.getD 32 ≤ x then some x else none
+  | none, some y => if aPython || aSigned.getD 32 ≤ y then some y else none
   | none, none => none
 
 /-- The unsigned width of an expression's Triton type: 8, 16, 32 or 64, or
@@ -721,6 +941,9 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| $i:ident) => envUnsignedWidth? env i.getId.toString
   | `(tritonExpr| ($e:tritonExpr)) => unsignedWidthIn env regionWidth e
   | `(tritonExpr| tl.cast($_:tritonExpr, $dt:tritonDType)) => unsignedDTypeWidth? dt
+  | `(tritonExpr| tl.load($_:tritonExpr $[, $_:tritonMemKwarg]*).to($dt:tritonDType))
+  | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*).to($dt:tritonDType)) =>
+      unsignedDTypeWidth? dt
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))
   | `(tritonExpr| tl.load($p:tritonExpr, $_:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
       unsignedPointerWidth? env regionWidth p <|> kwargs.findSome? fun kw => match kw with
@@ -729,6 +952,17 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
             else none
         | _ => none
   | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) => unsignedWidthIn env regionWidth a
+  -- Shape operations keep the element type of their operand.
+  | `(tritonExpr| tl.reshape($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.view($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.broadcast_to($a:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.ravel($a:tritonExpr)) | `(tritonExpr| tl.trans($a:tritonExpr))
+  | `(tritonExpr| tl.permute($a:tritonExpr, [$_:num,*]))
+  | `(tritonExpr| tl.flip($a:tritonExpr, $_:num))
+  | `(tritonExpr| tl.flip($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.expand_dims($a:tritonExpr, $_:num))
+  | `(tritonExpr| tl.expand_dims($a:tritonExpr, $_:tritonReduceKwarg)) =>
+      unsignedWidthIn env regionWidth a
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
@@ -737,12 +971,13 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
       joinUnsignedWidth (unsignedWidthIn env regionWidth a) (unsignedWidthIn env regionWidth b)
         (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
+        (signedWidthIn env regionWidth a) (signedWidthIn env regionWidth b)
   -- Triton 3.7.1 makes a Python integer int32 here: `tl.maximum(b, 1)` of a
   -- uint8 value is int32.
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
       joinUnsignedWidth (unsignedWidthIn env regionWidth a) (unsignedWidthIn env regionWidth b)
-        Bool.false Bool.false
+        (int8Syntax env a) (int8Syntax env b)
   -- Triton 3.7.1: reductions widen uint8 and uint16 to 32 bits first. The
   -- sum is then uint32; the maximum and minimum are int32. uint32 and uint64
   -- keep their type.
@@ -751,6 +986,11 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.max($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       (unsignedWidthIn env regionWidth a).filter (· ≥ 32)
+  -- `tl.max(x, 0)` also reads as the two-expression form.
+  | `(tritonExpr| tl.max($a:tritonExpr, $b:tritonExpr)) =>
+      match b with
+      | `(tritonExpr| $_:num) => (unsignedWidthIn env regionWidth a).filter (· ≥ 32)
+      | _ => none
   -- These give another type whatever their operand is.
   | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
   | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
@@ -793,6 +1033,10 @@ def followUnsigned (env newEnv : Env) (regionWidth : String → Option Nat)
     | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
         some (i.getId.toString, unsignedWidthIn env regionWidth e,
           unsignedPointerWidth? env regionWidth e)
+    -- `m = tl.max(x, 0)` is a statement form of its own.
+    | `(tritonStmt| $i:ident = tl.max($e:tritonExpr, $_:num))
+    | `(tritonStmt| $i:ident := tl.max($e:tritonExpr, $_:num)) =>
+        some (i.getId.toString, (unsignedWidthIn env regionWidth e).filter (· ≥ 32), none)
     | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
     | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
         some (i.getId.toString,
@@ -813,6 +1057,99 @@ def followUnsigned (env newEnv : Env) (regionWidth : String → Option Nat)
         | _, _ => newEnv
       else newEnv
   | _, _ => newEnv
+
+/-- The unsigned width of a binary integer operation, by Triton 3.7.1's
+promotion (`integer_promote_impl`): with one operand signed and one unsigned,
+the unsigned type wins unless the signed operand is wider. So `uint64 * int64`
+is uint64 and `uint32 + int64` is int64. -/
+def arithUnsignedWidth? (env : Env) (stx : TSyntax `tritonExpr) : Option Nat :=
+  let unsigned := unsignedWidth? env stx
+  let operands : Option (TSyntax `tritonExpr × TSyntax `tritonExpr) := match stx with
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => some (a, b)
+    | _ => none
+  match unsigned, operands with
+  | some w, some (a, b) =>
+      let wider (e : TSyntax `tritonExpr) : Bool :=
+        (unsignedWidth? env e).isNone &&
+          ((signedWidthIn env (fun _ => none) e).any (· > w))
+      if wider a || wider b then none else some w
+  | _, _ => unsigned
+
+/-- The signed-width record after an assignment. The storage tag of the new
+binding gives the width when it has one; otherwise the syntax does. -/
+def followSigned (env newEnv : Env) (regionWidth : String → Option Nat)
+    (stmt : TSyntax `tritonStmt) : Env :=
+  let target : Option (String × Option Nat) :=
+    match stmt with
+    | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
+        some (i.getId.toString, signedWidthIn env regionWidth e)
+    -- `m = tl.max(x, 0)` is a statement form of its own.
+    | `(tritonStmt| $i:ident = tl.max($e:tritonExpr, $_:num))
+    | `(tritonStmt| $i:ident := tl.max($e:tritonExpr, $_:num)) =>
+        some (i.getId.toString, (signedWidthIn env regionWidth e).map (max 32))
+    | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
+    | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
+        some (i.getId.toString,
+          joinSignedWidth (envSignedWidth? env i.getId.toString)
+            (signedWidthIn env regionWidth e) Bool.false (pythonIntegerSyntax env e))
+    | _ => none
+  match target, newEnv with
+  | some (name, value), entry :: _ =>
+      if entry.1 != name then newEnv
+      else
+        let width := match entry.2.1 with
+          | .int32 => some 32
+          | .int8 => some 8
+          | .int => value
+          -- A natural-number carrier holds an int32 value when the syntax
+          -- says so and no unsigned type is recorded for it.
+          | .nat => if (envUnsignedWidth? newEnv name).isSome then none else value
+          | _ => none
+        match width with
+        | some width => markSigned width newEnv
+        | none => newEnv
+  | _, _ => newEnv
+
+/-- The `IntType` term of a Triton integer type. -/
+def intTypeTerm (signed : Bool) (width : Nat) : MacroM (TSyntax `term) :=
+  match signed, width with
+  | Bool.true, 8 => `(IntType.i8) | Bool.true, 16 => `(IntType.i16)
+  | Bool.true, 32 => `(IntType.i32) | Bool.true, 64 => `(IntType.i64)
+  | Bool.false, 8 => `(IntType.u8) | Bool.false, 16 => `(IntType.u16)
+  | Bool.false, 32 => `(IntType.u32) | Bool.false, 64 => `(IntType.u64)
+  | _, _ => Macro.throwError ("internal error: no Triton integer type of width " ++ toString width)
+
+/-- The exact result of a Triton integer `+`, `-` or `*` taken as a value of
+its type (`IntType.fit`): Triton 3.7.1's debug configuration stops the program
+when a result below 64 bits leaves its type, and a 64-bit result wraps. -/
+def fitInteger (signed : Bool) (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do
+  let carrier := storageCarrier e.dtype
+  unless carrier == .nat || carrier == .int do return e
+  -- An operation that was rewritten to converted operands and expanded again
+  -- already carries the check of its Triton type.
+  match e.term with
+  | `(Op.natFit $_ $_) | `(Op.intFit $_ $_) => return e
+  | _ => pure ()
+  if e.computeTerm.isSome then
+    Macro.throwError (ctx ++ ": materialize a compute-only integer value before arithmetic on it")
+  let ty ← intTypeTerm signed width
+  if carrier == .nat then
+    return { e with dtype := .nat, term := ← `(Op.natFit $ty $e.term) }
+  return { e with dtype := .int, term := ← `(Op.intFit $ty $e.term) }
+
+/-- `fitInteger` for an integer `+`, `-` or `*` whose type is not unsigned. A
+Python integer computation is not a Triton operation and is not checked. -/
+def signedFit (env : Env) (ctx : String) (stx : TSyntax `tritonExpr) (e : EOut) : MacroM EOut := do
+  let carrier := storageCarrier e.dtype
+  unless carrier == .nat || carrier == .int do return e
+  if pythonIntegerSyntax env stx then return e
+  -- Every other width comes from a recorded source: a conversion, int8,
+  -- int16 or int64 storage, an int64 parameter or `range` index. Without one
+  -- the value is int32, Triton's integer type for program indices, ranges
+  -- and Python integer arguments.
+  let width := (signedWidthIn env (fun _ => none) stx).getD 32
+  fitInteger Bool.true width ctx e
 
 /-- An update of an unsigned variable (`u += v`, `u = u + v`) written as the
 plain assignment of the unsigned expression, so the wrap at its width applies. -/
@@ -1107,11 +1444,23 @@ def wrapUnsignedOther (env : Env) (regionWidth : String → Option Nat)
   return ⟨raw⟩
 
 /-- An unsigned result reduced modulo 2^width, as Triton's instruction of
-that width leaves it. -/
+that width leaves it. Shifts are not checked for overflow, so they keep this
+reduction at every width. -/
+def wrapUnsignedModulo (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do
+  unless e.dtype == .nat do return e
+  if e.computeTerm.isSome then
+    Macro.throwError (ctx ++ ": materialize a compute-only uint" ++ toString width ++ " value before arithmetic on it")
+  let (bc, _) ← broadcastTerm e.shape SInfo.scalar ctx
+  let modulus := Syntax.mkNumLit (toString (2 ^ width))
+  return { e with term := ← `(Op.mod IntegralDType.nat $bc $e.term (Op.constNat $modulus)) }
+
+/-- An unsigned `+`, `-` or `*` result. Below 64 bits Triton's debug
+configuration checks it, so the value must fit; uint64 wraps modulo 2^64. -/
 def wrapUnsigned (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do
   unless e.dtype == .nat do return e
   if e.computeTerm.isSome then
     Macro.throwError (ctx ++ ": materialize a compute-only uint" ++ toString width ++ " value before arithmetic on it")
+  if width < 64 then return ← fitInteger Bool.false width ctx e
   let (bc, _) ← broadcastTerm e.shape SInfo.scalar ctx
   let modulus := Syntax.mkNumLit (toString (2 ^ width))
   return { e with term := ← `(Op.mod IntegralDType.nat $bc $e.term (Op.constNat $modulus)) }
@@ -1120,6 +1469,16 @@ def wrapUnsigned (width : Nat) (ctx : String) (e : EOut) : MacroM EOut := do
 natural-number difference floors at zero, so the minuend is lifted first. -/
 def wrapUnsignedSub (width : Nat) (ctx : String) (minuend : SInfo) (e : EOut) : MacroM EOut := do
   unless e.dtype == .nat do return e
+  -- Below 64 bits the difference is a checked uint result: its exact value
+  -- is taken on the integers and reduced modulo 2^width by `exec`, and the
+  -- integer modes check or wrap it.
+  if width < 64 then
+    match e.term with
+    | `(Op.sub $_ $bc $x $y) =>
+        let ty ← intTypeTerm Bool.false width
+        return { e with term := ← `(Op.castIntToNat (Op.intFit $ty
+          (Op.sub NumericDType.int $bc (Op.castNatToInt $x) (Op.castNatToInt $y)))) }
+    | _ => Macro.throwError (ctx ++ ": uint" ++ toString width ++ " subtraction has an unexpected form")
   let modulus := Syntax.mkNumLit (toString (2 ^ width))
   match e.term with
   | `(Op.sub $h $bc $x $y) =>
@@ -1146,28 +1505,53 @@ def signedBesideUnsigned? (env : Env) (a b : TSyntax `tritonExpr) (a' b' : EOut)
   (if signed b b' then (wide a).map fun width => (Bool.false, width, b'.dtype) else none) <|>
     (if signed a a' then (wide b).map fun width => (Bool.true, width, a'.dtype) else none)
 
-/-- The unsigned type Triton 3.7.1 converts a signed operand to. Beside uint64
-every signed type becomes uint64. Beside uint32 an int8, int16 or int32
-becomes uint32, but an int64 keeps its type and the uint32 is widened, so the
-signed operand's width must be recorded; arithmetic on the integer carrier
-does not record one. -/
+/-- The unsigned type Triton 3.7.1 converts a signed operand to, or `none`
+when the signed type is kept. Triton follows C's usual arithmetic
+conversions: the unsigned type wins when it is at least as wide. Beside
+uint64 every signed type becomes uint64. Beside uint32 an int8, int16 or
+int32 becomes uint32, but an int64 keeps its type and the uint32 is widened,
+so the signed operand's width must be recorded; arithmetic on the integer
+carrier does not record one. Beside uint8 or uint16 an int8 becomes that
+unsigned type (int8 + uint8 is uint8, so -1 + 0 is 255), and an int32 keeps
+its type. An integer of unrecorded width beside uint8 or uint16 is kept
+signed: right for int32 and int64, while an int16 beside uint16 would become
+uint16 in Triton, and so would an int8 load written inline. -/
 def unsignedTargetOfSigned (ctx : String) (width : Nat) (signedDType : DInfo) :
     MacroM (TSyntax `tritonDType) := do
   if width == 64 then `(tritonDType| tl.uint64)
   else if signedDType == .int32 || signedDType == .int8 then `(tritonDType| tl.uint32)
   else Macro.throwError (ctx ++ ": a signed integer beside a uint32 value is converted to uint32 in Triton when it is at most 32 bits wide, and the uint32 is widened when it is int64; the signed width is not recorded here. Convert one of them explicitly")
 
-/-- Triton converts a signed integer beside a uint32 or uint64 value to that
-unsigned type, so a negative value wraps. The operands with that conversion
-written out, when it applies. Beside uint8 or uint16 the result is the signed
-type and nothing is converted. -/
+/-- Triton 3.7.1 (`integer_promote_impl`) converts a signed integer beside an
+unsigned one to the unsigned type unless the signed type is wider, so a
+negative value wraps: `int8 < uint8` compares in uint8, and `int32 + uint32`
+is a uint32 sum. A wider signed type keeps the signed operation, with the
+unsigned value widened, which the integer carrier does already. The operands
+with that conversion written out, when it applies. -/
 def convertSignedBesideUnsigned (env : Env) (ctx : String)
-    (a b : TSyntax `tritonExpr) (a' b' : EOut) :
+    (a b : TSyntax `tritonExpr) (a' b' : EOut) (minWidth : Nat := 32) :
     MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
-  let some (signedFirst, width, signedDType) := signedBesideUnsigned? env a b a' b' | return none
-  let target ← unsignedTargetOfSigned ctx width signedDType
-  if signedFirst then return some (← `(tritonExpr| ($a).to($target:tritonDType)), b)
-  else return some (a, ← `(tritonExpr| ($b).to($target:tritonDType)))
+  let some (signedFirst, width, signedDType) := signedBesideUnsigned? env a b a' b' (minWidth := 8)
+    | return none
+  let signedStx := if signedFirst then a else b
+  let recorded := signedWidthIn env (fun _ => none) signedStx <|>
+    (if signedDType == .int8 then some 8 else if signedDType == .int32 then some 32 else none)
+  let target ← match recorded with
+    | some signedWidth =>
+        if signedWidth > width then return none
+        match width with
+        | 8 => `(tritonDType| tl.uint8)
+        | 16 => `(tritonDType| tl.uint16)
+        | 32 => `(tritonDType| tl.uint32)
+        | _ => `(tritonDType| tl.uint64)
+    | none =>
+        -- An unrecorded signed type is int32 or int64, wider than uint8 and
+        -- uint16, so the operation stays signed beside them.
+        if width < 32 then return none
+        if width == 64 then `(tritonDType| tl.uint64)
+        else unsignedTargetOfSigned ctx width signedDType
+  if signedFirst then return some (← `(tritonExpr| tl.cast($a, $target:tritonDType)), b)
+  else return some (a, ← `(tritonExpr| tl.cast($b, $target:tritonDType)))
 
 /-- Triton 3.7.1 rejects `/`, `//` and `%` between a signed and an unsigned
 integer of any width. -/
@@ -1175,6 +1559,13 @@ def rejectSignedUnsignedDivision (env : Env) (ctx : String)
     (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM Unit := do
   if (signedBesideUnsigned? env a b a' b' (minWidth := 8)).isSome then
     Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly")
+  -- A Bool is unsigned there: beside a signed integer, or a Python integer
+  -- (which is int32), the division is rejected.
+  let signed (out : EOut) (stx : TSyntax `tritonExpr) : Bool :=
+    out.dtype == .int || out.dtype == .int8 || out.dtype == .int32 ||
+      (literalInteger? stx).isSome
+  if (a'.dtype == .bool && signed b' b) || (b'.dtype == .bool && signed a' a) then
+    Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly")
 
 def coerceNatIntOperands (_ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
   let a := a.forgetStorageWidth
@@ -1293,6 +1684,37 @@ partial def natDimTerm (ctx : String) (d : TSyntax `tritonExpr) :
       let bTerm ← natDimTerm ctx b
       `(($aTerm / $bTerm : Nat))
   | _ => Macro.throwError (ctx ++ ": each entry must be a numeric literal or `$(t)` antiquote")
+
+/-- A Python integer outside a signed element type of `width` bits keeps its
+low bits when Triton converts it: `3000000000` becomes `-1294967296` for
+int32. Other expressions, and literals inside the range, are returned as
+written. -/
+def wrapIntegerLiteral (width : Nat) (v : TSyntax `tritonExpr) :
+    MacroM (TSyntax `tritonExpr) := do
+  let literal? : Option Int := match v with
+    | `(tritonExpr| $n:num) => some (Int.ofNat n.getNat)
+    | `(tritonExpr| -$e:tritonExpr) =>
+        match e with
+        | `(tritonExpr| $n:num) => some (-(Int.ofNat n.getNat))
+        | _ => none
+    | _ => none
+  let some value := literal? | return v
+  let half : Int := 2 ^ (width - 1)
+  if -half ≤ value && value < half then return v
+  let wrapped := (value + half) % (2 * half) - half
+  let digits : TSyntax `num := ⟨Syntax.mkNumLit (toString wrapped.natAbs)⟩
+  let positive ← `(tritonExpr| $digits:num)
+  if wrapped < 0 then `(tritonExpr| -$positive:tritonExpr) else pure positive
+
+/-- Triton 3.7.1 requires every dimension of a tensor it builds to be a power
+of 2 (0 and 1 included). A literal dimension is checked here; a symbolic one
+is a condition on the launch. -/
+def checkPowerOfTwoDim (ctx : String) (d : TSyntax `tritonExpr) : MacroM Unit := do
+  if let `(tritonExpr| $n:num) := d then
+    let size := n.getNat
+    if size &&& (size - 1) != 0 then
+      Macro.throwErrorAt d
+        (ctx ++ ": the dimension " ++ toString size ++ " is not a power of 2; Triton rejects this")
 
 def natListTerm (ctx : String) (dims : Array (TSyntax `tritonExpr)) :
     MacroM (TSyntax `term × List (TSyntax `term)) := do
@@ -1430,6 +1852,17 @@ def explicitFiniteClassifier (precision : FinitePrecision) (e : EOut) : MacroM E
   let unprojected ← `(Op.ref TileDType.bool $shape "__compute_isfinite_unprojected__")
   pure ⟨unprojected, .bool, e.shape,
     some (← `(ComputeExpr.isFinite $precisionTerm $input)), none⟩
+
+/-- Triton 3.7.1 rejects integer-only operators on a floating operand:
+`//` (`semantic.floordiv` raises "unexpected type"), the bitwise operators and
+shifts (`bitwise_op_type_checking_impl`) and `~` (`semantic.invert`). A real
+value without a floating compute precision is not treated as floating, since
+it may be a lowered constexpr integer. -/
+def rejectFloatingOperand (ctx : String) (e : EOut) : MacroM Unit := do
+  let explicit := [DInfo.fp32, .fp16, .bf16, .f8e4, .f8e5].contains e.dtype
+  let computed := e.dtype == .real && e.computeDType?.isSome
+  if explicit || computed then
+    Macro.throwError (ctx ++ ": Triton rejects this operator on a floating operand")
 
 def ensureAlgorithmOnly (ctx : String) (e : EOut) : MacroM Unit := do
   if e.computeTerm.isSome then

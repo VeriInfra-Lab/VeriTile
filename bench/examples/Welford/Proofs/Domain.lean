@@ -18,7 +18,8 @@ open VeriTile.Examples (InputRowLoadedAt onlineWelfordLoopBody)
 open scoped VeriTile.Triton.KernelIO₁ₓ₂
 
 /-- The two-pass kernel writes the quotients for every row length. -/
-theorem twopass_welford_total (N stride : Nat) (hWord : N < 2^64) :
+theorem twopass_welford_total (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
+    (hWord : N < 2^64) :
     twopassIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) := by
@@ -30,7 +31,7 @@ theorem twopass_welford_total (N stride : Nat) (hWord : N < 2^64) :
     rw [halg]; exact twopass_traceSafe "x" "mean" "var" N stride s bounds hx hm hv
   · intro s xs hx
     rw [halg]
-    obtain ⟨t, he, hm, hv, hf⟩ := twopass_region_run N stride hWord s xs hx
+    obtain ⟨t, he, hm, hv, hf⟩ := twopass_region_run N stride hBlock hBlock' hWord s xs hx
     refine ⟨t, he, ?_, ?_, ?_⟩
     · intro i
       have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt

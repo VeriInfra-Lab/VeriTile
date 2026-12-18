@@ -44,7 +44,7 @@ theorem domain_values {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α
   exact ⟨h.1, h.2.1 PUnit.unit, h.2.2 PUnit.unit⟩
 
 theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
-    (B : Nat) (hB : 0 < B) (s : State α) (xs : Fin B → α)
+    (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (originalKernel "x" "y" B) s = some t ∧
       (∀ i : Fin B, t.mem "y" (s.pids 0 * B + i.val) = Cell.mk .real
@@ -58,7 +58,7 @@ theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
     rfl
   simp [originalKernel, stable_softmax_fp64Kernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp,
     evalOp_unfold, ComputeDType.eraseDType, numeric, bop, store,
-    TileShape.axisDim, TileShape.eraseAxis, hB, toFloat, ofFloat]
+    TileShape.axisDim, TileShape.eraseAxis, hB, toFloat, ofFloat, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     simp [hx, output, loaded, exponentials, denominator, Function.comp_def, bop,
@@ -69,7 +69,7 @@ theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
     · exact Or.inr fun k _ => ho k.1
 
 theorem reciprocal_run {α : Type} [Inhabited α] (M : Algebra α)
-    (B : Nat) (hB : 0 < B) (s : State α) (xs : Fin B → α)
+    (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (reciprocalKernel "x" "y" B) s = some t ∧
       (∀ i : Fin B, t.mem "y" (s.pids 0 * B + i.val) = Cell.mk .real
@@ -83,7 +83,7 @@ theorem reciprocal_run {α : Type} [Inhabited α] (M : Algebra α)
     rfl
   simp [reciprocalKernel, reciprocal_softmax_fp64Kernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp,
     evalOp_unfold, ComputeDType.eraseDType, numeric, bop, store,
-    TileShape.axisDim, TileShape.eraseAxis, hB, toFloat, ofFloat]
+    TileShape.axisDim, TileShape.eraseAxis, hB, toFloat, ofFloat, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     simp [hx, output, loaded, exponentials, denominator, Function.comp_def, bop,
@@ -120,7 +120,7 @@ abbrev Rules := FP.Reciprocal.Rules .fp64_fp32
 open scoped VeriTile.Spec
 
 /-- Compose execution, numerical laws and the memory frames. -/
-theorem equivalent (R : Rules) (B : Nat) (hB : 0 < B) :
+theorem equivalent (R : Rules) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     FP.Guarded.Equivalent R.assumptions (originalIO B) (reciprocalIO B) := by
   refine ⟨?_, ?_, ?_⟩
   · simp [IO₁PrivateScratch, originalIO]
@@ -128,8 +128,8 @@ theorem equivalent (R : Rules) (B : Nat) (hB : 0 < B) :
   · intro α _ M D hM s hs
     let xs : Fin B → α := fun i => (s.mem "x" (s.pids 0 * B + i.val)).read .real
     obtain ⟨hf, hd, hn⟩ := domain_values M D B hB s xs (fun _ => rfl) hs
-    obtain ⟨a, ha, hva, hfa⟩ := original_run M B hB s xs (fun _ => rfl)
-    obtain ⟨b, hb, hvb, hfb⟩ := reciprocal_run M B hB s xs (fun _ => rfl)
+    obtain ⟨a, ha, hva, hfa⟩ := original_run (hBlock := hBlock) (hBlock' := hBlock') M B hB s xs (fun _ => rfl)
+    obtain ⟨b, hb, hvb, hfb⟩ := reciprocal_run (hBlock := hBlock) (hBlock' := hBlock') M B hB s xs (fun _ => rfl)
     refine ⟨a, b, ha, hb, ?_, ?_, ?_⟩
     · intro i
       change a.mem "y" (s.pids 0 * B + i.val) = b.mem "y" (s.pids 0 * B + i.val)

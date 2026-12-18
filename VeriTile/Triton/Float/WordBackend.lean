@@ -5,33 +5,24 @@ import VeriTile.Triton.Float.ScalarOpsLaws
 /-!
 A software backend for mixed BF16/FP32 kernels whose carrier is one FP32 word.
 
-The strict FP32 theory (`Guarded.fp32Theory`) is certified on `strictFP32`,
-where every carrier element is an FP32 word. `Guarded.Models` asks a backend
-to validate those certificates on the states of its own carrier that hold
-encoded FP32 words (`WordState`). A backend whose carrier is larger, such as
-the pair `Value .bf16 × Value .fp32`, is not refuted merely by its
-inconsistent pairs, but it still has to show that it runs every fragment as
-some `strictFP32 rest` does on those states. The library has no such general
-transfer theorem yet.
-
-This backend avoids the question: its carrier is the FP32 word itself, so
-every state is a `WordState` and the strict certificates apply directly.
+`Guarded.Models` asks a backend to validate each admitted rule on the states
+of its own carrier that hold encoded FP32 words (`WordState`). This backend's
+carrier is the FP32 word itself, so every state is a `WordState`.
 
 Every BF16 value is exactly an FP32 value (`CastExact.widenBits` appends
 sixteen zero fraction bits and keeps NaN payloads). A BF16 tile therefore
 needs no second component: this backend stores it as its widened word. The
 tile dtype in the program, not the carrier, records that the value is BF16.
 
-`mixedFP32 rest` is literally `strictFP32 (bf16Words rest)`. It therefore
-models the strict theory by the existing certificate transport, and its FP32
-primitives are the strict ones. The BF16 layer adds only what a mixed kernel
+`mixedFP32 rest` is literally `strictFP32 (bf16Words rest)`: its FP32
+primitives are those of the software IEEE profile. The BF16 layer adds only what a mixed kernel
 needs: the two conversions, the four rounded BF16 arithmetic operations and
 the literals 0 and 1. Other operations stay in `rest`.
 
 A word that is not the widening of a BF16 value may still sit in a BF16
 position, since the carrier does not record dtypes. `narrowWord` rounds such
 a word to BF16. This is a totality choice outside the reachable states of a
-well-typed kernel; no strict FP32 law depends on it.
+well-typed kernel; no FP32 law depends on it.
 -/
 namespace VeriTile.Triton.FP.Software
 open Structural Guarded CastExact
@@ -196,22 +187,19 @@ theorem mixedFP32_sub (rest : Algebra (FP.Value .fp32))
 theorem mixedFP32_faithful (rest : Algebra (FP.Value .fp32)) : FaithfulWords (mixedFP32 rest) :=
   strict_faithful _
 
-/-- The mixed backend interprets the strict theory with no experimental rule. -/
+/-- The mixed backend is a model of the empty rule table. -/
 theorem mixedFP32_models_empty (rest : Algebra (FP.Value .fp32)) :
     Models [] (mixedFP32 rest) strictDomain :=
   strict_models_empty _
 
-/-- On any operand domain inside the strict one, the mixed backend models a
-rule table as soon as each listed atom holds there. The strict certificates
-need no further argument because the carrier holds only FP32 words. -/
+/-- On any operand domain, the mixed backend models a rule table as soon as
+each listed atom holds there. -/
 theorem mixedFP32_models (rest : Algebra (FP.Value .fp32))
     (D : Domain (FP.Value .fp32))
-    (domain : ∀ kind value, D kind value → strictDomain kind value)
     (R : Spec.Assumptions GuardedFragment)
     (atoms : ∀ e ∈ R, List.Forall₂ (FragmentSound (mixedFP32 rest) D) e.rule.lhs e.rule.rhs) :
     Models R (mixedFP32 rest) D :=
   models_of_atoms _ D R (fun _ x _ => strict_word _ x) atoms
-    (fun lhs rhs certificate => strict_software_interpretation _ D domain lhs rhs certificate)
 
 #axiomsClean narrowWord_widenBits
 #axiomsClean widenBits_injective

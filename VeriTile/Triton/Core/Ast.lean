@@ -38,7 +38,7 @@ Notes on individual constructors:
                 offset arithmetic, tile lengths, and program-id-derived
                 indices). See RP2 for the rationale behind separating the
                 `ℝ` and `Nat` channels.
-* `negInf` is a sentinel for `tl.full((), -inf)` used in
+* `negInf` is a sentinel for `tl.full((), -float("inf"), dtype=tl.float32)` used in
   `tl.full(... -float("inf"))`.
 * `programId axis` returns the current `tl.program_id(axis)` as a `Nat`
                     scalar. Out-of-range axes evaluate to `0` per the
@@ -107,6 +107,113 @@ These cannot be wrapped by floating-only `ComputeOp.alg`. -/
 inductive IndexComputePrecision where
   | fp32 | fp64
   deriving DecidableEq, Repr
+
+/-- A Triton integer type: its signedness and bit width (8, 16, 32 or 64). -/
+structure IntType where
+  signed : Bool
+  width : Nat
+  deriving DecidableEq, Repr
+
+namespace IntType
+
+abbrev i8 : IntType := ⟨Bool.true, 8⟩
+abbrev i16 : IntType := ⟨Bool.true, 16⟩
+abbrev i32 : IntType := ⟨Bool.true, 32⟩
+abbrev i64 : IntType := ⟨Bool.true, 64⟩
+abbrev u8 : IntType := ⟨Bool.false, 8⟩
+abbrev u16 : IntType := ⟨Bool.false, 16⟩
+abbrev u32 : IntType := ⟨Bool.false, 32⟩
+abbrev u64 : IntType := ⟨Bool.false, 64⟩
+
+/-- The least value of the type. -/
+def lo (t : IntType) : Int := if t.signed then -(2 ^ (t.width - 1) : Int) else 0
+
+/-- The greatest value of the type. -/
+def hi (t : IntType) : Int := if t.signed then 2 ^ (t.width - 1) - 1 else 2 ^ t.width - 1
+
+/-- The value `v` keeps in this type: its low `width` bits, read as signed or
+unsigned. Opaque, so that the kernel never unfolds the modular formula on a
+symbolic value (that adds a literal such as 2^31 one successor at a time);
+`wrap_def` states it. -/
+opaque wrapImpl : { f : IntType → Int → Int // f = fun t v =>
+    if t.signed then (v + 2 ^ (t.width - 1)) % 2 ^ t.width - 2 ^ (t.width - 1)
+    else v % 2 ^ t.width } := ⟨_, rfl⟩
+
+@[inherit_doc wrapImpl] def wrap (t : IntType) (v : Int) : Int := wrapImpl.1 t v
+
+theorem wrap_def (t : IntType) (v : Int) : t.wrap v =
+    if t.signed then (v + 2 ^ (t.width - 1)) % 2 ^ t.width - 2 ^ (t.width - 1)
+    else v % 2 ^ t.width := by
+  rw [wrap, wrapImpl.2]
+
+end IntType
+
+/-- What Triton 3.7.1 does with an integer result outside its type. -/
+inductive FitKind where
+  /-- `+`, `-` and `*`: with `debug=True` a result below 64 bits outside its
+  type stops the program (`binary_op_sanitize_overflow_impl`); otherwise, and
+  at 64 bits, it keeps its low bits (LLVM `add`, `sub`, `mul`). -/
+  | checked
+  /-- `<<`: never checked; the result keeps its low bits (LLVM `shl`). -/
+  | wraps
+  /-- Undefined in LLVM in every configuration: `sdiv`/`srem` of the least
+  value by -1, and a shift count of the width or more. No value. -/
+  | undefined
+  deriving DecidableEq, Repr
+
+/-- How integer results are read. `exact` is the mathematical semantics of
+`exec`: signed results are exact integers and unsigned results are reduced
+modulo `2^width`. `wrap` is Triton 3.7.1's default (`debug=False`) and `trap`
+its `debug=True`. `strict` gives a value only when every result lies in its
+type; it states the hypothesis of the simulation theorem, under which all
+modes agree. -/
+inductive IntMode where
+  | exact | wrap | trap | strict
+  deriving DecidableEq, Repr
+
+/-- An integer result's Triton type and what an out-of-range result is. -/
+structure IntCheck where
+  ty : IntType
+  kind : FitKind := .checked
+  deriving DecidableEq, Repr
+
+instance : Coe IntType IntCheck := ⟨fun t => ⟨t, .checked⟩⟩
+
+namespace IntCheck
+
+/-- The value of an exact result `v` in mode `m`; `none` when it has none. -/
+def fit (m : IntMode) (c : IntCheck) (v : Int) : Option Int :=
+  let inRange : Option Int :=
+    if 0 < c.ty.width ∧ c.ty.lo ≤ v ∧ v ≤ c.ty.hi then some v else none
+  match m, c.kind with
+  | .exact, .undefined => some v
+  | .exact, _ => some (if c.ty.signed then v else v % 2 ^ c.ty.width)
+  | .strict, _ | .wrap, .undefined | .trap, .undefined => inRange
+  | .trap, .checked => if c.ty.width < 64 then inRange else some (c.ty.wrap v)
+  | .wrap, _ | .trap, .wraps => some (c.ty.wrap v)
+
+/-- `fit` on the natural carrier, which holds nonnegative values only: a
+negative value has no representation there. -/
+def fitNat (m : IntMode) (c : IntCheck) (n : Nat) : Option Nat :=
+  match c.fit m n with
+  | some r => if 0 ≤ r then some r.toNat else none
+  | none => none
+
+/-- `fitNat` on every element: no value unless every element has one. -/
+def fitNatAll {shape : TileShape} (m : IntMode) (c : IntCheck) (v : TileIndex shape → Nat) :
+    Option (TileIndex shape → Nat) :=
+  if (TileShape.allIndices shape).all (fun i => (c.fitNat m (v i)).isSome) then
+    some (fun i => (c.fitNat m (v i)).getD 0)
+  else none
+
+/-- `fit` on every element: no value unless every element has one. -/
+def fitAll {shape : TileShape} (m : IntMode) (c : IntCheck) (v : TileIndex shape → Int) :
+    Option (TileIndex shape → Int) :=
+  if (TileShape.allIndices shape).all (fun i => (c.fit m (v i)).isSome) then
+    some (fun i => (c.fit m (v i)).getD 0)
+  else none
+
+end IntCheck
 
 mutual
 
@@ -271,6 +378,12 @@ inductive Op : TileDType → TileShape → Type where
   | natRequire : {shape : TileShape} → Op .bool shape → Op .nat shape → Op .nat shape
   /-- The signed counterpart of `natRequire`. -/
   | intRequire : {shape : TileShape} → Op .bool shape → Op .int shape → Op .int shape
+  /-- An integer result as a value of its Triton type `c.ty`. The argument is
+  the exact result. `exec` reads it exactly (`IntCheck.exactNat`); the machine
+  modes of `evalOpR` apply `IntCheck.fit`. -/
+  | natFit : {shape : TileShape} → IntCheck → Op .nat shape → Op .nat shape
+  /-- The signed counterpart of `natFit`. -/
+  | intFit : {shape : TileShape} → IntCheck → Op .int shape → Op .int shape
   /-- Block-level floating minimum, independent of maximum and negation. -/
   | reduceMin : (axis : Fin shape.length) → (keepDims : Bool) →
                 Op .real shape →
@@ -315,8 +428,7 @@ inductive Op : TileDType → TileShape → Type where
                 Op dtype.toTileDType (TileShape.reduceShape shape axis keepDims)
   /-- Directed scan along an axis: prefix fold when `dir = .forward`, suffix
   fold when `dir = .reverse` (`reverse=True`). `tl.cumsum` and `tl.cumprod`
-  lower to this node with `.sum` / `.prod`; `tl.associative_scan` accepts the
-  closed `ScanOp` enum rather than arbitrary functions. -/
+  lower to this node with `.sum` / `.prod`. -/
   | scan      : (op : ScanOp) → (axis : Fin shape.length) → (dir : ScanDirection) →
                 Op .real shape → Op .real shape
   /-- Axis index of the maximum value, with ties resolved toward the smallest
@@ -494,9 +606,12 @@ P1 Triton statements (mutating constructs).
   starting at `offset`. With `mask = none`, every lane is written. With
   `mask = some m`, lanes where `m` evaluates `false` are **left untouched**
   (Triton `tl.store` semantics — no `other` parameter on store side).
-* `atomicAdd h mem value mask` is a proof-facing read-modify-write marker for
-  `tl.atomic_add`. It is restricted by `NumericDType` so non-additive channels
-  such as Bool and pointers cannot be represented as atomic additions.
+* `atomicAdd h mem value mask width` is a proof-facing read-modify-write marker
+  for `tl.atomic_add`. It is restricted by `NumericDType` so non-additive
+  channels such as Bool and pointers cannot be represented as atomic additions.
+  `width = some c` records the integer element type of the memory the sum is
+  written to. The exact semantics ignores it; the machine layer's wrap, trap
+  and strict modes use it (see `stepStmtR`).
 * `atomicRMW op dtype mem input extra mask dest` is the return-valued
   order-sensitive RMW marker for operations such as `tl.atomic_xchg` and
   `tl.atomic_cas`. `dest = some name` records the returned old value; `none`
@@ -519,7 +634,8 @@ inductive Stmt : Type where
               (mask : MaskOpt dtype shape) → Stmt
   | atomicAdd : NumericDType dtype → (shape : TileShape) →
               MemAccess dtype shape → (value : Op dtype shape) →
-              (mask : MaskOpt dtype shape) → Stmt
+              (mask : MaskOpt dtype shape) →
+              (width : Option IntCheck := none) → Stmt
   | atomicRMW : RMWOp → (dtype : TileDType) → (shape : TileShape) →
               MemAccess dtype shape → (input : Op dtype shape) →
               (extraInput : Option (Op dtype shape)) →
@@ -528,7 +644,7 @@ inductive Stmt : Type where
   | forRange : (idx : RegName) → (start stop step : Nat) → (body : List Stmt) → Stmt
   | forRangeDyn : (idx : RegName) → (start stop step : Op .nat []) → (body : List Stmt) → Stmt
   /-- Signed bounds and index, with a nonnegative stride evaluated once on entry.
-  A zero stride executes no iterations, as in `forRangeDyn`. -/
+  A zero stride has no execution, as in `forRangeDyn`. -/
   | forRangeInt : (idx : RegName) → (start stop : Op .int []) →
       (step : Op .nat []) → (body : List Stmt) → Stmt
   | ifThen  : (cond : Op .bool []) → (body : List Stmt) → Stmt
@@ -1000,7 +1116,8 @@ inductive ComputeStmt : Type where
   | store : (dtype : AlgDType) → (shape : TileShape) →
       MemAccess dtype shape → ComputeExpr dtype shape → MaskOpt dtype shape → ComputeStmt
   | atomicAdd : NumericDType dtype → (shape : TileShape) →
-      MemAccess dtype shape → ComputeExpr dtype shape → MaskOpt dtype shape → ComputeStmt
+      MemAccess dtype shape → ComputeExpr dtype shape → MaskOpt dtype shape →
+      (width : Option IntCheck := none) → ComputeStmt
   | atomicRMW : RMWOp → (dtype : AlgDType) → (shape : TileShape) →
       MemAccess dtype shape → ComputeExpr dtype shape →
       Option (ComputeExpr dtype shape) → MaskOpt dtype shape →
@@ -1027,8 +1144,8 @@ def toAlgorithm? : ComputeStmt → Except EraseDTypeError Stmt
       Except.ok (.assign dtype shape name (← e.toAlgorithm?))
   | .store dtype shape mem value mask => do
       Except.ok (.store dtype shape mem (← value.toAlgorithm?) mask)
-  | .atomicAdd h shape mem value mask => do
-      Except.ok (.atomicAdd h shape mem (← value.toAlgorithm?) mask)
+  | .atomicAdd h shape mem value mask width => do
+      Except.ok (.atomicAdd h shape mem (← value.toAlgorithm?) mask width)
   | .atomicRMW op dtype shape mem input extraInput mask dest => do
       let input' ← input.toAlgorithm?
       let extraInput' ←
@@ -1088,10 +1205,11 @@ end
 
 @[simp] theorem toAlgorithm?_atomicAdd_alg
     {dtype : AlgDType} (h : NumericDType dtype) (shape : TileShape)
-    (mem : MemAccess dtype shape) (value : Op dtype shape) (mask : MaskOpt dtype shape) :
+    (mem : MemAccess dtype shape) (value : Op dtype shape) (mask : MaskOpt dtype shape)
+    (width : Option IntCheck) :
     ComputeStmt.toAlgorithm?
-        (ComputeStmt.atomicAdd h shape mem (ComputeExpr.alg value) mask) =
-      Except.ok (Stmt.atomicAdd h shape mem value mask) := rfl
+        (ComputeStmt.atomicAdd h shape mem (ComputeExpr.alg value) mask width) =
+      Except.ok (Stmt.atomicAdd h shape mem value mask width) := rfl
 
 @[simp] theorem toAlgorithm?_atomicRMW_alg
     (op : RMWOp) (dtype : AlgDType) (shape : TileShape)
@@ -1204,17 +1322,17 @@ end
 @[simp] theorem listToAlgorithm?_cons_atomicAdd_alg
     {dtype : AlgDType} (h : NumericDType dtype) (shape : TileShape)
     (mem : MemAccess dtype shape) (value : Op dtype shape) (mask : MaskOpt dtype shape)
-    (rest : List ComputeStmt) :
+    (width : Option IntCheck) (rest : List ComputeStmt) :
     ComputeStmt.listToAlgorithm?
-        (ComputeStmt.atomicAdd h shape mem (ComputeExpr.alg value) mask :: rest) =
+        (ComputeStmt.atomicAdd h shape mem (ComputeExpr.alg value) mask width :: rest) =
       match ComputeStmt.listToAlgorithm? rest with
-      | Except.ok rest' => Except.ok (Stmt.atomicAdd h shape mem value mask :: rest')
+      | Except.ok rest' => Except.ok (Stmt.atomicAdd h shape mem value mask width :: rest')
       | Except.error e => Except.error e := by
-  change Except.bind (Except.ok (Stmt.atomicAdd h shape mem value mask))
+  change Except.bind (Except.ok (Stmt.atomicAdd h shape mem value mask width))
       (fun st' => Except.bind (ComputeStmt.listToAlgorithm? rest)
         (fun rest' => Except.ok (st' :: rest'))) =
     match ComputeStmt.listToAlgorithm? rest with
-    | Except.ok rest' => Except.ok (Stmt.atomicAdd h shape mem value mask :: rest')
+    | Except.ok rest' => Except.ok (Stmt.atomicAdd h shape mem value mask width :: rest')
     | Except.error e => Except.error e
   cases ComputeStmt.listToAlgorithm? rest <;> rfl
 
@@ -1391,6 +1509,14 @@ def toAlgorithm? : ComputeKernel → Except EraseDTypeError AlgKernel
       Except.ok (Kernel.mk inputs outputs body) := by
   simp [ComputeKernel.fromKernelBody]
 
+/-- The Algorithm kernel of a source that has no Algorithm projection. Its one
+statement requires `False`, so it has no execution in any state: a source with
+an operation the Algorithm layer cannot express is not the empty program. -/
+def unprojectable : AlgKernel :=
+  { inputs := [], outputs := []
+    body := [.assign .int [] "__no_algorithm_projection__"
+      (.intRequire (.constBool Bool.false) (.constInt 0))] }
+
 /--
 Legacy coercion used by existing examples whose definitions are still annotated
 as `Kernel`. New proof-facing code should use `ComputeKernel.toAlgorithm?` or
@@ -1399,22 +1525,23 @@ as `Kernel`. New proof-facing code should use `ComputeKernel.toAlgorithm?` or
 def toAlgKernel (ck : ComputeKernel) : AlgKernel :=
   match ck.toAlgorithm? with
   | Except.ok k => k
-  | Except.error _ => default
+  | Except.error _ => unprojectable
+
 
 @[simp] theorem toAlgKernel_mk
     (inputs outputs : List RegionName) (body : List ComputeStmt) :
     (ComputeKernel.mk inputs outputs body).toAlgKernel =
       match ComputeStmt.listToAlgorithm? body with
       | Except.ok body' => Kernel.mk inputs outputs body'
-      | Except.error _ => default := by
+      | Except.error _ => unprojectable := by
   change
     (match Except.bind (ComputeStmt.listToAlgorithm? body)
         (fun body' => Except.ok (Kernel.mk inputs outputs body')) with
       | Except.ok k => k
-      | Except.error _ => default) =
+      | Except.error _ => unprojectable) =
     match ComputeStmt.listToAlgorithm? body with
     | Except.ok body' => Kernel.mk inputs outputs body'
-    | Except.error _ => default
+    | Except.error _ => unprojectable
   cases ComputeStmt.listToAlgorithm? body <;> rfl
 
 @[simp] theorem toAlgKernel_mk_map_alg
@@ -1449,7 +1576,7 @@ abbrev body (ck : ComputeKernel) : List Stmt :=
     (ComputeKernel.mk inputs outputs body).body =
       match ComputeStmt.listToAlgorithm? body with
       | Except.ok body' => body'
-      | Except.error _ => (default : AlgKernel).body := by
+      | Except.error _ => unprojectable.body := by
   cases h : ComputeStmt.listToAlgorithm? body <;>
     simp [ComputeKernel.body, h]
 

@@ -11,7 +11,7 @@ class MatrixExampleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         targets = [f"bench.examples.HyperConnections{side}.{part}"
-                   for side in ("Depth", "Width") for part in ("Correct", "FPEquiv")]
+                   for side in ("Depth", "Width") for part in ("RealCorrect", "FPEquiv")]
         result = subprocess.run(["lake", "build", *targets], cwd=ROOT,
                                 text=True, capture_output=True, timeout=600)
         if result.returncode:
@@ -30,7 +30,7 @@ class MatrixExampleTests(unittest.TestCase):
     def test_nonsquare_iterations_backend_and_precision(self):
         self.assertEqual(self.lean((ROOT / "tests/lean/FPMatrixExamples.lean").read_text()), "")
 
-    def test_general_fp_specs_separate_strict_and_empirical_evidence(self):
+    def test_general_fp_specs_report_their_rules(self):
         for side in ("Depth", "Width"):
             with self.subTest(side=side):
                 name = f"VeriTile.Bench.Examples.HyperConnections{side}FPEquiv.mhc_{side.lower()}_matrix_equiv"
@@ -44,9 +44,7 @@ run_cmd do
 """)
                 self.assertNotIn("unresolved FP proof", output)
                 if side == "Depth":
-                    self.assertIn("FP assumptions used by mhc_depth_matrix_equiv:\n  none\n", output)
-                    self.assertIn("Strict model certificates used by mhc_depth_matrix_equiv:\n", output)
-                    self.assertIn("ScalarArithmetic.strict_certificate", output)
+                    self.assertIn("FP assumptions used by mhc_depth_matrix_equiv:\n  add_commute\n", output)
                 else:
                     self.assertEqual(output.splitlines()[1:], ["  div_mul_rcp"])
 
@@ -54,7 +52,7 @@ run_cmd do
         for side in ("Depth", "Width"):
             with self.subTest(side=side):
                 self.lean(f"""
-import bench.examples.HyperConnections{side}.Correct
+import bench.examples.HyperConnections{side}.RealCorrect
 open Lean Elab Command in
 run_cmd do
   let env ← getEnv
