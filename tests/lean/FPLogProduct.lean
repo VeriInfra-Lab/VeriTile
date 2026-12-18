@@ -12,8 +12,8 @@ set_option maxHeartbeats 1600000
 -- Preserve the actual sequence of assignments and masks in the measured
 -- candidate, with scalar loads and a store around the atomic computation.
 def measuredCandidate : ComputeKernel := triton {
-  a := tl.load($(("x" : RegionName)) + 0, dtype=tl.float32)
-  b := tl.load($(("y" : RegionName)) + 0, dtype=tl.float32)
+  a := tl.load($(("x" : Region .fp32)) + 0)
+  b := tl.load($(("y" : Region .fp32)) + 0)
   p := a * b
   keep_product := (p >= 0.5) & (p <= 2.0)
   direct := libdevice.log(tl.where(keep_product, p, 1.0))

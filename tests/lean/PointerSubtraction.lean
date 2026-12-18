@@ -37,8 +37,8 @@ def kernel (index data : Region .int) : ComputeKernel := triton {
   offsets = tl.arange(0, $(3))
   tile = tl.load(data + $(13) + offsets - i)
   p = data + $(13) + offsets
-  -- The DSL explicitly annotates the element type of a pointer register.
-  dynamic = tl.load(p - $(2), dtype=tl.int32)
+  -- A pointer register keeps its region's element type through `-`.
+  dynamic = tl.load(p - $(2))
 }
 
 def initial : BlockState :=

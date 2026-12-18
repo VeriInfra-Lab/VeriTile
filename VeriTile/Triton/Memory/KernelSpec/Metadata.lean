@@ -240,7 +240,7 @@ for the metadata-slot masked one-input / one-output family, written
 runs under the rounding model (`execR R`), and each **write-active** lane of
 the output window is read back as an `outDType`-typed cell holding the ideal
 real value quantized **once**,
-`outDType.ofReal (R.round outDType (f pid₀ pid₁ m₁ m₂ xs j))`. The two
+`outDType.ofReal (R.round.round outDType (f pid₀ pid₁ m₁ m₂ xs j))`. The two
 `.nat` slots stay exact — they are *input* channels, read through
 `readMemValue .nat`, and no rounding grid applies to an integer load — and
 so does the float data tile; the rounding model acts at the kernel's
@@ -257,7 +257,7 @@ wide fp32 attention logits, while the KV-cache copy genre
 half-precision cache buffers. Both a `.fp16` face and a `.real` face are
 therefore live for the same signature, and a three-hole `io ⊨[R] f` would
 print them identically. -/
-def ImplementsR (io : MetaMasked2DKernelIO₁) (R : RoundingModel)
+def ImplementsR (io : MetaMasked2DKernelIO₁) (R : MachineModel)
     (outDType : FloatDType)
     (f : Nat → Nat → Nat → Nat → (Fin io.B → ℝ) → Fin io.B → ℝ) : Prop :=
   ∀ A : FlatAlloc,
@@ -285,7 +285,7 @@ def ImplementsR (io : MetaMasked2DKernelIO₁) (R : RoundingModel)
       ∧ (∀ j : Fin io.B, io.writeMask pid₀ pid₁ m₁ m₂ j →
           s'.readMemAs outDType A.flat
               (A.addr io.out (io.write pid₀ pid₁ m₁ m₂ j))
-            = outDType.ofReal (R.round outDType (f pid₀ pid₁ m₁ m₂ xs j)))
+            = outDType.ofReal (R.round.round outDType (f pid₀ pid₁ m₁ m₂ xs j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             (∀ j : Fin io.B, io.writeMask pid₀ pid₁ m₁ m₂ j →
@@ -303,7 +303,7 @@ the skin's named vocabulary as there, with the safety walk at
 `Kernel.TraceSafeR R` and `hrun` returning a rounded region-model triple:
 termination under `execR R`, the `readMemAs outDType` per-lane readback, and
 the frame. -/
-theorem ImplementsR.intro (io : MetaMasked2DKernelIO₁) {R : RoundingModel}
+theorem ImplementsR.intro (io : MetaMasked2DKernelIO₁) {R : MachineModel}
     {outDType : FloatDType}
     {f : Nat → Nat → Nat → Nat → (Fin io.B → ℝ) → Fin io.B → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -328,7 +328,7 @@ theorem ImplementsR.intro (io : MetaMasked2DKernelIO₁) {R : RoundingModel}
             s1.readMemAs outDType io.out
                 (io.write (s₀.pids 0) (s₀.pids 1) m₁ m₂ j)
               = outDType.ofReal
-                  (R.round outDType (f (s₀.pids 0) (s₀.pids 1) m₁ m₂ xs j)))
+                  (R.round.round outDType (f (s₀.pids 0) (s₀.pids 1) m₁ m₂ xs j)))
         ∧ (∀ r o,
             (r ≠ io.out ∨ ∀ j : Fin io.B,
               io.writeMask (s₀.pids 0) (s₀.pids 1) m₁ m₂ j →
@@ -1164,7 +1164,7 @@ while the loss (and the `SPLIT`-gated z-loss) tensor is commonly allocated
 at the logits' own precision — so their storage grids are genuinely
 independent, and a single scalar grid reused across them would be the wrong
 shape rather than merely a coarse one. -/
-def ImplementsR (io : MetaMasked2DKernelIO₂ₓ₃) (R : RoundingModel)
+def ImplementsR (io : MetaMasked2DKernelIO₂ₓ₃) (R : MachineModel)
     (out1DType out2DType out3DType : FloatDType)
     (f : Nat → Nat → Int → (Fin io.B → ℝ) → ℝ → ℝ × ℝ × ℝ) : Prop :=
   ∀ A : FlatAlloc,
@@ -1198,17 +1198,17 @@ def ImplementsR (io : MetaMasked2DKernelIO₂ₓ₃) (R : RoundingModel)
           s'.readMemAs out1DType A.flat
               (A.addr io.out1 (io.write1 pid₀ pid₁ lab))
             = out1DType.ofReal
-                (R.round out1DType (f pid₀ pid₁ lab xs g).1))
+                (R.round.round out1DType (f pid₀ pid₁ lab xs g).1))
       ∧ (io.writeMask2 pid₀ pid₁ lab →
           s'.readMemAs out2DType A.flat
               (A.addr io.out2 (io.write2 pid₀ pid₁ lab))
             = out2DType.ofReal
-                (R.round out2DType (f pid₀ pid₁ lab xs g).2.1))
+                (R.round.round out2DType (f pid₀ pid₁ lab xs g).2.1))
       ∧ (io.writeMask3 pid₀ pid₁ lab →
           s'.readMemAs out3DType A.flat
               (A.addr io.out3 (io.write3 pid₀ pid₁ lab))
             = out3DType.ofReal
-                (R.round out3DType (f pid₀ pid₁ lab xs g).2.2))
+                (R.round.round out3DType (f pid₀ pid₁ lab xs g).2.2))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ((io.writeMask1 pid₀ pid₁ lab →
@@ -1233,7 +1233,7 @@ vocabulary as there — the label enters `hts`/`hrun` as one pinned named
 safety walk at `Kernel.TraceSafeR R` and `hrun` returning a rounded
 region-model triple: termination under `execR R`, the three `readMemAs`
 cell readbacks, and the frame. -/
-theorem ImplementsR.intro (io : MetaMasked2DKernelIO₂ₓ₃) {R : RoundingModel}
+theorem ImplementsR.intro (io : MetaMasked2DKernelIO₂ₓ₃) {R : MachineModel}
     {out1DType out2DType out3DType : FloatDType}
     {f : Nat → Nat → Int → (Fin io.B → ℝ) → ℝ → ℝ × ℝ × ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -1263,19 +1263,19 @@ theorem ImplementsR.intro (io : MetaMasked2DKernelIO₂ₓ₃) {R : RoundingMode
             s1.readMemAs out1DType io.out1
                 (io.write1 (s₀.pids 0) (s₀.pids 1) lab)
               = out1DType.ofReal
-                  (R.round out1DType
+                  (R.round.round out1DType
                     (f (s₀.pids 0) (s₀.pids 1) lab xs g).1))
         ∧ (io.writeMask2 (s₀.pids 0) (s₀.pids 1) lab →
             s1.readMemAs out2DType io.out2
                 (io.write2 (s₀.pids 0) (s₀.pids 1) lab)
               = out2DType.ofReal
-                  (R.round out2DType
+                  (R.round.round out2DType
                     (f (s₀.pids 0) (s₀.pids 1) lab xs g).2.1))
         ∧ (io.writeMask3 (s₀.pids 0) (s₀.pids 1) lab →
             s1.readMemAs out3DType io.out3
                 (io.write3 (s₀.pids 0) (s₀.pids 1) lab)
               = out3DType.ofReal
-                  (R.round out3DType
+                  (R.round.round out3DType
                     (f (s₀.pids 0) (s₀.pids 1) lab xs g).2.2))
         ∧ (∀ r o,
             (r ≠ io.out1 ∨ (io.writeMask1 (s₀.pids 0) (s₀.pids 1) lab →
@@ -1429,7 +1429,7 @@ column, but not an fp16 scale column. The **rounding** relation `⊨[R]`
 (`ImplementsR`) closes exactly that gap: `out1` keeps its `oty1` `ChanTy`
 readback (e.g. the `.int` quantized tile), while `out2` becomes an
 fp-typed rounding channel at the declared grid `out2DType : FloatDType`,
-read back through `readMemAs out2DType` as `out2DType.ofReal (R.round
+read back through `readMemAs out2DType` as `out2DType.ofReal (R.round.round
 out2DType (f …))`. `quantize_copy_kv`'s fp16 scale store lives there. -/
 structure MetaMasked2DKernelIO₁ₓ₂ where
   /-- The kernel being specified. -/
@@ -1461,7 +1461,7 @@ structure MetaMasked2DKernelIO₁ₓ₂ where
   /-- `out2`'s floating dtype — the quantization grid of the second output's
   boundary store, used only by the **rounding**-correctness relation `⊨[R]`
   (`ImplementsR`). Its postcondition reads `out2` back as `out2DType`-typed
-  cells holding `out2DType.ofReal (R.round out2DType (f …))`, i.e. the
+  cells holding `out2DType.ofReal (R.round.round out2DType (f …))`, i.e. the
   reduced-precision-float scale column that `oty2 : ChanTy` cannot type (a
   `TileCarrier .fp16` is not a `ChanTy` carrier). `.real` (the default) is an
   unrounded store — the exact relation `⊨` ignores this field, so every
@@ -1831,14 +1831,14 @@ slot pinned and the masked input tile loaded exact-ℝ), but the execution is
 * **`out2` — the fp rounding axis.** A genuine reduced-precision-float store
   (`.to(tl.float16)` ↦ `writeMemAsR R .fp16`). Read back through
   `readMemAs io.out2DType` as the typed cell
-  `io.out2DType.ofReal (R.round io.out2DType ((f …).2 j))` — the ideal real
+  `io.out2DType.ofReal (R.round.round io.out2DType ((f …).2 j))` — the ideal real
   value `(f …).2 j : ℝ` quantized once at the declared grid. This is the
   channel `oty2 : ChanTy` cannot type; it is exactly the `KernelIO₂.ImplementsR`
   contract, per output lane.
 
 At `R := .triv` and `out2DType := .real` the store is exact and this
 degenerates to the exact `⊨` surface's second conjunct. -/
-def ImplementsR (io : MetaMasked2DKernelIO₁ₓ₂) (R : RoundingModel)
+def ImplementsR (io : MetaMasked2DKernelIO₁ₓ₂) (R : MachineModel)
     (f : Nat → Nat → Nat → (Fin io.B → ℝ) →
       (Fin io.B → io.oty1.carrier) × (Fin io.C → ℝ)) : Prop :=
   ∀ A : FlatAlloc,
@@ -1870,7 +1870,7 @@ def ImplementsR (io : MetaMasked2DKernelIO₁ₓ₂) (R : RoundingModel)
           s'.readMemAs io.out2DType A.flat
               (A.addr io.out2 (io.write2 pid₀ pid₁ m1 j))
             = io.out2DType.ofReal
-                (R.round io.out2DType ((f pid₀ pid₁ m1 xs).2 j)))
+                (R.round.round io.out2DType ((f pid₀ pid₁ m1 xs).2 j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ((∀ j : Fin io.B, io.writeMask1 pid₀ pid₁ m1 j →
@@ -1892,7 +1892,7 @@ region-model rounded Hoare triple `hrun` (termination under `execR R`, the exact
 `out2`) — no core embedding: the core's typed-output list is `ChanTy`-only and
 `exec`-based, so a reduced-precision-float output on the rounding axis is
 transported here directly. -/
-theorem ImplementsR.intro (io : MetaMasked2DKernelIO₁ₓ₂) {R : RoundingModel}
+theorem ImplementsR.intro (io : MetaMasked2DKernelIO₁ₓ₂) {R : MachineModel}
     {f : Nat → Nat → Nat → (Fin io.B → ℝ) →
       (Fin io.B → io.oty1.carrier) × (Fin io.C → ℝ)}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -1919,7 +1919,7 @@ theorem ImplementsR.intro (io : MetaMasked2DKernelIO₁ₓ₂) {R : RoundingMode
             s1.readMemAs io.out2DType io.out2
                 (io.write2 (s₀.pids 0) (s₀.pids 1) m1 j)
               = io.out2DType.ofReal
-                  (R.round io.out2DType ((f (s₀.pids 0) (s₀.pids 1) m1 xs).2 j)))
+                  (R.round.round io.out2DType ((f (s₀.pids 0) (s₀.pids 1) m1 xs).2 j)))
         ∧ (∀ r o,
             (r ≠ io.out1 ∨
               ∀ j : Fin io.B, io.writeMask1 (s₀.pids 0) (s₀.pids 1) m1 j →
@@ -1935,7 +1935,7 @@ theorem ImplementsR.intro (io : MetaMasked2DKernelIO₁ₓ₂) {R : RoundingMode
   obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ m1 xs hu hm1 hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ m1 hm1 hb1 hbr hbw1 hbw2
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   have hmem1 : io.out1 ∈ A.regions := by rw [hregs]; simp
   have hmem2 : io.out2 ∈ A.regions := by rw [hregs]; simp
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩

@@ -29,14 +29,14 @@ open scoped VeriTile.Triton.KernelIO₁
 open VeriTile.Examples
 
 /-- The original kernel computes the mathematical sum of the input row. -/
-specification rowWiseSum_correctness (nCol B : Nat) :
+specification rowWiseSum_correctness (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
     Spec.Real (rowWiseSumIO nCol B ⊨ fun xs _ => ∑ k, xs k) := by
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
   · exact rowWiseSum_flattenOk ⟨"x"⟩ ⟨"y"⟩ nCol B
   · intro bounds s h1 h2 _
     exact rowWiseSum_traceSafe ⟨"x"⟩ ⟨"y"⟩ nCol B bounds s h1 h2
   · intro s₀ xs hx
-    obtain ⟨s1, hexec, hval, hframe⟩ := rowWiseSum_region_run nCol B s₀ xs hx
+    obtain ⟨s1, hexec, hval, hframe⟩ := rowWiseSum_region_run (hBlock := hBlock) (hBlock' := hBlock') nCol B s₀ xs hx
     -- scratch is empty, so its frame side condition is vacuous
     exact ⟨s1, hexec, hval, fun r o hout _ => hframe r o hout⟩
 
@@ -45,7 +45,7 @@ section Optimized
 set_option maxHeartbeats 1600000
 
 /-- The optimized source computes the same mathematical row reduction. -/
-specification rowWiseSum_reversed_correctness (nCol B : Nat) (hB : 0 < B) :
+specification rowWiseSum_reversed_correctness (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     Spec.Real (reversedIO nCol B ⊨ fun xs _ => ∑ k, xs k) := by
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
   · simp [reversedIO, row_wise_sum_reversedKernel, Kernel.FlattenOk,
@@ -68,7 +68,7 @@ specification rowWiseSum_reversed_correctness (nCol B : Nat) (hB : 0 < B) :
       exact lt_of_lt_of_le (Nat.add_lt_add_left hi _) hx
     · exact Nat.lt_of_add_one_le hy
   · intro s xs hx
-    obtain ⟨t, he, hv, hf⟩ := reversed_region_run nCol B hB s xs hx
+    obtain ⟨t, he, hv, hf⟩ := reversed_region_run (hBlock := hBlock) (hBlock' := hBlock') nCol B hB s xs hx
     exact ⟨t, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
 #axiomsClean rowWiseSum_reversed_correctness

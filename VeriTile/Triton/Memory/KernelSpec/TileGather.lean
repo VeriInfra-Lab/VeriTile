@@ -285,11 +285,11 @@ theorem Implements.intro (io : GatherTileKernelIO)
 /-- `io.ImplementsR R outDType f` — the **rounding-correctness** relation
 `io ⊨[R, outDType] f` for the row-gather family. Verbatim `Implements` with two
 changes: the kernel runs under `execR R`, and each active output cell is read
-back at `outDType` and must hold `R.round outDType (f pid ids xs j)`.
+back at `outDType` and must hold `R.round.round outDType (f pid ids xs j)`.
 
 The index channel is untouched by rounding — it is a `.nat` channel, and
 `ChanTy.nat` reads are exact — so only the float output boundary moves. -/
-def ImplementsR (io : GatherTileKernelIO) (R : RoundingModel)
+def ImplementsR (io : GatherTileKernelIO) (R : MachineModel)
     (outDType : FloatDType)
     (f : Nat → (TileIndex io.shapeIdx → Nat) → (TileIndex io.shape → ℝ) →
       TileIndex io.shape → ℝ) : Prop :=
@@ -317,7 +317,7 @@ def ImplementsR (io : GatherTileKernelIO) (R : RoundingModel)
         = some s'
       ∧ (∀ j : TileIndex io.shape, io.writeMask pid j →
           s'.readMemAs outDType A.flat (A.addr io.out (io.write pid j))
-            = outDType.ofReal (R.round outDType (f pid ids xs j)))
+            = outDType.ofReal (R.round.round outDType (f pid ids xs j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ∀ j : TileIndex io.shape, io.writeMask pid j →
@@ -330,7 +330,7 @@ def ImplementsR (io : GatherTileKernelIO) (R : RoundingModel)
 /-- Assembly lemma for `⊨[R, outDType]` — the rounding sibling of
 `Implements.intro`, riding the same `toU` through the family's rounding core
 `UKernelIO.ImplementsR.intro` at the constant output grid `fun _ => outDType`. -/
-theorem ImplementsR.intro (io : GatherTileKernelIO) {R : RoundingModel}
+theorem ImplementsR.intro (io : GatherTileKernelIO) {R : MachineModel}
     {outDType : FloatDType}
     {f : Nat → (TileIndex io.shapeIdx → Nat) → (TileIndex io.shape → ℝ) →
       TileIndex io.shape → ℝ}
@@ -355,7 +355,7 @@ theorem ImplementsR.intro (io : GatherTileKernelIO) {R : RoundingModel}
       ∃ s1, execR R (io.kernel.toAlgKernel) s₀ = some s1
         ∧ (∀ j : TileIndex io.shape, io.writeMask s₀.pid j →
             s1.readMemAs outDType io.out (io.write s₀.pid j)
-              = outDType.ofReal (R.round outDType (f s₀.pid ids xs j)))
+              = outDType.ofReal (R.round.round outDType (f s₀.pid ids xs j)))
         ∧ (∀ r o',
             (r ≠ io.out ∨
               ∀ j : TileIndex io.shape, io.writeMask s₀.pid j →
@@ -452,12 +452,12 @@ theorem ImplementsR.intro (io : GatherTileKernelIO) {R : RoundingModel}
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
-    show outDType.ofReal (R.round outDType (f pid
+    show outDType.ofReal (R.round.round outDType (f pid
         (fun k => ids ((TileShape.allIndices io.shapeIdx).get
           (tilePos io.shapeIdx k)))
         (fun k => xs ((TileShape.allIndices io.shape).get (tilePos io.shape k)))
         ((TileShape.allIndices io.shape).get j)))
-      = outDType.ofReal (R.round outDType
+      = outDType.ofReal (R.round.round outDType
           (f pid ids xs ((TileShape.allIndices io.shape).get j)))
     rw [hids, hxs]
   · intro r' o' hcond

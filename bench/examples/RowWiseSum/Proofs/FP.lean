@@ -23,19 +23,19 @@ def reducedValue {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α
     (fun i => M.fp32Load (xs i.1)) PUnit.unit
 
 theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
-    (nCol B : Nat) (s : State α) (xs : Fin B → α)
+    (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * nCol + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (row_wise_sumKernel "x" "y" nCol B) s = some t ∧
       t.mem "y" (s.pids 0) = Cell.mk .real (reducedValue M B xs) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ o ≠ s.pids 0) → t.mem r o = s.mem r o) := by
   simp [row_wise_sumKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp,
     evalOp_unfold, numeric, FP.Structural.bop, store, TileShape.allIndices,
-    TileShape.eraseAxis, Region.cast, ComputeDType.eraseDType, hx, reducedValue]
+    TileShape.eraseAxis, Region.cast, ComputeDType.eraseDType, hx, reducedValue, hBlock, hBlock']
   intro r o hmiss
   exact (State.write_other _ "y" r (s.pids 0) o _ hmiss).trans rfl
 
 theorem reversed_run {α : Type} [Inhabited α] (M : Algebra α)
-    (nCol B : Nat) (hB : 0 < B) (s : State α) (xs : Fin B → α)
+    (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * nCol + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (row_wise_sum_reversedKernel "x" "y" nCol B) s = some t ∧
       t.mem "y" (s.pids 0) = Cell.mk .real (reducedValue M B (fun i => xs i.rev)) ∧
@@ -47,7 +47,7 @@ theorem reversed_run {α : Type} [Inhabited α] (M : Algebra α)
   simp [row_wise_sum_reversedKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp,
     evalOp_unfold, numeric, FP.Structural.bop, store, TileShape.allIndices,
     TileShape.eraseAxis, Region.cast, ComputeDType.eraseDType, hrev, reducedValue,
-    natLe, hB1, hlanes]
+    natLe, hB1, hlanes, hBlock, hBlock']
   intro r o hmiss
   exact (State.write_other _ "y" r (s.pids 0) o _ hmiss).trans rfl
 
@@ -137,15 +137,15 @@ abbrev Rules := FP.ScalarArithmetic.Rules
 open scoped VeriTile.Spec
 
 /-- Compose execution, numerical laws and the memory frames. -/
-theorem equivalent (nCol B : Nat) (hB : 0 < B) (R : Rules) :
+theorem equivalent (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : Rules) :
     FP.Scheduled.Equivalent₁ R.assumptions (original nCol B).toIO₁ (reversed nCol B).toIO₁ := by
   refine ⟨by simp [IO₁PrivateScratch, original, originalIO],
     by simp [IO₁PrivateScratch, reversed, reversedIO, originalIO], ?_⟩
   intro α _ M D hM plans s hd
   let xs : Fin B → α := fun i => (s.mem "x" (s.pids 0 * nCol + i.val)).read .real
   let A := FP.fp32.algebra M plans
-  obtain ⟨a, ha, hva, hfa⟩ := original_run A nCol B s xs (fun _ => rfl)
-  obtain ⟨b, hb, hvb, hfb⟩ := reversed_run A nCol B hB s xs (fun _ => rfl)
+  obtain ⟨a, ha, hva, hfa⟩ := original_run (hBlock := hBlock) (hBlock' := hBlock') A nCol B s xs (fun _ => rfl)
+  obtain ⟨b, hb, hvb, hfb⟩ := reversed_run (hBlock := hBlock) (hBlock' := hBlock') A nCol B hB s xs (fun _ => rfl)
   have hvalue := plans_value R M D hM s (fun i => M.fp32Load (xs i))
     (plan B plans) (reindex (plan B plans) Fin.revPerm)
     (domain_values M D s nCol B plans hd)

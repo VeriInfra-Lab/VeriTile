@@ -8,8 +8,8 @@ open VeriTile Triton FP FP.LogExp
 open scoped VeriTile.Spec
 
 def expressions : ComputeKernel := triton {
-  a := tl.load($(("x" : RegionName)) + 0, dtype=tl.float32)
-  b := tl.load($(("y" : RegionName)) + 0, dtype=tl.float32)
+  a := tl.load($(("x" : Region .fp32)) + 0)
+  b := tl.load($(("y" : Region .fp32)) + 0)
   out := tl.log(a * b)
   out := tl.log(a) + tl.log(b)
   out := libdevice.log(a * b)
