@@ -1003,6 +1003,12 @@ Supported stores:
   operation fp32, and an integer literal is int32, which gives fp16 beside
   fp16 and fp32 beside bf16. An integer literal beside both bf16 and fp16
   operands is rejected: Triton's result type then depends on operand order.
+- A `tl.fma` result must be assigned to a variable before it is used in
+  another expression or a `.to` conversion (`r = tl.fma(a, b, c)`, then
+  `r * 2.0`). The fused operation is kept as one node, so it is not rewritten
+  into separately rounded arithmetic. Triton accepts the nested form; this is
+  a restriction of the DSL, which reports it, and the assigned form has the
+  same meaning.
 - An integer tensor (any non-scalar integer value, or a signed integer
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an

@@ -65,4 +65,42 @@ example (X Y Z : RegionName) :
         (.compute (.alg .fp32 (.castFloat .bf16 .real (.ref .bf16 [] "y"))))
         (.compute (.alg .fp32 (.ref .real [] "z"))))) := rfl
 
+/-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
+#guard_msgs (error) in
+def nestedFP32FMA (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  i = tl.arange(0, 4)
+  x = tl.load(X + i)
+  r = tl.fma(x, x, x) * 2.0
+}
+
+/-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
+#guard_msgs (error) in
+def convertedFP32FMA (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  i = tl.arange(0, 4)
+  x = tl.load(X + i)
+  r = tl.fma(x, x, x).to(tl.float16)
+}
+
+/-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
+#guard_msgs (error) in
+def convertedFP16FMA (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float16
+  i = tl.arange(0, 4)
+  x = tl.load(X + i)
+  r = tl.fma(x, x, x).to(tl.float32)
+}
+
+/-- A materialized result composes as usual. -/
+def materializedFP32FMA (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  i = tl.arange(0, 4)
+  x = tl.load(X + i)
+  r = tl.fma(x, x, x)
+  s = r.to(tl.float16)
+}
+
+example (X : RegionName) : (materializedFP32FMA X).surfaceBody.length = 4 := rfl
+
 end VeriTile.Tests.NarrowFMA
