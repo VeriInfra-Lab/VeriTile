@@ -66,7 +66,7 @@ example : ComputeKernel := triton {
 #guard_msgs in
 example : ComputeKernel := triton {
   mean = tl.zeros([1, 2], tl.float32)
-  m2 = tl.zeros([1, 3], tl.float32)
+  m2 = tl.zeros([1, 4], tl.float32)
   weight = tl.zeros([1, 2], tl.float32)
   a, b, c = triton_helpers.welford(mean, m2, weight, 1, tree=$(selected))
 }

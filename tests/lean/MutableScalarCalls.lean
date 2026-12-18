@@ -23,16 +23,19 @@ def source (Lengths Y : RegionName) (n : Int) (stride : Nat) (VARLEN : Bool) : C
   }
 /-- Initial argument binding precedes the copied body. Runtime assignment sees
 actual metadata, while reads preceding the assignment retain the original
-argument. Signed inputs, both constexpr paths and arbitrary FP models remain. -/
+argument. Signed inputs, both constexpr paths and arbitrary FP models remain.
+The int64 sum wraps in Triton; the hypotheses keep it in range. -/
 theorem initial_and_reassigned_values {A : Type} [Inhabited A] (M : Algebra A)
     (s : State A) (n m : Int) (stride : Nat) (VARLEN : Bool)
-    (hm : (s.mem "Lengths" 0).read .int=m) :
+    (hm : (s.mem "Lengths" 0).read .int=m)
+    (hn : -9223372036854775808 ≤ n + stride ∧ n + stride < 9223372036854775808)
+    (hm' : -9223372036854775808 ≤ m + stride ∧ m + stride < 9223372036854775808) :
     ∃ t, exec M (source "Lengths" "Y" n stride VARLEN) s=some t ∧
       t.regs .int [] "seen"=some (fun _=>n) ∧
       t.mem "Y" 0=.mk .int ((if VARLEN then m else n)+(stride : Int)) := by
   cases VARLEN <;>
     simp [source,exec,ComputeKernel.withScalarArguments,ScalarArgument.statement,ScalarArgument.integer,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-      evalOp_unfold,hm,Option.bind,State.setReg,State.write,store,numeric,bop,
+      evalOp_unfold,hm,hn,hm',Option.bind,State.setReg,State.write,store,numeric,bop,
       Region.cast,ofFloat,toFloat,ComputeDType.eraseDType]
 
 example : True := by

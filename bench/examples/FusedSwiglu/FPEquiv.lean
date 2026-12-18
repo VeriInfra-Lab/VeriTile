@@ -1,35 +1,20 @@
-import bench.examples.FusedSwiglu.IO
-import bench.examples.FusedSwiglu.Contract
-import bench.examples.FusedSwiglu.Kernels
-import bench.examples.FusedSwiglu.Proofs.FP
-import VeriTile.Triton.DSL
-import VeriTile.Triton.Float.StructuralIO
-import VeriTile.Triton.Float.Kernel
+import bench.examples.FusedSwiglu.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
 
-/-! FP equivalence of the sources in Kernels.lean.
-The IO contracts and required numerical domains are stated below; detailed
-execution and scalar derivations are in Proofs/FP.lean. -/
+/-! FusedSwiglu: the public floating-point statement in the rounded-real semantics.
 
-namespace VeriTile.Bench.Examples.FusedSwigluFPEquiv
-open VeriTile.Bench.Examples.FusedSwiglu.Kernels
-open VeriTile Triton
-open FP.Structural
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
 
-set_option maxHeartbeats 1200000
-
+namespace VeriTile.Bench.Examples.FusedSwiglu.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
+noncomputable section
 
-/-- Both original kernels compute the same numerical expression on active
-lanes. Dimensions are arbitrary, including zero and partial blocks. -/
-specification swiglu_equiv (n B : Nat) : fusedIO n B ≡[R] unfusedIO n B := by
-  apply Spec.FloatingPoint.ofStructural (lhs := fusedIO n B) (rhs := unfusedIO n B)
-    (structural := MaskedIO₂Equiv) rfl rfl
-  exact Execution.equivalent n B
+specification equivalence (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original n B ≡[R] candidate n B :=
+  equivalence_proof (hBlock := hBlock) (hBlock' := hBlock') n B R
 
-#print_fp_assumptions swiglu_equiv
-
-#guard_msgs (drop info) in
-#auditModuleAxioms
-
-end VeriTile.Bench.Examples.FusedSwigluFPEquiv
+#axiomsClean equivalence
+end
+end VeriTile.Bench.Examples.FusedSwiglu.RoundedFP

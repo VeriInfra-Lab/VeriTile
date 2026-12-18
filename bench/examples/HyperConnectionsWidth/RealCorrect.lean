@@ -109,6 +109,7 @@ noncomputable def branchFormula (res : Tile .real [S, D]) (logits : Tile .real [
   Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) res
 
 specification mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ)
+    (hShape : MatrixShapes S T D)
     (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOriginal S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "res_mix" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
@@ -123,11 +124,12 @@ specification mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ)
         t.mem r o = s.mem r o)) := by
   have _residual := residual_domain hS hτ iters
   have _branch := branch_domain hS hT hτ iters
-  exact matrix_original_run S T D iters tau s
+  exact matrix_original_run S T D iters tau hShape s
 
 #axiomsClean mhc_width_matrix_correct
 
 specification mhc_width_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
+    (hShape : MatrixShapes S T D)
     (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOptimizedKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "res_mix" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
@@ -142,7 +144,7 @@ specification mhc_width_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
         t.mem r o = s.mem r o)) := by
   have _residual := residual_domain hS hτ iters
   have _branch := branch_domain hS hT hτ iters
-  exact matrix_optimized_run S T D iters tau s
+  exact matrix_optimized_run S T D iters tau hShape s
 
 #axiomsClean mhc_width_matrix_optimized_correct
 
@@ -151,7 +153,8 @@ open scoped VeriTile.Triton.KernelIO₃ₓ₂
 /-- The complete pointer kernel computes both independent matrix formulas and
 preserves every flat cell outside their output windows. -/
 specification mhc_width_matrix_flat_correctness (optimized : Bool)
-    (S T D iters : Nat) (tau : ℝ) (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) :
+    (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShapes S T D)
+    (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) :
     Spec.Real (matrixIO optimized S T D iters tau ⊨ fun res hres hpre =>
       (fun i => ((residualFormula (matrixTile res) (matrixTile hres) tau iters).data
         (matrixIndex i)).unbotD 0,
@@ -166,7 +169,7 @@ specification mhc_width_matrix_flat_correctness (optimized : Bool)
     simpa only [matrixIO, apply_ite] using Memory.traceSafe optimized S T D iters tau bounds s h1 h2 h3 h4 h5
   · intro s xs ys zs hx hy hz
     simpa only [matrixIO, apply_ite, residualFormula, branchFormula] using
-      matrix_region_run optimized S T D iters tau s xs ys zs hx hy hz
+      matrix_region_run optimized S T D iters tau hShape s xs ys zs hx hy hz
 
 #axiomsClean mhc_width_matrix_flat_correctness
 

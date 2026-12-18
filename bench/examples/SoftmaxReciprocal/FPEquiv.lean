@@ -1,42 +1,22 @@
-import bench.examples.SoftmaxReciprocal.IO
-import bench.examples.SoftmaxReciprocal.Contract
-import bench.examples.SoftmaxReciprocal.Kernels
-import bench.examples.SoftmaxReciprocal.Proofs.FP
-import VeriTile.Triton.DSL
-import VeriTile.Triton.Float.Reciprocal
-import VeriTile.Triton.Float.Kernel
+import bench.examples.SoftmaxReciprocal.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
 
-/-! FP equivalence of the sources in Kernels.lean.
-The IO contracts and required numerical domains are stated below; detailed
-execution and scalar derivations are in Proofs/FP.lean. -/
+/-! SoftmaxReciprocal: the public floating-point statement in the rounded-real semantics.
 
-namespace VeriTile.Bench.Examples.SoftmaxReciprocalFPEquiv
-open VeriTile.Bench.Examples.SoftmaxReciprocal.Kernels
-open VeriTile Triton
-open FP.Structural FP.Guarded
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
 
-set_option maxHeartbeats 1600000
-
+namespace VeriTile.Bench.Examples.SoftmaxReciprocal.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
+noncomputable section
 
-def originalIO (B : Nat) : FP.PrefixKernel₁ where
-  io := typedIO B
-  domain := domain B
-  defaultPrecision := none -- The source explicitly tags its floating operations.
+/-- The public result handles all denominator constructors, rather than
+requiring every valid reduction tree to have a finite nonzero sum. -/
+specification equivalence (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original B ≡[R] candidate B :=
+  equivalence_proof (hBlock := hBlock) (hBlock' := hBlock') B R
 
-def reciprocalIO (B : Nat) : FP.PrefixKernel₁ :=
-  { originalIO B with io := (originalIO B).io.withKernel (reciprocalKernel "x" "y" B) }
-
-specification softmax_reciprocal_equiv (R : Rules) (B : Nat) (hB : 0 < B) :
-    originalIO B ≡[R] reciprocalIO B := by
-  apply Spec.FloatingPoint.ofNumerical (lhs := originalIO B) (rhs := reciprocalIO B)
-    (structural := fun _ _ => False) rfl rfl
-  exact Execution.equivalent R B hB
-
-#print_fp_assumptions softmax_reciprocal_equiv
-
-#guard_msgs (drop info) in
-#auditModuleAxioms
-
-end VeriTile.Bench.Examples.SoftmaxReciprocalFPEquiv
+#axiomsClean equivalence
+end
+end VeriTile.Bench.Examples.SoftmaxReciprocal.RoundedFP

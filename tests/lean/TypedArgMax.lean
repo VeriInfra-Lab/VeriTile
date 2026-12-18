@@ -108,74 +108,74 @@ theorem paired_projections_keep_fp32 :
       (sample .real) = some (fun _ => 2) := ⟨rfl, rfl⟩
 
 def halfTuple : ComputeKernel := triton {
-  x = tl.zeros([3], dtype=tl.float16)
+  x = tl.zeros([4], dtype=tl.float16)
   value, index = tl.max(x, axis=0, return_indices=True)
   direct = tl.argmax(x, axis=0, tie_break_left=True)
 }
 
 theorem half_tuple_exact : halfTuple.surfaceBody[1]? = some
     (.ifThen (.constBool Bool.true)
-      [.assign .fp16 [] "value" (.alg (.indexedMaxValue .fp16 ⟨0, by simp⟩ (.ref .fp16 [3] "x"))),
-       .assign .nat [] "index" (.alg (.argMaxTyped .fp16 ⟨0, by simp⟩ (.ref .fp16 [3] "x")))]) := rfl
+      [.assign .fp16 [] "value" (.alg (.indexedMaxValue .fp16 ⟨0, by simp⟩ (.ref .fp16 [4] "x"))),
+       .assign .nat [] "index" (.alg (.argMaxTyped .fp16 ⟨0, by simp⟩ (.ref .fp16 [4] "x")))]) := rfl
 
 theorem half_direct_exact : halfTuple.surfaceBody[2]? = some
-    (.assign .nat [] "direct" (.alg (.argMaxTyped .fp16 ⟨0, by simp⟩ (.ref .fp16 [3] "x")))) := rfl
+    (.assign .nat [] "direct" (.alg (.argMaxTyped .fp16 ⟨0, by simp⟩ (.ref .fp16 [4] "x")))) := rfl
 
 def bfloatTuple : ComputeKernel := triton {
-  x = tl.zeros([3], dtype=tl.bfloat16)
+  x = tl.zeros([4], dtype=tl.bfloat16)
   value, index := tl.max(x, axis=0, return_indices=True, return_indices_tie_break_left=True)
 }
 
 theorem bfloat_tuple_exact : bfloatTuple.surfaceBody[1]? = some
     (.ifThen (.constBool Bool.true)
       [.assign .real [] "value" (.compute (.alg .fp32 (.indexedMaxValue .real ⟨0, by simp⟩
-        (.castFloat .bf16 .real (.ref .bf16 [3] "x"))))),
+        (.castFloat .bf16 .real (.ref .bf16 [4] "x"))))),
        .assign .nat [] "index" (.alg (.argMaxTyped .real ⟨0, by simp⟩
-        (.castFloat .bf16 .real (.ref .bf16 [3] "x")) (some .fp32)))]) := rfl
+        (.castFloat .bf16 .real (.ref .bf16 [4] "x")) (some .fp32)))]) := rfl
 
 def fp32Tuple : ComputeKernel := triton {
-  x = tl.zeros([3], dtype=tl.float32)
+  x = tl.zeros([4], dtype=tl.float32)
   value, index = tl.max(x, axis=0, return_indices=True)
 }
 
 theorem fp32_tuple_uses_indexed_backend : fp32Tuple.surfaceBody[1]? = some
     (.ifThen (.constBool Bool.true)
       [.assign .real [] "value" (.compute (.alg .fp32 (.indexedMaxValue .real ⟨0, by simp⟩
-        (.ref .real [3] "x")))),
+        (.ref .real [4] "x")))),
        .assign .nat [] "index" (.alg (.argMaxTyped .real ⟨0, by simp⟩
-        (.ref .real [3] "x") (some .fp32)))]) := rfl
+        (.ref .real [4] "x") (some .fp32)))]) := rfl
 
 def e4Tuple : ComputeKernel := triton {
-  x = tl.zeros([3], dtype=tl.float8e4nv)
+  x = tl.zeros([4], dtype=tl.float8e4nv)
   value, index = tl.max(x, axis=0, return_indices=True)
 }
 
 def e5Tuple : ComputeKernel := triton {
-  x = tl.zeros([3], dtype=tl.float8e5)
+  x = tl.zeros([4], dtype=tl.float8e5)
   value, index = tl.max(x, axis=0, return_indices=True)
 }
 
 theorem e4_tuple_keeps_channel : e4Tuple.surfaceBody[1]? = some
     (.ifThen (.constBool Bool.true)
-      [.assign .f8e4 [] "value" (.alg (.indexedMaxValue .f8e4 ⟨0, by simp⟩ (.ref .f8e4 [3] "x"))),
-       .assign .nat [] "index" (.alg (.argMaxTyped .f8e4 ⟨0, by simp⟩ (.ref .f8e4 [3] "x")))]) := rfl
+      [.assign .f8e4 [] "value" (.alg (.indexedMaxValue .f8e4 ⟨0, by simp⟩ (.ref .f8e4 [4] "x"))),
+       .assign .nat [] "index" (.alg (.argMaxTyped .f8e4 ⟨0, by simp⟩ (.ref .f8e4 [4] "x")))]) := rfl
 
 theorem e5_tuple_keeps_channel : e5Tuple.surfaceBody[1]? = some
     (.ifThen (.constBool Bool.true)
-      [.assign .f8e5 [] "value" (.alg (.indexedMaxValue .f8e5 ⟨0, by simp⟩ (.ref .f8e5 [3] "x"))),
-       .assign .nat [] "index" (.alg (.argMaxTyped .f8e5 ⟨0, by simp⟩ (.ref .f8e5 [3] "x")))]) := rfl
+      [.assign .f8e5 [] "value" (.alg (.indexedMaxValue .f8e5 ⟨0, by simp⟩ (.ref .f8e5 [4] "x"))),
+       .assign .nat [] "index" (.alg (.argMaxTyped .f8e5 ⟨0, by simp⟩ (.ref .f8e5 [4] "x")))]) := rfl
 
 /-- error: tl.max return_indices: only literal True leftmost tie breaking is supported -/
 #guard_msgs in
 example : ComputeKernel := triton {
-  x = tl.zeros([3], dtype=tl.float32)
+  x = tl.zeros([4], dtype=tl.float32)
   v, i = tl.max(x, axis=0, return_indices=True, return_indices_tie_break_left=False)
 }
 
 /-- error: tl.argmax: only literal True leftmost tie breaking is supported -/
 #guard_msgs in
 example : ComputeKernel := triton {
-  x = tl.zeros([3], dtype=tl.float16)
+  x = tl.zeros([4], dtype=tl.float16)
   i = tl.argmax(x, axis=0, tie_break_left=False)
 }
 

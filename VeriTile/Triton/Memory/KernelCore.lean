@@ -316,7 +316,7 @@ theorem ImplementsAt.intro (io : UKernelIO) (s₀ : BlockState) (vals : io.Ctx)
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun hu hpins
   have hts' : Kernel.TraceSafe A.extent (io.kernel.toAlgKernel) s₀ :=
     hts A.extent hu hpins hib hob hsb
-  have hbridge := A.exec_flatten hd hcov _ s₀ hts' hok hu
+  have hbridge := A.exec_flatten hd hcov _ s₀ hts' hok hu (shapesValid_of_exec hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
   · intro o j hj

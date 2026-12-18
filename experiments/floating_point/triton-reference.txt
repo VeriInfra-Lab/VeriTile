@@ -1,3 +1,18 @@
 # The Triton release whose source semantics VeriTile follows.
 # Evidence scripts under experiments/floating_point refuse to run on any other.
 triton==3.7.1
+
+# The reference compiler configuration: the Triton 3.7.1 settings under which
+# the compiler changes the written floating-point operations least. VeriTile's
+# floating-point reading of a kernel is its meaning under this configuration.
+# reference_configuration/probe.py sets exactly these and records what the
+# compiler emits.
+config: TRITON_DEFAULT_FP_FUSION=0
+config: TRITON_F32_DEFAULT=ieee
+config: DISABLE_PTXAS_OPT=1
+# Debug mode keeps Triton's device assertions, including the overflow check
+# it writes for `+`, `-`, `*` and unary `-` on integers narrower than 64 bits,
+# signed or unsigned: the result, computed in int64, must lie in the operand
+# type's range (`binary_op_sanitize_overflow_impl`). `<<` is never checked.
+# Without debug the check is dropped and an overflow wraps silently.
+config: TRITON_DEBUG=1

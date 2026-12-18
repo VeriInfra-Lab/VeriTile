@@ -17,6 +17,9 @@ def folded (H : RegionName) : ComputeKernel := triton {
   r = 2 * 3
   s = -7 // 2
   t = 7 % 4
+  u = h * (1 << 3)
+  v = (6 & 3) | (8 >> 1)
+  w = 6 ^ 3
 }
 
 def written (H : RegionName) : ComputeKernel := triton {
@@ -27,6 +30,9 @@ def written (H : RegionName) : ComputeKernel := triton {
   r = 6
   s = -4
   t = 3
+  u = h * 8
+  v = 6
+  w = 5
 }
 
 /-- `h * (1 + 2)` is the bf16 product `h * 3`; `-7 // 2` is `-4`. -/
