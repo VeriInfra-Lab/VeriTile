@@ -9,7 +9,6 @@ Only the existing reshape/split operations are emitted. -/
 namespace VeriTile.Triton.DSL.PythonTensorTuples
 open Lean Elab Term Meta
 
-syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,* ")" ")" : tritonExpr
 syntax (name := splitTuple) ident ", " ident " = " "tl.split(" tritonExpr ")" : tritonStmt
 
 private partial def first (raw : Syntax) : Syntax :=

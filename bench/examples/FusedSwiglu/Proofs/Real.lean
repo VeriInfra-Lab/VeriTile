@@ -70,7 +70,7 @@ private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
       · rw [if_neg hP]
         exact ih _ (fun k hk => hnot k (List.mem_cons_of_mem hd hk))
 
-theorem silu_region_run (n B : Nat) (s : BlockState) (xs : Fin B → ℝ)
+theorem silu_region_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (xs : Fin B → ℝ)
     (hxs : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "x" (s.pid * B + i.val) = xs i) :
     ∃ s1, exec (silu_step_math "x" "s" n B).toAlgKernel s = some s1 ∧
       (∀ i : Fin B, s.pid * B + i.val < n →
@@ -84,7 +84,7 @@ theorem silu_region_run (n B : Nat) (s : BlockState) (xs : Fin B → ℝ)
     rfl
   simp only [BlockState.pid_eq] at hxs ⊢
   simp [silu_step_math, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt]
+    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt, hBlock, hBlock']
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
     simp [hi, hxs i hi]
@@ -94,7 +94,7 @@ theorem silu_region_run (n B : Nat) (s : BlockState) (xs : Fin B → ℝ)
     · exact hr hc.1.symm
     · exact ho k.1 hk hc.2.symm
 
-theorem mul_region_run (n B : Nat) (s : BlockState) (ss ys : Fin B → ℝ)
+theorem mul_region_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (ss ys : Fin B → ℝ)
     (hss : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "s" (s.pid * B + i.val) = ss i)
     (hys : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "y" (s.pid * B + i.val) = ys i) :
     ∃ s1, exec (mul_step_math "s" "y" "out" n B).toAlgKernel s = some s1 ∧
@@ -109,7 +109,7 @@ theorem mul_region_run (n B : Nat) (s : BlockState) (ss ys : Fin B → ℝ)
     rfl
   simp only [BlockState.pid_eq] at hss hys ⊢
   simp [mul_step_math, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt]
+    Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt, hBlock, hBlock']
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
     simp [hi, hss i hi, hys i hi]
@@ -119,7 +119,7 @@ theorem mul_region_run (n B : Nat) (s : BlockState) (ss ys : Fin B → ℝ)
     · exact hr hc.1.symm
     · exact ho k.1 hk hc.2.symm
 
-theorem fused_region_run (n B : Nat) (s : BlockState) (xs ys : Fin B → ℝ)
+theorem fused_region_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (xs ys : Fin B → ℝ)
     (hxs : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "x" (s.pid * B + i.val) = xs i)
     (hys : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "y" (s.pid * B + i.val) = ys i) :
     ∃ s1, exec (swiglu_fused_math "x" "y" "out" n B).toAlgKernel s = some s1 ∧
@@ -134,7 +134,7 @@ theorem fused_region_run (n B : Nat) (s : BlockState) (xs ys : Fin B → ℝ)
     rfl
   simp only [BlockState.pid_eq] at hxs hys ⊢
   simp [swiglu_fused_math, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt]
+    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt, hBlock, hBlock']
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
     simp [hi, hxs i hi, hys i hi]
@@ -156,7 +156,7 @@ theorem unfused_exec_split (n B : Nat) (s : BlockState) :
       rcases hk with rfl | rfl <;> simp [swiglu_fused_math, silu_step_math, mul_step_math, swiglu_unfused_math])
   simpa [swiglu_fused_math, silu_step_math, mul_step_math, swiglu_unfused_math, execR_triv, List.foldl_cons, List.foldl_nil, Option.bind_some] using h
 
-theorem unfused_region_run (n B : Nat) (s : BlockState) (xs ys : Fin B → ℝ)
+theorem unfused_region_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (xs ys : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "x" (s.pid * B + i.val) = xs i)
     (hy : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "y" (s.pid * B + i.val) = ys i) :
     ∃ s2, exec (swiglu_unfused_math "x" "y" "s" "out" n B).toAlgKernel s = some s2 ∧
@@ -166,7 +166,7 @@ theorem unfused_region_run (n B : Nat) (s : BlockState) (xs ys : Fin B → ℝ)
         (r ≠ "out" ∨ ∀ i : Fin B, s.pid * B + i.val < n → o ≠ s.pid * B + i.val) →
         (r ≠ "s" ∨ ∀ i : Fin B, s.pid * B + i.val < n → o ≠ s.pid * B + i.val) →
         s2.mem r o = s.mem r o) := by
-  obtain ⟨s1, he1, hs, hf1⟩ := silu_region_run n B s xs hx
+  obtain ⟨s1, he1, hs, hf1⟩ := silu_region_run (hBlock := hBlock) (hBlock' := hBlock') n B s xs hx
   have hp1 := exec_pid he1
   have hs' : ∀ i : Fin B, s1.pid * B + i.val < n →
       s1.readMem "s" (s1.pid * B + i.val) = xs i * Real.sigmoid (xs i) := by
@@ -176,7 +176,7 @@ theorem unfused_region_run (n B : Nat) (s : BlockState) (xs ys : Fin B → ℝ)
     intro i hi
     rw [hp1] at hi ⊢
     exact (BlockState.readMem_congr (hf1 "y" _ (Or.inl (by decide)))).trans (hy i hi)
-  obtain ⟨s2, he2, hv, hf2⟩ := mul_region_run n B s1
+  obtain ⟨s2, he2, hv, hf2⟩ := mul_region_run (hBlock := hBlock) (hBlock' := hBlock') n B s1
     (fun i => xs i * Real.sigmoid (xs i)) ys hs' hy'
   refine ⟨s2, ?_, ?_, ?_⟩
   · rw [unfused_exec_split, he1, Option.bind_some, he2]

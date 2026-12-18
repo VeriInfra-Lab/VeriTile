@@ -11,7 +11,7 @@ example {α : Type} [Inhabited α] (M : Algebra α)
     evalComputeOp M (.alg .fp32 (.castFloat .real .real e)) s =
       (do let v ← evalOp M (some .fp32) e s
           pure (fun i => M.cast (some .fp32) .real .real (v i))) := by
-  simp only [evalComputeOp, evalOp]
+  simp only [evalComputeOp, FP.Structural.evalOp]
   rfl
 
 /-- Widening the already-computed mean selects the fp64 conversion profile. -/
@@ -20,7 +20,7 @@ example {α : Type} [Inhabited α] (M : Algebra α)
     evalComputeOp M (.alg .fp64 (.castFloat .real .real e)) s =
       (do let v ← evalOp M (some .fp64) e s
           pure (fun i => M.cast (some .fp64) .real .real (v i))) := by
-  simp only [evalComputeOp, evalOp]
+  simp only [evalComputeOp, FP.Structural.evalOp]
   rfl
 
 /-- A genuine fp32 load instead uses its distinct load hook. No equality

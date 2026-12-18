@@ -46,7 +46,7 @@ theorem result_dtypes (X : RegionName) :
 /-- The routing idiom: mask the selected entry and read the register again. -/
 def rebound (X Y : RegionName) : ComputeKernel := triton {
   tl.region X = tl.bfloat16, Y = tl.bfloat16
-  i = tl.arange(4)
+  i = tl.arange(0, 4)
   remaining = tl.load(X + i)
   for slot in range(2) {
     top = tl.max(remaining, axis=0)
