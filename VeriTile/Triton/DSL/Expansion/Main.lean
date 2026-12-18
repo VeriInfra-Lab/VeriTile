@@ -2880,6 +2880,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- tensor only to a shape of its own rank; it rejects a Python number.
       if (pythonConstant? e).isSome then
         Macro.throwErrorAt e "tl.broadcast_to: a Python number is not a tensor: Triton rejects this"
+      let rec pythonBool : TSyntax `tritonExpr → Bool
+        | `(tritonExpr| ($inner:tritonExpr)) => pythonBool inner
+        | `(tritonExpr| true) | `(tritonExpr| false) => Bool.true
+        | _ => Bool.false
+      if pythonBool e then
+        Macro.throwErrorAt e "tl.broadcast_to: a Python bool is not a tensor: Triton rejects this (use tl.full)"
       match e'.shape, targetShape with
       | .dims source, .dims target =>
           if !source.isEmpty && source.length != target.length then
