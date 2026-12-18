@@ -595,11 +595,13 @@ operation/hardware fidelity.
 - `(x).to(tl.float64|tl.float32|tl.float16|tl.bfloat16)` is accepted as the
   method-style cast spelling. Parentheses around bare identifiers avoid
   Lean's hierarchical-name parser treating `x.to` as one identifier.
-- `tl.bitcast(x, tl.uint32|tl.int32|tl.float32)` is modeled in the compute AST
+- A bitcast `tl.cast(x, dtype, bitcast=True)` or `x.to(dtype, bitcast=True)`
+  to `tl.uint32|tl.int32|tl.float32` is modeled in the compute AST
   for 32-bit payload reinterpretation. Constant uint32 bit patterns can project
   to the algorithm layer (`.nat`, `.int`, or finite `.real`, including zeros
   and subnormals); runtime
   bitcasts remain compute-only and make `ComputeKernel.toAlgorithm?` fail.
+  Triton 3.7.1 has no function `tl.bitcast`, so that spelling is rejected.
 
 Supported channels:
 
@@ -1602,6 +1604,7 @@ current semantic contract.
 | Indirection | Limited | Typed index loads can feed pointer arithmetic for gather/paged-KV style data-dependent addresses (#1); no alias/bounds/page-ownership proof layer yet |
 | Block pointers | Limited | `tl.make_block_ptr`, `tl.advance`, block-pointer load/store with checked-axis zero padding / store skip; no hardware/TMA behavior |
 | Atomics / async / barriers | Limited | `tl.atomic_add` has an AlgKernel `Stmt.atomicAdd` marker, sequential single-program semantics, trace payload vocabulary, and a Real grid-merge sum theorem. `tl.atomic_xchg` / `tl.atomic_cas` now project to return-valued `Stmt.atomicRMW` markers and have single-cell RMW fold semantics, executable statement semantics, stateful trace emission, and a single-cell grid launcher relation with an explicit linearization witness. Other `tl.atomic_*`, `tl.async_copy`, `tl.async_wait`, and `tl.debug_barrier` lower to compute-facing failure markers only; `tl.device_assert(cond[, msg][, mask=m])` has no effect, as Triton 3.7.1 removes it under the default `debug=False` (the model does not describe `debug=True`, which keeps the check and traps); async/TMA discipline remains documented but not implemented; no full scheduler, executable barriers, executable async copy semantics, TMA AST, or IEEE atomic semantics (#1) |
+| Atomics / async / barriers | Limited | `tl.atomic_add` has an AlgKernel `Stmt.atomicAdd` marker, sequential single-program semantics, trace payload vocabulary, and a Real grid-merge sum theorem. `tl.atomic_xchg` / `tl.atomic_cas` now project to return-valued `Stmt.atomicRMW` markers and have single-cell RMW fold semantics, executable statement semantics, stateful trace emission, and a single-cell grid launcher relation with an explicit linearization witness. Other `tl.atomic_*` and `tl.debug_barrier` lower to compute-facing failure markers only; `tl.async_copy` and `tl.async_wait` are rejected, as Triton 3.7.1 has neither; async/TMA discipline remains documented but not implemented; no full scheduler, executable barriers, executable async copy semantics, TMA AST, or IEEE atomic semantics (#1) |
 | Floating point fidelity | Limited | Exact mathematical and abstract cast/store layers, plus separate software bf16/fp32 models and guarded FP proofs; no full compiler/GPU conformance theorem (#1) |
 
 ## Expressiveness Matrix

@@ -89,3 +89,21 @@ def unknownMethod (X : RegionName) : ComputeKernel := triton {
   a = tl.load(X + tl.arange(0, 4))
   r = (a * 2.0).frobnicate(1)
 }
+
+/-- `tl.cast(x, dtype, bitcast=True)` is the Triton 3.7.1 bitcast spelling. -/
+def castBitcast (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  a = tl.load(X + tl.arange(0, 4))
+  b = tl.cast(a, tl.int32, bitcast=True)
+  c = a.to(tl.int32, bitcast=True)
+}
+
+/--
+error: tl.bitcast: Triton 3.7.1 has no function tl.bitcast; write tl.cast(x, dtype, bitcast=True) or x.to(dtype, bitcast=True)
+-/
+#guard_msgs in
+def bitcastFunction (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  a = tl.load(X + tl.arange(0, 4))
+  b = tl.bitcast(a, tl.int32)
+}

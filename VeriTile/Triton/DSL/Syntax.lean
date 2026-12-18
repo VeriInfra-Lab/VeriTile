@@ -154,6 +154,12 @@ syntax "tl.implicit_store_cast(" tritonExpr ", " tritonDType ")" : tritonExpr
 -- operand itself, and only a 32-bit integer is accepted.
 syntax "tl.asm_word32_operand(" tritonExpr ")" : tritonExpr
 syntax "tl.bitcast(" tritonExpr ", " tritonDType ")" : tritonExpr
+-- Triton 3.7.1 spells a bitcast `tl.cast(x, dtype, bitcast=True)`; the
+-- elaborator rewrites it to the internal `tl.bitcast` form above.
+syntax (name := tritonCastBitcast) "tl.cast(" tritonExpr ", " tritonDType ", " "bitcast=True" ")" : tritonExpr
+-- Pasted Python sources reach the DSL with `True` spelled `true`. Existing
+-- tokens only: a new `bitcast=true` atom would change how every source lexes.
+syntax (name := tritonCastBitcastLower) "tl.cast(" tritonExpr ", " tritonDType ", " &"bitcast" "=" "true" ")" : tritonExpr
 syntax:max (name := tritonMethodBitcast) tritonExpr:max noWs "." "to" "(" tritonDType "," "bitcast=True" ")" : tritonExpr
 syntax:max (name := tritonIdentMethodBitcast) ident noWs "." "to" "(" tritonDType "," "bitcast=True" ")" : tritonExpr
 syntax (name := tritonIdentMethodBitcastSpaced) ident "." "to" "(" tritonDType "," "bitcast=True" ")" : tritonExpr
