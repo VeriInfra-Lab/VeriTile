@@ -12,6 +12,7 @@ on:
       - 'scripts/comparator-string-literals.patch'
       - '.github/actions/setup-comparator/**'
       - '.github/workflows/guarded-program-io.yml'
+      - '.github/actions/build-lean/**'
       - 'lakefile.toml'
       - 'lean-toolchain'
   workflow_dispatch:
@@ -26,13 +27,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - uses: leanprover/lean-action@v1
+      - uses: ./.github/actions/build-lean
         with:
-          build: true
           build-args: 'VeriTile.Triton.Float.GuardedProgramIO tests.lean.FPGuardedProgramIO'
-          test: false
-          lint: false
-          use-mathlib-cache: auto
       - uses: ./.github/actions/setup-comparator
       - name: Replay the interface and regression proofs
         run: |
