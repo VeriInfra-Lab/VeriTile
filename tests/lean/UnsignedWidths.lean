@@ -84,7 +84,7 @@ def boolCount (A : RegionName) : ComputeKernel := triton {
 }
 
 example (A : RegionName) : (boolCount A).surfaceBody[3]? = some (.assign .nat [] "r"
-    (.alg (.mod .nat .nil (.mul .nat .nil (.ref .nat [] "s") (.constNat 2147483648))
-      (.constNat 4294967296)))) := rfl
+    (.alg (.natFit ⟨IntType.u32, .checked⟩
+      (.mul .nat .nil (.ref .nat [] "s") (.constNat 2147483648))))) := rfl
 
 end VeriTile.Tests.UnsignedWidths

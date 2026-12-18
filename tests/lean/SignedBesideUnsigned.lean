@@ -133,13 +133,13 @@ def shortMixed (A U : RegionName) : ComputeKernel := triton {
 
 example (A U : RegionName) :
     (shortMixed A U).surfaceBody[2]? = some (.assign .nat [] "s"
-      (.alg (.mod .nat .nil (.add .nat .nil (.intToUnsigned 16 (.ref .int [] "a")) (.ref .nat [] "u"))
-        (.constNat 65536)))) := rfl
+      (.alg (.natFit ⟨IntType.u16, .checked⟩
+        (.add .nat .nil (.intToUnsigned 16 (.ref .int [] "a")) (.ref .nat [] "u"))))) := rfl
 
 example (A U : RegionName) : ∃ a,
     (shortMixed A U).surfaceBody[3]? = some (.assign .nat [] "t"
-      (.alg (.mod .nat .nil (.add .nat .nil (.intToUnsigned 16 a) (.ref .nat [] "u"))
-        (.constNat 65536)))) := ⟨_, rfl⟩
+      (.alg (.natFit ⟨IntType.u16, .checked⟩
+        (.add .nat .nil (.intToUnsigned 16 a) (.ref .nat [] "u"))))) := ⟨_, rfl⟩
 
 /-- Beside uint8 an int16 keeps its type, as in Triton. -/
 def shortBesideByte (A U : RegionName) : ComputeKernel := triton {
