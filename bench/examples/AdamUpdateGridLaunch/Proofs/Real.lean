@@ -48,7 +48,7 @@ noncomputable def pFullSpec
 `update_fn_kernel`. -/
 theorem update_fn_kernel_exp_avg_correct
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat)
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
     (s s' : BlockState)
     (hRegions : exp_avg_ptr ≠ p_ptr)
     (hExec : exec (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
@@ -63,7 +63,7 @@ theorem update_fn_kernel_exp_avg_correct
   · simp [exec, update_fn_kernel, stepStmts, stepStmt, evalOp.eq_def,
           Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
           NumericDType.add, NumericDType.mul, NumericDType.sub,
-          ComparableDType.lt, ComparableDType.gt, ComparableDType.ne] at hExec
+          ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock'] at hExec
     subst s'
     simp only [linearOffset]
     rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _
@@ -82,7 +82,7 @@ theorem update_fn_kernel_exp_avg_correct
 `update_fn_kernel`. -/
 theorem update_fn_kernel_p_correct
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat)
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
     (s s' : BlockState)
     (hRegions : p_ptr ≠ exp_avg_ptr)
     (hExec : exec (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
@@ -97,7 +97,7 @@ theorem update_fn_kernel_p_correct
   · simp [exec, update_fn_kernel, stepStmts, stepStmt, evalOp.eq_def,
           Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
           NumericDType.add, NumericDType.mul, NumericDType.sub,
-          ComparableDType.lt, ComparableDType.gt, ComparableDType.ne] at hExec
+          ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock'] at hExec
     subst s'
     rw [BlockState.foldl_writeMem_const_region_prop_masked_readMem_other
           exp_avg_ptr _ _ _ _ _ _ _ hRegions]
@@ -154,7 +154,7 @@ other memory — other regions, and out-of-block / masked-off cells — is
 untouched. This discharges the `h_writeWithin` field of each grid frame. -/
 theorem adam_writeWithin
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat)
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
     (_hRegions : p_ptr ≠ exp_avg_ptr) (s : BlockState) :
     Kernel.ExecWritesWithin
       (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
@@ -164,7 +164,7 @@ theorem adam_writeWithin
   simp [exec, update_fn_kernel, stepStmts, stepStmt, evalOp.eq_def,
         Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
         NumericDType.add, NumericDType.mul, NumericDType.sub,
-        ComparableDType.lt, ComparableDType.gt, ComparableDType.ne] at hExec
+        ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock'] at hExec
   subst s'
   refine BlockState.writeWithin_trans (s₁ := ?mid1) ?hsp ?houter
   case houter =>
@@ -241,7 +241,7 @@ at every global index `k < n_elements`: `p_ptr` holds `lionParam` and
 `exp_avg_ptr` holds `lionMomentum`, applied to the originally-loaded values. -/
 theorem update_fn_kernel_grid_merged_correct
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE m : Nat)
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE m : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
     (hB : 0 < BLOCK_SIZE) (hRegions : p_ptr ≠ exp_avg_ptr)
     (s sFinal : BlockState)
     (hcover : ∀ k, k < n_elements → k / BLOCK_SIZE < m)
@@ -289,10 +289,10 @@ theorem update_fn_kernel_grid_merged_correct
     · show (s.withGridIndex owner).pid * BLOCK_SIZE + lane.val = k
       exact hoff
   -- Per-program correctness applied at the owner program.
-  have hPcorr := update_fn_kernel_p_correct p_ptr grad_ptr exp_avg_ptr
+  have hPcorr := update_fn_kernel_p_correct (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr
     lr wd beta1 beta2 n_elements BLOCK_SIZE (s.withGridIndex owner)
     (hLaunch.frames owner).final hRegions (hLaunch.frames owner).h_exec lane
-  have hEcorr := update_fn_kernel_exp_avg_correct p_ptr grad_ptr exp_avg_ptr
+  have hEcorr := update_fn_kernel_exp_avg_correct (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr
     lr wd beta1 beta2 n_elements BLOCK_SIZE (s.withGridIndex owner)
     (hLaunch.frames owner).final (fun h => hRegions h.symm)
     (hLaunch.frames owner).h_exec lane
@@ -317,13 +317,13 @@ theorem update_fn_kernel_grid_merged_correct
 /-- Progress: `update_fn_kernel` always executes to a defined state. -/
 theorem adam_exec_isSome
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat) (s : BlockState) :
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576) (s : BlockState) :
     (exec (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
         lr wd beta1 beta2 n_elements BLOCK_SIZE) s).isSome := by
   simp [exec, update_fn_kernel, stepStmts, stepStmt, evalOp.eq_def,
         Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
         NumericDType.add, NumericDType.mul, NumericDType.sub,
-        ComparableDType.lt, ComparableDType.gt, ComparableDType.ne]
+        ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock']
 
 /-- Distinct program blocks address distinct cells: `p₁·B + i = p₂·B + j` with
 `i, j < B` forces `p₁ = p₂`. -/
@@ -338,7 +338,7 @@ theorem block_offset_inj (B : Nat) (hB : 0 < B) {p1 p2 i j : Nat}
 /-- The per-program execution frame for `update_fn_kernel`. -/
 noncomputable def adamFrame
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE m : Nat)
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE m : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
     (hRegions : p_ptr ≠ exp_avg_ptr) (s : BlockState)
     (idx : GridIndex (adamGrid m)) :
     Kernel.ExecFrame
@@ -347,13 +347,13 @@ noncomputable def adamFrame
       (s.withGridIndex idx) :=
   { final := (exec (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
         lr wd beta1 beta2 n_elements BLOCK_SIZE) (s.withGridIndex idx)).get
-        (adam_exec_isSome p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
+        (adam_exec_isSome (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
           n_elements BLOCK_SIZE (s.withGridIndex idx))
     writes := adamWritesFP p_ptr exp_avg_ptr n_elements BLOCK_SIZE
         (s.withGridIndex idx)
     h_exec := (Option.some_get _).symm
     h_writeWithin :=
-      adam_writeWithin p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
+      adam_writeWithin (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
         n_elements BLOCK_SIZE hRegions (s.withGridIndex idx) _
         (Option.some_get _).symm }
 
@@ -389,10 +389,10 @@ theorem adamWritesFP_disjoint
 /-- Pairwise write-disjointness of all program frames. -/
 theorem adamFrames_disjoint
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE m : Nat)
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE m : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
     (hB : 0 < BLOCK_SIZE) (hRegions : p_ptr ≠ exp_avg_ptr) (s : BlockState) :
     Kernel.GridWritesDisjoint
-      (fun idx => adamFrame p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
+      (fun idx => adamFrame (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
         n_elements BLOCK_SIZE m hRegions s idx) := by
   intro idx₁ idx₂ hne
   apply adamWritesFP_disjoint p_ptr exp_avg_ptr n_elements BLOCK_SIZE hRegions hB
@@ -405,17 +405,17 @@ theorem adamFrames_disjoint
 /-- The constructed disjoint ordinary launch of `update_fn_kernel`. -/
 noncomputable def adamLaunch
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE m : Nat)
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE m : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
     (hB : 0 < BLOCK_SIZE) (hRegions : p_ptr ≠ exp_avg_ptr) (s : BlockState) :
     Kernel.GridLaunchedOrdinary
       (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
         lr wd beta1 beta2 n_elements BLOCK_SIZE).toAlgKernel (adamGrid m) s
       (Kernel.mergeFrames (adamGrid m) s
-        (fun idx => adamFrame p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
+        (fun idx => adamFrame (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
           n_elements BLOCK_SIZE m hRegions s idx)) :=
-  { frames := fun idx => adamFrame p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
+  { frames := fun idx => adamFrame (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
       n_elements BLOCK_SIZE m hRegions s idx
-    h_disjoint := adamFrames_disjoint p_ptr grad_ptr exp_avg_ptr
+    h_disjoint := adamFrames_disjoint (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr
       lr wd beta1 beta2 n_elements BLOCK_SIZE m hB hRegions s
     h_final := rfl }
 
@@ -426,11 +426,11 @@ oracle — `p_ptr` holds `lionParam`, `exp_avg_ptr` holds `lionMomentum` — wit
 launch or footprint side hypotheses. -/
 theorem update_fn_kernel_grid_correct_unconditional
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat)
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
     (hB : 0 < BLOCK_SIZE) (hRegions : p_ptr ≠ exp_avg_ptr) (s : BlockState) :
     let m := (n_elements + BLOCK_SIZE - 1) / BLOCK_SIZE
     let sFinal := Kernel.mergeFrames (adamGrid m) s
-      (fun idx => adamFrame p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
+      (fun idx => adamFrame (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
         n_elements BLOCK_SIZE m hRegions s idx)
     ∀ k, k < n_elements →
       sFinal.readMem p_ptr k =
@@ -440,10 +440,10 @@ theorem update_fn_kernel_grid_correct_unconditional
         TiledOptimizer.lionMomentum (s.readMem exp_avg_ptr k)
           (s.readMem grad_ptr k) beta2 := by
   intro m sFinal k hk
-  exact update_fn_kernel_grid_merged_correct p_ptr grad_ptr exp_avg_ptr
+  exact update_fn_kernel_grid_merged_correct (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr
     lr wd beta1 beta2 n_elements BLOCK_SIZE m hB hRegions s sFinal
     (fun k hk => adam_cdiv_covers n_elements BLOCK_SIZE hB hk)
-    (adamLaunch p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
+    (adamLaunch (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
       n_elements BLOCK_SIZE m hB hRegions s)
     (fun idx => rfl) k hk
 
@@ -455,7 +455,7 @@ launch/footprint hypotheses): launching `update_fn_kernel` over the
 in-bounds global index. The launch witness is the constructed `adamLaunch`. -/
 theorem update_fn_kernel_launchCorrect
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat)
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
     (hB : 0 < BLOCK_SIZE) (hRegions : p_ptr ≠ exp_avg_ptr) (s : BlockState) :
     Kernel.LaunchCorrect
       (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
@@ -472,11 +472,11 @@ theorem update_fn_kernel_launchCorrect
       (fun k => TiledOptimizer.lionMomentum (s.readMem exp_avg_ptr k)
         (s.readMem grad_ptr k) beta2) := by
   set m := (n_elements + BLOCK_SIZE - 1) / BLOCK_SIZE with hm
-  have hcorrect := update_fn_kernel_grid_correct_unconditional
+  have hcorrect := update_fn_kernel_grid_correct_unconditional (hBlock := hBlock) (hBlock' := hBlock')
     p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2 n_elements BLOCK_SIZE hB hRegions s
-  refine ⟨⟨_, adamLaunch p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
+  refine ⟨⟨_, adamLaunch (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
       n_elements BLOCK_SIZE m hB hRegions s, ?_⟩,
-    ⟨_, adamLaunch p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
+    ⟨_, adamLaunch (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
       n_elements BLOCK_SIZE m hB hRegions s, ?_⟩⟩
   · intro k addr hwrite
     dsimp only at hwrite
@@ -546,7 +546,7 @@ outside **both** active output windows — the exact frame condition shape of
 `MaskedKernelIO₃ₓ₂.Implements.intro`'s `hrun` — is untouched. -/
 theorem adamWritesFP_frame_cell
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat)
+    (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
     (hRegions : p_ptr ≠ exp_avg_ptr) (s s1 : BlockState)
     (hExec : exec (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
         lr wd beta1 beta2 n_elements BLOCK_SIZE).toAlgKernel s = some s1)
@@ -556,7 +556,7 @@ theorem adamWritesFP_frame_cell
     (h2 : r ≠ exp_avg_ptr ∨ ∀ j : Fin BLOCK_SIZE,
       s.pid * BLOCK_SIZE + j.val < n_elements → o ≠ s.pid * BLOCK_SIZE + j.val) :
     s1.mem r o = s.mem r o := by
-  have hw := adam_writeWithin p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
+  have hw := adam_writeWithin (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
     n_elements BLOCK_SIZE hRegions s s1 hExec
   refine (hw r o ?_).symm
   rintro (⟨rfl, i, hact, ho⟩ | ⟨rfl, i, hact, ho⟩)
@@ -573,7 +573,7 @@ windows, from any launch state whose three input windows are loaded at the
 **active lanes only** (`pid * B + j < n`). This is the `hrun` obligation of
 the `⊨` headline; its three legs are the grid stack's per-program core. -/
 theorem update_fn_kernel_region_run
-    (lr wd beta1 beta2 : ℝ) (n B : Nat)
+    (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (s₀ : BlockState) (xs ys zs : Fin B → ℝ)
     (hx : ∀ j : Fin B, s₀.pid * B + j.val < n →
       s₀.readMem ⟨"p"⟩ (s₀.pid * B + j.val) = xs j)
@@ -597,13 +597,13 @@ theorem update_fn_kernel_region_run
           s1.mem r o = s₀.mem r o) := by
   have hne : (⟨"p"⟩ : RegionName) ≠ ⟨"exp_avg"⟩ := by decide
   obtain ⟨s1, hs1⟩ := Option.isSome_iff_exists.mp
-    (adam_exec_isSome ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩ lr wd beta1 beta2 n B s₀)
+    (adam_exec_isSome (hBlock := hBlock) (hBlock' := hBlock') ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩ lr wd beta1 beta2 n B s₀)
   have hs1' : exec ((update_fn_kernel ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
       lr wd beta1 beta2 n B).toAlgKernel) s₀ = some s1 := hs1
   refine ⟨s1, hs1', ?_, ?_, ?_⟩
   · -- p window: the in-place parameter update realizes `lionParam`.
     intro j hj
-    have h := update_fn_kernel_p_correct ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
+    have h := update_fn_kernel_p_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
       lr wd beta1 beta2 n B s₀ s1 hne hs1 j
     rw [show linearOffset s₀ B j = s₀.pid * B + j.val from rfl] at h
     rw [h, if_pos hj]
@@ -612,7 +612,7 @@ theorem update_fn_kernel_region_run
       hx j hj, hy j hj, hz j hj]
   · -- exp_avg window: the in-place momentum update realizes `lionMomentum`.
     intro j hj
-    have h := update_fn_kernel_exp_avg_correct ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
+    have h := update_fn_kernel_exp_avg_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
       lr wd beta1 beta2 n B s₀ s1 (fun hc => hne hc.symm) hs1 j
     rw [show linearOffset s₀ B j = s₀.pid * B + j.val from rfl] at h
     rw [h, if_pos hj]
@@ -621,7 +621,7 @@ theorem update_fn_kernel_region_run
       hy j hj, hz j hj]
   · -- frame off the two active output windows.
     intro r o h1 h2
-    exact adamWritesFP_frame_cell ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
+    exact adamWritesFP_frame_cell (hBlock := hBlock) (hBlock' := hBlock') ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
       lr wd beta1 beta2 n B hne s₀ s1 hs1' r o h1 h2
 
 section Optimized

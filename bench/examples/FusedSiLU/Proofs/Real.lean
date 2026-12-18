@@ -56,7 +56,7 @@ theorem unfused_projection (xReg gateReg residualReg zReg siluReg outReg : Regio
       Except.ok (unfusedMathKernel xReg gateReg residualReg zReg siluReg outReg B).toAlgKernel := by
   simp [fusedMathKernel, residualMathKernel, unfusedMathKernel]
 
-theorem gate_region_run (B : Nat) (s : BlockState) (xs gs : Fin B → ℝ)
+theorem gate_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (xs gs : Fin B → ℝ)
     (hxs : ∀ i : Fin B, s.readMem "x" (s.pid * B + i.val) = xs i)
     (hgs : ∀ i : Fin B, s.readMem "gate" (s.pid * B + i.val) = gs i) :
     ∃ s1, exec (silu_gateKernel "x" "gate" "z" B).toAlgKernel s = some s1 ∧
@@ -69,7 +69,7 @@ theorem gate_region_run (B : Nat) (s : BlockState) (xs gs : Fin B → ℝ)
     rfl
   simp only [BlockState.pid_eq] at hxs hgs ⊢
   simp [silu_gateKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Tile.bop, NumericDType.add, NumericDType.mul]
+    Tile.bop, NumericDType.add, NumericDType.mul, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hxs, hgs]
@@ -81,7 +81,7 @@ theorem gate_region_run (B : Nat) (s : BlockState) (xs gs : Fin B → ℝ)
           (fun k _ => Ne.symm (ho k.1)) _).trans rfl
       · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
 
-theorem silu_region_run (B : Nat) (s : BlockState) (zs : Fin B → ℝ)
+theorem silu_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (zs : Fin B → ℝ)
     (hzs : ∀ i : Fin B, s.readMem "z" (s.pid * B + i.val) = zs i) :
     ∃ s1, exec (silu_activationKernel "z" "silu" B).toAlgKernel s = some s1 ∧
       (∀ i : Fin B, s1.readMem "silu" (s.pid * B + i.val) = zs i * Real.sigmoid (zs i)) ∧
@@ -93,7 +93,7 @@ theorem silu_region_run (B : Nat) (s : BlockState) (zs : Fin B → ℝ)
     rfl
   simp only [BlockState.pid_eq] at hzs ⊢
   simp [silu_activationKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul]
+    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hzs]
@@ -105,7 +105,7 @@ theorem silu_region_run (B : Nat) (s : BlockState) (zs : Fin B → ℝ)
           (fun k _ => Ne.symm (ho k.1)) _).trans rfl
       · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
 
-theorem residual_region_run (B : Nat) (s : BlockState) (ss rs : Fin B → ℝ)
+theorem residual_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (ss rs : Fin B → ℝ)
     (hss : ∀ i : Fin B, s.readMem "silu" (s.pid * B + i.val) = ss i)
     (hrs : ∀ i : Fin B, s.readMem "residual" (s.pid * B + i.val) = rs i) :
     ∃ s1, exec (residualMathKernel "silu" "residual" "out" B).toAlgKernel s = some s1 ∧
@@ -118,7 +118,7 @@ theorem residual_region_run (B : Nat) (s : BlockState) (ss rs : Fin B → ℝ)
     rfl
   simp only [BlockState.pid_eq] at hss hrs ⊢
   simp [residualMathKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Tile.bop, NumericDType.add, NumericDType.mul]
+    Tile.bop, NumericDType.add, NumericDType.mul, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hss, hrs]
@@ -130,7 +130,7 @@ theorem residual_region_run (B : Nat) (s : BlockState) (ss rs : Fin B → ℝ)
           (fun k _ => Ne.symm (ho k.1)) _).trans rfl
       · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
 
-theorem fused_region_run (B : Nat) (s : BlockState) (xs gs rs : Fin B → ℝ)
+theorem fused_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (xs gs rs : Fin B → ℝ)
     (hxs : ∀ i : Fin B, s.readMem "x" (s.pid * B + i.val) = xs i)
     (hgs : ∀ i : Fin B, s.readMem "gate" (s.pid * B + i.val) = gs i)
     (hrs : ∀ i : Fin B, s.readMem "residual" (s.pid * B + i.val) = rs i) :
@@ -144,7 +144,7 @@ theorem fused_region_run (B : Nat) (s : BlockState) (xs gs rs : Fin B → ℝ)
     rfl
   simp only [BlockState.pid_eq] at hxs hgs hrs ⊢
   simp [fusedMathKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul]
+    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hxs, hgs, hrs]
@@ -171,7 +171,7 @@ theorem unfused_exec_split (B : Nat) (s : BlockState) :
   simpa [fusedMathKernel, residualMathKernel, unfusedMathKernel, execR_triv, List.foldl_cons, List.foldl_nil, Option.bind_some,
     Option.bind_assoc] using h
 
-theorem unfused_region_run (B : Nat) (s : BlockState) (xs gs rs : Fin B → ℝ)
+theorem unfused_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (xs gs rs : Fin B → ℝ)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * B + i.val) = xs i)
     (hg : ∀ i : Fin B, s.readMem "gate" (s.pid * B + i.val) = gs i)
     (hr : ∀ i : Fin B, s.readMem "residual" (s.pid * B + i.val) = rs i) :
@@ -183,11 +183,11 @@ theorem unfused_region_run (B : Nat) (s : BlockState) (xs gs rs : Fin B → ℝ)
         (r ≠ "z" ∨ ∀ i : Fin B, o ≠ s.pid * B + i.val) →
         (r ≠ "silu" ∨ ∀ i : Fin B, o ≠ s.pid * B + i.val) →
         s3.mem r o = s.mem r o) := by
-  obtain ⟨s1, he1, hz, hf1⟩ := gate_region_run B s xs gs hx hg
+  obtain ⟨s1, he1, hz, hf1⟩ := gate_region_run (hBlock := hBlock) (hBlock' := hBlock') B s xs gs hx hg
   have hp1 := exec_pid he1
   have hz' : ∀ i : Fin B, s1.readMem "z" (s1.pid * B + i.val) = xs i * gs i := by
     simpa only [hp1] using hz
-  obtain ⟨s2, he2, hs, hf2⟩ := silu_region_run B s1 (fun i => xs i * gs i) hz'
+  obtain ⟨s2, he2, hs, hf2⟩ := silu_region_run (hBlock := hBlock) (hBlock' := hBlock') B s1 (fun i => xs i * gs i) hz'
   have hp2 : s2.pid = s.pid := (exec_pid he2).trans hp1
   have hs' : ∀ i : Fin B, s2.readMem "silu" (s2.pid * B + i.val) =
       (xs i * gs i) * Real.sigmoid (xs i * gs i) := by
@@ -197,7 +197,7 @@ theorem unfused_region_run (B : Nat) (s : BlockState) (xs gs rs : Fin B → ℝ)
     rw [hp2]
     exact (BlockState.readMem_congr (hf2 "residual" _ (Or.inl (by decide)))).trans
       ((BlockState.readMem_congr (hf1 "residual" _ (Or.inl (by decide)))).trans (hr i))
-  obtain ⟨s3, he3, hv, hf3⟩ := residual_region_run B s2
+  obtain ⟨s3, he3, hv, hf3⟩ := residual_region_run (hBlock := hBlock) (hBlock' := hBlock') B s2
     (fun i => (xs i * gs i) * Real.sigmoid (xs i * gs i)) rs hs' hr'
   refine ⟨s3, ?_, ?_, ?_⟩
   · rw [unfused_exec_split, he1, Option.bind_some, he2, Option.bind_some, he3]

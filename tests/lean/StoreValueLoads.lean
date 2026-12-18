@@ -23,8 +23,8 @@ def stores (X H I U : RegionName) : ComputeKernel := triton {
 converts the result to fp32. -/
 example (X H I U : RegionName) : (stores X H I U).surfaceBody[1]? = some
     (.store .real [4] (.region X (.ref .nat [4] "o"))
-      (.compute (.alg .fp32 (.intToReal (.add .int .scalarR
-        (.load .int (.region (Region.cast I) (.ref .nat [4] "o")) .none) (.constInt 1)))))
+      (.compute (.alg .fp32 (.intToReal (.intFit IntType.i32 (.add .int .scalarR
+        (.load .int (.region (Region.cast I) (.ref .nat [4] "o")) .none) (.constInt 1))))))
       .none) := rfl
 
 /-- The bf16 load is a bf16 load, widened for the fp32 store. -/
@@ -269,7 +269,7 @@ def sortLast : ComputeKernel := triton {
 /-- Triton sorts along the last dimension when `dim` is omitted. -/
 example : sortDefault = sortLast := rfl
 
-/-- error: tl.load: `dtype=` differs from the region's declared element type; Triton loads the pointer's element type -/
+/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
 #guard_msgs (error) in
 def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32
@@ -279,7 +279,7 @@ def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton {
   tl.store(Y + o, x.to(tl.float32))
 }
 
-/-- error: tl.load: `dtype=` differs from the region's declared element type; Triton loads the pointer's element type -/
+/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
 #guard_msgs (error) in
 def loadDTypeConflictCast (X Y : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32
@@ -287,6 +287,34 @@ def loadDTypeConflictCast (X Y : RegionName) : ComputeKernel := triton {
   o = tl.arange(0, 4)
   tl.store(Y + o, tl.load(X + o, dtype=tl.float16).to(tl.float32))
 }
+
+/-- error: tl.store: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
+#guard_msgs (error) in
+def storeDType (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  tl.region Y = tl.float32
+  o = tl.arange(0, 4)
+  tl.store(Y + o, tl.load(X + o), dtype=tl.float32)
+}
+
+/-- An int64 load nested in an address keeps the signed channel when the
+region is declared, as Triton's int64 arithmetic does. -/
+def nestedInt64Index (x p o : RegionName) : ComputeKernel := triton {
+  tl.region x = tl.float32, p = tl.int64, o = tl.float32
+  z = tl.arange(0, 4)
+  v = tl.load(x + (z + (tl.load(p + z) % 1024)))
+  tl.store(o + z, v)
+}
+
+theorem nested_int64_index_signed (x p o : RegionName) :
+    (nestedInt64Index x p o).surfaceBody[1]? = some
+      (.assign .real [4] "v" (.compute (.load .fp32
+        (.region x (.castIntToNat (.intFit IntType.i64 (.add .int (.consSame .nil)
+          (.castNatToInt (.ref .nat [4] "z"))
+          (.tritonMod .int .scalarR
+            (.load .int (.region (Region.cast p) (.ref .nat [4] "z")) .none)
+            (.constInt 1024))))))
+        .none))) := rfl
 
 -- Triton 3.7.1 `tl.fma` turns a Python float literal into an fp32 tensor
 -- and an integer literal into an int32 tensor before promotion.
