@@ -33,13 +33,13 @@ import bench.examples.OnlineSoftmax.Proofs.FP
 import bench.examples.OnlineSoftmax.RealCorrect
 open VeriTile Triton VeriTile.Bench.Examples
 example (x y : RegionName) (N : Nat) :
-    (OnlineSoftmax.Kernels.onlineNormalizerKernel x y N).surfaceBody =
+    (OnlineSoftmax.SourceDecomposition.normalizerSource x y N).surfaceBody =
       OnlineSoftmaxFPExecution.initialCode ++
         [.forLoop "i" N (OnlineSoftmaxFPExecution.body x N)] :=
   OnlineSoftmaxFPExecution.kernel_body x y N
 example (x y : RegionName) (N : Nat) :
     (OnlineSoftmax.Kernels.onlineSoftmaxKernel x y N).surfaceBody =
-      (OnlineSoftmax.Kernels.onlineNormalizerKernel x y N).surfaceBody ++
+      (OnlineSoftmax.SourceDecomposition.normalizerSource x y N).surfaceBody ++
         OnlineSoftmaxFPExecution.normalizationBody x y N :=
   OnlineSoftmaxFPExecution.full_kernel_body x y N
 example (x y : RegionName) (N : Nat) :
@@ -47,10 +47,10 @@ example (x y : RegionName) (N : Nat) :
       OnlineSoftmax.Kernels.onlineSoftmaxKernel x y N := rfl
 example (N : Nat) :
     (OnlineSoftmax.onlineSoftmaxIO N).kernel =
-      OnlineSoftmax.Kernels.onlineSoftmaxKernel "x" "y" N := rfl
+      (OnlineSoftmax.Kernels.onlineSoftmaxKernel "x" "y" N).eraseDType := rfl
 example (N : Nat) :
     (OnlineSoftmax.batchSoftmaxIO N).kernel =
-      OnlineSoftmax.Kernels.batchSoftmaxKernel "x" "y" N := rfl
+      (OnlineSoftmax.Kernels.batchSoftmaxKernel "x" "y" N).eraseDType := rfl
 ''')
         self.assertEqual(output, '')
         self.check_lean('''
