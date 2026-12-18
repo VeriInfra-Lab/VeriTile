@@ -196,6 +196,7 @@ def Op.RespectsRegionTyping (Γ : RegionTyping) : Op dtype shape → Prop
       c.RespectsRegionTyping Γ ∧ a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .natRequire c a => c.RespectsRegionTyping Γ ∧ a.RespectsRegionTyping Γ
   | .intRequire c a => c.RespectsRegionTyping Γ ∧ a.RespectsRegionTyping Γ
+  | .natFit _ a | .intFit _ a => a.RespectsRegionTyping Γ
   | .reduceMin _ _ a => a.RespectsRegionTyping Γ
   | .reduceMax _ _ a => a.RespectsRegionTyping Γ
   | .reduceMaxNat _ _ a => a.RespectsRegionTyping Γ
@@ -260,7 +261,7 @@ def Stmt.RespectsRegionTyping (Γ : RegionTyping) : Stmt → Prop
   | .store dtype _ mem val mask =>
       mem.RespectsRegionTyping Γ dtype ∧
       val.RespectsRegionTyping Γ ∧ mask.RespectsRegionTyping Γ
-  | @Stmt.atomicAdd dtype _ _ mem val mask =>
+  | @Stmt.atomicAdd dtype _ _ mem val mask _ =>
       mem.RespectsRegionTyping Γ dtype ∧
       val.RespectsRegionTyping Γ ∧ mask.RespectsRegionTyping Γ
   | .atomicRMW _ dtype _ mem input extraInput mask _ =>

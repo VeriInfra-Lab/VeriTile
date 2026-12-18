@@ -4,8 +4,9 @@ import VeriTile.Triton.DSL
 operands to a common shape first (`semantic.join`). Compiled offline for
 sm_90: `tl.join(v, s)` with `v : [4]` and scalar `s` is `[4, 2]`,
 `tl.join(m, v)` with `m : [4, 4]` is `[4, 4, 2]`, and `tl.interleave(m, v)`
-is `[4, 8]`. Each implicit broadcast lowers like the explicit
-`tl.broadcast_to`. -/
+is `[4, 8]`. The scalar broadcast lowers like the explicit `tl.broadcast_to`;
+the row case has no explicit spelling of the same rank, since Triton's
+`tl.broadcast_to` rejects a rank change, so only its shapes are checked. -/
 namespace VeriTile.Tests.JoinBroadcast
 open VeriTile.Triton
 
@@ -36,16 +37,6 @@ def implicitRow (X : RegionName) : ComputeKernel := triton {
   z = tl.interleave(m, v)
 }
 
-def explicitRow (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  r = tl.arange(0, 4)
-  m = tl.load(X + r[:, None] * 4 + r[None, :])
-  v = tl.load(X + r)
-  y = tl.join(m, tl.broadcast_to(v, [4, 4]))
-  z = tl.interleave(m, tl.broadcast_to(v, [4, 4]))
-}
-
-example (X : RegionName) : (implicitRow X).surfaceBody = (explicitRow X).surfaceBody := rfl
 example (X : RegionName) : ∃ e f, (implicitRow X).surfaceBody.drop 3 =
     [.assign .real [4, 4, 2] "y" e, .assign .real [4, 8] "z" f] := ⟨_, _, rfl⟩
 

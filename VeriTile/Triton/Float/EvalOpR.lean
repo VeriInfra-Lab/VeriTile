@@ -16,6 +16,7 @@ the parametric evaluator is an addition, not a replacement.
 
 import VeriTile.Triton.Semantics.EvalOp
 import VeriTile.Triton.Float.RoundingModel
+import VeriTile.Triton.Float.MachineModel
 
 namespace VeriTile.Triton
 
@@ -23,7 +24,7 @@ set_option maxHeartbeats 800000 in
 /-- `evalOp` parametrized by a `RoundingModel`: float casts round at the
 destination dtype (rounding-event site 1 of 2; site 2 is the narrowing
 store, see `StepR`). Verbatim `evalOp` otherwise. -/
-noncomputable def evalOpR (R : RoundingModel) :
+noncomputable def evalOpR (R : MachineModel) :
     Op dtype shape → BlockState → Option (Tile dtype shape)
   | .const c, _ => some (Tile.scalar (some c : WithBot ℝ))
   | .constFloat h c, _ => some (Tile.scalar (h.ofReal c))
@@ -73,10 +74,10 @@ noncomputable def evalOpR (R : RoundingModel) :
   | .withPrecision _ _ a, s => evalOpR R a s
   | .castFloat src dst a, s => do
       let va ← evalOpR R a s
-      some ⟨fun i => R.cast src dst (va.data i)⟩
+      some ⟨fun i => R.round.cast src dst (va.data i)⟩
   | .castFloatTowardZero src dst a, s => do
       let va ← evalOpR R a s
-      some ⟨fun i => R.castTowardZero src dst (va.data i)⟩
+      some ⟨fun i => R.round.castTowardZero src dst (va.data i)⟩
   | .negFloat dtype a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => dtype.ofWithBot ((dtype.toWithBot (va.data i)).map (fun x => -x))⟩
@@ -244,10 +245,20 @@ noncomputable def evalOpR (R : RoundingModel) :
         ⟨fun i => FloatDType.cast right .real (vb.data i)⟩
       some ⟨fun i => FloatDType.cast .real out
         (WithBot.realAdd (product.data i) (FloatDType.cast out .real (vc.data i)))⟩
-  | .dotInt (batch := batch) a b _, s => do
-      let va ← evalOpR R a s
-      let vb ← evalOpR R b s
-      some (Tile.dotInt batch va vb)
+  | .dotInt (batch := batch) a b _, s =>
+      -- Triton 3.7.1 multiplies int8 operands into an int32 result with no
+      -- overflow check, even under `debug=True` (`semantic.dot`): the machine
+      -- modes read it as an int32 result that wraps.
+      match R.int with
+      | .exact => do
+          let va ← evalOpR R a s
+          let vb ← evalOpR R b s
+          some (Tile.dotInt batch va vb)
+      | m => do
+          let va ← evalOpR R a s
+          let vb ← evalOpR R b s
+          let v ← (⟨IntType.i32, FitKind.wraps⟩ : IntCheck).fitAll m (Tile.dotInt batch va vb).data
+          some ⟨v⟩
   | .expandDim axis a, s => return Tile.expandDim axis (← evalOpR R a s)
   | .where c a b, s => do
       let vc ← evalOpR R c s
@@ -265,6 +276,28 @@ noncomputable def evalOpR (R : RoundingModel) :
       let vc ← evalOpR R c s
       let va ← evalOpR R a s
       if (TileShape.allIndices shape).all (fun i => vc.data i) then some va else none
+  | .natFit c a, s =>
+      match R.int with
+      | .exact =>
+          if c.ty.signed || c.kind == .undefined then evalOpR R a s
+          else do
+            let va ← evalOpR R a s
+            some ⟨fun i => va.data i % 2 ^ c.ty.width⟩
+      | m => do
+          let va ← evalOpR R a s
+          let v ← c.fitNatAll m va.data
+          some ⟨v⟩
+  | .intFit c a, s =>
+      match R.int with
+      | .exact =>
+          if c.ty.signed || c.kind == .undefined then evalOpR R a s
+          else do
+            let va ← evalOpR R a s
+            some ⟨fun i => va.data i % 2 ^ c.ty.width⟩
+      | m => do
+          let va ← evalOpR R a s
+          let v ← c.fitAll m va.data
+          some ⟨v⟩
   | .transpose (batch := batch) a, s => do
       let va ← evalOpR R a s
       some (Tile.transpose batch va)
@@ -532,6 +565,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
       simp only [evalOpR, evalOp, evalOpR_triv c s, evalOpR_triv a s]
   | _, _, .intRequire c a, s => by
       simp only [evalOpR, evalOp, evalOpR_triv c s, evalOpR_triv a s]
+  | _, _, .natFit _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
+  | _, _, .intFit _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .transpose a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .reshape _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .remap _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
@@ -595,18 +630,49 @@ decreasing_by all_goals (simp_wf <;> omega)
 
 end
 
-@[simp] theorem evalOpR_castFloat (R : RoundingModel) (src dst : FloatDType) {shape : TileShape}
+/-- In the exact integer mode a signed integer result is its exact value. -/
+theorem evalOpR_natFit_exact_signed (R : RoundingModel) {shape : TileShape} {c : IntCheck}
+    (h : c.ty.signed = true) (a : Op .nat shape) (s : BlockState) :
+    evalOpR (R : MachineModel) (.natFit c a) s = evalOpR R a s := by
+  simp [evalOpR, h]
+
+theorem evalOpR_intFit_exact_signed (R : RoundingModel) {shape : TileShape} {c : IntCheck}
+    (h : c.ty.signed = true) (a : Op .int shape) (s : BlockState) :
+    evalOpR (R : MachineModel) (.intFit c a) s = evalOpR R a s := by
+  simp [evalOpR, h]
+
+@[simp] theorem evalOpR_natFit_exact_i32 (R : RoundingModel) {shape : TileShape}
+    (a : Op .nat shape) (s : BlockState) :
+    evalOpR (R : MachineModel) (.natFit (IntType.i32 : IntCheck) a) s = evalOpR R a s :=
+  evalOpR_natFit_exact_signed R rfl a s
+
+@[simp] theorem evalOpR_natFit_exact_i64 (R : RoundingModel) {shape : TileShape}
+    (a : Op .nat shape) (s : BlockState) :
+    evalOpR (R : MachineModel) (.natFit (IntType.i64 : IntCheck) a) s = evalOpR R a s :=
+  evalOpR_natFit_exact_signed R rfl a s
+
+@[simp] theorem evalOpR_intFit_exact_i32 (R : RoundingModel) {shape : TileShape}
+    (a : Op .int shape) (s : BlockState) :
+    evalOpR (R : MachineModel) (.intFit (IntType.i32 : IntCheck) a) s = evalOpR R a s :=
+  evalOpR_intFit_exact_signed R rfl a s
+
+@[simp] theorem evalOpR_intFit_exact_i64 (R : RoundingModel) {shape : TileShape}
+    (a : Op .int shape) (s : BlockState) :
+    evalOpR (R : MachineModel) (.intFit (IntType.i64 : IntCheck) a) s = evalOpR R a s :=
+  evalOpR_intFit_exact_signed R rfl a s
+
+@[simp] theorem evalOpR_castFloat (R : MachineModel) (src dst : FloatDType) {shape : TileShape}
     (a : Op src.toTileDType shape) (s : BlockState) :
     evalOpR R (.castFloat src dst a) s = (do
       let va ← evalOpR R a s
-      some (⟨fun i => R.cast src dst (va.data i)⟩ : Tile dst.toTileDType shape)) := by
+      some (⟨fun i => R.round.cast src dst (va.data i)⟩ : Tile dst.toTileDType shape)) := by
   simp [evalOpR]
 
-@[simp] theorem evalOpR_castFloatTowardZero (R : RoundingModel) (src dst : FloatDType)
+@[simp] theorem evalOpR_castFloatTowardZero (R : MachineModel) (src dst : FloatDType)
     {shape : TileShape} (a : Op src.toTileDType shape) (s : BlockState) :
     evalOpR R (.castFloatTowardZero src dst a) s = (do
       let va ← evalOpR R a s
-      some (⟨fun i => R.castTowardZero src dst (va.data i)⟩ :
+      some (⟨fun i => R.round.castTowardZero src dst (va.data i)⟩ :
         Tile dst.toTileDType shape)) := by
   simp [evalOpR]
 

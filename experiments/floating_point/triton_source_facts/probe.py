@@ -1395,6 +1395,64 @@ def integer_literal_arithmetic(X, H, CASE: tl.constexpr):
 
 
 @triton.jit
+def broadcast_rank(X, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    x = tl.load(X + o)
+    s = tl.load(X)
+    z = tl.load(X + o[:, None] * 4 + o[None, :])
+    if CASE == "tl.broadcast_to(s, [4, 4])":
+        r = tl.broadcast_to(s, [4, 4])
+    elif CASE == "tl.broadcast_to(x, [4, 4])":
+        r = tl.broadcast_to(x, [4, 4])
+    elif CASE == "tl.broadcast_to(x[None, :], [4, 4])":
+        r = tl.broadcast_to(x[None, :], [4, 4])
+    elif CASE == "tl.broadcast_to(z, [4, 4, 4])":
+        r = tl.broadcast_to(z, [4, 4, 4])
+    elif CASE == "tl.broadcast_to(1.5, [4, 4])":
+        r = tl.broadcast_to(1.5, [4, 4])
+    elif CASE == "z + x":
+        r = z + x
+    tl.static_print("result", r.type)
+
+
+@triton.jit
+def where_fma_operands(X, H, I, U, CASE: tl.constexpr):
+    o = tl.arange(0, 4)
+    x = tl.load(X + o)
+    h = tl.load(H + o)
+    i = tl.load(I + o)
+    u = tl.load(U + o)
+    c = x > 0.0
+    d = x > 1.0
+    if CASE == "tl.where(x, x, 0.0)":
+        r = tl.where(x, x, 0.0)
+    elif CASE == "tl.where(h, x, 0.0)":
+        r = tl.where(h, x, 0.0)
+    elif CASE == "tl.where(c, True, 0)":
+        r = tl.where(c, True, 0)
+    elif CASE == "tl.where(c, True, False)":
+        r = tl.where(c, True, False)
+    elif CASE == "tl.where(c, True, 2.5)":
+        r = tl.where(c, True, 2.5)
+    elif CASE == "tl.where(c, True, x)":
+        r = tl.where(c, True, x)
+    elif CASE == "tl.where(c, True, i)":
+        r = tl.where(c, True, i)
+    elif CASE == "tl.where(c, d, 0)":
+        r = tl.where(c, d, 0)
+    elif CASE == "tl.where(c, d, i)":
+        r = tl.where(c, d, i)
+    elif CASE == "tl.fma(x, i, x)":
+        r = tl.fma(x, i, x)
+    elif CASE == "tl.fma(i, x, x)":
+        r = tl.fma(i, x, x)
+    elif CASE == "tl.fma(x, x, u)":
+        r = tl.fma(x, x, u)
+    elif CASE == "tl.fma(x, c, x)":
+        r = tl.fma(x, c, x)
+
+
+@triton.jit
 def reduction_type(A, O, CASE: tl.constexpr):
     x = tl.load(A + tl.arange(0, 4))
     if CASE == "tl.max(x, axis=0)":
@@ -2177,6 +2235,30 @@ def main():
         product = re.search(r"arith\.(mulf|addf) [^\n]*: (?:tensor<4x)?(\w+)", text)
         print(f"  {case}: constants " + ", ".join(f"{v} {t}" for v, t in constants if v not in ("0", "4"))
               + f"; {product.group(1)} on {product.group(2)}")
+
+    print("\n== tl.broadcast_to and rank (source IR)")
+    for case in ("tl.broadcast_to(s, [4, 4])", "tl.broadcast_to(x, [4, 4])", "tl.broadcast_to(x[None, :], [4, 4])",
+                 "tl.broadcast_to(z, [4, 4, 4])", "tl.broadcast_to(1.5, [4, 4])", "z + x"):
+        try:
+            source_ir(broadcast_rank, {"CASE": case}, {"X": "*fp32", "CASE": "constexpr"}, target)
+            print(f"  {case}: accepted")
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:90]}")
+
+    print("\n== tl.where and tl.fma: Bool and integer operands (source IR)")
+    print("c = x > 0.0 and d = x > 1.0 are Bool tensors")
+    for case in ("tl.where(x, x, 0.0)", "tl.where(h, x, 0.0)", "tl.where(c, True, 0)", "tl.where(c, True, False)", "tl.where(c, True, 2.5)", "tl.where(c, True, x)", "tl.where(c, True, i)", "tl.where(c, d, 0)", "tl.where(c, d, i)", "tl.fma(x, i, x)", "tl.fma(i, x, x)", "tl.fma(x, x, u)", "tl.fma(x, c, x)"):
+        try:
+            text = source_ir(where_fma_operands, {"CASE": case},
+                             {"X": "*fp32", "H": "*bf16", "I": "*i32", "U": "*u8", "CASE": "constexpr"}, target)
+            found = [line for line in text.splitlines() if re.search(r"arith\.select|math\.fma", line)]
+            result = re.sub(r" loc\(.*", "", found[-1]).split(":")[-1].strip() if found else "?"
+            casts = " ".join(dict.fromkeys(re.findall(r"arith\.(sitofp|uitofp|extf|extui|cmpf une|cmpi ne)", text)))
+            print(f"  {case}: {result}; conversions: {casts or 'none'}")
+        except Exception as error:
+            lines = [line for line in str(error).strip().splitlines() if line.strip()]
+            print(f"  {case}: rejected: {lines[-1][:90]}")
 
     print("\n== math function names")
     for name in ("tanh", "tan", "atan", "cosh", "sinh", "exp", "log", "sqrt", "rsqrt", "sin", "cos", "erf"):

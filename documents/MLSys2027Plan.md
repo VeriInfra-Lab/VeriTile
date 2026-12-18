@@ -12,8 +12,7 @@ VeriTile 是用于 ML kernel 的验证框架。论文需要分别展示两条证
 
 - `RealCorrect.lean` 在实数语义下证明源程序实现独立数学公式，保留适用的输入、索引、
   内存、调度与输出条件。
-- `FPEquiv.lean` 保留源精度、cast、FMA 区别和计算顺序，使用固定软件模型内的严格证书
-  及显式实验原子，证明 `original ≡[R] candidate` 并报告实际依赖。
+- `FPEquiv.lean` 保留源精度、cast、FMA 区别和计算顺序，使用显式实验原子，证明 `original ≡[R] candidate` 并报告实际依赖。
 
 Two-gates 测量固定精度、后端和分布下的局部表达式对。均值门检查带符号的 local-ULP
 偏差，峰值门比较双方相对 oracle 的最大绝对误差。实验只为对应原子提供数值证据；
@@ -54,7 +53,7 @@ Lean 准入表与实验报告分别维护。导出规则数据和证明使用仍
 | 源程序与候选 | 逐句对应的 Python/Lean 函数体、转换、mask、分支与调用顺序 |
 | Real 证明 | 成功执行、源访问安全、输出公式与 memory frame |
 | FP 证明 | 比较的实际程序对、精度、局部关系、归约/调度计划及其适用条件 |
-| 依赖 | `#print_fp_assumptions` 的严格证书、实验原子与 unresolved 前提 |
+| 依赖 | `#print_fp_assumptions` 的实验原子与 unresolved 前提 |
 | 验收 | 源码对照、Lean 构建、公理审计、statement 检查和 comparator 重放 |
 
 参数化抽象舍入模型的结果要标明其算术与舍入点。

@@ -27,16 +27,17 @@ def called (X Y : RegionName) (stride N : Nat) : ComputeKernel :=
       saved_stride = stride
     }
 
-/-- The original argument survives a callee's local reassignment. Its store
+/-- The original argument survives a callee's local reassignment. `stride`
+is an int32 argument, so `stride + 1` exists only below 2^31. Its store
 uses the updated local value and retains the actual typed FP32 load. -/
 theorem parameter_scope {α : Type} [Inhabited α] (M : Algebra α)
-    (X Y : RegionName) (stride N : Nat) (s : State α) :
+    (X Y : RegionName) (stride N : Nat) (s : State α) (hs : stride + 1 < 2147483648) :
     ∃ t, exec M (called X Y stride N) s=some t ∧
       t.regs .nat [] "saved_stride"=some (fun _=>stride) ∧
       t.mem=(s.write Y 0 (.mk .real (M.fp32Load ((s.mem X (stride+1)).read .real)))).mem := by
   simp [called,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
     evalOp_unfold,Option.bind,numeric,bop,State.setReg,store,ComputeDType.eraseDType,
-    ofFloat,toFloat,State.write]
+    ofFloat,toFloat,State.write,hs]
 
 #axiomsClean parameter_scope
 

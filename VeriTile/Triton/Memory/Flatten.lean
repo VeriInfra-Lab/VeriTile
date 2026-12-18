@@ -259,6 +259,8 @@ def flattenOp (A : FlatAlloc) :
   | _, _, .ite c a b => .ite (A.flattenOp c) (A.flattenOp a) (A.flattenOp b)
   | _, _, .natRequire c a => .natRequire (A.flattenOp c) (A.flattenOp a)
   | _, _, .intRequire c a => .intRequire (A.flattenOp c) (A.flattenOp a)
+  | _, _, .natFit t a => .natFit t (A.flattenOp a)
+  | _, _, .intFit t a => .intFit t (A.flattenOp a)
   | _, _, .reduceMin ax kd a => .reduceMin ax kd (A.flattenOp a)
   | _, _, .reduceMax ax kd a => .reduceMax ax kd (A.flattenOp a)
   | _, _, .reduceMaxNat ax kd a => .reduceMaxNat ax kd (A.flattenOp a)
@@ -371,8 +373,8 @@ def flattenStmt (A : FlatAlloc) : Stmt → Stmt
   | .assign d sh n e => .assign d sh n (A.flattenOp e)
   | .store d sh mem v mask =>
       .store d sh (A.flattenAccess mem) (A.flattenOp v) (A.flattenMask mask)
-  | .atomicAdd nd sh mem v mask =>
-      .atomicAdd nd sh (A.flattenAccess mem) (A.flattenOp v) (A.flattenMask mask)
+  | .atomicAdd nd sh mem v mask width =>
+      .atomicAdd nd sh (A.flattenAccess mem) (A.flattenOp v) (A.flattenMask mask) width
   | .atomicRMW op d sh mem input extra mask dest =>
       .atomicRMW op d sh (A.flattenAccess mem) (A.flattenOp input)
         (extra.map A.flattenOp) (A.flattenMask mask) dest
@@ -595,6 +597,7 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .ite c a b => c.FlattenOk ∧ a.FlattenOk ∧ b.FlattenOk
   | .natRequire c a => c.FlattenOk ∧ a.FlattenOk
   | .intRequire c a => c.FlattenOk ∧ a.FlattenOk
+  | .natFit _ a | .intFit _ a => a.FlattenOk
   | .reduceMin _ _ a => a.FlattenOk
   | .reduceMax _ _ a => a.FlattenOk
   | .reduceMaxNat _ _ a => a.FlattenOk
@@ -739,6 +742,7 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .ite c a b => c.FlattenOkR ∧ a.FlattenOkR ∧ b.FlattenOkR
   | .natRequire c a => c.FlattenOkR ∧ a.FlattenOkR
   | .intRequire c a => c.FlattenOkR ∧ a.FlattenOkR
+  | .natFit _ a | .intFit _ a => a.FlattenOkR
   | .reduceMin _ _ a => a.FlattenOkR
   | .reduceMax _ _ a => a.FlattenOkR
   | .reduceMaxNat _ _ a => a.FlattenOkR
@@ -1034,6 +1038,7 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .ite c a b => c.SafeAt bounds s ∧ a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .natRequire c a => c.SafeAt bounds s ∧ a.SafeAt bounds s
   | .intRequire c a => c.SafeAt bounds s ∧ a.SafeAt bounds s
+  | .natFit _ a | .intFit _ a => a.SafeAt bounds s
   | .reduceMin _ _ a => a.SafeAt bounds s
   | .reduceMax _ _ a => a.SafeAt bounds s
   | .reduceMaxNat _ _ a => a.SafeAt bounds s
@@ -1847,6 +1852,16 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
         evalOp_flatten A hd hcov a s hma hka hu,
         A.trTileFun_data (d := .bool) (by decide) (by decide),
         A.trTileFun_data (d := .int) (by decide) (by decide), Option.map_id, id_eq]
+  | _, _, .intFit t a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data (d := .int) (by decide) (by decide), Option.map_id, id_eq]
+  | _, _, .natFit t a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data (d := .nat) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .transpose a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
@@ -2634,7 +2649,7 @@ def Stmt.TraceSafe (bounds : RegionBounds) : Stmt → BlockState → Prop
   | .store _ _ mem val mask, s =>
       mem.SafeAt bounds s ∧ val.SafeAt bounds s ∧ mask.SafeAt bounds s ∧
       mem.ActiveAddressSafe bounds s (mask.Active s)
-  | .atomicAdd _ _ mem val mask, s =>
+  | .atomicAdd _ _ mem val mask _, s =>
       mem.SafeAt bounds s ∧ val.SafeAt bounds s ∧ mask.SafeAt bounds s ∧
       mem.ActiveAddressSafe bounds s (mask.Active s)
   | .atomicRMW _ _ _ mem input extra mask _, s =>
@@ -3338,7 +3353,7 @@ def Stmt.FlattenOk : Stmt → Prop
         | .none => True
         | .mask m => m.FlattenOk
         | .maskOther m o => m.FlattenOk ∧ o.FlattenOk)
-  | .atomicAdd _ _ mem val mask =>
+  | .atomicAdd _ _ mem val mask _ =>
       (match mem with
         | .region _ off => off.FlattenOk
         | .ptr p => p.FlattenOk
@@ -3392,7 +3407,7 @@ def Stmt.FlattenOkR : Stmt → Prop
         | .none => True
         | .mask m => m.FlattenOkR
         | .maskOther m o => m.FlattenOkR ∧ o.FlattenOkR)
-  | .atomicAdd _ _ mem val mask =>
+  | .atomicAdd _ _ mem val mask _ =>
       (match mem with
         | .region _ off => off.FlattenOkR
         | .ptr p => p.FlattenOkR
@@ -3448,7 +3463,7 @@ theorem Stmt.FlattenOk.toR : ∀ (st : Stmt), st.FlattenOk → st.FlattenOkR
         | none => trivial
         | mask m => exact hmask.toR
         | maskOther m o => exact ⟨hmask.1.toR, hmask.2.toR⟩
-  | .atomicAdd _ _ mem val mask, h => by
+  | .atomicAdd _ _ mem val mask _, h => by
       simp only [Stmt.FlattenOk] at h
       simp only [Stmt.FlattenOkR]
       obtain ⟨hmem, hval, hmask⟩ := h
@@ -3755,7 +3770,7 @@ theorem stepStmt_undef : ∀ (st : Stmt) (s s' : BlockState),
                         = some s' := h
                     obtain rfl := Option.some_inj.mp h
                     exact foldl_guarded_write_undef ..
-  | .atomicAdd nd sh mem val mask, s, s', _, h => by
+  | .atomicAdd nd sh mem val mask _, s, s', _, h => by
       rcases mask with _ | m | ⟨m, o⟩ <;> rcases mem with ⟨r, off⟩ | p | ⟨p, bc⟩
       · simp only [stepStmt] at h
         cases hvv : evalOp val s with
@@ -4349,7 +4364,7 @@ theorem FlatAlloc.stepStmt_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       FlatAlloc.trCarrier_blockPtr_address,
                       FlatAlloc.trCarrier_blockPtr_inBounds]
                     rfl
-  | .atomicAdd nd sh mem val mask, s, hms, hok, hu => by
+  | .atomicAdd nd sh mem val mask _, s, hms, hok, hu => by
       simp only [Stmt.TraceSafe] at hms
       simp only [Stmt.FlattenOk] at hok
       simp only [FlatAlloc.flattenStmt]
@@ -5072,6 +5087,882 @@ theorem FlatAlloc.stepForRangeIntAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
 
 end
 
+
+/-! ## Tensor shapes
+
+Flattening relocates memory addresses and keeps every tensor shape, so a
+kernel with valid shapes flattens to one with valid shapes. -/
+
+set_option maxHeartbeats 3200000 in
+/-- Flattening keeps every tensor shape. -/
+theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
+    ∀ {d : TileDType} {sh : TileShape} (e : Op d sh), e.ShapesValid →
+      (A.flattenOp e).ShapesValid
+  | _, _, .const x, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .constFloat dt x, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .constNat n, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .constInt n, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .constBool b, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .negInf, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .programId ax, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .numPrograms ax, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .ref d sh n, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .arange n, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .philox4x32 cfg plan field seed c0 c1 c2 c3, h => by
+      have ih_seed := A.shapesValid_flattenOp seed
+      have ih_c0 := A.shapesValid_flattenOp c0
+      have ih_c1 := A.shapesValid_flattenOp c1
+      have ih_c2 := A.shapesValid_flattenOp c2
+      have ih_c3 := A.shapesValid_flattenOp c3
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .uniform32 word, h => by
+      have ih_word := A.shapesValid_flattenOp word
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .rand cfg seed offsets, h => by
+      have ih_seed := A.shapesValid_flattenOp seed
+      have ih_offsets := A.shapesValid_flattenOp offsets
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .randTensor cfg seed offsets, h => by
+      have ih_seed := A.shapesValid_flattenOp seed
+      have ih_offsets := A.shapesValid_flattenOp offsets
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .broadcast e sh, h => by
+      have ih_e := A.shapesValid_flattenOp e
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .full sh e, h => by
+      have ih_e := A.shapesValid_flattenOp e
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .withPrecision dtype precision a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .castFloat src dst a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .negFloat dtype a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .absFloat dtype a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .floatToInt precision src width a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .floatToNat precision src width a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .castNatToInt a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .castIntToNat a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .castRealToInt8 a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .decodeFloat8E5 dst a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .add nd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .sub nd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .mul nd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .div nd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .divRN bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .floorDiv id bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .mod id bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .bitAnd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .bitOr bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .bitXor bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .shiftLeft bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .shiftRight bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .exp a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .libdeviceExp a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .libdeviceLog a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .libdeviceExpm1 a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .libdeviceTanh a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .libdeviceLog1p a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .exp2 a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .log a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .log2 a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .sigmoid a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .sqrt a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .sqrtRN a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .rsqrt a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .libdeviceRsqrt a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .tanh a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .sin a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .cos a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .tan a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .atan a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .cosh a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .sinh a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .erf a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .minPosInf a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .lt cd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .le cd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .eq cd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .gt cd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .ge cd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .ne cd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .boolAnd bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .boolOr bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .boolNot a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .max2 bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .maximumFloat dtype bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .minimumFloat dtype bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .pow bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .libdevicePowi bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .where c a b, h => by
+      have ih_c := A.shapesValid_flattenOp c
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .ite c a b, h => by
+      have ih_c := A.shapesValid_flattenOp c
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .natRequire c a, h => by
+      have ih_c := A.shapesValid_flattenOp c
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .intRequire c a, h => by
+      have ih_c := A.shapesValid_flattenOp c
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .natFit t a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .intFit t a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .reduceMin ax kd a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .reduceMax ax kd a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .reduceMaxNat ax kd a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .reduceMaxInt ax kd a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .reduceSumInt ax kd a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .reduceSum ax kd a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .reduceSumBool ax kd a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .reduceSumTyped dtype ax kd a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .reduceMaxTyped dtype ax kd a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .scan op ax dir a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .argMax ax a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .argMaxInt ax a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .argMaxTyped dtype ax a p, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .indexedMaxValue dtype ax a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .argMin ax a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .sort ax a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .dot (options := options) a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .dotTyped left right out a b options, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .dotAcc left right out a b acc options, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      have ih_acc := A.shapesValid_flattenOp acc
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .dotInt (options := options) a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .transpose a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .reshape outSh a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .remap outSh f a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .join a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .split side a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .expandDim ax a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .ptrBase r, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .ptrAdd bc p o, h => by
+      have ih_p := A.shapesValid_flattenOp p
+      have ih_o := A.shapesValid_flattenOp o
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .ptrSub bc p o, h => by
+      have ih_p := A.shapesValid_flattenOp p
+      have ih_o := A.shapesValid_flattenOp o
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .makeBlockPtr r bo ps bs strides offs, h => by
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .makeBlockPtrDyn r bo ps bs strides offs, h => by
+      have ih_bo := A.shapesValid_flattenOp bo
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .advanceBlockPtr p ds, h => by
+      have ih_p := A.shapesValid_flattenOp p
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .natToReal a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .intToReal a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .makeBlockPtrDynOffsets r bo ps bs strides offs, h => by
+      have ih_bo := A.shapesValid_flattenOp bo
+      have ih_offs : ∀ o ∈ offs, o.ShapesValid → (A.flattenOp o).ShapesValid :=
+        fun o _ ho => A.shapesValid_flattenOp o ho
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .makeBlockPtrDynMetadata r bo ps bs strides offs, h => by
+      have ih_bo := A.shapesValid_flattenOp bo
+      have ih_strides : ∀ o ∈ strides, o.ShapesValid → (A.flattenOp o).ShapesValid :=
+        fun o _ ho => A.shapesValid_flattenOp o ho
+      have ih_offs : ∀ o ∈ offs, o.ShapesValid → (A.flattenOp o).ShapesValid :=
+        fun o _ ho => A.shapesValid_flattenOp o ho
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .advanceBlockPtrDyn p ds, h => by
+      have ih_p := A.shapesValid_flattenOp p
+      have ih_ds : ∀ o ∈ ds, o.ShapesValid → (A.flattenOp o).ShapesValid :=
+        fun o _ ho => A.shapesValid_flattenOp o ho
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .load d (.region r off) (.none) padding, h => by
+      have ih_off := A.shapesValid_flattenOp off
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .load d (.region r off) (.mask m) padding, h => by
+      have ih_off := A.shapesValid_flattenOp off
+      have ih_m := A.shapesValid_flattenOp m
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .load d (.region r off) (.maskOther m o) padding, h => by
+      have ih_off := A.shapesValid_flattenOp off
+      have ih_m := A.shapesValid_flattenOp m
+      have ih_o := A.shapesValid_flattenOp o
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .load d (.ptr p) (.none) padding, h => by
+      have ih_p := A.shapesValid_flattenOp p
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .load d (.ptr p) (.mask m) padding, h => by
+      have ih_p := A.shapesValid_flattenOp p
+      have ih_m := A.shapesValid_flattenOp m
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .load d (.ptr p) (.maskOther m o) padding, h => by
+      have ih_p := A.shapesValid_flattenOp p
+      have ih_m := A.shapesValid_flattenOp m
+      have ih_o := A.shapesValid_flattenOp o
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .load d (.blockPtr p bc) (.none) padding, h => by
+      have ih_p := A.shapesValid_flattenOp p
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .load d (.blockPtr p bc) (.mask m) padding, h => by
+      have ih_p := A.shapesValid_flattenOp p
+      have ih_m := A.shapesValid_flattenOp m
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .load d (.blockPtr p bc) (.maskOther m o) padding, h => by
+      have ih_p := A.shapesValid_flattenOp p
+      have ih_m := A.shapesValid_flattenOp m
+      have ih_o := A.shapesValid_flattenOp o
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+termination_by _ _ e => sizeOf e
+decreasing_by
+  all_goals
+    simp_wf
+    try omega
+    try
+      have hs := List.sizeOf_lt_of_mem (by assumption)
+      omega
+
+set_option maxHeartbeats 3200000 in
+/-- Flattening leaves a constexpr expression unchanged: it reads no memory. -/
+theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
+    ∀ {d : TileDType} {sh : TileShape} (e : Op d sh), e.Closed → A.flattenOp e = e
+  | _, _, .const x, h => by
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .constFloat dt x, h => by
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .constNat n, h => by
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .constInt n, h => by
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .constBool b, h => by
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .negInf, h => by simp only [Op.Closed] at h
+  | _, _, .programId ax, h => by simp only [Op.Closed] at h
+  | _, _, .numPrograms ax, h => by simp only [Op.Closed] at h
+  | _, _, .ref d sh n, h => by simp only [Op.Closed] at h
+  | _, _, .arange n, h => by simp only [Op.Closed] at h
+  | _, _, .philox4x32 cfg plan field seed c0 c1 c2 c3, h => by simp only [Op.Closed] at h
+  | _, _, .uniform32 word, h => by simp only [Op.Closed] at h
+  | _, _, .rand cfg seed offsets, h => by simp only [Op.Closed] at h
+  | _, _, .randTensor cfg seed offsets, h => by simp only [Op.Closed] at h
+  | _, _, .broadcast e sh, h => by simp only [Op.Closed] at h
+  | _, _, .full sh e, h => by simp only [Op.Closed] at h
+  | _, _, .withPrecision dtype precision a, h => by simp only [Op.Closed] at h
+  | _, _, .castFloat src dst a, h => by simp only [Op.Closed] at h
+  | _, _, .negFloat dtype a, h => by simp only [Op.Closed] at h
+  | _, _, .absFloat dtype a, h => by simp only [Op.Closed] at h
+  | _, _, .floatToInt precision src width a, h => by simp only [Op.Closed] at h
+  | _, _, .floatToNat precision src width a, h => by simp only [Op.Closed] at h
+  | _, _, .castNatToInt a, h => by
+      have ih_a := A.flattenOp_of_closed a
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .castIntToNat a, h => by
+      have ih_a := A.flattenOp_of_closed a
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .castRealToInt8 a, h => by simp only [Op.Closed] at h
+  | _, _, .decodeFloat8E5 dst a, h => by simp only [Op.Closed] at h
+  | _, _, .add nd bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .sub nd bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .mul nd bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .div nd bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .divRN bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .floorDiv id bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .mod id bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .bitAnd bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .bitOr bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .bitXor bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .shiftLeft bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .shiftRight bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .exp a, h => by simp only [Op.Closed] at h
+  | _, _, .libdeviceExp a, h => by simp only [Op.Closed] at h
+  | _, _, .libdeviceLog a, h => by simp only [Op.Closed] at h
+  | _, _, .libdeviceExpm1 a, h => by simp only [Op.Closed] at h
+  | _, _, .libdeviceTanh a, h => by simp only [Op.Closed] at h
+  | _, _, .libdeviceLog1p a, h => by simp only [Op.Closed] at h
+  | _, _, .exp2 a, h => by simp only [Op.Closed] at h
+  | _, _, .log a, h => by simp only [Op.Closed] at h
+  | _, _, .log2 a, h => by simp only [Op.Closed] at h
+  | _, _, .sigmoid a, h => by simp only [Op.Closed] at h
+  | _, _, .sqrt a, h => by simp only [Op.Closed] at h
+  | _, _, .sqrtRN a, h => by simp only [Op.Closed] at h
+  | _, _, .rsqrt a, h => by simp only [Op.Closed] at h
+  | _, _, .libdeviceRsqrt a, h => by simp only [Op.Closed] at h
+  | _, _, .tanh a, h => by simp only [Op.Closed] at h
+  | _, _, .sin a, h => by simp only [Op.Closed] at h
+  | _, _, .cos a, h => by simp only [Op.Closed] at h
+  | _, _, .tan a, h => by simp only [Op.Closed] at h
+  | _, _, .atan a, h => by simp only [Op.Closed] at h
+  | _, _, .cosh a, h => by simp only [Op.Closed] at h
+  | _, _, .sinh a, h => by simp only [Op.Closed] at h
+  | _, _, .erf a, h => by simp only [Op.Closed] at h
+  | _, _, .minPosInf a, h => by simp only [Op.Closed] at h
+  | _, _, .lt cd bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .le cd bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .eq cd bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .gt cd bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .ge cd bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .ne cd bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .boolAnd bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .boolOr bc a b, h => by
+      have ih_a := A.flattenOp_of_closed a
+      have ih_b := A.flattenOp_of_closed b
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .boolNot a, h => by
+      have ih_a := A.flattenOp_of_closed a
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .max2 bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .maximumFloat dtype bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .minimumFloat dtype bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .pow bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .libdevicePowi bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .where c a b, h => by simp only [Op.Closed] at h
+  | _, _, .ite c a b, h => by simp only [Op.Closed] at h
+  | _, _, .natRequire c a, h => by simp only [Op.Closed] at h
+  | _, _, .intRequire c a, h => by simp only [Op.Closed] at h
+  | _, _, .intFit t a, h => by
+      have ih_a := A.flattenOp_of_closed a
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .natFit t a, h => by
+      have ih_a := A.flattenOp_of_closed a
+      simp only [Op.Closed] at h
+      simp_all [flattenOp]
+  | _, _, .reduceMin ax kd a, h => by simp only [Op.Closed] at h
+  | _, _, .reduceMax ax kd a, h => by simp only [Op.Closed] at h
+  | _, _, .reduceMaxNat ax kd a, h => by simp only [Op.Closed] at h
+  | _, _, .reduceMaxInt ax kd a, h => by simp only [Op.Closed] at h
+  | _, _, .reduceSumInt ax kd a, h => by simp only [Op.Closed] at h
+  | _, _, .reduceSum ax kd a, h => by simp only [Op.Closed] at h
+  | _, _, .reduceSumBool ax kd a, h => by simp only [Op.Closed] at h
+  | _, _, .reduceSumTyped dtype ax kd a, h => by simp only [Op.Closed] at h
+  | _, _, .reduceMaxTyped dtype ax kd a, h => by simp only [Op.Closed] at h
+  | _, _, .scan op ax dir a, h => by simp only [Op.Closed] at h
+  | _, _, .argMax ax a, h => by simp only [Op.Closed] at h
+  | _, _, .argMaxInt ax a, h => by simp only [Op.Closed] at h
+  | _, _, .argMaxTyped dtype ax a p, h => by simp only [Op.Closed] at h
+  | _, _, .indexedMaxValue dtype ax a, h => by simp only [Op.Closed] at h
+  | _, _, .argMin ax a, h => by simp only [Op.Closed] at h
+  | _, _, .sort ax a, h => by simp only [Op.Closed] at h
+  | _, _, .dot (options := options) a b, h => by simp only [Op.Closed] at h
+  | _, _, .dotTyped left right out a b options, h => by simp only [Op.Closed] at h
+  | _, _, .dotAcc left right out a b acc options, h => by simp only [Op.Closed] at h
+  | _, _, .dotInt (options := options) a b, h => by simp only [Op.Closed] at h
+  | _, _, .transpose a, h => by simp only [Op.Closed] at h
+  | _, _, .reshape outSh a, h => by simp only [Op.Closed] at h
+  | _, _, .remap outSh f a, h => by simp only [Op.Closed] at h
+  | _, _, .join a b, h => by simp only [Op.Closed] at h
+  | _, _, .split side a, h => by simp only [Op.Closed] at h
+  | _, _, .expandDim ax a, h => by simp only [Op.Closed] at h
+  | _, _, .ptrBase r, h => by simp only [Op.Closed] at h
+  | _, _, .ptrAdd bc p o, h => by simp only [Op.Closed] at h
+  | _, _, .ptrSub bc p o, h => by simp only [Op.Closed] at h
+  | _, _, .makeBlockPtr r bo ps bs strides offs, h => by simp only [Op.Closed] at h
+  | _, _, .makeBlockPtrDyn r bo ps bs strides offs, h => by simp only [Op.Closed] at h
+  | _, _, .makeBlockPtrDynOffsets r bo ps bs strides offs, h => by simp only [Op.Closed] at h
+  | _, _, .makeBlockPtrDynMetadata r bo ps bs strides offs, h => by simp only [Op.Closed] at h
+  | _, _, .advanceBlockPtr p ds, h => by simp only [Op.Closed] at h
+  | _, _, .advanceBlockPtrDyn p ds, h => by simp only [Op.Closed] at h
+  | _, _, .load d mem mask padding, h => by simp only [Op.Closed] at h
+  | _, _, .natToReal a, h => by simp only [Op.Closed] at h
+  | _, _, .intToReal a, h => by simp only [Op.Closed] at h
+termination_by _ _ e => sizeOf e
+
+/-- A flattened condition selects an arm only if the source condition does. -/
+theorem FlatAlloc.selects_flattenOp (A : FlatAlloc) (c : Op .bool []) (b : Bool)
+    (h : (A.flattenOp c).Selects b) : c.Selects b := by
+  unfold Op.Selects at h ⊢
+  by_cases hc : c.Closed
+  · rw [A.flattenOp_of_closed c hc] at h
+    exact h
+  · exact Or.inl hc
+
+theorem FlatAlloc.shapesValid_flattenAccess (A : FlatAlloc) {d : TileDType} {sh : TileShape}
+    (mem : MemAccess d sh) (h : mem.ShapesValid) : (A.flattenAccess mem).ShapesValid := by
+  cases mem with
+  | region r off =>
+      have := A.shapesValid_flattenOp off
+      simp only [flattenAccess, MemAccess.ShapesValid, Op.ShapesValid, Op.shapeOf] at h ⊢
+      all_goals simp_all
+  | ptr p =>
+      have := A.shapesValid_flattenOp p
+      simp only [flattenAccess, MemAccess.ShapesValid, Op.shapeOf] at h ⊢
+      all_goals simp_all
+  | blockPtr p bc =>
+      have := A.shapesValid_flattenOp p
+      simp only [flattenAccess, MemAccess.ShapesValid, Op.shapeOf] at h ⊢
+      all_goals simp_all
+
+theorem FlatAlloc.shapesValid_flattenMask (A : FlatAlloc) {d : TileDType} {sh : TileShape}
+    (mask : MaskOpt d sh) (h : mask.ShapesValid) : (A.flattenMask mask).ShapesValid := by
+  cases mask with
+  | none => simp [flattenMask, MaskOpt.ShapesValid]
+  | mask m =>
+      have := A.shapesValid_flattenOp m
+      simp only [flattenMask, MaskOpt.ShapesValid, Op.shapeOf] at h ⊢
+      all_goals simp_all
+  | maskOther m o =>
+      have := A.shapesValid_flattenOp m
+      have := A.shapesValid_flattenOp o
+      simp only [flattenMask, MaskOpt.ShapesValid, Op.shapeOf] at h ⊢
+      all_goals simp_all
+
+mutual
+
+/-- Flattening keeps every tensor shape of a statement. -/
+theorem FlatAlloc.shapesValid_flattenStmt (A : FlatAlloc) :
+    (st : Stmt) → st.ShapesValid → (A.flattenStmt st).ShapesValid
+  | .assign d sh n e, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      exact ⟨h.1, A.shapesValid_flattenOp e h.2⟩
+  | .store d sh mem v mask, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      exact ⟨h.1, A.shapesValid_flattenAccess mem h.2.1, A.shapesValid_flattenOp v h.2.2.1,
+        A.shapesValid_flattenMask mask h.2.2.2⟩
+  | .atomicAdd nd sh mem v mask _, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      exact ⟨h.1, A.shapesValid_flattenAccess mem h.2.1, A.shapesValid_flattenOp v h.2.2.1,
+        A.shapesValid_flattenMask mask h.2.2.2⟩
+  | .atomicRMW op d sh mem input extra mask dest, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      refine ⟨h.1, A.shapesValid_flattenAccess mem h.2.1, A.shapesValid_flattenOp input h.2.2.1,
+        ?_, A.shapesValid_flattenMask mask h.2.2.2.2⟩
+      cases extra with
+      | none => trivial
+      | some x => exact A.shapesValid_flattenOp x h.2.2.2.1
+  | .forLoop idx n body, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      exact A.shapesValid_flattenStmts body h
+  | .forRange idx start stop step body, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      exact A.shapesValid_flattenStmts body h
+  | .forRangeDyn idx start stop step body, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      exact ⟨A.shapesValid_flattenOp start h.1, A.shapesValid_flattenOp stop h.2.1,
+        A.shapesValid_flattenOp step h.2.2.1, A.shapesValid_flattenStmts body h.2.2.2⟩
+  | .forRangeInt idx start stop step body, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      exact ⟨A.shapesValid_flattenOp start h.1, A.shapesValid_flattenOp stop h.2.1,
+        A.shapesValid_flattenOp step h.2.2.1, A.shapesValid_flattenStmts body h.2.2.2⟩
+  | .ifThen c body, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      exact ⟨A.shapesValid_flattenOp c h.1,
+        fun hs => A.shapesValid_flattenStmts body (h.2 (A.selects_flattenOp c _ hs))⟩
+  | .ifThenElse c tb eb, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      exact ⟨A.shapesValid_flattenOp c h.1,
+        fun hs => A.shapesValid_flattenStmts tb (h.2.1 (A.selects_flattenOp c _ hs)),
+        fun hs => A.shapesValid_flattenStmts eb (h.2.2 (A.selects_flattenOp c _ hs))⟩
+
+/-- Flattening keeps every tensor shape of a statement list. -/
+theorem FlatAlloc.shapesValid_flattenStmts (A : FlatAlloc) :
+    (body : List Stmt) → Stmt.ShapesValidList body → Stmt.ShapesValidList (A.flattenStmts body)
+  | [], _ => by simp [flattenStmts, Stmt.ShapesValidList]
+  | st :: rest, h => by
+      simp only [flattenStmts, Stmt.ShapesValidList] at h ⊢
+      exact ⟨A.shapesValid_flattenStmt st h.1, A.shapesValid_flattenStmts rest h.2⟩
+
+end
+
 /-- **The flat-memory bridge**: on the covered fragment, running the
 translated kernel on the flattened state is the flattening of the source
 run. Every region-model execution theorem transports along this equation to
@@ -5079,10 +5970,11 @@ a single flat address space. -/
 theorem FlatAlloc.exec_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (k : Kernel)
     (s : BlockState) (hms : k.TraceSafe A.extent s) (hok : k.FlattenOk)
-    (hu : s.undef = (fun _ _ => 0)) :
+    (hu : s.undef = (fun _ _ => 0)) (hv : k.ShapesValid) :
     exec (A.flattenKernel k) (A.flattenState s)
       = (exec k s).map A.flattenState := by
-  simp only [exec, FlatAlloc.flattenKernel]
+  have hv' : (A.flattenKernel k).ShapesValid := A.shapesValid_flattenStmts k.body hv
+  rw [exec_of_shapesValid hv', exec_of_shapesValid hv]
   exact A.stepStmts_flatten hd hcov k.body s hms hok hu
 
 end VeriTile.Triton

@@ -60,11 +60,50 @@ theorem execPipelineR_triv_cons (k : ComputeKernel) (ks : List ComputeKernel)
 
 /-! ## The syntactic split of the concatenated kernel -/
 
-private theorem foldl_execR_none (R : RoundingModel) (ks : List ComputeKernel) :
+private theorem foldl_execR_none (R : MachineModel) (ks : List ComputeKernel) :
     ks.foldl (fun acc k => acc.bind fun s' => execR R k.toAlgKernel s') none = none := by
   induction ks with
   | nil => rfl
   | cons k ks ih => simpa using ih
+
+/-- `execR_toAlgKernel_seq` under any machine model, integer mode included. -/
+theorem execR_toAlgKernel_seq_machine (R : MachineModel)
+    (inputs outputs : List RegionName) (ks : List ComputeKernel) (s : BlockState)
+    (hproj : ∀ k ∈ ks, k.toAlgorithm? = Except.ok k.toAlgKernel) :
+    execR R (ComputeKernel.seq inputs outputs ks).toAlgKernel s =
+      ks.foldl (fun acc k => acc.bind fun s' => execR R k.toAlgKernel s') (some s) := by
+  rw [ComputeKernel.toAlgKernel_seq inputs outputs ks hproj]
+  induction ks generalizing s with
+  | nil =>
+      rw [List.flatMap_nil,
+        execR_of_shapesValid R (show (Kernel.mk inputs outputs []).ShapesValid from trivial)]
+      simp [stepStmtsR]
+  | cons k ks ih =>
+      have ih' := fun s' => ih s' (fun k hk => hproj k (List.mem_cons_of_mem _ hk))
+      have hk : execR R k.toAlgKernel s =
+          shapeGuard (Stmt.ShapesValidList k.body) (stepStmtsR R k.body s) := rfl
+      have hsplit : (Kernel.mk inputs outputs ((k :: ks).flatMap ComputeKernel.body)).ShapesValid ↔
+          Stmt.ShapesValidList k.body ∧
+            (Kernel.mk inputs outputs (ks.flatMap ComputeKernel.body)).ShapesValid := by
+        show Stmt.ShapesValidList (k.body ++ _) ↔ _
+        exact Stmt.shapesValidList_append _ _
+      by_cases hvk : Stmt.ShapesValidList k.body
+      · rw [List.foldl_cons, Option.bind_some, hk, shapeGuard_pos hvk]
+        by_cases hvr : (Kernel.mk inputs outputs (ks.flatMap ComputeKernel.body)).ShapesValid
+        · rw [execR_of_shapesValid R (hsplit.mpr ⟨hvk, hvr⟩)]
+          show stepStmtsR R (k.body ++ ks.flatMap ComputeKernel.body) s = _
+          rw [stepStmtsR_append]
+          cases h : stepStmtsR R k.body s with
+          | none => exact (foldl_execR_none R ks).symm
+          | some s1 =>
+              rw [Option.bind_some, ← ih' s1, execR_of_shapesValid R hvr]
+        · rw [execR_of_not_shapesValid R (fun hv => hvr (hsplit.mp hv).2)]
+          cases h : stepStmtsR R k.body s with
+          | none => exact (foldl_execR_none R ks).symm
+          | some s1 => rw [← ih' s1, execR_of_not_shapesValid R hvr]
+      · rw [List.foldl_cons, Option.bind_some, hk, shapeGuard_neg hvk,
+          execR_of_not_shapesValid R (fun hv => hvk (hsplit.mp hv).1)]
+        exact (foldl_execR_none R ks).symm
 
 /-- Executing the concatenated kernel `ComputeKernel.seq inputs outputs ks`
 is the **no-reset** left fold of the stage executions: registers flow freely
@@ -73,21 +112,8 @@ theorem execR_toAlgKernel_seq (R : RoundingModel)
     (inputs outputs : List RegionName) (ks : List ComputeKernel) (s : BlockState)
     (hproj : ∀ k ∈ ks, k.toAlgorithm? = Except.ok k.toAlgKernel) :
     execR R (ComputeKernel.seq inputs outputs ks).toAlgKernel s =
-      ks.foldl (fun acc k => acc.bind fun s' => execR R k.toAlgKernel s') (some s) := by
-  rw [ComputeKernel.toAlgKernel_seq inputs outputs ks hproj]
-  show stepStmtsR R (ks.flatMap ComputeKernel.body) s = _
-  induction ks generalizing s with
-  | nil => simp [stepStmtsR]
-  | cons k ks ih =>
-      rw [List.flatMap_cons, stepStmtsR_append]
-      have hk : execR R k.toAlgKernel s = stepStmtsR R k.body s := rfl
-      cases h : stepStmtsR R k.body s with
-      | none =>
-          simp only [List.foldl_cons, hk, h, Option.bind_none, Option.bind_some]
-          exact (foldl_execR_none R ks).symm
-      | some s1 =>
-          simp only [List.foldl_cons, hk, h, Option.bind_some]
-          exact ih s1 (fun k hk => hproj k (List.mem_cons_of_mem _ hk))
+      ks.foldl (fun acc k => acc.bind fun s' => execR R k.toAlgKernel s') (some s) :=
+  execR_toAlgKernel_seq_machine R inputs outputs ks s hproj
 
 /-! ## State agreement up to registers -/
 

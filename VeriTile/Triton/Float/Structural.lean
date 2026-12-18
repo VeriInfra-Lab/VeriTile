@@ -10,6 +10,7 @@ explicit numerical operations. Unsupported syntax fails. A structural proof
 must establish successful executions, not equality of two failures.
 -/
 import VeriTile.Triton.Core.Ast
+import VeriTile.Triton.Semantics.ShapeValid
 import VeriTile.Triton.Core.DiscreteReduction
 import VeriTile.Triton.Core.Reshape
 
@@ -402,10 +403,35 @@ is recorded in `experiments/floating_point/narrow_float_lowering/`.
 
 Division is included for completeness only. Triton gives `a / b` on two narrow
 values the type fp32, and the source language does the same, so a division at a
-narrow type does not arise from source. -/
+narrow type does not arise from source.
+
+The widening casts and the operation run in the ambient context `p`. bf16 and
+fp16 addition, subtraction and multiplication use `narrowFP32Binary` instead,
+which runs them at the explicit fp32 precision. -/
 def narrowBinary {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : FloatDType)
     (op : Binary) (a b : α) : α :=
   M.cast p .real d (M.binary p .real op (widenNarrow M p d a) (widenNarrow M p d b))
+
+/-- The precision an operation runs at when its source names `defaultPrecision`
+but no explicit ComputeOp tag is in effect. An explicit tag is kept. -/
+def resolvePrecision (defaultPrecision : ComputeDType) (explicit : Option ComputeDType) :
+    Option ComputeDType := some (explicit.getD defaultPrecision)
+
+/-- `a op b` on two values of the 16-bit type `d` (bf16 or fp16), for addition,
+subtraction and multiplication. Triton widens both operands to fp32, applies
+the fp32 operation and narrows the result: the code is the same as for
+`(a.to(tl.float32) op b.to(tl.float32)).to(d)`. That spelling
+evaluates the widening casts and the operation at the explicit fp32 precision
+and the final narrowing in the ambient context, so this definition does too.
+An explicit ambient ComputeOp tag is kept (`resolvePrecision`).
+
+Unlike `narrowBinary` with `p = none`, the operation is therefore the fp32 one
+of the backend, not its untagged `.real` operation. The result is narrowed
+after each operation: a chain of narrow operations rounds at every step. -/
+def narrowFP32Binary {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : FloatDType)
+    (op : Binary) (a b : α) : α :=
+  let q := resolvePrecision .fp32 p
+  M.cast p .real d (M.binary q .real op (widenNarrow M q d a) (widenNarrow M q d b))
 
 /-- A comparison of two values of the 16-bit type `d` is the fp32 comparison
 of the widened values. -/
@@ -414,13 +440,24 @@ def narrowCompare {α : Type} (M : Algebra α) (p : Option ComputeDType) (d : Fl
   compare.map fun test a b => test (widenNarrow M p d a) (widenNarrow M p d b)
 
 /-- Binary address arithmetic stays exact; floating arithmetic is opaque,
-except that bf16 and fp16 arithmetic is fp32 arithmetic between two casts. -/
+except that bf16 and fp16 arithmetic is fp32 arithmetic between two casts.
+bf16 and fp16 addition, subtraction and multiplication run at the fp32
+precision (`narrowFP32Binary`); the other narrow operations still use
+`narrowBinary`. -/
 def numeric {α : Type} (M : Algebra α) (p : Option ComputeDType) (op : Binary) :
     {dtype : TileDType} → NumericDType dtype → Value α dtype → Value α dtype → Value α dtype
   | _, .real => M.binary p .real op
   | _, .fp32 => M.binary p .fp32 op
-  | _, .fp16 => narrowBinary M p .fp16 op
-  | _, .bf16 => narrowBinary M p .bf16 op
+  | _, .fp16 => match op with
+      | .add => narrowFP32Binary M p .fp16 .add
+      | .sub => narrowFP32Binary M p .fp16 .sub
+      | .mul => narrowFP32Binary M p .fp16 .mul
+      | op => narrowBinary M p .fp16 op
+  | _, .bf16 => match op with
+      | .add => narrowFP32Binary M p .bf16 .add
+      | .sub => narrowFP32Binary M p .bf16 .sub
+      | .mul => narrowFP32Binary M p .bf16 .mul
+      | op => narrowBinary M p .bf16 op
   | _, .f8e4 => M.binary p .f8e4 op
   | _, .f8e5 => M.binary p .f8e5 op
   | _, .nat => match op with
@@ -722,6 +759,16 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let vc ← evalOp M p c s
       let va ← evalOp M p a s
       if (TileShape.allIndices shape).all (fun i => vc i) then some va else none
+  | .natFit c a, s =>
+      if c.ty.signed || c.kind == .undefined then evalOp M p a s
+      else do
+        let va ← evalOp M p a s
+        return fun i => va i % 2 ^ c.ty.width
+  | .intFit c a, s =>
+      if c.ty.signed || c.kind == .undefined then evalOp M p a s
+      else do
+        let va ← evalOp M p a s
+        return fun i => va i % 2 ^ c.ty.width
   | .load d (.blockPtr ptr checkedAxes) mask padding, s => do
       let ptrs ← evalOp M p ptr s
       let read := fun i =>
@@ -1071,7 +1118,7 @@ noncomputable def stepAlg {α : Type} [Inhabited α] (M : Algebra α) :
       return s.setReg n d sh v
   | .store _ _ mem e mask, s => do
       store M mem mask (← evalOp M none e s) s
-  | .atomicAdd nd _ mem e mask, s => do
+  | .atomicAdd nd _ mem e mask _, s => do
       atomicAdd M nd mem mask (← evalOp M none e s) s
   | _, _ => none
 
@@ -1085,7 +1132,7 @@ noncomputable def step {α : Type} [Inhabited α] (M : Algebra α) :
       return s.setReg n d sh v
   | .store _ _ mem e mask, s => do
       store M mem mask (← evalExpr M e s) s
-  | .atomicAdd nd _ mem e mask, s => do
+  | .atomicAdd nd _ mem e mask _, s => do
       atomicAdd M nd mem mask (← evalExpr M e s) s
   | .forLoop idx n body, s => loop M idx 0 n body s
   | .forRange idx start stop stride body, s => range M idx start stop stride body s
@@ -1168,9 +1215,26 @@ decreasing_by all_goals omega
 
 end
 
-noncomputable def exec {α : Type} [Inhabited α] (M : Algebra α) :
-    ComputeKernel → State α → Option (State α)
-  | .mk _ _ code, s => run M code s
+/-- A kernel with an invalid tensor shape has no execution, as Triton does
+not compile it (`ComputeKernel.ShapesValid`). -/
+noncomputable def exec {α : Type} [Inhabited α] (M : Algebra α)
+    (k : ComputeKernel) (s : State α) : Option (State α) :=
+  shapeGuard k.ShapesValid (run M k.surfaceBody s)
+
+/-- Two programs with the same shape validity and the same statement-level
+run have the same execution. Rewrites that keep every tensor shape use this. -/
+theorem exec_congr_of_run {α : Type} [Inhabited α] {M : Algebra α} {k k' : ComputeKernel}
+    {s : State α} (hv : k.ShapesValid ↔ k'.ShapesValid)
+    (hr : run M k.surfaceBody s = run M k'.surfaceBody s) : exec M k s = exec M k' s := by
+  unfold exec
+  by_cases h : k.ShapesValid
+  · rw [shapeGuard_pos h, shapeGuard_pos (hv.mp h), hr]
+  · rw [shapeGuard_neg h, shapeGuard_neg (fun h' => h (hv.mpr h'))]
+
+theorem exec_of_shapesValid {α : Type} [Inhabited α] (M : Algebra α) {k : ComputeKernel}
+    (h : k.ShapesValid) (s : State α) : exec M k s = run M k.surfaceBody s := by
+  unfold exec
+  exact shapeGuard_pos h _
 
 theorem run_append {α : Type} [Inhabited α] (M : Algebra α)
     (before after : List ComputeStmt) (s : State α) :
@@ -1187,14 +1251,24 @@ theorem exec_seq_cons {α : Type} [Inhabited α] (M : Algebra α)
     (ins outs : List RegionName) (k : ComputeKernel) (ks : List ComputeKernel) (s : State α) :
     exec M (ComputeKernel.seq ins outs (k :: ks)) s =
       (exec M k s).bind (exec M (ComputeKernel.seq ins outs ks)) := by
-  cases k
-  simp only [ComputeKernel.seq, ComputeKernel.surfaceBody, List.flatMap_cons,
-    exec, run_append]
+  classical
+  have hb : (ComputeKernel.seq ins outs (k :: ks)).surfaceBody =
+      k.surfaceBody ++ (ComputeKernel.seq ins outs ks).surfaceBody := by
+    simp [ComputeKernel.seq, ComputeKernel.surfaceBody]
+  unfold exec
+  rw [hb, run_append]
+  by_cases h1 : k.ShapesValid <;>
+    by_cases h2 : (ComputeKernel.seq ins outs ks).ShapesValid <;>
+    simp only [ComputeKernel.shapesValid_seq_cons, h1, h2, and_self, and_true, and_false,
+      true_and, false_and, shapeGuard_true, shapeGuard_false, Option.bind_none]
+  cases run M k.surfaceBody s <;> rfl
 
 theorem exec_seq_nil {α : Type} [Inhabited α] (M : Algebra α)
     (ins outs : List RegionName) (s : State α) :
     exec M (ComputeKernel.seq ins outs []) s = some s := by
-  simp [ComputeKernel.seq, exec, run]
+  classical
+  rw [exec_of_shapesValid M (ComputeKernel.shapesValid_seq_nil ins outs)]
+  simp [ComputeKernel.seq, ComputeKernel.surfaceBody, run]
 
 /-- Empty typed maxima fail before invoking the opaque backend. -/
 @[simp] theorem evalOp_reduceMaxTyped_empty {α : Type} [Inhabited α]

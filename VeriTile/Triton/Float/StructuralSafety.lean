@@ -141,6 +141,7 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .ite c a b => safeOp M p bounds s c ∧ safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .natRequire c a => safeOp M p bounds s c ∧ safeOp M p bounds s a
   | .intRequire c a => safeOp M p bounds s c ∧ safeOp M p bounds s a
+  | .natFit _ a | .intFit _ a => safeOp M p bounds s a
   | .reduceMin _ _ a => safeOp M p bounds s a
   | .reduceMax _ _ a => safeOp M p bounds s a
   | .reduceMaxNat _ _ a => safeOp M p bounds s a
@@ -243,7 +244,7 @@ def safeAlg {α : Type} [Inhabited α] (M : Algebra α)
   | .store _ _ mem value mask, s =>
       safeAddress M none bounds s mem ∧ safeOp M none bounds s value ∧
       safeMask M none bounds s mask ∧ addressSafe M none bounds s mem (maskActive M none s mask)
-  | .atomicAdd _ _ mem value mask, s =>
+  | .atomicAdd _ _ mem value mask _, s =>
       safeAddress M none bounds s mem ∧ safeOp M none bounds s value ∧
       safeMask M none bounds s mask ∧ addressSafe M none bounds s mem (maskActive M none s mask)
   | _, _ => False
@@ -258,7 +259,7 @@ def stepSafe {α : Type} [Inhabited α] (M : Algebra α)
   | .store _ _ mem value mask, s =>
       safeAddress M none bounds s mem ∧ safeExpr M bounds s value ∧
       safeMask M none bounds s mask ∧ addressSafe M none bounds s mem (maskActive M none s mask)
-  | .atomicAdd _ _ mem value mask, s =>
+  | .atomicAdd _ _ mem value mask _, s =>
       safeAddress M none bounds s mem ∧ safeExpr M bounds s value ∧
       safeMask M none bounds s mask ∧ addressSafe M none bounds s mem (maskActive M none s mask)
   | .forLoop idx n body, s => loopSafe M bounds idx 0 n body s

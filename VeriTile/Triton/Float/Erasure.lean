@@ -173,6 +173,8 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .ite c a b => .ite c.eraseDType a.eraseDType b.eraseDType
   | .natRequire c a => .natRequire c.eraseDType a.eraseDType
   | .intRequire c a => .intRequire c.eraseDType a.eraseDType
+  | .natFit t a => .natFit t a.eraseDType
+  | .intFit t a => .intFit t a.eraseDType
   | .reduceMin axis keepDims a => .reduceMin axis keepDims a.eraseDType
   | .reduceMax axis keepDims a => .reduceMax axis keepDims a.eraseDType
   | .reduceMaxNat axis keepDims a => .reduceMaxNat axis keepDims a.eraseDType
@@ -282,8 +284,8 @@ def Stmt.eraseDType : Stmt → Stmt
       .assign (VeriTile.Triton.eraseDType dtype) shape name e.eraseDType
   | .store dtype shape mem val mask =>
       .store (VeriTile.Triton.eraseDType dtype) shape mem.eraseDType val.eraseDType mask.eraseDType
-  | .atomicAdd h shape mem val mask =>
-      .atomicAdd h.eraseDType shape mem.eraseDType val.eraseDType mask.eraseDType
+  | .atomicAdd h shape mem val mask width =>
+      .atomicAdd h.eraseDType shape mem.eraseDType val.eraseDType mask.eraseDType width
   | .atomicRMW op dtype shape mem input extraInput mask dest =>
       .atomicRMW op (VeriTile.Triton.eraseDType dtype) shape mem.eraseDType
         input.eraseDType (extraInput.map Op.eraseDType) mask.eraseDType dest
@@ -408,9 +410,9 @@ end
 @[simp] theorem Stmt.eraseDType_atomicAdd
     (h : NumericDType dtype) (shape : TileShape)
     (mem : MemAccess dtype shape) (val : Op dtype shape)
-    (mask : MaskOpt dtype shape) :
-    (Stmt.atomicAdd h shape mem val mask).eraseDType =
-      Stmt.atomicAdd h.eraseDType shape mem.eraseDType val.eraseDType mask.eraseDType := by
+    (mask : MaskOpt dtype shape) (width : Option IntCheck := none) :
+    (Stmt.atomicAdd h shape mem val mask width).eraseDType =
+      Stmt.atomicAdd h.eraseDType shape mem.eraseDType val.eraseDType mask.eraseDType width := by
   rw [Stmt.eraseDType.eq_def]
 
 @[simp] theorem Stmt.eraseDType_atomicRMW

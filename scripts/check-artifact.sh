@@ -30,10 +30,10 @@ theorem_exists() {
   local name="$2"
   local short_name="${name##*.}"
   [[ -f "${file}" ]] || return 1
-  # Headlines are declared with the `specification` keyword (a macro that
-  # elaborates to `theorem`, VeriTile/Meta/Specification.lean); helper lemmas
-  # stay `theorem`/`lemma`. All three spellings register a real declaration.
-  grep -Eq "^[[:space:]]*(private[[:space:]]+)?(theorem|specification|lemma)[[:space:]]+${short_name}([[:space:]:{(]|$)" "${file}"
+  # Headlines are declared with the `specification` or `refutation` keyword
+  # (macros that elaborate to `theorem`); helper lemmas stay `theorem`/`lemma`.
+  # Every spelling registers a real declaration.
+  grep -Eq "^[[:space:]]*(private[[:space:]]+)?(theorem|specification|refutation|lemma)[[:space:]]+${short_name}([[:space:]:{(]|$)" "${file}"
 }
 
 run_build_no_sorry() {
