@@ -1060,11 +1060,15 @@ Supported stores:
   for a float; the DSL expands `if x` as `if x != 0`. A tensor with more than
   one element is rejected by both.
 - **A variable assigned under a runtime `if` has one type on both paths.**
-  Triton 3.7.1 rejects a variable whose dtype or shape differs between the
-  two branches, or between a branch and the value from before the `if`. The
-  DSL rejects the same programs. A variable assigned on one path only is not
-  defined after the `if`. A condition that is a compile-time constant selects
-  one branch and is not subject to this.
+  Triton 3.7.1 rejects a variable whose dtype, shape or floating precision
+  differs between the two branches, or between a branch and the value from
+  before the `if`; a variable bound before the `if` keeps that type even when
+  both branches agree on another. fp32 and fp64 share the DSL's `.real`
+  register and differ in their recorded precision, so `a = a.to(tl.float64)`
+  under a runtime `if` is rejected. The DSL rejects the same programs. A
+  variable assigned on one path only is not defined after the `if`. A
+  condition that is a compile-time constant selects one branch and is not
+  subject to this.
 - **`tl.min` and `tl.max` of integer tiles.** Triton 3.7.1 gives int32 for
   int8 and int32 values and keeps int64 and unsigned values. The integer
   channels have a maximum reduction only, so `tl.min` is the negated maximum
@@ -1129,16 +1133,19 @@ Supported stores:
   `tl.atomic_xor` they have no execution semantics yet. `tl.atomic_xchg` on
   fp32 or fp64 storage is rejected, though Triton accepts it.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
-  An integer tensor is a variable or a value with a shape; a literal or a
-  named constant is a Python number and keeps the literal rules, so
-  `a = 3; h * a` and `h * 3` differ. With bf16, both operands are converted
+  An integer tensor is a value with a shape, or a zero-dimensional runtime
+  integer: a variable, a load, `tl.program_id`, a conversion, or arithmetic
+  on one of them, in parentheses or not and on either side. A literal,
+  literal arithmetic, a named constant and a `tl.static_range` index are
+  Python numbers and keep the literal rules, so `a = 3; h * a` and
+  `h * tl.load(I)` are fp32 while `h * 3` and `h * (1 + 2)` stay bf16. With bf16, both operands are converted
   to fp32 in `+ - * / %`, comparisons, `tl.maximum`, `tl.minimum` and
   `tl.where`. With fp16, the integer is converted to fp16 and the operation
   is an fp16 one, except in `/` and `%`, where both are converted to fp32.
   The conversion to fp16 needs an integer whose type the DSL has recorded
-  (a value loaded from int8, int32 or an unsigned region); beside fp16 a
-  variable assigned a literal or a `tl.arange` is rejected: convert it
-  explicitly.
+  (a value loaded from int8, int32 or an unsigned region, or a variable
+  assigned a literal in the int32 range); beside fp16 integer arithmetic or a
+  `tl.arange` is rejected: convert it explicitly.
 - **A variable assigned an integer literal is an int32 tensor**, as in
   Triton 3.7.1, where an assignment converts a Python number to a tensor. A
   use reads the variable: after `a = 1`, `a + i` is integer arithmetic,
@@ -1276,12 +1283,16 @@ Supported stores:
   keeps its type and nothing first assigned in the body, nor the index, is
   read after it. Otherwise, for a literal count of at most 64, it expands
   the iterations one after another with the index bound to 0, 1, ...: a
-  variable may then change dtype or shape between iterations and stays
-  defined after the loop, as in Triton 3.7.1. A count given by a named
-  constant cannot be expanded this way and such a loop is rejected.
+  variable may then change dtype, shape or floating precision between
+  iterations, and after the loop it has the type of the last iteration (its
+  type before the loop for a count of 0), as in Triton 3.7.1. Nested loops
+  are expanded the same way. A count given by a named constant cannot be
+  expanded this way and such a loop is rejected.
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
-  variable that enters a `range` loop and leaves its body with another dtype
-  or shape; the DSL rejects the same programs. Triton unrolls a
+  variable that enters a `range` or `while` loop and leaves its body with
+  another dtype, shape or floating precision (fp32 and fp64 are different
+  types); the DSL rejects the same programs. A conversion that returns to
+  the entry type before the end of the body is accepted. Triton unrolls a
   `tl.static_range` loop and accepts the change there; the DSL then expands
   the iterations when the count is a literal, and rejects the loop when the
   count is a named constant.
