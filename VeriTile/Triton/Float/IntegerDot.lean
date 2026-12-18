@@ -184,8 +184,8 @@ decreasing_by all_goals omega
 end
 
 def exec {α : Type} [Inhabited α] (M : Algebra α) (arithmetic : Arithmetic)
-    (context : Context) (source : ComputeKernel) (s : State α) :=
-  run M arithmetic context source.surfaceBody s
+    (context : Context) (source : ComputeKernel) (s : State α) : Option (State α) :=
+  shapeGuard source.ShapesValid (run M arithmetic context source.surfaceBody s)
 
 theorem run_append {α : Type} [Inhabited α] (M : Algebra α) (arithmetic : Arithmetic)
     (context : Context) (left right : List ComputeStmt) (s : State α) :

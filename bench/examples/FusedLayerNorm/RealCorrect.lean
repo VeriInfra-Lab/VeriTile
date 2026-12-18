@@ -21,7 +21,7 @@ open scoped VeriTile.Triton.KernelIO₃
 mean and variance divide by `N ≠ 0`; `0 < ε` makes `variance + ε` positive,
 so the square root and the quotient are inside their domains
 (`layernorm_domain`). -/
-specification two_pass_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε : ℝ)
+specification two_pass_layernorm_correct (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ)
     (hε : 0 < ε) :
     Spec.Real (twoPassIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
@@ -40,7 +40,7 @@ specification two_pass_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε
   · intro s xs gs bs hx hg hb
     rw [halg]
     simp only [twoPassIO, Nat.zero_add] at hg hb
-    obtain ⟨t, he, hv, hf⟩ := twoPass_region_run N stride hWord ε s xs gs bs hx hg hb
+    obtain ⟨t, he, hv, hf⟩ := twoPass_region_run (hBlock := hBlock) (hBlock' := hBlock') N stride hWord ε s xs gs bs hx hg hb
     refine ⟨t, he, ?_, ?_⟩
     · simpa [twoPassMean, twoPassS] using hv
     · intro r o hmiss _; exact hf r o hmiss
@@ -49,7 +49,7 @@ specification two_pass_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε
 mean and variance divide by `N ≠ 0`; `0 < ε` makes `variance + ε` positive,
 so the square root and the quotient are inside their domains
 (`layernorm_domain`). -/
-specification fused_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε : ℝ)
+specification fused_layernorm_correct (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ)
     (hε : 0 < ε) :
     Spec.Real (fusedIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
@@ -68,7 +68,7 @@ specification fused_layernorm_correct (N stride : Nat) (hWord : N < 2^64) (ε : 
   · intro s xs gs bs hx hg hb
     rw [halg]
     simp only [fusedIO, Nat.zero_add] at hg hb
-    obtain ⟨t, he, hv, hf⟩ := fused_region_run N stride hWord ε s xs gs bs hx hg hb
+    obtain ⟨t, he, hv, hf⟩ := fused_region_run (hBlock := hBlock) (hBlock' := hBlock') N stride hWord ε s xs gs bs hx hg hb
     refine ⟨t, he, ?_, ?_⟩
     · simpa [twoPassMean, twoPassS] using hv
     · intro r o hmiss _; exact hf r o hmiss

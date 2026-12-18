@@ -1,42 +1,20 @@
-import bench.examples.FloatDTypeSoftmax.IO
-import bench.examples.FloatDTypeSoftmax.Contract
-import bench.examples.FloatDTypeSoftmax.Kernels
-import bench.examples.FloatDTypeSoftmax.Proofs.FP
-import VeriTile.Triton.DSL
-import VeriTile.Triton.Float.Reciprocal
-import VeriTile.Triton.Float.Kernel
+import bench.examples.FloatDTypeSoftmax.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
 
-/-! FP equivalence of the sources in Kernels.lean.
-The IO contracts and required numerical domains are stated below; detailed
-execution and scalar derivations are in Proofs/FP.lean. -/
+/-! FloatDTypeSoftmax: the public floating-point statement in the rounded-real semantics.
 
-namespace VeriTile.Bench.Examples.FloatDTypeSoftmaxFPEquiv
-open VeriTile.Bench.Examples.FloatDTypeSoftmax.Kernels
-open VeriTile Triton
-open FP.Structural FP.Guarded
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
 
-set_option maxHeartbeats 1600000
-
+namespace VeriTile.Bench.Examples.FloatDTypeSoftmax.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
+noncomputable section
 
-def originalIO (B : Nat) : FP.PrefixKernel₁ where
-  io := typedIO B
-  domain := domain B
-  defaultPrecision := none -- Keep the source's fp32 IO and fp64 work precision.
+refutation inequivalence (R : Rules) : original 2 ≡[R] candidate 2 :=
+  inequivalence_proof R
 
-def reciprocalIO (B : Nat) : FP.PrefixKernel₁ :=
-  { originalIO B with io := (originalIO B).io.withKernel (reciprocalKernel "x" "y" B) }
-
-specification softmax_reciprocal_equiv (R : Rules) (B : Nat) (hB : 0 < B) :
-    originalIO B ≡[R] reciprocalIO B := by
-  apply Spec.FloatingPoint.ofNumerical (lhs := originalIO B) (rhs := reciprocalIO B)
-    (structural := fun _ _ => False) rfl rfl
-  exact Execution.equivalent R B hB
-
-#print_fp_assumptions softmax_reciprocal_equiv
-
-#guard_msgs (drop info) in
-#auditModuleAxioms
-
-end VeriTile.Bench.Examples.FloatDTypeSoftmaxFPEquiv
+#axiomsClean inequivalence
+end
+end VeriTile.Bench.Examples.FloatDTypeSoftmax.RoundedFP

@@ -2,13 +2,14 @@
 
 > **Research strategy note.** The candidate methods and numerical explorations
 > below do not establish that every step has been proved. The current
-> `scripts/artifact-axiom-whitelist.txt` includes
-> `VeriTile/Math/GeluTaylor20Cert.lean:geluError_mid_taylor20_approx`.
-> Inspect a theorem's transitive axiom dependencies and the
-> [trust audit](TrustAudit.md) when interpreting a result.
+> The Taylor-20 remainder bound is not proved: it is the proposition
+> `VeriTile.Math.GeluTaylor20Remainder`, taken as an explicit hypothesis by
+> the global `1e-3` error bound and the theorems that lead to it (see the
+> [trust audit](TrustAudit.md#gelu-remainder-hypothesis)). It is not an axiom.
 > Numerical evaluations are checkpoint evidence, not interval certificates.
 > Polynomial extrema need not maximize the approximation residual; neither
-> those checkpoints nor a dense sample discharges the remainder axiom.
+> those checkpoints nor a dense sample proves the remainder hypothesis.
+> All bounds here compare real functions, not floating-point execution.
 
 Goal:
 

@@ -25,9 +25,10 @@ def updates (H U : RegionName) : ComputeKernel := triton {
   f = u + 1.5
 }
 
-/-- An integer literal keeps a natural variable an integer. -/
+/-- An integer literal keeps a natural variable an integer, and the int32
+sum is checked. -/
 example (H U : RegionName) : (updates H U).surfaceBody[4]? = some (.assign .nat [] "n" (.alg
-    (.add .nat .nil (.ref .nat [] "n") (.constNat 1)))) := rfl
+    (.natFit IntType.i32 (.add .nat .nil (.ref .nat [] "n") (.constNat 1))))) := rfl
 
 /-- `/=` on an integer is the true division, computed in fp32. -/
 example (H U : RegionName) : (updates H U).surfaceBody[6]? = some (.assign .real [] "m"

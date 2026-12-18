@@ -54,7 +54,7 @@ The end-to-end project plan and roadmap live in the repo root:
   Lean rule dependencies and the numerical evidence workflow (in Chinese).
 - [Floating-point rewrite rules and acceptance table](FloatingPointRewriteRules.md) —
   candidate transformations, kernel-checked scalar witnesses, and per-configuration
-  gate result fields, with strict certificates and experimental evidence classified separately (in Chinese).
+  gate result fields, with the experimental evidence of each rule (in Chinese).
 - [Run floating-point experiments](../experiments/floating_point/README.md) —
   Python configuration, GPU commands, resume, result packaging and CPU replay.
 - [Example specification migration](ExampleSpecificationMigration.md) —
