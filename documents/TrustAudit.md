@@ -130,6 +130,9 @@ any gate is violated:
 
 `TrustReport` lives in the `VeriTileFull` lakefile lib (it audits `ApproxGeLU`,
 which pulls the heavy analysis chain), so a routine lite `lake build` stays fast.
+Besides the manifest rows it audits the ApproxGeLU theorems listed in
+`SUPPLEMENTARY` in `scripts/gen_trust_report.py`, and it checks which of them
+state the GeLU remainder hypothesis (see [GeLU remainder hypothesis](#gelu-remainder-hypothesis)).
 
 ## Audit boundary
 
@@ -175,15 +178,36 @@ declarations from Lean's environment, including private and macro-generated
 declarations. Comments, strings, and source formatting do not affect discovery.
 A whitelisted axiom is not thereby allowed in a theorem checked by `#axiomsClean`.
 
-### GeLU remainder evidence
+### GeLU remainder hypothesis
 
-`VeriTile.Math.geluError_mid_taylor20_approx` remains a whitelisted assumption
-about the Taylor-20 approximation residual on `[0.83, 3.8]`. The polynomial
-bound is proved in Lean; that proof does not establish the separate residual
-bound. Numerical samples are checkpoint evidence only. In particular, extrema
-of the polynomial need not be extrema of the residual, so checking those
-points cannot certify the whole interval. No checked interval certificate for
-this residual is included in the artifact. A theorem that depends on this
-assumption must disclose it and cannot pass the standard-base `#axiomsClean`
-gate. The [research note](ApproxGeluPhiStrategy.md) describes possible ways
-to remove the assumption.
+The project declares no axioms, so the whitelist is empty. The Taylor-20
+remainder bound for the approximate-GeLU error on `[0.83, 3.8]` is the
+proposition `VeriTile.Math.GeluTaylor20Remainder`. It is not proved in Lean.
+Theorems that use it take `(hrem : GeluTaylor20Remainder)` as an explicit
+hypothesis, which the caller must supply. All four results below compare real
+functions; none of them concerns floating-point execution error.
+
+1. **The kernel computes the approximate-GeLU formula.** Proved without the
+   hypothesis: `approx_gelu_kernel_correct`, `approx_gelu_kernel_correct_exec_view`
+   and `approx_gelu_kernel_correct_view`.
+2. **The Taylor polynomial is bounded by `5e-4` on `[0.83, 3.8]`.** Proved
+   without the hypothesis: `geluError_mid_taylor20_bound`. The other pieces of
+   the global bound are proved too: `approx_gelu_error_bound_083` for
+   `|x| ≤ 0.83`, `approx_gelu_error_bound_tail_19_5` for `|x| ≥ 3.8`, and the
+   linear bound `approx_gelu_kernel_approximates_linearly`.
+3. **The Taylor remainder is at most `1e-5` on `[0.83, 3.8]`.** This is
+   `GeluTaylor20Remainder`, an explicit mathematical hypothesis.
+4. **The global `1e-3` error bound holds for every real input, given the
+   hypothesis.** `geluError_mid_taylor20_cert_standalone`,
+   `geluError_mid_taylor20_cert`, `approx_gelu_error_bound_midrange_taylor20`,
+   `approx_gelu_error_bound_medium_taylor20`, `approx_gelu_error_bound_medium`,
+   `approx_gelu_error_bound_large`, `approx_gelu_error_bound` and
+   `approx_gelu_kernel_approximates_exact` take `hrem`.
+
+`VeriTile/Meta/TrustReport.lean` runs `#axiomsClean` on all of these theorems
+and checks that the theorems in item 4 state `GeluTaylor20Remainder` while those
+in items 1 and 2 do not. Numerical samples are checkpoint evidence for the
+hypothesis only. In particular, extrema of the polynomial need not be extrema of
+the residual, so checking those points cannot certify the whole interval, and no
+checked interval certificate for the residual is included. The
+[research note](ApproxGeluPhiStrategy.md) describes possible ways to prove it.

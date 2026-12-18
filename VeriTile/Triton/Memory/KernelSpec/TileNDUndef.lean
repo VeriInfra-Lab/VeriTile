@@ -37,7 +37,7 @@ theorem Implements.intro_undef (io : Masked3DTileKernelIO₁)
   obtain ⟨v,he,hv,hf⟩ := hrun s xs hu hx
   have hs := hts A.extent s hu hb hw
   refine ⟨A.flattenState v, ?_, ?_, ?_⟩
-  · rw [A.exec_flatten hd hc _ s hs hok hu, he, Option.map_some]
+  · rw [A.exec_flatten hd hc _ s hs hok hu (shapesValid_of_exec he), he, Option.map_some]
   · intro i hi
     exact (ChanTy.read_flattenState .float A hd v (by simp [hr]) (hw i hi)).trans (hv i hi)
   · intro r off hn

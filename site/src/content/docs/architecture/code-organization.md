@@ -258,6 +258,17 @@ VeriTile/
     Float/                  Floating-dtype machinery only: dtype erasure
                             (Erasure, StateErasure) + the rounding model
                             (RoundingModel, EvalOpR, StepR, Refine, Pipeline).
+                            The rounding surfaces `Realizes`/`Refines`/
+                            `RefinesAt` live in `Float/Refine.lean`.
+      Rounded/              The rounded-real semantics of floating-point
+                            equivalence: values are extended reals, every
+                            primitive is its exact function followed by one
+                            rounding, and a rule table is a set of
+                            hypotheses about the rounding. `Core` (values,
+                            `Rounding`, instruction kinds, `AdmitsTable`),
+                            `Pair` (`Pair.Equivalent`, `Pair.Inequivalent`),
+                            `Roundings` (the exact rounding admits the
+                            table), `KernelPair` (the public `p ≡[R] q`).
                             The single-kernel rounding surface `Realizes`
                             lives in `Float/Refine.lean`.
     Launch/                 Grid-launch composition: GridWriteFootprint,

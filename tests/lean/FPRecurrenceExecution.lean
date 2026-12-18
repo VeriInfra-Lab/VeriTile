@@ -45,7 +45,10 @@ example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (hWord : N 
       IO₁ₓ₂Frame (WelfordFPExecution.onlineIO "x" "m" "v" N stride) s t :=
   WelfordFPExecution.online_io_run M "x" "m" "v" stride xs s hWord (by decide) hx
 
+-- The two-pass source loads a whole row tile, so it runs only for a valid
+-- Triton block: a power of two of at most 2^20 lanes.
 example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (hWord : N < 2^64)
+    (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (xs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * stride + i.val)).read .real) = xs i) :
     let E := sourceEngine M
@@ -54,7 +57,7 @@ example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (hWord : N 
       t.mem "m" 0 = .mk .bf16 (E.cast none .real .bf16 (WelfordFPExecution.twopassMean E xs)) ∧
       t.mem "v" 0 = .mk .bf16 (E.cast none .real .bf16 (WelfordFPExecution.twopassVariance E xs)) ∧
       IO₁ₓ₂Frame (WelfordFPExecution.twopassIO "x" "m" "v" N stride) s t :=
-  WelfordFPExecution.twopass_io_run M "x" "m" "v" stride xs s hWord (by decide) hx
+  WelfordFPExecution.twopass_io_run M hBlock hBlock' "x" "m" "v" stride xs s hWord (by decide) hx
 
 example (x mean variance : RegionName) (N stride : Nat) :
     Spec.ProgramSyntax.signature (WelfordFPExecution.onlineIO x mean variance N stride) =

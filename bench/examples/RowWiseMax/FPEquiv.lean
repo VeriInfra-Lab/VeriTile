@@ -1,36 +1,20 @@
-import bench.examples.RowWiseMax.IO
-import bench.examples.RowWiseMax.Contract
-import bench.examples.RowWiseMax.Kernels
-import bench.examples.RowWiseMax.Proofs.FP
-import VeriTile.Triton.DSL
-import VeriTile.Triton.Float.StructuralIO
-import VeriTile.Triton.Float.Kernel
+import bench.examples.RowWiseMax.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
 
-/-! FP equivalence of the sources in Kernels.lean.
-The IO contracts and required numerical domains are stated below; detailed
-execution and scalar derivations are in Proofs/FP.lean. -/
+/-! RowWiseMax: the public floating-point statement in the rounded-real semantics.
 
-namespace VeriTile.Bench.Examples.RowWiseMaxFPEquiv
-open VeriTile.Bench.Examples.RowWiseMax.Kernels
-open VeriTile Triton
-open FP.Structural
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
 
-set_option maxHeartbeats 1200000
-
+namespace VeriTile.Bench.Examples.RowWiseMax.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
+noncomputable section
 
-/-- As in the original correctness theorem, max requires a nonempty row.
-The row stride and positive block length remain symbolic. -/
-specification rowwise_max_equiv (nCol B : Nat) (hB : 0 < B) :
-    originalIO nCol B ≡[R] inlinedIO nCol B := by
-  apply Spec.FloatingPoint.ofStructural (lhs := originalIO nCol B) (rhs := inlinedIO nCol B)
-    (structural := IO₁Equiv) rfl rfl
-  exact Execution.equivalent nCol B hB
+specification equivalence (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original n B ≡[R] candidate n B :=
+  equivalence_proof (hBlock := hBlock) (hBlock' := hBlock') n B R
 
-#print_fp_assumptions rowwise_max_equiv
-
-#guard_msgs (drop info) in
-#auditModuleAxioms
-
-end VeriTile.Bench.Examples.RowWiseMaxFPEquiv
+#axiomsClean equivalence
+end
+end VeriTile.Bench.Examples.RowWiseMax.RoundedFP

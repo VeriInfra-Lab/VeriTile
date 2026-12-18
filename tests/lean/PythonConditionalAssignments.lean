@@ -105,14 +105,15 @@ def augmentedLoad (X : RegionName) (N : Nat) : ComputeKernel :=
   }
 
 theorem actual_load_and_cast {α : Type} [Inhabited α] (M : Algebra α)
-    (X : RegionName) (N : Nat) (entry : State α) :
+    (X : RegionName) (N : Nat) (entry : State α)
+    (hN : N.isPowerOfTwo) (hN' : N ≤ 1048576) :
     ∃ result,exec M (augmentedLoad X N) entry=some result ∧
       result.regs .real [N] "h"=some (fun i=>M.binary (some .fp32) .real .add
         (M.literal (some .fp32) .real 0)
         (M.cast (some .fp32) .real .real
           (M.fp32Load ((entry.mem X i.1.val).read .real)))) := by
   simp [augmentedLoad,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,evalOp_unfold,
-    Option.bind,Region.cast,ComputeDType.eraseDType,ofFloat,toFloat]
+    Option.bind,Region.cast,ComputeDType.eraseDType,ofFloat,toFloat,hN,hN']
   rfl
 
 /-- error: Boolean constexpr arguments must remain immutable -/

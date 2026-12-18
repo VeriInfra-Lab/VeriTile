@@ -11,6 +11,24 @@ open Lean
 
 namespace VeriTile.Triton.DSL
 
+/-- `cache_modifier=` and `volatile=` on `tl.load`/`tl.store` are cache and
+ordering hints with no effect on single-program memory semantics. Triton 3.7.1
+accepts only these literal values and raises an error for any other. -/
+def checkMemoryHint (op : String) (name : String) (val : TSyntax `tritonExpr) : MacroM Unit := do
+  match name with
+  | "cache_modifier" =>
+      let allowed := if op == "tl.load" then ["", ".ca", ".cg", ".cv"] else ["", ".wb", ".cg", ".cs", ".wt"]
+      match val with
+      | `(tritonExpr| $s:str) =>
+          unless allowed.contains s.getString do
+            Macro.throwError s!"{op}: Triton 3.7.1 does not support cache_modifier \"{s.getString}\""
+      | _ => Macro.throwError s!"{op}: cache_modifier must be a string literal"
+  | _ =>
+      match val with
+      | `(tritonExpr| True) | `(tritonExpr| False) | `(tritonExpr| true) | `(tritonExpr| false) => pure ()
+      | _ => Macro.throwError s!"{op}: volatile must be True or False"
+
+
 private def numArrayAsNatListTerm (axes : TSyntaxArray `num) :
     MacroM (TSyntax `term) := do
   let axisTerms : Array (TSyntax `term) :=
@@ -21,6 +39,22 @@ private def numArrayAsNatListTerm (axes : TSyntaxArray `num) :
         let tail ← go rest
         `(($d : Nat) :: $tail)
   go axisTerms.toList
+
+/-- A literal at a signed element type keeps its low bits, read as signed. -/
+private def wrapOther (dtype : DInfo) (v : Int) : Int :=
+  let width : Option Nat := match dtype with
+    | .int8 => some 8
+    | .int32 => some 32
+    | _ => none
+  match width with
+  | some w =>
+      let m := v % (2 ^ w : Int)
+      if m ≥ (2 ^ (w - 1) : Int) then m - 2 ^ w else m
+  | none => v
+
+private def intConst (v : Int) : MacroM (TSyntax `term) := do
+  let t : TSyntax `term := ⟨Syntax.mkNumLit (toString v.natAbs)⟩
+  if v < 0 then `(Op.constInt (-($t : Int))) else `(Op.constInt ($t : Int))
 
 private def expandLoadOtherAs? (dtype : DInfo) (e : TSyntax `tritonExpr) :
     MacroM (Option EOut) := do
@@ -34,20 +68,15 @@ private def expandLoadOtherAs? (dtype : DInfo) (e : TSyntax `tritonExpr) :
       | _ => pure none
   | .int | .int8 | .int32 =>
       match e with
+      -- Triton 3.7.1 converts a literal `other` to the element type and keeps
+      -- its low bits: `other=300` on int8 is 44, `-129` is 127, and
+      -- `3000000000` on int32 is -1294967296.
       | `(tritonExpr| $n:num) =>
-          if dtype == .int8 && n.getNat ≥ 128 then
-            Macro.throwError "tl.load: int8 other must fit the signed byte range"
-          if dtype == .int32 && n.getNat ≥ 2147483648 then
-            Macro.throwError "tl.load: int32 other must fit the signed int32 range"
-          let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
-          pure (some ⟨← `(Op.constInt ($t : Int)), dtype, SInfo.scalar, none, none⟩)
+          let v := wrapOther dtype (Int.ofNat n.getNat)
+          pure (some ⟨← intConst v, dtype, SInfo.scalar, none, none⟩)
       | `(tritonExpr| -$n:num) =>
-          if dtype == .int8 && n.getNat > 128 then
-            Macro.throwError "tl.load: int8 other must fit the signed byte range"
-          if dtype == .int32 && n.getNat > 2147483648 then
-            Macro.throwError "tl.load: int32 other must fit the signed int32 range"
-          let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n.getNat)⟩
-          pure (some ⟨← `(Op.constInt (-($t : Int))), dtype, SInfo.scalar, none, none⟩)
+          let v := wrapOther dtype (-(Int.ofNat n.getNat))
+          pure (some ⟨← intConst v, dtype, SInfo.scalar, none, none⟩)
       | `(tritonExpr| 0.0) =>
           pure (some ⟨← `(Op.constInt 0), dtype, SInfo.scalar, none, none⟩)
       | `(tritonExpr| $($t:term)) =>
@@ -111,7 +140,8 @@ partial def expandLoad (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
     (defaultDType : Option DInfo := none)
-    (positionalMask : Option (TSyntax `tritonExpr) := none) :
+    (positionalMask : Option (TSyntax `tritonExpr) := none)
+    (fp64Storage : Bool := Bool.false) :
     MacroM EOut := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskSeen := positionalMask.isSome
@@ -125,6 +155,7 @@ partial def expandLoad (expandExpr : ExprExpander)
   let mut otherSyntax : Option (TSyntax `tritonExpr) := none
   let mut dtype? : Option DInfo := none
   let mut boundaryCheck? : Option (TSyntax `term) := none
+  let mut boundaryAxes : List Nat := []
   let mut paddingOption? : Option String := none
   let mut padding : TSyntax `term ← `(PaddingOption.unspecified)
   for kw in kwargs do
@@ -141,10 +172,16 @@ partial def expandLoad (expandExpr : ExprExpander)
         if boundaryCheck?.isSome then
           Macro.throwError "tl.load: duplicate `boundary_check=` kwarg"
         boundaryCheck? := some (← numArrayAsNatListTerm axes)
+        boundaryAxes := axes.getElems.toList.map (·.getNat)
+        unless boundaryAxes.eraseDups.length == boundaryAxes.length do
+          Macro.throwError "tl.load: a dimension is repeated in `boundary_check`; Triton rejects this"
     | `(tritonMemKwarg| boundary_check=($axes:num,*)) =>
         if boundaryCheck?.isSome then
           Macro.throwError "tl.load: duplicate `boundary_check=` kwarg"
         boundaryCheck? := some (← numArrayAsNatListTerm axes)
+        boundaryAxes := axes.getElems.toList.map (·.getNat)
+        unless boundaryAxes.eraseDups.length == boundaryAxes.length do
+          Macro.throwError "tl.load: a dimension is repeated in `boundary_check`; Triton rejects this"
     | `(tritonMemKwarg| padding_option=$value:str) =>
         if paddingOption?.isSome then
           Macro.throwError "tl.load: duplicate `padding_option=` kwarg"
@@ -154,6 +191,14 @@ partial def expandLoad (expandExpr : ExprExpander)
         pure ()
     | `(tritonMemKwarg| eviction_policy="evict_first") =>
         -- Cache-eviction hint only; no semantic content.
+        pure ()
+    | `(tritonMemKwarg| eviction_policy=$policy:str) =>
+        unless ["", "evict_first", "evict_last"].contains policy.getString do
+          Macro.throwError ("tl.load: eviction policy `" ++ policy.getString ++ "` is not supported; Triton rejects this")
+    | `(tritonMemKwarg| cache_modifier=$modifier:str) =>
+        unless ["", ".ca", ".cg", ".cv"].contains modifier.getString do
+          Macro.throwError ("tl.load: cache modifier `" ++ modifier.getString ++ "` is not supported; Triton rejects this")
+    | `(tritonMemKwarg| volatile=True) | `(tritonMemKwarg| volatile=False) =>
         pure ()
     | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
         unless name.getId.getString! == "dtype" do
@@ -178,10 +223,12 @@ partial def expandLoad (expandExpr : ExprExpander)
             if dtype?.isSome then
               Macro.throwError "tl.load: duplicate `dtype=` kwarg"
             dtype? := some (← expandStorageDTypeExpr val)
+        | "cache_modifier" | "volatile" =>
+            checkMemoryHint "tl.load" name.getId.getString! val
         | unknown =>
             let msg : String :=
               "tl.load: unknown kwarg `" ++ unknown ++
-              "`. Only `mask`, `other`, `dtype`, `boundary_check`, `padding_option`, and `eviction_policy` are recognized."
+              "`. Only `mask`, `other`, `dtype`, `boundary_check`, `padding_option`, `cache_modifier`, `eviction_policy` and `volatile` are recognized."
             Macro.throwError msg
     | _ => Macro.throwUnsupported
   let explicitOrDefaultDType := dtype?.orElse (fun _ => defaultDType)
@@ -219,6 +266,9 @@ partial def expandLoad (expandExpr : ExprExpander)
       Macro.throwError "tl.load: block-pointer `boundary_check` cannot be combined with `mask` or `other`"
     let p' ← expandExpr env p
     ensureDType .blockPtr p'.dtype "tl.load block pointer"
+    let rank := match p'.shape with | .dims dims => dims.length
+    if boundaryAxes.any (· ≥ rank) then
+      Macro.throwError "tl.load: `boundary_check` names a dimension the block pointer does not have; Triton rejects this"
     return ← mkLoadOut (← `(MemAccess.blockPtr $p'.term $boundaryCheck)) (← `(MaskOpt.none)) p'.shape Bool.true
   let otherIsNone := otherSyntax.any isNoneExpr
   let otherTerm ←
@@ -232,6 +282,27 @@ partial def expandLoad (expandExpr : ExprExpander)
             match ← expandLoadOtherAs? outDType other with
             | some out => pure out
             | none => expandExpr env other
+          -- A Python float `other` is an fp32 constant in Triton 3.7.1 when it
+          -- lies in the normal fp32 range, and only then is it converted to
+          -- the element type: `other=0.1` for fp64 storage is the fp32 value
+          -- of 0.1 widened. (Narrow storage already takes the fp32 value
+          -- where rounding through fp32 differs.)
+          let other' ← do
+            let floatStorage := outDType == .real && (dtype? == some .real || fp64Storage)
+            if !floatStorage || other'.dtype != .real then
+              pure other'
+            else match other'.term with
+              | `(Op.const $v) =>
+                  match literalRational? v with
+                  | some (_, n, d) =>
+                      match pythonFloatAsFP32? n d with
+                      | some v32 =>
+                          if sameRational v32 (n, d) then pure other'
+                          else pure { other' with term := ← `(Op.castFloat FloatDType.fp32 FloatDType.real
+                            (Op.constFloat FloatDType.fp32 $v)) }
+                      | none => pure other'
+                  | none => pure other'
+              | _ => pure other'
           -- Triton converts `other` to the pointer element dtype, including
           -- signed integer narrowing before a masked value enters the program.
           -- fp32 uses the existing real-carrier compute-load representation.
@@ -315,11 +386,34 @@ partial def expandLoad (expandExpr : ExprExpander)
       Macro.throwError
         "tl.load: `other=` requires `mask=`. (Triton: `other` is meaningful only when some lanes are masked off.)"
 
+/-- Triton 3.7.1 broadcasts only a scalar into a block pointer; a tensor must
+have the block's rank, and literal dimensions must agree. -/
+def ensureBlockValueShape (value block : SInfo) : MacroM Unit := do
+  let .dims valueDims := value
+  let .dims blockDims := block
+  if valueDims.isEmpty then return
+  let literal? (d : TSyntax `term) : Option Nat :=
+    match d with
+    | `(($n:num : Nat)) => some n.getNat
+    | `($n:num) => some n.getNat
+    | _ => none
+  let differs := (valueDims.zip blockDims).any fun (a, b) =>
+    match literal? a, literal? b with
+    | some x, some y => x != y
+    | _, _ => Bool.false
+  if valueDims.length != blockDims.length || differs then
+    Macro.throwError
+      "tl.store: the value does not have the shape of the block pointer; Triton broadcasts only a scalar here and rejects this"
+
 partial def expandStore (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
     (positionalMask : Option (TSyntax `tritonExpr) := none)
-    (destinationDType? : Option DInfo := none) :
+    (destinationDType? : Option DInfo := none)
+    (destinationUnsignedWidth? valueUnsignedWidth? : Option Nat := none)
+    (destinationInt16 : Bool := Bool.false)
+    (sourceSignedWidth? : Option Nat := none)
+    (destinationFP64 : Bool := Bool.false) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskSeen := positionalMask.isSome
@@ -332,6 +426,7 @@ partial def expandStore (expandExpr : ExprExpander)
         maskTerm := some (mask'.term, mask'.shape)
   let mut dtype? : Option DInfo := none
   let mut boundaryCheck? : Option (TSyntax `term) := none
+  let mut boundaryAxes : List Nat := []
   let mut evictionPolicySeen := Bool.false
   for kw in kwargs do
     match kw with
@@ -341,9 +436,14 @@ partial def expandStore (expandExpr : ExprExpander)
           Macro.throwError "tl.store: duplicate `eviction_policy=` kwarg"
         -- These source cache hints do not change memory semantics.
         evictionPolicySeen := Bool.true
+    | `(tritonMemKwarg| cache_modifier=$modifier:str) =>
+        unless ["", ".wb", ".cg", ".cs", ".wt"].contains modifier.getString do
+          Macro.throwError ("tl.store: cache modifier `" ++ modifier.getString ++ "` is not supported; Triton rejects this")
+    | `(tritonMemKwarg| volatile=True) | `(tritonMemKwarg| volatile=False) =>
+        Macro.throwError "tl.store: `volatile` is only valid on tl.load"
     | `(tritonMemKwarg| eviction_policy=$policy:str) =>
-        unless policy.getString == "evict_first" || policy.getString == "evict_last" do
-          Macro.throwError "tl.store: eviction_policy requires literal evict_first or evict_last"
+        unless ["", "evict_first", "evict_last"].contains policy.getString do
+          Macro.throwError ("tl.store: eviction policy `" ++ policy.getString ++ "` is not supported; Triton rejects this")
         if evictionPolicySeen then
           Macro.throwError "tl.store: duplicate `eviction_policy=` kwarg"
         evictionPolicySeen := Bool.true
@@ -359,10 +459,16 @@ partial def expandStore (expandExpr : ExprExpander)
         if boundaryCheck?.isSome then
           Macro.throwError "tl.store: duplicate `boundary_check=` kwarg"
         boundaryCheck? := some (← numArrayAsNatListTerm axes)
+        boundaryAxes := axes.getElems.toList.map (·.getNat)
+        unless boundaryAxes.eraseDups.length == boundaryAxes.length do
+          Macro.throwError "tl.store: a dimension is repeated in `boundary_check`; Triton rejects this"
     | `(tritonMemKwarg| boundary_check=($axes:num,*)) =>
         if boundaryCheck?.isSome then
           Macro.throwError "tl.store: duplicate `boundary_check=` kwarg"
         boundaryCheck? := some (← numArrayAsNatListTerm axes)
+        boundaryAxes := axes.getElems.toList.map (·.getNat)
+        unless boundaryAxes.eraseDups.length == boundaryAxes.length do
+          Macro.throwError "tl.store: a dimension is repeated in `boundary_check`; Triton rejects this"
     | `(tritonMemKwarg| padding_option=$_:str) =>
         Macro.throwError "tl.store: `padding_option` is only valid on tl.load"
     | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
@@ -389,6 +495,8 @@ partial def expandStore (expandExpr : ExprExpander)
             dtype? := some (← expandDTypeExpr kval)
         | "eviction_policy" =>
             Macro.throwError "tl.store: eviction_policy requires literal evict_first or evict_last"
+        | "cache_modifier" =>
+            checkMemoryHint "tl.store" "cache_modifier" kval
         | unknown =>
             let msg : String :=
               "tl.store: unknown kwarg `" ++ unknown ++
@@ -396,26 +504,123 @@ partial def expandStore (expandExpr : ExprExpander)
             Macro.throwError msg
     | _ => Macro.throwUnsupported
   let storeExpected := dtype?.getD .real
+  -- Triton makes a Python integer an int32 or int64 tensor and then
+  -- converts it to the element type, so a literal that does not fit an int8,
+  -- int16, int32 or unsigned region is stored as its low bits: 300 to int8 is 44
+  -- and -1 to uint8 is 255.
+  let v ← do
+    let destination? : Option DInfo :=
+      if boundaryCheck?.isSome then none else destinationDType?
+    let some n := pythonIntegerLiteralValue? v | pure v
+    let wrapped? : Option Int := match destination? with
+      | some .int8 => some (BitVec.ofInt 8 n).toInt
+      | some .int32 => some (BitVec.ofInt 32 n).toInt
+      | some .int => if destinationInt16 then some (BitVec.ofInt 16 n).toInt else none
+      | some .nat => destinationUnsignedWidth?.map fun width => n % (2 ^ width : Int)
+      | _ => none
+    match wrapped? with
+    | some m =>
+        if m == n then pure v
+        else
+          let lit : TSyntax `num := Syntax.mkNumLit (toString m.natAbs)
+          if m < 0 then `(tritonExpr| -$lit:num) else `(tritonExpr| $lit:num)
+    | none => pure v
   let v' ←
     match ← expandLeanAntiquoteAs? storeExpected v with
     | some out => pure out
     | none => expandExpr env v
   -- Triton converts a stored value to the element type of the pointer. When
   -- the destination region has a declared element type that differs from the
-  -- value's, apply the same conversion as an explicit `tl.cast`. Integer
-  -- values in integer regions are left alone: integer widths are not modelled.
+  -- value's, apply the same conversion as an explicit `tl.cast`. An integer
+  -- stored to an int8 or int32 region keeps its low 8 or 32 bits read as a
+  -- signed number, as Triton's `trunci` does: 300 stored to int8 is 44. An
+  -- integer stored to a uint8, uint16 or uint32 region is reduced modulo
+  -- 2^8, 2^16 or 2^32, so -1 stored to uint8 is 255. A Python integer
+  -- literal that already fits the region, and an unsigned value no wider
+  -- than the region, are stored as they are. An index on the natural carrier
+  -- (a program id, a `tl.arange` value) is an int32 in Triton and is stored
+  -- unchanged to 32-bit and 64-bit storage; a value beyond 2^31 there is
+  -- int32 overflow, which the model does not track. A value stored to int16
+  -- storage keeps its low 16 bits read as signed; int64 storage keeps the
+  -- value, since a value beyond 64 bits is overflow the model does not track.
   let destination? : Option DInfo :=
     if boundaryCheck?.isSome then none else destinationDType?
   let integral (d : DInfo) : Bool := d == .nat || d == .int || d == .int8 || d == .int32
+  -- Triton 3.7.1 does not convert a value stored through a block pointer: the
+  -- element types must be equal. The kinds, the float formats and the known
+  -- integer widths are compared here.
+  let blockStore ← do
+    if boundaryCheck?.isSome then pure Bool.true
+    else if (← expandStaticPtrExpr env p).isSome then pure Bool.false
+    else
+      try pure ((← expandExpr env p).dtype == .blockPtr) catch _ => pure Bool.false
+  if blockStore then
+    if let some dst := destinationDType? then
+      let floating (d : DInfo) : Bool :=
+        d == .real || d == .fp32 || d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
+      let narrowFloat (d : DInfo) : Bool := d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
+      let valueWidth? : Option Nat :=
+        if (pythonIntegerLiteralValue? v).isSome then some 32 else sourceSignedWidth?
+      let dstWidth? : Option Nat := match dst with
+        | .int32 => some 32
+        | .int8 => some 8
+        | _ => none
+      let mismatch :=
+        (integral dst && !integral v'.dtype && (pythonIntegerLiteralValue? v).isNone) ||
+        (floating dst && (!floating v'.dtype || (pythonIntegerLiteralValue? v).isSome)) ||
+        (narrowFloat dst && v'.dtype != dst) ||
+        (dst == .fp32 && narrowFloat v'.dtype) ||
+        (integral dst && integral v'.dtype &&
+          match dstWidth?, valueWidth? with
+          | some a, some b => a != b
+          | _, _ => Bool.false)
+      if mismatch then
+        Macro.throwError
+          "tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly"
+  let destination? := if blockStore then none else destination?
+  let fitsSigned (width : Nat) : Bool :=
+    match pythonIntegerLiteralValue? v with
+    | some n => (BitVec.ofInt width n).toInt == n
+    | none => Bool.false
+  let fitsUnsigned (width : Nat) : Bool :=
+    match pythonIntegerLiteralValue? v with
+    | some n => 0 ≤ n && n < 2 ^ width
+    | none => Bool.false
   let v' ← match destination? with
     | none => pure v'
     | some dst => do
+        -- A call adapter that already wrote the store conversion
+        -- (`tl.implicit_store_cast`) is not converted a second time.
+        let converted := match v with
+          | `(tritonExpr| tl.implicit_store_cast($_:tritonExpr, $_:tritonDType)) => Bool.true
+          | _ => Bool.false
         let same :=
+          if converted && integral dst && integral v'.dtype then Bool.true
           -- A declared fp32 region holds the real carrier at fp32 precision;
           -- a value on the typed fp32 carrier is moved onto it by the cast.
-          if dst == .fp32 then
+          else if dst == .fp32 then
             v'.dtype == .real && v'.computeDType? == some .fp32
-          else if integral dst then integral v'.dtype
+          else if dst == .int8 then
+            v'.dtype == .int8 || (integral v'.dtype && fitsSigned 8) ||
+              (v'.dtype == .int && sourceSignedWidth?.any (· ≤ 8))
+          else if dst == .int32 then
+            v'.dtype == .int32 || v'.dtype == .int8 || (integral v'.dtype && fitsSigned 32) ||
+              (v'.dtype == .int && sourceSignedWidth?.any (· ≤ 32)) ||
+              (v'.dtype == .nat && valueUnsignedWidth?.isNone)
+          else if dst == .int && destinationInt16 then
+            v'.dtype == .int8 || (integral v'.dtype && fitsSigned 16) ||
+              (v'.dtype == .int && sourceSignedWidth?.any (· ≤ 16)) ||
+              (v'.dtype == .nat && valueUnsignedWidth? == some 8)
+          else if dst == .nat then
+            match destinationUnsignedWidth? with
+            | some width =>
+                v'.dtype == .nat &&
+                  (valueUnsignedWidth?.any (· ≤ width) || fitsUnsigned width ||
+                    (valueUnsignedWidth?.isNone && 32 ≤ width))
+            | none => integral v'.dtype
+          else if integral dst then
+            -- int64 storage reinterprets a uint64 value: 2^63 or more is negative.
+            integral v'.dtype && !(v'.dtype == .nat && valueUnsignedWidth? == some 64)
           else dst == v'.dtype
         let target? : Option (TSyntax `tritonDType) ← match dst with
           | .fp32 => some <$> `(tritonDType| tl.float32)
@@ -423,14 +628,27 @@ partial def expandStore (expandExpr : ExprExpander)
           | .bf16 => some <$> `(tritonDType| tl.bfloat16)
           | .f8e4 => some <$> `(tritonDType| tl.float8e4nv)
           | .f8e5 => some <$> `(tritonDType| tl.float8e5)
+          -- Storage declared fp64 (not an untyped `.real` region): an integer
+          -- or narrower float is converted.
+          | .real =>
+              if destinationFP64 then some <$> `(tritonDType| tl.float64) else pure none
           | .int32 => some <$> `(tritonDType| tl.int32)
           | .int8 => some <$> `(tritonDType| tl.int8)
-          | .int => some <$> `(tritonDType| tl.int64)
-          | .nat => some <$> `(tritonDType| tl.uint32)
+          | .int =>
+              if destinationInt16 then some <$> `(tritonDType| tl.int16)
+              else some <$> `(tritonDType| tl.int64)
+          | .nat => match destinationUnsignedWidth? with
+              | some 8 => some <$> `(tritonDType| tl.uint8)
+              | some 16 => some <$> `(tritonDType| tl.uint16)
+              | some 64 => some <$> `(tritonDType| tl.uint64)
+              | _ => some <$> `(tritonDType| tl.uint32)
           | _ => pure none
         match target? with
         | some target =>
             if same then pure v'
+            else if dst == .int && v'.dtype == .nat && valueUnsignedWidth? == some 64 then
+              pure { v' with term := ← `(Op.intToSigned 64 (Op.castNatToInt $v'.term)),
+                             dtype := .int, computeTerm := none }
             else if v'.dtype == .bool && !integral dst then
               -- Triton stores 1.0 or 0.0, both exact in every float format.
               let selected ← `(tritonExpr| tl.where($v:tritonExpr, 1.0, 0.0))
@@ -447,7 +665,7 @@ partial def expandStore (expandExpr : ExprExpander)
         let signed (d : DInfo) : Bool := d == .int || d == .int8 || d == .int32
         if signed dst && v'.dtype == .nat then
           pure { v' with term := ← `(Op.castNatToInt $v'.term), dtype := .int, computeTerm := none }
-        else if dst == .nat && signed v'.dtype then
+        else if dst == .nat && signed v'.dtype && destinationUnsignedWidth?.isNone then
           Macro.throwError "tl.store: a signed integer stored to unsigned storage is converted and wraps when negative; convert it explicitly, for example with `.to(tl.uint32)`"
         else pure v'
     | none => pure v'
@@ -486,6 +704,10 @@ partial def expandStore (expandExpr : ExprExpander)
       Macro.throwError "tl.store: block-pointer `boundary_check` cannot be combined with `mask`"
     let p' ← expandExpr env p
     ensureDType .blockPtr p'.dtype "tl.store block pointer"
+    let rank := match p'.shape with | .dims dims => dims.length
+    if boundaryAxes.any (· ≥ rank) then
+      Macro.throwError "tl.store: `boundary_check` names a dimension the block pointer does not have; Triton rejects this"
+    ensureBlockValueShape v'.shape p'.shape
     let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.store value"
     let sh ← p'.shape.term
     let dt ← storeDType.term
@@ -509,6 +731,7 @@ partial def expandStore (expandExpr : ExprExpander)
       | none =>
           let p' ← expandExpr env p
           if p'.dtype == .blockPtr then
+            ensureBlockValueShape v'.shape p'.shape
             let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.store value"
             let sh ← p'.shape.term
             let dt ← storeDType.term
@@ -550,42 +773,53 @@ partial def expandStore (expandExpr : ExprExpander)
             ← `(ComputeStmt.store $dt $sh (MemAccess.ptr $p'.term) $valueExpr' (MaskOpt.mask $m')),
             env, v'.computeTerm.isSome)
 
+/-- `sem=` and `scope=` of an atomic, checked against the values Triton
+3.7.1 accepts. They order the atomic against other memory operations, which
+are not modelled; the value an atomic reads and writes does not depend on
+them. `true` when `kw` is one of them. -/
+def atomicOrderingKwarg (op : String) (kw : TSyntax `tritonMemKwarg) : MacroM Bool := do
+  match kw with
+  | `(tritonMemKwarg| sem=$v:str) =>
+      unless ["relaxed", "acquire", "release", "acq_rel"].contains v.getString do
+        Macro.throwError (op ++ ": memory order `" ++ v.getString ++ "` is not supported; Triton rejects this")
+      return Bool.true
+  | `(tritonMemKwarg| scope=$v:str) =>
+      unless ["gpu", "cta", "sys"].contains v.getString do
+        Macro.throwError (op ++ ": scope `" ++ v.getString ++ "` is not supported; Triton rejects this")
+      return Bool.true
+  | _ => return Bool.false
+
 partial def expandAtomicAdd (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
-    (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg) :
+    (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
+    (width : Option (TSyntax `term) := none) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
-  let mut dtype? : Option DInfo := none
   for kw in kwargs do
+    if ← atomicOrderingKwarg "tl.atomic_add" kw then continue
     match kw with
     | `(tritonMemKwarg| boundary_check=$_:term) =>
         Macro.throwError "tl.atomic_add: `boundary_check=` is not supported; block-pointer atomics are deferred"
     | `(tritonMemKwarg| padding_option=$_:str) =>
         Macro.throwError "tl.atomic_add: `padding_option` is only valid on tl.load"
-    | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
-        unless name.getId.getString! == "dtype" do
-          Macro.throwError
-            ("tl.atomic_add: unknown kwarg `" ++ name.getId.toString ++
-             "`. Only `mask` and `dtype` are recognized.")
-        if dtype?.isSome then
-          Macro.throwError "tl.atomic_add: duplicate `dtype=` kwarg"
-        dtype? := some (← expandDType dt)
+    | `(tritonMemKwarg| $name:ident = $_:tritonDType) =>
+        Macro.throwError
+          ("tl.atomic_add: unknown kwarg `" ++ name.getId.toString ++
+           "`. Only `mask`, `sem` and `scope` are recognized; Triton rejects any other")
     | `(tritonMemKwarg| $name:ident = $kval:tritonExpr) =>
         match name.getId.getString! with
         | "mask" =>
             let kval' ← expandExpr env kval
             ensureDType .bool kval'.dtype "tl.atomic_add mask"
             maskTerm := some (kval'.term, kval'.shape)
-        | "dtype" =>
-            if dtype?.isSome then
-              Macro.throwError "tl.atomic_add: duplicate `dtype=` kwarg"
-            dtype? := some (← expandDTypeExpr kval)
         | unknown =>
             Macro.throwError
               ("tl.atomic_add: unknown kwarg `" ++ unknown ++
-               "`. Only `mask` and `dtype` are recognized.")
-    | _ => Macro.throwUnsupported
-  let atomicExpected := dtype?.getD .real
+               "`. Only `mask`, `sem` and `scope` are recognized; Triton rejects any other")
+    | _ =>
+        Macro.throwError
+          "tl.atomic_add: only `mask`, `sem` and `scope` are recognized; Triton rejects any other keyword"
+  let atomicExpected : DInfo := .real
   let v' ←
     match ← expandLeanAntiquoteAs? atomicExpected v with
     | some out => pure out
@@ -595,10 +829,14 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
     match v'.computeTerm with
     | some ce => pure ce
     | none => `(ComputeExpr.alg $v'.term)
-  let atomicDType := dtype?.getD v'.dtype
-  unless atomicDType == v'.dtype do
-    Macro.throwError "tl.atomic_add: `dtype=` must match the value dtype"
+  let atomicDType := v'.dtype
   let hnum ← atomicDType.numericProof
+  -- The element type of the memory an integer sum is written to: Triton 3.7.1
+  -- keeps its low bits there (see `IntMode.atomicFit?`). The default `none`
+  -- is the exact reading, as for a floating element.
+  let widthTerm : TSyntax `term ← match width with
+    | some w => `((some $w : Option IntCheck))
+    | none => `((none : Option IntCheck))
   match maskTerm with
   | none =>
       match ← expandStaticPtrExpr env p with
@@ -609,8 +847,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             match v'.computeTerm with
             | some _ => pure valueExpr
             | none => `(ComputeExpr.alg $vTerm)
-          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $vTerm MaskOpt.none),
-            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $valueExpr' MaskOpt.none),
+          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $vTerm MaskOpt.none $widthTerm),
+            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $valueExpr' MaskOpt.none $widthTerm),
             env, v'.computeTerm.isSome)
       | none =>
           let p' ← expandExpr env p
@@ -621,8 +859,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             match v'.computeTerm with
             | some _ => pure valueExpr
             | none => `(ComputeExpr.alg $vTerm)
-          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm MaskOpt.none),
-            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $valueExpr' MaskOpt.none),
+          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm MaskOpt.none $widthTerm),
+            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $valueExpr' MaskOpt.none $widthTerm),
             env, v'.computeTerm.isSome)
   | some (m, mShape) =>
       match ← expandStaticPtrExpr env p with
@@ -634,8 +872,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             match v'.computeTerm with
             | some _ => pure valueExpr
             | none => `(ComputeExpr.alg $vTerm)
-          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $vTerm (MaskOpt.mask $m')),
-            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $valueExpr' (MaskOpt.mask $m')),
+          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $vTerm (MaskOpt.mask $m') $widthTerm),
+            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $valueExpr' (MaskOpt.mask $m') $widthTerm),
             env, v'.computeTerm.isSome)
       | none =>
           let p' ← expandExpr env p
@@ -647,8 +885,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             match v'.computeTerm with
             | some _ => pure valueExpr
             | none => `(ComputeExpr.alg $vTerm)
-          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm (MaskOpt.mask $m')),
-            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $valueExpr' (MaskOpt.mask $m')),
+          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm (MaskOpt.mask $m') $widthTerm),
+            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $valueExpr' (MaskOpt.mask $m') $widthTerm),
             env, v'.computeTerm.isSome)
 
 end VeriTile.Triton.DSL

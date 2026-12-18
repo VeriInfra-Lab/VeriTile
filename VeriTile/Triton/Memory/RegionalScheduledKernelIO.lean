@@ -40,7 +40,7 @@ def run (launch : AlgorithmLaunch) (kernel : Kernel) (s : BlockState) :
 `execR_triv` and `stepStmtR_triv` identify its predecessor semantics. -/
 def Safe (launch : AlgorithmLaunch) (kernel : Kernel) (bounds : RegionBounds)
     (s : BlockState) : Prop :=
-  Kernel.TraceSafeR .triv bounds kernel (launch.initial s)
+  Kernel.TraceSafeR RoundingModel.triv bounds kernel (launch.initial s)
 
 end AlgorithmLaunch
 

@@ -33,13 +33,13 @@ import bench.examples.OnlineSoftmax.Proofs.FP
 import bench.examples.OnlineSoftmax.RealCorrect
 open VeriTile Triton VeriTile.Bench.Examples
 example (x y : RegionName) (N : Nat) :
-    (OnlineSoftmax.Kernels.onlineNormalizerKernel x y N).surfaceBody =
+    (OnlineSoftmax.SourceDecomposition.normalizerSource x y N).surfaceBody =
       OnlineSoftmaxFPExecution.initialCode ++
         [.forLoop "i" N (OnlineSoftmaxFPExecution.body x N)] :=
   OnlineSoftmaxFPExecution.kernel_body x y N
 example (x y : RegionName) (N : Nat) :
     (OnlineSoftmax.Kernels.onlineSoftmaxKernel x y N).surfaceBody =
-      (OnlineSoftmax.Kernels.onlineNormalizerKernel x y N).surfaceBody ++
+      (OnlineSoftmax.SourceDecomposition.normalizerSource x y N).surfaceBody ++
         OnlineSoftmaxFPExecution.normalizationBody x y N :=
   OnlineSoftmaxFPExecution.full_kernel_body x y N
 example (x y : RegionName) (N : Nat) :
@@ -47,10 +47,10 @@ example (x y : RegionName) (N : Nat) :
       OnlineSoftmax.Kernels.onlineSoftmaxKernel x y N := rfl
 example (N : Nat) :
     (OnlineSoftmax.onlineSoftmaxIO N).kernel =
-      OnlineSoftmax.Kernels.onlineSoftmaxKernel "x" "y" N := rfl
+      (OnlineSoftmax.Kernels.onlineSoftmaxKernel "x" "y" N).eraseDType := rfl
 example (N : Nat) :
     (OnlineSoftmax.batchSoftmaxIO N).kernel =
-      OnlineSoftmax.Kernels.batchSoftmaxKernel "x" "y" N := rfl
+      (OnlineSoftmax.Kernels.batchSoftmaxKernel "x" "y" N).eraseDType := rfl
 ''')
         self.assertEqual(output, '')
         self.check_lean('''
@@ -75,14 +75,15 @@ run_cmd do
   if env.contains `VeriTile.Bench.Examples.OnlineSoftmax.online_softmax_correctness then
     throwError "FP specification imported its correctness counterpart"
 ''')
-        empirical, separator, strict = output.partition('Strict model certificates used by ')
+        empirical = output
+        self.assertNotIn('Strict model certificates used by ', output)
         self.assertEqual(set(empirical.splitlines()[1:]), {
             '  add_assoc', '  mul_assoc',
             '  mul_distrib', '  cancel', '  add_zero',
-            '  div_mul_rcp', '  mul_rcp_cancel', '  exp_sub(libdevice.exp)'})
-        self.assertTrue(separator)
-        for atom in ('addCommute', 'mulCommute', 'mulOne'):
-            self.assertIn(f'ScalarArithmetic.Atom.{atom}', strict)
+            '  div_mul_rcp', '  mul_rcp_cancel', '  exp_sub(libdevice.exp)',
+            '  add_commute', '  mul_commute', '  mul_one'})
+        for atom in ('add_commute', 'mul_commute'):
+            self.assertIn(f'  {atom}', empirical.splitlines())
 
 
 if __name__ == '__main__':

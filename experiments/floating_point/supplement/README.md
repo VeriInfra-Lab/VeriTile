@@ -30,6 +30,6 @@ FP64-work 配置仅适用于 `DIV-MUL-RCP`，保留 FP32 输出和编译的残�
 python3 scripts/check_two_gates.py run --catalog counts --output Logs/two-gates-counts
 ```
 
-规则的严格证书与实验前提见
+规则的实验前提见
 [证明依赖说明](../../../documents/FPRemainingAdmissionGaps.md)。
 报告必须与证明使用的精度、输入域及实际源码对应；导入报告不会自动更新 Lean 准入。

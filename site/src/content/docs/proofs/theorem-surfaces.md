@@ -23,7 +23,7 @@ public compute-facing APIs. See
 - **Worked-example and benchmark headlines** use `Spec.Real (io ⊨ formula)`
   for independent mathematical correctness and `original ≡[R] candidate` for
   FP equivalence. IO judgments retain addressing, execution and frame conditions;
-  FP views retain precision, domains, strict certificates and experimental `R`.
+  FP views retain precision, domains and experimental `R`.
   Historical `⊨[R]` uses with `RoundingModel` retain their cast/store meaning.
   TritonBench-G sources and acceptance records live in VeriTileBench. See
   [CorrectnessSurfaces.md](/VeriTile/proofs/correctness-surfaces/) and its

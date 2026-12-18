@@ -13,9 +13,9 @@ set_option linter.unusedSimpArgs false
 The small tile here is a semantic regression, not a native launch profile. -/
 def source (A B : RegionName) : ComputeKernel := triton {
   tl.region A = tl.int8, B = tl.int8
-  i = tl.arange(0, 1)
-  a = tl.load(A + i[:, None])
-  b = tl.load(B + i[None, :])
+  i = tl.arange(0, 32)
+  a = tl.load(A + i[None, :])
+  b = tl.load(B + i[:, None])
   accumulator = tl.zeros([1, 1], dtype=tl.int32)
   accumulator = (accumulator + tl.dot(a, b, out_dtype=tl.int32)).to(tl.int32)
 }
@@ -30,11 +30,13 @@ noncomputable def initial {α : Type} [Inhabited α] : State α where
 attribute [local simp 2000] FP.Structural.eval_intToSigned
 attribute [local irreducible] FP.IntegerDot.backend
 
-/-- Two negative source int8 values reach the concrete dot adapter and the
-explicit int32 accumulator wrap. A Nat-clamping interpretation would give 0. -/
+/-- Thirty-two products of two negative source int8 values (K = 32 is the
+smallest inner dimension Triton 3.7.1 accepts for 8-bit operands) reach the
+concrete dot adapter and the explicit int32 accumulator wrap. A Nat-clamping
+interpretation would give 0. -/
 theorem source_signed_product {α : Type} [Inhabited α] (rest : Algebra α) :
     ∃ t, FP.Structural.exec (FP.IntegerDot.backend rest) (source "A" "B") initial = some t ∧
-      t.regs .int [1,1] "accumulator" = some (fun _ => (6 : Int)) := by
+      t.regs .int [1,1] "accumulator" = some (fun _ => (192 : Int)) := by
   classical
   simp (config := { maxSteps := 1000000 }) [source, initial, FP.Structural.exec, ComputeKernel.surfaceBody,
     run, step, evalExpr, evalOp_unfold, evalComputeOp, State.setReg,

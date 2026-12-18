@@ -116,12 +116,14 @@ class ExamplePairTests(unittest.TestCase):
             (ROOT / "tests/lean/OptimizedCoreRealExamples.lean").read_text()), "")
 
     def test_public_scheduled_contracts_match_proved_execution_contracts(self):
-        families = ("SoftmaxStable", "StableLogSumExp", "OnlineSoftmax", "Welford", "FusedLayerNorm")
+        # The earlier statements of Welford and FusedLayerNorm are withdrawn:
+        # they relied on a count-conversion certificate from the IEEE model.
+        families = ("SoftmaxStable", "StableLogSumExp", "OnlineSoftmax")
         build = subprocess.run(
-            ["lake", "build", *(f"bench.examples.{name}.FPEquiv" for name in families)],
+            ["lake", "build", *(f"bench.examples.{name}.Proofs.LegacyFPEquiv" for name in families)],
             cwd=ROOT, text=True, capture_output=True, timeout=300)
         self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-        source = "\n".join(f"import bench.examples.{name}.FPEquiv" for name in families)
+        source = "\n".join(f"import bench.examples.{name}.Proofs.LegacyFPEquiv" for name in families)
         source += "\nopen VeriTile Triton Bench.Examples\n"
         for public, internal, names in (
             ("SoftmaxStableFPEquiv", "SoftmaxStableFPContract", ("stable", "naive")),
@@ -135,18 +137,6 @@ class ExamplePairTests(unittest.TestCase):
                 source += f'''
 example (x y : RegionName) (N : Nat) :
     {public}.{name} x y N = {expected} := rfl
-'''
-        for name in ("online", "twopass"):
-            source += f'''
-example (x mean variance : RegionName) (N stride : Nat) (empty : FP.Equational.ReductionPlan 0) :
-    WelfordFPEquiv.{name} x mean variance N stride empty =
-      WelfordFPContract.{name} x mean variance N stride empty := rfl
-'''
-        for name in ("fused", "twopass"):
-            source += f'''
-example (x g b y : RegionName) (N stride : Nat) (eps : Real) (empty : FP.Equational.ReductionPlan 0) :
-    FusedLayerNormFPEquiv.{name} x g b y N stride eps empty =
-      LayerNormFPContract.{name} x g b y N stride eps empty := rfl
 '''
         self.assertEqual(self.lean(source), "")
 
@@ -291,17 +281,12 @@ example (B : Nat) :
 
     def test_fp_files_are_independent_and_print_only_used_atoms(self):
         def strict_output(theorem, atom):
-            return (
-                f"FP assumptions used by {theorem}:\n  none\n"
-                f"Strict model certificates used by {theorem}:\n"
-                "  model: VeriTile.Software.strictFP32/ieeeValue/maxnum/documented-exp-special-values\n"
-                f"    certificate: List.Forall₂.cons "
-                f"(FP.ScalarArithmetic.strict_certificate FP.ScalarArithmetic.Atom.{atom} rfl) List.Forall₂.nil\n"
-            )
+            row = {"addCommute": "add_commute", "mulCommute": "mul_commute"}[atom]
+            return f"FP assumptions used by {theorem}:\n  {row}\n"
 
         for name, headline, _, atom in PAIRS:
             with self.subTest(case=name):
-                source = (ROOT / f"bench/examples/{name}/FPEquiv.lean").read_text()
+                source = (ROOT / f"bench/examples/{name}/Proofs/LegacyFPEquiv.lean").read_text()
                 source += f'''
 open Lean Elab Command in
 run_cmd do
@@ -360,32 +345,32 @@ example (N stride : Nat) (ε : ℝ) :
 
 section
 open scoped VeriTile.Triton.KernelIO₁ₓ₂
-example (N stride : Nat) (hN : N < 2^64) :
+example (N stride : Nat) (hN : N < 2^64) (hPos : 0 < N) :
     Spec.Real (WelfordCorrect.twopassIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) :=
-  WelfordCorrect.twopass_welford_correct N stride hN
-example (N stride : Nat) (hN : N < 2^64) :
+  WelfordCorrect.twopass_welford_correct N stride hN hPos
+example (N stride : Nat) (hN : N < 2^64) (hPos : 0 < N) :
     Spec.Real (WelfordCorrect.onlineIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) :=
-  WelfordCorrect.online_welford_correct N stride hN
+  WelfordCorrect.online_welford_correct N stride hN hPos
 end
 
 section
 open scoped VeriTile.Triton.KernelIO₃
-example (N stride : Nat) (hN : N < 2^64) (ε : ℝ) :
+example (N stride : Nat) (hN : N < 2^64) (ε : ℝ) (hε : 0 < ε) :
     Spec.Real (FusedLayerNormCorrect.twoPassIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i) :=
-  FusedLayerNormCorrect.two_pass_layernorm_correct N stride hN ε
-example (N stride : Nat) (hN : N < 2^64) (ε : ℝ) :
+  FusedLayerNormCorrect.two_pass_layernorm_correct N stride hN ε hε
+example (N stride : Nat) (hN : N < 2^64) (ε : ℝ) (hε : 0 < ε) :
     Spec.Real (FusedLayerNormCorrect.fusedIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i) :=
-  FusedLayerNormCorrect.fused_layernorm_correct N stride hN ε
+  FusedLayerNormCorrect.fused_layernorm_correct N stride hN ε hε
 end
 ''')
 
@@ -417,7 +402,7 @@ example : ∃ t,
     intro j
     simpa [initial] using DenoteSlot.state_read_ofFin
       (pid := 0) (region := "x") (off := 0) (arr := samples) (slots := [DenoteSlot.ofFin "x" 0 samples]) (by simp) (by simp) j
-  obtain ⟨t, he, hm, hv, hf⟩ := twopass_welford_correct 2 2 (by norm_num) alloc hd rfl
+  obtain ⟨t, he, hm, hv, hf⟩ := twopass_welford_correct 2 2 (by norm_num) (by norm_num) alloc hd rfl
     (FlatAlloc.ofList_closed _ _) 0 (by decide) (by decide) (by decide)
     (by simp [twopassIO]) samples initial rfl rfl (by simpa only [twopassIO, Nat.zero_mul, Nat.zero_add] using hx)
   refine ⟨t, he, ?_, ?_, ?_, ?_⟩

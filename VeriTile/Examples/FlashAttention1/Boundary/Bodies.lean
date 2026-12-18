@@ -25,53 +25,53 @@ def fa1PreLoopStridedBoundary (qReg : RegionName) (M D S_q : Nat)
   , Stmt.assign .nat [] "pid_h"  (Op.programId 1)
   , Stmt.assign .nat [] "pid_b"  (Op.programId 2)
   , Stmt.assign .nat [] "q_base_off"
-      (Op.add .nat Broadcast.nil
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_b") (Op.constNat sQB))
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_h") (Op.constNat sQH)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_b") (Op.constNat sQB)))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_h") (Op.constNat sQH)))))
   , Stmt.assign .nat [] "k_base_off"
-      (Op.add .nat Broadcast.nil
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_b") (Op.constNat sKB))
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_h") (Op.constNat sKH)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_b") (Op.constNat sKB)))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_h") (Op.constNat sKH)))))
   , Stmt.assign .nat [] "v_base_off"
-      (Op.add .nat Broadcast.nil
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_b") (Op.constNat sVB))
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_h") (Op.constNat sVH)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_b") (Op.constNat sVB)))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_h") (Op.constNat sVH)))))
   , Stmt.assign .nat [] "o_base_off"
-      (Op.add .nat Broadcast.nil
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_b") (Op.constNat sOB))
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_h") (Op.constNat sOH)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_b") (Op.constNat sOB)))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_h") (Op.constNat sOH)))))
   , Stmt.assign .nat [M] "offs_m"
-      (Op.add .nat Broadcast.scalarL
-        (Op.mul .nat Broadcast.nil
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "pid_qb")
-          (Op.constNat M))
-        (Op.arange M))
+          (Op.constNat M)))
+        (Op.arange M)))
   , Stmt.assign .nat [D] "offs_d" (Op.arange D)
   , Stmt.assign .nat [M, D] "q_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "q_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-            (Op.constNat sQS)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sQS)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-          (Op.constNat sQD)))
+          (Op.constNat sQD)))))
   , Stmt.assign .bool [M, D] "q_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
           (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-            (Op.constNat 0)))
+            (Op.constNat 0)))))
         (Op.constNat S_q))
   , Stmt.assign .real [M, D] "q"
       (Op.load .real (MemAccess.region qReg (Op.ref .nat [M, D] "q_ptrs")) (MaskOpt.maskOther (Op.ref .bool [M, D] "q_mask") (Op.broadcast (Op.const 0) [M, D])))
@@ -86,38 +86,38 @@ def fa1PreLoopStridedBoundary (qReg : RegionName) (M D S_q : Nat)
 def fa1LoopBodyStridedBoundary (kReg vReg : RegionName)
     (M D Bk S_k : Nat) (sKN sKD sVN sVD : Nat) (scale : ℝ) : List Stmt :=
   [ Stmt.assign .nat [Bk] "offs_n"
-      (Op.add .nat Broadcast.scalarL
-        (Op.mul .nat Broadcast.nil
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk))
-        (Op.arange Bk))
+          (Op.constNat Bk)))
+        (Op.arange Bk)))
   , Stmt.assign .nat [Bk, D] "k_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "k_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat sKN)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sKN)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-          (Op.constNat sKD)))
+          (Op.constNat sKD)))))
   , Stmt.assign .nat [Bk, D] "v_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "v_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat sVN)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sVN)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-          (Op.constNat sVD)))
+          (Op.constNat sVD)))))
   , Stmt.assign .bool [Bk, D] "kv_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
           (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-            (Op.constNat 0)))
+            (Op.constNat 0)))))
         (Op.constNat S_k))
   , Stmt.assign .real [Bk, D] "k"
       (Op.load .real (MemAccess.region kReg (Op.ref .nat [Bk, D] "k_ptrs")) (MaskOpt.maskOther (Op.ref .bool [Bk, D] "kv_mask") (Op.broadcast (Op.const 0) [Bk, D])))
@@ -132,11 +132,11 @@ def fa1LoopBodyStridedBoundary (kReg vReg : RegionName)
         (Op.const scale))
   , Stmt.assign .bool [M, Bk] "score_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-          (Op.mul .nat Broadcast.scalarR
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-            (Op.constNat 0))
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
+            (Op.constNat 0)))
+          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))))
         (Op.constNat S_k))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
@@ -184,38 +184,38 @@ def fa1LoopBodyStridedBoundary (kReg vReg : RegionName)
 def fa1LoopBodyStridedCausalBoundary (kReg vReg : RegionName)
     (M D Bk S_k : Nat) (sKN sKD sVN sVD : Nat) (scale : ℝ) : List Stmt :=
   [ Stmt.assign .nat [Bk] "offs_n"
-      (Op.add .nat Broadcast.scalarL
-        (Op.mul .nat Broadcast.nil
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk))
-        (Op.arange Bk))
+          (Op.constNat Bk)))
+        (Op.arange Bk)))
   , Stmt.assign .nat [Bk, D] "k_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "k_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat sKN)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sKN)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-          (Op.constNat sKD)))
+          (Op.constNat sKD)))))
   , Stmt.assign .nat [Bk, D] "v_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "v_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat sVN)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sVN)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-          (Op.constNat sVD)))
+          (Op.constNat sVD)))))
   , Stmt.assign .bool [Bk, D] "kv_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
           (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-            (Op.constNat 0)))
+            (Op.constNat 0)))))
         (Op.constNat S_k))
   , Stmt.assign .real [Bk, D] "k"
       (Op.load .real (MemAccess.region kReg (Op.ref .nat [Bk, D] "k_ptrs")) (MaskOpt.maskOther (Op.ref .bool [Bk, D] "kv_mask") (Op.broadcast (Op.const 0) [Bk, D])))
@@ -239,11 +239,11 @@ def fa1LoopBodyStridedCausalBoundary (kReg vReg : RegionName)
         (Op.broadcast Op.negInf [M, Bk]))
   , Stmt.assign .bool [M, Bk] "score_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-          (Op.mul .nat Broadcast.scalarR
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-            (Op.constNat 0))
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
+            (Op.constNat 0)))
+          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))))
         (Op.constNat S_k))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
@@ -295,22 +295,22 @@ def fa1PostLoopStridedBoundary (outReg : RegionName) (M D S_q : Nat)
         (Op.ref .real [M, D] "o_acc")
         (Op.expandDim ⟨1, by simp⟩ (Op.ref .real [M] "l_i")))
   , Stmt.assign .nat [M, D] "o_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "o_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-            (Op.constNat sOM)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sOM)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-          (Op.constNat sOD)))
+          (Op.constNat sOD)))))
   , Stmt.assign .bool [M, D] "o_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
           (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-            (Op.constNat 0)))
+            (Op.constNat 0)))))
         (Op.constNat S_q))
   , Stmt.store .real [M, D] (MemAccess.region outReg (Op.ref .nat [M, D] "o_ptrs")) (Op.ref .real [M, D] "out") (MaskOpt.mask (Op.ref .bool [M, D] "o_mask"))
   ]
@@ -352,7 +352,7 @@ def fa1PostLoopStridedBoundary (outReg : RegionName) (M D S_q : Nat)
 These helpers mirror the boundary helpers above, but separate the block
 hidden width `Bd` from the logical head dimension `D`. Q/K/V loads and O
 stores carry both sequence masks and D-tail masks, combined by
-`Op.boolAnd` (DSL `tl.logical_and`). -/
+`Op.boolAnd` (DSL `a.logical_and(b)`). -/
 
 def fa1PreLoopStridedBoundaryD (qReg : RegionName)
     (M Bd S_q D : Nat)
@@ -362,61 +362,61 @@ def fa1PreLoopStridedBoundaryD (qReg : RegionName)
   , Stmt.assign .nat [] "pid_h"  (Op.programId 1)
   , Stmt.assign .nat [] "pid_b"  (Op.programId 2)
   , Stmt.assign .nat [] "q_base_off"
-      (Op.add .nat Broadcast.nil
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_b") (Op.constNat sQB))
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_h") (Op.constNat sQH)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_b") (Op.constNat sQB)))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_h") (Op.constNat sQH)))))
   , Stmt.assign .nat [] "k_base_off"
-      (Op.add .nat Broadcast.nil
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_b") (Op.constNat sKB))
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_h") (Op.constNat sKH)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_b") (Op.constNat sKB)))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_h") (Op.constNat sKH)))))
   , Stmt.assign .nat [] "v_base_off"
-      (Op.add .nat Broadcast.nil
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_b") (Op.constNat sVB))
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_h") (Op.constNat sVH)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_b") (Op.constNat sVB)))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_h") (Op.constNat sVH)))))
   , Stmt.assign .nat [] "o_base_off"
-      (Op.add .nat Broadcast.nil
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_b") (Op.constNat sOB))
-        (Op.mul .nat Broadcast.nil
-          (Op.ref .nat [] "pid_h") (Op.constNat sOH)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_b") (Op.constNat sOB)))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
+          (Op.ref .nat [] "pid_h") (Op.constNat sOH)))))
   , Stmt.assign .nat [M] "offs_m"
-      (Op.add .nat Broadcast.scalarL
-        (Op.mul .nat Broadcast.nil
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "pid_qb")
-          (Op.constNat M))
-        (Op.arange M))
+          (Op.constNat M)))
+        (Op.arange M)))
   , Stmt.assign .nat [Bd] "offs_d" (Op.arange Bd)
   , Stmt.assign .nat [M, Bd] "q_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "q_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-            (Op.constNat sQS)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sQS)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-          (Op.constNat sQD)))
+          (Op.constNat sQD)))))
   , Stmt.assign .bool [M, Bd] "q_seq_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
           (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-            (Op.constNat 0)))
+            (Op.constNat 0)))))
         (Op.constNat S_q))
   , Stmt.assign .bool [M, Bd] "q_d_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-          (Op.mul .nat Broadcast.scalarR
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-            (Op.constNat 0))
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d")))
+            (Op.constNat 0)))
+          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))))
         (Op.constNat D))
   , Stmt.assign .bool [M, Bd] "q_mask"
       (Op.boolAnd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -435,46 +435,46 @@ def fa1PreLoopStridedBoundaryD (qReg : RegionName)
 def fa1LoopBodyStridedBoundaryD (kReg vReg : RegionName)
     (M Bd Bk S_k D : Nat) (sKN sKD sVN sVD : Nat) (scale : ℝ) : List Stmt :=
   [ Stmt.assign .nat [Bk] "offs_n"
-      (Op.add .nat Broadcast.scalarL
-        (Op.mul .nat Broadcast.nil
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk))
-        (Op.arange Bk))
+          (Op.constNat Bk)))
+        (Op.arange Bk)))
   , Stmt.assign .nat [Bk, Bd] "k_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "k_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat sKN)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sKN)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-          (Op.constNat sKD)))
+          (Op.constNat sKD)))))
   , Stmt.assign .nat [Bk, Bd] "v_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "v_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat sVN)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sVN)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-          (Op.constNat sVD)))
+          (Op.constNat sVD)))))
   , Stmt.assign .bool [Bk, Bd] "kv_seq_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
           (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-            (Op.constNat 0)))
+            (Op.constNat 0)))))
         (Op.constNat S_k))
   , Stmt.assign .bool [Bk, Bd] "kv_d_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-          (Op.mul .nat Broadcast.scalarR
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat 0))
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d")))
+            (Op.constNat 0)))
+          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))))
         (Op.constNat D))
   , Stmt.assign .bool [Bk, Bd] "kv_mask"
       (Op.boolAnd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -493,11 +493,11 @@ def fa1LoopBodyStridedBoundaryD (kReg vReg : RegionName)
         (Op.const scale))
   , Stmt.assign .bool [M, Bk] "score_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-          (Op.mul .nat Broadcast.scalarR
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-            (Op.constNat 0))
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
+            (Op.constNat 0)))
+          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))))
         (Op.constNat S_k))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
@@ -545,46 +545,46 @@ def fa1LoopBodyStridedBoundaryD (kReg vReg : RegionName)
 def fa1LoopBodyStridedCausalBoundaryD (kReg vReg : RegionName)
     (M Bd Bk S_k D : Nat) (sKN sKD sVN sVD : Nat) (scale : ℝ) : List Stmt :=
   [ Stmt.assign .nat [Bk] "offs_n"
-      (Op.add .nat Broadcast.scalarL
-        (Op.mul .nat Broadcast.nil
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk))
-        (Op.arange Bk))
+          (Op.constNat Bk)))
+        (Op.arange Bk)))
   , Stmt.assign .nat [Bk, Bd] "k_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "k_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat sKN)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sKN)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-          (Op.constNat sKD)))
+          (Op.constNat sKD)))))
   , Stmt.assign .nat [Bk, Bd] "v_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "v_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat sVN)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sVN)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-          (Op.constNat sVD)))
+          (Op.constNat sVD)))))
   , Stmt.assign .bool [Bk, Bd] "kv_seq_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
           (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-            (Op.constNat 0)))
+            (Op.constNat 0)))))
         (Op.constNat S_k))
   , Stmt.assign .bool [Bk, Bd] "kv_d_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-          (Op.mul .nat Broadcast.scalarR
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat 0))
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d")))
+            (Op.constNat 0)))
+          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))))
         (Op.constNat D))
   , Stmt.assign .bool [Bk, Bd] "kv_mask"
       (Op.boolAnd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -612,11 +612,11 @@ def fa1LoopBodyStridedCausalBoundaryD (kReg vReg : RegionName)
         (Op.broadcast Op.negInf [M, Bk]))
   , Stmt.assign .bool [M, Bk] "score_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-          (Op.mul .nat Broadcast.scalarR
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-            (Op.constNat 0))
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
+            (Op.constNat 0)))
+          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))))
         (Op.constNat S_k))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
@@ -668,30 +668,30 @@ def fa1PostLoopStridedBoundaryD (outReg : RegionName)
         (Op.ref .real [M, Bd] "o_acc")
         (Op.expandDim ⟨1, by simp⟩ (Op.ref .real [M] "l_i")))
   , Stmt.assign .nat [M, Bd] "o_ptrs"
-      (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.add .nat Broadcast.scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.ref .nat [] "o_base_off")
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-            (Op.constNat sOM)))
-        (Op.mul .nat Broadcast.scalarR
+            (Op.constNat sOM)))))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-          (Op.constNat sOD)))
+          (Op.constNat sOD)))))
   , Stmt.assign .bool [M, Bd] "o_seq_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
           (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-          (Op.mul .nat Broadcast.scalarR
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-            (Op.constNat 0)))
+            (Op.constNat 0)))))
         (Op.constNat S_q))
   , Stmt.assign .bool [M, Bd] "o_d_mask"
       (Op.lt ComparableDType.nat Broadcast.scalarR
-        (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-          (Op.mul .nat Broadcast.scalarR
+        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-            (Op.constNat 0))
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d")))
+            (Op.constNat 0)))
+          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))))
         (Op.constNat D))
   , Stmt.assign .bool [M, Bd] "o_mask"
       (Op.boolAnd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))

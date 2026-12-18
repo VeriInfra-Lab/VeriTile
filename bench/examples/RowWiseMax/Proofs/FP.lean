@@ -19,7 +19,7 @@ def reducedValue {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α
     (fun i => M.fp32Load (xs i.1)) PUnit.unit
 
 theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
-    (nCol B : Nat) (hB : 0 < B) (s : State α) (xs : Fin B → α)
+    (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * nCol + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (row_wise_maxKernel "x" "y" nCol B) s = some t ∧
       t.mem "y" (s.pids 0) = Cell.mk .real (reducedValue M B xs) ∧
@@ -27,12 +27,12 @@ theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
   simp [row_wise_maxKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold,
     numeric, FP.Structural.bop, store, TileShape.axisDim, TileShape.allIndices,
     TileShape.eraseAxis,
-    hB, hx, reducedValue,ComputeDType.eraseDType]
+    hB, hx, reducedValue,ComputeDType.eraseDType, hBlock, hBlock']
   intro r o hmiss
   exact (State.write_other _ "y" r (s.pids 0) o _ hmiss).trans rfl
 
 theorem inlined_run {α : Type} [Inhabited α] (M : Algebra α)
-    (nCol B : Nat) (hB : 0 < B) (s : State α) (xs : Fin B → α)
+    (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * nCol + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (row_wise_max_inlinedKernel "x" "y" nCol B) s = some t ∧
       t.mem "y" (s.pids 0) = Cell.mk .real (reducedValue M B xs) ∧
@@ -40,7 +40,7 @@ theorem inlined_run {α : Type} [Inhabited α] (M : Algebra α)
   simp [row_wise_max_inlinedKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold,
     numeric, FP.Structural.bop, store, TileShape.axisDim, TileShape.allIndices,
     TileShape.eraseAxis,
-    hB, hx, reducedValue,ComputeDType.eraseDType]
+    hB, hx, reducedValue,ComputeDType.eraseDType, hBlock, hBlock']
   intro r o hmiss
   exact (State.write_other _ "y" r (s.pids 0) o _ hmiss).trans rfl
 
@@ -66,15 +66,15 @@ def inlinedIO (nCol B : Nat) : KernelIO₁ :=
 open scoped VeriTile.Spec
 
 /-- Compose execution, numerical laws and the memory frames. -/
-theorem equivalent (nCol B : Nat) (hB : 0 < B) :
+theorem equivalent (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     IO₁Equiv (originalIO nCol B) (inlinedIO nCol B) := by
   refine ⟨?_, ?_, ?_⟩
   · simp [IO₁PrivateScratch, originalIO]
   · simp [IO₁PrivateScratch, inlinedIO, originalIO]
   · intro α _ M s
     let xs : Fin B → α := fun i => (s.mem "x" (s.pids 0 * nCol + i.val)).read .real
-    obtain ⟨a, ha, hva, hfa⟩ := original_run M nCol B hB s xs (fun _ => rfl)
-    obtain ⟨b, hb, hvb, hfb⟩ := inlined_run M nCol B hB s xs (fun _ => rfl)
+    obtain ⟨a, ha, hva, hfa⟩ := original_run (hBlock := hBlock) (hBlock' := hBlock') M nCol B hB s xs (fun _ => rfl)
+    obtain ⟨b, hb, hvb, hfb⟩ := inlined_run (hBlock := hBlock) (hBlock' := hBlock') M nCol B hB s xs (fun _ => rfl)
     refine ⟨a, b, ha, hb, ?_, ?_, ?_⟩
     · intro i
       have hi : i.val = 0 := by have := i.isLt; change i.val < 1 at this; omega

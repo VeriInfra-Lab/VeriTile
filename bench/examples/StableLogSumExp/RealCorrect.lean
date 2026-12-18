@@ -1,18 +1,21 @@
 import bench.examples.StableLogSumExp.IO
 import bench.examples.StableLogSumExp.Kernels
 import bench.examples.StableLogSumExp.Proofs.Real
+import bench.examples.StableLogSumExp.Proofs.Domain
 import VeriTile.Meta.StatementAudit
 
 /-! Real correctness of the direct reference and conditional optimization.
 Both sources are in Kernels.lean and retain their bf16 store; their mathematical
-interpretation erases dtype. Auxiliary lemmas are in Proofs/Real.lean. -/
+interpretation erases dtype. Auxiliary lemmas are in Proofs/Real.lean.
+The row is nonempty (`0 < B`), so the logarithm takes a positive exponential
+sum (`logsumexp_domain` in Proofs/Domain.lean). -/
 
 namespace VeriTile.Bench.Examples.StableLogSumExpCorrect
 open VeriTile.Bench.Examples.StableLogSumExp.Kernels
 open VeriTile Triton
 open scoped VeriTile.Triton.KernelIO₁
 
-specification direct_logsumexp_correct (B : Nat) (hB : 0 < B) :
+specification direct_logsumexp_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     Spec.Real (directIO B ⊨ fun xs _ => Real.log (∑ i, Real.exp (xs i))) := by
   have halg : (directIO B).kernel.toAlgKernel = (directMathKernel "x" "y" B).toAlgKernel := by
     simp [directIO, ComputeKernel.toAlgKernel, direct_projection]
@@ -22,17 +25,17 @@ specification direct_logsumexp_correct (B : Nat) (hB : 0 < B) :
     rw [halg]; exact direct_traceSafe "x" "y" B hB bounds s hx hy
   · intro s xs hx
     rw [halg]
-    obtain ⟨s1, he, hv, hf⟩ := direct_region_run B hB s xs hx
+    obtain ⟨s1, he, hv, hf⟩ := direct_region_run (hBlock := hBlock) (hBlock' := hBlock') B hB s xs hx
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
 /-- Both conditional rewrites preserve log-sum-exp over the reals. -/
-specification optimized_logsumexp_correct (B : Nat) (hB : 0 < B) :
+specification optimized_logsumexp_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     Spec.Real (optimizedIO B ⊨ fun xs _ => Real.log (∑ i, Real.exp (xs i))) := by
   refine KernelIO₁.Implements.intro _ (candidate_flattenOk "x" "y" B) ?_ ?_
   · intro bounds s hx hy _
     exact candidate_traceSafe "x" "y" B hB bounds s hx hy
   · intro s xs hx
-    obtain ⟨t, ht, hv, hf⟩ := candidate_region_run B hB s xs hx
+    obtain ⟨t, ht, hv, hf⟩ := candidate_region_run (hBlock := hBlock) (hBlock' := hBlock') B hB s xs hx
     exact ⟨t, ht, hv, fun r o ho _ => hf r o ho⟩
 
 #guard_msgs (drop info) in
