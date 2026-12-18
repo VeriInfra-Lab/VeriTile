@@ -5,8 +5,7 @@ import VeriTile.Triton.Float.Structural
 
 namespace VeriTile.Triton.FP.Structural
 
-def resolvePrecision (defaultPrecision : ComputeDType) (explicit : Option ComputeDType) :
-    Option ComputeDType := some (explicit.getD defaultPrecision)
+-- `resolvePrecision` is defined in `Structural`, where bf16 arithmetic uses it.
 
 /-- A source without explicit ComputeOp tags still needs an execution profile
 before it can use a precision-specific admission. Select only its implicit
