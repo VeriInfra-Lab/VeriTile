@@ -260,6 +260,15 @@ VeriTile/
                             (RoundingModel, EvalOpR, StepR, Refine, Pipeline).
                             The rounding surfaces `Realizes`/`Refines`/
                             `RefinesAt` live in `Float/Refine.lean`.
+      Rounded/              The rounded-real semantics of floating-point
+                            equivalence: values are extended reals, every
+                            primitive is its exact function followed by one
+                            rounding, and a rule table is a set of
+                            hypotheses about the rounding. `Core` (values,
+                            `Rounding`, instruction kinds, `AdmitsTable`),
+                            `Pair` (`Pair.Equivalent`, `Pair.Inequivalent`),
+                            `Roundings` (the exact rounding admits the
+                            table), `KernelPair` (the public `p ≡[R] q`).
     Launch/                 Grid-launch composition: GridWriteFootprint,
                             GridFrames, mergeFrames, GridWritesDisjoint.
     Concurrency/            Grid-wide atomic-add correctness.

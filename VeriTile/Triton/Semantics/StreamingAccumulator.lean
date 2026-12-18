@@ -16,7 +16,7 @@ Three running quantities, each parameterized by the number of completed KV block
 
 * `mPartial` — running per-row max of scaled scores. Uses `WithBot ℝ`
   (with seed `⊥` at `k = 0`) so the streaming `max` matches the
-  kernel's `m_i := tl.full([M], -inf)` initialization exactly.
+  kernel's `m_i := tl.full([M], -float("inf"), dtype=tl.float32)` initialization exactly.
 * `lPartial` — running per-row normalizer (sum of `exp(score - m)`).
   Real-valued (seed `0` at `k = 0`).
 * `oPartial` — running unnormalized output (`Σ exp(score - m) · V`).

@@ -95,15 +95,15 @@ theorem fa1_postLoop_correct_strided
   have hPtrs :
       stepStmt
           (Stmt.assign .nat [M, D] "o_ptrs"
-            (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.add .nat Broadcast.scalarL
+            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+              (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
                 (Op.ref .nat [] "o_base_off")
-                (Op.mul .nat Broadcast.scalarR
+                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-                  (Op.constNat sOM)))
-              (Op.mul .nat Broadcast.scalarR
+                  (Op.constNat sOM)))))
+              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sOD))))
+                (Op.constNat sOD))))))
           sOut = some sPtrs := by
     have hbaseOut : sOut.regs .nat [] "o_base_off" =
         some (Tile.scalar (batch * sOB + headIdx * sOH)) := by
@@ -114,7 +114,7 @@ theorem fa1_postLoop_correct_strided
     have hregdOut : sOut.regs .nat [D] "offs_d" =
         some (Tile.vec fun d : Fin D => d.val) := by
       simp [sOut, hoffs_d]
-    simp only [stepStmt, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
+    simp only [stepStmt, evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
       Option.bind_some]
     rw [evalOp_ref, hbaseOut]
     simp only [Option.bind_some]
@@ -136,15 +136,15 @@ theorem fa1_postLoop_correct_strided
               (Op.ref .real [M, D] "o_acc")
               (Op.expandDim ⟨1, by simp⟩ (Op.ref .real [M] "l_i")))
         , Stmt.assign .nat [M, D] "o_ptrs"
-            (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.add .nat Broadcast.scalarL
+            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+              (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
                 (Op.ref .nat [] "o_base_off")
-                (Op.mul .nat Broadcast.scalarR
+                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-                  (Op.constNat sOM)))
-              (Op.mul .nat Broadcast.scalarR
+                  (Op.constNat sOM)))))
+              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sOD)))
+                (Op.constNat sOD)))))
         , Stmt.store .real [M, D]
             (MemAccess.region outReg (Op.ref .nat [M, D] "o_ptrs"))
             (Op.ref .real [M, D] "out") MaskOpt.none
@@ -248,15 +248,15 @@ theorem fa1_postLoop_correct_strided_causal_raw
   have hPtrs :
       stepStmt
           (Stmt.assign .nat [M, D] "o_ptrs"
-            (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.add .nat Broadcast.scalarL
+            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+              (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
                 (Op.ref .nat [] "o_base_off")
-                (Op.mul .nat Broadcast.scalarR
+                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-                  (Op.constNat sOM)))
-              (Op.mul .nat Broadcast.scalarR
+                  (Op.constNat sOM)))))
+              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sOD))))
+                (Op.constNat sOD))))))
           sOut = some sPtrs := by
     have hbaseOut : sOut.regs .nat [] "o_base_off" =
         some (Tile.scalar (batch * sOB + headIdx * sOH)) := by
@@ -267,7 +267,7 @@ theorem fa1_postLoop_correct_strided_causal_raw
     have hregdOut : sOut.regs .nat [D] "offs_d" =
         some (Tile.vec fun d : Fin D => d.val) := by
       simp [sOut, hoffs_d]
-    simp only [stepStmt, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
+    simp only [stepStmt, evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
       Option.bind_some]
     rw [evalOp_ref, hbaseOut]
     simp only [Option.bind_some]
@@ -289,15 +289,15 @@ theorem fa1_postLoop_correct_strided_causal_raw
               (Op.ref .real [M, D] "o_acc")
               (Op.expandDim ⟨1, by simp⟩ (Op.ref .real [M] "l_i")))
         , Stmt.assign .nat [M, D] "o_ptrs"
-            (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.add .nat Broadcast.scalarL
+            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
+              (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
                 (Op.ref .nat [] "o_base_off")
-                (Op.mul .nat Broadcast.scalarR
+                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-                  (Op.constNat sOM)))
-              (Op.mul .nat Broadcast.scalarR
+                  (Op.constNat sOM)))))
+              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sOD)))
+                (Op.constNat sOD)))))
         , Stmt.store .real [M, D]
             (MemAccess.region outReg (Op.ref .nat [M, D] "o_ptrs"))
             (Op.ref .real [M, D] "out") MaskOpt.none
@@ -331,7 +331,8 @@ theorem fa1_forward_correct
     (_hK : InputAt s kReg
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) K)
     (_hV : InputAt s vReg
-        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V) :
+        (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) V)
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernel qReg kReg vReg outReg M D Bk numKVBlocks scale)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec (fa1ForwardKernel qReg kReg vReg outReg M D Bk numKVBlocks scale) s)
@@ -348,6 +349,7 @@ theorem fa1_forward_correct
   -- Stage D: post-loop readout matches `attentionReal`.
   intro idx
   -- Reshape `exec` through body = preLoop ++ [forLoop] ++ postLoop.
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [show (fa1ForwardKernel qReg kReg vReg outReg M D Bk numKVBlocks scale).toAlgKernel.body =
         fa1PreLoop qReg M D ++
@@ -409,7 +411,8 @@ theorem fa1_forward_correct_strided
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStrided qReg kReg vReg outReg M D Bk numKVBlocks sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec (fa1ForwardKernelStrided qReg kReg vReg outReg M D Bk numKVBlocks
@@ -439,6 +442,7 @@ theorem fa1_forward_correct_strided
           sOB sOH sOM sOD Q K V scale i st hi hPi)
   -- Stage D: strided post-loop readout.
   intro idx
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [show (fa1ForwardKernelStrided qReg kReg vReg outReg M D Bk numKVBlocks
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
@@ -507,7 +511,8 @@ theorem fa1_forward_correct_strided_causal_raw_of_step
           P_fa1_strided_causal qReg kReg vReg
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-            sOB sOH sOM sOD Q K V scale (i + 1) st') :
+            sOB sOH sOM sOD Q K V scale (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausal qReg kReg vReg outReg M D Bk numKVBlocks sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec (fa1ForwardKernelStridedCausal qReg kReg vReg outReg M D Bk numKVBlocks
@@ -533,6 +538,7 @@ theorem fa1_forward_correct_strided_causal_raw_of_step
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale) hP0 hStep
   intro idx
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [show (fa1ForwardKernelStridedCausal qReg kReg vReg outReg M D Bk numKVBlocks
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
@@ -590,7 +596,9 @@ theorem fa1_forward_correct_strided_causal_raw
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausal qReg kReg vReg outReg M D Bk
+      numKVBlocks sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec (fa1ForwardKernelStridedCausal qReg kReg vReg outReg M D Bk numKVBlocks
@@ -605,7 +613,7 @@ theorem fa1_forward_correct_strided_causal_raw
                 numKVBlocks idx /
               FA1MathCausal.lPartial Bk (s.pids 0 * M) Q numKVBlocks K scale
                 numKVBlocks idx.1) := by
-  exact fa1_forward_correct_strided_causal_raw_of_step
+  exact fa1_forward_correct_strided_causal_raw_of_step (hShapes := hShapes)
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQ hK hV hInj
@@ -642,7 +650,8 @@ theorem fa1_forward_correct_strided_causal
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausal qReg kReg vReg outReg M D Bk numKVBlocks sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (exec (fa1ForwardKernelStridedCausal qReg kReg vReg outReg M D Bk numKVBlocks
@@ -654,7 +663,7 @@ theorem fa1_forward_correct_strided_causal
               + idx.1.val * sOM + idx.2.1.val * sOD) idx
         = some (attentionRealCausalBlock (s.pids 0 * M) Q K V scale idx) := by
   intro idx
-  rw [fa1_forward_correct_strided_causal_raw hBk
+  rw [fa1_forward_correct_strided_causal_raw (hShapes := hShapes) hBk
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale s hQ hK hV hInj idx]

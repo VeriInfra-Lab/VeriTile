@@ -26,7 +26,6 @@ theorem include_derivation {A B : Spec.Assumptions GuardedFragment}
   | symm _ ih => exact .symm ih
   | trans _ _ ih₁ ih₂ => exact .trans ih₁ ih₂
   | frame beforeCode afterCode _ ih => exact .frame beforeCode afterCode ih
-  | strict certificate => exact .strict certificate
 
 theorem exponential_models {α : Type} [Inhabited α] (R : Rules)
     (M : Algebra α) (D : Domain α) (hM : Models R.assumptions M D) :

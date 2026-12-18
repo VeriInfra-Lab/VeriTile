@@ -4,7 +4,8 @@ VeriTile.Meta.TrustReport — GENERATED, do not edit by hand.
 Regenerate with:  python3 scripts/gen_trust_report.py
 
 Runs `#axiomsClean` on every `proven` LIBRARY theorem in
-scripts/kernel-manifest.tsv. Elaborating this module is the whole-library
+scripts/kernel-manifest.tsv, plus the supplementary theorems listed in
+scripts/gen_trust_report.py. Elaborating this module is the whole-library
 trust gate:
 
     lake env lean VeriTile/Meta/TrustReport.lean   -- exit 0 <=> all clean
@@ -13,7 +14,7 @@ A failure means a `proven` theorem's transitive proof depends on `sorryAx`
 or a non-standard axiom (footprint outside {propext, Classical.choice,
 Quot.sound}) — a real soundness finding, NOT something to paper over.
 
-Coverage: 118 library theorems across 8 modules.
+Coverage: 132 library theorems across 8 modules.
 Standalone bench ports + bench/examples are audited by scripts/bench/audit_trust.sh.
 -/
 import VeriTile.Meta.StatementAudit
@@ -30,7 +31,21 @@ import VeriTile.Examples.FlashAttention2
 -- VeriTile.Meta.StatementAudit; fully-qualified names resolve without `open`.
 
 -- VeriTile.Examples.ApproxGeLU
+#axiomsClean VeriTile.Examples.approx_gelu_error_bound
+#axiomsClean VeriTile.Examples.approx_gelu_error_bound_083
+#axiomsClean VeriTile.Examples.approx_gelu_error_bound_large
+#axiomsClean VeriTile.Examples.approx_gelu_error_bound_medium
+#axiomsClean VeriTile.Examples.approx_gelu_error_bound_medium_taylor20
+#axiomsClean VeriTile.Examples.approx_gelu_error_bound_midrange_taylor20
+#axiomsClean VeriTile.Examples.approx_gelu_error_bound_tail_19_5
+#axiomsClean VeriTile.Examples.approx_gelu_kernel_approximates_exact
+#axiomsClean VeriTile.Examples.approx_gelu_kernel_approximates_linearly
+#axiomsClean VeriTile.Examples.approx_gelu_kernel_correct
+#axiomsClean VeriTile.Examples.approx_gelu_kernel_correct_exec_view
 #axiomsClean VeriTile.Examples.approx_gelu_kernel_correct_view
+#axiomsClean VeriTile.Examples.geluError_mid_taylor20_cert
+#axiomsClean VeriTile.Math.geluError_mid_taylor20_bound
+#axiomsClean VeriTile.Math.geluError_mid_taylor20_cert_standalone
 
 -- VeriTile.Examples.FlashAttention1.Backward
 #axiomsClean VeriTile.Examples.FA1Backward.attentionBackwardRealMasked_allVisible
@@ -162,4 +177,20 @@ import VeriTile.Examples.FlashAttention2
 #axiomsClean VeriTile.Examples.fa2_two_fragment_attention_ratio_eq_flat
 #axiomsClean VeriTile.Examples.fa2_two_fragment_denominator_merge_eq_flat
 #axiomsClean VeriTile.Examples.fa2_two_fragment_numerator_merge_eq_flat
+
+-- The GeLU Taylor-20 remainder bound is an explicit hypothesis: the error
+-- bounds state it, the kernel-formula and polynomial theorems do not.
+open Lean in
+run_cmd do
+  let env ← getEnv
+  let premise := ``VeriTile.Math.GeluTaylor20Remainder
+  unless (env.find? premise).any (·.isDefinition) do
+    throwError "{premise} must be a definition"
+  let mentions (n : Name) : Elab.Command.CommandElabM Bool := do
+    let some ci := env.find? n | throwError "unknown constant {n}"
+    return ci.type.getUsedConstants.contains premise
+  for n in ([``VeriTile.Math.geluError_mid_taylor20_cert_standalone, ``VeriTile.Examples.geluError_mid_taylor20_cert, ``VeriTile.Examples.approx_gelu_error_bound_midrange_taylor20, ``VeriTile.Examples.approx_gelu_error_bound_medium_taylor20, ``VeriTile.Examples.approx_gelu_error_bound_medium, ``VeriTile.Examples.approx_gelu_error_bound_large, ``VeriTile.Examples.approx_gelu_error_bound, ``VeriTile.Examples.approx_gelu_kernel_approximates_exact] : List Name) do
+    unless ← mentions n do throwError "{n} must assume {premise}"
+  for n in ([``VeriTile.Math.geluError_mid_taylor20_bound, ``VeriTile.Examples.approx_gelu_kernel_correct, ``VeriTile.Examples.approx_gelu_kernel_correct_exec_view, ``VeriTile.Examples.approx_gelu_error_bound_083, ``VeriTile.Examples.approx_gelu_error_bound_tail_19_5, ``VeriTile.Examples.approx_gelu_kernel_approximates_linearly, ``VeriTile.Examples.approx_gelu_kernel_correct_view] : List Name) do
+    if ← mentions n then throwError "{n} must not assume {premise}"
 
