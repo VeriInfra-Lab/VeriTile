@@ -625,6 +625,12 @@ Supported channels:
 - `tl.zeros([dims...], dtype=...)`, sugar for `tl.full([dims...], 0, dtype=...)`.
 - Without a dtype, `tl.full([dims...], value)` and `tl.zeros([dims...])` are
   DSL shorthand, not Triton: see [DSL-only spellings](#dsl-only-spellings).
+  nonempty range state it as a premise (for example `0 < S`). Triton itself
+  has no one-argument `tl.arange`; that form is DSL shorthand for
+  `tl.arange(0, n)`.
+- `tl.full([dims...], value)`, and `tl.full([dims...], value, dtype)` with the
+  dtype as a keyword or, as in Triton 3.7.1's signature, positionally.
+- `tl.zeros([dims...])`, sugar for `tl.full([dims...], 0)`.
 - `e[:, None]` and `e[None, :]` for rank-1 inputs only.
   These lower to `Op.expandDim`.
 - `tl.expand_dims(e, axis=N)` and `tl.expand_dims(e, N)` insert a unit axis
@@ -738,6 +744,16 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   Triton's `sort(x, dim=None, descending=False)`: the keyword is `dim`, it
   defaults to the last dimension, and any other dimension (including `-1`,
   which Triton does not wrap) is rejected. Only ascending order is modeled.
+- Directed scans: `tl.cumsum`, `tl.cumprod`, and `tl.associative_scan(x, op,
+  axis=N)` on `.real` tiles, each accepting `reverse=True/False`. `tl.cumsum`
+  also accepts `dtype=`, which converts the input first, as in Triton 3.7.1;
+  a narrow floating `dtype` accumulates in that type and is rejected:
+  `forward` is the prefix fold, `reverse` the suffix fold along the scanned
+  axis. The supported associative op names are the closed enum `sum`, `prod`,
+  `max`, `min`; arbitrary user functions are not embedded in the AST.
+- Index/order ops: `tl.argmax`, `tl.argmin`, and `tl.sort` on `.real` tiles
+  with static `axis=N`. Arg ties return the smallest axis index; sort is
+  ascending along the selected axis.
 - Shape/view ops: `tl.reshape`, `tl.ravel`, `tl.permute`,
   `tl.flip`, `tl.join`, and projection-form `tl.split(x, 0|1)`. Views are
   modeled as row-major reshape or typed index remaps. `tl.reshape` takes the
@@ -1603,6 +1619,11 @@ A lifter is only useful for kernels whose operations are already representable.
   Triton 3.7.1 accepts are checked and accepted; they order the atomic
   against other memory operations, which are not modelled, and do not change
   the value it reads or writes.
+- Cache and ordering hints beyond the accepted ones: `tl.load` and `tl.store`
+  accept `eviction_policy`, the Triton 3.7.1 `cache_modifier` values (load:
+  `.ca`, `.cg`, `.cv`; store: `.wb`, `.cg`, `.cs`, `.wt`) and, on `tl.load`,
+  `volatile=True/False`, all without effect on single-program semantics.
+  Other values are rejected as Triton rejects them.
 - Higher-rank bracket slicing beyond the currently supported rank-1
   `[:, None]` / `[None, :]` forms. Use `tl.expand_dims(e, axis=N)` for
   explicit unit-axis insertion.

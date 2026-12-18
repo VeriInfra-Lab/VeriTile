@@ -345,6 +345,10 @@ syntax "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.broadcast_to(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 
 syntax "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ")" : tritonExpr
+-- Triton 3.7.1 `tl.full(shape, value, dtype)` with a positional dtype. The
+-- kind keeps the name the optional constexpr adapters already match on.
+syntax (name := FloatDTypeConstants.fullPositionalType) "tl.full(" "[" tritonExpr,* "]" ", "
+  tritonExpr ", " tritonDType ")" : tritonExpr
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" tritonDType ")" : tritonExpr
 -- `triton.language.full(shape, value, dtype)` also takes the dtype positionally.
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " tritonDType ")" : tritonExpr
