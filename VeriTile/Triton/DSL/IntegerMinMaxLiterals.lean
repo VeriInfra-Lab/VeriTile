@@ -95,7 +95,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let mut names : List (Name × Nat) := []
   for pair in ← listValues (← mkAppM ``Triton.CallSignature.scalars #[profile]) do
     let dtype ← whnf (← mkAppM ``Prod.snd #[pair])
-    if [``Triton.ScalarType.integer,``Triton.ScalarType.i32,``Triton.ScalarType.i64].any dtype.isConstOf then
+    if [``Triton.ScalarType.i32,``Triton.ScalarType.i64].any dtype.isConstOf then
       names:=names++[((← stringValue (← mkAppM ``Prod.fst #[pair])).toName,1)]
   for name in ← listValues (← mkAppM ``Triton.CallSignature.constexpr #[profile]) do
     let name := (← stringValue name).toName

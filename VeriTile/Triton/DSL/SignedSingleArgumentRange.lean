@@ -95,7 +95,7 @@ private def initialTypes (profile : Syntax) : TermElabM Types := do
     let .lit (.strVal name) ← whnf (← mkAppM ``Prod.fst #[pair]) | throwError "scalar name must be literal"
     let dtype ← whnf (← mkAppM ``Prod.snd #[pair])
     let k:=if dtype.isConstOf ``ScalarType.i64 then 2
-      else if dtype.isConstOf ``ScalarType.integer || dtype.isConstOf ``ScalarType.i32 then 1 else 0
+      else if dtype.isConstOf ``ScalarType.i32 then 1 else 0
     types:=bindName types name.toName k
   for name in ← listValues (← mkAppM ``CallSignature.constexpr #[profile]) do
     let .lit (.strVal name) ← whnf name | throwError "constexpr name must be literal"

@@ -17,10 +17,14 @@ storage and runtime scalar registers; it emits no kernel instruction. The body
 uses ordinary Triton names, casts and implicit destination conversions. -/
 namespace VeriTile.Triton
 
-/-- Scalar carrier/precision supplied by the invocation. `integer` is the
-mathematical integer channel, not a claim about an unannotated Python ABI width. -/
+/-- The declared type of a runtime scalar argument. An integer argument always
+has one: Triton 3.7.1 gives an unannotated Python integer the type its value
+selects at each call (int32, int64 or uint64), so a kernel whose integer
+arguments are not annotated is not one program. The source declares
+`n: tl.int32`, `n: tl.int64`, `n: tl.uint32` or `n: tl.uint64`; the unsigned
+types are bound through `integer_args`. -/
 inductive ScalarType where
-  | fp32 | fp64 | integer | i32 | i64
+  | fp32 | fp64 | i32 | i64 | u32 | u64
 
 structure CallSignature where
   pointers : List (String × SourceDType) := []
@@ -203,10 +207,11 @@ private def scalarTypeValue (value : Expr) : TermElabM ScalarType := do
   let value ← whnf value
   if value.isConstOf ``ScalarType.fp32 then return .fp32
   if value.isConstOf ``ScalarType.fp64 then return .fp64
-  if value.isConstOf ``ScalarType.integer then return .integer
   if value.isConstOf ``ScalarType.i32 then return .i32
   if value.isConstOf ``ScalarType.i64 then return .i64
-  throwError "runtime scalar type must be FP32, FP64 or an integer ABI"
+  if value.isConstOf ``ScalarType.u32 then return .u32
+  if value.isConstOf ``ScalarType.u64 then return .u64
+  throwError "runtime scalar type must be fp32, fp64, i32, i64, u32 or u64"
 
 private def bindings {α : Type} (decode : Expr → TermElabM α) (value : Expr) :
     TermElabM (List (String × α)) := do
@@ -502,7 +507,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let mut values : List (Name × TSyntax `tritonExpr) := []
       let captured := if callValues.isSome then
         scalars.filterMap (fun (name,kind) =>
-          if (kind matches .integer | .i32 | .i64) &&
+          if (kind matches .i32 | .i64) &&
               stmts.any (fun st => argumentSignedCast? st.raw == some (Name.mkSimple name))
           then some (Name.mkSimple name) else none)
         else []
@@ -523,18 +528,19 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
                   throwErrorAt value "per-call FP32 literal must have a Real carrier"
                 fp32Values := Bool.true
                 liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.fp32 $value:term : ℝ)))
-            | .integer | .i32 | .i64 => do
+            | .i32 => do
                 if ← isDefEq dtype (mkConst ``Nat) then
-                  match kind with
-                  | .i32 => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $value:term : Nat)))
-                  | .i64 => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $value:term : Nat)))
-                  | _ => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural $value:term : Nat)))
+                  liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $value:term : Nat)))
                 else if ← isDefEq dtype (mkConst ``Int) then
-                  match kind with
-                  | .i32 => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer32 $value:term : Int)))
-                  | .i64 => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $value:term : Int)))
-                  | _ => liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer $value:term : Int)))
+                  liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer32 $value:term : Int)))
                 else throwErrorAt value "per-call integer value must have a Nat or Int carrier"
+            | .i64 => do
+                if ← isDefEq dtype (mkConst ``Nat) then
+                  liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $value:term : Nat)))
+                else if ← isDefEq dtype (mkConst ``Int) then
+                  liftMacroM `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $value:term : Int)))
+                else throwErrorAt value "per-call integer value must have a Nat or Int carrier"
+            | .u32 | .u64 => throwErrorAt value "an unsigned runtime argument is bound through integer_args"
             | .fp64 => throwErrorAt value "per-call FP64 specialization is unsupported; use runtime scalar binding"
           values := values ++ [(name, expression)]
         unless scalars.all (fun (name,kind) =>
@@ -615,10 +621,12 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
           if values.any (fun p => p.1.toString == name) then continue
           if kind matches .i32 then
             Macro.throwError "int32 runtime arguments require an explicit call_args binding"
+          if kind matches .u32 | .u64 then
+            Macro.throwError "unsigned runtime arguments require an explicit integer_args binding"
           let id := mkIdent (Name.mkSimple name)
           let dtName := match kind with
-            | .fp32 => `tl.float32 | .fp64 => `tl.float64 | .integer | .i64 => `tl.int64
-            | .i32 => `tl.int32
+            | .fp32 => `tl.float32 | .fp64 => `tl.float64 | .i64 => `tl.int64
+            | .i32 => `tl.int32 | .u32 => `tl.uint32 | .u64 => `tl.uint64
           let some dt ← dtypeSyntaxOfName? dtName
             | Macro.throwError "unsupported scalar dtype"
           declarations := declarations.push (← `(tritonStmt| tl.param $id:ident : $dt:tritonDType))

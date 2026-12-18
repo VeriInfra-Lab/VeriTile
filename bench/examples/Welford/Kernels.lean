@@ -10,7 +10,7 @@ open VeriTile Triton
 
 def callSignature : CallSignature where
   pointers := [("xReg",.fp32),("meanReg",.bf16),("varReg",.bf16)]
-  scalars := [("rowStride",.integer)]
+  scalars := [("rowStride",.i32)]
   constexpr := ["blockSize"]
 
 def twopassWelfordKernel (xReg meanReg varReg : RegionName) (blockSize rowStride : Nat) : ComputeKernel :=

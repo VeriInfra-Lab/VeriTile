@@ -12,7 +12,7 @@ set_option linter.unusedSimpArgs false
 def signature (dtype : FloatDType) : CallSignature where
   pointers := [("P",.i32)]
   floatingPointers := [("S",dtype),("Y",dtype)]
-  scalars := [("lane",.integer)]
+  scalars := [("lane",.i32)]
   readPorts := ["P","S"]
   writePorts := ["Y"]
 def source (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKernel :=
@@ -184,7 +184,7 @@ example (N BLOCK : Nat) : True := by
   trivial
 def runtimeSignature : CallSignature where
   pointers := []
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   constexpr := ["BLOCK"]
 example (N BLOCK : Nat) : True := by
   fail_if_success

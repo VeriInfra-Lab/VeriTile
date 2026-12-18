@@ -12,7 +12,7 @@ import triton.language as tl
 
 
 @triton.jit
-def twopassWelfordKernel(xReg, meanReg, varReg, blockSize: tl.constexpr, rowStride):
+def twopassWelfordKernel(xReg, meanReg, varReg, blockSize: tl.constexpr, rowStride: tl.int32):
     pid = tl.program_id(0)
     offs = pid * rowStride + tl.arange(0, blockSize)
     x = tl.load(xReg + offs)
@@ -27,7 +27,7 @@ def twopassWelfordKernel(xReg, meanReg, varReg, blockSize: tl.constexpr, rowStri
 
 
 @triton.jit
-def onlineWelfordKernel(xReg, meanReg, varReg, blockSize: tl.constexpr, rowStride):
+def onlineWelfordKernel(xReg, meanReg, varReg, blockSize: tl.constexpr, rowStride: tl.int32):
     pid = tl.program_id(0)
     M = 0.0
     S = 0.0

@@ -53,7 +53,7 @@ theorem closed_exact : closedSource = closedLegacy := rfl
 
 def profile : CallSignature where
   pointers := [("X", .fp32), ("Y", .fp32)]
-  scalars := [("N", .integer)]
+  scalars := [("N", .i64)]
 
 def effectLegacy : ProcedureJitFunction :=
   triton_procedure profile (X, Y, N) constexpr_args [] {

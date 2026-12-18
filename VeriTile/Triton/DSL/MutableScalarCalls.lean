@@ -246,8 +246,9 @@ private partial def bindReadonly (values : List (Name × TSyntax `tritonExpr))
     if bindings.any (·.1==name) then throwError "duplicate scalar binding"
     let some index:=scalarNames.findIdx? (·==name.toString) | throwError "unknown scalar binding"
     let kind ← whnf (← mkAppM ``Prod.snd #[scalarDecls[index]!])
-    unless kind.isConstOf ``ScalarType.integer do
-      throwError "mutable scalar calls currently support mathematical integer call bindings only"
+    let wide := kind.isConstOf ``ScalarType.i64
+    unless kind.isConstOf ``ScalarType.i32 || wide do
+      throwError "mutable scalar calls support int32 and int64 call bindings only"
     let argument ← elabTerm value none
     let dtype ← inferType argument
     let natural ← isDefEq dtype (mkConst ``Nat)
@@ -255,14 +256,19 @@ private partial def bindReadonly (values : List (Name × TSyntax `tritonExpr))
     unless natural || signed do throwError "mutable scalar calls currently require integer bindings"
     bindings:=bindings++[(name,argument)]
     if written.contains name then
+      -- The register of a reassigned argument is declared as an int64
+      -- parameter of the body.
+      unless wide do throwError "a reassigned int32 argument is not supported; declare it tl.int64 or copy it to a new name"
       mutableNames:=mutableNames++[name]
       let integer ← if natural then `(term| Int.ofNat $value) else pure value
       let label : TSyntax `term := ⟨Syntax.mkStrLit name.toString⟩
       arguments:=arguments.push (← `(term| ScalarArgument.integer $label $integer))
     else
-      let expression ← if natural then
-        `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural $value : Nat)))
-      else `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer $value : Int)))
+      let expression ← match natural, wide with
+        | Bool.true, Bool.false => `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $value : Nat)))
+        | Bool.true, Bool.true => `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $value : Nat)))
+        | Bool.false, Bool.false => `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer32 $value : Int)))
+        | Bool.false, Bool.true => `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $value : Int)))
       readonly:=readonly++[(name,expression)]
   if mutableNames.isEmpty then throwUnsupportedSyntax
   let mut keep : List Expr := []
@@ -270,13 +276,14 @@ private partial def bindReadonly (values : List (Name × TSyntax `tritonExpr))
     let name ← stringValue (← mkAppM ``Prod.fst #[entry])
     let kind ← whnf (← mkAppM ``Prod.snd #[entry])
     if mutableNames.contains name.toName then
-      unless kind.isConstOf ``ScalarType.integer do
-        throwError "mutable scalar binding requires the mathematical integer profile"
+      unless kind.isConstOf ``ScalarType.i64 do
+        throwError "a reassigned argument must be declared tl.int64"
     unless (readonly.map Prod.fst).contains name.toName do keep:=keep++[mkStrLit name]
   for entry in scalarDecls do
     let name ← stringValue (← mkAppM ``Prod.fst #[entry])
     let kind ← whnf (← mkAppM ``Prod.snd #[entry])
-    if kind.isConstOf ``ScalarType.integer && !(bindings.any (·.1==name.toName)) then
+    if (kind.isConstOf ``ScalarType.i32 || kind.isConstOf ``ScalarType.i64) &&
+        !(bindings.any (·.1==name.toName)) then
       throwError "every integer runtime scalar requires an explicit call binding"
   let keptNames ← mkListLit (mkConst ``String) keep
   let names ← mkListLit (mkConst ``String) (booleans.map fun p => mkStrLit p.1.toString)

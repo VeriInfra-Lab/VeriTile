@@ -14,7 +14,7 @@ def duplicate : StatementJitFunction :=
   }
 
 def abi : CallSignature where
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   constexpr := ["D"]
 
 def copiedCaller (N : Int) : ComputeKernel :=

@@ -22,8 +22,8 @@ def update_fn_kernel(
     wd,
     beta1,
     beta2,
-    n_elements,
-    chunk_elements,
+    n_elements: tl.int64,
+    chunk_elements: tl.int32,
     BLOCK_SIZE: tl.constexpr,
 ):
     pid = tl.program_id(axis=0)
@@ -134,7 +134,7 @@ def update_fn_repaired(p, grad, exp_avg, lr, wd, beta1, beta2):
 
 
 @triton.jit
-def commuted_update(p_ptr, grad_ptr, exp_avg_ptr, lr, wd, beta1, beta2, n_elements, chunk_elements, BLOCK_SIZE: tl.constexpr):
+def commuted_update(p_ptr, grad_ptr, exp_avg_ptr, lr, wd, beta1, beta2, n_elements: tl.int64, chunk_elements: tl.int32, BLOCK_SIZE: tl.constexpr):
     pid = tl.program_id(axis=0)
 
     block_start = pid * BLOCK_SIZE

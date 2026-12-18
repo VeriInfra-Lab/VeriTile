@@ -12,7 +12,7 @@ set_option linter.unusedSimpArgs false
 
 def signature : CallSignature where
   pointers := [("rows",.i32)]
-  scalars := [("base",.integer)]
+  scalars := [("base",.i32)]
   readPorts := ["rows"]
 def source (rows : Region .int) (base : Nat) : ComputeKernel :=
   with_triton_call signature call_args [base := base] in triton {

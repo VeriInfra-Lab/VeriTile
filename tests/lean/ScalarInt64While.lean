@@ -5,7 +5,7 @@ namespace VeriTile.Tests.ScalarInt64While
 open VeriTile.Triton
 
 def signature : CallSignature where
-  scalars := [("n_rows",.integer)]
+  scalars := [("n_rows",.i64)]
 
 def source : ComputeKernel :=
   with_triton_signature signature pointer_offsets [] in triton {

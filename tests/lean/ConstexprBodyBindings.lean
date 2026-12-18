@@ -17,7 +17,7 @@ example (T S BT BS : Nat) : aliases T S BT BS=explicitConstants T S BT BS := by 
 /-- error: integer constexpr expression uses a runtime or unknown name -/
 #guard_msgs in
 example (B : Nat) : ComputeKernel :=
-  with_triton_signature ({scalars:=[("N",.integer)],constexpr:=["B"]} : CallSignature) in triton {
+  with_triton_signature ({scalars:=[("N",.i64)],constexpr:=["B"]} : CallSignature) in triton {
     blocks: tl.constexpr = N // B
     value = blocks
   }

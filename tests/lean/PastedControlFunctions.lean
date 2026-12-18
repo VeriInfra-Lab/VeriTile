@@ -4,7 +4,7 @@ namespace VeriTile.Tests.PastedControlFunctions
 open VeriTile.Triton DSL.PastedControlFunctions
 
 def signature : CallSignature where
-  scalars := [("x",.integer)]
+  scalars := [("x",.i64)]
   constexpr := ["BLOCK_M","BLOCK_N","ACC_TYPE"]
 
 def sample : Invocation :=

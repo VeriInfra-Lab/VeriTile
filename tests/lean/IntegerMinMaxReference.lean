@@ -4,7 +4,7 @@ open VeriTile.Triton
 
 def signature : CallSignature where
   pointers := [("I",.i32),("F",.fp32),("Out",.i32)]
-  scalars := [("window",.integer)]
+  scalars := [("window",.i32)]
   constexpr := ["B"]
 
 def integer (I F Out : RegionName) (window B : Nat) : ComputeKernel :=

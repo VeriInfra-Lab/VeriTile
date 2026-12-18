@@ -16,7 +16,7 @@ def helper : SourceProcedure :=
   }
 def abi : CallSignature where
   pointers := [("x_ptr",.fp32),("q_ptr",.fp16),("k_ptr",.fp32),("v_ptr",.fp32)]
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
 def caller (x_ptr q_ptr k_ptr v_ptr : RegionName) (N : Nat) : ComputeKernel :=
   with_triton_call abi call_args [N := N]
     source_procedures [helper := helper] in triton {
@@ -27,7 +27,7 @@ def caller (x_ptr q_ptr k_ptr v_ptr : RegionName) (N : Nat) : ComputeKernel :=
 
 def isolated (half : Bool) (x_ptr out_ptr : RegionName) (N : Nat) (ROT : Bool) : ComputeKernel :=
   instantiate_source_procedure helper signature
-    ({pointers := [("x_ptr",.fp32),("out_ptr",if half then .fp16 else .fp32)],scalars := [("N",.integer)],constexpr := ["ROT"]} : CallSignature)
+    ({pointers := [("x_ptr",.fp32),("out_ptr",if half then .fp16 else .fp32)],scalars := [("N",.i32)],constexpr := ["ROT"]} : CallSignature)
     procedure_args [x_ptr := x_ptr,out_ptr := out_ptr,N := N,ROT := ROT]
 theorem exact_call_instances (x q k v : RegionName) (n : Nat) : (caller x q k v n).surfaceBody =
   (isolated Bool.true x q n Bool.true).surfaceBody ++ (isolated Bool.false x k n Bool.true).surfaceBody ++

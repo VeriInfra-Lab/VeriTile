@@ -9,7 +9,7 @@ open VeriTile Triton
 
 def callSignature : CallSignature where
   pointers := [("xReg",.fp32),("γReg",.fp32),("βReg",.fp32),("yReg",.bf16)]
-  scalars := [("rowStride",.integer)]
+  scalars := [("rowStride",.i32)]
   constexpr := ["N","ε"]
   readPorts := ["xReg","γReg","βReg"]
   writePorts := ["yReg"]

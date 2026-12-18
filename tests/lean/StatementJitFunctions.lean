@@ -46,7 +46,7 @@ def lanes : StatementJitFunction :=
     return indices + x
   }
 def integerSignature : CallSignature where
-  scalars := [("x",.integer)]
+  scalars := [("x",.i32)]
   constexpr := ["N"]
 def laneSource (x : Int) (N : Nat) : ComputeKernel :=
   with_triton_call integerSignature call_args [x := x]

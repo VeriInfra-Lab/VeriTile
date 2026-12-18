@@ -94,24 +94,15 @@ private partial def compile (profile : Expr) (scalars integers : List (Name × E
         let name ← stringValue (← mkAppM ``Prod.fst #[pair])
         if boundName.toString==name then
           let kind ← whnf (← mkAppM ``Prod.snd #[pair])
-          unless kind.isConstOf ``ScalarType.integer ||
-              (kind.isConstOf ``ScalarType.i32 && dtype==`tl.int32) ||
-              (kind.isConstOf ``ScalarType.i64 && dtype==`tl.int64) do
+          unless (kind.isConstOf ``ScalarType.i32 && dtype==`tl.int32) ||
+              (kind.isConstOf ``ScalarType.i64 && dtype==`tl.int64) ||
+              (kind.isConstOf ``ScalarType.u32 && dtype==`tl.uint32) ||
+              (kind.isConstOf ``ScalarType.u64 && dtype==`tl.uint64) do
             throwError "integer argument ABI differs from the scalar call type"
       continue
-    let .fvar id := argument | throwError "integer_args requires explicit IntegerArgument ABI values"
-    let goal ← mkFreshExprSyntheticOpaqueMVar (mkConst ``ComputeKernel)
-    let branches ← goal.mvarId!.cases id
-    for branch in branches do
-      branch.mvarId.withContext do
-        let apply := branch.subst.apply
-        let result ← compile (apply profile)
-          (scalars.map fun (n,v) => (n,apply v))
-          (integers.map fun (n,v) => (n,apply v))
-          (sizes.map fun (n,v,h) => (n,apply v,apply h)) parsed used
-          (some (← branch.mvarId.getType))
-        branch.mvarId.assign result
-    return ← instantiateMVars goal
+    -- The argument's type is the declared one. A caller value whose
+    -- constructor is not written would leave the type to the value.
+    throwError "integer_args takes an IntegerArgument of the declared type, written with its constructor"
   let mut all : List (Name × Expr) := scalars
   for (name,argument) in integers do
     let some (_,value) := integerKind? (← whnf argument) | throwError "unknown integer ABI"

@@ -171,7 +171,7 @@ private def checkActual (callee caller : Expr) (parameter actual : Name) : TermE
             unless ← isDefEq dtype (← mkAppM ``Prod.snd #[supplied]) do
               throwError "procedure argument type differs from its declared ABI"
             return
-        if field==``CallSignature.scalars && (← whnf dtype).isConstOf ``ScalarType.integer &&
+        if field==``CallSignature.scalars && ((← whnf dtype).isConstOf ``ScalarType.i32 || (← whnf dtype).isConstOf ``ScalarType.i64) &&
             !((← profileNames caller).contains actual) then return
         throwError "procedure argument lacks a matching caller ABI entry"
 

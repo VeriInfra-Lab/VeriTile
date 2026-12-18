@@ -67,7 +67,7 @@ private def initialTypes (raw : Syntax) : TermElabM Types := do
       | throwError "scalar name must be literal"
     let dtype ← whnf (← mkAppM ``Prod.snd #[pair])
     let k:=if dtype.isAppOf ``ScalarType.i64 then Kind.signed64
-      else if dtype.isAppOf ``ScalarType.integer || dtype.isAppOf ``ScalarType.i32 then .integer
+      else if dtype.isAppOf ``ScalarType.i32 then .integer
       else .unknown
     types:=(name.toName,k)::types
   for name in ← listValues (← mkAppM ``CallSignature.constexpr #[profile]) do

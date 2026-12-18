@@ -360,14 +360,17 @@ Triton type, and a **machine model** chooses the meaning.
   and signed `//` and `%` of the type's least value by -1 (`sdiv`, `srem`).
   The type of an operation is the wider operand type, a Python integer
   taking the type of the tensor beside it, and int32 for a value with no
-  recorded type (program indices, `tl.arange`, `range` indices and integer
-  arguments). A call argument declared `tl.int32` or `tl.int64` is a tensor
-  of that type. Triton 3.7.1 specializes an undeclared integer argument by
-  its value: int32 within int32 and int64 outside it (`mangle_type(2**31)` is
-  `i64`). The model types it int32, so a result computed from an argument of
-  2^31 or more wraps at 32 bits in `triton R` where Triton computes it in
-  int64. A statement obtained from the strict mode, where every result lies
-  in int32, is unaffected.
+  recorded type (program indices, `tl.arange` and `range` indices). An
+  integer call argument is a tensor of its declared type, and the
+  declaration is required: Triton 3.7.1 types an unannotated Python integer
+  by its value at each call (`mangle_type` gives `i32` up to 2^31 - 1, `i64`
+  above it and `u64` from 2^63), so a kernel whose integer argument is not
+  annotated is a different program for different calls. The source
+  annotates it (`n: tl.int32`, `n: tl.int64`), Triton then uses that type
+  for every call, and the call signature repeats it (`.i32`, `.i64`; `.u32`
+  and `.u64` through `integer_args`). A signature has no untyped integer,
+  and source correspondence rejects an integer argument whose Python
+  parameter is not annotated with the same type.
 - **Machine models.** `MachineModel` pairs a floating-point `RoundingModel`
   with an `IntMode` (`VeriTile/Triton/Float/MachineModel.lean`), and
   `execR M` runs a kernel under `M`:
@@ -1572,11 +1575,9 @@ A lifter is only useful for kernels whose operations are already representable.
 - Higher-rank bracket slicing beyond the currently supported rank-1
   `[:, None]` / `[None, :]` forms. Use `tl.expand_dims(e, axis=N)` for
   explicit unit-axis insertion.
-- The integer type of a runtime integer argument. Triton specializes a Python
-  integer argument as int32 when it fits and int64 otherwise; the DSL treats a
-  caller value substituted into the source as a Python constant, and declares
-  a `tl.param` integer scalar int64 whatever its value. An int8 tensor beside
-  such an argument is checked at the argument's type in Triton.
+- An integer argument without a type annotation. Triton types it by its
+  value at each call (int32, int64 or uint64); the DSL requires the
+  annotation and the matching signature type instead.
 - A Python integer that does not fit the tensor type beside it is a compile
   error in Triton (`Scalar 300 is out of range for type int8`); the DSL checks
   literals but not every constant expression for it.

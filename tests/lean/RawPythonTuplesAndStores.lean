@@ -102,7 +102,7 @@ theorem static_range_constructor (Y : RegionName) (N : Nat) :
 
 def dynamicSignature : CallSignature where
   pointers := [("Y",.u8)]
-  scalars := [("N",.integer)]
+  scalars := [("N",.i64)]
   constexpr := []
 
 def dynamicRange (Y : RegionName) : ComputeKernel :=

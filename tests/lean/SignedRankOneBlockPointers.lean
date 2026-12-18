@@ -14,7 +14,7 @@ def identityHelper : PureJitFunction := triton_function (x) {
 }
 def signature : CallSignature where
   pointers := [("Input",.fp32),("Output",.fp32)]
-  scalars := [("stride",.integer),("offset",.integer),("parent",.integer)]
+  scalars := [("stride",.i32),("offset",.i32),("parent",.i32)]
   constexpr := ["BLOCK","order0"]
   readPorts := ["Input"]
   writePorts := ["Output"]

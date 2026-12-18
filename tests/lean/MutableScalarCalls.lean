@@ -11,7 +11,7 @@ set_option linter.unusedSimpArgs false
 
 def signature : CallSignature where
   pointers := [("Lengths",.i64),("Y",.i64)]
-  scalars := [("n",.integer),("stride",.integer)]
+  scalars := [("n",.i64),("stride",.i32)]
   constexpr := ["VARLEN"]
 def source (Lengths Y : RegionName) (n : Int) (stride : Nat) (VARLEN : Bool) : ComputeKernel :=
   with_triton_call signature call_args [n := n, stride := stride] in triton {

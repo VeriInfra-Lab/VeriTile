@@ -4,7 +4,7 @@ namespace VeriTile.Tests.PythonBodyParsing
 open VeriTile.Triton
 
 def scalarSignature : CallSignature where
-  scalars := [("x",.integer),("y",.integer)]
+  scalars := [("x",.i64),("y",.i64)]
 
 /-- Adjacent Python minus operators cannot become a Lean line comment. -/
 def adjacentMinus : ComputeKernel :=
@@ -47,7 +47,7 @@ example : branches=explicitBranches := by rfl
 
 /-- Layout handling retains statements after an entire while suite. -/
 def pythonWhile (stride : Nat) : ComputeKernel :=
-  with_triton_signature ({scalars:=[("N",.integer)],constexpr:=["stride"]} : CallSignature) in triton {
+  with_triton_signature ({scalars:=[("N",.i64)],constexpr:=["stride"]} : CallSignature) in triton {
     N = tl.cast(N, tl.uint64)
     i = tl.full((), 0, tl.uint64)
     while i < N:
@@ -55,7 +55,7 @@ def pythonWhile (stride : Nat) : ComputeKernel :=
     after = i
   }
 def explicitWhile (stride : Nat) : ComputeKernel :=
-  with_triton_signature ({scalars:=[("N",.integer)],constexpr:=["stride"]} : CallSignature) in triton {
+  with_triton_signature ({scalars:=[("N",.i64)],constexpr:=["stride"]} : CallSignature) in triton {
     N = tl.cast(N, tl.uint64)
     i = tl.full((), 0, tl.uint64)
     while i < N {

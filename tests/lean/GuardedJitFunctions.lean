@@ -56,7 +56,7 @@ def exchange : StatementJitFunction :=
   }
 
 def integerSignature : CallSignature where
-  scalars := [("x",.integer),("y",.integer)]
+  scalars := [("x",.i32),("y",.i32)]
   constexpr := ["FLAG"]
 
 def exchangeCaller (x y : Nat) (FLAG : Bool) : ComputeKernel :=

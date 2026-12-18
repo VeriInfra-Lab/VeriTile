@@ -117,7 +117,7 @@ theorem reject_runtime_assertion : True := by
     let invalid : ComputeKernel :=
       let N : Nat := 2
       with_python_block_advances in
-      with_triton_call ({scalars:=[("N",.integer)]} : CallSignature) call_args [N:=N] in triton {
+      with_triton_call ({scalars:=[("N",.i32)]} : CallSignature) call_args [N:=N] in triton {
         tl.static_assert(N == 2)
       }
   trivial

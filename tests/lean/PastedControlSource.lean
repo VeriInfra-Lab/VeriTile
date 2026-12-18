@@ -5,7 +5,7 @@ open VeriTile.Triton DSL.PastedControlSource ControlSource
 
 def signature : CallSignature where
   pointers := [("X",.fp32)]
-  scalars := [("k",.integer)]
+  scalars := [("k",.i64)]
   constexpr := ["NEG"]
 
 def sample : Invocation :=

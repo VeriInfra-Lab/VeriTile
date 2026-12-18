@@ -12,7 +12,7 @@ def leaky : PureJitFunction := triton_function (x) {
 
 def signature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp16)]
-  scalars := [("M",.integer),("N",.integer)]
+  scalars := [("M",.i32),("N",.i32)]
   constexpr := ["BLOCK","ACTIVATION"]
   readPorts := ["X"]
   writePorts := ["Y"]

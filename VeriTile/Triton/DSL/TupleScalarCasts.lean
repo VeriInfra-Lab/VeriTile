@@ -23,7 +23,7 @@ private def scalarNames (profile : Syntax) : TermElabM (List Name × List Name) 
       | throwError "scalar argument name must be literal"
     let ty ← whnf (← mkAppM ``Prod.snd #[entry])
     allNames := name.toName :: allNames
-    if ty.isConstOf ``ScalarType.integer || ty.isConstOf ``ScalarType.i32 || ty.isConstOf ``ScalarType.i64 then
+    if ty.isConstOf ``ScalarType.i32 || ty.isConstOf ``ScalarType.i64 then
       integers := name.toName :: integers
   return (allNames,integers)
 

@@ -36,7 +36,7 @@ theorem floating_literal : floatingConstant.surfaceBody=
     [.assign .int [] "x" (.alg (.floatToInt none .real 64 (.const 1.0)))] := by rfl
 
 def integerExpressions : ComputeKernel :=
-  with_triton_signature ({scalars := [("offset",.integer)]} : CallSignature) in triton {
+  with_triton_signature ({scalars := [("offset",.i64)]} : CallSignature) in triton {
     last = offset - 1
     safe = tl.where(offset > 0, offset, 0)
   }
@@ -61,7 +61,7 @@ abbrev nonzero (d : Op .int []) : Op .int [] := .intRequire (.ne .int .nil d (.c
 
 /-- The source cast supplies an integer indicator to quotient/remainder ceiling. -/
 def quotientRemainderCeiling (B : Nat) : ComputeKernel :=
-  with_triton_signature ({scalars := [("M",.integer)],constexpr := ["B"]} : CallSignature) in triton {
+  with_triton_signature ({scalars := [("M",.i64)],constexpr := ["B"]} : CallSignature) in triton {
     q = M // B + (M % B != 0).to(tl.int64)
   }
 
@@ -85,7 +85,7 @@ theorem signed_pointer_lanes (A B : RegionName) : (signedPointerLanes A B).surfa
 
 
 def signedCeiling : ComputeKernel :=
-  with_triton_signature ({scalars := [("N",.integer)]} : CallSignature) in triton {
+  with_triton_signature ({scalars := [("N",.i64)]} : CallSignature) in triton {
     blocks = tl.cdiv(N, 8)
   }
 

@@ -36,7 +36,7 @@ def runtimeHelper : StatementJitFunction :=
     return y, y
   }
 def runtimeABI : CallSignature where
-  scalars := [("value",.fp32),("D",.integer)]
+  scalars := [("value",.fp32),("D",.i32)]
 def runtimeCaller (D : Int) : ComputeKernel :=
   with_integral_operands in
   with_triton_call runtimeABI call_args [D:=D] jit_functions [helper := runtimeHelper] in triton {
