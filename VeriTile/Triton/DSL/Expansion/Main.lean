@@ -2813,9 +2813,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         .nat, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => do
       -- Triton lowers the fp32 remainder to `fma(-trunc(a / b), b, a)`: the
-      -- quotient is rounded, truncated toward zero, and one fused operation
-      -- follows. This is not the exact remainder. The truncation goes through
-      -- a 64-bit integer, so a quotient outside that range has no value here.
+      -- quotient is the correctly rounded `div.rn.f32`, not the `div.full.f32`
+      -- of `/`, so it is `tl.div_rn` here. It is truncated toward zero, and
+      -- one fused operation follows. This is not the exact remainder. The
+      -- truncation goes through a 64-bit integer, so a quotient outside that
+      -- range has no value here. Triton also selects `a` when `b` is infinite;
+      -- this lowering omits that selection.
       let a' ← expandExpr env a
       let b' ← expandExpr env b
       let fp32 (e : EOut) : Bool := e.dtype == .real && e.computeDType? == some .fp32
@@ -2847,7 +2850,7 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let a ← widen a a'
         let b ← widen b b'
         return ← expandExpr env (← `(tritonExpr|
-          tl.fma(-(tl.cast(tl.cast(($a:tritonExpr) / ($b:tritonExpr), tl.int64), tl.float32)),
+          tl.fma(-(tl.cast(tl.cast(tl.div_rn($a:tritonExpr, $b:tritonExpr), tl.int64), tl.float32)),
             $b:tritonExpr, $a:tritonExpr)))
       expandIntegralArith expandExpr env "runtime integer remainder" (← `(Op.tritonMod)) a b
   | `(tritonExpr| tl.where($c:tritonExpr, $a:tritonExpr, $b:tritonExpr)) => do
