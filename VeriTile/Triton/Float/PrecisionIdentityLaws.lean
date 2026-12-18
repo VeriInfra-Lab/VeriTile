@@ -64,45 +64,45 @@ def accWidenFp32Value {α : Type} (M : Algebra α) (a b c : α) : α :=
 
 @[simp] theorem eval_fp32Copy {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (e : Op .fp32 []) (s : State α) :
-    evalOp (sourceCopies M) p (fp32Copy e) s = evalOp (sourceCopies M) p e s := by
+    Structural.evalOp (sourceCopies M) p (fp32Copy e) s = Structural.evalOp (sourceCopies M) p e s := by
   rw [fp32Copy, evalOp_unfold]
-  change (evalOp (sourceCopies M) p e s).bind (fun v => some (fun i => v i)) =
-    evalOp (sourceCopies M) p e s
-  cases evalOp (sourceCopies M) p e s <;> rfl
+  change (Structural.evalOp (sourceCopies M) p e s).bind (fun v => some (fun i => v i)) =
+    Structural.evalOp (sourceCopies M) p e s
+  cases Structural.evalOp (sourceCopies M) p e s <;> rfl
 
 @[simp] theorem eval_loadedFp32 {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (name : RegName) (s : State α) :
-    evalOp (sourceCopies M) p (loadedFp32 name) s = s.regs .fp32 [] name := by
+    Structural.evalOp (sourceCopies M) p (loadedFp32 name) s = s.regs .fp32 [] name := by
   rw [loadedFp32, eval_fp32Copy, evalOp_unfold]
 
 theorem eval_fp32Add {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (a b : Op .fp32 []) (s : State α) :
-    evalOp (sourceCopies M) p (fp32Add a b) s = (do
-      let av ← evalOp (sourceCopies M) (some .fp32) a s
-      let bv ← evalOp (sourceCopies M) (some .fp32) b s
+    Structural.evalOp (sourceCopies M) p (fp32Add a b) s = (do
+      let av ← Structural.evalOp (sourceCopies M) (some .fp32) a s
+      let bv ← Structural.evalOp (sourceCopies M) (some .fp32) b s
       pure (bop (M.binary (some .fp32) .fp32 .add) Broadcast.nil av bv)) := by
   rw [fp32Add, evalOp_unfold]
-  change evalOp (sourceCopies M) (some .fp32) (.add .fp32 .nil a b) s = _
+  change Structural.evalOp (sourceCopies M) (some .fp32) (.add .fp32 .nil a b) s = _
   rw [evalOp_unfold]
   rfl
 
 theorem eval_roundIdemFp32 {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (s : State α) :
-    evalOp (sourceCopies M) p roundIdemFp32Lhs s =
-      evalOp (sourceCopies M) p roundIdemFp32Rhs s := by
+    Structural.evalOp (sourceCopies M) p roundIdemFp32Lhs s =
+      Structural.evalOp (sourceCopies M) p roundIdemFp32Rhs s := by
   simp only [roundIdemFp32Lhs, roundIdemFp32Rhs, eval_fp32Copy]
 
 theorem eval_accWidenFp32 {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (s : State α) :
-    evalOp (sourceCopies M) p accWidenFp32Lhs s =
-      evalOp (sourceCopies M) p accWidenFp32Rhs s := by
+    Structural.evalOp (sourceCopies M) p accWidenFp32Lhs s =
+      Structural.evalOp (sourceCopies M) p accWidenFp32Rhs s := by
   simp only [accWidenFp32Lhs, accWidenFp32Rhs, eval_fp32Copy, eval_fp32Add]
 
 theorem eval_roundIdemFp32_success {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (s : State α) (a : α)
     (ha : s.regs .fp32 [] "a" = some (fun _ => a)) :
-    evalOp (sourceCopies M) p roundIdemFp32Lhs s = some (fun _ => a) ∧
-      evalOp (sourceCopies M) p roundIdemFp32Rhs s = some (fun _ => a) := by
+    Structural.evalOp (sourceCopies M) p roundIdemFp32Lhs s = some (fun _ => a) ∧
+      Structural.evalOp (sourceCopies M) p roundIdemFp32Rhs s = some (fun _ => a) := by
   simp only [roundIdemFp32Lhs, roundIdemFp32Rhs, eval_fp32Copy,
     eval_loadedFp32, ha, and_self]
 
@@ -111,9 +111,9 @@ theorem eval_accWidenFp32_success {α : Type} [Inhabited α] (M : Algebra α)
     (ha : s.regs .fp32 [] "a" = some (fun _ => a))
     (hb : s.regs .fp32 [] "b" = some (fun _ => b))
     (hc : s.regs .fp32 [] "c" = some (fun _ => c)) :
-    evalOp (sourceCopies M) p accWidenFp32Lhs s =
+    Structural.evalOp (sourceCopies M) p accWidenFp32Lhs s =
         some (fun _ => accWidenFp32Value M a b c) ∧
-      evalOp (sourceCopies M) p accWidenFp32Rhs s =
+      Structural.evalOp (sourceCopies M) p accWidenFp32Rhs s =
         some (fun _ => accWidenFp32Value M a b c) := by
   rw [eval_accWidenFp32]
   simp only [accWidenFp32Rhs, eval_fp32Add, eval_loadedFp32, ha, hb, hc]
@@ -127,7 +127,7 @@ def scalarStore {dtype : TileDType} (out : Region dtype) (offset : Nat)
 theorem run_scalarStore {α : Type} [Inhabited α] (M : Algebra α)
     {dtype : TileDType} (out : Region dtype) (offset : Nat) (e : Op dtype [])
     (s : State α) (v : Structural.Value α dtype)
-    (h : evalOp M none e s = some (fun _ => v)) :
+    (h : Structural.evalOp M none e s = some (fun _ => v)) :
     run M (scalarStore out offset e) s =
       some (s.write (Region.cast out) offset (.mk dtype v)) := by
   simp [scalarStore, run, step, evalExpr, h, store, evalOp_unfold,
@@ -188,25 +188,25 @@ def castMoveBf16Value {α : Type} (M : Algebra α) (p : Option ComputeDType)
 
 theorem eval_widenBf16 {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (e : Op .bf16 []) (s : State α) :
-    evalOp (sourceCopies M) p (widenBf16 e) s =
-      (evalOp (sourceCopies M) p e s).map (fun v i => M.cast p .bf16 .fp32 (v i)) := by
+    Structural.evalOp (sourceCopies M) p (widenBf16 e) s =
+      (Structural.evalOp (sourceCopies M) p e s).map (fun v i => M.cast p .bf16 .fp32 (v i)) := by
   rw [widenBf16, evalOp_unfold]
-  change (evalOp (sourceCopies M) p e s).bind
+  change (Structural.evalOp (sourceCopies M) p e s).bind
     (fun v => some (fun i => M.cast p .bf16 .fp32 (v i))) = _
-  cases evalOp (sourceCopies M) p e s <;> rfl
+  cases Structural.evalOp (sourceCopies M) p e s <;> rfl
 
 theorem eval_narrowBf16 {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (e : Op .fp32 []) (s : State α) :
-    evalOp (sourceCopies M) p (narrowBf16 e) s =
-      (evalOp (sourceCopies M) p e s).map (fun v i => M.cast p .fp32 .bf16 (v i)) := by
+    Structural.evalOp (sourceCopies M) p (narrowBf16 e) s =
+      (Structural.evalOp (sourceCopies M) p e s).map (fun v i => M.cast p .fp32 .bf16 (v i)) := by
   rw [narrowBf16, evalOp_unfold]
-  change (evalOp (sourceCopies M) p e s).bind
+  change (Structural.evalOp (sourceCopies M) p e s).bind
     (fun v => some (fun i => M.cast p .fp32 .bf16 (v i))) = _
-  cases evalOp (sourceCopies M) p e s <;> rfl
+  cases Structural.evalOp (sourceCopies M) p e s <;> rfl
 
 theorem eval_loadedBf16 {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (name : RegName) (s : State α) :
-    evalOp (sourceCopies M) p (loadedBf16 name) s =
+    Structural.evalOp (sourceCopies M) p (loadedBf16 name) s =
       (s.regs .bf16 [] name).map (fun v i => M.cast p .bf16 .fp32 (v i)) := by
   rw [loadedBf16, eval_widenBf16, evalOp_unfold]
 
@@ -216,8 +216,8 @@ theorem eval_roundIdemBf16_success {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (s : State α) (a : α)
     (ha : s.regs .bf16 [] "a" = some (fun _ => a))
     (hcast : M.cast p .fp32 .bf16 (M.cast p .bf16 .fp32 a) = a) :
-    evalOp (sourceCopies M) p roundIdemBf16Lhs s = some (fun _ => a) ∧
-      evalOp (sourceCopies M) p roundIdemBf16Rhs s = some (fun _ => a) := by
+    Structural.evalOp (sourceCopies M) p roundIdemBf16Lhs s = some (fun _ => a) ∧
+      Structural.evalOp (sourceCopies M) p roundIdemBf16Rhs s = some (fun _ => a) := by
   simp only [roundIdemBf16Lhs, roundIdemBf16Rhs, rndBf16,
     eval_narrowBf16, eval_widenBf16, eval_loadedBf16, ha, Option.map_some, hcast,
     and_self]
@@ -228,9 +228,9 @@ theorem eval_castMoveBf16_success {α : Type} [Inhabited α] (M : Algebra α)
     (hb : s.regs .bf16 [] "b" = some (fun _ => b))
     (hcastA : M.cast (some .fp32) .fp32 .bf16 (M.cast (some .fp32) .bf16 .fp32 a) = a)
     (hcastB : M.cast (some .fp32) .fp32 .bf16 (M.cast (some .fp32) .bf16 .fp32 b) = b) :
-    evalOp (sourceCopies M) p castMoveBf16Lhs s =
+    Structural.evalOp (sourceCopies M) p castMoveBf16Lhs s =
         some (fun _ => castMoveBf16Value M p a b) ∧
-      evalOp (sourceCopies M) p castMoveBf16Rhs s =
+      Structural.evalOp (sourceCopies M) p castMoveBf16Rhs s =
         some (fun _ => castMoveBf16Value M p a b) := by
   simp only [castMoveBf16Lhs, castMoveBf16Rhs, rndBf16,
     eval_narrowBf16, eval_widenBf16, eval_fp32Add, eval_loadedBf16,

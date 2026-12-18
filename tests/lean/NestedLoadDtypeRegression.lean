@@ -36,11 +36,29 @@ def rebound (x y out : RegionName) : ComputeKernel := triton {
   tl.store(out, first + second)
 }
 
-/-- The internal hint never replaces an explicit dtype, and applies equally
-when the nested load is an update operand. -/
+/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
+#guard_msgs (error) in
+/-- Triton 3.7.1's `tl.load` has no `dtype=`, so it cannot reinterpret a bf16
+region as fp16. -/
 def explicitStorage (x y : RegionName) : ComputeKernel := triton {
   tl.region x = tl.bfloat16, y = tl.float32
   v = tl.load(x, dtype=tl.float16).to(tl.float32) * 2.0
+  tl.store(y, v)
+}
+
+/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
+#guard_msgs (error) in
+/-- Even a `dtype=` that agrees with the region is not Triton source. -/
+def explicitStorageAgrees (x y : RegionName) : ComputeKernel := triton {
+  tl.region x = tl.float16, y = tl.float32
+  v = tl.load(x, dtype=tl.float16).to(tl.float32) * 2.0
+  tl.store(y, v)
+}
+
+/-- The declared region alone gives the load its fp16 storage. -/
+def declaredStorage (x y : RegionName) : ComputeKernel := triton {
+  tl.region x = tl.float16, y = tl.float32
+  v = tl.load(x).to(tl.float32) * 2.0
   tl.store(y, v)
 }
 
@@ -84,9 +102,9 @@ theorem rebound_storage_tracks_current_pointer :
   simp [assignedType?,loadedType?,rebound,ComputeKernel.surfaceBody,
     ComputeExpr.toAlgorithm?,ComputeOp.toAlgorithm?,Except.toOption,Option.bind]
 
-theorem explicit_storage_is_preserved :
-    assignedType? (explicitStorage "x" "y").surfaceBody = some .fp16 := by
-  simp [assignedType?,loadedType?,explicitStorage,ComputeKernel.surfaceBody,
+theorem declared_storage_is_preserved :
+    assignedType? (declaredStorage "x" "y").surfaceBody = some .fp16 := by
+  simp [assignedType?,loadedType?,declaredStorage,ComputeKernel.surfaceBody,
     ComputeExpr.toAlgorithm?,ComputeOp.toAlgorithm?,Except.toOption,Option.bind]
 
 def updateType? {d : TileDType} {sh : TileShape} : Op d sh → Option TileDType

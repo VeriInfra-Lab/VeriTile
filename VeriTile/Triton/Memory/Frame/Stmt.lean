@@ -231,7 +231,8 @@ theorem stepStmt_store_writeWithin {P : WriteFootprint} {s s' : BlockState}
 theorem stepStmt_atomicAdd_writeWithin {P : WriteFootprint} {s s' : BlockState}
     {dtype : TileDType} {hnum : NumericDType dtype} {shape : TileShape}
     {mem : MemAccess dtype shape} {value : Op dtype shape} {mask : MaskOpt dtype shape}
-    (hStep : stepStmt (Stmt.atomicAdd hnum shape mem value mask) s = some s')
+    {width : Option IntCheck}
+    (hStep : stepStmt (Stmt.atomicAdd hnum shape mem value mask width) s = some s')
     (hAddr : Stmt.StoreAddressesWithin P s mem mask) :
     BlockState.WriteWithin P s s' := by
   cases hvalue : evalOp value s with

@@ -26,7 +26,7 @@ theorem empty_loop {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
     (Y : RegionName) (s : FP.Structural.State α) :
     ∃ t,FP.Structural.exec M (pasted Y 0) s=some t ∧ t.mem=s.mem := by
   refine ⟨s.setReg "N" .int [] (fun _ => 0), ?_, rfl⟩
-  simp only [FP.Structural.exec,pasted,FP.Structural.run,FP.Structural.step,
+  simp only [shapes, FP.Structural.exec,pasted,FP.Structural.run,FP.Structural.step,
     FP.Structural.evalExpr,FP.Structural.evalOp_unfold,bind,pure,Option.bind]
   rw [FP.Structural.rangeInt]
   simp

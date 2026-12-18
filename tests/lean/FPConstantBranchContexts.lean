@@ -44,10 +44,12 @@ example (R : FP.ScalarArithmetic.Rules) : True := by
       split_equiv <;> solve_fp
   trivial
 
--- Commutativity has a strict model certificate and needs no experimental atom.
-theorem selected_arm_without_experiments :
-    program true false ≡[([] : Spec.Assumptions FP.GuardedFragment)] program true true := by
-  split_equiv <;> solve_fp
+-- An empty rule table supplies no commutation.
+example : True := by
+  fail_if_success
+    have : program true false ≡[([] : Spec.Assumptions FP.GuardedFragment)] program true true := by
+      split_equiv <;> solve_fp
+  trivial
 
 #axiomsClean contextual_constant_then
 #axiomsClean contextual_constant_else

@@ -215,7 +215,7 @@ theorem Implements.intro (io : Masked3DTileKernelIO₁)
 `readMemAs outDType`, so each written cell holds the *ideal* real value quantized
 once at the declared grid. At `R := .triv` and `outDType := .real` the store is
 exact and this degenerates to the exact face. -/
-def ImplementsR (io : Masked3DTileKernelIO₁) (R : RoundingModel)
+def ImplementsR (io : Masked3DTileKernelIO₁) (R : MachineModel)
     (outDType : FloatDType)
     (f : Nat → Nat → (TileIndex io.shape → ℝ) → TileIndex io.shape → ℝ) :
     Prop :=
@@ -241,7 +241,7 @@ def ImplementsR (io : Masked3DTileKernelIO₁) (R : RoundingModel)
       ∧ (∀ i : TileIndex io.shape, io.writeMask pid₀ pid₁ pid₂ i →
           s'.readMemAs outDType A.flat
               (A.addr io.out (io.write pid₀ pid₁ pid₂ i))
-            = outDType.ofReal (R.round outDType (f pid₀ pid₁ xs i)))
+            = outDType.ofReal (R.round.round outDType (f pid₀ pid₁ xs i)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ∀ i : TileIndex io.shape, io.writeMask pid₀ pid₁ pid₂ i →
@@ -256,7 +256,7 @@ def ImplementsR (io : Masked3DTileKernelIO₁) (R : RoundingModel)
 core `UKernelIO.ImplementsR.intro` (at the constant output grid
 `fun _ => outDType`). Obligations are the usual three, with the safety walk at
 `Kernel.TraceSafeR R` and `hrun` returning a rounded region-model triple. -/
-theorem ImplementsR.intro (io : Masked3DTileKernelIO₁) {R : RoundingModel}
+theorem ImplementsR.intro (io : Masked3DTileKernelIO₁) {R : MachineModel}
     {outDType : FloatDType}
     {f : Nat → Nat → (TileIndex io.shape → ℝ) → TileIndex io.shape → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -279,7 +279,7 @@ theorem ImplementsR.intro (io : Masked3DTileKernelIO₁) {R : RoundingModel}
             s1.readMemAs outDType io.out
                 (io.write (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) i)
               = outDType.ofReal
-                  (R.round outDType (f (s₀.pids 0) (s₀.pids 1) xs i)))
+                  (R.round.round outDType (f (s₀.pids 0) (s₀.pids 1) xs i)))
         ∧ (∀ r o',
             (r ≠ io.out ∨
               ∀ i : TileIndex io.shape,
@@ -337,10 +337,10 @@ theorem ImplementsR.intro (io : Masked3DTileKernelIO₁) {R : RoundingModel}
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
-    show outDType.ofReal (R.round outDType (f pid₀ pid₁
+    show outDType.ofReal (R.round.round outDType (f pid₀ pid₁
         (fun i => xs ((TileShape.allIndices io.shape).get (tilePos io.shape i)))
         ((TileShape.allIndices io.shape).get j)))
-      = outDType.ofReal (R.round outDType
+      = outDType.ofReal (R.round.round outDType
           (f pid₀ pid₁ xs ((TileShape.allIndices io.shape).get j)))
     rw [hxs]
   · intro r' o' hcond

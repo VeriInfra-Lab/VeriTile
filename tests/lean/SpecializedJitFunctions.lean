@@ -33,8 +33,10 @@ def caller (x : Nat) : ComputeKernel :=
 
 /-- Both actual call sites choose their own branch; tuple results are
 captured before caller destinations change. No cast or arithmetic
-rewrite assumption is required. -/
-theorem two_stages {α : Type} [Inhabited α] (M : Algebra α) (x : Nat) (s : State α) :
+rewrite assumption is required. `x` is an int32 argument, so its sums exist
+only below 2^31. -/
+theorem two_stages {α : Type} [Inhabited α] (M : Algebra α) (x : Nat) (s : State α)
+    (hx : x + x < 2147483648) (hx1 : x + 1 < 2147483648) :
     ∃ t, exec M (caller x) s=some t ∧
       t.regs .int [] "lo"=some (fun _=>0) ∧
       t.regs .nat [] "hi"=some (fun _=>x) ∧
@@ -43,7 +45,7 @@ theorem two_stages {α : Type} [Inhabited α] (M : Algebra α) (x : Nat) (s : St
       t.regs .nat [] "saved"=some (fun _=>x+x) := by
   simp [caller,exec,ComputeKernel.surfaceBody,run,step,evalExpr,
     evalComputeOp,evalOp_unfold,Option.bind,numeric,FP.Structural.bop,
-    Broadcast.leftIndex,Broadcast.rightIndex]
+    Broadcast.leftIndex,Broadcast.rightIndex,hx,hx1]
   exact ⟨rfl,rfl⟩
 
 def runtimeBranch : SpecializedStatementJitFunction :=
@@ -65,8 +67,12 @@ closed constexpr argument. -/
 theorem runtime_guard {α : Type} [Inhabited α] (M : Algebra α) (x : Nat) (s : State α) :
     ∃ t, exec M (runtimeCaller x) s=some t ∧
       t.regs .nat [] "output"=some (fun _=>if x<3 then x+1 else x) := by
-  by_cases h : x<3 <;>
+  by_cases h : x<3
+  · have hx : x + 1 < 2147483648 := by omega
     simp [runtimeCaller,exec,ComputeKernel.surfaceBody,run,step,evalExpr,
+      evalComputeOp,evalOp_unfold,Option.bind,numeric,numericLt,natLt,
+      FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,h,hx] <;> rfl
+  · simp [runtimeCaller,exec,ComputeKernel.surfaceBody,run,step,evalExpr,
       evalComputeOp,evalOp_unfold,Option.bind,numeric,numericLt,natLt,
       FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,h] <;> rfl
 

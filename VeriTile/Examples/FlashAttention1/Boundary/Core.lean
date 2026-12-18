@@ -704,7 +704,8 @@ theorem fa1_forward_correct_strided_boundary_raw_of_step
             qReg kReg vReg
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-            sOB sOH sOM sOD Q K V scale (i + 1) st') :
+            sOB sOH sOM sOD Q K V scale (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       s.pids 0 * M + idx.1.val < S_q →
       observeTileAt
@@ -733,6 +734,7 @@ theorem fa1_forward_correct_strided_boundary_raw_of_step
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale) hP0 hStep
   intro idx hIdx
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [show (fa1ForwardKernelStridedBoundary qReg kReg vReg outReg
         M D Bk numKVBlocks S_q S_k
@@ -806,7 +808,8 @@ theorem fa1_forward_correct_strided_boundaryD_raw_of_step
             qReg kReg vReg
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-            sOB sOH sOM sOD Q K V scale (i + 1) st') :
+            sOB sOH sOM sOD Q K V scale (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       idx.2.1.val < D →
@@ -841,6 +844,7 @@ theorem fa1_forward_correct_strided_boundaryD_raw_of_step
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale) hP0 hStep
   intro idx hRow hD
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [show (fa1ForwardKernelStridedBoundaryD qReg kReg vReg outReg
         M Bd Bk numKVBlocks S_q S_k D
@@ -914,7 +918,8 @@ theorem fa1_forward_correct_strided_causal_boundary_raw_of_step
             qReg kReg vReg
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-            sOB sOH sOM sOD Q K V scale (i + 1) st') :
+            sOB sOH sOM sOD Q K V scale (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, D],
       s.pids 0 * M + idx.1.val < S_q →
       observeTileAt
@@ -944,6 +949,7 @@ theorem fa1_forward_correct_strided_causal_boundary_raw_of_step
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale) hP0 hStep
   intro idx hIdx
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [show (fa1ForwardKernelStridedCausalBoundary qReg kReg vReg outReg
         M D Bk numKVBlocks S_q S_k
@@ -1017,7 +1023,8 @@ theorem fa1_forward_correct_strided_causal_boundaryD_raw_of_step
             qReg kReg vReg
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-            sOB sOH sOM sOD Q K V scale (i + 1) st') :
+            sOB sOH sOM sOD Q K V scale (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       idx.2.1.val < D →
@@ -1052,6 +1059,7 @@ theorem fa1_forward_correct_strided_causal_boundaryD_raw_of_step
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale) hP0 hStep
   intro idx hRow hD
+  rw [exec_of_shapesValid hShapes]
   show observeTileAt (stepStmts _ s) outReg _ idx = _
   rw [show (fa1ForwardKernelStridedCausalBoundaryD qReg kReg vReg outReg
         M Bd Bk numKVBlocks S_q S_k D
@@ -1127,7 +1135,8 @@ theorem fa1_forward_correct_strided_boundaryD_of_step
             qReg kReg vReg
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-            sOB sOH sOM sOD Q K V scale (i + 1) st') :
+            sOB sOH sOM sOD Q K V scale (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       ∀ hDIdx : idx.2.1.val < D,
@@ -1143,7 +1152,7 @@ theorem fa1_forward_correct_strided_boundaryD_of_step
         = some (attentionReal Q K V scale
             (idx.1, ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
   intro idx hRow hDIdx
-  rw [fa1_forward_correct_strided_boundaryD_raw_of_step
+  rw [fa1_forward_correct_strided_boundaryD_raw_of_step (hShapes := hShapes)
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj hStep idx hRow hDIdx]
@@ -1202,7 +1211,8 @@ theorem fa1_forward_correct_strided_causal_boundaryD_of_step
             qReg kReg vReg
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-            sOB sOH sOM sOD Q K V scale (i + 1) st') :
+            sOB sOH sOM sOD Q K V scale (i + 1) st')
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       ∀ hDIdx : idx.2.1.val < D,
@@ -1218,7 +1228,7 @@ theorem fa1_forward_correct_strided_causal_boundaryD_of_step
         = some (attentionRealCausalBlock (s.pids 0 * M) Q K V scale
             (idx.1, ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
   intro idx hRow hDIdx
-  rw [fa1_forward_correct_strided_causal_boundaryD_raw_of_step
+  rw [fa1_forward_correct_strided_causal_boundaryD_raw_of_step (hShapes := hShapes)
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj hStep idx hRow hDIdx]
