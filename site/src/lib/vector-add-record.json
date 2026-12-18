@@ -1,5 +1,5 @@
 {
-  "fingerprint": "06150f773586c089fb8d80ca6b80f4dbb6c16a55d73beb9841882427e2f068dd",
+  "fingerprint": "de8e59286472d7f44c2e1a1e576b729d77966fa9ab2cdd5f1f32c31e3a59dfbd",
   "leanVersion": "Lean (version 4.29.0, x86_64-unknown-linux-gnu, commit 98dc76e3c0a9b856c9b98726b713fb04fab16740, Release)",
   "source": "bench/examples/VectorAdd/RealCorrect.lean",
   "x": [

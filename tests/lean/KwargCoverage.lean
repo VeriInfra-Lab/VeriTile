@@ -23,7 +23,7 @@ def plain (X Y : RegionName) : ComputeKernel := triton {
 
 example (X Y : RegionName) : hinted X Y = plain X Y := rfl
 
-/-- error: tl.load: Triton 3.7.1 does not support cache_modifier ".wb" -/
+/-- error: tl.load: cache modifier `.wb` is not supported; Triton rejects this -/
 #guard_msgs in
 def storeOnlyModifier (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32
