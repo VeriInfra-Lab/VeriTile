@@ -360,6 +360,13 @@ an int32 operand beside a uint32 operand to uint32 (`i + u`, `i - u`,
   Triton.
 - A shift count of a uint32 value outside `[0, 32)` has no value.
 - Signed integer arithmetic is checked as described in "Integer overflow".
+- A computed signed value such as `i - 100` has the mathematical `.int` type.
+  `>>` on it is Triton's arithmetic shift (`arith.shrsi`), the floor division
+  by `2^count`, and `<<` multiplies by `2^count`; neither needs a width. The
+  count's bound below the width is a premise. `&`, `|` and `^` need a width
+  and are rejected on such a value.
+- Premise that remains: signed integer arithmetic does not leave its type's
+  range. The DSL computes signed values on mathematical integers.
 
 Evidence: `experiments/floating_point/triton_source_facts/report.txt`,
 "int32 beside uint32" and "uint32 arithmetic".

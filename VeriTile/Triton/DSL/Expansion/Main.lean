@@ -2571,6 +2571,16 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- A count of the width or more is poison in LLVM `ashr` and `lshr`.
       let python := pythonIntegerSyntax env stx
       let signedWidth := (signedWidthIn env (fun _ => none) stx).getD 32
+      let left ← expandExpr env a
+      -- A computed signed value such as `i - 100` has the mathematical
+      -- `.int` type. Triton shifts it arithmetically (`arith.shrsi`), which
+      -- is the floor division by `2^count` and needs no width, as `<<` above.
+      if left.dtype == .int && (unsignedWidth? env b).isNone then
+        let right ← expandNatExpectedExpr env b
+        let right ← shiftCountInRange "signed right shift" signedWidth none right
+          (machine := Bool.true)
+        let (bc, shape) ← broadcastTerm left.shape right.shape "signed right shift"
+        return ⟨← `(Op.intShiftRight $bc $left.term $right.term), .int, shape, none, none⟩
       expandNatBitwise expandExpr env "`>>`" (← `(Op.shiftRight)) a b
         (unsignedWidth := unsignedWidth? env stx)
         (machineCountWidth := if python then none else some signedWidth)
