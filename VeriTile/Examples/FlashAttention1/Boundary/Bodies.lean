@@ -352,7 +352,7 @@ def fa1PostLoopStridedBoundary (outReg : RegionName) (M D S_q : Nat)
 These helpers mirror the boundary helpers above, but separate the block
 hidden width `Bd` from the logical head dimension `D`. Q/K/V loads and O
 stores carry both sequence masks and D-tail masks, combined by
-`Op.boolAnd` (DSL `tl.logical_and`). -/
+`Op.boolAnd` (DSL `a.logical_and(b)`). -/
 
 def fa1PreLoopStridedBoundaryD (qReg : RegionName)
     (M Bd S_q D : Nat)
