@@ -10,16 +10,27 @@ open Lean
 
 namespace VeriTile.Triton.DSL
 
+/-- Triton 3.7.1 rejects a grid axis other than 0, 1 or 2 in
+`tl.program_id` and `tl.num_programs`. A literal axis is known here. -/
+private def rejectGridAxis (name : String) (e : TSyntax `tritonExpr) : MacroM Unit := do
+  if let some value := pythonIntegerLiteralValue? e then
+    unless value == 0 || value == 1 || value == 2 do
+      Macro.throwErrorAt e (name ++ ": the axis must be 0, 1 or 2 but got " ++ toString value ++
+        ": Triton rejects this")
+
 partial def expandProgramId (e : TSyntax `tritonExpr) : MacroM EOut := do
+  rejectGridAxis "tl.program_id" e
   let axisTerm ← natDimTerm "tl.program_id(axis)" e
   pure ⟨← `(Op.programId $axisTerm), .nat, SInfo.scalar, none, none⟩
 
 partial def expandNumPrograms (e : TSyntax `tritonExpr) : MacroM EOut := do
+  rejectGridAxis "tl.num_programs" e
   let axisTerm ← natDimTerm "tl.num_programs(axis)" e
   pure ⟨← `(Op.numPrograms $axisTerm), .nat, SInfo.scalar, none, none⟩
 
 partial def expandArange (e : TSyntax `tritonExpr) : MacroM EOut := do
   let eTerm ← natDimTerm "tl.arange(...)" e
+  checkTensorNumel "tl.arange" (SInfo.vec eTerm)
   pure ⟨← `(Op.arange $eTerm), .nat, SInfo.vec eTerm, none, none⟩
 
 private def sameRaw (a b : Syntax) : Bool :=

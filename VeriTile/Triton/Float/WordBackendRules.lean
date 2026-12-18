@@ -28,7 +28,7 @@ def domain : Domain (FP.Value .fp32)
   | .finite => fun x => ∃ b : Bool, x = word b
   | .positive | .nonzero => fun x => x = word Bool.true
 
-/-- The small domain lies inside the operand domain of the strict certificates. -/
+/-- The small domain lies inside the finite-operand domain of the software profile. -/
 theorem domain_strict (kind : GuardKind) (value : FP.Value .fp32)
     (member : domain kind value) : strictDomain kind value := by
   cases kind
@@ -88,8 +88,6 @@ theorem admitted_entries (rest : Algebra (FP.Value .fp32)) (R : Rules) (entry)
     List.Forall₂ (FragmentSound (strictFP32 rest) domain) entry.rule.lhs entry.rule.rhs := by
   obtain ⟨atom, _, found⟩ := List.mem_filterMap.mp member
   unfold Atom.entry? at found
-  split at found
-  · cases found
   cases report : atom.report? with
   | none => simp [report] at found
   | some row =>
@@ -103,8 +101,6 @@ satisfiable by rounded IEEE arithmetic. -/
 theorem strict_models (rest : Algebra (FP.Value .fp32)) (R : Rules) :
     Models R.assumptions (strictFP32 rest) domain :=
   models_of_atoms _ domain R.assumptions (fun _ x _ => strict_word _ x) (admitted_entries rest R)
-    (fun lhs rhs certificate =>
-      strict_software_interpretation rest domain domain_strict lhs rhs certificate)
 
 /-- The mixed BF16/FP32 backend is one such model. -/
 theorem mixed_models (rest : Algebra (FP.Value .fp32)) (R : Rules) :

@@ -61,10 +61,11 @@ def equalShape (N : Nat) : ComputeKernel :=
   }
 
 /-- Equality is established by call metadata, never assumed for two parameters. -/
-theorem equal_shape_executes {α : Type} [Inhabited α] (M : Algebra α) (s : State α) (N : Nat) :
+theorem equal_shape_executes {α : Type} [Inhabited α] (M : Algebra α) (s : State α) (N : Nat)
+    (hN : N.isPowerOfTwo) (hN' : N * N ≤ 1048576) :
     ∃ t, exec M (equalShape N) s=some t ∧ ∃ v, t.regs .real [N,N] "value"=some v := by
   simp [equalShape,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-    evalOp_unfold,ComputeDType.eraseDType,Option.bind,numeric,bop,State.setReg]
+    evalOp_unfold,ComputeDType.eraseDType,Option.bind,numeric,bop,State.setReg,hN,hN']
 
 theorem reject_independent_shapes : True := by
   fail_if_success

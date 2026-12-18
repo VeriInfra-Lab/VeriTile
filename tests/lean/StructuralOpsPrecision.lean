@@ -73,4 +73,23 @@ example (H : RegionName) : ∃ e, (narrow H).surfaceBody[3]? =
 example (H : RegionName) : (narrow H).surfaceBody[4]? = some (.assign .real [4] "qc"
     (.compute (.alg .fp32 (.add .real .scalarR (.ref .real [4] "c") (.const 1.0))))) := rfl
 
+/-! Triton 3.7.1 accumulates the prefix scan of an fp16 tensor in fp16 (only
+bf16 is widened to fp32) and fails to compile the scan of an 8-bit float. -/
+
+/-- error: tl.cumsum: Triton 3.7.1 accumulates this operand in its own narrow type, which is not modeled; convert it with .to(tl.float32) to scan in fp32 -/
+#guard_msgs (error) in
+example (H : RegionName) : ComputeKernel := triton {
+  tl.region H = tl.float16
+  h = tl.load(H + tl.arange(0, 4))
+  c = tl.cumsum(h, axis=0)
+}
+
+/-- error: tl.cumprod: Triton 3.7.1 does not compile a scan of an 8-bit floating operand -/
+#guard_msgs (error) in
+example (H : RegionName) : ComputeKernel := triton {
+  tl.region H = tl.float8e5
+  h = tl.load(H + tl.arange(0, 4))
+  c = tl.cumprod(h, axis=0)
+}
+
 end VeriTile.Tests.StructuralOpsPrecision

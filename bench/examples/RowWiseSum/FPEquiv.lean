@@ -1,50 +1,27 @@
-import bench.examples.RowWiseSum.IO
-import bench.examples.RowWiseSum.Contract
-import bench.examples.RowWiseSum.Kernels
-import bench.examples.RowWiseSum.Proofs.FP
-import VeriTile.Triton.DSL
-import VeriTile.Triton.Float.StructuralIO
-import VeriTile.Triton.Float.ReductionSchedule
-import VeriTile.Triton.Float.Kernel
+import bench.examples.RowWiseSum.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
-import Mathlib.Data.Fin.Rev
 
-/-! FP equivalence of the sources in Kernels.lean.
-The IO contracts and required numerical domains are stated below; detailed
-execution and scalar derivations are in Proofs/FP.lean. -/
+/-! RowWiseSum: the public floating-point statement in the rounded-real semantics.
 
-namespace VeriTile.Bench.Examples.RowWiseSumFPEquiv
-open VeriTile.Bench.Examples.RowWiseSum.Kernels
-open VeriTile Triton
-open FP.Structural FP.Equational
-open FP.Guarded FP.ReductionSchedule FP.ScalarReduction
+Every primitive is its exact function followed by one rounding; the statement
+quantifies over every rounding that admits the rule table `R`. The problem
+is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. -/
 
-set_option maxHeartbeats 1600000
-
+namespace VeriTile.Bench.Examples.RowWiseSum.RoundedFP
+open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
+noncomputable section
 
-def original (nCol B : Nat) : FP.Kernel₁ where
-  io := originalIO nCol B
-  profile := FP.fp32
-  domain := domain nCol B
-  comparisons := []
+/-- Conditional full public judgment. The added premise is not part of the
+    published problem and is not asserted for all StandardInputs. -/
+theorem conditional_equivalence (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : Rules)
+    (ready : ∀ r : Rounding, AdmitsTable r → ∀ plans vals,
+      IO.FP.admissible n B vals → StandardInputs (IO.FP.io Ext n B) vals →
+      ∀ initial : State Ext, (IO.FP.io Ext n B).InputCells vals initial →
+        reductionGuards r plans B (fun j => (initial.mem "x" j.val).read .real)) :
+    original n B ≡[R] candidate n B :=
+  conditional_equivalence_proof (hBlock := hBlock) (hBlock' := hBlock') n B hB R ready
 
-def reversed (nCol B : Nat) : FP.Kernel₁ :=
-  { original nCol B with io := reversedIO nCol B }
-
-/-- Reversal uses strictly certified scalar commutation together with the
-admitted association and zero rules used by tree normalization. Every
-intermediate guard, successful execution and both memory frames are retained. -/
-specification rowwise_sum_equiv (nCol B : Nat) (hB : 0 < B) (R : Rules) :
-    original nCol B ≡[R] reversed nCol B := by
-  apply Spec.FloatingPoint.ofNumerical (lhs := original nCol B) (rhs := reversed nCol B)
-    (structural := fun _ _ => False) rfl rfl
-  apply FP.Kernel₁.ofExecution
-  exact Execution.equivalent nCol B hB R
-
-#print_fp_assumptions rowwise_sum_equiv
-
-#guard_msgs (drop info) in
-#auditModuleAxioms
-
-end VeriTile.Bench.Examples.RowWiseSumFPEquiv
+#axiomsClean conditional_equivalence
+end
+end VeriTile.Bench.Examples.RowWiseSum.RoundedFP

@@ -67,8 +67,8 @@ def fusedStatements (x g b y : RegionName) (N stride : Nat) (eps : ℝ) : List S
    .assign .real [] "v" (.div .real .nil (.ref .real [] "S") (.ref .real [] "count")),
    .assign .real [] "σ_inv" (.div .real .nil (.const 1)
      (.sqrt (.add .real .nil (.ref .real [] "v") (.const eps)))),
-   .assign .nat [N] "offs" (.add .nat .scalarL
-     (.mul .nat .nil (.ref .nat [] "pid") (.constNat stride)) (.arange N)),
+   .assign .nat [N] "offs" (Op.natFit (IntType.i32 : IntCheck) (.add .nat .scalarL
+     (Op.natFit (IntType.i32 : IntCheck) (.mul .nat .nil (.ref .nat [] "pid") (.constNat stride))) (.arange N))),
    .assign .real [N] "x" (.load .real (.region x (.ref .nat [N] "offs")) .none)] ++
   (affineTail x g b y N stride eps).take 2 ++ (affineTail x g b y N stride eps).drop 3
 
@@ -112,7 +112,7 @@ theorem fused_projection (x g b y : RegionName) (N stride : Nat) (eps : ℝ) :
       .ok (fusedMathKernel x g b y N stride eps).toAlgKernel :=
   project_erasure (fusedLayerNormKernel x g b y N stride eps) _ rfl
 
-theorem twoPass_region_run (N stride : Nat) (hWord : N < 2^64) (ε : ℝ) (s : BlockState)
+theorem twoPass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (s : BlockState)
     (xs gs bs : Fin N → ℝ)
     (hx : InputRowLoadedAt s "x" stride N xs)
     (hg : ∀ i : Fin N, s.readMem "gamma" i.val = gs i)
@@ -129,11 +129,11 @@ theorem twoPass_region_run (N stride : Nat) (hWord : N < 2^64) (ε : ℝ) (s : B
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
   unfold InputRowLoadedAt at hx
-  simp only [BlockState.pid_eq] at hx ⊢
+  simp only [BlockState.pid_eq, hBlock, hBlock'] at hx ⊢
   simp [twoPass_algorithm, twoPassStatements, affineTail, WelfordCorrect.twoPassStatements, exec, stepStmts, stepStmt, evalOp.eq_def,
     hmod, Tile.bop, Tile.uop, Tile.natToReal, NumericDType.add, NumericDType.mul, NumericDType.sub,
     NumericDType.div, Tile.reduceSumDrop,
-    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
+    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hx, hg, hb, twoPassMean, twoPassS, pow_two, div_eq_mul_inv]
@@ -146,7 +146,7 @@ theorem twoPass_region_run (N stride : Nat) (hWord : N < 2^64) (ε : ℝ) (s : B
           (fun k _ => Ne.symm (ho k.1)) _).trans rfl
       · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
 
-theorem fused_region_run (N stride : Nat) (hWord : N < 2^64) (ε : ℝ) (s : BlockState)
+theorem fused_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (s : BlockState)
     (xs gs bs : Fin N → ℝ)
     (hx : InputRowLoadedAt s "x" stride N xs)
     (hg : ∀ i : Fin N, s.readMem "gamma" i.val = gs i)
@@ -174,7 +174,7 @@ theorem fused_region_run (N stride : Nat) (hWord : N < 2^64) (ε : ℝ) (s : Blo
     rfl
   simp only [BlockState.pid_eq] at hp hxt ⊢
   simp [fused_algorithm, fusedStatements, affineTail, WelfordCorrect.onlineStatements, exec, stepStmts, stepStmt, evalOp.eq_def,
-    hmod, Tile.bop, Tile.uop, Tile.natToReal]
+    hmod, Tile.bop, Tile.uop, Tile.natToReal, hBlock, hBlock']
   have hzero : (0.0 : ℝ) = 0 := by norm_num
   simp only [hzero]
   simp only [WelfordCorrect.loopInitial] at he
@@ -246,9 +246,9 @@ theorem twoPass_traceSafe (bounds : RegionBounds)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
-  rw [show evalOp  (Op.add .nat .scalarL
-      (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride))
-      (Op.arange N)) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
+  rw [show evalOp  (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
+      (Op.arange N))) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
       = some ⟨fun i => s.pids 0 * rowStride + i.1.val⟩ from by
     simp [evalOp.eq_def, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
       Tile.vec, BlockState.setReg]] at hv2
@@ -389,9 +389,9 @@ theorem fused_traceSafe (bounds : RegionBounds)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s8 hs8
   obtain ⟨v8, hv8, rfl⟩ := stepStmt_assign_inv hs8
-  rw [show evalOp  (Op.add .nat .scalarL
-      (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride))
-      (Op.arange N))
+  rw [show evalOp  (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
+      (Op.arange N)))
       ((((s4.setReg "μ" .real [] v5).setReg "count" .real [] vc).setReg "v" .real [] v6).setReg
         "σ_inv" .real [] v7)
       = some ⟨fun i => s.pids 0 * rowStride + i.1.val⟩ from by

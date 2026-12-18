@@ -22,7 +22,7 @@ open scoped VeriTile.Triton.MaskedKernelIO₂
 open VeriTile.Examples (observeAt)
 
 /-- Pointwise addition on active lanes, with successful execution and memory framing. -/
-specification add_kernel_masked_correctness (B n : Nat) (hB : 0 < B) :
+specification add_kernel_masked_correctness (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     Spec.Real (addMaskedIO B n ⊨ fun xs ys i => xs i + ys i) := by
   refine MaskedKernelIO₂.Implements.intro _ ?_ ?_ ?_
   · exact addKernelMasked_flattenOk ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B n
@@ -30,7 +30,7 @@ specification add_kernel_masked_correctness (B n : Nat) (hB : 0 < B) :
     exact addKernelMasked_traceSafe ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B n bounds s h1 h2 h3
   · intro s₀ xs ys hx hy
     obtain ⟨s1, hexec, hval, hframe⟩ :=
-      addKernelMasked_region_run B n hB s₀ xs ys hx hy
+      addKernelMasked_region_run (hBlock := hBlock) (hBlock' := hBlock') B n hB s₀ xs ys hx hy
     -- scratch is empty, so its frame side condition is vacuous
     exact ⟨s1, hexec, hval, fun r o hout _ => hframe r o hout⟩
 
@@ -41,7 +41,7 @@ set_option maxHeartbeats 5000000
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
 /-- The optimized implementation computes the same independent real formula. -/
-specification add_kernel_masked_optimized_correctness (B n : Nat) (hB : 0 < B) :
+specification add_kernel_masked_optimized_correctness (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
     Spec.Real (optimizedIO B n ⊨ fun xs ys i => xs i + ys i) := by
   refine MaskedKernelIO₂.Implements.intro _
     ?_ ?_ ?_
@@ -57,7 +57,7 @@ specification add_kernel_masked_optimized_correctness (B n : Nat) (hB : 0 < B) :
   · intro s xs ys hx hy
     change ∃ s1, exec (optimizedKernel n B).toAlgKernel s = some s1 ∧ _
     rw [optimized_exec]
-    obtain ⟨s1, he, hv, hf⟩ := addKernelMasked_region_run B n hB s xs ys hx hy
+    obtain ⟨s1, he, hv, hf⟩ := addKernelMasked_region_run (hBlock := hBlock) (hBlock' := hBlock') B n hB s xs ys hx hy
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
 #axiomsClean add_kernel_masked_optimized_correctness
