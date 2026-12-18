@@ -7,6 +7,21 @@ inputs:
 runs:
   using: composite
   steps:
+    # The build cache is saved only from `main`. A cache saved from a pull
+    # request is visible to that pull request alone, and at 2.6 GB each they
+    # filled the 10 GB repository limit and evicted the caches of `main`, so
+    # every run built from scratch. Pull requests restore the newest cache of
+    # `main` (the same job's first) and rebuild only what changed.
+    - name: Restore the Lake build cache
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: .lake
+        key: lake-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.job }}-${{ github.sha }}
+        restore-keys: |
+          lake-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.job }}-
+          lake-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+
     - uses: leanprover/lean-action@v1
       id: standard
       continue-on-error: true
@@ -16,6 +31,7 @@ runs:
         test: false
         lint: false
         use-mathlib-cache: auto
+        use-github-cache: false
 
     - name: Build using verified GitHub release assets
       if: steps.standard.outcome == 'failure'
@@ -24,3 +40,10 @@ runs:
         GH_TOKEN: ${{ github.token }}
         VERITILE_BUILD_ARGS: ${{ inputs.build-args }}
       run: bash "$GITHUB_ACTION_PATH/build-from-release.sh"
+
+    - name: Save the Lake build cache
+      if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: .lake
+        key: lake-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.job }}-${{ github.sha }}
