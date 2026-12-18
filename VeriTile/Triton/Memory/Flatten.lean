@@ -5166,6 +5166,10 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
+  | _, _, .castFloatTowardZero src dst a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
   | _, _, .negFloat dtype a, h => by
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
@@ -5697,6 +5701,7 @@ theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
   | _, _, .full sh e, h => by simp only [Op.Closed] at h
   | _, _, .withPrecision dtype precision a, h => by simp only [Op.Closed] at h
   | _, _, .castFloat src dst a, h => by simp only [Op.Closed] at h
+  | _, _, .castFloatTowardZero src dst a, h => by simp only [Op.Closed] at h
   | _, _, .negFloat dtype a, h => by simp only [Op.Closed] at h
   | _, _, .absFloat dtype a, h => by simp only [Op.Closed] at h
   | _, _, .floatToInt precision src width a, h => by simp only [Op.Closed] at h
