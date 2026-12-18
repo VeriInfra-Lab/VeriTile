@@ -173,7 +173,7 @@ theorem attentionRealBase2PerKeyScale_eq_streaming {M S D : Nat}
 /-! ### Causal base-2 per-key-scale attention
 
 Streaming flash kernels with a causal mask (e.g. `flash_attn.py`'s
-`tl.where(off_m[:,None] >= start_n+off_n[None,:], qk, -inf)`) mask each *future*
+`tl.where(off_m[:,None] >= start_n+off_n[None,:], qk, -float("inf"))`) mask each *future*
 key's score to `-inf`, so its softmax weight `2^(score)` is `0`. The genuine
 closed form is therefore the base-2 per-key-scale softmax restricted to keys
 `j ≤ qStart + i` (global query row `qStart + i`). This section gives that closed
@@ -1199,7 +1199,7 @@ instance noWindowKeepDecidable {M S : Nat} (i : Fin M) (j : Fin S) :
 
 /-- Causal keep predicate (`attn_fwd_triton`, `STAGE = 3`): for global query row
 `qg = qStart + i` and global key column `kg = j`, the kernel's
-`tl.where(offs_m[:, None] ≥ start_n + offs_n[None, :], qk, -inf)` keeps a key iff
+`tl.where(offs_m[:, None] ≥ start_n + offs_n[None, :], qk, -float("inf"))` keeps a key iff
 `qg ≥ kg`, i.e. `j ≤ qStart + i`. -/
 def causalKeep (qStart : Nat) {M S : Nat} (i : Fin M) (j : Fin S) : Prop :=
   (j.val : ℤ) ≤ (qStart : ℤ) + i.val

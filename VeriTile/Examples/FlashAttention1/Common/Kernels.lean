@@ -52,9 +52,9 @@ def fa1ForwardKernel
 
   -- Initialize accumulators at the right tile shape (so the loop
   -- registers stay rank-correct across iterations).
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -126,9 +126,9 @@ def fa1ForwardKernelStrided
   q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
   q      := tl.load($(qReg) + q_ptrs)
 
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -160,7 +160,7 @@ that each score block is masked before the online-softmax update:
 
 ```python
 mask = offs_m[:, None] >= offs_n[None, :]
-scores = tl.where(mask, scores, -inf)
+scores = tl.where(mask, scores, -float("inf"))
 ```
 
 Both `offs_m` and `offs_n` are global sequence indices. This is the
@@ -194,9 +194,9 @@ def fa1ForwardKernelStridedCausal
   q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
   q      := tl.load($(qReg) + q_ptrs)
 
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -207,7 +207,7 @@ def fa1ForwardKernelStridedCausal
 
     scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
     causal     := offs_m[:, None] >= offs_n[None, :]
-    scores     := tl.where(causal, scores_raw, -inf)
+    scores     := tl.where(causal, scores_raw, -float("inf"))
     m_block    := tl.max(scores, axis = 1)
     m_new      := tl.max(m_i, m_block)
     alpha      := tl.exp(m_i - m_new)
@@ -266,9 +266,9 @@ def fa1ForwardKernelStridedBoundary
   q_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
   q      := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
 
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -280,7 +280,7 @@ def fa1ForwardKernelStridedBoundary
 
     scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
     score_mask := (offs_m[:, None] * $(0) + offs_n[None, :]) < $(S_k)
-    scores     := tl.where(score_mask, scores_raw, -inf)
+    scores     := tl.where(score_mask, scores_raw, -float("inf"))
     m_block    := tl.max(scores, axis = 1)
     m_new      := tl.max(m_i, m_block)
     alpha      := tl.exp(m_i - m_new)
@@ -325,9 +325,9 @@ def fa1ForwardKernelStridedCausalBoundary
   q_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
   q      := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
 
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(D)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -339,9 +339,9 @@ def fa1ForwardKernelStridedCausalBoundary
 
     scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
     causal     := offs_m[:, None] >= offs_n[None, :]
-    causal_scores := tl.where(causal, scores_raw, -inf)
+    causal_scores := tl.where(causal, scores_raw, -float("inf"))
     score_mask := (offs_m[:, None] * $(0) + offs_n[None, :]) < $(S_k)
-    scores     := tl.where(score_mask, causal_scores, -inf)
+    scores     := tl.where(score_mask, causal_scores, -float("inf"))
     m_block    := tl.max(scores, axis = 1)
     m_new      := tl.max(m_i, m_block)
     alpha      := tl.exp(m_i - m_new)
@@ -395,9 +395,9 @@ def fa1ForwardKernelStridedBoundaryD
   q_mask     := tl.logical_and(q_seq_mask, q_d_mask)
   q          := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
 
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(Bd)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(Bd)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -411,7 +411,7 @@ def fa1ForwardKernelStridedBoundaryD
 
     scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
     score_mask := (offs_m[:, None] * $(0) + offs_n[None, :]) < $(S_k)
-    scores     := tl.where(score_mask, scores_raw, -inf)
+    scores     := tl.where(score_mask, scores_raw, -float("inf"))
     m_block    := tl.max(scores, axis = 1)
     m_new      := tl.max(m_i, m_block)
     alpha      := tl.exp(m_i - m_new)
@@ -460,9 +460,9 @@ def fa1ForwardKernelStridedCausalBoundaryD
   q_mask     := tl.logical_and(q_seq_mask, q_d_mask)
   q          := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
 
-  m_i    := tl.full([$(M)], -inf)
-  l_i    := tl.zeros([$(M)])
-  o_acc  := tl.zeros([$(M), $(Bd)])
+  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
+  l_i    := tl.zeros([$(M)], dtype=tl.float32)
+  o_acc  := tl.zeros([$(M), $(Bd)], dtype=tl.float32)
 
   tl.for n in $(numKVBlocks) {
     offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
@@ -476,9 +476,9 @@ def fa1ForwardKernelStridedCausalBoundaryD
 
     scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
     causal     := offs_m[:, None] >= offs_n[None, :]
-    causal_scores := tl.where(causal, scores_raw, -inf)
+    causal_scores := tl.where(causal, scores_raw, -float("inf"))
     score_mask := (offs_m[:, None] * $(0) + offs_n[None, :]) < $(S_k)
-    scores     := tl.where(score_mask, causal_scores, -inf)
+    scores     := tl.where(score_mask, causal_scores, -float("inf"))
     m_block    := tl.max(scores, axis = 1)
     m_new      := tl.max(m_i, m_block)
     alpha      := tl.exp(m_i - m_new)
@@ -595,7 +595,7 @@ def fa1NaiveForwardKernelStridedCausalBoundaryD
 
   scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
   causal     := offs_m[:, None] >= offs_n[None, :]
-  scores     := tl.where(causal, scores_raw, -inf)
+  scores     := tl.where(causal, scores_raw, -float("inf"))
   p          := tl.exp(scores)
   l          := tl.sum(p, axis = 1)
   o_acc      := tl.dot(p, v)

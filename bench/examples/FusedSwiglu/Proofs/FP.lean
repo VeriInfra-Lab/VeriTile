@@ -28,7 +28,7 @@ def productValue {α : Type} (M : Algebra α) (sil y : α) : α :=
   M.cast none .real .bf16
     (M.binary (some .fp32) .real .mul (M.cast (some .fp32) .bf16 .real sil) y)
 
-theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s : State α)
+theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs : Fin B → α)
     (hxs : ∀ i : Fin B, s.pids 0 * B + i.val < n →
       (s.mem "X" (s.pids 0 * B + i.val)).read .real = xs i) :
@@ -45,7 +45,7 @@ theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s : St
     rfl
   simp [silu_stepKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, ComputeDType.eraseDType,
     evalOp_unfold, numeric, FP.Structural.bop, store, natLt, ofFloat, toFloat,
-    Function.comp_def]
+    Function.comp_def, hBlock, hBlock']
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [State.masked_scatter_readback _ _ _ _ _ (i, PUnit.unit) hi hinj]
     simp [hi, hxs, siluValue, sigmoidValue]
@@ -54,7 +54,7 @@ theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s : St
     · exact Or.inl hr
     · exact Or.inr fun k _ hk => ho k.1 hk
 
-theorem mul_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s : State α)
+theorem mul_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (zs ys : Fin B → α)
     (hzs : ∀ i : Fin B, s.pids 0 * B + i.val < n →
       (s.mem "S" (s.pids 0 * B + i.val)).read .bf16 = zs i)
@@ -72,7 +72,7 @@ theorem mul_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s : Sta
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
   simp [mul_stepKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, ComputeDType.eraseDType,
-    evalOp_unfold, numeric, FP.Structural.bop, store, natLt, ofFloat, toFloat]
+    evalOp_unfold, numeric, FP.Structural.bop, store, natLt, ofFloat, toFloat, hBlock, hBlock']
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [State.masked_scatter_readback _ _ _ _ _ (i, PUnit.unit) hi hinj]
     simp [hi, hzs, hys, productValue]
@@ -81,7 +81,7 @@ theorem mul_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s : Sta
     · exact Or.inl hr
     · exact Or.inr fun k _ hk => ho k.1 hk
 
-theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s : State α)
+theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs ys : Fin B → α)
     (hxs : ∀ i : Fin B, s.pids 0 * B + i.val < n →
       (s.mem "X" (s.pids 0 * B + i.val)).read .real = xs i)
@@ -101,7 +101,7 @@ theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s : S
     rfl
   simp [swiglu_fusedKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, ComputeDType.eraseDType,
     evalOp_unfold, numeric, FP.Structural.bop, store, natLt, ofFloat, toFloat,
-    Function.comp_def]
+    Function.comp_def, hBlock, hBlock']
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [State.masked_scatter_readback _ _ _ _ _ (i, PUnit.unit) hi hinj]
     simp [hi, hxs, hys, productValue, siluValue, sigmoidValue]
@@ -110,7 +110,7 @@ theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s : S
     · exact Or.inl hr
     · exact Or.inr fun k _ hk => ho k.1 hk
 
-theorem unfused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s : State α)
+theorem unfused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs ys : Fin B → α)
     (hxs : ∀ i : Fin B, s.pids 0 * B + i.val < n →
       (s.mem "X" (s.pids 0 * B + i.val)).read .real = xs i)
@@ -124,8 +124,8 @@ theorem unfused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (s :
         (r ≠ "OUT" ∨ ∀ i : Fin B, s.pids 0 * B + i.val < n → o ≠ s.pids 0 * B + i.val) →
         (r ≠ "S" ∨ ∀ i : Fin B, s.pids 0 * B + i.val < n → o ≠ s.pids 0 * B + i.val) →
         t.mem r o = s.mem r o) := by
-  obtain ⟨s1, he1, hz, hp1, hf1⟩ := silu_run M n B s xs hxs
-  obtain ⟨s2, he2, hv, _, hf2⟩ := mul_run M n B s1 (fun i => siluValue M (M.fp32Load (xs i))) ys
+  obtain ⟨s1, he1, hz, hp1, hf1⟩ := silu_run (hBlock := hBlock) (hBlock' := hBlock') M n B s xs hxs
+  obtain ⟨s2, he2, hv, _, hf2⟩ := mul_run (hBlock := hBlock) (hBlock' := hBlock') M n B s1 (fun i => siluValue M (M.fp32Load (xs i))) ys
     (by
       intro i hi
       rw [hp1] at hi ⊢
@@ -167,7 +167,7 @@ def fusedIO (n B : Nat) : MaskedKernelIO₂ :=
 open scoped VeriTile.Spec
 
 /-- Compose execution, numerical laws and the memory frames. -/
-theorem equivalent (n B : Nat) :
+theorem equivalent (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
     MaskedIO₂Equiv (fusedIO n B) (unfusedIO n B) := by
   refine ⟨?_, ?_, ?_⟩
   · simp [MaskedPrivateScratch, fusedIO]
@@ -175,8 +175,8 @@ theorem equivalent (n B : Nat) :
   · intro α _ M s
     let xs : Fin B → α := fun i => (s.mem "X" (s.pids 0 * B + i.val)).read .real
     let ys : Fin B → α := fun i => (s.mem "Y" (s.pids 0 * B + i.val)).read .real
-    obtain ⟨a, ha, hva, _, hfa⟩ := fused_run M n B s xs ys (fun _ _ => rfl) (fun _ _ => rfl)
-    obtain ⟨b, hb, hvb, hfb⟩ := unfused_run M n B s xs ys (fun _ _ => rfl) (fun _ _ => rfl)
+    obtain ⟨a, ha, hva, _, hfa⟩ := fused_run (hBlock := hBlock) (hBlock' := hBlock') M n B s xs ys (fun _ _ => rfl) (fun _ _ => rfl)
+    obtain ⟨b, hb, hvb, hfb⟩ := unfused_run (hBlock := hBlock) (hBlock' := hBlock') M n B s xs ys (fun _ _ => rfl) (fun _ _ => rfl)
     refine ⟨a, b, ha, hb, fun i hi => (hva i hi).trans (hvb i hi).symm, ?_, ?_⟩
     · intro r o ho _; exact hfa r o ho
     · intro r o ho hs

@@ -28,21 +28,24 @@ def wrapped (X : RegionName) : ComputeKernel :=
     result = wrapping(x, BIAS, OFFSET)
   }
 
-/-- The uint8 subtraction wraps before the addition, including x=0. No
+/-- Both uint8 operations are recorded at uint8 and keep the low 8 bits in the
+exact reading; for `x ≥ 1` and `x - 1 + 127 < 256` neither wraps. No
 floating backend operation can change either integer operation. -/
 theorem two_byte_operations {α : Type} [Inhabited α] (M : Algebra α)
-    (X : RegionName) (s : State α) :
+    (X : RegionName) (s : State α)
+    (h1 : 1 ≤ (s.mem X 0).read .nat) (h2 : (s.mem X 0).read .nat - 1 + 127 < 256) :
     ∃ t, exec M (wrapped X) s=some t ∧
-      t.regs .nat [] "result"=some (fun _=>
-        (((((s.mem X 0).read .nat : Int)-1)%256).toNat+127)%256) := by
+      t.regs .nat [] "result"=some (fun _=>(s.mem X 0).read .nat - 1 + 127) := by
   cases X
+  simp only [Cell.read] at h1 h2
   simp [wrapped,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
     Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat,
-    numeric,bop,Broadcast.leftIndex,Broadcast.rightIndex,Region.cast]
-  funext i
-  simp only [integralMod]
-  rw [max_eq_left (Int.emod_nonneg _ (by decide : (256 : Int) ≠ 0))]
-  omega
+    numeric,bop,Broadcast.leftIndex,Broadcast.rightIndex,Region.cast,Cell.read,natLe,h1,h2]
+  have key : ∀ v : Nat, 1 ≤ v → v - 1 + 127 < 256 →
+      (Int.toNat (((v : Int) - 1) % 256) + 127) % 256 = v - 1 + 127 := by
+    intro v h1 h2; omega
+  funext _
+  exact key _ h1 h2
 
 
 def signedSelection : StatementJitFunction :=
@@ -101,12 +104,15 @@ def shapeSource (N : Nat) : ComputeKernel :=
     DOUBLE: tl.constexpr = N * 2
     offsets = tl.arange(0, DOUBLE).to(tl.int64)
   }
-/-- Caller constexpr aliases preserve the complete output tile, also at N=0. -/
-theorem output_shape {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (s : State α) :
+/-- Caller constexpr aliases preserve the complete output tile. Triton
+compiles `tl.arange(0, N * 2)` only when `N * 2` is a power of 2 within the
+tensor size limit, so the program executes exactly under that condition. -/
+theorem output_shape {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (s : State α)
+    (hN : (N * 2).isPowerOfTwo) (hN' : N * 2 ≤ 1048576) :
     ∃ t, exec M (shapeSource N) s=some t ∧
       t.regs .int [N*2] "offsets"=some (fun i=>(i.1.val : Int)) := by
   simp [shapeSource,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
-    Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat]
+    Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat,hN,hN']
   try rfl
 
 def hygieneSignature : CallSignature := {signature with scalars := [("value",.integer)]}
@@ -120,13 +126,17 @@ def hygiene (X : RegionName) : ComputeKernel :=
     x = tl.load(X)
     result = wrapping(x, BIAS, OFFSET)
   }
-/-- Metadata temporaries cannot capture a caller's Lean argument binding. -/
+/-- Metadata temporaries cannot capture a caller's Lean argument binding.
+The helper's uint8 operations are checked, so the byte bounds are needed. -/
 theorem metadata_hygiene {α : Type} [Inhabited α] (M : Algebra α)
-    (X : RegionName) (s : State α) :
+    (X : RegionName) (s : State α)
+    (h1 : 1 ≤ (s.mem X 0).read .nat) (h2 : (s.mem X 0).read .nat - 1 + 127 < 256) :
     ∃ t, exec M (hygiene X) s=some t ∧ t.regs .int [] "copied"=some (fun _=>91) := by
+  cases X
+  simp only [Cell.read] at h1 h2
   simp [hygiene,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
     Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat,
-    numeric,bop,Broadcast.leftIndex,Broadcast.rightIndex,Region.cast]
+    numeric,bop,Broadcast.leftIndex,Broadcast.rightIndex,Region.cast,Cell.read,natLe,h1,h2]
 
 -- Type inference reads the outer pointer and the state at the call point.
 run_cmd Lean.Elab.Command.liftTermElabM do

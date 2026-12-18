@@ -48,7 +48,7 @@ theorem active_out_of_bounds_rejected (s : BlockState) :
     ¬ AlgorithmScheduleSafe outsideRead (fun _ => 1) [axis0 0] s := by
   intro safe
   have first := safe.1
-  change Kernel.TraceSafeR .triv (fun _ => 1) outsideRead ((axis0 0).initial s) at first
+  change Kernel.TraceSafeR RoundingModel.triv (fun _ => 1) outsideRead ((axis0 0).initial s) at first
   simp only [Kernel.TraceSafeR, outsideRead, Stmt.TraceSafeListR, Stmt.TraceSafeR,
     Op.SafeAtR.eq_def] at first
   have bound := first.1.2.2

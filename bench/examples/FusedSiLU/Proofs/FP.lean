@@ -27,7 +27,7 @@ def resultValue {α : Type} (M : Algebra α) (x g r : α) : α :=
   M.cast none .real .bf16 (M.binary (some .fp64) .real .add r
     (siluValue M (M.binary (some .fp64) .real .mul x g)))
 
-theorem gate_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : State α)
+theorem gate_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs gs : Fin B → α)
     (hxs : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i)
     (hgs : ∀ i : Fin B, (s.mem "gate" (s.pids 0 * B + i.val)).read .real = gs i)
@@ -41,7 +41,7 @@ theorem gate_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : Stat
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
   simp [silu_gateKernel, FP.Structural.exec, run, step, evalExpr,
-    evalComputeOp, evalOp_unfold, ComputeDType.eraseDType, numeric, bop, store]
+    evalComputeOp, evalOp_unfold, ComputeDType.eraseDType, numeric, bop, store, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     simp [hxs, hgs]
@@ -50,7 +50,7 @@ theorem gate_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : Stat
     · exact Or.inl hr
     · exact Or.inr fun k _ => ho k.1
 
-theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : State α)
+theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (zs : Fin B → α)
     (hzs : ∀ i : Fin B, (s.mem "z" (s.pids 0 * B + i.val)).read .real = zs i)
     : ∃ t, FP.Structural.exec M (silu_activationKernel "z" "silu" B) s = some t ∧
@@ -64,7 +64,7 @@ theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : Stat
     rfl
   simp [silu_activationKernel, FP.Structural.exec, run, step, evalExpr,
     evalComputeOp, evalOp_unfold, ComputeDType.eraseDType, numeric, bop, store,
-    Function.comp_def]
+    Function.comp_def, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     simp [hzs, siluValue, sigmoidValue, ofFloat, toFloat]
@@ -73,7 +73,7 @@ theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : Stat
     · exact Or.inl hr
     · exact Or.inr fun k _ => ho k.1
 
-theorem residual_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : State α)
+theorem residual_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (ys rs : Fin B → α)
     (hys : ∀ i : Fin B, (s.mem "silu" (s.pids 0 * B + i.val)).read .real = ys i)
     (hrs : ∀ i : Fin B, (s.mem "residual" (s.pids 0 * B + i.val)).read .real = rs i)
@@ -87,7 +87,7 @@ theorem residual_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : 
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
   simp [silu_residualKernel, FP.Structural.exec, run, step, evalExpr,
-    evalComputeOp, evalOp_unfold, ComputeDType.eraseDType, numeric, bop, store, ofFloat, toFloat]
+    evalComputeOp, evalOp_unfold, ComputeDType.eraseDType, numeric, bop, store, ofFloat, toFloat, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     simp [hys, hrs]
@@ -96,7 +96,7 @@ theorem residual_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : 
     · exact Or.inl hr
     · exact Or.inr fun k _ => ho k.1
 
-theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : State α)
+theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs gs rs : Fin B → α)
     (hxs : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i)
     (hgs : ∀ i : Fin B, (s.mem "gate" (s.pids 0 * B + i.val)).read .real = gs i)
@@ -112,7 +112,7 @@ theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : Sta
     rfl
   simp [fused_siluKernel, FP.Structural.exec, run, step, evalExpr,
     evalComputeOp, evalOp_unfold, ComputeDType.eraseDType, numeric, bop, store, ofFloat, toFloat,
-    Function.comp_def]
+    Function.comp_def, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
     simp [hxs, hgs, hrs, siluValue, sigmoidValue, resultValue, ofFloat, toFloat]
@@ -121,7 +121,7 @@ theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : Sta
     · exact Or.inl hr
     · exact Or.inr fun k _ => ho k.1
 
-theorem unfused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : State α)
+theorem unfused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs gs rs : Fin B → α)
     (hxs : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i)
     (hgs : ∀ i : Fin B, (s.mem "gate" (s.pids 0 * B + i.val)).read .real = gs i)
@@ -133,14 +133,14 @@ theorem unfused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (s : S
         (r ≠ "z" ∨ ∀ i : Fin B, o ≠ s.pids 0 * B + i.val) →
         (r ≠ "silu" ∨ ∀ i : Fin B, o ≠ s.pids 0 * B + i.val) →
         t.mem r o = s.mem r o) := by
-  obtain ⟨s1, he1, hz, hp1, hf1⟩ := gate_run M B s xs gs hxs hgs
+  obtain ⟨s1, he1, hz, hp1, hf1⟩ := gate_run (hBlock := hBlock) (hBlock' := hBlock') M B s xs gs hxs hgs
   let zs : Fin B → α := fun i => M.binary (some .fp64) .real .mul (xs i) (gs i)
-  obtain ⟨s2, he2, hy, hp2, hf2⟩ := silu_run M B s1 zs (by
+  obtain ⟨s2, he2, hy, hp2, hf2⟩ := silu_run (hBlock := hBlock) (hBlock' := hBlock') M B s1 zs (by
     intro i
     rw [hp1, hz i]
     rfl)
   rw [hp1] at hy hp2 hf2
-  obtain ⟨s3, he3, hv, hp3, hf3⟩ := residual_run M B s2 (fun i => siluValue M (zs i)) rs
+  obtain ⟨s3, he3, hv, hp3, hf3⟩ := residual_run (hBlock := hBlock) (hBlock' := hBlock') M B s2 (fun i => siluValue M (zs i)) rs
     (by intro i; rw [hp2, hy i]; rfl)
     (by
       intro i
@@ -183,7 +183,7 @@ def fusedIO (B : Nat) : KernelIO₃ :=
 open scoped VeriTile.Spec
 
 /-- Compose execution, numerical laws and the memory frames. -/
-theorem equivalent (B : Nat) :
+theorem equivalent (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
     IO₃Equiv (fusedIO B) (unfusedIO B) := by
   refine ⟨?_, ?_, ?_⟩
   · simp [PrivateScratch, fusedIO]
@@ -194,8 +194,8 @@ theorem equivalent (B : Nat) :
     let xs : Fin B → α := fun i => (s.mem "x" (s.pids 0 * B + i.val)).read .real
     let gs : Fin B → α := fun i => (s.mem "gate" (s.pids 0 * B + i.val)).read .real
     let rs : Fin B → α := fun i => (s.mem "residual" (s.pids 0 * B + i.val)).read .real
-    obtain ⟨a, ha, hva, _, hfa⟩ := fused_run M B s xs gs rs (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-    obtain ⟨b, hb, hvb, hfb⟩ := unfused_run M B s xs gs rs (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+    obtain ⟨a, ha, hva, _, hfa⟩ := fused_run (hBlock := hBlock) (hBlock' := hBlock') M B s xs gs rs (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
+    obtain ⟨b, hb, hvb, hfb⟩ := unfused_run (hBlock := hBlock) (hBlock' := hBlock') M B s xs gs rs (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
     refine ⟨a, b, ha, hb, fun i => (hva i).trans (hvb i).symm, ?_, ?_⟩
     · intro r o ho _; exact hfa r o ho
     · intro r o ho hs

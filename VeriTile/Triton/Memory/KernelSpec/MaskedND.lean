@@ -204,7 +204,7 @@ for the two-axis one-input family, written `io ⊨[R, outDType] f`. Verbatim
 `Implements`, with two changes: the kernel runs under the rounding model
 (`execR R`), and each **write-active** lane of the output window is read
 back as an `outDType`-typed cell holding the ideal real value quantized
-**once**, `outDType.ofReal (R.round outDType (f pid₀ pid₁ xs j))`. Inputs
+**once**, `outDType.ofReal (R.round.round outDType (f pid₀ pid₁ xs j))`. Inputs
 stay exact ℝ — the rounding model acts at the kernel's cast/store sites,
 not at loads. Everything else (the allocation contract, the three
 in-bounds obligations, the scratch channels, the two `pid` pins and the
@@ -218,7 +218,7 @@ copies into a half-precision cache, while the reduction consumers
 (`logsumexp_fwd`, `mean_reduction`, `ksoftmax_triton`) keep a wide
 destination. Both faces are live for the same signature, so a three-hole
 `io ⊨[R] f` would print two different quantization grids identically. -/
-def ImplementsR (io : Masked2DKernelIO₁) (R : RoundingModel)
+def ImplementsR (io : Masked2DKernelIO₁) (R : MachineModel)
     (outDType : FloatDType)
     (f : Nat → Nat → (Fin io.B → ℝ) → Fin io.B → ℝ) : Prop :=
   ∀ A : FlatAlloc,
@@ -244,7 +244,7 @@ def ImplementsR (io : Masked2DKernelIO₁) (R : RoundingModel)
       ∧ (∀ j : Fin io.B, io.writeMask pid₀ pid₁ j →
           s'.readMemAs outDType A.flat
               (A.addr io.out (io.write pid₀ pid₁ j))
-            = outDType.ofReal (R.round outDType (f pid₀ pid₁ xs j)))
+            = outDType.ofReal (R.round.round outDType (f pid₀ pid₁ xs j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ((∀ j : Fin io.B, io.writeMask pid₀ pid₁ j →
@@ -264,7 +264,7 @@ obligations are the family's usual three, with the safety walk at
 `Kernel.TraceSafeR R` and `hrun` returning a rounded region-model triple:
 termination under `execR R`, the `readMemAs outDType` per-lane readback,
 and the frame. -/
-theorem ImplementsR.intro (io : Masked2DKernelIO₁) {R : RoundingModel}
+theorem ImplementsR.intro (io : Masked2DKernelIO₁) {R : MachineModel}
     {outDType : FloatDType}
     {f : Nat → Nat → (Fin io.B → ℝ) → Fin io.B → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -285,7 +285,7 @@ theorem ImplementsR.intro (io : Masked2DKernelIO₁) {R : RoundingModel}
             s1.readMemAs outDType io.out
                 (io.write (s₀.pids 0) (s₀.pids 1) j)
               = outDType.ofReal
-                  (R.round outDType (f (s₀.pids 0) (s₀.pids 1) xs j)))
+                  (R.round.round outDType (f (s₀.pids 0) (s₀.pids 1) xs j)))
         ∧ (∀ r o,
             (r ≠ io.out ∨
               ∀ j : Fin io.B, io.writeMask (s₀.pids 0) (s₀.pids 1) j →
@@ -674,7 +674,7 @@ for the two-axis two-input family, written `io ⊨[R, outDType] f`. Verbatim
 `Implements`, with two changes: the kernel runs under the rounding model
 (`execR R`), and each **write-active** lane of the output window is read
 back as an `outDType`-typed cell holding the ideal real value quantized
-**once**, `outDType.ofReal (R.round outDType (f pid₀ pid₁ xs ys j))`.
+**once**, `outDType.ofReal (R.round.round outDType (f pid₀ pid₁ xs ys j))`.
 Inputs stay exact ℝ — the rounding model acts at the kernel's cast/store
 sites, not at loads. Everything else (the allocation contract, the four
 in-bounds obligations, the per-channel read gates, the scratch channels,
@@ -690,7 +690,7 @@ writes a half-precision destination while the row-statistic consumers
 (`fast_rms_layernorm`, `cross_entropy*`) keep a wide one. Both faces are
 live for the same signature, so a three-hole `io ⊨[R] f` would print two
 different quantization grids identically. -/
-def ImplementsR (io : Masked2DKernelIO₂) (R : RoundingModel)
+def ImplementsR (io : Masked2DKernelIO₂) (R : MachineModel)
     (outDType : FloatDType)
     (f : Nat → Nat → (Fin io.B → ℝ) → (Fin io.B → ℝ) → Fin io.B → ℝ) :
     Prop :=
@@ -721,7 +721,7 @@ def ImplementsR (io : Masked2DKernelIO₂) (R : RoundingModel)
       ∧ (∀ j : Fin io.B, io.writeMask pid₀ pid₁ j →
           s'.readMemAs outDType A.flat
               (A.addr io.out (io.write pid₀ pid₁ j))
-            = outDType.ofReal (R.round outDType (f pid₀ pid₁ xs ys j)))
+            = outDType.ofReal (R.round.round outDType (f pid₀ pid₁ xs ys j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ((∀ j : Fin io.B, io.writeMask pid₀ pid₁ j →
@@ -741,7 +741,7 @@ obligations are the family's usual three, with the safety walk at
 `Kernel.TraceSafeR R` and `hrun` returning a rounded region-model triple:
 termination under `execR R`, the `readMemAs outDType` per-lane readback,
 and the frame. -/
-theorem ImplementsR.intro (io : Masked2DKernelIO₂) {R : RoundingModel}
+theorem ImplementsR.intro (io : Masked2DKernelIO₂) {R : MachineModel}
     {outDType : FloatDType}
     {f : Nat → Nat → (Fin io.B → ℝ) → (Fin io.B → ℝ) → Fin io.B → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
@@ -766,7 +766,7 @@ theorem ImplementsR.intro (io : Masked2DKernelIO₂) {R : RoundingModel}
             s1.readMemAs outDType io.out
                 (io.write (s₀.pids 0) (s₀.pids 1) j)
               = outDType.ofReal
-                  (R.round outDType (f (s₀.pids 0) (s₀.pids 1) xs ys j)))
+                  (R.round.round outDType (f (s₀.pids 0) (s₀.pids 1) xs ys j)))
         ∧ (∀ r o,
             (r ≠ io.out ∨
               ∀ j : Fin io.B, io.writeMask (s₀.pids 0) (s₀.pids 1) j →
@@ -1103,7 +1103,7 @@ two genuinely different storage precisions in one launch — so a single
 scalar grid reused for both outputs would be the wrong shape, not merely a
 coarse one. A three-hole `io ⊨[R] f` would in addition print two different
 quantization assignments identically. -/
-def ImplementsR (io : Masked2DKernelIO₂ₓ₂) (R : RoundingModel)
+def ImplementsR (io : Masked2DKernelIO₂ₓ₂) (R : MachineModel)
     (out1DType out2DType : FloatDType)
     (f : Nat → Nat → (Fin io.B → ℝ) → (Fin io.B → ℝ) →
       (Fin io.B → ℝ) × (Fin io.B → ℝ)) : Prop :=
@@ -1135,12 +1135,12 @@ def ImplementsR (io : Masked2DKernelIO₂ₓ₂) (R : RoundingModel)
           s'.readMemAs out1DType A.flat
               (A.addr io.out1 (io.write1 pid₀ pid₁ j))
             = out1DType.ofReal
-                (R.round out1DType ((f pid₀ pid₁ xs ys).1 j)))
+                (R.round.round out1DType ((f pid₀ pid₁ xs ys).1 j)))
       ∧ (∀ j : Fin io.B, io.writeMask2 pid₀ pid₁ j →
           s'.readMemAs out2DType A.flat
               (A.addr io.out2 (io.write2 pid₀ pid₁ j))
             = out2DType.ofReal
-                (R.round out2DType ((f pid₀ pid₁ xs ys).2 j)))
+                (R.round.round out2DType ((f pid₀ pid₁ xs ys).2 j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ((∀ j : Fin io.B, io.writeMask1 pid₀ pid₁ j →
@@ -1160,7 +1160,7 @@ embedding (at the per-channel output grid `out1DType`/`out2DType`).
 Obligations as there, with the safety walk at `Kernel.TraceSafeR R` and
 `hrun` returning a rounded region-model triple: termination under `execR R`,
 the two `readMemAs` per-lane readbacks, and the frame. -/
-theorem ImplementsR.intro (io : Masked2DKernelIO₂ₓ₂) {R : RoundingModel}
+theorem ImplementsR.intro (io : Masked2DKernelIO₂ₓ₂) {R : MachineModel}
     {out1DType out2DType : FloatDType}
     {f : Nat → Nat → (Fin io.B → ℝ) → (Fin io.B → ℝ) →
       (Fin io.B → ℝ) × (Fin io.B → ℝ)}
@@ -1186,13 +1186,13 @@ theorem ImplementsR.intro (io : Masked2DKernelIO₂ₓ₂) {R : RoundingModel}
             s1.readMemAs out1DType io.out1
                 (io.write1 (s₀.pids 0) (s₀.pids 1) j)
               = out1DType.ofReal
-                  (R.round out1DType
+                  (R.round.round out1DType
                     ((f (s₀.pids 0) (s₀.pids 1) xs ys).1 j)))
         ∧ (∀ j : Fin io.B, io.writeMask2 (s₀.pids 0) (s₀.pids 1) j →
             s1.readMemAs out2DType io.out2
                 (io.write2 (s₀.pids 0) (s₀.pids 1) j)
               = out2DType.ofReal
-                  (R.round out2DType
+                  (R.round.round out2DType
                     ((f (s₀.pids 0) (s₀.pids 1) xs ys).2 j)))
         ∧ (∀ r o,
             (r ≠ io.out1 ∨
@@ -1542,7 +1542,7 @@ program ids their windows eat, and a consumer that grows a third launch axis
 should be able to move its `⊨[R, …]` headline across without reshaping the
 grid argument. A three-hole `io ⊨[R] f` would in addition print two
 different quantization assignments identically. -/
-def ImplementsR (io : Masked3DKernelIO₂ₓ₂) (R : RoundingModel)
+def ImplementsR (io : Masked3DKernelIO₂ₓ₂) (R : MachineModel)
     (out1DType out2DType : FloatDType)
     (f : Nat → Nat → (Fin io.B → ℝ) → (Fin io.B → ℝ) →
       (Fin io.B → ℝ) × (Fin io.B → ℝ)) : Prop :=
@@ -1575,12 +1575,12 @@ def ImplementsR (io : Masked3DKernelIO₂ₓ₂) (R : RoundingModel)
           s'.readMemAs out1DType A.flat
               (A.addr io.out1 (io.write1 pid₀ pid₁ pid₂ j))
             = out1DType.ofReal
-                (R.round out1DType ((f pid₀ pid₁ xs ys).1 j)))
+                (R.round.round out1DType ((f pid₀ pid₁ xs ys).1 j)))
       ∧ (∀ j : Fin io.B, io.writeMask2 pid₀ pid₁ pid₂ j →
           s'.readMemAs out2DType A.flat
               (A.addr io.out2 (io.write2 pid₀ pid₁ pid₂ j))
             = out2DType.ofReal
-                (R.round out2DType ((f pid₀ pid₁ xs ys).2 j)))
+                (R.round.round out2DType ((f pid₀ pid₁ xs ys).2 j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ((∀ j : Fin io.B, io.writeMask1 pid₀ pid₁ pid₂ j →
@@ -1601,7 +1601,7 @@ Obligations as there — `hts`/`hrun` reference all three `s.pids 0/1/2` —
 with the safety walk at `Kernel.TraceSafeR R` and `hrun` returning a rounded
 region-model triple: termination under `execR R`, the two `readMemAs`
 per-lane readbacks, and the frame. -/
-theorem ImplementsR.intro (io : Masked3DKernelIO₂ₓ₂) {R : RoundingModel}
+theorem ImplementsR.intro (io : Masked3DKernelIO₂ₓ₂) {R : MachineModel}
     {out1DType out2DType : FloatDType}
     {f : Nat → Nat → (Fin io.B → ℝ) → (Fin io.B → ℝ) →
       (Fin io.B → ℝ) × (Fin io.B → ℝ)}
@@ -1627,13 +1627,13 @@ theorem ImplementsR.intro (io : Masked3DKernelIO₂ₓ₂) {R : RoundingModel}
             s1.readMemAs out1DType io.out1
                 (io.write1 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = out1DType.ofReal
-                  (R.round out1DType
+                  (R.round.round out1DType
                     ((f (s₀.pids 0) (s₀.pids 1) xs ys).1 j)))
         ∧ (∀ j : Fin io.B, io.writeMask2 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
             s1.readMemAs out2DType io.out2
                 (io.write2 (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
               = out2DType.ofReal
-                  (R.round out2DType
+                  (R.round.round out2DType
                     ((f (s₀.pids 0) (s₀.pids 1) xs ys).2 j)))
         ∧ (∀ r o,
             (r ≠ io.out1 ∨
@@ -2047,7 +2047,7 @@ outputs of a single launch genuinely quantize at different grids — one
 scalar grid reused across them would be the wrong shape, not merely a coarse
 one, and a three-hole `io ⊨[R] f` would print different assignments
 identically. -/
-def ImplementsR (io : Masked2DKernelIO₃ₓ₃) (R : RoundingModel)
+def ImplementsR (io : Masked2DKernelIO₃ₓ₃) (R : MachineModel)
     (out1DType out2DType out3DType : FloatDType)
     (f : Nat → Nat → (Fin io.B → ℝ) → (Fin io.B → ℝ) → (Fin io.B → ℝ) →
       (Fin io.B → ℝ) × (Fin io.B → ℝ) × (Fin io.B → ℝ)) : Prop :=
@@ -2085,17 +2085,17 @@ def ImplementsR (io : Masked2DKernelIO₃ₓ₃) (R : RoundingModel)
           s'.readMemAs out1DType A.flat
               (A.addr io.out1 (io.write1 pid₀ pid₁ j))
             = out1DType.ofReal
-                (R.round out1DType ((f pid₀ pid₁ xs ys zs).1 j)))
+                (R.round.round out1DType ((f pid₀ pid₁ xs ys zs).1 j)))
       ∧ (∀ j : Fin io.B, io.writeMask2 pid₀ pid₁ j →
           s'.readMemAs out2DType A.flat
               (A.addr io.out2 (io.write2 pid₀ pid₁ j))
             = out2DType.ofReal
-                (R.round out2DType ((f pid₀ pid₁ xs ys zs).2.1 j)))
+                (R.round.round out2DType ((f pid₀ pid₁ xs ys zs).2.1 j)))
       ∧ (∀ j : Fin io.B, io.writeMask3 pid₀ pid₁ j →
           s'.readMemAs out3DType A.flat
               (A.addr io.out3 (io.write3 pid₀ pid₁ j))
             = out3DType.ofReal
-                (R.round out3DType ((f pid₀ pid₁ xs ys zs).2.2 j)))
+                (R.round.round out3DType ((f pid₀ pid₁ xs ys zs).2.2 j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             ((∀ j : Fin io.B, io.writeMask1 pid₀ pid₁ j →
@@ -2118,7 +2118,7 @@ same `toU` embedding (at the per-channel output grid
 walk at `Kernel.TraceSafeR R` and `hrun` returning a rounded region-model
 triple: termination under `execR R`, the three `readMemAs` per-lane
 readbacks, and the frame. -/
-theorem ImplementsR.intro (io : Masked2DKernelIO₃ₓ₃) {R : RoundingModel}
+theorem ImplementsR.intro (io : Masked2DKernelIO₃ₓ₃) {R : MachineModel}
     {out1DType out2DType out3DType : FloatDType}
     {f : Nat → Nat → (Fin io.B → ℝ) → (Fin io.B → ℝ) → (Fin io.B → ℝ) →
       (Fin io.B → ℝ) × (Fin io.B → ℝ) × (Fin io.B → ℝ)}
@@ -2150,19 +2150,19 @@ theorem ImplementsR.intro (io : Masked2DKernelIO₃ₓ₃) {R : RoundingModel}
             s1.readMemAs out1DType io.out1
                 (io.write1 (s₀.pids 0) (s₀.pids 1) j)
               = out1DType.ofReal
-                  (R.round out1DType
+                  (R.round.round out1DType
                     ((f (s₀.pids 0) (s₀.pids 1) xs ys zs).1 j)))
         ∧ (∀ j : Fin io.B, io.writeMask2 (s₀.pids 0) (s₀.pids 1) j →
             s1.readMemAs out2DType io.out2
                 (io.write2 (s₀.pids 0) (s₀.pids 1) j)
               = out2DType.ofReal
-                  (R.round out2DType
+                  (R.round.round out2DType
                     ((f (s₀.pids 0) (s₀.pids 1) xs ys zs).2.1 j)))
         ∧ (∀ j : Fin io.B, io.writeMask3 (s₀.pids 0) (s₀.pids 1) j →
             s1.readMemAs out3DType io.out3
                 (io.write3 (s₀.pids 0) (s₀.pids 1) j)
               = out3DType.ofReal
-                  (R.round out3DType
+                  (R.round.round out3DType
                     ((f (s₀.pids 0) (s₀.pids 1) xs ys zs).2.2 j)))
         ∧ (∀ r o,
             (r ≠ io.out1 ∨

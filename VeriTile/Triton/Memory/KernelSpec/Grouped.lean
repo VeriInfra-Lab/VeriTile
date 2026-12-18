@@ -220,7 +220,7 @@ for the grouped masked family, written `io ⊨[R, outDType] f`. Verbatim
 `Implements`, with two changes: the kernel runs under the rounding model
 (`execR R`), and each **write-active** lane of each output channel is read
 back as an `outDType o`-typed cell holding the ideal real value quantized
-**once**, `(outDType o).ofReal (R.round (outDType o) (f pid₀ pid₁ xs o j))`.
+**once**, `(outDType o).ofReal (R.round.round (outDType o) (f pid₀ pid₁ xs o j))`.
 Inputs stay exact ℝ — the rounding model acts at the kernel's cast/store
 sites, not at loads. Everything else (the allocation contract, the two
 in-bounds obligations, the `pid`/`undef` pins, the frame) is unchanged; at
@@ -236,7 +236,7 @@ the wrong shape, not merely a coarse one. The notation therefore keeps
 four holes and names the vector: hiding it behind a three-hole
 `io ⊨[R] f` would print two different per-channel quantization
 assignments identically. -/
-def ImplementsR (io : GroupedMasked2DKernelIO) (R : RoundingModel)
+def ImplementsR (io : GroupedMasked2DKernelIO) (R : MachineModel)
     (outDType : Fin io.nOut → FloatDType)
     (f : Nat → Nat → (Fin io.nIn → Fin io.B → ℝ) → Fin io.nOut →
       Fin io.B → ℝ) : Prop :=
@@ -262,7 +262,7 @@ def ImplementsR (io : GroupedMasked2DKernelIO) (R : RoundingModel)
           s'.readMemAs (outDType o) A.flat
               (A.addr (io.out o) (io.write o pid₀ pid₁ j))
             = (outDType o).ofReal
-                (R.round (outDType o) (f pid₀ pid₁ xs o j)))
+                (R.round.round (outDType o) (f pid₀ pid₁ xs o j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             (∀ (o : Fin io.nOut) (j : Fin io.B), io.writeMask o pid₀ pid₁ j →
@@ -280,7 +280,7 @@ as there — the membership side condition `hout`, `FlattenOk`, the safety
 walk at `Kernel.TraceSafeR R`, and `hrun` returning a rounded region-model
 triple: termination under `execR R`, the `readMemAs (outDType o)` per-lane
 readback, and the frame. -/
-theorem ImplementsR.intro (io : GroupedMasked2DKernelIO) {R : RoundingModel}
+theorem ImplementsR.intro (io : GroupedMasked2DKernelIO) {R : MachineModel}
     {outDType : Fin io.nOut → FloatDType}
     {f : Nat → Nat → (Fin io.nIn → Fin io.B → ℝ) → Fin io.nOut →
       Fin io.B → ℝ}
@@ -306,7 +306,7 @@ theorem ImplementsR.intro (io : GroupedMasked2DKernelIO) {R : RoundingModel}
             s1.readMemAs (outDType o) (io.out o)
                 (io.write o (s₀.pids 0) (s₀.pids 1) j)
               = (outDType o).ofReal
-                  (R.round (outDType o)
+                  (R.round.round (outDType o)
                     (f (s₀.pids 0) (s₀.pids 1) xs o j)))
         ∧ (∀ r o',
             (∀ (oc : Fin io.nOut) (j : Fin io.B),
@@ -607,7 +607,7 @@ for the metadata-slot grouped masked family, written
 runs under the rounding model (`execR R`), and each **write-active** lane of
 each output channel is read back as an `outDType o`-typed cell holding the
 ideal real value quantized **once**,
-`(outDType o).ofReal (R.round (outDType o) (f pid₀ pid₁ s1 s2 xs o j))`. The
+`(outDType o).ofReal (R.round.round (outDType o) (f pid₀ pid₁ s1 s2 xs o j))`. The
 two `.nat` slots stay exact — they are *input* channels, read through
 `readMemValue .nat`, and no rounding grid applies to an integer load — and
 so do the grouped float channels; the rounding model acts at the kernel's
@@ -626,7 +626,7 @@ all `nOut` channels would be the wrong shape, not merely a coarse one. The
 notation therefore keeps four holes and names the vector: hiding it behind a
 three-hole `io ⊨[R] f` would print two different per-channel quantization
 assignments identically. -/
-def ImplementsR (io : MetaGroupedMasked2DKernelIO) (R : RoundingModel)
+def ImplementsR (io : MetaGroupedMasked2DKernelIO) (R : MachineModel)
     (outDType : Fin io.nOut → FloatDType)
     (f : Nat → Nat → Nat → Nat → (Fin io.nIn → Fin io.B → ℝ) → Fin io.nOut →
       Fin io.B → ℝ) : Prop :=
@@ -656,7 +656,7 @@ def ImplementsR (io : MetaGroupedMasked2DKernelIO) (R : RoundingModel)
           s'.readMemAs (outDType o) A.flat
               (A.addr (io.out o) (io.write o pid₀ pid₁ s1 s2 j))
             = (outDType o).ofReal
-                (R.round (outDType o) (f pid₀ pid₁ s1 s2 xs o j)))
+                (R.round.round (outDType o) (f pid₀ pid₁ s1 s2 xs o j)))
       ∧ (∀ r' o',
           (r' ≠ A.flat ∨
             (∀ (o : Fin io.nOut) (j : Fin io.B), io.writeMask o pid₀ pid₁ s1 s2 j →
@@ -676,7 +676,7 @@ named `.nat` scalars threaded through `hts`/`hrun` — with the safety walk at
 termination under `execR R`, the `readMemAs (outDType o)` per-lane readback,
 and the frame. -/
 theorem ImplementsR.intro (io : MetaGroupedMasked2DKernelIO)
-    {R : RoundingModel}
+    {R : MachineModel}
     {outDType : Fin io.nOut → FloatDType}
     {f : Nat → Nat → Nat → Nat → (Fin io.nIn → Fin io.B → ℝ) → Fin io.nOut →
       Fin io.B → ℝ}
@@ -707,7 +707,7 @@ theorem ImplementsR.intro (io : MetaGroupedMasked2DKernelIO)
             s1'.readMemAs (outDType o) (io.out o)
                 (io.write o (s₀.pids 0) (s₀.pids 1) s1 s2 j)
               = (outDType o).ofReal
-                  (R.round (outDType o)
+                  (R.round.round (outDType o)
                     (f (s₀.pids 0) (s₀.pids 1) s1 s2 xs o j)))
         ∧ (∀ r o',
             (∀ (oc : Fin io.nOut) (j : Fin io.B),

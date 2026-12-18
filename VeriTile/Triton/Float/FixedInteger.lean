@@ -64,7 +64,7 @@ theorem eval_intBitAnd (width : Nat) (bc : Broadcast a b out)
   exact lt_of_le_of_lt (Nat.and_le_left) (unsigned_cast_lt width _)
 
 /-- Integer operations do not depend on the rounding model. -/
-theorem evalOpR_unsignedToInt (R : RoundingModel) (width : Nat)
+theorem evalOpR_unsignedToInt (R : MachineModel) (width : Nat)
     (value : Op .nat shape) (s : BlockState) :
     evalOpR R (Op.unsignedToInt width value) s = (do
       let t ← evalOpR R value s
@@ -77,7 +77,7 @@ theorem evalOpR_unsignedToInt (R : RoundingModel) (width : Nat)
       decide_eq_true_eq]
   rfl
 
-theorem evalOpR_intShiftRight (R : RoundingModel) (bc : Broadcast a b out)
+theorem evalOpR_intShiftRight (R : MachineModel) (bc : Broadcast a b out)
     (lhs : Op .int a) (rhs : Op .nat b) (s : BlockState) :
     evalOpR R (Op.intShiftRight bc lhs rhs) s = (do
       let x ← evalOpR R lhs s
@@ -92,7 +92,7 @@ theorem evalOpR_intShiftRight (R : RoundingModel) (bc : Broadcast a b out)
   simp only [Int.shiftRight_eq_div_pow, Nat.shiftLeft_eq, one_mul,
     Int.ofNat_eq_natCast, Nat.cast_pow, Nat.cast_ofNat]
 
-theorem evalOpR_intBitAnd (R : RoundingModel) (width : Nat) (bc : Broadcast a b out)
+theorem evalOpR_intBitAnd (R : MachineModel) (width : Nat) (bc : Broadcast a b out)
     (lhs : Op .int a) (rhs : Op .int b) (s : BlockState) :
     evalOpR R (Op.intBitAnd width bc lhs rhs) s = (do
       let x ← evalOpR R lhs s

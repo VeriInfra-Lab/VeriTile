@@ -23,7 +23,7 @@ def afterBranch (I : RegionName) : ComputeKernel := triton {
 
 /-- After the `if` the variable is an integer: the sum is integer arithmetic. -/
 example (I : RegionName) : (afterBranch I).surfaceBody[4]? = some (.assign .int [] "sum" (.alg
-    (.add .int .nil (.ref .int [] "a") (.ref .int [] "i")))) := rfl
+    (.intFit IntType.i32 (.add .int .nil (.ref .int [] "a") (.ref .int [] "i"))))) := rfl
 
 /-- True division converts it to fp32 and divides there. -/
 example (I : RegionName) : (afterBranch I).surfaceBody[5]? = some (.assign .real [] "quotient"
@@ -41,7 +41,7 @@ def tensorBranch (I : RegionName) : ComputeKernel := triton {
 }
 
 example (I : RegionName) : (tensorBranch I).surfaceBody.getLast? = some (.assign .int [] "r" (.alg
-    (.add .int .nil (.ref .int [] "a") (.ref .int [] "i")))) := rfl
+    (.intFit IntType.i32 (.add .int .nil (.ref .int [] "a") (.ref .int [] "i"))))) := rfl
 
 /-- A floating accumulator of a `tl.static_range` loop keeps a floating
 register, and the loop stays a loop. After the loop the register is read. -/
@@ -71,7 +71,7 @@ def integerAccumulator (I : RegionName) : ComputeKernel := triton {
 example (I : RegionName) : (integerAccumulator I).surfaceBody.drop 1 =
     [.assign .int [] "acc" (.alg (.constInt 0)),
      .forLoop "j" 3 [.assign .int [] "acc" (.alg
-       (.add .int .nil (.ref .int [] "acc") (.ref .int [] "i")))],
+       (.intFit IntType.i32 (.add .int .nil (.ref .int [] "acc") (.ref .int [] "i"))))],
      .assign .int [] "r" (.alg (.ref .int [] "acc"))] := rfl
 
 /-- Inside a `tl.static_range` loop a variable the loop reassigns is read
@@ -108,10 +108,10 @@ def updates (I : RegionName) : ComputeKernel := triton {
 }
 
 example (I : RegionName) : (updates I).surfaceBody[2]? = some (.assign .int [] "a" (.alg
-    (.add .int .nil (.ref .int [] "a") (.constInt 1)))) := rfl
+    (.intFit IntType.i32 (.add .int .nil (.ref .int [] "a") (.constInt 1))))) := rfl
 
 example (I : RegionName) : (updates I).surfaceBody[4]? = some (.assign .int [] "b" (.alg
-    (.add .int .nil (.ref .int [] "b") (.constInt 1)))) := rfl
+    (.intFit IntType.i32 (.add .int .nil (.ref .int [] "b") (.constInt 1))))) := rfl
 
 example (I : RegionName) : (updates I).surfaceBody[6]? = some (.assign .real [] "c"
     (.compute (.alg .fp32 (.add .real .nil (.intToReal (.ref .int [] "c")) (.const 1.5))))) := rfl
@@ -130,7 +130,7 @@ def counter (I : RegionName) : ComputeKernel := triton {
 }
 
 example (I : RegionName) : (counter I).surfaceBody.getLast? = some (.assign .int [] "total" (.alg
-    (.add .int .nil (.ref .int [] "count") (.ref .int [] "i")))) := rfl
+    (.intFit IntType.i32 (.add .int .nil (.ref .int [] "count") (.ref .int [] "i"))))) := rfl
 
 /-- After `a = 1`, a branch may assign a program index: Triton makes both
 int32 where the paths join. -/
@@ -150,6 +150,6 @@ example (I : RegionName) : (literalBesideProgramIndex I).surfaceBody[3]? = some
       [.assign .int [] "a" (.alg (.intToSigned 32 (.castNatToInt (.ref .nat [] "pid"))))]) := rfl
 
 example (I : RegionName) : (literalBesideProgramIndex I).surfaceBody[4]? = some
-    (.assign .int [] "r" (.alg (.add .int .nil (.ref .int [] "a") (.ref .int [] "i")))) := rfl
+    (.assign .int [] "r" (.alg (.intFit IntType.i32 (.add .int .nil (.ref .int [] "a") (.ref .int [] "i"))))) := rfl
 
 end VeriTile.Tests.IntegerLiteralRegisters

@@ -29,8 +29,7 @@ def scalarOutput {α : Type} (dtype : FloatDType) (s : State α) : Option (TileI
     scalarOutput .real s = s.regs .real [] "out" := by
   simp [scalarOutput, toFloat]
 
-/-- `x` is the backend's encoding of an FP32 word. The strict FP32 theory
-speaks about such values only. A carrier may contain other elements, for
+/-- `x` is the backend's encoding of an FP32 word. Rules speak about such values only. A carrier may contain other elements, for
 example a BF16/FP32 pair whose components disagree; no Triton tensor holds one. -/
 def Word {α : Type} (M : Algebra α) (x : α) : Prop :=
   ∃ w : FP.Value .fp32, M.fp32Bits ⟨w.bits⟩ = x
