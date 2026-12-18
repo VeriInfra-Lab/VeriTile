@@ -40,7 +40,9 @@ private def assignedTargets (raw : Syntax) : List Name :=
     | `(tritonStmt| $a:ident, $b:ident = tl.broadcast($_:tritonExpr, $_:tritonExpr))
     | `(tritonStmt| $a:ident, $b:ident := tl.broadcast($_:tritonExpr, $_:tritonExpr))
     | `(tritonStmt| $a:ident, $b:ident = tl.max($_:tritonExpr $[, $_:tritonReduceKwarg]*))
-    | `(tritonStmt| $a:ident, $b:ident := tl.max($_:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
+    | `(tritonStmt| $a:ident, $b:ident := tl.max($_:tritonExpr $[, $_:tritonReduceKwarg]*))
+    | `(tritonStmt| $a:ident, $b:ident = tl.min($_:tritonExpr $[, $_:tritonReduceKwarg]*))
+    | `(tritonStmt| $a:ident, $b:ident := tl.min($_:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       [a.getId.eraseMacroScopes,b.getId.eraseMacroScopes]
     | `(tritonStmt| $a:ident, _ = tl.broadcast($_:tritonExpr, $_:tritonExpr))
     | `(tritonStmt| $a:ident, _ := tl.broadcast($_:tritonExpr, $_:tritonExpr)) =>

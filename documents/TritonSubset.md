@@ -578,8 +578,8 @@ operation/hardware fidelity.
   - `x = expr` and `x := expr` (single binding)
   - `x, y = e1, e2` and `x, y := e1, e2` (parallel multi-assign);
     the comma-list lengths must match
-  - `value, index = tl.max(..., return_indices=True)`
-    (tuple-returning op binding)
+  - `value, index = tl.max(..., return_indices=True)` and the same with
+    `tl.min` (tuple-returning op binding)
 
 ### Constants and Dtypes
 
@@ -839,6 +839,12 @@ ComputeCorrect gap contract path (#1).
   `vmax, imax = tl.max(x, axis=N, return_indices=True)`. Use
   [`ComputeCorrect.OutputPairWhere`](CorrectnessSurfaces.md) for the
   paired-channel correctness surface.
+- `vmin, imin = tl.min(x, axis=N, return_indices=True)` is the same form for
+  the minimum. Triton 3.7.1 (`standard.min`) promotes bf16 to fp32 and then
+  reduces the value with its leftmost index; in the exact model that is
+  `tl.min(x, axis=N)` paired with `tl.argmin(x, axis=N)`. Triton keeps an
+  fp16 or 8-bit floating operand narrow in this form, which is not modeled,
+  so those operands are rejected; convert them with `.to(tl.float32)`.
 
 Omitted `axis` follows Triton's `axis=None` behavior: reduce over all
 dimensions. Explicit `axis=N` reduces one axis. A sum on the real channel is
@@ -1555,6 +1561,8 @@ current semantic contract.
 | Conditionals | Limited | Scalar `if cond { ... }` and `tl.if cond { ... }` (and `... else { ... }`); no `break` or `continue` |
 | Multi-assign | Supported | `x, y = e1, e2` parallel binding; `value, index = tl.max(..., return_indices=True)` tuple-op binding |
 | Arithmetic | Supported | `+`, `-`, `*`, `/` (and `tl.add`, `tl.sub`, `tl.mul`) on same-channel numeric operands; `//`, `%` on integer channels; `tl.cdiv` on integer channels; `ptr + nat` for pointer offsets |
+| Multi-assign | Supported | `x, y = e1, e2` parallel binding; `value, index = tl.max(..., return_indices=True)` / `tl.min(...)` tuple-op binding |
+| Arithmetic | Supported | `+`, `-`, `*`, `/` (and `tl.add`, `tl.sub`, `tl.mul`) on same-channel numeric operands; `//`, `%` on integer channels; `tl.cdiv` on `.nat`; `ptr + nat` for pointer offsets |
 | Comparisons | Supported | `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or `.nat` |
 | Boolean ops | Supported | `a.logical_and(b)`, `a.logical_or(b)`, `not a`, plus `&`, `|`, `~` mask spellings; `tl.logical_*` functions do not exist in Triton 3.7.1 |
 | Tensor methods | Supported | `x.f(args)` as `tl.f(x, args)` for every `tl.f` the DSL supports |
@@ -1563,6 +1571,8 @@ current semantic contract.
 | Unary math | Supported | `tl.exp`, `tl.exp2`, `tl.log`, `tl.log2`, `tl.sigmoid`, `tl.sqrt`, `libdevice.tanh`, `tl.sin`, `tl.cos`, `libdevice.tan`, `libdevice.atan`, `libdevice.cosh`, `libdevice.sinh`, `tl.erf`, `tl.extra.cuda.libdevice.erf`; floating dtype tags project to `.real` for algorithm proofs |
 | Reductions | Supported | `tl.sum`, `tl.max` with optional `axis=` (or positional axis) and `keep_dims` over `.real` or floating-tagged tiles; floating tags project to `.real`; `tl.max(..., return_indices=True)` returns a value/index tuple via multi-assign |
 | Directed scans | Limited | `tl.cumsum`, `tl.cumprod` with optional `reverse=True/False` (prefix/suffix fold) over `.real` or floating-tagged tiles; `tl.associative_scan` (combine functions) is not modelled and rejected |
+| Reductions | Supported | `tl.sum`, `tl.max` with optional `axis=` (or positional axis) and `keep_dims` over `.real` or floating-tagged tiles; floating tags project to `.real`; `tl.max(..., return_indices=True)` and `tl.min(..., return_indices=True)` return a value/index tuple via multi-assign |
+| Directed scans | Limited | `tl.cumsum`, `tl.cumprod`, `tl.associative_scan(x, sum/prod/max/min, axis=N)` with optional `reverse=True/False` (prefix/suffix fold) over `.real` or floating-tagged tiles; no arbitrary combine functions |
 | Index/order ops | Limited | `tl.argmax`, `tl.argmin` with a static axis and `tl.sort` along the last dimension, over `.real` or floating-tagged tiles; arg ties return the smallest axis index, sort is ascending |
 | Broadcast | Supported | ND same-dim, scalar-to-tile, and dimension-`1` expansion |
 | Shape construction | Limited | `tl.arange`, `tl.full`, `tl.zeros`, rank-1 `[:, None]` / `[None, :]`, literal-axis `tl.expand_dims` |
