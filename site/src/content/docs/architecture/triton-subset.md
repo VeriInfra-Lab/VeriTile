@@ -837,6 +837,10 @@ ComputeCorrect gap contract path (#1).
   a trailing unit axis). As in Triton, `tl.flip(x)` without a dimension is
   rejected, and so is `tl.flip(x, axis=N)`: Triton 3.7.1's `flip(x, dim=None)`
   has no `axis` keyword.
+- `tl.min(x)` and `tl.min(x, axis=N)`. As in Triton 3.7.1
+  ([`min`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L236)),
+  an fp16, bf16 or fp8 tile is converted to fp32 before the reduction, the
+  same conversion `tl.max` applies; the result is fp32.
 - `keep_dims=true|false`
 - `tl.max(x, axis=N, return_indices=True)` returns a (value, index) tuple
   consumable only via the multi-assign binding form
