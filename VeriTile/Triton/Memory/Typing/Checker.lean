@@ -421,6 +421,7 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
   | .ite c a b => c.check ctx *> a.check ctx *> b.check ctx
   | .natRequire c a => c.check ctx *> a.check ctx
   | .intRequire c a => c.check ctx *> a.check ctx
+  | .natFit _ a | .intFit _ a => a.check ctx
   | .reduceMin _ _ a => a.check ctx
   | .reduceMax _ _ a => a.check ctx
   | .reduceMaxNat _ _ a => a.check ctx
@@ -640,7 +641,7 @@ def Stmt.check (ctx : CheckCtx) : Stmt → Except CheckError CheckCtx
       mask.check ctx
       mem.check ctx dtype
       .ok ctx
-  | @Stmt.atomicAdd dtype _ _ mem val mask => do
+  | @Stmt.atomicAdd dtype _ _ mem val mask _ => do
       val.check ctx
       mask.check ctx
       mem.check ctx dtype

@@ -363,7 +363,7 @@ theorem execWritesWithin_of_perStmt
       (k.body.foldr (fun st acc =>
         WriteFootprint.union (writes st) acc) WriteFootprint.empty) := by
   intro s s' hExec
-  exact stepStmts_writeWithin_of_perStmt k.body writes h_each hExec
+  exact stepStmts_writeWithin_of_perStmt k.body writes h_each (stepStmts_of_exec hExec)
 
 end Kernel
 

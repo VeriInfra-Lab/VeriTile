@@ -30,6 +30,7 @@ partial def expandNumPrograms (e : TSyntax `tritonExpr) : MacroM EOut := do
 
 partial def expandArange (e : TSyntax `tritonExpr) : MacroM EOut := do
   let eTerm ← natDimTerm "tl.arange(...)" e
+  checkTensorNumel "tl.arange" (SInfo.vec eTerm)
   pure ⟨← `(Op.arange $eTerm), .nat, SInfo.vec eTerm, none, none⟩
 
 private def sameRaw (a b : Syntax) : Bool :=

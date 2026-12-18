@@ -19,33 +19,33 @@ private def prologue : List ComputeStmt :=
   [.assign .blockPtr [2] "p" (.alg ptr)]
 
 def omitted : ComputeKernel := triton {
-  p = tl.make_block_ptr($(xReg), base=$(5), shape=[3], strides=[2],
+  p = tl.make_block_ptr($((xReg : Region .fp32)), base=$(5), shape=[3], strides=[2],
     offsets=[2], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), dtype=tl.float32)
+  x = tl.load(p, boundary_check=([0] : List Nat))
 }
 
 def empty : ComputeKernel := triton {
-  p = tl.make_block_ptr($(xReg), base=$(5), shape=[3], strides=[2],
+  p = tl.make_block_ptr($((xReg : Region .fp32)), base=$(5), shape=[3], strides=[2],
     offsets=[2], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="", dtype=tl.float32)
+  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="")
 }
 
 def zero : ComputeKernel := triton {
-  p = tl.make_block_ptr($(xReg), base=$(5), shape=[3], strides=[2],
+  p = tl.make_block_ptr($((xReg : Region .fp32)), base=$(5), shape=[3], strides=[2],
     offsets=[2], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="zero", dtype=tl.float32)
+  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="zero")
 }
 
 def bf16 : ComputeKernel := triton {
-  p = tl.make_block_ptr($(xReg), base=$(5), shape=[3], strides=[2],
+  p = tl.make_block_ptr($((xReg : Region .bf16)), base=$(5), shape=[3], strides=[2],
     offsets=[2], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), dtype=tl.bfloat16)
+  x = tl.load(p, boundary_check=([0] : List Nat))
 }
 
 def unchecked : ComputeKernel := triton {
-  p = tl.make_block_ptr($(xReg), base=$(5), shape=[3], strides=[2],
+  p = tl.make_block_ptr($((xReg : Region .fp32)), base=$(5), shape=[3], strides=[2],
     offsets=[2], block_shape=[2])
-  x = tl.load(p, dtype=tl.float32)
+  x = tl.load(p)
 }
 
 theorem omitted_keeps_fp32 : omitted.surfaceBody = prologue ++

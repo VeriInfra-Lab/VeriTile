@@ -6,7 +6,7 @@ import VeriTile.Triton.Float.EvalOpR
 opaque floating backend supplies no law for these control operations. -/
 namespace VeriTile.Triton
 
-theorem evalOpR_truncDiv_of_eq (R : RoundingModel) {a b out : TileShape} (bc : Broadcast a b out)
+theorem evalOpR_truncDiv_of_eq (R : MachineModel) {a b out : TileShape} (bc : Broadcast a b out)
     (lhs : Op .int a) (rhs : Op .int b) (s : BlockState)
     (x : Tile .int a) (y : Tile .int b)
     (hx : evalOpR R lhs s = some x) (hy : evalOpR R rhs s = some y) :
@@ -36,7 +36,7 @@ theorem FP.Structural.eval_truncDiv_of_eq {α : Type} [Inhabited α] (M : FP.Str
   simp only [decide_eq_true_eq, zero_sub, zero_add, add_zero]
   exact IntegerExpr.tdiv_formula _ _
 
-theorem evalOpR_truncDiv (R : RoundingModel) {a b out : TileShape}
+theorem evalOpR_truncDiv (R : MachineModel) {a b out : TileShape}
     (bc : Broadcast a b out) (lhs : Op .int a) (rhs : Op .int b) (s : BlockState) :
     evalOpR R (Op.truncDiv bc lhs rhs) s = (do
       let x ← evalOpR R lhs s
@@ -49,7 +49,7 @@ theorem evalOpR_truncDiv (R : RoundingModel) {a b out : TileShape}
       | none => simp [Op.truncDiv, evalOpR, hx, hy]
       | some y => exact evalOpR_truncDiv_of_eq R bc lhs rhs s x y hx hy
 
-theorem evalOpR_truncMod_of_eq (R : RoundingModel) {a b out : TileShape}
+theorem evalOpR_truncMod_of_eq (R : MachineModel) {a b out : TileShape}
     (bc : Broadcast a b out) (lhs : Op .int a) (rhs : Op .int b) (s : BlockState)
     (x : Tile .int a) (y : Tile .int b)
     (hx : evalOpR R lhs s = some x) (hy : evalOpR R rhs s = some y) :
@@ -63,7 +63,7 @@ theorem evalOpR_truncMod_of_eq (R : RoundingModel) {a b out : TileShape}
   intro i
   simp only [zero_add, add_zero, Int.tmod_def]
 
-theorem evalOpR_truncMod (R : RoundingModel) {a b out : TileShape}
+theorem evalOpR_truncMod (R : MachineModel) {a b out : TileShape}
     (bc : Broadcast a b out) (lhs : Op .int a) (rhs : Op .int b) (s : BlockState) :
     evalOpR R (Op.truncMod bc lhs rhs) s = (do
       let x ← evalOpR R lhs s

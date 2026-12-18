@@ -133,6 +133,9 @@ syntax "tl.cast(" tritonExpr ", " tritonDType ")" : tritonExpr
 -- Internal call-signature lowering of the destination conversion. Unlike an
 -- explicit source cast, storing a value already in that dtype is an identity.
 syntax "tl.implicit_store_cast(" tritonExpr ", " tritonDType ")" : tritonExpr
+-- Internal: an operand of the modelled `add.u32` inline assembly. It is the
+-- operand itself, and only a 32-bit integer is accepted.
+syntax "tl.asm_word32_operand(" tritonExpr ")" : tritonExpr
 syntax "tl.bitcast(" tritonExpr ", " tritonDType ")" : tritonExpr
 syntax:max (name := tritonMethodBitcast) tritonExpr:max noWs "." "to" "(" tritonDType "," "bitcast=True" ")" : tritonExpr
 syntax:max (name := tritonIdentMethodBitcast) ident noWs "." "to" "(" tritonDType "," "bitcast=True" ")" : tritonExpr
@@ -217,6 +220,15 @@ syntax "padding_option=" str : tritonMemKwarg
 syntax "eviction_policy=\"evict_last\"" : tritonMemKwarg
 syntax "eviction_policy=\"evict_first\"" : tritonMemKwarg
 syntax "eviction_policy=" str : tritonMemKwarg
+-- Cache and volatility hints. Triton 3.7.1 checks their values and they do
+-- not change what a load reads or a store writes.
+syntax "cache_modifier=" str : tritonMemKwarg
+-- The memory order and scope of an atomic. Triton 3.7.1 accepts `sem` in
+-- {relaxed, acquire, release, acq_rel} and `scope` in {gpu, cta, sys}.
+syntax "sem=" str : tritonMemKwarg
+syntax "scope=" str : tritonMemKwarg
+syntax "volatile=True" : tritonMemKwarg
+syntax "volatile=False" : tritonMemKwarg
 
 syntax "axis" "=" num : tritonReduceKwarg
 -- A negative axis counts from the end, as Triton's `_wrap_axis` does.

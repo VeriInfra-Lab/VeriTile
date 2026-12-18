@@ -34,7 +34,7 @@ example (X I : RegionName) : (booleans X I).surfaceBody[5]? = some (.assign .boo
 
 /-- Beside an integer the Bool is 0 or 1. -/
 example (X I : RegionName) : (booleans X I).surfaceBody[6]? = some (.assign .int [] "count" (.alg
-    (.add .int .nil (.boolToInt (.ref .bool [] "c")) (.constInt 1)))) := rfl
+    (.intFit IntType.i32 (.add .int .nil (.boolToInt (.ref .bool [] "c")) (.constInt 1))))) := rfl
 
 /-- A mask times a float is an fp32 product of the converted mask, not a
 selection: false times infinity is NaN. -/

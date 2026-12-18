@@ -1,6 +1,7 @@
 import VeriTile.Triton.DSL.PythonFullConstructors
 
-/-! The exact pure two-input PTX add.u32 ABI is a modulo-32 integer addition.
+/-! The exact pure two-input PTX add.u32 ABI is a modulo-32 integer addition
+of two 32-bit integer operands; any other operand type is rejected.
 Only this instruction, constraints, dtype and packing are supported. The pasted
 source retains the assembly call; other assembly is rejected, not interpreted
 as this operation. -/
@@ -26,7 +27,8 @@ private partial def lower (raw : Syntax) : MacroM Syntax := do
       Macro.throwError "unsupported inline assembly: expected pure add.u32 with =r,r,r, two inputs, int32 and pack=1"
     let a : TSyntax `tritonExpr := ⟨← lower arguments.getElems[0]!.raw⟩
     let b : TSyntax `tritonExpr := ⟨← lower arguments.getElems[1]!.raw⟩
-    return (← `(tritonExpr| (($a:tritonExpr + $b:tritonExpr).to(tl.uint32)).to(tl.int32))).raw
+    return (← `(tritonExpr| ((tl.asm_word32_operand($a:tritonExpr) +
+      tl.asm_word32_operand($b:tritonExpr)).to(tl.uint32)).to(tl.int32))).raw
   return raw.setArgs (← raw.getArgs.mapM lower)
 
 private def prepare (stx : Syntax) : TermElabM Syntax := do

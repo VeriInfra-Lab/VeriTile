@@ -12,12 +12,14 @@ open VeriTile.Triton VeriTile.Math
 
 /-! ### External Taylor-20 midrange certificate
 
-This experimental certificate expands the combined error
+This certificate expands the combined error
 `geluError = approxGeLUScalar - exactGeLUScalar` at the midpoint
-`463/200 = 2.315` to degree 20. The standalone certificate theorem is
-deliberately limited to the two numeric facts an external CAS/Taylor checker
-is expected to certify on
-`[83/100, 19/5]`: a remainder bound and a polynomial bound.
+`463/200 = 2.315` to degree 20. On `[83/100, 19/5]` it combines two facts:
+the polynomial bound, proved in Lean (`geluError_mid_taylor20_bound`), and
+the remainder bound `VeriTile.Math.GeluTaylor20Remainder`, which is not
+proved and is taken as an explicit hypothesis `hrem` by every theorem below
+that uses it. The numerical results quoted next are checkpoint evidence for
+that hypothesis, not a proof of it.
 
 External numerical verification (mpmath, 60-digit precision) results:
 * `|geluError(x) − poly20(x)|`  worst case ≈ `1.78·10⁻⁷` at `x = 0.83`
@@ -129,7 +131,7 @@ noncomputable def geluError_mid_taylor20 (x : ℝ) : ℝ :=
     + (-(15956207/139052182026179153)) * t^19
     + (-(30752279/251067520891536832)) * t^20
 
-theorem geluError_mid_taylor20_cert :
+theorem geluError_mid_taylor20_cert (hrem : GeluTaylor20Remainder) :
     ∀ x ∈ Set.Icc (83/100 : ℝ) (19/5),
       |geluError x - geluError_mid_taylor20 x| ≤ 1/100000 ∧
       |geluError_mid_taylor20 x| ≤ 50/100000 := by
@@ -140,12 +142,13 @@ theorem geluError_mid_taylor20_cert :
     VeriTile.Math.exactGeLUScalarForCert,
     VeriTile.Math.geluError_mid_taylor20_forCert,
     approxGeLUScalar, exactGeLUScalar]
-    using VeriTile.Math.geluError_mid_taylor20_cert_standalone x hx
+    using VeriTile.Math.geluError_mid_taylor20_cert_standalone hrem x hx
 
 theorem approx_gelu_error_bound_midrange_taylor20 {x : ℝ}
+    (hrem : GeluTaylor20Remainder)
     (hx : x ∈ Set.Icc (83/100 : ℝ) (19/5)) :
     |geluError x| ≤ 1/1000 := by
-  have hcert := geluError_mid_taylor20_cert x hx
+  have hcert := geluError_mid_taylor20_cert hrem x hx
   calc |geluError x|
       = |(geluError x - geluError_mid_taylor20 x) + geluError_mid_taylor20 x| := by
           ring_nf
@@ -155,13 +158,14 @@ theorem approx_gelu_error_bound_midrange_taylor20 {x : ℝ}
     _ ≤ 1/1000 := by norm_num
 
 theorem approx_gelu_error_bound_medium_taylor20 {x : ℝ}
+    (hrem : GeluTaylor20Remainder)
     (_hxlow : (1/1000 : ℝ) < |x|) (hxhigh : |x| < 19/5) :
     |approxGeLUScalar x - exactGeLUScalar x| ≤ 1/1000 := by
   rcases le_or_gt (|x|) (83/100) with h083 | hmid
   · exact approx_gelu_error_bound_083 h083
   · have hx_abs_mem : |x| ∈ Set.Icc (83/100 : ℝ) (19/5) :=
       ⟨le_of_lt hmid, le_of_lt hxhigh⟩
-    have hpos := approx_gelu_error_bound_midrange_taylor20 hx_abs_mem
+    have hpos := approx_gelu_error_bound_midrange_taylor20 hrem hx_abs_mem
     change |geluError x| ≤ 1 / 1000
     rwa [geluError_abs_arg x] at hpos
 

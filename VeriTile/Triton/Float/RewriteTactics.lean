@@ -8,6 +8,109 @@ namespace VeriTile.Triton.FP.RewriteTactics
 open Lean Meta Elab Tactic
 open VeriTile.Meta.EquivDecompose
 
+theorem shapesValidList_cons_congr {a b : ComputeStmt} {as bs : List ComputeStmt}
+    (h : a.ShapesValid ↔ b.ShapesValid)
+    (t : ComputeStmt.ShapesValidList as ↔ ComputeStmt.ShapesValidList bs) :
+    ComputeStmt.ShapesValidList (a :: as) ↔ ComputeStmt.ShapesValidList (b :: bs) := by
+  simp only [ComputeStmt.ShapesValidList]
+  exact and_congr h t
+
+/-- Close a shape-validity goal by `simp`, unfolding the definitions outside
+the library (program bodies such as `body b` or `explicitAdd b`) when the
+first pass leaves a goal. Returns the goal that remains, if any. -/
+private def simpShapes (goal : MVarId) : MetaM (Option MVarId) := do
+  let mut extra : SimpTheorems := {}
+  for n in [``and_comm, ``and_left_comm, ``and_assoc, ``and_self] do
+    extra ← extra.addConst n
+  let ctx ← Simp.mkContext (simpTheorems := #[← getSimpTheorems, extra])
+    (congrTheorems := ← getSimpCongrTheorems)
+  -- `simp` fails when it makes no progress; keep the goal for the next pass.
+  let step (g : MVarId) (ctx : Simp.Context) : MetaM (Option MVarId) := do
+    try
+      let (result, _) ← simpGoal g ctx #[← Simp.getSimprocs]
+      return result.map (·.2)
+    catch _ => return some g
+  let some rest ← step goal ctx | return none
+  let mut goal := rest
+  for _ in [:6] do
+    let env ← getEnv
+    let consts := (← instantiateMVars (← goal.getType)).getUsedConstants
+    let mut unfold := extra
+    let mut found := false
+    for c in consts do
+      let some (.defnInfo _) := env.find? c | continue
+      let external := match env.getModuleIdxFor? c with
+        | none => true
+        | some idx =>
+          let m := env.header.moduleNames[idx.toNat]!
+          !(m.getRoot == `Init || m.getRoot == `Lean || m.getRoot == `Std ||
+            m.getRoot == `Mathlib || m.getRoot == `Batteries ||
+            (`VeriTile.Triton).isPrefixOf m || (`VeriTile.Meta).isPrefixOf m)
+      let helper := c == `VeriTile.Triton.FP.GuardedRewrite.assignment ||
+        c == `VeriTile.Triton.FP.GuardedRewrite.expression
+      if external || helper then
+        unfold ← unfold.addDeclToUnfold c
+        found := true
+    unless found do break
+    let ctx ← Simp.mkContext (simpTheorems := #[← getSimpTheorems, unfold])
+      (congrTheorems := ← getSimpCongrTheorems)
+    match ← step goal ctx with
+    | none => return none
+    | some g => goal := g
+  return some goal
+
+/-- Prove `ShapesValidList as ↔ ShapesValidList bs` for aligned statement
+lists statement by statement: identical statements are closed by `Iff.rfl`,
+so only the rewritten statements are simplified. -/
+private partial def congrLists (goal : MVarId) (as bs : List Expr) : MetaM (List MVarId) :=
+    goal.withContext do
+  let statement := mkConst ``ComputeStmt
+  let list (l : List Expr) : MetaM Expr := do
+    pure (mkApp (mkConst ``ComputeStmt.ShapesValidList) (← mkListLit statement l))
+  match as, bs with
+  | a :: as', b :: bs' =>
+    let one (x : Expr) := mkApp (mkConst ``ComputeStmt.ShapesValid) x
+    let head ← mkFreshExprSyntheticOpaqueMVar (mkIff (one a) (one b))
+    let rest ← mkFreshExprSyntheticOpaqueMVar (mkIff (← list as') (← list bs'))
+    let proof ← mkAppM ``shapesValidList_cons_congr #[head, rest]
+    unless ← isDefEq (← goal.getType) (← inferType proof) do
+      throwError "shape split: statement lists do not match"
+    goal.assign proof
+    let mut open_ : List MVarId := []
+    if ← withReducible (isDefEq a b) then
+      head.mvarId!.assign (← mkAppM ``Iff.refl #[one a])
+    else
+      match ← simpShapes head.mvarId! with
+      | none => pure ()
+      | some g => open_ := [g]
+    return open_ ++ (← congrLists rest.mvarId! as' bs')
+  | _, _ =>
+    match ← simpShapes goal with
+    | none => return []
+    | some g => return [g]
+
+/-- Split an execution equality into equal shape validity and an equal
+statement-level run. The validity goal is closed statement by statement when
+the rewrite keeps every tensor shape; otherwise it is returned as an obligation. -/
+private def splitShapes (goal : MVarId) (lhs rhs : Expr) : MetaM (MVarId × List MVarId) :=
+    goal.withContext do
+  let congr ← mkConstWithFreshMVarLevels ``Structural.exec_congr_of_run
+  let goals ← goal.apply congr
+  let [hv, hr] := goals | throwError "shape split produced {goals.length} goals"
+  hv.withContext do
+    match ← listItems? lhs, ← listItems? rhs with
+    | some left, some right =>
+      let statement := mkConst ``ComputeStmt
+      let valid (l : List Expr) : MetaM Expr := do
+        pure (mkApp (mkConst ``ComputeStmt.ShapesValidList) (← mkListLit statement l))
+      let hv ← hv.replaceTargetDefEq
+        (mkIff (← valid left.toList) (← valid right.toList))
+      return (hr, ← congrLists hv left.toList right.toList)
+    | _, _ =>
+      match ← simpShapes hv with
+      | none => return (hr, [])
+      | some g => return (hr, [g])
+
 private def domainFacts (goal : MVarId) (domain hypothesis : Expr) : MetaM MVarId := goal.withContext do
   let some sites ← listItems? domain | return goal
   let mut goal := goal
@@ -146,6 +249,8 @@ private def decompose (kernelField domainField contextual : Name) (goal : MVarId
       continue
     let (vars, body) ← child.introNP 7
     let body ← domainFacts body domain (mkFVar vars[6]!)
+    let (body, shapeGoals) ← splitShapes body left right
+    remaining := remaining ++ shapeGoals
     let nested ← differences body contextual (mkFVar vars[2]!) (mkFVar vars[5]!) left right reverse
     for difference in nested do remaining := remaining ++ (← contexts difference reverse)
   return remaining

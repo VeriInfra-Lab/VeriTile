@@ -24,7 +24,7 @@ def fp16Cumprod (X : RegionName) : ComputeKernel := triton {
   c = tl.cumprod(tl.load(X + o), axis=0)
 }
 
-/-- error: tl.associative_scan: Triton 3.7.1 accumulates this operand in its own narrow type, which is not modeled; convert it with .to(tl.float32) to scan in fp32 -/
+/-- error: tl.associative_scan: Triton takes `(input, axis, combine_fn)` with a @triton.jit combine function and rejects `tl.associative_scan(x, op, axis=N)`; combine functions are not modelled. Use tl.cumsum or tl.cumprod -/
 #guard_msgs in
 def bf16Scan (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.bfloat16

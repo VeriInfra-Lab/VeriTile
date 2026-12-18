@@ -205,19 +205,16 @@ spec — see [`bench/examples/VectorAdd/RealCorrect.lean`](bench/examples/Vector
 Vector addition with swapped operands — see
 [`VectorAdd/FPEquiv.lean`](bench/examples/VectorAdd/FPEquiv.lean), alongside
 [`VectorAdd/RealCorrect.lean`](bench/examples/VectorAdd/RealCorrect.lean). The FP proof
-uses `original blockSize ≡[[]] optimized blockSize` with the shared strict FP32
-addition-commutation certificate. It retains the fixed software theory, source
-precision and finite-operand domain at the rewrite site. The empty experimental
-rule list does not remove these conditions or assert a result for arbitrary
-numerical interpretations. The Real proof states the pointwise formula
-independently. `#print_fp_assumptions add_kernel_equiv` separates the strict
-certificate from experimental assumptions.
+uses `original blockSize ≡[R] optimized blockSize` with the admitted
+`ADD-COMMUTE` row of the scalar rule table `R`. It retains the source
+precision and finite-operand domain at the rewrite site. The Real proof states the pointwise formula
+independently. `#print_fp_assumptions add_kernel_equiv` prints `add_commute`.
 
 Other examples, such as [LogExp](bench/examples/LogExp/FPEquiv.lean) and
 [SoftmaxReciprocal](bench/examples/SoftmaxReciprocal/FPEquiv.lean), use explicitly
 admitted experimental rules in `R`. The
 [current rule-usage guide](documents/FPRemainingAdmissionGaps.md) distinguishes
-strict certificates, the retained experimental catalogue and actual proof use.
+the retained experimental catalogue and actual proof use.
 The [experiment guide](experiments/floating_point/README.md) describes GPU
 collection and CPU replay. Each report binds its measured sources, configuration
 and acceptance scope. See the [worked proof/evidence example](experiments/floating_point/EXAMPLE.md)

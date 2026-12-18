@@ -24,9 +24,9 @@ example : fills.surfaceBody[0]? = some (.assign .nat [] "byte"
 example : fills.surfaceBody[1]? = some (.assign .nat [4] "word"
     (.alg (.full [4] (.constNat 4464)))) := rfl
 
-/-- A filled uint8 value is unsigned: its sum wraps at 2^8. -/
+/-- A filled uint8 value is unsigned: its sum is checked against 2^8. -/
 example : fills.surfaceBody[3]? = some (.assign .nat [] "sum" (.alg
-    (.mod .nat .nil (.add .nat .nil (.ref .nat [] "top") (.constNat 10)) (.constNat 256)))) := rfl
+    (.natFit IntType.u8 (.add .nat .nil (.ref .nat [] "top") (.constNat 10))))) := rfl
 
 /-- error: tl.full: a negative fill value with an unsigned type: Triton rejects this -/
 #guard_msgs (error) in
