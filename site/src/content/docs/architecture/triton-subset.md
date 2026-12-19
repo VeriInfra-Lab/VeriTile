@@ -83,6 +83,15 @@ operation, not optimizations, and no setting changes them:
   clamp the same way. int32 has no direct fp8 conversion; integer to fp16
   or bf16 is one `cvt.rn` rounding, which the DSL reproduces by converting
   through fp64, exact for every int32.
+- **`tl.softmax` is the source composite.** Triton 3.7.1 defines
+  `softmax(x, dim=None, keep_dims=False, ieee_rounding=False)` as
+  `exp(x - max(x, dim)) / sum(exp(...), dim)` with `dim` defaulting to 0,
+  and it compiles to the same PTX as that composite at fp32, fp16 and bf16.
+  The DSL lowers `tl.softmax` to the composite, so each step has the type
+  and rounding of the corresponding operation. Its division is
+  `div.full.f32` for either `ieee_rounding` value, so the flag is accepted
+  and has no effect. With `keep_dims=False` a `dim=1` softmax subtracts a
+  rank-reduced maximum, which broadcasts against the last axis as in Triton.
 - **`fp_downcast_rounding`.** `x.to(dt, fp_downcast_rounding=m)` and
   `tl.cast(x, dt, fp_downcast_rounding=m)` accept `"rtne"` (the default
   rounding) and `"rtz"`, as Triton 3.7.1 does. Triton allows the option only
@@ -307,6 +316,22 @@ The dot input-precision observations come from compiling with Triton 3.7.1 for
 `sm_90`. The fp32 TF32 attribute is in the recorded report. The MMA kinds, the
 bf16 case and the IEEE `fma.rn.f32` sequence come from an offline compilation
 check and are not part of the recorded probe. No kernel was executed.
+## DSL-only spellings
+
+Triton 3.7.1 does not compile the following spellings (offline sm_90
+checks). They are DSL extensions, used mainly to write exact `.real`
+kernels and tests; a kernel that uses one is not a Triton source.
+
+| DSL spelling | Triton 3.7.1 | Nearest Triton spelling |
+|---|---|---|
+| `tl.toReal(x)` | no such function | `x.to(tl.float32)`, which rounds; `tl.toReal` is exact |
+| `tl.zeros([dims])`, `tl.full([dims], v)` without a dtype | `missing a required argument: 'dtype'` ([`full`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L1685), [`zeros`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L120)) | `tl.zeros([dims], dtype=tl.float32)`; the dtype-less DSL form is the exact `.real` channel, with no rounding |
+| `-inf` | not a Python name | `-float("inf")` |
+| `dtype=` on `tl.load` / `tl.store` | `unexpected keyword argument 'dtype'`; the pointer's element type decides the access | declare the region's element type; the DSL uses `dtype=` to type a region that has none |
+
+The region and port declarations (`tl.region`, `tl.ports`), Lean
+antiquotations `$(...)`, and the `tl.for` / `tl.if` statement forms are DSL
+structure with no Triton counterpart.
 
 
 ## Unsigned integers
@@ -348,6 +373,13 @@ an int32 operand beside a uint32 operand to uint32 (`i + u`, `i - u`,
   Triton.
 - A shift count of a uint32 value outside `[0, 32)` has no value.
 - Signed integer arithmetic is checked as described in "Integer overflow".
+- A computed signed value such as `i - 100` has the mathematical `.int` type.
+  `>>` on it is Triton's arithmetic shift (`arith.shrsi`), the floor division
+  by `2^count`, and `<<` multiplies by `2^count`; neither needs a width. The
+  count's bound below the width is a premise. `&`, `|` and `^` need a width
+  and are rejected on such a value.
+- Premise that remains: signed integer arithmetic does not leave its type's
+  range. The DSL computes signed values on mathematical integers.
 
 Evidence: `experiments/floating_point/triton_source_facts/report.txt`,
 "int32 beside uint32" and "uint32 arithmetic".
@@ -559,8 +591,8 @@ operation/hardware fidelity.
   - `x = expr` and `x := expr` (single binding)
   - `x, y = e1, e2` and `x, y := e1, e2` (parallel multi-assign);
     the comma-list lengths must match
-  - `value, index = tl.max(..., return_indices=True)`
-    (tuple-returning op binding)
+  - `value, index = tl.max(..., return_indices=True)` and the same with
+    `tl.min` (tuple-returning op binding)
 
 ### Constants and Dtypes
 
@@ -576,11 +608,13 @@ operation/hardware fidelity.
 - `(x).to(tl.float64|tl.float32|tl.float16|tl.bfloat16)` is accepted as the
   method-style cast spelling. Parentheses around bare identifiers avoid
   Lean's hierarchical-name parser treating `x.to` as one identifier.
-- `tl.bitcast(x, tl.uint32|tl.int32|tl.float32)` is modeled in the compute AST
+- A bitcast `tl.cast(x, dtype, bitcast=True)` or `x.to(dtype, bitcast=True)`
+  to `tl.uint32|tl.int32|tl.float32` is modeled in the compute AST
   for 32-bit payload reinterpretation. Constant uint32 bit patterns can project
   to the algorithm layer (`.nat`, `.int`, or finite `.real`, including zeros
   and subnormals); runtime
   bitcasts remain compute-only and make `ComputeKernel.toAlgorithm?` fail.
+  Triton 3.7.1 has no function `tl.bitcast`, so that spelling is rejected.
 
 Supported channels:
 
@@ -617,6 +651,14 @@ Supported channels:
   dimension `d` has `d & (d - 1) != 0` or the element count exceeds
   `2^20`; the same element limit applies to `tl.arange`. `$(...)`
   dimensions are not checked at expansion time.
+- `tl.zeros([dims...], dtype=...)`, sugar for `tl.full([dims...], 0, dtype=...)`.
+- Without a dtype, `tl.full([dims...], value)` and `tl.zeros([dims...])` are
+  DSL shorthand, not Triton: see [DSL-only spellings](#dsl-only-spellings).
+  nonempty range state it as a premise (for example `0 < S`). Triton itself
+  has no one-argument `tl.arange`; that form is DSL shorthand for
+  `tl.arange(0, n)`.
+- `tl.full([dims...], value)`, and `tl.full([dims...], value, dtype)` with the
+  dtype as a keyword or, as in Triton 3.7.1's signature, positionally.
 - `tl.zeros([dims...])`, sugar for `tl.full([dims...], 0)`.
 - `e[:, None]` and `e[None, :]` for rank-1 inputs only.
   These lower to `Op.expandDim`.
@@ -673,6 +715,10 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   mathematical `Nat` semantics. Triton 3.7.1 computes `(x + (y - 1)) // y`
   and checks `x + (y - 1)`, so the int32 record is on `x + y - 1`, which is
   that sum for a nonzero divisor.
+  mathematical `Nat` semantics. On signed integers it is Triton's own body
+  `(x + (y - 1)) // y` ([`cdiv`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L34)),
+  whose `//` truncates toward zero: for a negative `x` this is not the
+  ceiling (`tl.cdiv(-6, 4)` is 0).
 - `tl.add(x, y)`, `tl.sub(x, y)` and `tl.mul(x, y)` are what `+`, `-` and
   `*` call in Triton 3.7.1, so they are rewritten to those operators before
   expansion. A call on two Python numbers is rejected: Triton makes them
@@ -680,8 +726,16 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   `sanitize_overflow` argument, a debug-mode check, is not accepted.
 - Pointwise comparisons: `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or
   `.nat`, producing `.bool`.
-- Boolean ops: `tl.logical_and`, `tl.logical_or`, `tl.logical_not`, plus mask
-  operator spellings `a & b`, `a | b`, and `~a` on `.bool` values.
+- Boolean ops: the tensor members `a.logical_and(b)` and `a.logical_or(b)`,
+  `not a`, and the mask operator spellings `a & b`, `a | b` and `~a` on
+  `.bool` values. Triton 3.7.1 has no functions `tl.logical_and`,
+  `tl.logical_or` or `tl.logical_not`, so those spellings are rejected.
+- Tensor methods: Triton 3.7.1 defines each tensor member as the `tl`
+  function with the tensor as its first argument, so `x.f(args)` is
+  `tl.f(x, args)` (for example `m.reshape(2, 8)`, `acc.sum(axis=1)`,
+  `k.trans()`, `x.exp().sum(axis=1)`). A method is supported exactly when its
+  function form is. The memory members (`x.store`, `x.atomic_add`, ...) are
+  statements and are not accepted as methods.
 - Nat bitwise ops: `&`, `|`, `^`, `<<`, `>>` on the `.nat` channel. `~` is
   not modeled for `.nat`, because mathematical naturals do not have a finite
   width; signed/fixed-width bitwise semantics is deferred to the fixed-width
@@ -719,6 +773,19 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   Triton's `sort(x, dim=None, descending=False)`: the keyword is `dim`, it
   defaults to the last dimension, and any other dimension (including `-1`,
   which Triton does not wrap) is rejected. Only ascending order is modeled.
+- Directed scans: `tl.cumsum`, `tl.cumprod`, and `tl.associative_scan(x, op,
+  axis=N)` on `.real` tiles, each accepting `reverse=True/False`. `tl.cumsum`
+  also accepts `dtype=`, which converts the input first, as in Triton 3.7.1;
+  a narrow floating `dtype` accumulates in that type and is rejected:
+  `forward` is the prefix fold, `reverse` the suffix fold along the scanned
+  axis. The supported associative op names are the closed enum `sum`, `prod`,
+  `max`, `min`; arbitrary user functions are not embedded in the AST.
+- Index/order ops: `tl.argmax`, `tl.argmin`, and `tl.sort` on `.real` tiles
+  with static `axis=N`. Arg ties return the smallest axis index; sort is
+  ascending along the selected axis.
+  which Triton does not wrap) is rejected. `descending=True` lowers to the
+  ascending sort reversed along the last dimension (`tl.flip`); equal values
+  are interchangeable, so the result is the same.
 - Shape/view ops: `tl.reshape`, `tl.ravel`, `tl.permute`,
   `tl.flip`, `tl.join`, and projection-form `tl.split(x, 0|1)`. Views are
   modeled as row-major reshape or typed index remaps. `tl.reshape` takes the
@@ -745,7 +812,9 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
 
 - `tl.exp`
 - `tl.log`
-- `tl.sigmoid`
+- `tl.sigmoid`, which lowers to `1 / (1 + tl.exp(-x))`: Triton 3.7.1 defines
+  it in `standard.py` as that jit function, so it accepts fp32 and fp64
+  operands only and equals the explicit spelling
 - `tl.sqrt`
 - `libdevice.tanh`
 - `tl.sin`, `tl.math.sin`
@@ -758,8 +827,11 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
 - `tl.exp2` (Real semantics: `tl.exp(x * log(2))`)
 - `tl.abs`
 
-These operate on the `.real` channel. `tl.abs(x)` is desugared to
-`tl.where(x < 0, 0 - x, x)` in the current real-valued semantics.
+These operate on the `.real` channel. On a floating input `tl.abs(x)` keeps
+the input dtype (an fp16 or bf16 tile stays narrow, as in Triton 3.7.1); on an
+integer input it is desugared to `tl.where(x < 0, 0 - x, x)` over exact
+integers, so `abs` of the minimum `int32` is not wrapped (see the integer
+width note above).
 The `tl.math.*` namespace and `tl.extra.cuda.libdevice.*` aliases lower to
 the same mathematical operator at the algorithm layer; they are not proofs
 of CUDA libdevice's bit-level approximation, which belongs to the
@@ -778,12 +850,22 @@ ComputeCorrect gap contract path (#1).
   a trailing unit axis). As in Triton, `tl.flip(x)` without a dimension is
   rejected, and so is `tl.flip(x, axis=N)`: Triton 3.7.1's `flip(x, dim=None)`
   has no `axis` keyword.
+- `tl.min(x)` and `tl.min(x, axis=N)`. As in Triton 3.7.1
+  ([`min`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L236)),
+  an fp16, bf16 or fp8 tile is converted to fp32 before the reduction, the
+  same conversion `tl.max` applies; the result is fp32.
 - `keep_dims=true|false`
 - `tl.max(x, axis=N, return_indices=True)` returns a (value, index) tuple
   consumable only via the multi-assign binding form
   `vmax, imax = tl.max(x, axis=N, return_indices=True)`. Use
   [`ComputeCorrect.OutputPairWhere`](/VeriTile/proofs/correctness-surfaces/) for the
   paired-channel correctness surface.
+- `vmin, imin = tl.min(x, axis=N, return_indices=True)` is the same form for
+  the minimum. Triton 3.7.1 (`standard.min`) promotes bf16 to fp32 and then
+  reduces the value with its leftmost index; in the exact model that is
+  `tl.min(x, axis=N)` paired with `tl.argmin(x, axis=N)`. Triton keeps an
+  fp16 or 8-bit floating operand narrow in this form, which is not modeled,
+  so those operands are rejected; convert them with `.to(tl.float32)`.
 
 Omitted `axis` follows Triton's `axis=None` behavior: reduce over all
 dimensions. Explicit `axis=N` reduces one axis. A sum on the real channel is
@@ -891,7 +973,10 @@ Supported stores:
   takes the value's dtype.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
-  composition's result type, as in Triton. An integer operand is rejected; convert it first.
+  composition's result type, as in Triton. An integer `x` beside a floating
+  bound is converted to fp32 first, as Triton 3.7.1 makes tensors of the
+  bounds before typing `x`; with only integer bounds it is rejected, as in
+  Triton.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
 - `tl.sqrt_rn` on fp32 is the correctly rounded root, a different operation
   from `tl.sqrt` (an unspecified function, since Triton's instruction is
@@ -920,8 +1005,9 @@ Supported stores:
 - An int32 value converts to bf16 or fp16 with one rounding, by `.to` or by a
   store through a narrow pointer. Integers whose width is not retained
   (results of integer arithmetic, 64-bit values) are rejected there.
-- fp32 `%` is `fma(-trunc(x / y), y, x)`, as Triton lowers it: the quotient is
-  rounded, truncated toward zero, and one fused operation follows. This is not
+- fp32 `%` is `fma(-trunc(tl.div_rn(x, y)), y, x)`, as Triton lowers it: the
+  quotient is the correctly rounded `div.rn.f32`, not the `div.full.f32` of
+  `/`; it is truncated toward zero, and one fused operation follows. This is not
   the exact remainder. The truncation is modeled through a 64-bit integer, so
   a kernel whose quotient leaves that range has no floating-point value here.
   Triton returns `x` when `y` is infinite; infinities are outside the model.
@@ -935,6 +1021,12 @@ Supported stores:
   operation fp32, and an integer literal is int32, which gives fp16 beside
   fp16 and fp32 beside bf16. An integer literal beside both bf16 and fp16
   operands is rejected: Triton's result type then depends on operand order.
+- A `tl.fma` result must be assigned to a variable before it is used in
+  another expression or a `.to` conversion (`r = tl.fma(a, b, c)`, then
+  `r * 2.0`). The fused operation is kept as one node, so it is not rewritten
+  into separately rounded arithmetic. Triton accepts the nested form; this is
+  a restriction of the DSL, which reports it, and the assigned form has the
+  same meaning.
 - An integer tensor (any non-scalar integer value, or a signed integer
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
@@ -999,11 +1091,15 @@ Supported stores:
   for a float; the DSL expands `if x` as `if x != 0`. A tensor with more than
   one element is rejected by both.
 - **A variable assigned under a runtime `if` has one type on both paths.**
-  Triton 3.7.1 rejects a variable whose dtype or shape differs between the
-  two branches, or between a branch and the value from before the `if`. The
-  DSL rejects the same programs. A variable assigned on one path only is not
-  defined after the `if`. A condition that is a compile-time constant selects
-  one branch and is not subject to this.
+  Triton 3.7.1 rejects a variable whose dtype, shape or floating precision
+  differs between the two branches, or between a branch and the value from
+  before the `if`; a variable bound before the `if` keeps that type even when
+  both branches agree on another. fp32 and fp64 share the DSL's `.real`
+  register and differ in their recorded precision, so `a = a.to(tl.float64)`
+  under a runtime `if` is rejected. The DSL rejects the same programs. A
+  variable assigned on one path only is not defined after the `if`. A
+  condition that is a compile-time constant selects one branch and is not
+  subject to this.
 - **`tl.min` and `tl.max` of integer tiles.** Triton 3.7.1 gives int32 for
   int8 and int32 values and keeps int64 and unsigned values. The integer
   channels have a maximum reduction only, so `tl.min` is the negated maximum
@@ -1050,7 +1146,8 @@ Supported stores:
   tensor to any shape, and any other tensor only to a shape of its own rank:
   `tl.broadcast_to(x, [4, 4])` with `x` of shape `[4]` is rejected, and
   `tl.broadcast_to(x[None, :], [4, 4])` is the way to write it. A Python
-  number is rejected too. The DSL used to accept both.
+  number or bool is rejected too (write the tile with `tl.full`). The DSL
+  used to accept all three.
 - **The operand of an atomic is converted to the pointer's element type**,
   as Triton 3.7.1 does. `tl.atomic_add(X + o, i)` on an fp32 region converts
   the int32 value to fp32 and adds in fp32; on an int32 region a float
@@ -1068,16 +1165,19 @@ Supported stores:
   `tl.atomic_xor` they have no execution semantics yet. `tl.atomic_xchg` on
   fp32 or fp64 storage is rejected, though Triton accepts it.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
-  An integer tensor is a variable or a value with a shape; a literal or a
-  named constant is a Python number and keeps the literal rules, so
-  `a = 3; h * a` and `h * 3` differ. With bf16, both operands are converted
+  An integer tensor is a value with a shape, or a zero-dimensional runtime
+  integer: a variable, a load, `tl.program_id`, a conversion, or arithmetic
+  on one of them, in parentheses or not and on either side. A literal,
+  literal arithmetic, a named constant and a `tl.static_range` index are
+  Python numbers and keep the literal rules, so `a = 3; h * a` and
+  `h * tl.load(I)` are fp32 while `h * 3` and `h * (1 + 2)` stay bf16. With bf16, both operands are converted
   to fp32 in `+ - * / %`, comparisons, `tl.maximum`, `tl.minimum` and
   `tl.where`. With fp16, the integer is converted to fp16 and the operation
   is an fp16 one, except in `/` and `%`, where both are converted to fp32.
   The conversion to fp16 needs an integer whose type the DSL has recorded
-  (a value loaded from int8, int32 or an unsigned region); beside fp16 a
-  variable assigned a literal or a `tl.arange` is rejected: convert it
-  explicitly.
+  (a value loaded from int8, int32 or an unsigned region, or a variable
+  assigned a literal in the int32 range); beside fp16 integer arithmetic or a
+  `tl.arange` is rejected: convert it explicitly.
 - **A variable assigned an integer literal is an int32 tensor**, as in
   Triton 3.7.1, where an assignment converts a Python number to a tensor. A
   use reads the variable: after `a = 1`, `a + i` is integer arithmetic,
@@ -1215,12 +1315,16 @@ Supported stores:
   keeps its type and nothing first assigned in the body, nor the index, is
   read after it. Otherwise, for a literal count of at most 64, it expands
   the iterations one after another with the index bound to 0, 1, ...: a
-  variable may then change dtype or shape between iterations and stays
-  defined after the loop, as in Triton 3.7.1. A count given by a named
-  constant cannot be expanded this way and such a loop is rejected.
+  variable may then change dtype, shape or floating precision between
+  iterations, and after the loop it has the type of the last iteration (its
+  type before the loop for a count of 0), as in Triton 3.7.1. Nested loops
+  are expanded the same way. A count given by a named constant cannot be
+  expanded this way and such a loop is rejected.
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
-  variable that enters a `range` loop and leaves its body with another dtype
-  or shape; the DSL rejects the same programs. Triton unrolls a
+  variable that enters a `range` or `while` loop and leaves its body with
+  another dtype, shape or floating precision (fp32 and fp64 are different
+  types); the DSL rejects the same programs. A conversion that returns to
+  the entry type before the end of the body is accepted. Triton unrolls a
   `tl.static_range` loop and accepts the change there; the DSL then expands
   the iterations when the count is a literal, and rejects the loop when the
   count is a named constant.
@@ -1395,7 +1499,10 @@ The exact algorithm layer uses an `ℝ` abstraction:
 
 - Real data is modeled as `WithBot ℝ`.
 - `-inf` is modeled exactly as `⊥`.
-- `exp ⊥ = 0` and `sigmoid ⊥ = 0` are built into the semantics.
+- `exp ⊥ = 0` is built into the semantics. Negation keeps `⊥` (there is no
+  `+inf`), so `tl.sigmoid(-inf)`, which is `1 / (1 + exp(-x))`, evaluates to
+  `1` here where IEEE gives `0`. The core
+  `Op.sigmoid`, with `sigmoid ⊥ = 0`, is no longer produced by the DSL.
 - Memory stores demote `⊥` with a default value; well-formed kernels should not
   store `⊥`.
 
@@ -1501,14 +1608,19 @@ current semantic contract.
 | Loops | Supported | Bounded `tl.for`; `tl.static_range` alias backed by the same loop AST |
 | Conditionals | Limited | Scalar `if cond { ... }` and `tl.if cond { ... }` (and `... else { ... }`); no `break` or `continue` |
 | Multi-assign | Supported | `x, y = e1, e2` parallel binding; `value, index = tl.max(..., return_indices=True)` tuple-op binding |
+| Arithmetic | Supported | `+`, `-`, `*`, `/` (and `tl.add`, `tl.sub`, `tl.mul`) on same-channel numeric operands; `//`, `%` on integer channels; `tl.cdiv` on integer channels; `ptr + nat` for pointer offsets |
+| Multi-assign | Supported | `x, y = e1, e2` parallel binding; `value, index = tl.max(..., return_indices=True)` / `tl.min(...)` tuple-op binding |
 | Arithmetic | Supported | `+`, `-`, `*`, `/` (and `tl.add`, `tl.sub`, `tl.mul`) on same-channel numeric operands; `//`, `%` on integer channels; `tl.cdiv` on `.nat`; `ptr + nat` for pointer offsets |
 | Comparisons | Supported | `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or `.nat` |
-| Boolean ops | Supported | `tl.logical_and`, `tl.logical_or`, `tl.logical_not`, plus `&`, `|`, `~` mask spellings |
+| Boolean ops | Supported | `a.logical_and(b)`, `a.logical_or(b)`, `not a`, plus `&`, `|`, `~` mask spellings; `tl.logical_*` functions do not exist in Triton 3.7.1 |
+| Tensor methods | Supported | `x.f(args)` as `tl.f(x, args)` for every `tl.f` the DSL supports |
 | Nat bitwise ops | Limited | `&`, `|`, `^`, `<<`, `>>` on `.nat`; no `.nat ~` and no signed fixed-width bitwise semantics yet |
 | Pointwise select | Supported | `tl.where(cond, a, b)` with scalar lifting and matching non-scalar shapes |
 | Unary math | Supported | `tl.exp`, `tl.exp2`, `tl.log`, `tl.log2`, `tl.sigmoid`, `tl.sqrt`, `libdevice.tanh`, `tl.sin`, `tl.cos`, `libdevice.tan`, `libdevice.atan`, `libdevice.cosh`, `libdevice.sinh`, `tl.erf`, `tl.extra.cuda.libdevice.erf`; floating dtype tags project to `.real` for algorithm proofs |
 | Reductions | Supported | `tl.sum`, `tl.max` with optional `axis=` (or positional axis) and `keep_dims` over `.real` or floating-tagged tiles; floating tags project to `.real`; `tl.max(..., return_indices=True)` returns a value/index tuple via multi-assign |
 | Directed scans | Limited | `tl.cumsum`, `tl.cumprod` with optional `reverse=True/False` (prefix/suffix fold) over `.real` or floating-tagged tiles; `tl.associative_scan` (combine functions) is not modelled and rejected |
+| Reductions | Supported | `tl.sum`, `tl.max` with optional `axis=` (or positional axis) and `keep_dims` over `.real` or floating-tagged tiles; floating tags project to `.real`; `tl.max(..., return_indices=True)` and `tl.min(..., return_indices=True)` return a value/index tuple via multi-assign |
+| Directed scans | Limited | `tl.cumsum`, `tl.cumprod`, `tl.associative_scan(x, sum/prod/max/min, axis=N)` with optional `reverse=True/False` (prefix/suffix fold) over `.real` or floating-tagged tiles; no arbitrary combine functions |
 | Index/order ops | Limited | `tl.argmax`, `tl.argmin` with a static axis and `tl.sort` along the last dimension, over `.real` or floating-tagged tiles; arg ties return the smallest axis index, sort is ascending |
 | Broadcast | Supported | ND same-dim, scalar-to-tile, and dimension-`1` expansion |
 | Shape construction | Limited | `tl.arange`, `tl.full`, `tl.zeros`, rank-1 `[:, None]` / `[None, :]`, literal-axis `tl.expand_dims` |
@@ -1526,7 +1638,8 @@ current semantic contract.
 | Randomness | Limited | Deterministic `tl.rand` with explicit source integer profiles, Philox rounds and canonical binary32 conversion; no mutable RNG or probabilistic model |
 | Indirection | Limited | Typed index loads can feed pointer arithmetic for gather/paged-KV style data-dependent addresses (#1); no alias/bounds/page-ownership proof layer yet |
 | Block pointers | Limited | `tl.make_block_ptr`, `tl.advance`, block-pointer load/store with checked-axis zero padding / store skip; no hardware/TMA behavior |
-| Atomics / async / barriers | Limited | `tl.atomic_add` has an AlgKernel `Stmt.atomicAdd` marker, sequential single-program semantics, trace payload vocabulary, and a Real grid-merge sum theorem. `tl.atomic_xchg` / `tl.atomic_cas` now project to return-valued `Stmt.atomicRMW` markers and have single-cell RMW fold semantics, executable statement semantics, stateful trace emission, and a single-cell grid launcher relation with an explicit linearization witness. Other `tl.atomic_*`, `tl.async_copy`, `tl.async_wait`, and `tl.debug_barrier` lower to compute-facing failure markers only; async/TMA discipline remains documented but not implemented; no full scheduler, executable barriers, executable async copy semantics, TMA AST, or IEEE atomic semantics (#1) |
+| Atomics / async / barriers | Limited | `tl.atomic_add` has an AlgKernel `Stmt.atomicAdd` marker, sequential single-program semantics, trace payload vocabulary, and a Real grid-merge sum theorem. `tl.atomic_xchg` / `tl.atomic_cas` now project to return-valued `Stmt.atomicRMW` markers and have single-cell RMW fold semantics, executable statement semantics, stateful trace emission, and a single-cell grid launcher relation with an explicit linearization witness. Other `tl.atomic_*`, `tl.async_copy`, `tl.async_wait`, and `tl.debug_barrier` lower to compute-facing failure markers only; `tl.device_assert(cond[, msg][, mask=m])` has no effect, as Triton 3.7.1 removes it under the default `debug=False` (the model does not describe `debug=True`, which keeps the check and traps); async/TMA discipline remains documented but not implemented; no full scheduler, executable barriers, executable async copy semantics, TMA AST, or IEEE atomic semantics (#1) |
+| Atomics / async / barriers | Limited | `tl.atomic_add` has an AlgKernel `Stmt.atomicAdd` marker, sequential single-program semantics, trace payload vocabulary, and a Real grid-merge sum theorem. `tl.atomic_xchg` / `tl.atomic_cas` now project to return-valued `Stmt.atomicRMW` markers and have single-cell RMW fold semantics, executable statement semantics, stateful trace emission, and a single-cell grid launcher relation with an explicit linearization witness. Other `tl.atomic_*` and `tl.debug_barrier` lower to compute-facing failure markers only; `tl.async_copy` and `tl.async_wait` are rejected, as Triton 3.7.1 has neither; async/TMA discipline remains documented but not implemented; no full scheduler, executable barriers, executable async copy semantics, TMA AST, or IEEE atomic semantics (#1) |
 | Floating point fidelity | Limited | Exact mathematical and abstract cast/store layers, plus separate software bf16/fp32 models and guarded FP proofs; no full compiler/GPU conformance theorem (#1) |
 
 ## Expressiveness Matrix
@@ -1582,6 +1695,11 @@ A lifter is only useful for kernels whose operations are already representable.
   Triton 3.7.1 accepts are checked and accepted; they order the atomic
   against other memory operations, which are not modelled, and do not change
   the value it reads or writes.
+- Cache and ordering hints beyond the accepted ones: `tl.load` and `tl.store`
+  accept `eviction_policy`, the Triton 3.7.1 `cache_modifier` values (load:
+  `.ca`, `.cg`, `.cv`; store: `.wb`, `.cg`, `.cs`, `.wt`) and, on `tl.load`,
+  `volatile=True/False`, all without effect on single-program semantics.
+  Other values are rejected as Triton rejects them.
 - Higher-rank bracket slicing beyond the currently supported rank-1
   `[:, None]` / `[None, :]` forms. Use `tl.expand_dims(e, axis=N)` for
   explicit unit-axis insertion.

@@ -466,6 +466,24 @@ private partial def stmtRegionsWith (assigned : RegionBindings)
             | _ => acc) []
       let nextAssigned := bindRegister (bindRegister assigned lhs0) lhs1
       (exprRegions assigned e ++ kwargRegions, [], nextAssigned)
+  | `(tritonStmt| $lhs0:ident, $lhs1:ident = tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+      let kwargRegions : List (TSyntax `term) :=
+        kwargs.foldl
+          (fun (acc : List (TSyntax `term)) (kw : TSyntax `tritonReduceKwarg) =>
+            match kw with
+            | `(tritonReduceKwarg| $_:ident = $val:tritonExpr) => acc ++ exprRegions assigned val
+            | _ => acc) []
+      let nextAssigned := bindRegister (bindRegister assigned lhs0) lhs1
+      (exprRegions assigned e ++ kwargRegions, [], nextAssigned)
+  | `(tritonStmt| $lhs0:ident, $lhs1:ident := tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+      let kwargRegions : List (TSyntax `term) :=
+        kwargs.foldl
+          (fun (acc : List (TSyntax `term)) (kw : TSyntax `tritonReduceKwarg) =>
+            match kw with
+            | `(tritonReduceKwarg| $_:ident = $val:tritonExpr) => acc ++ exprRegions assigned val
+            | _ => acc) []
+      let nextAssigned := bindRegister (bindRegister assigned lhs0) lhs1
+      (exprRegions assigned e ++ kwargRegions, [], nextAssigned)
   | `(tritonStmt| $lhs0:ident, $lhs1:ident $[, $lhsRest:ident]* = $rhs0:tritonExpr, $rhs1:tritonExpr $[, $rhsRest:tritonExpr]*) =>
       let lhs := #[lhs0, lhs1] ++ lhsRest
       let rhs := #[rhs0, rhs1] ++ rhsRest
