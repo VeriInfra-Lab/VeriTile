@@ -50,6 +50,7 @@ globs = ["VeriTile.Math.+"]
 name = "FPFrontendRegressions"
 globs = [
   "tests.lean.RoundTowardZeroCast",
+  "tests.lean.MaxAxisArgument",
   "tests.lean.NarrowFloatMinReduction",
   "tests.lean.MinReturnIndices",
   "tests.lean.ComputedSignedShiftRight",
@@ -85,6 +86,7 @@ globs = [
   "tests.lean.Int32ToNarrowFloat",
   "tests.lean.SignedBesideUnsigned",
   "tests.lean.FloatRemainder",
+  "tests.lean.KeepDimsPythonBool",
   "tests.lean.FloorAndCeil",
   "tests.lean.RoundedSquareRoot",
   "tests.lean.RangeIndexFloatLiteral",
@@ -218,6 +220,7 @@ name = "FinalRegressions"
 # These modules are owned by VeriTile. VeriTileBench has its own tests.lean modules.
 globs = [
   "tests.lean.RoundTowardZeroCast",
+  "tests.lean.MaxAxisArgument",
   "tests.lean.NarrowFloatMinReduction",
   "tests.lean.MinReturnIndices",
   "tests.lean.ComputedSignedShiftRight",
@@ -338,6 +341,7 @@ globs = [
   "tests.lean.Int32ToNarrowFloat",
   "tests.lean.SignedBesideUnsigned",
   "tests.lean.FloatRemainder",
+  "tests.lean.KeepDimsPythonBool",
   "tests.lean.FloorAndCeil",
   "tests.lean.RoundedSquareRoot",
   "tests.lean.RangeIndexFloatLiteral",

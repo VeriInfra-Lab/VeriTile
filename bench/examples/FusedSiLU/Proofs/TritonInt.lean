@@ -62,7 +62,7 @@ theorem fused_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
     BlockState.writeMemTypedR]
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
-    simp [hxs, hgs, hrs]
+    simp [hxs, hgs, hrs, NumericDType.div, WithBot.map, Real.sigmoid_def]
   · rcases hmiss with hr | ho
     · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
     · by_cases hr : r = "out"
@@ -178,7 +178,7 @@ theorem silu_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 104
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
-    simp [hzs]
+    simp [hzs, NumericDType.div, WithBot.map, Real.sigmoid_def]
   · rcases hmiss with hr | ho
     · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
     · by_cases hr : r = "silu"

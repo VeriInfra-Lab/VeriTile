@@ -132,8 +132,10 @@ def parseMaxReturnIndicesKwargs (dims : List (TSyntax `term))
     | `(tritonReduceKwarg| return_indices=False)
     | `(tritonReduceKwarg| return_indices=false) =>
         Macro.throwError (ctx ++ " tuple binding requires `return_indices=True`")
+    | `(tritonReduceKwarg| keep_dims=False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         Macro.throwError (ctx ++ " return_indices: `keep_dims` is not supported")
+    | `(tritonReduceKwarg| keep_dims=True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         Macro.throwError (ctx ++ " return_indices: `keep_dims` is not supported")
     | `(tritonReduceKwarg| $name:ident = $value:tritonExpr) =>
@@ -1766,6 +1768,37 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.rand($_:tritonExpr, $_:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.rand($_:tritonExpr, $_:tritonExpr, n_rounds=$_:tritonExpr)) =>
       Macro.throwError "tl.rand requires source-profile preprocessing in a triton block"
+  | `(tritonExpr| tl.fdiv($a:tritonExpr, $b:tritonExpr, $name:ident = $_:tritonExpr)) => do
+      unless name.getId.eraseMacroScopes.toString == "ieee_rounding" do
+        Macro.throwError "tl.fdiv: the only keyword is `ieee_rounding`"
+      -- Triton 3.7.1 ignores `ieee_rounding`: the division is `div.full.f32`
+      -- on fp32 either way.
+      expandExpr env (← `(tritonExpr| tl.fdiv($a, $b)))
+  | `(tritonExpr| tl.fdiv($a:tritonExpr, $b:tritonExpr)) => do
+      -- Triton 3.7.1's `fdiv` converts both operands to tensors, requires
+      -- floating types and emits the same instruction as `/`: `div.full.f32`
+      -- on fp32 and `div.rn.f64` on fp64. fp16 and bf16 do not compile, and a
+      -- Python integer becomes an int32 tensor, which is rejected.
+      let a' ← expandExpr env a
+      let b' ← expandExpr env b
+      let floatLiteral (stx : TSyntax `tritonExpr) : Bool :=
+        match stx with
+        | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
+        | _ => Bool.false
+      let precision (stx : TSyntax `tritonExpr) (e : EOut) : Option DInfo :=
+        if floatLiteral stx then none
+        else if e.dtype == .real then e.computeDType? else some e.dtype
+      let pa := precision a a'
+      let pb := precision b b'
+      let ok (p : Option DInfo) : Bool := p == some .fp32 || p == some .real
+      -- A Python float becomes an fp32 tensor first; beside fp32 that is the
+      -- constant `/` uses, so only that pairing is accepted for a literal.
+      let accepted :=
+        (ok pa && pa == pb) ||
+        (floatLiteral a && pb == some .fp32) || (floatLiteral b && pa == some .fp32)
+      unless accepted do
+        Macro.throwError "tl.fdiv: operands must both be fp32 or both fp64 (a Python float beside fp32); Triton rejects integer operands and does not compile fp16 or bf16"
+      expandExpr env (← `(tritonExpr| ($a) / ($b)))
   | `(tritonExpr| tl.div_rn($a:tritonExpr, $b:tritonExpr)) => do
       let a' ← expandExpr env a
       let b' ← expandExpr env b
@@ -2114,12 +2147,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       | `(tritonExpr| $n:num) =>
           expandReduceMax expandExpr env a #[← `(tritonReduceKwarg| $n:num)]
       | _ =>
-          let a' ← expandExpr env a
-          let b' ← expandExpr env b
-          ensureDType .real a'.dtype "tl.max"
-          ensureDType .real b'.dtype "tl.max"
-          let (bc, outShape) ← broadcastTerm a'.shape b'.shape "tl.max"
-          pure ⟨← `(Op.max2 $bc $a'.term $b'.term), .real, outShape, none, none⟩
+          -- `tl.max(input, axis=None, ...)`: Triton 3.7.1 reads the second
+          -- positional argument as the reduction axis and rejects a tensor
+          -- or float there. The element-wise maximum is `tl.maximum`.
+          Macro.throwErrorAt b "tl.max: Triton 3.7.1 reads the second positional argument as the reduction axis, which must be an integer constant; the element-wise maximum of two tensors is tl.maximum(a, b)"
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr)) => do
       expandMinMax expandExpr env "tl.maximum" (← `(Op.gt)) a b
   | `(tritonExpr| tl.minimum($a:tritonExpr, float ($arg:term))) => do
@@ -3575,7 +3606,10 @@ private partial def annotateIntegerLoads (regions : Inference.RegionDTypes)
       | some _ => `(tritonDType| tl.uint64)
       | none => match Inference.pointerElementDType? regions pointers p with
         | some .nat => `(tritonDType| tl.natural_view)
-        | some .int => `(tritonDType| tl.int64)
+        | some .int =>
+            if (unsignedPointerWidth? [] (Inference.regionInt16Width? regions) p).isSome then
+              `(tritonDType| tl.int16)
+            else `(tritonDType| tl.int64)
         | some .int8 => `(tritonDType| tl.int8)
         | _ => return none
     let kwName : Ident := mkIdent `dtype
@@ -3929,19 +3963,33 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
               "`; Triton rejects any keyword but `mask`, `sem` and `scope`")
       | _ =>
           Macro.throwError (op ++ ": Triton rejects any keyword but `mask`, `sem` and `scope`")
+  -- Whether an atomic on `p` acts on fp32 or declared fp64 storage, where a
+  -- Python float operand is an fp32 constant first.
+  let atomicFP32Literal (p : TSyntax `tritonExpr) : MacroM Bool := do
+    let elem? ← match ← expandStaticPtrExpr env p with
+      | some sp =>
+          match regionTermName sp.region with
+          | some name => pure (Inference.lookupRegionDType regionDTypes name)
+          | none => pure none
+      | none => pure (Inference.pointerElementDType? regionDTypes ptrElems p)
+    if elem? == some .fp32 then return Bool.true
+    return (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real
   let expandAtomicRMWCore (opName : String) (opTerm : TSyntax `term)
       (dest : Option Ident) (p input : TSyntax `tritonExpr)
       (extraInput : Option (TSyntax `tritonExpr)) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
+    -- On fp32 or fp64 storage a float literal operand is the fp32 constant.
+    let fp32Literal ← atomicFP32Literal p
+    let round (e : EOut) : MacroM EOut := if fp32Literal then literalThroughFP32 e else pure e
     -- An RMW's returned value comes from memory, not from its input operand.
     -- Operand storage provenance must not become provenance of that result.
-    let input' := (← expandExpr env input).forgetStorageWidth
+    let input' ← round (← expandExpr env input).forgetStorageWidth
     ensureAlgorithmOnly opName input'
     let extra' ←
       match extraInput with
       | none => pure none
       | some extra => do
-          let e := (← expandExpr env extra).forgetStorageWidth
+          let e ← round (← expandExpr env extra).forgetStorageWidth
           ensureAlgorithmOnly opName e
           ensureDType input'.dtype e.dtype opName
           pure (some e)
@@ -5388,6 +5436,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
             | some .int => pure (some (← `((⟨IntType.i64, FitKind.wraps⟩ : IntCheck))))
             | _ => pure none
       expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs width
+        (fp32Literal := ← atomicFP32Literal p)
   | `(tritonStmt| tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       checkOpaqueAtomicKwargs "tl.atomic_max" kwargs
       discard <| atomicOperand "tl.atomic_max" p v
