@@ -14,8 +14,14 @@ open FP.Structural
 
 set_option maxHeartbeats 1200000
 
+/-- Triton 3.7.1's `tl.sigmoid(z)`, the composition `1 / (1 + exp(-z))`. -/
+def sigmoidValue {α : Type} (M : Algebra α) (z : α) : α :=
+  M.binary (some .fp64) .real .div (M.literal (some .fp64) .real 1)
+    (M.binary (some .fp64) .real .add (M.literal (some .fp64) .real 1)
+      (M.unary (some .fp64) .exp (floatNegate M (some .fp64) .real z)))
+
 def siluValue {α : Type} (M : Algebra α) (z : α) : α :=
-  M.binary (some .fp64) .real .mul z (M.unary (some .fp64) .sigmoid z)
+  M.binary (some .fp64) .real .mul z (sigmoidValue M z)
 
 def resultValue {α : Type} (M : Algebra α) (x g r : α) : α :=
   M.cast none .real .bf16 (M.binary (some .fp64) .real .add r
@@ -61,7 +67,7 @@ theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock :
     Function.comp_def, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
-    simp [hzs, siluValue]
+    simp [hzs, siluValue, sigmoidValue, ofFloat, toFloat]
   · apply (State.scatter_frame _ _ _ _ r o ?_ _).trans rfl
     rcases hmiss with hr | ho
     · exact Or.inl hr
@@ -109,7 +115,7 @@ theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock 
     Function.comp_def, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [State.scatter_readback _ _ _ _ (i, PUnit.unit) hinj]
-    simp [hxs, hgs, hrs, siluValue, resultValue, ofFloat, toFloat]
+    simp [hxs, hgs, hrs, siluValue, sigmoidValue, resultValue, ofFloat, toFloat]
   · apply (State.scatter_frame _ _ _ _ r o ?_ _).trans rfl
     rcases hmiss with hr | ho
     · exact Or.inl hr

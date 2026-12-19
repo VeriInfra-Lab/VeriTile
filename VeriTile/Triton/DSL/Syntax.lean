@@ -52,6 +52,23 @@ syntax (name := tritonRandRoundsKw) "tl.rand(" tritonExpr ", " tritonExpr "," "n
 syntax (name := tritonRandProfiled) "tl.__rand_profiled(" term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 -- Only explicitly bound source helpers are admitted by the random prepass.
 syntax (name := tritonSourceHelperCall) (priority := low) ident "(" tritonExpr ")" : tritonExpr
+-- A Triton tensor method `x.f(args)` is `tl.f(x, args)` (Triton 3.7.1 binds
+-- each tensor member with `_tensor_member_fn`). These forms are only parsed
+-- here; the `triton { }` elaborator rewrites them to the function call before
+-- expansion. Specific method forms such as `.to(...)` take precedence.
+declare_syntax_cat tritonMethodArg
+syntax tritonExpr : tritonMethodArg
+syntax ident "=" tritonExpr : tritonMethodArg
+syntax ident "=" tritonDType : tritonMethodArg
+syntax ident "=" str : tritonMethodArg
+syntax "(" tritonExpr,* ")" : tritonMethodArg
+syntax "[" tritonExpr,* "]" : tritonMethodArg
+syntax tritonReduceKwarg : tritonMethodArg
+syntax tritonMemKwarg : tritonMethodArg
+syntax:max (name := tritonTensorMethodCall) (priority := 50)
+  tritonExpr:max noWs "." ident noWs "(" tritonMethodArg,* ")" : tritonExpr
+syntax:max (name := tritonDottedTensorMethodCall) (priority := 50)
+  ident noWs "(" tritonMethodArg,* ")" : tritonExpr
 syntax (name := tritonUniform32Profiled) "tl.__uniform32_profiled(" tritonExpr ")" : tritonExpr
 syntax (name := tritonUnsignedAddProfiled) "tl.__unsigned_add_profiled(" num ", " term ", " term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax (name := tritonUnsignedMulProfiled) "tl.__unsigned_mul_profiled(" num ", " term ", " term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
@@ -137,6 +154,12 @@ syntax "tl.implicit_store_cast(" tritonExpr ", " tritonDType ")" : tritonExpr
 -- operand itself, and only a 32-bit integer is accepted.
 syntax "tl.asm_word32_operand(" tritonExpr ")" : tritonExpr
 syntax "tl.bitcast(" tritonExpr ", " tritonDType ")" : tritonExpr
+-- Triton 3.7.1 spells a bitcast `tl.cast(x, dtype, bitcast=True)`; the
+-- elaborator rewrites it to the internal `tl.bitcast` form above.
+syntax (name := tritonCastBitcast) "tl.cast(" tritonExpr ", " tritonDType ", " "bitcast=True" ")" : tritonExpr
+-- Pasted Python sources reach the DSL with `True` spelled `true`. Existing
+-- tokens only: a new `bitcast=true` atom would change how every source lexes.
+syntax (name := tritonCastBitcastLower) "tl.cast(" tritonExpr ", " tritonDType ", " &"bitcast" "=" "true" ")" : tritonExpr
 syntax:max (name := tritonMethodBitcast) tritonExpr:max noWs "." "to" "(" tritonDType "," "bitcast=True" ")" : tritonExpr
 syntax:max (name := tritonIdentMethodBitcast) ident noWs "." "to" "(" tritonDType "," "bitcast=True" ")" : tritonExpr
 syntax (name := tritonIdentMethodBitcastSpaced) ident "." "to" "(" tritonDType "," "bitcast=True" ")" : tritonExpr
@@ -253,6 +276,7 @@ tree annotation records the compiler configuration; it supplies no FP law. -/
 syntax "tl.sum(" tritonExpr ", " "axis" "=" num ", " "tree=" "$(" term ")"
   ", " "keep_dims" "=" "true" ")" : tritonExpr
 syntax "tl.max(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
+syntax "tl.softmax(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.max(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax ident : tritonScanOp
@@ -328,6 +352,10 @@ syntax "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.broadcast_to(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 
 syntax "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ")" : tritonExpr
+-- Triton 3.7.1 `tl.full(shape, value, dtype)` with a positional dtype. The
+-- kind keeps the name the optional constexpr adapters already match on.
+syntax (name := FloatDTypeConstants.fullPositionalType) "tl.full(" "[" tritonExpr,* "]" ", "
+  tritonExpr ", " tritonDType ")" : tritonExpr
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " ident "=" tritonDType ")" : tritonExpr
 -- `triton.language.full(shape, value, dtype)` also takes the dtype positionally.
 syntax (priority := low) "tl.full(" "[" tritonExpr,* "]" ", " tritonExpr ", " tritonDType ")" : tritonExpr
@@ -472,11 +500,14 @@ syntax "tl.atomic_xchg(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : 
 syntax "tl.atomic_cas(" tritonExpr ", " tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonStmt
 syntax ident ", " ident " = " "tl.max(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
 syntax ident ", " ident " := " "tl.max(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
+syntax ident ", " ident " = " "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
+syntax ident ", " ident " := " "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonStmt
 syntax "tl.async_copy(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonStmt
 syntax "tl.async_wait()" : tritonStmt
 syntax "tl.debug_barrier()" : tritonStmt
 syntax "tl.static_print(" term ")" : tritonStmt
 syntax "tl.static_assert(" tritonExpr ("," str)? ")" : tritonStmt
+syntax "tl.device_assert(" tritonExpr ("," str)? ("," &"mask" "=" tritonExpr)? ")" : tritonStmt
 syntax (name := tritonReturn) "return" : tritonStmt
 syntax "tl.for " ident " in " "$(" term ")" " { " tritonStmt* " }" : tritonStmt
 syntax "tl.for " ident " in " num " { " tritonStmt* " }" : tritonStmt
