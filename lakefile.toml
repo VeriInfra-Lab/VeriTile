@@ -49,6 +49,7 @@ globs = ["VeriTile.Math.+"]
 [[lean_lib]]
 name = "FPFrontendRegressions"
 globs = [
+  "tests.lean.RoundTowardZeroCast",
   "tests.lean.MaxAxisArgument",
   "tests.lean.NarrowFloatMinReduction",
   "tests.lean.MinReturnIndices",
@@ -218,6 +219,7 @@ globs = [
 name = "FinalRegressions"
 # These modules are owned by VeriTile. VeriTileBench has its own tests.lean modules.
 globs = [
+  "tests.lean.RoundTowardZeroCast",
   "tests.lean.MaxAxisArgument",
   "tests.lean.NarrowFloatMinReduction",
   "tests.lean.MinReturnIndices",

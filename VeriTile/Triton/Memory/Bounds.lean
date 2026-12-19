@@ -75,6 +75,7 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .full _ e => e.MemorySafe bounds
   | .withPrecision _ _ e => e.MemorySafe bounds
   | .castFloat _ _ e => e.MemorySafe bounds
+  | .castFloatTowardZero _ _ e => e.MemorySafe bounds
   | .castNatToInt e => e.MemorySafe bounds
   | .negFloat _ e => e.MemorySafe bounds
   | .absFloat _ e => e.MemorySafe bounds

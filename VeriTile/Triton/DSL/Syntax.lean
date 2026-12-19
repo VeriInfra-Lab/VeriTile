@@ -149,6 +149,9 @@ syntax "tl.where(" tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "(" tritonExpr " if " tritonExpr " else " tritonExpr ")" : tritonExpr
 syntax "tl.toReal(" tritonExpr ")" : tritonExpr
 syntax "tl.cast(" tritonExpr ", " tritonDType ")" : tritonExpr
+/- Triton 3.7.1 `fp_downcast_rounding` ("rtne" or "rtz") on a narrowing
+floating conversion. -/
+syntax "tl.cast(" tritonExpr ", " tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
 -- Internal call-signature lowering of the destination conversion. Unlike an
 -- explicit source cast, storing a value already in that dtype is an identity.
 syntax "tl.implicit_store_cast(" tritonExpr ", " tritonDType ")" : tritonExpr
@@ -180,6 +183,10 @@ syntax (name := tritonIdentMethodCastDTypeIdentSpaced) ident "." "to" "(" ident 
 syntax:max (name := tritonMethodCast) tritonExpr:max noWs "." "to" "(" tritonDType ")" : tritonExpr
 syntax:max (name := tritonIdentMethodCast) ident noWs "." "to" "(" tritonDType ")" : tritonExpr
 syntax (name := tritonIdentMethodCastSpaced) ident "." "to" "(" tritonDType ")" : tritonExpr
+syntax:max (name := tritonMethodCastRounding) tritonExpr:max noWs "." "to" "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
+syntax:max (name := tritonDottedIdentMethodCastRounding) ident noWs "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
 /- Rounding-channel cast: unlike `.to(tl.float32)` (which enters the
 bit-accurate compute channel and is inert on the projected ℝ surface),
 `.round_to(tl.floatXX)` always emits a `FloatDType` rounding-channel
@@ -297,6 +304,10 @@ syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
 syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
 syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" tritonDType ")" : tritonExpr
 syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" tritonDType ")" : tritonExpr
+syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
+syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
 syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" ident ")" : tritonExpr
 syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" ident ")" : tritonExpr
 syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" ident "." ident ")" : tritonExpr

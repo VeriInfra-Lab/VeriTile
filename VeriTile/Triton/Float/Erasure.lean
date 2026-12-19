@@ -94,6 +94,8 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .withPrecision _ _ e => e.eraseDType
   | .castFloat src dst e => by
       simpa [eraseDType_float src, eraseDType_float dst] using e.eraseDType
+  | .castFloatTowardZero src dst e => by
+      simpa [eraseDType_float src, eraseDType_float dst] using e.eraseDType
   | .negFloat dtype e => by
       rw [eraseDType_float dtype]
       exact .negFloat .real (by simpa [eraseDType_float dtype] using e.eraseDType)
@@ -359,6 +361,14 @@ end
 @[simp] theorem Op.eraseDType_castFloat
     (src dst : FloatDType) (e : Op src.toTileDType shape) :
     (Op.castFloat src dst e).eraseDType =
+      cast (by simp [eraseDType_float src, eraseDType_float dst])
+        e.eraseDType := by
+  rw [Op.eraseDType.eq_def]
+  simp [VeriTile.Triton.eraseDType]
+
+@[simp] theorem Op.eraseDType_castFloatTowardZero
+    (src dst : FloatDType) (e : Op src.toTileDType shape) :
+    (Op.castFloatTowardZero src dst e).eraseDType =
       cast (by simp [eraseDType_float src, eraseDType_float dst])
         e.eraseDType := by
   rw [Op.eraseDType.eq_def]
