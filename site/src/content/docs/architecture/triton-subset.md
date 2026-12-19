@@ -1285,6 +1285,17 @@ Supported stores:
   fp32 range is an fp32 constant first: beside fp64 storage `other=0.1` is
   the fp32 value of 0.1 widened, when the load is assigned directly to a
   name.
+- **`other=` of another type is converted to the element type**, as in
+  Triton 3.7.1. An int1 element is stored as a byte: an integer literal is
+  truncated to that byte and the loaded byte is compared with zero, so
+  `other=2` and `other=-1` are true and `other=256` is false. A Python float
+  beside an integer element type is an fp32 constant truncated toward zero
+  (`fptosi`, `fptoui`): 2.5 is 2, -7.9 is -7, -0.5 is 0. A float the element
+  type does not hold has no defined conversion (LLVM poison) and is rejected;
+  for int64 and for unsigned elements the DSL does not have the width at
+  this point and uses the bounds of int16 and uint8. A float tensor `other`
+  is converted as `tl.cast` converts it on int8, int32 and int1 loads; on
+  int64 and unsigned loads write the cast.
 - **`tl.arange` with literal bounds must have a power-of-two length.**
   Triton 3.7.1 rejects other lengths and an end not above the start; so does
   the DSL when both bounds are literals. A symbolic length is not checked.
