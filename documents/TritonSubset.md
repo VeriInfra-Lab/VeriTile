@@ -751,7 +751,10 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   not modeled for `.nat`, because mathematical naturals do not have a finite
   width; signed/fixed-width bitwise semantics is deferred to the fixed-width
   integer model.
-- Two-argument `tl.max(a, b)` as pointwise max on `.real`.
+- `tl.max(x, n)` with an integer constant `n` is the reduction over axis `n`.
+  Triton 3.7.1 reads the second positional argument of `tl.max` as `axis`
+  and rejects a tensor or a float there, so `tl.max(a, b)` on two tensors is
+  rejected; the element-wise maximum is `tl.maximum(a, b)`.
 - `tl.maximum(a, b)` and `tl.minimum(a, b)` as pointwise select-based sugar
   over comparable channels. Branch broadcasting is currently limited to
   scalar-to-tile lifting, matching `tl.where`.
@@ -866,6 +869,7 @@ ComputeCorrect gap contract path (#1).
   an fp16, bf16 or fp8 tile is converted to fp32 before the reduction, the
   same conversion `tl.max` applies; the result is fp32.
 - `keep_dims=true|false`
+- `keep_dims=True|False`, Python's spelling, also written `keep_dims=true|false`
 - `tl.max(x, axis=N, return_indices=True)` returns a (value, index) tuple
   consumable only via the multi-assign binding form
   `vmax, imax = tl.max(x, axis=N, return_indices=True)`. Use
