@@ -110,14 +110,14 @@ The commands:
 
 ## Add a self-audit to a file
 
-Put the checks at the end of the file (see the SwiGLU pilot,
-[`bench/examples/FusedSwiglu/Proofs/LegacyRealEquiv.lean`](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/FusedSwiglu/Proofs/LegacyRealEquiv.lean),
-for the full pattern). They run at compile time, so the file stops compiling if
+Put the checks at the end of the file (see
+[`bench/examples/FusedSwiglu/RealCorrect.lean`](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/FusedSwiglu/RealCorrect.lean)
+for a public entry that ends with `#auditModuleAxioms`). They run at compile time, so the file stops compiling if
 any gate is violated:
 
 ```lean
 #axiomsClean my_main_theorem
-#stmtSurfaceSubset my_main_theorem ⊆ [my_kernel, InputLoadedAt, ComputeRefine.Refines]
+#stmtSurfaceSubset my_main_theorem ⊆ [my_kernel, InputLoadedAt, ComputeRefine.Refines_without_Rounding]
 #specNonCircular my_spec avoiding [my_kernel]
 ```
 

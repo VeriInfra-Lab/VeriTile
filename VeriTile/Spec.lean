@@ -184,8 +184,8 @@ structure FloatingPoint {Program : Type u} [view : ProgramSyntax Program]
 
 /-- Reuse the existing equivalence spelling. Here `R` supplies the atomic rule
 table; models can coerce to their table to keep experiment bookkeeping out of
-the headline. Open `VeriTile.Spec` to select this meaning; historical KernelIO
-scopes retain their original abstract-rounding interpretation. -/
+the headline. Open `VeriTile.Spec` to select this notation; it is the only
+kernel-equivalence `≡[R]` in the library. -/
 abbrev Equiv {Program : Type u} [view : ProgramSyntax Program]
     (lhs rhs : Program) (R : Assumptions view.Statement) : Prop := FloatingPoint R lhs rhs
 

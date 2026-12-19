@@ -68,6 +68,27 @@ operation, not optimizations, and no setting changes them:
   semantics below gives fp32 `/` its own rounding with a wider error bound,
   and no property of it is assumed without evidence.
 - `tl.log`, `tl.log2`, `tl.sin`,
+### Compilation premises for floating-point results
+
+The floating-point reading of a kernel is one correctly rounded operation per
+source operation, with `a * b + c` as a rounded product followed by a rounded
+sum and `tl.fma` as the only fused form. Triton 3.7.1 produces that code only
+under these premises, which a claim about a compiled kernel must state:
+
+- **`enable_fp_fusion=False`.** With the default (`True`) the compiler fuses
+  `a * b + c`, `c - a * b`, a product assigned to a name and added later, and
+  the product inside a `tl.sum` step into one `fma`, and emits the remaining
+  `mul.f32` / `add.f32` without a rounding modifier, which lets the PTX
+  backend fuse further. The fused pattern is chosen by the compiler, so it has
+  no source-level description. With the option off every operation is
+  `mul.rn` / `add.rn` / `sub.rn`.
+- **fp32 `/` is `div.full.f32` on NVIDIA targets** under either setting. That
+  instruction is not the correctly rounded quotient; `tl.div_rn` is.
+  `tl.fdiv(x, y)` is the same instruction as `/`, also with
+  `ieee_rounding=True`, which Triton 3.7.1 ignores; it takes two fp32 or two
+  fp64 operands (fp16 and bf16 do not compile, integers are rejected). Likewise
+  `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
+  instructions and `tl.sqrt_rn` is the rounded root. `tl.log`, `tl.log2`, `tl.sin`,
   `tl.cos` and `tl.erf` compile to inline polynomial code (`fma.rn.ftz.f32`
   steps, and `ex2.approx.ftz.f32` inside `tl.erf`), which is not correctly
   rounded either. The `.ftz` forms flush subnormal inputs and results to
@@ -90,6 +111,17 @@ operation, not optimizations, and no setting changes them:
   `div.full.f32` for either `ieee_rounding` value, so the flag is accepted
   and has no effect. With `keep_dims=False` a `dim=1` softmax subtracts a
   rank-reduced maximum, which broadcasts against the last axis as in Triton.
+- **`fp_downcast_rounding`.** `x.to(dt, fp_downcast_rounding=m)` and
+  `tl.cast(x, dt, fp_downcast_rounding=m)` accept `"rtne"` (the default
+  rounding) and `"rtz"`, as Triton 3.7.1 does. Triton allows the option only
+  on a narrowing floating conversion; on a same-type cast it returns the
+  operand. Of the `"rtz"` conversions only fp32 to fp16 (`cvt.rz.f16.f32`),
+  bf16 (`cvt.rz.bf16.f32`) and `float8e5` (`cvt.rz.f16.f32`, then the high
+  byte, which truncates) compile for sm_90; fp64 sources and the other fp8
+  conversions fail in Triton's backend, and the DSL rejects them. An `"rtz"`
+  conversion lowers to `Op.castFloatTowardZero`, which a rounding model rounds
+  with `RoundingModel.roundTowardZero` and floating execution with the
+  `castTowardZero` callback; execution fails without that callback.
 - **`tl.sigmoid` is a composite in Triton.** Triton 3.7.1 defines it as
   `1 / (1 + exp(-x))` (`language/standard.py`), which on fp32 compiles to
   `0 - x`, a multiply by `log2(e)`, `ex2.approx.f32`, an add of `1` and
@@ -680,7 +712,10 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
 - An integer beside a Python float or an fp32 value in a comparison,
   `tl.maximum`, `tl.minimum` or `tl.where` is converted to fp32, and the
   extremum or selected value is fp32 (`i < 2.5`, `i < x`,
-  `tl.maximum(i, 2.5)`, `tl.where(c, i, 0.5)`).
+  `tl.maximum(i, 2.5)`, `tl.where(c, i, 0.5)`). Beside an fp64 value an
+  integer is converted to fp64 in one step (Triton emits `sitofp`/`uitofp`
+  to f64), not through fp32, in arithmetic, `/`, comparisons and
+  `tl.maximum`/`tl.minimum`.
 - A Bool tensor times a Python float (`mask * 0.1`) is an fp32 product: the
   float is an fp32 constant, as in Triton. A Bool tensor times an integer
   literal is a signed integer tensor (int32 in Triton).
@@ -730,7 +765,10 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   not modeled for `.nat`, because mathematical naturals do not have a finite
   width; signed/fixed-width bitwise semantics is deferred to the fixed-width
   integer model.
-- Two-argument `tl.max(a, b)` as pointwise max on `.real`.
+- `tl.max(x, n)` with an integer constant `n` is the reduction over axis `n`.
+  Triton 3.7.1 reads the second positional argument of `tl.max` as `axis`
+  and rejects a tensor or a float there, so `tl.max(a, b)` on two tensors is
+  rejected; the element-wise maximum is `tl.maximum(a, b)`.
 - `tl.maximum(a, b)` and `tl.minimum(a, b)` as pointwise select-based sugar
   over comparable channels. Branch broadcasting is currently limited to
   scalar-to-tile lifting, matching `tl.where`.
@@ -845,6 +883,7 @@ ComputeCorrect gap contract path (#1).
   an fp16, bf16 or fp8 tile is converted to fp32 before the reduction, the
   same conversion `tl.max` applies; the result is fp32.
 - `keep_dims=true|false`
+- `keep_dims=True|False`, Python's spelling, also written `keep_dims=true|false`
 - `tl.max(x, axis=N, return_indices=True)` returns a (value, index) tuple
   consumable only via the multi-assign binding form
   `vmax, imax = tl.max(x, axis=N, return_indices=True)`. Use
@@ -998,6 +1037,9 @@ Supported stores:
 - fp32 `%` is `fma(-trunc(tl.div_rn(x, y)), y, x)`, as Triton lowers it: the
   quotient is the correctly rounded `div.rn.f32`, not the `div.full.f32` of
   `/`; it is truncated toward zero, and one fused operation follows. This is not
+  quotient is the correctly rounded `div.rn.f32` (not the `div.full.f32` of
+  `/`, so a model gives `%` a value only with its rounded-quotient field),
+  truncated toward zero, and one fused operation follows. This is not
   the exact remainder. The truncation is modeled through a 64-bit integer, so
   a kernel whose quotient leaves that range has no floating-point value here.
   Triton returns `x` when `y` is infinite; infinities are outside the model.
@@ -1116,6 +1158,17 @@ Supported stores:
   is a uint8 sum and `int8 < uint8` compares in uint8, while an int32 tensor
   beside uint8 or uint16 gives int32, checked at int32; a uint64 value converted to int64 is reinterpreted, so one of
   2^63 or more is negative; `tl.sum` of uint8 or uint16 is uint32 and their
+  `tl.where`; an int32 tensor beside uint8 or uint16 gives int32, which does
+  not wrap in the model; an int8 value beside uint8 or uint16 is converted to
+  that unsigned type, as C's usual arithmetic conversions give (an int8 -1
+  plus a uint8 0 is 255, `a < u` compares unsigned values, and `&`, `|`
+  and `^` act on the converted bits; a shift by or of such a value below 32
+  bits is not converted). This is
+  recognised for an int8 variable, conversion or inline load. An int16 value
+  (loaded from int16 storage, an int16 conversion or such a load written
+  inline) beside uint16 or uint32 is converted to that unsigned type too,
+  and beside uint8 it keeps its type; a uint64 value converted to int64 is reinterpreted, so one of
+  2^63 or more is negative; `tl.sum` of uint8, uint16 or Bool is uint32 and their
   `tl.max`, `tl.min` and `tl.maximum` with a Python integer are int32. A
   signed tensor beside a uint64 value is rejected, as beside uint32.
 - **A Python integer must fit the integer tensor beside it** in arithmetic,
@@ -1152,8 +1205,12 @@ Supported stores:
   and Bool for every atomic, and bf16, fp16 and the 8-bit floats for every
   atomic but `tl.atomic_add`. `tl.atomic_and` and `tl.atomic_or` are checked
   the same way, though like `tl.atomic_max`, `tl.atomic_min` and
-  `tl.atomic_xor` they have no execution semantics yet. `tl.atomic_xchg` on
-  fp32 or fp64 storage is rejected, though Triton accepts it.
+  `tl.atomic_xor` they have no execution semantics yet. A Python float
+  operand on fp32 or fp64 storage is an fp32 constant first, as in Triton:
+  `tl.atomic_xchg(X + o, 0.1)` writes the fp32 value of 0.1, on fp64
+  storage too. An fp32 operand that is computed rather than loaded or
+  written as a literal is rejected by `tl.atomic_xchg` and `tl.atomic_cas`,
+  though Triton accepts it.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
   An integer tensor is a value with a shape, or a zero-dimensional runtime
   integer: a variable, a load, `tl.program_id`, a conversion, or arithmetic
@@ -1187,8 +1244,10 @@ Supported stores:
 - **`tl.full` with an integer type keeps the low bits of its fill value.**
   As in Triton 3.7.1, `tl.full([], 300, dtype=tl.uint8)` is 44. A negative
   fill value with an unsigned type is rejected, as Triton rejects it. A
-  fill value that wraps to a negative number in a signed type
-  (`tl.full([], 200, dtype=tl.int8)`, which is -56 in Triton) is rejected.
+  signed type takes negative fill values (`tl.full([4], -1, dtype=tl.int32)`)
+  and wraps to its width: `tl.full([], 200, dtype=tl.int8)` is -56. Triton
+  passes the fill value through an int64 for a signed type and a uint64 for
+  an unsigned one, so a value outside that range is rejected.
 - **An integer literal on one path through `if` joins a program index on
   the other.** After `a = 1`, a branch that assigns `tl.program_id(0)` or
   another natural int32 value is accepted, as in Triton 3.7.1, and `a` is a
@@ -1504,7 +1563,9 @@ than certifying compiler or GPU conformance. Concrete IEEE rounding, NaNs, signe
 overflow, underflow, denormals, exception flags, hardware dot precision, and
 fast-math rewrites are not fully modeled. The separate `RoundingModel` layer
 applies abstract rounding at explicit float casts and stores, with real-channel
-identity (`round_real`) and idempotence (`round_idem`). These contracts do not
+identity (`round_real`) and idempotence (`round_idem`); toward-zero
+conversions use the separate `roundTowardZero`, with the same two
+properties. These contracts do not
 establish hardware numerical error bounds. See
 [`SemanticCaveats.md`](SemanticCaveats.md) for the review checklist around
 partial math functions, fixed-width integers, pointer offsets, and total

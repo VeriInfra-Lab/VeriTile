@@ -201,8 +201,8 @@ end UKernelIO
 /-- One **private working buffer** of an unmasked kernel: program `pid` may
 stage intermediates in the window `[win pid, win pid + len)` of buffer
 `buf`. Scratch buffers are allocated and writable, but their post-state is
-not part of any contract: `Implements` and `Equiv` exclude them from the
-frame, and `Equiv` never compares them. (The masked structs carry their own
+not part of any contract: `Implements` and `ImplementsR` exclude them from
+the frame. (The masked structs carry their own
 scratch shape instead — there the active lane set comes from the kernel's
 `mask`.) -/
 structure ScratchSpec where

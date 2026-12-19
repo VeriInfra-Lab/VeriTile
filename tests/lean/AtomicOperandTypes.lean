@@ -74,4 +74,30 @@ def halfOr (H : RegionName) : ComputeKernel := triton {
   tl.atomic_or(H + o, h)
 }
 
+/-- A Python float operand is an fp32 constant, as Triton 3.7.1 types it:
+0.1 exchanged into fp32 or fp64 storage is the fp32 value of 0.1, and so is
+0.1 added; 0.5 is exact in fp32 and stays a literal. -/
+def tenth (X D : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, D = tl.float64
+  o = tl.arange(0, 4)
+  r = tl.atomic_xchg(X + o, 0.1)
+  q = tl.atomic_xchg(D + o, 0.1)
+  tl.atomic_add(X + o, 0.1)
+  h = tl.atomic_xchg(X + o, 0.5)
+}
+
+example (X D : RegionName) :
+    (tenth X D).surfaceBody.drop 1 =
+      [.atomicRMW .xchg .real [4] (.region X (.ref .nat [4] "o"))
+          (.alg ((Op.castFloat FloatDType.fp32 FloatDType.real
+            (Op.constFloat FloatDType.fp32 0.1)).broadcast [4])) none .none (some "r"),
+        .atomicRMW .xchg .real [4] (.region D (.ref .nat [4] "o"))
+          (.alg ((Op.castFloat FloatDType.fp32 FloatDType.real
+            (Op.constFloat FloatDType.fp32 0.1)).broadcast [4])) none .none (some "q"),
+        .atomicAdd .real [4] (.region X (.ref .nat [4] "o"))
+          (.alg ((Op.castFloat FloatDType.fp32 FloatDType.real
+            (Op.constFloat FloatDType.fp32 0.1)).broadcast [4])) .none,
+        .atomicRMW .xchg .real [4] (.region X (.ref .nat [4] "o"))
+          (.alg ((Op.const 0.5).broadcast [4])) none .none (some "h")] := rfl
+
 end VeriTile.Tests.AtomicOperandTypes

@@ -147,6 +147,7 @@ def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op 
   | .full _ e => e.SafeAtR R bounds s
   | .withPrecision _ _ e => e.SafeAtR R bounds s
   | .castFloat _ _ e => e.SafeAtR R bounds s
+  | .castFloatTowardZero _ _ e => e.SafeAtR R bounds s
   | .castNatToInt e => e.SafeAtR R bounds s
   | .negFloat _ e => e.SafeAtR R bounds s
   | .absFloat _ e => e.SafeAtR R bounds s
@@ -386,6 +387,13 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .floatToInt .., s, hms, hok, hu => by simp only [flattenOp, evalOpR, Option.map_none]
   | _, _, .floatToNat .., s, hms, hok, hu => by simp only [flattenOp, evalOpR, Option.map_none]
   | _, _, .castFloat src dst a, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
+        A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
+        A.trTileFun_data dst.toTileDType_ne_ptr dst.toTileDType_ne_blockPtr,
+        Option.map_id, id_eq]
+  | _, _, .castFloatTowardZero src dst a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
       simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
@@ -4024,37 +4032,5 @@ theorem FlatAlloc.flattenState_mem_congr (A : FlatAlloc) {s t : BlockState}
     | none => rfl
     | some p => exact congrArg A.trCell (h p.1 p.2)
   · rw [if_neg hr, if_neg hr]
-
-/-- **Refinement transports across the bridge**: if the region-model runs of
-`lhs` and `rhs` from `s` perform the same writes (the `Refines R … []`
-conclusion shape — final memories agree at every cell), then the flat-model
-runs of their translations from the flattened state do too. The safety and
-fragment side conditions are per kernel, exactly as in `execR_flatten`. -/
-theorem FlatAlloc.refineR_mem_flatten (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel)
-    (lhs rhs : Kernel) (s : BlockState)
-    (hmsL : lhs.TraceSafeR R A.extent s) (hokL : lhs.FlattenOk)
-    (hmsR : rhs.TraceSafeR R A.extent s) (hokR : rhs.FlattenOk)
-    (hu : s.undef = (fun _ _ => 0)) (hvL : lhs.ShapesValid) (hvR : rhs.ShapesValid)
-    (h : ∀ lhs' rhs', execR R lhs s = some lhs' →
-      execR R rhs s = some rhs' → ∀ r o, lhs'.mem r o = rhs'.mem r o) :
-    ∀ lhs' rhs',
-      execR R (A.flattenKernel lhs) (A.flattenState s) = some lhs' →
-      execR R (A.flattenKernel rhs) (A.flattenState s) = some rhs' →
-      ∀ r o, lhs'.mem r o = rhs'.mem r o := by
-  intro lhs' rhs' hL hR
-  rw [A.execR_flatten hd hcov R lhs s hmsL hokL hu hvL] at hL
-  rw [A.execR_flatten hd hcov R rhs s hmsR hokR hu hvR] at hR
-  cases hLs : execR R lhs s with
-  | none => rw [hLs] at hL; exact absurd hL (by simp)
-  | some sL =>
-      cases hRs : execR R rhs s with
-      | none => rw [hRs] at hR; exact absurd hR (by simp)
-      | some sR =>
-          rw [hLs, Option.map_some] at hL
-          rw [hRs, Option.map_some] at hR
-          obtain rfl := Option.some_inj.mp hL
-          obtain rfl := Option.some_inj.mp hR
-          exact fun r o => A.flattenState_mem_congr (h sL sR hLs hRs) r o
 
 end VeriTile.Triton

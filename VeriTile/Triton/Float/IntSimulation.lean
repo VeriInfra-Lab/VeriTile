@@ -61,6 +61,7 @@ theorem evalOpR_of_strict (R : RoundingModel) (md : IntMode) :
   | _, _, .full _ e, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .withPrecision _ _ a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .castFloat src dst a, s => by strict_arm (evalOpR_of_strict R md)
+  | _, _, .castFloatTowardZero src dst a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .negFloat dtype a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .absFloat dtype a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .floatToInt .., _ => by strict_arm (evalOpR_of_strict R md)

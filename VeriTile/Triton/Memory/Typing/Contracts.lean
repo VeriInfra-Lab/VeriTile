@@ -132,6 +132,7 @@ def Op.RespectsRegionTyping (Γ : RegionTyping) : Op dtype shape → Prop
   | .full _ e => e.RespectsRegionTyping Γ
   | .withPrecision _ _ e => e.RespectsRegionTyping Γ
   | .castFloat _ _ e => e.RespectsRegionTyping Γ
+  | .castFloatTowardZero _ _ e => e.RespectsRegionTyping Γ
   | .castNatToInt e => e.RespectsRegionTyping Γ
   | .negFloat _ e => e.RespectsRegionTyping Γ
   | .absFloat _ e => e.RespectsRegionTyping Γ

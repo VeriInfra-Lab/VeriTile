@@ -63,15 +63,18 @@ class ExampleLayoutTests(unittest.TestCase):
                 self.assertEqual({p.name for p in folder.glob("*.lean")},
                                  {"Kernels.lean", "RealCorrect.lean", "FPEquiv.lean", "IO.lean", "Contract.lean"})
                 for entry, forbidden in (
-                    ("FPEquiv", {"RealCorrect.lean", "Real.lean", "LegacyCorrect.lean", "LegacyRealEquiv.lean"}),
+                    ("FPEquiv", {"RealCorrect.lean", "Real.lean", "LegacyCorrect.lean"}),
                     ("RealCorrect", {"FPEquiv.lean", "FP.lean"}),
-                    ("Kernels", {"RealCorrect.lean", "FPEquiv.lean", "Real.lean", "FP.lean", "LegacyCorrect.lean", "LegacyRealEquiv.lean"}),
+                    ("Kernels", {"RealCorrect.lean", "FPEquiv.lean", "Real.lean", "FP.lean", "LegacyCorrect.lean"}),
                 ):
                     reached = set()
                     dependencies(folder / f"{entry}.lean", reached)
                     bad = [str(p.relative_to(ROOT)) for p in reached
                            if p.is_relative_to(examples) and p.name in forbidden]
                     self.assertEqual(bad, [], f"{folder.name}/{entry} imports the opposite proof layer")
+                # The abstract-rounding equivalence route was removed; only the
+                # RealCorrect and FPEquiv routes remain.
+                self.assertFalse((folder / "Proofs" / "LegacyRealEquiv.lean").exists())
                 for helper in (folder / "Proofs").glob("*.lean"):
                     reached = set()
                     dependencies(helper, reached)
@@ -91,7 +94,7 @@ class ExamplePairTests(unittest.TestCase):
                     for family in ("SoftmaxReciprocal", "FloatDTypeSoftmax")]
         targets += [f"bench.examples.{name}.{suffix}"
                     for name in ("FusedSiLU", "FusedSwiglu", "Welford", "FusedLayerNorm")
-                    for suffix in ("RealCorrect", "Proofs.LegacyRealEquiv")]
+                    for suffix in ("RealCorrect", "FPEquiv")]
         targets += [f"bench.examples.{family}.RealCorrect"
                     for family in ("RowWiseSum", "RowWiseMax")]
         build = subprocess.run(["lake", "build", *targets], cwd=ROOT,
@@ -321,9 +324,9 @@ example (B : Nat) (hB : 0 < B) :
     def test_statistics_correctness_preserves_sources_and_formulas(self):
         self.lean('''
 import bench.examples.Welford.RealCorrect
-import bench.examples.Welford.Proofs.LegacyRealEquiv
+import bench.examples.Welford.FPEquiv
 import bench.examples.FusedLayerNorm.RealCorrect
-import bench.examples.FusedLayerNorm.Proofs.LegacyRealEquiv
+import bench.examples.FusedLayerNorm.FPEquiv
 open VeriTile Triton
 open VeriTile.Bench.Examples
 
@@ -436,9 +439,9 @@ example : VeriTile.Spec.Real (floatAddIO 0 ⊨ fun xs ys i => xs i + ys i) :=
     def test_fusion_correctness_preserves_both_sources_and_full_shape_scope(self):
         self.lean('''
 import bench.examples.FusedSiLU.RealCorrect
-import bench.examples.FusedSiLU.Proofs.LegacyRealEquiv
+import bench.examples.FusedSiLU.FPEquiv
 import bench.examples.FusedSwiglu.RealCorrect
-import bench.examples.FusedSwiglu.Proofs.LegacyRealEquiv
+import bench.examples.FusedSwiglu.FPEquiv
 open VeriTile Triton
 open VeriTile.Bench.Examples
 

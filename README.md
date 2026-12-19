@@ -20,8 +20,8 @@ externally checked. See [Triton subset and gaps](documents/TritonSubset.md).
   reductions, masks (`mask=`/`other=`), block-pointer ops, and bare
   `if`/`for` control flow.
 - **Theorem surfaces**: `ComputeCorrect.Realizes_without_Rounding` for *one kernel vs a math
-  specification*, `ComputeRefine.Refines` for *one kernel refining another*
-  (writes-equality: the two final memories agree at every cell outside the
+  specification*, `ComputeRefine.Refines_without_Rounding` for *one kernel refining another*
+  under exact semantics (writes-equality: the two final memories agree at every cell outside the
   declared scratch regions). Both project through `toAlgorithm?` and run on
   `Kernel.Correct_without_Rounding` / `Kernel.Refine` underneath.
 - **Public specifications**: correctness uses real semantics (`Spec.Real claim`);
@@ -40,14 +40,14 @@ externally checked. See [Triton subset and gaps](documents/TritonSubset.md).
 - **Narrow-float / rounding-model layer** (#1): an abstract `RoundingModel`
   (`round : FloatDType → ℝ → ℝ`, fields `round_real` (real-channel identity) and `round_idem` (idempotence)) threads a
   black-box rounding function through the semantics (`evalOpR` / `stepStmtR` /
-  `execR`). The unqualified surfaces are the rounding-parametric ones —
-  `ComputeRefine.Realizes` (single kernel vs an R-annotated spec) and
-  `Refines` / `RefinesAt` (two kernels) run under a `RoundingModel R`; the
-  exact-ℝ idealization is the qualified `*_without_Rounding` name, which the
-  bridge `Realizes.toRealizes_without_Rounding` degenerates out to (as
-  `ComputeCorrect.Realizes_without_Rounding`) at the trivial model. See the
-  fused-vs-unfused SwiGLU showcase
-  [SwiGLU real-equivalence proof](bench/examples/FusedSwiglu/Proofs/LegacyRealEquiv.lean).
+  `execR`). `ComputeRefine.Realizes` (single kernel vs an R-annotated spec)
+  runs under a `RoundingModel R`; the exact-ℝ idealization is the qualified
+  `*_without_Rounding` name, which the bridge `Realizes.toRealizes_without_Rounding`
+  degenerates out to (as `ComputeCorrect.Realizes_without_Rounding`) at the
+  trivial model. Kernel-pair equivalence is never stated under a `RoundingModel`:
+  every example proves it in `FPEquiv.lean` as `original ≡[R] candidate` over
+  the `VeriTile.Spec` rule table, for example the fused-vs-unfused
+  [SwiGLU FP equivalence](bench/examples/FusedSwiglu/FPEquiv.lean).
 - **Worked examples and benchmarks**: this repository retains 18 worked-example
   groups, including the small core regression set. [VeriTileBench](https://github.com/VeriInfra-Lab/VeriTileBench)
   owns the 184 selected repaired TritonBench-G tasks, the 334 imported challenge

@@ -70,6 +70,9 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .castFloat src dst a, s => do
       let va ← evalOp a s
       some ⟨fun i => src.cast dst (va.data i)⟩
+  | .castFloatTowardZero src dst a, s => do
+      let va ← evalOp a s
+      some ⟨fun i => src.cast dst (va.data i)⟩
   | .negFloat dtype a, s => do
       let va ← evalOp a s
       some ⟨fun i => dtype.ofWithBot ((dtype.toWithBot (va.data i)).map (fun x => -x))⟩
@@ -452,6 +455,13 @@ that a DSL-lowered negation carries, so `simp` can use it. -/
 @[simp] theorem evalOp_castFloat (src dst : FloatDType) {shape : TileShape}
     (a : Op src.toTileDType shape) (s : BlockState) :
     evalOp (.castFloat src dst a) s = (do
+      let va ← evalOp a s
+      some (⟨fun i => src.cast dst (va.data i)⟩ : Tile dst.toTileDType shape)) := by
+  simp [evalOp]
+
+@[simp] theorem evalOp_castFloatTowardZero (src dst : FloatDType) {shape : TileShape}
+    (a : Op src.toTileDType shape) (s : BlockState) :
+    evalOp (.castFloatTowardZero src dst a) s = (do
       let va ← evalOp a s
       some (⟨fun i => src.cast dst (va.data i)⟩ : Tile dst.toTileDType shape)) := by
   simp [evalOp]

@@ -196,8 +196,8 @@ DIV-RCP、SQRT-RSQRT 等具有定义域前提的规则，需要明确从探针�
 已有证明只作为对应语义层的基础：
 
 - [RoundingModel.lean](../VeriTile/Triton/Float/RoundingModel.lean) 给出抽象幂等性约束及 cast/store 引理。
-- [FusedSwigluEquiv.lean](../bench/examples/FusedSwiglu/Proofs/LegacyRealEquiv.lean) 保留中间舍入的抽象模型结论；当前公开证明的范围仍是 stage bodies 的 `ComputeKernel.seq`，不声明独立 launch 的组合性质。
-- [FusedLayerNormEquiv.lean](../bench/examples/FusedLayerNorm/Proofs/LegacyRealEquiv.lean) 有实数中间计算及输出抽象舍入的等价性结果。
+- [FusedSwiglu FPEquiv.lean](../bench/examples/FusedSwiglu/FPEquiv.lean) 用 `≡[R]` 证明融合与物化流水线等价，保留 bf16 cast 与尾部掩码，不使用数值假设。
+- [FusedLayerNorm FPEquiv.lean](../bench/examples/FusedLayerNorm/FPEquiv.lean) 在 `N <= 2^24` 下用 `≡[R]` 证明两个原始 kernel 等价，保留统计量、仿射后缀、bf16 存储与 frame。
 - [OnlineSoftmaxCorrect.lean](../bench/examples/OnlineSoftmax/RealCorrect.lean) 证明实际两遍 online 源码的输出、内存边界与 frame；其 FP 关系由独立文件证明。
 
 ## 3. 已计算的严格不等见证
