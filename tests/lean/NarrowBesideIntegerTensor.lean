@@ -192,12 +192,22 @@ example (H O : RegionName) : ∃ x, (staticIndex H O).surfaceBody[3]? = some (.a
     (.alg (.mul .bf16 .nil (.ref .bf16 [] "h") x))) := ⟨_, rfl⟩
 
 /- Integer arithmetic has no recorded width in the DSL. Triton makes
-`a + 1` int32 here, and converting it to fp16 needs that width; the DSL
-rejects the conversion instead of assuming one. -/
-/-- error: integer-to-float cast requires an explicit FP32 or FP64 destination -/
+`a + 1` int32 here. Any integer of at most 64 bits converts to fp16 with
+one rounding, which the conversion through fp64 gives, so the width is not
+needed (see `NarrowBesideInt64`). bf16 is not reached that way and stays
+rejected. -/
 #guard_msgs (error) in
 example (F : RegionName) : ComputeKernel := triton {
   tl.region F = tl.float16
+  f = tl.load(F)
+  a = 3
+  r = f * (a + 1)
+}
+
+/-- error: integer-to-float cast requires an explicit FP32 or FP64 destination -/
+#guard_msgs (error) in
+example (F : RegionName) : ComputeKernel := triton {
+  tl.region F = tl.bfloat16
   f = tl.load(F)
   a = 3
   r = f * (a + 1)
