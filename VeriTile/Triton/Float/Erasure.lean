@@ -191,6 +191,7 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
       rw [eraseDType_float dtype]
       exact .reduceMax axis keepDims ea
   | .scan op axis dir a => .scan op axis dir a.eraseDType
+  | .scanInt op axis dir a => .scanInt op axis dir a.eraseDType
   | .argMax axis a => .argMax axis a.eraseDType
   | .argMaxInt axis a => .argMaxInt axis a.eraseDType
   | .indexedMaxValue dtype (shape := shape) axis a => by
@@ -202,6 +203,7 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
       exact .argMax axis ea
   | .argMin axis a => .argMin axis a.eraseDType
   | .sort axis a => .sort axis a.eraseDType
+  | .sortInt axis a => .sortInt axis a.eraseDType
   | .dot (options := options) a b => .dot (options := options) a.eraseDType b.eraseDType
   | .dotTyped left right out (batch := batch) (M := m) (K := k) (N := n) a b options => by
       have ea : Op .real (batch ++ [m, k]) := by

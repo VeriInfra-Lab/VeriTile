@@ -152,12 +152,14 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .reduceSumTyped _ _ _ a => safeOp M p bounds s a
   | .reduceMaxTyped _ _ _ a => safeOp M p bounds s a
   | .scan _ _ _ a => safeOp M p bounds s a
+  | .scanInt _ _ _ a => safeOp M p bounds s a
   | .argMax _ a => safeOp M p bounds s a
   | .argMaxInt _ a => safeOp M p bounds s a
   | .argMaxTyped _ _ a precision => safeOp M (precisionContext precision p) bounds s a
   | .indexedMaxValue _ _ a => safeOp M p bounds s a
   | .argMin _ a => safeOp M p bounds s a
   | .sort _ a => safeOp M p bounds s a
+  | .sortInt _ a => safeOp M p bounds s a
   | .dot a b _ => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .dotAcc _ _ _ a b acc _ => safeOp M p bounds s a ∧ safeOp M p bounds s b ∧ safeOp M p bounds s acc
   | .dotTyped _ _ _ a b _ => safeOp M p bounds s a ∧ safeOp M p bounds s b

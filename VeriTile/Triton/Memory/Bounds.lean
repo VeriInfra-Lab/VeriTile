@@ -148,12 +148,14 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .reduceSumTyped _ _ _ a => a.MemorySafe bounds
   | .reduceMaxTyped _ _ _ a => a.MemorySafe bounds
   | .scan _ _ _ a => a.MemorySafe bounds
+  | .scanInt _ _ _ a => a.MemorySafe bounds
   | .argMax _ a => a.MemorySafe bounds
   | .argMaxInt _ a => a.MemorySafe bounds
   | .argMaxTyped _ _ a _ => a.MemorySafe bounds
   | .indexedMaxValue _ _ a => a.MemorySafe bounds
   | .argMin _ a => a.MemorySafe bounds
   | .sort _ a => a.MemorySafe bounds
+  | .sortInt _ a => a.MemorySafe bounds
   | .dot a b _ => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .dotAcc _ _ _ a b acc _ => a.MemorySafe bounds ∧ b.MemorySafe bounds ∧ acc.MemorySafe bounds
   | .dotTyped _ _ _ a b _ => a.MemorySafe bounds ∧ b.MemorySafe bounds

@@ -888,6 +888,17 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.expand_dims($a:tritonExpr, $_:num))
   | `(tritonExpr| tl.expand_dims($a:tritonExpr, $_:tritonReduceKwarg)) =>
       signedWidthIn env regionWidth a
+  -- `tl.cumsum` of an integer narrower than 32 bits accumulates in 32 bits;
+  -- `tl.cumprod` and `tl.sort` keep the element type.
+  | `(tritonExpr| tl.cumsum($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+      let typed := kwargs.any fun kw => match kw with
+        | `(tritonReduceKwarg| $name:ident=$_:tritonDType) => name.getId == `dtype
+        | `(tritonReduceKwarg| $name:ident = $_:tritonExpr) => name.getId == `dtype
+        | _ => Bool.false
+      if typed then none else (signedWidthIn env regionWidth a).map (max 32)
+  | `(tritonExpr| tl.cumprod($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.sort($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
+      signedWidthIn env regionWidth a
   -- A reduction of a signed integer narrower than int32 is int32. A `dtype`
   -- argument changes the type and is not followed here.
   | `(tritonExpr| tl.sum($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*))
@@ -1009,6 +1020,15 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
       joinUnsignedWidth (unsignedWidthIn env regionWidth a) (unsignedWidthIn env regionWidth b)
         (int8Syntax env a) (int8Syntax env b)
+  | `(tritonExpr| tl.cumsum($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+      let typed := kwargs.any fun kw => match kw with
+        | `(tritonReduceKwarg| $name:ident=$_:tritonDType) => name.getId == `dtype
+        | `(tritonReduceKwarg| $name:ident = $_:tritonExpr) => name.getId == `dtype
+        | _ => Bool.false
+      if typed then none else (unsignedWidthIn env regionWidth a).map (max 32)
+  | `(tritonExpr| tl.cumprod($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.sort($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
+      unsignedWidthIn env regionWidth a
   -- Triton 3.7.1: reductions widen uint8 and uint16 to 32 bits first. The
   -- sum is then uint32; the maximum and minimum are int32. uint32 and uint64
   -- keep their type. The sum of a Bool tensor is uint32 too.

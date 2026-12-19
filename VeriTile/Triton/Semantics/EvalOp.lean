@@ -211,6 +211,7 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .reduceMaxTyped dtype axis keepDims a, s => do
       Tile.reduceMaxTyped dtype axis keepDims (← evalOp a s)
   | .scan op axis dir a, s => return Tile.scan op axis dir (← evalOp a s)
+  | .scanInt op axis dir a, s => return Tile.scanInt op axis dir (← evalOp a s)
   | .argMax axis a, s => return Tile.argMaxDrop axis (← evalOp a s)
   | .argMaxInt axis a, s => do
       let v ← evalOp a s
@@ -220,6 +221,7 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       Tile.reduceMaxTyped dtype axis Bool.false (← evalOp a s)
   | .argMin axis a, s => return Tile.argMinDrop axis (← evalOp a s)
   | .sort axis a, s => return Tile.sortAxis axis (← evalOp a s)
+  | .sortInt axis a, s => return Tile.sortAxisInt axis (← evalOp a s)
   | .dot (batch := batch) a b _, s => do
       let va ← evalOp a s
       let vb ← evalOp b s

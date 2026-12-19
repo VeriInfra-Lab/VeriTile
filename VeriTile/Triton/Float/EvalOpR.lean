@@ -216,6 +216,7 @@ noncomputable def evalOpR (R : MachineModel) :
   | .reduceMaxTyped dtype axis keepDims a, s => do
       Tile.reduceMaxTyped dtype axis keepDims (← evalOpR R a s)
   | .scan op axis dir a, s => return Tile.scan op axis dir (← evalOpR R a s)
+  | .scanInt op axis dir a, s => return Tile.scanInt op axis dir (← evalOpR R a s)
   | .argMax axis a, s => return Tile.argMaxDrop axis (← evalOpR R a s)
   | .argMaxInt axis a, s => do
       let v ← evalOpR R a s
@@ -225,6 +226,7 @@ noncomputable def evalOpR (R : MachineModel) :
       Tile.reduceMaxTyped dtype axis Bool.false (← evalOpR R a s)
   | .argMin axis a, s => return Tile.argMinDrop axis (← evalOpR R a s)
   | .sort axis a, s => return Tile.sortAxis axis (← evalOpR R a s)
+  | .sortInt axis a, s => return Tile.sortAxisInt axis (← evalOpR R a s)
   | .dot (batch := batch) a b _, s => do
       let va ← evalOpR R a s
       let vb ← evalOpR R b s
@@ -542,12 +544,14 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
   | _, _, .reduceSumTyped _ _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .reduceMaxTyped _ _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .scan _ _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
+  | _, _, .scanInt _ _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .argMax _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .argMaxInt _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .argMaxTyped _ _ a _, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .indexedMaxValue _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .argMin _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .sort _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
+  | _, _, .sortInt _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .dot a b _, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
   | _, _, .dotTyped _ _ _ a b _, s => by

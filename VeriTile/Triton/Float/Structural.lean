@@ -892,6 +892,12 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       if TileShape.axisDim _ axis = 0 then none else (M.indexedMax p dtype axis v).map Prod.fst
   | .argMin .., _ => none
   | .sort .., _ => none
+  | .scanInt op axis direction e, s => do
+      let v ← evalOp M p e s
+      return (Tile.scanInt op axis direction ⟨v⟩).data
+  | .sortInt axis e, s => do
+      let v ← evalOp M p e s
+      return (Tile.sortAxisInt axis ⟨v⟩).data
   | .dot (options := options) a b, s => do
       let va ← evalOp M p a s
       let vb ← evalOp M p b s

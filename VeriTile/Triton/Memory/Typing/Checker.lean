@@ -433,12 +433,14 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
   | .reduceSumTyped _ _ _ a => a.check ctx
   | .reduceMaxTyped _ _ _ a => a.check ctx
   | .scan _ _ _ a => a.check ctx
+  | .scanInt _ _ _ a => a.check ctx
   | .argMax _ a => a.check ctx
   | .argMaxInt _ a => a.check ctx
   | .argMaxTyped _ _ a _ => a.check ctx
   | .indexedMaxValue _ _ a => a.check ctx
   | .argMin _ a => a.check ctx
   | .sort _ a => a.check ctx
+  | .sortInt _ a => a.check ctx
   | .dot a b _ => a.check ctx *> b.check ctx
   | .dotAcc _ _ _ a b acc _ => a.check ctx *> b.check ctx *> acc.check ctx
   | .dotTyped _ _ _ a b _ => a.check ctx *> b.check ctx
