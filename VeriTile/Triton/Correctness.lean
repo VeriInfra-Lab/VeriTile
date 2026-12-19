@@ -12,8 +12,9 @@ every kernel proof lands on.
   (`ComputeRefine.Refines_without_Rounding` = writes-equality, final memories agree outside the
   declared `scratch`; `ComputeRefine.RefinesAt_without_Rounding` = pointwise per-address).
 
-The rounding-model mirrors (`Realizes` / `Refines` / `RefinesAt`) live in
-`VeriTile.Triton.Float.Refine`.
+The single-kernel rounding-model surface (`ComputeRefine.Realizes`) lives in
+`VeriTile.Triton.Float.Refine`. Floating-point kernel equivalence is
+`VeriTile.Spec.Equiv` (`original ≡[R] candidate`).
 -/
 
 import VeriTile.Triton.Float.StateErasure

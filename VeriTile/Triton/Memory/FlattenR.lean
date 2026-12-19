@@ -4033,36 +4033,4 @@ theorem FlatAlloc.flattenState_mem_congr (A : FlatAlloc) {s t : BlockState}
     | some p => exact congrArg A.trCell (h p.1 p.2)
   · rw [if_neg hr, if_neg hr]
 
-/-- **Refinement transports across the bridge**: if the region-model runs of
-`lhs` and `rhs` from `s` perform the same writes (the `Refines R … []`
-conclusion shape — final memories agree at every cell), then the flat-model
-runs of their translations from the flattened state do too. The safety and
-fragment side conditions are per kernel, exactly as in `execR_flatten`. -/
-theorem FlatAlloc.refineR_mem_flatten (A : FlatAlloc) (hd : A.Disjoint)
-    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel)
-    (lhs rhs : Kernel) (s : BlockState)
-    (hmsL : lhs.TraceSafeR R A.extent s) (hokL : lhs.FlattenOk)
-    (hmsR : rhs.TraceSafeR R A.extent s) (hokR : rhs.FlattenOk)
-    (hu : s.undef = (fun _ _ => 0)) (hvL : lhs.ShapesValid) (hvR : rhs.ShapesValid)
-    (h : ∀ lhs' rhs', execR R lhs s = some lhs' →
-      execR R rhs s = some rhs' → ∀ r o, lhs'.mem r o = rhs'.mem r o) :
-    ∀ lhs' rhs',
-      execR R (A.flattenKernel lhs) (A.flattenState s) = some lhs' →
-      execR R (A.flattenKernel rhs) (A.flattenState s) = some rhs' →
-      ∀ r o, lhs'.mem r o = rhs'.mem r o := by
-  intro lhs' rhs' hL hR
-  rw [A.execR_flatten hd hcov R lhs s hmsL hokL hu hvL] at hL
-  rw [A.execR_flatten hd hcov R rhs s hmsR hokR hu hvR] at hR
-  cases hLs : execR R lhs s with
-  | none => rw [hLs] at hL; exact absurd hL (by simp)
-  | some sL =>
-      cases hRs : execR R rhs s with
-      | none => rw [hRs] at hR; exact absurd hR (by simp)
-      | some sR =>
-          rw [hLs, Option.map_some] at hL
-          rw [hRs, Option.map_some] at hR
-          obtain rfl := Option.some_inj.mp hL
-          obtain rfl := Option.some_inj.mp hR
-          exact fun r o => A.flattenState_mem_congr (h sL sR hLs hRs) r o
-
 end VeriTile.Triton

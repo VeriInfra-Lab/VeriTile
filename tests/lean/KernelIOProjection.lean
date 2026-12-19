@@ -2,9 +2,11 @@ import VeriTile.Triton.Memory.KernelSpec
 import VeriTile.Triton.Correctness
 import VeriTile.Triton.Float.Pipeline
 import VeriTile.Triton.KernelLemmas.CarryFold
+import VeriTile.Triton.Float.GuardedIO
 import VeriTile.Meta.StatementAudit
 
 open VeriTile.Triton
+open scoped VeriTile.Spec
 
 namespace KernelIOProjectionRegression
 
@@ -30,17 +32,19 @@ theorem rounding_contract_rejects (R : RoundingModel) :
   rw [h, projection_rejects] at hp
   contradiction
 
-theorem equivalence_rejects_left (R : RoundingModel) :
-    ¬ ∃ io₁ io₂ : MaskedKernelIO₂, io₁.kernel = blocked ∧ io₁.Equiv io₂ R := by
-  rintro ⟨io₁, _, h, _⟩
-  have hp := io₁.projection
+-- The floating-point equivalence surface wraps the same projected IO, so a
+-- blocked kernel cannot appear on either side of `≡[R]`.
+theorem equivalence_rejects_left (R : VeriTile.Spec.Assumptions FP.GuardedFragment) :
+    ¬ ∃ lhs rhs : FP.Guarded.IO, lhs.io.kernel = blocked ∧ (lhs ≡[R] rhs) := by
+  rintro ⟨lhs, _, h, _⟩
+  have hp := lhs.io.projection
   rw [h, projection_rejects] at hp
   contradiction
 
-theorem equivalence_rejects_right (R : RoundingModel) :
-    ¬ ∃ io₁ io₂ : MaskedKernelIO₂, io₂.kernel = blocked ∧ io₁.Equiv io₂ R := by
-  rintro ⟨_, io₂, h, _⟩
-  have hp := io₂.projection
+theorem equivalence_rejects_right (R : VeriTile.Spec.Assumptions FP.GuardedFragment) :
+    ¬ ∃ lhs rhs : FP.Guarded.IO, rhs.io.kernel = blocked ∧ (lhs ≡[R] rhs) := by
+  rintro ⟨_, rhs, h, _⟩
+  have hp := rhs.io.projection
   rw [h, projection_rejects] at hp
   contradiction
 

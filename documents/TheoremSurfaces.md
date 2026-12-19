@@ -29,14 +29,16 @@ public compute-facing APIs. See
 - Single-kernel correctness against a mathematical or algorithmic spec uses
   `ComputeCorrect.Realizes_without_Rounding` (*a kernel realizes a spec*), `ComputeCorrect.Post`,
   or `ComputeCorrect.General`.
-- Two-kernel equivalence or rewrite refinement uses `ComputeRefine.Refines`
-  (*a kernel refines another* — writes-equality on the two final memories
-  outside declared scratch regions), the pointwise `ComputeRefine.RefinesAt`,
-  `ComputeRefine.Post`, or `ComputeRefine.General`.
+- Exact two-kernel rewrite refinement uses
+  `ComputeRefine.Refines_without_Rounding` (*a kernel refines another* —
+  writes-equality on the two final memories outside declared scratch regions),
+  the pointwise `ComputeRefine.RefinesAt_without_Rounding`,
+  `ComputeRefine.Post`, or `ComputeRefine.General`. Floating-point kernel
+  equivalence uses only `original ≡[R] candidate` from `VeriTile.Spec`.
 - Rounding-aware single-kernel claims use `ComputeRefine.Realizes`, whose
-  expected outputs depend on `RoundingModel`. Two-kernel claims use
-  `ComputeRefine.Refines R` or `RefinesAt R` with an explicit model.
-  These abstract cast/store contracts do not imply full IEEE-754 semantics.
+  expected outputs depend on `RoundingModel`. No two-kernel claim is stated
+  under a `RoundingModel`. These abstract cast/store contracts do not imply
+  full IEEE-754 semantics.
 
 Projected algorithm lemmas may still mention `Kernel.Correct_without_Rounding`
 or `Kernel.Refine` when they are explicitly internal bridge lemmas. Those lemmas
@@ -50,8 +52,8 @@ should not be the exported example theorem named in
 
 Execution-only helper lemmas may use an `_exec_view` suffix and can state direct
 `exec` equalities. The public theorem should wrap that helper in
-`ComputeCorrect.Realizes_without_Rounding` (single-kernel spec) or `ComputeRefine.Refines`
-(two-kernel writes-equality) when it is an output observation theorem.
+`ComputeCorrect.Realizes_without_Rounding` (single-kernel spec) or
+`ComputeRefine.Refines_without_Rounding` (two-kernel writes-equality) when it is an output observation theorem.
 
 Domain-specific theorem surfaces that are not ordinary single-kernel or
 two-kernel example views, such as whole-grid launch facts or specialized

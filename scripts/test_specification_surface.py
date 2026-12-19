@@ -107,20 +107,41 @@ class SpecificationSurfaceTests(unittest.TestCase):
         self.assertNotIn("parameter experiment:", report)
         self.assertNotIn("parameter evidence:", report)
 
-    def test_equivalence_notation_coexists_with_legacy_kernelio_scope(self):
+    def test_kernel_equivalence_notation_is_only_the_rule_table_surface(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Notation.lean"
             path.write_text("""import VeriTile.Spec
-import VeriTile.Triton.Memory.KernelSpec.Masked
+import VeriTile.Triton.Memory.KernelSpec
+import VeriTile.Triton.Float.GuardedIO
 open VeriTile Triton
-open scoped VeriTile.Spec VeriTile.Triton.MaskedKernelIO₂
-example (lhs rhs : MaskedKernelIO₂) (R : RoundingModel) :
-    (lhs ≡[R] rhs) = MaskedKernelIO₂.Equiv lhs rhs R := rfl
+open scoped VeriTile.Spec VeriTile.Triton.MaskedKernelIO₂ VeriTile.Triton.KernelIO₁
+  VeriTile.Triton.KernelIO₃ VeriTile.Triton.KernelIO₁ₓ₂
+example (lhs rhs : FP.Guarded.IO) (R : Spec.Assumptions FP.GuardedFragment) :
+    (lhs ≡[R] rhs) = Spec.FloatingPoint R lhs rhs := rfl
 example (lhs rhs : List Nat) (R : Spec.Assumptions Nat) :
     (lhs ≡[R] rhs) = Spec.FloatingPoint R lhs rhs := rfl
 """)
             result = lean(path)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_abstract_rounding_kernel_equivalence_is_removed(self):
+        header = "import VeriTile.Triton\nopen VeriTile.Triton\n"
+        with tempfile.TemporaryDirectory() as directory:
+            control = Path(directory) / "Control.lean"
+            control.write_text(header + "#check @ComputeRefine.Refines_without_Rounding\n"
+                               "#check @MaskedKernelIO₂.ImplementsR\n")
+            result = lean(control)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for name in ("KernelIO₁.Equiv", "KernelIO₃.Equiv", "KernelIO₁ₓ₂.Equiv",
+                         "MaskedKernelIO₂.Equiv", "MaskedKernelIO₂.Equiv.intro",
+                         "ComputeRefine.Refines", "ComputeRefine.RefinesAt",
+                         "ComputeKernel.ExecRefineR", "Kernel.RefineR"):
+                with self.subTest(name=name):
+                    path = Path(directory) / "Removed.lean"
+                    path.write_text(header + f"#check @{name}\n")
+                    result = lean(path)
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("Unknown", result.stdout + result.stderr)
 
     def test_evidence_cannot_be_reused_for_a_different_atom(self):
         self.assert_rejected("""

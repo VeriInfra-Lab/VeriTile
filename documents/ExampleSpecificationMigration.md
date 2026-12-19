@@ -62,9 +62,13 @@ StableLogSumExp proves the conditional candidate. Its older general FP target
 is refuted in `StableLogSumExp/Proofs/Unconditional.lean` by a logical model of
 all selected atoms, with different stored outputs on a legal singleton row.
 This is not a GPU or two-gates failure; the fallback version is the supported
-optimized source. The eight `Proofs/LegacyRealEquiv.lean` modules
-retain proofs with real intermediate arithmetic and their stated cast semantics.
-Their presence does not complete a pending FP transformation.
+optimized source.
+
+Each group has exactly two verification routes: `RealCorrect.lean` proves an
+independent real specification, and `FPEquiv.lean` proves `original ≡[R]
+candidate` with the `VeriTile.Spec` rule table. The earlier abstract-rounding
+kernel equivalences (`KernelIO*.Equiv` and the `Proofs/LegacyRealEquiv.lean`
+modules) have been removed.
 
 The nine scalar/reduction example pairs now each expose an optimized real
 specification in addition to the original one. The statements reference the
@@ -186,9 +190,9 @@ This is a structural theorem of the FP model, not an IEEE execution theorem or
 a claim that a newly measured whole-kernel numerical test passed.
 
 The SwiGLU FP proof uses the actual elaborated syntax: the intermediate load
-annotation becomes a bf16-typed load, with no additional cast. Its legacy
-proof needed rounding idempotence because that model rounded again on a typed
-store. The structural model copies an already typed value on store and retains
+annotation becomes a bf16-typed load, with no additional cast. The removed
+abstract-rounding proof needed rounding idempotence because that model rounded
+again on a typed store. The structural model copies an already typed value on store and retains
 all explicit casts as opaque operations. The new proof therefore also reports
 `none`. Its `MaskedKernelIO₂` signature preserves the complete active-lane
 predicate, and its frame preserves inactive output and scratch cells. It works
@@ -259,10 +263,6 @@ counterexample in `StableLogSumExp/Proofs/Unconditional.lean`. Count-conversion
 certificates retain their explicit integer bound. Any external unresolved
 FP premise remains visible to the assumption printer, including equations
 accessed through record fields.
-
-Legacy `KernelIO₁.Equiv` proofs quantify over a boundary-rounding model. They
-are not proofs under the new two-gates-selected atom calculus and do not count
-as completed FP entries in this ledger.
 
 For real correctness, explicit narrow-float storage annotations must also be
 erased: merely setting rounding to the identity does not make a typed fp32 or

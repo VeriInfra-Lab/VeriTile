@@ -267,6 +267,8 @@ VeriTile/
                             `Pair` (`Pair.Equivalent`, `Pair.Inequivalent`),
                             `Roundings` (the exact rounding admits the
                             table), `KernelPair` (the public `p ≡[R] q`).
+                            The single-kernel rounding surface `Realizes`
+                            lives in `Float/Refine.lean`.
     Launch/                 Grid-launch composition: GridWriteFootprint,
                             GridFrames, mergeFrames, GridWritesDisjoint.
     Concurrency/            Grid-wide atomic-add correctness.

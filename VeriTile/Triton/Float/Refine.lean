@@ -16,10 +16,11 @@ The two families meet in exactly one theorem: `ComputeRefine.Realizes.toRealizes
 ("refinement implies ideal correctness"), which instantiates `R := .triv` and
 rides the Phase-A degeneration chain (`execR_triv`).
 
-Note on the `R` suffix: the enclosing `ComputeRefine` namespace already hosts
-the classic two-kernel refinement surfaces (`ComputeRefine.Refines_without_Rounding` compares
-a kernel pair under the exact semantics); the rounding-parametric members
-carry an `R` suffix to coexist with them.
+Note on the `R` suffix: the enclosing `ComputeRefine` namespace also hosts
+the exact two-kernel surfaces (`ComputeRefine.Refines_without_Rounding`);
+the rounding-parametric single-kernel members carry an `R` suffix to coexist
+with them. Kernel-pair equivalence is stated with `VeriTile.Spec.Equiv`
+(`original ≡[R] candidate` over a numerical rule table), not here.
 -/
 
 import VeriTile.Triton.Float.StepR
@@ -65,21 +66,6 @@ def Correct (R : RoundingModel) (k : Kernel)
 theorem correctR_triv_iff (k : Kernel) (post : BlockState → BlockState → Prop) :
     Correct .triv k post ↔ Correct_without_Rounding k post := by
   unfold Correct Correct_without_Rounding
-  simp only [execR_triv]
-
-/-- Two-kernel refinement under a rounding model: `Kernel.Refine` with both
-executions replaced by `execR R`. -/
-def RefineR (R : RoundingModel) (lhs rhs : Kernel)
-    (rel : BlockState → BlockState → BlockState → Prop) : Prop :=
-  ∀ s lhs' rhs',
-    execR R lhs s = some lhs' →
-    execR R rhs s = some rhs' →
-    rel s lhs' rhs'
-
-theorem refineR_triv_iff (lhs rhs : Kernel)
-    (rel : BlockState → BlockState → BlockState → Prop) :
-    RefineR .triv lhs rhs rel ↔ Refine lhs rhs rel := by
-  unfold RefineR Refine
   simp only [execR_triv]
 
 end Kernel
@@ -157,49 +143,6 @@ theorem ExecCorrectR.out {R : RoundingModel} {ck : ComputeKernel} {s : BlockStat
   rw [hAlg] at h'
   exact h' s s' hExec rfl
 
-/-- `ProjectedRefine` under a rounding model. -/
-def ProjectedRefineR (R : RoundingModel) (lhs rhs : ComputeKernel)
-    (rel : BlockState → BlockState → BlockState → Prop) : Prop :=
-  match lhs.toAlgorithm?, rhs.toAlgorithm? with
-  | Except.ok lhsAlg, Except.ok rhsAlg => Kernel.RefineR R lhsAlg rhsAlg rel
-  | _, _ => False
-
-/-- `ComputeRefine` under a rounding model (same `GapPolicy` plumbing). -/
-def ComputeRefineR (R : RoundingModel) (lhs rhs : ComputeKernel)
-    (rel : BlockState → BlockState → BlockState → Prop)
-    (gap : GapPolicy := .ignore) : Prop :=
-  GapPolicy.Holds gap ∧ ProjectedRefineR R lhs rhs rel
-
-/-- One-run refinement under a rounding model from a fixed initial state. -/
-def ExecRefineR (R : RoundingModel) (lhs rhs : ComputeKernel) (s : BlockState)
-    (rel : BlockState → BlockState → Prop) : Prop :=
-  ComputeRefineR R lhs rhs (fun s0 lhs' rhs' => s0 = s → rel lhs' rhs')
-
-theorem execRefineR_triv_iff (lhs rhs : ComputeKernel) (s : BlockState)
-    (rel : BlockState → BlockState → Prop) :
-    ExecRefineR .triv lhs rhs s rel ↔ ExecRefine lhs rhs s rel := by
-  unfold ExecRefineR ComputeRefineR ProjectedRefineR
-    ExecRefine ComputeRefine ProjectedRefine
-  refine and_congr_right fun _ => ?_
-  cases lhs.toAlgorithm? <;> cases rhs.toAlgorithm? <;>
-    first
-      | exact Iff.rfl
-      | exact Kernel.refineR_triv_iff _ _ _
-
-/-- Bridge for projected refinements using `toAlgKernel` on both sides — the
-`R`-parametric mirror of `computeRefine_of_toAlgKernel`. -/
-theorem computeRefineR_of_toAlgKernel {R : RoundingModel}
-    {lhs rhs : ComputeKernel}
-    {rel : BlockState → BlockState → BlockState → Prop}
-    (hL : lhs.toAlgorithm? = Except.ok lhs.toAlgKernel)
-    (hR : rhs.toAlgorithm? = Except.ok rhs.toAlgKernel)
-    (h : Kernel.RefineR R lhs.toAlgKernel rhs.toAlgKernel rel) :
-    ComputeRefineR R lhs rhs rel := by
-  refine ⟨trivial, ?_⟩
-  unfold ProjectedRefineR
-  rw [hL, hR]
-  exact h
-
 end ComputeKernel
 
 /-! ## The rounding-invariant realization surface -/
@@ -275,76 +218,6 @@ theorem Realizes.toRealizes_without_Rounding {ι : Type} {α : Type}
   rw [ComputeKernel.execCorrectR_triv_iff] at this
   exact this
 
-/--
-Two-kernel *pointwise* refinement realization under a rounding model — the
-`R`-parametric mirror of `ComputeRefine.RefinesAt_without_Rounding`. `relation` receives the
-two kernels' output cells at declared addresses and can express the
-event-ledger relation (each side equals its `R`-annotated term). The
-canonical whole-memory refinement semantics is `ComputeRefine.Refines`.
--/
-def RefinesAt (R : RoundingModel) {ι : Type} {α β : Type}
-    [ComputeCorrect.OutputReadable α] [ComputeCorrect.OutputReadable β]
-    (lhs rhs : ComputeKernel) (initialState : BlockState)
-    (lhsWrite rhsWrite : ComputeCorrect.WriteMap ι)
-    (relation : ι → α → β → Prop) : Prop :=
-  ComputeKernel.ExecRefineR R lhs rhs initialState (fun lhs' rhs' =>
-    ∀ i : ι, match lhsWrite i, rhsWrite i with
-      | some lhsAddr, some rhsAddr =>
-          relation i
-            (ComputeCorrect.OutputReadable.read lhs' lhsAddr)
-            (ComputeCorrect.OutputReadable.read rhs' rhsAddr)
-      | _, _ => True)
-
-/-- Degeneration: at the trivial model, `RefinesAt` *is* the classic
-pointwise pair surface `ComputeRefine.RefinesAt_without_Rounding`. -/
-theorem refinesAt_triv_iff {ι : Type} {α β : Type}
-    [ComputeCorrect.OutputReadable α] [ComputeCorrect.OutputReadable β]
-    (lhs rhs : ComputeKernel) (initialState : BlockState)
-    (lhsWrite rhsWrite : ComputeCorrect.WriteMap ι)
-    (relation : ι → α → β → Prop) :
-    RefinesAt .triv lhs rhs initialState lhsWrite rhsWrite relation ↔
-      RefinesAt_without_Rounding lhs rhs initialState lhsWrite rhsWrite relation := by
-  unfold RefinesAt RefinesAt_without_Rounding
-  exact ComputeKernel.execRefineR_triv_iff _ _ _ _
-
-/-- `lhs` refines `rhs` under the rounding model `R`: from the same initial
-state, the two kernels performed THE SAME WRITES — the final memories agree
-at every cell outside the declared `scratch` regions. The `R`-parametric
-mirror of the canonical `ComputeRefine.Refines_without_Rounding`. -/
-def Refines (R : RoundingModel) (lhs rhs : ComputeKernel)
-    (initialState : BlockState) (scratch : List RegionName := []) : Prop :=
-  ComputeKernel.ExecRefineR R lhs rhs initialState (fun lhs' rhs' =>
-    ∀ r, r ∉ scratch → ∀ o, lhs'.mem r o = rhs'.mem r o)
-
-/-- Degeneration: at the trivial model, `Refines` *is* the canonical
-whole-memory pair surface `ComputeRefine.Refines_without_Rounding`. -/
-theorem refines_triv_iff (lhs rhs : ComputeKernel) (initialState : BlockState)
-    (scratch : List RegionName) :
-    Refines .triv lhs rhs initialState scratch ↔
-      Refines_without_Rounding lhs rhs initialState scratch := by
-  unfold Refines Refines_without_Rounding
-  exact ComputeKernel.execRefineR_triv_iff _ _ _ _
-
-/-- Unpack a `Refines` fact at a pair of successful `execR` runs: the two
-final memories agree at every cell outside `scratch`. The `toAlgorithm?`
-hypotheses discharge the projection — for concrete DSL kernels they close by
-`simp`. This is the standard bridge from a proven `Refines` theorem to the
-per-execution memory agreement a `≡[R]` (`KernelIO*.Equiv`) obligation
-consumes. -/
-theorem Refines.out {R : RoundingModel} {lhs rhs : ComputeKernel}
-    {s : BlockState} {scratch : List RegionName}
-    (h : Refines R lhs rhs s scratch)
-    (hLAlg : lhs.toAlgorithm? = Except.ok lhs.toAlgKernel)
-    (hRAlg : rhs.toAlgorithm? = Except.ok rhs.toAlgKernel)
-    {s1 s2 : BlockState}
-    (h1 : execR R lhs.toAlgKernel s = some s1)
-    (h2 : execR R rhs.toAlgKernel s = some s2) :
-    ∀ r, r ∉ scratch → ∀ o, s1.mem r o = s2.mem r o := by
-  have h' := h.2
-  unfold ComputeKernel.ProjectedRefineR at h'
-  rw [hLAlg, hRAlg] at h'
-  exact h' s s1 s2 h1 h2 rfl
-
 /-! ### Named invariant shapes -/
 
 /-- The spec is independent of the rounding model: the observed dataflow
@@ -361,36 +234,6 @@ def SingleRounding {ι : Type}
     (expected : RoundingModel → ι → ℝ) (dtype : FloatDType)
     (core : ι → ℝ) : Prop :=
   ∀ (R : RoundingModel) (i : ι), expected R i = R.round dtype (core i)
-
-/-- `RefinesAt` is monotone in the relation: any pointwise weakening of the
-pair relation is again realized. -/
-theorem RefinesAt.mono {R : RoundingModel} {ι : Type} {α β : Type}
-    [ComputeCorrect.OutputReadable α] [ComputeCorrect.OutputReadable β]
-    {lhs rhs : ComputeKernel} {initialState : BlockState}
-    {lhsWrite rhsWrite : ComputeCorrect.WriteMap ι}
-    {rel rel' : ι → α → β → Prop}
-    (h : RefinesAt R lhs rhs initialState lhsWrite rhsWrite rel)
-    (himp : ∀ i a b, rel i a b → rel' i a b) :
-    RefinesAt R lhs rhs initialState lhsWrite rhsWrite rel' := by
-  unfold RefinesAt ComputeKernel.ExecRefineR ComputeKernel.ComputeRefineR
-    ComputeKernel.ProjectedRefineR at h ⊢
-  obtain ⟨-, h⟩ := h
-  refine ⟨trivial, ?_⟩
-  cases hL : lhs.toAlgorithm? with
-  | error e => rw [hL] at h; exact h
-  | ok lAlg =>
-      cases hR : rhs.toAlgorithm? with
-      | error e => rw [hL, hR] at h; exact h
-      | ok rAlg =>
-          rw [hL, hR] at h
-          intro s0 l r hl hr hs0 i
-          have hi := h s0 l r hl hr hs0 i
-          revert hi
-          cases lhsWrite i <;> cases rhsWrite i <;> intro hi
-          · trivial
-          · trivial
-          · trivial
-          · exact himp _ _ _ hi
 
 /-- A `RoundFree` realization yields the exact ℝ statement for every model,
 not only the trivial one. -/
@@ -428,22 +271,6 @@ theorem Realizes.out {ι : Type} {α : Type}
   unfold ComputeKernel.AlgorithmCorrect at h'
   rw [hAlg] at h'
   exact h' st s' hExec rfl
-
-/-- Unpack a `Refines` statement at one successful execution pair: the raw
-outside-scratch memory-agreement clause. Kernel-agnostic. -/
-theorem Refines.memAgree {R : RoundingModel} {lhs rhs : ComputeKernel}
-    {st : BlockState} {scratch : List RegionName}
-    (h : Refines R lhs rhs st scratch)
-    (hLAlg : lhs.toAlgorithm? = Except.ok lhs.toAlgKernel)
-    (hRAlg : rhs.toAlgorithm? = Except.ok rhs.toAlgKernel)
-    {l r : BlockState}
-    (hEL : execR R lhs.toAlgKernel st = some l)
-    (hER : execR R rhs.toAlgKernel st = some r) :
-    ∀ reg ∉ scratch, ∀ o : Nat, l.mem reg o = r.mem reg o := by
-  unfold Refines ComputeKernel.ExecRefineR
-    ComputeKernel.ComputeRefineR ComputeKernel.ProjectedRefineR at h
-  rw [hLAlg, hRAlg] at h
-  exact h.2 st l r hEL hER rfl
 
 end ComputeRefine
 
