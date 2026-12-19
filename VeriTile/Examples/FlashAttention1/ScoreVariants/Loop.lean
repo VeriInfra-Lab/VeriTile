@@ -288,7 +288,7 @@ def fa1ScoreLoopBodySlidingWindow (kReg vReg : RegionName)
   , Stmt.assign .bool [M, Bk] "visible"
       (Op.lt ComparableDType.real Broadcast.scalarR
         (Op.ref .real [M, Bk] "dist")
-        (Op.const (window : ℝ)))
+        (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
         (Op.ref .bool [M, Bk] "visible")
@@ -391,7 +391,7 @@ def fa1ScoreLoopBodyAlibiSlidingSoftcap (kReg vReg : RegionName)
   , Stmt.assign .bool [M, Bk] "visible"
       (Op.lt ComparableDType.real Broadcast.scalarR
         (Op.ref .real [M, Bk] "dist")
-        (Op.const (window : ℝ)))
+        (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
         (Op.ref .bool [M, Bk] "visible")
@@ -530,7 +530,7 @@ def fa1ScoreLoopScoreSlidingWindow
   , Stmt.assign .bool [M, Bk] "visible"
       (Op.lt ComparableDType.real Broadcast.scalarR
         (Op.ref .real [M, Bk] "dist")
-        (Op.const (window : ℝ)))
+        (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
         (Op.ref .bool [M, Bk] "visible")
@@ -575,7 +575,7 @@ def fa1ScoreLoopScoreAlibiSlidingSoftcap
   , Stmt.assign .bool [M, Bk] "visible"
       (Op.lt ComparableDType.real Broadcast.scalarR
         (Op.ref .real [M, Bk] "dist")
-        (Op.const (window : ℝ)))
+        (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
         (Op.ref .bool [M, Bk] "visible")
@@ -1479,7 +1479,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
         evalOp
           (Op.lt ComparableDType.real Broadcast.scalarR
             (Op.ref .real [M, Bk] "dist")
-            (Op.const (window : ℝ))) sDist = some vis := by
+            (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ)))) sDist = some vis := by
       unfold vis slidingVisibleBlockTile
       repeat unfold evalOp
       simp [sDist, dist, distanceBlockTile, Tile.cop, ComparableDType.lt,
@@ -1536,7 +1536,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
           (Stmt.assign .bool [M, Bk] "visible"
             (Op.lt ComparableDType.real Broadcast.scalarR
               (Op.ref .real [M, Bk] "dist")
-              (Op.const (window : ℝ)))) sDist =
+              (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))) sDist =
           some sVis := by
       unfold stepStmt
       rw [hVisEval]
@@ -1568,7 +1568,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1587,7 +1587,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1598,7 +1598,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
               [ Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1773,7 +1773,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
         evalOp
           (Op.lt ComparableDType.real Broadcast.scalarR
             (Op.ref .real [M, Bk] "dist")
-            (Op.const (window : ℝ))) sCapped = some vis := by
+            (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ)))) sCapped = some vis := by
       unfold vis slidingVisibleBlockTile
       repeat unfold evalOp
       simp [sCapped, sBiased, sDist, sDelta, sRaw, dist, distanceBlockTile,
@@ -1860,7 +1860,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
           (Stmt.assign .bool [M, Bk] "visible"
             (Op.lt ComparableDType.real Broadcast.scalarR
               (Op.ref .real [M, Bk] "dist")
-              (Op.const (window : ℝ)))) sCapped =
+              (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))) sCapped =
           some sVis := by
       unfold stepStmt
       rw [hVisEval]
@@ -1909,7 +1909,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1943,7 +1943,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1969,7 +1969,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1987,7 +1987,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1998,7 +1998,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               [ Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
