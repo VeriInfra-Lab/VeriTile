@@ -69,6 +69,7 @@ import VeriTile.Triton.Core.FixedInteger
 import VeriTile.Triton.Core.SignedCast
 import VeriTile.Triton.DSL.Metadata
 import VeriTile.Triton.DSL.Inference
+import VeriTile.Triton.DSL.RangeForms
 import VeriTile.Triton.DSL.RandomProfile
 import VeriTile.Triton.DSL.FiniteHelperSource
 import VeriTile.Triton.DSL.WelfordSource

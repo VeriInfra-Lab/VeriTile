@@ -602,6 +602,21 @@ operation/hardware fidelity.
 - `tl.static_range i in $(n) { ... }` and `tl.static_range i in N { ... }`
   are surface aliases for the same bounded-loop AST. Unroll and pipeline
   attributes are not modeled.
+- `for i in tl.range(a, b, c, ...) { ... }` with one, two or three
+  positional arguments is the `range` loop with the same arguments. Triton
+  3.7.1 emits the same loop for both; the keywords `num_stages`,
+  `loop_unroll_factor`, `flatten`, `disallow_acc_multi_buffer` and
+  `warp_specialize` only attach scheduling attributes to it and are accepted
+  and dropped. An integer keyword takes a literal or `$(…)`, a Boolean one
+  `True` or `False`.
+- `for i in tl.static_range(a, b) { ... }` and
+  `for i in tl.static_range(a, b, c) { ... }` with integer literal bounds are
+  written out as the iterations of Python's `range(a, b, c)`, each starting
+  with the index bound to its Python integer; the index keeps its last value
+  after the loop. At most 64 iterations are written out, every index value is
+  nonnegative, and a zero step is rejected as Python rejects it.
+  `tl.static_range(0, n)` is `tl.static_range(n)`, also for `n = $(…)`. Other
+  bounds that are not literals are rejected.
 - Block conditional, in two equivalent surface spellings:
   - `if cond { ... }` and `if cond { ... } else { ... }` (Python-style; the
     `if` token here is the DSL conditional, distinct from Lean's term-level `if`).

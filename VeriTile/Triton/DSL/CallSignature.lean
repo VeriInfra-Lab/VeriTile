@@ -9,6 +9,7 @@ import VeriTile.Triton.DSL.PositionalBlockPointer
 import VeriTile.Triton.DSL.RawBodyStores
 import VeriTile.Triton.DSL.RawBodyDTypeControl
 import VeriTile.Triton.DSL.RawBodyNestedLoads
+import VeriTile.Triton.DSL.RangeForms
 import Lean
 import Lean.Meta.Tactic.Cases
 
@@ -446,6 +447,9 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
         | .ok body => pure body
         | .error message => throwErrorAt raw "{message}"
+      -- `tl.range` and the multi-argument `tl.static_range` become the loop
+      -- forms the source passes below read.
+      let parsed := (← liftMacroM (RangeForms.rewrite parsed))[0]?.getD parsed
       let `(triton { $stmts:tritonStmt* }) := parsed
         | throwErrorAt raw "expected a complete Triton function body"
       let stmts := withoutTerminalReturn stmts
