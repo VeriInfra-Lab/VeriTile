@@ -1238,10 +1238,14 @@ Supported stores:
   to fp32 in `+ - * / %`, comparisons, `tl.maximum`, `tl.minimum` and
   `tl.where`. With fp16, the integer is converted to fp16 and the operation
   is an fp16 one, except in `/` and `%`, where both are converted to fp32.
-  The conversion to fp16 needs an integer whose type the DSL has recorded
-  (a value loaded from int8, int32 or an unsigned region, or a variable
-  assigned a literal in the int32 range); beside fp16 integer arithmetic or a
-  `tl.arange` is rejected: convert it explicitly.
+  The conversion to fp16 takes an integer of any width up to 64 bits, an
+  int64 value and the result of integer arithmetic included. Triton rounds
+  once (`sitofp i64 to f16`); the DSL goes through fp64, which gives the same
+  value: an integer up to 2^53 in magnitude is exact in fp64, and a larger
+  one is still at least 2^53 after the fp64 rounding, past the largest fp16
+  value, so both give the same infinity. That argument fails for bf16, whose
+  range reaches past 2^64: `.to(tl.bfloat16)` and a store through a bf16
+  pointer need an int8, int32 or unsigned value of at most 32 bits.
 - **A variable assigned an integer literal is an int32 tensor**, as in
   Triton 3.7.1, where an assignment converts a Python number to a tensor. A
   use reads the variable: after `a = 1`, `a + i` is integer arithmetic,

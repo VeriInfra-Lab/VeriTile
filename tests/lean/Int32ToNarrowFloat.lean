@@ -23,11 +23,11 @@ example (X O : RegionName) :
       (.alg (.castFloat .real .bf16 (.withPrecision .real .fp64 (.intToReal (.ref .int [] "x")))))
       .none) := rfl
 
--- The result of integer arithmetic has no retained width and is still rejected.
+-- The result of integer arithmetic has no retained width and is still rejected for bf16; fp16 is in `NarrowBesideInt64`.
 /-- error: integer-to-float cast requires an explicit FP32 or FP64 destination -/
 #guard_msgs in
 def arithmeticResultStore (X O : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32, O = tl.float16
+  tl.region X = tl.int32, O = tl.bfloat16
   x = tl.load(X)
   tl.store(O, x + 1)
 }
