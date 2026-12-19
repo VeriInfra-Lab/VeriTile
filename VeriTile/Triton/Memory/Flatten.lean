@@ -197,6 +197,7 @@ def flattenOp (A : FlatAlloc) :
   | _, _, .full sh e => .full sh (A.flattenOp e)
   | _, _, .withPrecision dtype precision a => .withPrecision dtype precision (A.flattenOp a)
   | _, _, .castFloat src dst a => .castFloat src dst (A.flattenOp a)
+  | _, _, .castFloatTowardZero src dst a => .castFloatTowardZero src dst (A.flattenOp a)
   | _, _, .negFloat dtype a => .negFloat dtype (A.flattenOp a)
   | _, _, .absFloat dtype a => .absFloat dtype (A.flattenOp a)
   | _, _, .floatToInt precision src width a => .floatToInt precision src width (A.flattenOp a)
@@ -534,6 +535,7 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .full _ e => e.FlattenOk
   | .withPrecision _ _ e => e.FlattenOk
   | .castFloat _ _ e => e.FlattenOk
+  | .castFloatTowardZero _ _ e => e.FlattenOk
   | .castNatToInt e => e.FlattenOk
   | .negFloat _ e => e.FlattenOk
   | .absFloat _ e => e.FlattenOk
@@ -678,6 +680,7 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .full _ e => e.FlattenOkR
   | .withPrecision _ _ e => e.FlattenOkR
   | .castFloat _ _ e => e.FlattenOkR
+  | .castFloatTowardZero _ _ e => e.FlattenOkR
   | .castNatToInt e => e.FlattenOkR
   | .negFloat _ e => e.FlattenOkR
   | .absFloat _ e => e.FlattenOkR
@@ -973,6 +976,7 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .full _ e => e.SafeAt bounds s
   | .withPrecision _ _ e => e.SafeAt bounds s
   | .castFloat _ _ e => e.SafeAt bounds s
+  | .castFloatTowardZero _ _ e => e.SafeAt bounds s
   | .castNatToInt e => e.SafeAt bounds s
   | .negFloat _ e => e.SafeAt bounds s
   | .absFloat _ e => e.SafeAt bounds s
@@ -1208,6 +1212,13 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .floatToInt .., s, hms, hok, hu => by simp only [flattenOp, evalOp, Option.map_none]
   | _, _, .floatToNat .., s, hms, hok, hu => by simp only [flattenOp, evalOp, Option.map_none]
   | _, _, .castFloat src dst a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
+        A.trTileFun_data dst.toTileDType_ne_ptr dst.toTileDType_ne_blockPtr,
+        Option.map_id, id_eq]
+  | _, _, .castFloatTowardZero src dst a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
       simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
@@ -5155,6 +5166,10 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
+  | _, _, .castFloatTowardZero src dst a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
   | _, _, .negFloat dtype a, h => by
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
@@ -5686,6 +5701,7 @@ theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
   | _, _, .full sh e, h => by simp only [Op.Closed] at h
   | _, _, .withPrecision dtype precision a, h => by simp only [Op.Closed] at h
   | _, _, .castFloat src dst a, h => by simp only [Op.Closed] at h
+  | _, _, .castFloatTowardZero src dst a, h => by simp only [Op.Closed] at h
   | _, _, .negFloat dtype a, h => by simp only [Op.Closed] at h
   | _, _, .absFloat dtype a, h => by simp only [Op.Closed] at h
   | _, _, .floatToInt precision src width a, h => by simp only [Op.Closed] at h

@@ -54,6 +54,7 @@ def Op.Closed : Op dtype shape → Prop
   | .full _ _ => False
   | .withPrecision _ _ _ => False
   | .castFloat _ _ _ => False
+  | .castFloatTowardZero _ _ _ => False
   | .negFloat _ _ => False
   | .absFloat _ _ => False
   | .floatToInt _ _ _ _ => False
@@ -197,6 +198,7 @@ def Op.ShapesValid : Op dtype shape → Prop
   | .full _ e => (TileShape.TritonValid (Op.shapeOf e) ∧ e.ShapesValid)
   | .withPrecision _ _ e => (TileShape.TritonValid (Op.shapeOf e) ∧ e.ShapesValid)
   | .castFloat _ _ e => (TileShape.TritonValid (Op.shapeOf e) ∧ e.ShapesValid)
+  | .castFloatTowardZero _ _ e => (TileShape.TritonValid (Op.shapeOf e) ∧ e.ShapesValid)
   | .castNatToInt e => (TileShape.TritonValid (Op.shapeOf e) ∧ e.ShapesValid)
   | .negFloat _ e => (TileShape.TritonValid (Op.shapeOf e) ∧ e.ShapesValid)
   | .absFloat _ e => (TileShape.TritonValid (Op.shapeOf e) ∧ e.ShapesValid)

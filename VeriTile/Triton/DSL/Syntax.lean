@@ -75,6 +75,8 @@ syntax (name := tritonUnsignedMulProfiled) "tl.__unsigned_mul_profiled(" num ", 
 syntax (name := tritonSignedAnd64Profiled) "tl.__signed_and64_profiled(" term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax (name := tritonSignedShift64Profiled) "tl.__signed_shift64_profiled(" tritonExpr ", " num ")" : tritonExpr
 syntax "tl.div_rn(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.fdiv(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.fdiv(" tritonExpr ", " tritonExpr ", " ident "=" tritonExpr ")" : tritonExpr
 syntax "tl.sqrt_rn(" tritonExpr ")" : tritonExpr
 syntax "tl.exp(" tritonExpr ")" : tritonExpr
 syntax "libdevice.exp(" tritonExpr ")" : tritonExpr
@@ -147,6 +149,9 @@ syntax "tl.where(" tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "(" tritonExpr " if " tritonExpr " else " tritonExpr ")" : tritonExpr
 syntax "tl.toReal(" tritonExpr ")" : tritonExpr
 syntax "tl.cast(" tritonExpr ", " tritonDType ")" : tritonExpr
+/- Triton 3.7.1 `fp_downcast_rounding` ("rtne" or "rtz") on a narrowing
+floating conversion. -/
+syntax "tl.cast(" tritonExpr ", " tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
 -- Internal call-signature lowering of the destination conversion. Unlike an
 -- explicit source cast, storing a value already in that dtype is an identity.
 syntax "tl.implicit_store_cast(" tritonExpr ", " tritonDType ")" : tritonExpr
@@ -178,6 +183,10 @@ syntax (name := tritonIdentMethodCastDTypeIdentSpaced) ident "." "to" "(" ident 
 syntax:max (name := tritonMethodCast) tritonExpr:max noWs "." "to" "(" tritonDType ")" : tritonExpr
 syntax:max (name := tritonIdentMethodCast) ident noWs "." "to" "(" tritonDType ")" : tritonExpr
 syntax (name := tritonIdentMethodCastSpaced) ident "." "to" "(" tritonDType ")" : tritonExpr
+syntax:max (name := tritonMethodCastRounding) tritonExpr:max noWs "." "to" "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
+syntax:max (name := tritonDottedIdentMethodCastRounding) ident noWs "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
 /- Rounding-channel cast: unlike `.to(tl.float32)` (which enters the
 bit-accurate compute channel and is inert on the projected ℝ surface),
 `.round_to(tl.floatXX)` always emits a `FloatDType` rounding-channel
@@ -261,6 +270,10 @@ syntax "axis" "=" "None" : tritonReduceKwarg
 syntax num : tritonReduceKwarg
 syntax "keep_dims" "=" "false" : tritonReduceKwarg
 syntax "keep_dims" "=" "true" : tritonReduceKwarg
+-- Python's spelling, as one token (like `return_indices=True`) so that
+-- `True`/`False` stay ordinary names elsewhere.
+syntax "keep_dims=True" : tritonReduceKwarg
+syntax "keep_dims=False" : tritonReduceKwarg
 syntax "return_indices=True" : tritonReduceKwarg
 syntax "return_indices=False" : tritonReduceKwarg
 syntax "reverse=True" : tritonReduceKwarg
@@ -291,6 +304,10 @@ syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
 syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
 syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" tritonDType ")" : tritonExpr
 syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" tritonDType ")" : tritonExpr
+syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
+syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
 syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" ident ")" : tritonExpr
 syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" ident ")" : tritonExpr
 syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" ident "." ident ")" : tritonExpr

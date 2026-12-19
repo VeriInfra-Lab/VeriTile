@@ -655,15 +655,21 @@ def coerceFloatOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
 def coerceRealArithOperands (ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
   let a := a.forgetStorageWidth
   let b := b.forgetStorageWidth
+  -- Triton converts an integer to the floating operand's type: beside fp64
+  -- it is one conversion to fp64 (`sitofp`/`uitofp` to f64), not through fp32.
+  -- The converted operand takes the floating operand's precision.
+  let besideFP64 (other : EOut) (e : EOut) : EOut :=
+    if other.computeDType? == some .real && e.computeDType?.isNone && e.computeTerm.isNone then
+      { e with computeDType? := some .real } else e
   match a.dtype, b.dtype with
   | .real, .nat =>
-      pure (a, { b with term := ← `(Op.natToReal $b.term), dtype := .real })
+      pure (a, besideFP64 a { b with term := ← `(Op.natToReal $b.term), dtype := .real })
   | .nat, .real =>
-      pure ({ a with term := ← `(Op.natToReal $a.term), dtype := .real }, b)
+      pure (besideFP64 b { a with term := ← `(Op.natToReal $a.term), dtype := .real }, b)
   | .real, .int =>
-      pure (a, { b with term := ← `(Op.intToReal $b.term), dtype := .real })
+      pure (a, besideFP64 a { b with term := ← `(Op.intToReal $b.term), dtype := .real })
   | .int, .real =>
-      pure ({ a with term := ← `(Op.intToReal $a.term), dtype := .real }, b)
+      pure (besideFP64 b { a with term := ← `(Op.intToReal $a.term), dtype := .real }, b)
   | .real, .fp32 | .real, .fp16 | .real, .bf16 | .real, .f8e4 | .real, .f8e5 | .real, .floatVar _ =>
       let promoted ← coerceFloatOperand .real b
       pure (a, { promoted with computeDType? := a.computeDType? })
@@ -932,6 +938,23 @@ def joinUnsignedWidth (a b : Option Nat) (aPython bPython : Bool)
   | none, some y => if aPython || aSigned.getD 32 ≤ y then some y else none
   | none, none => none
 
+/-- An operand known to be a Bool tensor: a comparison, a Bool variable, or
+`~`, `&`, `|` of such operands. -/
+partial def boolSyntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) =>
+      match env.find? (fun entry => entry.1 == i.getId.toString) with
+      | some (_, .bool, _, _) => Bool.true
+      | _ => Bool.false
+  | `(tritonExpr| ($e:tritonExpr)) => boolSyntax env e
+  | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr == $_:tritonExpr) | `(tritonExpr| $_:tritonExpr != $_:tritonExpr) =>
+      Bool.true
+  | `(tritonExpr| ~$a:tritonExpr) => boolSyntax env a
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) =>
+      boolSyntax env a && boolSyntax env b
+  | _ => Bool.false
+
 /-- The unsigned width of an expression's Triton type: 8, 16, 32 or 64, or
 `none` when the type is not unsigned. A variable carries the width recorded
 when it was assigned; a conversion or a load names it; arithmetic, bitwise
@@ -980,9 +1003,10 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
         (int8Syntax env a) (int8Syntax env b)
   -- Triton 3.7.1: reductions widen uint8 and uint16 to 32 bits first. The
   -- sum is then uint32; the maximum and minimum are int32. uint32 and uint64
-  -- keep their type.
+  -- keep their type. The sum of a Bool tensor is uint32 too.
   | `(tritonExpr| tl.sum($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
-      (unsignedWidthIn env regionWidth a).map (max 32)
+      (unsignedWidthIn env regionWidth a).map (max 32) <|>
+        (if boolSyntax env a then some 32 else none)
   | `(tritonExpr| tl.max($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       (unsignedWidthIn env regionWidth a).filter (· ≥ 32)
@@ -1395,8 +1419,15 @@ def wrapIntegerFill (dt : TSyntax `tritonDType) (v : TSyntax `tritonExpr) :
     | some width, _ =>
         if value < 0 then
           Macro.throwErrorAt v ("tl.full: a negative fill value with an unsigned type: Triton rejects this")
+        -- An unsigned fill value passes through a uint64.
+        if value ≥ (2 ^ 64 : Int) then
+          Macro.throwErrorAt v ("tl.full: a fill value of 2^64 or more: Triton rejects this")
         pure (some (value % (2 ^ width : Int)))
     | none, some width =>
+        -- Triton passes a signed fill value through an int64, so a value
+        -- outside the int64 range is rejected whatever the width.
+        if value ≥ (2 ^ 63 : Int) || value < -(2 ^ 63 : Int) then
+          Macro.throwErrorAt v ("tl.full: a fill value outside the int64 range: Triton rejects this for a signed type")
         let low := value % (2 ^ width : Int)
         pure (some (if low ≥ (2 ^ (width - 1) : Int) then low - (2 ^ width : Int) else low))
     | none, none => pure none
@@ -1625,6 +1656,68 @@ def methodBitcast? (stx : TSyntax `tritonExpr) :
       else some (⟨args[0]⟩, dt)
     else none
   else none
+
+/-- A cast with Triton's `fp_downcast_rounding` option:
+`x.to(dt, fp_downcast_rounding=m)` or `tl.cast(x, dt, fp_downcast_rounding=m)`. -/
+def roundingModeCast? (stx : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonDType × TSyntax `str)) := do
+  match stx with
+  | `(tritonExpr| tl.cast($e:tritonExpr, $dt:tritonDType, fp_downcast_rounding=$m:str)) =>
+      return some (e, dt, m)
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType, fp_downcast_rounding=$m:str)) =>
+      return some (← `(tritonExpr| (tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*))), dt, m)
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType, fp_downcast_rounding=$m:str)) =>
+      return some (← `(tritonExpr| (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))), dt, m)
+  | _ =>
+  let args := stx.raw.getArgs
+  let k := stx.raw.getKind
+  if k == ``tritonMethodCastRounding then
+    -- operand "." "to" "(" dtype "," keyword "=" mode ")"
+    if h : args.size = 10 then return some (⟨args[0]⟩, ⟨args[4]⟩, ⟨args[8]⟩)
+    else return none
+  else if k == ``tritonDottedIdentMethodCastRounding then
+    -- `name.to` "(" dtype "," keyword "=" mode ")"
+    if h : args.size = 8 then
+      match dottedToBaseName? ⟨args[0]⟩ with
+      | some name =>
+          let source := mkIdent (Name.mkSimple name)
+          return some (← `(tritonExpr| $source:ident), ⟨args[2]⟩, ⟨args[6]⟩)
+      | none => return none
+    else return none
+  else return none
+
+/-- Bit width of a floating operand. A `.real` value takes its precision from
+the operand's record or its compute node; an unannotated `.real` value is fp32,
+as in `EOut.scopedFloatingTerm`, except a bare literal, whose width is unknown. -/
+def floatSourceWidth? (e : EOut) : MacroM (Option Nat) := do
+  match e.dtype, e.computeDType? with
+  | .fp16, _ | .bf16, _ => return some 16
+  | .f8e4, _ | .f8e5, _ => return some 8
+  | .fp32, _ => return some 32
+  | .real, some .fp32 => return some 32
+  | .real, some .real => return some 64
+  | .real, none =>
+      let some ce := e.computeTerm
+        | match e.term with
+          | `(Op.const $_) | `(Op.constFloat $_ $_) => return none
+          | _ => return some 32
+      match ce with
+      | `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp32 $_))
+      | `(ComputeExpr.compute (ComputeOp.load ComputeDType.fp32 $_ $_))
+      | `(ComputeExpr.compute (ComputeOp.load ComputeDType.fp32 $_ $_ $_)) => return some 32
+      | `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp64 $_))
+      | `(ComputeExpr.compute (ComputeOp.load ComputeDType.fp64 $_ $_))
+      | `(ComputeExpr.compute (ComputeOp.load ComputeDType.fp64 $_ $_ $_)) => return some 64
+      | _ => return none
+  | _, _ => return none
+
+/-- Bit width of a floating cast destination (`.real` is `tl.float64`). -/
+def floatTargetWidth? : DInfo → Option Nat
+  | .real => some 64
+  | .fp32 => some 32
+  | .fp16 | .bf16 => some 16
+  | .f8e4 | .f8e5 => some 8
+  | _ => none
 
 def methodCast? (stx : TSyntax `tritonExpr) :
     Option (TSyntax `tritonExpr × TSyntax `tritonDType) :=

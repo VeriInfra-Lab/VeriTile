@@ -75,6 +75,9 @@ noncomputable def evalOpR (R : MachineModel) :
   | .castFloat src dst a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => R.round.cast src dst (va.data i)⟩
+  | .castFloatTowardZero src dst a, s => do
+      let va ← evalOpR R a s
+      some ⟨fun i => R.round.castTowardZero src dst (va.data i)⟩
   | .negFloat dtype a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => dtype.ofWithBot ((dtype.toWithBot (va.data i)).map (fun x => -x))⟩
@@ -436,6 +439,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
       simpa only [evalOpR, evalOp] using evalOpR_triv a s
   | _, _, .castFloat src dst a, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, RoundingModel.triv_cast]
+  | _, _, .castFloatTowardZero src dst a, s => by
+      simp only [evalOpR, evalOp, evalOpR_triv a s, RoundingModel.triv_castTowardZero]
   | _, _, .negFloat dtype a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .absFloat dtype a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .floatToInt .., _ => by simp only [evalOpR, evalOp]
@@ -661,6 +666,14 @@ theorem evalOpR_intFit_exact_signed (R : RoundingModel) {shape : TileShape} {c :
     evalOpR R (.castFloat src dst a) s = (do
       let va ← evalOpR R a s
       some (⟨fun i => R.round.cast src dst (va.data i)⟩ : Tile dst.toTileDType shape)) := by
+  simp [evalOpR]
+
+@[simp] theorem evalOpR_castFloatTowardZero (R : MachineModel) (src dst : FloatDType)
+    {shape : TileShape} (a : Op src.toTileDType shape) (s : BlockState) :
+    evalOpR R (.castFloatTowardZero src dst a) s = (do
+      let va ← evalOpR R a s
+      some (⟨fun i => R.round.castTowardZero src dst (va.data i)⟩ :
+        Tile dst.toTileDType shape)) := by
   simp [evalOpR]
 
 end VeriTile.Triton

@@ -5,6 +5,7 @@ Split-out support for FlashAttention-1 v0/full-tile proofs.
 -/
 
 import VeriTile.Examples.FlashAttention1.Core.PreLoop
+import VeriTile.Triton.Float.MaximumPrimitive
 
 namespace VeriTile.Examples
 
@@ -289,9 +290,11 @@ theorem fa1_step
     have h8 :
         stepStmt
           (Stmt.assign .real [M] "m_new"
-            (Op.max2 (Broadcast.consSame Broadcast.nil)
+            (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
               (Op.ref .real [M] "m_i")
               (Op.ref .real [M] "m_block"))) s7 = some s8 := by
+      simp only [stepStmt]
+      erw [evalOp_maximumFloat_real]
       simp [stepStmt, evalOp_max2, s8, s7, s6, s5, s4, s3, s2, s1, s0,
         mNew, mBlock, Tile.bop, hm, hmNewDataStep]
     have h9 :
@@ -1173,9 +1176,11 @@ theorem fa1_step_strided
     have h8 :
         stepStmt
           (Stmt.assign .real [M] "m_new"
-            (Op.max2 (Broadcast.consSame Broadcast.nil)
+            (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
               (Op.ref .real [M] "m_i")
               (Op.ref .real [M] "m_block"))) s7 = some s8 := by
+      simp only [stepStmt]
+      erw [evalOp_maximumFloat_real]
       simp [stepStmt, evalOp_max2, s8, s7, s6, s5, s4, s3, s2, s1, s0,
         mNew, mBlock, Tile.bop, hm, hmNewDataStep]
     have h9 :
@@ -2072,10 +2077,12 @@ theorem fa1_step_strided_causal
     have h10 :
         stepStmt
           (Stmt.assign .real [M] "m_new"
-            (Op.max2 (Broadcast.consSame Broadcast.nil)
+            (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
               (Op.ref .real [M] "m_i")
               (Op.ref .real [M] "m_block"))) s9 = some s10 := by
-      simp only [stepStmt, evalOp_max2, Option.bind_eq_bind, Option.bind_some]
+      simp only [stepStmt, Option.bind_eq_bind, Option.bind_some]
+      erw [evalOp_maximumFloat_real]
+      simp only [evalOp_max2, Option.bind_eq_bind, Option.bind_some]
       rw [evalOp_ref]
       rw [show s9.regs .real [M] "m_i" =
           some (⟨fun idx : TileIndex [M] =>

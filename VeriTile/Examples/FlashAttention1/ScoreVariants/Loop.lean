@@ -7,6 +7,7 @@ Generic operational loop invariant proofs for score-variant FA-1 kernels.
 import VeriTile.Examples.FlashAttention1.ScoreVariants.Block
 import VeriTile.Examples.FlashAttention1.Core.Bodies
 import VeriTile.Triton.Memory.View
+import VeriTile.Triton.Float.MaximumPrimitive
 
 namespace VeriTile.Examples
 
@@ -122,7 +123,7 @@ def fa1ScoreLoopBodySoftcap (kReg vReg : RegionName)
       (Op.reduceMax (shape := [M, Bk]) ⟨1, by simp⟩ (keepDims := Bool.false)
         (Op.ref .real [M, Bk] "scores"))
   , Stmt.assign .real [M] "m_new"
-      (Op.max2 (Broadcast.consSame Broadcast.nil)
+      (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
         (Op.ref .real [M] "m_i")
         (Op.ref .real [M] "m_block"))
   , Stmt.assign .real [M] "alpha"
@@ -192,7 +193,7 @@ def fa1ScoreLoopBodyAlibi (kReg vReg : RegionName)
         (Op.natToReal (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
         (Op.natToReal (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))))
   , Stmt.assign .real [M, Bk] "dist"
-      (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+      (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
         (Op.ref .real [M, Bk] "delta")
         (Op.sub .real Broadcast.scalarL
           (Op.const 0)
@@ -209,7 +210,7 @@ def fa1ScoreLoopBodyAlibi (kReg vReg : RegionName)
       (Op.reduceMax (shape := [M, Bk]) ⟨1, by simp⟩ (keepDims := Bool.false)
         (Op.ref .real [M, Bk] "scores"))
   , Stmt.assign .real [M] "m_new"
-      (Op.max2 (Broadcast.consSame Broadcast.nil)
+      (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
         (Op.ref .real [M] "m_i")
         (Op.ref .real [M] "m_block"))
   , Stmt.assign .real [M] "alpha"
@@ -279,7 +280,7 @@ def fa1ScoreLoopBodySlidingWindow (kReg vReg : RegionName)
         (Op.natToReal (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
         (Op.natToReal (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))))
   , Stmt.assign .real [M, Bk] "dist"
-      (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+      (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
         (Op.ref .real [M, Bk] "delta")
         (Op.sub .real Broadcast.scalarL
           (Op.const 0)
@@ -287,7 +288,7 @@ def fa1ScoreLoopBodySlidingWindow (kReg vReg : RegionName)
   , Stmt.assign .bool [M, Bk] "visible"
       (Op.lt ComparableDType.real Broadcast.scalarR
         (Op.ref .real [M, Bk] "dist")
-        (Op.const (window : ℝ)))
+        (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
         (Op.ref .bool [M, Bk] "visible")
@@ -297,7 +298,7 @@ def fa1ScoreLoopBodySlidingWindow (kReg vReg : RegionName)
       (Op.reduceMax (shape := [M, Bk]) ⟨1, by simp⟩ (keepDims := Bool.false)
         (Op.ref .real [M, Bk] "scores"))
   , Stmt.assign .real [M] "m_new"
-      (Op.max2 (Broadcast.consSame Broadcast.nil)
+      (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
         (Op.ref .real [M] "m_i")
         (Op.ref .real [M] "m_block"))
   , Stmt.assign .real [M] "alpha"
@@ -367,7 +368,7 @@ def fa1ScoreLoopBodyAlibiSlidingSoftcap (kReg vReg : RegionName)
         (Op.natToReal (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
         (Op.natToReal (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))))
   , Stmt.assign .real [M, Bk] "dist"
-      (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+      (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
         (Op.ref .real [M, Bk] "delta")
         (Op.sub .real Broadcast.scalarL
           (Op.const 0)
@@ -390,7 +391,7 @@ def fa1ScoreLoopBodyAlibiSlidingSoftcap (kReg vReg : RegionName)
   , Stmt.assign .bool [M, Bk] "visible"
       (Op.lt ComparableDType.real Broadcast.scalarR
         (Op.ref .real [M, Bk] "dist")
-        (Op.const (window : ℝ)))
+        (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
         (Op.ref .bool [M, Bk] "visible")
@@ -400,7 +401,7 @@ def fa1ScoreLoopBodyAlibiSlidingSoftcap (kReg vReg : RegionName)
       (Op.reduceMax (shape := [M, Bk]) ⟨1, by simp⟩ (keepDims := Bool.false)
         (Op.ref .real [M, Bk] "scores"))
   , Stmt.assign .real [M] "m_new"
-      (Op.max2 (Broadcast.consSame Broadcast.nil)
+      (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
         (Op.ref .real [M] "m_i")
         (Op.ref .real [M] "m_block"))
   , Stmt.assign .real [M] "alpha"
@@ -492,7 +493,7 @@ def fa1ScoreLoopScoreAlibi
         (Op.natToReal (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
         (Op.natToReal (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))))
   , Stmt.assign .real [M, Bk] "dist"
-      (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+      (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
         (Op.ref .real [M, Bk] "delta")
         (Op.sub .real Broadcast.scalarL
           (Op.const 0)
@@ -521,7 +522,7 @@ def fa1ScoreLoopScoreSlidingWindow
         (Op.natToReal (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
         (Op.natToReal (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))))
   , Stmt.assign .real [M, Bk] "dist"
-      (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+      (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
         (Op.ref .real [M, Bk] "delta")
         (Op.sub .real Broadcast.scalarL
           (Op.const 0)
@@ -529,7 +530,7 @@ def fa1ScoreLoopScoreSlidingWindow
   , Stmt.assign .bool [M, Bk] "visible"
       (Op.lt ComparableDType.real Broadcast.scalarR
         (Op.ref .real [M, Bk] "dist")
-        (Op.const (window : ℝ)))
+        (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
         (Op.ref .bool [M, Bk] "visible")
@@ -551,7 +552,7 @@ def fa1ScoreLoopScoreAlibiSlidingSoftcap
         (Op.natToReal (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
         (Op.natToReal (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))))
   , Stmt.assign .real [M, Bk] "dist"
-      (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+      (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
         (Op.ref .real [M, Bk] "delta")
         (Op.sub .real Broadcast.scalarL
           (Op.const 0)
@@ -574,7 +575,7 @@ def fa1ScoreLoopScoreAlibiSlidingSoftcap
   , Stmt.assign .bool [M, Bk] "visible"
       (Op.lt ComparableDType.real Broadcast.scalarR
         (Op.ref .real [M, Bk] "dist")
-        (Op.const (window : ℝ)))
+        (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
   , Stmt.assign .real [M, Bk] "scores"
       (Op.where
         (Op.ref .bool [M, Bk] "visible")
@@ -587,7 +588,7 @@ def fa1ScoreLoopTail (M D Bk : Nat) : List Stmt :=
       (Op.reduceMax (shape := [M, Bk]) ⟨1, by simp⟩ (keepDims := Bool.false)
         (Op.ref .real [M, Bk] "scores"))
   , Stmt.assign .real [M] "m_new"
-      (Op.max2 (Broadcast.consSame Broadcast.nil)
+      (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
         (Op.ref .real [M] "m_i")
         (Op.ref .real [M] "m_block"))
   , Stmt.assign .real [M] "alpha"
@@ -1225,11 +1226,12 @@ theorem fa1_score_loop_scoreAlibi_correct
         Tile.expandDim, Tile.vec, NumericDType.sub, WithBot.realSub, Option.bind]
     have hDistEval :
         evalOp
-          (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+          (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
             (Op.ref .real [M, Bk] "delta")
             (Op.sub .real Broadcast.scalarL
               (Op.const 0)
               (Op.ref .real [M, Bk] "delta"))) sDelta = some dist := by
+      rw [evalOp_maximumFloat_real]
       unfold dist
       simp [sDelta, delta, distanceBlockTile, Tile.bop, NumericDType.sub,
         WithBot.realSub, Option.bind]
@@ -1282,14 +1284,14 @@ theorem fa1_score_loop_scoreAlibi_correct
     have hDistStep :
         stepStmt
           (Stmt.assign .real [M, Bk] "dist"
-            (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+            (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
               (Op.ref .real [M, Bk] "delta")
               (Op.sub .real Broadcast.scalarL
                 (Op.const 0)
                 (Op.ref .real [M, Bk] "delta")))) sDelta =
           some sDist := by
       unfold stepStmt
-      rw [hDistEval]
+      erw [hDistEval]
       rfl
     have hScoreStep :
         stepStmt
@@ -1313,7 +1315,7 @@ theorem fa1_score_loop_scoreAlibi_correct
                     (Op.natToReal (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
                     (Op.natToReal (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))))
               , Stmt.assign .real [M, Bk] "dist"
-                  (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+                  (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
                     (Op.ref .real [M, Bk] "delta")
                     (Op.sub .real Broadcast.scalarL
                       (Op.const 0)
@@ -1331,7 +1333,7 @@ theorem fa1_score_loop_scoreAlibi_correct
                 exact stepStmts.cons_some hRawStep
       _ = stepStmts
               [ Stmt.assign .real [M, Bk] "dist"
-                  (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+                  (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
                     (Op.ref .real [M, Bk] "delta")
                     (Op.sub .real Broadcast.scalarL
                       (Op.const 0)
@@ -1454,11 +1456,12 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
         Tile.expandDim, Tile.vec, NumericDType.sub, WithBot.realSub, Option.bind]
     have hDistEval :
         evalOp
-          (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+          (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
             (Op.ref .real [M, Bk] "delta")
             (Op.sub .real Broadcast.scalarL
               (Op.const 0)
               (Op.ref .real [M, Bk] "delta"))) sDelta = some dist := by
+      rw [evalOp_maximumFloat_real]
       unfold dist
       simp [sDelta, delta, distanceBlockTile, Tile.bop, NumericDType.sub,
         WithBot.realSub, Option.bind]
@@ -1476,7 +1479,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
         evalOp
           (Op.lt ComparableDType.real Broadcast.scalarR
             (Op.ref .real [M, Bk] "dist")
-            (Op.const (window : ℝ))) sDist = some vis := by
+            (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ)))) sDist = some vis := by
       unfold vis slidingVisibleBlockTile
       repeat unfold evalOp
       simp [sDist, dist, distanceBlockTile, Tile.cop, ComparableDType.lt,
@@ -1519,21 +1522,21 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
     have hDistStep :
         stepStmt
           (Stmt.assign .real [M, Bk] "dist"
-            (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+            (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
               (Op.ref .real [M, Bk] "delta")
               (Op.sub .real Broadcast.scalarL
                 (Op.const 0)
                 (Op.ref .real [M, Bk] "delta")))) sDelta =
           some sDist := by
       unfold stepStmt
-      rw [hDistEval]
+      erw [hDistEval]
       rfl
     have hVisStep :
         stepStmt
           (Stmt.assign .bool [M, Bk] "visible"
             (Op.lt ComparableDType.real Broadcast.scalarR
               (Op.ref .real [M, Bk] "dist")
-              (Op.const (window : ℝ)))) sDist =
+              (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))) sDist =
           some sVis := by
       unfold stepStmt
       rw [hVisEval]
@@ -1557,7 +1560,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
                     (Op.natToReal (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
                     (Op.natToReal (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))))
               , Stmt.assign .real [M, Bk] "dist"
-                  (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+                  (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
                     (Op.ref .real [M, Bk] "delta")
                     (Op.sub .real Broadcast.scalarL
                       (Op.const 0)
@@ -1565,7 +1568,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1576,7 +1579,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
                 exact stepStmts.cons_some hRawStep
       _ = stepStmts
               [ Stmt.assign .real [M, Bk] "dist"
-                  (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+                  (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
                     (Op.ref .real [M, Bk] "delta")
                     (Op.sub .real Broadcast.scalarL
                       (Op.const 0)
@@ -1584,7 +1587,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1595,7 +1598,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
               [ Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1721,11 +1724,12 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
         Tile.expandDim, Tile.vec, NumericDType.sub, WithBot.realSub, Option.bind]
     have hDistEval :
         evalOp
-          (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+          (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
             (Op.ref .real [M, Bk] "delta")
             (Op.sub .real Broadcast.scalarL
               (Op.const 0)
               (Op.ref .real [M, Bk] "delta"))) sDelta = some dist := by
+      rw [evalOp_maximumFloat_real]
       unfold dist
       simp [sDelta, delta, distanceBlockTile, Tile.bop, NumericDType.sub,
         WithBot.realSub, Option.bind]
@@ -1769,7 +1773,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
         evalOp
           (Op.lt ComparableDType.real Broadcast.scalarR
             (Op.ref .real [M, Bk] "dist")
-            (Op.const (window : ℝ))) sCapped = some vis := by
+            (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ)))) sCapped = some vis := by
       unfold vis slidingVisibleBlockTile
       repeat unfold evalOp
       simp [sCapped, sBiased, sDist, sDelta, sRaw, dist, distanceBlockTile,
@@ -1815,14 +1819,14 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
     have hDistStep :
         stepStmt
           (Stmt.assign .real [M, Bk] "dist"
-            (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+            (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
               (Op.ref .real [M, Bk] "delta")
               (Op.sub .real Broadcast.scalarL
                 (Op.const 0)
                 (Op.ref .real [M, Bk] "delta")))) sDelta =
           some sDist := by
       unfold stepStmt
-      rw [hDistEval]
+      erw [hDistEval]
       rfl
     have hBiasedStep :
         stepStmt
@@ -1856,7 +1860,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
           (Stmt.assign .bool [M, Bk] "visible"
             (Op.lt ComparableDType.real Broadcast.scalarR
               (Op.ref .real [M, Bk] "dist")
-              (Op.const (window : ℝ)))) sCapped =
+              (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))) sCapped =
           some sVis := by
       unfold stepStmt
       rw [hVisEval]
@@ -1882,7 +1886,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
                     (Op.natToReal (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
                     (Op.natToReal (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))))
               , Stmt.assign .real [M, Bk] "dist"
-                  (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+                  (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
                     (Op.ref .real [M, Bk] "delta")
                     (Op.sub .real Broadcast.scalarL
                       (Op.const 0)
@@ -1905,7 +1909,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1916,7 +1920,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
                 exact stepStmts.cons_some hRawStep
       _ = stepStmts
               [ Stmt.assign .real [M, Bk] "dist"
-                  (Op.max2 (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+                  (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
                     (Op.ref .real [M, Bk] "delta")
                     (Op.sub .real Broadcast.scalarL
                       (Op.const 0)
@@ -1939,7 +1943,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1965,7 +1969,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1983,7 +1987,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               , Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -1994,7 +1998,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
               [ Stmt.assign .bool [M, Bk] "visible"
                   (Op.lt ComparableDType.real Broadcast.scalarR
                     (Op.ref .real [M, Bk] "dist")
-                    (Op.const (window : ℝ)))
+                    (Op.castFloat .fp32 .real (Op.constFloat .fp32 (window : ℝ))))
               , Stmt.assign .real [M, Bk] "scores"
                   (Op.where
                     (Op.ref .bool [M, Bk] "visible")
@@ -2266,10 +2270,12 @@ theorem fa1_score_loop_tail_correct
     have h2 :
         stepStmt
           (Stmt.assign .real [M] "m_new"
-            (Op.max2 (Broadcast.consSame Broadcast.nil)
+            (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
               (Op.ref .real [M] "m_i")
               (Op.ref .real [M] "m_block"))) s1 = some s2 := by
-      simp only [stepStmt, evalOp_max2, Option.bind_eq_bind, Option.bind_some]
+      simp only [stepStmt, Option.bind_eq_bind, Option.bind_some]
+      erw [evalOp_maximumFloat_real]
+      simp only [evalOp_max2, Option.bind_eq_bind, Option.bind_some]
       rw [evalOp_ref]
       rw [hMOldReg]
       rw [evalOp_ref]
@@ -2352,7 +2358,7 @@ theorem fa1_score_loop_tail_correct
       stepStmts (fa1ScoreLoopTail M D Bk) sScore
           = stepStmts
               [ Stmt.assign .real [M] "m_new"
-                  (Op.max2 (Broadcast.consSame Broadcast.nil)
+                  (Op.maximumFloat .real (Broadcast.consSame Broadcast.nil)
                     (Op.ref .real [M] "m_i")
                     (Op.ref .real [M] "m_block"))
               , Stmt.assign .real [M] "alpha"

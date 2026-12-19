@@ -227,6 +227,22 @@ example (x : RegionName) (B : Nat) :
       (widenKwargFP16 x B).surfaceBody = (widenKwargFP16Parenthesized x B).surfaceBody :=
   ⟨rfl, rfl⟩
 
+/-- An integer beside an fp64 value is converted to fp64 in one step, as
+Triton 3.7.1 emits `sitofp ... to f64`; it is not rounded to fp32 first. -/
+def integerBesideDouble (A B : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int64, B = tl.float64
+  a = tl.load(A)
+  b = tl.load(B)
+  r = a + b
+  q = b / a
+}
+
+example (A B : RegionName) : (integerBesideDouble A B).surfaceBody.drop 2 =
+    [.assign .real [] "r" (.compute (.alg .fp64
+      (.add .real .nil (.intToReal (.ref .int [] "a")) (.ref .real [] "b")))),
+     .assign .real [] "q" (.compute (.alg .fp64
+      (.div .real .nil (.ref .real [] "b") (.intToReal (.ref .int [] "a")))))] := rfl
+
 #guard_msgs (drop info) in
 #auditModuleAxioms
 end VeriTile.Tests.Float64LoadCast
