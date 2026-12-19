@@ -7,7 +7,7 @@ noncomputable section
 
 def signature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp32)]
-  scalars := [("stride",.integer)]
+  scalars := [("stride",.i32)]
   constexpr := ["N"]
 
 def helper : ProcedureJitFunction :=

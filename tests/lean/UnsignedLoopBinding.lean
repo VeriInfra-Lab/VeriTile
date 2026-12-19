@@ -5,7 +5,7 @@ namespace VeriTile.Tests.UnsignedLoopBinding
 open VeriTile.Triton
 
 def signature : CallSignature where
-  scalars := [("N",.integer)]
+  scalars := [("N",.i64)]
   constexpr := ["stride"]
 
 /-- Rebinding a signed ABI parameter through uint64 determines the current

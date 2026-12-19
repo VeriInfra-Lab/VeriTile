@@ -7,13 +7,57 @@ noncomputable section
 
 def signature : CallSignature where
   pointers := [("Y",.fp32)]
-  scalars := [("seed",.integer)]
+  scalars := [("seed",.i64)]
   constexpr := ["B"]
   writePorts := ["Y"]
 
-def source (Y : RegionName) (seed : IntegerArgument) (B : Nat)
+def unsignedSignature : CallSignature where
+  pointers := [("Y",.fp32)]
+  scalars := [("seed",.u64)]
+  constexpr := ["B"]
+  writePorts := ["Y"]
+
+/-- `seed: tl.int64`. -/
+def source (Y : RegionName) (seed : Int) (B : Nat)
+    (legal : Random.ArangeSizeDomain B) : ComputeKernel :=
+  with_triton_call signature call_args [] integer_args [seed := IntegerArgument.i64 seed]
+      arange_args [B := legal] in triton {
+    pid = tl.program_id(0)
+    offsets = pid * B + tl.arange(0, B)
+    random = tl.rand(seed, offsets)
+    tl.store(Y + offsets, random)
+  }
+
+/-- `seed: tl.uint64`. -/
+def unsignedSource (Y : RegionName) (seed : Nat) (B : Nat)
+    (legal : Random.ArangeSizeDomain B) : ComputeKernel :=
+  with_triton_call unsignedSignature call_args [] integer_args [seed := IntegerArgument.u64 seed]
+      arange_args [B := legal] in triton {
+    pid = tl.program_id(0)
+    offsets = pid * B + tl.arange(0, B)
+    random = tl.rand(seed, offsets)
+    tl.store(Y + offsets, random)
+  }
+
+/- The type of an integer argument is the declared one: a caller cannot leave
+it to the value. -/
+/-- error: integer_args takes an IntegerArgument of the declared type, written with its constructor -/
+#guard_msgs in
+def undeclared (Y : RegionName) (seed : IntegerArgument) (B : Nat)
     (legal : Random.ArangeSizeDomain B) : ComputeKernel :=
   with_triton_call signature call_args [] integer_args [seed := seed]
+      arange_args [B := legal] in triton {
+    pid = tl.program_id(0)
+    offsets = pid * B + tl.arange(0, B)
+    random = tl.rand(seed, offsets)
+    tl.store(Y + offsets, random)
+  }
+
+/-- error: integer argument ABI differs from the scalar call type -/
+#guard_msgs in
+def wrongWidth (Y : RegionName) (seed : Int) (B : Nat)
+    (legal : Random.ArangeSizeDomain B) : ComputeKernel :=
+  with_triton_call signature call_args [] integer_args [seed := IntegerArgument.i32 seed]
       arange_args [B := legal] in triton {
     pid = tl.program_id(0)
     offsets = pid * B + tl.arange(0, B)
@@ -24,7 +68,7 @@ def source (Y : RegionName) (seed : IntegerArgument) (B : Nat)
 /-- Exact complete program for a signed seed. No register cast is substituted
 for the source ABI, and the symbolic arange retains its caller-checked size. -/
 theorem signed (Y : RegionName) (seed : Int) (B : Nat) (legal : Random.ArangeSizeDomain B) :
-    source Y (.i64 seed) B legal = (triton {
+    source Y seed B legal = (triton {
       tl.ports inputs=[], outputs=[Y]
       tl.region Y = tl.float32
       seed = $((seed : Int))
@@ -39,7 +83,7 @@ theorem signed (Y : RegionName) (seed : Int) (B : Nat) (legal : Random.ArangeSiz
 /-- Exact complete program for an unsigned seed. No register cast is substituted
 for the source ABI, and the symbolic arange retains its caller-checked size. -/
 theorem unsigned (Y : RegionName) (seed : Nat) (B : Nat) (legal : Random.ArangeSizeDomain B) :
-    source Y (.u64 seed) B legal = (triton {
+    unsignedSource Y seed B legal = (triton {
       tl.ports inputs=[], outputs=[Y]
       tl.region Y = tl.float32
       seed = $((seed : Nat))
@@ -53,9 +97,9 @@ theorem unsigned (Y : RegionName) (seed : Nat) (B : Nat) (legal : Random.ArangeS
 
 /-- error: integer and arange call arguments must remain immutable -/
 #guard_msgs in
-def mutated (Y : RegionName) (seed : IntegerArgument) (B : Nat)
+def mutated (Y : RegionName) (seed : Int) (B : Nat)
     (legal : Random.ArangeSizeDomain B) : ComputeKernel :=
-  with_triton_call signature call_args [] integer_args [seed := seed]
+  with_triton_call signature call_args [] integer_args [seed := IntegerArgument.i64 seed]
       arange_args [B := legal] in triton {
     seed += 1
     pid = tl.program_id(0)

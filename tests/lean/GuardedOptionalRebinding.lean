@@ -7,7 +7,7 @@ open VeriTile.Triton FP.Structural
 
 def signature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp32)]
-  scalars := [("stride",.integer)]
+  scalars := [("stride",.i32)]
   constexpr := ["B"]
   readPorts := ["X"]
   writePorts := ["Y"]

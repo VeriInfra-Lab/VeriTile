@@ -331,7 +331,7 @@ def call_signature(text: str, name: str) -> dict:
                 pairs.append([pair.elts[0].value, selected])
             fields[field] = pairs
         else:
-            source = re.sub(r"\.(fp16|bf16|fp32|fp64|f8e4|f8e5|i8|i16|i32|i64|u8|u16|u32|u64|boolean|integer)\b", r'"\1"', source)
+            source = re.sub(r"\.(fp16|bf16|fp32|fp64|f8e4|f8e5|i8|i16|i32|i64|u8|u16|u32|u64|boolean)\b", r'"\1"', source)
             fields[field] = json.loads(json.dumps(ast.literal_eval(source)))
     for field in ("readPorts", "writePorts", "sourceConstants", "unaryImports"):
         value = re.search(r"\b" + field + r"\s*:=\s*(\[[^\]]*\])", match[2])
@@ -566,7 +566,7 @@ def check(python_text: str, lean_text: str, python_function: str, lean_definitio
                 bindings[pair[1]] = pair[2]
             if bindings != expected_call_bindings:
                 raise ValueError("runtime call bindings differ from the reviewed invocation")
-            integer_args = {n for n, t in profile["scalars"] if t in {"integer", "i32", "i64"}}
+            integer_args = {n for n, t in profile["scalars"] if t in {"i32", "i64", "u32", "u64"}}
             fp32_args = {n for n, t in profile["scalars"] if t == "fp32"}
             handled = set(expected_integer_args or {}) | set((expected_philox_call or {}).get("i64_args", {}))
             if (not handled <= integer_args or not (integer_args-handled) <= set(bindings)
@@ -954,23 +954,29 @@ def check(python_text: str, lean_text: str, python_function: str, lean_definitio
             raise ValueError("module bindings capture a function parameter")
         if names != {a.arg for a in function.args.args} or set(profile["constexpr"]) != constants:
             raise ValueError("Python parameters and call signature differ")
-        # `integer` is intentionally unbounded; it cannot certify an explicit
-        # int32/int64 ABI annotation. Pointer annotations are not scalar args.
-        scalar_types = {"integer": "int", "fp32": "tl.float32", "fp64": "tl.float64",
-                        "i32": "tl.int32", "i64": "tl.int64"}
+        # Triton types an unannotated Python integer by its value at each
+        # call, so an integer argument must be annotated and the annotation
+        # is its type. Pointer annotations are not scalar args.
+        scalar_types = {"fp32": "tl.float32", "fp64": "tl.float64",
+                        "i32": "tl.int32", "i64": "tl.int64",
+                        "u32": "tl.uint32", "u64": "tl.uint64"}
+        integer_types = {"i32", "i64", "u32", "u64"}
+        declared = dict(profile["scalars"])
+        if not set(declared.values()) <= set(scalar_types):
+            raise ValueError("unsupported runtime scalar type in call signature")
         supplied = {n: scalar_types.get(t) for n, t in profile["scalars"]}
         pointer_names = {n for n, _ in pointer_bindings}
         for arg in function.args.args:
             t = annotation(arg)
+            if t is None and declared.get(arg.arg) in integer_types:
+                raise ValueError(f"integer argument `{arg.arg}` needs a type annotation: "
+                                 f"{scalar_types[declared[arg.arg]]}")
             if t is None or arg.arg in constants:
                 continue
             if arg.arg in pointer_names and t == "tl.tensor":
                 continue
             if supplied.get(arg.arg) != t:
                 raise ValueError("runtime scalar annotation differs from call signature")
-            if t == "int" and (writes.wildcard_import or "int" in writes.names
-                               or any(a.arg == "int" for a in function.args.args)):
-                raise ValueError("builtin int annotation is shadowed or rebound")
     if profile is not None:
         # Parse the pasted body as Python directly: braces, Lean assignment
         # syntax and other legacy spelling changes cannot become a copy pass.

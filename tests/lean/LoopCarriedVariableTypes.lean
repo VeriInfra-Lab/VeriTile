@@ -78,7 +78,7 @@ example (O X : RegionName) : ComputeKernel := triton {
 }
 
 def whileSignature : CallSignature :=
-  {pointers := [("O", .fp32), ("X", .fp32)], scalars := [("N", .integer)]}
+  {pointers := [("O", .fp32), ("X", .fp32)], scalars := [("N", .i64)]}
 
 /-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
 #guard_msgs (error) in

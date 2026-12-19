@@ -17,7 +17,7 @@ def helper : SpecializedStatementJitFunction :=
   }
 
 def signature : CallSignature where
-  scalars := [("x",.integer)]
+  scalars := [("x",.i32)]
   constexpr := ["STAGE"]
 
 def caller (x : Nat) (diagonal : Bool) : ComputeKernel :=

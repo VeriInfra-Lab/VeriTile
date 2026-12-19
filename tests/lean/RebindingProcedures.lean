@@ -9,7 +9,7 @@ set_option maxHeartbeats 2000000
 
 def signature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp32)]
-  scalars := [("stride",.integer)]
+  scalars := [("stride",.i32)]
   constexpr := ["N"]
 
 def helper : ProcedureJitFunction :=
@@ -43,7 +43,7 @@ theorem parameter_scope {α : Type} [Inhabited α] (M : Algebra α)
 
 def shapeSignature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp32)]
-  scalars := [("size",.integer)]
+  scalars := [("size",.i32)]
   constexpr := ["N"]
 def shapeHelper : ProcedureJitFunction :=
   triton_rebinding_procedure shapeSignature (X,Y,size,N) constexpr_args [N] {

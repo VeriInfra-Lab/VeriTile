@@ -103,7 +103,7 @@ def initialKinds (profile : Expr) : TermElabM (List (Name × Nat)) := do
     let dtype ← whnf (← mkAppM ``Prod.snd #[pair])
     if dtype.isConstOf ``Triton.ScalarType.i64 then
       names:=bindName names (Name.mkSimple name) 2
-    else if dtype.isConstOf ``Triton.ScalarType.integer || dtype.isConstOf ``Triton.ScalarType.i32 then
+    else if dtype.isConstOf ``Triton.ScalarType.i32 then
       names:=bindName names (Name.mkSimple name) 1
   for constant in ← listValues (← mkAppM ``Triton.CallSignature.constexpr #[profile]) do
     let name ← stringValue constant

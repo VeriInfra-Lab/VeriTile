@@ -7,7 +7,7 @@ noncomputable section
 
 def signature : CallSignature where
   pointers := [("do",.fp32),("Out",.fp32)]
-  scalars := [("T",.integer)]
+  scalars := [("T",.i32)]
   constexpr := ["N","FLAG"]
   readPorts := ["do"]
   writePorts := ["Out"]

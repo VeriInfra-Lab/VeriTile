@@ -9,7 +9,7 @@ set_option linter.unusedSimpArgs false
 
 def signature : CallSignature where
   pointers := [("Out",.i64)]
-  scalars := [("M",.integer),("N",.integer),("K",.integer)]
+  scalars := [("M",.i32),("N",.i32),("K",.i32)]
   constexpr := ["BLOCK"]
   writePorts := ["Out"]
 

@@ -12,7 +12,7 @@ set_option maxRecDepth 30000
 set_option maxHeartbeats 3000000
 
 def signature : CallSignature where
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   constexpr := ["B","EPS"]
 
 def iterations (N B : Nat) : ComputeKernel :=
@@ -88,7 +88,7 @@ theorem weak_denominator {α : Type} [Inhabited α] (M : Algebra α) (s : State 
   rfl
 
 def runtimeSignature : CallSignature where
-  scalars := [("N",.integer),("B",.integer)]
+  scalars := [("N",.i32),("B",.i32)]
   constexpr := ["EPS"]
 
 def runtimeDivision (N B : Int) : ComputeKernel :=

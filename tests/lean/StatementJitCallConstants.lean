@@ -115,7 +115,7 @@ theorem output_shape {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (s : 
     Option.bind,State.setReg,ComputeDType.eraseDType,ofFloat,toFloat,hN,hN']
   try rfl
 
-def hygieneSignature : CallSignature := {signature with scalars := [("value",.integer)]}
+def hygieneSignature : CallSignature := {signature with scalars := [("value",.i32)]}
 def hygiene (X : RegionName) : ComputeKernel :=
   let BIAS : Nat := 1
   let OFFSET : Nat := 127
@@ -199,7 +199,7 @@ def unsupportedByteShift (X : RegionName) : ComputeKernel :=
 
 def runtimeHelper : StatementJitFunction :=
   triton_function (x, y) constexpr_args [] { return x - y }
-def runtimeSignature : CallSignature := {byteSignature with scalars := [("y",.integer)]}
+def runtimeSignature : CallSignature := {byteSignature with scalars := [("y",.i32)]}
 /-- error: uint8 arithmetic requires another byte tensor or a closed weak integer -/
 #guard_msgs in
 def unsupportedMixedWidth (X : RegionName) (y : Int) : ComputeKernel :=

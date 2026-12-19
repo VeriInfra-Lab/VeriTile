@@ -7,7 +7,7 @@ noncomputable section
 
 def profile : CallSignature where
   pointers := [("A",.i8),("Y",.i8)]
-  scalars := [("stride",.integer)]
+  scalars := [("stride",.i32)]
   constexpr := ["B"]
   readPorts := ["A"]
   writePorts := ["Y"]

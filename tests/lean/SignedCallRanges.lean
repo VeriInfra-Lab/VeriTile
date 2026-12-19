@@ -7,7 +7,7 @@ open VeriTile.Triton
 noncomputable section
 def signature : CallSignature where
   pointers := [("Y",.fp32)]
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   readPorts := []
   writePorts := ["Y"]
 def pasted (Y : RegionName) (N : Nat) : ComputeKernel :=

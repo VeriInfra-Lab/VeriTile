@@ -88,7 +88,7 @@ private def initialTypes (profileSyntax : Syntax) : TermElabM Types := do
       let classification ←
         if field==``Triton.CallSignature.scalars then
           if dtypeName==``Triton.ScalarType.fp32 then pure Kind.fp32
-          else if [``Triton.ScalarType.integer,``Triton.ScalarType.i32,``Triton.ScalarType.i64].contains dtypeName then pure Kind.integer
+          else if [``Triton.ScalarType.i32,``Triton.ScalarType.i64].contains dtypeName then pure Kind.integer
           else throwError "numeric Boolean frontend requires FP32 floating scalar parameters"
         else
           if [``Triton.SourceDType.fp32,``Triton.FloatDType.fp32].contains dtypeName then pure Kind.pointer

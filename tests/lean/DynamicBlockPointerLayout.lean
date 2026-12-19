@@ -7,7 +7,7 @@ noncomputable section
 
 def signature : CallSignature where
   pointers := [("A",.fp32)]
-  scalars := [("sr",.integer),("sc",.integer)]
+  scalars := [("sr",.i64),("sc",.i64)]
 
 def body (A : RegionName) : ComputeKernel :=
   with_triton_signature signature in triton {
@@ -42,7 +42,7 @@ theorem runtime_addresses {α : Type} [Inhabited α] (model : Algebra α)
   refine ⟨final,executed,?_,?_⟩ <;> simp [metadata]
 
 def oneDimensional (A : RegionName) : ComputeKernel :=
-  with_triton_signature ({pointers:=[("A",.fp32)],scalars:=[("sr",.integer)]} : CallSignature) in triton {
+  with_triton_signature ({pointers:=[("A",.fp32)],scalars:=[("sr",.i64)]} : CallSignature) in triton {
     p = tl.make_block_ptr(A, (2,), (sr,), (0,), (2,), (0,))
   }
 

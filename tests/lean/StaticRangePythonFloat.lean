@@ -173,7 +173,7 @@ bound is not. -/
 
 def signature : CallSignature where
   pointers := [("Y",.fp32)]
-  scalars := [("n",.integer)]
+  scalars := [("n",.i32)]
   constexpr := ["COUNT","BLOCK"]
   writePorts := ["Y"]
 

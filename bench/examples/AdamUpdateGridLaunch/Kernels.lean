@@ -11,7 +11,7 @@ open VeriTile Triton
 
 def updateSignature : CallSignature where
   pointers := [("p_ptr",.fp32),("grad_ptr",.fp32),("exp_avg_ptr",.fp32)]
-  scalars := [("lr",.fp32),("wd",.fp32),("beta1",.fp32),("beta2",.fp32),("n_elements",.integer),("chunk_elements",.integer)]
+  scalars := [("lr",.fp32),("wd",.fp32),("beta1",.fp32),("beta2",.fp32),("n_elements",.i64),("chunk_elements",.i32)]
   constexpr := ["BLOCK_SIZE"]
   readPorts := ["p_ptr","grad_ptr","exp_avg_ptr"]
   writePorts := ["p_ptr","exp_avg_ptr"]

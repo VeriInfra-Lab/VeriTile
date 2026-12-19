@@ -8,7 +8,7 @@ open VeriTile.Triton.DSL.OutputDTypeMetadata
 
 def signature : CallSignature where
   pointers := [("X",.fp16),("Y",.fp16)]
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   constexpr := ["B","OUT_DTYPE"]
   readPorts := ["X"]
   writePorts := ["Y"]
@@ -102,7 +102,7 @@ def duplicate (X Y : RegionName) (N B : Nat) («OUT_DTYPE» : FloatDType) : Comp
 /-- error: OUT_DTYPE must be a distinct constexpr parameter -/
 #guard_msgs in
 def scalar_collision (X Y : RegionName) (N B : Nat) («OUT_DTYPE» : FloatDType) : ComputeKernel :=
-  with_triton_call {signature with scalars := [("N",.integer),("OUT_DTYPE",.fp32)]} call_args [N := N] in triton {
+  with_triton_call {signature with scalars := [("N",.i32),("OUT_DTYPE",.fp32)]} call_args [N := N] in triton {
     value = tl.load(X).to(OUT_DTYPE)
   }
 

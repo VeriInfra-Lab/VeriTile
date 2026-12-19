@@ -10,11 +10,11 @@ set_option linter.unusedVariables false
 
 def halfSignature : CallSignature where
   pointers := [("X",.fp16),("Y",.fp16)]
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   constexpr := ["USE_FP8"]
 def byteSignature : CallSignature where
   pointers := [("X",.i8),("Y",.fp16)]
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   constexpr := ["USE_FP8"]
 
 def halfSource (X Y : RegionName) (N : Nat) : ComputeKernel :=
@@ -79,7 +79,7 @@ example (X Y : RegionName) (N : Nat) : True := by
 
 def symbolicSignature : CallSignature where
   pointers := [("X",.fp16),("Y",.fp16)]
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   constexpr := ["FLAG"]
 def symbolicSource (X Y : RegionName) (N : Nat) (FLAG : Bool) : ComputeKernel :=
   with_triton_call symbolicSignature call_args [N := N] in triton {

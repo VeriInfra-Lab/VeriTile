@@ -6,7 +6,7 @@ noncomputable section
 set_option linter.unusedVariables false
 
 def signature : CallSignature where
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   constexpr := ["BLOCK","FLAG"]
 
 /-- Complete signed source, including the original argument cast and body

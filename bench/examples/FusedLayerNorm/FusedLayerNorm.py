@@ -11,7 +11,7 @@ import triton.language as tl
 
 
 @triton.jit
-def twoPassLayerNormKernel(xReg, γReg, βReg, yReg, N: tl.constexpr, rowStride, ε: tl.constexpr):
+def twoPassLayerNormKernel(xReg, γReg, βReg, yReg, N: tl.constexpr, rowStride: tl.int32, ε: tl.constexpr):
     pid = tl.program_id(0)
     offs = pid * rowStride + tl.arange(0, N)
     x = tl.load(xReg + offs)
@@ -29,7 +29,7 @@ def twoPassLayerNormKernel(xReg, γReg, βReg, yReg, N: tl.constexpr, rowStride,
 
 
 @triton.jit
-def fusedLayerNormKernel(xReg, γReg, βReg, yReg, N: tl.constexpr, rowStride, ε: tl.constexpr):
+def fusedLayerNormKernel(xReg, γReg, βReg, yReg, N: tl.constexpr, rowStride: tl.int32, ε: tl.constexpr):
     pid = tl.program_id(0)
     M = 0.0
     S = 0.0

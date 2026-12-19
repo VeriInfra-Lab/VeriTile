@@ -10,7 +10,7 @@ namespace VeriTile.Tests.HandwrittenWhileShape
 
 open VeriTile.Triton
 
-def signature : CallSignature := {scalars := [("N", .integer)], constexpr := ["stride"]}
+def signature : CallSignature := {scalars := [("N", .i64)], constexpr := ["stride"]}
 
 /-- The counter of a `while` loop is read after the loop. -/
 def whileCounter (stride : Nat) : ComputeKernel :=

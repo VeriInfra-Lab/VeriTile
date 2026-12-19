@@ -4,7 +4,7 @@ open VeriTile.Triton
 
 def signature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp32)]
-  scalars := [("n",.integer)]
+  scalars := [("n",.i32)]
   constexpr := ["COUNT","BLOCK"]
   readPorts := ["X"]
   writePorts := ["Y"]

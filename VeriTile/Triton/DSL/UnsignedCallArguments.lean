@@ -119,7 +119,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
     for pair in scalars do
       if (← stringValue (← mkAppM ``Prod.fst #[pair]))==name.toString then
         let kind ← whnf (← mkAppM ``Prod.snd #[pair])
-        integral:=kind.isConstOf ``ScalarType.integer || kind.isConstOf ``ScalarType.i32 || kind.isConstOf ``ScalarType.i64
+        integral:=kind.isConstOf ``ScalarType.i32 || kind.isConstOf ``ScalarType.i64
     unless integral do throwError "unsigned self-cast must bind an integer runtime parameter"
   for statement in statements do
     if (unsignedSelfCast? statement.raw).any captured.contains then continue

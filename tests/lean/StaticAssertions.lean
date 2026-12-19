@@ -86,7 +86,7 @@ theorem rejected_safety {α : Type} [Inhabited α] (M : Algebra α)
     step,evalExpr,evalOp_unfold,Option.bind]
 
 def runtimeSignature : CallSignature where
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
 
 /-- error: static assertions may only read immutable integer/Boolean constexpr arguments -/
 #guard_msgs in

@@ -18,7 +18,7 @@ def helper : StatementJitFunction := triton_function (a,b,N,BLOCK) constexpr_arg
 }
 def signature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp32)]
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   constexpr := ["BLOCK"]
 def source (X Y : RegionName) (N BLOCK : Nat) : ComputeKernel :=
   with_triton_call signature call_args [N := N] jit_functions [f := helper] in triton {
@@ -54,7 +54,7 @@ theorem complete_execution {A : Type} [Inhabited A] (M : Algebra A) (x y : A) :
 
 def halfSignature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp16)]
-  scalars := [("N",.integer)]
+  scalars := [("N",.i32)]
   constexpr := ["BLOCK"]
 def halfSource (X Y : RegionName) (N BLOCK : Nat) : ComputeKernel :=
   with_triton_call halfSignature call_args [N := N] jit_functions [f := helper] in triton {
