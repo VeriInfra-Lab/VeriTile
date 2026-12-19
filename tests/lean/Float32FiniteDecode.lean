@@ -8,12 +8,12 @@ open VeriTile.Triton
 -- Both signed zeros and both extreme positive subnormals must elaborate
 -- through the actual public DSL, including the Option.get proof guard.
 def finiteBitcasts (outReg : RegionName) : ComputeKernel := triton {
-  positiveZero := tl.bitcast(0x00000000, tl.float32)
-  negativeZero := tl.bitcast(0x80000000, tl.float32)
-  smallest := tl.bitcast(0x00000001, tl.float32)
-  negativeSmallest := tl.bitcast(0x80000001, tl.float32)
-  largest := tl.bitcast(0x007fffff, tl.float32)
-  normal := tl.bitcast(0x00800000, tl.float32)
+  positiveZero := tl.cast(0x00000000, tl.float32, bitcast=True)
+  negativeZero := tl.cast(0x80000000, tl.float32, bitcast=True)
+  smallest := tl.cast(0x00000001, tl.float32, bitcast=True)
+  negativeSmallest := tl.cast(0x80000001, tl.float32, bitcast=True)
+  largest := tl.cast(0x007fffff, tl.float32, bitcast=True)
+  normal := tl.cast(0x00800000, tl.float32, bitcast=True)
   tl.store($(outReg), positiveZero)
   tl.store($(outReg) + 1, negativeZero)
   tl.store($(outReg) + 2, smallest)
@@ -35,13 +35,13 @@ example (outReg : RegionName) : (finiteBitcasts outReg).toAlgorithm?.isOk = Bool
 /-- error: tl.bitcast(..., tl.float32): NaN/Inf fp32 (exponent field 255) is not modeled in AlgorithmCorrect_without_Rounding -/
 #guard_msgs in
  def infinityBitcast : ComputeKernel := triton {
-   x := tl.bitcast(0x7f800000, tl.float32)
+   x := tl.cast(0x7f800000, tl.float32, bitcast=True)
  }
 
 /-- error: tl.bitcast(..., tl.float32): NaN/Inf fp32 (exponent field 255) is not modeled in AlgorithmCorrect_without_Rounding -/
 #guard_msgs in
  def nanBitcast : ComputeKernel := triton {
-   x := tl.bitcast(0x7fc00001, tl.float32)
+   x := tl.cast(0x7fc00001, tl.float32, bitcast=True)
  }
 
 end VeriTile.Bench.Tests.Float32FiniteDecode
@@ -51,8 +51,8 @@ open VeriTile.Triton
 
 def vectorBitcastStores (outReg : RegionName) (N : Nat) : ComputeKernel := triton {
   offsets := tl.arange(0, $(N))
-  negativeZero := tl.bitcast(0x80000000, tl.float32)
-  smallest := tl.bitcast(0x00000001, tl.float32)
+  negativeZero := tl.cast(0x80000000, tl.float32, bitcast=True)
+  smallest := tl.cast(0x00000001, tl.float32, bitcast=True)
   tl.store($(outReg) + offsets, negativeZero)
   tl.store($(outReg) + $(N) + offsets, smallest)
 }
