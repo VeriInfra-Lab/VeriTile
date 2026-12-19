@@ -36,4 +36,20 @@ def number (X : RegionName) : ComputeKernel := triton {
   r = tl.broadcast_to(1.5, [4, 4])
 }
 
+/-- error: tl.broadcast_to: a Python bool is not a tensor: Triton rejects this (use tl.full) -/
+#guard_msgs (error) in
+def boolean (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  o = tl.arange(0, 4)
+  m = tl.broadcast_to(false, [4])
+  x = tl.load(X + o, mask=m, other=0.0)
+}
+
+/-- A bool tile of the same shape is written with `tl.full`. -/
+def booleanFull (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  o = tl.arange(0, 4)
+  m = tl.full([4], false, dtype=tl.int1)
+  x = tl.load(X + o, mask=m, other=0.0)
+}
 end VeriTile.Tests.BroadcastToRank
