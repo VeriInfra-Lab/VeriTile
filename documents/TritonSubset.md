@@ -842,6 +842,7 @@ ComputeCorrect gap contract path (#1).
   an fp16, bf16 or fp8 tile is converted to fp32 before the reduction, the
   same conversion `tl.max` applies; the result is fp32.
 - `keep_dims=true|false`
+- `keep_dims=True|False`, Python's spelling, also written `keep_dims=true|false`
 - `tl.max(x, axis=N, return_indices=True)` returns a (value, index) tuple
   consumable only via the multi-assign binding form
   `vmax, imax = tl.max(x, axis=N, return_indices=True)`. Use
