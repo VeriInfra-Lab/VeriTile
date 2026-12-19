@@ -663,7 +663,7 @@ scores_raw :=  q @ k.T * scale          -- block_scoresRaw_tile_eq
 causal     :=  offs_m[:, None] >= offs_n[None, :]   -- block_causal_mask_tile_eq
 scores     :=  tl.where(causal, scores_raw, -inf)   -- block_scores_tile_eq
 m_block    :=  tl.max(scores, axis=1)               -- block_mBlock_tile_eq
-m_new      :=  tl.max(m_i, m_block)                 -- block_mNew_tile_eq
+m_new      :=  tl.maximum(m_i, m_block)                 -- block_mNew_tile_eq
 ```
 
 These are the parts where the causal kernel diverges from the non-causal

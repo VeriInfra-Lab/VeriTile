@@ -727,7 +727,10 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   not modeled for `.nat`, because mathematical naturals do not have a finite
   width; signed/fixed-width bitwise semantics is deferred to the fixed-width
   integer model.
-- Two-argument `tl.max(a, b)` as pointwise max on `.real`.
+- `tl.max(x, n)` with an integer constant `n` is the reduction over axis `n`.
+  Triton 3.7.1 reads the second positional argument of `tl.max` as `axis`
+  and rejects a tensor or a float there, so `tl.max(a, b)` on two tensors is
+  rejected; the element-wise maximum is `tl.maximum(a, b)`.
 - `tl.maximum(a, b)` and `tl.minimum(a, b)` as pointwise select-based sugar
   over comparable channels. Branch broadcasting is currently limited to
   scalar-to-tile lifting, matching `tl.where`.
