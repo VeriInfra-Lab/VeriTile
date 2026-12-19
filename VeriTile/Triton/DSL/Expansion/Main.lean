@@ -1858,12 +1858,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let term ← `(Op.log2 $eTerm)
       let (ct, cp) ← floatingComputeArith? "log2" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
+  -- Triton 3.7.1 defines `tl.sigmoid(x)` in `standard.py` as the jit function
+  -- `1 / (1 + math.exp(-x))`, so it lowers to that composition.
   | `(tritonExpr| tl.sigmoid($e:tritonExpr)) => do
-      let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.sigmoid" e'
-      let term ← `(Op.sigmoid $eTerm)
-      let (ct, cp) ← floatingComputeArith? "sigmoid" term e' e'
-      pure ⟨term, .real, e'.shape, ct, cp⟩
+      -- Name `tl.sigmoid`, not its `tl.exp`, when the operand is rejected.
+      discard <| realMathTerm "tl.sigmoid" (← expandExpr env e)
+      expandExpr env (← `(tritonExpr| 1 / (1 + tl.exp(-($e)))))
   | `(tritonExpr| silu($e:tritonExpr)) =>
       expandExpr env (← `(tritonExpr| $e * tl.sigmoid($e)))
   | `(tritonExpr| leaky_relu($e:tritonExpr)) => do
@@ -2034,12 +2034,29 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr)) => do
       -- Triton 3.7.1 emits one `tt.clampf` with `propagateNan = none`. Off
       -- NaN it equals a maximum followed by a minimum, whose result type it
-      -- takes; it accepts floating operands only.
+      -- takes; it accepts floating results only. `semantic.clamp` first makes
+      -- tensors of the bounds, so an integer `x` beside a floating bound is
+      -- converted to fp32 (`semantic.py#L397`).
       let x' ← expandExpr env x
+      let floatingBound (stx : TSyntax `tritonExpr) : MacroM Bool := do
+        match stx with
+        | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => pure Bool.true
+        | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => pure Bool.false
+        | _ =>
+          let e ← expandExpr env stx
+          pure (match e.dtype with
+            | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => Bool.true
+            | _ => Bool.false)
       match x'.dtype with
-      | .real | .fp32 | .fp16 | .bf16 | .floatVar _ => pure ()
+      | .real | .fp32 | .fp16 | .bf16 | .floatVar _ =>
+          expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))
+      | .nat | .int | .int8 | .int32 =>
+          if (← floatingBound lo) || (← floatingBound hi) then
+            expandExpr env (← `(tritonExpr|
+              tl.minimum(tl.maximum(tl.cast($x, tl.float32), $lo), $hi)))
+          else
+            Macro.throwError "tl.clamp: Triton clamps floating values only; an integer operand needs a floating bound or .to(tl.float32)"
       | _ => Macro.throwError "tl.clamp: an integer operand is not supported; convert it with .to(tl.float32)"
-      expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))
   | `(tritonExpr| tl.abs($e:tritonExpr)) => do
       let e' ← expandExpr env e
       -- Integer absolute value is `math.absi`, which is not checked for
@@ -2157,7 +2174,14 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
   | `(tritonExpr| tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       match ← expandReduceMinInteger? expandExpr env e kwargs with
       | some integer => pure integer
-      | none => expandReduce expandExpr env "tl.min" (← `(Op.reduceMin)) e kwargs
+      | none =>
+          -- Triton 3.7.1 standard.min converts a sub-32-bit floating input
+          -- to fp32 before a value-only reduction, as standard.max does.
+          let e' ← expandExpr env e
+          if [DInfo.fp16, .bf16, .f8e4, .f8e5].contains e'.dtype then
+            expandReduce expandExpr env "tl.min" (← `(Op.reduceMin))
+              (← `(tritonExpr| ($e).to(tl.float32))) kwargs
+          else expandReduce expandExpr env "tl.min" (← `(Op.reduceMin)) e kwargs
   | `(tritonExpr| tl.max($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       expandReduceMax expandExpr env e kwargs
   | `(tritonExpr| tl.softmax($x:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
@@ -2826,11 +2850,13 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       pure ⟨← `(Op.floorDiv IntegralDType.nat $bc $num $b'.term),
         .nat, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => do
-      -- Triton lowers the fp32 remainder to `fma(-trunc(div_rn(a, b)), b, a)`:
-      -- the quotient is the correctly rounded `div.rn.f32` (not the
-      -- `div.full.f32` of `/`), truncated toward zero, and one fused operation
-      -- follows. This is not the exact remainder. The truncation goes through
-      -- a 64-bit integer, so a quotient outside that range has no value here.
+      -- Triton lowers the fp32 remainder to `fma(-trunc(a / b), b, a)`: the
+      -- quotient is the correctly rounded `div.rn.f32`, not the `div.full.f32`
+      -- of `/`, so it is `tl.div_rn` here. It is truncated toward zero, and
+      -- one fused operation follows. This is not the exact remainder. The
+      -- truncation goes through a 64-bit integer, so a quotient outside that
+      -- range has no value here. Triton also selects `a` when `b` is infinite;
+      -- this lowering omits that selection.
       let a' ← expandExpr env a
       let b' ← expandExpr env b
       let fp32 (e : EOut) : Bool := e.dtype == .real && e.computeDType? == some .fp32
@@ -2981,6 +3007,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       -- tensor only to a shape of its own rank; it rejects a Python number.
       if (pythonConstant? e).isSome then
         Macro.throwErrorAt e "tl.broadcast_to: a Python number is not a tensor: Triton rejects this"
+      let rec pythonBool : TSyntax `tritonExpr → Bool
+        | `(tritonExpr| ($inner:tritonExpr)) => pythonBool inner
+        | `(tritonExpr| true) | `(tritonExpr| false) => Bool.true
+        | _ => Bool.false
+      if pythonBool e then
+        Macro.throwErrorAt e "tl.broadcast_to: a Python bool is not a tensor: Triton rejects this (use tl.full)"
       match e'.shape, targetShape with
       | .dims source, .dims target =>
           if !source.isEmpty && source.length != target.length then

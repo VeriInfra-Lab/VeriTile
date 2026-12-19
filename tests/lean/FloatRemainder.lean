@@ -2,9 +2,9 @@ import VeriTile.Triton.DSL
 
 /-! fp32 `%`. Triton 3.7.1 lowers it to `div.rn.f32`, `cvt.rzi.f32.f32`,
 `neg.f32`, `fma.rn.f32` ("fp32 `%`" in
-`experiments/floating_point/triton_source_facts/report.txt`): the rounded
-quotient is truncated toward zero and one fused operation follows. The
-quotient is `tl.div_rn`'s, not the `div.full.f32` of `/`. -/
+`experiments/floating_point/triton_source_facts/report.txt`): the correctly
+rounded quotient of `tl.div_rn`, not the `div.full.f32` of
+`/`, is truncated toward zero and one fused operation follows. -/
 namespace VeriTile.Tests.FloatRemainder
 open VeriTile.Triton
 

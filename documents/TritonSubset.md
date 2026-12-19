@@ -823,7 +823,9 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
 
 - `tl.exp`
 - `tl.log`
-- `tl.sigmoid`
+- `tl.sigmoid`, which lowers to `1 / (1 + tl.exp(-x))`: Triton 3.7.1 defines
+  it in `standard.py` as that jit function, so it accepts fp32 and fp64
+  operands only and equals the explicit spelling
 - `tl.sqrt`
 - `libdevice.tanh`
 - `tl.sin`, `tl.math.sin`
@@ -859,6 +861,10 @@ ComputeCorrect gap contract path (#1).
   a trailing unit axis). As in Triton, `tl.flip(x)` without a dimension is
   rejected, and so is `tl.flip(x, axis=N)`: Triton 3.7.1's `flip(x, dim=None)`
   has no `axis` keyword.
+- `tl.min(x)` and `tl.min(x, axis=N)`. As in Triton 3.7.1
+  ([`min`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L236)),
+  an fp16, bf16 or fp8 tile is converted to fp32 before the reduction, the
+  same conversion `tl.max` applies; the result is fp32.
 - `keep_dims=true|false`
 - `tl.max(x, axis=N, return_indices=True)` returns a (value, index) tuple
   consumable only via the multi-assign binding form
@@ -978,7 +984,10 @@ Supported stores:
   takes the value's dtype.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
-  composition's result type, as in Triton. An integer operand is rejected; convert it first.
+  composition's result type, as in Triton. An integer `x` beside a floating
+  bound is converted to fp32 first, as Triton 3.7.1 makes tensors of the
+  bounds before typing `x`; with only integer bounds it is rejected, as in
+  Triton.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
 - `tl.sqrt_rn` on fp32 is the correctly rounded root, a different operation
   from `tl.sqrt` (an unspecified function, since Triton's instruction is
@@ -1008,6 +1017,8 @@ Supported stores:
   store through a narrow pointer. Integers whose width is not retained
   (results of integer arithmetic, 64-bit values) are rejected there.
 - fp32 `%` is `fma(-trunc(tl.div_rn(x, y)), y, x)`, as Triton lowers it: the
+  quotient is the correctly rounded `div.rn.f32`, not the `div.full.f32` of
+  `/`; it is truncated toward zero, and one fused operation follows. This is not
   quotient is the correctly rounded `div.rn.f32` (not the `div.full.f32` of
   `/`, so a model gives `%` a value only with its rounded-quotient field),
   truncated toward zero, and one fused operation follows. This is not
@@ -1024,6 +1035,12 @@ Supported stores:
   operation fp32, and an integer literal is int32, which gives fp16 beside
   fp16 and fp32 beside bf16. An integer literal beside both bf16 and fp16
   operands is rejected: Triton's result type then depends on operand order.
+- A `tl.fma` result must be assigned to a variable before it is used in
+  another expression or a `.to` conversion (`r = tl.fma(a, b, c)`, then
+  `r * 2.0`). The fused operation is kept as one node, so it is not rewritten
+  into separately rounded arithmetic. Triton accepts the nested form; this is
+  a restriction of the DSL, which reports it, and the assigned form has the
+  same meaning.
 - An integer tensor (any non-scalar integer value, or a signed integer
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
@@ -1154,7 +1171,8 @@ Supported stores:
   tensor to any shape, and any other tensor only to a shape of its own rank:
   `tl.broadcast_to(x, [4, 4])` with `x` of shape `[4]` is rejected, and
   `tl.broadcast_to(x[None, :], [4, 4])` is the way to write it. A Python
-  number is rejected too. The DSL used to accept both.
+  number or bool is rejected too (write the tile with `tl.full`). The DSL
+  used to accept all three.
 - **The operand of an atomic is converted to the pointer's element type**,
   as Triton 3.7.1 does. `tl.atomic_add(X + o, i)` on an fp32 region converts
   the int32 value to fp32 and adds in fp32; on an int32 region a float
@@ -1512,7 +1530,10 @@ The exact algorithm layer uses an `ℝ` abstraction:
 
 - Real data is modeled as `WithBot ℝ`.
 - `-inf` is modeled exactly as `⊥`.
-- `exp ⊥ = 0` and `sigmoid ⊥ = 0` are built into the semantics.
+- `exp ⊥ = 0` is built into the semantics. Negation keeps `⊥` (there is no
+  `+inf`), so `tl.sigmoid(-inf)`, which is `1 / (1 + exp(-x))`, evaluates to
+  `1` here where IEEE gives `0`. The core
+  `Op.sigmoid`, with `sigmoid ⊥ = 0`, is no longer produced by the DSL.
 - Memory stores demote `⊥` with a default value; well-formed kernels should not
   store `⊥`.
 

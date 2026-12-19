@@ -53,6 +53,10 @@ def EOut.floatingTerm (e : EOut) : MacroM (TSyntax `term) := do
           `(Op.load TileDType.real $mem $mask $padding)
       | `(ComputeExpr.compute (ComputeOp.full $shape (ComputeOp.alg $_ $value))) =>
           `(Op.full $shape $value)
+      | `(ComputeExpr.fma $_ $_ $_ $_ $_ $_) | `(ComputeExpr.fmaTyped $_ $_ $_ $_ $_ $_) =>
+          -- A fused operation is one compute node; it cannot be re-expressed as
+          -- separately rounded algebra inside a larger expression.
+          Macro.throwError "tl.fma: assign the result to a variable before using it in another expression or conversion"
       | _ => Macro.throwError "floating composition requires a structural floating expression"
 
 /-- Preserve an operand's local arithmetic context before enclosing promotion.
