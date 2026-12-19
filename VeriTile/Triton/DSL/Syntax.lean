@@ -261,6 +261,10 @@ syntax "axis" "=" "None" : tritonReduceKwarg
 syntax num : tritonReduceKwarg
 syntax "keep_dims" "=" "false" : tritonReduceKwarg
 syntax "keep_dims" "=" "true" : tritonReduceKwarg
+-- Python's spelling, as one token (like `return_indices=True`) so that
+-- `True`/`False` stay ordinary names elsewhere.
+syntax "keep_dims=True" : tritonReduceKwarg
+syntax "keep_dims=False" : tritonReduceKwarg
 syntax "return_indices=True" : tritonReduceKwarg
 syntax "return_indices=False" : tritonReduceKwarg
 syntax "reverse=True" : tritonReduceKwarg
