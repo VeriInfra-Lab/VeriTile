@@ -655,15 +655,21 @@ def coerceFloatOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
 def coerceRealArithOperands (ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
   let a := a.forgetStorageWidth
   let b := b.forgetStorageWidth
+  -- Triton converts an integer to the floating operand's type: beside fp64
+  -- it is one conversion to fp64 (`sitofp`/`uitofp` to f64), not through fp32.
+  -- The converted operand takes the floating operand's precision.
+  let besideFP64 (other : EOut) (e : EOut) : EOut :=
+    if other.computeDType? == some .real && e.computeDType?.isNone && e.computeTerm.isNone then
+      { e with computeDType? := some .real } else e
   match a.dtype, b.dtype with
   | .real, .nat =>
-      pure (a, { b with term := ← `(Op.natToReal $b.term), dtype := .real })
+      pure (a, besideFP64 a { b with term := ← `(Op.natToReal $b.term), dtype := .real })
   | .nat, .real =>
-      pure ({ a with term := ← `(Op.natToReal $a.term), dtype := .real }, b)
+      pure (besideFP64 b { a with term := ← `(Op.natToReal $a.term), dtype := .real }, b)
   | .real, .int =>
-      pure (a, { b with term := ← `(Op.intToReal $b.term), dtype := .real })
+      pure (a, besideFP64 a { b with term := ← `(Op.intToReal $b.term), dtype := .real })
   | .int, .real =>
-      pure ({ a with term := ← `(Op.intToReal $a.term), dtype := .real }, b)
+      pure (besideFP64 b { a with term := ← `(Op.intToReal $a.term), dtype := .real }, b)
   | .real, .fp32 | .real, .fp16 | .real, .bf16 | .real, .f8e4 | .real, .f8e5 | .real, .floatVar _ =>
       let promoted ← coerceFloatOperand .real b
       pure (a, { promoted with computeDType? := a.computeDType? })
@@ -932,6 +938,23 @@ def joinUnsignedWidth (a b : Option Nat) (aPython bPython : Bool)
   | none, some y => if aPython || aSigned.getD 32 ≤ y then some y else none
   | none, none => none
 
+/-- An operand known to be a Bool tensor: a comparison, a Bool variable, or
+`~`, `&`, `|` of such operands. -/
+partial def boolSyntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) =>
+      match env.find? (fun entry => entry.1 == i.getId.toString) with
+      | some (_, .bool, _, _) => Bool.true
+      | _ => Bool.false
+  | `(tritonExpr| ($e:tritonExpr)) => boolSyntax env e
+  | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr == $_:tritonExpr) | `(tritonExpr| $_:tritonExpr != $_:tritonExpr) =>
+      Bool.true
+  | `(tritonExpr| ~$a:tritonExpr) => boolSyntax env a
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) =>
+      boolSyntax env a && boolSyntax env b
+  | _ => Bool.false
+
 /-- The unsigned width of an expression's Triton type: 8, 16, 32 or 64, or
 `none` when the type is not unsigned. A variable carries the width recorded
 when it was assigned; a conversion or a load names it; arithmetic, bitwise
@@ -980,9 +1003,10 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
         (int8Syntax env a) (int8Syntax env b)
   -- Triton 3.7.1: reductions widen uint8 and uint16 to 32 bits first. The
   -- sum is then uint32; the maximum and minimum are int32. uint32 and uint64
-  -- keep their type.
+  -- keep their type. The sum of a Bool tensor is uint32 too.
   | `(tritonExpr| tl.sum($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
-      (unsignedWidthIn env regionWidth a).map (max 32)
+      (unsignedWidthIn env regionWidth a).map (max 32) <|>
+        (if boolSyntax env a then some 32 else none)
   | `(tritonExpr| tl.max($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       (unsignedWidthIn env regionWidth a).filter (· ≥ 32)
@@ -1395,8 +1419,15 @@ def wrapIntegerFill (dt : TSyntax `tritonDType) (v : TSyntax `tritonExpr) :
     | some width, _ =>
         if value < 0 then
           Macro.throwErrorAt v ("tl.full: a negative fill value with an unsigned type: Triton rejects this")
+        -- An unsigned fill value passes through a uint64.
+        if value ≥ (2 ^ 64 : Int) then
+          Macro.throwErrorAt v ("tl.full: a fill value of 2^64 or more: Triton rejects this")
         pure (some (value % (2 ^ width : Int)))
     | none, some width =>
+        -- Triton passes a signed fill value through an int64, so a value
+        -- outside the int64 range is rejected whatever the width.
+        if value ≥ (2 ^ 63 : Int) || value < -(2 ^ 63 : Int) then
+          Macro.throwErrorAt v ("tl.full: a fill value outside the int64 range: Triton rejects this for a signed type")
         let low := value % (2 ^ width : Int)
         pure (some (if low ≥ (2 ^ (width - 1) : Int) then low - (2 ^ width : Int) else low))
     | none, none => pure none
