@@ -1827,12 +1827,12 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let term ← `(Op.log2 $eTerm)
       let (ct, cp) ← floatingComputeArith? "log2" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
+  -- Triton 3.7.1 defines `tl.sigmoid(x)` in `standard.py` as the jit function
+  -- `1 / (1 + math.exp(-x))`, so it lowers to that composition.
   | `(tritonExpr| tl.sigmoid($e:tritonExpr)) => do
-      let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.sigmoid" e'
-      let term ← `(Op.sigmoid $eTerm)
-      let (ct, cp) ← floatingComputeArith? "sigmoid" term e' e'
-      pure ⟨term, .real, e'.shape, ct, cp⟩
+      -- Name `tl.sigmoid`, not its `tl.exp`, when the operand is rejected.
+      discard <| realMathTerm "tl.sigmoid" (← expandExpr env e)
+      expandExpr env (← `(tritonExpr| 1 / (1 + tl.exp(-($e)))))
   | `(tritonExpr| silu($e:tritonExpr)) =>
       expandExpr env (← `(tritonExpr| $e * tl.sigmoid($e)))
   | `(tritonExpr| leaky_relu($e:tritonExpr)) => do
