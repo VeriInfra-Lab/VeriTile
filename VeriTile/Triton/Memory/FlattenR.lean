@@ -217,6 +217,7 @@ def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op 
   | .reduceSumInt _ _ a => a.SafeAtR R bounds s
   | .reduceSum _ _ a => a.SafeAtR R bounds s
   | .reduceSumBool _ _ a => a.SafeAtR R bounds s
+  | .reduceBitNat _ _ _ a => a.SafeAtR R bounds s
   | .reduceSumTyped _ _ _ a => a.SafeAtR R bounds s
   | .reduceMaxTyped _ _ _ a => a.SafeAtR R bounds s
   | .scan _ _ _ a => a.SafeAtR R bounds s
@@ -977,6 +978,13 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
       simp only [Op.FlattenOkR] at hok
       simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
         A.trTileFun_data (d := .bool) (by decide) (by decide),
+        A.trTileFun_data (d := .nat) (by decide) (by decide),
+        Option.map_id, id_eq]
+  | _, _, .reduceBitNat bitOp ax kd a, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
+        A.trTileFun_data (d := .nat) (by decide) (by decide),
         A.trTileFun_data (d := .nat) (by decide) (by decide),
         Option.map_id, id_eq]
   | _, _, .reduceSumTyped dtype ax kd a, s, hms, hok, hu => by

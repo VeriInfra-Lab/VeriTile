@@ -899,6 +899,27 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.cumprod($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.sort($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       signedWidthIn env regionWidth a
+  -- These keep the element type of their first operand; `tl.cat` needs two
+  -- operands of one type, and `tl.umulhi` works at the wider of its two.
+  | `(tritonExpr| tl.squeeze($a:tritonExpr, $_:num)) | `(tritonExpr| tl.squeeze($a:tritonExpr, -$_:num))
+  | `(tritonExpr| tl.squeeze($a:tritonExpr, dim = $_:num)) | `(tritonExpr| tl.squeeze($a:tritonExpr, dim = -$_:num))
+  | `(tritonExpr| tl.unsqueeze($a:tritonExpr, $_:num)) | `(tritonExpr| tl.unsqueeze($a:tritonExpr, -$_:num))
+  | `(tritonExpr| tl.unsqueeze($a:tritonExpr, dim = $_:num)) | `(tritonExpr| tl.unsqueeze($a:tritonExpr, dim = -$_:num))
+  | `(tritonExpr| tl.max_constancy($a:tritonExpr, $_:num)) | `(tritonExpr| tl.max_constancy($a:tritonExpr, [$_:num,*]))
+  | `(tritonExpr| tl.xor_sum($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.reduce_or($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.cat($a:tritonExpr, $_:tritonExpr $[, can_reorder = $_]? $[, dim = $_]?)) =>
+      signedWidthIn env regionWidth a
+  -- `tl.to_tensor` of a Python integer is int32, or int64 outside its range.
+  | `(tritonExpr| tl.to_tensor($a:tritonExpr)) =>
+      match pythonConstant? a with
+      | some (Bool.false, n, _) =>
+          some (if -(2 : Int) ^ 31 ≤ n && n < (2 : Int) ^ 31 then 32 else 64)
+      | _ => signedWidthIn env regionWidth a
+  | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) =>
+      match signedWidthIn env regionWidth a, signedWidthIn env regionWidth b with
+      | some wa, some wb => some (max wa wb)
+      | _, _ => none
   -- A reduction of a signed integer narrower than int32 is int32. A `dtype`
   -- argument changes the type and is not followed here.
   | `(tritonExpr| tl.sum($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*))
@@ -1030,6 +1051,22 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.cumprod($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.sort($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       unsignedWidthIn env regionWidth a
+  -- These keep the element type of their first operand; `tl.cat` needs two
+  -- operands of one type, and `tl.umulhi` works at the wider of its two.
+  | `(tritonExpr| tl.squeeze($a:tritonExpr, $_:num)) | `(tritonExpr| tl.squeeze($a:tritonExpr, -$_:num))
+  | `(tritonExpr| tl.squeeze($a:tritonExpr, dim = $_:num)) | `(tritonExpr| tl.squeeze($a:tritonExpr, dim = -$_:num))
+  | `(tritonExpr| tl.unsqueeze($a:tritonExpr, $_:num)) | `(tritonExpr| tl.unsqueeze($a:tritonExpr, -$_:num))
+  | `(tritonExpr| tl.unsqueeze($a:tritonExpr, dim = $_:num)) | `(tritonExpr| tl.unsqueeze($a:tritonExpr, dim = -$_:num))
+  | `(tritonExpr| tl.max_constancy($a:tritonExpr, $_:num)) | `(tritonExpr| tl.max_constancy($a:tritonExpr, [$_:num,*]))
+  | `(tritonExpr| tl.xor_sum($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.reduce_or($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+  | `(tritonExpr| tl.cat($a:tritonExpr, $_:tritonExpr $[, can_reorder = $_]? $[, dim = $_]?)) =>
+      unsignedWidthIn env regionWidth a
+  | `(tritonExpr| tl.to_tensor($a:tritonExpr)) => unsignedWidthIn env regionWidth a
+  | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) =>
+      match unsignedWidthIn env regionWidth a, unsignedWidthIn env regionWidth b with
+      | some wa, some wb => some (max wa wb)
+      | _, _ => none
   -- Triton 3.7.1: reductions widen uint8 and uint16 to 32 bits first. The
   -- sum is then uint32; the maximum and minimum are int32. uint32 and uint64
   -- keep their type. The sum of a Bool tensor is uint32 too.

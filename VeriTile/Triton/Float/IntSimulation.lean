@@ -130,6 +130,7 @@ theorem evalOpR_of_strict (R : RoundingModel) (md : IntMode) :
   | _, _, .reduceSumInt _ _ a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .reduceSum _ _ a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .reduceSumBool _ _ a, s => by strict_arm (evalOpR_of_strict R md)
+  | _, _, .reduceBitNat _ _ _ a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .reduceSumTyped _ _ _ a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .reduceMaxTyped _ _ _ a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .scan _ _ _ a, s => by strict_arm (evalOpR_of_strict R md)

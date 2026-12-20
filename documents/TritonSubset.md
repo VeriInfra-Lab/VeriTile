@@ -709,6 +709,36 @@ Supported channels:
 - `tl.zeros([dims...])`, sugar for `tl.full([dims...], 0)`.
 - `e[:, None]` and `e[None, :]` for rank-1 inputs only.
   These lower to `Op.expandDim`.
+- Small functions that are compositions of the forms above, each lowered as
+  Triton 3.7.1 defines it:
+  - `tl.unsqueeze(e, dim)` inserts a unit axis. Triton writes
+    `x.shape[:dim] + (1,) + x.shape[dim:]`, so a negative `dim` is not the
+    axis `tl.expand_dims` would take: `tl.unsqueeze(x, -1)` on `[4]` gives
+    `[1, 4]`.
+  - `tl.squeeze(e, dim)` drops an axis of size 1 and is rejected on any other
+    axis. `dim = -1` is rejected: Triton's slices keep the axis there.
+  - `tl.cat(a, b)` and `tl.cat(a, b, dim=N)` join two tensors of one shape
+    and type on a new last axis, move it in front of `dim` and merge the
+    two, so the lanes of `a` come before those of `b`. `can_reorder=True`
+    is rejected: Triton does not keep the element order then.
+  - `tl.to_tensor(e)` is `e` for a tensor; a Python integer becomes an int32
+    constant, or int64 outside that range, and a Python float an fp32 one.
+  - `tl.max_constancy(e, values)` is a scheduling hint, as `tl.multiple_of`
+    is: its value is `e`. The number of values must be the rank.
+  - `tl.umulhi(a, b)` is the high half of the product of the operands' bits
+    read as unsigned, at the wider operand type. It takes int32, int64,
+    uint32 and uint64; a signed operand beside an unsigned one is rejected
+    here.
+  - `tl.xor_sum(e, axis, keep_dims)` and `tl.reduce_or(e, axis, keep_dims)`
+    fold an integer tensor with `^` or `|` (`Op.reduceBitNat`). An unsigned
+    tensor keeps its type; a signed one is folded on its bits in the element
+    type; a Bool tensor stays Bool. A floating tensor is rejected, as in
+    Triton.
+  - `tl.assume(cond)` changes no value. Triton emits `llvm.assume`, so a
+    program that reaches it with a false condition has no defined
+    behaviour: the statement has no execution then. The condition is a
+    scalar.
+  - `tl.device_print(prefix, values..., hex=…)` changes no value.
 - `tl.expand_dims(e, axis=N)` and `tl.expand_dims(e, N)` insert a unit axis
   at a literal position for any macro-known rank.
 - `tl.trans(e)` swaps the trailing two axes, with any leading axes treated as
@@ -1735,7 +1765,7 @@ current semantic contract.
 | Directed scans | Limited | `tl.cumsum`, `tl.cumprod`, `tl.associative_scan(x, sum/prod/max/min, axis=N)` with optional `reverse=True/False` (prefix/suffix fold) over `.real` or floating-tagged tiles; no arbitrary combine functions |
 | Index/order ops | Limited | `tl.argmax`, `tl.argmin` with a static axis and `tl.sort` along the last dimension, over `.real` or floating-tagged tiles; arg ties return the smallest axis index, sort is ascending |
 | Broadcast | Supported | ND same-dim, scalar-to-tile, and dimension-`1` expansion |
-| Shape construction | Limited | `tl.arange`, `tl.full`, `tl.zeros`, rank-1 `[:, None]` / `[None, :]`, literal-axis `tl.expand_dims` |
+| Shape construction | Limited | `tl.arange`, `tl.full`, `tl.zeros`, rank-1 `[:, None]` / `[None, :]`, literal-axis `tl.expand_dims`, `tl.unsqueeze`, `tl.squeeze`, `tl.cat`, `tl.to_tensor` |
 | Shape/view ops | Limited | `tl.reshape`, `tl.ravel`, `tl.permute`, `tl.flip`, `tl.join`, projection-form `tl.split(x, 0|1)` |
 | Transpose | Supported | `tl.trans(e)` swaps trailing two axes; arbitrary static permutations use `tl.permute(e, [axes])` |
 | Matrix multiply | Supported | `tl.dot(a, b)` and accumulator form `tl.dot(a, b, acc)`; real semantics is mathematical matrix multiplication over `ℝ`, FP semantics keeps `dot`, `dotWithOptions`, `dotTyped` and `dotAcc` as opaque backend primitives with their options |

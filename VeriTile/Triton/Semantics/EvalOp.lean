@@ -206,6 +206,9 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .reduceSumBool axis keepDims a, s => do
       let v ← evalOp a s
       return ⟨TileShape.discreteBoolSum axis keepDims v.data⟩
+  | .reduceBitNat bitOp axis keepDims a, s => do
+      let v ← evalOp a s
+      return ⟨TileShape.discreteBitFold bitOp.eval axis keepDims v.data⟩
   | .reduceSumTyped dtype axis keepDims a, s =>
       return Tile.reduceSumTyped dtype axis keepDims (← evalOp a s)
   | .reduceMaxTyped dtype axis keepDims a, s => do

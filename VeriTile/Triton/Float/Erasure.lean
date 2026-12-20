@@ -182,6 +182,7 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .reduceSumInt axis keepDims a => .reduceSumInt axis keepDims a.eraseDType
   | .reduceSum axis keepDims a => .reduceSum axis keepDims a.eraseDType
   | .reduceSumBool axis keepDims a => .reduceSumBool axis keepDims a.eraseDType
+  | .reduceBitNat bitOp axis keepDims a => .reduceBitNat bitOp axis keepDims a.eraseDType
   | .reduceSumTyped dtype (shape := shape) axis keepDims a => by
       have ea : Op .real shape := by simpa only [eraseDType_float] using a.eraseDType
       rw [eraseDType_float dtype]

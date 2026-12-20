@@ -20,6 +20,19 @@ def discreteBoolSum {shape : TileShape} (axis : Fin shape.length) :
   | Bool.false, x => fun out => boolCount32 (fun k => x (insertAxisIndex shape axis out k))
   | Bool.true, x => fun out => boolCount32 (fun k => x (replaceAxisIndex shape axis out k))
 
+/-- An ordered fold over the lanes of an axis, starting from 0. -/
+def bitFold {n : Nat} (step : Nat → Nat → Nat) (values : Fin n → Nat) : Nat :=
+  (List.finRange n).foldl (fun acc k => step acc (values k)) 0
+
+/-- A bitwise reduction along an axis: every output lane folds the input
+lanes that differ from it on `axis` only. -/
+def discreteBitFold {shape : TileShape} (step : Nat → Nat → Nat)
+    (axis : Fin shape.length) :
+    (keepDims : Bool) → (TileIndex shape → Nat) →
+      TileIndex (reduceShape shape axis keepDims) → Nat
+  | Bool.false, x => fun out => bitFold step (fun k => x (insertAxisIndex shape axis out k))
+  | Bool.true, x => fun out => bitFold step (fun k => x (replaceAxisIndex shape axis out k))
+
 /-- Exact sum for discrete carriers. It always has a value; the `Option`
 matches `discreteMaximum`, so both reductions share one evaluation shape. -/
 def discreteSum {β : Type} [AddCommMonoid β] {shape : TileShape}

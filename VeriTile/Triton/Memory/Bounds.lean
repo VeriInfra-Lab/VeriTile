@@ -145,6 +145,7 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .reduceSumInt _ _ a => a.MemorySafe bounds
   | .reduceSum _ _ a => a.MemorySafe bounds
   | .reduceSumBool _ _ a => a.MemorySafe bounds
+  | .reduceBitNat _ _ _ a => a.MemorySafe bounds
   | .reduceSumTyped _ _ _ a => a.MemorySafe bounds
   | .reduceMaxTyped _ _ _ a => a.MemorySafe bounds
   | .scan _ _ _ a => a.MemorySafe bounds
