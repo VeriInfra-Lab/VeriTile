@@ -62,6 +62,83 @@ example (X B I U : RegionName) : (written X B I U).surfaceBody[7]? = some (.assi
           (.floatToInt (some .fp32) .real 8 (.withPrecision .real .fp32 (.ref .real [4] "x")))
           (.constInt 0)))))) := rfl
 
+/-! ### int64 and unsigned element types
+
+The width is the storage type of the load: `fptosi f32 to i64`,
+`fptoui f32 to i8`. -/
+
+def int64Tensor (X L : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, L = tl.int64
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  r = tl.load(L + o, mask=x > 0, other=x)
+}
+
+def int64TensorWritten (X L : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, L = tl.int64
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  r = tl.load(L + o, mask=x > 0, other=tl.cast(x, tl.int64))
+}
+
+/-- A float tensor on an int64 load is converted to int64. -/
+example (X L : RegionName) :
+    (int64Tensor X L).surfaceBody = (int64TensorWritten X L).surfaceBody := rfl
+
+def uint8Tensor (X U : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, U = tl.uint8
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  r = tl.load(U + o, mask=x > 0, other=x)
+}
+
+def uint8TensorWritten (X U : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, U = tl.uint8
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  r = tl.load(U + o, mask=x > 0, other=tl.cast(x, tl.uint8))
+}
+
+/-- A float tensor on a uint8 load is converted to uint8. -/
+example (X U : RegionName) :
+    (uint8Tensor X U).surfaceBody = (uint8TensorWritten X U).surfaceBody := rfl
+
+def int64Literal (X L : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, L = tl.int64
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  r = tl.load(L + o, mask=x > 0, other=40000.5)
+}
+
+def int64LiteralWritten (X L : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, L = tl.int64
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  r = tl.load(L + o, mask=x > 0, other=40000)
+}
+
+/-- A float literal on an int64 load may exceed the int16 range. -/
+example (X L : RegionName) :
+    (int64Literal X L).surfaceBody = (int64LiteralWritten X L).surfaceBody := rfl
+
+def uint32Literal (X U : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, U = tl.uint32
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  r = tl.load(U + o, mask=x > 0, other=70000.9)
+}
+
+def uint32LiteralWritten (X U : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, U = tl.uint32
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  r = tl.load(U + o, mask=x > 0, other=70000)
+}
+
+/-- A float literal on a uint32 load is bounded by uint32. -/
+example (X U : RegionName) :
+    (uint32Literal X U).surfaceBody = (uint32LiteralWritten X U).surfaceBody := rfl
+
 /-! ### Values the element type does not hold -/
 
 /-- error: tl.load: the float `other` does not fit the integer element type; Triton's conversion of it has no defined value -/
@@ -89,6 +166,15 @@ def byteTooLarge (X B : RegionName) : ComputeKernel := triton {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(B + o, mask=x > 0, other=200.0)
+}
+
+/-- error: tl.load: the float `other` does not fit the integer element type; Triton's conversion of it has no defined value -/
+#guard_msgs in
+def uint8TooLarge (X U : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, U = tl.uint8
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  r = tl.load(U + o, mask=x > 0, other=300.5)
 }
 
 end VeriTile.Tests.LoadOtherConversions
