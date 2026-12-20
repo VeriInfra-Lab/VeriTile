@@ -276,6 +276,14 @@ partial def explicitFloatCast (dst : DInfo) (e : EOut) (unsigned32 : Bool := Boo
   -- int32 or int8 is exact in fp64, so one rounding from fp64 is that value.
   if (e.dtype == .int32 || e.dtype == .int8) && (dst == .bf16 || dst == .fp16) then
     return ← explicitFloatCast dst (← explicitFloatCast .real e)
+  -- To fp16 the same holds for every integer of at most 64 bits. Up to 2^53
+  -- in magnitude it is exact in fp64. Above that its fp64 rounding is still
+  -- at least 2^53, far beyond the largest fp16 value, so both the single
+  -- rounding (`sitofp i64 to f16`) and the one from fp64 give the same
+  -- infinity. bf16 reaches past 2^64 with 8 significant bits, where the two
+  -- can differ, so an integer of unknown or 64-bit width is not accepted there.
+  if [.nat, .int].contains e.dtype && dst == .fp16 then
+    return ← explicitFloatCast dst (← explicitFloatCast .real e)
   if [.nat, .int, .int8, .int32].contains e.dtype then
     unless dst == .fp32 || dst == .real do
       Macro.throwError "integer-to-float cast requires an explicit FP32 or FP64 destination"
