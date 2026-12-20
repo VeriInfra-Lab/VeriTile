@@ -10,7 +10,9 @@ only attach scheduling attributes (`tt.num_stages`, `tt.loop_unroll_factor`,
 `tt.flatten`, `tt.disallow_acc_multi_buffer`, `tt.warp_specialize`) to it.
 `tl.static_range(1, 8, 3)` is unrolled with the index bound to the Python
 integers 1, 4, 7; `tl.static_range(5, 0, -2)` to 5, 3, 1. A zero step is
-rejected by Python, and a bound that is not a constexpr by Triton.
+rejected by Python, and a bound that is not a constexpr by Triton. With a
+bound that is a constant of the kernel the loop is kept, counting from the
+start by the step.
 -/
 
 namespace VeriTile.Tests.RangeForms
@@ -257,20 +259,54 @@ def runtimeBound (X N : RegionName) : ComputeKernel := triton {
   for j in tl.static_range(1, n) { a = a + a }
 }
 
-/-- error: tl.static_range: a start other than the literal 0 needs an integer literal stop -/
-#guard_msgs in
+/-! ### Bounds that are constants of the kernel, and negative index values -/
+
 def symbolicStop (X : RegionName) (N : Nat) : ComputeKernel := triton {
   tl.region X = tl.float32
   a = tl.load(X)
-  for j in tl.static_range(1, $(N)) { a = a + a }
+  for j in tl.static_range(1, $(N), 2) { a = a * j }
+  tl.store(X, a)
 }
 
-/-- error: tl.static_range: a negative index value is not supported -/
-#guard_msgs in
+/-- The loop is kept: it counts from 1 by 2 below `N`. -/
+example (X : RegionName) (N : Nat) : ∃ body, (symbolicStop X N).surfaceBody[1]? = some
+    (.forRange "j" 1 N 2 body) := ⟨_, rfl⟩
+
+def symbolicStopStatic (X : RegionName) (N : Nat) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  a = tl.load(X)
+  for j in tl.static_range($(N)) { a = a * j }
+  tl.store(X, a)
+}
+
+def symbolicStopFromZero (X : RegionName) (N : Nat) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  a = tl.load(X)
+  for j in tl.static_range(0, $(N), 1) { a = a * j }
+  tl.store(X, a)
+}
+
+example (X : RegionName) (N : Nat) :
+    (symbolicStopFromZero X N).surfaceBody = (symbolicStopStatic X N).surfaceBody := rfl
+
 def negativeIndex (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32
   a = tl.load(X)
-  for j in tl.static_range(1, -2, -1) { a = a + a }
+  for j in tl.static_range(1, -2, -1) { a = a * j }
+  tl.store(X, a)
+}
+
+/-- The index takes the Python integers 1, 0, -1; the last copy multiplies by -1. -/
+example (X : RegionName) : (negativeIndex X).surfaceBody[6]? = some
+    (.assign .real [] "a" (.compute (.alg .fp32
+      (.mul .real .nil (.ref .real [] "a") (.const (-1)))))) := rfl
+
+/-- error: tl.static_range: a negative step beside a bound that is not a literal is not supported -/
+#guard_msgs in
+def symbolicDescending (X : RegionName) (N : Nat) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  a = tl.load(X)
+  for j in tl.static_range($(N), 0, -1) { a = a + a }
 }
 
 end VeriTile.Tests.RangeForms

@@ -40,6 +40,10 @@ syntax "for " ident " in " "tl.static_range(" tritonExpr ", " tritonExpr ")"
   " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "tl.static_range(" tritonExpr ", " tritonExpr ", " tritonExpr ")"
   " { " tritonStmt* " }" : tritonStmt
+/-- What a multi-argument `tl.static_range` whose bounds are not all literals
+is rewritten to: natural constants for the start, stop and step. -/
+syntax "tl.static_range " ident " in " "$(" term ")" ", " "$(" term ")" ", " "$(" term ")"
+  " { " tritonStmt* " }" : tritonStmt
 
 namespace RangeForms
 
@@ -75,10 +79,6 @@ def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
   if c == 0 then
     Macro.throwErrorAt loop "tl.static_range: the step must not be zero (Python rejects range() with a zero step)"
   match a, b with
-  | .literal 0, .constant n =>
-      unless c == 1 do
-        Macro.throwErrorAt stop "tl.static_range: with a step other than 1, the stop is an integer literal"
-      return #[(← `(tritonStmt| for $i:ident in tl.static_range($($n)) { $body* })).raw]
   | .literal a, .literal b =>
       let count := literalCount a b c
       if a == 0 && c == 1 then
@@ -89,15 +89,31 @@ def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
       let mut out : Array Syntax := #[]
       for k in [0:count] do
         let value := a + c * (k : Int)
-        if value < 0 then
-          Macro.throwErrorAt loop "tl.static_range: a negative index value is not supported"
         -- The index of an unrolled loop is a Python integer, not a tensor;
         -- the literal carries the mark that says so.
-        let index := Syntax.mkNumLit (toString value.toNat) pythonIndexLiteralInfo
-        out := (out.push (← `(tritonStmt| $i:ident = $index:num)).raw) ++ body.map (·.raw)
+        let index := Syntax.mkNumLit (toString value.natAbs) pythonIndexLiteralInfo
+        let assign ← if value < 0 then `(tritonStmt| $i:ident = -$index:num)
+          else `(tritonStmt| $i:ident = $index:num)
+        out := (out.push assign.raw) ++ body.map (·.raw)
       return out
   | _, _ =>
-      Macro.throwErrorAt start "tl.static_range: a start other than the literal 0 needs an integer literal stop"
+      -- A bound that is a constant of the kernel: the loop is kept, counting
+      -- from the start by the step, with a Python-integer index.
+      let constant (what : String) (at_ : Syntax) : Bound → MacroM (TSyntax `term)
+        | .constant t => pure t
+        | .literal v => do
+            if v < 0 then
+              Macro.throwErrorAt at_ ("tl.static_range: a negative " ++ what ++ " beside a bound that is not a literal is not supported")
+            pure ⟨Syntax.mkNumLit (toString v.toNat)⟩
+      if c < 0 then
+        Macro.throwErrorAt loop "tl.static_range: a negative step beside a bound that is not a literal is not supported"
+      let start' ← constant "start" start a
+      let stop' ← constant "stop" stop b
+      if c == 1 then
+        if let .literal 0 := a then
+          return #[(← `(tritonStmt| for $i:ident in tl.static_range($($stop')) { $body* })).raw]
+      let step' : TSyntax `term := ⟨Syntax.mkNumLit (toString c.toNat)⟩
+      return #[(← `(tritonStmt| tl.static_range $i:ident in $($start'), $($stop'), $($step') { $body* })).raw]
 
 /-- Rewrite one node. A statement may become several, so a statement list is
 rebuilt from what each of its statements returns. -/

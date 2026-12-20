@@ -613,10 +613,13 @@ operation/hardware fidelity.
   `for i in tl.static_range(a, b, c) { ... }` with integer literal bounds are
   written out as the iterations of Python's `range(a, b, c)`, each starting
   with the index bound to its Python integer; the index keeps its last value
-  after the loop. At most 64 iterations are written out, every index value is
-  nonnegative, and a zero step is rejected as Python rejects it.
-  `tl.static_range(0, n)` is `tl.static_range(n)`, also for `n = $(…)`. Other
-  bounds that are not literals are rejected.
+  after the loop; an index value may be negative. At most 64 iterations are
+  written out, and a zero step is rejected as Python rejects it.
+  `tl.static_range(0, n)` is `tl.static_range(n)`, also for `n = $(…)`. With
+  another bound written `$(…)`, a constant of the kernel, the loop is kept
+  and counts from the start by the step below the stop, its index a Python
+  integer as in `tl.static_range(n)`; the start, stop and step are then
+  nonnegative. A bound that is a runtime value is rejected, as in Triton.
 - Block conditional, in two equivalent surface spellings:
   - `if cond { ... }` and `if cond { ... } else { ... }` (Python-style; the
     `if` token here is the DSL conditional, distinct from Lean's term-level `if`).
@@ -1303,11 +1306,9 @@ Supported stores:
   `other=2` and `other=-1` are true and `other=256` is false. A Python float
   beside an integer element type is an fp32 constant truncated toward zero
   (`fptosi`, `fptoui`): 2.5 is 2, -7.9 is -7, -0.5 is 0. A float the element
-  type does not hold has no defined conversion (LLVM poison) and is rejected;
-  for int64 and for unsigned elements the DSL does not have the width at
-  this point and uses the bounds of int16 and uint8. A float tensor `other`
-  is converted as `tl.cast` converts it on int8, int32 and int1 loads; on
-  int64 and unsigned loads write the cast.
+  type does not hold has no defined conversion (LLVM poison) and is rejected,
+  by the bounds of the storage type of the load. A float tensor `other` is
+  converted as `tl.cast` to that storage type converts it.
 - **`tl.arange` with literal bounds must have a power-of-two length.**
   Triton 3.7.1 rejects other lengths and an end not above the start; so does
   the DSL when both bounds are literals. A symbolic length is not checked.
@@ -1353,8 +1354,9 @@ Supported stores:
   does not fix the order in which a scan combines its lanes, so a checking
   model also requires the sum of the positive lanes and the sum of the
   negative lanes of a `tl.cumsum`, and the product of the magnitudes of the
-  nonzero lanes of a `tl.cumprod`, in the type. A scan or sort of a Bool
-  tile, which Triton accepts, is rejected.
+  nonzero lanes of a `tl.cumprod`, in the type. Of a Bool tile,
+  `tl.cumsum` counts in uint32, `tl.cumprod` stays Bool, and `tl.sort`
+  orders the 0/1 values.
 - **An extremum of a signed integer and an integer literal is an integer.**
   `tl.minimum(i, 3)`, `tl.maximum(0, i)` and the builtin `min(i, 3)` on a
   signed integer tensor give a signed integer, as Triton 3.7.1's

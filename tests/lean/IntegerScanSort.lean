@@ -135,15 +135,64 @@ def sortInt64Flipped (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (sortInt64Descending A O).surfaceBody = (sortInt64Flipped A O).surfaceBody := rfl
 
-/-! ### Still rejected -/
+/-! ### Bool tiles
 
-/-- error: tl.cumsum: dtype mismatch -/
-#guard_msgs in
+`tl.cumsum` of a Bool tile counts in uint32 (`_sum_combine__u32_u32`);
+`tl.cumprod` stays Bool (`_prod_combine__u1_u1`); `tl.sort` orders the 0/1
+values. -/
+
 def cumsumBool (A O : RegionName) : ComputeKernel := triton {
   tl.region A = tl.int1, O = tl.uint32
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumsum(x, 0))
 }
+
+def cumsumBoolExplicit (A O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int1, O = tl.uint32
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  tl.store(O + o, tl.cumsum(x.to(tl.uint32), 0))
+}
+
+/-- A running count of a Bool tile is the uint32 scan of its 0/1 values. -/
+example (A O : RegionName) :
+    (cumsumBool A O).surfaceBody = (cumsumBoolExplicit A O).surfaceBody := rfl
+
+def cumprodBool (A O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int1, O = tl.int1
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  tl.store(O + o, tl.cumprod(x, 0))
+}
+
+def cumprodBoolExplicit (A O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int1, O = tl.int1
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  tl.store(O + o, tl.cumprod(x.to(tl.uint8), 0) != 0)
+}
+
+/-- A running product of a Bool tile is Bool: true while every lane so far is. -/
+example (A O : RegionName) :
+    (cumprodBool A O).surfaceBody = (cumprodBoolExplicit A O).surfaceBody := rfl
+
+def sortBool (A O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int1, O = tl.int1
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  tl.store(O + o, tl.sort(x))
+}
+
+def sortBoolExplicit (A O : RegionName) : ComputeKernel := triton {
+  tl.region A = tl.int1, O = tl.int1
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  tl.store(O + o, tl.sort(x.to(tl.uint8)) != 0)
+}
+
+/-- A sorted Bool tile has its false lanes first. -/
+example (A O : RegionName) :
+    (sortBool A O).surfaceBody = (sortBoolExplicit A O).surfaceBody := rfl
 
 end VeriTile.Tests.IntegerScanSort

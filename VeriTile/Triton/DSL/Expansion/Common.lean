@@ -1025,7 +1025,8 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
         | `(tritonReduceKwarg| $name:ident=$_:tritonDType) => name.getId == `dtype
         | `(tritonReduceKwarg| $name:ident = $_:tritonExpr) => name.getId == `dtype
         | _ => Bool.false
-      if typed then none else (unsignedWidthIn env regionWidth a).map (max 32)
+      if typed then none else (unsignedWidthIn env regionWidth a).map (max 32) <|>
+        (if boolSyntax env a then some 32 else none)
   | `(tritonExpr| tl.cumprod($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.sort($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       unsignedWidthIn env regionWidth a
