@@ -5687,6 +5687,38 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forRange $nameLit $start $stop $step [$algBody,*]),
         ← `(ComputeStmt.forRange $nameLit $start $stop $step [$computeBody,*]), env, bodyHasCompute)
+  | `(tritonStmt| tl.static_range $i:ident in ascending $($start:term), $($stop:term), $($step:term) { $stmts:tritonStmt* }) => do
+      let nameLit ← identAsStr i
+      let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.int, SInfo.scalar, none) :: env)
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+        (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
+      pure (← `(Stmt.forRangeInt $nameLit (Op.constInt $start) (Op.constInt $stop) (Op.constNat $step) [$algBody,*]),
+        ← `(ComputeStmt.forRangeInt $nameLit (Op.constInt $start) (Op.constInt $stop) (Op.constNat $step)
+              [$computeBody,*]),
+        env, bodyHasCompute)
+  | `(tritonStmt| tl.static_range $i:ident in descending $($start:term), $($stop:term), $($step:term) { $stmts:tritonStmt* }) => do
+      -- Counting down from `start` to above `stop` is counting `-i` up from
+      -- `-start` to below `-stop`, as for a descending `range`.
+      let nameLit ← identAsStr i
+      let name := i.getId.toString
+      let revName := "__rev_" ++ name
+      let revNameLit : TSyntax `term := Syntax.mkStrLit revName
+      let bodyEnv := markPythonIndex ((name, DInfo.int, SInfo.scalar, none) ::
+        (revName, DInfo.int, SInfo.scalar, none) :: env)
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+        (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
+      let revRef ← `(Op.ref TileDType.int [] $revNameLit)
+      let idxTerm ← `(Op.sub NumericDType.int Broadcast.nil (Op.constInt 0) $revRef)
+      let idxAssign ← `(Stmt.assign TileDType.int [] $nameLit $idxTerm)
+      let computeIdxAssign ←
+        `(ComputeStmt.assign TileDType.int [] $nameLit (ComputeExpr.alg $idxTerm))
+      pure (← `(Stmt.forRangeInt $revNameLit (Op.constInt (-$start)) (Op.constInt (-$stop)) (Op.constNat $step)
+              [$idxAssign, $algBody,*]),
+        ← `(ComputeStmt.forRangeInt $revNameLit (Op.constInt (-$start)) (Op.constInt (-$stop)) (Op.constNat $step)
+              [$computeIdxAssign, $computeBody,*]),
+        env, bodyHasCompute)
   | `(tritonStmt| tl.static_range $i:ident in $($n:term) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)

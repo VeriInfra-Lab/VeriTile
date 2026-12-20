@@ -301,12 +301,54 @@ example (X : RegionName) : (negativeIndex X).surfaceBody[6]? = some
     (.assign .real [] "a" (.compute (.alg .fp32
       (.mul .real .nil (.ref .real [] "a") (.const (-1)))))) := rfl
 
-/-- error: tl.static_range: a negative step beside a bound that is not a literal is not supported -/
-#guard_msgs in
+/-! ### Signed bounds and a count downwards beside a kernel constant
+
+`tl.static_range($(N), 0, -2)` counts `N, N - 2, …` while the index is above
+0. The loop is kept: `-j` counts up from `-N` to below `-0`, and the index is
+its negation. A negative literal beside a constant counts up over integers. -/
+
 def symbolicDescending (X : RegionName) (N : Nat) : ComputeKernel := triton {
   tl.region X = tl.float32
   a = tl.load(X)
-  for j in tl.static_range($(N), 0, -1) { a = a + a }
+  for j in tl.static_range($(N), 0, -2) { a = a + tl.load(X + j) }
+}
+
+example (X : RegionName) (N : Nat) : (symbolicDescending X N).surfaceBody[1]? = some
+    (.forRangeInt "__rev_j" (.constInt (-(N : Int))) (.constInt (-0)) (.constNat 2)
+      [.assign .int [] "j" (.alg (.sub .int .nil (.constInt 0) (.ref .int [] "__rev_j"))),
+       .assign .real [] "a" (.compute (.alg .fp32
+         (.add .real .nil (.ref .real [] "a")
+           (.load .real (.region X (.castIntToNat (.ref .int [] "j"))) .none))))]) := rfl
+
+def symbolicBelowZero (X : RegionName) (N : Nat) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  a = tl.load(X)
+  for j in tl.static_range($(N), -3, -1) { a = a * j }
+}
+
+example (X : RegionName) (N : Nat) : (symbolicBelowZero X N).surfaceBody[1]? = some
+    (.forRangeInt "__rev_j" (.constInt (-(N : Int))) (.constInt (-(-3))) (.constNat 1)
+      [.assign .int [] "j" (.alg (.sub .int .nil (.constInt 0) (.ref .int [] "__rev_j"))),
+       .assign .real [] "a" (.compute (.alg .fp32
+         (.mul .real .nil (.ref .real [] "a") (.intToReal (.ref .int [] "j")))))]) := rfl
+
+def negativeStart (X : RegionName) (N : Nat) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  a = tl.load(X)
+  for j in tl.static_range(-2, $(N), 3) { a = a * j }
+}
+
+example (X : RegionName) (N : Nat) : (negativeStart X N).surfaceBody[1]? = some
+    (.forRangeInt "j" (.constInt (-2)) (.constInt (N : Int)) (.constNat 3)
+      [.assign .real [] "a" (.compute (.alg .fp32
+         (.mul .real .nil (.ref .real [] "a") (.intToReal (.ref .int [] "j")))))]) := rfl
+
+/-- error: tl.static_range: the step must not be zero (Python rejects range() with a zero step) -/
+#guard_msgs in
+def symbolicZeroStep (X : RegionName) (N : Nat) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  a = tl.load(X)
+  for j in tl.static_range($(N), 0, 0) { a = a + a }
 }
 
 end VeriTile.Tests.RangeForms
