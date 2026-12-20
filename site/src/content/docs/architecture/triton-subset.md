@@ -741,6 +741,20 @@ Supported channels:
     behaviour: the statement has no execution then. The condition is a
     scalar.
   - `tl.device_print(prefix, values..., hex=…)` changes no value.
+  - `tl.topk(e, k)` gives the `k` largest values of the last dimension,
+    largest first: the first `k` lanes of the descending sort. The dimension
+    and `k` are powers of two and `k` is at least 2; Triton 3.7.1 rejects
+    `k = 1` and silently rounds any other `k` down, so those are rejected.
+  - `tl.histogram(e, bins)` and `tl.histogram(e, bins, mask=m)` count, as
+    int32, the unmasked lanes of a rank-1 integer tensor equal to each of
+    `0 … bins - 1`; `bins` is a power of two. Triton states no meaning for a
+    value outside the bins (the code it generates files such a value by its
+    low bits), so the expression has no value when an unmasked lane holds
+    one.
+  - `i, j = tl.swizzle2d(i, j, size_i, size_j, size_g)` is the integer
+    arithmetic of Triton's function, written out as its statements under
+    `__swizzle_…` names; both results are computed before either name is
+    bound.
 - `tl.expand_dims(e, axis=N)` and `tl.expand_dims(e, N)` insert a unit axis
   at a literal position for any macro-known rank.
 - `tl.trans(e)` swaps the trailing two axes, with any leading axes treated as

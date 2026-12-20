@@ -2681,6 +2681,76 @@ partial def expandUmulhi (expandExpr : ExprExpander) (env : Env)
   | _, _ =>
       Macro.throwError (ctx ++ ": one operand is unsigned and the other signed; convert one of them explicitly")
 
+/-- `tl.topk(x, k)`: the `k` largest values of the last dimension, largest
+first. -/
+partial def expandTopk (expandExpr : ExprExpander) (env : Env) (e : TSyntax `tritonExpr)
+    (k : TSyntax `num) (dim? : Option (TSyntax `num)) : MacroM EOut := do
+  -- Triton 3.7.1 `topk` is `sort_impl(x, k, dim, descending=True)`: the
+  -- `k` largest values of the last dimension, largest first. That is the
+  -- first `k` lanes of the descending sort; the first half of a
+  -- dimension is taken `log2 (n / k)` times.
+  let e' ← expandExpr env e
+  let .dims dims := e'.shape
+  let rank := dims.length
+  if rank == 0 then Macro.throwError "tl.topk: rank-≥ 1 input required"
+  if let some d := dim? then
+    unless d.getNat + 1 == rank do
+      Macro.throwErrorAt d "tl.topk: only the last dimension is supported, as in Triton"
+  let some n := literalProduct? [dims.getLast!] |
+    Macro.throwError "tl.topk: the last dimension must be a literal"
+  let isPow2 (m : Nat) : Bool := m > 0 && m &&& (m - 1) == 0
+  unless isPow2 n do
+    Macro.throwError "tl.topk: the last dimension must be a power of two; Triton rejects another"
+  unless isPow2 k.getNat && k.getNat ≥ 2 do
+    Macro.throwErrorAt k "tl.topk: k must be a power of two, at least 2; Triton 3.7.1 rejects k = 1 and rounds another k down"
+  unless k.getNat ≤ n do
+    Macro.throwErrorAt k "tl.topk: k is larger than the last dimension"
+  let numLit (m : Nat) : TSyntax `num := ⟨Syntax.mkNumLit (toString m)⟩
+  let order : Array (TSyntax `num) :=
+    ((List.range (rank - 1)) ++ [rank, rank - 1]).toArray.map numLit
+  let mut leading : Array (TSyntax `tritonExpr) := #[]
+  for d in dims.dropLast do
+    leading := leading.push (← `(tritonExpr| $($d)))
+  let descending := mkIdent `descending
+  let mut cur ← `(tritonExpr| tl.sort($e, $descending:ident = True))
+  let mut size := n
+  while size > k.getNat do
+    let half := numLit (size / 2)
+    let halves := leading ++ #[← `(tritonExpr| 2), ← `(tritonExpr| $half:num)]
+    cur ← `(tritonExpr| tl.split(tl.permute(tl.reshape($cur, [$halves,*]), [$order,*]), 0))
+    size := size / 2
+  expandExpr env cur
+
+/-- `tl.histogram(x, bins)`: an int32 count of each value `0 … bins - 1`. -/
+partial def expandHistogram (expandExpr : ExprExpander) (env : Env) (e : TSyntax `tritonExpr)
+    (n : TSyntax `num) (mask? : Option (TSyntax `tritonExpr)) : MacroM EOut := do
+  -- Triton 3.7.1 `histogram`: bin `b` of the int32 result counts the
+  -- unmasked lanes whose value is `b`. A value outside the bins has no
+  -- stated meaning (the generated code files it by its low bits), so the
+  -- expression has no value when an unmasked lane holds one.
+  let e' ← expandExpr env e
+  unless [DInfo.nat, .int, .int32, .int8].contains e'.dtype do
+    Macro.throwError "tl.histogram: histogram only supports integer input"
+  let .dims dims := e'.shape
+  unless dims.length == 1 do
+    Macro.throwError "tl.histogram: histogram only supports 1D input"
+  unless n.getNat > 0 && n.getNat &&& (n.getNat - 1) == 0 do
+    Macro.throwErrorAt n "tl.histogram: the number of bins must be a power of two; Triton rejects another"
+  let hit ← match mask? with
+    | none => `(tritonExpr| (tl.expand_dims($e, 0) == tl.expand_dims(tl.arange(0, $n:num), 1)))
+    | some m => `(tritonExpr|
+        ((tl.expand_dims($e, 0) == tl.expand_dims(tl.arange(0, $n:num), 1)) & tl.expand_dims($m, 0)))
+  let outside ← match mask? with
+    | none => `(tritonExpr| (($e < 0) | ($e >= $n:num)))
+    | some m => `(tritonExpr| ((($e < 0) | ($e >= $n:num)) & $m))
+  let counts ← expandExpr env (← `(tritonExpr| tl.sum($hit, axis=1).to(tl.int32)))
+  let inside ← expandExpr env (← `(tritonExpr| tl.sum($outside, axis=0) == 0))
+  unless inside.dtype == .bool && [DInfo.int, .int32].contains counts.dtype do
+    Macro.throwError "tl.histogram: unsupported operands"
+  let shape ← counts.shape.term
+  return { counts with
+    term := ← `(Op.intRequire (Op.full $shape $inside.term) $counts.term) }
+
 /-- `tl.xor_sum` and `tl.reduce_or`: a bitwise reduction of an integer tensor.
 An unsigned operand, or a signed value held as a natural number, is reduced
 as it is. A signed operand is reduced on its two's-complement bits in the

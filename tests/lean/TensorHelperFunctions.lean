@@ -1,10 +1,11 @@
 import VeriTile.Triton.DSL
 import VeriTile.Triton.Core.DiscreteReduction
 
-/-! Ten functions of Triton 3.7.1 that are small compositions of forms the
+/-! Functions of Triton 3.7.1 that are small compositions of forms the
 library already has (#221): `tl.unsqueeze`, `tl.squeeze`, `tl.cat`,
 `tl.to_tensor`, `tl.max_constancy`, `tl.umulhi`, `tl.xor_sum`,
-`tl.reduce_or`, `tl.assume` and `tl.device_print`. Each lowering follows the
+`tl.reduce_or`, `tl.assume`, `tl.device_print`, `tl.topk`, `tl.histogram`
+and `tl.swizzle2d`. Each lowering follows the
 function's definition in `triton/language` and what it compiles to
 (compile-only; nothing was run on a GPU). -/
 namespace VeriTile.Tests.TensorHelperFunctions
@@ -114,6 +115,79 @@ example (I L U B : RegionName) : (integers I L U B).surfaceBody[11]? = some
 example : TileShape.bitFold BitReduceOp.xor.eval (fun k : Fin 3 => [5, 3, 6][k]) = 0 := by decide
 example : TileShape.bitFold BitReduceOp.or.eval (fun k : Fin 3 => [5, 3, 6][k]) = 7 := by decide
 
+/-! ### `tl.topk`, `tl.histogram`, `tl.swizzle2d` -/
+
+def ordered (X I B : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, I = tl.int32, B = tl.int1
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  i = tl.load(I + o)
+  b = tl.load(B + o)
+  r1 = tl.topk(x, 2)
+  r2 = tl.topk(i, 4)
+  r3 = tl.histogram(i, 2, mask=b)
+}
+
+/-- `tl.topk(x, 2)` of four values: the descending sort, then its first half
+(lanes 0 and 1), taken as side 0 of the `[2, 2]` view with the halves last. -/
+example (X I B : RegionName) : (ordered X I B).surfaceBody[4]? = some
+    (.assign .real [2] "r1" (.compute (.alg .fp32
+      (.split (shape := [2]) ⟨0, by decide⟩
+        (.remap [2, 2] (fun idx => (idx.2.1, idx.1, PUnit.unit))
+          (.reshape [2, 2]
+            (.remap [4] (fun idx => TileShape.flipIndex [4] ⟨0, by simp⟩ idx)
+              (.sort ⟨0, by simp⟩ (.ref .real [4] "x"))))))))) := rfl
+
+/-- With `k` the whole dimension, `tl.topk` is the descending sort. -/
+example (X I B : RegionName) : (ordered X I B).surfaceBody[5]? = some
+    (.assign .int [4] "r2" (.alg
+      (.remap [4] (fun idx => TileShape.flipIndex [4] ⟨0, by simp⟩ idx)
+        (.sortInt ⟨0, by simp⟩ (.ref .int [4] "i"))))) := rfl
+
+/-- `tl.histogram`: bin `b` counts the unmasked lanes equal to `b`, as int32.
+The requirement in front says no unmasked lane is outside the bins. -/
+example (X I B : RegionName) : (ordered X I B).surfaceBody[6]? = some
+    (.assign .int [2] "r3" (.alg (.intRequire
+      (.full [2] (.eq .nat .nil
+        (.reduceSumBool ⟨0, by simp⟩ Bool.false
+          (.boolAnd Broadcast.nil.consSame
+            (.boolOr Broadcast.nil.consSame
+              (.lt .int .scalarR (.ref .int [4] "i") (.constInt 0))
+              (.ge .int .scalarR (.ref .int [4] "i") (.constInt 2)))
+            (.ref .bool [4] "b")))
+        (.constNat 0)))
+      (.intToSigned 32 (.castNatToInt
+        (.reduceSumBool ⟨1, by simp⟩ Bool.false
+          (.boolAnd Broadcast.nil.consSame.consR
+            (.eq .int Broadcast.nil.consR.consL
+              (.expandDim ⟨0, by simp⟩ (.ref .int [4] "i"))
+              (.castNatToInt (.expandDim ⟨1, by simp⟩ (.arange 2))))
+            (.expandDim ⟨0, by simp⟩ (.ref .bool [4] "b"))))))))) := rfl
+
+def swizzled : ComputeKernel := triton {
+  pid_m = tl.program_id(0)
+  pid_n = tl.program_id(1)
+  pid_m, pid_n = tl.swizzle2d(pid_m, pid_n, 4, 4, 2)
+}
+
+/-- The body of Triton's `swizzle2d`, line for line. -/
+def swizzledByHand : ComputeKernel := triton {
+  pid_m = tl.program_id(0)
+  pid_n = tl.program_id(1)
+  __swizzle_ij = (pid_m) * (4) + (pid_n)
+  __swizzle_off = (__swizzle_ij // 8) * (2)
+  __swizzle_group = tl.minimum((4) - __swizzle_off, 2)
+  __swizzle_within = __swizzle_ij % 8
+  __swizzle_i = __swizzle_off + __swizzle_within % __swizzle_group
+  __swizzle_j = __swizzle_within // __swizzle_group
+  pid_m = __swizzle_i
+  pid_n = __swizzle_j
+}
+
+/-- `tl.swizzle2d` is that arithmetic. Both results are computed from the old
+`pid_m` and `pid_n` before either name is bound again. -/
+example : swizzled.surfaceBody = swizzledByHand.surfaceBody := rfl
+
 /-! ### What Triton rejects, or leaves without a defined order -/
 
 /-- error: tl.squeeze: axis `0` does not have size 1; Triton rejects this -/
@@ -161,6 +235,27 @@ def assumeTensor (I : RegionName) : ComputeKernel := triton {
   tl.region I = tl.int32
   i = tl.load(I + tl.arange(0, 4))
   tl.assume(i > 0)
+}
+
+/-- error: tl.topk: k must be a power of two, at least 2; Triton 3.7.1 rejects k = 1 and rounds another k down -/
+#guard_msgs in
+def topkThree (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  r = tl.topk(tl.load(X + tl.arange(0, 4)), 3)
+}
+
+/-- error: tl.histogram: histogram only supports integer input -/
+#guard_msgs in
+def histogramFloat (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  r = tl.histogram(tl.load(X + tl.arange(0, 4)), 4)
+}
+
+/-- error: tl.histogram: the number of bins must be a power of two; Triton rejects another -/
+#guard_msgs in
+def histogramThree (I : RegionName) : ComputeKernel := triton {
+  tl.region I = tl.int32
+  r = tl.histogram(tl.load(I + tl.arange(0, 4)), 3)
 }
 
 end VeriTile.Tests.TensorHelperFunctions

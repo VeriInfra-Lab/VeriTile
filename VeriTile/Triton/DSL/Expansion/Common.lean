@@ -910,6 +910,8 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.reduce_or($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.cat($a:tritonExpr, $_:tritonExpr $[, can_reorder = $_]? $[, dim = $_]?)) =>
       signedWidthIn env regionWidth a
+  | `(tritonExpr| tl.histogram($_:tritonExpr, $_:num $[, mask = $_]?)) => some 32
+  | `(tritonExpr| tl.topk($a:tritonExpr, $_:num $[, dim = $_]?)) => signedWidthIn env regionWidth a
   -- `tl.to_tensor` of a Python integer is int32, or int64 outside its range.
   | `(tritonExpr| tl.to_tensor($a:tritonExpr)) =>
       match pythonConstant? a with
@@ -1062,6 +1064,7 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.reduce_or($a:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.cat($a:tritonExpr, $_:tritonExpr $[, can_reorder = $_]? $[, dim = $_]?)) =>
       unsignedWidthIn env regionWidth a
+  | `(tritonExpr| tl.topk($a:tritonExpr, $_:num $[, dim = $_]?)) => unsignedWidthIn env regionWidth a
   | `(tritonExpr| tl.to_tensor($a:tritonExpr)) => unsignedWidthIn env regionWidth a
   | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) =>
       match unsignedWidthIn env regionWidth a, unsignedWidthIn env regionWidth b with

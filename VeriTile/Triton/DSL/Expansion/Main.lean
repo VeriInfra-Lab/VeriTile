@@ -3152,6 +3152,10 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       pure e'
   | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) => do
       expandUmulhi expandExpr env a b
+  | `(tritonExpr| tl.topk($e:tritonExpr, $k:num $[, dim = $dim?]?)) =>
+      expandTopk expandExpr env e k dim?
+  | `(tritonExpr| tl.histogram($e:tritonExpr, $n:num $[, mask = $mask?]?)) =>
+      expandHistogram expandExpr env e n mask?
   | `(tritonExpr| tl.xor_sum($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       -- A Bool tensor is reduced as 0 and 1 and stays Bool, as in Triton.
       if (← expandExpr env e).dtype == .bool then
@@ -3754,6 +3758,48 @@ partial def rewriteFunctionalArith (stx : Syntax) : MacroM Syntax := do
   | `(tritonExpr| tl.mul($a:tritonExpr, $b:tritonExpr)) => do
       guard "tl.mul" a b; return (← `(tritonExpr| (($a) * ($b)))).raw
   | _ => return stx
+
+/-- Triton 3.7.1 `swizzle2d` is integer arithmetic on its arguments, written
+out here as the function's body. The two results are computed before either
+name is bound, so `i, j = tl.swizzle2d(i, j, …)` reads the old `i` and `j`. -/
+def swizzleStatements? (st : Syntax) : MacroM (Option (Array Syntax)) := do
+  match (⟨st⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| $a:ident, $b:ident = tl.swizzle2d($i:tritonExpr, $j:tritonExpr,
+      $sizeI:tritonExpr, $sizeJ:tritonExpr, $sizeG:tritonExpr)) => do
+      let name (s : String) : Ident := mkIdent (Name.mkSimple ("__swizzle_" ++ s))
+      let (ij, off, group, within, newI, newJ) :=
+        (name "ij", name "off", name "group", name "within", name "i", name "j")
+      -- Two Python integers are multiplied by Python, before Triton sees them.
+      let sizeGJ ← match pythonConstant? sizeG, pythonConstant? sizeJ with
+        | some (Bool.false, g, 1), some (Bool.false, w, 1) =>
+            if g ≥ 0 && w ≥ 0 then
+              let product : TSyntax `num := ⟨Syntax.mkNumLit (toString (g * w).toNat)⟩
+              `(tritonExpr| $product:num)
+            else `(tritonExpr| (($sizeG) * ($sizeJ)))
+        | _, _ => `(tritonExpr| (($sizeG) * ($sizeJ)))
+      return some #[
+        (← `(tritonStmt| $ij:ident = ($i) * ($sizeJ) + ($j))).raw,
+        (← `(tritonStmt| $off:ident = ($ij:ident // $sizeGJ) * ($sizeG))).raw,
+        (← `(tritonStmt| $group:ident = tl.minimum(($sizeI) - $off:ident, $sizeG))).raw,
+        (← `(tritonStmt| $within:ident = $ij:ident % $sizeGJ)).raw,
+        (← `(tritonStmt| $newI:ident = $off:ident + $within:ident % $group:ident)).raw,
+        (← `(tritonStmt| $newJ:ident = $within:ident // $group:ident)).raw,
+        (← `(tritonStmt| $a:ident = $newI:ident)).raw,
+        (← `(tritonStmt| $b:ident = $newJ:ident)).raw]
+  | _ => return none
+
+/-- Replace every `tl.swizzle2d` binding, at any depth, by its statements. -/
+partial def expandSwizzleBindings (stx : Syntax) : MacroM Syntax := do
+  match stx with
+  | .node info kind args =>
+      let mut out : Array Syntax := #[]
+      for arg in args do
+        let arg ← expandSwizzleBindings arg
+        match ← swizzleStatements? arg with
+        | some stmts => out := out ++ stmts
+        | none => out := out.push arg
+      return .node info kind out
+  | other => return other
 
 /-- Signed-use propagation must not turn arithmetic on an already typed
 floating register into integer arithmetic merely because its other operand
@@ -6491,8 +6537,9 @@ elab_rules : term
       let natEqAliases ← collectLocalNatEqAliases
       let finiteSourceExternalNames ← collectFiniteSourceExternalNames
       let expanded ← liftMacroM do
-        let sourceStmts ← stmts.toList.mapM fun st => do
-          return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st.raw)⟩ : TSyntax `tritonStmt)
+        let swizzled := (← expandSwizzleBindings (mkNullNode (stmts.map (·.raw)))).getArgs
+        let sourceStmts ← swizzled.toList.mapM fun st => do
+          return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st)⟩ : TSyntax `tritonStmt)
         let mut explicitPorts : Option (Array (TSyntax `term) × Array (TSyntax `term)) := none
         let mut sourceBody : List (TSyntax `tritonStmt) := []
         for st in sourceStmts do
