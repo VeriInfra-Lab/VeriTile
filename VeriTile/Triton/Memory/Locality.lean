@@ -1077,6 +1077,7 @@ theorem rmwDispatch_agreeOn (bounds : RegionBounds) (op : RMWOp)
       cases hoffs : evalOp off s₂ with
       | none => exact .none
       | some offs =>
+          simp only [BlockState.paddingValue_congr s₁ s₂ _ _ _ _ hag.undef]
           exact foldAtomicRMWIndices_agreeOn op _ _ _ _ _ _
             (TileShape.allIndices shape) s₁ s₂ _ hag
             (fun i _ hact => haddr offs (IHoff.trans hoffs) i hact)
@@ -1089,6 +1090,7 @@ theorem rmwDispatch_agreeOn (bounds : RegionBounds) (op : RMWOp)
       cases hps : evalOp p s₂ with
       | none => exact .none
       | some ps =>
+          simp only [BlockState.paddingValue_congr s₁ s₂ _ _ _ _ hag.undef]
           exact foldAtomicRMWIndices_agreeOn op _ _ _ _ _ _
             (TileShape.allIndices shape) s₁ s₂ _ hag
             (fun i _ hact => haddr.2 ps (IHp.trans hps) i hact)
@@ -1101,6 +1103,7 @@ theorem rmwDispatch_agreeOn (bounds : RegionBounds) (op : RMWOp)
       cases hps : evalOp p s₂ with
       | none => exact .none
       | some ps =>
+          simp only [BlockState.paddingValue_congr s₁ s₂ _ _ _ _ hag.undef]
           refine foldAtomicRMWIndices_agreeOn op _ _ _ _ _ _
             (TileShape.allIndices shape) s₁ s₂ _ hag
             (fun i _ hact => ?_)

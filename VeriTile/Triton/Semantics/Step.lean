@@ -55,7 +55,10 @@ noncomputable def rmwActive {dtype : TileDType} {shape : TileShape}
   | .maskOther mask _ =>
       (evalOp mask s).map fun masks => fun i : TileIndex shape => masks.data i
 
-/-- Dispatch the RMW fold over the three address forms. -/
+/-- Dispatch the RMW fold over the three address forms. A lane the mask
+leaves out is not exchanged; the value returned for it is the state's
+unspecified value at that lane's address, as for a masked load without
+`other`. -/
 noncomputable def rmwDispatch
     (op : RMWOp) {dtype : TileDType} {shape : TileShape}
     (mem : MemAccess dtype shape)
@@ -69,13 +72,15 @@ noncomputable def rmwDispatch
       foldAtomicRMWIndices op (fun _ => Region.cast region)
         (fun i => offsets.data i) (fun i => inputs.data i) extraFn active
         (TileShape.allIndices shape) s
-        (fun _ => BlockState.defaultCarrier dtype)
+        (fun i => s.paddingValue dtype .unspecified (Region.cast region)
+          (offsets.data i))
   | .ptr ptr => do
       let ptrs ← evalOp ptr s
       foldAtomicRMWIndices op (fun i => (ptrs.data i).1)
         (fun i => (ptrs.data i).2) (fun i => inputs.data i) extraFn active
         (TileShape.allIndices shape) s
-        (fun _ => BlockState.defaultCarrier dtype)
+        (fun i => s.paddingValue dtype .unspecified (ptrs.data i).1
+          (ptrs.data i).2)
   | .blockPtr ptr boundaryCheck => do
       let ptrs ← evalOp ptr s
       foldAtomicRMWIndices op
@@ -86,7 +91,8 @@ noncomputable def rmwDispatch
           active i && (ptrs.data i).inBounds (TileShape.indexToList shape i)
             boundaryCheck)
         (TileShape.allIndices shape) s
-        (fun _ => BlockState.defaultCarrier dtype)
+        (fun i => s.paddingValue dtype .unspecified (ptrs.data i).region
+          ((ptrs.data i).address (TileShape.indexToList shape i)))
 
 /-- Commit the RMW's returned tile to the optional destination register. -/
 noncomputable def rmwCommit {dtype : TileDType} {shape : TileShape}

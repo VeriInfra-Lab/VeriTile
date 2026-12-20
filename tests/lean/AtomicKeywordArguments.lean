@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL
+import VeriTile.Triton.Semantics.Step
 
 /-! Keyword arguments of the atomics in Triton 3.7.1. Every atomic takes
 `sem` (relaxed, acquire, release, acq_rel) and `scope` (gpu, cta, sys); every
@@ -9,8 +10,8 @@ modelled; the value it reads and writes is the same with or without them.
 A masked `tl.atomic_xchg` exchanges the lanes where the mask holds. The value
 it returns on the other lanes is read from shared memory those lanes never
 wrote (`@mask st.shared` followed by an unconditional load in the generated
-code), so it is not defined: the mask is accepted where the returned value is
-discarded. -/
+code), so it is not defined: the statement draws it from the state's
+unspecified-value oracle, as a masked load without `other` does. -/
 namespace VeriTile.Tests.AtomicKeywordArguments
 open VeriTile.Triton
 
@@ -106,14 +107,30 @@ example (A O : RegionName) : (exchangedMasked A O).surfaceBody[2]? = some
       (.alg (.ref .int [8] "x")) none
       (.mask (.lt .nat .scalarR (.ref .nat [8] "o") (.constNat 4))) none) := rfl
 
-/-- error: tl.atomic_xchg: with `mask`, the value Triton returns on a masked-off lane is not defined; use the call as a statement, or read the value where the mask holds -/
-#guard_msgs in
 def exchangedMaskedReturned (A O : RegionName) : ComputeKernel := triton {
   tl.region A = tl.int32, O = tl.int32
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   old = tl.atomic_xchg(O + o, x, mask=o < 4)
 }
+
+/-- The exchange carries the mask and names the returned value. -/
+example (A O : RegionName) : (exchangedMaskedReturned A O).surfaceBody[2]? = some
+    (.atomicRMW .xchg .int [8] (.region (Region.cast O) (.ref .nat [8] "o"))
+      (.alg (.ref .int [8] "x")) none
+      (.mask (.lt .nat .scalarR (.ref .nat [8] "o") (.constNat 4))) (some "old")) := rfl
+
+/-! The returned value on a masked-off lane is the state's unspecified value
+at that lane's address, not a fixed number; on a lane where the mask holds it
+is the value the cell held. -/
+
+example (s : BlockState) (O : RegionName) (v : Tile .real []) :
+    (rmwDispatch .xchg (.region (Region.cast O) (.constNat 5)) v none
+        (fun _ => Bool.false) s).map (fun x => x.2.data PUnit.unit) =
+      some (some (s.undef O 5)) := by
+  simp [rmwDispatch, foldAtomicRMWIndices, TileShape.allIndices,
+    BlockState.paddingValue, BlockState.unspecifiedValue]
+  rfl
 
 /-- error: tl.atomic_cas: Triton has no `mask` keyword on atomic_cas -/
 #guard_msgs in

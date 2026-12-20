@@ -552,6 +552,15 @@ theorem paddingValue_congr (s t : BlockState) (dtype : TileDType)
   | zero => rfl
   | unspecified => cases dtype <;> simp only [paddingValue, unspecifiedValue, h]
 
+/-- Under the default oracle an unspecified lane does not depend on the state
+or on the address it is drawn at. -/
+theorem paddingValue_unspecified_of_undef_zero (s t : BlockState)
+    (dtype : TileDType) (region region' : RegionName) (offset offset' : Nat)
+    (hs : s.undef = fun _ _ => 0) (ht : t.undef = fun _ _ => 0) :
+    s.paddingValue dtype .unspecified region offset =
+      t.paddingValue dtype .unspecified region' offset' := by
+  cases dtype <;> simp only [paddingValue, unspecifiedValue, hs, ht]
+
 def rmwReturnedValue (dtype : TileDType) (event : RMWEvent) : TileCarrier dtype :=
   match event.result with
   | some cell =>
