@@ -220,12 +220,14 @@ def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op 
   | .reduceSumTyped _ _ _ a => a.SafeAtR R bounds s
   | .reduceMaxTyped _ _ _ a => a.SafeAtR R bounds s
   | .scan _ _ _ a => a.SafeAtR R bounds s
+  | .scanInt _ _ _ a => a.SafeAtR R bounds s
   | .argMax _ a => a.SafeAtR R bounds s
   | .argMaxInt _ a => a.SafeAtR R bounds s
   | .argMaxTyped _ _ a _ => a.SafeAtR R bounds s
   | .indexedMaxValue _ _ a => a.SafeAtR R bounds s
   | .argMin _ a => a.SafeAtR R bounds s
   | .sort _ a => a.SafeAtR R bounds s
+  | .sortInt _ a => a.SafeAtR R bounds s
   | .dot a b _ => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .dotAcc _ _ _ a b acc _ => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s ∧ acc.SafeAtR R bounds s
   | .dotTyped _ _ _ a b _ => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
@@ -888,11 +890,23 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
       simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
         A.trTileFun_data (d := .real) (by decide) (by decide),
         Option.map_id, id_eq]
+  | _, _, .sortInt ax a, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
+        A.trTileFun_data (d := .int) (by decide) (by decide),
+        Option.map_id, id_eq]
   | _, _, .scan op ax dir a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
       simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
         A.trTileFun_data (d := .real) (by decide) (by decide),
+        Option.map_id, id_eq]
+  | _, _, .scanInt op ax dir a, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
+        A.trTileFun_data (d := .int) (by decide) (by decide),
         Option.map_id, id_eq]
   | _, _, .argMax ax a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms

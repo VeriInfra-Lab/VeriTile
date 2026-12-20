@@ -847,6 +847,49 @@ correctness. -/
       Tile.argBestDrop (fun candidate current => decide (current < candidate)) axis x :=
   rfl
 
+/-- The combine of an integer scan over the kept lanes. A scan keeps the
+lane it writes, so the list is never empty; the empty cases are unused. -/
+def ScanOp.evalInt : ScanOp → List Int → Int
+  | .sum, xs => xs.foldl (· + ·) 0
+  | .prod, xs => xs.foldl (· * ·) 1
+  | .max, [] => 0
+  | .max, x :: xs => xs.foldl Max.max x
+  | .min, [] => 0
+  | .min, x :: xs => xs.foldl Min.min x
+
+/-- `Tile.scan` on exact integers. -/
+noncomputable def Tile.scanInt {shape : TileShape}
+    (op : ScanOp) (axis : Fin shape.length) (dir : ScanDirection)
+    (x : Tile .int shape) : Tile .int shape :=
+  match dir with
+  | .forward =>
+    ⟨fun idx =>
+      let coord := TileShape.axisCoord shape axis idx
+      let vals :=
+        ((Finset.univ : Finset (Fin (TileShape.axisDim shape axis))).filter
+          (fun k => k.val ≤ coord.val)).toList.map
+          (fun k => x.data (TileShape.replaceAxisCoord shape axis idx k))
+      op.evalInt vals⟩
+  | .reverse =>
+    ⟨fun idx =>
+      let coord := TileShape.axisCoord shape axis idx
+      let vals :=
+        ((Finset.univ : Finset (Fin (TileShape.axisDim shape axis))).filter
+          (fun k => coord.val ≤ k.val)).toList.map
+          (fun k => x.data (TileShape.replaceAxisCoord shape axis idx k))
+      op.evalInt vals⟩
+
+/-- `Tile.sortAxis` on exact integers: ascending along `axis`. -/
+noncomputable def Tile.sortAxisInt {shape : TileShape}
+    (axis : Fin shape.length) (x : Tile .int shape) :
+    Tile .int shape :=
+  ⟨fun idx =>
+    let coord := TileShape.axisCoord shape axis idx
+    let vals : List Int :=
+      (List.finRange (TileShape.axisDim shape axis)).map
+        (fun k => x.data (TileShape.replaceAxisCoord shape axis idx k))
+    (vals.mergeSort (fun a b => decide (a ≤ b))).getD coord.val 0⟩
+
 /-- Definitional unfolding of `Tile.argMinDrop` to `Tile.argBestDrop` over
 strict-less-than (with arguments swapped). -/
 @[simp] theorem Tile.argMinDrop_unfold {shape : TileShape}

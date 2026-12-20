@@ -128,12 +128,14 @@ def Op.Closed : Op dtype shape → Prop
   | .reduceSumTyped _ _ _ _ => False
   | .reduceMaxTyped _ _ _ _ => False
   | .scan _ _ _ _ => False
+  | .scanInt _ _ _ _ => False
   | .argMax _ _ => False
   | .argMaxInt _ _ => False
   | .argMaxTyped _ _ _ _ => False
   | .indexedMaxValue _ _ _ => False
   | .argMin _ _ => False
   | .sort _ _ => False
+  | .sortInt _ _ => False
   | .dot (options := _) _ _ => False
   | .dotTyped _ _ _ _ _ _ => False
   | .dotAcc _ _ _ _ _ _ _ => False
@@ -271,12 +273,14 @@ def Op.ShapesValid : Op dtype shape → Prop
   | .reduceSumTyped _ _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .reduceMaxTyped _ _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .scan _ _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
+  | .scanInt _ _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .argMax _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .argMaxInt _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .argMaxTyped _ _ a _ => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .indexedMaxValue _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .argMin _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .sort _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
+  | .sortInt _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .dot a b _ => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .dotAcc _ _ _ a b acc _ => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf acc) ∧ acc.ShapesValid)
   | .dotTyped _ _ _ a b _ => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)

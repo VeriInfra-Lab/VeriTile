@@ -1359,7 +1359,10 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
   if e'.dtype == .bf16 || e'.dtype == .fp16 then
     Macro.throwError (ctx ++ ": Triton 3.7.1 accumulates this operand in its own " ++
       "narrow type, which is not modeled; convert it with .to(tl.float32) to scan in fp32")
-  let eTerm ← widenedMathTerm ctx e'
+  let integer := match e'.dtype with
+    | .nat | .int | .int32 | .int8 => Bool.true
+    | _ => Bool.false
+  let eTerm ← if integer then pure e'.term else widenedMathTerm ctx e'
   let dims := match e'.shape with | .dims ds => ds
   if dims.isEmpty then
     Macro.throwError (ctx ++ ": rank-≥ 1 input required")
@@ -1402,6 +1405,56 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
     | _ =>
         Macro.throwUnsupported
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
+  if integer then
+    -- Triton 3.7.1 accumulates an integer `tl.cumsum` in the element type
+    -- widened to 32 bits and an integer `tl.cumprod` in the element type
+    -- itself. Model integers are unbounded; the result records that type.
+    let isSum := ctx == "tl.cumsum"
+    let signed ← if e'.dtype == .nat then `(Op.castNatToInt $e'.term) else pure e'.term
+    let scan (input : TSyntax `term) : MacroM (TSyntax `term) :=
+      `(Op.scanInt $op (⟨$axisLit, by simp⟩) $dirTerm $input)
+    let raw ← scan signed
+    let unsigned? := unsignedWidth? env e
+    let signedWidth := (signedWidthIn env (fun _ => none) e).getD 32
+    let width := match unsigned? with
+      | some w => if isSum then max 32 w else w
+      | none => if isSum then max 32 signedWidth else signedWidth
+    let ty ← intTypeTerm unsigned?.isNone width
+    let shapeTerm ← e'.shape.term
+    let (bc, _) ← broadcastTerm e'.shape SInfo.scalar ctx
+    let (bcLeft, _) ← broadcastTerm SInfo.scalar e'.shape ctx
+    let (andBc, _) ← broadcastTerm e'.shape e'.shape ctx
+    let zero ← `(Op.full $shapeTerm (Op.constInt 0))
+    let one ← `(Op.full $shapeTerm (Op.constInt 1))
+    -- Triton combines the lanes of a scan in an order it does not specify,
+    -- so its debug configuration may check a combination of any run of
+    -- lanes. A run of a sum lies between the sum of the negative lanes and
+    -- the sum of the positive lanes; a run of a product is at most the
+    -- product of the magnitudes of the nonzero lanes. These are recorded as
+    -- checked results whose values are discarded (`x ≥ x`): a machine model
+    -- that checks requires them in the type, and one that wraps adds no
+    -- condition. Lanes of one sign need only the results of a sum.
+    let extremes : List (TSyntax `term) ←
+      if isSum then
+        if unsigned?.isSome || e'.dtype == .nat then pure []
+        else pure [
+          ← `(Op.where (Op.gt ComparableDType.int $bc $signed (Op.constInt 0)) $signed $zero),
+          ← `(Op.where (Op.lt ComparableDType.int $bc $signed (Op.constInt 0)) $signed $zero)]
+      else pure [← `(Op.where (Op.eq ComparableDType.int $bc $signed (Op.constInt 0)) $one
+          (Op.where (Op.lt ComparableDType.int $bc $signed (Op.constInt 0))
+            (Op.sub NumericDType.int $bcLeft (Op.constInt 0) $signed) $signed))]
+    let mut guarded := raw
+    for extreme in extremes do
+      let scanned ← scan extreme
+      let bound ← `(Op.intFit $ty $scanned)
+      guarded ← `(Op.intRequire (Op.ge ComparableDType.int $andBc $bound $bound) $guarded)
+    let out : EOut ←
+      if e'.dtype == .nat then
+        pure ⟨← `(Op.castIntToNat $guarded), .nat, e'.shape, none, none⟩
+      else
+        let d : DInfo := if e'.dtype == .int then .int else if isSum then .int32 else e'.dtype
+        pure ⟨guarded, d, e'.shape, none, none⟩
+    return ← fitInteger unsigned?.isNone width ctx out
   keepFloatingPrecision ctx (← `(Op.scan $op (⟨$axisLit, by simp⟩) $dirTerm $eTerm)) e' .real e'.shape
 
 partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
@@ -1573,6 +1626,15 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
   if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
     let wide ← expandSort expandExpr env (← `(tritonExpr| ($e:tritonExpr).to(tl.float32))) kwargs
     return ← explicitFloatCast e'.dtype wide
+  -- An integer sort moves exact integers and keeps the element type.
+  if [DInfo.nat, .int, .int32, .int8].contains e'.dtype then
+    let dims := match e'.shape with | .dims ds => ds
+    let axisIdx ← parseSortKwargs dims kwargs
+    let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
+    if e'.dtype == .nat then
+      return { e' with term := ← `(Op.castIntToNat
+        (Op.sortInt (⟨$axisLit, by simp⟩) (Op.castNatToInt $e'.term))) }
+    return { e' with term := ← `(Op.sortInt (⟨$axisLit, by simp⟩) $e'.term) }
   let eTerm ← widenedMathTerm "tl.sort" e'
   let dims := match e'.shape with | .dims ds => ds
   let axisIdx ← parseSortKwargs dims kwargs

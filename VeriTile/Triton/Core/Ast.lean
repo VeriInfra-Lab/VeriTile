@@ -459,6 +459,13 @@ inductive Op : TileDType → TileShape → Type where
                 Op .nat (TileShape.eraseAxis shape axis)
   /-- Sort values along `axis` in ascending order. -/
   | sort      : (axis : Fin shape.length) → Op .real shape → Op .real shape
+  /-- `Op.scan` on exact integers: `tl.cumsum` and `tl.cumprod` of an
+  integer tile. The model integer is unbounded; the DSL records the Triton
+  result type on the node around it. -/
+  | scanInt   : (op : ScanOp) → (axis : Fin shape.length) → (dir : ScanDirection) →
+                Op .int shape → Op .int shape
+  /-- `Op.sort` on exact integers. -/
+  | sortInt   : (axis : Fin shape.length) → Op .int shape → Op .int shape
   /--
   Block-level (possibly batched) matrix multiply (`tl.dot` in Triton):
   `c[…, m, n] = ∑_k a[…, m, k] * b[…, k, n]`.

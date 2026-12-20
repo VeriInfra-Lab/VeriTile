@@ -804,13 +804,14 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   backend's opaque `minPosInf` unary operation at the expression's compute
   precision. This spelling does not introduce a standalone positive-infinity
   value into the real carrier, or assume an FP identity for the operation.
-- Directed scans: `tl.cumsum` and `tl.cumprod` on `.real` tiles, each
+- Directed scans: `tl.cumsum` and `tl.cumprod` on `.real` and integer tiles, each
   accepting `reverse=True/False`: `forward` is the prefix fold, `reverse` the
   suffix fold along the scanned axis. `tl.associative_scan` is rejected:
   Triton 3.7.1 takes `(input, axis, combine_fn)` with a `@triton.jit`
   combine function, which is not modelled, and rejects the form
   `tl.associative_scan(x, op, axis=N)` the DSL used to accept.
-- Index/order ops: `tl.argmax`, `tl.argmin`, and `tl.sort` on `.real` tiles.
+- Index/order ops: `tl.argmax`, `tl.argmin` on `.real` tiles and `tl.sort` on
+  `.real` and integer tiles.
   As in Triton 3.7.1, `tl.argmax` and `tl.argmin` require an axis (positional
   or `axis=N`); arg ties return the smallest axis index. `tl.sort` follows
   Triton's `sort(x, dim=None, descending=False)`: the keyword is `dim`, it
@@ -1337,6 +1338,18 @@ Supported stores:
   rejected, and `.to(tl.float32)` written on the operand gives the fp32 scan.
   A scan of an 8-bit floating operand does not compile in Triton 3.7.1 and
   is rejected.
+- **`tl.cumsum`, `tl.cumprod` and `tl.sort` take integer tiles.** As in
+  Triton 3.7.1, `tl.cumsum` accumulates an element type narrower than 32
+  bits in 32 bits (int8 gives int32, uint8 gives uint32) and keeps int32,
+  int64, uint32 and uint64; `tl.cumprod` and `tl.sort` keep the element
+  type. The scans and the sort are exact on model integers (`Op.scanInt`,
+  `Op.sortInt`), and the result records its Triton type, so a wrapping
+  machine model wraps it and a checking one requires it in range. Triton
+  does not fix the order in which a scan combines its lanes, so a checking
+  model also requires the sum of the positive lanes and the sum of the
+  negative lanes of a `tl.cumsum`, and the product of the magnitudes of the
+  nonzero lanes of a `tl.cumprod`, in the type. A scan or sort of a Bool
+  tile, which Triton accepts, is rejected.
 - **An extremum of a signed integer and an integer literal is an integer.**
   `tl.minimum(i, 3)`, `tl.maximum(0, i)` and the builtin `min(i, 3)` on a
   signed integer tensor give a signed integer, as Triton 3.7.1's

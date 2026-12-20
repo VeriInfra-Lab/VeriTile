@@ -207,12 +207,14 @@ def Op.RespectsRegionTyping (Γ : RegionTyping) : Op dtype shape → Prop
   | .reduceSumTyped _ _ _ a => a.RespectsRegionTyping Γ
   | .reduceMaxTyped _ _ _ a => a.RespectsRegionTyping Γ
   | .scan _ _ _ a => a.RespectsRegionTyping Γ
+  | .scanInt _ _ _ a => a.RespectsRegionTyping Γ
   | .argMax _ a => a.RespectsRegionTyping Γ
   | .argMaxInt _ a => a.RespectsRegionTyping Γ
   | .argMaxTyped _ _ a _ => a.RespectsRegionTyping Γ
   | .indexedMaxValue _ _ a => a.RespectsRegionTyping Γ
   | .argMin _ a => a.RespectsRegionTyping Γ
   | .sort _ a => a.RespectsRegionTyping Γ
+  | .sortInt _ a => a.RespectsRegionTyping Γ
   | .dot a b _ => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .dotAcc _ _ _ a b acc _ => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ ∧ acc.RespectsRegionTyping Γ
   | .dotTyped _ _ _ a b _ => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ

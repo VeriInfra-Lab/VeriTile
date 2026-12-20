@@ -271,12 +271,14 @@ def flattenOp (A : FlatAlloc) :
   | _, _, .reduceSumTyped dtype ax kd a => .reduceSumTyped dtype ax kd (A.flattenOp a)
   | _, _, .reduceMaxTyped dtype ax kd a => .reduceMaxTyped dtype ax kd (A.flattenOp a)
   | _, _, .scan op ax dir a => .scan op ax dir (A.flattenOp a)
+  | _, _, .scanInt op ax dir a => .scanInt op ax dir (A.flattenOp a)
   | _, _, .argMax ax a => .argMax ax (A.flattenOp a)
   | _, _, .argMaxInt ax a => .argMaxInt ax (A.flattenOp a)
   | _, _, .argMaxTyped dtype ax a p => .argMaxTyped dtype ax (A.flattenOp a) p
   | _, _, .indexedMaxValue dtype ax a => .indexedMaxValue dtype ax (A.flattenOp a)
   | _, _, .argMin ax a => .argMin ax (A.flattenOp a)
   | _, _, .sort ax a => .sort ax (A.flattenOp a)
+  | _, _, .sortInt ax a => .sortInt ax (A.flattenOp a)
   | _, _, .dot (options := options) a b =>
       .dot (options := options) (A.flattenOp a) (A.flattenOp b)
   | _, _, .dotTyped left right out a b options =>
@@ -608,12 +610,14 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .reduceSumTyped _ _ _ a => a.FlattenOk
   | .reduceMaxTyped _ _ _ a => a.FlattenOk
   | .scan _ _ _ a => a.FlattenOk
+  | .scanInt _ _ _ a => a.FlattenOk
   | .argMax _ a => a.FlattenOk
   | .argMaxInt _ a => a.FlattenOk
   | .argMaxTyped _ _ a _ => a.FlattenOk
   | .indexedMaxValue _ _ a => a.FlattenOk
   | .argMin _ a => a.FlattenOk
   | .sort _ a => a.FlattenOk
+  | .sortInt _ a => a.FlattenOk
   | .dot a b _ => a.FlattenOk ∧ b.FlattenOk
   | .dotAcc _ _ _ a b acc _ => a.FlattenOk ∧ b.FlattenOk ∧ acc.FlattenOk
   | .dotTyped _ _ _ a b _ => a.FlattenOk ∧ b.FlattenOk
@@ -753,12 +757,14 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .reduceSumTyped _ _ _ a => a.FlattenOkR
   | .reduceMaxTyped _ _ _ a => a.FlattenOkR
   | .scan _ _ _ a => a.FlattenOkR
+  | .scanInt _ _ _ a => a.FlattenOkR
   | .argMax _ a => a.FlattenOkR
   | .argMaxInt _ a => a.FlattenOkR
   | .argMaxTyped _ _ a _ => a.FlattenOkR
   | .indexedMaxValue _ _ a => a.FlattenOkR
   | .argMin _ a => a.FlattenOkR
   | .sort _ a => a.FlattenOkR
+  | .sortInt _ a => a.FlattenOkR
   | .dot a b _ => a.FlattenOkR ∧ b.FlattenOkR
   | .dotAcc _ _ _ a b acc _ => a.FlattenOkR ∧ b.FlattenOkR ∧ acc.FlattenOkR
   | .dotTyped _ _ _ a b _ => a.FlattenOkR ∧ b.FlattenOkR
@@ -1049,12 +1055,14 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .reduceSumTyped _ _ _ a => a.SafeAt bounds s
   | .reduceMaxTyped _ _ _ a => a.SafeAt bounds s
   | .scan _ _ _ a => a.SafeAt bounds s
+  | .scanInt _ _ _ a => a.SafeAt bounds s
   | .argMax _ a => a.SafeAt bounds s
   | .argMaxInt _ a => a.SafeAt bounds s
   | .argMaxTyped _ _ a _ => a.SafeAt bounds s
   | .indexedMaxValue _ _ a => a.SafeAt bounds s
   | .argMin _ a => a.SafeAt bounds s
   | .sort _ a => a.SafeAt bounds s
+  | .sortInt _ a => a.SafeAt bounds s
   | .dot a b _ => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .dotAcc _ _ _ a b acc _ => a.SafeAt bounds s ∧ b.SafeAt bounds s ∧ acc.SafeAt bounds s
   | .dotTyped _ _ _ a b _ => a.SafeAt bounds s ∧ b.SafeAt bounds s
@@ -1712,11 +1720,23 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
       simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
         A.trTileFun_data (d := .real) (by decide) (by decide),
         Option.map_id, id_eq]
+  | _, _, .sortInt ax a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data (d := .int) (by decide) (by decide),
+        Option.map_id, id_eq]
   | _, _, .scan op ax dir a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
       simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
         A.trTileFun_data (d := .real) (by decide) (by decide),
+        Option.map_id, id_eq]
+  | _, _, .scanInt op ax dir a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data (d := .int) (by decide) (by decide),
         Option.map_id, id_eq]
   | _, _, .argMax ax a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
@@ -5493,6 +5513,10 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
+  | _, _, .scanInt op ax dir a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
   | _, _, .argMax ax a, h => by
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
@@ -5514,6 +5538,10 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
   | _, _, .sort ax a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .sortInt ax a, h => by
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
@@ -5842,12 +5870,14 @@ theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
   | _, _, .reduceSumTyped dtype ax kd a, h => by simp only [Op.Closed] at h
   | _, _, .reduceMaxTyped dtype ax kd a, h => by simp only [Op.Closed] at h
   | _, _, .scan op ax dir a, h => by simp only [Op.Closed] at h
+  | _, _, .scanInt op ax dir a, h => by simp only [Op.Closed] at h
   | _, _, .argMax ax a, h => by simp only [Op.Closed] at h
   | _, _, .argMaxInt ax a, h => by simp only [Op.Closed] at h
   | _, _, .argMaxTyped dtype ax a p, h => by simp only [Op.Closed] at h
   | _, _, .indexedMaxValue dtype ax a, h => by simp only [Op.Closed] at h
   | _, _, .argMin ax a, h => by simp only [Op.Closed] at h
   | _, _, .sort ax a, h => by simp only [Op.Closed] at h
+  | _, _, .sortInt ax a, h => by simp only [Op.Closed] at h
   | _, _, .dot (options := options) a b, h => by simp only [Op.Closed] at h
   | _, _, .dotTyped left right out a b options, h => by simp only [Op.Closed] at h
   | _, _, .dotAcc left right out a b acc options, h => by simp only [Op.Closed] at h
