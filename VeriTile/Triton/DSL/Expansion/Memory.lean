@@ -56,8 +56,62 @@ private def intConst (v : Int) : MacroM (TSyntax `term) := do
   let t : TSyntax `term := ⟨Syntax.mkNumLit (toString v.natAbs)⟩
   if v < 0 then `(Op.constInt (-($t : Int))) else `(Op.constInt ($t : Int))
 
+/-- The integer Triton 3.7.1 gives a Python float `other` on an integer load.
+The float is an fp32 constant and the conversion to the element type
+(`fptosi`, `fptoui`) truncates it toward zero: 2.5 is 2 and -0.5 is 0. `none`
+for a literal outside the fp32 range. -/
+private def truncatedOther? (negative : Bool) (literal : Syntax) : Option Int :=
+  match literalRational? literal with
+  | some (_, n, d) =>
+      if n == 0 then some 0
+      else match pythonFloatAsFP32? n d with
+        | some (a, b) => let q : Int := Int.ofNat (a / b); some (if negative then -q else q)
+        -- Below the normal range the constant is zero or subnormal.
+        | none => if n * 2 ^ 126 < d then some 0 else none
+  | none => none
+
+/-- A written Python float, with its sign. -/
+private def floatLiteral? (e : TSyntax `tritonExpr) : Option (Bool × Syntax) :=
+  match e with
+  | `(tritonExpr| $x:scientific) => some (Bool.false, x.raw)
+  | `(tritonExpr| -$x:scientific) => some (Bool.true, x.raw)
+  | _ => none
+
+/-- The truncated value of a float `other`, when the element type holds it.
+The conversion of a value the type does not hold has no defined result in
+Triton (LLVM poison), so it is rejected. The integer carriers `.int` and
+`.nat` do not record a width here; their bounds are those of the narrowest
+type they stand for (int16, uint8). -/
+private def floatOtherValue (dtype : DInfo) (negative : Bool) (literal : Syntax) : MacroM Int := do
+  let some v := truncatedOther? negative literal
+    | Macro.throwError "tl.load: a float `other` outside the fp32 range has no defined conversion to an integer element type"
+  let (lo, hi) : Int × Int := match dtype with
+    | .int8 | .bool => (-128, 127)
+    | .int32 => (-2 ^ 31, 2 ^ 31 - 1)
+    | .nat => (0, 255)
+    | _ => (-2 ^ 15, 2 ^ 15 - 1)
+  unless lo ≤ v && v ≤ hi do
+    Macro.throwError "tl.load: the float `other` does not fit the integer element type; Triton's conversion of it has no defined value"
+  return v
+
 private def expandLoadOtherAs? (dtype : DInfo) (e : TSyntax `tritonExpr) :
     MacroM (Option EOut) := do
+  if let some (negative, literal) := floatLiteral? e then
+    match dtype with
+    | .nat =>
+        let v ← floatOtherValue dtype negative literal
+        let n : TSyntax `num := Syntax.mkNumLit (toString v.toNat)
+        return some ⟨← `(Op.constNat $n), .nat, SInfo.scalar, none, none⟩
+    | .int | .int8 | .int32 =>
+        let v ← floatOtherValue dtype negative literal
+        return some ⟨← intConst v, dtype, SInfo.scalar, none, none⟩
+    | .bool =>
+        -- An int1 element is stored as a byte: the float becomes a byte and
+        -- the loaded byte is compared with zero.
+        let v ← floatOtherValue dtype negative literal
+        let b ← if v != 0 then `(Bool.true) else `(Bool.false)
+        return some ⟨← `(Op.constBool $b), .bool, SInfo.scalar, none, none⟩
+    | _ => pure ()
   match dtype with
   | .nat =>
       match e with
@@ -85,15 +139,15 @@ private def expandLoadOtherAs? (dtype : DInfo) (e : TSyntax `tritonExpr) :
           pure (some ⟨← `(Op.constInt $t), .int, SInfo.scalar, none, none⟩)
       | _ => pure none
   | .bool =>
+      -- An int1 element is stored as a byte. Triton 3.7.1 truncates an
+      -- integer literal to that byte (`trunci i32 to i8`) and compares the
+      -- loaded byte with zero: 2 and -1 are true, 256 is false.
+      let byte (v : Int) : MacroM (Option EOut) := do
+        let b ← if v % 256 != 0 then `(Bool.true) else `(Bool.false)
+        pure (some ⟨← `(Op.constBool $b), .bool, SInfo.scalar, none, none⟩)
       match e with
-      | `(tritonExpr| 0) =>
-          pure (some ⟨← `(Op.constBool Bool.false), .bool, SInfo.scalar, none, none⟩)
-      | `(tritonExpr| 1) =>
-          pure (some ⟨← `(Op.constBool Bool.true), .bool, SInfo.scalar, none, none⟩)
-      | `(tritonExpr| 0.0) =>
-          pure (some ⟨← `(Op.constBool Bool.false), .bool, SInfo.scalar, none, none⟩)
-      | `(tritonExpr| 1.0) =>
-          pure (some ⟨← `(Op.constBool Bool.true), .bool, SInfo.scalar, none, none⟩)
+      | `(tritonExpr| $n:num) => byte (Int.ofNat n.getNat)
+      | `(tritonExpr| -$n:num) => byte (-(Int.ofNat n.getNat))
       | `(tritonExpr| $($t:term)) =>
           pure (some ⟨← `(Op.constBool $t), .bool, SInfo.scalar, none, none⟩)
       | _ => pure none
@@ -301,6 +355,16 @@ partial def expandLoad (expandExpr : ExprExpander)
             match ← expandLoadOtherAs? outDType other with
             | some out => pure out
             | none => expandExpr env other
+          -- A float tensor `other` on an integer load is converted to the
+          -- element type as a cast converts it (`fptosi`); on an int1 load it
+          -- becomes a byte that is compared with zero.
+          let other' ←
+            if ![DInfo.real, .fp32, .fp16, .bf16].contains other'.dtype then pure other'
+            else match outDType with
+              | .int8 => expandExpr env (← `(tritonExpr| tl.cast($other, tl.int8)))
+              | .int32 => expandExpr env (← `(tritonExpr| tl.cast($other, tl.int32)))
+              | .bool => expandExpr env (← `(tritonExpr| tl.cast($other, tl.int8) != 0))
+              | _ => pure other'
           -- A Python float `other` is an fp32 constant in Triton 3.7.1 when it
           -- lies in the normal fp32 range, and only then is it converted to
           -- the element type: `other=0.1` for fp64 storage is the fp32 value
