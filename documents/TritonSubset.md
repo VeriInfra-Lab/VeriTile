@@ -1230,14 +1230,17 @@ Supported stores:
   storage too. An fp32 operand that is computed rather than loaded or
   written as a literal is rejected by `tl.atomic_xchg` and `tl.atomic_cas`,
   though Triton accepts it.
-- **`mask` on `tl.atomic_xchg` is accepted where the returned value is
-  discarded.** `tl.atomic_xchg(P, v, mask=m)` exchanges the lanes where `m`
+- **`mask` on `tl.atomic_xchg` is accepted, with or without a returned
+  value.** `tl.atomic_xchg(P, v, mask=m)` exchanges the lanes where `m`
   holds. In the code Triton 3.7.1 generates, the value returned on the other
-  lanes is read from shared memory those lanes never wrote, so
-  `old = tl.atomic_xchg(P, v, mask=m)` is rejected: its masked-off lanes have
-  no defined value. `tl.atomic_cas` has no `mask` keyword in Triton and none
-  in the DSL. `sem` and `scope` are accepted on both, with or without a
-  returned value, and do not change a value.
+  lanes is read from shared memory those lanes never wrote, so it is not
+  defined. `old = tl.atomic_xchg(P, v, mask=m)` therefore gives `old` the
+  cell's previous value where `m` holds and an unspecified value elsewhere,
+  drawn from the same oracle as a masked `tl.load` without `other`; a proof
+  can use `old` only where `m` holds. An unspecified integer lane is not
+  known to fit its element type. `tl.atomic_cas` has no `mask` keyword in
+  Triton and none in the DSL. `sem` and `scope` are accepted on both, with or
+  without a returned value, and do not change a value.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
   An integer tensor is a value with a shape, or a zero-dimensional runtime
   integer: a variable, a load, `tl.program_id`, a conversion, or arithmetic

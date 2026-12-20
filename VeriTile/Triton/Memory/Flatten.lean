@@ -3280,12 +3280,20 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
       cases hoffs : evalOp off s with
       | none => rfl
       | some offs =>
-          exact A.flattenState_foldAtomicRMW hd hcov op h1 h2
+          refine Eq.trans
+            (congrArg (foldAtomicRMWIndices op _ _ _ extraFn act _
+                (A.flattenState s))
+              (funext fun i =>
+                BlockState.paddingValue_unspecified_of_undef_zero
+                  (A.flattenState s) s d _ _ _ _ rfl hu))
+            (A.flattenState_foldAtomicRMW hd hcov op h1 h2
             (fun _ => (Region.cast r : RegionName)) (fun i => offs.data i)
             (fun i => inputs.data i) extraFn act
-            (TileShape.allIndices sh) s (fun _ => BlockState.defaultCarrier d)
+            (TileShape.allIndices sh) s
+            (fun i => s.paddingValue d .unspecified (Region.cast r)
+              (offs.data i))
             (fun i _ hia =>
-              haddr offs hoffs i (rmwActive_active hact hia))
+              haddr offs hoffs i (rmwActive_active hact hia)))
   | ptr p =>
       simp only [MemAccess.SafeAt] at hmsmem
       simp only [MemAccess.FlattenOkC] at hokmem
@@ -3296,12 +3304,20 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
       cases hps : evalOp p s with
       | none => rfl
       | some ps =>
-          exact A.flattenState_foldAtomicRMW hd hcov op h1 h2
+          refine Eq.trans
+            (congrArg (foldAtomicRMWIndices op _ _ _ extraFn act _
+                (A.flattenState s))
+              (funext fun i =>
+                BlockState.paddingValue_unspecified_of_undef_zero
+                  (A.flattenState s) s d _ _ _ _ rfl hu))
+            (A.flattenState_foldAtomicRMW hd hcov op h1 h2
             (fun i => (ps.data i).1) (fun i => (ps.data i).2)
             (fun i => inputs.data i) extraFn act
-            (TileShape.allIndices sh) s (fun _ => BlockState.defaultCarrier d)
+            (TileShape.allIndices sh) s
+            (fun i => s.paddingValue d .unspecified (ps.data i).1
+              (ps.data i).2)
             (fun i _ hia =>
-              haddr.2 ps hps i (rmwActive_active hact hia))
+              haddr.2 ps hps i (rmwActive_active hact hia)))
   | blockPtr p bc =>
       simp only [MemAccess.SafeAt] at hmsmem
       simp only [MemAccess.FlattenOkC] at hokmem
@@ -3318,7 +3334,9 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
             (fun i => inputs.data i) extraFn
             (fun i => act i
               && (ps.data i).inBounds (TileShape.indexToList sh i) bc)
-            (TileShape.allIndices sh) s (fun _ => BlockState.defaultCarrier d)
+            (TileShape.allIndices sh) s
+            (fun i => s.paddingValue d .unspecified (ps.data i).region
+              ((ps.data i).address (TileShape.indexToList sh i)))
             (fun i _ hia => by
               simp only [Bool.and_eq_true] at hia
               exact haddr.2 ps hps i (rmwActive_active hact hia.1) hia.2)
@@ -3331,12 +3349,18 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
               (fun i => act i && BlockPtr.inBounds ((A.trTile ps).data i)
                 (TileShape.indexToList sh i) bc)
               (TileShape.allIndices sh) (A.flattenState s)
-              (fun _ => BlockState.defaultCarrier d)
+              (fun i => (A.flattenState s).paddingValue d .unspecified
+                ((A.trTile ps).data i).region
+                (BlockPtr.address ((A.trTile ps).data i)
+                  (TileShape.indexToList sh i)))
             = _
           congr 1
           all_goals
             first
               | rfl
+              | (funext i
+                 exact BlockState.paddingValue_unspecified_of_undef_zero
+                   _ _ _ _ _ _ _ rfl hu)
               | (funext i
                  simp only [FlatAlloc.trTile,
                    FlatAlloc.trCarrier_blockPtr_region,

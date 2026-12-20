@@ -3947,11 +3947,12 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
       ← `(ComputeStmt.effectMarker $opTerm), env, Bool.true)
   -- `sem` and `scope` choose the memory ordering and do not change a value.
-  -- Triton 3.7.1 gives `tl.atomic_cas` no `mask`. `tl.atomic_xchg` has one,
-  -- but the value it returns on a masked-off lane is read from shared memory
-  -- that lane never wrote, so it is not defined; the mask is accepted where
-  -- the returned value is discarded (`returned = false`).
-  let atomicKwargs (op : String) (returned : Bool) (kwargs : TSyntaxArray `tritonMemKwarg) :
+  -- Triton 3.7.1 gives `tl.atomic_cas` no `mask`. `tl.atomic_xchg` has one.
+  -- The value it returns on a masked-off lane is read from shared memory
+  -- that lane never wrote, so it is not defined: `Stmt.atomicRMW` draws it
+  -- from the state's unspecified-value oracle, as a masked load without
+  -- `other` does.
+  let atomicKwargs (op : String) (kwargs : TSyntaxArray `tritonMemKwarg) :
       MacroM (Option (TSyntax `tritonExpr)) := do
     let mut mask : Option (TSyntax `tritonExpr) := none
     for kw in kwargs do
@@ -3962,8 +3963,6 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
             Macro.throwError (op ++ ": the keywords are `mask`, `sem` and `scope`")
           if op == "tl.atomic_cas" then
             Macro.throwError "tl.atomic_cas: Triton has no `mask` keyword on atomic_cas"
-          if returned then
-            Macro.throwError (op ++ ": with `mask`, the value Triton returns on a masked-off lane is not defined; use the call as a statement, or read the value where the mask holds")
           if mask.isSome then Macro.throwError (op ++ ": duplicate `mask=` argument")
           mask := some value
       | _ => Macro.throwError (op ++ ": the keywords are `mask`, `sem` and `scope`")
@@ -5010,20 +5009,20 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
         env', e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident := tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      discard <| atomicKwargs "tl.atomic_xchg" Bool.true kwargs
+      let mask ← atomicKwargs "tl.atomic_xchg" kwargs
       let v ← atomicOperand "tl.atomic_xchg" p v
-      expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) (some i) p v none
+      expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) (some i) p v none mask
   | `(tritonStmt| $i:ident := tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      discard <| atomicKwargs "tl.atomic_cas" Bool.true kwargs
+      discard <| atomicKwargs "tl.atomic_cas" kwargs
       let cmp ← atomicOperand "tl.atomic_cas" p cmp
       let v ← atomicOperand "tl.atomic_cas" p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) (some i) p cmp (some v)
   | `(tritonStmt| $i:ident = tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      discard <| atomicKwargs "tl.atomic_xchg" Bool.true kwargs
+      let mask ← atomicKwargs "tl.atomic_xchg" kwargs
       let v ← atomicOperand "tl.atomic_xchg" p v
-      expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) (some i) p v none
+      expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) (some i) p v none mask
   | `(tritonStmt| $i:ident = tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      discard <| atomicKwargs "tl.atomic_cas" Bool.true kwargs
+      discard <| atomicKwargs "tl.atomic_cas" kwargs
       let cmp ← atomicOperand "tl.atomic_cas" p cmp
       let v ← atomicOperand "tl.atomic_cas" p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) (some i) p cmp (some v)
@@ -5488,11 +5487,11 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       discard <| atomicOperand "tl.atomic_xor" p v
       unsupportedAtomic2 "tl.atomic_xor" p v
   | `(tritonStmt| tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      let mask ← atomicKwargs "tl.atomic_xchg" Bool.false kwargs
+      let mask ← atomicKwargs "tl.atomic_xchg" kwargs
       let v ← atomicOperand "tl.atomic_xchg" p v
       expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) none p v none mask
   | `(tritonStmt| tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      discard <| atomicKwargs "tl.atomic_cas" Bool.true kwargs
+      discard <| atomicKwargs "tl.atomic_cas" kwargs
       let cmp ← atomicOperand "tl.atomic_cas" p cmp
       let v ← atomicOperand "tl.atomic_cas" p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) none p cmp (some v)
