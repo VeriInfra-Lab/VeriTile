@@ -5680,6 +5680,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       checkLoopCarried bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
+  | `(tritonStmt| tl.static_range $i:ident in $($start:term), $($stop:term), $($step:term) { $stmts:tritonStmt* }) => do
+      let nameLit ← identAsStr i
+      let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+        (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
+      pure (← `(Stmt.forRange $nameLit $start $stop $step [$algBody,*]),
+        ← `(ComputeStmt.forRange $nameLit $start $stop $step [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| tl.static_range $i:ident in $($n:term) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)

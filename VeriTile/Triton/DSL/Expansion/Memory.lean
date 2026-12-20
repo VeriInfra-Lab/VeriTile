@@ -79,13 +79,15 @@ private def floatLiteral? (e : TSyntax `tritonExpr) : Option (Bool × Syntax) :=
 
 /-- The truncated value of a float `other`, when the element type holds it.
 The conversion of a value the type does not hold has no defined result in
-Triton (LLVM poison), so it is rejected. The integer carriers `.int` and
-`.nat` do not record a width here; their bounds are those of the narrowest
-type they stand for (int16, uint8). -/
-private def floatOtherValue (dtype : DInfo) (negative : Bool) (literal : Syntax) : MacroM Int := do
+Triton (LLVM poison), so it is rejected. `bounds?` is the range of the
+storage type named on the load. The integer carriers `.int` and `.nat` do
+not record a width; without a named type their bounds are those of the
+narrowest type they stand for (int16, uint8). -/
+private def floatOtherValue (dtype : DInfo) (negative : Bool) (literal : Syntax)
+    (bounds? : Option (Int × Int) := none) : MacroM Int := do
   let some v := truncatedOther? negative literal
     | Macro.throwError "tl.load: a float `other` outside the fp32 range has no defined conversion to an integer element type"
-  let (lo, hi) : Int × Int := match dtype with
+  let (lo, hi) : Int × Int := bounds?.getD <| match dtype with
     | .int8 | .bool => (-128, 127)
     | .int32 => (-2 ^ 31, 2 ^ 31 - 1)
     | .nat => (0, 255)
@@ -94,16 +96,29 @@ private def floatOtherValue (dtype : DInfo) (negative : Bool) (literal : Syntax)
     Macro.throwError "tl.load: the float `other` does not fit the integer element type; Triton's conversion of it has no defined value"
   return v
 
-private def expandLoadOtherAs? (dtype : DInfo) (e : TSyntax `tritonExpr) :
+/-- The value range of an integer storage type named on a load. -/
+private def storageBounds? : TSyntax `tritonDType → Option (Int × Int)
+  | `(tritonDType| tl.int8) => some (-2 ^ 7, 2 ^ 7 - 1)
+  | `(tritonDType| tl.int16) => some (-2 ^ 15, 2 ^ 15 - 1)
+  | `(tritonDType| tl.int32) => some (-2 ^ 31, 2 ^ 31 - 1)
+  | `(tritonDType| tl.int64) => some (-2 ^ 63, 2 ^ 63 - 1)
+  | `(tritonDType| tl.uint8) => some (0, 2 ^ 8 - 1)
+  | `(tritonDType| tl.uint16) => some (0, 2 ^ 16 - 1)
+  | `(tritonDType| tl.uint32) => some (0, 2 ^ 32 - 1)
+  | `(tritonDType| tl.uint64) => some (0, 2 ^ 64 - 1)
+  | _ => none
+
+private def expandLoadOtherAs? (dtype : DInfo) (e : TSyntax `tritonExpr)
+    (bounds? : Option (Int × Int) := none) :
     MacroM (Option EOut) := do
   if let some (negative, literal) := floatLiteral? e then
     match dtype with
     | .nat =>
-        let v ← floatOtherValue dtype negative literal
+        let v ← floatOtherValue dtype negative literal bounds?
         let n : TSyntax `num := Syntax.mkNumLit (toString v.toNat)
         return some ⟨← `(Op.constNat $n), .nat, SInfo.scalar, none, none⟩
     | .int | .int8 | .int32 =>
-        let v ← floatOtherValue dtype negative literal
+        let v ← floatOtherValue dtype negative literal bounds?
         return some ⟨← intConst v, dtype, SInfo.scalar, none, none⟩
     | .bool =>
         -- An int1 element is stored as a byte: the float becomes a byte and
@@ -227,6 +242,8 @@ partial def expandLoad (expandExpr : ExprExpander)
         maskTerm := some (mask'.term, mask'.shape)
   let mut otherSyntax : Option (TSyntax `tritonExpr) := none
   let mut dtype? : Option DInfo := none
+  -- The storage type as written; it names the integer width, which `dtype?` does not.
+  let mut storage? : Option (TSyntax `tritonDType) := none
   let mut boundaryCheck? : Option (TSyntax `term) := none
   let mut boundaryAxes : List Nat := []
   let mut paddingOption? : Option String := none
@@ -281,6 +298,7 @@ partial def expandLoad (expandExpr : ExprExpander)
         if dtype?.isSome then
           Macro.throwError "tl.load: duplicate `dtype=` kwarg"
         dtype? := some (← expandStorageDType dt)
+        storage? := some dt
     | `(tritonMemKwarg| $name:ident = $val:tritonExpr) =>
         match name.getId.getString! with
         | "mask"  =>
@@ -352,7 +370,7 @@ partial def expandLoad (expandExpr : ExprExpander)
           pure none
         else do
           let other' ←
-            match ← expandLoadOtherAs? outDType other with
+            match ← expandLoadOtherAs? outDType other (storage?.bind storageBounds?) with
             | some out => pure out
             | none => expandExpr env other
           -- A float tensor `other` on an integer load is converted to the
@@ -364,6 +382,15 @@ partial def expandLoad (expandExpr : ExprExpander)
               | .int8 => expandExpr env (← `(tritonExpr| tl.cast($other, tl.int8)))
               | .int32 => expandExpr env (← `(tritonExpr| tl.cast($other, tl.int32)))
               | .bool => expandExpr env (← `(tritonExpr| tl.cast($other, tl.int8) != 0))
+              | .int | .nat =>
+                  -- int16, int64 and the unsigned types: the width is the
+                  -- storage type named on the load.
+                  match storage? with
+                  | some dt =>
+                      if (storageBounds? dt).isSome then
+                        expandExpr env (← `(tritonExpr| tl.cast($other, $dt:tritonDType)))
+                      else pure other'
+                  | none => pure other'
               | _ => pure other'
           -- A Python float `other` is an fp32 constant in Triton 3.7.1 when it
           -- lies in the normal fp32 range, and only then is it converted to

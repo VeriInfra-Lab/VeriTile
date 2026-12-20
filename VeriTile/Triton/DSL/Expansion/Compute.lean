@@ -1352,6 +1352,14 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
   -- widens neither. 8-bit floating scans do not compile. Only the scan at
   -- fp32 or wider is modeled, so a narrow scan Triton keeps narrow is
   -- rejected rather than computed in fp32.
+  -- A Bool tile: `tl.cumsum` counts in uint32 (`_sum_combine__u32_u32`);
+  -- `tl.cumprod` stays Bool (`_prod_combine__u1_u1`), the running product of
+  -- the 0/1 values.
+  if e'.dtype == .bool && ctx == "tl.cumsum" then
+    return ← expandScan expandExpr env ctx op (← `(tritonExpr| ($e:tritonExpr).to(tl.uint32))) kwargs
+  if e'.dtype == .bool && ctx == "tl.cumprod" then
+    return ← expandExpr env
+      (← `(tritonExpr| tl.cumprod(($e:tritonExpr).to(tl.uint8) $[, $kwargs:tritonReduceKwarg]*) != 0))
   if e'.dtype == .bf16 && (ctx == "tl.cumsum" || ctx == "tl.cumprod") then
     return ← expandScan expandExpr env ctx op (← `(tritonExpr| ($e:tritonExpr).to(tl.float32))) kwargs
   if e'.dtype == .f8e4 || e'.dtype == .f8e5 then
@@ -1626,6 +1634,10 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
   if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
     let wide ← expandSort expandExpr env (← `(tritonExpr| ($e:tritonExpr).to(tl.float32))) kwargs
     return ← explicitFloatCast e'.dtype wide
+  -- A Bool tile is sorted as its 0/1 values.
+  if e'.dtype == .bool then
+    return ← expandExpr env
+      (← `(tritonExpr| tl.sort(($e:tritonExpr).to(tl.uint8) $[, $kwargs:tritonReduceKwarg]*) != 0))
   -- An integer sort moves exact integers and keeps the element type.
   if [DInfo.nat, .int, .int32, .int8].contains e'.dtype then
     let dims := match e'.shape with | .dims ds => ds
