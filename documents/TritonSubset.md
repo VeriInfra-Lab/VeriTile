@@ -395,8 +395,12 @@ an int32 operand beside a uint32 operand to uint32 (`i + u`, `i - u`,
 - A computed signed value such as `i - 100` has the mathematical `.int` type.
   `>>` on it is Triton's arithmetic shift (`arith.shrsi`), the floor division
   by `2^count`, and `<<` multiplies by `2^count`; neither needs a width. The
-  count's bound below the width is a premise. `&`, `|` and `^` need a width
-  and are rejected on such a value.
+  count's bound below the width is a premise. `&`, `|` and `^` act on the
+  two's-complement bits at the wider of the two operands' types: the
+  operands are read modulo `2^width`, combined, and the result read back as
+  signed. An int64 operand makes the width 64, so an int32 value beside it is
+  widened as in Triton; a value with no recorded type is int32. A Python
+  integer takes the other operand's type and must fit it.
 - Premise that remains: signed integer arithmetic does not leave its type's
   range. The DSL computes signed values on mathematical integers.
 
@@ -616,8 +620,11 @@ operation/hardware fidelity.
   `tl.static_range(0, n)` is `tl.static_range(n)`, also for `n = $(…)`. With
   another bound written `$(…)`, a constant of the kernel, the loop is kept
   and counts from the start by the step below the stop, its index a Python
-  integer as in `tl.static_range(n)`; the start, stop and step are then
-  nonnegative. A bound that is a runtime value is rejected, as in Triton.
+  integer as in `tl.static_range(n)`. With a negative step the kept loop
+  counts down from the start while the index is above the stop: it counts
+  the negated index up, as a descending `range` does. A negative literal
+  start or stop beside a constant gives an integer index. A bound that is a
+  runtime value is rejected, as in Triton.
 - Block conditional, in two equivalent surface spellings:
   - `if cond { ... }` and `if cond { ... } else { ... }` (Python-style; the
     `if` token here is the DSL conditional, distinct from Lean's term-level `if`).
@@ -781,8 +788,8 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   statements and are not accepted as methods.
 - Nat bitwise ops: `&`, `|`, `^`, `<<`, `>>` on the `.nat` channel. `~` is
   not modeled for `.nat`, because mathematical naturals do not have a finite
-  width; signed/fixed-width bitwise semantics is deferred to the fixed-width
-  integer model.
+  width. On signed values, int64 included, `&`, `|` and `^` are the
+  two's-complement operations at the operands' wider type.
 - `tl.max(x, n)` with an integer constant `n` is the reduction over axis `n`.
   Triton 3.7.1 reads the second positional argument of `tl.max` as `axis`
   and rejects a tensor or a float there, so `tl.max(a, b)` on two tensors is
@@ -1719,7 +1726,7 @@ current semantic contract.
 | Comparisons | Supported | `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or `.nat` |
 | Boolean ops | Supported | `a.logical_and(b)`, `a.logical_or(b)`, `not a`, plus `&`, `|`, `~` mask spellings; `tl.logical_*` functions do not exist in Triton 3.7.1 |
 | Tensor methods | Supported | `x.f(args)` as `tl.f(x, args)` for every `tl.f` the DSL supports |
-| Nat bitwise ops | Limited | `&`, `|`, `^`, `<<`, `>>` on `.nat`; no `.nat ~` and no signed fixed-width bitwise semantics yet |
+| Nat bitwise ops | Limited | `&`, `|`, `^`, `<<`, `>>` on `.nat`; no `.nat ~`; signed `&`, `|`, `^` are two's-complement at the operands' wider type |
 | Pointwise select | Supported | `tl.where(cond, a, b)` with scalar lifting and matching non-scalar shapes |
 | Unary math | Supported | `tl.exp`, `tl.exp2`, `tl.log`, `tl.log2`, `tl.sigmoid`, `tl.sqrt`, `libdevice.tanh`, `tl.sin`, `tl.cos`, `libdevice.tan`, `libdevice.atan`, `libdevice.cosh`, `libdevice.sinh`, `tl.erf`, `tl.extra.cuda.libdevice.erf`; floating dtype tags project to `.real` for algorithm proofs |
 | Reductions | Supported | `tl.sum`, `tl.max` with optional `axis=` (or positional axis) and `keep_dims` over `.real` or floating-tagged tiles; floating tags project to `.real`; `tl.max(..., return_indices=True)` returns a value/index tuple via multi-assign |

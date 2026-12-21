@@ -878,6 +878,40 @@ private def signedBitOperands (a b : TSyntax `tritonExpr) (aa bb : EOut) :
     | none => pure aa
   pure (aa, bb)
 
+/-- An operand without the parentheses written around it. -/
+private partial def withoutParens : TSyntax `tritonExpr → TSyntax `tritonExpr
+  | `(tritonExpr| ($e:tritonExpr)) => withoutParens e
+  | e => e
+
+/-- `&`, `|` and `^` with an int64 operand, or a signed value whose storage
+width is not kept in its type. Triton widens both operands to the wider type
+and works on the two's-complement bits: the operands are read modulo
+`2^width`, combined, and the result read back as signed. A value with no
+recorded type is int32, as for the shifts. `none` when neither operand is
+such a value. -/
+private def signedWideBitwise? (env : Env) (ctx : String) (natOp : TSyntax `term)
+    (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM (Option EOut) := do
+  unless a'.dtype == .int || b'.dtype == .int do return none
+  let width := max ((signedWidthIn env (fun _ => none) a).getD 32)
+    ((signedWidthIn env (fun _ => none) b).getD 32)
+  let operand (raw : TSyntax `tritonExpr) (e : EOut) : MacroM (Option EOut) := do
+    if e.dtype == .int || e.dtype == .int32 || e.dtype == .int8 then return some e
+    let raw := withoutParens raw
+    let literal := match raw with
+      | `(tritonExpr| $_:num) | `(tritonExpr| -$_:num) => Bool.true
+      | _ => Bool.false
+    if literal then return some (← signedBitLiteral width .int raw e)
+    if e.dtype == .nat then
+      return some { e with term := ← `(Op.castNatToInt $e.term), dtype := .int }
+    return none
+  let some x ← operand a a' | return none
+  let some y ← operand b b' | return none
+  let widthLit : TSyntax `num := ⟨Syntax.mkNumLit (toString width)⟩
+  let (bc, outShape) ← broadcastTerm x.shape y.shape ctx
+  return some ⟨← `(Op.unsignedToInt $widthLit ($natOp $bc
+    (Op.intToUnsigned $widthLit $x.term) (Op.intToUnsigned $widthLit $y.term))),
+    .int, outShape, none, none⟩
+
 /-- A shift count for an operand of `width` bits. Triton's shift instructions
 have no defined result for a negative count or a count of the width or more,
 so the count exists only inside `[0, width)`. A literal count inside the range
@@ -944,6 +978,10 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
           (machineCountWidth := machineCountWidth)
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
+  match op with
+  | `(Op.bitXor) | `(Op.bitOr) | `(Op.bitAnd) =>
+      if let some out ← signedWideBitwise? env ctx op a b a' b' then return out
+  | _ => pure ()
   if let some width := signedStorageWidth? a'.dtype then
     let widthLit : TSyntax `num := ⟨Syntax.mkNumLit (toString width)⟩
     -- A literal shift count is a natural number, not a floating value.
@@ -1013,6 +1051,7 @@ partial def expandBoolOrNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx 
     return ← expandBoolOrNatBitwise expandExpr env ctx boolOp natOp a2 b2
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
+  if let some out ← signedWideBitwise? env ctx natOp a b a' b' then return out
   let (a', b') ← signedBitOperands a b a' b'
   if let some aw := signedStorageWidth? a'.dtype then
     let some bw := signedStorageWidth? b'.dtype |

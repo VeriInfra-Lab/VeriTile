@@ -15,7 +15,8 @@ Both are rewritten here, before the body is expanded, to forms the expansion
 already has: `tl.range` to `range`, and `tl.static_range(a, b, c)` with
 literal bounds to its iterations written one after another, each starting
 with the index bound to its Python integer. `tl.static_range(0, n)` is
-`tl.static_range(n)`.
+`tl.static_range(n)`. With a bound that is a constant of the kernel the loop is
+kept; a negative step or a negative literal bound makes its index an integer.
 -/
 
 namespace VeriTile.Triton.DSL
@@ -43,6 +44,14 @@ syntax "for " ident " in " "tl.static_range(" tritonExpr ", " tritonExpr ", " tr
 /-- What a multi-argument `tl.static_range` whose bounds are not all literals
 is rewritten to: natural constants for the start, stop and step. -/
 syntax "tl.static_range " ident " in " "$(" term ")" ", " "$(" term ")" ", " "$(" term ")"
+  " { " tritonStmt* " }" : tritonStmt
+
+/-- The same with signed bounds: integer constants for the start and stop and
+the magnitude of the step, counting up. -/
+syntax "tl.static_range " ident " in " &"ascending " "$(" term ")" ", " "$(" term ")" ", " "$(" term ")"
+  " { " tritonStmt* " }" : tritonStmt
+/-- The same counting down by the magnitude of the step. -/
+syntax "tl.static_range " ident " in " &"descending " "$(" term ")" ", " "$(" term ")" ", " "$(" term ")"
   " { " tritonStmt* " }" : tritonStmt
 
 namespace RangeForms
@@ -99,21 +108,31 @@ def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
   | _, _ =>
       -- A bound that is a constant of the kernel: the loop is kept, counting
       -- from the start by the step, with a Python-integer index.
-      let constant (what : String) (at_ : Syntax) : Bound → MacroM (TSyntax `term)
-        | .constant t => pure t
-        | .literal v => do
-            if v < 0 then
-              Macro.throwErrorAt at_ ("tl.static_range: a negative " ++ what ++ " beside a bound that is not a literal is not supported")
-            pure ⟨Syntax.mkNumLit (toString v.toNat)⟩
-      if c < 0 then
-        Macro.throwErrorAt loop "tl.static_range: a negative step beside a bound that is not a literal is not supported"
-      let start' ← constant "start" start a
-      let stop' ← constant "stop" stop b
+      let negative : Bound → Bool
+        | .literal v => v < 0
+        | .constant _ => Bool.false
+      let magnitude : TSyntax `term := ⟨Syntax.mkNumLit (toString c.natAbs)⟩
+      if c < 0 || negative a || negative b then
+        -- Signed bounds, or a count downwards: the index is an integer.
+        let signed : Bound → MacroM (TSyntax `term)
+          | .constant t => `((($t : Nat) : Int))
+          | .literal v => do
+              let n : TSyntax `term := ⟨Syntax.mkNumLit (toString v.natAbs)⟩
+              if v < 0 then `((-($n : Int))) else `((($n : Int)))
+        let start' ← signed a
+        let stop' ← signed b
+        if c < 0 then
+          return #[(← `(tritonStmt| tl.static_range $i:ident in descending $($start'), $($stop'), $($magnitude) { $body* })).raw]
+        return #[(← `(tritonStmt| tl.static_range $i:ident in ascending $($start'), $($stop'), $($magnitude) { $body* })).raw]
+      let constant : Bound → TSyntax `term
+        | .constant t => t
+        | .literal v => ⟨Syntax.mkNumLit (toString v.toNat)⟩
+      let start' := constant a
+      let stop' := constant b
       if c == 1 then
         if let .literal 0 := a then
           return #[(← `(tritonStmt| for $i:ident in tl.static_range($($stop')) { $body* })).raw]
-      let step' : TSyntax `term := ⟨Syntax.mkNumLit (toString c.toNat)⟩
-      return #[(← `(tritonStmt| tl.static_range $i:ident in $($start'), $($stop'), $($step') { $body* })).raw]
+      return #[(← `(tritonStmt| tl.static_range $i:ident in $($start'), $($stop'), $($magnitude) { $body* })).raw]
 
 /-- Rewrite one node. A statement may become several, so a statement list is
 rebuilt from what each of its statements returns. -/
