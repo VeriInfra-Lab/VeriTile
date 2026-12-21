@@ -2721,6 +2721,62 @@ partial def expandTopk (expandExpr : ExprExpander) (env : Env) (e : TSyntax `tri
     size := size / 2
   expandExpr env cur
 
+/-- The element type a tensor descriptor reads, from a load through it:
+`"f"`, `"i"` or `"u"` with the bit width, when both are known. Triton
+3.7.1 requires at least 16 bytes in the last block dimension and has no
+Bool descriptor. -/
+def descriptorElement (env : Env) (ctx : String) (probe : EOut)
+    (probeStx last : TSyntax `tritonExpr) (realBits : Option Nat := none) :
+    MacroM (Option (String × Nat)) := do
+  let element : Option (String × Nat) ← match probe.dtype with
+    | .bool => Macro.throwError (ctx ++ ": a Bool tensor descriptor is not supported; Triton rejects this")
+    | .fp16 | .bf16 => pure (some ("f", 16))
+    | .f8e4 | .f8e5 => pure (some ("f", 8))
+    | .fp32 => pure (some ("f", 32))
+    | .real => pure (match probe.computeDType? with
+        | some .fp32 => some ("f", 32)
+        | some .real => some ("f", 64)
+        | _ => realBits.map fun bits => ("f", bits))
+    | .nat => pure ((unsignedWidth? env probeStx).map fun w => ("u", w))
+    | .int | .int32 | .int8 => pure ((signedWidthIn env (fun _ => none) probeStx).map fun w => ("i", w))
+    | _ => Macro.throwError (ctx ++ ": the base must be a pointer to numbers")
+  if let (some (_, bits), some n) := (element, pythonIntegerLiteralValue? last) then
+    unless n.toNat * (bits / 8) ≥ 16 do
+      Macro.throwError (ctx ++ ": Descriptor block shape must have at least 16 bytes in the last dimension, but got " ++
+        toString n ++ " * " ++ toString (bits / 8) ++ " = " ++ toString (n.toNat * (bits / 8)) ++ " bytes")
+  return element
+
+/-- The row offsets of a descriptor `gather` or `scatter`: Triton 3.7.1
+takes a rank-1 integer tensor of at least 8 rows, and a block of at least
+`32 / bits * 8` columns. -/
+def checkDescriptorRows (ctx : String) (rows : EOut) (element : Option (String × Nat))
+    (last : TSyntax `tritonExpr) : MacroM Unit := do
+  unless [DInfo.nat, .int, .int32, .int8].contains rows.dtype do
+    Macro.throwError (ctx ++ ": x offsets must be an integer tensor")
+  let .dims dims := rows.shape
+  unless dims.length == 1 do
+    Macro.throwError (ctx ++ ": x offsets must be 1D; Triton rejects another")
+  if let some n := termNatLit? dims[0]! then
+    unless n ≥ 8 do
+      Macro.throwError (ctx ++ ": at least 8 rows are required, but got " ++ toString n ++ "; Triton rejects this")
+  if let (some (_, bits), some n) := (element, pythonIntegerLiteralValue? last) then
+    let minCols := 32 / bits * 8
+    unless n.toNat ≥ minCols do
+      Macro.throwError (ctx ++ ": at least " ++ toString minCols ++ " columns are required, but got " ++
+        toString n ++ "; Triton rejects this")
+
+/-- A tensor-descriptor `load` or `gather`, already written as the masked
+load of the block's lanes. Triton 3.7.1 reads zero outside the tensor; the
+mask is the in-bounds condition. -/
+def expandDescriptorRead (expandExpr : ExprExpander) (env : Env)
+    (last read : TSyntax `tritonExpr) (rows? : Option (TSyntax `tritonExpr)) : MacroM EOut := do
+  let ctx := if rows?.isSome then "tensor descriptor gather" else "tensor descriptor load"
+  let read' ← expandExpr env read
+  let element ← descriptorElement env ctx read' read last
+  if let some rows := rows? then
+    checkDescriptorRows ctx (← expandExpr env rows) element last
+  pure read'
+
 /-- `tl.bitonic_merge(x, dim=None, descending=False)`: Triton's fixed
 compare-and-swap network on the last dimension. -/
 partial def expandBitonicMerge (expandExpr : ExprExpander) (env : Env)

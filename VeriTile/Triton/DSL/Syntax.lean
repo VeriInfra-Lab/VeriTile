@@ -69,6 +69,21 @@ syntax:max (name := tritonTensorMethodCall) (priority := 50)
   tritonExpr:max noWs "." ident noWs "(" tritonMethodArg,* ")" : tritonExpr
 syntax:max (name := tritonDottedTensorMethodCall) (priority := 50)
   ident noWs "(" tritonMethodArg,* ")" : tritonExpr
+-- Tensor descriptors. `d = tl.make_tensor_descriptor(…)` names a descriptor;
+-- `d.load([…])`, `d.store([…], v)`, `d.atomic_add([…], v)` and the other
+-- methods are resolved against that name before expansion and leave the two
+-- internal forms below, which source kernels do not write.
+syntax (name := tritonMakeTensorDescriptor) "tl.make_tensor_descriptor(" tritonExpr ", " ident "=" "[" tritonExpr,* "]" ", "
+  ident "=" "[" tritonExpr,* "]" ", " ident "=" "[" tritonExpr,* "]"
+  ("," "padding_option=" str)? ")" : tritonExpr
+syntax (name := tritonMakeTensorDescriptorPositional) "tl.make_tensor_descriptor(" tritonExpr ", " "[" tritonExpr,* "]" ", "
+  "[" tritonExpr,* "]" ", " "[" tritonExpr,* "]" ("," "padding_option=" str)? ")" : tritonExpr
+syntax (name := tritonDescriptorRead) "tl.__descriptor_read(" tritonExpr ", " tritonExpr
+  ("," tritonExpr)? ")" : tritonExpr
+syntax (name := tritonDescriptorWrite) "tl.__descriptor_write(" str ", " tritonExpr ", "
+  tritonExpr ", " tritonExpr ", " tritonExpr ("," tritonExpr)? ")" : tritonStmt
+syntax (name := tritonDescriptorCall) (priority := 50)
+  ident noWs "(" tritonMethodArg,* ")" : tritonStmt
 syntax (name := tritonUniform32Profiled) "tl.__uniform32_profiled(" tritonExpr ")" : tritonExpr
 syntax (name := tritonUnsignedAddProfiled) "tl.__unsigned_add_profiled(" num ", " term ", " term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax (name := tritonUnsignedMulProfiled) "tl.__unsigned_mul_profiled(" num ", " term ", " term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
