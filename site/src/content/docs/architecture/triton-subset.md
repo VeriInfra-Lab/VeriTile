@@ -1057,8 +1057,46 @@ Supported loads:
 - `bp2 := tl.advance(bp, [deltas...])`
 - `tl.load(bp, boundary_check=([axes...] : List Nat))` and
   `tl.load(bp, boundary_check=([axes...] : List Nat), padding_option="zero")`
+- `d.load([offsets...])` and `d.gather(rows, column)` on a tensor descriptor
+  (see below)
+
+Tensor descriptors:
+
+- `d = tl.make_tensor_descriptor(base, shape=[...], strides=[...],
+  block_shape=[...])`, also with positional lists and with
+  `padding_option="zero"`. `base` is a pointer expression. The descriptor is
+  not a value: it must be bound to a name of its own, and its methods are
+  resolved by that name. A descriptor passed as a kernel argument is not
+  supported.
+- A descriptor access is the masked pointer access to the lanes of its block.
+  Lane `i` of axis `k` has the int64 coordinate `offset k + i`; the address is
+  `base` plus the sum of `coordinate * stride`; a lane is in bounds when
+  `0 <= coordinate < shape k` on every axis. `d.load([offsets...])` reads zero
+  on a lane outside the tensor, and `d.store([offsets...], value)` skips it. An
+  offset may be negative.
+- `d.atomic_add`, `d.atomic_min`, `d.atomic_max`, `d.atomic_and`,
+  `d.atomic_or` and `d.atomic_xor` take `([offsets...], value)` and are the
+  pointer atomics on the in-bounds lanes, with the same model: `atomic_and`,
+  `atomic_or` and `atomic_xor` have no value semantics yet.
+- `d.gather(rows, column)` and `d.scatter(value, rows, column)` need a 2D
+  descriptor whose block is `[1, C]`. `rows` is a rank-1 integer tensor; the
+  access has shape `[rows, C]`, where lane `(r, c)` is row `rows[r]`, column
+  `column + c`. A scatter is the masked pointer store to those addresses.
+- The checks are the ones Triton 3.7.1 makes when it compiles: 1 to 5
+  dimensions, a last stride that is the literal 1, block dimensions that are
+  powers of 2, at least 16 bytes in the last block dimension, no Bool element
+  type, a stored value of the block shape, an atomic value of the element type,
+  `atomic_add` on uint32, int32, uint64, float32, float16 and bfloat16,
+  the other atomics on 32-bit and 64-bit integers, and at least 8 rows and
+  `32 // bitwidth * 8` columns for `gather` and `scatter`.
+- Not supported: `padding_option="nan"` (the value model has no NaN, as for
+  block pointers); `atomic_min` and `atomic_max` on 16-bit floats, which Triton
+  accepts only on a target with native TMA support. The alignment and the size
+  limits of the hardware copy are not modelled.
 
 Supported stores:
+
+- `d.store`, `d.scatter` and the atomics of a tensor descriptor (see above)
 
 - `tl.store($(region), value)`
 - `tl.store($(region) + offset, value)`
@@ -1645,7 +1683,8 @@ shape, block shape, strides, and logical offsets. Block-pointer load/store
 computes each lane address from that layout; out-of-bounds checked load lanes
 return zero, and out-of-bounds checked store lanes leave memory unchanged. It
 does not yet model pointer casts, pointer comparison, hardware/TMA block-pointer
-behavior, or a typed address space. For proof-facing contracts, use
+behavior, or a typed address space. A tensor descriptor has no value of its own:
+each of its accesses is a masked pointer access. For proof-facing contracts, use
 `BlockPtr.WellFormed` for metadata rank equality, `BlockPtr.CheckedAxesValid`
 for `boundary_check` axes, and `BlockPtr.AdvanceNonnegative` for signed
 `tl.advance` deltas.
@@ -1813,6 +1852,7 @@ current semantic contract.
 | Randomness | Limited | Deterministic `tl.rand` with explicit source integer profiles, Philox rounds and canonical binary32 conversion; no mutable RNG or probabilistic model |
 | Indirection | Limited | Typed index loads can feed pointer arithmetic for gather/paged-KV style data-dependent addresses (#1); no alias/bounds/page-ownership proof layer yet |
 | Block pointers | Limited | `tl.make_block_ptr`, `tl.advance`, block-pointer load/store with checked-axis zero padding / store skip; no hardware/TMA behavior |
+| Tensor descriptors | Limited | `tl.make_tensor_descriptor` with `load`, `store`, `gather`, `scatter` and the six atomics, as masked pointer accesses with zero padding; no `"nan"` padding, no hardware/TMA behavior |
 | Atomics / async / barriers | Limited | `tl.atomic_add` has an AlgKernel `Stmt.atomicAdd` marker, sequential single-program semantics, trace payload vocabulary, and a Real grid-merge sum theorem. `tl.atomic_xchg` / `tl.atomic_cas` now project to return-valued `Stmt.atomicRMW` markers and have single-cell RMW fold semantics, executable statement semantics, stateful trace emission, and a single-cell grid launcher relation with an explicit linearization witness. Other `tl.atomic_*`, `tl.async_copy`, `tl.async_wait`, and `tl.debug_barrier` lower to compute-facing failure markers only; `tl.device_assert(cond[, msg][, mask=m])` has no effect, as Triton 3.7.1 removes it under the default `debug=False` (the model does not describe `debug=True`, which keeps the check and traps); async/TMA discipline remains documented but not implemented; no full scheduler, executable barriers, executable async copy semantics, TMA AST, or IEEE atomic semantics (#1) |
 | Atomics / async / barriers | Limited | `tl.atomic_add` has an AlgKernel `Stmt.atomicAdd` marker, sequential single-program semantics, trace payload vocabulary, and a Real grid-merge sum theorem. `tl.atomic_xchg` / `tl.atomic_cas` now project to return-valued `Stmt.atomicRMW` markers and have single-cell RMW fold semantics, executable statement semantics, stateful trace emission, and a single-cell grid launcher relation with an explicit linearization witness. Other `tl.atomic_*` and `tl.debug_barrier` lower to compute-facing failure markers only; `tl.async_copy` and `tl.async_wait` are rejected, as Triton 3.7.1 has neither; async/TMA discipline remains documented but not implemented; no full scheduler, executable barriers, executable async copy semantics, TMA AST, or IEEE atomic semantics (#1) |
 | Floating point fidelity | Limited | Exact mathematical and abstract cast/store layers, plus separate software bf16/fp32 models and guarded FP proofs; no full compiler/GPU conformance theorem (#1) |
@@ -1857,7 +1897,8 @@ A lifter is only useful for kernels whose operations are already representable.
   and Python control flow outside the embedded `triton { ... }` block.
 - Atomic-family members beyond the current limited `atomic_add` /
   `atomic_xchg` / `atomic_cas` algorithm slices.
-- Async copy / TMA / shared-memory staging.
+- Async copy / shared-memory staging, and the hardware side of TMA (a tensor
+  descriptor is modelled by its values only).
 - Barriers and inter-program or inter-warp synchronization.
 - Full grid launch execution. `GridIndex` / `Kernel.ForAllPrograms` provide a
   theorem surface for quantifying over every program instance in an ND grid,

@@ -1718,6 +1718,8 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           Macro.throwErrorAt stx ("tl.arange: " ++ toString length ++
             " elements exceed Triton's maximum of 1048576: Triton rejects this")
       expandArangeRangeWithEnv env s e
+  | `(tritonExpr| tl.__descriptor_read($last:tritonExpr, $read:tritonExpr $[, $rows?:tritonExpr]?)) =>
+      expandDescriptorRead expandExpr env last read rows?
   | `(tritonExpr| tl.__uniform32_profiled($input:tritonExpr)) => do
       expandDirectUniform32 (← expandExpr env input)
   | `(tritonExpr| tl.__unsigned_add_profiled($width:num, $lt:term, $rt:term,
@@ -3809,6 +3811,253 @@ partial def expandSwizzleBindings (stx : Syntax) : MacroM Syntax := do
       return .node info kind out
   | other => return other
 
+/-- A tensor descriptor bound by `d = tl.make_tensor_descriptor(…)`. Its
+shape and leading strides are the int64 values read when it was made. -/
+structure DescriptorInfo where
+  name : String
+  base : TSyntax `tritonExpr
+  shape : Array (TSyntax `tritonExpr)
+  strides : Array (TSyntax `tritonExpr)
+  block : Array (TSyntax `tritonExpr)
+
+namespace DescriptorInfo
+
+/-- The int64 coordinates `offset … offset + size - 1` of one axis. -/
+def coordinate (offset size : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+  `(tritonExpr| (tl.to_tensor($offset).to(tl.int64) + tl.arange(0, $size).to(tl.int64)))
+
+/-- A per-axis tensor placed on axis `k` of the block. -/
+def place (d : DescriptorInfo) (k : Nat) (e : TSyntax `tritonExpr) :
+    MacroM (TSyntax `tritonExpr) := do
+  if d.block.size == 1 then return e
+  let one ← `(tritonExpr| 1)
+  let dims := (Array.range d.block.size).map fun j => if j == k then d.block[k]! else one
+  `(tritonExpr| tl.reshape($e, [$dims,*]))
+
+/-- The element address and the in-bounds mask of a block whose per-axis
+coordinates, already placed, are `coords`: the address is
+`Σ coordinate * stride` and a lane is in bounds when every coordinate is
+inside the tensor. -/
+def access (d : DescriptorInfo) (coords : Array (TSyntax `tritonExpr)) :
+    MacroM (TSyntax `tritonExpr × TSyntax `tritonExpr) := do
+  let rank := d.block.size
+  let mut address? : Option (TSyntax `tritonExpr) := none
+  let mut mask? : Option (TSyntax `tritonExpr) := none
+  for k in [:rank] do
+    let c := coords[k]!
+    let stride := d.strides[k]!
+    let size := d.shape[k]!
+    let term ← if k + 1 == rank then pure c else `(tritonExpr| ($c * $stride))
+    address? := some (← match address? with
+      | none => pure term
+      | some a => `(tritonExpr| ($a + $term)))
+    let inside ← `(tritonExpr| (($c >= 0) & ($c < $size)))
+    mask? := some (← match mask? with
+      | none => pure inside
+      | some m => `(tritonExpr| ($m & $inside)))
+  match address?, mask? with
+  | some a, some m => return (a, m)
+  | _, _ => Macro.throwError "tl.make_tensor_descriptor: internal error: empty descriptor"
+
+/-- Address and mask of the block at `offsets`. -/
+def blockAccess (d : DescriptorInfo) (ctx : String) (offsets : Array (TSyntax `tritonExpr)) :
+    MacroM (TSyntax `tritonExpr × TSyntax `tritonExpr) := do
+  unless offsets.size == d.block.size do
+    Macro.throwError s!"{ctx}: expected {d.block.size} offsets, but got {offsets.size}"
+  let mut coords := #[]
+  for k in [:d.block.size] do
+    coords := coords.push (← d.place k (← coordinate offsets[k]! d.block[k]!))
+  d.access coords
+
+/-- Address and mask of the rows `rows` at column offset `column`, for
+`gather` and `scatter`. -/
+def rowAccess (d : DescriptorInfo) (ctx : String) (rows column : TSyntax `tritonExpr) :
+    MacroM (TSyntax `tritonExpr × TSyntax `tritonExpr) := do
+  unless d.block.size == 2 do
+    Macro.throwError s!"{ctx}: descriptor must be 2D; Triton rejects another"
+  unless pythonIntegerLiteralValue? d.block[0]! == some 1 do
+    Macro.throwError s!"{ctx}: descriptor block must have 1 row; Triton rejects another"
+  let r ← `(tritonExpr| tl.expand_dims(($rows).to(tl.int64), 1))
+  let columns ← coordinate column d.block[1]!
+  let c ← `(tritonExpr| tl.expand_dims($columns, 0))
+  d.access #[r, c]
+
+end DescriptorInfo
+
+/-- The positional list `[a, b, …]` of a method argument. -/
+private def descriptorListArg? (arg : TSyntax `tritonMethodArg) :
+    Option (Array (TSyntax `tritonExpr)) :=
+  match arg with
+  | `(tritonMethodArg| [$xs:tritonExpr,*]) => some xs.getElems
+  | _ => none
+
+private def descriptorExprArg? (arg : TSyntax `tritonMethodArg) : Option (TSyntax `tritonExpr) :=
+  match arg with
+  | `(tritonMethodArg| $e:tritonExpr) => some e
+  | _ => none
+
+/-- A method argument that parses both as an expression and as a keyword
+form, such as a bare number, is read as the expression. -/
+private def descriptorArg (a : Syntax) : TSyntax `tritonMethodArg :=
+  if a.getKind == choiceKind then
+    ⟨(a.getArgs.find? fun alt =>
+      (descriptorExprArg? ⟨alt⟩).isSome || (descriptorListArg? ⟨alt⟩).isSome).getD a⟩
+  else ⟨a⟩
+
+/-- `d = tl.make_tensor_descriptor(…)`: record `d` and bind what it reads. -/
+def descriptorCreation? (st : Syntax) :
+    StateT (Array DescriptorInfo) MacroM (Option (Array Syntax)) := do
+  let make (d : Ident) (base : TSyntax `tritonExpr)
+      (shape strides block : Array (TSyntax `tritonExpr)) (padding? : Option (TSyntax `str)) :
+      StateT (Array DescriptorInfo) MacroM (Option (Array Syntax)) := do
+    let ctx := "tl.make_tensor_descriptor"
+    let name := d.getId.eraseMacroScopes.toString
+    if (← get).any (·.name == name) then
+      Macro.throwErrorAt d s!"{ctx}: `{name}` already names a tensor descriptor; bind each descriptor to its own name"
+    let rank := shape.size
+    unless 1 ≤ rank && rank ≤ 5 do
+      Macro.throwError s!"{ctx}: Expected 1 <= ndim <= 5 but got {rank} dimensions"
+    unless strides.size == rank do
+      Macro.throwError s!"{ctx}: Expected {rank} strides but got {strides.size}"
+    unless block.size == rank do
+      Macro.throwError s!"{ctx}: Expected block_shape to have {rank} dimensions but got {block.size}"
+    unless pythonIntegerLiteralValue? strides[rank - 1]! == some 1 do
+      Macro.throwError s!"{ctx}: the last stride must be the literal 1; Triton rejects another"
+    for b in block do
+      if let some n := pythonIntegerLiteralValue? b then
+        unless n > 0 && n.toNat &&& (n.toNat - 1) == 0 do
+          Macro.throwErrorAt b s!"{ctx}: a block dimension must be a power of 2; Triton rejects another"
+    if let some p := padding? then
+      if p.getString == "nan" then
+        Macro.throwErrorAt p s!"{ctx}: padding_option=\"nan\" is not supported: the value model has no NaN"
+      unless p.getString == "zero" do
+        Macro.throwErrorAt p s!"{ctx}: padding_option must be \"zero\"; Triton accepts \"zero\" and \"nan\""
+    let hidden (part : String) (k : Nat) : Ident :=
+      mkIdent (Name.mkSimple s!"__desc_{name}_{part}_{k}")
+    let mut stmts : Array Syntax := #[]
+    let mut baseRef := base
+    unless base.raw.isIdent || (base.raw.getNumArgs == 1 && base.raw[0].isIdent) do
+      let b := mkIdent (Name.mkSimple s!"__desc_{name}_base")
+      stmts := stmts.push (← `(tritonStmt| $b:ident = $base)).raw
+      baseRef ← `(tritonExpr| $b:ident)
+    let mut shapeRefs := #[]
+    let mut strideRefs := #[]
+    for k in [:rank] do
+      let s := hidden "shape" k
+      let size := shape[k]!
+      let stride := strides[k]!
+      stmts := stmts.push (← `(tritonStmt| $s:ident = tl.to_tensor($size).to(tl.int64))).raw
+      shapeRefs := shapeRefs.push (← `(tritonExpr| $s:ident))
+      if k + 1 < rank then
+        let t := hidden "stride" k
+        stmts := stmts.push (← `(tritonStmt| $t:ident = tl.to_tensor($stride).to(tl.int64))).raw
+        strideRefs := strideRefs.push (← `(tritonExpr| $t:ident))
+      else
+        strideRefs := strideRefs.push strides[k]!
+    modify (·.push { name, base := baseRef, shape := shapeRefs, strides := strideRefs, block })
+    return some stmts
+  match (⟨st⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| $d:ident = tl.make_tensor_descriptor($base:tritonExpr, $n1:ident = [$shape:tritonExpr,*],
+      $n2:ident = [$strides:tritonExpr,*], $n3:ident = [$block:tritonExpr,*]
+      $[, padding_option= $padding?:str]?)) =>
+      unless n1.getId.eraseMacroScopes.toString == "shape" &&
+          n2.getId.eraseMacroScopes.toString == "strides" &&
+          n3.getId.eraseMacroScopes.toString == "block_shape" do
+        Macro.throwError "tl.make_tensor_descriptor: write `shape=[…], strides=[…], block_shape=[…]` in this order"
+      make d base shape.getElems strides.getElems block.getElems padding?
+  | `(tritonStmt| $d:ident = tl.make_tensor_descriptor($base:tritonExpr, [$shape:tritonExpr,*],
+      [$strides:tritonExpr,*], [$block:tritonExpr,*] $[, padding_option= $padding?:str]?)) =>
+      make d base shape.getElems strides.getElems block.getElems padding?
+  | _ => return none
+
+/-- A method call on a recorded descriptor, as the internal read or write
+form; any other syntax is returned unchanged. -/
+def descriptorUse (st : Syntax) : StateT (Array DescriptorInfo) MacroM Syntax := do
+  let split (f : Ident) : Option (String × String) :=
+    match f.getId.eraseMacroScopes with
+    | .str p m => some (p.toString, m)
+    | _ => none
+  let lookup (f : Ident) : StateT (Array DescriptorInfo) MacroM (Option (DescriptorInfo × String)) := do
+    let some (owner, method) := split f | return none
+    let some d := (← get).find? (·.name == owner) | return none
+    return some (d, method)
+  let maskId := mkIdent `mask
+  let otherId := mkIdent `other
+  if st.getKind == ``tritonMakeTensorDescriptor ||
+      st.getKind == ``tritonMakeTensorDescriptorPositional then
+    Macro.throwErrorAt st "tl.make_tensor_descriptor: bind the descriptor to a name, `d = tl.make_tensor_descriptor(…)`, and use `d.load([…])`, `d.store([…], value)` and its other methods"
+  if st.getKind == ``tritonDottedTensorMethodCall then
+    match st[0].isIdent with
+    | Bool.true =>
+        let f : Ident := ⟨st[0]⟩
+        let some (d, method) ← lookup f | return st
+        let ctx := s!"{d.name}.{method}"
+        let last := d.block[d.block.size - 1]!
+        let base := d.base
+        let args := st[2].getSepArgs.map descriptorArg
+        if method == "load" then
+          let some offsets := (if args.size == 1 then descriptorListArg? args[0]! else none) |
+            Macro.throwErrorAt f s!"{ctx}: write `{d.name}.load([offset, …])`"
+          let (address, mask) ← d.blockAccess ctx offsets
+          return (← `(tritonExpr| tl.__descriptor_read($last,
+            tl.load($base + $address, $maskId:ident = $mask:tritonExpr, $otherId:ident = 0)))).raw
+        else if method == "gather" then
+          let some rows := (if args.size == 2 then descriptorExprArg? args[0]! else none) |
+            Macro.throwErrorAt f s!"{ctx}: descriptor gather only supports 2D indexing: `{d.name}.gather(x_offsets, y_offset)`"
+          let some column := descriptorExprArg? args[1]! |
+            Macro.throwErrorAt f s!"{ctx}: descriptor gather only supports 2D indexing: `{d.name}.gather(x_offsets, y_offset)`"
+          let (address, mask) ← d.rowAccess ctx rows column
+          return (← `(tritonExpr| tl.__descriptor_read($last,
+            tl.load($base + $address, $maskId:ident = $mask:tritonExpr, $otherId:ident = 0), $rows))).raw
+        else
+          Macro.throwErrorAt f s!"{ctx}: a tensor descriptor has `load` and `gather` as values, and `store`, `scatter` and `atomic_add`, `atomic_min`, `atomic_max`, `atomic_and`, `atomic_or`, `atomic_xor` as statements"
+    | Bool.false => return st
+  else if st.getKind == ``tritonDescriptorCall then
+    match st[0].isIdent with
+    | Bool.true =>
+        let f : Ident := ⟨st[0]⟩
+        let some (d, method) ← lookup f | return st
+        let ctx := s!"{d.name}.{method}"
+        let last := d.block[d.block.size - 1]!
+        let base := d.base
+        let args := st[2].getSepArgs.map descriptorArg
+        let kind : TSyntax `str := Syntax.mkStrLit method
+        if ["store", "atomic_add", "atomic_min", "atomic_max", "atomic_and", "atomic_or",
+            "atomic_xor"].contains method then
+          let some offsets := (if args.size == 2 then descriptorListArg? args[0]! else none) |
+            Macro.throwErrorAt f s!"{ctx}: write `{ctx}([offset, …], value)`"
+          let some value := descriptorExprArg? args[1]! |
+            Macro.throwErrorAt f s!"{ctx}: write `{ctx}([offset, …], value)`"
+          let (address, mask) ← d.blockAccess ctx offsets
+          return (← `(tritonStmt| tl.__descriptor_write($kind, $last,
+            $base + $address, $mask, $value))).raw
+        else if method == "scatter" then
+          let exprs := args.filterMap descriptorExprArg?
+          unless args.size == 3 && exprs.size == 3 do
+            Macro.throwErrorAt f s!"{ctx}: descriptor scatter only supports 2D indexing: `{ctx}(value, x_offsets, y_offset)`"
+          let value := exprs[0]!
+          let rows := exprs[1]!
+          let (address, mask) ← d.rowAccess ctx rows exprs[2]!
+          return (← `(tritonStmt| tl.__descriptor_write($kind, $last,
+            $base + $address, $mask, $value, $rows))).raw
+        else
+          Macro.throwErrorAt f s!"{ctx}: `load` and `gather` are values; the statements of a tensor descriptor are `store`, `scatter` and `atomic_add`, `atomic_min`, `atomic_max`, `atomic_and`, `atomic_or`, `atomic_xor`"
+    | Bool.false => return st
+  else return st
+
+/-- Resolve every tensor-descriptor creation and method call, at any depth
+and in source order. -/
+partial def expandDescriptorForms (stx : Syntax) : StateT (Array DescriptorInfo) MacroM Syntax := do
+  match stx with
+  | .node info kind args =>
+      let mut out : Array Syntax := #[]
+      for arg in args do
+        match ← descriptorCreation? arg with
+        | some stmts => out := out ++ stmts
+        | none => out := out.push (← descriptorUse (← expandDescriptorForms arg))
+      return .node info kind out
+  | other => return other
+
 /-- Signed-use propagation must not turn arithmetic on an already typed
 floating register into integer arithmetic merely because its other operand
 is an invocation integer. -/
@@ -5667,6 +5916,56 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
         ← `(ComputeStmt.alg (Stmt.ifThen (Op.constBool Bool.false) [])), env,
         Bool.false)
+  | `(tritonStmt| $f:ident($_:tritonMethodArg,*)) =>
+      Macro.throwErrorAt f ("`" ++ f.getId.eraseMacroScopes.toString ++
+        "(…)` is not a statement: only the methods of a tensor descriptor bound by `d = tl.make_tensor_descriptor(…)` are")
+  | `(tritonStmt| tl.__descriptor_write($kind:str, $last:tritonExpr, $p:tritonExpr,
+      $mask:tritonExpr, $v:tritonExpr $[, $rows?:tritonExpr]?)) => do
+      -- A tensor-descriptor `store`, `scatter` or atomic update, as the
+      -- masked statement on the block's lanes: Triton 3.7.1 skips the lanes
+      -- outside the tensor.
+      let method := kind.getString
+      let ctx := "tensor descriptor " ++ method
+      let maskId := mkIdent `mask
+      let otherId := mkIdent `other
+      let probe ← `(tritonExpr| tl.load($p, $maskId:ident = $mask:tritonExpr, $otherId:ident = 0))
+      let probe' ← expandExpr env probe
+      let realBits := if ← float64Pointer p then 64 else 32
+      let element ← descriptorElement env ctx probe' (← annotate probe) last (some realBits)
+      if let some rows := rows? then
+        checkDescriptorRows ctx (← expandExpr env rows) element last
+      let v' ← expandExpr env v
+      unless v'.shape.eq probe'.shape do
+        Macro.throwError (ctx ++ ": the value must have the descriptor's block shape; Triton rejects another")
+      if method != "store" && method != "scatter" then
+        -- Triton casts a stored value to the element type, and rejects an
+        -- atomic operand of another type.
+        let vAnnotated ← annotate v
+        let valueElement ← descriptorElement env ctx v' vAnnotated (← `(tritonExpr| 1024))
+        let valueElement := if v'.dtype == .real && v'.computeDType?.isNone then none else valueElement
+        let sameKind := (v'.dtype == probe'.dtype) ||
+          ([DInfo.int, .int32, .int8].contains v'.dtype && [DInfo.int, .int32, .int8].contains probe'.dtype)
+        unless sameKind && (valueElement.isNone || element.isNone || valueElement == element) do
+          Macro.throwError (ctx ++ ": the value must have the descriptor's element type; Triton rejects another")
+        if let some (cls, bits) := element then
+          let allowed : Bool :=
+            if method == "atomic_add" then
+              [("u", 32), ("i", 32), ("u", 64), ("f", 32), ("f", 16)].contains (cls, bits)
+            else cls != "f" && (bits == 32 || bits == 64)
+          unless allowed do
+            if method != "atomic_add" && cls == "f" && bits == 16 then
+              Macro.throwError (ctx ++ ": a 16-bit floating element type needs native TMA support in Triton, which depends on the target; it is not supported")
+            Macro.throwError (ctx ++ ": Unsupported dtype; Triton rejects this element type")
+      let stmt ← match method with
+        | "store" | "scatter" => `(tritonStmt| tl.store($p, $v, $maskId:ident = $mask:tritonExpr))
+        | "atomic_add" => `(tritonStmt| tl.atomic_add($p, $v, $maskId:ident = $mask:tritonExpr))
+        | "atomic_min" => `(tritonStmt| tl.atomic_min($p, $v, $maskId:ident = $mask:tritonExpr))
+        | "atomic_max" => `(tritonStmt| tl.atomic_max($p, $v, $maskId:ident = $mask:tritonExpr))
+        | "atomic_and" => `(tritonStmt| tl.atomic_and($p, $v, $maskId:ident = $mask:tritonExpr))
+        | "atomic_or" => `(tritonStmt| tl.atomic_or($p, $v, $maskId:ident = $mask:tritonExpr))
+        | "atomic_xor" => `(tritonStmt| tl.atomic_xor($p, $v, $maskId:ident = $mask:tritonExpr))
+        | _ => Macro.throwError (ctx ++ ": internal error: unknown descriptor statement")
+      expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts stmt
   | `(tritonStmt| tl.assume($cond:tritonExpr)) => do
       -- Triton 3.7.1 emits `llvm.assume`: a program that reaches it with a
       -- false condition has no defined behaviour. The statement changes no
@@ -6441,13 +6740,29 @@ def dottedTensorMethod? (id : Syntax) : Option (String × String) :=
       else none
   | _ => none
 
-private def isTensorMethodNode (stx : Syntax) : Bool :=
+/-- The names bound by `d = tl.make_tensor_descriptor(…)`, at any depth. A
+method of such a name is a tensor-descriptor method, not a tensor member. -/
+partial def tensorDescriptorNames (stx : Syntax) : List String :=
+  match stx with
+  | .node _ _ args =>
+      let here :=
+        if args.size ≥ 3 && args[0]!.isIdent &&
+            (args.any fun a => a.getKind == ``tritonMakeTensorDescriptor ||
+              a.getKind == ``tritonMakeTensorDescriptorPositional) then
+          [args[0]!.getId.eraseMacroScopes.toString]
+        else []
+      here ++ args.toList.flatMap tensorDescriptorNames
+  | _ => []
+
+private def isTensorMethodNode (descriptors : List String) (stx : Syntax) : Bool :=
   match stx with
   | .node _ kind args =>
       kind == ``tritonTensorMethodCall ||
       ((kind == ``tritonDottedTensorMethodCall || kind == ``tritonSourceHelperCall ||
           kind == ``tritonSourceIsFP64Dotted) &&
-        (dottedTensorMethod? args[0]!).isSome)
+        match dottedTensorMethod? args[0]! with
+        | some (recv, _) => !descriptors.contains recv
+        | none => Bool.false)
   | _ => Bool.false
 
 private def tensorMethodCallText (ref : Syntax) (name recv inner close : String) :
@@ -6464,23 +6779,23 @@ private def tensorMethodCallText (ref : Syntax) (name recv inner close : String)
 
 /-- Source text of a subtree, with every tensor method rendered as the
 corresponding `tl.f(x, ...)` call. -/
-partial def renderTensorMethods (stx : Syntax) : TermElabM String := do
+partial def renderTensorMethods (descriptors : List String) (stx : Syntax) : TermElabM String := do
   let concat (args : Array Syntax) : TermElabM String :=
-    args.foldlM (fun acc a => do return acc ++ (← renderTensorMethods a)) ""
+    args.foldlM (fun acc a => do return acc ++ (← renderTensorMethods descriptors a)) ""
   match stx with
   | .node _ kind args =>
       if kind == choiceKind then
-        renderTensorMethods args[0]!
+        renderTensorMethods descriptors args[0]!
       else if kind == ``tritonTensorMethodCall then
-        let recv ← renderTensorMethods args[0]!
+        let recv ← renderTensorMethods descriptors args[0]!
         let name := args[2]!.getId.eraseMacroScopes.toString
-        tensorMethodCallText stx name recv (← renderTensorMethods args[4]!)
-          (← renderTensorMethods args[5]!)
-      else if isTensorMethodNode stx then
+        tensorMethodCallText stx name recv (← renderTensorMethods descriptors args[4]!)
+          (← renderTensorMethods descriptors args[5]!)
+      else if isTensorMethodNode descriptors stx then
         let some (recv, name) := dottedTensorMethod? args[0]! | concat args
         -- `ident ( args )`: the arguments sit between the parentheses.
         let inner ← concat (args.extract 2 (args.size - 1))
-        tensorMethodCallText stx name recv inner (← renderTensorMethods args.back!)
+        tensorMethodCallText stx name recv inner (← renderTensorMethods descriptors args.back!)
       else concat args
   | other => return other.reprint.getD ""
 
@@ -6515,26 +6830,27 @@ partial def rejectMissingTritonFunctions (stx : Syntax) : TermElabM Unit := do
     args.forM rejectMissingTritonFunctions
 
 /-- Rewrite every tensor method call in a statement to its function form. -/
-partial def desugarTensorMethods (stx : Syntax) : TermElabM Syntax := do
+partial def desugarTensorMethods (descriptors : List String) (stx : Syntax) : TermElabM Syntax := do
   if stx.getKind == ``tritonCastBitcast || stx.getKind == ``tritonCastBitcastLower then
-    let x : TSyntax `tritonExpr := ⟨← desugarTensorMethods stx[1]⟩
+    let x : TSyntax `tritonExpr := ⟨← desugarTensorMethods descriptors stx[1]⟩
     let dt : TSyntax `tritonDType := ⟨stx[3]⟩
     return (← withRef stx `(tritonExpr| tl.bitcast($x, $dt))).raw
-  if isTensorMethodNode stx then
-    let text ← renderTensorMethods stx
+  if isTensorMethodNode descriptors stx then
+    let text ← renderTensorMethods descriptors stx
     match Parser.runParserCategory (← getEnv) `tritonExpr text with
     | .ok parsed => return setTensorMethodInfo stx parsed
     | .error err =>
         throwErrorAt stx m!"tensor method: the function form `{text.trimAscii}` is not supported by the DSL ({err})"
   match stx with
-  | .node info kind args => return .node info kind (← args.mapM desugarTensorMethods)
+  | .node info kind args => return .node info kind (← args.mapM (desugarTensorMethods descriptors))
   | other => return other
 
 elab_rules : term
   | `(triton { $stmts:tritonStmt* }) => do
       for st in stmts do rejectMissingTritonFunctions st.raw
+      let descriptors := stmts.toList.flatMap fun st => tensorDescriptorNames st.raw
       let stmts : Array (TSyntax `tritonStmt) ←
-        stmts.mapM fun st => do return ⟨← desugarTensorMethods st.raw⟩
+        stmts.mapM fun st => do return ⟨← desugarTensorMethods descriptors st.raw⟩
       -- Pre-pass: scan the body for identifiers that appear in `.nat`-pinning
       -- positions (offsets of static-ptr-add chains). The `expandStmt` cases
       -- for `name = tl.load(p)` / `name := tl.load(p)` consult this list
@@ -6545,7 +6861,8 @@ elab_rules : term
       let natEqAliases ← collectLocalNatEqAliases
       let finiteSourceExternalNames ← collectFiniteSourceExternalNames
       let expanded ← liftMacroM do
-        let swizzled := (← expandSwizzleBindings (mkNullNode (stmts.map (·.raw)))).getArgs
+        let resolved ← (expandDescriptorForms (mkNullNode (stmts.map (·.raw)))).run' #[]
+        let swizzled := (← expandSwizzleBindings resolved).getArgs
         let sourceStmts ← swizzled.toList.mapM fun st => do
           return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st)⟩ : TSyntax `tritonStmt)
         let mut explicitPorts : Option (Array (TSyntax `term) × Array (TSyntax `term)) := none

@@ -917,6 +917,7 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.gather($a:tritonExpr, $_:tritonExpr, - $_:num))
   | `(tritonExpr| tl.gather($a:tritonExpr, $_:tritonExpr, axis = $_:num))
   | `(tritonExpr| tl.gather($a:tritonExpr, $_:tritonExpr, axis = - $_:num)) => signedWidthIn env regionWidth a
+  | `(tritonExpr| tl.__descriptor_read($_:tritonExpr, $a:tritonExpr $[, $_:tritonExpr]?)) => signedWidthIn env regionWidth a
   -- `tl.to_tensor` of a Python integer is int32, or int64 outside its range.
   | `(tritonExpr| tl.to_tensor($a:tritonExpr)) =>
       match pythonConstant? a with
@@ -1075,6 +1076,7 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.gather($a:tritonExpr, $_:tritonExpr, - $_:num))
   | `(tritonExpr| tl.gather($a:tritonExpr, $_:tritonExpr, axis = $_:num))
   | `(tritonExpr| tl.gather($a:tritonExpr, $_:tritonExpr, axis = - $_:num)) => unsignedWidthIn env regionWidth a
+  | `(tritonExpr| tl.__descriptor_read($_:tritonExpr, $a:tritonExpr $[, $_:tritonExpr]?)) => unsignedWidthIn env regionWidth a
   | `(tritonExpr| tl.to_tensor($a:tritonExpr)) => unsignedWidthIn env regionWidth a
   | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) =>
       match unsignedWidthIn env regionWidth a, unsignedWidthIn env regionWidth b with
