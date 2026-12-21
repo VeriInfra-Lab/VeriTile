@@ -224,7 +224,9 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       Tile.reduceMaxTyped dtype axis Bool.false (← evalOp a s)
   | .argMin axis a, s => return Tile.argMinDrop axis (← evalOp a s)
   | .sort axis a, s => return Tile.sortAxis axis (← evalOp a s)
+  | .bitonicMerge descending axis a, s => return Tile.bitonicMergeAxis descending axis (← evalOp a s)
   | .sortInt axis a, s => return Tile.sortAxisInt axis (← evalOp a s)
+  | .bitonicMergeInt descending axis a, s => return Tile.bitonicMergeAxisInt descending axis (← evalOp a s)
   | .dot (batch := batch) a b _, s => do
       let va ← evalOp a s
       let vb ← evalOp b s
@@ -282,6 +284,10 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .reshape _ a, s => return Tile.reshape (← evalOp a s)
   | .remap _ map a, s => return Tile.remap map (← evalOp a s)
   | .join a b, s => return Tile.join (← evalOp a s) (← evalOp b s)
+  | .gather _ f a b, s => do
+      let va ← evalOp a s
+      let vb ← evalOp b s
+      Tile.gather f va vb
   | .split side a, s => return Tile.split side (← evalOp a s)
   | .ptrBase region, _ => some (Tile.scalar (Region.cast region, 0))
   | .ptrAdd bc ptr off, s => do

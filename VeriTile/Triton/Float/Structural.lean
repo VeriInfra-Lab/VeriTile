@@ -895,12 +895,16 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       if TileShape.axisDim _ axis = 0 then none else (M.indexedMax p dtype axis v).map Prod.fst
   | .argMin .., _ => none
   | .sort .., _ => none
+  | .bitonicMerge .., _ => none
   | .scanInt op axis direction e, s => do
       let v ← evalOp M p e s
       return (Tile.scanInt op axis direction ⟨v⟩).data
   | .sortInt axis e, s => do
       let v ← evalOp M p e s
       return (Tile.sortAxisInt axis ⟨v⟩).data
+  | .bitonicMergeInt descending axis e, s => do
+      let v ← evalOp M p e s
+      return (Tile.bitonicMergeAxisInt descending axis ⟨v⟩).data
   | .dot (options := options) a b, s => do
       let va ← evalOp M p a s
       let vb ← evalOp M p b s
@@ -928,6 +932,15 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       return fun i =>
         let parts := TileShape.splitLastIndex shape i
         if parts.2.val = 0 then va parts.1 else vb parts.1
+  | .gather (dtype := dtype) outSh f a b, s => do
+      let va ← evalOp M p a s
+      let vb ← evalOp M p b s
+      if (TileShape.allIndices outSh).all (fun i => (f i (vb i)).isSome) then
+        some (fun i =>
+          match f i (vb i) with
+          | some j => va j
+          | none => defaultValue dtype)
+      else none
   | .split (shape := shape) side a, s => do
       let v ← evalOp M p a s
       return fun i => v (TileShape.appendAxisIndex shape i side)

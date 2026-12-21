@@ -2721,6 +2721,128 @@ partial def expandTopk (expandExpr : ExprExpander) (env : Env) (e : TSyntax `tri
     size := size / 2
   expandExpr env cur
 
+/-- `tl.bitonic_merge(x, dim=None, descending=False)`: Triton's fixed
+compare-and-swap network on the last dimension. -/
+partial def expandBitonicMerge (expandExpr : ExprExpander) (env : Env)
+    (e : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
+  -- Triton 3.7.1 `standard.bitonic_merge` views the whole tensor as a
+  -- hypercube of 2s and runs `log2` of the last dimension rounds of
+  -- `_compare_and_swap`, from the widest pairing down to neighbours. The
+  -- rounds touch only the bits of the last dimension, so every row is merged
+  -- on its own. The result is ordered when the row is bitonic.
+  let e' ← expandExpr env e
+  let .dims dims := e'.shape
+  let rank := dims.length
+  if rank == 0 then Macro.throwError "tl.bitonic_merge: rank-≥ 1 input required"
+  let mut descending := Bool.false
+  let mut dim? : Option Int := none
+  for kw in kwargs do
+    let mut given : Option Int := none
+    match kw with
+    | `(tritonReduceKwarg| $n:num) => given := some n.getNat
+    | `(tritonReduceKwarg| - $n:num) => given := some (-(n.getNat : Int))
+    | `(tritonReduceKwarg| $name:ident = $val:tritonExpr) =>
+        let nm := name.getId.toString
+        if nm == "dim" then
+          match pythonIntegerLiteralValue? val with
+          | some v => given := some v
+          | none => Macro.throwError "tl.bitonic_merge: `dim=` must be a numeric literal"
+        else if nm == "descending" then
+          match val with
+          | `(tritonExpr| False) => descending := Bool.false
+          | `(tritonExpr| True) => descending := Bool.true
+          | _ => Macro.throwError "tl.bitonic_merge: `descending=` must be True or False"
+        else
+          Macro.throwError ("tl.bitonic_merge: unsupported kwarg `" ++ nm ++ "`")
+    | _ => Macro.throwError "tl.bitonic_merge: only `dim = N` and `descending = …` are supported"
+    if let some v := given then
+      if dim?.isSome then Macro.throwError "tl.bitonic_merge: duplicate dim argument"
+      dim? := some v
+  if let some v := dim? then
+    unless v == (rank : Int) - 1 do
+      Macro.throwError ("tl.bitonic_merge: dim " ++ toString v ++ " is not the last dimension " ++
+        toString (rank - 1) ++ "; Triton rejects this")
+  let isPow2 (m : Nat) : Bool := m > 0 && m &&& (m - 1) == 0
+  for d in dims do
+    let some n := termNatLit? d |
+      Macro.throwError "tl.bitonic_merge: every dimension must be a literal"
+    unless isPow2 n do
+      Macro.throwError "tl.bitonic_merge: every dimension must be a power of two; Triton rejects another"
+  if literalProduct? [dims.getLast!] == some 1 then
+    Macro.throwError "tl.bitonic_merge: the last dimension must be at least 2; Triton rejects a single lane"
+  let flag := mkIdent `descending
+  let order ← if descending then `(tritonExpr| True) else `(tritonExpr| False)
+  -- The merge moves elements, so a bf16 or fp16 result keeps its type. The
+  -- values are compared after an exact widening and narrowed back unchanged.
+  if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
+    let wide ← expandExpr env
+      (← `(tritonExpr| tl.bitonic_merge(($e:tritonExpr).to(tl.float32), $flag:ident = $order:tritonExpr)))
+    return ← explicitFloatCast e'.dtype wide
+  -- A Bool tile is merged as its 0/1 values.
+  if e'.dtype == .bool then
+    return ← expandExpr env
+      (← `(tritonExpr| tl.bitonic_merge(($e:tritonExpr).to(tl.uint8), $flag:ident = $order:tritonExpr) != 0))
+  let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString (rank - 1))⟩
+  let desc ← if descending then `(Bool.true) else `(Bool.false)
+  -- An integer merge moves exact integers and keeps the element type.
+  if [DInfo.nat, .int, .int32, .int8].contains e'.dtype then
+    if e'.dtype == .nat then
+      return { e' with term := ← `(Op.castIntToNat
+        (Op.bitonicMergeInt $desc (⟨$axisLit, by simp⟩) (Op.castNatToInt $e'.term))) }
+    return { e' with term := ← `(Op.bitonicMergeInt $desc (⟨$axisLit, by simp⟩) $e'.term) }
+  let eTerm ← widenedMathTerm "tl.bitonic_merge" e'
+  keepFloatingPrecision "tl.bitonic_merge"
+    (← `(Op.bitonicMerge $desc (⟨$axisLit, by simp⟩) $eTerm)) e' .real e'.shape
+
+/-- `tl.gather(src, index, axis)`: lane `i` of the result is the source lane
+whose `axis` coordinate is `index[i]` and whose other coordinates are those
+of `i`. -/
+partial def expandGather (expandExpr : ExprExpander) (env : Env)
+    (src index : TSyntax `tritonExpr) (axisArg : Int) : MacroM EOut := do
+  -- Triton 3.7.1 `semantic.gather`: the index is an integer tensor of the
+  -- source's rank whose dimensions match the source's outside `axis`; a
+  -- negative `axis` counts from the end; the result has the index's shape
+  -- and the source's element type. An index outside the gathered dimension
+  -- has no stated meaning, so the expression has no value there.
+  let s' ← expandExpr env src
+  let i' ← expandExpr env index
+  if [DInfo.ptr, .blockPtr].contains s'.dtype then
+    Macro.throwError "tl.gather: a pointer source is not supported"
+  if i'.dtype == .bool then
+    Macro.throwError "tl.gather: a Bool index is not supported"
+  unless [DInfo.nat, .int, .int32, .int8].contains i'.dtype do
+    Macro.throwError "tl.gather: index must be an integer tensor"
+  let .dims ds := s'.shape
+  let .dims di := i'.shape
+  let rank : Int := ds.length
+  if ds.isEmpty then Macro.throwError "tl.gather: rank-≥ 1 source required"
+  unless di.length == ds.length do
+    Macro.throwError "tl.gather: source and index must have the same rank; Triton rejects another"
+  if axisArg < -rank || axisArg ≥ rank then
+    Macro.throwError ("tl.gather: axis `" ++ toString axisArg ++ "` out of bounds for rank " ++
+      toString ds.length)
+  let ax : Nat := (if axisArg < 0 then axisArg + rank else axisArg).toNat
+  unless (SInfo.dims (ds.set ax di[ax]!)).eq i'.shape do
+    Macro.throwError "tl.gather: every index dimension other than `axis` must match the source's; Triton rejects another"
+  let idx : TSyntax `term ← `(idx)
+  let k : TSyntax `term ← `(k)
+  let h : TSyntax `term ← `(h)
+  let mut coords : List (TSyntax `term) := []
+  for pos in [:ds.length] do
+    if pos == ax then
+      coords := coords ++ [← `(⟨Int.toNat $k, ($h).2⟩)]
+    else
+      coords := coords ++ [← coordProjTerm idx pos]
+  let lane ← indexTupleTerm coords
+  let size := ds[ax]!
+  let outShape ← i'.shape.term
+  let indexTerm ← if i'.dtype == .nat then `(Op.castNatToInt $i'.term) else pure i'.term
+  let term ← `(Op.gather $outShape
+    (fun idx k => if h : 0 ≤ k ∧ Int.toNat k < $size then some $lane else none)
+    $s'.term $indexTerm)
+  let out ← keepFloatingPrecision "tl.gather" term s' s'.dtype i'.shape
+  pure out
+
 /-- `tl.histogram(x, bins)`: an int32 count of each value `0 … bins - 1`. -/
 partial def expandHistogram (expandExpr : ExprExpander) (env : Env) (e : TSyntax `tritonExpr)
     (n : TSyntax `num) (mask? : Option (TSyntax `tritonExpr)) : MacroM EOut := do

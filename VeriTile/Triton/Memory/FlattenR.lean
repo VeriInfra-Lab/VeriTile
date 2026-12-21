@@ -228,7 +228,9 @@ def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op 
   | .indexedMaxValue _ _ a => a.SafeAtR R bounds s
   | .argMin _ a => a.SafeAtR R bounds s
   | .sort _ a => a.SafeAtR R bounds s
+  | .bitonicMerge _ _ a => a.SafeAtR R bounds s
   | .sortInt _ a => a.SafeAtR R bounds s
+  | .bitonicMergeInt _ _ a => a.SafeAtR R bounds s
   | .dot a b _ => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .dotAcc _ _ _ a b acc _ => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s ∧ acc.SafeAtR R bounds s
   | .dotTyped _ _ _ a b _ => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
@@ -237,6 +239,7 @@ def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op 
   | .reshape _ a => a.SafeAtR R bounds s
   | .remap _ _ a => a.SafeAtR R bounds s
   | .join a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
+  | .gather _ _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .split _ a => a.SafeAtR R bounds s
   | .expandDim _ a => a.SafeAtR R bounds s
   | .ptrBase _ => True
@@ -891,7 +894,19 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
       simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
         A.trTileFun_data (d := .real) (by decide) (by decide),
         Option.map_id, id_eq]
+  | _, _, .bitonicMerge descending ax a, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
+        A.trTileFun_data (d := .real) (by decide) (by decide),
+        Option.map_id, id_eq]
   | _, _, .sortInt ax a, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
+        A.trTileFun_data (d := .int) (by decide) (by decide),
+        Option.map_id, id_eq]
+  | _, _, .bitonicMergeInt descending ax a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
       simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
@@ -1085,6 +1100,16 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
         evalOpR_flatten A hd hcov R a s hma hka hu,
         evalOpR_flatten A hd hcov R b s hmb hkb hu]
       cases evalOpR R a s <;> cases evalOpR R b s <;> simp [A.trTile_join]
+  | _, _, .gather outSh f a b, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      obtain ⟨hma, hmb⟩ := hms
+      obtain ⟨⟨h1, h2⟩, hka, hkb⟩ := hok
+      simp only [flattenOp, evalOpR,
+        evalOpR_flatten A hd hcov R a s hma hka hu,
+        evalOpR_flatten A hd hcov R b s hmb hkb hu,
+        A.trTileFun_data h1 h2, A.trTileFun_data (d := .int) (by decide) (by decide),
+        Option.map_id, id_eq]
   | _, _, .split side a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok

@@ -215,6 +215,11 @@ syntax "tl.cat(" tritonExpr ", " tritonExpr (atomic("," &"can_reorder") "=" iden
 syntax "tl.xor_sum(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.topk(" tritonExpr ", " num ("," &"dim" "=" num)? ")" : tritonExpr
 syntax "tl.histogram(" tritonExpr ", " num ("," &"mask" "=" tritonExpr)? ")" : tritonExpr
+syntax "tl.bitonic_merge(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
+syntax "tl.gather(" tritonExpr ", " tritonExpr ", " num ")" : tritonExpr
+syntax "tl.gather(" tritonExpr ", " tritonExpr ", " "-" num ")" : tritonExpr
+syntax "tl.gather(" tritonExpr ", " tritonExpr ", " "axis" "=" num ")" : tritonExpr
+syntax "tl.gather(" tritonExpr ", " tritonExpr ", " "axis" "=" "-" num ")" : tritonExpr
 syntax "tl.reduce_or(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.to_tensor(" tritonExpr ")" : tritonExpr
 syntax "tl.umulhi(" tritonExpr ", " tritonExpr ")" : tritonExpr

@@ -485,6 +485,20 @@ inductive Op : TileDType → TileShape → Type where
                 Op .int shape → Op .int shape
   /-- `Op.sort` on exact integers. -/
   | sortInt   : (axis : Fin shape.length) → Op .int shape → Op .int shape
+  /-- `tl.bitonic_merge` along `axis`: Triton's fixed compare-and-swap
+  network (`Tile.bitonicMergeAxis`), ascending or `descending`. -/
+  | bitonicMerge : (descending : Bool) → (axis : Fin shape.length) →
+                Op .real shape → Op .real shape
+  /-- `Op.bitonicMerge` on exact integers. -/
+  | bitonicMergeInt : (descending : Bool) → (axis : Fin shape.length) →
+                Op .int shape → Op .int shape
+  /-- `tl.gather(src, index, axis)`: output lane `i` reads the source lane
+  `map i (index i)`. The DSL generates `map`, which puts the index value on
+  the gathered axis and answers `none` outside it; the gather then has no
+  value. -/
+  | gather   : {dtype : TileDType} → (outShape : TileShape) →
+                (TileIndex outShape → Int → Option (TileIndex shape)) →
+                Op dtype shape → Op .int outShape → Op dtype outShape
   /--
   Block-level (possibly batched) matrix multiply (`tl.dot` in Triton):
   `c[…, m, n] = ∑_k a[…, m, k] * b[…, k, n]`.

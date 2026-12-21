@@ -215,7 +215,9 @@ def Op.RespectsRegionTyping (Γ : RegionTyping) : Op dtype shape → Prop
   | .indexedMaxValue _ _ a => a.RespectsRegionTyping Γ
   | .argMin _ a => a.RespectsRegionTyping Γ
   | .sort _ a => a.RespectsRegionTyping Γ
+  | .bitonicMerge _ _ a => a.RespectsRegionTyping Γ
   | .sortInt _ a => a.RespectsRegionTyping Γ
+  | .bitonicMergeInt _ _ a => a.RespectsRegionTyping Γ
   | .dot a b _ => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .dotAcc _ _ _ a b acc _ => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ ∧ acc.RespectsRegionTyping Γ
   | .dotTyped _ _ _ a b _ => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
@@ -224,6 +226,7 @@ def Op.RespectsRegionTyping (Γ : RegionTyping) : Op dtype shape → Prop
   | .reshape _ a => a.RespectsRegionTyping Γ
   | .remap _ _ a => a.RespectsRegionTyping Γ
   | .join a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
+  | .gather _ _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .split _ a => a.RespectsRegionTyping Γ
   | .expandDim _ a => a.RespectsRegionTyping Γ
   | .ptrBase _ => True

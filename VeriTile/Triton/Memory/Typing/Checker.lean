@@ -441,7 +441,9 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
   | .indexedMaxValue _ _ a => a.check ctx
   | .argMin _ a => a.check ctx
   | .sort _ a => a.check ctx
+  | .bitonicMerge _ _ a => a.check ctx
   | .sortInt _ a => a.check ctx
+  | .bitonicMergeInt _ _ a => a.check ctx
   | .dot a b _ => a.check ctx *> b.check ctx
   | .dotAcc _ _ _ a b acc _ => a.check ctx *> b.check ctx *> acc.check ctx
   | .dotTyped _ _ _ a b _ => a.check ctx *> b.check ctx
@@ -450,6 +452,7 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
   | .reshape _ a => a.check ctx
   | .remap _ _ a => a.check ctx
   | .join a b => a.check ctx *> b.check ctx
+  | .gather _ _ a b => a.check ctx *> b.check ctx
   | .split _ a => a.check ctx
   | .expandDim _ a => a.check ctx
   | .ptrBase _ => .ok ()

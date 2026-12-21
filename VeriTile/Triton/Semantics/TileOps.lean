@@ -910,6 +910,58 @@ noncomputable def Tile.sortAxis {shape : TileShape}
         (fun k => x.data (TileShape.replaceAxisCoord shape axis idx k))
     (vals.mergeSort (fun a b => decide (a ≤ b))).getD coord.val ⊥⟩
 
+/-- One compare-and-swap round of Triton's bitonic merge on a row. Lane `j`
+is paired with the lane whose index differs in bit `i`. Ascending, the lane
+with that bit clear keeps the smaller value and the other lane the larger;
+`descending` exchanges the two roles. -/
+def bitonicStage {α : Type*} (gt : α → α → Bool) (descending : Bool) (i : Nat)
+    {n : Nat} (v : Fin n → α) : Fin n → α :=
+  fun j =>
+    if h : j.val ^^^ 2 ^ i < n then
+      let y := v ⟨j.val ^^^ 2 ^ i, h⟩
+      if (gt (v j) y) != (descending != j.val.testBit i) then y else v j
+    else v j
+
+/-- Triton's `tl.bitonic_merge` on a row of `2 ^ k` lanes: `k` compare-and-swap
+rounds, from the widest pairing down to neighbours. It orders a bitonic row;
+on any other row it is this same fixed network and need not sort. -/
+def bitonicMergeRow {α : Type*} (gt : α → α → Bool) (descending : Bool)
+    {n : Nat} (v : Fin n → α) : Fin n → α :=
+  (List.range (Nat.log2 n)).reverse.foldl (fun acc i => bitonicStage gt descending i acc) v
+
+/-- `tl.bitonic_merge` along `axis`, preserving all other coordinates. -/
+noncomputable def Tile.bitonicMergeAxis {shape : TileShape}
+    (descending : Bool) (axis : Fin shape.length) (x : Tile .real shape) :
+    Tile .real shape :=
+  ⟨fun idx =>
+    bitonicMergeRow (fun a b => decide (b < a)) descending
+      (fun k => x.data (TileShape.replaceAxisCoord shape axis idx k))
+      (TileShape.axisCoord shape axis idx)⟩
+
+/-- `Tile.bitonicMergeAxis` on exact integers. -/
+def Tile.bitonicMergeAxisInt {shape : TileShape}
+    (descending : Bool) (axis : Fin shape.length) (x : Tile .int shape) :
+    Tile .int shape :=
+  ⟨fun idx =>
+    bitonicMergeRow (fun a b : Int => decide (b < a)) descending
+      (fun k => x.data (TileShape.replaceAxisCoord shape axis idx k))
+      (TileShape.axisCoord shape axis idx)⟩
+
+/-- `tl.gather`: output lane `i` reads the source lane `map i (index i)`.
+`map` places the index value on the gathered axis and answers `none` when it
+is outside that axis. The gather has a value only when every index is inside:
+Triton reads an unspecified lane otherwise. -/
+def Tile.gather {dtype : TileDType} {inShape outShape : TileShape}
+    (map : TileIndex outShape → Int → Option (TileIndex inShape))
+    (x : Tile dtype inShape) (index : Tile .int outShape) :
+    Option (Tile dtype outShape) :=
+  if (TileShape.allIndices outShape).all (fun i => (map i (index.data i)).isSome) then
+    some ⟨fun i =>
+      match map i (index.data i) with
+      | some j => x.data j
+      | none => BlockState.defaultCarrier dtype⟩
+  else none
+
 /-! ### `simp` lemmas for the structural cases of reduceMax -/
 
 @[simp] theorem Tile.reduceMax_false {shape : TileShape}
