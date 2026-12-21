@@ -160,7 +160,9 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .indexedMaxValue _ _ a => safeOp M p bounds s a
   | .argMin _ a => safeOp M p bounds s a
   | .sort _ a => safeOp M p bounds s a
+  | .bitonicMerge _ _ a => safeOp M p bounds s a
   | .sortInt _ a => safeOp M p bounds s a
+  | .bitonicMergeInt _ _ a => safeOp M p bounds s a
   | .dot a b _ => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .dotAcc _ _ _ a b acc _ => safeOp M p bounds s a ∧ safeOp M p bounds s b ∧ safeOp M p bounds s acc
   | .dotTyped _ _ _ a b _ => safeOp M p bounds s a ∧ safeOp M p bounds s b
@@ -169,6 +171,7 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .reshape _ a => safeOp M p bounds s a
   | .remap _ _ a => safeOp M p bounds s a
   | .join a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
+  | .gather _ _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .split _ a => safeOp M p bounds s a
   | .expandDim _ a => safeOp M p bounds s a
   | .ptrBase _ => True

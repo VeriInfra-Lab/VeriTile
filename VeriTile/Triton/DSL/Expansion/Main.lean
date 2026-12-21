@@ -3156,6 +3156,14 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandTopk expandExpr env e k dim?
   | `(tritonExpr| tl.histogram($e:tritonExpr, $n:num $[, mask = $mask?]?)) =>
       expandHistogram expandExpr env e n mask?
+  | `(tritonExpr| tl.bitonic_merge($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+      expandBitonicMerge expandExpr env e kwargs
+  | `(tritonExpr| tl.gather($s:tritonExpr, $i:tritonExpr, $n:num))
+  | `(tritonExpr| tl.gather($s:tritonExpr, $i:tritonExpr, axis = $n:num)) =>
+      expandGather expandExpr env s i n.getNat
+  | `(tritonExpr| tl.gather($s:tritonExpr, $i:tritonExpr, - $n:num))
+  | `(tritonExpr| tl.gather($s:tritonExpr, $i:tritonExpr, axis = - $n:num)) =>
+      expandGather expandExpr env s i (-(n.getNat : Int))
   | `(tritonExpr| tl.xor_sum($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       -- A Bool tensor is reduced as 0 and 1 and stays Bool, as in Triton.
       if (← expandExpr env e).dtype == .bool then

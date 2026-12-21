@@ -755,6 +755,23 @@ Supported channels:
     arithmetic of Triton's function, written out as its statements under
     `__swizzle_…` names; both results are computed before either name is
     bound.
+  - `tl.bitonic_merge(e)`, with `dim=N` and `descending=True` or `False`,
+    is Triton's fixed network of compare-and-swap rounds on the last
+    dimension (`Op.bitonicMerge`, `Op.bitonicMergeInt`): round `i` pairs the
+    lanes whose index differs in bit `i`, from the widest pairing down to
+    neighbours. It orders a bitonic row; on any other row it is the same
+    network and need not sort. Every dimension is a literal power of two
+    and the last is at least 2, as Triton requires; `dim` may only name the
+    last dimension by its non-negative index. Floating, integer and Bool
+    tensors keep their element type.
+  - `tl.gather(src, index, axis)` reads, for each lane of `index`, the
+    source lane whose `axis` coordinate is that index value and whose other
+    coordinates are the lane's own (`Op.gather`). The index is an integer
+    tensor of the source's rank that matches the source outside `axis`; a
+    negative `axis` counts from the end; the result has the index's shape
+    and the source's element type. Triton states no meaning for an index
+    outside the gathered dimension, so the expression has no value when one
+    occurs. A Bool index and a pointer source are rejected.
 - `tl.expand_dims(e, axis=N)` and `tl.expand_dims(e, N)` insert a unit axis
   at a literal position for any macro-known rank.
 - `tl.trans(e)` swaps the trailing two axes, with any leading axes treated as

@@ -204,7 +204,9 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
       exact .argMax axis ea
   | .argMin axis a => .argMin axis a.eraseDType
   | .sort axis a => .sort axis a.eraseDType
+  | .bitonicMerge descending axis a => .bitonicMerge descending axis a.eraseDType
   | .sortInt axis a => .sortInt axis a.eraseDType
+  | .bitonicMergeInt descending axis a => .bitonicMergeInt descending axis a.eraseDType
   | .dot (options := options) a b => .dot (options := options) a.eraseDType b.eraseDType
   | .dotTyped left right out (batch := batch) (M := m) (K := k) (N := n) a b options => by
       have ea : Op .real (batch ++ [m, k]) := by
@@ -227,6 +229,7 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .reshape outShape a => .reshape outShape a.eraseDType
   | .remap outShape map a => .remap outShape map a.eraseDType
   | .join a b => .join a.eraseDType b.eraseDType
+  | .gather outSh f a b => .gather outSh f a.eraseDType b.eraseDType
   | .split side a => .split side a.eraseDType
   | .expandDim axis a => .expandDim axis a.eraseDType
   -- The region's storage tag is phantom; erasing it preserves its address.

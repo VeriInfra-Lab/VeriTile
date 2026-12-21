@@ -1,11 +1,13 @@
 import VeriTile.Triton.DSL
 import VeriTile.Triton.Core.DiscreteReduction
+import VeriTile.Triton.Semantics.TileOps
 
 /-! Functions of Triton 3.7.1 that are small compositions of forms the
 library already has (#221): `tl.unsqueeze`, `tl.squeeze`, `tl.cat`,
 `tl.to_tensor`, `tl.max_constancy`, `tl.umulhi`, `tl.xor_sum`,
 `tl.reduce_or`, `tl.assume`, `tl.device_print`, `tl.topk`, `tl.histogram`
-and `tl.swizzle2d`. Each lowering follows the
+and `tl.swizzle2d`; and the two that have a core operator of their own,
+`tl.bitonic_merge` and `tl.gather`. Each lowering follows the
 function's definition in `triton/language` and what it compiles to
 (compile-only; nothing was run on a GPU). -/
 namespace VeriTile.Tests.TensorHelperFunctions
@@ -188,6 +190,72 @@ def swizzledByHand : ComputeKernel := triton {
 `pid_m` and `pid_n` before either name is bound again. -/
 example : swizzled.surfaceBody = swizzledByHand.surfaceBody := rfl
 
+/-! ### `tl.bitonic_merge`, `tl.gather` -/
+
+def moved (X I : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, I = tl.int32
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  i = tl.load(I + o)
+  r1 = tl.bitonic_merge(x)
+  r2 = tl.bitonic_merge(i, descending=True)
+  r3 = tl.gather(x, i, 0)
+  r4 = tl.gather(tl.reshape(x, [2, 2]), tl.reshape(tl.arange(0, 8), [2, 4]), -1)
+}
+
+example (X I : RegionName) : (moved X I).surfaceBody[3]? = some
+    (.assign .real [4] "r1" (.compute (.alg .fp32
+      (.bitonicMerge Bool.false ⟨0, by simp⟩ (.ref .real [4] "x"))))) := rfl
+
+example (X I : RegionName) : (moved X I).surfaceBody[4]? = some
+    (.assign .int [4] "r2" (.alg
+      (.bitonicMergeInt Bool.true ⟨0, by simp⟩ (.ref .int [4] "i")))) := rfl
+
+/-- `tl.gather(x, i, 0)`: lane `k` of the result reads source lane `i[k]`;
+an index outside `0 … 3` answers `none`. -/
+example (X I : RegionName) : (moved X I).surfaceBody[5]? = some
+    (.assign .real [4] "r3" (.compute (.alg .fp32
+      (.gather [4]
+        (fun _ k => if h : 0 ≤ k ∧ k.toNat < 4 then some (⟨k.toNat, h.2⟩, PUnit.unit) else none)
+        (.ref .real [4] "x") (.ref .int [4] "i"))))) := rfl
+
+/-- A gather along the last of two dimensions keeps the row and may be wider
+than the source: the result has the index's shape. -/
+example (X I : RegionName) : (moved X I).surfaceBody[6]? = some
+    (.assign .real [2, 4] "r4" (.compute (.alg .fp32
+      (.gather [2, 4]
+        (fun idx k => if h : 0 ≤ k ∧ k.toNat < 2 then some (idx.1, ⟨k.toNat, h.2⟩, PUnit.unit) else none)
+        (.reshape [2, 2] (.ref .real [4] "x"))
+        (.castNatToInt (.reshape [2, 4] (.arange 8))))))) := rfl
+
+/-- The merge orders a bitonic row (here rising then falling), ascending or
+descending. -/
+example : (List.finRange 4).map (bitonicMergeRow (fun a b : Int => decide (b < a)) Bool.false
+    (fun k : Fin 4 => [1, 5, 7, 2][k])) = [1, 2, 5, 7] := by decide
+example : (List.finRange 4).map (bitonicMergeRow (fun a b : Int => decide (b < a)) Bool.true
+    (fun k : Fin 4 => [1, 5, 7, 2][k])) = [7, 5, 2, 1] := by decide
+
+/-- On a row that is not bitonic it is the same two rounds and does not sort:
+`[3, 1, 2, 0]` becomes `[2, 0, 3, 1]` and then `[0, 2, 1, 3]`. -/
+example : (List.finRange 4).map (bitonicMergeRow (fun a b : Int => decide (b < a)) Bool.false
+    (fun k : Fin 4 => [3, 1, 2, 0][k])) = [0, 2, 1, 3] := by decide
+
+/-- `Tile.gather` reads the indexed lanes, and has no value once an index is
+outside the source. -/
+example (x : Tile .int [4]) (i : Tile .int [2]) (h0 : i.data (0, PUnit.unit) = 3)
+    (h1 : i.data (1, PUnit.unit) = 0) :
+    (Tile.gather (inShape := [4])
+        (fun _ k => if h : 0 ≤ k ∧ k.toNat < 4 then some (⟨k.toNat, h.2⟩, PUnit.unit) else none)
+        x i).map (fun t => (t.data (0, PUnit.unit), t.data (1, PUnit.unit))) =
+      some (x.data (3, PUnit.unit), x.data (0, PUnit.unit)) := by
+  simp [Tile.gather, TileShape.allIndices, h0, h1]
+
+example (x : Tile .int [4]) (i : Tile .int [2]) (h0 : i.data (0, PUnit.unit) = 4) :
+    Tile.gather (inShape := [4])
+        (fun _ k => if h : 0 ≤ k ∧ k.toNat < 4 then some (⟨k.toNat, h.2⟩, PUnit.unit) else none)
+        x i = none := by
+  simp [Tile.gather, TileShape.allIndices, h0]
+
 /-! ### What Triton rejects, or leaves without a defined order -/
 
 /-- error: tl.squeeze: axis `0` does not have size 1; Triton rejects this -/
@@ -256,6 +324,36 @@ def histogramFloat (X : RegionName) : ComputeKernel := triton {
 def histogramThree (I : RegionName) : ComputeKernel := triton {
   tl.region I = tl.int32
   r = tl.histogram(tl.load(I + tl.arange(0, 4)), 3)
+}
+
+/-- error: tl.bitonic_merge: dim -1 is not the last dimension 0; Triton rejects this -/
+#guard_msgs in
+def mergeNegativeDim (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  r = tl.bitonic_merge(tl.load(X + tl.arange(0, 4)), -1)
+}
+
+/-- error: tl.bitonic_merge: the last dimension must be at least 2; Triton rejects a single lane -/
+#guard_msgs in
+def mergeOneLane (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  r = tl.bitonic_merge(tl.reshape(tl.load(X + tl.arange(0, 4)), [4, 1]))
+}
+
+/-- error: tl.gather: a Bool index is not supported -/
+#guard_msgs in
+def gatherBoolIndex (X B : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32, B = tl.int1
+  o = tl.arange(0, 4)
+  r = tl.gather(tl.load(X + o), tl.load(B + o), 0)
+}
+
+/-- error: tl.gather: every index dimension other than `axis` must match the source's; Triton rejects another -/
+#guard_msgs in
+def gatherShape (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  x = tl.load(X + tl.arange(0, 4))
+  r = tl.gather(tl.reshape(x, [2, 2]), tl.reshape(tl.arange(0, 8), [4, 2]), 1)
 }
 
 end VeriTile.Tests.TensorHelperFunctions

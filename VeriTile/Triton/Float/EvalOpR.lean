@@ -229,7 +229,9 @@ noncomputable def evalOpR (R : MachineModel) :
       Tile.reduceMaxTyped dtype axis Bool.false (← evalOpR R a s)
   | .argMin axis a, s => return Tile.argMinDrop axis (← evalOpR R a s)
   | .sort axis a, s => return Tile.sortAxis axis (← evalOpR R a s)
+  | .bitonicMerge descending axis a, s => return Tile.bitonicMergeAxis descending axis (← evalOpR R a s)
   | .sortInt axis a, s => return Tile.sortAxisInt axis (← evalOpR R a s)
+  | .bitonicMergeInt descending axis a, s => return Tile.bitonicMergeAxisInt descending axis (← evalOpR R a s)
   | .dot (batch := batch) a b _, s => do
       let va ← evalOpR R a s
       let vb ← evalOpR R b s
@@ -309,6 +311,10 @@ noncomputable def evalOpR (R : MachineModel) :
   | .reshape _ a, s => return Tile.reshape (← evalOpR R a s)
   | .remap _ map a, s => return Tile.remap map (← evalOpR R a s)
   | .join a b, s => return Tile.join (← evalOpR R a s) (← evalOpR R b s)
+  | .gather _ f a b, s => do
+      let va ← evalOpR R a s
+      let vb ← evalOpR R b s
+      Tile.gather f va vb
   | .split side a, s => return Tile.split side (← evalOpR R a s)
   | .ptrBase region, _ => some (Tile.scalar (Region.cast region, 0))
   | .ptrAdd bc ptr off, s => do
@@ -555,7 +561,9 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
   | _, _, .indexedMaxValue _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .argMin _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .sort _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
+  | _, _, .bitonicMerge _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .sortInt _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
+  | _, _, .bitonicMergeInt _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .dot a b _, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
   | _, _, .dotTyped _ _ _ a b _, s => by
@@ -579,6 +587,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
   | _, _, .reshape _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .remap _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .join a b, s => by
+      simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
+  | _, _, .gather outSh f a b, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
   | _, _, .split _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .ptrBase _, _ => by simp only [evalOpR, evalOp]

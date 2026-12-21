@@ -156,7 +156,9 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .indexedMaxValue _ _ a => a.MemorySafe bounds
   | .argMin _ a => a.MemorySafe bounds
   | .sort _ a => a.MemorySafe bounds
+  | .bitonicMerge _ _ a => a.MemorySafe bounds
   | .sortInt _ a => a.MemorySafe bounds
+  | .bitonicMergeInt _ _ a => a.MemorySafe bounds
   | .dot a b _ => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .dotAcc _ _ _ a b acc _ => a.MemorySafe bounds ∧ b.MemorySafe bounds ∧ acc.MemorySafe bounds
   | .dotTyped _ _ _ a b _ => a.MemorySafe bounds ∧ b.MemorySafe bounds
@@ -165,6 +167,7 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .reshape _ a => a.MemorySafe bounds
   | .remap _ _ a => a.MemorySafe bounds
   | .join a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
+  | .gather _ _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .split _ a => a.MemorySafe bounds
   | .expandDim _ a => a.MemorySafe bounds
   | .ptrBase _ => True

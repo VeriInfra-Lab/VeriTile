@@ -136,7 +136,9 @@ def Op.Closed : Op dtype shape → Prop
   | .indexedMaxValue _ _ _ => False
   | .argMin _ _ => False
   | .sort _ _ => False
+  | .bitonicMerge _ _ _ => False
   | .sortInt _ _ => False
+  | .bitonicMergeInt _ _ _ => False
   | .dot (options := _) _ _ => False
   | .dotTyped _ _ _ _ _ _ => False
   | .dotAcc _ _ _ _ _ _ _ => False
@@ -145,6 +147,7 @@ def Op.Closed : Op dtype shape → Prop
   | .reshape _ _ => False
   | .remap _ _ _ => False
   | .join _ _ => False
+  | .gather _ _ _ _ => False
   | .split _ _ => False
   | .expandDim _ _ => False
   | .ptrBase _ => False
@@ -282,7 +285,9 @@ def Op.ShapesValid : Op dtype shape → Prop
   | .indexedMaxValue _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .argMin _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .sort _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
+  | .bitonicMerge _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .sortInt _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
+  | .bitonicMergeInt _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .dot a b _ => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .dotAcc _ _ _ a b acc _ => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf acc) ∧ acc.ShapesValid)
   | .dotTyped _ _ _ a b _ => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
@@ -291,6 +296,7 @@ def Op.ShapesValid : Op dtype shape → Prop
   | .reshape _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .remap _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .join a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
+  | .gather _ _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .split _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .expandDim _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .ptrBase _ => True

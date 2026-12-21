@@ -279,7 +279,9 @@ def flattenOp (A : FlatAlloc) :
   | _, _, .indexedMaxValue dtype ax a => .indexedMaxValue dtype ax (A.flattenOp a)
   | _, _, .argMin ax a => .argMin ax (A.flattenOp a)
   | _, _, .sort ax a => .sort ax (A.flattenOp a)
+  | _, _, .bitonicMerge descending ax a => .bitonicMerge descending ax (A.flattenOp a)
   | _, _, .sortInt ax a => .sortInt ax (A.flattenOp a)
+  | _, _, .bitonicMergeInt descending ax a => .bitonicMergeInt descending ax (A.flattenOp a)
   | _, _, .dot (options := options) a b =>
       .dot (options := options) (A.flattenOp a) (A.flattenOp b)
   | _, _, .dotTyped left right out a b options =>
@@ -292,6 +294,7 @@ def flattenOp (A : FlatAlloc) :
   | _, _, .reshape outSh a => .reshape outSh (A.flattenOp a)
   | _, _, .remap outSh f a => .remap outSh f (A.flattenOp a)
   | _, _, .join a b => .join (A.flattenOp a) (A.flattenOp b)
+  | _, _, .gather outSh f a b => .gather outSh f (A.flattenOp a) (A.flattenOp b)
   | _, _, .split side a => .split side (A.flattenOp a)
   | _, _, .expandDim ax a => .expandDim ax (A.flattenOp a)
   | _, _, .ptrBase r =>
@@ -619,7 +622,9 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .indexedMaxValue _ _ a => a.FlattenOk
   | .argMin _ a => a.FlattenOk
   | .sort _ a => a.FlattenOk
+  | .bitonicMerge _ _ a => a.FlattenOk
   | .sortInt _ a => a.FlattenOk
+  | .bitonicMergeInt _ _ a => a.FlattenOk
   | .dot a b _ => a.FlattenOk ∧ b.FlattenOk
   | .dotAcc _ _ _ a b acc _ => a.FlattenOk ∧ b.FlattenOk ∧ acc.FlattenOk
   | .dotTyped _ _ _ a b _ => a.FlattenOk ∧ b.FlattenOk
@@ -628,6 +633,7 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .reshape _ a => (dtype ≠ .ptr ∧ dtype ≠ .blockPtr) ∧ a.FlattenOk
   | .remap _ _ a => a.FlattenOk
   | .join a b => a.FlattenOk ∧ b.FlattenOk
+  | .gather _ _ a b => (dtype ≠ .ptr ∧ dtype ≠ .blockPtr) ∧ a.FlattenOk ∧ b.FlattenOk
   | .split _ a => a.FlattenOk
   | .expandDim _ a => a.FlattenOk
   | .ptrBase _ => True
@@ -767,7 +773,9 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .indexedMaxValue _ _ a => a.FlattenOkR
   | .argMin _ a => a.FlattenOkR
   | .sort _ a => a.FlattenOkR
+  | .bitonicMerge _ _ a => a.FlattenOkR
   | .sortInt _ a => a.FlattenOkR
+  | .bitonicMergeInt _ _ a => a.FlattenOkR
   | .dot a b _ => a.FlattenOkR ∧ b.FlattenOkR
   | .dotAcc _ _ _ a b acc _ => a.FlattenOkR ∧ b.FlattenOkR ∧ acc.FlattenOkR
   | .dotTyped _ _ _ a b _ => a.FlattenOkR ∧ b.FlattenOkR
@@ -776,6 +784,7 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .reshape _ a => (dtype ≠ .ptr ∧ dtype ≠ .blockPtr) ∧ a.FlattenOkR
   | .remap _ _ a => a.FlattenOkR
   | .join a b => a.FlattenOkR ∧ b.FlattenOkR
+  | .gather _ _ a b => (dtype ≠ .ptr ∧ dtype ≠ .blockPtr) ∧ a.FlattenOkR ∧ b.FlattenOkR
   | .split _ a => a.FlattenOkR
   | .expandDim _ a => a.FlattenOkR
   | .ptrBase _ => True
@@ -1066,7 +1075,9 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .indexedMaxValue _ _ a => a.SafeAt bounds s
   | .argMin _ a => a.SafeAt bounds s
   | .sort _ a => a.SafeAt bounds s
+  | .bitonicMerge _ _ a => a.SafeAt bounds s
   | .sortInt _ a => a.SafeAt bounds s
+  | .bitonicMergeInt _ _ a => a.SafeAt bounds s
   | .dot a b _ => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .dotAcc _ _ _ a b acc _ => a.SafeAt bounds s ∧ b.SafeAt bounds s ∧ acc.SafeAt bounds s
   | .dotTyped _ _ _ a b _ => a.SafeAt bounds s ∧ b.SafeAt bounds s
@@ -1075,6 +1086,7 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .reshape _ a => a.SafeAt bounds s
   | .remap _ _ a => a.SafeAt bounds s
   | .join a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
+  | .gather _ _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .split _ a => a.SafeAt bounds s
   | .expandDim _ a => a.SafeAt bounds s
   | .ptrBase _ => True
@@ -1724,7 +1736,19 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
       simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
         A.trTileFun_data (d := .real) (by decide) (by decide),
         Option.map_id, id_eq]
+  | _, _, .bitonicMerge descending ax a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data (d := .real) (by decide) (by decide),
+        Option.map_id, id_eq]
   | _, _, .sortInt ax a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data (d := .int) (by decide) (by decide),
+        Option.map_id, id_eq]
+  | _, _, .bitonicMergeInt descending ax a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
       simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
@@ -1918,6 +1942,16 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
         evalOp_flatten A hd hcov a s hma hka hu,
         evalOp_flatten A hd hcov b s hmb hkb hu]
       cases evalOp a s <;> cases evalOp b s <;> simp [A.trTile_join]
+  | _, _, .gather outSh f a b, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      obtain ⟨hma, hmb⟩ := hms
+      obtain ⟨⟨h1, h2⟩, hka, hkb⟩ := hok
+      simp only [flattenOp, evalOp,
+        evalOp_flatten A hd hcov a s hma hka hu,
+        evalOp_flatten A hd hcov b s hmb hkb hu,
+        A.trTileFun_data h1 h2, A.trTileFun_data (d := .int) (by decide) (by decide),
+        Option.map_id, id_eq]
   | _, _, .split side a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
@@ -5580,7 +5614,15 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
+  | _, _, .bitonicMerge descending ax a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
   | _, _, .sortInt ax a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .bitonicMergeInt descending ax a, h => by
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
@@ -5618,6 +5660,11 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
   | _, _, .join a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .gather outSh f a b, h => by
       have ih_a := A.shapesValid_flattenOp a
       have ih_b := A.shapesValid_flattenOp b
       simp only [flattenOp, Op.ShapesValid] at h ⊢
@@ -5917,7 +5964,9 @@ theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
   | _, _, .indexedMaxValue dtype ax a, h => by simp only [Op.Closed] at h
   | _, _, .argMin ax a, h => by simp only [Op.Closed] at h
   | _, _, .sort ax a, h => by simp only [Op.Closed] at h
+  | _, _, .bitonicMerge descending ax a, h => by simp only [Op.Closed] at h
   | _, _, .sortInt ax a, h => by simp only [Op.Closed] at h
+  | _, _, .bitonicMergeInt descending ax a, h => by simp only [Op.Closed] at h
   | _, _, .dot (options := options) a b, h => by simp only [Op.Closed] at h
   | _, _, .dotTyped left right out a b options, h => by simp only [Op.Closed] at h
   | _, _, .dotAcc left right out a b acc options, h => by simp only [Op.Closed] at h
@@ -5926,6 +5975,7 @@ theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
   | _, _, .reshape outSh a, h => by simp only [Op.Closed] at h
   | _, _, .remap outSh f a, h => by simp only [Op.Closed] at h
   | _, _, .join a b, h => by simp only [Op.Closed] at h
+  | _, _, .gather outSh f a b, h => by simp only [Op.Closed] at h
   | _, _, .split side a, h => by simp only [Op.Closed] at h
   | _, _, .expandDim ax a, h => by simp only [Op.Closed] at h
   | _, _, .ptrBase r, h => by simp only [Op.Closed] at h
