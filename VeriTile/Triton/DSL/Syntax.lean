@@ -201,6 +201,23 @@ syntax:max (name := tritonMethodCastElementTyIdent) tritonExpr:max noWs "." "to"
 syntax:max (name := tritonIdentMethodCastElementTyIdent) ident noWs "." "to" "(" ident "." ident "." ident ")" : tritonExpr
 syntax (name := tritonIdentMethodCastElementTyIdentSpaced) ident "." "to" "(" ident "." ident "." ident ")" : tritonExpr
 syntax "tl.multiple_of(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.max_constancy(" tritonExpr ", " num ")" : tritonExpr
+syntax "tl.max_constancy(" tritonExpr ", " "[" num,* "]" ")" : tritonExpr
+syntax "tl.unsqueeze(" tritonExpr ", " num ")" : tritonExpr
+syntax "tl.unsqueeze(" tritonExpr ", " "-" num ")" : tritonExpr
+syntax "tl.unsqueeze(" tritonExpr ", " &"dim" "=" num ")" : tritonExpr
+syntax "tl.unsqueeze(" tritonExpr ", " &"dim" "=" "-" num ")" : tritonExpr
+syntax "tl.squeeze(" tritonExpr ", " num ")" : tritonExpr
+syntax "tl.squeeze(" tritonExpr ", " "-" num ")" : tritonExpr
+syntax "tl.squeeze(" tritonExpr ", " &"dim" "=" num ")" : tritonExpr
+syntax "tl.squeeze(" tritonExpr ", " &"dim" "=" "-" num ")" : tritonExpr
+syntax "tl.cat(" tritonExpr ", " tritonExpr (atomic("," &"can_reorder") "=" ident)? ("," &"dim" "=" num)? ")" : tritonExpr
+syntax "tl.xor_sum(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
+syntax "tl.topk(" tritonExpr ", " num ("," &"dim" "=" num)? ")" : tritonExpr
+syntax "tl.histogram(" tritonExpr ", " num ("," &"mask" "=" tritonExpr)? ")" : tritonExpr
+syntax "tl.reduce_or(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
+syntax "tl.to_tensor(" tritonExpr ")" : tritonExpr
+syntax "tl.umulhi(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.max_contiguous" "(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "-inf" : tritonExpr
 syntax "-" "float" "(" term ")" : tritonExpr
@@ -480,6 +497,8 @@ syntax (name := tritonPhiloxTupleProfiled) ident ", " ident ", " ident ", " iden
   "tl.__philox_profiled(" term ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonStmt
 
 syntax ident ", " ident " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
+syntax ident ", " ident " = " "tl.swizzle2d(" tritonExpr ", " tritonExpr ", " tritonExpr ", "
+  tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " ident " := " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " "_" " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " "_" " := " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
@@ -525,6 +544,8 @@ syntax "tl.debug_barrier()" : tritonStmt
 syntax "tl.static_print(" term ")" : tritonStmt
 syntax "tl.static_assert(" tritonExpr ("," str)? ")" : tritonStmt
 syntax "tl.device_assert(" tritonExpr ("," str)? ("," &"mask" "=" tritonExpr)? ")" : tritonStmt
+syntax "tl.assume(" tritonExpr ")" : tritonStmt
+syntax "tl.device_print(" str (atomic("," tritonExpr notFollowedBy("=")))* ("," &"hex" "=" ident)? ")" : tritonStmt
 syntax (name := tritonReturn) "return" : tritonStmt
 syntax "tl.for " ident " in " "$(" term ")" " { " tritonStmt* " }" : tritonStmt
 syntax "tl.for " ident " in " num " { " tritonStmt* " }" : tritonStmt

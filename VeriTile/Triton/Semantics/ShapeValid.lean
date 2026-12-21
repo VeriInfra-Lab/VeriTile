@@ -125,6 +125,7 @@ def Op.Closed : Op dtype shape → Prop
   | .reduceSumInt _ _ _ => False
   | .reduceSum _ _ _ => False
   | .reduceSumBool _ _ _ => False
+  | .reduceBitNat _ _ _ _ => False
   | .reduceSumTyped _ _ _ _ => False
   | .reduceMaxTyped _ _ _ _ => False
   | .scan _ _ _ _ => False
@@ -270,6 +271,7 @@ def Op.ShapesValid : Op dtype shape → Prop
   | .reduceSumInt _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .reduceSum _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .reduceSumBool _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
+  | .reduceBitNat _ _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .reduceSumTyped _ _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .reduceMaxTyped _ _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .scan _ _ _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
@@ -563,7 +565,7 @@ simproc [simp, shapes] reduceIsPowerOfTwo (Nat.isPowerOfTwo _) := fun e => do
 
 @[simp, shapes] theorem evalOp_constBool_default (b : Bool) :
     evalOp (Op.constBool b) (default : BlockState) = some (Tile.scalar b) := by
-  simp [evalOp]
+  rw [evalOp]
 
 attribute [shapes] and_true true_and and_self implies_true not_true_eq_false not_false_eq_true
   false_or or_false true_or or_true imp_self forall_const Option.some.injEq exists_eq_left'
@@ -573,7 +575,8 @@ attribute [shapes] and_true true_and and_self implies_true not_true_eq_false not
 
 @[simp, shapes] theorem Op.selects_constBool (b b' : Bool) : (Op.constBool b).Selects b' ↔ b = b' := by
   have he := evalOp_constBool_default b
-  simp only [Op.Selects, Op.Closed, he, not_true_eq_false, false_or, Option.some.injEq,
+  have hc : (Op.constBool b).Closed := True.intro
+  simp only [Op.Selects, hc, he, not_true_eq_false, false_or, Option.some.injEq,
     exists_eq_left', Tile.scalar_data]
 
 theorem Op.selects_of_not_closed {c : Op .bool []} (h : ¬ c.Closed) (b : Bool) : c.Selects b :=

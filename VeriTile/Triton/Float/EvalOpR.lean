@@ -211,6 +211,9 @@ noncomputable def evalOpR (R : MachineModel) :
   | .reduceSumBool axis keepDims a, s => do
       let v ← evalOpR R a s
       return ⟨TileShape.discreteBoolSum axis keepDims v.data⟩
+  | .reduceBitNat bitOp axis keepDims a, s => do
+      let v ← evalOpR R a s
+      return ⟨TileShape.discreteBitFold bitOp.eval axis keepDims v.data⟩
   | .reduceSumTyped dtype axis keepDims a, s =>
       return Tile.reduceSumTyped dtype axis keepDims (← evalOpR R a s)
   | .reduceMaxTyped dtype axis keepDims a, s => do
@@ -541,6 +544,7 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
   | _, _, .reduceSumInt _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .reduceSum _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .reduceSumBool _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
+  | _, _, .reduceBitNat _ _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .reduceSumTyped _ _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .reduceMaxTyped _ _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .scan _ _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]

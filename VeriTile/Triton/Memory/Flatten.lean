@@ -268,6 +268,7 @@ def flattenOp (A : FlatAlloc) :
   | _, _, .reduceSumInt ax kd a => .reduceSumInt ax kd (A.flattenOp a)
   | _, _, .reduceSum ax kd a => .reduceSum ax kd (A.flattenOp a)
   | _, _, .reduceSumBool ax kd a => .reduceSumBool ax kd (A.flattenOp a)
+  | _, _, .reduceBitNat bitOp ax kd a => .reduceBitNat bitOp ax kd (A.flattenOp a)
   | _, _, .reduceSumTyped dtype ax kd a => .reduceSumTyped dtype ax kd (A.flattenOp a)
   | _, _, .reduceMaxTyped dtype ax kd a => .reduceMaxTyped dtype ax kd (A.flattenOp a)
   | _, _, .scan op ax dir a => .scan op ax dir (A.flattenOp a)
@@ -607,6 +608,7 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .reduceSumInt _ _ a => a.FlattenOk
   | .reduceSum _ _ a => a.FlattenOk
   | .reduceSumBool _ _ a => a.FlattenOk
+  | .reduceBitNat _ _ _ a => a.FlattenOk
   | .reduceSumTyped _ _ _ a => a.FlattenOk
   | .reduceMaxTyped _ _ _ a => a.FlattenOk
   | .scan _ _ _ a => a.FlattenOk
@@ -754,6 +756,7 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .reduceSumInt _ _ a => a.FlattenOkR
   | .reduceSum _ _ a => a.FlattenOkR
   | .reduceSumBool _ _ a => a.FlattenOkR
+  | .reduceBitNat _ _ _ a => a.FlattenOkR
   | .reduceSumTyped _ _ _ a => a.FlattenOkR
   | .reduceMaxTyped _ _ _ a => a.FlattenOkR
   | .scan _ _ _ a => a.FlattenOkR
@@ -1052,6 +1055,7 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .reduceSumInt _ _ a => a.SafeAt bounds s
   | .reduceSum _ _ a => a.SafeAt bounds s
   | .reduceSumBool _ _ a => a.SafeAt bounds s
+  | .reduceBitNat _ _ _ a => a.SafeAt bounds s
   | .reduceSumTyped _ _ _ a => a.SafeAt bounds s
   | .reduceMaxTyped _ _ _ a => a.SafeAt bounds s
   | .scan _ _ _ a => a.SafeAt bounds s
@@ -1807,6 +1811,13 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
       simp only [Op.FlattenOk] at hok
       simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
         A.trTileFun_data (d := .bool) (by decide) (by decide),
+        A.trTileFun_data (d := .nat) (by decide) (by decide),
+        Option.map_id, id_eq]
+  | _, _, .reduceBitNat bitOp ax kd a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data (d := .nat) (by decide) (by decide),
         A.trTileFun_data (d := .nat) (by decide) (by decide),
         Option.map_id, id_eq]
   | _, _, .reduceSumTyped dtype ax kd a, s, hms, hok, hu => by
@@ -5525,6 +5536,10 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
+  | _, _, .reduceBitNat bitOp ax kd a, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
   | _, _, .reduceSumTyped dtype ax kd a, h => by
       have ih_a := A.shapesValid_flattenOp a
       simp only [flattenOp, Op.ShapesValid] at h ⊢
@@ -5891,6 +5906,7 @@ theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
   | _, _, .reduceSumInt ax kd a, h => by simp only [Op.Closed] at h
   | _, _, .reduceSum ax kd a, h => by simp only [Op.Closed] at h
   | _, _, .reduceSumBool ax kd a, h => by simp only [Op.Closed] at h
+  | _, _, .reduceBitNat bitOp ax kd a, h => by simp only [Op.Closed] at h
   | _, _, .reduceSumTyped dtype ax kd a, h => by simp only [Op.Closed] at h
   | _, _, .reduceMaxTyped dtype ax kd a, h => by simp only [Op.Closed] at h
   | _, _, .scan op ax dir a, h => by simp only [Op.Closed] at h

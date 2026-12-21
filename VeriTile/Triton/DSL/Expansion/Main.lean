@@ -3071,6 +3071,102 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandFlip expandExpr env e ax
   | `(tritonExpr| tl.join($a:tritonExpr, $b:tritonExpr)) => do
       expandJoin expandExpr env a b
+  | `(tritonExpr| tl.unsqueeze($e:tritonExpr, $n:num))
+  | `(tritonExpr| tl.unsqueeze($e:tritonExpr, dim = $n:num)) => do
+      -- Triton 3.7.1: `x.reshape(x.shape[:dim] + (1,) + x.shape[dim:])`.
+      expandExpandDims expandExpr env e (axisIdx := n.getNat)
+  | `(tritonExpr| tl.unsqueeze($e:tritonExpr, -$n:num))
+  | `(tritonExpr| tl.unsqueeze($e:tritonExpr, dim = -$n:num)) => do
+      -- The slices of a negative `dim` put the unit axis `n` places from the
+      -- end, not `n - 1` as `tl.expand_dims` does: `-1` on `[4]` gives `[1, 4]`.
+      let e' ← expandExpr env e
+      let rank := match e'.shape with | .dims ds => ds.length
+      expandExpandDimsOf e' (rank - n.getNat)
+  | `(tritonExpr| tl.squeeze($e:tritonExpr, $n:num))
+  | `(tritonExpr| tl.squeeze($e:tritonExpr, dim = $n:num)) => do
+      expandSqueeze expandExpr env e (n.getNat : Int)
+  | `(tritonExpr| tl.squeeze($e:tritonExpr, -$n:num))
+  | `(tritonExpr| tl.squeeze($e:tritonExpr, dim = -$n:num)) => do
+      expandSqueeze expandExpr env e (-(n.getNat : Int))
+  | `(tritonExpr| tl.cat($a:tritonExpr, $b:tritonExpr $[, can_reorder = $flag?]? $[, dim = $dim?]?)) => do
+      -- Triton 3.7.1 `cat`: join the two tensors on a new last axis, move
+      -- that axis in front of `dim`, and merge the two.
+      if let some flag := flag? then
+        unless flag.getId == `False do
+          Macro.throwErrorAt flag "tl.cat: only can_reorder=False is modeled; with can_reorder=True Triton 3.7.1 does not preserve the element order"
+      let a' ← expandExpr env a
+      let b' ← expandExpr env b
+      let da := match a'.shape with | .dims ds => ds
+      let db := match b'.shape with | .dims ds => ds
+      let rank := da.length
+      unless rank == db.length do
+        Macro.throwError s!"tl.cat: tensors must have the same rank, got {rank} and {db.length}"
+      let d := (dim?.map (·.getNat)).getD 0
+      let some size := da[d]? |
+        Macro.throwError s!"tl.cat: dim `{d}` out of bounds for rank {rank}"
+      unless a'.shape.eq b'.shape do
+        Macro.throwError "tl.cat: the two tensors must have the same shape; Triton joins them before it merges the axis"
+      unless a'.dtype == b'.dtype && unsignedWidth? env a == unsignedWidth? env b
+          && signedWidthIn env (fun _ => none) a == signedWidthIn env (fun _ => none) b do
+        Macro.throwError "tl.cat: dtype mismatch; Triton rejects this"
+      let numLit (n : Nat) : TSyntax `num := ⟨Syntax.mkNumLit (toString n)⟩
+      let order : Array (TSyntax `num) :=
+        ((List.range rank).take d ++ [rank] ++ (List.range rank).drop d).toArray.map numLit
+      let merged : TSyntax `tritonExpr ← match literalProduct? [size] with
+        | some n =>
+            let doubled := numLit (2 * n)
+            `(tritonExpr| $doubled:num)
+        | none =>
+            let doubled ← `((2 * $size))
+            `(tritonExpr| $($doubled))
+      let mut dims : Array (TSyntax `tritonExpr) := #[]
+      for k in [0:rank] do
+        if k == d then dims := dims.push merged
+        else
+          let kept := da[k]!
+          dims := dims.push (← `(tritonExpr| $($kept)))
+      expandExpr env (← `(tritonExpr| tl.reshape(tl.permute(tl.join($a, $b), [$order,*]), [$dims,*])))
+  | `(tritonExpr| tl.to_tensor($e:tritonExpr)) => do
+      -- Triton 3.7.1 `to_tensor`: a tensor is returned as it is; a Python
+      -- integer becomes an int32 constant, or int64 outside its range; a
+      -- Python float an fp32 constant.
+      match pythonConstant? e with
+      | some (Bool.false, n, _) =>
+          if -(2 : Int) ^ 31 ≤ n && n < (2 : Int) ^ 31 then
+            expandExpr env (← `(tritonExpr| tl.full([], $e, tl.int32)))
+          else expandExpr env (← `(tritonExpr| tl.full([], $e, tl.int64)))
+      | some (Bool.true, _, _) => expandExpr env (← `(tritonExpr| tl.full([], $e, tl.float32)))
+      | none => expandExpr env e
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_n:num)) => do
+      -- A scheduling hint, as `tl.multiple_of` is: the value is the tensor.
+      let e' ← expandExpr env e
+      let .dims source := e'.shape
+      unless source.length == 1 do
+        Macro.throwErrorAt e s!"tl.max_constancy: one value for a tensor of rank {source.length}; Triton rejects this"
+      pure e'
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$ns:num,*])) => do
+      let e' ← expandExpr env e
+      let .dims source := e'.shape
+      unless source.length == ns.getElems.size do
+        Macro.throwErrorAt e s!"tl.max_constancy: {ns.getElems.size} values for a tensor of rank {source.length}; Triton rejects this"
+      pure e'
+  | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) => do
+      expandUmulhi expandExpr env a b
+  | `(tritonExpr| tl.topk($e:tritonExpr, $k:num $[, dim = $dim?]?)) =>
+      expandTopk expandExpr env e k dim?
+  | `(tritonExpr| tl.histogram($e:tritonExpr, $n:num $[, mask = $mask?]?)) =>
+      expandHistogram expandExpr env e n mask?
+  | `(tritonExpr| tl.xor_sum($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
+      -- A Bool tensor is reduced as 0 and 1 and stays Bool, as in Triton.
+      if (← expandExpr env e).dtype == .bool then
+        return ← expandExpr env
+          (← `(tritonExpr| tl.xor_sum(($e).to(tl.uint8) $[, $kwargs:tritonReduceKwarg]*) != 0))
+      expandBitReduce expandExpr env "tl.xor_sum" (← `(BitReduceOp.xor)) e kwargs
+  | `(tritonExpr| tl.reduce_or($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
+      if (← expandExpr env e).dtype == .bool then
+        return ← expandExpr env
+          (← `(tritonExpr| tl.reduce_or(($e).to(tl.uint8) $[, $kwargs:tritonReduceKwarg]*) != 0))
+      expandBitReduce expandExpr env "tl.reduce_or" (← `(BitReduceOp.or)) e kwargs
   | `(tritonExpr| tl.interleave($a:tritonExpr, $b:tritonExpr)) => do
       expandInterleave expandExpr env a b
   | `(tritonExpr| tl.split($e:tritonExpr, $side:num)) => do
@@ -3662,6 +3758,48 @@ partial def rewriteFunctionalArith (stx : Syntax) : MacroM Syntax := do
   | `(tritonExpr| tl.mul($a:tritonExpr, $b:tritonExpr)) => do
       guard "tl.mul" a b; return (← `(tritonExpr| (($a) * ($b)))).raw
   | _ => return stx
+
+/-- Triton 3.7.1 `swizzle2d` is integer arithmetic on its arguments, written
+out here as the function's body. The two results are computed before either
+name is bound, so `i, j = tl.swizzle2d(i, j, …)` reads the old `i` and `j`. -/
+def swizzleStatements? (st : Syntax) : MacroM (Option (Array Syntax)) := do
+  match (⟨st⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| $a:ident, $b:ident = tl.swizzle2d($i:tritonExpr, $j:tritonExpr,
+      $sizeI:tritonExpr, $sizeJ:tritonExpr, $sizeG:tritonExpr)) => do
+      let name (s : String) : Ident := mkIdent (Name.mkSimple ("__swizzle_" ++ s))
+      let (ij, off, group, within, newI, newJ) :=
+        (name "ij", name "off", name "group", name "within", name "i", name "j")
+      -- Two Python integers are multiplied by Python, before Triton sees them.
+      let sizeGJ ← match pythonConstant? sizeG, pythonConstant? sizeJ with
+        | some (Bool.false, g, 1), some (Bool.false, w, 1) =>
+            if g ≥ 0 && w ≥ 0 then
+              let product : TSyntax `num := ⟨Syntax.mkNumLit (toString (g * w).toNat)⟩
+              `(tritonExpr| $product:num)
+            else `(tritonExpr| (($sizeG) * ($sizeJ)))
+        | _, _ => `(tritonExpr| (($sizeG) * ($sizeJ)))
+      return some #[
+        (← `(tritonStmt| $ij:ident = ($i) * ($sizeJ) + ($j))).raw,
+        (← `(tritonStmt| $off:ident = ($ij:ident // $sizeGJ) * ($sizeG))).raw,
+        (← `(tritonStmt| $group:ident = tl.minimum(($sizeI) - $off:ident, $sizeG))).raw,
+        (← `(tritonStmt| $within:ident = $ij:ident % $sizeGJ)).raw,
+        (← `(tritonStmt| $newI:ident = $off:ident + $within:ident % $group:ident)).raw,
+        (← `(tritonStmt| $newJ:ident = $within:ident // $group:ident)).raw,
+        (← `(tritonStmt| $a:ident = $newI:ident)).raw,
+        (← `(tritonStmt| $b:ident = $newJ:ident)).raw]
+  | _ => return none
+
+/-- Replace every `tl.swizzle2d` binding, at any depth, by its statements. -/
+partial def expandSwizzleBindings (stx : Syntax) : MacroM Syntax := do
+  match stx with
+  | .node info kind args =>
+      let mut out : Array Syntax := #[]
+      for arg in args do
+        let arg ← expandSwizzleBindings arg
+        match ← swizzleStatements? arg with
+        | some stmts => out := out ++ stmts
+        | none => out := out.push arg
+      return .node info kind out
+  | other => return other
 
 /-- Signed-use propagation must not turn arithmetic on an already typed
 floating register into integer arithmetic merely because its other operand
@@ -5521,6 +5659,24 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
         ← `(ComputeStmt.alg (Stmt.ifThen (Op.constBool Bool.false) [])), env,
         Bool.false)
+  | `(tritonStmt| tl.assume($cond:tritonExpr)) => do
+      -- Triton 3.7.1 emits `llvm.assume`: a program that reaches it with a
+      -- false condition has no defined behaviour. The statement changes no
+      -- value and has no execution when the condition is false.
+      let cond' ← expandBoolCondition env cond
+      ensureDType .bool cond'.dtype "tl.assume condition"
+      ensureShape SInfo.scalar cond'.shape "tl.assume condition"
+      ensureAlgorithmOnly "tl.assume" cond'
+      let stmt ← `(Stmt.ifThen (Op.lt ComparableDType.nat Broadcast.nil
+        (Op.natRequire $cond'.term (Op.constNat 1)) (Op.constNat 0)) [])
+      pure (stmt, ← `(ComputeStmt.alg $stmt), env, Bool.false)
+  | `(tritonStmt| tl.device_print($_prefix:str $[, $args:tritonExpr]* $[, hex = $_hex?]?)) => do
+      -- Printing changes no value. The operands are still expanded, so a
+      -- malformed one is rejected.
+      for arg in args do discard <| expandExpr env arg
+      pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
+        ← `(ComputeStmt.alg (Stmt.ifThen (Op.constBool Bool.false) [])), env,
+        Bool.false)
   | `(tritonStmt| tl.static_assert($cond:tritonExpr $[, $_msg:str]?)) => do
       -- Triton 3.7.1 rejects an assertion that is false, one that is a bare
       -- integer, and one that reads the launch. Those written with literals
@@ -6381,8 +6537,9 @@ elab_rules : term
       let natEqAliases ← collectLocalNatEqAliases
       let finiteSourceExternalNames ← collectFiniteSourceExternalNames
       let expanded ← liftMacroM do
-        let sourceStmts ← stmts.toList.mapM fun st => do
-          return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st.raw)⟩ : TSyntax `tritonStmt)
+        let swizzled := (← expandSwizzleBindings (mkNullNode (stmts.map (·.raw)))).getArgs
+        let sourceStmts ← swizzled.toList.mapM fun st => do
+          return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st)⟩ : TSyntax `tritonStmt)
         let mut explicitPorts : Option (Array (TSyntax `term) × Array (TSyntax `term)) := none
         let mut sourceBody : List (TSyntax `tritonStmt) := []
         for st in sourceStmts do

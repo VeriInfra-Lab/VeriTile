@@ -83,6 +83,19 @@ inductive ScanOp where
   | min
   deriving Repr, BEq
 
+/-- The bitwise operation an integer reduction folds with: Triton's
+`tl.xor_sum` and `tl.reduce_or`. Both are commutative and associative with
+identity 0, so the fold order is immaterial. -/
+inductive BitReduceOp where
+  | xor
+  | or
+  deriving Repr, BEq
+
+/-- One step of a bitwise reduction on natural numbers. -/
+def BitReduceOp.eval : BitReduceOp → Nat → Nat → Nat
+  | .xor, a, b => a ^^^ b
+  | .or, a, b => a ||| b
+
 /-- Direction of a scan (#94). `forward` folds the lanes at coordinates `≤`
 the output coordinate on the scanned axis (Triton's default, a prefix scan);
 `reverse` folds the lanes at coordinates `≥` it (`reverse=True`, a suffix
@@ -420,6 +433,12 @@ inductive Op : TileDType → TileShape → Type where
   carrier is bounded modulo 2^32; no floating reduction participates. -/
   | reduceSumBool : (axis : Fin shape.length) → (keepDims : Bool) →
                 Op .bool shape →
+                Op .nat (TileShape.reduceShape shape axis keepDims)
+  /-- Bitwise reduction of natural numbers along an axis, starting from 0:
+  `tl.xor_sum` and `tl.reduce_or`. A signed operand is given as its bits in
+  the element type (`Op.intToUnsigned`) and the result read back. -/
+  | reduceBitNat : (op : BitReduceOp) → (axis : Fin shape.length) → (keepDims : Bool) →
+                Op .nat shape →
                 Op .nat (TileShape.reduceShape shape axis keepDims)
   /-- A floating sum that retains its input/accumulator/output channel.
   Unlike an explicit cast followed by a real/fp32 sum, a half-precision sum

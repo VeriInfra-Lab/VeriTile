@@ -826,6 +826,9 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
   | .reduceSumBool axis keepDims e, s => do
       let v ← evalOp M p e s
       return TileShape.discreteBoolSum axis keepDims v
+  | .reduceBitNat bitOp axis keepDims e, s => do
+      let v ← evalOp M p e s
+      return TileShape.discreteBitFold bitOp.eval axis keepDims v
   | .reduceSumTyped dtype axis keepDims e, s => do
       M.reduceSumTyped p dtype axis keepDims (← evalOp M p e s)
   | .reduceMaxTyped dtype axis keepDims e, s => do
