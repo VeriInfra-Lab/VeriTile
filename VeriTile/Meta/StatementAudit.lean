@@ -252,8 +252,8 @@ partial def specDependencies (env : Environment) (work : List Name)
 private def legacyPrimitive (n : Name) : Bool :=
   #[`VeriTile.Triton.NumericDType.add, `VeriTile.Triton.NumericDType.sub,
     `VeriTile.Triton.NumericDType.mul, `VeriTile.Triton.NumericDType.div,
-    `VeriTile.Triton.WithBot.realAdd, `VeriTile.Triton.WithBot.realSub,
-    `VeriTile.Triton.WithBot.realMul, `VeriTile.Triton.WithBot.realDiv,
+    `VeriTile.Triton.Ext.realAdd, `VeriTile.Triton.Ext.realSub,
+    `VeriTile.Triton.Ext.realMul, `VeriTile.Triton.Ext.realDiv,
     `VeriTile.Triton.FloatDType.cast, `VeriTile.Triton.RoundingModel.cast,
     `VeriTile.Triton.RoundingModel.storeValue, `VeriTile.Triton.Tile.reduceSum,
     `VeriTile.Triton.Tile.dot].contains n

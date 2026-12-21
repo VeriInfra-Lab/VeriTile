@@ -109,15 +109,15 @@ theorem load_tile_eq_of_InputAt_map
     (xs : TileIndex fullShape → ℝ)
     (hAddr : ∀ idx : TileIndex tileShape, addr idx = offsetFn (embed idx))
     (hLoaded : InputAt s region offsetFn xs) :
-    (⟨fun idx : TileIndex tileShape => some (s.readMem region (addr idx))⟩
+    (⟨fun idx : TileIndex tileShape => Ext.fin (s.readMem region (addr idx))⟩
       : Tile .real tileShape)
       =
     Tile.ofReal (fun idx : TileIndex tileShape => xs (embed idx)) := by
   ext idx
   rw [Tile.ofReal_data]
-  change some (s.readMem region (addr idx)) = some (xs (embed idx))
+  change Ext.fin (s.readMem region (addr idx)) = Ext.fin (xs (embed idx))
   rw [hAddr idx]
-  exact congrArg some (hLoaded (embed idx))
+  exact congrArg Ext.fin (hLoaded (embed idx))
 
 /-- Read the cell at `offsetFn idx` of an ND tile from the optional final
 state of `exec`. -/

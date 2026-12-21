@@ -226,8 +226,9 @@ expansion time:
 
 - `dst ∉ {tl.uint32, tl.int32, tl.float32}` → `Macro.throwError`.
 - numeric literal source must fit `uint32` (`bits < 2^32`).
-- literal `dst = tl.float32` additionally rejects exponent field
-  `(bits / 2^23) % 256 = 255` (NaN/Inf). Exponent-zero patterns project to
+- literal `dst = tl.float32` with exponent field
+  `(bits / 2^23) % 256 = 255` projects to `+inf`, `-inf` or NaN (without
+  sign or payload). Exponent-zero patterns project to
   their exact signed fraction divided by `2^149`, including zero.
 - non-literal sources are accepted as runtime `ComputeOp.bitcast`; projection
   to the algorithm layer fails with `Except.error (.requiresComputeSemantics
@@ -245,7 +246,7 @@ The finite extension preserves every previous nonzero-exponent result.
 Binary64 constant projection retains its separate finite-normal domain.
 [`Float32FiniteDecode.lean`](https://github.com/VeriInfra-Lab/VeriTile/blob/main/tests/lean/Float32FiniteDecode.lean) checks
 the actual scalar and vector DSL paths, including arbitrary vector lengths
-and retained NaN/Inf rejection.
+and the infinity and NaN patterns.
 
 ### Representative theorem
 

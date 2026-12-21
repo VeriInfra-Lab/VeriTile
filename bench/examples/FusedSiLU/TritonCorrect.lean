@@ -46,7 +46,7 @@ private theorem fused_silu_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨s1, he, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 /-- FusedSiLU under Triton 3.7.1's default integer semantics (`debug=False`). -/
 theorem fused_silu_triton (B g : Nat) (hBlock : B.isPowerOfTwo)
@@ -93,7 +93,7 @@ private theorem unfused_silu_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨s1, he, fun j => ?_, fun r o hmiss hsc => ?_⟩
     · simp only [BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply]
-      exact congrArg some (hv j)
+      exact congrArg Ext.fin (hv j)
     · apply hf r o hmiss
       · by_cases hr : r = "z"
         · exact Or.inr (hsc ⟨"z", fun pid => pid * B, B⟩

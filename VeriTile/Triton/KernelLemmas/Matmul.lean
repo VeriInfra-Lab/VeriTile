@@ -58,16 +58,16 @@ theorem gemmSum_blocks (a b : Nat → ℝ) (T B : Nat) :
 Shared by every matmul kernel's per-iteration dot recipe. -/
 theorem tile_dot_data (M K N : Nat) (x : Tile .real [M, K]) (y : Tile .real [K, N])
     (i : Fin M) (j : Fin N) (fx : Fin K → ℝ) (fy : Fin K → ℝ)
-    (hx : ∀ e : Fin K, x.data (i, e, PUnit.unit) = some (fx e))
-    (hy : ∀ e : Fin K, y.data (e, j, PUnit.unit) = some (fy e)) :
+    (hx : ∀ e : Fin K, x.data (i, e, PUnit.unit) = Ext.fin (fx e))
+    (hy : ∀ e : Fin K, y.data (e, j, PUnit.unit) = Ext.fin (fy e)) :
     (Tile.dot [] x y).data (i, j, PUnit.unit)
-      = some (Finset.univ.sum fun e : Fin K => fx e * fy e) := by
+      = Ext.fin (Finset.univ.sum fun e : Fin K => fx e * fy e) := by
   rw [Tile.dot_nil_data]
-  rw [show (@Finset.sum (Fin K) (WithBot ℝ) _ Finset.univ
-        (fun e => Option.map₂ (· * ·) (x.data (i, e, PUnit.unit)) (y.data (e, j, PUnit.unit))))
-      = @Finset.sum (Fin K) (WithBot ℝ) _ Finset.univ (fun e => (some (fx e * fy e) : WithBot ℝ))
+  rw [show (@Finset.sum (Fin K) (Ext) _ Finset.univ
+        (fun e => Ext.realMul (x.data (i, e, PUnit.unit)) (y.data (e, j, PUnit.unit))))
+      = @Finset.sum (Fin K) (Ext) _ Finset.univ (fun e => (Ext.fin (fx e * fy e) : Ext))
       from Finset.sum_congr rfl (fun e _ => by rw [hx e, hy e]; rfl)]
-  show (Finset.univ.sum fun e => ((fx e * fy e : ℝ) : WithBot ℝ)) = _
-  rw [← WithBot.coe_sum]; rfl
+  show (Finset.univ.sum fun e => ((fx e * fy e : ℝ) : Ext)) = _
+  rw [← Ext.coe_sum]
 
 end VeriTile.Triton

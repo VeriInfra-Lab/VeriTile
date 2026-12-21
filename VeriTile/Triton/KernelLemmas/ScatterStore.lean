@@ -99,13 +99,13 @@ theorem foldl_store_other_region {α : Type} {region : RegionName}
     · simp only [Bool.false_eq_true, if_false]; exact ih _
     · simp only [if_true]; rw [ih]; exact BlockState.writeMem_readMem_of_ne_region s region (ofn hd) (vfn hd) r ofs hr
 
-/-- A `Finset.univ` sum of `some (g k)` over `WithBot ℝ` equals `some` of the
+/-- A `Finset.univ` sum of `some (g k)` over `Ext` equals `some` of the
 real sum — the readback bridge for `reduceSum` of an all-`some` tile. -/
 theorem withBot_sum_some {B : Nat} (g : Fin B → ℝ) :
-    @Finset.sum (Fin B) (WithBot ℝ) _ Finset.univ (fun k => (some (g k) : WithBot ℝ))
-      = some (Finset.univ.sum g) := by
-  show (Finset.univ.sum fun k => ((g k : ℝ) : WithBot ℝ)) = ((Finset.univ.sum g : ℝ) : WithBot ℝ)
-  exact (WithBot.coe_sum Finset.univ g).symm
+    @Finset.sum (Fin B) (Ext) _ Finset.univ (fun k => (Ext.fin (g k) : Ext))
+      = Ext.fin (Finset.univ.sum g) := by
+  show (Finset.univ.sum fun k => ((g k : ℝ) : Ext)) = ((Finset.univ.sum g : ℝ) : Ext)
+  exact (Ext.coe_sum Finset.univ g).symm
 
 /-! ## fp16 typed scatter stores
 

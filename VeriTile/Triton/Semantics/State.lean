@@ -25,7 +25,7 @@ def of (dtype : TileDType) (value : TileCarrier dtype) : MemCell :=
   ⟨dtype, value⟩
 
 def real (value : ℝ) : MemCell :=
-  of .real (some value)
+  of .real (.fin value)
 
 instance (n : Nat) : OfNat MemCell n where
   ofNat := real n
@@ -44,11 +44,11 @@ def readAs (cell : MemCell) (dtype : TileDType) : Option (TileCarrier dtype) :=
 
 def eraseDType : MemCell → MemCell
   | ⟨.real, value⟩ => of .real value
-  | ⟨.fp32, value⟩ => of .real (FloatDType.fp32.toWithBot value)
-  | ⟨.fp16, value⟩ => of .real (FloatDType.fp16.toWithBot value)
-  | ⟨.bf16, value⟩ => of .real (FloatDType.bf16.toWithBot value)
-  | ⟨.f8e4, value⟩ => of .real (FloatDType.f8e4.toWithBot value)
-  | ⟨.f8e5, value⟩ => of .real (FloatDType.f8e5.toWithBot value)
+  | ⟨.fp32, value⟩ => of .real (FloatDType.fp32.toExt value)
+  | ⟨.fp16, value⟩ => of .real (FloatDType.fp16.toExt value)
+  | ⟨.bf16, value⟩ => of .real (FloatDType.bf16.toExt value)
+  | ⟨.f8e4, value⟩ => of .real (FloatDType.f8e4.toExt value)
+  | ⟨.f8e5, value⟩ => of .real (FloatDType.f8e5.toExt value)
   | ⟨.int, value⟩ => of .int value
   | ⟨.nat, value⟩ => of .nat value
   | ⟨.bool, value⟩ => of .bool value
@@ -56,7 +56,7 @@ def eraseDType : MemCell → MemCell
   | ⟨.blockPtr, value⟩ => of .blockPtr value
 
 @[simp] theorem readAs_real_real (value : ℝ) :
-    (MemCell.real value).readAs .real = some (some value : WithBot ℝ) := rfl
+    (MemCell.real value).readAs .real = some (Ext.fin value) := rfl
 
 @[simp] theorem eraseDType_real (value : ℝ) :
     (MemCell.real value).eraseDType = MemCell.real value := rfl
@@ -473,7 +473,7 @@ def writeCell (s : BlockState) (region : RegionName) (offset : Nat)
 /-- Read a single scalar from memory. -/
 @[inline] def readMem (s : BlockState) (region : RegionName) (offset : Nat) : ℝ :=
   match (s.mem region offset).readAs .real with
-  | some (some value) => value
+  | some (.fin value) => value
   | _ => 0
 
 /-- Read a typed floating scalar from memory. Mismatched cells read as zero,
@@ -492,12 +492,12 @@ than projecting `BlockState.mem` directly. -/
   (s.mem region offset).readAs dtype
 
 def defaultCarrier : (dtype : TileDType) → TileCarrier dtype
-  | .real => some 0
-  | .fp32 => some 0
-  | .fp16 => some 0
-  | .bf16 => some 0
-  | .f8e4 => some 0
-  | .f8e5 => some 0
+  | .real => .fin 0
+  | .fp32 => .fin 0
+  | .fp16 => .fin 0
+  | .bf16 => .fin 0
+  | .f8e4 => .fin 0
+  | .f8e5 => .fin 0
   | .int => 0
   | .nat => 0
   | .bool => false
@@ -512,7 +512,7 @@ domain. Pointer-valued loads retain the model's default pointer restriction. -/
 noncomputable def unspecifiedValue (s : BlockState) (dtype : TileDType)
     (region : RegionName) (offset : Nat) : TileCarrier dtype :=
   match dtype with
-  | .real => some (s.undef region offset)
+  | .real => .fin (s.undef region offset)
   | .fp32 => FloatDType.fp32.ofReal (s.undef region offset)
   | .fp16 => FloatDType.fp16.ofReal (s.undef region offset)
   | .bf16 => FloatDType.bf16.ofReal (s.undef region offset)
@@ -523,12 +523,23 @@ noncomputable def unspecifiedValue (s : BlockState) (dtype : TileDType)
   | .bool => decide (s.undef region offset ≠ 0)
   | d => defaultCarrier d
 
+/-- NaN on a floating element type; zero on the others, which have no NaN. -/
+def nanCarrier : (dtype : TileDType) → TileCarrier dtype
+  | .real => Ext.nan
+  | .fp32 => Ext.nan
+  | .fp16 => Ext.nan
+  | .bf16 => Ext.nan
+  | .f8e4 => Ext.nan
+  | .f8e5 => Ext.nan
+  | d => defaultCarrier d
+
 /-- The padding policy belongs to a load, not to the pointer or to a store. -/
 noncomputable def paddingValue (s : BlockState) (dtype : TileDType)
     (padding : PaddingOption) (region : RegionName) (offset : Nat) : TileCarrier dtype :=
   match padding with
   | .zero => defaultCarrier dtype
   | .unspecified => s.unspecifiedValue dtype region offset
+  | .nan => nanCarrier dtype
 
 @[simp] theorem paddingValue_zero (s : BlockState) (dtype : TileDType)
     (region : RegionName) (offset : Nat) :
@@ -536,10 +547,11 @@ noncomputable def paddingValue (s : BlockState) (dtype : TileDType)
 
 theorem paddingValue_of_undef_zero (s : BlockState) (dtype : TileDType)
     (padding : PaddingOption) (region : RegionName) (offset : Nat)
-    (h : s.undef = fun _ _ => 0) :
+    (h : s.undef = fun _ _ => 0) (hnan : padding ≠ .nan) :
     s.paddingValue dtype padding region offset = defaultCarrier dtype := by
   cases padding with
   | zero => rfl
+  | nan => exact absurd rfl hnan
   | unspecified =>
       cases dtype <;> simp [paddingValue, unspecifiedValue, h, defaultCarrier,
         FloatDType.ofReal]
@@ -550,6 +562,7 @@ theorem paddingValue_congr (s t : BlockState) (dtype : TileDType)
     s.paddingValue dtype padding region offset = t.paddingValue dtype padding region offset := by
   cases padding with
   | zero => rfl
+  | nan => rfl
   | unspecified => cases dtype <;> simp only [paddingValue, unspecifiedValue, h]
 
 /-- Under the default oracle an unspecified lane does not depend on the state
@@ -660,36 +673,22 @@ and use the dtype default on mismatch. -/
       s.readMemValue memDType region offset := by
   cases memDType <;> rfl
 
-@[simp] theorem readMemValue_real (s : BlockState) (region : RegionName) (offset : Nat) :
-    s.readMemValue .real region offset = some (s.readMem region offset) := by
-  unfold readMemValue
-  unfold readMemAs readMem
-  cases h : (s.mem region offset).readAs .real with
-  | none => simp [h]
-  | some value =>
-      cases value
-      · simp [h]
-        change some (0 : ℝ) = some 0
-        rfl
-      · rename_i value
-        simp [h]
-        change some value = some value
-        rfl
-
 @[simp] theorem readMemAs_real (s : BlockState) (region : RegionName) (offset : Nat) :
-    s.readMemAs .real region offset = some (s.readMem region offset) := by
+    s.readMemAs .real region offset = Ext.fin (s.readMem region offset) := by
   unfold readMemAs readMem
   cases h : (s.mem region offset).readAs .real with
-  | none => simp [h]
+  | none =>
+      have h' : (s.mem region offset).readAs FloatDType.real.toTileDType = none := h
+      simp only [h']
+      rfl
   | some value =>
-      cases value
-      · simp [h]
-        change some (0 : ℝ) = some 0
-        rfl
-      · rename_i value
-        simp [h]
-        change some value = some value
-        rfl
+      have h' : (s.mem region offset).readAs FloatDType.real.toTileDType = some value := h
+      simp only [h']
+      cases value <;> rfl
+
+@[simp] theorem readMemValue_real (s : BlockState) (region : RegionName) (offset : Nat) :
+    s.readMemValue .real region offset = Ext.fin (s.readMem region offset) :=
+  readMemAs_real s region offset
 
 @[simp] theorem writeMemTyped_nat_readMemValue_nat (s : BlockState)
     (region : RegionName) (offset : Nat) (v : TileCarrier TileDType.nat)
@@ -763,7 +762,7 @@ theorem writeMemTyped_int_readMemValue_nat_of_ne (s : BlockState)
     rw [if_pos (show r = r ∧ o = o from ⟨rfl, rfl⟩),
       if_pos (show r = r ∧ o = o from ⟨rfl, rfl⟩)]
     change (match (MemCell.real v).readAs .real with
-      | some (some value) => value
+      | some (.fin value) => value
       | _ => 0) = v
     rfl
   · simp [h]
@@ -1226,10 +1225,10 @@ theorem foldl_writeMemTyped_natAt_prop_masked_readMem_other_region {α : Type}
             (if R = regionFn hd ∧ off = offsetFn hd then
               MemCell.of TileDType.nat (valueFn hd)
             else s.mem R off).readAs TileDType.real with
-          | some (some value) => value
+          | some (.fin value) => value
           | _ => 0) =
           match (s.mem R off).readAs TileDType.real with
-          | some (some value) => value
+          | some (.fin value) => value
           | _ => 0
         rw [if_neg]
         rintro ⟨hR, _⟩

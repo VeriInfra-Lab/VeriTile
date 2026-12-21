@@ -106,7 +106,7 @@ theorem optimized_run (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPowerOfTw
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
-    simp [hx, WithBot.realExp, WithBot.realLog, FloatDType.cast]
+    simp [hx, Ext.realExp, Ext.realLog, FloatDType.cast]
     split <;> simp_all
   · rcases hmiss with hr | ho
     · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl

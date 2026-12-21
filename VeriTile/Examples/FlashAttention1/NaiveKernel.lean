@@ -24,8 +24,8 @@ noncomputable def fa1NaiveDirectOut {M S D Bd : Nat}
   let scores : Tile .real [M, S] :=
     Tile.bop NumericDType.real.mul Broadcast.scalarR
       (Tile.dot [] Qp (Tile.transpose [] Kp))
-      (Tile.scalar ((scale : ℝ) : WithBot ℝ))
-  let p : Tile .real [M, S] := Tile.uop WithBot.realExp scores
+      (Tile.scalar ((scale : ℝ) : Ext))
+  let p : Tile .real [M, S] := Tile.uop Ext.realExp scores
   let l : Tile .real [M] :=
     Tile.reduceSum (shape := [M, S]) ⟨1, by simp⟩ (keepDims := Bool.false) p
   let o : Tile .real [M, Bd] := Tile.dot [] p Vp
@@ -36,7 +36,7 @@ theorem fa1NaiveDirectOut_eq_oFreeBoundary {M S D Bd : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (scale : ℝ) (idx : TileIndex [M, Bd]) :
     (fa1NaiveDirectOut Q K V scale).data idx =
-      some (FA1MathBoundary.oFreeBoundary S
+      Ext.fin (FA1MathBoundary.oFreeBoundary S
           (padHeadD (Bd := Bd) Q) (padHeadD (Bd := Bd) K) (padHeadD (Bd := Bd) V)
           scale 1 idx /
         FA1MathBoundary.lFreeBoundary S
@@ -49,21 +49,17 @@ theorem fa1NaiveDirectOut_eq_oFreeBoundary {M S D Bd : Nat}
         FA1MathBoundary.blockIndex?, StreamingAccumulator.scaledScore]
   congr 1
   congr 1
-  · apply Finset.sum_congr rfl
-    intro x _
-    congr 1
-    ring_nf
-  · apply Finset.sum_congr rfl
-    intro x _
-    congr 1
-    ring_nf
+  all_goals first
+    | exact Finset.sum_congr rfl fun x _ => by rw [mul_comm]
+    | (funext x; rw [mul_comm scale])
+    | (apply Finset.sum_congr rfl; intro x _; congr 1; ring_nf)
 
 theorem fa1NaiveDirectOut_eq_attentionReal {M S D Bd : Nat}
     (hS : 0 < S) (hDLe : D ≤ Bd)
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (scale : ℝ) (idx : TileIndex [M, Bd]) (hDIdx : idx.2.1.val < D) :
     (fa1NaiveDirectOut Q K V scale).data idx =
-      some (attentionReal Q K V scale
+      Ext.fin (attentionReal Q K V scale
         (idx.1, ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
   rw [fa1NaiveDirectOut_eq_oFreeBoundary]
   congr 1
@@ -83,55 +79,45 @@ private theorem sum_causal_exp_scores_eq_some {M S D : Nat}
     (qStart : Nat) (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (scale : ℝ) (i : Fin M) :
     (∑ x : Fin S,
-      WithBot.realExp
+      Ext.realExp
         (if x.val ≤ qStart + i.val then
-          some ((∑ d : Fin D, Q (i, d, PUnit.unit) * K (x, d, PUnit.unit)) * scale)
+          Ext.fin ((∑ d : Fin D, Q (i, d, PUnit.unit) * K (x, d, PUnit.unit)) * scale)
         else
-          (⊥ : WithBot ℝ)) : WithBot ℝ)
+          Ext.negInf) : Ext)
       =
-    some (∑ x : Fin S,
+    Ext.fin (∑ x : Fin S,
       if x.val ≤ qStart + i.val then
         Real.exp (scale * ∑ d : Fin D, Q (i, d, PUnit.unit) * K (x, d, PUnit.unit))
       else
         0) := by
-  rw [← WithBot.sum_someTerm_eq_some]
+  rw [← Ext.sum_someTerm_eq_some]
   apply Finset.sum_congr rfl
   intro x _
   by_cases hx : x.val ≤ qStart + i.val
+  · simp [hx, mul_comm]
   · simp [hx]
-    congr 1
-    ring_nf
-  · simp [hx]
-    change (some (0 : ℝ) : WithBot ℝ) = some 0
-    rfl
 
 private theorem sum_causal_exp_scores_mul_v_eq_some {M S D Bd : Nat}
     (qStart : Nat) (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (V : TileIndex [S, Bd] → ℝ) (scale : ℝ) (i : Fin M) (dOut : Fin Bd) :
     (∑ x : Fin S,
-      Option.map (fun a : ℝ => a * V (x, dOut, PUnit.unit))
-        (WithBot.realExp
+      Ext.realMul (Ext.realExp
           (if x.val ≤ qStart + i.val then
-            some ((∑ d : Fin D, Q (i, d, PUnit.unit) * K (x, d, PUnit.unit)) * scale)
+            Ext.fin ((∑ d : Fin D, Q (i, d, PUnit.unit) * K (x, d, PUnit.unit)) * scale)
           else
-            (⊥ : WithBot ℝ))) : WithBot ℝ)
+            Ext.negInf)) (Ext.fin (V (x, dOut, PUnit.unit))) : Ext)
       =
-    some (∑ x : Fin S,
+    Ext.fin (∑ x : Fin S,
       (if x.val ≤ qStart + i.val then
         Real.exp (scale * ∑ d : Fin D, Q (i, d, PUnit.unit) * K (x, d, PUnit.unit))
       else
         0) * V (x, dOut, PUnit.unit)) := by
-  rw [← WithBot.sum_someTerm_eq_some]
+  rw [← Ext.sum_someTerm_eq_some]
   apply Finset.sum_congr rfl
   intro x _
   by_cases hx : x.val ≤ qStart + i.val
+  · simp [hx, mul_comm]
   · simp [hx]
-    congr 1
-    ring_nf
-  · simp [hx]
-    change Option.map (fun a : ℝ => a * V (x, dOut, PUnit.unit))
-        (some (0 : ℝ) : WithBot ℝ) = some 0
-    simp
 
 noncomputable def fa1NaiveCausalDirectOut {M S D Bd : Nat}
     (qStart : Nat)
@@ -141,13 +127,12 @@ noncomputable def fa1NaiveCausalDirectOut {M S D Bd : Nat}
   let Kp : Tile .real [S, Bd] := Tile.ofReal (padHeadD (Bd := Bd) K)
   let Vp : Tile .real [S, Bd] := Tile.ofReal (padHeadD (Bd := Bd) V)
   let scoresRaw : Tile .real [M, S] :=
-    ⟨fun idx => Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot [] Qp (Tile.transpose [] Kp)).data idx)⟩
+    ⟨fun idx => Ext.realMul ((Tile.dot [] Qp (Tile.transpose [] Kp)).data idx) (Ext.fin scale)⟩
   let causal : Tile .bool [M, S] :=
     ⟨fun idx => idx.2.1.val ≤ qStart + idx.1.val⟩
   let scores : Tile .real [M, S] :=
-    Tile.select causal scoresRaw ⟨fun _ => (⊥ : WithBot ℝ)⟩
-  let p : Tile .real [M, S] := Tile.uop WithBot.realExp scores
+    Tile.select causal scoresRaw ⟨fun _ => Ext.negInf⟩
+  let p : Tile .real [M, S] := Tile.uop Ext.realExp scores
   let l : Tile .real [M] :=
     Tile.reduceSum (shape := [M, S]) ⟨1, by simp⟩ (keepDims := Bool.false) p
   let o : Tile .real [M, Bd] := Tile.dot [] p Vp
@@ -159,7 +144,7 @@ theorem fa1NaiveCausalDirectOut_eq_oFreeBoundary {M S D Bd : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (scale : ℝ) (idx : TileIndex [M, Bd]) :
     (fa1NaiveCausalDirectOut qStart Q K V scale).data idx =
-      some (FA1MathCausalBoundary.oFreeBoundary S qStart
+      Ext.fin (FA1MathCausalBoundary.oFreeBoundary S qStart
           (padHeadD (Bd := Bd) Q) (padHeadD (Bd := Bd) K) (padHeadD (Bd := Bd) V)
           scale 1 idx /
         FA1MathCausalBoundary.lFreeBoundary S qStart
@@ -173,15 +158,15 @@ theorem fa1NaiveCausalDirectOut_eq_oFreeBoundary {M S D Bd : Nat}
       (padHeadD (Bd := Bd) V) scale i d]
   have hDen :
       (∑ x : Fin S,
-        WithBot.realExp
+        Ext.realExp
           (if x.val ≤ qStart + i.val then
-            some ((∑ x_1 : Fin Bd,
+            Ext.fin ((∑ x_1 : Fin Bd,
               padHeadD (Bd := Bd) Q (i, x_1, PUnit.unit) *
                 padHeadD (Bd := Bd) K (x, x_1, PUnit.unit)) * scale)
           else
-            (⊥ : WithBot ℝ)) : WithBot ℝ)
+            Ext.negInf) : Ext)
         =
-      some (∑ x : Fin S,
+      Ext.fin (∑ x : Fin S,
         if x.val ≤ qStart + i.val then
           Real.exp (scale * ∑ x_1 : Fin Bd,
             padHeadD (Bd := Bd) Q (i, x_1, PUnit.unit) *
@@ -191,15 +176,15 @@ theorem fa1NaiveCausalDirectOut_eq_oFreeBoundary {M S D Bd : Nat}
     simpa using @sum_causal_exp_scores_eq_some M S Bd qStart
       (padHeadD (Bd := Bd) Q) (padHeadD (Bd := Bd) K) scale i
   conv_lhs =>
-    arg 3
+    arg 2
     change (∑ x : Fin S,
-        WithBot.realExp
+        Ext.realExp
           (if x.val ≤ qStart + i.val then
-            some ((∑ x_1 : Fin Bd,
+            Ext.fin ((∑ x_1 : Fin Bd,
               padHeadD (Bd := Bd) Q (i, x_1, PUnit.unit) *
                 padHeadD (Bd := Bd) K (x, x_1, PUnit.unit)) * scale)
           else
-            (⊥ : WithBot ℝ)) : WithBot ℝ)
+            Ext.negInf) : Ext)
     rw [hDen]
   simp [FA1MathCausalBoundary.oFreeBoundary, FA1MathCausalBoundary.lFreeBoundary,
         FA1MathBoundary.blockIndex?, StreamingAccumulator.scaledScore]
@@ -209,7 +194,7 @@ theorem fa1NaiveCausalDirectOut_eq_attentionRealCausalBlock {M S D Bd : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (scale : ℝ) (idx : TileIndex [M, Bd]) (hDIdx : idx.2.1.val < D) :
     (fa1NaiveCausalDirectOut qStart Q K V scale).data idx =
-      some (attentionRealCausalBlock qStart Q K V scale
+      Ext.fin (attentionRealCausalBlock qStart Q K V scale
         (idx.1, ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
   rw [fa1NaiveCausalDirectOut_eq_oFreeBoundary]
   congr 1
@@ -267,8 +252,8 @@ theorem fa1_naive_compute_boundaryD_correct
     Tile.bop NumericDType.real.mul Broadcast.scalarR
       (Tile.dot [] (Tile.ofReal (padHeadD (Bd := Bd) Q))
         (Tile.transpose [] (Tile.ofReal (padHeadD (Bd := Bd) K))))
-      (Tile.scalar ((scale : ℝ) : WithBot ℝ))
-  let p : Tile .real [M, S] := Tile.uop WithBot.realExp scores
+      (Tile.scalar ((scale : ℝ) : Ext))
+  let p : Tile .real [M, S] := Tile.uop Ext.realExp scores
   let l : Tile .real [M] :=
     Tile.reduceSum (shape := [M, S]) ⟨1, by simp⟩ (keepDims := Bool.false) p
   let o : Tile .real [M, Bd] := Tile.dot [] p (Tile.ofReal (padHeadD (Bd := Bd) V))
@@ -289,7 +274,6 @@ theorem fa1_naive_compute_boundaryD_correct
     repeat unfold evalOp
     simp [hQ, hK, hV, scores, p, l, o, out, s1, s2, s3, s4, s',
       Option.bind]
-    rfl
   · simp [s', s4, out, fa1NaiveDirectOut, scores, p, l, o]
   · intro dtype shape name hScores hP hL hO hOut
     simp [s', s1, s2, s3, s4, BlockState.setReg, hScores, hP, hL, hO, hOut]
@@ -349,14 +333,13 @@ theorem fa1_naive_compute_causal_boundaryD_correct
         name ≠ "l" → name ≠ "o_acc" → name ≠ "out" →
         s'.regs dtype shape name = s.regs dtype shape name) := by
   let scoresRaw : Tile .real [M, S] :=
-    ⟨fun idx => Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot [] (Tile.ofReal (padHeadD (Bd := Bd) Q))
-        (Tile.transpose [] (Tile.ofReal (padHeadD (Bd := Bd) K)))).data idx)⟩
+    ⟨fun idx => Ext.realMul ((Tile.dot [] (Tile.ofReal (padHeadD (Bd := Bd) Q))
+        (Tile.transpose [] (Tile.ofReal (padHeadD (Bd := Bd) K)))).data idx) (Ext.fin scale)⟩
   let causal : Tile .bool [M, S] :=
     ⟨fun idx => idx.2.1.val ≤ qStart + idx.1.val⟩
   let scores : Tile .real [M, S] :=
-    Tile.select causal scoresRaw ⟨fun _ => (⊥ : WithBot ℝ)⟩
-  let p : Tile .real [M, S] := Tile.uop WithBot.realExp scores
+    Tile.select causal scoresRaw ⟨fun _ => Ext.negInf⟩
+  let p : Tile .real [M, S] := Tile.uop Ext.realExp scores
   let l : Tile .real [M] :=
     Tile.reduceSum (shape := [M, S]) ⟨1, by simp⟩ (keepDims := Bool.false) p
   let o : Tile .real [M, Bd] := Tile.dot [] p (Tile.ofReal (padHeadD (Bd := Bd) V))
@@ -384,7 +367,6 @@ theorem fa1_naive_compute_causal_boundaryD_correct
       s1, s2, s3, s4, s5, s6, s', Tile.bop, Tile.cop, Tile.expandDim, Tile.select,
       NumericDType.add, NumericDType.mul, ComparableDType.ge,
       TileShape.dropInsertedIndex, Option.bind]
-    rfl
   · simp [s', s6, out, fa1NaiveCausalDirectOut, scoresRaw, causal, scores, p, l, o]
   · intro dtype shape name hRaw hCausal hScores hP hL hO hOut
     simp [s', s1, s2, s3, s4, s5, s6, BlockState.setReg,
@@ -532,9 +514,9 @@ theorem fa1_naive_pre_boundaryD_correct
   let qLoaded : Tile .real [M, Bd] :=
     ⟨fun idx =>
       if h : (qb * M + idx.1.val < S_q) ∧ (idx.2.1.val < D) then
-        some (s.readMem qReg
+        Ext.fin (s.readMem qReg
           (qBase + (qb * M + idx.1.val) * sQS + idx.2.1.val * sQD))
-      else some 0⟩
+      else Ext.fin 0⟩
   let kPtrs : Tile .nat [S, Bd] :=
     ⟨fun idx => kBase + idx.1.val * sKN + idx.2.1.val * sKD⟩
   let vPtrs : Tile .nat [S, Bd] :=
@@ -543,13 +525,13 @@ theorem fa1_naive_pre_boundaryD_correct
   let kLoaded : Tile .real [S, Bd] :=
     ⟨fun idx =>
       if h : idx.2.1.val < D then
-        some (s.readMem kReg (kBase + idx.1.val * sKN + idx.2.1.val * sKD))
-      else some 0⟩
+        Ext.fin (s.readMem kReg (kBase + idx.1.val * sKN + idx.2.1.val * sKD))
+      else Ext.fin 0⟩
   let vLoaded : Tile .real [S, Bd] :=
     ⟨fun idx =>
       if h : idx.2.1.val < D then
-        some (s.readMem vReg (vBase + idx.1.val * sVN + idx.2.1.val * sVD))
-      else some 0⟩
+        Ext.fin (s.readMem vReg (vBase + idx.1.val * sVN + idx.2.1.val * sVD))
+      else Ext.fin 0⟩
   let s1 : BlockState := s.setReg "pid_qb" .nat [] (Tile.scalar qb)
   let s2 : BlockState := s1.setReg "pid_h" .nat [] (Tile.scalar headIdx)
   let s3 : BlockState := s2.setReg "pid_b" .nat [] (Tile.scalar batch)
@@ -581,28 +563,28 @@ theorem fa1_naive_pre_boundaryD_correct
             batch * sQB + headIdx * sQH + qb * M * sQS
               + idx.1.val * sQS + idx.2.1.val * sQD by
           simp [qBase, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]]
-        exact congrArg some (hQIn (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit) hRow)
+        exact hQIn (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit) hRow
       · have hNotBoth : ¬ ((qb * M + idx.1.val < S_q) ∧ (idx.2.1.val < D)) := by
           intro h; exact hRow h.1
-        rw [show qLoaded.data idx = some 0 by simp [qLoaded, hNotBoth]]
+        rw [show qLoaded.data idx = Ext.fin 0 by simp [qLoaded, hNotBoth]]
         simp [padHeadD, hD, hQOut (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit) hRow]
     · have hNotBoth : ¬ ((qb * M + idx.1.val < S_q) ∧ (idx.2.1.val < D)) := by
         intro h; exact hD h.2
-      rw [show qLoaded.data idx = some 0 by simp [qLoaded, hNotBoth]]
+      rw [show qLoaded.data idx = Ext.fin 0 by simp [qLoaded, hNotBoth]]
       simp [padHeadD, hD]
   have hKLoaded : kLoaded = Tile.ofReal (padHeadD (Bd := Bd) K) := by
     ext idx
     rw [Tile.ofReal_data]
     by_cases hD : idx.2.1.val < D
     · simp [kLoaded, kBase, padHeadD, hD, BlockState.readMem]
-      exact congrArg some (hK (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit))
+      exact hK (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit)
     · simp [kLoaded, padHeadD, hD]
   have hVLoaded : vLoaded = Tile.ofReal (padHeadD (Bd := Bd) V) := by
     ext idx
     rw [Tile.ofReal_data]
     by_cases hD : idx.2.1.val < D
     · simp [vLoaded, vBase, padHeadD, hD, BlockState.readMem]
-      exact congrArg some (hV (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit))
+      exact hV (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit)
     · simp [vLoaded, padHeadD, hD]
   refine ⟨s0, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp [fa1NaivePreBoundaryD, stepStmts, stepStmt, evalOp,

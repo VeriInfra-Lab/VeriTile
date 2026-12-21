@@ -54,10 +54,10 @@ theorem fa1_preLoop_correct_strided_boundary
   let qLoaded : Tile .real [M, D] :=
     ⟨fun idx =>
       if h : s.pids 0 * M + idx.1.val < S_q then
-        some (s.readMem qReg
+        Ext.fin (s.readMem qReg
           (qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD))
       else
-        some 0⟩
+        Ext.fin 0⟩
   let s0 :=
     (((((((((((((((s.setReg "pid_qb" .nat [] (Tile.scalar (s.pids 0)))
       ).setReg "pid_h" .nat [] (Tile.scalar (s.pids 1))
@@ -77,7 +77,7 @@ theorem fa1_preLoop_correct_strided_boundary
       ).setReg "q_ptrs" .nat [M, D] qPtrs
       ).setReg "q_mask" .bool [M, D] qMask
       ).setReg "q" .real [M, D] qLoaded
-      ).setReg "m_i" .real [M] ⟨fun _ => (none : WithBot ℝ)⟩
+      ).setReg "m_i" .real [M] ⟨fun _ => Ext.negInf⟩
       ).setReg "l_i" .real [M] (Tile.ofReal fun _ => 0)
       ).setReg "o_acc" .real [M, D] (Tile.ofReal fun _ => 0)
   have hQ_loaded_eq : qLoaded = Tile.ofReal Q := by
@@ -89,7 +89,7 @@ theorem fa1_preLoop_correct_strided_boundary
           s.pids 2 * sQB + s.pids 1 * sQH + s.pids 0 * M * sQS
             + idx.1.val * sQS + idx.2.1.val * sQD by
           simp [qBase, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]]
-      exact congrArg some (hQIn idx h)
+      exact hQIn idx h
     · simp [qLoaded, h, hQOut idx h]
   refine ⟨s0, ?_, ?_⟩
   · simp [fa1PreLoopStridedBoundary, stepStmts, stepStmt, evalOp,
@@ -114,8 +114,6 @@ theorem fa1_preLoop_correct_strided_boundary
     · simp [s0]
     · simp [s0, hQ_loaded_eq]
     · simp [s0, FA1MathBoundary.mPartial]
-      funext idx
-      rfl
     · simp [s0, FA1MathBoundary.lPartial, Tile.ofReal]
     · simp [s0, FA1MathBoundary.oPartial, Tile.ofReal]
     · intro idx
@@ -170,10 +168,10 @@ theorem fa1_preLoop_correct_strided_boundaryD
   let qLoaded : Tile .real [M, Bd] :=
     ⟨fun idx =>
       if h : (s.pids 0 * M + idx.1.val < S_q) ∧ (idx.2.1.val < D) then
-        some (s.readMem qReg
+        Ext.fin (s.readMem qReg
           (qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD))
       else
-        some 0⟩
+        Ext.fin 0⟩
   let s0 :=
     (((((((((((((((((s.setReg "pid_qb" .nat [] (Tile.scalar (s.pids 0)))
       ).setReg "pid_h" .nat [] (Tile.scalar (s.pids 1))
@@ -195,7 +193,7 @@ theorem fa1_preLoop_correct_strided_boundaryD
       ).setReg "q_d_mask" .bool [M, Bd] qDMask
       ).setReg "q_mask" .bool [M, Bd] qMask
       ).setReg "q" .real [M, Bd] qLoaded
-      ).setReg "m_i" .real [M] ⟨fun _ => (none : WithBot ℝ)⟩
+      ).setReg "m_i" .real [M] ⟨fun _ => Ext.negInf⟩
       ).setReg "l_i" .real [M] (Tile.ofReal fun _ => 0)
       ).setReg "o_acc" .real [M, Bd] (Tile.ofReal fun _ => 0)
   have hQ_loaded_eq : qLoaded = Tile.ofReal (padHeadD (Bd := Bd) Q) := by
@@ -210,15 +208,15 @@ theorem fa1_preLoop_correct_strided_boundaryD
             s.pids 2 * sQB + s.pids 1 * sQH + s.pids 0 * M * sQS
               + idx.1.val * sQS + idx.2.1.val * sQD by
             simp [qBase, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]]
-        exact congrArg some (hQIn (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit) hRow)
+        exact hQIn (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit) hRow
       · have hNotBoth : ¬ ((s.pids 0 * M + idx.1.val < S_q) ∧ (idx.2.1.val < D)) := by
           intro h; exact hRow h.1
-        rw [show qLoaded.data idx = some 0 by
+        rw [show qLoaded.data idx = Ext.fin 0 by
           simp [qLoaded, hNotBoth]]
         simp [padHeadD, hD, hQOut (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit) hRow]
     · have hNotBoth : ¬ ((s.pids 0 * M + idx.1.val < S_q) ∧ (idx.2.1.val < D)) := by
         intro h; exact hD h.2
-      rw [show qLoaded.data idx = some 0 by
+      rw [show qLoaded.data idx = Ext.fin 0 by
         simp [qLoaded, hNotBoth]]
       simp [padHeadD, hD]
   refine ⟨s0, ?_, ?_⟩
@@ -245,8 +243,6 @@ theorem fa1_preLoop_correct_strided_boundaryD
     · simp [s0]
     · simp [s0, hQ_loaded_eq]
     · simp [s0, FA1MathBoundary.mPartial]
-      funext idx
-      rfl
     · simp [s0, FA1MathBoundary.lPartial, Tile.ofReal]
     · simp [s0, FA1MathBoundary.oPartial, Tile.ofReal]
     · intro idx

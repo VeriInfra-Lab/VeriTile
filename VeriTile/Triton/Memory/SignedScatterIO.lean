@@ -202,7 +202,7 @@ theorem Implements.intro (io : SignedScatterIO)
     have hr : io.out ∈ A.regions := by rw [hregs]; simp
     have flat := A.flattenState_readMemAs hd t hr (hw j hj) .real
     simp only [BlockState.readMemAs_real] at flat
-    exact (Option.some.inj flat).trans (hv inj j hj)
+    exact (Ext.fin_inj.mp flat).trans (hv inj j hj)
   · intro r' o' outside
     by_cases hr : r'=A.flat
     · subst r'

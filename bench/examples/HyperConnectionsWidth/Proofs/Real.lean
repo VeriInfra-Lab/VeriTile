@@ -214,7 +214,7 @@ private theorem mhcWidth_exec_view (tau : ℝ) (s : BlockState) :
          Real.exp (s.readMem ⟨"h_pre"⟩ 0 / tau) * s.readMem ⟨"res"⟩ s.pid) := by
   simp [scalarKernel, mhcWidthConnectionKernel, exec, stepStmts,
     stepStmt, NumericDType.mul, NumericDType.div,
-    WithBot.realMul, WithBot.realDiv, BlockState.writeMem, BlockState.readMem]
+    Ext.realMul, Ext.realDiv, BlockState.writeMem, BlockState.readMem]
 
 /-- Frame half: every memory cell other than the two output cells
 `res_mix[pid]` / `branch_in[pid]` is preserved by the run. -/

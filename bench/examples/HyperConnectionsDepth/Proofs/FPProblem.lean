@@ -41,11 +41,11 @@ end IO.FP
 section
 variable (tau : ℝ)
 
-def original : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext tau) (IO.FP.admissible tau) where
+def original : RoundedKernelPair.Program (IO.FP.io Triton.Ext tau) (IO.FP.admissible tau) where
   launches := fun _ => [.single (originalKernel tau)]
   outputPrecision := [.real]
 
-def candidate : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext tau) (IO.FP.admissible tau) where
+def candidate : RoundedKernelPair.Program (IO.FP.io Triton.Ext tau) (IO.FP.admissible tau) where
   launches := fun _ => [.single (optimizedKernel tau)]
   outputPrecision := [.real]
 
@@ -93,11 +93,11 @@ end IO.FP
 section
 variable (S T D numIters : Nat) (tau : ℝ)
 
-def original : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext S T D numIters tau) (IO.FP.admissible S T D numIters tau) where
+def original : RoundedKernelPair.Program (IO.FP.io Triton.Ext S T D numIters tau) (IO.FP.admissible S T D numIters tau) where
   launches := fun _ => [.single (matrixOriginal S T D numIters tau)]
   outputPrecision := [.real]
 
-def candidate : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext S T D numIters tau) (IO.FP.admissible S T D numIters tau) where
+def candidate : RoundedKernelPair.Program (IO.FP.io Triton.Ext S T D numIters tau) (IO.FP.admissible S T D numIters tau) where
   launches := fun _ => [.single (matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" S T D numIters tau)]
   outputPrecision := [.real]
 

@@ -47,7 +47,7 @@ private theorem fused_swiglu_strict (n B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨s1, he, fun j hj => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [fusedGridIO, fusedIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j hj)
+    exact congrArg Ext.fin (hv j hj)
 
 /-- Fused SwiGLU under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
@@ -95,7 +95,7 @@ private theorem unfused_swiglu_strict (n B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨s1, he, fun j hj => ?_, fun r o hmiss hsc => ?_⟩
     · simp only [unfusedGridIO, unfusedIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply]
-      exact congrArg some (hv j hj)
+      exact congrArg Ext.fin (hv j hj)
     · apply hf r o hmiss
       by_cases hr : r = "s"
       · exact Or.inr (hsc ("s", fun pid => pid * B) (by simp [unfusedGridIO, unfusedIO]) hr)

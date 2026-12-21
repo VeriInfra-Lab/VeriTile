@@ -102,7 +102,7 @@ set_option maxHeartbeats 3200000
 
 noncomputable def formula (res : Tile .real [S, D]) (branch : Tile .real [T, D])
     (logits : Tile .real [T, S]) (tau : ℝ) (iters : Nat) : Tile .real [S, D] :=
-  Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) res
+  Tile.bop Ext.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)
 
 specification mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ)

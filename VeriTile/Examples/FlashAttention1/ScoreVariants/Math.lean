@@ -39,17 +39,17 @@ theorem real_max_delta_eq_natAbsDiff (a b : Nat) :
     nlinarith [hle0]
 
 theorem withBot_natAbsDiff_lt_window (dist window : Nat) :
-    decide ((((dist : ℝ) : WithBot ℝ) < (((window : ℝ) : WithBot ℝ)))) =
+    decide ((((dist : ℝ) : Ext) < (((window : ℝ) : Ext)))) =
       decide (dist < window) := by
   by_cases h : dist < window
   · rw [decide_eq_true h]
     rw [decide_eq_true]
-    exact_mod_cast h
+    exact Ext.fin_lt_fin.mpr (by exact_mod_cast h)
   · rw [decide_eq_false h]
     rw [decide_eq_false]
     intro hlt
     apply h
-    exact_mod_cast hlt
+    exact_mod_cast (Ext.fin_lt_fin.mp hlt)
 
 /-- Generic attention over an explicit real score function. -/
 noncomputable def attentionRealScore {M S D : Nat}
@@ -648,28 +648,28 @@ exponentiated contribution is zero.
 
 noncomputable def scoreLane {M S : Nat}
     (visible : Fin M → Fin S → Bool)
-    (score : Fin M → Fin S → ℝ) (i : Fin M) (j : Fin S) : WithBot ℝ :=
-  if visible i j then ((score i j : ℝ) : WithBot ℝ) else ⊥
+    (score : Fin M → Fin S → ℝ) (i : Fin M) (j : Fin S) : Ext :=
+  if visible i j then ((score i j : ℝ) : Ext) else Ext.negInf
 
 @[simp] theorem scoreLane_of_true {M S : Nat}
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (i : Fin M) (j : Fin S)
     (h : visible i j = Bool.true) :
-    scoreLane visible score i j = ((score i j : ℝ) : WithBot ℝ) := by
+    scoreLane visible score i j = ((score i j : ℝ) : Ext) := by
   simp [scoreLane, h]
 
 @[simp] theorem scoreLane_of_false {M S : Nat}
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (i : Fin M) (j : Fin S)
     (h : visible i j = Bool.false) :
-    scoreLane visible score i j = (⊥ : WithBot ℝ) := by
+    scoreLane visible score i j = Ext.negInf := by
   simp [scoreLane, h]
 
 theorem scoreLane_exp_shift_eq {M S : Nat}
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (i : Fin M) (j : Fin S) (m : ℝ) :
-    (WithBot.realExp
-      (WithBot.realSub (scoreLane visible score i j) ((m : ℝ) : WithBot ℝ))).unbotD 0 =
+    (Ext.realExp
+      (Ext.realSub (scoreLane visible score i j) ((m : ℝ) : Ext))).unbotD 0 =
       Real.exp (-m) *
         (if visible i j then Real.exp (score i j) else 0) := by
   by_cases h : visible i j = Bool.true
@@ -685,8 +685,8 @@ theorem scoreLane_exp_shift_eq {M S : Nat}
     simp [hfalse]
 
 theorem alphaScore_shift_cancel (mOld mNew x : ℝ) :
-    (WithBot.realExp
-      (WithBot.realSub ((mOld : ℝ) : WithBot ℝ) ((mNew : ℝ) : WithBot ℝ))).unbotD 0 *
+    (Ext.realExp
+      (Ext.realSub ((mOld : ℝ) : Ext) ((mNew : ℝ) : Ext))).unbotD 0 *
         (Real.exp (-mOld) * x) =
       Real.exp (-mNew) * x := by
   simp
@@ -697,62 +697,62 @@ theorem alphaScore_shift_cancel (mOld mNew x : ℝ) :
     rw [← Real.exp_add, add_neg_cancel, Real.exp_zero]]
   ring_nf
 
-theorem softcapScore_toWithBot (softcap score : ℝ) :
-    WithBot.realMul ((softcap : ℝ) : WithBot ℝ)
-      (WithBot.realTanh
-        (WithBot.realDiv ((score : ℝ) : WithBot ℝ) ((softcap : ℝ) : WithBot ℝ))) =
-      ((softcapScore softcap score : ℝ) : WithBot ℝ) := by
-  simp [WithBot.realMul, WithBot.realDiv, softcapScore]
+theorem softcapScore_toExt (softcap score : ℝ) :
+    Ext.realMul ((softcap : ℝ) : Ext)
+      (Ext.realTanh
+        (Ext.realDiv ((score : ℝ) : Ext) ((softcap : ℝ) : Ext))) =
+      ((softcapScore softcap score : ℝ) : Ext) := by
+  simp [Ext.realMul, Ext.realDiv, softcapScore]
 
 theorem softcapScore_lane_eq {M S D : Nat}
     (softcap : ℝ)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (scale : ℝ) (i : Fin M) (j : Fin S) :
-    WithBot.realMul ((softcap : ℝ) : WithBot ℝ)
-      (WithBot.realTanh
-        (WithBot.realDiv
-          ((StreamingAccumulator.scaledScore Q K scale i j : ℝ) : WithBot ℝ)
-          ((softcap : ℝ) : WithBot ℝ))) =
+    Ext.realMul ((softcap : ℝ) : Ext)
+      (Ext.realTanh
+        (Ext.realDiv
+          ((StreamingAccumulator.scaledScore Q K scale i j : ℝ) : Ext)
+          ((softcap : ℝ) : Ext))) =
       scoreLane allVisible (softcapDotScore softcap Q K scale) i j := by
-  rw [softcapScore_toWithBot]
+  rw [softcapScore_toExt]
   simp [scoreLane, allVisible, softcapDotScore, dotScore]
 
-theorem alibiBias_toWithBot (slope : ℝ) (qPos kPos : Nat) :
-    WithBot.realMul
-        (WithBot.realSub ((0 : ℝ) : WithBot ℝ) ((slope : ℝ) : WithBot ℝ))
-        (((natAbsDiff qPos kPos : ℝ) : WithBot ℝ)) =
-      ((alibiBias slope qPos kPos : ℝ) : WithBot ℝ) := by
-  change (((0 - slope) * (natAbsDiff qPos kPos : ℝ) : ℝ) : WithBot ℝ) =
-    ((-slope * (natAbsDiff qPos kPos : ℝ) : ℝ) : WithBot ℝ)
+theorem alibiBias_toExt (slope : ℝ) (qPos kPos : Nat) :
+    Ext.realMul
+        (Ext.realSub ((0 : ℝ) : Ext) ((slope : ℝ) : Ext))
+        (((natAbsDiff qPos kPos : ℝ) : Ext)) =
+      ((alibiBias slope qPos kPos : ℝ) : Ext) := by
+  change (((0 - slope) * (natAbsDiff qPos kPos : ℝ) : ℝ) : Ext) =
+    ((-slope * (natAbsDiff qPos kPos : ℝ) : ℝ) : Ext)
   ring_nf
 
-theorem alibiBiasSub_toWithBot (slope : ℝ) (qPos kPos : Nat) :
-    WithBot.realSub ((0 : ℝ) : WithBot ℝ)
-      (WithBot.realMul ((slope : ℝ) : WithBot ℝ)
-        (((natAbsDiff qPos kPos : ℝ) : WithBot ℝ))) =
-      ((alibiBias slope qPos kPos : ℝ) : WithBot ℝ) := by
-  change (((0 - slope * (natAbsDiff qPos kPos : ℝ) : ℝ)) : WithBot ℝ) =
-    ((-slope * (natAbsDiff qPos kPos : ℝ) : ℝ) : WithBot ℝ)
+theorem alibiBiasSub_toExt (slope : ℝ) (qPos kPos : Nat) :
+    Ext.realSub ((0 : ℝ) : Ext)
+      (Ext.realMul ((slope : ℝ) : Ext)
+        (((natAbsDiff qPos kPos : ℝ) : Ext))) =
+      ((alibiBias slope qPos kPos : ℝ) : Ext) := by
+  change (((0 - slope * (natAbsDiff qPos kPos : ℝ) : ℝ)) : Ext) =
+    ((-slope * (natAbsDiff qPos kPos : ℝ) : ℝ) : Ext)
   ring_nf
 
 theorem alibiScore_lane_eq {M S D : Nat}
     (qStart : Nat) (slope : ℝ)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (scale : ℝ) (i : Fin M) (j : Fin S) :
-    WithBot.realAdd
-      ((StreamingAccumulator.scaledScore Q K scale i j : ℝ) : WithBot ℝ)
-      ((alibiBias slope (qStart + i.val) j.val : ℝ) : WithBot ℝ) =
+    Ext.realAdd
+      ((StreamingAccumulator.scaledScore Q K scale i j : ℝ) : Ext)
+      ((alibiBias slope (qStart + i.val) j.val : ℝ) : Ext) =
       scoreLane allVisible (alibiScore qStart slope Q K scale) i j := by
-  simp [scoreLane, allVisible, alibiScore, dotScore, WithBot.realAdd]
+  simp [scoreLane, allVisible, alibiScore, dotScore, Ext.realAdd]
 
 theorem slidingScore_lane_eq {M S D : Nat}
     (qStart window : Nat)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (scale : ℝ) (i : Fin M) (j : Fin S) :
     (if slidingVisible window qStart i j then
-        ((StreamingAccumulator.scaledScore Q K scale i j : ℝ) : WithBot ℝ)
+        ((StreamingAccumulator.scaledScore Q K scale i j : ℝ) : Ext)
       else
-        (⊥ : WithBot ℝ)) =
+        Ext.negInf) =
       scoreLane (slidingVisible window qStart) (dotScore Q K scale) i j := by
   by_cases h : slidingVisible window qStart i j = Bool.true
   · simp [scoreLane, h, dotScore]
@@ -768,9 +768,9 @@ theorem alibiSoftcapSlidingScore_lane_eq {M S D : Nat}
     (scale : ℝ) (i : Fin M) (j : Fin S) :
     (if slidingVisible window qStart i j then
         ((softcapScore softcap (alibiScore qStart slope Q K scale i j) : ℝ) :
-          WithBot ℝ)
+          Ext)
       else
-        (⊥ : WithBot ℝ)) =
+        Ext.negInf) =
       scoreLane (slidingVisible window qStart)
         (fun i j => softcapScore softcap (alibiScore qStart slope Q K scale i j))
         i j := by
@@ -784,19 +784,40 @@ theorem alibiSoftcapSlidingScore_lane_eq {M S D : Nat}
 
 noncomputable def mScoreOnline {M S : Nat}
     (visible : Fin M → Fin S → Bool)
-    (score : Fin M → Fin S → ℝ) : Nat → Fin M → WithBot ℝ
-  | 0, _ => ⊥
+    (score : Fin M → Fin S → ℝ) : Nat → Fin M → Ext
+  | 0, _ => Ext.negInf
   | k + 1, i =>
       if h : k < S then
         max (mScoreOnline visible score k i) (scoreLane visible score i ⟨k, h⟩)
       else
         mScoreOnline visible score k i
 
+theorem scoreLane_negInfOrFin {M S : Nat} (visible : Fin M → Fin S → Bool)
+    (score : Fin M → Fin S → ℝ) (i : Fin M) (j : Fin S) :
+    (scoreLane visible score i j).NegInfOrFin := by
+  unfold scoreLane
+  cases visible i j
+  · exact Ext.negInfOrFin_negInf
+  · exact Ext.negInfOrFin_fin _
+
+/-- The running max is a real number or the `-∞` seed. -/
+theorem mScoreOnline_negInfOrFin {M S : Nat} (visible : Fin M → Fin S → Bool)
+    (score : Fin M → Fin S → ℝ) (k : Nat) (i : Fin M) :
+    (mScoreOnline visible score k i).NegInfOrFin := by
+  induction k with
+  | zero => exact Ext.negInfOrFin_negInf
+  | succ k ih =>
+      by_cases h : k < S
+      · simp only [mScoreOnline, dif_pos h]
+        exact ih.max (Or.inr (scoreLane_negInfOrFin visible score i ⟨k, h⟩))
+      · simp only [mScoreOnline, dif_neg h]
+        exact ih
+
 noncomputable def alphaScoreOnline {M S : Nat}
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (k : Nat) (i : Fin M) : ℝ :=
-  (WithBot.realExp
-    (WithBot.realSub
+  (Ext.realExp
+    (Ext.realSub
       (mScoreOnline visible score k i)
       (mScoreOnline visible score (k + 1) i))).unbotD 0
 
@@ -809,8 +830,8 @@ noncomputable def lScoreOnline {M S : Nat}
         let mNew := mScoreOnline visible score (k + 1) i
         alphaScoreOnline visible score k i *
           lScoreOnline visible score k i +
-          (WithBot.realExp
-            (WithBot.realSub (scoreLane visible score i ⟨k, h⟩) mNew)).unbotD 0
+          (Ext.realExp
+            (Ext.realSub (scoreLane visible score i ⟨k, h⟩) mNew)).unbotD 0
       else
         lScoreOnline visible score k i
 
@@ -826,8 +847,8 @@ noncomputable def oScoreOnline {M S D : Nat}
         let mNew := mScoreOnline visible score (k + 1) i
         alphaScoreOnline visible score k i *
           oScoreOnline visible score V k idx +
-          (WithBot.realExp
-            (WithBot.realSub (scoreLane visible score i ⟨k, h⟩) mNew)).unbotD 0 *
+          (Ext.realExp
+            (Ext.realSub (scoreLane visible score i ⟨k, h⟩) mNew)).unbotD 0 *
             V (⟨k, h⟩, d, PUnit.unit)
       else
         oScoreOnline visible score V k idx
@@ -835,7 +856,7 @@ noncomputable def oScoreOnline {M S D : Nat}
 @[simp] theorem mScoreOnline_zero {M S : Nat}
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (i : Fin M) :
-    mScoreOnline visible score 0 i = (⊥ : WithBot ℝ) := rfl
+    mScoreOnline visible score 0 i = Ext.negInf := rfl
 
 @[simp] theorem lScoreOnline_zero {M S : Nat}
     (visible : Fin M → Fin S → Bool)
@@ -865,14 +886,14 @@ theorem lScoreOnline_succ_of_lt {M S : Nat}
       let mNew := mScoreOnline visible score (k + 1) i
       alphaScoreOnline visible score k i *
         lScoreOnline visible score k i +
-        (WithBot.realExp
-          (WithBot.realSub (scoreLane visible score i ⟨k, hk⟩) mNew)).unbotD 0 := by
+        (Ext.realExp
+          (Ext.realSub (scoreLane visible score i ⟨k, hk⟩) mNew)).unbotD 0 := by
   change (if h : k < S then
       (let mNew := mScoreOnline visible score (k + 1) i
        alphaScoreOnline visible score k i *
           lScoreOnline visible score k i +
-          (WithBot.realExp
-            (WithBot.realSub (scoreLane visible score i ⟨k, h⟩) mNew)).unbotD 0)
+          (Ext.realExp
+            (Ext.realSub (scoreLane visible score i ⟨k, h⟩) mNew)).unbotD 0)
     else lScoreOnline visible score k i) = _
   rw [dif_pos hk]
 
@@ -887,8 +908,8 @@ theorem oScoreOnline_succ_of_lt {M S D : Nat}
       let mNew := mScoreOnline visible score (k + 1) i
       alphaScoreOnline visible score k i *
         oScoreOnline visible score V k idx +
-        (WithBot.realExp
-          (WithBot.realSub (scoreLane visible score i ⟨k, hk⟩) mNew)).unbotD 0 *
+        (Ext.realExp
+          (Ext.realSub (scoreLane visible score i ⟨k, hk⟩) mNew)).unbotD 0 *
           V (⟨k, hk⟩, d, PUnit.unit) := by
   change (if h : k < S then
       (let i := idx.1
@@ -896,8 +917,8 @@ theorem oScoreOnline_succ_of_lt {M S D : Nat}
        let mNew := mScoreOnline visible score (k + 1) i
        alphaScoreOnline visible score k i *
           oScoreOnline visible score V k idx +
-          (WithBot.realExp
-            (WithBot.realSub (scoreLane visible score i ⟨k, h⟩) mNew)).unbotD 0 *
+          (Ext.realExp
+            (Ext.realSub (scoreLane visible score i ⟨k, h⟩) mNew)).unbotD 0 *
             V (⟨k, h⟩, d, PUnit.unit))
     else oScoreOnline visible score V k idx) = _
   rw [dif_pos hk]
@@ -905,7 +926,7 @@ theorem oScoreOnline_succ_of_lt {M S D : Nat}
 theorem lScorePrefix_eq_zero_of_mScoreOnline_eq_bot {M S : Nat}
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (k : Nat) (i : Fin M)
-    (hm : mScoreOnline visible score k i = (⊥ : WithBot ℝ)) :
+    (hm : mScoreOnline visible score k i = Ext.negInf) :
     lScorePrefix visible score k i = 0 := by
   induction k with
   | zero =>
@@ -914,9 +935,9 @@ theorem lScorePrefix_eq_zero_of_mScoreOnline_eq_bot {M S : Nat}
       by_cases hk : k < S
       · have hmStep := hm
         rw [mScoreOnline_succ_of_lt visible score k hk i] at hmStep
-        cases hOld : mScoreOnline visible score k i <;>
-          cases hLane : scoreLane visible score i ⟨k, hk⟩ <;>
-          simp [hOld, hLane] at hmStep
+        obtain ⟨hOld, hLane⟩ := Ext.NegInfOrFin.max_eq_negInf
+          (mScoreOnline_negInfOrFin visible score k i)
+          (scoreLane_negInfOrFin visible score i ⟨k, hk⟩) hmStep
         rw [lScorePrefix_succ visible score k i]
         have hPrefix : lScorePrefix visible score k i = 0 := ih hOld
         have hVisible : visible i ⟨k, hk⟩ = Bool.false := by
@@ -924,15 +945,15 @@ theorem lScorePrefix_eq_zero_of_mScoreOnline_eq_bot {M S : Nat}
           · rfl
           · have hLane' :
                 scoreLane visible score i ⟨k, hk⟩ =
-                  ((score i ⟨k, hk⟩ : ℝ) : WithBot ℝ) := by
+                  ((score i ⟨k, hk⟩ : ℝ) : Ext) := by
               simp [scoreLane, hv]
             rw [hLane'] at hLane
-            exact (WithBot.coe_ne_bot hLane).elim
+            exact Ext.noConfusion hLane
         simp [hPrefix, hk, hVisible]
-      · have hmPrev : mScoreOnline visible score k i = (⊥ : WithBot ℝ) := by
+      · have hmPrev : mScoreOnline visible score k i = Ext.negInf := by
           change (if h : k < S then
               max (mScoreOnline visible score k i) (scoreLane visible score i ⟨k, h⟩)
-            else mScoreOnline visible score k i) = (⊥ : WithBot ℝ) at hm
+            else mScoreOnline visible score k i) = Ext.negInf at hm
           rw [dif_neg hk] at hm
           exact hm
         rw [lScorePrefix_succ visible score k i]
@@ -943,7 +964,7 @@ theorem oScorePrefix_eq_zero_of_mScoreOnline_eq_bot {M S D : Nat}
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (V : TileIndex [S, D] → ℝ)
     (k : Nat) (idx : TileIndex [M, D])
-    (hm : mScoreOnline visible score k idx.1 = (⊥ : WithBot ℝ)) :
+    (hm : mScoreOnline visible score k idx.1 = Ext.negInf) :
     oScorePrefix visible score V k idx = 0 := by
   induction k with
   | zero =>
@@ -952,9 +973,9 @@ theorem oScorePrefix_eq_zero_of_mScoreOnline_eq_bot {M S D : Nat}
       by_cases hk : k < S
       · have hmStep := hm
         rw [mScoreOnline_succ_of_lt visible score k hk idx.1] at hmStep
-        cases hOld : mScoreOnline visible score k idx.1 <;>
-          cases hLane : scoreLane visible score idx.1 ⟨k, hk⟩ <;>
-          simp [hOld, hLane] at hmStep
+        obtain ⟨hOld, hLane⟩ := Ext.NegInfOrFin.max_eq_negInf
+          (mScoreOnline_negInfOrFin visible score k idx.1)
+          (scoreLane_negInfOrFin visible score idx.1 ⟨k, hk⟩) hmStep
         rw [oScorePrefix_succ visible score V k idx]
         have hPrefix : oScorePrefix visible score V k idx = 0 := ih hOld
         have hVisible : visible idx.1 ⟨k, hk⟩ = Bool.false := by
@@ -962,16 +983,16 @@ theorem oScorePrefix_eq_zero_of_mScoreOnline_eq_bot {M S D : Nat}
           · rfl
           · have hLane' :
                 scoreLane visible score idx.1 ⟨k, hk⟩ =
-                  ((score idx.1 ⟨k, hk⟩ : ℝ) : WithBot ℝ) := by
+                  ((score idx.1 ⟨k, hk⟩ : ℝ) : Ext) := by
               simp [scoreLane, hv]
             rw [hLane'] at hLane
-            exact (WithBot.coe_ne_bot hLane).elim
+            exact Ext.noConfusion hLane
         simp [hPrefix, hk, hVisible]
-      · have hmPrev : mScoreOnline visible score k idx.1 = (⊥ : WithBot ℝ) := by
+      · have hmPrev : mScoreOnline visible score k idx.1 = Ext.negInf := by
           change (if h : k < S then
               max (mScoreOnline visible score k idx.1)
                 (scoreLane visible score idx.1 ⟨k, h⟩)
-            else mScoreOnline visible score k idx.1) = (⊥ : WithBot ℝ) at hm
+            else mScoreOnline visible score k idx.1) = Ext.negInf at hm
           rw [dif_neg hk] at hm
           exact hm
         rw [oScorePrefix_succ visible score V k idx]
@@ -981,7 +1002,7 @@ theorem oScorePrefix_eq_zero_of_mScoreOnline_eq_bot {M S D : Nat}
 theorem lScoreOnline_eq_zero_of_mScoreOnline_eq_bot {M S : Nat}
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (k : Nat) (i : Fin M)
-    (hm : mScoreOnline visible score k i = (⊥ : WithBot ℝ)) :
+    (hm : mScoreOnline visible score k i = Ext.negInf) :
     lScoreOnline visible score k i = 0 := by
   induction k with
   | zero =>
@@ -990,16 +1011,16 @@ theorem lScoreOnline_eq_zero_of_mScoreOnline_eq_bot {M S : Nat}
       by_cases hk : k < S
       · have hmStep := hm
         rw [mScoreOnline_succ_of_lt visible score k hk i] at hmStep
-        cases hOld : mScoreOnline visible score k i <;>
-          cases hLane : scoreLane visible score i ⟨k, hk⟩ <;>
-          simp [hOld, hLane] at hmStep
+        obtain ⟨hOld, hLane⟩ := Ext.NegInfOrFin.max_eq_negInf
+          (mScoreOnline_negInfOrFin visible score k i)
+          (scoreLane_negInfOrFin visible score i ⟨k, hk⟩) hmStep
         rw [lScoreOnline_succ_of_lt visible score k hk i]
         have hOnline : lScoreOnline visible score k i = 0 := ih hOld
         simp [hOnline, hOld, hLane, alphaScoreOnline]
-      · have hmPrev : mScoreOnline visible score k i = (⊥ : WithBot ℝ) := by
+      · have hmPrev : mScoreOnline visible score k i = Ext.negInf := by
           change (if h : k < S then
               max (mScoreOnline visible score k i) (scoreLane visible score i ⟨k, h⟩)
-            else mScoreOnline visible score k i) = (⊥ : WithBot ℝ) at hm
+            else mScoreOnline visible score k i) = Ext.negInf at hm
           rw [dif_neg hk] at hm
           exact hm
         change (if h : k < S then _ else lScoreOnline visible score k i) = 0
@@ -1010,7 +1031,7 @@ theorem oScoreOnline_eq_zero_of_mScoreOnline_eq_bot {M S D : Nat}
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (V : TileIndex [S, D] → ℝ)
     (k : Nat) (idx : TileIndex [M, D])
-    (hm : mScoreOnline visible score k idx.1 = (⊥ : WithBot ℝ)) :
+    (hm : mScoreOnline visible score k idx.1 = Ext.negInf) :
     oScoreOnline visible score V k idx = 0 := by
   induction k with
   | zero =>
@@ -1019,17 +1040,17 @@ theorem oScoreOnline_eq_zero_of_mScoreOnline_eq_bot {M S D : Nat}
       by_cases hk : k < S
       · have hmStep := hm
         rw [mScoreOnline_succ_of_lt visible score k hk idx.1] at hmStep
-        cases hOld : mScoreOnline visible score k idx.1 <;>
-          cases hLane : scoreLane visible score idx.1 ⟨k, hk⟩ <;>
-          simp [hOld, hLane] at hmStep
+        obtain ⟨hOld, hLane⟩ := Ext.NegInfOrFin.max_eq_negInf
+          (mScoreOnline_negInfOrFin visible score k idx.1)
+          (scoreLane_negInfOrFin visible score idx.1 ⟨k, hk⟩) hmStep
         rw [oScoreOnline_succ_of_lt visible score V k hk idx]
         have hOnline : oScoreOnline visible score V k idx = 0 := ih hOld
         simp [hOnline, hOld, hLane, alphaScoreOnline]
-      · have hmPrev : mScoreOnline visible score k idx.1 = (⊥ : WithBot ℝ) := by
+      · have hmPrev : mScoreOnline visible score k idx.1 = Ext.negInf := by
           change (if h : k < S then
               max (mScoreOnline visible score k idx.1)
                 (scoreLane visible score idx.1 ⟨k, h⟩)
-            else mScoreOnline visible score k idx.1) = (⊥ : WithBot ℝ) at hm
+            else mScoreOnline visible score k idx.1) = Ext.negInf at hm
           rw [dif_neg hk] at hm
           exact hm
         change (if h : k < S then _ else oScoreOnline visible score V k idx) = 0
@@ -1050,13 +1071,13 @@ theorem lScoreOnline_eq_mShifted {M S : Nat}
       · rw [lScoreOnline_succ_of_lt visible score k hk i]
         rw [lScorePrefix_succ visible score k i]
         rw [ih]
-        cases hmNew : mScoreOnline visible score (k + 1) i with
-        | bot =>
+        rcases mScoreOnline_negInfOrFin visible score (k + 1) i with hmNew | ⟨mNew, hmNew⟩
+        ·
             have hmStep := hmNew
             rw [mScoreOnline_succ_of_lt visible score k hk i] at hmStep
-            cases hmOld : mScoreOnline visible score k i <;>
-              cases hLane : scoreLane visible score i ⟨k, hk⟩ <;>
-              simp [hmOld, hLane] at hmStep
+            obtain ⟨hmOld, hLane⟩ := Ext.NegInfOrFin.max_eq_negInf
+              (mScoreOnline_negInfOrFin visible score k i)
+              (scoreLane_negInfOrFin visible score i ⟨k, hk⟩) hmStep
             have hPrefixOld :
                 lScorePrefix visible score k i = 0 :=
               lScorePrefix_eq_zero_of_mScoreOnline_eq_bot visible score k i hmOld
@@ -1065,23 +1086,23 @@ theorem lScoreOnline_eq_mShifted {M S : Nat}
               · rfl
               · have hLane' :
                     scoreLane visible score i ⟨k, hk⟩ =
-                      ((score i ⟨k, hk⟩ : ℝ) : WithBot ℝ) := by
+                      ((score i ⟨k, hk⟩ : ℝ) : Ext) := by
                   simp [scoreLane, hv]
                 rw [hLane'] at hLane
-                exact (WithBot.coe_ne_bot hLane).elim
+                exact Ext.noConfusion hLane
             simp [alphaScoreOnline, hmOld, hPrefixOld, hk, hVisible]
-        | coe mNew =>
-            cases hmOld : mScoreOnline visible score k i with
-            | bot =>
+        ·
+            rcases mScoreOnline_negInfOrFin visible score k i with hmOld | ⟨mOld, hmOld⟩
+            ·
                 have hPrefixOld :
                     lScorePrefix visible score k i = 0 :=
                   lScorePrefix_eq_zero_of_mScoreOnline_eq_bot visible score k i hmOld
                 simp [alphaScoreOnline, hmOld, hmNew, hPrefixOld]
                 have hShift := scoreLane_exp_shift_eq visible score i ⟨k, hk⟩ mNew
-                simp only [WithBot.realSub] at hShift
+                simp only [Ext.realSub] at hShift
                 rw [hShift]
                 simp [hk]
-            | coe mOld =>
+            ·
                 simp [alphaScoreOnline, hmOld, hmNew]
                 rw [show Real.exp (mOld - mNew) *
                         (Real.exp (-mOld) * lScorePrefix visible score k i) =
@@ -1089,7 +1110,7 @@ theorem lScoreOnline_eq_mShifted {M S : Nat}
                     from alphaScore_shift_cancel mOld mNew
                       (lScorePrefix visible score k i)]
                 have hShift := scoreLane_exp_shift_eq visible score i ⟨k, hk⟩ mNew
-                simp only [WithBot.realSub] at hShift
+                simp only [Ext.realSub] at hShift
                 rw [hShift]
                 simp [hk]
                 by_cases hVisible : visible i ⟨k, hk⟩ = Bool.true
@@ -1128,13 +1149,13 @@ theorem oScoreOnline_eq_mShifted {M S D : Nat}
       · rw [oScoreOnline_succ_of_lt visible score V k hk idx]
         rw [oScorePrefix_succ visible score V k idx]
         rw [ih]
-        cases hmNew : mScoreOnline visible score (k + 1) idx.1 with
-        | bot =>
+        rcases mScoreOnline_negInfOrFin visible score (k + 1) idx.1 with hmNew | ⟨mNew, hmNew⟩
+        ·
             have hmStep := hmNew
             rw [mScoreOnline_succ_of_lt visible score k hk idx.1] at hmStep
-            cases hmOld : mScoreOnline visible score k idx.1 <;>
-              cases hLane : scoreLane visible score idx.1 ⟨k, hk⟩ <;>
-              simp [hmOld, hLane] at hmStep
+            obtain ⟨hmOld, hLane⟩ := Ext.NegInfOrFin.max_eq_negInf
+              (mScoreOnline_negInfOrFin visible score k idx.1)
+              (scoreLane_negInfOrFin visible score idx.1 ⟨k, hk⟩) hmStep
             have hPrefixOld :
                 oScorePrefix visible score V k idx = 0 :=
               oScorePrefix_eq_zero_of_mScoreOnline_eq_bot visible score V k idx hmOld
@@ -1143,24 +1164,24 @@ theorem oScoreOnline_eq_mShifted {M S D : Nat}
               · rfl
               · have hLane' :
                     scoreLane visible score idx.1 ⟨k, hk⟩ =
-                      ((score idx.1 ⟨k, hk⟩ : ℝ) : WithBot ℝ) := by
+                      ((score idx.1 ⟨k, hk⟩ : ℝ) : Ext) := by
                   simp [scoreLane, hv]
                 rw [hLane'] at hLane
-                exact (WithBot.coe_ne_bot hLane).elim
+                exact Ext.noConfusion hLane
             simp [alphaScoreOnline, hmOld, hPrefixOld, hk, hVisible]
-        | coe mNew =>
-            cases hmOld : mScoreOnline visible score k idx.1 with
-            | bot =>
+        ·
+            rcases mScoreOnline_negInfOrFin visible score k idx.1 with hmOld | ⟨mOld, hmOld⟩
+            ·
                 have hPrefixOld :
                     oScorePrefix visible score V k idx = 0 :=
                   oScorePrefix_eq_zero_of_mScoreOnline_eq_bot visible score V k idx hmOld
                 simp [alphaScoreOnline, hmOld, hmNew, hPrefixOld]
                 have hShift := scoreLane_exp_shift_eq visible score idx.1 ⟨k, hk⟩ mNew
-                simp only [WithBot.realSub] at hShift
+                simp only [Ext.realSub] at hShift
                 rw [hShift]
                 simp [hk]
                 ring_nf
-            | coe mOld =>
+            ·
                 simp [alphaScoreOnline, hmOld, hmNew]
                 rw [show Real.exp (mOld - mNew) *
                         (Real.exp (-mOld) * oScorePrefix visible score V k idx) =
@@ -1168,7 +1189,7 @@ theorem oScoreOnline_eq_mShifted {M S D : Nat}
                     from alphaScore_shift_cancel mOld mNew
                       (oScorePrefix visible score V k idx)]
                 have hShift := scoreLane_exp_shift_eq visible score idx.1 ⟨k, hk⟩ mNew
-                simp only [WithBot.realSub] at hShift
+                simp only [Ext.realSub] at hShift
                 rw [hShift]
                 simp [hk]
                 by_cases hVisible : visible idx.1 ⟨k, hk⟩ = Bool.true

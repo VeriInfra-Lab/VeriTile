@@ -43,15 +43,15 @@ private theorem batch_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B 
     obtain ⟨s1, he, hv, hf⟩ := batch_strict_run B hBlock hBlock' hB R s xs (hpid _ hg) hx
     have hM : (onlineSoftmaxM xs B).unbotD 0 = TiledSoftmax.tileMax hB xs := by
       rw [(online_softmax_recurrence_eq_batch hB xs).1]
-      exact WithBot.unbotD_coe 0 _
+      exact Ext.unbotD_coe 0 _
     have hL : (onlineSoftmaxL xs B).unbotD 0
         = ∑ k, Real.exp (xs k - TiledSoftmax.tileMax hB xs) := by
       rw [(online_softmax_recurrence_eq_batch hB xs).2]
-      exact WithBot.unbotD_coe 0 _
+      exact Ext.unbotD_coe 0 _
     refine ⟨s1, he, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [batchGridIO, batchSoftmaxIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply, hM, hL]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 /-- The batch softmax under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
@@ -99,7 +99,7 @@ private theorem online_strict (N g : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N
       exact ht
     · simp only [onlineGridIO, onlineSoftmaxIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply]
-      exact congrArg some (hv j)
+      exact congrArg Ext.fin (hv j)
 
 /-- The online (loop) softmax under Triton 3.7.1's default integer semantics
 (`debug=False`). Its loop reads `pid * N + i` one element at a time and its

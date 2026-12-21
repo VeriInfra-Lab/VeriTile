@@ -43,7 +43,7 @@ private theorem float_softmax_div_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (
     refine ⟨s1, he, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [divGridIO, divIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 /-- `float_softmax_div_correct` under Triton 3.7.1's default integer
 semantics (`debug=False`). -/
@@ -76,7 +76,7 @@ private theorem float_softmax_recip_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨s1, he, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [recipGridIO, recipIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 /-- `float_softmax_recip_correct` under Triton 3.7.1's default integer
 semantics (`debug=False`). -/

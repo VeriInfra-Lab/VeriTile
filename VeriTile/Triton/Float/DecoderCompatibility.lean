@@ -171,10 +171,10 @@ theorem bitcast_negative_zero :
   simpa only [ComputeOp.toAlgorithm?, ComputeOp.constOpToAlgorithm?,
     ComputeOp.constPayload?, ComputeOp.bitcastPayload] using const_negative_zero
 
-theorem const_nan_rejected :
-    ComputeOp.constToAlgorithm? .fp32 ⟨0x7fc00001#32⟩ =
-      .error (.unsupportedBitcast "unsupported fp32 decode") := by
+theorem const_nan :
+    ComputeOp.constToAlgorithm? .fp32 ⟨0x7fc00001#32⟩ = .ok Op.nan := by
   simp only [ComputeOp.constToAlgorithm?, nan_payload]
+  rfl
 
 -- Binary64 retains its existing normal-only domain.
 theorem fp64_zero_unchanged : Float64Bits.decodeRat ⟨0x0000000000000000#64⟩ = none := by decide +kernel

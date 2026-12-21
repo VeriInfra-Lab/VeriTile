@@ -16,7 +16,7 @@ def job (body : List Stmt) (clear zero : Bool := false) : PreparedAlgorithmInvoc
   clearRegisters := clear
   zeroUndef := zero
 def seed : BlockState :=
-  ({(default : BlockState) with undef:=fun _ _=>7}).setReg "arg" .real [] (Tile.scalar (some (3 : ℝ)))
+  ({(default : BlockState) with undef:=fun _ _=>7}).setReg "arg" .real [] (Tile.scalar (Ext.fin (3 : ℝ)))
 def copyReg : List Stmt := [.assign .real [] "result" (.ref .real [] "arg")]
 def omitted : List Stmt :=
   [.assign .real [] "result" (.load .real (.region "x" (.constNat 0)) (.mask (.constBool false)) .unspecified)]
@@ -25,7 +25,7 @@ example (j : PreparedAlgorithmInvocation) (s : BlockState) : (j.initial s).mem=s
 
 /-- Preserving the input register executes; clearing it fails at the read. -/
 example : ((job copyReg).run seed).map (fun s=>s.regs .real [] "result")=
-    some (some (Tile.scalar (some (3 : ℝ)))) := by
+    some (some (Tile.scalar (Ext.fin (3 : ℝ)))) := by
   simp [PreparedAlgorithmInvocation.run,PreparedAlgorithmInvocation.initial,AlgorithmLaunch.initial,
     job,source,copyReg,seed,ComputeKernel.toAlgKernel_fromKernelBody,exec,stepStmts,stepStmt,evalOp,BlockState.setReg]
 example : (job copyReg true).run seed=none := by
@@ -34,11 +34,11 @@ example : (job copyReg true).run seed=none := by
 
 /-- The omitted masked-off load observes preserved nonzero undef or selected zero. -/
 example : ((job omitted).run seed).map (fun s=>s.regs .real [] "result")=
-    some (some (Tile.scalar (some (7 : ℝ)))) := by
+    some (some (Tile.scalar (Ext.fin (7 : ℝ)))) := by
   simp [PreparedAlgorithmInvocation.run,PreparedAlgorithmInvocation.initial,AlgorithmLaunch.initial,
     job,source,omitted,seed,ComputeKernel.toAlgKernel_fromKernelBody,exec,stepStmts,stepStmt,evalOp,BlockState.setReg]
 example : ((job omitted false true).run seed).map (fun s=>s.regs .real [] "result")=
-    some (some (Tile.scalar (some (0 : ℝ)))) := by
+    some (some (Tile.scalar (Ext.fin (0 : ℝ)))) := by
   simp [PreparedAlgorithmInvocation.run,PreparedAlgorithmInvocation.initial,AlgorithmLaunch.initial,
     job,source,omitted,seed,ComputeKernel.toAlgKernel_fromKernelBody,exec,stepStmts,stepStmt,evalOp,BlockState.setReg]
 
@@ -46,7 +46,7 @@ def write : List Stmt := [.store .real [] (.region "x" (.constNat 0)) (.const 9)
 def read : List Stmt := [.assign .real [] "result" (.load .real (.region "x" (.constNat 0)) .none)]
 /-- The second stage reads the first stage's memory, even with fresh registers. -/
 example : (runPreparedAlgorithmSchedule [job write true true,job read true true] seed).map
-    (fun s=>s.regs .real [] "result")=some (some (Tile.scalar (some (9 : ℝ)))) := by
+    (fun s=>s.regs .real [] "result")=some (some (Tile.scalar (Ext.fin (9 : ℝ)))) := by
   simp [runPreparedAlgorithmSchedule,PreparedAlgorithmInvocation.run,PreparedAlgorithmInvocation.initial,
     AlgorithmLaunch.initial,job,source,write,read,seed,ComputeKernel.toAlgKernel_fromKernelBody,
     exec,stepStmts,stepStmt,evalOp,BlockState.setReg,TileShape.allIndices,BlockState.writeMemTyped,

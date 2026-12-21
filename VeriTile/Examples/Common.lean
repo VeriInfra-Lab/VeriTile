@@ -50,15 +50,15 @@ def outWritesTo (s : BlockState) (region : RegionName)
 /-- A memory cell carrying the real value `v` at the narrow-float dtype `dt`.
 Narrow-float stores are only observable as their typed `MemCell` (the real
 decode is tag-exact), so `MemCell`-layer contracts speak of these cells rather
-than raw reals. Cased on `dt` so the `TileCarrier` (all `WithBot ℝ` for float
+than raw reals. Cased on `dt` so the `TileCarrier` (all `Ext` for float
 channels) reduces at each dtype. -/
 def floatCell : FloatDType → ℝ → MemCell
-  | .real, v => MemCell.of .real (some v)
-  | .fp32, v => MemCell.of .fp32 (some v)
-  | .fp16, v => MemCell.of .fp16 (some v)
-  | .bf16, v => MemCell.of .bf16 (some v)
-  | .f8e4, v => MemCell.of .f8e4 (some v)
-  | .f8e5, v => MemCell.of .f8e5 (some v)
+  | .real, v => MemCell.of .real (.fin v)
+  | .fp32, v => MemCell.of .fp32 (.fin v)
+  | .fp16, v => MemCell.of .fp16 (.fin v)
+  | .bf16, v => MemCell.of .bf16 (.fin v)
+  | .f8e4, v => MemCell.of .f8e4 (.fin v)
+  | .f8e5, v => MemCell.of .f8e5 (.fin v)
 
 /-- `MemCell`-layer counterpart of `InputLoadedAt`: the current program's active
 lanes (`s.pid * N + i.val < cols`) of `region` hold the narrow-float cells

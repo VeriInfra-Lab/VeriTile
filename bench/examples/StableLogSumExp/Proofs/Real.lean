@@ -160,7 +160,7 @@ theorem candidate_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
         Finset.sum_pos (fun i _ => Real.exp_pos _) ⟨⟨0, hB⟩, Finset.mem_univ _⟩
       rw [Real.log_mul (ne_of_gt hpos) (Real.exp_ne_zero m), Real.log_exp]
       exact hs m
-    simp [hx, WithBot.realExp, WithBot.realLog]
+    simp [hx, Ext.realExp, Ext.realLog]
     split
     · simp_all
       exact hp _

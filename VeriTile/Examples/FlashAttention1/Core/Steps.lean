@@ -48,7 +48,7 @@ theorem fa1_step
       (Finset.univ : Finset (Fin Bk)).sup
         (fun j => ((StreamingAccumulator.scaledScore Q K scale idx.1
           (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) j)
-          : ℝ) : WithBot ℝ))⟩
+          : ℝ) : Ext))⟩
   let mNew : Tile .real [M] :=
     ⟨fun idx : TileIndex [M] =>
       StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) idx.1⟩
@@ -243,12 +243,12 @@ theorem fa1_step
           (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
           (fun j => StreamingAccumulator.scaledScore Q K scale idx.1
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j))) : ℝ) : WithBot ℝ) =
+              (Nat.succ_le_iff.mpr hk) j))) : ℝ) : Ext) =
         (Finset.univ : Finset (Fin Bk)).sup (fun j =>
           ((StreamingAccumulator.scaledScore Q K scale idx.1
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j) : ℝ) : WithBot ℝ))
-      rw [← WithBot.sup'_coe]
+              (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext))
+      rw [← Ext.sup'_coe]
       rw [Finset.sup'_eq_sup]
     have hmNewDataStep : ∀ i : Fin M,
         max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i) (mBlock.data (i, PUnit.unit)) =
@@ -257,36 +257,35 @@ theorem fa1_step
       simp [mBlock]
       rw [StreamingAccumulator.mPartial_succ_of_lt Q numKVBlocks K scale k hk i]
     have hAlphaDataStep : ∀ i : Fin M,
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i
-      simpa [WithBot.realSub] using
-        StreamingAccumulator.alphaPartial_toWithBot Q numKVBlocks K scale k i
+      simpa [Ext.realSub] using
+        StreamingAccumulator.alphaPartial_toExt hBk Q numKVBlocks K scale k (Nat.succ_le_iff.mpr hk) i
     have hPDataStep : ∀ (i : Fin M) (j : Fin Bk),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
-            (some (StreamingAccumulator.scaledScore Q K scale i
+        Ext.realExp
+          (Ext.realSub
+            (Ext.fin (StreamingAccumulator.scaledScore Q K scale i
               (StreamingAccumulator.blockIndex Bk numKVBlocks k
                 (Nat.succ_le_iff.mpr hk) j)))
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))
           =
-          some (Real.exp
+          Ext.fin (Real.exp
             (StreamingAccumulator.scaledScore Q K scale i
               (StreamingAccumulator.blockIndex Bk numKVBlocks k
                 (Nat.succ_le_iff.mpr hk) j) -
-            WithBot.unbotD 0
+            Ext.unbotD 0
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))) := by
       intro i j
-      cases h : StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i with
-      | bot =>
-          exact (StreamingAccumulator.mPartial_succ_ne_bot hBk Q numKVBlocks K scale k
-            (Nat.succ_le_iff.mpr hk) i h).elim
-      | coe m =>
-          simp [h, WithBot.realSub]
+      obtain ⟨m, h⟩ := StreamingAccumulator.mPartial_exists_coe
+        (StreamingAccumulator.mPartial_succ_ne_bot hBk Q numKVBlocks K scale k
+          (Nat.succ_le_iff.mpr hk) i)
+      rw [← h]
+      simp [Ext.realSub]
     have h8 :
         stepStmt
           (Stmt.assign .real [M] "m_new"
@@ -325,12 +324,10 @@ theorem fa1_step
         hmNewDataStep, hPDataStep]
       change some (s9.setReg "p" .real [M, Bk]
           ({ data := fun idx : TileIndex [M, Bk] =>
-            WithBot.realExp
-              (Option.map
-                (fun b => StreamingAccumulator.scaledScore Q K scale idx.1
+            Ext.realExp
+              (Ext.realSub (Ext.fin (StreamingAccumulator.scaledScore Q K scale idx.1
                   (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) idx.2.1) - b)
-                (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) idx.1)) } :
+                    (Nat.succ_le_iff.mpr hk) idx.2.1))) (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) idx.1)) } :
             Tile .real [M, Bk])) =
         some (s9.setReg "p" .real [M, Bk] p)
       apply congrArg (fun t => some (s9.setReg "p" .real [M, Bk] t))
@@ -353,7 +350,7 @@ theorem fa1_step
       unfold evalOp
       simp [s11, lNew, alpha, p, Tile.bop, Tile.ofReal, Tile.reduceSum, Tile.reduceSumDrop,
         TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
-        hBk, NumericDType.add, NumericDType.mul, WithBot.realAdd, WithBot.realMul,
+        hBk, NumericDType.add, NumericDType.mul, Ext.realAdd, Ext.realMul,
         StreamingAccumulator.lPartial_succ_of_lt Q numKVBlocks K scale k hk]
       rfl
     have h12 :
@@ -374,7 +371,7 @@ theorem fa1_step
         unfold evalOp
         simp [Tile.dot, Tile.expandDim, TileShape.dropInsertedIndex,
           StreamingAccumulator.oPartial_succ_of_lt Q numKVBlocks K V scale k hk]
-        simp only [Option.bind, Option.map]
+        rfl
     have h13 :
         stepStmt
           (Stmt.assign .real [M] "m_i" (Op.ref .real [M] "m_new")) s12 =
@@ -404,7 +401,7 @@ theorem fa1_step
     simp [stepStmts]
   · have hmNewData : ∀ i : Fin M,
         max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-          (some ((Finset.univ : Finset (Fin Bk)).sup'
+          (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup'
             (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
             (fun j =>
               (Finset.univ.sum (fun d : Fin D =>
@@ -420,12 +417,12 @@ theorem fa1_step
           (fun j => (Finset.univ.sum (fun d : Fin D =>
             Q (i, d, PUnit.unit) *
               K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) : ℝ) : WithBot ℝ) =
+                (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) : ℝ) : Ext) =
         (Finset.univ : Finset (Fin Bk)).sup (fun j =>
           ((StreamingAccumulator.scaledScore Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j) : ℝ) : WithBot ℝ))
-      rw [← WithBot.sup'_coe]
+              (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext))
+      rw [← Ext.sup'_coe]
       rw [Finset.sup'_eq_sup]
       apply Finset.sup_congr rfl
       intro j _
@@ -433,7 +430,7 @@ theorem fa1_step
     have hmNewDataOf : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
         (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i) ⊔
-          (some ((Finset.univ : Finset (Fin Bk)).sup' H
+          (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
             (fun j =>
               (Finset.univ.sum (fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
@@ -447,19 +444,19 @@ theorem fa1_step
           (fun j => (Finset.univ.sum (fun d : Fin D =>
             Q (i, d, PUnit.unit) *
               K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) : ℝ) : WithBot ℝ) =
+                (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) : ℝ) : Ext) =
         (Finset.univ : Finset (Fin Bk)).sup (fun j =>
           ((StreamingAccumulator.scaledScore Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j) : ℝ) : WithBot ℝ))
-      rw [← WithBot.sup'_coe]
+              (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext))
+      rw [← Ext.sup'_coe]
       rw [Finset.sup'_eq_sup]
       apply Finset.sup_congr rfl
       intro j _
       simp [StreamingAccumulator.scaledScore, mul_comm]
     have hmNewDataComm : ∀ i : Fin M,
         max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-          (some ((Finset.univ : Finset (Fin Bk)).sup'
+          (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup'
             (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
             (fun j =>
               scale * (Finset.univ.sum (fun d : Fin D =>
@@ -474,69 +471,66 @@ theorem fa1_step
       intro j _
       rw [mul_comm]
     have hAlphaData : ∀ i : Fin M,
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i
-      simpa [WithBot.realSub] using
-        StreamingAccumulator.alphaPartial_toWithBot Q numKVBlocks K scale k i
+      simpa [Ext.realSub] using
+        StreamingAccumulator.alphaPartial_toExt hBk Q numKVBlocks K scale k (Nat.succ_le_iff.mpr hk) i
     have hPData : ∀ (i : Fin M) (j : Fin Bk),
-        WithBot.realExp
-          (Option.map
-            (fun b =>
-              (Finset.univ.sum (fun d : Fin D =>
+        Ext.realExp
+          (Ext.realSub (Ext.fin ((Finset.univ.sum (fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale - b)
-            (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))
+                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))
           =
-          some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+          Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
               (Nat.succ_le_iff.mpr hk) j) -
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
       intro i j
-      have hm : StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i ≠ ⊥ :=
+      have hm : StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i ≠ Ext.negInf :=
         StreamingAccumulator.mPartial_succ_ne_bot hBk Q numKVBlocks K scale k
           (Nat.succ_le_iff.mpr hk) i
-      obtain ⟨m, hm_eq⟩ := WithBot.ne_bot_iff_exists.mp hm
+      obtain ⟨m, hm_eq⟩ := StreamingAccumulator.mPartial_exists_coe hm
       rw [← hm_eq]
       simp [StreamingAccumulator.scaledScore, mul_comm]
     have hAlphaDataOf : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (@max (Option ℝ) Option.instMax
+              (max
                 (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i H
-      change WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+      change Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (@max (Option ℝ) Option.instMax
+              (max
                 (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i)
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i)
       have hM :
-          @max (Option ℝ) Option.instMax
+          max
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-            (some ((Finset.univ : Finset (Fin Bk)).sup' H
+            (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
               (fun j =>
                 (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
@@ -544,9 +538,9 @@ theorem fa1_step
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale))) =
             StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i := by
         have hOptionMax :
-            @max (Option ℝ) Option.instMax
+            max
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
@@ -554,7 +548,7 @@ theorem fa1_step
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))
             =
             max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
@@ -564,57 +558,51 @@ theorem fa1_step
         rw [hOptionMax]
         exact hmNewDataOf i H
       exact (congrArg
-        (fun z => WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        (fun z => Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i) z)) hM).trans
         (hAlphaData i)
     have hPDataOf : ∀ (i : Fin M) (j : Fin Bk)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-      WithBot.realExp
-        (Option.map
-          (fun b =>
-            (Finset.univ.sum (fun d : Fin D =>
+      Ext.realExp
+        (Ext.realSub (Ext.fin ((Finset.univ.sum (fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale - b)
-            (@max (Option ℝ) Option.instMax
+                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) (max
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
         =
-        some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+        Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j) -
           (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
       intro i j H
-      change WithBot.realExp
-          (Option.map
-            (fun b =>
-              (Finset.univ.sum (fun d : Fin D =>
+      change Ext.realExp
+          (Ext.realSub (Ext.fin ((Finset.univ.sum (fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale - b)
-              (@max (Option ℝ) Option.instMax
+                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) (max
                 (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
           =
-          some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+          Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
               (Nat.succ_le_iff.mpr hk) j) -
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0))
       have hM :
-          @max (Option ℝ) Option.instMax
+          max
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-            (some ((Finset.univ : Finset (Fin Bk)).sup' H
+            (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
               (fun j =>
                 (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
@@ -622,9 +610,9 @@ theorem fa1_step
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale))) =
             StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i := by
         have hOptionMax :
-            @max (Option ℝ) Option.instMax
+            max
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
@@ -632,7 +620,7 @@ theorem fa1_step
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))
             =
             max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
@@ -642,29 +630,27 @@ theorem fa1_step
         rw [hOptionMax]
         exact hmNewDataOf i H
       exact (congrArg
-        (fun z => WithBot.realExp
-          (Option.map
-            (fun b =>
-              (Finset.univ.sum (fun d : Fin D =>
+        (fun z => Ext.realExp
+          (Ext.realSub (Ext.fin ((Finset.univ.sum (fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale - b) z)) hM).trans
+                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) z)) hM).trans
           (hPData i j)
     have hAlphaDataComm : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (@max (Option ℝ) Option.instMax
+              (max
                 (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     scale * (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i H
       have hSup :
           ((Finset.univ : Finset (Fin Bk)).sup' H
@@ -686,23 +672,20 @@ theorem fa1_step
       exact hAlphaDataOf i H
     have hPDataComm : ∀ (i : Fin M) (j : Fin Bk)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-      WithBot.realExp
-        (Option.map
-          (fun b =>
-            scale * (Finset.univ.sum (fun d : Fin D =>
+      Ext.realExp
+        (Ext.realSub (Ext.fin (scale * (Finset.univ.sum (fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) - b)
-            (@max (Option ℝ) Option.instMax
+                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))) (max
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   scale * (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
         =
-        some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+        Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j) -
           (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
@@ -727,40 +710,37 @@ theorem fa1_step
       simpa [mul_comm] using hPDataOf i j H
     have hAlphaDataMaxComm : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (@max (Option ℝ) Option.instMax
+              (max
                 (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     scale * (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i H
       exact hAlphaDataComm i H
     have hPDataMaxComm : ∀ (i : Fin M) (j : Fin Bk)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-      WithBot.realExp
-        (Option.map
-          (fun b =>
-            scale * (Finset.univ.sum (fun d : Fin D =>
+      Ext.realExp
+        (Ext.realSub (Ext.fin (scale * (Finset.univ.sum (fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) - b)
-            (@max (Option ℝ) Option.instMax
+                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))) (max
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   scale * (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
         =
-        some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+        Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j) -
           (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
@@ -768,38 +748,35 @@ theorem fa1_step
       exact hPDataComm i j H
     have hAlphaDataMaxComm' : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
               (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     scale * (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i H
       exact hAlphaDataComm i H
     have hPDataMaxComm' : ∀ (i : Fin M) (j : Fin Bk)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-      WithBot.realExp
-        (Option.map
-          (fun b =>
-            scale * (Finset.univ.sum (fun d : Fin D =>
+      Ext.realExp
+        (Ext.realSub (Ext.fin (scale * (Finset.univ.sum (fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) - b)
-            (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))) (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   scale * (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
         =
-        some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+        Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j) -
           (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
@@ -807,44 +784,41 @@ theorem fa1_step
       exact hPDataComm i j H
     have hAlphaDataMaxOf : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
               (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i H
       exact hAlphaDataOf i H
     have hPDataMaxOf : ∀ (i : Fin M) (j : Fin Bk)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-      WithBot.realExp
-        (Option.map
-          (fun b =>
-            (Finset.univ.sum (fun d : Fin D =>
+      Ext.realExp
+        (Ext.realSub (Ext.fin ((Finset.univ.sum (fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale - b)
-            (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
         =
-        some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+        Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j) -
           (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
       intro i j H
       exact hPDataOf i j H
-    have max_eq_sup : ∀ (a b : WithBot ℝ), max a b = a ⊔ b := by
+    have max_eq_sup : ∀ (a b : Ext), max a b = a ⊔ b := by
       intro a b
       rfl
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -929,7 +903,7 @@ theorem fa1_step_strided
       (Finset.univ : Finset (Fin Bk)).sup
         (fun j => ((StreamingAccumulator.scaledScore Q K scale idx.1
           (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) j)
-          : ℝ) : WithBot ℝ))⟩
+          : ℝ) : Ext))⟩
   let mNew : Tile .real [M] :=
     ⟨fun idx : TileIndex [M] =>
       StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) idx.1⟩
@@ -1129,12 +1103,12 @@ theorem fa1_step_strided
           (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
           (fun j => StreamingAccumulator.scaledScore Q K scale idx.1
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j))) : ℝ) : WithBot ℝ) =
+              (Nat.succ_le_iff.mpr hk) j))) : ℝ) : Ext) =
         (Finset.univ : Finset (Fin Bk)).sup (fun j =>
           ((StreamingAccumulator.scaledScore Q K scale idx.1
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j) : ℝ) : WithBot ℝ))
-      rw [← WithBot.sup'_coe]
+              (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext))
+      rw [← Ext.sup'_coe]
       rw [Finset.sup'_eq_sup]
     have hmNewDataStep : ∀ i : Fin M,
         max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i) (mBlock.data (i, PUnit.unit)) =
@@ -1143,36 +1117,35 @@ theorem fa1_step_strided
       simp [mBlock]
       rw [StreamingAccumulator.mPartial_succ_of_lt Q numKVBlocks K scale k hk i]
     have hAlphaDataStep : ∀ i : Fin M,
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i
-      simpa [WithBot.realSub] using
-        StreamingAccumulator.alphaPartial_toWithBot Q numKVBlocks K scale k i
+      simpa [Ext.realSub] using
+        StreamingAccumulator.alphaPartial_toExt hBk Q numKVBlocks K scale k (Nat.succ_le_iff.mpr hk) i
     have hPDataStep : ∀ (i : Fin M) (j : Fin Bk),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
-            (some (StreamingAccumulator.scaledScore Q K scale i
+        Ext.realExp
+          (Ext.realSub
+            (Ext.fin (StreamingAccumulator.scaledScore Q K scale i
               (StreamingAccumulator.blockIndex Bk numKVBlocks k
                 (Nat.succ_le_iff.mpr hk) j)))
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))
           =
-          some (Real.exp
+          Ext.fin (Real.exp
             (StreamingAccumulator.scaledScore Q K scale i
               (StreamingAccumulator.blockIndex Bk numKVBlocks k
                 (Nat.succ_le_iff.mpr hk) j) -
-            WithBot.unbotD 0
+            Ext.unbotD 0
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))) := by
       intro i j
-      cases h : StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i with
-      | bot =>
-          exact (StreamingAccumulator.mPartial_succ_ne_bot hBk Q numKVBlocks K scale k
-            (Nat.succ_le_iff.mpr hk) i h).elim
-      | coe m =>
-          simp [h, WithBot.realSub]
+      obtain ⟨m, h⟩ := StreamingAccumulator.mPartial_exists_coe
+        (StreamingAccumulator.mPartial_succ_ne_bot hBk Q numKVBlocks K scale k
+          (Nat.succ_le_iff.mpr hk) i)
+      rw [← h]
+      simp [Ext.realSub]
     have h8 :
         stepStmt
           (Stmt.assign .real [M] "m_new"
@@ -1211,12 +1184,10 @@ theorem fa1_step_strided
         hmNewDataStep, hPDataStep]
       change some (s9.setReg "p" .real [M, Bk]
           ({ data := fun idx : TileIndex [M, Bk] =>
-            WithBot.realExp
-              (Option.map
-                (fun b => StreamingAccumulator.scaledScore Q K scale idx.1
+            Ext.realExp
+              (Ext.realSub (Ext.fin (StreamingAccumulator.scaledScore Q K scale idx.1
                   (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) idx.2.1) - b)
-                (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) idx.1)) } :
+                    (Nat.succ_le_iff.mpr hk) idx.2.1))) (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) idx.1)) } :
             Tile .real [M, Bk])) =
         some (s9.setReg "p" .real [M, Bk] p)
       apply congrArg (fun t => some (s9.setReg "p" .real [M, Bk] t))
@@ -1239,7 +1210,7 @@ theorem fa1_step_strided
       unfold evalOp
       simp [s11, lNew, alpha, p, Tile.bop, Tile.ofReal, Tile.reduceSum, Tile.reduceSumDrop,
         TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
-        hBk, NumericDType.add, NumericDType.mul, WithBot.realAdd, WithBot.realMul,
+        hBk, NumericDType.add, NumericDType.mul, Ext.realAdd, Ext.realMul,
         StreamingAccumulator.lPartial_succ_of_lt Q numKVBlocks K scale k hk]
       rfl
     have h12 :
@@ -1260,7 +1231,7 @@ theorem fa1_step_strided
       unfold evalOp
       simp [Tile.dot, Tile.expandDim, TileShape.dropInsertedIndex,
         StreamingAccumulator.oPartial_succ_of_lt Q numKVBlocks K V scale k hk]
-      simp only [Option.bind, Option.map]
+      rfl
     have h13 :
         stepStmt
           (Stmt.assign .real [M] "m_i" (Op.ref .real [M] "m_new")) s12 =
@@ -1290,7 +1261,7 @@ theorem fa1_step_strided
     simp [stepStmts]
   · have hmNewData : ∀ i : Fin M,
         max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-          (some ((Finset.univ : Finset (Fin Bk)).sup'
+          (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup'
             (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
             (fun j =>
               (Finset.univ.sum (fun d : Fin D =>
@@ -1306,12 +1277,12 @@ theorem fa1_step_strided
           (fun j => (Finset.univ.sum (fun d : Fin D =>
             Q (i, d, PUnit.unit) *
               K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) : ℝ) : WithBot ℝ) =
+                (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) : ℝ) : Ext) =
         (Finset.univ : Finset (Fin Bk)).sup (fun j =>
           ((StreamingAccumulator.scaledScore Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j) : ℝ) : WithBot ℝ))
-      rw [← WithBot.sup'_coe]
+              (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext))
+      rw [← Ext.sup'_coe]
       rw [Finset.sup'_eq_sup]
       apply Finset.sup_congr rfl
       intro j _
@@ -1319,7 +1290,7 @@ theorem fa1_step_strided
     have hmNewDataOf : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
         (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i) ⊔
-          (some ((Finset.univ : Finset (Fin Bk)).sup' H
+          (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
             (fun j =>
               (Finset.univ.sum (fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
@@ -1333,19 +1304,19 @@ theorem fa1_step_strided
           (fun j => (Finset.univ.sum (fun d : Fin D =>
             Q (i, d, PUnit.unit) *
               K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) : ℝ) : WithBot ℝ) =
+                (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) : ℝ) : Ext) =
         (Finset.univ : Finset (Fin Bk)).sup (fun j =>
           ((StreamingAccumulator.scaledScore Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j) : ℝ) : WithBot ℝ))
-      rw [← WithBot.sup'_coe]
+              (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext))
+      rw [← Ext.sup'_coe]
       rw [Finset.sup'_eq_sup]
       apply Finset.sup_congr rfl
       intro j _
       simp [StreamingAccumulator.scaledScore, mul_comm]
     have hmNewDataComm : ∀ i : Fin M,
         max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-          (some ((Finset.univ : Finset (Fin Bk)).sup'
+          (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup'
             (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
             (fun j =>
               scale * (Finset.univ.sum (fun d : Fin D =>
@@ -1360,69 +1331,66 @@ theorem fa1_step_strided
       intro j _
       rw [mul_comm]
     have hAlphaData : ∀ i : Fin M,
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i
-      simpa [WithBot.realSub] using
-        StreamingAccumulator.alphaPartial_toWithBot Q numKVBlocks K scale k i
+      simpa [Ext.realSub] using
+        StreamingAccumulator.alphaPartial_toExt hBk Q numKVBlocks K scale k (Nat.succ_le_iff.mpr hk) i
     have hPData : ∀ (i : Fin M) (j : Fin Bk),
-        WithBot.realExp
-          (Option.map
-            (fun b =>
-              (Finset.univ.sum (fun d : Fin D =>
+        Ext.realExp
+          (Ext.realSub (Ext.fin ((Finset.univ.sum (fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale - b)
-            (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))
+                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i))
           =
-          some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+          Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
               (Nat.succ_le_iff.mpr hk) j) -
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
       intro i j
-      have hm : StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i ≠ ⊥ :=
+      have hm : StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i ≠ Ext.negInf :=
         StreamingAccumulator.mPartial_succ_ne_bot hBk Q numKVBlocks K scale k
           (Nat.succ_le_iff.mpr hk) i
-      obtain ⟨m, hm_eq⟩ := WithBot.ne_bot_iff_exists.mp hm
+      obtain ⟨m, hm_eq⟩ := StreamingAccumulator.mPartial_exists_coe hm
       rw [← hm_eq]
       simp [StreamingAccumulator.scaledScore, mul_comm]
     have hAlphaDataOf : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (@max (Option ℝ) Option.instMax
+              (max
                 (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i H
-      change WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+      change Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (@max (Option ℝ) Option.instMax
+              (max
                 (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i)
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i)
       have hM :
-          @max (Option ℝ) Option.instMax
+          max
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-            (some ((Finset.univ : Finset (Fin Bk)).sup' H
+            (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
               (fun j =>
                 (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
@@ -1430,9 +1398,9 @@ theorem fa1_step_strided
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale))) =
             StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i := by
         have hOptionMax :
-            @max (Option ℝ) Option.instMax
+            max
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
@@ -1440,7 +1408,7 @@ theorem fa1_step_strided
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))
             =
             max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
@@ -1450,57 +1418,51 @@ theorem fa1_step_strided
         rw [hOptionMax]
         exact hmNewDataOf i H
       exact (congrArg
-        (fun z => WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        (fun z => Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i) z)) hM).trans
         (hAlphaData i)
     have hPDataOf : ∀ (i : Fin M) (j : Fin Bk)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-      WithBot.realExp
-        (Option.map
-          (fun b =>
-            (Finset.univ.sum (fun d : Fin D =>
+      Ext.realExp
+        (Ext.realSub (Ext.fin ((Finset.univ.sum (fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale - b)
-            (@max (Option ℝ) Option.instMax
+                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) (max
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
         =
-        some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+        Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j) -
           (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
       intro i j H
-      change WithBot.realExp
-          (Option.map
-            (fun b =>
-              (Finset.univ.sum (fun d : Fin D =>
+      change Ext.realExp
+          (Ext.realSub (Ext.fin ((Finset.univ.sum (fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale - b)
-              (@max (Option ℝ) Option.instMax
+                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) (max
                 (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
           =
-          some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+          Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
               (Nat.succ_le_iff.mpr hk) j) -
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0))
       have hM :
-          @max (Option ℝ) Option.instMax
+          max
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-            (some ((Finset.univ : Finset (Fin Bk)).sup' H
+            (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
               (fun j =>
                 (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
@@ -1508,9 +1470,9 @@ theorem fa1_step_strided
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale))) =
             StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i := by
         have hOptionMax :
-            @max (Option ℝ) Option.instMax
+            max
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
@@ -1518,7 +1480,7 @@ theorem fa1_step_strided
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))
             =
             max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
@@ -1528,29 +1490,27 @@ theorem fa1_step_strided
         rw [hOptionMax]
         exact hmNewDataOf i H
       exact (congrArg
-        (fun z => WithBot.realExp
-          (Option.map
-            (fun b =>
-              (Finset.univ.sum (fun d : Fin D =>
+        (fun z => Ext.realExp
+          (Ext.realSub (Ext.fin ((Finset.univ.sum (fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale - b) z)) hM).trans
+                    (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) z)) hM).trans
           (hPData i j)
     have hAlphaDataComm : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (@max (Option ℝ) Option.instMax
+              (max
                 (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     scale * (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i H
       have hSup :
           ((Finset.univ : Finset (Fin Bk)).sup' H
@@ -1572,23 +1532,20 @@ theorem fa1_step_strided
       exact hAlphaDataOf i H
     have hPDataComm : ∀ (i : Fin M) (j : Fin Bk)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-      WithBot.realExp
-        (Option.map
-          (fun b =>
-            scale * (Finset.univ.sum (fun d : Fin D =>
+      Ext.realExp
+        (Ext.realSub (Ext.fin (scale * (Finset.univ.sum (fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) - b)
-            (@max (Option ℝ) Option.instMax
+                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))) (max
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   scale * (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
         =
-        some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+        Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j) -
           (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
@@ -1613,40 +1570,37 @@ theorem fa1_step_strided
       simpa [mul_comm] using hPDataOf i j H
     have hAlphaDataMaxComm : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (@max (Option ℝ) Option.instMax
+              (max
                 (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     scale * (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i H
       exact hAlphaDataComm i H
     have hPDataMaxComm : ∀ (i : Fin M) (j : Fin Bk)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-      WithBot.realExp
-        (Option.map
-          (fun b =>
-            scale * (Finset.univ.sum (fun d : Fin D =>
+      Ext.realExp
+        (Ext.realSub (Ext.fin (scale * (Finset.univ.sum (fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) - b)
-            (@max (Option ℝ) Option.instMax
+                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))) (max
               (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   scale * (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
         =
-        some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+        Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j) -
           (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
@@ -1654,38 +1608,35 @@ theorem fa1_step_strided
       exact hPDataComm i j H
     have hAlphaDataMaxComm' : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
               (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     scale * (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i H
       exact hAlphaDataComm i H
     have hPDataMaxComm' : ∀ (i : Fin M) (j : Fin Bk)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-      WithBot.realExp
-        (Option.map
-          (fun b =>
-            scale * (Finset.univ.sum (fun d : Fin D =>
+      Ext.realExp
+        (Ext.realSub (Ext.fin (scale * (Finset.univ.sum (fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) - b)
-            (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))) (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   scale * (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))))))))
         =
-        some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+        Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j) -
           (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
@@ -1693,44 +1644,41 @@ theorem fa1_step_strided
       exact hPDataComm i j H
     have hAlphaDataMaxOf : ∀ (i : Fin M)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
               (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-                (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                   (fun j =>
                     (Finset.univ.sum (fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
           =
-          some (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
+          Ext.fin (StreamingAccumulator.alphaPartial Q numKVBlocks K scale k i) := by
       intro i H
       exact hAlphaDataOf i H
     have hPDataMaxOf : ∀ (i : Fin M) (j : Fin Bk)
         (H : (Finset.univ : Finset (Fin Bk)).Nonempty),
-      WithBot.realExp
-        (Option.map
-          (fun b =>
-            (Finset.univ.sum (fun d : Fin D =>
+      Ext.realExp
+        (Ext.realSub (Ext.fin ((Finset.univ.sum (fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale - b)
-            (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
-              (some ((Finset.univ : Finset (Fin Bk)).sup' H
+                  (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)) (max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i)
+              (Ext.fin ((Finset.univ : Finset (Fin Bk)).sup' H
                 (fun j =>
                   (Finset.univ.sum (fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit))) * scale)))))
         =
-        some (Real.exp (StreamingAccumulator.scaledScore Q K scale i
+        Ext.fin (Real.exp (StreamingAccumulator.scaledScore Q K scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j) -
           (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i).unbotD 0)) := by
       intro i j H
       exact hPDataOf i j H
-    have max_eq_sup : ∀ (a b : WithBot ℝ), max a b = a ⊔ b := by
+    have max_eq_sup : ∀ (a b : Ext), max a b = a ⊔ b := by
       intro a b
       rfl
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -1833,8 +1781,8 @@ theorem fa1_step_strided_causal
       FA1MathCausal.alphaCausal (qb * M) Q numKVBlocks K scale k idx.1
   let p : Tile .real [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] =>
-      WithBot.realExp
-        (Option.map₂ (fun x y : ℝ => x - y)
+      Ext.realExp
+        (Ext.realSub
           (FA1MathCausal.maskedScore (qb * M) Q K scale idx.1
             (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) idx.2.1))
           (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) idx.1))⟩
@@ -2024,7 +1972,7 @@ theorem fa1_step_strided_causal
         TileShape.dropInsertedIndex]
     have hScoresSelect :
         Tile.select causal scoresRaw
-          (⟨fun _ : TileIndex [M, Bk] => (none : WithBot ℝ)⟩ : Tile .real [M, Bk]) =
+          (⟨fun _ : TileIndex [M, Bk] => Ext.negInf⟩ : Tile .real [M, Bk]) =
         scores := by
       simpa [causal, scoresRaw, scores] using
         FA1MathCausal.block_scores_tile_eq Q K scale k hk qb
@@ -2093,18 +2041,16 @@ theorem fa1_step_strided_causal
       simp only [Option.bind_some]
       rw [hMNewTile]
     have hAlphaDataStep : ∀ i : Fin M,
-        WithBot.realExp
-          (Option.map₂ (fun x1 x2 => x1 - x2)
+        Ext.realExp
+          (Ext.realSub
             (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale k i)
             (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i))
           =
-          some (FA1MathCausal.alphaCausal (qb * M) Q numKVBlocks K scale k i) := by
+          Ext.fin (FA1MathCausal.alphaCausal (qb * M) Q numKVBlocks K scale k i) := by
       intro i
       simpa [FA1MathCausal.alphaCausal] using
-        FA1MathCausal.realExp_eq_some_unbotD
-          (Option.map₂ (fun x1 x2 : ℝ => x1 - x2)
-            (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale k i)
-            (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i))
+        FA1MathCausal.realExp_sub_mPartial_succ hBk (qb * M) Q numKVBlocks K scale k hk i
+          (FA1MathCausal.mPartial_negInfOrFin Bk (qb * M) Q numKVBlocks K scale k i)
     have h11 :
         stepStmt
           (Stmt.assign .real [M] "alpha"
@@ -2151,101 +2097,99 @@ theorem fa1_step_strided_causal
       unfold evalOp
       simp [s13, lNew, alpha, p, Tile.bop, Tile.ofReal, Tile.reduceSum, Tile.reduceSumDrop,
         TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
-        hBk, NumericDType.add, NumericDType.mul, WithBot.realAdd, WithBot.realMul,
+        hBk, NumericDType.add, NumericDType.mul, Ext.realAdd, Ext.realMul,
         FA1MathCausal.lPartial_succ_of_lt (qb * M) Q numKVBlocks K scale k hk]
       have hLTile :
           ({ data := fun i : TileIndex [M] =>
-            Option.map
-              (fun b =>
-                FA1MathCausal.alphaCausal (qb * M) Q numKVBlocks K scale k i.1 *
-                    FA1MathCausal.lPartial Bk (qb * M) Q numKVBlocks K scale k i.1 +
-                  b)
-              (@Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ (fun x =>
-                WithBot.realExp
-                  (Option.map₂ (fun x y : ℝ => x - y)
+            Ext.realAdd (Ext.fin (FA1MathCausal.alphaCausal (qb * M) Q numKVBlocks K scale k i.1 *
+                    FA1MathCausal.lPartial Bk (qb * M) Q numKVBlocks K scale k i.1)) (@Finset.sum (Fin Bk) (Ext) _ Finset.univ (fun x =>
+                Ext.realExp
+                  (Ext.realSub
                     (FA1MathCausal.maskedScore (qb * M) Q K scale i.1
                       (StreamingAccumulator.blockIndex Bk numKVBlocks k
                         (Nat.succ_le_iff.mpr hk) x))
                     (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i.1)))) } :
               Tile .real [M]) =
             { data := fun i : TileIndex [M] =>
-              some
-                (WithBot.unbotD 0
-                    (WithBot.realExp
-                      (Option.map₂ (fun x y : ℝ => x - y)
+              Ext.fin 
+                (Ext.unbotD 0
+                    (Ext.realExp
+                      (Ext.realSub
                         (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale k i.1)
                         (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i.1))) *
                   FA1MathCausal.lPartial Bk (qb * M) Q numKVBlocks K scale k i.1 +
                 ∑ jLocal : Fin Bk,
-                  WithBot.unbotD 0
-                    (WithBot.realExp
-                      (Option.map₂ (fun x y : ℝ => x - y)
+                  Ext.unbotD 0
+                    (Ext.realExp
+                      (Ext.realSub
                         (FA1MathCausal.maskedScore (qb * M) Q K scale i.1
                           (StreamingAccumulator.blockIndex Bk numKVBlocks k
                             (Nat.succ_le_iff.mpr hk) jLocal))
                         (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i.1)))) } := by
         ext i
         have hSum :
-            (@Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ (fun x =>
-              WithBot.realExp
-                (Option.map₂ (fun x y : ℝ => x - y)
+            (@Finset.sum (Fin Bk) (Ext) _ Finset.univ (fun x =>
+              Ext.realExp
+                (Ext.realSub
                   (FA1MathCausal.maskedScore (qb * M) Q K scale i.1
                     (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) x))
                   (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i.1)))) =
-              (some
+              (Ext.fin 
                 (∑ x : Fin Bk,
-                  WithBot.unbotD 0
-                    (WithBot.realExp
-                      (Option.map₂ (fun x y : ℝ => x - y)
+                  Ext.unbotD 0
+                    (Ext.realExp
+                      (Ext.realSub
                         (FA1MathCausal.maskedScore (qb * M) Q K scale i.1
                           (StreamingAccumulator.blockIndex Bk numKVBlocks k
                             (Nat.succ_le_iff.mpr hk) x))
                         (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i.1)))) :
-                  WithBot ℝ) := by
+                  Ext) := by
           calc
             (∑ x : Fin Bk,
-              WithBot.realExp
-                (Option.map₂ (fun x y : ℝ => x - y)
+              Ext.realExp
+                (Ext.realSub
                   (FA1MathCausal.maskedScore (qb * M) Q K scale i.1
                     (StreamingAccumulator.blockIndex Bk numKVBlocks k
                       (Nat.succ_le_iff.mpr hk) x))
                   (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i.1))) =
-                @Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ (fun x =>
-                  (some
-                    (WithBot.unbotD 0
-                      (WithBot.realExp
-                        (Option.map₂ (fun x y : ℝ => x - y)
+                @Finset.sum (Fin Bk) (Ext) _ Finset.univ (fun x =>
+                  (Ext.fin 
+                    (Ext.unbotD 0
+                      (Ext.realExp
+                        (Ext.realSub
                           (FA1MathCausal.maskedScore (qb * M) Q K scale i.1
                             (StreamingAccumulator.blockIndex Bk numKVBlocks k
                               (Nat.succ_le_iff.mpr hk) x))
                           (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i.1)))) :
-                  WithBot ℝ)) := by
+                  Ext)) := by
                   apply Finset.sum_congr rfl
                   intro x _
-                  exact FA1MathCausal.realExp_eq_some_unbotD _
-            _ = (some
+                  exact (FA1MathCausal.realExp_sub_mPartial_succ (by assumption) (hk := by assumption)
+          (hx := by first | exact FA1MathCausal.maskedScore_negInfOrFin .. | exact FA1MathCausal.mPartial_negInfOrFin .. | exact Ext.negInfOrFin_fin _) ..)
+            _ = (Ext.fin 
                 (∑ x : Fin Bk,
-                  WithBot.unbotD 0
-                    (WithBot.realExp
-                      (Option.map₂ (fun x y : ℝ => x - y)
+                  Ext.unbotD 0
+                    (Ext.realExp
+                      (Ext.realSub
                         (FA1MathCausal.maskedScore (qb * M) Q K scale i.1
                           (StreamingAccumulator.blockIndex Bk numKVBlocks k
                             (Nat.succ_le_iff.mpr hk) x))
                         (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i.1)))) :
-                  WithBot ℝ) := by
+                  Ext) := by
                 simpa using
-                  (WithBot.sum_someTerm_eq_some
+                  (Ext.sum_someTerm_eq_some
                     (Finset.univ : Finset (Fin Bk))
                     (fun x =>
-                      WithBot.unbotD 0
-                        (WithBot.realExp
-                          (Option.map₂ (fun x y : ℝ => x - y)
+                      Ext.unbotD 0
+                        (Ext.realExp
+                          (Ext.realSub
                             (FA1MathCausal.maskedScore (qb * M) Q K scale i.1
                               (StreamingAccumulator.blockIndex Bk numKVBlocks k
                                 (Nat.succ_le_iff.mpr hk) x))
                             (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i.1)))))
         simp only [hSum, Option.map_some, FA1MathCausal.alphaCausal]
+        rfl
       exact (congrArg (fun t : Tile .real [M] =>
         (s11.setReg "p" .real [M, Bk] p).setReg "l_new" .real [M] t) hLTile)
     have h14 :
@@ -2272,103 +2216,14 @@ theorem fa1_step_strided_causal
       ext idx
       rcases idx with ⟨i, d, u⟩
       cases u
-      let dotSum : ℝ :=
-        ∑ x : Fin Bk,
-          WithBot.unbotD (0 : ℝ)
-              (WithBot.realExp
-                (Option.map₂ (fun x y : ℝ => x - y)
-                  (FA1MathCausal.maskedScore (qb * M) Q K scale i
-                    (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                      (Nat.succ_le_iff.mpr hk) x))
-                    (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i))) *
-              V (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                (Nat.succ_le_iff.mpr hk) x, d, PUnit.unit)
-      let pVSum : WithBot ℝ :=
-        @Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ (fun x =>
-            (match
-              WithBot.realExp
-                (Option.map₂ (fun x y : ℝ => x - y)
-                  (FA1MathCausal.maskedScore (qb * M) Q K scale i
-                    (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                      (Nat.succ_le_iff.mpr hk) x))
-                  (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i)) with
-              | some x_1 =>
-                  some (x_1 * V (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) x, d, PUnit.unit))
-              | none => none : WithBot ℝ))
-      have hSum : pVSum = (some dotSum : WithBot ℝ) := by
-        dsimp [pVSum]
-        calc
-          (∑ x : Fin Bk,
-            (match
-              WithBot.realExp
-                (Option.map₂ (fun x y : ℝ => x - y)
-                  (FA1MathCausal.maskedScore (qb * M) Q K scale i
-                    (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                      (Nat.succ_le_iff.mpr hk) x))
-                  (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i)) with
-              | some x_1 =>
-                  some (x_1 * V (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) x, d, PUnit.unit))
-              | none => none : WithBot ℝ)) =
-              @Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ (fun x =>
-                (some
-                  (WithBot.unbotD 0
-                      (WithBot.realExp
-                        (Option.map₂ (fun x y : ℝ => x - y)
-                          (FA1MathCausal.maskedScore (qb * M) Q K scale i
-                            (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                              (Nat.succ_le_iff.mpr hk) x))
-                          (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i))) *
-                  V (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                    (Nat.succ_le_iff.mpr hk) x, d, PUnit.unit)) :
-                WithBot ℝ)) := by
-                apply Finset.sum_congr rfl
-                intro x _
-                conv_lhs => rw [FA1MathCausal.realExp_eq_some_unbotD]
-          _ = (some dotSum : WithBot ℝ) := by
-              dsimp [dotSum]
-              simpa using
-                (WithBot.sum_someTerm_eq_some
-                  (Finset.univ : Finset (Fin Bk))
-                  (fun x =>
-                    WithBot.unbotD 0
-                        (WithBot.realExp
-                          (Option.map₂ (fun x y : ℝ => x - y)
-                            (FA1MathCausal.maskedScore (qb * M) Q K scale i
-                              (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                                (Nat.succ_le_iff.mpr hk) x))
-                            (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i))) *
-                      V (StreamingAccumulator.blockIndex Bk numKVBlocks k
-                        (Nat.succ_le_iff.mpr hk) x, d, PUnit.unit)))
-      simp only [FA1MathCausal.alphaCausal]
-      rename_i out
-      convert (show (Option.map₂ (fun x1 x2 : ℝ => x1 + x2)
-          (some
-            (WithBot.unbotD 0
-                (WithBot.realExp
-                  (Option.map₂ (fun x y : ℝ => x - y)
-                    (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale k i)
-                    (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i))) *
-              FA1MathCausal.oPartial Bk (qb * M) Q numKVBlocks K V scale k
-                (i, d, PUnit.unit)) : WithBot ℝ)
-          pVSum = some out ↔
-          (some
-            (WithBot.unbotD 0
-                  (WithBot.realExp
-                  (Option.map₂ (fun x y : ℝ => x - y)
-                    (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale k i)
-                    (FA1MathCausal.mPartial Bk (qb * M) Q numKVBlocks K scale (k + 1) i))) *
-                FA1MathCausal.oPartial Bk (qb * M) Q numKVBlocks K V scale k
-                  (i, d, PUnit.unit) + dotSum) : WithBot ℝ) = some out) from by
-          rw [hSum]
-          simp) <;> (
-            dsimp [pVSum]
-            first
-            | rfl
-            | congr
-              ext x <;> simp [StreamingAccumulator.blockIndex]
-              aesop)
+      dsimp only
+      have hE := fun x : Fin Bk =>
+        FA1MathCausal.realExp_sub_mPartial_succ hBk (qb * M) Q numKVBlocks K scale k hk i
+          (FA1MathCausal.maskedScore_negInfOrFin (qb * M) Q K scale i
+            (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) x))
+      rw [Finset.sum_congr rfl (fun x _ => by rw [hE x])]
+      simp only [Ext.realMul, Ext.mul_fin_fin, ← Ext.coe_sum]
+      rfl
     have h15 :
         stepStmt
           (Stmt.assign .real [M] "m_i" (Op.ref .real [M] "m_new")) s14 =

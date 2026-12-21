@@ -50,7 +50,7 @@ private theorem max_strict (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [rowWiseMaxGridIO, rowWiseMaxIO, BlockState.readMemAs_real,
       FloatDType.real_ofReal, MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 private theorem inlined_strict (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hB : 0 < B) (hgrid : (g - 1) * nCol < 2147483648)
@@ -67,7 +67,7 @@ private theorem inlined_strict (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [inlinedGridIO, rowWiseMaxIO, BlockState.readMemAs_real,
       FloatDType.real_ofReal, MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 /-- The row-wise max under Triton 3.7.1's default integer semantics. -/
 theorem rowWiseMax_triton (nCol B g : Nat) (hBlock : B.isPowerOfTwo)

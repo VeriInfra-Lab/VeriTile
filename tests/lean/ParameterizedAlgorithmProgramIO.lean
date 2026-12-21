@@ -7,7 +7,7 @@ set_option maxHeartbeats 1000000
 set_option linter.unusedSimpArgs false
 
 def realArgument (value : ℝ) : AlgorithmRegisterBinding :=
-  ⟨"sm_scale",.real,[],Tile.scalar (some value)⟩
+  ⟨"sm_scale",.real,[],Tile.scalar (Ext.fin value)⟩
 def natArgument (name : RegName) (value : Nat) : AlgorithmRegisterBinding :=
   ⟨name,.nat,[],Tile.scalar value⟩
 
@@ -27,10 +27,10 @@ theorem runtime_real_read (s : BlockState) (value : ℝ) :
 /-- Later bindings replace a name even at a different dtype or shape. -/
 theorem typed_name_replaced (s : BlockState) (value : ℝ) :
     (bindAlgorithmArguments [natArgument "sm_scale" 7,realArgument value] s).regs .real [] "sm_scale"=
-      some (Tile.scalar (some value)) ∧
+      some (Tile.scalar (Ext.fin value)) ∧
     (bindAlgorithmArguments [natArgument "sm_scale" 7,realArgument value] s).regs .nat [] "sm_scale"=none ∧
     (bindAlgorithmArguments [realArgument value,
-      ⟨"sm_scale",.real,[1],⟨fun _=>some value⟩⟩] s).regs .real [] "sm_scale"=none := by
+      ⟨"sm_scale",.real,[1],⟨fun _=>Ext.fin value⟩⟩] s).regs .real [] "sm_scale"=none := by
   simp [bindAlgorithmArguments,List.foldl_cons,realArgument,natArgument,BlockState.setReg]
 
 def two : Grid := ⟨[2]⟩

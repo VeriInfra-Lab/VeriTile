@@ -207,24 +207,24 @@ private def onlineSoftmaxLoopBody (xReg : RegionName) (N : Nat) : List Stmt :=
           (Op.ref .real [] "xi") (Op.ref .real [] "m_new")))),
     Stmt.assign .real [] "m" (Op.ref .real [] "m_new")]
 
-noncomputable def onlineSoftmaxM {N : Nat} (xs : Fin N → ℝ) : Nat → WithBot ℝ
-  | 0     => ⊥
+noncomputable def onlineSoftmaxM {N : Nat} (xs : Fin N → ℝ) : Nat → Ext
+  | 0     => Ext.negInf
   | k + 1 =>
-      if h : k < N then max (onlineSoftmaxM xs k) (((xs ⟨k, h⟩ : ℝ) : WithBot ℝ))
+      if h : k < N then max (onlineSoftmaxM xs k) (((xs ⟨k, h⟩ : ℝ) : Ext))
       else onlineSoftmaxM xs k
 
-/-- L-recurrence in `WithBot ℝ`. After `k ≥ 1` iterations the result is
+/-- L-recurrence in `Ext`. After `k ≥ 1` iterations the result is
 `some (∑ exp(xs i - M_k))`; at `k = 0` the seed is `some 0`. -/
-noncomputable def onlineSoftmaxL {N : Nat} (xs : Fin N → ℝ) : Nat → WithBot ℝ
-  | 0     => ((0 : ℝ) : WithBot ℝ)
+noncomputable def onlineSoftmaxL {N : Nat} (xs : Fin N → ℝ) : Nat → Ext
+  | 0     => ((0 : ℝ) : Ext)
   | k + 1 =>
       if h : k < N then
         let m_old := onlineSoftmaxM xs k
         let m_new := onlineSoftmaxM xs (k + 1)
-        WithBot.realAdd
-          (WithBot.realMul (WithBot.realExp (WithBot.realSub m_old m_new))
+        Ext.realAdd
+          (Ext.realMul (Ext.realExp (Ext.realSub m_old m_new))
                            (onlineSoftmaxL xs k))
-          (WithBot.realExp (WithBot.realSub (((xs ⟨k, h⟩ : ℝ) : WithBot ℝ)) m_new))
+          (Ext.realExp (Ext.realSub (((xs ⟨k, h⟩ : ℝ) : Ext)) m_new))
       else onlineSoftmaxL xs k
 
 noncomputable def batchSoftmaxM {N : Nat} (hN : 0 < N) (xs : Fin N → ℝ) : ℝ :=
@@ -239,7 +239,7 @@ private theorem onlineSoftmaxM_succ_eq_sup' {N : Nat} (xs : Fin N → ℝ) :
     ∀ k : Nat, ∀ (hk : k + 1 ≤ N),
       onlineSoftmaxM xs (k + 1) =
         ((((Finset.univ : Finset (Fin (k + 1))).sup' Finset.univ_nonempty
-            (fun i => xs (castFin hk i))) : ℝ) : WithBot ℝ) := by
+            (fun i => xs (castFin hk i))) : ℝ) : Ext) := by
   intro k
   induction k with
   | zero =>
@@ -248,11 +248,11 @@ private theorem onlineSoftmaxM_succ_eq_sup' {N : Nat} (xs : Fin N → ℝ) :
       -- M_1 = max ⊥ ↑(xs 0) = ↑(xs 0) = ↑(sup' over Fin 1)
       show onlineSoftmaxM xs 1 = _
       have : onlineSoftmaxM xs 1 =
-          max (onlineSoftmaxM xs 0) (((xs ⟨0, h0⟩ : ℝ) : WithBot ℝ)) := by
+          max (onlineSoftmaxM xs 0) (((xs ⟨0, h0⟩ : ℝ) : Ext)) := by
         show (if h : 0 < N then _ else _) = _
         simp [h0]
       rw [this]
-      show max (⊥ : WithBot ℝ) _ = _
+      show max Ext.negInf _ = _
       simp [bot_le]
       rfl
   | succ j ih =>
@@ -263,13 +263,13 @@ private theorem onlineSoftmaxM_succ_eq_sup' {N : Nat} (xs : Fin N → ℝ) :
       show onlineSoftmaxM xs (j + 1 + 1) = _
       have step : onlineSoftmaxM xs (j + 1 + 1)
           = max (onlineSoftmaxM xs (j + 1))
-                (((xs ⟨j + 1, hjlt⟩ : ℝ) : WithBot ℝ)) := by
+                (((xs ⟨j + 1, hjlt⟩ : ℝ) : Ext)) := by
         show (if h : j + 1 < N then _ else _) = _
         simp [hjlt]
       rw [step, ihx]
       -- max ↑a ↑b = ↑(max a b)
-      rw [show ∀ a b : ℝ, max ((a : ℝ) : WithBot ℝ) ((b : ℝ) : WithBot ℝ) =
-            (((max a b : ℝ)) : WithBot ℝ) from fun _ _ => rfl]
+      rw [show ∀ a b : ℝ, max ((a : ℝ) : Ext) ((b : ℝ) : Ext) =
+            (((max a b : ℝ)) : Ext) from fun a b => Ext.max_fin_fin a b]
       congr 1
       rw [Finset.sup'_congr Finset.univ_nonempty (Fin.univ_castSuccEmb (j+1))
             (fun _ _ => rfl)]
@@ -280,40 +280,40 @@ private theorem onlineSoftmaxM_succ_eq_sup' {N : Nat} (xs : Fin N → ℝ) :
 
 private theorem onlineSoftmaxM_eq_tileMax
     {N : Nat} (hN : 0 < N) (xs : Fin N → ℝ) :
-    onlineSoftmaxM xs N = (((tileMax hN xs : ℝ)) : WithBot ℝ) := by
+    onlineSoftmaxM xs N = (((tileMax hN xs : ℝ)) : Ext) := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
   rw [onlineSoftmaxM_succ_eq_sup' xs n (le_refl _)]
   rfl
 
-/-- For `k+1 ≤ N`, the running L equals the prefix-sum form (in `WithBot ℝ`,
+/-- For `k+1 ≤ N`, the running L equals the prefix-sum form (in `Ext`,
 which after `M` is no longer ⊥ collapses to `↑(real sum)`). -/
 private theorem onlineSoftmaxL_succ_eq_sum {N : Nat} (xs : Fin N → ℝ) :
     ∀ k : Nat, ∀ (hk : k + 1 ≤ N),
       onlineSoftmaxL xs (k + 1) =
         (((∑ i : Fin (k + 1), Real.exp (xs (castFin hk i) -
             (Finset.univ : Finset (Fin (k + 1))).sup' Finset.univ_nonempty
-              (fun i => xs (castFin hk i)))) : ℝ) : WithBot ℝ) := by
+              (fun i => xs (castFin hk i)))) : ℝ) : Ext) := by
   intro k
   induction k with
   | zero =>
       intro hk
       have h0 : 0 < N := hk
-      have hL : onlineSoftmaxL xs 1 = WithBot.realAdd
-          (WithBot.realMul
-            (WithBot.realExp (WithBot.realSub
+      have hL : onlineSoftmaxL xs 1 = Ext.realAdd
+          (Ext.realMul
+            (Ext.realExp (Ext.realSub
               (onlineSoftmaxM xs 0) (onlineSoftmaxM xs 1)))
             (onlineSoftmaxL xs 0))
-          (WithBot.realExp (WithBot.realSub
-            (((xs ⟨0, h0⟩ : ℝ) : WithBot ℝ)) (onlineSoftmaxM xs 1))) := by
+          (Ext.realExp (Ext.realSub
+            (((xs ⟨0, h0⟩ : ℝ) : Ext)) (onlineSoftmaxM xs 1))) := by
         show (if h : 0 < N then _ else _) = _
         simp [h0]
-      have hM0 : onlineSoftmaxM xs 0 = (⊥ : WithBot ℝ) := rfl
-      have hL0 : onlineSoftmaxL xs 0 = ((0 : ℝ) : WithBot ℝ) := rfl
+      have hM0 : onlineSoftmaxM xs 0 = Ext.negInf := rfl
+      have hL0 : onlineSoftmaxL xs 0 = ((0 : ℝ) : Ext) := rfl
       have hM1 := onlineSoftmaxM_succ_eq_sup' xs 0 hk
       rw [hL, hM0, hL0, hM1]
-      simp only [WithBot.realSub_bot_left, WithBot.realExp_bot,
-        WithBot.realMul_coe_zero, WithBot.realSub_coe_coe,
-        WithBot.realExp_coe, WithBot.realAdd_coe_coe]
+      simp only [Ext.realSub_bot_left, Ext.realExp_bot,
+        Ext.realMul_coe_zero, Ext.realSub_coe_coe,
+        Ext.realExp_coe, Ext.realAdd_coe_coe]
       congr 1
       -- Goal: 0 + exp(xs ⟨0, h0⟩ - sup'_Fin1 _) = ∑_{i ∈ Fin 1} exp(xs (castFin hk i) - sup')
       -- Both sides use the same sup' and reduce to `1 = exp 0`.
@@ -332,19 +332,19 @@ private theorem onlineSoftmaxL_succ_eq_sum {N : Nat} (xs : Fin N → ℝ) :
       have ih' := ih hj
       have hM := onlineSoftmaxM_succ_eq_sup' xs j hj
       have hM_next := onlineSoftmaxM_succ_eq_sup' xs (j + 1) hk
-      have hL : onlineSoftmaxL xs (j + 1 + 1) = WithBot.realAdd
-          (WithBot.realMul
-            (WithBot.realExp (WithBot.realSub
+      have hL : onlineSoftmaxL xs (j + 1 + 1) = Ext.realAdd
+          (Ext.realMul
+            (Ext.realExp (Ext.realSub
               (onlineSoftmaxM xs (j + 1)) (onlineSoftmaxM xs (j + 1 + 1))))
             (onlineSoftmaxL xs (j + 1)))
-          (WithBot.realExp (WithBot.realSub
-            (((xs ⟨j + 1, hjlt⟩ : ℝ) : WithBot ℝ))
+          (Ext.realExp (Ext.realSub
+            (((xs ⟨j + 1, hjlt⟩ : ℝ) : Ext))
             (onlineSoftmaxM xs (j + 1 + 1)))) := by
         show (if h : j + 1 < N then _ else _) = _
         simp [hjlt]
       rw [hL, hM, hM_next, ih']
-      simp only [WithBot.realSub_coe_coe, WithBot.realExp_coe,
-        WithBot.realMul_coe_coe, WithBot.realAdd_coe_coe]
+      simp only [Ext.realSub_coe_coe, Ext.realExp_coe,
+        Ext.realMul_coe_coe, Ext.realAdd_coe_coe]
       congr 1
       -- Expand only the RHS outer sum
       conv_rhs => rw [Fin.sum_univ_castSucc]
@@ -361,14 +361,14 @@ private theorem onlineSoftmaxL_succ_eq_sum {N : Nat} (xs : Fin N → ℝ) :
 
 private theorem onlineSoftmaxL_eq_batch
     {N : Nat} (hN : 0 < N) (xs : Fin N → ℝ) :
-    onlineSoftmaxL xs N = (((batchSoftmaxL hN xs : ℝ)) : WithBot ℝ) := by
+    onlineSoftmaxL xs N = (((batchSoftmaxL hN xs : ℝ)) : Ext) := by
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
   rw [onlineSoftmaxL_succ_eq_sum xs n (le_refl _)]
   rfl
 
 private def P_online_softmax {N : Nat} (xs : Fin N → ℝ) (xReg : RegionName)
     (origin : BlockState) (k : Nat) (s : BlockState) : Prop :=
-  -- `onlineSoftmaxM/L xs k : WithBot ℝ` directly populates the tile.
+  -- `onlineSoftmaxM/L xs k : Ext` directly populates the tile.
   s.regs .real [] "m" = some (Tile.scalar (onlineSoftmaxM xs k))
   ∧ s.regs .real [] "l" = some (Tile.scalar (onlineSoftmaxL xs k))
   ∧ s.regs .nat [] "pid" = some (Tile.scalar origin.pid)
@@ -389,17 +389,17 @@ private theorem online_softmax_step
     have hx := hX ⟨i, hi⟩
     rw [hpid] at hx
     exact hx
-  -- Math model values now live in `WithBot ℝ`.
-  let mOld : WithBot ℝ := onlineSoftmaxM xs i
-  let lOld : WithBot ℝ := onlineSoftmaxL xs i
-  let mNew : WithBot ℝ := max mOld ((xi : ℝ) : WithBot ℝ)
-  let lNew : WithBot ℝ :=
-    WithBot.realAdd
-      (WithBot.realMul (WithBot.realExp (WithBot.realSub mOld mNew)) lOld)
-      (WithBot.realExp (WithBot.realSub ((xi : ℝ) : WithBot ℝ) mNew))
+  -- Math model values now live in `Ext`.
+  let mOld : Ext := onlineSoftmaxM xs i
+  let lOld : Ext := onlineSoftmaxL xs i
+  let mNew : Ext := max mOld ((xi : ℝ) : Ext)
+  let lNew : Ext :=
+    Ext.realAdd
+      (Ext.realMul (Ext.realExp (Ext.realSub mOld mNew)) lOld)
+      (Ext.realExp (Ext.realSub ((xi : ℝ) : Ext) mNew))
   let s' :=
     (((s.setReg "i" .nat [] (Tile.scalar i)).setReg
-      "xi" .real [] (Tile.scalar ((xi : ℝ) : WithBot ℝ))).setReg
+      "xi" .real [] (Tile.scalar ((xi : ℝ) : Ext))).setReg
       "m_new" .real [] (Tile.scalar mNew)).setReg
       "l" .real [] (Tile.scalar lNew)
   let s'' := s'.setReg "m" .real [] (Tile.scalar mNew)
@@ -408,7 +408,6 @@ private theorem online_softmax_step
       Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
       BlockState.readMem, hm, hl, hpidReg, xi, mOld, lOld, mNew, lNew,
       s', s'', BlockState.setReg]
-    rfl
   · -- P_online_softmax holds at i+1 in s''.
     have h_recM : onlineSoftmaxM xs (i + 1) = mNew := by
       show (if h : i < N then max (onlineSoftmaxM xs i) _ else _) = mNew
@@ -436,17 +435,17 @@ private theorem online_softmax_step
 
 /-- **Math identity (paper centerpiece, h_lo-free version).** Online softmax's
 streaming `(M, L)` recurrence equals the batch form's `(tileMax, ∑ exp)` —
-without any range precondition on the input. The `WithBot ℝ` math model uses
+without any range precondition on the input. The `Ext` math model uses
 `⊥` as the seed of `M`, which is genuinely below every real, so the first
 iteration's `max ⊥ (xs 0) = some (xs 0)` reproduces the batch base case. -/
 theorem online_softmax_recurrence_eq_batch
     {N : Nat} (hN : 0 < N) (xs : Fin N → ℝ) :
-    onlineSoftmaxM xs N = (((batchSoftmaxM hN xs : ℝ)) : WithBot ℝ) ∧
-    onlineSoftmaxL xs N = (((batchSoftmaxL hN xs : ℝ)) : WithBot ℝ) := by
+    onlineSoftmaxM xs N = (((batchSoftmaxM hN xs : ℝ)) : Ext) ∧
+    onlineSoftmaxL xs N = (((batchSoftmaxL hN xs : ℝ)) : Ext) := by
   refine ⟨onlineSoftmaxM_eq_tileMax hN xs, onlineSoftmaxL_eq_batch hN xs⟩
 
 /-- **Operational correctness, h_lo-free.** The kernel's `m` register at
-termination equals `onlineSoftmaxM xs N : WithBot ℝ`, which by the math
+termination equals `onlineSoftmaxM xs N : Ext`, which by the math
 identity equals `↑(tileMax xs)`. Same for `l`. No range precondition on
 input data. -/
 theorem online_normalizer_run
@@ -459,8 +458,8 @@ theorem online_normalizer_run
       t.pid = s.pid ∧ t.mem = s.mem := by
   let s0 :=
     ((s.setReg "pid" .nat [] (Tile.scalar s.pid)).setReg
-      "m" .real [] (Tile.scalar (⊥ : WithBot ℝ))).setReg
-      "l" .real [] (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
+      "m" .real [] (Tile.scalar Ext.negInf)).setReg
+      "l" .real [] (Tile.scalar (((0 : ℝ) : Ext)))
   have h_init : P_online_softmax xs xReg s 0 s0 := by
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · show s0.regs .real [] "m" = some (Tile.scalar (onlineSoftmaxM xs 0))
@@ -517,15 +516,13 @@ theorem online_normalizer_run
     have hm0 : stepStmt (.assign .real [] "m" (.full [] .negInf))
                   (s.setReg "pid" .nat [] (Tile.scalar s.pid))
                 = some ((s.setReg "pid" .nat [] (Tile.scalar s.pid)).setReg
-                    "m" .real [] (Tile.scalar (⊥ : WithBot ℝ))) := by
+                    "m" .real [] (Tile.scalar Ext.negInf)) := by
       simp [stepStmt]
-      rfl
     have hl0 : stepStmt (.assign .real [] "l" (.full [] (.const 0)))
                   ((s.setReg "pid" .nat [] (Tile.scalar s.pid)).setReg
-                    "m" .real [] (Tile.scalar (⊥ : WithBot ℝ)))
+                    "m" .real [] (Tile.scalar Ext.negInf))
                 = some s0 := by
       simp [stepStmt, s0]
-      rfl
     -- Chain the pre-loop assignments and the loop statement explicitly.
     simp only [onlineNormalizerKernel]
     simp only [RealSource.stableSoftmaxKernel, RealSource.onlineSoftmaxKernel,
@@ -625,8 +622,8 @@ private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
 /-- Execute the source's second pass with a completed mathematical normalizer. -/
 theorem normalization_region_run (x y : RegionName) (N : Nat)
     (s : BlockState) (xs : Fin N → ℝ) (m l : ℝ)
-    (hm : s.regs .real [] "m" = some (Tile.scalar (m : WithBot ℝ)))
-    (hl : s.regs .real [] "l" = some (Tile.scalar (l : WithBot ℝ)))
+    (hm : s.regs .real [] "m" = some (Tile.scalar (m : Ext)))
+    (hl : s.regs .real [] "l" = some (Tile.scalar (l : Ext)))
     (hx : InputLoadedAt s x N xs) :
     ∃ t, stepStmts ((onlineSoftmaxKernel x y N).toAlgKernel.body.drop 4) s = some t ∧
       (∀ i : Fin N, t.readMem y (s.pid * N + i.val) = Real.exp (xs i - m) / l) ∧
@@ -695,11 +692,11 @@ theorem batchSoftmax_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
   -- The online recurrence at step B collapses to the batch closed form.
   have hM : (onlineSoftmaxM xs B).unbotD 0 = tileMax hB xs := by
     rw [(online_softmax_recurrence_eq_batch hB xs).1]
-    exact WithBot.unbotD_coe 0 _
+    exact Ext.unbotD_coe 0 _
   have hL : (onlineSoftmaxL xs B).unbotD 0
       = ∑ k, Real.exp (xs k - tileMax hB xs) := by
     rw [(online_softmax_recurrence_eq_batch hB xs).2]
-    exact WithBot.unbotD_coe 0 _
+    exact Ext.unbotD_coe 0 _
   have hobs := batchSoftmax_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ B hB s₀ xs hx
   rw [show exec (batchSoftmaxKernel ⟨"x"⟩ ⟨"y"⟩ B) s₀
       = exec ((batchSoftmaxKernel ⟨"x"⟩ ⟨"y"⟩ B).toAlgKernel) s₀ from rfl]

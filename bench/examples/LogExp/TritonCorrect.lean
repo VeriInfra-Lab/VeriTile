@@ -55,7 +55,7 @@ private theorem original_strict (xReg yReg : RegionName) (B g : Nat) (hBlock : B
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [originalGridIO, originalIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 private theorem optimized_strict (xReg yReg : RegionName) (B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
@@ -71,7 +71,7 @@ private theorem optimized_strict (xReg yReg : RegionName) (B g : Nat) (hBlock : 
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [optimizedGridIO, originalIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 /-- The original kernel under Triton 3.7.1's default integer semantics. -/
 theorem original_triton (xReg yReg : RegionName) (B g : Nat) (hBlock : B.isPowerOfTwo)

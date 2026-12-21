@@ -115,7 +115,7 @@ set_option maxHeartbeats 5000000 in
 hidden-dimension masks, producing the padded K/V block used by the
 boundary recurrence over block width `Bd`. -/
 theorem fa1_step_strided_boundaryD
-    {M D Bd Bk numKVBlocks S_k : Nat} (hBk : 0 < Bk)
+    {M D Bd Bk numKVBlocks S_k : Nat} (hBk : 0 < Bk) (hSk : 0 < S_k)
     (qReg kReg vReg : RegionName)
     (qb headIdx batch : Nat)
     (sQB sQH sQS sQD : Nat) (sKB sKH sKN sKD : Nat)
@@ -164,17 +164,17 @@ theorem fa1_step_strided_boundaryD
   let kLoaded : Tile .real [Bk, Bd] :=
     ⟨fun idx : TileIndex [Bk, Bd] =>
       if h : (k * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) then
-        some (s.readMem kReg
+        Ext.fin (s.readMem kReg
           (kBase + (k * Bk + idx.1.val) * sKN + idx.2.1.val * sKD))
       else
-        some 0⟩
+        Ext.fin 0⟩
   let vLoaded : Tile .real [Bk, Bd] :=
     ⟨fun idx : TileIndex [Bk, Bd] =>
       if h : (k * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) then
-        some (s.readMem vReg
+        Ext.fin (s.readMem vReg
           (vBase + (k * Bk + idx.1.val) * sVN + idx.2.1.val * sVD))
       else
-        some 0⟩
+        Ext.fin 0⟩
   have hK_loaded_eq : kLoaded =
       Tile.ofReal (fun idx : TileIndex [Bk, Bd] =>
         match FA1MathBoundary.blockIndex? S_k Bk k idx.1 with
@@ -191,15 +191,13 @@ theorem fa1_step_strided_boundaryD
       fa1_block_load_tile_eq_strided_boundaryD vReg s vBase sVN sVD V hV k
   let scoresRaw : Tile .real [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] =>
-      Option.map (fun a => a * scale)
-        (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-          (fun d : Fin Bd => Option.map (fun b => Qp (idx.1, d, PUnit.unit) * b)
-            (kLoaded.data (idx.2.1, d, PUnit.unit))))⟩
+      Ext.realMul (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+          (fun d : Fin Bd => Ext.realMul (Ext.fin (Qp (idx.1, d, PUnit.unit))) (kLoaded.data (idx.2.1, d, PUnit.unit)))) (Ext.fin scale)⟩
   let scoreMask : Tile .bool [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] => decide (k * Bk + idx.2.1.val < S_k)⟩
   let scores : Tile .real [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] =>
-      if k * Bk + idx.2.1.val < S_k then scoresRaw.data idx else (none : WithBot ℝ)⟩
+      if k * Bk + idx.2.1.val < S_k then scoresRaw.data idx else Ext.negInf⟩
   let mBlock : Tile .real [M] :=
     ⟨fun idx : TileIndex [M] =>
       (Finset.univ : Finset (Fin Bk)).sup'
@@ -211,31 +209,28 @@ theorem fa1_step_strided_boundaryD
         (mBlock.data idx)⟩
   let alpha : Tile .real [M] :=
     ⟨fun idx : TileIndex [M] =>
-      WithBot.realExp
-        (Option.map₂ (· - ·)
+      Ext.realExp
+        (Ext.realSub
           (FA1MathBoundary.mPartial Bk Qp numKVBlocks Kp scale k idx.1)
           (mNew.data idx))⟩
   let p : Tile .real [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] =>
-      WithBot.realExp
-        (Option.map₂ (· - ·) (scores.data idx) (mNew.data (idx.1, PUnit.unit)))⟩
+      Ext.realExp
+        (Ext.realSub (scores.data idx) (mNew.data (idx.1, PUnit.unit)))⟩
   let lNew : Tile .real [M] :=
     ⟨fun idx : TileIndex [M] =>
-      Option.map₂ (· + ·)
-        (Option.map (· * FA1MathBoundary.lPartial Bk Qp numKVBlocks Kp scale k idx.1)
-          (alpha.data idx))
-        (@Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ
+      Ext.realAdd
+        (Ext.realMul (alpha.data idx) (Ext.fin (FA1MathBoundary.lPartial Bk Qp numKVBlocks Kp scale k idx.1)))
+        (@Finset.sum (Fin Bk) (Ext) _ Finset.univ
           (fun j : Fin Bk => p.data (idx.1, j, PUnit.unit)))⟩
   let oNew : Tile .real [M, Bd] :=
     ⟨fun idx : TileIndex [M, Bd] =>
-      Option.map₂ (· + ·)
-        (Option.map
-          (· * FA1MathBoundary.oPartial Bk Qp numKVBlocks Kp Vp scale k
-            (idx.1, idx.2.1, PUnit.unit))
-          (alpha.data (idx.1, PUnit.unit)))
-        (@Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ
+      Ext.realAdd
+        (Ext.realMul (alpha.data (idx.1, PUnit.unit)) (Ext.fin (FA1MathBoundary.oPartial Bk Qp numKVBlocks Kp Vp scale k
+            (idx.1, idx.2.1, PUnit.unit))))
+        (@Finset.sum (Fin Bk) (Ext) _ Finset.univ
           (fun j : Fin Bk =>
-            Option.map₂ (· * ·)
+            Ext.realMul
               (p.data (idx.1, j, PUnit.unit))
               (vLoaded.data (j, idx.2.1, PUnit.unit))))⟩
   let s0 := s.setReg "n" .nat [] (Tile.scalar k)
@@ -389,8 +384,8 @@ theorem fa1_step_strided_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if k * Bk + (TileShape.dropInsertedIndex [Bk] 1 1 (i.1, 0, PUnit.unit)).1.val < S_k ∧
             (TileShape.dropInsertedIndex [Bd] 0 1 (0, i.2.1, PUnit.unit)).1.val < D then
-          some (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
-        else some 0 } : Tile .real [Bk, Bd]) = kLoaded := by
+          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     rfl
@@ -398,8 +393,8 @@ theorem fa1_step_strided_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if k * Bk + (TileShape.dropInsertedIndex [Bk] 1 1 (i.1, 0, PUnit.unit)).1.val < S_k ∧
             (TileShape.dropInsertedIndex [Bd] 0 1 (0, i.2.1, PUnit.unit)).1.val < D then
-          some (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
-        else some 0 } : Tile .real [Bk, Bd]) = vLoaded := by
+          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     rfl
@@ -414,8 +409,8 @@ theorem fa1_step_strided_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvSeqMask.data (i.1, i.2.1, PUnit.unit) = Bool.true ∧
             kvDMask.data (i.1, i.2.1, PUnit.unit) = Bool.true then
-          some (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
-        else some 0 } : Tile .real [Bk, Bd]) = kLoaded := by
+          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     simp [kvSeqMask, kvDMask, kLoaded, kBase]
@@ -423,8 +418,8 @@ theorem fa1_step_strided_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvSeqMask.data (i.1, i.2.1, PUnit.unit) = Bool.true ∧
             kvDMask.data (i.1, i.2.1, PUnit.unit) = Bool.true then
-          some (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
-        else some 0 } : Tile .real [Bk, Bd]) = vLoaded := by
+          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     simp [kvSeqMask, kvDMask, vLoaded, vBase]
@@ -437,16 +432,16 @@ theorem fa1_step_strided_boundaryD
   have h_kLoaded_from_mask :
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvMask.data i = Bool.true then
-          some (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
-        else some 0 } : Tile .real [Bk, Bd]) = kLoaded := by
+          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     simp [kvMask, kvSeqMask, kvDMask, kLoaded, kBase]
   have h_vLoaded_from_mask :
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvMask.data i = Bool.true then
-          some (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
-        else some 0 } : Tile .real [Bk, Bd]) = vLoaded := by
+          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     simp [kvMask, kvSeqMask, kvDMask, vLoaded, vBase]
@@ -515,17 +510,15 @@ theorem fa1_step_strided_boundaryD
     ext idx
     rcases idx with ⟨i, j, ⟨⟩⟩
     have hsum :
-        (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-          (fun x => Option.map (fun b => Qp (i, x, PUnit.unit) * b)
-            ((Tile.transpose [] kLoaded).data (x, j, PUnit.unit)))) =
-        (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-          (fun x => Option.map (fun b => Qp (i, x, PUnit.unit) * b)
-            (kLoaded.data (j, x, PUnit.unit)))) := by
+        (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+          (fun x => Ext.realMul (Ext.fin (Qp (i, x, PUnit.unit))) ((Tile.transpose [] kLoaded).data (x, j, PUnit.unit)))) =
+        (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+          (fun x => Ext.realMul (Ext.fin (Qp (i, x, PUnit.unit))) (kLoaded.data (j, x, PUnit.unit)))) := by
       apply Finset.sum_congr rfl
       intro x hx
       rw [Tile.transpose_nil_data]
     rw [hsum]
-    simp [NumericDType.mul, WithBot.realMul]
+    simp [NumericDType.mul, Ext.realMul]
   have h_scoresRawScaled_eval_exp :
       evalOp
         (Op.mul .real Broadcast.scalarR
@@ -554,17 +547,15 @@ theorem fa1_step_strided_boundaryD
     ext idx
     rcases idx with ⟨i, j, ⟨⟩⟩
     have hsum :
-        (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-          (fun x => Option.map (fun b => Qp (i, x, PUnit.unit) * b)
-            ((Tile.transpose [] kLoaded).data (x, j, PUnit.unit)))) =
-        (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-          (fun x => Option.map (fun b => Qp (i, x, PUnit.unit) * b)
-            (kLoaded.data (j, x, PUnit.unit)))) := by
+        (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+          (fun x => Ext.realMul (Ext.fin (Qp (i, x, PUnit.unit))) ((Tile.transpose [] kLoaded).data (x, j, PUnit.unit)))) =
+        (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+          (fun x => Ext.realMul (Ext.fin (Qp (i, x, PUnit.unit))) (kLoaded.data (j, x, PUnit.unit)))) := by
       apply Finset.sum_congr rfl
       intro x hx
       rw [Tile.transpose_nil_data]
     rw [hsum]
-    simp [NumericDType.mul, WithBot.realMul]
+    simp [NumericDType.mul, Ext.realMul]
   have h_offsM_s9 :
       evalOp (Op.expandDim 1 (Op.ref .nat [M] "offs_m")) s9 =
         some (Tile.expandDim 1 (Tile.vec fun i : Fin M => qb * M + i.val)) := by
@@ -629,13 +620,11 @@ theorem fa1_step_strided_boundaryD
       ({ data := fun idx : TileIndex [M, Bk] =>
         if k * Bk + (TileShape.dropInsertedIndex [Bk] 0 1
             (0, idx.2.1, PUnit.unit)).1.val < S_k then
-          Option.map (fun a => a * scale)
-            (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-              (fun x : Fin Bd => Option.map (fun b => Qp (idx.1, x, PUnit.unit) * b)
-                (if k * Bk + idx.2.1.val < S_k ∧ x.val < D then
-                  some (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
-                else some 0 : WithBot ℝ)))
-        else (none : WithBot ℝ) } : Tile .real [M, Bk]) = scores := by
+          Ext.realMul (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+              (fun x : Fin Bd => Ext.realMul (Ext.fin (Qp (idx.1, x, PUnit.unit))) (if k * Bk + idx.2.1.val < S_k ∧ x.val < D then
+                  Ext.fin (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
+                else Ext.fin 0 : Ext))) (Ext.fin scale)
+        else Ext.negInf } : Tile .real [M, Bk]) = scores := by
     ext idx
     rcases idx with ⟨i, j, ⟨⟩⟩
     have hdrop :
@@ -645,7 +634,7 @@ theorem fa1_step_strided_boundaryD
     · simp [scores, scoresRaw, kLoaded, kBase, hdrop, hj]
   have h_scores_from_mask :
       ({ data := fun idx : TileIndex [M, Bk] =>
-        if scoreMask.data idx = Bool.true then scoresRaw.data idx else none } :
+        if scoreMask.data idx = Bool.true then scoresRaw.data idx else Ext.negInf } :
         Tile .real [M, Bk]) = scores := by
     ext idx
     rcases idx with ⟨i, j, ⟨⟩⟩
@@ -873,7 +862,7 @@ theorem fa1_step_strided_boundaryD
     unfold evalOp
     simp [s15, lNew, alpha, p, Qp, Kp, Tile.bop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
-      hBk, NumericDType.add, NumericDType.mul, WithBot.realAdd, WithBot.realMul]
+      hBk, NumericDType.add, NumericDType.mul, Ext.realAdd, Ext.realMul]
     funext idx
     rfl
   have h_oNew_eval :
@@ -986,29 +975,29 @@ theorem fa1_step_strided_boundaryD
         intro j _
         exact h_score_per_j idx.1 j
       have h_alpha : alpha.data idx
-          = some (FA1MathBoundary.alphaPartial Bk Qp numKVBlocks Kp scale k idx.1) := by
-        show WithBot.realExp _ = _
+          = Ext.fin (FA1MathBoundary.alphaPartial Bk Qp numKVBlocks Kp scale k idx.1) := by
+        show Ext.realExp _ = _
         rw [h_mNew]
         unfold FA1MathBoundary.alphaPartial
-        exact FA1MathBoundary.realExp_eq_some_unbotD _
-      have h_p_sum : (∑ j : Fin Bk, p.data (idx.1, j, PUnit.unit) : WithBot ℝ)
-          = some (∑ j : Fin Bk,
-              (WithBot.realExp
-                (WithBot.realSub (FA1MathBoundary.maskedScore Bk k Qp Kp scale idx.1 j)
+        exact (FA1MathBoundary.realExp_sub_mPartial_succ (by assumption) (by assumption) (hk := by assumption)
+          (hx := by first | exact FA1MathBoundary.maskedScore_negInfOrFin .. | exact FA1MathBoundary.mPartial_negInfOrFin .. | exact Ext.negInfOrFin_fin _) ..)
+      have h_p_sum : (∑ j : Fin Bk, p.data (idx.1, j, PUnit.unit) : Ext)
+          = Ext.fin (∑ j : Fin Bk,
+              (Ext.realExp
+                (Ext.realSub (FA1MathBoundary.maskedScore Bk k Qp Kp scale idx.1 j)
                   (FA1MathBoundary.mPartial Bk Qp numKVBlocks Kp scale (k + 1) idx.1))
               ).unbotD 0) := by
-        rw [← WithBot.sum_someTerm_eq_some]
+        rw [← Ext.sum_someTerm_eq_some]
         apply Finset.sum_congr rfl
         intro j _
-        show WithBot.realExp _ = _
+        show Ext.realExp _ = _
         rw [h_score_per_j idx.1 j, h_mNew]
-        exact FA1MathBoundary.realExp_eq_some_unbotD _
-      show Option.map₂ (fun x1 x2 : ℝ => x1 + x2)
-          (Option.map (fun x : ℝ =>
-            x * FA1MathBoundary.lPartial Bk Qp numKVBlocks Kp scale k idx.1)
-            (alpha.data idx))
-          (∑ j : Fin Bk, p.data (idx.1, j, PUnit.unit) : WithBot ℝ)
-          = some (FA1MathBoundary.lPartial Bk Qp numKVBlocks Kp scale (k + 1) idx.1)
+        exact (FA1MathBoundary.realExp_sub_mPartial_succ (by assumption) (by assumption) (hk := by assumption)
+          (hx := by first | exact FA1MathBoundary.maskedScore_negInfOrFin .. | exact FA1MathBoundary.mPartial_negInfOrFin .. | exact Ext.negInfOrFin_fin _) ..)
+      show Ext.realAdd
+          (Ext.realMul (alpha.data idx) (Ext.fin (FA1MathBoundary.lPartial Bk Qp numKVBlocks Kp scale k idx.1)))
+          (∑ j : Fin Bk, p.data (idx.1, j, PUnit.unit) : Ext)
+          = Ext.fin (FA1MathBoundary.lPartial Bk Qp numKVBlocks Kp scale (k + 1) idx.1)
       rw [h_alpha, h_p_sum,
         FA1MathBoundary.lPartial_succ_of_lt Bk Qp numKVBlocks Kp scale k hk idx.1]
       rfl
@@ -1033,14 +1022,15 @@ theorem fa1_step_strided_boundaryD
         intro j _
         exact h_score_per_j idx.1 j
       have h_alpha : alpha.data (idx.1, PUnit.unit)
-          = some (FA1MathBoundary.alphaPartial Bk Qp numKVBlocks Kp scale k idx.1) := by
-        show WithBot.realExp _ = _
+          = Ext.fin (FA1MathBoundary.alphaPartial Bk Qp numKVBlocks Kp scale k idx.1) := by
+        show Ext.realExp _ = _
         rw [h_mNew]
         unfold FA1MathBoundary.alphaPartial
-        exact FA1MathBoundary.realExp_eq_some_unbotD _
+        exact (FA1MathBoundary.realExp_sub_mPartial_succ (by assumption) (by assumption) (hk := by assumption)
+          (hx := by first | exact FA1MathBoundary.maskedScore_negInfOrFin .. | exact FA1MathBoundary.mPartial_negInfOrFin .. | exact Ext.negInfOrFin_fin _) ..)
       have h_vLoaded : ∀ j : Fin Bk,
           vLoaded.data (j, idx.2.1, PUnit.unit)
-            = some (match FA1MathBoundary.blockIndex? S_k Bk k j with
+            = Ext.fin (match FA1MathBoundary.blockIndex? S_k Bk k j with
                     | some jGlobal => Vp (jGlobal, idx.2.1, PUnit.unit)
                     | none => 0) := by
         intro j
@@ -1050,43 +1040,42 @@ theorem fa1_step_strided_boundaryD
         exact this
       have h_p_per_j : ∀ j : Fin Bk,
           p.data (idx.1, j, PUnit.unit)
-            = some ((WithBot.realExp
-                (WithBot.realSub (FA1MathBoundary.maskedScore Bk k Qp Kp scale idx.1 j)
+            = Ext.fin ((Ext.realExp
+                (Ext.realSub (FA1MathBoundary.maskedScore Bk k Qp Kp scale idx.1 j)
                   (FA1MathBoundary.mPartial Bk Qp numKVBlocks Kp scale (k + 1) idx.1))
               ).unbotD 0) := by
         intro j
-        show WithBot.realExp _ = _
+        show Ext.realExp _ = _
         rw [h_score_per_j idx.1 j, h_mNew]
-        exact FA1MathBoundary.realExp_eq_some_unbotD _
+        exact (FA1MathBoundary.realExp_sub_mPartial_succ (by assumption) (by assumption) (hk := by assumption)
+          (hx := by first | exact FA1MathBoundary.maskedScore_negInfOrFin .. | exact FA1MathBoundary.mPartial_negInfOrFin .. | exact Ext.negInfOrFin_fin _) ..)
       have h_pv_sum :
-          (∑ j : Fin Bk, Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
+          (∑ j : Fin Bk, Ext.realMul
               (p.data (idx.1, j, PUnit.unit))
-              (vLoaded.data (j, idx.2.1, PUnit.unit)) : WithBot ℝ)
-            = some (∑ j : Fin Bk,
+              (vLoaded.data (j, idx.2.1, PUnit.unit)) : Ext)
+            = Ext.fin (∑ j : Fin Bk,
                 match FA1MathBoundary.blockIndex? S_k Bk k j with
                 | some jGlobal =>
-                    (WithBot.realExp
-                      (WithBot.realSub
+                    (Ext.realExp
+                      (Ext.realSub
                         (FA1MathBoundary.maskedScore Bk k Qp Kp scale idx.1 j)
                         (FA1MathBoundary.mPartial Bk Qp numKVBlocks Kp scale (k + 1) idx.1))
                     ).unbotD 0 * Vp (jGlobal, idx.2.1, PUnit.unit)
                 | none => 0) := by
-        rw [← WithBot.sum_someTerm_eq_some]
+        rw [← Ext.sum_someTerm_eq_some]
         apply Finset.sum_congr rfl
         intro j _
         rw [h_p_per_j j, h_vLoaded j]
         by_cases h : k * Bk + j.val < S_k
         · simp [FA1MathBoundary.blockIndex?_of_lt _ _ _ _ h]
         · simp [FA1MathBoundary.blockIndex?_of_not_lt _ _ _ _ h]
-      show Option.map₂ (fun x1 x2 : ℝ => x1 + x2)
-          (Option.map (fun x : ℝ =>
-            x * FA1MathBoundary.oPartial Bk Qp numKVBlocks Kp Vp scale k
-              (idx.1, idx.2.1, PUnit.unit))
-            (alpha.data (idx.1, PUnit.unit)))
-          (∑ j : Fin Bk, Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
+      show Ext.realAdd
+          (Ext.realMul (alpha.data (idx.1, PUnit.unit)) (Ext.fin (FA1MathBoundary.oPartial Bk Qp numKVBlocks Kp Vp scale k
+              (idx.1, idx.2.1, PUnit.unit))))
+          (∑ j : Fin Bk, Ext.realMul
             (p.data (idx.1, j, PUnit.unit))
-            (vLoaded.data (j, idx.2.1, PUnit.unit)) : WithBot ℝ)
-          = some (FA1MathBoundary.oPartial Bk Qp numKVBlocks Kp Vp scale (k + 1) idx)
+            (vLoaded.data (j, idx.2.1, PUnit.unit)) : Ext)
+          = Ext.fin (FA1MathBoundary.oPartial Bk Qp numKVBlocks Kp Vp scale (k + 1) idx)
       rw [h_alpha, h_pv_sum,
         FA1MathBoundary.oPartial_succ_of_lt Bk Qp numKVBlocks Kp Vp scale k hk idx]
       rfl
@@ -1102,7 +1091,7 @@ theorem fa1_step_strided_boundaryD
 `fa1_step_strided_boundaryD`. -/
 theorem fa1_forward_correct_strided_boundaryD_raw
     {M D Bd Bk numKVBlocks S_q S_k : Nat}
-    (hBk : 0 < Bk)
+    (hBk : 0 < Bk) (hSk : 0 < S_k)
     (qReg kReg vReg outReg : RegionName)
     (sQB sQH sQS sQD : Nat) (sKB sKH sKN sKD : Nat)
     (sVB sVH sVN sVD : Nat) (sOB sOH sOM sOD : Nat)
@@ -1155,7 +1144,7 @@ theorem fa1_forward_correct_strided_boundaryD_raw
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj
     (fun i st hi hPi =>
-      fa1_step_strided_boundaryD hBk qReg kReg vReg
+      fa1_step_strided_boundaryD hBk hSk qReg kReg vReg
         (s.pids 0) (s.pids 1) (s.pids 2)
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale i st hi hPi)
@@ -1211,7 +1200,7 @@ theorem fa1_forward_correct_strided_boundaryD
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj
     (fun i st hi hPi =>
-      fa1_step_strided_boundaryD hBk qReg kReg vReg
+      fa1_step_strided_boundaryD hBk hSk qReg kReg vReg
         (s.pids 0) (s.pids 1) (s.pids 2)
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale i st hi hPi)
@@ -1222,7 +1211,7 @@ set_option maxHeartbeats 5000000 in
 masked and then sequence masked, and the recurrence is
 `FA1MathCausalBoundary` over padded hidden width `Bd`. -/
 theorem fa1_step_strided_causal_boundaryD
-    {M D Bd Bk numKVBlocks S_k : Nat} (hBk : 0 < Bk)
+    {M D Bd Bk numKVBlocks S_k : Nat} (hBk : 0 < Bk) (hSk : 0 < S_k)
     (qReg kReg vReg : RegionName)
     (qb headIdx batch : Nat)
     (sQB sQH sQS sQD : Nat) (sKB sKH sKN sKD : Nat)
@@ -1272,17 +1261,17 @@ theorem fa1_step_strided_causal_boundaryD
   let kLoaded : Tile .real [Bk, Bd] :=
     ⟨fun idx : TileIndex [Bk, Bd] =>
       if h : (k * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) then
-        some (s.readMem kReg
+        Ext.fin (s.readMem kReg
           (kBase + (k * Bk + idx.1.val) * sKN + idx.2.1.val * sKD))
       else
-        some 0⟩
+        Ext.fin 0⟩
   let vLoaded : Tile .real [Bk, Bd] :=
     ⟨fun idx : TileIndex [Bk, Bd] =>
       if h : (k * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) then
-        some (s.readMem vReg
+        Ext.fin (s.readMem vReg
           (vBase + (k * Bk + idx.1.val) * sVN + idx.2.1.val * sVD))
       else
-        some 0⟩
+        Ext.fin 0⟩
   have hK_loaded_eq : kLoaded =
       Tile.ofReal (fun idx : TileIndex [Bk, Bd] =>
         match FA1MathBoundary.blockIndex? S_k Bk k idx.1 with
@@ -1299,22 +1288,20 @@ theorem fa1_step_strided_causal_boundaryD
       fa1_block_load_tile_eq_strided_boundaryD vReg s vBase sVN sVD V hV k
   let scoresRaw : Tile .real [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] =>
-      Option.map (fun a => a * scale)
-        (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-          (fun d : Fin Bd => Option.map (fun b => Qp (idx.1, d, PUnit.unit) * b)
-            (kLoaded.data (idx.2.1, d, PUnit.unit))))⟩
+      Ext.realMul (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+          (fun d : Fin Bd => Ext.realMul (Ext.fin (Qp (idx.1, d, PUnit.unit))) (kLoaded.data (idx.2.1, d, PUnit.unit)))) (Ext.fin scale)⟩
   let causal : Tile .bool [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] =>
       decide (k * Bk + idx.2.1.val ≤ qStart + idx.1.val)⟩
   let causalScores : Tile .real [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] =>
       if k * Bk + idx.2.1.val ≤ qStart + idx.1.val then scoresRaw.data idx
-      else (none : WithBot ℝ)⟩
+      else Ext.negInf⟩
   let scoreMask : Tile .bool [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] => decide (k * Bk + idx.2.1.val < S_k)⟩
   let scores : Tile .real [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] =>
-      if k * Bk + idx.2.1.val < S_k then causalScores.data idx else (none : WithBot ℝ)⟩
+      if k * Bk + idx.2.1.val < S_k then causalScores.data idx else Ext.negInf⟩
   let mBlock : Tile .real [M] :=
     ⟨fun idx : TileIndex [M] =>
       (Finset.univ : Finset (Fin Bk)).sup'
@@ -1326,31 +1313,28 @@ theorem fa1_step_strided_causal_boundaryD
         (mBlock.data idx)⟩
   let alpha : Tile .real [M] :=
     ⟨fun idx : TileIndex [M] =>
-      WithBot.realExp
-        (WithBot.realSub
+      Ext.realExp
+        (Ext.realSub
           (FA1MathCausalBoundary.mPartial Bk qStart Qp numKVBlocks Kp scale k idx.1)
           (mNew.data idx))⟩
   let p : Tile .real [M, Bk] :=
     ⟨fun idx : TileIndex [M, Bk] =>
-      WithBot.realExp
-        (WithBot.realSub (scores.data idx) (mNew.data (idx.1, PUnit.unit)))⟩
+      Ext.realExp
+        (Ext.realSub (scores.data idx) (mNew.data (idx.1, PUnit.unit)))⟩
   let lNew : Tile .real [M] :=
     ⟨fun idx : TileIndex [M] =>
-      Option.map₂ (· + ·)
-        (Option.map (· * FA1MathCausalBoundary.lPartial Bk qStart Qp numKVBlocks Kp scale k idx.1)
-          (alpha.data idx))
-        (@Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ
+      Ext.realAdd
+        (Ext.realMul (alpha.data idx) (Ext.fin (FA1MathCausalBoundary.lPartial Bk qStart Qp numKVBlocks Kp scale k idx.1)))
+        (@Finset.sum (Fin Bk) (Ext) _ Finset.univ
           (fun j : Fin Bk => p.data (idx.1, j, PUnit.unit)))⟩
   let oNew : Tile .real [M, Bd] :=
     ⟨fun idx : TileIndex [M, Bd] =>
-      Option.map₂ (· + ·)
-        (Option.map
-          (· * FA1MathCausalBoundary.oPartial Bk qStart Qp numKVBlocks Kp Vp scale k
-            (idx.1, idx.2.1, PUnit.unit))
-          (alpha.data (idx.1, PUnit.unit)))
-        (@Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ
+      Ext.realAdd
+        (Ext.realMul (alpha.data (idx.1, PUnit.unit)) (Ext.fin (FA1MathCausalBoundary.oPartial Bk qStart Qp numKVBlocks Kp Vp scale k
+            (idx.1, idx.2.1, PUnit.unit))))
+        (@Finset.sum (Fin Bk) (Ext) _ Finset.univ
           (fun j : Fin Bk =>
-            Option.map₂ (· * ·)
+            Ext.realMul
               (p.data (idx.1, j, PUnit.unit))
               (vLoaded.data (j, idx.2.1, PUnit.unit))))⟩
   let s0 := s.setReg "n" .nat [] (Tile.scalar k)
@@ -1506,8 +1490,8 @@ theorem fa1_step_strided_causal_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if k * Bk + (TileShape.dropInsertedIndex [Bk] 1 1 (i.1, 0, PUnit.unit)).1.val < S_k ∧
             (TileShape.dropInsertedIndex [Bd] 0 1 (0, i.2.1, PUnit.unit)).1.val < D then
-          some (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
-        else some 0 } : Tile .real [Bk, Bd]) = kLoaded := by
+          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     rfl
@@ -1515,8 +1499,8 @@ theorem fa1_step_strided_causal_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if k * Bk + (TileShape.dropInsertedIndex [Bk] 1 1 (i.1, 0, PUnit.unit)).1.val < S_k ∧
             (TileShape.dropInsertedIndex [Bd] 0 1 (0, i.2.1, PUnit.unit)).1.val < D then
-          some (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
-        else some 0 } : Tile .real [Bk, Bd]) = vLoaded := by
+          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     rfl
@@ -1531,8 +1515,8 @@ theorem fa1_step_strided_causal_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvSeqMask.data (i.1, i.2.1, PUnit.unit) = Bool.true ∧
             kvDMask.data (i.1, i.2.1, PUnit.unit) = Bool.true then
-          some (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
-        else some 0 } : Tile .real [Bk, Bd]) = kLoaded := by
+          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     simp [kvSeqMask, kvDMask, kLoaded, kBase]
@@ -1540,8 +1524,8 @@ theorem fa1_step_strided_causal_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvSeqMask.data (i.1, i.2.1, PUnit.unit) = Bool.true ∧
             kvDMask.data (i.1, i.2.1, PUnit.unit) = Bool.true then
-          some (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
-        else some 0 } : Tile .real [Bk, Bd]) = vLoaded := by
+          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     simp [kvSeqMask, kvDMask, vLoaded, vBase]
@@ -1554,16 +1538,16 @@ theorem fa1_step_strided_causal_boundaryD
   have h_kLoaded_from_mask :
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvMask.data i = Bool.true then
-          some (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
-        else some 0 } : Tile .real [Bk, Bd]) = kLoaded := by
+          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     simp [kvMask, kvSeqMask, kvDMask, kLoaded, kBase]
   have h_vLoaded_from_mask :
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvMask.data i = Bool.true then
-          some (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
-        else some 0 } : Tile .real [Bk, Bd]) = vLoaded := by
+          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+        else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
     simp [kvMask, kvSeqMask, kvDMask, vLoaded, vBase]
@@ -1632,17 +1616,15 @@ theorem fa1_step_strided_causal_boundaryD
     ext idx
     rcases idx with ⟨i, j, ⟨⟩⟩
     have hsum :
-        (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-          (fun x => Option.map (fun b => Qp (i, x, PUnit.unit) * b)
-            ((Tile.transpose [] kLoaded).data (x, j, PUnit.unit)))) =
-        (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-          (fun x => Option.map (fun b => Qp (i, x, PUnit.unit) * b)
-            (kLoaded.data (j, x, PUnit.unit)))) := by
+        (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+          (fun x => Ext.realMul (Ext.fin (Qp (i, x, PUnit.unit))) ((Tile.transpose [] kLoaded).data (x, j, PUnit.unit)))) =
+        (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+          (fun x => Ext.realMul (Ext.fin (Qp (i, x, PUnit.unit))) (kLoaded.data (j, x, PUnit.unit)))) := by
       apply Finset.sum_congr rfl
       intro x hx
       rw [Tile.transpose_nil_data]
     rw [hsum]
-    simp [NumericDType.mul, WithBot.realMul]
+    simp [NumericDType.mul, Ext.realMul]
   have h_offsM_s9 :
       evalOp (Op.expandDim 1 (Op.ref .nat [M] "offs_m")) s9 =
         some (Tile.expandDim 1 (Tile.vec fun i : Fin M => qb * M + i.val)) := by
@@ -1670,13 +1652,11 @@ theorem fa1_step_strided_causal_boundaryD
   have h_causalScores_raw :
       ({ data := fun idx : TileIndex [M, Bk] =>
         if k * Bk + idx.2.1.val ≤ qStart + idx.1.val then
-          Option.map (fun a => a * scale)
-            (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-              (fun x : Fin Bd => Option.map (fun b => Qp (idx.1, x, PUnit.unit) * b)
-                (if k * Bk + idx.2.1.val < S_k ∧ x.val < D then
-                  some (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
-                else some 0 : WithBot ℝ)))
-        else (none : WithBot ℝ) } : Tile .real [M, Bk]) = causalScores := by
+          Ext.realMul (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+              (fun x : Fin Bd => Ext.realMul (Ext.fin (Qp (idx.1, x, PUnit.unit))) (if k * Bk + idx.2.1.val < S_k ∧ x.val < D then
+                  Ext.fin (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
+                else Ext.fin 0 : Ext))) (Ext.fin scale)
+        else Ext.negInf } : Tile .real [M, Bk]) = causalScores := by
     ext idx
     rcases idx with ⟨i, j, ⟨⟩⟩
     have hdropN :
@@ -1688,7 +1668,7 @@ theorem fa1_step_strided_causal_boundaryD
     · simp [causalScores, scoresRaw, kLoaded, kBase, hdropN, hdropM, hj]
   have h_causalScores_from_mask :
       ({ data := fun idx : TileIndex [M, Bk] =>
-        if causal.data idx = Bool.true then scoresRaw.data idx else none } :
+        if causal.data idx = Bool.true then scoresRaw.data idx else Ext.negInf } :
         Tile .real [M, Bk]) = causalScores := by
     ext idx
     rcases idx with ⟨i, j, ⟨⟩⟩
@@ -1700,14 +1680,12 @@ theorem fa1_step_strided_causal_boundaryD
         if k * Bk + (TileShape.dropInsertedIndex [Bk] 0 1
             (0, idx.2.1, PUnit.unit)).1.val < S_k then
           if k * Bk + idx.2.1.val ≤ qStart + idx.1.val then
-            Option.map (fun a => a * scale)
-              (@Finset.sum (Fin Bd) (WithBot ℝ) _ Finset.univ
-                (fun x : Fin Bd => Option.map (fun b => Qp (idx.1, x, PUnit.unit) * b)
-                  (if k * Bk + idx.2.1.val < S_k ∧ x.val < D then
-                    some (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
-                  else some 0 : WithBot ℝ)))
-          else (none : WithBot ℝ)
-        else (none : WithBot ℝ) } : Tile .real [M, Bk]) = scores := by
+            Ext.realMul (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
+                (fun x : Fin Bd => Ext.realMul (Ext.fin (Qp (idx.1, x, PUnit.unit))) (if k * Bk + idx.2.1.val < S_k ∧ x.val < D then
+                    Ext.fin (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
+                  else Ext.fin 0 : Ext))) (Ext.fin scale)
+          else Ext.negInf
+        else Ext.negInf } : Tile .real [M, Bk]) = scores := by
     ext idx
     rcases idx with ⟨i, j, ⟨⟩⟩
     have hdrop :
@@ -1722,7 +1700,7 @@ theorem fa1_step_strided_causal_boundaryD
         hdrop, hSeq]
   have h_scores_from_mask :
       ({ data := fun idx : TileIndex [M, Bk] =>
-        if scoreMask.data idx = Bool.true then causalScores.data idx else none } :
+        if scoreMask.data idx = Bool.true then causalScores.data idx else Ext.negInf } :
         Tile .real [M, Bk]) = scores := by
     ext idx
     rcases idx with ⟨i, j, ⟨⟩⟩
@@ -2040,7 +2018,7 @@ theorem fa1_step_strided_causal_boundaryD
             (Op.ref .real [M] "m_i")
             (Op.ref .real [M] "m_new"))) s15 = some alpha := by
     simp [evalOp_exp, evalOp_sub, s15, s14, s13, s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1, s0,
-      alpha, mNew, Qp, Kp, qStart, Tile.bop, Tile.uop, NumericDType.sub, WithBot.realSub, hm]
+      alpha, mNew, Qp, Kp, qStart, Tile.bop, Tile.uop, NumericDType.sub, Ext.realSub, hm]
   have h_p_eval :
       evalOp
         (Op.exp
@@ -2053,7 +2031,7 @@ theorem fa1_step_strided_causal_boundaryD
     simp [evalOp_expandDim, evalOp_expandDim_ref, evalOp_ref,
       s16, s15, s14, s13, s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1, s0,
       p, mNew, Qp, Kp, qStart, Tile.bop, Tile.uop, Tile.expandDim, NumericDType.sub,
-      WithBot.realSub]
+      Ext.realSub]
     rfl
   have h_lNew_eval :
       evalOp
@@ -2071,7 +2049,7 @@ theorem fa1_step_strided_causal_boundaryD
     unfold evalOp
     simp [s17, lNew, alpha, p, Qp, Kp, qStart, Tile.bop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
-      hBk, NumericDType.add, NumericDType.mul, WithBot.realAdd, WithBot.realMul]
+      hBk, NumericDType.add, NumericDType.mul, Ext.realAdd, Ext.realMul]
     funext idx
     rfl
   have h_oNew_eval :
@@ -2188,30 +2166,30 @@ theorem fa1_step_strided_causal_boundaryD
         intro j _
         exact h_score_per_j idx.1 j
       have h_alpha : alpha.data idx
-          = some (FA1MathCausalBoundary.alphaPartial Bk qStart Qp numKVBlocks Kp scale k idx.1) := by
-        show WithBot.realExp _ = _
+          = Ext.fin (FA1MathCausalBoundary.alphaPartial Bk qStart Qp numKVBlocks Kp scale k idx.1) := by
+        show Ext.realExp _ = _
         rw [h_mNew]
         unfold FA1MathCausalBoundary.alphaPartial
-        exact FA1MathCausalBoundary.realExp_eq_some_unbotD _
-      have h_p_sum : (∑ j : Fin Bk, p.data (idx.1, j, PUnit.unit) : WithBot ℝ)
-          = some (∑ j : Fin Bk,
-              (WithBot.realExp
-                (WithBot.realSub
+        exact (FA1MathCausalBoundary.realExp_sub_mPartial_succ (by assumption) (by assumption) (hk := by assumption)
+          (hx := by first | exact FA1MathCausalBoundary.maskedScore_negInfOrFin .. | exact FA1MathCausalBoundary.mPartial_negInfOrFin .. | exact Ext.negInfOrFin_fin _) ..)
+      have h_p_sum : (∑ j : Fin Bk, p.data (idx.1, j, PUnit.unit) : Ext)
+          = Ext.fin (∑ j : Fin Bk,
+              (Ext.realExp
+                (Ext.realSub
                   (FA1MathCausalBoundary.maskedScore Bk k qStart Qp Kp scale idx.1 j)
                   (FA1MathCausalBoundary.mPartial Bk qStart Qp numKVBlocks Kp scale (k + 1) idx.1))
               ).unbotD 0) := by
-        rw [← WithBot.sum_someTerm_eq_some]
+        rw [← Ext.sum_someTerm_eq_some]
         apply Finset.sum_congr rfl
         intro j _
-        show WithBot.realExp _ = _
+        show Ext.realExp _ = _
         rw [h_score_per_j idx.1 j, h_mNew]
-        exact FA1MathCausalBoundary.realExp_eq_some_unbotD _
-      show Option.map₂ (fun x1 x2 : ℝ => x1 + x2)
-          (Option.map (fun x : ℝ =>
-            x * FA1MathCausalBoundary.lPartial Bk qStart Qp numKVBlocks Kp scale k idx.1)
-            (alpha.data idx))
-          (∑ j : Fin Bk, p.data (idx.1, j, PUnit.unit) : WithBot ℝ)
-          = some (FA1MathCausalBoundary.lPartial Bk qStart Qp numKVBlocks Kp scale (k + 1) idx.1)
+        exact (FA1MathCausalBoundary.realExp_sub_mPartial_succ (by assumption) (by assumption) (hk := by assumption)
+          (hx := by first | exact FA1MathCausalBoundary.maskedScore_negInfOrFin .. | exact FA1MathCausalBoundary.mPartial_negInfOrFin .. | exact Ext.negInfOrFin_fin _) ..)
+      show Ext.realAdd
+          (Ext.realMul (alpha.data idx) (Ext.fin (FA1MathCausalBoundary.lPartial Bk qStart Qp numKVBlocks Kp scale k idx.1)))
+          (∑ j : Fin Bk, p.data (idx.1, j, PUnit.unit) : Ext)
+          = Ext.fin (FA1MathCausalBoundary.lPartial Bk qStart Qp numKVBlocks Kp scale (k + 1) idx.1)
       rw [h_alpha, h_p_sum,
         FA1MathCausalBoundary.lPartial_succ_of_lt Bk qStart Qp numKVBlocks Kp scale k hk idx.1]
       rfl
@@ -2236,14 +2214,15 @@ theorem fa1_step_strided_causal_boundaryD
         intro j _
         exact h_score_per_j idx.1 j
       have h_alpha : alpha.data (idx.1, PUnit.unit)
-          = some (FA1MathCausalBoundary.alphaPartial Bk qStart Qp numKVBlocks Kp scale k idx.1) := by
-        show WithBot.realExp _ = _
+          = Ext.fin (FA1MathCausalBoundary.alphaPartial Bk qStart Qp numKVBlocks Kp scale k idx.1) := by
+        show Ext.realExp _ = _
         rw [h_mNew]
         unfold FA1MathCausalBoundary.alphaPartial
-        exact FA1MathCausalBoundary.realExp_eq_some_unbotD _
+        exact (FA1MathCausalBoundary.realExp_sub_mPartial_succ (by assumption) (by assumption) (hk := by assumption)
+          (hx := by first | exact FA1MathCausalBoundary.maskedScore_negInfOrFin .. | exact FA1MathCausalBoundary.mPartial_negInfOrFin .. | exact Ext.negInfOrFin_fin _) ..)
       have h_vLoaded : ∀ j : Fin Bk,
           vLoaded.data (j, idx.2.1, PUnit.unit)
-            = some (match FA1MathBoundary.blockIndex? S_k Bk k j with
+            = Ext.fin (match FA1MathBoundary.blockIndex? S_k Bk k j with
                     | some jGlobal => Vp (jGlobal, idx.2.1, PUnit.unit)
                     | none => 0) := by
         intro j
@@ -2253,32 +2232,33 @@ theorem fa1_step_strided_causal_boundaryD
         exact this
       have h_p_per_j : ∀ j : Fin Bk,
           p.data (idx.1, j, PUnit.unit)
-            = some ((WithBot.realExp
-                (WithBot.realSub
+            = Ext.fin ((Ext.realExp
+                (Ext.realSub
                   (FA1MathCausalBoundary.maskedScore Bk k qStart Qp Kp scale idx.1 j)
                   (FA1MathCausalBoundary.mPartial Bk qStart Qp numKVBlocks Kp scale (k + 1) idx.1))
               ).unbotD 0) := by
         intro j
-        show WithBot.realExp _ = _
+        show Ext.realExp _ = _
         rw [h_score_per_j idx.1 j, h_mNew]
-        exact FA1MathCausalBoundary.realExp_eq_some_unbotD _
+        exact (FA1MathCausalBoundary.realExp_sub_mPartial_succ (by assumption) (by assumption) (hk := by assumption)
+          (hx := by first | exact FA1MathCausalBoundary.maskedScore_negInfOrFin .. | exact FA1MathCausalBoundary.mPartial_negInfOrFin .. | exact Ext.negInfOrFin_fin _) ..)
       have h_pv_sum :
-          (∑ j : Fin Bk, Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
+          (∑ j : Fin Bk, Ext.realMul
               (p.data (idx.1, j, PUnit.unit))
-              (vLoaded.data (j, idx.2.1, PUnit.unit)) : WithBot ℝ)
-            = some (∑ j : Fin Bk,
+              (vLoaded.data (j, idx.2.1, PUnit.unit)) : Ext)
+            = Ext.fin (∑ j : Fin Bk,
                 match FA1MathBoundary.blockIndex? S_k Bk k j with
                 | some jGlobal =>
                     if jGlobal.val ≤ qStart + idx.1.val then
-                      (WithBot.realExp
-                        (WithBot.realSub
+                      (Ext.realExp
+                        (Ext.realSub
                           (FA1MathCausalBoundary.maskedScore Bk k qStart Qp Kp scale idx.1 j)
                           (FA1MathCausalBoundary.mPartial Bk qStart Qp numKVBlocks Kp scale (k + 1) idx.1))
                       ).unbotD 0 * Vp (jGlobal, idx.2.1, PUnit.unit)
                     else
                       0
                 | none => 0) := by
-        rw [← WithBot.sum_someTerm_eq_some]
+        rw [← Ext.sum_someTerm_eq_some]
         apply Finset.sum_congr rfl
         intro j _
         rw [h_p_per_j j, h_vLoaded j]
@@ -2289,15 +2269,13 @@ theorem fa1_step_strided_causal_boundaryD
           · rw [FA1MathCausalBoundary.maskedScore_of_lt_of_not_le Bk k qStart Qp Kp scale idx.1 j hLt hLe]
             simp [hLe]
         · simp [FA1MathBoundary.blockIndex?_of_not_lt _ _ _ _ hLt]
-      show Option.map₂ (fun x1 x2 : ℝ => x1 + x2)
-          (Option.map (fun x : ℝ =>
-            x * FA1MathCausalBoundary.oPartial Bk qStart Qp numKVBlocks Kp Vp scale k
-              (idx.1, idx.2.1, PUnit.unit))
-            (alpha.data (idx.1, PUnit.unit)))
-          (∑ j : Fin Bk, Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
+      show Ext.realAdd
+          (Ext.realMul (alpha.data (idx.1, PUnit.unit)) (Ext.fin (FA1MathCausalBoundary.oPartial Bk qStart Qp numKVBlocks Kp Vp scale k
+              (idx.1, idx.2.1, PUnit.unit))))
+          (∑ j : Fin Bk, Ext.realMul
             (p.data (idx.1, j, PUnit.unit))
-            (vLoaded.data (j, idx.2.1, PUnit.unit)) : WithBot ℝ)
-          = some (FA1MathCausalBoundary.oPartial Bk qStart Qp numKVBlocks Kp Vp scale (k + 1) idx)
+            (vLoaded.data (j, idx.2.1, PUnit.unit)) : Ext)
+          = Ext.fin (FA1MathCausalBoundary.oPartial Bk qStart Qp numKVBlocks Kp Vp scale (k + 1) idx)
       rw [h_alpha, h_pv_sum,
         FA1MathCausalBoundary.oPartial_succ_of_lt Bk qStart Qp numKVBlocks Kp Vp scale k hk idx]
       rfl
@@ -2311,7 +2289,7 @@ theorem fa1_step_strided_causal_boundaryD
 /-- D-tail causal-boundary strided FA-1 forward correctness, raw form. -/
 theorem fa1_forward_correct_strided_causal_boundaryD_raw
     {M D Bd Bk numKVBlocks S_q S_k : Nat}
-    (hBk : 0 < Bk)
+    (hBk : 0 < Bk) (hSk : 0 < S_k)
     (qReg kReg vReg outReg : RegionName)
     (sQB sQH sQS sQD : Nat) (sKB sKH sKN sKD : Nat)
     (sVB sVH sVN sVD : Nat) (sOB sOH sOM sOD : Nat)
@@ -2364,7 +2342,7 @@ theorem fa1_forward_correct_strided_causal_boundaryD_raw
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj
     (fun i st hi hPi =>
-      fa1_step_strided_causal_boundaryD hBk qReg kReg vReg
+      fa1_step_strided_causal_boundaryD hBk hSk qReg kReg vReg
         (s.pids 0) (s.pids 1) (s.pids 2)
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale i st hi hPi)
@@ -2421,7 +2399,7 @@ theorem fa1_forward_correct_strided_causal_boundaryD
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj
     (fun i st hi hPi =>
-      fa1_step_strided_causal_boundaryD hBk qReg kReg vReg
+      fa1_step_strided_causal_boundaryD hBk hSk qReg kReg vReg
         (s.pids 0) (s.pids 1) (s.pids 2)
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale i st hi hPi)

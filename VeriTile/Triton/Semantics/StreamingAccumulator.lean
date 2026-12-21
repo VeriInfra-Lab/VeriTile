@@ -8,13 +8,57 @@ lemmas for blockwise attention reductions.
 import VeriTile.Triton.Math.Attention
 import VeriTile.Triton.Semantics.TileOps
 
+namespace VeriTile.Triton.Ext
+/-- A real number or `-∞`: the values a masked score or its running maximum takes. -/
+def NegInfOrFin (x : Ext) : Prop := x = negInf ∨ ∃ r : ℝ, x = fin r
+
+theorem negInfOrFin_fin (r : ℝ) : (fin r).NegInfOrFin := Or.inr ⟨r, rfl⟩
+theorem negInfOrFin_negInf : negInf.NegInfOrFin := Or.inl rfl
+
+theorem NegInfOrFin.max {a b : Ext} (ha : a.NegInfOrFin) (hb : b = nan ∨ b.NegInfOrFin) :
+    (max a b).NegInfOrFin := by
+  rcases ha with rfl | ⟨r, rfl⟩ <;> rcases hb with rfl | rfl | ⟨q, rfl⟩ <;>
+    simp [NegInfOrFin, max_fin_fin]
+
+theorem sup_nan_or_negInfOrFin {ι : Type*} (s : Finset ι) (f : ι → Ext)
+    (hf : ∀ i, (f i).NegInfOrFin) : s.sup f = nan ∨ (s.sup f).NegInfOrFin := by
+  classical
+  induction s using Finset.induction_on with
+  | empty => left; simp [bot_eq]
+  | insert a s _ ih => rw [Finset.sup_insert]; exact Or.inr ((hf a).max ih)
+
+theorem NegInfOrFin.eq_negInf_of_le {a : Ext} (ha : a.NegInfOrFin) (h : a ≤ negInf) :
+    a = negInf := by
+  rcases ha with rfl | ⟨r, rfl⟩
+  · rfl
+  · exact absurd h (not_le.mpr (negInf_lt_fin r))
+
+theorem NegInfOrFin.max_eq_negInf {a b : Ext} (ha : a.NegInfOrFin) (hb : b.NegInfOrFin)
+    (h : Max.max a b = negInf) : a = negInf ∧ b = negInf := by
+  rcases ha with rfl | ⟨r, rfl⟩ <;> rcases hb with rfl | ⟨q, rfl⟩ <;>
+    simp_all [max_negInf_fin, max_fin_negInf, max_fin_fin]
+
+theorem NegInfOrFin.exists_coe {x : Ext} (h : x.NegInfOrFin) (hne : x ≠ negInf) :
+    ∃ r : ℝ, ((r : ℝ) : Ext) = x := exists_coe_of_ne h hne
+
+theorem NegInfOrFin.realSub_fin {a : Ext} (h : a.NegInfOrFin) (m : ℝ) :
+    (Ext.realSub a (fin m)).NegInfOrFin := by
+  rcases h with rfl | ⟨r, rfl⟩
+  · exact Or.inl rfl
+  · exact Or.inr ⟨r + -m, rfl⟩
+
+theorem NegInfOrFin.realExp_eq {x : Ext} (h : x.NegInfOrFin) :
+    x.realExp = fin (x.realExp.unbotD 0) := by
+  rcases h with rfl | ⟨r, rfl⟩ <;> rfl
+end VeriTile.Triton.Ext
+
 namespace VeriTile.Triton
 /-! ## Streaming math model (online softmax recurrence)
 
 Three running quantities, each parameterized by the number of completed KV blocks
 `k ∈ [0, numKVBlocks]`:
 
-* `mPartial` — running per-row max of scaled scores. Uses `WithBot ℝ`
+* `mPartial` — running per-row max of scaled scores. Uses `Ext`
   (with seed `⊥` at `k = 0`) so the streaming `max` matches the
   kernel's `m_i := tl.full([M], -float("inf"), dtype=tl.float32)` initialization exactly.
 * `lPartial` — running per-row normalizer (sum of `exp(score - m)`).
@@ -47,7 +91,7 @@ noncomputable def softmaxRow {M N : Nat} (s : Tile .real [M, N]) :
     let row := fun j : Fin N => (s.data (m, j, PUnit.unit)).unbotD 0
     let num := Real.exp (row n)
     let denom := Finset.univ.sum (fun j : Fin N => Real.exp (row j))
-    some (num / denom)⟩
+    Ext.fin (num / denom)⟩
 
 /-- Flat KV index of the `jLocal`-th lane of the `k`-th block. Factored
 out as a non-dependent helper so `Finset.le_sup`-style lemmas can
@@ -68,14 +112,14 @@ Closely mirrors the standard online-softmax max recurrence. -/
 noncomputable def mPartial {M D : Nat} (Bk : Nat)
     (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ) (scale : ℝ) :
-    Nat → Fin M → WithBot ℝ
-  | 0,     _ => (⊥ : WithBot ℝ)
+    Nat → Fin M → Ext
+  | 0,     _ => Ext.negInf
   | k + 1, i =>
       if h : k + 1 ≤ numKVBlocks then
         max (mPartial Bk Q numKVBlocks K scale k i)
           (Finset.univ.sup (fun jLocal : Fin Bk =>
             ((scaledScore Q K scale i (blockIndex Bk numKVBlocks k h jLocal)
-              : ℝ) : WithBot ℝ)))
+              : ℝ) : Ext)))
       else
         mPartial Bk Q numKVBlocks K scale k i
 
@@ -87,33 +131,10 @@ noncomputable def alphaPartial {M D Bk : Nat}
     (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ) (scale : ℝ)
     (k : Nat) (i : Fin M) : ℝ :=
-  ((WithBot.realExp
-      (WithBot.realSub
+  ((Ext.realExp
+      (Ext.realSub
         (mPartial Bk Q numKVBlocks K scale k i)
       (mPartial Bk Q numKVBlocks K scale (k + 1) i)))).unbotD 0
-
-/-- `alphaPartial` is exactly the real payload of the operational
-`exp(m_i - m_new)` expression. The result is always a real `some`: when the
-subtraction sees `⊥`, `WithBot.realExp ⊥ = 0`. -/
-theorem alphaPartial_toWithBot {M D Bk : Nat}
-    (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
-    (K : TileIndex [Bk * numKVBlocks, D] → ℝ) (scale : ℝ)
-    (k : Nat) (i : Fin M) :
-    WithBot.realExp
-      (WithBot.realSub
-        (mPartial Bk Q numKVBlocks K scale k i)
-        (mPartial Bk Q numKVBlocks K scale (k + 1) i))
-      =
-      ((alphaPartial Q numKVBlocks K scale k i : ℝ) : WithBot ℝ) := by
-  unfold alphaPartial
-  cases h :
-      WithBot.realSub
-        (mPartial Bk Q numKVBlocks K scale k i)
-        (mPartial Bk Q numKVBlocks K scale (k + 1) i) with
-  | bot =>
-      simp
-  | coe a =>
-      simp
 
 /-- Running per-row normalizer `Σ exp(score - m)` over the first `k`
 KV blocks. -/
@@ -245,21 +266,65 @@ theorem mPartial_succ_ne_bot {M D : Nat} {Bk : Nat} (hBk : 0 < Bk)
     (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ) (scale : ℝ)
     (k : Nat) (hk : k + 1 ≤ numKVBlocks) (i : Fin M) :
-    mPartial Bk Q numKVBlocks K scale (k + 1) i ≠ (⊥ : WithBot ℝ) := by
+    mPartial Bk Q numKVBlocks K scale (k + 1) i ≠ Ext.negInf := by
   unfold mPartial
   simp only [hk, ↓reduceDIte]
-  -- Result is `max prev (Finset.sup f)` where `f j = some (scaledScore _)`.
-  -- Pick j₀ = ⟨0, hBk⟩; sup ≥ f j₀ = some _, so sup ≠ ⊥, so max ≠ ⊥.
-  set f : Fin Bk → WithBot ℝ := fun jLocal =>
-    ((scaledScore Q K scale i (blockIndex Bk numKVBlocks k hk jLocal) : ℝ)
-      : WithBot ℝ)
-  have hSup : f ⟨0, hBk⟩ ≤ Finset.univ.sup f :=
-    Finset.le_sup (Finset.mem_univ _)
-  intro hMaxBot
-  have hSupBot : Finset.univ.sup f ≤ (⊥ : WithBot ℝ) := hMaxBot ▸ le_max_right _ _
-  have : f ⟨0, hBk⟩ = ⊥ :=
-    le_antisymm (le_trans hSup hSupBot) (OrderBot.bot_le _)
-  exact WithBot.coe_ne_bot this
+  -- `max prev (Finset.sup f)` is at least `f ⟨0, hBk⟩`, a real number.
+  have hSup := Finset.le_sup (f := fun jLocal : Fin Bk =>
+    ((scaledScore Q K scale i (blockIndex Bk numKVBlocks k hk jLocal) : ℝ) : Ext))
+    (Finset.mem_univ (⟨0, hBk⟩ : Fin Bk))
+  exact ne_of_gt (lt_of_lt_of_le (Ext.negInf_lt_fin _) (le_max_of_le_right hSup))
+
+/-- The running max is a real number or the `-∞` seed. -/
+theorem mPartial_negInf_or_fin {M D : Nat} {Bk : Nat}
+    (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
+    (K : TileIndex [Bk * numKVBlocks, D] → ℝ) (scale : ℝ) (k : Nat) (i : Fin M) :
+    mPartial Bk Q numKVBlocks K scale k i = Ext.negInf ∨
+      ∃ r : ℝ, mPartial Bk Q numKVBlocks K scale k i = Ext.fin r := by
+  induction k with
+  | zero => exact Or.inl rfl
+  | succ k ih =>
+      by_cases hk : k + 1 ≤ numKVBlocks
+      · simp only [mPartial, dif_pos hk]
+        by_cases hBk : (Finset.univ : Finset (Fin Bk)).Nonempty
+        · rw [← Finset.sup'_eq_sup hBk, Ext.sup'_coe]
+          rcases ih with h | ⟨r, h⟩
+          · exact Or.inr ⟨_, by rw [h, Ext.max_negInf_fin]⟩
+          · exact Or.inr ⟨_, by rw [h, Ext.max_fin_fin]⟩
+        · rw [Finset.not_nonempty_iff_eq_empty.mp hBk, Finset.sup_empty, Ext.bot_eq,
+            Ext.max_nan_right]
+          exact ih
+      · simp only [mPartial, dif_neg hk]
+        exact ih
+
+/-- A running max that is not the `-∞` seed is a real number. -/
+theorem mPartial_exists_coe {M D : Nat} {Bk : Nat}
+    {Q : TileIndex [M, D] → ℝ} {numKVBlocks : Nat}
+    {K : TileIndex [Bk * numKVBlocks, D] → ℝ} {scale : ℝ} {k : Nat} {i : Fin M}
+    (h : mPartial Bk Q numKVBlocks K scale k i ≠ Ext.negInf) :
+    ∃ r : ℝ, ((r : ℝ) : Ext) = mPartial Bk Q numKVBlocks K scale k i := by
+  rcases mPartial_negInf_or_fin Q numKVBlocks K scale k i with h' | ⟨r, h'⟩
+  · exact absurd h' h
+  · exact ⟨r, h'.symm⟩
+
+/-- `alphaPartial` is exactly the real payload of the operational
+`exp(m_i - m_new)` expression, once the new running max is a real number:
+`exp(-∞ - m) = 0` and `exp(m' - m)` is a real number. With no key seen at all,
+`-∞ - (-∞)` is NaN and the equation fails. -/
+theorem alphaPartial_toExt {M D Bk : Nat} (hBk : 0 < Bk)
+    (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
+    (K : TileIndex [Bk * numKVBlocks, D] → ℝ) (scale : ℝ)
+    (k : Nat) (hk : k + 1 ≤ numKVBlocks) (i : Fin M) :
+    Ext.realExp
+      (Ext.realSub
+        (mPartial Bk Q numKVBlocks K scale k i)
+        (mPartial Bk Q numKVBlocks K scale (k + 1) i))
+      =
+      ((alphaPartial Q numKVBlocks K scale k i : ℝ) : Ext) := by
+  unfold alphaPartial
+  obtain ⟨r, hr⟩ := mPartial_exists_coe (mPartial_succ_ne_bot hBk Q numKVBlocks K scale k hk i)
+  rw [← hr]
+  rcases mPartial_negInf_or_fin Q numKVBlocks K scale k i with h | ⟨p, h⟩ <;> rw [h] <;> rfl
 
 /-- In-bounds recurrence form of `mPartial`; avoids repeatedly unfolding the
 guarded definition and discharging `k + 1 ≤ numKVBlocks`. -/
@@ -272,12 +337,12 @@ theorem mPartial_succ_of_lt {M D Bk : Nat}
         (Finset.univ.sup (fun jLocal : Fin Bk =>
           ((scaledScore Q K scale i
             (blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) jLocal)
-            : ℝ) : WithBot ℝ))) := by
+            : ℝ) : Ext))) := by
   change (if h : k + 1 ≤ numKVBlocks then
       max (mPartial Bk Q numKVBlocks K scale k i)
         (Finset.univ.sup (fun jLocal : Fin Bk =>
           ((scaledScore Q K scale i
-            (blockIndex Bk numKVBlocks k h jLocal) : ℝ) : WithBot ℝ)))
+            (blockIndex Bk numKVBlocks k h jLocal) : ℝ) : Ext)))
     else mPartial Bk Q numKVBlocks K scale k i) = _
   simp [Nat.succ_le_iff.mpr hk]
 
@@ -346,7 +411,7 @@ theorem lPartial_eq_mShifted {M D Bk : Nat} (_hBk : 0 < Bk)
   | zero =>
     -- LHS: lPartial 0 i = 0; RHS: exp(-((⊥).unbotD 0)) · lFree 0 = 1 · 0 = 0.
     show (0 : ℝ) =
-      Real.exp (-((⊥ : WithBot ℝ).unbotD 0)) *
+      Real.exp (-(Ext.negInf.unbotD 0)) *
         lFree Q K scale 0 hk i
     rw [lFree_zero]
     ring
@@ -403,23 +468,23 @@ theorem lPartial_eq_mShifted {M D Bk : Nat} (_hBk : 0 < Bk)
         obtain ⟨k', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.pos_iff_ne_zero.mp hkpos)
         -- Now `k = k' + 1`. Have hk : k' + 1 + 1 ≤ numKVBlocks ⇒ k' + 1 ≤ numKVBlocks.
         have hk_succ : k' + 1 ≤ numKVBlocks := Nat.le_of_succ_le hk
-        have hmk_ne : mPartial Bk Q numKVBlocks K scale (k' + 1) i ≠ ⊥ :=
+        have hmk_ne : mPartial Bk Q numKVBlocks K scale (k' + 1) i ≠ Ext.negInf :=
           mPartial_succ_ne_bot _hBk Q numKVBlocks K scale k' hk_succ i
         have hmk1_ne :
-            mPartial Bk Q numKVBlocks K scale (k' + 1 + 1) i ≠ ⊥ :=
+            mPartial Bk Q numKVBlocks K scale (k' + 1 + 1) i ≠ Ext.negInf :=
           mPartial_succ_ne_bot _hBk Q numKVBlocks K scale (k' + 1) hk i
         -- Extract real values.
-        obtain ⟨rk, hrk⟩ := WithBot.ne_bot_iff_exists.mp hmk_ne
-        obtain ⟨rk1, hrk1⟩ := WithBot.ne_bot_iff_exists.mp hmk1_ne
+        obtain ⟨rk, hrk⟩ := mPartial_exists_coe hmk_ne
+        obtain ⟨rk1, hrk1⟩ := mPartial_exists_coe hmk1_ne
         -- Compute αₖ.
         have hAlpha :
             alphaPartial Q numKVBlocks K scale (k' + 1) i =
               Real.exp (rk - rk1) := by
           unfold alphaPartial
           rw [← hrk, ← hrk1]
-          simp [WithBot.realSub]
+          simp [Ext.realSub]
         rw [hAlpha, ← hrk, ← hrk1]
-        simp only [WithBot.unbotD_coe]
+        simp only [Ext.unbotD_coe]
         -- Goal: exp(rk - rk1) * (exp(-rk) * lFree k' k _) = exp(-rk1) * lFree k' k _
         rw [show Real.exp (rk - rk1) = Real.exp (-rk1) * Real.exp rk by
               rw [show rk - rk1 = -rk1 + rk by ring, Real.exp_add]]
@@ -445,7 +510,7 @@ theorem oPartial_eq_mShifted {M D Bk : Nat} (_hBk : 0 < Bk)
   induction k with
   | zero =>
     show (0 : ℝ) =
-      Real.exp (-((⊥ : WithBot ℝ).unbotD 0)) *
+      Real.exp (-(Ext.negInf.unbotD 0)) *
         oFree Q K V scale 0 hk idx
     rw [oFree_zero]
     ring
@@ -492,21 +557,21 @@ theorem oPartial_eq_mShifted {M D Bk : Nat} (_hBk : 0 < Bk)
         ring
       · obtain ⟨k', rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.pos_iff_ne_zero.mp hkpos)
         have hk_succ : k' + 1 ≤ numKVBlocks := Nat.le_of_succ_le hk
-        have hmk_ne : mPartial Bk Q numKVBlocks K scale (k' + 1) idx.1 ≠ ⊥ :=
+        have hmk_ne : mPartial Bk Q numKVBlocks K scale (k' + 1) idx.1 ≠ Ext.negInf :=
           mPartial_succ_ne_bot _hBk Q numKVBlocks K scale k' hk_succ idx.1
         have hmk1_ne :
-            mPartial Bk Q numKVBlocks K scale (k' + 1 + 1) idx.1 ≠ ⊥ :=
+            mPartial Bk Q numKVBlocks K scale (k' + 1 + 1) idx.1 ≠ Ext.negInf :=
           mPartial_succ_ne_bot _hBk Q numKVBlocks K scale (k' + 1) hk idx.1
-        obtain ⟨rk, hrk⟩ := WithBot.ne_bot_iff_exists.mp hmk_ne
-        obtain ⟨rk1, hrk1⟩ := WithBot.ne_bot_iff_exists.mp hmk1_ne
+        obtain ⟨rk, hrk⟩ := mPartial_exists_coe hmk_ne
+        obtain ⟨rk1, hrk1⟩ := mPartial_exists_coe hmk1_ne
         have hAlpha :
             alphaPartial Q numKVBlocks K scale (k' + 1) idx.1 =
               Real.exp (rk - rk1) := by
           unfold alphaPartial
           rw [← hrk, ← hrk1]
-          simp [WithBot.realSub]
+          simp [Ext.realSub]
         rw [hAlpha, ← hrk, ← hrk1]
-        simp only [WithBot.unbotD_coe]
+        simp only [Ext.unbotD_coe]
         rw [show Real.exp (rk - rk1) = Real.exp (-rk1) * Real.exp rk by
               rw [show rk - rk1 = -rk1 + rk by ring, Real.exp_add]]
         rw [show Real.exp (-rk1) * Real.exp rk *
@@ -587,7 +652,7 @@ theorem oFree_eq_flat {M D Bk N : Nat}
   · intro j _
     rw [blockIndex_blockIndexEquiv]
 
-/-- Auxiliary: the WithBot ℝ-valued `qkT` tile data computes the real
+/-- Auxiliary: the Ext-valued `qkT` tile data computes the real
 `scaledScore`-related dot product (no scale yet). All-`some` because
 all operands are lifted via `Tile.ofReal`. -/
 theorem qkT_data_eq {M D Bk N : Nat}
@@ -596,31 +661,30 @@ theorem qkT_data_eq {M D Bk N : Nat}
     (Tile.dot [] (Tile.ofReal Q) (Tile.transpose [] (Tile.ofReal K))).data
         (i, j, PUnit.unit)
       = ((Finset.univ.sum (fun d : Fin D =>
-            Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)) : ℝ) : WithBot ℝ) := by
+            Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)) : ℝ) : Ext) := by
   rw [Tile.dot_nil_data]
   have hPush : ∑ d : Fin D, (((Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)
-                : ℝ) : WithBot ℝ)) =
+                : ℝ) : Ext)) =
       (((∑ d : Fin D, Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)
-          : ℝ) : WithBot ℝ)) :=
-    (map_sum (WithBot.addHom : ℝ →+ WithBot ℝ) _ _).symm
+          : ℝ) : Ext)) :=
+    (map_sum (Ext.finHom : ℝ →+ Ext) _ _).symm
   rw [← hPush]
   apply Finset.sum_congr rfl
   intro k _
   rw [Tile.transpose_nil_data, Tile.ofReal_data, Tile.ofReal_data]
   rfl
 
-/-- The `scaled` tile inside `attention` data-evaluates to a `WithBot ℝ`
+/-- The `scaled` tile inside `attention` data-evaluates to a `Ext`
 coercion of `scaledScore`. -/
 theorem scaled_data_eq {M D Bk N : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [Bk * N, D] → ℝ)
     (scale : ℝ) (i : Fin M) (j : Fin (Bk * N)) :
-    Option.map (· * scale)
-        ((Tile.dot [] (Tile.ofReal Q)
-          (Tile.transpose [] (Tile.ofReal K))).data (i, j, PUnit.unit))
-      = ((scaledScore Q K scale i j : ℝ) : WithBot ℝ) := by
+    Ext.realMul ((Tile.dot [] (Tile.ofReal Q)
+          (Tile.transpose [] (Tile.ofReal K))).data (i, j, PUnit.unit)) (Ext.fin scale)
+      = ((scaledScore Q K scale i j : ℝ) : Ext) := by
   rw [qkT_data_eq]
   unfold scaledScore
-  show some _ = some _
+  show Ext.fin _ = Ext.fin _
   congr 1
   ring
 
@@ -630,30 +694,27 @@ theorem softmaxRow_scaled_data_eq {M D Bk N : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [Bk * N, D] → ℝ)
     (scale : ℝ) (i : Fin M) (n : Fin (Bk * N)) :
     let scaled : Tile .real [M, Bk * N] :=
-      ⟨fun idx => Option.map (· * scale)
-        ((Tile.dot [] (Tile.ofReal Q)
-          (Tile.transpose [] (Tile.ofReal K))).data idx)⟩
+      ⟨fun idx => Ext.realMul ((Tile.dot [] (Tile.ofReal Q)
+          (Tile.transpose [] (Tile.ofReal K))).data idx) (Ext.fin scale)⟩
     (softmaxRow scaled).data (i, n, PUnit.unit) =
       ((Real.exp (scaledScore Q K scale i n) /
         Finset.univ.sum (fun j' : Fin (Bk * N) =>
-          Real.exp (scaledScore Q K scale i j')) : ℝ) : WithBot ℝ) := by
+          Real.exp (scaledScore Q K scale i j')) : ℝ) : Ext) := by
   -- Unfold softmaxRow; the row function evaluates to scaledScore via
-  -- `scaled_data_eq` + `WithBot.unbotD_coe`.
+  -- `scaled_data_eq` + `Ext.unbotD_coe`.
   unfold softmaxRow
-  show some _ = some _
+  show Ext.fin _ = Ext.fin _
   congr 1
   -- Goal: exp(row n) / Σ exp(row j) = exp(scaledScore i n) / Σ exp(scaledScore i j)
   -- where row j = (scaled.data (i, j, _)).unbotD 0
   have hRow : ∀ j' : Fin (Bk * N),
-      ((⟨fun idx => Option.map (· * scale)
-          ((Tile.dot [] (Tile.ofReal Q)
-            (Tile.transpose [] (Tile.ofReal K))).data idx)⟩ : Tile .real _).data
+      ((⟨fun idx => Ext.realMul ((Tile.dot [] (Tile.ofReal Q)
+            (Tile.transpose [] (Tile.ofReal K))).data idx) (Ext.fin scale)⟩ : Tile .real _).data
         (i, j', PUnit.unit)).unbotD 0
         = scaledScore Q K scale i j' := by
     intro j'
-    show WithBot.unbotD 0 (Option.map (· * scale)
-        ((Tile.dot [] (Tile.ofReal Q)
-          (Tile.transpose [] (Tile.ofReal K))).data (i, j', PUnit.unit)))
+    show Ext.unbotD 0 (Ext.realMul ((Tile.dot [] (Tile.ofReal Q)
+          (Tile.transpose [] (Tile.ofReal K))).data (i, j', PUnit.unit)) (Ext.fin scale))
         = scaledScore Q K scale i j'
     rw [scaled_data_eq]
     rfl
@@ -678,13 +739,13 @@ theorem qkT_data_eq' {M D S : Nat}
     (Tile.dot [] (Tile.ofReal Q) (Tile.transpose [] (Tile.ofReal K))).data
         (i, j, PUnit.unit)
       = ((Finset.univ.sum (fun d : Fin D =>
-            Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)) : ℝ) : WithBot ℝ) := by
+            Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)) : ℝ) : Ext) := by
   rw [Tile.dot_nil_data]
   have hPush : ∑ d : Fin D, (((Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)
-                : ℝ) : WithBot ℝ)) =
+                : ℝ) : Ext)) =
       (((∑ d : Fin D, Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)
-          : ℝ) : WithBot ℝ)) :=
-    (map_sum (WithBot.addHom : ℝ →+ WithBot ℝ) _ _).symm
+          : ℝ) : Ext)) :=
+    (map_sum (Ext.finHom : ℝ →+ Ext) _ _).symm
   rw [← hPush]
   apply Finset.sum_congr rfl
   intro k _
@@ -695,13 +756,12 @@ theorem qkT_data_eq' {M D S : Nat}
 theorem scaled_data_eq' {M D S : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (scale : ℝ) (i : Fin M) (j : Fin S) :
-    Option.map (· * scale)
-        ((Tile.dot [] (Tile.ofReal Q)
-          (Tile.transpose [] (Tile.ofReal K))).data (i, j, PUnit.unit))
-      = ((scaledScore Q K scale i j : ℝ) : WithBot ℝ) := by
+    Ext.realMul ((Tile.dot [] (Tile.ofReal Q)
+          (Tile.transpose [] (Tile.ofReal K))).data (i, j, PUnit.unit)) (Ext.fin scale)
+      = ((scaledScore Q K scale i j : ℝ) : Ext) := by
   rw [qkT_data_eq']
   unfold scaledScore
-  show some _ = some _
+  show Ext.fin _ = Ext.fin _
   congr 1
   ring
 
@@ -710,26 +770,23 @@ theorem softmaxRow_scaled_data_eq' {M D S : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (scale : ℝ) (i : Fin M) (n : Fin S) :
     let scaled : Tile .real [M, S] :=
-      ⟨fun idx => Option.map (· * scale)
-        ((Tile.dot [] (Tile.ofReal Q)
-          (Tile.transpose [] (Tile.ofReal K))).data idx)⟩
+      ⟨fun idx => Ext.realMul ((Tile.dot [] (Tile.ofReal Q)
+          (Tile.transpose [] (Tile.ofReal K))).data idx) (Ext.fin scale)⟩
     (softmaxRow scaled).data (i, n, PUnit.unit) =
       ((Real.exp (scaledScore Q K scale i n) /
         Finset.univ.sum (fun j' : Fin S =>
-          Real.exp (scaledScore Q K scale i j')) : ℝ) : WithBot ℝ) := by
+          Real.exp (scaledScore Q K scale i j')) : ℝ) : Ext) := by
   unfold softmaxRow
-  show some _ = some _
+  show Ext.fin _ = Ext.fin _
   congr 1
   have hRow : ∀ j' : Fin S,
-      ((⟨fun idx => Option.map (· * scale)
-          ((Tile.dot [] (Tile.ofReal Q)
-            (Tile.transpose [] (Tile.ofReal K))).data idx)⟩ : Tile .real _).data
+      ((⟨fun idx => Ext.realMul ((Tile.dot [] (Tile.ofReal Q)
+            (Tile.transpose [] (Tile.ofReal K))).data idx) (Ext.fin scale)⟩ : Tile .real _).data
         (i, j', PUnit.unit)).unbotD 0
         = scaledScore Q K scale i j' := by
     intro j'
-    show WithBot.unbotD 0 (Option.map (· * scale)
-        ((Tile.dot [] (Tile.ofReal Q)
-          (Tile.transpose [] (Tile.ofReal K))).data (i, j', PUnit.unit)))
+    show Ext.unbotD 0 (Ext.realMul ((Tile.dot [] (Tile.ofReal Q)
+          (Tile.transpose [] (Tile.ofReal K))).data (i, j', PUnit.unit)) (Ext.fin scale))
         = scaledScore Q K scale i j'
     rw [scaled_data_eq']
     rfl
@@ -755,17 +812,17 @@ theorem block_qkT_data_eq {M D Bk N : Nat}
         ((Finset.univ.sum (fun d : Fin D =>
           Q (i, d, PUnit.unit) *
           K (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j,
-            d, PUnit.unit)) : ℝ) : WithBot ℝ) := by
+            d, PUnit.unit)) : ℝ) : Ext) := by
   rw [Tile.dot_nil_data]
   have hPush : ∑ d : Fin D,
         (((Q (i, d, PUnit.unit) *
             K (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j,
-              d, PUnit.unit) : ℝ) : WithBot ℝ)) =
+              d, PUnit.unit) : ℝ) : Ext)) =
       (((∑ d : Fin D,
           Q (i, d, PUnit.unit) *
             K (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j,
-              d, PUnit.unit) : ℝ) : WithBot ℝ)) :=
-    (map_sum (WithBot.addHom : ℝ →+ WithBot ℝ) _ _).symm
+              d, PUnit.unit) : ℝ) : Ext)) :=
+    (map_sum (Ext.finHom : ℝ →+ Ext) _ _).symm
   rw [← hPush]
   apply Finset.sum_congr rfl
   intro d _
@@ -780,23 +837,23 @@ theorem block_scaled_data_eq {M D Bk N : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [Bk * N, D] → ℝ)
     (scale : ℝ) (n : Nat) (hn : n < N)
     (i : Fin M) (j : Fin Bk) :
-    WithBot.realMul
+    Ext.realMul
       ((Tile.dot [] (Tile.ofReal Q)
         (Tile.transpose [] (Tile.ofReal
           (fun idx : TileIndex [Bk, D] =>
             K (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) idx.1,
               idx.2.1, PUnit.unit))))).data (i, j, PUnit.unit))
-      ((scale : ℝ) : WithBot ℝ)
+      ((scale : ℝ) : Ext)
       = ((scaledScore Q K scale i
-          (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) : WithBot ℝ) := by
+          (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) : Ext) := by
   rw [block_qkT_data_eq Q K n hn i j]
   unfold scaledScore
   let S : ℝ := Finset.univ.sum (fun d : Fin D =>
     Q (i, d, PUnit.unit) *
       K (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j, d, PUnit.unit))
-  change WithBot.realMul ((S : ℝ) : WithBot ℝ) ((scale : ℝ) : WithBot ℝ) =
-      ((scale * S : ℝ) : WithBot ℝ)
-  simp [WithBot.realMul]
+  change Ext.realMul ((S : ℝ) : Ext) ((scale : ℝ) : Ext) =
+      ((scale * S : ℝ) : Ext)
+  simp [Ext.realMul]
   rw [mul_comm]
 
 /-- Row-max of the current score block, matching the second argument of
@@ -813,7 +870,7 @@ theorem block_mBlock_data_eq {M D Bk N : Nat} (hBk : 0 < Bk)
           (Finset.univ : Finset (Fin Bk)).sup
             (fun j => ((scaledScore Q K scale idx.1
               (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) :
-                WithBot ℝ))⟩ := by
+                Ext))⟩ := by
   unfold Tile.reduceMax
   simp [Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hBk, Tile.ofReal]
@@ -821,11 +878,11 @@ theorem block_mBlock_data_eq {M D Bk N : Nat} (hBk : 0 < Bk)
   change (((Finset.univ : Finset (Fin Bk)).sup'
       (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
       (fun j => scaledScore Q K scale idx.1
-        (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j)) : ℝ) : WithBot ℝ) =
+        (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j)) : ℝ) : Ext) =
     (Finset.univ : Finset (Fin Bk)).sup
       (fun j => ((scaledScore Q K scale idx.1
-        (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) : WithBot ℝ))
-  rw [← WithBot.sup'_coe]
+        (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) : Ext))
+  rw [← Ext.sup'_coe]
   rw [Finset.sup'_eq_sup]
 
 /-- Data form of the loop-local unnormalized probabilities
@@ -833,39 +890,39 @@ theorem block_mBlock_data_eq {M D Bk N : Nat} (hBk : 0 < Bk)
 theorem block_p_data_eq {M D Bk N : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [Bk * N, D] → ℝ)
     (scale : ℝ) (n : Nat) (hn : n < N)
-    (mNew : Fin M → WithBot ℝ) (i : Fin M) (j : Fin Bk) :
-    WithBot.realExp
-      (WithBot.realSub
+    (mNew : Fin M → Ext) (i : Fin M) (j : Fin Bk) :
+    Ext.realExp
+      (Ext.realSub
         ((scaledScore Q K scale i
-          (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) : WithBot ℝ)
+          (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) : Ext)
         (mNew i))
       =
-      WithBot.realExp
-        (WithBot.realSub
+      Ext.realExp
+        (Ext.realSub
           ((scaledScore Q K scale i
-            (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) : WithBot ℝ)
+            (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) : Ext)
           (mNew i)) := rfl
 
 /-- The operational `p` entry is a real value once `mPartial (k+1)` is known
 not to be `⊥` (true for non-empty KV blocks). -/
-theorem block_p_toWithBot {M D Bk N : Nat} (hBk : 0 < Bk)
+theorem block_p_toExt {M D Bk N : Nat} (hBk : 0 < Bk)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [Bk * N, D] → ℝ)
     (scale : ℝ) (k : Nat) (hk : k < N) (i : Fin M) (j : Fin Bk) :
-    WithBot.realExp
-      (WithBot.realSub
+    Ext.realExp
+      (Ext.realSub
         ((scaledScore Q K scale i
-          (blockIndex Bk N k (Nat.succ_le_iff.mpr hk) j) : ℝ) : WithBot ℝ)
+          (blockIndex Bk N k (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext)
         (mPartial Bk Q N K scale (k + 1) i))
       =
       ((Real.exp (scaledScore Q K scale i
           (blockIndex Bk N k (Nat.succ_le_iff.mpr hk) j) -
         (mPartial Bk Q N K scale (k + 1) i).unbotD 0) : ℝ) :
-          WithBot ℝ) := by
-  have hm : mPartial Bk Q N K scale (k + 1) i ≠ ⊥ :=
+          Ext) := by
+  have hm : mPartial Bk Q N K scale (k + 1) i ≠ Ext.negInf :=
     mPartial_succ_ne_bot hBk Q N K scale k (Nat.succ_le_iff.mpr hk) i
-  obtain ⟨m, hm_eq⟩ := WithBot.ne_bot_iff_exists.mp hm
+  obtain ⟨m, hm_eq⟩ := mPartial_exists_coe hm
   rw [← hm_eq]
-  simp [WithBot.realSub]
+  simp [Ext.realSub]
 
 /-- Row-sum of the current `p` block in the non-`⊥` case where `m_new` is
 known to be real-valued. This is the additive block contribution in
@@ -908,19 +965,19 @@ theorem block_pv_data_eq {M D Bk N : Nat}
           Real.exp (scaledScore Q K scale i
               (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) - mNew i) *
             V (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j,
-              d, PUnit.unit)) : ℝ) : WithBot ℝ) := by
+              d, PUnit.unit)) : ℝ) : Ext) := by
   rw [Tile.dot_nil_data]
   have hPush : ∑ j : Fin Bk,
         (((Real.exp (scaledScore Q K scale i
               (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) - mNew i) *
             V (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j,
-              d, PUnit.unit) : ℝ) : WithBot ℝ)) =
+              d, PUnit.unit) : ℝ) : Ext)) =
       (((∑ j : Fin Bk,
           Real.exp (scaledScore Q K scale i
               (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) - mNew i) *
             V (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j,
-              d, PUnit.unit) : ℝ) : WithBot ℝ)) :=
-    (map_sum (WithBot.addHom : ℝ →+ WithBot ℝ) _ _).symm
+              d, PUnit.unit) : ℝ) : Ext)) :=
+    (map_sum (Ext.finHom : ℝ →+ Ext) _ _).symm
   rw [← hPush]
   apply Finset.sum_congr rfl
   intro j _
@@ -938,21 +995,12 @@ theorem block_mNew_tile_eq {M D Bk N : Nat}
         (Finset.univ : Finset (Fin Bk)).sup
           (fun j => ((scaledScore Q K scale idx.1
             (blockIndex Bk N k (Nat.succ_le_iff.mpr hk) j) : ℝ) :
-              WithBot ℝ))⟩ : Tile .real [M])
+              Ext))⟩ : Tile .real [M])
       =
       ⟨fun idx : TileIndex [M] => mPartial Bk Q N K scale (k + 1) idx.1⟩ := by
   ext idx
   simp [Tile.bop]
   rw [mPartial_succ_of_lt Q N K scale k hk idx.1]
-
-/-- Bridge between `Option ℝ`'s `Max` instance (used by `Tile.bop max bc`
-when the carrier is the raw `Option ℝ`) and `WithBot ℝ`'s `Max` instance
-(coming from `SemilatticeSup.toMax`). The two are propositionally — but not
-definitionally — equal, so we materialize the equality as a rewrite lemma
-that `simp_rw` can fire inside the `fa1_step` proof. -/
-theorem option_max_eq_withbot_max (a b : WithBot ℝ) :
-    @max (Option ℝ) Option.instMax a b = max a b := by
-  cases a <;> cases b <;> rfl
 
 /-- Proof irrelevance for `Finset.sup'`: any two `Nonempty` witnesses give the
 same value. Used in the `fa1_step` proof to align `Finset.univ.sup'` proof
@@ -966,8 +1014,8 @@ recurrence at `k + 1`. -/
 theorem block_lNew_tile_eq {M D Bk N : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [Bk * N, D] → ℝ)
     (scale : ℝ) (k : Nat) (hk : k < N) :
-    Tile.bop WithBot.realAdd (Broadcast.consSame Broadcast.nil)
-      (Tile.bop WithBot.realMul (Broadcast.consSame Broadcast.nil)
+    Tile.bop Ext.realAdd (Broadcast.consSame Broadcast.nil)
+      (Tile.bop Ext.realMul (Broadcast.consSame Broadcast.nil)
         (Tile.ofReal fun idx : TileIndex [M] =>
           alphaPartial Q N K scale k idx.1)
         (Tile.ofReal fun idx : TileIndex [M] =>
@@ -990,8 +1038,8 @@ theorem block_oAcc_tile_eq {M D Bk N : Nat}
     (Q : TileIndex [M, D] → ℝ)
     (K V : TileIndex [Bk * N, D] → ℝ) (scale : ℝ)
     (k : Nat) (hk : k < N) :
-    Tile.bop WithBot.realAdd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
-      (Tile.bop WithBot.realMul (Broadcast.consSame (Broadcast.consL Broadcast.nil))
+    Tile.bop Ext.realAdd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+      (Tile.bop Ext.realMul (Broadcast.consSame (Broadcast.consL Broadcast.nil))
         (Tile.expandDim ⟨1, by simp⟩
           (Tile.ofReal fun idx : TileIndex [M] =>
             alphaPartial Q N K scale k idx.1))

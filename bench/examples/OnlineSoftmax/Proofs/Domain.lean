@@ -12,7 +12,7 @@ namespace VeriTile.Bench.Examples.OnlineSoftmax
 open VeriTile.Triton VeriTile.Triton.TiledSoftmax
 
 theorem batch_denominator_domain {B : Nat} (hB : 0 < B) (xs : Fin B → ℝ) :
-    onlineSoftmaxL xs B = (((onlineSoftmaxL xs B).unbotD 0 : ℝ) : WithBot ℝ) ∧
+    onlineSoftmaxL xs B = (((onlineSoftmaxL xs B).unbotD 0 : ℝ) : Ext) ∧
     0 < (onlineSoftmaxL xs B).unbotD 0 := by
   rw [(online_softmax_recurrence_eq_batch hB xs).2]
   exact ⟨rfl, RealDomain.sum_exp_pos hB _⟩

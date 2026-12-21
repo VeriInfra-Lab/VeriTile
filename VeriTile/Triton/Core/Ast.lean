@@ -851,10 +851,13 @@ def decodeRat (x : Float32Bits) : Option Rat :=
     let signed := if sign = 0 then significand else -significand
     some (scalePow2 signed (Int.ofNat exp - 150))
 
-noncomputable def decodeReal (x : Float32Bits) : WithBot ℝ :=
+/-- The value of a binary32 bit pattern: a real number, an infinity or NaN. -/
+noncomputable def decodeReal (x : Float32Bits) : Ext :=
   match decodeRat x with
-  | some q => some (q : ℝ)
-  | none => none
+  | some q => .fin (q : ℝ)
+  | none =>
+      let n := x.bits.toNat
+      if n % 2^23 = 0 then (if n / 2^31 = 0 then .posInf else .negInf) else .nan
 
 end Float32Bits
 
@@ -926,6 +929,14 @@ inductive ComputeOp : ComputeDType → TileShape → Type where
       ComputeOp src shape →
       ComputeOp dst shape
 
+/-- `+inf` on the real channel, written `0 - (-inf)`: no separate constant. -/
+abbrev Op.posInf : Op .real [] :=
+  Op.sub NumericDType.real Broadcast.nil (Op.const 0) Op.negInf
+
+/-- NaN on the real channel, written `(-inf) - (-inf)`: no separate constant. -/
+abbrev Op.nan : Op .real [] :=
+  Op.sub NumericDType.real Broadcast.nil Op.negInf Op.negInf
+
 namespace ComputeOp
 
 def bitcastPayload (src dst : ComputeDType) :
@@ -961,7 +972,11 @@ def constToAlgorithm? :
   | .fp32, value =>
       match Float32Bits.decodeRat value with
       | some q => Except.ok (Op.const (q : ℝ))
-      | none => Except.error (.unsupportedBitcast "unsupported fp32 decode")
+      | none =>
+          -- Exponent field 255: an infinity when the fraction is zero, else NaN.
+          let n := value.bits.toNat
+          Except.ok (if n % 2^23 = 0 then (if n / 2^31 = 0 then Op.posInf else Op.negInf)
+            else Op.nan)
 
   | .fp64, value =>
       match Float64Bits.decodeRat value with
@@ -1059,7 +1074,7 @@ example :
   change
     (match Float32Bits.decodeRat ({ bits := 0x3f800000#32 } : Float32Bits) with
       | some q => Except.ok (Op.const (q : ℝ))
-      | none => Except.error (.unsupportedBitcast "unsupported fp32 decode")) =
+      | none => Except.ok Op.posInf) =
     Except.ok (Op.const 1)
   rw [hdecode]
   norm_num
@@ -1074,7 +1089,7 @@ theorem oneBitcast_toAlgorithm :
   change
     (match Float32Bits.decodeRat ({ bits := 0x3f800000#32 } : Float32Bits) with
       | some q => Except.ok (Op.const (q : ℝ))
-      | none => Except.error (.unsupportedBitcast "unsupported fp32 decode")) =
+      | none => Except.ok Op.posInf) =
     Except.ok (Op.const 1)
   rw [hdecode]
   norm_num

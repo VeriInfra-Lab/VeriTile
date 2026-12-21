@@ -6,18 +6,18 @@ default choices below are what most VeriTile kernel proofs use.
 
 ## Carrier bridges and `erw`
 
-VeriTile's kernel-side computation lives in `WithBot ℝ`-valued carriers:
-`Tile.reduceSum (Tile.bop mul ...)`, `Option.map₂`, `Option.map`,
-`WithBot.realSqrt`, `WithBot.unbotD`. The math layer is in pure `ℝ`. We
+VeriTile's kernel-side computation lives in `Ext`-valued carriers (a real number, `+inf`, `-inf` or NaN):
+`Tile.reduceSum (Tile.bop mul ...)`, `Ext.realMul`, `Ext.map`,
+`Ext.realSqrt`, `Ext.unbotD`. The math layer is in pure `ℝ`. We
 bridge between them with theorems in `VeriTile.Triton.Semantics.MaskedReduction`
 (and similar `Semantics/` mechanism files):
 
 ```lean
 theorem reduceSum_masked_sq_eq_some_sum
     (load : Fin BLOCK_N → ℝ) (active : Fin BLOCK_N → Prop) [DecidablePred active] :
-    @Finset.sum (Fin BLOCK_N) (WithBot ℝ) _ Finset.univ
-        (fun k => Option.map₂ (· * ·) (if-shape) (if-shape))
-      = some (∑ k, if active k then load k * load k else 0)
+    @Finset.sum (Fin BLOCK_N) Ext _ Finset.univ
+        (fun k => Ext.realMul (if-shape) (if-shape))
+      = Ext.fin (∑ k, if active k then load k * load k else 0)
 ```
 
 ### `rw` / `simp_rw` / `simp` often fail; reach for `erw`
@@ -39,8 +39,8 @@ have hcarrier := bridge_lemma (fun k => …kernel-side load…)
 simp [bridge_unfolds] at hcarrier
 -- Now hcarrier is in a kernel-shaped form
 …
-simp [..., FloatDType.cast, FloatDType.ofWithBot, FloatDType.toWithBot,
-      WithBot.realSqrt, ...] -- expose the bare carrier
+simp [..., FloatDType.cast, FloatDType.ofExt, FloatDType.toExt,
+      Ext.realSqrt, ...] -- expose the bare carrier
 erw [hcarrier]                -- bridge to pure-ℝ form
 rfl                           -- both sides now structurally equal
 ```
@@ -75,7 +75,7 @@ the reshape ops (`Tile.expandDim / Tile.ofReal / Tile.natToReal / Tile.dot /
 Tile.transpose / Tile.select`), the reductions (`Tile.reduceSum* /
 Tile.reduceMax*`), shape arithmetic (`TileShape.*`), and the per-dtype
 projections (`NumericDType.* / IntegralDType.* / ComparableDType.* /
-FloatDType.cast / FloatDType.ofWithBot / FloatDType.toWithBot`).
+FloatDType.cast / FloatDType.ofExt / FloatDType.toExt`).
 
 To extend the set, add `attribute [tile_elementwise]` lines in
 `Semantics/BroadcastReshape.lean` (the attribute itself is registered in a

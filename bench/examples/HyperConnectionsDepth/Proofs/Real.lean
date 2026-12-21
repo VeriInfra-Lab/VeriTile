@@ -183,7 +183,7 @@ private theorem mhcDepth_exec_view (tau : ℝ) (s : BlockState) :
             * s.readMem ⟨"branch_out"⟩ s.pid) := by
   simp [scalarKernel, mhcDepthConnectionKernel, exec, stepStmts,
     stepStmt, NumericDType.add, NumericDType.mul, NumericDType.div,
-    WithBot.realAdd, WithBot.realMul, WithBot.realDiv,
+    Ext.realAdd, Ext.realMul, Ext.realDiv,
     BlockState.writeMem, BlockState.readMem]
 
 /-- Frame half: every memory cell other than the output cell `out[pid]` is
@@ -403,7 +403,6 @@ theorem prefix_run (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
     List.take, stepStmts, stepStmt, evalOp.eq_def, BlockState.setReg,
     NumericDType.add, NumericDType.mul, NumericDType.div, readMatrix, scale, iterates,
     BlockState.readMem, Region.cast, Option.bind, Tile.bop, Tile.expandDim, TileShape.dropInsertedIndex, TileShape.insertAxis]
-  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 open scoped VeriTile.Triton.KernelIO₃
 
@@ -413,7 +412,7 @@ theorem matrix_original_run (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShap
       (∀ i : TileIndex [S, D], t.readMem "out" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         (((fun {S T D : Nat} (res : Tile .real [S, D]) (branch : Tile .real [T, D])
     (logits : Tile .real [T, S]) (tau : ℝ) (iters : Nat) =>
-Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) res
+Tile.bop Ext.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)) (readMatrix s "res_mix" (s.pid * (S * D)) S D)
           (readMatrix s "branch_out" (s.pid * (T * D)) T D)
           (readMatrix s "h_post" 0 T S) tau iters).data i).unbotD 0) ∧
@@ -458,7 +457,7 @@ theorem matrix_optimized_run (S T D iters : Nat) (tau : ℝ) (hShape : MatrixSha
       (∀ i : TileIndex [S, D], t.readMem "out" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         (((fun {S T D : Nat} (res : Tile .real [S, D]) (branch : Tile .real [T, D])
     (logits : Tile .real [T, S]) (tau : ℝ) (iters : Nat) =>
-Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) res
+Tile.bop Ext.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)) (readMatrix s "res_mix" (s.pid * (S * D)) S D)
           (readMatrix s "branch_out" (s.pid * (T * D)) T D)
           (readMatrix s "h_post" 0 T S) tau iters).data i).unbotD 0) ∧
@@ -484,7 +483,7 @@ theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
         matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" S T D iters tau
       else matrixOriginal S T D iters tau) s = some t ∧
       (∀ i : Fin (S * D), t.readMem "out" (s.pid * (S * D) + i.val) =
-        ((Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) (matrixTile xs)
+        ((Tile.bop Ext.realAdd (.consSame (.consSame .nil)) (matrixTile xs)
           (Tile.dot [] (Tile.transpose [] (weights (scale (matrixTile zs) tau) iters))
             (matrixTile ys))).data (matrixIndex i)).unbotD 0) ∧
       (∀ (r : RegionName) o,

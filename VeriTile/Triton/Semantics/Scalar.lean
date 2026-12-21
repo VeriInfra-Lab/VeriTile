@@ -36,17 +36,29 @@ namespace Tile
 
 end Tile
 
-/-- `⊥`-propagating arithmetic on `WithBot ℝ`.
+/-- Arithmetic on `Ext`. On two real numbers it is the real operation, with
+Mathlib's total division (`a / 0 = 0`). On an infinity or NaN it follows
+IEEE-754: `∞ - ∞` and `0 * ∞` are NaN, and NaN propagates. -/
+abbrev Ext.realAdd : Ext → Ext → Ext := Ext.add
+abbrev Ext.realSub (a b : Ext) : Ext := Ext.add a (Ext.neg b)
+noncomputable abbrev Ext.realMul : Ext → Ext → Ext := Ext.mul
+noncomputable def Ext.realDiv : Ext → Ext → Ext
+  | .nan, _ | _, .nan => .nan
+  | .fin a, .fin b => .fin (a / b)
+  | .fin _, _ => .fin 0
+  | a, .fin b =>
+      if b = 0 then .nan else if a.positive == decide (0 < b) then .posInf else .negInf
+  | _, _ => .nan
 
-`Option.map₂ f` returns `none` if either argument is `none`, and `some (f a b)`
-on two `some` values. This gives uniform ⊥-propagation for sub/mul/div without
-having to chase Mathlib's `WithBot` typeclass instances (which don't always
-align with our intended IEEE-style propagation — e.g. Mathlib's `WithBot.Mul`
-defines `0 * ⊥ = 0`, but we want `0 * ⊥ = ⊥`). -/
-@[simp] def WithBot.realAdd : WithBot ℝ → WithBot ℝ → WithBot ℝ := Option.map₂ (· + ·)
-@[simp] def WithBot.realSub : WithBot ℝ → WithBot ℝ → WithBot ℝ := Option.map₂ (· - ·)
-@[simp] def WithBot.realMul : WithBot ℝ → WithBot ℝ → WithBot ℝ := Option.map₂ (· * ·)
-@[simp] noncomputable def WithBot.realDiv : WithBot ℝ → WithBot ℝ → WithBot ℝ := Option.map₂ (· / ·)
+@[simp] theorem Ext.realDiv_fin_fin (a b : ℝ) :
+    Ext.realDiv (.fin a) (.fin b) = .fin (a / b) := rfl
+
+/-- Division is multiplication by the reciprocal, for every value: a real
+number over zero is zero, so an infinity over zero is `∞ · 0`, NaN. -/
+theorem Ext.realDiv_eq_mul_rcp (a b : Ext) :
+    Ext.realDiv a b = Ext.mul a (Ext.realDiv (.fin 1) b) := by
+  cases a <;> cases b <;>
+    simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive, div_eq_mul_inv]
 
 def tritonInt8Min : Int := -128
 
@@ -65,58 +77,58 @@ Value-level semantics for Triton's `.to(tl.int8)` on VeriTile real tiles.
 The cast truncates finite real inputs toward zero into VeriTile's unbounded
 `.int` carrier. Quantization proofs that need hardware-width behavior can state
 `tritonInt8CastInRange`; under that obligation no saturation or wraparound path
-is exercised. `⊥` lanes map to zero, matching the existing masked-load default
-convention for erased lanes.
+is exercised. An infinity or NaN maps to zero, the convention of the model for
+a conversion whose result the hardware does not define.
 -/
-noncomputable def WithBot.realToInt8 : WithBot ℝ → Int
-  | some x => tritonTruncTowardZero x
-  | none => 0
+noncomputable def Ext.realToInt8 : Ext → Int
+  | .fin x => tritonTruncTowardZero x
+  | _ => 0
 
-@[simp] theorem WithBot.realToInt8_some (x : ℝ) :
-    WithBot.realToInt8 (some x) = tritonTruncTowardZero x := rfl
+@[simp] theorem Ext.realToInt8_some (x : ℝ) :
+    Ext.realToInt8 (.fin x) = tritonTruncTowardZero x := rfl
 
-@[simp] theorem WithBot.realToInt8_none :
-    WithBot.realToInt8 (none : WithBot ℝ) = 0 := rfl
+@[simp] theorem Ext.realToInt8_none :
+    Ext.realToInt8 Ext.negInf = 0 := rfl
 
 namespace NumericDType
 
 def add : NumericDType dtype → TileCarrier dtype → TileCarrier dtype → TileCarrier dtype
-  | .real, x, y => WithBot.realAdd x y
-  | .fp32, x, y => WithBot.realAdd x y
-  | .fp16, x, y => WithBot.realAdd x y
-  | .bf16, x, y => WithBot.realAdd x y
-  | .f8e4, x, y => WithBot.realAdd x y
-  | .f8e5, x, y => WithBot.realAdd x y
+  | .real, x, y => Ext.realAdd x y
+  | .fp32, x, y => Ext.realAdd x y
+  | .fp16, x, y => Ext.realAdd x y
+  | .bf16, x, y => Ext.realAdd x y
+  | .f8e4, x, y => Ext.realAdd x y
+  | .f8e5, x, y => Ext.realAdd x y
   | .int, x, y => x + y
   | .nat, x, y => x + y
 
 def sub : NumericDType dtype → TileCarrier dtype → TileCarrier dtype → TileCarrier dtype
-  | .real, x, y => WithBot.realSub x y
-  | .fp32, x, y => WithBot.realSub x y
-  | .fp16, x, y => WithBot.realSub x y
-  | .bf16, x, y => WithBot.realSub x y
-  | .f8e4, x, y => WithBot.realSub x y
-  | .f8e5, x, y => WithBot.realSub x y
+  | .real, x, y => Ext.realSub x y
+  | .fp32, x, y => Ext.realSub x y
+  | .fp16, x, y => Ext.realSub x y
+  | .bf16, x, y => Ext.realSub x y
+  | .f8e4, x, y => Ext.realSub x y
+  | .f8e5, x, y => Ext.realSub x y
   | .int, x, y => x - y
   | .nat, x, y => x - y
 
-def mul : NumericDType dtype → TileCarrier dtype → TileCarrier dtype → TileCarrier dtype
-  | .real, x, y => WithBot.realMul x y
-  | .fp32, x, y => WithBot.realMul x y
-  | .fp16, x, y => WithBot.realMul x y
-  | .bf16, x, y => WithBot.realMul x y
-  | .f8e4, x, y => WithBot.realMul x y
-  | .f8e5, x, y => WithBot.realMul x y
+noncomputable def mul : NumericDType dtype → TileCarrier dtype → TileCarrier dtype → TileCarrier dtype
+  | .real, x, y => Ext.realMul x y
+  | .fp32, x, y => Ext.realMul x y
+  | .fp16, x, y => Ext.realMul x y
+  | .bf16, x, y => Ext.realMul x y
+  | .f8e4, x, y => Ext.realMul x y
+  | .f8e5, x, y => Ext.realMul x y
   | .int, x, y => x * y
   | .nat, x, y => x * y
 
 noncomputable def div : NumericDType dtype → TileCarrier dtype → TileCarrier dtype → TileCarrier dtype
-  | .real, x, y => WithBot.realDiv x y
-  | .fp32, x, y => WithBot.realDiv x y
-  | .fp16, x, y => WithBot.realDiv x y
-  | .bf16, x, y => WithBot.realDiv x y
-  | .f8e4, x, y => WithBot.realDiv x y
-  | .f8e5, x, y => WithBot.realDiv x y
+  | .real, x, y => Ext.realDiv x y
+  | .fp32, x, y => Ext.realDiv x y
+  | .fp16, x, y => Ext.realDiv x y
+  | .bf16, x, y => Ext.realDiv x y
+  | .f8e4, x, y => Ext.realDiv x y
+  | .f8e5, x, y => Ext.realDiv x y
   | .int, x, y => x / y
   | .nat, x, y => x / y
 
@@ -172,56 +184,56 @@ namespace ComparableDType
 
 noncomputable def lt :
     ComparableDType dtype → TileCarrier dtype → TileCarrier dtype → Bool
-  | .real, x, y => decide (x < y)
-  | .fp32, x, y => decide (x < y)
-  | .fp16, x, y => decide (x < y)
-  | .bf16, x, y => decide (x < y)
-  | .f8e4, x, y => decide (x < y)
-  | .f8e5, x, y => decide (x < y)
+  | .real, x, y => x.lt y
+  | .fp32, x, y => x.lt y
+  | .fp16, x, y => x.lt y
+  | .bf16, x, y => x.lt y
+  | .f8e4, x, y => x.lt y
+  | .f8e5, x, y => x.lt y
   | .int, x, y => decide (x < y)
   | .nat, x, y => decide (x < y)
 
 noncomputable def le :
     ComparableDType dtype → TileCarrier dtype → TileCarrier dtype → Bool
-  | .real, x, y => decide (x ≤ y)
-  | .fp32, x, y => decide (x ≤ y)
-  | .fp16, x, y => decide (x ≤ y)
-  | .bf16, x, y => decide (x ≤ y)
-  | .f8e4, x, y => decide (x ≤ y)
-  | .f8e5, x, y => decide (x ≤ y)
+  | .real, x, y => x.le y
+  | .fp32, x, y => x.le y
+  | .fp16, x, y => x.le y
+  | .bf16, x, y => x.le y
+  | .f8e4, x, y => x.le y
+  | .f8e5, x, y => x.le y
   | .int, x, y => decide (x ≤ y)
   | .nat, x, y => decide (x ≤ y)
 
 noncomputable def eq :
     ComparableDType dtype → TileCarrier dtype → TileCarrier dtype → Bool
-  | .real, x, y => decide (x = y)
-  | .fp32, x, y => decide (x = y)
-  | .fp16, x, y => decide (x = y)
-  | .bf16, x, y => decide (x = y)
-  | .f8e4, x, y => decide (x = y)
-  | .f8e5, x, y => decide (x = y)
+  | .real, x, y => x.eq y
+  | .fp32, x, y => x.eq y
+  | .fp16, x, y => x.eq y
+  | .bf16, x, y => x.eq y
+  | .f8e4, x, y => x.eq y
+  | .f8e5, x, y => x.eq y
   | .int, x, y => decide (x = y)
   | .nat, x, y => decide (x = y)
 
 noncomputable def gt :
     ComparableDType dtype → TileCarrier dtype → TileCarrier dtype → Bool
-  | .real, x, y => decide (x > y)
-  | .fp32, x, y => decide (x > y)
-  | .fp16, x, y => decide (x > y)
-  | .bf16, x, y => decide (x > y)
-  | .f8e4, x, y => decide (x > y)
-  | .f8e5, x, y => decide (x > y)
+  | .real, x, y => y.lt x
+  | .fp32, x, y => y.lt x
+  | .fp16, x, y => y.lt x
+  | .bf16, x, y => y.lt x
+  | .f8e4, x, y => y.lt x
+  | .f8e5, x, y => y.lt x
   | .int, x, y => decide (x > y)
   | .nat, x, y => decide (x > y)
 
 noncomputable def ge :
     ComparableDType dtype → TileCarrier dtype → TileCarrier dtype → Bool
-  | .real, x, y => decide (x ≥ y)
-  | .fp32, x, y => decide (x ≥ y)
-  | .fp16, x, y => decide (x ≥ y)
-  | .bf16, x, y => decide (x ≥ y)
-  | .f8e4, x, y => decide (x ≥ y)
-  | .f8e5, x, y => decide (x ≥ y)
+  | .real, x, y => y.le x
+  | .fp32, x, y => y.le x
+  | .fp16, x, y => y.le x
+  | .bf16, x, y => y.le x
+  | .f8e4, x, y => y.le x
+  | .f8e5, x, y => y.le x
   | .int, x, y => decide (x ≥ y)
   | .nat, x, y => decide (x ≥ y)
 
@@ -231,12 +243,12 @@ noncomputable def ge :
 
 noncomputable def ne :
     ComparableDType dtype → TileCarrier dtype → TileCarrier dtype → Bool
-  | .real, x, y => decide (x ≠ y)
-  | .fp32, x, y => decide (x ≠ y)
-  | .fp16, x, y => decide (x ≠ y)
-  | .bf16, x, y => decide (x ≠ y)
-  | .f8e4, x, y => decide (x ≠ y)
-  | .f8e5, x, y => decide (x ≠ y)
+  | .real, x, y => !(x.eq y)
+  | .fp32, x, y => !(x.eq y)
+  | .fp16, x, y => !(x.eq y)
+  | .bf16, x, y => !(x.eq y)
+  | .f8e4, x, y => !(x.eq y)
+  | .f8e5, x, y => !(x.eq y)
   | .int, x, y => decide (x ≠ y)
   | .nat, x, y => decide (x ≠ y)
 
@@ -247,28 +259,31 @@ These let `simp` unfold the Bool-valued comparison forms produced by
 into ordinary propositional inequalities on the underlying carrier. Without
 these, bench proofs end up stuck on `decide ... = Bool.true` subgoals. -/
 
-@[simp] theorem real_gt_eq_true (x y : TileCarrier .real) :
-    (ComparableDType.real.gt x y = Bool.true) ↔ x > y := by
+/-! On two real numbers the comparisons are the real ones. On an infinity
+they follow the order; on NaN every comparison but `ne` is false. -/
+
+@[simp] theorem real_gt_fin (x y : ℝ) :
+    (ComparableDType.real.gt (Ext.fin x) (Ext.fin y) = Bool.true) ↔ x > y := by
   simp [gt]
 
-@[simp] theorem real_lt_eq_true (x y : TileCarrier .real) :
-    (ComparableDType.real.lt x y = Bool.true) ↔ x < y := by
+@[simp] theorem real_lt_fin (x y : ℝ) :
+    (ComparableDType.real.lt (Ext.fin x) (Ext.fin y) = Bool.true) ↔ x < y := by
   simp [lt]
 
-@[simp] theorem real_ge_eq_true (x y : TileCarrier .real) :
-    (ComparableDType.real.ge x y = Bool.true) ↔ x ≥ y := by
+@[simp] theorem real_ge_fin (x y : ℝ) :
+    (ComparableDType.real.ge (Ext.fin x) (Ext.fin y) = Bool.true) ↔ x ≥ y := by
   simp [ge]
 
-@[simp] theorem real_le_eq_true (x y : TileCarrier .real) :
-    (ComparableDType.real.le x y = Bool.true) ↔ x ≤ y := by
+@[simp] theorem real_le_fin (x y : ℝ) :
+    (ComparableDType.real.le (Ext.fin x) (Ext.fin y) = Bool.true) ↔ x ≤ y := by
   simp [le]
 
-@[simp] theorem real_eq_eq_true (x y : TileCarrier .real) :
-    (ComparableDType.real.eq x y = Bool.true) ↔ x = y := by
+@[simp] theorem real_eq_fin (x y : ℝ) :
+    (ComparableDType.real.eq (Ext.fin x) (Ext.fin y) = Bool.true) ↔ x = y := by
   simp [eq]
 
-@[simp] theorem real_ne_eq_true (x y : TileCarrier .real) :
-    (ComparableDType.real.ne x y = Bool.true) ↔ x ≠ y := by
+@[simp] theorem real_ne_fin (x y : ℝ) :
+    (ComparableDType.real.ne (Ext.fin x) (Ext.fin y) = Bool.true) ↔ x ≠ y := by
   simp [ne]
 
 @[simp] theorem int_gt_eq_true (x y : Int) :
@@ -319,7 +334,7 @@ end ComparableDType
 
 namespace FloatDType
 
-def ofWithBot : (dtype : FloatDType) → WithBot ℝ → TileCarrier dtype.toTileDType
+def ofExt : (dtype : FloatDType) → Ext → TileCarrier dtype.toTileDType
   | .real, x => x
   | .fp32, x => x
   | .fp16, x => x
@@ -327,7 +342,7 @@ def ofWithBot : (dtype : FloatDType) → WithBot ℝ → TileCarrier dtype.toTil
   | .f8e4, x => x
   | .f8e5, x => x
 
-def toWithBot : (dtype : FloatDType) → TileCarrier dtype.toTileDType → WithBot ℝ
+def toExt : (dtype : FloatDType) → TileCarrier dtype.toTileDType → Ext
   | .real, x => x
   | .fp32, x => x
   | .fp16, x => x
@@ -336,60 +351,60 @@ def toWithBot : (dtype : FloatDType) → TileCarrier dtype.toTileDType → WithB
   | .f8e5, x => x
 
 def ofReal (h : FloatDType) (x : ℝ) : TileCarrier h.toTileDType :=
-  h.ofWithBot (some x)
+  h.ofExt (.fin x)
 
 def cast (src dst : FloatDType)
     (x : TileCarrier src.toTileDType) : TileCarrier dst.toTileDType :=
-  dst.ofWithBot (src.toWithBot x)
+  dst.ofExt (src.toExt x)
 
 def storeValue (h : FloatDType) (x : TileCarrier h.toTileDType) : ℝ :=
-  (h.toWithBot x).unbotD 0
+  (h.toExt x).unbotD 0
 
-@[simp] theorem real_ofWithBot (x : WithBot ℝ) :
-    FloatDType.real.ofWithBot x = x := rfl
+@[simp] theorem real_ofExt (x : Ext) :
+    FloatDType.real.ofExt x = x := rfl
 
-@[simp] theorem real_toWithBot (x : TileCarrier FloatDType.real.toTileDType) :
-    FloatDType.real.toWithBot x = x := rfl
+@[simp] theorem real_toExt (x : TileCarrier FloatDType.real.toTileDType) :
+    FloatDType.real.toExt x = x := rfl
 
 @[simp] theorem real_ofReal (x : ℝ) :
-    FloatDType.real.ofReal x = (some x : WithBot ℝ) := rfl
+    FloatDType.real.ofReal x = Ext.fin x := rfl
 
 @[simp] theorem real_storeValue (x : TileCarrier FloatDType.real.toTileDType) :
     FloatDType.real.storeValue x = x.unbotD 0 := rfl
 
-/-- `FloatDType.fp32.ofWithBot` is the identity in the current placeholder
+/-- `FloatDType.fp32.ofExt` is the identity in the current placeholder
 implementation. Documents that fp32→bytes rounding is not yet modeled; once
 rounding is added (#129/#137), this lemma will need an explicit rounding
 adjustment. -/
-@[simp] theorem fp32_ofWithBot (x : WithBot ℝ) :
-    FloatDType.fp32.ofWithBot x = x := rfl
+@[simp] theorem fp32_ofExt (x : Ext) :
+    FloatDType.fp32.ofExt x = x := rfl
 
-@[simp] theorem fp32_toWithBot (x : TileCarrier FloatDType.fp32.toTileDType) :
-    FloatDType.fp32.toWithBot x = x := rfl
+@[simp] theorem fp32_toExt (x : TileCarrier FloatDType.fp32.toTileDType) :
+    FloatDType.fp32.toExt x = x := rfl
 
-@[simp] theorem fp16_ofWithBot (x : WithBot ℝ) :
-    FloatDType.fp16.ofWithBot x = x := rfl
+@[simp] theorem fp16_ofExt (x : Ext) :
+    FloatDType.fp16.ofExt x = x := rfl
 
-@[simp] theorem fp16_toWithBot (x : TileCarrier FloatDType.fp16.toTileDType) :
-    FloatDType.fp16.toWithBot x = x := rfl
+@[simp] theorem fp16_toExt (x : TileCarrier FloatDType.fp16.toTileDType) :
+    FloatDType.fp16.toExt x = x := rfl
 
-@[simp] theorem bf16_ofWithBot (x : WithBot ℝ) :
-    FloatDType.bf16.ofWithBot x = x := rfl
+@[simp] theorem bf16_ofExt (x : Ext) :
+    FloatDType.bf16.ofExt x = x := rfl
 
-@[simp] theorem bf16_toWithBot (x : TileCarrier FloatDType.bf16.toTileDType) :
-    FloatDType.bf16.toWithBot x = x := rfl
+@[simp] theorem bf16_toExt (x : TileCarrier FloatDType.bf16.toTileDType) :
+    FloatDType.bf16.toExt x = x := rfl
 
-@[simp] theorem f8e4_ofWithBot (x : WithBot ℝ) :
-    FloatDType.f8e4.ofWithBot x = x := rfl
+@[simp] theorem f8e4_ofExt (x : Ext) :
+    FloatDType.f8e4.ofExt x = x := rfl
 
-@[simp] theorem f8e4_toWithBot (x : TileCarrier FloatDType.f8e4.toTileDType) :
-    FloatDType.f8e4.toWithBot x = x := rfl
+@[simp] theorem f8e4_toExt (x : TileCarrier FloatDType.f8e4.toTileDType) :
+    FloatDType.f8e4.toExt x = x := rfl
 
-@[simp] theorem f8e5_ofWithBot (x : WithBot ℝ) :
-    FloatDType.f8e5.ofWithBot x = x := rfl
+@[simp] theorem f8e5_ofExt (x : Ext) :
+    FloatDType.f8e5.ofExt x = x := rfl
 
-@[simp] theorem f8e5_toWithBot (x : TileCarrier FloatDType.f8e5.toTileDType) :
-    FloatDType.f8e5.toWithBot x = x := rfl
+@[simp] theorem f8e5_toExt (x : TileCarrier FloatDType.f8e5.toTileDType) :
+    FloatDType.f8e5.toExt x = x := rfl
 
 end FloatDType
 

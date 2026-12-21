@@ -13,29 +13,39 @@ private def ptr : Op .blockPtr [2] :=
 theorem real_unspecified (s : BlockState) :
     (evalOp (.load .real (.blockPtr ptr [0]) .none .unspecified) s).map
       (fun v => (v.data (0, PUnit.unit), v.data (1, PUnit.unit))) =
-      some (some (s.readMem "x" 9), some (s.undef "x" 11)) := by
+      some (Ext.fin (s.readMem "x" 9), Ext.fin (s.undef "x" 11)) := by
   simp [evalOp, ptr, TileShape.indexToList, BlockState.paddingValue,
     BlockState.unspecifiedValue]
-  rfl
 
 theorem zero_ignores_oracle (s : BlockState) :
     (evalOp (.load .real (.blockPtr ptr [0]) .none .zero) s).map
-      (fun v => v.data (1, PUnit.unit)) = some (some 0) := by
+      (fun v => v.data (1, PUnit.unit)) = some (Ext.fin 0) := by
   simp [evalOp, ptr, TileShape.indexToList, BlockState.defaultCarrier]
-  rfl
+
+theorem nan_ignores_oracle (s : BlockState) :
+    (evalOp (.load .real (.blockPtr ptr [0]) .none .nan) s).map
+      (fun v => (v.data (0, PUnit.unit), v.data (1, PUnit.unit))) =
+      some (Ext.fin (s.readMem "x" 9), Ext.nan) := by
+  simp [evalOp, ptr, TileShape.indexToList, BlockState.paddingValue,
+    BlockState.nanCarrier]
+
+/-- An integer lane has no NaN: it reads zero. -/
+theorem nan_integer_is_zero (s : BlockState) :
+    (evalOp (.load .int (.blockPtr ptr [0]) .none .nan) s).map
+      (fun v => v.data (1, PUnit.unit)) = some 0 := by
+  simp [evalOp, ptr, TileShape.indexToList, BlockState.paddingValue,
+    BlockState.nanCarrier, BlockState.defaultCarrier]
 
 theorem unchecked_reads_ignore_padding (s : BlockState) (padding : PaddingOption) :
     (evalOp (.load .real (.blockPtr ptr []) .none padding) s).map
-      (fun v => v.data (1, PUnit.unit)) = some (some (s.readMem "x" 11)) := by
+      (fun v => v.data (1, PUnit.unit)) = some (Ext.fin (s.readMem "x" 11)) := by
   simp [evalOp, ptr, TileShape.indexToList]
-  rfl
 
 theorem rounding_model_keeps_unspecified (R : RoundingModel) (s : BlockState) :
     (evalOpR R (.load .real (.blockPtr ptr [0]) .none .unspecified) s).map
-      (fun v => v.data (1, PUnit.unit)) = some (some (s.undef "x" 11)) := by
+      (fun v => v.data (1, PUnit.unit)) = some (Ext.fin (s.undef "x" 11)) := by
   simp [evalOpR, ptr, TileShape.indexToList, BlockState.paddingValue,
     BlockState.unspecifiedValue]
-  rfl
 
 theorem nonzero_oracle_changes_tail (s : BlockState) (hu : s.undef "x" 11 = 7) :
     evalOp (.load .real (.blockPtr ptr [0]) .none .unspecified) s ≠
@@ -45,8 +55,6 @@ theorem nonzero_oracle_changes_tail (s : BlockState) (hu : s.undef "x" 11 = 7) :
     v.map (fun tile => tile.data (1, PUnit.unit))) h
   simp [evalOp, ptr, TileShape.indexToList, BlockState.paddingValue,
     BlockState.unspecifiedValue, BlockState.defaultCarrier, hu] at hh
-  have bad : (7 : ℝ) = 0 := Option.some.inj hh
-  norm_num at bad
 
 theorem structural_unspecified {α : Type} [Inhabited α]
     (M : FP.Structural.Algebra α) (s : FP.Structural.State α) :

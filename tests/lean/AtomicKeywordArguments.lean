@@ -127,10 +127,9 @@ is the value the cell held. -/
 example (s : BlockState) (O : RegionName) (v : Tile .real []) :
     (rmwDispatch .xchg (.region (Region.cast O) (.constNat 5)) v none
         (fun _ => Bool.false) s).map (fun x => x.2.data PUnit.unit) =
-      some (some (s.undef O 5)) := by
+      some (Ext.fin (s.undef O 5)) := by
   simp [rmwDispatch, foldAtomicRMWIndices, TileShape.allIndices,
     BlockState.paddingValue, BlockState.unspecifiedValue]
-  rfl
 
 /-- error: tl.atomic_cas: Triton has no `mask` keyword on atomic_cas -/
 #guard_msgs in

@@ -63,7 +63,7 @@ theorem fa1_postLoop_correct_strided
     simp only [Nat.add_mul, Nat.add_assoc] at h ⊢
     exact h
   let outTile : Tile .real [M, D] :=
-    ⟨fun i => some
+    ⟨fun i => Ext.fin 
       (StreamingAccumulator.oPartial Q numKVBlocks K V scale numKVBlocks i /
         StreamingAccumulator.lPartial Q numKVBlocks K scale numKVBlocks i.1)⟩
   let oPtrs : Tile .nat [M, D] :=
@@ -75,7 +75,7 @@ theorem fa1_postLoop_correct_strided
     sOut.setReg "o_ptrs" .nat [M, D] oPtrs
   let sFinal : BlockState :=
     (TileShape.allIndices [M, D]).foldl
-      (fun acc i => acc.writeMem outReg (oPtrs.data i) (WithBot.unbotD 0 (outTile.data i)))
+      (fun acc i => acc.writeMem outReg (oPtrs.data i) (Ext.unbotD 0 (outTile.data i)))
       sPtrs
   have hOut :
       stepStmt
@@ -161,7 +161,7 @@ theorem fa1_postLoop_correct_strided
     simp [oPtrs, Nat.add_mul, Nat.add_assoc]]
   rw [BlockState.scatter_readback_nd (s := sPtrs)
     (offsetFn := fun i : TileIndex [M, D] => oPtrs.data i)
-    (valueFn := fun i : TileIndex [M, D] => WithBot.unbotD 0 (outTile.data i))
+    (valueFn := fun i : TileIndex [M, D] => Ext.unbotD 0 (outTile.data i))
     h_inj_oPtrs idx]
   simp [attentionReal, outTile,
         StreamingAccumulator.streaming_eq_attentionReal hBk Q numKVBlocks hNumKVBlocks K V scale idx
@@ -216,7 +216,7 @@ theorem fa1_postLoop_correct_strided_causal_raw
     simp only [Nat.add_mul, Nat.add_assoc] at h ⊢
     exact h
   let outTile : Tile .real [M, D] :=
-    ⟨fun i => some
+    ⟨fun i => Ext.fin 
       (FA1MathCausal.oPartial Bk (qb * M) Q numKVBlocks K V scale numKVBlocks i /
         FA1MathCausal.lPartial Bk (qb * M) Q numKVBlocks K scale numKVBlocks i.1)⟩
   let oPtrs : Tile .nat [M, D] :=
@@ -228,7 +228,7 @@ theorem fa1_postLoop_correct_strided_causal_raw
     sOut.setReg "o_ptrs" .nat [M, D] oPtrs
   let sFinal : BlockState :=
     (TileShape.allIndices [M, D]).foldl
-      (fun acc i => acc.writeMem outReg (oPtrs.data i) (WithBot.unbotD 0 (outTile.data i)))
+      (fun acc i => acc.writeMem outReg (oPtrs.data i) (Ext.unbotD 0 (outTile.data i)))
       sPtrs
   have hOut :
       stepStmt
@@ -314,7 +314,7 @@ theorem fa1_postLoop_correct_strided_causal_raw
     simp [oPtrs, Nat.add_mul, Nat.add_assoc]]
   rw [BlockState.scatter_readback_nd (s := sPtrs)
     (offsetFn := fun i : TileIndex [M, D] => oPtrs.data i)
-    (valueFn := fun i : TileIndex [M, D] => WithBot.unbotD 0 (outTile.data i))
+    (valueFn := fun i : TileIndex [M, D] => Ext.unbotD 0 (outTile.data i))
     h_inj_oPtrs idx]
   simp [outTile]
 

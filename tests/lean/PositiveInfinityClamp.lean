@@ -27,14 +27,20 @@ theorem source_precision :
     source.surfaceBody[1]? = some (.assign .real [] "capped"
       (.compute (.alg .fp32 (.minPosInf (.ref .real [] "v"))))) := by rfl
 
-/-- Real semantics of this operation does not require a finite replacement
-for +infinity, even when the operand contains the model's negative infinity. -/
+/-- Real semantics: `min(x, +inf)` is `x`, except that NaN gives `+inf`
+(Triton's minimum returns the operand that is a number). -/
 theorem real_minimum (e : Op .real sh) (s : BlockState) :
-    evalOp (.minPosInf e) s = evalOp e s := by
+    evalOp (.minPosInf e) s =
+      (evalOp e s).map (Tile.uop fun x => if x = Ext.nan then Ext.posInf else x) := by
   simp only [evalOp]
   cases h : evalOp e s with
   | none => rfl
-  | some v => rfl
+  | some v =>
+      refine congrArg some (Tile.ext fun i => ?_)
+      show Ext.minNum (v.data i) Ext.posInf =
+        if v.data i = Ext.nan then Ext.posInf else v.data i
+      generalize v.data i = x
+      cases x <;> simp [Ext.minNum, Ext.lt]
 
 /-- FP evaluation calls the backend's minimum-with-infinity interpretation;
 this intentionally does not assert that its output equals the input. -/

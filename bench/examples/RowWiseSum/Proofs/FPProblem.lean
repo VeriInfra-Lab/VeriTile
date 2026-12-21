@@ -41,11 +41,11 @@ end IO.FP
 section
 variable (nCol B : Nat)
 
-def original : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext nCol B) (IO.FP.admissible nCol B) where
+def original : RoundedKernelPair.Program (IO.FP.io Triton.Ext nCol B) (IO.FP.admissible nCol B) where
   launches := fun _ => [.single (row_wise_sumKernel "x" "y" nCol B)]
   outputPrecision := [.real]
 
-def candidate : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext nCol B) (IO.FP.admissible nCol B) where
+def candidate : RoundedKernelPair.Program (IO.FP.io Triton.Ext nCol B) (IO.FP.admissible nCol B) where
   launches := fun _ => [.single (row_wise_sum_reversedKernel "x" "y" nCol B)]
   outputPrecision := [.real]
 

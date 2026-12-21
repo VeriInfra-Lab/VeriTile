@@ -133,15 +133,15 @@ private theorem online_welford_step
       "S" .real [] (Tile.scalar ssum')
   refine ⟨s', ?_, ?_⟩
   · -- Reduce loop body via simp; remaining goal is structural equality of
-    -- WithBot ℝ arithmetic terms (↑a + ↑b vs ↑(a + b) etc.) which matches via
-    -- WithBot.coe_add / coe_mul in reverse, plus rfl on the outer setReg shell.
+    -- Ext arithmetic terms (↑a + ↑b vs ↑(a + b) etc.) which matches via
+    -- Ext.coe_add / coe_mul in reverse, plus rfl on the outer setReg shell.
     simp [onlineWelfordLoopBody, stepStmts, stepStmt, Tile.bop,
       Tile.natToReal, NumericDType.add, NumericDType.mul, NumericDType.sub,
       NumericDType.div, BlockState.readMem, hM, hS, hpidReg,
       xi, m, ssum, delta, m', delta2, ssum', s',
-      WithBot.realAdd, WithBot.realSub, WithBot.realMul, WithBot.realDiv,
+      Ext.realAdd, Ext.realSub, Ext.realMul, Ext.realDiv,
       BlockState.setReg]
-    rfl
+    first | rfl | (simp only [sub_eq_add_neg, neg_add, add_comm, add_left_comm]) | ring_nf
   · simp [P_welford, s', InputRowLoadedAt, welfordMean, welfordS, hi, xi, m,
       ssum, delta, m', delta2, ssum', hpidReg, hpid, hxi]
     intro j
@@ -208,7 +208,7 @@ theorem welford_eq_two_pass_total {n : Nat} (x : Fin n → ℝ) :
 /-- The three register initializations preceding the shared online loop. -/
 def loopInitial (s : BlockState) : BlockState :=
   ((s.setReg "pid" .nat [] (Tile.scalar (s.pids 0))).setReg
-    "M" .real [] (Tile.scalar (some 0))).setReg "S" .real [] (Tile.scalar (some 0))
+    "M" .real [] (Tile.scalar (Ext.fin 0))).setReg "S" .real [] (Tile.scalar (Ext.fin 0))
 
 /-- The online loop computes the two-pass statistics and leaves all memory
 unchanged. This also supplies the loop proof for real LayerNorm correctness. -/
@@ -223,7 +223,7 @@ theorem welford_loop_run (N rowStride : Nat) (xReg : RegionName) (s : BlockState
       ∀ (r : RegionName) o, (loopInitial s).mem r o = s.mem r o := by
     refine ⟨?_, fun r o => rfl⟩
     simp [P_welford, loopInitial, welfordMean, welfordS]
-    exact ⟨rfl, hx⟩
+    exact hx
   obtain ⟨t, he, hp, hm⟩ := forLoop_inv
     (idx := "i") (n := N) (body := onlineWelfordLoopBody xReg rowStride)
     (P := fun k t => P_welford rowStride xs xReg s.pid k t ∧
@@ -297,7 +297,7 @@ theorem online_region_run (N stride : Nat) (hWord : N < 2^64) (s : BlockState) (
   have hmod : N % 18446744073709551616 = N :=
     Nat.mod_eq_of_lt (by simpa using hWord)
   obtain ⟨t, he, hM, hS, _, _, hmem⟩ := welford_loop_run N stride "x" s xs hx
-  let counted := t.setReg "count" .real [] (Tile.scalar (some (N:ℝ)))
+  let counted := t.setReg "count" .real [] (Tile.scalar (Ext.fin (N:ℝ)))
   let result := (counted.writeMem "mean" 0 (twoPassMean xs)).writeMem "var" 0 (twoPassS xs / N)
   refine ⟨result, ?_, ?_, ?_, ?_⟩
   · simp [onlineStatements, onlineMathKernel, exec, stepStmts, stepStmt, evalOp.eq_def,

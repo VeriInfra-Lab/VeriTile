@@ -652,6 +652,8 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .advanceBlockPtrDyn ptr deltas =>
       ptr.FlattenOk ∧ ∀ delta ∈ deltas, delta.FlattenOk
   | .load d mem mask padding =>
+      -- NaN padding is not a zero of the flat memory: outside this bridge.
+      padding ≠ .nan ∧
       (d ≠ .ptr ∧ d ≠ .blockPtr) ∧
       (match mem with
         | .region _ off => off.FlattenOk
@@ -801,6 +803,8 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .advanceBlockPtrDyn ptr deltas =>
       ptr.FlattenOkR ∧ ∀ delta ∈ deltas, delta.FlattenOkR
   | .load d mem mask padding =>
+      -- NaN padding is not a zero of the flat memory: outside this bridge.
+      padding ≠ .nan ∧
       (d ≠ .ptr ∧ d ≠ .blockPtr) ∧
       (match mem with
         | .region _ off => off.FlattenOkR
@@ -2120,15 +2124,18 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
               some (v.data PUnit.unit)) <;>
             simp [FlatAlloc.trTile, FlatAlloc.trCarrier_advance]
   | _, _, .load d mem mask padding, s, hms, hok, hu => by
+      have hnan : padding ≠ .nan := by
+        cases mem <;> cases mask <;> (simp only [Op.FlattenOk] at hok; exact hok.1)
       rw [FlatAlloc.flattenOp_load (padding := padding),
-        evalOp_load_padding_of_undef_zero _ _ _ _ _ (show (A.flattenState s).undef = fun _ _ => 0 from rfl),
-        evalOp_load_padding_of_undef_zero _ _ _ _ _ hu]
+        evalOp_load_padding_of_undef_zero _ _ _ _ _ (show (A.flattenState s).undef = fun _ _ => 0 from rfl) hnan,
+        evalOp_load_padding_of_undef_zero _ _ _ _ _ hu hnan]
       cases mem with
       | region r off =>
           cases mask with
           | none =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
+              replace hok := hok.2
               obtain ⟨hdt, hokmem, hokmask⟩ := hok
               obtain ⟨hmsmem, hmsmask, haddr⟩ := hms
               simp only [MemAccess.ActiveAddressSafe,
@@ -2160,6 +2167,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
           | mask m =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
+              replace hok := hok.2
               obtain ⟨hdt, hokmem, hokmask⟩ := hok
               obtain ⟨hmsmem, hmsmask, haddr⟩ := hms
               simp only [MemAccess.ActiveAddressSafe,
@@ -2211,6 +2219,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
+              replace hok := hok.2
               obtain ⟨hdt, hokmem, hkm, hko⟩ := hok
               obtain ⟨hmsmem, ⟨hmm, hmo⟩, haddr⟩ := hms
               simp only [MemAccess.ActiveAddressSafe,
@@ -2273,6 +2282,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
           | none =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
+              replace hok := hok.2
               obtain ⟨hdt, hokmem, hokmask⟩ := hok
               obtain ⟨hmsmem, hmsmask, haddr⟩ := hms
               simp only [MemAccess.ActiveAddressSafe,
@@ -2299,6 +2309,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
           | mask m =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
+              replace hok := hok.2
               obtain ⟨hdt, hokmem, hokmask⟩ := hok
               obtain ⟨hmsmem, hmsmask, haddr⟩ := hms
               simp only [MemAccess.ActiveAddressSafe,
@@ -2344,6 +2355,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
+              replace hok := hok.2
               obtain ⟨hdt, hokmem, hkm, hko⟩ := hok
               obtain ⟨hmsmem, ⟨hmm, hmo⟩, haddr⟩ := hms
               simp only [MemAccess.ActiveAddressSafe,
@@ -2399,6 +2411,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
           | none =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
+              replace hok := hok.2
               obtain ⟨hdt, hokmem, hokmask⟩ := hok
               obtain ⟨hmsmem, hmsmask, haddr⟩ := hms
               simp only [MemAccess.ActiveAddressSafe,
@@ -2436,6 +2449,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
           | mask m =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
+              replace hok := hok.2
               obtain ⟨hdt, hokmem, hokmask⟩ := hok
               obtain ⟨hmsmem, hmsmask, haddr⟩ := hms
               simp only [MemAccess.ActiveAddressSafe,
@@ -2493,6 +2507,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
+              replace hok := hok.2
               obtain ⟨hdt, hokmem, hkm, hko⟩ := hok
               obtain ⟨hmsmem, ⟨hmm, hmo⟩, haddr⟩ := hms
               simp only [MemAccess.ActiveAddressSafe,

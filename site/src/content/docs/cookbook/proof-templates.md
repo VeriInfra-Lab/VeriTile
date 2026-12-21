@@ -176,7 +176,7 @@ plumbing. Standard helpers in `Semantics/Scalar.lean`:
 
 - `ComparableDType.real_{gt,lt,ge,le,eq,ne}_eq_true` — Bool↔Prop bridge.
 
-For optional inputs, first establish the `WithBot`/`Option` constructor cases,
+For optional inputs, first establish the `Ext` constructor cases,
 then apply the scalar comparison bridge. Do not assume a theorem from a retired
 standalone task module is exported by the shared library.
 

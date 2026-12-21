@@ -144,313 +144,413 @@ def Tile.split {dtype shape}
     (side : Fin 2) (x : Tile dtype (shape ++ [2])) : Tile dtype shape :=
   ⟨fun i => x.data (TileShape.appendAxisIndex shape i side)⟩
 
-/-! ### Lifted unary functions on `WithBot ℝ`
+/-! ### Lifted unary functions on `Ext`
 
-`exp(-∞) = 0` and `sigmoid(-∞) = 0` are the IEEE-faithful values; this is what
-makes the OnlineSoftmax `m`-seed flow correctly: with `m_0 = ⊥`, the first
-iteration's `exp(m_0 - m_1) * l_0 = exp(⊥) * 0 = 0 * 0 = 0`, recovering the
-correct base-case `l_1 = exp(x_0 - x_0) = 1`. -/
+On a real number each function is the real function, total as in Mathlib: the
+value at a point outside the domain (`log` of a negative number, a division
+by zero) is Mathlib's, not an infinity or NaN. On `-∞`, `+∞` and NaN the value
+is the IEEE-754 one. `exp(-∞) = 0` is what makes the OnlineSoftmax `m`-seed
+flow: with `m_0 = ⊥`, the first iteration's `exp(m_0 - m_1) * l_0` is `0`. -/
 
-noncomputable def WithBot.realExp : WithBot ℝ → WithBot ℝ
-  | none   => some 0           -- exp(-∞) = 0
-  | some r => some (Real.exp r)
+noncomputable def Ext.realExp : Ext → Ext
+  | .fin r => .fin (Real.exp r)
+  | .negInf => .fin 0
+  | .posInf => .posInf
+  | .nan => .nan
 
-noncomputable def WithBot.realLog : WithBot ℝ → WithBot ℝ
-  | none   => none
-  | some r => some (Real.log r)
+noncomputable def Ext.realLog : Ext → Ext
+  | .fin r => .fin (Real.log r)
+  | .negInf => .nan
+  | .posInf => .posInf
+  | .nan => .nan
 
-noncomputable def WithBot.realExpm1 : WithBot ℝ → WithBot ℝ
-  | none   => some (-1)
-  | some r => some (Real.exp r - 1)
+noncomputable def Ext.realExpm1 : Ext → Ext
+  | .fin r => .fin (Real.exp r - 1)
+  | .negInf => .fin (-1)
+  | .posInf => .posInf
+  | .nan => .nan
 
-noncomputable def WithBot.realLog1p : WithBot ℝ → WithBot ℝ
-  | none   => none
-  | some r => some (Real.log (1 + r))
+noncomputable def Ext.realLog1p : Ext → Ext
+  | .fin r => .fin (Real.log (1 + r))
+  | .negInf => .nan
+  | .posInf => .posInf
+  | .nan => .nan
 
-noncomputable def WithBot.realLog2 : WithBot ℝ → WithBot ℝ
-  | none   => none
-  | some r => some (Real.log r / Real.log 2)
+noncomputable def Ext.realLog2 : Ext → Ext
+  | .fin r => .fin (Real.log r / Real.log 2)
+  | .negInf => .nan
+  | .posInf => .posInf
+  | .nan => .nan
 
-noncomputable def WithBot.realExp2 : WithBot ℝ → WithBot ℝ
-  | none   => some 0
-  | some r => some (Real.exp (r * Real.log 2))
+noncomputable def Ext.realExp2 : Ext → Ext
+  | .fin r => .fin (Real.exp (r * Real.log 2))
+  | .negInf => .fin 0
+  | .posInf => .posInf
+  | .nan => .nan
 
-noncomputable def WithBot.realSigmoid : WithBot ℝ → WithBot ℝ
-  | none   => some 0           -- sigmoid(-∞) = 0
-  | some r => some (Real.sigmoid r)
+noncomputable def Ext.realSigmoid : Ext → Ext
+  | .fin r => .fin (Real.sigmoid r)
+  | .negInf => .fin 0
+  | .posInf => .fin 1
+  | .nan => .nan
 
-noncomputable def WithBot.realSqrt : WithBot ℝ → WithBot ℝ
-  | none   => none             -- sqrt(-∞) undefined
-  | some r => some (Real.sqrt r)
+noncomputable def Ext.realSqrt : Ext → Ext
+  | .fin r => .fin (Real.sqrt r)
+  | .negInf => .nan
+  | .posInf => .posInf
+  | .nan => .nan
 
-noncomputable def WithBot.realRsqrt : WithBot ℝ → WithBot ℝ
-  | none   => none             -- rsqrt(-∞) undefined
-  | some r => some (1 / Real.sqrt r)
+noncomputable def Ext.realRsqrt : Ext → Ext
+  | .fin r => .fin (1 / Real.sqrt r)
+  | .negInf => .nan
+  | .posInf => .fin 0
+  | .nan => .nan
 
-noncomputable def WithBot.realTanh : WithBot ℝ → WithBot ℝ
-  | none   => some (-1)        -- tanh(-∞) = -1
-  | some r => some (Real.tanh r)
+noncomputable def Ext.realTanh : Ext → Ext
+  | .fin r => .fin (Real.tanh r)
+  | .negInf => .fin (-1)
+  | .posInf => .fin 1
+  | .nan => .nan
 
-noncomputable def WithBot.realSin : WithBot ℝ → WithBot ℝ
-  | none   => none
-  | some r => some (Real.sin r)
+noncomputable def Ext.realSin : Ext → Ext
+  | .fin r => .fin (Real.sin r)
+  | .negInf => .nan
+  | .posInf => .nan
+  | .nan => .nan
 
-noncomputable def WithBot.realCos : WithBot ℝ → WithBot ℝ
-  | none   => none
-  | some r => some (Real.cos r)
+noncomputable def Ext.realCos : Ext → Ext
+  | .fin r => .fin (Real.cos r)
+  | .negInf => .nan
+  | .posInf => .nan
+  | .nan => .nan
 
-noncomputable def WithBot.realTan : WithBot ℝ → WithBot ℝ
-  | none   => none
-  | some r => some (Real.tan r)
+noncomputable def Ext.realTan : Ext → Ext
+  | .fin r => .fin (Real.tan r)
+  | .negInf => .nan
+  | .posInf => .nan
+  | .nan => .nan
 
-noncomputable def WithBot.realAtan : WithBot ℝ → WithBot ℝ
-  | none   => some (-(Real.pi / 2))
-  | some r => some (Real.arctan r)
+noncomputable def Ext.realAtan : Ext → Ext
+  | .fin r => .fin (Real.arctan r)
+  | .negInf => .fin (-(Real.pi / 2))
+  | .posInf => .fin (Real.pi / 2)
+  | .nan => .nan
 
-noncomputable def WithBot.realCosh : WithBot ℝ → WithBot ℝ
-  | none   => none
-  | some r => some (Real.cosh r)
+noncomputable def Ext.realCosh : Ext → Ext
+  | .fin r => .fin (Real.cosh r)
+  | .negInf => .posInf
+  | .posInf => .posInf
+  | .nan => .nan
 
-noncomputable def WithBot.realSinh : WithBot ℝ → WithBot ℝ
-  | none   => none
-  | some r => some (Real.sinh r)
+noncomputable def Ext.realSinh : Ext → Ext
+  | .fin r => .fin (Real.sinh r)
+  | .negInf => .negInf
+  | .posInf => .posInf
+  | .nan => .nan
 
-noncomputable def WithBot.realErf : WithBot ℝ → WithBot ℝ
-  | none   => some (-1)        -- erf(-∞) = -1
-  | some r => some (VeriTile.Math.realErf r)
+noncomputable def Ext.realErf : Ext → Ext
+  | .fin r => .fin (VeriTile.Math.realErf r)
+  | .negInf => .fin (-1)
+  | .posInf => .fin 1
+  | .nan => .nan
 
-/-- `⊥`-propagating element-wise power on `WithBot ℝ` (`Op.pow` carrier
-semantics): `Real.rpow` on two finite lanes, `⊥` if either lane is `⊥`,
-matching the uniform `Option.map₂` propagation of `WithBot.realSub` /
-`WithBot.realMul` / `WithBot.realDiv`. -/
-noncomputable def WithBot.realPow : WithBot ℝ → WithBot ℝ → WithBot ℝ :=
-  Option.map₂ Real.rpow
+/-- Element-wise power (`Op.pow` carrier semantics): `Real.rpow` on two real
+numbers; the IEEE-754 value when an operand is infinite; NaN when an operand
+is NaN. -/
+noncomputable def Ext.realPow : Ext → Ext → Ext
+  | .nan, _ | _, .nan => .nan
+  | .fin a, .fin b => .fin (Real.rpow a b)
+  | .posInf, .fin b => if 0 < b then .posInf else if b = 0 then .fin 1 else .fin 0
+  | .fin a, .posInf => if 1 < |a| then .posInf else if |a| = 1 then .fin 1 else .fin 0
+  | .fin a, .negInf => if 1 < |a| then .fin 0 else if |a| = 1 then .fin 1 else .posInf
+  | .posInf, .posInf => .posInf
+  | .posInf, .negInf => .fin 0
+  | .negInf, _ => .nan
 
 /-- The mathematical interpretation of native integer power. Integer exponents
-stay exact; bottom bases propagate. This definition imposes no FP backend law. -/
-noncomputable def WithBot.realPowi (x : WithBot ℝ) (n : Int) : WithBot ℝ :=
-  x.map (fun a => a ^ n)
+stay exact on a real base. This definition imposes no FP backend law. -/
+noncomputable def Ext.realPowi : Ext → Int → Ext
+  | .nan, _ => .nan
+  | .fin x, n => .fin (x ^ n)
+  | .posInf, n => if 0 < n then .posInf else if n = 0 then .fin 1 else .fin 0
+  | .negInf, n =>
+      if 0 < n then (if Even n then .posInf else .negInf) else if n = 0 then .fin 1 else .fin 0
 
-@[simp] theorem WithBot.realPowi_some (x : ℝ) (n : Int) :
-    WithBot.realPowi (some x) n = some (x ^ n) := rfl
+@[simp] theorem Ext.realPowi_some (x : ℝ) (n : Int) :
+    Ext.realPowi (.fin x) n = .fin (x ^ n) := rfl
 
 /-- Exponent two is a square only on the mathematical channel. -/
-theorem WithBot.realPowi_two (x : WithBot ℝ) :
-    WithBot.realPowi x 2 = WithBot.realMul x x := by
-  cases x using Option.rec with
-  | none => rfl
-  | some x =>
-      change some (x ^ (2 : Int)) = some (x * x)
+theorem Ext.realPowi_two (x : Ext) :
+    Ext.realPowi x 2 = Ext.realMul x x := by
+  cases x with
+  | fin x =>
+      change Ext.fin (x ^ (2 : Int)) = Ext.fin (x * x)
       simp [zpow_ofNat, pow_two]
+  | posInf => simp [Ext.realPowi, Ext.realMul, Ext.mul, Ext.isZero, Ext.positive]
+  | negInf =>
+      have h : Even (2 : Int) := ⟨1, rfl⟩
+      simp [Ext.realPowi, Ext.realMul, Ext.mul, Ext.isZero, Ext.positive, h]
+  | nan => rfl
 
 /-- Broadcasting for mixed real-base/integer-exponent tiles. -/
 noncomputable def Tile.libdevicePowi (bc : Broadcast a b out)
     (x : Tile .real a) (n : Tile .int b) : Tile .real out :=
-  ⟨fun i => WithBot.realPowi (x.data (bc.leftIndex i)) (n.data (bc.rightIndex i))⟩
+  ⟨fun i => Ext.realPowi (x.data (bc.leftIndex i)) (n.data (bc.rightIndex i))⟩
 
 @[simp] theorem Tile.libdevicePowi_data (bc : Broadcast a b out)
     (x : Tile .real a) (n : Tile .int b) (i : TileIndex out) :
     (Tile.libdevicePowi bc x n).data i =
-      WithBot.realPowi (x.data (bc.leftIndex i)) (n.data (bc.rightIndex i)) := rfl
+      Ext.realPowi (x.data (bc.leftIndex i)) (n.data (bc.rightIndex i)) := rfl
 
-noncomputable def ScanOp.eval : ScanOp → List (WithBot ℝ) → WithBot ℝ
-  | .sum, xs => xs.foldl WithBot.realAdd ((0 : ℝ) : WithBot ℝ)
-  | .prod, xs => xs.foldl WithBot.realMul ((1 : ℝ) : WithBot ℝ)
-  | .max, xs => xs.foldl (fun acc x => if acc ≤ x then x else acc) (⊥ : WithBot ℝ)
-  | .min, [] => ⊥
+noncomputable def ScanOp.eval : ScanOp → List (Ext) → Ext
+  | .sum, xs => xs.foldl Ext.realAdd ((0 : ℝ) : Ext)
+  | .prod, xs => xs.foldl Ext.realMul ((1 : ℝ) : Ext)
+  | .max, xs => xs.foldl (fun acc x => if acc ≤ x then x else acc) Ext.negInf
+  | .min, [] => Ext.negInf
   | .min, x :: xs => xs.foldl (fun acc x => if acc ≤ x then acc else x) x
 
 /-- `ScanOp.sum.eval` unfolds to the standard `foldl + 0` pattern over
-`WithBot.realAdd`. Useful for cumsum kernel proofs. -/
-@[simp] theorem ScanOp.eval_sum (xs : List (WithBot ℝ)) :
-    ScanOp.eval .sum xs = xs.foldl WithBot.realAdd ((0 : ℝ) : WithBot ℝ) := rfl
+`Ext.realAdd`. Useful for cumsum kernel proofs. -/
+@[simp] theorem ScanOp.eval_sum (xs : List (Ext)) :
+    ScanOp.eval .sum xs = xs.foldl Ext.realAdd ((0 : ℝ) : Ext) := rfl
 
 /-- `ScanOp.prod.eval` unfolds to the standard `foldl * 1` pattern over
-`WithBot.realMul`. -/
-@[simp] theorem ScanOp.eval_prod (xs : List (WithBot ℝ)) :
-    ScanOp.eval .prod xs = xs.foldl WithBot.realMul ((1 : ℝ) : WithBot ℝ) := rfl
+`Ext.realMul`. -/
+@[simp] theorem ScanOp.eval_prod (xs : List (Ext)) :
+    ScanOp.eval .prod xs = xs.foldl Ext.realMul ((1 : ℝ) : Ext) := rfl
 
 /-- `ScanOp.max.eval` unfolds to `foldl` with the strict-less-than
-comparator over `WithBot ℝ`. -/
-@[simp] theorem ScanOp.eval_max (xs : List (WithBot ℝ)) :
+comparator over `Ext`. -/
+@[simp] theorem ScanOp.eval_max (xs : List (Ext)) :
     ScanOp.eval .max xs =
-      xs.foldl (fun acc x => if acc ≤ x then x else acc) (⊥ : WithBot ℝ) := rfl
+      xs.foldl (fun acc x => if acc ≤ x then x else acc) Ext.negInf := rfl
 
 /-- `ScanOp.min.eval` on the empty list yields `⊥`. -/
 @[simp] theorem ScanOp.eval_min_nil :
-    ScanOp.eval .min ([] : List (WithBot ℝ)) = (⊥ : WithBot ℝ) := rfl
+    ScanOp.eval .min ([] : List (Ext)) = Ext.negInf := rfl
 
 /-- `ScanOp.min.eval` on `x :: xs` folds with the strict-greater-than
 comparator starting from `x`. -/
-@[simp] theorem ScanOp.eval_min_cons (x : WithBot ℝ) (xs : List (WithBot ℝ)) :
+@[simp] theorem ScanOp.eval_min_cons (x : Ext) (xs : List (Ext)) :
     ScanOp.eval .min (x :: xs) =
       xs.foldl (fun acc x => if acc ≤ x then acc else x) x := rfl
 
-@[simp] theorem WithBot.realExp_some (r : ℝ) :
-    WithBot.realExp (some r) = some (Real.exp r) := rfl
-@[simp] theorem WithBot.realLog_some (r : ℝ) :
-    WithBot.realLog (some r) = some (Real.log r) := rfl
-@[simp] theorem WithBot.realLog2_some (r : ℝ) :
-    WithBot.realLog2 (some r) = some (Real.log r / Real.log 2) := rfl
-@[simp] theorem WithBot.realExp2_some (r : ℝ) :
-    WithBot.realExp2 (some r) = some (Real.exp (r * Real.log 2)) := rfl
-@[simp] theorem WithBot.realSigmoid_some (r : ℝ) :
-    WithBot.realSigmoid (some r) = some (Real.sigmoid r) := rfl
-@[simp] theorem WithBot.realSqrt_some (r : ℝ) :
-    WithBot.realSqrt (some r) = some (Real.sqrt r) := rfl
-@[simp] theorem WithBot.realRsqrt_some (r : ℝ) :
-    WithBot.realRsqrt (some r) = some (1 / Real.sqrt r) := rfl
-@[simp] theorem WithBot.realTanh_some (r : ℝ) :
-    WithBot.realTanh (some r) = some (Real.tanh r) := rfl
-@[simp] theorem WithBot.realSin_some (r : ℝ) :
-    WithBot.realSin (some r) = some (Real.sin r) := rfl
-@[simp] theorem WithBot.realCos_some (r : ℝ) :
-    WithBot.realCos (some r) = some (Real.cos r) := rfl
-@[simp] theorem WithBot.realTan_some (r : ℝ) :
-    WithBot.realTan (some r) = some (Real.tan r) := rfl
-@[simp] theorem WithBot.realAtan_some (r : ℝ) :
-    WithBot.realAtan (some r) = some (Real.arctan r) := rfl
-@[simp] theorem WithBot.realCosh_some (r : ℝ) :
-    WithBot.realCosh (some r) = some (Real.cosh r) := rfl
-@[simp] theorem WithBot.realSinh_some (r : ℝ) :
-    WithBot.realSinh (some r) = some (Real.sinh r) := rfl
-@[simp] theorem WithBot.realErf_some (r : ℝ) :
-    WithBot.realErf (some r) = some (VeriTile.Math.realErf r) := rfl
-@[simp] theorem WithBot.realPow_some (a b : ℝ) :
-    WithBot.realPow (some a) (some b) = some (Real.rpow a b) := rfl
+@[simp] theorem Ext.realExp_some (r : ℝ) :
+    Ext.realExp (.fin r) = .fin (Real.exp r) := rfl
+@[simp] theorem Ext.realLog_some (r : ℝ) :
+    Ext.realLog (.fin r) = .fin (Real.log r) := rfl
+@[simp] theorem Ext.realExpm1_some (r : ℝ) :
+    Ext.realExpm1 (.fin r) = .fin (Real.exp r - 1) := rfl
+@[simp] theorem Ext.realLog1p_some (r : ℝ) :
+    Ext.realLog1p (.fin r) = .fin (Real.log (1 + r)) := rfl
+@[simp] theorem Ext.realLog2_some (r : ℝ) :
+    Ext.realLog2 (.fin r) = .fin (Real.log r / Real.log 2) := rfl
+@[simp] theorem Ext.realExp2_some (r : ℝ) :
+    Ext.realExp2 (.fin r) = .fin (Real.exp (r * Real.log 2)) := rfl
+@[simp] theorem Ext.realSigmoid_some (r : ℝ) :
+    Ext.realSigmoid (.fin r) = .fin (Real.sigmoid r) := rfl
+@[simp] theorem Ext.realSqrt_some (r : ℝ) :
+    Ext.realSqrt (.fin r) = .fin (Real.sqrt r) := rfl
+@[simp] theorem Ext.realRsqrt_some (r : ℝ) :
+    Ext.realRsqrt (.fin r) = .fin (1 / Real.sqrt r) := rfl
+@[simp] theorem Ext.realTanh_some (r : ℝ) :
+    Ext.realTanh (.fin r) = .fin (Real.tanh r) := rfl
+@[simp] theorem Ext.realSin_some (r : ℝ) :
+    Ext.realSin (.fin r) = .fin (Real.sin r) := rfl
+@[simp] theorem Ext.realCos_some (r : ℝ) :
+    Ext.realCos (.fin r) = .fin (Real.cos r) := rfl
+@[simp] theorem Ext.realTan_some (r : ℝ) :
+    Ext.realTan (.fin r) = .fin (Real.tan r) := rfl
+@[simp] theorem Ext.realAtan_some (r : ℝ) :
+    Ext.realAtan (.fin r) = .fin (Real.arctan r) := rfl
+@[simp] theorem Ext.realCosh_some (r : ℝ) :
+    Ext.realCosh (.fin r) = .fin (Real.cosh r) := rfl
+@[simp] theorem Ext.realSinh_some (r : ℝ) :
+    Ext.realSinh (.fin r) = .fin (Real.sinh r) := rfl
+@[simp] theorem Ext.realErf_some (r : ℝ) :
+    Ext.realErf (.fin r) = .fin (VeriTile.Math.realErf r) := rfl
+@[simp] theorem Ext.realPow_some (a b : ℝ) :
+    Ext.realPow (.fin a) (.fin b) = .fin (Real.rpow a b) := rfl
 
-@[simp] theorem WithBot.realExp_bot :
-    WithBot.realExp (⊥ : WithBot ℝ) = ((0 : ℝ) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realExp2_bot :
-    WithBot.realExp2 (⊥ : WithBot ℝ) = ((0 : ℝ) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realSigmoid_bot :
-    WithBot.realSigmoid (⊥ : WithBot ℝ) = ((0 : ℝ) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realTanh_bot :
-    WithBot.realTanh (⊥ : WithBot ℝ) = ((-1 : ℝ) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realAtan_bot :
-    WithBot.realAtan (⊥ : WithBot ℝ) = ((-(Real.pi / 2) : ℝ) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realErf_bot :
-    WithBot.realErf (⊥ : WithBot ℝ) = ((-1 : ℝ) : WithBot ℝ) := rfl
+@[simp] theorem Ext.realExp_bot :
+    Ext.realExp Ext.negInf = .fin 0 := rfl
+@[simp] theorem Ext.realExp_posInf :
+    Ext.realExp .posInf = .posInf := rfl
+@[simp] theorem Ext.realExp_nan :
+    Ext.realExp .nan = .nan := rfl
+@[simp] theorem Ext.realLog_bot :
+    Ext.realLog Ext.negInf = .nan := rfl
+@[simp] theorem Ext.realLog_posInf :
+    Ext.realLog .posInf = .posInf := rfl
+@[simp] theorem Ext.realLog_nan :
+    Ext.realLog .nan = .nan := rfl
+@[simp] theorem Ext.realExpm1_bot :
+    Ext.realExpm1 Ext.negInf = .fin (-1) := rfl
+@[simp] theorem Ext.realExpm1_posInf :
+    Ext.realExpm1 .posInf = .posInf := rfl
+@[simp] theorem Ext.realExpm1_nan :
+    Ext.realExpm1 .nan = .nan := rfl
+@[simp] theorem Ext.realLog1p_bot :
+    Ext.realLog1p Ext.negInf = .nan := rfl
+@[simp] theorem Ext.realLog1p_posInf :
+    Ext.realLog1p .posInf = .posInf := rfl
+@[simp] theorem Ext.realLog1p_nan :
+    Ext.realLog1p .nan = .nan := rfl
+@[simp] theorem Ext.realLog2_bot :
+    Ext.realLog2 Ext.negInf = .nan := rfl
+@[simp] theorem Ext.realLog2_posInf :
+    Ext.realLog2 .posInf = .posInf := rfl
+@[simp] theorem Ext.realLog2_nan :
+    Ext.realLog2 .nan = .nan := rfl
+@[simp] theorem Ext.realExp2_bot :
+    Ext.realExp2 Ext.negInf = .fin 0 := rfl
+@[simp] theorem Ext.realExp2_posInf :
+    Ext.realExp2 .posInf = .posInf := rfl
+@[simp] theorem Ext.realExp2_nan :
+    Ext.realExp2 .nan = .nan := rfl
+@[simp] theorem Ext.realSigmoid_bot :
+    Ext.realSigmoid Ext.negInf = .fin 0 := rfl
+@[simp] theorem Ext.realSigmoid_posInf :
+    Ext.realSigmoid .posInf = .fin 1 := rfl
+@[simp] theorem Ext.realSigmoid_nan :
+    Ext.realSigmoid .nan = .nan := rfl
+@[simp] theorem Ext.realSqrt_bot :
+    Ext.realSqrt Ext.negInf = .nan := rfl
+@[simp] theorem Ext.realSqrt_posInf :
+    Ext.realSqrt .posInf = .posInf := rfl
+@[simp] theorem Ext.realSqrt_nan :
+    Ext.realSqrt .nan = .nan := rfl
+@[simp] theorem Ext.realRsqrt_bot :
+    Ext.realRsqrt Ext.negInf = .nan := rfl
+@[simp] theorem Ext.realRsqrt_posInf :
+    Ext.realRsqrt .posInf = .fin 0 := rfl
+@[simp] theorem Ext.realRsqrt_nan :
+    Ext.realRsqrt .nan = .nan := rfl
+@[simp] theorem Ext.realTanh_bot :
+    Ext.realTanh Ext.negInf = .fin (-1) := rfl
+@[simp] theorem Ext.realTanh_posInf :
+    Ext.realTanh .posInf = .fin 1 := rfl
+@[simp] theorem Ext.realTanh_nan :
+    Ext.realTanh .nan = .nan := rfl
+@[simp] theorem Ext.realSin_bot :
+    Ext.realSin Ext.negInf = .nan := rfl
+@[simp] theorem Ext.realSin_posInf :
+    Ext.realSin .posInf = .nan := rfl
+@[simp] theorem Ext.realSin_nan :
+    Ext.realSin .nan = .nan := rfl
+@[simp] theorem Ext.realCos_bot :
+    Ext.realCos Ext.negInf = .nan := rfl
+@[simp] theorem Ext.realCos_posInf :
+    Ext.realCos .posInf = .nan := rfl
+@[simp] theorem Ext.realCos_nan :
+    Ext.realCos .nan = .nan := rfl
+@[simp] theorem Ext.realTan_bot :
+    Ext.realTan Ext.negInf = .nan := rfl
+@[simp] theorem Ext.realTan_posInf :
+    Ext.realTan .posInf = .nan := rfl
+@[simp] theorem Ext.realTan_nan :
+    Ext.realTan .nan = .nan := rfl
+@[simp] theorem Ext.realAtan_bot :
+    Ext.realAtan Ext.negInf = .fin (-(Real.pi / 2)) := rfl
+@[simp] theorem Ext.realAtan_posInf :
+    Ext.realAtan .posInf = .fin (Real.pi / 2) := rfl
+@[simp] theorem Ext.realAtan_nan :
+    Ext.realAtan .nan = .nan := rfl
+@[simp] theorem Ext.realCosh_bot :
+    Ext.realCosh Ext.negInf = .posInf := rfl
+@[simp] theorem Ext.realCosh_posInf :
+    Ext.realCosh .posInf = .posInf := rfl
+@[simp] theorem Ext.realCosh_nan :
+    Ext.realCosh .nan = .nan := rfl
+@[simp] theorem Ext.realSinh_bot :
+    Ext.realSinh Ext.negInf = .negInf := rfl
+@[simp] theorem Ext.realSinh_posInf :
+    Ext.realSinh .posInf = .posInf := rfl
+@[simp] theorem Ext.realSinh_nan :
+    Ext.realSinh .nan = .nan := rfl
+@[simp] theorem Ext.realErf_bot :
+    Ext.realErf Ext.negInf = .fin (-1) := rfl
+@[simp] theorem Ext.realErf_posInf :
+    Ext.realErf .posInf = .fin 1 := rfl
+@[simp] theorem Ext.realErf_nan :
+    Ext.realErf .nan = .nan := rfl
 
-/-! ### Bot-preserving math primitives
+theorem Ext.realExp_coe (r : ℝ) :
+    Ext.realExp ((r : ℝ) : Ext) = (((Real.exp r : ℝ)) : Ext) := rfl
+theorem Ext.realLog_coe (r : ℝ) :
+    Ext.realLog ((r : ℝ) : Ext) = (((Real.log r : ℝ)) : Ext) := rfl
+theorem Ext.realExpm1_coe (r : ℝ) :
+    Ext.realExpm1 ((r : ℝ) : Ext) = (((Real.exp r - 1 : ℝ)) : Ext) := rfl
+theorem Ext.realLog1p_coe (r : ℝ) :
+    Ext.realLog1p ((r : ℝ) : Ext) = (((Real.log (1 + r) : ℝ)) : Ext) := rfl
+theorem Ext.realLog2_coe (r : ℝ) :
+    Ext.realLog2 ((r : ℝ) : Ext) = (((Real.log r / Real.log 2 : ℝ)) : Ext) := rfl
+theorem Ext.realExp2_coe (r : ℝ) :
+    Ext.realExp2 ((r : ℝ) : Ext) = (((Real.exp (r * Real.log 2) : ℝ)) : Ext) := rfl
+theorem Ext.realSigmoid_coe (r : ℝ) :
+    Ext.realSigmoid ((r : ℝ) : Ext) = (((Real.sigmoid r : ℝ)) : Ext) := rfl
+theorem Ext.realSqrt_coe (r : ℝ) :
+    Ext.realSqrt ((r : ℝ) : Ext) = (((Real.sqrt r : ℝ)) : Ext) := rfl
+theorem Ext.realRsqrt_coe (r : ℝ) :
+    Ext.realRsqrt ((r : ℝ) : Ext) = (((1 / Real.sqrt r : ℝ)) : Ext) := rfl
+theorem Ext.realTanh_coe (r : ℝ) :
+    Ext.realTanh ((r : ℝ) : Ext) = (((Real.tanh r : ℝ)) : Ext) := rfl
+theorem Ext.realSin_coe (r : ℝ) :
+    Ext.realSin ((r : ℝ) : Ext) = (((Real.sin r : ℝ)) : Ext) := rfl
+theorem Ext.realCos_coe (r : ℝ) :
+    Ext.realCos ((r : ℝ) : Ext) = (((Real.cos r : ℝ)) : Ext) := rfl
+theorem Ext.realTan_coe (r : ℝ) :
+    Ext.realTan ((r : ℝ) : Ext) = (((Real.tan r : ℝ)) : Ext) := rfl
+theorem Ext.realAtan_coe (r : ℝ) :
+    Ext.realAtan ((r : ℝ) : Ext) = (((Real.arctan r : ℝ)) : Ext) := rfl
+theorem Ext.realCosh_coe (r : ℝ) :
+    Ext.realCosh ((r : ℝ) : Ext) = (((Real.cosh r : ℝ)) : Ext) := rfl
+theorem Ext.realSinh_coe (r : ℝ) :
+    Ext.realSinh ((r : ℝ) : Ext) = (((Real.sinh r : ℝ)) : Ext) := rfl
+theorem Ext.realErf_coe (r : ℝ) :
+    Ext.realErf ((r : ℝ) : Ext) = (((VeriTile.Math.realErf r : ℝ)) : Ext) := rfl
 
-The following math functions are undefined at -∞ in the kernel semantics
-(they return `none`/`⊥` on `⊥` input rather than a finite value). These
-`_bot` lemmas let `simp` propagate `⊥` cleanly through chained tile
-expressions like `tl.log(tl.exp(x) - max)`. -/
+/-! ### Algebraic simp lemmas on `Ext` arithmetic helpers -/
 
-@[simp] theorem WithBot.realLog_bot :
-    WithBot.realLog (⊥ : WithBot ℝ) = (⊥ : WithBot ℝ) := rfl
+@[simp] theorem Ext.realAdd_coe_coe (a b : ℝ) :
+    Ext.realAdd ((a : ℝ) : Ext) ((b : ℝ) : Ext)
+      = (((a + b : ℝ)) : Ext) := rfl
+@[simp] theorem Ext.realSub_coe_coe (a b : ℝ) :
+    Ext.realSub ((a : ℝ) : Ext) ((b : ℝ) : Ext)
+      = (((a - b : ℝ)) : Ext) := Ext.fin_sub_fin a b
+@[simp] theorem Ext.realMul_coe_coe (a b : ℝ) :
+    Ext.realMul ((a : ℝ) : Ext) ((b : ℝ) : Ext)
+      = (((a * b : ℝ)) : Ext) := rfl
+@[simp] theorem Ext.realDiv_coe_coe (a b : ℝ) :
+    Ext.realDiv ((a : ℝ) : Ext) ((b : ℝ) : Ext)
+      = (((a / b : ℝ)) : Ext) := rfl
+theorem Ext.realPow_coe_coe (a b : ℝ) :
+    Ext.realPow ((a : ℝ) : Ext) ((b : ℝ) : Ext)
+      = (((Real.rpow a b : ℝ)) : Ext) := rfl
 
-@[simp] theorem WithBot.realLog2_bot :
-    WithBot.realLog2 (⊥ : WithBot ℝ) = (⊥ : WithBot ℝ) := rfl
+/-- `-∞ - x = -∞` for a real number `x`. The OnlineSoftmax L proof uses it at
+iteration 0 (`exp(M_0 - M_1) = exp(⊥ - ↑x₀) = exp(⊥) = 0`). -/
+@[simp] theorem Ext.realSub_bot_left (x : ℝ) :
+    Ext.realSub Ext.negInf (.fin x) = Ext.negInf := rfl
+@[simp] theorem Ext.realSub_bot_right (x : ℝ) :
+    Ext.realSub (.fin x) Ext.negInf = Ext.posInf := rfl
 
-@[simp] theorem WithBot.realSqrt_bot :
-    WithBot.realSqrt (⊥ : WithBot ℝ) = (⊥ : WithBot ℝ) := rfl
-
-@[simp] theorem WithBot.realRsqrt_bot :
-    WithBot.realRsqrt (⊥ : WithBot ℝ) = (⊥ : WithBot ℝ) := rfl
-
-@[simp] theorem WithBot.realSin_bot :
-    WithBot.realSin (⊥ : WithBot ℝ) = (⊥ : WithBot ℝ) := rfl
-
-@[simp] theorem WithBot.realCos_bot :
-    WithBot.realCos (⊥ : WithBot ℝ) = (⊥ : WithBot ℝ) := rfl
-
-@[simp] theorem WithBot.realTan_bot :
-    WithBot.realTan (⊥ : WithBot ℝ) = (⊥ : WithBot ℝ) := rfl
-
-@[simp] theorem WithBot.realCosh_bot :
-    WithBot.realCosh (⊥ : WithBot ℝ) = (⊥ : WithBot ℝ) := rfl
-
-@[simp] theorem WithBot.realSinh_bot :
-    WithBot.realSinh (⊥ : WithBot ℝ) = (⊥ : WithBot ℝ) := rfl
-
-@[simp] theorem WithBot.realExp_coe (r : ℝ) :
-    WithBot.realExp ((r : ℝ) : WithBot ℝ) = (((Real.exp r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realLog_coe (r : ℝ) :
-    WithBot.realLog ((r : ℝ) : WithBot ℝ) = (((Real.log r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realLog2_coe (r : ℝ) :
-    WithBot.realLog2 ((r : ℝ) : WithBot ℝ) =
-      (((Real.log r / Real.log 2 : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realExp2_coe (r : ℝ) :
-    WithBot.realExp2 ((r : ℝ) : WithBot ℝ) =
-      (((Real.exp (r * Real.log 2) : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realSigmoid_coe (r : ℝ) :
-    WithBot.realSigmoid ((r : ℝ) : WithBot ℝ) = (((Real.sigmoid r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realSqrt_coe (r : ℝ) :
-    WithBot.realSqrt ((r : ℝ) : WithBot ℝ) = (((Real.sqrt r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realRsqrt_coe (r : ℝ) :
-    WithBot.realRsqrt ((r : ℝ) : WithBot ℝ) = (((1 / Real.sqrt r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realTanh_coe (r : ℝ) :
-    WithBot.realTanh ((r : ℝ) : WithBot ℝ) = (((Real.tanh r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realSin_coe (r : ℝ) :
-    WithBot.realSin ((r : ℝ) : WithBot ℝ) = (((Real.sin r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realCos_coe (r : ℝ) :
-    WithBot.realCos ((r : ℝ) : WithBot ℝ) = (((Real.cos r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realTan_coe (r : ℝ) :
-    WithBot.realTan ((r : ℝ) : WithBot ℝ) = (((Real.tan r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realAtan_coe (r : ℝ) :
-    WithBot.realAtan ((r : ℝ) : WithBot ℝ) = (((Real.arctan r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realCosh_coe (r : ℝ) :
-    WithBot.realCosh ((r : ℝ) : WithBot ℝ) = (((Real.cosh r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realSinh_coe (r : ℝ) :
-    WithBot.realSinh ((r : ℝ) : WithBot ℝ) = (((Real.sinh r : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realErf_coe (r : ℝ) :
-    WithBot.realErf ((r : ℝ) : WithBot ℝ) =
-      (((VeriTile.Math.realErf r : ℝ)) : WithBot ℝ) := rfl
-
-/-! ### Algebraic simp lemmas on `WithBot ℝ` arithmetic helpers -/
-
-@[simp] theorem WithBot.realAdd_coe_coe (a b : ℝ) :
-    WithBot.realAdd ((a : ℝ) : WithBot ℝ) ((b : ℝ) : WithBot ℝ)
-      = (((a + b : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realSub_coe_coe (a b : ℝ) :
-    WithBot.realSub ((a : ℝ) : WithBot ℝ) ((b : ℝ) : WithBot ℝ)
-      = (((a - b : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realMul_coe_coe (a b : ℝ) :
-    WithBot.realMul ((a : ℝ) : WithBot ℝ) ((b : ℝ) : WithBot ℝ)
-      = (((a * b : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realDiv_coe_coe (a b : ℝ) :
-    WithBot.realDiv ((a : ℝ) : WithBot ℝ) ((b : ℝ) : WithBot ℝ)
-      = (((a / b : ℝ)) : WithBot ℝ) := rfl
-@[simp] theorem WithBot.realPow_coe_coe (a b : ℝ) :
-    WithBot.realPow ((a : ℝ) : WithBot ℝ) ((b : ℝ) : WithBot ℝ)
-      = (((Real.rpow a b : ℝ)) : WithBot ℝ) := rfl
-
-/-- `realSub ⊥ x = ⊥` (and symmetrically). The corresponding `realAdd` and
-`realMul` propagate `⊥` for the same reason — but only `Sub` is needed for the
-OnlineSoftmax L proof at iter 0 (`exp(M_0 - M_1) = exp(⊥ - ↑x₀) = exp(⊥) = 0`). -/
-@[simp] theorem WithBot.realSub_bot_left (x : WithBot ℝ) :
-    WithBot.realSub (⊥ : WithBot ℝ) x = (⊥ : WithBot ℝ) := by
-  cases x <;> rfl
-@[simp] theorem WithBot.realSub_bot_right (x : WithBot ℝ) :
-    WithBot.realSub x (⊥ : WithBot ℝ) = (⊥ : WithBot ℝ) := by
-  cases x <;> rfl
-
-@[simp] theorem WithBot.realMul_coe_zero (a : ℝ) :
-    WithBot.realMul ((a : ℝ) : WithBot ℝ) (((0 : ℝ)) : WithBot ℝ)
-      = (((0 : ℝ)) : WithBot ℝ) := by
-  show ((a * 0 : ℝ) : WithBot ℝ) = _
+theorem Ext.realMul_coe_zero (a : ℝ) :
+    Ext.realMul ((a : ℝ) : Ext) (((0 : ℝ)) : Ext)
+      = (((0 : ℝ)) : Ext) := by
+  show ((a * 0 : ℝ) : Ext) = _
   simp
 
-/-- `↑a + ↑b = ↑(a + b)` for `WithBot ℝ`. Reverse of Mathlib's `WithBot.coe_add`.
-NOT marked `@[simp]` to avoid loop with the forward direction; use as `←` rewrite
-where consolidating coe outward is desired. -/
-theorem WithBot.coe_add_coe_eq (a b : ℝ) :
-    ((a : ℝ) : WithBot ℝ) + ((b : ℝ) : WithBot ℝ) = (((a + b : ℝ)) : WithBot ℝ) :=
-  (WithBot.coe_add a b).symm
-
-/-- `Option.map f ↑x = ↑(f x)` for `WithBot ℝ`. -/
-@[simp] theorem WithBot.coe_map_coe_eq {α} (f : ℝ → α) (a : ℝ) :
-    Option.map f ((a : ℝ) : WithBot ℝ) = some (f a) := rfl
+/-- `↑a + ↑b = ↑(a + b)` for `Ext`. -/
+theorem Ext.coe_add_coe_eq (a b : ℝ) :
+    ((a : ℝ) : Ext) + ((b : ℝ) : Ext) = (((a + b : ℝ)) : Ext) := rfl
 
 /-- Reduce-sum with `keep_dims = false` along an arbitrary Triton axis. -/
 noncomputable def Tile.reduceSumDrop {shape : TileShape}
     (axis : Fin shape.length) (x : Tile .real shape) :
     Tile .real (TileShape.eraseAxis shape axis) :=
   ⟨fun outIdx =>
-    @Finset.sum (Fin (TileShape.axisDim shape axis)) (WithBot ℝ) _ Finset.univ
+    @Finset.sum (Fin (TileShape.axisDim shape axis)) (Ext) _ Finset.univ
       (fun k => x.data (TileShape.insertAxisIndex shape axis outIdx k))⟩
 
 /-- Reduce-sum with `keep_dims = true` along an arbitrary Triton axis. -/
@@ -458,7 +558,7 @@ noncomputable def Tile.reduceSumKeep {shape : TileShape}
     (axis : Fin shape.length) (x : Tile .real shape) :
     Tile .real (TileShape.setAxisOne shape axis) :=
   ⟨fun outIdx =>
-    @Finset.sum (Fin (TileShape.axisDim shape axis)) (WithBot ℝ) _ Finset.univ
+    @Finset.sum (Fin (TileShape.axisDim shape axis)) (Ext) _ Finset.univ
       (fun k => x.data (TileShape.replaceAxisIndex shape axis outIdx k))⟩
 
 /-- Reduce-sum along an arbitrary Triton axis. -/
@@ -496,72 +596,38 @@ opaque `Tile` constructor so kernel proofs can reach the `Finset.sum` form. -/
     (axis : Fin shape.length) (x : Tile .real shape)
     (outIdx : TileIndex (TileShape.eraseAxis shape axis)) :
     (Tile.reduceSumDrop axis x).data outIdx =
-      @Finset.sum (Fin (TileShape.axisDim shape axis)) (WithBot ℝ) _ Finset.univ
+      @Finset.sum (Fin (TileShape.axisDim shape axis)) (Ext) _ Finset.univ
         (fun k => x.data (TileShape.insertAxisIndex shape axis outIdx k)) := rfl
 
 @[simp] theorem Tile.reduceSumKeep_data {shape : TileShape}
     (axis : Fin shape.length) (x : Tile .real shape)
     (outIdx : TileIndex (TileShape.setAxisOne shape axis)) :
     (Tile.reduceSumKeep axis x).data outIdx =
-      @Finset.sum (Fin (TileShape.axisDim shape axis)) (WithBot ℝ) _ Finset.univ
+      @Finset.sum (Fin (TileShape.axisDim shape axis)) (Ext) _ Finset.univ
         (fun k => x.data (TileShape.replaceAxisIndex shape axis outIdx k)) := rfl
 
-/-! ### `simp` helpers for the `WithBot ℝ` boundary
+/-! ### `simp` helpers for the `Ext` boundary
 
-A typical kernel proof reduces `tl.sum(x)` to `∑ i, (some (xs i) : WithBot ℝ)`,
-then `tl.store` demotes via `Option.getD … 0`. Mathlib's `WithBot.coe_sum`
-gives us `↑(∑ f i) = ∑ ↑(f i)` (for `WithBot.coe = some`); read backwards, it
-collapses the sum-of-`some`s to a `some` of the sum, which then evaluates the
-`getD`. -/
+A typical kernel proof reduces `tl.sum(x)` to `∑ i, Ext.fin (xs i)`, then
+`tl.store` reads the real number back with `unbotD 0`. `Ext.coe_sum` collapses
+the sum of finite values to the finite value of the sum. -/
 
-/-- `WithBot.unbotD` on a `some _` projects out the value. Same as
-`WithBot.unbotD_coe` but stated in the `some`-form `evalOp` produces. -/
-@[simp] theorem WithBot.unbotD_some {α} (d a : α) :
-    WithBot.unbotD d (some a : WithBot α) = a := rfl
+/-- `Ext.unbotD` on a real number projects out the value. -/
+theorem Ext.unbotD_some (d a : ℝ) : Ext.unbotD d (Ext.fin a) = a := rfl
 
-/-- `Option.map₂` on two `some`-lifted values produces a `some`-lifted result.
-Required because `Tile.bop` for `.real` arithmetic uses `Option.map₂`. -/
-@[simp] theorem Option.map₂_some_some (f : ℝ → ℝ → ℝ) (a b : ℝ) :
-    Option.map₂ f (some a : WithBot ℝ) (some b : WithBot ℝ)
-      = (some (f a b) : WithBot ℝ) := rfl
+@[simp] theorem Ext.sum_some_eq_some {ι} (s : Finset ι) (f : ι → ℝ) :
+    (∑ i ∈ s, ((f i : ℝ) : Ext)) = (((∑ i ∈ s, f i) : ℝ) : Ext) :=
+  (Ext.coe_sum s f).symm
 
-@[simp] theorem Option.map_some_real (f : ℝ → ℝ) (a : ℝ) :
-    Option.map f (some a : WithBot ℝ) = (some (f a) : WithBot ℝ) := rfl
-
-/-- `↑`-form: when proofs land on the coe view of `WithBot ℝ`, the same
-reductions apply. Simp matches syntactically, so we need both forms. -/
-@[simp] theorem Option.map₂_coe_coe (f : ℝ → ℝ → ℝ) (a b : ℝ) :
-    Option.map₂ f ((a : ℝ) : WithBot ℝ) ((b : ℝ) : WithBot ℝ)
-      = ((f a b : ℝ) : WithBot ℝ) := rfl
-
-@[simp] theorem Option.map_coe_real (f : ℝ → ℝ) (a : ℝ) :
-    Option.map f ((a : ℝ) : WithBot ℝ) = ((f a : ℝ) : WithBot ℝ) := rfl
-
-/-- Mixed-form: `some` on left, `↑` on right (and vice versa). Both forms appear
-in goals after partial simp normalization. -/
-@[simp] theorem Option.map₂_some_coe (f : ℝ → ℝ → ℝ) (a b : ℝ) :
-    Option.map₂ f (some a : WithBot ℝ) ((b : ℝ) : WithBot ℝ)
-      = (some (f a b) : WithBot ℝ) := rfl
-
-@[simp] theorem Option.map₂_coe_some (f : ℝ → ℝ → ℝ) (a b : ℝ) :
-    Option.map₂ f ((a : ℝ) : WithBot ℝ) (some b : WithBot ℝ)
-      = (some (f a b) : WithBot ℝ) := rfl
-
-
-@[simp] theorem WithBot.sum_some_eq_some {ι} (s : Finset ι) (f : ι → ℝ) :
-    (∑ i ∈ s, ((f i : ℝ) : WithBot ℝ)) = (((∑ i ∈ s, f i) : ℝ) : WithBot ℝ) :=
-  (WithBot.coe_sum s f).symm
-
-/-- `some`-form companion to `WithBot.sum_some_eq_some`. The explicit
-`AddCommMonoid (WithBot ℝ)` ascription via `@Finset.sum` is what makes the
-typeclass resolution fire — bare `some _ : WithBot ℝ` ascription elaborates
+/-- `some`-form companion to `Ext.sum_some_eq_some`. The explicit
+`AddCommMonoid (Ext)` ascription via `@Finset.sum` is what makes the
+typeclass resolution fire — bare `some _ : Ext` ascription elaborates
 to `Option ℝ` for typeclass purposes. -/
-@[simp] theorem WithBot.sum_someTerm_eq_some {ι} (s : Finset ι) (f : ι → ℝ) :
-    @Finset.sum ι (WithBot ℝ) _ s (fun i => (some (f i) : WithBot ℝ))
-      = (some (∑ i ∈ s, f i) : WithBot ℝ) := by
-  show @Finset.sum ι (WithBot ℝ) _ s (fun i => ((f i : ℝ) : WithBot ℝ)) = _
-  rw [WithBot.sum_some_eq_some]
-  rfl
+@[simp] theorem Ext.sum_someTerm_eq_some {ι} (s : Finset ι) (f : ι → ℝ) :
+    @Finset.sum ι (Ext) _ s (fun i => (Ext.fin (f i) : Ext))
+      = (Ext.fin (∑ i ∈ s, f i) : Ext) := by
+  show @Finset.sum ι (Ext) _ s (fun i => ((f i : ℝ) : Ext)) = _
+  rw [Ext.sum_some_eq_some]
 
 
 /-- After a `tl.sum` reduce on a `some`-lifted tile, demoting via `unbotD 0`
@@ -570,40 +636,31 @@ to `Option ℝ` for typeclass purposes. -/
 Stated in the `some`-form (rather than `↑`) because Real `tl.load` values
 arrive in the `some` carrier and `tl.sum` on a tile of `some`-values gives
 `∑ some (xs i)` literally. -/
-@[simp] theorem WithBot.unbotD_sum_some {ι} (s : Finset ι) (f : ι → ℝ) :
-    WithBot.unbotD (0 : ℝ) (∑ i ∈ s, (some (f i) : WithBot ℝ)) = ∑ i ∈ s, f i := by
-  show WithBot.unbotD (0 : ℝ) (∑ i ∈ s, ((f i : ℝ) : WithBot ℝ)) = ∑ i ∈ s, f i
-  rw [WithBot.sum_some_eq_some]
+@[simp] theorem Ext.unbotD_sum_some {ι} (s : Finset ι) (f : ι → ℝ) :
+    Ext.unbotD (0 : ℝ) (∑ i ∈ s, (Ext.fin (f i) : Ext)) = ∑ i ∈ s, f i := by
+  show Ext.unbotD (0 : ℝ) (∑ i ∈ s, ((f i : ℝ) : Ext)) = ∑ i ∈ s, f i
+  rw [Ext.sum_some_eq_some]
   rfl
 
-/-- `sup'` over `↑`-lifted values equals `↑` of the `sup'`. -/
-theorem WithBot.sup'_coe {ι} [LinearOrder ι] (s : Finset ι) (h : s.Nonempty)
-    (f : ι → ℝ) :
-    s.sup' h (fun i => ((f i : ℝ) : WithBot ℝ)) = ((s.sup' h f : ℝ) : WithBot ℝ) := by
-  refine h.cons_induction ?_ ?_
-  · intro a; rfl
-  · intro a s' ha hne ih
-    rw [Finset.sup'_cons hne, Finset.sup'_cons hne, ih]
-    rfl
-
-/-- `some`-form of `WithBot.sup'_coe`. Required because `evalOp` produces
-literal `some _` calls, not `↑`. The `@Finset.sup' (WithBot ℝ) ι` ascription
-forces typeclass resolution to use `SemilatticeSup (WithBot ℝ)` rather than
+/-- `some`-form of `Ext.sup'_coe`. Required because `evalOp` produces
+literal `some _` calls, not `↑`. The `@Finset.sup' (Ext) ι` ascription
+forces typeclass resolution to use `SemilatticeSup (Ext)` rather than
 the elaborated `Option ℝ`. -/
-@[simp] theorem WithBot.sup'_someTerm_eq_some {ι} [LinearOrder ι]
+@[simp] theorem Ext.sup'_someTerm_eq_some {ι} [LinearOrder ι]
     (s : Finset ι) (h : s.Nonempty) (f : ι → ℝ) :
-    @Finset.sup' (WithBot ℝ) ι _ s h (fun i => (some (f i) : WithBot ℝ))
-      = (some (s.sup' h f) : WithBot ℝ) := by
-  show @Finset.sup' (WithBot ℝ) ι _ s h (fun i => ((f i : ℝ) : WithBot ℝ)) = _
-  rw [WithBot.sup'_coe]; rfl
+    @Finset.sup' (Ext) ι _ s h (fun i => (Ext.fin (f i) : Ext))
+      = (Ext.fin (s.sup' h f) : Ext) := by
+  show @Finset.sup' (Ext) ι _ s h (fun i => ((f i : ℝ) : Ext)) = _
+  rw [Ext.sup'_coe]
 
-/-- Companion to `WithBot.sup'_coe`: store-side demote on a max reduce. -/
-@[simp] theorem WithBot.unbotD_sup'_some {ι} [LinearOrder ι] (s : Finset ι)
+/-- Companion to `Ext.sup'_coe`: store-side demote on a max reduce. -/
+@[simp] theorem Ext.unbotD_sup'_some {ι} [LinearOrder ι] (s : Finset ι)
     (h : s.Nonempty) (f : ι → ℝ) :
-    WithBot.unbotD (0 : ℝ) (s.sup' h (fun i => (some (f i) : WithBot ℝ)))
+    Ext.unbotD (0 : ℝ) (s.sup' h (fun i => (Ext.fin (f i) : Ext)))
       = s.sup' h f := by
-  show WithBot.unbotD (0 : ℝ) (s.sup' h (fun i => ((f i : ℝ) : WithBot ℝ))) = _
-  rw [WithBot.sup'_coe]; rfl
+  show Ext.unbotD (0 : ℝ) (s.sup' h (fun i => ((f i : ℝ) : Ext))) = _
+  rw [Ext.sup'_coe]
+  rfl
 
 /-! ### Real minimum and maximum along an arbitrary axis
 
@@ -797,7 +854,7 @@ over the suffix of lanes at least the output coordinate on `axis`. -/
           (fun k => x.data (TileShape.replaceAxisCoord shape axis idx k))) := rfl
 
 noncomputable def Tile.argBestDrop {shape : TileShape}
-    (better : WithBot ℝ → WithBot ℝ → Bool)
+    (better : Ext → Ext → Bool)
     (axis : Fin shape.length) (x : Tile .real shape) :
     Tile .nat (TileShape.eraseAxis shape axis) :=
   ⟨fun outIdx =>
@@ -973,7 +1030,7 @@ def Tile.gather {dtype : TileDType} {inShape outShape : TileShape}
     Tile.reduceMax axis true x = Tile.reduceMaxKeep axis x := rfl
 
 def Tile.natToReal {shape} (x : Tile .nat shape) : Tile .real shape :=
-  ⟨fun i => some ((x.data i : ℝ))⟩
+  ⟨fun i => Ext.fin ((x.data i : ℝ))⟩
 
 /-- `Tile.natToReal` lifts each `Nat` lane to a `some` real value. Useful
 when bridging Nat-channel indices into Real-channel arithmetic (e.g. when
@@ -981,17 +1038,17 @@ adding `tl.arange(0, BLOCK_SIZE)` to a pointer that's then multiplied by a
 real value). -/
 @[simp] theorem Tile.natToReal_data {shape : TileShape}
     (x : Tile .nat shape) (idx : TileIndex shape) :
-    (Tile.natToReal x).data idx = some ((x.data idx : ℝ)) := rfl
+    (Tile.natToReal x).data idx = Ext.fin ((x.data idx : ℝ)) := rfl
 
 def Tile.intToReal {shape} (x : Tile .int shape) : Tile .real shape :=
-  ⟨fun i => some ((x.data i : ℝ))⟩
+  ⟨fun i => Ext.fin ((x.data i : ℝ))⟩
 
 /-- `Tile.intToReal` lifts each `Int` lane to a `some` real value: the signed
 sibling of `Tile.natToReal`, for bridging Int-channel values (e.g. signed
 zero-point differences in dequantization) into Real-channel arithmetic. -/
 @[simp] theorem Tile.intToReal_data {shape : TileShape}
     (x : Tile .int shape) (idx : TileIndex shape) :
-    (Tile.intToReal x).data idx = some ((x.data idx : ℝ)) := rfl
+    (Tile.intToReal x).data idx = Ext.fin ((x.data idx : ℝ)) := rfl
 
 /-- Block-level (possibly batched) matrix multiply (Triton's `tl.dot`):
 `c[…, m, n] = ∑_k a[…, m, k] * b[…, k, n]`.
@@ -1001,7 +1058,7 @@ broadcast pointwise. Structural recursion on the batch fixes one outer
 index per level and recurses on the remaining batch.
 
 `⊥`-propagating: if any factor in any pair is `⊥` the corresponding
-summand is `⊥`, and `Finset.sum` over `WithBot ℝ` propagates `⊥` through
+summand is `⊥`, and `Finset.sum` over `Ext` propagates `⊥` through
 the whole entry. Well-formed kernels load real (non-`⊥`) values into the
 operands, so the dot product collapses to a regular `↑(∑ a*b)` term and
 the `tl.store` demotion via `unbotD 0` recovers the underlying ℝ value. -/
@@ -1010,8 +1067,8 @@ noncomputable def Tile.dot : (batch : TileShape) → {M K N : Nat} →
     Tile .real (batch ++ [M, N])
   | [], _, K, _, a, b =>
       ⟨fun (m, n, _) =>
-        @Finset.sum (Fin K) (WithBot ℝ) _ Finset.univ
-          (fun k => Option.map₂ (· * ·)
+        @Finset.sum (Fin K) (Ext) _ Finset.univ
+          (fun k => Ext.realMul
                       (a.data (m, k, PUnit.unit))
                       (b.data (k, n, PUnit.unit)))⟩
   | _ :: rest, M, K, N, a, b =>
@@ -1026,8 +1083,8 @@ expose the `Finset.sum` form for kernel proofs. -/
     (a : Tile .real [M, K]) (b : Tile .real [K, N])
     (m : Fin M) (n : Fin N) (rest : TileIndex []) :
     (Tile.dot [] a b).data (m, n, rest) =
-      @Finset.sum (Fin K) (WithBot ℝ) _ Finset.univ
-        (fun k => Option.map₂ (· * ·)
+      @Finset.sum (Fin K) (Ext) _ Finset.univ
+        (fun k => Ext.realMul
                     (a.data (m, k, PUnit.unit))
                     (b.data (k, n, PUnit.unit))) := rfl
 
@@ -1123,18 +1180,18 @@ def Tile.expandDim {dtype : TileDType} {shape : TileShape}
       x.data (TileShape.dropInsertedIndex shape axis 1 idx) := rfl
 
 /-- Lift a plain ℝ-valued tile-shaped function into a `Tile .real`. Useful
-at the spec / boundary layer: `BlockState.readMem` reads ℝ, never `⊥`, so a
+at the spec / boundary layer: `BlockState.readMem` reads ℝ, never an infinity or NaN, so a
 `tl.load`-fed kernel input is naturally a `TileIndex shape → ℝ`. The
-`⊥` sentinel of `WithBot ℝ` is reserved for `-inf` / masked-off /
+non-finite values of `Ext` are reserved for `-inf` / masked-off /
 `tl.full(_, -float("inf"), dtype=...)` values introduced *inside* a kernel; spec-level
 inputs and outputs should round-trip through `ofReal` / `unbotD 0`. -/
 def Tile.ofReal {shape : TileShape} (x : TileIndex shape → ℝ) :
     Tile .real shape :=
-  ⟨fun i => some (x i)⟩
+  ⟨fun i => Ext.fin (x i)⟩
 
 @[simp] theorem Tile.ofReal_data {shape : TileShape}
     (x : TileIndex shape → ℝ) (i : TileIndex shape) :
-    (Tile.ofReal x).data i = some (x i) := rfl
+    (Tile.ofReal x).data i = Ext.fin (x i) := rfl
 
 /-- Element-wise select (`tl.where(cond, a, b)`): per-cell, pick from `a`
 when `cond` is `true`, else from `b`. Same-shape; broadcast lifting is

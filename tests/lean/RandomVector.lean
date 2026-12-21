@@ -281,7 +281,7 @@ theorem real_success {sh : TileShape} (cfg : Random.SourceProfile)
     (hs : evalOp seeds s = some vs) (ho : evalOp offsets s = some vo)
     (hv : cfg.tensorInputsValid vs.data vo.data = Bool.true) :
     evalOp (.randTensor cfg seeds offsets) s =
-      some ⟨fun i => some (Random.randReal (vs.data i) (vo.data i)
+      some ⟨fun i => Ext.fin (Random.randReal (vs.data i) (vo.data i)
         cfg.offsetType.offsetWidth cfg.nRounds)⟩ := by
   simp only [evalOp, hs, ho, bind, Option.bind, hv, ↓reduceIte]
 
@@ -319,7 +319,7 @@ theorem rounded_success {sh : TileShape} (R : RoundingModel)
     (hs : evalOpR R seeds s = some vs) (ho : evalOpR R offsets s = some vo)
     (hv : cfg.tensorInputsValid vs.data vo.data = Bool.true) :
     evalOpR R (.randTensor cfg seeds offsets) s =
-      some ⟨fun i => some (Random.randReal (vs.data i) (vo.data i)
+      some ⟨fun i => Ext.fin (Random.randReal (vs.data i) (vo.data i)
         cfg.offsetType.offsetWidth cfg.nRounds)⟩ := by
   simp only [evalOpR, hs, ho, bind, Option.bind, hv, ↓reduceIte]
 

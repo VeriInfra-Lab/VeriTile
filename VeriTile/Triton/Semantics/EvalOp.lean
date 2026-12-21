@@ -21,12 +21,12 @@ namespace VeriTile.Triton
 
 set_option maxHeartbeats 800000 in
 noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype shape)
-  | .const c, _ => some (Tile.scalar (some c : WithBot ℝ))
+  | .const c, _ => some (Tile.scalar (Ext.fin c : Ext))
   | .constFloat h c, _ => some (Tile.scalar (h.ofReal c))
   | .constNat n, _ => some (Tile.scalar n)
   | .constInt n, _ => some (Tile.scalar n)
   | .constBool b, _ => some (Tile.scalar b)
-  | .negInf, _ => some (Tile.scalar (none : WithBot ℝ))
+  | .negInf, _ => some (Tile.scalar Ext.negInf)
   | .programId axis, s => some (Tile.scalar (s.pids axis))
   | .numPrograms axis, s => some (Tile.scalar (s.numPids axis))
   | .ref dtype shape name, s => s.regs dtype shape name
@@ -43,21 +43,21 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .uniform32 word, s => do
       let v ← evalOp word s
       if Random.Direct.uniformInputsValid v.data then
-        some ⟨fun i => some (Random.uniformReal (BitVec.ofNat 32 (v.data i)))⟩
+        some ⟨fun i => Ext.fin (Random.uniformReal (BitVec.ofNat 32 (v.data i)))⟩
       else none
   | .rand cfg seed offsets, s => do
       let vs ← evalOp seed s
       let vo ← evalOp offsets s
       let seedValue := vs.data PUnit.unit
       if cfg.inputsValid seedValue vo.data then
-        some ⟨fun i => some (Random.randReal seedValue (vo.data i)
+        some ⟨fun i => Ext.fin (Random.randReal seedValue (vo.data i)
           cfg.offsetType.offsetWidth cfg.nRounds)⟩
       else none
   | .randTensor cfg seed offsets, s => do
       let vs ← evalOp seed s
       let vo ← evalOp offsets s
       if cfg.tensorInputsValid vs.data vo.data then
-        some ⟨fun i => some (Random.randReal (vs.data i) (vo.data i)
+        some ⟨fun i => Ext.fin (Random.randReal (vs.data i) (vo.data i)
           cfg.offsetType.offsetWidth cfg.nRounds)⟩
       else none
   | .broadcast e shape, s => do
@@ -75,10 +75,10 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       some ⟨fun i => src.cast dst (va.data i)⟩
   | .negFloat dtype a, s => do
       let va ← evalOp a s
-      some ⟨fun i => dtype.ofWithBot ((dtype.toWithBot (va.data i)).map (fun x => -x))⟩
+      some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).neg⟩
   | .absFloat dtype a, s => do
       let va ← evalOp a s
-      some ⟨fun i => dtype.ofWithBot ((dtype.toWithBot (va.data i)).map (fun x => |x|))⟩
+      some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).abs⟩
   | .floatToInt .., _ => none
   | .floatToNat .., _ => none
   | .castNatToInt a, s => do
@@ -89,7 +89,7 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       some ⟨fun i => (va.data i).toNat⟩
   | .castRealToInt8 a, s => do
       let va ← evalOp a s
-      some ⟨fun i => WithBot.realToInt8 (va.data i)⟩
+      some ⟨fun i => Ext.realToInt8 (va.data i)⟩
   | .decodeFloat8E5 dst a, s => do
       Float8E5Bits.decodeTile dst (← evalOp a s)
   | .add h bc a b, s => do
@@ -125,29 +125,29 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .bitXor bc a b, s => return Tile.bop (· ^^^ ·) bc (← evalOp a s) (← evalOp b s)
   | .shiftLeft bc a b, s => return Tile.bop (· <<< ·) bc (← evalOp a s) (← evalOp b s)
   | .shiftRight bc a b, s => return Tile.bop (· >>> ·) bc (← evalOp a s) (← evalOp b s)
-  | .exp a, s => return Tile.uop WithBot.realExp (← evalOp a s)
-  | .libdeviceExp a, s => return Tile.uop WithBot.realExp (← evalOp a s)
-  | .libdeviceLog a, s => return Tile.uop WithBot.realLog (← evalOp a s)
-  | .libdeviceExpm1 a, s => return Tile.uop WithBot.realExpm1 (← evalOp a s)
-  | .libdeviceTanh a, s => return Tile.uop WithBot.realTanh (← evalOp a s)
-  | .libdeviceLog1p a, s => return Tile.uop WithBot.realLog1p (← evalOp a s)
-  | .exp2 a, s => return Tile.uop WithBot.realExp2 (← evalOp a s)
-  | .log a, s => return Tile.uop WithBot.realLog (← evalOp a s)
-  | .log2 a, s => return Tile.uop WithBot.realLog2 (← evalOp a s)
-  | .sigmoid a, s => return Tile.uop WithBot.realSigmoid (← evalOp a s)
-  | .sqrt a, s => return Tile.uop WithBot.realSqrt (← evalOp a s)
-  | .sqrtRN a, s => return Tile.uop WithBot.realSqrt (← evalOp a s)
-  | .rsqrt a, s => return Tile.uop WithBot.realRsqrt (← evalOp a s)
-  | .libdeviceRsqrt a, s => return Tile.uop WithBot.realRsqrt (← evalOp a s)
-  | .tanh a, s => return Tile.uop WithBot.realTanh (← evalOp a s)
-  | .sin a, s => return Tile.uop WithBot.realSin (← evalOp a s)
-  | .cos a, s => return Tile.uop WithBot.realCos (← evalOp a s)
-  | .tan a, s => return Tile.uop WithBot.realTan (← evalOp a s)
-  | .atan a, s => return Tile.uop WithBot.realAtan (← evalOp a s)
-  | .cosh a, s => return Tile.uop WithBot.realCosh (← evalOp a s)
-  | .sinh a, s => return Tile.uop WithBot.realSinh (← evalOp a s)
-  | .erf a, s => return Tile.uop WithBot.realErf (← evalOp a s)
-  | .minPosInf a, s => return Tile.uop id (← evalOp a s)
+  | .exp a, s => return Tile.uop Ext.realExp (← evalOp a s)
+  | .libdeviceExp a, s => return Tile.uop Ext.realExp (← evalOp a s)
+  | .libdeviceLog a, s => return Tile.uop Ext.realLog (← evalOp a s)
+  | .libdeviceExpm1 a, s => return Tile.uop Ext.realExpm1 (← evalOp a s)
+  | .libdeviceTanh a, s => return Tile.uop Ext.realTanh (← evalOp a s)
+  | .libdeviceLog1p a, s => return Tile.uop Ext.realLog1p (← evalOp a s)
+  | .exp2 a, s => return Tile.uop Ext.realExp2 (← evalOp a s)
+  | .log a, s => return Tile.uop Ext.realLog (← evalOp a s)
+  | .log2 a, s => return Tile.uop Ext.realLog2 (← evalOp a s)
+  | .sigmoid a, s => return Tile.uop Ext.realSigmoid (← evalOp a s)
+  | .sqrt a, s => return Tile.uop Ext.realSqrt (← evalOp a s)
+  | .sqrtRN a, s => return Tile.uop Ext.realSqrt (← evalOp a s)
+  | .rsqrt a, s => return Tile.uop Ext.realRsqrt (← evalOp a s)
+  | .libdeviceRsqrt a, s => return Tile.uop Ext.realRsqrt (← evalOp a s)
+  | .tanh a, s => return Tile.uop Ext.realTanh (← evalOp a s)
+  | .sin a, s => return Tile.uop Ext.realSin (← evalOp a s)
+  | .cos a, s => return Tile.uop Ext.realCos (← evalOp a s)
+  | .tan a, s => return Tile.uop Ext.realTan (← evalOp a s)
+  | .atan a, s => return Tile.uop Ext.realAtan (← evalOp a s)
+  | .cosh a, s => return Tile.uop Ext.realCosh (← evalOp a s)
+  | .sinh a, s => return Tile.uop Ext.realSinh (← evalOp a s)
+  | .erf a, s => return Tile.uop Ext.realErf (← evalOp a s)
+  | .minPosInf a, s => return Tile.uop (fun x => Ext.minNum x Ext.posInf) (← evalOp a s)
   | .lt h bc a b, s => return Tile.cop h.lt bc (← evalOp a s) (← evalOp b s)
   | .le h bc a b, s => return Tile.cop h.le bc (← evalOp a s) (← evalOp b s)
   | .eq h bc a b, s => return Tile.cop h.eq bc (← evalOp a s) (← evalOp b s)
@@ -172,17 +172,17 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .maximumFloat dtype bc a b, s => do
       let va ← evalOp a s
       let vb ← evalOp b s
-      some (Tile.bop (fun x y => dtype.ofWithBot
-        (max (dtype.toWithBot x) (dtype.toWithBot y))) bc va vb)
+      some (Tile.bop (fun x y => dtype.ofExt
+        (max (dtype.toExt x) (dtype.toExt y))) bc va vb)
   | .minimumFloat dtype bc a b, s => do
       let va ← evalOp a s
       let vb ← evalOp b s
-      some (Tile.bop (fun x y => dtype.ofWithBot
-        (min (dtype.toWithBot x) (dtype.toWithBot y))) bc va vb)
+      some (Tile.bop (fun x y => dtype.ofExt
+        (Ext.minNum (dtype.toExt x) (dtype.toExt y))) bc va vb)
   | .pow bc a b, s => do
       let va ← evalOp a s
       let vb ← evalOp b s
-      some (Tile.bop WithBot.realPow bc va vb)
+      some (Tile.bop Ext.realPow bc va vb)
   | .libdevicePowi bc a b, s => do
       let va ← evalOp a s
       let vb ← evalOp b s
@@ -246,7 +246,7 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
         ⟨fun i => FloatDType.cast left .real (va.data i)⟩
         ⟨fun i => FloatDType.cast right .real (vb.data i)⟩
       some ⟨fun i => FloatDType.cast .real out
-        (WithBot.realAdd (product.data i) (FloatDType.cast out .real (vc.data i)))⟩
+        (Ext.realAdd (product.data i) (FloatDType.cast out .real (vc.data i)))⟩
   | .dotInt (batch := batch) a b _, s => do
       let va ← evalOp a s
       let vb ← evalOp b s
@@ -375,7 +375,7 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
               if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region offset
             else
               match dtype with
-              | .real => if ok then some (s.undef region offset) else s.paddingValue .real padding region offset
+              | .real => if ok then Ext.fin (s.undef region offset) else s.paddingValue .real padding region offset
               | .fp32 => if ok then FloatDType.fp32.ofReal (s.undef region offset) else s.paddingValue .fp32 padding region offset
               | .fp16 => if ok then FloatDType.fp16.ofReal (s.undef region offset) else s.paddingValue .fp16 padding region offset
               | .bf16 => if ok then FloatDType.bf16.ofReal (s.undef region offset) else s.paddingValue .bf16 padding region offset
@@ -398,7 +398,7 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   simp [evalOp]
 
 @[simp] theorem evalOp_const (c : ℝ) (s : BlockState) :
-    evalOp (.const c) s = some (Tile.scalar (some c : WithBot ℝ)) := by
+    evalOp (.const c) s = some (Tile.scalar (Ext.fin c : Ext)) := by
   simp [evalOp]
 
 @[simp] theorem evalOp_constNat (n : Nat) (s : BlockState) :
@@ -406,8 +406,18 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   simp [evalOp]
 
 @[simp] theorem evalOp_negInf (s : BlockState) :
-    evalOp .negInf s = some (Tile.scalar (none : WithBot ℝ)) := by
+    evalOp .negInf s = some (Tile.scalar Ext.negInf) := by
   simp [evalOp]
+
+@[simp] theorem evalOp_posInf (s : BlockState) :
+    evalOp Op.posInf s = some (Tile.scalar Ext.posInf) := by
+  simp only [Op.posInf, evalOp, Option.bind_some, Option.pure_def, Option.bind_eq_bind]
+  rfl
+
+@[simp] theorem evalOp_nan (s : BlockState) :
+    evalOp Op.nan s = some (Tile.scalar Ext.nan) := by
+  simp only [Op.nan, evalOp, Option.bind_some, Option.pure_def, Option.bind_eq_bind]
+  rfl
 
 @[simp] theorem evalOp_arange (n : Nat) (s : BlockState) :
     evalOp (.arange n) s = some (Tile.vec (fun i => i.val)) := by
@@ -429,7 +439,7 @@ theorem evalOp_negFloat (dtype : FloatDType) (a : Op dtype.toTileDType shape)
     (s : BlockState) :
     evalOp (.negFloat dtype a) s = (do
       let va ← evalOp a s
-      some ⟨fun i => dtype.ofWithBot ((dtype.toWithBot (va.data i)).map (fun x => -x))⟩) := by
+      some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).neg⟩) := by
   simp [evalOp]
 
 /-- `evalOp_negFloat` at the exact dtype, stated at the `TileDType.real` index
@@ -437,7 +447,7 @@ that a DSL-lowered negation carries, so `simp` can use it. -/
 @[simp] theorem evalOp_negFloat_real (a : Op .real shape) (s : BlockState) :
     @evalOp .real shape (.negFloat .real a) s = (do
       let va ← evalOp a s
-      some ⟨fun i => Option.map (fun x => -x) (va.data i)⟩) :=
+      some ⟨fun i => (va.data i).neg⟩) :=
   evalOp_negFloat .real a s
 
 @[simp] theorem evalOp_expandDim (axis : Fin (shape.length + 1))
@@ -516,25 +526,25 @@ that a DSL-lowered negation carries, so `simp` can use it. -/
 @[simp] theorem evalOp_exp (x : Op .real shape) (s : BlockState) :
     evalOp (.exp x) s = (do
       let vx ← evalOp x s
-      some (Tile.uop WithBot.realExp vx)) := by
+      some (Tile.uop Ext.realExp vx)) := by
   simp [evalOp]
 
 @[simp] theorem evalOp_libdeviceExp (x : Op .real shape) (s : BlockState) :
     evalOp (.libdeviceExp x) s = (do
       let vx ← evalOp x s
-      some (Tile.uop WithBot.realExp vx)) := by
+      some (Tile.uop Ext.realExp vx)) := by
   simp [evalOp]
 
 @[simp] theorem evalOp_tanh (x : Op .real shape) (s : BlockState) :
     evalOp (.tanh x) s = (do
       let vx ← evalOp x s
-      some (Tile.uop WithBot.realTanh vx)) := by
+      some (Tile.uop Ext.realTanh vx)) := by
   simp [evalOp]
 
 @[simp] theorem evalOp_libdeviceTanh (x : Op .real shape) (s : BlockState) :
     evalOp (.libdeviceTanh x) s = (do
       let vx ← evalOp x s
-      some (Tile.uop WithBot.realTanh vx)) := by
+      some (Tile.uop Ext.realTanh vx)) := by
   simp [evalOp]
 
 @[simp] theorem evalOp_natToReal (x : Op .nat shape) (s : BlockState) :
@@ -591,7 +601,7 @@ that a DSL-lowered negation carries, so `simp` can use it. -/
     evalOp (.pow bc x y) s = (do
       let vx ← evalOp x s
       let vy ← evalOp y s
-      some (Tile.bop WithBot.realPow bc vx vy)) := by
+      some (Tile.bop Ext.realPow bc vx vy)) := by
   simp [evalOp]
 
 @[simp] theorem evalOp_natRequire {shape : TileShape}

@@ -14,11 +14,11 @@ namespace VeriTile.Triton
 def eraseDTypeCarrier : (dtype : TileDType) →
     TileCarrier dtype → TileCarrier (eraseDType dtype)
   | .real, value => value
-  | .fp32, value => FloatDType.fp32.toWithBot value
-  | .fp16, value => FloatDType.fp16.toWithBot value
-  | .bf16, value => FloatDType.bf16.toWithBot value
-  | .f8e4, value => FloatDType.f8e4.toWithBot value
-  | .f8e5, value => FloatDType.f8e5.toWithBot value
+  | .fp32, value => FloatDType.fp32.toExt value
+  | .fp16, value => FloatDType.fp16.toExt value
+  | .bf16, value => FloatDType.bf16.toExt value
+  | .f8e4, value => FloatDType.f8e4.toExt value
+  | .f8e5, value => FloatDType.f8e5.toExt value
   | .int, value => value
   | .nat, value => value
   | .bool, value => value

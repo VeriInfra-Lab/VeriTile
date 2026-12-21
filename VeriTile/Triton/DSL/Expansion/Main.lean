@@ -2311,8 +2311,6 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
           let bits := n.getNat
           unless bits < 2^32 do
             Macro.throwError "tl.bitcast(...): literal does not fit 32 bits"
-          if dst == .fp32 then
-            validateFp32BitsForAlg bits
           let payload ← computeLiteralPayloadTerm .uint32 bits
           let op ←
             `(ComputeOp.bitcast ComputeDType.uint32 $dstTerm rfl
@@ -2402,7 +2400,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let dtype := mkIdent `dtype
         return ← expandExpr env (← `(tritonExpr|
           tl.bitcast(tl.full([], 2139095040, $dtype:ident=tl.uint32), tl.float32)))
-      Macro.throwError "float(...): only literal inf and -inf are supported"
+      if value.getString == "nan" then
+        return ⟨← `(Op.nan), .real, SInfo.scalar, none, none⟩
+      Macro.throwError "float(...): only literal inf, -inf and nan are supported"
   | `(tritonExpr| float ($arg:term)) => do
       let `(term| $value:str) := arg
         | Macro.throwError "float(...): expected a literal infinity string"
@@ -2414,7 +2414,9 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
         let dtype := mkIdent `dtype
         return ← expandExpr env (← `(tritonExpr|
           tl.bitcast(tl.full([], 2139095040, $dtype:ident=tl.uint32), tl.float32)))
-      Macro.throwError "float(...): only literal inf and -inf are supported"
+      if value.getString == "nan" then
+        return ⟨← `(Op.nan), .real, SInfo.scalar, none, none⟩
+      Macro.throwError "float(...): only literal inf, -inf and nan are supported"
   | `(tritonExpr| tl.dot($a:tritonExpr, $b:tritonExpr)) => do
       expandDot expandExpr env a b
   | `(tritonExpr| tl.dot($a:tritonExpr, $b:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
@@ -3819,6 +3821,8 @@ structure DescriptorInfo where
   shape : Array (TSyntax `tritonExpr)
   strides : Array (TSyntax `tritonExpr)
   block : Array (TSyntax `tritonExpr)
+  /-- `padding_option="nan"`: an out-of-bounds lane of a read is NaN, not zero. -/
+  nanPadding : Bool := Bool.false
 
 namespace DescriptorInfo
 
@@ -3928,10 +3932,8 @@ def descriptorCreation? (st : Syntax) :
         unless n > 0 && n.toNat &&& (n.toNat - 1) == 0 do
           Macro.throwErrorAt b s!"{ctx}: a block dimension must be a power of 2; Triton rejects another"
     if let some p := padding? then
-      if p.getString == "nan" then
-        Macro.throwErrorAt p s!"{ctx}: padding_option=\"nan\" is not supported: the value model has no NaN"
-      unless p.getString == "zero" do
-        Macro.throwErrorAt p s!"{ctx}: padding_option must be \"zero\"; Triton accepts \"zero\" and \"nan\""
+      unless p.getString == "zero" || p.getString == "nan" do
+        Macro.throwErrorAt p s!"{ctx}: padding_option must be \"zero\" or \"nan\""
     let hidden (part : String) (k : Nat) : Ident :=
       mkIdent (Name.mkSimple s!"__desc_{name}_{part}_{k}")
     let mut stmts : Array Syntax := #[]
@@ -3954,7 +3956,8 @@ def descriptorCreation? (st : Syntax) :
         strideRefs := strideRefs.push (← `(tritonExpr| $t:ident))
       else
         strideRefs := strideRefs.push strides[k]!
-    modify (·.push { name, base := baseRef, shape := shapeRefs, strides := strideRefs, block })
+    let nanPadding := (padding?.map (fun p => p.getString == "nan")).getD Bool.false
+    modify (·.push { name, base := baseRef, shape := shapeRefs, strides := strideRefs, block, nanPadding })
     return some stmts
   match (⟨st⟩ : TSyntax `tritonStmt) with
   | `(tritonStmt| $d:ident = tl.make_tensor_descriptor($base:tritonExpr, $n1:ident = [$shape:tritonExpr,*],
@@ -3999,16 +4002,18 @@ def descriptorUse (st : Syntax) : StateT (Array DescriptorInfo) MacroM Syntax :=
           let some offsets := (if args.size == 1 then descriptorListArg? args[0]! else none) |
             Macro.throwErrorAt f s!"{ctx}: write `{d.name}.load([offset, …])`"
           let (address, mask) ← d.blockAccess ctx offsets
+          let pad ← if d.nanPadding then `(tritonExpr| float("nan")) else `(tritonExpr| 0)
           return (← `(tritonExpr| tl.__descriptor_read($last,
-            tl.load($base + $address, $maskId:ident = $mask:tritonExpr, $otherId:ident = 0)))).raw
+            tl.load($base + $address, $maskId:ident = $mask:tritonExpr, $otherId:ident = $pad:tritonExpr)))).raw
         else if method == "gather" then
           let some rows := (if args.size == 2 then descriptorExprArg? args[0]! else none) |
             Macro.throwErrorAt f s!"{ctx}: descriptor gather only supports 2D indexing: `{d.name}.gather(x_offsets, y_offset)`"
           let some column := descriptorExprArg? args[1]! |
             Macro.throwErrorAt f s!"{ctx}: descriptor gather only supports 2D indexing: `{d.name}.gather(x_offsets, y_offset)`"
           let (address, mask) ← d.rowAccess ctx rows column
+          let pad ← if d.nanPadding then `(tritonExpr| float("nan")) else `(tritonExpr| 0)
           return (← `(tritonExpr| tl.__descriptor_read($last,
-            tl.load($base + $address, $maskId:ident = $mask:tritonExpr, $otherId:ident = 0), $rows))).raw
+            tl.load($base + $address, $maskId:ident = $mask:tritonExpr, $otherId:ident = $pad:tritonExpr), $rows))).raw
         else
           Macro.throwErrorAt f s!"{ctx}: a tensor descriptor has `load` and `gather` as values, and `store`, `scatter` and `atomic_add`, `atomic_min`, `atomic_max`, `atomic_and`, `atomic_or`, `atomic_xor` as statements"
     | Bool.false => return st

@@ -54,7 +54,7 @@ private theorem two_pass_strict (N stride : Nat) (hBlock : N.isPowerOfTwo)
     refine ⟨t, he, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [twoPassGridIO, twoPassIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    refine congrArg some ((hv j).trans ?_)
+    refine congrArg Ext.fin ((hv j).trans ?_)
     simp [twoPassMean, twoPassS]
     exact Or.inl rfl
 
@@ -110,7 +110,7 @@ private theorem fused_strict (N stride : Nat) (hBlock : N.isPowerOfTwo)
     refine ⟨t, he, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [fusedGridIO, fusedIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    refine congrArg some ((hv j).trans ?_)
+    refine congrArg Ext.fin ((hv j).trans ?_)
     simp [twoPassMean, twoPassS]
     exact Or.inl rfl
 

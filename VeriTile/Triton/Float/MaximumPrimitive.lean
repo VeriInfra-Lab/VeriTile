@@ -12,7 +12,7 @@ it imposes no comparison/select law on an arbitrary floating backend. -/
 theorem evalOp_maximumFloat_real (bc : Broadcast a b out)
     (x : Op .real a) (y : Op .real b) (s : BlockState) :
     evalOp (.maximumFloat .real bc x y) s = evalOp (.max2 bc x y) s := by
-  simp only [evalOp, FloatDType.toWithBot, FloatDType.ofWithBot]
+  simp only [evalOp, FloatDType.toExt, FloatDType.ofExt]
   rfl
 
 /-- All physical floating formats project to the same real maximum, retaining
@@ -26,16 +26,28 @@ theorem eraseDType_maximumFloat (dtype : FloatDType) (bc : Broadcast a b out)
   cases dtype <;> rw [Op.eraseDType.eq_def] <;> rfl
 
 /-- Compatibility with the former mathematical comparison/select lowering.
-This is only a theorem about WithBot Real, never a law for IEEE NaN payloads. -/
+The right operand must hold no NaN: the selection would keep it, and the
+maximum ignores it. -/
 theorem evalOp_maximumFloat_real_select (bc : Broadcast a b out)
-    (x : Op .real a) (y : Op .real b) (s : BlockState) :
+    (x : Op .real a) (y : Op .real b) (s : BlockState)
+    (hy : ∀ vy, evalOp y s = some vy → ∀ i, vy.data i ≠ Ext.nan) :
     evalOp (.maximumFloat .real bc x y) s =
       evalOp (.where (.gt .real bc x y)
         (.remap out (Broadcast.leftIndex bc) x)
         (.remap out (Broadcast.rightIndex bc) y)) s := by
   rw [evalOp_maximumFloat_real]
-  cases hx : evalOp x s <;> cases hy : evalOp y s <;>
-    simp [evalOp, hx, hy, Tile.bop, Tile.cop, Tile.select, Tile.remap, ComparableDType.gt, max_def, ← not_le, ite_not]
+  cases hx : evalOp x s with
+  | none => simp [evalOp, hx]
+  | some vx =>
+      cases hyv : evalOp y s with
+      | none => simp [evalOp, hx, hyv]
+      | some vy =>
+          simp only [evalOp, hx, hyv, Option.bind_some, bind, Option.bind, Tile.bop, Tile.cop,
+            Tile.select, Tile.remap, ComparableDType.gt]
+          congr 1
+          congr 1
+          funext i
+          exact Ext.max_eq_ite_lt (hy vy hyv _)
 
 
 /-- The rounding-model interpreter has the same mathematical max projection;
@@ -43,20 +55,31 @@ its operand evaluation still uses the supplied rounding model. -/
 theorem evalOpR_maximumFloat_real (R : MachineModel) (bc : Broadcast a b out)
     (x : Op .real a) (y : Op .real b) (s : BlockState) :
     evalOpR R (.maximumFloat .real bc x y) s = evalOpR R (.max2 bc x y) s := by
-  simp only [evalOpR, FloatDType.toWithBot, FloatDType.ofWithBot]
+  simp only [evalOpR, FloatDType.toExt, FloatDType.ofExt]
   rfl
 
 /-- Compatibility with the former mathematical comparison/select lowering.
-This is only a theorem about WithBot Real, never a law for IEEE NaN payloads. -/
+The right operand must hold no NaN. -/
 theorem evalOpR_maximumFloat_real_select (R : MachineModel) (bc : Broadcast a b out)
-    (x : Op .real a) (y : Op .real b) (s : BlockState) :
+    (x : Op .real a) (y : Op .real b) (s : BlockState)
+    (hy : ∀ vy, evalOpR R y s = some vy → ∀ i, vy.data i ≠ Ext.nan) :
     evalOpR R (.maximumFloat .real bc x y) s =
       evalOpR R (.where (.gt .real bc x y)
         (.remap out (Broadcast.leftIndex bc) x)
         (.remap out (Broadcast.rightIndex bc) y)) s := by
   rw [evalOpR_maximumFloat_real]
-  cases hx : evalOpR R x s <;> cases hy : evalOpR R y s <;>
-    simp [evalOpR, hx, hy, Tile.bop, Tile.cop, Tile.select, Tile.remap, ComparableDType.gt, max_def, ← not_le, ite_not]
+  cases hx : evalOpR R x s with
+  | none => simp [evalOpR, hx]
+  | some vx =>
+      cases hyv : evalOpR R y s with
+      | none => simp [evalOpR, hx, hyv]
+      | some vy =>
+          simp only [evalOpR, hx, hyv, Option.bind_some, bind, Option.bind, Tile.bop, Tile.cop,
+            Tile.select, Tile.remap, ComparableDType.gt]
+          congr 1
+          congr 1
+          funext i
+          exact Ext.max_eq_ite_lt (hy vy hyv _)
 
 
 namespace FP.Structural

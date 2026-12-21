@@ -27,7 +27,7 @@ private partial def lower (raw : Syntax) : TermElabM Syntax := do
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| float($value:term)) =>
     let `(term| $literal:str) := value | return raw
-    if literal.getString == "inf" || literal.getString == "-inf" then return raw
+    if literal.getString == "inf" || literal.getString == "-inf" || literal.getString == "nan" then return raw
     let some decimal := decimalInteger? literal.getString
       | throwErrorAt raw "finite float string must be an exact integer decimal with magnitude at most 2^53"
     match Parser.runParserCategory (← getEnv) `tritonExpr decimal with

@@ -646,28 +646,32 @@ operation/hardware fidelity.
 - Real literals: `0`, `1`, `3.5`, etc. lower to the `.real` channel.
 - Lean antiquotation: `$(x)` is context-sensitive. Address/shape/index contexts
   lower it to `.nat`; data/scalar contexts lower it to the algorithm data channel.
-- `-inf` and the Lean-source spelling `-float("inf")` lower to `Op.negInf`,
-  represented internally by `⊥ : WithBot ℝ`.
+- `float("inf")`, `-float("inf")` and `float("nan")` are values: a float is
+  a real number, `+inf`, `-inf` or NaN (`VeriTile.Triton.Ext` in
+  [`Core/FloatValue.lean`](../VeriTile/Triton/Core/FloatValue.lean)).
+  `-float("inf")` lowers to `Op.negInf`; `+inf` and NaN are the expressions
+  `Op.posInf = 0 - (-inf)` and `Op.nan = (-inf) - (-inf)`, so the operation
+  set has no new constructor.
 - `tl.toReal(x)` converts a `.nat` scalar/tile to `.real`.
 - `tl.cast(x, tl.float64|tl.float32|tl.float16|tl.bfloat16)` changes the
-  floating dtype index. In the current semantic model this preserves the
-  underlying `WithBot ℝ` value; it does not model rounding.
+  floating dtype index. In the exact semantic model this preserves the
+  underlying value; it does not model rounding.
 - `(x).to(tl.float64|tl.float32|tl.float16|tl.bfloat16)` is accepted as the
   method-style cast spelling. Parentheses around bare identifiers avoid
   Lean's hierarchical-name parser treating `x.to` as one identifier.
 - A bitcast `tl.cast(x, dtype, bitcast=True)` or `x.to(dtype, bitcast=True)`
   to `tl.uint32|tl.int32|tl.float32` is modeled in the compute AST
   for 32-bit payload reinterpretation. Constant uint32 bit patterns can project
-  to the algorithm layer (`.nat`, `.int`, or finite `.real`, including zeros
-  and subnormals); runtime
+  to the algorithm layer (`.nat`, `.int`, or `.real`, including zeros,
+  subnormals, both infinities and NaN; a NaN keeps no sign or payload); runtime
   bitcasts remain compute-only and make `ComputeKernel.toAlgorithm?` fail.
   Triton 3.7.1 has no function `tl.bitcast`, so that spelling is rejected.
 
 Supported channels:
 
-- `.real`: modeled as `WithBot ℝ`, mainly to represent `-inf`.
-- `.fp32`, `.fp16`, `.bf16`: explicit floating dtype channels, currently
-  backed by the same `WithBot ℝ` mathematical carrier as `.real`.
+- `.real`: a real number, `+inf`, `-inf` or NaN (`Ext`).
+- `.fp32`, `.fp16`, `.bf16`: explicit floating dtype channels, backed by the
+  same `Ext` carrier as `.real`.
 - `.int`: AST-level signed mathematical-integer channel with
   arithmetic/comparison semantics. `tl.int8`, `tl.int16`, `tl.int32`, and
   `tl.int64` all map here. Ordinary arithmetic does not imply fixed-width
@@ -871,7 +875,8 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   The operand must use fp32/fp64 computation; lower-precision operands need
   an explicit cast. The DSL rejects an uncast operand instead of silently
   widening the minimum operation.
-  Its real projection is identity on `WithBot ℝ`; FP execution calls the
+  Its exact value is the operand, and `+inf` when the operand is NaN
+  (Triton's minimum returns the operand that is a number); FP execution calls the
   backend's opaque `minPosInf` unary operation at the expression's compute
   precision. This spelling does not introduce a standalone positive-infinity
   value into the real carrier, or assume an FP identity for the operation.
@@ -1055,6 +1060,7 @@ Supported loads:
 - `bp2 := tl.advance(bp, [deltas...])`
 - `tl.load(bp, boundary_check=([axes...] : List Nat))` and
   `tl.load(bp, boundary_check=([axes...] : List Nat), padding_option="zero")`
+  (or `"nan"`)
 - `d.load([offsets...])` and `d.gather(rows, column)` on a tensor descriptor
   (see below)
 
@@ -1062,7 +1068,7 @@ Tensor descriptors:
 
 - `d = tl.make_tensor_descriptor(base, shape=[...], strides=[...],
   block_shape=[...])`, also with positional lists and with
-  `padding_option="zero"`. `base` is a pointer expression. The descriptor is
+  `padding_option="zero"` or `"nan"`. `base` is a pointer expression. The descriptor is
   not a value: it must be bound to a name of its own, and its methods are
   resolved by that name. A descriptor passed as a kernel argument is not
   supported.
@@ -1087,8 +1093,10 @@ Tensor descriptors:
   `atomic_add` on uint32, int32, uint64, float32, float16 and bfloat16,
   the other atomics on 32-bit and 64-bit integers, and at least 8 rows and
   `32 // bitwidth * 8` columns for `gather` and `scatter`.
-- Not supported: `padding_option="nan"` (the value model has no NaN, as for
-  block pointers); `atomic_min` and `atomic_max` on 16-bit floats, which Triton
+- `padding_option="nan"` reads NaN outside the tensor on a float element
+  type. On an integer element type the model reads zero; what Triton reads
+  there was not checked.
+- Not supported: `atomic_min` and `atomic_max` on 16-bit floats, which Triton
   accepts only on a target with native TMA support. The alignment and the size
   limits of the hardware copy are not modelled.
 
@@ -1575,8 +1583,9 @@ only on block-pointer `tl.load` / `tl.store`; it cannot be mixed with `mask` or
 `"zero"`. As in Triton 3.7.1, where `""` means
 [an undefined value](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L2181),
 an omitted or empty option gives out-of-bounds lanes the state's unspecified
-value (`PaddingOption.unspecified`), not zero; `"zero"` gives zero. Triton's
-`"nan"` option is rejected. A masked pointer load without `other` likewise
+value (`PaddingOption.unspecified`), not zero; `"zero"` gives zero and `"nan"`
+gives NaN (zero on an integer element type, where Triton's value was not
+checked). The flat-memory bridge (`FlattenOk`) excludes `"nan"` padding. A masked pointer load without `other` likewise
 leaves masked-off lanes unspecified.
 
 The executable checker rejects block-pointer metadata rank mismatches
@@ -1709,14 +1718,21 @@ affect theorem interpretation.
 
 The exact algorithm layer uses an `ℝ` abstraction:
 
-- Real data is modeled as `WithBot ℝ`.
-- `-inf` is modeled exactly as `⊥`.
-- `exp ⊥ = 0` is built into the semantics. Negation keeps `⊥` (there is no
-  `+inf`), so `tl.sigmoid(-inf)`, which is `1 / (1 + exp(-x))`, evaluates to
-  `1` here where IEEE gives `0`. The core
-  `Op.sigmoid`, with `sigmoid ⊥ = 0`, is no longer produced by the DSL.
-- Memory stores demote `⊥` with a default value; well-formed kernels should not
-  store `⊥`.
+- A float value is `Ext`: a real number, `+inf`, `-inf` or NaN.
+- An infinity or NaN operand follows IEEE 754: `inf - inf`, `0 * inf` and
+  `inf / inf` are NaN, NaN propagates through arithmetic, `exp(-inf) = 0`,
+  `-(-inf) = +inf`, so `tl.sigmoid(-inf) = 0`.
+- A comparison with NaN is false. `tl.maximum`, `tl.minimum`, `tl.max` and
+  `tl.min` return the operand that is a number when the other is NaN.
+- On finite operands every primitive keeps its exact total function: `x / 0`
+  is `0`, `log` of a negative number is Mathlib's value, not NaN, and no
+  finite operation overflows to an infinity.
+- A row whose keys are all masked to `-inf` gives `exp(-inf - (-inf))`, NaN.
+  The streaming-attention theorems for a sliding window therefore assume
+  each query row sees a key in the first key block (`FirstBlockVisible`).
+- Memory cells hold real numbers. A float store writes `0` for an infinity
+  or NaN, so such a value does not survive a store and reload.
+- A float-to-integer conversion of an infinity or NaN gives `0`.
 
 These algorithm-layer theorems prove real-valued mathematical correctness.
 Separate bf16/fp32 software bit-value models and guarded
@@ -1814,7 +1830,7 @@ current semantic contract.
 
 | Area | Status | Coverage |
 | --- | --- | --- |
-| Scalar/tile constants | Supported | Real literals, context-sensitive `$(x)`, `-inf` / `-float("inf")`, register refs |
+| Scalar/tile constants | Supported | Real literals, context-sensitive `$(x)`, `float("inf")`, `-float("inf")`, `float("nan")`, register refs |
 | Program IDs | Limited | `tl.program_id(axis)` and `tl.program_id(axis=axis)` for literal or antiquoted `Nat` axes; ND grid quantification is available through `GridIndex` / `Kernel.ForAllPrograms`, but no launch executor is modeled |
 | Grid dims | Limited | `tl.num_programs(axis)` / `tl.num_programs(axis=axis)` reading `BlockState.numPids` (default `1`); `withGridIndex` sets it from the launch grid |
 | Loops | Supported | Bounded `tl.for`; `tl.static_range` alias backed by the same loop AST |
@@ -1840,7 +1856,7 @@ current semantic contract.
 | Transpose | Supported | `tl.trans(e)` swaps trailing two axes; arbitrary static permutations use `tl.permute(e, [axes])` |
 | Matrix multiply | Supported | `tl.dot(a, b)` and accumulator form `tl.dot(a, b, acc)`; real semantics is mathematical matrix multiplication over `ℝ`, FP semantics keeps `dot`, `dotWithOptions`, `dotTyped` and `dotAcc` as opaque backend primitives with their options |
 | Bitcast | Limited | 32-bit compute payloads `tl.uint32` / `tl.int32` / `tl.float32`; constant uint32 patterns project to algorithm values, runtime bitcast is expressible but compute-only |
-| Loads | Limited | Pointer-expression load, optional `mask`, optional `other`, element type from the region declaration (no `dtype=`, as in Triton); block-pointer load with `boundary_check` and `padding_option="zero"` |
+| Loads | Limited | Pointer-expression load, optional `mask`, optional `other`, element type from the region declaration (no `dtype=`, as in Triton); block-pointer load with `boundary_check` and `padding_option="zero"` or `"nan"` |
 | Stores | Limited | Pointer-expression store, optional `mask`, value converted to the declared element type of the destination (else dtype inferred from value), no `dtype=`; block-pointer store with `boundary_check` |
 | Memory bounds safety | Limited | `Kernel.MemorySafe` / `ComputeKernel.MemorySafe` prove active-lane region bounds for direct, pointer, and block-pointer memory operations; no alias, race, frame, or permission model |
 | Memory frame contracts | Limited | Predicate-level `WriteFootprint`, `BlockState.WriteWithin`, `Stmt.StoreAddressesWithin`, and `Kernel.ExecFrame` surface for single-program write-frame reasoning; `tileImage` / `activeTileImage` helpers cover common store footprints, and unrelated-region preservation helpers cover common frame readback goals |
@@ -1850,7 +1866,7 @@ current semantic contract.
 | Randomness | Limited | Deterministic `tl.rand` with explicit source integer profiles, Philox rounds and canonical binary32 conversion; no mutable RNG or probabilistic model |
 | Indirection | Limited | Typed index loads can feed pointer arithmetic for gather/paged-KV style data-dependent addresses (#1); no alias/bounds/page-ownership proof layer yet |
 | Block pointers | Limited | `tl.make_block_ptr`, `tl.advance`, block-pointer load/store with checked-axis zero padding / store skip; no hardware/TMA behavior |
-| Tensor descriptors | Limited | `tl.make_tensor_descriptor` with `load`, `store`, `gather`, `scatter` and the six atomics, as masked pointer accesses with zero padding; no `"nan"` padding, no hardware/TMA behavior |
+| Tensor descriptors | Limited | `tl.make_tensor_descriptor` with `load`, `store`, `gather`, `scatter` and the six atomics, as masked pointer accesses with zero or NaN padding; no hardware/TMA behavior |
 | Atomics / async / barriers | Limited | `tl.atomic_add` has an AlgKernel `Stmt.atomicAdd` marker, sequential single-program semantics, trace payload vocabulary, and a Real grid-merge sum theorem. `tl.atomic_xchg` / `tl.atomic_cas` now project to return-valued `Stmt.atomicRMW` markers and have single-cell RMW fold semantics, executable statement semantics, stateful trace emission, and a single-cell grid launcher relation with an explicit linearization witness. Other `tl.atomic_*`, `tl.async_copy`, `tl.async_wait`, and `tl.debug_barrier` lower to compute-facing failure markers only; `tl.device_assert(cond[, msg][, mask=m])` has no effect, as Triton 3.7.1 removes it under the default `debug=False` (the model does not describe `debug=True`, which keeps the check and traps); async/TMA discipline remains documented but not implemented; no full scheduler, executable barriers, executable async copy semantics, TMA AST, or IEEE atomic semantics (#1) |
 | Atomics / async / barriers | Limited | `tl.atomic_add` has an AlgKernel `Stmt.atomicAdd` marker, sequential single-program semantics, trace payload vocabulary, and a Real grid-merge sum theorem. `tl.atomic_xchg` / `tl.atomic_cas` now project to return-valued `Stmt.atomicRMW` markers and have single-cell RMW fold semantics, executable statement semantics, stateful trace emission, and a single-cell grid launcher relation with an explicit linearization witness. Other `tl.atomic_*` and `tl.debug_barrier` lower to compute-facing failure markers only; `tl.async_copy` and `tl.async_wait` are rejected, as Triton 3.7.1 has neither; async/TMA discipline remains documented but not implemented; no full scheduler, executable barriers, executable async copy semantics, TMA AST, or IEEE atomic semantics (#1) |
 | Floating point fidelity | Limited | Exact mathematical and abstract cast/store layers, plus separate software bf16/fp32 models and guarded FP proofs; no full compiler/GPU conformance theorem (#1) |

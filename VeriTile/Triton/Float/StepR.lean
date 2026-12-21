@@ -865,8 +865,8 @@ channel: `readMemValue .bf16` on a `MemCell.of .bf16 (some z)` cell returns
 `some z` (the finite-fallback round trip is the identity on `some`). -/
 theorem readMemValue_bf16_of_cell {s : BlockState} {region : RegionName}
     {offset : Nat} {z : ℝ}
-    (h : s.mem region offset = MemCell.of .bf16 (some z : WithBot ℝ)) :
-    s.readMemValue .bf16 region offset = (some z : WithBot ℝ) := by
+    (h : s.mem region offset = MemCell.of .bf16 (Ext.fin z : Ext)) :
+    s.readMemValue .bf16 region offset = (Ext.fin z : Ext) := by
   simp [readMemValue, readMemAs, h, FloatDType.storeValue, FloatDType.ofReal]
 
 /-- Tag-exact readback of a stored fp16 cell through `readMemAs .fp16` (the

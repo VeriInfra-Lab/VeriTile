@@ -129,21 +129,21 @@ private theorem eval_int (n : Int) (s : BlockState) :
 
 example (s : BlockState) :
     evalOp (.libdevicePowi .nil (.const (-2)) (.constInt 2)) s =
-      some (Tile.scalar (some 4)) := by
+      some (Tile.scalar (Ext.fin 4)) := by
   rw [evalOp_libdevicePowi, evalOp_const, eval_int]
   apply congrArg some
   apply Tile.ext
   intro i
-  norm_num [Tile.libdevicePowi_data, Tile.scalar_data, WithBot.realPowi, WithBot.map]
+  norm_num [Tile.libdevicePowi_data, Tile.scalar_data, Ext.realPowi, Ext.map]
 
 example (s : BlockState) :
     evalOp (.libdevicePowi .nil (.const 2) (.constInt (-2))) s =
-      some (Tile.scalar (some (1 / 4))) := by
+      some (Tile.scalar (Ext.fin (1 / 4))) := by
   rw [evalOp_libdevicePowi, evalOp_const, eval_int]
   apply congrArg some
   apply Tile.ext
   intro i
-  norm_num [Tile.libdevicePowi_data, Tile.scalar_data, WithBot.realPowi, WithBot.map]
+  norm_num [Tile.libdevicePowi_data, Tile.scalar_data, Ext.realPowi, Ext.map]
 
 example (x : Op .real a) (n : Op .int b) (bc : Broadcast a b sh) :
     (Op.libdevicePowi bc x n).eraseDType =

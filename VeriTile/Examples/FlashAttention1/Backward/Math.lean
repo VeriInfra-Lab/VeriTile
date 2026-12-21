@@ -117,30 +117,29 @@ theorem maskedProbability_exp_eq {M S D : Nat}
     (visible : Fin M → Fin S → Bool)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (LSE : Fin M → ℝ) (scale : ℝ) (i : Fin M) (j : Fin S) :
-    WithBot.realExp
-      (Option.map (fun a : ℝ => a - LSE i)
-        (if visible i j then
-          some (scale * Finset.univ.sum fun d : Fin D =>
+    Ext.realExp
+      (Ext.realSub (if visible i j then
+          Ext.fin (scale * Finset.univ.sum fun d : Fin D =>
             Q (i, d, PUnit.unit) * K (j, d, PUnit.unit))
-        else none)) =
-      some (probabilityMasked visible Q K LSE scale i j) := by
+        else Ext.negInf) (Ext.fin (LSE i))) =
+      Ext.fin (probabilityMasked visible Q K LSE scale i j) := by
   by_cases h : visible i j
   · simp [h, probabilityMasked, probability, StreamingAccumulator.scaledScore]
-  · simp [h, probabilityMasked, WithBot.realExp]
+  · simp [h, probabilityMasked, Ext.realExp]
 
 theorem maskedProbability_exp_ite_eq {M S D : Nat}
     (visible : Fin M → Fin S → Bool)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (LSE : Fin M → ℝ) (scale : ℝ) (i : Fin M) (j : Fin S) :
-    WithBot.realExp
+    Ext.realExp
       (if visible i j then
-        some (scale * (Finset.univ.sum fun d : Fin D =>
+        Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
           Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)) - LSE i)
-      else none) =
-      some (probabilityMasked visible Q K LSE scale i j) := by
+      else Ext.negInf) =
+      Ext.fin (probabilityMasked visible Q K LSE scale i j) := by
   by_cases h : visible i j
   · simp [h, probabilityMasked, probability, StreamingAccumulator.scaledScore]
-  · simp [h, probabilityMasked, WithBot.realExp]
+  · simp [h, probabilityMasked, Ext.realExp]
 
 /-- Mask-aware row correction `D_i = Σ_j P_ij · dP_ij`, with invisible lanes
 contributing zero. -/
@@ -152,40 +151,36 @@ noncomputable def rowCorrectionMasked {M S D : Nat}
   Finset.univ.sum fun j : Fin S =>
     probabilityMasked visible Q K LSE scale i j * dP V dO i j
 
-/-- Row-wise masked correction bridge: the WithBot sum produced by
+/-- Row-wise masked correction bridge: the `Ext` sum produced by
 `tl.sum(p * dP, axis=1)` after `tl.where(..., -inf)` equals the Real
 `rowCorrectionMasked` spec. -/
 theorem maskedRowCorrection_sum_eq {M S D : Nat}
     (visible : Fin M → Fin S → Bool)
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ) (i : Fin M) :
-    @Finset.sum (Fin S) (WithBot ℝ) _ Finset.univ (fun j : Fin S =>
-      (Option.map (fun p : ℝ => p * dP V dO i j)
-        (WithBot.realExp
-          (Option.map (fun a : ℝ => a - LSE i)
-            (if visible i j then
-              some (scale * (Finset.univ.sum fun d : Fin D =>
+    @Finset.sum (Fin S) (Ext) _ Finset.univ (fun j : Fin S =>
+      (Ext.realMul (Ext.realExp
+          (Ext.realSub (if visible i j then
+              Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                 Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)))
-            else none))) : WithBot ℝ)) =
-      ((rowCorrectionMasked visible Q K V dO LSE scale i : ℝ) : WithBot ℝ) := by
+            else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dP V dO i j)) : Ext)) =
+      ((rowCorrectionMasked visible Q K V dO LSE scale i : ℝ) : Ext) := by
   have hterm :
       (fun j : Fin S =>
-        (Option.map (fun p : ℝ => p * dP V dO i j)
-          (WithBot.realExp
-            (Option.map (fun a : ℝ => a - LSE i)
-              (if visible i j then
-                some (scale * (Finset.univ.sum fun d : Fin D =>
+        (Ext.realMul (Ext.realExp
+            (Ext.realSub (if visible i j then
+                Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                   Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)))
-              else none))) : WithBot ℝ)) =
+              else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dP V dO i j)) : Ext)) =
       (fun j : Fin S =>
-        (some (probabilityMasked visible Q K LSE scale i j * dP V dO i j) :
-          WithBot ℝ)) := by
+        (Ext.fin (probabilityMasked visible Q K LSE scale i j * dP V dO i j) :
+          Ext)) := by
     funext j
     rw [maskedProbability_exp_eq]
     rfl
   rw [hterm]
   simp only [rowCorrectionMasked]
-  exact WithBot.sum_someTerm_eq_some (Finset.univ)
+  exact Ext.sum_someTerm_eq_some (Finset.univ)
     (fun j : Fin S => probabilityMasked visible Q K LSE scale i j * dP V dO i j)
 
 /-- Mask-aware softmax JVP. -/
@@ -204,23 +199,19 @@ theorem maskedDS_option_eq {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (i : Fin M) (j : Fin S) :
-    Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-      (WithBot.realExp
-        (Option.map (fun a : ℝ => a - LSE i)
-          (if visible i j then
-            some (scale * (Finset.univ.sum fun d : Fin D =>
+    Ext.realMul
+      (Ext.realExp
+        (Ext.realSub (if visible i j then
+            Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
               Q (i, d, PUnit.unit) * K (j, d, PUnit.unit)))
-          else none)))
-      (Option.map (fun b : ℝ => dP V dO i j - b)
-        (@Finset.sum (Fin S) (WithBot ℝ) _ Finset.univ (fun j' : Fin S =>
-          (Option.map (fun p : ℝ => p * dP V dO i j')
-            (WithBot.realExp
-              (Option.map (fun a : ℝ => a - LSE i)
-                (if visible i j' then
-                  some (scale * (Finset.univ.sum fun d : Fin D =>
+          else Ext.negInf) (Ext.fin (LSE i))))
+      (Ext.realSub (Ext.fin (dP V dO i j)) (@Finset.sum (Fin S) (Ext) _ Finset.univ (fun j' : Fin S =>
+          (Ext.realMul (Ext.realExp
+              (Ext.realSub (if visible i j' then
+                  Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                     Q (i, d, PUnit.unit) * K (j', d, PUnit.unit)))
-                else none))) : WithBot ℝ)))) =
-      some (dSMasked visible Q K V dO LSE scale i j) := by
+                else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dP V dO i j')) : Ext)))) =
+      Ext.fin (dSMasked visible Q K V dO LSE scale i j) := by
   rw [maskedProbability_exp_eq, maskedRowCorrection_sum_eq]
   simp [dSMasked]
 
@@ -235,30 +226,24 @@ theorem causalBlockDS_option_eq {M D Bk numKVBlocks : Nat}
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (i : Fin M) (jLocal : Fin Bk) :
-    Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-      (WithBot.realExp
-        (Option.map (fun a : ℝ => a - LSE i)
-          (if block.val * Bk + jLocal.val ≤ i.val then
-            some (scale * (Finset.univ.sum fun d : Fin D =>
+    Ext.realMul
+      (Ext.realExp
+        (Ext.realSub (if block.val * Bk + jLocal.val ≤ i.val then
+            Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                     (by have := block.isLt; omega) jLocal, d, PUnit.unit)))
-          else none)))
-      (Option.map
-        (fun b : ℝ =>
-          dP V dO i
+          else Ext.negInf) (Ext.fin (LSE i))))
+      (Ext.realSub (Ext.fin (dP V dO i
               (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                (by have := block.isLt; omega) jLocal) - b)
-        (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                (by have := block.isLt; omega) jLocal))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
           (fun j' : Fin (Bk * numKVBlocks) =>
-            (Option.map (fun p : ℝ => p * dP V dO i j')
-              (WithBot.realExp
-                (Option.map (fun a : ℝ => a - LSE i)
-                  (if j'.val ≤ i.val then
-                    some (scale * (Finset.univ.sum fun d : Fin D =>
+            (Ext.realMul (Ext.realExp
+                (Ext.realSub (if j'.val ≤ i.val then
+                    Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                       Q (i, d, PUnit.unit) * K (j', d, PUnit.unit)))
-                  else none))) : WithBot ℝ)))) =
-      some (dSMasked (fun i j => decide (j.val ≤ i.val))
+                  else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dP V dO i j')) : Ext)))) =
+      Ext.fin (dSMasked (fun i j => decide (j.val ≤ i.val))
         Q K V dO LSE scale i
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) jLocal)) := by
@@ -278,30 +263,24 @@ theorem causalBlockDS_kernel_option_eq {M D Bk numKVBlocks : Nat}
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (i : Fin M) (jLocal : Fin Bk) :
-    Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-      (WithBot.realExp
-        (Option.map (fun a : ℝ => a - LSE i)
-          (if ComparableDType.nat.ge i.val (block.val * Bk + jLocal.val) = Bool.true then
-            some ((Finset.univ.sum fun d : Fin D =>
+    Ext.realMul
+      (Ext.realExp
+        (Ext.realSub (if ComparableDType.nat.ge i.val (block.val * Bk + jLocal.val) = Bool.true then
+            Ext.fin ((Finset.univ.sum fun d : Fin D =>
               Q (i, d, PUnit.unit) *
                 K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                     (by have := block.isLt; omega) jLocal, d, PUnit.unit)) * scale)
-          else none)))
-      (Option.map
-        (fun b : ℝ =>
-          dP V dO i
+          else Ext.negInf) (Ext.fin (LSE i))))
+      (Ext.realSub (Ext.fin (dP V dO i
               (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                (by have := block.isLt; omega) jLocal) - b)
-        (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                (by have := block.isLt; omega) jLocal))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
           (fun j' : Fin (Bk * numKVBlocks) =>
-            (Option.map (fun p : ℝ => p * dP V dO i j')
-              (WithBot.realExp
-                (Option.map (fun a : ℝ => a - LSE i)
-                  (if ComparableDType.nat.ge i.val j'.val = Bool.true then
-                    some ((Finset.univ.sum fun d : Fin D =>
+            (Ext.realMul (Ext.realExp
+                (Ext.realSub (if ComparableDType.nat.ge i.val j'.val = Bool.true then
+                    Ext.fin ((Finset.univ.sum fun d : Fin D =>
                       Q (i, d, PUnit.unit) * K (j', d, PUnit.unit)) * scale)
-                  else none))) : WithBot ℝ)))) =
-      some (dSMasked (fun i j => decide (j.val ≤ i.val))
+                  else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dP V dO i j')) : Ext)))) =
+      Ext.fin (dSMasked (fun i j => decide (j.val ≤ i.val))
         Q K V dO LSE scale i
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) jLocal)) := by
@@ -921,81 +900,62 @@ theorem dQ_block_kernel_tile_some_eq_dQBlockContributionCausal
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [M, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      (@Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ (fun jLocal : Fin Bk =>
-        Option.map
-          (fun a : ℝ =>
-            a * K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit))
-          (Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-            (WithBot.realExp
-              (Option.map (fun a : ℝ => a - LSE idx.1)
-                (if ComparableDType.nat.ge idx.1.val (block.val * Bk + jLocal.val) =
+    Ext.realMul (@Finset.sum (Fin Bk) (Ext) _ Finset.univ (fun jLocal : Fin Bk =>
+        Ext.realMul (Ext.realMul
+            (Ext.realExp
+              (Ext.realSub (if ComparableDType.nat.ge idx.1.val (block.val * Bk + jLocal.val) =
                     Bool.true then
-                  some ((Finset.univ.sum fun d : Fin D =>
+                  Ext.fin ((Finset.univ.sum fun d : Fin D =>
                     Q (idx.1, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                         (by have := block.isLt; omega) jLocal, d, PUnit.unit)) * scale)
-                else none)))
-            (Option.map
-              (fun b : ℝ =>
-                dP V dO idx.1
+                else Ext.negInf) (Ext.fin (LSE idx.1))))
+            (Ext.realSub (Ext.fin (dP V dO idx.1
                     (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                      (by have := block.isLt; omega) jLocal) - b)
-              (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                      (by have := block.isLt; omega) jLocal))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
                 (fun j' : Fin (Bk * numKVBlocks) =>
-                  (Option.map (fun p : ℝ => p * dP V dO idx.1 j')
-                    (WithBot.realExp
-                      (Option.map (fun a : ℝ => a - LSE idx.1)
-                        (if ComparableDType.nat.ge idx.1.val j'.val = Bool.true then
-                          some ((Finset.univ.sum fun d : Fin D =>
+                  (Ext.realMul (Ext.realExp
+                      (Ext.realSub (if ComparableDType.nat.ge idx.1.val j'.val = Bool.true then
+                          Ext.fin ((Finset.univ.sum fun d : Fin D =>
                             Q (idx.1, d, PUnit.unit) * K (j', d, PUnit.unit)) * scale)
-                        else none))) : WithBot ℝ))))))) =
-      some (dQBlockContributionCausal Q K V dO LSE scale block idx) := by
+                        else Ext.negInf) (Ext.fin (LSE idx.1)))) (Ext.fin (dP V dO idx.1 j')) : Ext))))) (Ext.fin (K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
+                (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit))))) (Ext.fin scale) =
+      Ext.fin (dQBlockContributionCausal Q K V dO LSE scale block idx) := by
   have hterm :
       (fun jLocal : Fin Bk =>
-        Option.map
-          (fun a : ℝ =>
-            a * K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit))
-          (Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-            (WithBot.realExp
-              (Option.map (fun a : ℝ => a - LSE idx.1)
-                (if ComparableDType.nat.ge idx.1.val (block.val * Bk + jLocal.val) =
+        Ext.realMul (Ext.realMul
+            (Ext.realExp
+              (Ext.realSub (if ComparableDType.nat.ge idx.1.val (block.val * Bk + jLocal.val) =
                     Bool.true then
-                  some ((Finset.univ.sum fun d : Fin D =>
+                  Ext.fin ((Finset.univ.sum fun d : Fin D =>
                     Q (idx.1, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                         (by have := block.isLt; omega) jLocal, d, PUnit.unit)) * scale)
-                else none)))
-            (Option.map
-              (fun b : ℝ =>
-                dP V dO idx.1
+                else Ext.negInf) (Ext.fin (LSE idx.1))))
+            (Ext.realSub (Ext.fin (dP V dO idx.1
                     (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                      (by have := block.isLt; omega) jLocal) - b)
-              (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                      (by have := block.isLt; omega) jLocal))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
                 (fun j' : Fin (Bk * numKVBlocks) =>
-                  (Option.map (fun p : ℝ => p * dP V dO idx.1 j')
-                    (WithBot.realExp
-                      (Option.map (fun a : ℝ => a - LSE idx.1)
-                        (if ComparableDType.nat.ge idx.1.val j'.val = Bool.true then
-                          some ((Finset.univ.sum fun d : Fin D =>
+                  (Ext.realMul (Ext.realExp
+                      (Ext.realSub (if ComparableDType.nat.ge idx.1.val j'.val = Bool.true then
+                          Ext.fin ((Finset.univ.sum fun d : Fin D =>
                             Q (idx.1, d, PUnit.unit) * K (j', d, PUnit.unit)) * scale)
-                        else none))) : WithBot ℝ)))))) =
+                        else Ext.negInf) (Ext.fin (LSE idx.1)))) (Ext.fin (dP V dO idx.1 j')) : Ext))))) (Ext.fin (K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
+                (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit)))) =
       (fun jLocal : Fin Bk =>
-        (some
+        (Ext.fin 
           (dSMasked (fun i j => decide (j.val ≤ i.val))
             Q K V dO LSE scale idx.1
             (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) jLocal) *
             K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit)) :
-          WithBot ℝ)) := by
+          Ext)) := by
     funext jLocal
     rw [causalBlockDS_kernel_option_eq]
     rfl
   rw [hterm]
-  rw [WithBot.sum_someTerm_eq_some]
+  rw [Ext.sum_someTerm_eq_some]
   simp [dQBlockContributionCausal, dQBlockContributionMasked]
   ring_nf
 
@@ -1010,36 +970,26 @@ theorem dQ_block_kernel_prop_tile_some_eq_dQBlockContributionCausal
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [M, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      (@Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ (fun jLocal : Fin Bk =>
-        Option.map
-          (fun a : ℝ =>
-            a * K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit))
-          (Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-            (WithBot.realExp
-              (Option.map (fun a : ℝ => a - LSE idx.1)
-                (if block.val * Bk + jLocal.val ≤ idx.1.val then
-                  some ((Finset.univ.sum fun d : Fin D =>
+    Ext.realMul (@Finset.sum (Fin Bk) (Ext) _ Finset.univ (fun jLocal : Fin Bk =>
+        Ext.realMul (Ext.realMul
+            (Ext.realExp
+              (Ext.realSub (if block.val * Bk + jLocal.val ≤ idx.1.val then
+                  Ext.fin ((Finset.univ.sum fun d : Fin D =>
                     Q (idx.1, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                         (by have := block.isLt; omega) jLocal, d, PUnit.unit)) * scale)
-                else none)))
-            (Option.map
-              (fun b : ℝ =>
-                dP V dO idx.1
+                else Ext.negInf) (Ext.fin (LSE idx.1))))
+            (Ext.realSub (Ext.fin (dP V dO idx.1
                     (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                      (by have := block.isLt; omega) jLocal) - b)
-              (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                      (by have := block.isLt; omega) jLocal))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
                 (fun j' : Fin (Bk * numKVBlocks) =>
-                  (Option.map (fun p : ℝ => p * dP V dO idx.1 j')
-                    (WithBot.realExp
-                      (Option.map (fun a : ℝ => a - LSE idx.1)
-                        (if j'.val ≤ idx.1.val then
-                          some ((Finset.univ.sum fun d : Fin D =>
+                  (Ext.realMul (Ext.realExp
+                      (Ext.realSub (if j'.val ≤ idx.1.val then
+                          Ext.fin ((Finset.univ.sum fun d : Fin D =>
                             Q (idx.1, d, PUnit.unit) * K (j', d, PUnit.unit)) * scale)
-                        else none))) : WithBot ℝ))))))) =
-      some (dQBlockContributionCausal Q K V dO LSE scale block idx) := by
+                        else Ext.negInf) (Ext.fin (LSE idx.1)))) (Ext.fin (dP V dO idx.1 j')) : Ext))))) (Ext.fin (K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
+                (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit))))) (Ext.fin scale) =
+      Ext.fin (dQBlockContributionCausal Q K V dO LSE scale block idx) := by
   simpa [ComparableDType.ge] using
     dQ_block_kernel_tile_some_eq_dQBlockContributionCausal
       Q K V dO LSE scale block idx
@@ -1047,7 +997,7 @@ theorem dQ_block_kernel_prop_tile_some_eq_dQBlockContributionCausal
 /-- Prop-if unscaled sum bridge for the causal block-local `dQ_part`.
 
 This is the exact residual shape left after the concrete prefix proof simplifies
-the outer `Option.map (fun a => a * scale)`: the `WithBot` sum is already known
+the outer `Ext.map (fun a => a * scale)`: the `Ext` sum is already known
 to be `some`, and the remaining arithmetic only distributes the final scale. -/
 theorem dQ_block_kernel_prop_sum_some_eq_dQBlockContributionCausal_unscaled
     {M D Bk numKVBlocks : Nat}
@@ -1055,35 +1005,26 @@ theorem dQ_block_kernel_prop_sum_some_eq_dQBlockContributionCausal_unscaled
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [M, D]) :
-    @Finset.sum (Fin Bk) (WithBot ℝ) _ Finset.univ (fun jLocal : Fin Bk =>
-      Option.map
-        (fun a : ℝ =>
-          a * K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-              (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit))
-        (Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-          (WithBot.realExp
-            (Option.map (fun a : ℝ => a - LSE idx.1)
-              (if block.val * Bk + jLocal.val ≤ idx.1.val then
-                some (scale * (Finset.univ.sum fun d : Fin D =>
+    @Finset.sum (Fin Bk) (Ext) _ Finset.univ (fun jLocal : Fin Bk =>
+      Ext.realMul (Ext.realMul
+          (Ext.realExp
+            (Ext.realSub (if block.val * Bk + jLocal.val ≤ idx.1.val then
+                Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                   Q (idx.1, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                       (by have := block.isLt; omega) jLocal, d, PUnit.unit)))
-              else none)))
-          (Option.map
-            (fun b : ℝ =>
-              dP V dO idx.1
+              else Ext.negInf) (Ext.fin (LSE idx.1))))
+          (Ext.realSub (Ext.fin (dP V dO idx.1
                   (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                    (by have := block.isLt; omega) jLocal) - b)
-            (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                    (by have := block.isLt; omega) jLocal))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
               (fun j' : Fin (Bk * numKVBlocks) =>
-                (Option.map (fun p : ℝ => p * dP V dO idx.1 j')
-                  (WithBot.realExp
-                    (Option.map (fun a : ℝ => a - LSE idx.1)
-                      (if j'.val ≤ idx.1.val then
-                        some (scale * (Finset.univ.sum fun d : Fin D =>
+                (Ext.realMul (Ext.realExp
+                    (Ext.realSub (if j'.val ≤ idx.1.val then
+                        Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                           Q (idx.1, d, PUnit.unit) * K (j', d, PUnit.unit)))
-                      else none))) : WithBot ℝ)))))) =
-      some (Finset.univ.sum fun jLocal : Fin Bk =>
+                      else Ext.negInf) (Ext.fin (LSE idx.1)))) (Ext.fin (dP V dO idx.1 j')) : Ext))))) (Ext.fin (K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
+              (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit)))) =
+      Ext.fin (Finset.univ.sum fun jLocal : Fin Bk =>
         dSMasked (fun i j => decide (j.val ≤ i.val))
           Q K V dO LSE scale idx.1
           (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
@@ -1092,47 +1033,38 @@ theorem dQ_block_kernel_prop_sum_some_eq_dQBlockContributionCausal_unscaled
           (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit)) := by
   have hterm :
       (fun jLocal : Fin Bk =>
-        Option.map
-          (fun a : ℝ =>
-            a * K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit))
-          (Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-            (WithBot.realExp
-              (Option.map (fun a : ℝ => a - LSE idx.1)
-                (if block.val * Bk + jLocal.val ≤ idx.1.val then
-                  some (scale * (Finset.univ.sum fun d : Fin D =>
+        Ext.realMul (Ext.realMul
+            (Ext.realExp
+              (Ext.realSub (if block.val * Bk + jLocal.val ≤ idx.1.val then
+                  Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                     Q (idx.1, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                         (by have := block.isLt; omega) jLocal, d, PUnit.unit)))
-                else none)))
-            (Option.map
-              (fun b : ℝ =>
-                dP V dO idx.1
+                else Ext.negInf) (Ext.fin (LSE idx.1))))
+            (Ext.realSub (Ext.fin (dP V dO idx.1
                     (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                      (by have := block.isLt; omega) jLocal) - b)
-              (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                      (by have := block.isLt; omega) jLocal))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
                 (fun j' : Fin (Bk * numKVBlocks) =>
-                  (Option.map (fun p : ℝ => p * dP V dO idx.1 j')
-                    (WithBot.realExp
-                      (Option.map (fun a : ℝ => a - LSE idx.1)
-                        (if j'.val ≤ idx.1.val then
-                          some (scale * (Finset.univ.sum fun d : Fin D =>
+                  (Ext.realMul (Ext.realExp
+                      (Ext.realSub (if j'.val ≤ idx.1.val then
+                          Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                             Q (idx.1, d, PUnit.unit) * K (j', d, PUnit.unit)))
-                        else none))) : WithBot ℝ)))))) =
+                        else Ext.negInf) (Ext.fin (LSE idx.1)))) (Ext.fin (dP V dO idx.1 j')) : Ext))))) (Ext.fin (K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
+                (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit)))) =
       (fun jLocal : Fin Bk =>
-        (some
+        (Ext.fin 
           (dSMasked (fun i j => decide (j.val ≤ i.val))
             Q K V dO LSE scale idx.1
             (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) jLocal) *
             K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) jLocal, idx.2.1, PUnit.unit)) :
-          WithBot ℝ)) := by
+          Ext)) := by
     funext jLocal
     rw [causalBlockDS_option_eq]
     rfl
   rw [hterm]
-  rw [WithBot.sum_someTerm_eq_some]
+  rw [Ext.sum_someTerm_eq_some]
 
 /-- Raw kernel-form bridge for the causal block-local `dK_block` computation. -/
 theorem dK_block_kernel_tile_some_eq_attentionBackwardRealCausal
@@ -1141,75 +1073,60 @@ theorem dK_block_kernel_tile_some_eq_attentionBackwardRealCausal
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [Bk, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      (@Finset.sum (Fin M) (WithBot ℝ) _ Finset.univ (fun i : Fin M =>
-        Option.map (fun a : ℝ => a * Q (i, idx.2.1, PUnit.unit))
-          (Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-            (WithBot.realExp
-              (Option.map (fun a : ℝ => a - LSE i)
-                (if ComparableDType.nat.ge i.val (block.val * Bk + idx.1.val) =
+    Ext.realMul (@Finset.sum (Fin M) (Ext) _ Finset.univ (fun i : Fin M =>
+        Ext.realMul (Ext.realMul
+            (Ext.realExp
+              (Ext.realSub (if ComparableDType.nat.ge i.val (block.val * Bk + idx.1.val) =
                     Bool.true then
-                  some ((Finset.univ.sum fun d : Fin D =>
+                  Ext.fin ((Finset.univ.sum fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                         (by have := block.isLt; omega) idx.1, d, PUnit.unit)) * scale)
-                else none)))
-            (Option.map
-              (fun b : ℝ =>
-                dP V dO i
+                else Ext.negInf) (Ext.fin (LSE i))))
+            (Ext.realSub (Ext.fin (dP V dO i
                     (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                      (by have := block.isLt; omega) idx.1) - b)
-              (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                      (by have := block.isLt; omega) idx.1))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
                 (fun j' : Fin (Bk * numKVBlocks) =>
-                  (Option.map (fun p : ℝ => p * dP V dO i j')
-                    (WithBot.realExp
-                      (Option.map (fun a : ℝ => a - LSE i)
-                        (if ComparableDType.nat.ge i.val j'.val = Bool.true then
-                          some ((Finset.univ.sum fun d : Fin D =>
+                  (Ext.realMul (Ext.realExp
+                      (Ext.realSub (if ComparableDType.nat.ge i.val j'.val = Bool.true then
+                          Ext.fin ((Finset.univ.sum fun d : Fin D =>
                             Q (i, d, PUnit.unit) * K (j', d, PUnit.unit)) * scale)
-                        else none))) : WithBot ℝ))))))) =
-      some ((attentionBackwardRealCausal Q K V dO LSE scale).dK
+                        else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dP V dO i j')) : Ext))))) (Ext.fin (Q (i, idx.2.1, PUnit.unit))))) (Ext.fin scale) =
+      Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dK
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit)) := by
   have hterm :
       (fun i : Fin M =>
-        Option.map (fun a : ℝ => a * Q (i, idx.2.1, PUnit.unit))
-          (Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-            (WithBot.realExp
-              (Option.map (fun a : ℝ => a - LSE i)
-                (if ComparableDType.nat.ge i.val (block.val * Bk + idx.1.val) =
+        Ext.realMul (Ext.realMul
+            (Ext.realExp
+              (Ext.realSub (if ComparableDType.nat.ge i.val (block.val * Bk + idx.1.val) =
                     Bool.true then
-                  some ((Finset.univ.sum fun d : Fin D =>
+                  Ext.fin ((Finset.univ.sum fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                         (by have := block.isLt; omega) idx.1, d, PUnit.unit)) * scale)
-                else none)))
-            (Option.map
-              (fun b : ℝ =>
-                dP V dO i
+                else Ext.negInf) (Ext.fin (LSE i))))
+            (Ext.realSub (Ext.fin (dP V dO i
                     (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                      (by have := block.isLt; omega) idx.1) - b)
-              (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                      (by have := block.isLt; omega) idx.1))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
                 (fun j' : Fin (Bk * numKVBlocks) =>
-                  (Option.map (fun p : ℝ => p * dP V dO i j')
-                    (WithBot.realExp
-                      (Option.map (fun a : ℝ => a - LSE i)
-                        (if ComparableDType.nat.ge i.val j'.val = Bool.true then
-                          some ((Finset.univ.sum fun d : Fin D =>
+                  (Ext.realMul (Ext.realExp
+                      (Ext.realSub (if ComparableDType.nat.ge i.val j'.val = Bool.true then
+                          Ext.fin ((Finset.univ.sum fun d : Fin D =>
                             Q (i, d, PUnit.unit) * K (j', d, PUnit.unit)) * scale)
-                        else none))) : WithBot ℝ)))))) =
+                        else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dP V dO i j')) : Ext))))) (Ext.fin (Q (i, idx.2.1, PUnit.unit)))) =
       (fun i : Fin M =>
-        (some
+        (Ext.fin 
           (dSMasked (fun i j => decide (j.val ≤ i.val))
             Q K V dO LSE scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) idx.1) *
-            Q (i, idx.2.1, PUnit.unit)) : WithBot ℝ)) := by
+            Q (i, idx.2.1, PUnit.unit)) : Ext)) := by
     funext i
     rw [causalBlockDS_kernel_option_eq]
     rfl
   rw [hterm]
-  rw [WithBot.sum_someTerm_eq_some]
+  rw [Ext.sum_someTerm_eq_some]
   simp [attentionBackwardRealCausal, attentionBackwardRealMasked]
   ring_nf
 
@@ -1220,33 +1137,25 @@ theorem dK_block_kernel_prop_tile_some_eq_attentionBackwardRealCausal
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [Bk, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      (@Finset.sum (Fin M) (WithBot ℝ) _ Finset.univ (fun i : Fin M =>
-        Option.map (fun a : ℝ => a * Q (i, idx.2.1, PUnit.unit))
-          (Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-            (WithBot.realExp
-              (Option.map (fun a : ℝ => a - LSE i)
-                (if block.val * Bk + idx.1.val ≤ i.val then
-                  some ((Finset.univ.sum fun d : Fin D =>
+    Ext.realMul (@Finset.sum (Fin M) (Ext) _ Finset.univ (fun i : Fin M =>
+        Ext.realMul (Ext.realMul
+            (Ext.realExp
+              (Ext.realSub (if block.val * Bk + idx.1.val ≤ i.val then
+                  Ext.fin ((Finset.univ.sum fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                         (by have := block.isLt; omega) idx.1, d, PUnit.unit)) * scale)
-                else none)))
-            (Option.map
-              (fun b : ℝ =>
-                dP V dO i
+                else Ext.negInf) (Ext.fin (LSE i))))
+            (Ext.realSub (Ext.fin (dP V dO i
                     (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                      (by have := block.isLt; omega) idx.1) - b)
-              (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                      (by have := block.isLt; omega) idx.1))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
                 (fun j' : Fin (Bk * numKVBlocks) =>
-                  (Option.map (fun p : ℝ => p * dP V dO i j')
-                    (WithBot.realExp
-                      (Option.map (fun a : ℝ => a - LSE i)
-                        (if j'.val ≤ i.val then
-                          some ((Finset.univ.sum fun d : Fin D =>
+                  (Ext.realMul (Ext.realExp
+                      (Ext.realSub (if j'.val ≤ i.val then
+                          Ext.fin ((Finset.univ.sum fun d : Fin D =>
                             Q (i, d, PUnit.unit) * K (j', d, PUnit.unit)) * scale)
-                        else none))) : WithBot ℝ))))))) =
-      some ((attentionBackwardRealCausal Q K V dO LSE scale).dK
+                        else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dP V dO i j')) : Ext))))) (Ext.fin (Q (i, idx.2.1, PUnit.unit))))) (Ext.fin scale) =
+      Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dK
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit)) := by
   simpa [ComparableDType.ge] using
@@ -1260,32 +1169,25 @@ theorem dK_block_kernel_prop_sum_some_eq_attentionBackwardRealCausal_unscaled
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [Bk, D]) :
-    @Finset.sum (Fin M) (WithBot ℝ) _ Finset.univ (fun i : Fin M =>
-      Option.map (fun a : ℝ => a * Q (i, idx.2.1, PUnit.unit))
-        (Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-          (WithBot.realExp
-            (Option.map (fun a : ℝ => a - LSE i)
-              (if block.val * Bk + idx.1.val ≤ i.val then
-                some (scale * (Finset.univ.sum fun d : Fin D =>
+    @Finset.sum (Fin M) (Ext) _ Finset.univ (fun i : Fin M =>
+      Ext.realMul (Ext.realMul
+          (Ext.realExp
+            (Ext.realSub (if block.val * Bk + idx.1.val ≤ i.val then
+                Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                       (by have := block.isLt; omega) idx.1, d, PUnit.unit)))
-              else none)))
-          (Option.map
-            (fun b : ℝ =>
-              dP V dO i
+              else Ext.negInf) (Ext.fin (LSE i))))
+          (Ext.realSub (Ext.fin (dP V dO i
                   (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                    (by have := block.isLt; omega) idx.1) - b)
-            (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                    (by have := block.isLt; omega) idx.1))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
               (fun j' : Fin (Bk * numKVBlocks) =>
-                (Option.map (fun p : ℝ => p * dP V dO i j')
-                  (WithBot.realExp
-                    (Option.map (fun a : ℝ => a - LSE i)
-                      (if j'.val ≤ i.val then
-                        some (scale * (Finset.univ.sum fun d : Fin D =>
+                (Ext.realMul (Ext.realExp
+                    (Ext.realSub (if j'.val ≤ i.val then
+                        Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                           Q (i, d, PUnit.unit) * K (j', d, PUnit.unit)))
-                      else none))) : WithBot ℝ)))))) =
-      some (Finset.univ.sum fun i : Fin M =>
+                      else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dP V dO i j')) : Ext))))) (Ext.fin (Q (i, idx.2.1, PUnit.unit)))) =
+      Ext.fin (Finset.univ.sum fun i : Fin M =>
         dSMasked (fun i j => decide (j.val ≤ i.val))
           Q K V dO LSE scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
@@ -1293,42 +1195,35 @@ theorem dK_block_kernel_prop_sum_some_eq_attentionBackwardRealCausal_unscaled
         Q (i, idx.2.1, PUnit.unit)) := by
   have hterm :
       (fun i : Fin M =>
-        Option.map (fun a : ℝ => a * Q (i, idx.2.1, PUnit.unit))
-          (Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
-            (WithBot.realExp
-              (Option.map (fun a : ℝ => a - LSE i)
-                (if block.val * Bk + idx.1.val ≤ i.val then
-                  some (scale * (Finset.univ.sum fun d : Fin D =>
+        Ext.realMul (Ext.realMul
+            (Ext.realExp
+              (Ext.realSub (if block.val * Bk + idx.1.val ≤ i.val then
+                  Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                     Q (i, d, PUnit.unit) *
                       K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                         (by have := block.isLt; omega) idx.1, d, PUnit.unit)))
-                else none)))
-            (Option.map
-              (fun b : ℝ =>
-                dP V dO i
+                else Ext.negInf) (Ext.fin (LSE i))))
+            (Ext.realSub (Ext.fin (dP V dO i
                     (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
-                      (by have := block.isLt; omega) idx.1) - b)
-              (@Finset.sum (Fin (Bk * numKVBlocks)) (WithBot ℝ) _ Finset.univ
+                      (by have := block.isLt; omega) idx.1))) (@Finset.sum (Fin (Bk * numKVBlocks)) (Ext) _ Finset.univ
                 (fun j' : Fin (Bk * numKVBlocks) =>
-                  (Option.map (fun p : ℝ => p * dP V dO i j')
-                    (WithBot.realExp
-                      (Option.map (fun a : ℝ => a - LSE i)
-                        (if j'.val ≤ i.val then
-                          some (scale * (Finset.univ.sum fun d : Fin D =>
+                  (Ext.realMul (Ext.realExp
+                      (Ext.realSub (if j'.val ≤ i.val then
+                          Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                             Q (i, d, PUnit.unit) * K (j', d, PUnit.unit)))
-                        else none))) : WithBot ℝ)))))) =
+                        else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dP V dO i j')) : Ext))))) (Ext.fin (Q (i, idx.2.1, PUnit.unit)))) =
       (fun i : Fin M =>
-        (some
+        (Ext.fin 
           (dSMasked (fun i j => decide (j.val ≤ i.val))
             Q K V dO LSE scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) idx.1) *
-            Q (i, idx.2.1, PUnit.unit)) : WithBot ℝ)) := by
+            Q (i, idx.2.1, PUnit.unit)) : Ext)) := by
     funext i
     rw [causalBlockDS_option_eq]
     rfl
   rw [hterm]
-  rw [WithBot.sum_someTerm_eq_some]
+  rw [Ext.sum_someTerm_eq_some]
 
 /-- Raw kernel-form bridge for the causal block-local `dV_block` computation. -/
 theorem dV_block_kernel_tile_some_eq_attentionBackwardRealCausal
@@ -1337,51 +1232,46 @@ theorem dV_block_kernel_tile_some_eq_attentionBackwardRealCausal
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [Bk, D]) :
-    @Finset.sum (Fin M) (WithBot ℝ) _ Finset.univ (fun i : Fin M =>
-      (Option.map (fun a : ℝ => a * dO (i, idx.2.1, PUnit.unit))
-        (WithBot.realExp
-          (Option.map (fun a : ℝ => a - LSE i)
-            (if ComparableDType.nat.ge i.val (block.val * Bk + idx.1.val) =
+    @Finset.sum (Fin M) (Ext) _ Finset.univ (fun i : Fin M =>
+      (Ext.realMul (Ext.realExp
+          (Ext.realSub (if ComparableDType.nat.ge i.val (block.val * Bk + idx.1.val) =
                 Bool.true then
-              some ((Finset.univ.sum fun d : Fin D =>
+              Ext.fin ((Finset.univ.sum fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                     (by have := block.isLt; omega) idx.1, d, PUnit.unit)) * scale)
-            else none))) : WithBot ℝ)) =
-      some ((attentionBackwardRealCausal Q K V dO LSE scale).dV
+            else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dO (i, idx.2.1, PUnit.unit))) : Ext)) =
+      Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dV
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit)) := by
   have hterm :
       (fun i : Fin M =>
-        (Option.map (fun a : ℝ => a * dO (i, idx.2.1, PUnit.unit))
-          (WithBot.realExp
-            (Option.map (fun a : ℝ => a - LSE i)
-              (if ComparableDType.nat.ge i.val (block.val * Bk + idx.1.val) =
+        (Ext.realMul (Ext.realExp
+            (Ext.realSub (if ComparableDType.nat.ge i.val (block.val * Bk + idx.1.val) =
                   Bool.true then
-                some ((Finset.univ.sum fun d : Fin D =>
+                Ext.fin ((Finset.univ.sum fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                       (by have := block.isLt; omega) idx.1, d, PUnit.unit)) * scale)
-              else none))) : WithBot ℝ)) =
+              else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dO (i, idx.2.1, PUnit.unit))) : Ext)) =
       (fun i : Fin M =>
-        (some
+        (Ext.fin 
           (probabilityMasked (fun i j => decide (j.val ≤ i.val))
             Q K LSE scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) idx.1) *
-            dO (i, idx.2.1, PUnit.unit)) : WithBot ℝ)) := by
+            dO (i, idx.2.1, PUnit.unit)) : Ext)) := by
     funext i
     have hprob :
-        WithBot.realExp
-          (Option.map (fun a : ℝ => a - LSE i)
-            (if ComparableDType.nat.ge i.val (block.val * Bk + idx.1.val) =
+        Ext.realExp
+          (Ext.realSub (if ComparableDType.nat.ge i.val (block.val * Bk + idx.1.val) =
                 Bool.true then
-              some ((Finset.univ.sum fun d : Fin D =>
+              Ext.fin ((Finset.univ.sum fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                     (by have := block.isLt; omega) idx.1, d, PUnit.unit)) * scale)
-            else none)) =
-          some (probabilityMasked (fun i j => decide (j.val ≤ i.val))
+            else Ext.negInf) (Ext.fin (LSE i))) =
+          Ext.fin (probabilityMasked (fun i j => decide (j.val ≤ i.val))
             Q K LSE scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) idx.1)) := by
@@ -1394,7 +1284,7 @@ theorem dV_block_kernel_tile_some_eq_attentionBackwardRealCausal
     rw [hprob]
     rfl
   rw [hterm]
-  rw [WithBot.sum_someTerm_eq_some]
+  rw [Ext.sum_someTerm_eq_some]
   simp [attentionBackwardRealCausal, attentionBackwardRealMasked]
 
 /-- Prop-if normal form of `dV_block_kernel_tile_some_eq_attentionBackwardRealCausal`. -/
@@ -1404,17 +1294,15 @@ theorem dV_block_kernel_prop_tile_some_eq_attentionBackwardRealCausal
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [Bk, D]) :
-    @Finset.sum (Fin M) (WithBot ℝ) _ Finset.univ (fun i : Fin M =>
-      (Option.map (fun a : ℝ => a * dO (i, idx.2.1, PUnit.unit))
-        (WithBot.realExp
-          (Option.map (fun a : ℝ => a - LSE i)
-            (if block.val * Bk + idx.1.val ≤ i.val then
-              some ((Finset.univ.sum fun d : Fin D =>
+    @Finset.sum (Fin M) (Ext) _ Finset.univ (fun i : Fin M =>
+      (Ext.realMul (Ext.realExp
+          (Ext.realSub (if block.val * Bk + idx.1.val ≤ i.val then
+              Ext.fin ((Finset.univ.sum fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                     (by have := block.isLt; omega) idx.1, d, PUnit.unit)) * scale)
-            else none))) : WithBot ℝ)) =
-      some ((attentionBackwardRealCausal Q K V dO LSE scale).dV
+            else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dO (i, idx.2.1, PUnit.unit))) : Ext)) =
+      Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dV
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit)) := by
   simpa [ComparableDType.ge] using
@@ -1428,17 +1316,15 @@ theorem dV_block_kernel_prop_sum_some_eq_attentionBackwardRealCausal_unscaled
     (K _V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [Bk, D]) :
-    @Finset.sum (Fin M) (WithBot ℝ) _ Finset.univ (fun i : Fin M =>
-      (Option.map (fun a : ℝ => a * dO (i, idx.2.1, PUnit.unit))
-        (WithBot.realExp
-          (Option.map (fun a : ℝ => a - LSE i)
-            (if block.val * Bk + idx.1.val ≤ i.val then
-              some (scale * (Finset.univ.sum fun d : Fin D =>
+    @Finset.sum (Fin M) (Ext) _ Finset.univ (fun i : Fin M =>
+      (Ext.realMul (Ext.realExp
+          (Ext.realSub (if block.val * Bk + idx.1.val ≤ i.val then
+              Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                     (by have := block.isLt; omega) idx.1, d, PUnit.unit)))
-            else none))) : WithBot ℝ)) =
-      some (Finset.univ.sum fun i : Fin M =>
+            else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dO (i, idx.2.1, PUnit.unit))) : Ext)) =
+      Ext.fin (Finset.univ.sum fun i : Fin M =>
         probabilityMasked (fun i j => decide (j.val ≤ i.val))
           Q K LSE scale i
           (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
@@ -1446,33 +1332,30 @@ theorem dV_block_kernel_prop_sum_some_eq_attentionBackwardRealCausal_unscaled
         dO (i, idx.2.1, PUnit.unit)) := by
   have hterm :
       (fun i : Fin M =>
-        (Option.map (fun a : ℝ => a * dO (i, idx.2.1, PUnit.unit))
-          (WithBot.realExp
-            (Option.map (fun a : ℝ => a - LSE i)
-              (if block.val * Bk + idx.1.val ≤ i.val then
-                some (scale * (Finset.univ.sum fun d : Fin D =>
+        (Ext.realMul (Ext.realExp
+            (Ext.realSub (if block.val * Bk + idx.1.val ≤ i.val then
+                Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                   Q (i, d, PUnit.unit) *
                     K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                       (by have := block.isLt; omega) idx.1, d, PUnit.unit)))
-              else none))) : WithBot ℝ)) =
+              else Ext.negInf) (Ext.fin (LSE i)))) (Ext.fin (dO (i, idx.2.1, PUnit.unit))) : Ext)) =
       (fun i : Fin M =>
-        (some
+        (Ext.fin 
           (probabilityMasked (fun i j => decide (j.val ≤ i.val))
             Q K LSE scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) idx.1) *
-            dO (i, idx.2.1, PUnit.unit)) : WithBot ℝ)) := by
+            dO (i, idx.2.1, PUnit.unit)) : Ext)) := by
     funext i
     have hprob :
-        WithBot.realExp
-          (Option.map (fun a : ℝ => a - LSE i)
-            (if block.val * Bk + idx.1.val ≤ i.val then
-              some (scale * (Finset.univ.sum fun d : Fin D =>
+        Ext.realExp
+          (Ext.realSub (if block.val * Bk + idx.1.val ≤ i.val then
+              Ext.fin (scale * (Finset.univ.sum fun d : Fin D =>
                 Q (i, d, PUnit.unit) *
                   K (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                     (by have := block.isLt; omega) idx.1, d, PUnit.unit)))
-            else none)) =
-          some (probabilityMasked (fun i j => decide (j.val ≤ i.val))
+            else Ext.negInf) (Ext.fin (LSE i))) =
+          Ext.fin (probabilityMasked (fun i j => decide (j.val ≤ i.val))
             Q K LSE scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) idx.1)) := by
@@ -1485,7 +1368,7 @@ theorem dV_block_kernel_prop_sum_some_eq_attentionBackwardRealCausal_unscaled
     rw [hprob]
     rfl
   rw [hterm]
-  rw [WithBot.sum_someTerm_eq_some]
+  rw [Ext.sum_someTerm_eq_some]
 
 theorem exp_sum_mul_scale_eq {ι : Type} [Fintype ι]
     (f : ι → ℝ) (scale lse : ℝ) :
@@ -1500,8 +1383,7 @@ theorem dQ_block_tile_some_eq_dQBlockContribution {M D Bk numKVBlocks : Nat}
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [M, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot []
+    Ext.realMul ((Tile.dot []
         (Tile.ofReal fun idx : TileIndex [M, Bk] =>
           let j : Fin (Bk * numKVBlocks) :=
             StreamingAccumulator.blockIndex Bk numKVBlocks block.val
@@ -1511,8 +1393,8 @@ theorem dQ_block_tile_some_eq_dQBlockContribution {M D Bk numKVBlocks : Nat}
           let j : Fin (Bk * numKVBlocks) :=
             StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) idx.1
-          K (j, idx.2.1, PUnit.unit))).data idx) =
-      some (dQBlockContribution Q K V dO LSE scale block idx) := by
+          K (j, idx.2.1, PUnit.unit))).data idx) (Ext.fin scale) =
+      Ext.fin (dQBlockContribution Q K V dO LSE scale block idx) := by
   rw [Tile.dot_nil_data]
   simp [Tile.ofReal, dQBlockContribution]
   ring
@@ -1523,16 +1405,15 @@ theorem dK_block_tile_some_eq_attentionBackwardReal {M D Bk numKVBlocks : Nat}
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [Bk, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot []
+    Ext.realMul ((Tile.dot []
         (Tile.transpose []
           (Tile.ofReal fun idx : TileIndex [M, Bk] =>
             let j : Fin (Bk * numKVBlocks) :=
               StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                 (by have := block.isLt; omega) idx.2.1
             dS Q K V dO LSE scale idx.1 j))
-        (Tile.ofReal Q)).data idx) =
-      some ((attentionBackwardReal Q K V dO LSE scale).dK
+        (Tile.ofReal Q)).data idx) (Ext.fin scale) =
+      Ext.fin ((attentionBackwardReal Q K V dO LSE scale).dK
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit)) := by
   rw [Tile.dot_nil_data]
@@ -1553,7 +1434,7 @@ theorem dV_block_tile_some_eq_attentionBackwardReal {M D Bk numKVBlocks : Nat}
               (by have := block.isLt; omega) idx.2.1
           probability Q K LSE scale idx.1 j))
       (Tile.ofReal dO)).data idx =
-      some ((attentionBackwardReal Q K V dO LSE scale).dV
+      Ext.fin ((attentionBackwardReal Q K V dO LSE scale).dV
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit)) := by
   rw [Tile.dot_nil_data]
@@ -1567,8 +1448,7 @@ theorem dQ_block_tile_some_eq_dQBlockContributionMasked {M D Bk numKVBlocks : Na
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [M, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot []
+    Ext.realMul ((Tile.dot []
         (Tile.ofReal fun idx : TileIndex [M, Bk] =>
           let j : Fin (Bk * numKVBlocks) :=
             StreamingAccumulator.blockIndex Bk numKVBlocks block.val
@@ -1578,8 +1458,8 @@ theorem dQ_block_tile_some_eq_dQBlockContributionMasked {M D Bk numKVBlocks : Na
           let j : Fin (Bk * numKVBlocks) :=
             StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) idx.1
-          K (j, idx.2.1, PUnit.unit))).data idx) =
-      some (dQBlockContributionMasked visible Q K V dO LSE scale block idx) := by
+          K (j, idx.2.1, PUnit.unit))).data idx) (Ext.fin scale) =
+      Ext.fin (dQBlockContributionMasked visible Q K V dO LSE scale block idx) := by
   rw [Tile.dot_nil_data]
   simp [Tile.ofReal, dQBlockContributionMasked]
   ring
@@ -1591,16 +1471,15 @@ theorem dK_block_tile_some_eq_attentionBackwardRealMasked {M D Bk numKVBlocks : 
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [Bk, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot []
+    Ext.realMul ((Tile.dot []
         (Tile.transpose []
           (Tile.ofReal fun idx : TileIndex [M, Bk] =>
             let j : Fin (Bk * numKVBlocks) :=
               StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                 (by have := block.isLt; omega) idx.2.1
             dSMasked visible Q K V dO LSE scale idx.1 j))
-        (Tile.ofReal Q)).data idx) =
-      some ((attentionBackwardRealMasked visible Q K V dO LSE scale).dK
+        (Tile.ofReal Q)).data idx) (Ext.fin scale) =
+      Ext.fin ((attentionBackwardRealMasked visible Q K V dO LSE scale).dK
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit)) := by
   rw [Tile.dot_nil_data]
@@ -1622,7 +1501,7 @@ theorem dV_block_tile_some_eq_attentionBackwardRealMasked {M D Bk numKVBlocks : 
               (by have := block.isLt; omega) idx.2.1
           probabilityMasked visible Q K LSE scale idx.1 j))
       (Tile.ofReal dO)).data idx =
-      some ((attentionBackwardRealMasked visible Q K V dO LSE scale).dV
+      Ext.fin ((attentionBackwardRealMasked visible Q K V dO LSE scale).dV
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit)) := by
   rw [Tile.dot_nil_data]
@@ -1635,8 +1514,7 @@ theorem dQ_block_tile_some_eq_dQBlockContributionCausal {M D Bk numKVBlocks : Na
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [M, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot []
+    Ext.realMul ((Tile.dot []
         (Tile.ofReal fun idx : TileIndex [M, Bk] =>
           let j : Fin (Bk * numKVBlocks) :=
             StreamingAccumulator.blockIndex Bk numKVBlocks block.val
@@ -1646,8 +1524,8 @@ theorem dQ_block_tile_some_eq_dQBlockContributionCausal {M D Bk numKVBlocks : Na
           let j : Fin (Bk * numKVBlocks) :=
             StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) idx.1
-          K (j, idx.2.1, PUnit.unit))).data idx) =
-      some (dQBlockContributionCausal Q K V dO LSE scale block idx) := by
+          K (j, idx.2.1, PUnit.unit))).data idx) (Ext.fin scale) =
+      Ext.fin (dQBlockContributionCausal Q K V dO LSE scale block idx) := by
   simpa [dQBlockContributionCausal] using
     dQ_block_tile_some_eq_dQBlockContributionMasked
       (fun i j => decide (j.val ≤ i.val)) Q K V dO LSE scale block idx
@@ -1658,16 +1536,15 @@ theorem dK_block_tile_some_eq_attentionBackwardRealCausal {M D Bk numKVBlocks : 
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) (idx : TileIndex [Bk, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot []
+    Ext.realMul ((Tile.dot []
         (Tile.transpose []
           (Tile.ofReal fun idx : TileIndex [M, Bk] =>
             let j : Fin (Bk * numKVBlocks) :=
               StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                 (by have := block.isLt; omega) idx.2.1
             dSMasked (fun i j => decide (j.val ≤ i.val)) Q K V dO LSE scale idx.1 j))
-        (Tile.ofReal Q)).data idx) =
-      some ((attentionBackwardRealCausal Q K V dO LSE scale).dK
+        (Tile.ofReal Q)).data idx) (Ext.fin scale) =
+      Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dK
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit)) := by
   simpa [attentionBackwardRealCausal] using
@@ -1688,7 +1565,7 @@ theorem dV_block_tile_some_eq_attentionBackwardRealCausal {M D Bk numKVBlocks : 
               (by have := block.isLt; omega) idx.2.1
           probabilityMasked (fun i j => decide (j.val ≤ i.val)) Q K LSE scale idx.1 j))
       (Tile.ofReal dO)).data idx =
-      some ((attentionBackwardRealCausal Q K V dO LSE scale).dV
+      Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dV
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit)) := by
   simpa [attentionBackwardRealCausal] using
@@ -1705,8 +1582,7 @@ specification maskedBackward_block_tile_bridges_complete {M D Bk numKVBlocks : N
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) :
     (∀ idx : TileIndex [M, D],
-      Option.map (fun a : ℝ => a * scale)
-        ((Tile.dot []
+      Ext.realMul ((Tile.dot []
           (Tile.ofReal fun idx : TileIndex [M, Bk] =>
             let j : Fin (Bk * numKVBlocks) :=
               StreamingAccumulator.blockIndex Bk numKVBlocks block.val
@@ -1716,19 +1592,18 @@ specification maskedBackward_block_tile_bridges_complete {M D Bk numKVBlocks : N
             let j : Fin (Bk * numKVBlocks) :=
               StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                 (by have := block.isLt; omega) idx.1
-            K (j, idx.2.1, PUnit.unit))).data idx) =
-        some (dQBlockContributionMasked visible Q K V dO LSE scale block idx)) ∧
+            K (j, idx.2.1, PUnit.unit))).data idx) (Ext.fin scale) =
+        Ext.fin (dQBlockContributionMasked visible Q K V dO LSE scale block idx)) ∧
     (∀ idx : TileIndex [Bk, D],
-      Option.map (fun a : ℝ => a * scale)
-        ((Tile.dot []
+      Ext.realMul ((Tile.dot []
           (Tile.transpose []
             (Tile.ofReal fun idx : TileIndex [M, Bk] =>
               let j : Fin (Bk * numKVBlocks) :=
                 StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                   (by have := block.isLt; omega) idx.2.1
               dSMasked visible Q K V dO LSE scale idx.1 j))
-          (Tile.ofReal Q)).data idx) =
-        some ((attentionBackwardRealMasked visible Q K V dO LSE scale).dK
+          (Tile.ofReal Q)).data idx) (Ext.fin scale) =
+        Ext.fin ((attentionBackwardRealMasked visible Q K V dO LSE scale).dK
           (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
             (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit))) ∧
     (∀ idx : TileIndex [Bk, D],
@@ -1740,7 +1615,7 @@ specification maskedBackward_block_tile_bridges_complete {M D Bk numKVBlocks : N
                 (by have := block.isLt; omega) idx.2.1
             probabilityMasked visible Q K LSE scale idx.1 j))
         (Tile.ofReal dO)).data idx =
-        some ((attentionBackwardRealMasked visible Q K V dO LSE scale).dV
+        Ext.fin ((attentionBackwardRealMasked visible Q K V dO LSE scale).dV
           (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
             (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit))) := by
   exact ⟨
@@ -1757,8 +1632,7 @@ specification causalBackward_block_tile_bridges_complete {M D Bk numKVBlocks : N
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks) :
     (∀ idx : TileIndex [M, D],
-      Option.map (fun a : ℝ => a * scale)
-        ((Tile.dot []
+      Ext.realMul ((Tile.dot []
           (Tile.ofReal fun idx : TileIndex [M, Bk] =>
             let j : Fin (Bk * numKVBlocks) :=
               StreamingAccumulator.blockIndex Bk numKVBlocks block.val
@@ -1769,11 +1643,10 @@ specification causalBackward_block_tile_bridges_complete {M D Bk numKVBlocks : N
             let j : Fin (Bk * numKVBlocks) :=
               StreamingAccumulator.blockIndex Bk numKVBlocks block.val
                 (by have := block.isLt; omega) idx.1
-            K (j, idx.2.1, PUnit.unit))).data idx) =
-        some (dQBlockContributionCausal Q K V dO LSE scale block idx)) ∧
+            K (j, idx.2.1, PUnit.unit))).data idx) (Ext.fin scale) =
+        Ext.fin (dQBlockContributionCausal Q K V dO LSE scale block idx)) ∧
     (∀ idx : TileIndex [Bk, D],
-      Option.map (fun a : ℝ => a * scale)
-        ((Tile.dot []
+      Ext.realMul ((Tile.dot []
           (Tile.transpose []
             (Tile.ofReal fun idx : TileIndex [M, Bk] =>
               let j : Fin (Bk * numKVBlocks) :=
@@ -1781,8 +1654,8 @@ specification causalBackward_block_tile_bridges_complete {M D Bk numKVBlocks : N
                   (by have := block.isLt; omega) idx.2.1
               dSMasked (fun i j => decide (j.val ≤ i.val))
                 Q K V dO LSE scale idx.1 j))
-          (Tile.ofReal Q)).data idx) =
-        some ((attentionBackwardRealCausal Q K V dO LSE scale).dK
+          (Tile.ofReal Q)).data idx) (Ext.fin scale) =
+        Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dK
           (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
             (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit))) ∧
     (∀ idx : TileIndex [Bk, D],
@@ -1795,7 +1668,7 @@ specification causalBackward_block_tile_bridges_complete {M D Bk numKVBlocks : N
             probabilityMasked (fun i j => decide (j.val ≤ i.val))
               Q K LSE scale idx.1 j))
         (Tile.ofReal dO)).data idx =
-        some ((attentionBackwardRealCausal Q K V dO LSE scale).dV
+        Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dV
           (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
             (by have := block.isLt; omega) idx.1, idx.2.1, PUnit.unit))) := by
   exact ⟨
@@ -1824,12 +1697,10 @@ theorem dQ_tile_eq_attentionBackwardReal {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (idx : TileIndex [M, D]) :
-    Option.getD
-      (Option.map (fun a : ℝ => a * scale)
-        ((Tile.dot []
+    Ext.unbotD 0 (Ext.realMul ((Tile.dot []
           (Tile.ofReal fun idx : TileIndex [M, S] =>
             dS Q K V dO LSE scale idx.1 idx.2.1)
-          (Tile.ofReal K)).data idx)) 0 =
+          (Tile.ofReal K)).data idx) (Ext.fin scale)) =
       (attentionBackwardReal Q K V dO LSE scale).dQ idx := by
   rw [Tile.dot_nil_data]
   simp [Tile.ofReal, attentionBackwardReal_dQ]
@@ -1839,12 +1710,11 @@ theorem dQ_tile_some_eq_attentionBackwardReal {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (idx : TileIndex [M, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot []
+    Ext.realMul ((Tile.dot []
         (Tile.ofReal fun idx : TileIndex [M, S] =>
           dS Q K V dO LSE scale idx.1 idx.2.1)
-        (Tile.ofReal K)).data idx) =
-      some ((attentionBackwardReal Q K V dO LSE scale).dQ idx) := by
+        (Tile.ofReal K)).data idx) (Ext.fin scale) =
+      Ext.fin ((attentionBackwardReal Q K V dO LSE scale).dQ idx) := by
   rw [Tile.dot_nil_data]
   simp [Tile.ofReal, attentionBackwardReal_dQ]
   ring
@@ -1855,13 +1725,11 @@ theorem dK_tile_eq_attentionBackwardReal {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (idx : TileIndex [S, D]) :
-    Option.getD
-      (Option.map (fun a : ℝ => a * scale)
-        ((Tile.dot []
+    Ext.unbotD 0 (Ext.realMul ((Tile.dot []
           (Tile.transpose []
             (Tile.ofReal fun idx : TileIndex [M, S] =>
               dS Q K V dO LSE scale idx.1 idx.2.1))
-          (Tile.ofReal Q)).data idx)) 0 =
+          (Tile.ofReal Q)).data idx) (Ext.fin scale)) =
       (attentionBackwardReal Q K V dO LSE scale).dK idx := by
   rw [Tile.dot_nil_data]
   simp [Tile.transpose, Tile.ofReal, attentionBackwardReal_dK]
@@ -1871,13 +1739,12 @@ theorem dK_tile_some_eq_attentionBackwardReal {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (idx : TileIndex [S, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot []
+    Ext.realMul ((Tile.dot []
         (Tile.transpose []
           (Tile.ofReal fun idx : TileIndex [M, S] =>
             dS Q K V dO LSE scale idx.1 idx.2.1))
-        (Tile.ofReal Q)).data idx) =
-      some ((attentionBackwardReal Q K V dO LSE scale).dK idx) := by
+        (Tile.ofReal Q)).data idx) (Ext.fin scale) =
+      Ext.fin ((attentionBackwardReal Q K V dO LSE scale).dK idx) := by
   rw [Tile.dot_nil_data]
   simp [Tile.transpose, Tile.ofReal, attentionBackwardReal_dK]
   ring
@@ -1891,7 +1758,7 @@ theorem dV_tile_some_eq_attentionBackwardReal {M S D : Nat}
         (Tile.ofReal fun idx : TileIndex [M, S] =>
           probability Q K LSE scale idx.1 idx.2.1))
       (Tile.ofReal dO)).data idx =
-      some ((attentionBackwardReal Q K V dO LSE scale).dV idx) := by
+      Ext.fin ((attentionBackwardReal Q K V dO LSE scale).dV idx) := by
   rw [Tile.dot_nil_data]
   simp [Tile.transpose, Tile.ofReal, attentionBackwardReal_dV]
 
@@ -1900,17 +1767,15 @@ theorem dV_tile_some_eq_attentionBackwardReal {M S D : Nat}
 theorem probability_tile_eq {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (LSE : Fin M → ℝ) (scale : ℝ) (idx : TileIndex [M, S]) :
-    WithBot.realExp
-      (Option.map₂ (fun x1 x2 : ℝ => x1 - x2)
-        (Option.map (fun a : ℝ => a * scale)
-          ((Tile.dot [] (Tile.ofReal Q) (Tile.transpose [] (Tile.ofReal K))).data idx))
+    Ext.realExp
+      (Ext.realSub
+        (Ext.realMul ((Tile.dot [] (Tile.ofReal Q) (Tile.transpose [] (Tile.ofReal K))).data idx) (Ext.fin scale))
         ((Tile.ofReal fun idx : TileIndex [M] => LSE idx.1).data (idx.1, PUnit.unit))) =
-      some (probability Q K LSE scale idx.1 idx.2.1) := by
-  change WithBot.realExp
-      (Option.map₂ (fun x1 x2 : ℝ => x1 - x2)
-        (Option.map (fun a : ℝ => a * scale)
-          ((Tile.dot [] (Tile.ofReal Q) (Tile.transpose [] (Tile.ofReal K))).data
-            (idx.1, idx.2.1, PUnit.unit)))
+      Ext.fin (probability Q K LSE scale idx.1 idx.2.1) := by
+  change Ext.realExp
+      (Ext.realSub
+        (Ext.realMul ((Tile.dot [] (Tile.ofReal Q) (Tile.transpose [] (Tile.ofReal K))).data
+            (idx.1, idx.2.1, PUnit.unit)) (Ext.fin scale))
         ((Tile.ofReal fun idx : TileIndex [M] => LSE idx.1).data (idx.1, PUnit.unit))) = _
   rw [StreamingAccumulator.scaled_data_eq' Q K scale idx.1 idx.2.1]
   simp [Tile.ofReal, probability]
@@ -1932,7 +1797,7 @@ theorem rowCorrection_tile_eq {M S D : Nat}
     (Tile.reduceSumDrop (shape := [M, S]) 1
       (Tile.ofReal fun idx : TileIndex [M, S] =>
         probability Q K LSE scale idx.1 idx.2.1 * dP V dO idx.1 idx.2.1)).data idx =
-      some (rowCorrection Q K V dO LSE scale idx.1) := by
+      Ext.fin (rowCorrection Q K V dO LSE scale idx.1) := by
   simp [Tile.reduceSumDrop, Tile.ofReal, rowCorrection]
   congr 1
 
@@ -1941,26 +1806,25 @@ theorem dS_tile_eq {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (V : TileIndex [S, D] → ℝ) (dO : TileIndex [M, D] → ℝ)
     (LSE : Fin M → ℝ) (scale : ℝ) (idx : TileIndex [M, S]) :
-    Option.map₂ (fun x1 x2 : ℝ => x1 * x2)
+    Ext.realMul
       ((Tile.ofReal fun idx : TileIndex [M, S] =>
         probability Q K LSE scale idx.1 idx.2.1).data idx)
-      (Option.map₂ (fun x1 x2 : ℝ => x1 - x2)
+      (Ext.realSub
         ((Tile.ofReal fun idx : TileIndex [M, S] => dP V dO idx.1 idx.2.1).data idx)
         ((Tile.ofReal fun idx : TileIndex [M] =>
           rowCorrection Q K V dO LSE scale idx.1).data (idx.1, PUnit.unit))) =
-      some (dS Q K V dO LSE scale idx.1 idx.2.1) := by
+      Ext.fin (dS Q K V dO LSE scale idx.1 idx.2.1) := by
   simp [Tile.ofReal, dS]
 
 theorem dQ_tile_some_eq_attentionBackwardRealCausal {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (idx : TileIndex [M, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot []
+    Ext.realMul ((Tile.dot []
         (Tile.ofReal fun idx : TileIndex [M, S] =>
           dSMasked (fun i j => decide (j.val ≤ i.val)) Q K V dO LSE scale idx.1 idx.2.1)
-        (Tile.ofReal K)).data idx) =
-      some ((attentionBackwardRealCausal Q K V dO LSE scale).dQ idx) := by
+        (Tile.ofReal K)).data idx) (Ext.fin scale) =
+      Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dQ idx) := by
   rw [Tile.dot_nil_data]
   simp [Tile.ofReal, attentionBackwardRealCausal, attentionBackwardRealMasked]
   ring
@@ -1969,13 +1833,12 @@ theorem dK_tile_some_eq_attentionBackwardRealCausal {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (idx : TileIndex [S, D]) :
-    Option.map (fun a : ℝ => a * scale)
-      ((Tile.dot []
+    Ext.realMul ((Tile.dot []
         (Tile.transpose []
           (Tile.ofReal fun idx : TileIndex [M, S] =>
             dSMasked (fun i j => decide (j.val ≤ i.val)) Q K V dO LSE scale idx.1 idx.2.1))
-        (Tile.ofReal Q)).data idx) =
-      some ((attentionBackwardRealCausal Q K V dO LSE scale).dK idx) := by
+        (Tile.ofReal Q)).data idx) (Ext.fin scale) =
+      Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dK idx) := by
   rw [Tile.dot_nil_data]
   simp [Tile.transpose, Tile.ofReal, attentionBackwardRealCausal,
     attentionBackwardRealMasked]
@@ -1990,7 +1853,7 @@ theorem dV_tile_some_eq_attentionBackwardRealCausal {M S D : Nat}
         (Tile.ofReal fun idx : TileIndex [M, S] =>
           probabilityMasked (fun i j => decide (j.val ≤ i.val)) Q K LSE scale idx.1 idx.2.1))
       (Tile.ofReal dO)).data idx =
-      some ((attentionBackwardRealCausal Q K V dO LSE scale).dV idx) := by
+      Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dV idx) := by
   rw [Tile.dot_nil_data]
   simp [Tile.transpose, Tile.ofReal, attentionBackwardRealCausal,
     attentionBackwardRealMasked]
@@ -2000,22 +1863,20 @@ specification causalBackward_tile_bridges_complete {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ) :
     (∀ idx : TileIndex [M, D],
-      Option.map (fun a : ℝ => a * scale)
-        ((Tile.dot []
+      Ext.realMul ((Tile.dot []
           (Tile.ofReal fun idx : TileIndex [M, S] =>
             dSMasked (fun i j => decide (j.val ≤ i.val))
               Q K V dO LSE scale idx.1 idx.2.1)
-          (Tile.ofReal K)).data idx) =
-        some ((attentionBackwardRealCausal Q K V dO LSE scale).dQ idx)) ∧
+          (Tile.ofReal K)).data idx) (Ext.fin scale) =
+        Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dQ idx)) ∧
     (∀ idx : TileIndex [S, D],
-      Option.map (fun a : ℝ => a * scale)
-        ((Tile.dot []
+      Ext.realMul ((Tile.dot []
           (Tile.transpose []
             (Tile.ofReal fun idx : TileIndex [M, S] =>
               dSMasked (fun i j => decide (j.val ≤ i.val))
                 Q K V dO LSE scale idx.1 idx.2.1))
-          (Tile.ofReal Q)).data idx) =
-        some ((attentionBackwardRealCausal Q K V dO LSE scale).dK idx)) ∧
+          (Tile.ofReal Q)).data idx) (Ext.fin scale) =
+        Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dK idx)) ∧
     (∀ idx : TileIndex [S, D],
       (Tile.dot []
         (Tile.transpose []
@@ -2023,7 +1884,7 @@ specification causalBackward_tile_bridges_complete {M S D : Nat}
             probabilityMasked (fun i j => decide (j.val ≤ i.val))
               Q K LSE scale idx.1 idx.2.1))
         (Tile.ofReal dO)).data idx =
-        some ((attentionBackwardRealCausal Q K V dO LSE scale).dV idx)) := by
+        Ext.fin ((attentionBackwardRealCausal Q K V dO LSE scale).dV idx)) := by
   exact ⟨dQ_tile_some_eq_attentionBackwardRealCausal Q K V dO LSE scale,
     dK_tile_some_eq_attentionBackwardRealCausal Q K V dO LSE scale,
     dV_tile_some_eq_attentionBackwardRealCausal Q K V dO LSE scale⟩
@@ -2035,21 +1896,17 @@ theorem strippedBackward_tile_bridges_complete {M S D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ) :
     (∀ idx : TileIndex [M, D],
-      Option.getD
-        (Option.map (fun a : ℝ => a * scale)
-          ((Tile.dot []
+      Ext.unbotD 0 (Ext.realMul ((Tile.dot []
             (Tile.ofReal fun idx : TileIndex [M, S] =>
               dS Q K V dO LSE scale idx.1 idx.2.1)
-            (Tile.ofReal K)).data idx)) 0 =
+            (Tile.ofReal K)).data idx) (Ext.fin scale)) =
         (attentionBackwardReal Q K V dO LSE scale).dQ idx) ∧
     (∀ idx : TileIndex [S, D],
-      Option.getD
-        (Option.map (fun a : ℝ => a * scale)
-          ((Tile.dot []
+      Ext.unbotD 0 (Ext.realMul ((Tile.dot []
             (Tile.transpose []
               (Tile.ofReal fun idx : TileIndex [M, S] =>
                 dS Q K V dO LSE scale idx.1 idx.2.1))
-            (Tile.ofReal Q)).data idx)) 0 =
+            (Tile.ofReal Q)).data idx) (Ext.fin scale)) =
         (attentionBackwardReal Q K V dO LSE scale).dK idx) ∧
     (∀ idx : TileIndex [S, D],
       ((Tile.dot []

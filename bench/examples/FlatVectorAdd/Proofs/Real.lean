@@ -274,9 +274,9 @@ set_option maxHeartbeats 5000000
 
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
-theorem optional_add_comm (a b : Option ℝ) :
-    Option.map₂ (fun x y => x + y) a b = Option.map₂ (fun x y => x + y) b a :=
-  Option.map₂_comm add_comm
+theorem optional_add_comm (a b : Ext) :
+    Ext.realAdd a b = Ext.realAdd b a :=
+  Ext.add_comm' a b
 
 theorem optimized_exec (B n : Nat) (s : BlockState) :
     exec (optimizedKernel n B).toAlgKernel s =

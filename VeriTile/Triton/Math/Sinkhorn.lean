@@ -8,24 +8,24 @@ The result is exp(zᵢⱼ + uᵢ + vⱼ); there is no convergence claim. -/
 namespace VeriTile.Triton.LogSinkhorn
 
 noncomputable def rowUpdate (z : Tile .real [A, B]) (v : Tile .real [B]) : Tile .real [A] :=
-  Tile.bop WithBot.realSub .scalarL (Tile.scalar (0 : WithBot ℝ))
-    (Tile.uop WithBot.realLog (Tile.reduceSum ⟨1, by simp⟩ false
-      (Tile.uop WithBot.realExp (Tile.bop WithBot.realAdd (.consR (.consSame .nil)) z
+  Tile.bop Ext.realSub .scalarL (Tile.scalar (0 : Ext))
+    (Tile.uop Ext.realLog (Tile.reduceSum ⟨1, by simp⟩ false
+      (Tile.uop Ext.realExp (Tile.bop Ext.realAdd (.consR (.consSame .nil)) z
         (Tile.expandDim ⟨0, by simp⟩ v)))))
 
 noncomputable def colUpdate (z : Tile .real [A, B]) (u : Tile .real [A]) : Tile .real [B] :=
-  Tile.bop WithBot.realSub .scalarL (Tile.scalar (0 : WithBot ℝ))
-    (Tile.uop WithBot.realLog (Tile.reduceSum ⟨0, by simp⟩ false
-      (Tile.uop WithBot.realExp (Tile.bop WithBot.realAdd (.consSame (.consR .nil)) z
+  Tile.bop Ext.realSub .scalarL (Tile.scalar (0 : Ext))
+    (Tile.uop Ext.realLog (Tile.reduceSum ⟨0, by simp⟩ false
+      (Tile.uop Ext.realExp (Tile.bop Ext.realAdd (.consSame (.consR .nil)) z
         (Tile.expandDim ⟨1, by simp⟩ u)))))
 
 noncomputable def iterates (z : Tile .real [A, B]) : Nat → Tile .real [A] × Tile .real [B]
-  | 0 => (⟨fun _ => (0 : WithBot ℝ)⟩, ⟨fun _ => (0 : WithBot ℝ)⟩)
+  | 0 => (⟨fun _ => (0 : Ext)⟩, ⟨fun _ => (0 : Ext)⟩)
   | i + 1 => let u := rowUpdate z (iterates z i).2; (u, colUpdate z u)
 
 noncomputable def weights (z : Tile .real [A, B]) (iters : Nat) : Tile .real [A, B] :=
-  Tile.uop WithBot.realExp (Tile.bop WithBot.realAdd (.consR (.consSame .nil))
-    (Tile.bop WithBot.realAdd (.consSame (.consR .nil)) z
+  Tile.uop Ext.realExp (Tile.bop Ext.realAdd (.consR (.consSame .nil))
+    (Tile.bop Ext.realAdd (.consSame (.consR .nil)) z
       (Tile.expandDim ⟨1, by simp⟩ (iterates z iters).1))
     (Tile.expandDim ⟨0, by simp⟩ (iterates z iters).2))
 
@@ -74,10 +74,10 @@ theorem loop_run (z : Tile .real [A, B]) (N : Nat) (s : BlockState)
 
 /-- A row-major mathematical matrix read from the initial input memory. -/
 def readMatrix (s : BlockState) (r : RegionName) (base : Nat) (A B : Nat) : Tile .real [A, B] :=
-  ⟨fun (i, j, _) => (s.readMem r (base + i.val * B + j.val) : WithBot ℝ)⟩
+  ⟨fun (i, j, _) => (s.readMem r (base + i.val * B + j.val) : Ext)⟩
 
 noncomputable def scale (z : Tile .real [A, B]) (tau : ℝ) : Tile .real [A, B] :=
-  Tile.bop WithBot.realDiv .scalarR z (Tile.scalar (tau : WithBot ℝ))
+  Tile.bop Ext.realDiv .scalarR z (Tile.scalar (tau : Ext))
 
 /-! ## The real recurrence and the domains of its logarithms
 
@@ -88,11 +88,11 @@ where the logarithms have their usual meaning. -/
 
 /-- The real matrix behind a tile of real entries. -/
 def ofReal (z : Fin A → Fin B → ℝ) : Tile .real [A, B] :=
-  ⟨fun i => (z i.1 i.2.1 : WithBot ℝ)⟩
+  ⟨fun i => (z i.1 i.2.1 : Ext)⟩
 
 /-- The real vector behind a tile of real entries. -/
 def vecOfReal (u : Fin A → ℝ) : Tile .real [A] :=
-  ⟨fun i => (u i.1 : WithBot ℝ)⟩
+  ⟨fun i => (u i.1 : Ext)⟩
 
 /-- uᵢ = -log Σⱼ exp(zᵢⱼ + vⱼ). -/
 noncomputable def realRow (z : Fin A → Fin B → ℝ) (v : Fin B → ℝ) (i : Fin A) : ℝ :=
@@ -116,9 +116,7 @@ theorem rowUpdate_ofReal (z : Fin A → Fin B → ℝ) (v : Fin B → ℝ) :
   apply Tile.ext; rintro ⟨i, ⟨⟩⟩
   simp [Tile.reduceSum, Tile.reduceSumDrop, Tile.bop_data, Tile.uop_data,
     Tile.expandDim_data, TileShape.insertAxisIndex, TileShape.axisDim,
-    Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta, ← WithBot.coe_zero]
-  simp only [← WithBot.coe_add, WithBot.realExp_coe, ← WithBot.coe_sum, WithBot.realLog_coe,
-    Option.map₂_coe_coe, zero_sub]
+    Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta, ← Ext.coe_zero]
   rfl
 
 theorem colUpdate_ofReal (z : Fin A → Fin B → ℝ) (u : Fin A → ℝ) :
@@ -127,9 +125,7 @@ theorem colUpdate_ofReal (z : Fin A → Fin B → ℝ) (u : Fin A → ℝ) :
   apply Tile.ext; rintro ⟨j, ⟨⟩⟩
   simp [Tile.reduceSum, Tile.reduceSumDrop, Tile.bop_data, Tile.uop_data,
     Tile.expandDim_data, TileShape.insertAxisIndex, TileShape.axisDim,
-    Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta, ← WithBot.coe_zero]
-  simp only [← WithBot.coe_add, WithBot.realExp_coe, ← WithBot.coe_sum, WithBot.realLog_coe,
-    Option.map₂_coe_coe, zero_sub]
+    Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta, ← Ext.coe_zero]
   rfl
 
 /-- On real input the tile recurrence is the real recurrence. -/

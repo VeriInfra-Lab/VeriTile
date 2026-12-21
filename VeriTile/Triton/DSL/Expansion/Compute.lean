@@ -114,7 +114,7 @@ def scalarLiteralAt (dtype : DInfo) (e : EOut) : MacroM EOut := do
           dtype := dtype }
       let value ← narrowLiteralValue dtype value
       return { e with term := ← `(Op.constFloat $proof $value), dtype := dtype }
-  | `(Op.negInf) => coerceFloatOperand dtype e
+  | `(Op.negInf) | `(Op.posInf) | `(Op.nan) => coerceFloatOperand dtype e
   | _ =>
       -- A Python float from a `tl.static_range` index is already the fp32
       -- constant; a narrow tensor's type follows that fp32 step.
@@ -1269,7 +1269,7 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     | _ => Bool.false
   let number (e : EOut) : Bool := e.computeDType?.isNone && e.dtype == .real &&
     ((pythonDoubleMarker? e.term).isSome ||
-      (match e.term with | `(Op.const $_) | `(Op.negInf) => Bool.true | _ => Bool.false))
+      (match e.term with | `(Op.const $_) | `(Op.negInf) | `(Op.posInf) | `(Op.nan) => Bool.true | _ => Bool.false))
   let widened (other : EOut) (literalSyntax : TSyntax `tritonExpr) (literal : EOut) :
       MacroM (Option (EOut × EOut)) := do
     unless extremum && narrow other.dtype && number literal do return none

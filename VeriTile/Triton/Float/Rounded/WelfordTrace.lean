@@ -10,19 +10,19 @@ set_option maxHeartbeats 8000000
 set_option maxRecDepth 30000
 set_option linter.unusedSimpArgs false
 
-def Ready (s : State RoundedExt.Ext) : Prop :=
-  (∃ m : Values RoundedExt.Ext .real [], s.regs .real [] "M" = some m) ∧
-  (∃ v : Values RoundedExt.Ext .real [], s.regs .real [] "S" = some v) ∧
+def Ready (s : State Triton.Ext) : Prop :=
+  (∃ m : Values Triton.Ext .real [], s.regs .real [] "M" = some m) ∧
+  (∃ v : Values Triton.Ext .real [], s.regs .real [] "S" = some v) ∧
   s.regs .nat [] "pid" = some (fun _ => 0)
 
-theorem initial_run (M : Algebra RoundedExt.Ext) (s : State RoundedExt.Ext) (pid : s.pids 0=0)
+theorem initial_run (M : Algebra Triton.Ext) (s : State Triton.Ext) (pid : s.pids 0=0)
     (bounds : RegionName→Nat) :
     ∃ t, run M initialPattern s=some t ∧ Ready t ∧ Safety.traceSafeList M bounds initialPattern s := by
   simp [initialPattern, Ready,run,step,evalExpr,evalComputeOp,evalOp_unfold,Option.bind,
     State.setReg,pid,Safety.traceSafeList_unfold,Safety.stepSafe_unfold,
     Safety.safeExpr_unfold,Safety.safeCompute_unfold,Safety.safeOp_unfold]
 
-theorem step_complete (M : Algebra RoundedExt.Ext) (stride i : Nat) (s : State RoundedExt.Ext)
+theorem step_complete (M : Algebra Triton.Ext) (stride i : Nat) (s : State Triton.Ext)
     (h : Ready s) (bounds : RegionName→Nat) (hi : i<bounds "x") :
     ∃ t, run M (bodyPattern stride) (s.setReg "i" .nat [] (fun _=>i))=some t ∧ Ready t ∧
       Safety.traceSafeList M bounds (bodyPattern stride) (s.setReg "i" .nat [] (fun _=>i)) := by
@@ -33,8 +33,8 @@ theorem step_complete (M : Algebra RoundedExt.Ext) (stride i : Nat) (s : State R
     Safety.safeOp_unfold,Safety.safeAddress_unfold,Safety.safeMask_unfold,Safety.addressSafe_unfold,
     Safety.maskActive_unfold,hi]
 
-theorem loop_complete (M : Algebra RoundedExt.Ext) (stride idx remaining : Nat)
-    (s : State RoundedExt.Ext) (h : Ready s)
+theorem loop_complete (M : Algebra Triton.Ext) (stride idx remaining : Nat)
+    (s : State Triton.Ext) (h : Ready s)
     (bounds : RegionName→Nat) (hb : idx+remaining≤bounds "x") :
     ∃ t, loop M "i" idx (idx+remaining) (bodyPattern stride) s=some t ∧
       Safety.loopSafe M bounds "i" idx (idx+remaining) (bodyPattern stride) s ∧ Ready t := by
@@ -54,7 +54,7 @@ theorem loop_complete (M : Algebra RoundedExt.Ext) (stride idx remaining : Nat)
     · rw [Safety.loopSafe_unfold];simp only [lt,lt',if_true,ru,eq]
       exact ⟨safe,st⟩
 
-theorem prefix_complete (M : Algebra RoundedExt.Ext) (stride n : Nat) (s : State RoundedExt.Ext)
+theorem prefix_complete (M : Algebra Triton.Ext) (stride n : Nat) (s : State Triton.Ext)
     (pid : s.pids 0=0) (bounds : RegionName→Nat) (hx : n≤bounds "x") :
     ∃ t, run M (initialPattern ++ [.forLoop "i" n (bodyPattern stride)]) s=some t ∧
       Safety.traceSafeList M bounds (initialPattern ++ [.forLoop "i" n (bodyPattern stride)]) s ∧ Ready t := by

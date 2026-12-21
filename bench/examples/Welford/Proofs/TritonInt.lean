@@ -147,7 +147,7 @@ theorem online_strict_run (N stride : Nat) (hWord : N < 2^64) (R : RoundingModel
     rw [welfordLoop_strict_eq R stride N (s.pids 0) (by simpa [BlockState.pid_eq] using hgrid)
       0 (loopInitial s) (by simp [loopInitial, BlockState.setReg])]
     exact he
-  let counted := t.setReg "count" .real [] (Tile.scalar (some (N:ℝ)))
+  let counted := t.setReg "count" .real [] (Tile.scalar (Ext.fin (N:ℝ)))
   let result := (counted.writeMem "mean" 0 (twoPassMean xs)).writeMem "var" 0 (twoPassS xs / N)
   refine ⟨result, ?_, ?_, ?_, ?_⟩
   · simp [onlineStatements, onlineMathKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,

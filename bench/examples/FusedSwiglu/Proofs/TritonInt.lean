@@ -88,7 +88,7 @@ theorem fused_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 
     hBlock, hBlock', i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
-    simp [hi, hxs i hi, hys i hi, NumericDType.div, WithBot.map, Real.sigmoid_def]
+    simp [hi, hxs i hi, hys i hi, NumericDType.div, Ext.map, Real.sigmoid_def]
   · refine Eq.trans (foldl_masked_store_preserve _ _ _ r o _ _ ?_) rfl
     intro k _ hk hc
     rcases hmiss with hr | ho
@@ -137,7 +137,7 @@ theorem silu_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
   refine ⟨?_, fun i hi => ?_, fun r o hmiss => ?_⟩
   · simp [BlockState.foldl_writeMem_prop_masked_pids]
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
-    simp [hi, hx i hi, NumericDType.div, WithBot.map, Real.sigmoid_def]
+    simp [hi, hx i hi, NumericDType.div, Ext.map, Real.sigmoid_def]
   · refine Eq.trans (foldl_masked_store_preserve _ _ _ r o _ _ ?_) rfl
     intro k _ hk hc
     rcases hmiss with hr | ho
