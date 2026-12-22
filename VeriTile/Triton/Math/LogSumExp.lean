@@ -3,7 +3,7 @@ VeriTile.Triton.Math.LogSumExp
 
 Pure mathematical log-sum-exp operators and identities.
 
-This module intentionally does not mention `Tile`, `WithBot`, masks, memory,
+This module intentionally does not mention `Tile`, `Ext`, masks, memory,
 or program ids.  Kernel/tile semantics bridge to these operators from
 `VeriTile.Triton.Semantics.TiledIndexing` and
 `VeriTile.Triton.Semantics.MaskedReduction`.

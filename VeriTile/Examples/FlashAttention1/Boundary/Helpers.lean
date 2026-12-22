@@ -24,7 +24,6 @@ theorem fa1_block_read
     s.readMem region ((n * Bk + j.val) * D + d.val) =
       X (StreamingAccumulator.blockIndex Bk numKVBlocks n (Nat.succ_le_iff.mpr hn) j,
         d, PUnit.unit) := by
-  rw [BlockState.readMem]
   have haddr :
       (n * Bk + j.val) * D + d.val =
         Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D
@@ -44,7 +43,7 @@ theorem fa1_block_load_tile_eq
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) X)
     (n : Nat) (hn : n < numKVBlocks) :
     (⟨fun idx : TileIndex [Bk, D] =>
-        some (s.readMem region ((n * Bk + idx.1.val) * D + idx.2.1.val))⟩
+        Ext.fin (s.readMem region ((n * Bk + idx.1.val) * D + idx.2.1.val))⟩
       : Tile .real [Bk, D])
       =
       Tile.ofReal (fun idx : TileIndex [Bk, D] =>
@@ -81,7 +80,6 @@ theorem fa1_block_read_strided
     s.readMem region (base + (n * Bk + j.val) * sN + d.val * sD) =
       X (StreamingAccumulator.blockIndex Bk numKVBlocks n (Nat.succ_le_iff.mpr hn) j,
         d, PUnit.unit) := by
-  rw [BlockState.readMem]
   have haddr :
       base + (n * Bk + j.val) * sN + d.val * sD =
         (fun idx : TileIndex [Bk * numKVBlocks, D] =>
@@ -103,7 +101,7 @@ theorem fa1_block_load_tile_eq_strided
           base + idx.1.val * sN + idx.2.1.val * sD) X)
     (n : Nat) (hn : n < numKVBlocks) :
     (⟨fun idx : TileIndex [Bk, D] =>
-        some (s.readMem region
+        Ext.fin (s.readMem region
           (base + (n * Bk + idx.1.val) * sN + idx.2.1.val * sD))⟩
       : Tile .real [Bk, D])
       =
@@ -138,10 +136,10 @@ theorem fa1_block_load_tile_eq_strided_boundary
     (n : Nat) :
     (⟨fun idx : TileIndex [Bk, D] =>
         if _h : n * Bk + idx.1.val < S_k then
-          some (s.readMem region
+          Ext.fin (s.readMem region
             (base + (n * Bk + idx.1.val) * sN + idx.2.1.val * sD))
         else
-          some 0⟩
+          Ext.fin 0⟩
       : Tile .real [Bk, D])
       =
       Tile.ofReal (fun idx : TileIndex [Bk, D] =>
@@ -152,7 +150,6 @@ theorem fa1_block_load_tile_eq_strided_boundary
   rw [Tile.ofReal_data]
   by_cases h : n * Bk + idx.1.val < S_k
   · simp [h, FA1MathBoundary.blockIndex?_of_lt]
-    rw [BlockState.readMem]
     have haddr :
         base + (n * Bk + idx.1.val) * sN + idx.2.1.val * sD =
           (fun idx : TileIndex [S_k, D] =>
@@ -160,7 +157,7 @@ theorem fa1_block_load_tile_eq_strided_boundary
             (⟨n * Bk + idx.1.val, h⟩, idx.2.1, PUnit.unit) := by
       rfl
     rw [haddr]
-    exact congrArg some (hX _)
+    exact hX _
   · simp [h, FA1MathBoundary.blockIndex?_of_not_lt]
 
 /-- D-tail boundary-masked strided KV block load. A lane reads memory only
@@ -178,10 +175,10 @@ theorem fa1_block_load_tile_eq_strided_boundaryD
     (n : Nat) :
     (⟨fun idx : TileIndex [Bk, Bd] =>
         if _h : (n * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) then
-          some (s.readMem region
+          Ext.fin (s.readMem region
             (base + (n * Bk + idx.1.val) * sN + idx.2.1.val * sD))
         else
-          some 0⟩
+          Ext.fin 0⟩
       : Tile .real [Bk, Bd])
       =
       Tile.ofReal (fun idx : TileIndex [Bk, Bd] =>
@@ -195,7 +192,6 @@ theorem fa1_block_load_tile_eq_strided_boundaryD
     · have hBoth : (n * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) :=
         ⟨hRow, hD⟩
       simp [hBoth, FA1MathBoundary.blockIndex?_of_lt, padHeadD]
-      rw [BlockState.readMem]
       have haddr :
           base + (n * Bk + idx.1.val) * sN + idx.2.1.val * sD =
             (fun idx : TileIndex [S_k, D] =>
@@ -204,7 +200,7 @@ theorem fa1_block_load_tile_eq_strided_boundaryD
                 ⟨idx.2.1.val, hD⟩, PUnit.unit) := by
         rfl
       rw [haddr]
-      exact congrArg some (hX _)
+      exact hX _
     · have hNotBoth : ¬ ((n * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D)) := by
         intro h; exact hRow h.1
       simp [hRow, FA1MathBoundary.blockIndex?_of_not_lt]
@@ -230,19 +226,17 @@ theorem fa1_boundary_score_lane_eq
         | none => 0))
     (i : Fin M) (j : Fin Bk) :
     (if k * Bk + j.val < S_k then
-      Option.map (fun a : ℝ => a * scale)
-        (@Finset.sum (Fin D) (WithBot ℝ) _ Finset.univ
-          (fun d : Fin D => Option.map (fun b => Q (i, d, PUnit.unit) * b)
-            (kLoaded.data (j, d, PUnit.unit))))
+      Ext.realMul (@Finset.sum (Fin D) (Ext) _ Finset.univ
+          (fun d : Fin D => Ext.realMul (Ext.fin (Q (i, d, PUnit.unit))) (kLoaded.data (j, d, PUnit.unit)))) (Ext.fin scale)
     else
-      (none : WithBot ℝ))
+      Ext.negInf)
       =
     FA1MathBoundary.maskedScore Bk k Q K scale i j := by
   by_cases h : k * Bk + j.val < S_k
   · rw [if_pos h]
     have hkLoaded : ∀ d : Fin D,
         kLoaded.data (j, d, PUnit.unit)
-          = some (K (⟨k * Bk + j.val, h⟩, d, PUnit.unit)) := by
+          = Ext.fin (K (⟨k * Bk + j.val, h⟩, d, PUnit.unit)) := by
       intro d
       have := congrArg (fun t : Tile .real [Bk, D] => t.data (j, d, PUnit.unit))
         hK_loaded_eq
@@ -250,23 +244,21 @@ theorem fa1_boundary_score_lane_eq
       exact this
     rw [FA1MathBoundary.maskedScore_of_lt Bk k Q K scale i j h]
     have h_sum :
-        (∑ x : Fin D, Option.map (fun b : ℝ => Q (i, x, PUnit.unit) * b)
-          (kLoaded.data (j, x, PUnit.unit)) : WithBot ℝ)
-        = some (∑ x : Fin D,
+        (∑ x : Fin D, Ext.realMul (Ext.fin (Q (i, x, PUnit.unit))) (kLoaded.data (j, x, PUnit.unit)) : Ext)
+        = Ext.fin (∑ x : Fin D,
             Q (i, x, PUnit.unit) * K (⟨k * Bk + j.val, h⟩, x, PUnit.unit)) := by
-      rw [← WithBot.sum_someTerm_eq_some]
+      rw [← Ext.sum_someTerm_eq_some]
       apply Finset.sum_congr rfl
       intro x _
       rw [hkLoaded x]
       rfl
     rw [h_sum]
-    show (some _ : WithBot ℝ) = some _
+    show (Ext.fin _ : Ext) = Ext.fin _
     unfold StreamingAccumulator.scaledScore
     congr 1
     ring
   · rw [if_neg h]
     rw [FA1MathBoundary.maskedScore_of_not_lt Bk k Q K scale i j h]
-    rfl
 
 /-- Causal score lane helper for boundary/D-tail loop steps. It is the
 causal analogue of `fa1_boundary_score_lane_eq`: score computation,
@@ -286,14 +278,12 @@ theorem fa1_causal_boundary_score_lane_eq
     (i : Fin M) (j : Fin Bk) :
     (if k * Bk + j.val < S_k then
       if k * Bk + j.val ≤ qStart + i.val then
-        Option.map (fun a : ℝ => a * scale)
-          (@Finset.sum (Fin D) (WithBot ℝ) _ Finset.univ
-            (fun d : Fin D => Option.map (fun b => Q (i, d, PUnit.unit) * b)
-              (kLoaded.data (j, d, PUnit.unit))))
+        Ext.realMul (@Finset.sum (Fin D) (Ext) _ Finset.univ
+            (fun d : Fin D => Ext.realMul (Ext.fin (Q (i, d, PUnit.unit))) (kLoaded.data (j, d, PUnit.unit)))) (Ext.fin scale)
       else
-        (none : WithBot ℝ)
+        Ext.negInf
     else
-      (none : WithBot ℝ))
+      Ext.negInf)
       =
     FA1MathCausalBoundary.maskedScore Bk k qStart Q K scale i j := by
   by_cases hLt : k * Bk + j.val < S_k
@@ -302,7 +292,7 @@ theorem fa1_causal_boundary_score_lane_eq
     · rw [if_pos hLe]
       have hkLoaded : ∀ d : Fin D,
           kLoaded.data (j, d, PUnit.unit)
-            = some (K (⟨k * Bk + j.val, hLt⟩, d, PUnit.unit)) := by
+            = Ext.fin (K (⟨k * Bk + j.val, hLt⟩, d, PUnit.unit)) := by
         intro d
         have := congrArg (fun t : Tile .real [Bk, D] => t.data (j, d, PUnit.unit))
           hK_loaded_eq
@@ -310,26 +300,23 @@ theorem fa1_causal_boundary_score_lane_eq
         exact this
       rw [FA1MathCausalBoundary.maskedScore_of_lt_of_le Bk k qStart Q K scale i j hLt hLe]
       have h_sum :
-          (∑ x : Fin D, Option.map (fun b : ℝ => Q (i, x, PUnit.unit) * b)
-            (kLoaded.data (j, x, PUnit.unit)) : WithBot ℝ)
-          = some (∑ x : Fin D,
+          (∑ x : Fin D, Ext.realMul (Ext.fin (Q (i, x, PUnit.unit))) (kLoaded.data (j, x, PUnit.unit)) : Ext)
+          = Ext.fin (∑ x : Fin D,
               Q (i, x, PUnit.unit) * K (⟨k * Bk + j.val, hLt⟩, x, PUnit.unit)) := by
-        rw [← WithBot.sum_someTerm_eq_some]
+        rw [← Ext.sum_someTerm_eq_some]
         apply Finset.sum_congr rfl
         intro x _
         rw [hkLoaded x]
         rfl
       rw [h_sum]
-      show (some _ : WithBot ℝ) = some _
+      show (Ext.fin _ : Ext) = Ext.fin _
       unfold StreamingAccumulator.scaledScore
       congr 1
       ring
     · rw [if_neg hLe]
       rw [FA1MathCausalBoundary.maskedScore_of_lt_of_not_le Bk k qStart Q K scale i j hLt hLe]
-      rfl
   · rw [if_neg hLt]
     rw [FA1MathCausalBoundary.maskedScore_of_not_lt Bk k qStart Q K scale i j hLt]
-    rfl
 
 
 end VeriTile.Examples

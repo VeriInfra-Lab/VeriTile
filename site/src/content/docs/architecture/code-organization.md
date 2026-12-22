@@ -44,7 +44,7 @@ selection mechanism.
                                        ▼
                     ┌─────────────────────────────────────────────┐
                     │  VeriTile/Triton/Semantics/X.lean           │  ← bridging mechanisms
-    bridging        │  - `Tile`, `WithBot`, `Option.map₂`         │
+    bridging        │  - `Tile`, `Ext`, `Option.map₂`         │
                     │  - tiled indexing (lane, validLanes, ...)   │
                     │  - masked reductions (sup', sum, dot)       │
                     │  - kernel-agnostic, but Triton-bound        │
@@ -71,7 +71,7 @@ Each layer can only depend on the layers below it.
 
 **Belongs here**:
 - A definition that takes `Fin N → ℝ` (or `ℝ → ℝ`, etc.) and returns a real,
-  with no `BlockState`, `RegionName`, `WithBot`, or `Tile` in the signature.
+  with no `BlockState`, `RegionName`, `Ext`, or `Tile` in the signature.
 - An identity over those operators (e.g.
   `naive_softmax = stable_softmax`, `welford_running = twoPass`).
 
@@ -81,7 +81,7 @@ argument-binding wrapper).
 
 **Does not belong here**:
 - Kernel layout (`s.pid * stride + i.val`)
-- `WithBot` / `Tile` / `Option.map₂` — those go to `Semantics/`
+- `Ext` / `Tile` / `Option.map₂` — those go to `Semantics/`
 - Per-kernel `*Spec` that just binds the math to a kernel's argument tuple
 
 ### `VeriTile/Triton/Semantics/`
@@ -91,14 +91,14 @@ argument-binding wrapper).
 `Semantics/State.lean`. (Future candidates: `StreamingAccumulator`,
 `AtomicReduction`, `BroadcastReshape`.)
 
-A mechanism is "the way `Tile` / `WithBot` / `Option.map₂` interact with a
+A mechanism is "the way `Tile` / `Ext` / `Option.map₂` interact with a
 class of math operators." Each `Semantics/X.lean` file owns one mechanism
 and stays kernel-agnostic.
 
 **Belongs here**:
 - Lane-and-block indexing primitives, partition lemmas
   (`laneIdx`, `validLanes`, `blockIndex`, `sum_exp_partition`).
-- WithBot/Tile carrier-bridge lemmas
+- Ext/Tile carrier-bridge lemmas
   (`withBot_sup'_partial`, `reduceSum_masked_sq_eq_some_sum`,
   `reduceSum_masked_dot_eq_some_sum`).
 - Anything generic over `(load, active)` or `(load, mask)` that any
@@ -199,7 +199,7 @@ When you write a new lemma or definition, ask:
 1. **Does it touch `BlockState`, `RegionName`, or kernel layout?**
    → It's per-kernel glue. Put it in the kernel file.
 
-2. **Does it touch `Tile` / `WithBot` / `Option.map₂` but is generic over
+2. **Does it touch `Tile` / `Ext` / `Option.map₂` but is generic over
    the kernel's load function and mask predicate?**
    → It's a mechanism. Put it in the existing `Semantics/X.lean` whose
    theme matches, or open a new `Semantics/<MechanismName>.lean` once a

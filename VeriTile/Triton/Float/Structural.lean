@@ -216,6 +216,18 @@ def boundaryZero {α : Type} [Inhabited α] (M : Algebra α)
   | .f8e5 => M.literal p .f8e5 0
   | d => defaultValue d
 
+/-- NaN padding, as the algebra's own `(-inf) - (-inf)`. Element types with no
+NaN read their zero. -/
+def boundaryNaN {α : Type} [Inhabited α] (M : Algebra α)
+    (p : Option ComputeDType) : (d : TileDType) → Value α d
+  | .real => M.binary p .real .sub M.negInf M.negInf
+  | .fp32 => M.binary p .fp32 .sub M.negInf M.negInf
+  | .fp16 => M.binary p .fp16 .sub M.negInf M.negInf
+  | .bf16 => M.binary p .bf16 .sub M.negInf M.negInf
+  | .f8e4 => M.binary p .f8e4 .sub M.negInf M.negInf
+  | .f8e5 => M.binary p .f8e5 .sub M.negInf M.negInf
+  | d => defaultValue d
+
 /-- A transpose only rearranges indices; it applies no numerical operation. -/
 def transposeValues {α : Type} {dtype : TileDType} : (batch : TileShape) → {m n : Nat} →
     Values α dtype (batch ++ [m, n]) → Values α dtype (batch ++ [n, m])
@@ -779,6 +791,7 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
         else match padding with
           | .zero => boundaryZero M p d
           | .unspecified => s.undef d bp.region (bp.address ix)
+          | .nan => boundaryNaN M p d
       match mask with
       | .none => return read
       | .mask cond => do
@@ -791,6 +804,7 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
             else match padding with
               | .zero => boundaryZero M p d
               | .unspecified => s.undef d bp.region (bp.address ix)
+              | .nan => boundaryNaN M p d
       | .maskOther cond other => do
           let active ← evalOp M p cond s
           let fallback ← evalOp M p other s

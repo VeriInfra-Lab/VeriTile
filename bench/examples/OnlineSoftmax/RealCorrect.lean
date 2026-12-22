@@ -87,6 +87,6 @@ end OnlineSoftmax.kernelIO
 #stmtSurfaceSubset online_softmax_correctness ⊆
   [Spec.Real, batchSoftmaxIO, VeriTile.Triton.KernelIO₁.Implements,
    VeriTile.Triton.KernelIO₁.Bin, VeriTile.Triton.KernelIO₁.Bout,
-   onlineSoftmaxM, onlineSoftmaxL, Zero.toOfNat0]
+   onlineSoftmaxM, onlineSoftmaxL, VeriTile.Triton.Ext.unbotD, Zero.toOfNat0]
 
 end VeriTile.Bench.Examples.OnlineSoftmax

@@ -16,7 +16,7 @@ open VeriTile.Triton
 Spec layer is ℝ-valued: `BlockState.readMem` only reads ℝ, never `⊥`, so
 the natural type of a `tl.load`-fed kernel input is
 `TileIndex shape → ℝ`. We lift to `Tile .real` (whose carrier is
-`WithBot ℝ`) only as an internal staging step — `Tile.ofReal` /
+`Ext`) only as an internal staging step — `Tile.ofReal` /
 `unbotD 0` round-trip — to reuse the existing `Tile.dot` /
 `Tile.transpose` machinery. The `⊥` sentinel is reserved for things
 like `-inf` / `tl.full(_, -inf)` / masked-off lanes that arise
@@ -31,7 +31,7 @@ noncomputable def softmaxRow {M N : Nat} (s : Tile .real [M, N]) :
     let row := fun j : Fin N => (s.data (m, j, PUnit.unit)).unbotD 0
     let num := Real.exp (row n)
     let denom := Finset.univ.sum (fun j : Fin N => Real.exp (row j))
-    some (num / denom)⟩
+    Ext.fin (num / denom)⟩
 
 /-- Internal `Tile`-level attention helper. Takes `Tile .real` operands
 and reuses `Tile.dot` / `Tile.transpose`. The user-facing spec is
@@ -43,7 +43,7 @@ noncomputable def attention {M S D : Nat}
   let qkT : Tile .real [M, S] :=
     Tile.dot [] Q (Tile.transpose [] K)
   let scaled : Tile .real [M, S] :=
-    ⟨fun idx => Option.map (· * scale) (qkT.data idx)⟩
+    ⟨fun idx => Ext.realMul (qkT.data idx) (Ext.fin scale)⟩
   let p : Tile .real [M, S] := softmaxRow scaled
   Tile.dot [] p V
 
@@ -60,7 +60,7 @@ noncomputable def attentionReal {M S D : Nat}
 
 The causal spec is written directly over `ℝ` instead of routing through
 `Tile .real`: masked scores are semantically `-inf`, hence contribute
-zero to `exp(score)`. Using `WithBot.unbotD 0` in the generic
+zero to `exp(score)`. Using `Ext.unbotD 0` in the generic
 `softmaxRow` helper would be wrong for that case, because it would turn
 `-inf` into the real number `0` before exponentiation.
 -/

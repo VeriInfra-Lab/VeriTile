@@ -93,7 +93,8 @@ Welford launch.
 
 The real specifications state each formula only where it is defined; Mathlib's
 total conventions (`x / 0 = 0`, `sqrt` of a negative is `0`, `log 0 = 0`) are
-never what makes a formula mean what it says. Each example's `Proofs/Domain.lean`
+never what makes a formula mean what it says, and the kernel semantics gives
+an infinity or NaN outside the domain. Each example's `Proofs/Domain.lean`
 proves the domain from the headline premises:
 
 | Example | Headline premise | Domain proved |
@@ -106,9 +107,9 @@ proves the domain from the headline premises:
 
 `0 < S` and `0 < T` are the Python contract: the sources call
 `tl.arange(0, S)` and `tl.arange(0, T)`, which Triton 3.7.1 rejects unless the
-end exceeds the start. The kernels themselves run for every input. Welford's
-`online_welford_empty_row` keeps the empty row as a program fact (both outputs
-are written as `0`), which is not a mean or a variance; the two-pass kernel
+end exceeds the start. The kernels themselves run for every input. On an
+empty row Welford's online kernel divides zero by zero, which is NaN, so
+nothing is stated about that row; the two-pass kernel
 loads `tl.arange(0, N)`, so its statements take `N` a power of two and it has
 no empty row. LayerNorm has no output lanes on an empty row. The new `KernelIO₁ₓ₂.Implements` interface requires
 both results and frames outside the union of the two output windows and any

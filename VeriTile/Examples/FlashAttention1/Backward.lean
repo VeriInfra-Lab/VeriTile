@@ -802,7 +802,7 @@ private theorem fa1BackwardAtomicDQPreAtomic_facts
       Tile.dot, Tile.transpose, Tile.expandDim, Tile.reduceSumDrop, Tile.ofReal,
       probability_tile_eq, dP_tile_eq, rowCorrection_tile_eq, dS_tile_eq,
       dQ_block_tile_some_eq_dQBlockContribution, dK_block_tile_some_eq_attentionBackwardReal,
-      dV_block_tile_some_eq_attentionBackwardReal, WithBot.sum_someTerm_eq_some,
+      dV_block_tile_some_eq_attentionBackwardReal, Ext.sum_someTerm_eq_some,
       exp_sum_mul_scale_eq, dS, rowCorrection, dP, probability, StreamingAccumulator.scaledScore]
   repeat unfold evalOp
   simp [FA1BackwardAtomicDQPreAtomicFacts, fa1BackwardAtomicDQPreAtomicState,
@@ -813,7 +813,7 @@ private theorem fa1BackwardAtomicDQPreAtomic_facts
       Tile.dot, Tile.transpose, Tile.expandDim, Tile.reduceSumDrop, Tile.ofReal,
       probability_tile_eq, dP_tile_eq, rowCorrection_tile_eq, dS_tile_eq,
       dQ_block_tile_some_eq_dQBlockContribution, dK_block_tile_some_eq_attentionBackwardReal,
-      dV_block_tile_some_eq_attentionBackwardReal, WithBot.sum_someTerm_eq_some,
+      dV_block_tile_some_eq_attentionBackwardReal, Ext.sum_someTerm_eq_some,
       exp_sum_mul_scale_eq, dS, rowCorrection, dP, probability, StreamingAccumulator.scaledScore]
   constructor
   · funext idx
@@ -895,7 +895,7 @@ private theorem fa1BackwardAtomicDQCausalPreAtomic_facts
       Tile.bop, Tile.cop, Tile.uop, Tile.dot, Tile.transpose, Tile.expandDim,
       Tile.reduceSumDrop, Tile.ofReal,
       probability_tile_eq, dP_tile_eq, rowCorrection_tile_eq,
-      WithBot.sum_someTerm_eq_some, exp_sum_mul_scale_eq, dS, rowCorrection, dP,
+      Ext.sum_someTerm_eq_some, exp_sum_mul_scale_eq, dS, rowCorrection, dP,
       probability, StreamingAccumulator.scaledScore]
   repeat unfold evalOp
   simp [FA1BackwardAtomicDQCausalPreAtomicFacts, fa1BackwardAtomicDQCausalPreAtomicState,
@@ -906,7 +906,7 @@ private theorem fa1BackwardAtomicDQCausalPreAtomic_facts
       Tile.bop, Tile.cop, Tile.uop, Tile.dot, Tile.transpose, Tile.expandDim,
       Tile.reduceSumDrop, Tile.ofReal,
       probability_tile_eq, dP_tile_eq, rowCorrection_tile_eq,
-      WithBot.sum_someTerm_eq_some, exp_sum_mul_scale_eq, dS, rowCorrection, dP,
+      Ext.sum_someTerm_eq_some, exp_sum_mul_scale_eq, dS, rowCorrection, dP,
       probability, StreamingAccumulator.scaledScore]
   constructor
   · funext idx
@@ -1423,27 +1423,27 @@ noncomputable def fa1BackwardStrippedStridedLoadedState
     stride_dvb stride_dvh
     s
     ).setReg "q" .real [M, D] (⟨fun idx : TileIndex [M, D] =>
-      some (s.readMem qReg
+      Ext.fin (s.readMem qReg
         (s.pids 2 * stride_qb + s.pids 1 * stride_qh
           + (s.pids 0 * M + idx.1.val) * stride_qs
           + idx.2.1.val * stride_qd))⟩ : Tile .real [M, D])
     ).setReg "k" .real [S, D] (⟨fun idx : TileIndex [S, D] =>
-      some (s.readMem kReg
+      Ext.fin (s.readMem kReg
         (s.pids 2 * stride_kb + s.pids 1 * stride_kh
           + idx.1.val * stride_kn
           + idx.2.1.val * stride_kd))⟩ : Tile .real [S, D])
     ).setReg "v" .real [S, D] (⟨fun idx : TileIndex [S, D] =>
-      some (s.readMem vReg
+      Ext.fin (s.readMem vReg
         (s.pids 2 * stride_vb + s.pids 1 * stride_vh
           + idx.1.val * stride_vn
           + idx.2.1.val * stride_vd))⟩ : Tile .real [S, D])
     ).setReg "dO" .real [M, D] (⟨fun idx : TileIndex [M, D] =>
-      some (s.readMem dOReg
+      Ext.fin (s.readMem dOReg
         (s.pids 2 * stride_dob + s.pids 1 * stride_doh
           + (s.pids 0 * M + idx.1.val) * stride_dom
           + idx.2.1.val * stride_dod))⟩ : Tile .real [M, D])
     ).setReg "lse" .real [M] (⟨fun idx : TileIndex [M] =>
-      some (s.readMem lseReg
+      Ext.fin (s.readMem lseReg
         (s.pids 2 * stride_lseb + s.pids 1 * stride_lseh
           + (s.pids 0 * M + idx.1.val) * stride_lsem))⟩ : Tile .real [M])
 
@@ -2476,7 +2476,7 @@ theorem fa1BackwardAtomicDQ_atomicTraceEvents_blockContribution
       some ((TileShape.allIndices [M, D]).filterMap fun i =>
         some (Stmt.atomicTraceEvent tid dQReg
           (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-          (some (dQBlockContribution Q K V dO LSE scale block i)))) := by
+          (Ext.fin (dQBlockContribution Q K V dO LSE scale block i)))) := by
   simpa [Tile.ofReal] using
     Stmt.atomicTraceEvents_atomicAdd_region_none_of_reg_refs
       (hnum := NumericDType.real) (tid := tid) (s := sPre) (region := dQReg)
@@ -2509,7 +2509,7 @@ theorem atomicTraceEvents_masked_rowMajor2D_real
         if active i then
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := R) (cols := C) 0 C i) .real
-            (some (contribution i)))
+            (Ext.fin (contribution i)))
         else
           none) := by
   simpa [Tile.ofReal] using
@@ -2545,7 +2545,7 @@ theorem fa1BackwardAtomicDQBoundary_atomicTraceEvents_blockContribution
         if decide (qStart * M + i.1.val < S_q) then
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (dQBlockContributionBoundary qStart Q K V dO LSE scale block i)))
+            (Ext.fin (dQBlockContributionBoundary qStart Q K V dO LSE scale block i)))
         else
           none) := by
   simpa using
@@ -2581,7 +2581,7 @@ theorem fa1BackwardAtomicDQCausalBoundary_atomicTraceEvents_blockContribution
         if decide (qStart * M + i.1.val < S_q) then
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block i)))
+            (Ext.fin (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block i)))
         else
           none) := by
   simpa using
@@ -2617,7 +2617,7 @@ theorem fa1BackwardAtomicDQBoundaryD_atomicTraceEvents_blockContribution
         if decide (qStart * M + i.1.val < S_q ∧ i.2.1.val < D) then
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd i) .real
-            (some (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block i)))
+            (Ext.fin (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block i)))
         else
           none) := by
   simpa using
@@ -2654,7 +2654,7 @@ theorem fa1BackwardAtomicDQCausalBoundaryD_atomicTraceEvents_blockContribution
         if decide (qStart * M + i.1.val < S_q ∧ i.2.1.val < D) then
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd i) .real
-            (some (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block i)))
+            (Ext.fin (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block i)))
         else
           none) := by
   simpa using
@@ -2693,7 +2693,7 @@ theorem fa1BackwardAtomicDQKernel_tail_trace_blockContribution
         ((TileShape.allIndices [M, D]).filterMap fun i =>
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (dQBlockContribution Q K V dO LSE scale block i))),
+            (Ext.fin (dQBlockContribution Q K V dO LSE scale block i))),
           final) := by
   rw [fa1BackwardAtomicDQKernel_drop29] at hTailStep ⊢
   have hTrace := fa1BackwardAtomicDQ_atomicTraceEvents_blockContribution
@@ -2749,7 +2749,7 @@ theorem fa1BackwardAtomicDQCausal_atomicTraceEvents_blockContribution
       some ((TileShape.allIndices [M, D]).filterMap fun i =>
         some (Stmt.atomicTraceEvent tid dQReg
           (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-          (some (dQBlockContributionCausal Q K V dO LSE scale block i)))) := by
+          (Ext.fin (dQBlockContributionCausal Q K V dO LSE scale block i)))) := by
   simpa [Tile.ofReal] using
     Stmt.atomicTraceEvents_atomicAdd_region_none_of_reg_refs
       (hnum := NumericDType.real) (tid := tid) (s := sPre) (region := dQReg)
@@ -2785,7 +2785,7 @@ theorem fa1BackwardAtomicDQCausalKernel_tail_trace_blockContribution
         ((TileShape.allIndices [M, D]).filterMap fun i =>
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (dQBlockContributionCausal Q K V dO LSE scale block i))),
+            (Ext.fin (dQBlockContributionCausal Q K V dO LSE scale block i))),
           final) := by
   rw [fa1BackwardAtomicDQCausalKernel_drop33] at hTailStep ⊢
   have hTrace := fa1BackwardAtomicDQCausal_atomicTraceEvents_blockContribution
@@ -2852,7 +2852,7 @@ theorem fa1BackwardAtomicDQBoundaryKernel_tail_trace_blockContribution
           if decide (qStart * M + i.1.val < S_q) then
             some (Stmt.atomicTraceEvent tid dQReg
               (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-              (some (dQBlockContributionBoundary qStart Q K V dO LSE scale block i)))
+              (Ext.fin (dQBlockContributionBoundary qStart Q K V dO LSE scale block i)))
           else
             none,
           final) := by
@@ -2899,7 +2899,7 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_tail_trace_blockContribution
           if decide (qStart * M + i.1.val < S_q) then
             some (Stmt.atomicTraceEvent tid dQReg
               (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-              (some (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block i)))
+              (Ext.fin (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block i)))
           else
             none,
           final) := by
@@ -2946,7 +2946,7 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_tail_trace_blockContribution
           if decide (qStart * M + i.1.val < S_q ∧ i.2.1.val < D) then
             some (Stmt.atomicTraceEvent tid dQReg
               (Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd i) .real
-              (some (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block i)))
+              (Ext.fin (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block i)))
           else
             none,
           final) := by
@@ -2993,7 +2993,7 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_tail_trace_blockContribution
           if decide (qStart * M + i.1.val < S_q ∧ i.2.1.val < D) then
             some (Stmt.atomicTraceEvent tid dQReg
               (Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd i) .real
-              (some (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block i)))
+              (Ext.fin (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block i)))
           else
             none,
           final) := by
@@ -3042,7 +3042,7 @@ theorem fa1BackwardAtomicDQKernel_statefulTrace_blockContribution
         ((TileShape.allIndices [M, D]).filterMap fun i =>
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (dQBlockContribution Q K V dO LSE scale block i))))
+            (Ext.fin (dQBlockContribution Q K V dO LSE scale block i))))
         final := by
   apply fa1BackwardAtomicDQKernel_statefulTrace_of_tail (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
@@ -3087,7 +3087,7 @@ theorem fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution
         ((TileShape.allIndices [M, D]).filterMap fun i =>
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (dQBlockContributionCausal Q K V dO LSE scale block i))))
+            (Ext.fin (dQBlockContributionCausal Q K V dO LSE scale block i))))
         final := by
   apply fa1BackwardAtomicDQCausalKernel_statefulTrace_of_tail (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
@@ -3139,7 +3139,7 @@ theorem fa1BackwardAtomicDQBoundaryKernel_statefulTrace_blockContribution
           if decide (qStart * M + i.1.val < S_q) then
             some (Stmt.atomicTraceEvent tid dQReg
               (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-              (some (dQBlockContributionBoundary qStart Q K V dO LSE scale block i)))
+              (Ext.fin (dQBlockContributionBoundary qStart Q K V dO LSE scale block i)))
           else
             none)
         final := by
@@ -3194,7 +3194,7 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_statefulTrace_blockContribution
           if decide (qStart * M + i.1.val < S_q) then
             some (Stmt.atomicTraceEvent tid dQReg
               (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-              (some (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block i)))
+              (Ext.fin (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block i)))
           else
             none)
         final := by
@@ -3249,7 +3249,7 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_statefulTrace_blockContribution
           if decide (qStart * M + i.1.val < S_q ∧ i.2.1.val < D) then
             some (Stmt.atomicTraceEvent tid dQReg
               (Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd i) .real
-              (some (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block i)))
+              (Ext.fin (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block i)))
           else
             none)
         final := by
@@ -3304,7 +3304,7 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_statefulTrace_blockContribution
           if decide (qStart * M + i.1.val < S_q ∧ i.2.1.val < D) then
             some (Stmt.atomicTraceEvent tid dQReg
               (Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd i) .real
-              (some (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block i)))
+              (Ext.fin (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block i)))
           else
             none)
         final := by
@@ -3531,7 +3531,7 @@ theorem fa1BackwardAtomicDQKernel_statefulTrace_blockContribution_from_inputs
         ((TileShape.allIndices [M, D]).filterMap fun i =>
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (dQBlockContribution Q K V dO LSE scale block i))))
+            (Ext.fin (dQBlockContribution Q K V dO LSE scale block i))))
         final := by
   apply fa1BackwardAtomicDQKernel_statefulTrace_blockContribution (hShapes := hShapes)
     (qReg := qReg) (kReg := kReg) (vReg := vReg) (dOReg := dOReg)
@@ -3590,7 +3590,7 @@ specification fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution_fr
         ((TileShape.allIndices [M, D]).filterMap fun i =>
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (dQBlockContributionCausal Q K V dO LSE scale block i))))
+            (Ext.fin (dQBlockContributionCausal Q K V dO LSE scale block i))))
         final := by
   let sPre : BlockState :=
     fa1BackwardAtomicDQCausalPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
@@ -3646,7 +3646,7 @@ specification fa1BackwardAtomicDQKernel_statefulTrace_blockContribution_from_inp
         ((TileShape.allIndices [M, D]).filterMap fun i =>
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (dQBlockContribution Q K V dO LSE scale block i))))
+            (Ext.fin (dQBlockContribution Q K V dO LSE scale block i))))
         final := by
   let sPre : BlockState :=
     fa1BackwardAtomicDQPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
@@ -4499,9 +4499,9 @@ specification fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
               (List.foldl
                 (fun acc i =>
                   acc.writeMem dQReg (offsets.data i)
-                    (WithBot.unbotD 0
+                    (Ext.unbotD 0
                       (NumericDType.real.add
-                        (some (acc.readMem dQReg (offsets.data i)))
+                        (Ext.fin (acc.readMem dQReg (offsets.data i)))
                         (values.data i))))
                 sPre (TileShape.allIndices [M, D]))) with
     | none =>
@@ -4513,7 +4513,7 @@ specification fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
                 some
                   (List.foldl
                     (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (WithBot.unbotD 0 (values.data i)))
+                      (Ext.unbotD 0 (values.data i)))
                     s1 (TileShape.allIndices [Bk, D]))) with
         | none =>
             simp [hkStore]
@@ -4524,7 +4524,7 @@ specification fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
                     some
                       (List.foldl
                         (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (WithBot.unbotD 0 (values.data i)))
+                          (Ext.unbotD 0 (values.data i)))
                         s2 (TileShape.allIndices [Bk, D]))) with
             | none =>
                 simp [hkStore, hvStore]
@@ -4663,9 +4663,9 @@ specification fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
               (List.foldl
                 (fun acc i =>
                   acc.writeMem dQReg (offsets.data i)
-                    (WithBot.unbotD 0
+                    (Ext.unbotD 0
                       (NumericDType.real.add
-                        (some (acc.readMem dQReg (offsets.data i)))
+                        (Ext.fin (acc.readMem dQReg (offsets.data i)))
                         (values.data i))))
                 sPre (TileShape.allIndices [M, D]))) with
     | none =>
@@ -4677,7 +4677,7 @@ specification fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
                 some
                   (List.foldl
                     (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (WithBot.unbotD 0 (values.data i)))
+                      (Ext.unbotD 0 (values.data i)))
                     s1 (TileShape.allIndices [Bk, D]))) with
         | none =>
             simp [hkStore]
@@ -4688,7 +4688,7 @@ specification fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
                     some
                       (List.foldl
                         (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (WithBot.unbotD 0 (values.data i)))
+                          (Ext.unbotD 0 (values.data i)))
                         s2 (TileShape.allIndices [Bk, D]))) with
             | none =>
                 simp [hkStore, hvStore]
@@ -7209,7 +7209,7 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
             some
               (List.foldl
                 (fun acc i => acc.writeMem dQReg (offsets.data i)
-                  (WithBot.unbotD 0 (values.data i)))
+                  (Ext.unbotD 0 (values.data i)))
                 sPre (TileShape.allIndices [M, D]))) with
     | none =>
         simp
@@ -7220,7 +7220,7 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
                 some
                   (List.foldl
                     (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (WithBot.unbotD 0 (values.data i)))
+                      (Ext.unbotD 0 (values.data i)))
                     s1 (TileShape.allIndices [S, D]))) with
         | none =>
             simp [hkStore]
@@ -7231,7 +7231,7 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
                     some
                       (List.foldl
                         (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (WithBot.unbotD 0 (values.data i)))
+                          (Ext.unbotD 0 (values.data i)))
                         s2 (TileShape.allIndices [S, D]))) with
             | none =>
                 simp [hkStore, hvStore]
@@ -8254,7 +8254,7 @@ specification fa1BackwardStrippedKernel_correct
       dV_tile_some_eq_attentionBackwardReal, dQ_tile_eq_attentionBackwardReal,
       dK_tile_eq_attentionBackwardReal, dV_tile_eq_attentionBackwardReal,
       dS_tile_eq, rowCorrection_tile_eq, dP_tile_eq, probability_tile_eq,
-      WithBot.sum_someTerm_eq_some, dS, rowCorrection, dP, probability, StreamingAccumulator.scaledScore]
+      Ext.sum_someTerm_eq_some, dS, rowCorrection, dP, probability, StreamingAccumulator.scaledScore]
     repeat unfold evalOp
     simp [sPre, fa1BackwardStrippedPreStoreState, fa1BackwardStrippedKernel,
       stepStmts, stepStmt, Option.bind, hQ0, hK0, hV0, hdO0, hLSE,
@@ -8266,7 +8266,7 @@ specification fa1BackwardStrippedKernel_correct
       dV_tile_some_eq_attentionBackwardReal, dQ_tile_eq_attentionBackwardReal,
       dK_tile_eq_attentionBackwardReal, dV_tile_eq_attentionBackwardReal,
       dS_tile_eq, rowCorrection_tile_eq, dP_tile_eq, probability_tile_eq,
-      WithBot.sum_someTerm_eq_some, dS, rowCorrection, dP, probability, StreamingAccumulator.scaledScore]
+      Ext.sum_someTerm_eq_some, dS, rowCorrection, dP, probability, StreamingAccumulator.scaledScore]
   have hTail := strippedBackward_finalStores_readback
     dQReg dKReg dVReg M S D
     (s := sPre)
@@ -8366,10 +8366,10 @@ specification fa1BackwardStrippedKernel_correct
             Tile.bop, Tile.uop, Tile.dot, Tile.transpose, Tile.expandDim,
             Tile.reduceSumDrop, Tile.ofReal,
             dQ_tile_eq_attentionBackwardReal, dS_tile_eq, rowCorrection_tile_eq,
-            dP_tile_eq, probability_tile_eq, WithBot.sum_someTerm_eq_some,
+            dP_tile_eq, probability_tile_eq, Ext.sum_someTerm_eq_some,
             dS, rowCorrection, dP, probability, StreamingAccumulator.scaledScore]
           simp [mul_comm, mul_left_comm, mul_assoc]
-          rfl)
+          exact Or.inl rfl)
     (hValK := by
       simp [sPre, fa1BackwardStrippedPreStoreState, fa1BackwardStrippedKernel,
         stepStmts, stepStmt, evalOp, Option.bind, hQ0, hK0, hV0, hdO0, hLSE,
@@ -8400,7 +8400,7 @@ specification fa1BackwardStrippedKernel_correct
             Tile.bop, Tile.uop, Tile.dot, Tile.transpose, Tile.expandDim,
             Tile.reduceSumDrop, Tile.ofReal,
             dK_tile_eq_attentionBackwardReal, dS_tile_eq, rowCorrection_tile_eq,
-            dP_tile_eq, probability_tile_eq, WithBot.sum_someTerm_eq_some,
+            dP_tile_eq, probability_tile_eq, Ext.sum_someTerm_eq_some,
             dS, rowCorrection, dP, probability, StreamingAccumulator.scaledScore]
           rw [mul_comm]
           apply congrArg (fun z : ℝ => scale * z)
@@ -8475,7 +8475,7 @@ specification fa1BackwardStrippedKernel_correct
             Tile.bop, Tile.uop, Tile.dot, Tile.transpose, Tile.expandDim,
             Tile.reduceSumDrop, Tile.ofReal,
             dV_tile_eq_attentionBackwardReal, probability_tile_eq,
-            WithBot.sum_someTerm_eq_some, probability, StreamingAccumulator.scaledScore]
+            Ext.sum_someTerm_eq_some, probability, StreamingAccumulator.scaledScore]
           apply Finset.sum_congr rfl
           intro x hx
           congr 1
@@ -8515,7 +8515,7 @@ specification fa1BackwardStrippedKernel_correct
             some
               (List.foldl
                 (fun acc i => acc.writeMem dQReg (offsets.data i)
-                  (WithBot.unbotD 0 (values.data i)))
+                  (Ext.unbotD 0 (values.data i)))
                 sPre (TileShape.allIndices [M, D]))) with
     | none =>
         simp
@@ -8526,7 +8526,7 @@ specification fa1BackwardStrippedKernel_correct
                 some
                   (List.foldl
                     (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (WithBot.unbotD 0 (values.data i)))
+                      (Ext.unbotD 0 (values.data i)))
                     s1 (TileShape.allIndices [S, D]))) with
         | none =>
             simp [hkStore]
@@ -8537,7 +8537,7 @@ specification fa1BackwardStrippedKernel_correct
                     some
                       (List.foldl
                         (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (WithBot.unbotD 0 (values.data i)))
+                          (Ext.unbotD 0 (values.data i)))
                         s2 (TileShape.allIndices [S, D]))) with
             | none =>
                 simp [hkStore, hvStore]

@@ -895,7 +895,7 @@ theorem argmax2_index_store_exec_correct
   simp [argmax2IndexStoreCoreKernel, exec, stepStmts, stepStmt,
     argmax2ExpectedIndex, BlockState.writeMemTyped, BlockState.readMemTyped,
     ComparableDType.lt, Tile.cop, Tile.select, Option.bind, Option.map,
-    MemCell.readAs_of_same, WithBot.some_eq_coe, WithBot.coe_lt_coe]
+    MemCell.readAs_of_same, Ext.some_eq_coe, Ext.coe_lt_coe]
 
 specification argmax2_index_store_correct_view
     (xReg outReg : RegionName) (s : BlockState) :
@@ -1280,11 +1280,11 @@ example : (MemCell.of .nat 7).readAs .nat = some 7 := by
 example : (MemCell.of TileDType.bool Bool.true).readAs TileDType.bool = some Bool.true := by
   rfl
 
-example : (MemCell.of .fp32 (some (3 : ℝ))).readAs .real = none := by
+example : (MemCell.of .fp32 (Ext.fin (3 : ℝ))).readAs .real = none := by
   rfl
 
 example :
-    (({ mem := fun _ _ => MemCell.of .fp32 (some (5 : ℝ))
+    (({ mem := fun _ _ => MemCell.of .fp32 (Ext.fin (5 : ℝ))
       , regs := fun _ _ _ => none
       , pids := fun _ => 0
       , undef := fun _ _ => 0 } : BlockState).eraseDType).readMem "X" 0 = 5 := by
@@ -1297,7 +1297,7 @@ example : evalOp
         (Op.lt ComparableDType.nat Broadcast.nil (Op.constNat 0) (Op.constNat 0))))
     { mem := fun _ _ => 100, regs := fun _ _ _ => none
     , pids := fun _ => 0, undef := fun _ _ => 42 }
-    = some (Tile.scalar (some (42 : ℝ) : WithBot ℝ)) := by
+    = some (Tile.scalar (Ext.fin (42 : ℝ) : Ext)) := by
   simp only [evalOp]
   rfl
 
@@ -1314,8 +1314,8 @@ example :
     evalOp (Op.load .real (MemAccess.region "X" (Op.constNat 0)) (MaskOpt.mask maskFalse)) s1
       ≠ evalOp (Op.load .real (MemAccess.region "X" (Op.constNat 0)) (MaskOpt.mask maskFalse)) s2 := by
   simp only [evalOp]
-  change (some (Tile.scalar (some (42 : ℝ) : WithBot ℝ) : Tile .real [])) ≠
-    (some (Tile.scalar (some (99 : ℝ) : WithBot ℝ) : Tile .real []))
+  change (some (Tile.scalar (Ext.fin (42 : ℝ) : Ext) : Tile .real [])) ≠
+    (some (Tile.scalar (Ext.fin (99 : ℝ) : Ext) : Tile .real []))
   intro h
   injection h with ht
   have hv := congrArg (fun t : Tile .real [] => t.data PUnit.unit) ht
@@ -1420,7 +1420,7 @@ def staticRangeLiteralSmoke : ComputeKernel := triton {
 
 /-- `Tile.expandDim` semantics on a literal rank-1 tile: `[3] → [1, 3]`. -/
 example :
-    let v : Tile .real [3] := Tile.vec (fun i => some (i.val : ℝ))
+    let v : Tile .real [3] := Tile.vec (fun i => Ext.fin (i.val : ℝ))
     let v' := Tile.expandDim ⟨0, by simp⟩ v
     v'.data (⟨0, by decide⟩, ⟨2, by decide⟩, PUnit.unit) =
       v.data (⟨2, by decide⟩, PUnit.unit) := by
@@ -1428,7 +1428,7 @@ example :
 
 /-- `Tile.expandDim` axis-1 case: `[3] → [3, 1]`. -/
 example :
-    let v : Tile .real [3] := Tile.vec (fun i => some (i.val : ℝ))
+    let v : Tile .real [3] := Tile.vec (fun i => Ext.fin (i.val : ℝ))
     let v' := Tile.expandDim ⟨1, by simp⟩ v
     v'.data (⟨1, by decide⟩, ⟨0, by decide⟩, PUnit.unit) =
       v.data (⟨1, by decide⟩, PUnit.unit) := by
@@ -1491,11 +1491,11 @@ def causalMaskSmoke (sReg outReg : RegionName) (M Bk : Nat) :
 true, pick `a`; else pick `b`. -/
 example :
     let c : Tile .bool [2] := Tile.vec (fun i => decide (i.val = 0))
-    let a : Tile .real [2] := Tile.vec (fun _ => some (1 : ℝ))
-    let b : Tile .real [2] := Tile.vec (fun _ => some (2 : ℝ))
+    let a : Tile .real [2] := Tile.vec (fun _ => Ext.fin (1 : ℝ))
+    let b : Tile .real [2] := Tile.vec (fun _ => Ext.fin (2 : ℝ))
     let r := Tile.select c a b
-    r.data (⟨0, by decide⟩, PUnit.unit) = some (1 : ℝ) ∧
-    r.data (⟨1, by decide⟩, PUnit.unit) = some (2 : ℝ) := by
+    r.data (⟨0, by decide⟩, PUnit.unit) = Ext.fin (1 : ℝ) ∧
+    r.data (⟨1, by decide⟩, PUnit.unit) = Ext.fin (2 : ℝ) := by
   refine ⟨?_, ?_⟩ <;> simp [Tile.select, Tile.vec]
 
 /-! ### `tl.if` block-skipping shape (issue #29)
@@ -1526,7 +1526,7 @@ example :
     let body : List Stmt := [Stmt.assign .real [] "x" (Op.const 7)]
     (stepStmt (Stmt.ifThen cond body) s).bind
         (fun s' => s'.regs .real [] "x")
-      = some (Tile.scalar (some (7 : ℝ) : WithBot ℝ)) := by
+      = some (Tile.scalar (Ext.fin (7 : ℝ) : Ext)) := by
   norm_num [stepStmt, stepStmts, evalOp, Tile.cop, ComparableDType.lt,
     BlockState.setReg]
 
@@ -1539,7 +1539,7 @@ example :
     let s : BlockState :=
       { mem := fun _ _ => 0, regs := fun _ _ _ => none
       , pids := fun _ => 0, undef := fun _ _ => 0 }
-    let s' := (s.setReg "x" .real [] (Tile.scalar (some (1 : ℝ) : WithBot ℝ))).setReg
+    let s' := (s.setReg "x" .real [] (Tile.scalar (Ext.fin (1 : ℝ) : Ext))).setReg
       "x" .nat [2] (Tile.vec fun i : Fin 2 => i.val)
     s'.regs .real [] "x" = none ∧
       s'.regs .nat [2] "x" = some (Tile.vec fun i : Fin 2 => i.val) := by
@@ -1579,7 +1579,7 @@ example :
     let elseBody : List Stmt := [Stmt.assign .real [] "x" (Op.const 9)]
     (stepStmt (Stmt.ifThenElse cond thenBody elseBody) s).bind
         (fun s' => s'.regs .real [] "x")
-      = some (Tile.scalar (some (7 : ℝ) : WithBot ℝ)) := by
+      = some (Tile.scalar (Ext.fin (7 : ℝ) : Ext)) := by
   norm_num [stepStmt, stepStmts, evalOp, Tile.cop, ComparableDType.lt,
     BlockState.setReg]
 
@@ -1593,7 +1593,7 @@ example :
     let elseBody : List Stmt := [Stmt.assign .real [] "x" (Op.const 9)]
     (stepStmt (Stmt.ifThenElse cond thenBody elseBody) s).bind
         (fun s' => s'.regs .real [] "x")
-      = some (Tile.scalar (some (9 : ℝ) : WithBot ℝ)) := by
+      = some (Tile.scalar (Ext.fin (9 : ℝ) : Ext)) := by
   norm_num [stepStmt, stepStmts, evalOp, Tile.cop, ComparableDType.lt,
     BlockState.setReg]
 
@@ -1650,7 +1650,7 @@ example (B M N : Nat) :
 `[3, 2]` with swapped indexing. -/
 example :
     let m : Tile .real [2, 3] :=
-      Tile.mat (fun i j => some ((i.val * 3 + j.val : Nat) : ℝ))
+      Tile.mat (fun i j => Ext.fin ((i.val * 3 + j.val : Nat) : ℝ))
     let mT := Tile.transpose [] m
     mT.data (⟨2, by decide⟩, ⟨1, by decide⟩, PUnit.unit) =
       m.data (⟨1, by decide⟩, ⟨2, by decide⟩, PUnit.unit) := rfl
@@ -1714,7 +1714,7 @@ def blockPointerOobLoad (xReg : RegionName) : Op .real [1] :=
 theorem blockPointerOobLoad_zero (xReg : RegionName)
     (s : BlockState) (i : TileIndex [1]) :
     (evalOp (blockPointerOobLoad xReg) s).map (fun t => t.data i) =
-      some (some 0) := by
+      some (Ext.fin 0) := by
   rcases i with ⟨i, u⟩
   rcases u
   simp [blockPointerOobLoad, evalOp]
@@ -1922,23 +1922,21 @@ def powSquareSmoke (xReg outReg : RegionName) : ComputeKernel := triton {
   tl.store($(outReg), y)
 }
 
-/-- `evalOp` unfolds `Op.pow` to `Real.rpow` on finite lanes. -/
-example (a b : ℝ) (s : BlockState) :
+/-- `evalOp` unfolds `Op.pow` to `Real.rpow` on a positive base. -/
+example (a b : ℝ) (ha : 0 < a) (s : BlockState) :
     evalOp (Op.pow Broadcast.nil (Op.const a) (Op.const b)) s =
-      some (Tile.scalar ((Real.rpow a b : ℝ) : WithBot ℝ)) := by
+      some (Tile.scalar ((Real.rpow a b : ℝ) : Ext)) := by
   simp
   ext i
-  simp [Tile.bop_data]
-  rfl
+  simp [Tile.bop_data, ha]
 
 /-- Scalar-base broadcast: every lane of `pow(theta, full(t))` is
 `Real.rpow theta t`. -/
-example (theta t : ℝ) (N : Nat) (s : BlockState) (i : TileIndex [N]) :
+example (theta t : ℝ) (htheta : 0 < theta) (N : Nat) (s : BlockState) (i : TileIndex [N]) :
     (evalOp (Op.pow Broadcast.scalarL (Op.const theta)
         (Op.full [N] (Op.const t))) s).map (fun v => v.data i) =
-      some (((Real.rpow theta t : ℝ) : WithBot ℝ)) := by
-  simp [Tile.bop_data]
-  rfl
+      some (((Real.rpow theta t : ℝ) : Ext)) := by
+  simp [Tile.bop_data, htheta]
 
 /-! ## Integer-channel lever: `Op.intToReal`, `tl.static_assert`, int×real
 
@@ -1971,8 +1969,8 @@ example (sReg outReg : RegionName) (B : Nat) :
 example (s : BlockState) (x : Op .int [4]) (v : Tile .int [4])
     (hx : evalOp x s = some v) (idx : TileIndex [4]) :
     (evalOp (.intToReal x) s).map (fun t => t.data idx)
-      = some (some ((v.data idx : ℝ))) := by
-  simp [hx]; rfl
+      = some (Ext.fin ((v.data idx : ℝ))) := by
+  simp [hx]
 
 /-! ### Integer `tl.dot` (`Op.dotInt`): int32-accumulator matmul -/
 

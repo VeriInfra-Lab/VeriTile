@@ -8,6 +8,7 @@ import Mathlib.Analysis.SpecialFunctions.Exp
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Tactic
 import VeriTile.Triton.Core.Shape
+import VeriTile.Triton.Core.FloatValue
 
 namespace VeriTile.Triton
 
@@ -442,35 +443,53 @@ theorem gkey_eq_cast {BN nB : Nat} (b : Fin nB) (a : Fin BN) :
   simp only [gkey, finProdFinEquiv_apply_val, Fin.coe_cast]
   ring
 
-/-- Running per-row max of per-key scores over the first `c` blocks, seeded `⊥`. -/
+/-- Running per-row max of per-key scores over the first `c` blocks, seeded `-∞`. -/
 noncomputable def mPg {Mq : Nat} (BN nB : Nat)
-    (score : Fin Mq → Fin (BN * nB) → ℝ) (i : Fin Mq) : Nat → WithBot ℝ
-  | 0 => (⊥ : WithBot ℝ)
+    (score : Fin Mq → Fin (BN * nB) → ℝ) (i : Fin Mq) : Nat → Ext
+  | 0 => Ext.negInf
   | c + 1 =>
       if h : c + 1 ≤ nB then
         max (mPg BN nB score i c)
           (Finset.univ.sup (fun a : Fin BN =>
-            ((score i (gkey BN nB c (by omega) a) : ℝ) : WithBot ℝ)))
+            ((score i (gkey BN nB c (by omega) a) : ℝ) : Ext)))
       else
         mPg BN nB score i c
 
-/-- The running max is finite (`≠ ⊥`) once at least one nonempty block is seen. -/
+/-- The running max is a real number or the `-∞` seed. -/
+theorem mPg_negInf_or_fin {Mq : Nat} {BN nB : Nat}
+    (score : Fin Mq → Fin (BN * nB) → ℝ) (i : Fin Mq) (c : Nat) :
+    mPg BN nB score i c = Ext.negInf ∨ ∃ r : ℝ, mPg BN nB score i c = Ext.fin r := by
+  induction c with
+  | zero => exact Or.inl rfl
+  | succ c ih =>
+      by_cases hc : c + 1 ≤ nB
+      · simp only [mPg, dif_pos hc]
+        by_cases hBN : (Finset.univ : Finset (Fin BN)).Nonempty
+        · rw [← Finset.sup'_eq_sup hBN, Ext.sup'_coe]
+          rcases ih with h | ⟨r, h⟩
+          · exact Or.inr ⟨_, by rw [h, Ext.max_negInf_fin]⟩
+          · exact Or.inr ⟨_, by rw [h, Ext.max_fin_fin]⟩
+        · rw [Finset.not_nonempty_iff_eq_empty.mp hBN, Finset.sup_empty, Ext.bot_eq,
+            Ext.max_nan_right]
+          exact ih
+      · simp only [mPg, dif_neg hc]
+        exact ih
+
+/-- The running max is finite (not the `-∞` seed) once at least one nonempty
+block is seen. -/
 theorem mPg_ne_bot {Mq : Nat} {BN nB : Nat}
     (score : Fin Mq → Fin (BN * nB) → ℝ) (hBN : 0 < BN) (i : Fin Mq)
     (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ nB) :
-    mPg BN nB score i c ≠ (⊥ : WithBot ℝ) := by
+    mPg BN nB score i c ≠ Ext.negInf := by
   obtain ⟨c, rfl⟩ : ∃ c', c = c' + 1 := ⟨c - 1, by omega⟩
   simp only [mPg, dif_pos hc]
   have hle := Finset.le_sup (f := fun a : Fin BN =>
-      ((score i (gkey BN nB c (by omega) a) : ℝ) : WithBot ℝ))
+      ((score i (gkey BN nB c (by omega) a) : ℝ) : Ext))
       (Finset.mem_univ (⟨0, hBN⟩ : Fin BN))
-  intro hmax
-  rw [max_eq_bot] at hmax
-  rw [hmax.2] at hle
-  exact absurd (le_bot_iff.mp hle) (WithBot.coe_ne_bot)
+  exact ne_of_gt (lt_of_lt_of_le (Ext.negInf_lt_fin _) (le_max_of_le_right hle))
 
-/-- Real running max (the kernel's `m_i`, with `⊥` read as `0` — only used at
-`c ≥ 1` where it is genuinely finite, see `mPg_ne_bot`). -/
+/-- Real running max (the kernel's `m_i`, with the `-∞` seed read as `0` — only
+used at `c ≥ 1` where it is genuinely finite, see `mPg_ne_bot`). -/
 noncomputable def mRg {Mq : Nat} {BN nB : Nat}
     (score : Fin Mq → Fin (BN * nB) → ℝ) (i : Fin Mq) (c : Nat) : ℝ :=
   (mPg BN nB score i c).unbotD 0
@@ -478,12 +497,12 @@ noncomputable def mRg {Mq : Nat} {BN nB : Nat}
 theorem mPg_eq_coe {Mq : Nat} {BN nB : Nat}
     (score : Fin Mq → Fin (BN * nB) → ℝ) (hBN : 0 < BN) (i : Fin Mq)
     (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ nB) :
-    mPg BN nB score i c = ((mRg score i c : ℝ) : WithBot ℝ) := by
+    mPg BN nB score i c = ((mRg score i c : ℝ) : Ext) := by
   have hne := mPg_ne_bot score hBN i c hc1 hc
   unfold mRg
-  cases h : mPg BN nB score i c with
-  | bot => exact absurd h hne
-  | coe r => simp
+  rcases mPg_negInf_or_fin score i c with h | ⟨r, h⟩
+  · exact absurd h hne
+  · rw [h]; rfl
 
 /-- `m`-free running denominator `Σ_{b<c} Σ_a pow2(score)` (no max shift). -/
 noncomputable def lFree2g {Mq : Nat} {BN nB : Nat}
@@ -496,12 +515,12 @@ noncomputable def lFree2g {Mq : Nat} {BN nB : Nat}
       else lFree2g score i c
 
 /-- Online-softmax rescale multiplier `α = exp2(m_c − m_{c+1})` (and `0` at `c = 0`
-where the running max is `⊥`, matching the kernel's first-block α-kill). -/
+where the running max is `-∞`, matching the kernel's first-block α-kill). -/
 noncomputable def alphaPg {Mq : Nat} {BN nB : Nat}
     (score : Fin Mq → Fin (BN * nB) → ℝ) (i : Fin Mq) (c : Nat) : ℝ :=
   match mPg BN nB score i c with
-  | ⊥ => 0
-  | (r : ℝ) => pow2 (r - mRg score i (c + 1))
+  | .fin r => pow2 (r - mRg score i (c + 1))
+  | _ => 0
 
 /-- Running per-row denominator `l_i` after `c` blocks (kernel seed `l = 1`). -/
 noncomputable def lPg {Mq : Nat} {BN nB : Nat}
@@ -518,7 +537,7 @@ theorem alphaPg_zero {Mq : Nat} {BN nB : Nat}
     (score : Fin Mq → Fin (BN * nB) → ℝ) (i : Fin Mq) :
     alphaPg score i 0 = 0 := by
   unfold alphaPg
-  rw [show mPg BN nB score i 0 = (⊥ : WithBot ℝ) from rfl]
+  rw [show mPg BN nB score i 0 = Ext.negInf from rfl]
 
 theorem alphaPg_succ {Mq : Nat} {BN nB : Nat}
     (score : Fin Mq → Fin (BN * nB) → ℝ) (hBN : 0 < BN) (i : Fin Mq)

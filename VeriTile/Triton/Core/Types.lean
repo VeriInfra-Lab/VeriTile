@@ -6,6 +6,7 @@ Basic names, dtype tags, carriers, and dtype witnesses for the Triton core AST.
 
 import Mathlib.Data.Real.Basic
 import Mathlib.Order.WithBot
+import VeriTile.Triton.Core.FloatValue
 
 namespace VeriTile.Triton
 
@@ -17,6 +18,9 @@ inductive PaddingOption where
   | zero
   /-- An omitted or empty Triton padding option uses unspecified values. -/
   | unspecified
+  /-- `padding_option="nan"`: a floating lane reads NaN. An integer or boolean
+  lane has no NaN and reads zero. -/
+  | nan
   deriving DecidableEq, Repr
 
 /--
@@ -374,34 +378,29 @@ end BlockPtr
 
 /-- Lean carrier for each VeriTile tile dtype.
 
-`.real` is `WithBot ℝ` rather than `ℝ` so we can faithfully model `tl.full((),
--float("inf"))` as the bottom element. Triton attention kernels rely on `-inf`
-as the seed of the running-max accumulator; using a finite stand-in like
-`-1e38` would either be wrong (when input data goes below `-1e38`) or require
-range preconditions on every theorem. With `WithBot ℝ`:
+A floating channel holds an `Ext`: a real number, `+∞`, `-∞` or NaN.
 
-* `Op.negInf` evaluates to `⊥ : WithBot ℝ` — true `-∞`
-* `max ⊥ x = x` for all `x` (Mathlib LinearOrder), so the seed is consumed by
-  the first iteration and `⊥` does not escape into normal arithmetic
-* arithmetic (`+`, `-`, `*`, `/`) propagates `⊥` (Mathlib WithBot instances)
-* `exp ⊥ := 0` and `sigmoid ⊥ := 0` mirror IEEE behavior of `exp(-∞)`/
-  `sigmoid(-∞)`; see `WithBot.realExp` / `WithBot.realSigmoid` in Semantics
+* `Op.negInf` evaluates to `Ext.negInf`; it seeds a running maximum.
+* Arithmetic follows IEEE-754 on the special values: `∞ - ∞`, `0 * ∞` and
+  `∞ / ∞` are NaN, and NaN propagates. A finite operand at a singularity
+  gives the IEEE-754 value too: `x / 0` is `±∞`, `0 / 0` is NaN, `log` and
+  `sqrt` of a negative number are NaN.
+* `max` ignores a NaN operand beside a number, so `max nan x = x` for a number `x`
+  (`⊥` of the order on `Ext` is NaN).
+* The ordered comparisons are false on a NaN operand.
+* `tl.load` reads typed `MemCell`s through the operational `readMemValue`
+  view, and `tl.store` writes the value it is given, special values included.
 
-`tl.load` reads typed `MemCell`s through the operational `readMemValue` view.
-`tl.store` writes typed cells; floating stores demote via `unbot' 0` —
-well-formed kernels never store `⊥`.
-
-Hardware-shaped floating channels (`.fp32`, `.fp16`, `.bf16`, `.f8e4`,
-`.f8e5`) currently share the same `WithBot ℝ` carrier as `.real`. They are a type-layer hook: kernels
-can express dtype choices and casts, while this branch still proves over the
-existing mathematical real model rather than IEEE rounding semantics. -/
+The hardware-shaped floating channels (`.fp32`, `.fp16`, `.bf16`, `.f8e4`,
+`.f8e5`) share the carrier of `.real`. Signed zeros and NaN payloads are not
+distinguished, and rounding is the business of the rounded semantics. -/
 abbrev TileCarrier : TileDType → Type
-  | .real => WithBot ℝ
-  | .fp32 => WithBot ℝ
-  | .fp16 => WithBot ℝ
-  | .bf16 => WithBot ℝ
-  | .f8e4 => WithBot ℝ
-  | .f8e5 => WithBot ℝ
+  | .real => Ext
+  | .fp32 => Ext
+  | .fp16 => Ext
+  | .bf16 => Ext
+  | .f8e4 => Ext
+  | .f8e5 => Ext
   | .int => Int
   | .nat  => Nat
   | .bool => Bool

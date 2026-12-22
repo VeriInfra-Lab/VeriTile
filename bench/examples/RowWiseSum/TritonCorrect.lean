@@ -51,7 +51,7 @@ private theorem sum_strict (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [rowWiseSumGridIO, rowWiseSumIO, BlockState.readMemAs_real,
       FloatDType.real_ofReal, MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 private theorem reversed_strict (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hB : 0 < B) (hgrid : (g - 1) * nCol < 2147483648)
@@ -68,7 +68,7 @@ private theorem reversed_strict (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [reversedGridIO, rowWiseSumIO, BlockState.readMemAs_real,
       FloatDType.real_ofReal, MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 /-- The row-wise sum under Triton 3.7.1's default integer semantics. -/
 theorem rowWiseSum_triton (nCol B g : Nat) (hBlock : B.isPowerOfTwo)

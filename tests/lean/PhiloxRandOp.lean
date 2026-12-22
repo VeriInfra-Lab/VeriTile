@@ -38,24 +38,24 @@ theorem boundary_real : Random.randReal 0 boundary .bits32 0 = threshold := by
   norm_num [threshold]
 
 theorem boundary_execution (s : BlockState) :
-    evalOp boundaryOp s = some (Tile.scalar (some threshold)) := by
+    evalOp boundaryOp s = some (Tile.scalar (Ext.fin threshold)) := by
   have valid : zeroRoundProfile.inputsValid 0 (fun _ : TileIndex [] => boundary) = true :=
     by decide
   simp only [boundaryOp, evalOp, bind, Option.bind, Tile.scalar]
   rw [if_pos valid]
   change some (Tile.scalar (dtype := .real)
-    (some (Random.randReal 0 boundary .bits32 0))) = _
+    (Ext.fin (Random.randReal 0 boundary .bits32 0))) = _
   rw [boundary_real]
   rfl
 
 theorem boundary_rounding_model (R : RoundingModel) (s : BlockState) :
-    evalOpR R boundaryOp s = some (Tile.scalar (some threshold)) := by
+    evalOpR R boundaryOp s = some (Tile.scalar (Ext.fin threshold)) := by
   have valid : zeroRoundProfile.inputsValid 0 (fun _ : TileIndex [] => boundary) = true :=
     by decide
   simp only [boundaryOp, evalOpR, bind, Option.bind, Tile.scalar]
   rw [if_pos valid]
   change some (Tile.scalar (dtype := .real)
-    (some (Random.randReal 0 boundary .bits32 0))) = _
+    (Ext.fin (Random.randReal 0 boundary .bits32 0))) = _
   rw [boundary_real]
   rfl
 

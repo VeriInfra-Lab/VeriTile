@@ -23,12 +23,12 @@ This is a real-semantics theorem, not an FP regrouping assumption. -/
 theorem Tile.reduceSum_reshape_two (M N : Nat) (x : Tile .real [M,N]) :
     (Tile.reduceSum (shape := [M*N]) ⟨0, by simp⟩ Bool.false
       (Tile.reshape x)).data PUnit.unit =
-    @Finset.sum (Fin M) (WithBot ℝ) _ Finset.univ fun i =>
-      @Finset.sum (Fin N) (WithBot ℝ) _ Finset.univ fun j => x.data (i,j,PUnit.unit) := by
+    @Finset.sum (Fin M) (Ext) _ Finset.univ fun i =>
+      @Finset.sum (Fin N) (Ext) _ Finset.univ fun j => x.data (i,j,PUnit.unit) := by
   have hlen : (TileShape.allIndices [M,N]).length = M*N := by
     rw [TileShape.length_allIndices]
     simp only [TileShape.product, Nat.mul_one]
-  have hsum := sum_getElem_optional (B := WithBot ℝ) (TileShape.allIndices [M,N]) x.data
+  have hsum := sum_getElem_optional (B := Ext) (TileShape.allIndices [M,N]) x.data
   rw [TileShape.sum_allIndices_two] at hsum
   rw [hlen] at hsum
   rw [← hsum]

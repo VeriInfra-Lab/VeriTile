@@ -66,6 +66,9 @@ theorem naive_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hx, naiveSpec]
+    rw [Ext.realDiv_fin_pos]
+    swap
+    · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨i, Finset.mem_univ _⟩
     rfl
   · rcases hmiss with hr | ho
     · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl

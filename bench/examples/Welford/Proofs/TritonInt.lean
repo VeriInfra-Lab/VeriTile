@@ -57,10 +57,10 @@ theorem twopass_strict_run (N stride : Nat) (hBlock : N.isPowerOfTwo)
     NumericDType.div, Tile.reduceSumDrop,
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hmod, hBlock, hBlock']
   refine ⟨?_, ?_, ?_⟩
-  · simp [hx, twoPassMean]
-    rfl
-  · simp [hx, twoPassS, twoPassMean, pow_two]
-    rfl
+  · simp [hx, twoPassMean, (by exact_mod_cast hN.ne' : (N : ℝ) ≠ 0)]
+    try rfl
+  · simp [hx, twoPassS, twoPassMean, pow_two, (by exact_mod_cast hN.ne' : (N : ℝ) ≠ 0)]
+    try rfl
   · intro r o hm hv
     have hm' : ¬ (r = "mean" ∧ o = 0) := by tauto
     have hv' : ¬ (r = "var" ∧ o = 0) := by tauto
@@ -129,7 +129,7 @@ theorem welfordLoop_strict_eq (R : RoundingModel) (stride N p : Nat)
   termination_by start => N - start
 
 /-- The erased online kernel in the strict integer mode. -/
-theorem online_strict_run (N stride : Nat) (hWord : N < 2^64) (R : RoundingModel)
+theorem online_strict_run (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) (R : RoundingModel)
     (s : BlockState) (xs : Fin N → ℝ) (hgrid : s.pid * stride + N ≤ 2147483648)
     (hx : InputRowLoadedAt s "x" stride N xs) :
     ∃ t, execR (MachineModel.strict R)
@@ -147,7 +147,7 @@ theorem online_strict_run (N stride : Nat) (hWord : N < 2^64) (R : RoundingModel
     rw [welfordLoop_strict_eq R stride N (s.pids 0) (by simpa [BlockState.pid_eq] using hgrid)
       0 (loopInitial s) (by simp [loopInitial, BlockState.setReg])]
     exact he
-  let counted := t.setReg "count" .real [] (Tile.scalar (some (N:ℝ)))
+  let counted := t.setReg "count" .real [] (Tile.scalar (Ext.fin (N:ℝ)))
   let result := (counted.writeMem "mean" 0 (twoPassMean xs)).writeMem "var" 0 (twoPassS xs / N)
   refine ⟨result, ?_, ?_, ?_, ?_⟩
   · simp [onlineStatements, onlineMathKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
@@ -156,7 +156,8 @@ theorem online_strict_run (N stride : Nat) (hWord : N < 2^64) (R : RoundingModel
     have hz : (0.0 : ℝ) = 0 := by norm_num
     simp only [hz]
     rw [heR]
-    try simp [NumericDType.div, hM, hS, result, counted, hmod]
+    try simp [NumericDType.div, hM, hS, result, counted, hmod,
+      (by exact_mod_cast hN.ne' : (N : ℝ) ≠ 0)]
   · simp [result, counted, BlockState.writeMem_readMem]
   · simp [result, counted, BlockState.writeMem_readMem]
   · intro r o hm hv

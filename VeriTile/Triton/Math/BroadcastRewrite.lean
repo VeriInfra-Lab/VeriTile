@@ -5,12 +5,9 @@ lemmas concern the mathematical interpreter only; FP specifications use the
 separate admitted relation in Float/BroadcastRewrite. -/
 namespace VeriTile.Triton.RealBroadcastRewrite
 
-private theorem reciprocal_value (a b : WithBot ℝ) :
-    WithBot.realDiv a b = WithBot.realMul a (WithBot.realDiv (some 1) b) := by
-  change Option.map₂ (· / ·) a b =
-    Option.map₂ (· * ·) a (Option.map₂ (· / ·) (some 1) b)
-  cases a using Option.rec <;> cases b using Option.rec <;>
-    simp [Option.map₂, div_eq_mul_inv]
+private theorem reciprocal_value (a b : Ext) :
+    Ext.realDiv a b = Ext.realMul a (Ext.realDiv (Ext.fin 1) b) :=
+  Ext.realDiv_eq_mul_rcp a b
 
 theorem eval_div_mul_rcp (bc : Broadcast sa (n :: rest) shape)
     (a : Op .real sa) (b : Op .real (n :: rest)) (one : ℝ) (hone : one = 1)

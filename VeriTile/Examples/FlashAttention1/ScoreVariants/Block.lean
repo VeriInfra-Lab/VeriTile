@@ -139,11 +139,11 @@ theorem scoreBlock_exp_shift_sum_eq {M Bk numKVBlocks : Nat}
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
     (k : Nat) (hk : k + 1 ≤ numKVBlocks) (i : Fin M) (m : ℝ) :
     (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
-      (WithBot.realExp
-        (WithBot.realSub
+      (Ext.realExp
+        (Ext.realSub
           (scoreLane visible score i
             (scoreBlockIndex Bk numKVBlocks k hk jLocal))
-          ((m : ℝ) : WithBot ℝ))).unbotD 0) =
+          ((m : ℝ) : Ext))).unbotD 0) =
       Real.exp (-m) *
         (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
           let j := scoreBlockIndex Bk numKVBlocks k hk jLocal
@@ -154,7 +154,7 @@ theorem scoreBlock_exp_shift_sum_eq {M Bk numKVBlocks : Nat}
   have hShift :=
     scoreLane_exp_shift_eq visible score i
       (scoreBlockIndex Bk numKVBlocks k hk jLocal) m
-  simpa [WithBot.realSub] using hShift
+  simpa [Ext.realSub] using hShift
 
 theorem scoreBlock_exp_shift_v_sum_eq {M D Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
@@ -163,10 +163,10 @@ theorem scoreBlock_exp_shift_v_sum_eq {M D Bk numKVBlocks : Nat}
     (k : Nat) (hk : k + 1 ≤ numKVBlocks) (idx : TileIndex [M, D]) (m : ℝ) :
     (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
       let j := scoreBlockIndex Bk numKVBlocks k hk jLocal
-      (WithBot.realExp
-        (WithBot.realSub
+      (Ext.realExp
+        (Ext.realSub
           (scoreLane visible score idx.1 j)
-          ((m : ℝ) : WithBot ℝ))).unbotD 0 *
+          ((m : ℝ) : Ext))).unbotD 0 *
         V (j, idx.2.1, PUnit.unit)) =
       Real.exp (-m) *
         (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
@@ -180,19 +180,19 @@ theorem scoreBlock_exp_shift_v_sum_eq {M D Bk numKVBlocks : Nat}
   have hShift :=
     scoreLane_exp_shift_eq visible score idx.1 j m
   have hShift' :
-      (WithBot.realExp
-        (WithBot.realSub
+      (Ext.realExp
+        (Ext.realSub
           (scoreLane visible score idx.1 j)
-          ((m : ℝ) : WithBot ℝ))).unbotD 0 =
+          ((m : ℝ) : Ext))).unbotD 0 =
         Real.exp (-m) *
           if visible idx.1 j then
             Real.exp (score idx.1 j)
           else 0 := by
-    simpa [WithBot.realSub] using hShift
+    simpa [Ext.realSub] using hShift
   change
-    (WithBot.realExp
-      (WithBot.realSub (scoreLane visible score idx.1 j)
-        ((m : ℝ) : WithBot ℝ))).unbotD 0 *
+    (Ext.realExp
+      (Ext.realSub (scoreLane visible score idx.1 j)
+        ((m : ℝ) : Ext))).unbotD 0 *
         V (j, idx.2.1, PUnit.unit) =
       Real.exp (-m) *
         ((if visible idx.1 j then Real.exp (score idx.1 j) else 0) *
@@ -214,25 +214,23 @@ theorem scoreBlock_visible_false_of_sup_eq_bot {M Bk numKVBlocks : Nat}
     (hSup :
       ((Finset.univ : Finset (Fin Bk)).sup fun jLocal =>
         scoreLane visible score i
-          (scoreBlockIndex Bk numKVBlocks k hk jLocal)) = (⊥ : WithBot ℝ))
+          (scoreBlockIndex Bk numKVBlocks k hk jLocal)) ≤ Ext.negInf)
     (jLocal : Fin Bk) :
     visible i (scoreBlockIndex Bk numKVBlocks k hk jLocal) = Bool.false := by
-  have hAll :
-      ∀ j ∈ (Finset.univ : Finset (Fin Bk)),
-        scoreLane visible score i
-          (scoreBlockIndex Bk numKVBlocks k hk j) = (⊥ : WithBot ℝ) := by
-    simpa [Finset.sup_eq_bot_iff] using hSup
-  have hLane := hAll jLocal (Finset.mem_univ _)
+  have hLane :=
+    (Finset.le_sup (f := fun jLocal =>
+      scoreLane visible score i (scoreBlockIndex Bk numKVBlocks k hk jLocal))
+      (Finset.mem_univ jLocal)).trans hSup
   cases hv : visible i (scoreBlockIndex Bk numKVBlocks k hk jLocal)
   · rfl
   · have hLane' :
         scoreLane visible score i
             (scoreBlockIndex Bk numKVBlocks k hk jLocal) =
           ((score i (scoreBlockIndex Bk numKVBlocks k hk jLocal) : ℝ) :
-            WithBot ℝ) := by
+            Ext) := by
       simp [scoreLane, hv]
     rw [hLane'] at hLane
-    exact (WithBot.coe_ne_bot hLane).elim
+    exact absurd hLane (not_le.mpr (Ext.negInf_lt_fin _))
 
 @[simp] theorem scoreBlockLane_data {M Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
@@ -252,7 +250,7 @@ theorem scoreBlock_visible_false_of_sup_eq_bot {M Bk numKVBlocks : Nat}
     (k : Nat) (h : k + 1 ≤ numKVBlocks) (j : Fin Bk) (d : Fin D) :
     (valueBlock V k h).data (j, d, PUnit.unit) =
       ((V (scoreBlockIndex Bk numKVBlocks k h j, d, PUnit.unit) : ℝ) :
-        WithBot ℝ) := rfl
+        Ext) := rfl
 
 theorem fa1_score_block_read
     {D Bk numKVBlocks : Nat}
@@ -283,13 +281,13 @@ theorem fa1_score_block_load_tile_eq
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) X)
     (k : Nat) (hk : k < numKVBlocks) :
     (⟨fun idx : TileIndex [Bk, D] =>
-        some (s.readMem region ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩
+        Ext.fin (s.readMem region ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩
       : Tile .real [Bk, D])
       =
       valueBlock X k (Nat.succ_le_iff.mpr hk) := by
   ext idx
   rw [valueBlock_data]
-  exact congrArg some (fa1_score_block_read region s X hX k hk idx.1 idx.2.1)
+  exact congrArg Ext.fin (fa1_score_block_read region s X hX k hk idx.1 idx.2.1)
 
 theorem fa1_score_block_mem_load_tile_eq
     {D Bk numKVBlocks : Nat}
@@ -299,13 +297,13 @@ theorem fa1_score_block_mem_load_tile_eq
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) X)
     (k : Nat) (hk : k < numKVBlocks) :
     (⟨fun idx : TileIndex [Bk, D] =>
-        some (s.readMem region ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩
+        Ext.fin (s.readMem region ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩
       : Tile .real [Bk, D])
       =
       valueBlock X k (Nat.succ_le_iff.mpr hk) := by
   ext idx
   rw [valueBlock_data]
-  exact congrArg some (by
+  exact congrArg Ext.fin (by
     simpa [BlockState.readMem] using
       fa1_score_block_read region s X hX k hk idx.1 idx.2.1)
 
@@ -319,21 +317,21 @@ noncomputable def rawScoreBlockTile {M D Bk numKVBlocks : Nat}
       (Tile.transpose [] (Tile.ofReal
         (fun idx : TileIndex [Bk, D] =>
           K (scoreBlockIndex Bk numKVBlocks k h idx.1, idx.2.1, PUnit.unit)))))
-    (Tile.scalar ((scale : ℝ) : WithBot ℝ))
+    (Tile.scalar ((scale : ℝ) : Ext))
 
-def distanceBlockTile {M Bk : Nat} (qStart : Nat) (k : Nat) :
+noncomputable def distanceBlockTile {M Bk : Nat} (qStart : Nat) (k : Nat) :
     Tile .real [M, Bk] :=
   Tile.bop max (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
-    (Tile.bop WithBot.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
+    (Tile.bop Ext.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
       (Tile.natToReal
         (Tile.expandDim ⟨0, by simp⟩
           (Tile.vec (fun j : Fin Bk => k * Bk + j.val))))
       (Tile.natToReal
         (Tile.expandDim ⟨1, by simp⟩
           (Tile.vec (fun i : Fin M => qStart + i.val)))))
-    (Tile.bop WithBot.realSub Broadcast.scalarL
-      (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
-      (Tile.bop WithBot.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
+    (Tile.bop Ext.realSub Broadcast.scalarL
+      (Tile.scalar (((0 : ℝ) : Ext)))
+      (Tile.bop Ext.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
         (Tile.natToReal
           (Tile.expandDim ⟨0, by simp⟩
             (Tile.vec (fun j : Fin Bk => k * Bk + j.val))))
@@ -341,7 +339,7 @@ def distanceBlockTile {M Bk : Nat} (qStart : Nat) (k : Nat) :
           (Tile.expandDim ⟨1, by simp⟩
           (Tile.vec (fun i : Fin M => qStart + i.val))))))
 
-def distanceBlockTileNumeric {M Bk : Nat} (qStart : Nat) (k : Nat) :
+noncomputable def distanceBlockTileNumeric {M Bk : Nat} (qStart : Nat) (k : Nat) :
     Tile .real [M, Bk] :=
   Tile.bop max (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
     (Tile.bop NumericDType.real.sub (Broadcast.consL (Broadcast.consR Broadcast.nil))
@@ -352,7 +350,7 @@ def distanceBlockTileNumeric {M Bk : Nat} (qStart : Nat) (k : Nat) :
         (Tile.expandDim ⟨1, by simp⟩
           (Tile.vec (fun i : Fin M => qStart + i.val)))))
     (Tile.bop NumericDType.real.sub Broadcast.scalarL
-      (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
+      (Tile.scalar (((0 : ℝ) : Ext)))
       (Tile.bop NumericDType.real.sub (Broadcast.consL (Broadcast.consR Broadcast.nil))
         (Tile.natToReal
           (Tile.expandDim ⟨0, by simp⟩
@@ -370,7 +368,7 @@ noncomputable def slidingVisibleBlockTile {M Bk : Nat}
     (qStart window : Nat) (k : Nat) : Tile .bool [M, Bk] :=
   Tile.cop ComparableDType.real.lt Broadcast.scalarR
     (distanceBlockTile (M := M) (Bk := Bk) qStart k)
-    (Tile.scalar (((window : ℝ) : WithBot ℝ)))
+    (Tile.scalar (((window : ℝ) : Ext)))
 
 noncomputable def alibiScoreBlockTile {M D Bk numKVBlocks : Nat}
     (qStart : Nat) (slope : ℝ)
@@ -378,31 +376,31 @@ noncomputable def alibiScoreBlockTile {M D Bk numKVBlocks : Nat}
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (scale : ℝ) (k : Nat) (h : k + 1 ≤ numKVBlocks) :
     Tile .real [M, Bk] :=
-  Tile.bop WithBot.realAdd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+  Tile.bop Ext.realAdd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
     (rawScoreBlockTile Q K scale k h)
-    (Tile.bop WithBot.realSub Broadcast.scalarL
-      (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
-      (Tile.bop WithBot.realMul Broadcast.scalarL
-        (Tile.scalar ((slope : ℝ) : WithBot ℝ))
+    (Tile.bop Ext.realSub Broadcast.scalarL
+      (Tile.scalar (((0 : ℝ) : Ext)))
+      (Tile.bop Ext.realMul Broadcast.scalarL
+        (Tile.scalar ((slope : ℝ) : Ext))
         (distanceBlockTile (M := M) (Bk := Bk) qStart k)))
 
 noncomputable def softcapScoreTile {M Bk : Nat}
     (softcap : ℝ) (scores : Tile .real [M, Bk]) : Tile .real [M, Bk] :=
-  Tile.bop WithBot.realMul Broadcast.scalarL
-    (Tile.scalar ((softcap : ℝ) : WithBot ℝ))
-    (Tile.uop WithBot.realTanh
-      (Tile.bop WithBot.realDiv Broadcast.scalarR
+  Tile.bop Ext.realMul Broadcast.scalarL
+    (Tile.scalar ((softcap : ℝ) : Ext))
+    (Tile.uop Ext.realTanh
+      (Tile.bop Ext.realDiv Broadcast.scalarR
         scores
-        (Tile.scalar ((softcap : ℝ) : WithBot ℝ))))
+        (Tile.scalar ((softcap : ℝ) : Ext))))
 
 theorem softcapScoreTileNumeric_eq {M Bk : Nat}
     (softcap : ℝ) (scores : Tile .real [M, Bk]) :
     Tile.bop NumericDType.real.mul Broadcast.scalarL
-      (Tile.scalar ((softcap : ℝ) : WithBot ℝ))
-      (Tile.uop WithBot.realTanh
+      (Tile.scalar ((softcap : ℝ) : Ext))
+      (Tile.uop Ext.realTanh
         (Tile.bop NumericDType.real.div Broadcast.scalarR
           scores
-          (Tile.scalar ((softcap : ℝ) : WithBot ℝ)))) =
+          (Tile.scalar ((softcap : ℝ) : Ext)))) =
       softcapScoreTile softcap scores := by
   rfl
 
@@ -410,7 +408,7 @@ def maskedScoreTile {M Bk : Nat}
     (visible : Tile .bool [M, Bk]) (scores : Tile .real [M, Bk]) :
     Tile .real [M, Bk] :=
   Tile.select visible scores
-    (⟨fun _ : TileIndex [M, Bk] => (⊥ : WithBot ℝ)⟩ : Tile .real [M, Bk])
+    (⟨fun _ : TileIndex [M, Bk] => Ext.negInf⟩ : Tile .real [M, Bk])
 
 /-! ## Block-partial score recurrences
 
@@ -423,8 +421,8 @@ block.
 noncomputable def mScoreBlockPartial {M Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ) :
-    Nat → Fin M → WithBot ℝ
-  | 0, _ => ⊥
+    Nat → Fin M → Ext
+  | 0, _ => Ext.negInf
   | k + 1, i =>
       if h : k + 1 ≤ numKVBlocks then
         max (mScoreBlockPartial visible score k i)
@@ -433,12 +431,31 @@ noncomputable def mScoreBlockPartial {M Bk numKVBlocks : Nat}
       else
         mScoreBlockPartial visible score k i
 
+private theorem realSub_fin_fin' (a b : ℝ) :
+    Ext.realSub (Ext.fin a) (Ext.fin b) = Ext.fin (a - b) := by
+  simp [Ext.realSub]
+
+/-- The block running max is a real number or the `-∞` seed. -/
+theorem mScoreBlockPartial_negInfOrFin {M Bk numKVBlocks : Nat}
+    (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
+    (score : Fin M → Fin (Bk * numKVBlocks) → ℝ) (k : Nat) (i : Fin M) :
+    (mScoreBlockPartial visible score k i).NegInfOrFin := by
+  induction k with
+  | zero => exact Ext.negInfOrFin_negInf
+  | succ k ih =>
+      by_cases h : k + 1 ≤ numKVBlocks
+      · simp only [mScoreBlockPartial, dif_pos h]
+        exact ih.max (Ext.sup_nan_or_negInfOrFin _ _
+          (fun j => scoreLane_negInfOrFin visible score i _))
+      · simp only [mScoreBlockPartial, dif_neg h]
+        exact ih
+
 noncomputable def alphaScoreBlockPartial {M Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
     (k : Nat) (i : Fin M) : ℝ :=
-  (WithBot.realExp
-    (WithBot.realSub
+  (Ext.realExp
+    (Ext.realSub
       (mScoreBlockPartial visible score k i)
       (mScoreBlockPartial visible score (k + 1) i))).unbotD 0
 
@@ -452,8 +469,8 @@ noncomputable def lScoreBlockPartial {M Bk numKVBlocks : Nat}
         alphaScoreBlockPartial visible score k i *
           lScoreBlockPartial visible score k i +
         (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
-          (WithBot.realExp
-            (WithBot.realSub
+          (Ext.realExp
+            (Ext.realSub
               (scoreLane visible score i (scoreBlockIndex Bk numKVBlocks k h jLocal))
               (mScoreBlockPartial visible score (k + 1) i))).unbotD 0)
       else
@@ -471,8 +488,8 @@ noncomputable def oScoreBlockPartial {M D Bk numKVBlocks : Nat}
           oScoreBlockPartial visible score V k idx +
         (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
           let j := scoreBlockIndex Bk numKVBlocks k h jLocal
-          (WithBot.realExp
-            (WithBot.realSub
+          (Ext.realExp
+            (Ext.realSub
               (scoreLane visible score idx.1 j)
               (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0 *
             V (j, idx.2.1, PUnit.unit))
@@ -503,6 +520,47 @@ theorem mScoreBlockPartial_succ {M Bk numKVBlocks : Nat}
   conv_lhs => rw [mScoreBlockPartial]
   rw [dif_pos hk]
 
+/-- Every query row sees at least one key of the first key block.
+
+With no visible key so far the running max stays `-∞`, and the kernel's
+`exp(score - m_new)` then evaluates `exp(-∞ - (-∞)) = NaN`. The streaming
+theorems below therefore assume this for masked score variants. -/
+def FirstBlockVisible {M Bk numKVBlocks : Nat}
+    (visible : Fin M → Fin (Bk * numKVBlocks) → Bool) : Prop :=
+  ∀ i : Fin M, ∃ j : Fin (Bk * numKVBlocks), j.val < Bk ∧ visible i j = Bool.true
+
+theorem allVisible_firstBlockVisible {M Bk numKVBlocks : Nat}
+    (hBk : 0 < Bk) (hN : 0 < numKVBlocks) :
+    FirstBlockVisible (M := M) (Bk := Bk) (numKVBlocks := numKVBlocks) allVisible :=
+  fun _ => ⟨⟨0, Nat.mul_pos hBk hN⟩, hBk, rfl⟩
+
+/-- Once a key has been visible, the running max is a real number. -/
+theorem mScoreBlockPartial_succ_ne_negInf {M Bk numKVBlocks : Nat}
+    {visible : Fin M → Fin (Bk * numKVBlocks) → Bool}
+    (hVis : FirstBlockVisible visible)
+    (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
+    (k : Nat) (hk : k < numKVBlocks) (i : Fin M) :
+    mScoreBlockPartial visible score (k + 1) i ≠ Ext.negInf := by
+  suffices h : Ext.negInf < mScoreBlockPartial visible score (k + 1) i from ne_of_gt h
+  induction k with
+  | zero =>
+      obtain ⟨j, hj, hv⟩ := hVis i
+      rw [mScoreBlockPartial_succ visible score 0 (Nat.succ_le_iff.mpr hk) i]
+      have hIdx : scoreBlockIndex Bk numKVBlocks 0 (Nat.succ_le_iff.mpr hk) ⟨j.val, hj⟩ = j := by
+        apply Fin.ext
+        simp [scoreBlockIndex, StreamingAccumulator.blockIndex]
+      have hLane : scoreLane visible score i j = Ext.fin (score i j) := by
+        simp [scoreLane, hv]
+      have hLe := Finset.le_sup (f := fun jLocal : Fin Bk =>
+        scoreLane visible score i
+          (scoreBlockIndex Bk numKVBlocks 0 (Nat.succ_le_iff.mpr hk) jLocal))
+        (Finset.mem_univ ⟨j.val, hj⟩)
+      simp only [hIdx, hLane] at hLe
+      exact lt_of_lt_of_le (Ext.negInf_lt_fin _) (le_max_of_le_right hLe)
+  | succ k ih =>
+      rw [mScoreBlockPartial_succ visible score (k + 1) (Nat.succ_le_iff.mpr hk) i]
+      exact lt_of_lt_of_le (ih (Nat.lt_of_succ_lt hk)) (le_max_left _ _)
+
 theorem lScoreBlockPartial_succ_of_lt {M Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
@@ -511,8 +569,8 @@ theorem lScoreBlockPartial_succ_of_lt {M Bk numKVBlocks : Nat}
       alphaScoreBlockPartial visible score k i *
         lScoreBlockPartial visible score k i +
       (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
-        (WithBot.realExp
-          (WithBot.realSub
+        (Ext.realExp
+          (Ext.realSub
             (scoreLane visible score i
               (scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) jLocal))
             (mScoreBlockPartial visible score (k + 1) i))).unbotD 0) := by
@@ -527,8 +585,8 @@ theorem lScoreBlockPartial_succ {M Bk numKVBlocks : Nat}
       alphaScoreBlockPartial visible score k i *
         lScoreBlockPartial visible score k i +
       (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
-        (WithBot.realExp
-          (WithBot.realSub
+        (Ext.realExp
+          (Ext.realSub
             (scoreLane visible score i
               (scoreBlockIndex Bk numKVBlocks k hk jLocal))
             (mScoreBlockPartial visible score (k + 1) i))).unbotD 0) := by
@@ -545,8 +603,8 @@ theorem oScoreBlockPartial_succ_of_lt {M D Bk numKVBlocks : Nat}
         oScoreBlockPartial visible score V k idx +
       (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
         let j := scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) jLocal
-        (WithBot.realExp
-          (WithBot.realSub
+        (Ext.realExp
+          (Ext.realSub
             (scoreLane visible score idx.1 j)
             (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0 *
           V (j, idx.2.1, PUnit.unit)) := by
@@ -563,8 +621,8 @@ theorem oScoreBlockPartial_succ {M D Bk numKVBlocks : Nat}
         oScoreBlockPartial visible score V k idx +
       (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
         let j := scoreBlockIndex Bk numKVBlocks k hk jLocal
-        (WithBot.realExp
-          (WithBot.realSub
+        (Ext.realExp
+          (Ext.realSub
             (scoreLane visible score idx.1 j)
             (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0 *
           V (j, idx.2.1, PUnit.unit)) := by
@@ -575,7 +633,7 @@ theorem lScoreBlockFree_eq_zero_of_mScoreBlockPartial_eq_bot {M Bk numKVBlocks :
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
     (k : Nat) (hk : k ≤ numKVBlocks) (i : Fin M)
-    (hm : mScoreBlockPartial visible score k i = (⊥ : WithBot ℝ)) :
+    (hm : mScoreBlockPartial visible score k i = Ext.negInf) :
     lScoreBlockFree visible score k hk i = 0 := by
   induction k with
   | zero =>
@@ -585,12 +643,14 @@ theorem lScoreBlockFree_eq_zero_of_mScoreBlockPartial_eq_bot {M Bk numKVBlocks :
       have hkLt : k < numKVBlocks := Nat.lt_of_succ_le hk
       have hmStep := hm
       rw [mScoreBlockPartial_succ visible score k hk i] at hmStep
-      cases hOld : mScoreBlockPartial visible score k i <;>
-        cases hSup :
+      have hOld : mScoreBlockPartial visible score k i = Ext.negInf :=
+        (mScoreBlockPartial_negInfOrFin visible score k i).eq_negInf_of_le
+          ((le_max_left _ _).trans_eq hmStep)
+      have hSup :
           ((Finset.univ : Finset (Fin Bk)).sup fun jLocal =>
             scoreLane visible score i
-              (scoreBlockIndex Bk numKVBlocks k hk jLocal)) <;>
-        simp [hOld, hSup] at hmStep
+              (scoreBlockIndex Bk numKVBlocks k hk jLocal)) ≤ Ext.negInf :=
+        (le_max_right _ _).trans_eq hmStep
       rw [lScoreBlockFree_succ visible score k hk i]
       have hFreeOld :
           lScoreBlockFree visible score k hkPrev i = 0 := ih hkPrev hOld
@@ -610,7 +670,7 @@ theorem oScoreBlockFree_eq_zero_of_mScoreBlockPartial_eq_bot {M D Bk numKVBlocks
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
     (V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (k : Nat) (hk : k ≤ numKVBlocks) (idx : TileIndex [M, D])
-    (hm : mScoreBlockPartial visible score k idx.1 = (⊥ : WithBot ℝ)) :
+    (hm : mScoreBlockPartial visible score k idx.1 = Ext.negInf) :
     oScoreBlockFree visible score V k hk idx = 0 := by
   induction k with
   | zero =>
@@ -620,12 +680,14 @@ theorem oScoreBlockFree_eq_zero_of_mScoreBlockPartial_eq_bot {M D Bk numKVBlocks
       have hkLt : k < numKVBlocks := Nat.lt_of_succ_le hk
       have hmStep := hm
       rw [mScoreBlockPartial_succ visible score k hk idx.1] at hmStep
-      cases hOld : mScoreBlockPartial visible score k idx.1 <;>
-        cases hSup :
+      have hOld : mScoreBlockPartial visible score k idx.1 = Ext.negInf :=
+        (mScoreBlockPartial_negInfOrFin visible score k idx.1).eq_negInf_of_le
+          ((le_max_left _ _).trans_eq hmStep)
+      have hSup :
           ((Finset.univ : Finset (Fin Bk)).sup fun jLocal =>
             scoreLane visible score idx.1
-              (scoreBlockIndex Bk numKVBlocks k hk jLocal)) <;>
-        simp [hOld, hSup] at hmStep
+              (scoreBlockIndex Bk numKVBlocks k hk jLocal)) ≤ Ext.negInf :=
+        (le_max_right _ _).trans_eq hmStep
       rw [oScoreBlockFree_succ visible score V k hk idx]
       have hFreeOld :
           oScoreBlockFree visible score V k hkPrev idx = 0 := ih hkPrev hOld
@@ -660,16 +722,18 @@ theorem lScoreBlockPartial_eq_mShifted {M Bk numKVBlocks : Nat}
       rw [lScoreBlockPartial_succ visible score k hk i]
       rw [lScoreBlockFree_succ visible score k hk i]
       rw [ih hkPrev]
-      cases hmNew : mScoreBlockPartial visible score (k + 1) i with
-      | bot =>
+      rcases mScoreBlockPartial_negInfOrFin visible score (k + 1) i with hmNew | ⟨mNew, hmNew⟩
+      ·
           have hmStep := hmNew
           rw [mScoreBlockPartial_succ visible score k hk i] at hmStep
-          cases hmOld : mScoreBlockPartial visible score k i <;>
-            cases hSup :
+          have hmOld : mScoreBlockPartial visible score k i = Ext.negInf :=
+            (mScoreBlockPartial_negInfOrFin visible score k i).eq_negInf_of_le
+              ((le_max_left _ _).trans_eq hmStep)
+          have hSup :
               ((Finset.univ : Finset (Fin Bk)).sup fun jLocal =>
                 scoreLane visible score i
-                  (scoreBlockIndex Bk numKVBlocks k hk jLocal)) <;>
-            simp [hmOld, hSup] at hmStep
+                  (scoreBlockIndex Bk numKVBlocks k hk jLocal)) ≤ Ext.negInf :=
+            (le_max_right _ _).trans_eq hmStep
           have hFreeOld :
               lScoreBlockFree visible score k hkPrev i = 0 :=
             lScoreBlockFree_eq_zero_of_mScoreBlockPartial_eq_bot
@@ -685,8 +749,8 @@ theorem lScoreBlockPartial_eq_mShifted {M Bk numKVBlocks : Nat}
             simp [hFalse]
           have hBlockPartial :
               (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
-                (WithBot.realExp
-                  (WithBot.realSub
+                (Ext.realExp
+                  (Ext.realSub
                     (scoreLane visible score i
                       (scoreBlockIndex Bk numKVBlocks k hk jLocal))
                     (mScoreBlockPartial visible score (k + 1) i))).unbotD 0) = 0 := by
@@ -696,18 +760,18 @@ theorem lScoreBlockPartial_eq_mShifted {M Bk numKVBlocks : Nat}
               scoreBlock_visible_false_of_sup_eq_bot visible score k hk i hSup jLocal
             simp [hmNew, hFalse, scoreLane_of_false]
           simp [alphaScoreBlockPartial, hmOld, hmNew, hFreeOld, hBlockFree]
-          simpa [WithBot.realSub, hmNew] using hBlockPartial
-      | coe mNew =>
-          cases hmOld : mScoreBlockPartial visible score k i with
-          | bot =>
+          simpa [Ext.realSub, hmNew] using hBlockPartial
+      ·
+          rcases mScoreBlockPartial_negInfOrFin visible score k i with hmOld | ⟨mOld, hmOld⟩
+          ·
               have hFreeOld :
                   lScoreBlockFree visible score k hkPrev i = 0 :=
                 lScoreBlockFree_eq_zero_of_mScoreBlockPartial_eq_bot
                   visible score k hkPrev i hmOld
               simp [alphaScoreBlockPartial, hmOld, hmNew, hFreeOld]
-              simpa [WithBot.realSub] using
+              simpa [Ext.realSub] using
                 scoreBlock_exp_shift_sum_eq visible score k hk i mNew
-          | coe mOld =>
+          ·
               simp [alphaScoreBlockPartial, hmOld, hmNew]
               rw [show Real.exp (mOld - mNew) *
                       (Real.exp (-mOld) *
@@ -718,16 +782,16 @@ theorem lScoreBlockPartial_eq_mShifted {M Bk numKVBlocks : Nat}
                     (lScoreBlockFree visible score k hkPrev i)]
               rw [show
                   (Finset.univ : Finset (Fin Bk)).sum (fun x =>
-                    (WithBot.realExp
-                      (Option.map₂ (fun x1 x2 => x1 - x2)
+                    (Ext.realExp
+                      (Ext.realSub
                         (scoreLane visible score i
                           (scoreBlockIndex Bk numKVBlocks k hk x))
-                        ((mNew : ℝ) : WithBot ℝ))).unbotD 0) =
+                        ((mNew : ℝ) : Ext))).unbotD 0) =
                     Real.exp (-mNew) *
                       (Finset.univ : Finset (Fin Bk)).sum (fun x =>
                         let j := scoreBlockIndex Bk numKVBlocks k hk x
                         if visible i j then Real.exp (score i j) else 0) by
-                simpa [WithBot.realSub] using
+                simpa [Ext.realSub] using
                   scoreBlock_exp_shift_sum_eq visible score k hk i mNew]
               ring
 
@@ -748,16 +812,18 @@ theorem oScoreBlockPartial_eq_mShifted {M D Bk numKVBlocks : Nat}
       rw [oScoreBlockPartial_succ visible score V k hk idx]
       rw [oScoreBlockFree_succ visible score V k hk idx]
       rw [ih hkPrev]
-      cases hmNew : mScoreBlockPartial visible score (k + 1) idx.1 with
-      | bot =>
+      rcases mScoreBlockPartial_negInfOrFin visible score (k + 1) idx.1 with hmNew | ⟨mNew, hmNew⟩
+      ·
           have hmStep := hmNew
           rw [mScoreBlockPartial_succ visible score k hk idx.1] at hmStep
-          cases hmOld : mScoreBlockPartial visible score k idx.1 <;>
-            cases hSup :
+          have hmOld : mScoreBlockPartial visible score k idx.1 = Ext.negInf :=
+            (mScoreBlockPartial_negInfOrFin visible score k idx.1).eq_negInf_of_le
+              ((le_max_left _ _).trans_eq hmStep)
+          have hSup :
               ((Finset.univ : Finset (Fin Bk)).sup fun jLocal =>
                 scoreLane visible score idx.1
-                  (scoreBlockIndex Bk numKVBlocks k hk jLocal)) <;>
-            simp [hmOld, hSup] at hmStep
+                  (scoreBlockIndex Bk numKVBlocks k hk jLocal)) ≤ Ext.negInf :=
+            (le_max_right _ _).trans_eq hmStep
           have hFreeOld :
               oScoreBlockFree visible score V k hkPrev idx = 0 :=
             oScoreBlockFree_eq_zero_of_mScoreBlockPartial_eq_bot
@@ -777,8 +843,8 @@ theorem oScoreBlockPartial_eq_mShifted {M D Bk numKVBlocks : Nat}
           have hBlockPartial :
               (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
                 let j := scoreBlockIndex Bk numKVBlocks k hk jLocal
-                (WithBot.realExp
-                  (WithBot.realSub
+                (Ext.realExp
+                  (Ext.realSub
                     (scoreLane visible score idx.1 j)
                     (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0 *
                   V (j, idx.2.1, PUnit.unit)) = 0 := by
@@ -788,18 +854,18 @@ theorem oScoreBlockPartial_eq_mShifted {M D Bk numKVBlocks : Nat}
               scoreBlock_visible_false_of_sup_eq_bot visible score k hk idx.1 hSup jLocal
             simp [hmNew, hFalse, scoreLane_of_false]
           simp [alphaScoreBlockPartial, hmOld, hmNew, hFreeOld, hBlockFree]
-          simpa [WithBot.realSub, hmNew] using hBlockPartial
-      | coe mNew =>
-          cases hmOld : mScoreBlockPartial visible score k idx.1 with
-          | bot =>
+          simpa [Ext.realSub, hmNew] using hBlockPartial
+      ·
+          rcases mScoreBlockPartial_negInfOrFin visible score k idx.1 with hmOld | ⟨mOld, hmOld⟩
+          ·
               have hFreeOld :
                   oScoreBlockFree visible score V k hkPrev idx = 0 :=
                 oScoreBlockFree_eq_zero_of_mScoreBlockPartial_eq_bot
                   visible score V k hkPrev idx hmOld
               simp [alphaScoreBlockPartial, hmOld, hmNew, hFreeOld]
-              simpa [WithBot.realSub] using
+              simpa [Ext.realSub] using
                 scoreBlock_exp_shift_v_sum_eq visible score V k hk idx mNew
-          | coe mOld =>
+          ·
               simp [alphaScoreBlockPartial, hmOld, hmNew]
               rw [show Real.exp (mOld - mNew) *
                       (Real.exp (-mOld) *
@@ -811,17 +877,17 @@ theorem oScoreBlockPartial_eq_mShifted {M D Bk numKVBlocks : Nat}
               rw [show
                   (Finset.univ : Finset (Fin Bk)).sum (fun x =>
                     let j := scoreBlockIndex Bk numKVBlocks k hk x
-                    (WithBot.realExp
-                      (Option.map₂ (fun x1 x2 => x1 - x2)
+                    (Ext.realExp
+                      (Ext.realSub
                         (scoreLane visible score idx.1 j)
-                        ((mNew : ℝ) : WithBot ℝ))).unbotD 0 *
+                        ((mNew : ℝ) : Ext))).unbotD 0 *
                       V (j, idx.2.1, PUnit.unit)) =
                     Real.exp (-mNew) *
                       (Finset.univ : Finset (Fin Bk)).sum (fun x =>
                         let j := scoreBlockIndex Bk numKVBlocks k hk x
                         (if visible idx.1 j then Real.exp (score idx.1 j) else 0) *
                           V (j, idx.2.1, PUnit.unit)) by
-                simpa [WithBot.realSub] using
+                simpa [Ext.realSub] using
                   scoreBlock_exp_shift_v_sum_eq visible score V k hk idx mNew]
               have hIfMul :
                   (Finset.univ : Finset (Fin Bk)).sum (fun x =>
@@ -847,6 +913,24 @@ theorem oScoreBlockPartial_eq_mShifted {M D Bk numKVBlocks : Nat}
                   simp [hFalse]
               rw [hIfMul]
               ring
+
+/-- A row with a visible key has a nonzero normalizer after the last key
+block, so the final division `o / l` is a division of real numbers. -/
+theorem lScoreBlockPartial_final_ne_zero {M Bk numKVBlocks : Nat}
+    (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
+    (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
+    (hVis : FirstBlockVisible visible) (i : Fin M) :
+    lScoreBlockPartial visible score numKVBlocks i ≠ 0 := by
+  rw [lScoreBlockPartial_eq_mShifted visible score numKVBlocks (le_refl _) i,
+    lScoreBlockFree_final_eq_lFreeScore]
+  refine mul_ne_zero (Real.exp_ne_zero _) (ne_of_gt ?_)
+  obtain ⟨j, _, hj⟩ := hVis i
+  unfold lFreeScore
+  refine Finset.sum_pos' (fun j _ => ?_) ⟨j, Finset.mem_univ _, ?_⟩
+  · split
+    · exact (Real.exp_pos _).le
+    · exact le_rfl
+  · simp [hj, Real.exp_pos]
 
 theorem oScoreBlockPartial_div_lScoreBlockPartial_eq_attentionRealMaskedScore
     {M D Bk numKVBlocks : Nat}
@@ -943,9 +1027,10 @@ theorem score_block_mNew_tile_eq {M Bk numKVBlocks : Nat}
 theorem score_block_alpha_tile_eq {M Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
-    (k : Nat) (hk : k < numKVBlocks) :
-    Tile.uop WithBot.realExp
-      (Tile.bop WithBot.realSub (Broadcast.consSame Broadcast.nil)
+    (k : Nat) (hk : k < numKVBlocks)
+    (hRow : ∀ i : Fin M, mScoreBlockPartial visible score (k + 1) i ≠ Ext.negInf) :
+    Tile.uop Ext.realExp
+      (Tile.bop Ext.realSub (Broadcast.consSame Broadcast.nil)
         (⟨fun idx : TileIndex [M] =>
           mScoreBlockPartial visible score k idx.1⟩ : Tile .real [M])
         (Tile.bop max (Broadcast.consSame Broadcast.nil)
@@ -965,14 +1050,18 @@ theorem score_block_alpha_tile_eq {M Bk numKVBlocks : Nat}
   simp [Tile.bop] at hm
   simp [Tile.uop, Tile.bop, Tile.ofReal, alphaScoreBlockPartial]
   rw [hm]
-  exact FA1MathBoundary.realExp_eq_some_unbotD _
+  obtain ⟨r, hr⟩ := (mScoreBlockPartial_negInfOrFin visible score (k + 1) idx.1).exists_coe
+    (hRow idx.1)
+  rw [← hr]
+  exact ((mScoreBlockPartial_negInfOrFin visible score k idx.1).realSub_fin r).realExp_eq
 
 theorem score_block_p_tile_eq {M Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
-    (k : Nat) (hk : k < numKVBlocks) :
-    Tile.uop WithBot.realExp
-      (Tile.bop WithBot.realSub (Broadcast.consSame (Broadcast.consR Broadcast.nil))
+    (k : Nat) (hk : k < numKVBlocks)
+    (hRow : ∀ i : Fin M, mScoreBlockPartial visible score (k + 1) i ≠ Ext.negInf) :
+    Tile.uop Ext.realExp
+      (Tile.bop Ext.realSub (Broadcast.consSame (Broadcast.consR Broadcast.nil))
         (scoreBlockLane visible score k (Nat.succ_le_iff.mpr hk))
         (Tile.expandDim ⟨1, by simp⟩
           (Tile.bop max (Broadcast.consSame Broadcast.nil)
@@ -985,8 +1074,8 @@ theorem score_block_p_tile_eq {M Bk numKVBlocks : Nat}
               Tile .real [M]))))
       =
       Tile.ofReal (fun idx : TileIndex [M, Bk] =>
-        (WithBot.realExp
-          (WithBot.realSub
+        (Ext.realExp
+          (Ext.realSub
             (scoreLane visible score idx.1
               (scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) idx.2.1))
             (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0) := by
@@ -997,7 +1086,10 @@ theorem score_block_p_tile_eq {M Bk numKVBlocks : Nat}
   simp [Tile.uop, Tile.bop, Tile.expandDim, Tile.ofReal,
     TileShape.dropInsertedIndex]
   rw [hm]
-  exact FA1MathBoundary.realExp_eq_some_unbotD _
+  obtain ⟨r, hr⟩ := (mScoreBlockPartial_negInfOrFin visible score (k + 1) idx.1).exists_coe
+    (hRow idx.1)
+  rw [← hr]
+  exact ((scoreLane_negInfOrFin visible score idx.1 _).realSub_fin r).realExp_eq
 
 theorem score_block_mBlock_reduceMax_eq {M Bk numKVBlocks : Nat}
     (hBk : 0 < Bk)
@@ -1059,16 +1151,16 @@ theorem score_block_p_rowSum_eq {M Bk numKVBlocks : Nat}
     (k : Nat) (hk : k < numKVBlocks) :
     Tile.reduceSum (shape := [M, Bk]) ⟨1, by simp⟩ Bool.false
       (Tile.ofReal fun idx : TileIndex [M, Bk] =>
-        (WithBot.realExp
-          (WithBot.realSub
+        (Ext.realExp
+          (Ext.realSub
             (scoreLane visible score idx.1
               (scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) idx.2.1))
             (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0)
       =
       Tile.ofReal (fun idx : TileIndex [M] =>
         Finset.univ.sum (fun j : Fin Bk =>
-          (WithBot.realExp
-            (WithBot.realSub
+          (Ext.realExp
+            (Ext.realSub
               (scoreLane visible score idx.1
                 (scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) j))
               (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0)) := by
@@ -1084,8 +1176,8 @@ theorem score_block_pv_dot_eq {M D Bk numKVBlocks : Nat}
     (k : Nat) (hk : k < numKVBlocks) :
     Tile.dot [] (M := M) (K := Bk) (N := D)
       (Tile.ofReal fun idx : TileIndex [M, Bk] =>
-        (WithBot.realExp
-          (WithBot.realSub
+        (Ext.realExp
+          (Ext.realSub
             (scoreLane visible score idx.1
               (scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) idx.2.1))
             (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0)
@@ -1094,8 +1186,8 @@ theorem score_block_pv_dot_eq {M D Bk numKVBlocks : Nat}
       Tile.ofReal (fun idx : TileIndex [M, D] =>
         Finset.univ.sum (fun jLocal : Fin Bk =>
           let j := scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) jLocal
-          (WithBot.realExp
-            (WithBot.realSub
+          (Ext.realExp
+            (Ext.realSub
               (scoreLane visible score idx.1 j)
               (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0 *
             V (j, idx.2.1, PUnit.unit))) := by
@@ -1124,16 +1216,16 @@ theorem score_block_lNew_tile_eq {M Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
     (k : Nat) (hk : k < numKVBlocks) :
-    Tile.bop WithBot.realAdd (Broadcast.consSame Broadcast.nil)
-      (Tile.bop WithBot.realMul (Broadcast.consSame Broadcast.nil)
+    Tile.bop Ext.realAdd (Broadcast.consSame Broadcast.nil)
+      (Tile.bop Ext.realMul (Broadcast.consSame Broadcast.nil)
         (Tile.ofReal fun idx : TileIndex [M] =>
           alphaScoreBlockPartial visible score k idx.1)
         (Tile.ofReal fun idx : TileIndex [M] =>
           lScoreBlockPartial visible score k idx.1))
       (Tile.ofReal fun idx : TileIndex [M] =>
         Finset.univ.sum (fun j : Fin Bk =>
-          (WithBot.realExp
-            (WithBot.realSub
+          (Ext.realExp
+            (Ext.realSub
               (scoreLane visible score idx.1
                 (scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) j))
               (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0))
@@ -1143,15 +1235,14 @@ theorem score_block_lNew_tile_eq {M Bk numKVBlocks : Nat}
   ext idx
   simp [Tile.bop, Tile.ofReal]
   rw [lScoreBlockPartial_succ_of_lt visible score k hk idx.1]
-  simp [WithBot.realSub]
 
 theorem score_block_oAcc_tile_eq {M D Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
     (V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (k : Nat) (hk : k < numKVBlocks) :
-    Tile.bop WithBot.realAdd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
-      (Tile.bop WithBot.realMul (Broadcast.consSame (Broadcast.consL Broadcast.nil))
+    Tile.bop Ext.realAdd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+      (Tile.bop Ext.realMul (Broadcast.consSame (Broadcast.consL Broadcast.nil))
         (Tile.expandDim ⟨1, by simp⟩
           (Tile.ofReal fun idx : TileIndex [M] =>
             alphaScoreBlockPartial visible score k idx.1))
@@ -1160,8 +1251,8 @@ theorem score_block_oAcc_tile_eq {M D Bk numKVBlocks : Nat}
       (Tile.ofReal fun idx : TileIndex [M, D] =>
         Finset.univ.sum (fun jLocal : Fin Bk =>
           let j := scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) jLocal
-          (WithBot.realExp
-            (WithBot.realSub
+          (Ext.realExp
+            (Ext.realSub
               (scoreLane visible score idx.1 j)
               (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0 *
             V (j, idx.2.1, PUnit.unit)))
@@ -1173,25 +1264,24 @@ theorem score_block_oAcc_tile_eq {M D Bk numKVBlocks : Nat}
   cases u
   simp [Tile.bop, Tile.expandDim, Tile.ofReal, TileShape.dropInsertedIndex]
   rw [oScoreBlockPartial_succ_of_lt visible score V k hk (i, d, PUnit.unit)]
-  simp [WithBot.realSub]
 
 theorem softcapScoreBlock_tile_eq {M D Bk numKVBlocks : Nat}
-    (softcap : ℝ)
+    (softcap : ℝ) (hc : softcap ≠ 0)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
-    Tile.bop WithBot.realMul Broadcast.scalarL
-      (Tile.scalar ((softcap : ℝ) : WithBot ℝ))
-      (Tile.uop WithBot.realTanh
-        (Tile.bop WithBot.realDiv Broadcast.scalarR
+    Tile.bop Ext.realMul Broadcast.scalarL
+      (Tile.scalar ((softcap : ℝ) : Ext))
+      (Tile.uop Ext.realTanh
+        (Tile.bop Ext.realDiv Broadcast.scalarR
           (Tile.bop NumericDType.real.mul Broadcast.scalarR
             (Tile.dot [] (Tile.ofReal Q)
               (Tile.transpose [] (Tile.ofReal
                 (fun idx : TileIndex [Bk, D] =>
                   K (scoreBlockIndex Bk numKVBlocks k
                     (Nat.succ_le_iff.mpr hk) idx.1, idx.2.1, PUnit.unit)))))
-            (Tile.scalar ((scale : ℝ) : WithBot ℝ)))
-          (Tile.scalar ((softcap : ℝ) : WithBot ℝ))))
+            (Tile.scalar ((scale : ℝ) : Ext)))
+          (Tile.scalar ((softcap : ℝ) : Ext))))
       =
       scoreBlockLane allVisible (softcapDotScore softcap Q K scale) k
         (Nat.succ_le_iff.mpr hk) := by
@@ -1202,39 +1292,39 @@ theorem softcapScoreBlock_tile_eq {M D Bk numKVBlocks : Nat}
     Broadcast.rightIndex, NumericDType.mul]
   unfold scoreBlockIndex
   rw [StreamingAccumulator.block_scaled_data_eq Q K scale k hk i j]
-  exact softcapScore_lane_eq softcap Q K scale i
+  exact softcapScore_lane_eq softcap hc Q K scale i
     (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) j)
 
 theorem softcapScoreBlock_numeric_tile_eq {M D Bk numKVBlocks : Nat}
-    (softcap : ℝ)
+    (softcap : ℝ) (hc : softcap ≠ 0)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
     Tile.bop NumericDType.real.mul Broadcast.scalarL
-      (Tile.scalar ((softcap : ℝ) : WithBot ℝ))
-      (Tile.uop WithBot.realTanh
+      (Tile.scalar ((softcap : ℝ) : Ext))
+      (Tile.uop Ext.realTanh
         (Tile.bop NumericDType.real.div Broadcast.scalarR
           (rawScoreBlockTile Q K scale k (Nat.succ_le_iff.mpr hk))
-          (Tile.scalar ((softcap : ℝ) : WithBot ℝ))))
+          (Tile.scalar ((softcap : ℝ) : Ext))))
       =
       scoreBlockLane allVisible (softcapDotScore softcap Q K scale) k
         (Nat.succ_le_iff.mpr hk) := by
   unfold rawScoreBlockTile
-  exact softcapScoreBlock_tile_eq softcap Q K scale k hk
+  exact softcapScoreBlock_tile_eq softcap hc Q K scale k hk
 
 theorem distanceBlock_tile_eq {M Bk numKVBlocks : Nat}
     (qStart : Nat) (k : Nat) (hk : k < numKVBlocks) :
     Tile.bop max (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
-      (Tile.bop WithBot.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
+      (Tile.bop Ext.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
         (Tile.natToReal
           (Tile.expandDim ⟨0, by simp⟩
             (Tile.vec (fun j : Fin Bk => k * Bk + j.val))))
         (Tile.natToReal
           (Tile.expandDim ⟨1, by simp⟩
             (Tile.vec (fun i : Fin M => qStart + i.val)))))
-      (Tile.bop WithBot.realSub Broadcast.scalarL
-        (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
-        (Tile.bop WithBot.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
+      (Tile.bop Ext.realSub Broadcast.scalarL
+        (Tile.scalar (((0 : ℝ) : Ext)))
+        (Tile.bop Ext.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
           (Tile.natToReal
             (Tile.expandDim ⟨0, by simp⟩
               (Tile.vec (fun j : Fin Bk => k * Bk + j.val))))
@@ -1253,33 +1343,34 @@ theorem distanceBlock_tile_eq {M Bk numKVBlocks : Nat}
     Tile.vec_data, Broadcast.leftIndex, Broadcast.rightIndex,
     TileShape.dropInsertedIndex, Tile.ofReal_data]
   unfold scoreBlockIndex
+  simp only [realSub_fin_fin', Ext.max_fin_fin]
   change (((max (((k * Bk + j.val : Nat) : ℝ) - ((qStart + i.val : Nat) : ℝ))
         (0 - (((k * Bk + j.val : Nat) : ℝ) - ((qStart + i.val : Nat) : ℝ))) : ℝ) :
-        WithBot ℝ) =
-      (((natAbsDiff (qStart + i.val) (k * Bk + j.val) : Nat) : ℝ) : WithBot ℝ))
+        Ext) =
+      (((natAbsDiff (qStart + i.val) (k * Bk + j.val) : Nat) : ℝ) : Ext))
   rw [real_max_delta_eq_natAbsDiff]
 
 theorem slidingVisibleBlock_tile_eq {M Bk numKVBlocks : Nat}
     (qStart window : Nat) (k : Nat) (hk : k < numKVBlocks) :
     Tile.cop ComparableDType.real.lt Broadcast.scalarR
       (Tile.bop max (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
-        (Tile.bop WithBot.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
+        (Tile.bop Ext.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
           (Tile.natToReal
             (Tile.expandDim ⟨0, by simp⟩
               (Tile.vec (fun j : Fin Bk => k * Bk + j.val))))
           (Tile.natToReal
             (Tile.expandDim ⟨1, by simp⟩
               (Tile.vec (fun i : Fin M => qStart + i.val)))))
-        (Tile.bop WithBot.realSub Broadcast.scalarL
-          (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
-          (Tile.bop WithBot.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
+        (Tile.bop Ext.realSub Broadcast.scalarL
+          (Tile.scalar (((0 : ℝ) : Ext)))
+          (Tile.bop Ext.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
             (Tile.natToReal
               (Tile.expandDim ⟨0, by simp⟩
                 (Tile.vec (fun j : Fin Bk => k * Bk + j.val))))
             (Tile.natToReal
               (Tile.expandDim ⟨1, by simp⟩
                 (Tile.vec (fun i : Fin M => qStart + i.val)))))))
-      (Tile.scalar (((window : ℝ) : WithBot ℝ)))
+      (Tile.scalar (((window : ℝ) : Ext)))
       =
       visibleBlock (slidingVisible window qStart) k (Nat.succ_le_iff.mpr hk) := by
   rw [distanceBlock_tile_eq qStart k hk]
@@ -1290,46 +1381,35 @@ theorem slidingVisibleBlock_tile_eq {M Bk numKVBlocks : Nat}
     Broadcast.rightIndex, ComparableDType.lt]
   unfold visibleBlock slidingVisible scoreBlockIndex
   simp [StreamingAccumulator.blockIndex]
-  constructor
-  · intro hlt
-    change ((((natAbsDiff (qStart + i.val) (k * Bk + j.val) : Nat) : ℝ) :
-      WithBot ℝ) < (((window : Nat) : ℝ) : WithBot ℝ)) at hlt
-    rw [WithBot.coe_lt_coe] at hlt
-    exact_mod_cast hlt
-  · intro hlt
-    change ((((natAbsDiff (qStart + i.val) (k * Bk + j.val) : Nat) : ℝ) :
-      WithBot ℝ) < (((window : Nat) : ℝ) : WithBot ℝ))
-    rw [WithBot.coe_lt_coe]
-    exact_mod_cast hlt
 
 theorem alibiScoreBlock_tile_eq {M D Bk numKVBlocks : Nat}
     (qStart : Nat) (slope : ℝ)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
-    Tile.bop WithBot.realAdd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+    Tile.bop Ext.realAdd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
       (Tile.bop NumericDType.real.mul Broadcast.scalarR
         (Tile.dot [] (Tile.ofReal Q)
           (Tile.transpose [] (Tile.ofReal
             (fun idx : TileIndex [Bk, D] =>
               K (scoreBlockIndex Bk numKVBlocks k
                 (Nat.succ_le_iff.mpr hk) idx.1, idx.2.1, PUnit.unit)))))
-        (Tile.scalar ((scale : ℝ) : WithBot ℝ)))
-      (Tile.bop WithBot.realSub Broadcast.scalarL
-        (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
-        (Tile.bop WithBot.realMul Broadcast.scalarL
-          (Tile.scalar ((slope : ℝ) : WithBot ℝ))
+        (Tile.scalar ((scale : ℝ) : Ext)))
+      (Tile.bop Ext.realSub Broadcast.scalarL
+        (Tile.scalar (((0 : ℝ) : Ext)))
+        (Tile.bop Ext.realMul Broadcast.scalarL
+          (Tile.scalar ((slope : ℝ) : Ext))
           (Tile.bop max (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
-            (Tile.bop WithBot.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
+            (Tile.bop Ext.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
               (Tile.natToReal
                 (Tile.expandDim ⟨0, by simp⟩
                   (Tile.vec (fun j : Fin Bk => k * Bk + j.val))))
               (Tile.natToReal
                 (Tile.expandDim ⟨1, by simp⟩
                   (Tile.vec (fun i : Fin M => qStart + i.val)))))
-            (Tile.bop WithBot.realSub Broadcast.scalarL
-              (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
-              (Tile.bop WithBot.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
+            (Tile.bop Ext.realSub Broadcast.scalarL
+              (Tile.scalar (((0 : ℝ) : Ext)))
+              (Tile.bop Ext.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
                 (Tile.natToReal
                   (Tile.expandDim ⟨0, by simp⟩
                     (Tile.vec (fun j : Fin Bk => k * Bk + j.val))))
@@ -1348,21 +1428,22 @@ theorem alibiScoreBlock_tile_eq {M D Bk numKVBlocks : Nat}
   unfold scoreBlockIndex
   rw [StreamingAccumulator.block_scaled_data_eq Q K scale k hk i j]
   have hdist :
-      max (WithBot.realSub (some (((k * Bk + j.val : Nat) : ℝ)))
-            (some (((qStart + i.val : Nat) : ℝ))))
-          (WithBot.realSub (((0 : ℝ) : WithBot ℝ))
-            (WithBot.realSub (some (((k * Bk + j.val : Nat) : ℝ)))
-              (some (((qStart + i.val : Nat) : ℝ))))) =
+      max (Ext.realSub (Ext.fin (((k * Bk + j.val : Nat) : ℝ)))
+            (Ext.fin (((qStart + i.val : Nat) : ℝ))))
+          (Ext.realSub (((0 : ℝ) : Ext))
+            (Ext.realSub (Ext.fin (((k * Bk + j.val : Nat) : ℝ)))
+              (Ext.fin (((qStart + i.val : Nat) : ℝ))))) =
         (((natAbsDiff (qStart + i.val) (k * Bk + j.val) : Nat) : ℝ) :
-          WithBot ℝ) := by
+          Ext) := by
+    simp only [realSub_fin_fin', Ext.max_fin_fin]
     change (((max (((k * Bk + j.val : Nat) : ℝ) - ((qStart + i.val : Nat) : ℝ))
         (0 - (((k * Bk + j.val : Nat) : ℝ) - ((qStart + i.val : Nat) : ℝ))) : ℝ) :
-        WithBot ℝ) =
+        Ext) =
       (((natAbsDiff (qStart + i.val) (k * Bk + j.val) : Nat) : ℝ) :
-        WithBot ℝ))
+        Ext))
     rw [real_max_delta_eq_natAbsDiff]
   rw [hdist]
-  rw [alibiBiasSub_toWithBot slope (qStart + i.val) (k * Bk + j.val)]
+  rw [alibiBiasSub_toExt slope (qStart + i.val) (k * Bk + j.val)]
   simpa [scoreBlockLane, scoreBlockIndex, StreamingAccumulator.blockIndex] using
     alibiScore_lane_eq qStart slope Q K scale i
       (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) j)
@@ -1375,31 +1456,31 @@ theorem slidingScoreBlock_tile_eq {M D Bk numKVBlocks : Nat}
     Tile.select
       (Tile.cop ComparableDType.real.lt Broadcast.scalarR
         (Tile.bop max (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
-          (Tile.bop WithBot.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
+          (Tile.bop Ext.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
             (Tile.natToReal
               (Tile.expandDim ⟨0, by simp⟩
                 (Tile.vec (fun j : Fin Bk => k * Bk + j.val))))
             (Tile.natToReal
               (Tile.expandDim ⟨1, by simp⟩
                 (Tile.vec (fun i : Fin M => qStart + i.val)))))
-          (Tile.bop WithBot.realSub Broadcast.scalarL
-            (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
-            (Tile.bop WithBot.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
+          (Tile.bop Ext.realSub Broadcast.scalarL
+            (Tile.scalar (((0 : ℝ) : Ext)))
+            (Tile.bop Ext.realSub (Broadcast.consL (Broadcast.consR Broadcast.nil))
               (Tile.natToReal
                 (Tile.expandDim ⟨0, by simp⟩
                   (Tile.vec (fun j : Fin Bk => k * Bk + j.val))))
               (Tile.natToReal
                 (Tile.expandDim ⟨1, by simp⟩
                   (Tile.vec (fun i : Fin M => qStart + i.val)))))))
-        (Tile.scalar (((window : ℝ) : WithBot ℝ))))
+        (Tile.scalar (((window : ℝ) : Ext))))
       (Tile.bop NumericDType.real.mul Broadcast.scalarR
         (Tile.dot [] (Tile.ofReal Q)
           (Tile.transpose [] (Tile.ofReal
             (fun idx : TileIndex [Bk, D] =>
               K (scoreBlockIndex Bk numKVBlocks k
                 (Nat.succ_le_iff.mpr hk) idx.1, idx.2.1, PUnit.unit)))))
-        (Tile.scalar ((scale : ℝ) : WithBot ℝ)))
-      (⟨fun _ : TileIndex [M, Bk] => (⊥ : WithBot ℝ)⟩ : Tile .real [M, Bk])
+        (Tile.scalar ((scale : ℝ) : Ext)))
+      (⟨fun _ : TileIndex [M, Bk] => Ext.negInf⟩ : Tile .real [M, Bk])
       =
       scoreBlockLane (slidingVisible window qStart) (dotScore Q K scale) k
         (Nat.succ_le_iff.mpr hk) := by
@@ -1414,7 +1495,7 @@ theorem slidingScoreBlock_tile_eq {M D Bk numKVBlocks : Nat}
   by_cases hvis : slidingVisible window qStart i jg = Bool.true
   · simp [visibleBlock, scoreBlockIndex, jg, hvis]
     have hraw := StreamingAccumulator.block_scaled_data_eq Q K scale k hk i j
-    simp only [WithBot.realMul] at hraw
+    simp only [Ext.realMul] at hraw
     exact hraw.trans (by
       simp [scoreBlockLane, scoreBlockIndex, dotScore, hvis, jg] at ⊢
     )
@@ -1429,7 +1510,7 @@ theorem slidingScoreBlock_numeric_tile_eq {M D Bk numKVBlocks : Nat}
     Tile.select
       (slidingVisibleBlockTile (M := M) (Bk := Bk) qStart window k)
       (rawScoreBlockTile Q K scale k (Nat.succ_le_iff.mpr hk))
-      (⟨fun _ : TileIndex [M, Bk] => (⊥ : WithBot ℝ)⟩ : Tile .real [M, Bk])
+      (⟨fun _ : TileIndex [M, Bk] => Ext.negInf⟩ : Tile .real [M, Bk])
       =
       scoreBlockLane (slidingVisible window qStart) (dotScore Q K scale) k
         (Nat.succ_le_iff.mpr hk) := by
@@ -1456,9 +1537,9 @@ theorem alibiScoreBlock_numeric_tile_eq {M D Bk numKVBlocks : Nat}
       (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
       (rawScoreBlockTile Q K scale k (Nat.succ_le_iff.mpr hk))
       (Tile.bop NumericDType.real.sub Broadcast.scalarL
-        (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
+        (Tile.scalar (((0 : ℝ) : Ext)))
         (Tile.bop NumericDType.real.mul Broadcast.scalarL
-          (Tile.scalar ((slope : ℝ) : WithBot ℝ))
+          (Tile.scalar ((slope : ℝ) : Ext))
           (distanceBlockTile (M := M) (Bk := Bk) qStart k)))
       =
       scoreBlockLane allVisible (alibiScore qStart slope Q K scale) k
@@ -1475,9 +1556,9 @@ theorem alibiScoreBlock_numeric_eq_tile {M D Bk numKVBlocks : Nat}
       (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
       (rawScoreBlockTile Q K scale k (Nat.succ_le_iff.mpr hk))
       (Tile.bop NumericDType.real.sub Broadcast.scalarL
-        (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
+        (Tile.scalar (((0 : ℝ) : Ext)))
         (Tile.bop NumericDType.real.mul Broadcast.scalarL
-          (Tile.scalar ((slope : ℝ) : WithBot ℝ))
+          (Tile.scalar ((slope : ℝ) : Ext))
           (distanceBlockTile (M := M) (Bk := Bk) qStart k)))
       =
       alibiScoreBlockTile qStart slope Q K scale k (Nat.succ_le_iff.mpr hk) := by
@@ -1495,7 +1576,8 @@ theorem softcapAlibiScoreBlockTile_eq {M D Bk numKVBlocks : Nat}
     (qStart : Nat) (slope softcap : ℝ)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
-    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
+    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks)
+    (hc : softcap ≠ 0 := by assumption) :
     softcapScoreTile softcap
         (alibiScoreBlockTile qStart slope Q K scale k (Nat.succ_le_iff.mpr hk)) =
       scoreBlockLane allVisible
@@ -1506,15 +1588,16 @@ theorem softcapAlibiScoreBlockTile_eq {M D Bk numKVBlocks : Nat}
   obtain ⟨i, j, u⟩ := idx
   cases u
   simp only [softcapScoreTile, Tile.bop, Tile.scalar, Tile.uop,
-    Broadcast.leftIndex, Broadcast.rightIndex, WithBot.realMul_coe_coe,
-    WithBot.realDiv_coe_coe, WithBot.realTanh_coe, scoreBlockLane, scoreLane,
+    Broadcast.leftIndex, Broadcast.rightIndex, Ext.realMul_coe_coe,
+    Ext.realDiv_coe_coe _ _ hc, Ext.realTanh_coe, scoreBlockLane, scoreLane,
     allVisible, softcapScore, if_true]
 
 theorem alibiSlidingSoftcapScoreBlockTile_eq {M D Bk numKVBlocks : Nat}
     (qStart window : Nat) (slope softcap : ℝ)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
-    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
+    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks)
+    (hc : softcap ≠ 0 := by assumption) :
     maskedScoreTile
         (slidingVisibleBlockTile (M := M) (Bk := Bk) qStart window k)
         (softcapScoreTile softcap
@@ -1539,23 +1622,24 @@ theorem alibiSlidingSoftcapScoreBlock_numeric_tile_eq {M D Bk numKVBlocks : Nat}
     (qStart window : Nat) (slope softcap : ℝ)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
-    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
+    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks)
+    (hc : softcap ≠ 0 := by assumption) :
     Tile.select
       (slidingVisibleBlockTile (M := M) (Bk := Bk) qStart window k)
       (Tile.bop NumericDType.real.mul Broadcast.scalarL
-        (Tile.scalar ((softcap : ℝ) : WithBot ℝ))
-        (Tile.uop WithBot.realTanh
+        (Tile.scalar ((softcap : ℝ) : Ext))
+        (Tile.uop Ext.realTanh
           (Tile.bop NumericDType.real.div Broadcast.scalarR
             (Tile.bop NumericDType.real.add
               (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
               (rawScoreBlockTile Q K scale k (Nat.succ_le_iff.mpr hk))
               (Tile.bop NumericDType.real.sub Broadcast.scalarL
-                (Tile.scalar (((0 : ℝ) : WithBot ℝ)))
+                (Tile.scalar (((0 : ℝ) : Ext)))
                 (Tile.bop NumericDType.real.mul Broadcast.scalarL
-                  (Tile.scalar ((slope : ℝ) : WithBot ℝ))
+                  (Tile.scalar ((slope : ℝ) : Ext))
                   (distanceBlockTile (M := M) (Bk := Bk) qStart k))))
-            (Tile.scalar ((softcap : ℝ) : WithBot ℝ)))))
-      (⟨fun _ : TileIndex [M, Bk] => (⊥ : WithBot ℝ)⟩ : Tile .real [M, Bk])
+            (Tile.scalar ((softcap : ℝ) : Ext)))))
+      (⟨fun _ : TileIndex [M, Bk] => Ext.negInf⟩ : Tile .real [M, Bk])
       =
       scoreBlockLane (slidingVisible window qStart)
         (fun i j => softcapScore softcap (alibiScore qStart slope Q K scale i j))

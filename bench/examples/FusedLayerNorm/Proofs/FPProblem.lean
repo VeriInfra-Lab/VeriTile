@@ -43,11 +43,11 @@ end IO.FP
 section
 variable (N stride : Nat) (ε : ℝ)
 
-def original : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext N stride ε) (IO.FP.admissible N stride ε) where
+def original : RoundedKernelPair.Program (IO.FP.io Triton.Ext N stride ε) (IO.FP.admissible N stride ε) where
   launches := fun _ => [.single (twoPassLayerNormKernel "x" "gamma" "beta" "y" N stride ε)]
   outputPrecision := [.bf16]
 
-def candidate : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext N stride ε) (IO.FP.admissible N stride ε) where
+def candidate : RoundedKernelPair.Program (IO.FP.io Triton.Ext N stride ε) (IO.FP.admissible N stride ε) where
   launches := fun _ => [.single (fusedLayerNormKernel "x" "gamma" "beta" "y" N stride ε)]
   outputPrecision := [.bf16]
 

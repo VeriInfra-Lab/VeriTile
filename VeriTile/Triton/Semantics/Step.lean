@@ -1051,7 +1051,7 @@ theorem exec_pid {k : Kernel} {s s' : BlockState}
   unfold exec at h
   exact stepStmts_pid (shapeGuard_eq_some.mp h).2
 
-example : evalOp (.const 5) default = some (Tile.scalar (some 5)) := by
+example : evalOp (.const 5) default = some (Tile.scalar (Ext.fin 5)) := by
   unfold evalOp
   rfl
 

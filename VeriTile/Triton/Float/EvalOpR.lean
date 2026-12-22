@@ -26,12 +26,12 @@ destination dtype (rounding-event site 1 of 2; site 2 is the narrowing
 store, see `StepR`). Verbatim `evalOp` otherwise. -/
 noncomputable def evalOpR (R : MachineModel) :
     Op dtype shape → BlockState → Option (Tile dtype shape)
-  | .const c, _ => some (Tile.scalar (some c : WithBot ℝ))
+  | .const c, _ => some (Tile.scalar (Ext.fin c : Ext))
   | .constFloat h c, _ => some (Tile.scalar (h.ofReal c))
   | .constNat n, _ => some (Tile.scalar n)
   | .constInt n, _ => some (Tile.scalar n)
   | .constBool b, _ => some (Tile.scalar b)
-  | .negInf, _ => some (Tile.scalar (none : WithBot ℝ))
+  | .negInf, _ => some (Tile.scalar Ext.negInf)
   | .programId axis, s => some (Tile.scalar (s.pids axis))
   | .numPrograms axis, s => some (Tile.scalar (s.numPids axis))
   | .ref dtype shape name, s => s.regs dtype shape name
@@ -48,21 +48,21 @@ noncomputable def evalOpR (R : MachineModel) :
   | .uniform32 word, s => do
       let v ← evalOpR R word s
       if Random.Direct.uniformInputsValid v.data then
-        some ⟨fun i => some (Random.uniformReal (BitVec.ofNat 32 (v.data i)))⟩
+        some ⟨fun i => Ext.fin (Random.uniformReal (BitVec.ofNat 32 (v.data i)))⟩
       else none
   | .rand cfg seed offsets, s => do
       let vs ← evalOpR R seed s
       let vo ← evalOpR R offsets s
       let seedValue := vs.data PUnit.unit
       if cfg.inputsValid seedValue vo.data then
-        some ⟨fun i => some (Random.randReal seedValue (vo.data i)
+        some ⟨fun i => Ext.fin (Random.randReal seedValue (vo.data i)
           cfg.offsetType.offsetWidth cfg.nRounds)⟩
       else none
   | .randTensor cfg seed offsets, s => do
       let vs ← evalOpR R seed s
       let vo ← evalOpR R offsets s
       if cfg.tensorInputsValid vs.data vo.data then
-        some ⟨fun i => some (Random.randReal (vs.data i) (vo.data i)
+        some ⟨fun i => Ext.fin (Random.randReal (vs.data i) (vo.data i)
           cfg.offsetType.offsetWidth cfg.nRounds)⟩
       else none
   | .broadcast e shape, s => do
@@ -80,10 +80,10 @@ noncomputable def evalOpR (R : MachineModel) :
       some ⟨fun i => R.round.castTowardZero src dst (va.data i)⟩
   | .negFloat dtype a, s => do
       let va ← evalOpR R a s
-      some ⟨fun i => dtype.ofWithBot ((dtype.toWithBot (va.data i)).map (fun x => -x))⟩
+      some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).neg⟩
   | .absFloat dtype a, s => do
       let va ← evalOpR R a s
-      some ⟨fun i => dtype.ofWithBot ((dtype.toWithBot (va.data i)).map (fun x => |x|))⟩
+      some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).abs⟩
   | .floatToInt .., _ => none
   | .floatToNat .., _ => none
   | .castNatToInt a, s => do
@@ -94,7 +94,7 @@ noncomputable def evalOpR (R : MachineModel) :
       some ⟨fun i => (va.data i).toNat⟩
   | .castRealToInt8 a, s => do
       let va ← evalOpR R a s
-      some ⟨fun i => WithBot.realToInt8 (va.data i)⟩
+      some ⟨fun i => Ext.realToInt8 (va.data i)⟩
   | .decodeFloat8E5 dst a, s => do
       Float8E5Bits.decodeTile dst (← evalOpR R a s)
   | .add h bc a b, s => do
@@ -130,29 +130,29 @@ noncomputable def evalOpR (R : MachineModel) :
   | .bitXor bc a b, s => return Tile.bop (· ^^^ ·) bc (← evalOpR R a s) (← evalOpR R b s)
   | .shiftLeft bc a b, s => return Tile.bop (· <<< ·) bc (← evalOpR R a s) (← evalOpR R b s)
   | .shiftRight bc a b, s => return Tile.bop (· >>> ·) bc (← evalOpR R a s) (← evalOpR R b s)
-  | .exp a, s => return Tile.uop WithBot.realExp (← evalOpR R a s)
-  | .libdeviceExp a, s => return Tile.uop WithBot.realExp (← evalOpR R a s)
-  | .libdeviceLog a, s => return Tile.uop WithBot.realLog (← evalOpR R a s)
-  | .libdeviceExpm1 a, s => return Tile.uop WithBot.realExpm1 (← evalOpR R a s)
-  | .libdeviceTanh a, s => return Tile.uop WithBot.realTanh (← evalOpR R a s)
-  | .libdeviceLog1p a, s => return Tile.uop WithBot.realLog1p (← evalOpR R a s)
-  | .exp2 a, s => return Tile.uop WithBot.realExp2 (← evalOpR R a s)
-  | .log a, s => return Tile.uop WithBot.realLog (← evalOpR R a s)
-  | .log2 a, s => return Tile.uop WithBot.realLog2 (← evalOpR R a s)
-  | .sigmoid a, s => return Tile.uop WithBot.realSigmoid (← evalOpR R a s)
-  | .sqrt a, s => return Tile.uop WithBot.realSqrt (← evalOpR R a s)
-  | .sqrtRN a, s => return Tile.uop WithBot.realSqrt (← evalOpR R a s)
-  | .rsqrt a, s => return Tile.uop WithBot.realRsqrt (← evalOpR R a s)
-  | .libdeviceRsqrt a, s => return Tile.uop WithBot.realRsqrt (← evalOpR R a s)
-  | .tanh a, s => return Tile.uop WithBot.realTanh (← evalOpR R a s)
-  | .sin a, s => return Tile.uop WithBot.realSin (← evalOpR R a s)
-  | .cos a, s => return Tile.uop WithBot.realCos (← evalOpR R a s)
-  | .tan a, s => return Tile.uop WithBot.realTan (← evalOpR R a s)
-  | .atan a, s => return Tile.uop WithBot.realAtan (← evalOpR R a s)
-  | .cosh a, s => return Tile.uop WithBot.realCosh (← evalOpR R a s)
-  | .sinh a, s => return Tile.uop WithBot.realSinh (← evalOpR R a s)
-  | .erf a, s => return Tile.uop WithBot.realErf (← evalOpR R a s)
-  | .minPosInf a, s => return Tile.uop id (← evalOpR R a s)
+  | .exp a, s => return Tile.uop Ext.realExp (← evalOpR R a s)
+  | .libdeviceExp a, s => return Tile.uop Ext.realExp (← evalOpR R a s)
+  | .libdeviceLog a, s => return Tile.uop Ext.realLog (← evalOpR R a s)
+  | .libdeviceExpm1 a, s => return Tile.uop Ext.realExpm1 (← evalOpR R a s)
+  | .libdeviceTanh a, s => return Tile.uop Ext.realTanh (← evalOpR R a s)
+  | .libdeviceLog1p a, s => return Tile.uop Ext.realLog1p (← evalOpR R a s)
+  | .exp2 a, s => return Tile.uop Ext.realExp2 (← evalOpR R a s)
+  | .log a, s => return Tile.uop Ext.realLog (← evalOpR R a s)
+  | .log2 a, s => return Tile.uop Ext.realLog2 (← evalOpR R a s)
+  | .sigmoid a, s => return Tile.uop Ext.realSigmoid (← evalOpR R a s)
+  | .sqrt a, s => return Tile.uop Ext.realSqrt (← evalOpR R a s)
+  | .sqrtRN a, s => return Tile.uop Ext.realSqrt (← evalOpR R a s)
+  | .rsqrt a, s => return Tile.uop Ext.realRsqrt (← evalOpR R a s)
+  | .libdeviceRsqrt a, s => return Tile.uop Ext.realRsqrt (← evalOpR R a s)
+  | .tanh a, s => return Tile.uop Ext.realTanh (← evalOpR R a s)
+  | .sin a, s => return Tile.uop Ext.realSin (← evalOpR R a s)
+  | .cos a, s => return Tile.uop Ext.realCos (← evalOpR R a s)
+  | .tan a, s => return Tile.uop Ext.realTan (← evalOpR R a s)
+  | .atan a, s => return Tile.uop Ext.realAtan (← evalOpR R a s)
+  | .cosh a, s => return Tile.uop Ext.realCosh (← evalOpR R a s)
+  | .sinh a, s => return Tile.uop Ext.realSinh (← evalOpR R a s)
+  | .erf a, s => return Tile.uop Ext.realErf (← evalOpR R a s)
+  | .minPosInf a, s => return Tile.uop (fun x => Ext.minNum x Ext.posInf) (← evalOpR R a s)
   | .lt h bc a b, s => return Tile.cop h.lt bc (← evalOpR R a s) (← evalOpR R b s)
   | .le h bc a b, s => return Tile.cop h.le bc (← evalOpR R a s) (← evalOpR R b s)
   | .eq h bc a b, s => return Tile.cop h.eq bc (← evalOpR R a s) (← evalOpR R b s)
@@ -177,17 +177,17 @@ noncomputable def evalOpR (R : MachineModel) :
   | .maximumFloat dtype bc a b, s => do
       let va ← evalOpR R a s
       let vb ← evalOpR R b s
-      some (Tile.bop (fun x y => dtype.ofWithBot
-        (max (dtype.toWithBot x) (dtype.toWithBot y))) bc va vb)
+      some (Tile.bop (fun x y => dtype.ofExt
+        (max (dtype.toExt x) (dtype.toExt y))) bc va vb)
   | .minimumFloat dtype bc a b, s => do
       let va ← evalOpR R a s
       let vb ← evalOpR R b s
-      some (Tile.bop (fun x y => dtype.ofWithBot
-        (min (dtype.toWithBot x) (dtype.toWithBot y))) bc va vb)
+      some (Tile.bop (fun x y => dtype.ofExt
+        (Ext.minNum (dtype.toExt x) (dtype.toExt y))) bc va vb)
   | .pow bc a b, s => do
       let va ← evalOpR R a s
       let vb ← evalOpR R b s
-      some (Tile.bop WithBot.realPow bc va vb)
+      some (Tile.bop Ext.realPow bc va vb)
   | .libdevicePowi bc a b, s => do
       let va ← evalOpR R a s
       let vb ← evalOpR R b s
@@ -251,7 +251,7 @@ noncomputable def evalOpR (R : MachineModel) :
         ⟨fun i => FloatDType.cast left .real (va.data i)⟩
         ⟨fun i => FloatDType.cast right .real (vb.data i)⟩
       some ⟨fun i => FloatDType.cast .real out
-        (WithBot.realAdd (product.data i) (FloatDType.cast out .real (vc.data i)))⟩
+        (Ext.realAdd (product.data i) (FloatDType.cast out .real (vc.data i)))⟩
   | .dotInt (batch := batch) a b _, s =>
       -- Triton 3.7.1 multiplies int8 operands into an int32 result with no
       -- overflow check, even under `debug=True` (`semantic.dot`): the machine
@@ -402,7 +402,7 @@ noncomputable def evalOpR (R : MachineModel) :
               if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region offset
             else
               match dtype with
-              | .real => if ok then some (s.undef region offset) else s.paddingValue .real padding region offset
+              | .real => if ok then Ext.fin (s.undef region offset) else s.paddingValue .real padding region offset
               | .fp32 => if ok then FloatDType.fp32.ofReal (s.undef region offset) else s.paddingValue .fp32 padding region offset
               | .fp16 => if ok then FloatDType.fp16.ofReal (s.undef region offset) else s.paddingValue .fp16 padding region offset
               | .bf16 => if ok then FloatDType.bf16.ofReal (s.undef region offset) else s.paddingValue .bf16 padding region offset

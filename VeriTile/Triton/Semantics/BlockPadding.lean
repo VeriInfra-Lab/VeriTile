@@ -7,16 +7,20 @@ namespace VeriTile.Triton
 
 theorem evalOp_load_padding_of_undef_zero (dtype : TileDType)
     (mem : MemAccess dtype shape) (mask : MaskOpt dtype shape)
-    (padding : PaddingOption) (s : BlockState) (hu : s.undef = fun _ _ => 0) :
+    (padding : PaddingOption) (s : BlockState) (hu : s.undef = fun _ _ => 0)
+    (hnan : padding ≠ .nan) :
     evalOp (.load dtype mem mask padding) s = evalOp (.load dtype mem mask .zero) s := by
   cases mem <;> cases mask <;>
-    simp only [evalOp, BlockState.paddingValue_of_undef_zero _ _ _ _ _ hu]
+    simp only [evalOp, BlockState.paddingValue_of_undef_zero _ _ _ _ _ hu hnan,
+      BlockState.paddingValue_of_undef_zero _ _ .unspecified _ _ hu (by decide)] <;> rfl
 
 theorem evalOpR_load_padding_of_undef_zero (R : MachineModel) (dtype : TileDType)
     (mem : MemAccess dtype shape) (mask : MaskOpt dtype shape)
-    (padding : PaddingOption) (s : BlockState) (hu : s.undef = fun _ _ => 0) :
+    (padding : PaddingOption) (s : BlockState) (hu : s.undef = fun _ _ => 0)
+    (hnan : padding ≠ .nan) :
     evalOpR R (.load dtype mem mask padding) s = evalOpR R (.load dtype mem mask .zero) s := by
   cases mem <;> cases mask <;>
-    simp only [evalOpR, BlockState.paddingValue_of_undef_zero _ _ _ _ _ hu]
+    simp only [evalOpR, BlockState.paddingValue_of_undef_zero _ _ _ _ _ hu hnan,
+      BlockState.paddingValue_of_undef_zero _ _ .unspecified _ _ hu (by decide)] <;> rfl
 
 end VeriTile.Triton

@@ -22,24 +22,24 @@ by an explicit `score` function and `visible` predicate instead of being tied
 to bare scaled dot-product scores.
 -/
 
-private theorem option_map_mul_right_eq_map₂ (x : WithBot ℝ) (a : ℝ) :
-    Option.map (fun b => b * a) x =
-      Option.map₂ (fun x y => x * y) x (((a : ℝ) : WithBot ℝ)) := by
+private theorem option_map_mul_right_eq_map₂ (x : Ext) (a : ℝ) :
+    Ext.realMul x (Ext.fin a) =
+      Ext.realMul x (((a : ℝ) : Ext)) := by
   cases x <;> rfl
 
-private theorem option_map_mul_left_eq_map₂ (a : ℝ) (x : WithBot ℝ) :
-    Option.map (fun b => a * b) x =
-      Option.map₂ (fun x y => x * y) (((a : ℝ) : WithBot ℝ)) x := by
+private theorem option_map_mul_left_eq_map₂ (a : ℝ) (x : Ext) :
+    Ext.realMul (Ext.fin a) x =
+      Ext.realMul (((a : ℝ) : Ext)) x := by
   cases x <;> rfl
 
-private theorem option_map_div_right_eq_map₂ (x : WithBot ℝ) (a : ℝ) :
-    Option.map (fun b => b / a) x =
-      Option.map₂ (fun x y => x / y) x (((a : ℝ) : WithBot ℝ)) := by
+private theorem option_map_div_right_eq_map₂ (x : Ext) (a : ℝ) :
+    Ext.realDiv x (Ext.fin a) =
+      Ext.realDiv x (((a : ℝ) : Ext)) := by
   cases x <;> rfl
 
-private theorem option_map_sub_left_eq_map₂ (a : ℝ) (x : WithBot ℝ) :
-    Option.map (fun b => a - b) x =
-      Option.map₂ (fun x y => x - y) (((a : ℝ) : WithBot ℝ)) x := by
+private theorem option_map_sub_left_eq_map₂ (a : ℝ) (x : Ext) :
+    Ext.realSub (Ext.fin a) x =
+      Ext.realSub (((a : ℝ) : Ext)) x := by
   cases x <;> rfl
 
 def fa1ScorePreLoop (qReg : RegionName) (M D : Nat) : List Stmt :=
@@ -876,12 +876,12 @@ theorem fa1_score_loop_loadBlock_correct
   refine ⟨sLoad, ?_, ?_⟩
   · have hKmem :
         (⟨fun idx : TileIndex [Bk, D] =>
-          some (s.readMem kReg ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩ :
+          Ext.fin (s.readMem kReg ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩ :
             Tile .real [Bk, D]) = kTile := by
       simpa [kTile] using fa1_score_block_mem_load_tile_eq kReg s K hK k hk
     have hVmem :
         (⟨fun idx : TileIndex [Bk, D] =>
-          some (s.readMem vReg ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩ :
+          Ext.fin (s.readMem vReg ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩ :
             Tile .real [Bk, D]) = vTile := by
       simpa [vTile] using fa1_score_block_mem_load_tile_eq vReg s V hV k hk
     have hOffsNReg : s1.regs .nat [Bk] "offs_n" = some offsN := by
@@ -1050,7 +1050,8 @@ theorem fa1_score_loop_scoreSoftcap_correct
     (scale softcap : ℝ)
     (k : Nat) (sLoad : BlockState) (hk : k < numKVBlocks)
     (hP : P_fa1_score_blockrec_loaded qReg kReg vReg origPid Q K V allVisible
-      (softcapDotScore softcap Q K scale) k hk sLoad) :
+      (softcapDotScore softcap Q K scale) k hk sLoad)
+    (hc : softcap ≠ 0 := by assumption) :
     ∃ sScore,
       stepStmts (fa1ScoreLoopScoreSoftcap M D Bk scale softcap) sLoad =
         some sScore ∧
@@ -1093,7 +1094,7 @@ theorem fa1_score_loop_scoreSoftcap_correct
       simp only [evalOp_mul, evalOp_const, evalOp_libdeviceTanh, evalOp_div,
         evalOp_ref_setReg_same, Option.bind_some, sRaw]
       simpa [raw] using
-        congrArg some (softcapScoreBlock_numeric_tile_eq softcap Q K scale k hk)
+        congrArg some (softcapScoreBlock_numeric_tile_eq softcap hc Q K scale k hk)
     have hRawStep :
         stepStmt
           (Stmt.assign .real [M, Bk] "raw"
@@ -1223,7 +1224,7 @@ theorem fa1_score_loop_scoreAlibi_correct
       unfold delta
       repeat unfold evalOp
       simp [sRaw, BlockState.setReg, hoffs_n, hoffs_m, Tile.bop, Tile.natToReal,
-        Tile.expandDim, Tile.vec, NumericDType.sub, WithBot.realSub, Option.bind]
+        Tile.expandDim, Tile.vec, NumericDType.sub, Ext.realSub, Option.bind]
     have hDistEval :
         evalOp
           (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -1234,17 +1235,7 @@ theorem fa1_score_loop_scoreAlibi_correct
       rw [evalOp_maximumFloat_real]
       unfold dist
       simp [sDelta, delta, distanceBlockTile, Tile.bop, NumericDType.sub,
-        WithBot.realSub, Option.bind]
-      funext i
-      rw [show
-        Option.map
-            (fun a : ℝ =>
-              a - (↑k * ↑Bk + ↑↑i.2.1 - (↑origPid * ↑M + ↑↑i.1)))
-            (0 : WithBot ℝ) =
-          some ((0 : ℝ) -
-            (↑k * ↑Bk + ↑↑i.2.1 - (↑origPid * ↑M + ↑↑i.1))) by
-        rfl]
-      ring_nf
+        Ext.realSub, Option.bind]
     have hScoreEval :
         evalOp
           (Op.add .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -1453,7 +1444,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
       unfold delta
       repeat unfold evalOp
       simp [sRaw, BlockState.setReg, hoffs_n, hoffs_m, Tile.bop, Tile.natToReal,
-        Tile.expandDim, Tile.vec, NumericDType.sub, WithBot.realSub, Option.bind]
+        Tile.expandDim, Tile.vec, NumericDType.sub, Ext.realSub, Option.bind]
     have hDistEval :
         evalOp
           (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -1464,17 +1455,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
       rw [evalOp_maximumFloat_real]
       unfold dist
       simp [sDelta, delta, distanceBlockTile, Tile.bop, NumericDType.sub,
-        WithBot.realSub, Option.bind]
-      funext i
-      rw [show
-        Option.map
-            (fun a : ℝ =>
-              a - (↑k * ↑Bk + ↑↑i.2.1 - (↑origPid * ↑M + ↑↑i.1)))
-            (0 : WithBot ℝ) =
-          some ((0 : ℝ) -
-            (↑k * ↑Bk + ↑↑i.2.1 - (↑origPid * ↑M + ↑↑i.1))) by
-        rfl]
-      ring_nf
+        Ext.realSub, Option.bind]
     have hVisEval :
         evalOp
           (Op.lt ComparableDType.real Broadcast.scalarR
@@ -1485,7 +1466,7 @@ theorem fa1_score_loop_scoreSlidingWindow_correct
       simp [sDist, dist, distanceBlockTile, Tile.cop, ComparableDType.lt,
         Option.bind]
       funext i
-      rfl
+      simp [FloatDType.cast, FloatDType.ofReal]
     have hScoreEval :
         evalOp
           (Op.where
@@ -1655,7 +1636,8 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
     (hP : P_fa1_score_blockrec_loaded qReg kReg vReg origPid Q K V
       (slidingVisible window qStart)
       (fun i j => softcapScore softcap (alibiScore qStart slope Q K scale i j))
-      k hk sLoad) :
+      k hk sLoad)
+    (hc : softcap ≠ 0 := by assumption) :
     ∃ sScore,
       stepStmts
         (fa1ScoreLoopScoreAlibiSlidingSoftcap M D Bk window scale slope softcap)
@@ -1721,7 +1703,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
       unfold delta
       repeat unfold evalOp
       simp [sRaw, BlockState.setReg, hoffs_n, hoffs_m, Tile.bop, Tile.natToReal,
-        Tile.expandDim, Tile.vec, NumericDType.sub, WithBot.realSub, Option.bind]
+        Tile.expandDim, Tile.vec, NumericDType.sub, Ext.realSub, Option.bind]
     have hDistEval :
         evalOp
           (Op.maximumFloat .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -1732,17 +1714,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
       rw [evalOp_maximumFloat_real]
       unfold dist
       simp [sDelta, delta, distanceBlockTile, Tile.bop, NumericDType.sub,
-        WithBot.realSub, Option.bind]
-      funext i
-      rw [show
-        Option.map
-            (fun a : ℝ =>
-              a - (↑k * ↑Bk + ↑↑i.2.1 - (↑origPid * ↑M + ↑↑i.1)))
-            (0 : WithBot ℝ) =
-          some ((0 : ℝ) -
-            (↑k * ↑Bk + ↑↑i.2.1 - (↑origPid * ↑M + ↑↑i.1))) by
-        rfl]
-      ring_nf
+        Ext.realSub, Option.bind]
     have hBiasedEval :
         evalOp
           (Op.add .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -1779,7 +1751,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
       simp [sCapped, sBiased, sDist, sDelta, sRaw, dist, distanceBlockTile,
         Tile.cop, ComparableDType.lt, Option.bind]
       funext i
-      rfl
+      simp [FloatDType.cast, FloatDType.ofReal]
     have hScoreEval :
         evalOp
           (Op.where
@@ -2053,7 +2025,8 @@ theorem fa1_score_loop_tail_correct
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
     (k : Nat) (sScore : BlockState) (hk : k < numKVBlocks)
     (hP : P_fa1_score_blockrec_scored qReg kReg vReg origPid Q K V visible score
-      k hk sScore) :
+      k hk sScore)
+    (hVis : FirstBlockVisible visible) :
     ∃ s',
       stepStmts (fa1ScoreLoopTail M D Bk) sScore = some s' ∧
       P_fa1_score_blockrec qReg kReg vReg origPid Q K V visible score
@@ -2083,11 +2056,11 @@ theorem fa1_score_loop_tail_correct
   let mNewExec : Tile .real [M] :=
     Tile.bop max (Broadcast.consSame Broadcast.nil) mOld mBlockExec
   let alphaExec : Tile .real [M] :=
-    Tile.uop WithBot.realExp
+    Tile.uop Ext.realExp
       (Tile.bop NumericDType.real.sub (Broadcast.consSame Broadcast.nil)
         mOld mNewExec)
   let pExec : Tile .real [M, Bk] :=
-    Tile.uop WithBot.realExp
+    Tile.uop Ext.realExp
       (Tile.bop NumericDType.real.sub
         (Broadcast.consSame (Broadcast.consR Broadcast.nil))
         scoresTile
@@ -2119,8 +2092,8 @@ theorem fa1_score_loop_tail_correct
       alphaScoreBlockPartial visible score k idx.1
   let p : Tile .real [M, Bk] :=
     Tile.ofReal fun idx : TileIndex [M, Bk] =>
-      (WithBot.realExp
-        (WithBot.realSub
+      (Ext.realExp
+        (Ext.realSub
           (scoreLane visible score idx.1
             (scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) idx.2.1))
           (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0
@@ -2150,16 +2123,19 @@ theorem fa1_score_loop_tail_correct
       mBlock = mNew
     rw [score_block_mNew_tile_eq visible score k hk]
   have halphaExec : alphaExec = alpha := by
-    change Tile.uop WithBot.realExp
+    change Tile.uop Ext.realExp
       (Tile.bop NumericDType.real.sub (Broadcast.consSame Broadcast.nil)
         mOld mNewExec) = alpha
     rw [hmNewExec]
     ext idx
     simp [mOld, mNew, alpha, Tile.uop, Tile.bop,
       Tile.ofReal, alphaScoreBlockPartial]
-    exact FA1MathBoundary.realExp_eq_some_unbotD _
+    obtain ⟨r, hr⟩ := (mScoreBlockPartial_negInfOrFin visible score (k + 1) idx.1).exists_coe
+      (mScoreBlockPartial_succ_ne_negInf hVis score k hk idx.1)
+    rw [← hr]
+    exact ((mScoreBlockPartial_negInfOrFin visible score k idx.1).realSub_fin r).realExp_eq
   have hpExec : pExec = p := by
-    change Tile.uop WithBot.realExp
+    change Tile.uop Ext.realExp
       (Tile.bop NumericDType.real.sub
         (Broadcast.consSame (Broadcast.consR Broadcast.nil))
         scoresTile
@@ -2168,13 +2144,16 @@ theorem fa1_score_loop_tail_correct
     ext idx
     simp [scoresTile, mNew, p, Tile.uop, Tile.bop,
       Tile.expandDim, Tile.ofReal, TileShape.dropInsertedIndex]
-    exact FA1MathBoundary.realExp_eq_some_unbotD _
+    obtain ⟨r, hr⟩ := (mScoreBlockPartial_negInfOrFin visible score (k + 1) idx.1).exists_coe
+      (mScoreBlockPartial_succ_ne_negInf hVis score k hk idx.1)
+    rw [← hr]
+    exact ((scoreLane_negInfOrFin visible score idx.1 _).realSub_fin r).realExp_eq
   have hpRowSumExec :
       Tile.reduceSum (shape := [M, Bk]) ⟨1, by simp⟩ Bool.false pExec =
         Tile.ofReal (fun idx : TileIndex [M] =>
           Finset.univ.sum (fun j : Fin Bk =>
-            (WithBot.realExp
-              (WithBot.realSub
+            (Ext.realExp
+              (Ext.realSub
                 (scoreLane visible score idx.1
                   (scoreBlockIndex Bk numKVBlocks k
                     (Nat.succ_le_iff.mpr hk) j))
@@ -2187,13 +2166,13 @@ theorem fa1_score_loop_tail_correct
         alphaExec lOld)
       (Tile.reduceSum (shape := [M, Bk]) ⟨1, by simp⟩ Bool.false pExec) = lNew
     rw [halphaExec, hpRowSumExec]
-    change Tile.bop WithBot.realAdd (Broadcast.consSame Broadcast.nil)
-      (Tile.bop WithBot.realMul (Broadcast.consSame Broadcast.nil)
+    change Tile.bop Ext.realAdd (Broadcast.consSame Broadcast.nil)
+      (Tile.bop Ext.realMul (Broadcast.consSame Broadcast.nil)
         alpha lOld)
       (Tile.ofReal (fun idx : TileIndex [M] =>
         Finset.univ.sum (fun j : Fin Bk =>
-          (WithBot.realExp
-            (WithBot.realSub
+          (Ext.realExp
+            (Ext.realSub
               (scoreLane visible score idx.1
                 (scoreBlockIndex Bk numKVBlocks k
                   (Nat.succ_le_iff.mpr hk) j))
@@ -2206,8 +2185,8 @@ theorem fa1_score_loop_tail_correct
           Finset.univ.sum (fun jLocal : Fin Bk =>
             let j := scoreBlockIndex Bk numKVBlocks k
               (Nat.succ_le_iff.mpr hk) jLocal
-            (WithBot.realExp
-              (WithBot.realSub
+            (Ext.realExp
+              (Ext.realSub
                 (scoreLane visible score idx.1 j)
                 (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0 *
               V (j, idx.2.1, PUnit.unit))) := by
@@ -2222,17 +2201,17 @@ theorem fa1_score_loop_tail_correct
       (Tile.dot [] (M := M) (K := Bk) (N := D) pExec
         (valueBlock V k (Nat.succ_le_iff.mpr hk))) = oNew
     rw [halphaExec, hpvDotExec]
-    change Tile.bop WithBot.realAdd
+    change Tile.bop Ext.realAdd
       (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
-      (Tile.bop WithBot.realMul
+      (Tile.bop Ext.realMul
         (Broadcast.consSame (Broadcast.consL Broadcast.nil))
         (Tile.expandDim ⟨1, by simp⟩ alpha) oOld)
       (Tile.ofReal (fun idx : TileIndex [M, D] =>
         Finset.univ.sum (fun jLocal : Fin Bk =>
           let j := scoreBlockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) jLocal
-          (WithBot.realExp
-            (WithBot.realSub
+          (Ext.realExp
+            (Ext.realSub
               (scoreLane visible score idx.1 j)
               (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0 *
             V (j, idx.2.1, PUnit.unit)))) = oNew
@@ -2526,7 +2505,8 @@ theorem fa1_score_loop_stepSoftcap_correct
     (scale softcap : ℝ)
     (k : Nat) (s : BlockState) (hk : k < numKVBlocks)
     (hP : P_fa1_score_blockrec qReg kReg vReg origPid Q K V allVisible
-      (softcapDotScore softcap Q K scale) k s) :
+      (softcapDotScore softcap Q K scale) k s)
+    (hc : softcap ≠ 0 := by assumption) :
     ∃ s',
       stepStmts (fa1ScoreLoopBodySoftcap kReg vReg M D Bk scale softcap)
         (s.setReg "n" .nat [] (Tile.scalar k)) = some s' ∧
@@ -2539,7 +2519,7 @@ theorem fa1_score_loop_stepSoftcap_correct
       scale softcap k sLoad hk hLoaded with
     ⟨sScore, hScore, hScored⟩
   rcases fa1_score_loop_tail_correct hBk qReg kReg vReg origPid Q K V
-      allVisible (softcapDotScore softcap Q K scale) k sScore hk hScored with
+      allVisible (softcapDotScore softcap Q K scale) k sScore hk hScored (allVisible_firstBlockVisible hBk (Nat.zero_lt_of_lt hk)) with
     ⟨s', hTail, hTailP⟩
   refine ⟨s', ?_, hTailP⟩
   rw [fa1ScoreLoopBodySoftcap_parts_eq]
@@ -2572,7 +2552,7 @@ theorem fa1_score_loop_stepAlibi_correct
       scale k sLoad hk hqStart hLoaded with
     ⟨sScore, hScore, hScored⟩
   rcases fa1_score_loop_tail_correct hBk qReg kReg vReg origPid Q K V
-      allVisible (alibiScore qStart slope Q K scale) k sScore hk hScored with
+      allVisible (alibiScore qStart slope Q K scale) k sScore hk hScored (allVisible_firstBlockVisible hBk (Nat.zero_lt_of_lt hk)) with
     ⟨s', hTail, hTailP⟩
   refine ⟨s', ?_, hTailP⟩
   rw [fa1ScoreLoopBodyAlibi_parts_eq]
@@ -2591,7 +2571,9 @@ theorem fa1_score_loop_stepSlidingWindow_correct
     (k : Nat) (s : BlockState) (hk : k < numKVBlocks)
     (hqStart : qStart = origPid * M)
     (hP : P_fa1_score_blockrec qReg kReg vReg origPid Q K V
-      (slidingVisible window qStart) (dotScore Q K scale) k s) :
+      (slidingVisible window qStart) (dotScore Q K scale) k s)
+    (hVis : FirstBlockVisible (M := M) (Bk := Bk) (numKVBlocks := numKVBlocks)
+      (slidingVisible window qStart)) :
     ∃ s',
       stepStmts (fa1ScoreLoopBodySlidingWindow kReg vReg M D Bk window scale)
         (s.setReg "n" .nat [] (Tile.scalar k)) = some s' ∧
@@ -2604,7 +2586,7 @@ theorem fa1_score_loop_stepSlidingWindow_correct
       window Q K V scale k sLoad hk hqStart hLoaded with
     ⟨sScore, hScore, hScored⟩
   rcases fa1_score_loop_tail_correct hBk qReg kReg vReg origPid Q K V
-      (slidingVisible window qStart) (dotScore Q K scale) k sScore hk hScored with
+      (slidingVisible window qStart) (dotScore Q K scale) k sScore hk hScored hVis with
     ⟨s', hTail, hTailP⟩
   refine ⟨s', ?_, hTailP⟩
   rw [fa1ScoreLoopBodySlidingWindow_parts_eq]
@@ -2626,7 +2608,10 @@ theorem fa1_score_loop_stepAlibiSlidingSoftcap_correct
     (hP : P_fa1_score_blockrec qReg kReg vReg origPid Q K V
       (slidingVisible window qStart)
       (fun i j => softcapScore softcap (alibiScore qStart slope Q K scale i j))
-      k s) :
+      k s)
+    (hVis : FirstBlockVisible (M := M) (Bk := Bk) (numKVBlocks := numKVBlocks)
+      (slidingVisible window qStart))
+    (hc : softcap ≠ 0 := by assumption) :
     ∃ s',
       stepStmts
           (fa1ScoreLoopBodyAlibiSlidingSoftcap kReg vReg M D Bk window scale
@@ -2647,7 +2632,7 @@ theorem fa1_score_loop_stepAlibiSlidingSoftcap_correct
   rcases fa1_score_loop_tail_correct hBk qReg kReg vReg origPid Q K V
       (slidingVisible window qStart)
       (fun i j => softcapScore softcap (alibiScore qStart slope Q K scale i j))
-      k sScore hk hScored with
+      k sScore hk hScored hVis with
     ⟨s', hTail, hTailP⟩
   refine ⟨s', ?_, hTailP⟩
   rw [fa1ScoreLoopBodyAlibiSlidingSoftcap_parts_eq]
@@ -2675,14 +2660,14 @@ theorem fa1_score_preLoop_correct
   let qPtrs : Tile .nat [M, D] :=
     ⟨fun idx => (s.pid * M + idx.1.val) * D + idx.2.1.val⟩
   let qLoaded : Tile .real [M, D] :=
-    ⟨fun idx => some (s.readMem qReg ((s.pid * M + idx.1.val) * D + idx.2.1.val))⟩
+    ⟨fun idx => Ext.fin (s.readMem qReg ((s.pid * M + idx.1.val) * D + idx.2.1.val))⟩
   let s0 :=
     ((((((((s.setReg "pid" .nat [] (Tile.scalar s.pid))
       ).setReg "offs_m" .nat [M] (Tile.vec fun i : Fin M => s.pid * M + i.val)
       ).setReg "offs_d" .nat [D] (Tile.vec fun d : Fin D => d.val)
       ).setReg "q_ptrs" .nat [M, D] qPtrs
       ).setReg "q" .real [M, D] qLoaded
-      ).setReg "m_i" .real [M] ⟨fun _ => (none : WithBot ℝ)⟩
+      ).setReg "m_i" .real [M] ⟨fun _ => Ext.negInf⟩
       ).setReg "l_i" .real [M] (Tile.ofReal fun _ => 0)
       ).setReg "o_acc" .real [M, D] (Tile.ofReal fun _ => 0)
   have hQ_loaded_eq : qLoaded = Tile.ofReal Q := by
@@ -2692,7 +2677,7 @@ theorem fa1_score_preLoop_correct
         Offset.rowMajor2D (rows := M) (cols := D) (s.pid * M * D) D idx by
           simp [Offset.rowMajor2D, Offset.strided, Nat.add_mul, Nat.mul_assoc,
             Nat.add_assoc]]
-    exact congrArg some (hQ idx)
+    exact hQ idx
   refine ⟨s0, ?_, ?_⟩
   · simp [fa1ScorePreLoop, stepStmts, stepStmt, evalOp, Tile.bop, Tile.expandDim,
       NumericDType.add, NumericDType.mul, Option.bind, TileShape.dropInsertedIndex, Tile.vec, Tile.ofReal, qPtrs, qLoaded, s0]
@@ -2706,8 +2691,6 @@ theorem fa1_score_preLoop_correct
     · simp [s0]
     · simp [s0, hQ_loaded_eq]
     · simp [s0, mScoreOnline]
-      funext idx
-      rfl
     · simp [s0, lScoreOnline, Tile.ofReal]
     · simp [s0, oScoreOnline, Tile.ofReal]
     · intro idx
@@ -2771,7 +2754,8 @@ theorem fa1_score_postLoop_correct
     (K V : TileIndex [S, D] → ℝ)
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (sLoop : BlockState)
-    (hP : P_fa1_score qReg kReg vReg origPid Q K V visible score S sLoop) :
+    (hP : P_fa1_score qReg kReg vReg origPid Q K V visible score S sLoop)
+    (hL : ∀ i : Fin M, lScoreOnline visible score S i ≠ 0) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (stepStmts (fa1ScorePostLoop outReg M D) sLoop)
@@ -2811,7 +2795,7 @@ theorem fa1_score_postLoop_correct
     rw [ho]
     rw [evalOp_expandDim_one_real]
     rw [hl]
-    simp [outFn, outTile, sOut, Tile.ofReal, Tile.bop, NumericDType.div]
+    simp [outFn, outTile, sOut, Tile.ofReal, Tile.bop, NumericDType.div, hL]
   have hPtrs :
       stepStmt
         (Stmt.assign .nat [M, D] "o_ptrs"
@@ -2897,7 +2881,8 @@ theorem fa1_score_postLoop_correct_blocks
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ) (sLoop : BlockState)
     (hP : P_fa1_score_blocks qReg kReg vReg origPid Q K V visible score
-      numKVBlocks sLoop) :
+      numKVBlocks sLoop)
+    (hL : ∀ i : Fin M, lScoreOnline visible score (Bk * numKVBlocks) i ≠ 0) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (stepStmts (fa1ScorePostLoop outReg M D) sLoop)
@@ -2906,7 +2891,7 @@ theorem fa1_score_postLoop_correct_blocks
         = some (attentionRealMaskedScore visible score V idx) := by
   intro idx
   exact fa1_score_postLoop_correct qReg kReg vReg outReg origPid Q K V
-    visible score sLoop (by simpa [P_fa1_score_blocks] using hP) idx
+    visible score sLoop (by simpa [P_fa1_score_blocks] using hP) hL idx
 
 theorem fa1_score_blockrec_postLoop_correct
     {M D Bk numKVBlocks : Nat}
@@ -2917,7 +2902,8 @@ theorem fa1_score_blockrec_postLoop_correct
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ) (sLoop : BlockState)
     (hP : P_fa1_score_blockrec qReg kReg vReg origPid Q K V visible score
-      numKVBlocks sLoop) :
+      numKVBlocks sLoop)
+    (hL : ∀ i : Fin M, lScoreBlockPartial visible score numKVBlocks i ≠ 0) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (stepStmts (fa1ScorePostLoop outReg M D) sLoop)
@@ -2960,7 +2946,7 @@ theorem fa1_score_blockrec_postLoop_correct
     rw [ho]
     rw [evalOp_expandDim_one_real]
     rw [hl]
-    simp [outFn, outTile, sOut, Tile.ofReal, Tile.bop, NumericDType.div]
+    simp [outFn, outTile, sOut, Tile.ofReal, Tile.bop, NumericDType.div, hL]
   have hPtrs :
       stepStmt
         (Stmt.assign .nat [M, D] "o_ptrs"

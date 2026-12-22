@@ -47,7 +47,7 @@ private theorem flat_add_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨s1, he, fun j hj => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [addMaskedGridIO, addMaskedIO, BlockState.readMemAs_real,
       FloatDType.real_ofReal, MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j hj)
+    exact congrArg Ext.fin (hv j hj)
 
 /-- FlatVectorAdd under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
@@ -91,7 +91,7 @@ private theorem flat_add_commuted_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨s1, he, fun j hj => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [optimizedGridIO, addMaskedIO, BlockState.readMemAs_real,
       FloatDType.real_ofReal, MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j hj)
+    exact congrArg Ext.fin (hv j hj)
 
 /-- The commuted FlatVectorAdd (`y + x`) under Triton 3.7.1's default integer semantics
 (`debug=False`). -/

@@ -16,7 +16,7 @@ namespace MemCell
 /-- Algorithm-layer Real payload used by the first atomic-add theorem slice. -/
 def realPayload (cell : MemCell) : ℝ :=
   match cell.readAs .real with
-  | some (some value) => value
+  | some (.fin value) => value
   | _ => 0
 
 @[simp] theorem realPayload_real (value : ℝ) :

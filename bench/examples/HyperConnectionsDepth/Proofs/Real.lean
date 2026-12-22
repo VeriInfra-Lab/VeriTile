@@ -173,7 +173,7 @@ open scoped VeriTile.Triton.KernelIO₃
 /-- Value half: the run terminates and `out[pid]` holds
 `resMix + exp(hPost/τ)·branchOut` (in terms of the launch state's own memory
 cells). -/
-private theorem mhcDepth_exec_view (tau : ℝ) (s : BlockState) :
+private theorem mhcDepth_exec_view (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState) :
     (exec ((mhcDepthConnectionKernel ⟨"res_mix"⟩ ⟨"branch_out"⟩ ⟨"h_post"⟩
         ⟨"out"⟩ 1 1 1 0 tau).toAlgKernel) s).map
       (fun s' => s'.readMem ⟨"out"⟩ s.pid)
@@ -183,7 +183,7 @@ private theorem mhcDepth_exec_view (tau : ℝ) (s : BlockState) :
             * s.readMem ⟨"branch_out"⟩ s.pid) := by
   simp [scalarKernel, mhcDepthConnectionKernel, exec, stepStmts,
     stepStmt, NumericDType.add, NumericDType.mul, NumericDType.div,
-    WithBot.realAdd, WithBot.realMul, WithBot.realDiv,
+    Ext.realAdd, Ext.realMul, Ext.realDiv, hτ,
     BlockState.writeMem, BlockState.readMem]
 
 /-- Frame half: every memory cell other than the output cell `out[pid]` is
@@ -204,7 +204,7 @@ private theorem mhcDepth_frame (tau : ℝ) (s s1 : BlockState)
 /-- **The region-model Hoare triple** — termination, the output-cell value,
 and frame, from any launch state whose input windows are loaded. This is
 what the `⊨` headline transports to flat memory. -/
-theorem mhcDepth_region_run (tau : ℝ) (s₀ : BlockState)
+theorem mhcDepth_region_run (tau : ℝ) (hτ : tau ≠ 0) (s₀ : BlockState)
     (resMix branchOut hPost : Fin 1 → ℝ)
     (hmix : ∀ j : Fin 1, s₀.readMem ⟨"res_mix"⟩ (s₀.pid + j.val) = resMix j)
     (hbout : ∀ j : Fin 1, s₀.readMem ⟨"branch_out"⟩ (s₀.pid + j.val) = branchOut j)
@@ -221,7 +221,7 @@ theorem mhcDepth_region_run (tau : ℝ) (s₀ : BlockState)
   have h0bout : s₀.readMem ⟨"branch_out"⟩ s₀.pid = branchOut 0 := by
     simpa using hbout 0
   have h0hpost : s₀.readMem ⟨"h_post"⟩ 0 = hPost 0 := by simpa using hhpost 0
-  have hview := mhcDepth_exec_view tau s₀
+  have hview := mhcDepth_exec_view tau hτ s₀
   cases hsrc : exec ((mhcDepthConnectionKernel ⟨"res_mix"⟩ ⟨"branch_out"⟩
       ⟨"h_post"⟩ ⟨"out"⟩ 1 1 1 0 tau).toAlgKernel) s₀ with
   | none => rw [hsrc] at hview; simp at hview
@@ -357,12 +357,12 @@ set_option maxHeartbeats 5000000
 
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
-theorem optimized_exec (tau : ℝ) (s : BlockState) :
+theorem optimized_exec (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState) :
     exec (optimizedKernel tau).toAlgKernel s =
       exec (mhcDepthConnectionKernel "res_mix" "branch_out" "h_post" "out" 1 1 1 0 tau).toAlgKernel s := by
   simp [optimizedKernel, scalarKernel, mhcDepthConnectionKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Region.cast, Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
-      NumericDType.div, add_comm]
+      NumericDType.div, hτ, add_comm]
 
 end Optimized
 
@@ -403,7 +403,6 @@ theorem prefix_run (S T D iters : Nat) (tau : ℝ) (s : BlockState) :
     List.take, stepStmts, stepStmt, evalOp.eq_def, BlockState.setReg,
     NumericDType.add, NumericDType.mul, NumericDType.div, readMatrix, scale, iterates,
     BlockState.readMem, Region.cast, Option.bind, Tile.bop, Tile.expandDim, TileShape.dropInsertedIndex, TileShape.insertAxis]
-  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 open scoped VeriTile.Triton.KernelIO₃
 
@@ -413,7 +412,7 @@ theorem matrix_original_run (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShap
       (∀ i : TileIndex [S, D], t.readMem "out" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         (((fun {S T D : Nat} (res : Tile .real [S, D]) (branch : Tile .real [T, D])
     (logits : Tile .real [T, S]) (tau : ℝ) (iters : Nat) =>
-Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) res
+Tile.bop Ext.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)) (readMatrix s "res_mix" (s.pid * (S * D)) S D)
           (readMatrix s "branch_out" (s.pid * (T * D)) T D)
           (readMatrix s "h_post" 0 T S) tau iters).data i).unbotD 0) ∧
@@ -458,7 +457,7 @@ theorem matrix_optimized_run (S T D iters : Nat) (tau : ℝ) (hShape : MatrixSha
       (∀ i : TileIndex [S, D], t.readMem "out" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         (((fun {S T D : Nat} (res : Tile .real [S, D]) (branch : Tile .real [T, D])
     (logits : Tile .real [T, S]) (tau : ℝ) (iters : Nat) =>
-Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) res
+Tile.bop Ext.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)) (readMatrix s "res_mix" (s.pid * (S * D)) S D)
           (readMatrix s "branch_out" (s.pid * (T * D)) T D)
           (readMatrix s "h_post" 0 T S) tau iters).data i).unbotD 0) ∧
@@ -484,7 +483,7 @@ theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
         matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" S T D iters tau
       else matrixOriginal S T D iters tau) s = some t ∧
       (∀ i : Fin (S * D), t.readMem "out" (s.pid * (S * D) + i.val) =
-        ((Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) (matrixTile xs)
+        ((Tile.bop Ext.realAdd (.consSame (.consSame .nil)) (matrixTile xs)
           (Tile.dot [] (Tile.transpose [] (weights (scale (matrixTile zs) tau) iters))
             (matrixTile ys))).data (matrixIndex i)).unbotD 0) ∧
       (∀ (r : RegionName) o,

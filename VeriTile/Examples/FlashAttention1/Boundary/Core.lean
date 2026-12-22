@@ -54,10 +54,10 @@ theorem fa1_preLoop_correct_strided_boundary
   let qLoaded : Tile .real [M, D] :=
     ⟨fun idx =>
       if h : s.pids 0 * M + idx.1.val < S_q then
-        some (s.readMem qReg
+        Ext.fin (s.readMem qReg
           (qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD))
       else
-        some 0⟩
+        Ext.fin 0⟩
   let s0 :=
     (((((((((((((((s.setReg "pid_qb" .nat [] (Tile.scalar (s.pids 0)))
       ).setReg "pid_h" .nat [] (Tile.scalar (s.pids 1))
@@ -77,7 +77,7 @@ theorem fa1_preLoop_correct_strided_boundary
       ).setReg "q_ptrs" .nat [M, D] qPtrs
       ).setReg "q_mask" .bool [M, D] qMask
       ).setReg "q" .real [M, D] qLoaded
-      ).setReg "m_i" .real [M] ⟨fun _ => (none : WithBot ℝ)⟩
+      ).setReg "m_i" .real [M] ⟨fun _ => Ext.negInf⟩
       ).setReg "l_i" .real [M] (Tile.ofReal fun _ => 0)
       ).setReg "o_acc" .real [M, D] (Tile.ofReal fun _ => 0)
   have hQ_loaded_eq : qLoaded = Tile.ofReal Q := by
@@ -89,7 +89,7 @@ theorem fa1_preLoop_correct_strided_boundary
           s.pids 2 * sQB + s.pids 1 * sQH + s.pids 0 * M * sQS
             + idx.1.val * sQS + idx.2.1.val * sQD by
           simp [qBase, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]]
-      exact congrArg some (hQIn idx h)
+      exact hQIn idx h
     · simp [qLoaded, h, hQOut idx h]
   refine ⟨s0, ?_, ?_⟩
   · simp [fa1PreLoopStridedBoundary, stepStmts, stepStmt, evalOp,
@@ -114,8 +114,6 @@ theorem fa1_preLoop_correct_strided_boundary
     · simp [s0]
     · simp [s0, hQ_loaded_eq]
     · simp [s0, FA1MathBoundary.mPartial]
-      funext idx
-      rfl
     · simp [s0, FA1MathBoundary.lPartial, Tile.ofReal]
     · simp [s0, FA1MathBoundary.oPartial, Tile.ofReal]
     · intro idx
@@ -170,10 +168,10 @@ theorem fa1_preLoop_correct_strided_boundaryD
   let qLoaded : Tile .real [M, Bd] :=
     ⟨fun idx =>
       if h : (s.pids 0 * M + idx.1.val < S_q) ∧ (idx.2.1.val < D) then
-        some (s.readMem qReg
+        Ext.fin (s.readMem qReg
           (qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD))
       else
-        some 0⟩
+        Ext.fin 0⟩
   let s0 :=
     (((((((((((((((((s.setReg "pid_qb" .nat [] (Tile.scalar (s.pids 0)))
       ).setReg "pid_h" .nat [] (Tile.scalar (s.pids 1))
@@ -195,7 +193,7 @@ theorem fa1_preLoop_correct_strided_boundaryD
       ).setReg "q_d_mask" .bool [M, Bd] qDMask
       ).setReg "q_mask" .bool [M, Bd] qMask
       ).setReg "q" .real [M, Bd] qLoaded
-      ).setReg "m_i" .real [M] ⟨fun _ => (none : WithBot ℝ)⟩
+      ).setReg "m_i" .real [M] ⟨fun _ => Ext.negInf⟩
       ).setReg "l_i" .real [M] (Tile.ofReal fun _ => 0)
       ).setReg "o_acc" .real [M, Bd] (Tile.ofReal fun _ => 0)
   have hQ_loaded_eq : qLoaded = Tile.ofReal (padHeadD (Bd := Bd) Q) := by
@@ -210,15 +208,15 @@ theorem fa1_preLoop_correct_strided_boundaryD
             s.pids 2 * sQB + s.pids 1 * sQH + s.pids 0 * M * sQS
               + idx.1.val * sQS + idx.2.1.val * sQD by
             simp [qBase, Nat.add_mul, Nat.mul_assoc, Nat.add_assoc]]
-        exact congrArg some (hQIn (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit) hRow)
+        exact hQIn (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit) hRow
       · have hNotBoth : ¬ ((s.pids 0 * M + idx.1.val < S_q) ∧ (idx.2.1.val < D)) := by
           intro h; exact hRow h.1
-        rw [show qLoaded.data idx = some 0 by
+        rw [show qLoaded.data idx = Ext.fin 0 by
           simp [qLoaded, hNotBoth]]
         simp [padHeadD, hD, hQOut (idx.1, ⟨idx.2.1.val, hD⟩, PUnit.unit) hRow]
     · have hNotBoth : ¬ ((s.pids 0 * M + idx.1.val < S_q) ∧ (idx.2.1.val < D)) := by
         intro h; exact hD h.2
-      rw [show qLoaded.data idx = some 0 by
+      rw [show qLoaded.data idx = Ext.fin 0 by
         simp [qLoaded, hNotBoth]]
       simp [padHeadD, hD]
   refine ⟨s0, ?_, ?_⟩
@@ -245,8 +243,6 @@ theorem fa1_preLoop_correct_strided_boundaryD
     · simp [s0]
     · simp [s0, hQ_loaded_eq]
     · simp [s0, FA1MathBoundary.mPartial]
-      funext idx
-      rfl
     · simp [s0, FA1MathBoundary.lPartial, Tile.ofReal]
     · simp [s0, FA1MathBoundary.oPartial, Tile.ofReal]
     · intro idx
@@ -378,7 +374,8 @@ theorem fa1_postLoop_correct_strided_boundary_raw
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         batch * sOB + headIdx * sOH + qb * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hL : ∀ i : Fin M, FA1MathBoundary.lPartial Bk Q numKVBlocks K scale numKVBlocks i ≠ 0) :
     ∀ idx : TileIndex [M, D],
       qb * M + idx.1.val < S_q →
       observeTileAt
@@ -407,12 +404,12 @@ theorem fa1_postLoop_correct_strided_boundary_raw
     apply hInj
     simp only [Nat.add_mul, Nat.add_assoc] at h ⊢
     exact h
-  simp [observeTileAt, fa1PostLoopStridedBoundary, stepStmts, stepStmt, evalOp, Tile.ofReal, hoffs_m, hoffs_d, hl, ho, ho_base,
+  simp [hL, observeTileAt, fa1PostLoopStridedBoundary, stepStmts, stepStmt, evalOp, Tile.ofReal, hoffs_m, hoffs_d, hl, ho, ho_base,
         Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
         NumericDType.div, ComparableDType.lt, Option.bind,
         TileShape.dropInsertedIndex]
   unfold evalOp
-  simp [hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
+  simp [hL, hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
     NumericDType.add, NumericDType.mul, NumericDType.div, ComparableDType.lt, Option.bind,
     TileShape.dropInsertedIndex]
   rw [show batch * sOB + headIdx * sOH + qb * M * sOM
@@ -442,7 +439,8 @@ theorem fa1_postLoop_correct_strided_causal_boundary_raw
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         batch * sOB + headIdx * sOH + qb * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hL : ∀ i : Fin M, FA1MathCausalBoundary.lPartial Bk (qb * M) Q numKVBlocks K scale numKVBlocks i ≠ 0) :
     ∀ idx : TileIndex [M, D],
       qb * M + idx.1.val < S_q →
       observeTileAt
@@ -471,12 +469,12 @@ theorem fa1_postLoop_correct_strided_causal_boundary_raw
     apply hInj
     simp only [Nat.add_mul, Nat.add_assoc] at h ⊢
     exact h
-  simp [observeTileAt, fa1PostLoopStridedBoundary, stepStmts, stepStmt, evalOp, Tile.ofReal, hoffs_m, hoffs_d, hl, ho, ho_base,
+  simp [hL, observeTileAt, fa1PostLoopStridedBoundary, stepStmts, stepStmt, evalOp, Tile.ofReal, hoffs_m, hoffs_d, hl, ho, ho_base,
         Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
         NumericDType.div, ComparableDType.lt, Option.bind,
         TileShape.dropInsertedIndex]
   unfold evalOp
-  simp [hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
+  simp [hL, hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
     NumericDType.add, NumericDType.mul, NumericDType.div, ComparableDType.lt, Option.bind,
     TileShape.dropInsertedIndex]
   rw [show batch * sOB + headIdx * sOH + qb * M * sOM
@@ -506,7 +504,8 @@ theorem fa1_postLoop_correct_strided_boundaryD_raw
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         batch * sOB + headIdx * sOH + qb * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hL : ∀ i : Fin M, FA1MathBoundary.lPartial Bk (padHeadD (Bd := Bd) Q) numKVBlocks (padHeadD (Bd := Bd) K) scale numKVBlocks i ≠ 0) :
     ∀ idx : TileIndex [M, Bd],
       qb * M + idx.1.val < S_q →
       idx.2.1.val < D →
@@ -556,12 +555,12 @@ theorem fa1_postLoop_correct_strided_boundaryD_raw
     cases hRowEq
     cases Fin.ext hDEq
     rfl
-  simp [observeTileAt, fa1PostLoopStridedBoundaryD, stepStmts, stepStmt, evalOp, Tile.ofReal, hoffs_m, hoffs_d, hl, ho, ho_base,
+  simp [hL, observeTileAt, fa1PostLoopStridedBoundaryD, stepStmts, stepStmt, evalOp, Tile.ofReal, hoffs_m, hoffs_d, hl, ho, ho_base,
         Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
         NumericDType.div, ComparableDType.lt, Option.bind,
         TileShape.dropInsertedIndex]
   unfold evalOp
-  simp [hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
+  simp [hL, hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
     NumericDType.add, NumericDType.mul, NumericDType.div, ComparableDType.lt, Option.bind,
     TileShape.dropInsertedIndex]
   rw [show batch * sOB + headIdx * sOH + qb * M * sOM
@@ -590,7 +589,8 @@ theorem fa1_postLoop_correct_strided_causal_boundaryD_raw
     (hInj : Function.Injective
       (fun idx : TileIndex [M, D] =>
         batch * sOB + headIdx * sOH + qb * M * sOM
-          + idx.1.val * sOM + idx.2.1.val * sOD)) :
+          + idx.1.val * sOM + idx.2.1.val * sOD))
+    (hL : ∀ i : Fin M, FA1MathCausalBoundary.lPartial Bk (qb * M) (padHeadD (Bd := Bd) Q) numKVBlocks (padHeadD (Bd := Bd) K) scale numKVBlocks i ≠ 0) :
     ∀ idx : TileIndex [M, Bd],
       qb * M + idx.1.val < S_q →
       idx.2.1.val < D →
@@ -640,12 +640,12 @@ theorem fa1_postLoop_correct_strided_causal_boundaryD_raw
     cases hRowEq
     cases Fin.ext hDEq
     rfl
-  simp [observeTileAt, fa1PostLoopStridedBoundaryD, stepStmts, stepStmt, evalOp, Tile.ofReal, hoffs_m, hoffs_d, hl, ho, ho_base,
+  simp [hL, observeTileAt, fa1PostLoopStridedBoundaryD, stepStmts, stepStmt, evalOp, Tile.ofReal, hoffs_m, hoffs_d, hl, ho, ho_base,
         Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
         NumericDType.div, ComparableDType.lt, Option.bind,
         TileShape.dropInsertedIndex]
   unfold evalOp
-  simp [hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
+  simp [hL, hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
     NumericDType.add, NumericDType.mul, NumericDType.div, ComparableDType.lt, Option.bind,
     TileShape.dropInsertedIndex]
   rw [show batch * sOB + headIdx * sOH + qb * M * sOM
@@ -705,7 +705,8 @@ theorem fa1_forward_correct_strided_boundary_raw_of_step
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
             sOB sOH sOM sOD Q K V scale (i + 1) st')
-    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale))
+    (hL : ∀ i : Fin M, FA1MathBoundary.lPartial Bk Q numKVBlocks K scale numKVBlocks i ≠ 0 := by assumption) :
     ∀ idx : TileIndex [M, D],
       s.pids 0 * M + idx.1.val < S_q →
       observeTileAt
@@ -762,7 +763,7 @@ theorem fa1_forward_correct_strided_boundary_raw_of_step
       qReg kReg vReg outReg
       (s.pids 0) (s.pids 1) (s.pids 2)
       sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-      sOB sOH sOM sOD Q K V scale sLoop hPLoop hInj idx hIdx
+      sOB sOH sOM sOD Q K V scale sLoop hPLoop hInj hL idx hIdx
 
 /-- D-tail boundary strided forward correctness in raw streaming form,
 parameterized by the D-tail boundary loop-step lemma. -/
@@ -809,7 +810,8 @@ theorem fa1_forward_correct_strided_boundaryD_raw_of_step
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
             sOB sOH sOM sOD Q K V scale (i + 1) st')
-    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale))
+    (hL : ∀ i : Fin M, FA1MathBoundary.lPartial Bk (padHeadD (Bd := Bd) Q) numKVBlocks (padHeadD (Bd := Bd) K) scale numKVBlocks i ≠ 0 := by assumption) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       idx.2.1.val < D →
@@ -872,7 +874,7 @@ theorem fa1_forward_correct_strided_boundaryD_raw_of_step
       qReg kReg vReg outReg
       (s.pids 0) (s.pids 1) (s.pids 2)
       sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-      sOB sOH sOM sOD Q K V scale sLoop hPLoop hInj idx hRow hD
+      sOB sOH sOM sOD Q K V scale sLoop hPLoop hInj hL idx hRow hD
 
 /-- Causal boundary strided forward correctness in raw streaming form,
 parameterized by the causal-boundary loop-step lemma. -/
@@ -919,7 +921,8 @@ theorem fa1_forward_correct_strided_causal_boundary_raw_of_step
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
             sOB sOH sOM sOD Q K V scale (i + 1) st')
-    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundary qReg kReg vReg outReg M D Bk numKVBlocks S_q S_k sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale))
+    (hL : ∀ i : Fin M, FA1MathCausalBoundary.lPartial Bk (s.pids 0 * M) Q numKVBlocks K scale numKVBlocks i ≠ 0 := by assumption) :
     ∀ idx : TileIndex [M, D],
       s.pids 0 * M + idx.1.val < S_q →
       observeTileAt
@@ -977,7 +980,7 @@ theorem fa1_forward_correct_strided_causal_boundary_raw_of_step
       qReg kReg vReg outReg
       (s.pids 0) (s.pids 1) (s.pids 2)
       sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-      sOB sOH sOM sOD Q K V scale sLoop hPLoop hInj idx hIdx
+      sOB sOH sOM sOD Q K V scale sLoop hPLoop hInj hL idx hIdx
 
 /-- D-tail causal-boundary strided forward correctness in raw streaming form,
 parameterized by the D-tail causal-boundary loop-step lemma. -/
@@ -1024,7 +1027,8 @@ theorem fa1_forward_correct_strided_causal_boundaryD_raw_of_step
             (s.pids 0) (s.pids 1) (s.pids 2)
             sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
             sOB sOH sOM sOD Q K V scale (i + 1) st')
-    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale))
+    (hL : ∀ i : Fin M, FA1MathCausalBoundary.lPartial Bk (s.pids 0 * M) (padHeadD (Bd := Bd) Q) numKVBlocks (padHeadD (Bd := Bd) K) scale numKVBlocks i ≠ 0 := by assumption) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       idx.2.1.val < D →
@@ -1087,7 +1091,7 @@ theorem fa1_forward_correct_strided_causal_boundaryD_raw_of_step
       qReg kReg vReg outReg
       (s.pids 0) (s.pids 1) (s.pids 2)
       sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
-      sOB sOH sOM sOD Q K V scale sLoop hPLoop hInj idx hRow hD
+      sOB sOH sOM sOD Q K V scale sLoop hPLoop hInj hL idx hRow hD
 
 /-- D-tail boundary strided forward correctness in canonical spec form,
 parameterized by the D-tail boundary loop-step lemma. -/
@@ -1153,6 +1157,7 @@ theorem fa1_forward_correct_strided_boundaryD_of_step
             (idx.1, ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
   intro idx hRow hDIdx
   rw [fa1_forward_correct_strided_boundaryD_raw_of_step (hShapes := hShapes)
+        (hL := fun i => FA1MathBoundary.lPartial_final_ne_zero hBk hSk (padHeadD (Bd := Bd) Q) numKVBlocks (padHeadD (Bd := Bd) K) scale hSkLe i)
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj hStep idx hRow hDIdx]
@@ -1229,6 +1234,7 @@ theorem fa1_forward_correct_strided_causal_boundaryD_of_step
             (idx.1, ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
   intro idx hRow hDIdx
   rw [fa1_forward_correct_strided_causal_boundaryD_raw_of_step (hShapes := hShapes)
+        (hL := fun i => FA1MathCausalBoundary.lPartial_final_ne_zero hBk hSk (s.pids 0 * M) (padHeadD (Bd := Bd) Q) numKVBlocks (padHeadD (Bd := Bd) K) scale hSkLe i)
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj hStep idx hRow hDIdx]

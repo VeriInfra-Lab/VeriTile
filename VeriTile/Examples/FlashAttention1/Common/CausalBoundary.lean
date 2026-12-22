@@ -17,32 +17,31 @@ causal-boundary kernel's two `tl.where(..., -inf)` stages. -/
 
 namespace FA1MathCausalBoundary
 
-/-- `WithBot.realExp` is never bottom, so it is equal to its `unbotD`
+/-- `Ext.realExp` is never bottom, so it is equal to its `unbotD`
 payload rewrapped as `some`. -/
-theorem realExp_eq_some_unbotD (x : WithBot ℝ) :
-    WithBot.realExp x = some ((WithBot.realExp x).unbotD 0) := by
-  cases x <;> rfl
+theorem realExp_eq_some_unbotD {x : Ext} (h : x.NegInfOrFin) :
+    Ext.realExp x = Ext.fin ((Ext.realExp x).unbotD 0) := h.realExp_eq
 
-@[simp] theorem realExp_realSub_bot_unbotD (m : WithBot ℝ) :
-    (WithBot.realExp (WithBot.realSub (⊥ : WithBot ℝ) m)).unbotD 0 = 0 := by
+@[simp] theorem realExp_realSub_bot_unbotD (m : Ext) :
+    (Ext.realExp (Ext.realSub Ext.negInf m)).unbotD 0 = 0 := by
   cases m <;> rfl
 
-@[simp] theorem realExp_optionMap_sub_bot_unbotD (m : WithBot ℝ) :
-    (WithBot.realExp (Option.map₂ (fun x y : ℝ => x - y) (⊥ : WithBot ℝ) m)).unbotD 0 = 0 := by
+@[simp] theorem realExp_optionMap_sub_bot_unbotD (m : Ext) :
+    (Ext.realExp (Ext.realSub Ext.negInf m)).unbotD 0 = 0 := by
   cases m <;> rfl
 
 /-- Causal + boundary masked score for a padded loop lane. -/
 noncomputable def maskedScore {M S_k D : Nat}
     (Bk k qStart : Nat)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S_k, D] → ℝ) (scale : ℝ)
-    (i : Fin M) (jLocal : Fin Bk) : WithBot ℝ :=
+    (i : Fin M) (jLocal : Fin Bk) : Ext :=
   match FA1MathBoundary.blockIndex? S_k Bk k jLocal with
   | some j =>
       if j.val ≤ qStart + i.val then
         (StreamingAccumulator.scaledScore Q K scale i j : ℝ)
       else
-        ⊥
-  | none => ⊥
+        Ext.negInf
+  | none => Ext.negInf
 
 @[simp] theorem maskedScore_of_lt_of_le {M S_k D : Nat}
     (Bk k qStart : Nat)
@@ -52,7 +51,7 @@ noncomputable def maskedScore {M S_k D : Nat}
     (hLe : k * Bk + jLocal.val ≤ qStart + i.val) :
     maskedScore Bk k qStart Q K scale i jLocal =
       ((StreamingAccumulator.scaledScore Q K scale i
-        ⟨k * Bk + jLocal.val, hLt⟩ : ℝ) : WithBot ℝ) := by
+        ⟨k * Bk + jLocal.val, hLt⟩ : ℝ) : Ext) := by
   simp [maskedScore, FA1MathBoundary.blockIndex?_of_lt, hLt, hLe]
 
 @[simp] theorem maskedScore_of_lt_of_not_le {M S_k D : Nat}
@@ -61,7 +60,7 @@ noncomputable def maskedScore {M S_k D : Nat}
     (i : Fin M) (jLocal : Fin Bk)
     (hLt : k * Bk + jLocal.val < S_k)
     (hLe : ¬ k * Bk + jLocal.val ≤ qStart + i.val) :
-    maskedScore Bk k qStart Q K scale i jLocal = (⊥ : WithBot ℝ) := by
+    maskedScore Bk k qStart Q K scale i jLocal = Ext.negInf := by
   simp [maskedScore, FA1MathBoundary.blockIndex?_of_lt, hLt, hLe]
 
 @[simp] theorem maskedScore_of_not_lt {M S_k D : Nat}
@@ -69,7 +68,7 @@ noncomputable def maskedScore {M S_k D : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S_k, D] → ℝ) (scale : ℝ)
     (i : Fin M) (jLocal : Fin Bk)
     (hLt : ¬ k * Bk + jLocal.val < S_k) :
-    maskedScore Bk k qStart Q K scale i jLocal = (⊥ : WithBot ℝ) := by
+    maskedScore Bk k qStart Q K scale i jLocal = Ext.negInf := by
   simp [maskedScore, FA1MathBoundary.blockIndex?_of_not_lt, hLt]
 
 /-- Running per-row max over the first `k` padded KV blocks. -/
@@ -77,8 +76,8 @@ noncomputable def mPartial {M S_k D : Nat} (Bk : Nat)
     (qStart : Nat)
     (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
     (K : TileIndex [S_k, D] → ℝ) (scale : ℝ) :
-    Nat → Fin M → WithBot ℝ
-  | 0, _ => ⊥
+    Nat → Fin M → Ext
+  | 0, _ => Ext.negInf
   | k + 1, i =>
       if _h : k + 1 ≤ numKVBlocks then
         max (mPartial Bk qStart Q numKVBlocks K scale k i)
@@ -93,8 +92,8 @@ noncomputable def alphaPartial {M S_k D : Nat} (Bk : Nat)
     (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
     (K : TileIndex [S_k, D] → ℝ) (scale : ℝ)
     (k : Nat) (i : Fin M) : ℝ :=
-  (WithBot.realExp
-    (WithBot.realSub
+  (Ext.realExp
+    (Ext.realSub
       (mPartial Bk qStart Q numKVBlocks K scale k i)
       (mPartial Bk qStart Q numKVBlocks K scale (k + 1) i))).unbotD 0
 
@@ -111,8 +110,8 @@ noncomputable def lPartial {M S_k D : Nat} (Bk : Nat)
         alphaPartial Bk qStart Q numKVBlocks K scale k i *
           lPartial Bk qStart Q numKVBlocks K scale k i +
           (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
-            (WithBot.realExp
-              (WithBot.realSub
+            (Ext.realExp
+              (Ext.realSub
                 (maskedScore Bk k qStart Q K scale i jLocal) mNew)).unbotD 0)
       else
         lPartial Bk qStart Q numKVBlocks K scale k i
@@ -135,8 +134,8 @@ noncomputable def oPartial {M S_k D : Nat} (Bk : Nat)
             match FA1MathBoundary.blockIndex? S_k Bk k jLocal with
             | some j =>
                 if j.val ≤ qStart + i.val then
-                  (WithBot.realExp
-                    (WithBot.realSub
+                  (Ext.realExp
+                    (Ext.realSub
                       (maskedScore Bk k qStart Q K scale i jLocal) mNew)).unbotD 0 *
                     V (j, d, PUnit.unit)
                 else
@@ -171,16 +170,16 @@ theorem lPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
       alphaPartial Bk qStart Q numKVBlocks K scale k i *
         lPartial Bk qStart Q numKVBlocks K scale k i +
         (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
-          (WithBot.realExp
-            (WithBot.realSub
+          (Ext.realExp
+            (Ext.realSub
               (maskedScore Bk k qStart Q K scale i jLocal) mNew)).unbotD 0) := by
   change (if h : k + 1 ≤ numKVBlocks then
       (let mNew := mPartial Bk qStart Q numKVBlocks K scale (k + 1) i
        alphaPartial Bk qStart Q numKVBlocks K scale k i *
           lPartial Bk qStart Q numKVBlocks K scale k i +
           (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
-            (WithBot.realExp
-              (WithBot.realSub
+            (Ext.realExp
+              (Ext.realSub
                 (maskedScore Bk k qStart Q K scale i jLocal) mNew)).unbotD 0))
     else lPartial Bk qStart Q numKVBlocks K scale k i) = _
   rw [dif_pos (Nat.succ_le_iff.mpr hk)]
@@ -200,8 +199,8 @@ theorem oPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
           match FA1MathBoundary.blockIndex? S_k Bk k jLocal with
           | some j =>
               if j.val ≤ qStart + i.val then
-                (WithBot.realExp
-                  (WithBot.realSub
+                (Ext.realExp
+                  (Ext.realSub
                     (maskedScore Bk k qStart Q K scale i jLocal) mNew)).unbotD 0 *
                   V (j, d, PUnit.unit)
               else
@@ -217,8 +216,8 @@ theorem oPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
             match FA1MathBoundary.blockIndex? S_k Bk k jLocal with
             | some j =>
                 if j.val ≤ qStart + i.val then
-                  (WithBot.realExp
-                    (WithBot.realSub
+                  (Ext.realExp
+                    (Ext.realSub
                       (maskedScore Bk k qStart Q K scale i jLocal) mNew)).unbotD 0 *
                     V (j, d, PUnit.unit)
                 else
@@ -282,8 +281,8 @@ theorem block_scores_tile_eq {M S_k D Bk : Nat}
           match FA1MathBoundary.blockIndex? S_k Bk k idx.2.1 with
           | some j => StreamingAccumulator.scaledScore Q K scale idx.1 j
           | none => 0))
-        (⟨fun _ : TileIndex [M, Bk] => (none : WithBot ℝ)⟩ : Tile .real [M, Bk]))
-      (⟨fun _ : TileIndex [M, Bk] => (none : WithBot ℝ)⟩ : Tile .real [M, Bk])
+        (⟨fun _ : TileIndex [M, Bk] => Ext.negInf⟩ : Tile .real [M, Bk]))
+      (⟨fun _ : TileIndex [M, Bk] => Ext.negInf⟩ : Tile .real [M, Bk])
     = ⟨fun idx : TileIndex [M, Bk] =>
         maskedScore Bk k qStart Q K scale idx.1 idx.2.1⟩ := by
   ext idx
@@ -297,13 +296,10 @@ theorem block_scores_tile_eq {M S_k D Bk : Nat}
     · rw [decide_eq_true hLe]
       simp [FA1MathBoundary.blockIndex?_of_lt, maskedScore_of_lt_of_le,
         hLt, hLe]
-      rfl
     · rw [decide_eq_false hLe]
       simp [maskedScore_of_lt_of_not_le, hLt, hLe]
-      rfl
   · rw [decide_eq_false hLt]
     simp [maskedScore_of_not_lt, hLt]
-    rfl
 
 /-- Row-max of the causal-boundary masked scores tile. -/
 theorem block_mBlock_tile_eq {M S_k D Bk : Nat} (hBk : 0 < Bk)
@@ -346,16 +342,16 @@ theorem block_lNew_tile_eq {M S_k D Bk N : Nat}
     (qStart : Nat)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S_k, D] → ℝ)
     (scale : ℝ) (k : Nat) (hk : k < N) :
-    Tile.bop WithBot.realAdd (Broadcast.consSame Broadcast.nil)
-      (Tile.bop WithBot.realMul (Broadcast.consSame Broadcast.nil)
+    Tile.bop Ext.realAdd (Broadcast.consSame Broadcast.nil)
+      (Tile.bop Ext.realMul (Broadcast.consSame Broadcast.nil)
         (Tile.ofReal fun idx : TileIndex [M] =>
           alphaPartial Bk qStart Q N K scale k idx.1)
         (Tile.ofReal fun idx : TileIndex [M] =>
           lPartial Bk qStart Q N K scale k idx.1))
       (Tile.ofReal fun idx : TileIndex [M] =>
         Finset.univ.sum (fun j : Fin Bk =>
-          (WithBot.realExp
-            (WithBot.realSub
+          (Ext.realExp
+            (Ext.realSub
               (maskedScore Bk k qStart Q K scale idx.1 j)
               (mPartial Bk qStart Q N K scale (k + 1) idx.1))).unbotD 0))
       =
@@ -364,7 +360,6 @@ theorem block_lNew_tile_eq {M S_k D Bk N : Nat}
   ext idx
   simp [Tile.bop, Tile.ofReal]
   rw [lPartial_succ_of_lt Bk qStart Q N K scale k hk idx.1]
-  simp [WithBot.realSub]
 
 /-- Boundary-causal loop-local `o_acc` update realizes the streaming
 `oPartial` recurrence. -/
@@ -373,8 +368,8 @@ theorem block_oAcc_tile_eq {M S_k D Bk N : Nat}
     (Q : TileIndex [M, D] → ℝ)
     (K V : TileIndex [S_k, D] → ℝ) (scale : ℝ)
     (k : Nat) (hk : k < N) :
-    Tile.bop WithBot.realAdd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
-      (Tile.bop WithBot.realMul (Broadcast.consSame (Broadcast.consL Broadcast.nil))
+    Tile.bop Ext.realAdd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
+      (Tile.bop Ext.realMul (Broadcast.consSame (Broadcast.consL Broadcast.nil))
         (Tile.expandDim ⟨1, by simp⟩
           (Tile.ofReal fun idx : TileIndex [M] =>
             alphaPartial Bk qStart Q N K scale k idx.1))
@@ -385,8 +380,8 @@ theorem block_oAcc_tile_eq {M S_k D Bk N : Nat}
           match FA1MathBoundary.blockIndex? S_k Bk k j with
           | some jGlobal =>
               if jGlobal.val ≤ qStart + idx.1.val then
-                (WithBot.realExp
-                  (WithBot.realSub
+                (Ext.realExp
+                  (Ext.realSub
                     (maskedScore Bk k qStart Q K scale idx.1 j)
                     (mPartial Bk qStart Q N K scale (k + 1) idx.1))).unbotD 0 *
                   V (jGlobal, idx.2.1, PUnit.unit)
@@ -401,7 +396,6 @@ theorem block_oAcc_tile_eq {M S_k D Bk N : Nat}
   cases u
   simp [Tile.bop, Tile.expandDim, Tile.ofReal, TileShape.dropInsertedIndex]
   rw [oPartial_succ_of_lt Bk qStart Q N K V scale k hk (i, d, PUnit.unit)]
-  simp [WithBot.realSub]
 
 /-! ### Causal boundary m-free reference sums -/
 
@@ -737,6 +731,79 @@ theorem lFreeBoundary_final_pos {M S_k D : Nat} (Bk : Nat)
   · refine ⟨⟨0, hSk⟩, Finset.mem_univ _, ?_⟩
     simp [Real.exp_pos]
 
+theorem maskedScore_negInfOrFin {M S_k D : Nat} (Bk k qStart : Nat)
+    (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S_k, D] → ℝ) (scale : ℝ)
+    (i : Fin M) (jLocal : Fin Bk) :
+    (maskedScore Bk k qStart Q K scale i jLocal).NegInfOrFin := by
+  unfold maskedScore
+  cases FA1MathBoundary.blockIndex? S_k Bk k jLocal with
+  | none => exact Ext.negInfOrFin_negInf
+  | some j =>
+      by_cases h : j.val ≤ qStart + i.val
+      · simp only [if_pos h]; exact Ext.negInfOrFin_fin _
+      · simp only [if_neg h]; exact Ext.negInfOrFin_negInf
+
+/-- The running max is a real number or the `-∞` seed. -/
+theorem mPartial_negInfOrFin {M S_k D : Nat} (Bk qStart : Nat)
+    (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
+    (K : TileIndex [S_k, D] → ℝ) (scale : ℝ) (k : Nat) (i : Fin M) :
+    (mPartial Bk qStart Q numKVBlocks K scale k i).NegInfOrFin := by
+  induction k with
+  | zero => exact Ext.negInfOrFin_negInf
+  | succ k ih =>
+      by_cases hk : k + 1 ≤ numKVBlocks
+      · simp only [mPartial, dif_pos hk]
+        exact ih.max (Ext.sup_nan_or_negInfOrFin _ _
+          (fun j => maskedScore_negInfOrFin Bk k qStart Q K scale i j))
+      · simp only [mPartial, dif_neg hk]
+        exact ih
+
+/-- With a key in range, the running max after the first block is above `-∞`:
+the first key is in range and causally visible. -/
+theorem negInf_lt_mPartial_succ {M S_k D : Nat} {Bk : Nat}
+    (hBk : 0 < Bk) (hSk : 0 < S_k) (qStart : Nat)
+    (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
+    (K : TileIndex [S_k, D] → ℝ) (scale : ℝ)
+    (k : Nat) (hk : k + 1 ≤ numKVBlocks) (i : Fin M) :
+    Ext.negInf < mPartial Bk qStart Q numKVBlocks K scale (k + 1) i := by
+  induction k with
+  | zero =>
+      simp only [mPartial, dif_pos hk]
+      have hLt : 0 * Bk + (⟨0, hBk⟩ : Fin Bk).val < S_k := by simpa using hSk
+      have hLe : 0 * Bk + (⟨0, hBk⟩ : Fin Bk).val ≤ qStart + i.val := by simp
+      have hSup := Finset.le_sup
+        (f := fun jLocal : Fin Bk => maskedScore Bk 0 qStart Q K scale i jLocal)
+        (Finset.mem_univ (⟨0, hBk⟩ : Fin Bk))
+      beta_reduce at hSup
+      rw [maskedScore_of_lt_of_le Bk 0 qStart Q K scale i _ hLt hLe] at hSup
+      exact lt_of_lt_of_le (Ext.negInf_lt_fin _) (le_max_of_le_right hSup)
+  | succ k' ih =>
+      simp only [mPartial, dif_pos hk]
+      exact lt_of_lt_of_le (ih (by omega)) (le_max_left _ _)
+
+theorem mPartial_succ_exists_coe {M S_k D : Nat} {Bk : Nat}
+    (hBk : 0 < Bk) (hSk : 0 < S_k) (qStart : Nat)
+    (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
+    (K : TileIndex [S_k, D] → ℝ) (scale : ℝ)
+    (k : Nat) (hk : k + 1 ≤ numKVBlocks) (i : Fin M) :
+    ∃ r : ℝ, ((r : ℝ) : Ext) = mPartial Bk qStart Q numKVBlocks K scale (k + 1) i :=
+  (mPartial_negInfOrFin Bk qStart Q numKVBlocks K scale (k + 1) i).exists_coe
+    (ne_of_gt (negInf_lt_mPartial_succ hBk hSk qStart Q numKVBlocks K scale k hk i))
+
+/-- With a key in range, `exp(x - m_new)` is a real number for every real or
+`-∞` value `x`: the new running max is a real number. -/
+theorem realExp_sub_mPartial_succ {M S_k D : Nat} {Bk : Nat}
+    (hBk : 0 < Bk) (hSk : 0 < S_k) (qStart : Nat)
+    (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
+    (K : TileIndex [S_k, D] → ℝ) (scale : ℝ)
+    (k : Nat) (hk : k < numKVBlocks) (i : Fin M) {x : Ext} (hx : x.NegInfOrFin) :
+    Ext.realExp (Ext.realSub x (mPartial Bk qStart Q numKVBlocks K scale (k + 1) i)) =
+      Ext.fin ((Ext.realExp
+        (Ext.realSub x (mPartial Bk qStart Q numKVBlocks K scale (k + 1) i))).unbotD 0) := by
+  obtain ⟨r, hr⟩ := mPartial_succ_exists_coe hBk hSk qStart Q numKVBlocks K scale k hk i
+  rw [← hr]
+  exact (hx.realSub_fin r).realExp_eq
+
 /-- Once the loop has processed at least one block and `S_k > 0`,
 causal-boundary `mPartial` is non-bottom. The first logical key is both
 in range and causally visible. -/
@@ -746,31 +813,8 @@ theorem mPartial_succ_ne_bot {M S_k D : Nat} {Bk : Nat}
     (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
     (K : TileIndex [S_k, D] → ℝ) (scale : ℝ)
     (k : Nat) (hk : k + 1 ≤ numKVBlocks) (i : Fin M) :
-    mPartial Bk qStart Q numKVBlocks K scale (k + 1) i ≠ ⊥ := by
-  induction k with
-  | zero =>
-      rw [mPartial_succ_of_lt Bk qStart Q numKVBlocks K scale 0
-            (Nat.lt_of_succ_le hk) i]
-      have hLt : 0 * Bk + (⟨0, hBk⟩ : Fin Bk).val < S_k := by
-        simp; exact hSk
-      have hLe : 0 * Bk + (⟨0, hBk⟩ : Fin Bk).val ≤ qStart + i.val := by
-        simp
-      have h0 : maskedScore Bk 0 qStart Q K scale i (⟨0, hBk⟩ : Fin Bk) ≠ ⊥ := by
-        rw [maskedScore_of_lt_of_le Bk 0 qStart Q K scale i _ hLt hLe]
-        exact WithBot.coe_ne_bot
-      show mPartial Bk qStart Q numKVBlocks K scale 0 i ⊔ _ ≠ ⊥
-      change ⊥ ⊔ _ ≠ ⊥
-      rw [bot_sup_eq]
-      simp [Finset.sup_eq_bot_iff]
-      exact ⟨⟨0, hBk⟩, h0⟩
-  | succ k' ih =>
-      have hk' : k' + 1 ≤ numKVBlocks := by omega
-      rw [mPartial_succ_of_lt Bk qStart Q numKVBlocks K scale (k' + 1)
-            (Nat.lt_of_succ_le hk) i]
-      intro hcontra
-      have h_left : mPartial Bk qStart Q numKVBlocks K scale (k' + 1) i ≤ ⊥ := by
-        rw [← hcontra]; exact le_max_left _ _
-      exact ih hk' (le_bot_iff.mp h_left)
+    mPartial Bk qStart Q numKVBlocks K scale (k + 1) i ≠ Ext.negInf :=
+  ne_of_gt (negInf_lt_mPartial_succ hBk hSk qStart Q numKVBlocks K scale k hk i)
 
 /-- Causal-boundary streaming normalizer equals the m-free normalizer times
 the final exponential shift. -/
@@ -786,7 +830,7 @@ theorem lPartial_eq_mShifted {M S_k D : Nat} {Bk : Nat}
   induction k with
   | zero =>
       show (0 : ℝ) =
-        Real.exp (-((⊥ : WithBot ℝ).unbotD 0)) *
+        Real.exp (-(Ext.negInf.unbotD 0)) *
           lFreeBoundary Bk qStart Q K scale 0 i
       rw [lFreeBoundary_zero]
       ring
@@ -798,8 +842,8 @@ theorem lPartial_eq_mShifted {M S_k D : Nat} {Bk : Nat}
       rw [lFreeBoundary_succ Bk qStart Q K scale k i, mul_add]
       have hSumB :
           (Finset.univ : Finset (Fin Bk)).sum (fun jLocal =>
-            (WithBot.realExp
-              (WithBot.realSub
+            (Ext.realExp
+              (Ext.realSub
                 (maskedScore Bk k qStart Q K scale i jLocal)
                 (mPartial Bk qStart Q numKVBlocks K scale (k + 1) i))).unbotD 0)
           =
@@ -819,10 +863,9 @@ theorem lPartial_eq_mShifted {M S_k D : Nat} {Bk : Nat}
         · rw [FA1MathBoundary.blockIndex?_of_lt S_k Bk k jLocal hLt]
           by_cases hLe : k * Bk + jLocal.val ≤ qStart + i.val
           · rw [maskedScore_of_lt_of_le Bk k qStart Q K scale i jLocal hLt hLe]
-            obtain ⟨m, hm⟩ := WithBot.ne_bot_iff_exists.mp
-              (mPartial_succ_ne_bot hBk hSk qStart Q numKVBlocks K scale k hk i)
+            obtain ⟨m, hm⟩ := mPartial_succ_exists_coe hBk hSk qStart Q numKVBlocks K scale k hk i
             rw [← hm]
-            simp [hLe, WithBot.realSub]
+            simp [hLe, Ext.realSub]
             rw [show StreamingAccumulator.scaledScore Q K scale i ⟨k * Bk + jLocal.val, hLt⟩ - m =
                   -m + StreamingAccumulator.scaledScore Q K scale i ⟨k * Bk + jLocal.val, hLt⟩
                   by ring,
@@ -849,16 +892,16 @@ theorem lPartial_eq_mShifted {M S_k D : Nat} {Bk : Nat}
             mPartial_succ_ne_bot hBk hSk qStart Q numKVBlocks K scale k' hk_succ i
           have hmk1_ne :=
             mPartial_succ_ne_bot hBk hSk qStart Q numKVBlocks K scale (k' + 1) hk i
-          obtain ⟨rk, hrk⟩ := WithBot.ne_bot_iff_exists.mp hmk_ne
-          obtain ⟨rk1, hrk1⟩ := WithBot.ne_bot_iff_exists.mp hmk1_ne
+          obtain ⟨rk, hrk⟩ := (mPartial_negInfOrFin _ _ _ _ _ _ _ _).exists_coe hmk_ne
+          obtain ⟨rk1, hrk1⟩ := (mPartial_negInfOrFin _ _ _ _ _ _ _ _).exists_coe hmk1_ne
           have hAlpha :
               alphaPartial Bk qStart Q numKVBlocks K scale (k' + 1) i =
                 Real.exp (rk - rk1) := by
             unfold alphaPartial
             rw [← hrk, ← hrk1]
-            simp [WithBot.realSub]
+            simp [Ext.realSub]
           rw [hAlpha, ← hrk, ← hrk1]
-          simp only [WithBot.unbotD_coe]
+          simp only [Ext.unbotD_coe]
           rw [show Real.exp (rk - rk1) = Real.exp (-rk1) * Real.exp rk by
                 rw [show rk - rk1 = -rk1 + rk by ring, Real.exp_add]]
           rw [show Real.exp (-rk1) * Real.exp rk *
@@ -885,7 +928,7 @@ theorem oPartial_eq_mShifted {M S_k D : Nat} {Bk : Nat}
   induction k with
   | zero =>
       show (0 : ℝ) =
-        Real.exp (-((⊥ : WithBot ℝ).unbotD 0)) *
+        Real.exp (-(Ext.negInf.unbotD 0)) *
           oFreeBoundary Bk qStart Q K V scale 0 idx
       rw [oFreeBoundary_zero]
       ring
@@ -900,8 +943,8 @@ theorem oPartial_eq_mShifted {M S_k D : Nat} {Bk : Nat}
             match FA1MathBoundary.blockIndex? S_k Bk k jLocal with
             | some j =>
                 if j.val ≤ qStart + idx.1.val then
-                  (WithBot.realExp
-                    (WithBot.realSub
+                  (Ext.realExp
+                    (Ext.realSub
                       (maskedScore Bk k qStart Q K scale idx.1 jLocal)
                       (mPartial Bk qStart Q numKVBlocks K scale (k + 1) idx.1))).unbotD 0 *
                     V (j, idx.2.1, PUnit.unit)
@@ -925,10 +968,9 @@ theorem oPartial_eq_mShifted {M S_k D : Nat} {Bk : Nat}
         · rw [FA1MathBoundary.blockIndex?_of_lt S_k Bk k jLocal hLt]
           by_cases hLe : k * Bk + jLocal.val ≤ qStart + idx.1.val
           · rw [maskedScore_of_lt_of_le Bk k qStart Q K scale idx.1 jLocal hLt hLe]
-            obtain ⟨m, hm⟩ := WithBot.ne_bot_iff_exists.mp
-              (mPartial_succ_ne_bot hBk hSk qStart Q numKVBlocks K scale k hk idx.1)
+            obtain ⟨m, hm⟩ := mPartial_succ_exists_coe hBk hSk qStart Q numKVBlocks K scale k hk idx.1
             rw [← hm]
-            simp [hLe, WithBot.realSub]
+            simp [hLe, Ext.realSub]
             rw [show StreamingAccumulator.scaledScore Q K scale idx.1 ⟨k * Bk + jLocal.val, hLt⟩ - m =
                   -m + StreamingAccumulator.scaledScore Q K scale idx.1 ⟨k * Bk + jLocal.val, hLt⟩
                   by ring,
@@ -955,16 +997,16 @@ theorem oPartial_eq_mShifted {M S_k D : Nat} {Bk : Nat}
             mPartial_succ_ne_bot hBk hSk qStart Q numKVBlocks K scale k' hk_succ idx.1
           have hmk1_ne :=
             mPartial_succ_ne_bot hBk hSk qStart Q numKVBlocks K scale (k' + 1) hk idx.1
-          obtain ⟨rk, hrk⟩ := WithBot.ne_bot_iff_exists.mp hmk_ne
-          obtain ⟨rk1, hrk1⟩ := WithBot.ne_bot_iff_exists.mp hmk1_ne
+          obtain ⟨rk, hrk⟩ := (mPartial_negInfOrFin _ _ _ _ _ _ _ _).exists_coe hmk_ne
+          obtain ⟨rk1, hrk1⟩ := (mPartial_negInfOrFin _ _ _ _ _ _ _ _).exists_coe hmk1_ne
           have hAlpha :
               alphaPartial Bk qStart Q numKVBlocks K scale (k' + 1) idx.1 =
                 Real.exp (rk - rk1) := by
             unfold alphaPartial
             rw [← hrk, ← hrk1]
-            simp [WithBot.realSub]
+            simp [Ext.realSub]
           rw [hAlpha, ← hrk, ← hrk1]
-          simp only [WithBot.unbotD_coe]
+          simp only [Ext.unbotD_coe]
           rw [show Real.exp (rk - rk1) = Real.exp (-rk1) * Real.exp rk by
                 rw [show rk - rk1 = -rk1 + rk by ring, Real.exp_add]]
           rw [show Real.exp (-rk1) * Real.exp rk *

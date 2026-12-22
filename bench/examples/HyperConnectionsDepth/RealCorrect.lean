@@ -46,7 +46,7 @@ specification mhc_depth_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     exact mhcDepth_traceSafe tau bounds s h1 h2 h3 h4
   · intro s₀ resMix branchOut hPost h1 h2 h3
     obtain ⟨s1, hexec, hval, hframe⟩ :=
-      mhcDepth_region_run tau s₀ resMix branchOut hPost h1 h2 h3
+      mhcDepth_region_run tau hτ s₀ resMix branchOut hPost h1 h2 h3
     -- scratch is empty, so its frame side condition is vacuous
     exact ⟨s1, hexec, hval, fun r o hout _ => hframe r o hout⟩
 
@@ -70,12 +70,12 @@ specification mhc_depth_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
       Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
       MemAccess.SafeAt, stepStmt, evalOp.eq_def,
       Region.cast, Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
-      NumericDType.div, add_comm]
+      NumericDType.div, add_comm, hτ]
       using mhcDepth_traceSafe tau bounds s h1 h2 h3 h4
   · intro s resMix branchOut hPost h1 h2 h3
     change ∃ s1, exec (optimizedKernel tau).toAlgKernel s = some s1 ∧ _
-    rw [optimized_exec]
-    obtain ⟨s1, he, hv, hf⟩ := mhcDepth_region_run tau s resMix branchOut hPost h1 h2 h3
+    rw [optimized_exec _ hτ]
+    obtain ⟨s1, he, hv, hf⟩ := mhcDepth_region_run tau hτ s resMix branchOut hPost h1 h2 h3
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
 #axiomsClean mhc_depth_optimized_correctness
@@ -102,7 +102,7 @@ set_option maxHeartbeats 3200000
 
 noncomputable def formula (res : Tile .real [S, D]) (branch : Tile .real [T, D])
     (logits : Tile .real [T, S]) (tau : ℝ) (iters : Nat) : Tile .real [S, D] :=
-  Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) res
+  Tile.bop Ext.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)
 
 specification mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ)

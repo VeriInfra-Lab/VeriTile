@@ -68,35 +68,39 @@ def triv : RoundingModel :=
     R.round .real x = x := by
   rw [R.round_real, id]
 
-/-- Rounding lifted to the `WithBot ℝ` carrier: `⊥` (undefined) passes
-through untouched — rounding is a value event, not a definedness event. -/
-def roundW (R : RoundingModel) (dtype : FloatDType) : WithBot ℝ → WithBot ℝ :=
-  WithBot.map (R.round dtype)
+/-- Rounding lifted to the `Ext` carrier: an infinity and NaN pass
+through untouched. -/
+def roundW (R : RoundingModel) (dtype : FloatDType) : Ext → Ext :=
+  Ext.map (R.round dtype)
 
 @[simp] theorem roundW_bot (R : RoundingModel) (dtype : FloatDType) :
-    R.roundW dtype ⊥ = ⊥ := rfl
+    R.roundW dtype Ext.negInf = Ext.negInf := rfl
+
+@[simp] theorem roundW_posInf (R : RoundingModel) (dtype : FloatDType) :
+    R.roundW dtype Ext.posInf = Ext.posInf := rfl
+
+@[simp] theorem roundW_nan (R : RoundingModel) (dtype : FloatDType) :
+    R.roundW dtype Ext.nan = Ext.nan := rfl
 
 @[simp] theorem roundW_coe (R : RoundingModel) (dtype : FloatDType) (x : ℝ) :
-    R.roundW dtype (some x) = some (R.round dtype x) := rfl
+    R.roundW dtype (Ext.fin x) = Ext.fin (R.round dtype x) := rfl
 
 @[simp] theorem triv_roundW (dtype : FloatDType) :
     triv.roundW dtype = id := by
   funext x
   cases x <;> rfl
 
-@[simp] theorem roundW_real (R : RoundingModel) (x : WithBot ℝ) :
+@[simp] theorem roundW_real (R : RoundingModel) (x : Ext) :
     R.roundW .real x = x := by
-  cases x
-  · rfl
-  · exact congrArg some (R.round_real_apply _)
+  cases x <;> first | rfl | exact congrArg Ext.fin (R.round_real_apply _)
 
 /-- `R`-aware float cast: the value crosses to the destination dtype and is
 rounded *at the destination*. At `triv` this is `FloatDType.cast` (the
-identity round-trip through `WithBot ℝ`). This is rounding-event site 1 of 2;
+identity round-trip through `Ext`). This is rounding-event site 1 of 2;
 see `evalOpR` (`Op.castFloat`). -/
 def cast (R : RoundingModel) (src dst : FloatDType)
     (x : TileCarrier src.toTileDType) : TileCarrier dst.toTileDType :=
-  dst.ofWithBot (R.roundW dst (src.toWithBot x))
+  dst.ofExt (R.roundW dst (src.toExt x))
 
 @[simp] theorem triv_cast (src dst : FloatDType) :
     triv.cast src dst = FloatDType.cast src dst := by
@@ -107,7 +111,7 @@ def cast (R : RoundingModel) (src dst : FloatDType)
 value is rounded with `roundTowardZero` at the destination. -/
 def castTowardZero (R : RoundingModel) (src dst : FloatDType)
     (x : TileCarrier src.toTileDType) : TileCarrier dst.toTileDType :=
-  dst.ofWithBot ((src.toWithBot x).map (R.roundTowardZero dst))
+  dst.ofExt ((src.toExt x).map (R.roundTowardZero dst))
 
 @[simp] theorem triv_castTowardZero (src dst : FloatDType) :
     triv.castTowardZero src dst = FloatDType.cast src dst := by
@@ -138,8 +142,8 @@ defining `round_idem`). This is the "two rounding events, one boundary round"
 collapse every narrow-float store tail chains through (cast site + store
 site = one `R.round`). -/
 theorem storeValue_cast (R : RoundingModel) (dtype : FloatDType) (v : ℝ) :
-    R.storeValue dtype (R.cast .real dtype (some v)) = R.round dtype v := by
-  have hunbot : ∀ x : ℝ, WithBot.unbotD 0 (some x) = x := fun _ => rfl
+    R.storeValue dtype (R.cast .real dtype (Ext.fin v)) = R.round dtype v := by
+  have hunbot : ∀ x : ℝ, Ext.unbotD 0 (Ext.fin x) = x := fun _ => rfl
   cases dtype <;>
     simp [storeValue, cast, FloatDType.storeValue, hunbot, R.round_idem]
 

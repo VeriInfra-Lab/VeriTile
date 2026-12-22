@@ -5,12 +5,8 @@ imported by the FP equivalence specifications. -/
 namespace VeriTile.Triton.MatrixRewrite
 set_option maxHeartbeats 1600000
 
-private theorem real_add_comm (a b : WithBot ℝ) : WithBot.realAdd a b = WithBot.realAdd b a := by
-  cases a <;> cases b
-  · rfl
-  · rfl
-  · rfl
-  · simp [WithBot.realAdd, add_comm]
+private theorem real_add_comm (a b : Ext) : Ext.realAdd a b = Ext.realAdd b a := by
+  exact Ext.add_comm' a b
 
 private theorem transfer (before after : List Stmt) (lhs rhs : Stmt) (s t : BlockState)
     (hs : ∀ u, stepStmt lhs u = stepStmt rhs u)
@@ -24,21 +20,22 @@ private theorem transfer (before after : List Stmt) (lhs rhs : Stmt) (s t : Bloc
 private theorem eval_add (a b : Op .real [S, D]) (s : BlockState) :
     evalOp (.add .real (.consSame (.consSame .nil)) a b) s =
       ((evalOp a s).bind fun va => (evalOp b s).bind fun vb =>
-        some (Tile.bop WithBot.realAdd (.consSame (.consSame .nil)) va vb)) := by
+        some (Tile.bop Ext.realAdd (.consSame (.consSame .nil)) va vb)) := by
   simp only [evalOp_add]
   rfl
 
 private theorem eval_div (a : Op .real [S, D]) (tau : ℝ) (s : BlockState) :
     evalOp (.div .real .scalarR a (.const tau)) s =
       ((evalOp a s).bind fun va =>
-        some (Tile.bop WithBot.realDiv .scalarR va (Tile.scalar (tau : WithBot ℝ)))) := by
+        some (Tile.bop Ext.realDiv .scalarR va (Tile.scalar (tau : Ext)))) := by
   simp only [evalOp_div, evalOp_const]
   rfl
 
 private theorem eval_mul_rcp (a : Op .real [S, D]) (tau : ℝ) (s : BlockState) :
     evalOp (.mul .real .scalarR a (.div .real .nil (.const 1) (.const tau))) s =
       ((evalOp a s).bind fun va =>
-        some (Tile.bop WithBot.realMul .scalarR va (Tile.scalar ((1 / tau : ℝ) : WithBot ℝ)))) := by
+        some (Tile.bop Ext.realMul .scalarR va
+          (Tile.scalar (Ext.realDiv (Ext.fin 1) (Ext.fin tau))))) := by
   simp only [evalOp_mul, evalOp_div, evalOp_const]
   rfl
 
@@ -71,7 +68,6 @@ theorem div_mul_rcp (before after : List Stmt) (out : String)
   simp only [Option.bind_some]
   congr 2
   ext i
-  cases hv : va.data i <;>
-    simp [Tile.bop, WithBot.realDiv, WithBot.realMul, hv, div_eq_mul_inv]
+  exact Ext.realDiv_eq_mul_rcp _ _
 
 end VeriTile.Triton.MatrixRewrite

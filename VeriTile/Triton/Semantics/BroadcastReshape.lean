@@ -75,7 +75,7 @@ attribute [tile_elementwise]
 /-! ## Float dtype crossings (`tl.x.to(tl.fpY)` round-trips) -/
 
 attribute [tile_elementwise]
-  FloatDType.cast FloatDType.ofWithBot FloatDType.toWithBot
+  FloatDType.cast FloatDType.ofExt FloatDType.toExt
 
 /-! ## TileShape arithmetic exposed by reductions and reshape -/
 

@@ -46,7 +46,7 @@ private theorem add_kernel_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨s1, he, fun j => ?_, fun r o hmiss => hf r o hmiss⟩
     simp only [addGridIO, addIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 /-- VectorAdd under Triton 3.7.1's default integer semantics (`debug=False`). -/
 theorem add_kernel_triton (B g : Nat) (hBlock : B.isPowerOfTwo)
@@ -87,7 +87,7 @@ private theorem optimized_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨s1, he, fun j => ?_, fun r o hmiss => hf r o hmiss⟩
     simp only [optimizedGridIO, addIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg some (hv j)
+    exact congrArg Ext.fin (hv j)
 
 /-- The commuted VectorAdd (`y + x`) under Triton 3.7.1's default integer
 semantics (`debug=False`). -/

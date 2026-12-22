@@ -86,6 +86,9 @@ theorem div_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp only [hx]
+    rw [Ext.realDiv_fin_pos]
+    swap
+    · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨i, Finset.mem_univ _⟩
     change stableSoftmaxMath xs (tileMax hB xs) i = naiveSoftmaxMath xs i
     exact (congrFun (naive_eq_stable xs (tileMax hB xs)) i).symm
   · rcases hmiss with hr | ho
@@ -137,7 +140,11 @@ theorem recip_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
-    simp only [hx, ← div_eq_mul_inv]
+    simp only [hx]
+    rw [Ext.realDiv_fin_pos]
+    swap
+    · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨i, Finset.mem_univ _⟩
+    simp only [Ext.realMul_coe_coe, mul_one_div]
     change stableSoftmaxMath xs (tileMax hB xs) i = naiveSoftmaxMath xs i
     exact (congrFun (naive_eq_stable xs (tileMax hB xs)) i).symm
   · rcases hmiss with hr | ho

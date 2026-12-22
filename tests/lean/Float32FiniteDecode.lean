@@ -1,5 +1,6 @@
 import VeriTile.Triton.DSL
 import VeriTile.Triton.Float.DecoderCompatibility
+import VeriTile.Triton.Semantics.EvalOp
 
 /-! Regression for the algorithm-facing constant-bitcast path. -/
 namespace VeriTile.Bench.Tests.Float32FiniteDecode
@@ -32,17 +33,33 @@ example (outReg : RegionName) : (finiteBitcasts outReg).toAlgorithm?.isOk = Bool
     FP.DecoderCompatibility.smallest_normal, bind, Except.bind, Except.isOk]
   rfl
 
-/-- error: tl.bitcast(..., tl.float32): NaN/Inf fp32 (exponent field 255) is not modeled in AlgorithmCorrect_without_Rounding -/
-#guard_msgs in
- def infinityBitcast : ComputeKernel := triton {
-   x := tl.cast(0x7f800000, tl.float32, bitcast=True)
- }
+-- Exponent field 255 is an infinity or NaN: each has a value.
+def infinityBitcast : ComputeKernel := triton {
+  x := tl.cast(0x7f800000, tl.float32, bitcast=True)
+}
 
-/-- error: tl.bitcast(..., tl.float32): NaN/Inf fp32 (exponent field 255) is not modeled in AlgorithmCorrect_without_Rounding -/
-#guard_msgs in
- def nanBitcast : ComputeKernel := triton {
-   x := tl.cast(0x7fc00001, tl.float32, bitcast=True)
- }
+def negativeInfinityBitcast : ComputeKernel := triton {
+  x := tl.cast(0xff800000, tl.float32, bitcast=True)
+}
+
+def nanBitcast : ComputeKernel := triton {
+  x := tl.cast(0x7fc00001, tl.float32, bitcast=True)
+}
+
+example : ComputeOp.constToAlgorithm? .fp32 ⟨0x7f800000#32⟩ = .ok Op.posInf := by
+  have h : Float32Bits.decodeRat ⟨0x7f800000#32⟩ = none := by decide +kernel
+  simp only [ComputeOp.constToAlgorithm?, h]; rfl
+
+example : ComputeOp.constToAlgorithm? .fp32 ⟨0xff800000#32⟩ = .ok Op.negInf := by
+  have h : Float32Bits.decodeRat ⟨0xff800000#32⟩ = none := by decide +kernel
+  simp only [ComputeOp.constToAlgorithm?, h]; rfl
+
+/-- The three values these patterns evaluate to. -/
+example (s : BlockState) :
+    evalOp Op.posInf s = some (Tile.scalar Ext.posInf) ∧
+    evalOp Op.negInf s = some (Tile.scalar Ext.negInf) ∧
+    evalOp Op.nan s = some (Tile.scalar Ext.nan) :=
+  ⟨evalOp_posInf s, evalOp_negInf s, evalOp_nan s⟩
 
 end VeriTile.Bench.Tests.Float32FiniteDecode
 

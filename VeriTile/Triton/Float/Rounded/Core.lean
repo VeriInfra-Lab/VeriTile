@@ -17,79 +17,14 @@ open VeriTile Triton FP.Structural FP.Guarded FP.ScalarArithmetic
 open Classical
 noncomputable section
 
-/-- A floating value: a real number, an infinity, or NaN. Signed zeros and NaN
-payloads are not distinguished. -/
-inductive Ext where
-  | fin (x : ℝ) | posInf | negInf | nan
+/-! The floating value `Ext` (a real number, an infinity or NaN) and its
+arithmetic are the core semantics' own: `VeriTile.Triton.Ext`. -/
+end
+end VeriTile.Bench.RoundedExt
 
-instance : Inhabited Ext := ⟨.fin 0⟩
-
-namespace Ext
-def neg : Ext → Ext
-  | fin x => fin (-x) | posInf => negInf | negInf => posInf | nan => nan
-
-/-- `true` for a positive value, used for the sign of an infinite product. -/
-def positive : Ext → Bool
-  | fin x => decide (0 < x) | posInf => Bool.true | _ => Bool.false
-
-def isZero : Ext → Bool
-  | fin x => decide (x = 0) | _ => Bool.false
-
-def add : Ext → Ext → Ext
-  | nan, _ | _, nan => nan
-  | fin a, fin b => fin (a + b)
-  | posInf, negInf | negInf, posInf => nan
-  | posInf, _ | _, posInf => posInf
-  | negInf, _ | _, negInf => negInf
-
-def mul : Ext → Ext → Ext
-  | nan, _ | _, nan => nan
-  | fin a, fin b => fin (a * b)
-  | a, b => if a.isZero || b.isZero then nan
-            else if a.positive == b.positive then posInf else negInf
-
-def div : Ext → Ext → Ext
-  | nan, _ | _, nan => nan
-  | fin a, fin b =>
-      if b = 0 then (if a = 0 then nan else if 0 < a then posInf else negInf) else fin (a / b)
-  | fin _, _ => fin 0
-  | a, fin b => if a.positive == decide (0 ≤ b) then posInf else negInf
-  | _, _ => nan
-
-def abs : Ext → Ext
-  | fin x => fin |x| | nan => nan | _ => posInf
-
-/-- Ordered comparison; false whenever an operand is NaN. -/
-def lt : Ext → Ext → Bool
-  | nan, _ | _, nan => Bool.false
-  | fin a, fin b => decide (a < b)
-  | negInf, negInf => Bool.false
-  | negInf, _ => Bool.true
-  | _, negInf => Bool.false
-  | posInf, _ => Bool.false
-  | _, posInf => Bool.true
-
-def eq : Ext → Ext → Bool
-  | fin a, fin b => decide (a = b)
-  | posInf, posInf | negInf, negInf => Bool.true
-  | _, _ => Bool.false
-
-def le (a b : Ext) : Bool := a.lt b || a.eq b
-
-/-- Maximum that ignores a NaN operand when the other is a number. -/
-def maxNum : Ext → Ext → Ext
-  | nan, b => b
-  | a, nan => a
-  | a, b => if a.lt b then b else a
-
-def minNum : Ext → Ext → Ext
-  | nan, b => b
-  | a, nan => a
-  | a, b => if b.lt a then b else a
-
-def isFin : Ext → Bool
-  | fin _ => Bool.true | _ => Bool.false
-
+namespace VeriTile.Triton.Ext
+open Classical
+noncomputable section
 /-- Integer power. -/
 def powi : Ext → ℤ → Ext
   | nan, _ => nan
@@ -110,7 +45,14 @@ def pow : Ext → Ext → Ext
   | posInf, posInf => posInf
   | posInf, negInf => fin 0
   | negInf, _ => nan
-end Ext
+end
+end VeriTile.Triton.Ext
+
+namespace VeriTile.Bench.RoundedExt
+open VeriTile Triton FP.Structural FP.Guarded FP.ScalarArithmetic
+open Classical
+noncomputable section
+
 
 /-- Exact (unrounded) result of each two-operand primitive. -/
 def binaryExact : Binary → Ext → Ext → Ext
@@ -496,7 +438,9 @@ def algebraOf (r : Rounding) (plans : Plans) : Algebra Ext where
   unary p op a := match op with
     | .neg _ => a.neg
     | .abs _ => a.abs
-    | .minPosInf => a
+    | .minPosInf => match a with
+      | .nan => .posInf
+      | a => a
     | .exp => expOf r p a
     | .sigmoid => sigmoidOf r p a
     | op => match a with

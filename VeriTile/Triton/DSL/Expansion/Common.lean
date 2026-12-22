@@ -1923,7 +1923,8 @@ def paddingOptionTerm (s : String) : MacroM (TSyntax `term) := do
   match s with
   | "" => `(PaddingOption.unspecified)
   | "zero" => `(PaddingOption.zero)
-  | other => Macro.throwError ("padding_option: unsupported value `" ++ other ++ "`; only empty or zero padding is modeled")
+  | "nan" => `(PaddingOption.nan)
+  | other => Macro.throwError ("padding_option: unsupported value `" ++ other ++ "`; Triton accepts \"zero\" and \"nan\"")
 
 def uint32BitsTerm (bits : Nat) : MacroM (TSyntax `term) := do
   let bitsNat : TSyntax `term := ⟨Syntax.mkNumLit (toString bits)⟩
@@ -2043,24 +2044,12 @@ def ensureAlgorithmOnly (ctx : String) (e : EOut) : MacroM Unit := do
     Macro.throwError
       (ctx ++ ": compute-only expressions such as runtime tl.bitcast must be assigned or stored directly before algorithm-layer composition")
 
-/-- Macro-time IEEE 754 binary32 bit-pattern triage. Throws on encodings
-that AlgorithmCorrect_without_Rounding does not model (NaN/Inf `exp = 255`), so the algorithm-side `Op.const` term emitted below is always
-backed by a `decodeRat` value that elaborates to `some _`. This is the
-single point that decides whether a `tl.bitcast` literal is admissible in
-AlgorithmCorrect_without_Rounding — there is no runtime `Except.error` fallback downstream. -/
-def validateFp32BitsForAlg (bits : Nat) : MacroM Unit := do
-  let exp := (bits / (2 ^ 23)) % 256
-  if exp = 255 then
-    Macro.throwError
-      "tl.bitcast(..., tl.float32): NaN/Inf fp32 (exponent field 255) is not modeled in AlgorithmCorrect_without_Rounding"
-
-/-- Emit the algorithm-side `Op.const` term for a validated fp32 bit pattern.
+/-- Emit the algorithm-side `Op.const` term for a finite fp32 bit pattern.
 
 `Float32Bits.decodeRat` is the single authoritative decoder; the elaborator
 reduces it on the concrete `BitVec 32` literal. The `Option.get` proof
-obligation `(by decide)` is a defense-in-depth check: if `validateFp32BitsForAlg`
-ever lets through an `exp = 255` pattern, elaboration fails loudly here
-rather than silently substituting a placeholder constant. -/
+obligation `(by decide)` fails on an `exp = 255` pattern, which
+`computeLiteralAlgTerm` routes to the infinity and NaN operations instead. -/
 def fp32ConstFromBitsTerm (bits : Nat) : MacroM (TSyntax `term) := do
   let bitsNat : TSyntax `term := ⟨Syntax.mkNumLit (toString bits)⟩
   `(Op.const
@@ -2077,6 +2066,11 @@ def computeLiteralAlgTerm (dtype : CInfo) (bits : Nat) :
       let payload ← int32BitsTerm bits
       `(Op.constInt ($payload).toInt)
   | .fp32 =>
-      fp32ConstFromBitsTerm bits
+      -- Exponent field 255: an infinity when the fraction is zero, else NaN.
+      if (bits / 2 ^ 23) % 256 == 255 then
+        if bits % 2 ^ 23 != 0 then `(Op.nan)
+        else if bits / 2 ^ 31 == 0 then `(Op.posInf) else `(Op.negInf)
+      else
+        fp32ConstFromBitsTerm bits
 
 end VeriTile.Triton.DSL

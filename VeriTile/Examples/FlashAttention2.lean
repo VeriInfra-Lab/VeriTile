@@ -214,6 +214,19 @@ private theorem fa2_two_block_denominator_common_shift {M D Bk : Nat}
     congr 1
     ring_nf
 
+/-- A nonzero two-block normalizer means the key blocks are nonempty. -/
+private theorem fa2_two_block_pos_of_lFree_ne_zero {M D Bk : Nat}
+    (Q : TileIndex [M, D] → ℝ) (K : TileIndex [Bk * 2, D] → ℝ)
+    (scale : ℝ) (i : Fin M)
+    (h : StreamingAccumulator.lFree Q K scale 2 (le_refl 2) i ≠ 0) : 0 < Bk := by
+  rcases Nat.eq_zero_or_pos Bk with hBk | hBk
+  · subst hBk
+    refine absurd ?_ h
+    have h0 := fa2_two_block_denominator_common_shift Q K scale 0 i
+    simp [fa2TwoBlockDenomLeft, fa2TwoBlockDenomRight] at h0
+    exact h0.symm
+  · exact hBk
+
 private theorem fa2_two_block_numerator_common_shift {M D Bk : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [Bk * 2, D] → ℝ)
     (scale : ℝ) (m : ℝ) (idx : TileIndex [M, D]) :
@@ -822,7 +835,7 @@ theorem fa2BackwardAtomicDQTwoBlockPartitionKernel_statefulTrace_blockContributi
         ((TileShape.allIndices [M, D]).filterMap fun i =>
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (FA1Backward.dQBlockContribution Q K V dO LSE scale block i))))
+            (Ext.fin (FA1Backward.dQBlockContribution Q K V dO LSE scale block i))))
         final := by
   let sPre : BlockState :=
     FA1Backward.fa1BackwardAtomicDQPreAtomicState
@@ -888,7 +901,7 @@ specification fa2BackwardAtomicDQTwoBlockPartitionKernel_statefulTrace_blockCont
         ((TileShape.allIndices [M, D]).filterMap fun i =>
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (FA1Backward.dQBlockContribution Q K V dO LSE scale block i))))
+            (Ext.fin (FA1Backward.dQBlockContribution Q K V dO LSE scale block i))))
         final := by
   let sPre : BlockState :=
     FA1Backward.fa1BackwardAtomicDQPreAtomicState
@@ -1119,7 +1132,7 @@ specification fa2BackwardAtomicDQCausalTwoBlockPartitionKernel_statefulTrace_blo
         ((TileShape.allIndices [M, D]).filterMap fun i =>
           some (Stmt.atomicTraceEvent tid dQReg
             (Offset.rowMajor2D (rows := M) (cols := D) 0 D i) .real
-            (some (FA1Backward.dQBlockContributionCausal Q K V dO LSE scale block i))))
+            (Ext.fin (FA1Backward.dQBlockContributionCausal Q K V dO LSE scale block i))))
         final := by
   let sPre : BlockState :=
     FA1Backward.fa1BackwardAtomicDQCausalPreAtomicState
@@ -1633,7 +1646,7 @@ specification fa2ScalarScoreMaxKernel_correct_view
           (Tile.vec fun i => i.val))).setReg
       "scores" TileDType.real [n + 1]
       { data := fun i =>
-          some (s.readMem scoreReg
+          Ext.fin (s.readMem scoreReg
             (NumericDType.nat.add
               (NumericDType.nat.mul (s.pids 0) (n + 1)) i.1)) }) with hStScores
   have hMaxEval :
@@ -1641,7 +1654,7 @@ specification fa2ScalarScoreMaxKernel_correct_view
         some (Tile.scalar
           ((Finset.univ : Finset (Fin (n + 1))).sup
             (fun j : Fin (n + 1) =>
-              ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : WithBot ℝ)))) := by
+              ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : Ext)))) := by
     subst stScores
     rw [VeriTile.Triton.evalOp_reduceMax]
     unfold Tile.reduceMax
@@ -1652,11 +1665,11 @@ specification fa2ScalarScoreMaxKernel_correct_view
       change (((Finset.univ : Finset (Fin (n + 1))).sup'
           (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
           (fun j : Fin (n + 1) =>
-            s.readMem scoreReg (s.pids 0 * (n + 1) + j.val)) : ℝ) : WithBot ℝ) =
+            s.readMem scoreReg (s.pids 0 * (n + 1) + j.val)) : ℝ) : Ext) =
         (Finset.univ : Finset (Fin (n + 1))).sup
           (fun j : Fin (n + 1) =>
-            ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : WithBot ℝ))
-      rw [← WithBot.sup'_coe]
+            ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : Ext))
+      rw [← Ext.sup'_coe]
       rw [Finset.sup'_eq_sup]
     · have : 0 < TileShape.axisDim [n + 1] (0 : Fin [n + 1].length) := by
         change 0 < n + 1
@@ -1670,32 +1683,32 @@ specification fa2ScalarScoreMaxKernel_correct_view
           (some (Tile.scalar
             ((Finset.univ : Finset (Fin (n + 1))).sup
               (fun j : Fin (n + 1) =>
-                ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : WithBot ℝ))))).bind
+                ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : Ext))))).bind
             fun v => some (stScores.setReg "m" TileDType.real [] v) with
         | some s' =>
           match
             (s'.regs TileDType.real [] "m").bind fun values =>
               (s'.regs TileDType.nat [] "pid").bind fun a =>
                 some (s'.writeMem mReg (a.data PUnit.unit)
-                  (WithBot.unbotD 0 (values.data PUnit.unit))) with
+                  (Ext.unbotD 0 (values.data PUnit.unit))) with
           | some s' => some s'
           | none => none
         | none => none) = some s' := by
     rw [← hMaxEval]
     exact hExec
   simp [hStScores, BlockState.writeMem_readMem, Finset.sup'_eq_sup,
-    WithBot.unbotD_sup'_some] at hExecReduced
+    Ext.unbotD_sup'_some] at hExecReduced
   subst s'
   simp [BlockState.writeMem_readMem]
-  change WithBot.unbotD (0 : ℝ)
+  change Ext.unbotD (0 : ℝ)
       ((Finset.univ : Finset (Fin (n + 1))).sup
         (fun j : Fin (n + 1) =>
-          ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : WithBot ℝ))) =
+          ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : Ext))) =
     TiledLogSumExp.blockMax hBk scores
   rw [← Finset.sup'_eq_sup
     (H := (⟨⟨0, hBk⟩, Finset.mem_univ _⟩ :
       (Finset.univ : Finset (Fin (n + 1))).Nonempty))]
-  rw [WithBot.sup'_coe
+  rw [Ext.sup'_coe
     (s := (Finset.univ : Finset (Fin (n + 1))))
     (h := (⟨⟨0, hBk⟩, Finset.mem_univ _⟩ :
       (Finset.univ : Finset (Fin (n + 1))).Nonempty))
@@ -1740,23 +1753,13 @@ specification fa2ScalarScoreMaxKernel_loaded_of_agrees
     _ = tileMax hBk scores := by
       simpa [ComputeCorrect.WriteMap.scalar] using hOut
 
-private theorem option_max_eq_withbot_max_local (a b : WithBot ℝ) :
-    @max (Option ℝ) Option.instMax a b = max a b := by
+private theorem option_max_eq_withbot_max_local (a b : Ext) :
+    max a b = max a b := by
   cases a <;> cases b <;> rfl
 
 private theorem unbotD_optionMax_some_eq_real_max (a b : ℝ) :
-    WithBot.unbotD 0 (@max (Option ℝ) Option.instMax (some a) (some b)) = max a b := by
-  rw [option_max_eq_withbot_max_local]
-  change WithBot.unbotD 0 (max (((a : ℝ) : WithBot ℝ)) (((b : ℝ) : WithBot ℝ))) =
-    max a b
-  by_cases h : a ≤ b
-  · have hw : ((a : ℝ) : WithBot ℝ) ≤ ((b : ℝ) : WithBot ℝ) := by exact_mod_cast h
-    rw [max_eq_right hw, max_eq_right h]
-    simp
-  · have hle : b ≤ a := le_of_not_ge h
-    have hw : ((b : ℝ) : WithBot ℝ) ≤ ((a : ℝ) : WithBot ℝ) := by exact_mod_cast hle
-    rw [max_eq_left hw, max_eq_left hle]
-    simp
+    Ext.unbotD 0 (max (Ext.fin a) (Ext.fin b)) = max a b := by
+  simp
 
 def fa2ScalarMergedMaxKernel
     (mLeftReg mRightReg mMergedReg : RegionName) : ComputeKernel := triton {
@@ -1788,10 +1791,6 @@ specification fa2ScalarMergedMaxKernel_correct_view
   subst s'
   intro _
   simp [ComputeCorrect.WriteMap.scalar, BlockState.writeMem_readMem]
-  change WithBot.unbotD 0
-      (@max (Option ℝ) Option.instMax (some mLeft) (some mRight)) =
-    max mLeft mRight
-  exact unbotD_optionMax_some_eq_real_max mLeft mRight
 
 /-- State-parametric handoff for a scalar merged-max producer. -/
 specification fa2ScalarMergedMaxKernel_loaded_of_agrees
@@ -2023,12 +2022,12 @@ specification fa2ScalarFragmentSummaryKernel_correct_view
   · simp [exec, fa2ScalarFragmentSummaryKernel, stepStmts, stepStmt, evalOp,
       hm, Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-      NumericDType.sub, WithBot.realExp, fa2ScalarFragmentDenom,
+      NumericDType.sub, Ext.realExp, fa2ScalarFragmentDenom,
       BlockState.writeMemTyped_real] at hExec ⊢
     repeat unfold evalOp at hExec
     simp [Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-      NumericDType.sub, WithBot.realExp] at hExec
+      NumericDType.sub, Ext.realExp] at hExec
     subst s'
     simp [hOutNe, TileShape.insertAxisIndex]
     refine Finset.sum_congr rfl ?_
@@ -2037,12 +2036,12 @@ specification fa2ScalarFragmentSummaryKernel_correct_view
   · simp [exec, fa2ScalarFragmentSummaryKernel, stepStmts, stepStmt, evalOp,
       hm, Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-      NumericDType.sub, WithBot.realExp, fa2ScalarFragmentNumer,
+      NumericDType.sub, Ext.realExp, fa2ScalarFragmentNumer,
       BlockState.writeMemTyped_real] at hExec ⊢
     repeat unfold evalOp at hExec
     simp [Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-      NumericDType.sub, WithBot.realExp] at hExec
+      NumericDType.sub, Ext.realExp] at hExec
     subst s'
     simp [TileShape.insertAxisIndex]
     refine Finset.sum_congr rfl ?_
@@ -2068,7 +2067,7 @@ specification fa2_score_fragment_tile_eq {M D Bk : Nat}
     (scale : ℝ) :
     Tile.bop NumericDType.real.mul Broadcast.scalarR
         (Tile.dot [] (Tile.ofReal Q) (Tile.transpose [] (Tile.ofReal K)))
-        (Tile.scalar ((scale : ℝ) : WithBot ℝ)) =
+        (Tile.scalar ((scale : ℝ) : Ext)) =
       Tile.ofReal (fa2ScoreFragmentSpec Q K scale) := by
   ext idx
   rcases idx with ⟨i, j, u⟩
@@ -2428,7 +2427,8 @@ specification fa2ScalarTwoBlockForwardKernel_correct_view
     (hValuesRight : InputLoadedAt s valueRightReg Bk valuesRight)
     (hmLeft : s.readMem mLeftReg s.pid = mLeft)
     (hmRight : s.readMem mRightReg s.pid = mRight)
-    (hmMerged : s.readMem mMergedReg s.pid = mMerged) :
+    (hmMerged : s.readMem mMergedReg s.pid = mMerged)
+    (hBk : 0 < Bk) :
     ComputeCorrect.Realizes_without_Rounding
       (kernel := fa2ScalarTwoBlockForwardKernel
         scoreLeftReg valueLeftReg scoreRightReg valueRightReg
@@ -2443,22 +2443,31 @@ specification fa2ScalarTwoBlockForwardKernel_correct_view
   subst s0
   replace hExec := stepStmts_of_exec hExec
   have hRead := hExec
-  simp [exec, fa2ScalarTwoBlockForwardKernel, stepStmts, stepStmt, evalOp,
+  have hne : ∀ (a b : ℝ) (f g : Fin Bk → ℝ),
+      Real.exp a * ∑ x, Real.exp (f x) + Real.exp b * ∑ x, Real.exp (g x) ≠ 0 :=
+    fun a b f g => (add_pos
+      (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))
+      (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))).ne'
+  simp [exec, fa2ScalarTwoBlockForwardKernel, stepStmts, stepStmt, evalOp, hne,
     hmLeft, hmRight, hmMerged, Tile.bop, Tile.uop, Tile.reduceSum,
     Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
     NumericDType.add, NumericDType.mul, NumericDType.sub, NumericDType.div,
-    WithBot.realExp, WithBot.realDiv, fa2ScalarFragmentDenom,
+    Ext.realExp, Ext.realDiv, fa2ScalarFragmentDenom,
     fa2ScalarFragmentNumer, fa2ScalarTwoBlockForwardTileSpec,
     BlockState.writeMemTyped_real] at hRead ⊢
   repeat unfold evalOp at hRead
   simp [Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
     TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-    NumericDType.sub, NumericDType.div, WithBot.realExp, WithBot.realDiv,
+    NumericDType.sub, NumericDType.div, Ext.realExp, Ext.realDiv, hne,
     fa2ScalarFragmentDenom, fa2ScalarFragmentNumer,
     fa2ScalarTwoBlockForwardTileSpec, BlockState.writeMemTyped_real] at hRead
   subst s'
   intro _
   simp [ComputeCorrect.WriteMap.scalar, TileShape.insertAxisIndex]
+  rw [if_neg]; swap
+  · exact (add_pos
+      (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))
+      (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))).ne'
   have hOL :
       (∑ x : Fin Bk,
         Real.exp (s.readMem scoreLeftReg (s.pids 0 * Bk + x.val) - mLeft) *
@@ -2569,6 +2578,7 @@ specification fa2ScalarTwoBlockForwardKernel_attentionReal_view
       V (StreamingAccumulator.blockIndex Bk 2 1 two_block1_le j, idx.2.1, PUnit.unit))
     mLeft mRight mMerged
     hScoresLeft hValuesLeft hScoresRight hValuesRight hmLeft hmRight hmMerged
+    (fa2_two_block_pos_of_lFree_ne_zero Q K scale idx.1 hlFree)
   apply ComputeKernel.computeCorrect_of_toAlgKernel rfl
   intro s0 s' hExec hs0
   subst s0
@@ -3100,12 +3110,12 @@ specification fa2ScalarTwoBlockForwardKernel_forAll_attentionReal4D_view
     simp [exec, fa2ScalarTwoBlockForwardKernel, stepStmts, stepStmt, evalOp,
       Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-      NumericDType.sub, NumericDType.div, WithBot.realExp, WithBot.realDiv,
+      NumericDType.sub, NumericDType.div, Ext.realExp, Ext.realDiv,
       BlockState.writeMemTyped_real, hBlock, hBlock']
     repeat unfold evalOp
     simp [Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-      NumericDType.sub, NumericDType.div, WithBot.realExp, WithBot.realDiv,
+      NumericDType.sub, NumericDType.div, Ext.realExp, Ext.realDiv,
       BlockState.writeMemTyped_real]
   refine ⟨s', hExec, ?_⟩
   unfold ComputeCorrect.Realizes_without_Rounding ComputeKernel.ExecCorrect
@@ -3158,7 +3168,8 @@ theorem fa2ScalarTwoFragmentMergeKernel_correct
     (hmRight : s.readMem mRightReg s.pid = mRight)
     (hlRight : s.readMem lRightReg s.pid = lRight)
     (hoRight : s.readMem oRightReg s.pid = oRight)
-    (hmMerged : s.readMem mMergedReg s.pid = mMerged) :
+    (hmMerged : s.readMem mMergedReg s.pid = mMerged)
+    (hDenom : Real.exp (mLeft - mMerged) * lLeft + Real.exp (mRight - mMerged) * lRight ≠ 0) :
     observeRowAt
         (exec (fa2ScalarTwoFragmentMergeKernel
           mLeftReg lLeftReg oLeftReg mRightReg lRightReg oRightReg mMergedReg outReg) s)
@@ -3167,8 +3178,8 @@ theorem fa2ScalarTwoFragmentMergeKernel_correct
   simp [observeRowAt, exec, fa2ScalarTwoFragmentMergeKernel,
     fa2ScalarTwoFragmentMergeSpec, stepStmts, stepStmt, evalOp, hmLeft, hlLeft,
     hoLeft, hmRight, hlRight, hoRight, hmMerged, Tile.bop, Tile.uop, NumericDType.add,
-    NumericDType.sub, NumericDType.mul, NumericDType.div, WithBot.realExp,
-    WithBot.realAdd, WithBot.realSub, WithBot.realMul, WithBot.realDiv,
+    NumericDType.sub, NumericDType.mul, NumericDType.div, Ext.realExp,
+    Ext.realAdd, Ext.realSub, Ext.realMul, Ext.realDiv, hDenom,
     BlockState.writeMemTyped_real]
 
 /-- Compute-facing surface for the scalar FA-2 merge-stage kernel. -/
@@ -3182,7 +3193,8 @@ specification fa2ScalarTwoFragmentMergeKernel_correct_view
     (hmRight : s.readMem mRightReg s.pid = mRight)
     (hlRight : s.readMem lRightReg s.pid = lRight)
     (hoRight : s.readMem oRightReg s.pid = oRight)
-    (hmMerged : s.readMem mMergedReg s.pid = mMerged) :
+    (hmMerged : s.readMem mMergedReg s.pid = mMerged)
+    (hDenom : Real.exp (mLeft - mMerged) * lLeft + Real.exp (mRight - mMerged) * lRight ≠ 0) :
     ComputeCorrect.Realizes_without_Rounding
       (kernel := fa2ScalarTwoFragmentMergeKernel
         mLeftReg lLeftReg oLeftReg mRightReg lRightReg oRightReg mMergedReg outReg)
@@ -3196,7 +3208,7 @@ specification fa2ScalarTwoFragmentMergeKernel_correct_view
   have hview := fa2ScalarTwoFragmentMergeKernel_correct
     mLeftReg lLeftReg oLeftReg mRightReg lRightReg oRightReg mMergedReg outReg
     s mLeft lLeft oLeft mRight lRight oRight mMerged
-    hmLeft hlLeft hoLeft hmRight hlRight hoRight hmMerged
+    hmLeft hlLeft hoLeft hmRight hlRight hoRight hmMerged hDenom
   rw [hExec] at hview
   intro _
   simpa [observeRowAt, ComputeCorrect.WriteMap.scalar] using hview
@@ -3242,6 +3254,12 @@ specification fa2ScalarTwoFragmentMergeKernel_attentionReal_view
     mLeftReg lLeftReg oLeftReg mRightReg lRightReg oRightReg mMergedReg outReg
     s mLeft lLeft oLeft mRight lRight oRight mMerged
     hmLeft hlLeftMem hoLeftMem hmRight hlRightMem hoRightMem hmMerged
+    (by
+      have hBk := fa2_two_block_pos_of_lFree_ne_zero Q K scale idx.1 hlFree
+      rw [hlLeft, hlRight]
+      exact (add_pos
+        (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))
+        (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))).ne')
   rw [hExec] at hmerge
   intro _
   have hSpec :

@@ -46,7 +46,7 @@ specification mhc_width_correctness (tau : ℝ) (hτ : tau ≠ 0) :
   · intro bounds s h1 h2 h3 h4 h5
     exact mhcWidth_traceSafe tau bounds s h1 h2 h3 h4 h5
   · intro s₀ res hRes hPre h1 h2 h3
-    exact mhcWidth_region_run tau s₀ res hRes hPre h1 h2 h3
+    exact mhcWidth_region_run tau hτ s₀ res hRes hPre h1 h2 h3
 
 section Optimized
 
@@ -68,12 +68,12 @@ specification mhc_width_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     simpa [optimizedIO, mhcWidthIO, Kernel.TraceSafe, optimizedKernel, scalarKernel, mhcWidthConnectionKernel,
       Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
       MemAccess.SafeAt, stepStmt, evalOp.eq_def,
-      Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, mul_comm]
+      Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, mul_comm, hτ]
       using mhcWidth_traceSafe tau bounds s h1 h2 h3 h4 h5
   · intro s res hRes hPre h1 h2 h3
     change ∃ s1, exec (optimizedKernel tau).toAlgKernel s = some s1 ∧ _
-    rw [optimized_exec]
-    exact mhcWidth_region_run tau s res hRes hPre h1 h2 h3
+    rw [optimized_exec _ hτ]
+    exact mhcWidth_region_run tau hτ s res hRes hPre h1 h2 h3
 
 #axiomsClean mhc_width_optimized_correctness
 #stmtSurfaceSubset mhc_width_optimized_correctness ⊆

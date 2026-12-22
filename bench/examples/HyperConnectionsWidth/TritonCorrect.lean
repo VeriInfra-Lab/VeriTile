@@ -38,7 +38,7 @@ private theorem scalar_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) 
     simp only [mhcWidthIO, Nat.zero_add] at h1 h2 h3 h4 h5
     exact scalar_traceSafe_strict Bool.false tau R bounds s h1 h2 h3 h4 h5
   · intro s xs ys zs _ _ hx hy hz
-    obtain ⟨t, he, hv1, hv2, hf⟩ := mhcWidth_region_run tau s xs ys zs hx hy hz
+    obtain ⟨t, he, hv1, hv2, hf⟩ := mhcWidth_region_run tau hτ s xs ys zs hx hy hz
     refine ⟨t, ?_, fun j => ?_, fun j => ?_, hf⟩
     · unfold execR
       unfold exec at he
@@ -48,10 +48,10 @@ private theorem scalar_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) 
       exact he
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg some (hv1 j)
+      exact congrArg Ext.fin (hv1 j)
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg some (hv2 j)
+      exact congrArg Ext.fin (hv2 j)
 
 private theorem optimized_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
     (optimizedIO tau).ImplementsR (MachineModel.strict R) .real .real fun res hRes hPre =>
@@ -64,9 +64,9 @@ private theorem optimized_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingMode
     simp only [optimizedIO, mhcWidthIO, Nat.zero_add] at h1 h2 h3 h4 h5
     exact scalar_traceSafe_strict Bool.true tau R bounds s h1 h2 h3 h4 h5
   · intro s xs ys zs _ _ hx hy hz
-    obtain ⟨t, he, hv1, hv2, hf⟩ := mhcWidth_region_run tau s xs ys zs hx hy hz
+    obtain ⟨t, he, hv1, hv2, hf⟩ := mhcWidth_region_run tau hτ s xs ys zs hx hy hz
     refine ⟨t, ?_, fun j => ?_, fun j => ?_, hf⟩
-    · rw [← optimized_exec] at he
+    · rw [← optimized_exec _ hτ] at he
       unfold execR
       unfold exec at he
       have h := scalar_strict_eq Bool.true tau R s
@@ -75,10 +75,10 @@ private theorem optimized_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingMode
       exact he
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg some (hv1 j)
+      exact congrArg Ext.fin (hv1 j)
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg some (hv2 j)
+      exact congrArg Ext.fin (hv2 j)
 
 /-- The scalar width kernel under Triton 3.7.1's default integer semantics
 (`debug=False`), for every launch. -/
@@ -166,10 +166,10 @@ private theorem matrix_strict (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
       exact he'
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      simpa only [residualFormula] using congrArg some (hv1 j)
+      simpa only [residualFormula] using congrArg Ext.fin (hv1 j)
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      simpa only [branchFormula] using congrArg some (hv2 j)
+      simpa only [branchFormula] using congrArg Ext.fin (hv2 j)
 
 /-- Both matrix kernels under Triton 3.7.1's default integer semantics
 (`debug=False`). -/

@@ -49,12 +49,12 @@ private theorem widened_byte (byte : Int) :
 
 theorem real_byte_is_not_integer_conversion :
     VeriTile.Triton.evalOp widenedByte (realState 60) =
-      some (Tile.scalar (some (1 : ℝ))) := by
+      some (Tile.scalar (Ext.fin (1 : ℝ))) := by
   rw [widened_byte]
   norm_num [-Tile.scalar_eta, Float8E5Bits.decodeTile, Float8E5Bits.isInt8,
     Float8E5Bits.decodeRat, Float8E5Bits.ofInt, Float8E5Bits.exponent,
     Float8E5Bits.fraction, Float8E5Bits.sign, Tile.scalar, FloatDType.cast,
-    FloatDType.ofReal, FloatDType.ofWithBot, FloatDType.toWithBot, Int.toNat]
+    FloatDType.ofReal, FloatDType.ofExt, FloatDType.toExt, Int.toNat]
 
 theorem real_infinity_has_no_projection :
     VeriTile.Triton.evalOp widenedByte (realState 124) = none := by

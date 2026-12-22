@@ -51,13 +51,13 @@ private theorem twopass_strict (N stride g : Nat) (hBlock : N.isPowerOfTwo)
     · have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
       simp only [twopassGridIO, twopassIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply, hi, Nat.zero_add]
-      refine congrArg some (hm.trans ?_)
+      refine congrArg Ext.fin (hm.trans ?_)
       simp [twoPassMean]
       rfl
     · have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
       simp only [twopassGridIO, twopassIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply, hi, Nat.zero_add]
-      refine congrArg some (hv.trans ?_)
+      refine congrArg Ext.fin (hv.trans ?_)
       simp [twoPassS, twoPassMean]
       rfl
     · apply hf r o
@@ -92,7 +92,7 @@ theorem twopass_welford_triton_debug (N stride g : Nat) (hBlock : N.isPowerOfTwo
 def onlineGridIO (N stride g : Nat) : KernelIO₁ₓ₂ :=
   { onlineIO N stride with grid := some g }
 
-private theorem online_strict (N stride g : Nat) (hWord : N < 2^64)
+private theorem online_strict (N stride g : Nat) (hWord : N < 2^64) (hN : 0 < N)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     (onlineGridIO N stride g).ImplementsR (MachineModel.strict R) .real .real fun xs =>
       ((fun _ => (∑ i, xs i) / N),
@@ -108,20 +108,20 @@ private theorem online_strict (N stride g : Nat) (hWord : N < 2^64)
   · intro s xs hg _ hx
     rw [halg]
     obtain ⟨t, he, hm, hv, hf⟩ :=
-      online_strict_run N stride hWord R s xs (row_bound N stride g _ hgrid (hg g rfl)) hx
+      online_strict_run N stride hWord hN R s xs (row_bound N stride g _ hgrid (hg g rfl)) hx
     refine ⟨t, he, fun i => ?_, fun i => ?_, fun r o hm' hv' _ => ?_⟩
     · have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
       simp only [onlineGridIO, onlineIO, twopassIO, KernelIO₁ₓ₂.withKernel,
         BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply, hi, Nat.zero_add]
-      refine congrArg some (hm.trans ?_)
+      refine congrArg Ext.fin (hm.trans ?_)
       simp [twoPassMean]
       rfl
     · have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
       simp only [onlineGridIO, onlineIO, twopassIO, KernelIO₁ₓ₂.withKernel,
         BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply, hi, Nat.zero_add]
-      refine congrArg some (hv.trans ?_)
+      refine congrArg Ext.fin (hv.trans ?_)
       simp [twoPassS, twoPassMean]
       rfl
     · apply hf r o
@@ -135,20 +135,20 @@ private theorem online_strict (N stride g : Nat) (hWord : N < 2^64)
 /-- The online (loop) mean and variance under Triton 3.7.1's default integer
 semantics (`debug=False`). The loop reads `pid * stride + i` one element at a
 time; every such offset is an int32 value under the launch condition. -/
-theorem online_welford_triton (N stride g : Nat) (hWord : N < 2^64)
+theorem online_welford_triton (N stride g : Nat) (hWord : N < 2^64) (hN : 0 < N)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     onlineGridIO N stride g ⊨[triton R, .real, .real] fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) :=
-  (online_strict N stride g hWord hgrid R).triton_of_strict
+  (online_strict N stride g hWord hN hgrid R).triton_of_strict
 
 /-- The same result with `debug=True`. -/
-theorem online_welford_triton_debug (N stride g : Nat) (hWord : N < 2^64)
+theorem online_welford_triton_debug (N stride g : Nat) (hWord : N < 2^64) (hN : 0 < N)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     onlineGridIO N stride g ⊨[MachineModel.tritonDebug R, .real, .real] fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) :=
-  KernelIO₁ₓ₂.ImplementsR.of_strict _ (online_strict N stride g hWord hgrid R) IntMode.trap
+  KernelIO₁ₓ₂.ImplementsR.of_strict _ (online_strict N stride g hWord hN hgrid R) IntMode.trap
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

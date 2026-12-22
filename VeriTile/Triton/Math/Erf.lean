@@ -2,7 +2,7 @@
 VeriTile.Triton.Math.Erf
 
 Lightweight home of the Gauss error function used by the core semantics
-(`VeriTile.Triton.Semantics.TileOps` lifts it to `WithBot ℝ` for `Op.erf`).
+(`VeriTile.Triton.Semantics.TileOps` lifts it to `Ext` for `Op.erf`).
 
 Only the *definitions* live here — `gaussianKernel` and `realErf` — together
 with their definitional unfolding lemmas. The definition needs interval

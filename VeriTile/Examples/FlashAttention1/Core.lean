@@ -231,6 +231,7 @@ boundary K/V slice uses `sliceBH` (shape `[S_k, D]`) instead of
 derived inline via `attentionReal_row_eq`. -/
 theorem fa1_forward_correct_4D_causal_raw_of_step
     {B H S_q S_k D Bk numKVBlocks M : Nat}
+    (hBk : 0 < Bk) (hNumKVBlocks : 0 < numKVBlocks)
     (hSk : Bk * numKVBlocks = S_k)
     (qReg kReg vReg outReg : RegionName)
     (sQB sQH sQS sQD : Nat) (sKB sKH sKN sKD : Nat)
@@ -382,7 +383,7 @@ theorem fa1_forward_correct_4D_causal_raw_of_step
     have := hab
     simp only at this
     omega
-  exact fa1_forward_correct_strided_causal_raw_of_step (hShapes := hShapes)
+  exact fa1_forward_correct_strided_causal_raw_of_step (hShapes := hShapes) hBk hNumKVBlocks
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD
@@ -397,7 +398,7 @@ discharges the causal loop-step obligation using
 manual invariant-preservation proof. -/
 theorem fa1_forward_correct_4D_causal_raw
     {B H S_q S_k D Bk numKVBlocks M : Nat}
-    (hBk : 0 < Bk)
+    (hBk : 0 < Bk) (hNumKVBlocks : 0 < numKVBlocks)
     (hSk : Bk * numKVBlocks = S_k)
     (qReg kReg vReg outReg : RegionName)
     (sQB sQH sQS sQD : Nat) (sKB sKH sKN sKD : Nat)
@@ -441,7 +442,7 @@ theorem fa1_forward_correct_4D_causal_raw
                 (slice4DFlat Bk numKVBlocks K4D
                   ⟨s.pids 2, hPidB⟩ ⟨s.pids 1, hPidH⟩ hSk)
                 scale numKVBlocks idx.1) := by
-  exact fa1_forward_correct_4D_causal_raw_of_step (hShapes := hShapes) hSk
+  exact fa1_forward_correct_4D_causal_raw_of_step (hShapes := hShapes) hBk hNumKVBlocks hSk
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q4D K4D V4D scale s
@@ -497,7 +498,7 @@ theorem fa1_forward_correct_4D_causal
              ⟨s.pids 0 * M + idx.1.val, by have := idx.1.isLt; omega⟩,
              idx.2.1, PUnit.unit)) := by
   intro idx
-  rw [fa1_forward_correct_4D_causal_raw (hShapes := hShapes) hBk hSk
+  rw [fa1_forward_correct_4D_causal_raw (hShapes := hShapes) hBk hNumKVBlocks hSk
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q4D K4D V4D scale s

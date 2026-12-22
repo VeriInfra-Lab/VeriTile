@@ -98,11 +98,18 @@ def methods (X I L : RegionName) (M N : Nat) : ComputeKernel := triton {
 
 /-! ### What Triton rejects, and what the value model cannot say -/
 
-/-- error: tl.make_tensor_descriptor: padding_option="nan" is not supported: the value model has no NaN -/
-#guard_msgs in
-def nanPadding (X : RegionName) (M N : Nat) : ComputeKernel := triton {
+/-- `padding_option="nan"`: a lane outside the tensor reads NaN. -/
+def nanPadding (X : RegionName) (M : Nat) : ComputeKernel := triton {
   tl.region X = tl.float32
-  d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4], padding_option="nan")
+  d = tl.make_tensor_descriptor(X, shape=[M], strides=[1], block_shape=[4], padding_option="nan")
+  v = d.load([-1])
+}
+
+/-- error: tl.make_tensor_descriptor: padding_option must be "zero" or "nan" -/
+#guard_msgs in
+def otherPadding (X : RegionName) (M N : Nat) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4], padding_option="one")
 }
 
 /-- error: tl.make_tensor_descriptor: the last stride must be the literal 1; Triton rejects another -/
@@ -198,6 +205,14 @@ def boundTwice (X : RegionName) (M N : Nat) : ComputeKernel := triton {
   tl.region X = tl.float32
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
+}
+
+/-- error: tensor descriptor load: padding option `nan` is not supported for integer blocks; Triton rejects this -/
+#guard_msgs in
+def nanPaddingOnIntegers (X : RegionName) (M : Nat) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  d = tl.make_tensor_descriptor(X, shape=[M], strides=[1], block_shape=[4], padding_option="nan")
+  v = d.load([-1])
 }
 
 end VeriTile.Tests.TensorDescriptor

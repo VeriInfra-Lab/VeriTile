@@ -133,31 +133,31 @@ theorem adam_strict_run (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : B.isPowe
     rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _
           (BlockState.tileIndex1d_base_offset_injective _) (j, PUnit.unit)]
     unfold TiledOptimizer.lionParam TiledOptimizer.lionUpdateDir
-    simp only [hj, if_true, Option.map₂, Option.map, Option.bind, WithBot.map]
+    simp only [hj, if_true, Option.map₂, Option.map, Option.bind, Ext.map]
     rw [hx j hj, hy j hj, hz j hj]
     set m := zs j
     set g := ys j
     set p := xs j
     have heq : (m - g) * beta1 + g = beta1 * m + (1 - beta1) * g := by ring
     simp only [show (1.0 : ℝ) = 1 by norm_num, show (0.0 : ℝ) = 0 by norm_num,
-      WithBot.some_eq_coe, ← WithBot.coe_mul, ← WithBot.coe_add,
-      ← WithBot.coe_zero, ← WithBot.coe_one, WithBot.coe_lt_coe, WithBot.coe_eq_coe]
+      Ext.some_eq_coe, ← Ext.coe_mul, ← Ext.coe_add,
+      ← Ext.coe_zero, ← Ext.coe_one, Ext.coe_lt_coe, Ext.coe_eq_coe]
     by_cases hz0 : (m - g) * beta1 + g = 0
     · have hd : beta1 * m + (1 - beta1) * g = 0 := heq ▸ hz0
-      simp [hz0, hd, WithBot.some_eq_coe, WithBot.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
-      try simp only [← WithBot.coe_mul, ← WithBot.coe_add, WithBot.unbotD_coe]
+      simp [hz0, hd, Ext.some_eq_coe, Ext.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
+      try simp only [← Ext.coe_mul, ← Ext.coe_add, Ext.unbotD_coe]
       ring
     · by_cases hp : 0 < (m - g) * beta1 + g
       · have hd : 0 < beta1 * m + (1 - beta1) * g := heq ▸ hp
-        simp [hz0, hp, Real.sign_of_pos hd, WithBot.some_eq_coe, WithBot.unbotD_coe,
+        simp [hz0, hp, Real.sign_of_pos hd, Ext.some_eq_coe, Ext.unbotD_coe,
           FloatDType.cast, FloatDType.ofReal]
-        try simp only [← WithBot.coe_mul, ← WithBot.coe_add, WithBot.unbotD_coe]
+        try simp only [← Ext.coe_mul, ← Ext.coe_add, Ext.unbotD_coe]
         ring
       · have negative : (m - g) * beta1 + g < 0 := lt_of_le_of_ne (not_lt.mp hp) hz0
         have hd : beta1 * m + (1 - beta1) * g < 0 := heq ▸ negative
-        simp [hz0, hp, Real.sign_of_neg hd, WithBot.some_eq_coe, WithBot.unbotD_coe,
+        simp [hz0, hp, Real.sign_of_neg hd, Ext.some_eq_coe, Ext.unbotD_coe,
           FloatDType.cast, FloatDType.ofReal]
-        try simp only [← WithBot.coe_mul, ← WithBot.coe_add, WithBot.unbotD_coe]
+        try simp only [← Ext.coe_mul, ← Ext.coe_add, Ext.unbotD_coe]
         ring
   · intro j hj
     rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _
@@ -165,9 +165,9 @@ theorem adam_strict_run (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : B.isPowe
     rw [BlockState.foldl_writeMem_const_region_prop_masked_readMem_other
           ⟨"p"⟩ _ _ _ _ _ _ _ hne] at *
     simp only [hj, if_true, TiledOptimizer.lionMomentum, Option.map₂, Option.map, Option.bind,
-      WithBot.map, WithBot.some_eq_coe, WithBot.unbotD_coe]
+      Ext.map, Ext.some_eq_coe, Ext.unbotD_coe]
     rw [hy j hj, hz j hj]
-    ring
+    simp [Ext.realSub, Ext.realMul, Ext.realAdd] <;> ring
 
 theorem adam_erased_flattenOk (lr wd beta1 beta2 : ℝ) (n B : Nat) :
     ((update_fn_kernel ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩

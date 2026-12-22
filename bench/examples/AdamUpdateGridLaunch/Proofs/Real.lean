@@ -72,8 +72,9 @@ theorem update_fn_kernel_exp_avg_correct
           p_ptr _ _ _ _ _ _ _ hRegions]
     by_cases hi : s.pids 0 * BLOCK_SIZE + i.val < n_elements
     · simp only [hi, if_true, expAvgFullSpec, TiledOptimizer.lionMomentum,
-        linearOffset, BlockState.pid_eq, Option.map₂, Option.map, Option.bind, WithBot.map,
-        WithBot.some_eq_coe, WithBot.unbotD_coe]
+        linearOffset, BlockState.pid_eq, Option.map₂, Option.map, Option.bind, Ext.map,
+        Ext.some_eq_coe, Ext.unbotD_coe]
+      simp [Ext.realSub, Ext.realMul, Ext.realAdd]
       ring
     · simp [hi]
   · exact False.elim (hB (Nat.lt_of_le_of_lt (Nat.zero_le _) i.isLt))
@@ -108,29 +109,29 @@ theorem update_fn_kernel_p_correct
     · -- The realized masked `p` store equals the Lion parameter-update oracle.
       unfold pFullSpec TiledOptimizer.lionParam TiledOptimizer.lionUpdateDir
       simp only [linearOffset, hi, if_true, BlockState.pid_eq,
-        Option.map₂, Option.map, Option.bind, WithBot.map]
+        Option.map₂, Option.map, Option.bind, Ext.map]
       set m := s.readMem exp_avg_ptr (s.pids 0 * BLOCK_SIZE + i.val) with hm
       set g := s.readMem grad_ptr (s.pids 0 * BLOCK_SIZE + i.val) with hg
       set p := s.readMem p_ptr (s.pids 0 * BLOCK_SIZE + i.val) with hp
       have heq : (m - g) * beta1 + g = beta1 * m + (1 - beta1) * g := by ring
       simp only [show (1.0 : ℝ) = 1 by norm_num, show (0.0 : ℝ) = 0 by norm_num,
-        WithBot.some_eq_coe, ← WithBot.coe_mul, ← WithBot.coe_add,
-        ← WithBot.coe_zero, ← WithBot.coe_one, WithBot.coe_lt_coe, WithBot.coe_eq_coe]
+        Ext.some_eq_coe, ← Ext.coe_mul, ← Ext.coe_add,
+        ← Ext.coe_zero, ← Ext.coe_one, Ext.coe_lt_coe, Ext.coe_eq_coe]
       by_cases hz : (m - g) * beta1 + g = 0
       · have hd : beta1 * m + (1 - beta1) * g = 0 := heq ▸ hz
-        simp [hz, hd, WithBot.some_eq_coe, WithBot.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
-        try simp only [← WithBot.coe_mul, ← WithBot.coe_add, WithBot.unbotD_coe]
+        simp [hz, hd, Ext.some_eq_coe, Ext.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
+        try simp only [← Ext.coe_mul, ← Ext.coe_add, Ext.unbotD_coe]
         ring
       · by_cases hp : 0 < (m - g) * beta1 + g
         · have hd : 0 < beta1 * m + (1 - beta1) * g := heq ▸ hp
-          simp [hz, hp, Real.sign_of_pos hd, WithBot.some_eq_coe, WithBot.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
-          try simp only [← WithBot.coe_mul, ← WithBot.coe_add, WithBot.unbotD_coe]
+          simp [hz, hp, Real.sign_of_pos hd, Ext.some_eq_coe, Ext.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
+          try simp only [← Ext.coe_mul, ← Ext.coe_add, Ext.unbotD_coe]
           ring
         · have negative : (m - g) * beta1 + g < 0 :=
             lt_of_le_of_ne (not_lt.mp hp) hz
           have hd : beta1 * m + (1 - beta1) * g < 0 := heq ▸ negative
-          simp [hz, hp, Real.sign_of_neg hd, WithBot.some_eq_coe, WithBot.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
-          try simp only [← WithBot.coe_mul, ← WithBot.coe_add, WithBot.unbotD_coe]
+          simp [hz, hp, Real.sign_of_neg hd, Ext.some_eq_coe, Ext.unbotD_coe, FloatDType.cast, FloatDType.ofReal]
+          try simp only [← Ext.coe_mul, ← Ext.coe_add, Ext.unbotD_coe]
           ring
     · simp [hi]
   · exact False.elim (hB (Nat.lt_of_le_of_lt (Nat.zero_le _) i.isLt))
@@ -630,17 +631,15 @@ set_option maxHeartbeats 5000000
 
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
-theorem optional_add_comm (a b : Option ℝ) :
-    Option.map₂ (fun x y => x + y) a b = Option.map₂ (fun x y => x + y) b a :=
-  Option.map₂_comm add_comm
+theorem optional_add_comm (a b : Ext) :
+    Ext.realAdd a b = Ext.realAdd b a :=
+  Ext.add_comm' a b
 
 theorem optimized_exec (lr wd beta1 beta2 : ℝ) (n B : Nat) (s : BlockState) :
     exec (optimizedKernel lr wd beta1 beta2 n B).toAlgKernel s =
       exec (update_fn_kernel "p" "grad" "exp_avg" lr wd beta1 beta2 n B).toAlgKernel s := by
   simp [optimizedKernel, commuted_updateKernel, update_fn_kernel, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Tile.bop, Tile.cop, Tile.select, Tile.ptrAdd,
-      NumericDType.add, NumericDType.mul, NumericDType.sub,
-      ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, add_comm, optional_add_comm]
+    NumericDType.add, Ext.add_comm', Tile.bop]
 
 end Optimized
 

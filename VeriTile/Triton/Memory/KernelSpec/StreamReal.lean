@@ -59,8 +59,8 @@ theorem Implements.of_identityRounding (io : StreamMasked2DKernelIO₂)
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h
-  simpa [Implements, RoundingModel.triv, FloatDType.ofReal, FloatDType.ofWithBot,
-    WithBot.some_eq_coe] using h
+  simpa [Implements, RoundingModel.triv, FloatDType.ofReal, FloatDType.ofExt,
+    Ext.some_eq_coe] using h
 
 end VeriTile.Triton.StreamMasked2DKernelIO₂
 

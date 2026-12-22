@@ -104,12 +104,12 @@ theorem forLoop_readout_scalar
     for an output register containing a real vector tile; used by FA-1
     forward (`O` register) and any kernel writing a tile-valued accumulator.
 
-    The readout is in `WithBot ℝ` to match `TileCarrier .real`. Callers whose
+    The readout is in `Ext` to match `TileCarrier .real`. Callers whose
     `f` is `ℝ`-valued can compose with `some` at the call site. -/
 theorem forLoop_readout_tile
     {idx outReg : RegName} {n : Nat} {body : List Stmt}
     {P : Nat → BlockState → Prop} {s_init : BlockState}
-    {len : Nat} {f : Nat → Fin len → WithBot ℝ}
+    {len : Nat} {f : Nat → Fin len → Ext}
     (h_init : P 0 s_init)
     (h_step :
       ∀ i s, i < n → P i s →
@@ -214,7 +214,7 @@ theorem forRange_readout_scalar
 theorem forRange_readout_tile
     {idx outReg : RegName} {start stop step : Nat} {body : List Stmt}
     {P : Nat → BlockState → Prop} {s_init : BlockState}
-    {len : Nat} {f : Nat → Fin len → WithBot ℝ}
+    {len : Nat} {f : Nat → Fin len → Ext}
     (hstep : step ≠ 0)
     (h_init : P start s_init)
     (h_step :

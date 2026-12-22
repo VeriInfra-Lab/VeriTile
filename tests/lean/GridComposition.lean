@@ -58,13 +58,13 @@ def gridConstStoreFrame (outReg : RegionName) (n : Nat) (s : BlockState)
     Kernel.ExecFrame (gridConstStoreKernel outReg) (s.withGridIndex idx) :=
   let axis0 : Fin (Grid1 n).rank := ⟨0, by simp [Grid.rank]⟩
   let off : Nat := (idx axis0).val
-  { final := (s.withGridIndex idx).writeMemTyped .real outReg off (some 1)
+  { final := (s.withGridIndex idx).writeMemTyped .real outReg off (Ext.fin 1)
     writes := WriteFootprint.tileImage outReg (fun _ : TileIndex [] => off)
     h_exec := by
       simp [gridConstStoreKernel, exec, stepStmts, stepStmt, evalOp,
         Grid1, off, axis0]
     h_writeWithin := by
-      exact BlockState.writeMemTyped_writeWithin .real outReg off (some 1)
+      exact BlockState.writeMemTyped_writeWithin .real outReg off (Ext.fin 1)
         (by simp [WriteFootprint.tileImage]) }
 
 def gridConstStoreFrames (outReg : RegionName) (n : Nat) (s : BlockState) :

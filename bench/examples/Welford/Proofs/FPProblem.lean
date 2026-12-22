@@ -43,11 +43,11 @@ end IO.FP
 section
 variable (N stride : Nat)
 
-def original : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext N stride) (IO.FP.admissible N stride) where
+def original : RoundedKernelPair.Program (IO.FP.io Triton.Ext N stride) (IO.FP.admissible N stride) where
   launches := fun _ => [.single (twopassWelfordKernel "x" "mean" "variance" N stride)]
   outputPrecision := [.bf16, .bf16]
 
-def candidate : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext N stride) (IO.FP.admissible N stride) where
+def candidate : RoundedKernelPair.Program (IO.FP.io Triton.Ext N stride) (IO.FP.admissible N stride) where
   launches := fun _ => [.single (onlineWelfordKernel "x" "mean" "variance" N stride)]
   outputPrecision := [.bf16, .bf16]
 

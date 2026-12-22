@@ -38,7 +38,7 @@ private theorem scalar_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) 
     simp only [mhcDepthIO, Nat.zero_add] at h1 h2 h3 h4
     exact scalar_traceSafe_strict Bool.false tau R bounds s h1 h2 h3 h4
   · intro s xs ys zs _ _ hx hy hz
-    obtain ⟨t, he, hv, hf⟩ := mhcDepth_region_run tau s xs ys zs hx hy hz
+    obtain ⟨t, he, hv, hf⟩ := mhcDepth_region_run tau hτ s xs ys zs hx hy hz
     refine ⟨t, ?_, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     · unfold execR
       unfold exec at he
@@ -48,7 +48,7 @@ private theorem scalar_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) 
       exact he
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg some (hv j)
+      exact congrArg Ext.fin (hv j)
 
 private theorem optimized_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
     (optimizedIO tau).ImplementsR (MachineModel.strict R) .real
@@ -61,9 +61,9 @@ private theorem optimized_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingMode
     simp only [optimizedIO, mhcDepthIO, Nat.zero_add] at h1 h2 h3 h4
     exact scalar_traceSafe_strict Bool.true tau R bounds s h1 h2 h3 h4
   · intro s xs ys zs _ _ hx hy hz
-    obtain ⟨t, he, hv, hf⟩ := mhcDepth_region_run tau s xs ys zs hx hy hz
+    obtain ⟨t, he, hv, hf⟩ := mhcDepth_region_run tau hτ s xs ys zs hx hy hz
     refine ⟨t, ?_, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
-    · rw [← optimized_exec] at he
+    · rw [← optimized_exec _ hτ] at he
       unfold execR
       unfold exec at he
       have h := scalar_strict_eq Bool.true tau R s
@@ -72,7 +72,7 @@ private theorem optimized_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingMode
       exact he
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg some (hv j)
+      exact congrArg Ext.fin (hv j)
 
 /-- The scalar depth kernel under Triton 3.7.1's default integer semantics
 (`debug=False`), for every launch. -/
@@ -152,7 +152,7 @@ private theorem matrix_strict (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
       exact he'
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg some (hv j)
+      exact congrArg Ext.fin (hv j)
 
 /-- Both matrix kernels under Triton 3.7.1's default integer semantics
 (`debug=False`). -/

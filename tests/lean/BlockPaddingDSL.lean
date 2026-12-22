@@ -73,33 +73,47 @@ theorem ordinary_pointer_empty_unchanged :
 /-- The actual source execution sees the oracle at the checked-off lane. -/
 theorem omitted_tail (s : BlockState) :
     (exec omitted s).bind (fun u => (u.regs .real [2] "x").map
-      (fun v => v.data (1, PUnit.unit))) = some (some (s.undef "x" 11)) := by
+      (fun v => v.data (1, PUnit.unit))) = some (Ext.fin (s.undef "x" 11)) := by
   simp [exec, omitted, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, TileShape.indexToList,
     BlockState.paddingValue, BlockState.unspecifiedValue]
-  rfl
 
 theorem zero_tail (s : BlockState) :
     (exec zero s).bind (fun u => (u.regs .real [2] "x").map
-      (fun v => v.data (1, PUnit.unit))) = some (some 0) := by
+      (fun v => v.data (1, PUnit.unit))) = some (Ext.fin 0) := by
   simp [exec, zero, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, TileShape.indexToList,
     BlockState.defaultCarrier]
-  rfl
 
 /-- Without a boundary check, the source still reads memory at the tail. -/
 theorem unchecked_tail (s : BlockState) :
     (exec unchecked s).bind (fun u => (u.regs .real [2] "x").map
-      (fun v => v.data (1, PUnit.unit))) = some (some (s.readMem "x" 11)) := by
+      (fun v => v.data (1, PUnit.unit))) = some (Ext.fin (s.readMem "x" 11)) := by
   simp [exec, unchecked, stepStmts, stepStmt, ComputeExpr.toAlgorithm?,
     ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg,
     TileShape.indexToList]
-  rfl
 
-/-- error: padding_option: unsupported value `nan`; only empty or zero padding is modeled -/
+def nan : ComputeKernel := triton {
+  p = tl.make_block_ptr($((xReg : Region .fp32)), base=$(5), shape=[3], strides=[2],
+    offsets=[2], block_shape=[2])
+  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="nan")
+}
+
+theorem nan_keeps_fp32 : nan.surfaceBody = prologue ++
+    [.assign .real [2] "x" (.compute (.load .fp32
+      (.blockPtr (.ref .blockPtr [2] "p") [0]) .none .nan))] := rfl
+
+/-- `padding_option="nan"`: the lane outside the tensor reads NaN. -/
+theorem nan_tail (s : BlockState) :
+    (exec nan s).bind (fun u => (u.regs .real [2] "x").map
+      (fun v => v.data (1, PUnit.unit))) = some Ext.nan := by
+  simp [exec, nan, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, TileShape.indexToList,
+    BlockState.paddingValue, BlockState.nanCarrier]
+
+/-- error: padding_option: unsupported value `one`; Triton accepts "zero" and "nan" -/
 #guard_msgs in
 example : ComputeKernel := triton {
   p = tl.make_block_ptr($(xReg), base=$(0), shape=[1], strides=[1],
     offsets=[0], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="nan")
+  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="one")
 }
 
 /-- error: tl.load: duplicate `padding_option=` kwarg -/
@@ -120,6 +134,15 @@ example : ComputeKernel := triton {
 #guard_msgs in
 example : ComputeKernel := triton {
   tl.store($(xReg), 0.0, padding_option="")
+}
+
+/-- error: tl.load: padding option `nan` is not supported for integer block pointers; Triton rejects this -/
+#guard_msgs in
+example (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  p = tl.make_block_ptr(X, base=$(0), shape=[3], strides=[1],
+    offsets=[2], block_shape=[2])
+  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="nan")
 }
 
 #guard_msgs (drop info) in

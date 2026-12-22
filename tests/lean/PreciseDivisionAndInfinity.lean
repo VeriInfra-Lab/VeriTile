@@ -79,7 +79,14 @@ def encodedInfinity (out : RegionName) : ComputeKernel :=
 /-- The positive literal uses its exact binary32 word, with no negation callback. -/
 example (out : RegionName) : positiveInfinity out = encodedInfinity out := by rfl
 
-/-- error: float(...): only literal inf and -inf are supported -/
+/-- `float("nan")` is the NaN operation; it stores as written. -/
+def nanLiteral (out : RegionName) : ComputeKernel :=
+  with_triton_signature outputSignature in triton {
+    value = float('nan')
+    tl.store(out, value)
+  }
+
+/-- error: float(...): only literal inf, -inf and nan are supported -/
 #guard_msgs in
 example (out : RegionName) : ComputeKernel :=
   with_triton_signature outputSignature in triton {

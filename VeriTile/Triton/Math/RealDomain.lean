@@ -6,8 +6,9 @@ Domains of the partial real operations in the mathematical specifications.
 Mathlib's real division, square root and logarithm are total: `x / 0 = 0`,
 `Real.sqrt x = 0` for `x < 0` and `Real.log 0 = 0`. A specification formula
 has its usual meaning only where each such operation is applied inside its
-domain. These lemmas state those domains for the formulas the examples use:
-the denominator of a mean or variance is a positive sample count, a sum of
+domain, and the kernel semantics gives an infinity or NaN outside it, so a
+correctness proof needs the domain. These lemmas state those domains for
+the formulas the examples use: the denominator of a mean or variance is a positive sample count, a sum of
 exponentials over a nonempty index set is positive, and the LayerNorm
 denominator `sqrt (variance + ε)` is positive for `ε > 0`.
 -/

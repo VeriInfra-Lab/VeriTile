@@ -41,11 +41,11 @@ end IO.FP
 section
 variable (B : Nat)
 
-def original : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext B) (IO.FP.admissible B) where
+def original : RoundedKernelPair.Program (IO.FP.io Triton.Ext B) (IO.FP.admissible B) where
   launches := fun _ => [.single (unfusedSiLUKernel "x" "gate" "residual" "z" "silu" "out" B)]
   outputPrecision := [.bf16]
 
-def candidate : RoundedKernelPair.Program (IO.FP.io RoundedExt.Ext B) (IO.FP.admissible B) where
+def candidate : RoundedKernelPair.Program (IO.FP.io Triton.Ext B) (IO.FP.admissible B) where
   launches := fun _ => [.single (fused_siluKernel "x" "gate" "residual" "out" B)]
   outputPrecision := [.bf16]
 

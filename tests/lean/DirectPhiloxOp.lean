@@ -168,7 +168,7 @@ theorem uniform_retains_both_roundings {α : Type} [Inhabited α]
   rw [halfway_bits]
 
 theorem uniform_actual_real_projection (s : BlockState) :
-    evalOp halfWay s = some (Tile.scalar (some (Random.uniformReal 0x01000001))) := by
+    evalOp halfWay s = some (Tile.scalar (Ext.fin (Random.uniformReal 0x01000001))) := by
   simp only [halfWay, evalOp, bind, Option.bind, Tile.scalar]
   rfl
 

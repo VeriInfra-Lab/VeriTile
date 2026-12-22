@@ -65,8 +65,8 @@ theorem Implements.of_identityRounding (io : StreamMasked3DKernelIO₃)
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h
-  simpa [Implements, RoundingModel.triv, FloatDType.ofReal, FloatDType.ofWithBot,
-    WithBot.some_eq_coe] using h
+  simpa [Implements, RoundingModel.triv, FloatDType.ofReal, FloatDType.ofExt,
+    Ext.some_eq_coe] using h
 
 end VeriTile.Triton.StreamMasked3DKernelIO₃
 
@@ -136,8 +136,8 @@ theorem Implements.of_identityRounding (io : StreamMasked3DKernelIO₄)
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h
-  simpa [Implements, RoundingModel.triv, FloatDType.ofReal, FloatDType.ofWithBot,
-    WithBot.some_eq_coe] using h
+  simpa [Implements, RoundingModel.triv, FloatDType.ofReal, FloatDType.ofExt,
+    Ext.some_eq_coe] using h
 
 end VeriTile.Triton.StreamMasked3DKernelIO₄
 
@@ -211,8 +211,8 @@ theorem Implements.of_identityRounding (io : StreamMasked3DKernelIO₅)
   cases io
   cases hreal
   simp only [ImplementsR, execR_triv, BlockState.readMemAs_real] at h
-  simpa [Implements, RoundingModel.triv, FloatDType.ofReal, FloatDType.ofWithBot,
-    WithBot.some_eq_coe] using h
+  simpa [Implements, RoundingModel.triv, FloatDType.ofReal, FloatDType.ofExt,
+    Ext.some_eq_coe] using h
 
 end VeriTile.Triton.StreamMasked3DKernelIO₅
 
