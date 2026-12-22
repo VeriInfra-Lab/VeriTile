@@ -156,12 +156,16 @@ private def toU (io : GroupedMasked2DKernelIO)
 condition `hout` tying every output channel's buffer into the declared
 allocation list. `hrun`'s frame takes one exclusion condition
 quantified over all output channels. -/
-theorem Implements.intro (io : GroupedMasked2DKernelIO)
+theorem Implements.introPinned (io : GroupedMasked2DKernelIO)
     {f : Nat → Nat → (Fin io.nIn → Fin io.B → ℝ) → Fin io.nOut →
       Fin io.B → ℝ}
     (hout : ∀ o, io.out o ∈ io.bufs)
     (hok : (io.kernel.toAlgKernel).FlattenOk)
-    (hts : ∀ (bounds : RegionBounds) (s : BlockState),
+    (hts : ∀ (bounds : RegionBounds) (s : BlockState)
+      (xs : Fin io.nIn → Fin io.B → ℝ),
+      (∀ (i : Fin io.nIn) (j : Fin io.B),
+        io.readMask i (s.pids 0) (s.pids 1) j →
+        s.readMem (io.inp i) (io.read i (s.pids 0) (s.pids 1) j) = xs i j) →
       (∀ (i : Fin io.nIn) (j : Fin io.B),
         io.readMask i (s.pids 0) (s.pids 1) j →
         io.read i (s.pids 0) (s.pids 1) j < bounds (io.inp i)) →
@@ -192,9 +196,9 @@ theorem Implements.intro (io : GroupedMasked2DKernelIO)
   have hcore : (io.toU hout).Implements
       (fun p₀ p₁ vals o j => f p₀ p₁ (fun i j' => vals i j') o j) := by
     refine UKernelIO.Implements.intro _ hok ?_ ?_
-    · intro bounds s vals _hpins hib hob _hsb
-      exact hts bounds s (fun i j hj => hib i j hj)
-        (fun o j hj => hob o j hj)
+    · intro bounds s vals hpins hib hob _hsb
+      exact hts bounds s (fun i j => vals i j) (fun i j hj => hpins i j hj)
+        (fun i j hj => hib i j hj) (fun o j hj => hob o j hj)
     · intro s₀ vals _hundef hpins
       obtain ⟨s1, hexec, hval, hframe⟩ :=
         hrun s₀ (fun i j => vals i j) (fun i j hj => hpins i j hj)
@@ -214,6 +218,38 @@ theorem Implements.intro (io : GroupedMasked2DKernelIO)
   rcases hcond with hflat | hn
   · exact Or.inl hflat
   · exact Or.inr ⟨fun o j hj => hn o j hj, fun t => t.elim0⟩
+
+/-- Assembly lemma with a safety walk that does not use the input values. -/
+theorem Implements.intro (io : GroupedMasked2DKernelIO)
+    {f : Nat → Nat → (Fin io.nIn → Fin io.B → ℝ) → Fin io.nOut →
+      Fin io.B → ℝ}
+    (hout : ∀ o, io.out o ∈ io.bufs)
+    (hok : (io.kernel.toAlgKernel).FlattenOk)
+    (hts : ∀ (bounds : RegionBounds) (s : BlockState),
+      (∀ (i : Fin io.nIn) (j : Fin io.B),
+        io.readMask i (s.pids 0) (s.pids 1) j →
+        io.read i (s.pids 0) (s.pids 1) j < bounds (io.inp i)) →
+      (∀ (o : Fin io.nOut) (j : Fin io.B),
+        io.writeMask o (s.pids 0) (s.pids 1) j →
+        io.write o (s.pids 0) (s.pids 1) j < bounds (io.out o)) →
+      Kernel.TraceSafe bounds (io.kernel.toAlgKernel) s)
+    (hrun : ∀ (s₀ : BlockState) (xs : Fin io.nIn → Fin io.B → ℝ),
+      (∀ (i : Fin io.nIn) (j : Fin io.B),
+        io.readMask i (s₀.pids 0) (s₀.pids 1) j →
+        s₀.readMem (io.inp i) (io.read i (s₀.pids 0) (s₀.pids 1) j)
+          = xs i j) →
+      ∃ s1, exec (io.kernel.toAlgKernel) s₀ = some s1
+        ∧ (∀ (o : Fin io.nOut) (j : Fin io.B),
+            io.writeMask o (s₀.pids 0) (s₀.pids 1) j →
+            s1.readMem (io.out o) (io.write o (s₀.pids 0) (s₀.pids 1) j)
+              = f (s₀.pids 0) (s₀.pids 1) xs o j)
+        ∧ (∀ r o',
+            (∀ (oc : Fin io.nOut) (j : Fin io.B),
+              io.writeMask oc (s₀.pids 0) (s₀.pids 1) j →
+              r ≠ io.out oc ∨ o' ≠ io.write oc (s₀.pids 0) (s₀.pids 1) j) →
+            s1.mem r o' = s₀.mem r o')) :
+    io.Implements f :=
+  Implements.introPinned io hout hok (fun bounds s _ _ => hts bounds s) hrun
 
 /-- `io.ImplementsR R outDType f` — the **rounding-correctness** relation
 for the grouped masked family, written `io ⊨[R, outDType] f`. Verbatim

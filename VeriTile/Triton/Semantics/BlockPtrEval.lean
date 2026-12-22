@@ -111,7 +111,7 @@ theorem load_blockPtr_none_real {shape : TileShape}
     (hp : evalOp ptrOp s = some ptrs) :
     evalOp (.load .real (.blockPtr ptrOp []) .none) s
       = some ⟨fun i =>
-          Ext.fin (s.readMem (ptrs.data i).region
+          (s.readMem (ptrs.data i).region
             ((ptrs.data i).address (TileShape.indexToList shape i)))⟩ := by
   simp only [evalOp, hp, Option.bind]
   refine congrArg some ?_
@@ -132,7 +132,7 @@ theorem load_blockPtr_K_eval
           offsets := [0, colOff] }⟩) :
     evalOp (.load .real (.blockPtr ptrOp []) .none) s
       = some ⟨fun idx : TileIndex [BT, BS] =>
-          Ext.fin (s.readMem region
+          (s.readMem region
             (base + idx.1.val * strideT + (colOff + idx.2.1.val) * strideS))⟩ := by
   rw [load_blockPtr_none_real ptrOp s _ hp]
   refine congrArg some ?_
@@ -153,7 +153,7 @@ theorem load_blockPtr_Q_eval
           offsets := [rowOff, 0] }⟩) :
     evalOp (.load .real (.blockPtr ptrOp []) .none) s
       = some ⟨fun idx : TileIndex [BT, BS] =>
-          Ext.fin (s.readMem region
+          (s.readMem region
             (base + (rowOff + idx.1.val) * strideT + idx.2.1.val * strideS))⟩ := by
   rw [load_blockPtr_none_real ptrOp s _ hp]
   refine congrArg some ?_

@@ -37,7 +37,7 @@ specification online_softmax_output_correctness (N : Nat) (hBlock : N.isPowerOfT
     (s : BlockState) (xs : Fin N → ℝ) (hx : InputLoadedAt s "x" N xs) :
     Spec.Real (∃ t, exec ((onlineSoftmaxKernel "x" "y" N).eraseDType) s = some t ∧
       (∀ i : Fin N, t.readMem "y" (s.pid * N + i.val) =
-        Real.exp (xs i - tileMax hN xs) / ∑ j, Real.exp (xs j - tileMax hN xs)) ∧
+        Ext.fin (Real.exp (xs i - tileMax hN xs) / ∑ j, Real.exp (xs j - tileMax hN xs))) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin N, o ≠ s.pid * N + i.val) → t.mem r o = s.mem r o)) := by
   rw [RealSource.online_projection]
   exact online_output_run (hBlock := hBlock) (hBlock' := hBlock') N hN s xs hx

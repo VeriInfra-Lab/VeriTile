@@ -54,7 +54,7 @@ theorem fa1_preLoop_correct_strided_boundary
   let qLoaded : Tile .real [M, D] :=
     ⟨fun idx =>
       if h : s.pids 0 * M + idx.1.val < S_q then
-        Ext.fin (s.readMem qReg
+        (s.readMem qReg
           (qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD))
       else
         Ext.fin 0⟩
@@ -168,7 +168,7 @@ theorem fa1_preLoop_correct_strided_boundaryD
   let qLoaded : Tile .real [M, Bd] :=
     ⟨fun idx =>
       if h : (s.pids 0 * M + idx.1.val < S_q) ∧ (idx.2.1.val < D) then
-        Ext.fin (s.readMem qReg
+        (s.readMem qReg
           (qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD))
       else
         Ext.fin 0⟩

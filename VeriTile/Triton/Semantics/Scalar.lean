@@ -378,8 +378,10 @@ def cast (src dst : FloatDType)
     (x : TileCarrier src.toTileDType) : TileCarrier dst.toTileDType :=
   dst.ofExt (src.toExt x)
 
-def storeValue (h : FloatDType) (x : TileCarrier h.toTileDType) : ℝ :=
-  (h.toExt x).unbotD 0
+/-- The value a float store writes: the value itself, an infinity and NaN
+included. -/
+def storeValue (h : FloatDType) (x : TileCarrier h.toTileDType) : Ext :=
+  h.toExt x
 
 @[simp] theorem real_ofExt (x : Ext) :
     FloatDType.real.ofExt x = x := rfl
@@ -390,8 +392,16 @@ def storeValue (h : FloatDType) (x : TileCarrier h.toTileDType) : ℝ :=
 @[simp] theorem real_ofReal (x : ℝ) :
     FloatDType.real.ofReal x = Ext.fin x := rfl
 
+@[simp] theorem ofExt_storeValue (h : FloatDType) (x : TileCarrier h.toTileDType) :
+    h.ofExt (h.storeValue x) = x := by
+  cases h <;> rfl
+
+@[simp] theorem storeValue_ofExt (h : FloatDType) (x : Ext) :
+    h.storeValue (h.ofExt x) = x := by
+  cases h <;> rfl
+
 @[simp] theorem real_storeValue (x : TileCarrier FloatDType.real.toTileDType) :
-    FloatDType.real.storeValue x = x.unbotD 0 := rfl
+    FloatDType.real.storeValue x = x := rfl
 
 /-- `FloatDType.fp32.ofExt` is the identity in the current placeholder
 implementation. Documents that fp32→bytes rounding is not yet modeled; once

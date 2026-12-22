@@ -35,13 +35,13 @@ namespace BlockState
 
 /-- `writeMemAs` with the stored value quantized by the rounding model at the
 buffer's dtype (rounding-event site 2 of 2; site 1 is `Op.castFloat` in
-`evalOpR`). The `⊥ ↦ 0` finite fallback happens before rounding, matching
-`FloatDType.storeValue`. -/
+`evalOpR`). A finite value is rounded; an infinity or NaN is stored as it
+is, matching `FloatDType.storeValue`. -/
 def writeMemAsR (R : RoundingModel) (s : BlockState) (dtype : FloatDType)
     (region : RegionName) (offset : Nat) (v : TileCarrier dtype.toTileDType) : BlockState :=
   { s with mem := fun r o =>
       if r = region ∧ o = offset then
-        MemCell.of dtype.toTileDType (dtype.ofReal (R.storeValue dtype v))
+        MemCell.of dtype.toTileDType (dtype.ofExt (R.storeValue dtype v))
       else
         s.mem r o }
 
@@ -608,7 +608,7 @@ Narrow float cells are **not** decodable by `BlockState.readMem` (it reads the
 `.real` channel only, and `MemCell.readAs` is tag-exact), so — exactly like
 the existing fp16-store bench proofs — the readback is stated at the `MemCell`
 layer: the cell an active lane leaves behind is
-`MemCell.of dtype.toTileDType (dtype.ofReal (R.storeValue dtype v))`. -/
+`MemCell.of dtype.toTileDType (dtype.ofExt (R.storeValue dtype v))`. -/
 
 namespace BlockState
 
@@ -652,7 +652,7 @@ theorem writeMemAsR_mem (R : RoundingModel) (dtype : FloatDType)
     (v : TileCarrier dtype.toTileDType) (r : RegionName) (o : Nat) :
     (s.writeMemAsR R dtype region offset v).mem r o =
       if r = region ∧ o = offset then
-        MemCell.of dtype.toTileDType (dtype.ofReal (R.storeValue dtype v))
+        MemCell.of dtype.toTileDType (dtype.ofExt (R.storeValue dtype v))
       else s.mem r o := rfl
 
 /-- A masked `writeMemAsR` scatter `foldl` preserves any cell not hit by an
@@ -721,7 +721,7 @@ theorem scatter_memcell_R_prop_masked_nd (R : RoundingModel)
          if P k then acc.writeMemAsR R dtype region (offsetFn k) (valueFn k) else acc)
        s).mem region (offsetFn i)
     = if P i then
-        MemCell.of dtype.toTileDType (dtype.ofReal (R.storeValue dtype (valueFn i)))
+        MemCell.of dtype.toTileDType (dtype.ofExt (R.storeValue dtype (valueFn i)))
       else
         s.mem region (offsetFn i) := by
   obtain ⟨l₁, l₂, hl⟩ := List.append_of_mem (TileShape.mem_allIndices shape i)
@@ -770,7 +770,7 @@ theorem scatter_memcell_R_nd (R : RoundingModel) (dtype : FloatDType)
     ((TileShape.allIndices shape).foldl
        (fun acc k => acc.writeMemAsR R dtype region (offsetFn k) (valueFn k)) s).mem
       region (offsetFn i)
-    = MemCell.of dtype.toTileDType (dtype.ofReal (R.storeValue dtype (valueFn i))) := by
+    = MemCell.of dtype.toTileDType (dtype.ofExt (R.storeValue dtype (valueFn i))) := by
   have h := scatter_memcell_R_prop_masked_nd R dtype (region := region)
     s offsetFn valueFn (fun _ => True) h_inj i
   simpa using h

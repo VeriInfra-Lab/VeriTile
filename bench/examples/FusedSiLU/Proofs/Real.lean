@@ -207,7 +207,7 @@ theorem unfused_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 
       ((hf2 r o (by simpa only [hp1] using hs)).trans (hf1 r o hz))
 
 @[simp] private theorem foldl_writeMem_pids {α : Type}
-    (reg : RegionName) (offset : α → Nat) (value : α → ℝ)
+    (reg : RegionName) (offset : α → Nat) (value : α → Ext)
     (indices : List α) (s : BlockState) :
     (indices.foldl (fun t i => t.writeMem reg (offset i) (value i)) s).pids = s.pids := by
   induction indices generalizing s with
@@ -260,7 +260,7 @@ theorem unfused_traceSafe (xReg gateReg residualReg zReg siluReg outReg : Region
     MaskOpt.SafeAt, MemAccess.SafeAt, stepStmt, evalOp.eq_def,
     MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe,
     MaskOpt.Active, BlockState.setReg, Tile.bop, Tile.uop,
-    NumericDType.add, NumericDType.mul]
+    NumericDType.add, NumericDType.mul, BlockState.foldl_writeMem_pids]
   refine ⟨fun a => ?_, fun a => ?_, fun a => ?_, fun a => ?_, fun a => ?_, fun a => ?_⟩ <;>
     exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) (by assumption)
 

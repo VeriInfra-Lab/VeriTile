@@ -48,7 +48,7 @@ specification add_kernel_optimized_correctness (B : Nat) (hBlock : B.isPowerOfTw
     simpa [optimizedIO, addIO, Kernel.TraceSafe, optimizedKernel,add_commuted_kernel, add_kernel,
       Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
       MemAccess.SafeAt, stepStmt, evalOp.eq_def,
-      Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, add_comm]
+      Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, add_comm, Ext.add_comm']
       using addKernel_traceSafe "x" "y" "out" B bounds s h1 h2 h3
   · intro s xs ys hx hy
     change ∃ s1, exec (optimizedKernel B).toAlgKernel s = some s1 ∧ _

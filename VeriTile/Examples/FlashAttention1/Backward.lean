@@ -1423,27 +1423,27 @@ noncomputable def fa1BackwardStrippedStridedLoadedState
     stride_dvb stride_dvh
     s
     ).setReg "q" .real [M, D] (⟨fun idx : TileIndex [M, D] =>
-      Ext.fin (s.readMem qReg
+      (s.readMem qReg
         (s.pids 2 * stride_qb + s.pids 1 * stride_qh
           + (s.pids 0 * M + idx.1.val) * stride_qs
           + idx.2.1.val * stride_qd))⟩ : Tile .real [M, D])
     ).setReg "k" .real [S, D] (⟨fun idx : TileIndex [S, D] =>
-      Ext.fin (s.readMem kReg
+      (s.readMem kReg
         (s.pids 2 * stride_kb + s.pids 1 * stride_kh
           + idx.1.val * stride_kn
           + idx.2.1.val * stride_kd))⟩ : Tile .real [S, D])
     ).setReg "v" .real [S, D] (⟨fun idx : TileIndex [S, D] =>
-      Ext.fin (s.readMem vReg
+      (s.readMem vReg
         (s.pids 2 * stride_vb + s.pids 1 * stride_vh
           + idx.1.val * stride_vn
           + idx.2.1.val * stride_vd))⟩ : Tile .real [S, D])
     ).setReg "dO" .real [M, D] (⟨fun idx : TileIndex [M, D] =>
-      Ext.fin (s.readMem dOReg
+      (s.readMem dOReg
         (s.pids 2 * stride_dob + s.pids 1 * stride_doh
           + (s.pids 0 * M + idx.1.val) * stride_dom
           + idx.2.1.val * stride_dod))⟩ : Tile .real [M, D])
     ).setReg "lse" .real [M] (⟨fun idx : TileIndex [M] =>
-      Ext.fin (s.readMem lseReg
+      (s.readMem lseReg
         (s.pids 2 * stride_lseb + s.pids 1 * stride_lseh
           + (s.pids 0 * M + idx.1.val) * stride_lsem))⟩ : Tile .real [M])
 
@@ -3745,7 +3745,7 @@ theorem atomicBackward_tailStores_readback_rowMajor2D_base
       hValQ, hValK, hValV, Tile.ofReal, BlockState.writeMemTyped_real,
       BlockState.foldl_writeMem_regs]
     rw [BlockState.scatter_preserves_other_region dVReg
-      (Offset.rowMajor2D (rows := Bk) (cols := D) base D) dVFn dKReg hdKdV]
+      (Offset.rowMajor2D (rows := Bk) (cols := D) base D) (fun i => Ext.fin (dVFn i)) dKReg hdKdV]
     rw [BlockState.scatter_readback_nd _ _ _ hInj idx]
   · intro idx
     simp [observeTileAt, stepStmt, evalOp, hPtrsQ, hPtrsK, hPtrsV,
@@ -3795,7 +3795,7 @@ theorem atomicBackward_tailStoresOnly_readback_rowMajor2D_base
     simp [observeTileAt, stepStmt, evalOp, hPtrsK, hPtrsV, hValK, hValV,
       Tile.ofReal, BlockState.writeMemTyped_real]
     rw [BlockState.scatter_preserves_other_region dVReg
-      (Offset.rowMajor2D (rows := Bk) (cols := C) base C) dVFn dKReg hdKdV]
+      (Offset.rowMajor2D (rows := Bk) (cols := C) base C) (fun i => Ext.fin (dVFn i)) dKReg hdKdV]
     rw [BlockState.scatter_readback_nd _ _ _ hInj idx]
   · intro idx
     simp [observeTileAt, stepStmt, evalOp, hPtrsK, hPtrsV, hValK, hValV,
@@ -4499,10 +4499,9 @@ specification fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
               (List.foldl
                 (fun acc i =>
                   acc.writeMem dQReg (offsets.data i)
-                    (Ext.unbotD 0
-                      (NumericDType.real.add
-                        (Ext.fin (acc.readMem dQReg (offsets.data i)))
-                        (values.data i))))
+                    (NumericDType.real.add
+                        ((acc.readMem dQReg (offsets.data i)))
+                        (values.data i)))
                 sPre (TileShape.allIndices [M, D]))) with
     | none =>
         simp
@@ -4513,7 +4512,7 @@ specification fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
                 some
                   (List.foldl
                     (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (Ext.unbotD 0 (values.data i)))
+                      (values.data i))
                     s1 (TileShape.allIndices [Bk, D]))) with
         | none =>
             simp [hkStore]
@@ -4524,7 +4523,7 @@ specification fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
                     some
                       (List.foldl
                         (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (Ext.unbotD 0 (values.data i)))
+                          (values.data i))
                         s2 (TileShape.allIndices [Bk, D]))) with
             | none =>
                 simp [hkStore, hvStore]
@@ -4663,10 +4662,9 @@ specification fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
               (List.foldl
                 (fun acc i =>
                   acc.writeMem dQReg (offsets.data i)
-                    (Ext.unbotD 0
-                      (NumericDType.real.add
-                        (Ext.fin (acc.readMem dQReg (offsets.data i)))
-                        (values.data i))))
+                    (NumericDType.real.add
+                        ((acc.readMem dQReg (offsets.data i)))
+                        (values.data i)))
                 sPre (TileShape.allIndices [M, D]))) with
     | none =>
         simp
@@ -4677,7 +4675,7 @@ specification fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
                 some
                   (List.foldl
                     (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (Ext.unbotD 0 (values.data i)))
+                      (values.data i))
                     s1 (TileShape.allIndices [Bk, D]))) with
         | none =>
             simp [hkStore]
@@ -4688,7 +4686,7 @@ specification fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
                     some
                       (List.foldl
                         (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (Ext.unbotD 0 (values.data i)))
+                          (values.data i))
                         s2 (TileShape.allIndices [Bk, D]))) with
             | none =>
                 simp [hkStore, hvStore]
@@ -4937,7 +4935,7 @@ specification gridLaunchedAtomic_masked_backward_correct
             (hLaunch.frames (owner block)).final.readMem dKReg off := by
         unfold BlockState.readMem
         rw [hMem]
-      change some (sFinal.readMem dKReg off) = _
+      change (sFinal.readMem dKReg off).toReal? = _
       rw [hRead]
       simpa [observeTileAt, off] using hDKBlock block idx
     · intro block idx
@@ -4950,7 +4948,7 @@ specification gridLaunchedAtomic_masked_backward_correct
             (hLaunch.frames (owner block)).final.readMem dVReg off := by
         unfold BlockState.readMem
         rw [hMem]
-      change some (sFinal.readMem dVReg off) = _
+      change (sFinal.readMem dVReg off).toReal? = _
       rw [hRead]
       simpa [observeTileAt, off] using hDVBlock block idx
 
@@ -6695,7 +6693,7 @@ specification fa1BackwardAtomicDQKernel_gridLaunched_backward_correct
         (hOwnerPid block) (hQ block) (hK block) (hV block) (hdO block)
         (hLSE block) hdKdV).1 idx
       rw [(hLaunch.frames (owner block)).h_exec] at hTail
-      change some (sFinal.readMem dKReg off) = _ 
+      change (sFinal.readMem dKReg off).toReal? = _ 
       rw [hRead]
       simpa [observeTileAt, off] using hTail
     · intro block idx
@@ -6715,7 +6713,7 @@ specification fa1BackwardAtomicDQKernel_gridLaunched_backward_correct
         (hOwnerPid block) (hQ block) (hK block) (hV block) (hdO block)
         (hLSE block) hdKdV).2 idx
       rw [(hLaunch.frames (owner block)).h_exec] at hTail
-      change some (sFinal.readMem dVReg off) = _
+      change (sFinal.readMem dVReg off).toReal? = _
       rw [hRead]
       simpa [observeTileAt, off] using hTail
 
@@ -6818,7 +6816,7 @@ specification fa1BackwardAtomicDQCausalKernel_gridLaunched_backward_correct
         (hOwnerPid block) (hQ block) (hK block) (hV block) (hdO block)
         (hLSE block) hdKdV).1 idx
       rw [(hLaunch.frames (owner block)).h_exec] at hTail
-      change some (sFinal.readMem dKReg off) = _
+      change (sFinal.readMem dKReg off).toReal? = _
       rw [hRead]
       simpa [observeTileAt, off] using hTail
     · intro block idx
@@ -6838,7 +6836,7 @@ specification fa1BackwardAtomicDQCausalKernel_gridLaunched_backward_correct
         (hOwnerPid block) (hQ block) (hK block) (hV block) (hdO block)
         (hLSE block) hdKdV).2 idx
       rw [(hLaunch.frames (owner block)).h_exec] at hTail
-      change some (sFinal.readMem dVReg off) = _
+      change (sFinal.readMem dVReg off).toReal? = _
       rw [hRead]
       simpa [observeTileAt, off] using hTail
 
@@ -6918,16 +6916,16 @@ theorem strippedBackward_finalStores_readback
     simp [observeTileAt, stepStmt, evalOp, hPtrsQ, hPtrsK, hPtrsV,
       hValQ, hValK, hValV, Tile.ofReal, BlockState.writeMemTyped_real]
     rw [BlockState.scatter_preserves_other_region dVReg
-      (Offset.rowMajor2D (rows := S) (cols := D) 0 D) dVFn dQReg hdQdV]
+      (Offset.rowMajor2D (rows := S) (cols := D) 0 D) (fun i => Ext.fin (dVFn i)) dQReg hdQdV]
     rw [BlockState.scatter_preserves_other_region dKReg
-      (Offset.rowMajor2D (rows := S) (cols := D) 0 D) dKFn dQReg hdQdK]
+      (Offset.rowMajor2D (rows := S) (cols := D) 0 D) (fun i => Ext.fin (dKFn i)) dQReg hdQdK]
     rw [BlockState.scatter_readback_nd _ _ _ hInjQ idx]
   · constructor
     · intro idx
       simp [observeTileAt, stepStmt, evalOp, hPtrsQ, hPtrsK, hPtrsV,
         hValQ, hValK, hValV, Tile.ofReal, BlockState.writeMemTyped_real]
       rw [BlockState.scatter_preserves_other_region dVReg
-        (Offset.rowMajor2D (rows := S) (cols := D) 0 D) dVFn dKReg hdKdV]
+        (Offset.rowMajor2D (rows := S) (cols := D) 0 D) (fun i => Ext.fin (dVFn i)) dKReg hdKdV]
       rw [BlockState.scatter_readback_nd _ _ _ hInjK idx]
     · intro idx
       simp [observeTileAt, stepStmt, evalOp, hPtrsQ, hPtrsK, hPtrsV,
@@ -7003,14 +7001,14 @@ theorem strippedBackward_finalStores_readback_of_offsets
   · intro idx
     simp [observeTileAt, stepStmt, evalOp, hPtrsQ, hPtrsK, hPtrsV,
       hValQ, hValK, hValV, Tile.ofReal, BlockState.writeMemTyped_real]
-    rw [BlockState.scatter_preserves_other_region dVReg vOff dVFn dQReg hdQdV]
-    rw [BlockState.scatter_preserves_other_region dKReg kOff dKFn dQReg hdQdK]
+    rw [BlockState.scatter_preserves_other_region dVReg vOff (fun i => Ext.fin (dVFn i)) dQReg hdQdV]
+    rw [BlockState.scatter_preserves_other_region dKReg kOff (fun i => Ext.fin (dKFn i)) dQReg hdQdK]
     rw [BlockState.scatter_readback_nd _ _ _ hInjQ idx]
   · constructor
     · intro idx
       simp [observeTileAt, stepStmt, evalOp, hPtrsQ, hPtrsK, hPtrsV,
         hValQ, hValK, hValV, Tile.ofReal, BlockState.writeMemTyped_real]
-      rw [BlockState.scatter_preserves_other_region dVReg vOff dVFn dKReg hdKdV]
+      rw [BlockState.scatter_preserves_other_region dVReg vOff (fun i => Ext.fin (dVFn i)) dKReg hdKdV]
       rw [BlockState.scatter_readback_nd _ _ _ hInjK idx]
     · intro idx
       simp [observeTileAt, stepStmt, evalOp, hPtrsQ, hPtrsK, hPtrsV,
@@ -7209,7 +7207,7 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
             some
               (List.foldl
                 (fun acc i => acc.writeMem dQReg (offsets.data i)
-                  (Ext.unbotD 0 (values.data i)))
+                  (values.data i))
                 sPre (TileShape.allIndices [M, D]))) with
     | none =>
         simp
@@ -7220,7 +7218,7 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
                 some
                   (List.foldl
                     (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (Ext.unbotD 0 (values.data i)))
+                      (values.data i))
                     s1 (TileShape.allIndices [S, D]))) with
         | none =>
             simp [hkStore]
@@ -7231,7 +7229,7 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
                     some
                       (List.foldl
                         (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (Ext.unbotD 0 (values.data i)))
+                          (values.data i))
                         s2 (TileShape.allIndices [S, D]))) with
             | none =>
                 simp [hkStore, hvStore]
@@ -8515,7 +8513,7 @@ specification fa1BackwardStrippedKernel_correct
             some
               (List.foldl
                 (fun acc i => acc.writeMem dQReg (offsets.data i)
-                  (Ext.unbotD 0 (values.data i)))
+                  (values.data i))
                 sPre (TileShape.allIndices [M, D]))) with
     | none =>
         simp
@@ -8526,7 +8524,7 @@ specification fa1BackwardStrippedKernel_correct
                 some
                   (List.foldl
                     (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (Ext.unbotD 0 (values.data i)))
+                      (values.data i))
                     s1 (TileShape.allIndices [S, D]))) with
         | none =>
             simp [hkStore]
@@ -8537,7 +8535,7 @@ specification fa1BackwardStrippedKernel_correct
                     some
                       (List.foldl
                         (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (Ext.unbotD 0 (values.data i)))
+                          (values.data i))
                         s2 (TileShape.allIndices [S, D]))) with
             | none =>
                 simp [hkStore, hvStore]

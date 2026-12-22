@@ -68,7 +68,7 @@ specification mhc_width_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     simpa [optimizedIO, mhcWidthIO, Kernel.TraceSafe, optimizedKernel, scalarKernel, mhcWidthConnectionKernel,
       Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
       MemAccess.SafeAt, stepStmt, evalOp.eq_def,
-      Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, mul_comm, hτ]
+      Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, mul_comm, Ext.mul_comm', hτ]
       using mhcWidth_traceSafe tau bounds s h1 h2 h3 h4 h5
   · intro s res hRes hPre h1 h2 h3
     change ∃ s1, exec (optimizedKernel tau).toAlgKernel s = some s1 ∧ _
@@ -114,10 +114,10 @@ specification mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ)
     Spec.Real (∃ t, exec (matrixOriginal S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "res_mix" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         ((residualFormula (readMatrix s "res" (s.pid * (S * D)) S D)
-          (readMatrix s "h_res" 0 S S) tau iters).data i).unbotD 0) ∧
+          (readMatrix s "h_res" 0 S S) tau iters).data i)) ∧
       (∀ i : TileIndex [T, D], t.readMem "branch_in" (s.pid * (T * D) + i.1.val * D + i.2.1.val) =
         ((branchFormula (readMatrix s "res" (s.pid * (S * D)) S D)
-          (readMatrix s "h_pre" 0 S T) tau iters).data i).unbotD 0) ∧
+          (readMatrix s "h_pre" 0 S T) tau iters).data i)) ∧
       (∀ (r : RegionName) o,
         (r ≠ "res_mix" ∨ ∀ i : TileIndex [S, D], o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) →
         (r ≠ "branch_in" ∨ ∀ i : TileIndex [T, D], o ≠ s.pid * (T * D) + i.1.val * D + i.2.1.val) →
@@ -134,10 +134,10 @@ specification mhc_width_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
     Spec.Real (∃ t, exec (matrixOptimizedKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "res_mix" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         ((residualFormula (readMatrix s "res" (s.pid * (S * D)) S D)
-          (readMatrix s "h_res" 0 S S) tau iters).data i).unbotD 0) ∧
+          (readMatrix s "h_res" 0 S S) tau iters).data i)) ∧
       (∀ i : TileIndex [T, D], t.readMem "branch_in" (s.pid * (T * D) + i.1.val * D + i.2.1.val) =
         ((branchFormula (readMatrix s "res" (s.pid * (S * D)) S D)
-          (readMatrix s "h_pre" 0 S T) tau iters).data i).unbotD 0) ∧
+          (readMatrix s "h_pre" 0 S T) tau iters).data i)) ∧
       (∀ (r : RegionName) o,
         (r ≠ "res_mix" ∨ ∀ i : TileIndex [S, D], o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) →
         (r ≠ "branch_in" ∨ ∀ i : TileIndex [T, D], o ≠ s.pid * (T * D) + i.1.val * D + i.2.1.val) →
@@ -169,7 +169,7 @@ specification mhc_width_matrix_flat_correctness (optimized : Bool)
     simpa only [matrixIO, apply_ite] using Memory.traceSafe optimized S T D iters tau bounds s h1 h2 h3 h4 h5
   · intro s xs ys zs hx hy hz
     simpa only [matrixIO, apply_ite, residualFormula, branchFormula] using
-      matrix_region_run optimized S T D iters tau hShape s xs ys zs hx hy hz
+      matrix_region_run optimized S T D iters tau hShape hS hT hτ s xs ys zs hx hy hz
 
 #axiomsClean mhc_width_matrix_flat_correctness
 

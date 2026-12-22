@@ -90,20 +90,21 @@ theorem RegionalImplements.run {io : GroupedMasked2DKernelIO}
   exact ⟨final, he, hv, fun r address outside =>
     hf r address outside (fun t => t.elim0)⟩
 
-/-- Capacity bounds certify the actual source trace, independently of a
-particular logical input witness. The witness is read from the initial memory. -/
+/-- Capacity bounds certify the actual source trace for the input values
+the initial memory holds. -/
 theorem RegionalImplements.traceSafe {io : GroupedMasked2DKernelIO}
     {f : Nat → Nat → (Fin io.nIn → Fin io.B → ℝ) → Fin io.nOut → Fin io.B → ℝ}
     (h : io.RegionalImplements f) (bounds : RegionBounds) (s : BlockState)
+    (xs : Fin io.nIn → Fin io.B → ℝ)
+    (hin : ∀ (i : Fin io.nIn) (j : Fin io.B), io.readMask i (s.pids 0) (s.pids 1) j →
+      s.readMem (io.inp i) (io.read i (s.pids 0) (s.pids 1) j) = xs i j)
     (hi : ∀ (i : Fin io.nIn) (j : Fin io.B), io.readMask i (s.pids 0) (s.pids 1) j →
       io.read i (s.pids 0) (s.pids 1) j < bounds (io.inp i))
     (ho : ∀ (o : Fin io.nOut) (j : Fin io.B), io.writeMask o (s.pids 0) (s.pids 1) j →
       io.write o (s.pids 0) (s.pids 1) j < bounds (io.out o)) :
     Kernel.TraceSafe bounds io.kernel.toAlgKernel s := by
   obtain ⟨hout, h⟩ := h
-  let vals : Fin io.nIn → Fin io.B → ℝ := fun i j =>
-    s.readMem (io.inp i) (io.read i (s.pids 0) (s.pids 1) j)
-  exact (h s vals (fun _ _ _ => rfl)).1 bounds ⟨hi, ho, fun t => t.elim0⟩
+  exact (h s xs hin).1 bounds ⟨hi, ho, fun t => t.elim0⟩
 
 /-- The same regional certificate recovers the existing disjoint flat-memory
 endpoint when the canonical source is flattenable. No source result is reproved. -/
@@ -111,7 +112,7 @@ theorem RegionalImplements.toFlat {io : GroupedMasked2DKernelIO}
     {f : Nat → Nat → (Fin io.nIn → Fin io.B → ℝ) → Fin io.nOut → Fin io.B → ℝ}
     (h : io.RegionalImplements f) (hok : io.kernel.toAlgKernel.FlattenOk) :
     io.Implements f := by
-  apply Implements.intro io h.choose hok
+  apply Implements.introPinned io h.choose hok
   · exact h.traceSafe
   · exact h.run
 

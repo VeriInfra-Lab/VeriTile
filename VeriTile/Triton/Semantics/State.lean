@@ -334,25 +334,25 @@ def setReg (s : BlockState) (name : RegName)
     (dtype : TileDType) (shape : TileShape) (v : Tile dtype shape) :
     (s.setReg name dtype shape v).numPids = s.numPids := rfl
 
-/-- Write a single scalar to memory. -/
-def writeMem (s : BlockState) (region : RegionName) (offset : Nat) (v : ℝ) : BlockState :=
+/-- Write a single float value to memory: a real number, an infinity or NaN. -/
+def writeMem (s : BlockState) (region : RegionName) (offset : Nat) (v : Ext) : BlockState :=
   { s with mem := fun r o =>
-      if r = region ∧ o = offset then MemCell.real v else s.mem r o }
+      if r = region ∧ o = offset then MemCell.of .real v else s.mem r o }
 
-/-- Write a typed floating scalar to memory. Stores use Triton's finite fallback
-for `⊥`, matching the previous Real-only semantics. -/
+/-- Write a typed floating scalar to memory. The cell holds the value itself,
+an infinity and NaN included. -/
 def writeMemAs (s : BlockState) (dtype : FloatDType)
     (region : RegionName) (offset : Nat) (v : TileCarrier dtype.toTileDType) : BlockState :=
   { s with mem := fun r o =>
       if r = region ∧ o = offset then
-        MemCell.of dtype.toTileDType (dtype.ofReal (dtype.storeValue v))
+        MemCell.of dtype.toTileDType v
       else
         s.mem r o }
 
 /-- Write a typed scalar to memory.
 
-Floating channels use the same finite fallback for `⊥` as the legacy Real
-path. Non-floating channels write their carrier exactly. -/
+Every channel writes its carrier exactly; a floating channel keeps an
+infinity or NaN. -/
 def writeMemTyped (s : BlockState) (dtype : TileDType)
     (region : RegionName) (offset : Nat) (v : TileCarrier dtype) : BlockState :=
   match dtype with
@@ -399,24 +399,24 @@ def writeCell (s : BlockState) (region : RegionName) (offset : Nat)
     (s.writeCell region offset cell).pid = s.pid := rfl
 
 @[simp] theorem writeMem_regs (s : BlockState) (region : RegionName)
-    (offset : Nat) (v : ℝ) (dtype : TileDType) (shape : TileShape)
+    (offset : Nat) (v : Ext) (dtype : TileDType) (shape : TileShape)
     (name : RegName) :
     (s.writeMem region offset v).regs dtype shape name = s.regs dtype shape name := rfl
 
 @[simp] theorem writeMem_pids (s : BlockState) (region : RegionName)
-    (offset : Nat) (v : ℝ) :
+    (offset : Nat) (v : Ext) :
     (s.writeMem region offset v).pids = s.pids := rfl
 
 @[simp] theorem writeMem_pid (s : BlockState) (region : RegionName)
-    (offset : Nat) (v : ℝ) :
+    (offset : Nat) (v : Ext) :
     (s.writeMem region offset v).pid = s.pid := rfl
 
 @[simp] theorem writeMem_undef (s : BlockState) (region : RegionName)
-    (offset : Nat) (v : ℝ) (r : RegionName) (o : Nat) :
+    (offset : Nat) (v : Ext) (r : RegionName) (o : Nat) :
     (s.writeMem region offset v).undef r o = s.undef r o := rfl
 
 @[simp] theorem writeMem_numPids (s : BlockState) (region : RegionName)
-    (offset : Nat) (v : ℝ) :
+    (offset : Nat) (v : Ext) :
     (s.writeMem region offset v).numPids = s.numPids := rfl
 
 @[simp] theorem writeMemAs_regs (s : BlockState) (dtype : FloatDType)
@@ -470,18 +470,19 @@ def writeCell (s : BlockState) (region : RegionName) (offset : Nat)
     (s.writeMemTyped dtype region offset v).numPids = s.numPids := by
   cases dtype <;> rfl
 
-/-- Read a single scalar from memory. -/
-@[inline] def readMem (s : BlockState) (region : RegionName) (offset : Nat) : ℝ :=
+/-- Read a single float value from memory: a real number, an infinity or
+NaN. A cell of another type reads as zero. -/
+@[inline] def readMem (s : BlockState) (region : RegionName) (offset : Nat) : Ext :=
   match (s.mem region offset).readAs .real with
-  | some (.fin value) => value
-  | _ => 0
+  | some value => value
+  | none => .fin 0
 
 /-- Read a typed floating scalar from memory. Mismatched cells read as zero,
 which preserves the existing total-memory behavior at the proof surface. -/
 @[inline] def readMemAs (s : BlockState) (dtype : FloatDType)
     (region : RegionName) (offset : Nat) : TileCarrier dtype.toTileDType :=
   match (s.mem region offset).readAs dtype.toTileDType with
-  | some value => dtype.ofReal (dtype.storeValue value)
+  | some value => value
   | none => dtype.ofReal 0
 
 /-- Read a typed scalar cell exactly. Unlike `readMem` / `readMemAs`, this keeps
@@ -674,7 +675,7 @@ and use the dtype default on mismatch. -/
   cases memDType <;> rfl
 
 @[simp] theorem readMemAs_real (s : BlockState) (region : RegionName) (offset : Nat) :
-    s.readMemAs .real region offset = Ext.fin (s.readMem region offset) := by
+    s.readMemAs .real region offset = s.readMem region offset := by
   unfold readMemAs readMem
   cases h : (s.mem region offset).readAs .real with
   | none =>
@@ -684,10 +685,9 @@ and use the dtype default on mismatch. -/
   | some value =>
       have h' : (s.mem region offset).readAs FloatDType.real.toTileDType = some value := h
       simp only [h']
-      cases value <;> rfl
 
 @[simp] theorem readMemValue_real (s : BlockState) (region : RegionName) (offset : Nat) :
-    s.readMemValue .real region offset = Ext.fin (s.readMem region offset) :=
+    s.readMemValue .real region offset = s.readMem region offset :=
   readMemAs_real s region offset
 
 @[simp] theorem writeMemTyped_nat_readMemValue_nat (s : BlockState)
@@ -752,7 +752,7 @@ theorem writeMemTyped_int_readMemValue_nat_of_ne (s : BlockState)
   simp [hne]
 
 @[simp] theorem writeMem_readMem (s : BlockState) (region : RegionName)
-    (offset : Nat) (v : ℝ) (r : RegionName) (o : Nat) :
+    (offset : Nat) (v : Ext) (r : RegionName) (o : Nat) :
     (s.writeMem region offset v).readMem r o =
       if r = region ∧ o = offset then v else s.readMem r o := by
   unfold writeMem readMem
@@ -761,9 +761,6 @@ theorem writeMemTyped_int_readMemValue_nat_of_ne (s : BlockState)
     dsimp
     rw [if_pos (show r = r ∧ o = o from ⟨rfl, rfl⟩),
       if_pos (show r = r ∧ o = o from ⟨rfl, rfl⟩)]
-    change (match (MemCell.real v).readAs .real with
-      | some (.fin value) => value
-      | _ => 0) = v
     rfl
   · simp [h]
 
@@ -771,7 +768,7 @@ theorem writeMemTyped_int_readMemValue_nat_of_ne (s : BlockState)
 known to differ from the write region (a hypothesis common in multi-store
 kernel proofs), the readback is unchanged regardless of the offset. -/
 theorem writeMem_readMem_of_ne_region (s : BlockState) (region : RegionName)
-    (offset : Nat) (v : ℝ) (r : RegionName) (o : Nat) (h : r ≠ region) :
+    (offset : Nat) (v : Ext) (r : RegionName) (o : Nat) (h : r ≠ region) :
     (s.writeMem region offset v).readMem r o = s.readMem r o := by
   rw [writeMem_readMem, if_neg]
   rintro ⟨hR, _⟩
@@ -783,7 +780,7 @@ unchanged. Use for intra-region multi-store kernels (rotary embeddings,
 spherical harmonics) where stores at offset `+ k₁, +k₂, ...` with distinct
 `kᵢ` don't disturb each other. -/
 theorem writeMem_readMem_of_ne_offset (s : BlockState) (region : RegionName)
-    (offset : Nat) (v : ℝ) (r : RegionName) (o : Nat) (h : o ≠ offset) :
+    (offset : Nat) (v : Ext) (r : RegionName) (o : Nat) (h : o ≠ offset) :
     (s.writeMem region offset v).readMem r o = s.readMem r o := by
   rw [writeMem_readMem, if_neg]
   rintro ⟨_, hO⟩
@@ -793,7 +790,7 @@ theorem writeMem_readMem_of_ne_offset (s : BlockState) (region : RegionName)
     (region : RegionName) (offset : Nat) (v : TileCarrier dtype.toTileDType)
     (r : RegionName) (o : Nat) :
     (s.writeMemAs dtype region offset v).readMemAs dtype r o =
-      if r = region ∧ o = offset then dtype.ofReal (dtype.storeValue v)
+      if r = region ∧ o = offset then v
       else s.readMemAs dtype r o := by
   unfold writeMemAs readMemAs
   by_cases h : r = region ∧ o = offset
@@ -801,10 +798,6 @@ theorem writeMem_readMem_of_ne_offset (s : BlockState) (region : RegionName)
     dsimp
     rw [if_pos (show r = r ∧ o = o from ⟨rfl, rfl⟩),
       if_pos (show r = r ∧ o = o from ⟨rfl, rfl⟩)]
-    change (match (MemCell.of dtype.toTileDType
-        (dtype.ofReal (dtype.storeValue v))).readAs dtype.toTileDType with
-      | some value => dtype.ofReal (dtype.storeValue value)
-      | none => dtype.ofReal 0) = dtype.ofReal (dtype.storeValue v)
     cases dtype <;> rfl
   · simp [h]
 
@@ -822,7 +815,7 @@ theorem writeMem_readMem_of_ne_offset (s : BlockState) (region : RegionName)
   simp
 
 private theorem foldl_writeMem_preserves {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (o : Nat) (l : List α) :
+    (offsetFn : α → Nat) (valueFn : α → Ext) (o : Nat) (l : List α) :
     ∀ (s : BlockState), (∀ k ∈ l, offsetFn k ≠ o) →
       ((l.foldl (fun acc k => acc.writeMem region (offsetFn k) (valueFn k)) s).readMem region o)
       = s.readMem region o := by
@@ -842,7 +835,7 @@ private theorem foldl_writeMem_preserves {α : Type} {region : RegionName}
     exact hhd h_eq.symm
 
 theorem scatter_readback_list {α : Type} {region : RegionName}
-    (l : List α) (s : BlockState) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (l : List α) (s : BlockState) (offsetFn : α → Nat) (valueFn : α → Ext)
     (i : α) (h_nodup : l.Nodup) (h_mem : i ∈ l)
     (h_inj : Function.Injective offsetFn) :
     (l.foldl
@@ -864,7 +857,7 @@ theorem scatter_readback_list {α : Type} {region : RegionName}
   exact if_pos ⟨rfl, rfl⟩
 
 theorem scatter_readback {region : RegionName} {n : Nat}
-    (s : BlockState) (offsetFn : Fin n → Nat) (valueFn : Fin n → ℝ)
+    (s : BlockState) (offsetFn : Fin n → Nat) (valueFn : Fin n → Ext)
     (h_inj : Function.Injective offsetFn) (i : Fin n) :
     ((List.finRange n).foldl
        (fun acc k => acc.writeMem region (offsetFn k) (valueFn k)) s).readMem region (offsetFn i)
@@ -874,7 +867,7 @@ theorem scatter_readback {region : RegionName} {n : Nat}
 
 theorem scatter_readback_nd {region : RegionName} {shape : TileShape}
     (s : BlockState) (offsetFn : TileIndex shape → Nat)
-    (valueFn : TileIndex shape → ℝ)
+    (valueFn : TileIndex shape → Ext)
     (h_inj : Function.Injective offsetFn) (i : TileIndex shape) :
     ((TileShape.allIndices shape).foldl
        (fun acc k => acc.writeMem region (offsetFn k) (valueFn k)) s).readMem region (offsetFn i)
@@ -883,7 +876,7 @@ theorem scatter_readback_nd {region : RegionName} {shape : TileShape}
     i (TileShape.allIndices_nodup shape) (TileShape.mem_allIndices shape i) h_inj
 
 private theorem foldl_writeMem_masked_preserves {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (mask : α → Bool) (o : Nat) (l : List α) :
+    (offsetFn : α → Nat) (valueFn : α → Ext) (mask : α → Bool) (o : Nat) (l : List α) :
     ∀ (s : BlockState), (∀ k ∈ l, mask k = true → offsetFn k ≠ o) →
       ((l.foldl
           (fun acc k =>
@@ -915,7 +908,7 @@ private theorem foldl_writeMem_masked_preserves {α : Type} {region : RegionName
 
 theorem scatter_readback_masked_list {α : Type} {region : RegionName}
     (l : List α) (s : BlockState)
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (mask : α → Bool)
+    (offsetFn : α → Nat) (valueFn : α → Ext) (mask : α → Bool)
     (i : α) (h_nodup : l.Nodup) (h_mem : i ∈ l)
     (h_inj : Function.Injective offsetFn) :
     (l.foldl
@@ -952,7 +945,7 @@ theorem scatter_readback_masked_list {α : Type} {region : RegionName}
     rw [foldl_writeMem_masked_preserves offsetFn valueFn mask (offsetFn i) l₁ _ h_l1_not_in]
 
 theorem scatter_readback_masked {region : RegionName} {n : Nat}
-    (s : BlockState) (offsetFn : Fin n → Nat) (valueFn : Fin n → ℝ)
+    (s : BlockState) (offsetFn : Fin n → Nat) (valueFn : Fin n → Ext)
     (mask : Fin n → Bool)
     (h_inj : Function.Injective offsetFn) (i : Fin n) :
     ((List.finRange n).foldl
@@ -964,7 +957,7 @@ theorem scatter_readback_masked {region : RegionName} {n : Nat}
 
 theorem scatter_readback_masked_nd {region : RegionName} {shape : TileShape}
     (s : BlockState) (offsetFn : TileIndex shape → Nat)
-    (valueFn : TileIndex shape → ℝ) (mask : TileIndex shape → Bool)
+    (valueFn : TileIndex shape → Ext) (mask : TileIndex shape → Bool)
     (h_inj : Function.Injective offsetFn) (i : TileIndex shape) :
     ((TileShape.allIndices shape).foldl
        (fun acc k =>
@@ -974,7 +967,7 @@ theorem scatter_readback_masked_nd {region : RegionName} {shape : TileShape}
     i (TileShape.allIndices_nodup shape) (TileShape.mem_allIndices shape i) h_inj
 
 theorem scatter_readback_prop_masked {region : RegionName} {n : Nat}
-    (s : BlockState) (offsetFn : Fin n → Nat) (valueFn : Fin n → ℝ)
+    (s : BlockState) (offsetFn : Fin n → Nat) (valueFn : Fin n → Ext)
     (P : Fin n → Prop) [DecidablePred P]
     (h_inj : Function.Injective offsetFn) (i : Fin n) :
     ((List.finRange n).foldl
@@ -987,7 +980,7 @@ theorem scatter_readback_prop_masked {region : RegionName} {n : Nat}
 
 theorem scatter_readback_prop_masked_nd {region : RegionName} {shape : TileShape}
     (s : BlockState) (offsetFn : TileIndex shape → Nat)
-    (valueFn : TileIndex shape → ℝ) (P : TileIndex shape → Prop) [DecidablePred P]
+    (valueFn : TileIndex shape → Ext) (P : TileIndex shape → Prop) [DecidablePred P]
     (h_inj : Function.Injective offsetFn) (i : TileIndex shape) :
     ((TileShape.allIndices shape).foldl
        (fun acc k => if P k then acc.writeMem region (offsetFn k) (valueFn k) else acc) s).readMem region (offsetFn i)
@@ -1087,7 +1080,7 @@ theorem scatter_readback_nat_prop_masked_nd {region : RegionName} {shape : TileS
 /-- A foldl of `writeMem` (real channel) at masked locations, with all writes
 going to regions disjoint from `R`, leaves `readMem R off` unchanged. -/
 theorem foldl_writeMem_prop_masked_readMem_other_region {α : Type}
-    (regionFn : α → RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (regionFn : α → RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P] (l : List α) (s : BlockState)
     (R : RegionName) (off : Nat)
     (h_other : ∀ k, k ∈ l → P k → R ≠ regionFn k) :
@@ -1118,7 +1111,7 @@ shortcut for multi-store kernels (e.g. adam updates `p` then `exp_avg`): when
 proving the second store's readback, the first store's foldl can be stripped
 by `h : R ≠ region`. -/
 theorem foldl_writeMem_const_region_prop_masked_readMem_other {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P] (l : List α) (s : BlockState)
     (R : RegionName) (off : Nat) (hRR : R ≠ region) :
     BlockState.readMem ((l.foldl
@@ -1143,7 +1136,7 @@ Targeted at multi-store surfaces (layer-norm forward with
 `STORE_RESIDUAL_OUT=true`, etc.) where reads of one region must commute
 past a masked foldl-scatter to another region. -/
 theorem foldl_writeMem_const_region_bool_masked_readMem_other {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (P : α → Bool) (l : List α) (s : BlockState)
     (R : RegionName) (off : Nat) (hRR : R ≠ region) :
     BlockState.readMem ((l.foldl
@@ -1177,7 +1170,7 @@ overlapping offset sets — e.g. rotary embeddings (Q first-half offsets vs
 Q second-half offsets) or fifth-order spherical harmonics (Y00..Y10 outputs
 at different col offsets within the same output region). -/
 theorem foldl_writeMem_same_region_disjoint_offsets_readMem {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P] (l : List α) (s : BlockState)
     (off : Nat) (hOff : ∀ k, k ∈ l → P k → off ≠ offsetFn k) :
     BlockState.readMem ((l.foldl
@@ -1225,11 +1218,11 @@ theorem foldl_writeMemTyped_natAt_prop_masked_readMem_other_region {α : Type}
             (if R = regionFn hd ∧ off = offsetFn hd then
               MemCell.of TileDType.nat (valueFn hd)
             else s.mem R off).readAs TileDType.real with
-          | some (.fin value) => value
-          | _ => 0) =
+          | some value => value
+          | none => Ext.fin 0) =
           match (s.mem R off).readAs TileDType.real with
-          | some (.fin value) => value
-          | _ => 0
+          | some value => value
+          | none => Ext.fin 0
         rw [if_neg]
         rintro ⟨hR, _⟩
         exact (h_other hd (List.mem_cons_self) hhd) hR
@@ -1238,7 +1231,7 @@ theorem foldl_writeMemTyped_natAt_prop_masked_readMem_other_region {α : Type}
 
 theorem scatter_readback_prop_masked_list_of_true {α : Type} {region : RegionName}
     (l : List α) (s : BlockState)
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (P : α → Prop) [DecidablePred P]
+    (offsetFn : α → Nat) (valueFn : α → Ext) (P : α → Prop) [DecidablePred P]
     (i : α) (h_nodup : l.Nodup) (h_mem : i ∈ l) (hPi : P i)
     (h_no_collision :
       ∀ k, k ∈ l → P k → offsetFn k = offsetFn i → k = i) :
@@ -1289,7 +1282,7 @@ theorem scatter_readback_prop_masked_list_of_true {α : Type} {region : RegionNa
 
 theorem scatter_readback_prop_masked_nd_of_true {region : RegionName} {shape : TileShape}
     (s : BlockState) (offsetFn : TileIndex shape → Nat)
-    (valueFn : TileIndex shape → ℝ) (P : TileIndex shape → Prop) [DecidablePred P]
+    (valueFn : TileIndex shape → Ext) (P : TileIndex shape → Prop) [DecidablePred P]
     (i : TileIndex shape) (hPi : P i)
     (h_no_collision :
       ∀ k, P k → offsetFn k = offsetFn i → k = i) :
@@ -1301,7 +1294,7 @@ theorem scatter_readback_prop_masked_nd_of_true {region : RegionName} {shape : T
     (fun k _hk hPk heq => h_no_collision k hPk heq)
 
 theorem foldl_writeMem_prop_masked_readMem_base_ext {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P] (R : RegionName) (off : Nat)
     (l : List α) (s t : BlockState)
     (hmem : ∀ region offset, s.mem region offset = t.mem region offset) :
@@ -1325,7 +1318,7 @@ theorem foldl_writeMem_prop_masked_readMem_base_ext {α : Type}
         exact ih s t hmem
 
 theorem scatter_preserves_other_region {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (R : RegionName) (h_ne : R ≠ region) (off : Nat) :
     ∀ (l : List α) (s : BlockState),
       ((l.foldl (fun acc k => acc.writeMem region (offsetFn k) (valueFn k)) s).readMem R off)
@@ -1345,7 +1338,7 @@ theorem scatter_preserves_other_region {α : Type}
     exact h_ne h_R
 
 theorem scatter_prop_masked_preserves_other_region {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P]
     (R : RegionName) (h_ne : R ≠ region) (off : Nat) :
     ∀ (l : List α) (s : BlockState),
@@ -1369,7 +1362,7 @@ theorem scatter_prop_masked_preserves_other_region {α : Type}
     · simp [hP]
 
 theorem scatter_prop_masked_preserves_other_offset {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P] (off : Nat)
     (h_ne : ∀ k, P k → offsetFn k ≠ off) :
     ∀ (l : List α) (s : BlockState),
@@ -1393,7 +1386,7 @@ theorem scatter_prop_masked_preserves_other_offset {α : Type}
     · simp [hP]
 
 @[simp] theorem foldl_writeMem_regs {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (l : List α) (s : BlockState) (dtype : TileDType) (shape : TileShape)
     (name : RegName) :
     ((l.foldl (fun acc k => acc.writeMem region (offsetFn k) (valueFn k)) s).regs
@@ -1406,7 +1399,7 @@ theorem scatter_prop_masked_preserves_other_offset {α : Type}
 
 @[simp] theorem foldl_writeMem_dependent_regs {α : Type}
     (region : RegionName) (offsetFn : α → Nat)
-    (valueFn : BlockState → α → ℝ)
+    (valueFn : BlockState → α → Ext)
     (l : List α) (s : BlockState) (dtype : TileDType) (shape : TileShape)
     (name : RegName) :
     ((l.foldl (fun acc k => acc.writeMem region (offsetFn k) (valueFn acc k)) s).regs
@@ -1418,7 +1411,7 @@ theorem scatter_prop_masked_preserves_other_offset {α : Type}
       rfl
 
 theorem foldl_writeMem_pid {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (l : List α) (s : BlockState) :
     ((l.foldl (fun acc k => acc.writeMem region (offsetFn k) (valueFn k)) s).pid)
       = s.pid := by
@@ -1429,7 +1422,7 @@ theorem foldl_writeMem_pid {α : Type}
       simp
 
 theorem foldl_writeMem_masked_pid {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (mask : α → Bool) (l : List α) (s : BlockState) :
     ((l.foldl
         (fun acc k =>
@@ -1444,7 +1437,7 @@ theorem foldl_writeMem_masked_pid {α : Type}
       · simp [hmask]
 
 theorem foldl_writeMem_prop_masked_pid {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P] (l : List α) (s : BlockState) :
     ((l.foldl
         (fun acc k =>
@@ -1459,7 +1452,7 @@ theorem foldl_writeMem_prop_masked_pid {α : Type}
       · simp [hP]
 
 theorem foldl_writeMem_prop_masked_pids {α : Type}
-    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (region : RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P] (l : List α) (s : BlockState) :
     ((l.foldl
         (fun acc k =>
@@ -1474,7 +1467,7 @@ theorem foldl_writeMem_prop_masked_pids {α : Type}
       · simp [hP]
 
 theorem foldl_writeMemAt_pid {α : Type}
-    (regionFn : α → RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (regionFn : α → RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (l : List α) (s : BlockState) :
     ((l.foldl (fun acc k => acc.writeMem (regionFn k) (offsetFn k) (valueFn k)) s).pid)
       = s.pid := by
@@ -1485,7 +1478,7 @@ theorem foldl_writeMemAt_pid {α : Type}
       simp
 
 theorem foldl_writeMemAt_masked_pid {α : Type}
-    (regionFn : α → RegionName) (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (regionFn : α → RegionName) (offsetFn : α → Nat) (valueFn : α → Ext)
     (mask : α → Bool) (l : List α) (s : BlockState) :
     ((l.foldl
         (fun acc k =>
@@ -1569,7 +1562,7 @@ theorem foldl_writeMemTyped_pid {α : Type} (dtype : TileDType)
 
 @[simp] theorem foldl_writeMem_masked_regs {α : Type}
     (region : RegionName) (offsetFn : α → Nat)
-    (valueFn : α → ℝ)
+    (valueFn : α → Ext)
     (mask : α → Bool) (l : List α) (s : BlockState)
     (dtype : TileDType) (shape : TileShape) (name : RegName) :
     ((l.foldl
@@ -1586,7 +1579,7 @@ theorem foldl_writeMemTyped_pid {α : Type} (dtype : TileDType)
 
 @[simp] theorem foldl_writeMem_prop_masked_regs {α : Type}
     (region : RegionName) (offsetFn : α → Nat)
-    (valueFn : α → ℝ)
+    (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P] (l : List α) (s : BlockState)
     (dtype : TileDType) (shape : TileShape) (name : RegName) :
     ((l.foldl
@@ -1603,7 +1596,7 @@ theorem foldl_writeMemTyped_pid {α : Type} (dtype : TileDType)
 
 @[simp] theorem foldl_writeMem_prop_masked_setReg_same {α : Type}
     (region : RegionName) (offsetFn : α → Nat)
-    (valueFn : α → ℝ)
+    (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P] (l : List α) (s : BlockState)
     (name : RegName) (dtype : TileDType) (shape : TileShape)
     (v : Tile dtype shape) :
@@ -1716,15 +1709,15 @@ memories, and every cell they do not hit is preserved. -/
 
 /-- Cell-level characterization of a single scalar write (definitional). -/
 theorem writeMem_mem (s : BlockState) (region : RegionName) (offset : Nat)
-    (v : ℝ) (r : RegionName) (o : Nat) :
+    (v : Ext) (r : RegionName) (o : Nat) :
     (s.writeMem region offset v).mem r o =
-      if r = region ∧ o = offset then MemCell.real v else s.mem r o := rfl
+      if r = region ∧ o = offset then MemCell.of .real v else s.mem r o := rfl
 
 /-- Pointwise-mem congruence for unmasked `writeMem` scatters: same offsets,
 pointwise-equal values, bases agreeing at the observed cell — equal cells.
 No injectivity needed. -/
 theorem foldl_writeMem_mem_congr {α : Type} {region : RegionName}
-    (l : List α) (offsetFn : α → Nat) (vL vR : α → ℝ)
+    (l : List α) (offsetFn : α → Nat) (vL vR : α → Ext)
     (hv : ∀ k ∈ l, vL k = vR k) (r : RegionName) (o : Nat) :
     ∀ (sL sR : BlockState), sL.mem r o = sR.mem r o →
       ((l.foldl (fun acc k => acc.writeMem region (offsetFn k) (vL k)) sL).mem r o
@@ -1740,7 +1733,7 @@ theorem foldl_writeMem_mem_congr {α : Type} {region : RegionName}
 /-- An unmasked `writeMem` scatter into `region` leaves every other region's
 cells untouched. -/
 theorem foldl_writeMem_mem_preserve_other_region {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (l : List α)
+    (offsetFn : α → Nat) (valueFn : α → Ext) (l : List α)
     (r : RegionName) (hr : r ≠ region) (o : Nat) :
     ∀ s : BlockState,
       ((l.foldl (fun acc k => acc.writeMem region (offsetFn k) (valueFn k)) s).mem r o)
@@ -1754,7 +1747,7 @@ theorem foldl_writeMem_mem_preserve_other_region {α : Type} {region : RegionNam
 
 /-- An unmasked `writeMem` scatter preserves every offset it does not hit. -/
 theorem foldl_writeMem_mem_preserve_unhit {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (l : List α)
+    (offsetFn : α → Nat) (valueFn : α → Ext) (l : List α)
     (o : Nat) (ho : ∀ k ∈ l, offsetFn k ≠ o) :
     ∀ s : BlockState,
       ((l.foldl (fun acc k => acc.writeMem region (offsetFn k) (valueFn k)) s).mem region o)

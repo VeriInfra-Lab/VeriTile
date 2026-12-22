@@ -1968,7 +1968,7 @@ namespace FlatAlloc
 variable (A : FlatAlloc)
 
 /-- Flattening commutes with a single in-bounds `R`-rounded float write: the
-stored cell is `MemCell.of _ (fd.ofReal (R.storeValue fd v))` on both sides
+stored cell is `MemCell.of _ (fd.ofExt (R.storeValue fd v))` on both sides
 (float carriers translate identically), so this is `flattenState_writeMemTyped`
 with the rounded cell. -/
 theorem flattenState_writeMemAsR (hd : A.Disjoint) (R : MachineModel)

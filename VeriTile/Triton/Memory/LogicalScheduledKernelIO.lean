@@ -44,7 +44,8 @@ def ImplementsOn {Inputs Index : Type} (io : LogicalScheduledKernelIO Inputs Ind
         io.core.omask o vals (s.pids 0) (s.pids 1) (s.pids 2) j →
         (io.core.oty o).read final (io.core.obuf o)
           (io.core.owin o vals (s.pids 0) (s.pids 1) (s.pids 2) j) =
-          (io.realOutput o).symm ▸ f (io.inputs vals) (io.indices ⟨o,j⟩)) ∧
+          (io.core.oty o).embed
+            ((io.realOutput o).symm ▸ f (io.inputs vals) (io.indices ⟨o,j⟩))) ∧
       io.core.RegionalFrame s final vals
 
 theorem implementsOn_true {Inputs Index : Type}

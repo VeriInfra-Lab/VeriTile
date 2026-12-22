@@ -50,6 +50,9 @@ def matrixIndex (i : Fin (A * B)) : TileIndex [A, B] := (i.divNat, i.modNat, PUn
 def matrixTile (xs : Fin (A * B) → ℝ) : Tile .real [A, B] :=
   ⟨fun i => (xs (finProdFinEquiv (i.1, i.2.1)) : Ext)⟩
 
+theorem matrixTile_eq_ofReal (xs : Fin (A * B) → ℝ) :
+    matrixTile xs = ofReal (fun i j => xs (finProdFinEquiv (i, j))) := rfl
+
 @[simp] theorem matrixIndex_address (i : Fin (A * B)) :
     (matrixIndex i).1.val * B + (matrixIndex i).2.1.val = i.val := by
   simpa [matrixIndex, Fin.divNat, Fin.modNat, Nat.mul_comm, Nat.add_comm] using Nat.mod_add_div i.val B
@@ -58,8 +61,7 @@ theorem readMatrix_eq_tile (s : BlockState) (r : RegionName) (base A B : Nat)
     (xs : Fin (A * B) → ℝ) (hx : ∀ i, s.readMem r (base + i.val) = xs i) :
     readMatrix s r base A B = matrixTile xs := by
   ext i
-  simpa [readMatrix, matrixTile, finProdFinEquiv, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm, Nat.mul_comm] using congrArg
-    (fun x : ℝ => (x : Ext)) (hx (finProdFinEquiv (i.1, i.2.1)))
+  simpa [readMatrix, matrixTile, finProdFinEquiv, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm, Nat.mul_comm] using hx (finProdFinEquiv (i.1, i.2.1))
 
 theorem matrix_frame {s t : BlockState} {r : RegionName} {base A B : Nat}
     (hf : ∀ q o, (q ≠ r ∨ ∀ i : TileIndex [A, B], o ≠ base + i.1.val * B + i.2.1.val) →

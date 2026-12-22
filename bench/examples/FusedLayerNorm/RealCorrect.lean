@@ -48,7 +48,9 @@ specification two_pass_layernorm_correct (N stride : Nat) (hBlock : N.isPowerOfT
 /-- LayerNorm of each row. An output index makes the row nonempty, so the
 mean and variance divide by `N ≠ 0`; `0 < ε` makes `variance + ε` positive,
 so the square root and the quotient are inside their domains
-(`layernorm_domain`). -/
+(`layernorm_domain`). Without the sign condition the output cells hold the
+kernel's own expression, an infinity or NaN included
+(`fused_region_cells`, `fused_region_negative`). -/
 specification fused_layernorm_correct (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ)
     (hε : 0 < ε) :
     Spec.Real (fusedIO N stride ε ⊨ fun xs gs bs i =>

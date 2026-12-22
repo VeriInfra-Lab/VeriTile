@@ -210,11 +210,12 @@ private theorem mhcWidth_exec_view (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState
         ⟨"branch_in"⟩ 1 1 1 0 tau).toAlgKernel) s).map
       (fun s' => (s'.readMem ⟨"res_mix"⟩ s.pid, s'.readMem ⟨"branch_in"⟩ s.pid))
       = some
-        (Real.exp (s.readMem ⟨"h_res"⟩ 0 / tau) * s.readMem ⟨"res"⟩ s.pid,
-         Real.exp (s.readMem ⟨"h_pre"⟩ 0 / tau) * s.readMem ⟨"res"⟩ s.pid) := by
+        (Ext.realMul (Ext.realExp (Ext.realDiv (s.readMem ⟨"h_res"⟩ 0) (Ext.fin tau)))
+           (s.readMem ⟨"res"⟩ s.pid),
+         Ext.realMul (Ext.realExp (Ext.realDiv (s.readMem ⟨"h_pre"⟩ 0) (Ext.fin tau)))
+           (s.readMem ⟨"res"⟩ s.pid)) := by
   simp [scalarKernel, mhcWidthConnectionKernel, exec, stepStmts,
-    stepStmt, NumericDType.mul, NumericDType.div,
-    Ext.realMul, Ext.realDiv, hτ, BlockState.writeMem, BlockState.readMem]
+    stepStmt, NumericDType.mul, NumericDType.div, hτ]
 
 /-- Frame half: every memory cell other than the two output cells
 `res_mix[pid]` / `branch_in[pid]` is preserved by the run. -/
@@ -244,9 +245,9 @@ theorem mhcWidth_region_run (tau : ℝ) (hτ : tau ≠ 0) (s₀ : BlockState)
       exec ((mhcWidthConnectionKernel ⟨"res"⟩ ⟨"h_res"⟩ ⟨"h_pre"⟩ ⟨"res_mix"⟩
           ⟨"branch_in"⟩ 1 1 1 0 tau).toAlgKernel) s₀ = some s1
       ∧ (∀ j : Fin 1, s1.readMem ⟨"res_mix"⟩ (s₀.pid + j.val)
-          = Real.exp (hRes 0 / tau) * res 0)
+          = Ext.fin (Real.exp (hRes 0 / tau) * res 0))
       ∧ (∀ j : Fin 1, s1.readMem ⟨"branch_in"⟩ (s₀.pid + j.val)
-          = Real.exp (hPre 0 / tau) * res 0)
+          = Ext.fin (Real.exp (hPre 0 / tau) * res 0))
       ∧ (∀ r o,
           (r ≠ ⟨"res_mix"⟩ ∨ ∀ j : Fin 1, o ≠ s₀.pid + j.val) →
           (r ≠ ⟨"branch_in"⟩ ∨ ∀ j : Fin 1, o ≠ s₀.pid + j.val) →
@@ -265,8 +266,10 @@ theorem mhcWidth_region_run (tau : ℝ) (hτ : tau ≠ 0) (s₀ : BlockState)
       refine ⟨s1, rfl, fun j => ?_, fun j => ?_, fun r o hc1 hc2 => ?_⟩
       · have hj : (j : Nat) = 0 := Nat.lt_one_iff.mp j.isLt
         rw [hj, Nat.add_zero, hv1, h0hres, h0res]
+        simp [Ext.realDiv_fin_fin _ _ hτ]
       · have hj : (j : Nat) = 0 := Nat.lt_one_iff.mp j.isLt
         rw [hj, Nat.add_zero, hv2, h0hpre, h0res]
+        simp [Ext.realDiv_fin_fin _ _ hτ]
       · refine mhcWidth_frame tau s₀ s1 hsrc r o ?_ ?_
         · rintro ⟨hr, ho⟩
           rcases hc1 with hne | hno
@@ -410,7 +413,8 @@ theorem optimized_exec (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState) :
     exec (optimizedKernel tau).toAlgKernel s =
       exec (mhcWidthConnectionKernel "res" "h_res" "h_pre" "res_mix" "branch_in" 1 1 1 0 tau).toAlgKernel s := by
   simp [optimizedKernel, scalarKernel, mhcWidthConnectionKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, hτ, mul_comm]
+    Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, hτ, mul_comm,
+    Ext.mul_comm']
 
 end Optimized
 
@@ -484,12 +488,12 @@ theorem matrix_original_run (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShap
         (((fun {S D : Nat} (res : Tile .real [S, D]) (logits : Tile .real [S, S])
     (tau : ℝ) (iters : Nat) =>
 Tile.dot [] (weights (scale logits tau) iters) res) (readMatrix s "res" (s.pid * (S * D)) S D)
-          (readMatrix s "h_res" 0 S S) tau iters).data i).unbotD 0) ∧
+          (readMatrix s "h_res" 0 S S) tau iters).data i)) ∧
       (∀ i : TileIndex [T, D], t.readMem "branch_in" (s.pid * (T * D) + i.1.val * D + i.2.1.val) =
         (((fun {S T D : Nat} (res : Tile .real [S, D]) (logits : Tile .real [S, T])
     (tau : ℝ) (iters : Nat) =>
 Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) res) (readMatrix s "res" (s.pid * (S * D)) S D)
-          (readMatrix s "h_pre" 0 S T) tau iters).data i).unbotD 0) ∧
+          (readMatrix s "h_pre" 0 S T) tau iters).data i)) ∧
       (∀ (r : RegionName) o,
         (r ≠ "res_mix" ∨ ∀ i : TileIndex [S, D], o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) →
         (r ≠ "branch_in" ∨ ∀ i : TileIndex [T, D], o ≠ s.pid * (T * D) + i.1.val * D + i.2.1.val) →
@@ -569,12 +573,12 @@ theorem matrix_optimized_run (S T D iters : Nat) (tau : ℝ) (hShape : MatrixSha
         (((fun {S D : Nat} (res : Tile .real [S, D]) (logits : Tile .real [S, S])
     (tau : ℝ) (iters : Nat) =>
 Tile.dot [] (weights (scale logits tau) iters) res) (readMatrix s "res" (s.pid * (S * D)) S D)
-          (readMatrix s "h_res" 0 S S) tau iters).data i).unbotD 0) ∧
+          (readMatrix s "h_res" 0 S S) tau iters).data i)) ∧
       (∀ i : TileIndex [T, D], t.readMem "branch_in" (s.pid * (T * D) + i.1.val * D + i.2.1.val) =
         (((fun {S T D : Nat} (res : Tile .real [S, D]) (logits : Tile .real [S, T])
     (tau : ℝ) (iters : Nat) =>
 Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) res) (readMatrix s "res" (s.pid * (S * D)) S D)
-          (readMatrix s "h_pre" 0 S T) tau iters).data i).unbotD 0) ∧
+          (readMatrix s "h_pre" 0 S T) tau iters).data i)) ∧
       (∀ (r : RegionName) o,
         (r ≠ "res_mix" ∨ ∀ i : TileIndex [S, D], o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) →
         (r ≠ "branch_in" ∨ ∀ i : TileIndex [T, D], o ≠ s.pid * (T * D) + i.1.val * D + i.2.1.val) →
@@ -590,10 +594,29 @@ Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) res) (readMat
     ((matrixMiddleKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau).body.drop 18)
     "z" _ tau s t hmid
 
+/-- On real inputs, with a nonempty stream dimension and a nonzero
+temperature, every entry of the residual formula is a real number. -/
+theorem residual_formula_real {S D : Nat} (hS : 0 < S) {tau : ℝ} (hτ : tau ≠ 0)
+    (iters : Nat) (xs : Fin (S * D) → ℝ) (ys : Fin (S * S) → ℝ) (idx : TileIndex [S, D]) :
+    ∃ r : ℝ, (Tile.dot [] (weights (scale (matrixTile ys) tau) iters)
+        (matrixTile xs)).data idx = Ext.fin r := by
+  simp only [matrixTile_eq_ofReal]
+  rw [scale_ofReal _ hτ, weights_ofReal hS hS, dot_ofReal]
+  exact ⟨_, rfl⟩
+
+/-- The same for the branch formula, whose logits form an `S × T` matrix. -/
+theorem branch_formula_real {S T D : Nat} (hS : 0 < S) (hT : 0 < T) {tau : ℝ} (hτ : tau ≠ 0)
+    (iters : Nat) (xs : Fin (S * D) → ℝ) (zs : Fin (S * T) → ℝ) (idx : TileIndex [T, D]) :
+    ∃ r : ℝ, (Tile.dot [] (Tile.transpose [] (weights (scale (matrixTile zs) tau) iters))
+        (matrixTile xs)).data idx = Ext.fin r := by
+  simp only [matrixTile_eq_ofReal]
+  rw [scale_ofReal _ hτ, weights_ofReal hS hT, transpose_ofReal, dot_ofReal]
+  exact ⟨_, rfl⟩
+
 /-- Transport both matrix outputs and their shared memory frame to the flat
 input/output windows used by the public correctness specification. -/
 theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
-    (hShape : MatrixShapes S T D)
+    (hShape : MatrixShapes S T D) (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0)
     (s : BlockState) (xs : Fin (S * D) → ℝ) (ys : Fin (S * S) → ℝ)
     (zs : Fin (S * T) → ℝ)
     (hx : ∀ i, s.readMem "res" (s.pid * (S * D) + i.val) = xs i)
@@ -620,9 +643,15 @@ theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
     have hzs := readMatrix_eq_tile s "h_pre" 0 S T zs hz
     refine ⟨t, ht, ?_, ?_, ?_⟩
     · intro i
-      simpa only [hxs, hys, Nat.add_assoc, matrixIndex_address] using hv1 (matrixIndex i)
+      have h := hv1 (matrixIndex i)
+      simp only [hxs, hys, Nat.add_assoc, matrixIndex_address] at h
+      obtain ⟨r, hr⟩ := residual_formula_real hS hτ iters xs ys (matrixIndex i)
+      exact h.trans (eq_fin_unbotD hr)
     · intro i
-      simpa only [hxs, hzs, Nat.add_assoc, matrixIndex_address] using hv2 (matrixIndex i)
+      have h := hv2 (matrixIndex i)
+      simp only [hxs, hzs, Nat.add_assoc, matrixIndex_address] at h
+      obtain ⟨r, hr⟩ := branch_formula_real hS hT hτ iters xs zs (matrixIndex i)
+      exact h.trans (eq_fin_unbotD hr)
     · intro r o h1 h2
       apply hf r o
       · rcases h1 with h | h
@@ -638,9 +667,15 @@ theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
     have hzs := readMatrix_eq_tile s "h_pre" 0 S T zs hz
     refine ⟨t, ht, ?_, ?_, ?_⟩
     · intro i
-      simpa only [hxs, hys, Nat.add_assoc, matrixIndex_address] using hv1 (matrixIndex i)
+      have h := hv1 (matrixIndex i)
+      simp only [hxs, hys, Nat.add_assoc, matrixIndex_address] at h
+      obtain ⟨r, hr⟩ := residual_formula_real hS hτ iters xs ys (matrixIndex i)
+      exact h.trans (eq_fin_unbotD hr)
     · intro i
-      simpa only [hxs, hzs, Nat.add_assoc, matrixIndex_address] using hv2 (matrixIndex i)
+      have h := hv2 (matrixIndex i)
+      simp only [hxs, hzs, Nat.add_assoc, matrixIndex_address] at h
+      obtain ⟨r, hr⟩ := branch_formula_real hS hT hτ iters xs zs (matrixIndex i)
+      exact h.trans (eq_fin_unbotD hr)
     · intro r o h1 h2
       apply hf r o
       · rcases h1 with h | h

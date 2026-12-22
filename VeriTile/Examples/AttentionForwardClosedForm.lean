@@ -378,26 +378,26 @@ theorem load_ptr_mask_real {shape : TileShape}
     (ptrOp : Op .ptr shape) (maskOp : Op .bool shape) (s : BlockState)
     (ptrs : Tile .ptr shape) (masks : Tile .bool shape)
     (hp : evalOp ptrOp s = some ptrs) (hm : evalOp maskOp s = some masks)
-    (hundef : ∀ rg o, s.undef rg o = 0) :
+    (hundef : ∀ rg o, s.undef rg o = 0) (hfin : s.RealMem) :
     evalOp (.load .real (.ptr ptrOp) (.mask maskOp)) s
       = some ⟨fun i => Ext.fin (if masks.data i then
-          s.readMem (ptrs.data i).1 (ptrs.data i).2 else 0)⟩ := by
+          s.readReal (ptrs.data i).1 (ptrs.data i).2 else 0)⟩ := by
   simp only [evalOp, hp, hm, Option.bind]
   refine congrArg some ?_
   ext i
   simp only [BlockState.readMemValue_real, hundef]
-  cases hmi : masks.data i <;> simp [hmi]
+  cases hmi : masks.data i <;> simp [hmi, hfin _ _]
 
 /-- No-mask `.ptr` load (used for `q_scale`): reads `readMem` at each pointer. -/
 theorem load_ptr_none_real {shape : TileShape}
     (ptrOp : Op .ptr shape) (s : BlockState) (ptrs : Tile .ptr shape)
-    (hp : evalOp ptrOp s = some ptrs) :
+    (hp : evalOp ptrOp s = some ptrs) (hfin : s.RealMem) :
     evalOp (.load .real (.ptr ptrOp) .none) s
-      = some ⟨fun i => Ext.fin (s.readMem (ptrs.data i).1 (ptrs.data i).2)⟩ := by
+      = some ⟨fun i => Ext.fin (s.readReal (ptrs.data i).1 (ptrs.data i).2)⟩ := by
   simp only [evalOp, hp]
   refine congrArg some ?_
   ext i
-  simp [BlockState.readMemValue_real]
+  simp [BlockState.readMemValue_real, hfin _ _]
 
 /-- `castFloat` eval: applies the (model-identity) float cast pointwise. Used for
 the `qk` dot-cast and the `p` fp16 round-trip in the loop body. -/
@@ -681,7 +681,7 @@ noncomputable def qTile (s : BlockState) (Q : RegionName)
     (H stride_qz stride_qh HEAD_DIM BLOCK_M HEAD_ACTIVE : Nat) :
     TileIndex [BLOCK_M, HEAD_ACTIVE] → ℝ :=
   fun (i, e, _) =>
-    s.readMem Q (baseOffset s H stride_qz stride_qh + mIndex s BLOCK_M i * HEAD_DIM + e.val)
+    s.readReal Q (baseOffset s H stride_qz stride_qh + mIndex s BLOCK_M i * HEAD_DIM + e.val)
 
 /-- Row-masked query tile: rows whose global index `mIndex ≥ N_CTX` load as `0`
 (the kernel's `q` row-mask `offs_m < N_CTX`). The loop invariant tracks
@@ -693,7 +693,7 @@ noncomputable def qTileMasked (s : BlockState) (Q : RegionName)
     TileIndex [BLOCK_M, HEAD_ACTIVE] → ℝ :=
   fun (i, e, _) =>
     if mIndex s BLOCK_M i < N_CTX then
-      s.readMem Q (baseOffset s H stride_qz stride_qh + mIndex s BLOCK_M i * HEAD_DIM + e.val)
+      s.readReal Q (baseOffset s H stride_qz stride_qh + mIndex s BLOCK_M i * HEAD_DIM + e.val)
     else 0
 
 /-- On active rows the row-mask is vacuous, so `qTileMasked = qTile` pointwise. -/
@@ -709,13 +709,13 @@ noncomputable def kTile (s : BlockState) (K : RegionName)
     (H stride_qz stride_qh HEAD_DIM S HEAD_ACTIVE : Nat) :
     TileIndex [S, HEAD_ACTIVE] → ℝ :=
   fun (j, e, _) =>
-    s.readMem K (baseOffset s H stride_qz stride_qh + j.val * HEAD_DIM + e.val)
+    s.readReal K (baseOffset s H stride_qz stride_qh + j.val * HEAD_DIM + e.val)
 
 noncomputable def vTile (s : BlockState) (V : RegionName)
     (H stride_qz stride_qh HEAD_DIM S HEAD_ACTIVE : Nat) :
     TileIndex [S, HEAD_ACTIVE] → ℝ :=
   fun (j, d, _) =>
-    s.readMem V (baseOffset s H stride_qz stride_qh + j.val * HEAD_DIM + d.val)
+    s.readReal V (baseOffset s H stride_qz stride_qh + j.val * HEAD_DIM + d.val)
 
 /-- Per-key scale `q_scale · k_scale[block(j)]`, `block(j) = j / BLOCK_N`.
 `q_scale` is read at `off_hz · cdiv(N_CTX, BLOCK_M) + pid₀`; `k_scale[b]` at
@@ -724,8 +724,8 @@ noncomputable def keyScale (s : BlockState) (Q_scale K_scale : RegionName)
     (N_CTX BLOCK_M BLOCK_N S : Nat) :
     Fin S → ℝ :=
   fun j =>
-    s.readMem Q_scale (s.pids 1 * cdiv N_CTX BLOCK_M + s.pids 0) *
-      s.readMem K_scale (s.pids 1 * cdiv N_CTX BLOCK_N + j.val / BLOCK_N)
+    s.readReal Q_scale (s.pids 1 * cdiv N_CTX BLOCK_M + s.pids 0) *
+      s.readReal K_scale (s.pids 1 * cdiv N_CTX BLOCK_N + j.val / BLOCK_N)
 
 /-! ## Seeded exp2 / per-key-scale streaming partials (WIP foundation)
 
@@ -1252,10 +1252,10 @@ theorem dot_qk_eq (s : BlockState) (Q K : RegionName)
     (q : Tile .real [BM, BD]) (k : Tile .real [BD, BN])
     (hq : ∀ (i : Fin BM) (e : Fin BD), q.data (i, e, PUnit.unit)
         = Ext.fin (if (mIndex s BM i < BN * nB ∧ e.val < HA)
-            then s.readMem Q (baseOffset s H sqz sqh + mIndex s BM i * HD + e.val) else 0))
+            then s.readReal Q (baseOffset s H sqz sqh + mIndex s BM i * HD + e.val) else 0))
     (hk : ∀ (e : Fin BD) (j : Fin BN), k.data (e, j, PUnit.unit)
         = Ext.fin (if (j.val < BN * nB - c * BN ∧ e.val < HA)
-            then s.readMem K (baseOffset s H sqz sqh + e.val + j.val * HD + c * BN * HD) else 0)) :
+            then s.readReal K (baseOffset s H sqz sqh + e.val + j.val * HD + c * BN * HD) else 0)) :
     (Tile.dot [] q k).data (r, jL, PUnit.unit)
       = Ext.fin (rawScore (qTileMasked s Q H sqz sqh HD BM HA (BN * nB))
           (kTile s K H sqz sqh HD (BN * nB) HA) r (gkey BN nB c hc jL)) := by
@@ -1266,8 +1266,8 @@ theorem dot_qk_eq (s : BlockState) (Q K : RegionName)
         _ = BN * nB := by ring
     omega
   rw [dot_headMasked hHA
-      (fun i e => if mIndex s BM i < BN * nB then s.readMem Q (baseOffset s H sqz sqh + mIndex s BM i * HD + e.val) else 0)
-      (fun e j => s.readMem K (baseOffset s H sqz sqh + e.val + j.val * HD + c * BN * HD))
+      (fun i e => if mIndex s BM i < BN * nB then s.readReal Q (baseOffset s H sqz sqh + mIndex s BM i * HD + e.val) else 0)
+      (fun e j => s.readReal K (baseOffset s H sqz sqh + e.val + j.val * HD + c * BN * HD))
       r jL q k
       (by intro e; rw [hq r e]; by_cases he : e.val < HA <;> by_cases hr : mIndex s BM r < BN * nB <;>
             simp [he, hr])
@@ -1288,15 +1288,15 @@ theorem qk_eq (s : BlockState) (Q K Q_scale K_scale : RegionName)
     (q : Tile .real [BM, BD]) (k : Tile .real [BD, BN])
     (hq : ∀ (i : Fin BM) (e : Fin BD), q.data (i, e, PUnit.unit)
         = Ext.fin (if (mIndex s BM i < BN * nB ∧ e.val < HA)
-            then s.readMem Q (baseOffset s H sqz sqh + mIndex s BM i * HD + e.val) else 0))
+            then s.readReal Q (baseOffset s H sqz sqh + mIndex s BM i * HD + e.val) else 0))
     (hk : ∀ (e : Fin BD) (j : Fin BN), k.data (e, j, PUnit.unit)
         = Ext.fin (if (j.val < BN * nB - c * BN ∧ e.val < HA)
-            then s.readMem K (baseOffset s H sqz sqh + e.val + j.val * HD + c * BN * HD) else 0)) :
+            then s.readReal K (baseOffset s H sqz sqh + e.val + j.val * HD + c * BN * HD) else 0)) :
     (Tile.bop NumericDType.real.mul Broadcast.scalarR
        (Tile.bop NumericDType.real.mul Broadcast.scalarR
          (⟨fun i => FloatDType.real.cast FloatDType.real ((Tile.dot [] q k).data i)⟩ : Tile .real [BM,BN])
-         (Tile.scalar (Ext.fin (s.readMem Q_scale (s.pids 1 * cdiv (BN * nB) BM + s.pids 0)) : Ext)))
-       (Tile.scalar (Ext.fin (s.readMem K_scale (s.pids 1 * cdiv (BN * nB) BN + c)) : Ext))).data (r, jL, PUnit.unit)
+         (Tile.scalar ((s.readReal Q_scale (s.pids 1 * cdiv (BN * nB) BM + s.pids 0)) : Ext)))
+       (Tile.scalar ((s.readReal K_scale (s.pids 1 * cdiv (BN * nB) BN + c)) : Ext))).data (r, jL, PUnit.unit)
       = Ext.fin (kscore BN nB (qTileMasked s Q H sqz sqh HD BM HA (BN * nB))
           (kTile s K H sqz sqh HD (BN * nB) HA)
           (keyScale s Q_scale K_scale (BN * nB) BM BN (BN * nB)) r c hc jL) := by
@@ -1481,8 +1481,8 @@ noncomputable def attnInvariant
         if h : idx.2.1.val < HEAD_ACTIVE then ((oP qT kT vT kS idx.1 ⟨idx.2.1.val, h⟩ c : ℝ) : Ext) else Ext.fin 0⟩) ∧
   (s.regs .real [BLOCK_M, BLOCK_DMODEL] "q" = some ⟨fun idx : TileIndex [BLOCK_M, BLOCK_DMODEL] =>
         Ext.fin (if (mIndex s0 BLOCK_M idx.1 < N_CTX ∧ idx.2.1.val < HEAD_ACTIVE)
-          then s0.readMem Q (base + mIndex s0 BLOCK_M idx.1 * HEAD_DIM + idx.2.1.val) else 0)⟩) ∧
-  (s.regs .real [] "q_scale" = some (Tile.scalar (Ext.fin (s0.readMem Q_scale (s0.pids 1 * cdiv N_CTX BLOCK_M + s0.pids 0))))) ∧
+          then s0.readReal Q (base + mIndex s0 BLOCK_M idx.1 * HEAD_DIM + idx.2.1.val) else 0)⟩) ∧
+  (s.regs .real [] "q_scale" = some (Tile.scalar ((s0.readReal Q_scale (s0.pids 1 * cdiv N_CTX BLOCK_M + s0.pids 0))))) ∧
   (s.regs .nat [BLOCK_N] "offs_n" = some (Tile.vec (fun j : Fin BLOCK_N => j.val))) ∧
   (s.regs .nat [BLOCK_M] "offs_m" = some (Tile.vec (fun r : Fin BLOCK_M => mIndex s0 BLOCK_M r))) ∧
   (s.regs .nat [BLOCK_DMODEL] "offs_k" = some (Tile.vec (fun e : Fin BLOCK_DMODEL => e.val))) ∧
@@ -1555,7 +1555,7 @@ seeded). -/
 theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     (stride_qz stride_qh H BLOCK_M BLOCK_N numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE : Nat)
     (hH : H ≠ 0) (hHeadDim : HEAD_DIM ≠ 0)
-    (hundef : ∀ rg o, s.undef rg o = 0) :
+    (hundef : ∀ rg o, s.undef rg o = 0) (hfin : s.RealMem) :
     ∃ s', stepStmts ((attention_forward_triton_surface Q K V Q_scale K_scale Out
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
@@ -1570,6 +1570,7 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
   set qvk : Nat := s.pids 1 / H * stride_qz + s.pids 1 % H * stride_qh with hqvk_def
   set gm : Fin BLOCK_M → Nat := fun r => s.pids 0 * BLOCK_M + (r : Nat) with hgm_def
   have hrm : s11.readMem = s.readMem := by funext rg o; simp [BlockState.readMem, hmem]
+  have hrr : s11.readReal = s.readReal := by funext rg o; simp [BlockState.readReal, hrm]
   rw [show ((attention_forward_triton_surface Q K V Q_scale K_scale Out
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
@@ -1648,11 +1649,11 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
       (load_ptr_mask_real (Op.ref .ptr [BLOCK_M, BLOCK_DMODEL] "Q_ptrs") _ _
         (⟨fun idx : TileIndex [BLOCK_M, BLOCK_DMODEL] => (Q.cast, qvk + gm idx.1 * HEAD_DIM + idx.2.1.val * 1)⟩ : Tile .ptr [BLOCK_M, BLOCK_DMODEL])
         _ (by simp) (qmask_eval _ BLOCK_M BLOCK_DMODEL (BLOCK_N * numKVBlocks) HEAD_ACTIVE gm (by simp [hm]))
-        (by intro rg o; simp [huf, hundef]))),
+        (by intro rg o; simp [huf, hundef]) (hfin.of_mem_eq (by first | rfl | exact hmem | simp [hmem] | simp)))),
     stepStmts.cons_some (stepStmt_assign_eq_some
       (load_ptr_none_real (Op.ref .ptr [] "Q_scale_ptr")
         _ (Tile.scalar (Q_scale.cast, s.pids 1 * cdiv (BLOCK_N * numKVBlocks) BLOCK_M + s.pids 0))
-        (by simp))),
+        (by simp) (hfin.of_mem_eq (by first | rfl | exact hmem | simp [hmem] | simp)))),
     stepStmts.nil]
   refine ⟨_, rfl, ?_⟩
   refine ⟨by simp [hpids], by simp, by simp, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -1675,11 +1676,11 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
       not_false_eq_true, reduceCtorEq, IsEmpty.forall_iff]
     refine congrArg some ?_
     ext idx
-    simp [hrm, baseOffset, hqvk_def, mIndex, hgm_def, Bool.and_eq_true, decide_eq_true_eq, mul_one]
+    simp [hrm, hrr, baseOffset, hqvk_def, mIndex, hgm_def, Bool.and_eq_true, decide_eq_true_eq, mul_one]
   · -- q_scale
     simp only [BlockState.setReg_same, BlockState.setReg_ne_name, ne_eq, String.reduceEq,
       not_false_eq_true, reduceCtorEq, IsEmpty.forall_iff]
-    simp [hrm]
+    simp [hrm, hrr]
   · -- offs_n
     simp [hn]
   · -- offs_m
@@ -1832,7 +1833,7 @@ theorem attn_loopBody_steps (BM BN BD NC HA HD : Nat) (hBN : 0 < BN)
     (hVp : sin.regs .ptr [BN, BD] "V_ptrs" = some Vptr) (hq : sin.regs .real [BM, BD] "q" = some qtile)
     (hqs : sin.regs .real [] "q_scale" = some (Tile.scalar (Ext.fin qsv))) (hmi : sin.regs .real [BM] "m_i" = some mtile)
     (hli : sin.regs .real [BM] "l_i" = some ltile) (hacc : sin.regs .real [BM, BD] "acc" = some acctile)
-    (hundef : ∀ rg o, sin.undef rg o = 0) :
+    (hundef : ∀ rg o, sin.undef rg o = 0) (hfin : sin.RealMem) :
     ∃ sF, stepStmts (attnLoopBody BM BN BD HA HD NC) (sin) = some sF
       ∧ sF.pids = sin.pids ∧ sF.mem = sin.mem ∧ (∀ rg o, sF.undef rg o = 0)
       ∧ sF.regs .ptr [BD, BN] "K_ptrs" = some (Tile.ptrAdd Broadcast.scalarR Kptr (Tile.scalar (BN * HD)))
@@ -1849,9 +1850,9 @@ theorem attn_loopBody_steps (BM BN BD NC HA HD : Nat) (hBN : 0 < BN)
           qkT = (Tile.bop NumericDType.real.mul Broadcast.scalarR
                 (Tile.bop NumericDType.real.mul Broadcast.scalarR
                   (⟨fun i => FloatDType.real.cast FloatDType.real ((Tile.dot [] qtile
-                      (⟨fun i => Ext.fin (if (⟨fun idx => (decide (idx.2.1.val < BN * NC - SN) && decide (idx.1.val < HA))⟩ : Tile .bool [BD, BN]).data i then sin.readMem (Kptr.data i).1 (Kptr.data i).2 else 0)⟩ : Tile .real [BD, BN])).data i)⟩ : Tile .real [BM,BN])
+                      (⟨fun i => Ext.fin (if (⟨fun idx => (decide (idx.2.1.val < BN * NC - SN) && decide (idx.1.val < HA))⟩ : Tile .bool [BD, BN]).data i then sin.readReal (Kptr.data i).1 (Kptr.data i).2 else 0)⟩ : Tile .real [BD, BN])).data i)⟩ : Tile .real [BM,BN])
                   (Tile.scalar (Ext.fin qsv : Ext)))
-                (Tile.scalar (Ext.fin (sin.readMem (Ksptr.data PUnit.unit).1 (Ksptr.data PUnit.unit).2) : Ext)))
+                (Tile.scalar ((sin.readReal (Ksptr.data PUnit.unit).1 (Ksptr.data PUnit.unit).2) : Ext)))
           ∧ Tile.reduceMaxDrop (⟨1, by simp⟩ : Fin [BM,BN].length) qkT = some rmaxT
           ∧ mijT = Tile.bop max (Broadcast.consSame Broadcast.nil) mtile rmaxT
           ∧ alphaT = Tile.uop Ext.realExp2 (Tile.bop NumericDType.real.sub (Broadcast.consSame Broadcast.nil) mtile mijT)
@@ -1859,15 +1860,15 @@ theorem attn_loopBody_steps (BM BN BD NC HA HD : Nat) (hBN : 0 < BN)
               qkT (Tile.expandDim ⟨1, hax⟩ mijT))
           ∧ lijT = Tile.reduceSumDrop (⟨1, by simp⟩ : Fin [BM,BN].length) pT
           ∧ acc1T = Tile.bop NumericDType.real.mul (Broadcast.consSame (Broadcast.consR Broadcast.nil)) acctile (Tile.expandDim ⟨1, hax⟩ alphaT)
-          ∧ vloadT = (⟨fun i => Ext.fin (if (⟨fun idx => (decide (idx.1.val < BN * NC - SN) && decide (idx.2.1.val < HA))⟩ : Tile .bool [BN, BD]).data i then sin.readMem (Vptr.data i).1 (Vptr.data i).2 else 0)⟩ : Tile .real [BN, BD])
+          ∧ vloadT = (⟨fun i => Ext.fin (if (⟨fun idx => (decide (idx.1.val < BN * NC - SN) && decide (idx.2.1.val < HA))⟩ : Tile .bool [BN, BD]).data i then sin.readReal (Vptr.data i).1 (Vptr.data i).2 else 0)⟩ : Tile .real [BN, BD])
           ∧ sF.regs .real [BM] "m_i" = some mijT
           ∧ sF.regs .real [BM] "l_i" = some (Tile.bop NumericDType.real.add (Broadcast.consSame Broadcast.nil)
               (Tile.bop NumericDType.real.mul (Broadcast.consSame Broadcast.nil) ltile alphaT) lijT)
           ∧ sF.regs .real [BM, BD] "acc" = some (Tile.bop NumericDType.real.add (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
               acc1T (Tile.dot [] pT vloadT)) := by
   set kmaskT : Tile .bool [BD, BN] := ⟨fun idx => (decide (idx.2.1.val < BN * NC - SN) && decide (idx.1.val < HA))⟩ with hkm
-  set kloadT : Tile .real [BD, BN] := ⟨fun i => Ext.fin (if kmaskT.data i then sin.readMem (Kptr.data i).1 (Kptr.data i).2 else 0)⟩ with hkl
-  set ksv : ℝ := sin.readMem (Ksptr.data PUnit.unit).1 (Ksptr.data PUnit.unit).2 with hksv
+  set kloadT : Tile .real [BD, BN] := ⟨fun i => Ext.fin (if kmaskT.data i then sin.readReal (Kptr.data i).1 (Kptr.data i).2 else 0)⟩ with hkl
+  set ksv : ℝ := sin.readReal (Ksptr.data PUnit.unit).1 (Ksptr.data PUnit.unit).2 with hksv
   set qkT : Tile .real [BM, BN] := Tile.bop NumericDType.real.mul Broadcast.scalarR
       (Tile.bop NumericDType.real.mul Broadcast.scalarR
         (⟨fun i => FloatDType.real.cast FloatDType.real ((Tile.dot [] qtile kloadT).data i)⟩ : Tile .real [BM,BN])
@@ -1881,12 +1882,12 @@ theorem attn_loopBody_steps (BM BN BD NC HA HD : Nat) (hBN : 0 < BN)
   set alphaT : Tile .real [BM] := Tile.uop Ext.realExp2 (Tile.bop NumericDType.real.sub (Broadcast.consSame Broadcast.nil) mtile mijT) with hal
   set acc1T : Tile .real [BM, BD] := Tile.bop NumericDType.real.mul (Broadcast.consSame (Broadcast.consR Broadcast.nil)) acctile (Tile.expandDim ⟨1, hax⟩ alphaT) with hacc1
   set vmaskT : Tile .bool [BN, BD] := ⟨fun idx => (decide (idx.1.val < BN * NC - SN) && decide (idx.2.1.val < HA))⟩ with hvm
-  set vloadT : Tile .real [BN, BD] := ⟨fun i => Ext.fin (if vmaskT.data i then sin.readMem (Vptr.data i).1 (Vptr.data i).2 else 0)⟩ with hvl
+  set vloadT : Tile .real [BN, BD] := ⟨fun i => Ext.fin (if vmaskT.data i then sin.readReal (Vptr.data i).1 (Vptr.data i).2 else 0)⟩ with hvl
   unfold attnLoopBody
   rw [stepStmts.cons_some (stepStmt_assign_eq_some (show evalOp (Op.ref .nat [] "start_n") sin = some (Tile.scalar SN) from by rw [evalOp_ref]; exact hsn))]
   rw [stepStmts.cons_some (stepStmt_assign_eq_some (kmask_eval _ BD BN (BN * NC) SN HA (by simp [hoffs]) (by simp) hSN))]
-  rw [stepStmts.cons_some (stepStmt_assign_eq_some (load_ptr_mask_real (Op.ref .ptr [BD, BN] "K_ptrs") _ _ Kptr kmaskT (by rw [evalOp_ref]; simp [hKp]) (by rw [evalOp_ref]; simp [hkm]) (by intro rg o; simp [hundef])))]
-  rw [stepStmts.cons_some (stepStmt_assign_eq_some (load_ptr_none_real (Op.ref .ptr [] "K_scale_ptr") _ Ksptr (by rw [evalOp_ref]; simp [hKs])))]
+  rw [stepStmts.cons_some (stepStmt_assign_eq_some (load_ptr_mask_real (Op.ref .ptr [BD, BN] "K_ptrs") _ _ Kptr kmaskT (by rw [evalOp_ref]; simp [hKp]) (by rw [evalOp_ref]; simp [hkm]) (by intro rg o; simp [hundef]) (hfin.of_mem_eq (by first | rfl | simp))))]
+  rw [stepStmts.cons_some (stepStmt_assign_eq_some (load_ptr_none_real (Op.ref .ptr [] "K_scale_ptr") _ Ksptr (by rw [evalOp_ref]; simp [hKs]) (hfin.of_mem_eq (by first | rfl | simp))))]
   rw [stepStmts.cons_some (stepStmt_assign_eq_some (qk_op_eval _ BM BN BD qtile kloadT qsv ksv (by simp [hq]) (by simp [hkl]) (by simp [hqs]) (by simp [hksv]; ext z; rfl)))]
   rw [stepStmts.cons_some (stepStmt_assign_eq_some (mij_primitive_op_eval _ BM BN mtile qkT rmaxT (by simp [hmi]) (by simp [hqk]) hrm))]
   rw [stepStmts.cons_some (stepStmt_assign_eq_some (qk2_op_eval _ BM BN hax qkT mijT (by simp [hqk]) (by simp [hmij])))]
@@ -1895,7 +1896,7 @@ theorem attn_loopBody_steps (BM BN BD NC HA HD : Nat) (hBN : 0 < BN)
   rw [stepStmts.cons_some (stepStmt_assign_eq_some (alpha_op_eval _ BM mtile mijT (by simp [hmi]) (by simp [hmij])))]
   rw [stepStmts.cons_some (stepStmt_assign_eq_some (li_op_eval _ BM ltile alphaT lijT (by simp [hli]) (by simp [hal]) (by simp [hlij])))]
   rw [stepStmts.cons_some (stepStmt_assign_eq_some (acc1_op_eval _ BM BD hax acctile alphaT (by simp [hacc]) (by simp [hal])))]
-  rw [stepStmts.cons_some (stepStmt_assign_eq_some (load_ptr_mask_real (Op.ref .ptr [BN, BD] "V_ptrs") _ _ Vptr vmaskT (by rw [evalOp_ref]; simp [hVp]) (vmask_eval _ BN BD (BN * NC) SN HA (by simp [hoffs]) (by simp) hSN) (by intro rg o; simp [hundef])))]
+  rw [stepStmts.cons_some (stepStmt_assign_eq_some (load_ptr_mask_real (Op.ref .ptr [BN, BD] "V_ptrs") _ _ Vptr vmaskT (by rw [evalOp_ref]; simp [hVp]) (vmask_eval _ BN BD (BN * NC) SN HA (by simp [hoffs]) (by simp) hSN) (by intro rg o; simp [hundef]) (hfin.of_mem_eq (by first | rfl | simp))))]
   rw [stepStmts.cons_some (@stepStmt_assign_eq_some TileDType.fp16 [BM,BN] "p" (Op.castFloat .real .fp16 (Op.withPrecision .real .fp32 (Op.ref .real [BM,BN] "p"))) _ (⟨fun i => FloatDType.real.cast FloatDType.fp16 (pT.data i)⟩ : Tile .fp16 [BM,BN]) (pfp16_op_eval _ BM BN pT (by simp [hpT])))]
   rw [stepStmts.cons_some (stepStmt_assign_eq_some (acc2_op_eval _ BM BN BD acc1T pT vloadT (by simp [hacc1]) (by simp [hpT]) (by simp [hvl])))]
   rw [stepStmts.cons_some (stepStmt_assign_eq_some (show evalOp (Op.ref .real [BM] "m_ij") _ = some mijT from by rw [evalOp_ref]; simp [hmij]))]
@@ -1930,6 +1931,7 @@ theorem attn_step (Q K V Q_scale K_scale Out : RegionName) (s0 : BlockState)
     (stride_qz stride_qh H BLOCK_M BLOCK_N numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE : Nat)
     (hBN : 0 < BLOCK_N) (hHA : HEAD_ACTIVE ≤ BLOCK_DMODEL)
     (i : Nat) (s : BlockState) (hilt : i < BLOCK_N * numKVBlocks)
+    (hfin : s0.RealMem)
     (hinv : attnInvariant Q K V Q_scale K_scale Out s0 stride_qz stride_qh H BLOCK_M BLOCK_N
         numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE i s) :
     ∃ s', stepStmts (attnLoopBody BLOCK_M BLOCK_N BLOCK_DMODEL HEAD_ACTIVE HEAD_DIM numKVBlocks)
@@ -1951,22 +1953,26 @@ theorem attn_step (Q K V Q_scale K_scale Out : RegionName) (s0 : BlockState)
       hm_iF, hl_iF, haccF⟩ :=
     attn_loopBody_steps BLOCK_M BLOCK_N BLOCK_DMODEL numKVBlocks HEAD_ACTIVE HEAD_DIM hBN hax
       (s.setReg "start_n" .nat [] (Tile.scalar i)) i
-      (s0.readMem Q_scale (s0.pids 1 * cdiv (BLOCK_N * numKVBlocks) BLOCK_M + s0.pids 0))
+      (s0.readReal Q_scale (s0.pids 1 * cdiv (BLOCK_N * numKVBlocks) BLOCK_M + s0.pids 0))
       (⟨fun idx : TileIndex [BLOCK_DMODEL, BLOCK_N] => (K.cast, baseOffset s0 H stride_qz stride_qh + idx.1.val + idx.2.1.val * HEAD_DIM + i / BLOCK_N * BLOCK_N * HEAD_DIM)⟩)
       (Tile.scalar (K_scale.cast, s0.pids 1 * cdiv (BLOCK_N * numKVBlocks) BLOCK_N + i / BLOCK_N))
       (⟨fun idx : TileIndex [BLOCK_N, BLOCK_DMODEL] => (V.cast, baseOffset s0 H stride_qz stride_qh + idx.1.val * HEAD_DIM + idx.2.1.val + i / BLOCK_N * BLOCK_N * HEAD_DIM)⟩)
-      (⟨fun idx : TileIndex [BLOCK_M, BLOCK_DMODEL] => Ext.fin (if (mIndex s0 BLOCK_M idx.1 < BLOCK_N * numKVBlocks ∧ idx.2.1.val < HEAD_ACTIVE) then s0.readMem Q (baseOffset s0 H stride_qz stride_qh + mIndex s0 BLOCK_M idx.1 * HEAD_DIM + idx.2.1.val) else 0)⟩)
+      (⟨fun idx : TileIndex [BLOCK_M, BLOCK_DMODEL] => Ext.fin (if (mIndex s0 BLOCK_M idx.1 < BLOCK_N * numKVBlocks ∧ idx.2.1.val < HEAD_ACTIVE) then s0.readReal Q (baseOffset s0 H stride_qz stride_qh + mIndex s0 BLOCK_M idx.1 * HEAD_DIM + idx.2.1.val) else 0)⟩)
       (⟨fun r : TileIndex [BLOCK_M] => mP BLOCK_N numKVBlocks qT kT kS r.1 (i / BLOCK_N)⟩)
       (⟨fun r : TileIndex [BLOCK_M] => ((lP qT kT kS r.1 (i / BLOCK_N) : ℝ) : Ext)⟩)
       (⟨fun idx : TileIndex [BLOCK_M, BLOCK_DMODEL] => if h : idx.2.1.val < HEAD_ACTIVE then ((oP qT kT vT kS idx.1 ⟨idx.2.1.val, h⟩ (i / BLOCK_N) : ℝ) : Ext) else Ext.fin 0⟩)
       (by simp [hn]) (by simp) (Nat.le_of_lt hilt) (by simp [hKp]) (by simp [hKs]) (by simp [hVp]) (by simp [hq])
       (by simp [hqs]) (by simp [hmi]) (by simp [hli]) (by simp [hacc]) (by intro rg o; simp [hundef])
+      (hfin.of_mem_eq (by first | rfl | exact hmem | simp [hmem] | simp))
   refine ⟨sF, hchain, ?_⟩
   -- the loop body reads the (unchanged) memory of `s0`
   have hrmem : ∀ (R : RegionName) (o : Nat),
       (s.setReg "start_n" .nat [] (Tile.scalar i)).readMem R o = s0.readMem R o := by
     intro R o; simp only [BlockState.setReg_readMem]; unfold BlockState.readMem; rw [hmem]
-  simp only [hrmem] at hqkTd hvloadd
+  have hrreal : ∀ (R : RegionName) (o : Nat),
+      (s.setReg "start_n" .nat [] (Tile.scalar i)).readReal R o = s0.readReal R o := by
+    intro R o; simp only [BlockState.readReal, hrmem]
+  simp only [hrreal] at hqkTd hvloadd
   -- per-cell `qk = kscore` bridge (feeds m_ij / l_i)
   have hqk : ∀ (r : Fin BLOCK_M) (jL : Fin BLOCK_N),
       qkT.data (r, jL, PUnit.unit) = Ext.fin (kscore BLOCK_N numKVBlocks qT kT kS r (i / BLOCK_N) hc jL) := by
@@ -2030,7 +2036,7 @@ theorem attn_step (Q K V Q_scale K_scale Out : RegionName) (s0 : BlockState)
       by_cases hd : idx.2.1.val < HEAD_ACTIVE
       · rw [if_pos (decide_eq_true_eq.mpr hd), dif_pos hd]
         refine congrArg Ext.fin ?_
-        show s0.readMem V _ = vTile s0 V H stride_qz stride_qh HEAD_DIM (BLOCK_N * numKVBlocks)
+        show s0.readReal V _ = vTile s0 V H stride_qz stride_qh HEAD_DIM (BLOCK_N * numKVBlocks)
             HEAD_ACTIVE (gkey BLOCK_N numKVBlocks (i / BLOCK_N) hc jL, ⟨idx.2.1.val, hd⟩, PUnit.unit)
         unfold vTile gkey
         congr 1
@@ -2205,10 +2211,11 @@ theorem attention_forward_triton_closed_form_correct
         HEAD_ACTIVE STAGE).toAlgKernel)
     (hH : 0 < H) (hBN : 0 < BLOCK_N) (hActiveLe : HEAD_ACTIVE ≤ BLOCK_DMODEL)
     (hHD : HEAD_ACTIVE ≤ HEAD_DIM) (hundef : ∀ rg o, s.undef rg o = 0)
+    (hfin : s.RealMem)
     (idx : TileIndex [BLOCK_M, BLOCK_DMODEL])
     (hActive : mIndex s BLOCK_M idx.1 < BLOCK_N * numKVBlocks
       ∧ idx.2.1.val < HEAD_ACTIVE) :
-    (match exec (attention_forward_triton_surface Q K V Q_scale K_scale Out
+    ((match exec (attention_forward_triton_surface Q K V Q_scale K_scale Out
         stride_qz stride_qh HEAD_DIM 1
         stride_qz stride_qh HEAD_DIM 1
         stride_qz stride_qh HEAD_DIM 1
@@ -2217,7 +2224,7 @@ theorem attention_forward_triton_closed_form_correct
         HEAD_ACTIVE STAGE) s with
       | some s' => s'.readMem Out
           (outOffset s H stride_qz stride_qh HEAD_DIM 1 BLOCK_M BLOCK_DMODEL idx)
-      | none => (0.0 : ℝ)) =
+      | none => Ext.fin (0.0 : ℝ)) : Ext) =
       attentionRealBase2PerKeyScale
         (qTile s Q H stride_qz stride_qh HEAD_DIM BLOCK_M HEAD_ACTIVE)
         (kTile s K H stride_qz stride_qh HEAD_DIM (BLOCK_N * numKVBlocks) HEAD_ACTIVE)
@@ -2240,7 +2247,7 @@ theorem attention_forward_triton_closed_form_correct
       HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE)
     (preLoop Q K V Q_scale K_scale Out s stride_qz stride_qh H BLOCK_M BLOCK_N numKVBlocks
       HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE (Nat.pos_iff_ne_zero.mp hH)
-      (by have := hActive.2; omega) hundef)
+      (by have := hActive.2; omega) hundef hfin)
     (fun i st hinv => by
       simp only [attnInvariant] at hinv
       obtain ⟨_, hieq, hcle, _⟩ := hinv
@@ -2248,7 +2255,7 @@ theorem attention_forward_triton_closed_form_correct
         _ ≤ numKVBlocks * BLOCK_N := Nat.mul_le_mul_right _ hcle
         _ = BLOCK_N * numKVBlocks := Nat.mul_comm _ _)
     (fun i st hlt hinv => attn_step Q K V Q_scale K_scale Out s stride_qz stride_qh H BLOCK_M BLOCK_N
-      numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE hBN hActiveLe i st hlt hinv)
+      numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE hBN hActiveLe i st hlt hfin hinv)
     (fun sfin => sfin.readMem Out (outOffset s H stride_qz stride_qh HEAD_DIM 1 BLOCK_M BLOCK_DMODEL idx)
       = attentionRealBase2PerKeyScale
           (qTile s Q H stride_qz stride_qh HEAD_DIM BLOCK_M HEAD_ACTIVE)

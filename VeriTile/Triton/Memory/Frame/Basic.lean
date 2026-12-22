@@ -146,7 +146,7 @@ theorem writeMemTyped_writeWithin {P : WriteFootprint} {s : BlockState}
 
 /-- Single real `writeMem` stays within a footprint that contains its cell. -/
 theorem writeMem_writeWithin {P : WriteFootprint} {s : BlockState}
-    (region : RegionName) (offset : Nat) (v : ℝ) (hmem : P (region, offset)) :
+    (region : RegionName) (offset : Nat) (v : Ext) (hmem : P (region, offset)) :
     WriteWithin P s (s.writeMem region offset v) := by
   intro r o hnot
   by_cases h : r = region ∧ o = offset
@@ -157,7 +157,7 @@ theorem writeMem_writeWithin {P : WriteFootprint} {s : BlockState}
 that contains every active cell. The `writeMem` (real) analogue of
 `foldl_writeMemTypedAt_prop_writeWithin`. -/
 theorem foldl_writeMem_prop_writeWithin {α : Type} {P : WriteFootprint}
-    (region : RegionName) (offFn : α → Nat) (vFn : α → ℝ)
+    (region : RegionName) (offFn : α → Nat) (vFn : α → Ext)
     (active : α → Prop) [DecidablePred active] (l : List α) (s : BlockState)
     (hmem : ∀ i ∈ l, active i → P (region, offFn i)) :
     WriteWithin P s
@@ -348,7 +348,7 @@ scatters read back equally at every cell. Lets a data-dependent gather/scatter
 proof bridge its executed step function (and register-set base) to a clean spec
 step (over `s`) without naming the executed step lambda. -/
 theorem foldl_step_readMem_congr {α : Type} {region : RegionName}
-    (off₁ off₂ : α → Nat) (val₁ val₂ : α → ℝ)
+    (off₁ off₂ : α → Nat) (val₁ val₂ : α → Ext)
     (P : α → Prop) [DecidablePred P] (R : RegionName) (o : Nat)
     (l : List α) (s t : BlockState)
     (hmem : ∀ r oo, s.mem r oo = t.mem r oo)

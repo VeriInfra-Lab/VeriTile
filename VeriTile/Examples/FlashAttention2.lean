@@ -1646,15 +1646,19 @@ specification fa2ScalarScoreMaxKernel_correct_view
           (Tile.vec fun i => i.val))).setReg
       "scores" TileDType.real [n + 1]
       { data := fun i =>
-          Ext.fin (s.readMem scoreReg
+          (s.readMem scoreReg
             (NumericDType.nat.add
               (NumericDType.nat.mul (s.pids 0) (n + 1)) i.1)) }) with hStScores
+  have hreads : ∀ j : Fin (n + 1),
+      s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) = Ext.fin (scores j) := by
+    intro j
+    simpa [InputLoadedAt, BlockState.pid] using hScores j
   have hMaxEval :
       evalOp (Op.reduceMax 0 Bool.false (Op.ref TileDType.real [n + 1] "scores")) stScores =
         some (Tile.scalar
           ((Finset.univ : Finset (Fin (n + 1))).sup
             (fun j : Fin (n + 1) =>
-              ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : Ext)))) := by
+              Ext.fin (scores j)))) := by
     subst stScores
     rw [VeriTile.Triton.evalOp_reduceMax]
     unfold Tile.reduceMax
@@ -1662,14 +1666,14 @@ specification fa2ScalarScoreMaxKernel_correct_view
     split
     · congr 2
       funext idx
-      change (((Finset.univ : Finset (Fin (n + 1))).sup'
+      change (Finset.univ : Finset (Fin (n + 1))).sup'
           (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
           (fun j : Fin (n + 1) =>
-            s.readMem scoreReg (s.pids 0 * (n + 1) + j.val)) : ℝ) : Ext) =
+            s.readMem scoreReg (s.pids 0 * (n + 1) + j.val)) =
         (Finset.univ : Finset (Fin (n + 1))).sup
           (fun j : Fin (n + 1) =>
-            ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : Ext))
-      rw [← Ext.sup'_coe]
+            Ext.fin (scores j))
+      simp only [hreads]
       rw [Finset.sup'_eq_sup]
     · have : 0 < TileShape.axisDim [n + 1] (0 : Fin [n + 1].length) := by
         change 0 < n + 1
@@ -1683,50 +1687,27 @@ specification fa2ScalarScoreMaxKernel_correct_view
           (some (Tile.scalar
             ((Finset.univ : Finset (Fin (n + 1))).sup
               (fun j : Fin (n + 1) =>
-                ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : Ext))))).bind
+                Ext.fin (scores j))))).bind
             fun v => some (stScores.setReg "m" TileDType.real [] v) with
         | some s' =>
           match
             (s'.regs TileDType.real [] "m").bind fun values =>
               (s'.regs TileDType.nat [] "pid").bind fun a =>
                 some (s'.writeMem mReg (a.data PUnit.unit)
-                  (Ext.unbotD 0 (values.data PUnit.unit))) with
+                  (values.data PUnit.unit)) with
           | some s' => some s'
           | none => none
         | none => none) = some s' := by
     rw [← hMaxEval]
     exact hExec
-  simp [hStScores, BlockState.writeMem_readMem, Finset.sup'_eq_sup,
-    Ext.unbotD_sup'_some] at hExecReduced
+  simp [hStScores, BlockState.writeMem_readMem, Finset.sup'_eq_sup] at hExecReduced
   subst s'
   simp [BlockState.writeMem_readMem]
-  change Ext.unbotD (0 : ℝ)
-      ((Finset.univ : Finset (Fin (n + 1))).sup
-        (fun j : Fin (n + 1) =>
-          ((s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) : ℝ) : Ext))) =
-    TiledLogSumExp.blockMax hBk scores
   rw [← Finset.sup'_eq_sup
     (H := (⟨⟨0, hBk⟩, Finset.mem_univ _⟩ :
       (Finset.univ : Finset (Fin (n + 1))).Nonempty))]
-  rw [Ext.sup'_coe
-    (s := (Finset.univ : Finset (Fin (n + 1))))
-    (h := (⟨⟨0, hBk⟩, Finset.mem_univ _⟩ :
-      (Finset.univ : Finset (Fin (n + 1))).Nonempty))
-    (f := fun j : Fin (n + 1) =>
-      s.readMem scoreReg (s.pids 0 * (n + 1) + j.val))]
-  change (Finset.univ.sup'
-      (⟨⟨0, hBk⟩, Finset.mem_univ _⟩ :
-        (Finset.univ : Finset (Fin (n + 1))).Nonempty)
-      (fun j : Fin (n + 1) =>
-        s.readMem scoreReg (s.pids 0 * (n + 1) + j.val))) =
-    TiledLogSumExp.blockMax hBk scores
-  simpa [NumericDType.add, NumericDType.mul, TiledLogSumExp.blockMax, BlockState.pid] using
-    congrArg
-      (fun f : Fin (n + 1) → ℝ =>
-        Finset.univ.sup'
-          (⟨⟨0, hBk⟩, Finset.mem_univ _⟩ :
-            (Finset.univ : Finset (Fin (n + 1))).Nonempty) f)
-      (funext hScores)
+  rw [Ext.sup'_coe]
+  rfl
 
 /-- State-parametric handoff for a score-row max producer.  If a later consumer
 state has the same scalar pid and agrees with the max producer final state on
@@ -2030,9 +2011,12 @@ specification fa2ScalarFragmentSummaryKernel_correct_view
       NumericDType.sub, Ext.realExp] at hExec
     subst s'
     simp [hOutNe, TileShape.insertAxisIndex]
-    refine Finset.sum_congr rfl ?_
-    intro j _
-    simp [hScores j]
+    have hS : ∀ x : Fin Bk, s.readMem scoreReg (s.pids 0 * Bk + ↑x) = Ext.fin (scores x) :=
+      fun x => by simpa [InputLoadedAt, BlockState.pid] using hScores x
+    have hV : ∀ x : Fin Bk, s.readMem valueReg (s.pids 0 * Bk + ↑x) = Ext.fin (values x) :=
+      fun x => by simpa [InputLoadedAt, BlockState.pid] using hValues x
+    simp only [hS, hV, Ext.realSub_coe_coe, Ext.realMul_coe_coe, ← Ext.coe_sum]
+    rfl
   · simp [exec, fa2ScalarFragmentSummaryKernel, stepStmts, stepStmt, evalOp,
       hm, Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
@@ -2044,9 +2028,12 @@ specification fa2ScalarFragmentSummaryKernel_correct_view
       NumericDType.sub, Ext.realExp] at hExec
     subst s'
     simp [TileShape.insertAxisIndex]
-    refine Finset.sum_congr rfl ?_
-    intro j _
-    simp [hScores j, hValues j]
+    have hS : ∀ x : Fin Bk, s.readMem scoreReg (s.pids 0 * Bk + ↑x) = Ext.fin (scores x) :=
+      fun x => by simpa [InputLoadedAt, BlockState.pid] using hScores x
+    have hV : ∀ x : Fin Bk, s.readMem valueReg (s.pids 0 * Bk + ↑x) = Ext.fin (values x) :=
+      fun x => by simpa [InputLoadedAt, BlockState.pid] using hValues x
+    simp only [hS, hV, Ext.realSub_coe_coe, Ext.realMul_coe_coe, ← Ext.coe_sum]
+    rfl
 
 /-! ## FA-2 QK score-fragment tile bridge
 
@@ -2165,10 +2152,7 @@ specification fa2ScoreFragmentKernel_correct_view
     exact Offset.rowMajor2D_inj
       (base := s.pids 0 * (M * Bk)) (rowStride := Bk) (le_refl Bk) hrow
   rw [BlockState.scatter_readback_nd _ _ _ h_inj (i, j, PUnit.unit)]
-  congr 1
-  refine Finset.sum_congr rfl ?_
-  intro d _
-  simp [hQ i d PUnit.unit, hK j d PUnit.unit]
+  simp only [hQ _ _ PUnit.unit, hK _ _ PUnit.unit, Ext.realMul_coe_coe, ← Ext.coe_sum]
 
 /-- Global-score view of `fa2ScoreFragmentKernel_correct_view`: when the local
 K fragment is the `keyBlock` slice of a global K tensor, the executable score
@@ -2464,67 +2448,21 @@ specification fa2ScalarTwoBlockForwardKernel_correct_view
   subst s'
   intro _
   simp [ComputeCorrect.WriteMap.scalar, TileShape.insertAxisIndex]
+  have hSL : ∀ x : Fin Bk, s.readMem scoreLeftReg (s.pids 0 * Bk + ↑x) = Ext.fin (scoresLeft x) :=
+    fun x => by simpa [InputLoadedAt, BlockState.pid] using hScoresLeft x
+  have hVL : ∀ x : Fin Bk, s.readMem valueLeftReg (s.pids 0 * Bk + ↑x) = Ext.fin (valuesLeft x) :=
+    fun x => by simpa [InputLoadedAt, BlockState.pid] using hValuesLeft x
+  have hSR : ∀ x : Fin Bk, s.readMem scoreRightReg (s.pids 0 * Bk + ↑x) = Ext.fin (scoresRight x) :=
+    fun x => by simpa [InputLoadedAt, BlockState.pid] using hScoresRight x
+  have hVR : ∀ x : Fin Bk, s.readMem valueRightReg (s.pids 0 * Bk + ↑x) = Ext.fin (valuesRight x) :=
+    fun x => by simpa [InputLoadedAt, BlockState.pid] using hValuesRight x
+  simp only [hSL, hVL, hSR, hVR, Ext.realSub_coe_coe, Ext.realMul_coe_coe, Ext.realAdd_coe_coe,
+    ← Ext.coe_sum]
   rw [if_neg]; swap
   · exact (add_pos
       (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))
       (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))).ne'
-  have hOL :
-      (∑ x : Fin Bk,
-        Real.exp (s.readMem scoreLeftReg (s.pids 0 * Bk + x.val) - mLeft) *
-          s.readMem valueLeftReg (s.pids 0 * Bk + x.val)) =
-        ∑ j : Fin Bk, Real.exp (scoresLeft j - mLeft) * valuesLeft j := by
-    refine Finset.sum_congr rfl ?_
-    intro j _
-    simp [hScoresLeft j, hValuesLeft j]
-  have hOR :
-      (∑ x : Fin Bk,
-        Real.exp (s.readMem scoreRightReg (s.pids 0 * Bk + x.val) - mRight) *
-          s.readMem valueRightReg (s.pids 0 * Bk + x.val)) =
-        ∑ j : Fin Bk, Real.exp (scoresRight j - mRight) * valuesRight j := by
-    refine Finset.sum_congr rfl ?_
-    intro j _
-    simp [hScoresRight j, hValuesRight j]
-  have hLL :
-      (∑ x : Fin Bk,
-        Real.exp (s.readMem scoreLeftReg (s.pids 0 * Bk + x.val) - mLeft)) =
-        ∑ j : Fin Bk, Real.exp (scoresLeft j - mLeft) := by
-    refine Finset.sum_congr rfl ?_
-    intro j _
-    simp [hScoresLeft j]
-  have hLR :
-      (∑ x : Fin Bk,
-        Real.exp (s.readMem scoreRightReg (s.pids 0 * Bk + x.val) - mRight)) =
-        ∑ j : Fin Bk, Real.exp (scoresRight j - mRight) := by
-    refine Finset.sum_congr rfl ?_
-    intro j _
-    simp [hScoresRight j]
-  have hNum :
-      Real.exp (mLeft - mMerged) *
-          (∑ x : Fin Bk,
-            Real.exp (s.readMem scoreLeftReg (s.pids 0 * Bk + x.val) - mLeft) *
-              s.readMem valueLeftReg (s.pids 0 * Bk + x.val)) +
-        Real.exp (mRight - mMerged) *
-          (∑ x : Fin Bk,
-            Real.exp (s.readMem scoreRightReg (s.pids 0 * Bk + x.val) - mRight) *
-              s.readMem valueRightReg (s.pids 0 * Bk + x.val)) =
-        Real.exp (mLeft - mMerged) *
-          (∑ j : Fin Bk, Real.exp (scoresLeft j - mLeft) * valuesLeft j) +
-        Real.exp (mRight - mMerged) *
-          (∑ j : Fin Bk, Real.exp (scoresRight j - mRight) * valuesRight j) := by
-    rw [hOL, hOR]
-  have hDen :
-      Real.exp (mLeft - mMerged) *
-          (∑ x : Fin Bk,
-            Real.exp (s.readMem scoreLeftReg (s.pids 0 * Bk + x.val) - mLeft)) +
-        Real.exp (mRight - mMerged) *
-          (∑ x : Fin Bk,
-            Real.exp (s.readMem scoreRightReg (s.pids 0 * Bk + x.val) - mRight)) =
-        Real.exp (mLeft - mMerged) *
-          (∑ j : Fin Bk, Real.exp (scoresLeft j - mLeft)) +
-        Real.exp (mRight - mMerged) *
-          (∑ j : Fin Bk, Real.exp (scoresRight j - mRight)) := by
-    rw [hLL, hLR]
-  exact congrArg₂ (fun (num den : ℝ) => num / den) hNum hDen
+  rfl
 
 /-- End-to-end scalar theorem for the fused two-block FA-2 forward slice: if
 the score/value buffers contain the two Q/K/V fragments for one output

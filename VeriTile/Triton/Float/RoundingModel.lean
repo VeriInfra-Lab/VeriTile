@@ -118,12 +118,12 @@ def castTowardZero (R : RoundingModel) (src dst : FloatDType)
   funext x
   simp [castTowardZero, FloatDType.cast]
 
-/-- `R`-aware store demotion: the stored value is quantized at the *buffer's*
-dtype (after the `⊥ ↦ 0` finite fallback, matching `FloatDType.storeValue`).
-This is rounding-event site 2 of 2; see `BlockState.writeMemAsR`. -/
+/-- `R`-aware store: the stored value is quantized at the *buffer's* dtype;
+an infinity and NaN are stored as they are. This is rounding-event site 2 of
+2; see `BlockState.writeMemAsR`. -/
 def storeValue (R : RoundingModel) (dtype : FloatDType)
-    (x : TileCarrier dtype.toTileDType) : ℝ :=
-  R.round dtype (dtype.storeValue x)
+    (x : TileCarrier dtype.toTileDType) : Ext :=
+  R.roundW dtype (dtype.storeValue x)
 
 @[simp] theorem triv_storeValue (dtype : FloatDType) :
     triv.storeValue dtype = dtype.storeValue := by
@@ -135,17 +135,17 @@ def storeValue (R : RoundingModel) (dtype : FloatDType)
     R.storeValue .real x = FloatDType.real.storeValue x := by
   simp [storeValue]
 
-/-- An `R`-cast from the ℝ channel followed by a store demotion at the same
-dtype collapses to a **single** round at that dtype: the cast lands the value
-on the `dtype` grid, and re-rounding a grid point is the identity (the
-defining `round_idem`). This is the "two rounding events, one boundary round"
-collapse every narrow-float store tail chains through (cast site + store
-site = one `R.round`). -/
+/-- An `R`-cast from the ℝ channel followed by a store at the same dtype
+collapses to a **single** round at that dtype: the cast lands the value on
+the `dtype` grid, and re-rounding a grid point is the identity (the defining
+`round_idem`). This is the "two rounding events, one boundary round" collapse
+every narrow-float store tail chains through (cast site + store site = one
+`R.round`). -/
 theorem storeValue_cast (R : RoundingModel) (dtype : FloatDType) (v : ℝ) :
-    R.storeValue dtype (R.cast .real dtype (Ext.fin v)) = R.round dtype v := by
-  have hunbot : ∀ x : ℝ, Ext.unbotD 0 (Ext.fin x) = x := fun _ => rfl
+    R.storeValue dtype (R.cast .real dtype (Ext.fin v)) = Ext.fin (R.round dtype v) := by
   cases dtype <;>
-    simp [storeValue, cast, FloatDType.storeValue, hunbot, R.round_idem]
+    simp [storeValue, cast, FloatDType.storeValue, FloatDType.toExt, FloatDType.ofExt,
+      R.round_idem]
 
 /-- ℝ-level quantization to the `dtype` grid: the numerical core shared by the
 typed cast (`RoundingModel.cast`) and the store demotion (`storeValue`). Both a

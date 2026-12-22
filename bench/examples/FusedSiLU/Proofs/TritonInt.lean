@@ -125,7 +125,7 @@ private theorem i32_lanes (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
     omega
 
 @[simp] private theorem foldl_writeMem_pids' {α : Type}
-    (reg : RegionName) (offset : α → Nat) (value : α → ℝ)
+    (reg : RegionName) (offset : α → Nat) (value : α → Ext)
     (indices : List α) (s : BlockState) :
     (indices.foldl (fun t i => t.writeMem reg (offset i) (value i)) s).pids = s.pids := by
   induction indices generalizing s with

@@ -45,6 +45,7 @@ specification stable_softmax_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock
     change s1.readMem "y" (s.pid * B + i.val) = _
     rw [hv i, (OnlineSoftmax.online_softmax_recurrence_eq_batch hB xs).1,
       (OnlineSoftmax.online_softmax_recurrence_eq_batch hB xs).2]
+    refine congrArg Ext.fin ?_
     change stableSoftmaxMath xs (tileMax hB xs) i = naiveSoftmaxMath xs i
     exact (congrFun (naive_eq_stable xs (tileMax hB xs)) i).symm
 

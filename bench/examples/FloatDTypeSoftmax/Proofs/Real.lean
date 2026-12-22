@@ -160,10 +160,11 @@ theorem div_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
-    simp only [hx]
+    simp only [hx, Ext.realSub_coe_coe, Ext.realExp_coe, Ext.sup'_coe, ← Ext.coe_sum, Ext.realAdd_coe_coe, Ext.realMul_coe_coe]
     rw [Ext.realDiv_fin_pos]
     swap
     · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty
+    refine congrArg Ext.fin ?_
     change stableSoftmaxMath xs (tileMax hB xs) i = naiveSoftmaxMath xs i
     exact (congrFun (naive_eq_stable xs (tileMax hB xs)) i).symm
   · rcases hmiss with hr | ho
@@ -219,11 +220,12 @@ theorem recip_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
-    simp only [hx]
+    simp only [hx, Ext.realSub_coe_coe, Ext.realExp_coe, Ext.sup'_coe, ← Ext.coe_sum, Ext.realAdd_coe_coe, Ext.realMul_coe_coe]
     rw [Ext.realDiv_fin_pos]
     swap
     · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty
     simp only [Ext.realMul_coe_coe, mul_one_div]
+    refine congrArg Ext.fin ?_
     change stableSoftmaxMath xs (tileMax hB xs) i = naiveSoftmaxMath xs i
     exact (congrFun (naive_eq_stable xs (tileMax hB xs)) i).symm
   · rcases hmiss with hr | ho

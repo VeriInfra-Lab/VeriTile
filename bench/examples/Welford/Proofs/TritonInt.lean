@@ -42,7 +42,7 @@ theorem twopass_strict_run (N stride : Nat) (hBlock : N.isPowerOfTwo)
     ∃ t, execR (MachineModel.strict R)
         (twopassMathKernel "x" "mean" "var" N stride).toAlgKernel s = some t ∧
       t.readMem "mean" 0 = twoPassMean xs ∧
-      t.readMem "var" 0 = twoPassS xs / N ∧
+      t.readMem "var" 0 = Ext.fin (twoPassS xs / N) ∧
       (∀ (r : RegionName) o, (r ≠ "mean" ∨ o ≠ 0) → (r ≠ "var" ∨ o ≠ 0) →
         t.mem r o = s.mem r o) := by
   simp only [twopass_algorithm]
@@ -135,7 +135,7 @@ theorem online_strict_run (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) (R : 
     ∃ t, execR (MachineModel.strict R)
         (onlineMathKernel "x" "mean" "var" N stride).toAlgKernel s = some t ∧
       t.readMem "mean" 0 = twoPassMean xs ∧
-      t.readMem "var" 0 = twoPassS xs / N ∧
+      t.readMem "var" 0 = Ext.fin (twoPassS xs / N) ∧
       (∀ (r : RegionName) o, (r ≠ "mean" ∨ o ≠ 0) → (r ≠ "var" ∨ o ≠ 0) →
         t.mem r o = s.mem r o) := by
   simp only [online_algorithm]
@@ -148,7 +148,7 @@ theorem online_strict_run (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) (R : 
       0 (loopInitial s) (by simp [loopInitial, BlockState.setReg])]
     exact he
   let counted := t.setReg "count" .real [] (Tile.scalar (Ext.fin (N:ℝ)))
-  let result := (counted.writeMem "mean" 0 (twoPassMean xs)).writeMem "var" 0 (twoPassS xs / N)
+  let result := (counted.writeMem "mean" 0 (twoPassMean xs)).writeMem "var" 0 (Ext.fin (twoPassS xs / N))
   refine ⟨result, ?_, ?_, ?_, ?_⟩
   · simp [onlineStatements, onlineMathKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
       BlockState.writeMemTypedR, Tile.bop, Tile.natToReal, hmod, onlineWelfordLoopBody]

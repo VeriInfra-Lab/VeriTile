@@ -21,8 +21,9 @@ open scoped VeriTile.Triton.KernelIO₁ₓ₂
 
 /-- The population mean and variance of a nonempty row. The kernel's
 quotients divide by the count, which is a genuine division only for `0 < N`
-(`welford_domain`). On an empty row the online kernel divides zero by zero,
-which is NaN; no value is claimed for it. The two-pass kernel has no empty
+(`welford_domain`). On an empty row the online kernel divides zero by zero
+and stores NaN in the variance cell (`online_region_empty_row`;
+`online_region_cells` gives both cells for every `N`). The two-pass kernel has no empty
 row: it loads `tl.arange(0, N)`, which Triton 3.7.1 rejects for `N = 0`. -/
 specification twopass_welford_correct (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (hN : 0 < N) :
     Spec.Real (twopassIO N stride ⊨ fun xs =>

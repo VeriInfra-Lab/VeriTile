@@ -51,7 +51,7 @@ theorem naive_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
     (hgrid : s.pid * B + B ≤ 2147483648)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * B + i.val) = xs i) :
     ∃ s1, execR (MachineModel.strict R) (naive_softmaxKernel "x" "y" B).eraseDType.toAlgKernel s = some s1 ∧
-      (∀ i : Fin B, s1.readMem "y" (s.pid * B + i.val) = Real.exp (xs i) / ∑ j, Real.exp (xs j)) ∧
+      (∀ i : Fin B, s1.readMem "y" (s.pid * B + i.val) = Ext.fin (Real.exp (xs i) / ∑ j, Real.exp (xs j))) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin B, o ≠ s.pid * B + i.val) →
         s1.mem r o = s.mem r o) := by
   have hinj : Function.Injective (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) := by
@@ -111,7 +111,7 @@ theorem stable_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
     (hgrid : s.pid * B + B ≤ 2147483648)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * B + i.val) = xs i) :
     ∃ s1, execR (MachineModel.strict R) (stable_softmaxKernel "x" "y" B).eraseDType.toAlgKernel s = some s1 ∧
-      (∀ i : Fin B, s1.readMem "y" (s.pid * B + i.val) = Real.exp (xs i - TiledReduction.tileMax hB xs) / ∑ j, Real.exp (xs j - TiledReduction.tileMax hB xs)) ∧
+      (∀ i : Fin B, s1.readMem "y" (s.pid * B + i.val) = Ext.fin (Real.exp (xs i - TiledReduction.tileMax hB xs) / ∑ j, Real.exp (xs j - TiledReduction.tileMax hB xs))) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin B, o ≠ s.pid * B + i.val) →
         s1.mem r o = s.mem r o) := by
   have hinj : Function.Injective (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) := by

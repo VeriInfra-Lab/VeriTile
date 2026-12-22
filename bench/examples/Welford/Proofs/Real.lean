@@ -113,11 +113,14 @@ private theorem online_welford_step
         (s.setReg "i" .nat [] (Tile.scalar i)) = some s' ∧
       P_welford rowStride xs xReg origPid (i + 1) s' := by
   rcases hP with ⟨hM, hS, hpidReg, hpid, hX⟩
-  let xi : ℝ := s.readMem xReg (origPid * rowStride + i)
-  have hxi : xi = xs ⟨i, hi⟩ := by
+  let xi : ℝ := xs ⟨i, hi⟩
+  have hxi : xi = xs ⟨i, hi⟩ := rfl
+  have hxmem : s.readMem xReg (origPid * rowStride + i) = Ext.fin xi := by
     have hx := hX ⟨i, hi⟩
     rw [hpid] at hx
     exact hx
+  have hxmem' := hxmem
+  simp only [BlockState.readMem] at hxmem'
   let m : ℝ := welfordMean xs i
   let ssum : ℝ := welfordS xs i
   let delta : ℝ := xi - m
@@ -137,7 +140,7 @@ private theorem online_welford_step
     -- Ext.coe_add / coe_mul in reverse, plus rfl on the outer setReg shell.
     simp [onlineWelfordLoopBody, stepStmts, stepStmt, Tile.bop,
       Tile.natToReal, NumericDType.add, NumericDType.mul, NumericDType.sub,
-      NumericDType.div, BlockState.readMem, hM, hS, hpidReg,
+      NumericDType.div, BlockState.readMem, hxmem', hM, hS, hpidReg,
       xi, m, ssum, delta, m', delta2, ssum', s',
       Ext.realAdd, Ext.realSub, Ext.realMul, Ext.realDiv,
       BlockState.setReg, (by positivity : ((i : ℝ) + 1) ≠ 0)]
@@ -241,6 +244,29 @@ theorem welford_loop_run (N rowStride : Nat) (xReg : RegionName) (s : BlockState
   · simpa only [hstats.1] using hM
   · simpa only [hstats.2] using hS
 
+/-- The online loop terminates from every launch state, whatever the row
+holds, and leaves its two accumulators and the program id in registers. -/
+theorem welford_loop_total (N rowStride : Nat) (xReg : RegionName) (s : BlockState) :
+    ∃ t m v, stepForLoopAux "i" 0 N (onlineWelfordLoopBody xReg rowStride) (loopInitial s) = some t ∧
+      t.regs .real [] "M" = some (Tile.scalar m) ∧
+      t.regs .real [] "S" = some (Tile.scalar v) ∧
+      t.regs .nat [] "pid" = some (Tile.scalar s.pid) := by
+  obtain ⟨t, he, ⟨m, hM⟩, ⟨v, hS⟩, hpid⟩ := forLoop_inv
+    (idx := "i") (n := N) (body := onlineWelfordLoopBody xReg rowStride)
+    (P := fun _ t => (∃ m, t.regs .real [] "M" = some (Tile.scalar m)) ∧
+      (∃ v, t.regs .real [] "S" = some (Tile.scalar v)) ∧
+      t.regs .nat [] "pid" = some (Tile.scalar s.pid))
+    (s_init := loopInitial s)
+    ⟨⟨Ext.fin 0, by simp [loopInitial, BlockState.setReg]⟩,
+      ⟨Ext.fin 0, by simp [loopInitial, BlockState.setReg]⟩,
+      by simp [loopInitial, BlockState.setReg]⟩
+    (fun i t _ hp => by
+      obtain ⟨⟨m, hM⟩, ⟨v, hS⟩, hpid⟩ := hp
+      simp [onlineWelfordLoopBody, stepStmts, stepStmt, Tile.bop, Tile.natToReal,
+        NumericDType.add, NumericDType.mul, NumericDType.sub, NumericDType.div,
+        hM, hS, hpid, BlockState.setReg])
+  exact ⟨t, m, v, by simpa [stepForLoopAux.forLoop_unfold] using he, hM, hS, hpid⟩
+
 private theorem projected_erasure (ck : ComputeKernel) (alg : Kernel)
     (h : ck.toAlgorithm? = .ok alg) :
     ck.eraseDType.toAlgorithm? = .ok ck.eraseDType.toAlgKernel := by
@@ -262,7 +288,7 @@ theorem twopass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' :
     (hx : InputRowLoadedAt s "x" stride N xs) :
     ∃ t, exec (twopassMathKernel "x" "mean" "var" N stride).toAlgKernel s = some t ∧
       t.readMem "mean" 0 = twoPassMean xs ∧
-      t.readMem "var" 0 = twoPassS xs / N ∧
+      t.readMem "var" 0 = Ext.fin (twoPassS xs / N) ∧
       (∀ (r : RegionName) o, (r ≠ "mean" ∨ o ≠ 0) → (r ≠ "var" ∨ o ≠ 0) →
         t.mem r o = s.mem r o) := by
   simp only [twopass_algorithm, online_algorithm]
@@ -287,21 +313,24 @@ theorem twopass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' :
     have hv' : ¬ (r = "var" ∧ o = 0) := by tauto
     simp [BlockState.writeMem_mem, hm', hv']
 
-/-- The online program's two stores expose the statistics established by the
-loop invariant. The full cell frame is retained, not only output readback. -/
-theorem online_region_run (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) (s : BlockState) (xs : Fin N → ℝ)
+/-- What the online program stores for every row length, the empty row
+included. The variance cell holds the quotient the kernel computes, the sum
+of squares over the count: a real number for a nonempty row, and `0 / 0`,
+NaN, for the empty one. The full cell frame is retained. -/
+theorem online_region_cells (N stride : Nat) (hWord : N < 2^64) (s : BlockState) (xs : Fin N → ℝ)
     (hx : InputRowLoadedAt s "x" stride N xs) :
     ∃ t, exec (onlineMathKernel "x" "mean" "var" N stride).toAlgKernel s = some t ∧
-      t.readMem "mean" 0 = twoPassMean xs ∧
-      t.readMem "var" 0 = twoPassS xs / N ∧
+      t.readMem "mean" 0 = Ext.fin (twoPassMean xs) ∧
+      t.readMem "var" 0 = Ext.realDiv (Ext.fin (twoPassS xs)) (Ext.fin (N : ℝ)) ∧
       (∀ (r : RegionName) o, (r ≠ "mean" ∨ o ≠ 0) → (r ≠ "var" ∨ o ≠ 0) →
         t.mem r o = s.mem r o) := by
-  simp only [twopass_algorithm, online_algorithm]
+  simp only [online_algorithm]
   have hmod : N % 18446744073709551616 = N :=
     Nat.mod_eq_of_lt (by simpa using hWord)
   obtain ⟨t, he, hM, hS, _, _, hmem⟩ := welford_loop_run N stride "x" s xs hx
   let counted := t.setReg "count" .real [] (Tile.scalar (Ext.fin (N:ℝ)))
-  let result := (counted.writeMem "mean" 0 (twoPassMean xs)).writeMem "var" 0 (twoPassS xs / N)
+  let result := (counted.writeMem "mean" 0 (twoPassMean xs)).writeMem "var" 0
+    (Ext.realDiv (Ext.fin (twoPassS xs)) (Ext.fin (N : ℝ)))
   refine ⟨result, ?_, ?_, ?_, ?_⟩
   · simp [onlineStatements, onlineMathKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
       Tile.bop, Tile.natToReal, hmod, onlineWelfordLoopBody]
@@ -309,14 +338,33 @@ theorem online_region_run (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) (s : 
     have hz : (0.0 : ℝ) = 0 := by norm_num
     simp only [hz]
     rw [he]
-    try simp [NumericDType.div, hM, hS, result, counted, hmod,
-      (by exact_mod_cast hN.ne' : (N : ℝ) ≠ 0)]
+    try simp [NumericDType.div, hM, hS, result, counted, hmod]
   · simp [result, counted, BlockState.writeMem_readMem]
   · simp [result, counted, BlockState.writeMem_readMem]
   · intro r o hm hv
     have hm' : ¬ (r = "mean" ∧ o = 0) := by tauto
     have hv' : ¬ (r = "var" ∧ o = 0) := by tauto
     simp [result, counted, BlockState.writeMem_mem, hm', hv', hmem]
+
+/-- On the empty row the online program stores NaN in the variance cell. -/
+theorem online_region_empty_row (stride : Nat) (s : BlockState) (xs : Fin 0 → ℝ) :
+    ∃ t, exec (onlineMathKernel "x" "mean" "var" 0 stride).toAlgKernel s = some t ∧
+      t.readMem "var" 0 = Ext.nan := by
+  obtain ⟨t, he, _, hv, _⟩ := online_region_cells 0 stride (by norm_num) s xs (fun i => i.elim0)
+  exact ⟨t, he, by simpa [twoPassS, Ext.realDiv] using hv⟩
+
+/-- The online program's two stores expose the statistics established by the
+loop invariant. The full cell frame is retained, not only output readback. -/
+theorem online_region_run (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) (s : BlockState) (xs : Fin N → ℝ)
+    (hx : InputRowLoadedAt s "x" stride N xs) :
+    ∃ t, exec (onlineMathKernel "x" "mean" "var" N stride).toAlgKernel s = some t ∧
+      t.readMem "mean" 0 = twoPassMean xs ∧
+      t.readMem "var" 0 = Ext.fin (twoPassS xs / N) ∧
+      (∀ (r : RegionName) o, (r ≠ "mean" ∨ o ≠ 0) → (r ≠ "var" ∨ o ≠ 0) →
+        t.mem r o = s.mem r o) := by
+  obtain ⟨t, he, hm, hv, hf⟩ := online_region_cells N stride hWord s xs hx
+  refine ⟨t, he, hm, ?_, hf⟩
+  rw [hv, Ext.realDiv_fin_fin _ _ (by exact_mod_cast hN.ne')]
 
 section Safety
 

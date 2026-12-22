@@ -142,7 +142,7 @@ theorem inputFeatureLoadedAt_of_featureView_loaded
 noncomputable def observeAt
     (sf : Option BlockState) (region : RegionName)
     (N : Nat) (basePid : Nat) (i : Fin N) : Option ℝ :=
-  sf.map (·.readMem region (basePid * N + i.val))
+  sf.bind (fun s => (s.readMem region (basePid * N + i.val)).toReal?)
 
 /-! ## Row-wise (2D-style) variants -/
 
@@ -169,7 +169,7 @@ theorem inputRowLoadedAt_of_rowTileView_loaded
     distinct from the tile-scatter pattern observed by `observeAt`. -/
 noncomputable def observeRowAt
     (sf : Option BlockState) (region : RegionName) (basePid : Nat) : Option ℝ :=
-  sf.map (·.readMem region basePid)
+  sf.bind (fun s => (s.readMem region basePid).toReal?)
 
 /-! ## Backwards-compatible 1D injectivity helper -/
 

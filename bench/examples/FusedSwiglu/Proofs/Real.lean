@@ -51,7 +51,7 @@ theorem unfused_projection (X Y S OUT : RegionName) (n B : Nat) :
   simp [swiglu_fused_math, silu_step_math, mul_step_math, swiglu_unfused_math]
 
 private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (P : α → Prop) [DecidablePred P]
+    (offsetFn : α → Nat) (valueFn : α → Ext) (P : α → Prop) [DecidablePred P]
     (r : RegionName) (o : Nat) (l : List α) (s : BlockState)
     (hnot : ∀ k ∈ l, P k → ¬(region = r ∧ offsetFn k = o)) :
     (l.foldl (fun acc k =>

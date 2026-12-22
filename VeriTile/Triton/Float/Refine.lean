@@ -168,7 +168,7 @@ def Realizes {ι : Type} {α : Type} [ComputeCorrect.OutputReadable α]
   ∀ R : RoundingModel,
     ComputeKernel.ExecCorrectR R kernel initialState (fun s' =>
       ∀ i : ι, match write i with
-        | some addr => ComputeCorrect.OutputReadable.read s' addr = expected R i
+        | some addr => ComputeCorrect.OutputReadable.read (α := α) s' addr = ComputeCorrect.OutputReadable.embed (expected R i)
         | none => True)
 
 /-- `writeIf` unpacking for `Realizes` — the `R`-parametric mirror of
@@ -183,7 +183,7 @@ theorem realizes_writeIf_iff {ι : Type} {α : Type}
       ∀ R : RoundingModel,
         ComputeKernel.ExecCorrectR R kernel initialState (fun s' =>
           ∀ i : ι, mask i →
-            ComputeCorrect.OutputReadable.read s' (addr i) = expected R i) := by
+            ComputeCorrect.OutputReadable.read (α := α) s' (addr i) = ComputeCorrect.OutputReadable.embed (expected R i)) := by
   unfold Realizes
   refine forall_congr' fun R => ?_
   unfold ComputeCorrect.WriteMap.writeIf ComputeKernel.ExecCorrectR
@@ -247,7 +247,7 @@ theorem Realizes.exact_of_roundFree {ι : Type} {α : Type}
     ComputeKernel.ExecCorrectR R kernel initialState (fun s' =>
       ∀ i : ι, match write i with
         | some addr =>
-            ComputeCorrect.OutputReadable.read s' addr = expected .triv i
+            ComputeCorrect.OutputReadable.read (α := α) s' addr = ComputeCorrect.OutputReadable.embed (expected .triv i)
         | none => True) := by
   have := h R
   rwa [hfree R] at this
@@ -265,7 +265,7 @@ theorem Realizes.out {ι : Type} {α : Type}
     {s' : BlockState}
     (hExec : execR R k.toAlgKernel st = some s') :
     ∀ i : ι, match write i with
-      | some addr => ComputeCorrect.OutputReadable.read s' addr = expected R i
+      | some addr => ComputeCorrect.OutputReadable.read (α := α) s' addr = ComputeCorrect.OutputReadable.embed (expected R i)
       | none => True := by
   have h' := (h R).2
   unfold ComputeKernel.AlgorithmCorrect at h'

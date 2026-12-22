@@ -44,7 +44,7 @@ private theorem naive_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B 
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [naiveGridIO, naiveIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg Ext.fin (hv j)
+    first | exact hv j | simpa using hv j
 
 private theorem stable_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
@@ -59,7 +59,7 @@ private theorem stable_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [stableGridIO, stableIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    refine congrArg Ext.fin ((hv j).trans ?_)
+    refine (hv j).trans (congrArg Ext.fin ?_)
     change stableSoftmaxMath xs (TiledReduction.tileMax hB xs) j = naiveSoftmaxMath xs j
     exact (congrFun (naive_eq_stable xs (TiledReduction.tileMax hB xs)) j).symm
 

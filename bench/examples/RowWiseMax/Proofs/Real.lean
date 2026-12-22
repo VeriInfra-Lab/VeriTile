@@ -34,7 +34,7 @@ theorem rowWiseMax_correct
   obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hN.ne'
   replace hBlock : (n + 1).isPowerOfTwo := hBlock
   replace hBlock' : n < 1048576 := hBlock'
-  simp [observeRowAt, exec, row_wise_maxKernel, stepStmts, stepStmt,
+  simp [observeRowAt, Option.bind_eq_some_iff, exec, row_wise_maxKernel, stepStmts, stepStmt,
         Tile.bop, NumericDType.mul, NumericDType.add,
         Triton.TiledReduction.tileMax, hBlock, hBlock']
   unfold InputRowLoadedAt at h_x
@@ -228,8 +228,9 @@ theorem inlined_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
     Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨?_, ?_⟩
-  · simpa [TiledReduction.tileMax, ← BlockState.pid_eq]
-      using congrArg (fun f : Fin (n+1) → ℝ => Finset.univ.sup' Finset.univ_nonempty f) (funext hx)
+  · simp only [BlockState.pid_eq] at hx
+    simp [TiledReduction.tileMax, hx]
+    rfl
   · intro r o hmiss
     rw [BlockState.writeMem_mem]
     apply if_neg

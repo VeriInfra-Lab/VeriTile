@@ -519,9 +519,9 @@ noncomputable def mergeFramesWithAtomic {k : Kernel} (g : Grid) (s : BlockState)
     (by
       by_cases h : Kernel.GridWriteFootprint frames (region, offset)
       · exact (Kernel.mergeFrames g s frames).mem region offset
-      · exact MemCell.real
+      · exact MemCell.of .real
           (s.readMem region offset +
-            Kernel.atomicContributionRealSum contributors atomicTrace (region, offset))) }
+            Ext.fin (Kernel.atomicContributionRealSum contributors atomicTrace (region, offset)))) }
 
 theorem mergeFramesWithAtomic_atomicAdd_eq_finsetSum {k : Kernel} {g : Grid}
     {s : BlockState} (frames : Kernel.GridFrames k g s)

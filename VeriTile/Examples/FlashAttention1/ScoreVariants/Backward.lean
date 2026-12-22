@@ -113,7 +113,7 @@ specification gridLaunchedAtomic_scoreVariant_backward_correct
             (hLaunch.frames (owner block)).final.readMem dKReg off := by
         unfold BlockState.readMem
         rw [hMem]
-      change some (sFinal.readMem dKReg off) = _
+      change (sFinal.readMem dKReg off).toReal? = _
       rw [hRead]
       simpa [observeTileAt, off] using hDKBlock block idx
     · intro block idx
@@ -126,7 +126,7 @@ specification gridLaunchedAtomic_scoreVariant_backward_correct
             (hLaunch.frames (owner block)).final.readMem dVReg off := by
         unfold BlockState.readMem
         rw [hMem]
-      change some (sFinal.readMem dVReg off) = _
+      change (sFinal.readMem dVReg off).toReal? = _
       rw [hRead]
       simpa [observeTileAt, off] using hDVBlock block idx
 

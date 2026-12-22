@@ -24,26 +24,6 @@ open VeriTile.Triton
 
 set_option maxHeartbeats 5000000
 
-/-- Per-lane `exp_avg` output spec: the reusable Lion momentum oracle applied
-to the values this lane loads. The math lives once in `Math.Optimizer`; this
-only names the memory reads. -/
-noncomputable def expAvgFullSpec
-    (s : BlockState) (grad_ptr exp_avg_ptr : RegionName)
-    (beta2 : ℝ) (BLOCK_SIZE : Nat) (i : Fin BLOCK_SIZE) : ℝ :=
-  TiledOptimizer.lionMomentum
-    (s.readMem exp_avg_ptr (linearOffset s BLOCK_SIZE i))
-    (s.readMem grad_ptr (linearOffset s BLOCK_SIZE i)) beta2
-
-/-- Per-lane `p` output spec: the reusable Lion parameter-update oracle applied
-to the values this lane loads. -/
-noncomputable def pFullSpec
-    (s : BlockState) (p_ptr grad_ptr exp_avg_ptr : RegionName)
-    (lr wd beta1 : ℝ) (BLOCK_SIZE : Nat) (i : Fin BLOCK_SIZE) : ℝ :=
-  TiledOptimizer.lionParam
-    (s.readMem p_ptr (linearOffset s BLOCK_SIZE i))
-    (s.readMem exp_avg_ptr (linearOffset s BLOCK_SIZE i))
-    (s.readMem grad_ptr (linearOffset s BLOCK_SIZE i)) lr wd beta1
-
 /-- Algorithm-layer correctness for the `exp_avg` store of the full
 `update_fn_kernel`. -/
 theorem update_fn_kernel_exp_avg_correct
@@ -53,12 +33,16 @@ theorem update_fn_kernel_exp_avg_correct
     (hRegions : exp_avg_ptr ≠ p_ptr)
     (hExec : exec (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
         lr wd beta1 beta2 n_elements BLOCK_SIZE) s = some s') :
-    ∀ i : Fin BLOCK_SIZE,
+    ∀ (i : Fin BLOCK_SIZE) (m g : ℝ),
+      (linearOffset s BLOCK_SIZE i < n_elements →
+        s.readMem exp_avg_ptr (linearOffset s BLOCK_SIZE i) = Ext.fin m ∧
+        s.readMem grad_ptr (linearOffset s BLOCK_SIZE i) = Ext.fin g) →
       s'.readMem exp_avg_ptr (linearOffset s BLOCK_SIZE i) =
         if linearOffset s BLOCK_SIZE i < n_elements then
-          expAvgFullSpec s grad_ptr exp_avg_ptr beta2 BLOCK_SIZE i
+          Ext.fin (TiledOptimizer.lionMomentum m g beta2)
         else s.readMem exp_avg_ptr (linearOffset s BLOCK_SIZE i) := by
-  intro i
+  intro i m g hin
+  simp only [linearOffset, BlockState.pid_eq] at hin
   by_cases hB : 0 < BLOCK_SIZE
   · simp [exec, update_fn_kernel, stepStmts, stepStmt, evalOp.eq_def,
           Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
@@ -71,9 +55,9 @@ theorem update_fn_kernel_exp_avg_correct
     rw [BlockState.foldl_writeMem_const_region_prop_masked_readMem_other
           p_ptr _ _ _ _ _ _ _ hRegions]
     by_cases hi : s.pids 0 * BLOCK_SIZE + i.val < n_elements
-    · simp only [hi, if_true, expAvgFullSpec, TiledOptimizer.lionMomentum,
-        linearOffset, BlockState.pid_eq, Option.map₂, Option.map, Option.bind, Ext.map,
-        Ext.some_eq_coe, Ext.unbotD_coe]
+    · obtain ⟨hm, hg⟩ := hin hi
+      simp only [hi, if_true, TiledOptimizer.lionMomentum,
+        linearOffset, BlockState.pid_eq, hm, hg]
       simp [Ext.realSub, Ext.realMul, Ext.realAdd]
       ring
     · simp [hi]
@@ -88,12 +72,17 @@ theorem update_fn_kernel_p_correct
     (hRegions : p_ptr ≠ exp_avg_ptr)
     (hExec : exec (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
         lr wd beta1 beta2 n_elements BLOCK_SIZE) s = some s') :
-    ∀ i : Fin BLOCK_SIZE,
+    ∀ (i : Fin BLOCK_SIZE) (p m g : ℝ),
+      (linearOffset s BLOCK_SIZE i < n_elements →
+        s.readMem p_ptr (linearOffset s BLOCK_SIZE i) = Ext.fin p ∧
+        s.readMem exp_avg_ptr (linearOffset s BLOCK_SIZE i) = Ext.fin m ∧
+        s.readMem grad_ptr (linearOffset s BLOCK_SIZE i) = Ext.fin g) →
       s'.readMem p_ptr (linearOffset s BLOCK_SIZE i) =
         if linearOffset s BLOCK_SIZE i < n_elements then
-          pFullSpec s p_ptr grad_ptr exp_avg_ptr lr wd beta1 BLOCK_SIZE i
+          Ext.fin (TiledOptimizer.lionParam p m g lr wd beta1)
         else s.readMem p_ptr (linearOffset s BLOCK_SIZE i) := by
-  intro i
+  intro i p m g hin
+  simp only [linearOffset, BlockState.pid_eq] at hin
   by_cases hB : 0 < BLOCK_SIZE
   · simp [exec, update_fn_kernel, stepStmts, stepStmt, evalOp.eq_def,
           Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
@@ -107,12 +96,9 @@ theorem update_fn_kernel_p_correct
           (BlockState.tileIndex1d_base_offset_injective _) (i, PUnit.unit)]
     by_cases hi : s.pids 0 * BLOCK_SIZE + i.val < n_elements
     · -- The realized masked `p` store equals the Lion parameter-update oracle.
-      unfold pFullSpec TiledOptimizer.lionParam TiledOptimizer.lionUpdateDir
-      simp only [linearOffset, hi, if_true, BlockState.pid_eq,
-        Option.map₂, Option.map, Option.bind, Ext.map]
-      set m := s.readMem exp_avg_ptr (s.pids 0 * BLOCK_SIZE + i.val) with hm
-      set g := s.readMem grad_ptr (s.pids 0 * BLOCK_SIZE + i.val) with hg
-      set p := s.readMem p_ptr (s.pids 0 * BLOCK_SIZE + i.val) with hp
+      obtain ⟨hp', hm, hg⟩ := hin hi
+      unfold TiledOptimizer.lionParam TiledOptimizer.lionUpdateDir
+      simp only [linearOffset, hi, if_true, BlockState.pid_eq, hp', hm, hg]
       have heq : (m - g) * beta1 + g = beta1 * m + (1 - beta1) * g := by ring
       simp only [show (1.0 : ℝ) = 1 by norm_num, show (0.0 : ℝ) = 0 by norm_num,
         Ext.some_eq_coe, ← Ext.coe_mul, ← Ext.coe_add,
@@ -251,14 +237,16 @@ theorem update_fn_kernel_grid_merged_correct
         lr wd beta1 beta2 n_elements BLOCK_SIZE).toAlgKernel (adamGrid m) s sFinal)
     (hFrames : ∀ idx : GridIndex (adamGrid m),
       (hLaunch.frames idx).writes =
-        adamWritesFP p_ptr exp_avg_ptr n_elements BLOCK_SIZE (s.withGridIndex idx)) :
+        adamWritesFP p_ptr exp_avg_ptr n_elements BLOCK_SIZE (s.withGridIndex idx))
+    (P E G : Nat → ℝ)
+    (hP : ∀ k, k < n_elements → s.readMem p_ptr k = Ext.fin (P k))
+    (hE : ∀ k, k < n_elements → s.readMem exp_avg_ptr k = Ext.fin (E k))
+    (hG : ∀ k, k < n_elements → s.readMem grad_ptr k = Ext.fin (G k)) :
     ∀ k, k < n_elements →
       sFinal.readMem p_ptr k =
-        TiledOptimizer.lionParam (s.readMem p_ptr k)
-          (s.readMem exp_avg_ptr k) (s.readMem grad_ptr k) lr wd beta1 ∧
+        TiledOptimizer.lionParam (P k) (E k) (G k) lr wd beta1 ∧
       sFinal.readMem exp_avg_ptr k =
-        TiledOptimizer.lionMomentum (s.readMem exp_avg_ptr k)
-          (s.readMem grad_ptr k) beta2 := by
+        TiledOptimizer.lionMomentum (E k) (G k) beta2 := by
   intro k hk
   -- The owning program and its lane for global cell k.
   set owner : GridIndex (adamGrid m) := adamOwner BLOCK_SIZE k (hcover k hk) with hOwner
@@ -293,27 +281,28 @@ theorem update_fn_kernel_grid_merged_correct
   have hPcorr := update_fn_kernel_p_correct (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr
     lr wd beta1 beta2 n_elements BLOCK_SIZE (s.withGridIndex owner)
     (hLaunch.frames owner).final hRegions (hLaunch.frames owner).h_exec lane
+    (P k) (E k) (G k)
   have hEcorr := update_fn_kernel_exp_avg_correct (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr
     lr wd beta1 beta2 n_elements BLOCK_SIZE (s.withGridIndex owner)
     (hLaunch.frames owner).final (fun h => hRegions h.symm)
-    (hLaunch.frames owner).h_exec lane
+    (hLaunch.frames owner).h_exec lane (E k) (G k)
   rw [hoff] at hPcorr hEcorr
-  rw [if_pos hk] at hPcorr hEcorr
+  simp only [hread, if_pos hk] at hPcorr hEcorr
+  replace hPcorr := hPcorr (fun hk' => ⟨hP k hk', hE k hk', hG k hk'⟩)
+  replace hEcorr := hEcorr (fun hk' => ⟨hE k hk', hG k hk'⟩)
   constructor
   · -- p_ptr
     have hobs := hLaunch.observeOrdinaryCell owner p_ptr k hWriteP
     have hsf : sFinal.readMem p_ptr k =
         (hLaunch.frames owner).final.readMem p_ptr k := by
       unfold BlockState.readMem; rw [hobs]
-    rw [hsf, hPcorr, pFullSpec, hoff]
-    simp only [hread]
+    rw [hsf, hPcorr]
   · -- exp_avg_ptr
     have hobs := hLaunch.observeOrdinaryCell owner exp_avg_ptr k hWriteE
     have hsf : sFinal.readMem exp_avg_ptr k =
         (hLaunch.frames owner).final.readMem exp_avg_ptr k := by
       unfold BlockState.readMem; rw [hobs]
-    rw [hsf, hEcorr, expAvgFullSpec, hoff]
-    simp only [hread]
+    rw [hsf, hEcorr]
 
 /-- Progress: `update_fn_kernel` always executes to a defined state. -/
 theorem adam_exec_isSome
@@ -428,25 +417,27 @@ launch or footprint side hypotheses. -/
 theorem update_fn_kernel_grid_correct_unconditional
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
     (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
-    (hB : 0 < BLOCK_SIZE) (hRegions : p_ptr ≠ exp_avg_ptr) (s : BlockState) :
+    (hB : 0 < BLOCK_SIZE) (hRegions : p_ptr ≠ exp_avg_ptr) (s : BlockState)
+    (P E G : Nat → ℝ)
+    (hP : ∀ k, k < n_elements → s.readMem p_ptr k = Ext.fin (P k))
+    (hE : ∀ k, k < n_elements → s.readMem exp_avg_ptr k = Ext.fin (E k))
+    (hG : ∀ k, k < n_elements → s.readMem grad_ptr k = Ext.fin (G k)) :
     let m := (n_elements + BLOCK_SIZE - 1) / BLOCK_SIZE
     let sFinal := Kernel.mergeFrames (adamGrid m) s
       (fun idx => adamFrame (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
         n_elements BLOCK_SIZE m hRegions s idx)
     ∀ k, k < n_elements →
       sFinal.readMem p_ptr k =
-        TiledOptimizer.lionParam (s.readMem p_ptr k)
-          (s.readMem exp_avg_ptr k) (s.readMem grad_ptr k) lr wd beta1 ∧
+        TiledOptimizer.lionParam (P k) (E k) (G k) lr wd beta1 ∧
       sFinal.readMem exp_avg_ptr k =
-        TiledOptimizer.lionMomentum (s.readMem exp_avg_ptr k)
-          (s.readMem grad_ptr k) beta2 := by
+        TiledOptimizer.lionMomentum (E k) (G k) beta2 := by
   intro m sFinal k hk
   exact update_fn_kernel_grid_merged_correct (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr
     lr wd beta1 beta2 n_elements BLOCK_SIZE m hB hRegions s sFinal
     (fun k hk => adam_cdiv_covers n_elements BLOCK_SIZE hB hk)
     (adamLaunch (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
       n_elements BLOCK_SIZE m hB hRegions s)
-    (fun idx => rfl) k hk
+    (fun idx => rfl) P E G hP hE hG k hk
 
 /-- **Unconditional `LaunchCorrect` packaging.** Both Python-observable outputs
 of `update_fn` satisfy the reusable `Kernel.LaunchCorrect` contract outright (no
@@ -457,24 +448,27 @@ in-bounds global index. The launch witness is the constructed `adamLaunch`. -/
 theorem update_fn_kernel_launchCorrect
     (p_ptr grad_ptr exp_avg_ptr : RegionName)
     (lr wd beta1 beta2 : ℝ) (n_elements BLOCK_SIZE : Nat) (hBlock : BLOCK_SIZE.isPowerOfTwo) (hBlock' : BLOCK_SIZE ≤ 1048576)
-    (hB : 0 < BLOCK_SIZE) (hRegions : p_ptr ≠ exp_avg_ptr) (s : BlockState) :
+    (hB : 0 < BLOCK_SIZE) (hRegions : p_ptr ≠ exp_avg_ptr) (s : BlockState)
+    (P E G : Nat → ℝ)
+    (hP : ∀ k, k < n_elements → s.readMem p_ptr k = Ext.fin (P k))
+    (hE : ∀ k, k < n_elements → s.readMem exp_avg_ptr k = Ext.fin (E k))
+    (hG : ∀ k, k < n_elements → s.readMem grad_ptr k = Ext.fin (G k)) :
     Kernel.LaunchCorrect
       (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
         lr wd beta1 beta2 n_elements BLOCK_SIZE).toAlgKernel
       (adamGrid ((n_elements + BLOCK_SIZE - 1) / BLOCK_SIZE)) s
       (fun k : Nat => if k < n_elements then some (p_ptr, k) else none)
-      (fun k => TiledOptimizer.lionParam (s.readMem p_ptr k)
-        (s.readMem exp_avg_ptr k) (s.readMem grad_ptr k) lr wd beta1) ∧
+      (fun k => TiledOptimizer.lionParam (P k) (E k) (G k) lr wd beta1) ∧
     Kernel.LaunchCorrect
       (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
         lr wd beta1 beta2 n_elements BLOCK_SIZE).toAlgKernel
       (adamGrid ((n_elements + BLOCK_SIZE - 1) / BLOCK_SIZE)) s
       (fun k : Nat => if k < n_elements then some (exp_avg_ptr, k) else none)
-      (fun k => TiledOptimizer.lionMomentum (s.readMem exp_avg_ptr k)
-        (s.readMem grad_ptr k) beta2) := by
+      (fun k => TiledOptimizer.lionMomentum (E k) (G k) beta2) := by
   set m := (n_elements + BLOCK_SIZE - 1) / BLOCK_SIZE with hm
   have hcorrect := update_fn_kernel_grid_correct_unconditional (hBlock := hBlock) (hBlock' := hBlock')
     p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2 n_elements BLOCK_SIZE hB hRegions s
+    P E G hP hE hG
   refine ⟨⟨_, adamLaunch (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
       n_elements BLOCK_SIZE m hB hRegions s, ?_⟩,
     ⟨_, adamLaunch (hBlock := hBlock) (hBlock' := hBlock') p_ptr grad_ptr exp_avg_ptr lr wd beta1 beta2
@@ -605,21 +599,15 @@ theorem update_fn_kernel_region_run
   · -- p window: the in-place parameter update realizes `lionParam`.
     intro j hj
     have h := update_fn_kernel_p_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
-      lr wd beta1 beta2 n B s₀ s1 hne hs1 j
+      lr wd beta1 beta2 n B s₀ s1 hne hs1 j (xs j) (zs j) (ys j)
     rw [show linearOffset s₀ B j = s₀.pid * B + j.val from rfl] at h
-    rw [h, if_pos hj]
-    unfold pFullSpec
-    rw [show linearOffset s₀ B j = s₀.pid * B + j.val from rfl,
-      hx j hj, hy j hj, hz j hj]
+    rw [h (fun hj' => ⟨hx j hj', hz j hj', hy j hj'⟩), if_pos hj]
   · -- exp_avg window: the in-place momentum update realizes `lionMomentum`.
     intro j hj
     have h := update_fn_kernel_exp_avg_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
-      lr wd beta1 beta2 n B s₀ s1 (fun hc => hne hc.symm) hs1 j
+      lr wd beta1 beta2 n B s₀ s1 (fun hc => hne hc.symm) hs1 j (zs j) (ys j)
     rw [show linearOffset s₀ B j = s₀.pid * B + j.val from rfl] at h
-    rw [h, if_pos hj]
-    unfold expAvgFullSpec
-    rw [show linearOffset s₀ B j = s₀.pid * B + j.val from rfl,
-      hy j hj, hz j hj]
+    rw [h (fun hj' => ⟨hz j hj', hy j hj'⟩), if_pos hj]
   · -- frame off the two active output windows.
     intro r o h1 h2
     exact adamWritesFP_frame_cell (hBlock := hBlock) (hBlock' := hBlock') ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩

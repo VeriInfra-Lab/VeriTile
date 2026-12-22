@@ -63,11 +63,39 @@ abbrev carrier : ChanTy → Type
   | .nat   => Nat
   | .int   => Int
 
+/-- What a memory cell of each channel type holds. A float cell holds a real
+number, an infinity or NaN; the other cells hold their carrier. -/
+abbrev cell : ChanTy → Type
+  | .float => Ext
+  | .bool  => Bool
+  | .nat   => Nat
+  | .int   => Int
+
+/-- A carrier value as a cell value. On a float channel it is the cell that
+holds that real number. -/
+def embed : (t : ChanTy) → t.carrier → t.cell
+  | .float => Ext.fin
+  | .bool  => id
+  | .nat   => id
+  | .int   => id
+
+instance (t : ChanTy) : Coe t.carrier t.cell := ⟨t.embed⟩
+
+theorem embed_injective (t : ChanTy) : Function.Injective t.embed := by
+  cases t
+  · exact Ext.fin_injective
+  all_goals exact fun _ _ h => h
+
+@[simp] theorem embed_float (x : ℝ) : ChanTy.float.embed x = Ext.fin x := rfl
+@[simp] theorem embed_bool (x : Bool) : ChanTy.bool.embed x = x := rfl
+@[simp] theorem embed_nat (x : Nat) : ChanTy.nat.embed x = x := rfl
+@[simp] theorem embed_int (x : Int) : ChanTy.int.embed x = x := rfl
+
 /-- Channel read: what a launch state holds at a region/address on this
-channel. Float channels use the finite-fallback `readMem` (the family's
-existing ℝ input convention); typed channels use the operational
-`readMemValue` view that `tl.load` itself uses. -/
-def read : (t : ChanTy) → BlockState → RegionName → Nat → t.carrier
+channel. A float channel reads the cell as it is, so an equation with a
+carrier value says the cell holds that real number; typed channels use the
+operational `readMemValue` view that `tl.load` itself uses. -/
+def read : (t : ChanTy) → BlockState → RegionName → Nat → t.cell
   | .float => fun s r a => s.readMem r a
   | .bool  => fun s r a => s.readMemValue .bool r a
   | .nat   => fun s r a => s.readMemValue .nat r a

@@ -127,6 +127,20 @@ theorem mul_def (a b : Ext) : a * b = mul a b := rfl
 theorem div_def (a b : Ext) : a / b = div a b := rfl
 theorem neg_def (a : Ext) : -a = neg a := rfl
 
+/-- The real number a value is, or `none` for an infinity or NaN. -/
+def toReal? : Ext → Option ℝ
+  | fin x => some x
+  | _ => none
+
+@[simp] theorem toReal?_fin (x : ℝ) : (fin x).toReal? = some x := rfl
+@[simp] theorem toReal?_coe (x : ℝ) : ((x : ℝ) : Ext).toReal? = some x := rfl
+@[simp] theorem toReal?_posInf : posInf.toReal? = none := rfl
+@[simp] theorem toReal?_negInf : negInf.toReal? = none := rfl
+@[simp] theorem toReal?_nan : nan.toReal? = none := rfl
+
+@[simp] theorem toReal?_eq_some {x : Ext} {r : ℝ} : x.toReal? = some r ↔ x = fin r := by
+  cases x <;> simp [toReal?]
+
 @[simp] theorem unbotD_fin (d x : ℝ) : (fin x).unbotD d = x := rfl
 @[simp] theorem unbotD_coe (d x : ℝ) : ((x : ℝ) : Ext).unbotD d = x := rfl
 @[simp] theorem unbotD_posInf (d : ℝ) : posInf.unbotD d = d := rfl
@@ -182,6 +196,9 @@ theorem div_fin_fin (a b : ℝ) (hb : b ≠ 0) : (fin a).div (fin b) = fin (a / 
 
 theorem add_comm' (a b : Ext) : a.add b = b.add a := by
   cases a <;> cases b <;> simp [add, add_comm]
+
+theorem mul_comm' (a b : Ext) : a.mul b = b.mul a := by
+  cases a <;> cases b <;> simp [mul, mul_comm, Bool.or_comm, Bool.beq_comm]
 
 theorem add_assoc' (a b c : Ext) : (a.add b).add c = a.add (b.add c) := by
   cases a <;> cases b <;> cases c <;> simp [add, add_assoc]

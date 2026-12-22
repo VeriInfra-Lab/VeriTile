@@ -54,8 +54,9 @@ theorem rowWiseMax_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' 
     TileShape.insertAxisIndex, hBlock, hBlock', i32_start nCol _ hgrid,
     BlockState.writeMemTypedR]
   refine ⟨?_, ?_⟩
-  · simpa [TiledReduction.tileMax, ← BlockState.pid_eq]
-      using congrArg (fun f : Fin (n+1) → ℝ => Finset.univ.sup' Finset.univ_nonempty f) (funext hx)
+  · simp only [BlockState.pid_eq] at hx
+    simp [TiledReduction.tileMax, hx]
+    rfl
   · intro r o hmiss
     rw [BlockState.writeMem_mem]
     apply if_neg
@@ -107,8 +108,9 @@ theorem inlined_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
     TileShape.insertAxisIndex, hBlock, hBlock', i32_start nCol _ hgrid,
     BlockState.writeMemTypedR]
   refine ⟨?_, ?_⟩
-  · simpa [TiledReduction.tileMax, ← BlockState.pid_eq]
-      using congrArg (fun f : Fin (n+1) → ℝ => Finset.univ.sup' Finset.univ_nonempty f) (funext hx)
+  · simp only [BlockState.pid_eq] at hx
+    simp [TiledReduction.tileMax, hx]
+    rfl
   · intro r o hmiss
     rw [BlockState.writeMem_mem]
     apply if_neg

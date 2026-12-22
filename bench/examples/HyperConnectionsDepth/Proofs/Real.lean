@@ -178,13 +178,11 @@ private theorem mhcDepth_exec_view (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState
         ⟨"out"⟩ 1 1 1 0 tau).toAlgKernel) s).map
       (fun s' => s'.readMem ⟨"out"⟩ s.pid)
       = some
-        (s.readMem ⟨"res_mix"⟩ s.pid
-          + Real.exp (s.readMem ⟨"h_post"⟩ 0 / tau)
-            * s.readMem ⟨"branch_out"⟩ s.pid) := by
+        (Ext.realAdd (s.readMem ⟨"res_mix"⟩ s.pid)
+          (Ext.realMul (Ext.realExp (Ext.realDiv (s.readMem ⟨"h_post"⟩ 0) (Ext.fin tau)))
+            (s.readMem ⟨"branch_out"⟩ s.pid))) := by
   simp [scalarKernel, mhcDepthConnectionKernel, exec, stepStmts,
-    stepStmt, NumericDType.add, NumericDType.mul, NumericDType.div,
-    Ext.realAdd, Ext.realMul, Ext.realDiv, hτ,
-    BlockState.writeMem, BlockState.readMem]
+    stepStmt, NumericDType.add, NumericDType.mul, NumericDType.div, hτ]
 
 /-- Frame half: every memory cell other than the output cell `out[pid]` is
 preserved by the run. -/
@@ -213,7 +211,7 @@ theorem mhcDepth_region_run (tau : ℝ) (hτ : tau ≠ 0) (s₀ : BlockState)
       exec ((mhcDepthConnectionKernel ⟨"res_mix"⟩ ⟨"branch_out"⟩ ⟨"h_post"⟩
           ⟨"out"⟩ 1 1 1 0 tau).toAlgKernel) s₀ = some s1
       ∧ (∀ j : Fin 1, s1.readMem ⟨"out"⟩ (s₀.pid + j.val)
-          = resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0)
+          = Ext.fin (resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0))
       ∧ (∀ r o,
           (r ≠ ⟨"out"⟩ ∨ ∀ j : Fin 1, o ≠ s₀.pid + j.val) →
           s1.mem r o = s₀.mem r o) := by
@@ -231,6 +229,7 @@ theorem mhcDepth_region_run (tau : ℝ) (hτ : tau ≠ 0) (s₀ : BlockState)
       refine ⟨s1, rfl, fun j => ?_, fun r o hcond => ?_⟩
       · have hj : (j : Nat) = 0 := Nat.lt_one_iff.mp j.isLt
         rw [hj, Nat.add_zero, hview, h0mix, h0hpost, h0bout]
+        simp [Ext.realDiv_fin_fin _ _ hτ]
       · refine mhcDepth_frame tau s₀ s1 hsrc r o ?_
         rintro ⟨hr, ho⟩
         rcases hcond with hne | hno
@@ -362,7 +361,7 @@ theorem optimized_exec (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState) :
       exec (mhcDepthConnectionKernel "res_mix" "branch_out" "h_post" "out" 1 1 1 0 tau).toAlgKernel s := by
   simp [optimizedKernel, scalarKernel, mhcDepthConnectionKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Region.cast, Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
-      NumericDType.div, hτ, add_comm]
+      NumericDType.div, hτ, add_comm, Ext.add_comm']
 
 end Optimized
 
@@ -415,7 +414,7 @@ theorem matrix_original_run (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShap
 Tile.bop Ext.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)) (readMatrix s "res_mix" (s.pid * (S * D)) S D)
           (readMatrix s "branch_out" (s.pid * (T * D)) T D)
-          (readMatrix s "h_post" 0 T S) tau iters).data i).unbotD 0) ∧
+          (readMatrix s "h_post" 0 T S) tau iters).data i)) ∧
       (∀ (r : RegionName) o, (r ≠ "out" ∨ ∀ i : TileIndex [S, D],
         o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) → t.mem r o = s.mem r o)) := by
   obtain ⟨a, ha, hz, hu, hv, hres, hbranch, hb, hs, hd, hm, hp⟩ := prefix_run S T D iters tau s
@@ -460,7 +459,7 @@ theorem matrix_optimized_run (S T D iters : Nat) (tau : ℝ) (hShape : MatrixSha
 Tile.bop Ext.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)) (readMatrix s "res_mix" (s.pid * (S * D)) S D)
           (readMatrix s "branch_out" (s.pid * (T * D)) T D)
-          (readMatrix s "h_post" 0 T S) tau iters).data i).unbotD 0) ∧
+          (readMatrix s "h_post" 0 T S) tau iters).data i)) ∧
       (∀ (r : RegionName) o, (r ≠ "out" ∨ ∀ i : TileIndex [S, D],
         o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) → t.mem r o = s.mem r o)) := by
   obtain ⟨t, ht, post⟩ := matrix_original_run S T D iters tau hShape s
@@ -470,10 +469,22 @@ Tile.bop Ext.realAdd (.consSame (.consSame .nil)) res
     ((matrixOriginal S T D iters tau).body.take 17)
     ((matrixOriginal S T D iters tau).body.drop 18) "out" _ _ s t (stepStmts_of_exec ht)
 
+/-- On real inputs, with both stream dimensions nonempty and a nonzero
+temperature, every entry of the matrix formula is a real number. -/
+theorem matrix_formula_real {S T D : Nat} (hS : 0 < S) (hT : 0 < T) {tau : ℝ} (hτ : tau ≠ 0)
+    (iters : Nat) (xs : Fin (S * D) → ℝ) (ys : Fin (T * D) → ℝ) (zs : Fin (T * S) → ℝ)
+    (idx : TileIndex [S, D]) :
+    ∃ r : ℝ, (Tile.bop Ext.realAdd (.consSame (.consSame .nil)) (matrixTile xs)
+        (Tile.dot [] (Tile.transpose [] (weights (scale (matrixTile zs) tau) iters))
+          (matrixTile ys))).data idx = Ext.fin r := by
+  simp only [matrixTile_eq_ofReal]
+  rw [scale_ofReal _ hτ, weights_ofReal hT hS, transpose_ofReal, dot_ofReal, add_ofReal]
+  exact ⟨_, rfl⟩
+
 /-- Transport the matrix output and memory frame to the flat windows used by
 the public correctness specification. -/
 theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
-    (hShape : MatrixShapes S T D)
+    (hShape : MatrixShapes S T D) (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0)
     (s : BlockState) (xs : Fin (S * D) → ℝ) (ys : Fin (T * D) → ℝ)
     (zs : Fin (T * S) → ℝ)
     (hx : ∀ i, s.readMem "res_mix" (s.pid * (S * D) + i.val) = xs i)
@@ -497,7 +508,10 @@ theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
     have hzs := readMatrix_eq_tile s "h_post" 0 T S zs hz
     refine ⟨t, ht, ?_, ?_⟩
     · intro i
-      simpa only [hxs, hys, hzs, Nat.add_assoc, matrixIndex_address] using hv (matrixIndex i)
+      have h := hv (matrixIndex i)
+      simp only [hxs, hys, hzs, Nat.add_assoc, matrixIndex_address] at h
+      obtain ⟨r, hr⟩ := matrix_formula_real hS hT hτ iters xs ys zs (matrixIndex i)
+      exact h.trans (eq_fin_unbotD hr)
     · intro r o h
       exact matrix_frame hf r o h
   ·
@@ -507,7 +521,10 @@ theorem matrix_region_run (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
     have hzs := readMatrix_eq_tile s "h_post" 0 T S zs hz
     refine ⟨t, ht, ?_, ?_⟩
     · intro i
-      simpa only [hxs, hys, hzs, Nat.add_assoc, matrixIndex_address] using hv (matrixIndex i)
+      have h := hv (matrixIndex i)
+      simp only [hxs, hys, hzs, Nat.add_assoc, matrixIndex_address] at h
+      obtain ⟨r, hr⟩ := matrix_formula_real hS hT hτ iters xs ys zs (matrixIndex i)
+      exact h.trans (eq_fin_unbotD hr)
     · intro r o h
       exact matrix_frame hf r o h
 

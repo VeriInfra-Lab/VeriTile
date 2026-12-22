@@ -479,31 +479,65 @@ The `MemCell` instance is exact algorithm-layer cell equality. The `ℝ` and
 `Nat` instances use the corresponding readback projections.
 -/
 class OutputReadable (α : Type) where
-  read : BlockState → MemCellAddr → α
+  /-- What a cell read as an `α` output can hold. -/
+  Cell : Type
+  read : BlockState → MemCellAddr → Cell
+  /-- The cell value that holds a given `α`. -/
+  embed : α → Cell
 
 instance : OutputReadable MemCell where
+  Cell := MemCell
   read s addr := s.mem addr.1 addr.2
+  embed := id
 
+/-- A real expected value: the cell holds that real number. An infinity or
+NaN in the cell is not equal to any real expected value. -/
 instance : OutputReadable ℝ where
+  Cell := Ext
   read s addr := s.readMem addr.1 addr.2
+  embed := Ext.fin
+
+/-- An expected value that may be an infinity or NaN. -/
+instance : OutputReadable Ext where
+  Cell := Ext
+  read s addr := s.readMem addr.1 addr.2
+  embed := id
 
 instance : OutputReadable Nat where
+  Cell := Nat
   read s addr := s.readMemValue .nat addr.1 addr.2
+  embed := id
 
 instance : OutputReadable Int where
+  Cell := Int
   read s addr := s.readMemValue .int addr.1 addr.2
+  embed := id
 
 @[simp] theorem OutputReadable.read_memcell (s : BlockState) (addr : MemCellAddr) :
-    (OutputReadable.read s addr : MemCell) = s.mem addr.1 addr.2 := rfl
+    OutputReadable.read (α := MemCell) s addr = s.mem addr.1 addr.2 := rfl
 
 @[simp] theorem OutputReadable.read_real (s : BlockState) (addr : MemCellAddr) :
-    (OutputReadable.read s addr : ℝ) = s.readMem addr.1 addr.2 := rfl
+    OutputReadable.read (α := ℝ) s addr = s.readMem addr.1 addr.2 := rfl
+
+@[simp] theorem OutputReadable.read_ext (s : BlockState) (addr : MemCellAddr) :
+    OutputReadable.read (α := Ext) s addr = s.readMem addr.1 addr.2 := rfl
 
 @[simp] theorem OutputReadable.read_nat (s : BlockState) (addr : MemCellAddr) :
-    (OutputReadable.read s addr : Nat) = s.readMemValue .nat addr.1 addr.2 := rfl
+    OutputReadable.read (α := Nat) s addr = s.readMemValue .nat addr.1 addr.2 := rfl
 
 @[simp] theorem OutputReadable.read_int (s : BlockState) (addr : MemCellAddr) :
-    (OutputReadable.read s addr : Int) = s.readMemValue .int addr.1 addr.2 := rfl
+    OutputReadable.read (α := Int) s addr = s.readMemValue .int addr.1 addr.2 := rfl
+
+@[simp] theorem OutputReadable.embed_memcell (x : MemCell) :
+    OutputReadable.embed x = x := rfl
+@[simp] theorem OutputReadable.embed_real (x : ℝ) :
+    OutputReadable.embed x = Ext.fin x := rfl
+@[simp] theorem OutputReadable.embed_ext (x : Ext) :
+    OutputReadable.embed x = x := rfl
+@[simp] theorem OutputReadable.embed_nat (x : Nat) :
+    OutputReadable.embed x = x := rfl
+@[simp] theorem OutputReadable.embed_int (x : Int) :
+    OutputReadable.embed x = x := rfl
 
 /--
 Overloaded correctness-realization surface over a state-free output write map.
@@ -516,7 +550,7 @@ def Realizes_without_Rounding {ι : Type} {α : Type} [OutputReadable α]
     (write : WriteMap ι) (expected : ι → α) : Prop :=
   ComputeKernel.ExecCorrect kernel initialState (fun s' =>
     ∀ i : ι, match write i with
-      | some addr => OutputReadable.read s' addr = expected i
+      | some addr => OutputReadable.read (α := α) s' addr = OutputReadable.embed (expected i)
       | none => True)
 
 /-- Frame-strengthened realization surface: the kernel realizes `expected`
@@ -538,7 +572,7 @@ def RealizesFrame_without_Rounding {ι : Type} {α : Type} [OutputReadable α]
     (addr : ι → MemCellAddr) (expected : ι → α) :
     Realizes_without_Rounding kernel initialState (WriteMap.writeIf mask addr) expected ↔
       ComputeKernel.ExecCorrect kernel initialState (fun s' =>
-        ∀ i : ι, mask i → OutputReadable.read s' (addr i) = expected i) := by
+        ∀ i : ι, mask i → OutputReadable.read (α := α) s' (addr i) = OutputReadable.embed (expected i)) := by
   unfold Realizes_without_Rounding WriteMap.writeIf ComputeKernel.ExecCorrect
     ComputeKernel.ComputeCorrect ComputeKernel.ProjectedCorrect
     ComputeKernel.AlgorithmCorrect_without_Rounding Kernel.Correct_without_Rounding
@@ -672,9 +706,12 @@ def RefinesAt_without_Rounding {ι : Type} {α β : Type}
   ComputeKernel.ExecRefine lhs rhs initialState (fun lhs' rhs' =>
     ∀ i : ι, match lhsWrite i, rhsWrite i with
       | some lhsAddr, some rhsAddr =>
-          relation i
-            (ComputeCorrect.OutputReadable.read lhs' lhsAddr)
-            (ComputeCorrect.OutputReadable.read rhs' rhsAddr)
+          ∃ (a : α) (b : β),
+            ComputeCorrect.OutputReadable.read (α := α) lhs' lhsAddr
+              = ComputeCorrect.OutputReadable.embed a ∧
+            ComputeCorrect.OutputReadable.read (α := β) rhs' rhsAddr
+              = ComputeCorrect.OutputReadable.embed b ∧
+            relation i a b
       | _, _ => True)
 
 /-- `lhs` refines `rhs`: from the same initial state, the two kernels

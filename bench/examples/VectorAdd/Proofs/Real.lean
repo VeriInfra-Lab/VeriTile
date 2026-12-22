@@ -44,7 +44,7 @@ theorem add_kernel_correct
 /-- A scatter-store `foldl` leaves every memory cell it does not hit
 unchanged (cell-level frame for the unmasked store). -/
 private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (offsetFn : α → Nat) (valueFn : α → Ext)
     (r : RegionName) (o : Nat) (l : List α) (s : BlockState)
     (hnot : ∀ k ∈ l, ¬(region = r ∧ offsetFn k = o)) :
     (l.foldl (fun acc k =>
@@ -213,7 +213,7 @@ theorem optimized_exec (B : Nat) (s : BlockState) :
     exec (optimizedKernel B).toAlgKernel s =
       exec (add_kernel "x" "y" "out" B).toAlgKernel s := by
   simp [optimizedKernel,add_commuted_kernel, add_kernel, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, add_comm]
+    Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, add_comm, Ext.add_comm']
 
 end Optimized
 
