@@ -215,4 +215,27 @@ def nanPaddingOnIntegers (X : RegionName) (M : Nat) : ComputeKernel := triton {
   v = d.load([-1])
 }
 
+/-! ### The function spellings
+
+`tl.load_tensor_descriptor(d, offsets)` and
+`tl.store_tensor_descriptor(d, offsets, value)` of Triton 3.7.1 call
+`d.load(offsets)` and `d.store(offsets, value)`. -/
+
+def rowByFunctions (X : RegionName) (M : Nat) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  d = tl.make_tensor_descriptor(X, shape=[M], strides=[1], block_shape=[4])
+  v = tl.load_tensor_descriptor(d, [-1])
+  tl.store_tensor_descriptor(d, [0], tl.abs(v))
+}
+
+theorem function_spellings_are_the_methods (X : RegionName) (M : Nat) :
+    rowByFunctions X M = row X M := rfl
+
+/-- error: tl.load_tensor_descriptor: the first argument must be the name of a tensor descriptor bound by `d = tl.make_tensor_descriptor(…)` -/
+#guard_msgs in
+def loadWithoutDescriptor (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  v = tl.load_tensor_descriptor(X + 1, [0])
+}
+
 end VeriTile.Tests.TensorDescriptor

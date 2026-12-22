@@ -356,4 +356,97 @@ def gatherShape (X : RegionName) : ComputeKernel := triton {
   r = tl.gather(tl.reshape(x, [2, 2]), tl.reshape(tl.arange(0, 8), [4, 2]), 1)
 }
 
+/-! ### The type `tl.to_tensor` gives a Python integer
+
+Triton 3.7.1 `to_tensor_type`: the first of int32, uint32, int64 and uint64
+that holds the value. -/
+
+def tensorOfUint32 : ComputeKernel := triton { x = tl.to_tensor(3449720151) }
+def fullUint32 : ComputeKernel := triton { x = tl.full([], 3449720151, tl.uint32) }
+def tensorOfInt64 : ComputeKernel := triton { x = tl.to_tensor(4294967296) }
+def fullInt64 : ComputeKernel := triton { x = tl.full([], 4294967296, tl.int64) }
+def tensorOfUint64 : ComputeKernel := triton { x = tl.to_tensor(9223372036854775808) }
+def fullUint64 : ComputeKernel := triton { x = tl.full([], 9223372036854775808, tl.uint64) }
+
+example : tensorOfUint32 = fullUint32 := rfl
+example : tensorOfInt64 = fullInt64 := rfl
+example : tensorOfUint64 = fullUint64 := rfl
+
+/-- An integer from 2^31 up to 2^32 is unsigned, so `tl.umulhi` with a uint32
+tensor works at 32 bits. -/
+def highOfUint32 (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.uint32
+  x = tl.load(X + tl.arange(0, 4))
+  h = tl.umulhi(tl.to_tensor(3449720151), x)
+}
+
+def highWritten (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.uint32
+  x = tl.load(X + tl.arange(0, 4))
+  h = tl.umulhi(tl.full([], 3449720151, tl.uint32), x)
+}
+
+example (X : RegionName) : highOfUint32 X = highWritten X := rfl
+
+/-- error: tl.to_tensor: the integer has no 64-bit representation; Triton rejects it -/
+#guard_msgs in
+def tensorOfTooLarge : ComputeKernel := triton { x = tl.to_tensor(18446744073709551616) }
+
+/-! ### `sanitize_overflow` -/
+
+def product (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.uint32
+  x = tl.load(X + tl.arange(0, 4))
+  y = tl.mul(x, 3)
+}
+
+def productSanitized (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.uint32
+  x = tl.load(X + tl.arange(0, 4))
+  y = tl.mul(x, 3, sanitize_overflow=True)
+}
+
+def productUnsanitized (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.uint32
+  x = tl.load(X + tl.arange(0, 4))
+  y = tl.mul(x, 3, sanitize_overflow=False)
+}
+
+example (X : RegionName) : productSanitized X = product X := rfl
+
+/-- Without the check the product keeps its low bits in every configuration;
+with it the debug configuration stops on a product outside uint32. -/
+example (X : RegionName) :
+    (productUnsanitized X).surfaceBody.getLast? = some (.assign .nat [4] "y" (.alg
+      (Op.natFit ⟨IntType.u32, FitKind.wraps⟩
+        (Op.mul NumericDType.nat Broadcast.scalarR (Op.ref .nat [4] "x") (Op.constNat 3))))) ∧
+    (product X).surfaceBody.getLast? = some (.assign .nat [4] "y" (.alg
+      (Op.natFit ⟨IntType.u32, FitKind.checked⟩
+        (Op.mul NumericDType.nat Broadcast.scalarR (Op.ref .nat [4] "x") (Op.constNat 3))))) := ⟨rfl, rfl⟩
+
+def wideSum (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int64
+  x = tl.load(X + tl.arange(0, 4))
+  y = tl.add(x, 3)
+  z = tl.sub(x, 3)
+}
+
+def wideSumUnsanitized (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int64
+  x = tl.load(X + tl.arange(0, 4))
+  y = tl.add(x, 3, sanitize_overflow=False)
+  z = tl.sub(x, 3, sanitize_overflow=False)
+}
+
+/-- A 64-bit result is never checked, so the flag changes nothing. -/
+example (X : RegionName) : wideSumUnsanitized X = wideSum X := rfl
+
+/-- error: sanitize_overflow takes True or False -/
+#guard_msgs in
+def productMaybe (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.uint32
+  x = tl.load(X + tl.arange(0, 4))
+  y = tl.mul(x, 3, sanitize_overflow=Maybe)
+}
+
 end VeriTile.Tests.TensorHelperFunctions

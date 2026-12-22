@@ -642,6 +642,9 @@ operation/hardware fidelity.
     the comma-list lengths must match
   - `value, index = tl.max(..., return_indices=True)` and the same with
     `tl.min` (tuple-returning op binding)
+  - a tuple assignment from a call is accepted for the functions this
+    document lists with tuple results and for a helper function defined in
+    the same block; from any other call it is rejected
 
 ### Constants and Dtypes
 
@@ -704,6 +707,7 @@ Supported channels:
   dimension `d` has `d & (d - 1) != 0` or the element count exceeds
   `2^20`; the same element limit applies to `tl.arange`. `$(...)`
   dimensions are not checked at expansion time.
+  `tl.TRITON_MAX_TENSOR_NUMEL` is that limit, the Python integer 1048576.
 - `tl.zeros([dims...], dtype=...)`, sugar for `tl.full([dims...], 0, dtype=...)`.
 - Without a dtype, `tl.full([dims...], value)` and `tl.zeros([dims...])` are
   DSL shorthand, not Triton: see [DSL-only spellings](#dsl-only-spellings).
@@ -727,8 +731,10 @@ Supported channels:
     and type on a new last axis, move it in front of `dim` and merge the
     two, so the lanes of `a` come before those of `b`. `can_reorder=True`
     is rejected: Triton does not keep the element order then.
-  - `tl.to_tensor(e)` is `e` for a tensor; a Python integer becomes an int32
-    constant, or int64 outside that range, and a Python float an fp32 one.
+  - `tl.to_tensor(e)` is `e` for a tensor; a Python integer becomes a
+    constant of the first of int32, uint32, int64 and uint64 that holds it
+    (`to_tensor_type`), so 2^31 up to 2^32 is uint32 and 2^63 up to 2^64 is
+    uint64; a Python float becomes an fp32 constant.
   - `tl.max_constancy(e, values)` is a scheduling hint, as `tl.multiple_of`
     is: its value is `e`. The number of values must be the rank.
   - `tl.umulhi(a, b)` is the high half of the product of the operands' bits
@@ -839,8 +845,12 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
 - `tl.add(x, y)`, `tl.sub(x, y)` and `tl.mul(x, y)` are what `+`, `-` and
   `*` call in Triton 3.7.1, so they are rewritten to those operators before
   expansion. A call on two Python numbers is rejected: Triton makes them
-  tensors there, while the operators fold them as constants. The
-  `sanitize_overflow` argument, a debug-mode check, is not accepted.
+  tensors there, while the operators fold them as constants. They take
+  `sanitize_overflow=True` or `sanitize_overflow=False` as a third argument.
+  `True` is the default. With `False` a result below 64 bits is not checked
+  in the debug configuration and keeps its low bits in every configuration
+  (`FitKind.wraps`); a 64-bit result, which is never checked, and a
+  floating-point one are unchanged.
 - Pointwise comparisons: `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or
   `.nat`, producing `.bool`.
 - Boolean ops: the tensor members `a.logical_and(b)` and `a.logical_or(b)`,
@@ -1064,7 +1074,10 @@ Supported loads:
   `tl.load(bp, boundary_check=([axes...] : List Nat), padding_option="zero")`
   (or `"nan"`)
 - `d.load([offsets...])` and `d.gather(rows, column)` on a tensor descriptor
-  (see below)
+  (see below). `tl.load_tensor_descriptor(d, [offsets...])` and
+  `tl.store_tensor_descriptor(d, [offsets...], value)` are the same as
+  `d.load([offsets...])` and `d.store([offsets...], value)`; their first
+  argument is the name of the descriptor.
 
 Tensor descriptors:
 
@@ -1826,6 +1839,83 @@ symbolic arange sizes are rejected. Intermediate source-index arithmetic,
 native launch validity and source-to-Lean correspondence require separate
 proofs or evidence.
 
+### The other functions of `random.py`
+
+Each of these is replaced by its definition in Triton 3.7.1's `random.py`,
+so it adds no primitive: the result is built from the Philox words, the
+`uint_to_uniform_float` conversion and the arithmetic and math operations
+already described.
+
+- `tl.randint(seed, offset)` is the first word of `tl.randint4x`.
+  `a, b, c, d = tl.randint4x(seed, offset)` is
+  `philox(seed, offset_lo, offset_hi, _0, _0)` with
+  `offset_lo = offset.to(tl.uint32)` and `_0 = offset_lo * 0`; `offset_hi` is
+  `(offset >> 32).to(tl.uint32)` for an int64 or uint64 offset and `_0` for
+  an int32 or uint32 one. The words are uint32.
+- `a, b, c, d = tl.rand4x(seed, offset)` converts the four words with
+  `uint_to_uniform_float`.
+- `a, b = tl.pair_uniform_to_normal(u1, u2)` is `r * cos(th)` and
+  `r * sin(th)` with `r = sqrt(-2.0 * log(maximum(1.0e-7, u1)))` and
+  `th = 6.283185307179586 * u2`.
+- `tl.randn(seed, offset)` is the first result of the pair made from the
+  first two uniform values. `a, b, c, d = tl.randn4x(seed, offset)` is the
+  pairs made from values (1, 2) and (3, 4).
+- `a, b, c, d = tl.philox_impl(c0, c1, c2, c3, k0, k1)` is the source's
+  rounds, statement by statement: `c0 = umulhi(B, c2) ^ c1 ^ k0`,
+  `c2 = umulhi(A, c0) ^ c3 ^ k1`, `c1 = B * c2` and `c3 = A * c0` on the
+  counters before the round, then `k0 + KEY_A` and `k1 + KEY_B`, the products
+  and sums with `sanitize_overflow=False`. The constants are the uint32 set
+  when `c0` is uint32 and the uint64 set when it is uint64; any other type of
+  `c0` is rejected, as Triton's `static_assert` does. The keys may be scalars
+  or tensors. The intermediate values are held in registers named
+  `__veritile_random_lib_…`, a prefix source names cannot use.
+
+`tl.randint` and `tl.randn` are values and may appear inside a larger
+expression. The others assign a tuple. When a target of the tuple also
+occurs among the arguments, all results are computed before any target is
+assigned.
+
+Every one of these, and `tl.philox`, takes the round count as a last
+argument, positional or as `n_rounds=`; the default is ten. It is a literal
+or another known constexpr, such as a rooted `roundsConstexpr` value, as for
+`tl.rand`. With a literal the rounds are listed one by one, so the shapes may
+change from round to round. With any other count:
+
+- `tl.randint`, `tl.randint4x`, `tl.rand4x`, `tl.randn` and `tl.randn4x`
+  always qualify, since their four counters have one shape and every round is
+  the same step (`Random.Direct.samePlan`); so does `tl.philox` when its four
+  counters have one shape.
+- `tl.philox` on counters of different shapes needs a count known to be at
+  least four, written with the rooted `roundsAtLeast 4 extra` (the count
+  `extra + 4`). Each round broadcasts the counters into one another, so the
+  four shapes agree from the fourth round on: the first four rounds are
+  listed and the rest repeat the common step. Below four rounds the result
+  shapes depend on the count, so an unknown count has no result type and is
+  rejected.
+- `tl.philox_impl` becomes the source's `tl.static_range` loop, whose body is
+  one round on the same six registers; the loop then has to keep their shapes
+  and types. With `roundsAtLeast 4 extra` the first four rounds are listed and
+  the loop runs the other `extra`: after four rounds every counter has the
+  shape all six operands broadcast to, so operands of different shapes are
+  accepted.
+
+As for `tl.rand`, the seed and the offsets need a source integer profile. A
+scalar argument of a call signature has the profile of its declared type.
+A random call may stand in the body of a `for` loop, and of a `while` loop,
+which reaches the kernel as a `for` loop. A name the loop assigns has no
+profile on entry to the body, since an earlier iteration may have left
+another value in it; a name the loop does not assign keeps its profile. A
+call in the bounds of a loop is expanded before the loop, where Python
+evaluates the bounds once. A call may also stand in the conditions and
+branches of an `if` with any number of `elif` branches, and in a statement
+that is not an assignment, such as `tl.atomic_add(p, tl.rand(seed, offs))`.
+A statement the pass does not otherwise know, such as `tl.static_assert`,
+removes the profile only of the names it mentions.
+
+The normal values are a fixed function of the seed and the offset. Their
+`log`, `sqrt`, `cos` and `sin` follow the rules for those functions above;
+nothing is claimed about their distribution.
+
 This deterministic primitive supplies the values needed for seeded dropout.
 It does not establish dropout's complete execution, IO/frame, source fidelity
 or native numerical behavior, and it does not certify probability
@@ -1875,7 +1965,7 @@ current semantic contract.
 | Disjoint grid composition | Limited | `Kernel.GridFrames`, `GridWritesDisjoint`, and `mergeFrames` merge explicit per-program frames with pairwise-disjoint write footprints; no overlapping writes or scheduling semantics |
 | Tensor views | Supported | Strided `TensorView.loaded` / `TensorView.observe` wrappers for theorem statements |
 | Integer memory | Limited | Typed cells plus typed load/store support Nat/index and mathematical signed-Int HBM values; no richer signed/unsigned width lattice yet |
-| Randomness | Limited | Deterministic `tl.rand` with explicit source integer profiles, Philox rounds and canonical binary32 conversion; no mutable RNG or probabilistic model |
+| Randomness | Limited | Deterministic `tl.rand`, `tl.philox` and the other functions of `random.py` (`randint`, `randint4x`, `rand4x`, `randn`, `randn4x`, `pair_uniform_to_normal`, `philox_impl`) with explicit source integer profiles, Philox rounds and canonical binary32 conversion; no mutable RNG or probabilistic model |
 | Indirection | Limited | Typed index loads can feed pointer arithmetic for gather/paged-KV style data-dependent addresses (#1); no alias/bounds/page-ownership proof layer yet |
 | Block pointers | Limited | `tl.make_block_ptr`, `tl.advance`, block-pointer load/store with checked-axis zero padding / store skip; no hardware/TMA behavior |
 | Tensor descriptors | Limited | `tl.make_tensor_descriptor` with `load`, `store`, `gather`, `scatter` and the six atomics, as masked pointer accesses with zero or NaN padding; no hardware/TMA behavior |

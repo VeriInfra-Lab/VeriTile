@@ -88,6 +88,9 @@ open Lean.Elab.Term
 open Lean.Meta
 
 set_option maxHeartbeats 800000
+-- `expandExpr` is one match over every expression form; its elaboration
+-- exceeds the default depth.
+set_option maxRecDepth 1024
 
 namespace VeriTile.Triton.DSL
 
@@ -1387,7 +1390,51 @@ partial def natBlockPtrOffsets (env : Env) (ctx : String)
         `($d :: $tail)
   pure (← natListTerm staticOffsets.toList, ← opListTerm offsetOps.toList, hasDynamic)
 
+/-- The random forms the profile prepass leaves or should have replaced.
+They are matched here, outside `expandExpr`'s own match. -/
+partial def expandRandomLibraryExpr? (env : Env) (stx : TSyntax `tritonExpr) :
+    MacroM (Option EOut) := do
+  match stx with
+  | `(tritonExpr| tl.__unsanitized($inner:tritonExpr)) => do
+      -- `sanitize_overflow=False`: the result is not checked in the debug
+      -- configuration and keeps its low bits. A 64-bit result, which is
+      -- never checked, and a floating-point one are as they were.
+      let out ← expandExpr env inner
+      let wide (ty : TSyntax `ident) : Bool :=
+        ["IntType.i64", "IntType.u64"].contains ty.getId.eraseMacroScopes.toString
+      match out.term with
+      | `(Op.natFit $ty:ident $value) =>
+          if wide ty then return some out
+          return some { out with term := ← `(Op.natFit ⟨$ty, FitKind.wraps⟩ $value) }
+      | `(Op.intFit $ty:ident $value) =>
+          if wide ty then return some out
+          return some { out with term := ← `(Op.intFit ⟨$ty, FitKind.wraps⟩ $value) }
+      | _ => return some out
+  | `(tritonExpr| tl.__unsigned_shift64_profiled($left:tritonExpr, $count:num)) => do
+      -- The operand is a uint64 value, so the arithmetic shift of its
+      -- mathematical value is the shift that fills with zeros.
+      unless count.getNat < 64 do
+        Macro.throwError "unsigned 64-bit right shift requires a literal count below 64"
+      let lhs ← expandRandIntegerExpr env .u64 left
+      let (bc, shape) ← broadcastTerm lhs.shape SInfo.scalar "unsigned 64-bit right shift"
+      return some ⟨← `(Op.intShiftRight $bc $lhs.term (Op.constNat $count)), .int, shape, none, none⟩
+  | `(tritonExpr| tl.__philox_field_profiled($cfg:term, $rounds:term, $field:num, $seed:tritonExpr,
+      $c0:tritonExpr, $c1:tritonExpr, $c2:tritonExpr, $c3:tritonExpr)) => do
+      let some types := RandomProfile.directConfigTypes? cfg |
+        Macro.throwError "malformed internal Philox source profile"
+      let operands := #[seed, c0, c1, c2, c3]
+      let mut expanded : Array EOut := #[]
+      for index in [:5] do
+        expanded := expanded.push (← expandRandIntegerExpr env types[index]! operands[index]!)
+      return some (← expandDirectPhiloxField cfg rounds field.getNat expanded)
+  | `(tritonExpr| tl.randint($_:tritonExpr, $_:tritonExpr $[$_:tritonRoundsArg]?)) =>
+      Macro.throwError "tl.randint requires source-profile preprocessing in a triton block"
+  | `(tritonExpr| tl.randn($_:tritonExpr, $_:tritonExpr $[$_:tritonRoundsArg]?)) =>
+      Macro.throwError "tl.randn requires source-profile preprocessing in a triton block"
+  | _ => return none
+
 partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
+  if let some random ← expandRandomLibraryExpr? env stx then return random
   let stx : TSyntax `tritonExpr ←
     if env.any (fun entry => entry.1.startsWith "python integer: ") then
       pure ⟨← substitutePythonIntegers env stx.raw⟩
@@ -3132,13 +3179,19 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       expandExpr env (← `(tritonExpr| tl.reshape(tl.permute(tl.join($a, $b), [$order,*]), [$dims,*])))
   | `(tritonExpr| tl.to_tensor($e:tritonExpr)) => do
       -- Triton 3.7.1 `to_tensor`: a tensor is returned as it is; a Python
-      -- integer becomes an int32 constant, or int64 outside its range; a
-      -- Python float an fp32 constant.
+      -- integer becomes a constant of the first of int32, uint32, int64 and
+      -- uint64 that holds it; a Python float an fp32 constant.
       match pythonConstant? e with
       | some (Bool.false, n, _) =>
           if -(2 : Int) ^ 31 ≤ n && n < (2 : Int) ^ 31 then
             expandExpr env (← `(tritonExpr| tl.full([], $e, tl.int32)))
-          else expandExpr env (← `(tritonExpr| tl.full([], $e, tl.int64)))
+          else if 0 ≤ n && n < (2 : Int) ^ 32 then
+            expandExpr env (← `(tritonExpr| tl.full([], $e, tl.uint32)))
+          else if -(2 : Int) ^ 63 ≤ n && n < (2 : Int) ^ 63 then
+            expandExpr env (← `(tritonExpr| tl.full([], $e, tl.int64)))
+          else if 0 ≤ n && n < (2 : Int) ^ 64 then
+            expandExpr env (← `(tritonExpr| tl.full([], $e, tl.uint64)))
+          else Macro.throwErrorAt e "tl.to_tensor: the integer has no 64-bit representation; Triton rejects it"
       | some (Bool.true, _, _) => expandExpr env (← `(tritonExpr| tl.full([], $e, tl.float32)))
       | none => expandExpr env e
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_n:num)) => do
@@ -3759,6 +3812,14 @@ partial def rewriteFunctionalArith (stx : Syntax) : MacroM Syntax := do
   let number (e : TSyntax `tritonExpr) : Bool :=
     e.raw.isOfKind numLitKind || e.raw.isOfKind scientificLitKind ||
       (e.raw.getNumArgs == 1 && (e.raw[0].isOfKind numLitKind || e.raw[0].isOfKind scientificLitKind))
+  let sanitized (flag : TSyntax `tritonSanitizeArg) (e : TSyntax `tritonExpr) : MacroM Syntax := do
+    match flag with
+    | `(tritonSanitizeArg| sanitize_overflow= $value:ident) =>
+        match value.getId.eraseMacroScopes.toString with
+        | "False" => return (← `(tritonExpr| tl.__unsanitized($e))).raw
+        | "True" => return e.raw
+        | _ => Macro.throwErrorAt value "sanitize_overflow takes True or False"
+    | _ => return e.raw
   let guard (name : String) (a b : TSyntax `tritonExpr) : MacroM Unit := do
     if number a && number b then
       Macro.throwError (name ++ " of two Python numbers is not supported; write the operator or convert one to a tensor")
@@ -3769,6 +3830,12 @@ partial def rewriteFunctionalArith (stx : Syntax) : MacroM Syntax := do
       guard "tl.sub" a b; return (← `(tritonExpr| (($a) - ($b)))).raw
   | `(tritonExpr| tl.mul($a:tritonExpr, $b:tritonExpr)) => do
       guard "tl.mul" a b; return (← `(tritonExpr| (($a) * ($b)))).raw
+  | `(tritonExpr| tl.add($a:tritonExpr, $b:tritonExpr, $flag:tritonSanitizeArg)) => do
+      guard "tl.add" a b; sanitized flag (← `(tritonExpr| (($a) + ($b))))
+  | `(tritonExpr| tl.sub($a:tritonExpr, $b:tritonExpr, $flag:tritonSanitizeArg)) => do
+      guard "tl.sub" a b; sanitized flag (← `(tritonExpr| (($a) - ($b))))
+  | `(tritonExpr| tl.mul($a:tritonExpr, $b:tritonExpr, $flag:tritonSanitizeArg)) => do
+      guard "tl.mul" a b; sanitized flag (← `(tritonExpr| (($a) * ($b))))
   | _ => return stx
 
 /-- Triton 3.7.1 `swizzle2d` is integer arithmetic on its arguments, written
@@ -3973,9 +4040,36 @@ def descriptorCreation? (st : Syntax) :
       make d base shape.getElems strides.getElems block.getElems padding?
   | _ => return none
 
+/-- `tl.load_tensor_descriptor(d, offsets)` and
+`tl.store_tensor_descriptor(d, offsets, value)` of Triton 3.7.1 are
+`d.load(offsets)` and `d.store(offsets, value)`. Rewrite the function
+spelling to the method; any other syntax is returned unchanged. -/
+def descriptorFunctionForm (st : Syntax) : MacroM Syntax := do
+  unless (st.getKind == ``tritonDottedTensorMethodCall || st.getKind == ``tritonDescriptorCall) &&
+      st[0].isIdent do return st
+  let function := st[0].getId.eraseMacroScopes.toString
+  let method ←
+    if function == "tl.load_tensor_descriptor" then pure "load"
+    else if function == "tl.store_tensor_descriptor" then pure "store"
+    else return st
+  let args := st[2].getArgs
+  let owner? : Option Name :=
+    if args.size < 3 then none else
+      match descriptorExprArg? (descriptorArg args[0]!) with
+      | some e =>
+          match e with
+          | `(tritonExpr| $d:ident) => some d.getId.eraseMacroScopes
+          | _ => none
+      | none => none
+  let some owner := owner? |
+    Macro.throwErrorAt st[0] s!"{function}: the first argument must be the name of a tensor descriptor bound by `d = tl.make_tensor_descriptor(…)`"
+  return (st.setArg 0 (mkIdentFrom st[0] (Name.str owner method))).setArg 2
+    (st[2].setArgs (args.extract 2 args.size))
+
 /-- A method call on a recorded descriptor, as the internal read or write
 form; any other syntax is returned unchanged. -/
 def descriptorUse (st : Syntax) : StateT (Array DescriptorInfo) MacroM Syntax := do
+  let st ← descriptorFunctionForm st
   let split (f : Ident) : Option (String × String) :=
     match f.getId.eraseMacroScopes with
     | .str p m => some (p.toString, m)
@@ -4161,6 +4255,14 @@ private def rejectDTypeKeyword (ctx : String) (kwargs : TSyntaxArray `tritonMemK
         Macro.throwErrorAt kw (ctx ++ ": Triton 3.7.1 has no `dtype=` argument; the " ++
           "pointer's element type decides the access. Declare it with " ++
           "`tl.region R = tl.float32`, or convert the loaded value with `.to(...)`")
+
+/-- A tuple assignment whose right-hand side is a call the DSL does not
+expand. It is an error: lowering it to an empty statement would leave the
+targets with their previous values. -/
+def unknownTupleCall {α : Type} (fn : Syntax) : MacroM α :=
+  Macro.throwErrorAt fn ("tuple assignment: `" ++ fn.getId.eraseMacroScopes.toString ++
+    "(…)` is not a call the DSL expands; a helper function must be defined in the same " ++
+    "`triton` block, and a `tl` function must be one the library supports with tuple results")
 
 mutual
 
@@ -5003,7 +5105,17 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let mut expanded : Array EOut := #[]
       for index in [:5] do
         expanded := expanded.push (← expandRandIntegerExpr env types[index]! operands[index]!)
-      expandDirectPhilox env #[r0, r1, r2, r3] cfg 10 expanded
+      expandDirectPhilox env #[r0, r1, r2, r3] cfg (← `((10 : Nat))) expanded
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.__philox_rounds_profiled($rounds:term, $cfg:term, $seed:tritonExpr, $c0:tritonExpr,
+        $c1:tritonExpr, $c2:tritonExpr, $c3:tritonExpr)) => do
+      let some types := RandomProfile.directConfigTypes? cfg |
+        Macro.throwError "tl.philox: malformed internal source profile"
+      let operands := #[seed, c0, c1, c2, c3]
+      let mut expanded : Array EOut := #[]
+      for index in [:5] do
+        expanded := expanded.push (← expandRandIntegerExpr env types[index]! operands[index]!)
+      expandDirectPhilox env #[r0, r1, r2, r3] cfg rounds expanded
   | `(tritonStmt| $_:ident, $_:ident, $_:ident, $_:ident =
       tl.philox($_:tritonExpr, $_:tritonExpr, $_:tritonExpr, $_:tritonExpr, $_:tritonExpr)) =>
       Macro.throwError "tl.philox requires source-profile preprocessing in a triton block"
@@ -5296,18 +5408,12 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         ← `(ComputeStmt.ifThen (Op.constBool Bool.true) [$compute,*]), nextEnv, Bool.true)
   | `(tritonStmt| $_outMean:ident, $_outM2:ident, $_outWeight:ident = triton_helpers.welford($_mean:tritonExpr, $_m2:tritonExpr, $_weight:tritonExpr, $_axis:num, tree=$($_tree:term))) =>
       Macro.throwError "welford requires [1, N] tiles and axis 1"
-  | `(tritonStmt| $_lhs0:ident, $_lhs1:ident = $_fn:ident($_args:tritonExpr,*)) => do
-      pure (← `(Stmt.ifThen (Op.constBool Bool.true) []),
-        ← `(ComputeStmt.ifThen (Op.constBool Bool.true) []),
-        env, Bool.false)
-  | `(tritonStmt| $_lhs0:ident, $_lhs1:ident, $_lhs2:ident = $_fn:ident($_args:tritonExpr,*)) => do
-      pure (← `(Stmt.ifThen (Op.constBool Bool.true) []),
-        ← `(ComputeStmt.ifThen (Op.constBool Bool.true) []),
-        env, Bool.false)
-  | `(tritonStmt| $_lhs0:ident, $_lhs1:ident, _ = $_fn:ident($_args:tritonExpr,*)) => do
-      pure (← `(Stmt.ifThen (Op.constBool Bool.true) []),
-        ← `(ComputeStmt.ifThen (Op.constBool Bool.true) []),
-        env, Bool.false)
+  | `(tritonStmt| $_lhs0:ident, $_lhs1:ident = $fn:ident($_args:tritonExpr,*)) =>
+      unknownTupleCall fn
+  | `(tritonStmt| $_lhs0:ident, $_lhs1:ident, $_lhs2:ident = $fn:ident($_args:tritonExpr,*)) =>
+      unknownTupleCall fn
+  | `(tritonStmt| $_lhs0:ident, $_lhs1:ident, _ = $fn:ident($_args:tritonExpr,*)) =>
+      unknownTupleCall fn
   | `(tritonStmt| $lhs0:ident, $lhs1:ident $[, $lhsRest:ident]* = $rhs0:tritonExpr, $rhs1:tritonExpr $[, $rhsRest:tritonExpr]*) => do
       let lhs := #[lhs0, lhs1] ++ lhsRest
       let rhs := #[rhs0, rhs1] ++ rhsRest
@@ -6941,10 +7047,25 @@ partial def foldPythonLiterals (raw : Syntax) : MacroM Syntax := do
     if let some literal ← foldedPythonNumber? ⟨raw⟩ then return literal.raw
   return raw.setArgs (← raw.getArgs.mapM foldPythonLiterals)
 
+/-- `tl.TRITON_MAX_TENSOR_NUMEL` of Triton 3.7.1 is the Python integer
+1048576. The name is replaced by that literal before literal arithmetic is
+evaluated, so a kernel that names the limit is the kernel that writes the
+number. -/
+partial def expandLanguageConstants (literal : Syntax) (stx : Syntax) : Syntax :=
+  match stx with
+  | .node info kind args =>
+      let named := match (⟨stx⟩ : TSyntax `tritonExpr) with
+        | `(tritonExpr| $i:ident) =>
+            i.getId.eraseMacroScopes.toString == "tl.TRITON_MAX_TENSOR_NUMEL"
+        | _ => Bool.false
+      if named then literal else .node info kind (args.map (expandLanguageConstants literal))
+  | other => other
+
 /-- Python evaluates arithmetic on literals before Triton sees the body. -/
 @[macro tritonBlock]
 def foldPythonLiteralsInBlock : Macro := fun source => do
-  let prepared ← foldPythonLiterals source
+  let named := expandLanguageConstants (← `(tritonExpr| 1048576)).raw source
+  let prepared ← foldPythonLiterals named
   if prepared == source then Macro.throwUnsupported
   return prepared
 

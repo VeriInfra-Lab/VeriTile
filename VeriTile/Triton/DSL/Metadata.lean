@@ -123,6 +123,9 @@ private partial def exprRegions (assigned : RegionBindings) :
       exprRegions assigned seed ++ exprRegions assigned offsets ++ exprRegions assigned rounds
   | `(tritonExpr| tl.__rand_profiled($_cfg:term, $seed:tritonExpr, $offsets:tritonExpr)) =>
       exprRegions assigned seed ++ exprRegions assigned offsets
+  | `(tritonExpr| tl.randint($seed:tritonExpr, $offsets:tritonExpr $[$_:tritonRoundsArg]?))
+  | `(tritonExpr| tl.randn($seed:tritonExpr, $offsets:tritonExpr $[$_:tritonRoundsArg]?)) =>
+      exprRegions assigned seed ++ exprRegions assigned offsets
   | `(tritonExpr| $_helper:ident($argument:tritonExpr)) => exprRegions assigned argument
   | `(tritonExpr| tl.exp($e:tritonExpr))         => exprRegions assigned e
   | `(tritonExpr| libdevice.exp($e:tritonExpr))  => exprRegions assigned e
@@ -448,6 +451,27 @@ private partial def stmtRegionsWith (assigned : RegionBindings)
       let ins := [seed, c0, c1, c2, c3].flatMap (exprRegions assigned)
       let nextAssigned := [r0, r1, r2, r3].foldl (fun acc i => bindRegister acc i) assigned
       (ins, [], nextAssigned)
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.philox($seed:tritonExpr, $c0:tritonExpr, $c1:tritonExpr, $c2:tritonExpr, $c3:tritonExpr
+        $_:tritonRoundsArg)) =>
+      let ins := [seed, c0, c1, c2, c3].flatMap (exprRegions assigned)
+      (ins, [], [r0, r1, r2, r3].foldl (fun acc i => bindRegister acc i) assigned)
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.randint4x($seed:tritonExpr, $offsets:tritonExpr $[$_:tritonRoundsArg]?))
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.rand4x($seed:tritonExpr, $offsets:tritonExpr $[$_:tritonRoundsArg]?))
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.randn4x($seed:tritonExpr, $offsets:tritonExpr $[$_:tritonRoundsArg]?)) =>
+      let ins := [seed, offsets].flatMap (exprRegions assigned)
+      (ins, [], [r0, r1, r2, r3].foldl (fun acc i => bindRegister acc i) assigned)
+  | `(tritonStmt| $r0:ident, $r1:ident = tl.pair_uniform_to_normal($u1:tritonExpr, $u2:tritonExpr)) =>
+      let ins := [u1, u2].flatMap (exprRegions assigned)
+      (ins, [], [r0, r1].foldl (fun acc i => bindRegister acc i) assigned)
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.philox_impl($c0:tritonExpr, $c1:tritonExpr, $c2:tritonExpr, $c3:tritonExpr,
+        $k0:tritonExpr, $k1:tritonExpr $[$_:tritonRoundsArg]?)) =>
+      let ins := [c0, c1, c2, c3, k0, k1].flatMap (exprRegions assigned)
+      (ins, [], [r0, r1, r2, r3].foldl (fun acc i => bindRegister acc i) assigned)
   | `(tritonStmt| $lhs0:ident, $lhs1:ident = tl.max($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
       let kwargRegions : List (TSyntax `term) :=
         kwargs.foldl

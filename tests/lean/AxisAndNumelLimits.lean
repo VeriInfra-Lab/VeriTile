@@ -71,4 +71,19 @@ def largestArange (_A : RegionName) : ComputeKernel := triton {
   o = tl.arange(0, 1048576)
 }
 
+/-- `tl.TRITON_MAX_TENSOR_NUMEL` is the Python integer 1048576. -/
+def namedLimit : ComputeKernel := triton {
+  n = tl.TRITON_MAX_TENSOR_NUMEL
+  half = tl.TRITON_MAX_TENSOR_NUMEL // 2
+  o = tl.arange(0, tl.TRITON_MAX_TENSOR_NUMEL)
+}
+
+def writtenLimit : ComputeKernel := triton {
+  n = 1048576
+  half = 1048576 // 2
+  o = tl.arange(0, 1048576)
+}
+
+example : namedLimit = writtenLimit := rfl
+
 end VeriTile.Tests.AxisAndNumelLimits

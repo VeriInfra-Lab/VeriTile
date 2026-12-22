@@ -151,6 +151,14 @@ syntax "tl.cdiv(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.add(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.sub(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.mul(" tritonExpr ", " tritonExpr ")" : tritonExpr
+/-- `sanitize_overflow` of `tl.add`, `tl.sub` and `tl.mul`. With `False` the
+debug configuration does not check the result, which keeps its low bits. -/
+declare_syntax_cat tritonSanitizeArg
+syntax "sanitize_overflow=" ident : tritonSanitizeArg
+syntax (name := tritonAddSanitize) "tl.add(" tritonExpr ", " tritonExpr ", " tritonSanitizeArg ")" : tritonExpr
+syntax (name := tritonSubSanitize) "tl.sub(" tritonExpr ", " tritonExpr ", " tritonSanitizeArg ")" : tritonExpr
+syntax (name := tritonMulSanitize) "tl.mul(" tritonExpr ", " tritonExpr ", " tritonSanitizeArg ")" : tritonExpr
+syntax (name := tritonUnsanitized) "tl.__unsanitized(" tritonExpr ")" : tritonExpr
 syntax "_div_up(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "min(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.maximum(" tritonExpr ", " tritonExpr ")" : tritonExpr
@@ -515,6 +523,37 @@ syntax (name := tritonPhiloxTuple) ident ", " ident ", " ident ", " ident " = "
 -- Only the profile prepass may construct this form.
 syntax (name := tritonPhiloxTupleProfiled) ident ", " ident ", " ident ", " ident " = "
   "tl.__philox_profiled(" term ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonStmt
+
+/-- The optional round count of a Philox call, positional or as `n_rounds=`:
+a literal or another known constexpr, as for `tl.rand`. -/
+declare_syntax_cat tritonRoundsArg
+syntax "," tritonExpr : tritonRoundsArg
+syntax "," "n_rounds=" tritonExpr : tritonRoundsArg
+syntax (name := tritonPhiloxTupleRounds) ident ", " ident ", " ident ", " ident " = "
+  "tl.philox(" tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr tritonRoundsArg ")" : tritonStmt
+-- Only the profile prepass may construct the two forms below.
+syntax (name := tritonPhiloxTupleRoundsProfiled) ident ", " ident ", " ident ", " ident " = "
+  "tl.__philox_rounds_profiled(" term ", " term ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonStmt
+syntax (name := tritonPhiloxFieldProfiled)
+  "tl.__philox_field_profiled(" term ", " term ", " num ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonExpr
+
+syntax (name := tritonUnsignedShift64Profiled)
+  "tl.__unsigned_shift64_profiled(" tritonExpr ", " num ")" : tritonExpr
+
+-- The functions of Triton 3.7.1's `random.py` beside `tl.rand` and
+-- `tl.philox`. The profile prepass replaces each by its definition there.
+syntax (name := tritonRandint) "tl.randint(" tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonExpr
+syntax (name := tritonRandn) "tl.randn(" tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonExpr
+syntax (name := tritonRandint4x) ident ", " ident ", " ident ", " ident " = "
+  "tl.randint4x(" tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonStmt
+syntax (name := tritonRand4x) ident ", " ident ", " ident ", " ident " = "
+  "tl.rand4x(" tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonStmt
+syntax (name := tritonRandn4x) ident ", " ident ", " ident ", " ident " = "
+  "tl.randn4x(" tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonStmt
+syntax (name := tritonPairUniformToNormal) ident ", " ident " = "
+  "tl.pair_uniform_to_normal(" tritonExpr ", " tritonExpr ")" : tritonStmt
+syntax (name := tritonPhiloxImpl) ident ", " ident ", " ident ", " ident " = "
+  "tl.philox_impl(" tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonStmt
 
 syntax ident ", " ident " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " ident " = " "tl.swizzle2d(" tritonExpr ", " tritonExpr ", " tritonExpr ", "
