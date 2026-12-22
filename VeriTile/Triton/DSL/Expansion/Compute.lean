@@ -2773,6 +2773,10 @@ def expandDescriptorRead (expandExpr : ExprExpander) (env : Env)
   let ctx := if rows?.isSome then "tensor descriptor gather" else "tensor descriptor load"
   let read' ← expandExpr env read
   let element ← descriptorElement env ctx read' read last
+  -- The internal read carries `other=float("nan")` exactly for NaN padding.
+  if (read.raw.find? (fun s => s.isStrLit? == some "nan")).isSome &&
+      !([DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].contains read'.dtype) then
+    Macro.throwError s!"{ctx}: padding option `nan` is not supported for integer blocks; Triton rejects this"
   if let some rows := rows? then
     checkDescriptorRows ctx (← expandExpr env rows) element last
   pure read'

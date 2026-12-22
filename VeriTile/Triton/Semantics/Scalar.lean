@@ -37,28 +37,49 @@ namespace Tile
 end Tile
 
 /-- Arithmetic on `Ext`. On two real numbers it is the real operation, with
-Mathlib's total division (`a / 0 = 0`). On an infinity or NaN it follows
+a nonzero divisor. Division by zero and an infinity or NaN operand follow
 IEEE-754: `∞ - ∞` and `0 * ∞` are NaN, and NaN propagates. -/
 abbrev Ext.realAdd : Ext → Ext → Ext := Ext.add
 abbrev Ext.realSub (a b : Ext) : Ext := Ext.add a (Ext.neg b)
 noncomputable abbrev Ext.realMul : Ext → Ext → Ext := Ext.mul
 noncomputable def Ext.realDiv : Ext → Ext → Ext
   | .nan, _ | _, .nan => .nan
-  | .fin a, .fin b => .fin (a / b)
+  | .fin a, .fin b =>
+      if b = 0 then (if a = 0 then .nan else if 0 < a then .posInf else .negInf)
+      else .fin (a / b)
   | .fin _, _ => .fin 0
-  | a, .fin b =>
-      if b = 0 then .nan else if a.positive == decide (0 < b) then .posInf else .negInf
+  | a, .fin b => if a.positive == decide (0 ≤ b) then .posInf else .negInf
   | _, _ => .nan
 
-@[simp] theorem Ext.realDiv_fin_fin (a b : ℝ) :
-    Ext.realDiv (.fin a) (.fin b) = .fin (a / b) := rfl
+@[simp] theorem Ext.realDiv_fin_fin (a b : ℝ) (h : b ≠ 0) :
+    Ext.realDiv (.fin a) (.fin b) = .fin (a / b) := by
+  simp [Ext.realDiv, h]
 
-/-- Division is multiplication by the reciprocal, for every value: a real
-number over zero is zero, so an infinity over zero is `∞ · 0`, NaN. -/
+/-- Division is multiplication by the reciprocal, for every value: `1 / 0`
+is `+∞`, so `a / 0` is `a · ∞`. -/
 theorem Ext.realDiv_eq_mul_rcp (a b : Ext) :
     Ext.realDiv a b = Ext.mul a (Ext.realDiv (.fin 1) b) := by
-  cases a <;> cases b <;>
-    simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive, div_eq_mul_inv]
+  cases a with
+  | fin a =>
+      cases b with
+      | fin b =>
+          by_cases hb : b = 0
+          · rcases lt_trichotomy a 0 with ha | ha | ha
+            · simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive, hb, ha.ne, not_lt.mpr ha.le]
+            · simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive, hb, ha]
+            · simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive, hb, ha.ne', ha]
+          · simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive, hb, div_eq_mul_inv]
+      | _ => simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive]
+  | _ =>
+      cases b with
+      | fin b =>
+          by_cases hb : b = 0
+          · simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive, hb]
+          · rcases lt_or_gt_of_ne hb with h | h
+            · simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive, hb, not_le.mpr h, not_lt.mpr h.le,
+                inv_lt_zero.mpr h, not_lt.mpr (inv_lt_zero.mpr h).le]
+            · simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive, hb, h.le, h, inv_pos.mpr h]
+      | _ => simp [Ext.realDiv, Ext.mul, Ext.isZero, Ext.positive]
 
 def tritonInt8Min : Int := -128
 

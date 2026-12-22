@@ -32,7 +32,7 @@ noncomputable def fa1NaiveDirectOut {M S D Bd : Nat}
   Tile.bop NumericDType.real.div (Broadcast.consSame (Broadcast.consR Broadcast.nil))
     o (Tile.expandDim ⟨1, by simp⟩ l)
 
-theorem fa1NaiveDirectOut_eq_oFreeBoundary {M S D Bd : Nat}
+theorem fa1NaiveDirectOut_eq_oFreeBoundary {M S D Bd : Nat} (hS : 0 < S)
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (scale : ℝ) (idx : TileIndex [M, Bd]) :
     (fa1NaiveDirectOut Q K V scale).data idx =
@@ -47,9 +47,13 @@ theorem fa1NaiveDirectOut_eq_oFreeBoundary {M S D Bd : Nat}
   simp [tile_elementwise,
         FA1MathBoundary.oFreeBoundary, FA1MathBoundary.lFreeBoundary,
         FA1MathBoundary.blockIndex?, StreamingAccumulator.scaledScore]
+  rw [Ext.realDiv_fin_pos]; swap
+  · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hS⟩, Finset.mem_univ _⟩
   congr 1
   congr 1
   all_goals first
+    | (apply Finset.sum_congr rfl; intro x _; rw [mul_comm scale]; done)
+    | (apply Finset.sum_congr rfl; intro x _; rw [mul_comm scale]; ring)
     | exact Finset.sum_congr rfl fun x _ => by rw [mul_comm]
     | (funext x; rw [mul_comm scale])
     | (apply Finset.sum_congr rfl; intro x _; congr 1; ring_nf)
@@ -61,7 +65,7 @@ theorem fa1NaiveDirectOut_eq_attentionReal {M S D Bd : Nat}
     (fa1NaiveDirectOut Q K V scale).data idx =
       Ext.fin (attentionReal Q K V scale
         (idx.1, ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
-  rw [fa1NaiveDirectOut_eq_oFreeBoundary]
+  rw [fa1NaiveDirectOut_eq_oFreeBoundary hS]
   congr 1
   have hPos : FA1MathBoundary.lFreeBoundary S
       (padHeadD (Bd := Bd) Q) (padHeadD (Bd := Bd) K) scale 1 idx.1 ≠ 0 := by
@@ -139,7 +143,7 @@ noncomputable def fa1NaiveCausalDirectOut {M S D Bd : Nat}
   Tile.bop NumericDType.real.div (Broadcast.consSame (Broadcast.consR Broadcast.nil))
     o (Tile.expandDim ⟨1, by simp⟩ l)
 
-theorem fa1NaiveCausalDirectOut_eq_oFreeBoundary {M S D Bd : Nat}
+theorem fa1NaiveCausalDirectOut_eq_oFreeBoundary {M S D Bd : Nat} (hS : 0 < S)
     (qStart : Nat)
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (scale : ℝ) (idx : TileIndex [M, Bd]) :
@@ -186,6 +190,12 @@ theorem fa1NaiveCausalDirectOut_eq_oFreeBoundary {M S D Bd : Nat}
           else
             Ext.negInf) : Ext)
     rw [hDen]
+  rw [Ext.realDiv_fin_pos]; swap
+  · refine Finset.sum_pos' (fun x _ => ?_) ⟨⟨0, hS⟩, Finset.mem_univ _, ?_⟩
+    · split
+      · exact (Real.exp_pos _).le
+      · exact le_rfl
+    · simp [Real.exp_pos]
   simp [FA1MathCausalBoundary.oFreeBoundary, FA1MathCausalBoundary.lFreeBoundary,
         FA1MathBoundary.blockIndex?, StreamingAccumulator.scaledScore]
 
@@ -196,7 +206,7 @@ theorem fa1NaiveCausalDirectOut_eq_attentionRealCausalBlock {M S D Bd : Nat}
     (fa1NaiveCausalDirectOut qStart Q K V scale).data idx =
       Ext.fin (attentionRealCausalBlock qStart Q K V scale
         (idx.1, ⟨idx.2.1.val, hDIdx⟩, PUnit.unit)) := by
-  rw [fa1NaiveCausalDirectOut_eq_oFreeBoundary]
+  rw [fa1NaiveCausalDirectOut_eq_oFreeBoundary hS]
   congr 1
   have hPos : FA1MathCausalBoundary.lFreeBoundary S qStart
       (padHeadD (Bd := Bd) Q) (padHeadD (Bd := Bd) K) scale 1 idx.1 ≠ 0 := by

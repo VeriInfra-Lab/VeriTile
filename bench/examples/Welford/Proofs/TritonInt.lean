@@ -57,10 +57,10 @@ theorem twopass_strict_run (N stride : Nat) (hBlock : N.isPowerOfTwo)
     NumericDType.div, Tile.reduceSumDrop,
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hmod, hBlock, hBlock']
   refine ⟨?_, ?_, ?_⟩
-  · simp [hx, twoPassMean]
-    rfl
-  · simp [hx, twoPassS, twoPassMean, pow_two]
-    rfl
+  · simp [hx, twoPassMean, (by exact_mod_cast hN.ne' : (N : ℝ) ≠ 0)]
+    try rfl
+  · simp [hx, twoPassS, twoPassMean, pow_two, (by exact_mod_cast hN.ne' : (N : ℝ) ≠ 0)]
+    try rfl
   · intro r o hm hv
     have hm' : ¬ (r = "mean" ∧ o = 0) := by tauto
     have hv' : ¬ (r = "var" ∧ o = 0) := by tauto
@@ -129,7 +129,7 @@ theorem welfordLoop_strict_eq (R : RoundingModel) (stride N p : Nat)
   termination_by start => N - start
 
 /-- The erased online kernel in the strict integer mode. -/
-theorem online_strict_run (N stride : Nat) (hWord : N < 2^64) (R : RoundingModel)
+theorem online_strict_run (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) (R : RoundingModel)
     (s : BlockState) (xs : Fin N → ℝ) (hgrid : s.pid * stride + N ≤ 2147483648)
     (hx : InputRowLoadedAt s "x" stride N xs) :
     ∃ t, execR (MachineModel.strict R)
@@ -156,7 +156,8 @@ theorem online_strict_run (N stride : Nat) (hWord : N < 2^64) (R : RoundingModel
     have hz : (0.0 : ℝ) = 0 := by norm_num
     simp only [hz]
     rw [heR]
-    try simp [NumericDType.div, hM, hS, result, counted, hmod]
+    try simp [NumericDType.div, hM, hS, result, counted, hmod,
+      (by exact_mod_cast hN.ne' : (N : ℝ) ≠ 0)]
   · simp [result, counted, BlockState.writeMem_readMem]
   · simp [result, counted, BlockState.writeMem_readMem]
   · intro r o hm hv

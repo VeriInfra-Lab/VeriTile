@@ -1096,8 +1096,8 @@ Tensor descriptors:
   the other atomics on 32-bit and 64-bit integers, and at least 8 rows and
   `32 // bitwidth * 8` columns for `gather` and `scatter`.
 - `padding_option="nan"` reads NaN outside the tensor on a float element
-  type. On an integer element type the model reads zero; what Triton reads
-  there was not checked.
+  type. On an integer element type it is rejected, as Triton 3.7.1 rejects
+  it at compile time.
 - Not supported: `atomic_min` and `atomic_max` on 16-bit floats, which Triton
   accepts only on a target with native TMA support. The alignment and the size
   limits of the hardware copy are not modelled.
@@ -1586,8 +1586,7 @@ only on block-pointer `tl.load` / `tl.store`; it cannot be mixed with `mask` or
 [an undefined value](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L2181),
 an omitted or empty option gives out-of-bounds lanes the state's unspecified
 value (`PaddingOption.unspecified`), not zero; `"zero"` gives zero and `"nan"`
-gives NaN (zero on an integer element type, where Triton's value was not
-checked). The flat-memory bridge (`FlattenOk`) excludes `"nan"` padding. A masked pointer load without `other` likewise
+gives NaN (rejected on an integer element type, as Triton rejects it). The flat-memory bridge (`FlattenOk`) excludes `"nan"` padding. A masked pointer load without `other` likewise
 leaves masked-off lanes unspecified.
 
 The executable checker rejects block-pointer metadata rank mismatches
@@ -1726,9 +1725,16 @@ The exact algorithm layer uses an `ℝ` abstraction:
   `-(-inf) = +inf`, so `tl.sigmoid(-inf) = 0`.
 - A comparison with NaN is false. `tl.maximum`, `tl.minimum`, `tl.max` and
   `tl.min` return the operand that is a number when the other is NaN.
-- On finite operands every primitive keeps its exact total function: `x / 0`
-  is `0`, `log` of a negative number is Mathlib's value, not NaN, and no
-  finite operation overflows to an infinity.
+- A finite operand at a singularity gives the IEEE 754 value as well:
+  `x / 0` is `+inf` or `-inf` by the sign of `x` and `0 / 0` is NaN; `log`,
+  `log2` and `log1p` give `-inf` at the zero of their argument and NaN below
+  it; `sqrt` and `rsqrt` of a negative number are NaN and `rsqrt(0)` is
+  `+inf`; `pow` of a negative base with a non-integer exponent is NaN and
+  zero to a negative power is `+inf`. A zero has no sign, so `x / 0` never
+  uses the sign of the zero.
+- Every other finite operation is the exact real function. No finite
+  operation overflows to an infinity, and `tan` at a pole keeps Mathlib's
+  value.
 - A row whose keys are all masked to `-inf` gives `exp(-inf - (-inf))`, NaN.
   The streaming-attention theorems for a sliding window therefore assume
   each query row sees a key in the first key block (`FirstBlockVisible`).

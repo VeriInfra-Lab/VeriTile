@@ -159,7 +159,7 @@ noncomputable def Ext.realExp : Ext → Ext
   | .nan => .nan
 
 noncomputable def Ext.realLog : Ext → Ext
-  | .fin r => .fin (Real.log r)
+  | .fin r => if r < 0 then .nan else if r = 0 then .negInf else .fin (Real.log r)
   | .negInf => .nan
   | .posInf => .posInf
   | .nan => .nan
@@ -171,13 +171,15 @@ noncomputable def Ext.realExpm1 : Ext → Ext
   | .nan => .nan
 
 noncomputable def Ext.realLog1p : Ext → Ext
-  | .fin r => .fin (Real.log (1 + r))
+  | .fin r =>
+      if 1 + r < 0 then .nan else if 1 + r = 0 then .negInf else .fin (Real.log (1 + r))
   | .negInf => .nan
   | .posInf => .posInf
   | .nan => .nan
 
 noncomputable def Ext.realLog2 : Ext → Ext
-  | .fin r => .fin (Real.log r / Real.log 2)
+  | .fin r =>
+      if r < 0 then .nan else if r = 0 then .negInf else .fin (Real.log r / Real.log 2)
   | .negInf => .nan
   | .posInf => .posInf
   | .nan => .nan
@@ -195,13 +197,13 @@ noncomputable def Ext.realSigmoid : Ext → Ext
   | .nan => .nan
 
 noncomputable def Ext.realSqrt : Ext → Ext
-  | .fin r => .fin (Real.sqrt r)
+  | .fin r => if r < 0 then .nan else .fin (Real.sqrt r)
   | .negInf => .nan
   | .posInf => .posInf
   | .nan => .nan
 
 noncomputable def Ext.realRsqrt : Ext → Ext
-  | .fin r => .fin (1 / Real.sqrt r)
+  | .fin r => if r < 0 then .nan else if r = 0 then .posInf else .fin (1 / Real.sqrt r)
   | .negInf => .nan
   | .posInf => .fin 0
   | .nan => .nan
@@ -254,12 +256,17 @@ noncomputable def Ext.realErf : Ext → Ext
   | .posInf => .fin 1
   | .nan => .nan
 
+open Classical in
 /-- Element-wise power (`Op.pow` carrier semantics): `Real.rpow` on two real
-numbers; the IEEE-754 value when an operand is infinite; NaN when an operand
-is NaN. -/
+numbers where the power is a real number; NaN for a negative base with a
+non-integer exponent; `+∞` for zero to a negative exponent; the IEEE-754
+value when an operand is infinite; NaN when an operand is NaN. -/
 noncomputable def Ext.realPow : Ext → Ext → Ext
   | .nan, _ | _, .nan => .nan
-  | .fin a, .fin b => .fin (Real.rpow a b)
+  | .fin a, .fin b =>
+      if a < 0 ∧ ¬ ∃ n : Int, (n : ℝ) = b then .nan
+      else if a = 0 ∧ b < 0 then .posInf
+      else .fin (Real.rpow a b)
   | .posInf, .fin b => if 0 < b then .posInf else if b = 0 then .fin 1 else .fin 0
   | .fin a, .posInf => if 1 < |a| then .posInf else if |a| = 1 then .fin 1 else .fin 0
   | .fin a, .negInf => if 1 < |a| then .fin 0 else if |a| = 1 then .fin 1 else .posInf
@@ -268,22 +275,32 @@ noncomputable def Ext.realPow : Ext → Ext → Ext
   | .negInf, _ => .nan
 
 /-- The mathematical interpretation of native integer power. Integer exponents
-stay exact on a real base. This definition imposes no FP backend law. -/
+stay exact on a real base; zero to a negative exponent is `+∞`. This
+definition imposes no FP backend law. -/
 noncomputable def Ext.realPowi : Ext → Int → Ext
   | .nan, _ => .nan
-  | .fin x, n => .fin (x ^ n)
+  | .fin x, n => if x = 0 ∧ n < 0 then .posInf else .fin (x ^ n)
   | .posInf, n => if 0 < n then .posInf else if n = 0 then .fin 1 else .fin 0
   | .negInf, n =>
       if 0 < n then (if Even n then .posInf else .negInf) else if n = 0 then .fin 1 else .fin 0
 
-@[simp] theorem Ext.realPowi_some (x : ℝ) (n : Int) :
-    Ext.realPowi (.fin x) n = .fin (x ^ n) := rfl
+theorem Ext.realPowi_some (x : ℝ) (n : Int) (h : x ≠ 0 ∨ 0 ≤ n) :
+    Ext.realPowi (.fin x) n = .fin (x ^ n) := by
+  have : ¬ (x = 0 ∧ n < 0) := by
+    rintro ⟨hx, hn⟩; rcases h with h | h
+    · exact h hx
+    · omega
+  simp [Ext.realPowi, this]
+
+@[simp] theorem Ext.realPowi_some_nonneg (x : ℝ) {n : Int} (h : 0 ≤ n) :
+    Ext.realPowi (.fin x) n = .fin (x ^ n) := Ext.realPowi_some x n (Or.inr h)
 
 /-- Exponent two is a square only on the mathematical channel. -/
 theorem Ext.realPowi_two (x : Ext) :
     Ext.realPowi x 2 = Ext.realMul x x := by
   cases x with
   | fin x =>
+      rw [Ext.realPowi_some x 2 (Or.inr (by decide))]
       change Ext.fin (x ^ (2 : Int)) = Ext.fin (x * x)
       simp [zpow_ofNat, pow_two]
   | posInf => simp [Ext.realPowi, Ext.realMul, Ext.mul, Ext.isZero, Ext.positive]
@@ -337,22 +354,27 @@ comparator starting from `x`. -/
 
 @[simp] theorem Ext.realExp_some (r : ℝ) :
     Ext.realExp (.fin r) = .fin (Real.exp r) := rfl
-@[simp] theorem Ext.realLog_some (r : ℝ) :
-    Ext.realLog (.fin r) = .fin (Real.log r) := rfl
+@[simp] theorem Ext.realLog_some (r : ℝ) (h : 0 < r) :
+    Ext.realLog (.fin r) = .fin (Real.log r) := by
+  simp [Ext.realLog, not_lt.mpr h.le, h.ne']
 @[simp] theorem Ext.realExpm1_some (r : ℝ) :
     Ext.realExpm1 (.fin r) = .fin (Real.exp r - 1) := rfl
-@[simp] theorem Ext.realLog1p_some (r : ℝ) :
-    Ext.realLog1p (.fin r) = .fin (Real.log (1 + r)) := rfl
-@[simp] theorem Ext.realLog2_some (r : ℝ) :
-    Ext.realLog2 (.fin r) = .fin (Real.log r / Real.log 2) := rfl
+@[simp] theorem Ext.realLog1p_some (r : ℝ) (h : 0 < 1 + r) :
+    Ext.realLog1p (.fin r) = .fin (Real.log (1 + r)) := by
+  simp [Ext.realLog1p, not_lt.mpr h.le, h.ne']
+@[simp] theorem Ext.realLog2_some (r : ℝ) (h : 0 < r) :
+    Ext.realLog2 (.fin r) = .fin (Real.log r / Real.log 2) := by
+  simp [Ext.realLog2, not_lt.mpr h.le, h.ne']
 @[simp] theorem Ext.realExp2_some (r : ℝ) :
     Ext.realExp2 (.fin r) = .fin (Real.exp (r * Real.log 2)) := rfl
 @[simp] theorem Ext.realSigmoid_some (r : ℝ) :
     Ext.realSigmoid (.fin r) = .fin (Real.sigmoid r) := rfl
-@[simp] theorem Ext.realSqrt_some (r : ℝ) :
-    Ext.realSqrt (.fin r) = .fin (Real.sqrt r) := rfl
-@[simp] theorem Ext.realRsqrt_some (r : ℝ) :
-    Ext.realRsqrt (.fin r) = .fin (1 / Real.sqrt r) := rfl
+@[simp] theorem Ext.realSqrt_some (r : ℝ) (h : 0 ≤ r) :
+    Ext.realSqrt (.fin r) = .fin (Real.sqrt r) := by
+  simp [Ext.realSqrt, not_lt.mpr h]
+@[simp] theorem Ext.realRsqrt_some (r : ℝ) (h : 0 < r) :
+    Ext.realRsqrt (.fin r) = .fin (1 / Real.sqrt r) := by
+  simp [Ext.realRsqrt, not_lt.mpr h.le, h.ne']
 @[simp] theorem Ext.realTanh_some (r : ℝ) :
     Ext.realTanh (.fin r) = .fin (Real.tanh r) := rfl
 @[simp] theorem Ext.realSin_some (r : ℝ) :
@@ -369,8 +391,17 @@ comparator starting from `x`. -/
     Ext.realSinh (.fin r) = .fin (Real.sinh r) := rfl
 @[simp] theorem Ext.realErf_some (r : ℝ) :
     Ext.realErf (.fin r) = .fin (VeriTile.Math.realErf r) := rfl
-@[simp] theorem Ext.realPow_some (a b : ℝ) :
-    Ext.realPow (.fin a) (.fin b) = .fin (Real.rpow a b) := rfl
+theorem Ext.realPow_some (a b : ℝ) (h : 0 < a ∨ (a = 0 ∧ 0 ≤ b)) :
+    Ext.realPow (.fin a) (.fin b) = .fin (Real.rpow a b) := by
+  have h1 : ¬ (a < 0 ∧ ¬ ∃ n : Int, (n : ℝ) = b) := by
+    rintro ⟨ha, -⟩; rcases h with h | ⟨h, -⟩ <;> linarith
+  have h2 : ¬ (a = 0 ∧ b < 0) := by
+    rintro ⟨ha, hb⟩; rcases h with h | ⟨-, h⟩ <;> linarith
+  simp only [Ext.realPow, if_neg h1, if_neg h2]
+
+@[simp] theorem Ext.realPow_some_pos {a : ℝ} (b : ℝ) (h : 0 < a) :
+    Ext.realPow (.fin a) (.fin b) = .fin (Real.rpow a b) :=
+  Ext.realPow_some a b (Or.inl h)
 
 @[simp] theorem Ext.realExp_bot :
     Ext.realExp Ext.negInf = .fin 0 := rfl
@@ -477,22 +508,22 @@ comparator starting from `x`. -/
 
 theorem Ext.realExp_coe (r : ℝ) :
     Ext.realExp ((r : ℝ) : Ext) = (((Real.exp r : ℝ)) : Ext) := rfl
-theorem Ext.realLog_coe (r : ℝ) :
-    Ext.realLog ((r : ℝ) : Ext) = (((Real.log r : ℝ)) : Ext) := rfl
+theorem Ext.realLog_coe (r : ℝ) (h : 0 < r) :
+    Ext.realLog ((r : ℝ) : Ext) = (((Real.log r : ℝ)) : Ext) := Ext.realLog_some r h
 theorem Ext.realExpm1_coe (r : ℝ) :
     Ext.realExpm1 ((r : ℝ) : Ext) = (((Real.exp r - 1 : ℝ)) : Ext) := rfl
-theorem Ext.realLog1p_coe (r : ℝ) :
-    Ext.realLog1p ((r : ℝ) : Ext) = (((Real.log (1 + r) : ℝ)) : Ext) := rfl
-theorem Ext.realLog2_coe (r : ℝ) :
-    Ext.realLog2 ((r : ℝ) : Ext) = (((Real.log r / Real.log 2 : ℝ)) : Ext) := rfl
+theorem Ext.realLog1p_coe (r : ℝ) (h : 0 < 1 + r) :
+    Ext.realLog1p ((r : ℝ) : Ext) = (((Real.log (1 + r) : ℝ)) : Ext) := Ext.realLog1p_some r h
+theorem Ext.realLog2_coe (r : ℝ) (h : 0 < r) :
+    Ext.realLog2 ((r : ℝ) : Ext) = (((Real.log r / Real.log 2 : ℝ)) : Ext) := Ext.realLog2_some r h
 theorem Ext.realExp2_coe (r : ℝ) :
     Ext.realExp2 ((r : ℝ) : Ext) = (((Real.exp (r * Real.log 2) : ℝ)) : Ext) := rfl
 theorem Ext.realSigmoid_coe (r : ℝ) :
     Ext.realSigmoid ((r : ℝ) : Ext) = (((Real.sigmoid r : ℝ)) : Ext) := rfl
-theorem Ext.realSqrt_coe (r : ℝ) :
-    Ext.realSqrt ((r : ℝ) : Ext) = (((Real.sqrt r : ℝ)) : Ext) := rfl
-theorem Ext.realRsqrt_coe (r : ℝ) :
-    Ext.realRsqrt ((r : ℝ) : Ext) = (((1 / Real.sqrt r : ℝ)) : Ext) := rfl
+theorem Ext.realSqrt_coe (r : ℝ) (h : 0 ≤ r) :
+    Ext.realSqrt ((r : ℝ) : Ext) = (((Real.sqrt r : ℝ)) : Ext) := Ext.realSqrt_some r h
+theorem Ext.realRsqrt_coe (r : ℝ) (h : 0 < r) :
+    Ext.realRsqrt ((r : ℝ) : Ext) = (((1 / Real.sqrt r : ℝ)) : Ext) := Ext.realRsqrt_some r h
 theorem Ext.realTanh_coe (r : ℝ) :
     Ext.realTanh ((r : ℝ) : Ext) = (((Real.tanh r : ℝ)) : Ext) := rfl
 theorem Ext.realSin_coe (r : ℝ) :
@@ -521,12 +552,35 @@ theorem Ext.realErf_coe (r : ℝ) :
 @[simp] theorem Ext.realMul_coe_coe (a b : ℝ) :
     Ext.realMul ((a : ℝ) : Ext) ((b : ℝ) : Ext)
       = (((a * b : ℝ)) : Ext) := rfl
-@[simp] theorem Ext.realDiv_coe_coe (a b : ℝ) :
+@[simp] theorem Ext.realDiv_coe_coe (a b : ℝ) (h : b ≠ 0) :
     Ext.realDiv ((a : ℝ) : Ext) ((b : ℝ) : Ext)
-      = (((a / b : ℝ)) : Ext) := rfl
-theorem Ext.realPow_coe_coe (a b : ℝ) :
+      = (((a / b : ℝ)) : Ext) := Ext.realDiv_fin_fin a b h
+theorem Ext.realDiv_fin_pos (a : ℝ) {b : ℝ} (h : 0 < b) :
+    Ext.realDiv (.fin a) (.fin b) = .fin (a / b) := Ext.realDiv_fin_fin a b h.ne'
+
+/-! Divisors and logarithm arguments that are positive by their form. -/
+
+@[simp] theorem Ext.realDiv_fin_exp (a t : ℝ) :
+    Ext.realDiv (.fin a) (.fin (Real.exp t)) = .fin (a / Real.exp t) :=
+  Ext.realDiv_fin_pos a (Real.exp_pos t)
+@[simp] theorem Ext.realDiv_fin_one_add_exp (a t : ℝ) :
+    Ext.realDiv (.fin a) (.fin (1 + Real.exp t)) = .fin (a / (1 + Real.exp t)) :=
+  Ext.realDiv_fin_pos a (by positivity)
+@[simp] theorem Ext.realLog_fin_exp (t : ℝ) :
+    Ext.realLog (.fin (Real.exp t)) = .fin t := by
+  rw [Ext.realLog_some _ (Real.exp_pos t), Real.log_exp]
+theorem Ext.realDiv_fin_sum_exp {n : Nat} (hn : 0 < n) (a : ℝ) (f : Fin n → ℝ) :
+    Ext.realDiv (.fin a) (.fin (∑ j, Real.exp (f j))) = .fin (a / ∑ j, Real.exp (f j)) :=
+  Ext.realDiv_fin_pos a
+    (Finset.sum_pos (fun j _ => Real.exp_pos (f j)) ⟨⟨0, hn⟩, Finset.mem_univ _⟩)
+theorem Ext.realLog_fin_sum_exp {n : Nat} (hn : 0 < n) (f : Fin n → ℝ) :
+    Ext.realLog (.fin (∑ j, Real.exp (f j))) = .fin (Real.log (∑ j, Real.exp (f j))) :=
+  Ext.realLog_some _
+    (Finset.sum_pos (fun j _ => Real.exp_pos (f j)) ⟨⟨0, hn⟩, Finset.mem_univ _⟩)
+
+theorem Ext.realPow_coe_coe (a b : ℝ) (h : 0 < a ∨ (a = 0 ∧ 0 ≤ b)) :
     Ext.realPow ((a : ℝ) : Ext) ((b : ℝ) : Ext)
-      = (((Real.rpow a b : ℝ)) : Ext) := rfl
+      = (((Real.rpow a b : ℝ)) : Ext) := Ext.realPow_some a b h
 
 /-- `-∞ - x = -∞` for a real number `x`. The OnlineSoftmax L proof uses it at
 iteration 0 (`exp(M_0 - M_1) = exp(⊥ - ↑x₀) = exp(⊥) = 0`). -/

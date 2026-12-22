@@ -205,7 +205,7 @@ open scoped VeriTile.Triton.KernelIO₃ₓ₂
 /-- Value half: the run terminates, `res_mix[pid]` holds `exp(hRes/τ)·res`
 and `branch_in[pid]` holds `exp(hPre/τ)·res` (in terms of the launch state's
 own memory cells). -/
-private theorem mhcWidth_exec_view (tau : ℝ) (s : BlockState) :
+private theorem mhcWidth_exec_view (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState) :
     (exec ((mhcWidthConnectionKernel ⟨"res"⟩ ⟨"h_res"⟩ ⟨"h_pre"⟩ ⟨"res_mix"⟩
         ⟨"branch_in"⟩ 1 1 1 0 tau).toAlgKernel) s).map
       (fun s' => (s'.readMem ⟨"res_mix"⟩ s.pid, s'.readMem ⟨"branch_in"⟩ s.pid))
@@ -214,7 +214,7 @@ private theorem mhcWidth_exec_view (tau : ℝ) (s : BlockState) :
          Real.exp (s.readMem ⟨"h_pre"⟩ 0 / tau) * s.readMem ⟨"res"⟩ s.pid) := by
   simp [scalarKernel, mhcWidthConnectionKernel, exec, stepStmts,
     stepStmt, NumericDType.mul, NumericDType.div,
-    Ext.realMul, Ext.realDiv, BlockState.writeMem, BlockState.readMem]
+    Ext.realMul, Ext.realDiv, hτ, BlockState.writeMem, BlockState.readMem]
 
 /-- Frame half: every memory cell other than the two output cells
 `res_mix[pid]` / `branch_in[pid]` is preserved by the run. -/
@@ -235,7 +235,7 @@ private theorem mhcWidth_frame (tau : ℝ) (s s1 : BlockState)
 /-- **The region-model Hoare triple** — termination, both output-cell values,
 and the two-window frame, from any launch state whose input windows are
 loaded. This is what the `⊨` headline transports to flat memory. -/
-theorem mhcWidth_region_run (tau : ℝ) (s₀ : BlockState)
+theorem mhcWidth_region_run (tau : ℝ) (hτ : tau ≠ 0) (s₀ : BlockState)
     (res hRes hPre : Fin 1 → ℝ)
     (hres : ∀ j : Fin 1, s₀.readMem ⟨"res"⟩ (s₀.pid + j.val) = res j)
     (hhres : ∀ j : Fin 1, s₀.readMem ⟨"h_res"⟩ (0 + j.val) = hRes j)
@@ -254,7 +254,7 @@ theorem mhcWidth_region_run (tau : ℝ) (s₀ : BlockState)
   have h0res : s₀.readMem ⟨"res"⟩ s₀.pid = res 0 := by simpa using hres 0
   have h0hres : s₀.readMem ⟨"h_res"⟩ 0 = hRes 0 := by simpa using hhres 0
   have h0hpre : s₀.readMem ⟨"h_pre"⟩ 0 = hPre 0 := by simpa using hhpre 0
-  have hview := mhcWidth_exec_view tau s₀
+  have hview := mhcWidth_exec_view tau hτ s₀
   cases hsrc : exec ((mhcWidthConnectionKernel ⟨"res"⟩ ⟨"h_res"⟩ ⟨"h_pre"⟩
       ⟨"res_mix"⟩ ⟨"branch_in"⟩ 1 1 1 0 tau).toAlgKernel) s₀ with
   | none => rw [hsrc] at hview; simp at hview
@@ -406,11 +406,11 @@ set_option maxHeartbeats 5000000
 
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
-theorem optimized_exec (tau : ℝ) (s : BlockState) :
+theorem optimized_exec (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState) :
     exec (optimizedKernel tau).toAlgKernel s =
       exec (mhcWidthConnectionKernel "res" "h_res" "h_pre" "res_mix" "branch_in" 1 1 1 0 tau).toAlgKernel s := by
   simp [optimizedKernel, scalarKernel, mhcWidthConnectionKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
-    Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, mul_comm]
+    Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, hτ, mul_comm]
 
 end Optimized
 

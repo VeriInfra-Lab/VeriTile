@@ -331,6 +331,9 @@ partial def expandLoad (expandExpr : ExprExpander)
       Macro.throwError "tl.load: nonempty `padding_option` requires a block pointer"
     -- Ordinary pointer loads do not use padding. Retain their existing AST.
     let loadPadding ← if block then pure padding else `(PaddingOption.zero)
+    if block && paddingOption? == some "nan" &&
+        !([DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].contains outDType) then
+      Macro.throwError "tl.load: padding option `nan` is not supported for integer block pointers; Triton rejects this"
     match outDType with
     | .fp32 =>
         let algTerm ← `(Op.load TileDType.real $mem $mask $loadPadding)

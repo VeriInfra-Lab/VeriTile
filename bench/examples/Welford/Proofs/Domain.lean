@@ -5,10 +5,8 @@ import VeriTile.Triton.Math.RealDomain
 /-! The execution results behind the public Welford statements, and the domain
 of their statistics.
 
-The kernels write `(∑ xs) / N` and `(∑ (xs - mean)²) / N` for every `N`,
-including `N = 0`, where Mathlib's `0 / 0 = 0` gives `(0, 0)`. Those values are
-the population mean and variance only for a nonempty sample; `RealCorrect.lean`
-states them under `0 < N` and keeps the empty row as a separate program fact. -/
+The kernels write `(∑ xs) / N` and `(∑ (xs - mean)²) / N` for a nonempty row.
+On an empty row the division is `0 / 0`, NaN, and nothing is stated. -/
 
 namespace VeriTile.Bench.Examples.WelfordCorrect
 open VeriTile.Bench.Examples.Welford.Kernels
@@ -17,7 +15,7 @@ open VeriTile.Triton.TiledReduction.WelfordRec
 open VeriTile.Examples (InputRowLoadedAt onlineWelfordLoopBody)
 open scoped VeriTile.Triton.KernelIO₁ₓ₂
 
-/-- The two-pass kernel writes the quotients for every row length. -/
+/-- The two-pass kernel writes the quotients (a power-of-two row is nonempty). -/
 theorem twopass_welford_total (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (hWord : N < 2^64) :
     twopassIO N stride ⊨ fun xs =>
@@ -48,8 +46,8 @@ theorem twopass_welford_total (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock
         · exact Or.inl h
         · exact Or.inr (h ⟨0, Nat.zero_lt_one⟩)
 
-/-- The online kernel writes the same quotients for every row length. -/
-theorem online_welford_total (N stride : Nat) (hWord : N < 2^64) :
+/-- The online kernel writes the same quotients for every nonempty row. -/
+theorem online_welford_total (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) :
     onlineIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) := by
@@ -61,7 +59,7 @@ theorem online_welford_total (N stride : Nat) (hWord : N < 2^64) :
     rw [halg]; exact online_traceSafe "x" "mean" "var" N stride s bounds hx hm hv
   · intro s xs hx
     rw [halg]
-    obtain ⟨t, he, hm, hv, hf⟩ := online_region_run N stride hWord s xs hx
+    obtain ⟨t, he, hm, hv, hf⟩ := online_region_run N stride hWord hN s xs hx
     refine ⟨t, he, ?_, ?_, ?_⟩
     · intro i
       have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt

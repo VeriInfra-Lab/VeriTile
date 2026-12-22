@@ -34,7 +34,8 @@ private theorem eval_div (a : Op .real [S, D]) (tau : ℝ) (s : BlockState) :
 private theorem eval_mul_rcp (a : Op .real [S, D]) (tau : ℝ) (s : BlockState) :
     evalOp (.mul .real .scalarR a (.div .real .nil (.const 1) (.const tau))) s =
       ((evalOp a s).bind fun va =>
-        some (Tile.bop Ext.realMul .scalarR va (Tile.scalar ((1 / tau : ℝ) : Ext)))) := by
+        some (Tile.bop Ext.realMul .scalarR va
+          (Tile.scalar (Ext.realDiv (Ext.fin 1) (Ext.fin tau))))) := by
   simp only [evalOp_mul, evalOp_div, evalOp_const]
   rfl
 

@@ -40,7 +40,7 @@ specification two_pass_layernorm_correct (N stride : Nat) (hBlock : N.isPowerOfT
   · intro s xs gs bs hx hg hb
     rw [halg]
     simp only [twoPassIO, Nat.zero_add] at hg hb
-    obtain ⟨t, he, hv, hf⟩ := twoPass_region_run (hBlock := hBlock) (hBlock' := hBlock') N stride hWord ε s xs gs bs hx hg hb
+    obtain ⟨t, he, hv, hf⟩ := twoPass_region_run (hBlock := hBlock) (hBlock' := hBlock') (hε := hε) N stride hWord ε s xs gs bs hx hg hb
     refine ⟨t, he, ?_, ?_⟩
     · simpa [twoPassMean, twoPassS] using hv
     · intro r o hmiss _; exact hf r o hmiss
@@ -68,7 +68,7 @@ specification fused_layernorm_correct (N stride : Nat) (hBlock : N.isPowerOfTwo)
   · intro s xs gs bs hx hg hb
     rw [halg]
     simp only [fusedIO, Nat.zero_add] at hg hb
-    obtain ⟨t, he, hv, hf⟩ := fused_region_run (hBlock := hBlock) (hBlock' := hBlock') N stride hWord ε s xs gs bs hx hg hb
+    obtain ⟨t, he, hv, hf⟩ := fused_region_run (hBlock := hBlock) (hBlock' := hBlock') (hε := hε) N stride hWord ε s xs gs bs hx hg hb
     refine ⟨t, he, ?_, ?_⟩
     · simpa [twoPassMean, twoPassS] using hv
     · intro r o hmiss _; exact hf r o hmiss

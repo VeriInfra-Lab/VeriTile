@@ -91,7 +91,8 @@ theorem fa1_postLoop_correct_strided
         simp [evalOp, ho]]
     simp only [Option.bind_some]
     rw [evalOp_expandDim_one_real, hl]
-    simp [sOut, outTile, Tile.bop, NumericDType.div, Tile.ofReal]
+    simp [sOut, outTile, Tile.bop, NumericDType.div, Tile.ofReal,
+      fun i => StreamingAccumulator.lPartial_final_ne_zero hBk Q numKVBlocks hNumKVBlocks K scale i]
   have hPtrs :
       stepStmt
           (Stmt.assign .nat [M, D] "o_ptrs"
@@ -174,6 +175,7 @@ loop invariant at `numKVBlocks`, the post-loop writes
 below composes this with `streaming_eq_attentionRealCausalBlock`. -/
 theorem fa1_postLoop_correct_strided_causal_raw
     {M D Bk numKVBlocks : Nat}
+    (hBk : 0 < Bk) (hNumKVBlocks : 0 < numKVBlocks)
     (qReg kReg vReg outReg : RegionName)
     (qb headIdx batch : Nat)
     (sQB sQH sQS sQD : Nat) (sKB sKH sKN sKD : Nat)
@@ -244,7 +246,8 @@ theorem fa1_postLoop_correct_strided_causal_raw
         simp [evalOp, ho]]
     simp only [Option.bind_some]
     rw [evalOp_expandDim_one_real, hl]
-    simp [sOut, outTile, Tile.bop, NumericDType.div, Tile.ofReal]
+    simp [sOut, outTile, Tile.bop, NumericDType.div, Tile.ofReal,
+      fun i => FA1MathCausal.lPartial_final_ne_zero hBk (qb * M) Q numKVBlocks hNumKVBlocks K scale i]
   have hPtrs :
       stepStmt
           (Stmt.assign .nat [M, D] "o_ptrs"
@@ -476,6 +479,7 @@ theorem `fa1_forward_correct_strided_causal_raw`, which supplies
 `fa1_step_strided_causal` directly. -/
 theorem fa1_forward_correct_strided_causal_raw_of_step
     {M D Bk numKVBlocks : Nat}
+    (hBk : 0 < Bk) (hNumKVBlocks : 0 < numKVBlocks)
     (qReg kReg vReg outReg : RegionName)
     (sQB sQH sQS sQD : Nat) (sKB sKH sKN sKD : Nat)
     (sVB sVH sVN sVD : Nat) (sOB sOH sOM sOD : Nat)
@@ -560,7 +564,7 @@ theorem fa1_forward_correct_strided_causal_raw_of_step
     rw [stepStmts.cons_some hLoopStmt]
     exact stepStmts.nil
   rw [stepStmts.append_some hLoopList]
-  · exact fa1_postLoop_correct_strided_causal_raw
+  · exact fa1_postLoop_correct_strided_causal_raw hBk hNumKVBlocks
       qReg kReg vReg outReg
       (s.pids 0) (s.pids 1) (s.pids 2)
       sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
@@ -573,7 +577,7 @@ math bridge to the user-facing causal attention spec is handled by
 the 4D theorem layer below. -/
 theorem fa1_forward_correct_strided_causal_raw
     {M D Bk numKVBlocks : Nat}
-    (hBk : 0 < Bk)
+    (hBk : 0 < Bk) (hNumKVBlocks : 0 < numKVBlocks)
     (qReg kReg vReg outReg : RegionName)
     (sQB sQH sQS sQD : Nat) (sKB sKH sKN sKD : Nat)
     (sVB sVH sVN sVD : Nat) (sOB sOH sOM sOD : Nat)
@@ -613,7 +617,7 @@ theorem fa1_forward_correct_strided_causal_raw
                 numKVBlocks idx /
               FA1MathCausal.lPartial Bk (s.pids 0 * M) Q numKVBlocks K scale
                 numKVBlocks idx.1) := by
-  exact fa1_forward_correct_strided_causal_raw_of_step (hShapes := hShapes)
+  exact fa1_forward_correct_strided_causal_raw_of_step (hShapes := hShapes) hBk hNumKVBlocks
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQ hK hV hInj
@@ -663,7 +667,7 @@ theorem fa1_forward_correct_strided_causal
               + idx.1.val * sOM + idx.2.1.val * sOD) idx
         = some (attentionRealCausalBlock (s.pids 0 * M) Q K V scale idx) := by
   intro idx
-  rw [fa1_forward_correct_strided_causal_raw (hShapes := hShapes) hBk
+  rw [fa1_forward_correct_strided_causal_raw (hShapes := hShapes) hBk hNumKVBlocks
         qReg kReg vReg outReg
         sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
         sOB sOH sOM sOD Q K V scale s hQ hK hV hInj idx]

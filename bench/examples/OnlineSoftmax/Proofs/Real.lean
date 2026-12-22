@@ -599,6 +599,9 @@ private theorem batchSoftmax_correct
   rw [BlockState.scatter_readback_nd _ _ _ h_inj (i, PUnit.unit)]
   unfold InputLoadedAt at _h_x
   simp [_h_x]
+  rw [Ext.realDiv_fin_pos]
+  swap
+  · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty
   rfl
 
 /-- A scatter-store `foldl` leaves every memory cell it does not hit
@@ -624,6 +627,7 @@ theorem normalization_region_run (x y : RegionName) (N : Nat)
     (s : BlockState) (xs : Fin N → ℝ) (m l : ℝ)
     (hm : s.regs .real [] "m" = some (Tile.scalar (m : Ext)))
     (hl : s.regs .real [] "l" = some (Tile.scalar (l : Ext)))
+    (hl0 : l ≠ 0)
     (hx : InputLoadedAt s x N xs) :
     ∃ t, stepStmts ((onlineSoftmaxKernel x y N).toAlgKernel.body.drop 4) s = some t ∧
       (∀ i : Fin N, t.readMem y (s.pid * N + i.val) = Real.exp (xs i - m) / l) ∧
@@ -638,7 +642,7 @@ theorem normalization_region_run (x y : RegionName) (N : Nat)
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [InputLoadedAt] at hx
-    simp [hx]
+    simp [hx, hl0]
   · apply Eq.trans (foldl_store_preserve_cell _ _ r o _ _ ?_) rfl
     intro k _ hc
     rcases hmiss with hr | ho
@@ -839,7 +843,8 @@ theorem online_output_run (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1
   rw [(online_softmax_recurrence_eq_batch hN xs).2] at hl
   have hx' : InputLoadedAt a "x" N xs := by
     simpa [InputLoadedAt, BlockState.readMem, hpid, hmem, hBlock, hBlock'] using hx
-  obtain ⟨b, hb, hout, hf⟩ := normalization_region_run "x" "y" N a xs _ _ hm hl hx'
+  obtain ⟨b, hb, hout, hf⟩ := normalization_region_run "x" "y" N a xs _ _ hm hl
+    (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hN⟩, Finset.mem_univ _⟩).ne' hx'
   refine ⟨b, ?_, ?_, ?_⟩
   · have hbody : (onlineSoftmaxKernel "x" "y" N).toAlgKernel.body =
         (onlineNormalizerKernel "x" "y" N).toAlgKernel.body ++

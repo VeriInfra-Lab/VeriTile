@@ -1050,7 +1050,8 @@ theorem fa1_score_loop_scoreSoftcap_correct
     (scale softcap : ℝ)
     (k : Nat) (sLoad : BlockState) (hk : k < numKVBlocks)
     (hP : P_fa1_score_blockrec_loaded qReg kReg vReg origPid Q K V allVisible
-      (softcapDotScore softcap Q K scale) k hk sLoad) :
+      (softcapDotScore softcap Q K scale) k hk sLoad)
+    (hc : softcap ≠ 0 := by assumption) :
     ∃ sScore,
       stepStmts (fa1ScoreLoopScoreSoftcap M D Bk scale softcap) sLoad =
         some sScore ∧
@@ -1093,7 +1094,7 @@ theorem fa1_score_loop_scoreSoftcap_correct
       simp only [evalOp_mul, evalOp_const, evalOp_libdeviceTanh, evalOp_div,
         evalOp_ref_setReg_same, Option.bind_some, sRaw]
       simpa [raw] using
-        congrArg some (softcapScoreBlock_numeric_tile_eq softcap Q K scale k hk)
+        congrArg some (softcapScoreBlock_numeric_tile_eq softcap hc Q K scale k hk)
     have hRawStep :
         stepStmt
           (Stmt.assign .real [M, Bk] "raw"
@@ -1635,7 +1636,8 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
     (hP : P_fa1_score_blockrec_loaded qReg kReg vReg origPid Q K V
       (slidingVisible window qStart)
       (fun i j => softcapScore softcap (alibiScore qStart slope Q K scale i j))
-      k hk sLoad) :
+      k hk sLoad)
+    (hc : softcap ≠ 0 := by assumption) :
     ∃ sScore,
       stepStmts
         (fa1ScoreLoopScoreAlibiSlidingSoftcap M D Bk window scale slope softcap)
@@ -2503,7 +2505,8 @@ theorem fa1_score_loop_stepSoftcap_correct
     (scale softcap : ℝ)
     (k : Nat) (s : BlockState) (hk : k < numKVBlocks)
     (hP : P_fa1_score_blockrec qReg kReg vReg origPid Q K V allVisible
-      (softcapDotScore softcap Q K scale) k s) :
+      (softcapDotScore softcap Q K scale) k s)
+    (hc : softcap ≠ 0 := by assumption) :
     ∃ s',
       stepStmts (fa1ScoreLoopBodySoftcap kReg vReg M D Bk scale softcap)
         (s.setReg "n" .nat [] (Tile.scalar k)) = some s' ∧
@@ -2607,7 +2610,8 @@ theorem fa1_score_loop_stepAlibiSlidingSoftcap_correct
       (fun i j => softcapScore softcap (alibiScore qStart slope Q K scale i j))
       k s)
     (hVis : FirstBlockVisible (M := M) (Bk := Bk) (numKVBlocks := numKVBlocks)
-      (slidingVisible window qStart)) :
+      (slidingVisible window qStart))
+    (hc : softcap ≠ 0 := by assumption) :
     ∃ s',
       stepStmts
           (fa1ScoreLoopBodyAlibiSlidingSoftcap kReg vReg M D Bk window scale
@@ -2750,7 +2754,8 @@ theorem fa1_score_postLoop_correct
     (K V : TileIndex [S, D] → ℝ)
     (visible : Fin M → Fin S → Bool)
     (score : Fin M → Fin S → ℝ) (sLoop : BlockState)
-    (hP : P_fa1_score qReg kReg vReg origPid Q K V visible score S sLoop) :
+    (hP : P_fa1_score qReg kReg vReg origPid Q K V visible score S sLoop)
+    (hL : ∀ i : Fin M, lScoreOnline visible score S i ≠ 0) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (stepStmts (fa1ScorePostLoop outReg M D) sLoop)
@@ -2790,7 +2795,7 @@ theorem fa1_score_postLoop_correct
     rw [ho]
     rw [evalOp_expandDim_one_real]
     rw [hl]
-    simp [outFn, outTile, sOut, Tile.ofReal, Tile.bop, NumericDType.div]
+    simp [outFn, outTile, sOut, Tile.ofReal, Tile.bop, NumericDType.div, hL]
   have hPtrs :
       stepStmt
         (Stmt.assign .nat [M, D] "o_ptrs"
@@ -2876,7 +2881,8 @@ theorem fa1_score_postLoop_correct_blocks
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ) (sLoop : BlockState)
     (hP : P_fa1_score_blocks qReg kReg vReg origPid Q K V visible score
-      numKVBlocks sLoop) :
+      numKVBlocks sLoop)
+    (hL : ∀ i : Fin M, lScoreOnline visible score (Bk * numKVBlocks) i ≠ 0) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (stepStmts (fa1ScorePostLoop outReg M D) sLoop)
@@ -2885,7 +2891,7 @@ theorem fa1_score_postLoop_correct_blocks
         = some (attentionRealMaskedScore visible score V idx) := by
   intro idx
   exact fa1_score_postLoop_correct qReg kReg vReg outReg origPid Q K V
-    visible score sLoop (by simpa [P_fa1_score_blocks] using hP) idx
+    visible score sLoop (by simpa [P_fa1_score_blocks] using hP) hL idx
 
 theorem fa1_score_blockrec_postLoop_correct
     {M D Bk numKVBlocks : Nat}
@@ -2896,7 +2902,8 @@ theorem fa1_score_blockrec_postLoop_correct
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
     (score : Fin M → Fin (Bk * numKVBlocks) → ℝ) (sLoop : BlockState)
     (hP : P_fa1_score_blockrec qReg kReg vReg origPid Q K V visible score
-      numKVBlocks sLoop) :
+      numKVBlocks sLoop)
+    (hL : ∀ i : Fin M, lScoreBlockPartial visible score numKVBlocks i ≠ 0) :
     ∀ idx : TileIndex [M, D],
       observeTileAt
           (stepStmts (fa1ScorePostLoop outReg M D) sLoop)
@@ -2939,7 +2946,7 @@ theorem fa1_score_blockrec_postLoop_correct
     rw [ho]
     rw [evalOp_expandDim_one_real]
     rw [hl]
-    simp [outFn, outTile, sOut, Tile.ofReal, Tile.bop, NumericDType.div]
+    simp [outFn, outTile, sOut, Tile.ofReal, Tile.bop, NumericDType.div, hL]
   have hPtrs :
       stepStmt
         (Stmt.assign .nat [M, D] "o_ptrs"

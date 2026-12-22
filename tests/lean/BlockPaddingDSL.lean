@@ -136,6 +136,15 @@ example : ComputeKernel := triton {
   tl.store($(xReg), 0.0, padding_option="")
 }
 
+/-- error: tl.load: padding option `nan` is not supported for integer block pointers; Triton rejects this -/
+#guard_msgs in
+example (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  p = tl.make_block_ptr(X, base=$(0), shape=[3], strides=[1],
+    offsets=[2], block_shape=[2])
+  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="nan")
+}
+
 #guard_msgs (drop info) in
 #auditModuleAxioms
 end BlockPaddingDSLTests

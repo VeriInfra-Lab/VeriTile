@@ -697,15 +697,15 @@ theorem alphaScore_shift_cancel (mOld mNew x : ℝ) :
     rw [← Real.exp_add, add_neg_cancel, Real.exp_zero]]
   ring_nf
 
-theorem softcapScore_toExt (softcap score : ℝ) :
+theorem softcapScore_toExt (softcap score : ℝ) (hc : softcap ≠ 0) :
     Ext.realMul ((softcap : ℝ) : Ext)
       (Ext.realTanh
         (Ext.realDiv ((score : ℝ) : Ext) ((softcap : ℝ) : Ext))) =
       ((softcapScore softcap score : ℝ) : Ext) := by
-  simp [Ext.realMul, Ext.realDiv, softcapScore]
+  simp [Ext.realMul, Ext.realDiv, softcapScore, hc]
 
 theorem softcapScore_lane_eq {M S D : Nat}
-    (softcap : ℝ)
+    (softcap : ℝ) (hc : softcap ≠ 0)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
     (scale : ℝ) (i : Fin M) (j : Fin S) :
     Ext.realMul ((softcap : ℝ) : Ext)
@@ -714,7 +714,7 @@ theorem softcapScore_lane_eq {M S D : Nat}
           ((StreamingAccumulator.scaledScore Q K scale i j : ℝ) : Ext)
           ((softcap : ℝ) : Ext))) =
       scoreLane allVisible (softcapDotScore softcap Q K scale) i j := by
-  rw [softcapScore_toExt]
+  rw [softcapScore_toExt _ _ hc]
   simp [scoreLane, allVisible, softcapDotScore, dotScore]
 
 theorem alibiBias_toExt (slope : ℝ) (qPos kPos : Nat) :

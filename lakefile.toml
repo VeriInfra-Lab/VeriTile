@@ -504,6 +504,7 @@ globs = [
   "tests.lean.PolymorphicCallStorage",
   "tests.lean.PositionalLoadOther",
   "tests.lean.PositiveInfinityClamp",
+  "tests.lean.FloatSingularities",
   "tests.lean.PreciseDivisionAndInfinity",
   "tests.lean.PreparedAlgorithmProgramIO",
   "tests.lean.ProcedureJitFunctions",

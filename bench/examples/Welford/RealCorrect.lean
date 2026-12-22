@@ -21,7 +21,9 @@ open scoped VeriTile.Triton.KernelIO₁ₓ₂
 
 /-- The population mean and variance of a nonempty row. The kernel's
 quotients divide by the count, which is a genuine division only for `0 < N`
-(`welford_domain`); the empty row is the separate program fact below. -/
+(`welford_domain`). On an empty row the online kernel divides zero by zero,
+which is NaN; no value is claimed for it. The two-pass kernel has no empty
+row: it loads `tl.arange(0, N)`, which Triton 3.7.1 rejects for `N = 0`. -/
 specification twopass_welford_correct (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (hN : 0 < N) :
     Spec.Real (twopassIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
@@ -35,15 +37,7 @@ specification online_welford_correct (N stride : Nat) (hWord : N < 2^64) (hN : 0
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) := by
   have _domain := welford_domain (N := N) hN
-  exact online_welford_total N stride hWord
-
-/-- Program behavior on an empty row of the online kernel: it runs, writes
-zero to both outputs and keeps every other cell. These zeros are not a mean
-or a variance. The two-pass kernel has no empty row: it loads
-`tl.arange(0, N)`, which Triton 3.7.1 rejects for `N = 0`. -/
-theorem online_welford_empty_row (stride : Nat) :
-    onlineIO 0 stride ⊨ fun _ => ((fun _ => 0), (fun _ => 0)) := by
-  simpa using online_welford_total 0 stride (by norm_num)
+  exact online_welford_total N stride hWord hN
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

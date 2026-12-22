@@ -382,8 +382,9 @@ A floating channel holds an `Ext`: a real number, `+∞`, `-∞` or NaN.
 
 * `Op.negInf` evaluates to `Ext.negInf`; it seeds a running maximum.
 * Arithmetic follows IEEE-754 on the special values: `∞ - ∞`, `0 * ∞` and
-  `∞ / ∞` are NaN, and NaN propagates. Finite operands keep their total
-  real functions (`x / 0 = 0`).
+  `∞ / ∞` are NaN, and NaN propagates. A finite operand at a singularity
+  gives the IEEE-754 value too: `x / 0` is `±∞`, `0 / 0` is NaN, `log` and
+  `sqrt` of a negative number are NaN.
 * `max` ignores a NaN operand beside a number, so `max nan x = x` for a number `x`
   (`⊥` of the order on `Ext` is NaN).
 * The ordered comparisons are false on a NaN operand.

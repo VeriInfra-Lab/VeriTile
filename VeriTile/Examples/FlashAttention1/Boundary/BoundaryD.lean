@@ -1118,7 +1118,8 @@ theorem fa1_forward_correct_strided_boundaryD_raw
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
           + idx.1.val * sOM + idx.2.1.val * sOD))
-    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale))
+    (hSkLe : S_k ≤ Bk * numKVBlocks := by assumption) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       idx.2.1.val < D →
@@ -1140,6 +1141,7 @@ theorem fa1_forward_correct_strided_boundaryD_raw
                 (padHeadD (Bd := Bd) Q) numKVBlocks
                 (padHeadD (Bd := Bd) K) scale numKVBlocks idx.1) := by
   exact fa1_forward_correct_strided_boundaryD_raw_of_step (hShapes := hShapes)
+        (hL := fun i => FA1MathBoundary.lPartial_final_ne_zero hBk hSk (padHeadD (Bd := Bd) Q) numKVBlocks (padHeadD (Bd := Bd) K) scale hSkLe i)
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj
@@ -2316,7 +2318,8 @@ theorem fa1_forward_correct_strided_causal_boundaryD_raw
       (fun idx : TileIndex [M, D] =>
         s.pids 2 * sOB + s.pids 1 * sOH + s.pids 0 * M * sOM
           + idx.1.val * sOM + idx.2.1.val * sOD))
-    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale)) :
+    (hShapes : Kernel.ShapesValid (fa1ForwardKernelStridedCausalBoundaryD qReg kReg vReg outReg M Bd Bk numKVBlocks S_q S_k D sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD sOB sOH sOM sOD scale))
+    (hSkLe : S_k ≤ Bk * numKVBlocks := by assumption) :
     ∀ idx : TileIndex [M, Bd],
       s.pids 0 * M + idx.1.val < S_q →
       idx.2.1.val < D →
@@ -2338,6 +2341,7 @@ theorem fa1_forward_correct_strided_causal_boundaryD_raw
                 (padHeadD (Bd := Bd) Q) numKVBlocks
                 (padHeadD (Bd := Bd) K) scale numKVBlocks idx.1) := by
   exact fa1_forward_correct_strided_causal_boundaryD_raw_of_step (hShapes := hShapes)
+        (hL := fun i => FA1MathCausalBoundary.lPartial_final_ne_zero hBk hSk (s.pids 0 * M) (padHeadD (Bd := Bd) Q) numKVBlocks (padHeadD (Bd := Bd) K) scale hSkLe i)
     qReg kReg vReg outReg
     sQB sQH sQS sQD sKB sKH sKN sKD sVB sVH sVN sVD
     sOB sOH sOM sOD Q K V scale s hQIn hQOut hK hV hInj

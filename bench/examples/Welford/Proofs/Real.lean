@@ -140,7 +140,7 @@ private theorem online_welford_step
       NumericDType.div, BlockState.readMem, hM, hS, hpidReg,
       xi, m, ssum, delta, m', delta2, ssum', s',
       Ext.realAdd, Ext.realSub, Ext.realMul, Ext.realDiv,
-      BlockState.setReg]
+      BlockState.setReg, (by positivity : ((i : ℝ) + 1) ≠ 0)]
     first | rfl | (simp only [sub_eq_add_neg, neg_add, add_comm, add_left_comm]) | ring_nf
   · simp [P_welford, s', InputRowLoadedAt, welfordMean, welfordS, hi, xi, m,
       ssum, delta, m', delta2, ssum', hpidReg, hpid, hxi]
@@ -257,7 +257,7 @@ theorem online_projection (xReg meanReg varReg : RegionName) (N stride : Nat) :
       Except.ok (onlineMathKernel xReg meanReg varReg N stride).toAlgKernel := by
   exact projected_erasure (onlineWelfordKernel xReg meanReg varReg N stride) _ rfl
 
-/-- Direct mean/variance computation, including the totalized empty-row case. -/
+/-- Direct mean/variance computation. A power-of-two row is nonempty. -/
 theorem twopass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (s : BlockState) (xs : Fin N → ℝ)
     (hx : InputRowLoadedAt s "x" stride N xs) :
     ∃ t, exec (twopassMathKernel "x" "mean" "var" N stride).toAlgKernel s = some t ∧
@@ -268,6 +268,9 @@ theorem twopass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' :
   simp only [twopass_algorithm, online_algorithm]
   have hmod : N % 18446744073709551616 = N :=
     Nat.mod_eq_of_lt (by simpa using hWord)
+  have hN0 : (N : ℝ) ≠ 0 := by
+    have : 0 < N := Nat.pos_of_ne_zero (fun h => by subst h; exact absurd hBlock (by decide))
+    exact_mod_cast this.ne'
   unfold InputRowLoadedAt at hx
   simp only [BlockState.pid_eq] at hx ⊢
   simp [twoPassStatements, twopassMathKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
@@ -275,10 +278,10 @@ theorem twopass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' :
     NumericDType.div, Tile.reduceSumDrop,
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hmod, hBlock, hBlock']
   refine ⟨?_, ?_, ?_⟩
-  · simp [hx, twoPassMean]
-    rfl
-  · simp [hx, twoPassS, twoPassMean, pow_two]
-    rfl
+  · simp [hx, twoPassMean, hN0]
+    try rfl
+  · simp [hx, twoPassS, twoPassMean, pow_two, hN0]
+    try rfl
   · intro r o hm hv
     have hm' : ¬ (r = "mean" ∧ o = 0) := by tauto
     have hv' : ¬ (r = "var" ∧ o = 0) := by tauto
@@ -286,7 +289,7 @@ theorem twopass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' :
 
 /-- The online program's two stores expose the statistics established by the
 loop invariant. The full cell frame is retained, not only output readback. -/
-theorem online_region_run (N stride : Nat) (hWord : N < 2^64) (s : BlockState) (xs : Fin N → ℝ)
+theorem online_region_run (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) (s : BlockState) (xs : Fin N → ℝ)
     (hx : InputRowLoadedAt s "x" stride N xs) :
     ∃ t, exec (onlineMathKernel "x" "mean" "var" N stride).toAlgKernel s = some t ∧
       t.readMem "mean" 0 = twoPassMean xs ∧
@@ -306,7 +309,8 @@ theorem online_region_run (N stride : Nat) (hWord : N < 2^64) (s : BlockState) (
     have hz : (0.0 : ℝ) = 0 := by norm_num
     simp only [hz]
     rw [he]
-    try simp [NumericDType.div, hM, hS, result, counted, hmod]
+    try simp [NumericDType.div, hM, hS, result, counted, hmod,
+      (by exact_mod_cast hN.ne' : (N : ℝ) ≠ 0)]
   · simp [result, counted, BlockState.writeMem_readMem]
   · simp [result, counted, BlockState.writeMem_readMem]
   · intro r o hm hv

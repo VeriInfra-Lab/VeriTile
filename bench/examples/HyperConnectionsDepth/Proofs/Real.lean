@@ -173,7 +173,7 @@ open scoped VeriTile.Triton.KernelIO₃
 /-- Value half: the run terminates and `out[pid]` holds
 `resMix + exp(hPost/τ)·branchOut` (in terms of the launch state's own memory
 cells). -/
-private theorem mhcDepth_exec_view (tau : ℝ) (s : BlockState) :
+private theorem mhcDepth_exec_view (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState) :
     (exec ((mhcDepthConnectionKernel ⟨"res_mix"⟩ ⟨"branch_out"⟩ ⟨"h_post"⟩
         ⟨"out"⟩ 1 1 1 0 tau).toAlgKernel) s).map
       (fun s' => s'.readMem ⟨"out"⟩ s.pid)
@@ -183,7 +183,7 @@ private theorem mhcDepth_exec_view (tau : ℝ) (s : BlockState) :
             * s.readMem ⟨"branch_out"⟩ s.pid) := by
   simp [scalarKernel, mhcDepthConnectionKernel, exec, stepStmts,
     stepStmt, NumericDType.add, NumericDType.mul, NumericDType.div,
-    Ext.realAdd, Ext.realMul, Ext.realDiv,
+    Ext.realAdd, Ext.realMul, Ext.realDiv, hτ,
     BlockState.writeMem, BlockState.readMem]
 
 /-- Frame half: every memory cell other than the output cell `out[pid]` is
@@ -204,7 +204,7 @@ private theorem mhcDepth_frame (tau : ℝ) (s s1 : BlockState)
 /-- **The region-model Hoare triple** — termination, the output-cell value,
 and frame, from any launch state whose input windows are loaded. This is
 what the `⊨` headline transports to flat memory. -/
-theorem mhcDepth_region_run (tau : ℝ) (s₀ : BlockState)
+theorem mhcDepth_region_run (tau : ℝ) (hτ : tau ≠ 0) (s₀ : BlockState)
     (resMix branchOut hPost : Fin 1 → ℝ)
     (hmix : ∀ j : Fin 1, s₀.readMem ⟨"res_mix"⟩ (s₀.pid + j.val) = resMix j)
     (hbout : ∀ j : Fin 1, s₀.readMem ⟨"branch_out"⟩ (s₀.pid + j.val) = branchOut j)
@@ -221,7 +221,7 @@ theorem mhcDepth_region_run (tau : ℝ) (s₀ : BlockState)
   have h0bout : s₀.readMem ⟨"branch_out"⟩ s₀.pid = branchOut 0 := by
     simpa using hbout 0
   have h0hpost : s₀.readMem ⟨"h_post"⟩ 0 = hPost 0 := by simpa using hhpost 0
-  have hview := mhcDepth_exec_view tau s₀
+  have hview := mhcDepth_exec_view tau hτ s₀
   cases hsrc : exec ((mhcDepthConnectionKernel ⟨"res_mix"⟩ ⟨"branch_out"⟩
       ⟨"h_post"⟩ ⟨"out"⟩ 1 1 1 0 tau).toAlgKernel) s₀ with
   | none => rw [hsrc] at hview; simp at hview
@@ -357,12 +357,12 @@ set_option maxHeartbeats 5000000
 
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
-theorem optimized_exec (tau : ℝ) (s : BlockState) :
+theorem optimized_exec (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState) :
     exec (optimizedKernel tau).toAlgKernel s =
       exec (mhcDepthConnectionKernel "res_mix" "branch_out" "h_post" "out" 1 1 1 0 tau).toAlgKernel s := by
   simp [optimizedKernel, scalarKernel, mhcDepthConnectionKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Region.cast, Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
-      NumericDType.div, add_comm]
+      NumericDType.div, hτ, add_comm]
 
 end Optimized
 

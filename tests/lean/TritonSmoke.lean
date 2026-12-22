@@ -1922,21 +1922,21 @@ def powSquareSmoke (xReg outReg : RegionName) : ComputeKernel := triton {
   tl.store($(outReg), y)
 }
 
-/-- `evalOp` unfolds `Op.pow` to `Real.rpow` on finite lanes. -/
-example (a b : ℝ) (s : BlockState) :
+/-- `evalOp` unfolds `Op.pow` to `Real.rpow` on a positive base. -/
+example (a b : ℝ) (ha : 0 < a) (s : BlockState) :
     evalOp (Op.pow Broadcast.nil (Op.const a) (Op.const b)) s =
       some (Tile.scalar ((Real.rpow a b : ℝ) : Ext)) := by
   simp
   ext i
-  simp [Tile.bop_data]
+  simp [Tile.bop_data, ha]
 
 /-- Scalar-base broadcast: every lane of `pow(theta, full(t))` is
 `Real.rpow theta t`. -/
-example (theta t : ℝ) (N : Nat) (s : BlockState) (i : TileIndex [N]) :
+example (theta t : ℝ) (htheta : 0 < theta) (N : Nat) (s : BlockState) (i : TileIndex [N]) :
     (evalOp (Op.pow Broadcast.scalarL (Op.const theta)
         (Op.full [N] (Op.const t))) s).map (fun v => v.data i) =
       some (((Real.rpow theta t : ℝ) : Ext)) := by
-  simp [Tile.bop_data]
+  simp [Tile.bop_data, htheta]
 
 /-! ## Integer-channel lever: `Op.intToReal`, `tl.static_assert`, int×real
 

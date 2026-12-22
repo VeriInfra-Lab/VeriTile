@@ -914,6 +914,24 @@ theorem oScoreBlockPartial_eq_mShifted {M D Bk numKVBlocks : Nat}
               rw [hIfMul]
               ring
 
+/-- A row with a visible key has a nonzero normalizer after the last key
+block, so the final division `o / l` is a division of real numbers. -/
+theorem lScoreBlockPartial_final_ne_zero {M Bk numKVBlocks : Nat}
+    (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
+    (score : Fin M → Fin (Bk * numKVBlocks) → ℝ)
+    (hVis : FirstBlockVisible visible) (i : Fin M) :
+    lScoreBlockPartial visible score numKVBlocks i ≠ 0 := by
+  rw [lScoreBlockPartial_eq_mShifted visible score numKVBlocks (le_refl _) i,
+    lScoreBlockFree_final_eq_lFreeScore]
+  refine mul_ne_zero (Real.exp_ne_zero _) (ne_of_gt ?_)
+  obtain ⟨j, _, hj⟩ := hVis i
+  unfold lFreeScore
+  refine Finset.sum_pos' (fun j _ => ?_) ⟨j, Finset.mem_univ _, ?_⟩
+  · split
+    · exact (Real.exp_pos _).le
+    · exact le_rfl
+  · simp [hj, Real.exp_pos]
+
 theorem oScoreBlockPartial_div_lScoreBlockPartial_eq_attentionRealMaskedScore
     {M D Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
@@ -1248,7 +1266,7 @@ theorem score_block_oAcc_tile_eq {M D Bk numKVBlocks : Nat}
   rw [oScoreBlockPartial_succ_of_lt visible score V k hk (i, d, PUnit.unit)]
 
 theorem softcapScoreBlock_tile_eq {M D Bk numKVBlocks : Nat}
-    (softcap : ℝ)
+    (softcap : ℝ) (hc : softcap ≠ 0)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
@@ -1274,11 +1292,11 @@ theorem softcapScoreBlock_tile_eq {M D Bk numKVBlocks : Nat}
     Broadcast.rightIndex, NumericDType.mul]
   unfold scoreBlockIndex
   rw [StreamingAccumulator.block_scaled_data_eq Q K scale k hk i j]
-  exact softcapScore_lane_eq softcap Q K scale i
+  exact softcapScore_lane_eq softcap hc Q K scale i
     (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) j)
 
 theorem softcapScoreBlock_numeric_tile_eq {M D Bk numKVBlocks : Nat}
-    (softcap : ℝ)
+    (softcap : ℝ) (hc : softcap ≠ 0)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
@@ -1292,7 +1310,7 @@ theorem softcapScoreBlock_numeric_tile_eq {M D Bk numKVBlocks : Nat}
       scoreBlockLane allVisible (softcapDotScore softcap Q K scale) k
         (Nat.succ_le_iff.mpr hk) := by
   unfold rawScoreBlockTile
-  exact softcapScoreBlock_tile_eq softcap Q K scale k hk
+  exact softcapScoreBlock_tile_eq softcap hc Q K scale k hk
 
 theorem distanceBlock_tile_eq {M Bk numKVBlocks : Nat}
     (qStart : Nat) (k : Nat) (hk : k < numKVBlocks) :
@@ -1558,7 +1576,8 @@ theorem softcapAlibiScoreBlockTile_eq {M D Bk numKVBlocks : Nat}
     (qStart : Nat) (slope softcap : ℝ)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
-    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
+    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks)
+    (hc : softcap ≠ 0 := by assumption) :
     softcapScoreTile softcap
         (alibiScoreBlockTile qStart slope Q K scale k (Nat.succ_le_iff.mpr hk)) =
       scoreBlockLane allVisible
@@ -1570,14 +1589,15 @@ theorem softcapAlibiScoreBlockTile_eq {M D Bk numKVBlocks : Nat}
   cases u
   simp only [softcapScoreTile, Tile.bop, Tile.scalar, Tile.uop,
     Broadcast.leftIndex, Broadcast.rightIndex, Ext.realMul_coe_coe,
-    Ext.realDiv_coe_coe, Ext.realTanh_coe, scoreBlockLane, scoreLane,
+    Ext.realDiv_coe_coe _ _ hc, Ext.realTanh_coe, scoreBlockLane, scoreLane,
     allVisible, softcapScore, if_true]
 
 theorem alibiSlidingSoftcapScoreBlockTile_eq {M D Bk numKVBlocks : Nat}
     (qStart window : Nat) (slope softcap : ℝ)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
-    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
+    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks)
+    (hc : softcap ≠ 0 := by assumption) :
     maskedScoreTile
         (slidingVisibleBlockTile (M := M) (Bk := Bk) qStart window k)
         (softcapScoreTile softcap
@@ -1602,7 +1622,8 @@ theorem alibiSlidingSoftcapScoreBlock_numeric_tile_eq {M D Bk numKVBlocks : Nat}
     (qStart window : Nat) (slope softcap : ℝ)
     (Q : TileIndex [M, D] → ℝ)
     (K : TileIndex [Bk * numKVBlocks, D] → ℝ)
-    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks) :
+    (scale : ℝ) (k : Nat) (hk : k < numKVBlocks)
+    (hc : softcap ≠ 0 := by assumption) :
     Tile.select
       (slidingVisibleBlockTile (M := M) (Bk := Bk) qStart window k)
       (Tile.bop NumericDType.real.mul Broadcast.scalarL

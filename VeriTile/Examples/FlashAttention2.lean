@@ -214,6 +214,19 @@ private theorem fa2_two_block_denominator_common_shift {M D Bk : Nat}
     congr 1
     ring_nf
 
+/-- A nonzero two-block normalizer means the key blocks are nonempty. -/
+private theorem fa2_two_block_pos_of_lFree_ne_zero {M D Bk : Nat}
+    (Q : TileIndex [M, D] → ℝ) (K : TileIndex [Bk * 2, D] → ℝ)
+    (scale : ℝ) (i : Fin M)
+    (h : StreamingAccumulator.lFree Q K scale 2 (le_refl 2) i ≠ 0) : 0 < Bk := by
+  rcases Nat.eq_zero_or_pos Bk with hBk | hBk
+  · subst hBk
+    refine absurd ?_ h
+    have h0 := fa2_two_block_denominator_common_shift Q K scale 0 i
+    simp [fa2TwoBlockDenomLeft, fa2TwoBlockDenomRight] at h0
+    exact h0.symm
+  · exact hBk
+
 private theorem fa2_two_block_numerator_common_shift {M D Bk : Nat}
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [Bk * 2, D] → ℝ)
     (scale : ℝ) (m : ℝ) (idx : TileIndex [M, D]) :
@@ -2414,7 +2427,8 @@ specification fa2ScalarTwoBlockForwardKernel_correct_view
     (hValuesRight : InputLoadedAt s valueRightReg Bk valuesRight)
     (hmLeft : s.readMem mLeftReg s.pid = mLeft)
     (hmRight : s.readMem mRightReg s.pid = mRight)
-    (hmMerged : s.readMem mMergedReg s.pid = mMerged) :
+    (hmMerged : s.readMem mMergedReg s.pid = mMerged)
+    (hBk : 0 < Bk) :
     ComputeCorrect.Realizes_without_Rounding
       (kernel := fa2ScalarTwoBlockForwardKernel
         scoreLeftReg valueLeftReg scoreRightReg valueRightReg
@@ -2429,7 +2443,12 @@ specification fa2ScalarTwoBlockForwardKernel_correct_view
   subst s0
   replace hExec := stepStmts_of_exec hExec
   have hRead := hExec
-  simp [exec, fa2ScalarTwoBlockForwardKernel, stepStmts, stepStmt, evalOp,
+  have hne : ∀ (a b : ℝ) (f g : Fin Bk → ℝ),
+      Real.exp a * ∑ x, Real.exp (f x) + Real.exp b * ∑ x, Real.exp (g x) ≠ 0 :=
+    fun a b f g => (add_pos
+      (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))
+      (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))).ne'
+  simp [exec, fa2ScalarTwoBlockForwardKernel, stepStmts, stepStmt, evalOp, hne,
     hmLeft, hmRight, hmMerged, Tile.bop, Tile.uop, Tile.reduceSum,
     Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
     NumericDType.add, NumericDType.mul, NumericDType.sub, NumericDType.div,
@@ -2439,12 +2458,16 @@ specification fa2ScalarTwoBlockForwardKernel_correct_view
   repeat unfold evalOp at hRead
   simp [Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
     TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-    NumericDType.sub, NumericDType.div, Ext.realExp, Ext.realDiv,
+    NumericDType.sub, NumericDType.div, Ext.realExp, Ext.realDiv, hne,
     fa2ScalarFragmentDenom, fa2ScalarFragmentNumer,
     fa2ScalarTwoBlockForwardTileSpec, BlockState.writeMemTyped_real] at hRead
   subst s'
   intro _
   simp [ComputeCorrect.WriteMap.scalar, TileShape.insertAxisIndex]
+  rw [if_neg]; swap
+  · exact (add_pos
+      (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))
+      (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))).ne'
   have hOL :
       (∑ x : Fin Bk,
         Real.exp (s.readMem scoreLeftReg (s.pids 0 * Bk + x.val) - mLeft) *
@@ -2555,6 +2578,7 @@ specification fa2ScalarTwoBlockForwardKernel_attentionReal_view
       V (StreamingAccumulator.blockIndex Bk 2 1 two_block1_le j, idx.2.1, PUnit.unit))
     mLeft mRight mMerged
     hScoresLeft hValuesLeft hScoresRight hValuesRight hmLeft hmRight hmMerged
+    (fa2_two_block_pos_of_lFree_ne_zero Q K scale idx.1 hlFree)
   apply ComputeKernel.computeCorrect_of_toAlgKernel rfl
   intro s0 s' hExec hs0
   subst s0
@@ -3144,7 +3168,8 @@ theorem fa2ScalarTwoFragmentMergeKernel_correct
     (hmRight : s.readMem mRightReg s.pid = mRight)
     (hlRight : s.readMem lRightReg s.pid = lRight)
     (hoRight : s.readMem oRightReg s.pid = oRight)
-    (hmMerged : s.readMem mMergedReg s.pid = mMerged) :
+    (hmMerged : s.readMem mMergedReg s.pid = mMerged)
+    (hDenom : Real.exp (mLeft - mMerged) * lLeft + Real.exp (mRight - mMerged) * lRight ≠ 0) :
     observeRowAt
         (exec (fa2ScalarTwoFragmentMergeKernel
           mLeftReg lLeftReg oLeftReg mRightReg lRightReg oRightReg mMergedReg outReg) s)
@@ -3154,7 +3179,7 @@ theorem fa2ScalarTwoFragmentMergeKernel_correct
     fa2ScalarTwoFragmentMergeSpec, stepStmts, stepStmt, evalOp, hmLeft, hlLeft,
     hoLeft, hmRight, hlRight, hoRight, hmMerged, Tile.bop, Tile.uop, NumericDType.add,
     NumericDType.sub, NumericDType.mul, NumericDType.div, Ext.realExp,
-    Ext.realAdd, Ext.realSub, Ext.realMul, Ext.realDiv,
+    Ext.realAdd, Ext.realSub, Ext.realMul, Ext.realDiv, hDenom,
     BlockState.writeMemTyped_real]
 
 /-- Compute-facing surface for the scalar FA-2 merge-stage kernel. -/
@@ -3168,7 +3193,8 @@ specification fa2ScalarTwoFragmentMergeKernel_correct_view
     (hmRight : s.readMem mRightReg s.pid = mRight)
     (hlRight : s.readMem lRightReg s.pid = lRight)
     (hoRight : s.readMem oRightReg s.pid = oRight)
-    (hmMerged : s.readMem mMergedReg s.pid = mMerged) :
+    (hmMerged : s.readMem mMergedReg s.pid = mMerged)
+    (hDenom : Real.exp (mLeft - mMerged) * lLeft + Real.exp (mRight - mMerged) * lRight ≠ 0) :
     ComputeCorrect.Realizes_without_Rounding
       (kernel := fa2ScalarTwoFragmentMergeKernel
         mLeftReg lLeftReg oLeftReg mRightReg lRightReg oRightReg mMergedReg outReg)
@@ -3182,7 +3208,7 @@ specification fa2ScalarTwoFragmentMergeKernel_correct_view
   have hview := fa2ScalarTwoFragmentMergeKernel_correct
     mLeftReg lLeftReg oLeftReg mRightReg lRightReg oRightReg mMergedReg outReg
     s mLeft lLeft oLeft mRight lRight oRight mMerged
-    hmLeft hlLeft hoLeft hmRight hlRight hoRight hmMerged
+    hmLeft hlLeft hoLeft hmRight hlRight hoRight hmMerged hDenom
   rw [hExec] at hview
   intro _
   simpa [observeRowAt, ComputeCorrect.WriteMap.scalar] using hview
@@ -3228,6 +3254,12 @@ specification fa2ScalarTwoFragmentMergeKernel_attentionReal_view
     mLeftReg lLeftReg oLeftReg mRightReg lRightReg oRightReg mMergedReg outReg
     s mLeft lLeft oLeft mRight lRight oRight mMerged
     hmLeft hlLeftMem hoLeftMem hmRight hlRightMem hoRightMem hmMerged
+    (by
+      have hBk := fa2_two_block_pos_of_lFree_ne_zero Q K scale idx.1 hlFree
+      rw [hlLeft, hlRight]
+      exact (add_pos
+        (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))
+        (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))).ne')
   rw [hExec] at hmerge
   intro _
   have hSpec :

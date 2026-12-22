@@ -387,7 +387,8 @@ theorem fa1_postLoop_correct
         simp [evalOp, ho]]
     simp only [Option.bind_some]
     rw [evalOp_expandDim_one_real, hl]
-    simp [sOut, outTile, Tile.bop, NumericDType.div, Tile.ofReal]
+    simp [sOut, outTile, Tile.bop, NumericDType.div, Tile.ofReal,
+      fun i => StreamingAccumulator.lPartial_final_ne_zero hBk Q numKVBlocks hNumKVBlocks K scale i]
   have hPtrs :
       stepStmt
           (Stmt.assign .nat [M, D] "o_ptrs"

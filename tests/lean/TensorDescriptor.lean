@@ -207,4 +207,12 @@ def boundTwice (X : RegionName) (M N : Nat) : ComputeKernel := triton {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
 }
 
+/-- error: tensor descriptor load: padding option `nan` is not supported for integer blocks; Triton rejects this -/
+#guard_msgs in
+def nanPaddingOnIntegers (X : RegionName) (M : Nat) : ComputeKernel := triton {
+  tl.region X = tl.int32
+  d = tl.make_tensor_descriptor(X, shape=[M], strides=[1], block_shape=[4], padding_option="nan")
+  v = d.load([-1])
+}
+
 end VeriTile.Tests.TensorDescriptor

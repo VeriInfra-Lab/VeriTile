@@ -38,7 +38,7 @@ private theorem scalar_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) 
     simp only [mhcWidthIO, Nat.zero_add] at h1 h2 h3 h4 h5
     exact scalar_traceSafe_strict Bool.false tau R bounds s h1 h2 h3 h4 h5
   · intro s xs ys zs _ _ hx hy hz
-    obtain ⟨t, he, hv1, hv2, hf⟩ := mhcWidth_region_run tau s xs ys zs hx hy hz
+    obtain ⟨t, he, hv1, hv2, hf⟩ := mhcWidth_region_run tau hτ s xs ys zs hx hy hz
     refine ⟨t, ?_, fun j => ?_, fun j => ?_, hf⟩
     · unfold execR
       unfold exec at he
@@ -64,9 +64,9 @@ private theorem optimized_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingMode
     simp only [optimizedIO, mhcWidthIO, Nat.zero_add] at h1 h2 h3 h4 h5
     exact scalar_traceSafe_strict Bool.true tau R bounds s h1 h2 h3 h4 h5
   · intro s xs ys zs _ _ hx hy hz
-    obtain ⟨t, he, hv1, hv2, hf⟩ := mhcWidth_region_run tau s xs ys zs hx hy hz
+    obtain ⟨t, he, hv1, hv2, hf⟩ := mhcWidth_region_run tau hτ s xs ys zs hx hy hz
     refine ⟨t, ?_, fun j => ?_, fun j => ?_, hf⟩
-    · rw [← optimized_exec] at he
+    · rw [← optimized_exec _ hτ] at he
       unfold execR
       unfold exec at he
       have h := scalar_strict_eq Bool.true tau R s

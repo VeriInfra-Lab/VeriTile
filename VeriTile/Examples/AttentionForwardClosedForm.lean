@@ -1074,6 +1074,18 @@ theorem oFree2_flat {Mq Dh : Nat} {BN nB : Nat}
   apply Finset.sum_congr rfl; intro b _
   rw [dif_pos b.isLt]; apply Finset.sum_congr rfl; intro a _; rw [← gkey_eq_cast]; rfl
 
+
+/-- With at least one key block the final normalizer is nonzero, so the
+closing `acc / l_i` is a division of real numbers. -/
+theorem lP_final_ne_zero {Mq Dh : Nat} {BN nB : Nat}
+    (Q : TileIndex [Mq, Dh] → ℝ) (K : TileIndex [BN * nB, Dh] → ℝ)
+    (keyScale : Fin (BN * nB) → ℝ) (hBN : 0 < BN) (hnB : 1 ≤ nB) (i : Fin Mq) :
+    lP Q K keyScale i nB ≠ 0 := by
+  rw [lP_eq Q K keyScale hBN i nB hnB le_rfl, lFree2_flat]
+  exact mul_ne_zero (pow2_pos _).ne'
+    (Finset.sum_pos (fun _ _ => pow2_pos _)
+      ⟨⟨0, Nat.mul_pos hBN hnB⟩, Finset.mem_univ _⟩).ne'
+
 /-- **The math heart of the closed-form proof.** The kernel's normalized output
 `acc / l_i` after all `nB` blocks (`oP / lP`) equals the closed-form base-2,
 per-key-scaled attention `attentionRealBase2PerKeyScale`. Combines ratio
@@ -2153,7 +2165,8 @@ theorem attn_postLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     simp only [hacc'def, hacctile, hltile, Tile.bop_data, Broadcast.leftIndex, Broadcast.rightIndex,
       Tile.expandDim_data, TileShape.dropInsertedIndex, dif_pos hActive.2, NumericDType.div,
       Ext.realDiv, Option.map₂, Option.bind, Option.map, FloatDType.storeValue,
-      FloatDType.real_toExt, Ext.unbotD_coe]
+      FloatDType.real_toExt, Ext.unbotD_coe,
+      if_neg (lP_final_ne_zero qT kT kS hBN hnB idx.1)]
     rw [closed_form_eq qT kT vT kS hBN hnB idx.1 ⟨idx.2.1.val, hActive.2⟩]
     have hQrow : ∀ e : Fin HEAD_ACTIVE,
         qTileMasked s Q H stride_qz stride_qh HEAD_DIM BLOCK_M HEAD_ACTIVE (BLOCK_N * numKVBlocks) (idx.1, e, PUnit.unit)

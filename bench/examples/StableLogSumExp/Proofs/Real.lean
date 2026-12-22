@@ -81,7 +81,10 @@ theorem direct_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
   refine ⟨?_, ?_⟩
   · simp [hx]
-    try rfl
+    rw [Ext.realLog_some]
+    swap
+    · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty
+    rfl
   · intro r o hmiss
     rw [BlockState.writeMem_mem]
     apply if_neg
@@ -160,11 +163,18 @@ theorem candidate_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
         Finset.sum_pos (fun i _ => Real.exp_pos _) ⟨⟨0, hB⟩, Finset.mem_univ _⟩
       rw [Real.log_mul (ne_of_gt hpos) (Real.exp_ne_zero m), Real.log_exp]
       exact hs m
-    simp [hx, Ext.realExp, Ext.realLog]
+    simp [hx, Ext.realExp]
     split
     · simp_all
+      rw [Ext.realLog_some]
+      swap
+      · exact mul_pos (Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty)
+          (Real.exp_pos _)
       exact hp _
     · simp_all
+      rw [Ext.realLog_some]
+      swap
+      · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty
       exact hs _
   · intro r o hmiss
     rw [BlockState.writeMem_mem]

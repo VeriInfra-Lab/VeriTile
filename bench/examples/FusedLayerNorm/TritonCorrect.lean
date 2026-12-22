@@ -29,7 +29,7 @@ private theorem row_bound (N stride g p : Nat) (hgrid : (g - 1) * stride + N ≤
   le_trans (Nat.add_le_add_right (Nat.mul_le_mul_right _ (by omega)) _) hgrid
 
 private theorem two_pass_strict (N stride : Nat) (hBlock : N.isPowerOfTwo)
-    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (g : Nat)
+    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (g : Nat)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     (twoPassGridIO N stride ε g).ImplementsR (MachineModel.strict R) .real
       (fun xs gs bs i =>
@@ -49,7 +49,7 @@ private theorem two_pass_strict (N stride : Nat) (hBlock : N.isPowerOfTwo)
   · intro s xs gs bs hgr _ hx hg hb
     rw [halg]
     simp only [twoPassGridIO, twoPassIO, Nat.zero_add] at hg hb
-    obtain ⟨t, he, hv, hf⟩ := twoPass_strict_run N stride hBlock hBlock' hWord ε R s xs gs bs
+    obtain ⟨t, he, hv, hf⟩ := twoPass_strict_run N stride hBlock hBlock' hWord ε hε R s xs gs bs
       (row_bound N stride g _ hgrid (hgr g rfl)) hx hg hb
     refine ⟨t, he, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [twoPassGridIO, twoPassIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
@@ -61,23 +61,23 @@ private theorem two_pass_strict (N stride : Nat) (hBlock : N.isPowerOfTwo)
 /-- The two-pass LayerNorm under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
 theorem two_pass_layernorm_triton (N stride : Nat) (hBlock : N.isPowerOfTwo)
-    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (g : Nat)
+    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (g : Nat)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     twoPassGridIO N stride ε g ⊨[triton R, .real] fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
-  (two_pass_strict N stride hBlock hBlock' hWord ε g hgrid R).triton_of_strict
+  (two_pass_strict N stride hBlock hBlock' hWord ε hε g hgrid R).triton_of_strict
 
 /-- The two-pass LayerNorm with `debug=True`. -/
 theorem two_pass_layernorm_triton_debug (N stride : Nat) (hBlock : N.isPowerOfTwo)
-    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (g : Nat)
+    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (g : Nat)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     twoPassGridIO N stride ε g ⊨[MachineModel.tritonDebug R, .real] fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
-  KernelIO₃.ImplementsR.of_strict _ (two_pass_strict N stride hBlock hBlock' hWord ε g hgrid R)
+  KernelIO₃.ImplementsR.of_strict _ (two_pass_strict N stride hBlock hBlock' hWord ε hε g hgrid R)
     IntMode.trap
 
 /-- `fusedIO` launched on a grid of `g` programs. -/
@@ -85,7 +85,7 @@ def fusedGridIO (N stride : Nat) (ε : ℝ) (g : Nat) : KernelIO₃ :=
   { fusedIO N stride ε with grid := some g }
 
 private theorem fused_strict (N stride : Nat) (hBlock : N.isPowerOfTwo)
-    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (g : Nat)
+    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (g : Nat)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     (fusedGridIO N stride ε g).ImplementsR (MachineModel.strict R) .real
       (fun xs gs bs i =>
@@ -105,7 +105,7 @@ private theorem fused_strict (N stride : Nat) (hBlock : N.isPowerOfTwo)
   · intro s xs gs bs hgr _ hx hg hb
     rw [halg]
     simp only [fusedGridIO, fusedIO, Nat.zero_add] at hg hb
-    obtain ⟨t, he, hv, hf⟩ := fused_strict_run N stride hBlock hBlock' hWord ε R s xs gs bs
+    obtain ⟨t, he, hv, hf⟩ := fused_strict_run N stride hBlock hBlock' hWord ε hε R s xs gs bs
       (row_bound N stride g _ hgrid (hgr g rfl)) hx hg hb
     refine ⟨t, he, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [fusedGridIO, fusedIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
@@ -117,23 +117,23 @@ private theorem fused_strict (N stride : Nat) (hBlock : N.isPowerOfTwo)
 /-- The fused (Welford-loop) LayerNorm under Triton 3.7.1's default integer
 semantics (`debug=False`). -/
 theorem fused_layernorm_triton (N stride : Nat) (hBlock : N.isPowerOfTwo)
-    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (g : Nat)
+    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (g : Nat)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     fusedGridIO N stride ε g ⊨[triton R, .real] fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
-  (fused_strict N stride hBlock hBlock' hWord ε g hgrid R).triton_of_strict
+  (fused_strict N stride hBlock hBlock' hWord ε hε g hgrid R).triton_of_strict
 
 /-- The fused LayerNorm with `debug=True`. -/
 theorem fused_layernorm_triton_debug (N stride : Nat) (hBlock : N.isPowerOfTwo)
-    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (g : Nat)
+    (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (g : Nat)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     fusedGridIO N stride ε g ⊨[MachineModel.tritonDebug R, .real] fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
-  KernelIO₃.ImplementsR.of_strict _ (fused_strict N stride hBlock hBlock' hWord ε g hgrid R)
+  KernelIO₃.ImplementsR.of_strict _ (fused_strict N stride hBlock hBlock' hWord ε hε g hgrid R)
     IntMode.trap
 
 #guard_msgs (drop info) in
