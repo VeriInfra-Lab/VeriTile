@@ -86,7 +86,7 @@ theorem zero_tail (s : BlockState) :
 /-- Without a boundary check, the source still reads memory at the tail. -/
 theorem unchecked_tail (s : BlockState) :
     (exec unchecked s).bind (fun u => (u.regs .real [2] "x").map
-      (fun v => v.data (1, PUnit.unit))) = some (Ext.fin (s.readMem "x" 11)) := by
+      (fun v => v.data (1, PUnit.unit))) = some ((s.readMem "x" 11)) := by
   simp [exec, unchecked, stepStmts, stepStmt, ComputeExpr.toAlgorithm?,
     ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg,
     TileShape.indexToList]

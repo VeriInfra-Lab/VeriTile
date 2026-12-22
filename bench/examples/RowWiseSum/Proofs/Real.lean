@@ -33,7 +33,7 @@ theorem rowWiseSum_correct
     (h_x : InputRowLoadedAt s xReg nCol blockSize xs) :
     observeRowAt (exec (row_wise_sumKernel xReg yReg nCol blockSize) s) yReg s.pid
       = some (∑ k, xs k) := by
-  simp [observeRowAt, exec, row_wise_sumKernel, stepStmts, stepStmt,
+  simp [observeRowAt, Option.bind_eq_some_iff, exec, row_wise_sumKernel, stepStmts, stepStmt,
         Tile.bop, TileShape.eraseAxis, NumericDType.mul, NumericDType.add, hBlock, hBlock']
   unfold InputRowLoadedAt at h_x
   simp_rw [h_x]

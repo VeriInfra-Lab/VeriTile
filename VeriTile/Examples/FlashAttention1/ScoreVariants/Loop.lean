@@ -876,12 +876,12 @@ theorem fa1_score_loop_loadBlock_correct
   refine ⟨sLoad, ?_, ?_⟩
   · have hKmem :
         (⟨fun idx : TileIndex [Bk, D] =>
-          Ext.fin (s.readMem kReg ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩ :
+          (s.readMem kReg ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩ :
             Tile .real [Bk, D]) = kTile := by
       simpa [kTile] using fa1_score_block_mem_load_tile_eq kReg s K hK k hk
     have hVmem :
         (⟨fun idx : TileIndex [Bk, D] =>
-          Ext.fin (s.readMem vReg ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩ :
+          (s.readMem vReg ((k * Bk + idx.1.val) * D + idx.2.1.val))⟩ :
             Tile .real [Bk, D]) = vTile := by
       simpa [vTile] using fa1_score_block_mem_load_tile_eq vReg s V hV k hk
     have hOffsNReg : s1.regs .nat [Bk] "offs_n" = some offsN := by
@@ -2660,7 +2660,7 @@ theorem fa1_score_preLoop_correct
   let qPtrs : Tile .nat [M, D] :=
     ⟨fun idx => (s.pid * M + idx.1.val) * D + idx.2.1.val⟩
   let qLoaded : Tile .real [M, D] :=
-    ⟨fun idx => Ext.fin (s.readMem qReg ((s.pid * M + idx.1.val) * D + idx.2.1.val))⟩
+    ⟨fun idx => (s.readMem qReg ((s.pid * M + idx.1.val) * D + idx.2.1.val))⟩
   let s0 :=
     ((((((((s.setReg "pid" .nat [] (Tile.scalar s.pid))
       ).setReg "offs_m" .nat [M] (Tile.vec fun i : Fin M => s.pid * M + i.val)

@@ -239,7 +239,7 @@ theorem Implements.intro (io : Meta3MaskedTileKernelIO₁)
                 (vals (⟨0, by decide⟩ : Fin 4) (⟨0, by decide⟩ : Fin 1))
                 (vals (⟨1, by decide⟩ : Fin 4) (⟨0, by decide⟩ : Fin 1))
                 (vals (⟨2, by decide⟩ : Fin 4) (⟨0, by decide⟩ : Fin 1)) i)
-            = vals (⟨3, by decide⟩ : Fin 4) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨3, by decide⟩ : Fin 4) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -302,6 +302,7 @@ theorem Implements.intro (io : Meta3MaskedTileKernelIO₁)
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
+    refine congrArg Ext.fin ?_
     show f pid m1 m2 m3
         (fun i => xs ((TileShape.allIndices io.shape).get (tilePos io.shape i)))
         ((TileShape.allIndices io.shape).get j)
@@ -486,7 +487,7 @@ theorem Implements.intro (io : Meta1MaskedTileKernelIO₁)
           s₀.readMem io.inp
               (io.read s₀.pid
                 (vals (⟨0, by decide⟩ : Fin 2) (⟨0, by decide⟩ : Fin 1)) i)
-            = vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -535,6 +536,7 @@ theorem Implements.intro (io : Meta1MaskedTileKernelIO₁)
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
+    refine congrArg Ext.fin ?_
     show f pid m
         (fun i => xs ((TileShape.allIndices io.shape).get (tilePos io.shape i)))
         ((TileShape.allIndices io.shape).get j)
@@ -754,7 +756,7 @@ theorem Implements.intro (io : Meta1MaskedTileShapedKernelIO₂)
           s₀.readMem io.in1
               (io.read1 (s₀.pids 0) (s₀.pids 1)
                 (vals (⟨0, by decide⟩ : Fin 3) (⟨0, by decide⟩ : Fin 1)) i)
-            = vals (⟨1, by decide⟩ : Fin 3) (tilePos io.shape1 i) := by
+            = Ext.fin (vals (⟨1, by decide⟩ : Fin 3) (tilePos io.shape1 i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -765,7 +767,7 @@ theorem Implements.intro (io : Meta1MaskedTileShapedKernelIO₂)
           s₀.readMem io.in2
               (io.read2 (s₀.pids 0) (s₀.pids 1)
                 (vals (⟨0, by decide⟩ : Fin 3) (⟨0, by decide⟩ : Fin 1)) i)
-            = vals (⟨2, by decide⟩ : Fin 3) (tilePos io.shape2 i) := by
+            = Ext.fin (vals (⟨2, by decide⟩ : Fin 3) (tilePos io.shape2 i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -820,6 +822,7 @@ theorem Implements.intro (io : Meta1MaskedTileShapedKernelIO₂)
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
+    refine congrArg Ext.fin ?_
     show f pid₀ pid₁ m
         (fun i =>
           xs ((TileShape.allIndices io.shape1).get (tilePos io.shape1 i)))

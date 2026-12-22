@@ -22,7 +22,7 @@ set_option linter.unusedSimpArgs false
 /-- A masked scatter-store `foldl` leaves an offset `o` untouched if no active
 (`mask k`) lane writes to it. -/
 theorem foldl_store_preserve {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (mask : α → Bool) (o : Nat) (l : List α)
+    (offsetFn : α → Nat) (valueFn : α → Ext) (mask : α → Bool) (o : Nat) (l : List α)
     (s : BlockState) (hnot : ∀ k ∈ l, mask k → offsetFn k ≠ o) :
     (l.foldl (fun acc k => if mask k then acc.writeMem region (offsetFn k) (valueFn k) else acc) s).readMem region o
       = s.readMem region o := by
@@ -41,7 +41,7 @@ theorem foldl_store_preserve {α : Type} {region : RegionName}
 /-- Readback at offset `O` of a masked scatter-store `foldl`: if a unique active
 lane `a` writes `O`, the readback is its value `vfn a`. -/
 theorem foldl_store_at {α : Type} {region : RegionName}
-    (ofn : α → Nat) (vfn : α → ℝ) (mask : α → Bool) (O : Nat) (l : List α)
+    (ofn : α → Nat) (vfn : α → Ext) (mask : α → Bool) (O : Nat) (l : List α)
     (s : BlockState) (a : α) (ha : a ∈ l) (hma : mask a) (hoa : ofn a = O)
     (huniq : ∀ b ∈ l, mask b → ofn b = O → b = a)
     (hnodup : l.Nodup) :
@@ -69,7 +69,7 @@ theorem foldl_store_at {α : Type} {region : RegionName}
 
 /-- A masked scatter-store `foldl` leaves all registers untouched. -/
 theorem foldl_store_regs {α : Type} {region : RegionName}
-    (ofn : α → Nat) (vfn : α → ℝ) (mask : α → Bool) (l : List α) (s : BlockState)
+    (ofn : α → Nat) (vfn : α → Ext) (mask : α → Bool) (l : List α) (s : BlockState)
     (dtype : TileDType) (shape : TileShape) (name : RegName) :
     (l.foldl (fun acc k => if mask k then acc.writeMem region (ofn k) (vfn k) else acc) s).regs dtype shape name
       = s.regs dtype shape name := by
@@ -79,7 +79,7 @@ theorem foldl_store_regs {α : Type} {region : RegionName}
 
 /-- A masked scatter-store `foldl` leaves the program ids untouched. -/
 theorem foldl_store_pids {α : Type} {region : RegionName}
-    (ofn : α → Nat) (vfn : α → ℝ) (mask : α → Bool) (l : List α) (s : BlockState) :
+    (ofn : α → Nat) (vfn : α → Ext) (mask : α → Bool) (l : List α) (s : BlockState) :
     (l.foldl (fun acc k => if mask k then acc.writeMem region (ofn k) (vfn k) else acc) s).pids = s.pids := by
   induction l generalizing s with
   | nil => rfl
@@ -88,7 +88,7 @@ theorem foldl_store_pids {α : Type} {region : RegionName}
 /-- A masked scatter-store `foldl` into `region` leaves any other region `r`
 untouched. -/
 theorem foldl_store_other_region {α : Type} {region : RegionName}
-    (ofn : α → Nat) (vfn : α → ℝ) (mask : α → Bool) (l : List α) (s : BlockState)
+    (ofn : α → Nat) (vfn : α → Ext) (mask : α → Bool) (l : List α) (s : BlockState)
     (r : RegionName) (ofs : Nat) (hr : r ≠ region) :
     (l.foldl (fun acc k => if mask k then acc.writeMem region (ofn k) (vfn k) else acc) s).readMem r ofs
       = s.readMem r ofs := by
@@ -134,7 +134,7 @@ theorem foldl_writeMemTyped_fp16_preserve {α : Type} {region : RegionName}
       unfold BlockState.writeMemTyped BlockState.writeMemAs
       change
         (if region = region ∧ o = offsetFn hd then
-          MemCell.of .fp16 (FloatDType.fp16.ofReal (FloatDType.fp16.storeValue (valueFn hd)))
+          MemCell.of .fp16 (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn hd)))
         else s.mem region o) = s.mem region o
       rw [if_neg (by intro hsame; exact hhd hsame.2.symm)]
 
@@ -162,7 +162,7 @@ theorem foldl_writeMemTyped_fp16_preserve_masked {α : Type} {region : RegionNam
         unfold BlockState.writeMemTyped BlockState.writeMemAs
         change
           (if region = region ∧ o = offsetFn hd then
-            MemCell.of .fp16 (FloatDType.fp16.ofReal (FloatDType.fp16.storeValue (valueFn hd)))
+            MemCell.of .fp16 (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn hd)))
           else s.mem region o) = s.mem region o
         rw [if_neg (by intro hsame; exact hhd hsame.2.symm)]
       · have hmaskhd' : mask hd = Bool.false := by
@@ -182,7 +182,7 @@ theorem scatter_memcell_fp16_nd {region : RegionName} {shape : TileShape}
        (fun acc k => acc.writeMemTyped .fp16 region (offsetFn k) (valueFn k))
        s).mem region (offsetFn i)
     = MemCell.of .fp16
-        (FloatDType.fp16.ofReal (FloatDType.fp16.storeValue (valueFn i))) := by
+        (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn i))) := by
   let l := TileShape.allIndices shape
   obtain ⟨l₁, l₂, hl⟩ := List.append_of_mem (TileShape.mem_allIndices shape i)
   have h_nodup := TileShape.allIndices_nodup shape
@@ -190,7 +190,7 @@ theorem scatter_memcell_fp16_nd {region : RegionName} {shape : TileShape}
        (fun acc k => acc.writeMemTyped .fp16 region (offsetFn k) (valueFn k))
        s).mem region (offsetFn i))
     = MemCell.of .fp16
-        (FloatDType.fp16.ofReal (FloatDType.fp16.storeValue (valueFn i)))
+        (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn i)))
   rw [hl] at h_nodup
   rw [List.nodup_append, List.nodup_cons] at h_nodup
   obtain ⟨_, ⟨hi_notin_l2, _⟩, _⟩ := h_nodup
@@ -205,12 +205,12 @@ theorem scatter_memcell_fp16_nd {region : RegionName} {shape : TileShape}
   unfold BlockState.writeMemTyped BlockState.writeMemAs
   change
     (if region = region ∧ offsetFn i = offsetFn i then
-      MemCell.of .fp16 (FloatDType.fp16.ofReal (FloatDType.fp16.storeValue (valueFn i)))
+      MemCell.of .fp16 (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn i)))
     else
       (List.foldl
         (fun acc k => acc.writeMemTyped .fp16 region (offsetFn k) (valueFn k))
         s l₁).mem region (offsetFn i))
-      = MemCell.of .fp16 (FloatDType.fp16.ofReal (FloatDType.fp16.storeValue (valueFn i)))
+      = MemCell.of .fp16 (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn i)))
   rw [if_pos ⟨rfl, rfl⟩]
 
 /-- Readback of a `P`-masked fp16 scatter store at lane `i`'s offset: the stored
@@ -225,7 +225,7 @@ theorem scatter_memcell_fp16_prop_masked_nd {region : RegionName} {shape : TileS
          if P k then acc.writeMemTyped .fp16 region (offsetFn k) (valueFn k) else acc)
        s).mem region (offsetFn i)
     = if P i then
-        MemCell.of .fp16 (FloatDType.fp16.ofReal (FloatDType.fp16.storeValue (valueFn i)))
+        MemCell.of .fp16 (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn i)))
       else
         s.mem region (offsetFn i) := by
   let l := TileShape.allIndices shape
@@ -236,7 +236,7 @@ theorem scatter_memcell_fp16_prop_masked_nd {region : RegionName} {shape : TileS
          if P k then acc.writeMemTyped .fp16 region (offsetFn k) (valueFn k) else acc)
        s).mem region (offsetFn i))
     = if P i then
-        MemCell.of .fp16 (FloatDType.fp16.ofReal (FloatDType.fp16.storeValue (valueFn i)))
+        MemCell.of .fp16 (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn i)))
       else
         s.mem region (offsetFn i)
   rw [hl] at h_nodup
@@ -279,7 +279,7 @@ theorem scatter_memcell_fp16_prop_masked_nd {region : RegionName} {shape : TileS
 /-- A proposition-masked scatter store preserves the full memory cell when
 no active lane writes to its region and offset. -/
 theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (P : α → Prop) [DecidablePred P]
+    (offsetFn : α → Nat) (valueFn : α → Ext) (P : α → Prop) [DecidablePred P]
     (r : RegionName) (o : Nat) (l : List α) (s : BlockState)
     (hnot : ∀ k ∈ l, P k → ¬(region = r ∧ offsetFn k = o)) :
     (l.foldl (fun acc k =>
@@ -301,7 +301,7 @@ theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
 /-- Full-cell frame for a proposition-masked scatter store: either the
 region differs or every active lane writes to a different offset. -/
 theorem foldl_writeMem_frame {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (P : α → Prop) [DecidablePred P]
+    (offsetFn : α → Nat) (valueFn : α → Ext) (P : α → Prop) [DecidablePred P]
     (R : RegionName) (off : Nat) :
     ∀ l : List α, (R ≠ region ∨ ∀ k ∈ l, P k → offsetFn k ≠ off) →
       ∀ s : BlockState,

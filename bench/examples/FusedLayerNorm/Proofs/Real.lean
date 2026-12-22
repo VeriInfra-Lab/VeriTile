@@ -119,7 +119,7 @@ theorem twoPass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' :
     (hb : ∀ i : Fin N, s.readMem "beta" i.val = bs i) :
     ∃ t, exec (twoPassMathKernel "x" "gamma" "beta" "y" N stride ε).toAlgKernel s = some t ∧
       (∀ i : Fin N, t.readMem "y" (s.pid * stride + i.val) =
-        (xs i - twoPassMean xs) / Real.sqrt (twoPassS xs / N + ε) * gs i + bs i) ∧
+        Ext.fin ((xs i - twoPassMean xs) / Real.sqrt (twoPassS xs / N + ε) * gs i + bs i)) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin N, o ≠ s.pid * stride + i.val) →
         t.mem r o = s.mem r o) := by
   rw [twoPass_algorithm]
@@ -155,6 +155,80 @@ theorem twoPass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' :
           (fun k _ => Ne.symm (ho k.1)) _).trans rfl
       · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
 
+/-- What the fused kernel stores for every `ε`, with no sign condition: each
+output cell holds the value of the kernel's own expression,
+`(x - mean) * (1 / sqrt(var + ε)) * γ + β`. For `ε ≤ 0` the
+square root can be zero or of a negative number, and the cell then holds the
+infinity or NaN that the division or the square root gives. -/
+theorem fused_region_cells (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (s : BlockState)
+    (xs gs bs : Fin N → ℝ)
+    (hx : InputRowLoadedAt s "x" stride N xs)
+    (hg : ∀ i : Fin N, s.readMem "gamma" i.val = gs i)
+    (hb : ∀ i : Fin N, s.readMem "beta" i.val = bs i) :
+    ∃ t, exec (fusedMathKernel "x" "gamma" "beta" "y" N stride ε).toAlgKernel s = some t ∧
+      (∀ i : Fin N, t.readMem "y" (s.pid * stride + i.val) =
+        Ext.realAdd (Ext.realMul
+          (Ext.realMul (Ext.fin (xs i - twoPassMean xs))
+            (Ext.realDiv (Ext.fin 1) (Ext.realSqrt (Ext.fin (twoPassS xs / N + ε)))))
+          (Ext.fin (gs i))) (Ext.fin (bs i))) ∧
+      (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin N, o ≠ s.pid * stride + i.val) →
+        t.mem r o = s.mem r o) := by
+  rw [fused_algorithm]
+  have hmod : N % 18446744073709551616 = N := Nat.mod_eq_of_lt hWord
+  obtain ⟨t, he, hM, hS, hp, _, hmem⟩ := WelfordCorrect.welford_loop_run N stride "x" s xs hx
+  have hxt : ∀ i : Fin N, t.readMem "x" (s.pid * stride + i.val) = xs i := by
+    intro i
+    exact (BlockState.readMem_congr (hmem _ _)).trans (hx i)
+  have hgt : ∀ i : Fin N, t.readMem "gamma" i.val = gs i := by
+    intro i
+    exact (BlockState.readMem_congr (hmem _ _)).trans (hg i)
+  have hbt : ∀ i : Fin N, t.readMem "beta" i.val = bs i := by
+    intro i
+    exact (BlockState.readMem_congr (hmem _ _)).trans (hb i)
+  have hinj : Function.Injective (fun i : TileIndex [N] => s.pids 0 * stride + i.1.val) := by
+    rintro ⟨a, _⟩ ⟨b, _⟩ hab
+    obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
+    rfl
+  simp only [BlockState.pid_eq] at hp hxt ⊢
+  simp [fused_algorithm, fusedStatements, affineTail, WelfordCorrect.onlineStatements, exec, stepStmts, stepStmt, evalOp.eq_def,
+    hmod, Tile.bop, Tile.uop, Tile.natToReal, hBlock, hBlock']
+  have hzero : (0.0 : ℝ) = 0 := by norm_num
+  simp only [hzero]
+  simp only [WelfordCorrect.loopInitial] at he
+  rw [he]
+  simp [hM, hS, hp, NumericDType.add, NumericDType.mul,
+    NumericDType.sub, NumericDType.div]
+  refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
+  · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
+    have hN0 : (N : ℝ) ≠ 0 := by
+      exact_mod_cast (Nat.pos_of_isPowerOfTwo hBlock).ne'
+    simp [hxt, hgt, hbt, hN0]
+  · rcases hmiss with hr | ho
+    · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans (hmem r o)
+    · by_cases hr : r = "y"
+      · subst r
+        exact (BlockState.foldl_writeMem_mem_preserve_unhit _ _ _ o
+          (fun k _ => Ne.symm (ho k.1)) _).trans (hmem _ o)
+      · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans (hmem r o)
+
+/-- With `var + ε < 0` the square root is NaN, and every output cell holds
+NaN. -/
+theorem fused_region_negative (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
+    (hWord : N < 2^64) (ε : ℝ) (s : BlockState) (xs gs bs : Fin N → ℝ)
+    (hx : InputRowLoadedAt s "x" stride N xs)
+    (hg : ∀ i : Fin N, s.readMem "gamma" i.val = gs i)
+    (hb : ∀ i : Fin N, s.readMem "beta" i.val = bs i)
+    (hneg : twoPassS xs / N + ε < 0) :
+    ∃ t, exec (fusedMathKernel "x" "gamma" "beta" "y" N stride ε).toAlgKernel s = some t ∧
+      ∀ i : Fin N, t.readMem "y" (s.pid * stride + i.val) = Ext.nan := by
+  obtain ⟨t, he, hv, _⟩ := fused_region_cells N stride hBlock hBlock' hWord ε s xs gs bs hx hg hb
+  refine ⟨t, he, fun i => ?_⟩
+  rw [hv i]
+  have hsqrt : Ext.realSqrt (Ext.fin (twoPassS xs / N + ε)) = Ext.nan := by
+    simp [Ext.realSqrt, hneg]
+  rw [hsqrt]
+  rfl
+
 theorem fused_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (s : BlockState)
     (xs gs bs : Fin N → ℝ)
     (hx : InputRowLoadedAt s "x" stride N xs)
@@ -162,7 +236,7 @@ theorem fused_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N
     (hb : ∀ i : Fin N, s.readMem "beta" i.val = bs i) :
     ∃ t, exec (fusedMathKernel "x" "gamma" "beta" "y" N stride ε).toAlgKernel s = some t ∧
       (∀ i : Fin N, t.readMem "y" (s.pid * stride + i.val) =
-        (xs i - twoPassMean xs) / Real.sqrt (twoPassS xs / N + ε) * gs i + bs i) ∧
+        Ext.fin ((xs i - twoPassMean xs) / Real.sqrt (twoPassS xs / N + ε) * gs i + bs i)) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin N, o ≠ s.pid * stride + i.val) →
         t.mem r o = s.mem r o) := by
   rw [fused_algorithm]

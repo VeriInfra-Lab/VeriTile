@@ -215,7 +215,7 @@ theorem Implements.intro (io : GatherTileKernelIO)
               (io.read s₀.pid
                 (fun k =>
                   vals (⟨0, by decide⟩ : Fin 2) (tilePos io.shapeIdx k)) j)
-            = vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape j) := by
+            = Ext.fin (vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape j)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -269,6 +269,7 @@ theorem Implements.intro (io : GatherTileKernelIO)
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
+    refine congrArg Ext.fin ?_
     show f pid
         (fun k => ids ((TileShape.allIndices io.shapeIdx).get
           (tilePos io.shapeIdx k)))
@@ -398,7 +399,7 @@ theorem ImplementsR.intro (io : GatherTileKernelIO) {R : MachineModel}
               (io.read s₀.pid
                 (fun k =>
                   vals (⟨0, by decide⟩ : Fin 2) (tilePos io.shapeIdx k)) j)
-            = vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape j) := by
+            = Ext.fin (vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape j)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]

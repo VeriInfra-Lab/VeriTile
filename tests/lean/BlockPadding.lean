@@ -13,7 +13,7 @@ private def ptr : Op .blockPtr [2] :=
 theorem real_unspecified (s : BlockState) :
     (evalOp (.load .real (.blockPtr ptr [0]) .none .unspecified) s).map
       (fun v => (v.data (0, PUnit.unit), v.data (1, PUnit.unit))) =
-      some (Ext.fin (s.readMem "x" 9), Ext.fin (s.undef "x" 11)) := by
+      some ((s.readMem "x" 9), Ext.fin (s.undef "x" 11)) := by
   simp [evalOp, ptr, TileShape.indexToList, BlockState.paddingValue,
     BlockState.unspecifiedValue]
 
@@ -25,7 +25,7 @@ theorem zero_ignores_oracle (s : BlockState) :
 theorem nan_ignores_oracle (s : BlockState) :
     (evalOp (.load .real (.blockPtr ptr [0]) .none .nan) s).map
       (fun v => (v.data (0, PUnit.unit), v.data (1, PUnit.unit))) =
-      some (Ext.fin (s.readMem "x" 9), Ext.nan) := by
+      some ((s.readMem "x" 9), Ext.nan) := by
   simp [evalOp, ptr, TileShape.indexToList, BlockState.paddingValue,
     BlockState.nanCarrier]
 
@@ -38,7 +38,7 @@ theorem nan_integer_is_zero (s : BlockState) :
 
 theorem unchecked_reads_ignore_padding (s : BlockState) (padding : PaddingOption) :
     (evalOp (.load .real (.blockPtr ptr []) .none padding) s).map
-      (fun v => v.data (1, PUnit.unit)) = some (Ext.fin (s.readMem "x" 11)) := by
+      (fun v => v.data (1, PUnit.unit)) = some ((s.readMem "x" 11)) := by
   simp [evalOp, ptr, TileShape.indexToList]
 
 theorem rounding_model_keeps_unspecified (R : RoundingModel) (s : BlockState) :

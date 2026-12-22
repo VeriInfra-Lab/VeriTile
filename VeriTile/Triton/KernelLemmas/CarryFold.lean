@@ -105,7 +105,7 @@ namespace BlockState
 /-- An unmasked `writeMem` scatter leaves the program ids alone. The unmasked
 companion of `foldl_writeMem_prop_masked_pids`. -/
 theorem foldl_writeMem_pids {α : Type} (region : RegionName)
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (l : List α) (s : BlockState) :
+    (offsetFn : α → Nat) (valueFn : α → Ext) (l : List α) (s : BlockState) :
     ((l.foldl (fun acc k => acc.writeMem region (offsetFn k) (valueFn k)) s).pids)
       = s.pids := by
   induction l generalizing s with
@@ -117,7 +117,7 @@ cells untouched.  The masked companion of
 `foldl_writeMem_mem_preserve_other_region`; stated on `mem` rather than
 `readMem` because that is the field `AgreeOutsideRegion` pins. -/
 theorem foldl_writeMem_prop_masked_mem_preserve_other_region {α : Type}
-    {region : RegionName} (offsetFn : α → Nat) (valueFn : α → ℝ)
+    {region : RegionName} (offsetFn : α → Nat) (valueFn : α → Ext)
     (P : α → Prop) [DecidablePred P] (l : List α)
     (r : RegionName) (hr : r ≠ region) (o : Nat) :
     ∀ s : BlockState,

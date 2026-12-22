@@ -296,8 +296,8 @@ noncomputable def denoteKernel (k : ComputeKernel) (flat : RegionName)
   | .ok alg =>
     (exec ((FlatAlloc.ofList flat regs).flattenKernel alg)
         ((FlatAlloc.ofList flat regs).flattenState
-          (DenoteSlot.state pid slots))).map
-      (fun sF => sF.readMem (FlatAlloc.ofList flat regs).flat
-        ((FlatAlloc.ofList flat regs).addr outRegion outOff))
+          (DenoteSlot.state pid slots))).bind
+      (fun sF => (sF.readMem (FlatAlloc.ofList flat regs).flat
+        ((FlatAlloc.ofList flat regs).addr outRegion outOff)).toReal?)
 
 end VeriTile.Triton

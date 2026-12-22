@@ -884,7 +884,7 @@ def linearOutView (outReg : RegionName) (N : Nat) : TensorView [N] :=
 noncomputable def argmax2ExpectedIndex (s : BlockState) (xReg : RegionName) : Nat :=
   by
     classical
-    exact if s.readMem xReg 0 < s.readMem xReg 1 then 1 else 0
+    exact if (s.readMem xReg 0).lt (s.readMem xReg 1) then 1 else 0
 
 theorem argmax2_index_store_exec_correct
     (xReg outReg : RegionName) (s : BlockState) :
@@ -950,7 +950,7 @@ theorem indirect_load_correct_exec_view
     TensorView.observe
         (exec (indirectLoadCoreKernel idxReg dataReg outReg N stride) s)
         (linearOutView outReg N) i =
-      some (IndirectView.observe (indirectLoadView idxReg dataReg N stride) s i PUnit.unit) := by
+      (IndirectView.observe (indirectLoadView idxReg dataReg N stride) s i PUnit.unit).toReal? := by
   simp [indirectLoadCoreKernel, indirectLoadView, linearOutView, exec, stepStmts,
     stepStmt, evalOp, TensorView.observe, observeTileAt, TensorView.offset,
     Offset.strided, Tile.ptrAdd, Tile.bop, hBlock, hBlock']
@@ -972,8 +972,8 @@ specification indirect_load_correct_view
       (fun s0 s' =>
         s0 = s →
         TensorView.observe (some s') (linearOutView outReg N) i =
-          some (IndirectView.observe (indirectLoadView idxReg dataReg N stride)
-            s i PUnit.unit)) := by
+          (IndirectView.observe (indirectLoadView idxReg dataReg N stride)
+            s i PUnit.unit).toReal?) := by
   apply ComputeKernel.computeCorrect_of_toAlgKernel rfl
   intro s0 s' hExec hs0
   subst s0
@@ -1287,7 +1287,7 @@ example :
     (({ mem := fun _ _ => MemCell.of .fp32 (Ext.fin (5 : ℝ))
       , regs := fun _ _ _ => none
       , pids := fun _ => 0
-      , undef := fun _ _ => 0 } : BlockState).eraseDType).readMem "X" 0 = 5 := by
+      , undef := fun _ _ => 0 } : BlockState).eraseDType).readMem "X" 0 = Ext.fin 5 := by
   rfl
 
 /-- `tl.load(p, mask=m)` with no `other=` uses `s.undef` for masked-off lanes. -/

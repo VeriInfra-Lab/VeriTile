@@ -137,7 +137,9 @@ theorem optimized_strict_run (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPo
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hx, Ext.realExp, Ext.realLog, FloatDType.cast]
-    split <;> simp_all [fun t : ℝ => not_lt.mpr (Real.exp_pos t).le]
+    intro h
+    rw [if_neg (fun hc => absurd (h hc.1) (not_lt.mpr hc.2))]
+    simp [(Real.exp_pos (xs i)).not_gt, (Real.exp_pos (xs i)).ne']
   · rcases hmiss with hr | ho
     · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
     · by_cases hr : r = yReg

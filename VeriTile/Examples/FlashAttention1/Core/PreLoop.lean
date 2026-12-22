@@ -17,7 +17,7 @@ private def fa1PreLoopStridedState (qReg : RegionName) (M D : Nat)
   let qPtrs : Tile .nat [M, D] :=
     ⟨fun idx => qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD⟩
   let qLoaded : Tile .real [M, D] :=
-    ⟨fun idx => Ext.fin (s.readMem qReg
+    ⟨fun idx => (s.readMem qReg
       (qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD))⟩
   ((((((((((((((s.setReg "pid_qb" .nat [] (Tile.scalar (s.pids 0)))
     ).setReg "pid_h" .nat [] (Tile.scalar (s.pids 1))
@@ -50,7 +50,7 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
   let qPtrs : Tile .nat [M, D] :=
     ⟨fun idx => qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD⟩
   let qLoaded : Tile .real [M, D] :=
-    ⟨fun idx => Ext.fin (s.readMem qReg
+    ⟨fun idx => (s.readMem qReg
       (qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD))⟩
   let s1 : BlockState :=
     BlockState.setReg s "pid_qb" .nat [] (Tile.scalar (s.pids 0))
@@ -319,7 +319,7 @@ theorem fa1_preLoop_correct_strided
   let qPtrs : Tile .nat [M, D] :=
     ⟨fun idx => qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD⟩
   let qLoaded : Tile .real [M, D] :=
-    ⟨fun idx => Ext.fin (s.readMem qReg
+    ⟨fun idx => (s.readMem qReg
       (qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD))⟩
   let s0 := fa1PreLoopStridedState qReg M D sQB sQH sQS sQD sKB sKH sVB sVH sOB sOH s
   have hQ_loaded_eq : qLoaded = Tile.ofReal Q := by
@@ -393,7 +393,7 @@ theorem fa1_preLoop_correct_strided_causal
   let qPtrs : Tile .nat [M, D] :=
     ⟨fun idx => qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD⟩
   let qLoaded : Tile .real [M, D] :=
-    ⟨fun idx => Ext.fin (s.readMem qReg
+    ⟨fun idx => (s.readMem qReg
       (qBase + (s.pids 0 * M + idx.1.val) * sQS + idx.2.1.val * sQD))⟩
   let s0 := fa1PreLoopStridedState qReg M D sQB sQH sQS sQD sKB sKH sVB sVH sOB sOH s
   have hQ_loaded_eq : qLoaded = Tile.ofReal Q := by

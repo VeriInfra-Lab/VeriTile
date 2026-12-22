@@ -152,7 +152,7 @@ theorem fa1_preLoop_correct
   let qPtrs : Tile .nat [M, D] :=
     ⟨fun idx => (s.pid * M + idx.1.val) * D + idx.2.1.val⟩
   let qLoaded : Tile .real [M, D] :=
-    ⟨fun idx => Ext.fin (s.readMem qReg ((s.pid * M + idx.1.val) * D + idx.2.1.val))⟩
+    ⟨fun idx => (s.readMem qReg ((s.pid * M + idx.1.val) * D + idx.2.1.val))⟩
   let s0 :=
     ((((((((s.setReg "pid" .nat [] (Tile.scalar s.pid))
       ).setReg "offs_m" .nat [M] (Tile.vec fun i : Fin M => s.pid * M + i.val)
@@ -795,7 +795,7 @@ theorem fa1_block_load_tile_eq
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) X)
     (n : Nat) (hn : n < numKVBlocks) :
     (⟨fun idx : TileIndex [Bk, D] =>
-        Ext.fin (s.readMem region ((n * Bk + idx.1.val) * D + idx.2.1.val))⟩
+        (s.readMem region ((n * Bk + idx.1.val) * D + idx.2.1.val))⟩
       : Tile .real [Bk, D])
       =
       Tile.ofReal (fun idx : TileIndex [Bk, D] =>
@@ -803,7 +803,7 @@ theorem fa1_block_load_tile_eq
           idx.2.1, PUnit.unit)) := by
   ext idx
   rw [Tile.ofReal_data]
-  exact congrArg Ext.fin (fa1_block_read region s X hX n hn idx.1 idx.2.1)
+  exact fa1_block_read region s X hX n hn idx.1 idx.2.1
 
 /-- Strided variant of `fa1_block_read`: reading the `n`-th KV block at
 the strided address `base + (n*Bk + j) * sN + d * sD` recovers the
@@ -845,7 +845,7 @@ theorem fa1_block_load_tile_eq_strided
           base + idx.1.val * sN + idx.2.1.val * sD) X)
     (n : Nat) (hn : n < numKVBlocks) :
     (⟨fun idx : TileIndex [Bk, D] =>
-        Ext.fin (s.readMem region
+        (s.readMem region
           (base + (n * Bk + idx.1.val) * sN + idx.2.1.val * sD))⟩
       : Tile .real [Bk, D])
       =
@@ -854,7 +854,7 @@ theorem fa1_block_load_tile_eq_strided
           idx.2.1, PUnit.unit)) := by
   ext idx
   rw [Tile.ofReal_data]
-  exact congrArg Ext.fin
+  exact
     (fa1_block_read_strided region s base sN sD X hX n hn idx.1 idx.2.1)
 
 

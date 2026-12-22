@@ -51,13 +51,13 @@ private theorem twopass_strict (N stride g : Nat) (hBlock : N.isPowerOfTwo)
     · have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
       simp only [twopassGridIO, twopassIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply, hi, Nat.zero_add]
-      refine congrArg Ext.fin (hm.trans ?_)
+      refine hm.trans (congrArg Ext.fin ?_)
       simp [twoPassMean]
       rfl
     · have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
       simp only [twopassGridIO, twopassIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply, hi, Nat.zero_add]
-      refine congrArg Ext.fin (hv.trans ?_)
+      refine hv.trans (congrArg Ext.fin ?_)
       simp [twoPassS, twoPassMean]
       rfl
     · apply hf r o
@@ -114,14 +114,14 @@ private theorem online_strict (N stride g : Nat) (hWord : N < 2^64) (hN : 0 < N)
       simp only [onlineGridIO, onlineIO, twopassIO, KernelIO₁ₓ₂.withKernel,
         BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply, hi, Nat.zero_add]
-      refine congrArg Ext.fin (hm.trans ?_)
+      refine hm.trans (congrArg Ext.fin ?_)
       simp [twoPassMean]
       rfl
     · have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
       simp only [onlineGridIO, onlineIO, twopassIO, KernelIO₁ₓ₂.withKernel,
         BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply, hi, Nat.zero_add]
-      refine congrArg Ext.fin (hv.trans ?_)
+      refine hv.trans (congrArg Ext.fin ?_)
       simp [twoPassS, twoPassMean]
       rfl
     · apply hf r o

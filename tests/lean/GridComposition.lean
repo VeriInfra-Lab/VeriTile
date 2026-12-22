@@ -186,9 +186,9 @@ specification splitKAtomicAdd_launched_sum
   classical
   rw [hLaunch.observeAtomicCell outReg 0 hNoOrdinaryWrite]
   congr 1
-  exact Finset.sum_congr rfl (by
+  exact congrArg Ext.fin (Finset.sum_congr rfl (by
     intro idx hidx
-    exact hContrib idx hidx)
+    exact hContrib idx hidx))
 
 /-- Order-sensitive atomic launcher smoke.
 

@@ -53,8 +53,8 @@ theorem batch_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
     ∃ s1, execR (MachineModel.strict R)
         (Kernels.batchSoftmaxKernel ⟨"x"⟩ ⟨"y"⟩ B).eraseDType.toAlgKernel s = some s1 ∧
       (∀ i : Fin B, s1.readMem "y" (s.pid * B + i.val) =
-        Real.exp (xs i - TiledSoftmax.tileMax hB xs) /
-          ∑ j, Real.exp (xs j - TiledSoftmax.tileMax hB xs)) ∧
+        Ext.fin (Real.exp (xs i - TiledSoftmax.tileMax hB xs) /
+          ∑ j, Real.exp (xs j - TiledSoftmax.tileMax hB xs))) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin B, o ≠ s.pid * B + i.val) →
         s1.mem r o = s.mem r o) := by
   have hinj : Function.Injective (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) := by

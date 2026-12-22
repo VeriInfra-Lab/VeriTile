@@ -38,9 +38,9 @@ theorem add_kernel_masked_correct
     (h_y : ∀ j : Fin blockSize, s.pid * blockSize + j.val < nElements →
       s.readMem yReg (s.pid * blockSize + j.val) = ys j) :
     ∀ i : Fin blockSize,
-      observeAt (exec (flat_vector_addKernel xReg yReg outReg blockSize nElements) s)
-                outReg blockSize s.pid i
-        = some (if s.pid * blockSize + i.val < nElements then xs i + ys i
+      (exec (flat_vector_addKernel xReg yReg outReg blockSize nElements) s).map
+          (·.readMem outReg (s.pid * blockSize + i.val))
+        = some (if s.pid * blockSize + i.val < nElements then Ext.fin (xs i + ys i)
                 else s.readMem outReg (s.pid * blockSize + i.val)) := by
   intro i
   have h_inj : Function.Injective
@@ -48,7 +48,7 @@ theorem add_kernel_masked_correct
     rintro ⟨a, _⟩ ⟨b, _⟩ hab
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
-  simp [observeAt, exec, flat_vector_addKernel, stepStmts, stepStmt, evalOp,
+  simp [exec, flat_vector_addKernel, stepStmts, stepStmt, evalOp,
         Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul,
         ComparableDType.lt, hBlock, hBlock']
   rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ h_inj (i, PUnit.unit)]
@@ -59,7 +59,7 @@ theorem add_kernel_masked_correct
 /-- A masked scatter-store `foldl` leaves every memory cell it does not
 actively hit unchanged (cell-level frame for the masked store). -/
 private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (P : α → Prop) [DecidablePred P]
+    (offsetFn : α → Nat) (valueFn : α → Ext) (P : α → Prop) [DecidablePred P]
     (r : RegionName) (o : Nat) (l : List α) (s : BlockState)
     (hnot : ∀ k ∈ l, P k → ¬(region = r ∧ offsetFn k = o)) :
     (l.foldl (fun acc k =>
@@ -126,12 +126,12 @@ theorem addKernelMasked_region_run (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock
   | none =>
       have := hobs ⟨0, hB⟩
       rw [hsrc] at this
-      simp [observeAt] at this
+      simp at this
   | some s1 =>
       refine ⟨s1, rfl, fun j hj => ?_, fun r o hcond => ?_⟩
       · have := hobs j
         rw [hsrc] at this
-        simpa [observeAt, hj] using this
+        simpa [hj] using this
       · refine addKernelMasked_frame (hBlock := hBlock) (hBlock' := hBlock') ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B n s₀ s1 hsrc r o
           (fun i hi ⟨hr, ho⟩ => ?_)
         rcases hcond with hne | hno

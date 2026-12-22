@@ -170,12 +170,13 @@ theorem candidate_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B 鈮
       swap
       路 exact mul_pos (Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty)
           (Real.exp_pos _)
-      exact hp _
+      exact congrArg Ext.fin (hp _)
     路 simp_all
       rw [Ext.realLog_some]
       swap
       路 exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty
-      exact hs _
+      rw [Ext.realAdd_coe_coe]
+      exact congrArg Ext.fin (hs _)
   路 intro r o hmiss
     rw [BlockState.writeMem_mem]
     apply if_neg

@@ -384,11 +384,13 @@ private theorem online_softmax_step
         (s.setReg "i" .nat [] (Tile.scalar i)) = some s' ∧
       P_online_softmax xs xReg origin (i + 1) s' := by
   rcases hP with ⟨hm, hl, hpidReg, hpid, hX, hmem⟩
-  let xi : ℝ := s.readMem xReg (origin.pid * N + i)
-  have hxi : xi = xs ⟨i, hi⟩ := by
+  let xi : ℝ := xs ⟨i, hi⟩
+  have hxi : xi = xs ⟨i, hi⟩ := rfl
+  have hxmem : s.readMem xReg (origin.pid * N + i) = Ext.fin xi := by
     have hx := hX ⟨i, hi⟩
     rw [hpid] at hx
     exact hx
+  simp only [BlockState.readMem] at hxmem
   -- Math model values now live in `Ext`.
   let mOld : Ext := onlineSoftmaxM xs i
   let lOld : Ext := onlineSoftmaxL xs i
@@ -406,7 +408,7 @@ private theorem online_softmax_step
   refine ⟨s'', ?_, ?_⟩
   · simp [onlineSoftmaxLoopBody, stepStmts, stepStmt, Tile.bop,
       Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.sub,
-      BlockState.readMem, hm, hl, hpidReg, xi, mOld, lOld, mNew, lNew,
+      BlockState.readMem, hxmem, hm, hl, hpidReg, xi, mOld, lOld, mNew, lNew,
       s', s'', BlockState.setReg]
   · -- P_online_softmax holds at i+1 in s''.
     have h_recM : onlineSoftmaxM xs (i + 1) = mNew := by
@@ -419,7 +421,6 @@ private theorem online_softmax_step
       simp [hi]
       -- Substitute the recurrence value of M_{i+1}
       rw [h_recM]
-      simp [mOld, mNew, lNew, lOld, hxi]
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · show s''.regs .real [] "m" = some (Tile.scalar (onlineSoftmaxM xs (i+1)))
       rw [h_recM]
@@ -607,7 +608,7 @@ private theorem batchSoftmax_correct
 /-- A scatter-store `foldl` leaves every memory cell it does not hit
 unchanged (cell-level frame for the unmasked store). -/
 private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ)
+    (offsetFn : α → Nat) (valueFn : α → Ext)
     (r : RegionName) (o : Nat) (l : List α) (s : BlockState)
     (hnot : ∀ k ∈ l, ¬(region = r ∧ offsetFn k = o)) :
     (l.foldl (fun acc k =>
@@ -630,7 +631,7 @@ theorem normalization_region_run (x y : RegionName) (N : Nat)
     (hl0 : l ≠ 0)
     (hx : InputLoadedAt s x N xs) :
     ∃ t, stepStmts ((onlineSoftmaxKernel x y N).toAlgKernel.body.drop 4) s = some t ∧
-      (∀ i : Fin N, t.readMem y (s.pid * N + i.val) = Real.exp (xs i - m) / l) ∧
+      (∀ i : Fin N, t.readMem y (s.pid * N + i.val) = Ext.fin (Real.exp (xs i - m) / l)) ∧
       (∀ r o, (r ≠ y ∨ ∀ i : Fin N, o ≠ s.pid * N + i.val) → t.mem r o = s.mem r o) := by
   have hinj : Function.Injective (fun i : TileIndex [N] => s.pid * N + i.1.val) := by
     rintro ⟨a, _⟩ ⟨b, _⟩ hab
@@ -688,8 +689,8 @@ theorem batchSoftmax_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
         = some s1
       ∧ (∀ j : Fin B,
           s1.readMem ⟨"y"⟩ (s₀.pid * B + j.val)
-            = Real.exp (xs j - (onlineSoftmaxM xs B).unbotD 0)
-                / (onlineSoftmaxL xs B).unbotD 0)
+            = Ext.fin (Real.exp (xs j - (onlineSoftmaxM xs B).unbotD 0)
+                / (onlineSoftmaxL xs B).unbotD 0))
       ∧ (∀ r o,
           (r ≠ ⟨"y"⟩ ∨ ∀ j : Fin B, o ≠ s₀.pid * B + j.val) →
           s1.mem r o = s₀.mem r o) := by
@@ -836,7 +837,7 @@ theorem online_output_run (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1
     (s : BlockState) (xs : Fin N → ℝ) (hx : InputLoadedAt s "x" N xs) :
     Spec.Real (∃ t, exec (onlineSoftmaxKernel "x" "y" N) s = some t ∧
       (∀ i : Fin N, t.readMem "y" (s.pid * N + i.val) =
-        Real.exp (xs i - tileMax hN xs) / ∑ j, Real.exp (xs j - tileMax hN xs)) ∧
+        Ext.fin (Real.exp (xs i - tileMax hN xs) / ∑ j, Real.exp (xs j - tileMax hN xs))) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin N, o ≠ s.pid * N + i.val) → t.mem r o = s.mem r o)) := by
   obtain ⟨a, ha, hm, hl, hpid, hmem⟩ := online_normalizer_run (hBlock := hBlock) (hBlock' := hBlock') "x" "y" N hN s xs hx
   rw [(online_softmax_recurrence_eq_batch hN xs).1] at hm

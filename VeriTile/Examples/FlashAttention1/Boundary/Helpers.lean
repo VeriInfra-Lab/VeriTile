@@ -43,7 +43,7 @@ theorem fa1_block_load_tile_eq
         (Offset.rowMajor2D (rows := Bk * numKVBlocks) (cols := D) 0 D) X)
     (n : Nat) (hn : n < numKVBlocks) :
     (⟨fun idx : TileIndex [Bk, D] =>
-        Ext.fin (s.readMem region ((n * Bk + idx.1.val) * D + idx.2.1.val))⟩
+        (s.readMem region ((n * Bk + idx.1.val) * D + idx.2.1.val))⟩
       : Tile .real [Bk, D])
       =
       Tile.ofReal (fun idx : TileIndex [Bk, D] =>
@@ -101,7 +101,7 @@ theorem fa1_block_load_tile_eq_strided
           base + idx.1.val * sN + idx.2.1.val * sD) X)
     (n : Nat) (hn : n < numKVBlocks) :
     (⟨fun idx : TileIndex [Bk, D] =>
-        Ext.fin (s.readMem region
+        (s.readMem region
           (base + (n * Bk + idx.1.val) * sN + idx.2.1.val * sD))⟩
       : Tile .real [Bk, D])
       =
@@ -136,7 +136,7 @@ theorem fa1_block_load_tile_eq_strided_boundary
     (n : Nat) :
     (⟨fun idx : TileIndex [Bk, D] =>
         if _h : n * Bk + idx.1.val < S_k then
-          Ext.fin (s.readMem region
+          (s.readMem region
             (base + (n * Bk + idx.1.val) * sN + idx.2.1.val * sD))
         else
           Ext.fin 0⟩
@@ -175,7 +175,7 @@ theorem fa1_block_load_tile_eq_strided_boundaryD
     (n : Nat) :
     (⟨fun idx : TileIndex [Bk, Bd] =>
         if _h : (n * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) then
-          Ext.fin (s.readMem region
+          (s.readMem region
             (base + (n * Bk + idx.1.val) * sN + idx.2.1.val * sD))
         else
           Ext.fin 0⟩

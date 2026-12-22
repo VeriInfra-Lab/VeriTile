@@ -164,14 +164,14 @@ theorem fa1_step_strided_boundaryD
   let kLoaded : Tile .real [Bk, Bd] :=
     ⟨fun idx : TileIndex [Bk, Bd] =>
       if h : (k * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) then
-        Ext.fin (s.readMem kReg
+        (s.readMem kReg
           (kBase + (k * Bk + idx.1.val) * sKN + idx.2.1.val * sKD))
       else
         Ext.fin 0⟩
   let vLoaded : Tile .real [Bk, Bd] :=
     ⟨fun idx : TileIndex [Bk, Bd] =>
       if h : (k * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) then
-        Ext.fin (s.readMem vReg
+        (s.readMem vReg
           (vBase + (k * Bk + idx.1.val) * sVN + idx.2.1.val * sVD))
       else
         Ext.fin 0⟩
@@ -384,7 +384,7 @@ theorem fa1_step_strided_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if k * Bk + (TileShape.dropInsertedIndex [Bk] 1 1 (i.1, 0, PUnit.unit)).1.val < S_k ∧
             (TileShape.dropInsertedIndex [Bd] 0 1 (0, i.2.1, PUnit.unit)).1.val < D then
-          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+          (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -393,7 +393,7 @@ theorem fa1_step_strided_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if k * Bk + (TileShape.dropInsertedIndex [Bk] 1 1 (i.1, 0, PUnit.unit)).1.val < S_k ∧
             (TileShape.dropInsertedIndex [Bd] 0 1 (0, i.2.1, PUnit.unit)).1.val < D then
-          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+          (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -409,7 +409,7 @@ theorem fa1_step_strided_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvSeqMask.data (i.1, i.2.1, PUnit.unit) = Bool.true ∧
             kvDMask.data (i.1, i.2.1, PUnit.unit) = Bool.true then
-          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+          (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -418,7 +418,7 @@ theorem fa1_step_strided_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvSeqMask.data (i.1, i.2.1, PUnit.unit) = Bool.true ∧
             kvDMask.data (i.1, i.2.1, PUnit.unit) = Bool.true then
-          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+          (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -432,7 +432,7 @@ theorem fa1_step_strided_boundaryD
   have h_kLoaded_from_mask :
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvMask.data i = Bool.true then
-          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+          (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -440,7 +440,7 @@ theorem fa1_step_strided_boundaryD
   have h_vLoaded_from_mask :
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvMask.data i = Bool.true then
-          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+          (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -622,7 +622,7 @@ theorem fa1_step_strided_boundaryD
             (0, idx.2.1, PUnit.unit)).1.val < S_k then
           Ext.realMul (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
               (fun x : Fin Bd => Ext.realMul (Ext.fin (Qp (idx.1, x, PUnit.unit))) (if k * Bk + idx.2.1.val < S_k ∧ x.val < D then
-                  Ext.fin (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
+                  (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
                 else Ext.fin 0 : Ext))) (Ext.fin scale)
         else Ext.negInf } : Tile .real [M, Bk]) = scores := by
     ext idx
@@ -1263,14 +1263,14 @@ theorem fa1_step_strided_causal_boundaryD
   let kLoaded : Tile .real [Bk, Bd] :=
     ⟨fun idx : TileIndex [Bk, Bd] =>
       if h : (k * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) then
-        Ext.fin (s.readMem kReg
+        (s.readMem kReg
           (kBase + (k * Bk + idx.1.val) * sKN + idx.2.1.val * sKD))
       else
         Ext.fin 0⟩
   let vLoaded : Tile .real [Bk, Bd] :=
     ⟨fun idx : TileIndex [Bk, Bd] =>
       if h : (k * Bk + idx.1.val < S_k) ∧ (idx.2.1.val < D) then
-        Ext.fin (s.readMem vReg
+        (s.readMem vReg
           (vBase + (k * Bk + idx.1.val) * sVN + idx.2.1.val * sVD))
       else
         Ext.fin 0⟩
@@ -1492,7 +1492,7 @@ theorem fa1_step_strided_causal_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if k * Bk + (TileShape.dropInsertedIndex [Bk] 1 1 (i.1, 0, PUnit.unit)).1.val < S_k ∧
             (TileShape.dropInsertedIndex [Bd] 0 1 (0, i.2.1, PUnit.unit)).1.val < D then
-          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+          (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -1501,7 +1501,7 @@ theorem fa1_step_strided_causal_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if k * Bk + (TileShape.dropInsertedIndex [Bk] 1 1 (i.1, 0, PUnit.unit)).1.val < S_k ∧
             (TileShape.dropInsertedIndex [Bd] 0 1 (0, i.2.1, PUnit.unit)).1.val < D then
-          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+          (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -1517,7 +1517,7 @@ theorem fa1_step_strided_causal_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvSeqMask.data (i.1, i.2.1, PUnit.unit) = Bool.true ∧
             kvDMask.data (i.1, i.2.1, PUnit.unit) = Bool.true then
-          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+          (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -1526,7 +1526,7 @@ theorem fa1_step_strided_causal_boundaryD
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvSeqMask.data (i.1, i.2.1, PUnit.unit) = Bool.true ∧
             kvDMask.data (i.1, i.2.1, PUnit.unit) = Bool.true then
-          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+          (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -1540,7 +1540,7 @@ theorem fa1_step_strided_causal_boundaryD
   have h_kLoaded_from_mask :
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvMask.data i = Bool.true then
-          Ext.fin (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
+          (s.readMem kReg (batch * sKB + headIdx * sKH + (k * Bk + i.1.val) * sKN + i.2.1.val * sKD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = kLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -1548,7 +1548,7 @@ theorem fa1_step_strided_causal_boundaryD
   have h_vLoaded_from_mask :
       ({ data := fun i : TileIndex [Bk, Bd] =>
         if kvMask.data i = Bool.true then
-          Ext.fin (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
+          (s.readMem vReg (batch * sVB + headIdx * sVH + (k * Bk + i.1.val) * sVN + i.2.1.val * sVD))
         else Ext.fin 0 } : Tile .real [Bk, Bd]) = vLoaded := by
     ext i
     rcases i with ⟨i, j, ⟨⟩⟩
@@ -1656,7 +1656,7 @@ theorem fa1_step_strided_causal_boundaryD
         if k * Bk + idx.2.1.val ≤ qStart + idx.1.val then
           Ext.realMul (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
               (fun x : Fin Bd => Ext.realMul (Ext.fin (Qp (idx.1, x, PUnit.unit))) (if k * Bk + idx.2.1.val < S_k ∧ x.val < D then
-                  Ext.fin (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
+                  (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
                 else Ext.fin 0 : Ext))) (Ext.fin scale)
         else Ext.negInf } : Tile .real [M, Bk]) = causalScores := by
     ext idx
@@ -1684,7 +1684,7 @@ theorem fa1_step_strided_causal_boundaryD
           if k * Bk + idx.2.1.val ≤ qStart + idx.1.val then
             Ext.realMul (@Finset.sum (Fin Bd) (Ext) _ Finset.univ
                 (fun x : Fin Bd => Ext.realMul (Ext.fin (Qp (idx.1, x, PUnit.unit))) (if k * Bk + idx.2.1.val < S_k ∧ x.val < D then
-                    Ext.fin (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
+                    (s.readMem kReg (kBase + (k * Bk + idx.2.1.val) * sKN + x.val * sKD))
                   else Ext.fin 0 : Ext))) (Ext.fin scale)
           else Ext.negInf
         else Ext.negInf } : Tile .real [M, Bk]) = scores := by

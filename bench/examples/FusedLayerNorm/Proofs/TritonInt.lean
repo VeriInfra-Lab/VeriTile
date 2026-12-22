@@ -46,7 +46,7 @@ theorem twoPass_strict_run (N stride : Nat) (hBlock : N.isPowerOfTwo)
     ∃ t, execR (MachineModel.strict R)
         (twoPassMathKernel "x" "gamma" "beta" "y" N stride ε).toAlgKernel s = some t ∧
       (∀ i : Fin N, t.readMem "y" (s.pid * stride + i.val) =
-        (xs i - twoPassMean xs) / Real.sqrt (twoPassS xs / N + ε) * gs i + bs i) ∧
+        Ext.fin ((xs i - twoPassMean xs) / Real.sqrt (twoPassS xs / N + ε) * gs i + bs i)) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin N, o ≠ s.pid * stride + i.val) →
         t.mem r o = s.mem r o) := by
   rw [twoPass_algorithm]
@@ -123,7 +123,7 @@ theorem fused_strict_run (N stride : Nat) (hBlock : N.isPowerOfTwo)
     ∃ t, execR (MachineModel.strict R)
         (fusedMathKernel "x" "gamma" "beta" "y" N stride ε).toAlgKernel s = some t ∧
       (∀ i : Fin N, t.readMem "y" (s.pid * stride + i.val) =
-        (xs i - twoPassMean xs) / Real.sqrt (twoPassS xs / N + ε) * gs i + bs i) ∧
+        Ext.fin ((xs i - twoPassMean xs) / Real.sqrt (twoPassS xs / N + ε) * gs i + bs i)) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin N, o ≠ s.pid * stride + i.val) →
         t.mem r o = s.mem r o) := by
   rw [fused_algorithm]
@@ -193,8 +193,7 @@ theorem fused_traceSafe_strict (N stride : Nat) (hN : 0 < N) (ε : ℝ) (R : Rou
   unfold Kernel.TraceSafeR
   rw [fused_algorithm]
   simp only [BlockState.pid_eq] at hgrid
-  obtain ⟨t, he, hM, hS, hp, _, _⟩ := WelfordCorrect.welford_loop_run N stride "x" s
-    (fun i => s.readMem "x" (s.pid * stride + i.val)) (fun _ => rfl)
+  obtain ⟨t, m, v, he, hM, hS, hp⟩ := WelfordCorrect.welford_loop_total N stride "x" s
   have heR : stepForLoopAuxR (MachineModel.strict R) "i" 0 N (onlineWelfordLoopBody "x" stride)
       (WelfordCorrect.loopInitial s) = some t := by
     rw [WelfordCorrect.welfordLoop_strict_eq R stride N (s.pids 0) hgrid 0

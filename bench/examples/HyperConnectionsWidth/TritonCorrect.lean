@@ -48,10 +48,10 @@ private theorem scalar_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) 
       exact he
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg Ext.fin (hv1 j)
+      first | exact hv1 j | simpa using hv1 j
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg Ext.fin (hv2 j)
+      first | exact hv2 j | simpa using hv2 j
 
 private theorem optimized_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
     (optimizedIO tau).ImplementsR (MachineModel.strict R) .real .real fun res hRes hPre =>
@@ -75,10 +75,10 @@ private theorem optimized_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingMode
       exact he
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg Ext.fin (hv1 j)
+      first | exact hv1 j | simpa using hv1 j
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      exact congrArg Ext.fin (hv2 j)
+      first | exact hv2 j | simpa using hv2 j
 
 /-- The scalar width kernel under Triton 3.7.1's default integer semantics
 (`debug=False`), for every launch. -/
@@ -149,7 +149,7 @@ private theorem matrix_strict (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
       (window_bound _ g _ hgS (hg g rfl)) (window_bound _ g _ hgT (hg g rfl)) h1 h2 h3 h4 h5).2
   · intro s xs ys zs hg _ hx hy hz
     simp only [matrixGridIO, matrixIO] at hx hy hz
-    obtain ⟨t, he, hv1, hv2, hf⟩ := matrix_region_run optimized S T D iters tau hShape s xs ys zs hx hy hz
+    obtain ⟨t, he, hv1, hv2, hf⟩ := matrix_region_run optimized S T D iters tau hShape hS hT hτ s xs ys zs hx hy hz
     refine ⟨t, ?_, fun j => ?_, fun j => ?_, hf⟩
     · rw [hk]
       have he' : exec (if optimized then
@@ -166,10 +166,10 @@ private theorem matrix_strict (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
       exact he'
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      simpa only [residualFormula] using congrArg Ext.fin (hv1 j)
+      simpa only [residualFormula] using hv1 j
     · rw [BlockState.readMemAs_real, FloatDType.real_ofReal, MachineModel.strict_round,
         RoundingModel.round_real_apply]
-      simpa only [branchFormula] using congrArg Ext.fin (hv2 j)
+      simpa only [branchFormula] using hv2 j
 
 /-- Both matrix kernels under Triton 3.7.1's default integer semantics
 (`debug=False`). -/

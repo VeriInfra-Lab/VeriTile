@@ -109,21 +109,59 @@ theorem load_tile_eq_of_InputAt_map
     (xs : TileIndex fullShape → ℝ)
     (hAddr : ∀ idx : TileIndex tileShape, addr idx = offsetFn (embed idx))
     (hLoaded : InputAt s region offsetFn xs) :
-    (⟨fun idx : TileIndex tileShape => Ext.fin (s.readMem region (addr idx))⟩
+    (⟨fun idx : TileIndex tileShape => (s.readMem region (addr idx))⟩
       : Tile .real tileShape)
       =
     Tile.ofReal (fun idx : TileIndex tileShape => xs (embed idx)) := by
   ext idx
   rw [Tile.ofReal_data]
-  change Ext.fin (s.readMem region (addr idx)) = Ext.fin (xs (embed idx))
+  change (s.readMem region (addr idx)) = Ext.fin (xs (embed idx))
   rw [hAddr idx]
-  exact congrArg Ext.fin (hLoaded (embed idx))
+  exact hLoaded (embed idx)
+
+/-- The real number a float cell holds; `0` when it holds an infinity or
+NaN. A statement that uses it says something about the cell only under
+`BlockState.RealMem`. -/
+noncomputable def BlockState.readReal (s : BlockState) (region : RegionName)
+    (offset : Nat) : ℝ :=
+  (s.readMem region offset).unbotD 0
+
+/-- Every float cell of the state holds a real number: no infinity and no
+NaN anywhere in memory. -/
+def BlockState.RealMem (s : BlockState) : Prop :=
+  ∀ region offset, s.readMem region offset = Ext.fin (s.readReal region offset)
+
+@[simp] theorem BlockState.setReg_readReal (s : BlockState) (name : RegName)
+    (dtype : TileDType) (shape : TileShape) (v : Tile dtype shape)
+    (region : RegionName) (offset : Nat) :
+    (s.setReg name dtype shape v).readReal region offset = s.readReal region offset := rfl
+
+theorem BlockState.readReal_of_readMem {s : BlockState} {region : RegionName}
+    {offset : Nat} {x : ℝ} (h : s.readMem region offset = Ext.fin x) :
+    s.readReal region offset = x := by
+  simp [BlockState.readReal, h]
+
+theorem BlockState.RealMem.of_mem_eq {s t : BlockState} (h : s.RealMem)
+    (hmem : t.mem = s.mem) : t.RealMem := by
+  intro region offset
+  have e : t.readMem region offset = s.readMem region offset := by
+    simp [BlockState.readMem, hmem]
+  simp only [BlockState.readReal, e]
+  exact h region offset
 
 /-- Read the cell at `offsetFn idx` of an ND tile from the optional final
-state of `exec`. -/
+state of `exec`: the real number it holds. A cell that holds an infinity or
+NaN gives `none`, as a run that did not finish does. -/
 noncomputable def observeTileAt {shape : TileShape}
     (sf : Option BlockState) (region : RegionName)
     (offsetFn : TileIndex shape → Nat) (idx : TileIndex shape) : Option ℝ :=
+  sf.bind (fun s => (s.readMem region (offsetFn idx)).toReal?)
+
+/-- Read the cell at `offsetFn idx` as the value it holds: a real number, an
+infinity or NaN. -/
+noncomputable def observeTileExtAt {shape : TileShape}
+    (sf : Option BlockState) (region : RegionName)
+    (offsetFn : TileIndex shape → Nat) (idx : TileIndex shape) : Option Ext :=
   sf.map (·.readMem region (offsetFn idx))
 
 /-! ## Standard offset families -/
@@ -461,7 +499,7 @@ namespace IndirectView
 /-- Read an element through an indirect view from a concrete state. -/
 def observe {idxShape innerShape : TileShape}
     (view : IndirectView idxShape innerShape) (s : BlockState)
-    (idx : TileIndex idxShape) (inner : TileIndex innerShape) : ℝ :=
+    (idx : TileIndex idxShape) (inner : TileIndex innerShape) : Ext :=
   let loadedIdx := s.readMemValue .nat view.idxRegion (view.idxOffset idx)
   s.readMem view.dataRegion (view.dataAddr loadedIdx inner)
 

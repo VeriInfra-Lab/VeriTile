@@ -1738,8 +1738,12 @@ The exact algorithm layer uses an `ℝ` abstraction:
 - A row whose keys are all masked to `-inf` gives `exp(-inf - (-inf))`, NaN.
   The streaming-attention theorems for a sliding window therefore assume
   each query row sees a key in the first key block (`FirstBlockVisible`).
-- Memory cells hold real numbers. A float store writes `0` for an infinity
-  or NaN, so such a value does not survive a store and reload.
+- A float memory cell holds an `Ext` value. A store writes an infinity or
+  NaN as it is and a load reads it back, so `BlockState.readMem` returns
+  `Ext`. A statement `readMem … = x` with a real `x` says the cell is finite
+  and equal to `x`; the real-valued observers (`observeTileAt`,
+  `TensorView.observe`) give `none` on a cell that holds an infinity or NaN,
+  and `observeTileExtAt` returns the cell value itself.
 - A float-to-integer conversion of an infinity or NaN gives `0`.
 
 These algorithm-layer theorems prove real-valued mathematical correctness.

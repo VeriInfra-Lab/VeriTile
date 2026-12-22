@@ -152,9 +152,14 @@ theorem realIterates_log_args_pos (z : Fin A → Fin B → ℝ) (hA : 0 < A) (hB
     (∀ j : Fin B, 0 < ∑ i, Real.exp (z i j + (realRow z (realIterates z k).2) i)) :=
   ⟨fun _ => RealDomain.sum_exp_pos hB _, fun _ => RealDomain.sum_exp_pos hA _⟩
 
-/-- A matrix read from memory is the tile of its real entries. -/
-theorem readMatrix_eq_ofReal (s : BlockState) (r : RegionName) (base A B : Nat) :
-    readMatrix s r base A B = ofReal (fun i j => s.readMem r (base + i.val * B + j.val)) := rfl
+/-- A matrix read from memory whose cells hold the real entries `z` is the
+tile of those entries. -/
+theorem readMatrix_eq_ofReal (s : BlockState) (r : RegionName) (base A B : Nat)
+    (z : Fin A → Fin B → ℝ)
+    (h : ∀ i j, s.readMem r (base + i.val * B + j.val) = Ext.fin (z i j)) :
+    readMatrix s r base A B = ofReal z := by
+  apply Tile.ext; rintro ⟨i, j, ⟨⟩⟩
+  exact h i j
 
 /-- The domain of the temperature-scaled recurrence. With `tau ≠ 0` the
 logits are divided by a nonzero temperature (`z / tau * tau = z`). With both
@@ -175,6 +180,38 @@ theorem scaled_domain (z : Fin A → Fin B → ℝ) {tau : ℝ} (hτ : tau ≠ 0
   rw [scale_ofReal _ hτ]
   exact iterates_ofReal hA hB _ iters
 
+/-- On real input with both dimensions nonempty the transport weights are
+real numbers. -/
+theorem weights_ofReal (hA : 0 < A) (hB : 0 < B) (z : Fin A → Fin B → ℝ) (iters : Nat) :
+    weights (ofReal z) iters = ofReal (fun i j =>
+      Real.exp (z i j + (realIterates z iters).1 i + (realIterates z iters).2 j)) := by
+  unfold weights
+  rw [iterates_ofReal hA hB]
+  unfold ofReal vecOfReal
+  apply Tile.ext; rintro ⟨i, j, ⟨⟩⟩
+  simp [Tile.bop_data, Tile.uop_data, Tile.expandDim_data, TileShape.insertAxisIndex,
+    TileShape.axisDim, Broadcast.leftIndex, Broadcast.rightIndex]
+
+theorem transpose_ofReal (a : Fin A → Fin B → ℝ) :
+    Tile.transpose [] (ofReal a) = ofReal (fun j i => a i j) := rfl
+
+/-- The matrix product of two real matrices is real. -/
+theorem dot_ofReal {C : Nat} (a : Fin A → Fin B → ℝ) (b : Fin B → Fin C → ℝ) :
+    Tile.dot [] (ofReal a) (ofReal b) = ofReal (fun i j => ∑ k, a i k * b k j) := by
+  apply Tile.ext; rintro ⟨i, j, ⟨⟩⟩
+  rw [Tile.dot_nil_data]
+  simp only [ofReal, Ext.realMul_coe_coe, ← Ext.coe_sum]
+
+theorem add_ofReal (a b : Fin A → Fin B → ℝ) :
+    Tile.bop Ext.realAdd (.consSame (.consSame .nil)) (ofReal a) (ofReal b) =
+      ofReal (fun i j => a i j + b i j) := by
+  apply Tile.ext; rintro ⟨i, j, ⟨⟩⟩
+  simp [ofReal, Tile.bop_data, Broadcast.leftIndex, Broadcast.rightIndex]
+
+/-- A finite value is the embedding of its real part. -/
+theorem eq_fin_unbotD {x : Ext} {r : ℝ} (h : x = Ext.fin r) : x = Ext.fin (x.unbotD 0) := by
+  subst h; simp
+
 theorem address_injective (base S D : Nat) :
     Function.Injective (fun i : TileIndex [S, D] => base + i.1.val * D + i.2.1.val) := by
   rintro ⟨a, b, _⟩ ⟨c, d, _⟩ h
@@ -191,7 +228,7 @@ theorem address_injective (base S D : Nat) :
 
 
 /-- Cell frame for one row-major matrix store. -/
-theorem scatter_frame {ι : Type} (r : RegionName) (off : ι → Nat) (v : ι → ℝ)
+theorem scatter_frame {ι : Type} (r : RegionName) (off : ι → Nat) (v : ι → Ext)
     (l : List ι) (s : BlockState) (r' : RegionName) (o : Nat)
     (h : r' ≠ r ∨ ∀ i, o ≠ off i) :
     (l.foldl (fun st i => st.writeMem r (off i) (v i)) s).mem r' o = s.mem r' o := by
@@ -202,7 +239,7 @@ theorem scatter_frame {ι : Type} (r : RegionName) (off : ι → Nat) (v : ι �
   · exact BlockState.foldl_writeMem_mem_preserve_other_region off v l r' hr o s
 
 /-- Reading a different output buffer survives a subsequent scatter store. -/
-theorem scatter_read_other {ι : Type} (r : RegionName) (off : ι → Nat) (v : ι → ℝ)
+theorem scatter_read_other {ι : Type} (r : RegionName) (off : ι → Nat) (v : ι → Ext)
     (l : List ι) (s : BlockState) (r' : RegionName) (o : Nat) (h : r' ≠ r) :
     (l.foldl (fun st i => st.writeMem r (off i) (v i)) s).readMem r' o = s.readMem r' o := by
   simp only [BlockState.readMem, BlockState.foldl_writeMem_mem_preserve_other_region off v l r' h o s]

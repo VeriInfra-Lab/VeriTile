@@ -46,7 +46,7 @@ private theorem i32_lanes (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
     omega
 
 private theorem foldl_masked_store_preserve {α : Type} {region : RegionName}
-    (offsetFn : α → Nat) (valueFn : α → ℝ) (P : α → Prop) [DecidablePred P]
+    (offsetFn : α → Nat) (valueFn : α → Ext) (P : α → Prop) [DecidablePred P]
     (r : RegionName) (o : Nat) (l : List α) (s : BlockState)
     (hnot : ∀ k ∈ l, P k → ¬(region = r ∧ offsetFn k = o)) :
     (l.foldl (fun acc k =>

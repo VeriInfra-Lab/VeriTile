@@ -524,7 +524,7 @@ theorem fa1_naive_pre_boundaryD_correct
   let qLoaded : Tile .real [M, Bd] :=
     ⟨fun idx =>
       if h : (qb * M + idx.1.val < S_q) ∧ (idx.2.1.val < D) then
-        Ext.fin (s.readMem qReg
+        (s.readMem qReg
           (qBase + (qb * M + idx.1.val) * sQS + idx.2.1.val * sQD))
       else Ext.fin 0⟩
   let kPtrs : Tile .nat [S, Bd] :=
@@ -535,12 +535,12 @@ theorem fa1_naive_pre_boundaryD_correct
   let kLoaded : Tile .real [S, Bd] :=
     ⟨fun idx =>
       if h : idx.2.1.val < D then
-        Ext.fin (s.readMem kReg (kBase + idx.1.val * sKN + idx.2.1.val * sKD))
+        (s.readMem kReg (kBase + idx.1.val * sKN + idx.2.1.val * sKD))
       else Ext.fin 0⟩
   let vLoaded : Tile .real [S, Bd] :=
     ⟨fun idx =>
       if h : idx.2.1.val < D then
-        Ext.fin (s.readMem vReg (vBase + idx.1.val * sVN + idx.2.1.val * sVD))
+        (s.readMem vReg (vBase + idx.1.val * sVN + idx.2.1.val * sVD))
       else Ext.fin 0⟩
   let s1 : BlockState := s.setReg "pid_qb" .nat [] (Tile.scalar qb)
   let s2 : BlockState := s1.setReg "pid_h" .nat [] (Tile.scalar headIdx)
@@ -729,7 +729,6 @@ theorem fa1_naive_store_boundaryD_correct
   rw [BlockState.scatter_readback_prop_masked_nd_of_true _ _ _ _ idx
         (by exact ⟨hLt, hDIdx⟩) h_no_collision]
   rw [fa1NaiveDirectOut_eq_attentionReal hS hDLe Q K V scale idx hDIdx]
-  rfl
 
 theorem fa1_naive_store_causal_boundaryD_correct
     {M S D Bd S_q : Nat}
@@ -805,7 +804,6 @@ theorem fa1_naive_store_causal_boundaryD_correct
   rw [BlockState.scatter_readback_prop_masked_nd_of_true _ _ _ _ idx
         (by exact ⟨hLt, hDIdx⟩) h_no_collision]
   rw [fa1NaiveCausalDirectOut_eq_attentionRealCausalBlock hS hDLe (qb * M) Q K V scale idx hDIdx]
-  rfl
 
 def fa1NaiveVerifiedForwardKernelStridedBoundaryD
     (qReg kReg vReg outReg : RegionName)

@@ -106,12 +106,12 @@ theorem composed_store_projects :
       .ok store42.toAlgKernel := rfl
 
 theorem chain_executes_store (s : BlockState) :
-    ∃ s', execChain [store42] s = some s' ∧ s'.readMem "victim" 0 = 42 := by
+    ∃ s', execChain [store42] s = some s' ∧ s'.readMem "victim" 0 = Ext.fin 42 := by
   simp [execChain, ComputeKernel.eval, store42, exec, stepStmts, stepStmt,
     Stmt.store', BlockState.readMem, BlockState.writeMem]
 
 theorem pipeline_executes_store (s : BlockState) :
-    ∃ s', execPipelineR .triv [store42] s = some s' ∧ s'.readMem "victim" 0 = 42 := by
+    ∃ s', execPipelineR .triv [store42] s = some s' ∧ s'.readMem "victim" 0 = Ext.fin 42 := by
   simpa [execPipelineR, execChain] using chain_executes_store s
 
 -- The automatic witness also works for an arbitrary algorithm body.

@@ -58,10 +58,10 @@ private theorem adam_strict (lr wd beta1 beta2 : ℝ) (n B g : Nat) (hBlock : B.
     refine ⟨s1, he, fun j hj => ?_, fun j hj => ?_, hf⟩
     · simp only [adamGridIO, adamIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply]
-      exact congrArg Ext.fin (hv1 j hj)
+      first | exact hv1 j hj | simpa using hv1 j hj
     · simp only [adamGridIO, adamIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply]
-      exact congrArg Ext.fin (hv2 j hj)
+      first | exact hv2 j hj | simpa using hv2 j hj
 
 /-- The in-place Lion update under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
@@ -124,10 +124,10 @@ private theorem optimized_strict (lr wd beta1 beta2 : ℝ) (n B g : Nat) (hBlock
       fun j hj => ?_, fun j hj => ?_, hf⟩
     · simp only [optimizedGridIO, adamIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply]
-      exact congrArg Ext.fin (hv1 j hj)
+      first | exact hv1 j hj | simpa using hv1 j hj
     · simp only [optimizedGridIO, adamIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply]
-      exact congrArg Ext.fin (hv2 j hj)
+      first | exact hv2 j hj | simpa using hv2 j hj
 
 /-- The optimized kernel under Triton 3.7.1's default integer semantics
 (`debug=False`). -/

@@ -46,7 +46,7 @@ private theorem direct_logsumexp_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (h
     refine ⟨s1, he, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [directGridIO, directIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg Ext.fin (hv j)
+    first | exact hv j | simpa using hv j
 
 /-- `direct_logsumexp_correct` under Triton 3.7.1's default integer
 semantics (`debug=False`). -/
@@ -78,7 +78,7 @@ private theorem optimized_logsumexp_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [optimizedGridIO, optimizedIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
       MachineModel.strict_round, RoundingModel.round_real_apply]
-    exact congrArg Ext.fin (hv j)
+    first | exact hv j | simpa using hv j
 
 /-- `optimized_logsumexp_correct` under Triton 3.7.1's default integer
 semantics (`debug=False`). -/

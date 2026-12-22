@@ -173,7 +173,7 @@ theorem Implements.intro (io : MaskedTileKernelIO₁)
     · intro s₀ vals _hundef hpins
       have hpins' : ∀ i : TileIndex io.shape, io.mask s₀.pid i →
           s₀.readMem io.inp (io.read s₀.pid i)
-            = vals (⟨0, by decide⟩ : Fin 1) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨0, by decide⟩ : Fin 1) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -210,6 +210,7 @@ theorem Implements.intro (io : MaskedTileKernelIO₁)
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
+    refine congrArg Ext.fin ?_
     show f pid
         (fun i => xs ((TileShape.allIndices io.shape).get (tilePos io.shape i)))
         ((TileShape.allIndices io.shape).get j)
@@ -306,7 +307,7 @@ theorem ImplementsR.intro (io : MaskedTileKernelIO₁) {R : MachineModel}
     · intro s₀ vals _hundef hpins
       have hx : ∀ i : TileIndex io.shape, io.mask s₀.pid i →
           s₀.readMem io.inp (io.read s₀.pid i)
-            = vals (⟨0, by decide⟩ : Fin 1) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨0, by decide⟩ : Fin 1) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -541,7 +542,7 @@ theorem Implements.intro (io : MaskedTile2DKernelIO₂)
       have hx : ∀ i : TileIndex io.shape,
           io.mask (s₀.pids 0) (s₀.pids 1) i →
           s₀.readMem io.in1 (io.read1 (s₀.pids 0) (s₀.pids 1) i)
-            = vals (⟨0, by decide⟩ : Fin 2) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨0, by decide⟩ : Fin 2) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -549,7 +550,7 @@ theorem Implements.intro (io : MaskedTile2DKernelIO₂)
       have hy : ∀ i : TileIndex io.shape,
           io.read2Mask (s₀.pids 0) (s₀.pids 1) i →
           s₀.readMem io.in2 (io.read2 (s₀.pids 0) (s₀.pids 1) i)
-            = vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -599,6 +600,7 @@ theorem Implements.intro (io : MaskedTile2DKernelIO₂)
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
+    refine congrArg Ext.fin ?_
     show f pid₀ pid₁
         (fun i => xs ((TileShape.allIndices io.shape).get (tilePos io.shape i)))
         (fun i => ys ((TileShape.allIndices io.shape).get (tilePos io.shape i)))
@@ -813,7 +815,7 @@ theorem Implements.intro (io : MaskedTileShapedKernelIO₂)
       have hx : ∀ i : TileIndex io.shape1,
           io.mask1 (s₀.pids 0) (s₀.pids 1) i →
           s₀.readMem io.in1 (io.read1 (s₀.pids 0) (s₀.pids 1) i)
-            = vals (⟨0, by decide⟩ : Fin 2) (tilePos io.shape1 i) := by
+            = Ext.fin (vals (⟨0, by decide⟩ : Fin 2) (tilePos io.shape1 i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -821,7 +823,7 @@ theorem Implements.intro (io : MaskedTileShapedKernelIO₂)
       have hy : ∀ i : TileIndex io.shape2,
           io.mask2 (s₀.pids 0) (s₀.pids 1) i →
           s₀.readMem io.in2 (io.read2 (s₀.pids 0) (s₀.pids 1) i)
-            = vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape2 i) := by
+            = Ext.fin (vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape2 i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -874,6 +876,7 @@ theorem Implements.intro (io : MaskedTileShapedKernelIO₂)
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
+    refine congrArg Ext.fin ?_
     show f pid₀ pid₁
         (fun i =>
           xs ((TileShape.allIndices io.shape1).get (tilePos io.shape1 i)))
@@ -992,7 +995,7 @@ theorem ImplementsR.intro (io : MaskedTileShapedKernelIO₂) {R : MachineModel}
       have hx : ∀ i : TileIndex io.shape1,
           io.mask1 (s₀.pids 0) (s₀.pids 1) i →
           s₀.readMem io.in1 (io.read1 (s₀.pids 0) (s₀.pids 1) i)
-            = vals (⟨0, by decide⟩ : Fin 2) (tilePos io.shape1 i) := by
+            = Ext.fin (vals (⟨0, by decide⟩ : Fin 2) (tilePos io.shape1 i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -1000,7 +1003,7 @@ theorem ImplementsR.intro (io : MaskedTileShapedKernelIO₂) {R : MachineModel}
       have hy : ∀ i : TileIndex io.shape2,
           io.mask2 (s₀.pids 0) (s₀.pids 1) i →
           s₀.readMem io.in2 (io.read2 (s₀.pids 0) (s₀.pids 1) i)
-            = vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape2 i) := by
+            = Ext.fin (vals (⟨1, by decide⟩ : Fin 2) (tilePos io.shape2 i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -1266,28 +1269,28 @@ theorem Implements.intro (io : InPlaceMaskedTileKernelIO)
     · intro s₀ vals _hundef hpins
       have hp1 : ∀ i : TileIndex io.shape, io.mask (s₀.pids 0) (s₀.pids 1) i →
           s₀.readMem io.main (io.readMain1 (s₀.pids 0) (s₀.pids 1) i)
-            = vals (⟨0, by decide⟩ : Fin 4) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨0, by decide⟩ : Fin 4) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
         exact hpins (⟨0, by decide⟩ : Fin 4) j
       have hp2 : ∀ i : TileIndex io.shape, io.mask (s₀.pids 0) (s₀.pids 1) i →
           s₀.readMem io.main (io.readMain2 (s₀.pids 0) (s₀.pids 1) i)
-            = vals (⟨1, by decide⟩ : Fin 4) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨1, by decide⟩ : Fin 4) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
         exact hpins (⟨1, by decide⟩ : Fin 4) j
       have hp3 : ∀ i : TileIndex io.shape, io.mask (s₀.pids 0) (s₀.pids 1) i →
           s₀.readMem io.aux1 (io.readAux1 (s₀.pids 0) (s₀.pids 1) i)
-            = vals (⟨2, by decide⟩ : Fin 4) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨2, by decide⟩ : Fin 4) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
         exact hpins (⟨2, by decide⟩ : Fin 4) j
       have hp4 : ∀ i : TileIndex io.shape, io.mask (s₀.pids 0) (s₀.pids 1) i →
           s₀.readMem io.aux2 (io.readAux2 (s₀.pids 0) (s₀.pids 1) i)
-            = vals (⟨3, by decide⟩ : Fin 4) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨3, by decide⟩ : Fin 4) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -1345,6 +1348,7 @@ theorem Implements.intro (io : InPlaceMaskedTileKernelIO)
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 1) j hj).trans ?_
+    refine congrArg Ext.fin ?_
     show f pid₀ pid₁
         (fun i => q1 ((TileShape.allIndices io.shape).get (tilePos io.shape i)))
         (fun i => q2 ((TileShape.allIndices io.shape).get (tilePos io.shape i)))
@@ -1537,7 +1541,7 @@ theorem Implements.intro (io : ValueIndexTileKernelIO)
     · intro s₀ vals _hundef hpins
       have hx : ∀ i : TileIndex io.shape, io.mask s₀.pid i →
           s₀.readMem io.inp (io.read s₀.pid i)
-            = vals (⟨0, by decide⟩ : Fin 1) (tilePos io.shape i) := by
+            = Ext.fin (vals (⟨0, by decide⟩ : Fin 1) (tilePos io.shape i)) := by
         refine (forall_tileIndex_iff _).mp ?_
         intro j
         rw [tilePos_get]
@@ -1572,6 +1576,7 @@ theorem Implements.intro (io : ValueIndexTileKernelIO)
   · refine (forall_tileIndex_iff _).mp ?_
     intro j hj
     refine (hval (⟨0, by decide⟩ : Fin 2) j hj).trans ?_
+    refine congrArg Ext.fin ?_
     show fVal pid
         (fun i => xs ((TileShape.allIndices io.shape).get (tilePos io.shape i)))
         ((TileShape.allIndices io.shape).get j)
