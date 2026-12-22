@@ -289,6 +289,9 @@ globs = [
   "tests.lean.IntegerLiteralArithmetic",
   "tests.lean.BroadcastToRank",
   "tests.lean.WhereConversions",
+  "tests.lean.UnknownTupleCall",
+  "tests.lean.RandomLibraryFunctions",
+  "tests.lean.TensorHelperFunctions",
 ]
 
 [[lean_lib]]
