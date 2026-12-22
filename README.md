@@ -56,9 +56,11 @@ externally checked. See [Triton subset and gaps](documents/TritonSubset.md).
   separate from the core library's checks. See the
   [example index](bench/examples/README.md) and
   [benchmark validation guide](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/documents/bench/current_source_acceptance.md).
-- **CI gates**: [core.yml](.github/workflows/core.yml) builds the library, parser/type
-  regressions, and the Real/FP entries for VectorAdd, RowWiseSum and LogExp on
-  pull requests and main pushes. The full library build and artifact audit run
+- **CI gates**: [core.yml](.github/workflows/core.yml) builds the library, the
+  `CoreRegressions` parser/type regressions, and the Real/FP entries for
+  VectorAdd, RowWiseSum and LogExp on pull requests and main pushes that change
+  more than documentation or the website. Every regression file
+  (`FinalRegressions`), the full library build and the artifact audit run
   nightly at 03:00 Asia/Singapore (19:00 UTC) and on manual dispatch. The artifact
   gate independently replays the proven library-manifest targets and their
   dependencies; it does not select every unreferenced theorem in the repository.

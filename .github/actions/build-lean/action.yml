@@ -4,6 +4,12 @@ inputs:
   build-args:
     description: Space-separated Lake build targets
     required: true
+  save-cache:
+    description: >-
+      Save the build as the cache of `main` and delete the older ones. One
+      job, on the push to `main`, sets this; the job needs `actions: write`.
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -11,7 +17,9 @@ runs:
     # request is visible to that pull request alone, and at 2.6 GB each they
     # filled the 10 GB repository limit and evicted the caches of `main`, so
     # every run built from scratch. Pull requests restore the newest cache of
-    # `main` (the same job's first) and rebuild only what changed.
+    # `main` (the same job's first) and rebuild only what changed. For the
+    # same reason one job alone saves it (`save-cache`), and each save deletes
+    # the caches before it: three of them reach the limit.
     - name: Restore the Lake build cache
       id: restore
       uses: actions/cache/restore@v4
@@ -42,8 +50,25 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/build-from-release.sh"
 
     - name: Save the Lake build cache
-      if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true' }}
+      id: save
+      if: ${{ !cancelled() && inputs.save-cache == 'true' && github.ref == 'refs/heads/main' && steps.restore.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@v4
       with:
         path: .lake
-        key: lake-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.job }}-${{ github.sha }}
+        key: ${{ steps.restore.outputs.cache-primary-key }}
+
+    - name: Delete the older build caches of this job
+      if: ${{ !cancelled() && steps.save.outcome == 'success' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SAVED_KEY: ${{ steps.restore.outputs.cache-primary-key }}
+      run: |
+        # The key ends in the commit; the caches of this job share the rest.
+        prefix="${SAVED_KEY%-*}-"
+        gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=$prefix&per_page=100" \
+          --jq '.actions_caches[] | select(.key != env.SAVED_KEY) | .id' |
+        while read -r id; do
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" ||
+            echo "::warning::could not delete build cache $id"
+        done
