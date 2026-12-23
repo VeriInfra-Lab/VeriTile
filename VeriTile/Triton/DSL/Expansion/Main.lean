@@ -6165,7 +6165,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         Bool.false)
   | `(tritonStmt| tl.for $i:ident in $($n:term) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      -- The index is an int32 tensor, as that of `for i in range(n)`.
+      let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       checkLoopCarried bodyEnv loopExitEnv
@@ -6173,7 +6174,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| tl.for $i:ident in $n:num { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
-      let bodyEnv := (i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env
+      -- The index is an int32 tensor, as that of `for i in range(n)`.
+      let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       checkLoopCarried bodyEnv loopExitEnv

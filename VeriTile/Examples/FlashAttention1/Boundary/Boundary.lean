@@ -648,7 +648,7 @@ theorem fa1_step_strided_causal_boundary
         (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
             (Op.ref .nat [] "n")
-            (Op.constNat Bk)))
+            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
           (Op.arange Bk)))
         (s.setReg "n" .nat [] (Tile.scalar k)) =
       some ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]) := by
@@ -1457,7 +1457,7 @@ theorem fa1_step_strided_boundary
         (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
             (Op.ref .nat [] "n")
-            (Op.constNat Bk)))
+            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
           (Op.arange Bk)))
         (s.setReg "n" .nat [] (Tile.scalar k)) =
       some ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]) := by

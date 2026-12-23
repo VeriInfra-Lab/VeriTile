@@ -1489,7 +1489,9 @@ def typedIntegerOperands? (stx : TSyntax `tritonExpr) :
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
-  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) => some (a, b)
+  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr))
+  -- `tl.cdiv(x, div)` is `(x + (div - 1)) // div` in Triton's library.
+  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) => some (a, b)
   | _ => none
 
 /-- The Triton integer type of a tensor operand when the syntax determines it:

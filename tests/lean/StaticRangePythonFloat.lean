@@ -192,10 +192,8 @@ example (Y : RegionName) (n COUNT BLOCK : Nat) (hB : Random.ArangeSizeDomain BLO
           (.castFloat .fp32 .real (asFP32
             (.mul .real .nil (.natToReal (.ref .nat [] "q")) (.const 0.1)))))))]) := rfl
 
-/--
-error: arithmetic: an unsigned scalar beside a non-dyadic Python float is double arithmetic in Triton when the scalar is a Python integer and fp32 arithmetic when it is a tensor; convert it explicitly with .to(tl.float32) or .to(tl.float64)
--/
-#guard_msgs in
+/-- The index of a `range` loop is an int32 tensor, so the product is fp32
+tensor arithmetic. -/
 def pastedRange (Y : RegionName) (n COUNT BLOCK : Nat) (hB : Random.ArangeSizeDomain BLOCK) : ComputeKernel :=
   with_triton_call signature call_args [n := n] integer_args [] arange_args [BLOCK := hB] in triton {
     acc = tl.zeros((BLOCK,), dtype=tl.float32)
@@ -203,5 +201,11 @@ def pastedRange (Y : RegionName) (n COUNT BLOCK : Nat) (hB : Random.ArangeSizeDo
       acc = acc + (q * 0.1)
     tl.store(Y + tl.arange(0, BLOCK), acc, mask=tl.arange(0, BLOCK) < n)
   }
+
+example (Y : RegionName) (n COUNT BLOCK : Nat) (hB : Random.ArangeSizeDomain BLOCK) :
+    (pastedRange Y n COUNT BLOCK hB).surfaceBody[1]? = some (.forLoop "q" COUNT
+      [.assign .real [Random.i32ArangeSize BLOCK hB] "acc" (.compute (.alg .fp32
+        (.add .real .scalarR (.ref .real [Random.i32ArangeSize BLOCK hB] "acc")
+          (.mul .real .nil (.natToReal (.ref .nat [] "q")) (.const 0.1)))))]) := rfl
 
 end VeriTile.Tests.StaticRangePythonFloat

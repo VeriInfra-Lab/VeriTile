@@ -43,7 +43,7 @@ def fa1LoopBody (kReg vReg : RegionName)
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
         (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk)))
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
         (Op.arange Bk)))
   , Stmt.assign .nat [Bk, D] "k_ptrs"
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
@@ -544,7 +544,7 @@ def fa1LoopBodyStrided (kReg vReg : RegionName)
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
         (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk)))
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
         (Op.arange Bk)))
   , Stmt.assign .nat [Bk, D] "k_ptrs"
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
@@ -626,7 +626,7 @@ def fa1LoopBodyStridedCausal (kReg vReg : RegionName)
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
         (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk)))
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
         (Op.arange Bk)))
   , Stmt.assign .nat [Bk, D] "k_ptrs"
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))

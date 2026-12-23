@@ -157,7 +157,7 @@ theorem fa1_step
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
                 (Op.ref .nat [] "n")
-                (Op.constNat Bk)))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
               (Op.arange Bk)))) s0 = some s1 := by
       simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
       rfl
@@ -1011,7 +1011,7 @@ theorem fa1_step_strided
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
                 (Op.ref .nat [] "n")
-                (Op.constNat Bk)))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
               (Op.arange Bk)))) s0 = some s1 := by
       simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
       rfl
@@ -1884,7 +1884,7 @@ theorem fa1_step_strided_causal
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
                 (Op.ref .nat [] "n")
-                (Op.constNat Bk)))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
               (Op.arange Bk)))) s0 = some s1 := by
       simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
       rfl
