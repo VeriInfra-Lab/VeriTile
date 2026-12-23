@@ -24,6 +24,14 @@ attribute [local simp] direct_log_sum_expKernel guarded_log_sum_expKernel
     (f : α → Except ε β) :
     (Except.ok a : Except ε α) >>= f = f a := rfl
 
+/-- The named block size is an int32 beside `pid`; Triton rejects a larger one. -/
+private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
+    IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar B : Tile .nat []).data = some (Tile.scalar B : Tile .nat []).data :=
+  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    simp only [Tile.scalar, IntCheck.i32_hi]
+    omega
+
 private theorem i32_start (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
     IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
       (Tile.scalar (p * B) : Tile .nat []).data =
@@ -45,17 +53,18 @@ private theorem i32_lanes (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
 
 theorem direct_traceSafe_strict (xReg yReg : RegionName) (B : Nat) (hB : 0 < B) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (hx : s.pid * B + B ≤ bounds xReg) (hy : s.pid + 1 ≤ bounds yReg) :
     Kernel.TraceSafeR (MachineModel.strict R) bounds (directMathKernel xReg yReg B).toAlgKernel s := by
-  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  have hconst := i32_const B hBc
+  haveI : Nonempty (Fin B) := ⟨⟨0, hB⟩⟩
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy hgrid
   simp [directMathKernel, Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def,
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR,
     MaskOpt.ActiveR, BlockState.setReg,
-    i32_start (n+1) _ hgrid, i32_lanes (n+1) _ hgrid, Tile.bop, Tile.uop, Tile.vec,
+    hconst, hB, i32_start B _ hgrid, i32_lanes B _ hgrid, Tile.bop, Tile.uop, Tile.vec,
     NumericDType.add, NumericDType.mul,
     Tile.reduceSumDrop,
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
@@ -68,12 +77,11 @@ theorem direct_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
       (∀ i : Fin 1, s1.readMem "y" (s.pid + i.val) = Real.log (∑ i, Real.exp (xs i))) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin 1, o ≠ s.pid + i.val) →
         s1.mem r o = s.mem r o) := by
-  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
-  replace hBlock : (n + 1).isPowerOfTwo := hBlock
-  replace hBlock' : n < 1048576 := hBlock'
+  have hconst := i32_const B (by omega)
+  haveI : Nonempty (Fin B) := ⟨⟨0, hB⟩⟩
   simp only [BlockState.pid_eq] at hx hgrid ⊢
   simp [directMathKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
-    BlockState.writeMemTypedR, i32_start (n+1) _ hgrid, i32_lanes (n+1) _ hgrid,
+    BlockState.writeMemTypedR, hconst, hB, i32_start B _ hgrid, i32_lanes B _ hgrid,
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
     Tile.reduceSumDrop,
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']
@@ -96,10 +104,11 @@ set_option maxHeartbeats 2400000
 
 theorem candidate_traceSafe_strict (xReg yReg : RegionName) (B : Nat) (hB : 0 < B) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (hx : s.pid * B + B ≤ bounds xReg) (hy : s.pid + 1 ≤ bounds yReg) :
     Kernel.TraceSafeR (MachineModel.strict R) bounds (guarded_log_sum_expKernel xReg yReg B).eraseDType.toAlgKernel s := by
-  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  have hconst := i32_const B hBc
+  haveI : Nonempty (Fin B) := ⟨⟨0, hB⟩⟩
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy hgrid
   simp [guarded_log_sum_expKernel, ComputeKernel.eraseDType, ComputeKernel.toAlgKernel,
@@ -111,7 +120,7 @@ theorem candidate_traceSafe_strict (xReg yReg : RegionName) (B : Nat) (hB : 0 < 
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR,
     MaskOpt.ActiveR, BlockState.setReg,
-    i32_start (n+1) _ hgrid, i32_lanes (n+1) _ hgrid, Tile.bop, Tile.uop, Tile.cop, Tile.vec,
+    hconst, hB, i32_start B _ hgrid, i32_lanes B _ hgrid, Tile.bop, Tile.uop, Tile.cop, Tile.vec,
     NumericDType.add, NumericDType.mul, NumericDType.sub,
     Tile.reduceSumDrop, Tile.reduceMaxDrop,
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
@@ -126,9 +135,8 @@ theorem candidate_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
       (∀ i : Fin 1, t.readMem "y" (s.pid + i.val) = Real.log (∑ j, Real.exp (xs j))) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin 1, o ≠ s.pid + i.val) →
         t.mem r o = s.mem r o) := by
-  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
-  replace hBlock : (n + 1).isPowerOfTwo := hBlock
-  replace hBlock' : n < 1048576 := hBlock'
+  have hconst := i32_const B (by omega)
+  haveI : Nonempty (Fin B) := ⟨⟨0, hB⟩⟩
   simp only [BlockState.pid_eq] at hx hgrid ⊢
   simp [guarded_log_sum_expKernel, ComputeKernel.eraseDType, ComputeKernel.toAlgKernel,
     ComputeStmt.toAlgorithm?, ComputeStmt.listToAlgorithm?, ComputeExpr.toAlgorithm?,
@@ -136,7 +144,7 @@ theorem candidate_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
     Op.eraseDType.eq_def, VeriTile.Triton.eraseDType, NumericDType.eraseDType,
     MemAccess.eraseDType.eq_def, MaskOpt.eraseDType.eq_def,
     execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
-    BlockState.writeMemTypedR, i32_start (n+1) _ hgrid, i32_lanes (n+1) _ hgrid,
+    BlockState.writeMemTypedR, hconst, hB, i32_start B _ hgrid, i32_lanes B _ hgrid,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, NumericDType.sub,
     Tile.reduceSumDrop, Tile.reduceMaxDrop,
     TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, hBlock, hBlock']

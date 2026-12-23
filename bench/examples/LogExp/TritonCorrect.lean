@@ -47,7 +47,7 @@ private theorem original_strict (xReg yReg : RegionName) (B g : Nat) (hBlock : B
       (fun xs i => xs i) := by
   refine KernelIO₁.ImplementsR.intro _ (original_erased_flattenOk xReg yReg B) ?_ ?_
   · intro bounds s hg hx hy _
-    exact original_traceSafe_strict xReg yReg B R bounds s
+    exact original_traceSafe_strict xReg yReg B R bounds s (by omega)
       (grid_bound B g _ hgrid (hg g rfl)) hx hy
   · intro s xs hg _ hx
     obtain ⟨t, ht, hv, hf⟩ := original_strict_run xReg yReg B hBlock hBlock' R s xs
@@ -63,7 +63,7 @@ private theorem optimized_strict (xReg yReg : RegionName) (B g : Nat) (hBlock : 
       (fun xs i => xs i) := by
   refine KernelIO₁.ImplementsR.intro _ (optimized_erased_flattenOk xReg yReg B) ?_ ?_
   · intro bounds s hg hx hy _
-    exact optimized_traceSafe_strict xReg yReg B R bounds s
+    exact optimized_traceSafe_strict xReg yReg B R bounds s (by omega)
       (grid_bound B g _ hgrid (hg g rfl)) hx hy
   · intro s xs hg _ hx
     obtain ⟨t, ht, hv, hf⟩ := optimized_strict_run xReg yReg B hBlock hBlock' R s xs

@@ -38,16 +38,17 @@ private theorem row_bound (nCol g p : Nat) (hgrid : (g - 1) * nCol < 2147483648)
   lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) hgrid
 
 private theorem sum_strict (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
-    (hBlock' : B ≤ 1048576) (hgrid : (g - 1) * nCol < 2147483648) (R : RoundingModel) :
+    (hBlock' : B ≤ 1048576) (hgrid : (g - 1) * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (R : RoundingModel) :
     (rowWiseSumGridIO nCol B g).ImplementsR (MachineModel.strict R) .real
       (fun xs _ => ∑ k, xs k) := by
   refine KernelIO₁.ImplementsR.intro _ (rowWiseSum_erased_flattenOk nCol B) ?_ ?_
   · intro bounds s hg hx hy _
     exact rowWiseSum_traceSafe_strict nCol B R bounds s
-      (row_bound nCol g _ hgrid (hg g rfl)) hx hy
+      hCol (row_bound nCol g _ hgrid (hg g rfl)) hx hy
   · intro s xs hg _ hx
     obtain ⟨t, ht, hv, hf⟩ := rowWiseSum_strict_run nCol B hBlock hBlock' R s xs
-      (row_bound nCol g _ hgrid (hg g rfl)) hx
+      hCol (row_bound nCol g _ hgrid (hg g rfl)) hx
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [rowWiseSumGridIO, rowWiseSumIO, BlockState.readMemAs_real,
       FloatDType.real_ofReal, MachineModel.strict_round, RoundingModel.round_real_apply]
@@ -55,16 +56,17 @@ private theorem sum_strict (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
 
 private theorem reversed_strict (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hB : 0 < B) (hgrid : (g - 1) * nCol < 2147483648)
+    (hCol : nCol < 2147483648)
     (R : RoundingModel) :
     (reversedGridIO nCol B g).ImplementsR (MachineModel.strict R) .real
       (fun xs _ => ∑ k, xs k) := by
   refine KernelIO₁.ImplementsR.intro _ (reversed_erased_flattenOk nCol B) ?_ ?_
   · intro bounds s hg hx hy _
-    exact reversed_traceSafe_strict nCol B hB R bounds s
-      (row_bound nCol g _ hgrid (hg g rfl)) hx hy
+    exact reversed_traceSafe_strict nCol B hB hBlock' R bounds s
+      hCol (row_bound nCol g _ hgrid (hg g rfl)) hx hy
   · intro s xs hg _ hx
     obtain ⟨t, ht, hv, hf⟩ := reversed_strict_run nCol B hBlock hBlock' hB R s xs
-      (row_bound nCol g _ hgrid (hg g rfl)) hx
+      hCol (row_bound nCol g _ hgrid (hg g rfl)) hx
     refine ⟨t, ht, fun j => ?_, fun r o ho _ => hf r o ho⟩
     simp only [reversedGridIO, rowWiseSumIO, BlockState.readMemAs_real,
       FloatDType.real_ofReal, MachineModel.strict_round, RoundingModel.round_real_apply]
@@ -72,29 +74,33 @@ private theorem reversed_strict (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
 
 /-- The row-wise sum under Triton 3.7.1's default integer semantics. -/
 theorem rowWiseSum_triton (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
-    (hBlock' : B ≤ 1048576) (hgrid : (g - 1) * nCol < 2147483648) (R : RoundingModel) :
+    (hBlock' : B ≤ 1048576) (hgrid : (g - 1) * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (R : RoundingModel) :
     rowWiseSumGridIO nCol B g ⊨[triton R, .real] fun xs _ => ∑ k, xs k :=
-  (sum_strict nCol B g hBlock hBlock' hgrid R).triton_of_strict
+  (sum_strict nCol B g hBlock hBlock' hgrid hCol R).triton_of_strict
 
 /-- The row-wise sum with `debug=True`. -/
 theorem rowWiseSum_triton_debug (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
-    (hBlock' : B ≤ 1048576) (hgrid : (g - 1) * nCol < 2147483648) (R : RoundingModel) :
+    (hBlock' : B ≤ 1048576) (hgrid : (g - 1) * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (R : RoundingModel) :
     rowWiseSumGridIO nCol B g ⊨[MachineModel.tritonDebug R, .real] fun xs _ => ∑ k, xs k :=
-  KernelIO₁.ImplementsR.of_strict _ (sum_strict nCol B g hBlock hBlock' hgrid R) IntMode.trap
+  KernelIO₁.ImplementsR.of_strict _ (sum_strict nCol B g hBlock hBlock' hgrid hCol R) IntMode.trap
 
 /-- The reversed row-wise sum under Triton 3.7.1's default integer semantics. -/
 theorem rowWiseSum_reversed_triton (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hB : 0 < B) (hgrid : (g - 1) * nCol < 2147483648)
+    (hCol : nCol < 2147483648)
     (R : RoundingModel) :
     reversedGridIO nCol B g ⊨[triton R, .real] fun xs _ => ∑ k, xs k :=
-  (reversed_strict nCol B g hBlock hBlock' hB hgrid R).triton_of_strict
+  (reversed_strict nCol B g hBlock hBlock' hB hgrid hCol R).triton_of_strict
 
 /-- The reversed row-wise sum with `debug=True`. -/
 theorem rowWiseSum_reversed_triton_debug (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hB : 0 < B) (hgrid : (g - 1) * nCol < 2147483648)
+    (hCol : nCol < 2147483648)
     (R : RoundingModel) :
     reversedGridIO nCol B g ⊨[MachineModel.tritonDebug R, .real] fun xs _ => ∑ k, xs k :=
-  KernelIO₁.ImplementsR.of_strict _ (reversed_strict nCol B g hBlock hBlock' hB hgrid R)
+  KernelIO₁.ImplementsR.of_strict _ (reversed_strict nCol B g hBlock hBlock' hB hgrid hCol R)
     IntMode.trap
 
 #guard_msgs (drop info) in

@@ -39,7 +39,7 @@ private theorem add_kernel_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
   refine KernelIO₂.ImplementsR.intro _ ?_ ?_ ?_
   · exact add_erased_flattenOk B
   · intro bounds s hg hx hy ho
-    exact add_traceSafe_strict B R bounds s (by simpa using hpid _ hg) hx hy ho
+    exact add_traceSafe_strict B R bounds s (by omega) (by simpa using hpid _ hg) hx hy ho
   · intro s xs ys hg hx hy
     obtain ⟨s1, he, hv, hf⟩ := add_strict_run B hBlock hBlock' R s xs ys
       (by simpa using hpid _ hg) hx hy
@@ -80,7 +80,7 @@ private theorem optimized_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
   refine KernelIO₂.ImplementsR.intro _ ?_ ?_ ?_
   · exact commuted_erased_flattenOk B
   · intro bounds s hg hx hy ho
-    exact commuted_traceSafe_strict B R bounds s (by simpa using hpid _ hg) hx hy ho
+    exact commuted_traceSafe_strict B R bounds s (by omega) (by simpa using hpid _ hg) hx hy ho
   · intro s xs ys hg hx hy
     obtain ⟨s1, he, hv, hf⟩ := commuted_strict_run B hBlock hBlock' R s xs ys
       (by simpa using hpid _ hg) hx hy

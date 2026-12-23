@@ -169,8 +169,10 @@ inductive FitKind where
   | checked
   /-- `<<`: never checked; the result keeps its low bits (LLVM `shl`). -/
   | wraps
-  /-- Undefined in LLVM in every configuration: `sdiv`/`srem` of the least
-  value by -1, and a shift count of the width or more. No value. -/
+  /-- No value in any machine configuration. Undefined in LLVM: `sdiv`/`srem`
+  of the least value by -1, and a shift count of the width or more. Rejected
+  by Triton 3.7.1 when it compiles: a Python integer that the type of the
+  tensor beside it cannot hold (`binary_op_type_checking_impl`). -/
   | undefined
   deriving DecidableEq, Repr
 

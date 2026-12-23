@@ -51,7 +51,7 @@ private theorem adam_strict (lr wd beta1 beta2 : ℝ) (n B g : Nat) (hBlock : B.
   · exact adam_erased_flattenOk lr wd beta1 beta2 n B
   · intro bounds s hg h1 h2 h3 _ _
     exact adam_traceSafe_strict lr wd beta1 beta2 n B (Nat.pos_of_isPowerOfTwo hBlock) R
-      bounds s (hpid _ hg) h1 h2 h3
+      bounds s (by omega) (hpid _ hg) h1 h2 h3
   · intro s xs ys zs hg _ hx hy hz
     obtain ⟨s1, he, hv1, hv2, hf⟩ :=
       adam_strict_run lr wd beta1 beta2 n B hBlock hBlock' R s xs ys zs (hpid _ hg) hx hy hz
@@ -116,11 +116,11 @@ private theorem optimized_strict (lr wd beta1 beta2 : ℝ) (n B g : Nat) (hBlock
     (by simp [optimizedGridIO, adamIO]) (by simp [optimizedGridIO, adamIO]) ?_ ?_ ?_
   · exact optimized_erased_flattenOk lr wd beta1 beta2 n B
   · intro bounds s hg h1 h2 h3 _ _
-    exact optimized_traceSafe_strict lr wd beta1 beta2 n B hB R bounds s (hpid _ hg) h1 h2 h3
+    exact optimized_traceSafe_strict lr wd beta1 beta2 n B hB R bounds s (by omega) (hpid _ hg) h1 h2 h3
   · intro s xs ys zs hg _ hx hy hz
     obtain ⟨s1, he, hv1, hv2, hf⟩ :=
       adam_strict_run lr wd beta1 beta2 n B hBlock hBlock' R s xs ys zs (hpid _ hg) hx hy hz
-    refine ⟨s1, (optimized_strict_exec lr wd beta1 beta2 n B hB R s (hpid _ hg)).trans he,
+    refine ⟨s1, (optimized_strict_exec lr wd beta1 beta2 n B hB R s (by omega) (hpid _ hg)).trans he,
       fun j hj => ?_, fun j hj => ?_, hf⟩
     · simp only [optimizedGridIO, adamIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply]

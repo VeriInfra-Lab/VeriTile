@@ -48,7 +48,7 @@ private theorem float_add_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
   · rw [halg]; exact VectorAdd.add_erased_flattenOk B
   · intro bounds s hg hx hy ho
     rw [halg]
-    exact VectorAdd.add_traceSafe_strict B R bounds s (by simpa using hpid _ hg) hx hy ho
+    exact VectorAdd.add_traceSafe_strict B R bounds s (by omega) (by simpa using hpid _ hg) hx hy ho
   · intro s xs ys hg hx hy
     rw [halg]
     obtain ⟨s1, he, hv, hf⟩ := VectorAdd.add_strict_run B hBlock hBlock' R s xs ys
@@ -98,7 +98,7 @@ private theorem float_add_optimized_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
   · rw [halg]; exact VectorAdd.commuted_erased_flattenOk B
   · intro bounds s hg hx hy ho
     rw [halg]
-    exact VectorAdd.commuted_traceSafe_strict B R bounds s (by simpa using hpid _ hg) hx hy ho
+    exact VectorAdd.commuted_traceSafe_strict B R bounds s (by omega) (by simpa using hpid _ hg) hx hy ho
   · intro s xs ys hg hx hy
     rw [halg]
     obtain ⟨s1, he, hv, hf⟩ := VectorAdd.commuted_strict_run B hBlock hBlock' R s xs ys

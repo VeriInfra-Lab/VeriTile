@@ -37,7 +37,7 @@ private theorem naive_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B 
       (fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j)) := by
   refine KernelIO₁.ImplementsR.intro _ (naive_erased_flattenOk B) ?_ ?_
   · intro bounds s hg hx hy _
-    exact naive_traceSafe_strict B hB R bounds s (grid_bound B g _ hgrid (hg g rfl)) hx hy
+    exact naive_traceSafe_strict B hB R bounds s (by omega) (grid_bound B g _ hgrid (hg g rfl)) hx hy
   · intro s xs hg _ hx
     obtain ⟨t, ht, hv, hf⟩ := naive_strict_run B hBlock hBlock' hB R s xs
       (grid_bound B g _ hgrid (hg g rfl)) hx
@@ -52,7 +52,7 @@ private theorem stable_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
       (fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j)) := by
   refine KernelIO₁.ImplementsR.intro _ (stable_erased_flattenOk B) ?_ ?_
   · intro bounds s hg hx hy _
-    exact stable_traceSafe_strict B hB R bounds s (grid_bound B g _ hgrid (hg g rfl)) hx hy
+    exact stable_traceSafe_strict B hB R bounds s (by omega) (grid_bound B g _ hgrid (hg g rfl)) hx hy
   · intro s xs hg _ hx
     obtain ⟨t, ht, hv, hf⟩ := stable_strict_run B hBlock hBlock' hB R s xs
       (grid_bound B g _ hgrid (hg g rfl)) hx

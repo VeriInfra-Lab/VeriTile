@@ -101,10 +101,10 @@ theorem fa1_postLoop_correct_strided
                 (Op.ref .nat [] "o_base_off")
                 (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-                  (Op.constNat sOM)))))
+                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOM))))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sOD))))))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOD)))))))
           sOut = some sPtrs := by
     have hbaseOut : sOut.regs .nat [] "o_base_off" =
         some (Tile.scalar (batch * sOB + headIdx * sOH)) := by
@@ -115,7 +115,7 @@ theorem fa1_postLoop_correct_strided
     have hregdOut : sOut.regs .nat [D] "offs_d" =
         some (Tile.vec fun d : Fin D => d.val) := by
       simp [sOut, hoffs_d]
-    simp only [stepStmt, evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
+    simp only [stepStmt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
       Option.bind_some]
     rw [evalOp_ref, hbaseOut]
     simp only [Option.bind_some]
@@ -142,10 +142,10 @@ theorem fa1_postLoop_correct_strided
                 (Op.ref .nat [] "o_base_off")
                 (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-                  (Op.constNat sOM)))))
+                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOM))))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sOD)))))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOD))))))
         , Stmt.store .real [M, D]
             (MemAccess.region outReg (Op.ref .nat [M, D] "o_ptrs"))
             (Op.ref .real [M, D] "out") MaskOpt.none
@@ -256,10 +256,10 @@ theorem fa1_postLoop_correct_strided_causal_raw
                 (Op.ref .nat [] "o_base_off")
                 (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-                  (Op.constNat sOM)))))
+                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOM))))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sOD))))))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOD)))))))
           sOut = some sPtrs := by
     have hbaseOut : sOut.regs .nat [] "o_base_off" =
         some (Tile.scalar (batch * sOB + headIdx * sOH)) := by
@@ -270,7 +270,7 @@ theorem fa1_postLoop_correct_strided_causal_raw
     have hregdOut : sOut.regs .nat [D] "offs_d" =
         some (Tile.vec fun d : Fin D => d.val) := by
       simp [sOut, hoffs_d]
-    simp only [stepStmt, evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
+    simp only [stepStmt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
       Option.bind_some]
     rw [evalOp_ref, hbaseOut]
     simp only [Option.bind_some]
@@ -297,10 +297,10 @@ theorem fa1_postLoop_correct_strided_causal_raw
                 (Op.ref .nat [] "o_base_off")
                 (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-                  (Op.constNat sOM)))))
+                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOM))))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sOD)))))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOD))))))
         , Stmt.store .real [M, D]
             (MemAccess.region outReg (Op.ref .nat [M, D] "o_ptrs"))
             (Op.ref .real [M, D] "out") MaskOpt.none

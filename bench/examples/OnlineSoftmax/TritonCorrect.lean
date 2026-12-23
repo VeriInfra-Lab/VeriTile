@@ -38,7 +38,7 @@ private theorem batch_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B 
   refine KernelIO₁.ImplementsR.intro _ ?_ ?_ ?_
   · exact batch_erased_flattenOk B
   · intro bounds s hg hx hy _
-    exact batch_traceSafe_strict B hB R bounds s (hpid _ hg) hx hy
+    exact batch_traceSafe_strict B hB R bounds s (by omega) (hpid _ hg) hx hy
   · intro s (xs : Fin B → ℝ) hg _ hx
     obtain ⟨s1, he, hv, hf⟩ := batch_strict_run B hBlock hBlock' hB R s xs (hpid _ hg) hx
     have hM : (onlineSoftmaxM xs B).unbotD 0 = TiledSoftmax.tileMax hB xs := by
@@ -89,13 +89,13 @@ private theorem online_strict (N g : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N
   · rw [halg]; exact Memory.flattenOk "x" "y" N
   · intro bounds s hg hx hy _
     rw [halg]
-    exact online_traceSafe_strict N R bounds s (hpid _ hg) hx hy
+    exact online_traceSafe_strict N R bounds s (by omega) (hpid _ hg) hx hy
   · intro s (xs : Fin N → ℝ) hg _ hx
     rw [halg]
     obtain ⟨t, ht, hv, hf⟩ := online_output_run (hBlock := hBlock) (hBlock' := hBlock') N hN s xs hx
     refine ⟨t, ?_, fun j => ?_, fun r o hmiss _ => hf r o hmiss⟩
     · unfold execR
-      rw [online_strict_eq N R s (hpid _ hg)]
+      rw [online_strict_eq N R s (by omega) (hpid _ hg)]
       exact ht
     · simp only [onlineGridIO, onlineSoftmaxIO, BlockState.readMemAs_real, FloatDType.real_ofReal,
         MachineModel.strict_round, RoundingModel.round_real_apply]

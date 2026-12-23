@@ -8,9 +8,11 @@ set_option maxRecDepth 12000
 set_option maxHeartbeats 1000000
 set_option linter.unusedSimpArgs false
 
-/-- A shift count of a 32-bit operand: it exists only below 32. -/
+/-- A shift count of a 32-bit operand: it exists only below 32. A named count
+is an int32 beside the operand. -/
 abbrev count32 (count : Nat) : Op .nat [] :=
-  .natRequire (.lt .nat .nil (.constNat count) (.constNat 32)) (.constNat count)
+  .natRequire (.lt .nat .nil (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat count)) (.constNat 32))
+    (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat count))
 
 /-- A packed native int32 must remain signed through the shift. -/
 def source (X : RegionName) (count : Nat) : ComputeKernel := triton {

@@ -38,7 +38,7 @@ private theorem fused_silu_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
   · rw [halg]; exact fused_flattenOk "x" "gate" "residual" "out" B
   · intro bounds s hg hx hgt hr ho _
     rw [halg]
-    exact fused_traceSafe_strict B R bounds s (by simpa using hpid _ hg) hx hgt hr ho
+    exact fused_traceSafe_strict B R bounds s (by omega) (by simpa using hpid _ hg) hx hgt hr ho
   · intro s xs gs rs hg _ hx hgt hr
     rw [halg]
     obtain ⟨s1, he, hv, hf⟩ := fused_strict_run B hBlock hBlock' R s xs gs rs
@@ -83,7 +83,7 @@ private theorem unfused_silu_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
   · rw [halg]; exact unfused_flattenOk "x" "gate" "residual" "z" "silu" "out" B
   · intro bounds s hg hx hgt hr ho hsc
     rw [halg]
-    exact unfused_traceSafe_strict B R bounds s (by simpa using hpid _ hg) hx hgt hr
+    exact unfused_traceSafe_strict B R bounds s (by omega) (by simpa using hpid _ hg) hx hgt hr
       (hsc ⟨"z", fun pid => pid * B, B⟩ (by simp [unfusedGridIO, unfusedIO]))
       (hsc ⟨"silu", fun pid => pid * B, B⟩ (by simp [unfusedGridIO, unfusedIO])) ho
   · intro s xs gs rs hg _ hx hgt hr

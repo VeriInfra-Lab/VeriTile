@@ -145,7 +145,8 @@ theorem addKernel_traceSafe (xReg yReg outReg : RegionName)
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
   rw [show evalOp (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat B)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
+        (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat B))))
       (Op.arange B)))
       (s.setReg "pid" .nat [] (Tile.scalar (dtype := .nat) (s.pids 0)))
       = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by

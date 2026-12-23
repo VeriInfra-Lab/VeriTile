@@ -39,7 +39,7 @@ private theorem fused_swiglu_strict (n B g : Nat) (hBlock : B.isPowerOfTwo)
   · rw [halg]; exact fused_flattenOk "x" "y" "out" n B
   · intro bounds s hg hx hy ho _
     rw [halg]
-    exact fused_traceSafe_strict n B R bounds s (by simpa using hpid _ hg) hx hy ho
+    exact fused_traceSafe_strict n B R bounds s (by omega) (by simpa using hpid _ hg) hx hy ho
   · intro s xs ys hg _ hx hy
     rw [halg]
     obtain ⟨s1, he, hv, hf⟩ := fused_strict_run n B hBlock hBlock' R s xs ys
@@ -86,7 +86,7 @@ private theorem unfused_swiglu_strict (n B g : Nat) (hBlock : B.isPowerOfTwo)
   · rw [halg]; exact unfused_flattenOk "x" "y" "s" "out" n B
   · intro bounds s hg hx hy ho hsc
     rw [halg]
-    exact unfused_traceSafe_strict n B R bounds s (by simpa using hpid _ hg) hx hy
+    exact unfused_traceSafe_strict n B R bounds s (by omega) (by simpa using hpid _ hg) hx hy
       (hsc ("s", fun pid => pid * B) (by simp [unfusedGridIO, unfusedIO])) ho
   · intro s xs ys hg _ hx hy
     rw [halg]

@@ -31,6 +31,14 @@ theorem add_erased_flattenOk (B : Nat) :
   simp [Kernel.FlattenOk, add_kernel, StmtList.FlattenOk, Stmt.FlattenOk,
     Op.FlattenOk.eq_def]
 
+/-- The named block size is an int32 beside `pid`; Triton rejects a larger one. -/
+private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
+    IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar B : Tile .nat []).data = some (Tile.scalar B : Tile .nat []).data :=
+  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    simp only [Tile.scalar, IntCheck.i32_hi]
+    omega
+
 /-- The erased kernel run in the strict integer mode: every lane of the
 output tile holds the sum, and nothing else changes. -/
 theorem add_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
@@ -65,7 +73,7 @@ theorem add_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048
       have := i.1.isLt
       omega
   simp [add_kernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
-    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hBlock, hBlock', hstart, hlanes,
+    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hBlock, hBlock', i32_const B (by omega), hstart, hlanes,
     BlockState.writeMemTypedR]
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
@@ -82,7 +90,7 @@ set_option maxHeartbeats 1600000 in
 /-- The strict-mode safety walk: each access is inside its region. -/
 theorem add_traceSafe_strict (B : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (h0 : s.pid * B + B ≤ bounds "x")
     (h1 : s.pid * B + B ≤ bounds "y")
     (h2 : s.pid * B + B ≤ bounds "out") :
@@ -108,7 +116,7 @@ theorem add_traceSafe_strict (B : Nat) (R : RoundingModel)
   simp [add_kernel, Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def,
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
-    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hstart, hlanes]
+    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, i32_const B hBc, hstart, hlanes]
   refine ⟨fun a => ?_, fun a => ?_, fun a => ?_⟩ <;>
     exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) (by assumption)
 
@@ -150,7 +158,7 @@ theorem commuted_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤
       have := i.1.isLt
       omega
   simp [add_commuted_kernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
-    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hBlock, hBlock', hstart, hlanes,
+    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hBlock, hBlock', i32_const B (by omega), hstart, hlanes,
     BlockState.writeMemTypedR]
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
@@ -167,7 +175,7 @@ set_option maxHeartbeats 1600000 in
 /-- The strict-mode safety walk of the commuted kernel. -/
 theorem commuted_traceSafe_strict (B : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (h0 : s.pid * B + B ≤ bounds "x")
     (h1 : s.pid * B + B ≤ bounds "y")
     (h2 : s.pid * B + B ≤ bounds "out") :
@@ -193,7 +201,7 @@ theorem commuted_traceSafe_strict (B : Nat) (R : RoundingModel)
   simp [add_commuted_kernel, Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def,
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
-    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hstart, hlanes]
+    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, i32_const B hBc, hstart, hlanes]
   refine ⟨fun a => ?_, fun a => ?_, fun a => ?_⟩ <;>
     exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) (by assumption)
 

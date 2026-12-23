@@ -35,7 +35,8 @@ theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
            Stmt.assign TileDType.nat [N] "offs"
              (Op.natFit (IntType.i32 : IntCheck) (Op.add NumericDType.nat Broadcast.scalarL
                (Op.natFit (IntType.i32 : IntCheck) (Op.mul NumericDType.nat Broadcast.nil
-                 (Op.ref TileDType.nat [] "pid") (Op.constNat N)))
+                 (Op.ref TileDType.nat [] "pid")
+                 (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))
                (Op.arange N))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
@@ -79,7 +80,8 @@ theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
            Stmt.assign TileDType.nat [N] "offs"
              (Op.natFit (IntType.i32 : IntCheck) (Op.add NumericDType.nat Broadcast.scalarL
                (Op.natFit (IntType.i32 : IntCheck) (Op.mul NumericDType.nat Broadcast.nil
-                 (Op.ref TileDType.nat [] "pid") (Op.constNat N)))
+                 (Op.ref TileDType.nat [] "pid")
+                 (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))
                (Op.arange N))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real

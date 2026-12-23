@@ -101,10 +101,10 @@ theorem fa1_step
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
               (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-              (Op.constNat D)))
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))) s1 =
           some ptrs := by
-      simp only [evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
+      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
         Option.bind_some]
       rw [evalOp_expandDim_one_nat, hOffsNReg]
       simp only [Option.bind_some]
@@ -115,7 +115,7 @@ theorem fa1_step
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
               (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-              (Op.constNat D)))
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))))
           ((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
             (Tile.vec fun j : Fin Bk => k * Bk + j.val)) =
@@ -130,10 +130,10 @@ theorem fa1_step
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
               (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-              (Op.constNat D)))
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))) s2 =
           some ptrs := by
-      simp only [evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
+      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
         Option.bind_some]
       rw [evalOp_expandDim_one_nat, hOffsNReg2]
       simp only [Option.bind_some]
@@ -144,7 +144,7 @@ theorem fa1_step
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
               (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-              (Op.constNat D)))
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))))
           (((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
               (Tile.vec fun j : Fin Bk => k * Bk + j.val)).setReg
@@ -167,7 +167,7 @@ theorem fa1_step
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.constNat D)))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
               (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))))) s1 =
           some s2 := by
       simp only [stepStmt, hKPtrsEval, Option.bind_some, s2]
@@ -178,7 +178,7 @@ theorem fa1_step
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.constNat D)))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
               (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))))) s2 =
           some s3 := by
       simp only [stepStmt, hVPtrsEval, Option.bind_some, s3]
@@ -965,12 +965,12 @@ theorem fa1_step_strided
               (Op.ref .nat [] "k_base_off")
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.constNat sKN)))))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
               (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.constNat sKD))))) s1 =
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD)))))) s1 =
           some kPtrs := by
-      simp only [evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
+      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
         Option.bind_eq_bind, Option.bind_some]
       rw [hKBaseReg]
       simp only [Option.bind_some]
@@ -992,12 +992,12 @@ theorem fa1_step_strided
               (Op.ref .nat [] "v_base_off")
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.constNat sVN)))))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
               (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.constNat sVD))))) s2 =
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD)))))) s2 =
           some vPtrs := by
-      simp only [evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
+      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
         Option.bind_eq_bind, Option.bind_some]
       rw [hVBaseReg2]
       simp only [Option.bind_some]
@@ -1023,10 +1023,10 @@ theorem fa1_step_strided
                 (Op.ref .nat [] "k_base_off")
                 (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                  (Op.constNat sKN)))))
+                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sKD)))))) s1 = some s2 := by
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD))))))) s1 = some s2 := by
       simp only [stepStmt, hKPtrsEval, Option.bind_some, s2]
       rfl
     have h3 :
@@ -1037,10 +1037,10 @@ theorem fa1_step_strided
                 (Op.ref .nat [] "v_base_off")
                 (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                  (Op.constNat sVN)))))
+                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sVD)))))) s2 = some s3 := by
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD))))))) s2 = some s3 := by
       simp only [stepStmt, hVPtrsEval, Option.bind_some, s3]
       rfl
     have h4 :
@@ -1838,12 +1838,12 @@ theorem fa1_step_strided_causal
               (Op.ref .nat [] "k_base_off")
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.constNat sKN)))))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
               (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.constNat sKD))))) s1 =
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD)))))) s1 =
           some kPtrs := by
-      simp only [evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
+      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
         Option.bind_eq_bind, Option.bind_some]
       rw [hKBaseReg]
       simp only [Option.bind_some]
@@ -1865,12 +1865,12 @@ theorem fa1_step_strided_causal
               (Op.ref .nat [] "v_base_off")
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.constNat sVN)))))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
               (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.constNat sVD))))) s2 =
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD)))))) s2 =
           some vPtrs := by
-      simp only [evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
+      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
         Option.bind_eq_bind, Option.bind_some]
       rw [hVBaseReg2]
       simp only [Option.bind_some]
@@ -1896,10 +1896,10 @@ theorem fa1_step_strided_causal
                 (Op.ref .nat [] "k_base_off")
                 (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                  (Op.constNat sKN)))))
+                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sKD)))))) s1 = some s2 := by
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD))))))) s1 = some s2 := by
       simp only [stepStmt, hKPtrsEval, Option.bind_some, s2]
       rfl
     have h3 :
@@ -1910,10 +1910,10 @@ theorem fa1_step_strided_causal
                 (Op.ref .nat [] "v_base_off")
                 (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                  (Op.constNat sVN)))))
+                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sVD)))))) s2 = some s3 := by
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD))))))) s2 = some s3 := by
       simp only [stepStmt, hVPtrsEval, Option.bind_some, s3]
       rfl
     have h4 :

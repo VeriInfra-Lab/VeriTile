@@ -26,6 +26,14 @@ attribute [local simp] naive_softmaxKernel stable_softmaxKernel
     (f : α → Except ε β) :
     (Except.ok a : Except ε α) >>= f = f a := rfl
 
+/-- The named block size is an int32 beside `pid`; Triton rejects a larger one. -/
+private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
+    IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar B : Tile .nat []).data = some (Tile.scalar B : Tile .nat []).data :=
+  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    simp only [Tile.scalar, IntCheck.i32_hi]
+    omega
+
 private theorem i32_start (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
     IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
       (Tile.scalar (p * B) : Tile .nat []).data =
@@ -58,14 +66,13 @@ theorem naive_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
     rintro ⟨a, _⟩ ⟨b, _⟩ hab
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
-  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
-  replace hBlock : (n + 1).isPowerOfTwo := hBlock
-  replace hBlock' : n < 1048576 := hBlock'
+  have hconst := i32_const B (by omega)
+  haveI : Nonempty (Fin B) := ⟨⟨0, hB⟩⟩
   simp only [BlockState.pid_eq] at hx hgrid ⊢
   simp [execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.div,
     Tile.reduceSumDrop, Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex, hBlock, hBlock', i32_start (n+1) _ hgrid, i32_lanes (n+1) _ hgrid,
+    TileShape.insertAxisIndex, hBlock, hBlock', hconst, hB, i32_start B _ hgrid, i32_lanes B _ hgrid,
     BlockState.writeMemTypedR]
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
@@ -73,7 +80,9 @@ theorem naive_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
     rw [Ext.realDiv_fin_pos]
     swap
     · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨i, Finset.mem_univ _⟩
-    rfl
+    cases B with
+    | zero => omega
+    | succ n => rfl
   · rcases hmiss with hr | ho
     · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
     · by_cases hr : r = "y"
@@ -85,11 +94,12 @@ theorem naive_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
 set_option maxHeartbeats 1600000 in
 theorem naive_traceSafe_strict (B : Nat) (hB : 0 < B) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (hx : s.pid * B + B ≤ bounds "x") (hy : s.pid * B + B ≤ bounds "y") :
     Kernel.TraceSafeR (MachineModel.strict R) bounds
       (naive_softmaxKernel "x" "y" B).eraseDType.toAlgKernel s := by
-  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  have hconst := i32_const B hBc
+  haveI : Nonempty (Fin B) := ⟨⟨0, hB⟩⟩
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy hgrid
   simp [Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def,
@@ -97,7 +107,7 @@ theorem naive_traceSafe_strict (B : Nat) (hB : 0 < B) (R : RoundingModel)
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.div, NumericDType.sub,
     Tile.reduceSumDrop, Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex, i32_start (n+1) _ hgrid, i32_lanes (n+1) _ hgrid]
+    TileShape.insertAxisIndex, hconst, hB, i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx,
     fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hy⟩
 
@@ -118,14 +128,13 @@ theorem stable_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
     rintro ⟨a, _⟩ ⟨b, _⟩ hab
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
-  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
-  replace hBlock : (n + 1).isPowerOfTwo := hBlock
-  replace hBlock' : n < 1048576 := hBlock'
+  have hconst := i32_const B (by omega)
+  haveI : Nonempty (Fin B) := ⟨⟨0, hB⟩⟩
   simp only [BlockState.pid_eq] at hx hgrid ⊢
   simp [execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.div, NumericDType.sub,
     Tile.reduceSumDrop, Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex, hBlock, hBlock', i32_start (n+1) _ hgrid, i32_lanes (n+1) _ hgrid,
+    TileShape.insertAxisIndex, hBlock, hBlock', hconst, hB, i32_start B _ hgrid, i32_lanes B _ hgrid,
     BlockState.writeMemTypedR]
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
@@ -133,7 +142,9 @@ theorem stable_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
     rw [Ext.realDiv_fin_pos]
     swap
     · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨i, Finset.mem_univ _⟩
-    rfl
+    cases B with
+    | zero => omega
+    | succ n => rfl
   · rcases hmiss with hr | ho
     · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
     · by_cases hr : r = "y"
@@ -145,11 +156,12 @@ theorem stable_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
 set_option maxHeartbeats 1600000 in
 theorem stable_traceSafe_strict (B : Nat) (hB : 0 < B) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (hx : s.pid * B + B ≤ bounds "x") (hy : s.pid * B + B ≤ bounds "y") :
     Kernel.TraceSafeR (MachineModel.strict R) bounds
       (stable_softmaxKernel "x" "y" B).eraseDType.toAlgKernel s := by
-  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hB.ne'
+  have hconst := i32_const B hBc
+  haveI : Nonempty (Fin B) := ⟨⟨0, hB⟩⟩
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy hgrid
   simp [Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def,
@@ -157,7 +169,7 @@ theorem stable_traceSafe_strict (B : Nat) (hB : 0 < B) (R : RoundingModel)
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, NumericDType.div, NumericDType.sub,
     Tile.reduceSumDrop, Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex, i32_start (n+1) _ hgrid, i32_lanes (n+1) _ hgrid]
+    TileShape.insertAxisIndex, hconst, hB, i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx,
     fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hy⟩
 

@@ -28,7 +28,7 @@ theorem complete_program (X Y : RegionName) (n stride B : Nat) :
       (let call : CallSignature := {signature with scalars := []}
        with_triton_signature call in triton {
          n = tl.cast($(n), tl.uint64)
-         offsets = tl.arange(0, B).to(tl.uint64) * $(stride)
+         offsets = tl.arange(0, B).to(tl.uint64) * $((VeriTile.Triton.DSL.CallValue.natural64 stride : Nat))
          x = tl.load(X + offsets, mask=offsets < tl.cast($(n), tl.uint64), other=0.0)
          tl.store(Y + offsets, x, mask=offsets < tl.cast($(n), tl.uint64))
        }) := rfl

@@ -49,6 +49,19 @@ private theorem window_fits (base A B : Nat) (hB : 0 < B) (hw : base + A * B ≤
   · have := hlt i.1 ⟨0, hB⟩; simp only at this; omega
   · have := hlt i.1 ⟨0, hB⟩; simp only at this; omega
 
+/-- The named sizes are int32 beside the tensors they meet: `D`, `S`, `T`,
+`S * D` and `T * D`. Triton rejects a larger one. -/
+private theorem const_fits {S T D : Nat} (hShape : MatrixShapes S T D) :
+    (∀ v ∈ [D, S, T, S * D, T * D],
+      IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+        (Tile.scalar v : Tile .nat []).data = some (Tile.scalar v : Tile .nat []).data) := by
+  obtain ⟨-, -, -, -, -, hSD, hTD, -, -, -, hS, hT, hD⟩ := hShape.facts
+  intro v hv
+  refine IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => ?_
+  simp only [Tile.scalar, IntCheck.i32_hi]
+  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl | rfl <;> omega
+
 private theorem scalar_fits (v : Nat) (h : v < 2147483648) :
     IntCheck.fitNatAll .strict (IntType.i32 : IntCheck) (Tile.scalar v : Tile .nat []).data =
       some (Tile.scalar v : Tile .nat []).data :=
@@ -120,6 +133,11 @@ theorem matrix_strict_agree (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (
         (if optimized then
           (matrixOptimizedKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau).toAlgKernel
          else (matrixOriginal S T D iters tau).toAlgKernel).body s := by
+  have cD := const_fits hShape D (by simp)
+  have cS := const_fits hShape S (by simp)
+  have cT := const_fits hShape T (by simp)
+  have cSD := const_fits hShape (S * D) (by simp)
+  have cTD := const_fits hShape (T * D) (by simp)
   obtain ⟨hS, hT, hD, hSS, hST, -, -, -, -, -, -, -, -⟩ := hShape.facts
   have pS := Nat.pos_of_isPowerOfTwo hS
   have pT := Nat.pos_of_isPowerOfTwo hT
@@ -144,14 +162,14 @@ theorem matrix_strict_agree (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (
         ComputeKernel.toAlgKernel, List.take, List.drop, stepStmtsR, stepStmts, stepStmtR, stepStmt,
         evalOpR.eq_def, evalOp.eq_def, BlockState.setReg,
         NumericDType.add, NumericDType.mul, Option.bind, Tile.bop, Tile.expandDim,
-        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, r1, r2, r3, h1, h3, rs]
+        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, cD, cS, cT, cSD, cTD, r1, r2, r3, h1, h3, rs]
       · simp [matrixOriginal, matrixKernel, matrixOptimizedKernel, ComputeKernel.body,
         ComputeKernel.toAlgKernel, List.take, List.drop,
         Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def, MaskOpt.SafeAtR,
         MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def, MemAccess.ActiveAddressSafeR,
         memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
         NumericDType.add, NumericDType.mul, Option.bind, Tile.bop, Tile.expandDim,
-        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, r1, r2, r3, h1, h3, rs]
+        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, cD, cS, cT, cSD, cTD, r1, r2, r3, h1, h3, rs]
         exact ⟨fun i j => lt_of_lt_of_le (TraceProofs.matrix_offset_lt _ S D i j) hresb,
           fun i j => by simpa using lt_of_lt_of_le (TraceProofs.matrix_offset_lt 0 S S i j) hh0⟩
     intro a ha
@@ -177,14 +195,14 @@ theorem matrix_strict_agree (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (
         ComputeKernel.toAlgKernel, List.take, List.drop, stepStmtsR, stepStmts, stepStmtR, stepStmt,
         evalOpR.eq_def, evalOp.eq_def, BlockState.setReg,
         NumericDType.add, NumericDType.mul, Option.bind, Tile.bop, Tile.expandDim,
-        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, hz, hu, hv, hx1, hb1, hs1, ht1', hd1, hp1, p1, p3], ?_⟩ <;>
+        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, cD, cS, cT, cSD, cTD, hz, hu, hv, hx1, hb1, hs1, ht1', hd1, hp1, p1, p3], ?_⟩ <;>
         simp [matrixOriginal, matrixKernel, matrixOptimizedKernel, ComputeKernel.body,
         ComputeKernel.toAlgKernel, List.take, List.drop,
         Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def, MaskOpt.SafeAtR,
         MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def, MemAccess.ActiveAddressSafeR,
         memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
         NumericDType.add, NumericDType.mul, Option.bind, Tile.bop, Tile.expandDim,
-        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, hz, hu, hv, hx1, hb1, hs1, ht1', hd1, hp1, p1, p3]
+        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, cD, cS, cT, cSD, cTD, hz, hu, hv, hx1, hb1, hs1, ht1', hd1, hp1, p1, p3]
       all_goals exact fun i j => lt_of_lt_of_le (by simpa using TraceProofs.matrix_offset_lt 0 S T i j) hhpre
     intro q hq
     cases hz : t1.regs .real [S, S] "z" <;> cases hu : t1.regs .real [S] "u" <;>
@@ -193,7 +211,7 @@ theorem matrix_strict_agree (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (
         ComputeKernel.toAlgKernel, List.take, List.drop, stepStmtsR, stepStmts, stepStmtR, stepStmt,
         evalOpR.eq_def, evalOp.eq_def, BlockState.setReg,
         NumericDType.add, NumericDType.mul, Option.bind, Tile.bop, Tile.expandDim,
-        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, hz, hu, hv, hx1, hb1, hs1, ht1', hd1, hp1] at hq
+        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, cD, cS, cT, cSD, cTD, hz, hu, hv, hx1, hb1, hs1, ht1', hd1, hp1] at hq
     subst hq
     apply strictAgree_cons _ _ _ _ _ (loop_agree R bounds S T iters _)
     intro t2 ht2
@@ -215,16 +233,16 @@ theorem matrix_strict_agree (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (
         ComputeKernel.toAlgKernel, List.take, List.drop, stepStmtsR, stepStmts, stepStmtR, stepStmt,
         evalOpR.eq_def, evalOp.eq_def, BlockState.setReg,
         NumericDType.add, NumericDType.mul, Option.bind, Tile.bop, Tile.expandDim,
-        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, hz2, hu2, hv2, hx2, hm2, hb2, hs2, ht2', hd2, hp2, hx1, hb1, hs1,
-        ht1', hd1, r1, r2, r3, rs, b1, b2, b3, bs], ?_⟩ <;>
+        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, cD, cS, cT, cSD, cTD, hz2, hu2, hv2, hx2, hm2, hb2, hs2, ht2', hd2, hp2, hx1, hb1, hs1,
+        ht1', hd1, cD, cS, cT, cSD, cTD, r1, r2, r3, rs, b1, b2, b3, bs], ?_⟩ <;>
       simp [matrixOriginal, matrixKernel, matrixOptimizedKernel, ComputeKernel.body,
         ComputeKernel.toAlgKernel, List.take, List.drop,
         Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def, MaskOpt.SafeAtR,
         MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def, MemAccess.ActiveAddressSafeR,
         memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
         NumericDType.add, NumericDType.mul, Option.bind, Tile.bop, Tile.expandDim,
-        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, hz2, hu2, hv2, hx2, hm2, hb2, hs2, ht2', hd2, hp2, hx1, hb1, hs1, ht1',
-        hd1, r1, r2, r3, rs, b1, b2, b3, bs]
+        TileShape.dropInsertedIndex, TileShape.insertAxis, BlockState.writeMemTypedR, cD, cS, cT, cSD, cTD, hz2, hu2, hv2, hx2, hm2, hb2, hs2, ht2', hd2, hp2, hx1, hb1, hs1, ht1',
+        hd1, cD, cS, cT, cSD, cTD, r1, r2, r3, rs, b1, b2, b3, bs]
     all_goals exact ⟨fun i j => lt_of_lt_of_le (TraceProofs.matrix_offset_lt _ S D i j) hmixb,
       fun i j => lt_of_lt_of_le (TraceProofs.matrix_offset_lt _ T D i j) hbrb⟩
 

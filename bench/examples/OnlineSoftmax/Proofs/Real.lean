@@ -193,7 +193,7 @@ private def onlineSoftmaxLoopBody (xReg : RegionName) (N : Nat) : List Stmt :=
       (Op.load .real (MemAccess.region xReg
         (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
           (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
-            (Op.constNat N)))
+            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))
           (Op.ref .nat [] "i")))) MaskOpt.none),
     Stmt.assign .real [] "m_new"
       (Op.max2 .nil (Op.ref .real [] "m") (Op.ref .real [] "xi")),
@@ -494,7 +494,7 @@ theorem online_normalizer_run
             (Op.load .real (MemAccess.region xReg
               (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
                 (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
-                  (Op.constNat N)))
+                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))
                 (Op.ref .nat [] "i")))) MaskOpt.none),
           Stmt.assign .real [] "m_new"
             (Op.max2 .nil (Op.ref .real [] "m") (Op.ref .real [] "xi")),
@@ -786,7 +786,8 @@ theorem batchSoftmax_traceSafe (xReg yReg : RegionName)
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
   rw [show evalOp (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat B)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
+        (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat B))))
       (Op.arange B)))
       (s.setReg "pid" .nat [] (Tile.scalar (dtype := .nat) (s.pids 0)))
       = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by

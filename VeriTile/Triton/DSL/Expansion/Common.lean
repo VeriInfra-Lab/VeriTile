@@ -1459,41 +1459,109 @@ partial def pythonIntegerLiteralValue? : TSyntax `tritonExpr → Option Int
   | `(tritonExpr| -$n:num) => some (-(n.getNat : Int))
   | _ => none
 
-/-- Triton 3.7.1 gives a Python integer the type of the integer tensor beside
-it in arithmetic, a bitwise operation, a shift and `tl.where`, and rejects
-the program when that type cannot hold the integer: `b + 300` on uint8,
-`u + -1` on any unsigned type, `i + 2147483648` on int32. The tensor's type
-is known here for an unsigned value and for an int8 or int32 variable. -/
-def rejectPythonIntegerOutOfRange (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
-  let operands : Option (TSyntax `tritonExpr × TSyntax `tritonExpr) := match stx with
-    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
-    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
-    | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
-    | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
-    | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
-    | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) => some (a, b)
-    | _ => none
-  let some (a, b) := operands | return
-  let variableDType? (e : TSyntax `tritonExpr) : Option DInfo := match e with
+/-- The value of a Python integer written in the kernel, for the range check
+beside a typed tensor: a literal, a literal in `$(…)`, and `+`, `-`, `*` on
+these. -/
+partial def writtenIntegerValue? : TSyntax `tritonExpr → Option Int
+  | `(tritonExpr| ($e:tritonExpr)) => writtenIntegerValue? e
+  | `(tritonExpr| $n:num) | `(tritonExpr| $($n:num))
+  | `(tritonExpr| $(($n:num : Nat))) | `(tritonExpr| $(($n:num : Int))) => some n.getNat
+  | `(tritonExpr| $((-$n:num : Int))) | `(tritonExpr| $(-$n:num)) => some (-(n.getNat : Int))
+  | `(tritonExpr| -$e:tritonExpr) => (writtenIntegerValue? e).map (-·)
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
+      (· + ·) <$> writtenIntegerValue? a <*> writtenIntegerValue? b
+  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
+      (· - ·) <$> writtenIntegerValue? a <*> writtenIntegerValue? b
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) =>
+      (· * ·) <$> writtenIntegerValue? a <*> writtenIntegerValue? b
+  | _ => none
+
+/-- The two operands of an operation in which Triton 3.7.1 gives a Python
+integer the type of the integer tensor beside it
+(`binary_op_type_checking_impl`): arithmetic, a bitwise operation, a shift and
+`tl.where`. A comparison, `tl.maximum` and `tl.minimum` are not among them:
+Triton makes their Python integer a tensor first (`to_tensor`), so any
+integer is accepted there. -/
+def typedIntegerOperands? (stx : TSyntax `tritonExpr) :
+    Option (TSyntax `tritonExpr × TSyntax `tritonExpr) := match stx with
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
+  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) => some (a, b)
+  | _ => none
+
+/-- The Triton integer type of a tensor operand when the syntax determines it:
+signedness and width. -/
+def tensorIntegerType? (env : Env) (tensor : TSyntax `tritonExpr) : Option (Bool × Nat) :=
+  let variableDType? : Option DInfo := match tensor with
     | `(tritonExpr| ($i:ident)) | `(tritonExpr| $i:ident) =>
         (env.find? fun entry => entry.1 == i.getId.toString).map (·.2.1)
     | _ => none
+  match unsignedWidth? env tensor with
+  | some width => some (Bool.false, width)
+  | none => match variableDType? with
+    | some .int8 => some (Bool.true, 8)
+    | some .int32 => some (Bool.true, 32)
+    | _ => if pythonIntegerSyntax env tensor then none
+        else (signedWidthIn env (fun _ => none) tensor).map (Bool.true, ·)
+
+/-- Triton 3.7.1 rejects the program when the type of the tensor cannot hold
+the Python integer beside it: `b + 300` on uint8, `u + -1` on any unsigned
+type, `i + 2147483648` on int32. A literal is checked here. -/
+def rejectPythonIntegerOutOfRange (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
+  let some (a, b) := typedIntegerOperands? stx | return
   let check (tensor literal : TSyntax `tritonExpr) : MacroM Unit := do
-    let some value := pythonIntegerLiteralValue? literal | return
-    let range : Option (String × Int × Int) :=
-      match unsignedWidth? env tensor with
-      | some width => some ("uint" ++ toString width, 0, 2 ^ width - 1)
-      | none => match variableDType? tensor with
-        | some .int8 => some ("int8", -128, 127)
-        | some .int32 => some ("int32", -2147483648, 2147483647)
-        | _ => none
-    let some (name, low, high) := range | return
+    let some value := writtenIntegerValue? literal | return
+    let some (signed, width) := tensorIntegerType? env tensor | return
+    let name := (if signed then "int" else "uint") ++ toString width
+    let (low, high) : Int × Int :=
+      if signed then (-(2 ^ (width - 1) : Int), 2 ^ (width - 1) - 1) else (0, 2 ^ width - 1)
     if value < 0 && low == 0 then
       Macro.throwErrorAt literal ("a negative Python integer beside a " ++ name ++ " tensor: Triton rejects this. Convert one of them explicitly")
     unless low ≤ value && value ≤ high do
       Macro.throwErrorAt literal ("Python integer " ++ toString value ++ " is out of range for " ++ name ++ ": Triton rejects this. Convert one of them explicitly")
   check a b
   check b a
+
+/-- A Python integer whose value is not written in the kernel: a constexpr
+parameter or another Lean value, and arithmetic on these such as `S * D`. It
+cannot be checked like a literal. -/
+def namedPythonInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  pythonIntegerSyntax env e && (writtenIntegerValue? e).isNone
+
+/-- A named Python integer and the type Triton gives it: that of the integer
+tensor beside it. -/
+def namedIntegerBesideTensor? (env : Env) (stx : TSyntax `tritonExpr) :
+    Option (TSyntax `tritonExpr × Bool × Nat) := do
+  let (a, b) ← typedIntegerOperands? stx
+  let pick (tensor constant : TSyntax `tritonExpr) : Option (TSyntax `tritonExpr × Bool × Nat) :=
+    if namedPythonInteger env constant then
+      (tensorIntegerType? env tensor).map fun (signed, width) => (constant, signed, width)
+    else none
+  pick a b <|> pick b a
+
+/-- Equality of two pieces of syntax up to macro scopes. -/
+partial def sameSyntax : Syntax → Syntax → Bool
+  | .atom _ a, .atom _ b => a == b
+  | .ident _ _ a _, .ident _ _ b _ => a.eraseMacroScopes == b.eraseMacroScopes
+  | .node _ k xs, .node _ l ys =>
+      k == l && xs.size == ys.size && (xs.zip ys).all fun (x, y) => sameSyntax x y
+  | .missing, .missing => Bool.true
+  | _, _ => Bool.false
+
+/-- Replace `target` by `replacement` in `stx`, leaving an occurrence that is
+already the argument of an integer fit. -/
+partial def replaceUnfitted (target replacement : Syntax) (stx : Syntax) : Syntax :=
+  if sameSyntax stx target then replacement else
+  match stx with
+  | .node info kind args =>
+      let fitted := args.size == 2 && args[1]!.getArgs.size == 2 &&
+        (args[0]!.isIdent && [`Op.natFit, `Op.intFit].contains args[0]!.getId.eraseMacroScopes) &&
+        sameSyntax args[1]!.getArgs[1]! target
+      if fitted then stx else .node info kind (args.map (replaceUnfitted target replacement))
+  | other => other
 
 /-- The fill value of `tl.full` with an integer type, as Triton 3.7.1 builds
 the constant: an integer literal outside the type's range keeps its low bits

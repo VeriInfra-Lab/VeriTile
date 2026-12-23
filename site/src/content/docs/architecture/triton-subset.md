@@ -874,6 +874,11 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
 - `tl.maximum(a, b)` and `tl.minimum(a, b)` as pointwise select-based sugar
   over comparable channels. Branch broadcasting is currently limited to
   scalar-to-tile lifting, matching `tl.where`.
+  `propagate_nan`, by keyword or as the last positional argument, is
+  `tl.PropagateNan.NONE` (the default: a NaN operand is ignored when the other
+  is a number) or `tl.PropagateNan.ALL` (a NaN operand is the result). `ALL`
+  is written out as `tl.where(a == a, tl.where(b == b, tl.maximum(a, b), b), a)`;
+  on `tl.clamp(x, lo, hi, ...)` it applies to `x` alone, as in Triton.
   Signed integer operands stay signed through min/max, `tl.multiple_of`,
   `tl.max_contiguous` and row/column broadcast views. Compiler-hint arguments
   do not change the value's signedness.
@@ -1322,10 +1327,21 @@ Supported stores:
 - **A Python integer must fit the integer tensor beside it** in arithmetic,
   a bitwise operation, a shift and `tl.where`, as in Triton 3.7.1: `b + 256`
   on uint8, `u + -1` on an unsigned value, `i + 2147483648` on int32 and
-  `c + 200` on int8 are rejected. The check applies to a literal beside an
-  unsigned value or an int8 or int32 variable; a named constant's value is
-  not known to the DSL and is not checked. Comparisons and `tl.maximum`
-  accept any integer.
+  `c + 200` on int8 are rejected. Comparisons, `tl.maximum` and
+  `tl.minimum` accept any integer: Triton makes it a tensor first.
+  - An integer written in the kernel is checked when the kernel is written,
+    and the kernel is rejected: a literal, a literal in `$(…)`, and `+`,
+    `-`, `*` on these (`u + (2 * 200)` on uint8).
+  - A named integer has no value when the kernel is written: a constexpr
+    parameter, another Lean value, or arithmetic on these such as `S * D`.
+    It carries a check to the tensor's type instead, written
+    `Op.natFit ⟨ty, FitKind.undefined⟩` or `Op.intFit ⟨ty, FitKind.undefined⟩`
+    around it. In `exec` the check is the integer itself. In the integer
+    readings `triton R`, `tritonDebug R` and the strict mode it has no value
+    when the type cannot hold the integer, so a theorem in those readings
+    needs the integer in range: `pid * BLOCK_SIZE` needs
+    `BLOCK_SIZE ≤ 2147483647`. It does not wrap, because Triton does not
+    compile such a program.
 - **Bool and integer operands of `tl.where` and `tl.fma` are converted** as
   Triton 3.7.1 converts them. A floating condition of `tl.where` becomes
   Bool by `value != 0`. A Bool branch beside a branch of another type takes
@@ -2004,43 +2020,129 @@ A lifter is only useful for kernels whose operations are already representable.
 
 ## Unsupported or Not Yet Faithfully Modeled
 
-- Full IEEE-754 floating-point semantics.
-- Block-pointer hardware/TMA behavior and unsupported padding options beyond
-  `"zero"`.
-- Full CUDA/Triton pointer semantics beyond `RegionName × Nat` pointer values.
-- Arbitrary pointer alias analysis beyond named-region equality.
-- General Python/Triton JIT semantics, decorators, meta-parameter execution,
-  and Python control flow outside the embedded `triton { ... }` block.
-- Atomic-family members beyond the current limited `atomic_add` /
-  `atomic_xchg` / `atomic_cas` algorithm slices.
-- Async copy / shared-memory staging, and the hardware side of TMA (a tensor
-  descriptor is modelled by its values only).
-- Barriers and inter-program or inter-warp synchronization.
-- Full grid launch execution. `GridIndex` / `Kernel.ForAllPrograms` provide a
-  theorem surface for quantifying over every program instance in an ND grid,
-  but VeriTile still does not model a sequential or concurrent launch executor,
-  overlapping ordinary writes, races, full CUDA atomic memory ordering, or
-  scheduling.
-- Caches and performance hints such as `cache_modifier`, `eviction_policy`,
-  `volatile`, or `is_volatile`.
-- The memory order (`sem=`) and scope (`scope=`) of an atomic. Values
-  Triton 3.7.1 accepts are checked and accepted; they order the atomic
-  against other memory operations, which are not modelled, and do not change
-  the value it reads or writes.
-- Cache and ordering hints beyond the accepted ones: `tl.load` and `tl.store`
-  accept `eviction_policy`, the Triton 3.7.1 `cache_modifier` values (load:
-  `.ca`, `.cg`, `.cv`; store: `.wb`, `.cg`, `.cs`, `.wt`) and, on `tl.load`,
-  `volatile=True/False`, all without effect on single-program semantics.
-  Other values are rejected as Triton rejects them.
-- Higher-rank bracket slicing beyond the currently supported rank-1
-  `[:, None]` / `[None, :]` forms. Use `tl.expand_dims(e, axis=N)` for
-  explicit unit-axis insertion.
-- An integer argument without a type annotation. Triton types it by its
-  value at each call (int32, int64 or uint64); the DSL requires the
-  annotation and the matching signature type instead.
-- A Python integer that does not fit the tensor type beside it is a compile
-  error in Triton (`Scalar 300 is out of range for type int8`); the DSL checks
-  literals but not every constant expression for it.
+Each item says what is missing and why.
+
+### Numbers
+
+- **IEEE-754 floating-point arithmetic is not used.** Instead:
+  1. A float value is a real number, `+inf`, `-inf` or NaN.
+  2. Every operation, at every precision, is its exact result followed by one
+     rounding. The rounding is opaque: it has no definition, only constraints
+     (its results are representable, close to the exact value, and ordered
+     as the exact values are).
+  3. A proof of floating-point equivalence may use only the admitted rules of
+     the rule table (see
+     [What a floating-point equivalence claims](#what-a-floating-point-equivalence-claims)).
+     The table applies to fp32 as to the narrower types.
+  4. For fp32 the table as a whole forces the rounding of `+`, `-`, `*` and
+     `/` to be exact (`admitted_fp32_exact`, `admitted_fp32_div_exact`), so
+     fp32 arithmetic comes out as real arithmetic. The table does not force
+     this for a conversion to a narrower type (fp16, bf16, an 8-bit float),
+     a library function such as `exp`, or a tensor-core step: those round.
+- **A Python integer that does not fit the tensor type beside it, in two
+  places.** Triton 3.7.1 gives a Python integer the type of the integer
+  tensor beside it and rejects the program when it does not fit
+  (`Scalar 2147483648 is out of range for type int32`). The DSL makes the
+  same check, except in these two places, where it accepts the program:
+  - beside a loop index: `n * C` in `for n in range(…)`;
+  - in an argument of `tl.cdiv`: `tl.cdiv(pid, C)` and `tl.cdiv(C, pid)`.
+
+  The DSL also makes no check beside an operand whose integer type the
+  syntax does not determine. The types it determines are those of a typed
+  variable, a load from a declared region, a conversion, `tl.arange`, a
+  program index, and arithmetic on these.
+  *Why:* the check needs the tensor's type, and the DSL reads it from the
+  syntax of the operand; a loop index and the expansion of `tl.cdiv` are
+  not among the forms it reads.
+  A pointer offset (`ptr + C`), a comparison, `tl.maximum` and `tl.minimum`
+  are not in this list: Triton accepts any Python integer there, and so
+  does the DSL.
+- **The same check on a named integer in `exec`.** `exec` runs a kernel whose
+  named integer is outside the tensor's type, which Triton does not compile.
+  *Why:* the correctness theorems over the reals are stated for every value
+  of the constant; the range is a condition of the integer readings
+  (`triton R`, `tritonDebug R`, strict) only.
+
+### Pointers and memory
+
+- **Pointers as addresses.** A pointer is a region name and an offset.
+  Comparing pointers into different regions, converting a pointer to an
+  integer and arithmetic that leaves a region have no meaning.
+  *Why:* the model has no address space; a region stands for one buffer
+  argument.
+- **Alias analysis.** Regions with different names are different memory.
+  *Why:* whether two arguments overlap is the caller's choice and is not
+  visible in the kernel.
+- **How the hardware fetches a block.** A block pointer and a tensor
+  descriptor are modelled by the values they read and write; TMA, async copy
+  and shared-memory staging are not.
+  *Why:* they change when and how data moves, not which values a program
+  reads.
+
+### More than one program at a time
+
+- **Running a whole grid.** A theorem is about one program instance;
+  `GridIndex` / `Kernel.ForAllPrograms` state it for every instance. There is
+  no sequential or concurrent launch executor, and so no overlapping ordinary
+  writes, races or scheduling.
+  *Why:* the result of two instances writing one cell depends on an order the
+  language does not fix.
+- **Barriers and synchronization** between programs or warps.
+  *Why:* with one program there is nothing to wait for.
+- **`tl.atomic_max`, `tl.atomic_min`, `tl.atomic_and`, `tl.atomic_or` and
+  `tl.atomic_xor`** are type-checked but have no execution semantics;
+  `atomic_add`, `atomic_xchg` and `atomic_cas` do.
+  *Why:* not done yet.
+- **The memory order (`sem=`) and scope (`scope=`) of an atomic.** The values
+  Triton 3.7.1 accepts are accepted and do nothing.
+  *Why:* they order the atomic against other memory operations, which are not
+  modelled; they do not change the value it reads or writes.
+
+### Performance hints
+
+- **`cache_modifier`, `eviction_policy` and `volatile`.** `tl.load` and
+  `tl.store` accept `eviction_policy`, the Triton 3.7.1 `cache_modifier`
+  values (load: `.ca`, `.cg`, `.cv`; store: `.wb`, `.cg`, `.cs`, `.wt`) and,
+  on `tl.load`, `volatile=True/False`. Other values are rejected as Triton
+  rejects them.
+  *Why they do nothing:* they tell the hardware how to cache; one program
+  reads and writes the same values either way.
+
+### Python and source forms
+
+- **Python around the kernel:** decorators, meta-parameter execution and
+  control flow outside the embedded `triton { ... }` block.
+  *Why:* Python runs before Triton compiles; the block is what Triton sees
+  after it.
+- **Bracket slicing of rank two and above.** Only `e[:, None]` and
+  `e[None, :]` of a rank-1 value are accepted.
+  *Why:* not done yet; `tl.expand_dims(e, axis=N)` inserts the same unit
+  axis.
+- **An integer argument without a type annotation.**
+  *Why:* Triton types it by its value at each call (int32, int64 or uint64),
+  so one kernel text has several typings. The DSL requires the annotation and
+  the matching signature type instead.
+
+### `tl` names the library rejects
+
+Triton 3.7.1 exports 143 names from `triton.language`. These are the ones the
+DSL does not accept; each is a parse or elaboration error, never a silent
+no-op. The list is kept against that export list.
+
+| Name | What it is | Why it is not accepted |
+|---|---|---|
+| `tl.reduce(input, axis, combine_fn)` | Folds an axis with a function the user writes. | The DSL has no functions as arguments. |
+| `tl.map_elementwise(scalar_fn, *args)` | Applies a user function to each element. | The same. |
+| `tl.dot_scaled(...)` | Matrix product of two blocks in the OCP microscaling formats. | Needs the 4-bit format `e2m1`, decoding by bits with an `e8m0` scale, and one definition of the arithmetic: Triton documents the conversion before the product as backend-dependent and experimental. |
+| `tl.condition(c, disable_licm)` | Wraps the condition of a `while` to pass a compiler hint. | It does not change values; write `while c`. |
+| `tl.float8e4b15`, `tl.float8e4b8`, `tl.float8e5b16` | Three more 8-bit float formats. | The library has `tl.float8e4nv` and `tl.float8e5` only. |
+| `tl.target_info` | Asks at compile time which backend is the target. | The model has no backend to ask. |
+| `tl.pointer_type`, `tl.pi32_t`, `tl.block_type`, `tl.constexpr_type`, `tl.tensor_descriptor`, `tl.tensor`, `tl.tuple`, `tl.slice`, `tl.void` | Type and class names of the language. | A pointer's element type is declared with `tl.region`; the others have no use inside a kernel body. |
+
+A name that is in neither this table nor a section above is meant to be
+accepted; if the DSL rejects it, that is a defect to report. Keyword arguments
+are listed with each function: one the DSL does not know is rejected, not
+ignored.
 
 ## Documentation Generation
 

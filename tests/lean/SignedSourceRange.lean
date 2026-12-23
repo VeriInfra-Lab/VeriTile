@@ -67,9 +67,9 @@ def quotientRemainderCeiling (B : Nat) : ComputeKernel :=
 
 theorem quotient_remainder_ceiling (B : Nat) : (quotientRemainderCeiling B).surfaceBody=
     [.assign .int [] "q" (.alg (.intFit IntType.i64 (.add .int .nil
-      (.tritonDiv .int .nil (.ref .int [] "M") (nonzero (.castNatToInt (.constNat B))))
+      (.tritonDiv .int .nil (.ref .int [] "M") (nonzero (.castNatToInt (.natFit ⟨IntType.i64, FitKind.undefined⟩ (.constNat B)))))
       (.boolToInt (.ne .int .nil
-        (.tritonMod .int .nil (.ref .int [] "M") (nonzero (.castNatToInt (.constNat B)))) (.constInt 0))))))] := by rfl
+        (.tritonMod .int .nil (.ref .int [] "M") (nonzero (.castNatToInt (.natFit ⟨IntType.i64, FitKind.undefined⟩ (.constNat B))))) (.constInt 0))))))] := by rfl
 
 #axiomsClean quotient_remainder_ceiling
 /-- Address inference must retain the source's signed vector cast. -/

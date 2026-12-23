@@ -26,6 +26,14 @@ attribute [local simp] ComputeKernel.eraseDType ComputeKernel.toAlgorithm?
     (f : α → Except ε β) :
     (Except.ok a : Except ε α) >>= f = f a := rfl
 
+/-- The named block size is an int32 beside `pid`; Triton rejects a larger one. -/
+private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
+    IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar B : Tile .nat []).data = some (Tile.scalar B : Tile .nat []).data :=
+  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    simp only [Tile.scalar, IntCheck.i32_hi]
+    omega
+
 private theorem i32_start (B p : Nat) (hB : 0 < B) (hgrid : p * B + B ≤ 2147483648) :
     IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
       (Tile.scalar (p * B) : Tile .nat []).data =
@@ -51,7 +59,7 @@ private theorem adam_strict_isSome (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock
       s).isSome := by
   have hB : 0 < B := Nat.pos_of_isPowerOfTwo hBlock
   simp [update_fn_kernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def, BlockState.writeMemTypedR,
-      i32_start B _ hB hgrid, i32_lanes B _ hgrid,
+      i32_const B (by omega), i32_start B _ hB hgrid, i32_lanes B _ hgrid,
       Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
       NumericDType.add, NumericDType.mul, NumericDType.sub,
       ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock']
@@ -86,7 +94,7 @@ theorem adam_strict_run (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : B.isPowe
   have hw : BlockState.WriteWithin (adamWritesFP ⟨"p"⟩ ⟨"exp_avg"⟩ n B s) s s1 := by
     have hE := hs1
     simp [update_fn_kernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def, BlockState.writeMemTypedR,
-      i32_start B _ hB hgrid, i32_lanes B _ hgrid,
+      i32_const B (by omega), i32_start B _ hB hgrid, i32_lanes B _ hgrid,
       Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
       NumericDType.add, NumericDType.mul, NumericDType.sub,
       ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock'] at hE
@@ -122,7 +130,7 @@ theorem adam_strict_run (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : B.isPowe
   all_goals
     have hE := hs1
     simp [update_fn_kernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def, BlockState.writeMemTypedR,
-      i32_start B _ hB hgrid, i32_lanes B _ hgrid,
+      i32_const B (by omega), i32_start B _ hB hgrid, i32_lanes B _ hgrid,
       Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
       NumericDType.add, NumericDType.mul, NumericDType.sub,
       ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock'] at hE
@@ -178,7 +186,7 @@ theorem adam_erased_flattenOk (lr wd beta1 beta2 : ℝ) (n B : Nat) :
 /-- The strict-mode safety walk of the erased kernel. -/
 theorem adam_traceSafe_strict (lr wd beta1 beta2 : ℝ) (n B : Nat) (hB : 0 < B)
     (R : RoundingModel) (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (hp : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds ⟨"p"⟩)
     (hg : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds ⟨"grad"⟩)
     (he : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds ⟨"exp_avg"⟩) :
@@ -191,7 +199,7 @@ theorem adam_traceSafe_strict (lr wd beta1 beta2 : ℝ) (n B : Nat) (hB : 0 < B)
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR,
     BlockState.writeMemTypedR,
-    i32_start B _ hB hgrid, i32_lanes B _ hgrid,
+    i32_const B hBc, i32_start B _ hB hgrid, i32_lanes B _ hgrid,
     Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
     NumericDType.add, NumericDType.mul, NumericDType.sub,
     ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, BlockState.setReg]
@@ -209,14 +217,14 @@ private theorem i32_lanes' (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
 /-- The optimized kernel (`exp_avg = grad + diff * beta2`) runs to the same
 state as the original in the strict integer mode. -/
 theorem optimized_strict_exec (lr wd beta1 beta2 : ℝ) (n B : Nat) (hB : 0 < B)
-    (R : RoundingModel) (s : BlockState) (hgrid : s.pid * B + B ≤ 2147483648) :
+    (R : RoundingModel) (s : BlockState) (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648) :
     execR (MachineModel.strict R) (optimizedKernel lr wd beta1 beta2 n B).eraseDType.toAlgKernel s =
       execR (MachineModel.strict R)
         (update_fn_kernel ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩ lr wd beta1 beta2 n B).eraseDType.toAlgKernel
         s := by
   simp only [BlockState.pid_eq] at hgrid
   simp [optimizedKernel, commuted_updateKernel, update_fn_kernel, execR, stepStmtsR, stepStmtR,
-    evalOpR.eq_def, BlockState.writeMemTypedR, i32_start B _ hB hgrid, i32_lanes B _ hgrid,
+    evalOpR.eq_def, BlockState.writeMemTypedR, i32_const B hBc, i32_start B _ hB hgrid, i32_lanes B _ hgrid,
     i32_lanes' B _ hgrid, Tile.bop, Tile.cop, Tile.select, Tile.ptrAdd,
     NumericDType.add, NumericDType.mul, NumericDType.sub,
     ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, add_comm, optional_add_comm]
@@ -230,7 +238,7 @@ theorem optimized_erased_flattenOk (lr wd beta1 beta2 : ℝ) (n B : Nat) :
 /-- The strict-mode safety walk of the erased optimized kernel. -/
 theorem optimized_traceSafe_strict (lr wd beta1 beta2 : ℝ) (n B : Nat) (hB : 0 < B)
     (R : RoundingModel) (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (hp : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds ⟨"p"⟩)
     (hg : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds ⟨"grad"⟩)
     (he : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds ⟨"exp_avg"⟩) :
@@ -242,7 +250,7 @@ theorem optimized_traceSafe_strict (lr wd beta1 beta2 : ℝ) (n B : Nat) (hB : 0
     Op.SafeAtR.eq_def, MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR,
     BlockState.writeMemTypedR,
-    i32_start B _ hB hgrid, i32_lanes B _ hgrid,
+    i32_const B hBc, i32_start B _ hB hgrid, i32_lanes B _ hgrid,
     Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
     NumericDType.add, NumericDType.mul, NumericDType.sub,
     ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, BlockState.setReg]
