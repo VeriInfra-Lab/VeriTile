@@ -2007,59 +2007,81 @@ A lifter is only useful for kernels whose operations are already representable.
 
 ## Unsupported or Not Yet Faithfully Modeled
 
+Each item says what is missing and why.
+
 ### Numbers
 
-- Full IEEE-754 floating-point semantics.
-- A Python integer that does not fit the tensor type beside it is a compile
-  error in Triton (`Scalar 300 is out of range for type int8`); the DSL checks
-  literals but not every constant expression for it.
+- **Full IEEE-754 floating-point semantics.** A float value is a real number,
+  an infinity or NaN. A zero has no sign, a NaN has no payload, and no finite
+  operation rounds, overflows, underflows or raises a flag.
+  *Why:* the correctness theorems are about real numbers. Rounding is a
+  separate layer, applied at casts and stores, and it makes no claim about
+  what a compiler or a GPU computes.
+- **A Python integer that does not fit the tensor type beside it.** Triton
+  rejects it (`Scalar 300 is out of range for type int8`); the DSL rejects a
+  literal, but not every constant expression.
+  *Why:* a constant expression can contain a constexpr parameter, whose value
+  the DSL does not have.
 
 ### Pointers and memory
 
-- Full CUDA/Triton pointer semantics beyond `RegionName × Nat` pointer values.
-- Arbitrary pointer alias analysis beyond named-region equality.
-- Block-pointer hardware/TMA behavior and unsupported padding options beyond
-  `"zero"`.
-- Async copy / shared-memory staging, and the hardware side of TMA (a tensor
-  descriptor is modelled by its values only).
+- **Pointers as addresses.** A pointer is a region name and an offset.
+  Comparing pointers into different regions, converting a pointer to an
+  integer and arithmetic that leaves a region have no meaning.
+  *Why:* the model has no address space; a region stands for one buffer
+  argument.
+- **Alias analysis.** Regions with different names are different memory.
+  *Why:* whether two arguments overlap is the caller's choice and is not
+  visible in the kernel.
+- **How the hardware fetches a block.** A block pointer and a tensor
+  descriptor are modelled by the values they read and write; TMA, async copy
+  and shared-memory staging are not.
+  *Why:* they change when and how data moves, not which values a program
+  reads.
 
 ### More than one program at a time
 
-- Full grid launch execution. `GridIndex` / `Kernel.ForAllPrograms` provide a
-  theorem surface for quantifying over every program instance in an ND grid,
-  but VeriTile still does not model a sequential or concurrent launch executor,
-  overlapping ordinary writes, races, full CUDA atomic memory ordering, or
-  scheduling.
-- Barriers and inter-program or inter-warp synchronization.
-- Atomic-family members beyond the current limited `atomic_add` /
-  `atomic_xchg` / `atomic_cas` algorithm slices.
-- The memory order (`sem=`) and scope (`scope=`) of an atomic. Values
-  Triton 3.7.1 accepts are checked and accepted; they order the atomic
-  against other memory operations, which are not modelled, and do not change
-  the value it reads or writes.
+- **Running a whole grid.** A theorem is about one program instance;
+  `GridIndex` / `Kernel.ForAllPrograms` state it for every instance. There is
+  no sequential or concurrent launch executor, and so no overlapping ordinary
+  writes, races or scheduling.
+  *Why:* the result of two instances writing one cell depends on an order the
+  language does not fix.
+- **Barriers and synchronization** between programs or warps.
+  *Why:* with one program there is nothing to wait for.
+- **`tl.atomic_max`, `tl.atomic_min`, `tl.atomic_and`, `tl.atomic_or` and
+  `tl.atomic_xor`** are type-checked but have no execution semantics;
+  `atomic_add`, `atomic_xchg` and `atomic_cas` do.
+  *Why:* not done yet.
+- **The memory order (`sem=`) and scope (`scope=`) of an atomic.** The values
+  Triton 3.7.1 accepts are accepted and do nothing.
+  *Why:* they order the atomic against other memory operations, which are not
+  modelled; they do not change the value it reads or writes.
 
 ### Performance hints
 
-These are accepted where listed and change no value.
-
-- Caches and performance hints such as `cache_modifier`, `eviction_policy`,
-  `volatile`, or `is_volatile`.
-- Cache and ordering hints beyond the accepted ones: `tl.load` and `tl.store`
-  accept `eviction_policy`, the Triton 3.7.1 `cache_modifier` values (load:
-  `.ca`, `.cg`, `.cv`; store: `.wb`, `.cg`, `.cs`, `.wt`) and, on `tl.load`,
-  `volatile=True/False`, all without effect on single-program semantics.
-  Other values are rejected as Triton rejects them.
+- **`cache_modifier`, `eviction_policy` and `volatile`.** `tl.load` and
+  `tl.store` accept `eviction_policy`, the Triton 3.7.1 `cache_modifier`
+  values (load: `.ca`, `.cg`, `.cv`; store: `.wb`, `.cg`, `.cs`, `.wt`) and,
+  on `tl.load`, `volatile=True/False`. Other values are rejected as Triton
+  rejects them.
+  *Why they do nothing:* they tell the hardware how to cache; one program
+  reads and writes the same values either way.
 
 ### Python and source forms
 
-- General Python/Triton JIT semantics, decorators, meta-parameter execution,
-  and Python control flow outside the embedded `triton { ... }` block.
-- Higher-rank bracket slicing beyond the currently supported rank-1
-  `[:, None]` / `[None, :]` forms. Use `tl.expand_dims(e, axis=N)` for
-  explicit unit-axis insertion.
-- An integer argument without a type annotation. Triton types it by its
-  value at each call (int32, int64 or uint64); the DSL requires the
-  annotation and the matching signature type instead.
+- **Python around the kernel:** decorators, meta-parameter execution and
+  control flow outside the embedded `triton { ... }` block.
+  *Why:* Python runs before Triton compiles; the block is what Triton sees
+  after it.
+- **Bracket slicing of rank two and above.** Only `e[:, None]` and
+  `e[None, :]` of a rank-1 value are accepted.
+  *Why:* not done yet; `tl.expand_dims(e, axis=N)` inserts the same unit
+  axis.
+- **An integer argument without a type annotation.**
+  *Why:* Triton types it by its value at each call (int32, int64 or uint64),
+  so one kernel text has several typings. The DSL requires the annotation and
+  the matching signature type instead.
 
 ### `tl` names the library rejects
 
