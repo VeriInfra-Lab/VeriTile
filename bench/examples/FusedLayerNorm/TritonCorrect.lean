@@ -1,5 +1,6 @@
 import bench.examples.FusedLayerNorm.IO
 import bench.examples.FusedLayerNorm.Proofs.TritonInt
+import VeriTile.Triton.Memory.KernelSpec.TritonIntegers
 import VeriTile.Meta.StatementAudit
 
 /-! LayerNorm's correctness in Triton 3.7.1's integer semantics.
@@ -8,9 +9,13 @@ Program `pid` reads and writes `pid * rowStride + j` (the fused kernel's
 Welford loop also reads `pid * rowStride + i`), computed in int32; with
 `debug=False` an overflow wraps and with `debug=True` it traps. The contracts
 below fix a launch grid `g` with `(g - 1) * stride + N ≤ 2^31`, so every
-offset is an int32 value, and state LayerNorm under `triton R` and
-`tritonDebug R`. They are about the type-erased kernels, with the output read
-as reals. -/
+offset is an int32 value, and state LayerNorm under `debug=False` and
+`debug=True`. They are about the type-erased kernels, with the output read
+as reals.
+
+Each kernel has one headline, named `…_triton`. `io ⊨[M] f` states `f`
+over the reals with Triton's integers in configuration `M`, `debug` off or on;
+`Int32Indexable` is the condition on the launch, where there is one. -/
 
 noncomputable section
 
@@ -60,7 +65,7 @@ private theorem two_pass_strict (N stride : Nat) (hBlock : N.isPowerOfTwo)
 
 /-- The two-pass LayerNorm under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
-theorem two_pass_layernorm_triton (N stride : Nat) (hBlock : N.isPowerOfTwo)
+private theorem two_pass_layernorm_triton_default (N stride : Nat) (hBlock : N.isPowerOfTwo)
     (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (g : Nat)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     twoPassGridIO N stride ε g ⊨[triton R, .real] fun xs gs bs i =>
@@ -70,7 +75,7 @@ theorem two_pass_layernorm_triton (N stride : Nat) (hBlock : N.isPowerOfTwo)
   (two_pass_strict N stride hBlock hBlock' hWord ε hε g hgrid R).triton_of_strict
 
 /-- The two-pass LayerNorm with `debug=True`. -/
-theorem two_pass_layernorm_triton_debug (N stride : Nat) (hBlock : N.isPowerOfTwo)
+private theorem two_pass_layernorm_triton_debug (N stride : Nat) (hBlock : N.isPowerOfTwo)
     (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (g : Nat)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     twoPassGridIO N stride ε g ⊨[MachineModel.tritonDebug R, .real] fun xs gs bs i =>
@@ -79,6 +84,21 @@ theorem two_pass_layernorm_triton_debug (N stride : Nat) (hBlock : N.isPowerOfTw
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
   KernelIO₃.ImplementsR.of_strict _ (two_pass_strict N stride hBlock hBlock' hWord ε hε g hgrid R)
     IntMode.trap
+
+/-- The two-pass LayerNorm
+(`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification two_pass_layernorm_triton (N stride : Nat) (g : Nat) (ε : ℝ) (hε : 0 < ε)
+    (M : TritonConfig) (h : Int32Indexable ((g - 1) * stride + N) [N]) :
+    twoPassGridIO N stride ε g ⊨[M] fun xs gs bs i =>
+      let μ := (∑ j, xs j) / N
+      let variance := (∑ j, (xs j - μ) ^ 2) / N
+      (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
+  match M with
+  | .default => two_pass_layernorm_triton_default N stride
+      (h.block_pow (by simp)) (h.block_le (by simp)) (Nat.lt_of_le_of_lt (h.le_of_le (by omega)) (by norm_num)) ε hε g (h.le_of_le (by omega)) .triv
+  | .debug => two_pass_layernorm_triton_debug N stride
+      (h.block_pow (by simp)) (h.block_le (by simp)) (Nat.lt_of_le_of_lt (h.le_of_le (by omega)) (by norm_num)) ε hε g (h.le_of_le (by omega)) .triv
 
 /-- `fusedIO` launched on a grid of `g` programs. -/
 def fusedGridIO (N stride : Nat) (ε : ℝ) (g : Nat) : KernelIO₃ :=
@@ -116,7 +136,7 @@ private theorem fused_strict (N stride : Nat) (hBlock : N.isPowerOfTwo)
 
 /-- The fused (Welford-loop) LayerNorm under Triton 3.7.1's default integer
 semantics (`debug=False`). -/
-theorem fused_layernorm_triton (N stride : Nat) (hBlock : N.isPowerOfTwo)
+private theorem fused_layernorm_triton_default (N stride : Nat) (hBlock : N.isPowerOfTwo)
     (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (g : Nat)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     fusedGridIO N stride ε g ⊨[triton R, .real] fun xs gs bs i =>
@@ -126,7 +146,7 @@ theorem fused_layernorm_triton (N stride : Nat) (hBlock : N.isPowerOfTwo)
   (fused_strict N stride hBlock hBlock' hWord ε hε g hgrid R).triton_of_strict
 
 /-- The fused LayerNorm with `debug=True`. -/
-theorem fused_layernorm_triton_debug (N stride : Nat) (hBlock : N.isPowerOfTwo)
+private theorem fused_layernorm_triton_debug (N stride : Nat) (hBlock : N.isPowerOfTwo)
     (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ) (hε : 0 < ε) (g : Nat)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     fusedGridIO N stride ε g ⊨[MachineModel.tritonDebug R, .real] fun xs gs bs i =>
@@ -135,6 +155,21 @@ theorem fused_layernorm_triton_debug (N stride : Nat) (hBlock : N.isPowerOfTwo)
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
   KernelIO₃.ImplementsR.of_strict _ (fused_strict N stride hBlock hBlock' hWord ε hε g hgrid R)
     IntMode.trap
+
+/-- The fused (Welford-loop) LayerNorm under Triton 3.7.1's default integer
+semantics (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification fused_layernorm_triton (N stride : Nat) (g : Nat) (ε : ℝ) (hε : 0 < ε)
+    (M : TritonConfig) (h : Int32Indexable ((g - 1) * stride + N) [N]) :
+    fusedGridIO N stride ε g ⊨[M] fun xs gs bs i =>
+      let μ := (∑ j, xs j) / N
+      let variance := (∑ j, (xs j - μ) ^ 2) / N
+      (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
+  match M with
+  | .default => fused_layernorm_triton_default N stride
+      (h.block_pow (by simp)) (h.block_le (by simp)) (Nat.lt_of_le_of_lt (h.le_of_le (by omega)) (by norm_num)) ε hε g (h.le_of_le (by omega)) .triv
+  | .debug => fused_layernorm_triton_debug N stride
+      (h.block_pow (by simp)) (h.block_le (by simp)) (Nat.lt_of_le_of_lt (h.le_of_le (by omega)) (by norm_num)) ε hε g (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

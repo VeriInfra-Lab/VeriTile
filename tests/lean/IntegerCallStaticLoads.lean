@@ -8,7 +8,7 @@ def source (X Y : RegionName) (n COUNT BLOCK : Nat) (hB : Random.ArangeSizeDomai
   with_triton_call IntegerCallStaticLoadsReference.signature call_args [n := n]
     integer_args [] arange_args [BLOCK := hB] in triton {
     acc = tl.zeros((BLOCK,), dtype=tl.float32)
-    for q in tl.static_range(tl.cdiv(COUNT, BLOCK)):
+    for q in range(tl.cdiv(COUNT, BLOCK)):
       q = q * BLOCK
       offsets = q + tl.arange(0, BLOCK)
       value = tl.load(X + offsets, mask=offsets < n, other=0.0).to(tl.float32)

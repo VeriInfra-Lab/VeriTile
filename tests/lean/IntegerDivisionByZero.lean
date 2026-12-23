@@ -46,8 +46,9 @@ example (I : RegionName) (N B : Nat) :
          (Op.tritonDiv .int .nil x (.intRequire (.ne .int .nil x (.constInt 0)) x)))),
        some (.inr (Op.tritonMod .int .nil x (.constInt 3))),
        some (.inl (Op.tritonDiv .nat .nil (.constNat N) (.constNat B))),
-       some (.inl (.div .nat .nil (.natFit IntType.i32 (.sub .nat .nil (.add .nat .nil pid (.constNat B)) (.constNat 1)))
-         (nonzero (.constNat B))))] := rfl
+       some (.inl (.div .nat .nil (.natFit IntType.i32 (.sub .nat .nil (.add .nat .nil pid
+           (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat B))) (.constNat 1)))
+         (nonzero (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat B)))))] := rfl
 
 /-- A zero divisor has no value; a nonzero divisor is itself. -/
 example (s : BlockState) : evalOp (nonzero (.constNat 0)) s = none := by

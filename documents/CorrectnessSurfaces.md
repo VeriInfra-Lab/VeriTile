@@ -9,8 +9,32 @@ Both retain the `specification` keyword.
 | Public relation | Meaning |
 |---|---|
 | `Spec.Real claim` | An implementation satisfies its mathematical formula in ideal real semantics |
+| `io ⊨[M] f`, `M : TritonConfig` | The same real-valued claim with Triton 3.7.1's integers in configuration `M`: int32 and int64 results that wrap (`debug=False`), or stop the program (`debug=True`). Stated for every `M`, it holds in both. Floating values are real numbers; no rounding is part of it |
 | `lhs ≡[R] rhs` | The outputs agree under every rounding that admits the rule table `R`; no software model of IEEE arithmetic is assumed |
 | Native IO judgment | Actual source execution matches the declared native observation, with its explicit primitive model; no transformation or native-to-Real equality is implied |
+
+**Correctness means the real-valued result and integers that stay in their
+type.** `Spec.Real` alone treats an offset such as `pid * BLOCK_SIZE + j` as a
+mathematical integer. `io ⊨[M] f` computes it as Triton does in configuration
+`M : TritonConfig` (`default` or `debug`), so its theorem needs the launch to
+be indexable: `Int32Indexable extent blocks` says every offset is below
+`extent ≤ 2^31` and every `tl.arange` length in `blocks` is a power of two of
+at most 1048576 (`VeriTile/Triton/Float/TritonSpec.lean`; the notation is in
+`VeriTile/Triton/Memory/KernelSpec/TritonIntegers.lean`). The worked examples
+in `bench/examples` state this as their correctness headline, one
+`specification …_triton` per kernel in `TritonCorrect.lean`:
+
+```lean
+specification original_triton (xReg yReg : RegionName) (B g : Nat)
+    (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    originalGridIO xReg yReg B g ⊨[M] fun xs i => xs i
+```
+
+`M` is not a rounding model, and it is not the rule table `R` of `≡[R]`: a
+`TritonConfig` holds the `debug` setting only. Their `Spec.Real` statements in
+`RealCorrect.lean` are the same claims with unbounded integers. Conditions on
+the mathematics (`0 < ε`, `tau ≠ 0`) stay separate premises. The imported
+TritonBench entries state `Spec.Real` only.
 
 Selected TritonBench-G entries use a genuine shared IO judgment with an
 independent logical formula. `IO.lean` holds shared invocation, argument, channel,

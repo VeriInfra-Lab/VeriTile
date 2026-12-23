@@ -87,7 +87,7 @@ def fa1ScoreLoopBodySoftcap (kReg vReg : RegionName)
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
         (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk)))
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
         (Op.arange Bk)))
   , Stmt.assign .nat [Bk, D] "k_ptrs"
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
@@ -163,7 +163,7 @@ def fa1ScoreLoopBodyAlibi (kReg vReg : RegionName)
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
         (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk)))
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
         (Op.arange Bk)))
   , Stmt.assign .nat [Bk, D] "k_ptrs"
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
@@ -250,7 +250,7 @@ def fa1ScoreLoopBodySlidingWindow (kReg vReg : RegionName)
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
         (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk)))
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
         (Op.arange Bk)))
   , Stmt.assign .nat [Bk, D] "k_ptrs"
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
@@ -338,7 +338,7 @@ def fa1ScoreLoopBodyAlibiSlidingSoftcap (kReg vReg : RegionName)
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
         (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk)))
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
         (Op.arange Bk)))
   , Stmt.assign .nat [Bk, D] "k_ptrs"
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
@@ -441,7 +441,7 @@ def fa1ScoreLoopLoadBlock (kReg vReg : RegionName)
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
         (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
           (Op.ref .nat [] "n")
-          (Op.constNat Bk)))
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
         (Op.arange Bk)))
   , Stmt.assign .nat [Bk, D] "k_ptrs"
       (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
@@ -926,7 +926,7 @@ theorem fa1_score_loop_loadBlock_correct
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
                 (Op.ref .nat [] "n")
-                (Op.constNat Bk)))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
               (Op.arange Bk)))) s0 = some s1 := by
       simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
       rfl

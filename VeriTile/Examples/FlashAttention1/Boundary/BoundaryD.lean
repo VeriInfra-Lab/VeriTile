@@ -803,7 +803,7 @@ theorem fa1_step_strided_boundaryD
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
               (Op.ref .nat [] "n")
-              (Op.constNat Bk)))
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
             (Op.arange Bk)))) s0 = some s1 := by
     simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
     rfl
@@ -812,7 +812,7 @@ theorem fa1_step_strided_boundaryD
         (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
             (Op.ref .nat [] "n")
-            (Op.constNat Bk)))
+            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
           (Op.arange Bk)))
         (s.setReg "n" .nat [] (Tile.scalar k)) =
       some ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]) := by
@@ -1991,7 +1991,7 @@ theorem fa1_step_strided_causal_boundaryD
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
               (Op.ref .nat [] "n")
-              (Op.constNat Bk)))
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
             (Op.arange Bk)))) s0 = some s1 := by
     simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
     rfl
@@ -2000,7 +2000,7 @@ theorem fa1_step_strided_causal_boundaryD
         (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
           (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
             (Op.ref .nat [] "n")
-            (Op.constNat Bk)))
+            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
           (Op.arange Bk)))
         (s.setReg "n" .nat [] (Tile.scalar k)) =
       some ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]) := by

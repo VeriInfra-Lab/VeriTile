@@ -467,15 +467,18 @@ Triton type, and a **machine model** chooses the meaning.
   indices below it (`MaskedKernelIO₂.ImplementsR.intro_grid` assembles a
   proof that uses it).
   `fusedGridIO B g` in `bench/examples/FusedSiLU/TritonCorrect.lean` is
-  FusedSiLU on a grid of `g` programs, and `fused_silu_triton` proves it
-  under `triton R` from `g * B ≤ 2^31`; the strict-mode proof needs the
-  int32 offsets `pid * B + j` to be below 2^31. `add_kernel_triton` in
-  `bench/examples/VectorAdd/TritonCorrect.lean`, `flat_add_triton`
-  (FlatVectorAdd) and the `TritonCorrect.lean` files of AdamUpdateGridLaunch
-  (two in-place outputs), FloatDTypeAdd, FusedLayerNorm, FusedSwiglu,
-  HyperConnectionsDepth, HyperConnectionsWidth, LogExp, OnlineSoftmax,
-  RowWiseSum, RowWiseMax, SoftmaxStable, SoftmaxReciprocal, StableLogSumExp,
-  FloatDTypeSoftmax and Welford are the same statement for those kernels,
+  FusedSiLU on a grid of `g` programs, and `fused_silu_triton` is its
+  correctness headline: `fusedGridIO B g ⊨[M] f` for every
+  `M : TritonConfig`, from `Int32Indexable (g * B) [B]`
+  (`VeriTile/Triton/Float/TritonSpec.lean`). It states the claim with
+  `debug` off and on, with floating values as real numbers; the
+  strict-mode proof needs the int32 offsets `pid * B + j` to be below 2^31.
+  The `TritonCorrect.lean` files of VectorAdd, FlatVectorAdd,
+  AdamUpdateGridLaunch (two in-place outputs), FloatDTypeAdd, FusedLayerNorm,
+  FusedSwiglu, HyperConnectionsDepth, HyperConnectionsWidth, LogExp,
+  OnlineSoftmax, RowWiseSum, RowWiseMax, SoftmaxStable, SoftmaxReciprocal,
+  StableLogSumExp, FloatDTypeSoftmax and Welford state the same for those
+  kernels,
   covering every kernel of each example. A kernel with a loop runs to the same
   state in the strict mode as in the exact semantics, segment by segment
   (`VeriTile/Triton/Memory/StrictLoop.lean`): the loops of OnlineSoftmax,
@@ -599,7 +602,9 @@ operation/hardware fidelity.
   unspanned axis); `BlockState.withGridIndex` sets it to the actual grid
   dimensions when instantiating per-program states, so under an ND launch
   (#1 / `Launch.Grid`) `tl.num_programs` reads the true grid extent.
-- `tl.for i in $(n) { ... }` and `tl.for i in N { ... }`.
+- `tl.for i in $(n) { ... }` and `tl.for i in N { ... }`. The index is an int32
+  tensor, as that of `for i in range(n)`, which is written this way when
+  `n` is a constant.
   The loop is operationally modeled and proved through `forLoop_inv`.
 - `tl.static_range i in $(n) { ... }` and `tl.static_range i in N { ... }`
   are surface aliases for the same bounded-loop AST. Unroll and pipeline
@@ -1599,8 +1604,7 @@ Supported stores:
   variable (`r = j * 0.1`) is an fp32 tensor in Triton, as any assigned
   float is: the variable holds the fp32 value of the double. Double division is modelled as the
   correctly rounded quotient, which is what Python computes.
-- An unsigned scalar whose origin the DSL has not recorded (a `tl.for`
-  index, for example) is accepted beside dyadic float literals only (`0.5`,
+- An unsigned scalar whose origin the DSL has not recorded is accepted beside dyadic float literals only (`0.5`,
   `2.0`), and the result is the fp32 tensor reading.
 - `tl.store` has no `dtype=` argument either; the destination's declared
   element type decides the stored type.
@@ -2037,29 +2041,28 @@ Each item says what is missing and why.
      fp32 arithmetic comes out as real arithmetic. The table does not force
      this for a conversion to a narrower type (fp16, bf16, an 8-bit float),
      a library function such as `exp`, or a tensor-core step: those round.
-- **A Python integer that does not fit the tensor type beside it, in two
-  places.** Triton 3.7.1 gives a Python integer the type of the integer
-  tensor beside it and rejects the program when it does not fit
-  (`Scalar 2147483648 is out of range for type int32`). The DSL makes the
-  same check, except in these two places, where it accepts the program:
-  - beside a loop index: `n * C` in `for n in range(…)`;
-  - in an argument of `tl.cdiv`: `tl.cdiv(pid, C)` and `tl.cdiv(C, pid)`.
-
-  The DSL also makes no check beside an operand whose integer type the
-  syntax does not determine. The types it determines are those of a typed
-  variable, a load from a declared region, a conversion, `tl.arange`, a
-  program index, and arithmetic on these.
+- **A Python integer that does not fit the tensor type beside it, where the
+  syntax does not determine that type.** Triton 3.7.1 gives a Python integer
+  the type of the integer tensor beside it and rejects the program when it
+  does not fit (`Scalar 2147483648 is out of range for type int32`). The DSL
+  makes the same check when the syntax determines the tensor's integer type:
+  a typed variable, a load from a declared region, a conversion, `tl.arange`,
+  a program index, the index of a `range` loop, and arithmetic on these,
+  also as the arguments of `tl.cdiv`. Beside any other operand the integer
+  is not checked. The two forms found by compiling probes with Triton 3.7.1,
+  a `range` loop index and `tl.cdiv`, are checked; no other is known, and
+  the forms were not enumerated.
   *Why:* the check needs the tensor's type, and the DSL reads it from the
-  syntax of the operand; a loop index and the expansion of `tl.cdiv` are
-  not among the forms it reads.
+  syntax of the operand.
   A pointer offset (`ptr + C`), a comparison, `tl.maximum` and `tl.minimum`
-  are not in this list: Triton accepts any Python integer there, and so
-  does the DSL.
+  are not part of this: Triton accepts any Python integer there, and so does
+  the DSL.
 - **The same check on a named integer in `exec`.** `exec` runs a kernel whose
   named integer is outside the tensor's type, which Triton does not compile.
-  *Why:* the correctness theorems over the reals are stated for every value
-  of the constant; the range is a condition of the integer readings
-  (`triton R`, `tritonDebug R`, strict) only.
+  *Why:* a `Spec.Real` theorem is stated for every value of the constant; the
+  range is a condition of the integer readings (`triton R`, `tritonDebug R`,
+  strict). The correctness headlines of `bench/examples` are `⊨[M]`
+  statements for `M : TritonConfig` and carry it in `Int32Indexable`.
 
 ### Pointers and memory
 

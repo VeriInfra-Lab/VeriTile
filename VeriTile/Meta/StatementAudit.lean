@@ -293,7 +293,7 @@ a time; a bounded failure is reported as an unwrapped legacy declaration. -/
 private def specConclusion (e : Expr) : MetaM Expr := do
   let mut e := e
   for _ in [:64] do
-    if e.isAppOf ``VeriTile.Spec.Real ||
+    if e.isAppOf ``VeriTile.Spec.Real || e.isAppOf `VeriTile.Spec.Triton ||
         (match e.getAppFn with | .const name _ => fpProofType name | _ => false) then
       return e
     match ← Meta.unfoldDefinition? e (ignoreTransparency := true) with
@@ -682,6 +682,9 @@ private def printCompactSpec (name : Name) (info : ConstantInfo)
         let model := (← Meta.ppExpr param).pretty
         if theory == model ++ ".assumptions" then theory := model
       logInfo m!"Claim: {← Meta.ppExpr args[3]!} ≡[{theory}] {← Meta.ppExpr args[4]!}"
+    else if target.isAppOf `VeriTile.Spec.Triton then
+      logInfo "Kind: real-valued correctness with Triton's integers (debug off and on)"
+      logInfo m!"Claim: {← Meta.ppExpr target.getAppArgs.back!}"
     else
       logInfo "Kind: real-valued correctness"
       let claim := if target.isAppOf ``VeriTile.Spec.Real then target.getAppArgs.back! else conclusion
@@ -724,6 +727,8 @@ def printSpec (name : Name) (full : Bool := false) : CommandElabM Unit := do
       logInfo "Kind: FLOATING_POINT_EQUIVALENCE (two-gates-admitted atom assumptions)"
     else if target.isAppOf ``VeriTile.Spec.Real then
       logInfo "Kind: REAL (explicit mathematical claim)"
+    else if target.isAppOf `VeriTile.Spec.Triton then
+      logInfo "Kind: REAL with Triton's integers (debug off and on)"
     else
       logInfo "Kind: REAL (legacy unwrapped claim; inspect the semantic dependencies)"
     logInfo m!"Conclusion: {← Meta.ppExpr conclusion}"

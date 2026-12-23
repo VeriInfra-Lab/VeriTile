@@ -1,5 +1,6 @@
 import bench.examples.StableLogSumExp.IO
 import bench.examples.StableLogSumExp.Proofs.TritonInt
+import VeriTile.Triton.Memory.KernelSpec.TritonIntegers
 import VeriTile.Meta.StatementAudit
 
 /-! StableLogSumExp's correctness in Triton 3.7.1's integer semantics.
@@ -7,10 +8,14 @@ import VeriTile.Meta.StatementAudit
 Both kernels read `pid * blockSize + j`, computed in int32, and write `pid`.
 The contracts below fix a launch grid `g` with `g * B ≤ 2^31`, so every int32
 offset is in range (with `debug=False` an overflow would wrap and with
-`debug=True` it would trap), and state the real result under `triton R` and
-`tritonDebug R`. They are about the type-erased kernels, with the output read
+`debug=True` it would trap), and state the real result under `debug=False` and
+`debug=True`. They are about the type-erased kernels, with the output read
 as reals; the floating-point arithmetic and narrow stores are not part of
-them. -/
+them.
+
+Each kernel has one headline, named `…_triton`. `io ⊨[M] f` states `f`
+over the reals with Triton's integers in configuration `M`, `debug` off or on;
+`Int32Indexable` is the condition on the launch, where there is one. -/
 
 noncomputable section
 
@@ -50,16 +55,27 @@ private theorem direct_logsumexp_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (h
 
 /-- `direct_logsumexp_correct` under Triton 3.7.1's default integer
 semantics (`debug=False`). -/
-theorem direct_logsumexp_triton (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+private theorem direct_logsumexp_triton_default (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     directGridIO B g ⊨[triton R, .real] fun xs _ => Real.log (∑ i, Real.exp (xs i)) :=
   (direct_logsumexp_strict B g hBlock hBlock' hB hgrid R).triton_of_strict
 
 /-- `direct_logsumexp_correct` with `debug=True`. -/
-theorem direct_logsumexp_triton_debug (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+private theorem direct_logsumexp_triton_debug (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     directGridIO B g ⊨[MachineModel.tritonDebug R, .real] fun xs _ => Real.log (∑ i, Real.exp (xs i)) :=
   KernelIO₁.ImplementsR.of_strict _ (direct_logsumexp_strict B g hBlock hBlock' hB hgrid R) IntMode.trap
+
+/-- `direct_logsumexp_correct` under Triton 3.7.1's default integer
+semantics (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification direct_logsumexp_triton (B g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    directGridIO B g ⊨[M] fun xs _ => Real.log (∑ i, Real.exp (xs i)) :=
+  match M with
+  | .default => direct_logsumexp_triton_default B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+  | .debug => direct_logsumexp_triton_debug B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
 
 /-- `optimizedIO` launched on a grid of `g` programs. -/
 def optimizedGridIO (B g : Nat) : KernelIO₁ := { optimizedIO B with grid := some g }
@@ -82,16 +98,27 @@ private theorem optimized_logsumexp_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
 
 /-- `optimized_logsumexp_correct` under Triton 3.7.1's default integer
 semantics (`debug=False`). -/
-theorem optimized_logsumexp_triton (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+private theorem optimized_logsumexp_triton_default (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     optimizedGridIO B g ⊨[triton R, .real] fun xs _ => Real.log (∑ i, Real.exp (xs i)) :=
   (optimized_logsumexp_strict B g hBlock hBlock' hB hgrid R).triton_of_strict
 
 /-- `optimized_logsumexp_correct` with `debug=True`. -/
-theorem optimized_logsumexp_triton_debug (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+private theorem optimized_logsumexp_triton_debug (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     optimizedGridIO B g ⊨[MachineModel.tritonDebug R, .real] fun xs _ => Real.log (∑ i, Real.exp (xs i)) :=
   KernelIO₁.ImplementsR.of_strict _ (optimized_logsumexp_strict B g hBlock hBlock' hB hgrid R) IntMode.trap
+
+/-- `optimized_logsumexp_correct` under Triton 3.7.1's default integer
+semantics (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification optimized_logsumexp_triton (B g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    optimizedGridIO B g ⊨[M] fun xs _ => Real.log (∑ i, Real.exp (xs i)) :=
+  match M with
+  | .default => optimized_logsumexp_triton_default B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+  | .debug => optimized_logsumexp_triton_debug B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

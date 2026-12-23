@@ -1,17 +1,22 @@
 import bench.examples.HyperConnectionsWidth.RealCorrect
 import bench.examples.HyperConnectionsWidth.Proofs.TritonInt
+import VeriTile.Triton.Memory.KernelSpec.TritonIntegers
 import VeriTile.Meta.StatementAudit
 
 /-! HyperConnectionsWidth's correctness in Triton 3.7.1's integer semantics.
 
 The scalar kernels address `pid` and `0` and compute no integer, so their
-statements hold under `triton R` and `tritonDebug R` for every launch. The
+statements hold under `debug=False` and `debug=True` for every launch. The
 matrix kernels compute `pid * (S * D) + s * D + d`,
 `pid * (T * D) + t * D + d`, `s * S + s'` and `s * T + t` in int32; with
 `debug=False` an overflow wraps and with `debug=True` it traps. Their
 contracts fix a launch grid `g` with `g * (S * D) ≤ 2^31` and
 `g * (T * D) ≤ 2^31`, so every offset is an int32 value. The statements are
-about the type-erased kernels, with the outputs read as reals. -/
+about the type-erased kernels, with the outputs read as reals.
+
+Each kernel has one headline, named `…_triton`. `io ⊨[M] f` states `f`
+over the reals with Triton's integers in configuration `M`, `debug` off or on;
+`Int32Indexable` is the condition on the launch, where there is one. -/
 
 noncomputable section
 
@@ -82,29 +87,49 @@ private theorem optimized_strict (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingMode
 
 /-- The scalar width kernel under Triton 3.7.1's default integer semantics
 (`debug=False`), for every launch. -/
-theorem mhc_width_triton (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
+private theorem mhc_width_triton_default (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
     mhcWidthIO tau ⊨[triton R, .real, .real] fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0, fun _ => Real.exp (hPre 0 / tau) * res 0) :=
   (scalar_strict tau hτ R).triton_of_strict
 
 /-- The scalar width kernel with `debug=True`. -/
-theorem mhc_width_triton_debug (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
+private theorem mhc_width_triton_debug (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
     mhcWidthIO tau ⊨[MachineModel.tritonDebug R, .real, .real] fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0, fun _ => Real.exp (hPre 0 / tau) * res 0) :=
   KernelIO₃ₓ₂.ImplementsR.of_strict _ (scalar_strict tau hτ R) IntMode.trap
 
+/-- The scalar width kernel
+(`debug=False`), for every launch: correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification mhc_width_triton (tau : ℝ) (hτ : tau ≠ 0) (M : TritonConfig) :
+    mhcWidthIO tau ⊨[M] fun res hRes hPre =>
+      (fun _ => Real.exp (hRes 0 / tau) * res 0, fun _ => Real.exp (hPre 0 / tau) * res 0) :=
+  match M with
+  | .default => mhc_width_triton_default tau hτ .triv
+  | .debug => mhc_width_triton_debug tau hτ .triv
+
 /-- The optimized scalar kernel under Triton 3.7.1's default integer
 semantics (`debug=False`). -/
-theorem mhc_width_optimized_triton (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
+private theorem mhc_width_optimized_triton_default (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
     optimizedIO tau ⊨[triton R, .real, .real] fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0, fun _ => Real.exp (hPre 0 / tau) * res 0) :=
   (optimized_strict tau hτ R).triton_of_strict
 
 /-- The optimized scalar kernel with `debug=True`. -/
-theorem mhc_width_optimized_triton_debug (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
+private theorem mhc_width_optimized_triton_debug (tau : ℝ) (hτ : tau ≠ 0) (R : RoundingModel) :
     optimizedIO tau ⊨[MachineModel.tritonDebug R, .real, .real] fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0, fun _ => Real.exp (hPre 0 / tau) * res 0) :=
   KernelIO₃ₓ₂.ImplementsR.of_strict _ (optimized_strict tau hτ R) IntMode.trap
+
+/-- The optimized scalar kernel under Triton 3.7.1's default integer
+semantics (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification mhc_width_optimized_triton (tau : ℝ) (hτ : tau ≠ 0) (M : TritonConfig) :
+    optimizedIO tau ⊨[M] fun res hRes hPre =>
+      (fun _ => Real.exp (hRes 0 / tau) * res 0, fun _ => Real.exp (hPre 0 / tau) * res 0) :=
+  match M with
+  | .default => mhc_width_optimized_triton_default tau hτ .triv
+  | .debug => mhc_width_optimized_triton_debug tau hτ .triv
 
 end VeriTile.Bench.Examples.HyperConnectionsWidth
 
@@ -173,7 +198,7 @@ private theorem matrix_strict (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
 
 /-- Both matrix kernels under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
-theorem mhc_width_matrix_triton (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (g : Nat)
+private theorem mhc_width_matrix_triton_default (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (g : Nat)
     (hShape : MatrixShapes S T D) (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0)
     (hgS : g * (S * D) ≤ 2147483648) (hgT : g * (T * D) ≤ 2147483648) (R : RoundingModel) :
     matrixGridIO optimized S T D iters tau g ⊨[triton R, .real, .real] fun res hres hpre =>
@@ -184,7 +209,7 @@ theorem mhc_width_matrix_triton (optimized : Bool) (S T D iters : Nat) (tau : �
   (matrix_strict optimized S T D iters tau g hShape hS hT hτ hgS hgT R).triton_of_strict
 
 /-- Both matrix kernels with `debug=True`. -/
-theorem mhc_width_matrix_triton_debug (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (g : Nat)
+private theorem mhc_width_matrix_triton_debug (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (g : Nat)
     (hShape : MatrixShapes S T D) (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0)
     (hgS : g * (S * D) ≤ 2147483648) (hgT : g * (T * D) ≤ 2147483648) (R : RoundingModel) :
     matrixGridIO optimized S T D iters tau g ⊨[MachineModel.tritonDebug R, .real, .real]
@@ -195,6 +220,21 @@ theorem mhc_width_matrix_triton_debug (optimized : Bool) (S T D iters : Nat) (ta
           (matrixIndex i)).unbotD 0) :=
   KernelIO₃ₓ₂.ImplementsR.of_strict _
     (matrix_strict optimized S T D iters tau g hShape hS hT hτ hgS hgT R) IntMode.trap
+
+/-- Both matrix kernels
+(`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification mhc_width_matrix_triton (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (g : Nat)
+    (hShape : MatrixShapes S T D) (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0)
+    (M : TritonConfig) (h : Int32Indexable (max (g * (S * D)) (g * (T * D)))) :
+    matrixGridIO optimized S T D iters tau g ⊨[M] fun res hres hpre =>
+      (fun i => ((residualFormula (matrixTile res) (matrixTile hres) tau iters).data
+        (matrixIndex i)).unbotD 0,
+       fun i => ((branchFormula (matrixTile res) (matrixTile hpre) tau iters).data
+        (matrixIndex i)).unbotD 0) :=
+  match M with
+  | .default => mhc_width_matrix_triton_default optimized S T D iters tau g hShape hS hT hτ (h.le_of_le (by omega)) (h.le_of_le (by omega)) .triv
+  | .debug => mhc_width_matrix_triton_debug optimized S T D iters tau g hShape hS hT hτ (h.le_of_le (by omega)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms
