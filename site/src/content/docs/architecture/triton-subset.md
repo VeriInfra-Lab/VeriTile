@@ -2028,11 +2028,19 @@ Each item says what is missing and why.
      fp32 arithmetic comes out as real arithmetic. The table does not force
      this for a conversion to a narrower type (fp16, bf16, an 8-bit float),
      a library function such as `exp`, or a tensor-core step: those round.
-- **A Python integer that does not fit the tensor type beside it.** Triton
-  rejects it (`Scalar 300 is out of range for type int8`); the DSL rejects a
-  literal, but not every constant expression.
-  *Why:* a constant expression can contain a constexpr parameter, whose value
-  the DSL does not have.
+- **A Python integer that does not fit the tensor type beside it, when the
+  integer is not written as a literal.** In `+ - * // % & | ^ << >>` and
+  `tl.where` Triton gives a Python integer the type of the integer tensor
+  beside it and rejects the program when it does not fit
+  (`Scalar 300 is out of range for type int8`; a negative integer beside an
+  unsigned tensor). The DSL rejects the same programs when the integer is a
+  literal and the syntax determines the tensor's integer type: a typed
+  variable, a load from a declared region, a conversion, `tl.arange`, a
+  program index, or arithmetic on these. It does not reject a named constant
+  such as a constexpr parameter.
+  *Why:* the DSL does not have the value of a named constant.
+  A comparison, `tl.maximum` and `tl.minimum` accept any Python integer in
+  Triton, which converts it to a tensor first, and in the DSL.
 
 ### Pointers and memory
 

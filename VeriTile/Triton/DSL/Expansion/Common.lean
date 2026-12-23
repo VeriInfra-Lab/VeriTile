@@ -1461,9 +1461,13 @@ partial def pythonIntegerLiteralValue? : TSyntax `tritonExpr → Option Int
 
 /-- Triton 3.7.1 gives a Python integer the type of the integer tensor beside
 it in arithmetic, a bitwise operation, a shift and `tl.where`, and rejects
-the program when that type cannot hold the integer: `b + 300` on uint8,
-`u + -1` on any unsigned type, `i + 2147483648` on int32. The tensor's type
-is known here for an unsigned value and for an int8 or int32 variable. -/
+the program when that type cannot hold the integer
+(`binary_op_type_checking_impl`): `b + 300` on uint8, `u + -1` on any
+unsigned type, `i + 2147483648` on int32. The tensor may be any expression
+whose integer type the syntax determines (`signedWidthIn`, `unsignedWidth?`).
+A comparison, `tl.maximum` and `tl.minimum` are not checked: Triton makes
+their Python integer a tensor first (`to_tensor`), so any integer is
+accepted there. -/
 def rejectPythonIntegerOutOfRange (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
   let operands : Option (TSyntax `tritonExpr × TSyntax `tritonExpr) := match stx with
     | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
@@ -1478,15 +1482,18 @@ def rejectPythonIntegerOutOfRange (env : Env) (stx : TSyntax `tritonExpr) : Macr
     | `(tritonExpr| ($i:ident)) | `(tritonExpr| $i:ident) =>
         (env.find? fun entry => entry.1 == i.getId.toString).map (·.2.1)
     | _ => none
+  let signedRange (width : Nat) : String × Int × Int :=
+    ("int" ++ toString width, -(2 ^ (width - 1) : Int), 2 ^ (width - 1) - 1)
   let check (tensor literal : TSyntax `tritonExpr) : MacroM Unit := do
     let some value := pythonIntegerLiteralValue? literal | return
     let range : Option (String × Int × Int) :=
       match unsignedWidth? env tensor with
       | some width => some ("uint" ++ toString width, 0, 2 ^ width - 1)
       | none => match variableDType? tensor with
-        | some .int8 => some ("int8", -128, 127)
-        | some .int32 => some ("int32", -2147483648, 2147483647)
-        | _ => none
+        | some .int8 => some (signedRange 8)
+        | some .int32 => some (signedRange 32)
+        | _ => if pythonIntegerSyntax env tensor then none
+            else (signedWidthIn env (fun _ => none) tensor).map signedRange
     let some (name, low, high) := range | return
     if value < 0 && low == 0 then
       Macro.throwErrorAt literal ("a negative Python integer beside a " ++ name ++ " tensor: Triton rejects this. Convert one of them explicitly")
