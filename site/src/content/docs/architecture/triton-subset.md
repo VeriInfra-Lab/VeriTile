@@ -1387,8 +1387,9 @@ Supported stores:
   complement form. A Python float
   operand on fp32 or fp64 storage is an fp32 constant first, as in Triton:
   `tl.atomic_xchg(X + o, 0.1)` writes the fp32 value of 0.1, on fp64
-  storage too. A computed fp32 operand is computed first, into a
-  variable the DSL names, and the atomic takes that variable.
+  storage too. An operand computed from a variable is computed first,
+  converted to the element type, into a variable the DSL names
+  (`__atomic_operand_0`, …), and the atomic takes that variable.
 - **`mask` on `tl.atomic_xchg` is accepted, with or without a returned
   value.** `tl.atomic_xchg(P, v, mask=m)` exchanges the lanes where `m`
   holds. In the code Triton 3.7.1 generates, the value returned on the other
@@ -2156,13 +2157,16 @@ once differed. The comparison is of acceptance, not of computed values.
   the floats' bit patterns.
   *Why:* a float value of the model is a real number, an infinity or NaN,
   with no bit pattern.
-- **An operand of a returning atomic that needs a conversion to a float
-  element type** (an integer given to `tl.atomic_max` on a float pointer) is
-  rejected; a float variable, a computed float value and a literal are
-  accepted.
-  *Why:* the operand of `Stmt.atomicRMW` is read without rounding, so only
-  a value that is already of the element type is the same at every
-  precision.
+- **The address of a returning atomic is evaluated without the
+  integer-width checks.** The operand and a computed `mask=` are computed
+  first into variables, at the integer width and float precision of the
+  model, and the atomic reads those variables. The offset in `P + offset`
+  is read with exact integers; so are the address and mask a tensor
+  descriptor builds for `d.atomic_min`, `d.atomic_max`, `d.atomic_and`,
+  `d.atomic_or` and `d.atomic_xor`.
+  *Why:* `Stmt.atomicRMW` evaluates its parts with the exact semantics in
+  every model. The two readings differ only for an offset outside the
+  int32 or int64 range it is computed in.
 - **The memory order (`sem=`) and scope (`scope=`) of an atomic.** The values
   Triton 3.7.1 accepts are accepted and do nothing.
   *Why:* they order the atomic against other memory operations, which are not

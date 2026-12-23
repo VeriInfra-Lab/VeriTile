@@ -48,6 +48,30 @@ def floatBitwise (X : RegionName) : ComputeKernel := triton {
   tl.atomic_and(X + o, tl.load(X + o))
 }
 
+/-- An operand computed from a variable is assigned first, converted to the
+element type, so it is evaluated at the integer width and float precision of
+the model; the atomic reads the variable. -/
+def computedOperand (I X : RegionName) : ComputeKernel := triton {
+  tl.region I = tl.int32, X = tl.float32
+  o = tl.arange(0, 4)
+  i = tl.load(I + o)
+  tl.atomic_max(I + o, i + 1)
+  r = tl.atomic_xchg(X + o, i)
+}
+
+def computedOperandWritten (I X : RegionName) : ComputeKernel := triton {
+  tl.region I = tl.int32, X = tl.float32
+  o = tl.arange(0, 4)
+  i = tl.load(I + o)
+  __atomic_operand_0 = i + 1
+  tl.atomic_max(I + o, __atomic_operand_0)
+  __atomic_operand_1 = i.to(tl.float32)
+  r = tl.atomic_xchg(X + o, __atomic_operand_1)
+}
+
+example (I X : RegionName) :
+    (computedOperand I X).surfaceBody = (computedOperandWritten I X).surfaceBody := rfl
+
 /-! The cell update. -/
 
 example : RMWOp.update .max (MemCell.of .int 3) (MemCell.of .int 5) = some (MemCell.of .int 5) := by

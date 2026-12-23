@@ -366,6 +366,12 @@ the corresponding name is absent from the register environment. -/
 abbrev StaticBoolFacts := List ((Name × Option String) × Bool)
 
 
+/-- The name of a variable that holds the operand of a returning atomic. -/
+def atomicOperandPrefix : String := "__atomic_operand_"
+
+/-- The name of a variable that holds the mask of a returning atomic. -/
+def atomicMaskPrefix : String := "__atomic_mask_"
+
 mutual
 
 partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
@@ -4979,13 +4985,29 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
           else pure v
     | .int => if floating then `(tritonExpr| ($v:tritonExpr).to(tl.int64)) else pure v
     | _ => pure v
+  -- The operand of a returning atomic, converted. One computed from a
+  -- variable is not expanded here: the statement loop assigns it to a
+  -- variable first and gives the atomic that variable, so the operand is
+  -- evaluated at the precision and integer width of the model. The request
+  -- reaches the loop as an error that carries the converted operand.
+  let heldOperand (op : String) (place : Nat) (p v : TSyntax `tritonExpr) :
+      MacroM (TSyntax `tritonExpr) := do
+    let converted ← atomicOperand op p v
+    let alreadyHeld := v.raw[0].isIdent &&
+      v.raw[0].getId.toString.startsWith atomicOperandPrefix
+    let mut namesRead := 0
+    for node in converted.raw.topDown do
+      if node.isIdent then namesRead := namesRead + 1
+    if namesRead > 0 && !converted.raw[0].isIdent && !alreadyHeld then
+      throw (Macro.Exception.error converted.raw (atomicOperandPrefix ++ toString place))
+    pure converted
   -- `tl.atomic_max`, `min`, `and`, `or` and `xor`: the cell is combined with
   -- the operand, and the value returned is the one the cell held.
   let expandCombiningAtomic (op : String) (opTerm : TSyntax `term) (bitwise : Bool)
       (dest : Option Ident) (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     let mask ← atomicKwargs op kwargs
-    let v ← atomicOperand op p v
+    let v ← heldOperand op 3 p v
     if bitwise then
       let operand := (← expandExpr env v).forgetStorageWidth
       unless operand.dtype == DInfo.int || operand.dtype == DInfo.nat do
@@ -5808,12 +5830,12 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         env', e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident := tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let mask ← atomicKwargs "tl.atomic_xchg" kwargs
-      let v ← atomicOperand "tl.atomic_xchg" p v
+      let v ← heldOperand "tl.atomic_xchg" 3 p v
       expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) (some i) p v none mask
   | `(tritonStmt| $i:ident := tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       discard <| atomicKwargs "tl.atomic_cas" kwargs
-      let cmp ← atomicOperand "tl.atomic_cas" p cmp
-      let v ← atomicOperand "tl.atomic_cas" p v
+      let cmp ← heldOperand "tl.atomic_cas" 3 p cmp
+      let v ← heldOperand "tl.atomic_cas" 5 p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) (some i) p cmp (some v)
   | `(tritonStmt| $i:ident = tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       expandCombiningAtomic "tl.atomic_max" (← `(RMWOp.max)) Bool.false (some i) p v kwargs
@@ -5827,12 +5849,12 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       expandCombiningAtomic "tl.atomic_xor" (← `(RMWOp.xor)) Bool.true (some i) p v kwargs
   | `(tritonStmt| $i:ident = tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let mask ← atomicKwargs "tl.atomic_xchg" kwargs
-      let v ← atomicOperand "tl.atomic_xchg" p v
+      let v ← heldOperand "tl.atomic_xchg" 3 p v
       expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) (some i) p v none mask
   | `(tritonStmt| $i:ident = tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       discard <| atomicKwargs "tl.atomic_cas" kwargs
-      let cmp ← atomicOperand "tl.atomic_cas" p cmp
-      let v ← atomicOperand "tl.atomic_cas" p v
+      let cmp ← heldOperand "tl.atomic_cas" 3 p cmp
+      let v ← heldOperand "tl.atomic_cas" 5 p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) (some i) p cmp (some v)
   | `(tritonStmt| $i:ident := tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*) - $rhs:tritonExpr) => do
       expandLoadSubAssign i p kwargs rhs
@@ -6286,12 +6308,12 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       expandCombiningAtomic "tl.atomic_xor" (← `(RMWOp.xor)) Bool.true none p v kwargs
   | `(tritonStmt| tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let mask ← atomicKwargs "tl.atomic_xchg" kwargs
-      let v ← atomicOperand "tl.atomic_xchg" p v
+      let v ← heldOperand "tl.atomic_xchg" 3 p v
       expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) none p v none mask
   | `(tritonStmt| tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       discard <| atomicKwargs "tl.atomic_cas" kwargs
-      let cmp ← atomicOperand "tl.atomic_cas" p cmp
-      let v ← atomicOperand "tl.atomic_cas" p v
+      let cmp ← heldOperand "tl.atomic_cas" 3 p cmp
+      let v ← heldOperand "tl.atomic_cas" 5 p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) none p cmp (some v)
   | `(tritonStmt| tl.async_copy($dst:tritonExpr, $src:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) => do
       discard <| expandExpr env dst
@@ -6930,30 +6952,63 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 if namesPointer p.raw && n.getNat ≤ 2 ^ 63 then return some (← `(tritonExpr| $p - $n:num)).raw
                 else return none
             | _ => return none⟩
-          -- A computed float operand of a returning atomic is assigned to a
-          -- variable first: Triton computes the operand, then runs the atomic.
-          let returningAtomics := ["tl.atomic_xchg(", "tl.atomic_max(", "tl.atomic_min(", "tl.atomic_cas("]
+          -- An operand of a returning atomic that is computed from a variable
+          -- is assigned to a variable first, converted to the element type as
+          -- Triton converts it (see `heldOperand`).
+          let returningAtomics := ["tl.atomic_xchg(", "tl.atomic_max(", "tl.atomic_min(",
+            "tl.atomic_and(", "tl.atomic_or(", "tl.atomic_xor(", "tl.atomic_cas("]
           let atomicCall? : Option Syntax := match st with
             | `(tritonStmt| $_:ident = $value:tritonExpr) => some value.raw
             | _ => some st.raw
           if let some call := atomicCall? then
-            if call.getNumArgs ≥ 4 && call[0].isAtom &&
-                returningAtomics.contains call[0].getAtomVal.trimAscii.toString then
-              -- `tl.atomic_cas` has two operands.
-              let places := if call[0].getAtomVal.trimAscii.toString == "tl.atomic_cas(" then [3, 5] else [3]
-              for place in places do
-                let operand : TSyntax `tritonExpr := ⟨call[place]⟩
-                let computed ← try pure ((← expandExpr env operand).computeTerm.isSome) catch _ => pure Bool.false
-                if computed && !operand.raw[0].isIdent then
-                  let position := (st.raw.getPos?.map (·.byteIdx)).getD 0
-                  let held := mkIdent (Name.mkSimple
-                    ("__atomic_operand_" ++ toString position ++ "_" ++ toString place))
-                  let heldValue ← `(tritonExpr| $held:ident)
-                  let first ← `(tritonStmt| $held:ident = $operand:tritonExpr)
-                  let second : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node =>
-                    if node == operand.raw then return some heldValue.raw else return none⟩
-                  return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
-                    (first :: second :: rest)
+            -- A tensor-descriptor atomic is the pointer atomic on its lanes;
+            -- its operand is the fifth argument of the internal statement.
+            let descriptorWrite := call.getNumArgs ≥ 10 && call[0].isAtom &&
+              call[0].getAtomVal.trimAscii.toString == "tl.__descriptor_write("
+            if descriptorWrite || (call.getNumArgs ≥ 4 && call[0].isAtom &&
+                returningAtomics.contains call[0].getAtomVal.trimAscii.toString) then
+              let request : Option (Syntax × Nat) ←
+                try
+                  discard <| expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
+                  pure none
+                catch
+                  | .error converted message =>
+                      if message.startsWith atomicOperandPrefix then
+                        pure (some (converted, (message.drop atomicOperandPrefix.length).toString.toNat!))
+                      else pure none
+                  | _ => pure none
+              if let some (converted, place) := request then
+                let operand := if descriptorWrite then call[9] else call[place]
+                let converted : TSyntax `tritonExpr := ⟨converted⟩
+                let earlier := (env.filter fun entry => entry.1.startsWith atomicOperandPrefix).length
+                let held := mkIdent (Name.mkSimple (atomicOperandPrefix ++ toString earlier))
+                let heldValue ← `(tritonExpr| $held:ident)
+                let first ← `(tritonStmt| $held:ident = $converted:tritonExpr)
+                let second : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node =>
+                  if node == operand then return some heldValue.raw else return none⟩
+                return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                  (first :: second :: rest)
+              -- A computed `mask=` likewise.
+              unless descriptorWrite do
+                let mut maskExpr? : Option Syntax := none
+                for node in call.topDown do
+                  if maskExpr?.isNone && node.getNumArgs == 3 && node[0].isIdent &&
+                      node[0].getId == `mask && node[1].isAtom then
+                    maskExpr? := some node[2]
+                if let some maskExpr := maskExpr? then
+                  let mut maskNames := 0
+                  for node in maskExpr.topDown do
+                    if node.isIdent then maskNames := maskNames + 1
+                  if maskNames > 0 && !maskExpr[0].isIdent then
+                    let earlier := (env.filter fun entry => entry.1.startsWith atomicMaskPrefix).length
+                    let held := mkIdent (Name.mkSimple (atomicMaskPrefix ++ toString earlier))
+                    let heldValue ← `(tritonExpr| $held:ident)
+                    let maskSyntax : TSyntax `tritonExpr := ⟨maskExpr⟩
+                    let first ← `(tritonStmt| $held:ident = $maskSyntax:tritonExpr)
+                    let second : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node =>
+                      if node == maskExpr then return some heldValue.raw else return none⟩
+                    return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                      (first :: second :: rest)
           -- The value of an atomic (all but `tl.atomic_add`) used inside a
           -- larger expression: the atomic runs first and the expression
           -- reads its value. This is the order of evaluation when no other
