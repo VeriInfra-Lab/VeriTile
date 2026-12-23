@@ -2013,12 +2013,23 @@ Each item says what is missing and why.
 
 ### Numbers
 
-- **Full IEEE-754 floating-point semantics.** A float value is a real number,
-  an infinity or NaN. A zero has no sign, a NaN has no payload, and no finite
-  operation rounds, overflows, underflows or raises a flag.
-  *Why:* the correctness theorems are about real numbers. Rounding is a
-  separate layer, applied at casts and stores, and it makes no claim about
-  what a compiler or a GPU computes.
+- **Full IEEE-754 floating-point semantics.** The library reads a kernel in
+  two ways, and neither is the arithmetic of a GPU.
+  - *As real numbers.* `x + y` is the exact sum: nothing rounds, overflows or
+    underflows, a zero has no sign and a NaN has no payload. A theorem that a
+    kernel computes a function, such as a softmax, is read this way.
+  - *With rounding.* Every operation is its exact result followed by one
+    rounding. The library does not say which number the rounding picks, only
+    what any rounding must satisfy (see
+    [What a floating-point equivalence claims](#what-a-floating-point-equivalence-claims)).
+    A theorem that two kernels are floating-point equivalent is read this
+    way: they agree whichever rounding is used.
+
+  *Why:* the result on a GPU also depends on how the kernel was compiled:
+  which operations were fused, in what order a sum was added, which
+  approximate instruction a function became
+  ([Compilation premises](#compilation-premises-for-floating-point-results)).
+  None of that is in the source, so no reading of the source alone gives it.
 - **A Python integer that does not fit the tensor type beside it.** Triton
   rejects it (`Scalar 300 is out of range for type int8`); the DSL rejects a
   literal, but not every constant expression.
