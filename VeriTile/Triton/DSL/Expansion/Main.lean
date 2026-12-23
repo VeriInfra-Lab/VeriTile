@@ -1473,21 +1473,21 @@ partial def signedOperands? (env : Env) (stx : TSyntax `tritonExpr) :
   let negativeLiteral (e : TSyntax `tritonExpr) : Bool :=
     integerType? env e == some .python &&
       (match writtenIntegerValue? e with | some value => value < 0 | none => Bool.false)
-  let signed (e other : TSyntax `tritonExpr) (left : Bool) :
+  let signed (e other : TSyntax `tritonExpr) :
       MacroM (Option (TSyntax `tritonExpr)) := do
     if heldNatural e then
       let dtype ← integerDTypeSyntax Bool.true (width e)
       return some (← `(tritonExpr| (($e)).to($dtype:tritonDType)))
     -- Triton gives a Python integer the type of the tensor beside it.
-    if left && negativeLiteral e then
+    if negativeLiteral e then
       if let some otherWidth := signedWidthIn env (fun _ => none) other then
         let dtype ← integerDTypeSyntax Bool.true otherWidth
         return some (← `(tritonExpr| tl.full([], $e, $dtype:tritonDType)))
     return none
   let both (a b : TSyntax `tritonExpr) :
       MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
-    let a2 ← signed a b Bool.true
-    let b2 ← signed b a Bool.false
+    let a2 ← signed a b
+    let b2 ← signed b a
     if a2.isNone && b2.isNone then return none
     return some (a2.getD a, b2.getD b)
   match stx with
@@ -1507,7 +1507,7 @@ partial def signedOperands? (env : Env) (stx : TSyntax `tritonExpr) :
       let some (a2, b2) ← both a b | return none
       return some (← `(tritonExpr| $a2 >> $b2))
   | `(tritonExpr| ~$a:tritonExpr) =>
-      let some a2 ← signed a a Bool.false | return none
+      let some a2 ← (if heldNatural a then signed a a else pure none) | return none
       return some (← `(tritonExpr| ~$a2))
   | _ => return none
 
@@ -4668,6 +4668,48 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     pure (← `(Stmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$algBody,*]),
       ← `(ComputeStmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$computeBody,*]),
       env, bodyHasCompute)
+  -- `range(start, stop, -step)`: the index counts down from `start` while it
+  -- is above `stop`. `negatedStop` says the stop was written `-stop`.
+  let expandReverseRange (i : Ident) (start stop step : TSyntax `tritonExpr) (negatedStop : Bool)
+      (stmts : TSyntaxArray `tritonStmt) :
+      MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
+    let nameLit ← identAsStr i
+    let name := i.getId.toString
+    let revName := "__rev_" ++ name
+    let revNameLit : TSyntax `term := Syntax.mkStrLit revName
+    let start' ← expandIntExpectedExpr env start
+    let stop' ← expandIntExpectedExpr env stop
+    let step' ← expandNatExpectedExpr env step
+    ensureShape SInfo.scalar start'.shape "reverse range start"
+    ensureShape SInfo.scalar stop'.shape "reverse range stop"
+    ensureShape SInfo.scalar step'.shape "reverse range step"
+    -- Triton gives the index the promoted type of the bounds.
+    let wide := [start, stop, step].any fun bound =>
+      signedWidthIn env (Inference.regionSignedWidth? regionDTypes) bound == some 64
+    let bodyEnv := markSigned (if wide then 64 else 32)
+      ((name, DInfo.int, SInfo.scalar, none) ::
+        (revName, DInfo.int, SInfo.scalar, none) :: env)
+    let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
+      expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+    checkLoopCarried bodyEnv loopExitEnv
+    -- Mirror the signed interval: j = -i runs from -start to -stop.
+    -- The interpreter captures all bounds once, including for an empty loop.
+    let zero ← `(Op.constInt 0)
+    let lower ← `(Op.sub NumericDType.int Broadcast.nil $zero $start'.term)
+    -- The mirrored stop: the written `-stop` itself, or the negation of a
+    -- stop written without a sign.
+    let upper ← if negatedStop then pure stop'.term
+      else `(Op.sub NumericDType.int Broadcast.nil $zero $stop'.term)
+    let revRef ← `(Op.ref TileDType.int [] $revNameLit)
+    let idxTerm ← `(Op.sub NumericDType.int Broadcast.nil $zero $revRef)
+    let idxAssign ← `(Stmt.assign TileDType.int [] $nameLit $idxTerm)
+    let computeIdxAssign ←
+      `(ComputeStmt.assign TileDType.int [] $nameLit (ComputeExpr.alg $idxTerm))
+    pure (← `(Stmt.forRangeInt $revNameLit $lower $upper $step'.term [$idxAssign, $algBody,*]),
+      ← `(ComputeStmt.forRangeInt $revNameLit $lower $upper $step'.term
+            [$computeIdxAssign, $computeBody,*]),
+      env, bodyHasCompute)
   let unsupportedAtomic2 (op : String) (p v : TSyntax `tritonExpr) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     discard <| expandExpr env p
@@ -5166,7 +5208,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     if signedRangeBound signedNames e then
       let inferred ← expandExpr env e
       if inferred.forgetStorageWidth.dtype == DInfo.int then return inferred
-    if pinned.contains dest.getId.toString then return ← expandNatExpectedExpr env e
+    -- A name used as an address or a range bound is a natural number when
+    -- its value is one; a signed value keeps its own type.
+    if pinned.contains dest.getId.toString then
+      let natural? ← try pure (some (← expandNatExpectedExpr env e)) catch _ => pure none
+      if let some natural := natural? then return natural
+      let own ← expandExpr env e
+      if own.forgetStorageWidth.dtype == DInfo.int then return own
+      return ← expandNatExpectedExpr env e
     expandExpr env e
   let preserveWideLoad (p : TSyntax `tritonExpr) (e : EOut) : MacroM EOut := do
     if e.dtype == .real && (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real then
@@ -6405,6 +6454,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr) { $stmts:tritonStmt* }) => do
       if signedBounds start stop then
         return ← expandSignedRange i start stop (← `(tritonExpr| 1)) stmts
+      -- A bound that is a signed value and not a natural number.
+      let signedBound ← try
+          discard <| expandNatExpectedExpr env start
+          discard <| expandNatExpectedExpr env stop
+          pure Bool.false
+        catch _ => pure Bool.true
+      if signedBound then
+        return ← expandSignedRange i start stop (← `(tritonExpr| 1)) stmts
       let nameLit ← identAsStr i
       let start' ← expandNatExpectedExpr env start
       let stop' ← expandNatExpectedExpr env stop
@@ -6421,41 +6478,19 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         ← `(ComputeStmt.forRangeDyn $nameLit $start'.term $stop'.term $one [$computeBody,*]),
         env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, -$stop:tritonExpr, -$step:tritonExpr) { $stmts:tritonStmt* }) => do
-      let nameLit ← identAsStr i
-      let name := i.getId.toString
-      let revName := "__rev_" ++ name
-      let revNameLit : TSyntax `term := Syntax.mkStrLit revName
-      let start' ← expandIntExpectedExpr env start
-      let stop' ← expandIntExpectedExpr env stop
-      let step' ← expandNatExpectedExpr env step
-      ensureShape SInfo.scalar start'.shape "reverse range start"
-      ensureShape SInfo.scalar stop'.shape "reverse range stop"
-      ensureShape SInfo.scalar step'.shape "reverse range step"
-      -- Triton gives the index the promoted type of the bounds.
-      let wide := [start, stop, step].any fun bound =>
-        signedWidthIn env (Inference.regionSignedWidth? regionDTypes) bound == some 64
-      let bodyEnv := markSigned (if wide then 64 else 32)
-        ((name, DInfo.int, SInfo.scalar, none) ::
-          (revName, DInfo.int, SInfo.scalar, none) :: env)
-      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
-        expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
-        (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
-      -- Mirror the signed interval: j = -i runs from -start to -stop.
-      -- The interpreter captures all bounds once, including for an empty loop.
-      let zero ← `(Op.constInt 0)
-      let lower ← `(Op.sub NumericDType.int Broadcast.nil $zero $start'.term)
-      let revRef ← `(Op.ref TileDType.int [] $revNameLit)
-      let idxTerm ← `(Op.sub NumericDType.int Broadcast.nil $zero $revRef)
-      let idxAssign ← `(Stmt.assign TileDType.int [] $nameLit $idxTerm)
-      let computeIdxAssign ←
-        `(ComputeStmt.assign TileDType.int [] $nameLit (ComputeExpr.alg $idxTerm))
-      pure (← `(Stmt.forRangeInt $revNameLit $lower $stop'.term $step'.term [$idxAssign, $algBody,*]),
-        ← `(ComputeStmt.forRangeInt $revNameLit $lower $stop'.term $step'.term
-              [$computeIdxAssign, $computeBody,*]),
-        env, bodyHasCompute)
+      expandReverseRange i start stop step Bool.true stmts
+  | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, -$step:tritonExpr) { $stmts:tritonStmt* }) => do
+      expandReverseRange i start stop step Bool.false stmts
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, $step:tritonExpr) { $stmts:tritonStmt* }) => do
       if signedBounds start stop then
+        return ← expandSignedRange i start stop step stmts
+      -- A bound that is a signed value and not a natural number.
+      let signedBound ← try
+          discard <| expandNatExpectedExpr env start
+          discard <| expandNatExpectedExpr env stop
+          pure Bool.false
+        catch _ => pure Bool.true
+      if signedBound then
         return ← expandSignedRange i start stop step stmts
       let nameLit ← identAsStr i
       let start' ← expandNatExpectedExpr env start
@@ -6692,6 +6727,21 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
       -- DSL keeps the loop as a loop over typed registers when that is
       -- possible, and otherwise expands the iterations one after another.
       if let `(tritonStmt| for $i:ident in tl.static_range($n:num) { $body:tritonStmt* }) := st then
+        -- The index of `tl.static_range` is a Python integer with a known
+        -- value in each iteration: the body is checked with the first and
+        -- the last one.
+        if n.getNat > 0 then
+          for value in [0, n.getNat - 1] do
+            let literal := Syntax.mkNumLit (toString value)
+            for statement in body do
+              let replaced ← statement.raw.replaceM fun node => do
+                match (⟨node⟩ : TSyntax `tritonExpr) with
+                | `(tritonExpr| $j:ident) =>
+                    if j.getId == i.getId then return some (← `(tritonExpr| $literal:num)).raw
+                    else return none
+                | _ => return none
+              rejectNonrepresentableInteger env
+                (fun name => regionDTypes.any (·.1 == name) || ptrElems.any (·.1 == name)) replaced
         if n.getNat ≤ 64 then
           let loop ← `(tritonStmt| tl.static_range $i:ident in $n:num { $body:tritonStmt* })
           let mut unrolled : Array (TSyntax `tritonStmt) := #[]
@@ -6850,6 +6900,47 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                     | none => pure env
                 | none => pure env
             | _ => pure env
+          -- A negative literal added to a pointer is a subtraction.
+          -- A pointer expression: a pointer name and offsets added to it,
+          -- with no call in it.
+          let namesPointer (node : Syntax) : Bool :=
+            (node.find? fun n => n.isIdent &&
+              (regionDTypes.any (·.1 == n.getId.toString) || ptrElems.any (·.1 == n.getId.toString))).isSome &&
+            (node.find? fun n => n.isAtom && n.getAtomVal.trimAscii.toString.endsWith "(" &&
+              n.getAtomVal.trimAscii.toString != "(").isNone
+          let st : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node => do
+            match (⟨node⟩ : TSyntax `tritonExpr) with
+            | `(tritonExpr| $p:tritonExpr + -$n:num) | `(tritonExpr| $p:tritonExpr + (-$n:num)) =>
+                if namesPointer p.raw && n.getNat ≤ 2 ^ 63 then return some (← `(tritonExpr| $p - $n:num)).raw
+                else return none
+            | _ => return none⟩
+          -- The value of `tl.atomic_xchg` or `tl.atomic_cas` used inside a
+          -- larger expression: the atomic runs first and the expression
+          -- reads its value. This is the order of evaluation when no other
+          -- memory operation is written before it in the statement.
+          if let `(tritonStmt| $target:ident = $value:tritonExpr) := st then
+            let isAtomic (node : Syntax) : Bool :=
+              node.getNumArgs ≥ 1 && node[0].isAtom &&
+                ["tl.atomic_xchg(", "tl.atomic_cas("].contains node[0].getAtomVal.trimAscii.toString
+            let memoryCalls := Id.run do
+              let mut count := 0
+              for node in value.raw.topDown do
+                if node.isAtom && ["tl.load(", "tl.atomic_xchg(", "tl.atomic_cas(", "tl.atomic_add("].contains
+                    node.getAtomVal.trimAscii.toString then
+                  count := count + 1
+              return count
+            if !isAtomic value.raw && memoryCalls == 1 then
+              if let some atomic := value.raw.find? isAtomic then
+                let position := (st.raw.getPos?.map (·.byteIdx)).getD 0
+                let held := mkIdent (Name.mkSimple ("__atomic_value_" ++ toString position))
+                let atomicValue : TSyntax `tritonExpr := ⟨atomic⟩
+                let first ← `(tritonStmt| $held:ident = $atomicValue:tritonExpr)
+                let heldValue ← `(tritonExpr| $held:ident)
+                let reading : TSyntax `tritonExpr := ⟨← value.raw.replaceM fun node =>
+                  if node == atomic then return some heldValue.raw else return none⟩
+                let second ← `(tritonStmt| $target:ident = $reading:tritonExpr)
+                return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                  (first :: second :: rest)
           let st ← unsignedAssignment env st (Inference.regionUnsignedWidth? regionDTypes)
           -- Triton 3.7.1 rejects `return` inside a `for` or `while` loop.
           let loopHead := st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
@@ -6910,8 +7001,13 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 | _ => `(tritonStmt| $i:ident = $i:ident >> $e))
           -- A Python integer a statement assigns, stores or loops over is
           -- made a tensor.
+          -- The index of an unrolled `tl.static_range` loop is read as the
+          -- integer it is in this iteration.
+          let written ← if env.any (fun entry => entry.1.startsWith "python integer: ") then
+              substitutePythonIntegers env st.raw
+            else pure st.raw
           rejectNonrepresentableInteger env
-            (fun name => regionDTypes.any (·.1 == name) || ptrElems.any (·.1 == name)) st.raw
+            (fun name => regionDTypes.any (·.1 == name) || ptrElems.any (·.1 == name)) written
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←
             expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
           -- The uint32 record follows the value through arithmetic and through

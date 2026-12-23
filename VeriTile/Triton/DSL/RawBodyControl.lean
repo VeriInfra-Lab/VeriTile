@@ -40,18 +40,23 @@ partial def normalize (raw : Syntax) : MacroM Syntax := do
     let keyword := mkIdent (Name.mkSimple "dtype")
     return (← `(tritonExpr| tl.full([$dims,*], $value, $keyword:ident=$dtype:tritonDType))).raw
   | `(tritonStmt| while $condition:tritonExpr { $body:tritonStmt* }) => do
-    let `(tritonExpr| $counter:ident < $bound:ident) := condition
+    let `(tritonExpr| $counter:ident < $bound:tritonExpr) := condition
       | Macro.throwErrorAt condition "affine while requires a scalar counter < unchanged bound"
     let some last := body[body.size-1]?
       | Macro.throwErrorAt raw "affine while requires a final counter increment"
-    let `(tritonStmt| $updated:ident += $stride:tritonExpr) := last
-      | Macro.throwErrorAt last "affine while requires a final counter += step"
+    -- `i += step` and `i = i + step` are the same statement.
+    let (updated, stride) ← match last with
+      | `(tritonStmt| $updated:ident += $stride:tritonExpr) => pure (updated, stride)
+      | `(tritonStmt| $updated:ident = $again:ident + $stride:tritonExpr) =>
+          if again.getId.eraseMacroScopes == updated.getId.eraseMacroScopes then pure (updated, stride)
+          else Macro.throwErrorAt last "affine while requires a final counter += step"
+      | _ => Macro.throwErrorAt last "affine while requires a final counter += step"
     unless updated.getId.eraseMacroScopes == counter.getId.eraseMacroScopes do
       Macro.throwErrorAt last "affine while must update its own counter"
     let inner := (body.toList.take (body.size-1)).flatMap (fun stmt => writes stmt.raw)
     if inner.contains counter.getId.eraseMacroScopes then
       Macro.throwErrorAt raw "affine while counter may only be written by the final increment"
-    let protectedNames := bound.getId.eraseMacroScopes :: identifiers stride.raw
+    let protectedNames := identifiers bound.raw ++ identifiers stride.raw
     let allWrites := body.toList.flatMap (fun stmt => writes stmt.raw)
     if protectedNames.any allWrites.contains then
       Macro.throwErrorAt raw "affine while bound and stride must remain unchanged"
@@ -65,7 +70,7 @@ partial def normalize (raw : Syntax) : MacroM Syntax := do
       | _ => Macro.throwErrorAt stride "affine while requires a Nat constexpr step"
     let update ← `(tritonStmt| $counter:ident += $typedStride:tritonExpr)
     let emitted := #[← `(tritonStmt| tl.lowered_while $counter:ident)] ++ body.set! (body.size-1) update
-    return (← `(tritonStmt| for $counter:ident in range($counter:ident, $bound:ident, $typedStride:tritonExpr) { $emitted* })).raw
+    return (← `(tritonStmt| for $counter:ident in range($counter:ident, $bound:tritonExpr, $typedStride:tritonExpr) { $emitted* })).raw
   | _ => return raw
 
 end VeriTile.Triton.DSL.RawBodyControl

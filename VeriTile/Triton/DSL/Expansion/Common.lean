@@ -1909,6 +1909,10 @@ def wrapUnsignedOther (env : Env) (regionWidth : String → Option Nat)
             if name.getId.eraseMacroScopes.toString != "other" then pure kw
             else match pythonIntegerLiteralValue? value with
               | some literal =>
+                  -- Triton makes the integer a tensor first.
+                  unless -(2 : Int) ^ 63 ≤ literal && literal < (2 : Int) ^ 64 do
+                    Macro.throwErrorAt value ("Python integer " ++ toString literal ++
+                      " is outside 64 bits and cannot be a Triton value: Triton rejects this")
                   let low := (literal % (2 ^ width : Int)).natAbs
                   if (low : Int) == literal then pure kw
                   else do

@@ -609,6 +609,10 @@ operation/hardware fidelity.
 - `tl.static_range i in $(n) { ... }` and `tl.static_range i in N { ... }`
   are surface aliases for the same bounded-loop AST. Unroll and pipeline
   attributes are not modeled.
+- `for i in range(a, b, -c) { ... }` counts down from `a` by `c` while the
+  index is above `b`, as Triton 3.7.1 lowers a negative constant step. A
+  bound that is a signed value (`range(pid - 1)`, an int64 sum) gives a
+  signed index of the promoted type of the bounds.
 - `for i in tl.range(a, b, c, ...) { ... }` with one, two or three
   positional arguments is the `range` loop with the same arguments. Triton
   3.7.1 emits the same loop for both; the keywords `num_stages`,
@@ -1513,7 +1517,8 @@ Supported stores:
 - **`return` inside a `for` or `while` loop is rejected**, as Triton
   rejects it.
 - **An update of a variable follows the expression rules.** `v += e`,
-  `v -= e`, `v *= e`, `v /= e` and `v = v + e` are the assignment of the
+  `v -= e`, `v *= e`, `v /= e`, `v //= e`, `v %= e`, `v &= e`, `v |= e`,
+  `v ^= e`, `v <<= e`, `v >>= e` and `v = v + e` are the assignment of the
   expression `v + e` and so on, as in Triton 3.7.1. On an integer variable,
   signed or unsigned, an integer literal keeps the type, a Python float or a
   float tensor makes the result fp32, and `/=` is the true division in fp32.
@@ -1543,7 +1548,8 @@ Supported stores:
   operand beside uint32 is rejected until one side is converted explicitly.
 - **A `while` counter is defined after the loop; a `range` index is not.**
   The DSL turns `while i < n: ...; i += step` into a `range` loop that starts
-  at the counter, and `i` may be read afterwards, as in Triton 3.7.1. The
+  at the counter (`n` is any expression the body does not change, the last
+  statement may also be written `i = i + step`), and `i` may be read afterwards, as in Triton 3.7.1. The
   same loop written in the source as `for i in range(i, n): ...; i += step`
   is an ordinary `range` loop: Triton leaves `i` undefined after it, and the
   DSL rejects a read of `i` until it is assigned again. The lowering records
@@ -1835,7 +1841,9 @@ seed/offset integer types and the Philox round count. Supported source types
 are int32, int64, uint32 and uint64. The default is ten rounds; a positional
 third argument or `n_rounds=` can select a nonnegative constexpr, including
 zero. Both operands are evaluated and checked against their declared source
-ranges, including the seed when the offset tile is empty.
+ranges, including the seed when the offset tile is empty. A written integer
+seed has the type Triton gives it as a tensor: the first of int32, uint32,
+int64 and uint64 that holds it.
 
 The primitive computes the actual Philox bits and the canonical binary32
 conversion, retaining both the integer-to-float rounding and the subsequent
@@ -2041,44 +2049,60 @@ Each item says what is missing and why.
      fp32 arithmetic comes out as real arithmetic. The table does not force
      this for a conversion to a narrower type (fp16, bf16, an 8-bit float),
      a library function such as `exp`, or a tensor-core step: those round.
-- **A Python integer outside 64 bits.** Triton 3.7.1 rejects an integer
-  below -2^63 or above 2^64 - 1 where it meets a tensor (`Nonrepresentable
-  integer`). The DSL rejects it beside an integer tensor in arithmetic, and
-  accepts it as a stored value, as `other=`, in a comparison, as a pointer
-  offset, beside a float tensor, as both branches of `tl.where` and in
-  arithmetic on the index of `tl.static_range`.
-  *Why:* not done; no kernel writes such an integer.
-- **A Python integer from 2^63 to 2^64 - 1** in a comparison with an int64
-  tensor, beside a Bool tensor, and in `tl.maximum` or `tl.minimum`: Triton
-  accepts it as uint64 and the DSL rejects the kernel.
-  *Why:* the DSL has no uint64 literal in these places.
 - **A named integer in `tl.maximum`, `tl.minimum` and both branches of
   `tl.where`.** Triton makes such an integer a tensor of the first of int32,
   uint32, int64 and uint64 that holds it, and the result type follows. The
-  DSL does this for a written integer; a named one has no value when the
-  kernel is written and is taken as int32.
-- **An integer scalar from a tuple assignment.** After `a, c = pid, n` the
-  DSL does not record that `c` is a tensor and takes it as a Python integer,
-  so `c + 2147483648` is accepted; Triton rejects it. `c = pid` alone is
-  recorded and checked.
-  *Why:* the record is made by the single assignment only.
+  DSL does this for a written integer; a named one is taken as int32.
+  *Why:* a named integer (a constant of the kernel, `$(…)`) has no value
+  when the kernel is written, so its type cannot be chosen by its value.
 - **The divisor of `tl.cdiv` at the least value of its type.** Triton
   computes `div - 1` beside the dividend, so `tl.cdiv(pid, -2147483648)` is
   rejected. The DSL rejects the written integer; a named divisor of that one
   value passes.
+  *Why:* the same; the value is not known when the kernel is written.
+- **A named integer outside 64 bits.** Triton rejects an integer below
+  -2^63 or above 2^64 - 1 wherever it becomes a tensor (`Nonrepresentable
+  integer`). The DSL rejects a written one in the same places; a named one
+  is not checked.
+  *Why:* the same.
+- **A pointer with no declared element type** is read as int32 where its
+  value is used as an integer.
+  *Why:* Triton takes the type from the argument at the call, which the
+  kernel text does not show; `tl.region` or the call signature declares it.
 
-A Python integer beside an integer tensor is otherwise checked as Triton
-checks it (`binary_op_type_checking_impl`): the tensor's type must hold it,
-in `+`, `-`, `*`, `/`, `//`, `%`, `&`, `|`, `^`, `<<`, `>>`, `tl.where` and
-`tl.cdiv`, wherever the expression stands. A comparison, `tl.maximum`,
-`tl.minimum`, a pointer offset, a stored value and `other=` take any integer
-in Triton and in the DSL. When the syntax does not determine the tensor's
-integer type, the DSL rejects the kernel and asks for a conversion, unless
-the integer is from 0 to 127, which every integer type holds. This was
-compared with Triton 3.7.1 on 271 kernels, each with 23 integers at the
-edges of the types: `tests/lean/PythonIntegerRange.lean` keeps one case of
-each form that differed. Not compared: the body of a `while` loop, the
-returned value of an atomic operation and the arguments of `tl.randint`.
+Every integer expression has the type Triton 3.7.1 gives it. One function
+of the DSL (`integerTypeIn`) computes it, and a kernel whose integer
+expression it cannot type is a defect of the library, reported as such,
+never a rejection of the kernel. The rules:
+
+- Every assignment makes a tensor: after `n = 4`, `n` is int32; after
+  `n = 3000000000` it is uint32 (the first of int32, uint32, int64 and
+  uint64 that holds the value). Only a written integer, a constant of the
+  kernel and the index of `tl.static_range` are Python integers.
+- A Python integer beside an integer tensor in `+`, `-`, `*`, `/`, `//`,
+  `%`, `&`, `|`, `^`, `<<`, `>>`, `tl.where` and `tl.cdiv` takes the
+  tensor's type, which must hold it (`binary_op_type_checking_impl`).
+- In a comparison, `tl.maximum`, `tl.minimum` and `tl.umulhi`, and beside a
+  Bool tensor, a Python integer first becomes a tensor of its own type, and
+  the two operands are promoted: `l < 2**63` compares an int64 tensor in
+  uint64.
+- A Python integer outside 64 bits is rejected wherever it becomes a tensor:
+  beside a tensor, assigned, stored, as `other=`, as a pointer offset.
+  Python arithmetic on Python integers has no such limit.
+- `a //= e`, `%=`, `&=`, `|=`, `^=`, `<<=` and `>>=` are `a = a op e`.
+
+This was compared with Triton 3.7.1 on 271 kernels, each with 23 integers
+at the edges of the types (127 to 2^64 and -1 to -2^63 - 1): accepted or
+rejected, the DSL agrees with Triton on every kernel except those that use
+a form listed in this document as unsupported. `tests/lean/PythonIntegerRange.lean`
+and `tests/lean/IntegerTypingAlignment.lean` keep one case of each form that
+once differed. The comparison is of acceptance, not of computed values.
+
+- **An int64 value shifted by a signed tensor or by a negative written
+  count** (`l << l`, `l >> -1`) is rejected; Triton compiles both.
+  *Why:* the int64 shifts take a natural-number count (a written count, an
+  index). A negative count has no defined result in LLVM (poison), so no
+  value is lost for it; a signed tensor count that is in range is a gap.
 
 - **The same check on a named integer in `exec`.** `exec` runs a kernel whose
   named integer is outside the tensor's type, which Triton does not compile.
@@ -2116,7 +2140,18 @@ returned value of an atomic operation and the arguments of `tl.randint`.
 - **`tl.atomic_max`, `tl.atomic_min`, `tl.atomic_and`, `tl.atomic_or` and
   `tl.atomic_xor`** are type-checked but have no execution semantics;
   `atomic_add`, `atomic_xchg` and `atomic_cas` do.
-  *Why:* not done yet.
+  *Why:* not done yet. The core language gives a memory cell the exchange
+  and compare-and-swap updates only (`RMWOp.apply`).
+- **The value an atomic returns.** `v = tl.atomic_xchg(...)` and
+  `v = tl.atomic_cas(...)` are modelled, also inside a larger expression
+  when no other memory operation stands in the statement. The value of
+  `tl.atomic_add`, `tl.atomic_max` and `tl.atomic_min` cannot be read: the
+  statement form without a result is the only one.
+  *Why:* `atomic_add` is the statement `Stmt.atomicAdd`, which has no
+  result register and carries the integer wrap and the float rounding of
+  the machine readings; the returning statement `Stmt.atomicRMW` has
+  neither of those, so routing an addition through it would be exact where
+  Triton wraps or rounds.
 - **The memory order (`sem=`) and scope (`scope=`) of an atomic.** The values
   Triton 3.7.1 accepts are accepted and do nothing.
   *Why:* they order the atomic against other memory operations, which are not
@@ -2138,6 +2173,16 @@ returned value of an atomic operation and the arguments of `tl.randint`.
   control flow outside the embedded `triton { ... }` block.
   *Why:* Python runs before Triton compiles; the block is what Triton sees
   after it.
+- **A `while` loop that is not a counted loop.** `while i < n: ...; i +=
+  step`, with `n` and `step` unchanged in the body, is a `range` loop; any
+  other condition or update is rejected.
+  *Why:* every statement of the core language terminates by construction;
+  an unbounded loop needs a notion of a run that does not end, which the
+  semantics and every theorem over it would have to carry.
+- **A variable that holds a tuple.** `i, j = tl.swizzle2d(...)` and
+  `v, k = tl.max(x, axis, return_indices=True)` unpack where the tuple is
+  made; `t = tl.swizzle2d(...)` is rejected.
+  *Why:* a variable of the DSL is one tensor register.
 - **Bracket slicing of rank two and above.** Only `e[:, None]` and
   `e[None, :]` of a rank-1 value are accepted.
   *Why:* not done yet; `tl.expand_dims(e, axis=N)` inserts the same unit
