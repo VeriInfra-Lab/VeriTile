@@ -118,12 +118,14 @@ private theorem rowCols_activeAddressSafe (nCol B : Nat)
     (reg : RegionName) (hreg : pid₀ * nCol + B ≤ bounds reg) :
     MemAccess.ActiveAddressSafe bounds
       (MemAccess.region reg (Op.add .nat .scalarL
-        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "row") (Op.constNat nCol)))
+        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "row")
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol))))
         (Op.ref .nat [B] "cols"))) t active := by
   simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
   intro offsets hoffs i _
   rw [show evalOp (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "row") (Op.constNat nCol)))
+      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "row")
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol))))
       (Op.ref .nat [B] "cols")) t
       = some ⟨fun i => pid₀ * nCol + i.1.val⟩ from by
     simp [hrow, hcols, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,

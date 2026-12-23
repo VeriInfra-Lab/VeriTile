@@ -38,7 +38,7 @@ private theorem softmax_div_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock
   · rw [halg]; exact div_flattenOk "x" "y" B
   · intro bounds s hg hx hy _
     rw [halg]; exact div_traceSafe_strict "x" "y" B hB R bounds s
-      (grid_bound B g _ hgrid (hg g rfl)) hx hy
+      (by omega) (grid_bound B g _ hgrid (hg g rfl)) hx hy
   · intro s xs hg _ hx
     rw [halg]
     obtain ⟨s1, he, hv, hf⟩ := div_strict_run B hBlock hBlock' hB R s xs
@@ -74,7 +74,7 @@ private theorem softmax_reciprocal_strict (B g : Nat) (hBlock : B.isPowerOfTwo) 
   · rw [halg]; exact recip_flattenOk "x" "y" B
   · intro bounds s hg hx hy _
     rw [halg]; exact recip_traceSafe_strict "x" "y" B hB R bounds s
-      (grid_bound B g _ hgrid (hg g rfl)) hx hy
+      (by omega) (grid_bound B g _ hgrid (hg g rfl)) hx hy
   · intro s xs hg _ hx
     rw [halg]
     obtain ⟨s1, he, hv, hf⟩ := recip_strict_run B hBlock hBlock' hB R s xs

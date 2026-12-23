@@ -31,6 +31,14 @@ theorem flat_add_erased_flattenOk (B n : Nat) :
   simp [Kernel.FlattenOk, flat_vector_addKernel, StmtList.FlattenOk, Stmt.FlattenOk,
     Op.FlattenOk.eq_def]
 
+/-- The named block size is an int32 beside `pid`; Triton rejects a larger one. -/
+private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
+    IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar B : Tile .nat []).data = some (Tile.scalar B : Tile .nat []).data :=
+  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    simp only [Tile.scalar, IntCheck.i32_hi]
+    omega
+
 private theorem i32_start (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
     IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
       (Tile.scalar (p * B) : Tile .nat []).data =
@@ -93,7 +101,7 @@ theorem flat_add_strict_run (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
   simp only [BlockState.pid_eq] at hxs hys hgrid ⊢
   simp [flat_vector_addKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    hBlock, hBlock', i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    hBlock, hBlock', i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨fun j hj => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (j, PUnit.unit)]
     simp [hj, hxs j hj, hys j hj]
@@ -107,7 +115,7 @@ set_option maxHeartbeats 1600000 in
 /-- The strict-mode safety walk: each active access is inside its region. -/
 theorem flat_add_traceSafe_strict (B n : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (hx : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
     (hy : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
     (ho : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "out") :
@@ -119,7 +127,7 @@ theorem flat_add_traceSafe_strict (B n : Nat) (R : RoundingModel)
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
     Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    i32_start B _ hgrid, i32_lanes B _ hgrid]
+    i32_const B hBc, i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨hx, hy, ho⟩
 
 /-- The commuted kernel (`y + x`) has no statement the flattening bridge rejects. -/
@@ -149,7 +157,7 @@ theorem flat_add_commuted_strict_run (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlo
   simp only [BlockState.pid_eq] at hxs hys hgrid ⊢
   simp [flat_vector_add_commutedKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    hBlock, hBlock', i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    hBlock, hBlock', i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨fun j hj => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (j, PUnit.unit)]
     simpa [hj, hxs j hj, hys j hj] using add_comm (ys j) (xs j)
@@ -163,7 +171,7 @@ set_option maxHeartbeats 1600000 in
 /-- The strict-mode safety walk of the commuted kernel. -/
 theorem flat_add_commuted_traceSafe_strict (B n : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (hx : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
     (hy : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
     (ho : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "out") :
@@ -175,7 +183,7 @@ theorem flat_add_commuted_traceSafe_strict (B n : Nat) (R : RoundingModel)
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
     Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    i32_start B _ hgrid, i32_lanes B _ hgrid]
+    i32_const B hBc, i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨hx, hy, ho⟩
 
 end VeriTile.Bench.Examples.FlatVectorAdd

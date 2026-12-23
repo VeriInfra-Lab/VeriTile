@@ -23,10 +23,10 @@ private theorem fa1_boundaryD_eval_k_ptrs
           (Op.ref .nat [] "k_base_off")
           (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat sKN)))))
+            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))
         (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-          (Op.constNat sKD)))))
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD))))))
       ((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
         ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) =
     some (⟨fun idx : TileIndex [Bk, Bd] =>
@@ -45,7 +45,7 @@ private theorem fa1_boundaryD_eval_k_ptrs
             ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) =
         some (Tile.expandDim 0 (Tile.vec fun j : Fin Bd => j.val)) := by
     simp [hoffs_d]
-  simp only [evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_ref, evalOp_constNat]
+  simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_ref, evalOp_constNat]
   erw [hn, hd]
   simp [Option.bind, option_match_bind, Tile.bop, Tile.expandDim,
     NumericDType.add, NumericDType.mul,
@@ -71,10 +71,10 @@ private theorem fa1_boundaryD_eval_v_ptrs
           (Op.ref .nat [] "v_base_off")
           (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.constNat sVN)))))
+            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))
         (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))
-          (Op.constNat sVD)))))
+          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD))))))
       (((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
         ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
           "k_ptrs" .nat [Bk, Bd] kPtrs) =
@@ -96,7 +96,7 @@ private theorem fa1_boundaryD_eval_v_ptrs
               "k_ptrs" .nat [Bk, Bd] kPtrs) =
         some (Tile.expandDim 0 (Tile.vec fun j : Fin Bd => j.val)) := by
     simp [hoffs_d]
-  simp only [evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_ref, evalOp_constNat]
+  simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_ref, evalOp_constNat]
   erw [hn, hd]
   simp [Option.bind, option_match_bind, Tile.bop, Tile.expandDim,
     NumericDType.add, NumericDType.mul,
@@ -581,7 +581,7 @@ theorem fa1_step_strided_boundaryD
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))))
           (Op.constNat S_k)) s9 =
         some scoreMask := by
-    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat,
+    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
       Option.bind_eq_bind, Option.bind_some]
     erw [h_offsM_s9, h_offsN_s9]
     simpa [Option.bind, Tile.bop, Tile.cop, Tile.expandDim,
@@ -686,7 +686,7 @@ theorem fa1_step_strided_boundaryD
               (Op.constNat 0)))))
           (Op.constNat S_k)) s3 =
         some kvSeqMask := by
-    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat,
+    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
       Option.bind_eq_bind, Option.bind_some]
     erw [h_offsN_s3, h_offsD_s3]
     simpa [Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
@@ -702,7 +702,7 @@ theorem fa1_step_strided_boundaryD
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))))
           (Op.constNat D)) s4 =
         some kvDMask := by
-    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat,
+    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
       Option.bind_eq_bind, Option.bind_some]
     erw [h_offsN_s4, h_offsD_s4]
     simpa [Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
@@ -1719,7 +1719,7 @@ theorem fa1_step_strided_causal_boundaryD
               (Op.constNat 0)))))
           (Op.constNat S_k)) s3 =
         some kvSeqMask := by
-    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat,
+    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
       Option.bind_eq_bind, Option.bind_some]
     erw [h_offsN_s3, h_offsD_s3]
     simpa [Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
@@ -1735,7 +1735,7 @@ theorem fa1_step_strided_causal_boundaryD
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bd] "offs_d"))))
           (Op.constNat D)) s4 =
         some kvDMask := by
-    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat,
+    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
       Option.bind_eq_bind, Option.bind_some]
     erw [h_offsN_s4, h_offsD_s4]
     simpa [Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
@@ -1911,7 +1911,7 @@ theorem fa1_step_strided_causal_boundaryD
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))))
           (Op.constNat S_k)) s11 =
         some scoreMask := by
-    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat,
+    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
       Option.bind_eq_bind, Option.bind_some]
     erw [h_offsM_s11, h_offsN_s11]
     simpa [Option.bind, Tile.bop, Tile.cop, Tile.expandDim,

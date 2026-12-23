@@ -26,6 +26,14 @@ attribute [local simp] ComputeKernel.seq ComputeKernel.surfaceBody
     (f : α → Except ε β) :
     (Except.ok a : Except ε α) >>= f = f a := rfl
 
+/-- The named column count is an int32 beside `pid`; Triton rejects a larger one. -/
+private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
+    IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar B : Tile .nat []).data = some (Tile.scalar B : Tile .nat []).data :=
+  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    simp only [Tile.scalar, IntCheck.i32_hi]
+    omega
+
 private theorem i32_start (c p : Nat) (hgrid : p * c < 2147483648) :
     IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
       (Tile.scalar (p * c) : Tile .nat []).data =
@@ -37,7 +45,7 @@ private theorem i32_start (c p : Nat) (hgrid : p * c < 2147483648) :
 set_option maxHeartbeats 1600000 in
 theorem rowWiseMax_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (R : RoundingModel) (s : BlockState) (xs : Fin B → ℝ)
-    (hgrid : s.pid * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (hgrid : s.pid * nCol < 2147483648)
     (hx : ∀ i : Fin B, s.readMem ⟨"x"⟩ (s.pid * nCol + i.val) = xs i) :
     ∃ t, execR (MachineModel.strict R) (row_wise_maxKernel ⟨"x"⟩ ⟨"y"⟩ nCol B).eraseDType.toAlgKernel s
         = some t ∧
@@ -51,7 +59,7 @@ theorem rowWiseMax_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' 
   simp [row_wise_maxKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, NumericDType.add, NumericDType.mul,
     Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex, hBlock, hBlock', i32_start nCol _ hgrid,
+    TileShape.insertAxisIndex, hBlock, hBlock', i32_const nCol (by omega), i32_start nCol _ hgrid,
     BlockState.writeMemTypedR]
   refine ⟨?_, ?_⟩
   · simp only [BlockState.pid_eq] at hx
@@ -68,7 +76,7 @@ theorem rowWiseMax_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' 
 set_option maxHeartbeats 1600000 in
 theorem rowWiseMax_traceSafe_strict (nCol B : Nat) (hB : 0 < B) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (hgrid : s.pid * nCol < 2147483648)
     (hx : s.pid * nCol + B ≤ bounds ⟨"x"⟩) (hy : s.pid + 1 ≤ bounds ⟨"y"⟩) :
     Kernel.TraceSafeR (MachineModel.strict R) bounds
       (row_wise_maxKernel ⟨"x"⟩ ⟨"y"⟩ nCol B).eraseDType.toAlgKernel s := by
@@ -79,7 +87,7 @@ theorem rowWiseMax_traceSafe_strict (nCol B : Nat) (hB : 0 < B) (R : RoundingMod
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR,
     BlockState.setReg, Tile.bop, NumericDType.add, NumericDType.mul,
-    i32_start nCol _ hgrid, Tile.reduceMaxDrop, TileShape.axisDim,
+    i32_const nCol (by omega), i32_start nCol _ hgrid, Tile.reduceMaxDrop, TileShape.axisDim,
     TileShape.eraseAxis, TileShape.insertAxisIndex]
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx, hy⟩
 
@@ -91,7 +99,7 @@ theorem rowWiseMax_erased_flattenOk (nCol B : Nat) :
 set_option maxHeartbeats 1600000 in
 theorem inlined_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (R : RoundingModel) (s : BlockState) (xs : Fin B → ℝ)
-    (hgrid : s.pid * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (hgrid : s.pid * nCol < 2147483648)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * nCol + i.val) = xs i) :
     ∃ t, execR (MachineModel.strict R) (row_wise_max_inlinedKernel "x" "y" nCol B).eraseDType.toAlgKernel s
         = some t ∧
@@ -105,7 +113,7 @@ theorem inlined_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
   simp [row_wise_max_inlinedKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, NumericDType.add, NumericDType.mul,
     Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex, hBlock, hBlock', i32_start nCol _ hgrid,
+    TileShape.insertAxisIndex, hBlock, hBlock', i32_const nCol (by omega), i32_start nCol _ hgrid,
     BlockState.writeMemTypedR]
   refine ⟨?_, ?_⟩
   · simp only [BlockState.pid_eq] at hx
@@ -122,7 +130,7 @@ theorem inlined_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
 set_option maxHeartbeats 1600000 in
 theorem inlined_traceSafe_strict (nCol B : Nat) (hB : 0 < B) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (hgrid : s.pid * nCol < 2147483648)
     (hx : s.pid * nCol + B ≤ bounds "x") (hy : s.pid + 1 ≤ bounds "y") :
     Kernel.TraceSafeR (MachineModel.strict R) bounds
       (row_wise_max_inlinedKernel "x" "y" nCol B).eraseDType.toAlgKernel s := by
@@ -133,7 +141,7 @@ theorem inlined_traceSafe_strict (nCol B : Nat) (hB : 0 < B) (R : RoundingModel)
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR,
     BlockState.setReg, Tile.bop, NumericDType.add, NumericDType.mul,
-    i32_start nCol _ hgrid, Tile.reduceMaxDrop, TileShape.axisDim,
+    i32_const nCol (by omega), i32_start nCol _ hgrid, Tile.reduceMaxDrop, TileShape.axisDim,
     TileShape.eraseAxis, TileShape.insertAxisIndex]
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx, hy⟩
 

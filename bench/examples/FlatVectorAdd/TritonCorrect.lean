@@ -40,7 +40,7 @@ private theorem flat_add_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
       _ ≤ 2147483648 := hgrid
   refine MaskedKernelIO₂.ImplementsR.intro_grid _ (flat_add_erased_flattenOk B n) ?_ ?_
   · intro bounds s hg hx hy ho _
-    exact flat_add_traceSafe_strict B n R bounds s (by simpa using hpid _ hg) hx hy ho
+    exact flat_add_traceSafe_strict B n R bounds s (by omega) (by simpa using hpid _ hg) hx hy ho
   · intro s xs ys hg _ hx hy
     obtain ⟨s1, he, hv, hf⟩ := flat_add_strict_run B n hBlock hBlock' R s xs ys
       (by simpa using hpid _ hg) hx hy
@@ -84,7 +84,7 @@ private theorem flat_add_commuted_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
       _ ≤ 2147483648 := hgrid
   refine MaskedKernelIO₂.ImplementsR.intro_grid _ (flat_add_commuted_erased_flattenOk B n) ?_ ?_
   · intro bounds s hg hx hy ho _
-    exact flat_add_commuted_traceSafe_strict B n R bounds s (by simpa using hpid _ hg) hx hy ho
+    exact flat_add_commuted_traceSafe_strict B n R bounds s (by omega) (by simpa using hpid _ hg) hx hy ho
   · intro s xs ys hg _ hx hy
     obtain ⟨s1, he, hv, hf⟩ := flat_add_commuted_strict_run B n hBlock hBlock' R s xs ys
       (by simpa using hpid _ hg) hx hy

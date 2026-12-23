@@ -26,6 +26,14 @@ attribute [local simp] swiglu_fusedKernel silu_stepKernel mul_stepKernel swiglu_
     (f : α → Except ε β) :
     (Except.ok a : Except ε α) >>= f = f a := rfl
 
+/-- The named block size is an int32 beside `pid`; Triton rejects a larger one. -/
+private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
+    IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar B : Tile .nat []).data = some (Tile.scalar B : Tile .nat []).data :=
+  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    simp only [Tile.scalar, IntCheck.i32_hi]
+    omega
+
 private theorem i32_start (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
     IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
       (Tile.scalar (p * B) : Tile .nat []).data =
@@ -85,7 +93,7 @@ theorem fused_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 
   simp only [BlockState.pid_eq] at hxs hys hgrid ⊢
   simp [swiglu_fused_math, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    hBlock, hBlock', i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    hBlock, hBlock', i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
     simp [hi, hxs i hi, hys i hi, NumericDType.div, Ext.map, Real.sigmoid_def]
@@ -99,7 +107,7 @@ set_option maxHeartbeats 1600000 in
 /-- The strict-mode safety walk of the fused kernel. -/
 theorem fused_traceSafe_strict (n B : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (h0 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
     (h1 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
     (h2 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "out") :
@@ -111,7 +119,7 @@ theorem fused_traceSafe_strict (n B : Nat) (R : RoundingModel)
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    i32_start B _ hgrid, i32_lanes B _ hgrid]
+    i32_const B hBc, i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨h0, h1, h2⟩
 
 /-- The erased `silu_step_math` stage in the strict integer mode. -/
@@ -133,7 +141,7 @@ theorem silu_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
   simp only [BlockState.pid_eq] at hx hgrid ⊢
   simp [silu_step_math, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    hBlock, hBlock', i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    hBlock, hBlock', i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨?_, fun i hi => ?_, fun r o hmiss => ?_⟩
   · simp [BlockState.foldl_writeMem_prop_masked_pids]
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
@@ -164,7 +172,7 @@ theorem mul_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
   simp only [BlockState.pid_eq] at hs hy hgrid ⊢
   simp [mul_step_math, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    hBlock, hBlock', i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    hBlock, hBlock', i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨?_, fun i hi => ?_, fun r o hmiss => ?_⟩
   · simp [BlockState.foldl_writeMem_prop_masked_pids]
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
@@ -223,7 +231,7 @@ set_option maxHeartbeats 1600000 in
 /-- The strict-mode safety walk of the unfused kernel. -/
 theorem unfused_traceSafe_strict (n B : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (h0 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
     (h1 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
     (h2 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "s")
@@ -237,7 +245,7 @@ theorem unfused_traceSafe_strict (n B : Nat) (R : RoundingModel)
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
     BlockState.foldl_writeMem_prop_masked_pids, BlockState.writeMemTypedR,
-    i32_start B _ hgrid, i32_lanes B _ hgrid]
+    i32_const B hBc, i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨h0, h2, h1, h3⟩
 
 end VeriTile.Bench.Examples.FusedSwigluCorrect

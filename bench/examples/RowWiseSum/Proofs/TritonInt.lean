@@ -26,6 +26,14 @@ attribute [local simp] ComputeKernel.seq ComputeKernel.surfaceBody
     (f : α → Except ε β) :
     (Except.ok a : Except ε α) >>= f = f a := rfl
 
+/-- The named column count is an int32 beside `pid`; Triton rejects a larger one. -/
+private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
+    IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar B : Tile .nat []).data = some (Tile.scalar B : Tile .nat []).data :=
+  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    simp only [Tile.scalar, IntCheck.i32_hi]
+    omega
+
 private theorem i32_start (c p : Nat) (hgrid : p * c < 2147483648) :
     IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
       (Tile.scalar (p * c) : Tile .nat []).data =
@@ -40,7 +48,7 @@ set_option maxHeartbeats 1600000 in
 adds the two offsets to the pointer one at a time. -/
 theorem rowWiseSum_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (R : RoundingModel) (s₀ : BlockState) (xs : Fin B → ℝ)
-    (hgrid : s₀.pid * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (hgrid : s₀.pid * nCol < 2147483648)
     (hx : ∀ j : Fin B, s₀.readMem ⟨"x"⟩ (s₀.pid * nCol + j.val) = xs j) :
     ∃ s1, execR (MachineModel.strict R)
         (row_wise_sumKernel ⟨"x"⟩ ⟨"y"⟩ nCol B).eraseDType.toAlgKernel s₀ = some s1
@@ -51,7 +59,7 @@ theorem rowWiseSum_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo)
   simp only [BlockState.pid_eq] at hx hgrid ⊢
   simp [row_wise_sumKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, NumericDType.add, NumericDType.mul, hBlock, hBlock',
-    i32_start nCol _ hgrid, BlockState.writeMemTypedR,
+    i32_const nCol (by omega), i32_start nCol _ hgrid, BlockState.writeMemTypedR,
     Tile.reduceSum, Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hx]
   refine ⟨rfl, fun r o hmiss => ?_⟩
@@ -62,7 +70,7 @@ set_option maxHeartbeats 1600000 in
 /-- The strict-mode safety walk of the row-wise sum. -/
 theorem rowWiseSum_traceSafe_strict (nCol B : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (hgrid : s.pid * nCol < 2147483648)
     (hx : s.pid * nCol + B ≤ bounds ⟨"x"⟩) (hy : s.pid + 1 ≤ bounds ⟨"y"⟩) :
     Kernel.TraceSafeR (MachineModel.strict R) bounds
       (row_wise_sumKernel ⟨"x"⟩ ⟨"y"⟩ nCol B).eraseDType.toAlgKernel s := by
@@ -72,7 +80,7 @@ theorem rowWiseSum_traceSafe_strict (nCol B : Nat) (R : RoundingModel)
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR,
     BlockState.setReg, Tile.bop, NumericDType.add, NumericDType.mul,
-    i32_start nCol _ hgrid, Tile.reduceSum, Tile.reduceSumDrop, TileShape.axisDim,
+    i32_const nCol (by omega), i32_start nCol _ hgrid, Tile.reduceSum, Tile.reduceSumDrop, TileShape.axisDim,
     TileShape.eraseAxis, TileShape.insertAxisIndex]
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx, hy⟩
 
@@ -85,7 +93,7 @@ set_option maxHeartbeats 1600000 in
 /-- The erased reversed row-wise sum in the strict integer mode. -/
 theorem reversed_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (R : RoundingModel) (s : BlockState) (xs : Fin B → ℝ)
-    (hgrid : s.pid * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (hgrid : s.pid * nCol < 2147483648)
     (hx : ∀ i : Fin B, s.readMem "x" (s.pid * nCol + i.val) = xs i) :
     ∃ t, execR (MachineModel.strict R)
         (row_wise_sum_reversedKernel "x" "y" nCol B).eraseDType.toAlgKernel s = some t ∧
@@ -99,12 +107,12 @@ theorem reversed_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : 
   simp [row_wise_sum_reversedKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
     Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex, hB1, hBlock, hBlock', i32_start nCol _ hgrid,
+    TileShape.insertAxisIndex, hB1, hBlock, hBlock', i32_const nCol (by omega), i32_const (B - 1) (by omega), i32_start nCol _ hgrid,
     BlockState.writeMemTypedR]
   have hlanes : ∀ (a : Fin B) (b : TileIndex []), (a, b) ∈ TileShape.allIndices [B] → a.val ≤ B - 1 :=
     fun a _ _ => by omega
   rw [if_pos hlanes]
-  simp [i32_start nCol _ hgrid]
+  simp [i32_const nCol (by omega), i32_const (B - 1) (by omega), i32_start nCol _ hgrid]
   refine ⟨?_, ?_⟩
   · simpa [← BlockState.pid_eq, hrev] using Equiv.sum_comp Fin.revPerm xs
   · intro r o hmiss
@@ -117,9 +125,10 @@ theorem reversed_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : 
 
 set_option maxHeartbeats 1600000 in
 /-- The strict-mode safety walk of the reversed row-wise sum. -/
-theorem reversed_traceSafe_strict (nCol B : Nat) (hB : 0 < B) (R : RoundingModel)
+theorem reversed_traceSafe_strict (nCol B : Nat) (hB : 0 < B) (hBlock' : B ≤ 1048576)
+    (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * nCol < 2147483648)
+    (hCol : nCol < 2147483648) (hgrid : s.pid * nCol < 2147483648)
     (hx : s.pid * nCol + B ≤ bounds "x") (hy : s.pid + 1 ≤ bounds "y") :
     Kernel.TraceSafeR (MachineModel.strict R) bounds
       (row_wise_sum_reversedKernel "x" "y" nCol B).eraseDType.toAlgKernel s := by
@@ -132,9 +141,10 @@ theorem reversed_traceSafe_strict (nCol B : Nat) (hB : 0 < B) (R : RoundingModel
     Op.SafeAtR.eq_def, MaskOpt.SafeAtR, MemAccess.SafeAtR, MemAccess.ActiveAddressSafeR,
     memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg, stepStmtR, evalOpR.eq_def,
     Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
-    Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
+    Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
+    i32_const (B - 1) (by omega)]
   rw [if_pos hlanes]
-  simp [i32_start nCol _ hgrid]
+  simp [i32_const nCol (by omega), i32_const (B - 1) (by omega), i32_start nCol _ hgrid]
   refine ⟨?_, ?_⟩
   · intro i
     have hi : B - 1 - i.val < B := by omega

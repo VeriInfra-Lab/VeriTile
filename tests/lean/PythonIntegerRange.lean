@@ -117,4 +117,48 @@ def castOverflow (I : RegionName) : ComputeKernel := triton {
   a = tl.cast(i, tl.int8) + -129
 }
 
+/-- error: Python integer 400 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
+#guard_msgs (error) in
+def foldedOverflow (U : RegionName) : ComputeKernel := triton {
+  tl.region U = tl.uint8
+  u = tl.load(U)
+  a = u + (2 * 200)
+}
+
+/-- error: Python integer 300 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
+#guard_msgs (error) in
+def antiquotedOverflow (U : RegionName) : ComputeKernel := triton {
+  tl.region U = tl.uint8
+  u = tl.load(U)
+  a = u + $(300)
+}
+
+/-! A named Python integer has no value when the kernel is written. It is
+given the type of the tensor beside it by a fit that is the integer itself in
+`exec` and has no value in a machine configuration when the type cannot hold
+it: Triton rejects such a program, so it must not wrap. -/
+
+def named (C : RegionName) (N S D : Nat) : ComputeKernel := triton {
+  tl.region C = tl.int8
+  c = tl.load(C + tl.arange(0, 4))
+  pid = tl.program_id(0)
+  a = c + $(N)
+  b = pid * (S * D)
+  d = pid < $(N)
+}
+
+example (C : RegionName) (N S D : Nat) : (named C N S D).surfaceBody.drop 2 = [
+    .assign .int [4] "a" (.alg (.intFit IntType.i8 (.add .int .scalarR (.ref .int [4] "c")
+      (.castNatToInt (.natFit ⟨IntType.i8, FitKind.undefined⟩ (.constNat N)))))),
+    .assign .nat [] "b" (.alg (.natFit IntType.i32 (.mul .nat .nil (.ref .nat [] "pid")
+      (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.mul .nat .nil (.constNat S) (.constNat D)))))),
+    -- A comparison takes any Python integer: Triton makes it a tensor first.
+    .assign .bool [] "d" (.alg (.lt .nat .nil (.ref .nat [] "pid") (.constNat N)))] := rfl
+
+example : (⟨IntType.i8, FitKind.undefined⟩ : IntCheck).fit .exact 300 = some 300 := by decide
+example : (⟨IntType.i8, FitKind.undefined⟩ : IntCheck).fit .strict 300 = none := by decide
+example : (⟨IntType.i8, FitKind.undefined⟩ : IntCheck).fit .wrap 300 = none := by decide
+example : (⟨IntType.i8, FitKind.undefined⟩ : IntCheck).fit .trap 300 = none := by decide
+example : (⟨IntType.i8, FitKind.undefined⟩ : IntCheck).fit .wrap 127 = some 127 := by decide
+
 end VeriTile.Tests.PythonIntegerRange

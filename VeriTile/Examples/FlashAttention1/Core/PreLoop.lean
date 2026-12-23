@@ -100,12 +100,12 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
             (Op.ref .nat [] "q_base_off")
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
               (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-              (Op.constNat sQS)))))
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQS))))))
           (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
             (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-            (Op.constNat sQD))))) s9 =
+            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQD)))))) s9 =
         some qPtrs := by
-    simp only [evalOp_natFit_i32, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
+    simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
       Option.bind_some]
     rw [evalOp_ref, h_qbase]
     simp only [Option.bind_some]
@@ -136,9 +136,9 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
           (Stmt.assign .nat [] "q_base_off"
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "pid_b") (Op.constNat sQB)))
+                (Op.ref .nat [] "pid_b") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQB))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "pid_h") (Op.constNat sQH)))))) s3 = some s4 := by
+                (Op.ref .nat [] "pid_h") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQH))))))) s3 = some s4 := by
     simp [stepStmt, s1, s2, s3, s4, Tile.bop, NumericDType.add,
       NumericDType.mul]
   have h5 :
@@ -146,9 +146,9 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
           (Stmt.assign .nat [] "k_base_off"
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "pid_b") (Op.constNat sKB)))
+                (Op.ref .nat [] "pid_b") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKB))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "pid_h") (Op.constNat sKH)))))) s4 = some s5 := by
+                (Op.ref .nat [] "pid_h") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKH))))))) s4 = some s5 := by
     simp [stepStmt, s1, s2, s3, s4, s5, Tile.bop, NumericDType.add,
       NumericDType.mul]
   have h6 :
@@ -156,9 +156,9 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
           (Stmt.assign .nat [] "v_base_off"
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "pid_b") (Op.constNat sVB)))
+                (Op.ref .nat [] "pid_b") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVB))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "pid_h") (Op.constNat sVH)))))) s5 = some s6 := by
+                (Op.ref .nat [] "pid_h") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVH))))))) s5 = some s6 := by
     simp [stepStmt, s1, s2, s3, s4, s5, s6, Tile.bop, NumericDType.add,
       NumericDType.mul]
   have h7 :
@@ -166,9 +166,9 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
           (Stmt.assign .nat [] "o_base_off"
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "pid_b") (Op.constNat sOB)))
+                (Op.ref .nat [] "pid_b") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOB))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "pid_h") (Op.constNat sOH)))))) s6 = some s7 := by
+                (Op.ref .nat [] "pid_h") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOH))))))) s6 = some s7 := by
     simp [stepStmt, s1, s2, s3, s4, s5, s6, s7, Tile.bop, NumericDType.add,
       NumericDType.mul]
   have h8 :
@@ -177,7 +177,7 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
             (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
                 (Op.ref .nat [] "pid_qb")
-                (Op.constNat M)))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat M))))
               (Op.arange M)))) s7 = some s8 := by
     simp [stepStmt, s1, s2, s3, s4, s5, s6, s7, s8, Tile.bop,
       NumericDType.add, NumericDType.mul]
@@ -192,10 +192,10 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
                 (Op.ref .nat [] "q_base_off")
                 (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                   (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-                  (Op.constNat sQS)))))
+                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQS))))))
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.constNat sQD)))))) s9 = some s10 := by
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQD))))))) s9 = some s10 := by
     simp only [stepStmt, h_qptrs, Option.bind_some]
     rfl
   have h11 :
@@ -224,32 +224,32 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
       , Stmt.assign .nat [] "q_base_off"
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-              (Op.ref .nat [] "pid_b") (Op.constNat sQB)))
+              (Op.ref .nat [] "pid_b") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQB))))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-              (Op.ref .nat [] "pid_h") (Op.constNat sQH)))))
+              (Op.ref .nat [] "pid_h") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQH))))))
       , Stmt.assign .nat [] "k_base_off"
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-              (Op.ref .nat [] "pid_b") (Op.constNat sKB)))
+              (Op.ref .nat [] "pid_b") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKB))))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-              (Op.ref .nat [] "pid_h") (Op.constNat sKH)))))
+              (Op.ref .nat [] "pid_h") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKH))))))
       , Stmt.assign .nat [] "v_base_off"
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-              (Op.ref .nat [] "pid_b") (Op.constNat sVB)))
+              (Op.ref .nat [] "pid_b") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVB))))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-              (Op.ref .nat [] "pid_h") (Op.constNat sVH)))))
+              (Op.ref .nat [] "pid_h") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVH))))))
       , Stmt.assign .nat [] "o_base_off"
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.nil
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-              (Op.ref .nat [] "pid_b") (Op.constNat sOB)))
+              (Op.ref .nat [] "pid_b") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOB))))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-              (Op.ref .nat [] "pid_h") (Op.constNat sOH)))))
+              (Op.ref .nat [] "pid_h") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOH))))))
       , Stmt.assign .nat [M] "offs_m"
           (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
               (Op.ref .nat [] "pid_qb")
-              (Op.constNat M)))
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat M))))
             (Op.arange M)))
       , Stmt.assign .nat [D] "offs_d" (Op.arange D)
       , Stmt.assign .nat [M, D] "q_ptrs"
@@ -258,10 +258,10 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
               (Op.ref .nat [] "q_base_off")
               (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
                 (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-                (Op.constNat sQS)))))
+                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQS))))))
             (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
               (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.constNat sQD)))))
+              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQD))))))
       , Stmt.assign .real [M, D] "q"
           (Op.load .real (MemAccess.region qReg (Op.ref .nat [M, D] "q_ptrs")) MaskOpt.none)
       , Stmt.assign .real [M] "m_i" (Op.full [M] Op.negInf)

@@ -47,6 +47,14 @@ private theorem i32_lanes (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
     have := i.1.isLt
     omega
 
+/-- The named block size is an int32 beside `pid`; Triton rejects a larger one. -/
+private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
+    IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar B : Tile .nat []).data = some (Tile.scalar B : Tile .nat []).data :=
+  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    simp only [Tile.scalar, IntCheck.i32_hi]
+    omega
+
 theorem original_erased_flattenOk (xReg yReg : RegionName) (B : Nat) :
     (log_expKernel xReg yReg B).eraseDType.toAlgKernel.FlattenOk := by
   simp [log_expKernel, Kernel.FlattenOk, StmtList.FlattenOk, Stmt.FlattenOk,
@@ -59,7 +67,7 @@ theorem optimized_erased_flattenOk (xReg yReg : RegionName) (B : Nat) :
 
 theorem original_traceSafe_strict (xReg yReg : RegionName) (B : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hB : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (hx : s.pid * B + B ≤ bounds xReg) (hy : s.pid * B + B ≤ bounds yReg) :
     Kernel.TraceSafeR (MachineModel.strict R) bounds
       (log_expKernel xReg yReg B).eraseDType.toAlgKernel s := by
@@ -68,14 +76,14 @@ theorem original_traceSafe_strict (xReg yReg : RegionName) (B : Nat) (R : Roundi
   simp [log_expKernel, Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def,
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
-    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
+    Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, i32_const B hB,
     i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx,
     fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hy⟩
 
 theorem optimized_traceSafe_strict (xReg yReg : RegionName) (B : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
-    (hgrid : s.pid * B + B ≤ 2147483648)
+    (hB : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
     (hx : s.pid * B + B ≤ bounds xReg) (hy : s.pid * B + B ≤ bounds yReg) :
     Kernel.TraceSafeR (MachineModel.strict R) bounds
       (log_exp_guardedKernel xReg yReg B).eraseDType.toAlgKernel s := by
@@ -84,7 +92,7 @@ theorem optimized_traceSafe_strict (xReg yReg : RegionName) (B : Nat) (R : Round
   simp [log_exp_guardedKernel, Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def,
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
-    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul,
+    Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, i32_const B hB,
     i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hx,
     fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hy⟩
@@ -105,7 +113,7 @@ theorem original_strict_run (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPow
   simp only [BlockState.pid_eq] at hx hgrid ⊢
   simp [log_expKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul, hBlock, hBlock',
-    i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hx, FloatDType.cast]
@@ -133,7 +141,7 @@ theorem optimized_strict_run (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPo
   simp only [BlockState.pid_eq] at hx hgrid ⊢
   simp [log_exp_guardedKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, hBlock, hBlock',
-    i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨fun i => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hx, Ext.realExp, Ext.realLog, FloatDType.cast]

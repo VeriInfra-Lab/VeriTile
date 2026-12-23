@@ -368,7 +368,7 @@ abbrev StaticBoolFacts := List ((Name × Option String) × Bool)
 
 mutual
 
-partial def expandNatExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) :
+partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM EOut := do
   if stx.raw.getKind == ``tritonDottedIdentMethodCast then
     let args := stx.raw.getArgs
@@ -526,7 +526,7 @@ partial def expandNatExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) :
       ensureDType .nat e'.dtype "nat expression"
       pure e'
 
-partial def expandIntExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) :
+partial def expandIntExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM EOut := do
   let natToInt (e' : EOut) : MacroM EOut := do
     match e'.dtype with
@@ -1433,7 +1433,7 @@ partial def expandRandomLibraryExpr? (env : Env) (stx : TSyntax `tritonExpr) :
       Macro.throwError "tl.randn requires source-profile preprocessing in a triton block"
   | _ => return none
 
-partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
+partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
   if let some random ← expandRandomLibraryExpr? env stx then return random
   let stx : TSyntax `tritonExpr ←
     if env.any (fun entry => entry.1.startsWith "python integer: ") then
@@ -3341,6 +3341,40 @@ partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := 
       let shape ← e'.shape.term
       keepFloatingPrecision "tl.zeros_like" (← `(Op.full $shape $zero)) e' e'.dtype e'.shape
   | _ => (Macro.throwUnsupported : MacroM EOut)
+
+/-- Triton 3.7.1 gives a Python integer the type of the integer tensor beside
+it and rejects the program when that type cannot hold it. A literal is
+checked when the kernel is written (`rejectPythonIntegerOutOfRange`). A named
+integer, such as a constexpr parameter, has no value there, so it is given
+the tensor's type by a fit that has no value in any machine configuration
+when the integer is outside the type, and is the integer itself in `exec`. -/
+partial def fitNamedInteger (env : Env) (stx : TSyntax `tritonExpr) (out : EOut) : MacroM EOut := do
+  let some (constant, signed, width) := namedIntegerBesideTensor? env stx | return out
+  let ty ← intTypeTerm signed width
+  -- The integer may have been expanded on either carrier.
+  let mut term := out.term.raw
+  let attempt (expand : MacroM EOut) : MacroM (Option EOut) :=
+    try return some (← expand) catch _ => return none
+  let forms := [← attempt (expandNatExpectedExprCore env constant),
+    ← attempt (expandIntExpectedExprCore env constant), ← attempt (expandExprCore env constant)]
+  for c in forms.filterMap id do
+    let fitted ← match storageCarrier c.dtype with
+      | .nat => `(Op.natFit ⟨$ty, FitKind.undefined⟩ $c.term)
+      | .int => `(Op.intFit ⟨$ty, FitKind.undefined⟩ $c.term)
+      | _ => continue
+    -- An operation that does not carry the integer as an operand of its own
+    -- (a pointer offset, a shift count with its own check) is left as it is.
+    term := replaceUnfitted c.term.raw fitted.raw term
+  return { out with term := ⟨term⟩ }
+
+partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
+  fitNamedInteger env stx (← expandExprCore env stx)
+
+partial def expandNatExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
+  fitNamedInteger env stx (← expandNatExpectedExprCore env stx)
+
+partial def expandIntExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
+  fitNamedInteger env stx (← expandIntExpectedExprCore env stx)
 
 end
 

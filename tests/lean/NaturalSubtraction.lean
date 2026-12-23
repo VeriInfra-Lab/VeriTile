@@ -36,7 +36,7 @@ example (N : Nat) :
       [some (.inl (difference .nil pid (.constNat 1))),
        some (.inl (difference .nil (.constNat 1) pid)),
        some (.inr (difference .scalarR (.arange 4) pid)),
-       some (.inl (difference .nil (.constNat N) pid)),
+       some (.inl (difference .nil (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat N)) pid)),
        some (.inl (difference .nil pid (.constNat 1)))] := rfl
 
 /-- `1 - 5` has no value; `5 - 1` is 4. -/

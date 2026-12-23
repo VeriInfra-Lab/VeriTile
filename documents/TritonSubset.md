@@ -1325,10 +1325,21 @@ Supported stores:
 - **A Python integer must fit the integer tensor beside it** in arithmetic,
   a bitwise operation, a shift and `tl.where`, as in Triton 3.7.1: `b + 256`
   on uint8, `u + -1` on an unsigned value, `i + 2147483648` on int32 and
-  `c + 200` on int8 are rejected. The check applies to a literal beside an
-  unsigned value or an int8 or int32 variable; a named constant's value is
-  not known to the DSL and is not checked. Comparisons and `tl.maximum`
-  accept any integer.
+  `c + 200` on int8 are rejected. Comparisons, `tl.maximum` and
+  `tl.minimum` accept any integer: Triton makes it a tensor first.
+  - An integer written in the kernel is checked when the kernel is written,
+    and the kernel is rejected: a literal, a literal in `$(…)`, and `+`,
+    `-`, `*` on these (`u + (2 * 200)` on uint8).
+  - A named integer has no value when the kernel is written: a constexpr
+    parameter, another Lean value, or arithmetic on these such as `S * D`.
+    It carries a check to the tensor's type instead, written
+    `Op.natFit ⟨ty, FitKind.undefined⟩` or `Op.intFit ⟨ty, FitKind.undefined⟩`
+    around it. In `exec` the check is the integer itself. In the integer
+    readings `triton R`, `tritonDebug R` and the strict mode it has no value
+    when the type cannot hold the integer, so a theorem in those readings
+    needs the integer in range: `pid * BLOCK_SIZE` needs
+    `BLOCK_SIZE ≤ 2147483647`. It does not wrap, because Triton does not
+    compile such a program.
 - **Bool and integer operands of `tl.where` and `tl.fma` are converted** as
   Triton 3.7.1 converts them. A floating condition of `tl.where` becomes
   Bool by `value != 0`. A Bool branch beside a branch of another type takes
@@ -2026,19 +2037,29 @@ Each item says what is missing and why.
      fp32 arithmetic comes out as real arithmetic. The table does not force
      this for a conversion to a narrower type (fp16, bf16, an 8-bit float),
      a library function such as `exp`, or a tensor-core step: those round.
-- **A Python integer that does not fit the tensor type beside it, when the
-  integer is not written as a literal.** In `+ - * // % & | ^ << >>` and
-  `tl.where` Triton gives a Python integer the type of the integer tensor
-  beside it and rejects the program when it does not fit
-  (`Scalar 300 is out of range for type int8`; a negative integer beside an
-  unsigned tensor). The DSL rejects the same programs when the integer is a
-  literal and the syntax determines the tensor's integer type: a typed
+- **A Python integer that does not fit the tensor type beside it, in two
+  places.** Triton 3.7.1 gives a Python integer the type of the integer
+  tensor beside it and rejects the program when it does not fit
+  (`Scalar 2147483648 is out of range for type int32`). The DSL makes the
+  same check, except in these two places, where it accepts the program:
+  - beside a loop index: `n * C` in `for n in range(…)`;
+  - in an argument of `tl.cdiv`: `tl.cdiv(pid, C)` and `tl.cdiv(C, pid)`.
+
+  The DSL also makes no check beside an operand whose integer type the
+  syntax does not determine. The types it determines are those of a typed
   variable, a load from a declared region, a conversion, `tl.arange`, a
-  program index, or arithmetic on these. It does not reject a named constant
-  such as a constexpr parameter.
-  *Why:* the DSL does not have the value of a named constant.
-  A comparison, `tl.maximum` and `tl.minimum` accept any Python integer in
-  Triton, which converts it to a tensor first, and in the DSL.
+  program index, and arithmetic on these.
+  *Why:* the check needs the tensor's type, and the DSL reads it from the
+  syntax of the operand; a loop index and the expansion of `tl.cdiv` are
+  not among the forms it reads.
+  A pointer offset (`ptr + C`), a comparison, `tl.maximum` and `tl.minimum`
+  are not in this list: Triton accepts any Python integer there, and so
+  does the DSL.
+- **The same check on a named integer in `exec`.** `exec` runs a kernel whose
+  named integer is outside the tensor's type, which Triton does not compile.
+  *Why:* the correctness theorems over the reals are stated for every value
+  of the constant; the range is a condition of the integer readings
+  (`triton R`, `tritonDebug R`, strict) only.
 
 ### Pointers and memory
 

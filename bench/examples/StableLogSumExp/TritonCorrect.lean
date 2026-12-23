@@ -38,7 +38,7 @@ private theorem direct_logsumexp_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (h
   · rw [halg]; exact direct_flattenOk "x" "y" B
   · intro bounds s hg hx hy _
     rw [halg]; exact direct_traceSafe_strict "x" "y" B hB R bounds s
-      (grid_bound B g _ hgrid (hg g rfl)) hx hy
+      (by omega) (grid_bound B g _ hgrid (hg g rfl)) hx hy
   · intro s xs hg _ hx
     rw [halg]
     obtain ⟨s1, he, hv, hf⟩ := direct_strict_run B hBlock hBlock' hB R s xs
@@ -71,7 +71,7 @@ private theorem optimized_logsumexp_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
   refine KernelIO₁.ImplementsR.intro _ (candidate_flattenOk "x" "y" B) ?_ ?_
   · intro bounds s hg hx hy _
     exact candidate_traceSafe_strict "x" "y" B hB R bounds s
-      (grid_bound B g _ hgrid (hg g rfl)) hx hy
+      (by omega) (grid_bound B g _ hgrid (hg g rfl)) hx hy
   · intro s xs hg _ hx
     obtain ⟨t, ht, hv, hf⟩ := candidate_strict_run B hBlock hBlock' hB R s xs
       (grid_bound B g _ hgrid (hg g rfl)) hx

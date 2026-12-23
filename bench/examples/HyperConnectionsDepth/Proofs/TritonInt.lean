@@ -43,6 +43,19 @@ private theorem window_fits (base A B : Nat) (hB : 0 < B) (hw : base + A * B ≤
   · have := hlt i.1 ⟨0, hB⟩; simp only at this; omega
   · have := hlt i.1 ⟨0, hB⟩; simp only at this; omega
 
+/-- The named sizes are int32 beside the tensors they meet: `D`, `S`,
+`S * D` and `T * D`. Triton rejects a larger one. -/
+private theorem const_fits {S T D : Nat} (hShape : MatrixShapes S T D) :
+    (∀ v ∈ [D, S, S * D, T * D],
+      IntCheck.fitNatAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+        (Tile.scalar v : Tile .nat []).data = some (Tile.scalar v : Tile .nat []).data) := by
+  obtain ⟨-, -, -, -, -, hSD, hTD, -, -, -, hS, -, hD⟩ := hShape.facts
+  intro v hv
+  refine IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => ?_
+  simp only [Tile.scalar, IntCheck.i32_hi]
+  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl <;> omega
+
 private theorem scalar_fits (v : Nat) (h : v < 2147483648) :
     IntCheck.fitNatAll .strict (IntType.i32 : IntCheck) (Tile.scalar v : Tile .nat []).data =
       some (Tile.scalar v : Tile .nat []).data :=
@@ -70,6 +83,10 @@ private theorem prefix_loop_strict (S T D iters : Nat) (tau : ℝ) (R : Rounding
       t.regs .nat [] "b" = some (Tile.scalar s.pid) ∧
       t.regs .nat [S] "offs_s" = some (Tile.vec (fun i => i.val)) ∧
       t.regs .nat [D] "offs_d" = some (Tile.vec (fun i => i.val)) ∧ t.pids = s.pids := by
+  have cD := const_fits hShape D (by simp)
+  have cS := const_fits hShape S (by simp)
+  have cSD := const_fits hShape (S * D) (by simp)
+  have cTD := const_fits hShape (T * D) (by simp)
   obtain ⟨hS, hT, hD, -, -, -, -, hTS, -, -, -, -, -⟩ := hShape.facts
   have pS := Nat.pos_of_isPowerOfTwo hS
   have pD := Nat.pos_of_isPowerOfTwo hD
@@ -93,7 +110,7 @@ private theorem prefix_loop_strict (S T D iters : Nat) (tau : ℝ) (R : Rounding
     simp [matrixOriginal, matrixKernel, ComputeKernel.body, ComputeKernel.toAlgKernel, List.take,
       stepStmtsR, stepStmts, stepStmtR, stepStmt, evalOpR.eq_def, evalOp.eq_def, BlockState.setReg,
       NumericDType.add, NumericDType.mul, Option.bind, Tile.bop, Tile.expandDim,
-      TileShape.dropInsertedIndex, TileShape.insertAxis, r1, r2, r3, b1, b2, b3, h1, h3, rs, bs]
+      TileShape.dropInsertedIndex, TileShape.insertAxis, cD, cS, cSD, cTD, r1, r2, r3, b1, b2, b3, h1, h3, rs, bs]
   · rw [stepStmtR, stepForLoopAuxR_eq_of_body _ "iter" iters _ (fun _ => True)
       (fun t k _ _ => body_strict_eq R T S _) (fun _ _ _ _ _ _ => trivial)]
     · rw [← stepForLoopAux.forLoop_unfold]; exact ht
@@ -123,6 +140,10 @@ theorem matrix_strict_eq (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (R :
          else (matrixOriginal S T D iters tau).toAlgKernel).body s =
       stepStmts (if optimized then (matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" S T D iters tau).toAlgKernel
          else (matrixOriginal S T D iters tau).toAlgKernel).body s := by
+  have cD := const_fits hShape D (by simp)
+  have cS := const_fits hShape S (by simp)
+  have cSD := const_fits hShape (S * D) (by simp)
+  have cTD := const_fits hShape (T * D) (by simp)
   obtain ⟨a, t, ha, hpre, ht, hloop, ⟨_, hz⟩, ⟨_, hu⟩, ⟨_, hv⟩, ⟨_, hx⟩, ⟨_, hy⟩, hb, hs, hd, hp⟩ :=
     prefix_loop_strict S T D iters tau R s hShape hres hbranch
   obtain ⟨hS, hT, hD, -, -, -, -, hTS, -, -, -, -, -⟩ := hShape.facts
@@ -143,7 +164,7 @@ theorem matrix_strict_eq (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (R :
       stepStmtsR, stepStmts, stepStmtR, stepStmt, evalOpR.eq_def, evalOp.eq_def, BlockState.setReg,
       hz, hu, hv, hx, hy, hb, hs, hd, hp, Option.bind,
       NumericDType.add, NumericDType.mul, Tile.bop, Tile.expandDim,
-      TileShape.dropInsertedIndex, TileShape.insertAxis, r1, r2, r3, rs, BlockState.writeMemTypedR]
+      TileShape.dropInsertedIndex, TileShape.insertAxis, cD, cS, cSD, cTD, r1, r2, r3, rs, BlockState.writeMemTypedR]
 
 /-- Both matrix kernels are trace-safe in the strict integer mode. -/
 theorem matrix_traceSafe_strict (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
@@ -157,6 +178,10 @@ theorem matrix_traceSafe_strict (optimized : Bool) (S T D iters : Nat) (tau : �
     Kernel.TraceSafeR (MachineModel.strict R) bounds
       (if optimized then (matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" S T D iters tau).toAlgKernel
        else (matrixOriginal S T D iters tau).toAlgKernel) s := by
+  have cD := const_fits hShape D (by simp)
+  have cS := const_fits hShape S (by simp)
+  have cSD := const_fits hShape (S * D) (by simp)
+  have cTD := const_fits hShape (T * D) (by simp)
   obtain ⟨a, t, ha, hpre, ht, hloop, ⟨_, hz⟩, ⟨_, hu⟩, ⟨_, hv⟩, ⟨_, hx⟩, ⟨_, hy⟩, hb, hs, hd, hp⟩ :=
     prefix_loop_strict S T D iters tau R s hShape hres hbranch
   obtain ⟨hS, hT, hD, -, -, -, -, hTS, -, -, -, -, -⟩ := hShape.facts
@@ -176,7 +201,7 @@ theorem matrix_traceSafe_strict (optimized : Bool) (S T D iters : Nat) (tau : �
       MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def, MemAccess.ActiveAddressSafeR,
       memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
       NumericDType.add, NumericDType.mul, Option.bind, Tile.bop, Tile.expandDim,
-      TileShape.dropInsertedIndex, TileShape.insertAxis, r1, r2, r3, b1, b2, b3, h1, h3, rs, bs]
+      TileShape.dropInsertedIndex, TileShape.insertAxis, cD, cS, cSD, cTD, r1, r2, r3, b1, b2, b3, h1, h3, rs, bs]
     exact ⟨fun i j => lt_of_lt_of_le (TraceProofs.matrix_offset_lt _ S D i j) hresb,
       fun i j => lt_of_lt_of_le (TraceProofs.matrix_offset_lt _ T D i j) hbranchb,
       fun i j => by
@@ -210,7 +235,7 @@ theorem matrix_traceSafe_strict (optimized : Bool) (S T D iters : Nat) (tau : �
       memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
       hz, hu, hv, hx, hy, hb, hs, hd, hp, Option.bind,
       NumericDType.add, NumericDType.mul, Tile.bop, Tile.expandDim,
-      TileShape.dropInsertedIndex, TileShape.insertAxis, r1, r2, r3, rs, BlockState.writeMemTypedR]
+      TileShape.dropInsertedIndex, TileShape.insertAxis, cD, cS, cSD, cTD, r1, r2, r3, rs, BlockState.writeMemTypedR]
     exact fun i j => lt_of_lt_of_le (TraceProofs.matrix_offset_lt _ S D i j) hout
 
 end VeriTile.Bench.Examples.HyperConnectionsDepth.MatrixCorrect

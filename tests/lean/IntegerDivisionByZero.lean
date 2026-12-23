@@ -38,8 +38,10 @@ example (I : RegionName) (N B : Nat) :
       | .assign .int [] _ (.alg e) => some (Sum.inr e)
       | _ => none) =
       [some (.inl (Op.tritonDiv .nat .nil pid (.constNat 4))),
-       some (.inl (Op.tritonDiv .nat .nil pid (nonzero (.constNat B)))),
-       some (.inl (Op.tritonMod .nat .nil pid (nonzero (.constNat B)))),
+       some (.inl (Op.tritonDiv .nat .nil pid
+         (nonzero (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat B))))),
+       some (.inl (Op.tritonMod .nat .nil pid
+         (nonzero (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat B))))),
        some (.inr (.intFit ⟨IntType.i32, FitKind.undefined⟩
          (Op.tritonDiv .int .nil x (.intRequire (.ne .int .nil x (.constInt 0)) x)))),
        some (.inr (Op.tritonMod .int .nil x (.constInt 3))),
