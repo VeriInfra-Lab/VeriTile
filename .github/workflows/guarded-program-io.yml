@@ -13,12 +13,16 @@ on:
       - '.github/actions/setup-comparator/**'
       - '.github/workflows/guarded-program-io.yml'
       - '.github/actions/build-lean/**'
-      - 'lakefile.toml'
+      - 'lake-manifest.json'
       - 'lean-toolchain'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: guarded-program-io-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:

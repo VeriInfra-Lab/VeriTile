@@ -28,6 +28,11 @@ def i32ArangeSize (n : Nat) (_h : ArangeSizeDomain n) : Nat := n
 no machine-width restriction. This records a constexpr source parameter. -/
 def roundsConstexpr (n : Nat) : Nat := n
 
+/-- A constexpr round count known to be at least `least`: `extra + least`.
+Four Philox counters of different shapes agree in shape from the fourth round
+on, so a count of at least four fixes the result shapes. -/
+def roundsAtLeast (least extra : Nat) : Nat := extra + least
+
 end VeriTile.Triton.Random
 
 open Lean
@@ -128,6 +133,8 @@ private partial def termInfo (t : TSyntax `term) : MacroM Info := do
   | `(_root_.VeriTile.Triton.Random.i32ArangeSize $_n:term $_h:term) =>
       return { machine := some .i32, constant := some t, arangeSize := Bool.true }
   | `(_root_.VeriTile.Triton.Random.roundsConstexpr $_n:term) =>
+      return { constant := some t }
+  | `(_root_.VeriTile.Triton.Random.roundsAtLeast $_least:num $_extra:term) =>
       return { constant := some t }
   | _ => return {}
 
@@ -249,6 +256,8 @@ private partial def exprInfo (ctx : Ctx) (e : TSyntax `tritonExpr) : MacroM Info
       return loadInfo ctx p
   | `(tritonExpr| tl.cast($a:tritonExpr, $dt:tritonDType)) =>
       return castInfo (← exprInfo ctx a) dt
+  | `(tritonExpr| tl.randint($_:tritonExpr, $_:tritonExpr $[$_:tritonRoundsArg]?)) =>
+      return { machine := some .u32 }
   | _ => return {}
 
 private partial def containsFeature (raw : Syntax) : Bool :=
@@ -259,10 +268,61 @@ private partial def containsFeature (raw : Syntax) : Bool :=
   raw.getKind == ``tritonSourceUniformHelper || raw.getKind == ``tritonSourceHelperCall ||
   raw.getKind == ``tritonUniform32Profiled || raw.getKind == ``tritonUnsignedAddProfiled ||
   raw.getKind == ``tritonUnsignedMulProfiled || raw.getKind == ``tritonSignedAnd64Profiled ||
-  raw.getKind == ``tritonSignedShift64Profiled || raw.getArgs.any containsFeature
+  raw.getKind == ``tritonSignedShift64Profiled ||
+  raw.getKind == ``tritonPhiloxTupleRounds || raw.getKind == ``tritonPhiloxTupleRoundsProfiled ||
+  raw.getKind == ``tritonPhiloxFieldProfiled || raw.getKind == ``tritonUnsignedShift64Profiled ||
+  raw.getKind == ``tritonRandint ||
+  raw.getKind == ``tritonRandn || raw.getKind == ``tritonRandint4x ||
+  raw.getKind == ``tritonRand4x || raw.getKind == ``tritonRandn4x ||
+  raw.getKind == ``tritonPairUniformToNormal || raw.getKind == ``tritonPhiloxImpl ||
+  raw.getArgs.any containsFeature
+
+/-- Registers that hold the results of a tuple-valued random function while
+its targets are assigned, when a target also occurs among the arguments. -/
+def randomLibraryPrefix : String := "__veritile_random_lib_"
+
+/-- The expression of an optional round count. -/
+def roundsExpr? (rounds : Option (TSyntax `tritonRoundsArg)) : Option (TSyntax `tritonExpr) :=
+  match rounds with
+  | none => none
+  | some r =>
+      match r with
+      | `(tritonRoundsArg| , $e:tritonExpr) => some e
+      | `(tritonRoundsArg| , n_rounds= $e:tritonExpr) => some e
+      | _ => none
+
+private partial def mentionsName (names : Array String) (raw : Syntax) : Bool :=
+  (raw.isIdent && names.contains raw.getId.eraseMacroScopes.toString) ||
+    raw.getArgs.any (mentionsName names)
+
+/-- `uint_to_uniform_float` of Triton 3.7.1 on a uint32 word. -/
+private def uniformOf (word : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+  `(tritonExpr| tl.__uniform32_profiled($word:tritonExpr))
+
+/-- One result of Triton 3.7.1's `pair_uniform_to_normal(u1, u2)`:
+`r * cos(th)` or `r * sin(th)` with `r = sqrt(-2.0 * log(maximum(1.0e-7, u1)))`
+and `th = 6.283185307179586 * u2`. -/
+private def normalOf (sine : Bool) (u1 u2 : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+  if sine then
+    `(tritonExpr| tl.sqrt(-2.0 * tl.log(tl.maximum(1.0e-7, $u1:tritonExpr))) *
+      tl.sin(6.283185307179586 * $u2:tritonExpr))
+  else
+    `(tritonExpr| tl.sqrt(-2.0 * tl.log(tl.maximum(1.0e-7, $u1:tritonExpr))) *
+      tl.cos(6.283185307179586 * $u2:tritonExpr))
+
+/-- The four words of a Philox call whose operands are already rewritten. -/
+private def philoxWords (cfg n : TSyntax `term)
+    (seed c0 c1 c2 c3 : TSyntax `tritonExpr) : MacroM (Array (TSyntax `tritonExpr)) := do
+  let mut words : Array (TSyntax `tritonExpr) := #[]
+  for field in [0, 1, 2, 3] do
+    let k : TSyntax `num := ⟨Syntax.mkNumLit (toString field)⟩
+    words := words.push (← `(tritonExpr| tl.__philox_field_profiled($cfg:term, $n:term, $k:num,
+      $seed:tritonExpr, $c0:tritonExpr, $c1:tritonExpr, $c2:tritonExpr, $c3:tritonExpr)))
+  return words
 
 private partial def containsReservedDirectName (raw : Syntax) : Bool :=
-  (raw.isIdent && raw.getId.eraseMacroScopes.toString.startsWith "__veritile_direct_random_") ||
+  (raw.isIdent && (raw.getId.eraseMacroScopes.toString.startsWith "__veritile_direct_random_" ||
+    raw.getId.eraseMacroScopes.toString.startsWith randomLibraryPrefix)) ||
     raw.getArgs.any containsReservedDirectName
 
 private def directProfile (ctx : Ctx) (seed c0 c1 c2 c3 : TSyntax `tritonExpr) :
@@ -281,6 +341,13 @@ private def directProfile (ctx : Ctx) (seed c0 c1 c2 c3 : TSyntax `tritonExpr) :
   let c3Type ← wordType c3
   `(({ seedType := $seedType, c0Type := $c0Type, c1Type := $c1Type, c2Type := $c2Type, c3Type := $c3Type } :
       VeriTile.Triton.Random.Direct.Profile))
+
+/-- A round count written as `roundsAtLeast least extra`. -/
+private partial def roundsAtLeast? : TSyntax `term → Option (Nat × TSyntax `term)
+  | `(($inner:term)) => roundsAtLeast? inner
+  | `(($inner:term : Nat)) => roundsAtLeast? inner
+  | `(_root_.VeriTile.Triton.Random.roundsAtLeast $least:num $extra:term) => some (least.getNat, extra)
+  | _ => none
 
 private def roundTerm (ctx : Ctx) (rounds : Option (TSyntax `tritonExpr)) :
     MacroM (TSyntax `term) := do
@@ -335,13 +402,52 @@ private partial def rewriteRand (ctx : Ctx) (seed offsets : TSyntax `tritonExpr)
   let offsets' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx offsets.raw⟩
   return (← `(tritonExpr| tl.__rand_profiled($cfg, $seed', $offsets'))).raw
 
+/-- `randint4x(seed, offset)` of Triton 3.7.1: `philox(seed, offset_lo,
+offset_hi, _0, _0)` with `offset_lo = offset.to(tl.uint32)`, `_0 = offset_lo * 0`
+and `offset_hi = (offset >> 32).to(tl.uint32)` for a 64-bit offset, `_0`
+otherwise. -/
+private partial def randintWords (ctx : Ctx) (who : String) (seed offset : TSyntax `tritonExpr)
+    (rounds : Option (TSyntax `tritonRoundsArg)) : MacroM (Array (TSyntax `tritonExpr)) := do
+  let some seedType := (← exprInfo ctx seed).machine |
+    Macro.throwError (who ++ ": seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer")
+  let some offsetType := (← exprInfo ctx offset).machine |
+    Macro.throwError (who ++ ": offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter")
+  -- The four counters are uint32 words by construction.
+  let seedTerm ← integerTerm seedType
+  let word ← `(VeriTile.Triton.Random.Direct.WordType.u32)
+  let cfg ← `(({ seedType := $seedTerm, c0Type := $word, c1Type := $word, c2Type := $word, c3Type := $word } :
+    VeriTile.Triton.Random.Direct.Profile))
+  let lo ← `(tritonExpr| ($offset:tritonExpr).to(tl.uint32))
+  let zero ← `(tritonExpr| $lo:tritonExpr * 0)
+  let seed' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx seed.raw⟩
+  let lo' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx lo.raw⟩
+  let zero' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx zero.raw⟩
+  let hi' : TSyntax `tritonExpr ← match offsetType with
+    | .i32 | .u32 => pure zero'
+    | .i64 =>
+        let hi ← `(tritonExpr| (($offset:tritonExpr) >> 32).to(tl.uint32))
+        pure ⟨← rewriteRaw ctx hi.raw⟩
+    | .u64 =>
+        -- The shift of an unsigned value fills with zeros.
+        let offset' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx offset.raw⟩
+        `(tritonExpr| (tl.__unsigned_shift64_profiled($offset':tritonExpr, 32)).to(tl.uint32))
+  philoxWords cfg (← roundTerm ctx (roundsExpr? rounds)) seed' lo' hi' zero' zero'
+
 private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
   if raw.getKind == ``tritonUniform32Profiled ||
       raw.getKind == ``tritonUnsignedAddProfiled || raw.getKind == ``tritonUnsignedMulProfiled ||
-      raw.getKind == ``tritonSignedAnd64Profiled || raw.getKind == ``tritonSignedShift64Profiled then
+      raw.getKind == ``tritonSignedAnd64Profiled || raw.getKind == ``tritonSignedShift64Profiled ||
+      raw.getKind == ``tritonPhiloxFieldProfiled || raw.getKind == ``tritonUnsignedShift64Profiled then
     Macro.throwError "direct random profile expressions are internal syntax"
   let e : TSyntax `tritonExpr := ⟨raw⟩
   match e with
+  | `(tritonExpr| tl.randint($seed:tritonExpr, $offset:tritonExpr $[$rounds:tritonRoundsArg]?)) =>
+      return (← randintWords ctx "tl.randint" seed offset rounds)[0]!.raw
+  | `(tritonExpr| tl.randn($seed:tritonExpr, $offset:tritonExpr $[$rounds:tritonRoundsArg]?)) =>
+      -- `randn` of Triton 3.7.1: the first result of the pair made from the
+      -- first two words.
+      let words ← randintWords ctx "tl.randn" seed offset rounds
+      return (← normalOf Bool.false (← uniformOf words[0]!) (← uniformOf words[1]!)).raw
   | `(tritonExpr| $helper:ident($argument:tritonExpr)) =>
       unless ctx.uniformHelpers.contains (key helper) do
         Macro.throwError "random source helper requires an explicit tl.source_helper binding"
@@ -429,6 +535,73 @@ private def rejectHelperRebinding (ctx : Ctx) (name : TSyntax `ident) : MacroM U
   if ctx.uniformHelpers.contains (key name) then
     Macro.throwError "cannot rebind an explicitly declared random source helper"
 
+private def loopHeads : List String := ["for", "tl.for", "tl.static_range"]
+
+private def assignmentAtoms : List String := ["=", ":=", "+=", "-=", "*=", "/="]
+
+/-- Every name a statement may assign, at any depth: assignment targets and
+loop indices. A keyword argument's name is included, which only forgets more. -/
+private partial def assignedNames (raw : Syntax) : List String :=
+  let args := raw.getArgs.toList
+  let targets := match args.findIdx? (fun x =>
+      x.isAtom && assignmentAtoms.contains x.getAtomVal.trimAscii.toString) with
+    | some i => ((args.take i).filter (·.isIdent)).map (·.getId.eraseMacroScopes.toString)
+    | none => []
+  let index := match args with
+    | first :: index :: _ =>
+        if first.isAtom && loopHeads.contains first.getAtomVal.trimAscii.toString && index.isIdent
+        then [index.getId.eraseMacroScopes.toString] else []
+    | _ => []
+  targets ++ index ++ args.flatMap assignedNames
+
+private partial def identifiersOf (raw : Syntax) : List String :=
+  if raw.isIdent then [raw.getId.eraseMacroScopes.toString]
+  else raw.getArgs.toList.flatMap identifiersOf
+
+/-- The profiles left by a statement the pass does not otherwise know. A
+statement can give a value only to a name it mentions: with an assignment
+sign, to the names before it; without one, to any of its names. Those lose
+their profile. A statement holding a block of statements is not understood
+at all, and no profile is kept after it. -/
+private def forgetWritten (ctx : Ctx) (raw : Syntax) : Ctx :=
+  let args := raw.getArgs.toList
+  if args.any (fun x => x.isAtom && x.getAtomVal.trimAscii.toString == "{") then
+    { ctx with values := [], uniformHelpers := [] }
+  else
+    let written := match args.findIdx? (fun x =>
+        x.isAtom && assignmentAtoms.contains x.getAtomVal.trimAscii.toString) with
+      | some sign => (args.take sign).flatMap identifiersOf
+      | none => identifiersOf raw
+    { ctx with values := ctx.values.filter (fun p => !written.contains p.1)
+               uniformHelpers := ctx.uniformHelpers.filter (fun name => !written.contains name) }
+
+/-- Assign the results of a tuple-valued random function. The values are
+already rewritten and read only the arguments. When a target also occurs
+among the arguments, every value is computed before any target is assigned. -/
+private def assignTuple (ctx : Ctx) (targets : Array (TSyntax `ident))
+    (arguments values : Array (TSyntax `tritonExpr)) (info : Info) :
+    MacroM (List (TSyntax `tritonStmt) × Ctx) := do
+  for target in targets do rejectHelperRebinding ctx target
+  let names := targets.map key
+  let mut stmts : List (TSyntax `tritonStmt) := []
+  if arguments.any (fun e => mentionsName names e.raw) then
+    let mut holds : Array (TSyntax `ident) := #[]
+    for index in [:values.size] do
+      let hold := mkIdent (Name.mkSimple (randomLibraryPrefix ++ toString index))
+      let value := values[index]!
+      stmts := stmts ++ [← `(tritonStmt| $hold:ident = $value:tritonExpr)]
+      holds := holds.push hold
+    for index in [:targets.size] do
+      let target := targets[index]!
+      let hold := holds[index]!
+      stmts := stmts ++ [← `(tritonStmt| $target:ident = $hold:ident)]
+  else
+    for index in [:targets.size] do
+      let target := targets[index]!
+      let value := values[index]!
+      stmts := stmts ++ [← `(tritonStmt| $target:ident = $value:tritonExpr)]
+  return (stmts, targets.foldl (fun acc target => acc.bind target info) ctx)
+
 mutual
 
 private partial def prepareStmts (ctx : Ctx) (stmts : List (TSyntax `tritonStmt)) :
@@ -439,6 +612,89 @@ private partial def prepareStmts (ctx : Ctx) (stmts : List (TSyntax `tritonStmt)
       let (head, next) ← prepareStmt ctx st
       let (tail, finalCtx) ← prepareStmts next rest
       return (head ++ tail, finalCtx)
+
+/-- An `if` with `elif` branches. Every condition is an expression of the
+names before the statement, and every branch starts from them. The profiles
+afterwards are those every branch agrees on, and those before the statement
+too when there is no `else`. -/
+private partial def prepareBranches (ctx : Ctx) (st : TSyntax `tritonStmt) :
+    MacroM (List (TSyntax `tritonStmt) × Ctx) := do
+  let atom (x : Syntax) (text : String) : Bool := x.isAtom && x.getAtomVal.trimAscii.toString == text
+  let mut args := st.raw.getArgs
+  let mut merged : Option Ctx := none
+  for position in [1:args.size] do
+    let arg := args[position]!
+    if arg.isAtom then continue
+    if atom args[position - 1]! "{" then
+      let (prepared, after) ← prepareStmts ctx (arg.getArgs.toList.map (⟨·⟩))
+      args := args.set! position (mkNullNode (prepared.map (·.raw)).toArray)
+      merged := some (match merged with | some m => mergeCtx m after | none => after)
+    else
+      args := args.set! position (← rewriteRaw ctx arg)
+  let after := merged.getD ctx
+  let after := if args.any (fun x => atom x "else") then after else mergeCtx after ctx
+  return ([⟨st.raw.setArgs args⟩], after)
+
+/-- A statement of no other kind that holds a random call and no statement
+block: the calls in the expressions after its assignment sign, or in all of
+it when it assigns nothing, are expanded in place. -/
+private partial def prepareOther (ctx : Ctx) (st : TSyntax `tritonStmt) :
+    MacroM (List (TSyntax `tritonStmt) × Ctx) := do
+  let mut args := st.raw.getArgs
+  if args.any (fun x => x.isAtom && x.getAtomVal.trimAscii.toString == "{") then
+    Macro.throwError
+      "tl.rand: source-profile preprocessing does not support this statement/control-flow form"
+  let first := match args.findIdx? (fun x =>
+      x.isAtom && assignmentAtoms.contains x.getAtomVal.trimAscii.toString) with
+    | some sign => sign + 1
+    | none => 0
+  for position in [first:args.size] do
+    unless args[position]!.isAtom do
+      args := args.set! position (← rewriteRaw ctx args[position]!)
+  return ([⟨st.raw.setArgs args⟩], forgetWritten ctx st.raw)
+
+/-- A `for` loop. Its body runs any number of times, so a name the loop
+assigns has no profile on entry to the body: what an earlier iteration left
+in it need not be what stood there before the loop. Names the loop does not
+assign keep theirs, and the profiles after the loop are those that hold both
+before it and after its body. -/
+private partial def prepareLoop? (ctx : Ctx) (st : TSyntax `tritonStmt) :
+    MacroM (Option (List (TSyntax `tritonStmt) × Ctx)) := do
+  let args := st.raw.getArgs
+  let some head := args[0]? | return none
+  unless head.isAtom do return none
+  -- The mark a lowered `while` leaves at the head of its loop body writes
+  -- nothing. (The `while` itself arrives here as that `for` loop.)
+  if head.getAtomVal.trimAscii.toString == "tl.lowered_while" then return some ([st], ctx)
+  if ["if", "tl.if"].contains head.getAtomVal.trimAscii.toString then
+    return some (← prepareBranches ctx st)
+  unless loopHeads.contains head.getAtomVal.trimAscii.toString do return none
+  let some brace := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString == "{") |
+    return none
+  let some body := args[brace + 1]? | return none
+  -- Python evaluates the bounds once, before the first iteration.
+  let mut args := args
+  for position in [2:brace] do
+    if containsFeature args[position]! then
+      args := args.set! position (← rewriteRaw ctx args[position]!)
+  let st : TSyntax `tritonStmt := ⟨st.raw.setArgs args⟩
+  let assigned := assignedNames st.raw
+  let forget (c : Ctx) : Ctx :=
+    { c with values := c.values.filter (fun p => !assigned.contains p.1)
+             uniformHelpers := c.uniformHelpers.filter (fun name => !assigned.contains name) }
+  let inner := forget ctx
+  -- The index of `range(…)` with int32 bounds is an int32 tensor.
+  let bounds := (args.extract 2 brace).filter (fun x => !x.isAtom)
+  let mut indexType : Option IntegerType := if bounds.isEmpty then none else some .i32
+  for bound in bounds do
+    unless (← exprInfo ctx ⟨bound⟩).machine == some .i32 do indexType := none
+  let inner := match indexType, args[1]? with
+    | some machine, some index =>
+        if index.isIdent then inner.bind ⟨index⟩ { machine := some machine } else inner
+    | _, _ => inner
+  let (prepared, after) ← prepareStmts inner (body.getArgs.toList.map (⟨·⟩))
+  let loop := st.raw.setArg (brace + 1) (mkNullNode (prepared.map (·.raw)).toArray)
+  return some ([⟨loop⟩], mergeCtx after (forget ctx))
 
 private partial def prepareStmt (ctx : Ctx) (st : TSyntax `tritonStmt) :
     MacroM (List (TSyntax `tritonStmt) × Ctx) := do
@@ -467,6 +723,137 @@ private partial def prepareStmt (ctx : Ctx) (st : TSyntax `tritonStmt) :
       tl.__philox_profiled($_:term, $_:tritonExpr, $_:tritonExpr,
         $_:tritonExpr, $_:tritonExpr, $_:tritonExpr)) =>
       Macro.throwError "tl.__philox_profiled is internal syntax; use tl.philox"
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.philox($seed:tritonExpr, $c0:tritonExpr, $c1:tritonExpr, $c2:tritonExpr, $c3:tritonExpr
+        $rounds:tritonRoundsArg)) =>
+      for target in [r0, r1, r2, r3] do rejectHelperRebinding ctx target
+      let cfg ← directProfile ctx seed c0 c1 c2 c3
+      let n ← roundTerm ctx (roundsExpr? (some rounds))
+      let seed' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx seed.raw⟩
+      let c0' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx c0.raw⟩
+      let c1' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx c1.raw⟩
+      let c2' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx c2.raw⟩
+      let c3' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx c3.raw⟩
+      let next := [r0, r1, r2, r3].foldl
+        (fun acc target => acc.bind target { machine := some .u32 }) ctx
+      return ([← `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+        tl.__philox_rounds_profiled($n:term, $cfg:term, $seed':tritonExpr, $c0':tritonExpr,
+          $c1':tritonExpr, $c2':tritonExpr, $c3':tritonExpr))], next)
+  | `(tritonStmt| $_:ident, $_:ident, $_:ident, $_:ident =
+      tl.__philox_rounds_profiled($_:term, $_:term, $_:tritonExpr, $_:tritonExpr,
+        $_:tritonExpr, $_:tritonExpr, $_:tritonExpr)) =>
+      Macro.throwError "tl.__philox_rounds_profiled is internal syntax; use tl.philox"
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.randint4x($seed:tritonExpr, $offset:tritonExpr $[$rounds:tritonRoundsArg]?)) =>
+      let words ← randintWords ctx "tl.randint4x" seed offset rounds
+      assignTuple ctx #[r0, r1, r2, r3] #[seed, offset] words { machine := some .u32 }
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.rand4x($seed:tritonExpr, $offset:tritonExpr $[$rounds:tritonRoundsArg]?)) =>
+      let words ← randintWords ctx "tl.rand4x" seed offset rounds
+      assignTuple ctx #[r0, r1, r2, r3] #[seed, offset] (← words.mapM uniformOf) {}
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.randn4x($seed:tritonExpr, $offset:tritonExpr $[$rounds:tritonRoundsArg]?)) =>
+      -- `randn4x` of Triton 3.7.1: two pairs, from words (1, 2) and (3, 4).
+      let u ← (← randintWords ctx "tl.randn4x" seed offset rounds).mapM uniformOf
+      assignTuple ctx #[r0, r1, r2, r3] #[seed, offset]
+        #[← normalOf Bool.false u[0]! u[1]!, ← normalOf Bool.true u[0]! u[1]!,
+          ← normalOf Bool.false u[2]! u[3]!, ← normalOf Bool.true u[2]! u[3]!] {}
+  | `(tritonStmt| $r0:ident, $r1:ident = tl.pair_uniform_to_normal($u1:tritonExpr, $u2:tritonExpr)) =>
+      let u1' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx u1.raw⟩
+      let u2' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx u2.raw⟩
+      assignTuple ctx #[r0, r1] #[u1, u2]
+        #[← normalOf Bool.false u1' u2', ← normalOf Bool.true u1' u2'] {}
+  | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
+      tl.philox_impl($c0:tritonExpr, $c1:tritonExpr, $c2:tritonExpr, $c3:tritonExpr,
+        $k0:tritonExpr, $k1:tritonExpr $[$rounds:tritonRoundsArg]?)) =>
+      -- `philox_impl` of Triton 3.7.1, statement by statement. The constants
+      -- are the uint32 set when `c0` is uint32 and the uint64 set when it is
+      -- uint64; any other type fails Triton's `static_assert`. `umulhi`
+      -- converts its constant with `to_tensor`; `mul` and `add` take theirs
+      -- as Python integers. Each round's names are new, so the simultaneous
+      -- `_c0, _c2 = c0, c2` needs no copies.
+      -- A literal round count is written out round by round, each round
+      -- with new names, so the shapes may change from round to round. Any
+      -- other constexpr count becomes the `static_range` loop of the source,
+      -- whose body then has to keep every shape and type.
+      let literal? : Option Nat := match roundsExpr? rounds with
+        | none => some 10
+        | some e => match e with
+            | `(tritonExpr| $n:num) => some n.getNat
+            | _ => none
+      let machine := (← exprInfo ctx c0).machine
+      let (roundA, roundB, keyA, keyB) ← match machine with
+        | some .u32 => pure (0xD2511F53, 0xCD9E8D57, 0x9E3779B9, 0xBB67AE85)
+        | some .u64 => pure (0xD2E7470EE14C6C93, 0xCA5A826395121157, 0x9E3779B97F4A7C15, 0xBB67AE8584CAA73B)
+        | _ => Macro.throwError "tl.philox_impl: the first counter requires a uint32 or uint64 source profile; Triton rejects every other type"
+      let number (value : Nat) : MacroM (TSyntax `tritonExpr) :=
+        let literal : TSyntax `num := ⟨Syntax.mkNumLit (toString value)⟩
+        `(tritonExpr| $literal:num)
+      let (a, b, ka, kb) := (← number roundA, ← number roundB, ← number keyA, ← number keyB)
+      let name (slot round : Nat) : TSyntax `ident :=
+        mkIdent (Name.mkSimple (randomLibraryPrefix ++ toString slot ++ "_" ++ toString round))
+      for target in [r0, r1, r2, r3] do rejectHelperRebinding ctx target
+      let mut stmts : List (TSyntax `tritonStmt) := []
+      let operands := #[c0, c1, c2, c3, k0, k1]
+      for slot in [:6] do
+        let hold := name slot 0
+        let operand := operands[slot]!
+        stmts := stmts ++ [← `(tritonStmt| $hold:ident = $operand:tritonExpr)]
+      -- `tl.mul(B, x, sanitize_overflow=False)` and the two `tl.add` are
+      -- written in the form the earlier operator pass gives them.
+      let roundStmts (x0 x1 x2 x3 y0 y1 n0 n1 n2 n3 m0 m1 : TSyntax `ident) :
+          MacroM (List (TSyntax `tritonStmt)) := do
+        let read (i : TSyntax `ident) : MacroM (TSyntax `tritonExpr) := `(tritonExpr| $i:ident)
+        let (x0, x1, x2, x3, y0, y1) := (← read x0, ← read x1, ← read x2, ← read x3, ← read y0, ← read y1)
+        return [
+          ← `(tritonStmt| $n0:ident = tl.umulhi(tl.to_tensor($b:tritonExpr), $x2:tritonExpr) ^ $x1:tritonExpr ^ $y0:tritonExpr),
+          ← `(tritonStmt| $n2:ident = tl.umulhi(tl.to_tensor($a:tritonExpr), $x0:tritonExpr) ^ $x3:tritonExpr ^ $y1:tritonExpr),
+          ← `(tritonStmt| $n1:ident = tl.__unsanitized(($b:tritonExpr) * ($x2:tritonExpr))),
+          ← `(tritonStmt| $n3:ident = tl.__unsanitized(($a:tritonExpr) * ($x0:tritonExpr))),
+          ← `(tritonStmt| $m0:ident = tl.__unsanitized(($y0:tritonExpr) + ($ka:tritonExpr))),
+          ← `(tritonStmt| $m1:ident = tl.__unsanitized(($y1:tritonExpr) + ($kb:tritonExpr)))]
+      -- A count known to be at least `lead` (`roundsAtLeast lead extra`)
+      -- lists its first `lead` rounds and loops over the rest. From the
+      -- fourth round on every counter has the shape all six operands
+      -- broadcast to, so a lead of four makes any loop body shape-preserving.
+      let (lead, loop?) ← match literal? with
+        | some n => pure (n, none)
+        | none => do
+            let count ← roundTerm ctx (roundsExpr? rounds)
+            match roundsAtLeast? count with
+            | some (least, extra) => pure (least, some extra)
+            | none => pure (0, some count)
+      for round in [:lead] do
+        stmts := stmts ++ (← roundStmts
+          (name 0 round) (name 1 round) (name 2 round) (name 3 round) (name 4 round) (name 5 round)
+          (name 0 (round + 1)) (name 1 (round + 1)) (name 2 (round + 1)) (name 3 (round + 1))
+          (name 4 (round + 1)) (name 5 (round + 1)))
+      let last := lead
+      if let some count := loop? then
+        let index := mkIdent (Name.mkSimple (randomLibraryPrefix ++ "round"))
+        let (old0, old2) := (name 0 (lead + 1), name 2 (lead + 1))
+        let (p0, p1, p2, p3, q0, q1) :=
+          (name 0 lead, name 1 lead, name 2 lead, name 3 lead, name 4 lead, name 5 lead)
+        let body : Array (TSyntax `tritonStmt) :=
+          #[← `(tritonStmt| $old0:ident = $p0:ident), ← `(tritonStmt| $old2:ident = $p2:ident)] ++
+          (← roundStmts old0 p1 old2 p3 q0 q1 p0 p1 p2 p3 q0 q1).toArray
+        stmts := stmts ++ [← `(tritonStmt| for $index:ident in tl.static_range($($count)) { $body* })]
+      let targets := #[r0, r1, r2, r3]
+      for slot in [:4] do
+        let target := targets[slot]!
+        let result := name slot last
+        stmts := stmts ++ [← `(tritonStmt| $target:ident = $result:ident)]
+      let (prepared, after) ← prepareStmts ctx stmts
+      -- Operands of one type keep it through every round.
+      let mut uniform := machine
+      for operand in operands do
+        unless (← exprInfo ctx operand).machine == machine do uniform := none
+      return (prepared, targets.foldl (fun acc target => acc.bind target { machine := uniform }) after)
+  -- A scalar argument of the call signature has the type declared for it.
+  | `(tritonStmt| tl.param $i:ident : $dt:tritonDType)
+  | `(tritonStmt| tl.param $i:ident : $dt:tritonDType (carrier= $_:tritonDType)) =>
+      rejectHelperRebinding ctx i
+      return ([st], ctx.bind i { machine := integerType? dt })
   | `(tritonStmt| tl.source_integer $i:ident = $dt:tritonDType) =>
       let info := ctx.lookup i
       unless info.externalInput do
@@ -548,12 +935,11 @@ private partial def prepareStmt (ctx : Ctx) (st : TSyntax `tritonStmt) :
   | `(tritonStmt| tl.store($_p:tritonExpr, $_v:tritonExpr, $_kw:tritonMemKwarg $[, $_kws:tritonMemKwarg]*)) =>
       return ([⟨← rewriteRaw ctx st.raw⟩], ctx)
   | _ =>
+      if let some loop ← prepareLoop? ctx st then return loop
       -- Unrecognized control flow may reassign any register. Never carry
       -- old width evidence through it or expand a nested rand out of scope.
-      if containsFeature st.raw then
-        Macro.throwError
-          "tl.rand: source-profile preprocessing does not support this statement/control-flow form"
-      return ([st], { ctx with values := [], uniformHelpers := [] })
+      if containsFeature st.raw then return ← prepareOther ctx st
+      return ([st], forgetWritten ctx st.raw)
 
 end
 

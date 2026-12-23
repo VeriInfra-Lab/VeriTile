@@ -918,12 +918,17 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.gather($a:tritonExpr, $_:tritonExpr, axis = $_:num))
   | `(tritonExpr| tl.gather($a:tritonExpr, $_:tritonExpr, axis = - $_:num)) => signedWidthIn env regionWidth a
   | `(tritonExpr| tl.__descriptor_read($_:tritonExpr, $a:tritonExpr $[, $_:tritonExpr]?)) => signedWidthIn env regionWidth a
-  -- `tl.to_tensor` of a Python integer is int32, or int64 outside its range.
+  -- `tl.to_tensor` of a Python integer is the first of int32, uint32, int64
+  -- and uint64 that holds it.
   | `(tritonExpr| tl.to_tensor($a:tritonExpr)) =>
       match pythonConstant? a with
       | some (Bool.false, n, _) =>
-          some (if -(2 : Int) ^ 31 ≤ n && n < (2 : Int) ^ 31 then 32 else 64)
+          if -(2 : Int) ^ 31 ≤ n && n < (2 : Int) ^ 31 then some 32
+          else if 0 ≤ n && n < (2 : Int) ^ 32 then none
+          else if -(2 : Int) ^ 63 ≤ n && n < (2 : Int) ^ 63 then some 64
+          else none
       | _ => signedWidthIn env regionWidth a
+  | `(tritonExpr| tl.__unsanitized($a:tritonExpr)) => signedWidthIn env regionWidth a
   | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) =>
       match signedWidthIn env regionWidth a, signedWidthIn env regionWidth b with
       | some wa, some wb => some (max wa wb)
@@ -1077,7 +1082,14 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| tl.gather($a:tritonExpr, $_:tritonExpr, axis = $_:num))
   | `(tritonExpr| tl.gather($a:tritonExpr, $_:tritonExpr, axis = - $_:num)) => unsignedWidthIn env regionWidth a
   | `(tritonExpr| tl.__descriptor_read($_:tritonExpr, $a:tritonExpr $[, $_:tritonExpr]?)) => unsignedWidthIn env regionWidth a
-  | `(tritonExpr| tl.to_tensor($a:tritonExpr)) => unsignedWidthIn env regionWidth a
+  | `(tritonExpr| tl.to_tensor($a:tritonExpr)) =>
+      match pythonConstant? a with
+      | some (Bool.false, n, _) =>
+          if (2 : Int) ^ 31 ≤ n && n < (2 : Int) ^ 32 then some 32
+          else if (2 : Int) ^ 63 ≤ n && n < (2 : Int) ^ 64 then some 64
+          else none
+      | _ => unsignedWidthIn env regionWidth a
+  | `(tritonExpr| tl.__unsanitized($a:tritonExpr)) => unsignedWidthIn env regionWidth a
   | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) =>
       match unsignedWidthIn env regionWidth a, unsignedWidthIn env regionWidth b with
       | some wa, some wb => some (max wa wb)

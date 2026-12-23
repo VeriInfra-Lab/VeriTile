@@ -1,10 +1,22 @@
 name: VeriTile
 
+# A change to the documentation or the website alone builds no Lean; the
+# Website workflow checks those.
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - 'site/**'
+      - 'documents/**'
+      - '**/*.md'
+      - '**/*.mdx'
   push:
     branches: [main]
+    paths-ignore:
+      - 'site/**'
+      - 'documents/**'
+      - '**/*.md'
+      - '**/*.mdx'
   schedule:
     - cron: '0 19 * * *'
   workflow_dispatch:
@@ -17,9 +29,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The nightly run is the two long jobs below; these two ran on the push.
   two-gates:
     name: Two-gates CPU regressions
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,25 +49,21 @@ jobs:
 
   core:
     name: Library and three Real/FP examples
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # The push to main replaces the build cache: it deletes the older ones.
+      actions: write
     steps:
       - uses: actions/checkout@v4
-      - name: Check the optional library-only dependency view
-        run: python3 -B -m unittest scripts.test_library_dependency_profile
+      - name: Check the library-only dependency view and the regression lists
+        run: python3 -B -m unittest scripts.test_library_dependency_profile scripts.test_regression_registration
       - uses: ./.github/actions/build-lean
         with:
-          build-args: >-
-            VeriTile tests.lean.PythonBodyParsing tests.lean.DTypeResolution
-            tests.lean.ConditionalCast tests.lean.RegisterDTypeWhere tests.lean.StatementAudit
-            tests.lean.FPStructural
-            tests.lean.StoreElementTypeConversion tests.lean.MixedOperandTypes
-            tests.lean.ClampAndIntegerAbs tests.lean.UnsignedScalarFloatLiteral
-            tests.lean.NarrowExtremumTypes tests.lean.Float8ArithmeticReject
-            tests.lean.NarrowMathOperandReject tests.lean.IntegerTrueDivision
-            tests.lean.FloatMinMaxPromotion tests.lean.NarrowFMA
-            tests.lean.SignedShiftAndComplement tests.lean.Int32ToNarrowFloat
-            tests.lean.SignedBesideUnsigned tests.lean.FloatRemainder
-            tests.lean.FloorAndCeil tests.lean.RoundedSquareRoot tests.lean.RangeIndexFloatLiteral tests.lean.LiteralThroughFP32 tests.lean.PythonLiteralFolding tests.lean.LiteralsInEveryPosition tests.lean.ConstantRoundingRemainder tests.lean.StaticRangePythonFloat tests.lean.ComparisonLiteralFP32 tests.lean.UnsignedWrap tests.lean.ShiftCountRange tests.lean.NaturalSubtraction tests.lean.IntegerDivisionByZero tests.lean.InlineIntegerLoads tests.lean.BoolTimesFloatLiteral tests.lean.StoreIntegerCarrier tests.lean.ComparisonOperandPrecision tests.lean.LoopIndexAfterLoop tests.lean.BranchVariableTypes tests.lean.LoopCarriedVariableTypes tests.lean.IntegerMinReduction tests.lean.ScalarIfCondition tests.lean.IntegerSumReduction tests.lean.Unsigned32ThroughViews tests.lean.UnsignedWidths tests.lean.PythonIntegerRange tests.lean.PythonIntegerVariables tests.lean.StaticRangeUnrolled tests.lean.BooleanArithmetic tests.lean.HandwrittenWhileShape tests.lean.SignedUnsignedConversion tests.lean.IntegerLiteralRegisters tests.lean.VariableUpdates tests.lean.BooleanConstants tests.lean.IntegerFillRange tests.lean.StoreValueLoads tests.lean.DotOperandTypes tests.lean.IntegerExtremumAndTernary tests.lean.StructuralOpsPrecision tests.lean.FloatLiteralVariables tests.lean.NarrowBesideIntegerTensor tests.lean.AtomicOperandTypes tests.lean.IntegerLiteralArithmetic tests.lean.BroadcastToRank tests.lean.WhereConversions
+          build-args: 'VeriTile CoreRegressions'
+          save-cache: ${{ github.event_name == 'push' }}
       - name: Check sources and Real/FP proofs for VectorAdd, RowWiseSum and LogExp
         run: bash scripts/check-core-examples.sh
 
@@ -60,18 +71,18 @@ jobs:
     name: All Lean regression tests
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/build-lean
         with:
-          build-args: 'FPFrontendRegressions FinalRegressions'
+          build-args: 'FinalRegressions'
 
   audit:
     name: Full library proof audit
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/build-lean
