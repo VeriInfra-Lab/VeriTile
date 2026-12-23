@@ -2012,13 +2012,18 @@ Each item says what is missing and why.
 ### Numbers
 
 - **IEEE-754 floating-point arithmetic is not used.** Instead:
-  - a float value is a real number, `+inf`, `-inf` or NaN;
-  - fp32 arithmetic is real arithmetic: `+`, `-`, `*` and `/` do not round;
-  - a conversion to a narrower type (fp16, bf16, an 8-bit float), a library
-    function such as `exp`, and a tensor-core step round. The rounding has no
-    definition, only constraints, and a proof of floating-point equivalence
-    may use only the admitted rules (see
-    [What a floating-point equivalence claims](#what-a-floating-point-equivalence-claims)).
+  1. A float value is a real number, `+inf`, `-inf` or NaN.
+  2. Every operation, at every precision, is its exact result followed by one
+     rounding. The rounding has no definition, only constraints.
+  3. A proof of floating-point equivalence may use only the admitted rules of
+     the rule table (see
+     [What a floating-point equivalence claims](#what-a-floating-point-equivalence-claims)).
+     The table applies to fp32 as to the narrower types.
+  4. For fp32 the table as a whole forces the rounding of `+`, `-`, `*` and
+     `/` to be exact (`admitted_fp32_exact`, `admitted_fp32_div_exact`), so
+     fp32 arithmetic comes out as real arithmetic. The table does not force
+     this for a conversion to a narrower type (fp16, bf16, an 8-bit float),
+     a library function such as `exp`, or a tensor-core step: those round.
 - **A Python integer that does not fit the tensor type beside it.** Triton
   rejects it (`Scalar 300 is out of range for type int8`); the DSL rejects a
   literal, but not every constant expression.
