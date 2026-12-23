@@ -595,6 +595,16 @@ syntax ident " += " tritonExpr : tritonStmt
 syntax ident " -= " tritonExpr : tritonStmt
 syntax ident " *= " tritonExpr : tritonStmt
 syntax ident " /= " tritonExpr : tritonStmt
+-- The other augmented assignments of Python: `a op= e` is `a = a op e`. The
+-- operator and `=` are two tokens here, so that no new token enters Lean's
+-- own grammar; `>>=` is one of Lean's.
+syntax (name := tritonAugFloorDiv) ident " // " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugMod) ident " % " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugAnd) ident " & " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugOr) ident " | " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugXor) ident " ^ " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugShl) ident " << " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugShr) ident " >>= " tritonExpr : tritonStmt
 syntax "tl.store(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax "tl.store(" tritonExpr ", " tritonExpr ", " tritonMemKwarg ("," tritonMemKwarg)* ")" : tritonStmt
 syntax "tl.store(" tritonExpr ", " tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonStmt

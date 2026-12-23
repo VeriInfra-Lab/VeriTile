@@ -971,7 +971,7 @@ def keepsOperandType : List String :=
    "tl.flip(", "tl.expand_dims(", "tl.squeeze(", "tl.unsqueeze(", "tl.max_constancy(",
    "tl.max_contiguous(", "tl.multiple_of(", "tl.cat(", "tl.topk(", "tl.bitonic_merge(",
    "tl.gather(", "tl.sort(", "tl.cumprod(", "tl.xor_sum(", "tl.reduce_or(", "tl.abs(",
-   "tl.interleave(", "tl.zeros_like(", "tl.__unsanitized(", "tl.split("]
+   "tl.interleave(", "tl.zeros_like(", "tl.__unsanitized(", "tl.split(", "tl.join("]
 
 set_option maxHeartbeats 2000000 in
 /-- The Triton 3.7.1 type of an integer expression: the one place that says
@@ -1765,6 +1765,33 @@ def rejectPythonIntegerOutOfRange (env : Env) (stx : TSyntax `tritonExpr)
   -- `tl.cdiv(x, div)` is `(x + (div - 1)) // div`: `div - 1` is beside `x`.
   if let `(tritonExpr| tl.cdiv($x:tritonExpr, $div:tritonExpr)) := stx then
     check x (← `(tritonExpr| ($div - 1)))
+
+/-- The `dtype` spelling of an integer type. -/
+def integerDTypeSyntax (signed : Bool) (width : Nat) : MacroM (TSyntax `tritonDType) :=
+  match signed, width with
+  | Bool.true, 8 => `(tritonDType| tl.int8)
+  | Bool.true, 16 => `(tritonDType| tl.int16)
+  | Bool.true, 32 => `(tritonDType| tl.int32)
+  | Bool.true, _ => `(tritonDType| tl.int64)
+  | Bool.false, 8 => `(tritonDType| tl.uint8)
+  | Bool.false, 16 => `(tritonDType| tl.uint16)
+  | Bool.false, 32 => `(tritonDType| tl.uint32)
+  | Bool.false, _ => `(tritonDType| tl.uint64)
+
+/-- A value of a signed Triton type that the library holds as a natural
+number: the program index, the grid size, `tl.arange`, the index of a `range`
+loop, and arithmetic on these that stays nonnegative. -/
+partial def naturalCarrierSyntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) =>
+      match env.find? (·.1 == i.getId.toString) with
+      | some (_, DInfo.nat, _, _) => Bool.true
+      | _ => Bool.false
+  | `(tritonExpr| ($e:tritonExpr)) => naturalCarrierSyntax env e
+  | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr))
+  | `(tritonExpr| tl.program_id($_:tritonExpr)) | `(tritonExpr| tl.program_id(axis=$_:tritonExpr))
+  | `(tritonExpr| tl.num_programs($_:tritonExpr)) | `(tritonExpr| tl.num_programs(axis=$_:tritonExpr)) =>
+      Bool.true
+  | _ => Bool.false
 
 /-- The operands of a node: its children, those inside keyword arguments and
 repeated parts included. -/
