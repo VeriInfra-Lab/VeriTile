@@ -158,6 +158,19 @@ syntax "sanitize_overflow=" ident : tritonSanitizeArg
 syntax (name := tritonAddSanitize) "tl.add(" tritonExpr ", " tritonExpr ", " tritonSanitizeArg ")" : tritonExpr
 syntax (name := tritonSubSanitize) "tl.sub(" tritonExpr ", " tritonExpr ", " tritonSanitizeArg ")" : tritonExpr
 syntax (name := tritonMulSanitize) "tl.mul(" tritonExpr ", " tritonExpr ", " tritonSanitizeArg ")" : tritonExpr
+
+/-- `propagate_nan` of `tl.minimum`, `tl.maximum` and `tl.clamp`, by keyword or
+as the last positional argument. `tl.PropagateNan.NONE` is the default: a NaN
+operand is ignored when the other is a number. With `tl.PropagateNan.ALL` a
+NaN operand is the result (in `tl.clamp`, a NaN `x`). -/
+declare_syntax_cat tritonPropagateNanArg
+syntax "tl.PropagateNan.ALL" : tritonPropagateNanArg
+syntax "tl.PropagateNan.NONE" : tritonPropagateNanArg
+syntax "propagate_nan=" "tl.PropagateNan.ALL" : tritonPropagateNanArg
+syntax "propagate_nan=" "tl.PropagateNan.NONE" : tritonPropagateNanArg
+syntax (name := tritonMaximumNan) "tl.maximum(" tritonExpr ", " tritonExpr ", " tritonPropagateNanArg ")" : tritonExpr
+syntax (name := tritonMinimumNan) "tl.minimum(" tritonExpr ", " tritonExpr ", " tritonPropagateNanArg ")" : tritonExpr
+syntax (name := tritonClampNan) "tl.clamp(" tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonPropagateNanArg ")" : tritonExpr
 syntax (name := tritonUnsanitized) "tl.__unsanitized(" tritonExpr ")" : tritonExpr
 syntax "_div_up(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "min(" tritonExpr ", " tritonExpr ")" : tritonExpr

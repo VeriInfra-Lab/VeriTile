@@ -3820,6 +3820,8 @@ partial def rewriteFunctionalArith (stx : Syntax) : MacroM Syntax := do
         | "True" => return e.raw
         | _ => Macro.throwErrorAt value "sanitize_overflow takes True or False"
     | _ => return e.raw
+  let propagatesAll (flag : TSyntax `tritonPropagateNanArg) : Bool :=
+    flag.raw.getArgs.any fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "tl.PropagateNan.ALL"
   let guard (name : String) (a b : TSyntax `tritonExpr) : MacroM Unit := do
     if number a && number b then
       Macro.throwError (name ++ " of two Python numbers is not supported; write the operator or convert one to a tensor")
@@ -3836,6 +3838,22 @@ partial def rewriteFunctionalArith (stx : Syntax) : MacroM Syntax := do
       guard "tl.sub" a b; sanitized flag (← `(tritonExpr| (($a) - ($b))))
   | `(tritonExpr| tl.mul($a:tritonExpr, $b:tritonExpr, $flag:tritonSanitizeArg)) => do
       guard "tl.mul" a b; sanitized flag (← `(tritonExpr| (($a) * ($b))))
+  -- `tl.PropagateNan.ALL`: Triton 3.7.1 emits `maximumf` / `minimumf`, whose
+  -- result is NaN when an operand is. `e == e` is false exactly for a NaN.
+  | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr, $flag:tritonPropagateNanArg)) => do
+      if propagatesAll flag then
+        return (← `(tritonExpr| tl.where((($a) == ($a)),
+          tl.where((($b) == ($b)), tl.maximum($a, $b), ($b)), ($a)))).raw
+      return (← `(tritonExpr| tl.maximum($a, $b))).raw
+  | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr, $flag:tritonPropagateNanArg)) => do
+      if propagatesAll flag then
+        return (← `(tritonExpr| tl.where((($a) == ($a)),
+          tl.where((($b) == ($b)), tl.minimum($a, $b), ($b)), ($a)))).raw
+      return (← `(tritonExpr| tl.minimum($a, $b))).raw
+  | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr, $flag:tritonPropagateNanArg)) => do
+      if propagatesAll flag then
+        return (← `(tritonExpr| tl.where((($x) == ($x)), tl.clamp($x, $lo, $hi), ($x)))).raw
+      return (← `(tritonExpr| tl.clamp($x, $lo, $hi))).raw
   | _ => return stx
 
 /-- Triton 3.7.1 `swizzle2d` is integer arithmetic on its arguments, written
