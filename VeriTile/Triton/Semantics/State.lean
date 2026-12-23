@@ -91,6 +91,58 @@ end RMWEvent
 
 namespace RMWOp
 
+/-- `max` and `min` of two float values. Triton 3.7.1 compares the bit
+patterns (a signed maximum for an operand without the sign bit, an unsigned
+minimum for one with it), which orders the numbers and the infinities as
+floats and places a NaN by its sign bit. The model has one NaN and no sign
+for it, so an update with a NaN in the cell or as the operand has no value. -/
+noncomputable def combineFloat : RMWOp → Ext → Ext → Option Ext
+  | .max, a, b => if a = Ext.nan ∨ b = Ext.nan then none else some (Max.max a b)
+  | .min, a, b => if a = Ext.nan ∨ b = Ext.nan then none else some (Ext.minNum a b)
+  | _, _, _ => none
+
+/-- A bitwise operation on two signed integers through their 64-bit two's
+complement form. For values of a signed type of 64 bits or fewer the result
+is that of the operation at the type's own width, sign extension being the
+same at every width. -/
+def bitwiseInt (f : Nat → Nat → Nat) (a b : Int) : Int :=
+  let bits := f (a % 2 ^ 64).toNat (b % 2 ^ 64).toNat
+  if bits < 2 ^ 63 then (bits : Int) else (bits : Int) - 2 ^ 64
+
+/-- The value `max`, `min`, `and`, `or` and `xor` leave in a cell that held
+`a`, given the operand `b`. Signed integers are compared and combined as
+signed, natural numbers as unsigned; the bitwise operations on a signed
+integer are those of its two's complement form (`bitwiseInt`). The other operations and types have no such update. -/
+noncomputable def combine (op : RMWOp) : (d : TileDType) → TileCarrier d → TileCarrier d → Option (TileCarrier d)
+  | .int, a, b =>
+      match op with
+      | .max => some (Max.max a b)
+      | .min => some (Min.min a b)
+      | .and => some (bitwiseInt (· &&& ·) a b)
+      | .or => some (bitwiseInt (· ||| ·) a b)
+      | .xor => some (bitwiseInt (· ^^^ ·) a b)
+      | _ => none
+  | .nat, a, b =>
+      match op with
+      | .max => some (Max.max a b)
+      | .min => some (Min.min a b)
+      | .and => some (a &&& b)
+      | .or => some (a ||| b)
+      | .xor => some (a ^^^ b)
+      | _ => none
+  | .real, a, b => combineFloat op a b
+  | .fp32, a, b => combineFloat op a b
+  | .fp16, a, b => combineFloat op a b
+  | .bf16, a, b => combineFloat op a b
+  | .f8e4, a, b => combineFloat op a b
+  | .f8e5, a, b => combineFloat op a b
+  | _, _, _ => none
+
+/-- The cell after such an update: the old cell read at the operand's type
+and combined with it. A cell of another type has no update. -/
+noncomputable def update (op : RMWOp) (old input : MemCell) : Option MemCell :=
+  (old.readAs input.1).bind fun held => (combine op input.1 held input.2).map (MemCell.of input.1)
+
 /--
 Apply one linearized single-cell RMW event.
 
@@ -114,8 +166,11 @@ noncomputable def apply : RMWOp → MemCell → RMWEvent → Option (MemCell × 
           else
             exact some (old, event')
   | add => exact none
-  | max => exact none
-  | min => exact none
+  | max => exact (update .max old event.input).map fun cell => (cell, event.withObservedResult old)
+  | min => exact (update .min old event.input).map fun cell => (cell, event.withObservedResult old)
+  | and => exact (update .and old event.input).map fun cell => (cell, event.withObservedResult old)
+  | or => exact (update .or old event.input).map fun cell => (cell, event.withObservedResult old)
+  | xor => exact (update .xor old event.input).map fun cell => (cell, event.withObservedResult old)
 
 @[simp] theorem apply_xchg (old input : MemCell) (cell : RegionName × Nat) :
     RMWOp.apply .xchg old

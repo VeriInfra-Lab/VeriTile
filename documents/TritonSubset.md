@@ -391,6 +391,8 @@ an int32 operand beside a uint32 operand to uint32 (`i + u`, `i - u`,
   `tl.minimum` it is the uint32 value `2^32 - n`, compared unsigned, as in
   Triton.
 - A shift count of a uint32 value outside `[0, 32)` has no value.
+- A signed shift count (`l << l`, `l >> -1`) that is negative has no value:
+  LLVM reads it as the width or more, which is poison.
 - Signed integer arithmetic is checked as described in "Integer overflow".
 - A computed signed value such as `i - 100` has the mathematical `.int` type.
   `>>` on it is Triton's arithmetic shift (`arith.shrsi`), the floor division
@@ -1107,8 +1109,7 @@ Tensor descriptors:
   offset may be negative.
 - `d.atomic_add`, `d.atomic_min`, `d.atomic_max`, `d.atomic_and`,
   `d.atomic_or` and `d.atomic_xor` take `([offsets...], value)` and are the
-  pointer atomics on the in-bounds lanes, with the same model: `atomic_and`,
-  `atomic_or` and `atomic_xor` have no value semantics yet.
+  pointer atomics on the in-bounds lanes, with the same model.
 - `d.gather(rows, column)` and `d.scatter(value, rows, column)` need a 2D
   descriptor whose block is `[1, C]`. `rows` is a rank-1 integer tensor; the
   access has shape `[rows, C]`, where lane `(r, c)` is row `rows[r]`, column
@@ -1374,14 +1375,18 @@ Supported stores:
   Triton rejects the kernel, and so does the DSL. Element types
   Triton rejects are rejected: 8-bit and 16-bit integers (int16 included)
   and Bool for every atomic, and bf16, fp16 and the 8-bit floats for every
-  atomic but `tl.atomic_add`. `tl.atomic_and` and `tl.atomic_or` are checked
-  the same way, though like `tl.atomic_max`, `tl.atomic_min` and
-  `tl.atomic_xor` they have no execution semantics yet. A Python float
+  atomic but `tl.atomic_add`. `tl.atomic_max`, `tl.atomic_min`, `tl.atomic_and`,
+  `tl.atomic_or` and `tl.atomic_xor` are checked the same way and update
+  the cell (`RMWOp.update`): the maximum and minimum are signed on a signed
+  element, unsigned on an unsigned one and the float maximum and minimum on fp32
+  and fp64 (Triton compares the bit patterns, which places a NaN by its
+  sign bit; the model has no such bit, so an update with a NaN in the cell
+  or as the operand has no value); the bitwise ones act on the two's
+  complement form. A Python float
   operand on fp32 or fp64 storage is an fp32 constant first, as in Triton:
   `tl.atomic_xchg(X + o, 0.1)` writes the fp32 value of 0.1, on fp64
-  storage too. An fp32 operand that is computed rather than loaded or
-  written as a literal is rejected by `tl.atomic_xchg` and `tl.atomic_cas`,
-  though Triton accepts it.
+  storage too. A computed fp32 operand is computed first, into a
+  variable the DSL names, and the atomic takes that variable.
 - **`mask` on `tl.atomic_xchg` is accepted, with or without a returned
   value.** `tl.atomic_xchg(P, v, mask=m)` exchanges the lanes where `m`
   holds. In the code Triton 3.7.1 generates, the value returned on the other
@@ -2098,11 +2103,6 @@ a form listed in this document as unsupported. `tests/lean/PythonIntegerRange.le
 and `tests/lean/IntegerTypingAlignment.lean` keep one case of each form that
 once differed. The comparison is of acceptance, not of computed values.
 
-- **An int64 value shifted by a signed tensor or by a negative written
-  count** (`l << l`, `l >> -1`) is rejected; Triton compiles both.
-  *Why:* the int64 shifts take a natural-number count (a written count, an
-  index). A negative count has no defined result in LLVM (poison), so no
-  value is lost for it; a signed tensor count that is in range is a gap.
 
 - **The same check on a named integer in `exec`.** `exec` runs a kernel whose
   named integer is outside the tensor's type, which Triton does not compile.
@@ -2137,21 +2137,30 @@ once differed. The comparison is of acceptance, not of computed values.
   language does not fix.
 - **Barriers and synchronization** between programs or warps.
   *Why:* with one program there is nothing to wait for.
-- **`tl.atomic_max`, `tl.atomic_min`, `tl.atomic_and`, `tl.atomic_or` and
-  `tl.atomic_xor`** are type-checked but have no execution semantics;
-  `atomic_add`, `atomic_xchg` and `atomic_cas` do.
-  *Why:* not done yet. The core language gives a memory cell the exchange
-  and compare-and-swap updates only (`RMWOp.apply`).
-- **The value an atomic returns.** `v = tl.atomic_xchg(...)` and
-  `v = tl.atomic_cas(...)` are modelled, also inside a larger expression
-  when no other memory operation stands in the statement. The value of
-  `tl.atomic_add`, `tl.atomic_max` and `tl.atomic_min` cannot be read: the
-  statement form without a result is the only one.
-  *Why:* `atomic_add` is the statement `Stmt.atomicAdd`, which has no
-  result register and carries the integer wrap and the float rounding of
-  the machine readings; the returning statement `Stmt.atomicRMW` has
-  neither of those, so routing an addition through it would be exact where
-  Triton wraps or rounds.
+- **The value `tl.atomic_add` returns.** `tl.atomic_xchg`, `tl.atomic_cas`,
+  `tl.atomic_max`, `tl.atomic_min`, `tl.atomic_and`, `tl.atomic_or` and
+  `tl.atomic_xor` update the cell and return the value it held, as a
+  statement, as `v = tl.atomic_max(...)` and inside a larger expression
+  (when no other memory operation stands in the statement). `tl.atomic_add`
+  is a statement only: `v = tl.atomic_add(...)` is rejected.
+  *Why:* `atomic_add` is `Stmt.atomicAdd`, which carries the integer wrap
+  and the float rounding of the machine readings and has no result
+  register; it is used in 315 places of the library and its proofs. The
+  returning statement `Stmt.atomicRMW` writes the cell exactly, which is
+  right for the other atomics (a maximum, a minimum and a bitwise result
+  need no rounding and cannot overflow) and would be wrong for a sum.
+- **`tl.atomic_and`, `tl.atomic_or` and `tl.atomic_xor` on a float
+  element** are rejected; Triton 3.7.1 compiles them to a bitwise update of
+  the floats' bit patterns.
+  *Why:* a float value of the model is a real number, an infinity or NaN,
+  with no bit pattern.
+- **An operand of a returning atomic that needs a conversion to a float
+  element type** (an integer given to `tl.atomic_max` on a float pointer) is
+  rejected; a float variable, a computed float value and a literal are
+  accepted.
+  *Why:* the operand of `Stmt.atomicRMW` is read without rounding, so only
+  a value that is already of the element type is the same at every
+  precision.
 - **The memory order (`sem=`) and scope (`scope=`) of an atomic.** The values
   Triton 3.7.1 accepts are accepted and do nothing.
   *Why:* they order the atomic against other memory operations, which are not

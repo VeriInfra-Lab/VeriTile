@@ -74,7 +74,7 @@ def badScope (A O : RegionName) : ComputeKernel := triton {
   tl.atomic_max(O + o, x, scope="block")
 }
 
-/-- error: tl.atomic_max: Triton rejects any keyword but `mask`, `sem` and `scope` -/
+/-- error: tl.atomic_max: the keywords are `mask`, `sem` and `scope` -/
 #guard_msgs in
 def cacheHint (A O : RegionName) : ComputeKernel := triton {
   tl.region A = tl.float32, O = tl.float32

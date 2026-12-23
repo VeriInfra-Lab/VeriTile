@@ -1052,6 +1052,11 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType)
       ((unsignedPointerWidth? env unsignedRegion p).map (IntegerType.tensor Bool.false ·)) <|> named <|>
         ((regionPointerWidth? signedRegion p).map (IntegerType.tensor Bool.true ·)) <|> bareLoad
   -- An atomic update returns the value that was stored, of the element type.
+  | `(tritonExpr| tl.atomic_max($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
+  | `(tritonExpr| tl.atomic_min($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
+  | `(tritonExpr| tl.atomic_and($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
+  | `(tritonExpr| tl.atomic_or($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
+  | `(tritonExpr| tl.atomic_xor($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
   | `(tritonExpr| tl.atomic_xchg($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
   | `(tritonExpr| tl.atomic_cas($p:tritonExpr, $_:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*)) =>
       ((unsignedPointerWidth? env unsignedRegion p).map (IntegerType.tensor Bool.false ·)) <|>
