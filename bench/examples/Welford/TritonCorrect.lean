@@ -1,5 +1,6 @@
 import bench.examples.Welford.IO
 import bench.examples.Welford.Proofs.TritonInt
+import VeriTile.Triton.Memory.KernelSpec.TritonIntegers
 import VeriTile.Meta.StatementAudit
 
 /-! Welford's correctness in Triton 3.7.1's integer semantics.
@@ -9,8 +10,12 @@ The two-pass kernel reads `pid * rowStride + j` and the online kernel reads
 `debug=False` an overflow wraps and with `debug=True` it traps. The contracts
 below fix a launch grid `g` with `(g - 1) * stride + N ≤ 2^31`, so every
 offset is an int32 value, and state the population mean and variance under
-`triton R` and `tritonDebug R`. They are about the type-erased kernels, with
-both outputs read as reals. -/
+`debug=False` and `debug=True`. They are about the type-erased kernels, with
+both outputs read as reals.
+
+Each kernel has one headline, named `…_triton`. `io ⊨[M] f` states `f`
+over the reals with Triton's integers in configuration `M`, `debug` off or on;
+`Int32Indexable` is the condition on the launch, where there is one. -/
 
 noncomputable section
 
@@ -70,7 +75,7 @@ private theorem twopass_strict (N stride g : Nat) (hBlock : N.isPowerOfTwo)
 
 /-- The two-pass mean and variance under Triton 3.7.1's default integer
 semantics (`debug=False`). -/
-theorem twopass_welford_triton (N stride g : Nat) (hBlock : N.isPowerOfTwo)
+private theorem twopass_welford_triton_default (N stride g : Nat) (hBlock : N.isPowerOfTwo)
     (hBlock' : N ≤ 1048576) (hWord : N < 2^64)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     twopassGridIO N stride g ⊨[triton R, .real, .real] fun xs =>
@@ -79,7 +84,7 @@ theorem twopass_welford_triton (N stride g : Nat) (hBlock : N.isPowerOfTwo)
   (twopass_strict N stride g hBlock hBlock' hWord hgrid R).triton_of_strict
 
 /-- The same result with `debug=True`. -/
-theorem twopass_welford_triton_debug (N stride g : Nat) (hBlock : N.isPowerOfTwo)
+private theorem twopass_welford_triton_debug (N stride g : Nat) (hBlock : N.isPowerOfTwo)
     (hBlock' : N ≤ 1048576) (hWord : N < 2^64)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     twopassGridIO N stride g ⊨[MachineModel.tritonDebug R, .real, .real] fun xs =>
@@ -87,6 +92,20 @@ theorem twopass_welford_triton_debug (N stride g : Nat) (hBlock : N.isPowerOfTwo
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) :=
   KernelIO₁ₓ₂.ImplementsR.of_strict _ (twopass_strict N stride g hBlock hBlock' hWord hgrid R)
     IntMode.trap
+
+/-- The two-pass mean and variance under Triton 3.7.1's default integer
+semantics (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification twopass_welford_triton (N stride g : Nat)
+    (M : TritonConfig) (h : Int32Indexable ((g - 1) * stride + N) [N]) :
+    twopassGridIO N stride g ⊨[M] fun xs =>
+      ((fun _ => (∑ i, xs i) / N),
+       (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) :=
+  match M with
+  | .default => twopass_welford_triton_default N stride g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (Nat.lt_of_le_of_lt (h.le_of_le (by omega)) (by norm_num)) (h.le_of_le (by omega)) .triv
+  | .debug => twopass_welford_triton_debug N stride g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (Nat.lt_of_le_of_lt (h.le_of_le (by omega)) (by norm_num)) (h.le_of_le (by omega)) .triv
 
 /-- `onlineIO` launched on a grid of `g` programs. -/
 def onlineGridIO (N stride g : Nat) : KernelIO₁ₓ₂ :=
@@ -135,7 +154,7 @@ private theorem online_strict (N stride g : Nat) (hWord : N < 2^64) (hN : 0 < N)
 /-- The online (loop) mean and variance under Triton 3.7.1's default integer
 semantics (`debug=False`). The loop reads `pid * stride + i` one element at a
 time; every such offset is an int32 value under the launch condition. -/
-theorem online_welford_triton (N stride g : Nat) (hWord : N < 2^64) (hN : 0 < N)
+private theorem online_welford_triton_default (N stride g : Nat) (hWord : N < 2^64) (hN : 0 < N)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     onlineGridIO N stride g ⊨[triton R, .real, .real] fun xs =>
       ((fun _ => (∑ i, xs i) / N),
@@ -143,12 +162,25 @@ theorem online_welford_triton (N stride g : Nat) (hWord : N < 2^64) (hN : 0 < N)
   (online_strict N stride g hWord hN hgrid R).triton_of_strict
 
 /-- The same result with `debug=True`. -/
-theorem online_welford_triton_debug (N stride g : Nat) (hWord : N < 2^64) (hN : 0 < N)
+private theorem online_welford_triton_debug (N stride g : Nat) (hWord : N < 2^64) (hN : 0 < N)
     (hgrid : (g - 1) * stride + N ≤ 2147483648) (R : RoundingModel) :
     onlineGridIO N stride g ⊨[MachineModel.tritonDebug R, .real, .real] fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) :=
   KernelIO₁ₓ₂.ImplementsR.of_strict _ (online_strict N stride g hWord hN hgrid R) IntMode.trap
+
+/-- The online (loop) mean and variance under Triton 3.7.1's default integer
+semantics (`debug=False`). The loop reads `pid * stride + i` one element at a
+time; every such offset is an int32 value under the launch condition: correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification online_welford_triton (N stride g : Nat)
+    (M : TritonConfig) (h : Int32Indexable ((g - 1) * stride + N)) (hN : 0 < N) :
+    onlineGridIO N stride g ⊨[M] fun xs =>
+      ((fun _ => (∑ i, xs i) / N),
+       (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) :=
+  match M with
+  | .default => online_welford_triton_default N stride g (Nat.lt_of_le_of_lt (h.le_of_le (by omega)) (by norm_num)) hN (h.le_of_le (by omega)) .triv
+  | .debug => online_welford_triton_debug N stride g (Nat.lt_of_le_of_lt (h.le_of_le (by omega)) (by norm_num)) hN (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

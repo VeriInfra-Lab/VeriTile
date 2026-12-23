@@ -1,5 +1,6 @@
 import bench.examples.FusedSwiglu.IO
 import bench.examples.FusedSwiglu.Proofs.TritonInt
+import VeriTile.Triton.Memory.KernelSpec.TritonIntegers
 import VeriTile.Meta.StatementAudit
 
 /-! The SwiGLU kernels' correctness in Triton 3.7.1's integer semantics.
@@ -9,9 +10,13 @@ in int32 for every lane, then masks the lanes with `cols < ncols`; the unfused
 kernel does this in both of its stages. With `debug=False` an overflow wraps
 and with `debug=True` it traps. The contracts below fix a launch grid `g` with
 `g * B ≤ 2^31`, so every offset is an int32 value, and state the same result
-under `triton R` (`debug=False`) and `tritonDebug R` (`debug=True`). Like
+under `debug=False` and `debug=True`. Like
 `fusedIO` and `unfusedIO`, they are about the type-erased kernels, with the
-output read as reals; the bf16 casts are not part of them. -/
+output read as reals; the bf16 casts are not part of them.
+
+Each kernel has one headline, named `…_triton`. `io ⊨[M] f` states `f`
+over the reals with Triton's integers in configuration `M`, `debug` off or on;
+`Int32Indexable` is the condition on the launch, where there is one. -/
 
 namespace VeriTile.Bench.Examples.FusedSwigluCorrect
 open VeriTile.Bench.Examples.FusedSwiglu.Kernels
@@ -51,19 +56,31 @@ private theorem fused_swiglu_strict (n B g : Nat) (hBlock : B.isPowerOfTwo)
 
 /-- Fused SwiGLU under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
-theorem fused_swiglu_triton (n B g : Nat) (hBlock : B.isPowerOfTwo)
+private theorem fused_swiglu_triton_default (n B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     fusedGridIO n B g ⊨[triton R, .real] fun xs ys i =>
       (xs i * Real.sigmoid (xs i)) * ys i :=
   (fused_swiglu_strict n B g hBlock hBlock' hgrid R).triton_of_strict
 
 /-- The same result with `debug=True`, where an int32 overflow would trap. -/
-theorem fused_swiglu_triton_debug (n B g : Nat) (hBlock : B.isPowerOfTwo)
+private theorem fused_swiglu_triton_debug (n B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     fusedGridIO n B g ⊨[MachineModel.tritonDebug R, .real] fun xs ys i =>
       (xs i * Real.sigmoid (xs i)) * ys i :=
   MaskedKernelIO₂.ImplementsR.of_strict _ (fused_swiglu_strict n B g hBlock hBlock' hgrid R)
     IntMode.trap
+
+/-- Fused SwiGLU
+(`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification fused_swiglu_triton (n B g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    fusedGridIO n B g ⊨[M] fun xs ys i =>
+      (xs i * Real.sigmoid (xs i)) * ys i :=
+  match M with
+  | .default => fused_swiglu_triton_default n B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
+  | .debug => fused_swiglu_triton_debug n B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
 
 /-- `unfusedIO` launched on a grid of `g` programs. -/
 def unfusedGridIO (n B g : Nat) : MaskedKernelIO₂ := { unfusedIO n B with grid := some g }
@@ -103,19 +120,31 @@ private theorem unfused_swiglu_strict (n B g : Nat) (hBlock : B.isPowerOfTwo)
 
 /-- Unfused SwiGLU (SiLU staged through the scratch buffer `s`) under
 Triton 3.7.1's default integer semantics (`debug=False`). -/
-theorem unfused_swiglu_triton (n B g : Nat) (hBlock : B.isPowerOfTwo)
+private theorem unfused_swiglu_triton_default (n B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     unfusedGridIO n B g ⊨[triton R, .real] fun xs ys i =>
       (xs i * Real.sigmoid (xs i)) * ys i :=
   (unfused_swiglu_strict n B g hBlock hBlock' hgrid R).triton_of_strict
 
 /-- The same result with `debug=True`. -/
-theorem unfused_swiglu_triton_debug (n B g : Nat) (hBlock : B.isPowerOfTwo)
+private theorem unfused_swiglu_triton_debug (n B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     unfusedGridIO n B g ⊨[MachineModel.tritonDebug R, .real] fun xs ys i =>
       (xs i * Real.sigmoid (xs i)) * ys i :=
   MaskedKernelIO₂.ImplementsR.of_strict _ (unfused_swiglu_strict n B g hBlock hBlock' hgrid R)
     IntMode.trap
+
+/-- Unfused SwiGLU (SiLU staged through the scratch buffer `s`) under
+Triton 3.7.1's default integer semantics (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification unfused_swiglu_triton (n B g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    unfusedGridIO n B g ⊨[M] fun xs ys i =>
+      (xs i * Real.sigmoid (xs i)) * ys i :=
+  match M with
+  | .default => unfused_swiglu_triton_default n B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
+  | .debug => unfused_swiglu_triton_debug n B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

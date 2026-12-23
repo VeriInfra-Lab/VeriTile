@@ -87,3 +87,4 @@ import VeriTile.Triton.Memory.KernelSpec.Tile
 import VeriTile.Triton.Memory.KernelSpec.TileND
 import VeriTile.Triton.Memory.KernelSpec.TileMetadata
 import VeriTile.Triton.Memory.KernelSpec.TileGather
+import VeriTile.Triton.Memory.KernelSpec.TritonIntegers

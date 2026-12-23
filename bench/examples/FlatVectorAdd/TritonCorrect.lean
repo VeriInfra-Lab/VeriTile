@@ -1,6 +1,7 @@
 import bench.examples.FlatVectorAdd.IO
 import bench.examples.FlatVectorAdd.Proofs.TritonInt
 import VeriTile.Examples.ErasedProjection
+import VeriTile.Triton.Memory.KernelSpec.TritonIntegers
 import VeriTile.Meta.StatementAudit
 
 /-! FlatVectorAdd's correctness in Triton 3.7.1's integer semantics.
@@ -10,9 +11,13 @@ Both kernels (`x + y` and the commuted `y + x`) compute
 lane, then mask the lanes with `offsets < nElements`. With `debug=False` an
 overflow wraps and with `debug=True` it traps. The contracts below fix a
 launch grid `g` with `g * B ≤ 2^31`, so every offset is an int32 value, and
-state the same result under `triton R` (`debug=False`) and `tritonDebug R`
-(`debug=True`). They are about the type-erased kernels, with the output read
-as reals; the fp32 rounding is not part of them. -/
+state the same result under `debug=False` and `debug=True`
+. They are about the type-erased kernels, with the output read
+as reals; the fp32 rounding is not part of them.
+
+Each kernel has one headline, named `…_triton`. `io ⊨[M] f` states `f`
+over the reals with Triton's integers in configuration `M`, `debug` off or on;
+`Int32Indexable` is the condition on the launch, where there is one. -/
 
 namespace VeriTile.Bench.Examples.FlatVectorAdd
 open VeriTile.Bench.Examples.FlatVectorAdd.Kernels
@@ -51,17 +56,28 @@ private theorem flat_add_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
 
 /-- FlatVectorAdd under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
-theorem flat_add_triton (B n g : Nat) (hBlock : B.isPowerOfTwo)
+private theorem flat_add_triton_default (B n g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     addMaskedGridIO B n g ⊨[triton R, .real] fun xs ys i => xs i + ys i :=
   (flat_add_strict B n g hBlock hBlock' hgrid R).triton_of_strict
 
 /-- The same result with `debug=True`, where an int32 overflow would trap. -/
-theorem flat_add_triton_debug (B n g : Nat) (hBlock : B.isPowerOfTwo)
+private theorem flat_add_triton_debug (B n g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     addMaskedGridIO B n g ⊨[MachineModel.tritonDebug R, .real] fun xs ys i => xs i + ys i :=
   MaskedKernelIO₂.ImplementsR.of_strict _ (flat_add_strict B n g hBlock hBlock' hgrid R)
     IntMode.trap
+
+/-- FlatVectorAdd
+(`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification flat_add_triton (B n g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    addMaskedGridIO B n g ⊨[M] fun xs ys i => xs i + ys i :=
+  match M with
+  | .default => flat_add_triton_default B n g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
+  | .debug => flat_add_triton_debug B n g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
 
 /-- `optimizedIO` on the type-erased commuted kernel, launched on a grid of `g`
 programs. -/
@@ -95,17 +111,28 @@ private theorem flat_add_commuted_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
 
 /-- The commuted FlatVectorAdd (`y + x`) under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
-theorem flat_add_commuted_triton (B n g : Nat) (hBlock : B.isPowerOfTwo)
+private theorem flat_add_commuted_triton_default (B n g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     optimizedGridIO B n g ⊨[triton R, .real] fun xs ys i => xs i + ys i :=
   (flat_add_commuted_strict B n g hBlock hBlock' hgrid R).triton_of_strict
 
 /-- The same result with `debug=True`, where an int32 overflow would trap. -/
-theorem flat_add_commuted_triton_debug (B n g : Nat) (hBlock : B.isPowerOfTwo)
+private theorem flat_add_commuted_triton_debug (B n g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     optimizedGridIO B n g ⊨[MachineModel.tritonDebug R, .real] fun xs ys i => xs i + ys i :=
   MaskedKernelIO₂.ImplementsR.of_strict _ (flat_add_commuted_strict B n g hBlock hBlock' hgrid R)
     IntMode.trap
+
+/-- The commuted FlatVectorAdd (`y + x`)
+(`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification flat_add_commuted_triton (B n g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    optimizedGridIO B n g ⊨[M] fun xs ys i => xs i + ys i :=
+  match M with
+  | .default => flat_add_commuted_triton_default B n g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
+  | .debug => flat_add_commuted_triton_debug B n g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

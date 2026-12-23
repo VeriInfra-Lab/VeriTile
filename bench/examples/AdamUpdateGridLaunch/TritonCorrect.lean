@@ -1,5 +1,6 @@
 import bench.examples.AdamUpdateGridLaunch.IO
 import bench.examples.AdamUpdateGridLaunch.Proofs.TritonInt
+import VeriTile.Triton.Memory.KernelSpec.TritonIntegers
 import VeriTile.Meta.StatementAudit
 
 /-! The Adam (Lion) update's correctness in Triton 3.7.1's integer semantics.
@@ -9,8 +10,12 @@ the mask `offsets < n` selects the active lanes; with `debug=False` an overflow
 wraps and with `debug=True` it traps. The contracts below fix a launch grid
 `g` with `g * B ≤ 2^31`, so every offset is an int32 value, and state the
 in-place update of both kernels (the optimized one adds `grad + diff * beta2`)
-under `triton R` (`debug=False`) and `tritonDebug R` (`debug=True`). They are
-about the type-erased kernels, with both outputs read as reals. -/
+under `debug=False` and `debug=True`. They are
+about the type-erased kernels, with both outputs read as reals.
+
+Each kernel has one headline, named `…_triton`. `io ⊨[M] f` states `f`
+over the reals with Triton's integers in configuration `M`, `debug` off or on;
+`Int32Indexable` is the condition on the launch, where there is one. -/
 
 noncomputable section
 
@@ -65,7 +70,7 @@ private theorem adam_strict (lr wd beta1 beta2 : ℝ) (n B g : Nat) (hBlock : B.
 
 /-- The in-place Lion update under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
-theorem adam_update_triton (lr wd beta1 beta2 : ℝ) (n B g : Nat) (hBlock : B.isPowerOfTwo)
+private theorem adam_update_triton_default (lr wd beta1 beta2 : ℝ) (n B g : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     adamGridIO lr wd beta1 beta2 n B g ⊨[triton R, .real, .real] fun p grad expAvg =>
       (fun i => TiledOptimizer.lionParam (p i) (expAvg i) (grad i) lr wd beta1,
@@ -73,7 +78,7 @@ theorem adam_update_triton (lr wd beta1 beta2 : ℝ) (n B g : Nat) (hBlock : B.i
   (adam_strict lr wd beta1 beta2 n B g hBlock hBlock' hgrid R).triton_of_strict
 
 /-- The same result with `debug=True`. -/
-theorem adam_update_triton_debug (lr wd beta1 beta2 : ℝ) (n B g : Nat)
+private theorem adam_update_triton_debug (lr wd beta1 beta2 : ℝ) (n B g : Nat)
     (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648)
     (R : RoundingModel) :
     adamGridIO lr wd beta1 beta2 n B g ⊨[MachineModel.tritonDebug R, .real, .real]
@@ -82,6 +87,20 @@ theorem adam_update_triton_debug (lr wd beta1 beta2 : ℝ) (n B g : Nat)
          fun i => TiledOptimizer.lionMomentum (expAvg i) (grad i) beta2) :=
   MaskedKernelIO₃ₓ₂.ImplementsR.of_strict _
     (adam_strict lr wd beta1 beta2 n B g hBlock hBlock' hgrid R) IntMode.trap
+
+/-- The in-place Lion update
+(`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification adam_update_triton (lr wd beta1 beta2 : ℝ) (n B g : Nat)
+    (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    adamGridIO lr wd beta1 beta2 n B g ⊨[M] fun p grad expAvg =>
+      (fun i => TiledOptimizer.lionParam (p i) (expAvg i) (grad i) lr wd beta1,
+       fun i => TiledOptimizer.lionMomentum (expAvg i) (grad i) beta2) :=
+  match M with
+  | .default => adam_update_triton_default lr wd beta1 beta2 n B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
+  | .debug => adam_update_triton_debug lr wd beta1 beta2 n B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
 
 /-- `optimizedIO` with the type-erased kernel, launched on a grid of `g`
 programs. -/
@@ -131,7 +150,7 @@ private theorem optimized_strict (lr wd beta1 beta2 : ℝ) (n B g : Nat) (hBlock
 
 /-- The optimized kernel under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
-theorem adam_update_optimized_triton (lr wd beta1 beta2 : ℝ) (n B g : Nat)
+private theorem adam_update_optimized_triton_default (lr wd beta1 beta2 : ℝ) (n B g : Nat)
     (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648)
     (R : RoundingModel) :
     optimizedGridIO lr wd beta1 beta2 n B g ⊨[triton R, .real, .real] fun p grad expAvg =>
@@ -140,7 +159,7 @@ theorem adam_update_optimized_triton (lr wd beta1 beta2 : ℝ) (n B g : Nat)
   (optimized_strict lr wd beta1 beta2 n B g hBlock hBlock' hgrid R).triton_of_strict
 
 /-- The optimized kernel with `debug=True`. -/
-theorem adam_update_optimized_triton_debug (lr wd beta1 beta2 : ℝ) (n B g : Nat)
+private theorem adam_update_optimized_triton_debug (lr wd beta1 beta2 : ℝ) (n B g : Nat)
     (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648)
     (R : RoundingModel) :
     optimizedGridIO lr wd beta1 beta2 n B g ⊨[MachineModel.tritonDebug R, .real, .real]
@@ -149,6 +168,20 @@ theorem adam_update_optimized_triton_debug (lr wd beta1 beta2 : ℝ) (n B g : Na
          fun i => TiledOptimizer.lionMomentum (expAvg i) (grad i) beta2) :=
   MaskedKernelIO₃ₓ₂.ImplementsR.of_strict _
     (optimized_strict lr wd beta1 beta2 n B g hBlock hBlock' hgrid R) IntMode.trap
+
+/-- The optimized kernel
+(`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification adam_update_optimized_triton (lr wd beta1 beta2 : ℝ) (n B g : Nat)
+    (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    optimizedGridIO lr wd beta1 beta2 n B g ⊨[M] fun p grad expAvg =>
+      (fun i => TiledOptimizer.lionParam (p i) (expAvg i) (grad i) lr wd beta1,
+       fun i => TiledOptimizer.lionMomentum (expAvg i) (grad i) beta2) :=
+  match M with
+  | .default => adam_update_optimized_triton_default lr wd beta1 beta2 n B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
+  | .debug => adam_update_optimized_triton_debug lr wd beta1 beta2 n B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

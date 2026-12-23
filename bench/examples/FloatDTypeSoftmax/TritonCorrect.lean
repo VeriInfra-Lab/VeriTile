@@ -1,5 +1,6 @@
 import bench.examples.FloatDTypeSoftmax.IO
 import bench.examples.FloatDTypeSoftmax.Proofs.TritonInt
+import VeriTile.Triton.Memory.KernelSpec.TritonIntegers
 import VeriTile.Meta.StatementAudit
 
 /-! FloatDTypeSoftmax's correctness in Triton 3.7.1's integer semantics.
@@ -8,9 +9,13 @@ Both kernels read and write `pid * blockSize + j`, computed in int32; the fp64
 compute casts are erased. The contracts below fix a launch grid `g` with `g *
 B ≤ 2^31`, so every int32 offset is in range (with `debug=False` an overflow
 would wrap and with `debug=True` it would trap), and state the real result
-under `triton R` and `tritonDebug R`. They are about the type-erased kernels,
+under `debug=False` and `debug=True`. They are about the type-erased kernels,
 with the output read as reals; the floating-point arithmetic and narrow stores
-are not part of them. -/
+are not part of them.
+
+Each kernel has one headline, named `…_triton`. `io ⊨[M] f` states `f`
+over the reals with Triton's integers in configuration `M`, `debug` off or on;
+`Int32Indexable` is the condition on the launch, where there is one. -/
 
 noncomputable section
 
@@ -47,16 +52,27 @@ private theorem float_softmax_div_strict (B g : Nat) (hBlock : B.isPowerOfTwo) (
 
 /-- `float_softmax_div_correct` under Triton 3.7.1's default integer
 semantics (`debug=False`). -/
-theorem float_softmax_div_triton (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+private theorem float_softmax_div_triton_default (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     divGridIO B g ⊨[triton R, .real] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
   (float_softmax_div_strict B g hBlock hBlock' hB hgrid R).triton_of_strict
 
 /-- `float_softmax_div_correct` with `debug=True`. -/
-theorem float_softmax_div_triton_debug (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+private theorem float_softmax_div_triton_debug (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     divGridIO B g ⊨[MachineModel.tritonDebug R, .real] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
   KernelIO₁.ImplementsR.of_strict _ (float_softmax_div_strict B g hBlock hBlock' hB hgrid R) IntMode.trap
+
+/-- `float_softmax_div_correct` under Triton 3.7.1's default integer
+semantics (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification float_softmax_div_triton (B g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    divGridIO B g ⊨[M] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
+  match M with
+  | .default => float_softmax_div_triton_default B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+  | .debug => float_softmax_div_triton_debug B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
 
 /-- `recipIO` launched on a grid of `g` programs. -/
 def recipGridIO (B g : Nat) : KernelIO₁ := { recipIO B with grid := some g }
@@ -80,16 +96,27 @@ private theorem float_softmax_recip_strict (B g : Nat) (hBlock : B.isPowerOfTwo)
 
 /-- `float_softmax_recip_correct` under Triton 3.7.1's default integer
 semantics (`debug=False`). -/
-theorem float_softmax_recip_triton (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+private theorem float_softmax_recip_triton_default (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     recipGridIO B g ⊨[triton R, .real] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
   (float_softmax_recip_strict B g hBlock hBlock' hB hgrid R).triton_of_strict
 
 /-- `float_softmax_recip_correct` with `debug=True`. -/
-theorem float_softmax_recip_triton_debug (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+private theorem float_softmax_recip_triton_debug (B g : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (hB : 0 < B) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
     recipGridIO B g ⊨[MachineModel.tritonDebug R, .real] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
   KernelIO₁.ImplementsR.of_strict _ (float_softmax_recip_strict B g hBlock hBlock' hB hgrid R) IntMode.trap
+
+/-- `float_softmax_recip_correct` under Triton 3.7.1's default integer
+semantics (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
+off and on. -/
+specification float_softmax_recip_triton (B g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+    recipGridIO B g ⊨[M] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
+  match M with
+  | .default => float_softmax_recip_triton_default B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+  | .debug => float_softmax_recip_triton_debug B g
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms
