@@ -2043,22 +2043,45 @@ Each item says what is missing and why.
      fp32 arithmetic comes out as real arithmetic. The table does not force
      this for a conversion to a narrower type (fp16, bf16, an 8-bit float),
      a library function such as `exp`, or a tensor-core step: those round.
-- **A Python integer that does not fit the tensor type beside it, where the
-  syntax does not determine that type.** Triton 3.7.1 gives a Python integer
-  the type of the integer tensor beside it and rejects the program when it
-  does not fit (`Scalar 2147483648 is out of range for type int32`). The DSL
-  makes the same check when the syntax determines the tensor's integer type:
-  a typed variable, a load from a declared region, a conversion, `tl.arange`,
-  a program index, the index of a `range` loop, and arithmetic on these,
-  also as the arguments of `tl.cdiv`. Beside any other operand the integer
-  is not checked. The two forms found by compiling probes with Triton 3.7.1,
-  a `range` loop index and `tl.cdiv`, are checked; no other is known, and
-  the forms were not enumerated.
-  *Why:* the check needs the tensor's type, and the DSL reads it from the
-  syntax of the operand.
-  A pointer offset (`ptr + C`), a comparison, `tl.maximum` and `tl.minimum`
-  are not part of this: Triton accepts any Python integer there, and so does
-  the DSL.
+- **A Python integer outside 64 bits.** Triton 3.7.1 rejects an integer
+  below -2^63 or above 2^64 - 1 where it meets a tensor (`Nonrepresentable
+  integer`). The DSL rejects it beside an integer tensor in arithmetic, and
+  accepts it as a stored value, as `other=`, in a comparison, as a pointer
+  offset, beside a float tensor, as both branches of `tl.where` and in
+  arithmetic on the index of `tl.static_range`.
+  *Why:* not done; no kernel writes such an integer.
+- **A Python integer from 2^63 to 2^64 - 1** in a comparison with an int64
+  tensor, beside a Bool tensor, and in `tl.maximum` or `tl.minimum`: Triton
+  accepts it as uint64 and the DSL rejects the kernel.
+  *Why:* the DSL has no uint64 literal in these places.
+- **A named integer in `tl.maximum`, `tl.minimum` and both branches of
+  `tl.where`.** Triton makes such an integer a tensor of the first of int32,
+  uint32, int64 and uint64 that holds it, and the result type follows. The
+  DSL does this for a written integer; a named one has no value when the
+  kernel is written and is taken as int32.
+- **An integer scalar from a tuple assignment.** After `a, c = pid, n` the
+  DSL does not record that `c` is a tensor and takes it as a Python integer,
+  so `c + 2147483648` is accepted; Triton rejects it. `c = pid` alone is
+  recorded and checked.
+  *Why:* the record is made by the single assignment only.
+- **The divisor of `tl.cdiv` at the least value of its type.** Triton
+  computes `div - 1` beside the dividend, so `tl.cdiv(pid, -2147483648)` is
+  rejected. The DSL rejects the written integer; a named divisor of that one
+  value passes.
+
+A Python integer beside an integer tensor is otherwise checked as Triton
+checks it (`binary_op_type_checking_impl`): the tensor's type must hold it,
+in `+`, `-`, `*`, `/`, `//`, `%`, `&`, `|`, `^`, `<<`, `>>`, `tl.where` and
+`tl.cdiv`, wherever the expression stands. A comparison, `tl.maximum`,
+`tl.minimum`, a pointer offset, a stored value and `other=` take any integer
+in Triton and in the DSL. When the syntax does not determine the tensor's
+integer type, the DSL rejects the kernel and asks for a conversion, unless
+the integer is from 0 to 127, which every integer type holds. This was
+compared with Triton 3.7.1 on 271 kernels, each with 23 integers at the
+edges of the types: `tests/lean/PythonIntegerRange.lean` keeps one case of
+each form that differed. Not compared: the body of a `while` loop, the
+returned value of an atomic operation and the arguments of `tl.randint`.
+
 - **The same check on a named integer in `exec`.** `exec` runs a kernel whose
   named integer is outside the tensor's type, which Triton does not compile.
   *Why:* a `Spec.Real` theorem is stated for every value of the constant; the

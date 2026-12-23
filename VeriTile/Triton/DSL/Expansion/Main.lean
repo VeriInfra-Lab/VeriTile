@@ -370,6 +370,7 @@ mutual
 
 partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM EOut := do
+  checkPythonIntegerBesideTensor env stx
   if stx.raw.getKind == ``tritonDottedIdentMethodCast then
     let args := stx.raw.getArgs
     if h : args.size = 4 then
@@ -528,6 +529,7 @@ partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
 
 partial def expandIntExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM EOut := do
+  checkPythonIntegerBesideTensor env stx
   let natToInt (e' : EOut) : MacroM EOut := do
     match e'.dtype with
     | .int | .int8 | .int32 => pure e'.forgetStorageWidth
@@ -1433,13 +1435,57 @@ partial def expandRandomLibraryExpr? (env : Env) (stx : TSyntax `tritonExpr) :
       Macro.throwError "tl.randn requires source-profile preprocessing in a triton block"
   | _ => return none
 
+/-- An integer the kernel keeps as a Python integer: a literal, a name that is
+not a kernel variable, a variable recorded as a Python integer (`bits = 4`),
+the index of `tl.static_range`, and arithmetic on these. No tensor is beside
+an integer that stands beside one of these. -/
+partial def unrecordedInteger (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $i:ident) =>
+      let name := i.getId.toString
+      !env.any (·.1 == name) || envIsPythonInteger env name || envIsPythonIndex env name
+  | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) => unrecordedInteger env e
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
+      unrecordedInteger env a && unrecordedInteger env b
+  | e => pythonIntegerSyntax env e
+
+/-- The check Triton 3.7.1 makes on a Python integer beside an integer tensor
+(`binary_op_type_checking_impl`): the tensor's type must hold it. When the
+syntax does not determine that type the check cannot be made as Triton makes
+it, and the program is rejected, unless the integer is one every integer type
+holds. -/
+partial def checkPythonIntegerBesideTensor (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
+  let stx : TSyntax `tritonExpr ←
+    if env.any (fun entry => entry.1.startsWith "python integer: ") then
+      pure ⟨← substitutePythonIntegers env stx.raw⟩
+    else pure stx
+  rejectPythonIntegerOutOfRange env stx
+  let some (a, b) := typedIntegerOperands? stx | return
+  let undetermined (tensor integer : TSyntax `tritonExpr) : MacroM Unit := do
+    unless pythonIntegerSyntax env integer do return
+    if unrecordedInteger env tensor || boolSyntax env tensor then return
+    if (tensorIntegerType? env tensor).isSome then return
+    if let some value := writtenIntegerValue? integer then
+      if 0 ≤ value && value ≤ 127 then return
+    let out? : Option EOut ← try pure (some (← expandExprCore env tensor)) catch _ => pure none
+    let integerCarrier : Bool := match out? with
+      | some out => (match out.dtype with
+          | DInfo.int | DInfo.int8 | DInfo.int32 | DInfo.nat => Bool.true
+          | _ => Bool.false)
+      | none => Bool.false
+    if integerCarrier then
+      Macro.throwErrorAt tensor "the integer type of this operand is not determined by its syntax, so the Python integer beside it cannot be checked as Triton checks it. Convert the operand explicitly, for example with .to(tl.int32)"
+  undetermined a b
+  undetermined b a
+
 partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
   if let some random ← expandRandomLibraryExpr? env stx then return random
   let stx : TSyntax `tritonExpr ←
     if env.any (fun entry => entry.1.startsWith "python integer: ") then
       pure ⟨← substitutePythonIntegers env stx.raw⟩
     else pure stx
-  rejectPythonIntegerOutOfRange env stx
+  checkPythonIntegerBesideTensor env stx
   -- Python's `True` and `False`. Beside a Bool tensor they are Bool
   -- constants; beside any other tensor Triton converts them like a Bool
   -- tensor, to 1 and 0 of that type.

@@ -801,6 +801,31 @@ partial def readsLaunch (stx : Syntax) : Bool :=
     "tl.num_programs(axis=", "tl.load("].contains stx.getAtomVal.trimAscii.toString) ||
   stx.getArgs.any readsLaunch
 
+/-- The value of a Python integer literal, with its sign. -/
+partial def integerLiteral? : TSyntax `tritonExpr → Option Int
+  | `(tritonExpr| ($e:tritonExpr)) => integerLiteral? e
+  | `(tritonExpr| $n:num) => some n.getNat
+  | `(tritonExpr| -$n:num) => some (-(n.getNat : Int))
+  | _ => none
+
+/-- The type Triton 3.7.1 gives a Python integer that it makes a tensor on
+its own (`to_tensor_type`): the first of int32, uint32, int64 and uint64 that
+holds it. Signedness and width. -/
+def literalTensorType? (e : TSyntax `tritonExpr) : Option (Bool × Nat) :=
+  (integerLiteral? e).bind fun n =>
+    if -(2 : Int) ^ 31 ≤ n && n < (2 : Int) ^ 31 then some (Bool.true, 32)
+    else if 0 ≤ n && n < (2 : Int) ^ 32 then some (Bool.false, 32)
+    else if -(2 : Int) ^ 63 ≤ n && n < (2 : Int) ^ 63 then some (Bool.true, 64)
+    else if 0 ≤ n && n < (2 : Int) ^ 64 then some (Bool.false, 64)
+    else none
+
+/-- Triton 3.7.1 `integer_promote_impl` on two integer types. -/
+def promoteIntegerTypes (a b : Bool × Nat) : Bool × Nat :=
+  if a.1 == b.1 then (a.1, max a.2 b.2)
+  else
+    let (signed, unsigned) := if a.1 then (a, b) else (b, a)
+    if signed.2 > unsigned.2 then signed else unsigned
+
 /-- Triton 3.7.1 promotion of two signed integer operands: the wider type; a
 Python integer takes the type of the tensor beside it. An operand without a
 recorded width is int32, Triton's type of program indices, ranges and Python
@@ -860,19 +885,26 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   -- Triton 3.7.1, so `tl.where(c, 3000000000, 0)` stored into int32 keeps the
   -- low 32 bits.
   | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
-      let wide (e : TSyntax `tritonExpr) : Option Nat :=
-        match e with
-        | `(tritonExpr| $n:num) => if n.getNat ≥ 2 ^ 31 then some 64 else none
-        | _ => none
-      joinSignedWidth (signedWidthIn env regionWidth a <|> wide a)
-        (signedWidthIn env regionWidth b <|> wide b)
-        (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
+      -- Two Python integers are made tensors on their own and promoted:
+      -- `tl.where(c, 3000000000, 0)` is uint32.
+      match literalTensorType? a, literalTensorType? b with
+      | some x, some y =>
+          let r := promoteIntegerTypes x y
+          if r.1 then some r.2 else none
+      | _, _ =>
+          joinSignedWidth (signedWidthIn env regionWidth a) (signedWidthIn env regionWidth b)
+            (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
   -- A Python integer beside a tensor is an int32 tensor in `tl.maximum` and
   -- `tl.minimum`: `tl.maximum(x, 1)` of an int8 `x` is int32.
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
+      -- A Python integer is made a tensor on its own: 3000000000 is uint32,
+      -- and beside an int32 tensor the result is uint32.
       let width (e : TSyntax `tritonExpr) : Option Nat :=
-        signedWidthIn env regionWidth e <|> (if pythonIntegerSyntax env e then some 32 else none)
+        match literalTensorType? e with
+        | some (signed, w) => if signed then some w else none
+        | none =>
+            signedWidthIn env regionWidth e <|> (if pythonIntegerSyntax env e then some 32 else none)
       match width a, width b with
       | some x, some y => some (max x y)
       | _, _ => none
@@ -951,6 +983,12 @@ partial def signedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   -- An index is int32 whatever was searched.
   | `(tritonExpr| tl.argmax($_:tritonExpr $[, $_:tritonReduceKwarg]*))
   | `(tritonExpr| tl.argmin($_:tritonExpr $[, $_:tritonReduceKwarg]*)) => some 32
+  -- A comparison is a Bool tensor whatever was compared.
+  | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr == $_:tritonExpr) | `(tritonExpr| $_:tritonExpr != $_:tritonExpr) =>
+      none
+  | `(tritonExpr| tl.full([$_:tritonExpr,*], $_:tritonExpr, $dt:tritonDType)) => signedDTypeWidth? dt
   | stx =>
       if stx.raw.isOfKind ``tritonMethodCast || stx.raw.isOfKind ``tritonIdentMethodCast ||
           stx.raw.isOfKind ``tritonIdentMethodCastSpaced then
@@ -1043,17 +1081,36 @@ partial def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat) :
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
-  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
       joinUnsignedWidth (unsignedWidthIn env regionWidth a) (unsignedWidthIn env regionWidth b)
         (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
         (signedWidthIn env regionWidth a) (signedWidthIn env regionWidth b)
+  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+      -- Two Python integers are made tensors on their own and promoted.
+      match literalTensorType? a, literalTensorType? b with
+      | some x, some y =>
+          let r := promoteIntegerTypes x y
+          if r.1 then none else some r.2
+      | _, _ =>
+          joinUnsignedWidth (unsignedWidthIn env regionWidth a) (unsignedWidthIn env regionWidth b)
+            (pythonIntegerSyntax env a) (pythonIntegerSyntax env b)
+            (signedWidthIn env regionWidth a) (signedWidthIn env regionWidth b)
   -- Triton 3.7.1 makes a Python integer int32 here: `tl.maximum(b, 1)` of a
   -- uint8 value is int32.
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
-      joinUnsignedWidth (unsignedWidthIn env regionWidth a) (unsignedWidthIn env regionWidth b)
-        (int8Syntax env a) (int8Syntax env b)
+      -- A Python integer of 2^31 or more is a uint32 or uint64 tensor here.
+      let literal (e : TSyntax `tritonExpr) : Option Nat :=
+        match literalTensorType? e with
+        | some (Bool.false, w) => some w
+        | _ => none
+      let signed (e : TSyntax `tritonExpr) : Option Nat :=
+        match literalTensorType? e with
+        | some (Bool.true, w) => some w
+        | _ => signedWidthIn env regionWidth e
+      joinUnsignedWidth (unsignedWidthIn env regionWidth a <|> literal a)
+        (unsignedWidthIn env regionWidth b <|> literal b)
+        (int8Syntax env a) (int8Syntax env b) (signed a) (signed b)
   | `(tritonExpr| tl.cumsum($a:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
       let typed := kwargs.any fun kw => match kw with
         | `(tritonReduceKwarg| $name:ident=$_:tritonDType) => name.getId == `dtype
@@ -1489,6 +1546,8 @@ def typedIntegerOperands? (stx : TSyntax `tritonExpr) :
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
+  -- `/` of two integers checks the integer before both become floats.
+  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr)
   | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr))
   -- `tl.cdiv(x, div)` is `(x + (div - 1)) // div` in Triton's library.
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) => some (a, b)
@@ -1501,6 +1560,13 @@ def tensorIntegerType? (env : Env) (tensor : TSyntax `tritonExpr) : Option (Bool
     | `(tritonExpr| ($i:ident)) | `(tritonExpr| $i:ident) =>
         (env.find? fun entry => entry.1 == i.getId.toString).map (·.2.1)
     | _ => none
+  -- Triton 3.7.1: `tl.max` and `tl.min` of uint8 or uint16 are int32.
+  let narrowExtremum : Bool := match tensor with
+    | `(tritonExpr| tl.max($a:tritonExpr $[, $_:tritonReduceKwarg]*))
+    | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
+        (unsignedWidth? env a).any (· < 32)
+    | _ => Bool.false
+  if narrowExtremum then some (Bool.true, 32) else
   match unsignedWidth? env tensor with
   | some width => some (Bool.false, width)
   | none => match variableDType? with
@@ -1526,6 +1592,9 @@ def rejectPythonIntegerOutOfRange (env : Env) (stx : TSyntax `tritonExpr) : Macr
       Macro.throwErrorAt literal ("Python integer " ++ toString value ++ " is out of range for " ++ name ++ ": Triton rejects this. Convert one of them explicitly")
   check a b
   check b a
+  -- `tl.cdiv(x, div)` is `(x + (div - 1)) // div`: `div - 1` is beside `x`.
+  if let `(tritonExpr| tl.cdiv($x:tritonExpr, $div:tritonExpr)) := stx then
+    check x (← `(tritonExpr| ($div - 1)))
 
 /-- A Python integer whose value is not written in the kernel: a constexpr
 parameter or another Lean value, and arithmetic on these such as `S * D`. It
