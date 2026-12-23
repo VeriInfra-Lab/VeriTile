@@ -60,7 +60,7 @@ def wideSigned : ComputeKernel := triton {
   word = tl.full([], 9223372036854775808, dtype=tl.int32)
 }
 
-/-- error: tl.full: a fill value of 2^64 or more: Triton rejects this -/
+/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
 #guard_msgs (error) in
 def wideUnsigned : ComputeKernel := triton {
   byte = tl.full([], 18446744073709551616, dtype=tl.uint8)

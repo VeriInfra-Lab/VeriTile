@@ -1435,49 +1435,30 @@ partial def expandRandomLibraryExpr? (env : Env) (stx : TSyntax `tritonExpr) :
       Macro.throwError "tl.randn requires source-profile preprocessing in a triton block"
   | _ => return none
 
-/-- An integer the kernel keeps as a Python integer: a literal, a name that is
-not a kernel variable, a variable recorded as a Python integer (`bits = 4`),
-the index of `tl.static_range`, and arithmetic on these. No tensor is beside
-an integer that stands beside one of these. -/
-partial def unrecordedInteger (env : Env) : TSyntax `tritonExpr → Bool
-  | `(tritonExpr| $i:ident) =>
-      let name := i.getId.toString
-      !env.any (·.1 == name) || envIsPythonInteger env name || envIsPythonIndex env name
-  | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) => unrecordedInteger env e
-  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
-      unrecordedInteger env a && unrecordedInteger env b
-  | e => pythonIntegerSyntax env e
-
 /-- The check Triton 3.7.1 makes on a Python integer beside an integer tensor
-(`binary_op_type_checking_impl`): the tensor's type must hold it. When the
-syntax does not determine that type the check cannot be made as Triton makes
-it, and the program is rejected, unless the integer is one every integer type
-holds. -/
-partial def checkPythonIntegerBesideTensor (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
+(`binary_op_type_checking_impl`): the tensor's type must hold it. -/
+partial def checkPythonIntegerBesideTensor (env : Env) (stx : TSyntax `tritonExpr)
+    (integer : Bool := Bool.false) : MacroM Unit := do
   let stx : TSyntax `tritonExpr ←
     if env.any (fun entry => entry.1.startsWith "python integer: ") then
       pure ⟨← substitutePythonIntegers env stx.raw⟩
     else pure stx
-  rejectPythonIntegerOutOfRange env stx
-  let some (a, b) := typedIntegerOperands? stx | return
-  let undetermined (tensor integer : TSyntax `tritonExpr) : MacroM Unit := do
-    unless pythonIntegerSyntax env integer do return
-    if unrecordedInteger env tensor || boolSyntax env tensor then return
-    if (tensorIntegerType? env tensor).isSome then return
-    if let some value := writtenIntegerValue? integer then
-      if 0 ≤ value && value ≤ 127 then return
-    let out? : Option EOut ← try pure (some (← expandExprCore env tensor)) catch _ => pure none
-    let integerCarrier : Bool := match out? with
-      | some out => (match out.dtype with
-          | DInfo.int | DInfo.int8 | DInfo.int32 | DInfo.nat => Bool.true
-          | _ => Bool.false)
-      | none => Bool.false
-    if integerCarrier then
-      Macro.throwErrorAt tensor "the integer type of this operand is not determined by its syntax, so the Python integer beside it cannot be checked as Triton checks it. Convert the operand explicitly, for example with .to(tl.int32)"
-  undetermined a b
-  undetermined b a
+  rejectPythonIntegerOutOfRange env stx integer
+
+/-- Every integer expression has a Triton type. An expansion that gives an
+integer without one is a missing rule of the library, never the user's. -/
+partial def requireIntegerType (env : Env) (stx : TSyntax `tritonExpr) (out : EOut) : MacroM EOut := do
+  let carrier : Bool := match out.dtype with
+    | DInfo.int | DInfo.int8 | DInfo.int32 | DInfo.nat => Bool.true
+    | _ => Bool.false
+  if carrier then
+    if (integerType? env stx).isNone then
+      Macro.throwErrorAt stx ("library defect: this integer expression has no Triton integer type recorded: " ++
+        (stx.raw.reprint.getD "").trimAscii.toString ++ " [" ++ stx.raw.getKind.toString ++ "]")
+    -- The operands are integers: a value read through a pointer whose
+    -- element type nothing names is int32 here.
+    checkPythonIntegerBesideTensor env stx Bool.true
+  pure out
 
 partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
   if let some random ← expandRandomLibraryExpr? env stx then return random
@@ -3414,13 +3395,13 @@ partial def fitNamedInteger (env : Env) (stx : TSyntax `tritonExpr) (out : EOut)
   return { out with term := ⟨term⟩ }
 
 partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
-  fitNamedInteger env stx (← expandExprCore env stx)
+  requireIntegerType env stx (← fitNamedInteger env stx (← expandExprCore env stx))
 
 partial def expandNatExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
-  fitNamedInteger env stx (← expandNatExpectedExprCore env stx)
+  requireIntegerType env stx (← fitNamedInteger env stx (← expandNatExpectedExprCore env stx))
 
 partial def expandIntExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
-  fitNamedInteger env stx (← expandIntExpectedExprCore env stx)
+  requireIntegerType env stx (← fitNamedInteger env stx (← expandIntExpectedExprCore env stx))
 
 end
 
@@ -4529,9 +4510,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       (signedWidthIn env (Inference.regionSignedWidth? regionDTypes) bound,
         pythonIntegerSyntax env bound)
     let bodyEnv :=
-      if boundWidths.any (·.1 == some 64) then markSigned 64 bodyEnv
-      else if boundWidths.all (fun bound => bound.1.isSome || bound.2) then markSigned 32 bodyEnv
-      else bodyEnv
+      if boundWidths.any (·.1 == some 64) then markSigned 64 bodyEnv else markSigned 32 bodyEnv
     let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
       expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
@@ -6298,9 +6277,12 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ensureShape SInfo.scalar start'.shape "reverse range start"
       ensureShape SInfo.scalar stop'.shape "reverse range stop"
       ensureShape SInfo.scalar step'.shape "reverse range step"
-      let bodyEnv :=
-        (name, DInfo.int, SInfo.scalar, none) ::
-        (revName, DInfo.int, SInfo.scalar, none) :: env
+      -- Triton gives the index the promoted type of the bounds.
+      let wide := [start, stop, step].any fun bound =>
+        signedWidthIn env (Inference.regionSignedWidth? regionDTypes) bound == some 64
+      let bodyEnv := markSigned (if wide then 64 else 32)
+        ((name, DInfo.int, SInfo.scalar, none) ::
+          (revName, DInfo.int, SInfo.scalar, none) :: env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
         expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
@@ -6743,6 +6725,10 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                   `(tritonStmt| $i:ident = $value:tritonExpr)
                 else pure st
             | _ => pure st
+          -- A Python integer a statement assigns, stores or loops over is
+          -- made a tensor.
+          rejectNonrepresentableInteger env
+            (fun name => regionDTypes.any (·.1 == name) || ptrElems.any (·.1 == name)) st.raw
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←
             expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
           -- The uint32 record follows the value through arithmetic and through
@@ -6778,6 +6764,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                           else nextEnv
                 | [] => nextEnv
             | _ => nextEnv
+          -- Every assigned integer variable has a Triton type.
+          let nextEnv := recordAssignedIntegerTypes env nextEnv st
           -- After a `range` loop its index name is undefined in Triton. A
           -- lowered `while` carries the record its lowering wrote, and its
           -- counter stays defined.

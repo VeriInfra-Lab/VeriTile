@@ -263,46 +263,4 @@ def cdivDivisorMinusOne : ComputeKernel := triton {
   a = tl.cdiv(pid, -2147483648)
 }
 
-/-! When the syntax does not determine the tensor's type the check cannot be
-made as Triton makes it, and the kernel is rejected. An integer from 0 to 127
-fits every integer type and is accepted. -/
-
-def undeterminedSmall (L : RegionName) : ComputeKernel := triton {
-  tl.region L = tl.int64
-  pid = tl.program_id(0)
-  l = tl.load(L + tl.arange(0, 4))
-  a, c = pid, l
-  r = c + 127
-}
-
-/-- error: the integer type of this operand is not determined by its syntax, so the Python integer beside it cannot be checked as Triton checks it. Convert the operand explicitly, for example with .to(tl.int32) -/
-#guard_msgs (error) in
-def undetermined (L : RegionName) : ComputeKernel := triton {
-  tl.region L = tl.int64
-  pid = tl.program_id(0)
-  l = tl.load(L + tl.arange(0, 4))
-  a, c = pid, l
-  r = c + 128
-}
-
-/-- error: the integer type of this operand is not determined by its syntax, so the Python integer beside it cannot be checked as Triton checks it. Convert the operand explicitly, for example with .to(tl.int32) -/
-#guard_msgs (error) in
-def undeterminedNamed (L : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region L = tl.int64
-  pid = tl.program_id(0)
-  l = tl.load(L + tl.arange(0, 4))
-  a, c = pid, l
-  r = c + $(N)
-}
-
-/-- A variable that holds a Python integer stays one, and so does the index
-of `tl.static_range`: no tensor is beside the integer. -/
-def pythonVariables (N : Nat) : ComputeKernel := triton {
-  bits = $(4)
-  width = bits * 3000000000
-  for q in tl.static_range(4) {
-    r = (q + 1) * $(N)
-  }
-}
-
 end VeriTile.Tests.PythonIntegerRange

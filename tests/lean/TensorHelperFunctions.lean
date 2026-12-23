@@ -388,7 +388,7 @@ def highWritten (X : RegionName) : ComputeKernel := triton {
 
 example (X : RegionName) : highOfUint32 X = highWritten X := rfl
 
-/-- error: tl.to_tensor: the integer has no 64-bit representation; Triton rejects it -/
+/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
 #guard_msgs in
 def tensorOfTooLarge : ComputeKernel := triton { x = tl.to_tensor(18446744073709551616) }
 

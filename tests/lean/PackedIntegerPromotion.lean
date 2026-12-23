@@ -31,7 +31,7 @@ def expected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKer
   tl.region P = tl.int32, S = DTYPE, Y = DTYPE
   bits = $(4)
   width = $(8)
-  shift = ($(lane) % width) * bits
+  shift = ($((VeriTile.Triton.DSL.CallValue.natural32 lane : Nat)) % width) * bits
   packed = (tl.load(P)).to(tl.int32)
   nibble = (packed >> shift) & 15
   scale = tl.load(S)
