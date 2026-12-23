@@ -2014,7 +2014,9 @@ Each item says what is missing and why.
 - **IEEE-754 floating-point arithmetic is not used.** Instead:
   1. A float value is a real number, `+inf`, `-inf` or NaN.
   2. Every operation, at every precision, is its exact result followed by one
-     rounding. The rounding has no definition, only constraints.
+     rounding. The rounding is opaque: it has no definition, only constraints
+     (its results are representable, close to the exact value, and ordered
+     as the exact values are).
   3. A proof of floating-point equivalence may use only the admitted rules of
      the rule table (see
      [What a floating-point equivalence claims](#what-a-floating-point-equivalence-claims)).
