@@ -2013,9 +2013,11 @@ Each item says what is missing and why.
 
 - **IEEE-754 floating-point arithmetic is not used.** Instead:
   - a float value is a real number, `+inf`, `-inf` or NaN;
-  - a correctness theorem computes with these exactly, with no rounding;
-  - a floating-point equivalence theorem follows every operation by one
-    rounding, which is constrained but not defined (see
+  - fp32 arithmetic is real arithmetic: `+`, `-`, `*` and `/` do not round;
+  - a conversion to a narrower type (fp16, bf16, an 8-bit float), a library
+    function such as `exp`, and a tensor-core step round. The rounding has no
+    definition, only constraints, and a proof of floating-point equivalence
+    may use only the admitted rules (see
     [What a floating-point equivalence claims](#what-a-floating-point-equivalence-claims)).
 - **A Python integer that does not fit the tensor type beside it.** Triton
   rejects it (`Scalar 300 is out of range for type int8`); the DSL rejects a
