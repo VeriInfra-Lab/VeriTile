@@ -59,25 +59,29 @@ are reported as Triton errors.
 
 ## Result of 2026-12-24
 
-Triton 3.7.1, RTX 4090, 9885 launches.
+Triton 3.7.1, RTX 4090, 9912 launches.
 
 | | batch 1 | batch 2 |
 | --- | --- | --- |
-| same | 8562 | 539 |
+| same | 8628 | 563 |
 | same up to float rounding | 136 | 9 |
-| different | 48 | 4 |
-| model has no value | 425 | 15 |
-| Triton error | 147 | 0 |
+| different | 0 | 4 |
+| model has no value | 470 | 18 |
+| model has no value, Triton stops | 84 | 0 |
 
-- The 48 are accesses before the start of a tensor (`tl.load(X - 1)`), which
-  the model reads as offset 0 and the GPU reads from other memory. The 147
-  errors are the same accesses stopping the CUDA context. How many of these
-  launches finish with a wrong value and how many stop varies between runs.
+- The 84 are accesses before the start of a tensor (`tl.load(X - 1)` with a
+  large offset): the model gives them no value and the GPU stops the CUDA
+  context. A context that stops also fails the launches after it in the same
+  worker; the 81 such launches were run again on their own and agree.
 - The 4 are `-h` and `tl.abs(h)` for an int16 -32768 widened to int64: the
   model and Triton's LLVM IR give -32768, the generated PTX gives 32768.
-- "No value" is a shift by the width or more or by a negative count, a
-  division by zero, the least value divided by -1 and a negative float
-  converted to an unsigned type, all undefined in LLVM.
+- "No value" is an access before the start of a tensor, a shift by the width
+  or more or by a negative count, a division by zero, the least value divided
+  by -1 and a negative float converted to an unsigned type, all undefined in
+  LLVM.
+- Batch 2 includes pointer variables that step below their tensor and come
+  back (`p = X - 1; tl.load(p + 1 + o)`, a masked read through `X - 2`,
+  `p += 1`, `p -= 2`): the model and the GPU agree on all of them.
 
 `documents/TritonSubset.md` records these under "Unsupported or Not Yet
 Faithfully Modeled".
