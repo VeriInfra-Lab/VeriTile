@@ -1,0 +1,363 @@
+"""Evaluates a dumped kernel expansion the way `execR (.triton R)` does
+(VeriTile/Triton/Float/EvalOpR.lean, StepR.lean): integers are exact
+mathematical integers that `natFit`/`intFit` bring back into their type."""
+import re, itertools
+from fractions import Fraction
+class NoValue(Exception): pass          # the model gives the program no value
+class Unsupported(Exception): pass      # this evaluator does not cover the operation
+UNDEF = None                            # a lane the model leaves undetermined (masked-off load)
+
+def parse(text):
+    toks = re.findall(r'"(?:[^"\\]|\\.)*"|[()]|[^\s()]+', text)
+    pos = 0
+    def rd():
+        nonlocal pos
+        t = toks[pos]; pos += 1
+        if t == '(':
+            out = []
+            while toks[pos] != ')': out.append(rd())
+            pos += 1
+            return out
+        return t
+    return rd()
+def strip(x):
+    if isinstance(x, list): return [strip(y) for y in x]
+    return x.replace('VeriTile.Triton.', '')
+def lst(x):
+    out = []
+    while isinstance(x, list) and x[0] == 'List.cons': out.append(x[1]); x = x[2]
+    return out
+def head(x): return x[0] if isinstance(x, list) else x
+def num(x):
+    if isinstance(x, str) and re.fullmatch(r'\d+', x): return int(x)
+    h = head(x)
+    if h == 'Int.ofNat': return num(x[1])
+    if h == 'Int.negSucc': return -num(x[1]) - 1
+    if h in ('Neg.neg', 'Int.neg'): return -num(x[1])
+    if h == 'Nat.cast' or h == 'Int.cast' or h == 'IntCast.intCast' or h == 'NatCast.natCast': return num(x[1])
+    if h == 'HPow.hPow': return num(x[1]) ** num(x[2])
+    if h == 'HMul.hMul': return num(x[1]) * num(x[2])
+    if h == 'HAdd.hAdd': return num(x[1]) + num(x[2])
+    if h == 'HSub.hSub': return num(x[1]) - num(x[2])
+    if h == 'HDiv.hDiv': return Fraction(num(x[1])) / num(x[2])
+    if h == 'OfScientific.ofScientific':
+        m, neg, e = num(x[1]), x[2] == 'Bool.true', num(x[3])
+        return Fraction(m, 10 ** e) if neg else Fraction(m * 10 ** e)
+    if h == 'DSL.CallValue.integer32': return ('ARG', x[1])
+    if isinstance(x, str) and x.startswith('$'): return ('ARG', x)
+    raise Unsupported('number ' + str(x)[:60])
+
+class T:
+    def __init__(s, shape, data): s.shape, s.data = tuple(shape), list(data)
+def size(shape):
+    n = 1
+    for d in shape: n *= d
+    return n
+def idxs(shape): return list(itertools.product(*[range(d) for d in shape]))
+def flat(shape, ix):
+    k = 0
+    for d, i in zip(shape, ix): k = k * d + i
+    return k
+def bshape(a, b):
+    out = []
+    for x, y in itertools.zip_longest(reversed(a), reversed(b), fillvalue=1):
+        if x != y and 1 not in (x, y): raise Unsupported('broadcast %s %s' % (a, b))
+        out.append(max(x, y) if 0 not in (x, y) else 0)
+    return tuple(reversed(out))
+def bget(t, shape, ix):
+    ix = ix[len(shape) - len(t.shape):]
+    return t.data[flat(t.shape, [0 if d == 1 else i for d, i in zip(t.shape, ix)])]
+def lift(f, *ts):
+    shape = ()
+    for t in ts: shape = bshape(shape, t.shape)
+    out = []
+    for ix in idxs(shape):
+        vs = [bget(t, shape, ix) for t in ts]
+        out.append(UNDEF if any(v is UNDEF for v in vs) else f(*vs))
+    return T(shape, out)
+def ediv(a, b):
+    if b == 0: return 0
+    q = a // b
+    if a - q * b < 0: q += 1
+    return q
+def emod(a, b): return a if b == 0 else a - b * ediv(a, b)
+def wrap(signed, w, v):
+    return (v + 2 ** (w - 1)) % 2 ** w - 2 ** (w - 1) if signed else v % 2 ** w
+def fit(check, v):
+    signed, w, kind = check
+    lo, hi = (-2 ** (w - 1), 2 ** (w - 1) - 1) if signed else (0, 2 ** w - 1)
+    if kind == 'undefined':
+        if w > 0 and lo <= v <= hi: return v
+        raise NoValue('undefined result outside its type')
+    return wrap(signed, w, v)
+def check(x):
+    if head(x) != 'IntCheck.mk': raise Unsupported('check ' + str(x)[:40])
+    ty = x[1]
+    return (ty[1] == 'Bool.true', num(ty[2]), x[2].split('.')[-1])
+def axis(x): return num(x[1]) if head(x) == 'Fin.mk' else num(x)
+def reduce_axis(t, ax, keep, f):
+    shape = t.shape
+    out_shape = shape[:ax] + ((1,) if keep else ()) + shape[ax + 1:]
+    out = []
+    for ix in idxs(shape[:ax] + shape[ax + 1:]):
+        vals = [t.data[flat(shape, ix[:ax] + (k,) + ix[ax:])] for k in range(shape[ax])]
+        out.append(UNDEF if any(v is UNDEF for v in vals) else f(vals))
+    return T(out_shape, out)
+def along(t, ax, f):
+    shape = t.shape; out = list(t.data)
+    for ix in idxs(shape[:ax] + shape[ax + 1:]):
+        ks = [flat(shape, ix[:ax] + (k,) + ix[ax:]) for k in range(shape[ax])]
+        vals = [t.data[k] for k in ks]
+        res = [UNDEF] * len(ks) if any(v is UNDEF for v in vals) else f(vals)
+        for k, v in zip(ks, res): out[k] = v
+    return T(shape, out)
+
+class Machine:
+    def __init__(s, mem, pid, nprog, args):
+        s.mem = {k: list(v) for k, v in mem.items()}; s.regs = {'M': T((), [args['M']])}; s.pid, s.nprog, s.args = pid, nprog, args
+    def n(s, x):
+        v = num(x)
+        if isinstance(v, tuple):
+            name = v[1].lstrip('$')
+            if name not in s.args: raise Unsupported('argument ' + name)
+            return s.args[name]
+        return v
+    def region(s, x):
+        if head(x) == 'Region.cast': x = x[1]
+        if isinstance(x, str) and x.startswith('$'): return x[1:]
+        raise Unsupported('region ' + str(x)[:40])
+    def addr(s, mem):
+        if head(mem) != 'MemAccess.region': raise Unsupported(head(mem))
+        return s.region(mem[1]), s.ev(mem[2])
+    def cell(s, region, off):
+        if off is UNDEF: raise NoValue('undetermined address')
+        if not (0 <= off < len(s.mem[region])): raise Unsupported('address outside the test buffers')
+        return off
+    def mask(s, m):
+        h = head(m)
+        if h == 'MaskOpt.none': return None, None
+        if h == 'MaskOpt.mask': return s.ev(m[1]), None
+        if h == 'MaskOpt.maskOther': return s.ev(m[1]), s.ev(m[2])
+        raise Unsupported(h)
+    def load(s, mem, mask):
+        region, offs = s.addr(mem); mk, other = s.mask(mask); out = []
+        for k, off in enumerate(offs.data):
+            on = True if mk is None else bget(mk, offs.shape, idxs(offs.shape)[k])
+            if on is UNDEF: out.append(UNDEF)
+            elif on: out.append(s.mem[region][s.cell(region, off)])
+            elif other is not None: out.append(bget(other, offs.shape, idxs(offs.shape)[k]))
+            else: out.append(UNDEF)
+        return T(offs.shape, out)
+    def ev(s, x):
+        h = head(x); a = x[1:] if isinstance(x, list) else []
+        if h == 'let':
+            saved = getattr(s, 'lets', {})
+            s.lets = dict(saved); s.lets[a[0]] = [a[1], None, dict(saved)]
+            try: return s.ev(a[2])
+            finally: s.lets = saved
+        if isinstance(x, str) and x.startswith('$') and x in getattr(s, 'lets', {}):
+            slot = s.lets[x]
+            if slot[1] is None:
+                saved = s.lets; s.lets = slot[2]
+                try: slot[1] = s.ev(slot[0])
+                finally: s.lets = saved
+            return slot[1]
+        if not h.startswith('Op.'):
+            if h == 'ComputeExpr.alg': return s.ev(a[0])
+            if h == 'ComputeExpr.compute': return s.ev(a[0])
+            if h == 'ComputeOp.alg': return s.ev(a[-1])
+            if h == 'ComputeOp.full':
+                v = s.ev(a[1]); sh = tuple(num(d) for d in lst(a[0]))
+                return T(sh, [v.data[0]] * size(sh))
+            if h == 'ComputeOp.load': return s.load(a[1], a[2])
+            raise Unsupported(h)
+        op = h[3:]
+        if op == 'const': return T((), [Fraction(s.n(a[0]))])
+        if op in ('constNat', 'constInt'): return T((), [s.n(a[0])])
+        if op == 'constBool': return T((), [a[0] == 'Bool.true'])
+        if op == 'programId': return T((), [s.pid])
+        if op == 'numPrograms': return T((), [s.nprog])
+        if op == 'ref':
+            name = a[2].strip('"')
+            if name not in s.regs: raise NoValue('unbound register ' + name)
+            return s.regs[name]
+        if op == 'arange': return T((s.n(a[0]),), range(s.n(a[0])))
+        if op in ('full', 'broadcast'):
+            shape, e = (a[0], a[1]) if op == 'full' else (a[1], a[0])
+            v = s.ev(e); sh = tuple(num(d) for d in lst(shape))
+            return T(sh, [v.data[0]] * size(sh))
+        if op == 'withPrecision': return s.ev(a[2])
+        if op == 'castFloat': return s.ev(a[2])
+        if op == 'castNatToInt': return s.ev(a[0])
+        if op == 'castIntToNat': return lift(lambda v: max(v, 0), s.ev(a[0]))
+        if op in ('natToReal', 'intToReal'): return lift(Fraction, s.ev(a[0]))
+        if op in ('add', 'sub', 'mul', 'div', 'floorDiv', 'mod'):
+            ty = a[0].split('.')[-1]; x_, y_ = s.ev(a[2]), s.ev(a[3])
+            if op == 'add': f = lambda p, q: p + q
+            elif op == 'mul': f = lambda p, q: p * q
+            elif op == 'sub': f = (lambda p, q: max(p - q, 0)) if ty == 'nat' else (lambda p, q: p - q)
+            elif op == 'mod': f = emod
+            elif ty in ('nat', 'int'): f = ediv
+            else:
+                def f(p, q):
+                    if q == 0: raise Unsupported('float division by zero')
+                    return Fraction(p) / q
+            return lift(f, x_, y_)
+        if op in ('bitAnd', 'bitOr', 'bitXor', 'shiftLeft', 'shiftRight'):
+            f = {'bitAnd': lambda p, q: p & q, 'bitOr': lambda p, q: p | q, 'bitXor': lambda p, q: p ^ q,
+                 'shiftLeft': lambda p, q: p << q if q < 4096 else (_ for _ in ()).throw(Unsupported('huge shift')),
+                 'shiftRight': lambda p, q: p >> q}[op]
+            return lift(f, s.ev(a[1]), s.ev(a[2]))
+        if op in ('lt', 'le', 'eq', 'gt', 'ge', 'ne'):
+            f = {'lt': lambda p, q: p < q, 'le': lambda p, q: p <= q, 'eq': lambda p, q: p == q,
+                 'gt': lambda p, q: p > q, 'ge': lambda p, q: p >= q, 'ne': lambda p, q: p != q}[op]
+            return lift(f, s.ev(a[2]), s.ev(a[3]))
+        if op == 'boolAnd': return lift(lambda p, q: p and q, s.ev(a[1]), s.ev(a[2]))
+        if op == 'boolOr': return lift(lambda p, q: p or q, s.ev(a[1]), s.ev(a[2]))
+        if op == 'boolNot': return lift(lambda p: not p, s.ev(a[0]))
+        if op == 'max2': return lift(max, s.ev(a[1]), s.ev(a[2]))
+        if op == 'where':
+            c, p, q = s.ev(a[0]), s.ev(a[1]), s.ev(a[2])
+            shape = bshape(bshape(c.shape, p.shape), q.shape); out = []
+            for ix in idxs(shape):
+                cv = bget(c, shape, ix)
+                out.append(UNDEF if cv is UNDEF else bget(p if cv else q, shape, ix))
+            return T(shape, out)
+        if op == 'ite':
+            c = s.ev(a[0]).data[0]
+            if c is UNDEF: raise NoValue('undetermined condition')
+            return s.ev(a[1] if c else a[2])
+        if op in ('natRequire', 'intRequire'):
+            c = s.ev(a[0]); v = s.ev(a[1])
+            if any(x is UNDEF for x in c.data): return T(v.shape, [UNDEF] * len(v.data))
+            if not all(c.data): raise NoValue('a required condition is false')
+            return v
+        if op in ('natFit', 'intFit'):
+            ck = check(a[0]); v = s.ev(a[1])
+            def f(p):
+                r = fit(ck, p)
+                if op == 'natFit' and r < 0: raise NoValue('negative value in an unsigned register')
+                return r
+            return lift(f, v)
+        if op in ('reduceSumInt', 'reduceMaxInt', 'reduceMaxNat'):
+            t = s.ev(a[2]); ax = axis(a[0])
+            if t.shape[ax] == 0 and op != 'reduceSumInt': raise NoValue('maximum of nothing')
+            return reduce_axis(t, ax, a[1] == 'Bool.true', sum if op == 'reduceSumInt' else max)
+        if op == 'reduceBitNat':
+            kind = a[0].split('.')[-1]; t = s.ev(a[3])
+            import functools
+            g = {'xor': lambda p, q: p ^ q, 'and': lambda p, q: p & q, 'or': lambda p, q: p | q}.get(kind)
+            if g is None: raise Unsupported('bit fold ' + kind)
+            return reduce_axis(t, axis(a[1]), a[2] == 'Bool.true', lambda vs: functools.reduce(g, vs))
+        if op == 'scanInt':
+            kind = a[0].split('.')[-1]
+            if a[2] != 'ScanDirection.forward': raise Unsupported('scan direction')
+            def f(vs):
+                out, acc = [], None
+                for v in vs:
+                    acc = v if acc is None else (acc + v if kind == 'sum' else acc * v)
+                    out.append(acc)
+                return out
+            if kind not in ('sum', 'prod'): raise Unsupported('scan ' + kind)
+            return along(s.ev(a[3]), axis(a[1]), f)
+        if op == 'sortInt': return along(s.ev(a[1]), axis(a[0]), sorted)
+        if op in ('argMin', 'argMaxTyped', 'argMax'):
+            t = s.ev(a[1] if op != 'argMaxTyped' else a[2]); ax = axis(a[0] if op != 'argMaxTyped' else a[1])
+            pick = (lambda vs: vs.index(min(vs))) if op == 'argMin' else (lambda vs: vs.index(max(vs)))
+            return reduce_axis(t, ax, False, pick)
+        if op == 'expandDim':
+            t = s.ev(a[1]); ax = axis(a[0])
+            return T(t.shape[:ax] + (1,) + t.shape[ax:], t.data)
+        if op == 'reshape':
+            t = s.ev(a[1]); return T(tuple(num(d) for d in lst(a[0])), t.data)
+        if op in ('floatToInt', 'floatToNat'):
+            w = s.n(a[2]); signed = op == 'floatToInt'
+            lo, hi = (-2 ** (w - 1), 2 ** (w - 1) - 1) if signed else (0, 2 ** w - 1)
+            def f(p):
+                r = int(p)            # toward zero
+                if not lo <= r <= hi: raise NoValue('float to integer outside the type')
+                return r
+            return lift(f, s.ev(a[3]))
+        if op == 'load': return s.load(a[1], a[2])
+        if op == 'negFloat': return lift(lambda p: -p, s.ev(a[1]))
+        if op == 'absFloat': return lift(abs, s.ev(a[1]))
+        if op == 'maximumFloat': return lift(max, s.ev(a[2]), s.ev(a[3]))
+        if op == 'minimumFloat': return lift(min, s.ev(a[2]), s.ev(a[3]))
+        if op in ('reduceSum', 'reduceMax'):
+            return reduce_axis(s.ev(a[2]), axis(a[0]), a[1] == 'Bool.true', sum if op == 'reduceSum' else max)
+        if op == 'argMaxInt': return reduce_axis(s.ev(a[1]), axis(a[0]), False, lambda vs: vs.index(max(vs)))
+        raise Unsupported(op)
+    def write(s, region, off, v):
+        if v is UNDEF: raise Unsupported('store of an undetermined lane')
+        s.mem[region][s.cell(region, off)] = v
+    def lanes(s, mem, mask, shape):
+        region, offs = s.addr(mem); mk, _ = s.mask(mask)
+        for ix in idxs(shape):
+            on = True if mk is None else bget(mk, shape, ix)
+            if on is UNDEF: raise NoValue('undetermined mask')
+            if on: yield ix, region, bget(offs, shape, ix)
+    def run(s, stmts):
+        for st in stmts: s.step(st)
+    def loop_ends(s, start, stop, step):
+        if step == 0: raise NoValue('zero step')
+        if start < stop:
+            last = start + ((stop - 1 - start) // step) * step
+            if last + step > 2 ** 31 - 1: raise NoValue('loop index leaves int32')
+    def step(s, st):
+        h = head(st); a = st[1:]
+        if h == 'ComputeStmt.assign':
+            s.regs[a[2].strip('"')] = s.ev(a[3])
+        elif h == 'ComputeStmt.store':
+            shape = tuple(num(d) for d in lst(a[1])); v = s.ev(a[3])
+            for ix, region, off in list(s.lanes(a[2], a[4], shape)): s.write(region, off, bget(v, shape, ix))
+        elif h == 'ComputeStmt.atomicAdd':
+            shape = tuple(num(d) for d in lst(a[1])); v = s.ev(a[3])
+            width = check(a[5][1]) if head(a[5]) == 'Option.some' else None
+            for ix, region, off in list(s.lanes(a[2], a[4], shape)):
+                new = s.mem[region][s.cell(region, off)] + bget(v, shape, ix)
+                if width is not None: new = wrap(width[0], width[1], new)
+                s.write(region, off, new)
+        elif h == 'ComputeStmt.atomicRMW':
+            kind = a[0].split('.')[-1]; shape = tuple(num(d) for d in lst(a[2])); dtype = a[1].split('.')[-1]
+            v = s.ev(a[4]); extra = s.ev(a[5][1]) if head(a[5]) == 'Option.some' else None
+            dest = a[7][1].strip('"') if head(a[7]) == 'Option.some' else None
+            seen = [UNDEF] * size(shape)
+            for ix, region, off in list(s.lanes(a[3], a[6], shape)):
+                old = s.mem[region][s.cell(region, off)]; x = bget(v, shape, ix); seen[flat(shape, ix)] = old
+                if kind == 'xchg': new = x
+                elif kind == 'cas': new = bget(extra, shape, ix) if old == x else old
+                elif kind == 'max': new = max(old, x)
+                elif kind == 'min': new = min(old, x)
+                elif kind in ('and', 'or', 'xor'):
+                    g = {'and': lambda p, q: p & q, 'or': lambda p, q: p | q, 'xor': lambda p, q: p ^ q}[kind]
+                    if dtype == 'int': new = wrap(True, 64, g(old % 2 ** 64, x % 2 ** 64))
+                    else: new = g(old, x)
+                else: raise Unsupported('atomic ' + kind)
+                s.write(region, off, new)
+            if dest: s.regs[dest] = T(shape, seen)
+        elif h == 'ComputeStmt.forLoop':
+            for k in range(s.n(a[1])):
+                s.regs[a[0].strip('"')] = T((), [k]); s.run(lst(a[2]))
+        elif h in ('ComputeStmt.forRangeDyn', 'ComputeStmt.forRangeInt'):
+            start, stop, stepv = (s.ev(a[k]).data[0] for k in (1, 2, 3))
+            if UNDEF in (start, stop, stepv): raise NoValue('undetermined loop bound')
+            s.loop_ends(start, stop, stepv); cur = start; guard = 0
+            while cur < stop:
+                s.regs[a[0].strip('"')] = T((), [cur]); s.run(lst(a[4])); cur += stepv; guard += 1
+                if guard > 100000: raise Unsupported('loop too long to run')
+        elif h == 'ComputeStmt.ifThen':
+            c = s.ev(a[0]).data[0]
+            if c is UNDEF: raise NoValue('undetermined condition')
+            if c: s.run(lst(a[1]))
+        elif h == 'ComputeStmt.ifThenElse':
+            c = s.ev(a[0]).data[0]
+            if c is UNDEF: raise NoValue('undetermined condition')
+            s.run(lst(a[1] if c else a[2]))
+        else: raise Unsupported(h)
+
+def body_of(dump_text):
+    tree = strip(parse(dump_text))
+    if head(tree) != 'ComputeKernel.mk': raise Unsupported(head(tree))
+    return lst(tree[3])
+def execute(dump_text, mem, pid, nprog, args):
+    m = Machine(mem, pid, nprog, args); m.run(body_of(dump_text)); return m.mem

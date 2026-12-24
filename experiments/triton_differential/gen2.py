@@ -1,0 +1,100 @@
+# Second batch: one kernel per feature, with the store of its result.
+# (id, kind, python body lines, lean body lines or None when identical)
+import os, sys
+S=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,S)
+W=os.environ.get('WORK', S+'/work')+'/batch2'
+import gen
+I="tl.store(O + pid * 4 + o, r.to(tl.int64))"; Fl="tl.store(F + pid * 4 + o, r)"
+C=[]
+def c(id, kind, *lines, lean=None, writes=False): C.append((id, kind, list(lines), lean, writes))
+for op in ["max","min","and","or","xor"]:
+    c("at_%s_i"%op,"i","r = tl.atomic_%s(I + o, i * 2 + 1)"%op,writes=True)
+    c("at_%s_c"%op,"i","r = tl.atomic_%s(I + o, 12)"%op,writes=True)
+    c("at_%s_neg"%op,"i","r = tl.atomic_%s(I + o, -6)"%op,writes=True)
+    c("at_%s_l"%op,"i","r = tl.atomic_%s(L + o, l + 3)"%op,writes=True)
+    c("at_%s_u"%op,"i","r = tl.atomic_%s(U + o, u + 9)"%op,writes=True)
+    c("at_%s_stmt"%op,None,"tl.atomic_%s(I + o, 5, mask=o < 2)"%op,writes=True)
+c("at_xchg","i","r = tl.atomic_xchg(I + o, 9)",writes=True)
+c("at_xchg_l","i","r = tl.atomic_xchg(L + o, l * 2)",writes=True)
+c("at_cas","i","r = tl.atomic_cas(I + o, 3, 77)",writes=True)
+c("at_cas_t","i","r = tl.atomic_cas(I + o, i, i + 1)",writes=True)
+c("at_add_ret","i","r = tl.atomic_add(I + o, i)",writes=True)
+c("at_add_wrap","i","r = tl.atomic_add(I + o, 2147483647)",writes=True)
+c("at_add_u","i","r = tl.atomic_add(U + o, u)",writes=True)
+c("at_add_expr","i","r = tl.atomic_add(I + o, 1) + 10",writes=True)
+c("at_add_l","i","r = tl.atomic_add(L + o, l)",writes=True)
+c("at_add_mask",None,"tl.atomic_add(I + o, 5, mask=o < 2)",writes=True)
+c("at_addr","i","r = tl.atomic_max(I + (3 - o), i)",writes=True)
+c("tuple_pair","i","t = i, l","r = t[0] + t[1]")
+c("tuple_unpack","i","t = i, l","a, c = t","r = c - a")
+c("tuple_last","i","t = i, l, h","r = t[-1] * 2")
+c("tuple_max","i","t = tl.max(xf, 0, return_indices=True)","r = t[1] + 1")
+c("tuple_max_v","f","t = tl.max(xf, 0, return_indices=True)","r = t[0]")
+c("tuple_swz","i","t = tl.swizzle2d(pid, pid + 1, 4, 4, 2)","r = t[0] * 10 + t[1]")
+c("down","i","acc = pid","for q in range(5, 0, -1):\n        acc = acc * 2 + q","r = acc",
+  lean=["acc = pid","for q in range(5, 0, -1) {\n    acc = acc * 2 + q\n  }","r = acc"])
+c("down2","i","acc = pid","for q in range(7, 1, -2):\n        acc = acc * 3 + q","r = acc",
+  lean=["acc = pid","for q in range(7, 1, -2) {\n    acc = acc * 3 + q\n  }","r = acc"])
+c("up_step","i","acc = pid","for q in range(1, 8, 3):\n        acc = acc * 3 + q","r = acc",
+  lean=["acc = pid","for q in range(1, 8, 3) {\n    acc = acc * 3 + q\n  }","r = acc"])
+c("loop_n","i","acc = l","for q in range(N):\n        acc = acc + q * 2","r = acc",
+  lean=["acc = l","for q in range(N) {\n    acc = acc + q * 2\n  }","r = acc"])
+for id,e in [("shl_ll","l << 3"),("shl_li","l << i"),("shr_l","l >> 2"),("shr_i","i >> 1"),("shr_ii","i >> i"),
+    ("shr_u","u >> 3"),("shl_u","u << 4"),("shl_b","b << 3"),("fdiv_neg","(-i) // 2"),("fdiv_i3","i // 3"),
+    ("fdiv_in3","i // -3"),("mod_i3","i % 3"),("mod_in3","i % -3"),("mod_ln7","l % -7"),("fdiv_ln7","l // -7"),
+    ("fdiv_il","i // l"),("mod_il","i % l"),("fdiv_ub","u // b"),("mod_ub","u % b"),
+    ("mul_wrap","(i * 65536) * 65536"),("mul_u","u * u"),("mul_b","b * 3"),("mul_h","h * h"),("mul_l","l * l"),
+    ("add_h","h + h"),("add_b","b + b"),("sub_b","b - 201"),("sub_u","u - 8"),("neg_b","-b"),("neg_u","-u"),("neg_i","-i"),
+    ("neg_h","-h"),("inv_u","~u"),("inv_i","~i"),("inv_b","~b"),("inv_l","~l"),
+    ("to_u8","i.to(tl.uint8)"),("to_i8","i.to(tl.int8)"),("to_i16","l.to(tl.int16)"),("to_i32","u.to(tl.int32)"),
+    ("to_u32","i.to(tl.uint32)"),("to_u64","i.to(tl.uint64)"),("to_i64","u.to(tl.int64)"),("to_u16","h.to(tl.uint16)"),
+    ("f_to_i32","xf.to(tl.int32)"),("f_to_i64","xf.to(tl.int64)"),("f_to_u8","xf.to(tl.uint8)"),
+    ("abs_i","tl.abs(i)"),("abs_l","tl.abs(l)"),("abs_h","tl.abs(h)"),
+    ("min_il","tl.minimum(i, l)"),("max_ub","tl.maximum(u, b)"),("max_iu","tl.maximum(i, u)"),("min_hb","tl.minimum(h, b)"),
+    ("where_ub","tl.where(i > 0, u, b)"),("where_il","tl.where(i > 0, i, l)"),("where_hb","tl.where(i > 0, h, b)"),
+    ("where_big","tl.where(i > 0, 3000000000, 1)"),("where_neg","tl.where(i > 0, -3000000000, 1)"),
+    ("cmp","(i < l) & (u > b)"),("cmp_iu","i < u"),("cmp_hb","h < b"),("cmp_lu","l > u"),("cmp_eq","i == b"),
+    ("xor_il","i ^ l"),("or_bh","b | h"),("and_ui","u & i"),("and_ineg","i & -8"),("or_ineg","i | -8"),("xor_hneg","h ^ -1"),
+    ("add_iu","i + u"),("add_ib","i + b"),("add_hb","h + b"),("add_lu","l + u"),("sub_iu","i - u"),("mul_iu","i * u"),
+    ("add_hi","h + i"),("mul_hb","h * b"),
+    ("cumsum_h","tl.cumsum(h, 0)"),("cumsum_b","tl.cumsum(b, 0)"),("cumprod_h","tl.cumprod(h, 0)"),
+    ("sum_h","tl.sum(h, axis=0)"),("sum_i","tl.sum(i, axis=0)"),("sum_u","tl.sum(u, axis=0)"),("sum_l","tl.sum(l, axis=0)"),
+    ("max_u","tl.max(u, axis=0)"),("min_u","tl.min(u, axis=0)"),("max_h","tl.max(h, axis=0)"),("min_l","tl.min(l, axis=0)"),
+    ("argmax_i","tl.argmax(i, axis=0)"),("argmin_x","tl.argmin(xf, axis=0)"),("xorsum_u","tl.xor_sum(u, axis=0)"),
+    ("cdiv_b","tl.cdiv(b, 7)"),("cdiv_u","tl.cdiv(u, 3)"),("cdiv_i","tl.cdiv(i, 3)"),("cdiv_bb","tl.cdiv(b, b)"),
+    ("cdiv_l","tl.cdiv(l, 5)"),("cdiv_pid","tl.cdiv(pid + 5, 2)"),
+    ("ld_pid","tl.load(I + pid + 1)"),("ld_mod","tl.load(I + (o + 1) % 4)"),("ld_rev","tl.load(L + (3 - o))"),
+    ("ld_neg","tl.load(I + (o - 1), mask=o > 0, other=-5)"),("ld_ioff","tl.load(L + i, mask=(i >= 0) & (i < 4), other=7)"),
+    ("ld_sub","tl.load(I + 5 - o - 2)"),("ld_psub","tl.load((I + 4) - (o + 1))"),
+    ("umulhi","tl.umulhi(u, u)"),("pidmix","(pid * 1000003) ^ (pid << 20)"),("nprog","tl.num_programs(0) * pid - 1"),
+    ("argN","N * N - i"),("argM","M * 4000000000 + l"),("argNM","N + M"),("argN_sh","i << (N & 3)"),
+    ("bool_sum","tl.sum((i > 0).to(tl.int32), axis=0)"),("bool_to","(i > 0).to(tl.int8) - 2"),
+    ("sort_i","tl.sort(i)"),("sort_u","tl.sort(u)"),("flip_i","tl.flip(i, 0)")]:
+    c(id,"i","r = "+e)
+for id,e in [("tdiv_i","i / 2"),("tdiv_ii","i / (i * i + 1)"),("f_mul","xf * 3"),("f_addi","xf + i"),("f_addb","xf + b"),
+    ("f_neg","-xf"),("f_abs","tl.abs(xf)"),("f_max","tl.maximum(xf, 0.25)"),("f_min","tl.minimum(xf, i)"),
+    ("f_where","tl.where(xf > 0, xf, i)"),("f_sum","tl.sum(xf, axis=0)"),("f_cum","tl.cumsum(xf, 0)"),
+    ("i_to_f","i.to(tl.float32)"),("l_to_f","l.to(tl.float32)"),("u_to_f","u.to(tl.float32)"),("f_sub","xf - 0.5"),
+    ("f_div","xf / 4"),("f_fdiv","xf // 1"),("f_mod","xf % 2"),("f_max0","tl.max(xf, axis=0)"),("f_sq","xf * xf")]:
+    c(id,"f","r = "+e)
+c("st_rev",None,"tl.store(I + (3 - o), i)",writes=True)
+c("st_cast",None,"tl.store(B + o, i)",writes=True)
+c("st_cast_h",None,"tl.store(H + o, l)",writes=True)
+c("st_cast_u",None,"tl.store(U + o, i)",writes=True)
+c("st_cast_f",None,"tl.store(X + o, i)",writes=True)
+c("st_cast_if",None,"tl.store(I + o, xf)",writes=True)
+c("st_mask",None,"tl.store(I + o, i * 2, mask=i > 0)",writes=True)
+c("st_scalar",None,"tl.store(L + 2, pid + 40)",writes=True)
+def build():
+    py=["import triton, triton.language as tl\n"]; meta=[]; lean=["import VeriTile.Triton\nopen VeriTile.Triton\n",gen.PRE,"namespace Enum\n"]; files=[]
+    for k,(id,kind,lines,le,writes) in enumerate(C):
+        sfx={"i":I,"f":Fl,None:None}[kind]; name="X_"+id
+        le=le or lines
+        py.append(gen.PYPRE.format(name=name)+"".join("    %s\n"%x for x in lines)+("    "+sfx+"\n" if sfx else ""))
+        body=gen.LEANPRE.format(name=name)+gen.NREF("".join("  %s\n"%x for x in le))+("  "+sfx+"\n" if sfx else "")+"}\n"
+        open(W+'/lean/%s.lean'%name,'w').write("".join(lean)+body+"end Enum\n#dump Enum.%s\n"%name)
+        meta.append("%s %d %d"%(name,1 if sfx else 0,1 if writes else 0))
+    open(W+'/kern.py','w').write("".join(py)); open(W+'/meta.txt','w').write("\n".join(meta)+"\n"); print(len(C),"kernels")
+if __name__=="__main__":
+    for d in ("lean","out"): os.makedirs(W+"/"+d, exist_ok=True)
+    build()

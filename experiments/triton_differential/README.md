@@ -1,0 +1,89 @@
+# Differential test against Triton on a GPU
+
+Runs the same kernels through Triton 3.7.1 on a GPU and through the DSL, and
+compares every buffer afterwards.
+
+## What is compared
+
+- `cases.py`: 271 kernel forms, each with 23 Python integers around the
+  limits of the integer types. `gen.py` writes each one as Triton source and
+  as DSL source, followed by a store of its result.
+- `gen2.py`: 197 further kernels: the atomics, tuple variables, loops that
+  count down, shifts, divisions, conversions, reductions and stores.
+- `inputs.py`: three input sets (ordinary values, the least and greatest
+  value of each type, small positive values). A kernel that writes its
+  inputs runs as one program; the others run as four.
+
+The DSL side is not run by Lean: the model's execution functions are not
+computable. `dump_prelude.lean` prints the expansion of each kernel, with the
+derived operations unfolded, and `mirror.py` evaluates that tree. `mirror.py`
+is a transcription of `evalOpR` and `stepStmtR` in the wrapping integer mode
+(`VeriTile/Triton/Float/EvalOpR.lean`, `StepR.lean`). The comparison
+therefore checks the expansion of each kernel exactly, and the meaning of
+each operation as transcribed. Floats are evaluated as exact rationals, so a
+float result agrees either exactly or up to rounding. A float converted to an
+integer is evaluated by truncation, which `evalOpR` itself does not define.
+
+## Running it
+
+```sh
+export WORK=/path/to/scratch
+python3 gen.py first                       # kernels without the result store
+for f in $WORK/first/*.lean; do lake env lean $f > ${f%.lean}.out 2>&1; done
+python3 gen.py && python3 gen2.py          # kernels with the result store
+for b in batch1 batch2; do
+  for f in $WORK/$b/lean/*.lean; do
+    lake env lean $f > $WORK/$b/out/$(basename $f .lean).log 2>&1
+  done
+  python3 driver.py plan $WORK/$b          # the model's result for each launch
+done
+```
+
+On the GPU machine, with `triton==3.7.1` and PyTorch, copy `inputs.py`,
+`gpu_run.py` and each batch's `kern.py` and `plan.json`:
+
+```sh
+python gpu_run.py plan.json gpu.jsonl 8
+```
+
+Copy `gpu.jsonl` back beside its `plan.json` and compare:
+
+```sh
+python3 driver.py compare $WORK/batch1
+```
+
+A launch is planned only when the model's addresses stay inside the test
+buffers. A kernel whose pointer the model reads as inside and Triton reads as
+outside stops the CUDA context, and the launches after it in the same worker
+are reported as Triton errors.
+
+## Result of 2026-12-24
+
+Triton 3.7.1, RTX 4090, 9885 launches.
+
+| | batch 1 | batch 2 |
+| --- | --- | --- |
+| same | 8362 | 533 |
+| same up to float rounding | 133 | 9 |
+| different | 63 | 4 |
+| model has no value | 589 | 21 |
+| Triton error | 171 | 0 |
+
+- The 63 are accesses before the start of a tensor (`tl.load(X - 1)`), which
+  the model reads as offset 0 and the GPU reads from other memory. The 171
+  errors are the same accesses stopping the CUDA context.
+- The 4 are `-h` and `tl.abs(h)` for an int16 -32768 widened to int64: the
+  model and Triton's LLVM IR give -32768, the generated PTX gives 32768.
+- "No value" is a shift by the width or more or by a negative count, a
+  division by zero, the least value divided by -1, a negative float
+  converted to an unsigned type, and an int32 index held as a natural
+  number that goes below zero.
+
+`documents/TritonSubset.md` records these under "Unsupported or Not Yet
+Faithfully Modeled".
+
+The run found three expansions that differed from Triton (a Python integer of
+2^31 or more in both branches of `tl.where`, as uint32 and as uint64, and
+`tl.cdiv` on an unsigned tensor) and two forms the
+DSL rejected though Triton accepts them; `tests/lean/GpuCheckedForms.lean`
+keeps them.

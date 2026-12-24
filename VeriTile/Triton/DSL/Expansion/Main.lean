@@ -372,6 +372,11 @@ def atomicOperandPrefix : String := "__atomic_operand_"
 /-- The name of a variable that holds the address of a returning atomic. -/
 def atomicPointerPrefix : String := "__atomic_pointer_"
 
+/-- The message with which a loop asks that a variable it carries be held as
+a signed integer before the loop: the variable is a natural-number register
+there and the body assigns it a signed value of the same Triton type. -/
+def loopSignedCarryPrefix : String := "__loop_signed_carry:"
+
 /-- The name of a variable that holds an atomic value written as an argument. -/
 def atomicArgumentPrefix : String := "__atomic_argument_"
 
@@ -809,6 +814,21 @@ partial def expandStaticPtrExpr (env : Env) (stx : TSyntax `tritonExpr) :
 
 partial def expandWhereFromCond (env : Env) (c' : EOut)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
+  -- Two Python integers: Triton gives each its own type (`to_tensor`: int32,
+  -- else uint32, else int64, else uint64) and then promotes the pair.
+  if let (some va, some vb) := (pythonIntegerLiteralValue? a, pythonIntegerLiteralValue? b) then
+    let int32 (v : Int) : Bool := -2147483648 ≤ v && v < 2147483648
+    let typed (e : TSyntax `tritonExpr) (v : Int) : MacroM (Option (TSyntax `tritonExpr)) := do
+      if int32 v then return some (← `(tritonExpr| tl.full([], $e, tl.int32)))
+      else if 0 ≤ v && v < 4294967296 then return some (← `(tritonExpr| tl.full([], $e, tl.uint32)))
+      else if -9223372036854775808 ≤ v && v < 9223372036854775808 then
+        return some (← `(tritonExpr| tl.full([], $e, tl.int64)))
+      else if 0 ≤ v && v < 18446744073709551616 then
+        return some (← `(tritonExpr| tl.full([], $e, tl.uint64)))
+      else return none
+    unless int32 va && int32 vb do
+      if let (some a2, some b2) := (← typed a va, ← typed b vb) then
+        return ← expandWhereFromCond env c' a2 b2
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   -- A Bool branch beside a branch of another type is converted to it:
@@ -1184,6 +1204,10 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
           let sameWidth := match envSignedWidth? entry name, envSignedWidth? exit name with
             | some before, some after => before == after
             | _, _ => Bool.true
+          -- Both are one Triton integer type; only the register differs.
+          if carrier before.2.1 == .nat && carrier binding.2.1 == .int && sameWidth &&
+              bindingTypesAgree (lift (before.1, .int, before.2.2.1, before.2.2.2)) (lift binding) then
+            throw (Macro.Exception.error Syntax.missing (loopSignedCarryPrefix ++ name))
           unless carrier binding.2.1 == carrier before.2.1 && sameWidth &&
               bindingTypesAgree (lift before) (lift binding) do
             Macro.throwError ("loop: `" ++ name ++ "` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop")
@@ -6948,6 +6972,28 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           (st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
             st.raw[0].getAtomVal.trimAscii.toString == "tl.lowered_while") then
         return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts rest
+      -- A loop that assigns a signed value to a variable held as a natural
+      -- number: the variable is converted before the loop. In Triton both
+      -- are the same integer type.
+      if st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
+          ["for", "tl.for"].contains st.raw[0].getAtomVal.trimAscii.toString then
+        let carried : Option String ←
+          try
+            discard <| expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
+            pure none
+          catch
+            | .error _ message =>
+                if message.startsWith loopSignedCarryPrefix then
+                  pure (some (message.drop loopSignedCarryPrefix.length).toString)
+                else pure none
+            | _ => pure none
+        if let some name := carried then
+          let x := mkIdent (Name.mkSimple name)
+          let first ← if envSignedWidth? env name == some 64 then
+              `(tritonStmt| $x:ident = tl.cast($x:ident, tl.int64))
+            else `(tritonStmt| $x:ident = tl.cast($x:ident, tl.int32))
+          return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+            (first :: st :: rest)
       -- Triton unrolls `tl.static_range`: each iteration is the body with the
       -- index bound to a Python integer, so a variable may change type from
       -- one iteration to the next and is still defined after the loop. The

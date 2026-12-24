@@ -2123,6 +2123,15 @@ once differed. The comparison is of acceptance, not of computed values.
   integer and arithmetic that leaves a region have no meaning.
   *Why:* the model has no address space; a region stands for one buffer
   argument.
+- **An access outside its tensor.** A region has a cell at every natural
+  offset, so an access past the end of the buffer reads or writes a cell of
+  the model. An offset below zero is read as offset 0: `tl.load(X - 1)`
+  reads `X[0]`. (`X + a + b` adds its offsets first, so `X + -3 + 5` is
+  `X[2]`; a pointer variable holds the natural-number offset.) In Triton
+  both are accesses outside the tensor, which have no defined result; on a
+  GPU they read other memory or stop the program.
+  *Why:* the length of a buffer is the caller's and is not part of a
+  kernel; a theorem states the cells it is about.
 - **Alias analysis.** Regions with different names are different memory.
   *Why:* whether two arguments overlap is the caller's choice and is not
   visible in the kernel.
@@ -2195,6 +2204,36 @@ once differed. The comparison is of acceptance, not of computed values.
   from there.
   *Why:* the same: the loop would no longer be the counted loop it was
   read as.
+- **An int32 index that goes below zero.** `tl.program_id`,
+  `tl.num_programs`, `tl.arange` and what is computed from them alone are
+  int32 in Triton and natural-number registers here. Triton computes
+  `pid - 127` as -127, `tl.arange(0, 4) - 1` with -1 in its first lane, and
+  `pid + 2147483647` for `pid ≥ 1` as a negative number. Here each of
+  them has no value, so no theorem is about a kernel that computes one. A
+  value read from a signed tensor, an int32 argument, or the result of
+  `tl.cast(x, tl.int32)` is a signed register and is computed as Triton
+  does.
+  *Why:* not done. An address is a region and a natural-number offset, and
+  the proved kernels compute their offsets from these indices; holding them
+  as signed integers changes every index subtraction in those kernels and
+  their proofs.
+- **A float converted to an integer has no value in `⊨[M]`.** `x.to(tl.int32)`
+  on a float is `fptosi`, truncation toward zero, in Triton. The kernel
+  expands (`Op.floatToInt`), and the execution `⊨[M]` is stated over gives
+  that operation no value; only the structural execution (`exec M`) runs it,
+  through its algebra.
+  *Why:* not done. The values of `⊨[M]` are reals with the two infinities and
+  NaN, and the conversion of a real to an integer with its range check has
+  not been written there.
+- **The negation of the least int16 value, widened.** For an int16 tensor
+  `h` holding -32768, `-h` and `tl.abs(h)` are -32768 in the model, as in
+  the LLVM IR Triton 3.7.1 emits (`sub i16 0, %h`). On an RTX 4090 the
+  result stored through an int16 pointer is -32768, and
+  `(-h).to(tl.int64)` stored through an int64 pointer is 32768: the PTX
+  that LLVM generates does the subtraction in 32 bits and does not extend
+  the sign from 16 bits.
+  *Why:* the model follows the program Triton emits; this is the code
+  generator's result for it.
 - **A tuple index whose value is not known when the kernel is read.** A
   variable may hold a tuple: `t = tl.swizzle2d(...)`, `t = tl.max(x, axis,
   return_indices=True)`, `t = a, b`, `t = (a, b)`, `t = helper(...)` for a

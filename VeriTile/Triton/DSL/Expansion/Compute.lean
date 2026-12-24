@@ -790,8 +790,20 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   let b' ← expandExpr env b
   ensureAlgorithmOnly "tl.cdiv" a'
   ensureAlgorithmOnly "tl.cdiv" b'
+  -- With an unsigned tensor the library body `(x + (div - 1)) // div` is
+  -- computed in that unsigned type, as the operators are.
+  if (unsignedWidthIn env (fun _ => none) a).isSome || (unsignedWidthIn env (fun _ => none) b).isSome then
+    match pythonIntegerLiteralValue? b with
+    | some v =>
+        if v ≥ 1 then
+          let less : TSyntax `num := ⟨Syntax.mkNumLit (toString (v - 1))⟩
+          return ← expandExpr env (← `(tritonExpr| (($a) + $less:num) // $b))
+    | none => return ← expandExpr env (← `(tritonExpr| (($a) + (($b) - 1)) // ($b)))
   let b' ← literalInIntegerContext a'.dtype b b'
   let a' ← literalInIntegerContext b'.dtype a a'
+  -- A value read from int8 or int32 storage is a signed integer here.
+  let a' := a'.forgetStorageWidth
+  let b' := b'.forgetStorageWidth
   if a'.dtype == .int || b'.dtype == .int then
     let divisorNatural := b'.dtype == .nat
     let a' ← if a'.dtype == .nat then
