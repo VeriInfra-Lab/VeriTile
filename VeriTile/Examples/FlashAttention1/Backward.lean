@@ -638,6 +638,18 @@ def fa1BackwardAtomicDQCausalBoundaryDKernel
   tl.store($(dVReg) + v_block_out, dV_block)
 }
 
+/-- A three-statement tail runs statement by statement. -/
+private theorem stepStmts_three (a b c : Stmt) (s : BlockState) :
+    stepStmts [a, b, c] s =
+      (stepStmt a s).bind fun s1 => (stepStmt b s1).bind fun s2 => stepStmt c s2 := by
+  simp only [stepStmts]
+  cases ha : stepStmt a s with
+  | none => rfl
+  | some s1 =>
+      cases hb : stepStmt b s1 with
+      | none => simp [hb]
+      | some s2 => cases hc : stepStmt c s2 <;> simp [hb, hc]
+
 /-- State immediately before the `tl.atomic_add(dQ, dQ_part)` in the causal
 block-partitioned backward kernel.
 
@@ -664,16 +676,16 @@ private def FA1BackwardAtomicDQCausalPreAtomicFacts
     some (fa1BackwardAtomicDQCausalPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       M D Bk numKVBlocks scale s) ∧
   (fa1BackwardAtomicDQCausalPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-    M D Bk numKVBlocks scale s).regs .nat [M, D] "q_ptrs" =
-    some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]) ∧
+    M D Bk numKVBlocks scale s).regs .int [M, D] "q_ptrs" =
+    some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])) ∧
   (fa1BackwardAtomicDQCausalPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-    M D Bk numKVBlocks scale s).regs .nat [Bk, D] "k_block_ptrs" =
-    some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-      Tile .nat [Bk, D]) ∧
+    M D Bk numKVBlocks scale s).regs .int [Bk, D] "k_block_ptrs" =
+    some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+      Tile .nat [Bk, D])) ∧
   (fa1BackwardAtomicDQCausalPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-    M D Bk numKVBlocks scale s).regs .nat [Bk, D] "v_block_ptrs" =
-    some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-      Tile .nat [Bk, D]) ∧
+    M D Bk numKVBlocks scale s).regs .int [Bk, D] "v_block_ptrs" =
+    some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+      Tile .nat [Bk, D])) ∧
   (fa1BackwardAtomicDQCausalPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
     M D Bk numKVBlocks scale s).regs .real [M, D] "dQ_part" =
     some (Tile.ofReal (dQBlockContributionCausal Q K V dO LSE scale block)) ∧
@@ -716,16 +728,16 @@ private def FA1BackwardAtomicDQPreAtomicFacts
     some (fa1BackwardAtomicDQPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       M D Bk numKVBlocks scale s) ∧
   (fa1BackwardAtomicDQPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-    M D Bk numKVBlocks scale s).regs .nat [M, D] "q_ptrs" =
-    some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]) ∧
+    M D Bk numKVBlocks scale s).regs .int [M, D] "q_ptrs" =
+    some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])) ∧
   (fa1BackwardAtomicDQPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-    M D Bk numKVBlocks scale s).regs .nat [Bk, D] "k_block_ptrs" =
-    some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-      Tile .nat [Bk, D]) ∧
+    M D Bk numKVBlocks scale s).regs .int [Bk, D] "k_block_ptrs" =
+    some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+      Tile .nat [Bk, D])) ∧
   (fa1BackwardAtomicDQPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-    M D Bk numKVBlocks scale s).regs .nat [Bk, D] "v_block_ptrs" =
-    some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-      Tile .nat [Bk, D]) ∧
+    M D Bk numKVBlocks scale s).regs .int [Bk, D] "v_block_ptrs" =
+    some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+      Tile .nat [Bk, D])) ∧
   (fa1BackwardAtomicDQPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
     M D Bk numKVBlocks scale s).regs .real [M, D] "dQ_part" =
     some (Tile.ofReal (dQBlockContribution Q K V dO LSE scale block)) ∧
@@ -982,8 +994,8 @@ theorem fa1BackwardAtomicDQCausalPreAtomic_qPtrs
         (fun idx : TileIndex [M] => LSE idx.1)) :
     (fa1BackwardAtomicDQCausalPreAtomicState
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-      M D Bk numKVBlocks scale s).regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]) := by
+      M D Bk numKVBlocks scale s).regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])) := by
   exact (fa1BackwardAtomicDQCausalPreAtomic_facts
     qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
     Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE).2.1
@@ -1066,8 +1078,8 @@ theorem fa1BackwardAtomicDQPreAtomic_qPtrs
         (fun idx : TileIndex [M] => idx.1.val)
         (fun idx : TileIndex [M] => LSE idx.1)) :
     (fa1BackwardAtomicDQPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-      M D Bk numKVBlocks scale s).regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]) := by
+      M D Bk numKVBlocks scale s).regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])) := by
   exact (fa1BackwardAtomicDQPreAtomic_facts
     qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
     Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE).2.1
@@ -1092,9 +1104,9 @@ theorem fa1BackwardAtomicDQPreAtomic_kBlockPtrs
         (fun idx : TileIndex [M] => idx.1.val)
         (fun idx : TileIndex [M] => LSE idx.1)) :
     (fa1BackwardAtomicDQPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-      M D Bk numKVBlocks scale s).regs .nat [Bk, D] "k_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-        Tile .nat [Bk, D]) := by
+      M D Bk numKVBlocks scale s).regs .int [Bk, D] "k_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+        Tile .nat [Bk, D])) := by
   exact (fa1BackwardAtomicDQPreAtomic_facts
     qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
     Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE).2.2.1
@@ -1119,9 +1131,9 @@ theorem fa1BackwardAtomicDQPreAtomic_vBlockPtrs
         (fun idx : TileIndex [M] => idx.1.val)
         (fun idx : TileIndex [M] => LSE idx.1)) :
     (fa1BackwardAtomicDQPreAtomicState qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
-      M D Bk numKVBlocks scale s).regs .nat [Bk, D] "v_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-        Tile .nat [Bk, D]) := by
+      M D Bk numKVBlocks scale s).regs .int [Bk, D] "v_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+        Tile .nat [Bk, D])) := by
   exact (fa1BackwardAtomicDQPreAtomic_facts
     qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
     Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE).2.2.2.1
@@ -1267,36 +1279,36 @@ noncomputable def fa1BackwardStrippedStridedPointerState
     ).setReg "pid_qb" .nat [] (Tile.scalar (s.pids 0))
     ).setReg "pid_h" .nat [] (Tile.scalar (s.pids 1))
     ).setReg "pid_b" .nat [] (Tile.scalar (s.pids 2))
-    ).setReg "q_base_off" .nat [] (Tile.scalar (s.pids 2 * stride_qb + s.pids 1 * stride_qh))
-    ).setReg "k_base_off" .nat [] (Tile.scalar (s.pids 2 * stride_kb + s.pids 1 * stride_kh))
-    ).setReg "v_base_off" .nat [] (Tile.scalar (s.pids 2 * stride_vb + s.pids 1 * stride_vh))
-    ).setReg "do_base_off" .nat [] (Tile.scalar (s.pids 2 * stride_dob + s.pids 1 * stride_doh))
-    ).setReg "lse_base_off" .nat [] (Tile.scalar (s.pids 2 * stride_lseb + s.pids 1 * stride_lseh))
-    ).setReg "dQ_base_off" .nat [] (Tile.scalar (s.pids 2 * stride_dqb + s.pids 1 * stride_dqh))
-    ).setReg "dK_base_off" .nat [] (Tile.scalar (s.pids 2 * stride_dkb + s.pids 1 * stride_dkh))
-    ).setReg "dV_base_off" .nat [] (Tile.scalar (s.pids 2 * stride_dvb + s.pids 1 * stride_dvh))
-    ).setReg "offs_m" .nat [M] ⟨fun idx : TileIndex [M] => s.pids 0 * M + idx.1.val⟩
+    ).setReg "q_base_off" .int [] (Tile.toInt (Tile.scalar (s.pids 2 * stride_qb + s.pids 1 * stride_qh)))
+    ).setReg "k_base_off" .int [] (Tile.toInt (Tile.scalar (s.pids 2 * stride_kb + s.pids 1 * stride_kh)))
+    ).setReg "v_base_off" .int [] (Tile.toInt (Tile.scalar (s.pids 2 * stride_vb + s.pids 1 * stride_vh)))
+    ).setReg "do_base_off" .int [] (Tile.toInt (Tile.scalar (s.pids 2 * stride_dob + s.pids 1 * stride_doh)))
+    ).setReg "lse_base_off" .int [] (Tile.toInt (Tile.scalar (s.pids 2 * stride_lseb + s.pids 1 * stride_lseh)))
+    ).setReg "dQ_base_off" .int [] (Tile.toInt (Tile.scalar (s.pids 2 * stride_dqb + s.pids 1 * stride_dqh)))
+    ).setReg "dK_base_off" .int [] (Tile.toInt (Tile.scalar (s.pids 2 * stride_dkb + s.pids 1 * stride_dkh)))
+    ).setReg "dV_base_off" .int [] (Tile.toInt (Tile.scalar (s.pids 2 * stride_dvb + s.pids 1 * stride_dvh)))
+    ).setReg "offs_m" .int [M] (Tile.toInt ⟨fun idx : TileIndex [M] => s.pids 0 * M + idx.1.val⟩)
     ).setReg "offs_n" .nat [S] (Tile.vec fun i : Fin S => i.val)
     ).setReg "offs_d" .nat [D] (Tile.vec fun i : Fin D => i.val)
-    ).setReg "q_ptrs" .nat [M, D] ⟨fun idx : TileIndex [M, D] =>
+    ).setReg "q_ptrs" .int [M, D] (Tile.toInt ⟨fun idx : TileIndex [M, D] =>
       s.pids 2 * stride_qb + s.pids 1 * stride_qh
         + (s.pids 0 * M + idx.1.val) * stride_qs
-        + idx.2.1.val * stride_qd⟩
-    ).setReg "k_ptrs" .nat [S, D] ⟨fun idx : TileIndex [S, D] =>
+        + idx.2.1.val * stride_qd⟩)
+    ).setReg "k_ptrs" .int [S, D] (Tile.toInt ⟨fun idx : TileIndex [S, D] =>
       s.pids 2 * stride_kb + s.pids 1 * stride_kh
         + idx.1.val * stride_kn
-        + idx.2.1.val * stride_kd⟩
-    ).setReg "v_ptrs" .nat [S, D] ⟨fun idx : TileIndex [S, D] =>
+        + idx.2.1.val * stride_kd⟩)
+    ).setReg "v_ptrs" .int [S, D] (Tile.toInt ⟨fun idx : TileIndex [S, D] =>
       s.pids 2 * stride_vb + s.pids 1 * stride_vh
         + idx.1.val * stride_vn
-        + idx.2.1.val * stride_vd⟩
-    ).setReg "do_ptrs" .nat [M, D] ⟨fun idx : TileIndex [M, D] =>
+        + idx.2.1.val * stride_vd⟩)
+    ).setReg "do_ptrs" .int [M, D] (Tile.toInt ⟨fun idx : TileIndex [M, D] =>
       s.pids 2 * stride_dob + s.pids 1 * stride_doh
         + (s.pids 0 * M + idx.1.val) * stride_dom
-        + idx.2.1.val * stride_dod⟩
-    ).setReg "lse_ptrs" .nat [M] ⟨fun idx : TileIndex [M] =>
+        + idx.2.1.val * stride_dod⟩)
+    ).setReg "lse_ptrs" .int [M] (Tile.toInt ⟨fun idx : TileIndex [M] =>
       s.pids 2 * stride_lseb + s.pids 1 * stride_lseh
-        + (s.pids 0 * M + idx.1.val) * stride_lsem⟩
+        + (s.pids 0 * M + idx.1.val) * stride_lsem⟩)
 
 set_option linter.unusedSimpArgs false in
 
@@ -1369,30 +1381,30 @@ theorem fa1BackwardStrippedStridedPointerState_facts
       stride_dkb stride_dkh
       stride_dvb stride_dvh
       s
-    ps.regs .nat [M, D] "q_ptrs" =
-        some (⟨fun idx : TileIndex [M, D] =>
+    ps.regs .int [M, D] "q_ptrs" =
+        some (Tile.toInt (⟨fun idx : TileIndex [M, D] =>
           s.pids 2 * stride_qb + s.pids 1 * stride_qh
             + (s.pids 0 * M + idx.1.val) * stride_qs
-            + idx.2.1.val * stride_qd⟩ : Tile .nat [M, D]) ∧
-    ps.regs .nat [S, D] "k_ptrs" =
-        some (⟨fun idx : TileIndex [S, D] =>
+            + idx.2.1.val * stride_qd⟩ : Tile .nat [M, D])) ∧
+    ps.regs .int [S, D] "k_ptrs" =
+        some (Tile.toInt (⟨fun idx : TileIndex [S, D] =>
           s.pids 2 * stride_kb + s.pids 1 * stride_kh
             + idx.1.val * stride_kn
-            + idx.2.1.val * stride_kd⟩ : Tile .nat [S, D]) ∧
-    ps.regs .nat [S, D] "v_ptrs" =
-        some (⟨fun idx : TileIndex [S, D] =>
+            + idx.2.1.val * stride_kd⟩ : Tile .nat [S, D])) ∧
+    ps.regs .int [S, D] "v_ptrs" =
+        some (Tile.toInt (⟨fun idx : TileIndex [S, D] =>
           s.pids 2 * stride_vb + s.pids 1 * stride_vh
             + idx.1.val * stride_vn
-            + idx.2.1.val * stride_vd⟩ : Tile .nat [S, D]) ∧
-    ps.regs .nat [M, D] "do_ptrs" =
-        some (⟨fun idx : TileIndex [M, D] =>
+            + idx.2.1.val * stride_vd⟩ : Tile .nat [S, D])) ∧
+    ps.regs .int [M, D] "do_ptrs" =
+        some (Tile.toInt (⟨fun idx : TileIndex [M, D] =>
           s.pids 2 * stride_dob + s.pids 1 * stride_doh
             + (s.pids 0 * M + idx.1.val) * stride_dom
-            + idx.2.1.val * stride_dod⟩ : Tile .nat [M, D]) ∧
-    ps.regs .nat [M] "lse_ptrs" =
-        some (⟨fun idx : TileIndex [M] =>
+            + idx.2.1.val * stride_dod⟩ : Tile .nat [M, D])) ∧
+    ps.regs .int [M] "lse_ptrs" =
+        some (Tile.toInt (⟨fun idx : TileIndex [M] =>
           s.pids 2 * stride_lseb + s.pids 1 * stride_lseh
-            + (s.pids 0 * M + idx.1.val) * stride_lsem⟩ : Tile .nat [M]) ∧
+            + (s.pids 0 * M + idx.1.val) * stride_lsem⟩ : Tile .nat [M])) ∧
     (∀ region offset, ps.readMem region offset = s.readMem region offset) := by
   simp [fa1BackwardStrippedStridedPointerState]
 
@@ -1719,18 +1731,18 @@ noncomputable def fa1BackwardStrippedStridedMathState
       dS Q K V dO LSE scale idx.1 idx.2.1)
     ).setReg "dQ" .real [M, D] (Tile.ofReal bw.dQ)
     ).setReg "dK" .real [S, D] (Tile.ofReal bw.dK)
-    ).setReg "dQ_ptrs" .nat [M, D] (⟨fun idx : TileIndex [M, D] =>
+    ).setReg "dQ_ptrs" .int [M, D] (Tile.toInt (⟨fun idx : TileIndex [M, D] =>
       s.pids 2 * stride_dqb + s.pids 1 * stride_dqh
         + (s.pids 0 * M + idx.1.val) * stride_dqs
-        + idx.2.1.val * stride_dqd⟩ : Tile .nat [M, D])
-    ).setReg "dK_ptrs" .nat [S, D] (⟨fun idx : TileIndex [S, D] =>
+        + idx.2.1.val * stride_dqd⟩ : Tile .nat [M, D]))
+    ).setReg "dK_ptrs" .int [S, D] (Tile.toInt (⟨fun idx : TileIndex [S, D] =>
       s.pids 2 * stride_dkb + s.pids 1 * stride_dkh
         + idx.1.val * stride_dkn
-        + idx.2.1.val * stride_dkd⟩ : Tile .nat [S, D])
-    ).setReg "dV_ptrs" .nat [S, D] (⟨fun idx : TileIndex [S, D] =>
+        + idx.2.1.val * stride_dkd⟩ : Tile .nat [S, D]))
+    ).setReg "dV_ptrs" .int [S, D] (Tile.toInt (⟨fun idx : TileIndex [S, D] =>
       s.pids 2 * stride_dvb + s.pids 1 * stride_dvh
         + idx.1.val * stride_dvn
-        + idx.2.1.val * stride_dvd⟩ : Tile .nat [S, D])
+        + idx.2.1.val * stride_dvd⟩ : Tile .nat [S, D]))
 
 theorem fa1BackwardStrippedStridedMathState_facts
     (qReg kReg vReg dOReg lseReg : RegionName)
@@ -1756,21 +1768,21 @@ theorem fa1BackwardStrippedStridedMathState_facts
       stride_dkb stride_dkh stride_dkn stride_dkd
       stride_dvb stride_dvh stride_dvn stride_dvd
       Q K V dO LSE scale s
-    ms.regs .nat [M, D] "dQ_ptrs" =
-      some (⟨fun idx : TileIndex [M, D] =>
+    ms.regs .int [M, D] "dQ_ptrs" =
+      some (Tile.toInt (⟨fun idx : TileIndex [M, D] =>
         s.pids 2 * stride_dqb + s.pids 1 * stride_dqh
           + (s.pids 0 * M + idx.1.val) * stride_dqs
-          + idx.2.1.val * stride_dqd⟩ : Tile .nat [M, D]) ∧
-    ms.regs .nat [S, D] "dK_ptrs" =
-      some (⟨fun idx : TileIndex [S, D] =>
+          + idx.2.1.val * stride_dqd⟩ : Tile .nat [M, D])) ∧
+    ms.regs .int [S, D] "dK_ptrs" =
+      some (Tile.toInt (⟨fun idx : TileIndex [S, D] =>
         s.pids 2 * stride_dkb + s.pids 1 * stride_dkh
           + idx.1.val * stride_dkn
-          + idx.2.1.val * stride_dkd⟩ : Tile .nat [S, D]) ∧
-    ms.regs .nat [S, D] "dV_ptrs" =
-      some (⟨fun idx : TileIndex [S, D] =>
+          + idx.2.1.val * stride_dkd⟩ : Tile .nat [S, D])) ∧
+    ms.regs .int [S, D] "dV_ptrs" =
+      some (Tile.toInt (⟨fun idx : TileIndex [S, D] =>
         s.pids 2 * stride_dvb + s.pids 1 * stride_dvh
           + idx.1.val * stride_dvn
-          + idx.2.1.val * stride_dvd⟩ : Tile .nat [S, D]) ∧
+          + idx.2.1.val * stride_dvd⟩ : Tile .nat [S, D])) ∧
     ms.regs .real [M, D] "dQ" =
       some (Tile.ofReal (attentionBackwardReal Q K V dO LSE scale).dQ) ∧
     ms.regs .real [S, D] "dK" =
@@ -1801,14 +1813,14 @@ theorem fa1BackwardStrippedStridedLoadedState_outputPointerFacts
       stride_dkb stride_dkh
       stride_dvb stride_dvh
       s
-    ls.regs .nat [] "dQ_base_off" =
-        some (Tile.scalar (s.pids 2 * stride_dqb + s.pids 1 * stride_dqh)) ∧
-    ls.regs .nat [] "dK_base_off" =
-        some (Tile.scalar (s.pids 2 * stride_dkb + s.pids 1 * stride_dkh)) ∧
-    ls.regs .nat [] "dV_base_off" =
-        some (Tile.scalar (s.pids 2 * stride_dvb + s.pids 1 * stride_dvh)) ∧
-    ls.regs .nat [M] "offs_m" =
-        some (⟨fun idx : TileIndex [M] => s.pids 0 * M + idx.1.val⟩ : Tile .nat [M]) ∧
+    ls.regs .int [] "dQ_base_off" =
+        some (Tile.toInt (Tile.scalar (s.pids 2 * stride_dqb + s.pids 1 * stride_dqh))) ∧
+    ls.regs .int [] "dK_base_off" =
+        some (Tile.toInt (Tile.scalar (s.pids 2 * stride_dkb + s.pids 1 * stride_dkh))) ∧
+    ls.regs .int [] "dV_base_off" =
+        some (Tile.toInt (Tile.scalar (s.pids 2 * stride_dvb + s.pids 1 * stride_dvh))) ∧
+    ls.regs .int [M] "offs_m" =
+        some (Tile.toInt (⟨fun idx : TileIndex [M] => s.pids 0 * M + idx.1.val⟩ : Tile .nat [M])) ∧
     ls.regs .nat [S] "offs_n" =
         some (Tile.vec fun i : Fin S => i.val) ∧
     ls.regs .nat [D] "offs_d" =
@@ -2154,13 +2166,13 @@ theorem fa1BackwardAtomicDQKernel_drop29
       M D Bk numKVBlocks scale).toAlgKernel.body.drop 29 =
       [
         Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ_part") MaskOpt.none,
         Stmt.store .real [Bk, D]
-          (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+          (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
           (Op.ref .real [Bk, D] "dK_block") MaskOpt.none,
         Stmt.store .real [Bk, D]
-          (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+          (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
           (Op.ref .real [Bk, D] "dV_block") MaskOpt.none
       ] := by
   simp [fa1BackwardAtomicDQKernel]
@@ -2175,13 +2187,13 @@ theorem fa1BackwardAtomicDQCausalKernel_drop33
       M D Bk numKVBlocks scale).toAlgKernel.body.drop 33 =
       [
         Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ_part") MaskOpt.none,
         Stmt.store .real [Bk, D]
-          (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+          (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
           (Op.ref .real [Bk, D] "dK_block") MaskOpt.none,
         Stmt.store .real [Bk, D]
-          (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+          (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
           (Op.ref .real [Bk, D] "dV_block") MaskOpt.none
       ] := by
   simp [fa1BackwardAtomicDQCausalKernel]
@@ -2195,14 +2207,14 @@ theorem fa1BackwardAtomicDQBoundaryKernel_drop36
       S_q M D Bk numKVBlocks qStart scale).toAlgKernel.body.drop 36 =
       [
         Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "dq_ptrs")))
           (Op.ref .real [M, D] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [M, D] "qd_mask")),
         Stmt.store .real [Bk, D]
-          (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+          (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
           (Op.ref .real [Bk, D] "dK_block") MaskOpt.none,
         Stmt.store .real [Bk, D]
-          (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+          (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
           (Op.ref .real [Bk, D] "dV_block") MaskOpt.none
       ] := by
   simp [fa1BackwardAtomicDQBoundaryKernel]
@@ -2216,14 +2228,14 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_drop40
       S_q M D Bk numKVBlocks qStart scale).toAlgKernel.body.drop 40 =
       [
         Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "dq_ptrs")))
           (Op.ref .real [M, D] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [M, D] "qd_mask")),
         Stmt.store .real [Bk, D]
-          (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+          (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
           (Op.ref .real [Bk, D] "dK_block") MaskOpt.none,
         Stmt.store .real [Bk, D]
-          (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+          (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
           (Op.ref .real [Bk, D] "dV_block") MaskOpt.none
       ] := by
   simp [fa1BackwardAtomicDQCausalBoundaryKernel]
@@ -2237,14 +2249,14 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_drop40
       S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel.body.drop 40 =
       [
         Stmt.atomicAdd NumericDType.real [M, Bd]
-          (MemAccess.region dQReg (Op.ref .nat [M, Bd] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, Bd] "dq_ptrs")))
           (Op.ref .real [M, Bd] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [M, Bd] "qd_mask")),
         Stmt.store .real [Bk, Bd]
-          (MemAccess.region dKReg (Op.ref .nat [Bk, Bd] "k_block_out"))
+          (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, Bd] "k_block_out")))
           (Op.ref .real [Bk, Bd] "dK_block") MaskOpt.none,
         Stmt.store .real [Bk, Bd]
-          (MemAccess.region dVReg (Op.ref .nat [Bk, Bd] "v_block_out"))
+          (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, Bd] "v_block_out")))
           (Op.ref .real [Bk, Bd] "dV_block") MaskOpt.none
       ] := by
   simp [fa1BackwardAtomicDQBoundaryDKernel]
@@ -2259,14 +2271,14 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_drop44
       S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel.body.drop 44 =
       [
         Stmt.atomicAdd NumericDType.real [M, Bd]
-          (MemAccess.region dQReg (Op.ref .nat [M, Bd] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, Bd] "dq_ptrs")))
           (Op.ref .real [M, Bd] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [M, Bd] "qd_mask")),
         Stmt.store .real [Bk, Bd]
-          (MemAccess.region dKReg (Op.ref .nat [Bk, Bd] "k_block_out"))
+          (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, Bd] "k_block_out")))
           (Op.ref .real [Bk, Bd] "dK_block") MaskOpt.none,
         Stmt.store .real [Bk, Bd]
-          (MemAccess.region dVReg (Op.ref .nat [Bk, Bd] "v_block_out"))
+          (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, Bd] "v_block_out")))
           (Op.ref .real [Bk, Bd] "dV_block") MaskOpt.none
       ] := by
   simp [fa1BackwardAtomicDQCausalBoundaryDKernel]
@@ -2465,13 +2477,13 @@ theorem fa1BackwardAtomicDQ_atomicTraceEvents_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContribution Q K V dO LSE scale block))) :
     Stmt.atomicTraceEvents tid sPre
         (Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ_part") MaskOpt.none) =
       some ((TileShape.allIndices [M, D]).filterMap fun i =>
         some (Stmt.atomicTraceEvent tid dQReg
@@ -2480,10 +2492,10 @@ theorem fa1BackwardAtomicDQ_atomicTraceEvents_blockContribution
   simpa [Tile.ofReal] using
     Stmt.atomicTraceEvents_atomicAdd_region_none_of_reg_refs
       (hnum := NumericDType.real) (tid := tid) (s := sPre) (region := dQReg)
-      (ptrName := "q_ptrs") (valueName := "dQ_part")
+      (off := Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")) (valueName := "dQ_part")
       (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])
       (Tile.ofReal (dQBlockContribution Q K V dO LSE scale block))
-      hPtrs hVal
+      (evalOp_castIntToNat_ref hPtrs) hVal
 
 /-- Row-major 2D masked atomic trace combinator for proof-oriented FA
 backward kernels.  Boundary variants instantiate `active` with their query and
@@ -2494,15 +2506,15 @@ theorem atomicTraceEvents_masked_rowMajor2D_real
     (ptrName valueName maskName : RegName)
     (contribution : TileIndex [R, C] → ℝ)
     (active : TileIndex [R, C] → Bool)
-    (hPtrs : sPre.regs .nat [R, C] ptrName =
-      some (⟨Offset.rowMajor2D (rows := R) (cols := C) 0 C⟩ : Tile .nat [R, C]))
+    (hPtrs : sPre.regs .int [R, C] ptrName =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := R) (cols := C) 0 C⟩ : Tile .nat [R, C])))
     (hVal : sPre.regs .real [R, C] valueName =
       some (Tile.ofReal contribution))
     (hMask : sPre.regs .bool [R, C] maskName =
       some ({ data := active } : Tile .bool [R, C])) :
     Stmt.atomicTraceEvents tid sPre
         (Stmt.atomicAdd NumericDType.real [R, C]
-          (MemAccess.region dQReg (Op.ref .nat [R, C] ptrName))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [R, C] ptrName)))
           (Op.ref .real [R, C] valueName)
           (MaskOpt.mask (Op.ref .bool [R, C] maskName))) =
       some ((TileShape.allIndices [R, C]).filterMap fun i =>
@@ -2515,11 +2527,11 @@ theorem atomicTraceEvents_masked_rowMajor2D_real
   simpa [Tile.ofReal] using
     Stmt.atomicTraceEvents_atomicAdd_region_mask_of_reg_refs
       (hnum := NumericDType.real) (tid := tid) (s := sPre) (region := dQReg)
-      (ptrName := ptrName) (valueName := valueName) (maskName := maskName)
+      (off := Op.castIntToNat (Op.ref .int [R, C] ptrName)) (valueName := valueName) (maskName := maskName)
       (⟨Offset.rowMajor2D (rows := R) (cols := C) 0 C⟩ : Tile .nat [R, C])
       (Tile.ofReal contribution)
       ({ data := active } : Tile .bool [R, C])
-      hPtrs hVal hMask
+      (evalOp_castIntToNat_ref hPtrs) hVal hMask
 
 /-- Boundary masked trace surface for one block's atomic `dQ` contribution. -/
 theorem fa1BackwardAtomicDQBoundary_atomicTraceEvents_blockContribution
@@ -2529,8 +2541,8 @@ theorem fa1BackwardAtomicDQBoundary_atomicTraceEvents_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ) (scale : ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, D] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionBoundary qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, D] "qd_mask" =
@@ -2538,7 +2550,7 @@ theorem fa1BackwardAtomicDQBoundary_atomicTraceEvents_blockContribution
         decide (qStart * M + idx.1.val < S_q) } : Tile .bool [M, D])) :
     Stmt.atomicTraceEvents tid sPre
         (Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "dq_ptrs")))
           (Op.ref .real [M, D] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [M, D] "qd_mask"))) =
       some ((TileShape.allIndices [M, D]).filterMap fun i =>
@@ -2565,8 +2577,8 @@ theorem fa1BackwardAtomicDQCausalBoundary_atomicTraceEvents_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ) (scale : ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, D] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, D] "qd_mask" =
@@ -2574,7 +2586,7 @@ theorem fa1BackwardAtomicDQCausalBoundary_atomicTraceEvents_blockContribution
         decide (qStart * M + idx.1.val < S_q) } : Tile .bool [M, D])) :
     Stmt.atomicTraceEvents tid sPre
         (Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "dq_ptrs")))
           (Op.ref .real [M, D] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [M, D] "qd_mask"))) =
       some ((TileShape.allIndices [M, D]).filterMap fun i =>
@@ -2601,8 +2613,8 @@ theorem fa1BackwardAtomicDQBoundaryD_atomicTraceEvents_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ) (scale : ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, Bd] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd]))
+    (hPtrs : sPre.regs .int [M, Bd] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd])))
     (hVal : sPre.regs .real [M, Bd] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, Bd] "qd_mask" =
@@ -2610,7 +2622,7 @@ theorem fa1BackwardAtomicDQBoundaryD_atomicTraceEvents_blockContribution
         decide (qStart * M + idx.1.val < S_q ∧ idx.2.1.val < D) } : Tile .bool [M, Bd])) :
     Stmt.atomicTraceEvents tid sPre
         (Stmt.atomicAdd NumericDType.real [M, Bd]
-          (MemAccess.region dQReg (Op.ref .nat [M, Bd] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, Bd] "dq_ptrs")))
           (Op.ref .real [M, Bd] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [M, Bd] "qd_mask"))) =
       some ((TileShape.allIndices [M, Bd]).filterMap fun i =>
@@ -2638,8 +2650,8 @@ theorem fa1BackwardAtomicDQCausalBoundaryD_atomicTraceEvents_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ) (scale : ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, Bd] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd]))
+    (hPtrs : sPre.regs .int [M, Bd] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd])))
     (hVal : sPre.regs .real [M, Bd] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, Bd] "qd_mask" =
@@ -2647,7 +2659,7 @@ theorem fa1BackwardAtomicDQCausalBoundaryD_atomicTraceEvents_blockContribution
         decide (qStart * M + idx.1.val < S_q ∧ idx.2.1.val < D) } : Tile .bool [M, Bd])) :
     Stmt.atomicTraceEvents tid sPre
         (Stmt.atomicAdd NumericDType.real [M, Bd]
-          (MemAccess.region dQReg (Op.ref .nat [M, Bd] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, Bd] "dq_ptrs")))
           (Op.ref .real [M, Bd] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [M, Bd] "qd_mask"))) =
       some ((TileShape.allIndices [M, Bd]).filterMap fun i =>
@@ -2677,8 +2689,8 @@ theorem fa1BackwardAtomicDQKernel_tail_trace_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ)
     (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContribution Q K V dO LSE scale block)))
     (hTailStep :
@@ -2704,7 +2716,7 @@ theorem fa1BackwardAtomicDQKernel_tail_trace_blockContribution
   cases hAtomicStep :
       stepStmt
         (Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ_part") MaskOpt.none) sPre with
   | none =>
       simp [hAtomicStep] at hTailStep
@@ -2714,10 +2726,10 @@ theorem fa1BackwardAtomicDQKernel_tail_trace_blockContribution
           Kernel.AtomicTraceStatefulList tid
               [
                 Stmt.store .real [Bk, D]
-                  (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+                  (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
                   (Op.ref .real [Bk, D] "dK_block") MaskOpt.none,
                 Stmt.store .real [Bk, D]
-                  (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+                  (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
                   (Op.ref .real [Bk, D] "dV_block") MaskOpt.none
               ] sAfterAtomic =
             some ([], final) := by
@@ -2738,13 +2750,13 @@ theorem fa1BackwardAtomicDQCausal_atomicTraceEvents_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ) (scale : ℝ)
     (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausal Q K V dO LSE scale block))) :
     Stmt.atomicTraceEvents tid sPre
         (Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ_part") MaskOpt.none) =
       some ((TileShape.allIndices [M, D]).filterMap fun i =>
         some (Stmt.atomicTraceEvent tid dQReg
@@ -2753,10 +2765,10 @@ theorem fa1BackwardAtomicDQCausal_atomicTraceEvents_blockContribution
   simpa [Tile.ofReal] using
     Stmt.atomicTraceEvents_atomicAdd_region_none_of_reg_refs
       (hnum := NumericDType.real) (tid := tid) (s := sPre) (region := dQReg)
-      (ptrName := "q_ptrs") (valueName := "dQ_part")
+      (off := Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")) (valueName := "dQ_part")
       (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])
       (Tile.ofReal (dQBlockContributionCausal Q K V dO LSE scale block))
-      hPtrs hVal
+      (evalOp_castIntToNat_ref hPtrs) hVal
 
 /-- Causal tail trace once the pre-atomic registers are known.  The ordinary
 stores after the atomic statement emit no atomic events, so the tail trace is
@@ -2769,8 +2781,8 @@ theorem fa1BackwardAtomicDQCausalKernel_tail_trace_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [M, D] → ℝ) (LSE : Fin M → ℝ)
     (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausal Q K V dO LSE scale block)))
     (hTailStep :
@@ -2796,7 +2808,7 @@ theorem fa1BackwardAtomicDQCausalKernel_tail_trace_blockContribution
   cases hAtomicStep :
       stepStmt
         (Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ_part") MaskOpt.none) sPre with
   | none =>
       simp [hAtomicStep] at hTailStep
@@ -2806,10 +2818,10 @@ theorem fa1BackwardAtomicDQCausalKernel_tail_trace_blockContribution
           Kernel.AtomicTraceStatefulList tid
               [
                 Stmt.store .real [Bk, D]
-                  (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+                  (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
                   (Op.ref .real [Bk, D] "dK_block") MaskOpt.none,
                 Stmt.store .real [Bk, D]
-                  (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+                  (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
                   (Op.ref .real [Bk, D] "dV_block") MaskOpt.none
               ] sAfterAtomic =
             some ([], final) := by
@@ -2830,8 +2842,8 @@ theorem fa1BackwardAtomicDQBoundaryKernel_tail_trace_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, D] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionBoundary qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, D] "qd_mask" =
@@ -2877,8 +2889,8 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_tail_trace_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, D] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, D] "qd_mask" =
@@ -2924,8 +2936,8 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_tail_trace_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, Bd] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd]))
+    (hPtrs : sPre.regs .int [M, Bd] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd])))
     (hVal : sPre.regs .real [M, Bd] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, Bd] "qd_mask" =
@@ -2971,8 +2983,8 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_tail_trace_blockContribution
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, Bd] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd]))
+    (hPtrs : sPre.regs .int [M, Bd] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd])))
     (hVal : sPre.regs .real [M, Bd] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, Bd] "qd_mask" =
@@ -3024,8 +3036,8 @@ theorem fa1BackwardAtomicDQKernel_statefulTrace_blockContribution
         ((fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel.body.take 29) s =
         some sPre)
-    (hPtrs : sPre.regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContribution Q K V dO LSE scale block)))
     (hTailStep :
@@ -3069,8 +3081,8 @@ theorem fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution
         ((fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel.body.take 33) s =
         some sPre)
-    (hPtrs : sPre.regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausal Q K V dO LSE scale block)))
     (hTailStep :
@@ -3115,8 +3127,8 @@ theorem fa1BackwardAtomicDQBoundaryKernel_statefulTrace_blockContribution
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bk numKVBlocks qStart scale).toAlgKernel.body.take 36) s =
         some sPre)
-    (hPtrs : sPre.regs .nat [M, D] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionBoundary qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, D] "qd_mask" =
@@ -3170,8 +3182,8 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_statefulTrace_blockContribution
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bk numKVBlocks qStart scale).toAlgKernel.body.take 40) s =
         some sPre)
-    (hPtrs : sPre.regs .nat [M, D] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, D] "qd_mask" =
@@ -3225,8 +3237,8 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_statefulTrace_blockContribution
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel.body.take 40) s =
         some sPre)
-    (hPtrs : sPre.regs .nat [M, Bd] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd]))
+    (hPtrs : sPre.regs .int [M, Bd] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd])))
     (hVal : sPre.regs .real [M, Bd] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, Bd] "qd_mask" =
@@ -3280,8 +3292,8 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_statefulTrace_blockContribution
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel.body.take 44) s =
         some sPre)
-    (hPtrs : sPre.regs .nat [M, Bd] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd]))
+    (hPtrs : sPre.regs .int [M, Bd] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd])))
     (hVal : sPre.regs .real [M, Bd] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block)))
     (hMask : sPre.regs .bool [M, Bd] "qd_mask" =
@@ -3697,15 +3709,15 @@ theorem atomicBackward_tailStores_readback_rowMajor2D_base
     (M D Bk base : Nat) (s : BlockState)
     (dQPart : TileIndex [M, D] → ℝ)
     (dKFn dVFn : TileIndex [Bk, D] → ℝ)
-    (hPtrsQ : s.regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ :
-        Tile .nat [M, D]))
-    (hPtrsK : s.regs .nat [Bk, D] "k_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) base D⟩ :
-        Tile .nat [Bk, D]))
-    (hPtrsV : s.regs .nat [Bk, D] "v_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) base D⟩ :
-        Tile .nat [Bk, D]))
+    (hPtrsQ : s.regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ :
+        Tile .nat [M, D])))
+    (hPtrsK : s.regs .int [Bk, D] "k_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) base D⟩ :
+        Tile .nat [Bk, D])))
+    (hPtrsV : s.regs .int [Bk, D] "v_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) base D⟩ :
+        Tile .nat [Bk, D])))
     (hValQ : s.regs .real [M, D] "dQ_part" = some (Tile.ofReal dQPart))
     (hValK : s.regs .real [Bk, D] "dK_block" = some (Tile.ofReal dKFn))
     (hValV : s.regs .real [Bk, D] "dV_block" = some (Tile.ofReal dVFn))
@@ -3713,26 +3725,26 @@ theorem atomicBackward_tailStores_readback_rowMajor2D_base
     (∀ idx : TileIndex [Bk, D],
       observeTileAt
         ((stepStmt (Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ_part") MaskOpt.none) s).bind fun s1 =>
           (stepStmt (Stmt.store .real [Bk, D]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
             (Op.ref .real [Bk, D] "dK_block") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [Bk, D]
-              (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
               (Op.ref .real [Bk, D] "dV_block") MaskOpt.none) s2)
         dKReg (Offset.rowMajor2D (rows := Bk) (cols := D) base D) idx =
       some (dKFn idx)) ∧
     (∀ idx : TileIndex [Bk, D],
       observeTileAt
         ((stepStmt (Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ_part") MaskOpt.none) s).bind fun s1 =>
           (stepStmt (Stmt.store .real [Bk, D]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
             (Op.ref .real [Bk, D] "dK_block") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [Bk, D]
-              (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
               (Op.ref .real [Bk, D] "dV_block") MaskOpt.none) s2)
         dVReg (Offset.rowMajor2D (rows := Bk) (cols := D) base D) idx =
       some (dVFn idx)) := by
@@ -3758,32 +3770,32 @@ theorem atomicBackward_tailStoresOnly_readback_rowMajor2D_base
     (Bk C base : Nat) (s : BlockState)
     (kPtrName vPtrName dKName dVName : RegName)
     (dKFn dVFn : TileIndex [Bk, C] → ℝ)
-    (hPtrsK : s.regs .nat [Bk, C] kPtrName =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
-        Tile .nat [Bk, C]))
-    (hPtrsV : s.regs .nat [Bk, C] vPtrName =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
-        Tile .nat [Bk, C]))
+    (hPtrsK : s.regs .int [Bk, C] kPtrName =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
+        Tile .nat [Bk, C])))
+    (hPtrsV : s.regs .int [Bk, C] vPtrName =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
+        Tile .nat [Bk, C])))
     (hValK : s.regs .real [Bk, C] dKName = some (Tile.ofReal dKFn))
     (hValV : s.regs .real [Bk, C] dVName = some (Tile.ofReal dVFn))
     (hdKdV : dKReg ≠ dVReg) :
     (∀ idx : TileIndex [Bk, C],
       observeTileAt
         ((stepStmt (Stmt.store .real [Bk, C]
-          (MemAccess.region dKReg (Op.ref .nat [Bk, C] kPtrName))
+          (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, C] kPtrName)))
           (Op.ref .real [Bk, C] dKName) MaskOpt.none) s).bind fun s2 =>
             stepStmt (Stmt.store .real [Bk, C]
-              (MemAccess.region dVReg (Op.ref .nat [Bk, C] vPtrName))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, C] vPtrName)))
               (Op.ref .real [Bk, C] dVName) MaskOpt.none) s2)
         dKReg (Offset.rowMajor2D (rows := Bk) (cols := C) base C) idx =
       some (dKFn idx)) ∧
     (∀ idx : TileIndex [Bk, C],
       observeTileAt
         ((stepStmt (Stmt.store .real [Bk, C]
-          (MemAccess.region dKReg (Op.ref .nat [Bk, C] kPtrName))
+          (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, C] kPtrName)))
           (Op.ref .real [Bk, C] dKName) MaskOpt.none) s).bind fun s2 =>
             stepStmt (Stmt.store .real [Bk, C]
-              (MemAccess.region dVReg (Op.ref .nat [Bk, C] vPtrName))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, C] vPtrName)))
               (Op.ref .real [Bk, C] dVName) MaskOpt.none) s2)
         dVReg (Offset.rowMajor2D (rows := Bk) (cols := C) base C) idx =
       some (dVFn idx)) := by
@@ -3809,52 +3821,52 @@ theorem atomicBackward_maskedTailStores_readback_rowMajor2D_base
     (active : TileIndex [R, C] → Bool)
     (kPtrName vPtrName dKName dVName : RegName)
     (dKFn dVFn : TileIndex [Bk, C] → ℝ)
-    (hPtrsQ : s.regs .nat [R, C] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := R) (cols := C) 0 C⟩ :
-        Tile .nat [R, C]))
+    (hPtrsQ : s.regs .int [R, C] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := R) (cols := C) 0 C⟩ :
+        Tile .nat [R, C])))
     (hMask : s.regs .bool [R, C] "qd_mask" =
       some ({ data := active } : Tile .bool [R, C]))
     (hValQ : s.regs .real [R, C] "dQ_part" = some (Tile.ofReal dQPart))
-    (hPtrsK : s.regs .nat [Bk, C] kPtrName =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
-        Tile .nat [Bk, C]))
-    (hPtrsV : s.regs .nat [Bk, C] vPtrName =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
-        Tile .nat [Bk, C]))
+    (hPtrsK : s.regs .int [Bk, C] kPtrName =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
+        Tile .nat [Bk, C])))
+    (hPtrsV : s.regs .int [Bk, C] vPtrName =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
+        Tile .nat [Bk, C])))
     (hValK : s.regs .real [Bk, C] dKName = some (Tile.ofReal dKFn))
     (hValV : s.regs .real [Bk, C] dVName = some (Tile.ofReal dVFn))
     (hdKdV : dKReg ≠ dVReg) :
     (∀ idx : TileIndex [Bk, C],
       observeTileAt
         ((stepStmt (Stmt.atomicAdd NumericDType.real [R, C]
-          (MemAccess.region dQReg (Op.ref .nat [R, C] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [R, C] "dq_ptrs")))
           (Op.ref .real [R, C] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [R, C] "qd_mask"))) s).bind fun s1 =>
           (stepStmt (Stmt.store .real [Bk, C]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, C] kPtrName))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, C] kPtrName)))
             (Op.ref .real [Bk, C] dKName) MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [Bk, C]
-              (MemAccess.region dVReg (Op.ref .nat [Bk, C] vPtrName))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, C] vPtrName)))
               (Op.ref .real [Bk, C] dVName) MaskOpt.none) s2)
         dKReg (Offset.rowMajor2D (rows := Bk) (cols := C) base C) idx =
       some (dKFn idx)) ∧
     (∀ idx : TileIndex [Bk, C],
       observeTileAt
         ((stepStmt (Stmt.atomicAdd NumericDType.real [R, C]
-          (MemAccess.region dQReg (Op.ref .nat [R, C] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [R, C] "dq_ptrs")))
           (Op.ref .real [R, C] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [R, C] "qd_mask"))) s).bind fun s1 =>
           (stepStmt (Stmt.store .real [Bk, C]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, C] kPtrName))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, C] kPtrName)))
             (Op.ref .real [Bk, C] dKName) MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [Bk, C]
-              (MemAccess.region dVReg (Op.ref .nat [Bk, C] vPtrName))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, C] vPtrName)))
               (Op.ref .real [Bk, C] dVName) MaskOpt.none) s2)
         dVReg (Offset.rowMajor2D (rows := Bk) (cols := C) base C) idx =
       some (dVFn idx)) := by
   let atomicStmt :=
     Stmt.atomicAdd NumericDType.real [R, C]
-      (MemAccess.region dQReg (Op.ref .nat [R, C] "dq_ptrs"))
+      (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [R, C] "dq_ptrs")))
       (Op.ref .real [R, C] "dQ_part")
       (MaskOpt.mask (Op.ref .bool [R, C] "qd_mask"))
   cases hAtomic : stepStmt atomicStmt s with
@@ -3885,32 +3897,32 @@ theorem atomicBackward_maskedTailStores_readback_rowMajor2D_of_stepStmts
     (active : TileIndex [R, C] → Bool)
     (kPtrName vPtrName dKName dVName : RegName)
     (dKFn dVFn : TileIndex [Bk, C] → ℝ)
-    (hPtrsQ : s.regs .nat [R, C] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := R) (cols := C) 0 C⟩ :
-        Tile .nat [R, C]))
+    (hPtrsQ : s.regs .int [R, C] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := R) (cols := C) 0 C⟩ :
+        Tile .nat [R, C])))
     (hMask : s.regs .bool [R, C] "qd_mask" =
       some ({ data := active } : Tile .bool [R, C]))
     (hValQ : s.regs .real [R, C] "dQ_part" = some (Tile.ofReal dQPart))
-    (hPtrsK : s.regs .nat [Bk, C] kPtrName =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
-        Tile .nat [Bk, C]))
-    (hPtrsV : s.regs .nat [Bk, C] vPtrName =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
-        Tile .nat [Bk, C]))
+    (hPtrsK : s.regs .int [Bk, C] kPtrName =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
+        Tile .nat [Bk, C])))
+    (hPtrsV : s.regs .int [Bk, C] vPtrName =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := C) base C⟩ :
+        Tile .nat [Bk, C])))
     (hValK : s.regs .real [Bk, C] dKName = some (Tile.ofReal dKFn))
     (hValV : s.regs .real [Bk, C] dVName = some (Tile.ofReal dVFn))
     (hTailStep :
       stepStmts
         [
           Stmt.atomicAdd NumericDType.real [R, C]
-            (MemAccess.region dQReg (Op.ref .nat [R, C] "dq_ptrs"))
+            (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [R, C] "dq_ptrs")))
             (Op.ref .real [R, C] "dQ_part")
             (MaskOpt.mask (Op.ref .bool [R, C] "qd_mask")),
           Stmt.store .real [Bk, C]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, C] kPtrName))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, C] kPtrName)))
             (Op.ref .real [Bk, C] dKName) MaskOpt.none,
           Stmt.store .real [Bk, C]
-            (MemAccess.region dVReg (Op.ref .nat [Bk, C] vPtrName))
+            (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, C] vPtrName)))
             (Op.ref .real [Bk, C] dVName) MaskOpt.none
         ] s = some final)
     (hdKdV : dKReg ≠ dVReg) :
@@ -3934,19 +3946,19 @@ theorem atomicBackward_maskedTailStores_readback_rowMajor2D_of_stepStmts
     hPtrsQ hMask hValQ hPtrsK hPtrsV hValK hValV hdKdV
   have hTailExec :
       ((stepStmt (Stmt.atomicAdd NumericDType.real [R, C]
-        (MemAccess.region dQReg (Op.ref .nat [R, C] "dq_ptrs"))
+        (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [R, C] "dq_ptrs")))
         (Op.ref .real [R, C] "dQ_part")
         (MaskOpt.mask (Op.ref .bool [R, C] "qd_mask"))) s).bind fun s1 =>
         (stepStmt (Stmt.store .real [Bk, C]
-          (MemAccess.region dKReg (Op.ref .nat [Bk, C] kPtrName))
+          (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, C] kPtrName)))
           (Op.ref .real [Bk, C] dKName) MaskOpt.none) s1).bind fun s2 =>
           stepStmt (Stmt.store .real [Bk, C]
-            (MemAccess.region dVReg (Op.ref .nat [Bk, C] vPtrName))
+            (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, C] vPtrName)))
             (Op.ref .real [Bk, C] dVName) MaskOpt.none) s2) =
         some final := by
     cases hAtomic :
         stepStmt (Stmt.atomicAdd NumericDType.real [R, C]
-          (MemAccess.region dQReg (Op.ref .nat [R, C] "dq_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [R, C] "dq_ptrs")))
           (Op.ref .real [R, C] "dQ_part")
           (MaskOpt.mask (Op.ref .bool [R, C] "qd_mask"))) s with
     | none =>
@@ -3954,14 +3966,14 @@ theorem atomicBackward_maskedTailStores_readback_rowMajor2D_of_stepStmts
     | some s1 =>
         cases hKStore :
             stepStmt (Stmt.store .real [Bk, C]
-              (MemAccess.region dKReg (Op.ref .nat [Bk, C] kPtrName))
+              (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, C] kPtrName)))
               (Op.ref .real [Bk, C] dKName) MaskOpt.none) s1 with
         | none =>
             simp [stepStmts, hAtomic, hKStore] at hTailStep
         | some s2 =>
             cases hVStore :
                 stepStmt (Stmt.store .real [Bk, C]
-                  (MemAccess.region dVReg (Op.ref .nat [Bk, C] vPtrName))
+                  (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, C] vPtrName)))
                   (Op.ref .real [Bk, C] dVName) MaskOpt.none) s2 with
             | none =>
                 simp [stepStmts, hAtomic, hKStore, hVStore] at hTailStep
@@ -3984,19 +3996,19 @@ theorem fa1BackwardAtomicDQBoundaryKernel_tailStores_readback_from_preAtomic
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, D] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hMask : sPre.regs .bool [M, D] "qd_mask" =
       some ({ data := fun idx : TileIndex [M, D] =>
         decide (qStart * M + idx.1.val < S_q) } : Tile .bool [M, D]))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionBoundary qStart Q K V dO LSE scale block)))
-    (hPtrsK : sPre.regs .nat [Bk, D] "k_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-        Tile .nat [Bk, D]))
-    (hPtrsV : sPre.regs .nat [Bk, D] "v_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-        Tile .nat [Bk, D]))
+    (hPtrsK : sPre.regs .int [Bk, D] "k_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+        Tile .nat [Bk, D])))
+    (hPtrsV : sPre.regs .int [Bk, D] "v_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+        Tile .nat [Bk, D])))
     (hValK : sPre.regs .real [Bk, D] "dK_block" =
       some (Tile.ofReal fun idx : TileIndex [Bk, D] =>
         (attentionBackwardRealBoundary (M := M) qStart Q K V dO LSE scale).dK
@@ -4043,14 +4055,14 @@ theorem fa1BackwardAtomicDQBoundaryKernel_tailStores_readback_from_preAtomic
       stepStmts
         [
           Stmt.atomicAdd NumericDType.real [M, D]
-            (MemAccess.region dQReg (Op.ref .nat [M, D] "dq_ptrs"))
+            (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "dq_ptrs")))
             (Op.ref .real [M, D] "dQ_part")
             (MaskOpt.mask (Op.ref .bool [M, D] "qd_mask")),
           Stmt.store .real [Bk, D]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
             (Op.ref .real [Bk, D] "dK_block") MaskOpt.none,
           Stmt.store .real [Bk, D]
-            (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+            (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
             (Op.ref .real [Bk, D] "dV_block") MaskOpt.none
         ] sPre = some final := by
     simpa [fa1BackwardAtomicDQBoundaryKernel_drop36] using hTailStep
@@ -4077,19 +4089,19 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_tailStores_readback_from_preAtom
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, D] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : sPre.regs .int [M, D] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hMask : sPre.regs .bool [M, D] "qd_mask" =
       some ({ data := fun idx : TileIndex [M, D] =>
         decide (qStart * M + idx.1.val < S_q) } : Tile .bool [M, D]))
     (hVal : sPre.regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block)))
-    (hPtrsK : sPre.regs .nat [Bk, D] "k_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-        Tile .nat [Bk, D]))
-    (hPtrsV : sPre.regs .nat [Bk, D] "v_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-        Tile .nat [Bk, D]))
+    (hPtrsK : sPre.regs .int [Bk, D] "k_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+        Tile .nat [Bk, D])))
+    (hPtrsV : sPre.regs .int [Bk, D] "v_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+        Tile .nat [Bk, D])))
     (hValK : sPre.regs .real [Bk, D] "dK_block" =
       some (Tile.ofReal fun idx : TileIndex [Bk, D] =>
         (attentionBackwardRealCausalBoundary (M := M) qStart Q K V dO LSE scale).dK
@@ -4136,14 +4148,14 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_tailStores_readback_from_preAtom
       stepStmts
         [
           Stmt.atomicAdd NumericDType.real [M, D]
-            (MemAccess.region dQReg (Op.ref .nat [M, D] "dq_ptrs"))
+            (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "dq_ptrs")))
             (Op.ref .real [M, D] "dQ_part")
             (MaskOpt.mask (Op.ref .bool [M, D] "qd_mask")),
           Stmt.store .real [Bk, D]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
             (Op.ref .real [Bk, D] "dK_block") MaskOpt.none,
           Stmt.store .real [Bk, D]
-            (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+            (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
             (Op.ref .real [Bk, D] "dV_block") MaskOpt.none
         ] sPre = some final := by
     simpa [fa1BackwardAtomicDQCausalBoundaryKernel_drop40] using hTailStep
@@ -4170,19 +4182,19 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_tailStores_readback_from_preAtomic
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, Bd] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd]))
+    (hPtrs : sPre.regs .int [M, Bd] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd])))
     (hMask : sPre.regs .bool [M, Bd] "qd_mask" =
       some ({ data := fun idx : TileIndex [M, Bd] =>
         decide (qStart * M + idx.1.val < S_q ∧ idx.2.1.val < D) } : Tile .bool [M, Bd]))
     (hVal : sPre.regs .real [M, Bd] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block)))
-    (hPtrsK : sPre.regs .nat [Bk, Bd] "k_block_out" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
-        Tile .nat [Bk, Bd]))
-    (hPtrsV : sPre.regs .nat [Bk, Bd] "v_block_out" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
-        Tile .nat [Bk, Bd]))
+    (hPtrsK : sPre.regs .int [Bk, Bd] "k_block_out" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
+        Tile .nat [Bk, Bd])))
+    (hPtrsV : sPre.regs .int [Bk, Bd] "v_block_out" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
+        Tile .nat [Bk, Bd])))
     (hValK : sPre.regs .real [Bk, Bd] "dK_block" =
       some (Tile.ofReal fun idx : TileIndex [Bk, Bd] =>
         (attentionBackwardRealBoundaryD (M := M) (Bd := Bd)
@@ -4234,14 +4246,14 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_tailStores_readback_from_preAtomic
       stepStmts
         [
           Stmt.atomicAdd NumericDType.real [M, Bd]
-            (MemAccess.region dQReg (Op.ref .nat [M, Bd] "dq_ptrs"))
+            (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, Bd] "dq_ptrs")))
             (Op.ref .real [M, Bd] "dQ_part")
             (MaskOpt.mask (Op.ref .bool [M, Bd] "qd_mask")),
           Stmt.store .real [Bk, Bd]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, Bd] "k_block_out"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, Bd] "k_block_out")))
             (Op.ref .real [Bk, Bd] "dK_block") MaskOpt.none,
           Stmt.store .real [Bk, Bd]
-            (MemAccess.region dVReg (Op.ref .nat [Bk, Bd] "v_block_out"))
+            (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, Bd] "v_block_out")))
             (Op.ref .real [Bk, Bd] "dV_block") MaskOpt.none
         ] sPre = some final := by
     simpa [fa1BackwardAtomicDQBoundaryDKernel_drop40] using hTailStep
@@ -4269,19 +4281,19 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_tailStores_readback_from_preAto
     (K V : TileIndex [Bk * numKVBlocks, D] → ℝ)
     (dO : TileIndex [S_q, D] → ℝ) (LSE : Fin S_q → ℝ)
     (qStart : Nat) (block : Fin numKVBlocks)
-    (hPtrs : sPre.regs .nat [M, Bd] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd]))
+    (hPtrs : sPre.regs .int [M, Bd] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd])))
     (hMask : sPre.regs .bool [M, Bd] "qd_mask" =
       some ({ data := fun idx : TileIndex [M, Bd] =>
         decide (qStart * M + idx.1.val < S_q ∧ idx.2.1.val < D) } : Tile .bool [M, Bd]))
     (hVal : sPre.regs .real [M, Bd] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block)))
-    (hPtrsK : sPre.regs .nat [Bk, Bd] "k_block_out" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
-        Tile .nat [Bk, Bd]))
-    (hPtrsV : sPre.regs .nat [Bk, Bd] "v_block_out" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
-        Tile .nat [Bk, Bd]))
+    (hPtrsK : sPre.regs .int [Bk, Bd] "k_block_out" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
+        Tile .nat [Bk, Bd])))
+    (hPtrsV : sPre.regs .int [Bk, Bd] "v_block_out" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
+        Tile .nat [Bk, Bd])))
     (hValK : sPre.regs .real [Bk, Bd] "dK_block" =
       some (Tile.ofReal fun idx : TileIndex [Bk, Bd] =>
         (attentionBackwardRealCausalBoundaryD (M := M) (Bd := Bd)
@@ -4333,14 +4345,14 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_tailStores_readback_from_preAto
       stepStmts
         [
           Stmt.atomicAdd NumericDType.real [M, Bd]
-            (MemAccess.region dQReg (Op.ref .nat [M, Bd] "dq_ptrs"))
+            (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, Bd] "dq_ptrs")))
             (Op.ref .real [M, Bd] "dQ_part")
             (MaskOpt.mask (Op.ref .bool [M, Bd] "qd_mask")),
           Stmt.store .real [Bk, Bd]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, Bd] "k_block_out"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, Bd] "k_block_out")))
             (Op.ref .real [Bk, Bd] "dK_block") MaskOpt.none,
           Stmt.store .real [Bk, Bd]
-            (MemAccess.region dVReg (Op.ref .nat [Bk, Bd] "v_block_out"))
+            (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, Bd] "v_block_out")))
             (Op.ref .real [Bk, Bd] "dV_block") MaskOpt.none
         ] sPre = some final := by
     simpa [fa1BackwardAtomicDQCausalBoundaryDKernel_drop44] using hTailStep
@@ -4466,13 +4478,13 @@ specification fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
           (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
             M D Bk numKVBlocks scale).toAlgKernel s =
         ((stepStmt (Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ_part") MaskOpt.none) sPre).bind fun s1 =>
           (stepStmt (Stmt.store .real [Bk, D]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
             (Op.ref .real [Bk, D] "dK_block") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [Bk, D]
-              (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
               (Op.ref .real [Bk, D] "dV_block") MaskOpt.none) s2) := by
     rw [show
         exec
@@ -4491,44 +4503,8 @@ specification fa1BackwardAtomicDQKernel_tailStores_readback_from_inputs
       exact (List.take_append_drop 29 _).symm]
     rw [stepStmts.append_some hPre]
     rw [fa1BackwardAtomicDQKernel_drop29]
-    simp [stepStmts, stepStmt, evalOp]
-    cases hAtomic :
-        ((sPre.regs TileDType.real [M, D] "dQ_part").bind fun values =>
-          (sPre.regs TileDType.nat [M, D] "q_ptrs").bind fun offsets =>
-            some
-              (List.foldl
-                (fun acc i =>
-                  acc.writeMem dQReg (offsets.data i)
-                    (NumericDType.real.add
-                        ((acc.readMem dQReg (offsets.data i)))
-                        (values.data i)))
-                sPre (TileShape.allIndices [M, D]))) with
-    | none =>
-        simp
-    | some s1 =>
-        cases hkStore :
-            ((s1.regs TileDType.real [Bk, D] "dK_block").bind fun values =>
-              (s1.regs TileDType.nat [Bk, D] "k_block_ptrs").bind fun offsets =>
-                some
-                  (List.foldl
-                    (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (values.data i))
-                    s1 (TileShape.allIndices [Bk, D]))) with
-        | none =>
-            simp [hkStore]
-        | some s2 =>
-            cases hvStore :
-                ((s2.regs TileDType.real [Bk, D] "dV_block").bind fun values =>
-                  (s2.regs TileDType.nat [Bk, D] "v_block_ptrs").bind fun offsets =>
-                    some
-                      (List.foldl
-                        (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (values.data i))
-                        s2 (TileShape.allIndices [Bk, D]))) with
-            | none =>
-                simp [hkStore, hvStore]
-            | some s3 =>
-                simp [hkStore, hvStore]
+    refine Eq.trans ?_ (stepStmts_three _ _ _ sPre)
+    rfl
   constructor
   · intro idx
     rw [hExecTail]
@@ -4629,13 +4605,13 @@ specification fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
           (fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
             M D Bk numKVBlocks scale).toAlgKernel s =
         ((stepStmt (Stmt.atomicAdd NumericDType.real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ_part") MaskOpt.none) sPre).bind fun s1 =>
           (stepStmt (Stmt.store .real [Bk, D]
-            (MemAccess.region dKReg (Op.ref .nat [Bk, D] "k_block_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_block_ptrs")))
             (Op.ref .real [Bk, D] "dK_block") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [Bk, D]
-              (MemAccess.region dVReg (Op.ref .nat [Bk, D] "v_block_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_block_ptrs")))
               (Op.ref .real [Bk, D] "dV_block") MaskOpt.none) s2) := by
     rw [show
         exec
@@ -4654,44 +4630,8 @@ specification fa1BackwardAtomicDQCausalKernel_tailStores_readback_from_inputs
       exact (List.take_append_drop 33 _).symm]
     rw [stepStmts.append_some hPre]
     rw [fa1BackwardAtomicDQCausalKernel_drop33]
-    simp [stepStmts, stepStmt, evalOp]
-    cases hAtomic :
-        ((sPre.regs TileDType.real [M, D] "dQ_part").bind fun values =>
-          (sPre.regs TileDType.nat [M, D] "q_ptrs").bind fun offsets =>
-            some
-              (List.foldl
-                (fun acc i =>
-                  acc.writeMem dQReg (offsets.data i)
-                    (NumericDType.real.add
-                        ((acc.readMem dQReg (offsets.data i)))
-                        (values.data i)))
-                sPre (TileShape.allIndices [M, D]))) with
-    | none =>
-        simp
-    | some s1 =>
-        cases hkStore :
-            ((s1.regs TileDType.real [Bk, D] "dK_block").bind fun values =>
-              (s1.regs TileDType.nat [Bk, D] "k_block_ptrs").bind fun offsets =>
-                some
-                  (List.foldl
-                    (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (values.data i))
-                    s1 (TileShape.allIndices [Bk, D]))) with
-        | none =>
-            simp [hkStore]
-        | some s2 =>
-            cases hvStore :
-                ((s2.regs TileDType.real [Bk, D] "dV_block").bind fun values =>
-                  (s2.regs TileDType.nat [Bk, D] "v_block_ptrs").bind fun offsets =>
-                    some
-                      (List.foldl
-                        (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (values.data i))
-                        s2 (TileShape.allIndices [Bk, D]))) with
-            | none =>
-                simp [hkStore, hvStore]
-            | some s3 =>
-                simp [hkStore, hvStore]
+    refine Eq.trans ?_ (stepStmts_three _ _ _ sPre)
+    rfl
   constructor
   · intro idx
     rw [hExecTail]
@@ -5271,19 +5211,19 @@ specification fa1BackwardAtomicDQBoundaryKernel_gridLaunched_backward_correct_of
         (dVReg, Offset.rowMajor2D (rows := Bk) (cols := D)
           (block.val * Bk * D) D idx))
     (sPre : Fin numKVBlocks → BlockState)
-    (hPtrs : ∀ block, (sPre block).regs .nat [M, D] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : ∀ block, (sPre block).regs .int [M, D] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hMask : ∀ block, (sPre block).regs .bool [M, D] "qd_mask" =
       some ({ data := fun idx : TileIndex [M, D] =>
         decide (qStart * M + idx.1.val < S_q) } : Tile .bool [M, D]))
     (hVal : ∀ block, (sPre block).regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionBoundary qStart Q K V dO LSE scale block)))
-    (hPtrsK : ∀ block, (sPre block).regs .nat [Bk, D] "k_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-        Tile .nat [Bk, D]))
-    (hPtrsV : ∀ block, (sPre block).regs .nat [Bk, D] "v_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-        Tile .nat [Bk, D]))
+    (hPtrsK : ∀ block, (sPre block).regs .int [Bk, D] "k_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+        Tile .nat [Bk, D])))
+    (hPtrsV : ∀ block, (sPre block).regs .int [Bk, D] "v_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+        Tile .nat [Bk, D])))
     (hValK : ∀ block, (sPre block).regs .real [Bk, D] "dK_block" =
       some (Tile.ofReal fun idx : TileIndex [Bk, D] =>
         (attentionBackwardRealBoundary (M := M) qStart Q K V dO LSE scale).dK
@@ -5649,19 +5589,19 @@ specification fa1BackwardAtomicDQCausalBoundaryKernel_gridLaunched_backward_corr
         (dVReg, Offset.rowMajor2D (rows := Bk) (cols := D)
           (block.val * Bk * D) D idx))
     (sPre : Fin numKVBlocks → BlockState)
-    (hPtrs : ∀ block, (sPre block).regs .nat [M, D] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]))
+    (hPtrs : ∀ block, (sPre block).regs .int [M, D] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])))
     (hMask : ∀ block, (sPre block).regs .bool [M, D] "qd_mask" =
       some ({ data := fun idx : TileIndex [M, D] =>
         decide (qStart * M + idx.1.val < S_q) } : Tile .bool [M, D]))
     (hVal : ∀ block, (sPre block).regs .real [M, D] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausalBoundary qStart Q K V dO LSE scale block)))
-    (hPtrsK : ∀ block, (sPre block).regs .nat [Bk, D] "k_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-        Tile .nat [Bk, D]))
-    (hPtrsV : ∀ block, (sPre block).regs .nat [Bk, D] "v_block_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
-        Tile .nat [Bk, D]))
+    (hPtrsK : ∀ block, (sPre block).regs .int [Bk, D] "k_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+        Tile .nat [Bk, D])))
+    (hPtrsV : ∀ block, (sPre block).regs .int [Bk, D] "v_block_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := D) (block.val * Bk * D) D⟩ :
+        Tile .nat [Bk, D])))
     (hValK : ∀ block, (sPre block).regs .real [Bk, D] "dK_block" =
       some (Tile.ofReal fun idx : TileIndex [Bk, D] =>
         (attentionBackwardRealCausalBoundary (M := M) qStart Q K V dO LSE scale).dK
@@ -6037,19 +5977,19 @@ specification fa1BackwardAtomicDQBoundaryDKernel_gridLaunched_backward_correct_o
         (dVReg, Offset.rowMajor2D (rows := Bk) (cols := Bd)
           (block.val * Bk * Bd) Bd idx))
     (sPre : Fin numKVBlocks → BlockState)
-    (hPtrs : ∀ block, (sPre block).regs .nat [M, Bd] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd]))
+    (hPtrs : ∀ block, (sPre block).regs .int [M, Bd] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd])))
     (hMask : ∀ block, (sPre block).regs .bool [M, Bd] "qd_mask" =
       some ({ data := fun idx : TileIndex [M, Bd] =>
         decide (qStart * M + idx.1.val < S_q ∧ idx.2.1.val < D) } : Tile .bool [M, Bd]))
     (hVal : ∀ block, (sPre block).regs .real [M, Bd] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionBoundaryD qStart Q K V dO LSE scale block)))
-    (hPtrsK : ∀ block, (sPre block).regs .nat [Bk, Bd] "k_block_out" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
-        Tile .nat [Bk, Bd]))
-    (hPtrsV : ∀ block, (sPre block).regs .nat [Bk, Bd] "v_block_out" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
-        Tile .nat [Bk, Bd]))
+    (hPtrsK : ∀ block, (sPre block).regs .int [Bk, Bd] "k_block_out" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
+        Tile .nat [Bk, Bd])))
+    (hPtrsV : ∀ block, (sPre block).regs .int [Bk, Bd] "v_block_out" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
+        Tile .nat [Bk, Bd])))
     (hValK : ∀ block, (sPre block).regs .real [Bk, Bd] "dK_block" =
       some (Tile.ofReal fun idx : TileIndex [Bk, Bd] =>
         (attentionBackwardRealBoundaryD (M := M) (Bd := Bd)
@@ -6425,19 +6365,19 @@ specification fa1BackwardAtomicDQCausalBoundaryDKernel_gridLaunched_backward_cor
         (dVReg, Offset.rowMajor2D (rows := Bk) (cols := Bd)
           (block.val * Bk * Bd) Bd idx))
     (sPre : Fin numKVBlocks → BlockState)
-    (hPtrs : ∀ block, (sPre block).regs .nat [M, Bd] "dq_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd]))
+    (hPtrs : ∀ block, (sPre block).regs .int [M, Bd] "dq_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := Bd) 0 Bd⟩ : Tile .nat [M, Bd])))
     (hMask : ∀ block, (sPre block).regs .bool [M, Bd] "qd_mask" =
       some ({ data := fun idx : TileIndex [M, Bd] =>
         decide (qStart * M + idx.1.val < S_q ∧ idx.2.1.val < D) } : Tile .bool [M, Bd]))
     (hVal : ∀ block, (sPre block).regs .real [M, Bd] "dQ_part" =
       some (Tile.ofReal (dQBlockContributionCausalBoundaryD qStart Q K V dO LSE scale block)))
-    (hPtrsK : ∀ block, (sPre block).regs .nat [Bk, Bd] "k_block_out" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
-        Tile .nat [Bk, Bd]))
-    (hPtrsV : ∀ block, (sPre block).regs .nat [Bk, Bd] "v_block_out" =
-      some (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
-        Tile .nat [Bk, Bd]))
+    (hPtrsK : ∀ block, (sPre block).regs .int [Bk, Bd] "k_block_out" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
+        Tile .nat [Bk, Bd])))
+    (hPtrsV : ∀ block, (sPre block).regs .int [Bk, Bd] "v_block_out" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := Bk) (cols := Bd) (block.val * Bk * Bd) Bd⟩ :
+        Tile .nat [Bk, Bd])))
     (hValK : ∀ block, (sPre block).regs .real [Bk, Bd] "dK_block" =
       some (Tile.ofReal fun idx : TileIndex [Bk, Bd] =>
         (attentionBackwardRealCausalBoundaryD (M := M) (Bd := Bd)
@@ -6850,15 +6790,15 @@ theorem strippedBackward_finalStores_readback
     (M S D : Nat) (s : BlockState)
     (dQFn : TileIndex [M, D] → ℝ)
     (dKFn dVFn : TileIndex [S, D] → ℝ)
-    (hPtrsQ : s.regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ :
-        Tile .nat [M, D]))
-    (hPtrsK : s.regs .nat [S, D] "k_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := S) (cols := D) 0 D⟩ :
-        Tile .nat [S, D]))
-    (hPtrsV : s.regs .nat [S, D] "v_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := S) (cols := D) 0 D⟩ :
-        Tile .nat [S, D]))
+    (hPtrsQ : s.regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ :
+        Tile .nat [M, D])))
+    (hPtrsK : s.regs .int [S, D] "k_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := S) (cols := D) 0 D⟩ :
+        Tile .nat [S, D])))
+    (hPtrsV : s.regs .int [S, D] "v_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := S) (cols := D) 0 D⟩ :
+        Tile .nat [S, D])))
     (hValQ : s.regs .real [M, D] "dQ" = some (Tile.ofReal dQFn))
     (hValK : s.regs .real [S, D] "dK" = some (Tile.ofReal dKFn))
     (hValV : s.regs .real [S, D] "dV" = some (Tile.ofReal dVFn))
@@ -6866,39 +6806,39 @@ theorem strippedBackward_finalStores_readback
     (∀ idx : TileIndex [M, D],
       observeTileAt
         ((stepStmt (Stmt.store .real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ") MaskOpt.none) s).bind fun s1 =>
           (stepStmt (Stmt.store .real [S, D]
-            (MemAccess.region dKReg (Op.ref .nat [S, D] "k_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [S, D] "k_ptrs")))
             (Op.ref .real [S, D] "dK") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [S, D]
-              (MemAccess.region dVReg (Op.ref .nat [S, D] "v_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [S, D] "v_ptrs")))
               (Op.ref .real [S, D] "dV") MaskOpt.none) s2)
         dQReg (Offset.rowMajor2D (rows := M) (cols := D) 0 D) idx =
       some (dQFn idx)) ∧
     (∀ idx : TileIndex [S, D],
       observeTileAt
         ((stepStmt (Stmt.store .real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ") MaskOpt.none) s).bind fun s1 =>
           (stepStmt (Stmt.store .real [S, D]
-            (MemAccess.region dKReg (Op.ref .nat [S, D] "k_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [S, D] "k_ptrs")))
             (Op.ref .real [S, D] "dK") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [S, D]
-              (MemAccess.region dVReg (Op.ref .nat [S, D] "v_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [S, D] "v_ptrs")))
               (Op.ref .real [S, D] "dV") MaskOpt.none) s2)
         dKReg (Offset.rowMajor2D (rows := S) (cols := D) 0 D) idx =
       some (dKFn idx)) ∧
     (∀ idx : TileIndex [S, D],
       observeTileAt
         ((stepStmt (Stmt.store .real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ") MaskOpt.none) s).bind fun s1 =>
           (stepStmt (Stmt.store .real [S, D]
-            (MemAccess.region dKReg (Op.ref .nat [S, D] "k_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [S, D] "k_ptrs")))
             (Op.ref .real [S, D] "dK") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [S, D]
-              (MemAccess.region dVReg (Op.ref .nat [S, D] "v_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [S, D] "v_ptrs")))
               (Op.ref .real [S, D] "dV") MaskOpt.none) s2)
         dVReg (Offset.rowMajor2D (rows := S) (cols := D) 0 D) idx =
       some (dVFn idx)) := by
@@ -6945,12 +6885,12 @@ theorem strippedBackward_finalStores_readback_of_offsets
     (kOff vOff : TileIndex [S, D] → Nat)
     (dQFn : TileIndex [M, D] → ℝ)
     (dKFn dVFn : TileIndex [S, D] → ℝ)
-    (hPtrsQ : s.regs .nat [M, D] "dQ_ptrs" =
-      some (⟨qOff⟩ : Tile .nat [M, D]))
-    (hPtrsK : s.regs .nat [S, D] "dK_ptrs" =
-      some (⟨kOff⟩ : Tile .nat [S, D]))
-    (hPtrsV : s.regs .nat [S, D] "dV_ptrs" =
-      some (⟨vOff⟩ : Tile .nat [S, D]))
+    (hPtrsQ : s.regs .int [M, D] "dQ_ptrs" =
+      some (Tile.toInt (⟨qOff⟩ : Tile .nat [M, D])))
+    (hPtrsK : s.regs .int [S, D] "dK_ptrs" =
+      some (Tile.toInt (⟨kOff⟩ : Tile .nat [S, D])))
+    (hPtrsV : s.regs .int [S, D] "dV_ptrs" =
+      some (Tile.toInt (⟨vOff⟩ : Tile .nat [S, D])))
     (hValQ : s.regs .real [M, D] "dQ" = some (Tile.ofReal dQFn))
     (hValK : s.regs .real [S, D] "dK" = some (Tile.ofReal dKFn))
     (hValV : s.regs .real [S, D] "dV" = some (Tile.ofReal dVFn))
@@ -6961,39 +6901,39 @@ theorem strippedBackward_finalStores_readback_of_offsets
     (∀ idx : TileIndex [M, D],
       observeTileAt
         ((stepStmt (Stmt.store .real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "dQ_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "dQ_ptrs")))
           (Op.ref .real [M, D] "dQ") MaskOpt.none) s).bind fun s1 =>
           (stepStmt (Stmt.store .real [S, D]
-            (MemAccess.region dKReg (Op.ref .nat [S, D] "dK_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [S, D] "dK_ptrs")))
             (Op.ref .real [S, D] "dK") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [S, D]
-              (MemAccess.region dVReg (Op.ref .nat [S, D] "dV_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [S, D] "dV_ptrs")))
               (Op.ref .real [S, D] "dV") MaskOpt.none) s2)
         dQReg qOff idx =
       some (dQFn idx)) ∧
     (∀ idx : TileIndex [S, D],
       observeTileAt
         ((stepStmt (Stmt.store .real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "dQ_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "dQ_ptrs")))
           (Op.ref .real [M, D] "dQ") MaskOpt.none) s).bind fun s1 =>
           (stepStmt (Stmt.store .real [S, D]
-            (MemAccess.region dKReg (Op.ref .nat [S, D] "dK_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [S, D] "dK_ptrs")))
             (Op.ref .real [S, D] "dK") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [S, D]
-              (MemAccess.region dVReg (Op.ref .nat [S, D] "dV_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [S, D] "dV_ptrs")))
               (Op.ref .real [S, D] "dV") MaskOpt.none) s2)
         dKReg kOff idx =
       some (dKFn idx)) ∧
     (∀ idx : TileIndex [S, D],
       observeTileAt
         ((stepStmt (Stmt.store .real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "dQ_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "dQ_ptrs")))
           (Op.ref .real [M, D] "dQ") MaskOpt.none) s).bind fun s1 =>
           (stepStmt (Stmt.store .real [S, D]
-            (MemAccess.region dKReg (Op.ref .nat [S, D] "dK_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [S, D] "dK_ptrs")))
             (Op.ref .real [S, D] "dK") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [S, D]
-              (MemAccess.region dVReg (Op.ref .nat [S, D] "dV_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [S, D] "dV_ptrs")))
               (Op.ref .real [S, D] "dV") MaskOpt.none) s2)
         dVReg vOff idx =
       some (dVFn idx)) := by
@@ -7053,12 +6993,12 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
             stride_dvb stride_dvh stride_dvn stride_dvd
             scale).toAlgKernel.body.take 35) s =
         some sPre)
-    (hPtrsQ : sPre.regs .nat [M, D] "dQ_ptrs" =
-      some (⟨qOff⟩ : Tile .nat [M, D]))
-    (hPtrsK : sPre.regs .nat [S, D] "dK_ptrs" =
-      some (⟨kOff⟩ : Tile .nat [S, D]))
-    (hPtrsV : sPre.regs .nat [S, D] "dV_ptrs" =
-      some (⟨vOff⟩ : Tile .nat [S, D]))
+    (hPtrsQ : sPre.regs .int [M, D] "dQ_ptrs" =
+      some (Tile.toInt (⟨qOff⟩ : Tile .nat [M, D])))
+    (hPtrsK : sPre.regs .int [S, D] "dK_ptrs" =
+      some (Tile.toInt (⟨kOff⟩ : Tile .nat [S, D])))
+    (hPtrsV : sPre.regs .int [S, D] "dV_ptrs" =
+      some (Tile.toInt (⟨vOff⟩ : Tile .nat [S, D])))
     (hValQ : sPre.regs .real [M, D] "dQ" = some (Tile.ofReal dQFn))
     (hValK : sPre.regs .real [S, D] "dK" = some (Tile.ofReal dKFn))
     (hValV : sPre.regs .real [S, D] "dV" = some (Tile.ofReal dVFn))
@@ -7132,13 +7072,13 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
           stride_dvb stride_dvh stride_dvn stride_dvd
           scale) s =
         ((stepStmt (Stmt.store .real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "dQ_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "dQ_ptrs")))
           (Op.ref .real [M, D] "dQ") MaskOpt.none) sPre).bind fun s1 =>
           (stepStmt (Stmt.store .real [S, D]
-            (MemAccess.region dKReg (Op.ref .nat [S, D] "dK_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [S, D] "dK_ptrs")))
             (Op.ref .real [S, D] "dK") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [S, D]
-              (MemAccess.region dVReg (Op.ref .nat [S, D] "dV_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [S, D] "dV_ptrs")))
               (Op.ref .real [S, D] "dV") MaskOpt.none) s2) := by
     rw [show
         exec (fa1BackwardStrippedKernelStrided
@@ -7200,41 +7140,8 @@ theorem fa1BackwardStrippedKernelStrided_correct_of_prefix
             scale).toAlgKernel.body.drop 35) by
       exact (List.take_append_drop 35 _).symm]
     rw [stepStmts.append_some hPre]
-    simp [fa1BackwardStrippedKernelStrided, stepStmts, stepStmt, evalOp]
-    cases hqStore :
-        ((sPre.regs TileDType.real [M, D] "dQ").bind fun values =>
-          (sPre.regs TileDType.nat [M, D] "dQ_ptrs").bind fun offsets =>
-            some
-              (List.foldl
-                (fun acc i => acc.writeMem dQReg (offsets.data i)
-                  (values.data i))
-                sPre (TileShape.allIndices [M, D]))) with
-    | none =>
-        simp
-    | some s1 =>
-        cases hkStore :
-            ((s1.regs TileDType.real [S, D] "dK").bind fun values =>
-              (s1.regs TileDType.nat [S, D] "dK_ptrs").bind fun offsets =>
-                some
-                  (List.foldl
-                    (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (values.data i))
-                    s1 (TileShape.allIndices [S, D]))) with
-        | none =>
-            simp [hkStore]
-        | some s2 =>
-            cases hvStore :
-                ((s2.regs TileDType.real [S, D] "dV").bind fun values =>
-                  (s2.regs TileDType.nat [S, D] "dV_ptrs").bind fun offsets =>
-                    some
-                      (List.foldl
-                        (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (values.data i))
-                        s2 (TileShape.allIndices [S, D]))) with
-            | none =>
-                simp [hkStore, hvStore]
-            | some s3 =>
-                simp [hkStore, hvStore]
+    refine Eq.trans ?_ (stepStmts_three _ _ _ sPre)
+    rfl
   constructor
   · intro idx
     rw [hExecTail]
@@ -7285,12 +7192,12 @@ theorem fa1BackwardStrippedKernelStrided_realizes_of_prefix
             stride_dvb stride_dvh stride_dvn stride_dvd
             scale).toAlgKernel.body.take 35) s =
         some sPre)
-    (hPtrsQ : sPre.regs .nat [M, D] "dQ_ptrs" =
-      some (⟨qOff⟩ : Tile .nat [M, D]))
-    (hPtrsK : sPre.regs .nat [S, D] "dK_ptrs" =
-      some (⟨kOff⟩ : Tile .nat [S, D]))
-    (hPtrsV : sPre.regs .nat [S, D] "dV_ptrs" =
-      some (⟨vOff⟩ : Tile .nat [S, D]))
+    (hPtrsQ : sPre.regs .int [M, D] "dQ_ptrs" =
+      some (Tile.toInt (⟨qOff⟩ : Tile .nat [M, D])))
+    (hPtrsK : sPre.regs .int [S, D] "dK_ptrs" =
+      some (Tile.toInt (⟨kOff⟩ : Tile .nat [S, D])))
+    (hPtrsV : sPre.regs .int [S, D] "dV_ptrs" =
+      some (Tile.toInt (⟨vOff⟩ : Tile .nat [S, D])))
     (hValQ : sPre.regs .real [M, D] "dQ" = some (Tile.ofReal dQFn))
     (hValK : sPre.regs .real [S, D] "dK" = some (Tile.ofReal dKFn))
     (hValV : sPre.regs .real [S, D] "dV" = some (Tile.ofReal dVFn))
@@ -8483,13 +8390,13 @@ specification fa1BackwardStrippedKernel_correct
       exec (fa1BackwardStrippedKernel qReg kReg vReg dOReg lseReg
           dQReg dKReg dVReg M S D scale) s =
         ((stepStmt (Stmt.store .real [M, D]
-          (MemAccess.region dQReg (Op.ref .nat [M, D] "q_ptrs"))
+          (MemAccess.region dQReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
           (Op.ref .real [M, D] "dQ") MaskOpt.none) sPre).bind fun s1 =>
           (stepStmt (Stmt.store .real [S, D]
-            (MemAccess.region dKReg (Op.ref .nat [S, D] "k_ptrs"))
+            (MemAccess.region dKReg (Op.castIntToNat (Op.ref .int [S, D] "k_ptrs")))
             (Op.ref .real [S, D] "dK") MaskOpt.none) s1).bind fun s2 =>
             stepStmt (Stmt.store .real [S, D]
-              (MemAccess.region dVReg (Op.ref .nat [S, D] "v_ptrs"))
+              (MemAccess.region dVReg (Op.castIntToNat (Op.ref .int [S, D] "v_ptrs")))
               (Op.ref .real [S, D] "dV") MaskOpt.none) s2) := by
     rw [show
         exec (fa1BackwardStrippedKernel qReg kReg vReg dOReg lseReg
@@ -8506,41 +8413,8 @@ specification fa1BackwardStrippedKernel_correct
               dQReg dKReg dVReg M S D scale).toAlgKernel.body.drop 20) by
       exact (List.take_append_drop 20 _).symm]
     rw [stepStmts.append_some hPre]
-    simp [fa1BackwardStrippedKernel, stepStmts, stepStmt, evalOp]
-    cases hqStore :
-        ((sPre.regs TileDType.real [M, D] "dQ").bind fun values =>
-          (sPre.regs TileDType.nat [M, D] "q_ptrs").bind fun offsets =>
-            some
-              (List.foldl
-                (fun acc i => acc.writeMem dQReg (offsets.data i)
-                  (values.data i))
-                sPre (TileShape.allIndices [M, D]))) with
-    | none =>
-        simp
-    | some s1 =>
-        cases hkStore :
-            ((s1.regs TileDType.real [S, D] "dK").bind fun values =>
-              (s1.regs TileDType.nat [S, D] "k_ptrs").bind fun offsets =>
-                some
-                  (List.foldl
-                    (fun acc i => acc.writeMem dKReg (offsets.data i)
-                      (values.data i))
-                    s1 (TileShape.allIndices [S, D]))) with
-        | none =>
-            simp [hkStore]
-        | some s2 =>
-            cases hvStore :
-                ((s2.regs TileDType.real [S, D] "dV").bind fun values =>
-                  (s2.regs TileDType.nat [S, D] "v_ptrs").bind fun offsets =>
-                    some
-                      (List.foldl
-                        (fun acc i => acc.writeMem dVReg (offsets.data i)
-                          (values.data i))
-                        s2 (TileShape.allIndices [S, D]))) with
-            | none =>
-                simp [hkStore, hvStore]
-            | some s3 =>
-                simp [hkStore, hvStore]
+    refine Eq.trans ?_ (stepStmts_three _ _ _ sPre)
+    rfl
   constructor
   · intro idx
     cases idx with

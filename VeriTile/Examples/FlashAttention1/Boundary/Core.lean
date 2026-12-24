@@ -62,19 +62,19 @@ theorem fa1_preLoop_correct_strided_boundary
     (((((((((((((((s.setReg "pid_qb" .nat [] (Tile.scalar (s.pids 0)))
       ).setReg "pid_h" .nat [] (Tile.scalar (s.pids 1))
       ).setReg "pid_b" .nat [] (Tile.scalar (s.pids 2))
-      ).setReg "q_base_off" .nat []
-        (Tile.scalar (s.pids 2 * sQB + s.pids 1 * sQH))
-      ).setReg "k_base_off" .nat []
-        (Tile.scalar (s.pids 2 * sKB + s.pids 1 * sKH))
-      ).setReg "v_base_off" .nat []
-        (Tile.scalar (s.pids 2 * sVB + s.pids 1 * sVH))
-      ).setReg "o_base_off" .nat []
-        (Tile.scalar (s.pids 2 * sOB + s.pids 1 * sOH))
-      ).setReg "offs_m" .nat [M]
-        (Tile.vec fun i : Fin M => s.pids 0 * M + i.val)
+      ).setReg "q_base_off" .int []
+        (Tile.toInt (Tile.scalar (s.pids 2 * sQB + s.pids 1 * sQH)))
+      ).setReg "k_base_off" .int []
+        (Tile.toInt (Tile.scalar (s.pids 2 * sKB + s.pids 1 * sKH)))
+      ).setReg "v_base_off" .int []
+        (Tile.toInt (Tile.scalar (s.pids 2 * sVB + s.pids 1 * sVH)))
+      ).setReg "o_base_off" .int []
+        (Tile.toInt (Tile.scalar (s.pids 2 * sOB + s.pids 1 * sOH)))
+      ).setReg "offs_m" .int [M]
+        (Tile.toInt (Tile.vec fun i : Fin M => s.pids 0 * M + i.val))
       ).setReg "offs_d" .nat [D]
         (Tile.vec fun d : Fin D => d.val)
-      ).setReg "q_ptrs" .nat [M, D] qPtrs
+      ).setReg "q_ptrs" .int [M, D] (Tile.toInt qPtrs)
       ).setReg "q_mask" .bool [M, D] qMask
       ).setReg "q" .real [M, D] qLoaded
       ).setReg "m_i" .real [M] ⟨fun _ => Ext.negInf⟩
@@ -176,19 +176,19 @@ theorem fa1_preLoop_correct_strided_boundaryD
     (((((((((((((((((s.setReg "pid_qb" .nat [] (Tile.scalar (s.pids 0)))
       ).setReg "pid_h" .nat [] (Tile.scalar (s.pids 1))
       ).setReg "pid_b" .nat [] (Tile.scalar (s.pids 2))
-      ).setReg "q_base_off" .nat []
-        (Tile.scalar (s.pids 2 * sQB + s.pids 1 * sQH))
-      ).setReg "k_base_off" .nat []
-        (Tile.scalar (s.pids 2 * sKB + s.pids 1 * sKH))
-      ).setReg "v_base_off" .nat []
-        (Tile.scalar (s.pids 2 * sVB + s.pids 1 * sVH))
-      ).setReg "o_base_off" .nat []
-        (Tile.scalar (s.pids 2 * sOB + s.pids 1 * sOH))
-      ).setReg "offs_m" .nat [M]
-        (Tile.vec fun i : Fin M => s.pids 0 * M + i.val)
+      ).setReg "q_base_off" .int []
+        (Tile.toInt (Tile.scalar (s.pids 2 * sQB + s.pids 1 * sQH)))
+      ).setReg "k_base_off" .int []
+        (Tile.toInt (Tile.scalar (s.pids 2 * sKB + s.pids 1 * sKH)))
+      ).setReg "v_base_off" .int []
+        (Tile.toInt (Tile.scalar (s.pids 2 * sVB + s.pids 1 * sVH)))
+      ).setReg "o_base_off" .int []
+        (Tile.toInt (Tile.scalar (s.pids 2 * sOB + s.pids 1 * sOH)))
+      ).setReg "offs_m" .int [M]
+        (Tile.toInt (Tile.vec fun i : Fin M => s.pids 0 * M + i.val))
       ).setReg "offs_d" .nat [Bd]
         (Tile.vec fun d : Fin Bd => d.val)
-      ).setReg "q_ptrs" .nat [M, Bd] qPtrs
+      ).setReg "q_ptrs" .int [M, Bd] (Tile.toInt qPtrs)
       ).setReg "q_seq_mask" .bool [M, Bd] qSeqMask
       ).setReg "q_d_mask" .bool [M, Bd] qDMask
       ).setReg "q_mask" .bool [M, Bd] qMask

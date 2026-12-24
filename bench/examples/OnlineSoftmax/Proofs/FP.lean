@@ -131,8 +131,8 @@ theorem loaded_normalizer_run {α : Type} [Inhabited α] (M : Algebra α)
       run (sourceEngine M) ((normalizerSource x y N).surfaceBody ++ rowLoadCode x y N) s :=
     (exec_of_shapesValid _ (loaded_valid (hBlock := hBlock) (hBlock' := hBlock') x y N) s).trans
       (congrArg (fun code => run (sourceEngine M) code s) (loaded_prefix x y N))
-  let t := ((a.setReg "pid" .nat [] (fun _ => s.pids 0)).setReg "offs" .nat [N]
-    (fun i => s.pids 0 * N + i.1.val)).setReg "x" .real [N] (fun i => xs i.1)
+  let t := ((a.setReg "pid" .nat [] (fun _ => s.pids 0)).setReg "offs" .int [N]
+    (fun i => (s.pids 0 : Int) * (N : Int) + ((i.1.val : Nat) : Int))).setReg "x" .real [N] (fun i => xs i.1)
   refine ⟨t, ?_, ?_, ?_, ?_, hmem, hpids⟩
   · rw [he, run_append]
     change (run (sourceEngine M) (normalizerSource x y N).surfaceBody s).bind _ = _

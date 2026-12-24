@@ -9,6 +9,7 @@ import VeriTile.Triton.Semantics.State
 import VeriTile.Triton.Semantics.Offset
 import VeriTile.Triton.Semantics.TileOps
 import VeriTile.Triton.Semantics.EvalOp
+import VeriTile.Triton.Semantics.SignedIndex
 import VeriTile.Triton.Semantics.Step
 import VeriTile.Triton.Semantics.Eval
 import VeriTile.Triton.Semantics.TiledIndexing

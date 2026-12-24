@@ -144,32 +144,31 @@ theorem addKernel_traceSafe (xReg yReg outReg : RegionName)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
-  rw [show evalOp (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
-        (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat B))))
-      (Op.arange B)))
+  rw [show evalOp (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .scalarL
+      (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid"))
+        (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat B)))))
+      (Op.castNatToInt (Op.arange B))))
       (s.setReg "pid" .nat [] (Tile.scalar (dtype := .nat) (s.pids 0)))
-      = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by
-    simp [Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
-      Tile.vec]] at hv2
+      = some ⟨fun i => ((s.pids 0 * B + i.1.val : Nat) : Int)⟩ from by
+    simp [Tile.bop, NumericDType.add, NumericDType.mul, Tile.vec]] at hv2
   obtain rfl := Option.some_inj.mp hv2
   -- shared register-readback fact at the state before the loads
   set sm := (s.setReg "pid" .nat []
-        (Tile.scalar (dtype := .nat) (s.pids 0))).setReg "offsets" .nat [B]
-      ⟨fun i => s.pids 0 * B + i.1.val⟩
+        (Tile.scalar (dtype := .nat) (s.pids 0))).setReg "offsets" .int [B]
+      ⟨fun i => ((s.pids 0 * B + i.1.val : Nat) : Int)⟩
       with hsm
   have hAAS : ∀ (t : BlockState),
       (∀ dt sh nm, nm = "offsets" → t.regs dt sh nm = sm.regs dt sh nm) →
       ∀ (reg : RegionName), s.pid * B + B ≤ bounds reg →
       MemAccess.ActiveAddressSafe bounds
-        (MemAccess.region reg (Op.ref .nat [B] "offsets")) t
+        (MemAccess.region reg (Op.castIntToNat (Op.ref .int [B] "offsets"))) t
         ((MaskOpt.none (dtype := .real)).Active t) := by
     intro t hframe reg hreg
     simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
     intro offsets hoffs i _
-    rw [show evalOp (Op.ref .nat [B] "offsets") t
+    rw [show evalOp (Op.castIntToNat (Op.ref .int [B] "offsets")) t
         = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by
-      simp [hframe .nat [B] "offsets" rfl, hsm, BlockState.setReg]] at hoffs
+      simp [hframe .int [B] "offsets" rfl, hsm, BlockState.setReg]] at hoffs
     obtain rfl := Option.some_inj.mp hoffs
     simp only [Region.cast_self]
     exact lt_of_lt_of_le (Nat.add_lt_add_left i.1.isLt _) hreg

@@ -45,9 +45,10 @@ uint64 count conversion. The algorithm equalities below connect these proof
 steps to the authoritative raw Python programs. -/
 def twoPassStatements (x mean variance : RegionName) (N stride : Nat) : List Stmt :=
   [.assign .nat [] "pid" (.programId 0),
-   .assign .nat [N] "offs" (Op.natFit (IntType.i32 : IntCheck) (.add .nat .scalarL
-     (Op.natFit (IntType.i32 : IntCheck) (.mul .nat .nil (.ref .nat [] "pid") (.constNat stride))) (.arange N))),
-   .assign .real [N] "x" (.load .real (.region x (.ref .nat [N] "offs")) .none),
+   .assign .int [N] "offs" (Op.intFit (IntType.i32 : IntCheck) (.add .int .scalarL
+     (Op.intFit (IntType.i32 : IntCheck) (.mul .int .nil (.castNatToInt (.ref .nat [] "pid"))
+       (.castNatToInt (.constNat stride)))) (.castNatToInt (.arange N)))),
+   .assign .real [N] "x" (.load .real (.region x (.castIntToNat (.ref .int [N] "offs"))) .none),
    .assign .real [] "count" (.natToReal (.full []
      (.mod .nat (IntegerExpr.sameShape []) (.constNat N) (.full [] (.constNat (2^64)))))),
    .assign .real [] "s_x" (.reduceSum ⟨0,by simp⟩ Bool.false (.ref .real [N] "x")),
@@ -398,14 +399,14 @@ theorem stepStmts_nil_inv {t t' : BlockState}
 
 private theorem offs_activeAddressSafe (bounds : RegionBounds) (pid₀ : Nat) (t : BlockState)
     (active : TileIndex [blockSize] → Prop)
-    (hread : t.regs .nat [blockSize] "offs"
-      = some ⟨fun i => pid₀ * rowStride + i.1.val⟩)
+    (hread : t.regs .int [blockSize] "offs"
+      = some ⟨fun i => ((pid₀ * rowStride + i.1.val : Nat) : Int)⟩)
     (reg : RegionName) (hreg : pid₀ * rowStride + blockSize ≤ bounds reg) :
     memAccessActiveAddressSafe  bounds
-      (MemAccess.region reg (Op.ref .nat [blockSize] "offs")) t active := by
+      (MemAccess.region reg (Op.castIntToNat (Op.ref .int [blockSize] "offs"))) t active := by
   simp only [memAccessActiveAddressSafe]
   intro offsets hoffs i _
-  rw [show evalOp  (Op.ref .nat [blockSize] "offs") t
+  rw [show evalOp  (Op.castIntToNat (Op.ref .int [blockSize] "offs")) t
       = some ⟨fun i => pid₀ * rowStride + i.1.val⟩ from by
     simp [evalOp.eq_def, hread]] at hoffs
   obtain rfl := Option.some_inj.mp hoffs
@@ -462,11 +463,12 @@ theorem twopass_traceSafe (bounds : RegionBounds)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
-  rw [show evalOp  (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
-      (Op.arange blockSize))) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
-      = some ⟨fun i => s.pids 0 * rowStride + i.1.val⟩ from by
-    simp [evalOp.eq_def, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
+  rw [show evalOp  (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .scalarL
+      (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid"))
+        (Op.castNatToInt (Op.constNat rowStride))))
+      (Op.castNatToInt (Op.arange blockSize)))) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
+      = some ⟨fun i => ((s.pids 0 * rowStride + i.1.val : Nat) : Int)⟩ from by
+    simp [evalOp.eq_def, Tile.bop, NumericDType.add, NumericDType.mul,
       Tile.vec, BlockState.setReg]] at hv2
   obtain rfl := Option.some_inj.mp hv2
   refine Stmt.TraceSafeList.cons_intro ?_ ?_
@@ -522,12 +524,13 @@ private theorem welfordBody_traceSafe (xReg : RegionName)
     refine ⟨by simp, trivial, ?_⟩
     simp only [memAccessActiveAddressSafe]
     intro offsets hoffs i _
-    rw [show evalOp  (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
-        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
-        (Op.ref .nat [] "i"))) (t.setReg "i" .nat [] (Tile.scalar k))
+    rw [show evalOp  (Op.castIntToNat (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .nil
+        (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid"))
+          (Op.castNatToInt (Op.constNat rowStride))))
+        (Op.castNatToInt (Op.ref .nat [] "i"))))) (t.setReg "i" .nat [] (Tile.scalar k))
         = some (Tile.scalar (pid₀ * rowStride + k)) from by
-      simp [evalOp.eq_def, Tile.bop, NumericDType.nat_add,
-        NumericDType.nat_mul, BlockState.setReg, hpid]] at hoffs
+      simp [evalOp.eq_def, Tile.bop, NumericDType.add,
+        NumericDType.mul, BlockState.setReg, hpid]] at hoffs
     obtain rfl := Option.some_inj.mp hoffs
     simp only [Region.cast_self]
     exact lt_of_lt_of_le (Nat.add_lt_add_left hk _) hxb

@@ -54,7 +54,7 @@ def affineTail (x g b y : RegionName) (N stride : Nat) (eps : ℝ) : List Stmt :
     (.mul .real (.consSame .nil)
       (.mul .real .scalarR (.sub .real .scalarR (.ref .real [N] "x") (.ref .real [] "μ"))
         (.ref .real [] "σ_inv")) (.ref .real [N] "γ")) (.ref .real [N] "β")),
-  .store .real [N] (.region y (.ref .nat [N] "offs")) (.ref .real [N] "y") .none]
+  .store .real [N] (.region y (.castIntToNat (.ref .int [N] "offs"))) (.ref .real [N] "y") .none]
 
 def twoPassStatements (x g b y : RegionName) (N stride : Nat) (eps : ℝ) : List Stmt :=
   (WelfordCorrect.twoPassStatements x y y N stride).take 9 ++ affineTail x g b y N stride eps
@@ -67,9 +67,10 @@ def fusedStatements (x g b y : RegionName) (N stride : Nat) (eps : ℝ) : List S
    .assign .real [] "v" (.div .real .nil (.ref .real [] "S") (.ref .real [] "count")),
    .assign .real [] "σ_inv" (.div .real .nil (.const 1)
      (.sqrt (.add .real .nil (.ref .real [] "v") (.const eps)))),
-   .assign .nat [N] "offs" (Op.natFit (IntType.i32 : IntCheck) (.add .nat .scalarL
-     (Op.natFit (IntType.i32 : IntCheck) (.mul .nat .nil (.ref .nat [] "pid") (.constNat stride))) (.arange N))),
-   .assign .real [N] "x" (.load .real (.region x (.ref .nat [N] "offs")) .none)] ++
+   .assign .int [N] "offs" (Op.intFit (IntType.i32 : IntCheck) (.add .int .scalarL
+     (Op.intFit (IntType.i32 : IntCheck) (.mul .int .nil (.castNatToInt (.ref .nat [] "pid"))
+       (.castNatToInt (.constNat stride)))) (.castNatToInt (.arange N)))),
+   .assign .real [N] "x" (.load .real (.region x (.castIntToNat (.ref .int [N] "offs"))) .none)] ++
   (affineTail x g b y N stride eps).take 2 ++ (affineTail x g b y N stride eps).drop 3
 
 private theorem erased_algorithm (source : ComputeKernel) (alg : Kernel)
@@ -291,14 +292,14 @@ variable (xReg γReg βReg yReg : RegionName) (N rowStride : Nat) (ε : ℝ) (s 
 
 private theorem offs_activeAddressSafe (bounds : RegionBounds) (pid₀ : Nat) (t : BlockState)
     (active : TileIndex [N] → Prop)
-    (hread : t.regs .nat [N] "offs"
-      = some ⟨fun i => pid₀ * rowStride + i.1.val⟩)
+    (hread : t.regs .int [N] "offs"
+      = some ⟨fun i => ((pid₀ * rowStride + i.1.val : Nat) : Int)⟩)
     (reg : RegionName) (hreg : pid₀ * rowStride + N ≤ bounds reg) :
     memAccessActiveAddressSafe  bounds
-      (MemAccess.region reg (Op.ref .nat [N] "offs")) t active := by
+      (MemAccess.region reg (Op.castIntToNat (Op.ref .int [N] "offs"))) t active := by
   simp only [memAccessActiveAddressSafe]
   intro offsets hoffs i _
-  rw [show evalOp  (Op.ref .nat [N] "offs") t
+  rw [show evalOp  (Op.castIntToNat (Op.ref .int [N] "offs")) t
       = some ⟨fun i => pid₀ * rowStride + i.1.val⟩ from by
     simp [evalOp.eq_def, hread]] at hoffs
   obtain rfl := Option.some_inj.mp hoffs
@@ -339,11 +340,11 @@ theorem twoPass_traceSafe (bounds : RegionBounds)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
-  rw [show evalOp  (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
-      (Op.arange N))) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
-      = some ⟨fun i => s.pids 0 * rowStride + i.1.val⟩ from by
-    simp [evalOp.eq_def, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
+  rw [show evalOp  (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .scalarL
+      (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid")) (Op.castNatToInt (Op.constNat rowStride))))
+      (Op.castNatToInt (Op.arange N)))) (s.setReg "pid" .nat [] (Tile.scalar (s.pids 0)))
+      = some ⟨fun i => ((s.pids 0 * rowStride + i.1.val : Nat) : Int)⟩ from by
+    simp [evalOp.eq_def, Tile.bop, NumericDType.add, NumericDType.mul,
       Tile.vec, BlockState.setReg]] at hv2
   obtain rfl := Option.some_inj.mp hv2
   refine Stmt.TraceSafeList.cons_intro ?_ ?_
@@ -482,13 +483,13 @@ theorem fused_traceSafe (bounds : RegionBounds)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s8 hs8
   obtain ⟨v8, hv8, rfl⟩ := stepStmt_assign_inv hs8
-  rw [show evalOp  (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid") (Op.constNat rowStride)))
-      (Op.arange N)))
+  rw [show evalOp  (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .scalarL
+      (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid")) (Op.castNatToInt (Op.constNat rowStride))))
+      (Op.castNatToInt (Op.arange N))))
       ((((s4.setReg "μ" .real [] v5).setReg "count" .real [] vc).setReg "v" .real [] v6).setReg
         "σ_inv" .real [] v7)
-      = some ⟨fun i => s.pids 0 * rowStride + i.1.val⟩ from by
-    simp [evalOp.eq_def, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
+      = some ⟨fun i => ((s.pids 0 * rowStride + i.1.val : Nat) : Int)⟩ from by
+    simp [evalOp.eq_def, Tile.bop, NumericDType.add, NumericDType.mul,
       Tile.vec, BlockState.setReg, hpid4]] at hv8
   obtain rfl := Option.some_inj.mp hv8
   refine Stmt.TraceSafeList.cons_intro ?_ ?_

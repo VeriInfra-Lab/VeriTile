@@ -52,18 +52,16 @@ specification rowWiseSum_reversed_correctness (nCol B : Nat) (hBlock : B.isPower
       StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
   · intro bounds s hx hy _
     have hB1 : 1 ≤ B := hB
-    have hlanes : ∀ (a : Fin B) (b : TileIndex []), (a, b) ∈ TileShape.allIndices [B] → a.val ≤ B - 1 :=
-      fun a _ _ => by omega
     simp [hB1, reversedIO, Kernel.TraceSafe, row_wise_sum_reversedKernel,
       Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
       MemAccess.SafeAt, MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe,
       MaskOpt.Active, BlockState.setReg, stepStmt, evalOp.eq_def,
       Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
       Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
-    rw [if_pos hlanes]
-    simp
     refine ⟨?_, ?_⟩
     · intro i
+      rw [Int.toNat_natImage_add_sub (by have := i.isLt; omega)]
+      simp only [Int.toNat_sub_natImage, Int.toNat_natImage]
       have hi : B - 1 - i.val < B := by omega
       exact lt_of_lt_of_le (Nat.add_lt_add_left hi _) hx
     · exact Nat.lt_of_add_one_le hy

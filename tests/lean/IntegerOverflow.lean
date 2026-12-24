@@ -35,9 +35,8 @@ def kernel (I B L U : RegionName) : ComputeKernel := triton {
 abbrev ref (d : TileDType) (n : String) : Op d [] := .ref d [] n
 
 /-- The program index is int32: the index arithmetic is checked there. -/
-example (I B L U : RegionName) : (kernel I B L U).surfaceBody[5]? = some (.assign .nat [] "index"
-    (.alg (.natFit IntType.i32 (.add .nat .nil
-      (.natFit IntType.i32 (.mul .nat .nil (ref .nat "pid") (.constNat 64))) (.constNat 3))))) := rfl
+example (I B L U : RegionName) : (kernel I B L U).surfaceBody[5]? = some (.assign .int [] "index"
+    (.alg (.intFit IntType.i32 (.add .int .nil (.intFit IntType.i32 (.mul .int .nil (.castNatToInt (ref .nat "pid")) (.castNatToInt (.constNat 64)))) (.constInt 3))))) := rfl
 
 /-- int32 times int32 is checked at int32. -/
 example (I B L U : RegionName) : (kernel I B L U).surfaceBody[6]? = some (.assign .int [] "signed"
@@ -200,8 +199,9 @@ unsigned type of `log2 width` bits. -/
 abbrev countBelow (bits : Nat) (n : Nat) : Op .nat [] :=
   .natFit ⟨⟨Bool.false, bits⟩, FitKind.undefined⟩ (.constNat n)
 
-example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[1]? = some (.assign .nat [] "a"
-    (.alg (.natFit ⟨IntType.i32, FitKind.wraps⟩ (.shiftLeft .nil (ref .nat "pid") (countBelow 5 n))))) := rfl
+example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[1]? = some (.assign .int [] "a"
+    (.alg (.intFit ⟨IntType.i32, FitKind.wraps⟩
+      (.intShiftLeft .nil (.castNatToInt (ref .nat "pid")) (countBelow 5 n))))) := rfl
 
 example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[3]? = some (.assign .int [] "m"
     (.alg (.intFit ⟨IntType.i64, FitKind.wraps⟩ (Op.intShiftLeft .nil (ref .int "l") (countBelow 6 n))))) := rfl
@@ -332,17 +332,18 @@ def ceiled : ComputeKernel := triton {
   blocks = tl.cdiv(n, 64)
 }
 
-example : ∃ (d : Op .nat []), ceiled.surfaceBody[1]? = some (.assign .nat [] "blocks"
-    (.alg (.div .nat .nil (.natFit IntType.i32
-      (.sub .nat .nil (.add .nat .nil (ref .nat "n") (.constNat 64)) (.constNat 1))) d))) :=
+example : ∃ (d : Op .int []), ceiled.surfaceBody[1]? = some (.assign .int [] "blocks"
+    (.alg (Op.tritonDiv .int .nil (.intFit IntType.i32
+      (.add .int .nil (.castNatToInt (ref .nat "n"))
+        (.sub .int .nil (.castNatToInt (.constNat 64)) (.constInt 1)))) d))) :=
   ⟨_, rfl⟩
 
 /-- At the boundary the numerator has a value in every mode. -/
 example (s : BlockState) (m : IntMode) : evalOpR ⟨R, m⟩
-    (Op.natFit IntType.i32 (.sub .nat .nil (.add .nat .nil (.constNat 2147483584) (.constNat 64))
-      (.constNat 1))) s = some ⟨fun _ => 2147483647⟩ :=
+    (Op.intFit IntType.i32 (.add .int .nil (.castNatToInt (.constNat 2147483584))
+      (.sub .int .nil (.castNatToInt (.constNat 64)) (.constInt 1)))) s = some ⟨fun _ => 2147483647⟩ :=
   evalOpR_of_strict R m _ _ _ (by
-    simp [evalOpR, IntCheck.fitNatAll, IntCheck.fitNat, IntCheck.fit, NumericDType.add,
+    simp [evalOpR, IntCheck.fitAll, IntCheck.fit, NumericDType.add,
       NumericDType.sub, Tile.bop])
 
 /-! A stepped loop adds its step to an int32 index with a wrapping `add`,

@@ -34,20 +34,22 @@ private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
     omega
 
 private theorem i32_start (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar (p * B) : Tile .nat []).data =
-        some (Tile.scalar (p * B) : Tile .nat []).data :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar ((p : Int) * (B : Int)) : Tile .int []).data =
+        some (Tile.scalar ((p : Int) * (B : Int)) : Tile .int []).data :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun _ => p * B) (fun _ => by simp only [Tile.scalar, Nat.cast_mul, Nat.cast_add]) fun _ => by
     simp only [Tile.scalar, IntCheck.i32_hi]
     rcases Nat.eq_zero_or_pos B with hB | hB
     · subst hB; simp
     · omega
 
 private theorem i32_lanes (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (fun i : TileIndex [B] => p * B + i.1.val) =
-        some (fun i : TileIndex [B] => p * B + i.1.val) :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun i => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => (p : Int) * (B : Int) + ((i.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [B] => (p : Int) * (B : Int) + ((i.1.val : Nat) : Int)) :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => p * B + i.1.val) (fun _ => by simp) fun i => by
     simp only [IntCheck.i32_hi]
     have := i.1.isLt
     omega
@@ -119,12 +121,13 @@ theorem batch_erased_flattenOk (B : Nat) :
 
 attribute [local simp] RealSource.onlineSoftmaxKernel Kernels.onlineSoftmaxKernel
 
-private theorem i32_scalar (v : Nat) (h : v < 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar v : Tile .nat []).data = some (Tile.scalar v : Tile .nat []).data :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
-    simp only [Tile.scalar, IntCheck.i32_hi]
-    omega
+private theorem i32_scalar (z : Int) (v : Nat) (hz : z = (v : Int)) (h : v < 2147483648) :
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar z : Tile .int []).data = some (Tile.scalar z : Tile .int []).data :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide) (fun _ => v) (fun _ => hz)
+    fun _ => by
+      simp only [IntCheck.i32_hi]
+      omega
 
 /-- The online kernel steps identically in the strict integer mode and in the
 exact semantics while `pid * N + N ≤ 2^31`. -/
@@ -134,14 +137,14 @@ theorem online_strict_eq (N : Nat) (R : RoundingModel) (s : BlockState)
       stepStmts (RealSource.onlineSoftmaxKernel "x" "y" N).toAlgKernel.body s := by
   simp only [BlockState.pid_eq] at hgrid
   simp [stepStmtsR, stepStmts, stepStmtR, stepStmt, evalOpR.eq_def, evalOp, BlockState.setReg,
-    Tile.bop, NumericDType.nat_add, NumericDType.nat_mul, Tile.vec]
+    Tile.bop, NumericDType.add, NumericDType.mul, Tile.vec]
   rw [stepForLoopAuxR_eq_of_body _ "i" N _ (fun t => t.regs .nat [] "pid" = some (Tile.scalar (s.pids 0)))
     ?hb ?hp 0 _ (by simp)]
   case hb =>
     intro t k hpid hk
     simp [stepStmtsR, stepStmts, stepStmtR, stepStmt, evalOpR.eq_def, evalOp, BlockState.setReg,
-      hpid, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
-      i32_const N hN, i32_scalar (s.pids 0 * N) (by omega), i32_scalar (s.pids 0 * N + k) (by omega)]
+      hpid, Tile.bop, NumericDType.add, NumericDType.mul,
+      i32_const N hN, i32_scalar ((s.pids 0 : Int) * (N : Int)) (s.pids 0 * N) (by push_cast; rfl) (by omega), i32_scalar ((s.pids 0 : Int) * (N : Int) + (k : Int)) (s.pids 0 * N + k) (by push_cast; rfl) (by omega)]
     rfl
   case hp =>
     intro t t' k hpid _ h
@@ -175,16 +178,16 @@ theorem online_traceSafe_strict (N : Nat) (R : RoundingModel) (bounds : RegionBo
   simp [Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def, MaskOpt.SafeAtR,
     MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def, MemAccess.ActiveAddressSafeR,
     memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg, Tile.bop,
-    NumericDType.nat_add, NumericDType.nat_mul, Tile.vec]
+    NumericDType.add, NumericDType.mul, Tile.vec]
   refine ⟨forLoopTraceSafeR_of_body _ bounds "i" N _
     (fun t => t.regs .nat [] "pid" = some (Tile.scalar (s.pids 0))) ?hs ?hb ?hp 0 _ (by simp), ?_⟩
   case hs =>
     intro t k hpid hk
     simp [Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def, MemAccess.SafeAtR,
       stepStmtR, evalOpR.eq_def, MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR,
-      MaskOpt.ActiveR, BlockState.setReg, hpid, Tile.bop, NumericDType.nat_add,
-      NumericDType.nat_mul, i32_const N hNc, i32_scalar (s.pids 0 * N) (by omega),
-      i32_scalar (s.pids 0 * N + k) (by omega)]
+      MaskOpt.ActiveR, BlockState.setReg, hpid, Tile.bop, NumericDType.add,
+      NumericDType.mul, i32_const N hNc, i32_scalar ((s.pids 0 : Int) * (N : Int)) (s.pids 0 * N) (by push_cast; rfl) (by omega),
+      i32_scalar ((s.pids 0 : Int) * (N : Int) + (k : Int)) (s.pids 0 * N + k) (by push_cast; rfl) (by omega)]
     refine ⟨lt_of_lt_of_le (Nat.add_lt_add_left hk _) hx, ?_⟩
     cases hM : t.regs .real [] "m" <;> cases hL : t.regs .real [] "l" <;>
       simp [hM, hL, Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def, stepStmtR,
@@ -192,8 +195,8 @@ theorem online_traceSafe_strict (N : Nat) (R : RoundingModel) (bounds : RegionBo
   case hb =>
     intro t k hpid hk
     simp [stepStmtsR, stepStmts, stepStmtR, stepStmt, evalOpR.eq_def, evalOp, BlockState.setReg,
-      hpid, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
-      i32_const N hNc, i32_scalar (s.pids 0 * N) (by omega), i32_scalar (s.pids 0 * N + k) (by omega)]
+      hpid, Tile.bop, NumericDType.add, NumericDType.mul,
+      i32_const N hNc, i32_scalar ((s.pids 0 : Int) * (N : Int)) (s.pids 0 * N) (by push_cast; rfl) (by omega), i32_scalar ((s.pids 0 : Int) * (N : Int) + (k : Int)) (s.pids 0 * N + k) (by push_cast; rfl) (by omega)]
     rfl
   case hp =>
     intro t t' k hpid _ h
@@ -213,8 +216,8 @@ theorem online_traceSafe_strict (N : Nat) (R : RoundingModel) (bounds : RegionBo
   case hb2 =>
     intro t k hpid hk
     simp [stepStmtsR, stepStmts, stepStmtR, stepStmt, evalOpR.eq_def, evalOp, BlockState.setReg,
-      hpid, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
-      i32_const N hNc, i32_scalar (s.pids 0 * N) (by omega), i32_scalar (s.pids 0 * N + k) (by omega)]
+      hpid, Tile.bop, NumericDType.add, NumericDType.mul,
+      i32_const N hNc, i32_scalar ((s.pids 0 : Int) * (N : Int)) (s.pids 0 * N) (by push_cast; rfl) (by omega), i32_scalar ((s.pids 0 : Int) * (N : Int) + (k : Int)) (s.pids 0 * N + k) (by push_cast; rfl) (by omega)]
     rfl
   case hp2 =>
     intro t t' k hpid _ h

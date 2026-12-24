@@ -825,16 +825,25 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
 - A Bool tensor times a Python float (`mask * 0.1`) is an fp32 product: the
   float is an fp32 constant, as in Triton. A Bool tensor times an integer
   literal is a signed integer tensor (int32 in Triton).
-- A difference of int32 indices is signed. `tl.program_id`, `tl.arange`
-  and a constexpr count are int32 in Triton and are held as natural numbers.
-  `1 - pid` is negative in Triton when `pid > 1`, and `N - 1` is -1 in
-  Python for `N = 0`, so `x - y` is computed on the signed carrier
-  (`Op.sub .int (castNatToInt x) (castNatToInt y)`, checked against int32)
-  and its result is a signed register. Where a natural number is required
-  (a loop count, a `tl.arange` bound) the difference stays natural and is
-  `Op.natRequire (x ≥ y) (x - y)`. Two literals in order
-  carry no condition. uint32 differences have the same condition; see "Unsigned
+- int32 index arithmetic is signed. `tl.program_id`, `tl.num_programs`,
+  `tl.arange`, a natural `range` index, an int32 argument and a constexpr
+  count are int32 in Triton and are read as natural numbers. Every value
+  computed from them by `+`, `-`, `*`, `<<`, `>>` or `tl.cdiv` is a signed int32
+  register (`Op.intFit i32 (Op.add .int (castNatToInt x) (castNatToInt y))`),
+  a pointer offset included: `1 - pid` is negative when `pid > 1`, and
+  `pid + 2147483647` wraps to a negative number for `pid ≥ 1` under
+  `triton R`, as on a GPU. An address takes the signed offset through
+  `Op.castIntToNat`. A comparison with a signed operand is the signed
+  comparison, and `x.to(tl.float32)` of one is the signed conversion.
+  Where two paths of an `if` or a loop give one variable a natural value on
+  one path and a computed one on the other, the natural value is converted
+  (`tl.cast(x, tl.int32)`), so the variable is one signed register after
+  the join. uint32 differences have their own condition; see "Unsigned
   integers".
+- A loop bound that is a computed int32 value (`range(pid - k)`,
+  `range(a, n * 2)`) is a signed bound, and the loop runs no iteration when
+  the stop is not above the start, as in Triton. The bound of `tl.arange`
+  is a constant of the kernel, as Triton requires.
 - Integer floor division and remainder: `//` and `%` on `.nat` / `.int`.
   Triton's division instructions are undefined for a zero divisor (`x // 0`
   stores `poison`), so the divisor is `Op.natRequire` / `Op.intRequire`: the
@@ -2202,23 +2211,14 @@ once differed. The comparison is of acceptance, not of computed values.
   from there.
   *Why:* the same: the loop would no longer be the counted loop it was
   read as.
-- **int32 index arithmetic that leaves int32.** `tl.program_id`,
-  `tl.num_programs`, `tl.arange` and their sums, products and shifts are
-  int32 in Triton and natural-number registers here. Triton wraps
-  `pid + 2147483647` for `pid ≥ 1` to a negative number; here it has no
-  value, so no theorem is about a kernel that computes one. A difference
-  (`pid - 127`, `tl.arange(0, 4) - 1`) is signed and is computed as Triton
-  does, as is anything computed from a signed tensor, an int32 argument or
-  `tl.cast(x, tl.int32)`.
-  *Why:* an address is a region and a natural-number offset, and every
-  proved kernel computes its offsets by sums and products of these indices.
-  Holding the sums as signed integers changes the offset arithmetic of all
-  of them; the theorems already assume the indices stay in int32
-  (`Int32Indexable`), where the two agree.
-- **A loop count or `tl.arange` bound that is a negative difference.**
-  `range(n - k)` with `k > n` runs no iteration in Triton. Here the count is
-  a natural number and the difference has no value.
-  *Why:* the count of a loop is a natural number in the core language.
+- **A `range` loop whose three bounds are all int8 or all int16 tensors.**
+  Triton gives the index the promoted type of the bounds, int8 or int16;
+  here the index is int32. A Python integer among the bounds is int32 in
+  Triton too, so `range(0, n)` and `range(n)` agree; only
+  `range(a, b, c)` with three narrow tensors differs, and only in where
+  arithmetic on the index is checked or wraps.
+  *Why:* the loop statement of the core language has an int32 or an int64
+  index.
 - **The negation of the least int16 value, widened.** For an int16 tensor
   `h` holding -32768, `-h` and `tl.abs(h)` are -32768 in the model, as in
   the LLVM IR Triton 3.7.1 emits (`sub i16 0, %h`). On an RTX 4090 the

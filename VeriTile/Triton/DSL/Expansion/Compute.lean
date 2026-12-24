@@ -804,7 +804,12 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   -- A value read from int8 or int32 storage is a signed integer here.
   let a' := a'.forgetStorageWidth
   let b' := b'.forgetStorageWidth
-  if a'.dtype == .int || b'.dtype == .int then
+  -- Two Python integers are divided by Python. With an int32 value held as a
+  -- natural number the library body is int32 arithmetic, whose sum wraps
+  -- past 2^31 - 1, so it is taken on the signed carrier like `+` itself.
+  let pythonOnly := pythonIntegerSyntax env a && pythonIntegerSyntax env b
+  if a'.dtype == .int || b'.dtype == .int ||
+      (a'.dtype == .nat && b'.dtype == .nat && !pythonOnly) then
     let divisorNatural := b'.dtype == .nat
     let a' ← if a'.dtype == .nat then
       pure { a' with term := ← `(Op.castNatToInt $a'.term), dtype := .int }

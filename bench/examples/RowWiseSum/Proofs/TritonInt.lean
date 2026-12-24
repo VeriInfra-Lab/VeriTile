@@ -35,10 +35,11 @@ private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
     omega
 
 private theorem i32_start (c p : Nat) (hgrid : p * c < 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar (p * c) : Tile .nat []).data =
-        some (Tile.scalar (p * c) : Tile .nat []).data :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar ((p : Int) * (c : Int)) : Tile .int []).data =
+        some (Tile.scalar ((p : Int) * (c : Int)) : Tile .int []).data :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun _ => p * c) (fun _ => by simp only [Tile.scalar, Nat.cast_mul, Nat.cast_add]) fun _ => by
     simp only [Tile.scalar, IntCheck.i32_hi]
     omega
 
@@ -107,12 +108,26 @@ theorem reversed_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : 
   simp [row_wise_sum_reversedKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
     Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex, hB1, hBlock, hBlock', i32_const nCol (by omega), i32_const (B - 1) (by omega), i32_start nCol _ hgrid,
+    TileShape.insertAxisIndex, hB1, hBlock, hBlock', i32_const nCol (by omega), i32_start nCol _ hgrid,
     BlockState.writeMemTypedR]
-  have hlanes : ∀ (a : Fin B) (b : TileIndex []), (a, b) ∈ TileShape.allIndices [B] → a.val ≤ B - 1 :=
-    fun a _ _ => by omega
-  rw [if_pos hlanes]
-  simp [i32_const nCol (by omega), i32_const (B - 1) (by omega), i32_start nCol _ hgrid]
+  have hlast : IntCheck.fitAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar ((B : Int) - 1) : Tile .int []).data =
+        some (Tile.scalar ((B : Int) - 1) : Tile .int []).data :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide) (fun _ => B - 1)
+      (fun _ => by show _ = ((B - 1 : Nat) : Int); simp only [Tile.scalar]; omega) fun _ => by
+        simp only [IntCheck.i32_hi]; omega
+  have hcols : IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => (B : Int) - 1 - ((i.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [B] => (B : Int) - 1 - ((i.1.val : Nat) : Int)) :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => B - 1 - i.1.val)
+      (fun i => by have := i.1.isLt; show _ = ((B - 1 - i.1.val : Nat) : Int); omega) fun i => by
+        simp only [IntCheck.i32_hi]; omega
+  have haddr (x : Fin B) : Int.toNat ((s.pids 0 : Int) * (nCol : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)))
+      = s.pids 0 * nCol + (B - 1 - x.val) := by
+    rw [Int.toNat_natImage_add_sub (by have := x.isLt; omega)]
+    simp
+  simp [i32_const nCol (by omega), i32_start nCol _ hgrid, hlast, hcols, haddr]
   refine ⟨?_, ?_⟩
   · simpa [← BlockState.pid_eq, hrev] using Equiv.sum_comp Fin.revPerm xs
   · intro r o hmiss
@@ -133,18 +148,31 @@ theorem reversed_traceSafe_strict (nCol B : Nat) (hB : 0 < B) (hBlock' : B ≤ 1
     Kernel.TraceSafeR (MachineModel.strict R) bounds
       (row_wise_sum_reversedKernel "x" "y" nCol B).eraseDType.toAlgKernel s := by
   have hB1 : 1 ≤ B := hB
-  have hlanes : ∀ (a : Fin B) (b : TileIndex []), (a, b) ∈ TileShape.allIndices [B] → a.val ≤ B - 1 :=
-    fun a _ _ => by omega
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at hx hy hgrid
   simp [hB1, row_wise_sum_reversedKernel, Stmt.TraceSafeListR, Stmt.TraceSafeR,
     Op.SafeAtR.eq_def, MaskOpt.SafeAtR, MemAccess.SafeAtR, MemAccess.ActiveAddressSafeR,
     memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg, stepStmtR, evalOpR.eq_def,
     Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
-    Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
-    i32_const (B - 1) (by omega)]
-  rw [if_pos hlanes]
-  simp [i32_const nCol (by omega), i32_const (B - 1) (by omega), i32_start nCol _ hgrid]
+    Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
+  have hlast : IntCheck.fitAll .strict (⟨IntType.i32, FitKind.undefined⟩ : IntCheck)
+      (Tile.scalar ((B : Int) - 1) : Tile .int []).data =
+        some (Tile.scalar ((B : Int) - 1) : Tile .int []).data :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide) (fun _ => B - 1)
+      (fun _ => by show _ = ((B - 1 : Nat) : Int); simp only [Tile.scalar]; omega) fun _ => by
+        simp only [IntCheck.i32_hi]; omega
+  have hcols : IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => (B : Int) - 1 - ((i.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [B] => (B : Int) - 1 - ((i.1.val : Nat) : Int)) :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => B - 1 - i.1.val)
+      (fun i => by have := i.1.isLt; show _ = ((B - 1 - i.1.val : Nat) : Int); omega) fun i => by
+        simp only [IntCheck.i32_hi]; omega
+  have haddr (x : Fin B) : Int.toNat ((s.pids 0 : Int) * (nCol : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)))
+      = s.pids 0 * nCol + (B - 1 - x.val) := by
+    rw [Int.toNat_natImage_add_sub (by have := x.isLt; omega)]
+    simp
+  simp [i32_const nCol (by omega), i32_start nCol _ hgrid, hlast, hcols, haddr]
   refine ⟨?_, ?_⟩
   · intro i
     have hi : B - 1 - i.val < B := by omega

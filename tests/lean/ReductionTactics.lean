@@ -76,9 +76,15 @@ def readSum {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α :=
   have hrev (i : Fin B) : (s.mem input (s.pids 0 * stride + (B - 1 - i.val))).read .real = xs i.rev := by
     simpa only [Fin.val_rev, Nat.sub_sub, Nat.add_comm] using hx i.rev
   have hlanes : ∀ x : Fin B, x.val ≤ B - 1 := fun x => by omega
+  -- The reversed index is a signed int32 difference; its address is natural.
+  have haddr (i : Fin B) : Int.toNat ((s.pids 0 : Int) * (stride : Int) + (((B - 1 : Nat) : Int) - (i.val : Int))) =
+      s.pids 0 * stride + (B - 1 - i.val) := by
+    have hi := hlanes i
+    have hmul : (s.pids 0 : Int) * (stride : Int) = ((s.pids 0 * stride : Nat) : Int) := by push_cast; rfl
+    rw [hmul]; omega
   simp [backward, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold, numeric,
     FP.Structural.bop, store, TileShape.allIndices, TileShape.eraseAxis, Region.cast,
-    ComputeDType.eraseDType, hrev, readSum, natLe, hlanes, hBlock, hBlock']
+    ComputeDType.eraseDType, haddr, hrev, readSum, natLe, hlanes, hBlock, hBlock']
   intro r o hmiss
   exact (State.write_other _ output r (s.pids 0) o _ hmiss).trans rfl
 

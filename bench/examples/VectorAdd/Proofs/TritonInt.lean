@@ -57,18 +57,20 @@ theorem add_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048
     rfl
   simp only [BlockState.pid_eq] at hxs hys hgrid ⊢
   -- The two int32 results: the block start and each lane's offset.
-  have hstart : IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar (s.pids 0 * B) : Tile .nat []).data =
-        some (Tile.scalar (s.pids 0 * B) : Tile .nat []).data :=
-    IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+  have hstart : IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar (((s.pids 0 : Nat) : Int) * (B : Int)) : Tile .int []).data =
+        some (Tile.scalar (((s.pids 0 : Nat) : Int) * (B : Int)) : Tile .int []).data :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun _ => s.pids 0 * B) (fun _ => by simp only [Tile.scalar, Nat.cast_mul, Nat.cast_add]) fun _ => by
       simp only [Tile.scalar, IntCheck.i32_hi]
       rcases Nat.eq_zero_or_pos B with hB | hB
       · subst hB; simp
       · omega
-  have hlanes : IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) =
-        some (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) :=
-    IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun i => by
+  have hlanes : IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => ((s.pids 0 : Nat) : Int) * (B : Int) + ((i.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [B] => ((s.pids 0 : Nat) : Int) * (B : Int) + ((i.1.val : Nat) : Int)) :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) (fun _ => by simp) fun i => by
       simp only [IntCheck.i32_hi]
       have := i.1.isLt
       omega
@@ -98,18 +100,20 @@ theorem add_traceSafe_strict (B : Nat) (R : RoundingModel)
       (add_kernel "x" "y" "out" B).eraseDType.toAlgKernel s := by
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at h0 h1 h2 hgrid
-  have hstart : IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar (s.pids 0 * B) : Tile .nat []).data =
-        some (Tile.scalar (s.pids 0 * B) : Tile .nat []).data :=
-    IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+  have hstart : IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar (((s.pids 0 : Nat) : Int) * (B : Int)) : Tile .int []).data =
+        some (Tile.scalar (((s.pids 0 : Nat) : Int) * (B : Int)) : Tile .int []).data :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun _ => s.pids 0 * B) (fun _ => by simp only [Tile.scalar, Nat.cast_mul, Nat.cast_add]) fun _ => by
       simp only [Tile.scalar, IntCheck.i32_hi]
       rcases Nat.eq_zero_or_pos B with hB | hB
       · subst hB; simp
       · omega
-  have hlanes : IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) =
-        some (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) :=
-    IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun i => by
+  have hlanes : IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => ((s.pids 0 : Nat) : Int) * (B : Int) + ((i.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [B] => ((s.pids 0 : Nat) : Int) * (B : Int) + ((i.1.val : Nat) : Int)) :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) (fun _ => by simp) fun i => by
       simp only [IntCheck.i32_hi]
       have := i.1.isLt
       omega
@@ -142,18 +146,20 @@ theorem commuted_strict_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤
     rfl
   simp only [BlockState.pid_eq] at hxs hys hgrid ⊢
   -- The two int32 results: the block start and each lane's offset.
-  have hstart : IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar (s.pids 0 * B) : Tile .nat []).data =
-        some (Tile.scalar (s.pids 0 * B) : Tile .nat []).data :=
-    IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+  have hstart : IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar (((s.pids 0 : Nat) : Int) * (B : Int)) : Tile .int []).data =
+        some (Tile.scalar (((s.pids 0 : Nat) : Int) * (B : Int)) : Tile .int []).data :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun _ => s.pids 0 * B) (fun _ => by simp only [Tile.scalar, Nat.cast_mul, Nat.cast_add]) fun _ => by
       simp only [Tile.scalar, IntCheck.i32_hi]
       rcases Nat.eq_zero_or_pos B with hB | hB
       · subst hB; simp
       · omega
-  have hlanes : IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) =
-        some (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) :=
-    IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun i => by
+  have hlanes : IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => ((s.pids 0 : Nat) : Int) * (B : Int) + ((i.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [B] => ((s.pids 0 : Nat) : Int) * (B : Int) + ((i.1.val : Nat) : Int)) :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) (fun _ => by simp) fun i => by
       simp only [IntCheck.i32_hi]
       have := i.1.isLt
       omega
@@ -183,18 +189,20 @@ theorem commuted_traceSafe_strict (B : Nat) (R : RoundingModel)
       (add_commuted_kernel "x" "y" "out" B).eraseDType.toAlgKernel s := by
   unfold Kernel.TraceSafeR
   simp only [BlockState.pid_eq] at h0 h1 h2 hgrid
-  have hstart : IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar (s.pids 0 * B) : Tile .nat []).data =
-        some (Tile.scalar (s.pids 0 * B) : Tile .nat []).data :=
-    IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+  have hstart : IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar (((s.pids 0 : Nat) : Int) * (B : Int)) : Tile .int []).data =
+        some (Tile.scalar (((s.pids 0 : Nat) : Int) * (B : Int)) : Tile .int []).data :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun _ => s.pids 0 * B) (fun _ => by simp only [Tile.scalar, Nat.cast_mul, Nat.cast_add]) fun _ => by
       simp only [Tile.scalar, IntCheck.i32_hi]
       rcases Nat.eq_zero_or_pos B with hB | hB
       · subst hB; simp
       · omega
-  have hlanes : IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) =
-        some (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) :=
-    IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun i => by
+  have hlanes : IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => ((s.pids 0 : Nat) : Int) * (B : Int) + ((i.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [B] => ((s.pids 0 : Nat) : Int) * (B : Int) + ((i.1.val : Nat) : Int)) :=
+    IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => s.pids 0 * B + i.1.val) (fun _ => by simp) fun i => by
       simp only [IntCheck.i32_hi]
       have := i.1.isLt
       omega

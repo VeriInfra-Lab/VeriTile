@@ -1466,6 +1466,25 @@ def signedNaturalDifference (env : Env) (ctx : String) (stx : TSyntax `tritonExp
       signedFit env ctx stx { e with dtype := .int, term := signed }
   | _ => return e
 
+/-- A sum or product of int32 values held as natural numbers, where a value
+is computed: Triton's result is an int32, which wraps to a negative number
+past 2^31 - 1, so it is taken on the signed carrier. A Python integer
+computation is exact and stays natural. -/
+def signedNaturalArith (env : Env) (ctx : String) (stx : TSyntax `tritonExpr)
+    (e : EOut) : MacroM EOut := do
+  unless e.dtype == .nat && e.computeTerm.isNone && !pythonIntegerSyntax env stx do
+    return ← signedFit env ctx stx e
+  let signed (op : TSyntax `term) (bc x y : TSyntax `term) : MacroM EOut := do
+    match constNatLiteral? x, constNatLiteral? y with
+    | some _, some _ => signedFit env ctx stx e
+    | _, _ =>
+        let term ← `($op NumericDType.int $bc (Op.castNatToInt $x) (Op.castNatToInt $y))
+        signedFit env ctx stx { e with dtype := .int, term := term }
+  match e.term with
+  | `(Op.add $_ $bc $x $y) => signed (← `(Op.add)) bc x y
+  | `(Op.mul $_ $bc $x $y) => signed (← `(Op.mul)) bc x y
+  | _ => signedFit env ctx stx e
+
 /-- A term computed by Python before Triton compiles the kernel: constants and
 integer arithmetic on them, with no register, load, program index or range. -/
 partial def staticIntegerTerm (t : Syntax) : Bool :=

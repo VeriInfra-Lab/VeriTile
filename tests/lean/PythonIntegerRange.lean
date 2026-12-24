@@ -150,8 +150,8 @@ def named (C : RegionName) (N S D : Nat) : ComputeKernel := triton {
 example (C : RegionName) (N S D : Nat) : (named C N S D).surfaceBody.drop 2 = [
     .assign .int [4] "a" (.alg (.intFit IntType.i8 (.add .int .scalarR (.ref .int [4] "c")
       (.castNatToInt (.natFit ⟨IntType.i8, FitKind.undefined⟩ (.constNat N)))))),
-    .assign .nat [] "b" (.alg (.natFit IntType.i32 (.mul .nat .nil (.ref .nat [] "pid")
-      (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.mul .nat .nil (.constNat S) (.constNat D)))))),
+    .assign .int [] "b" (.alg (.intFit IntType.i32 (.mul .int .nil (.castNatToInt (.ref .nat [] "pid"))
+      (.castNatToInt (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.mul .nat .nil (.constNat S) (.constNat D))))))),
     -- A comparison takes any Python integer: Triton makes it a tensor first.
     .assign .bool [] "d" (.alg (.lt .nat .nil (.ref .nat [] "pid") (.constNat N)))] := rfl
 

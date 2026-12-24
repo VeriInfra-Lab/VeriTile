@@ -44,7 +44,7 @@ theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
   simp [silu_stepKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, ComputeDType.eraseDType,
-    evalOp_unfold, numeric, FP.Structural.bop, store, natLt, ofFloat, toFloat,
+    evalOp_unfold, numeric, FP.Structural.bop, store, numericLt, ofFloat, toFloat,
     Function.comp_def, hBlock, hBlock']
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [State.masked_scatter_readback _ _ _ _ _ (i, PUnit.unit) hi hinj]
@@ -72,7 +72,7 @@ theorem mul_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock 
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
   simp [mul_stepKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, ComputeDType.eraseDType,
-    evalOp_unfold, numeric, FP.Structural.bop, store, natLt, ofFloat, toFloat, hBlock, hBlock']
+    evalOp_unfold, numeric, FP.Structural.bop, store, numericLt, ofFloat, toFloat, hBlock, hBlock']
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [State.masked_scatter_readback _ _ _ _ _ (i, PUnit.unit) hi hinj]
     simp [hi, hzs, hys, productValue]
@@ -100,7 +100,7 @@ theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBloc
     obtain rfl : a = b := Fin.ext (Nat.add_left_cancel hab)
     rfl
   simp [swiglu_fusedKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, ComputeDType.eraseDType,
-    evalOp_unfold, numeric, FP.Structural.bop, store, natLt, ofFloat, toFloat,
+    evalOp_unfold, numeric, FP.Structural.bop, store, numericLt, ofFloat, toFloat,
     Function.comp_def, hBlock, hBlock']
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [State.masked_scatter_readback _ _ _ _ _ (i, PUnit.unit) hi hinj]

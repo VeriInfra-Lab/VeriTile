@@ -57,10 +57,11 @@ def naturalBounds (X : RegionName) (N B : Nat) : ComputeKernel := triton {
 }
 
 private def naturalAddressBody : ComputeStmt → Bool
-  | .forRange _ _ _ _ (.assign .nat _ "offsets" _ :: _) => Bool.true
+  | .forRange _ _ _ _ (.assign .int _ "offsets" _ :: _) => Bool.true
   | _ => Bool.false
 
-/-- Natural bounds retain their natural loop and address channels. -/
+/-- Natural bounds retain their natural loop. The offsets are a computed int32
+value and are signed, as every int32 sum is. -/
 example (X : RegionName) (N B : Nat) :
     (naturalBounds X N B).surfaceBody.head?.map naturalAddressBody = some Bool.true := rfl
 

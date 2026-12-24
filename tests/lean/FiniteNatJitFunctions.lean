@@ -28,11 +28,13 @@ def caller (x : Nat) (diagonal : Bool) : ComputeKernel :=
 
 /-- Both legal caller specializations retain the source expression 4-STAGE.
 The arbitrary backend receives the same original integer operations. The
-int32 sum `x + 1` is checked, so `x` lies below 2^31 - 1. -/
+int32 sum `x + 1` is checked, so `x` lies below 2^31 - 1; it is a computed
+int32 value and is held signed, while the argument `x` itself is natural. -/
 theorem both_stages {α : Type} [Inhabited α] (M : Algebra α)
     (x : Nat) (hx : x + 1 < 2147483648) (diagonal : Bool) (s : State α) :
     ∃ t, exec M (caller x diagonal) s=some t ∧
-      t.regs .nat [] "hi"=some (fun _=>if diagonal then x+1 else x) := by
+      (if diagonal then t.regs .int [] "hi"=some (fun _=>((x+1 : Nat) : Int))
+        else t.regs .nat [] "hi"=some (fun _=>x)) := by
   cases diagonal <;>
     simp [caller,exec,ComputeKernel.surfaceBody,run,step,evalExpr,
       evalComputeOp,evalOp_unfold,Option.bind,numeric,integralMod,natLt,bop,State.setReg,hx] <;> rfl
@@ -71,15 +73,19 @@ that supplies no floating equality operation. Both caller stages are checked. -/
 theorem nested_stages {α : Type} [Inhabited α] (M : Algebra α)
     (x : Nat) (hx : x + 4 < 2147483648) (diagonal : Bool) (s : State α) :
     ∃ t, exec M (nestedCaller x diagonal) s=some t ∧
-      t.regs .nat [] "output"=some (fun _=>if diagonal then x+2 else x+4) := by
+      t.regs .int [] "output"=some (fun _=>if diagonal then ((x+2 : Nat) : Int) else ((x+4 : Nat) : Int)) := by
   have h1 : x + 1 < 2147483648 := by omega
   have h2 : x + 1 + 1 < 2147483648 := by omega
   have h3 : x + 2 < 2147483648 := by omega
   have h4 : x + 2 + 2 < 2147483648 := by omega
+  have hmod : (x : Int) % 4294967296 = x := Int.emod_eq_of_lt (by omega) (by omega)
+  have hnat : x % 4294967296 = x := Nat.mod_eq_of_lt (by omega)
+  have hlt : 2 * x < 4294967296 := by omega
   cases diagonal <;>
     simp [nestedCaller,exec,ComputeKernel.surfaceBody,run,step,loop,range,
-      evalExpr,evalComputeOp,evalOp_unfold,Option.bind,numeric,bop,State.setReg,h1,h2,h3,h4]
-  all_goals rfl
+      evalExpr,evalComputeOp,evalOp_unfold,Option.bind,numeric,bop,State.setReg,
+      integralMod,natLt,numericLt,IntegerExpr.sameShape,hmod,hnat,hlt,h1,h2,h3,h4]
+  all_goals (funext i; simp [bop, Broadcast.leftIndex, Broadcast.rightIndex, Int.add_assoc])
 
 #axiomsClean nested_stages
 

@@ -19,18 +19,20 @@ open VeriTile.Examples (InputRowLoadedAt onlineWelfordLoopBody)
 set_option maxRecDepth 6000
 
 private theorem i32_start (c B p : Nat) (hB : 0 < B) (hgrid : p * c + B ≤ 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar (p * c) : Tile .nat []).data =
-        some (Tile.scalar (p * c) : Tile .nat []).data :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar ((p : Int) * (c : Int)) : Tile .int []).data =
+        some (Tile.scalar ((p : Int) * (c : Int)) : Tile .int []).data :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun _ => p * c) (fun _ => by simp only [Tile.scalar, Nat.cast_mul, Nat.cast_add]) fun _ => by
     simp only [Tile.scalar, IntCheck.i32_hi]
     omega
 
 private theorem i32_lanes (c B p : Nat) (hgrid : p * c + B ≤ 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (fun i : TileIndex [B] => p * c + i.1.val) =
-        some (fun i : TileIndex [B] => p * c + i.1.val) :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun i => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => (p : Int) * (c : Int) + ((i.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [B] => (p : Int) * (c : Int) + ((i.1.val : Nat) : Int)) :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => p * c + i.1.val) (fun _ => by simp) fun i => by
     simp only [IntCheck.i32_hi]
     have := i.1.isLt
     omega

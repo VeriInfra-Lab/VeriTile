@@ -90,6 +90,12 @@ broadcast in the `Q_ptrs`/`O_block_ptr` pointer offsets). -/
         some ({ data := fun i : TileIndex [M, 1] => v.data (i.1, PUnit.unit) } : Tile .nat [M, 1])) := by
   unfold evalOp; simp [Tile.expandDim]; rfl
 
+@[simp] theorem evalOp_expandDim_one_int {M : Nat} (name : RegName) (s : BlockState) :
+    @evalOp .int [M, 1] (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] name)) s =
+      (s.regs .int [M] name).bind (fun v =>
+        some ({ data := fun i : TileIndex [M, 1] => v.data (i.1, PUnit.unit) } : Tile .int [M, 1])) := by
+  unfold evalOp; simp [Tile.expandDim]; rfl
+
 -- `evalOp_ptrAdd` and `evalOp_ptrBase` also now live in
 -- `VeriTile.Triton.KernelLemmas` (EvalHelpers) and are reused from there via the
 -- `import` above (former byte-identical local copies removed; see note above).
@@ -105,21 +111,21 @@ evaluates, lane `(i,e)`, to the address `qvk + i·HEAD_DIM + e`. Same recipe as
 `kmask_eval`: `simp only` over the arithmetic + canonical-axis expandDim lemmas
 (which fire after the `Option.bind` collapse), then `ext` for the `ptrAdd` data. -/
 theorem qptrs_eval (s : BlockState) (Q : RegionName) (BM BD HEAD_DIM qvk : Nat) (g : Fin BM → Nat)
-    (hqvk : s.regs .nat [] "qvk_offset" = some (Tile.scalar qvk))
-    (hm : s.regs .nat [BM] "offs_m" = some (Tile.vec g))
+    (hqvk : s.regs .int [] "qvk_offset" = some (Tile.scalar ((qvk : Nat) : Int)))
+    (hm : s.regs .int [BM] "offs_m" = some (Tile.vec (fun r => ((g r : Nat) : Int))))
     (hk : s.regs .nat [BD] "offs_k" = some (Tile.vec (fun e : Fin BD => e.val))) :
     evalOp (Op.ptrAdd Broadcast.scalarL (Op.ptrBase Q)
-        (Op.add .nat Broadcast.nil.consL.consR
-          (Op.add .nat Broadcast.scalarL (Op.ref .nat [] "qvk_offset")
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BM] "offs_m"))
-              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM)))))
-          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BD] "offs_k"))
-            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat 1)))))) s
+        (Op.castIntToNat (Op.add .int Broadcast.nil.consL.consR
+          (Op.add .int Broadcast.scalarL (Op.ref .int [] "qvk_offset")
+            (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [BM] "offs_m"))
+              (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM))))))
+          (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BD] "offs_k")))
+            (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat 1)))))))) s
       = some (⟨fun idx : TileIndex [BM, BD] =>
           (Q.cast, qvk + g idx.1 * HEAD_DIM + idx.2.1.val * 1)⟩ : Tile .ptr [BM, BD]) := by
   rw [evalOp_ptrAdd, evalOp_ptrBase]
-  simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref, evalOp_expandDim_one_nat,
-    evalOp_expandDim_zero_nat, hqvk, hm, hk, Option.bind_eq_bind, Option.bind_some]
+  simp only [evalOp_castIntToNat, evalOp_castNatToInt, evalOp_intFit_i32, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref, evalOp_expandDim_one_nat,
+    evalOp_expandDim_zero_nat, evalOp_expandDim_one_int, hqvk, hm, hk, Option.bind_eq_bind, Option.bind_some]
   refine congrArg some ?_
   ext idx
   · simp [Tile.ptrAdd, Tile.bop, Tile.vec]
@@ -130,16 +136,16 @@ HEAD_ACTIVE)`, shape `[BLOCK_M, BLOCK_DMODEL]`): `q_mask[r,e] = (r < N_CTX) ∧
 (e < HEAD_ACTIVE)`. The `q` analogue of `kmask_eval` (axes swapped: row mask on
 `offs_m`, column mask on the head arange). -/
 theorem qmask_eval (s : BlockState) (BM BD NC HA : Nat) (g : Fin BM → Nat)
-    (hm : s.regs .nat [BM] "offs_m" = some (Tile.vec g)) :
+    (hm : s.regs .int [BM] "offs_m" = some (Tile.vec (fun r => ((g r : Nat) : Int)))) :
     evalOp (Op.boolAnd Broadcast.nil.consL.consR
-        (Op.lt .nat Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BM] "offs_m"))
-          (Op.constNat NC))
+        (Op.lt .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [BM] "offs_m"))
+          (Op.castNatToInt (Op.constNat NC)))
         (Op.expandDim ⟨0, by simp⟩ (Op.lt .nat Broadcast.scalarR (Op.arange BD) (Op.constNat HA)))) s
       = some ⟨fun idx : TileIndex [BM, BD] =>
           (decide (g idx.1 < NC) && decide (idx.2.1.val < HA))⟩ := by
   rw [evalOp_boolAnd]
-  conv_lhs => arg 1; rw [evalOp_lt]; arg 1; rw [evalOp_expandDim_one_nat, hm]
-  simp only [Option.bind_eq_bind, Option.bind_some, evalOp_constNat]
+  conv_lhs => arg 1; rw [evalOp_lt]; arg 1; rw [evalOp_expandDim_one_int, hm]
+  simp only [Option.bind_eq_bind, Option.bind_some, evalOp_constNat, evalOp_castNatToInt]
   conv_lhs => arg 1; unfold evalOp
   simp only [Option.bind_eq_bind, Option.bind_some, Option.pure_def, evalOp_lt, evalOp_arange,
     evalOp_constNat]
@@ -151,19 +157,19 @@ theorem qmask_eval (s : BlockState) (BM BD NC HA : Nat) (g : Fin BM → Nat)
 shape `[BLOCK_DMODEL, BLOCK_N]`, address `qvk + e + j·HEAD_DIM` (note `offs_k` term
 has no stride multiply). -/
 theorem kptrs_eval (s : BlockState) (K : RegionName) (BD BN HEAD_DIM qvk : Nat)
-    (hqvk : s.regs .nat [] "qvk_offset" = some (Tile.scalar qvk))
+    (hqvk : s.regs .int [] "qvk_offset" = some (Tile.scalar ((qvk : Nat) : Int)))
     (hk : s.regs .nat [BD] "offs_k" = some (Tile.vec (fun e : Fin BD => e.val)))
     (hn : s.regs .nat [BN] "offs_n" = some (Tile.vec (fun j : Fin BN => j.val))) :
     evalOp (Op.ptrAdd Broadcast.scalarL (Op.ptrBase K)
-        (Op.add .nat Broadcast.nil.consL.consR
-          (Op.add .nat Broadcast.scalarL (Op.ref .nat [] "qvk_offset")
-            (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BD] "offs_k")))
-          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BN] "offs_n"))
-            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM)))))) s
+        (Op.castIntToNat (Op.add .int Broadcast.nil.consL.consR
+          (Op.add .int Broadcast.scalarL (Op.ref .int [] "qvk_offset")
+            (Op.castNatToInt (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BD] "offs_k"))))
+          (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BN] "offs_n")))
+            (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM)))))))) s
       = some (⟨fun idx : TileIndex [BD, BN] => (K.cast, qvk + idx.1.val + idx.2.1.val * HEAD_DIM)⟩ : Tile .ptr [BD, BN]) := by
   rw [evalOp_ptrAdd, evalOp_ptrBase]
-  simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref, evalOp_expandDim_one_nat,
-    evalOp_expandDim_zero_nat, hqvk, hk, hn, Option.bind_eq_bind, Option.bind_some]
+  simp only [evalOp_castIntToNat, evalOp_castNatToInt, evalOp_intFit_i32, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref, evalOp_expandDim_one_nat,
+    evalOp_expandDim_zero_nat, evalOp_expandDim_one_int, hqvk, hk, hn, Option.bind_eq_bind, Option.bind_some]
   refine congrArg some ?_
   ext idx
   · simp [Tile.ptrAdd, Tile.bop, Tile.vec]
@@ -172,18 +178,18 @@ theorem kptrs_eval (s : BlockState) (K : RegionName) (BD BN HEAD_DIM qvk : Nat)
 /-- `V_ptrs` eval: `ptrAdd (ptrBase V) (qvk + offs_n[:,None]·HEAD_DIM + offs_k[None,:]·1)`,
 shape `[BLOCK_N, BLOCK_DMODEL]`, address `qvk + j·HEAD_DIM + e`. -/
 theorem vptrs_eval (s : BlockState) (V : RegionName) (BN BD HEAD_DIM qvk : Nat)
-    (hqvk : s.regs .nat [] "qvk_offset" = some (Tile.scalar qvk))
+    (hqvk : s.regs .int [] "qvk_offset" = some (Tile.scalar ((qvk : Nat) : Int)))
     (hn : s.regs .nat [BN] "offs_n" = some (Tile.vec (fun j : Fin BN => j.val)))
     (hk : s.regs .nat [BD] "offs_k" = some (Tile.vec (fun e : Fin BD => e.val))) :
     evalOp (Op.ptrAdd Broadcast.scalarL (Op.ptrBase V)
-        (Op.add .nat Broadcast.nil.consL.consR
-          (Op.add .nat Broadcast.scalarL (Op.ref .nat [] "qvk_offset")
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BN] "offs_n")) (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM)))))
-          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BD] "offs_k")) (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat 1)))))) s
+        (Op.castIntToNat (Op.add .int Broadcast.nil.consL.consR
+          (Op.add .int Broadcast.scalarL (Op.ref .int [] "qvk_offset")
+            (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BN] "offs_n"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM))))))
+          (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BD] "offs_k"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat 1)))))))) s
       = some (⟨fun idx : TileIndex [BN, BD] => (V.cast, qvk + idx.1.val * HEAD_DIM + idx.2.1.val * 1)⟩ : Tile .ptr [BN, BD]) := by
   rw [evalOp_ptrAdd, evalOp_ptrBase]
-  simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref, evalOp_expandDim_one_nat,
-    evalOp_expandDim_zero_nat, hqvk, hn, hk, Option.bind_eq_bind, Option.bind_some]
+  simp only [evalOp_castIntToNat, evalOp_castNatToInt, evalOp_intFit_i32, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref, evalOp_expandDim_one_nat,
+    evalOp_expandDim_zero_nat, evalOp_expandDim_one_int, hqvk, hn, hk, Option.bind_eq_bind, Option.bind_some]
   refine congrArg some ?_
   ext idx
   · simp [Tile.ptrAdd, Tile.bop, Tile.vec]
@@ -191,13 +197,13 @@ theorem vptrs_eval (s : BlockState) (V : RegionName) (BN BD HEAD_DIM qvk : Nat)
 
 /-- `Q_scale_ptr` eval (scalar): `ptrBase Q_scale + (q_scale_offset + start_m)`. -/
 theorem qscaleptr_eval (s : BlockState) (Q_scale : RegionName) (qso sm : Nat)
-    (hq : s.regs .nat [] "q_scale_offset" = some (Tile.scalar qso))
+    (hq : s.regs .int [] "q_scale_offset" = some (Tile.scalar ((qso : Nat) : Int)))
     (hsm : s.regs .nat [] "start_m" = some (Tile.scalar sm)) :
     evalOp (Op.ptrAdd Broadcast.nil (Op.ptrBase Q_scale)
-        (Op.add .nat Broadcast.nil (Op.ref .nat [] "q_scale_offset") (Op.ref .nat [] "start_m"))) s
+        (Op.castIntToNat (Op.add .int Broadcast.nil (Op.ref .int [] "q_scale_offset") (Op.castNatToInt (Op.ref .nat [] "start_m"))))) s
       = some (Tile.scalar (Q_scale.cast, qso + sm)) := by
   rw [evalOp_ptrAdd, evalOp_ptrBase]
-  simp only [evalOp_add, evalOp_ref, hq, hsm, Option.bind_eq_bind, Option.bind_some]
+  simp only [evalOp_castIntToNat, evalOp_castNatToInt, evalOp_add, evalOp_ref, hq, hsm, Option.bind_eq_bind, Option.bind_some]
   refine congrArg some ?_
   ext idx
   · simp [Tile.ptrAdd, Tile.bop]
@@ -205,11 +211,11 @@ theorem qscaleptr_eval (s : BlockState) (Q_scale : RegionName) (qso sm : Nat)
 
 /-- `K_scale_ptr` eval (scalar): `ptrBase K_scale + k_scale_offset`. -/
 theorem kscaleptr_eval (s : BlockState) (K_scale : RegionName) (kso : Nat)
-    (hk : s.regs .nat [] "k_scale_offset" = some (Tile.scalar kso)) :
-    evalOp (Op.ptrAdd Broadcast.nil (Op.ptrBase K_scale) (Op.ref .nat [] "k_scale_offset")) s
+    (hk : s.regs .int [] "k_scale_offset" = some (Tile.scalar ((kso : Nat) : Int))) :
+    evalOp (Op.ptrAdd Broadcast.nil (Op.ptrBase K_scale) (Op.castIntToNat (Op.ref .int [] "k_scale_offset"))) s
       = some (Tile.scalar (K_scale.cast, kso)) := by
   rw [evalOp_ptrAdd, evalOp_ptrBase]
-  simp only [evalOp_ref, hk, Option.bind_eq_bind, Option.bind_some]
+  simp only [evalOp_castIntToNat, evalOp_ref, hk, Option.bind_eq_bind, Option.bind_some]
   refine congrArg some ?_
   ext idx
   · simp [Tile.ptrAdd]
@@ -1496,7 +1502,7 @@ noncomputable def attnInvariant
           then s0.readReal Q (base + mIndex s0 BLOCK_M idx.1 * HEAD_DIM + idx.2.1.val) else 0)⟩) ∧
   (s.regs .real [] "q_scale" = some (Tile.scalar ((s0.readReal Q_scale (s0.pids 1 * cdiv N_CTX BLOCK_M + s0.pids 0))))) ∧
   (s.regs .nat [BLOCK_N] "offs_n" = some (Tile.vec (fun j : Fin BLOCK_N => j.val))) ∧
-  (s.regs .nat [BLOCK_M] "offs_m" = some (Tile.vec (fun r : Fin BLOCK_M => mIndex s0 BLOCK_M r))) ∧
+  (s.regs .int [BLOCK_M] "offs_m" = some (Tile.vec (fun r : Fin BLOCK_M => ((mIndex s0 BLOCK_M r : Nat) : Int)))) ∧
   (s.regs .nat [BLOCK_DMODEL] "offs_k" = some (Tile.vec (fun e : Fin BLOCK_DMODEL => e.val))) ∧
   (s.regs .ptr [BLOCK_M, BLOCK_DMODEL] "O_block_ptr" = some ⟨fun idx : TileIndex [BLOCK_M, BLOCK_DMODEL] =>
         (Out.cast, base + mIndex s0 BLOCK_M idx.1 * HEAD_DIM + idx.2.1.val)⟩) ∧
@@ -1520,10 +1526,10 @@ theorem preLoop_scalars (Q K V Q_scale K_scale Out : RegionName) (s : BlockState
         HEAD_ACTIVE STAGE).toAlgKernel.body.take 11) s = some s11
       ∧ s11.pids = s.pids
       ∧ s11.regs .nat [] "start_m" = some (Tile.scalar (s.pids 0))
-      ∧ s11.regs .nat [] "qvk_offset" = some (Tile.scalar (s.pids 1 / H * stride_qz + s.pids 1 % H * stride_qh))
-      ∧ s11.regs .nat [] "q_scale_offset" = some (Tile.scalar (s.pids 1 * cdiv (BLOCK_N * numKVBlocks) BLOCK_M))
-      ∧ s11.regs .nat [] "k_scale_offset" = some (Tile.scalar (s.pids 1 * cdiv (BLOCK_N * numKVBlocks) BLOCK_N))
-      ∧ s11.regs .nat [BLOCK_M] "offs_m" = some (Tile.vec (fun r : Fin BLOCK_M => s.pids 0 * BLOCK_M + r.val))
+      ∧ s11.regs .int [] "qvk_offset" = some (Tile.scalar (((s.pids 1 / H * stride_qz + s.pids 1 % H * stride_qh : Nat)) : Int))
+      ∧ s11.regs .int [] "q_scale_offset" = some (Tile.scalar (((s.pids 1 * cdiv (BLOCK_N * numKVBlocks) BLOCK_M : Nat)) : Int))
+      ∧ s11.regs .int [] "k_scale_offset" = some (Tile.scalar (((s.pids 1 * cdiv (BLOCK_N * numKVBlocks) BLOCK_N : Nat)) : Int))
+      ∧ s11.regs .int [BLOCK_M] "offs_m" = some (Tile.vec (fun r : Fin BLOCK_M => ((s.pids 0 * BLOCK_M + r.val : Nat) : Int)))
       ∧ s11.regs .nat [BLOCK_N] "offs_n" = some (Tile.vec (fun j : Fin BLOCK_N => j.val))
       ∧ s11.regs .nat [BLOCK_DMODEL] "offs_k" = some (Tile.vec (fun e : Fin BLOCK_DMODEL => e.val))
       ∧ s11.undef = s.undef
@@ -1537,18 +1543,18 @@ theorem preLoop_scalars (Q K V Q_scale K_scale Out : RegionName) (s : BlockState
           Stmt.assign .nat [] "off_hz" (Op.programId 1),
           Stmt.assign .nat [] "off_z" (Op.floorDiv .nat Broadcast.nil (Op.ref .nat [] "off_hz") (Op.natRequire (Op.ne .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat H)) (Op.constNat 0)) (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat H)))),
           Stmt.assign .nat [] "off_h" (Op.mod .nat Broadcast.nil (Op.ref .nat [] "off_hz") (Op.natRequire (Op.ne .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat H)) (Op.constNat 0)) (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat H)))),
-          Stmt.assign .nat [] "qvk_offset" (Op.natFit (IntType.i64 : IntCheck) (Op.add .nat Broadcast.nil
-              (Op.natFit (IntType.i64 : IntCheck) (Op.mul .nat Broadcast.nil (Op.ref .nat [] "off_z") (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat stride_qz))))
-              (Op.natFit (IntType.i64 : IntCheck) (Op.mul .nat Broadcast.nil (Op.ref .nat [] "off_h") (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat stride_qh)))))),
-          Stmt.assign .nat [] "vk_offset" (Op.floorDiv .nat Broadcast.nil (Op.ref .nat [] "qvk_offset") (Op.natRequire (Op.ne .nat Broadcast.nil (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat HEAD_DIM)) (Op.constNat 0)) (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat HEAD_DIM)))),
-          Stmt.assign .nat [] "q_scale_offset" (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil (Op.ref .nat [] "off_hz")
-              (Op.div .nat Broadcast.nil (Op.sub .nat Broadcast.nil
-                (Op.add .nat Broadcast.nil (Op.constNat (BLOCK_N * numKVBlocks)) (Op.constNat BLOCK_M)) (Op.constNat 1)) (Op.constNat BLOCK_M)))),
-          Stmt.assign .nat [] "k_scale_offset" (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil (Op.ref .nat [] "off_hz")
-              (Op.div .nat Broadcast.nil (Op.sub .nat Broadcast.nil
-                (Op.add .nat Broadcast.nil (Op.constNat (BLOCK_N * numKVBlocks)) (Op.constNat BLOCK_N)) (Op.constNat 1)) (Op.constNat BLOCK_N)))),
-          Stmt.assign .nat [BLOCK_M] "offs_m" (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil (Op.ref .nat [] "start_m") (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat BLOCK_M)))) (Op.arange BLOCK_M))),
+          Stmt.assign .int [] "qvk_offset" (Op.intFit (IntType.i64 : IntCheck) (Op.add .int Broadcast.nil
+              (Op.intFit (IntType.i64 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "off_z")) (Op.castNatToInt (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat stride_qz)))))
+              (Op.intFit (IntType.i64 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "off_h")) (Op.castNatToInt (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat stride_qh))))))),
+          Stmt.assign .int [] "vk_offset" (Op.tritonDiv .int Broadcast.nil (Op.ref .int [] "qvk_offset") (Op.intRequire (Op.ne .int Broadcast.nil (Op.castNatToInt (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat HEAD_DIM))) (Op.constInt 0)) (Op.castNatToInt (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat HEAD_DIM))))),
+          Stmt.assign .int [] "q_scale_offset" (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "off_hz"))
+              (Op.castNatToInt (Op.div .nat Broadcast.nil (Op.sub .nat Broadcast.nil
+                (Op.add .nat Broadcast.nil (Op.constNat (BLOCK_N * numKVBlocks)) (Op.constNat BLOCK_M)) (Op.constNat 1)) (Op.constNat BLOCK_M))))),
+          Stmt.assign .int [] "k_scale_offset" (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "off_hz"))
+              (Op.castNatToInt (Op.div .nat Broadcast.nil (Op.sub .nat Broadcast.nil
+                (Op.add .nat Broadcast.nil (Op.constNat (BLOCK_N * numKVBlocks)) (Op.constNat BLOCK_N)) (Op.constNat 1)) (Op.constNat BLOCK_N))))),
+          Stmt.assign .int [BLOCK_M] "offs_m" (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL
+              (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "start_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat BLOCK_M))))) (Op.castNatToInt (Op.arange BLOCK_M)))),
           Stmt.assign .nat [BLOCK_N] "offs_n" (Op.arange BLOCK_N),
           Stmt.assign .nat [BLOCK_DMODEL] "offs_k" (Op.arange BLOCK_DMODEL) ] from rfl]
   have hreq (ty : IntType) (n : Nat) (hn : n ≠ 0) (t : BlockState) :
@@ -1558,7 +1564,8 @@ theorem preLoop_scalars (Q K V Q_scale K_scale Out : RegionName) (s : BlockState
         = some (Tile.scalar n) := by
     simp [evalOp, TileShape.allIndices, Tile.cop, ComparableDType.ne, hn]
   simp [stepStmts, stepStmt, evalOp_floorDiv, evalOp_mod, Option.bind, BlockState.setReg,
-    hreq .i32 _ hH, hreq .i64 _ hHeadDim,
+    hreq .i32 _ hH, hreq .i64 _ hHeadDim, evalOp, TileShape.allIndices, Tile.cop, ComparableDType.ne,
+    ComparableDType.lt, Int.natCast_ne_zero.mpr hHeadDim, hHeadDim,
     Tile.bop, Tile.vec, NumericDType.add, NumericDType.mul, NumericDType.div, NumericDType.sub, cdiv]
 
 set_option maxHeartbeats 1000000 in
@@ -1583,6 +1590,7 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
       hH hHeadDim
   set qvk : Nat := s.pids 1 / H * stride_qz + s.pids 1 % H * stride_qh with hqvk_def
   set gm : Fin BLOCK_M → Nat := fun r => s.pids 0 * BLOCK_M + (r : Nat) with hgm_def
+  have hm' : s11.regs .int [BLOCK_M] "offs_m" = some (Tile.vec (fun r => ((gm r : Nat) : Int))) := hm
   have hrm : s11.readMem = s.readMem := by funext rg o; simp [BlockState.readMem, hmem]
   have hrr : s11.readReal = s.readReal := by funext rg o; simp [BlockState.readReal, hrm]
   rw [show ((attention_forward_triton_surface Q K V Q_scale K_scale Out
@@ -1597,38 +1605,38 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
         HEAD_ACTIVE STAGE).toAlgKernel.body.take 11) ++
       [ Stmt.assign .ptr [BLOCK_M, BLOCK_DMODEL] "Q_ptrs"
           (Op.ptrAdd Broadcast.scalarL (Op.ptrBase Q)
-            (Op.add .nat Broadcast.nil.consL.consR
-              (Op.add .nat Broadcast.scalarL (Op.ref .nat [] "qvk_offset")
-                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_M] "offs_m"))
-                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM)))))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BLOCK_DMODEL] "offs_k"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat 1)))))),
+            (Op.castIntToNat (Op.add .int Broadcast.nil.consL.consR
+              (Op.add .int Broadcast.scalarL (Op.ref .int [] "qvk_offset")
+                (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [BLOCK_M] "offs_m"))
+                  (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM))))))
+              (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BLOCK_DMODEL] "offs_k")))
+                (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat 1)))))))),
         Stmt.assign .ptr [] "Q_scale_ptr"
           (Op.ptrAdd Broadcast.nil (Op.ptrBase Q_scale)
-            (Op.add .nat Broadcast.nil (Op.ref .nat [] "q_scale_offset") (Op.ref .nat [] "start_m"))),
+            (Op.castIntToNat (Op.add .int Broadcast.nil (Op.ref .int [] "q_scale_offset") (Op.castNatToInt (Op.ref .nat [] "start_m"))))),
         Stmt.assign .ptr [BLOCK_DMODEL, BLOCK_N] "K_ptrs"
           (Op.ptrAdd Broadcast.scalarL (Op.ptrBase K)
-            (Op.add .nat Broadcast.nil.consL.consR
-              (Op.add .nat Broadcast.scalarL (Op.ref .nat [] "qvk_offset")
-                (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_DMODEL] "offs_k")))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BLOCK_N] "offs_n"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM)))))),
+            (Op.castIntToNat (Op.add .int Broadcast.nil.consL.consR
+              (Op.add .int Broadcast.scalarL (Op.ref .int [] "qvk_offset")
+                (Op.castNatToInt (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_DMODEL] "offs_k"))))
+              (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BLOCK_N] "offs_n")))
+                (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM)))))))),
         Stmt.assign .ptr [] "K_scale_ptr"
-          (Op.ptrAdd Broadcast.nil (Op.ptrBase K_scale) (Op.ref .nat [] "k_scale_offset")),
+          (Op.ptrAdd Broadcast.nil (Op.ptrBase K_scale) (Op.castIntToNat (Op.ref .int [] "k_scale_offset"))),
         Stmt.assign .ptr [BLOCK_N, BLOCK_DMODEL] "V_ptrs"
           (Op.ptrAdd Broadcast.scalarL (Op.ptrBase V)
-            (Op.add .nat Broadcast.nil.consL.consR
-              (Op.add .nat Broadcast.scalarL (Op.ref .nat [] "qvk_offset")
-                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_N] "offs_n")) (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM)))))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BLOCK_DMODEL] "offs_k")) (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat 1)))))),
+            (Op.castIntToNat (Op.add .int Broadcast.nil.consL.consR
+              (Op.add .int Broadcast.scalarL (Op.ref .int [] "qvk_offset")
+                (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_N] "offs_n"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM))))))
+              (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BLOCK_DMODEL] "offs_k"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat 1)))))))),
         Stmt.assign .ptr [BLOCK_M, BLOCK_DMODEL] "O_block_ptr"
           (Op.ptrAdd Broadcast.scalarL (Op.ptrBase Out)
-            (Op.add .nat Broadcast.nil.consL.consR
-              (Op.add .nat Broadcast.scalarL (Op.ref .nat [] "qvk_offset")
-                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_M] "offs_m"))
-                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM)))))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BLOCK_DMODEL] "offs_k"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat 1)))))),
+            (Op.castIntToNat (Op.add .int Broadcast.nil.consL.consR
+              (Op.add .int Broadcast.scalarL (Op.ref .int [] "qvk_offset")
+                (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [BLOCK_M] "offs_m"))
+                  (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_DIM))))))
+              (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BLOCK_DMODEL] "offs_k")))
+                (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat 1)))))))),
         Stmt.assign .real [BLOCK_M] "m_i"
           (Op.add .real Broadcast.scalarR (Op.full [BLOCK_M] (Op.const 0)) Op.negInf),
         Stmt.assign .real [BLOCK_M] "l_i"
@@ -1637,14 +1645,14 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
         Stmt.assign .real [BLOCK_M, BLOCK_DMODEL] "q"
           (Op.load .real (.ptr (Op.ref .ptr [BLOCK_M, BLOCK_DMODEL] "Q_ptrs"))
             (.mask (Op.boolAnd Broadcast.nil.consL.consR
-              (Op.lt .nat Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_M] "offs_m"))
-                (Op.constNat (BLOCK_N * numKVBlocks)))
+              (Op.lt .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [BLOCK_M] "offs_m"))
+                (Op.castNatToInt (Op.constNat (BLOCK_N * numKVBlocks))))
               (Op.expandDim ⟨0, by simp⟩ (Op.lt .nat Broadcast.scalarR (Op.arange BLOCK_DMODEL) (Op.constNat HEAD_ACTIVE)))))),
         Stmt.assign .real [] "q_scale"
           (Op.load .real (.ptr (Op.ref .ptr [] "Q_scale_ptr")) .none) ] from rfl,
       stepStmts.append_some h11,
     stepStmts.cons_some (stepStmt_assign_eq_some
-      (qptrs_eval s11 Q BLOCK_M BLOCK_DMODEL HEAD_DIM qvk gm hqvk hm hk)),
+      (qptrs_eval s11 Q BLOCK_M BLOCK_DMODEL HEAD_DIM qvk gm hqvk hm' hk)),
     stepStmts.cons_some (stepStmt_assign_eq_some
       (qscaleptr_eval _ Q_scale (s.pids 1 * cdiv (BLOCK_N * numKVBlocks) BLOCK_M) (s.pids 0)
         (by simp [hqso]) (by simp [hstart]))),
@@ -1655,14 +1663,14 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     stepStmts.cons_some (stepStmt_assign_eq_some
       (vptrs_eval _ V BLOCK_N BLOCK_DMODEL HEAD_DIM qvk (by simp [hqvk]) (by simp [hn]) (by simp [hk]))),
     stepStmts.cons_some (stepStmt_assign_eq_some
-      (qptrs_eval _ Out BLOCK_M BLOCK_DMODEL HEAD_DIM qvk gm (by simp [hqvk]) (by simp [hm]) (by simp [hk]))),
+      (qptrs_eval _ Out BLOCK_M BLOCK_DMODEL HEAD_DIM qvk gm (by simp [hqvk]) (by simp [hm']) (by simp [hk]))),
     stepStmts.cons_some (stepStmt_assign_eq_some (mi_init_eval _ BLOCK_M)),
     stepStmts.cons_some (stepStmt_assign_eq_some (li_init_eval _ BLOCK_M)),
     stepStmts.cons_some (stepStmt_assign_eq_some (acc_init_eval _ BLOCK_M BLOCK_DMODEL)),
     stepStmts.cons_some (stepStmt_assign_eq_some
       (load_ptr_mask_real (Op.ref .ptr [BLOCK_M, BLOCK_DMODEL] "Q_ptrs") _ _
         (⟨fun idx : TileIndex [BLOCK_M, BLOCK_DMODEL] => (Q.cast, qvk + gm idx.1 * HEAD_DIM + idx.2.1.val * 1)⟩ : Tile .ptr [BLOCK_M, BLOCK_DMODEL])
-        _ (by simp) (qmask_eval _ BLOCK_M BLOCK_DMODEL (BLOCK_N * numKVBlocks) HEAD_ACTIVE gm (by simp [hm]))
+        _ (by simp) (qmask_eval _ BLOCK_M BLOCK_DMODEL (BLOCK_N * numKVBlocks) HEAD_ACTIVE gm (by simp [hm']))
         (by intro rg o; simp [huf, hundef]) (hfin.of_mem_eq (by first | rfl | exact hmem | simp [hmem] | simp)))),
     stepStmts.cons_some (stepStmt_assign_eq_some
       (load_ptr_none_real (Op.ref .ptr [] "Q_scale_ptr")
@@ -1797,8 +1805,8 @@ def attnStoreStmt (BLOCK_M BLOCK_DMODEL BLOCK_N numKVBlocks HEAD_ACTIVE : Nat) :
   Stmt.store .real [BLOCK_M, BLOCK_DMODEL] (.ptr (Op.ref .ptr [BLOCK_M, BLOCK_DMODEL] "O_block_ptr"))
     (Op.ref .real [BLOCK_M, BLOCK_DMODEL] "acc")
     (.mask (Op.boolAnd (.consR (.consL .nil))
-      (Op.lt .nat .scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_M] "offs_m"))
-        (Op.constNat (BLOCK_N * numKVBlocks)))
+      (Op.lt .int .scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [BLOCK_M] "offs_m"))
+        (Op.castNatToInt (Op.constNat (BLOCK_N * numKVBlocks))))
       (Op.expandDim ⟨0, by simp⟩ (Op.lt .nat .scalarR (Op.arange BLOCK_DMODEL) (Op.constNat HEAD_ACTIVE)))))
 
 /-- Body decomposition: prologue (22) ++ [for-loop, acc/=l_i, store]. By `rfl`. -/
@@ -1854,7 +1862,7 @@ theorem attn_loopBody_steps (BM BN BD NC HA HD : Nat) (hBN : 0 < BN)
       ∧ sF.regs .real [BM, BD] "q" = some qtile
       ∧ sF.regs .real [] "q_scale" = some (Tile.scalar (Ext.fin qsv))
       ∧ sF.regs .nat [BN] "offs_n" = some (Tile.vec (fun j : Fin BN => j.val))
-      ∧ sF.regs .nat [BM] "offs_m" = sin.regs .nat [BM] "offs_m"
+      ∧ sF.regs .int [BM] "offs_m" = sin.regs .int [BM] "offs_m"
       ∧ sF.regs .nat [BD] "offs_k" = sin.regs .nat [BD] "offs_k"
       ∧ sF.regs .ptr [BM, BD] "O_block_ptr" = sin.regs .ptr [BM, BD] "O_block_ptr"
       ∧ ∃ (rmaxT mijT alphaT : Tile .real [BM]) (qkT pT : Tile .real [BM, BN]) (lijT : Tile .real [BM])
@@ -2132,8 +2140,8 @@ theorem attn_postLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
   set maskTile : Tile .bool [BLOCK_M, BLOCK_DMODEL] :=
     ⟨fun i => decide (mIndex s BLOCK_M i.1 < BLOCK_N * numKVBlocks) && decide (i.2.1.val < HEAD_ACTIVE)⟩ with hmaskTile
   have hmaskEval : evalOp (Op.boolAnd (Broadcast.consR (Broadcast.consL Broadcast.nil))
-      (Op.lt .nat Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_M] "offs_m"))
-        (Op.constNat (BLOCK_N * numKVBlocks)))
+      (Op.lt .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [BLOCK_M] "offs_m"))
+        (Op.castNatToInt (Op.constNat (BLOCK_N * numKVBlocks))))
       (Op.expandDim ⟨0, by simp⟩ (Op.lt .nat Broadcast.scalarR (Op.arange BLOCK_DMODEL) (Op.constNat HEAD_ACTIVE)))) st1
       = some maskTile :=
     qmask_eval st1 BLOCK_M BLOCK_DMODEL (BLOCK_N * numKVBlocks) HEAD_ACTIVE (fun r => mIndex s BLOCK_M r) (by simp [hst1, hm])

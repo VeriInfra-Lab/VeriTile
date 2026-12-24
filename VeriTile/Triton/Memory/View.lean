@@ -237,19 +237,20 @@ theorem rowMajor2D_inj {rows cols : Nat} (base rowStride : Nat)
 /-! ## Store readback helpers -/
 
 /-- Store-stage readback helper for an unmasked row-major 2D Real store whose
-address tile and value tile are already present in registers. -/
+value tile is in a register and whose address expression evaluates to the
+row-major offsets. -/
 theorem store_stage_readback_rowMajor2D
-    (outReg : RegionName) (ptrName valueName : RegName)
-    (rows cols : Nat) (s : BlockState)
+    (outReg : RegionName) (valueName : RegName)
+    (rows cols : Nat) (addr : Op .nat [rows, cols]) (s : BlockState)
     (valueFn : TileIndex [rows, cols] → ℝ)
-    (hPtrs : s.regs .nat [rows, cols] ptrName =
+    (hPtrs : evalOp addr s =
       some (⟨Offset.rowMajor2D (rows := rows) (cols := cols) 0 cols⟩ :
         Tile .nat [rows, cols]))
     (hVal : s.regs .real [rows, cols] valueName = some (Tile.ofReal valueFn)) :
     ∀ idx : TileIndex [rows, cols],
       observeTileAt
         (stepStmt (Stmt.store .real [rows, cols]
-          (MemAccess.region outReg (Op.ref .nat [rows, cols] ptrName))
+          (MemAccess.region outReg addr)
           (Op.ref .real [rows, cols] valueName) MaskOpt.none) s)
         outReg (Offset.rowMajor2D (rows := rows) (cols := cols) 0 cols) idx =
       some (valueFn idx) := by
@@ -261,23 +262,23 @@ theorem store_stage_readback_rowMajor2D
         Offset.rowMajor2D (rows := rows) (cols := cols) 0 cols b := by
       simpa [Offset.rowMajor2D, Offset.strided] using h
     exact Offset.rowMajor2D_inj (base := 0) (rowStride := cols) (le_refl cols) hrow
-  simp [observeTileAt, stepStmt, evalOp, hPtrs, hVal, Tile.ofReal,
+  simp [observeTileAt, stepStmt, evalOp_ref, hPtrs, hVal, Tile.ofReal,
     BlockState.writeMemTyped_real, Offset.rowMajor2D, Offset.strided]
   rw [BlockState.scatter_readback_nd _ _ _ h_inj idx]
 
 /-- Row-major store-stage readback with a nonzero base offset. -/
 theorem store_stage_readback_rowMajor2D_base
-    (outReg : RegionName) (ptrName valueName : RegName)
-    (rows cols base : Nat) (s : BlockState)
+    (outReg : RegionName) (valueName : RegName)
+    (rows cols base : Nat) (addr : Op .nat [rows, cols]) (s : BlockState)
     (valueFn : TileIndex [rows, cols] → ℝ)
-    (hPtrs : s.regs .nat [rows, cols] ptrName =
+    (hPtrs : evalOp addr s =
       some (⟨Offset.rowMajor2D (rows := rows) (cols := cols) base cols⟩ :
         Tile .nat [rows, cols]))
     (hVal : s.regs .real [rows, cols] valueName = some (Tile.ofReal valueFn)) :
     ∀ idx : TileIndex [rows, cols],
       observeTileAt
         (stepStmt (Stmt.store .real [rows, cols]
-          (MemAccess.region outReg (Op.ref .nat [rows, cols] ptrName))
+          (MemAccess.region outReg addr)
           (Op.ref .real [rows, cols] valueName) MaskOpt.none) s)
         outReg (Offset.rowMajor2D (rows := rows) (cols := cols) base cols) idx =
       some (valueFn idx) := by
@@ -289,7 +290,7 @@ theorem store_stage_readback_rowMajor2D_base
         Offset.rowMajor2D (rows := rows) (cols := cols) base cols b := by
       simpa [Offset.rowMajor2D, Offset.strided] using h
     exact Offset.rowMajor2D_inj (base := base) (rowStride := cols) (le_refl cols) hrow
-  simp [observeTileAt, stepStmt, evalOp, hPtrs, hVal, Tile.ofReal,
+  simp [observeTileAt, stepStmt, evalOp_ref, hPtrs, hVal, Tile.ofReal,
     BlockState.writeMemTyped_real, Offset.rowMajor2D, Offset.strided]
   rw [BlockState.scatter_readback_nd _ _ _ h_inj idx]
 

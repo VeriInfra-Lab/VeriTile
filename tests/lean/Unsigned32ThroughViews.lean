@@ -32,7 +32,7 @@ example (U : RegionName) : (views U).surfaceBody[4]? = some (.assign .nat [4] "b
     (.natFit IntType.u32 (.add .nat .scalarR (.ref .nat [4] "flipped") (.constNat 1))))) := rfl
 
 /-- The index of the maximum is int32, not uint32: the check is at int32. -/
-example (U : RegionName) : (views U).surfaceBody[6]? = some (.assign .nat [] "c" (.alg
-    (.natFit IntType.i32 (.add .nat .nil (.ref .nat [] "index") (.constNat 1))))) := rfl
+example (U : RegionName) : (views U).surfaceBody[6]? = some (.assign .int [] "c" (.alg
+    (.intFit IntType.i32 (.add .int .nil (.castNatToInt (.ref .nat [] "index")) (.castNatToInt (.constNat 1)))))) := rfl
 
 end VeriTile.Tests.Unsigned32ThroughViews

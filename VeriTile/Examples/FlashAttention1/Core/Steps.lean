@@ -67,9 +67,9 @@ theorem fa1_step
     Tile.ofReal fun idx : TileIndex [M, D] =>
       StreamingAccumulator.oPartial Q numKVBlocks K V scale (k + 1) idx
   let s0 := s.setReg "n" .nat [] (Tile.scalar k)
-  let s1 := s0.setReg "offs_n" .nat [Bk] offsN
-  let s2 := s1.setReg "k_ptrs" .nat [Bk, D] ptrs
-  let s3 := s2.setReg "v_ptrs" .nat [Bk, D] ptrs
+  let s1 := s0.setReg "offs_n" .int [Bk] (Tile.toInt offsN)
+  let s2 := s1.setReg "k_ptrs" .int [Bk, D] (Tile.toInt ptrs)
+  let s3 := s2.setReg "v_ptrs" .int [Bk, D] (Tile.toInt ptrs)
   let s4 := s3.setReg "k" .real [Bk, D] kTile
   let s5 := s4.setReg "v" .real [Bk, D] vTile
   let s6 := s5.setReg "scores" .real [M, Bk] scores
@@ -92,101 +92,72 @@ theorem fa1_step
           V (StreamingAccumulator.blockIndex Bk numKVBlocks k
             (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit) :=
       fa1_block_read vReg s V hV k hk
-    have hOffsNReg : s1.regs .nat [Bk] "offs_n" = some offsN := by
+    have hOffsNReg : s1.regs .int [Bk] "offs_n" = some (Tile.toInt offsN) := by
       simp [s1, s0, offsN, BlockState.setReg]
     have hOffsDReg : s1.regs .nat [D] "offs_d" = some (Tile.vec fun d : Fin D => d.val) := by
       simp [s1, s0, BlockState.setReg, hoffs_d]
     have hKPtrsEval :
         evalOp
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
-            (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))) s1 =
-          some ptrs := by
-      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))))) s1 =
+          some (Tile.toInt ptrs) := by
+      simp only [evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
         Option.bind_some]
-      rw [evalOp_expandDim_one_nat, hOffsNReg]
+      rw [evalOp_expandDim_one_int, hOffsNReg]
       simp only [Option.bind_some]
       rw [evalOp_expandDim_zero_nat, hOffsDReg]
       simp [ptrs, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
     have hKPtrsEvalState :
         evalOp
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
-            (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))))
-          ((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-            (Tile.vec fun j : Fin Bk => k * Bk + j.val)) =
-          some ptrs := by
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
+          ((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+            (Tile.toInt (Tile.vec fun j : Fin Bk => k * Bk + j.val))) =
+          some (Tile.toInt ptrs) := by
       simpa [s1, s0, offsN] using hKPtrsEval
-    have hOffsNReg2 : s2.regs .nat [Bk] "offs_n" = some offsN := by
+    have hOffsNReg2 : s2.regs .int [Bk] "offs_n" = some (Tile.toInt offsN) := by
       simp [s2, s1, s0, offsN, BlockState.setReg]
     have hOffsDReg2 : s2.regs .nat [D] "offs_d" = some (Tile.vec fun d : Fin D => d.val) := by
       simp [s2, s1, s0, BlockState.setReg, hoffs_d]
     have hVPtrsEval :
         evalOp
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
-            (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))) s2 =
-          some ptrs := by
-      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))))) s2 =
+          some (Tile.toInt ptrs) := by
+      simp only [evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, Option.bind_eq_bind,
         Option.bind_some]
-      rw [evalOp_expandDim_one_nat, hOffsNReg2]
+      rw [evalOp_expandDim_one_int, hOffsNReg2]
       simp only [Option.bind_some]
       rw [evalOp_expandDim_zero_nat, hOffsDReg2]
       simp [ptrs, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
     have hVPtrsEvalState :
         evalOp
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
-            (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))))
-          (((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-              (Tile.vec fun j : Fin Bk => k * Bk + j.val)).setReg
-            "k_ptrs" .nat [Bk, D] ptrs) =
-          some ptrs := by
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
+          (((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+              (Tile.toInt (Tile.vec fun j : Fin Bk => k * Bk + j.val))).setReg "k_ptrs" .int [Bk, D] (Tile.toInt ptrs)) =
+          some (Tile.toInt ptrs) := by
       simpa [s2, s1, s0, offsN] using hVPtrsEval
     have h1 :
         stepStmt
-          (Stmt.assign .nat [Bk] "offs_n"
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "n")
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
-              (Op.arange Bk)))) s0 = some s1 := by
+          (Stmt.assign .int [Bk] "offs_n"
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
       simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
       rfl
     have h2 :
         stepStmt
-          (Stmt.assign .nat [Bk, D] "k_ptrs"
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))))) s1 =
+          (Stmt.assign .int [Bk, D] "k_ptrs"
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))) s1 =
           some s2 := by
       simp only [stepStmt, hKPtrsEval, Option.bind_some, s2]
       rfl
     have h3 :
         stepStmt
-          (Stmt.assign .nat [Bk, D] "v_ptrs"
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))))) s2 =
+          (Stmt.assign .int [Bk, D] "v_ptrs"
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))) s2 =
           some s3 := by
       simp only [stepStmt, hVPtrsEval, Option.bind_some, s3]
       rfl
     have h4 :
         stepStmt
           (Stmt.assign .real [Bk, D] "k"
-            (Op.load .real (MemAccess.region kReg (Op.ref .nat [Bk, D] "k_ptrs"))
+            (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
               MaskOpt.none)) s3 = some s4 := by
       simp [stepStmt, s4, s3, s2, s1, s0, kTile, ptrs, evalOp_load_region_none,
         Region.cast, hKmem]
@@ -194,7 +165,7 @@ theorem fa1_step
     have h5 :
         stepStmt
           (Stmt.assign .real [Bk, D] "v"
-            (Op.load .real (MemAccess.region vReg (Op.ref .nat [Bk, D] "v_ptrs"))
+            (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
               MaskOpt.none)) s4 = some s5 := by
       simp [stepStmt, s5, s4, s3, s2, s1, s0, vTile, ptrs, evalOp_load_region_none,
         Region.cast, hVmem]
@@ -922,9 +893,9 @@ theorem fa1_step_strided
     Tile.ofReal fun idx : TileIndex [M, D] =>
       StreamingAccumulator.oPartial Q numKVBlocks K V scale (k + 1) idx
   let s0 := s.setReg "n" .nat [] (Tile.scalar k)
-  let s1 := s0.setReg "offs_n" .nat [Bk] offsN
-  let s2 := s1.setReg "k_ptrs" .nat [Bk, D] kPtrs
-  let s3 := s2.setReg "v_ptrs" .nat [Bk, D] vPtrs
+  let s1 := s0.setReg "offs_n" .int [Bk] (Tile.toInt offsN)
+  let s2 := s1.setReg "k_ptrs" .int [Bk, D] (Tile.toInt kPtrs)
+  let s3 := s2.setReg "v_ptrs" .int [Bk, D] (Tile.toInt vPtrs)
   let s4 := s3.setReg "k" .real [Bk, D] kTile
   let s5 := s4.setReg "v" .real [Bk, D] vTile
   let s6 := s5.setReg "scores" .real [M, Bk] scores
@@ -951,102 +922,66 @@ theorem fa1_step_strided
             (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit) :=
       fa1_block_read_strided vReg s
         (batch * sVB + headIdx * sVH) sVN sVD V hV k hk
-    have hOffsNReg : s1.regs .nat [Bk] "offs_n" = some offsN := by
+    have hOffsNReg : s1.regs .int [Bk] "offs_n" = some (Tile.toInt offsN) := by
       simp [s1, s0, offsN, BlockState.setReg]
     have hOffsDReg : s1.regs .nat [D] "offs_d" = some (Tile.vec fun d : Fin D => d.val) := by
       simp [s1, s0, BlockState.setReg, hoffs_d]
-    have hKBaseReg : s1.regs .nat [] "k_base_off" =
-        some (Tile.scalar (batch * sKB + headIdx * sKH)) := by
+    have hKBaseReg : s1.regs .int [] "k_base_off" =
+        some (Tile.toInt (Tile.scalar (batch * sKB + headIdx * sKH))) := by
       simp [s1, s0, BlockState.setReg, hk_base]
     have hKPtrsEval :
         evalOp
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-              (Op.ref .nat [] "k_base_off")
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD)))))) s1 =
-          some kPtrs := by
-      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "k_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD))))))) s1 =
+          some (Tile.toInt kPtrs) := by
+      simp only [evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
         Option.bind_eq_bind, Option.bind_some]
       rw [hKBaseReg]
       simp only [Option.bind_some]
-      rw [evalOp_expandDim_one_nat, hOffsNReg]
+      rw [evalOp_expandDim_one_int, hOffsNReg]
       simp only [Option.bind_some]
       rw [evalOp_expandDim_zero_nat, hOffsDReg]
       simp [kPtrs, kBase, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
-    have hOffsNReg2 : s2.regs .nat [Bk] "offs_n" = some offsN := by
+    have hOffsNReg2 : s2.regs .int [Bk] "offs_n" = some (Tile.toInt offsN) := by
       simp [s2, s1, s0, offsN, BlockState.setReg]
     have hOffsDReg2 : s2.regs .nat [D] "offs_d" = some (Tile.vec fun d : Fin D => d.val) := by
       simp [s2, s1, s0, BlockState.setReg, hoffs_d]
-    have hVBaseReg2 : s2.regs .nat [] "v_base_off" =
-        some (Tile.scalar (batch * sVB + headIdx * sVH)) := by
+    have hVBaseReg2 : s2.regs .int [] "v_base_off" =
+        some (Tile.toInt (Tile.scalar (batch * sVB + headIdx * sVH))) := by
       simp [s2, s1, s0, BlockState.setReg, hv_base]
     have hVPtrsEval :
         evalOp
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-              (Op.ref .nat [] "v_base_off")
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD)))))) s2 =
-          some vPtrs := by
-      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "v_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD))))))) s2 =
+          some (Tile.toInt vPtrs) := by
+      simp only [evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
         Option.bind_eq_bind, Option.bind_some]
       rw [hVBaseReg2]
       simp only [Option.bind_some]
-      rw [evalOp_expandDim_one_nat, hOffsNReg2]
+      rw [evalOp_expandDim_one_int, hOffsNReg2]
       simp only [Option.bind_some]
       rw [evalOp_expandDim_zero_nat, hOffsDReg2]
       simp [vPtrs, vBase, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
     have h1 :
         stepStmt
-          (Stmt.assign .nat [Bk] "offs_n"
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "n")
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
-              (Op.arange Bk)))) s0 = some s1 := by
+          (Stmt.assign .int [Bk] "offs_n"
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
       simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
       rfl
     have h2 :
         stepStmt
-          (Stmt.assign .nat [Bk, D] "k_ptrs"
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-                (Op.ref .nat [] "k_base_off")
-                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                  (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD))))))) s1 = some s2 := by
+          (Stmt.assign .int [Bk, D] "k_ptrs"
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "k_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD)))))))) s1 = some s2 := by
       simp only [stepStmt, hKPtrsEval, Option.bind_some, s2]
       rfl
     have h3 :
         stepStmt
-          (Stmt.assign .nat [Bk, D] "v_ptrs"
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-                (Op.ref .nat [] "v_base_off")
-                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                  (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD))))))) s2 = some s3 := by
+          (Stmt.assign .int [Bk, D] "v_ptrs"
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "v_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD)))))))) s2 = some s3 := by
       simp only [stepStmt, hVPtrsEval, Option.bind_some, s3]
       rfl
     have h4 :
         stepStmt
           (Stmt.assign .real [Bk, D] "k"
-            (Op.load .real (MemAccess.region kReg (Op.ref .nat [Bk, D] "k_ptrs"))
+            (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
               MaskOpt.none)) s3 = some s4 := by
       simp [stepStmt, s4, s3, s2, s1, s0, kTile, kPtrs, kBase, evalOp_load_region_none,
         Region.cast, hKmem]
@@ -1054,7 +989,7 @@ theorem fa1_step_strided
     have h5 :
         stepStmt
           (Stmt.assign .real [Bk, D] "v"
-            (Op.load .real (MemAccess.region vReg (Op.ref .nat [Bk, D] "v_ptrs"))
+            (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
               MaskOpt.none)) s4 = some s5 := by
       simp [stepStmt, s5, s4, s3, s2, s1, s0, vTile, vPtrs, vBase, evalOp_load_region_none,
         Region.cast, hVmem]
@@ -1793,9 +1728,9 @@ theorem fa1_step_strided_causal
     Tile.ofReal fun idx : TileIndex [M, D] =>
       FA1MathCausal.oPartial Bk (qb * M) Q numKVBlocks K V scale (k + 1) idx
   let s0 := s.setReg "n" .nat [] (Tile.scalar k)
-  let s1 := s0.setReg "offs_n" .nat [Bk] offsN
-  let s2 := s1.setReg "k_ptrs" .nat [Bk, D] kPtrs
-  let s3 := s2.setReg "v_ptrs" .nat [Bk, D] vPtrs
+  let s1 := s0.setReg "offs_n" .int [Bk] (Tile.toInt offsN)
+  let s2 := s1.setReg "k_ptrs" .int [Bk, D] (Tile.toInt kPtrs)
+  let s3 := s2.setReg "v_ptrs" .int [Bk, D] (Tile.toInt vPtrs)
   let s4 := s3.setReg "k" .real [Bk, D] kTile
   let s5 := s4.setReg "v" .real [Bk, D] vTile
   let s6 := s5.setReg "scores_raw" .real [M, Bk] scoresRaw
@@ -1824,102 +1759,66 @@ theorem fa1_step_strided_causal
             (Nat.succ_le_iff.mpr hk) j, d, PUnit.unit) :=
       fa1_block_read_strided vReg s
         (batch * sVB + headIdx * sVH) sVN sVD V hV k hk
-    have hOffsNReg : s1.regs .nat [Bk] "offs_n" = some offsN := by
+    have hOffsNReg : s1.regs .int [Bk] "offs_n" = some (Tile.toInt offsN) := by
       simp [s1, s0, offsN, BlockState.setReg]
     have hOffsDReg : s1.regs .nat [D] "offs_d" = some (Tile.vec fun d : Fin D => d.val) := by
       simp [s1, s0, BlockState.setReg, hoffs_d]
-    have hKBaseReg : s1.regs .nat [] "k_base_off" =
-        some (Tile.scalar (batch * sKB + headIdx * sKH)) := by
+    have hKBaseReg : s1.regs .int [] "k_base_off" =
+        some (Tile.toInt (Tile.scalar (batch * sKB + headIdx * sKH))) := by
       simp [s1, s0, BlockState.setReg, hk_base]
     have hKPtrsEval :
         evalOp
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-              (Op.ref .nat [] "k_base_off")
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD)))))) s1 =
-          some kPtrs := by
-      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "k_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD))))))) s1 =
+          some (Tile.toInt kPtrs) := by
+      simp only [evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
         Option.bind_eq_bind, Option.bind_some]
       rw [hKBaseReg]
       simp only [Option.bind_some]
-      rw [evalOp_expandDim_one_nat, hOffsNReg]
+      rw [evalOp_expandDim_one_int, hOffsNReg]
       simp only [Option.bind_some]
       rw [evalOp_expandDim_zero_nat, hOffsDReg]
       simp [kPtrs, kBase, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
-    have hOffsNReg2 : s2.regs .nat [Bk] "offs_n" = some offsN := by
+    have hOffsNReg2 : s2.regs .int [Bk] "offs_n" = some (Tile.toInt offsN) := by
       simp [s2, s1, s0, offsN, BlockState.setReg]
     have hOffsDReg2 : s2.regs .nat [D] "offs_d" = some (Tile.vec fun d : Fin D => d.val) := by
       simp [s2, s1, s0, BlockState.setReg, hoffs_d]
-    have hVBaseReg2 : s2.regs .nat [] "v_base_off" =
-        some (Tile.scalar (batch * sVB + headIdx * sVH)) := by
+    have hVBaseReg2 : s2.regs .int [] "v_base_off" =
+        some (Tile.toInt (Tile.scalar (batch * sVB + headIdx * sVH))) := by
       simp [s2, s1, s0, BlockState.setReg, hv_base]
     have hVPtrsEval :
         evalOp
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-              (Op.ref .nat [] "v_base_off")
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD)))))) s2 =
-          some vPtrs := by
-      simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "v_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD))))))) s2 =
+          some (Tile.toInt vPtrs) := by
+      simp only [evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat, evalOp_ref,
         Option.bind_eq_bind, Option.bind_some]
       rw [hVBaseReg2]
       simp only [Option.bind_some]
-      rw [evalOp_expandDim_one_nat, hOffsNReg2]
+      rw [evalOp_expandDim_one_int, hOffsNReg2]
       simp only [Option.bind_some]
       rw [evalOp_expandDim_zero_nat, hOffsDReg2]
       simp [vPtrs, vBase, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
     have h1 :
         stepStmt
-          (Stmt.assign .nat [Bk] "offs_n"
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-                (Op.ref .nat [] "n")
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
-              (Op.arange Bk)))) s0 = some s1 := by
+          (Stmt.assign .int [Bk] "offs_n"
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
       simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
       rfl
     have h2 :
         stepStmt
-          (Stmt.assign .nat [Bk, D] "k_ptrs"
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-                (Op.ref .nat [] "k_base_off")
-                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                  (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD))))))) s1 = some s2 := by
+          (Stmt.assign .int [Bk, D] "k_ptrs"
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "k_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD)))))))) s1 = some s2 := by
       simp only [stepStmt, hKPtrsEval, Option.bind_some, s2]
       rfl
     have h3 :
         stepStmt
-          (Stmt.assign .nat [Bk, D] "v_ptrs"
-            (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-                (Op.ref .nat [] "v_base_off")
-                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                  (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))
-              (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-                (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-                (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD))))))) s2 = some s3 := by
+          (Stmt.assign .int [Bk, D] "v_ptrs"
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "v_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD)))))))) s2 = some s3 := by
       simp only [stepStmt, hVPtrsEval, Option.bind_some, s3]
       rfl
     have h4 :
         stepStmt
           (Stmt.assign .real [Bk, D] "k"
-            (Op.load .real (MemAccess.region kReg (Op.ref .nat [Bk, D] "k_ptrs"))
+            (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
               MaskOpt.none)) s3 = some s4 := by
       simp [stepStmt, s4, s3, s2, s1, s0, kTile, kPtrs, kBase, evalOp_load_region_none,
         Region.cast, hKmem]
@@ -1927,7 +1826,7 @@ theorem fa1_step_strided_causal
     have h5 :
         stepStmt
           (Stmt.assign .real [Bk, D] "v"
-            (Op.load .real (MemAccess.region vReg (Op.ref .nat [Bk, D] "v_ptrs"))
+            (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
               MaskOpt.none)) s4 = some s5 := by
       simp [stepStmt, s5, s4, s3, s2, s1, s0, vTile, vPtrs, vBase, evalOp_load_region_none,
         Region.cast, hVmem]
@@ -1959,17 +1858,17 @@ theorem fa1_step_strided_causal
     have h7 :
         stepStmt
           (Stmt.assign .bool [M, Bk] "causal"
-            (Op.ge ComparableDType.nat
+            (Op.ge ComparableDType.int
               (Broadcast.consR (Broadcast.consL Broadcast.nil))
-              (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))) s6 =
+              (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m"))
+              (Op.expandDim ⟨0, by simp⟩ (Op.ref .int [Bk] "offs_n")))) s6 =
           some s7 := by
       simp only [stepStmt, evalOp, Option.bind_eq_bind, Option.bind_some]
-      rw [evalOp_expandDim_one_nat]
-      rw [evalOp_expandDim_zero_nat]
+      rw [evalOp_expandDim_one_int]
+      rw [evalOp_expandDim_zero_int]
       simp [s7, s6, s5, s4, s3, s2, s1, s0, causal, Tile.cop,
         ComparableDType.ge, hoffs_m, offsN, Tile.expandDim,
-        TileShape.dropInsertedIndex]
+        TileShape.dropInsertedIndex, Tile.vec]
     have hScoresSelect :
         Tile.select causal scoresRaw
           (⟨fun _ : TileIndex [M, Bk] => Ext.negInf⟩ : Tile .real [M, Bk]) =

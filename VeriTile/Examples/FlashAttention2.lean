@@ -849,8 +849,8 @@ theorem fa2BackwardAtomicDQTwoBlockPartitionKernel_statefulTrace_blockContributi
     exact FA1Backward.fa1BackwardAtomicDQPreAtomic_step
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE
-  have hPtrs : sPre.regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]) := by
+  have hPtrs : sPre.regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])) := by
     exact FA1Backward.fa1BackwardAtomicDQPreAtomic_qPtrs
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE
@@ -1146,8 +1146,8 @@ specification fa2BackwardAtomicDQCausalTwoBlockPartitionKernel_statefulTrace_blo
     exact FA1Backward.fa1BackwardAtomicDQCausalPreAtomic_step
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE
-  have hPtrs : sPre.regs .nat [M, D] "q_ptrs" =
-      some (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D]) := by
+  have hPtrs : sPre.regs .int [M, D] "q_ptrs" =
+      some (Tile.toInt (⟨Offset.rowMajor2D (rows := M) (cols := D) 0 D⟩ : Tile .nat [M, D])) := by
     exact FA1Backward.fa1BackwardAtomicDQCausalPreAtomic_qPtrs
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE
@@ -1639,16 +1639,17 @@ specification fa2ScalarScoreMaxKernel_correct_view
         BlockState.writeMemTyped_real, hBk] at hExec ⊢
   set stScores : BlockState :=
     (((s.setReg "pid" TileDType.nat [] (Tile.scalar (s.pids 0))).setReg
-        "offs" TileDType.nat [n + 1]
-        (Tile.bop NumericDType.nat.add Broadcast.scalarL
-          (Tile.bop NumericDType.nat.mul Broadcast.nil
-            (Tile.scalar (s.pids 0)) (Tile.scalar (n + 1)))
-          (Tile.vec fun i => i.val))).setReg
+        "offs" TileDType.int [n + 1]
+        (Tile.bop NumericDType.int.add Broadcast.scalarL
+          (Tile.bop NumericDType.int.mul Broadcast.nil
+            (Tile.scalar ((s.pids 0 : Nat) : Int)) (Tile.scalar (((n : Nat) : Int) + 1)))
+          { data := fun i => ((i.1.val : Nat) : Int) })).setReg
       "scores" TileDType.real [n + 1]
       { data := fun i =>
           (s.readMem scoreReg
-            (NumericDType.nat.add
-              (NumericDType.nat.mul (s.pids 0) (n + 1)) i.1)) }) with hStScores
+            (Int.toNat (NumericDType.int.add
+              (NumericDType.int.mul ((s.pids 0 : Nat) : Int) (((n : Nat) : Int) + 1))
+              ((i.1.val : Nat) : Int)))) }) with hStScores
   have hreads : ∀ j : Fin (n + 1),
       s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) = Ext.fin (scores j) := by
     intro j

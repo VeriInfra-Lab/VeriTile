@@ -15,39 +15,30 @@ open VeriTile.Triton
 
 private theorem fa1_boundary_eval_k_ptrs
     (s : BlockState) (Bk D k batch headIdx sKB sKH sKN sKD : Nat)
-    (hk_base : s.regs .nat [] "k_base_off" =
-      some (Tile.scalar (batch * sKB + headIdx * sKH)))
+    (hk_base : s.regs .int [] "k_base_off" =
+      some (Tile.toInt (Tile.scalar (batch * sKB + headIdx * sKH))))
     (hoffs_d : s.regs .nat [D] "offs_d" =
       some (Tile.vec fun j : Fin D => j.val)) :
     evalOp
-      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-          (Op.ref .nat [] "k_base_off")
-          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-            (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))
-        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD))))))
-      ((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-        ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) =
-    some (⟨fun idx : TileIndex [Bk, D] =>
+      (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "k_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sKD)))))))
+      ((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+        (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))) =
+    some (Tile.toInt (⟨fun idx : TileIndex [Bk, D] =>
       batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN
-        + idx.2.1.val * sKD⟩ : Tile .nat [Bk, D]) := by
+        + idx.2.1.val * sKD⟩ : Tile .nat [Bk, D])) := by
   have hn :
-      evalOp (Op.expandDim 1 (Op.ref .nat [Bk] "offs_n"))
-          ((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-            ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) =
-        some (Tile.expandDim 1
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) := by
+      evalOp (Op.expandDim 1 (Op.ref .int [Bk] "offs_n"))
+          ((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+            (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))) =
+        some (Tile.expandDim 1 (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))) := by
     simp
   have hd :
       evalOp (Op.expandDim 0 (Op.ref .nat [D] "offs_d"))
-          ((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-            ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) =
+          ((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+            (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))) =
         some (Tile.expandDim 0 (Tile.vec fun j : Fin D => j.val)) := by
     simp [hoffs_d]
-  simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_ref, evalOp_constNat]
+  simp only [evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_ref, evalOp_constNat]
   erw [hn, hd]
   simp [Option.bind, option_match_bind, Tile.bop, Tile.expandDim,
     NumericDType.add, NumericDType.mul, hk_base, hoffs_d, hn, hd]
@@ -62,42 +53,30 @@ private theorem fa1_boundary_eval_k_ptrs
 private theorem fa1_boundary_eval_v_ptrs
     (s : BlockState) (Bk D k batch headIdx sVB sVH sVN sVD : Nat)
     (kPtrs : Tile .nat [Bk, D])
-    (hv_base : s.regs .nat [] "v_base_off" =
-      some (Tile.scalar (batch * sVB + headIdx * sVH)))
+    (hv_base : s.regs .int [] "v_base_off" =
+      some (Tile.toInt (Tile.scalar (batch * sVB + headIdx * sVH))))
     (hoffs_d : s.regs .nat [D] "offs_d" =
       some (Tile.vec fun j : Fin D => j.val)) :
     evalOp
-      (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-          (Op.ref .nat [] "v_base_off")
-          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-            (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))
-        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD))))))
-      (((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-        ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-          "k_ptrs" .nat [Bk, D] kPtrs) =
-    some (⟨fun idx : TileIndex [Bk, D] =>
+      (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "v_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD)))))))
+      (((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+        (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D] (Tile.toInt kPtrs)) =
+    some (Tile.toInt (⟨fun idx : TileIndex [Bk, D] =>
       batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
-        + idx.2.1.val * sVD⟩ : Tile .nat [Bk, D]) := by
+        + idx.2.1.val * sVD⟩ : Tile .nat [Bk, D])) := by
   have hn :
-      evalOp (Op.expandDim 1 (Op.ref .nat [Bk] "offs_n"))
-          (((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-            ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-              "k_ptrs" .nat [Bk, D] kPtrs) =
-        some (Tile.expandDim 1
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) := by
+      evalOp (Op.expandDim 1 (Op.ref .int [Bk] "offs_n"))
+          (((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+            (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D] (Tile.toInt kPtrs)) =
+        some (Tile.expandDim 1 (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))) := by
     simp
   have hd :
       evalOp (Op.expandDim 0 (Op.ref .nat [D] "offs_d"))
-          (((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-            ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-              "k_ptrs" .nat [Bk, D] kPtrs) =
+          (((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+            (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D] (Tile.toInt kPtrs)) =
         some (Tile.expandDim 0 (Tile.vec fun j : Fin D => j.val)) := by
     simp [hoffs_d]
-  simp only [evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_ref, evalOp_constNat]
+  simp only [evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_ref, evalOp_constNat]
   erw [hn, hd]
   simp [Option.bind, option_match_bind, Tile.bop, Tile.expandDim,
     NumericDType.add, NumericDType.mul, hv_base, hoffs_d, hn, hd]
@@ -228,9 +207,9 @@ theorem fa1_step_strided_causal_boundary
               (p.data (idx.1, j, PUnit.unit))
               (vLoaded.data (j, idx.2.1, PUnit.unit))))⟩
   let s0 := s.setReg "n" .nat [] (Tile.scalar k)
-  let s1 := s0.setReg "offs_n" .nat [Bk] offsN
-  let s2 := s1.setReg "k_ptrs" .nat [Bk, D] kPtrs
-  let s3 := s2.setReg "v_ptrs" .nat [Bk, D] vPtrs
+  let s1 := s0.setReg "offs_n" .int [Bk] (Tile.toInt offsN)
+  let s2 := s1.setReg "k_ptrs" .int [Bk, D] (Tile.toInt kPtrs)
+  let s3 := s2.setReg "v_ptrs" .int [Bk, D] (Tile.toInt vPtrs)
   let s4 := s3.setReg "kv_mask" .bool [Bk, D] kvMask
   let s5 := s4.setReg "k" .real [Bk, D] kLoaded
   let s6 := s5.setReg "v" .real [Bk, D] vLoaded
@@ -296,8 +275,8 @@ theorem fa1_step_strided_causal_boundary
   have h_vPtrs_eval :=
     fa1_boundary_eval_v_ptrs s Bk D k batch headIdx sVB sVH sVN sVD kPtrs hv_base hoffs_d
   have h_offsN_s3 :
-      evalOp (Op.expandDim 1 (Op.ref .nat [Bk] "offs_n")) s3 =
-        some (Tile.expandDim 1 offsN) := by
+      evalOp (Op.expandDim 1 (Op.ref .int [Bk] "offs_n")) s3 =
+        some (Tile.expandDim 1 (Tile.toInt offsN)) := by
     simp [s3, s2, s1, s0, offsN]
   have h_offsD_s3 :
       evalOp (Op.expandDim 0 (Op.ref .nat [D] "offs_d")) s3 =
@@ -328,15 +307,11 @@ theorem fa1_step_strided_causal_boundary
     simp [kvMask, vLoaded, vBase]
   have h_kvMask_eval :
       evalOp
-        (Op.lt ComparableDType.nat Broadcast.scalarR
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.constNat 0)))))
-          (Op.constNat S_k)) s3 =
+        (Op.lt ComparableDType.int Broadcast.scalarR
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.constNat 0))))))
+          (Op.castNatToInt (Op.constNat S_k))) s3 =
         some kvMask := by
-    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
+    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
       Option.bind_eq_bind, Option.bind_some]
     erw [h_offsN_s3, h_offsD_s3]
     simpa [Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
@@ -344,28 +319,22 @@ theorem fa1_step_strided_causal_boundary
       ComparableDType.lt] using congrArg some h_kvMask_raw
   have h_kvMask_eval_exp :
       evalOp
-        (Op.lt ComparableDType.nat Broadcast.scalarR
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.constNat 0)))))
-          (Op.constNat S_k))
-        ((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (Op.lt ComparableDType.int Broadcast.scalarR
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.constNat 0))))))
+          (Op.castNatToInt (Op.constNat S_k)))
+        ((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN
-                + idx.2.1.val * sKD } : Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+                + idx.2.1.val * sKD } : Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
-                + idx.2.1.val * sVD } : Tile .nat [Bk, D])) =
+                + idx.2.1.val * sVD } : Tile .nat [Bk, D]))) =
         some kvMask := by
     simpa [s3, s2, s1, s0, offsN, kPtrs, vPtrs, kBase, vBase] using h_kvMask_eval
   have h_kLoaded_eval :
       evalOp
-        (Op.load .real (MemAccess.region kReg (Op.ref .nat [Bk, D] "k_ptrs"))
+        (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
           (MaskOpt.maskOther (Op.ref .bool [Bk, D] "kv_mask")
             (Op.broadcast (Op.const 0) [Bk, D]))) s4 =
         some kLoaded := by
@@ -373,7 +342,7 @@ theorem fa1_step_strided_causal_boundary
       kBase, Region.cast, Tile.bop, Tile.expandDim, h_kLoaded_from_mask]
   have h_vLoaded_eval :
       evalOp
-        (Op.load .real (MemAccess.region vReg (Op.ref .nat [Bk, D] "v_ptrs"))
+        (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
           (MaskOpt.maskOther (Op.ref .bool [Bk, D] "kv_mask")
             (Op.broadcast (Op.const 0) [Bk, D]))) s5 =
         some vLoaded := by
@@ -405,16 +374,14 @@ theorem fa1_step_strided_causal_boundary
         (Op.ref .real [M, D] "q")
         (Op.transpose (batch := []) (M := Bk) (N := D)
           (Op.ref .real [Bk, D] "k")))
-        (((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN + idx.2.1.val * sKD } :
-              Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+              Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN + idx.2.1.val * sVD } :
-              Tile .nat [Bk, D])).setReg
+              Tile .nat [Bk, D]))).setReg
             "kv_mask" .bool [Bk, D] kvMask).setReg
             "k" .real [Bk, D] kLoaded).setReg
             "v" .real [Bk, D] vLoaded) =
@@ -429,16 +396,14 @@ theorem fa1_step_strided_causal_boundary
             (Op.transpose (batch := []) (M := Bk) (N := D)
               (Op.ref .real [Bk, D] "k")))
           (Op.const scale))
-        (((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN + idx.2.1.val * sKD } :
-              Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+              Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN + idx.2.1.val * sVD } :
-              Tile .nat [Bk, D])).setReg
+              Tile .nat [Bk, D]))).setReg
             "kv_mask" .bool [Bk, D] kvMask).setReg
             "k" .real [Bk, D] kLoaded).setReg
             "v" .real [Bk, D] vLoaded) =
@@ -459,12 +424,12 @@ theorem fa1_step_strided_causal_boundary
     rw [hsum]
     simp [NumericDType.mul, Ext.realMul]
   have h_offsM_s7 :
-      evalOp (Op.expandDim 1 (Op.ref .nat [M] "offs_m")) s7 =
-        some (Tile.expandDim 1 (Tile.vec fun i : Fin M => qb * M + i.val)) := by
+      evalOp (Op.expandDim 1 (Op.ref .int [M] "offs_m")) s7 =
+        some (Tile.expandDim 1 (Tile.toInt (Tile.vec fun i : Fin M => qb * M + i.val))) := by
     simp [s7, s6, s5, s4, s3, s2, s1, s0, evalOp, hoffs_m]
   have h_offsN_s7 :
-      evalOp (Op.expandDim 0 (Op.ref .nat [Bk] "offs_n")) s7 =
-        some (Tile.expandDim 0 offsN) := by
+      evalOp (Op.expandDim 0 (Op.ref .int [Bk] "offs_n")) s7 =
+        some (Tile.expandDim 0 (Tile.toInt offsN)) := by
     simp [s7, s6, s5, s4, s3, s2, s1, s0, evalOp, offsN]
   have h_causal_raw :
       ({ data := fun i : TileIndex [M, Bk] =>
@@ -486,9 +451,9 @@ theorem fa1_step_strided_causal_boundary
     · simp [causal, causalScores, hj]
   have h_causal_eval :
       evalOp
-        (Op.ge ComparableDType.nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-          (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))) s7 =
+        (Op.ge ComparableDType.int (Broadcast.consR (Broadcast.consL Broadcast.nil))
+          (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m"))
+          (Op.expandDim ⟨0, by simp⟩ (Op.ref .int [Bk] "offs_n"))) s7 =
         some causal := by
     simp only [evalOp, Option.bind_eq_bind, Option.bind_some]
     erw [h_offsM_s7, h_offsN_s7]
@@ -496,19 +461,17 @@ theorem fa1_step_strided_causal_boundary
       TileShape.dropInsertedIndex, ComparableDType.ge] using congrArg some h_causal_raw
   have h_causal_eval_exp :
       evalOp
-        (Op.ge ComparableDType.nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-          (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-          (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n")))
-        ((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (Op.ge ComparableDType.int (Broadcast.consR (Broadcast.consL Broadcast.nil))
+          (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m"))
+          (Op.expandDim ⟨0, by simp⟩ (Op.ref .int [Bk] "offs_n")))
+        ((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN
-                + idx.2.1.val * sKD } : Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+                + idx.2.1.val * sKD } : Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
-                + idx.2.1.val * sVD } : Tile .nat [Bk, D])).setReg
+                + idx.2.1.val * sVD } : Tile .nat [Bk, D]))).setReg
             "kv_mask" .bool [Bk, D] kvMask).setReg
             "k" .real [Bk, D] kLoaded).setReg
             "v" .real [Bk, D] vLoaded).setReg
@@ -522,16 +485,14 @@ theorem fa1_step_strided_causal_boundary
           (Op.ref .bool [M, Bk] "causal")
           (Op.ref .real [M, Bk] "scores_raw")
           (Op.broadcast Op.negInf [M, Bk]))
-        (((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN
-                + idx.2.1.val * sKD } : Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+                + idx.2.1.val * sKD } : Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
-                + idx.2.1.val * sVD } : Tile .nat [Bk, D])).setReg
+                + idx.2.1.val * sVD } : Tile .nat [Bk, D]))).setReg
             "kv_mask" .bool [Bk, D] kvMask).setReg
             "k" .real [Bk, D] kLoaded).setReg
             "v" .real [Bk, D] vLoaded).setReg
@@ -540,12 +501,12 @@ theorem fa1_step_strided_causal_boundary
         some causalScores := by
     simp [evalOp, Tile.select, h_causalScores_from_mask]
   have h_offsM_s9 :
-      evalOp (Op.expandDim 1 (Op.ref .nat [M] "offs_m")) s9 =
-        some (Tile.expandDim 1 (Tile.vec fun i : Fin M => qb * M + i.val)) := by
+      evalOp (Op.expandDim 1 (Op.ref .int [M] "offs_m")) s9 =
+        some (Tile.expandDim 1 (Tile.toInt (Tile.vec fun i : Fin M => qb * M + i.val))) := by
     simp [s9, s8, s7, s6, s5, s4, s3, s2, s1, s0, evalOp, hoffs_m]
   have h_offsN_s9 :
-      evalOp (Op.expandDim 0 (Op.ref .nat [Bk] "offs_n")) s9 =
-        some (Tile.expandDim 0 offsN) := by
+      evalOp (Op.expandDim 0 (Op.ref .int [Bk] "offs_n")) s9 =
+        some (Tile.expandDim 0 (Tile.toInt offsN)) := by
     simp [s9, s8, s7, s6, s5, s4, s3, s2, s1, s0, evalOp, offsN]
   have h_scoreMask_raw :
       ({ data := fun i : TileIndex [M, Bk] =>
@@ -556,15 +517,11 @@ theorem fa1_step_strided_causal_boundary
     rfl
   have h_scoreMask_eval :
       evalOp
-        (Op.lt ComparableDType.nat Broadcast.scalarR
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-              (Op.constNat 0)))
-            (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))))
-          (Op.constNat S_k)) s9 =
+        (Op.lt ComparableDType.int Broadcast.scalarR
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.constNat 0)))) (Op.expandDim ⟨0, by simp⟩ (Op.ref .int [Bk] "offs_n"))))
+          (Op.castNatToInt (Op.constNat S_k))) s9 =
         some scoreMask := by
-    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
+    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
       Option.bind_eq_bind, Option.bind_some]
     erw [h_offsM_s9, h_offsN_s9]
     simpa [Option.bind, Tile.bop, Tile.cop, Tile.expandDim,
@@ -572,23 +529,17 @@ theorem fa1_step_strided_causal_boundary
       ComparableDType.lt] using congrArg some h_scoreMask_raw
   have h_scoreMask_eval_exp :
       evalOp
-        (Op.lt ComparableDType.nat Broadcast.scalarR
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-              (Op.constNat 0)))
-            (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))))
-          (Op.constNat S_k))
-        ((((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (Op.lt ComparableDType.int Broadcast.scalarR
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.constNat 0)))) (Op.expandDim ⟨0, by simp⟩ (Op.ref .int [Bk] "offs_n"))))
+          (Op.castNatToInt (Op.constNat S_k)))
+        ((((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN
-                + idx.2.1.val * sKD } : Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+                + idx.2.1.val * sKD } : Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
-                + idx.2.1.val * sVD } : Tile .nat [Bk, D])).setReg
+                + idx.2.1.val * sVD } : Tile .nat [Bk, D]))).setReg
             "kv_mask" .bool [Bk, D] kvMask).setReg
             "k" .real [Bk, D] kLoaded).setReg
             "v" .real [Bk, D] vLoaded).setReg
@@ -614,16 +565,14 @@ theorem fa1_step_strided_causal_boundary
           (Op.ref .bool [M, Bk] "score_mask")
           (Op.ref .real [M, Bk] "causal_scores")
           (Op.broadcast Op.negInf [M, Bk]))
-        (((((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (((((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN
-                + idx.2.1.val * sKD } : Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+                + idx.2.1.val * sKD } : Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
-                + idx.2.1.val * sVD } : Tile .nat [Bk, D])).setReg
+                + idx.2.1.val * sVD } : Tile .nat [Bk, D]))).setReg
             "kv_mask" .bool [Bk, D] kvMask).setReg
             "k" .real [Bk, D] kLoaded).setReg
             "v" .real [Bk, D] vLoaded).setReg
@@ -645,13 +594,9 @@ theorem fa1_step_strided_causal_boundary
     rfl
   have h_offsN_eval :
       evalOp
-        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-            (Op.ref .nat [] "n")
-            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
-          (Op.arange Bk)))
+        (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))) (Op.castNatToInt (Op.arange Bk))))
         (s.setReg "n" .nat [] (Tile.scalar k)) =
-      some ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]) := by
+      some (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) := by
     simp [evalOp, Tile.bop, NumericDType.add, NumericDType.mul]
   have h_mNew_eval :
       evalOp
@@ -1169,9 +1114,9 @@ theorem fa1_step_strided_boundary
               (p.data (idx.1, j, PUnit.unit))
               (vLoaded.data (j, idx.2.1, PUnit.unit))))⟩
   let s0 := s.setReg "n" .nat [] (Tile.scalar k)
-  let s1 := s0.setReg "offs_n" .nat [Bk] offsN
-  let s2 := s1.setReg "k_ptrs" .nat [Bk, D] kPtrs
-  let s3 := s2.setReg "v_ptrs" .nat [Bk, D] vPtrs
+  let s1 := s0.setReg "offs_n" .int [Bk] (Tile.toInt offsN)
+  let s2 := s1.setReg "k_ptrs" .int [Bk, D] (Tile.toInt kPtrs)
+  let s3 := s2.setReg "v_ptrs" .int [Bk, D] (Tile.toInt vPtrs)
   let s4 := s3.setReg "kv_mask" .bool [Bk, D] kvMask
   let s5 := s4.setReg "k" .real [Bk, D] kLoaded
   let s6 := s5.setReg "v" .real [Bk, D] vLoaded
@@ -1191,8 +1136,8 @@ theorem fa1_step_strided_boundary
   have h_vPtrs_eval :=
     fa1_boundary_eval_v_ptrs s Bk D k batch headIdx sVB sVH sVN sVD kPtrs hv_base hoffs_d
   have h_offsN_s3 :
-      evalOp (Op.expandDim 1 (Op.ref .nat [Bk] "offs_n")) s3 =
-        some (Tile.expandDim 1 offsN) := by
+      evalOp (Op.expandDim 1 (Op.ref .int [Bk] "offs_n")) s3 =
+        some (Tile.expandDim 1 (Tile.toInt offsN)) := by
     simp [s3, s2, s1, s0, offsN]
   have h_offsD_s3 :
       evalOp (Op.expandDim 0 (Op.ref .nat [D] "offs_d")) s3 =
@@ -1223,15 +1168,11 @@ theorem fa1_step_strided_boundary
     simp [kvMask, vLoaded, vBase]
   have h_kvMask_eval :
       evalOp
-        (Op.lt ComparableDType.nat Broadcast.scalarR
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.constNat 0)))))
-          (Op.constNat S_k)) s3 =
+        (Op.lt ComparableDType.int Broadcast.scalarR
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.constNat 0))))))
+          (Op.castNatToInt (Op.constNat S_k))) s3 =
         some kvMask := by
-    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
+    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
       Option.bind_eq_bind, Option.bind_some]
     erw [h_offsN_s3, h_offsD_s3]
     simpa [Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
@@ -1239,28 +1180,22 @@ theorem fa1_step_strided_boundary
       ComparableDType.lt] using congrArg some h_kvMask_raw
   have h_kvMask_eval_exp :
       evalOp
-        (Op.lt ComparableDType.nat Broadcast.scalarR
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [Bk] "offs_n"))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))
-              (Op.constNat 0)))))
-          (Op.constNat S_k))
-        ((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (Op.lt ComparableDType.int Broadcast.scalarR
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.constNat 0))))))
+          (Op.castNatToInt (Op.constNat S_k)))
+        ((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN
-                + idx.2.1.val * sKD } : Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+                + idx.2.1.val * sKD } : Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
-                + idx.2.1.val * sVD } : Tile .nat [Bk, D])) =
+                + idx.2.1.val * sVD } : Tile .nat [Bk, D]))) =
         some kvMask := by
     simpa [s3, s2, s1, s0, offsN, kPtrs, vPtrs, kBase, vBase] using h_kvMask_eval
   have h_kLoaded_eval :
       evalOp
-        (Op.load .real (MemAccess.region kReg (Op.ref .nat [Bk, D] "k_ptrs"))
+        (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
           (MaskOpt.maskOther (Op.ref .bool [Bk, D] "kv_mask")
             (Op.broadcast (Op.const 0) [Bk, D]))) s4 =
         some kLoaded := by
@@ -1268,7 +1203,7 @@ theorem fa1_step_strided_boundary
       kBase, Region.cast, Tile.bop, Tile.expandDim, h_kLoaded_from_mask]
   have h_vLoaded_eval :
       evalOp
-        (Op.load .real (MemAccess.region vReg (Op.ref .nat [Bk, D] "v_ptrs"))
+        (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
           (MaskOpt.maskOther (Op.ref .bool [Bk, D] "kv_mask")
             (Op.broadcast (Op.const 0) [Bk, D]))) s5 =
         some vLoaded := by
@@ -1300,16 +1235,14 @@ theorem fa1_step_strided_boundary
         (Op.ref .real [M, D] "q")
         (Op.transpose (batch := []) (M := Bk) (N := D)
           (Op.ref .real [Bk, D] "k")))
-        (((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN + idx.2.1.val * sKD } :
-              Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+              Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN + idx.2.1.val * sVD } :
-              Tile .nat [Bk, D])).setReg
+              Tile .nat [Bk, D]))).setReg
             "kv_mask" .bool [Bk, D] kvMask).setReg
             "k" .real [Bk, D] kLoaded).setReg
             "v" .real [Bk, D] vLoaded) =
@@ -1324,16 +1257,14 @@ theorem fa1_step_strided_boundary
             (Op.transpose (batch := []) (M := Bk) (N := D)
               (Op.ref .real [Bk, D] "k")))
           (Op.const scale))
-        (((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN + idx.2.1.val * sKD } :
-              Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+              Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN + idx.2.1.val * sVD } :
-              Tile .nat [Bk, D])).setReg
+              Tile .nat [Bk, D]))).setReg
             "kv_mask" .bool [Bk, D] kvMask).setReg
             "k" .real [Bk, D] kLoaded).setReg
             "v" .real [Bk, D] vLoaded) =
@@ -1354,12 +1285,12 @@ theorem fa1_step_strided_boundary
     rw [hsum]
     simp [NumericDType.mul, Ext.realMul]
   have h_offsM_s7 :
-      evalOp (Op.expandDim 1 (Op.ref .nat [M] "offs_m")) s7 =
-        some (Tile.expandDim 1 (Tile.vec fun i : Fin M => qb * M + i.val)) := by
+      evalOp (Op.expandDim 1 (Op.ref .int [M] "offs_m")) s7 =
+        some (Tile.expandDim 1 (Tile.toInt (Tile.vec fun i : Fin M => qb * M + i.val))) := by
     simp [s7, s6, s5, s4, s3, s2, s1, s0, evalOp, hoffs_m]
   have h_offsN_s7 :
-      evalOp (Op.expandDim 0 (Op.ref .nat [Bk] "offs_n")) s7 =
-        some (Tile.expandDim 0 offsN) := by
+      evalOp (Op.expandDim 0 (Op.ref .int [Bk] "offs_n")) s7 =
+        some (Tile.expandDim 0 (Tile.toInt offsN)) := by
     simp [s7, s6, s5, s4, s3, s2, s1, s0, evalOp, offsN]
   have h_scoreMask_raw :
       ({ data := fun i : TileIndex [M, Bk] =>
@@ -1370,15 +1301,11 @@ theorem fa1_step_strided_boundary
     rfl
   have h_scoreMask_eval :
       evalOp
-        (Op.lt ComparableDType.nat Broadcast.scalarR
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-              (Op.constNat 0)))
-            (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))))
-          (Op.constNat S_k)) s7 =
+        (Op.lt ComparableDType.int Broadcast.scalarR
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.constNat 0)))) (Op.expandDim ⟨0, by simp⟩ (Op.ref .int [Bk] "offs_n"))))
+          (Op.castNatToInt (Op.constNat S_k))) s7 =
         some scoreMask := by
-    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
+    simp only [evalOp_lt, evalOp_natFit_i32, evalOp_intFit_i32, evalOp_castNatToInt, evalOp_natFit_signed (c := ⟨IntType.i32, FitKind.undefined⟩) rfl, evalOp_add, evalOp_mul, evalOp_constNat,
       Option.bind_eq_bind, Option.bind_some]
     erw [h_offsM_s7, h_offsN_s7]
     simpa [Option.bind, Tile.bop, Tile.cop, Tile.expandDim,
@@ -1386,23 +1313,17 @@ theorem fa1_step_strided_boundary
       ComparableDType.lt] using congrArg some h_scoreMask_raw
   have h_scoreMask_eval_exp :
       evalOp
-        (Op.lt ComparableDType.nat Broadcast.scalarR
-          (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat (Broadcast.consR (Broadcast.consL Broadcast.nil))
-            (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.scalarR
-              (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [M] "offs_m"))
-              (Op.constNat 0)))
-            (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [Bk] "offs_n"))))
-          (Op.constNat S_k))
-        ((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (Op.lt ComparableDType.int Broadcast.scalarR
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.constNat 0)))) (Op.expandDim ⟨0, by simp⟩ (Op.ref .int [Bk] "offs_n"))))
+          (Op.castNatToInt (Op.constNat S_k)))
+        ((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN
-                + idx.2.1.val * sKD } : Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+                + idx.2.1.val * sKD } : Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
-                + idx.2.1.val * sVD } : Tile .nat [Bk, D])).setReg
+                + idx.2.1.val * sVD } : Tile .nat [Bk, D]))).setReg
             "kv_mask" .bool [Bk, D] kvMask).setReg
             "k" .real [Bk, D] kLoaded).setReg
             "v" .real [Bk, D] vLoaded).setReg
@@ -1425,16 +1346,14 @@ theorem fa1_step_strided_boundary
           (Op.ref .bool [M, Bk] "score_mask")
           (Op.ref .real [M, Bk] "scores_raw")
           (Op.broadcast Op.negInf [M, Bk]))
-        (((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .nat [Bk]
-          ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])).setReg
-            "k_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+        (((((((((s.setReg "n" .nat [] (Tile.scalar k)).setReg "offs_n" .int [Bk]
+          (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]))).setReg "k_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sKB + headIdx * sKH + (k * Bk + idx.1.val) * sKN
-                + idx.2.1.val * sKD } : Tile .nat [Bk, D])).setReg
-            "v_ptrs" .nat [Bk, D]
-            ({ data := fun idx : TileIndex [Bk, D] =>
+                + idx.2.1.val * sKD } : Tile .nat [Bk, D]))).setReg "v_ptrs" .int [Bk, D]
+            (Tile.toInt ({ data := fun idx : TileIndex [Bk, D] =>
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
-                + idx.2.1.val * sVD } : Tile .nat [Bk, D])).setReg
+                + idx.2.1.val * sVD } : Tile .nat [Bk, D]))).setReg
             "kv_mask" .bool [Bk, D] kvMask).setReg
             "k" .real [Bk, D] kLoaded).setReg
             "v" .real [Bk, D] vLoaded).setReg
@@ -1454,13 +1373,9 @@ theorem fa1_step_strided_boundary
     rfl
   have h_offsN_eval :
       evalOp
-        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat Broadcast.scalarL
-          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat Broadcast.nil
-            (Op.ref .nat [] "n")
-            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))
-          (Op.arange Bk)))
+        (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))) (Op.castNatToInt (Op.arange Bk))))
         (s.setReg "n" .nat [] (Tile.scalar k)) =
-      some ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk]) := by
+      some (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) := by
     simp [evalOp, Tile.bop, NumericDType.add, NumericDType.mul]
   have h_mNew_eval :
       evalOp
@@ -1568,13 +1483,13 @@ theorem fa1_step_strided_boundary
     · show s.regs .nat [] "pid_qb" = some (Tile.scalar qb); exact hpid_qb
     · show s.regs .nat [] "pid_h" = some (Tile.scalar headIdx); exact hpid_h
     · show s.regs .nat [] "pid_b" = some (Tile.scalar batch); exact hpid_b
-    · show s.regs .nat [] "q_base_off" = some (Tile.scalar (batch * sQB + headIdx * sQH))
+    · show s.regs .int [] "q_base_off" = some (Tile.toInt (Tile.scalar (batch * sQB + headIdx * sQH)))
       exact hq_base
-    · show s.regs .nat [] "k_base_off" = some (Tile.scalar (batch * sKB + headIdx * sKH))
+    · show s.regs .int [] "k_base_off" = some (Tile.toInt (Tile.scalar (batch * sKB + headIdx * sKH)))
       exact hk_base
-    · show s.regs .nat [] "v_base_off" = some (Tile.scalar (batch * sVB + headIdx * sVH))
+    · show s.regs .int [] "v_base_off" = some (Tile.toInt (Tile.scalar (batch * sVB + headIdx * sVH)))
       exact hv_base
-    · show s.regs .nat [] "o_base_off" = some (Tile.scalar (batch * sOB + headIdx * sOH))
+    · show s.regs .int [] "o_base_off" = some (Tile.toInt (Tile.scalar (batch * sOB + headIdx * sOH)))
       exact ho_base
     · -- offs_m
       simp [s', s16, s15, s14, s13, s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1, s0,

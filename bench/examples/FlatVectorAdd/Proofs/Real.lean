@@ -180,31 +180,30 @@ theorem addKernelMasked_traceSafe (xReg yReg outReg : RegionName)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
-  rw [show evalOp (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
-        (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat B))))
-      (Op.arange B)))
+  rw [show evalOp (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .scalarL
+      (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid"))
+        (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat B)))))
+      (Op.castNatToInt (Op.arange B))))
       (s.setReg "pid" .nat [] (Tile.scalar (dtype := .nat) (s.pids 0)))
-      = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by
-    simp [Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
-      Tile.vec]] at hv2
+      = some ⟨fun i => ((s.pids 0 * B + i.1.val : Nat) : Int)⟩ from by
+    simp [Tile.bop, NumericDType.add, NumericDType.mul, Tile.vec]] at hv2
   obtain rfl := Option.some_inj.mp hv2
   -- statement 3: mask := offsets < n
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s3 hs3
   obtain ⟨v3, hv3, rfl⟩ := stepStmt_assign_inv hs3
-  rw [show evalOp (Op.lt .nat .scalarR (Op.ref .nat [B] "offsets")
-      (Op.constNat n))
+  rw [show evalOp (Op.lt .int .scalarR (Op.ref .int [B] "offsets")
+      (Op.castNatToInt (Op.constNat n)))
       ((s.setReg "pid" .nat []
-          (Tile.scalar (dtype := .nat) (s.pids 0))).setReg "offsets" .nat [B]
-        ⟨fun i => s.pids 0 * B + i.1.val⟩)
+          (Tile.scalar (dtype := .nat) (s.pids 0))).setReg "offsets" .int [B]
+        ⟨fun i => ((s.pids 0 * B + i.1.val : Nat) : Int)⟩)
       = some ⟨fun i => ComparableDType.nat.lt (s.pids 0 * B + i.1.val) n⟩
-      from by simp [Tile.cop, BlockState.setReg]] at hv3
+      from by simp [Tile.cop, BlockState.setReg, ComparableDType.lt]] at hv3
   obtain rfl := Option.some_inj.mp hv3
   -- shared register-readback facts at the state before the loads
   set sm := ((s.setReg "pid" .nat []
-      (Tile.scalar (dtype := .nat) (s.pids 0))).setReg "offsets" .nat [B]
-      ⟨fun i => s.pids 0 * B + i.1.val⟩).setReg "mask" .bool [B]
+      (Tile.scalar (dtype := .nat) (s.pids 0))).setReg "offsets" .int [B]
+      ⟨fun i => ((s.pids 0 * B + i.1.val : Nat) : Int)⟩).setReg "mask" .bool [B]
       ⟨fun i => ComparableDType.nat.lt (s.pids 0 * B + i.1.val) n⟩
       with hsm
   have hAAS : ∀ (t : BlockState),
@@ -213,14 +212,14 @@ theorem addKernelMasked_traceSafe (xReg yReg outReg : RegionName)
       ∀ (reg : RegionName),
       (∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds reg) →
       MemAccess.ActiveAddressSafe bounds
-        (MemAccess.region reg (Op.ref .nat [B] "offsets")) t
+        (MemAccess.region reg (Op.castIntToNat (Op.ref .int [B] "offsets"))) t
         ((MaskOpt.mask (dtype := .real) (Op.ref .bool [B] "mask")).Active t) := by
     intro t hframe reg hreg
     simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
     intro offsets hoffs i hact
-    rw [show evalOp (Op.ref .nat [B] "offsets") t
+    rw [show evalOp (Op.castIntToNat (Op.ref .int [B] "offsets")) t
         = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by
-      simp [hframe .nat [B] "offsets" (Or.inl rfl), hsm,
+      simp [hframe .int [B] "offsets" (Or.inl rfl), hsm,
         BlockState.setReg]] at hoffs
     obtain rfl := Option.some_inj.mp hoffs
     obtain ⟨masks, hm, hd⟩ := hact

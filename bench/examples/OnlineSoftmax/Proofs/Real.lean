@@ -191,10 +191,7 @@ open VeriTile.Examples
 private def onlineSoftmaxLoopBody (xReg : RegionName) (N : Nat) : List Stmt :=
   [Stmt.assign .real [] "xi"
       (Op.load .real (MemAccess.region xReg
-        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
-          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
-            (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))
-          (Op.ref .nat [] "i")))) MaskOpt.none),
+        (Op.castIntToNat (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .nil (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))) (Op.castNatToInt (Op.ref .nat [] "i")))))) MaskOpt.none),
     Stmt.assign .real [] "m_new"
       (Op.max2 .nil (Op.ref .real [] "m") (Op.ref .real [] "xi")),
     Stmt.assign .real [] "l"
@@ -492,10 +489,7 @@ theorem online_normalizer_run
       stepForLoopAux "i" 0 N
         [Stmt.assign .real [] "xi"
             (Op.load .real (MemAccess.region xReg
-              (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
-                (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
-                  (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))
-                (Op.ref .nat [] "i")))) MaskOpt.none),
+              (Op.castIntToNat (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .nil (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))) (Op.castNatToInt (Op.ref .nat [] "i")))))) MaskOpt.none),
           Stmt.assign .real [] "m_new"
             (Op.max2 .nil (Op.ref .real [] "m") (Op.ref .real [] "xi")),
           Stmt.assign .real [] "l"
@@ -741,13 +735,13 @@ whose `offs` register holds the program tile's offsets
 `pid₀ * B + i`, all addressed cells lie below `pid₀ * B + B ≤ bounds reg`. -/
 private theorem offs_activeAddressSafe (B : Nat) (bounds : RegionBounds)
     (pid₀ : Nat) (t : BlockState) (active : TileIndex [B] → Prop)
-    (hread : t.regs .nat [B] "offs" = some ⟨fun i => pid₀ * B + i.1.val⟩)
+    (hread : t.regs .int [B] "offs" = some ⟨fun i => ((pid₀ * B + i.1.val : Nat) : Int)⟩)
     (reg : RegionName) (hreg : pid₀ * B + B ≤ bounds reg) :
     MemAccess.ActiveAddressSafe bounds
-      (MemAccess.region reg (Op.ref .nat [B] "offs")) t active := by
+      (MemAccess.region reg (Op.castIntToNat (Op.ref .int [B] "offs"))) t active := by
   simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
   intro offsets hoffs i _
-  rw [show evalOp (Op.ref .nat [B] "offs") t
+  rw [show evalOp (Op.castIntToNat (Op.ref .int [B] "offs")) t
       = some ⟨fun i => pid₀ * B + i.1.val⟩ from by simp [hread]] at hoffs
   obtain rfl := Option.some_inj.mp hoffs
   simp only [Region.cast_self]
@@ -785,13 +779,10 @@ theorem batchSoftmax_traceSafe (xReg yReg : RegionName)
   refine Stmt.TraceSafeList.cons_intro (by simp [Stmt.TraceSafe, Op.SafeAt]) ?_
   intro s2 hs2
   obtain ⟨v2, hv2, rfl⟩ := stepStmt_assign_inv hs2
-  rw [show evalOp (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
-        (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat B))))
-      (Op.arange B)))
+  rw [show evalOp (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat B))))) (Op.castNatToInt (Op.arange B))))
       (s.setReg "pid" .nat [] (Tile.scalar (dtype := .nat) (s.pids 0)))
-      = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by
-    simp [Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
+      = some ⟨fun i => ((s.pids 0 * B + i.1.val : Nat) : Int)⟩ from by
+    simp [Tile.bop, NumericDType.add, NumericDType.mul,
       Tile.vec]] at hv2
   obtain rfl := Option.some_inj.mp hv2
   -- statement 3: x := load(xReg + offs)   (unmasked: all lanes active)

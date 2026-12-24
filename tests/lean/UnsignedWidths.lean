@@ -46,12 +46,12 @@ example (W U B H : RegionName) : (widths W U B H).surfaceBody[8]? = some (.assig
       (.constNat 18446744073709551616)))) := rfl
 
 /-- uint8 beside an int32 tensor is int32: the check is at int32. -/
-example (W U B H : RegionName) : (widths W U B H).surfaceBody[9]? = some (.assign .nat [4] "signed"
-    (.alg (.natFit IntType.i32 (.add .nat (.consSame .nil) (.ref .nat [4] "b") (.ref .nat [4] "offs"))))) := rfl
+example (W U B H : RegionName) : (widths W U B H).surfaceBody[9]? = some (.assign .int [4] "signed"
+    (.alg (.intFit IntType.i32 (.add .int (.consSame .nil) (.castNatToInt (.ref .nat [4] "b")) (.castNatToInt (.ref .nat [4] "offs")))))) := rfl
 
 /-- The maximum of uint8 values is int32. -/
-example (W U B H : RegionName) : (widths W U B H).surfaceBody[11]? = some (.assign .nat [] "beyond"
-    (.alg (.natFit IntType.i32 (.add .nat .nil (.ref .nat [] "largest") (.constNat 1))))) := rfl
+example (W U B H : RegionName) : (widths W U B H).surfaceBody[11]? = some (.assign .int [] "beyond"
+    (.alg (.intFit IntType.i32 (.add .int .nil (.castNatToInt (.ref .nat [] "largest")) (.castNatToInt (.constNat 1)))))) := rfl
 
 /-- The sum of uint8 values is uint32. -/
 example (W U B H : RegionName) : (widths W U B H).surfaceBody[13]? = some (.assign .nat [] "after"
