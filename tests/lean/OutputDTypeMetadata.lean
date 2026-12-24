@@ -85,7 +85,7 @@ def loop_shadow (X Y : RegionName) (N B : Nat) («OUT_DTYPE» : FloatDType) : Co
         value = tl.load(X).to(OUT_DTYPE)
   }
 
-/-- error: <input>:2:8: expected 'tl.max(' or tritonExpr -/
+/-- error: <input>:2:8: expected '(', 'tl.max(', 'tl.swizzle2d(' or tritonExpr -/
 #guard_msgs in
 def runtime_use (X Y : RegionName) (N B : Nat) («OUT_DTYPE» : FloatDType) : ComputeKernel :=
   with_triton_call signature call_args [N := N] in triton {

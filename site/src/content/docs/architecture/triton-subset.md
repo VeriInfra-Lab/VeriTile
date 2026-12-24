@@ -2187,16 +2187,27 @@ once differed. The comparison is of acceptance, not of computed values.
   control flow outside the embedded `triton { ... }` block.
   *Why:* Python runs before Triton compiles; the block is what Triton sees
   after it.
-- **A `while` loop that is not a counted loop.** `while i < n: ...; i +=
-  step`, with `n` and `step` unchanged in the body, is a `range` loop; any
-  other condition or update is rejected.
-  *Why:* every statement of the core language terminates by construction;
-  an unbounded loop needs a notion of a run that does not end, which the
-  semantics and every theorem over it would have to carry.
-- **A variable that holds a tuple.** `i, j = tl.swizzle2d(...)` and
-  `v, k = tl.max(x, axis, return_indices=True)` unpack where the tuple is
-  made; `t = tl.swizzle2d(...)` is rejected.
-  *Why:* a variable of the DSL is one tensor register.
+- **A `while` loop whose number of iterations is not fixed when it starts.**
+  A `while` that compares its counter with a bound unchanged in the body
+  (`<`, `<=`, `>`, `>=`, the counter on either side) and ends with the
+  counter's update (`i += s`, `i = i + s`, `i -= s`, `i = i - s`, toward
+  the bound) is a `range` loop, counting up or down; the counter keeps its
+  value after it. Any other `while` is rejected: a condition on a value the
+  body computes, a bound or step the body changes, `!=`, `break`.
+  *Why:* every statement of the core language terminates: a loop runs a
+  number of iterations fixed when it starts. A `while` whose exit the body
+  decides may not end, and a semantics with runs that do not end would
+  change what every theorem over it says. A loop that counts an unsigned
+  counter down is also rejected; that one is not done yet.
+- **A tuple passed whole.** A variable may hold a tuple: `t =
+  tl.swizzle2d(...)`, `t = tl.max(x, axis, return_indices=True)`, `t = a, b`,
+  `t = (a, b)` and `t = u` for another tuple `u`. `t[0]` and `t[-1]` read a
+  component and `a, b = t` unpacks them; the tuple is one variable for each
+  component (`__tuple_t_0`, …). A tuple used whole in any other place, as an
+  argument of a helper function or of `tl.store`, is rejected, and so is an
+  index that is not a written integer (`t[k]`).
+  *Why:* a variable of the DSL is one tensor register, so a tuple exists
+  only where its components can be named when the kernel is read.
 - **Bracket slicing of rank two and above.** Only `e[:, None]` and
   `e[None, :]` of a rank-1 value are accepted.
   *Why:* not done yet; `tl.expand_dims(e, axis=N)` inserts the same unit

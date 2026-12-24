@@ -963,7 +963,8 @@ partial def regionPointerWidth? (regionWidth : String → Option Nat) :
 optional parts opened. -/
 partial def flatChildren (stx : Syntax) : List Syntax :=
   stx.getArgs.toList.flatMap fun child =>
-    if child.isOfKind nullKind then flatChildren child else [child]
+    -- A repetition `(", " x)*` is a null node of group nodes.
+    if child.isOfKind nullKind || child.isOfKind groupKind then flatChildren child else [child]
 
 /-- Operations that keep the element type of their first operand. -/
 def keepsOperandType : List String :=

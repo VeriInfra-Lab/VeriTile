@@ -383,6 +383,8 @@ syntax "tl.advance(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 syntax "tl.advance(" tritonExpr ", " "(" tritonExpr,* ")" ")" : tritonExpr
 syntax "tl.advance(" tritonExpr ", " ident "=" "(" tritonExpr,* ")" ")" : tritonExpr
 
+syntax:max tritonExpr:max noWs "[" num "]" : tritonExpr
+syntax:max tritonExpr:max noWs "[" "-" num "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" ":" "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" ":" "," "None" "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" "None" "," ":" "]" : tritonExpr
@@ -577,6 +579,13 @@ syntax (name := tritonPhiloxImpl) ident ", " ident ", " ident ", " ident " = "
 syntax ident ", " ident " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " ident " = " "tl.swizzle2d(" tritonExpr ", " tritonExpr ", " tritonExpr ", "
   tritonExpr ", " tritonExpr ")" : tritonStmt
+-- A variable that holds a tuple: `t = tl.swizzle2d(…)`, `t = a, b`,
+-- `t = (a, b)`; read by `t[0]` and unpacked by `a, b = t`.
+syntax ident " = " "tl.swizzle2d(" tritonExpr ", " tritonExpr ", " tritonExpr ", "
+  tritonExpr ", " tritonExpr ")" : tritonStmt
+syntax (name := tritonTupleBind) ident " = " tritonExpr ", " tritonExpr (", " tritonExpr)* : tritonStmt
+syntax (name := tritonTupleBindParen) ident " = " "(" tritonExpr ", " tritonExpr (", " tritonExpr)* ")" : tritonStmt
+syntax (name := tritonTupleUnpack) ident ", " ident (", " ident)* " = " ident : tritonStmt
 syntax ident ", " ident " := " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " "_" " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " "_" " := " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt

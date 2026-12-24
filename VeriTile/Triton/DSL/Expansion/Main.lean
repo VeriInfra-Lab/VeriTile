@@ -4137,6 +4137,125 @@ partial def expandSwizzleBindings (stx : Syntax) : MacroM Syntax := do
       return .node info kind out
   | other => return other
 
+/-- The variable that holds component `k` of the tuple variable `t`. -/
+def tupleSlot (t : String) (k : Nat) : Ident :=
+  mkIdent (Name.mkSimple ("__tuple_" ++ t ++ "_" ++ toString k))
+
+/-- A variable that holds a tuple is one variable for each component.
+`t = tl.swizzle2d(…)`, `t = tl.max(x, axis, return_indices=True)`, `t = a, b`
+and `t = u` (another tuple) bind the components; `t[k]` reads one and
+`a, b = t` unpacks them. The statements are read in source order, as Python
+binds names; the state is each tuple variable with its length. -/
+partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) MacroM Syntax := do
+  let sub (e : TSyntax `tritonExpr) : StateT (List (String × Nat)) MacroM (TSyntax `tritonExpr) := do
+    return ⟨← expandTupleVariables e.raw⟩
+  let bind (t : Ident) (n : Nat) : StateT (List (String × Nat)) MacroM (Array Ident) := do
+    let name := t.getId.toString
+    modify fun vars => (name, n) :: vars.filter (·.1 != name)
+    return (Array.range n).map (tupleSlot name)
+  let unbind (t : Ident) : StateT (List (String × Nat)) MacroM Unit :=
+    modify fun vars => vars.filter (·.1 != t.getId.toString)
+  let lengthOf (t : Ident) : StateT (List (String × Nat)) MacroM (Option Nat) := do
+    return (← get).lookup t.getId.toString
+  -- `targets = values`, component by component, all values read first.
+  let parallel (targets : Array Ident) (values : Array (TSyntax `tritonExpr)) :
+      StateT (List (String × Nat)) MacroM Syntax := do
+    let a := targets[0]!
+    let b := targets[1]!
+    let more := targets.extract 2 targets.size
+    let x := values[0]!
+    let y := values[1]!
+    let rest := values.extract 2 values.size
+    return (← `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)).raw
+  let readSlots (t : Ident) (n : Nat) : StateT (List (String × Nat)) MacroM (Array (TSyntax `tritonExpr)) :=
+    (Array.range n).mapM fun k => do
+      let slot := tupleSlot t.getId.toString k
+      `(tritonExpr| $slot:ident)
+  let literal (t : Ident) (values : Array (TSyntax `tritonExpr)) :
+      StateT (List (String × Nat)) MacroM Syntax := do
+    let values ← values.mapM sub
+    parallel (← bind t values.size) values
+  -- `return_indices=True`, in any of its spellings.
+  let rec atomsOf (raw : Syntax) : String :=
+    if raw.isAtom then raw.getAtomVal.trimAscii.toString
+    else if raw.isIdent then raw.getId.toString
+    else raw.getArgs.foldl (fun text arg => text ++ atomsOf arg) ""
+  let returnsIndices (kwarg : TSyntax `tritonReduceKwarg) : Bool :=
+    (atomsOf kwarg.raw).toLower == "return_indices=true"
+  match (⟨stx⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| $t:ident = tl.swizzle2d($i:tritonExpr, $j:tritonExpr, $sizeI:tritonExpr,
+      $sizeJ:tritonExpr, $sizeG:tritonExpr)) => do
+      let (i, j, sizeI, sizeJ, sizeG) := (← sub i, ← sub j, ← sub sizeI, ← sub sizeJ, ← sub sizeG)
+      let slots ← bind t 2
+      let (a, b) := (slots[0]!, slots[1]!)
+      return (← `(tritonStmt| $a:ident, $b:ident = tl.swizzle2d($i, $j, $sizeI, $sizeJ, $sizeG))).raw
+  | `(tritonStmt| $t:ident = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*) =>
+      literal t (#[x, y] ++ rest)
+  | `(tritonStmt| $t:ident = ($x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)) =>
+      literal t (#[x, y] ++ rest)
+  | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $t:ident) => do
+      let targets := #[a, b] ++ more
+      match ← lengthOf t with
+      | some n =>
+          unless n == targets.size do
+            Macro.throwErrorAt stx s!"{targets.size} names for a tuple of {n} values: Python rejects this"
+          let values ← readSlots t n
+          for target in targets do unbind target
+          parallel targets values
+      | none => Macro.throwErrorAt stx s!"`{t.getId}` is not a tuple: Triton rejects unpacking a tensor"
+  | `(tritonStmt| $t:ident = $value:tritonExpr) => do
+      let pair? : Option (TSyntax `tritonStmt → MacroM Syntax) := none
+      discard <| pure pair?
+      match value with
+      | `(tritonExpr| $u:ident) =>
+          if let some n := ← lengthOf u then
+            let values ← readSlots u n
+            return ← parallel (← bind t n) values
+      | `(tritonExpr| tl.max($x:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+          if kwargs.any returnsIndices then
+            let x ← sub x
+            let slots ← bind t 2
+            let (a, b) := (slots[0]!, slots[1]!)
+            return (← `(tritonStmt| $a:ident, $b:ident = tl.max($x $[, $kwargs:tritonReduceKwarg]*))).raw
+      | `(tritonExpr| tl.min($x:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+          if kwargs.any returnsIndices then
+            let x ← sub x
+            let slots ← bind t 2
+            let (a, b) := (slots[0]!, slots[1]!)
+            return (← `(tritonStmt| $a:ident, $b:ident = tl.min($x $[, $kwargs:tritonReduceKwarg]*))).raw
+      | _ => pure ()
+      let value ← sub value
+      unbind t
+      return (← `(tritonStmt| $t:ident = $value:tritonExpr)).raw
+  | _ =>
+  let component (x : TSyntax `tritonExpr) (index : Nat → Option Nat) :
+      StateT (List (String × Nat)) MacroM (Option Syntax) := do
+    let `(tritonExpr| $t:ident) := x | return none
+    let some n := ← lengthOf t | return none
+    let some k := index n |
+      Macro.throwErrorAt stx s!"index out of range for the tuple `{t.getId}` of {n} values"
+    let slot := tupleSlot t.getId.toString k
+    return some (← `(tritonExpr| $slot:ident)).raw
+  match (⟨stx⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| $x:tritonExpr[$k:num]) =>
+      if let some slot := ← component x (fun n => if k.getNat < n then some k.getNat else none) then
+        return slot
+  | `(tritonExpr| $x:tritonExpr[-$k:num]) =>
+      if let some slot := ← component x
+          (fun n => if 0 < k.getNat && k.getNat ≤ n then some (n - k.getNat) else none) then
+        return slot
+  | `(tritonExpr| $t:ident) =>
+      if (← lengthOf t).isSome then
+        Macro.throwErrorAt stx s!"the tuple `{t.getId}` used as a value: read a component with `{t.getId}[0]` or unpack it"
+  | _ => pure ()
+  match stx with
+  | .node info kind args =>
+      let mut out : Array Syntax := #[]
+      for arg in args do
+        out := out.push (← expandTupleVariables arg)
+      return .node info kind out
+  | other => return other
+
 /-- A tensor descriptor bound by `d = tl.make_tensor_descriptor(…)`. Its
 shape and leading strides are the int64 values read when it was made. -/
 structure DescriptorInfo where
@@ -4734,10 +4853,32 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let idxAssign ← `(Stmt.assign TileDType.int [] $nameLit $idxTerm)
     let computeIdxAssign ←
       `(ComputeStmt.assign TileDType.int [] $nameLit (ComputeExpr.alg $idxTerm))
-    pure (← `(Stmt.forRangeInt $revNameLit $lower $upper $step'.term [$idxAssign, $algBody,*]),
-      ← `(ComputeStmt.forRangeInt $revNameLit $lower $upper $step'.term
-            [$computeIdxAssign, $computeBody,*]),
-      env, bodyHasCompute)
+    let loop ← `(Stmt.forRangeInt $revNameLit $lower $upper $step'.term [$idxAssign, $algBody,*])
+    let computeLoop ← `(ComputeStmt.forRangeInt $revNameLit $lower $upper $step'.term
+            [$computeIdxAssign, $computeBody,*])
+    -- A `while` that counts down keeps its counter after the loop, and the
+    -- counter may end below zero (`while a >= 0: …; a -= 1` ends at -1). A
+    -- counter held as a natural number becomes a signed register before
+    -- the loop, so the loop and the code after it read one register type.
+    let countsDownWhile := stmts.any fun statement =>
+      statement.raw.getNumArgs == 2 && statement.raw[0].isAtom &&
+        statement.raw[0].getAtomVal.trimAscii.toString == "tl.lowered_while" &&
+        statement.raw[1].isIdent && statement.raw[1].getId.eraseMacroScopes == i.getId.eraseMacroScopes
+    if countsDownWhile then
+      let width := if wide then 64 else 32
+      let after := markSigned width ((name, DInfo.int, SInfo.scalar, none) :: env)
+      match (env.find? (·.1 == name)).map (·.2.1) with
+      | some DInfo.nat =>
+          if (unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) start).isSome then
+            Macro.throwError "while: a loop that counts an unsigned counter down is not supported"
+          let held ← `(Op.castNatToInt (Op.ref TileDType.nat [] $nameLit))
+          return (← `(Stmt.ifThen (Op.constBool Bool.true)
+              [Stmt.assign TileDType.int [] $nameLit $held, $loop]),
+            ← `(ComputeStmt.ifThen (Op.constBool Bool.true)
+              [ComputeStmt.assign TileDType.int [] $nameLit (ComputeExpr.alg $held), $computeLoop]),
+            after, bodyHasCompute)
+      | _ => return (loop, computeLoop, after, bodyHasCompute)
+    pure (loop, computeLoop, env, bodyHasCompute)
   -- `sem` and `scope` choose the memory ordering and do not change a value.
   -- Triton 3.7.1 gives `tl.atomic_cas` no `mask`. `tl.atomic_xchg` has one.
   -- The value it returns on a masked-off lane is read from shared memory
@@ -7485,6 +7626,7 @@ elab_rules : term
       let finiteSourceExternalNames ← collectFiniteSourceExternalNames
       let expanded ← liftMacroM do
         let resolved ← (expandDescriptorForms (mkNullNode (stmts.map (·.raw)))).run' #[]
+        let resolved ← (expandTupleVariables resolved).run' []
         let swizzled := (← expandSwizzleBindings resolved).getArgs
         let sourceStmts ← swizzled.toList.mapM fun st => do
           return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st)⟩ : TSyntax `tritonStmt)
