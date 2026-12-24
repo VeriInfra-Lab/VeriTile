@@ -584,6 +584,8 @@ private partial def expandNested (functions : List Function) (constants used : L
     let (body,results,locals) ← validate parameters helperConstants source
     functions:=functions++[⟨name,parameters,helperConstants,body,results,locals⟩]
   let body ← parse (← sourceText stx.getArgs.back!)
+  let body ← liftMacroM (StatementJitFunctions.tupleCallBody
+    (fun callee => (functions.find? (·.name == callee)).map (·.results.size)) body)
   let mut fixed : List (Name × Nat) := []
   for name in constants do
     let value ← elabTerm (mkIdent name) none

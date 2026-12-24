@@ -11,11 +11,11 @@ open VeriTile.Triton VeriTile.Triton.DSL
 noncomputable section
 set_option linter.unusedSimpArgs false
 
-def source (out : Region .nat) : ComputeKernel := triton {
-  tl.store($((out : Region .nat)), tl.num_programs(0) * $(100) + tl.num_programs(1))
+def source (out : Region .int) : ComputeKernel := triton {
+  tl.store($((out : Region .int)), tl.num_programs(0) * $(100) + tl.num_programs(1))
 }
 
-def io (out : Region .nat) : UKernelIO where
+def io (out : Region .int) : UKernelIO where
   kernel := source out
   projection := by rfl
   nIn := 0
@@ -25,7 +25,7 @@ def io (out : Region .nat) : UKernelIO where
   ity := Fin.elim0
   iarity := Fin.elim0
   ibuf := Fin.elim0
-  oty := fun _ => .nat
+  oty := fun _ => .int
   oarity := fun _ => 1
   obuf := fun _ => Region.cast out
   obuf_mem := by simp
@@ -38,9 +38,9 @@ def io (out : Region .nat) : UKernelIO where
   swin := fun i => Fin.elim0 i
   smask := fun i => Fin.elim0 i
 
-theorem runtime_grid_formula (out : Region .nat) (s : BlockState) (gx gy : Nat)
+theorem runtime_grid_formula (out : Region .int) (s : BlockState) (gx gy : Nat)
     (hx : s.numPids 0 = gx) (hy : s.numPids 1 = gy) (hg : gx * 100 + gy < 2147483648) :
-    (io out).ImplementsAt s (fun i => Fin.elim0 i) (fun _ _ => gx * 100 + gy) := by
+    (io out).ImplementsAt s (fun i => Fin.elim0 i) (fun _ _ => ((gx * 100 + gy : Nat) : Int)) := by
   apply UKernelIO.ImplementsAt.intro
   · simp [io, source, ComputeKernel.toAlgKernel, ComputeKernel.fromKernelBody,
       Kernel.FlattenOk, StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
@@ -48,9 +48,10 @@ theorem runtime_grid_formula (out : Region .nat) (s : BlockState) (gx gy : Nat)
     have hb := ho (0 : Fin 1) (0 : Fin 1) trivial
     simp only [io] at hb
     change Stmt.TraceSafeList bounds
-      [.store .nat [] (.region out (.constNat 0))
-        (.natFit IntType.i32 (.add .nat .nil
-          (.natFit IntType.i32 (.mul .nat .nil (.numPrograms 0) (.constNat 100))) (.numPrograms 1))) .none] s
+      [.store .int [] (.region out (.constNat 0))
+        (.intFit IntType.i32 (.add .int .nil
+          (.intFit IntType.i32 (.mul .int .nil (.castNatToInt (.numPrograms 0)) (.castNatToInt (.constNat 100))))
+          (.castNatToInt (.numPrograms 1)))) .none] s
     apply Stmt.TraceSafeList.cons_intro
     · rw [Stmt.TraceSafe]
       refine ⟨by simp [MemAccess.SafeAt, Op.SafeAt.eq_def],
@@ -59,12 +60,13 @@ theorem runtime_grid_formula (out : Region .nat) (s : BlockState) (gx gy : Nat)
     · intro _ _
       exact Stmt.TraceSafeList.nil_intro
   · intro _ _
-    refine ⟨s.writeMemTyped .nat (Region.cast out) 0 (gx * 100 + gy), ?_, ?_, ?_⟩
+    refine ⟨s.writeMemTyped .int (Region.cast out) 0 ((gx * 100 + gy : Nat) : Int), ?_, ?_, ?_⟩
     · rw [exec_of_shapesValid ?hv]
       case hv => simp [io, source]
-      change stepStmts [Stmt.store .nat [] (.region out (.constNat 0))
-        (.natFit IntType.i32 (.add .nat .nil
-          (.natFit IntType.i32 (.mul .nat .nil (.numPrograms 0) (.constNat 100))) (.numPrograms 1))) .none] s = _
+      change stepStmts [Stmt.store .int [] (.region out (.constNat 0))
+        (.intFit IntType.i32 (.add .int .nil
+          (.intFit IntType.i32 (.mul .int .nil (.castNatToInt (.numPrograms 0)) (.castNatToInt (.constNat 100))))
+          (.castNatToInt (.numPrograms 1)))) .none] s = _
       simp only [stepStmts, stepStmt, evalOp.eq_def, bind, Option.bind_some,
         TileShape.allIndices, List.foldl_cons, List.foldl_nil, Tile.scalar,
         Tile.bop, Broadcast.leftIndex, Broadcast.rightIndex, NumericDType.mul, NumericDType.add, hx, hy,

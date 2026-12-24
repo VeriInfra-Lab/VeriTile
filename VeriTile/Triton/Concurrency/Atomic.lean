@@ -188,43 +188,43 @@ theorem atomicTraceEvents_atomicRMW_xchg_real_scalar_const
   simp [atomicTraceEvents, foldAtomicRMWTraceIndices, evalMask,
     BlockState.atomicRMWAt, MemCell.real, MemCell.of]
 
-/-- Trace emitted by an unmasked region-addressed `atomic_add` whose offset and
-payload tiles are read from registers. -/
+/-- Trace emitted by an unmasked region-addressed `atomic_add` whose payload tile is read from a register;
+`off` is any offset expression with a known value. -/
 theorem atomicTraceEvents_atomicAdd_region_none_of_reg_refs
     {dtype : TileDType} (hnum : NumericDType dtype) {shape : TileShape}
     (tid : ThreadId) (s : BlockState) (region : RegionName)
-    (ptrName valueName : RegName)
+    (off : Op .nat shape) (valueName : RegName)
     (offsets : Tile .nat shape) (values : Tile dtype shape)
-    (hOffsets : s.regs .nat shape ptrName = some offsets)
+    (hOffsets : evalOp off s = some offsets)
     (hValues : s.regs dtype shape valueName = some values) :
     Stmt.atomicTraceEvents tid s
         (Stmt.atomicAdd hnum shape
           (MemAccess.region (d := dtype) (Region.cast (d' := dtype) region)
-            (Op.ref .nat shape ptrName))
+            off)
           (Op.ref dtype shape valueName) MaskOpt.none) =
       some ((TileShape.allIndices shape).filterMap fun i =>
         some (Stmt.atomicTraceEvent tid region (offsets.data i) dtype (values.data i))) := by
   apply atomicTraceEvents_atomicAdd_region_none
     (hnum := hnum) (tid := tid) (s := s) (region := region)
-    (off := Op.ref .nat shape ptrName) (value := Op.ref dtype shape valueName)
+    (off := off) (value := Op.ref dtype shape valueName)
     (offsets := offsets) (values := values)
-  · simp [evalOp, hOffsets]
+  · exact hOffsets
   · simp [evalOp, hValues]
 
-/-- Trace emitted by a masked region-addressed `atomic_add` whose offset,
-payload, and mask tiles are read from registers. -/
+/-- Trace emitted by a masked region-addressed `atomic_add` whose payload and mask tiles are read
+from registers; `off` is any offset expression with a known value. -/
 theorem atomicTraceEvents_atomicAdd_region_mask_of_reg_refs
     {dtype : TileDType} (hnum : NumericDType dtype) {shape : TileShape}
     (tid : ThreadId) (s : BlockState) (region : RegionName)
-    (ptrName valueName maskName : RegName)
+    (off : Op .nat shape) (valueName maskName : RegName)
     (offsets : Tile .nat shape) (values : Tile dtype shape) (masks : Tile .bool shape)
-    (hOffsets : s.regs .nat shape ptrName = some offsets)
+    (hOffsets : evalOp off s = some offsets)
     (hValues : s.regs dtype shape valueName = some values)
     (hMasks : s.regs .bool shape maskName = some masks) :
     Stmt.atomicTraceEvents tid s
         (Stmt.atomicAdd hnum shape
           (MemAccess.region (d := dtype) (Region.cast (d' := dtype) region)
-            (Op.ref .nat shape ptrName))
+            off)
           (Op.ref dtype shape valueName)
           (MaskOpt.mask (Op.ref .bool shape maskName))) =
       some ((TileShape.allIndices shape).filterMap fun i =>

@@ -18,30 +18,38 @@ open VeriTile.Bench.Examples.HyperConnectionsDepth.Kernels
 
 set_option maxHeartbeats 6400000
 
-private theorem fit {sh : TileShape} (v : TileIndex sh → Nat)
-    (h : ∀ i, v i < 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck) v = some v :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun i => by
+private theorem fit {sh : TileShape} (v : TileIndex sh → Int) (n : TileIndex sh → Nat)
+    (hv : ∀ i, v i = (n i : Int)) (h : ∀ i, n i < 2147483648) :
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck) v = some v :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide) n hv fun i => by
     simp only [IntCheck.i32_hi]
     have := h i
     omega
 
 /-- The int32 offsets of a row-major `A × B` window at `base`: every partial
 sum Triton computes lies below `base + A * B`. -/
-private theorem window_fits (base A B : Nat) (hB : 0 < B) (hw : base + A * B ≤ 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck) (fun i : TileIndex [A, 1] => i.1.val * B) =
-        some (fun i : TileIndex [A, 1] => i.1.val * B) ∧
-      IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-          (fun i : TileIndex [A, 1] => base + i.1.val * B) =
-        some (fun i : TileIndex [A, 1] => base + i.1.val * B) ∧
-      IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-          (fun i : TileIndex [A, B] => base + i.1.val * B + i.2.1.val) =
-        some (fun i : TileIndex [A, B] => base + i.1.val * B + i.2.1.val) := by
+private theorem window_fits (baseZ : Int) (base A B : Nat) (hbase : baseZ = (base : Int))
+    (hB : 0 < B) (hw : base + A * B ≤ 2147483648) :
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+          (fun i : TileIndex [A, 1] => ((i.1.val : Nat) : Int) * (B : Int)) =
+        some (fun i : TileIndex [A, 1] => ((i.1.val : Nat) : Int) * (B : Int)) ∧
+      IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+          (fun i : TileIndex [A, 1] => baseZ + ((i.1.val : Nat) : Int) * (B : Int)) =
+        some (fun i : TileIndex [A, 1] => baseZ + ((i.1.val : Nat) : Int) * (B : Int)) ∧
+      IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+          (fun i : TileIndex [A, B] =>
+            baseZ + ((i.1.val : Nat) : Int) * (B : Int) + ((i.2.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [A, B] =>
+            baseZ + ((i.1.val : Nat) : Int) * (B : Int) + ((i.2.1.val : Nat) : Int)) := by
+  subst hbase
   have hlt : ∀ (a : Fin A) (b : Fin B), base + a.val * B + b.val < 2147483648 := fun a b =>
     lt_of_lt_of_le (TraceProofs.matrix_offset_lt base A B a b) hw
-  refine ⟨fit _ fun i => ?_, fit _ fun i => ?_, fit _ fun i => hlt i.1 i.2.1⟩
-  · have := hlt i.1 ⟨0, hB⟩; simp only at this; omega
-  · have := hlt i.1 ⟨0, hB⟩; simp only at this; omega
+  refine ⟨fit _ (fun i => i.1.val * B) (fun _ => by push_cast; rfl) fun i => ?_,
+    fit _ (fun i => base + i.1.val * B) (fun _ => by push_cast; rfl) fun i => ?_,
+    fit _ (fun i => base + i.1.val * B + i.2.1.val) (fun _ => by push_cast; rfl)
+      fun i => hlt i.1 i.2.1⟩
+  · have := hlt i.1 ⟨0, hB⟩; simp only at this ⊢; omega
+  · have := hlt i.1 ⟨0, hB⟩; simp only at this ⊢; omega
 
 /-- The named sizes are int32 beside the tensors they meet: `D`, `S`,
 `S * D` and `T * D`. Triton rejects a larger one. -/
@@ -56,10 +64,10 @@ private theorem const_fits {S T D : Nat} (hShape : MatrixShapes S T D) :
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hv
   rcases hv with rfl | rfl | rfl | rfl <;> omega
 
-private theorem scalar_fits (v : Nat) (h : v < 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck) (Tile.scalar v : Tile .nat []).data =
-      some (Tile.scalar v : Tile .nat []).data :=
-  fit _ fun _ => h
+private theorem scalar_fits (z : Int) (v : Nat) (hz : z = (v : Int)) (h : v < 2147483648) :
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck) (Tile.scalar z : Tile .int []).data =
+      some (Tile.scalar z : Tile .int []).data :=
+  fit _ (fun _ => v) (fun _ => hz) fun _ => h
 
 private theorem body_strict_eq (R : RoundingModel) (A B : Nat) (t : BlockState) :
     stepStmtsR (MachineModel.strict R) (LogSinkhorn.body A B) t = stepStmts (LogSinkhorn.body A B) t := by
@@ -91,12 +99,16 @@ private theorem prefix_loop_strict (S T D iters : Nat) (tau : ℝ) (R : Rounding
   have pS := Nat.pos_of_isPowerOfTwo hS
   have pD := Nat.pos_of_isPowerOfTwo hD
   simp only [BlockState.pid_eq] at hres hbranch
-  obtain ⟨r1, r2, r3⟩ := window_fits _ S D pD hres
-  obtain ⟨b1, b2, b3⟩ := window_fits _ T D pD hbranch
-  obtain ⟨h1, -, h3⟩ := window_fits 0 T S pS (by omega)
-  have rs := scalar_fits (s.pids 0 * (S * D)) (by nlinarith)
-  have bs := scalar_fits (s.pids 0 * (T * D)) (by nlinarith)
-  simp only [Nat.zero_add] at h3
+  obtain ⟨r1, r2, r3⟩ := window_fits ((s.pids 0 : Int) * ((S : Int) * (D : Int))) (s.pids 0 * (S * D)) S D
+    (by push_cast; rfl) pD hres
+  obtain ⟨b1, b2, b3⟩ := window_fits ((s.pids 0 : Int) * ((T : Int) * (D : Int))) (s.pids 0 * (T * D)) T D
+    (by push_cast; rfl) pD hbranch
+  obtain ⟨h1, -, h3⟩ := window_fits 0 0 T S (by simp) pS (by omega)
+  have rs := scalar_fits ((s.pids 0 : Int) * ((S : Int) * (D : Int))) (s.pids 0 * (S * D))
+    (by push_cast; rfl) (by nlinarith)
+  have bs := scalar_fits ((s.pids 0 : Int) * ((T : Int) * (D : Int))) (s.pids 0 * (T * D))
+    (by push_cast; rfl) (by nlinarith)
+  simp only [zero_add] at h3
   obtain ⟨a, ha, hz, hu, hv, hres0, hbranch0, hb, hs, hd, hm, hp⟩ := prefix_run S T D iters tau s
   obtain ⟨t, ht, hz', hu', hv', hmem, hpids, hr⟩ :=
     loop_run (scale (readMatrix s "h_post" 0 T S) tau) iters a hz hu hv
@@ -150,8 +162,10 @@ theorem matrix_strict_eq (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (R :
   have pS := Nat.pos_of_isPowerOfTwo hS
   have pD := Nat.pos_of_isPowerOfTwo hD
   simp only [BlockState.pid_eq] at hres hbranch
-  obtain ⟨r1, r2, r3⟩ := window_fits _ S D pD hres
-  have rs := scalar_fits (s.pids 0 * (S * D)) (by nlinarith)
+  obtain ⟨r1, r2, r3⟩ := window_fits ((s.pids 0 : Int) * ((S : Int) * (D : Int))) (s.pids 0 * (S * D)) S D
+    (by push_cast; rfl) pD hres
+  have rs := scalar_fits ((s.pids 0 : Int) * ((S : Int) * (D : Int))) (s.pids 0 * (S * D))
+    (by push_cast; rfl) (by nlinarith)
   cases optimized
   all_goals
     simp only [Bool.false_eq_true, ↓reduceIte]
@@ -188,12 +202,16 @@ theorem matrix_traceSafe_strict (optimized : Bool) (S T D iters : Nat) (tau : �
   have pS := Nat.pos_of_isPowerOfTwo hS
   have pD := Nat.pos_of_isPowerOfTwo hD
   simp only [BlockState.pid_eq] at hres hbranch hresb hbranchb hout
-  obtain ⟨r1, r2, r3⟩ := window_fits _ S D pD hres
-  obtain ⟨b1, b2, b3⟩ := window_fits _ T D pD hbranch
-  obtain ⟨h1, -, h3⟩ := window_fits 0 T S pS (by omega)
-  have rs := scalar_fits (s.pids 0 * (S * D)) (by nlinarith)
-  have bs := scalar_fits (s.pids 0 * (T * D)) (by nlinarith)
-  simp only [Nat.zero_add] at h3
+  obtain ⟨r1, r2, r3⟩ := window_fits ((s.pids 0 : Int) * ((S : Int) * (D : Int))) (s.pids 0 * (S * D)) S D
+    (by push_cast; rfl) pD hres
+  obtain ⟨b1, b2, b3⟩ := window_fits ((s.pids 0 : Int) * ((T : Int) * (D : Int))) (s.pids 0 * (T * D)) T D
+    (by push_cast; rfl) pD hbranch
+  obtain ⟨h1, -, h3⟩ := window_fits 0 0 T S (by simp) pS (by omega)
+  have rs := scalar_fits ((s.pids 0 : Int) * ((S : Int) * (D : Int))) (s.pids 0 * (S * D))
+    (by push_cast; rfl) (by nlinarith)
+  have bs := scalar_fits ((s.pids 0 : Int) * ((T : Int) * (D : Int))) (s.pids 0 * (T * D))
+    (by push_cast; rfl) (by nlinarith)
+  simp only [zero_add] at h3
   have hpreSafe : Stmt.TraceSafeListR (MachineModel.strict R) bounds
       ((matrixOriginal S T D iters tau).body.take 14) s := by
     simp [matrixOriginal, matrixKernel, ComputeKernel.body, ComputeKernel.toAlgKernel, List.take,

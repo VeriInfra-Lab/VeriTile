@@ -57,29 +57,14 @@ example (outReg : RegionName) :
                 (Op.ref .real [] "x") MaskOpt.none ] } := by
   rfl
 
-def atomicMaxFailureSmoke (outReg : RegionName) : ComputeKernel := triton {
+def atomicMaxSmoke (outReg : RegionName) : ComputeKernel := triton {
   x := 1
   tl.atomic_max($(outReg), x)
 }
 
-def atomicMinFailureSmoke (outReg : RegionName) : ComputeKernel := triton {
+def atomicMinSmoke (outReg : RegionName) : ComputeKernel := triton {
   x := 1
   tl.atomic_min($(outReg), x)
-}
-
-def atomicAndFailureSmoke (outReg : RegionName) : ComputeKernel := triton {
-  x := 1
-  tl.atomic_and($(outReg), x)
-}
-
-def atomicOrFailureSmoke (outReg : RegionName) : ComputeKernel := triton {
-  x := 1
-  tl.atomic_or($(outReg), x)
-}
-
-def atomicXorFailureSmoke (outReg : RegionName) : ComputeKernel := triton {
-  x := 1
-  tl.atomic_xor($(outReg), x)
 }
 
 def atomicXchgSmoke (outReg : RegionName) : ComputeKernel := triton {
@@ -107,28 +92,27 @@ def atomicCasReturnSmoke (outReg : RegionName) : ComputeKernel := triton {
 }
 
 example (outReg : RegionName) :
-    (atomicMaxFailureSmoke outReg).toAlgorithm? =
-      Except.error (.requiresEffectProjection "tl.atomic_max") := by
+    (atomicMaxSmoke outReg).toAlgorithm? =
+      Except.ok
+        { inputs := []
+        , outputs := [outReg]
+        , body :=
+            [ Stmt.assign .real [] "x" (Op.const 1)
+            , Stmt.atomicRMW RMWOp.max .real []
+                (MemAccess.region outReg (Op.constNat 0))
+                (Op.ref .real [] "x") none MaskOpt.none none ] } := by
   rfl
 
 example (outReg : RegionName) :
-    (atomicMinFailureSmoke outReg).toAlgorithm? =
-      Except.error (.requiresEffectProjection "tl.atomic_min") := by
-  rfl
-
-example (outReg : RegionName) :
-    (atomicAndFailureSmoke outReg).toAlgorithm? =
-      Except.error (.requiresEffectProjection "tl.atomic_and") := by
-  rfl
-
-example (outReg : RegionName) :
-    (atomicOrFailureSmoke outReg).toAlgorithm? =
-      Except.error (.requiresEffectProjection "tl.atomic_or") := by
-  rfl
-
-example (outReg : RegionName) :
-    (atomicXorFailureSmoke outReg).toAlgorithm? =
-      Except.error (.requiresEffectProjection "tl.atomic_xor") := by
+    (atomicMinSmoke outReg).toAlgorithm? =
+      Except.ok
+        { inputs := []
+        , outputs := [outReg]
+        , body :=
+            [ Stmt.assign .real [] "x" (Op.const 1)
+            , Stmt.atomicRMW RMWOp.min .real []
+                (MemAccess.region outReg (Op.constNat 0))
+                (Op.ref .real [] "x") none MaskOpt.none none ] } := by
   rfl
 
 example (outReg : RegionName) :

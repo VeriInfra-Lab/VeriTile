@@ -366,10 +366,40 @@ the corresponding name is absent from the register environment. -/
 abbrev StaticBoolFacts := List ((Name × Option String) × Bool)
 
 
+/-- The name of a variable that holds the operand of a returning atomic. -/
+def atomicOperandPrefix : String := "__atomic_operand_"
+
+/-- The name of a variable that holds the address of a returning atomic. -/
+def atomicPointerPrefix : String := "__atomic_pointer_"
+
+/-- The message with which a loop asks that a variable it carries be held as
+a signed integer before the loop: the variable is a natural-number register
+there and the body assigns it a signed value of the same Triton type. -/
+def loopSignedCarryPrefix : String := "__loop_signed_carry:"
+
+/-- The fact that a loop's own index is assigned a signed value in its body. -/
+def loopIndexRetypedPrefix : String := "loop index retyped: "
+
+/-- The message of the internal exception a runtime `if` raises when one path
+assigns a signed int32 value to a variable that is a natural int32 value
+before the `if` and the other path leaves it alone. `expandStmts` converts the
+variable before the `if`; in Triton both are the same integer type. -/
+def branchSignedCarryPrefix : String := "__branch_signed_carry:"
+
+/-- The name of a variable that holds an atomic value written as an argument. -/
+def atomicArgumentPrefix : String := "__atomic_argument_"
+
+/-- The name of a variable that holds the value an atomic returned. -/
+def atomicValuePrefix : String := "__atomic_held_"
+
+/-- The name of a variable that holds the mask of a returning atomic. -/
+def atomicMaskPrefix : String := "__atomic_mask_"
+
 mutual
 
 partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM EOut := do
+  checkPythonIntegerBesideTensor env stx
   if stx.raw.getKind == ``tritonDottedIdentMethodCast then
     let args := stx.raw.getArgs
     if h : args.size = 4 then
@@ -528,6 +558,7 @@ partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
 
 partial def expandIntExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM EOut := do
+  checkPythonIntegerBesideTensor env stx
   let natToInt (e' : EOut) : MacroM EOut := do
     match e'.dtype with
     | .int | .int8 | .int32 => pure e'.forgetStorageWidth
@@ -792,6 +823,21 @@ partial def expandStaticPtrExpr (env : Env) (stx : TSyntax `tritonExpr) :
 
 partial def expandWhereFromCond (env : Env) (c' : EOut)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
+  -- Two Python integers: Triton gives each its own type (`to_tensor`: int32,
+  -- else uint32, else int64, else uint64) and then promotes the pair.
+  if let (some va, some vb) := (pythonIntegerLiteralValue? a, pythonIntegerLiteralValue? b) then
+    let int32 (v : Int) : Bool := -2147483648 ≤ v && v < 2147483648
+    let typed (e : TSyntax `tritonExpr) (v : Int) : MacroM (Option (TSyntax `tritonExpr)) := do
+      if int32 v then return some (← `(tritonExpr| tl.full([], $e, tl.int32)))
+      else if 0 ≤ v && v < 4294967296 then return some (← `(tritonExpr| tl.full([], $e, tl.uint32)))
+      else if -9223372036854775808 ≤ v && v < 9223372036854775808 then
+        return some (← `(tritonExpr| tl.full([], $e, tl.int64)))
+      else if 0 ≤ v && v < 18446744073709551616 then
+        return some (← `(tritonExpr| tl.full([], $e, tl.uint64)))
+      else return none
+    unless int32 va && int32 vb do
+      if let (some a2, some b2) := (← typed a va, ← typed b vb) then
+        return ← expandWhereFromCond env c' a2 b2
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   -- A Bool branch beside a branch of another type is converted to it:
@@ -1070,7 +1116,11 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
                 for (path, label) in [(thenEntry, "then"), (elseEntry, "else")] do
                   unless bindingTypesAgree before path do
                     Macro.throwError (ctx ++ ": `" ++ name ++ "` has one type or shape before this `if` and its " ++ label ++ " path gives it another; Triton rejects that even when both paths agree. Give it one type, for example with an explicit conversion")
-        else if name.startsWith "__" then dropped := name :: dropped
+        -- An internal name that only the branches bind is undefined after
+        -- the `if`. One bound before the `if` would be read from its old
+        -- register there, so it is compared like any other variable.
+        else if name.startsWith "__" && !base.any (fun entry => entry.1 == name) then
+          dropped := name :: dropped
         -- An integer literal on one path is int32 where the paths join, so
         -- an int32 tensor on the other path is the same type.
         else if ts.eq es && ((td == .int32 && ed == .int && envIsPythonInteger elseEnv name) ||
@@ -1099,18 +1149,48 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env) : M
   -- A literal assigned on one path is not the variable's value after the `if`.
   return suspendPythonIntegers ((thenNew.filter kept).map adjust ++ elseOnly.map adjust) ++ base
 
-/-- The variables that are an integer literal on one path through an `if`
-and a natural int32 value (`tl.program_id`, an integer argument) on the other.
-Triton 3.7.1 makes both int32 where the paths join. -/
-partial def naturalBesideLiteralNames (base branchEnv otherEnv : Env) : List String :=
+/-- The variables that are a natural int32 value (`tl.program_id`, an integer
+argument, a `tl.arange` tile) on one path through an `if` and a signed int32
+value on the other: an integer literal, which Triton 3.7.1 makes int32 where
+the paths join, or a computed int32 value. Both are int32 in Triton. -/
+partial def naturalBesideSignedNames (base branchEnv otherEnv : Env) : List String :=
   let new := branchEnv.take (branchEnv.length - base.length)
   (new.filterMap fun entry =>
     let name := entry.1
-    if (name.splitOn ": ").length != 1 || entry.2.1 != .nat || !entry.2.2.1.eq SInfo.scalar then none
-    else if (unsignedWidth? branchEnv ⟨(mkIdent (Name.mkSimple name)).raw⟩).isSome then none
-    else match otherEnv.find? (fun other => other.1 == name) with
-      | some (_, .int, _, _) => if envIsPythonInteger otherEnv name then some name else none
+    if (name.splitOn ": ").length != 1 then none
+    -- Only the binding that leaves the branch is compared.
+    else match branchEnv.find? (fun binding => binding.1 == name) with
+      | some (_, .nat, shape, _) =>
+          if (unsignedWidth? branchEnv ⟨(mkIdent (Name.mkSimple name)).raw⟩).isSome then none
+          else match otherEnv.find? (fun other => other.1 == name) with
+            | some (_, .int, otherShape, _) =>
+                if envIsPythonInteger otherEnv name then
+                  if shape.eq SInfo.scalar then some name else none
+                else if shape.eq otherShape && (envSignedWidth? otherEnv name).all (· == 32) then some name
+                else none
+            | some (_, .int32, otherShape, _) => if shape.eq otherShape then some name else none
+            | _ => none
       | _ => none).eraseDups
+
+/-- A variable that is a natural int32 value before a runtime `if`, that one
+path assigns a signed int32 value and the other path leaves alone. Both are
+int32 in Triton 3.7.1; the variable is converted before the `if`, so that
+both paths and the statements after it read one register. -/
+partial def branchSignedCarry? (base thenEnv elseEnv : Env) : Option String :=
+  let newOf (e : Env) : Env := e.take (e.length - base.length)
+  let assigned (e : Env) (name : String) : Bool := (newOf e).any (fun entry => entry.1 == name)
+  let candidate (branch other : Env) : Option String :=
+    (newOf branch).findSome? fun entry =>
+      let name := entry.1
+      if (name.splitOn ": ").length != 1 then none
+      else match branch.find? (fun binding => binding.1 == name), base.find? (fun binding => binding.1 == name) with
+        | some (_, dtype, shape, _), some (_, .nat, baseShape, _) =>
+            if (dtype == .int || dtype == .int32) && shape.eq baseShape && !assigned other name &&
+                (envUnsignedWidth? base name).isNone &&
+                (envSignedWidth? branch name).all (· == 32) then some name
+            else none
+        | _, _ => none
+  (candidate thenEnv elseEnv).orElse fun _ => candidate elseEnv thenEnv
 
 /-- The assignments of `names` in `stmts`, at any depth, with their value
 converted to int32. -/
@@ -1122,6 +1202,10 @@ partial def convertAssignmentsToInt32 (names : List String) (stmts : List (TSynt
       | `(tritonStmt| $i:ident = $e:tritonExpr) =>
           if names.contains i.getId.toString then
             return some (← `(tritonStmt| $i:ident = tl.cast($e, tl.int32))).raw
+          else return none
+      | `(tritonStmt| $i:ident := $e:tritonExpr) =>
+          if names.contains i.getId.toString then
+            return some (← `(tritonStmt| $i:ident := tl.cast($e, tl.int32))).raw
           else return none
       | _ => return none
     return ⟨raw⟩
@@ -1152,7 +1236,10 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
     let name := binding.1
     if seen.contains name then continue
     seen := name :: seen
-    if (name.splitOn ": ").length == 1 && !name.startsWith "__" then
+    -- An internal name (the local of an inlined helper, for example) that
+    -- enters the loop is carried like any other variable: left alone, the
+    -- next iteration would read the register of its old type.
+    if (name.splitOn ": ").length == 1 then
       match entry.find? (fun e => e.1 == name) with
       | some before =>
           -- `.int8` and `.int32` record the storage a value was read from;
@@ -1167,6 +1254,12 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
           let sameWidth := match envSignedWidth? entry name, envSignedWidth? exit name with
             | some before, some after => before == after
             | _, _ => Bool.true
+          -- Both are one Triton integer type; only the register differs.
+          if carrier before.2.1 == .nat && carrier binding.2.1 == .int && sameWidth &&
+              bindingTypesAgree (lift (before.1, .int, before.2.2.1, before.2.2.2)) (lift binding) then
+            -- The index is bound anew by each iteration.
+            if entry.any (fun e => e.1 == loopIndexRetypedPrefix ++ name) then continue
+            throw (Macro.Exception.error Syntax.missing (loopSignedCarryPrefix ++ name))
           unless carrier binding.2.1 == carrier before.2.1 && sameWidth &&
               bindingTypesAgree (lift before) (lift binding) do
             Macro.throwError ("loop: `" ++ name ++ "` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop")
@@ -1433,13 +1526,182 @@ partial def expandRandomLibraryExpr? (env : Env) (stx : TSyntax `tritonExpr) :
       Macro.throwError "tl.randn requires source-profile preprocessing in a triton block"
   | _ => return none
 
+/-- The check Triton 3.7.1 makes on a Python integer beside an integer tensor
+(`binary_op_type_checking_impl`): the tensor's type must hold it. -/
+partial def checkPythonIntegerBesideTensor (env : Env) (stx : TSyntax `tritonExpr)
+    (integer : Bool := Bool.false) : MacroM Unit := do
+  let stx : TSyntax `tritonExpr ←
+    if env.any (fun entry => entry.1.startsWith "python integer: ") then
+      pure ⟨← substitutePythonIntegers env stx.raw⟩
+    else pure stx
+  rejectPythonIntegerOutOfRange env stx integer
+
+/-- Every integer expression has a Triton type. An expansion that gives an
+integer without one is a missing rule of the library, never the user's. -/
+partial def requireIntegerType (env : Env) (stx : TSyntax `tritonExpr) (out : EOut) : MacroM EOut := do
+  let carrier : Bool := match out.dtype with
+    | DInfo.int | DInfo.int8 | DInfo.int32 | DInfo.nat => Bool.true
+    | _ => Bool.false
+  if carrier then
+    if (integerType? env stx).isNone then
+      Macro.throwErrorAt stx ("library defect: this integer expression has no Triton integer type recorded: " ++
+        (stx.raw.reprint.getD "").trimAscii.toString ++ " [" ++ stx.raw.getKind.toString ++ "]")
+    -- The operands are integers: a value read through a pointer whose
+    -- element type nothing names is int32 here.
+    checkPythonIntegerBesideTensor env stx Bool.true
+  pure out
+
+/-- A bitwise operation, a shift or a complement whose operand is a signed
+value the library holds as a natural number (the program index, `tl.arange`,
+a loop index), or whose left operand is a negative Python integer: the same
+operation with that operand written as the signed tensor it is in Triton.
+Used when the operation as written has no expansion. -/
+partial def signedOperands? (env : Env) (stx : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `tritonExpr)) := do
+  let width (e : TSyntax `tritonExpr) : Nat := (signedWidthIn env (fun _ => none) e).getD 32
+  let heldNatural (e : TSyntax `tritonExpr) : Bool :=
+    naturalCarrierSyntax env e && (signedWidthIn env (fun _ => none) e).isSome
+  let negativeLiteral (e : TSyntax `tritonExpr) : Bool :=
+    integerType? env e == some .python &&
+      (match writtenIntegerValue? e with | some value => value < 0 | none => Bool.false)
+  let signed (e other : TSyntax `tritonExpr) :
+      MacroM (Option (TSyntax `tritonExpr)) := do
+    if heldNatural e then
+      let dtype ← integerDTypeSyntax Bool.true (width e)
+      return some (← `(tritonExpr| (($e)).to($dtype:tritonDType)))
+    -- Triton gives a Python integer the type of the tensor beside it.
+    if negativeLiteral e then
+      if let some otherWidth := signedWidthIn env (fun _ => none) other then
+        let dtype ← integerDTypeSyntax Bool.true otherWidth
+        return some (← `(tritonExpr| tl.full([], $e, $dtype:tritonDType)))
+    return none
+  let both (a b : TSyntax `tritonExpr) :
+      MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
+    let a2 ← signed a b
+    let b2 ← signed b a
+    if a2.isNone && b2.isNone then return none
+    return some (a2.getD a, b2.getD b)
+  match stx with
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) =>
+      let some (a2, b2) ← both a b | return none
+      return some (← `(tritonExpr| $a2 & $b2))
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) =>
+      let some (a2, b2) ← both a b | return none
+      return some (← `(tritonExpr| $a2 | $b2))
+  | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) =>
+      let some (a2, b2) ← both a b | return none
+      return some (← `(tritonExpr| $a2 ^ $b2))
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) =>
+      let some (a2, b2) ← both a b | return none
+      return some (← `(tritonExpr| $a2 << $b2))
+  | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
+      let some (a2, b2) ← both a b | return none
+      return some (← `(tritonExpr| $a2 >> $b2))
+  | `(tritonExpr| ~$a:tritonExpr) =>
+      let some a2 ← (if heldNatural a then signed a a else pure none) | return none
+      return some (← `(tritonExpr| ~$a2))
+  | _ => return none
+
 partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
   if let some random ← expandRandomLibraryExpr? env stx then return random
   let stx : TSyntax `tritonExpr ←
     if env.any (fun entry => entry.1.startsWith "python integer: ") then
       pure ⟨← substitutePythonIntegers env stx.raw⟩
     else pure stx
-  rejectPythonIntegerOutOfRange env stx
+  checkPythonIntegerBesideTensor env stx
+  -- Triton 3.7.1 makes both operands of a comparison, `tl.maximum` and
+  -- `tl.minimum` tensors and promotes them, and so it does for a Python
+  -- integer beside a Bool tensor. A written integer of an unsigned type
+  -- (2^31 and above) converts a signed, a narrower or a Bool operand to that
+  -- type: the conversion is written here so that the operation is the
+  -- unsigned one.
+  let unsignedLiteral (e : TSyntax `tritonExpr) : Option Nat :=
+    if integerType? env e == some .python then
+      match literalTensorType? e with
+      | some (Bool.false, width) => some width
+      | _ => none
+    else none
+  let convertBeside (literal other : TSyntax `tritonExpr) (boolOnly : Bool) :
+      MacroM (Option (TSyntax `tritonExpr)) := do
+    let some width := unsignedLiteral literal | return none
+    let convert : Bool := match integerType? env other with
+      | some (.tensor signed otherWidth) =>
+          !boolOnly && (promoteIntegerTypes (signed, otherWidth) (Bool.false, width) != (signed, otherWidth))
+      | some .bool => Bool.true
+      | _ => Bool.false
+    if !convert then return none
+    let target := match integerType? env other with
+      | some (.tensor signed otherWidth) => promoteIntegerTypes (signed, otherWidth) (Bool.false, width)
+      | _ => (Bool.false, width)
+    let dtype ← integerDTypeSyntax target.1 target.2
+    return some (← `(tritonExpr| (($other)).to($dtype:tritonDType)))
+  let promoted? : Option (TSyntax `tritonExpr) ← (do
+    match stx with
+    | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) =>
+        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 < $b))
+        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a < $b2))
+        return none
+    | `(tritonExpr| $a:tritonExpr > $b:tritonExpr) =>
+        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 > $b))
+        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a > $b2))
+        return none
+    | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) =>
+        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 <= $b))
+        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a <= $b2))
+        return none
+    | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr) =>
+        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 >= $b))
+        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a >= $b2))
+        return none
+    | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) =>
+        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 == $b))
+        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a == $b2))
+        return none
+    | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) =>
+        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 != $b))
+        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a != $b2))
+        return none
+    | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr)) =>
+        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| tl.maximum($a2, $b)))
+        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| tl.maximum($a, $b2)))
+        return none
+    | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
+        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| tl.minimum($a2, $b)))
+        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| tl.minimum($a, $b2)))
+        return none
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
+        if let some a2 ← convertBeside b a Bool.true then return some (← `(tritonExpr| $a2 + $b))
+        if let some b2 ← convertBeside a b Bool.true then return some (← `(tritonExpr| $a + $b2))
+        return none
+    | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
+        if let some a2 ← convertBeside b a Bool.true then return some (← `(tritonExpr| $a2 - $b))
+        if let some b2 ← convertBeside a b Bool.true then return some (← `(tritonExpr| $a - $b2))
+        return none
+    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) =>
+        if let some a2 ← convertBeside b a Bool.true then return some (← `(tritonExpr| $a2 * $b))
+        if let some b2 ← convertBeside a b Bool.true then return some (← `(tritonExpr| $a * $b2))
+        return none
+    -- `tl.umulhi` makes a Python integer a tensor of its own type and
+    -- promotes the two operands.
+    | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) =>
+        let typed (tensor literal : TSyntax `tritonExpr) :
+            MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
+          if integerType? env literal != some .python then return none
+          let some own := literalTensorType? literal | return none
+          let some other := tensorIntegerType? env tensor | return none
+          let target := promoteIntegerTypes other own
+          let ownDType ← integerDTypeSyntax own.1 own.2
+          let targetDType ← integerDTypeSyntax target.1 target.2
+          let literal2 ← if own == target then `(tritonExpr| tl.full([], $literal, $ownDType:tritonDType))
+            else `(tritonExpr| (tl.full([], $literal, $ownDType:tritonDType)).to($targetDType:tritonDType))
+          let tensor2 ← if other == target then pure tensor
+            else `(tritonExpr| (($tensor)).to($targetDType:tritonDType))
+          return some (tensor2, literal2)
+        if let some (a2, b2) ← typed a b then return some (← `(tritonExpr| tl.umulhi($a2, $b2)))
+        if let some (b2, a2) ← typed b a then return some (← `(tritonExpr| tl.umulhi($a2, $b2)))
+        return none
+    | _ => return none)
+  if let some promoted := promoted? then return ← expandExprCore env promoted
   -- Python's `True` and `False`. Beside a Bool tensor they are Bool
   -- constants; beside any other tensor Triton converts them like a Bool
   -- tensor, to 1 and 0 of that type.
@@ -2703,8 +2965,21 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       -- no recorded type is int32.
       let signedWidth := (signedWidthIn env (fun _ => none) stx).getD 32
       let signedTy ← intTypeTerm Bool.true signedWidth
+      -- An int32 value held as a natural number: Triton's shift is the
+      -- int32 one, whose result may be negative, so it is the signed shift.
+      let left ← if (left.forgetStorageWidth.dtype == .nat || (pythonIntegerLiteralValue? a).isSome) &&
+          left.forgetStorageWidth.dtype != .int && (unsignedWidth? env stx).isNone &&
+          !pythonIntegerSyntax env stx then expandIntExpectedExpr env a else pure left
       if left.forgetStorageWidth.dtype == .int then
-        let right ← expandNatExpectedExpr env b
+        -- A count that is a signed value: negative, it is the width or more
+        -- as LLVM reads it and the shift has no value.
+        let right ← try expandNatExpectedExpr env b catch error => do
+          let count := (← expandExpr env b).forgetStorageWidth
+          unless count.dtype == .int do throw error
+          let (countBc, _) ← broadcastTerm count.shape SInfo.scalar "signed left shift"
+          pure ⟨← `(Op.castIntToNat (Op.intRequire
+            (Op.ge ComparableDType.int $countBc $count.term (Op.constInt 0)) $count.term)),
+            .nat, count.shape, none, none⟩
         let right ← shiftCountInRange "signed left shift" signedWidth none right
           (machine := Bool.true)
         let (bc, shape) ← broadcastTerm left.shape right.shape "signed left shift"
@@ -2727,11 +3002,23 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let python := pythonIntegerSyntax env stx
       let signedWidth := (signedWidthIn env (fun _ => none) stx).getD 32
       let left ← expandExpr env a
+      -- A natural-held int32 value shifted by a signed count is the signed shift.
+      let left ← if left.dtype == .nat && (unsignedWidth? env stx).isNone && !python &&
+          (← expandExpr env b).forgetStorageWidth.dtype == .int then expandIntExpectedExpr env a
+        else pure left
       -- A computed signed value such as `i - 100` has the mathematical
       -- `.int` type. Triton shifts it arithmetically (`arith.shrsi`), which
       -- is the floor division by `2^count` and needs no width, as `<<` above.
       if left.dtype == .int && (unsignedWidth? env b).isNone then
-        let right ← expandNatExpectedExpr env b
+        -- A count that is a signed value: negative, it is the width or more
+        -- as LLVM reads it and the shift has no value.
+        let right ← try expandNatExpectedExpr env b catch error => do
+          let count := (← expandExpr env b).forgetStorageWidth
+          unless count.dtype == .int do throw error
+          let (countBc, _) ← broadcastTerm count.shape SInfo.scalar "signed right shift"
+          pure ⟨← `(Op.castIntToNat (Op.intRequire
+            (Op.ge ComparableDType.int $countBc $count.term (Op.constInt 0)) $count.term)),
+            .nat, count.shape, none, none⟩
         let right ← shiftCountInRange "signed right shift" signedWidth none right
           (machine := Bool.true)
         let (bc, shape) ← broadcastTerm left.shape right.shape "signed right shift"
@@ -2852,7 +3139,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
               let out ← expandArith expandExpr env "arithmetic" (← `(Op.add)) a b
               match arithUnsignedWidth? env stx with
                 | some width => wrapUnsigned width ("uint" ++ toString width ++ " arithmetic") out
-                | none => signedFit env "integer +" stx out
+                | none => signedNaturalArith env "integer +" stx out
   | `(tritonExpr| $a:tritonExpr - float ($arg:term)) => do
       let argString := toString arg.raw
       unless argString.contains "inf" && !argString.contains "-inf" do
@@ -2868,7 +3155,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
             -- A difference on the natural carrier lies in the type when it
             -- exists; a signed one is checked.
             if storageCarrier out.dtype == .int then signedFit env "integer -" stx out
-            else requireNaturalDifference out
+            else signedNaturalDifference env "integer -" stx out
       else
         match ← expandStaticPtrExpr env stx with
         | some sp =>
@@ -2887,7 +3174,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
           let out ← expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b
           match arithUnsignedWidth? env stx with
                 | some width => wrapUnsigned width ("uint" ++ toString width ++ " arithmetic") out
-                | none => signedFit env "integer *" stx out
+                | none => signedNaturalArith env "integer *" stx out
   | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => do
       -- Triton's `/` is true division: two integer operands are both
       -- converted to fp32 and the quotient has type fp32.
@@ -3368,13 +3655,19 @@ partial def fitNamedInteger (env : Env) (stx : TSyntax `tritonExpr) (out : EOut)
   return { out with term := ⟨term⟩ }
 
 partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
-  fitNamedInteger env stx (← expandExprCore env stx)
+  -- An operation that has no expansion as written is tried with its signed
+  -- operands written as the signed tensors they are.
+  let core ← try expandExprCore env stx catch error =>
+    match ← signedOperands? env stx with
+    | some signed => expandExprCore env signed
+    | none => throw error
+  requireIntegerType env stx (← fitNamedInteger env stx core)
 
 partial def expandNatExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
-  fitNamedInteger env stx (← expandNatExpectedExprCore env stx)
+  requireIntegerType env stx (← fitNamedInteger env stx (← expandNatExpectedExprCore env stx))
 
 partial def expandIntExpectedExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
-  fitNamedInteger env stx (← expandIntExpectedExprCore env stx)
+  requireIntegerType env stx (← fitNamedInteger env stx (← expandIntExpectedExprCore env stx))
 
 end
 
@@ -3932,6 +4225,125 @@ partial def expandSwizzleBindings (stx : Syntax) : MacroM Syntax := do
       return .node info kind out
   | other => return other
 
+/-- The variable that holds component `k` of the tuple variable `t`. -/
+def tupleSlot (t : String) (k : Nat) : Ident :=
+  mkIdent (Name.mkSimple ("__tuple_" ++ t ++ "_" ++ toString k))
+
+/-- A variable that holds a tuple is one variable for each component.
+`t = tl.swizzle2d(…)`, `t = tl.max(x, axis, return_indices=True)`, `t = a, b`
+and `t = u` (another tuple) bind the components; `t[k]` reads one and
+`a, b = t` unpacks them. The statements are read in source order, as Python
+binds names; the state is each tuple variable with its length. -/
+partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) MacroM Syntax := do
+  let sub (e : TSyntax `tritonExpr) : StateT (List (String × Nat)) MacroM (TSyntax `tritonExpr) := do
+    return ⟨← expandTupleVariables e.raw⟩
+  let bind (t : Ident) (n : Nat) : StateT (List (String × Nat)) MacroM (Array Ident) := do
+    let name := t.getId.toString
+    modify fun vars => (name, n) :: vars.filter (·.1 != name)
+    return (Array.range n).map (tupleSlot name)
+  let unbind (t : Ident) : StateT (List (String × Nat)) MacroM Unit :=
+    modify fun vars => vars.filter (·.1 != t.getId.toString)
+  let lengthOf (t : Ident) : StateT (List (String × Nat)) MacroM (Option Nat) := do
+    return (← get).lookup t.getId.toString
+  -- `targets = values`, component by component, all values read first.
+  let parallel (targets : Array Ident) (values : Array (TSyntax `tritonExpr)) :
+      StateT (List (String × Nat)) MacroM Syntax := do
+    let a := targets[0]!
+    let b := targets[1]!
+    let more := targets.extract 2 targets.size
+    let x := values[0]!
+    let y := values[1]!
+    let rest := values.extract 2 values.size
+    return (← `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)).raw
+  let readSlots (t : Ident) (n : Nat) : StateT (List (String × Nat)) MacroM (Array (TSyntax `tritonExpr)) :=
+    (Array.range n).mapM fun k => do
+      let slot := tupleSlot t.getId.toString k
+      `(tritonExpr| $slot:ident)
+  let literal (t : Ident) (values : Array (TSyntax `tritonExpr)) :
+      StateT (List (String × Nat)) MacroM Syntax := do
+    let values ← values.mapM sub
+    parallel (← bind t values.size) values
+  -- `return_indices=True`, in any of its spellings.
+  let rec atomsOf (raw : Syntax) : String :=
+    if raw.isAtom then raw.getAtomVal.trimAscii.toString
+    else if raw.isIdent then raw.getId.toString
+    else raw.getArgs.foldl (fun text arg => text ++ atomsOf arg) ""
+  let returnsIndices (kwarg : TSyntax `tritonReduceKwarg) : Bool :=
+    (atomsOf kwarg.raw).toLower == "return_indices=true"
+  match (⟨stx⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| $t:ident = tl.swizzle2d($i:tritonExpr, $j:tritonExpr, $sizeI:tritonExpr,
+      $sizeJ:tritonExpr, $sizeG:tritonExpr)) => do
+      let (i, j, sizeI, sizeJ, sizeG) := (← sub i, ← sub j, ← sub sizeI, ← sub sizeJ, ← sub sizeG)
+      let slots ← bind t 2
+      let (a, b) := (slots[0]!, slots[1]!)
+      return (← `(tritonStmt| $a:ident, $b:ident = tl.swizzle2d($i, $j, $sizeI, $sizeJ, $sizeG))).raw
+  | `(tritonStmt| $t:ident = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*) =>
+      literal t (#[x, y] ++ rest)
+  | `(tritonStmt| $t:ident = ($x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)) =>
+      literal t (#[x, y] ++ rest)
+  | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $t:ident) => do
+      let targets := #[a, b] ++ more
+      match ← lengthOf t with
+      | some n =>
+          unless n == targets.size do
+            Macro.throwErrorAt stx s!"{targets.size} names for a tuple of {n} values: Python rejects this"
+          let values ← readSlots t n
+          for target in targets do unbind target
+          parallel targets values
+      | none => Macro.throwErrorAt stx s!"`{t.getId}` is not a tuple: Triton rejects unpacking a tensor"
+  | `(tritonStmt| $t:ident = $value:tritonExpr) => do
+      let pair? : Option (TSyntax `tritonStmt → MacroM Syntax) := none
+      discard <| pure pair?
+      match value with
+      | `(tritonExpr| $u:ident) =>
+          if let some n := ← lengthOf u then
+            let values ← readSlots u n
+            return ← parallel (← bind t n) values
+      | `(tritonExpr| tl.max($x:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+          if kwargs.any returnsIndices then
+            let x ← sub x
+            let slots ← bind t 2
+            let (a, b) := (slots[0]!, slots[1]!)
+            return (← `(tritonStmt| $a:ident, $b:ident = tl.max($x $[, $kwargs:tritonReduceKwarg]*))).raw
+      | `(tritonExpr| tl.min($x:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
+          if kwargs.any returnsIndices then
+            let x ← sub x
+            let slots ← bind t 2
+            let (a, b) := (slots[0]!, slots[1]!)
+            return (← `(tritonStmt| $a:ident, $b:ident = tl.min($x $[, $kwargs:tritonReduceKwarg]*))).raw
+      | _ => pure ()
+      let value ← sub value
+      unbind t
+      return (← `(tritonStmt| $t:ident = $value:tritonExpr)).raw
+  | _ =>
+  let component (x : TSyntax `tritonExpr) (index : Nat → Option Nat) :
+      StateT (List (String × Nat)) MacroM (Option Syntax) := do
+    let `(tritonExpr| $t:ident) := x | return none
+    let some n := ← lengthOf t | return none
+    let some k := index n |
+      Macro.throwErrorAt stx s!"index out of range for the tuple `{t.getId}` of {n} values"
+    let slot := tupleSlot t.getId.toString k
+    return some (← `(tritonExpr| $slot:ident)).raw
+  match (⟨stx⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| $x:tritonExpr[$k:num]) =>
+      if let some slot := ← component x (fun n => if k.getNat < n then some k.getNat else none) then
+        return slot
+  | `(tritonExpr| $x:tritonExpr[-$k:num]) =>
+      if let some slot := ← component x
+          (fun n => if 0 < k.getNat && k.getNat ≤ n then some (n - k.getNat) else none) then
+        return slot
+  | `(tritonExpr| $t:ident) =>
+      if (← lengthOf t).isSome then
+        Macro.throwErrorAt stx s!"the tuple `{t.getId}` used as a value: read a component with `{t.getId}[0]` or unpack it"
+  | _ => pure ()
+  match stx with
+  | .node info kind args =>
+      let mut out : Array Syntax := #[]
+      for arg in args do
+        out := out.push (← expandTupleVariables arg)
+      return .node info kind out
+  | other => return other
+
 /-- A tensor descriptor bound by `d = tl.make_tensor_descriptor(…)`. Its
 shape and leading strides are the int64 values read when it was made. -/
 structure DescriptorInfo where
@@ -4451,8 +4863,67 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       match env.find? (fun entry => entry.1 == name) with
       | some current => current.2.1 != DInfo.nat
       | none => Bool.true
-  let signedBounds (start stop : TSyntax `tritonExpr) : Bool :=
-    signedRangeBound signedNames start || signedRangeBound signedNames stop
+  -- A bound written with a difference of int32 values may be negative, and
+  -- then the loop runs no iteration: it is the signed loop.
+  let rec differenceBound (value : TSyntax `tritonExpr) : Bool :=
+    match value with
+    | `(tritonExpr| ($inner:tritonExpr)) => differenceBound inner
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => differenceBound a || differenceBound b
+    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => differenceBound a || differenceBound b
+    | `(tritonExpr| $a:num - $b:num) => a.getNat < b.getNat
+    | `(tritonExpr| $_:tritonExpr - $_:tritonExpr) => (arithUnsignedWidth? env value).isNone
+    | _ => Bool.false
+  let signedBounds (start stop : TSyntax `tritonExpr) : MacroM Bool := do
+    if signedRangeBound signedNames start || signedRangeBound signedNames stop ||
+        differenceBound start || differenceBound stop then return Bool.true
+    -- A bound that is a computed int32 value is signed.
+    let signed (bound : TSyntax `tritonExpr) : MacroM Bool :=
+      try pure ((← expandExpr env bound).forgetStorageWidth.dtype == DInfo.int) catch _ => pure Bool.false
+    return (← signed start) || (← signed stop)
+  -- Triton gives the index of a `range` loop the promoted type of its bounds
+  -- (`integer_promote_impl` over start, stop and step, each made a tensor
+  -- first, so a Python integer counts as int32): uint64 bounds give a uint64
+  -- index, whose arithmetic wraps at 64 bits, and an int64 bound gives an
+  -- int64 index.
+  let markRangeIndex (bounds : List (TSyntax `tritonExpr)) (indexEnv : Env) : Env :=
+    let unsignedWidth := Inference.regionUnsignedWidth? regionDTypes
+    let signedWidth := Inference.regionSignedWidth? regionDTypes
+    let typeOf (e : TSyntax `tritonExpr) : Option Nat × Nat :=
+      (unsignedWidthIn env unsignedWidth e, (signedWidthIn env signedWidth e).getD 32)
+    let join (a b : Option Nat × Nat) : Option Nat × Nat :=
+      let signedOf (t : Option Nat × Nat) : Nat := if t.1.isSome then 0 else t.2
+      (joinUnsignedWidth a.1 b.1 Bool.false Bool.false (some a.2) (some b.2),
+        max (signedOf a) (signedOf b))
+    match bounds.map typeOf with
+    | [] => markTensorIndex indexEnv
+    | first :: rest =>
+        match rest.foldl join first with
+        | (some width, _) => markUnsigned width indexEnv
+        | (none, width) => markWideIndex (width == 64) (markTensorIndex indexEnv)
+  -- The two paths of an `if`. When the condition is a runtime value, a
+  -- variable that is a natural int32 value on one path and a signed int32
+  -- value on the other is int32 on both in Triton: the natural assignment is
+  -- converted, and a variable that only one path assigns is converted
+  -- before the `if` (`expandStmts` does that on `branchSignedCarryPrefix`).
+  let expandIfBranches (cond : TSyntax `tritonExpr) (thenList elseList : List (TSyntax `tritonStmt)) :
+      MacroM ((Array (TSyntax `term) × Array (TSyntax `term) × Env × Bool) ×
+        (Array (TSyntax `term) × Array (TSyntax `term) × Env × Bool)) := do
+    let expandBranches (thenList elseList : List (TSyntax `tritonStmt)) := do
+      let thenResult ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
+        (withStaticBool env facts cond Bool.true) thenList
+      let elseResult ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
+        (withStaticBool env facts cond Bool.false) elseList
+      pure (thenResult, elseResult)
+    let mut branches ← expandBranches thenList elseList
+    if !staticBoolCond? env cond then
+      let thenNames := naturalBesideSignedNames env branches.1.2.2.1 branches.2.2.2.1
+      let elseNames := naturalBesideSignedNames env branches.2.2.2.1 branches.1.2.2.1
+      if !thenNames.isEmpty || !elseNames.isEmpty then
+        branches ← expandBranches (← convertAssignmentsToInt32 thenNames thenList)
+          (← convertAssignmentsToInt32 elseNames elseList)
+      if let some name := branchSignedCarry? env branches.1.2.2.1 branches.2.2.2.1 then
+        throw (Macro.Exception.error Syntax.missing (branchSignedCarryPrefix ++ name))
+    pure branches
   let expandSignedRange (i : Ident) (start stop stride : TSyntax `tritonExpr)
       (stmts : TSyntaxArray `tritonStmt) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
@@ -4483,9 +4954,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       (signedWidthIn env (Inference.regionSignedWidth? regionDTypes) bound,
         pythonIntegerSyntax env bound)
     let bodyEnv :=
-      if boundWidths.any (·.1 == some 64) then markSigned 64 bodyEnv
-      else if boundWidths.all (fun bound => bound.1.isSome || bound.2) then markSigned 32 bodyEnv
-      else bodyEnv
+      if boundWidths.any (·.1 == some 64) then markSigned 64 bodyEnv else markSigned 32 bodyEnv
     let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
       expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
@@ -4493,13 +4962,99 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     pure (← `(Stmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$algBody,*]),
       ← `(ComputeStmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$computeBody,*]),
       env, bodyHasCompute)
-  let unsupportedAtomic2 (op : String) (p v : TSyntax `tritonExpr) :
+  -- `range(start, stop, -step)`: the index counts down from `start` while it
+  -- is above `stop`. `negatedStop` says the stop was written `-stop`.
+  let expandReverseRange (i : Ident) (start stop step : TSyntax `tritonExpr) (negatedStop : Bool)
+      (stmts : TSyntaxArray `tritonStmt) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
-    discard <| expandExpr env p
-    discard <| expandExpr env v
-    let opTerm : TSyntax `term := ⟨Syntax.mkStrLit op⟩
-    pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
-      ← `(ComputeStmt.effectMarker $opTerm), env, Bool.true)
+    let nameLit ← identAsStr i
+    let name := i.getId.toString
+    let revName := "__rev_" ++ name
+    let revNameLit : TSyntax `term := Syntax.mkStrLit revName
+    let start' ← expandIntExpectedExpr env start
+    let stop' ← expandIntExpectedExpr env stop
+    let step' ← expandNatExpectedExpr env step
+    ensureShape SInfo.scalar start'.shape "reverse range start"
+    ensureShape SInfo.scalar stop'.shape "reverse range stop"
+    ensureShape SInfo.scalar step'.shape "reverse range step"
+    -- Triton gives the index the promoted type of the bounds.
+    let wide := [start, stop, step].any fun bound =>
+      signedWidthIn env (Inference.regionSignedWidth? regionDTypes) bound == some 64
+    -- A `while` that counts down keeps its counter after the loop.
+    let countsDownWhile := stmts.any fun statement =>
+      statement.raw.getNumArgs == 2 && statement.raw[0].isAtom &&
+        statement.raw[0].getAtomVal.trimAscii.toString == "tl.lowered_while" &&
+        statement.raw[1].isIdent && statement.raw[1].getId.eraseMacroScopes == i.getId.eraseMacroScopes
+    -- An unsigned counter stays the natural-number register it is. Triton
+    -- wraps a last step that goes below zero and the loop goes on; here that
+    -- step has no value.
+    let unsignedCounter := countsDownWhile &&
+      (env.find? (·.1 == name)).map (·.2.1) == some DInfo.nat &&
+      (unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) start).isSome
+    if unsignedCounter then
+      let bodyEnv := (revName, DInfo.int, SInfo.scalar, none) :: env
+      -- The body without its final update, which is written out below.
+      let inner := stmts.toList.take (stmts.size - 1)
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
+        expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+        (fpLoopProvenance fpSource.regions fpPtrElems i inner) facts inner
+      checkLoopCarried bodyEnv loopExitEnv
+      let zero ← `(Op.constInt 0)
+      let lower ← `(Op.sub NumericDType.int Broadcast.nil $zero $start'.term)
+      let upper ← if negatedStop then pure stop'.term
+        else `(Op.sub NumericDType.int Broadcast.nil $zero $stop'.term)
+      let revRef ← `(Op.ref TileDType.int [] $revNameLit)
+      let index ← `(Op.castIntToNat (Op.sub NumericDType.int Broadcast.nil $zero $revRef))
+      let counter ← `(Op.ref TileDType.nat [] $nameLit)
+      let updated ← `(Op.natRequire (Op.ge ComparableDType.nat Broadcast.nil $counter $step'.term)
+        (Op.sub NumericDType.nat Broadcast.nil $counter $step'.term))
+      return (← `(Stmt.forRangeInt $revNameLit $lower $upper $step'.term
+          [Stmt.assign TileDType.nat [] $nameLit $index, $algBody,*,
+            Stmt.assign TileDType.nat [] $nameLit $updated]),
+        ← `(ComputeStmt.forRangeInt $revNameLit $lower $upper $step'.term
+          [ComputeStmt.assign TileDType.nat [] $nameLit (ComputeExpr.alg $index), $computeBody,*,
+            ComputeStmt.assign TileDType.nat [] $nameLit (ComputeExpr.alg $updated)]),
+        env, bodyHasCompute)
+    let bodyEnv := markSigned (if wide then 64 else 32)
+      ((name, DInfo.int, SInfo.scalar, none) ::
+        (revName, DInfo.int, SInfo.scalar, none) :: env)
+    let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
+      expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+      (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
+    checkLoopCarried bodyEnv loopExitEnv
+    -- Mirror the signed interval: j = -i runs from -start to -stop.
+    -- The interpreter captures all bounds once, including for an empty loop.
+    let zero ← `(Op.constInt 0)
+    let lower ← `(Op.sub NumericDType.int Broadcast.nil $zero $start'.term)
+    -- The mirrored stop: the written `-stop` itself, or the negation of a
+    -- stop written without a sign.
+    let upper ← if negatedStop then pure stop'.term
+      else `(Op.sub NumericDType.int Broadcast.nil $zero $stop'.term)
+    let revRef ← `(Op.ref TileDType.int [] $revNameLit)
+    let idxTerm ← `(Op.sub NumericDType.int Broadcast.nil $zero $revRef)
+    let idxAssign ← `(Stmt.assign TileDType.int [] $nameLit $idxTerm)
+    let computeIdxAssign ←
+      `(ComputeStmt.assign TileDType.int [] $nameLit (ComputeExpr.alg $idxTerm))
+    let loop ← `(Stmt.forRangeInt $revNameLit $lower $upper $step'.term [$idxAssign, $algBody,*])
+    let computeLoop ← `(ComputeStmt.forRangeInt $revNameLit $lower $upper $step'.term
+            [$computeIdxAssign, $computeBody,*])
+    -- A `while` that counts down keeps its counter after the loop, and the
+    -- counter may end below zero (`while a >= 0: …; a -= 1` ends at -1). A
+    -- counter held as a natural number becomes a signed register before
+    -- the loop, so the loop and the code after it read one register type.
+    if countsDownWhile then
+      let width := if wide then 64 else 32
+      let after := markSigned width ((name, DInfo.int, SInfo.scalar, none) :: env)
+      match (env.find? (·.1 == name)).map (·.2.1) with
+      | some DInfo.nat =>
+          let held ← `(Op.castNatToInt (Op.ref TileDType.nat [] $nameLit))
+          return (← `(Stmt.ifThen (Op.constBool Bool.true)
+              [Stmt.assign TileDType.int [] $nameLit $held, $loop]),
+            ← `(ComputeStmt.ifThen (Op.constBool Bool.true)
+              [ComputeStmt.assign TileDType.int [] $nameLit (ComputeExpr.alg $held), $computeLoop]),
+            after, bodyHasCompute)
+      | _ => return (loop, computeLoop, after, bodyHasCompute)
+    pure (loop, computeLoop, env, bodyHasCompute)
   -- `sem` and `scope` choose the memory ordering and do not change a value.
   -- Triton 3.7.1 gives `tl.atomic_cas` no `mask`. `tl.atomic_xchg` has one.
   -- The value it returns on a masked-off lane is read from shared memory
@@ -4523,17 +5078,6 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     return mask
   -- The atomics kept as opaque markers take `mask`, `sem` and `scope`; Triton
   -- rejects any other keyword.
-  let checkOpaqueAtomicKwargs (op : String) (kwargs : TSyntaxArray `tritonMemKwarg) :
-      MacroM Unit := do
-    for kw in kwargs do
-      if ← atomicOrderingKwarg op kw then continue
-      match kw with
-      | `(tritonMemKwarg| $name:ident = $_:tritonExpr) =>
-          unless name.getId.getString! == "mask" do
-            Macro.throwError (op ++ ": unknown kwarg `" ++ name.getId.toString ++
-              "`; Triton rejects any keyword but `mask`, `sem` and `scope`")
-      | _ =>
-          Macro.throwError (op ++ ": Triton rejects any keyword but `mask`, `sem` and `scope`")
   -- Whether an atomic on `p` acts on fp32 or declared fp64 storage, where a
   -- Python float operand is an fp32 constant first.
   let atomicFP32Literal (p : TSyntax `tritonExpr) : MacroM Bool := do
@@ -4562,13 +5106,19 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     -- An RMW's returned value comes from memory, not from its input operand.
     -- Operand storage provenance must not become provenance of that result.
     let input' ← round (← expandExpr env input).forgetStorageWidth
-    ensureAlgorithmOnly opName input'
+    -- A register is read the same way at every precision, so a variable is
+    -- an operand as it stands; a computed float operand is assigned first
+    -- (the statement loop does this).
+    let isRegister (e : EOut) : Bool := match e.term with
+      | `(Op.ref $_ $_ $_) => Bool.true
+      | _ => Bool.false
+    unless isRegister input' do ensureAlgorithmOnly opName input'
     let extra' ←
       match extraInput with
       | none => pure none
       | some extra => do
           let e ← round (← expandExpr env extra).forgetStorageWidth
-          ensureAlgorithmOnly opName e
+          unless isRegister e do ensureAlgorithmOnly opName e
           ensureDType input'.dtype e.dtype opName
           pure (some e)
     let mkTerms (memTerm : TSyntax `term) (targetShape : SInfo) :
@@ -4758,6 +5308,44 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
           else pure v
     | .int => if floating then `(tritonExpr| ($v:tritonExpr).to(tl.int64)) else pure v
     | _ => pure v
+  -- The operand of a returning atomic, converted. One computed from a
+  -- variable is not expanded here: the statement loop assigns it to a
+  -- variable first and gives the atomic that variable, so the operand is
+  -- evaluated at the precision and integer width of the model. The request
+  -- reaches the loop as an error that carries the converted operand.
+  let heldOperand (op : String) (place : Nat) (p v : TSyntax `tritonExpr) :
+      MacroM (TSyntax `tritonExpr) := do
+    -- The address likewise: a pointer that is not a variable, or a region
+    -- with a variable or constant offset, is assigned to a variable first.
+    let pointerHeld ← match ← expandStaticPtrExpr env p with
+      | some sp => pure (match sp.offset with
+          | `(Op.ref $_ $_ $_) => Bool.true
+          | `(Op.constNat $_) => Bool.true
+          | _ => Bool.false)
+      | none => pure Bool.false
+    unless pointerHeld || p.raw[0].isIdent do
+      throw (Macro.Exception.error p.raw atomicPointerPrefix)
+    let converted ← atomicOperand op p v
+    let alreadyHeld := v.raw[0].isIdent &&
+      v.raw[0].getId.toString.startsWith atomicOperandPrefix
+    let mut namesRead := 0
+    for node in converted.raw.topDown do
+      if node.isIdent then namesRead := namesRead + 1
+    if namesRead > 0 && !converted.raw[0].isIdent && !alreadyHeld then
+      throw (Macro.Exception.error converted.raw (atomicOperandPrefix ++ toString place))
+    pure converted
+  -- `tl.atomic_max`, `min`, `and`, `or` and `xor`: the cell is combined with
+  -- the operand, and the value returned is the one the cell held.
+  let expandCombiningAtomic (op : String) (opTerm : TSyntax `term) (bitwise : Bool)
+      (dest : Option Ident) (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg) :
+      MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
+    let mask ← atomicKwargs op kwargs
+    let v ← heldOperand op 3 p v
+    if bitwise then
+      let operand := (← expandExpr env v).forgetStorageWidth
+      unless operand.dtype == DInfo.int || operand.dtype == DInfo.nat do
+        Macro.throwError (op ++ ": a floating element type: Triton combines the bit patterns of the floats, which the DSL does not model")
+    expandAtomicRMWCore op opTerm dest p v none mask
   -- A value read by assignment from a region declared `tl.uint32` is recorded
   -- as unsigned 32-bit in the environment.
   let markUnsignedLoad (p : TSyntax `tritonExpr)
@@ -4991,7 +5579,15 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     if signedRangeBound signedNames e then
       let inferred ← expandExpr env e
       if inferred.forgetStorageWidth.dtype == DInfo.int then return inferred
-    if pinned.contains dest.getId.toString then return ← expandNatExpectedExpr env e
+    -- A name used as an address or a range bound is a natural number when
+    -- its value is one; a signed value keeps its own type.
+    if pinned.contains dest.getId.toString then
+      -- An int32 value that is computed is signed whatever uses it: the
+      -- address conversion happens where the address is formed.
+      let own? ← try pure (some (← expandExpr env e)) catch _ => pure none
+      if let some own := own? then
+        if own.forgetStorageWidth.dtype == DInfo.int then return own
+      return ← expandNatExpectedExpr env e
     expandExpr env e
   let preserveWideLoad (p : TSyntax `tritonExpr) (e : EOut) : MacroM EOut := do
     if e.dtype == .real && (← fpPointerDType? fpSource.regions fpPtrElems p) == some .real then
@@ -5039,7 +5635,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     match width with
     | some width =>
         emitAssign dest (← wrapUnsignedSub width ("uint" ++ toString width ++ " arithmetic") load'.shape out)
-    | none => emitAssign dest (← requireNaturalDifference out)
+    | none =>
+        let source ← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*) - $rhs)
+        emitAssign dest (← signedNaturalDifference env "integer -" source out)
   let expandSelfAddAssign (dest old : Ident) (rhs : TSyntax `tritonExpr) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     if dest.getId.getString! != old.getId.getString! then
@@ -5135,7 +5733,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         { term := eTerm, dtype := lhs.dtype, shape := outShape,
           computeTerm := computeTerm?, computeDType? := computeDType? }
       -- Integer updates are checked like the binary operators they abbreviate.
-      let e' ← signedFit env "integer +" (← `(tritonExpr| $old:ident + $rhs:tritonExpr)) e'
+      let e' ← signedNaturalArith env "integer +" (← `(tritonExpr| $old:ident + $rhs:tritonExpr)) e'
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
       let exprTerm ←
@@ -5568,21 +6166,31 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         env', e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident := tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let mask ← atomicKwargs "tl.atomic_xchg" kwargs
-      let v ← atomicOperand "tl.atomic_xchg" p v
+      let v ← heldOperand "tl.atomic_xchg" 3 p v
       expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) (some i) p v none mask
   | `(tritonStmt| $i:ident := tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       discard <| atomicKwargs "tl.atomic_cas" kwargs
-      let cmp ← atomicOperand "tl.atomic_cas" p cmp
-      let v ← atomicOperand "tl.atomic_cas" p v
+      let cmp ← heldOperand "tl.atomic_cas" 3 p cmp
+      let v ← heldOperand "tl.atomic_cas" 5 p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) (some i) p cmp (some v)
+  | `(tritonStmt| $i:ident = tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      expandCombiningAtomic "tl.atomic_max" (← `(RMWOp.max)) Bool.false (some i) p v kwargs
+  | `(tritonStmt| $i:ident = tl.atomic_min($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      expandCombiningAtomic "tl.atomic_min" (← `(RMWOp.min)) Bool.false (some i) p v kwargs
+  | `(tritonStmt| $i:ident = tl.atomic_and($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      expandCombiningAtomic "tl.atomic_and" (← `(RMWOp.and)) Bool.true (some i) p v kwargs
+  | `(tritonStmt| $i:ident = tl.atomic_or($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      expandCombiningAtomic "tl.atomic_or" (← `(RMWOp.or)) Bool.true (some i) p v kwargs
+  | `(tritonStmt| $i:ident = tl.atomic_xor($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
+      expandCombiningAtomic "tl.atomic_xor" (← `(RMWOp.xor)) Bool.true (some i) p v kwargs
   | `(tritonStmt| $i:ident = tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let mask ← atomicKwargs "tl.atomic_xchg" kwargs
-      let v ← atomicOperand "tl.atomic_xchg" p v
+      let v ← heldOperand "tl.atomic_xchg" 3 p v
       expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) (some i) p v none mask
   | `(tritonStmt| $i:ident = tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       discard <| atomicKwargs "tl.atomic_cas" kwargs
-      let cmp ← atomicOperand "tl.atomic_cas" p cmp
-      let v ← atomicOperand "tl.atomic_cas" p v
+      let cmp ← heldOperand "tl.atomic_cas" 3 p cmp
+      let v ← heldOperand "tl.atomic_cas" 5 p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) (some i) p cmp (some v)
   | `(tritonStmt| $i:ident := tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*) - $rhs:tritonExpr) => do
       expandLoadSubAssign i p kwargs rhs
@@ -5750,7 +6358,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
               { term := eTerm, dtype := lhs.dtype, shape := outShape,
                 computeTerm := computeTerm?, computeDType? := computeDType? }
             -- Integer updates are checked like the binary operators they abbreviate.
-            let e' ← signedFit env "integer +" (← `(tritonExpr| $i:ident + $e:tritonExpr)) e'
+            let e' ← signedNaturalArith env "integer +" (← `(tritonExpr| $i:ident + $e:tritonExpr)) e'
             let dt ← e'.dtype.term
             let sh ← e'.shape.term
             let exprTerm ←
@@ -5842,7 +6450,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         { term := eTerm, dtype := lhs.dtype, shape := outShape,
           computeTerm := computeTerm?, computeDType? := computeDType? }
       -- Integer updates are checked like the binary operators they abbreviate.
-      let e' ← if e'.dtype == .nat then requireNaturalDifference e'
+      let e' ← if e'.dtype == .nat then
+          signedNaturalDifference env "integer -" (← `(tritonExpr| $i:ident - $e:tritonExpr)) e'
         else signedFit env "integer -" (← `(tritonExpr| $i:ident - $e:tritonExpr)) e'
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
@@ -5898,7 +6507,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         { term := eTerm, dtype := lhs.dtype, shape := outShape,
           computeTerm := computeTerm?, computeDType? := computeDType? }
       -- Integer updates are checked like the binary operators they abbreviate.
-      let e' ← signedFit env "integer *" (← `(tritonExpr| $i:ident * $e:tritonExpr)) e'
+      let e' ← signedNaturalArith env "integer *" (← `(tritonExpr| $i:ident * $e:tritonExpr)) e'
       let dt ← e'.dtype.term
       let sh ← e'.shape.term
       let exprTerm ←
@@ -6025,33 +6634,23 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       expandAtomicAdd expandExpr expandStaticPtrExpr env p v kwargs width
         (fp32Literal := ← atomicFP32Literal p)
   | `(tritonStmt| tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      checkOpaqueAtomicKwargs "tl.atomic_max" kwargs
-      discard <| atomicOperand "tl.atomic_max" p v
-      unsupportedAtomic2 "tl.atomic_max" p v
+      expandCombiningAtomic "tl.atomic_max" (← `(RMWOp.max)) Bool.false none p v kwargs
   | `(tritonStmt| tl.atomic_min($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      checkOpaqueAtomicKwargs "tl.atomic_min" kwargs
-      discard <| atomicOperand "tl.atomic_min" p v
-      unsupportedAtomic2 "tl.atomic_min" p v
+      expandCombiningAtomic "tl.atomic_min" (← `(RMWOp.min)) Bool.false none p v kwargs
   | `(tritonStmt| tl.atomic_and($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      checkOpaqueAtomicKwargs "tl.atomic_and" kwargs
-      discard <| atomicOperand "tl.atomic_and" p v
-      unsupportedAtomic2 "tl.atomic_and" p v
+      expandCombiningAtomic "tl.atomic_and" (← `(RMWOp.and)) Bool.true none p v kwargs
   | `(tritonStmt| tl.atomic_or($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      checkOpaqueAtomicKwargs "tl.atomic_or" kwargs
-      discard <| atomicOperand "tl.atomic_or" p v
-      unsupportedAtomic2 "tl.atomic_or" p v
+      expandCombiningAtomic "tl.atomic_or" (← `(RMWOp.or)) Bool.true none p v kwargs
   | `(tritonStmt| tl.atomic_xor($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
-      checkOpaqueAtomicKwargs "tl.atomic_xor" kwargs
-      discard <| atomicOperand "tl.atomic_xor" p v
-      unsupportedAtomic2 "tl.atomic_xor" p v
+      expandCombiningAtomic "tl.atomic_xor" (← `(RMWOp.xor)) Bool.true none p v kwargs
   | `(tritonStmt| tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let mask ← atomicKwargs "tl.atomic_xchg" kwargs
-      let v ← atomicOperand "tl.atomic_xchg" p v
+      let v ← heldOperand "tl.atomic_xchg" 3 p v
       expandAtomicRMWCore "tl.atomic_xchg" (← `(RMWOp.xchg)) none p v none mask
   | `(tritonStmt| tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       discard <| atomicKwargs "tl.atomic_cas" kwargs
-      let cmp ← atomicOperand "tl.atomic_cas" p cmp
-      let v ← atomicOperand "tl.atomic_cas" p v
+      let cmp ← heldOperand "tl.atomic_cas" 3 p cmp
+      let v ← heldOperand "tl.atomic_cas" 5 p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) none p cmp (some v)
   | `(tritonStmt| tl.async_copy($dst:tritonExpr, $src:tritonExpr $[, $_kwargs:tritonMemKwarg]*)) => do
       discard <| expandExpr env dst
@@ -6184,7 +6783,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| for $i:ident in range(0, $($stop:term), $($step:term)) { $stmts:tritonStmt* }) => do
       let startExpr ← `(tritonExpr| 0)
       let stopExpr ← `(tritonExpr| $($stop:term))
-      if signedBounds startExpr stopExpr then
+      if ← signedBounds startExpr stopExpr then
         return ← expandSignedRange i startExpr stopExpr (← `(tritonExpr| $($step:term))) stmts
       let nameLit ← identAsStr i
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
@@ -6195,14 +6794,16 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         ← `(ComputeStmt.forRange $nameLit 0 $stop $step [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range($stop:tritonExpr) { $stmts:tritonStmt* }) => do
       let startExpr ← `(tritonExpr| 0)
-      if signedBounds startExpr stop then
+      if ← signedBounds startExpr stop then
         return ← expandSignedRange i startExpr stop (← `(tritonExpr| 1)) stmts
       let nameLit ← identAsStr i
-      let stop' ← expandNatExpectedExpr env stop
+      -- A bound that is a signed value, such as an int64 sum or
+      -- `pid + -1`, makes the loop the signed one.
+      let natural? ← try pure (some (← expandNatExpectedExpr env stop)) catch _ => pure none
+      let some stop' := natural? |
+        return ← expandSignedRange i startExpr stop (← `(tritonExpr| 1)) stmts
       ensureShape SInfo.scalar stop'.shape "range stop"
-      let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      -- Triton gives the index the promoted type of the bounds.
-      let bodyEnv := markWideIndex (signedWidthIn env (Inference.regionSignedWidth? regionDTypes) stop == some 64) bodyEnv
+      let bodyEnv := markRangeIndex [startExpr, stop] ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       checkLoopCarried bodyEnv loopExitEnv
@@ -6214,7 +6815,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| for $i:ident in range($($start:term), $($stop:term), $($step:term)) { $stmts:tritonStmt* }) => do
       let startExpr ← `(tritonExpr| $($start:term))
       let stopExpr ← `(tritonExpr| $($stop:term))
-      if signedBounds startExpr stopExpr then
+      if ← signedBounds startExpr stopExpr then
         return ← expandSignedRange i startExpr stopExpr (← `(tritonExpr| $($step:term))) stmts
       let nameLit ← identAsStr i
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
@@ -6224,16 +6825,22 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (← `(Stmt.forRange $nameLit $start $stop $step [$algBody,*]),
         ← `(ComputeStmt.forRange $nameLit $start $stop $step [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr) { $stmts:tritonStmt* }) => do
-      if signedBounds start stop then
+      if ← signedBounds start stop then
+        return ← expandSignedRange i start stop (← `(tritonExpr| 1)) stmts
+      -- A bound that is a signed value and not a natural number.
+      let signedBound ← try
+          discard <| expandNatExpectedExpr env start
+          discard <| expandNatExpectedExpr env stop
+          pure Bool.false
+        catch _ => pure Bool.true
+      if signedBound then
         return ← expandSignedRange i start stop (← `(tritonExpr| 1)) stmts
       let nameLit ← identAsStr i
       let start' ← expandNatExpectedExpr env start
       let stop' ← expandNatExpectedExpr env stop
       ensureShape SInfo.scalar start'.shape "range start"
       ensureShape SInfo.scalar stop'.shape "range stop"
-      let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      -- Triton gives the index the promoted type of the bounds.
-      let bodyEnv := markWideIndex (signedWidthIn env (Inference.regionSignedWidth? regionDTypes) start == some 64 || signedWidthIn env (Inference.regionSignedWidth? regionDTypes) stop == some 64) bodyEnv
+      let bodyEnv := markRangeIndex [start, stop] ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       checkLoopCarried bodyEnv loopExitEnv
@@ -6242,38 +6849,19 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         ← `(ComputeStmt.forRangeDyn $nameLit $start'.term $stop'.term $one [$computeBody,*]),
         env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, -$stop:tritonExpr, -$step:tritonExpr) { $stmts:tritonStmt* }) => do
-      let nameLit ← identAsStr i
-      let name := i.getId.toString
-      let revName := "__rev_" ++ name
-      let revNameLit : TSyntax `term := Syntax.mkStrLit revName
-      let start' ← expandIntExpectedExpr env start
-      let stop' ← expandIntExpectedExpr env stop
-      let step' ← expandNatExpectedExpr env step
-      ensureShape SInfo.scalar start'.shape "reverse range start"
-      ensureShape SInfo.scalar stop'.shape "reverse range stop"
-      ensureShape SInfo.scalar step'.shape "reverse range step"
-      let bodyEnv :=
-        (name, DInfo.int, SInfo.scalar, none) ::
-        (revName, DInfo.int, SInfo.scalar, none) :: env
-      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
-        expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
-        (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
-      -- Mirror the signed interval: j = -i runs from -start to -stop.
-      -- The interpreter captures all bounds once, including for an empty loop.
-      let zero ← `(Op.constInt 0)
-      let lower ← `(Op.sub NumericDType.int Broadcast.nil $zero $start'.term)
-      let revRef ← `(Op.ref TileDType.int [] $revNameLit)
-      let idxTerm ← `(Op.sub NumericDType.int Broadcast.nil $zero $revRef)
-      let idxAssign ← `(Stmt.assign TileDType.int [] $nameLit $idxTerm)
-      let computeIdxAssign ←
-        `(ComputeStmt.assign TileDType.int [] $nameLit (ComputeExpr.alg $idxTerm))
-      pure (← `(Stmt.forRangeInt $revNameLit $lower $stop'.term $step'.term [$idxAssign, $algBody,*]),
-        ← `(ComputeStmt.forRangeInt $revNameLit $lower $stop'.term $step'.term
-              [$computeIdxAssign, $computeBody,*]),
-        env, bodyHasCompute)
+      expandReverseRange i start stop step Bool.true stmts
+  | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, -$step:tritonExpr) { $stmts:tritonStmt* }) => do
+      expandReverseRange i start stop step Bool.false stmts
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, $step:tritonExpr) { $stmts:tritonStmt* }) => do
-      if signedBounds start stop then
+      if ← signedBounds start stop then
+        return ← expandSignedRange i start stop step stmts
+      -- A bound that is a signed value and not a natural number.
+      let signedBound ← try
+          discard <| expandNatExpectedExpr env start
+          discard <| expandNatExpectedExpr env stop
+          pure Bool.false
+        catch _ => pure Bool.true
+      if signedBound then
         return ← expandSignedRange i start stop step stmts
       let nameLit ← identAsStr i
       let start' ← expandNatExpectedExpr env start
@@ -6282,9 +6870,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ensureShape SInfo.scalar start'.shape "range start"
       ensureShape SInfo.scalar stop'.shape "range stop"
       ensureShape SInfo.scalar step'.shape "range step"
-      let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
-      -- Triton gives the index the promoted type of the bounds.
-      let bodyEnv := markWideIndex (signedWidthIn env (Inference.regionSignedWidth? regionDTypes) start == some 64 || signedWidthIn env (Inference.regionSignedWidth? regionDTypes) stop == some 64 || signedWidthIn env (Inference.regionSignedWidth? regionDTypes) step == some 64) bodyEnv
+      let bodyEnv := markRangeIndex [start, stop, step] ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
       checkLoopCarried bodyEnv loopExitEnv
@@ -6368,10 +6954,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ensureDType .bool cond'.dtype "tl.if condition"
       ensureShape SInfo.scalar cond'.shape "tl.if condition"
       let thenBaseEnv := env
-      let (algThen, computeThen, thenEnv, thenHasCompute) ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
-        (withStaticBool env facts cond Bool.true) thenStmts.toList
-      let (algElse, computeElse, elseEnv, elseHasCompute) ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
-        (withStaticBool env facts cond Bool.false) elseStmts.toList
+      let ((algThen, computeThen, thenEnv, thenHasCompute), (algElse, computeElse, elseEnv, elseHasCompute)) ←
+        expandIfBranches cond thenStmts.toList elseStmts.toList
       let nextEnv ←
         if staticBoolCond? env cond then
           pure (mergeStaticBranchEnv thenBaseEnv thenEnv elseEnv)
@@ -6385,8 +6969,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let cond' ← expandBoolCondition env cond
       ensureDType .bool cond'.dtype "tl.if condition"
       ensureShape SInfo.scalar cond'.shape "tl.if condition"
-      let (algBody, computeBody, bodyEnv, bodyHasCompute) ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
-        (withStaticBool env facts cond Bool.true) stmts.toList
+      let ((algBody, computeBody, bodyEnv, bodyHasCompute), _) ← expandIfBranches cond stmts.toList []
       let bodyEnv ←
         if staticBoolCond? env cond then pure bodyEnv
         else joinRuntimeBranchEnv "tl.if" env bodyEnv env
@@ -6416,20 +6999,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let cond' ← expandBoolCondition env cond
       ensureDType .bool cond'.dtype "if condition"
       ensureShape SInfo.scalar cond'.shape "if condition"
-      let expandBranches (thenList elseList : List (TSyntax `tritonStmt)) := do
-        let thenResult ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
-          (withStaticBool env facts cond Bool.true) thenList
-        let elseResult ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
-          (withStaticBool env facts cond Bool.false) elseList
-        pure (thenResult, elseResult)
-      let mut branches ← expandBranches thenStmts.toList elseStmts.toList
-      if !staticBoolCond? env cond then
-        let thenNames := naturalBesideLiteralNames env branches.1.2.2.1 branches.2.2.2.1
-        let elseNames := naturalBesideLiteralNames env branches.2.2.2.1 branches.1.2.2.1
-        if !thenNames.isEmpty || !elseNames.isEmpty then
-          branches ← expandBranches (← convertAssignmentsToInt32 thenNames thenStmts.toList)
-            (← convertAssignmentsToInt32 elseNames elseStmts.toList)
-      let ((algThen, computeThen, thenEnv, thenHasCompute), (algElse, computeElse, elseEnv, elseHasCompute)) := branches
+      let ((algThen, computeThen, thenEnv, thenHasCompute), (algElse, computeElse, elseEnv, elseHasCompute)) ←
+        expandIfBranches cond thenStmts.toList elseStmts.toList
       let nextEnv ←
         if staticBoolCond? env cond then
           pure (mergeStaticBranchEnv env thenEnv elseEnv)
@@ -6443,14 +7014,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let cond' ← expandBoolCondition env cond
       ensureDType .bool cond'.dtype "if condition"
       ensureShape SInfo.scalar cond'.shape "if condition"
-      let mut body ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
-        (withStaticBool env facts cond Bool.true) stmts.toList
-      if !staticBoolCond? env cond then
-        let names := naturalBesideLiteralNames env body.2.2.1 env
-        if !names.isEmpty then
-          body ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems
-            (withStaticBool env facts cond Bool.true) (← convertAssignmentsToInt32 names stmts.toList)
-      let (algBody, computeBody, bodyEnv, bodyHasCompute) := body
+      let ((algBody, computeBody, bodyEnv, bodyHasCompute), _) ← expandIfBranches cond stmts.toList []
       let bodyEnv ←
         if staticBoolCond? env cond then pure bodyEnv
         else joinRuntimeBranchEnv "if" env bodyEnv env
@@ -6500,16 +7064,57 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
   match stmts with
   | [] => pure (#[], #[], env, Bool.false)
   | st :: rest => do
+      let entryEnv := env
       if Inference.isRegionDirective st || st.raw.getKind == ``tritonCallSignature ||
           (st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
             st.raw[0].getAtomVal.trimAscii.toString == "tl.lowered_while") then
         return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts rest
+      -- A loop that assigns a signed value to a variable held as a natural
+      -- number: the variable is converted before the loop. In Triton both
+      -- are the same integer type.
+      if st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
+          ["for", "tl.for"].contains st.raw[0].getAtomVal.trimAscii.toString then
+        let carried : Option String ←
+          try
+            discard <| expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
+            pure none
+          catch
+            | .error _ message =>
+                if message.startsWith loopSignedCarryPrefix then
+                  pure (some (message.drop loopSignedCarryPrefix.length).toString)
+                else pure none
+            | _ => pure none
+        if let some name := carried then
+          unless env.any (fun e => e.1 == name) do
+            return ← expandStmts ((loopIndexRetypedPrefix ++ name, DInfo.nat, SInfo.scalar, none) :: env)
+              pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts (st :: rest)
+          let x := mkIdent (Name.mkSimple name)
+          let first ← if envSignedWidth? env name == some 64 then
+              `(tritonStmt| $x:ident = tl.cast($x:ident, tl.int64))
+            else `(tritonStmt| $x:ident = tl.cast($x:ident, tl.int32))
+          return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+            (first :: st :: rest)
       -- Triton unrolls `tl.static_range`: each iteration is the body with the
       -- index bound to a Python integer, so a variable may change type from
       -- one iteration to the next and is still defined after the loop. The
       -- DSL keeps the loop as a loop over typed registers when that is
       -- possible, and otherwise expands the iterations one after another.
       if let `(tritonStmt| for $i:ident in tl.static_range($n:num) { $body:tritonStmt* }) := st then
+        -- The index of `tl.static_range` is a Python integer with a known
+        -- value in each iteration: the body is checked with the first and
+        -- the last one.
+        if n.getNat > 0 then
+          for value in [0, n.getNat - 1] do
+            let literal := Syntax.mkNumLit (toString value)
+            for statement in body do
+              let replaced ← statement.raw.replaceM fun node => do
+                match (⟨node⟩ : TSyntax `tritonExpr) with
+                | `(tritonExpr| $j:ident) =>
+                    if j.getId == i.getId then return some (← `(tritonExpr| $literal:num)).raw
+                    else return none
+                | _ => return none
+              rejectNonrepresentableInteger env
+                (fun name => regionDTypes.any (·.1 == name) || ptrElems.any (·.1 == name)) replaced
         if n.getNat ≤ 64 then
           let loop ← `(tritonStmt| tl.static_range $i:ident in $n:num { $body:tritonStmt* })
           let mut unrolled : Array (TSyntax `tritonStmt) := #[]
@@ -6668,6 +7273,170 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                     | none => pure env
                 | none => pure env
             | _ => pure env
+          -- A negative literal added to a pointer is a subtraction.
+          -- A pointer expression: a pointer name and offsets added to it,
+          -- with no call in it.
+          let namesPointer (node : Syntax) : Bool :=
+            (node.find? fun n => n.isIdent &&
+              (regionDTypes.any (·.1 == n.getId.toString) || ptrElems.any (·.1 == n.getId.toString))).isSome &&
+            (node.find? fun n => n.isAtom && n.getAtomVal.trimAscii.toString.endsWith "(" &&
+              n.getAtomVal.trimAscii.toString != "(").isNone
+          let st : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node => do
+            match (⟨node⟩ : TSyntax `tritonExpr) with
+            | `(tritonExpr| $p:tritonExpr + -$n:num) | `(tritonExpr| $p:tritonExpr + (-$n:num)) =>
+                if namesPointer p.raw && n.getNat ≤ 2 ^ 63 then return some (← `(tritonExpr| $p - $n:num)).raw
+                else return none
+            | _ => return none⟩
+          -- An operand of a returning atomic that is computed from a variable
+          -- is assigned to a variable first, converted to the element type as
+          -- Triton converts it (see `heldOperand`).
+          let returningAtomics := ["tl.atomic_xchg(", "tl.atomic_max(", "tl.atomic_min(",
+            "tl.atomic_and(", "tl.atomic_or(", "tl.atomic_xor(", "tl.atomic_cas("]
+          let atomicCall? : Option Syntax := match st with
+            | `(tritonStmt| $_:ident = $value:tritonExpr) => some value.raw
+            | _ => some st.raw
+          if let some call := atomicCall? then
+            -- A tensor-descriptor atomic is the pointer atomic on its lanes;
+            -- its operand is the fifth argument of the internal statement.
+            let descriptorWrite := call.getNumArgs ≥ 10 && call[0].isAtom &&
+              call[0].getAtomVal.trimAscii.toString == "tl.__descriptor_write("
+            if descriptorWrite || (call.getNumArgs ≥ 4 && call[0].isAtom &&
+                returningAtomics.contains call[0].getAtomVal.trimAscii.toString) then
+              let request : Option (Syntax × Nat) ←
+                try
+                  discard <| expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
+                  pure none
+                catch
+                  | .error converted message =>
+                      if message.startsWith atomicOperandPrefix then
+                        pure (some (converted, (message.drop atomicOperandPrefix.length).toString.toNat!))
+                      else pure none
+                  | _ => pure none
+              let pointerRequest ←
+                try
+                  discard <| expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
+                  pure Bool.false
+                catch
+                  | .error _ message => pure (message == atomicPointerPrefix)
+                  | _ => pure Bool.false
+              if pointerRequest then
+                let pointer := if descriptorWrite then call[5] else call[1]
+                let earlier := (env.filter fun entry => entry.1.startsWith atomicPointerPrefix).length
+                let held := mkIdent (Name.mkSimple (atomicPointerPrefix ++ toString earlier))
+                let heldValue ← `(tritonExpr| $held:ident)
+                let pointerSyntax : TSyntax `tritonExpr := ⟨pointer⟩
+                let first ← `(tritonStmt| $held:ident = $pointerSyntax:tritonExpr)
+                let second : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node =>
+                  if node == pointer then return some heldValue.raw else return none⟩
+                return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                  (first :: second :: rest)
+              if let some (converted, place) := request then
+                let operand := if descriptorWrite then call[9] else call[place]
+                let converted : TSyntax `tritonExpr := ⟨converted⟩
+                let earlier := (env.filter fun entry => entry.1.startsWith atomicOperandPrefix).length
+                let held := mkIdent (Name.mkSimple (atomicOperandPrefix ++ toString earlier))
+                let heldValue ← `(tritonExpr| $held:ident)
+                let first ← `(tritonStmt| $held:ident = $converted:tritonExpr)
+                let second : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node =>
+                  if node == operand then return some heldValue.raw else return none⟩
+                return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                  (first :: second :: rest)
+              -- A computed `mask=` likewise.
+              -- A descriptor's mask is the fourth argument of its statement; it
+              -- is hoisted for the atomics that return a value.
+              let descriptorReturning := descriptorWrite && call[1].isStrLit?.any fun method =>
+                ["atomic_min", "atomic_max", "atomic_and", "atomic_or", "atomic_xor"].contains method
+              if !descriptorWrite || descriptorReturning then
+                let mut maskExpr? : Option Syntax := if descriptorWrite then some call[7] else none
+                for node in call.topDown do
+                  if maskExpr?.isNone && node.getNumArgs == 3 && node[0].isIdent &&
+                      node[0].getId == `mask && node[1].isAtom then
+                    maskExpr? := some node[2]
+                if let some maskExpr := maskExpr? then
+                  let mut maskNames := 0
+                  for node in maskExpr.topDown do
+                    if node.isIdent then maskNames := maskNames + 1
+                  if maskNames > 0 && !maskExpr[0].isIdent then
+                    let earlier := (env.filter fun entry => entry.1.startsWith atomicMaskPrefix).length
+                    let held := mkIdent (Name.mkSimple (atomicMaskPrefix ++ toString earlier))
+                    let heldValue ← `(tritonExpr| $held:ident)
+                    let maskSyntax : TSyntax `tritonExpr := ⟨maskExpr⟩
+                    let first ← `(tritonStmt| $held:ident = $maskSyntax:tritonExpr)
+                    let second : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node =>
+                      if node == maskExpr then return some heldValue.raw else return none⟩
+                    return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                      (first :: second :: rest)
+          -- `v = tl.atomic_add(P, x)`: the value is the one the cell held. The
+          -- cell is read, then the sum is written, as two statements: one
+          -- program runs alone in the model, so nothing comes between them.
+          -- The sum keeps the integer wrap and float rounding of the
+          -- statement `tl.atomic_add`.
+          if let `(tritonStmt| $target:ident = tl.atomic_add($p:tritonExpr, $v:tritonExpr
+              $[, $kwargs:tritonMemKwarg]*)) := st then
+            let earlier := (env.filter fun entry => entry.1.startsWith atomicValuePrefix).length
+            let held := mkIdent (Name.mkSimple (atomicValuePrefix ++ toString earlier))
+            let maskKwarg? := kwargs.find? fun kwarg =>
+              kwarg.raw.getNumArgs == 3 && kwarg.raw[0].isIdent && kwarg.raw[0].getId == `mask
+            let first ← match maskKwarg? with
+              | some maskKwarg => `(tritonStmt| $held:ident = tl.load($p:tritonExpr, $maskKwarg:tritonMemKwarg))
+              | none => `(tritonStmt| $held:ident = tl.load($p:tritonExpr))
+            let second ← `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+            let third ← `(tritonStmt| $target:ident = $held:ident)
+            return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+              (first :: second :: third :: rest)
+          -- The value of an atomic used inside a
+          -- larger expression: the atomic runs first and the expression
+          -- reads its value. This is the order of evaluation when no other
+          -- memory operation is written before it in the statement.
+          if let `(tritonStmt| $target:ident = $value:tritonExpr) := st then
+            let isAtomic (node : Syntax) : Bool :=
+              node.getNumArgs ≥ 1 && node[0].isAtom &&
+                ["tl.atomic_xchg(", "tl.atomic_cas(", "tl.atomic_add(", "tl.atomic_max(", "tl.atomic_min(",
+                  "tl.atomic_and(", "tl.atomic_or(", "tl.atomic_xor("].contains node[0].getAtomVal.trimAscii.toString
+            let memoryCalls := Id.run do
+              let mut count := 0
+              for node in value.raw.topDown do
+                if node.isAtom && ["tl.load(", "tl.atomic_xchg(", "tl.atomic_cas(", "tl.atomic_add(", "tl.atomic_max(",
+                    "tl.atomic_min(", "tl.atomic_and(", "tl.atomic_or(", "tl.atomic_xor("].contains
+                    node.getAtomVal.trimAscii.toString then
+                  count := count + 1
+              return count
+            if !isAtomic value.raw && memoryCalls == 1 then
+              if let some atomic := value.raw.find? isAtomic then
+                let earlier := (env.filter fun entry => entry.1.startsWith "__atomic_value_").length
+                let held := mkIdent (Name.mkSimple ("__atomic_value_" ++ toString earlier))
+                let atomicValue : TSyntax `tritonExpr := ⟨atomic⟩
+                let first ← `(tritonStmt| $held:ident = $atomicValue:tritonExpr)
+                let heldValue ← `(tritonExpr| $held:ident)
+                let reading : TSyntax `tritonExpr := ⟨← value.raw.replaceM fun node =>
+                  if node == atomic then return some heldValue.raw else return none⟩
+                let second ← `(tritonStmt| $target:ident = $reading:tritonExpr)
+                return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                  (first :: second :: rest)
+          -- The same for an atomic value written as an argument of a store or
+          -- of another atomic: Triton evaluates the argument, then the call.
+          let memoryStatements := ["tl.store(", "tl.atomic_add(", "tl.atomic_xchg(", "tl.atomic_cas(",
+            "tl.atomic_max(", "tl.atomic_min(", "tl.atomic_and(", "tl.atomic_or(", "tl.atomic_xor("]
+          if st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
+              memoryStatements.contains st.raw[0].getAtomVal.trimAscii.toString then
+            let valueCalls := ["tl.load(", "tl.atomic_xchg(", "tl.atomic_cas(", "tl.atomic_add(",
+              "tl.atomic_max(", "tl.atomic_min(", "tl.atomic_and(", "tl.atomic_or(", "tl.atomic_xor("]
+            let mut inner : Array Syntax := #[]
+            for node in st.raw.topDown do
+              if node != st.raw && node.getNumArgs ≥ 1 && node[0].isAtom &&
+                  valueCalls.contains node[0].getAtomVal.trimAscii.toString then
+                inner := inner.push node
+            if inner.size == 1 && inner[0]![0].getAtomVal.trimAscii.toString != "tl.load(" then
+              let atomic := inner[0]!
+              let earlier := (env.filter fun entry => entry.1.startsWith atomicArgumentPrefix).length
+              let held := mkIdent (Name.mkSimple (atomicArgumentPrefix ++ toString earlier))
+              let atomicValue : TSyntax `tritonExpr := ⟨atomic⟩
+              let first ← `(tritonStmt| $held:ident = $atomicValue:tritonExpr)
+              let heldValue ← `(tritonExpr| $held:ident)
+              let second : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node =>
+                if node == atomic then return some heldValue.raw else return none⟩
+              return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                (first :: second :: rest)
           let st ← unsignedAssignment env st (Inference.regionUnsignedWidth? regionDTypes)
           -- Triton 3.7.1 rejects `return` inside a `for` or `while` loop.
           let loopHead := st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
@@ -6697,8 +7466,73 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                   `(tritonStmt| $i:ident = $value:tritonExpr)
                 else pure st
             | _ => pure st
-          let (algTerm, computeTerm, nextEnv, stmtHasCompute) ←
-            expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
+          -- `a op= e` is `a = a op e` in Python.
+          let st ← (do
+            let raw := st.raw
+            let operation? : Option String :=
+              if raw.isOfKind ``tritonAugFloorDiv then some "//"
+              else if raw.isOfKind ``tritonAugMod then some "%"
+              else if raw.isOfKind ``tritonAugAnd then some "&"
+              else if raw.isOfKind ``tritonAugOr then some "|"
+              else if raw.isOfKind ``tritonAugXor then some "^"
+              else if raw.isOfKind ``tritonAugShl then some "<<"
+              else if raw.isOfKind ``tritonAugShr then some ">>"
+              else none
+            match operation? with
+            | none => pure st
+            | some operation =>
+                let i : Ident := ⟨raw[0]⟩
+                let e : TSyntax `tritonExpr := ⟨raw[raw.getNumArgs - 1]⟩
+                -- A written integer stays one; any other operand is one
+                -- operand whatever operators it holds.
+                let e : TSyntax `tritonExpr ←
+                  if (writtenIntegerValue? e).isSome then pure e else `(tritonExpr| ($e))
+                match operation with
+                | "//" => `(tritonStmt| $i:ident = $i:ident // $e)
+                | "%" => `(tritonStmt| $i:ident = $i:ident % $e)
+                | "&" => `(tritonStmt| $i:ident = $i:ident & $e)
+                | "|" => `(tritonStmt| $i:ident = $i:ident | $e)
+                | "^" => `(tritonStmt| $i:ident = $i:ident ^ $e)
+                | "<<" => `(tritonStmt| $i:ident = $i:ident << $e)
+                | _ => `(tritonStmt| $i:ident = $i:ident >> $e))
+          -- A Python integer a statement assigns, stores or loops over is
+          -- made a tensor.
+          -- The index of an unrolled `tl.static_range` loop is read as the
+          -- integer it is in this iteration.
+          let written ← if env.any (fun entry => entry.1.startsWith "python integer: ") then
+              substitutePythonIntegers env st.raw
+            else pure st.raw
+          rejectNonrepresentableInteger env
+            (fun name => regionDTypes.any (·.1 == name) || ptrElems.any (·.1 == name)) written
+          -- A runtime `if` that assigns a signed int32 value to a variable
+          -- held as a natural int32 value on one path only: the variable is
+          -- converted before the `if`. In Triton both are the same type.
+          let expanded ←
+            try
+              pure (Sum.inl (← expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st))
+            catch failure =>
+              match failure with
+              | .error _ message =>
+                  if message.startsWith branchSignedCarryPrefix then
+                    pure (Sum.inr (Bool.false, (message.drop branchSignedCarryPrefix.length).toString))
+                  -- The same for a loop that reaches this point in another
+                  -- spelling than `for` (a `while` loop, a lowered one).
+                  else if message.startsWith loopSignedCarryPrefix then
+                    pure (Sum.inr (Bool.true, (message.drop loopSignedCarryPrefix.length).toString))
+                  else throw failure
+              | _ => throw failure
+          let (algTerm, computeTerm, nextEnv, stmtHasCompute) ← match expanded with
+            | .inl result => pure result
+            | .inr (loop, name) =>
+                if loop && !entryEnv.any (fun e => e.1 == name) then
+                  return ← expandStmts ((loopIndexRetypedPrefix ++ name, DInfo.nat, SInfo.scalar, none) :: entryEnv)
+                    pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts (st :: rest)
+                let x := mkIdent (Name.mkSimple name)
+                let first ← if envSignedWidth? entryEnv name == some 64 then
+                    `(tritonStmt| $x:ident = tl.cast($x:ident, tl.int64))
+                  else `(tritonStmt| $x:ident = tl.cast($x:ident, tl.int32))
+                return ← expandStmts entryEnv pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                  (first :: st :: rest)
           -- The uint32 record follows the value through arithmetic and through
           -- pointer variables.
           let nextEnv := followUnsigned env nextEnv (Inference.regionUnsignedWidth? regionDTypes) st
@@ -6732,6 +7566,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                           else nextEnv
                 | [] => nextEnv
             | _ => nextEnv
+          -- Every assigned integer variable has a Triton type.
+          let nextEnv := recordAssignedIntegerTypes env nextEnv st
           -- After a `range` loop its index name is undefined in Triton. A
           -- lowered `while` carries the record its lowering wrote, and its
           -- counter stays defined.
@@ -7025,8 +7861,27 @@ elab_rules : term
       let localRegionDTypes ← collectLocalRegionDTypes
       let natEqAliases ← collectLocalNatEqAliases
       let finiteSourceExternalNames ← collectFiniteSourceExternalNames
+      -- `t[K]`: a named constant that chooses a component of a tuple is a
+      -- number when the kernel is read, as it is when Triton compiles.
+      let mut constantIndices : List (Syntax × Syntax) := []
+      for st in stmts do
+        for node in st.raw.topDown do
+          if let `(tritonExpr| $x:tritonExpr[$k:ident]) := (⟨node⟩ : TSyntax `tritonExpr) then
+            let value ← try
+                let value ← whnf (← elabTermEnsuringType k (mkConst ``Nat))
+                pure (value.nat? <|> value.rawNatLit?)
+              catch _ => pure none
+            match value with
+            | some n =>
+                let literal : TSyntax `num := ⟨Syntax.mkNumLit (toString n)⟩
+                constantIndices := (node, (← `(tritonExpr| $x:tritonExpr[$literal:num])).raw) :: constantIndices
+            | none =>
+                throwErrorAt node "the index `{k.getId}` has no value known when the kernel is read: \
+                  the type of `{x.raw.reprint.getD ""}[{k.getId}]` would depend on it"
       let expanded ← liftMacroM do
         let resolved ← (expandDescriptorForms (mkNullNode (stmts.map (·.raw)))).run' #[]
+        let resolved ← (expandTupleVariables (← resolved.replaceM fun node =>
+          pure ((constantIndices.find? (·.1 == node)).map (·.2)))).run' []
         let swizzled := (← expandSwizzleBindings resolved).getArgs
         let sourceStmts ← swizzled.toList.mapM fun st => do
           return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st)⟩ : TSyntax `tritonStmt)

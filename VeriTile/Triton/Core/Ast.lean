@@ -113,6 +113,9 @@ inductive RMWOp where
   | min
   | xchg
   | cas
+  | and
+  | or
+  | xor
   deriving DecidableEq, BEq, Repr
 
 /-- Explicit precision for indexed reductions returning natural coordinates.

@@ -42,6 +42,9 @@ open VeriTile.Triton.Random (IntegerType)
 
 private structure Info where
   machine : Option IntegerType := none
+  /-- For a written integer: the type Triton gives it where it becomes a
+  tensor by itself, as a seed does. -/
+  tensorType : Option IntegerType := none
   constant : Option (TSyntax `term) := none
   literal : Option Nat := none
   arangeSize : Bool := Bool.false
@@ -115,6 +118,8 @@ private def literalArangeSize (n : Nat) : Bool :=
 private def literalInfo (n : Nat) : MacroM Info := do
   let t : TSyntax `term := ⟨Syntax.mkNumLit (toString n)⟩
   return { machine := if n < 2^31 then some .i32 else none
+           tensorType := if n < 2^31 then some .i32 else if n < 2^32 then some .u32
+             else if n < 2^63 then some .i64 else if n < 2^64 then some .u64 else none
            constant := some t, literal := some n, arangeSize := literalArangeSize n }
 
 /-- Only rooted constants are recognized: a local function with a matching
@@ -211,6 +216,9 @@ private partial def exprInfo (ctx : Ctx) (e : TSyntax `tritonExpr) : MacroM Info
   match e with
   | `(tritonExpr| $n:num) => literalInfo n.getNat
   | `(tritonExpr| $($t:term)) => termInfo t
+  | `(tritonExpr| -$n:num) =>
+      return { tensorType := if n.getNat ≤ 2^31 then some .i32
+                 else if n.getNat ≤ 2^63 then some .i64 else none }
   | `(tritonExpr| $i:ident) => return { ctx.lookup i with externalInput := Bool.false }
   | `(tritonExpr| ($a:tritonExpr)) => exprInfo ctx a
   | `(tritonExpr| tl.program_id($axisExpr:tritonExpr))
@@ -327,7 +335,8 @@ private partial def containsReservedDirectName (raw : Syntax) : Bool :=
 
 private def directProfile (ctx : Ctx) (seed c0 c1 c2 c3 : TSyntax `tritonExpr) :
     MacroM (TSyntax `term) := do
-  let some seedType := (← exprInfo ctx seed).machine |
+  let seedInfo ← exprInfo ctx seed
+  let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
     Macro.throwError "tl.philox: seed requires an explicit supported source integer profile"
   let seedType ← integerTerm seedType
   let wordType (operand : TSyntax `tritonExpr) : MacroM (TSyntax `term) := do
@@ -387,7 +396,8 @@ private partial def rewriteUnsignedArithmetic (ctx : Ctx) (multiply : Bool)
 
 private partial def rewriteRand (ctx : Ctx) (seed offsets : TSyntax `tritonExpr)
     (rounds : Option (TSyntax `tritonExpr)) : MacroM Syntax := do
-  let some seedType := (← exprInfo ctx seed).machine |
+  let seedInfo ← exprInfo ctx seed
+  let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
     Macro.throwError
       "tl.rand: seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer"
   let some offsetType := (← exprInfo ctx offsets).machine |
@@ -408,7 +418,8 @@ and `offset_hi = (offset >> 32).to(tl.uint32)` for a 64-bit offset, `_0`
 otherwise. -/
 private partial def randintWords (ctx : Ctx) (who : String) (seed offset : TSyntax `tritonExpr)
     (rounds : Option (TSyntax `tritonRoundsArg)) : MacroM (Array (TSyntax `tritonExpr)) := do
-  let some seedType := (← exprInfo ctx seed).machine |
+  let seedInfo ← exprInfo ctx seed
+  let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
     Macro.throwError (who ++ ": seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer")
   let some offsetType := (← exprInfo ctx offset).machine |
     Macro.throwError (who ++ ": offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter")

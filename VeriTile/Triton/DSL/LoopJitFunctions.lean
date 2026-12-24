@@ -314,6 +314,8 @@ private partial def lowerElements (values : List (Name × Syntax)) (raw : Syntax
     let (body,results,locals) ← validate parameters helperConstants source
     functions:=functions++[⟨name,parameters,helperConstants,body,results,locals⟩]
   let body ← parse (← sourceText stx.getArgs.back!)
+  let body ← liftMacroM (StatementJitFunctions.tupleCallBody
+    (fun callee => (functions.find? (·.name == callee)).map (·.results.size)) body)
   for stmt in body do immutableArguments constants stmt
   let used:=occupied++ids stx++body.toList.flatMap (ids ∘ TSyntax.raw)++
     functions.flatMap (fun f=>f.parameters++f.locals)

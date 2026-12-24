@@ -1237,8 +1237,18 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
       simp only [Op.FlattenOk] at hok
       simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
         A.trTileFun_data dtype.toTileDType_ne_ptr dtype.toTileDType_ne_blockPtr, Option.map_id, id_eq]
-  | _, _, .floatToInt .., s, hms, hok, hu => by simp only [flattenOp, evalOp, Option.map_none]
-  | _, _, .floatToNat .., s, hms, hok, hu => by simp only [flattenOp, evalOp, Option.map_none]
+  | _, _, .floatToInt _ src _ a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
+        A.trTileFun_data (d := .int) (by decide) (by decide), Option.map_id, id_eq]
+  | _, _, .floatToNat _ src _ a, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+        A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
+        A.trTileFun_data (d := .nat) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .castFloat src dst a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
@@ -2853,8 +2863,7 @@ def Kernel.TraceSafe (bounds : RegionBounds) (k : Kernel)
 
 /-! ## atomicRMW support (bridge v1.2)
 
-Only `xchg` and `cas` are live (`RMWOp.apply` returns `none` on
-`add`/`max`/`min`), and the event record never enters the final state, so
+Every op but `add` is live (`RMWOp.apply` returns `none` on `add`), and the event record never enters the final state, so
 the commutation only tracks the `(state, returned value)` pair. The `cas`
 cell-equality test survives relocation on every data dtype: the translation
 preserves the dtype tag, so tag-mismatched comparisons stay `false` on both
@@ -2927,7 +2936,7 @@ theorem BlockState.rmwReturnedValue_trCell {d : TileDType} (h1 : d ≠ .ptr)
           rw [A.trCarrier_data h1 h2]
 
 /-- One in-bounds RMW commutes with flattening on the `(state, ret)` pair,
-for the two live ops (`apply` is `none` on `add`/`max`/`min`). -/
+for every op with an update (`apply` is `none` on `add`). -/
 theorem flattenState_atomicRMWAt (hd : A.Disjoint) (s : BlockState)
     {r : RegionName} (hr : r ∈ A.regions) {o : Nat} (ho : o < A.extent r)
     (op : RMWOp) {d : TileDType} (h1 : d ≠ .ptr) (h2 : d ≠ .blockPtr)
@@ -2959,12 +2968,83 @@ theorem flattenState_atomicRMWAt (hd : A.Disjoint) (s : BlockState)
     | some v =>
         simp only [Option.map_some]
         rw [A.trCarrier_data h1 h2]
+  -- `max`, `min`, `and`, `or`, `xor`: the old cell is read at the operand's
+  -- type, which flattening does not change for a data cell.
+  have hupd : ∀ (op' : RMWOp) (old : MemCell),
+      RMWOp.update op' (A.trCell old) (MemCell.of d input)
+        = RMWOp.update op' old (MemCell.of d input) := by
+    intro op' old
+    unfold RMWOp.update
+    show ((A.trCell old).readAs d).bind _ = (old.readAs d).bind _
+    rw [A.readAs_trCell]
+    cases old.readAs d with
+    | none => rfl
+    | some v =>
+        simp only [Option.map_some]
+        rw [A.trCarrier_data h1 h2]
+  have hcell : ∀ (op' : RMWOp) (old cell : MemCell),
+      RMWOp.update op' old (MemCell.of d input) = some cell → A.trCell cell = cell := by
+    intro op' old cell h
+    unfold RMWOp.update at h
+    obtain ⟨held, -, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp h
+    show (⟨d, A.trCarrier d c⟩ : MemCell) = MemCell.of d c
+    rw [A.trCarrier_data h1 h2]
+    rfl
   unfold BlockState.atomicRMWAt
   rw [A.flattenState_mem_addr hd s hr ho]
   cases op with
   | add => rfl
-  | max => rfl
-  | min => rfl
+  | max =>
+      simp only [RMWOp.apply, hupd]
+      cases hu : RMWOp.update .max (s.mem r o) (MemCell.of d input) with
+      | none => rfl
+      | some cell =>
+          refine congrArg some (Prod.ext ?_ ?_)
+          · simp only []
+            rw [A.flattenState_writeCell hd s hr ho, hcell _ _ _ hu]
+          · simp only []
+            exact hret (s.mem r o)
+  | min =>
+      simp only [RMWOp.apply, hupd]
+      cases hu : RMWOp.update .min (s.mem r o) (MemCell.of d input) with
+      | none => rfl
+      | some cell =>
+          refine congrArg some (Prod.ext ?_ ?_)
+          · simp only []
+            rw [A.flattenState_writeCell hd s hr ho, hcell _ _ _ hu]
+          · simp only []
+            exact hret (s.mem r o)
+  | and =>
+      simp only [RMWOp.apply, hupd]
+      cases hu : RMWOp.update .and (s.mem r o) (MemCell.of d input) with
+      | none => rfl
+      | some cell =>
+          refine congrArg some (Prod.ext ?_ ?_)
+          · simp only []
+            rw [A.flattenState_writeCell hd s hr ho, hcell _ _ _ hu]
+          · simp only []
+            exact hret (s.mem r o)
+  | or =>
+      simp only [RMWOp.apply, hupd]
+      cases hu : RMWOp.update .or (s.mem r o) (MemCell.of d input) with
+      | none => rfl
+      | some cell =>
+          refine congrArg some (Prod.ext ?_ ?_)
+          · simp only []
+            rw [A.flattenState_writeCell hd s hr ho, hcell _ _ _ hu]
+          · simp only []
+            exact hret (s.mem r o)
+  | xor =>
+      simp only [RMWOp.apply, hupd]
+      cases hu : RMWOp.update .xor (s.mem r o) (MemCell.of d input) with
+      | none => rfl
+      | some cell =>
+          refine congrArg some (Prod.ext ?_ ?_)
+          · simp only []
+            rw [A.flattenState_writeCell hd s hr ho, hcell _ _ _ hu]
+          · simp only []
+            exact hret (s.mem r o)
   | xchg =>
       simp only [RMWOp.apply, Option.bind_eq_bind]
       refine congrArg some (Prod.ext ?_ ?_)

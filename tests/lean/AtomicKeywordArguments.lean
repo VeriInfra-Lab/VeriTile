@@ -74,7 +74,7 @@ def badScope (A O : RegionName) : ComputeKernel := triton {
   tl.atomic_max(O + o, x, scope="block")
 }
 
-/-- error: tl.atomic_max: Triton rejects any keyword but `mask`, `sem` and `scope` -/
+/-- error: tl.atomic_max: the keywords are `mask`, `sem` and `scope` -/
 #guard_msgs in
 def cacheHint (A O : RegionName) : ComputeKernel := triton {
   tl.region A = tl.float32, O = tl.float32
@@ -101,11 +101,12 @@ def exchangedMasked (A O : RegionName) : ComputeKernel := triton {
   tl.atomic_xchg(O + o, x, mask=o < 4, sem="relaxed")
 }
 
-/-- The exchange carries the mask and discards the returned value. -/
-example (A O : RegionName) : (exchangedMasked A O).surfaceBody[2]? = some
+/-- The mask is computed into a variable first; the exchange carries it and
+discards the returned value. -/
+example (A O : RegionName) : (exchangedMasked A O).surfaceBody[3]? = some
     (.atomicRMW .xchg .int [8] (.region (Region.cast O) (.ref .nat [8] "o"))
       (.alg (.ref .int [8] "x")) none
-      (.mask (.lt .nat .scalarR (.ref .nat [8] "o") (.constNat 4))) none) := rfl
+      (.mask (.ref .bool [8] "__atomic_mask_0")) none) := rfl
 
 def exchangedMaskedReturned (A O : RegionName) : ComputeKernel := triton {
   tl.region A = tl.int32, O = tl.int32
@@ -115,10 +116,10 @@ def exchangedMaskedReturned (A O : RegionName) : ComputeKernel := triton {
 }
 
 /-- The exchange carries the mask and names the returned value. -/
-example (A O : RegionName) : (exchangedMaskedReturned A O).surfaceBody[2]? = some
+example (A O : RegionName) : (exchangedMaskedReturned A O).surfaceBody[3]? = some
     (.atomicRMW .xchg .int [8] (.region (Region.cast O) (.ref .nat [8] "o"))
       (.alg (.ref .int [8] "x")) none
-      (.mask (.lt .nat .scalarR (.ref .nat [8] "o") (.constNat 4))) (some "old")) := rfl
+      (.mask (.ref .bool [8] "__atomic_mask_0")) (some "old")) := rfl
 
 /-! The returned value on a masked-off lane is the state's unspecified value
 at that lane's address, not a fixed number; on a lane where the mask holds it

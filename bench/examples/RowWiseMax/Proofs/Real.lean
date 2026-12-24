@@ -124,18 +124,18 @@ private theorem rowCols_activeAddressSafe (nCol B : Nat)
     (hcols : t.regs .nat [B] "cols" = some (Tile.vec fun i => i.val))
     (reg : RegionName) (hreg : pid₀ * nCol + B ≤ bounds reg) :
     MemAccess.ActiveAddressSafe bounds
-      (MemAccess.region reg (Op.add .nat .scalarL
-        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "row")
-          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol))))
-        (Op.ref .nat [B] "cols"))) t active := by
+      (MemAccess.region reg (Op.castIntToNat (Op.add .int .scalarL
+        (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "row"))
+          (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol)))))
+        (Op.castNatToInt (Op.ref .nat [B] "cols"))))) t active := by
   simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
   intro offsets hoffs i _
-  rw [show evalOp (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "row")
-          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol))))
-      (Op.ref .nat [B] "cols")) t
+  rw [show evalOp (Op.castIntToNat (Op.add .int .scalarL
+      (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "row"))
+          (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol)))))
+      (Op.castNatToInt (Op.ref .nat [B] "cols")))) t
       = some ⟨fun i => pid₀ * nCol + i.1.val⟩ from by
-    simp [hrow, hcols, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
+    simp [hrow, hcols, Tile.bop, NumericDType.add, NumericDType.mul,
       Tile.vec]] at hoffs
   obtain rfl := Option.some_inj.mp hoffs
   simp only [Region.cast_self]

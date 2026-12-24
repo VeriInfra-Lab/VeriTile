@@ -18,18 +18,20 @@ open VeriTile.Triton.TiledReduction.WelfordRec
 open VeriTile.Examples (InputRowLoadedAt onlineWelfordLoopBody)
 
 private theorem i32_start (c B p : Nat) (hB : 0 < B) (hgrid : p * c + B ≤ 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar (p * c) : Tile .nat []).data =
-        some (Tile.scalar (p * c) : Tile .nat []).data :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar ((p : Int) * (c : Int)) : Tile .int []).data =
+        some (Tile.scalar ((p : Int) * (c : Int)) : Tile .int []).data :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun _ => p * c) (fun _ => by simp only [Tile.scalar, Nat.cast_mul, Nat.cast_add]) fun _ => by
     simp only [Tile.scalar, IntCheck.i32_hi]
     omega
 
 private theorem i32_lanes (c B p : Nat) (hgrid : p * c + B ≤ 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (fun i : TileIndex [B] => p * c + i.1.val) =
-        some (fun i : TileIndex [B] => p * c + i.1.val) :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun i => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => (p : Int) * (c : Int) + ((i.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [B] => (p : Int) * (c : Int) + ((i.1.val : Nat) : Int)) :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => p * c + i.1.val) (fun _ => by simp) fun i => by
     simp only [IntCheck.i32_hi]
     have := i.1.isLt
     omega
@@ -86,12 +88,13 @@ theorem twopass_traceSafe_strict (N stride : Nat) (hN : 0 < N) (R : RoundingMode
     i32_start stride N _ hN hgrid, i32_lanes stride N _ hgrid]
   exact ⟨fun a => lt_of_lt_of_le (Nat.add_lt_add_left a.isLt _) hxb, hmb, hvb⟩
 
-private theorem i32_scalar (v : Nat) (h : v < 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar v : Tile .nat []).data = some (Tile.scalar v : Tile .nat []).data :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
-    simp only [Tile.scalar, IntCheck.i32_hi]
-    omega
+private theorem i32_scalar (z : Int) (v : Nat) (hz : z = (v : Int)) (h : v < 2147483648) :
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar z : Tile .int []).data = some (Tile.scalar z : Tile .int []).data :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide) (fun _ => v) (fun _ => hz)
+    fun _ => by
+      simp only [IntCheck.i32_hi]
+      omega
 
 /-- One loop iteration of the online kernel steps identically in the strict
 integer mode and in the exact semantics, once `pid * stride + k` is an int32
@@ -103,8 +106,8 @@ theorem welfordBody_strict_eq (R : RoundingModel) (stride p k : Nat) (t : BlockS
         (t.setReg "i" .nat [] (Tile.scalar k)) =
       stepStmts (onlineWelfordLoopBody "x" stride) (t.setReg "i" .nat [] (Tile.scalar k)) := by
   simp [onlineWelfordLoopBody, stepStmtsR, stepStmts, stepStmtR, stepStmt,
-    evalOpR.eq_def, evalOp, BlockState.setReg, hpid, Tile.bop, NumericDType.nat_add,
-    NumericDType.nat_mul, i32_scalar (p * stride) (by omega), i32_scalar (p * stride + k) hfit]
+    evalOpR.eq_def, evalOp, BlockState.setReg, hpid, Tile.bop, NumericDType.add,
+    NumericDType.mul, i32_scalar ((p : Int) * (stride : Int)) (p * stride) (by push_cast; rfl) (by omega), i32_scalar ((p : Int) * (stride : Int) + (k : Int)) (p * stride + k) (by push_cast; rfl) hfit]
   rfl
 
 /-- The whole online loop runs identically in the strict integer mode and in
@@ -175,8 +178,8 @@ theorem welfordBody_traceSafe_strict (R : RoundingModel) (stride N p k : Nat)
   simp [onlineWelfordLoopBody, Stmt.TraceSafeListR, Stmt.TraceSafeR, Op.SafeAtR.eq_def,
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR,
-    BlockState.setReg, hpid, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
-    i32_scalar (p * stride) (by omega), i32_scalar (p * stride + k) (by omega)]
+    BlockState.setReg, hpid, Tile.bop, NumericDType.add, NumericDType.mul,
+    i32_scalar ((p : Int) * (stride : Int)) (p * stride) (by push_cast; rfl) (by omega), i32_scalar ((p : Int) * (stride : Int) + (k : Int)) (p * stride + k) (by push_cast; rfl) (by omega)]
   refine ⟨?_, ?_⟩
   · exact lt_of_lt_of_le (Nat.add_lt_add_left hk _) hxb
   cases hM : t.regs .real [] "M" <;> cases hS : t.regs .real [] "S" <;>

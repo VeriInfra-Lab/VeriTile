@@ -31,7 +31,7 @@ def expected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKer
   tl.region P = tl.int32, S = DTYPE, Y = DTYPE
   bits = $(4)
   width = $(8)
-  shift = ($(lane) % width) * bits
+  shift = ($((VeriTile.Triton.DSL.CallValue.natural32 lane : Nat)) % width) * bits
   packed = (tl.load(P)).to(tl.int32)
   nibble = (packed >> shift) & 15
   scale = tl.load(S)
@@ -78,7 +78,7 @@ theorem signed_extraction {A : Type} [Inhabited A] (M : Algebra A) :
   simp [source,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,evalOp_unfold,
     initial,Option.bind,State.setReg,numeric,natLt,numericLt,integralFloorDiv,integralMod,bop,
     IntegerExpr.sameShape,
-    Broadcast.leftIndex,Broadcast.rightIndex,Region.cast,numericEq,TileShape.allIndices]
+    Broadcast.leftIndex,Broadcast.rightIndex,Region.cast,numericEq,numericLe,TileShape.allIndices]
 
 example (P S Y : RegionName) : True := by
   fail_if_success

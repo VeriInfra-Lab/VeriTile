@@ -133,6 +133,48 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
 private def names (value : Expr) : TermElabM (List Name) := do
   (← listValues value).mapM fun value=>return (← stringValue value).toName
 
+/-- `t = helper(…)` for a helper that returns several values: the values are
+received in one name each and `t` is bound to the tuple of them, which the
+block elaborator reads as a tuple variable (`t[0]`, `a, b = t`). `arity`
+gives the number of values a helper returns. -/
+partial def tupleCallTargets (arity : Name → Option Nat) (raw : Syntax) : MacroM Syntax := do
+  let receive (st : Syntax) : MacroM (Option (Array Syntax)) := do
+    match (⟨st⟩ : TSyntax `tritonStmt) with
+    | `(tritonStmt| $t:ident = $callee:ident($args:statementJitArgument,*)) =>
+        match arity callee.getId.eraseMacroScopes with
+        | some n =>
+            if n < 2 then return none
+            let parts := (Array.range n).map fun k =>
+              mkIdent (Name.mkSimple ("__call_" ++ t.getId.eraseMacroScopes.toString ++ "_" ++ toString k))
+            let a := parts[0]!
+            let b := parts[1]!
+            let more := parts.extract 2 n
+            let values ← parts.mapM fun part => `(tritonExpr| $part:ident)
+            let x := values[0]!
+            let y := values[1]!
+            let rest := values.extract 2 n
+            return some #[
+              (← `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $callee:ident($args,*))).raw,
+              (← `(tritonStmt| $t:ident = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)).raw]
+        | none => return none
+    | _ => return none
+  match raw with
+  | .node info kind args =>
+      let mut out : Array Syntax := #[]
+      for arg in args do
+        let arg ← tupleCallTargets arity arg
+        match ← receive arg with
+        | some stmts => out := out ++ stmts
+        | none => out := out.push arg
+      return .node info kind out
+  | other => return other
+
+/-- `tupleCallTargets` over the statements of a body. -/
+def tupleCallBody (arity : Name → Option Nat) (body : Array (TSyntax `tritonStmt)) :
+    MacroM (Array (TSyntax `tritonStmt)) := do
+  let block ← tupleCallTargets arity (mkNullNode (body.map (·.raw)))
+  return block.getArgs.map (⟨·⟩)
+
 private structure Function where
   name : Name
   parameters : List Name
@@ -259,6 +301,8 @@ private partial def immutableArguments (constants : List Name) (raw : Syntax) : 
     let (body,results,locals) ← validate parameters helperConstants source
     functions:=functions++[⟨name,parameters,helperConstants,body,results,locals⟩]
   let body ← parse (← sourceText stx.getArgs.back!)
+  let body ← liftMacroM (tupleCallBody
+    (fun callee => (functions.find? (·.name == callee)).map (·.results.size)) body)
   for stmt in body do immutableArguments constants stmt
   let used:=occupied++ids stx++body.toList.flatMap (ids ∘ TSyntax.raw)
   let mut lowered:=#[]

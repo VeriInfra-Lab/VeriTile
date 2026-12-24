@@ -41,8 +41,8 @@ theorem two_stages {α : Type} [Inhabited α] (M : Algebra α) (x : Nat) (s : St
       t.regs .int [] "lo"=some (fun _=>0) ∧
       t.regs .nat [] "hi"=some (fun _=>x) ∧
       t.regs .nat [] "second_lo"=some (fun _=>x) ∧
-      t.regs .nat [] "second_hi"=some (fun _=>x+1) ∧
-      t.regs .nat [] "saved"=some (fun _=>x+x) := by
+      t.regs .int [] "second_hi"=some (fun _=>((x+1 : Nat) : Int)) ∧
+      t.regs .int [] "saved"=some (fun _=>((x+x : Nat) : Int)) := by
   simp [caller,exec,ComputeKernel.surfaceBody,run,step,evalExpr,
     evalComputeOp,evalOp_unfold,Option.bind,numeric,FP.Structural.bop,
     Broadcast.leftIndex,Broadcast.rightIndex,hx,hx1]
@@ -63,18 +63,26 @@ def runtimeCaller (x : Nat) : ComputeKernel :=
   }
 
 /-- A runtime test survives specialization even when the helper has a
-closed constexpr argument. -/
-theorem runtime_guard {α : Type} [Inhabited α] (M : Algebra α) (x : Nat) (s : State α) :
+closed constexpr argument. `value` is int32 on both paths, so it is converted
+to the signed carrier before the `if`; `x` is an int32 argument. -/
+theorem runtime_guard {α : Type} [Inhabited α] (M : Algebra α) (x : Nat) (s : State α)
+    (hx32 : x < 2147483648) :
     ∃ t, exec M (runtimeCaller x) s=some t ∧
-      t.regs .nat [] "output"=some (fun _=>if x<3 then x+1 else x) := by
+      t.regs .int [] "output"=some (fun _=>if x<3 then ((x+1 : Nat) : Int) else (x : Int)) := by
+  have hmod : (x : Int) % 4294967296 = x := Int.emod_eq_of_lt (by omega) (by omega)
+  have hnat : x % 4294967296 = x := Nat.mod_eq_of_lt (by omega)
   by_cases h : x<3
   · have hx : x + 1 < 2147483648 := by omega
     simp [runtimeCaller,exec,ComputeKernel.surfaceBody,run,step,evalExpr,
-      evalComputeOp,evalOp_unfold,Option.bind,numeric,numericLt,natLt,
-      FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,h,hx] <;> rfl
+      evalComputeOp,evalOp_unfold,Option.bind,numeric,numericLt,natLt,integralMod,
+      FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,h,hx,hmod,hnat]
+    rfl
   · simp [runtimeCaller,exec,ComputeKernel.surfaceBody,run,step,evalExpr,
-      evalComputeOp,evalOp_unfold,Option.bind,numeric,numericLt,natLt,
-      FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,h] <;> rfl
+      evalComputeOp,evalOp_unfold,Option.bind,numeric,numericLt,natLt,integralMod,
+      FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,h,hmod,hnat]
+    have hlt : 2 * x < 4294967296 := by omega
+    funext i
+    simp [hlt]
 
 def identityBody : SpecializedStatementJitFunction :=
   triton_function (x, STAGE) constexpr_args [STAGE] {

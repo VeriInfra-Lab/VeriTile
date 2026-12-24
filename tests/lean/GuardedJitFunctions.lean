@@ -65,6 +65,42 @@ def exchangeCaller (x y : Nat) (FLAG : Bool) : ComputeKernel :=
     a, b = exchange(x, y, FLAG)
   }
 
+/-- A helper's several values held in one variable, and a tuple given to a
+helper as one argument. -/
+def exchangeHeld (x y : Nat) (FLAG : Bool) : ComputeKernel :=
+  with_triton_call integerSignature call_args [x := x,y := y]
+    jit_functions [exchange := exchange] in triton {
+    t = exchange(x, y, FLAG)
+    a, b = t
+  }
+
+def firstOf : StatementJitFunction :=
+  triton_function (p) constexpr_args [] {
+    return p[0]
+  }
+
+def tupleArgument (x y : Nat) (FLAG : Bool) : ComputeKernel :=
+  with_triton_call integerSignature call_args [x := x,y := y]
+    jit_functions [firstOf := firstOf] in triton {
+    t = x, y
+    a = firstOf(t)
+  }
+
+theorem held_exchange {α : Type} [Inhabited α] (M : Algebra α)
+    (x y : Nat) (flag : Bool) (s : State α) :
+    ∃ t, exec M (exchangeHeld x y flag) s=some t ∧
+      t.regs .nat [] "a"=some (fun _=>if flag then y else x) ∧
+      t.regs .nat [] "b"=some (fun _=>if flag then x else y) := by
+  cases flag <;> simp [exchangeHeld,exec,ComputeKernel.surfaceBody,run,step,
+    evalExpr,evalComputeOp,evalOp_unfold,Option.bind]
+
+theorem tuple_argument {α : Type} [Inhabited α] (M : Algebra α)
+    (x y : Nat) (flag : Bool) (s : State α) :
+    ∃ t, exec M (tupleArgument x y flag) s=some t ∧
+      t.regs .nat [] "a"=some (fun _=>x) := by
+  simp [tupleArgument,exec,ComputeKernel.surfaceBody,run,step,
+    evalExpr,evalComputeOp,evalOp_unfold,Option.bind]
+
 theorem parallel_exchange {α : Type} [Inhabited α] (M : Algebra α)
     (x y : Nat) (flag : Bool) (s : State α) :
     ∃ t, exec M (exchangeCaller x y flag) s=some t ∧

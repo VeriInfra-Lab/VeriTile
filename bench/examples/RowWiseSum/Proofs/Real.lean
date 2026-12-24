@@ -117,18 +117,18 @@ private theorem rowCols_activeAddressSafe (nCol B : Nat)
     (hcols : t.regs .nat [B] "cols" = some (Tile.vec fun i => i.val))
     (reg : RegionName) (hreg : pid₀ * nCol + B ≤ bounds reg) :
     MemAccess.ActiveAddressSafe bounds
-      (MemAccess.region reg (Op.add .nat .scalarL
-        (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "row")
-          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol))))
-        (Op.ref .nat [B] "cols"))) t active := by
+      (MemAccess.region reg (Op.castIntToNat (Op.add .int .scalarL
+        (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "row"))
+          (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol)))))
+        (Op.castNatToInt (Op.ref .nat [B] "cols"))))) t active := by
   simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
   intro offsets hoffs i _
-  rw [show evalOp (Op.add .nat .scalarL
-      (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "row")
-          (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol))))
-      (Op.ref .nat [B] "cols")) t
+  rw [show evalOp (Op.castIntToNat (Op.add .int .scalarL
+      (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "row"))
+          (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol)))))
+      (Op.castNatToInt (Op.ref .nat [B] "cols")))) t
       = some ⟨fun i => pid₀ * nCol + i.1.val⟩ from by
-    simp [hrow, hcols, Tile.bop, NumericDType.nat_add, NumericDType.nat_mul,
+    simp [hrow, hcols, Tile.bop, NumericDType.add, NumericDType.mul,
       Tile.vec]] at hoffs
   obtain rfl := Option.some_inj.mp hoffs
   simp only [Region.cast_self]
@@ -221,10 +221,11 @@ theorem reversed_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : 
     Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
     Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hB1, hBlock, hBlock']
-  have hlanes : ∀ (a : Fin B) (b : TileIndex []), (a, b) ∈ TileShape.allIndices [B] → a.val ≤ B - 1 :=
-    fun a _ _ => by omega
-  rw [if_pos hlanes]
-  simp
+  have haddr (x : Fin B) : Int.toNat ((s.pids 0 : Int) * (nCol : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)))
+      = s.pids 0 * nCol + (B - 1 - x.val) := by
+    rw [Int.toNat_natImage_add_sub (by have := x.isLt; omega)]
+    simp
+  simp only [haddr]
   refine ⟨?_, ?_⟩
   · simpa [← BlockState.pid_eq, hrev] using Equiv.sum_comp Fin.revPerm xs
   · intro r o hmiss

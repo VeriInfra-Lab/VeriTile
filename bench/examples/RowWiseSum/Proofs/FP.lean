@@ -43,11 +43,14 @@ theorem reversed_run {α : Type} [Inhabited α] (M : Algebra α)
   have hrev (i : Fin B) : (s.mem "x" (s.pids 0 * nCol + (B - 1 - i.val))).read .real = xs i.rev := by
     simpa only [Fin.val_rev, Nat.sub_sub, Nat.add_comm] using hx i.rev
   have hB1 : 1 ≤ B := hB
-  have hlanes : ∀ x : Fin B, x.val ≤ B - 1 := fun x => by omega
+  have haddr (x : Fin B) : Int.toNat ((s.pids 0 : Int) * (nCol : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)))
+      = s.pids 0 * nCol + (B - 1 - x.val) := by
+    rw [Int.toNat_natImage_add_sub (by have := x.isLt; omega)]
+    simp
   simp [row_wise_sum_reversedKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp,
     evalOp_unfold, numeric, FP.Structural.bop, store, TileShape.allIndices,
     TileShape.eraseAxis, Region.cast, ComputeDType.eraseDType, hrev, reducedValue,
-    natLe, hB1, hlanes, hBlock, hBlock']
+    haddr, hrev, hBlock, hBlock']
   intro r o hmiss
   exact (State.write_other _ "y" r (s.pids 0) o _ hmiss).trans rfl
 

@@ -35,18 +35,20 @@ private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
     omega
 
 private theorem i32_start (B p : Nat) (hB : 0 < B) (hgrid : p * B + B ≤ 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar (p * B) : Tile .nat []).data =
-        some (Tile.scalar (p * B) : Tile .nat []).data :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar ((p : Int) * (B : Int)) : Tile .int []).data =
+        some (Tile.scalar ((p : Int) * (B : Int)) : Tile .int []).data :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun _ => p * B) (fun _ => by simp only [Tile.scalar, Nat.cast_mul, Nat.cast_add]) fun _ => by
     simp only [Tile.scalar, IntCheck.i32_hi]
     omega
 
 private theorem i32_lanes (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (fun i : TileIndex [B] => p * B + i.1.val) =
-        some (fun i : TileIndex [B] => p * B + i.1.val) :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun i => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => (p : Int) * (B : Int) + ((i.1.val : Nat) : Int)) =
+        some (fun i : TileIndex [B] => (p : Int) * (B : Int) + ((i.1.val : Nat) : Int)) :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => p * B + i.1.val) (fun _ => by simp) fun i => by
     simp only [IntCheck.i32_hi]
     have := i.1.isLt
     omega
@@ -206,10 +208,11 @@ theorem adam_traceSafe_strict (lr wd beta1 beta2 : ℝ) (n B : Nat) (hB : 0 < B)
   exact ⟨hp, hg, he, hp, he⟩
 
 private theorem i32_lanes' (B p : Nat) (hgrid : p * B + B ≤ 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (fun i : TileIndex [B] => i.1.val + p * B) =
-        some (fun i : TileIndex [B] => i.1.val + p * B) :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun i => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (fun i : TileIndex [B] => ((i.1.val : Nat) : Int) + (p : Int) * (B : Int)) =
+        some (fun i : TileIndex [B] => ((i.1.val : Nat) : Int) + (p : Int) * (B : Int)) :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun i : TileIndex [B] => i.1.val + p * B) (fun _ => by simp) fun i => by
     simp only [IntCheck.i32_hi]
     have := i.1.isLt
     omega

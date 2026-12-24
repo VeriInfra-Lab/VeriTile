@@ -979,8 +979,8 @@ def P_fa1
   s.pid = origPid ∧
   -- Q-row-block index vector (set pre-loop, reused post-loop for the
   -- final `tl.store` ptrs).
-  s.regs .nat [M] "offs_m" = some
-      (Tile.vec (fun i : Fin M => origPid * M + i.val)) ∧
+  s.regs .int [M] "offs_m" = some
+      (Tile.toInt (Tile.vec (fun i : Fin M => origPid * M + i.val))) ∧
   -- D-axis index vector.
   s.regs .nat [D] "offs_d" = some
       (Tile.vec (fun d : Fin D => d.val)) ∧
@@ -1041,13 +1041,13 @@ def P_fa1_strided
   s.regs .nat [] "pid_h"  = some (Tile.scalar headIdx) ∧
   s.regs .nat [] "pid_b"  = some (Tile.scalar batch) ∧
   -- *_base_off registers (set by preLoop's four base-offset assigns).
-  s.regs .nat [] "q_base_off" = some (Tile.scalar (batch * sQB + headIdx * sQH)) ∧
-  s.regs .nat [] "k_base_off" = some (Tile.scalar (batch * sKB + headIdx * sKH)) ∧
-  s.regs .nat [] "v_base_off" = some (Tile.scalar (batch * sVB + headIdx * sVH)) ∧
-  s.regs .nat [] "o_base_off" = some (Tile.scalar (batch * sOB + headIdx * sOH)) ∧
+  s.regs .int [] "q_base_off" = some (Tile.toInt (Tile.scalar (batch * sQB + headIdx * sQH))) ∧
+  s.regs .int [] "k_base_off" = some (Tile.toInt (Tile.scalar (batch * sKB + headIdx * sKH))) ∧
+  s.regs .int [] "v_base_off" = some (Tile.toInt (Tile.scalar (batch * sVB + headIdx * sVH))) ∧
+  s.regs .int [] "o_base_off" = some (Tile.toInt (Tile.scalar (batch * sOB + headIdx * sOH))) ∧
   -- Q-block row index vector and D-axis index vector.
-  s.regs .nat [M] "offs_m" = some
-      (Tile.vec (fun i : Fin M => qb * M + i.val)) ∧
+  s.regs .int [M] "offs_m" = some
+      (Tile.toInt (Tile.vec (fun i : Fin M => qb * M + i.val))) ∧
   s.regs .nat [D] "offs_d" = some
       (Tile.vec (fun d : Fin D => d.val)) ∧
   -- Loaded Q-row-block.
@@ -1095,12 +1095,12 @@ def P_fa1_strided_causal
   s.regs .nat [] "pid_qb" = some (Tile.scalar qb) ∧
   s.regs .nat [] "pid_h"  = some (Tile.scalar headIdx) ∧
   s.regs .nat [] "pid_b"  = some (Tile.scalar batch) ∧
-  s.regs .nat [] "q_base_off" = some (Tile.scalar (batch * sQB + headIdx * sQH)) ∧
-  s.regs .nat [] "k_base_off" = some (Tile.scalar (batch * sKB + headIdx * sKH)) ∧
-  s.regs .nat [] "v_base_off" = some (Tile.scalar (batch * sVB + headIdx * sVH)) ∧
-  s.regs .nat [] "o_base_off" = some (Tile.scalar (batch * sOB + headIdx * sOH)) ∧
-  s.regs .nat [M] "offs_m" = some
-      (Tile.vec (fun i : Fin M => qb * M + i.val)) ∧
+  s.regs .int [] "q_base_off" = some (Tile.toInt (Tile.scalar (batch * sQB + headIdx * sQH))) ∧
+  s.regs .int [] "k_base_off" = some (Tile.toInt (Tile.scalar (batch * sKB + headIdx * sKH))) ∧
+  s.regs .int [] "v_base_off" = some (Tile.toInt (Tile.scalar (batch * sVB + headIdx * sVH))) ∧
+  s.regs .int [] "o_base_off" = some (Tile.toInt (Tile.scalar (batch * sOB + headIdx * sOH))) ∧
+  s.regs .int [M] "offs_m" = some
+      (Tile.toInt (Tile.vec (fun i : Fin M => qb * M + i.val))) ∧
   s.regs .nat [D] "offs_d" = some
       (Tile.vec (fun d : Fin D => d.val)) ∧
   s.regs .real [M, D] "q" = some (Tile.ofReal Q) ∧
@@ -1147,12 +1147,12 @@ def P_fa1_strided_boundary
   s.regs .nat [] "pid_qb" = some (Tile.scalar qb) ∧
   s.regs .nat [] "pid_h"  = some (Tile.scalar headIdx) ∧
   s.regs .nat [] "pid_b"  = some (Tile.scalar batch) ∧
-  s.regs .nat [] "q_base_off" = some (Tile.scalar (batch * sQB + headIdx * sQH)) ∧
-  s.regs .nat [] "k_base_off" = some (Tile.scalar (batch * sKB + headIdx * sKH)) ∧
-  s.regs .nat [] "v_base_off" = some (Tile.scalar (batch * sVB + headIdx * sVH)) ∧
-  s.regs .nat [] "o_base_off" = some (Tile.scalar (batch * sOB + headIdx * sOH)) ∧
-  s.regs .nat [M] "offs_m" = some
-      (Tile.vec (fun i : Fin M => qb * M + i.val)) ∧
+  s.regs .int [] "q_base_off" = some (Tile.toInt (Tile.scalar (batch * sQB + headIdx * sQH))) ∧
+  s.regs .int [] "k_base_off" = some (Tile.toInt (Tile.scalar (batch * sKB + headIdx * sKH))) ∧
+  s.regs .int [] "v_base_off" = some (Tile.toInt (Tile.scalar (batch * sVB + headIdx * sVH))) ∧
+  s.regs .int [] "o_base_off" = some (Tile.toInt (Tile.scalar (batch * sOB + headIdx * sOH))) ∧
+  s.regs .int [M] "offs_m" = some
+      (Tile.toInt (Tile.vec (fun i : Fin M => qb * M + i.val))) ∧
   s.regs .nat [D] "offs_d" = some
       (Tile.vec (fun d : Fin D => d.val)) ∧
   s.regs .real [M, D] "q" = some (Tile.ofReal Q) ∧
@@ -1194,12 +1194,12 @@ def P_fa1_strided_causal_boundary
   s.regs .nat [] "pid_qb" = some (Tile.scalar qb) ∧
   s.regs .nat [] "pid_h"  = some (Tile.scalar headIdx) ∧
   s.regs .nat [] "pid_b"  = some (Tile.scalar batch) ∧
-  s.regs .nat [] "q_base_off" = some (Tile.scalar (batch * sQB + headIdx * sQH)) ∧
-  s.regs .nat [] "k_base_off" = some (Tile.scalar (batch * sKB + headIdx * sKH)) ∧
-  s.regs .nat [] "v_base_off" = some (Tile.scalar (batch * sVB + headIdx * sVH)) ∧
-  s.regs .nat [] "o_base_off" = some (Tile.scalar (batch * sOB + headIdx * sOH)) ∧
-  s.regs .nat [M] "offs_m" = some
-      (Tile.vec (fun i : Fin M => qb * M + i.val)) ∧
+  s.regs .int [] "q_base_off" = some (Tile.toInt (Tile.scalar (batch * sQB + headIdx * sQH))) ∧
+  s.regs .int [] "k_base_off" = some (Tile.toInt (Tile.scalar (batch * sKB + headIdx * sKH))) ∧
+  s.regs .int [] "v_base_off" = some (Tile.toInt (Tile.scalar (batch * sVB + headIdx * sVH))) ∧
+  s.regs .int [] "o_base_off" = some (Tile.toInt (Tile.scalar (batch * sOB + headIdx * sOH))) ∧
+  s.regs .int [M] "offs_m" = some
+      (Tile.toInt (Tile.vec (fun i : Fin M => qb * M + i.val))) ∧
   s.regs .nat [D] "offs_d" = some
       (Tile.vec (fun d : Fin D => d.val)) ∧
   s.regs .real [M, D] "q" = some (Tile.ofReal Q) ∧
@@ -1240,12 +1240,12 @@ def P_fa1_strided_boundaryD
   s.regs .nat [] "pid_qb" = some (Tile.scalar qb) ∧
   s.regs .nat [] "pid_h"  = some (Tile.scalar headIdx) ∧
   s.regs .nat [] "pid_b"  = some (Tile.scalar batch) ∧
-  s.regs .nat [] "q_base_off" = some (Tile.scalar (batch * sQB + headIdx * sQH)) ∧
-  s.regs .nat [] "k_base_off" = some (Tile.scalar (batch * sKB + headIdx * sKH)) ∧
-  s.regs .nat [] "v_base_off" = some (Tile.scalar (batch * sVB + headIdx * sVH)) ∧
-  s.regs .nat [] "o_base_off" = some (Tile.scalar (batch * sOB + headIdx * sOH)) ∧
-  s.regs .nat [M] "offs_m" = some
-      (Tile.vec (fun i : Fin M => qb * M + i.val)) ∧
+  s.regs .int [] "q_base_off" = some (Tile.toInt (Tile.scalar (batch * sQB + headIdx * sQH))) ∧
+  s.regs .int [] "k_base_off" = some (Tile.toInt (Tile.scalar (batch * sKB + headIdx * sKH))) ∧
+  s.regs .int [] "v_base_off" = some (Tile.toInt (Tile.scalar (batch * sVB + headIdx * sVH))) ∧
+  s.regs .int [] "o_base_off" = some (Tile.toInt (Tile.scalar (batch * sOB + headIdx * sOH))) ∧
+  s.regs .int [M] "offs_m" = some
+      (Tile.toInt (Tile.vec (fun i : Fin M => qb * M + i.val))) ∧
   s.regs .nat [Bd] "offs_d" = some
       (Tile.vec (fun d : Fin Bd => d.val)) ∧
   s.regs .real [M, Bd] "q" = some (Tile.ofReal (padHeadD (Bd := Bd) Q)) ∧
@@ -1287,12 +1287,12 @@ def P_fa1_strided_causal_boundaryD
   s.regs .nat [] "pid_qb" = some (Tile.scalar qb) ∧
   s.regs .nat [] "pid_h"  = some (Tile.scalar headIdx) ∧
   s.regs .nat [] "pid_b"  = some (Tile.scalar batch) ∧
-  s.regs .nat [] "q_base_off" = some (Tile.scalar (batch * sQB + headIdx * sQH)) ∧
-  s.regs .nat [] "k_base_off" = some (Tile.scalar (batch * sKB + headIdx * sKH)) ∧
-  s.regs .nat [] "v_base_off" = some (Tile.scalar (batch * sVB + headIdx * sVH)) ∧
-  s.regs .nat [] "o_base_off" = some (Tile.scalar (batch * sOB + headIdx * sOH)) ∧
-  s.regs .nat [M] "offs_m" = some
-      (Tile.vec (fun i : Fin M => qb * M + i.val)) ∧
+  s.regs .int [] "q_base_off" = some (Tile.toInt (Tile.scalar (batch * sQB + headIdx * sQH))) ∧
+  s.regs .int [] "k_base_off" = some (Tile.toInt (Tile.scalar (batch * sKB + headIdx * sKH))) ∧
+  s.regs .int [] "v_base_off" = some (Tile.toInt (Tile.scalar (batch * sVB + headIdx * sVH))) ∧
+  s.regs .int [] "o_base_off" = some (Tile.toInt (Tile.scalar (batch * sOB + headIdx * sOH))) ∧
+  s.regs .int [M] "offs_m" = some
+      (Tile.toInt (Tile.vec (fun i : Fin M => qb * M + i.val))) ∧
   s.regs .nat [Bd] "offs_d" = some
       (Tile.vec (fun d : Fin Bd => d.val)) ∧
   s.regs .real [M, Bd] "q" = some (Tile.ofReal (padHeadD (Bd := Bd) Q)) ∧

@@ -365,8 +365,12 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
   | _, _, .absFloat dtype a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
-  | _, _, .floatToInt .., s₁, s₂, hag, hms => by simp only [evalOp]
-  | _, _, .floatToNat .., s₁, s₂, hag, hms => by simp only [evalOp]
+  | _, _, .floatToInt _ _ _ a, s₁, s₂, hag, hms => by
+      simp only [Op.SafeAt] at hms
+      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
+  | _, _, .floatToNat _ _ _ a, s₁, s₂, hag, hms => by
+      simp only [Op.SafeAt] at hms
+      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
   | _, _, .castNatToInt a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]

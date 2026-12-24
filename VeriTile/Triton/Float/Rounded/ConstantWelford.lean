@@ -19,8 +19,10 @@ def initialPattern : List ComputeStmt :=
 
 def bodyPattern (stride : Nat) : List ComputeStmt :=
   [.assign .real [] "xi" (.compute (.load .fp32
-    (.region "x" (Op.natFit (IntType.i32 : IntCheck) (.add .nat .nil (Op.natFit (IntType.i32 : IntCheck) (.mul .nat .nil (.ref .nat [] "pid") (.constNat stride)))
-      (.ref .nat [] "i")))) .none)),
+    (.region "x" (Op.castIntToNat (Op.intFit (IntType.i32 : IntCheck) (.add .int .nil
+      (Op.intFit (IntType.i32 : IntCheck) (.mul .int .nil (.castNatToInt (.ref .nat [] "pid"))
+        (.castNatToInt (.constNat stride))))
+      (.castNatToInt (.ref .nat [] "i")))))) .none)),
    .assign .real [] "delta" (.compute (.alg .fp32
      (.sub .real .nil (.ref .real [] "xi") (.ref .real [] "M")))),
    .assign .real [] "M" (.compute (.alg .fp32

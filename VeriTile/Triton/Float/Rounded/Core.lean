@@ -494,15 +494,10 @@ def algebraOf (r : Rounding) (plans : Plans) : Algebra Ext where
         toFloat dtype (xs (TileShape.insertAxisIndex shape axis i k))
       let best := pickFold Ext.maxNum .nan lanes
       (lanes.findIdx? (fun x => x.eq best)).getD 0)
-  /- Conversion to an integer truncates toward zero and fails outside the range. -/
-  floatToInt _ _ width := some fun a => match a with
-    | .fin x =>
-        let z : ℤ := if 0 ≤ x then ⌊x⌋ else ⌈x⌉
-        if -(2 : ℤ) ^ (width - 1) ≤ z ∧ z < (2 : ℤ) ^ (width - 1) then some z else none
-    | _ => none
-  floatToNat _ _ width := some fun a => match a with
-    | .fin x => if 0 ≤ x ∧ ⌊x⌋.toNat < 2 ^ width then some ⌊x⌋.toNat else none
-    | _ => none
+  /- Conversion to an integer truncates toward zero and fails outside the range:
+  the truncated value is checked, so -0.5 to an unsigned type is 0. -/
+  floatToInt _ _ width := some fun a => a.truncSigned width
+  floatToNat _ _ width := some fun a => a.truncUnsigned width
   /- Fused multiply-add: exact `a·b + c`, one rounding. -/
   fma pr := some fun a b c => r.apply none (fusedTag pr) .real ((a.mul b).add c)
   fmaTyped d := some fun a b c => r.apply none none d ((a.mul b).add c)

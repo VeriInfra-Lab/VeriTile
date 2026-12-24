@@ -383,6 +383,10 @@ syntax "tl.advance(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 syntax "tl.advance(" tritonExpr ", " "(" tritonExpr,* ")" ")" : tritonExpr
 syntax "tl.advance(" tritonExpr ", " ident "=" "(" tritonExpr,* ")" ")" : tritonExpr
 
+syntax:max tritonExpr:max noWs "[" num "]" : tritonExpr
+syntax:max tritonExpr:max noWs "[" "-" num "]" : tritonExpr
+-- A component of a tuple chosen by a named constant: `t[K]`.
+syntax:max tritonExpr:max noWs "[" ident "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" ":" "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" ":" "," "None" "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" "None" "," ":" "]" : tritonExpr
@@ -470,7 +474,13 @@ syntax:70 tritonExpr:70 " * " tritonExpr:71 : tritonExpr
 syntax:70 tritonExpr:70 " / " tritonExpr:71 : tritonExpr
 syntax:70 tritonExpr:70 " // " tritonExpr:71 : tritonExpr
 syntax:70 tritonExpr:70 " % " tritonExpr:71 : tritonExpr
+syntax "tl.atomic_add(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
 syntax "tl.atomic_xchg(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
+syntax "tl.atomic_max(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
+syntax "tl.atomic_min(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
+syntax "tl.atomic_and(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
+syntax "tl.atomic_or(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
+syntax "tl.atomic_xor(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
 syntax "tl.atomic_cas(" tritonExpr ", " tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
 
 -- Statements
@@ -571,6 +581,13 @@ syntax (name := tritonPhiloxImpl) ident ", " ident ", " ident ", " ident " = "
 syntax ident ", " ident " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " ident " = " "tl.swizzle2d(" tritonExpr ", " tritonExpr ", " tritonExpr ", "
   tritonExpr ", " tritonExpr ")" : tritonStmt
+-- A variable that holds a tuple: `t = tl.swizzle2d(…)`, `t = a, b`,
+-- `t = (a, b)`; read by `t[0]` and unpacked by `a, b = t`.
+syntax ident " = " "tl.swizzle2d(" tritonExpr ", " tritonExpr ", " tritonExpr ", "
+  tritonExpr ", " tritonExpr ")" : tritonStmt
+syntax (name := tritonTupleBind) ident " = " tritonExpr ", " tritonExpr (", " tritonExpr)* : tritonStmt
+syntax (name := tritonTupleBindParen) ident " = " "(" tritonExpr ", " tritonExpr (", " tritonExpr)* ")" : tritonStmt
+syntax (name := tritonTupleUnpack) ident ", " ident (", " ident)* " = " ident : tritonStmt
 syntax ident ", " ident " := " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " "_" " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " "_" " := " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
@@ -595,6 +612,16 @@ syntax ident " += " tritonExpr : tritonStmt
 syntax ident " -= " tritonExpr : tritonStmt
 syntax ident " *= " tritonExpr : tritonStmt
 syntax ident " /= " tritonExpr : tritonStmt
+-- The other augmented assignments of Python: `a op= e` is `a = a op e`. The
+-- operator and `=` are two tokens here, so that no new token enters Lean's
+-- own grammar; `>>=` is one of Lean's.
+syntax (name := tritonAugFloorDiv) ident " // " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugMod) ident " % " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugAnd) ident " & " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugOr) ident " | " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugXor) ident " ^ " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugShl) ident " << " noWs "= " tritonExpr : tritonStmt
+syntax (name := tritonAugShr) ident " >>= " tritonExpr : tritonStmt
 syntax "tl.store(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax "tl.store(" tritonExpr ", " tritonExpr ", " tritonMemKwarg ("," tritonMemKwarg)* ")" : tritonStmt
 syntax "tl.store(" tritonExpr ", " tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonStmt

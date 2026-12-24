@@ -20,7 +20,7 @@ private theorem both_safe (M : Algebra Ext) (n B : Nat) (s : State Ext)
       Safety.traceSafeList_unfold,Safety.stepSafe_unfold,Safety.safeExpr_unfold,Safety.safeCompute_unfold,
       Safety.safeOp_unfold,Safety.safeAddress_unfold,Safety.safeMask_unfold,Safety.addressSafe_unfold,
       Safety.maskActive_unfold,run,step,evalExpr,evalComputeOp,evalOp_unfold,Option.bind,
-      numeric,bop,natLt,pid,State.setReg,store,Region.cast,ComputeDType.eraseDType,
+      numeric,bop,natLt,numericLt,pid,State.setReg,store,Region.cast,ComputeDType.eraseDType,
       Broadcast.leftIndex,Broadcast.rightIndex,h0,h1,h2,h3]
   · exact ⟨h0,h3,h1,h2⟩
   · exact ⟨h0,h1,h2⟩

@@ -390,8 +390,18 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
       simp only [Op.FlattenOkR] at hok
       simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
         A.trTileFun_data dtype.toTileDType_ne_ptr dtype.toTileDType_ne_blockPtr, Option.map_id, id_eq]
-  | _, _, .floatToInt .., s, hms, hok, hu => by simp only [flattenOp, evalOpR, Option.map_none]
-  | _, _, .floatToNat .., s, hms, hok, hu => by simp only [flattenOp, evalOpR, Option.map_none]
+  | _, _, .floatToInt _ src _ a, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
+        A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
+        A.trTileFun_data (d := .int) (by decide) (by decide), Option.map_id, id_eq]
+  | _, _, .floatToNat _ src _ a, s, hms, hok, hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
+        A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
+        A.trTileFun_data (d := .nat) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .castFloat src dst a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok

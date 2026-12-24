@@ -198,10 +198,11 @@ cast-free degeneration are consumer-independent. -/
 def onlineWelfordLoopBody (xReg : RegionName) (blockSize : Nat) : List Stmt :=
   [Stmt.assign .real [] "xi"
       (Op.load .real (MemAccess.region xReg
-        (Op.natFit (IntType.i32 : IntCheck) (Op.add .nat .nil
-          (Op.natFit (IntType.i32 : IntCheck) (Op.mul .nat .nil (Op.ref .nat [] "pid")
-            (Op.constNat blockSize)))
-          (Op.ref .nat [] "i")))) MaskOpt.none),
+        (Op.castIntToNat (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .nil
+          (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil
+            (Op.castNatToInt (Op.ref .nat [] "pid"))
+            (Op.castNatToInt (Op.constNat blockSize))))
+          (Op.castNatToInt (Op.ref .nat [] "i")))))) MaskOpt.none),
     Stmt.assign .real [] "delta"
       (Op.sub .real .nil (Op.ref .real [] "xi")
         (Op.ref .real [] "M")),

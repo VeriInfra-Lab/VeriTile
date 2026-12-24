@@ -35,10 +35,11 @@ private theorem i32_const (B : Nat) (hB : B ≤ 2147483647) :
     omega
 
 private theorem i32_start (c p : Nat) (hgrid : p * c < 2147483648) :
-    IntCheck.fitNatAll .strict (IntType.i32 : IntCheck)
-      (Tile.scalar (p * c) : Tile .nat []).data =
-        some (Tile.scalar (p * c) : Tile .nat []).data :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by decide) (by decide) fun _ => by
+    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
+      (Tile.scalar ((p : Int) * (c : Int)) : Tile .int []).data =
+        some (Tile.scalar ((p : Int) * (c : Int)) : Tile .int []).data :=
+  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide)
+      (fun _ => p * c) (fun _ => by simp only [Tile.scalar, Nat.cast_mul, Nat.cast_add]) fun _ => by
     simp only [Tile.scalar, IntCheck.i32_hi]
     omega
 

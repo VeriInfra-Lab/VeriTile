@@ -101,9 +101,7 @@ def tuple_rebinding (d : FloatDType) (p : RegionName) (FLAG : Bool) : ComputeKer
     tl.atomic_add(q, value)
   }
 
--- Atomic return-value expressions are rejected by the source grammar.
-/-- error: <input>:2:11: expected 'tl.max(' or tritonExpr -/
-#guard_msgs in
+-- The value an atomic add returns is accepted.
 def atomic_result (d : FloatDType) (p : RegionName) (FLAG : Bool) : ComputeKernel :=
   with_triton_call (signature d) call_args [] in triton {
     previous = tl.atomic_add(p, value)

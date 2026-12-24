@@ -32,15 +32,11 @@ theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
     (stable_softmax_fp64Kernel xReg yReg N).eraseDType.toAlgKernel
       = Kernel.mk [xReg] [yReg]
           [Stmt.assign TileDType.nat [] "pid" (Op.programId 0),
-           Stmt.assign TileDType.nat [N] "offs"
-             (Op.natFit (IntType.i32 : IntCheck) (Op.add NumericDType.nat Broadcast.scalarL
-               (Op.natFit (IntType.i32 : IntCheck) (Op.mul NumericDType.nat Broadcast.nil
-                 (Op.ref TileDType.nat [] "pid")
-                 (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))
-               (Op.arange N))),
+           Stmt.assign TileDType.int [N] "offs"
+             (Op.intFit (IntType.i32 : IntCheck) (Op.add NumericDType.int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul NumericDType.int Broadcast.nil (Op.castNatToInt (Op.ref TileDType.nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))) (Op.castNatToInt (Op.arange N)))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
-               (MemAccess.region xReg (Op.ref TileDType.nat [N] "offs"))
+               (MemAccess.region xReg (Op.castIntToNat (Op.ref TileDType.int [N] "offs")))
                MaskOpt.none),
            Stmt.assign TileDType.real [N] "x" (Op.ref TileDType.real [N] "x32"),
            Stmt.assign TileDType.real [] "m"
@@ -56,7 +52,7 @@ theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
              (Op.div NumericDType.real Broadcast.scalarR
                (Op.ref TileDType.real [N] "e") (Op.ref TileDType.real [] "s")),
            Stmt.store TileDType.real [N]
-             (MemAccess.region yReg (Op.ref TileDType.nat [N] "offs"))
+             (MemAccess.region yReg (Op.castIntToNat (Op.ref TileDType.int [N] "offs")))
              (Op.ref TileDType.real [N] "y") MaskOpt.none] := by
   simp [stable_softmax_fp64Kernel, ComputeKernel.eraseDType,
     ComputeStmt.toAlgorithm?, ComputeStmt.listToAlgorithm?,
@@ -77,15 +73,11 @@ theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
     (reciprocal_softmax_fp64Kernel xReg yReg N).eraseDType.toAlgKernel
       = Kernel.mk [xReg] [yReg]
           [Stmt.assign TileDType.nat [] "pid" (Op.programId 0),
-           Stmt.assign TileDType.nat [N] "offs"
-             (Op.natFit (IntType.i32 : IntCheck) (Op.add NumericDType.nat Broadcast.scalarL
-               (Op.natFit (IntType.i32 : IntCheck) (Op.mul NumericDType.nat Broadcast.nil
-                 (Op.ref TileDType.nat [] "pid")
-                 (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))
-               (Op.arange N))),
+           Stmt.assign TileDType.int [N] "offs"
+             (Op.intFit (IntType.i32 : IntCheck) (Op.add NumericDType.int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul NumericDType.int Broadcast.nil (Op.castNatToInt (Op.ref TileDType.nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))) (Op.castNatToInt (Op.arange N)))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
-               (MemAccess.region xReg (Op.ref TileDType.nat [N] "offs"))
+               (MemAccess.region xReg (Op.castIntToNat (Op.ref TileDType.int [N] "offs")))
                MaskOpt.none),
            Stmt.assign TileDType.real [N] "x" (Op.ref TileDType.real [N] "x32"),
            Stmt.assign TileDType.real [] "m"
@@ -104,7 +96,7 @@ theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
              (Op.mul NumericDType.real Broadcast.scalarR
                (Op.ref TileDType.real [N] "e") (Op.ref TileDType.real [] "inv_s")),
            Stmt.store TileDType.real [N]
-             (MemAccess.region yReg (Op.ref TileDType.nat [N] "offs"))
+             (MemAccess.region yReg (Op.castIntToNat (Op.ref TileDType.int [N] "offs")))
              (Op.ref TileDType.real [N] "y") MaskOpt.none] := by
   simp [reciprocal_softmax_fp64Kernel, ComputeKernel.eraseDType,
     ComputeStmt.toAlgorithm?, ComputeStmt.listToAlgorithm?,

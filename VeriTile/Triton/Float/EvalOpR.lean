@@ -84,8 +84,16 @@ noncomputable def evalOpR (R : MachineModel) :
   | .absFloat dtype a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).abs⟩
-  | .floatToInt .., _ => none
-  | .floatToNat .., _ => none
+  | .floatToInt (shape := shape) _ src width a, s => do
+      let va ← evalOpR R a s
+      if (TileShape.allIndices shape).all
+          (fun i => ((src.toExt (va.data i)).truncSigned width).isSome) then
+        some ⟨fun i => ((src.toExt (va.data i)).truncSigned width).getD 0⟩ else none
+  | .floatToNat (shape := shape) _ src width a, s => do
+      let va ← evalOpR R a s
+      if (TileShape.allIndices shape).all
+          (fun i => ((src.toExt (va.data i)).truncUnsigned width).isSome) then
+        some ⟨fun i => ((src.toExt (va.data i)).truncUnsigned width).getD 0⟩ else none
   | .castNatToInt a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => Int.ofNat (va.data i)⟩
@@ -454,8 +462,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
       simp only [evalOpR, evalOp, evalOpR_triv a s, RoundingModel.triv_castTowardZero]
   | _, _, .negFloat dtype a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .absFloat dtype a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
-  | _, _, .floatToInt .., _ => by simp only [evalOpR, evalOp]
-  | _, _, .floatToNat .., _ => by simp only [evalOpR, evalOp]
+  | _, _, .floatToInt _ _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
+  | _, _, .floatToNat _ _ _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .castNatToInt a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .castIntToNat a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .castRealToInt8 a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
