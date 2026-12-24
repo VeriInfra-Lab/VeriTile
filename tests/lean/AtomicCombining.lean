@@ -104,6 +104,26 @@ def addReturnedWritten (I X : RegionName) : ComputeKernel := triton {
 example (I X : RegionName) :
     (addReturned I X).surfaceBody = (addReturnedWritten I X).surfaceBody := rfl
 
+/-- A computed address is assigned to a pointer variable first, so its offset
+is evaluated at the integer width of the model. -/
+def computedAddress (I : RegionName) : ComputeKernel := triton {
+  tl.region I = tl.int32
+  o = tl.arange(0, 4)
+  i = tl.load(I + o)
+  tl.atomic_max(I + o * 2, i)
+}
+
+def computedAddressWritten (I : RegionName) : ComputeKernel := triton {
+  tl.region I = tl.int32
+  o = tl.arange(0, 4)
+  i = tl.load(I + o)
+  __atomic_pointer_0 = I + o * 2
+  tl.atomic_max(__atomic_pointer_0, i)
+}
+
+example (I : RegionName) :
+    (computedAddress I).surfaceBody = (computedAddressWritten I).surfaceBody := rfl
+
 /-! The cell update. -/
 
 example : RMWOp.update .max (MemCell.of .int 3) (MemCell.of .int 5) = some (MemCell.of .int 5) := by

@@ -369,6 +369,9 @@ abbrev StaticBoolFacts := List ((Name × Option String) × Bool)
 /-- The name of a variable that holds the operand of a returning atomic. -/
 def atomicOperandPrefix : String := "__atomic_operand_"
 
+/-- The name of a variable that holds the address of a returning atomic. -/
+def atomicPointerPrefix : String := "__atomic_pointer_"
+
 /-- The name of a variable that holds an atomic value written as an argument. -/
 def atomicArgumentPrefix : String := "__atomic_argument_"
 
@@ -4833,6 +4836,41 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     -- Triton gives the index the promoted type of the bounds.
     let wide := [start, stop, step].any fun bound =>
       signedWidthIn env (Inference.regionSignedWidth? regionDTypes) bound == some 64
+    -- A `while` that counts down keeps its counter after the loop.
+    let countsDownWhile := stmts.any fun statement =>
+      statement.raw.getNumArgs == 2 && statement.raw[0].isAtom &&
+        statement.raw[0].getAtomVal.trimAscii.toString == "tl.lowered_while" &&
+        statement.raw[1].isIdent && statement.raw[1].getId.eraseMacroScopes == i.getId.eraseMacroScopes
+    -- An unsigned counter stays the natural-number register it is. Triton
+    -- wraps a last step that goes below zero and the loop goes on; here that
+    -- step has no value.
+    let unsignedCounter := countsDownWhile &&
+      (env.find? (·.1 == name)).map (·.2.1) == some DInfo.nat &&
+      (unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) start).isSome
+    if unsignedCounter then
+      let bodyEnv := (revName, DInfo.int, SInfo.scalar, none) :: env
+      -- The body without its final update, which is written out below.
+      let inner := stmts.toList.take (stmts.size - 1)
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
+        expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
+        (fpLoopProvenance fpSource.regions fpPtrElems i inner) facts inner
+      checkLoopCarried bodyEnv loopExitEnv
+      let zero ← `(Op.constInt 0)
+      let lower ← `(Op.sub NumericDType.int Broadcast.nil $zero $start'.term)
+      let upper ← if negatedStop then pure stop'.term
+        else `(Op.sub NumericDType.int Broadcast.nil $zero $stop'.term)
+      let revRef ← `(Op.ref TileDType.int [] $revNameLit)
+      let index ← `(Op.castIntToNat (Op.sub NumericDType.int Broadcast.nil $zero $revRef))
+      let counter ← `(Op.ref TileDType.nat [] $nameLit)
+      let updated ← `(Op.natRequire (Op.ge ComparableDType.nat Broadcast.nil $counter $step'.term)
+        (Op.sub NumericDType.nat Broadcast.nil $counter $step'.term))
+      return (← `(Stmt.forRangeInt $revNameLit $lower $upper $step'.term
+          [Stmt.assign TileDType.nat [] $nameLit $index, $algBody,*,
+            Stmt.assign TileDType.nat [] $nameLit $updated]),
+        ← `(ComputeStmt.forRangeInt $revNameLit $lower $upper $step'.term
+          [ComputeStmt.assign TileDType.nat [] $nameLit (ComputeExpr.alg $index), $computeBody,*,
+            ComputeStmt.assign TileDType.nat [] $nameLit (ComputeExpr.alg $updated)]),
+        env, bodyHasCompute)
     let bodyEnv := markSigned (if wide then 64 else 32)
       ((name, DInfo.int, SInfo.scalar, none) ::
         (revName, DInfo.int, SInfo.scalar, none) :: env)
@@ -4860,17 +4898,11 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     -- counter may end below zero (`while a >= 0: …; a -= 1` ends at -1). A
     -- counter held as a natural number becomes a signed register before
     -- the loop, so the loop and the code after it read one register type.
-    let countsDownWhile := stmts.any fun statement =>
-      statement.raw.getNumArgs == 2 && statement.raw[0].isAtom &&
-        statement.raw[0].getAtomVal.trimAscii.toString == "tl.lowered_while" &&
-        statement.raw[1].isIdent && statement.raw[1].getId.eraseMacroScopes == i.getId.eraseMacroScopes
     if countsDownWhile then
       let width := if wide then 64 else 32
       let after := markSigned width ((name, DInfo.int, SInfo.scalar, none) :: env)
       match (env.find? (·.1 == name)).map (·.2.1) with
       | some DInfo.nat =>
-          if (unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) start).isSome then
-            Macro.throwError "while: a loop that counts an unsigned counter down is not supported"
           let held ← `(Op.castNatToInt (Op.ref TileDType.nat [] $nameLit))
           return (← `(Stmt.ifThen (Op.constBool Bool.true)
               [Stmt.assign TileDType.int [] $nameLit $held, $loop]),
@@ -5139,6 +5171,16 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   -- reaches the loop as an error that carries the converted operand.
   let heldOperand (op : String) (place : Nat) (p v : TSyntax `tritonExpr) :
       MacroM (TSyntax `tritonExpr) := do
+    -- The address likewise: a pointer that is not a variable, or a region
+    -- with a variable or constant offset, is assigned to a variable first.
+    let pointerHeld ← match ← expandStaticPtrExpr env p with
+      | some sp => pure (match sp.offset with
+          | `(Op.ref $_ $_ $_) => Bool.true
+          | `(Op.constNat $_) => Bool.true
+          | _ => Bool.false)
+      | none => pure Bool.false
+    unless pointerHeld || p.raw[0].isIdent do
+      throw (Macro.Exception.error p.raw atomicPointerPrefix)
     let converted ← atomicOperand op p v
     let alreadyHeld := v.raw[0].isIdent &&
       v.raw[0].getId.toString.startsWith atomicOperandPrefix
@@ -7124,6 +7166,24 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                         pure (some (converted, (message.drop atomicOperandPrefix.length).toString.toNat!))
                       else pure none
                   | _ => pure none
+              let pointerRequest ←
+                try
+                  discard <| expandStmt env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts st
+                  pure Bool.false
+                catch
+                  | .error _ message => pure (message == atomicPointerPrefix)
+                  | _ => pure Bool.false
+              if pointerRequest then
+                let pointer := if descriptorWrite then call[5] else call[1]
+                let earlier := (env.filter fun entry => entry.1.startsWith atomicPointerPrefix).length
+                let held := mkIdent (Name.mkSimple (atomicPointerPrefix ++ toString earlier))
+                let heldValue ← `(tritonExpr| $held:ident)
+                let pointerSyntax : TSyntax `tritonExpr := ⟨pointer⟩
+                let first ← `(tritonStmt| $held:ident = $pointerSyntax:tritonExpr)
+                let second : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node =>
+                  if node == pointer then return some heldValue.raw else return none⟩
+                return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                  (first :: second :: rest)
               if let some (converted, place) := request then
                 let operand := if descriptorWrite then call[9] else call[place]
                 let converted : TSyntax `tritonExpr := ⟨converted⟩
@@ -7136,8 +7196,12 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
                   (first :: second :: rest)
               -- A computed `mask=` likewise.
-              unless descriptorWrite do
-                let mut maskExpr? : Option Syntax := none
+              -- A descriptor's mask is the fourth argument of its statement; it
+              -- is hoisted for the atomics that return a value.
+              let descriptorReturning := descriptorWrite && call[1].isStrLit?.any fun method =>
+                ["atomic_min", "atomic_max", "atomic_and", "atomic_or", "atomic_xor"].contains method
+              if !descriptorWrite || descriptorReturning then
+                let mut maskExpr? : Option Syntax := if descriptorWrite then some call[7] else none
                 for node in call.topDown do
                   if maskExpr?.isNone && node.getNumArgs == 3 && node[0].isIdent &&
                       node[0].getId == `mask && node[1].isAtom then

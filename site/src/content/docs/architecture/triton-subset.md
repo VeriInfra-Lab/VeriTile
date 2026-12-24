@@ -1387,9 +1387,11 @@ Supported stores:
   complement form. A Python float
   operand on fp32 or fp64 storage is an fp32 constant first, as in Triton:
   `tl.atomic_xchg(X + o, 0.1)` writes the fp32 value of 0.1, on fp64
-  storage too. An operand computed from a variable is computed first,
-  converted to the element type, into a variable the DSL names
-  (`__atomic_operand_0`, …), and the atomic takes that variable.
+  storage too. The operand, the address and the mask of an atomic
+  that returns a value are computed first, into variables the DSL names
+  (`__atomic_operand_0`, `__atomic_pointer_0`, `__atomic_mask_0`, …), when
+  they are computed from a variable; the atomic takes those variables. They
+  are so evaluated at the integer width and float precision of the model.
 - **`mask` on `tl.atomic_xchg` is accepted, with or without a returned
   value.** `tl.atomic_xchg(P, v, mask=m)` exchanges the lanes where `m`
   holds. In the code Triton 3.7.1 generates, the value returned on the other
@@ -2156,16 +2158,6 @@ once differed. The comparison is of acceptance, not of computed values.
   the floats' bit patterns.
   *Why:* a float value of the model is a real number, an infinity or NaN,
   with no bit pattern.
-- **The address of a returning atomic is evaluated without the
-  integer-width checks.** The operand and a computed `mask=` are computed
-  first into variables, at the integer width and float precision of the
-  model, and the atomic reads those variables. The offset in `P + offset`
-  is read with exact integers; so are the address and mask a tensor
-  descriptor builds for `d.atomic_min`, `d.atomic_max`, `d.atomic_and`,
-  `d.atomic_or` and `d.atomic_xor`.
-  *Why:* `Stmt.atomicRMW` evaluates its parts with the exact semantics in
-  every model. The two readings differ only for an offset outside the
-  int32 or int64 range it is computed in.
 - **The memory order (`sem=`) and scope (`scope=`) of an atomic.** The values
   Triton 3.7.1 accepts are accepted and do nothing.
   *Why:* they order the atomic against other memory operations, which are not
@@ -2197,17 +2189,23 @@ once differed. The comparison is of acceptance, not of computed values.
   *Why:* every statement of the core language terminates: a loop runs a
   number of iterations fixed when it starts. A `while` whose exit the body
   decides may not end, and a semantics with runs that do not end would
-  change what every theorem over it says. A loop that counts an unsigned
-  counter down is also rejected; that one is not done yet.
+  change what every theorem over it says.
+- **A `while` whose last step takes an unsigned counter below zero** has
+  no value. Triton wraps the counter to a large number and the loop goes on
+  from there.
+  *Why:* the same: the loop would no longer be the counted loop it was
+  read as.
 - **A tuple passed whole.** A variable may hold a tuple: `t =
   tl.swizzle2d(...)`, `t = tl.max(x, axis, return_indices=True)`, `t = a, b`,
   `t = (a, b)` and `t = u` for another tuple `u`. `t[0]` and `t[-1]` read a
   component and `a, b = t` unpacks them; the tuple is one variable for each
-  component (`__tuple_t_0`, …). A tuple used whole in any other place, as an
-  argument of a helper function or of `tl.store`, is rejected, and so is an
-  index that is not a written integer (`t[k]`).
-  *Why:* a variable of the DSL is one tensor register, so a tuple exists
-  only where its components can be named when the kernel is read.
+  component (`__tuple_t_0`, …). Rejected, though Triton accepts them: a
+  tuple given to a helper function as one argument, `t = helper(...)` for a
+  helper that returns several values (write `a, b = helper(...)`), and an
+  index that is a named constant (`t[K]`).
+  *Why:* not done yet. Helper functions are expanded by the source
+  adapters before tuples are resolved, and they bind one name for each
+  result.
 - **Bracket slicing of rank two and above.** Only `e[:, None]` and
   `e[None, :]` of a rank-1 value are accepted.
   *Why:* not done yet; `tl.expand_dims(e, axis=N)` inserts the same unit
