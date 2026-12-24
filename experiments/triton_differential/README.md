@@ -63,27 +63,29 @@ Triton 3.7.1, RTX 4090, 9885 launches.
 
 | | batch 1 | batch 2 |
 | --- | --- | --- |
-| same | 8362 | 533 |
+| same | 8452 | 539 |
 | same up to float rounding | 133 | 9 |
 | different | 63 | 4 |
-| model has no value | 589 | 21 |
-| Triton error | 171 | 0 |
+| model has no value | 523 | 15 |
+| Triton error | 147 | 0 |
 
 - The 63 are accesses before the start of a tensor (`tl.load(X - 1)`), which
-  the model reads as offset 0 and the GPU reads from other memory. The 171
+  the model reads as offset 0 and the GPU reads from other memory. The 147
   errors are the same accesses stopping the CUDA context.
 - The 4 are `-h` and `tl.abs(h)` for an int16 -32768 widened to int64: the
   model and Triton's LLVM IR give -32768, the generated PTX gives 32768.
 - "No value" is a shift by the width or more or by a negative count, a
   division by zero, the least value divided by -1, a negative float
-  converted to an unsigned type, and an int32 index held as a natural
-  number that goes below zero.
+  converted to an unsigned type (all undefined in LLVM), and a sum or
+  product of int32 indices that leaves int32.
 
 `documents/TritonSubset.md` records these under "Unsupported or Not Yet
 Faithfully Modeled".
 
 The run found three expansions that differed from Triton (a Python integer of
 2^31 or more in both branches of `tl.where`, as uint32 and as uint64, and
-`tl.cdiv` on an unsigned tensor) and two forms the
-DSL rejected though Triton accepts them; `tests/lean/GpuCheckedForms.lean`
-keeps them.
+`tl.cdiv` on an unsigned tensor), two forms the DSL rejected though Triton
+accepts them, and two results Triton defines that the model did not: a
+negative difference of int32 indices, and a float converted to an integer.
+`tests/lean/GpuCheckedForms.lean` and `tests/lean/NaturalSubtraction.lean`
+keep them.

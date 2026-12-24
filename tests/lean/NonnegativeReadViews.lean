@@ -44,13 +44,13 @@ def decremented (metadata : Region .nat) : ComputeKernel :=
     previous = count - 1
   }
 
-/-- The storage is signed32: `count - 1` at `count = 0` is -1 in Triton, which
-the natural view cannot hold, so the difference exists only for `count ≥ 1`.
-It does not wrap to `2^32 - 1` as a uint32 difference would. -/
+/-- The storage is signed32: `count - 1` at `count = 0` is -1 in Triton, so
+the difference is taken on the signed carrier. It does not wrap to
+`2^32 - 1` as a uint32 difference would. -/
 example (metadata : Region .nat) :
-    (decremented metadata).surfaceBody[1]? = some (.assign .nat [] "previous" (.alg
-      (.natRequire (.ge .nat .nil (.ref .nat [] "count") (.constNat 1))
-        (.sub .nat .nil (.ref .nat [] "count") (.constNat 1))))) := rfl
+    (decremented metadata).surfaceBody[1]? = some (.assign .int [] "previous" (.alg
+      (.intFit { ty := IntType.i32 }
+        (.sub .int .nil (.castNatToInt (.ref .nat [] "count")) (.castNatToInt (.constNat 1)))))) := rfl
 
 /-- Native equality has its actual nonnegative signed32 domain. -/
 theorem native_read (value : Int) (lo : 0≤value) (hi : value<2147483648) :

@@ -3094,7 +3094,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
             -- A difference on the natural carrier lies in the type when it
             -- exists; a signed one is checked.
             if storageCarrier out.dtype == .int then signedFit env "integer -" stx out
-            else requireNaturalDifference out
+            else signedNaturalDifference env "integer -" stx out
       else
         match ← expandStaticPtrExpr env stx with
         | some sp =>
@@ -5514,7 +5514,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     match width with
     | some width =>
         emitAssign dest (← wrapUnsignedSub width ("uint" ++ toString width ++ " arithmetic") load'.shape out)
-    | none => emitAssign dest (← requireNaturalDifference out)
+    | none =>
+        let source ← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*) - $rhs)
+        emitAssign dest (← signedNaturalDifference env "integer -" source out)
   let expandSelfAddAssign (dest old : Ident) (rhs : TSyntax `tritonExpr) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     if dest.getId.getString! != old.getId.getString! then
@@ -6327,7 +6329,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         { term := eTerm, dtype := lhs.dtype, shape := outShape,
           computeTerm := computeTerm?, computeDType? := computeDType? }
       -- Integer updates are checked like the binary operators they abbreviate.
-      let e' ← if e'.dtype == .nat then requireNaturalDifference e'
+      let e' ← if e'.dtype == .nat then
+          signedNaturalDifference env "integer -" (← `(tritonExpr| $i:ident - $e:tritonExpr)) e'
         else signedFit env "integer -" (← `(tritonExpr| $i:ident - $e:tritonExpr)) e'
       let dt ← e'.dtype.term
       let sh ← e'.shape.term

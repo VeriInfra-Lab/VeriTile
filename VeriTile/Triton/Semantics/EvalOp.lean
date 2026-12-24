@@ -79,8 +79,16 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .absFloat dtype a, s => do
       let va ← evalOp a s
       some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).abs⟩
-  | .floatToInt .., _ => none
-  | .floatToNat .., _ => none
+  | .floatToInt (shape := shape) _ src width a, s => do
+      let va ← evalOp a s
+      if (TileShape.allIndices shape).all
+          (fun i => ((src.toExt (va.data i)).truncSigned width).isSome) then
+        some ⟨fun i => ((src.toExt (va.data i)).truncSigned width).getD 0⟩ else none
+  | .floatToNat (shape := shape) _ src width a, s => do
+      let va ← evalOp a s
+      if (TileShape.allIndices shape).all
+          (fun i => ((src.toExt (va.data i)).truncUnsigned width).isSome) then
+        some ⟨fun i => ((src.toExt (va.data i)).truncUnsigned width).getD 0⟩ else none
   | .castNatToInt a, s => do
       let va ← evalOp a s
       some ⟨fun i => Int.ofNat (va.data i)⟩

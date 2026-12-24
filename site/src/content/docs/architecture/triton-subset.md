@@ -494,9 +494,8 @@ Triton type, and a **machine model** chooses the meaning.
   two offsets are added to the pointer one at a time, so only `row * nCol` is
   an int32 result and the row kernels need `(g - 1) * nCol < 2^31`. All of
   them are about the type-erased kernel with the outputs read as reals, so they state the integer semantics and not the fp32 rounding.
-- **Carrier rules stay in every mode.** A subtraction of values held as
-  natural numbers that are signed int32 indices must not be negative
-  (`Op.natRequire`), signed `%` requires its quotient to be defined, an
+- **Carrier rules stay in every mode.** A loop count or `tl.arange` bound written as a difference of
+  int32 indices must not be negative (`Op.natRequire`), signed `%` requires its quotient to be defined, an
   integer `tl.sum` requires its partial sums to be defined (see below), and
   a division by zero has no value. These are conditions of the DSL's value
   representation, not of a Triton configuration; in the exact mode the `%`
@@ -828,13 +827,14 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
 - A Bool tensor times a Python float (`mask * 0.1`) is an fp32 product: the
   float is an fp32 constant, as in Triton. A Bool tensor times an integer
   literal is a signed integer tensor (int32 in Triton).
-- A difference on the natural carrier exists only when it is nonnegative.
-  The carrier holds Triton's signed integers that are known nonnegative
-  (`tl.program_id`, `tl.arange`, a constexpr count). `1 - pid` is negative in
-  Triton when `pid > 1`, and `N - 1` is -1 in Python for `N = 0`; the carrier
-  cannot hold either, so `x - y` is `Op.natRequire (x ≥ y) (x - y)` and has no
-  value otherwise. A theorem about a kernel with such a difference has to
-  establish the order (for example `0 < N` for `N - 1`). Two literals in order
+- A difference of int32 indices is signed. `tl.program_id`, `tl.arange`
+  and a constexpr count are int32 in Triton and are held as natural numbers.
+  `1 - pid` is negative in Triton when `pid > 1`, and `N - 1` is -1 in
+  Python for `N = 0`, so `x - y` is computed on the signed carrier
+  (`Op.sub .int (castNatToInt x) (castNatToInt y)`, checked against int32)
+  and its result is a signed register. Where a natural number is required
+  (a loop count, a `tl.arange` bound) the difference stays natural and is
+  `Op.natRequire (x ≥ y) (x - y)`. Two literals in order
   carry no condition. uint32 differences have the same condition; see "Unsigned
   integers".
 - Integer floor division and remainder: `//` and `%` on `.nat` / `.int`.
@@ -2204,27 +2204,23 @@ once differed. The comparison is of acceptance, not of computed values.
   from there.
   *Why:* the same: the loop would no longer be the counted loop it was
   read as.
-- **An int32 index that goes below zero.** `tl.program_id`,
-  `tl.num_programs`, `tl.arange` and what is computed from them alone are
-  int32 in Triton and natural-number registers here. Triton computes
-  `pid - 127` as -127, `tl.arange(0, 4) - 1` with -1 in its first lane, and
-  `pid + 2147483647` for `pid ≥ 1` as a negative number. Here each of
-  them has no value, so no theorem is about a kernel that computes one. A
-  value read from a signed tensor, an int32 argument, or the result of
-  `tl.cast(x, tl.int32)` is a signed register and is computed as Triton
-  does.
-  *Why:* not done. An address is a region and a natural-number offset, and
-  the proved kernels compute their offsets from these indices; holding them
-  as signed integers changes every index subtraction in those kernels and
-  their proofs.
-- **A float converted to an integer has no value in `⊨[M]`.** `x.to(tl.int32)`
-  on a float is `fptosi`, truncation toward zero, in Triton. The kernel
-  expands (`Op.floatToInt`), and the execution `⊨[M]` is stated over gives
-  that operation no value; only the structural execution (`exec M`) runs it,
-  through its algebra.
-  *Why:* not done. The values of `⊨[M]` are reals with the two infinities and
-  NaN, and the conversion of a real to an integer with its range check has
-  not been written there.
+- **int32 index arithmetic that leaves int32.** `tl.program_id`,
+  `tl.num_programs`, `tl.arange` and their sums, products and shifts are
+  int32 in Triton and natural-number registers here. Triton wraps
+  `pid + 2147483647` for `pid ≥ 1` to a negative number; here it has no
+  value, so no theorem is about a kernel that computes one. A difference
+  (`pid - 127`, `tl.arange(0, 4) - 1`) is signed and is computed as Triton
+  does, as is anything computed from a signed tensor, an int32 argument or
+  `tl.cast(x, tl.int32)`.
+  *Why:* an address is a region and a natural-number offset, and every
+  proved kernel computes its offsets by sums and products of these indices.
+  Holding the sums as signed integers changes the offset arithmetic of all
+  of them; the theorems already assume the indices stay in int32
+  (`Int32Indexable`), where the two agree.
+- **A loop count or `tl.arange` bound that is a negative difference.**
+  `range(n - k)` with `k > n` runs no iteration in Triton. Here the count is
+  a natural number and the difference has no value.
+  *Why:* the count of a loop is a natural number in the core language.
 - **The negation of the least int16 value, widened.** For an int16 tensor
   `h` holding -32768, `-h` and `tl.abs(h)` are -32768 in the model, as in
   the LLVM IR Triton 3.7.1 emits (`sub i16 0, %h`). On an RTX 4090 the

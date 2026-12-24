@@ -108,4 +108,21 @@ def carriedDownWritten (O : RegionName) : ComputeKernel := triton {
 example (O : RegionName) :
     (carriedDown O).surfaceBody = (carriedDownWritten O).surfaceBody := rfl
 
+/-- A float converted to an integer is truncated toward zero: -7.9 is -7.
+A value outside the type, an infinity and NaN have no value. -/
+example : (Ext.fin (-7.9)).truncSigned 32 = some (-7) := by
+  have h : tritonTruncTowardZero (-7.9) = -7 := by
+    unfold tritonTruncTowardZero
+    rw [if_neg (by norm_num)]
+    have : Int.floor (-(-7.9 : ℝ)) = 7 := by rw [Int.floor_eq_iff]; constructor <;> norm_num
+    rw [this]
+  simp [Ext.truncSigned, h]
+
+example : Ext.posInf.truncSigned 32 = none := rfl
+example : Ext.nan.truncUnsigned 8 = none := rfl
+
+example (s : BlockState) :
+    evalOp (.floatToInt none .real 32 (.negInf)) s = none := by
+  simp [evalOp, TileShape.allIndices, Ext.truncSigned, FloatDType.toExt]
+
 end VeriTile.Tests.GpuCheckedForms

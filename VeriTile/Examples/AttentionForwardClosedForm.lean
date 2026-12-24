@@ -250,25 +250,31 @@ theorem kmask_eval (s : BlockState) (BD BN NC SN HA : Nat)
     (hoffs : s.regs .nat [BN] "offs_n" = some (Tile.vec (fun j : Fin BN => j.val)))
     (hsn : s.regs .nat [] "start_n" = some (Tile.scalar SN)) (hle : SN ≤ NC) :
     evalOp (Op.boolAnd Broadcast.nil.consR.consL
-        (Op.lt .nat Broadcast.scalarR (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BN] "offs_n"))
-          (Op.natRequire (Op.ge .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC)) (Op.ref .nat [] "start_n"))
-            (Op.sub .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC)) (Op.ref .nat [] "start_n"))))
+        (Op.lt .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BN] "offs_n")))
+          (Op.intFit { ty := IntType.i32 } (Op.sub .int Broadcast.nil (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC))) (Op.castNatToInt (Op.ref .nat [] "start_n")))))
         (Op.expandDim ⟨1, by simp⟩ (Op.lt .nat Broadcast.scalarR (Op.arange BD) (Op.constNat HA)))) s
       = some ⟨fun idx : TileIndex [BD, BN] =>
           (decide (idx.2.1.val < NC - SN) && decide (idx.1.val < HA))⟩ := by
-  have hreq : evalOp (Op.natRequire (Op.ge .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC)) (Op.ref .nat [] "start_n"))
-      (Op.sub .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC)) (Op.ref .nat [] "start_n"))) s
-        = some (Tile.scalar (NC - SN)) := by
-    simp [evalOp, hsn, TileShape.allIndices, Tile.cop, Tile.bop, ComparableDType.ge, NumericDType.sub, hle]
-  rw [evalOp_boolAnd]
-  conv_lhs => rw [evalOp_lt]; arg 1; rw [evalOp_expandDim_zero_nat, hoffs]
-  simp only [Option.bind_eq_bind, Option.bind_some, hreq]
-  conv_lhs => arg 1; unfold evalOp
+  have hreq : evalOp (Op.intFit { ty := IntType.i32 } (Op.sub .int Broadcast.nil
+      (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC)))
+      (Op.castNatToInt (Op.ref .nat [] "start_n")))) s
+        = some (Tile.scalar ((NC : Int) - (SN : Int))) := by
+    simp [evalOp, hsn, Tile.bop, NumericDType.sub]
+  have hoff : evalOp (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BN] "offs_n"))) s
+      = (evalOp (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BN] "offs_n")) s).bind
+          (fun va => some ⟨fun i => Int.ofNat (va.data i)⟩) := by
+    rw [evalOp]; rfl
+  rw [evalOp_boolAnd, evalOp_lt, hreq]
+  erw [hoff, evalOp_expandDim_zero_nat, hoffs]
+  dsimp only [Option.bind]
+  conv_lhs => unfold evalOp
   simp only [Option.bind_eq_bind, Option.bind_some, Option.pure_def, evalOp_lt, evalOp_arange,
     evalOp_constNat]
   refine congrArg some ?_
   ext idx
   simp [Tile.bop, Tile.cop, Tile.expandDim, Tile.vec, ComparableDType.lt, NumericDType.sub]
+  congr 1
+  exact decide_eq_decide.mpr (by zify [hle])
 
 /-- **`v`-load mask eval** (`(offs_n[:,None] < N_CTX − start_n) ∧ (arange < HEAD_ACTIVE)[None,:]`,
 shape `[BLOCK_N, BLOCK_DMODEL]`): `v_mask[j,d] = (j < N_CTX − start_n) ∧ (d < HEAD_ACTIVE)`.
@@ -277,25 +283,31 @@ theorem vmask_eval (s : BlockState) (BN BD NC SN HA : Nat)
     (hoffs : s.regs .nat [BN] "offs_n" = some (Tile.vec (fun j : Fin BN => j.val)))
     (hsn : s.regs .nat [] "start_n" = some (Tile.scalar SN)) (hle : SN ≤ NC) :
     evalOp (Op.boolAnd (Broadcast.consR (Broadcast.consL Broadcast.nil))
-        (Op.lt .nat Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BN] "offs_n"))
-          (Op.natRequire (Op.ge .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC)) (Op.ref .nat [] "start_n"))
-            (Op.sub .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC)) (Op.ref .nat [] "start_n"))))
+        (Op.lt .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BN] "offs_n")))
+          (Op.intFit { ty := IntType.i32 } (Op.sub .int Broadcast.nil (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC))) (Op.castNatToInt (Op.ref .nat [] "start_n")))))
         (Op.expandDim ⟨0, by simp⟩ (Op.lt .nat Broadcast.scalarR (Op.arange BD) (Op.constNat HA)))) s
       = some ⟨fun idx : TileIndex [BN, BD] =>
           (decide (idx.1.val < NC - SN) && decide (idx.2.1.val < HA))⟩ := by
-  have hreq : evalOp (Op.natRequire (Op.ge .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC)) (Op.ref .nat [] "start_n"))
-      (Op.sub .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC)) (Op.ref .nat [] "start_n"))) s
-        = some (Tile.scalar (NC - SN)) := by
-    simp [evalOp, hsn, TileShape.allIndices, Tile.cop, Tile.bop, ComparableDType.ge, NumericDType.sub, hle]
-  rw [evalOp_boolAnd]
-  conv_lhs => rw [evalOp_lt]; arg 1; rw [evalOp_expandDim_one_nat, hoffs]
-  simp only [Option.bind_eq_bind, Option.bind_some, hreq]
-  conv_lhs => arg 1; unfold evalOp
+  have hreq : evalOp (Op.intFit { ty := IntType.i32 } (Op.sub .int Broadcast.nil
+      (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat NC)))
+      (Op.castNatToInt (Op.ref .nat [] "start_n")))) s
+        = some (Tile.scalar ((NC : Int) - (SN : Int))) := by
+    simp [evalOp, hsn, Tile.bop, NumericDType.sub]
+  have hoff : evalOp (Op.castNatToInt (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BN] "offs_n"))) s
+      = (evalOp (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BN] "offs_n")) s).bind
+          (fun va => some ⟨fun i => Int.ofNat (va.data i)⟩) := by
+    rw [evalOp]; rfl
+  rw [evalOp_boolAnd, evalOp_lt, hreq]
+  erw [hoff, evalOp_expandDim_one_nat, hoffs]
+  dsimp only [Option.bind]
+  conv_lhs => unfold evalOp
   simp only [Option.bind_eq_bind, Option.bind_some, Option.pure_def, evalOp_lt, evalOp_arange,
     evalOp_constNat]
   refine congrArg some ?_
   ext idx
   simp [Tile.bop, Tile.cop, Tile.expandDim, Tile.vec, ComparableDType.lt, NumericDType.sub]
+  congr 1
+  exact decide_eq_decide.mpr (by zify [hle])
 
 /-- **Head-masked dot reduction** (the crux tile-op of the step lemma). When the
 contraction-axis lanes `e ≥ HEAD_ACTIVE` of both operands are masked to `some 0`
@@ -1723,9 +1735,8 @@ def attnLoopBody (BLOCK_M BLOCK_N BLOCK_DMODEL HEAD_ACTIVE HEAD_DIM numKVBlocks 
   [ Stmt.assign .nat [] "start_n" (Op.ref .nat [] "start_n"),
     Stmt.assign .bool [BLOCK_DMODEL, BLOCK_N] "k_mask"
       (Op.boolAnd (.consL (.consR .nil))
-        (Op.lt .nat .scalarR (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BLOCK_N] "offs_n"))
-          (Op.natRequire (Op.ge .nat .nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat (BLOCK_N * numKVBlocks))) (Op.ref .nat [] "start_n"))
-            (Op.sub .nat .nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat (BLOCK_N * numKVBlocks))) (Op.ref .nat [] "start_n"))))
+        (Op.lt .int .scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [BLOCK_N] "offs_n")))
+          (Op.intFit { ty := IntType.i32 } (Op.sub .int Broadcast.nil (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat (BLOCK_N * numKVBlocks)))) (Op.castNatToInt (Op.ref .nat [] "start_n")))))
         (Op.expandDim ⟨1, by simp⟩ (Op.lt .nat .scalarR (Op.arange BLOCK_DMODEL) (Op.constNat HEAD_ACTIVE)))),
     Stmt.assign .real [BLOCK_DMODEL, BLOCK_N] "k"
       (Op.load .real (.ptr (Op.ref .ptr [BLOCK_DMODEL, BLOCK_N] "K_ptrs"))
@@ -1758,9 +1769,8 @@ def attnLoopBody (BLOCK_M BLOCK_N BLOCK_DMODEL HEAD_ACTIVE HEAD_DIM numKVBlocks 
     Stmt.assign .real [BLOCK_N, BLOCK_DMODEL] "v"
       (Op.load .real (.ptr (Op.ref .ptr [BLOCK_N, BLOCK_DMODEL] "V_ptrs"))
         (.mask (Op.boolAnd (.consR (.consL .nil))
-          (Op.lt .nat .scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_N] "offs_n"))
-            (Op.natRequire (Op.ge .nat .nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat (BLOCK_N * numKVBlocks))) (Op.ref .nat [] "start_n"))
-            (Op.sub .nat .nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat (BLOCK_N * numKVBlocks))) (Op.ref .nat [] "start_n"))))
+          (Op.lt .int .scalarR (Op.castNatToInt (Op.expandDim ⟨1, by simp⟩ (Op.ref .nat [BLOCK_N] "offs_n")))
+          (Op.intFit { ty := IntType.i32 } (Op.sub .int Broadcast.nil (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat (BLOCK_N * numKVBlocks)))) (Op.castNatToInt (Op.ref .nat [] "start_n")))))
           (Op.expandDim ⟨0, by simp⟩ (Op.lt .nat .scalarR (Op.arange BLOCK_DMODEL) (Op.constNat HEAD_ACTIVE)))))),
     Stmt.assign .fp16 [BLOCK_M, BLOCK_N] "p" (Op.castFloat .real .fp16 (Op.withPrecision .real .fp32 (Op.ref .real [BLOCK_M, BLOCK_N] "p"))),
     Stmt.assign .real [BLOCK_M, BLOCK_DMODEL] "acc"

@@ -111,6 +111,24 @@ noncomputable def Ext.realToInt8 : Ext → Int
 @[simp] theorem Ext.realToInt8_none :
     Ext.realToInt8 Ext.negInf = 0 := rfl
 
+/-- A float converted to a signed integer of `width` bits: truncation toward
+zero (LLVM `fptosi`). An infinity, NaN, or a result outside the type has no
+value. -/
+noncomputable def Ext.truncSigned (width : Nat) : Ext → Option Int
+  | .fin x =>
+      if -(2 : ℤ) ^ (width - 1) ≤ tritonTruncTowardZero x ∧
+          tritonTruncTowardZero x < (2 : ℤ) ^ (width - 1) then
+        some (tritonTruncTowardZero x) else none
+  | _ => none
+
+/-- A float converted to an unsigned integer of `width` bits (LLVM `fptoui`):
+the truncated value must be in the type, so -0.5 is 0 and -1 has no value. -/
+noncomputable def Ext.truncUnsigned (width : Nat) : Ext → Option Nat
+  | .fin x =>
+      if 0 ≤ tritonTruncTowardZero x ∧ tritonTruncTowardZero x < (2 : ℤ) ^ width then
+        some (tritonTruncTowardZero x).toNat else none
+  | _ => none
+
 namespace NumericDType
 
 def add : NumericDType dtype → TileCarrier dtype → TileCarrier dtype → TileCarrier dtype

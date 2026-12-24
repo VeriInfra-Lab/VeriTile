@@ -1450,6 +1450,22 @@ def requireNaturalDifference (e : EOut) : MacroM EOut := do
       return { e with term := ← `(Op.natRequire (Op.ge ComparableDType.nat $bc $x $y) $e.term) }
   | _ => return e
 
+/-- A difference of two int32 values held as natural numbers, where a value
+is computed (an offset, a mask operand, a stored value): Triton's result is
+an int32 that may be negative, so the difference is taken on the signed
+carrier. Two literals in that order stay natural. -/
+def signedNaturalDifference (env : Env) (ctx : String) (stx : TSyntax `tritonExpr)
+    (e : EOut) : MacroM EOut := do
+  unless e.dtype == .nat && e.computeTerm.isNone do return e
+  match e.term with
+  | `(Op.sub $_ $bc $x $y) =>
+      match constNatLiteral? x, constNatLiteral? y with
+      | some a, some b => if b ≤ a then return e
+      | _, _ => pure ()
+      let signed ← `(Op.sub NumericDType.int $bc (Op.castNatToInt $x) (Op.castNatToInt $y))
+      signedFit env ctx stx { e with dtype := .int, term := signed }
+  | _ => return e
+
 /-- A term computed by Python before Triton compiles the kernel: constants and
 integer arithmetic on them, with no register, load, program index or range. -/
 partial def staticIntegerTerm (t : Syntax) : Bool :=
