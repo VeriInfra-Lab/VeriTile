@@ -66,7 +66,24 @@ private partial def lower (formals : List Name) (aliases : Aliases)
     let mut next:=aliases
     match statement with
     | `(tritonStmt| $id:ident = $value:tritonExpr) =>
-      if containsAtomic value.raw then Macro.throwErrorAt value "atomic return values are unsupported"
+      -- The value an atomic add returns: its operand is converted as in the
+      -- statement form.
+      if containsAtomic value.raw then
+        let converted ← value.raw.replaceM fun node => do
+          if node.getNumArgs ≥ 4 && node[0].isAtom &&
+              node[0].getAtomVal.trimAscii.toString == "tl.atomic_add(" then
+            let ptr : TSyntax `tritonExpr := ⟨node[1]⟩
+            let operand : TSyntax `tritonExpr := ⟨node[3]⟩
+            if containsAtomic ptr.raw || containsAtomic operand.raw then
+              Macro.throwErrorAt node "nested atomic expressions are unsupported"
+            let some pointer:=base aliases ptr
+              | Macro.throwErrorAt ptr "cannot determine floating atomic destination dtype"
+            let dtype : TSyntax `term:=⟨mkIdent (pointer.str "dtype" |>.str "element_ty")⟩
+            let operand ← `(tritonExpr| ($operand:tritonExpr).to($dtype:term))
+            return some (node.setArg 3 operand.raw)
+          else return none
+        let converted : TSyntax `tritonExpr := ⟨converted⟩
+        statement ← `(tritonStmt| $id:ident = $converted:tritonExpr)
       let name:=id.getId.eraseMacroScopes
       if formals.contains name then Macro.throwErrorAt id "atomic pointer parameters must remain immutable"
       next:=aliases.filter (·.1!=name)

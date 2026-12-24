@@ -369,6 +369,12 @@ abbrev StaticBoolFacts := List ((Name × Option String) × Bool)
 /-- The name of a variable that holds the operand of a returning atomic. -/
 def atomicOperandPrefix : String := "__atomic_operand_"
 
+/-- The name of a variable that holds an atomic value written as an argument. -/
+def atomicArgumentPrefix : String := "__atomic_argument_"
+
+/-- The name of a variable that holds the value an atomic returned. -/
+def atomicValuePrefix : String := "__atomic_held_"
+
 /-- The name of a variable that holds the mask of a returning atomic. -/
 def atomicMaskPrefix : String := "__atomic_mask_"
 
@@ -7009,15 +7015,33 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                       if node == maskExpr then return some heldValue.raw else return none⟩
                     return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
                       (first :: second :: rest)
-          -- The value of an atomic (all but `tl.atomic_add`) used inside a
+          -- `v = tl.atomic_add(P, x)`: the value is the one the cell held. The
+          -- cell is read, then the sum is written, as two statements: one
+          -- program runs alone in the model, so nothing comes between them.
+          -- The sum keeps the integer wrap and float rounding of the
+          -- statement `tl.atomic_add`.
+          if let `(tritonStmt| $target:ident = tl.atomic_add($p:tritonExpr, $v:tritonExpr
+              $[, $kwargs:tritonMemKwarg]*)) := st then
+            let earlier := (env.filter fun entry => entry.1.startsWith atomicValuePrefix).length
+            let held := mkIdent (Name.mkSimple (atomicValuePrefix ++ toString earlier))
+            let maskKwarg? := kwargs.find? fun kwarg =>
+              kwarg.raw.getNumArgs == 3 && kwarg.raw[0].isIdent && kwarg.raw[0].getId == `mask
+            let first ← match maskKwarg? with
+              | some maskKwarg => `(tritonStmt| $held:ident = tl.load($p:tritonExpr, $maskKwarg:tritonMemKwarg))
+              | none => `(tritonStmt| $held:ident = tl.load($p:tritonExpr))
+            let second ← `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*))
+            let third ← `(tritonStmt| $target:ident = $held:ident)
+            return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+              (first :: second :: third :: rest)
+          -- The value of an atomic used inside a
           -- larger expression: the atomic runs first and the expression
           -- reads its value. This is the order of evaluation when no other
           -- memory operation is written before it in the statement.
           if let `(tritonStmt| $target:ident = $value:tritonExpr) := st then
             let isAtomic (node : Syntax) : Bool :=
               node.getNumArgs ≥ 1 && node[0].isAtom &&
-                ["tl.atomic_xchg(", "tl.atomic_cas(", "tl.atomic_max(", "tl.atomic_min(", "tl.atomic_and(",
-                  "tl.atomic_or(", "tl.atomic_xor("].contains node[0].getAtomVal.trimAscii.toString
+                ["tl.atomic_xchg(", "tl.atomic_cas(", "tl.atomic_add(", "tl.atomic_max(", "tl.atomic_min(",
+                  "tl.atomic_and(", "tl.atomic_or(", "tl.atomic_xor("].contains node[0].getAtomVal.trimAscii.toString
             let memoryCalls := Id.run do
               let mut count := 0
               for node in value.raw.topDown do
@@ -7028,8 +7052,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
               return count
             if !isAtomic value.raw && memoryCalls == 1 then
               if let some atomic := value.raw.find? isAtomic then
-                let position := (st.raw.getPos?.map (·.byteIdx)).getD 0
-                let held := mkIdent (Name.mkSimple ("__atomic_value_" ++ toString position))
+                let earlier := (env.filter fun entry => entry.1.startsWith "__atomic_value_").length
+                let held := mkIdent (Name.mkSimple ("__atomic_value_" ++ toString earlier))
                 let atomicValue : TSyntax `tritonExpr := ⟨atomic⟩
                 let first ← `(tritonStmt| $held:ident = $atomicValue:tritonExpr)
                 let heldValue ← `(tritonExpr| $held:ident)
@@ -7038,6 +7062,30 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 let second ← `(tritonStmt| $target:ident = $reading:tritonExpr)
                 return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
                   (first :: second :: rest)
+          -- The same for an atomic value written as an argument of a store or
+          -- of another atomic: Triton evaluates the argument, then the call.
+          let memoryStatements := ["tl.store(", "tl.atomic_add(", "tl.atomic_xchg(", "tl.atomic_cas(",
+            "tl.atomic_max(", "tl.atomic_min(", "tl.atomic_and(", "tl.atomic_or(", "tl.atomic_xor("]
+          if st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&
+              memoryStatements.contains st.raw[0].getAtomVal.trimAscii.toString then
+            let valueCalls := ["tl.load(", "tl.atomic_xchg(", "tl.atomic_cas(", "tl.atomic_add(",
+              "tl.atomic_max(", "tl.atomic_min(", "tl.atomic_and(", "tl.atomic_or(", "tl.atomic_xor("]
+            let mut inner : Array Syntax := #[]
+            for node in st.raw.topDown do
+              if node != st.raw && node.getNumArgs ≥ 1 && node[0].isAtom &&
+                  valueCalls.contains node[0].getAtomVal.trimAscii.toString then
+                inner := inner.push node
+            if inner.size == 1 && inner[0]![0].getAtomVal.trimAscii.toString != "tl.load(" then
+              let atomic := inner[0]!
+              let earlier := (env.filter fun entry => entry.1.startsWith atomicArgumentPrefix).length
+              let held := mkIdent (Name.mkSimple (atomicArgumentPrefix ++ toString earlier))
+              let atomicValue : TSyntax `tritonExpr := ⟨atomic⟩
+              let first ← `(tritonStmt| $held:ident = $atomicValue:tritonExpr)
+              let heldValue ← `(tritonExpr| $held:ident)
+              let second : TSyntax `tritonStmt := ⟨← st.raw.replaceM fun node =>
+                if node == atomic then return some heldValue.raw else return none⟩
+              return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
+                (first :: second :: rest)
           let st ← unsignedAssignment env st (Inference.regionUnsignedWidth? regionDTypes)
           -- Triton 3.7.1 rejects `return` inside a `for` or `while` loop.
           let loopHead := st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom &&

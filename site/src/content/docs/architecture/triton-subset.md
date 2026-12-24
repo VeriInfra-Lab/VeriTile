@@ -2140,18 +2140,17 @@ once differed. The comparison is of acceptance, not of computed values.
   language does not fix.
 - **Barriers and synchronization** between programs or warps.
   *Why:* with one program there is nothing to wait for.
-- **The value `tl.atomic_add` returns.** `tl.atomic_xchg`, `tl.atomic_cas`,
-  `tl.atomic_max`, `tl.atomic_min`, `tl.atomic_and`, `tl.atomic_or` and
-  `tl.atomic_xor` update the cell and return the value it held, as a
-  statement, as `v = tl.atomic_max(...)` and inside a larger expression
-  (when no other memory operation stands in the statement). `tl.atomic_add`
-  is a statement only: `v = tl.atomic_add(...)` is rejected.
-  *Why:* `atomic_add` is `Stmt.atomicAdd`, which carries the integer wrap
-  and the float rounding of the machine readings and has no result
-  register; it is used in 315 places of the library and its proofs. The
-  returning statement `Stmt.atomicRMW` writes the cell exactly, which is
-  right for the other atomics (a maximum, a minimum and a bitwise result
-  need no rounding and cannot overflow) and would be wrong for a sum.
+- **The value an atomic returns when other programs write the same cell.**
+  Every atomic returns the value the cell held: `v = tl.atomic_add(...)`,
+  the value inside a larger expression, and the value written as an
+  argument of `tl.store` or of another atomic (when no other memory
+  operation stands in the statement). For `tl.atomic_add` the cell is read
+  and then the sum is written, as two statements; the sum keeps the integer
+  wrap and float rounding of the statement form. The value is the one this
+  program finds; which value a program sees when several race on one cell
+  is not modeled.
+  *Why:* the execution semantics runs one program at a time; there is no
+  scheduler that interleaves programs.
 - **`tl.atomic_and`, `tl.atomic_or` and `tl.atomic_xor` on a float
   element** are rejected; Triton 3.7.1 compiles them to a bitwise update of
   the floats' bit patterns.

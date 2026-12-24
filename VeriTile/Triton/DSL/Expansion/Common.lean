@@ -1057,6 +1057,7 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType)
   | `(tritonExpr| tl.atomic_and($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
   | `(tritonExpr| tl.atomic_or($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
   | `(tritonExpr| tl.atomic_xor($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
+  | `(tritonExpr| tl.atomic_add($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
   | `(tritonExpr| tl.atomic_xchg($p:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))
   | `(tritonExpr| tl.atomic_cas($p:tritonExpr, $_:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*)) =>
       ((unsignedPointerWidth? env unsignedRegion p).map (IntegerType.tensor Bool.false ·)) <|>

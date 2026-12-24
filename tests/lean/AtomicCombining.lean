@@ -72,6 +72,38 @@ def computedOperandWritten (I X : RegionName) : ComputeKernel := triton {
 example (I X : RegionName) :
     (computedOperand I X).surfaceBody = (computedOperandWritten I X).surfaceBody := rfl
 
+/-- The value `tl.atomic_add` returns is the cell's value before the sum: the
+cell is read, then the sum is written, with the wrap and rounding of the
+statement `tl.atomic_add`. -/
+def addReturned (I X : RegionName) : ComputeKernel := triton {
+  tl.region I = tl.int32, X = tl.float32
+  o = tl.arange(0, 4)
+  i = tl.load(I + o)
+  r = tl.atomic_add(I + o, i)
+  t = tl.atomic_add(X + o, 1.0, mask=o < 2) + 2.0
+  tl.store(I + o, tl.atomic_add(I + o, 1))
+}
+
+def addReturnedWritten (I X : RegionName) : ComputeKernel := triton {
+  tl.region I = tl.int32, X = tl.float32
+  o = tl.arange(0, 4)
+  i = tl.load(I + o)
+  __atomic_held_0 = tl.load(I + o)
+  tl.atomic_add(I + o, i)
+  r = __atomic_held_0
+  __atomic_held_1 = tl.load(X + o, mask=o < 2)
+  tl.atomic_add(X + o, 1.0, mask=o < 2)
+  __atomic_value_0 = __atomic_held_1
+  t = __atomic_value_0 + 2.0
+  __atomic_held_2 = tl.load(I + o)
+  tl.atomic_add(I + o, 1)
+  __atomic_argument_0 = __atomic_held_2
+  tl.store(I + o, __atomic_argument_0)
+}
+
+example (I X : RegionName) :
+    (addReturned I X).surfaceBody = (addReturnedWritten I X).surfaceBody := rfl
+
 /-! The cell update. -/
 
 example : RMWOp.update .max (MemCell.of .int 3) (MemCell.of .int 5) = some (MemCell.of .int 5) := by
