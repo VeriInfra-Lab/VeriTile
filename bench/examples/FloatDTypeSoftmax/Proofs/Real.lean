@@ -36,7 +36,7 @@ theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
              (Op.intFit (IntType.i32 : IntCheck) (Op.add NumericDType.int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul NumericDType.int Broadcast.nil (Op.castNatToInt (Op.ref TileDType.nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))) (Op.castNatToInt (Op.arange N)))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
-               (MemAccess.region xReg (Op.castIntToNat (Op.ref TileDType.int [N] "offs")))
+               (MemAccess.region xReg (Op.accessOffset (Op.ref TileDType.int [N] "offs")))
                MaskOpt.none),
            Stmt.assign TileDType.real [N] "x" (Op.ref TileDType.real [N] "x32"),
            Stmt.assign TileDType.real [] "m"
@@ -52,7 +52,7 @@ theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
              (Op.div NumericDType.real Broadcast.scalarR
                (Op.ref TileDType.real [N] "e") (Op.ref TileDType.real [] "s")),
            Stmt.store TileDType.real [N]
-             (MemAccess.region yReg (Op.castIntToNat (Op.ref TileDType.int [N] "offs")))
+             (MemAccess.region yReg (Op.accessOffset (Op.ref TileDType.int [N] "offs")))
              (Op.ref TileDType.real [N] "y") MaskOpt.none] := by
   simp [stable_softmax_fp64Kernel, ComputeKernel.eraseDType,
     ComputeStmt.toAlgorithm?, ComputeStmt.listToAlgorithm?,
@@ -61,9 +61,11 @@ theorem floatStable_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
     Op.eraseDType, VeriTile.Triton.eraseDType, NumericDType.eraseDType]
   repeat' apply And.intro
   all_goals
-    rw [Op.eraseDType.eq_def]
-    simp [Op.eraseDType.eq_def, VeriTile.Triton.eraseDType]
-    try rfl
+    first
+    | rfl
+    | (rw [Op.eraseDType.eq_def]
+       simp [Op.eraseDType.eq_def, VeriTile.Triton.eraseDType]
+       try rfl)
 
 /-- The erased fp32 reciprocal kernel's projected body, pinned to its literal
 statement list: the plain reciprocal-form stable softmax — ten statements
@@ -77,7 +79,7 @@ theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
              (Op.intFit (IntType.i32 : IntCheck) (Op.add NumericDType.int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul NumericDType.int Broadcast.nil (Op.castNatToInt (Op.ref TileDType.nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))) (Op.castNatToInt (Op.arange N)))),
            Stmt.assign TileDType.real [N] "x32"
              (Op.load TileDType.real
-               (MemAccess.region xReg (Op.castIntToNat (Op.ref TileDType.int [N] "offs")))
+               (MemAccess.region xReg (Op.accessOffset (Op.ref TileDType.int [N] "offs")))
                MaskOpt.none),
            Stmt.assign TileDType.real [N] "x" (Op.ref TileDType.real [N] "x32"),
            Stmt.assign TileDType.real [] "m"
@@ -96,7 +98,7 @@ theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
              (Op.mul NumericDType.real Broadcast.scalarR
                (Op.ref TileDType.real [N] "e") (Op.ref TileDType.real [] "inv_s")),
            Stmt.store TileDType.real [N]
-             (MemAccess.region yReg (Op.castIntToNat (Op.ref TileDType.int [N] "offs")))
+             (MemAccess.region yReg (Op.accessOffset (Op.ref TileDType.int [N] "offs")))
              (Op.ref TileDType.real [N] "y") MaskOpt.none] := by
   simp [reciprocal_softmax_fp64Kernel, ComputeKernel.eraseDType,
     ComputeStmt.toAlgorithm?, ComputeStmt.listToAlgorithm?,
@@ -105,9 +107,11 @@ theorem floatRecip_erased_toAlg (xReg yReg : RegionName) (N : Nat) :
     Op.eraseDType, VeriTile.Triton.eraseDType, NumericDType.eraseDType]
   repeat' apply And.intro
   all_goals
-    rw [Op.eraseDType.eq_def]
-    simp [Op.eraseDType.eq_def, VeriTile.Triton.eraseDType]
-    try rfl
+    first
+    | rfl
+    | (rw [Op.eraseDType.eq_def]
+       simp [Op.eraseDType.eq_def, VeriTile.Triton.eraseDType]
+       try rfl)
 
 theorem div_flattenOk (xReg yReg : RegionName) (B : Nat) :
     (stable_softmax_fp64Kernel xReg yReg B).eraseDType.toAlgKernel.FlattenOk := by

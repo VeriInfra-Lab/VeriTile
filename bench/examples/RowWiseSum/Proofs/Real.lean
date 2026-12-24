@@ -117,13 +117,13 @@ private theorem rowCols_activeAddressSafe (nCol B : Nat)
     (hcols : t.regs .nat [B] "cols" = some (Tile.vec fun i => i.val))
     (reg : RegionName) (hreg : pid₀ * nCol + B ≤ bounds reg) :
     MemAccess.ActiveAddressSafe bounds
-      (MemAccess.region reg (Op.castIntToNat (Op.add .int .scalarL
+      (MemAccess.region reg (Op.accessOffset (Op.add .int .scalarL
         (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "row"))
           (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol)))))
         (Op.castNatToInt (Op.ref .nat [B] "cols"))))) t active := by
   simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
   intro offsets hoffs i _
-  rw [show evalOp (Op.castIntToNat (Op.add .int .scalarL
+  rw [show evalOp (Op.accessOffset (Op.add .int .scalarL
       (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "row"))
           (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol)))))
       (Op.castNatToInt (Op.ref .nat [B] "cols")))) t
@@ -217,10 +217,15 @@ theorem reversed_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : 
   have hrev (i : Fin B) : s.readMem "x" (s.pid * nCol + (B - 1 - i.val)) = xs i.rev := by
     simpa only [Fin.val_rev, Nat.sub_sub, Nat.add_comm] using hx i.rev
   have hB1 : 1 ≤ B := hB
+  have hnonneg (x : Fin B) :
+      (0 : Int) ≤ (s.pids 0 : Int) * (nCol : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)) := by
+    have := x.isLt
+    have := Int.mul_nonneg (Int.natCast_nonneg (s.pids 0)) (Int.natCast_nonneg nCol)
+    omega
   simp [row_wise_sum_reversedKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
     Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
-    TileShape.insertAxisIndex, hB1, hBlock, hBlock']
+    TileShape.insertAxisIndex, hB1, hBlock, hBlock', hnonneg]
   have haddr (x : Fin B) : Int.toNat ((s.pids 0 : Int) * (nCol : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)))
       = s.pids 0 * nCol + (B - 1 - x.val) := by
     rw [Int.toNat_natImage_add_sub (by have := x.isLt; omega)]

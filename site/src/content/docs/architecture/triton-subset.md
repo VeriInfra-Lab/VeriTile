@@ -2132,15 +2132,26 @@ once differed. The comparison is of acceptance, not of computed values.
   integer and arithmetic that leaves a region have no meaning.
   *Why:* the model has no address space; a region stands for one buffer
   argument.
-- **An access outside its tensor.** A region has a cell at every natural
-  offset, so an access past the end of the buffer reads or writes a cell of
-  the model. An offset below zero is read as offset 0: `tl.load(X - 1)`
-  reads `X[0]`. (`X + a + b` adds its offsets first, so `X + -3 + 5` is
-  `X[2]`; a pointer variable holds the natural-number offset.) In Triton
-  both are accesses outside the tensor, which have no defined result; on a
-  GPU they read other memory or stop the program.
+- **An access past the end of its tensor.** A region has a cell at every
+  natural offset, so an access past the end of the buffer reads or writes a
+  cell of the model. In Triton it is an access outside the tensor, which
+  has no defined result; on a GPU it reads other memory or stops the
+  program.
   *Why:* the length of a buffer is the caller's and is not part of a
-  kernel; a theorem states the cells it is about.
+  kernel; a theorem states the cells it is about, and the bounds layer
+  (`Kernel.TraceSafe`) states that every access stays inside given lengths.
+  An access *before* its tensor is not in this list: a load, store or
+  atomic at a signed offset below zero has no value, as in Triton, and under
+  a mask only the lanes the mask keeps are checked
+  (`Op.accessOffset`, `Op.maskedAccessOffset`;
+  `tests/lean/NegativeOffsetAccess.lean`). `X + a + b` adds its offsets
+  first, so `X + -3 + 5` is `X[2]`.
+- **A pointer variable below its tensor.** A pointer variable holds a
+  region and a natural-number offset, so `p = X - 1` holds `X + 0` and
+  `tl.load(p + 1)` reads `X[1]`. Triton keeps the address `X - 1`
+  (`getelementptr` without `inbounds`), so `tl.load(p + 1)` reads `X[0]`,
+  and an access through `p` itself is before the tensor.
+  *Why:* none that holds; the pointer value is to carry a signed offset.
 - **Alias analysis.** Regions with different names are different memory.
   *Why:* whether two arguments overlap is the caller's choice and is not
   visible in the kernel.
@@ -2222,14 +2233,17 @@ once differed. The comparison is of acceptance, not of computed values.
   *Why:* the loop statement of the core language has an int32 or an int64
   index.
 - **The negation of the least int16 value, widened.** For an int16 tensor
-  `h` holding -32768, `-h` and `tl.abs(h)` are -32768 in the model, as in
-  the LLVM IR Triton 3.7.1 emits (`sub i16 0, %h`). On an RTX 4090 the
-  result stored through an int16 pointer is -32768, and
-  `(-h).to(tl.int64)` stored through an int64 pointer is 32768: the PTX
-  that LLVM generates does the subtraction in 32 bits and does not extend
-  the sign from 16 bits.
-  *Why:* the model follows the program Triton emits; this is the code
-  generator's result for it.
+  `h` holding -32768, `-h` and `tl.abs(h)` are -32768 in the model, and
+  `(-h).to(tl.int64)` is -32768. That is the value of the LLVM IR Triton
+  3.7.1 emits: `sub i16 0, %h` (or `llvm.abs.i16(%h, false)`) followed by
+  `sext i16 … to i64`, both defined at -32768. On an RTX 4090 the result
+  stored through an int16 pointer is -32768, and the widened one stored
+  through an int64 pointer is 32768. The PTX is `neg.s16` (or `abs.s16`)
+  followed by `cvt.s64.s16`: the GPU's 16-bit register holds 32768 after
+  the negation and the conversion does not reduce it to 16 bits first.
+  *Why:* the model follows the program Triton emits, and that program's
+  value is -32768; the other value arises below Triton, in how the GPU
+  runs the 16-bit instruction, and only for this one input.
 - **A tuple index whose value is not known when the kernel is read.** A
   variable may hold a tuple: `t = tl.swizzle2d(...)`, `t = tl.max(x, axis,
   return_indices=True)`, `t = a, b`, `t = (a, b)`, `t = helper(...)` for a

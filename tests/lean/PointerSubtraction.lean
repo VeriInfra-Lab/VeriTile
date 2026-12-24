@@ -58,7 +58,8 @@ def result : BlockState :=
 set_option maxHeartbeats 3000000 in
 theorem complete_execution :
     stepStmts (kernel ⟨"index"⟩ ⟨"data"⟩).toAlgKernel.body initial = some result := by
-  simp [kernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
+  have hnonneg : ∀ a : Fin 3, (0 : Int) ≤ 13 + ((a.val : Nat) : Int) + 2 := fun a => by omega
+  simp [hnonneg, kernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
     ComputeKernel.fromKernelBody, ComputeKernel.surfaceBody,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     stepStmts, stepStmt, evalOp.eq_def, bind, Option.bind, Except.bind, initial, result,

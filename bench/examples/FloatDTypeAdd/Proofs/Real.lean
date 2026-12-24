@@ -29,7 +29,7 @@ theorem real_projection (xReg yReg outReg : RegionName) (B : Nat) :
     Kernel.eraseDType, Stmt.eraseDTypeList, Stmt.eraseDType,
     Op.eraseDType, VeriTile.Triton.eraseDType, NumericDType.eraseDType,
     MemAccess.eraseDType.eq_def, MaskOpt.eraseDType.eq_def]
-  exact hcast
+  exact ⟨rfl, hcast⟩
 
 theorem optimized_projection (B : Nat) :
     (optimizedKernel B).eraseDType.toAlgorithm? =
@@ -46,6 +46,6 @@ theorem optimized_projection (B : Nat) :
     Kernel.eraseDType, Stmt.eraseDTypeList, Stmt.eraseDType,
     Op.eraseDType, VeriTile.Triton.eraseDType, NumericDType.eraseDType,
     MemAccess.eraseDType.eq_def, MaskOpt.eraseDType.eq_def]
-  exact hcast
+  exact ⟨rfl, hcast⟩
 
 end VeriTile.Bench.Examples.FloatDTypeAddCorrect

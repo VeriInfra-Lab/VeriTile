@@ -127,7 +127,12 @@ theorem reversed_strict_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : 
       = s.pids 0 * nCol + (B - 1 - x.val) := by
     rw [Int.toNat_natImage_add_sub (by have := x.isLt; omega)]
     simp
-  simp [i32_const nCol (by omega), i32_start nCol _ hgrid, hlast, hcols, haddr]
+  have hnonneg (p nc : Nat) (x : Fin B) :
+      (0 : Int) ≤ (p : Int) * (nc : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)) := by
+    have := x.isLt
+    have := Int.mul_nonneg (Int.natCast_nonneg p) (Int.natCast_nonneg nc)
+    omega
+  simp [i32_const nCol (by omega), i32_start nCol _ hgrid, hlast, hcols, haddr, hnonneg]
   refine ⟨?_, ?_⟩
   · simpa [← BlockState.pid_eq, hrev] using Equiv.sum_comp Fin.revPerm xs
   · intro r o hmiss
@@ -172,7 +177,12 @@ theorem reversed_traceSafe_strict (nCol B : Nat) (hB : 0 < B) (hBlock' : B ≤ 1
       = s.pids 0 * nCol + (B - 1 - x.val) := by
     rw [Int.toNat_natImage_add_sub (by have := x.isLt; omega)]
     simp
-  simp [i32_const nCol (by omega), i32_start nCol _ hgrid, hlast, hcols, haddr]
+  have hnonneg (p nc : Nat) (x : Fin B) :
+      (0 : Int) ≤ (p : Int) * (nc : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)) := by
+    have := x.isLt
+    have := Int.mul_nonneg (Int.natCast_nonneg p) (Int.natCast_nonneg nc)
+    omega
+  simp [i32_const nCol (by omega), i32_start nCol _ hgrid, hlast, hcols, haddr, hnonneg]
   refine ⟨?_, ?_⟩
   · intro i
     have hi : B - 1 - i.val < B := by omega

@@ -10,6 +10,7 @@ explicit numerical operations. Unsupported syntax fails. A structural proof
 must establish successful executions, not equality of two failures.
 -/
 import VeriTile.Triton.Core.Ast
+import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.Semantics.ShapeValid
 import VeriTile.Triton.Core.DiscreteReduction
 import VeriTile.Triton.Core.Reshape
@@ -1330,5 +1331,53 @@ theorem exec_seq_nil {α : Type} [Inhabited α] (M : Algebra α)
     (h : TileShape.axisDim shape axis = 0) :
     evalOp M p (.argMaxTyped dtype axis e) s = none := by
   cases he : evalOp M p e s <;> simp [evalOp, he, h]
+
+/-! An access at a signed offset has a value only where the offset is not
+below zero; under a mask, only on the lanes the mask keeps. -/
+
+open Classical in
+@[simp high] theorem evalOp_accessOffset {α : Type} [Inhabited α]
+    (M : Algebra α) (p : Option ComputeDType) {shape : TileShape}
+    (off : Op .int shape) (s : State α) :
+    evalOp M p (Op.accessOffset off) s =
+      (evalOp M p off s).bind fun v =>
+        if ∀ i, 0 ≤ v i then some (fun i => (v i).toNat) else none := by
+  cases h : evalOp M p off s with
+  | none => simp [Op.accessOffset, evalOp, h]
+  | some v =>
+      simp only [Op.accessOffset, evalOp, h, numericLe, bop, IntegerExpr.same_left,
+        IntegerExpr.same_right, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+      congr 1
+      apply propext
+      simp only [List.all_eq_true, decide_eq_true_eq]
+      exact ⟨fun hall i => hall i (TileShape.mem_allIndices _ i), fun hv i _ => hv i⟩
+
+open Classical in
+@[simp high] theorem evalOp_maskedAccessOffset {α : Type} [Inhabited α]
+    (M : Algebra α) (p : Option ComputeDType) {shape : TileShape}
+    (mask : Op .bool shape) (off : Op .int shape) (s : State α) :
+    evalOp M p (Op.maskedAccessOffset mask off) s =
+      (evalOp M p mask s).bind fun m => (evalOp M p off s).bind fun v =>
+        if ∀ i, m i = true → 0 ≤ v i then some (fun i => (v i).toNat) else none := by
+  cases hm : evalOp M p mask s with
+  | none => simp [Op.maskedAccessOffset, evalOp, hm]
+  | some m =>
+      cases h : evalOp M p off s with
+      | none => simp [Op.maskedAccessOffset, evalOp, hm, h]
+      | some v =>
+          simp only [Op.maskedAccessOffset, evalOp, hm, h, numericLe, bop, IntegerExpr.same_left,
+            IntegerExpr.same_right, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+          congr 1
+          apply propext
+          simp only [List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+          constructor
+          · intro hall i hi
+            rcases hall i (TileShape.mem_allIndices _ i) with hf | hv
+            · rw [hi] at hf; cases hf
+            · exact hv
+          · intro hv i _
+            cases hmi : m i with
+            | false => exact Or.inl rfl
+            | true => exact Or.inr (hv i hmi)
 
 end VeriTile.Triton.FP.Structural

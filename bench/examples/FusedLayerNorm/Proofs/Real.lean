@@ -54,7 +54,7 @@ def affineTail (x g b y : RegionName) (N stride : Nat) (eps : ℝ) : List Stmt :
     (.mul .real (.consSame .nil)
       (.mul .real .scalarR (.sub .real .scalarR (.ref .real [N] "x") (.ref .real [] "μ"))
         (.ref .real [] "σ_inv")) (.ref .real [N] "γ")) (.ref .real [N] "β")),
-  .store .real [N] (.region y (.castIntToNat (.ref .int [N] "offs"))) (.ref .real [N] "y") .none]
+  .store .real [N] (.region y (Op.accessOffset (.ref .int [N] "offs"))) (.ref .real [N] "y") .none]
 
 def twoPassStatements (x g b y : RegionName) (N stride : Nat) (eps : ℝ) : List Stmt :=
   (WelfordCorrect.twoPassStatements x y y N stride).take 9 ++ affineTail x g b y N stride eps
@@ -70,7 +70,7 @@ def fusedStatements (x g b y : RegionName) (N stride : Nat) (eps : ℝ) : List S
    .assign .int [N] "offs" (Op.intFit (IntType.i32 : IntCheck) (.add .int .scalarL
      (Op.intFit (IntType.i32 : IntCheck) (.mul .int .nil (.castNatToInt (.ref .nat [] "pid"))
        (.castNatToInt (.constNat stride)))) (.castNatToInt (.arange N)))),
-   .assign .real [N] "x" (.load .real (.region x (.castIntToNat (.ref .int [N] "offs"))) .none)] ++
+   .assign .real [N] "x" (.load .real (.region x (Op.accessOffset (.ref .int [N] "offs"))) .none)] ++
   (affineTail x g b y N stride eps).take 2 ++ (affineTail x g b y N stride eps).drop 3
 
 private theorem erased_algorithm (source : ComputeKernel) (alg : Kernel)
@@ -296,10 +296,10 @@ private theorem offs_activeAddressSafe (bounds : RegionBounds) (pid₀ : Nat) (t
       = some ⟨fun i => ((pid₀ * rowStride + i.1.val : Nat) : Int)⟩)
     (reg : RegionName) (hreg : pid₀ * rowStride + N ≤ bounds reg) :
     memAccessActiveAddressSafe  bounds
-      (MemAccess.region reg (Op.castIntToNat (Op.ref .int [N] "offs"))) t active := by
+      (MemAccess.region reg (Op.accessOffset (Op.ref .int [N] "offs"))) t active := by
   simp only [memAccessActiveAddressSafe]
   intro offsets hoffs i _
-  rw [show evalOp  (Op.castIntToNat (Op.ref .int [N] "offs")) t
+  rw [show evalOp  (Op.accessOffset (Op.ref .int [N] "offs")) t
       = some ⟨fun i => pid₀ * rowStride + i.1.val⟩ from by
     simp [evalOp.eq_def, hread]] at hoffs
   obtain rfl := Option.some_inj.mp hoffs
@@ -349,7 +349,7 @@ theorem twoPass_traceSafe (bounds : RegionBounds)
   obtain rfl := Option.some_inj.mp hv2
   refine Stmt.TraceSafeList.cons_intro ?_ ?_
   · simp only [Stmt.TraceSafe, Op.SafeAt]
-    exact ⟨trivial, trivial,
+    exact ⟨by simp, trivial,
       offs_activeAddressSafe N rowStride  bounds (s.pids 0) _ _
         (by simp [BlockState.setReg]) xReg hxb⟩
   intro s3 hs3
@@ -392,7 +392,7 @@ theorem twoPass_traceSafe (bounds : RegionBounds)
   obtain ⟨v12, hv12, rfl⟩ := stepStmt_assign_inv hs12
   refine Stmt.TraceSafeList.cons_intro ?_ (fun _ _ => .nil_intro)
   simp only [Stmt.TraceSafe, MemAccess.SafeAt, MaskOpt.SafeAt, Op.SafeAt]
-  refine ⟨trivial, by simp [Op.SafeAt.eq_def], trivial,
+  refine ⟨by simp, by simp [Op.SafeAt.eq_def], trivial,
     offs_activeAddressSafe N rowStride  bounds (s.pids 0) _ _ ?_
       (Region.cast yReg) (by simpa [Region.cast_self] using hyb)⟩
   simp [BlockState.setReg]
@@ -494,7 +494,7 @@ theorem fused_traceSafe (bounds : RegionBounds)
   obtain rfl := Option.some_inj.mp hv8
   refine Stmt.TraceSafeList.cons_intro ?_ ?_
   · simp only [Stmt.TraceSafe, Op.SafeAt]
-    exact ⟨trivial, trivial,
+    exact ⟨by simp, trivial,
       offs_activeAddressSafe N rowStride  bounds (s.pids 0) _ _
         (by simp [BlockState.setReg]) xReg hxb⟩
   intro s9 hs9
@@ -514,7 +514,7 @@ theorem fused_traceSafe (bounds : RegionBounds)
   obtain ⟨v12, hv12, rfl⟩ := stepStmt_assign_inv hs12
   refine Stmt.TraceSafeList.cons_intro ?_ (fun _ _ => .nil_intro)
   simp only [Stmt.TraceSafe, MemAccess.SafeAt, MaskOpt.SafeAt, Op.SafeAt]
-  refine ⟨trivial, by simp [Op.SafeAt.eq_def], trivial,
+  refine ⟨by simp, by simp [Op.SafeAt.eq_def], trivial,
     offs_activeAddressSafe N rowStride  bounds (s.pids 0) _ _ ?_
       (Region.cast yReg) (by simpa [Region.cast_self] using hyb)⟩
   simp [BlockState.setReg]

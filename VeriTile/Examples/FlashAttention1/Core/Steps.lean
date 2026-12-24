@@ -157,7 +157,7 @@ theorem fa1_step
     have h4 :
         stepStmt
           (Stmt.assign .real [Bk, D] "k"
-            (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
+            (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs")))
               MaskOpt.none)) s3 = some s4 := by
       simp [stepStmt, s4, s3, s2, s1, s0, kTile, ptrs, evalOp_load_region_none,
         Region.cast, hKmem]
@@ -165,7 +165,7 @@ theorem fa1_step
     have h5 :
         stepStmt
           (Stmt.assign .real [Bk, D] "v"
-            (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
+            (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs")))
               MaskOpt.none)) s4 = some s5 := by
       simp [stepStmt, s5, s4, s3, s2, s1, s0, vTile, ptrs, evalOp_load_region_none,
         Region.cast, hVmem]
@@ -981,7 +981,7 @@ theorem fa1_step_strided
     have h4 :
         stepStmt
           (Stmt.assign .real [Bk, D] "k"
-            (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
+            (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs")))
               MaskOpt.none)) s3 = some s4 := by
       simp [stepStmt, s4, s3, s2, s1, s0, kTile, kPtrs, kBase, evalOp_load_region_none,
         Region.cast, hKmem]
@@ -989,7 +989,7 @@ theorem fa1_step_strided
     have h5 :
         stepStmt
           (Stmt.assign .real [Bk, D] "v"
-            (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
+            (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs")))
               MaskOpt.none)) s4 = some s5 := by
       simp [stepStmt, s5, s4, s3, s2, s1, s0, vTile, vPtrs, vBase, evalOp_load_region_none,
         Region.cast, hVmem]
@@ -1818,7 +1818,7 @@ theorem fa1_step_strided_causal
     have h4 :
         stepStmt
           (Stmt.assign .real [Bk, D] "k"
-            (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
+            (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs")))
               MaskOpt.none)) s3 = some s4 := by
       simp [stepStmt, s4, s3, s2, s1, s0, kTile, kPtrs, kBase, evalOp_load_region_none,
         Region.cast, hKmem]
@@ -1826,7 +1826,7 @@ theorem fa1_step_strided_causal
     have h5 :
         stepStmt
           (Stmt.assign .real [Bk, D] "v"
-            (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
+            (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs")))
               MaskOpt.none)) s4 = some s5 := by
       simp [stepStmt, s5, s4, s3, s2, s1, s0, vTile, vPtrs, vBase, evalOp_load_region_none,
         Region.cast, hVmem]

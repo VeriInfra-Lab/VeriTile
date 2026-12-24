@@ -47,10 +47,15 @@ theorem reversed_run {α : Type} [Inhabited α] (M : Algebra α)
       = s.pids 0 * nCol + (B - 1 - x.val) := by
     rw [Int.toNat_natImage_add_sub (by have := x.isLt; omega)]
     simp
+  have hnonneg (x : Fin B) :
+      (0 : Int) ≤ (s.pids 0 : Int) * (nCol : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)) := by
+    have := x.isLt
+    have := Int.mul_nonneg (Int.natCast_nonneg (s.pids 0)) (Int.natCast_nonneg nCol)
+    omega
   simp [row_wise_sum_reversedKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp,
     evalOp_unfold, numeric, FP.Structural.bop, store, TileShape.allIndices,
     TileShape.eraseAxis, Region.cast, ComputeDType.eraseDType, hrev, reducedValue,
-    haddr, hrev, hBlock, hBlock']
+    haddr, hrev, hBlock, hBlock', hnonneg]
   intro r o hmiss
   exact (State.write_other _ "y" r (s.pids 0) o _ hmiss).trans rfl
 

@@ -333,7 +333,7 @@ def nestedInt64Index (x p o : RegionName) : ComputeKernel := triton {
 theorem nested_int64_index_signed (x p o : RegionName) :
     (nestedInt64Index x p o).surfaceBody[1]? = some
       (.assign .real [4] "v" (.compute (.load .fp32
-        (.region x (.castIntToNat (.intFit IntType.i64 (.add .int (.consSame .nil)
+        (.region x (Op.accessOffset (.intFit IntType.i64 (.add .int (.consSame .nil)
           (.castNatToInt (.ref .nat [4] "z"))
           (.tritonMod .int .scalarR
             (.load .int (.region (Region.cast p) (.ref .nat [4] "z")) .none)

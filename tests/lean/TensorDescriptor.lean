@@ -24,46 +24,31 @@ def row (X : RegionName) (M : Nat) : ComputeKernel := triton {
 example (X : RegionName) (M : Nat) : (row X M).surfaceBody[0]? = some
     (.assign .int [] "__desc_d_shape_0" (.alg (.castNatToInt (.constNat M)))) := rfl
 
+/-- The coordinates of the four lanes of a block at offset `k`. -/
+private def coordinate (k : Int) : Op .int [4] :=
+  .intFit { ty := IntType.i64 }
+    (.add NumericDType.int Broadcast.scalarL (.full [] (.constInt k)) (.castNatToInt (.arange 4)))
+
+/-- The lanes whose coordinate is inside the tensor. -/
+private def inside (k : Int) : Op .bool [4] :=
+  .boolAnd Broadcast.nil.consSame
+    (.ge ComparableDType.int Broadcast.scalarR (coordinate k) (.constInt 0))
+    (.lt ComparableDType.int Broadcast.scalarR (coordinate k) (.ref .int [] "__desc_d_shape_0"))
+
 /-- `d.load([-1])`: lanes `-1 … 2`. The mask is `0 ≤ coordinate < M`, so lane
-0 reads zero and nothing is read before the tensor. -/
+0 reads zero and nothing is read before the tensor: the offset is checked on
+the lanes the mask keeps. -/
 example (X : RegionName) (M : Nat) : (row X M).surfaceBody[1]? = some
     (.assign .real [4] "v" (.compute (.load .fp32
-      (.region X (.castIntToNat (.intFit { ty := IntType.i64 }
-        (.add NumericDType.int Broadcast.scalarL (.full [] (.constInt (-1)))
-          (.castNatToInt (.arange 4))))))
-      (.maskOther
-        (.boolAnd Broadcast.nil.consSame
-          (.ge ComparableDType.int Broadcast.scalarR
-            (.intFit { ty := IntType.i64 }
-              (.add NumericDType.int Broadcast.scalarL (.full [] (.constInt (-1)))
-                (.castNatToInt (.arange 4))))
-            (.constInt 0))
-          (.lt ComparableDType.int Broadcast.scalarR
-            (.intFit { ty := IntType.i64 }
-              (.add NumericDType.int Broadcast.scalarL (.full [] (.constInt (-1)))
-                (.castNatToInt (.arange 4))))
-            (.ref .int [] "__desc_d_shape_0")))
-        (.broadcast (.const 0) [4]))))) := rfl
+      (.region X (Op.maskedAccessOffset (inside (-1)) (coordinate (-1))))
+      (.maskOther (inside (-1)) (.broadcast (.const 0) [4]))))) := rfl
 
 /-- `d.store([0], …)` writes the lanes inside the tensor and skips the rest. -/
 example (X : RegionName) (M : Nat) : (row X M).surfaceBody[2]? = some
     (.store .real [4]
-      (.region X (.castIntToNat (.intFit { ty := IntType.i64 }
-        (.add NumericDType.int Broadcast.scalarL (.full [] (.constInt 0))
-          (.castNatToInt (.arange 4))))))
+      (.region X (Op.maskedAccessOffset (inside 0) (coordinate 0)))
       (.compute (.alg .fp32 (.absFloat FloatDType.real (.ref .real [4] "v"))))
-      (.mask
-        (.boolAnd Broadcast.nil.consSame
-          (.ge ComparableDType.int Broadcast.scalarR
-            (.intFit { ty := IntType.i64 }
-              (.add NumericDType.int Broadcast.scalarL (.full [] (.constInt 0))
-                (.castNatToInt (.arange 4))))
-            (.constInt 0))
-          (.lt ComparableDType.int Broadcast.scalarR
-            (.intFit { ty := IntType.i64 }
-              (.add NumericDType.int Broadcast.scalarL (.full [] (.constInt 0))
-                (.castNatToInt (.arange 4))))
-            (.ref .int [] "__desc_d_shape_0"))))) := rfl
+      (.mask (inside 0))) := rfl
 
 /-- Every method, on two and three dimensions, inside a loop, and with the
 positional spelling. -/

@@ -107,7 +107,7 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
     simp [qPtrs, qBase, Tile.bop, NumericDType.add, NumericDType.mul, Tile.vec]
   have h_load :
       evalOp
-          (Op.load .real (MemAccess.region qReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
+          (Op.load .real (MemAccess.region qReg (Op.accessOffset (Op.ref .int [M, D] "q_ptrs")))
             MaskOpt.none) s10 =
         some qLoaded := by
     have hmem : ∀ r o, s9.mem r o = s.mem r o := by
@@ -165,7 +165,7 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
   have h11 :
       stepStmt
           (Stmt.assign .real [M, D] "q"
-            (Op.load .real (MemAccess.region qReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
+            (Op.load .real (MemAccess.region qReg (Op.accessOffset (Op.ref .int [M, D] "q_ptrs")))
               MaskOpt.none)) s10 = some s11 := by
     simp [stepStmt, h_load, s11]
   have h12 :
@@ -199,7 +199,7 @@ private theorem fa1PreLoopStrided_step (qReg : RegionName) {M D : Nat}
       , Stmt.assign .int [M, D] "q_ptrs"
           (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "q_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQS))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQD)))))))
       , Stmt.assign .real [M, D] "q"
-          (Op.load .real (MemAccess.region qReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs"))) MaskOpt.none)
+          (Op.load .real (MemAccess.region qReg (Op.accessOffset (Op.ref .int [M, D] "q_ptrs"))) MaskOpt.none)
       , Stmt.assign .real [M] "m_i" (Op.full [M] Op.negInf)
       , Stmt.assign .real [M] "l_i" (Op.full [M] (Op.const 0))
       , Stmt.assign .real [M, D] "o_acc" (Op.full [M, D] (Op.const 0))

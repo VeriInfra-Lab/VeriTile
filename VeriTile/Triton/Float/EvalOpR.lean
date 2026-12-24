@@ -15,6 +15,7 @@ the parametric evaluator is an addition, not a replacement.
 -/
 
 import VeriTile.Triton.Semantics.EvalOp
+import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.Float.RoundingModel
 import VeriTile.Triton.Float.MachineModel
 
@@ -701,5 +702,58 @@ theorem evalOpR_intFit_exact_signed (R : RoundingModel) {shape : TileShape} {c :
       some (⟨fun i => R.round.castTowardZero src dst (va.data i)⟩ :
         Tile dst.toTileDType shape)) := by
   simp [evalOpR]
+
+/-! An access at a signed offset has a value only where the offset is not
+below zero; under a mask, only on the lanes the mask keeps. The integer mode
+does not enter: the check is on the offset already computed. -/
+
+open Classical in
+@[simp high] theorem evalOpR_accessOffset (R : MachineModel) {shape : TileShape}
+    (off : Op .int shape) (s : BlockState) :
+    evalOpR R (Op.accessOffset off) s =
+      (evalOpR R off s).bind fun v =>
+        if ∀ i, 0 ≤ v.data i then some ⟨fun i => (v.data i).toNat⟩ else none := by
+  cases h : evalOpR R off s with
+  | none => simp only [Op.accessOffset, evalOpR, h, Option.bind_eq_bind, Option.bind_none]
+  | some v =>
+      simp only [Op.accessOffset, evalOpR, h, Option.bind_eq_bind, Option.bind_some,
+        Option.pure_def]
+      congr 1
+      apply propext
+      simp only [List.all_eq_true]
+      constructor
+      · intro hall i
+        have := hall i (TileShape.mem_allIndices _ i)
+        simpa [Tile.cop, ComparableDType.ge] using this
+      · intro hv i _
+        simp [Tile.cop, ComparableDType.ge, hv i]
+
+open Classical in
+@[simp high] theorem evalOpR_maskedAccessOffset (R : MachineModel) {shape : TileShape}
+    (mask : Op .bool shape) (off : Op .int shape) (s : BlockState) :
+    evalOpR R (Op.maskedAccessOffset mask off) s =
+      (evalOpR R mask s).bind fun m => (evalOpR R off s).bind fun v =>
+        if ∀ i, m.data i = true → 0 ≤ v.data i then some ⟨fun i => (v.data i).toNat⟩
+        else none := by
+  cases hm : evalOpR R mask s with
+  | none => simp only [Op.maskedAccessOffset, evalOpR, hm, Option.bind_eq_bind, Option.bind_none]
+  | some m =>
+      cases h : evalOpR R off s with
+      | none => simp only [Op.maskedAccessOffset, evalOpR, hm, h, Option.bind_eq_bind,
+          Option.bind_some, Option.bind_none]
+      | some v =>
+          simp only [Op.maskedAccessOffset, evalOpR, hm, h, Option.bind_eq_bind,
+            Option.bind_some, Option.pure_def]
+          congr 1
+          apply propext
+          simp only [List.all_eq_true]
+          constructor
+          · intro hall i hi
+            have := hall i (TileShape.mem_allIndices _ i)
+            simpa [Tile.bop, Tile.uop, Tile.cop, ComparableDType.ge, hi] using this
+          · intro hv i _
+            cases hmi : m.data i with
+            | false => simp [Tile.bop, Tile.uop, hmi]
+            | true => simp [Tile.bop, Tile.uop, Tile.cop, ComparableDType.ge, hmi, hv i hmi]
 
 end VeriTile.Triton

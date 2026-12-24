@@ -48,7 +48,7 @@ def twoPassStatements (x mean variance : RegionName) (N stride : Nat) : List Stm
    .assign .int [N] "offs" (Op.intFit (IntType.i32 : IntCheck) (.add .int .scalarL
      (Op.intFit (IntType.i32 : IntCheck) (.mul .int .nil (.castNatToInt (.ref .nat [] "pid"))
        (.castNatToInt (.constNat stride)))) (.castNatToInt (.arange N)))),
-   .assign .real [N] "x" (.load .real (.region x (.castIntToNat (.ref .int [N] "offs"))) .none),
+   .assign .real [N] "x" (.load .real (.region x (Op.accessOffset (.ref .int [N] "offs"))) .none),
    .assign .real [] "count" (.natToReal (.full []
      (.mod .nat (IntegerExpr.sameShape []) (.constNat N) (.full [] (.constNat (2^64)))))),
    .assign .real [] "s_x" (.reduceSum ⟨0,by simp⟩ Bool.false (.ref .real [N] "x")),
@@ -403,10 +403,10 @@ private theorem offs_activeAddressSafe (bounds : RegionBounds) (pid₀ : Nat) (t
       = some ⟨fun i => ((pid₀ * rowStride + i.1.val : Nat) : Int)⟩)
     (reg : RegionName) (hreg : pid₀ * rowStride + blockSize ≤ bounds reg) :
     memAccessActiveAddressSafe  bounds
-      (MemAccess.region reg (Op.castIntToNat (Op.ref .int [blockSize] "offs"))) t active := by
+      (MemAccess.region reg (Op.accessOffset (Op.ref .int [blockSize] "offs"))) t active := by
   simp only [memAccessActiveAddressSafe]
   intro offsets hoffs i _
-  rw [show evalOp  (Op.castIntToNat (Op.ref .int [blockSize] "offs")) t
+  rw [show evalOp  (Op.accessOffset (Op.ref .int [blockSize] "offs")) t
       = some ⟨fun i => pid₀ * rowStride + i.1.val⟩ from by
     simp [evalOp.eq_def, hread]] at hoffs
   obtain rfl := Option.some_inj.mp hoffs
@@ -473,7 +473,7 @@ theorem twopass_traceSafe (bounds : RegionBounds)
   obtain rfl := Option.some_inj.mp hv2
   refine Stmt.TraceSafeList.cons_intro ?_ ?_
   · simp only [Stmt.TraceSafe, Op.SafeAt]
-    exact ⟨trivial, trivial,
+    exact ⟨by simp, trivial,
       offs_activeAddressSafe blockSize rowStride  bounds (s.pids 0) _ _
         (by simp [BlockState.setReg]) xReg hxb⟩
   intro s3 hs3
@@ -524,7 +524,7 @@ private theorem welfordBody_traceSafe (xReg : RegionName)
     refine ⟨by simp, trivial, ?_⟩
     simp only [memAccessActiveAddressSafe]
     intro offsets hoffs i _
-    rw [show evalOp  (Op.castIntToNat (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .nil
+    rw [show evalOp  (Op.accessOffset (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .nil
         (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid"))
           (Op.castNatToInt (Op.constNat rowStride))))
         (Op.castNatToInt (Op.ref .nat [] "i"))))) (t.setReg "i" .nat [] (Tile.scalar k))

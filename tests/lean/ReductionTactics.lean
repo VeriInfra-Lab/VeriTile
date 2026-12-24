@@ -82,9 +82,14 @@ def readSum {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α :=
     have hi := hlanes i
     have hmul : (s.pids 0 : Int) * (stride : Int) = ((s.pids 0 * stride : Nat) : Int) := by push_cast; rfl
     rw [hmul]; omega
+  have hnonneg (i : Fin B) :
+      (0 : Int) ≤ (s.pids 0 : Int) * (stride : Int) + (((B - 1 : Nat) : Int) - (i.val : Int)) := by
+    have hi := hlanes i
+    have := Int.mul_nonneg (Int.natCast_nonneg (s.pids 0)) (Int.natCast_nonneg stride)
+    omega
   simp [backward, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold, numeric,
     FP.Structural.bop, store, TileShape.allIndices, TileShape.eraseAxis, Region.cast,
-    ComputeDType.eraseDType, haddr, hrev, readSum, natLe, hlanes, hBlock, hBlock']
+    ComputeDType.eraseDType, haddr, hrev, readSum, natLe, hlanes, hBlock, hBlock', hnonneg]
   intro r o hmiss
   exact (State.write_other _ output r (s.pids 0) o _ hmiss).trans rfl
 

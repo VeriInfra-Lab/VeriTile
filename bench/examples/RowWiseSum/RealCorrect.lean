@@ -52,7 +52,12 @@ specification rowWiseSum_reversed_correctness (nCol B : Nat) (hBlock : B.isPower
       StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
   · intro bounds s hx hy _
     have hB1 : 1 ≤ B := hB
-    simp [hB1, reversedIO, Kernel.TraceSafe, row_wise_sum_reversedKernel,
+    have hnonneg (p nc : Nat) (x : Fin B) :
+        (0 : Int) ≤ (p : Int) * (nc : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)) := by
+      have := x.isLt
+      have := Int.mul_nonneg (Int.natCast_nonneg p) (Int.natCast_nonneg nc)
+      omega
+    simp [hB1, hnonneg, reversedIO, Kernel.TraceSafe, row_wise_sum_reversedKernel,
       Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
       MemAccess.SafeAt, MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe,
       MaskOpt.Active, BlockState.setReg, stepStmt, evalOp.eq_def,
@@ -60,10 +65,12 @@ specification rowWiseSum_reversed_correctness (nCol B : Nat) (hBlock : B.isPower
       Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
     refine ⟨?_, ?_⟩
     · intro i
-      rw [Int.toNat_natImage_add_sub (by have := i.isLt; omega)]
-      simp only [Int.toNat_sub_natImage, Int.toNat_natImage]
-      have hi : B - 1 - i.val < B := by omega
-      exact lt_of_lt_of_le (Nat.add_lt_add_left hi _) hx
+      have hi := i.isLt
+      have hmul : (s.pids 0 : Int) * (nCol : Int) = ((s.pids 0 * nCol : Nat) : Int) := by
+        push_cast; rfl
+      have hx' : s.pids 0 * nCol + B ≤ bounds "x" := hx
+      rw [hmul]
+      omega
     · exact Nat.lt_of_add_one_le hy
   · intro s xs hx
     obtain ⟨t, he, hv, hf⟩ := reversed_region_run (hBlock := hBlock) (hBlock' := hBlock') nCol B hB s xs hx

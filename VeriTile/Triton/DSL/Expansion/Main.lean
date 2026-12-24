@@ -5121,8 +5121,12 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
           unless isRegister e do ensureAlgorithmOnly opName e
           ensureDType input'.dtype e.dtype opName
           pure (some e)
-    let mkTerms (memTerm : TSyntax `term) (targetShape : SInfo) :
+    let mkTerms (memOf : Option (TSyntax `term) → MacroM (TSyntax `term)) (targetShape : SInfo) :
         MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
+      let rawMask? ← match mask' with
+        | none => pure none
+        | some m => pure (some (← coerceShape m.term m.shape targetShape (opName ++ " mask")))
+      let memTerm ← memOf rawMask?
       let inputTerm ← coerceShape input'.term input'.shape targetShape opName
       let extraTerm? ←
         match extra' with
@@ -5162,11 +5166,13 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (alg, compute, nextEnv, Bool.false)
     match ← expandStaticPtrExpr env p with
     | some sp =>
-        mkTerms (← `(MemAccess.region $sp.region $sp.offset)) sp.shape
+        mkTerms (fun mask? => do
+          let off ← accessOffsetTerm sp.offset mask?
+          `(MemAccess.region $sp.region $off)) sp.shape
     | none =>
         let p' ← expandExpr env p
         ensureDType .ptr p'.dtype (opName ++ " pointer")
-        mkTerms (← `(MemAccess.ptr $p'.term)) p'.shape
+        mkTerms (fun _ => `(MemAccess.ptr $p'.term)) p'.shape
   -- A store through a region declared `tl.float64`, named directly.
   let float64Pointer (p : TSyntax `tritonExpr) : MacroM Bool := do
     match ← expandStaticPtrExpr env p with

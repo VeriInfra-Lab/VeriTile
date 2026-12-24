@@ -15,7 +15,7 @@ open VeriTile.Triton
 abbrev ref (d : TileDType) (n : String) : Op d [] := .ref d [] n
 
 /-- A sum of indices is a signed register, and the address takes it through
-`castIntToNat`. -/
+`Op.accessOffset`. -/
 def offset (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32
   pid = tl.program_id(0)
@@ -28,7 +28,7 @@ example (X : RegionName) : (offset X).surfaceBody[1]? = some (.assign .int [] "a
       (.castNatToInt (.constNat 2147483647)))))) := rfl
 
 example (X : RegionName) : ∃ v m, (offset X).surfaceBody[2]? = some (.store .real []
-    (.region X (.castIntToNat (ref .int "a"))) v m) := ⟨_, _, rfl⟩
+    (.region X (Op.accessOffset (ref .int "a"))) v m) := ⟨_, _, rfl⟩
 
 abbrev R := RoundingModel.triv
 
