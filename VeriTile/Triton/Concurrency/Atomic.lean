@@ -107,12 +107,14 @@ noncomputable def atomicTraceEvents (tid : ThreadId) (s : BlockState) : Stmt →
               none
       | .ptr ptr => do
           let ptrs ← evalOp ptr s
-          some <| (TileShape.allIndices shape).filterMap fun i =>
-            let p := ptrs.data i
-            if active i then
-              some (atomicTraceEvent tid p.1 p.2 dtype (values.data i))
-            else
-              none
+          if ptrs.ptrLanesValid active then
+            some <| (TileShape.allIndices shape).filterMap fun i =>
+              let p := ptrs.data i
+              if active i then
+                some (atomicTraceEvent tid p.1 p.2.toNat dtype (values.data i))
+              else
+                none
+          else none
       | .blockPtr ptr boundaryCheck => do
           let ptrs ← evalOp ptr s
           some <| (TileShape.allIndices shape).filterMap fun i =>
@@ -138,8 +140,11 @@ noncomputable def atomicTraceEvents (tid : ThreadId) (s : BlockState) : Stmt →
               (fun i => inputs.data i) extraFn active (TileShape.allIndices shape) s
         | .ptr ptr => do
             let ptrs ← evalOp ptr s
-            foldAtomicRMWTraceIndices tid op (fun i => (ptrs.data i).1) (fun i => (ptrs.data i).2)
-              (fun i => inputs.data i) extraFn active (TileShape.allIndices shape) s
+            if ptrs.ptrLanesValid active then
+              foldAtomicRMWTraceIndices tid op (fun i => (ptrs.data i).1)
+                (fun i => (ptrs.data i).2.toNat)
+                (fun i => inputs.data i) extraFn active (TileShape.allIndices shape) s
+            else none
         | .blockPtr ptr boundaryCheck => do
             let ptrs ← evalOp ptr s
             foldAtomicRMWTraceIndices tid op

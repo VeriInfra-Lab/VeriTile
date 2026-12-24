@@ -222,6 +222,7 @@ theorem evalOpR_of_strict (R : RoundingModel) (md : IntMode) :
   | _, _, .split _ a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .ptrBase _, _ => by strict_arm (evalOpR_of_strict R md)
   | _, _, .ptrAdd _ p o, s => by strict_arm (evalOpR_of_strict R md)
+  | _, _, .ptrAddInt _ p o, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .ptrSub _ p o, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .makeBlockPtr _ _ _ _ _ _, _ => by strict_arm (evalOpR_of_strict R md)
   | _, _, .makeBlockPtrDyn _ base _ _ _ _, s => by strict_arm (evalOpR_of_strict R md)
@@ -256,8 +257,42 @@ theorem evalOpR_of_strict (R : RoundingModel) (md : IntMode) :
   | _, _, .load dt (.region region off) (.mask m) padding, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .load _ (.region region off) (.maskOther m other) padding, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .load _ (.ptr p) .none padding, s => by strict_arm (evalOpR_of_strict R md)
-  | _, _, .load dt (.ptr p) (.mask m) padding, s => by strict_arm (evalOpR_of_strict R md)
-  | _, _, .load _ (.ptr p) (.maskOther m other) padding, s => by strict_arm (evalOpR_of_strict R md)
+  | _, _, .load dt (.ptr p) (.mask m) padding, s => by
+      intro v hv
+      simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_round,
+        MachineModel.strict_int] at hv ⊢
+      obtain ⟨ptrs, hp, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨masks, hm, hv⟩ := Option.bind_eq_some_iff.mp hv
+      have hp' := evalOpR_of_strict R md p s ptrs hp
+      have hm' := evalOpR_of_strict R md m s masks hm
+      simp only [hm, Option.bind_some] at hv
+      simp only [hp', hm', Option.bind_some]
+      split_ifs at hv ⊢
+      · try simp only [Option.bind_some] at hv ⊢
+        first
+          | exact hv
+          | (obtain ⟨o, ho, hv⟩ := Option.bind_eq_some_iff.mp hv
+             rw [evalOpR_of_strict R md _ s o ho, Option.bind_some]
+             exact hv)
+      · simp at hv
+  | _, _, .load _ (.ptr p) (.maskOther m other) padding, s => by
+      intro v hv
+      simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_round,
+        MachineModel.strict_int] at hv ⊢
+      obtain ⟨ptrs, hp, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨masks, hm, hv⟩ := Option.bind_eq_some_iff.mp hv
+      have hp' := evalOpR_of_strict R md p s ptrs hp
+      have hm' := evalOpR_of_strict R md m s masks hm
+      simp only [hm, Option.bind_some] at hv
+      simp only [hp', hm', Option.bind_some]
+      split_ifs at hv ⊢
+      · try simp only [Option.bind_some] at hv ⊢
+        first
+          | exact hv
+          | (obtain ⟨o, ho, hv⟩ := Option.bind_eq_some_iff.mp hv
+             rw [evalOpR_of_strict R md _ s o ho, Option.bind_some]
+             exact hv)
+      · simp at hv
   | _, _, .load _ (.blockPtr p _) .none padding, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .load dt (.blockPtr p _) (.mask m) padding, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .load _ (.blockPtr p _) (.maskOther m other) padding, s => by strict_arm (evalOpR_of_strict R md)
@@ -423,6 +458,9 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
             simp only [hmd]
             cases mem <;> cases mask <;>
               strict_bind_loop (evalOpR_of_strict R md), hv
+            all_goals try
+              (obtain ⟨hvalid, hv⟩ := Option.ite_none_right_eq_some.mp hv
+               rw [if_pos hvalid])
             all_goals
               refine congrArg some (List.foldl_of_foldlM_option _ ?_ _ _ hv)
               intro acc i r h
@@ -435,6 +473,9 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
             simp only [hmd]
             cases mem <;> cases mask <;>
               strict_bind_loop (evalOpR_of_strict R md), hv
+            all_goals try
+              (obtain ⟨hvalid, hv⟩ := Option.ite_none_right_eq_some.mp hv
+               rw [if_pos hvalid])
             all_goals
               refine List.foldlM_option_of_imp _ ?_ _ _ hv
               intro acc i r h

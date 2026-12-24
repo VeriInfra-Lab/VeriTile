@@ -330,6 +330,10 @@ noncomputable def evalOpR (R : MachineModel) :
       let ptrs ← evalOpR R ptr s
       let offs ← evalOpR R off s
       some (Tile.ptrAdd bc ptrs offs)
+  | .ptrAddInt bc ptr off, s => do
+      let ptrs ← evalOpR R ptr s
+      let offs ← evalOpR R off s
+      some (Tile.ptrAddInt bc ptrs offs)
   | .ptrSub bc ptr off, s => do
       let ptrs ← evalOpR R ptr s
       let offs ← evalOpR R off s
@@ -389,9 +393,20 @@ noncomputable def evalOpR (R : MachineModel) :
             some fun i => (Region.cast region, offsets.data i, true)
         | .ptr ptr => do
             let ptrs ← evalOpR R ptr s
-            some fun i =>
-              let p := ptrs.data i
-              (p.1, p.2, true)
+            let active : TileIndex shape → Bool ←
+              match mask with
+              | .none => some (fun _ : TileIndex shape => true)
+              | .mask mask => do
+                  let masks ← evalOpR R mask s
+                  some (fun i : TileIndex shape => masks.data i)
+              | .maskOther mask _ => do
+                  let masks ← evalOpR R mask s
+                  some (fun i : TileIndex shape => masks.data i)
+            if ptrs.ptrLanesValid active then
+              some fun i =>
+                let p := ptrs.data i
+                (p.1, p.2.toNat, true)
+            else none
         | .blockPtr ptr boundaryCheck => do
             let ptrs ← evalOpR R ptr s
             some fun i =>
@@ -602,6 +617,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
   | _, _, .split _ a, s => by simp only [evalOpR, evalOp, evalOpR_triv a s]
   | _, _, .ptrBase _, _ => by simp only [evalOpR, evalOp]
   | _, _, .ptrAdd _ p o, s => by
+      simp only [evalOpR, evalOp, evalOpR_triv p s, evalOpR_triv o s]
+  | _, _, .ptrAddInt _ p o, s => by
       simp only [evalOpR, evalOp, evalOpR_triv p s, evalOpR_triv o s]
   | _, _, .ptrSub _ p o, s => by
       simp only [evalOpR, evalOp, evalOpR_triv p s, evalOpR_triv o s]

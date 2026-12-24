@@ -51,7 +51,7 @@ def Tile.ptrAdd {a b out}
   ⟨fun i =>
     let p := ptrs.data (bc.leftIndex i)
     let o := offs.data (bc.rightIndex i)
-    (p.1, p.2 + o)⟩
+    (p.1, p.2 + (o : Int))⟩
 
 @[simp] theorem Tile.ptrAdd_data {a b out}
     (bc : Broadcast a b out) (ptrs : Tile .ptr a) (offs : Tile .nat b)
@@ -66,7 +66,7 @@ def Tile.ptrSub {a b out}
   ⟨fun i =>
     let p := ptrs.data (bc.leftIndex i)
     let o := offs.data (bc.rightIndex i)
-    (p.1, p.2 - o)⟩
+    (p.1, p.2 - (o : Int))⟩
 
 @[simp] theorem Tile.ptrSub_data {a b out}
     (bc : Broadcast a b out) (ptrs : Tile .ptr a) (offs : Tile .nat b)
@@ -74,6 +74,40 @@ def Tile.ptrSub {a b out}
     (Tile.ptrSub bc ptrs offs).data i =
       ((ptrs.data (bc.leftIndex i)).1,
        (ptrs.data (bc.leftIndex i)).2 - offs.data (bc.rightIndex i)) := rfl
+
+def Tile.ptrAddInt {a b out}
+    (bc : Broadcast a b out) (ptrs : Tile .ptr a) (offs : Tile .int b) :
+    Tile .ptr out :=
+  ⟨fun i =>
+    let p := ptrs.data (bc.leftIndex i)
+    let o := offs.data (bc.rightIndex i)
+    (p.1, p.2 + o)⟩
+
+@[simp] theorem Tile.ptrAddInt_data {a b out}
+    (bc : Broadcast a b out) (ptrs : Tile .ptr a) (offs : Tile .int b)
+    (i : TileIndex out) :
+    (Tile.ptrAddInt bc ptrs offs).data i =
+      ((ptrs.data (bc.leftIndex i)).1,
+       (ptrs.data (bc.leftIndex i)).2 + offs.data (bc.rightIndex i)) := rfl
+
+/-- The lanes of an access through pointer values are at natural offsets:
+an active lane whose pointer is below its region has no address. -/
+def Tile.ptrLanesValid {shape} (ptrs : Tile .ptr shape) (active : TileIndex shape → Bool) : Bool :=
+  (TileShape.allIndices shape).all fun i => !active i || decide (0 ≤ (ptrs.data i).2)
+
+theorem Tile.ptrLanesValid_iff {shape} (ptrs : Tile .ptr shape) (active : TileIndex shape → Bool) :
+    ptrs.ptrLanesValid active = true ↔ ∀ i, active i = true → 0 ≤ (ptrs.data i).2 := by
+  simp only [Tile.ptrLanesValid, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+    decide_eq_true_eq]
+  constructor
+  · intro h i hi
+    rcases h i (TileShape.mem_allIndices _ i) with h | h
+    · simp [hi] at h
+    · exact h
+  · intro h i _
+    cases hi : active i with
+    | false => exact Or.inl rfl
+    | true => exact Or.inr (h i hi)
 
 def Tile.uop {dtype shape} (op : TileCarrier dtype → TileCarrier dtype)
     (x : Tile dtype shape) : Tile dtype shape :=

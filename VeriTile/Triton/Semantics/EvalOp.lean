@@ -306,6 +306,10 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
       let ptrs ← evalOp ptr s
       let offs ← evalOp off s
       some (Tile.ptrSub bc ptrs offs)
+  | .ptrAddInt bc ptr off, s => do
+      let ptrs ← evalOp ptr s
+      let offs ← evalOp off s
+      some (Tile.ptrAddInt bc ptrs offs)
   | .makeBlockPtr region baseOffset parentShape blockShape strides offsets, _ =>
       some ⟨fun _ =>
         { region := Region.cast region
@@ -361,9 +365,20 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
             some fun i => (Region.cast region, offsets.data i, true)
         | .ptr ptr => do
             let ptrs ← evalOp ptr s
-            some fun i =>
-              let p := ptrs.data i
-              (p.1, p.2, true)
+            let active : TileIndex shape → Bool ←
+              match mask with
+              | .none => some (fun _ : TileIndex shape => true)
+              | .mask mask => do
+                  let masks ← evalOp mask s
+                  some (fun i : TileIndex shape => masks.data i)
+              | .maskOther mask _ => do
+                  let masks ← evalOp mask s
+                  some (fun i : TileIndex shape => masks.data i)
+            if ptrs.ptrLanesValid active then
+              some fun i =>
+                let p := ptrs.data i
+                (p.1, p.2.toNat, true)
+            else none
         | .blockPtr ptr boundaryCheck => do
             let ptrs ← evalOp ptr s
             some fun i =>

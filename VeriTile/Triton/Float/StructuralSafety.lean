@@ -176,6 +176,7 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .expandDim _ a => safeOp M p bounds s a
   | .ptrBase _ => True
   | .ptrAdd _ ptr off => safeOp M p bounds s ptr ∧ safeOp M p bounds s off
+  | .ptrAddInt _ ptr off => safeOp M p bounds s ptr ∧ safeOp M p bounds s off
   | .ptrSub _ ptr off => safeOp M p bounds s ptr ∧ safeOp M p bounds s off
   | .makeBlockPtr _ _ _ _ _ _ => True
   | .makeBlockPtrDyn _ base _ _ _ _ => safeOp M p bounds s base

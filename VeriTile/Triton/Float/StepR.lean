@@ -127,11 +127,13 @@ noncomputable def stepStmtR (R : MachineModel) : Stmt → BlockState → Option 
               else acc) s)
       | .ptr ptr => do
           let ptrs ← evalOpR R ptr s
-          some ((TileShape.allIndices shape).foldl
-            (fun acc i =>
-              let p := ptrs.data i
-              if active i then acc.writeMemTypedR R.round dtype p.1 p.2 (writeValue i)
-              else acc) s)
+          if ptrs.ptrLanesValid active then
+            some ((TileShape.allIndices shape).foldl
+              (fun acc i =>
+                let p := ptrs.data i
+                if active i then acc.writeMemTypedR R.round dtype p.1 p.2.toNat (writeValue i)
+                else acc) s)
+          else none
       | .blockPtr ptr boundaryCheck => do
           let ptrTile ← evalOpR R ptr s
           some ((TileShape.allIndices shape).foldl
@@ -167,12 +169,15 @@ noncomputable def stepStmtR (R : MachineModel) : Stmt → BlockState → Option 
                   else acc) s)
           | .ptr ptr => do
               let ptrs ← evalOpR R ptr s
-              some ((TileShape.allIndices shape).foldl
-                (fun acc i =>
-                  let p := ptrs.data i
-                  if active i then
-                    acc.writeMemTypedR R.round dtype p.1 p.2 (atomicValue acc p.1 p.2 i)
-                  else acc) s)
+              if ptrs.ptrLanesValid active then
+                some ((TileShape.allIndices shape).foldl
+                  (fun acc i =>
+                    let p := ptrs.data i
+                    if active i then
+                      acc.writeMemTypedR R.round dtype p.1 p.2.toNat
+                        (atomicValue acc p.1 p.2.toNat i)
+                    else acc) s)
+              else none
           | .blockPtr ptr boundaryCheck => do
               let ptrTile ← evalOpR R ptr s
               some ((TileShape.allIndices shape).foldl
@@ -207,10 +212,12 @@ noncomputable def stepStmtR (R : MachineModel) : Stmt → BlockState → Option 
                   else some acc) s
           | .ptr ptr => do
               let ptrs ← evalOpR R ptr s
-              (TileShape.allIndices shape).foldlM
-                (fun acc i =>
-                  let p := ptrs.data i
-                  if active i then atomicStep acc p.1 p.2 i else some acc) s
+              if ptrs.ptrLanesValid active then
+                (TileShape.allIndices shape).foldlM
+                  (fun acc i =>
+                    let p := ptrs.data i
+                    if active i then atomicStep acc p.1 p.2.toNat i else some acc) s
+              else none
           | .blockPtr ptr boundaryCheck => do
               let ptrTile ← evalOpR R ptr s
               (TileShape.allIndices shape).foldlM

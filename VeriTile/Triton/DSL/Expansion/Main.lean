@@ -233,6 +233,37 @@ private def pointerOffsetIntAsNat (out : EOut) : MacroM EOut := do
   | some natTerm => pure { out with term := natTerm, dtype := .nat }
   | none => pure { out with term := ← `(Op.castIntToNat $out.term), dtype := .nat }
 
+/-- A pointer moved forward by an offset. A signed offset stays signed: the
+pointer value carries it, and only an access checks it. -/
+private def pointerAddTerm (bc ptr : TSyntax `term) (off : EOut) : MacroM (TSyntax `term) := do
+  if off.dtype == .int then
+    match ← nonnegativeIntTermAsNat? off.term with
+    | some natTerm => `(Op.ptrAdd $bc $ptr $natTerm)
+    | none => `(Op.ptrAddInt $bc $ptr $off.term)
+  else
+    `(Op.ptrAdd $bc $ptr $off.term)
+
+/-- A pointer moved back by an offset. Triton adds the negated offset, and the
+negation is the checked integer negation of the source expression `negated`. -/
+private def pointerSubTerm (env : Env) (negated : TSyntax `tritonExpr)
+    (bc ptr : TSyntax `term) (off : EOut) : MacroM (TSyntax `term) := do
+  if off.dtype == .int then
+    match ← nonnegativeIntTermAsNat? off.term with
+    | some natTerm => `(Op.ptrSub $bc $ptr $natTerm)
+    | none =>
+        let (bcNeg, shape) ← broadcastTerm SInfo.scalar off.shape "pointer subtraction"
+        let neg ← signedFit env "integer unary -" negated
+          ⟨← `(Op.sub NumericDType.int $bcNeg (Op.constInt 0) $off.term), .int, shape, none, none⟩
+        `(Op.ptrAddInt $bc $ptr $neg.term)
+  else
+    `(Op.ptrSub $bc $ptr $off.term)
+
+/-- The pointer value of a statically resolved `region + offset`. -/
+private def staticPointerTerm (bc region offset : TSyntax `term) : MacroM (TSyntax `term) := do
+  match offset with
+  | `(Op.castIntToNat $inner) => `(Op.ptrAddInt $bc (Op.ptrBase $region) $inner)
+  | _ => `(Op.ptrAdd $bc (Op.ptrBase $region) $offset)
+
 private def unsignedCastWidth? : TSyntax `tritonDType → Option Nat
   | `(tritonDType| tl.uint8) => some 8
   | `(tritonDType| tl.uint16) => some 16
@@ -2781,6 +2812,9 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         | some ptrBase => do
             let (bc, outShape) ← broadcastTerm SInfo.scalar SInfo.scalar "tl.make_block_ptr base"
             ensureShape SInfo.scalar outShape "tl.make_block_ptr base"
+            -- The block starts at an address: a signed prefix below the tensor
+            -- has none.
+            let ptrBase ← accessOffsetTerm ptrBase
             `(Op.add NumericDType.nat $bc $ptrBase $base'.term)
       let (parentShape, _) ← natListTerm "tl.make_block_ptr shape" parentDims
       let (strides,strideOps,hasDynamicStrides) ←
@@ -2822,7 +2856,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         Macro.throwError "tl.make_block_ptr kwargs must be `base`, `shape`, `strides`, `offsets`, `block_shape`, optional `order` in that order"
       let sp ← expandStaticPtrExpr env p
       let (region, baseTerm, baseShape) ← match sp with
-        | some sp => pure (sp.region, sp.offset, sp.shape)
+        | some sp => pure (sp.region, ← accessOffsetTerm sp.offset, sp.shape)
         | none => Macro.throwError "tl.make_block_ptr: `base=` must start from a region expression"
       ensureShape SInfo.scalar baseShape "tl.make_block_ptr base"
       let (parentShape, _) ← natListTerm "tl.make_block_ptr shape" parentDims
@@ -2857,7 +2891,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         Macro.throwError "tl.make_block_ptr kwargs must be `base`, `shape`, `strides`, `offsets`, `block_shape` in that order"
       let sp ← expandStaticPtrExpr env p
       let (region, baseTerm, baseShape) ← match sp with
-        | some sp => pure (sp.region, sp.offset, sp.shape)
+        | some sp => pure (sp.region, ← accessOffsetTerm sp.offset, sp.shape)
         | none => Macro.throwError "tl.make_block_ptr: `base=` must start from a region expression"
       ensureShape SInfo.scalar baseShape "tl.make_block_ptr base"
       let (parentShape, _) ← natListTerm "tl.make_block_ptr shape" parentDims
@@ -3108,7 +3142,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       match ← expandStaticPtrExpr env stx with
       | some sp =>
           let (bc, _) ← broadcastTerm SInfo.scalar sp.shape "pointer arithmetic"
-          pure ⟨← `(Op.ptrAdd $bc (Op.ptrBase $sp.region) $sp.offset), .ptr, sp.shape, none, none⟩
+          pure ⟨← staticPointerTerm bc sp.region sp.offset, .ptr, sp.shape, none, none⟩
       | none =>
           let a' := (← expandExpr env a).forgetStorageWidth
           let b' := (← expandExpr env b).forgetStorageWidth
@@ -3122,8 +3156,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
               ensureAlgorithmOnly "pointer arithmetic" a'
               ensureAlgorithmOnly "pointer arithmetic" b'
               let (bc, outShape) ← broadcastTerm a'.shape b'.shape "pointer arithmetic"
-              let bNat ← pointerOffsetIntAsNat b'
-              pure ⟨← `(Op.ptrAdd $bc $a'.term $bNat.term), .ptr, outShape, none, none⟩
+              pure ⟨← pointerAddTerm bc a'.term b', .ptr, outShape, none, none⟩
           | .nat, .ptr =>
               ensureAlgorithmOnly "pointer arithmetic" a'
               ensureAlgorithmOnly "pointer arithmetic" b'
@@ -3133,8 +3166,20 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
               ensureAlgorithmOnly "pointer arithmetic" a'
               ensureAlgorithmOnly "pointer arithmetic" b'
               let (bc, outShape) ← broadcastTerm b'.shape a'.shape "pointer arithmetic"
-              let aNat ← pointerOffsetIntAsNat a'
-              pure ⟨← `(Op.ptrAdd $bc $b'.term $aNat.term), .ptr, outShape, none, none⟩
+              pure ⟨← pointerAddTerm bc b'.term a', .ptr, outShape, none, none⟩
+          -- A Python literal beside a pointer is an element count.
+          | .ptr, _ =>
+              let b' ← expandNatExpectedExpr env b
+              ensureAlgorithmOnly "pointer arithmetic" a'
+              ensureAlgorithmOnly "pointer arithmetic" b'
+              let (bc, outShape) ← broadcastTerm a'.shape b'.shape "pointer arithmetic"
+              pure ⟨← pointerAddTerm bc a'.term b', .ptr, outShape, none, none⟩
+          | _, .ptr =>
+              let a' ← expandNatExpectedExpr env a
+              ensureAlgorithmOnly "pointer arithmetic" a'
+              ensureAlgorithmOnly "pointer arithmetic" b'
+              let (bc, outShape) ← broadcastTerm b'.shape a'.shape "pointer arithmetic"
+              pure ⟨← pointerAddTerm bc b'.term a', .ptr, outShape, none, none⟩
           | _, _ =>
               let out ← expandArith expandExpr env "arithmetic" (← `(Op.add)) a b
               match arithUnsignedWidth? env stx with
@@ -3160,13 +3205,17 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         match ← expandStaticPtrExpr env stx with
         | some sp =>
             let (bc, _) ← broadcastTerm SInfo.scalar sp.shape "pointer subtraction"
-            pure ⟨← `(Op.ptrAdd $bc (Op.ptrBase $sp.region) $sp.offset), .ptr, sp.shape, none, none⟩
+            pure ⟨← staticPointerTerm bc sp.region sp.offset, .ptr, sp.shape, none, none⟩
         | none =>
-            let b' ← expandNatExpectedExpr env b
+            let b0 := (← expandExpr env b).forgetStorageWidth
+            let b' ← match b0.dtype with
+              | .nat | .int => pure b0
+              | _ => expandNatExpectedExpr env b
             ensureAlgorithmOnly "pointer subtraction" a'
             ensureAlgorithmOnly "pointer subtraction" b'
             let (bc, outShape) ← broadcastTerm a'.shape b'.shape "pointer subtraction"
-            pure ⟨← `(Op.ptrSub $bc $a'.term $b'.term), .ptr, outShape, none, none⟩
+            pure ⟨← pointerSubTerm env (← `(tritonExpr| -($b:tritonExpr))) bc a'.term b',
+              .ptr, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do
       match ← expandBoolMaskMul? expandExpr env a b with
       | some out => pure out
@@ -4649,6 +4698,28 @@ private partial def declaredRegionTypes (raw : Syntax) : List (String × TSyntax
         (fun e => (e.1.getId.toString, e.2))
   | _ => raw.getArgs.toList.foldl (fun acc a => acc ++ declaredRegionTypes a) []
 
+/-- `X - e` for a declared region `X`. A bare name on the left of `-` is
+otherwise read as a number, so the declaration decides: the name is written
+as the pointer `X + 0`, and the subtraction is then the pointer subtraction,
+which keeps the signed offset. -/
+private partial def markDeclaredRegionSubtraction
+    (regions : List (String × TSyntax `tritonDType)) (raw : Syntax) : MacroM Syntax := do
+  let raw ← match raw with
+    | .node info kind args =>
+        pure (.node info kind (← args.mapM (markDeclaredRegionSubtraction regions)))
+    | other => pure other
+  let rec isRegion (e : TSyntax `tritonExpr) : Bool :=
+    match e with
+    | `(tritonExpr| $r:ident) => regions.any (fun entry => entry.1 == r.getId.toString)
+    | `(tritonExpr| ($inner:tritonExpr)) => isRegion inner
+    | _ => Bool.false
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
+      if isRegion a then
+        return (← `(tritonExpr| ($a:tritonExpr + 0) - $b:tritonExpr)).raw
+      else return raw
+  | _ => return raw
+
 /-- The region a load reads when its pointer is a declared region plus or minus
 offsets. -/
 private partial def loadRegionRoot? (e : TSyntax `tritonExpr) : Option String :=
@@ -5667,14 +5738,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
             let rhs0 := (← expandExpr env rhs).forgetStorageWidth
             let rhs' ← match rhs0.dtype with
               | .nat => pure rhs0
-              | .int => pointerOffsetIntAsNat rhs0
+              | .int => pure rhs0
               | _ => expandNatExpectedExpr env rhs
             ensureAlgorithmOnly "pointer rebind assignment" rhs'
             let region : TSyntax `term := ⟨old.raw⟩
             let lhsTerm ← `(Op.ptrBase $region)
             let (bc, outShape) ← broadcastTerm SInfo.scalar rhs'.shape "pointer rebind assignment"
             let outShapeTerm ← outShape.term
-            let term ← `(Op.ptrAdd $bc $lhsTerm $rhs'.term)
+            let term ← pointerAddTerm bc lhsTerm rhs'
             return (← `(Stmt.assign TileDType.ptr $outShapeTerm $nameLit $term),
               ← `(ComputeStmt.assign TileDType.ptr $outShapeTerm $nameLit (ComputeExpr.alg $term)),
               (dest.getId.toString, .ptr, outShape, none) :: env,
@@ -5685,15 +5756,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         let rhs' ←
           match rhs0.dtype with
           | .nat => pure rhs0
-          | .int =>
-              pointerOffsetIntAsNat rhs0
+          | .int => pure rhs0
           | _ => expandNatExpectedExpr env rhs
         ensureAlgorithmOnly "pointer rebind assignment" rhs'
         let lhsShapeTerm ← lhsShape.term
         let lhsTerm ← `(Op.ref TileDType.ptr $lhsShapeTerm $nameLit)
         let (bc, outShape) ← broadcastTerm lhsShape rhs'.shape "pointer rebind assignment"
         let outShapeTerm ← outShape.term
-        let term ← `(Op.ptrAdd $bc $lhsTerm $rhs'.term)
+        let term ← pointerAddTerm bc lhsTerm rhs'
         return (← `(Stmt.assign TileDType.ptr $outShapeTerm $nameLit $term),
           ← `(ComputeStmt.assign TileDType.ptr $outShapeTerm $nameLit (ComputeExpr.alg $term)),
           (dest.getId.toString, .ptr, outShape, none) ::
@@ -6314,15 +6384,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
             let rhs ←
               match rhs0.dtype with
               | .nat => pure rhs0
-              | .int =>
-                  pointerOffsetIntAsNat rhs0
+              | .int => pure rhs0
               | _ => expandNatExpectedExpr env e
             ensureAlgorithmOnly "`+=` pointer offset" rhs
             let lhsShapeTerm ← lhsShape.term
             let lhsTerm ← `(Op.ref TileDType.ptr $lhsShapeTerm $nameLit)
             let (bc, outShape) ← broadcastTerm lhsShape rhs.shape "`+=` pointer offset"
             let outShapeTerm ← outShape.term
-            let term ← `(Op.ptrAdd $bc $lhsTerm $rhs.term)
+            let term ← pointerAddTerm bc lhsTerm rhs
             pure (← `(Stmt.assign TileDType.ptr $outShapeTerm $nameLit $term),
               ← `(ComputeStmt.assign TileDType.ptr $outShapeTerm $nameLit (ComputeExpr.alg $term)),
               (name, .ptr, outShape, none) :: env,
@@ -6380,15 +6449,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
           let rhs ←
             match rhs0.dtype with
             | .nat => pure rhs0
-            | .int =>
-                pointerOffsetIntAsNat rhs0
+            | .int => pure rhs0
             | _ => expandNatExpectedExpr env e
           ensureAlgorithmOnly "`+=` pointer offset" rhs
           let region : TSyntax `term := ⟨i.raw⟩
           let lhsTerm ← `(Op.ptrBase $region)
           let (bc, outShape) ← broadcastTerm SInfo.scalar rhs.shape "`+=` pointer offset"
           let outShapeTerm ← outShape.term
-          let term ← `(Op.ptrAdd $bc $lhsTerm $rhs.term)
+          let term ← pointerAddTerm bc lhsTerm rhs
           pure (← `(Stmt.assign TileDType.ptr $outShapeTerm $nameLit $term),
             ← `(ComputeStmt.assign TileDType.ptr $outShapeTerm $nameLit (ComputeExpr.alg $term)),
             (name, .ptr, outShape, none) :: env,
@@ -6404,15 +6472,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         let rhs ←
           match rhs0.dtype with
           | .nat => pure rhs0
-          | .int =>
-              pointerOffsetIntAsNat rhs0
+          | .int => pure rhs0
           | _ => expandNatExpectedExpr env e
         ensureAlgorithmOnly "`-=` pointer offset" rhs
         let lhsShapeTerm ← lhsShape.term
         let lhsTerm ← `(Op.ref TileDType.ptr $lhsShapeTerm $nameLit)
         let (bc, outShape) ← broadcastTerm lhsShape rhs.shape "`-=` pointer offset"
         let outShapeTerm ← outShape.term
-        let term ← `(Op.ptrSub $bc $lhsTerm $rhs.term)
+        let term ← pointerSubTerm env (← `(tritonExpr| -($e:tritonExpr))) bc lhsTerm rhs
         pure (← `(Stmt.assign TileDType.ptr $outShapeTerm $nameLit $term),
           ← `(ComputeStmt.assign TileDType.ptr $outShapeTerm $nameLit (ComputeExpr.alg $term)),
           (name, .ptr, outShape, none) :: env,
@@ -7909,7 +7976,8 @@ elab_rules : term
         let declaredRegions := stmtList.foldl (fun acc st => acc ++ declaredRegionTypes st.raw) []
         let stmtList ← if declaredRegions.isEmpty then pure stmtList else
           stmtList.mapM fun st => do
-            return (⟨← annotateDeclaredRegionLoads declaredRegions st.raw⟩ : TSyntax `tritonStmt)
+            let raw ← markDeclaredRegionSubtraction declaredRegions st.raw
+            return (⟨← annotateDeclaredRegionLoads declaredRegions raw⟩ : TSyntax `tritonStmt)
         let pinned := Inference.collectNatPinned stmtList
         let intPinned := Inference.collectIntPinned stmtList
         -- Pre-pass: collect `region <name> = <dtype>` directives so the

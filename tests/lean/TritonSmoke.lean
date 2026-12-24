@@ -937,7 +937,7 @@ theorem indirect_load_correct_exec_view
       (IndirectView.observe (indirectLoadView idxReg dataReg N stride) s i PUnit.unit).toReal? := by
   simp [indirectLoadCoreKernel, indirectLoadView, linearOutView, exec, stepStmts,
     stepStmt, evalOp, TensorView.observe, observeTileAt, TensorView.offset,
-    Offset.strided, Tile.ptrAdd, Tile.bop, hBlock, hBlock']
+    Offset.strided, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.bop, hBlock, hBlock']
   rw [BlockState.scatter_readback_nd]
   · simp [IndirectView.observe, NumericDType.mul]
   · intro a b h

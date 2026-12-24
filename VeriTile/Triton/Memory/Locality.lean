@@ -686,6 +686,10 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds p s₁ s₂ hag hms.1,
         evalOp_agreeOn bounds o s₁ s₂ hag hms.2]
+  | _, _, .ptrAddInt bc p o, s₁, s₂, hag, hms => by
+      simp only [Op.SafeAt] at hms
+      simp only [evalOp, evalOp_agreeOn bounds p s₁ s₂ hag hms.1,
+        evalOp_agreeOn bounds o s₁ s₂ hag hms.2]
   | _, _, .ptrSub bc p o, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds p s₁ s₂ hag hms.1,
@@ -808,11 +812,14 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
               cases hps : evalOp p s₂ with
               | none => simp [evalOp, IHp, hps]
               | some ps =>
-                  simp only [evalOp, IHp, hps]
+                  simp only [evalOp, IHp, hps, Option.bind_eq_bind, Option.bind_some]
+                  split_ifs with hvv
+                  swap
+                  · rfl
                   refine congrArg some (Tile.ext fun i => ?_)
                   simp only [reduceIte]
                   exact BlockState.readMemValue_congr d
-                    (hag.mem (haddr.2 ps (IHp.trans hps) i trivial))
+                    (hag.mem (haddr.2 ps (IHp.trans hps) i trivial).2)
           | mask m =>
               simp only [Op.SafeAt] at hms
               obtain ⟨hmsmem, hmsmask, haddr⟩ := hms
@@ -826,14 +833,17 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                   cases hm : evalOp m s₂ with
                   | none => simp [evalOp, IHp, hps, IHm, hm]
                   | some ms =>
-                      simp only [evalOp, IHp, hps, IHm, hm]
+                      simp only [evalOp, IHp, hps, IHm, hm, Option.bind_eq_bind, Option.bind_some]
+                      split_ifs with hvv
+                      swap
+                      · rfl
                       refine congrArg some (Tile.ext fun i => ?_)
                       simp only [reduceIte]
                       by_cases hact : ms.data i = true
                       · simp only [hact, if_true]
                         exact BlockState.readMemValue_congr d
                           (hag.mem (haddr.2 ps (IHp.trans hps) i
-                            ⟨ms, IHm.trans hm, hact⟩))
+                            ⟨ms, IHm.trans hm, hact⟩).2)
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
                         cases d <;> simp [hag.undef]
@@ -855,13 +865,18 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                       | none =>
                           simp [evalOp, IHp, hps, IHm, hm, IHo, ho]
                       | some os =>
-                          simp [evalOp, IHp, hps, IHm, hm, IHo, ho]
-                          funext i
+                          simp only [evalOp, IHp, hps, IHm, hm, IHo, ho, Option.bind_eq_bind,
+                            Option.bind_some]
+                          split_ifs with hvv
+                          swap
+                          · rfl
+                          refine congrArg some (Tile.ext fun i => ?_)
+                          simp only [reduceIte]
                           by_cases hact : ms.data i = true
                           · simp only [hact, if_true]
                             exact BlockState.readMemValue_congr d
                               (hag.mem (haddr.2 ps (IHp.trans hps) i
-                                ⟨ms, IHm.trans hm, hact⟩))
+                                ⟨ms, IHm.trans hm, hact⟩).2)
                           · simp only [Bool.not_eq_true] at hact
                             simp only [hact, Bool.false_eq_true, if_false]
       | blockPtr p bc =>
@@ -1107,10 +1122,14 @@ theorem rmwDispatch_agreeOn (bounds : RegionBounds) (op : RMWOp)
       cases hps : evalOp p s₂ with
       | none => exact .none
       | some ps =>
-          simp only [BlockState.paddingValue_congr s₁ s₂ _ _ _ _ hag.undef]
+          simp only [BlockState.paddingValue_congr s₁ s₂ _ _ _ _ hag.undef, Option.bind_eq_bind,
+            Option.bind_some]
+          split_ifs with hvv
+          swap
+          · exact .none
           exact foldAtomicRMWIndices_agreeOn op _ _ _ _ _ _
             (TileShape.allIndices shape) s₁ s₂ _ hag
-            (fun i _ hact => haddr.2 ps (IHp.trans hps) i hact)
+            (fun i _ hact => (haddr.2 ps (IHp.trans hps) i hact).2)
   | blockPtr p bc =>
       simp only [MemAccess.SafeAt] at hmem
       simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
@@ -1275,8 +1294,9 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
             cases hps : evalOp p s₂ with
             | none => exact .none
             | some ps =>
-                exact .some (foldl_writeMemTyped_agreeOn d
-                  (fun i => (ps.data i).1) (fun i => (ps.data i).2)
+                show OptionRel _ (if _ then some _ else none) (if _ then some _ else none)
+                split_ifs <;> first | exact .none | exact .some (foldl_writeMemTyped_agreeOn d
+                  (fun i => (ps.data i).1) (fun i => (ps.data i).2.toNat)
                   (fun i => values.data i) (fun _ => true)
                   bounds.Window (TileShape.allIndices sh) s₁ s₂ hag)
       · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
@@ -1330,8 +1350,9 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
                 cases hps : evalOp p s₂ with
                 | none => exact .none
                 | some ps =>
-                    exact .some (foldl_writeMemTyped_agreeOn d
-                      (fun i => (ps.data i).1) (fun i => (ps.data i).2)
+                    show OptionRel _ (if _ then some _ else none) (if _ then some _ else none)
+                    split_ifs <;> first | exact .none | exact .some (foldl_writeMemTyped_agreeOn d
+                      (fun i => (ps.data i).1) (fun i => (ps.data i).2.toNat)
                       (fun i => values.data i) (fun i => ms.data i)
                       bounds.Window (TileShape.allIndices sh) s₁ s₂ hag)
       · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
@@ -1390,8 +1411,9 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
                 cases hps : evalOp p s₂ with
                 | none => exact .none
                 | some ps =>
-                    exact .some (foldl_writeMemTyped_agreeOn d
-                      (fun i => (ps.data i).1) (fun i => (ps.data i).2)
+                    show OptionRel _ (if _ then some _ else none) (if _ then some _ else none)
+                    split_ifs <;> first | exact .none | exact .some (foldl_writeMemTyped_agreeOn d
+                      (fun i => (ps.data i).1) (fun i => (ps.data i).2.toNat)
                       (fun i => values.data i) (fun i => ms.data i)
                       bounds.Window (TileShape.allIndices sh) s₁ s₂ hag)
       · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
@@ -1448,11 +1470,12 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
             cases hps : evalOp p s₂ with
             | none => exact .none
             | some ps =>
-                refine .some (foldl_atomicAdd_agreeOn hnum
-                  (fun i => (ps.data i).1) (fun i => (ps.data i).2)
+                show OptionRel _ (if _ then some _ else none) (if _ then some _ else none)
+                split_ifs <;> first | exact .none | refine .some (foldl_atomicAdd_agreeOn hnum
+                  (fun i => (ps.data i).1) (fun i => (ps.data i).2.toNat)
                   (fun i => values.data i) (fun _ => true)
                   bounds.Window (TileShape.allIndices sh) s₁ s₂ hag
-                  (fun i _ hact => haddr.2 ps (IHp.trans hps) i trivial))
+                  (fun i _ hact => (haddr.2 ps (IHp.trans hps) i trivial).2))
       · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
         simp only [MemAccess.SafeAt] at hmsmem
         simp only [MemAccess.ActiveAddressSafe,
@@ -1514,11 +1537,12 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
                 cases hps : evalOp p s₂ with
                 | none => exact .none
                 | some ps =>
-                    refine .some (foldl_atomicAdd_agreeOn hnum
-                      (fun i => (ps.data i).1) (fun i => (ps.data i).2)
+                    show OptionRel _ (if _ then some _ else none) (if _ then some _ else none)
+                    split_ifs <;> first | exact .none | refine .some (foldl_atomicAdd_agreeOn hnum
+                      (fun i => (ps.data i).1) (fun i => (ps.data i).2.toNat)
                       (fun i => values.data i) (fun i => ms.data i)
                       bounds.Window (TileShape.allIndices sh) s₁ s₂ hag
-                      (fun i _ hact => haddr.2 ps (IHp.trans hps) i ⟨ms, IHm.trans hm, hact⟩))
+                      (fun i _ hact => (haddr.2 ps (IHp.trans hps) i ⟨ms, IHm.trans hm, hact⟩).2))
       · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
         simp only [MemAccess.SafeAt] at hmsmem
         simp only [MaskOpt.SafeAt] at hmsmask
@@ -1585,11 +1609,12 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
                 cases hps : evalOp p s₂ with
                 | none => exact .none
                 | some ps =>
-                    refine .some (foldl_atomicAdd_agreeOn hnum
-                      (fun i => (ps.data i).1) (fun i => (ps.data i).2)
+                    show OptionRel _ (if _ then some _ else none) (if _ then some _ else none)
+                    split_ifs <;> first | exact .none | refine .some (foldl_atomicAdd_agreeOn hnum
+                      (fun i => (ps.data i).1) (fun i => (ps.data i).2.toNat)
                       (fun i => values.data i) (fun i => ms.data i)
                       bounds.Window (TileShape.allIndices sh) s₁ s₂ hag
-                      (fun i _ hact => haddr.2 ps (IHp.trans hps) i ⟨ms, IHm.trans hm, hact⟩))
+                      (fun i _ hact => (haddr.2 ps (IHp.trans hps) i ⟨ms, IHm.trans hm, hact⟩).2))
       · obtain ⟨hmsmem, hmsval, hmsmask, haddr⟩ := hms
         simp only [MemAccess.SafeAt] at hmsmem
         simp only [MaskOpt.SafeAt] at hmsmask

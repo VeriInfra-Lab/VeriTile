@@ -591,6 +591,9 @@ inductive Op : TileDType → TileShape → Type where
   | ptrBase   : {d : TileDType} → (region : Region d) → Op .ptr []
   | ptrAdd    : Broadcast a b out → Op .ptr a → Op .nat b → Op .ptr out
   | ptrSub    : Broadcast a b out → Op .ptr a → Op .nat b → Op .ptr out
+  /-- A pointer moved by a signed offset. The offset of a pointer value is an
+  integer: `X - 1` is a pointer, and only an access through it is checked. -/
+  | ptrAddInt : Broadcast a b out → Op .ptr a → Op .int b → Op .ptr out
   | makeBlockPtr : {d : TileDType} → (region : Region d) → (baseOffset : Nat) →
                 (parentShape : List Nat) → (blockShape : TileShape) →
                 (strides offsets : List Nat) →

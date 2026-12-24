@@ -33,7 +33,7 @@ def initial : BlockState :=
   {mem := fun _ o => MemCell.of .int ((o : Int)-10),
    regs := fun _ _ _ => none, pids := fun _ => 0}
 def result (rows : Region .int) (base : Nat) : BlockState :=
-  let s := initial.setReg "ptr" .ptr [] (Tile.scalar (Region.cast rows,base))
+  let s := initial.setReg "ptr" .ptr [] (Tile.scalar (Region.cast rows,((base : Nat) : Int)))
   let s := s.setReg "first" .int [] (Tile.scalar (((base+1 : Nat) : Int)-10))
   s.setReg "second" .int [] (Tile.scalar (((base+2 : Nat) : Int)-10))
 
@@ -41,12 +41,16 @@ def result (rows : Region .int) (base : Nat) : BlockState :=
 would detect dropping an offset or reading the same CSR entry twice. -/
 theorem actual_integer_reads (rows : Region .int) (base : Nat) :
     stepStmts (source rows base).toAlgKernel.body initial=some (result rows base) := by
-  simp [complete_program,ComputeKernel.toAlgKernel,ComputeKernel.toAlgorithm?,
+  have h1 : (0 : Int) ≤ (base : Int) + 1 := by omega
+  have h2 : (0 : Int) ≤ (base : Int) + 2 := by omega
+  have m1 : max ((base : Int) + 1) 0 = base + 1 := by omega
+  have m2 : max ((base : Int) + 2) 0 = base + 2 := by omega
+  simp [h1,h2,m1,m2,complete_program,ComputeKernel.toAlgKernel,ComputeKernel.toAlgorithm?,
     ComputeKernel.surfaceBody,ComputeStmt.listToAlgorithm?,ComputeStmt.toAlgorithm?,
     ComputeExpr.toAlgorithm?,stepStmts,stepStmt,evalOp.eq_def,bind,Option.bind,Except.bind,
     initial,result,BlockState.readMemValue,BlockState.readMemTyped,MemCell.readAs,MemCell.of,
-    NumericDType.add,Tile.bop,Tile.scalar,Tile.ptrAdd,Broadcast.leftIndex,Broadcast.rightIndex,
-    Region.cast,-Tile.scalar_eta]
+    NumericDType.add,Tile.bop,Tile.scalar,Tile.ptrAdd,Tile.ptrLanesValid_iff,
+    Broadcast.leftIndex,Broadcast.rightIndex,Region.cast,-Tile.scalar_eta]
 
 def rebound (rows : Region .int) (base : Nat) : ComputeKernel :=
   with_triton_call signature call_args [base := base] in triton {

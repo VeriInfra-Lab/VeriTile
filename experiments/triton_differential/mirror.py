@@ -127,10 +127,14 @@ class Machine:
         if isinstance(x, str) and x.startswith('$'): return x[1:]
         raise Unsupported('region ' + str(x)[:40])
     def addr(s, mem):
+        # one (region, offset) per lane; a pointer value carries a signed offset
+        if head(mem) == 'MemAccess.ptr': return s.ev(mem[1])
         if head(mem) != 'MemAccess.region': raise Unsupported(head(mem))
-        return s.region(mem[1]), s.ev(mem[2])
+        region = s.region(mem[1]); offs = s.ev(mem[2])
+        return T(offs.shape, [UNDEF if o is UNDEF else (region, o) for o in offs.data])
     def cell(s, region, off):
         if off is UNDEF: raise NoValue('undetermined address')
+        if off < 0: raise NoValue('access before the tensor')
         if not (0 <= off < len(s.mem[region])): raise Unsupported('address outside the test buffers')
         return off
     def mask(s, m):
@@ -140,11 +144,13 @@ class Machine:
         if h == 'MaskOpt.maskOther': return s.ev(m[1]), s.ev(m[2])
         raise Unsupported(h)
     def load(s, mem, mask):
-        region, offs = s.addr(mem); mk, other = s.mask(mask); out = []
-        for k, off in enumerate(offs.data):
+        offs = s.addr(mem); mk, other = s.mask(mask); out = []
+        for k, at in enumerate(offs.data):
             on = True if mk is None else bget(mk, offs.shape, idxs(offs.shape)[k])
             if on is UNDEF: out.append(UNDEF)
-            elif on: out.append(s.mem[region][s.cell(region, off)])
+            elif on:
+                if at is UNDEF: raise NoValue('undetermined address')
+                out.append(s.mem[at[0]][s.cell(*at)])
             elif other is not None: out.append(bget(other, offs.shape, idxs(offs.shape)[k]))
             else: out.append(UNDEF)
         return T(offs.shape, out)
@@ -174,6 +180,14 @@ class Machine:
         op = h[3:]
         if op == 'const': return T((), [Fraction(s.n(a[0]))])
         if op in ('constNat', 'constInt'): return T((), [s.n(a[0])])
+        if op == 'ptrBase': return T((), [(s.region(a[0]), 0)])
+        if op in ('ptrAdd', 'ptrAddInt', 'ptrSub'):
+            ptrs, offs = s.ev(a[1]), s.ev(a[2]); shape = bshape(ptrs.shape, offs.shape); out = []
+            for ix in idxs(shape):
+                at, o = bget(ptrs, shape, ix), bget(offs, shape, ix)
+                if at is UNDEF or o is UNDEF: out.append(UNDEF)
+                else: out.append((at[0], at[1] - o if op == 'ptrSub' else at[1] + o))
+            return T(shape, out)
         if op == 'constBool': return T((), [a[0] == 'Bool.true'])
         if op == 'programId': return T((), [s.pid])
         if op == 'numPrograms': return T((), [s.nprog])
@@ -291,11 +305,14 @@ class Machine:
         if v is UNDEF: raise Unsupported('store of an undetermined lane')
         s.mem[region][s.cell(region, off)] = v
     def lanes(s, mem, mask, shape):
-        region, offs = s.addr(mem); mk, _ = s.mask(mask)
+        offs = s.addr(mem); mk, _ = s.mask(mask)
         for ix in idxs(shape):
             on = True if mk is None else bget(mk, shape, ix)
             if on is UNDEF: raise NoValue('undetermined mask')
-            if on: yield ix, region, bget(offs, shape, ix)
+            if on:
+                at = bget(offs, shape, ix)
+                if at is UNDEF: raise NoValue('undetermined address')
+                yield ix, at[0], at[1]
     def run(s, stmts):
         for st in stmts: s.step(st)
     def loop_ends(s, start, stop, step):

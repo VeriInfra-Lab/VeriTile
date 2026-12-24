@@ -76,11 +76,13 @@ noncomputable def rmwDispatch
           (offsets.data i))
   | .ptr ptr => do
       let ptrs ← evalOp ptr s
-      foldAtomicRMWIndices op (fun i => (ptrs.data i).1)
-        (fun i => (ptrs.data i).2) (fun i => inputs.data i) extraFn active
-        (TileShape.allIndices shape) s
-        (fun i => s.paddingValue dtype .unspecified (ptrs.data i).1
-          (ptrs.data i).2)
+      if ptrs.ptrLanesValid active then
+        foldAtomicRMWIndices op (fun i => (ptrs.data i).1)
+          (fun i => (ptrs.data i).2.toNat) (fun i => inputs.data i) extraFn active
+          (TileShape.allIndices shape) s
+          (fun i => s.paddingValue dtype .unspecified (ptrs.data i).1
+            (ptrs.data i).2.toNat)
+      else none
   | .blockPtr ptr boundaryCheck => do
       let ptrs ← evalOp ptr s
       foldAtomicRMWIndices op
@@ -160,11 +162,13 @@ noncomputable def stepStmt : Stmt → BlockState → Option BlockState
               else acc) s)
       | .ptr ptr => do
           let ptrs ← evalOp ptr s
-          some ((TileShape.allIndices shape).foldl
-            (fun acc i =>
-              let p := ptrs.data i
-              if active i then acc.writeMemTyped dtype p.1 p.2 (writeValue i)
-              else acc) s)
+          if ptrs.ptrLanesValid active then
+            some ((TileShape.allIndices shape).foldl
+              (fun acc i =>
+                let p := ptrs.data i
+                if active i then acc.writeMemTyped dtype p.1 p.2.toNat (writeValue i)
+                else acc) s)
+          else none
       | .blockPtr ptr boundaryCheck => do
           let ptrTile ← evalOp ptr s
           some ((TileShape.allIndices shape).foldl
@@ -198,12 +202,14 @@ noncomputable def stepStmt : Stmt → BlockState → Option BlockState
               else acc) s)
       | .ptr ptr => do
           let ptrs ← evalOp ptr s
-          some ((TileShape.allIndices shape).foldl
-            (fun acc i =>
-              let p := ptrs.data i
-              if active i then
-                acc.writeMemTyped dtype p.1 p.2 (atomicValue acc p.1 p.2 i)
-              else acc) s)
+          if ptrs.ptrLanesValid active then
+            some ((TileShape.allIndices shape).foldl
+              (fun acc i =>
+                let p := ptrs.data i
+                if active i then
+                  acc.writeMemTyped dtype p.1 p.2.toNat (atomicValue acc p.1 p.2.toNat i)
+                else acc) s)
+          else none
       | .blockPtr ptr boundaryCheck => do
           let ptrTile ← evalOp ptr s
           some ((TileShape.allIndices shape).foldl
@@ -536,11 +542,11 @@ theorem stepStmt_atomicAdd_regs {dtype : TileDType} (hnum : NumericDType dtype)
         | ptr ptr =>
           cases hptr : evalOp ptr s <;> simp [hptr] at h
           rename_i ptrs
-          cases h
+          obtain ⟨-, rfl⟩ := h
           simpa using
             foldl_atomicAddAt_regs dtype hnum
               (fun i : TileIndex shape => (ptrs.data i).1)
-              (fun i : TileIndex shape => (ptrs.data i).2)
+              (fun i : TileIndex shape => (ptrs.data i).2.toNat)
               (fun _ i => values.data i)
               (fun _ : TileIndex shape => true)
               (TileShape.allIndices shape) s dtype' shape' name
@@ -574,11 +580,11 @@ theorem stepStmt_atomicAdd_regs {dtype : TileDType} (hnum : NumericDType dtype)
         | ptr ptr =>
           cases hptr : evalOp ptr s <;> simp [hptr] at h
           rename_i ptrs
-          cases h
+          obtain ⟨-, rfl⟩ := h
           simpa using
             foldl_atomicAddAt_regs dtype hnum
               (fun i : TileIndex shape => (ptrs.data i).1)
-              (fun i : TileIndex shape => (ptrs.data i).2)
+              (fun i : TileIndex shape => (ptrs.data i).2.toNat)
               (fun _ i => values.data i)
               (fun i : TileIndex shape => masks.data i)
               (TileShape.allIndices shape) s dtype' shape' name
@@ -612,11 +618,11 @@ theorem stepStmt_atomicAdd_regs {dtype : TileDType} (hnum : NumericDType dtype)
         | ptr ptr =>
           cases hptr : evalOp ptr s <;> simp [hptr] at h
           rename_i ptrs
-          cases h
+          obtain ⟨-, rfl⟩ := h
           simpa using
             foldl_atomicAddAt_regs dtype hnum
               (fun i : TileIndex shape => (ptrs.data i).1)
-              (fun i : TileIndex shape => (ptrs.data i).2)
+              (fun i : TileIndex shape => (ptrs.data i).2.toNat)
               (fun _ i => values.data i)
               (fun i : TileIndex shape => masks.data i)
               (TileShape.allIndices shape) s dtype' shape' name
@@ -694,11 +700,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | ptr ptr =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrs
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid] using
               BlockState.foldl_writeMemTypedAt_pid dtype
                 (fun i : TileIndex shape => (ptrs.data i).1)
-                (fun i : TileIndex shape => (ptrs.data i).2)
+                (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                 (fun i : TileIndex shape => values.data i)
                 (TileShape.allIndices shape) s
           | blockPtr ptr boundaryCheck =>
@@ -730,11 +736,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | ptr ptr =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrs
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid] using
               BlockState.foldl_writeMemTypedAt_masked_pid dtype
                 (fun i : TileIndex shape => (ptrs.data i).1)
-                (fun i : TileIndex shape => (ptrs.data i).2)
+                (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                 (fun i : TileIndex shape => values.data i)
                 (fun i : TileIndex shape => masks.data i)
                 (TileShape.allIndices shape) s
@@ -767,11 +773,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | ptr ptr =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrs
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid] using
               BlockState.foldl_writeMemTypedAt_masked_pid dtype
                 (fun i : TileIndex shape => (ptrs.data i).1)
-                (fun i : TileIndex shape => (ptrs.data i).2)
+                (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                 (fun i : TileIndex shape => values.data i)
                 (fun i : TileIndex shape => masks.data i)
                 (TileShape.allIndices shape) s
@@ -811,11 +817,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | ptr ptr =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrs
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid] using
               foldl_atomicAddAt_pid dtype hnum
                 (fun i : TileIndex shape => (ptrs.data i).1)
-                (fun i : TileIndex shape => (ptrs.data i).2)
+                (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                 (fun _ i => values.data i)
                 (fun _ : TileIndex shape => true)
                 (TileShape.allIndices shape) s
@@ -849,11 +855,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | ptr ptr =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrs
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid] using
               foldl_atomicAddAt_pid dtype hnum
                 (fun i : TileIndex shape => (ptrs.data i).1)
-                (fun i : TileIndex shape => (ptrs.data i).2)
+                (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                 (fun _ i => values.data i)
                 (fun i : TileIndex shape => masks.data i)
                 (TileShape.allIndices shape) s
@@ -887,11 +893,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | ptr ptr =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrs
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid] using
               foldl_atomicAddAt_pid dtype hnum
                 (fun i : TileIndex shape => (ptrs.data i).1)
-                (fun i : TileIndex shape => (ptrs.data i).2)
+                (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                 (fun _ i => values.data i)
                 (fun i : TileIndex shape => masks.data i)
                 (TileShape.allIndices shape) s

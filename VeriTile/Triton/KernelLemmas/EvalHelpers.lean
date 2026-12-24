@@ -24,6 +24,13 @@ theorem evalOp_ptrAdd {a b shape} (bc : Broadcast a b shape)
       let ptrs ← evalOp ptr s; let offs ← evalOp off s;
       some (Tile.ptrAdd bc ptrs offs)) := by simp [evalOp]
 
+/-- `evalOp` of `ptrAddInt`: the pointer moved by a signed offset. -/
+theorem evalOp_ptrAddInt {a b shape} (bc : Broadcast a b shape)
+    (ptr : Op .ptr a) (off : Op .int b) (s : BlockState) :
+    evalOp (.ptrAddInt bc ptr off) s = (do
+      let ptrs ← evalOp ptr s; let offs ← evalOp off s;
+      some (Tile.ptrAddInt bc ptrs offs)) := by simp [evalOp]
+
 /-- `evalOp` of integer `mod`. -/
 theorem evalOp_mod {dtype a b shape} (h : IntegralDType dtype)
     (bc : Broadcast a b shape) (x : Op dtype a) (y : Op dtype b) (s : BlockState) :

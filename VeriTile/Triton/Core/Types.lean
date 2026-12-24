@@ -404,7 +404,7 @@ abbrev TileCarrier : TileDType → Type
   | .int => Int
   | .nat  => Nat
   | .bool => Bool
-  | .ptr  => RegionName × Nat
+  | .ptr  => RegionName × Int
   | .blockPtr => BlockPtr
 
 /-- Floating data channels currently backed by the mathematical real model. -/

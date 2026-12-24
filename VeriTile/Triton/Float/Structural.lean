@@ -24,7 +24,7 @@ abbrev Value (α : Type) : TileDType → Type
   | .nat => Nat
   | .int => Int
   | .bool => Bool
-  | .ptr => RegionName × Nat
+  | .ptr => RegionName × Int
   | .blockPtr => BlockPtr
 
 abbrev Values (α : Type) (dtype : TileDType) (shape : TileShape) :=
@@ -755,7 +755,8 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let f ← numericLe M p h
       return bop (fun a b => f b a) bc (← evalOp M p a s) (← evalOp M p b s)
   | .ptrBase r, _ => some (fun _ => (Region.cast r, 0))
-  | .ptrAdd bc a b, s => return bop (fun (a : RegionName × Nat) (b : Nat) => (a.1, a.2 + b)) bc (← evalOp M p a s) (← evalOp M p b s)
+  | .ptrAdd bc a b, s => return bop (fun (a : RegionName × Int) (b : Nat) => (a.1, a.2 + (b : Int))) bc (← evalOp M p a s) (← evalOp M p b s)
+  | .ptrAddInt bc a b, s => return bop (fun (a : RegionName × Int) (b : Int) => (a.1, a.2 + b)) bc (← evalOp M p a s) (← evalOp M p b s)
   | .where c a b, s => do
       let vc ← evalOp M p c s
       let va ← evalOp M p a s
@@ -813,7 +814,13 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
   | .load d mem mask padding, s => do
       let addressResult : Option (TileIndex _ → RegionName × Nat) := match mem with
         | .region r off => (evalOp M p off s).map (fun offsets i => (Region.cast r, offsets i))
-        | .ptr e => evalOp M p e s
+        | .ptr e => (evalOp M p e s).bind fun ptrs =>
+            (match mask with
+              | .none => some (fun _ => Bool.true)
+              | .mask m | .maskOther m _ => evalOp M p m s : Option (TileIndex _ → Bool)).bind fun lanes =>
+            if (TileShape.allIndices _).all (fun i => !lanes i || decide (0 ≤ (ptrs i).2)) then
+              some (fun i => ((ptrs i).1, (ptrs i).2.toNat))
+            else none
         | .blockPtr .. => none
       let addresses ← addressResult
       let activeResult : Option (TileIndex _ → Bool) := match mask with
@@ -963,7 +970,7 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let v ← evalOp M p a s
       return fun i => v (TileShape.dropInsertedIndex shape axis 1 i)
   | .ptrSub bc a b, s =>
-      return bop (fun (a : RegionName × Nat) (b : Nat) => (a.1, a.2 - b)) bc
+      return bop (fun (a : RegionName × Int) (b : Nat) => (a.1, a.2 - (b : Int))) bc
         (← evalOp M p a s) (← evalOp M p b s)
   | .makeBlockPtr region base parent block strides offsets, _ =>
       some (fun _ => ⟨Region.cast region, base, parent, block, strides, offsets⟩)
@@ -1090,7 +1097,13 @@ noncomputable def store {α : Type} [Inhabited α] (M : Algebra α)
   | _ => do
   let addressResult : Option (TileIndex shape → RegionName × Nat) := match mem with
     | .region r off => (evalOp M none off s).map (fun offsets i => (Region.cast r, offsets i))
-    | .ptr e => evalOp M none e s
+    | .ptr e => (evalOp M none e s).bind fun ptrs =>
+        (match mask with
+          | .none => some (fun _ => Bool.true)
+          | .mask m | .maskOther m _ => evalOp M none m s : Option (TileIndex _ → Bool)).bind fun lanes =>
+        if (TileShape.allIndices _).all (fun i => !lanes i || decide (0 ≤ (ptrs i).2)) then
+          some (fun i => ((ptrs i).1, (ptrs i).2.toNat))
+        else none
     | .blockPtr .. => none
   let addresses ← addressResult
   let activeResult : Option (TileIndex shape → Bool) := match mask with
@@ -1136,7 +1149,13 @@ noncomputable def atomicAdd {α : Type} [Inhabited α] (M : Algebra α)
   | _ => do
       let addressResult : Option (TileIndex shape → RegionName × Nat) := match mem with
         | .region r off => (evalOp M none off s).map (fun offsets i => (Region.cast r, offsets i))
-        | .ptr e => evalOp M none e s
+        | .ptr e => (evalOp M none e s).bind fun ptrs =>
+            (match mask with
+              | .none => some (fun _ => Bool.true)
+              | .mask m | .maskOther m _ => evalOp M none m s : Option (TileIndex _ → Bool)).bind fun lanes =>
+            if (TileShape.allIndices _).all (fun i => !lanes i || decide (0 ≤ (ptrs i).2)) then
+              some (fun i => ((ptrs i).1, (ptrs i).2.toNat))
+            else none
         | .blockPtr .. => none
       let addresses ← addressResult
       let activeResult : Option (TileIndex shape → Bool) := match mask with

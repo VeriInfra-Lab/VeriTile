@@ -834,8 +834,9 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   register (`Op.intFit i32 (Op.add .int (castNatToInt x) (castNatToInt y))`),
   a pointer offset included: `1 - pid` is negative when `pid > 1`, and
   `pid + 2147483647` wraps to a negative number for `pid ≥ 1` under
-  `triton R`, as on a GPU. An address takes the signed offset through
-  `Op.castIntToNat`. A comparison with a signed operand is the signed
+  `triton R`, as on a GPU. An access checks the signed offset
+  (`Op.accessOffset`: below zero it has no value), and a pointer variable
+  keeps it (`Op.ptrAddInt`). A comparison with a signed operand is the signed
   comparison, and `x.to(tl.float32)` of one is the signed conversion.
   Where two paths of an `if` or a loop give one variable a natural value on
   one path and a computed one on the other, the natural value is converted
@@ -1669,10 +1670,12 @@ Masked store semantics:
 VeriTile models a limited first-class pointer value as:
 
 ```lean
-RegionName × Nat
+RegionName × Int
 ```
 
-The runtime memory model is typed at the cell boundary:
+The offset is signed: a pointer below its tensor is a value, as in Triton,
+and an access through it at an offset below zero has no value. The runtime
+memory model is typed at the cell boundary:
 
 ```lean
 RegionName → Nat → MemCell
@@ -1740,7 +1743,7 @@ ptrs2 := ptrs + stride
 ```
 
 This is intentionally narrower than CUDA/Triton pointers: VeriTile supports
-pointer base creation from a `RegionName`, pointer plus `.nat` offsets, and
+pointer base creation from a `RegionName`, pointer plus natural or signed offsets, and
 load/store through pointer-valued registers. It also models block pointers as
 first-class `.blockPtr` tile values carrying base region, base offset, parent
 shape, block shape, strides, and logical offsets. Block-pointer load/store
@@ -2143,15 +2146,20 @@ once differed. The comparison is of acceptance, not of computed values.
   An access *before* its tensor is not in this list: a load, store or
   atomic at a signed offset below zero has no value, as in Triton, and under
   a mask only the lanes the mask keeps are checked
-  (`Op.accessOffset`, `Op.maskedAccessOffset`;
-  `tests/lean/NegativeOffsetAccess.lean`). `X + a + b` adds its offsets
-  first, so `X + -3 + 5` is `X[2]`.
-- **A pointer variable below its tensor.** A pointer variable holds a
-  region and a natural-number offset, so `p = X - 1` holds `X + 0` and
-  `tl.load(p + 1)` reads `X[1]`. Triton keeps the address `X - 1`
-  (`getelementptr` without `inbounds`), so `tl.load(p + 1)` reads `X[0]`,
-  and an access through `p` itself is before the tensor.
-  *Why:* none that holds; the pointer value is to carry a signed offset.
+  (`Op.accessOffset`, `Op.maskedAccessOffset`). `X + a + b` adds its offsets
+  first, so `X + -3 + 5` is `X[2]`. A pointer variable carries a signed
+  offset (`Op.ptrAddInt`), so a pointer below its tensor is a value and
+  only an access through it is checked: after `p = X - 1`, `tl.load(p + 1)`
+  reads `X[0]` and `tl.load(p)` has no value
+  (`tests/lean/NegativeOffsetAccess.lean`).
+- **A block pointer moved before its tensor.** The offsets of a block
+  pointer are natural numbers: `tl.advance` by a negative amount stops at
+  zero, and a block pointer whose base is a pointer below its tensor has no
+  value. In Triton the offsets are signed; an axis under `boundary_check`
+  pads or skips the lanes before the tensor, and an axis without it
+  accesses memory before the tensor.
+  *Why:* none that holds; the offsets of a block pointer are to be signed
+  like those of a pointer variable.
 - **Alias analysis.** Regions with different names are different memory.
   *Why:* whether two arguments overlap is the caller's choice and is not
   visible in the kernel.
