@@ -67,6 +67,38 @@ def threeNames (X I : RegionName) : ComputeKernel := triton {
   tl.store(X + c, b)
 }
 
+/-- A named constant chooses a component when its value is known. -/
+def second : Nat := 1
+
+def byConstant (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  t = o, x
+  tl.store(X + o, t[second])
+}
+
+def byConstantWritten (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  t = o, x
+  tl.store(X + o, t[1])
+}
+
+example (X : RegionName) :
+    (byConstant X).surfaceBody = (byConstantWritten X).surfaceBody := rfl
+
+/-- error: the index `J` has no value known when the kernel is read: the type of `t[J]` would depend on it -/
+#guard_msgs (error) in
+def byParameter (X : RegionName) (J : Nat) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  o = tl.arange(0, 4)
+  x = tl.load(X + o)
+  t = o, x
+  tl.store(X + o, t[J])
+}
+
 /-- error: the tuple `t` used as a value: read a component with `t[0]` or unpack it -/
 #guard_msgs (error) in
 def asValue (X : RegionName) : ComputeKernel := triton {

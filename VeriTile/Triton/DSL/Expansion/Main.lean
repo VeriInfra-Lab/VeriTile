@@ -7688,9 +7688,27 @@ elab_rules : term
       let localRegionDTypes ← collectLocalRegionDTypes
       let natEqAliases ← collectLocalNatEqAliases
       let finiteSourceExternalNames ← collectFiniteSourceExternalNames
+      -- `t[K]`: a named constant that chooses a component of a tuple is a
+      -- number when the kernel is read, as it is when Triton compiles.
+      let mut constantIndices : List (Syntax × Syntax) := []
+      for st in stmts do
+        for node in st.raw.topDown do
+          if let `(tritonExpr| $x:tritonExpr[$k:ident]) := (⟨node⟩ : TSyntax `tritonExpr) then
+            let value ← try
+                let value ← whnf (← elabTermEnsuringType k (mkConst ``Nat))
+                pure (value.nat? <|> value.rawNatLit?)
+              catch _ => pure none
+            match value with
+            | some n =>
+                let literal : TSyntax `num := ⟨Syntax.mkNumLit (toString n)⟩
+                constantIndices := (node, (← `(tritonExpr| $x:tritonExpr[$literal:num])).raw) :: constantIndices
+            | none =>
+                throwErrorAt node "the index `{k.getId}` has no value known when the kernel is read: \
+                  the type of `{x.raw.reprint.getD ""}[{k.getId}]` would depend on it"
       let expanded ← liftMacroM do
         let resolved ← (expandDescriptorForms (mkNullNode (stmts.map (·.raw)))).run' #[]
-        let resolved ← (expandTupleVariables resolved).run' []
+        let resolved ← (expandTupleVariables (← resolved.replaceM fun node =>
+          pure ((constantIndices.find? (·.1 == node)).map (·.2)))).run' []
         let swizzled := (← expandSwizzleBindings resolved).getArgs
         let sourceStmts ← swizzled.toList.mapM fun st => do
           return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st)⟩ : TSyntax `tritonStmt)

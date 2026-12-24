@@ -83,11 +83,17 @@ def duplicateArgument : ComputeKernel :=
   with_triton_call signature call_args [] jit_functions [pair := pair] in triton {
     c, d = pair(a, x=b)
   }
+/-- One variable holds the several values a helper returns. -/
+def heldPair : ComputeKernel :=
+  with_triton_call signature call_args [] jit_functions [pair := pair] in triton {
+    c = pair(a, b)
+    d = c[0]
+  }
 /-- error: JIT return arity does not match assignment -/
 #guard_msgs in
 def wrongArity : ComputeKernel :=
   with_triton_call signature call_args [] jit_functions [pair := pair] in triton {
-    c = pair(a, b)
+    c, d, e = pair(a, b)
   }
 /-- error: a helper constexpr cannot receive a runtime register -/
 #guard_msgs in

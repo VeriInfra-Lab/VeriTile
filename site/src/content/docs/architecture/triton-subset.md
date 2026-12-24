@@ -2195,17 +2195,18 @@ once differed. The comparison is of acceptance, not of computed values.
   from there.
   *Why:* the same: the loop would no longer be the counted loop it was
   read as.
-- **A tuple passed whole.** A variable may hold a tuple: `t =
-  tl.swizzle2d(...)`, `t = tl.max(x, axis, return_indices=True)`, `t = a, b`,
-  `t = (a, b)` and `t = u` for another tuple `u`. `t[0]` and `t[-1]` read a
-  component and `a, b = t` unpacks them; the tuple is one variable for each
-  component (`__tuple_t_0`, …). Rejected, though Triton accepts them: a
-  tuple given to a helper function as one argument, `t = helper(...)` for a
-  helper that returns several values (write `a, b = helper(...)`), and an
-  index that is a named constant (`t[K]`).
-  *Why:* not done yet. Helper functions are expanded by the source
-  adapters before tuples are resolved, and they bind one name for each
-  result.
+- **A tuple index whose value is not known when the kernel is read.** A
+  variable may hold a tuple: `t = tl.swizzle2d(...)`, `t = tl.max(x, axis,
+  return_indices=True)`, `t = a, b`, `t = (a, b)`, `t = helper(...)` for a
+  helper that returns several values, and `t = u` for another tuple `u`.
+  `t[0]`, `t[-1]` and `t[K]` read a component, `a, b = t` unpacks them, and
+  a tuple may be given to a helper function as one argument; the tuple is
+  one variable for each component (`__tuple_t_0`, …). `t[K]` needs `K` to
+  be a constant with a value; for a `K` that is a parameter of the Lean
+  definition it is rejected.
+  *Why:* the components of a tuple may differ in type and shape. Triton
+  compiles one kernel for each value of a constant; one Lean definition
+  covers every value, and the type of `t[K]` would depend on `K`.
 - **Bracket slicing of rank two and above.** Only `e[:, None]` and
   `e[None, :]` of a rank-1 value are accepted.
   *Why:* not done yet; `tl.expand_dims(e, axis=N)` inserts the same unit

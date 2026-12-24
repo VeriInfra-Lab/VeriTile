@@ -385,6 +385,8 @@ syntax "tl.advance(" tritonExpr ", " ident "=" "(" tritonExpr,* ")" ")" : triton
 
 syntax:max tritonExpr:max noWs "[" num "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" "-" num "]" : tritonExpr
+-- A component of a tuple chosen by a named constant: `t[K]`.
+syntax:max tritonExpr:max noWs "[" ident "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" ":" "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" ":" "," "None" "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" "None" "," ":" "]" : tritonExpr
