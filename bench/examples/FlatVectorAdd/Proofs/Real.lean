@@ -285,6 +285,22 @@ theorem optimized_exec (B n : Nat) (s : BlockState) :
     Region.cast, Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul,
       ComparableDType.lt, add_comm, optional_add_comm]
 
+theorem optimized_flattenOk (B n : Nat) : (optimizedKernel n B).toAlgKernel.FlattenOk := by
+  simp [optimizedKernel, flat_vector_add_commutedKernel, Kernel.FlattenOk,
+    StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+
+theorem optimized_traceSafe (B n : Nat) (bounds : RegionBounds) (s : BlockState)
+    (h1 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
+    (h2 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
+    (h3 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "out") :
+    (optimizedKernel n B).toAlgKernel.TraceSafe bounds s := by
+  simpa [Kernel.TraceSafe, optimizedKernel,flat_vector_add_commutedKernel, flat_vector_addKernel,
+    Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
+    MemAccess.SafeAt, stepStmt, evalOp.eq_def,
+    Region.cast, Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul,
+    ComparableDType.lt, add_comm, optional_add_comm]
+    using addKernelMasked_traceSafe "x" "y" "out" B n bounds s h1 h2 h3
+
 end Optimized
 
 end VeriTile.Bench.Examples.FlatVectorAdd

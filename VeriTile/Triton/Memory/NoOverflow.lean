@@ -2,15 +2,14 @@
 VeriTile.Triton.Memory.NoOverflow
 
 Integer overflow as a condition of its own. A kernel is proved correct with
-mathematical integers (`io ⊨ f`). `io.NoOverflow` says that every integer
-result of every launch of `io` lies in its Triton type. The two together give
-`io ⊨[M] f`, correctness with Triton 3.7.1's integers
-(`MaskedKernelIO₂.Implements.toTriton`, `KernelIO₃ₓ₂.Implements.toTriton`).
-A condition on the launch, such as `Int32Indexable`, appears only in the proof
-of `NoOverflow`.
+mathematical integers (`io ⊨ f`). `io.NoOverflow` says that no standard
+launch of `io` has an integer result outside its Triton type. Together they
+give `io ⊨[M] f`, correctness with Triton 3.7.1's integers
+(`Implements.toTriton`). `io.NoOverflow P` is the same for the programs that
+satisfy another condition `P`, and gives `io ⊨[M, P] f`.
 -/
 
-import VeriTile.Triton.Memory.KernelSpec.TritonIntegers
+import VeriTile.Triton.Memory.KernelSpec.StandardLaunch
 import VeriTile.Triton.Float.IntSimulation
 
 namespace VeriTile.Triton
@@ -480,6 +479,25 @@ macro "no_overflow " "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tac
   simp (disch := first | decide | int32_range) [Kernel.NoOverflow, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, NumericDType.add, NumericDType.mul, fitAll_i32, fitNatAll_i32, $ls,*])
 
+theorem Except.ok_bind_eq {α β ε : Type _} (a : α) (f : α → Except ε β) :
+    (Except.ok a : Except ε α) >>= f = f a := rfl
+
+/-- `standard_facts h => h₁ h₂ h₃ [defs]` reads the conditions of
+`h : io.StandardLaunch pid` off the kernel: `h₁` the shapes, `h₂` the
+constants, `h₃` the windows. `defs` are the definitions to unfold. -/
+macro "standard_facts " h:ident " => " h₁:ident h₂:ident h₃:ident
+    " [" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| (
+  obtain ⟨⟨$h₁, $h₂⟩, $h₃⟩ := $h
+  simp [ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?, ComputeStmt.listToAlgorithm?,
+    ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?,
+    ComputeDType.eraseDType, Except.ok_bind_eq, TileShape.eraseAxis,
+    $ls,*] at $h₁:ident
+  simp [ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?, ComputeStmt.listToAlgorithm?,
+    ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?,
+    ComputeDType.eraseDType, Except.ok_bind_eq, IntType.i32, IntType.hi, IntType.lo, NumericDType.add, NumericDType.mul,
+    NumericDType.sub, Tile.bop, $ls,*] at $h₂:ident
+  simp [$ls,*] at $h₃:ident))
+
 /-- A kernel that runs with mathematical integers, and steps in the strict mode
 as it does there, has no overflow. -/
 theorem Kernel.NoOverflow.of_agree {k : Kernel} {s s' : BlockState}
@@ -512,112 +530,161 @@ theorem Kernel.NoOverflow.flatten {k : Kernel} {s : BlockState} (h : k.NoOverflo
     (shapesValid_of_execR ht), ht]
   rfl
 
+namespace KernelIO₁
+
+/-- No launch of `io` whose program satisfies `P` overflows an integer type. -/
+def NoOverflow (io : KernelIO₁) (P : Nat → Prop := io.StandardLaunch) : Prop :=
+  ∀ A : FlatAlloc,
+    A.Disjoint →
+    A.regions = [io.inp, io.out] ++ io.scratch.map (·.buf) →
+    (∀ r, r ∉ A.regions → A.extent r = 0) →
+  ∀ pid : Nat, P pid →
+    io.read pid + io.Bin ≤ A.extent io.inp →
+    io.write pid + io.Bout ≤ A.extent io.out →
+    (∀ p ∈ io.scratch, p.win pid + p.len ≤ A.extent p.buf) →
+  ∀ (xs : Fin io.Bin → ℝ) (s₀ : BlockState),
+    s₀.pid = pid →
+    s₀.undef = (fun _ _ => 0) →
+    (∀ j : Fin io.Bin, s₀.readMem io.inp (io.read pid + j.val) = xs j) →
+    (A.flattenKernel io.kernel.toAlgKernel).NoOverflow (A.flattenState s₀)
+
+/-- `NoOverflow` from the kernel on named buffers. `hsafe` is the safety walk
+of the real correctness proof. -/
+theorem NoOverflow.intro (io : KernelIO₁) {P : Nat → Prop}
+    (hok : (io.kernel.toAlgKernel).FlattenOk)
+    (hsafe : ∀ (bounds : RegionBounds) (s : BlockState), P s.pid →
+      io.read s.pid + io.Bin ≤ bounds io.inp →
+      io.write s.pid + io.Bout ≤ bounds io.out →
+      (∀ p ∈ io.scratch, p.win s.pid + p.len ≤ bounds p.buf) →
+      (io.kernel.toAlgKernel).TraceSafe bounds s)
+    (hrun : ∀ (xs : Fin io.Bin → ℝ) (s : BlockState), P s.pid →
+      (∀ j : Fin io.Bin, s.readMem io.inp (io.read s.pid + j.val) = xs j) →
+      (io.kernel.toAlgKernel).NoOverflow s) : io.NoOverflow P := by
+  intro A hd _ hcov pid hP h1 h2 h3 xs s hpid hu r1
+  subst hpid
+  exact (hrun xs s hP r1).flatten A hd hcov hok (hsafe A.extent s hP h1 h2 h3) hu
+
+/-- Correct with mathematical integers and free of overflow: correct with
+Triton 3.7.1's integers. -/
+theorem Implements.toTriton {io : KernelIO₁} {P : Nat → Prop}
+    {f : (Fin io.Bin → ℝ) → Fin io.Bout → ℝ}
+    (h : ∀ pid, P pid → io.Implements f) (ho : io.NoOverflow P) (M : TritonConfig) :
+    io.ImplementsOn M P f := by
+  intro A hd hregs hcov pid hP h1 h2 h3 xs s hpid hu r1
+  obtain ⟨s', he, post⟩ := h pid hP A hd hregs hcov pid h1 h2 h3 xs s hpid hu r1
+  exact ⟨s', (ho A hd hregs hcov pid hP h1 h2 h3 xs s hpid hu r1).exec_eq he M, post⟩
+
+end KernelIO₁
+
 namespace MaskedKernelIO₂
 
-/-- No launch of `io` inside its grid overflows an integer type. -/
-def NoOverflow (io : MaskedKernelIO₂) : Prop :=
+/-- No launch of `io` whose program satisfies `P` overflows an integer type. -/
+def NoOverflow (io : MaskedKernelIO₂) (P : Nat → Prop := io.StandardLaunch) : Prop :=
   ∀ A : FlatAlloc,
     A.Disjoint →
     A.regions = [io.in1, io.in2, io.out] ++ io.scratch.map Prod.fst →
     (∀ r, r ∉ A.regions → A.extent r = 0) →
-  ∀ (xs ys : Fin io.B → ℝ) (s : BlockState),
-    (∀ g, io.grid = some g → s.pid < g) →
-    (∀ j : Fin io.B, io.mask s.pid j → io.read1 s.pid + j.val < A.extent io.in1) →
-    (∀ j : Fin io.B, io.mask s.pid j → io.read2 s.pid + j.val < A.extent io.in2) →
-    (∀ j : Fin io.B, io.mask s.pid j → io.write s.pid + j.val < A.extent io.out) →
-    (∀ p ∈ io.scratch, ∀ j : Fin io.B, io.mask s.pid j → p.2 s.pid + j.val < A.extent p.1) →
-    s.undef = (fun _ _ => 0) →
-    (∀ j : Fin io.B, io.mask s.pid j → s.readMem io.in1 (io.read1 s.pid + j.val) = xs j) →
-    (∀ j : Fin io.B, io.mask s.pid j → s.readMem io.in2 (io.read2 s.pid + j.val) = ys j) →
-    (A.flattenKernel io.kernel.toAlgKernel).NoOverflow (A.flattenState s)
+  ∀ pid : Nat, P pid →
+    (∀ j : Fin io.B, io.mask pid j → io.read1 pid + j.val < A.extent io.in1) →
+    (∀ j : Fin io.B, io.mask pid j → io.read2 pid + j.val < A.extent io.in2) →
+    (∀ j : Fin io.B, io.mask pid j → io.write pid + j.val < A.extent io.out) →
+    (∀ p ∈ io.scratch, ∀ j : Fin io.B, io.mask pid j →
+      p.2 pid + j.val < A.extent p.1) →
+  ∀ (xs ys : Fin io.B → ℝ) (s₀ : BlockState),
+    s₀.pid = pid →
+    s₀.undef = (fun _ _ => 0) →
+    (∀ j : Fin io.B, io.mask pid j →
+      s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
+    (∀ j : Fin io.B, io.mask pid j →
+      s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
+    (A.flattenKernel io.kernel.toAlgKernel).NoOverflow (A.flattenState s₀)
 
 /-- `NoOverflow` from the kernel on named buffers. `hsafe` is the safety walk
 of the real correctness proof. -/
-theorem NoOverflow.intro (io : MaskedKernelIO₂)
+theorem NoOverflow.intro (io : MaskedKernelIO₂) {P : Nat → Prop}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
-    (hsafe : ∀ (bounds : RegionBounds) (s : BlockState),
+    (hsafe : ∀ (bounds : RegionBounds) (s : BlockState), P s.pid →
       (∀ j : Fin io.B, io.mask s.pid j → io.read1 s.pid + j.val < bounds io.in1) →
       (∀ j : Fin io.B, io.mask s.pid j → io.read2 s.pid + j.val < bounds io.in2) →
       (∀ j : Fin io.B, io.mask s.pid j → io.write s.pid + j.val < bounds io.out) →
-      (∀ p ∈ io.scratch, ∀ j : Fin io.B, io.mask s.pid j → p.2 s.pid + j.val < bounds p.1) →
+      (∀ p ∈ io.scratch, ∀ j : Fin io.B, io.mask s.pid j →
+        p.2 s.pid + j.val < bounds p.1) →
       (io.kernel.toAlgKernel).TraceSafe bounds s)
-    (hrun : ∀ (xs ys : Fin io.B → ℝ) (s : BlockState), (∀ g, io.grid = some g → s.pid < g) →
-      (∀ j : Fin io.B, io.mask s.pid j → s.readMem io.in1 (io.read1 s.pid + j.val) = xs j) →
-      (∀ j : Fin io.B, io.mask s.pid j → s.readMem io.in2 (io.read2 s.pid + j.val) = ys j) →
-            (io.kernel.toAlgKernel).NoOverflow s) : io.NoOverflow :=
-  fun A hd _ hcov xs ys s hg h1 h2 h3 h4 hu hx hy =>
-    (hrun xs ys s hg hx hy).flatten A hd hcov hok (hsafe A.extent s h1 h2 h3 h4) hu
+    (hrun : ∀ (xs ys : Fin io.B → ℝ) (s : BlockState), P s.pid →
+      (∀ j : Fin io.B, io.mask s.pid j →
+        s.readMem io.in1 (io.read1 s.pid + j.val) = xs j) →
+      (∀ j : Fin io.B, io.mask s.pid j →
+        s.readMem io.in2 (io.read2 s.pid + j.val) = ys j) →
+      (io.kernel.toAlgKernel).NoOverflow s) : io.NoOverflow P := by
+  intro A hd _ hcov pid hP h1 h2 h3 h4 xs ys s hpid hu r1 r2
+  subst hpid
+  exact (hrun xs ys s hP r1 r2).flatten A hd hcov hok (hsafe A.extent s hP h1 h2 h3 h4) hu
 
 /-- Correct with mathematical integers and free of overflow: correct with
 Triton 3.7.1's integers. -/
-theorem Implements.toTriton {io : MaskedKernelIO₂}
+theorem Implements.toTriton {io : MaskedKernelIO₂} {P : Nat → Prop}
     {f : (Fin io.B → ℝ) → (Fin io.B → ℝ) → Fin io.B → ℝ}
-    (h : io.Implements f) (ho : io.NoOverflow) (M : TritonConfig) :
-    io ⊨[M] f := by
-  intro A hd hregs hcov pid hg h1 h2 h3 h4 xs ys s hpid hu hx hy
-  obtain ⟨s', he, hv, hf⟩ := h A hd hregs hcov pid h1 h2 h3 h4 xs ys s hpid hu hx hy
-  subst hpid
-  refine ⟨s', (ho A hd hregs hcov xs ys s hg h1 h2 h3 h4 hu hx hy).exec_eq he M, fun j hj => ?_, hf⟩
-  cases M <;> simpa [TritonConfig.model] using hv j hj
+    (h : ∀ pid, P pid → io.Implements f) (ho : io.NoOverflow P) (M : TritonConfig) :
+    io.ImplementsOn M P f := by
+  intro A hd hregs hcov pid hP h1 h2 h3 h4 xs ys s hpid hu r1 r2
+  obtain ⟨s', he, post⟩ := h pid hP A hd hregs hcov pid h1 h2 h3 h4 xs ys s hpid hu r1 r2
+  exact ⟨s', (ho A hd hregs hcov pid hP h1 h2 h3 h4 xs ys s hpid hu r1 r2).exec_eq he M, post⟩
 
 end MaskedKernelIO₂
 
 namespace KernelIO₃ₓ₂
 
-/-- No launch of `io` inside its grid overflows an integer type. -/
-def NoOverflow (io : KernelIO₃ₓ₂) : Prop :=
+/-- No launch of `io` whose program satisfies `P` overflows an integer type. -/
+def NoOverflow (io : KernelIO₃ₓ₂) (P : Nat → Prop := io.StandardLaunch) : Prop :=
   ∀ A : FlatAlloc,
     A.Disjoint →
     A.regions = [io.in1, io.in2, io.in3, io.out1, io.out2] →
     (∀ r, r ∉ A.regions → A.extent r = 0) →
+  ∀ pid : Nat, P pid →
+    io.read1 pid + io.B1 ≤ A.extent io.in1 →
+    io.read2 pid + io.B2 ≤ A.extent io.in2 →
+    io.read3 pid + io.B3 ≤ A.extent io.in3 →
+    io.write1 pid + io.Bout1 ≤ A.extent io.out1 →
+    io.write2 pid + io.Bout2 ≤ A.extent io.out2 →
   ∀ (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ) (zs : Fin io.B3 → ℝ)
-      (s : BlockState),
-    (∀ g, io.grid = some g → s.pid < g) →
-    io.read1 s.pid + io.B1 ≤ A.extent io.in1 →
-    io.read2 s.pid + io.B2 ≤ A.extent io.in2 →
-    io.read3 s.pid + io.B3 ≤ A.extent io.in3 →
-    io.write1 s.pid + io.Bout1 ≤ A.extent io.out1 →
-    io.write2 s.pid + io.Bout2 ≤ A.extent io.out2 →
-    s.undef = (fun _ _ => 0) →
-    (∀ j : Fin io.B1, s.readMem io.in1 (io.read1 s.pid + j.val) = xs j) →
-    (∀ j : Fin io.B2, s.readMem io.in2 (io.read2 s.pid + j.val) = ys j) →
-    (∀ j : Fin io.B3, s.readMem io.in3 (io.read3 s.pid + j.val) = zs j) →
-    (A.flattenKernel io.kernel.toAlgKernel).NoOverflow (A.flattenState s)
+      (s₀ : BlockState),
+    s₀.pid = pid →
+    s₀.undef = (fun _ _ => 0) →
+    (∀ j : Fin io.B1, s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
+    (∀ j : Fin io.B2, s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
+    (∀ j : Fin io.B3, s₀.readMem io.in3 (io.read3 pid + j.val) = zs j) →
+    (A.flattenKernel io.kernel.toAlgKernel).NoOverflow (A.flattenState s₀)
 
 /-- `NoOverflow` from the kernel on named buffers. `hsafe` is the safety walk
 of the real correctness proof. -/
-theorem NoOverflow.intro (io : KernelIO₃ₓ₂)
+theorem NoOverflow.intro (io : KernelIO₃ₓ₂) {P : Nat → Prop}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
-    (hsafe : ∀ (bounds : RegionBounds) (s : BlockState),
+    (hsafe : ∀ (bounds : RegionBounds) (s : BlockState), P s.pid →
       io.read1 s.pid + io.B1 ≤ bounds io.in1 →
       io.read2 s.pid + io.B2 ≤ bounds io.in2 →
       io.read3 s.pid + io.B3 ≤ bounds io.in3 →
       io.write1 s.pid + io.Bout1 ≤ bounds io.out1 →
       io.write2 s.pid + io.Bout2 ≤ bounds io.out2 →
       (io.kernel.toAlgKernel).TraceSafe bounds s)
-    (hrun : ∀ (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ) (zs : Fin io.B3 → ℝ)
-      (s : BlockState),
-      (∀ g, io.grid = some g → s.pid < g) →
+    (hrun : ∀ (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ) (zs : Fin io.B3 → ℝ) (s : BlockState), P s.pid →
       (∀ j : Fin io.B1, s.readMem io.in1 (io.read1 s.pid + j.val) = xs j) →
       (∀ j : Fin io.B2, s.readMem io.in2 (io.read2 s.pid + j.val) = ys j) →
       (∀ j : Fin io.B3, s.readMem io.in3 (io.read3 s.pid + j.val) = zs j) →
-      (io.kernel.toAlgKernel).NoOverflow s) : io.NoOverflow :=
-  fun A hd _ hcov xs ys zs s hg h1 h2 h3 h4 h5 hu hx hy hz =>
-    (hrun xs ys zs s hg hx hy hz).flatten A hd hcov hok (hsafe A.extent s h1 h2 h3 h4 h5) hu
+      (io.kernel.toAlgKernel).NoOverflow s) : io.NoOverflow P := by
+  intro A hd _ hcov pid hP h1 h2 h3 h4 h5 xs ys zs s hpid hu r1 r2 r3
+  subst hpid
+  exact (hrun xs ys zs s hP r1 r2 r3).flatten A hd hcov hok (hsafe A.extent s hP h1 h2 h3 h4 h5) hu
 
 /-- Correct with mathematical integers and free of overflow: correct with
 Triton 3.7.1's integers. -/
-theorem Implements.toTriton {io : KernelIO₃ₓ₂}
+theorem Implements.toTriton {io : KernelIO₃ₓ₂} {P : Nat → Prop}
     {f : (Fin io.B1 → ℝ) → (Fin io.B2 → ℝ) → (Fin io.B3 → ℝ) →
       (Fin io.Bout1 → ℝ) × (Fin io.Bout2 → ℝ)}
-    (h : io.Implements f) (ho : io.NoOverflow) (M : TritonConfig) :
-    io ⊨[M] f := by
-  intro A hd hregs hcov pid hg h1 h2 h3 h4 h5 xs ys zs s hpid hu hx hy hz
-  obtain ⟨s', he, hv1, hv2, hf⟩ := h A hd hregs hcov pid h1 h2 h3 h4 h5 xs ys zs s hpid hu hx hy hz
-  subst hpid
-  refine ⟨s', (ho A hd hregs hcov xs ys zs s hg h1 h2 h3 h4 h5 hu hx hy hz).exec_eq he M, fun j => ?_, fun j => ?_, hf⟩
-  · cases M <;> simpa [TritonConfig.model] using hv1 j
-  · cases M <;> simpa [TritonConfig.model] using hv2 j
+    (h : ∀ pid, P pid → io.Implements f) (ho : io.NoOverflow P) (M : TritonConfig) :
+    io.ImplementsOn M P f := by
+  intro A hd hregs hcov pid hP h1 h2 h3 h4 h5 xs ys zs s hpid hu r1 r2 r3
+  obtain ⟨s', he, post⟩ := h pid hP A hd hregs hcov pid h1 h2 h3 h4 h5 xs ys zs s hpid hu r1 r2 r3
+  exact ⟨s', (ho A hd hregs hcov pid hP h1 h2 h3 h4 h5 xs ys zs s hpid hu r1 r2 r3).exec_eq he M, post⟩
 
 end KernelIO₃ₓ₂
 

@@ -416,6 +416,19 @@ theorem optimized_exec (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState) :
     Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, hτ, mul_comm,
     Ext.mul_comm']
 
+theorem optimized_flattenOk (tau : ℝ) : (optimizedKernel tau).toAlgKernel.FlattenOk := by
+  simp [optimizedKernel, Kernel.FlattenOk, StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+
+theorem optimized_traceSafe (tau : ℝ) (hτ : tau ≠ 0) (bounds : RegionBounds) (s : BlockState)
+    (h1 : s.pid + 1 ≤ bounds "res") (h2 : 0 + 1 ≤ bounds "h_res") (h3 : 0 + 1 ≤ bounds "h_pre")
+    (h4 : s.pid + 1 ≤ bounds "res_mix") (h5 : s.pid + 1 ≤ bounds "branch_in") :
+    (optimizedKernel tau).toAlgKernel.TraceSafe bounds s := by
+  simpa [Kernel.TraceSafe, optimizedKernel, scalarKernel, mhcWidthConnectionKernel,
+    Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
+    MemAccess.SafeAt, stepStmt, evalOp.eq_def,
+    Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, mul_comm, Ext.mul_comm', hτ]
+    using mhcWidth_traceSafe tau bounds s h1 h2 h3 h4 h5
+
 end Optimized
 
 end VeriTile.Bench.Examples.HyperConnectionsWidth

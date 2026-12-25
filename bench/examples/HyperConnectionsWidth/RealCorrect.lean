@@ -62,14 +62,9 @@ specification mhc_width_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
   have _domain := scalar_domain hτ
   refine KernelIO₃ₓ₂.Implements.intro _
     ?_ ?_ ?_
-  · simp [optimizedKernel, Kernel.FlattenOk,
-      StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+  · exact optimized_flattenOk tau
   · intro bounds s h1 h2 h3 h4 h5
-    simpa [optimizedIO, mhcWidthIO, Kernel.TraceSafe, optimizedKernel, scalarKernel, mhcWidthConnectionKernel,
-      Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
-      MemAccess.SafeAt, stepStmt, evalOp.eq_def,
-      Region.cast, Tile.bop, Tile.uop, NumericDType.mul, NumericDType.div, mul_comm, Ext.mul_comm', hτ]
-      using mhcWidth_traceSafe tau bounds s h1 h2 h3 h4 h5
+    exact optimized_traceSafe tau hτ bounds s h1 h2 h3 h4 h5
   · intro s res hRes hPre h1 h2 h3
     change ∃ s1, exec (optimizedKernel tau).toAlgKernel s = some s1 ∧ _
     rw [optimized_exec _ hτ]

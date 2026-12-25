@@ -241,6 +241,36 @@ theorem reversed_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : 
     · exact hr' hr
     · exact ho' ho
 
+theorem reversed_flattenOk (nCol B : Nat) :
+    (row_wise_sum_reversedKernel "x" "y" nCol B).toAlgKernel.FlattenOk := by
+  simp [row_wise_sum_reversedKernel, Kernel.FlattenOk, StmtList.FlattenOk, Stmt.FlattenOk,
+    Op.FlattenOk.eq_def]
+
+theorem reversed_traceSafe (nCol B : Nat) (hB : 0 < B) (bounds : RegionBounds) (s : BlockState)
+    (hx : s.pid * nCol + B ≤ bounds "x") (hy : s.pid + 1 ≤ bounds "y") :
+    (row_wise_sum_reversedKernel "x" "y" nCol B).toAlgKernel.TraceSafe bounds s := by
+  have hB1 : 1 ≤ B := hB
+  have hnonneg (p nc : Nat) (x : Fin B) :
+      (0 : Int) ≤ (p : Int) * (nc : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)) := by
+    have := x.isLt
+    have := Int.mul_nonneg (Int.natCast_nonneg p) (Int.natCast_nonneg nc)
+    omega
+  simp [hB1, hnonneg, Kernel.TraceSafe, row_wise_sum_reversedKernel,
+    Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
+    MemAccess.SafeAt, MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe,
+    MaskOpt.Active, BlockState.setReg, stepStmt, evalOp.eq_def,
+    Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
+    Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
+  refine ⟨?_, ?_⟩
+  · intro i
+    have hi := i.isLt
+    have hmul : (s.pids 0 : Int) * (nCol : Int) = ((s.pids 0 * nCol : Nat) : Int) := by
+      push_cast; rfl
+    have hx' : s.pids 0 * nCol + B ≤ bounds "x" := hx
+    rw [hmul]
+    omega
+  · exact Nat.lt_of_add_one_le hy
+
 end Optimized
 
 end VeriTile.Bench.Examples.RowWiseSum
