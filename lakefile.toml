@@ -691,4 +691,6 @@ globs = [
   "tests.lean.WelfordCallMetadata",
   "tests.lean.WelfordSourceContexts",
   "tests.lean.WhereLiteralDType",
+  "tests.lean.TensorRangeStep",
+  "tests.lean.PastedSourceKeywords",
 ]

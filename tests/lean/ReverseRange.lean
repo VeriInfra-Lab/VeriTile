@@ -47,17 +47,17 @@ def belowZero : ComputeKernel := triton {
   }
 }
 
-/-- All three range operands are captured before the first iteration. -/
+/-- Both tensor bounds are captured before the first iteration. The step is
+a Python integer: Triton counts down only for one (a tensor step counts up,
+`TensorRangeStep.lean`). -/
 def changingBounds : ComputeKernel := triton {
   lo = $(4)
   hi = $(1)
-  stride = $(2)
   total = $((0 : Int))
-  for i in range(lo, -hi, -stride) {
+  for i in range(lo, -hi, -$(2)) {
     total = total + i
     lo = $(100)
     hi = $(100)
-    stride = $(0)
   }
 }
 

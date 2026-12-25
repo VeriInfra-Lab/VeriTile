@@ -751,6 +751,21 @@ partial def pythonIntegerSyntax (env : Env) : TSyntax `tritonExpr → Bool
       pythonIntegerSyntax env a && pythonIntegerSyntax env b
   | _ => Bool.false
 
+/-- A condition Triton decides when it compiles: Python integers, constants
+of the kernel and `True`/`False`, compared and joined by `not` and `and`. -/
+partial def staticConditionSyntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| not $e:tritonExpr) => staticConditionSyntax env e
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
+      staticConditionSyntax env a && staticConditionSyntax env b
+  | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) | `(tritonExpr| $a:tritonExpr > $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) =>
+      match b with
+      | `(tritonExpr| $_:str) => pythonIntegerSyntax env a
+      | _ => pythonIntegerSyntax env a && pythonIntegerSyntax env b
+  | `(tritonExpr| true) | `(tritonExpr| false) => Bool.true
+  | e => pythonIntegerSyntax env e
+
 /-- An expression whose Triton type is int8: a variable recorded as int8 or a
 conversion to int8. Beside a uint8 or uint16 value Triton converts it to that
 unsigned type. An int8 load written inline is not recognised here. -/
@@ -1003,6 +1018,17 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType)
         | none => some .python
         | some (_, DInfo.bool, _, _) => some .bool
         | some _ => (variableIntegerType? env name).map fun (signed, width) => .tensor signed width
+  -- `a if c else b` (Triton 3.7.1 `visit_IfExp`): for a condition that is a
+  -- tensor each branch becomes a tensor on its own and the two types must
+  -- be one; for a constant condition the result is the branch taken.
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      match integerTypeIn env bareLoad signedRegion unsignedRegion a,
+          integerTypeIn env bareLoad signedRegion unsignedRegion b with
+      | some x, some y =>
+          let (x, y) := if staticConditionSyntax env c then (x, y)
+            else (x.asTensor a, y.asTensor b)
+          if x == y then some x else none
+      | _, _ => none
   | `(tritonExpr| ($e:tritonExpr)) => integerTypeIn env bareLoad signedRegion unsignedRegion e
   | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) =>
       integerTypeIn env bareLoad signedRegion unsignedRegion a

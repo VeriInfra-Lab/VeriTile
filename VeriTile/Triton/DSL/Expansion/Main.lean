@@ -3363,8 +3363,31 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         return ← expandExpr env (← `(tritonExpr| tl.where(($c:tritonExpr) != 0.0, $a:tritonExpr, $b:tritonExpr)))
       expandWhereFromCond env c' a b
   | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) => do
+      -- Under a condition that is a tensor Triton makes each branch a tensor
+      -- on its own and requires one type (`visit_IfExp`).
+      unless staticConditionSyntax env c do
+        match integerTypeIn env none (fun _ => none) (fun _ => none) a,
+            integerTypeIn env none (fun _ => none) (fun _ => none) b with
+        | some x, some y =>
+            unless x.asTensor a == y.asTensor b do
+              Macro.throwErrorAt a ("conditional expression: under a condition that is a tensor the " ++
+                "two branches must have one integer type; Triton rejects this (inconsistent types)")
+        | _, _ => pure ()
       let c' ← expandBoolCondition env c
-      expandIteFromCond env c' a b
+      -- There a Python integer branch is a tensor of its own type
+      -- (`to_tensor`: int32, else uint32, else int64, else uint64).
+      let asTensor (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+        if staticConditionSyntax env c then return e
+        match pythonIntegerLiteralValue? e with
+        | some v =>
+            if -2147483648 ≤ v && v < 2147483648 then `(tritonExpr| tl.full([], $e, tl.int32))
+            else if 0 ≤ v && v < 4294967296 then `(tritonExpr| tl.full([], $e, tl.uint32))
+            else if -9223372036854775808 ≤ v && v < 9223372036854775808 then
+              `(tritonExpr| tl.full([], $e, tl.int64))
+            else if 0 ≤ v && v < 18446744073709551616 then `(tritonExpr| tl.full([], $e, tl.uint64))
+            else Macro.throwErrorAt e "conditional expression: this integer fits no Triton integer type"
+        | none => pure e
+      expandIteFromCond env c' (← asTensor a) (← asTensor b)
   | `(tritonExpr| $e:tritonExpr[ : ]) => do
       -- Python no-op full slice `e[:]`. Triton 3.7.1 rejects it on a scalar,
       -- which has no axis to slice.
@@ -5033,12 +5056,29 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       if let some name := branchSignedCarry? env branches.1.2.2.1 branches.2.2.2.1 then
         throw (Macro.Exception.error Syntax.missing (branchSignedCarryPrefix ++ name))
     pure branches
+  -- `tensorStep`: the step is a signed tensor, whose sign is known only when
+  -- the kernel runs. Triton 3.7.1 emits the loop `for (i = start; i < stop;
+  -- i += step)` for it, whatever its sign: nothing runs when `start >= stop`,
+  -- and otherwise a step of zero or below never reaches `stop`. So the loop
+  -- stands under `if start < stop`, and a step that is not positive has no
+  -- value there (it is the step 0 of `forRangeInt`).
+  -- A step that is a tensor: not a Python integer (a written integer, a
+  -- constant of the kernel, arithmetic on these).
+  let tensorRangeStep (step : TSyntax `tritonExpr) : Bool := !pythonIntegerSyntax env step
   let expandSignedRange (i : Ident) (start stop stride : TSyntax `tritonExpr)
-      (stmts : TSyntaxArray `tritonStmt) :
+      (stmts : TSyntaxArray `tritonStmt) (tensorStep : Bool := Bool.false) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     let nameLit ← identAsStr i
     let start' ← expandIntExpectedExpr env start
     let stop' ← expandIntExpectedExpr env stop
+    -- A step written as a positive constant in a signed type needs no guard.
+    let positiveConstant := match stride with
+      | `(tritonExpr| tl.cast($value:tritonExpr, $_:tritonDType)) =>
+          match value with
+          | `(tritonExpr| $_:num) | `(tritonExpr| $($_:term)) => Bool.true
+          | _ => Bool.false
+      | _ => Bool.false
+    let tensorStep := tensorStep && !positiveConstant
     let stride' ← match stride with
       | `(tritonExpr| tl.cast($value:tritonExpr, $dtype:tritonDType)) => do
         let number := match value with
@@ -5052,7 +5092,11 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
           let integer ← expandIntExpectedExpr env stride
           pure ⟨← `(Op.castIntToNat $integer.term),.nat,integer.shape,none,none⟩
         | _,_ => expandNatExpectedExpr env stride
-      | _ => expandNatExpectedExpr env stride
+      | _ =>
+        if tensorStep then
+          let integer ← expandIntExpectedExpr env stride
+          pure ⟨← `(Op.castIntToNat $integer.term),.nat,integer.shape,none,none⟩
+        else expandNatExpectedExpr env stride
     ensureShape SInfo.scalar start'.shape "signed range start"
     ensureShape SInfo.scalar stop'.shape "signed range stop"
     ensureShape SInfo.scalar stride'.shape "signed range stride"
@@ -5068,6 +5112,13 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       expandStmts bodyEnv pinned intPinned regionDTypes ptrElems fpSource
         (fpLoopProvenance fpSource.regions fpPtrElems i stmts.toList) facts stmts.toList
     checkLoopCarried bodyEnv loopExitEnv
+    if tensorStep then
+      let nonEmpty ← `(Op.lt ComparableDType.int Broadcast.nil $start'.term $stop'.term)
+      return (← `(Stmt.ifThen $nonEmpty
+            [Stmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$algBody,*]]),
+        ← `(ComputeStmt.ifThen $nonEmpty
+            [ComputeStmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$computeBody,*]]),
+        env, bodyHasCompute)
     pure (← `(Stmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$algBody,*]),
       ← `(ComputeStmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$computeBody,*]),
       env, bodyHasCompute)
@@ -6981,11 +7032,24 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (← `(Stmt.forRangeDyn $nameLit $start'.term $stop'.term $one [$algBody,*]),
         ← `(ComputeStmt.forRangeDyn $nameLit $start'.term $stop'.term $one [$computeBody,*]),
         env, bodyHasCompute)
+  -- Triton counts down only for a step that is a negative Python integer.
+  -- `-t` for a tensor `t` is a tensor: the loop counts up by it.
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, -$stop:tritonExpr, -$step:tritonExpr) { $stmts:tritonStmt* }) => do
+      if tensorRangeStep step then
+        return ← expandSignedRange i start (← `(tritonExpr| -$stop)) (← `(tritonExpr| -$step)) stmts Bool.true
       expandReverseRange i start stop step Bool.true stmts
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, -$step:tritonExpr) { $stmts:tritonStmt* }) => do
+      if tensorRangeStep step then
+        return ← expandSignedRange i start stop (← `(tritonExpr| -$step)) stmts Bool.true
       expandReverseRange i start stop step Bool.false stmts
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, $step:tritonExpr) { $stmts:tritonStmt* }) => do
+      -- A tensor step that is not a natural-number value: a signed tensor.
+      let signedStep ← if tensorRangeStep step then
+          try discard <| expandNatExpectedExpr env step; pure Bool.false
+          catch _ => pure Bool.true
+        else pure Bool.false
+      if signedStep then
+        return ← expandSignedRange i start stop step stmts Bool.true
       if ← signedBounds start stop then
         return ← expandSignedRange i start stop step stmts
       -- A bound that is a signed value and not a natural number.
