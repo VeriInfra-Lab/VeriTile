@@ -40,6 +40,8 @@ private def model : Algebra ℚ where
   reduceMax := fun _ {_} _ _ _ _ => -1
   reduceSum := fun _ {_} _ _ _ _ => 0
 
+private instance : model.ExactInt := ⟨rfl⟩
+
 /-- Endpoints keep the product log, even when the center could simplify. -/
 theorem product_endpoints :
     FP.LogSumExpCandidate.finish model lt le (1 / 2) 1 = 201 / 2 ∧

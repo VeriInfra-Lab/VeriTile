@@ -54,6 +54,11 @@ private noncomputable def model : Algebra ℚ where
   reduceMax := fun _ _ _ _ _ => 0
   reduceSum := fun _ _ _ _ _ => 0
 
+private instance : model.ExactInt := ⟨rfl⟩
+
+private instance (c : Option ComputeDType → FloatDType → FloatDType → ℚ → ℚ) :
+    ({ model with cast := c } : Algebra ℚ).ExactInt := ⟨rfl⟩
+
 private def initial : State ℚ where
   mem := fun _ _ => .mk .real 0
   regs := fun _ _ _ => none

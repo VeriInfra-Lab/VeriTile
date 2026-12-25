@@ -71,7 +71,7 @@ add/sub/mul/div、一次舍入的 FMA，以及数值相等与有序比较。混�
 - `Derivation` 和 `FloatingPoint`：从固定严格理论和实验假设组合推导，并保持程序签名。
   IO 视图还保留其定义的完整执行、输出与 frame 条件。
 
-公开接口为 `Spec.Real claim` 和 `original ≡[R] candidate`。
+公开接口为 `Spec.Real claim` 和 `original ≡[M, R] candidate`。
 `R` 记录实验假设；空 `R` 推不出任何算术改写。
 对称、传递与共同上下文是形式推导规则；有向数值检查不因此获得反向或组合的统计保证。
 

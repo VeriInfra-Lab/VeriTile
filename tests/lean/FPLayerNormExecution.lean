@@ -24,7 +24,7 @@ example (x g b y : RegionName) (N stride : Nat) (ε : ℝ) :
 
 -- The loop's memory preservation makes the second read sound even in-place;
 -- the execution theorem needs no disjointness assumption on the input ports.
-example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (ε : ℝ)
+example {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (N stride : Nat) (ε : ℝ)
     (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64)
     (xs gs bs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * stride + i.val)).read .real) = xs i)

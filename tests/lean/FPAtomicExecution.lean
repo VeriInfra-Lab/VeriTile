@@ -16,7 +16,7 @@ theorem repeated_address_reads_updated_value (M : Algebra α) [M.ExactInt]
       (fun i : TileIndex [2] => if i.1.val = 0 then a else b) s =
     some (s.write "Y" 7 (.mk .fp16 (f (f ((s.mem "Y" 7).read .fp16) a) b))) := by
   have hi : TileShape.allIndices [2] = [(0,PUnit.unit), (1,PUnit.unit)] := by decide
-  simp [atomicAdd, atomicAddition, hf, evalOp_unfold, hi,
+  simp [atomicAdd, atomicLanes, atomicFit?, atomicAddition, hf, evalOp_unfold, hi,
     Region.cast, State.write, Cell.read]
   funext r o
   by_cases h : r = "Y" ∧ o = 7 <;> simp [h]
@@ -30,7 +30,7 @@ theorem masked_lane_preserves_cell (M : Algebra α) [M.ExactInt]
       some (.mk .bf16 (f ((s.mem "Y" 7).read .bf16) (v (0,PUnit.unit))),
         s.mem "Y" 8, s.mem "Z" 7, s.regs) := by
   have hi : TileShape.allIndices [2] = [(0,PUnit.unit), (1,PUnit.unit)] := by decide
-  simp [atomicAdd, atomicAddition, hf, evalOp_unfold, numeric, numericLt, natLt, bop,
+  simp [atomicAdd, atomicLanes, atomicFit?, atomicAddition, hf, evalOp_unfold, numeric, numericLt, natLt, bop,
     hi, Region.cast, State.write]
 
 
@@ -38,13 +38,13 @@ theorem missing_backend_fails (M : Algebra α) [M.ExactInt]
     (s : State α) (mem : MemAccess .fp16 shape) (mask : MaskOpt .fp16 shape)
     (v : Values α .fp16 shape) (h : M.atomicAdd .fp16 = none) :
     atomicAdd M .fp16 mem mask v s = none := by
-  simp [atomicAdd, atomicAddition, h]
+  simp [atomicAdd, atomicLanes, atomicFit?, atomicAddition, h]
 
 theorem missing_pointer_fails (M : Algebra α) [M.ExactInt]
     (s : State α) (v : Values α .fp16 [2]) (f : α → α → α)
     (hf : M.atomicAdd .fp16 = some f) (h : s.regs .ptr [2] "p" = none) :
     atomicAdd M .fp16 (.ptr (.ref .ptr [2] "p")) .none v s = none := by
-  simp [atomicAdd, atomicAddition, hf, evalOp_unfold, h]
+  simp [atomicAdd, atomicLanes, atomicFit?, atomicAddition, hf, evalOp_unfold, h]
 
 theorem pointer_channel_keeps_storage (M : Algebra α) [M.ExactInt]
     (s : State α) (v : Values α .bf16 [2]) (f : α → α → α)
@@ -54,7 +54,7 @@ theorem pointer_channel_keeps_storage (M : Algebra α) [M.ExactInt]
     atomicAdd M .bf16
       (.region ⟨"Y"⟩ (.add .nat .scalarL (.constNat 7) (.arange 2))) .none v s := by
   have h7 : ∀ i : Fin 2, ((7 : Int) + ((i.val : Nat) : Int)).toNat = 7 + i.val := fun i => by omega
-  simp [atomicAdd, atomicAddition, hf, evalOp_unfold, numeric, bop, h, Region.cast, h7]
+  simp [atomicAdd, atomicLanes, atomicFit?, atomicAddition, hf, evalOp_unfold, numeric, bop, h, Region.cast, h7]
 
 
 omit [Inhabited α] in
@@ -91,7 +91,7 @@ theorem missing_mask_fails (M : Algebra α) [M.ExactInt] (s : State α)
     (v : Values α .fp16 [2]) (h : s.regs .bool [2] "mask" = none) :
     atomicAdd M .fp16 (.region ⟨"Y"⟩ (.arange 2))
       (.mask (.ref .bool [2] "mask")) v s = none := by
-  simp [atomicAdd, atomicAddition, hf, evalOp_unfold, h]
+  simp [atomicAdd, atomicLanes, atomicFit?, atomicAddition, hf, evalOp_unfold, h]
 
 /-- Checked block-pointer padding preserves the outside lane, even though
 both supplied values and the atomic backend exist. -/
@@ -105,7 +105,7 @@ theorem checked_block_pointer_preserves_tail (M : Algebra α) [M.ExactInt] (s : 
       some (.mk .fp16 (f ((s.mem "Y" 9).read .fp16) (v (0,PUnit.unit))),
         s.mem "Y" 11, s.mem "Z" 9) := by
   have hi : TileShape.allIndices [2] = [(0,PUnit.unit), (1,PUnit.unit)] := by decide
-  simp [atomicAdd, atomicAddition, hf, evalOp_unfold, evalOffsets, hi,
+  simp [atomicAdd, atomicLanes, atomicFit?, atomicAddition, hf, evalOp_unfold, evalOffsets, hi,
     TileShape.indexToList, State.write]
 
 #guard_msgs (drop info) in

@@ -13,14 +13,14 @@ open scoped VeriTile.Spec
 
 -- The original max operation rejects an empty row. Equality of failures
 -- must not be mistaken for a successful FP equivalence.
-theorem stable_empty_fails {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem stable_empty_fails {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     FP.Structural.exec M (stable_softmaxKernel "x" "y" 0) s = none := by
   simp [stable_softmaxKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold,
     numeric, TileShape.axisDim, TileShape.eraseAxis, Region.cast]
 
 -- Source reads precede the store, so output aliasing does not invalidate
 -- either the typed output equation or the frame around the row.
-example {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo)
+example {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (B : Nat) (hBlock : B.isPowerOfTwo)
     (hBlock' : B ≤ 1048576) (hB : 0 < B) (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem "x" (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec M (stable_softmaxKernel "x" "x" B) s = some t ∧
@@ -48,6 +48,8 @@ private noncomputable def model (exponential : ℚ → ℚ) : Algebra ℚ where
   fp32Load := id
   reduceMax := fun _ _ _ _ _ => 0
   reduceSum := fun _ _ _ _ _ => 0
+
+private instance (e : ℚ → ℚ) : (model e).ExactInt := ⟨rfl⟩
 
 private def domain : FP.Guarded.Domain ℚ
   | .finite => fun _ => True

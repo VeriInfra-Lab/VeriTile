@@ -12,7 +12,8 @@ Both retain the `specification` keyword.
 |---|---|
 | `Spec.Real claim` | An implementation satisfies its mathematical formula in ideal real semantics |
 | `io ⊨[M] f`, `M : TritonConfig` | The same real-valued claim with Triton 3.7.1's integers in configuration `M`: int32 and int64 results that wrap (`debug=False`), or stop the program (`debug=True`). Stated for every `M`, it holds in both, for every standard launch (below). Floating values are real numbers; no rounding is part of it |
-| `lhs ≡[R] rhs` | The outputs agree under every rounding that admits the rule table `R`; no software model of IEEE arithmetic is assumed |
+| `original ≡[M, R] candidate` | Two kernels with Triton 3.7.1's integers in configuration `M`: in every standard launch of the original, for every program id, the outputs agree under every rounding that admits the rule table `R`; no software model of IEEE arithmetic is assumed |
+| `lhs ≡[R] rhs` | A derivation between scalar terms or program syntax from the rules of `R`; it runs no kernel and has no integers |
 | Native IO judgment | Actual source execution matches the declared native observation, with its explicit primitive model; no transformation or native-to-Real equality is implied |
 
 **Correctness means the real-valued result with Triton's integers.**
@@ -51,13 +52,33 @@ theorem, and `io.NoOverflow`, that no integer of a standard launch leaves its
 type (`VeriTile/Triton/Memory/NoOverflow.lean`; `Proofs/NoOverflow.lean` of
 each example).
 
-`M` is not a rounding model, and it is not the rule table `R` of `≡[R]`: a
-`TritonConfig` holds the `debug` setting only. The `Spec.Real` statements in
+`M` is not a rounding model, and it is not a rule table: a `TritonConfig`
+holds the `debug` setting only. The `Spec.Real` statements in
 `RealCorrect.lean` are the same claims with unbounded integers; there the one
 premise on a block length is `BlockSize B` (a power of two of at most 1048576,
 the lengths `tl.arange` accepts). Conditions on the mathematics (`0 < ε`,
 `tau ≠ 0`, `0 < N` where the formula takes a maximum or divides by `N`) stay
 visible premises. The imported TritonBench entries state `Spec.Real` only.
+
+**Equivalence uses the same launches and the same `M`.** A headline in
+`FPEquiv.lean` reads
+
+```lean
+specification add_kernel_equiv (B : Nat) (M : TritonConfig) (R : Rules) :
+    original B ≡[M, R] optimized B
+```
+
+`M` is the configuration of `⊨[M]` and `R` is the rule table, nothing else.
+For every program id, every standard launch of the *original* and every
+rounding that admits `R`, both kernels run with the integers of `M` and write
+the same outputs (`Equivalent`,
+`VeriTile/Triton/Float/Rounded/KernelPair.lean`). The conditions of a standard
+launch are assumed of the original only. That Triton accepts the shapes and
+constants of the candidate, that no integer of either kernel leaves its type,
+and that both are memory safe are part of the conclusion. Conditions on the
+mathematics, such as `0 < N`, stay visible premises. A refutation
+`¬ (original ≡[M, R] candidate)` gives a standard launch of the original, a
+rounding that admits the table and an input for which the claim fails.
 
 Selected TritonBench-G entries use a genuine shared IO judgment with an
 independent logical formula. `IO.lean` holds shared invocation, argument, channel,
@@ -314,6 +335,9 @@ Repeated instances are deduplicated; distinct configurations stay separate.
 Opaque FP proof premises are marked unresolved rather than assumed to use no atoms.
 Reachable proof branches are included, so this is not a minimal logical dependency set.
 The command accepts ordinary FP theorems as well as `specification` headlines.
+It refuses `original ≡[M, R] candidate`: there the rule table is one hypothesis
+on the rounding, and the rows a proof uses are not tracked. `#print_spec` lists
+the whole table.
 Printing does not discharge a premise or perform an axiom audit. The example runs
 the separate axiom audit silently on success. `#print_spec name full` reports
 configuration, evidence and dependency details.
@@ -353,7 +377,7 @@ semantics) and `VeriTile/Triton/Float/Refine.lean` (rounding models):
 - `ComputeRefine.Refines_without_Rounding lhs rhs s scratch` and
   `RefinesAt_without_Rounding ...` compare two kernels under exact semantics.
   No two-kernel surface is parametric in a `RoundingModel`; floating-point
-  kernel equivalence is `VeriTile.Spec`'s `original ≡[R] candidate`.
+  kernel equivalence is `VeriTile.Spec`'s `original ≡[M, R] candidate`.
 - `ComputeCorrect.Post`, `General`, and the `Output*` wrappers retain exact semantics.
 
 A `RoundingModel` requires identity on the real channel (`round_real`) and
@@ -433,7 +457,7 @@ Only (3) is mathematical content; (1) and (2) are mechanical walks.
 | Goal | Use |
 |---|---|
 | **A bench-port / showcase headline** | a `KernelIO` skin's `⊨` (exact) or `⊨[R]` (rounded) — see the section above |
-| Two kernels are floating-point equivalent | `original ≡[R] candidate` from `VeriTile.Spec` (rule table `R`), stated in `FPEquiv.lean` |
+| Two kernels are floating-point equivalent | `original ≡[M, R] candidate` from `VeriTile.Spec` (Triton configuration `M`, rule table `R`), stated in `FPEquiv.lean` |
 | One kernel realizes an output spec (rounded) | `ComputeRefine.Realizes` |
 | … the exact-ℝ idealization of that spec | `ComputeCorrect.Realizes_without_Rounding` |
 | One kernel refines another, writes-equality (exact ℝ) | `ComputeRefine.Refines_without_Rounding` |
@@ -594,7 +618,8 @@ VeriTile splits the two verification questions by name:
 
 There is no two-kernel surface parametric in a `RoundingModel`. Floating-point
 kernel equivalence is stated once, with `VeriTile.Spec`'s
-`original ≡[R] candidate`, where `R` is a numerical rule table; see
+`original ≡[M, R] candidate`, where `M` is the Triton configuration and `R` a
+numerical rule table; see
 [the rewrite-rule guide](https://github.com/VeriInfra-Lab/VeriTile/blob/main/documents/FloatingPointRewriteRules.md).
 
 ### Writes-equality: `ComputeRefine.Refines_without_Rounding`

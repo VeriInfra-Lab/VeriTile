@@ -646,6 +646,10 @@ elab "#print_fp_assumptions " id:ident : command => do
     let target ← specConclusion conclusion
     unless (match target.getAppFn with | .const name _ => fpProofType name | _ => false) do
       throwError "{name}: expected a floating-point equivalence or derivation"
+    -- The rules reach such a proof as one hypothesis on the rounding, so the
+    -- rows it uses are not visible here. Never print "none" for it.
+    if target.isAppOf `VeriTile.Bench.RoundedKernelPair.Equivalent then
+      throwError "{name}: the rule table of `≡[M, R]` is a single hypothesis on the rounding; the rows a proof uses are not tracked. `#print_spec` lists the whole table."
     logInfo m!"FP assumptions used by {shortSpecName name}:"
     let proof := mkAppN (mkConst name (info.levelParams.map Level.param)) params
     let (_, state) ← (visitFPAssumptions proof).run {}

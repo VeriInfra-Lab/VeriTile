@@ -45,7 +45,8 @@ theorem source_value {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
   have hnat (t : State α) (n : Nat) :
       FP.Structural.evalOp M none (Op.constNat n) t = some (fun _ => n) := rfl
   have hcount (t : State α) :
-      FP.Structural.evalOp M none (count32 28) t = some (fun _ => 28) := rfl
+      FP.Structural.evalOp M none (count32 28) t = some (fun _ => 28) := by
+    simp [count32, FP.Structural.evalOp_unfold, FP.Structural.natLt, FP.Structural.bop]
   have hint (t : State α) (n : Int) :
       FP.Structural.evalOp M none (Op.constInt n) t = some (fun _ => n) := rfl
   simp only [source, ComputeKernel.surfaceBody, FP.Structural.exec, run, step, evalExpr,

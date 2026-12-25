@@ -50,7 +50,7 @@ noncomputable def fpResults {α : Type} [Inhabited α] (M : FP.Structural.Algebr
   (FP.Structural.exec M k s).map
     (fun t => (t.regs .int [] "quotient", t.regs .int [] "remainder"))
 
-theorem fp_runtime {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
+theorem fp_runtime {α : Type} [Inhabited α] (M : FP.Structural.Algebra α) [M.ExactInt]
     (x y : Int) (hy : y ≠ 0) (s : FP.Structural.State α) :
     fpResults M (runtime x y) s =
       some (some (fun _ => x.tdiv y), some (fun _ => x.tmod y)) := by
@@ -113,7 +113,7 @@ theorem natural_lowering_unchanged : natural.surfaceBody = [
 
 /-- Existing execution proofs unfold the interpreter directly. Transparent AST
 constructors must preserve that path, without needing new integer lemmas. -/
-theorem natural_execution_unfolds {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
+theorem natural_execution_unfolds {α : Type} [Inhabited α] (M : FP.Structural.Algebra α) [M.ExactInt]
     (s : FP.Structural.State α) :
     (FP.Structural.exec M natural s).map
       (fun t => (t.regs .nat [] "quotient", t.regs .nat [] "remainder")) =
@@ -123,7 +123,7 @@ theorem natural_execution_unfolds {α : Type} [Inhabited α] (M : FP.Structural.
     FP.Structural.State.setReg, FP.Structural.integralFloorDiv, FP.Structural.integralMod]
   constructor <;> rfl
 
-theorem signed_execution_unfolds {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
+theorem signed_execution_unfolds {α : Type} [Inhabited α] (M : FP.Structural.Algebra α) [M.ExactInt]
     (s : FP.Structural.State α) :
     fpResults M (runtime (-7) 3) s =
       some (some (fun _ => (-2 : Int)), some (fun _ => (-1 : Int))) := by
@@ -135,7 +135,7 @@ theorem signed_execution_unfolds {α : Type} [Inhabited α] (M : FP.Structural.A
   cases i
   rfl
 
-theorem broadcast_values {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
+theorem broadcast_values {α : Type} [Inhabited α] (M : FP.Structural.Algebra α) [M.ExactInt]
     (p : Option ComputeDType) (s : FP.Structural.State α) (n : Nat) (y : Int)
     (x : FP.Structural.Values α .int [n]) (h : s.regs .int [n] "x" = some x) :
     FP.Structural.evalOp M p
@@ -148,7 +148,7 @@ theorem broadcast_values {α : Type} [Inhabited α] (M : FP.Structural.Algebra �
   simp [FP.Structural.evalOp, h]
   constructor <;> rfl
 
-theorem missing_operand {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
+theorem missing_operand {α : Type} [Inhabited α] (M : FP.Structural.Algebra α) [M.ExactInt]
     (p : Option ComputeDType) (s : FP.Structural.State α)
     (h : s.regs .int [] "missing" = none) :
     FP.Structural.evalOp M p

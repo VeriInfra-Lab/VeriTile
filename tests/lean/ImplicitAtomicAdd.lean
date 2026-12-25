@@ -37,7 +37,7 @@ theorem execution {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (add 
       t.mem "Y" 0=.mk .real (add ((s.mem "Y" 0).read .real)
         (M.cast (some .fp32) .fp16 .real ((s.mem "X" 0).read .fp16))) := by
   simp [implicit,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-    evalOp_unfold,evalOffsets,atomicAdd,atomicAddition,numeric,bop,Option.bind,
+    evalOp_unfold,evalOffsets,atomicAdd,atomicLanes,atomicFit?,atomicAddition,numeric,bop,Option.bind,
     supported,ofFloat,toFloat,Region.cast,ComputeDType.eraseDType,State.write,
     Broadcast.leftIndex,Broadcast.rightIndex]
 

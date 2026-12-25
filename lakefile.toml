@@ -298,6 +298,7 @@ globs = [
 name = "FinalRegressions"
 # These modules are owned by VeriTile. VeriTileBench has its own tests.lean modules.
 globs = [
+  "tests.lean.EquivalenceReport",
   "tests.lean.SignedWideBitwise",
   "tests.lean.SourceProcedureJitFunctions",
   "tests.lean.TensorDescriptor",

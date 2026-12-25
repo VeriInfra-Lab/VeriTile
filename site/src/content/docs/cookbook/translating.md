@@ -86,7 +86,7 @@ unproved obligations or restricted theorem scope.
 The standard task contains one Python module, `Kernels.lean`, `IO.lean`,
 `Contract.lean`, `RealCorrect.lean`, `FPEquiv.lean` and `Proofs/`. Public Real
 headlines use `Spec.Real (io ⊨ formula)` with the original conditions. FP
-headlines compare the actual programs with `original ≡[R] candidate`, preserving
+headlines compare the actual programs with `original ≡[M, R] candidate`, preserving
 precision, domains and strict or experimental rule dependencies. Lower-level
 `ComputeCorrect` and `ComputeRefine` lemmas support these public statements;
 see [Correctness surfaces](/VeriTile/proofs/correctness-surfaces/).

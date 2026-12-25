@@ -497,6 +497,12 @@ Triton type, and a **machine model** chooses the meaning.
   slightly stronger there than the kernel needs.
   These statements are about the kernel with real-valued floats; the fp32
   rounding is not part of them.
+- **Equivalence with Triton's integers.** `original ≡[M, R] candidate`
+  compares two kernels in configuration `M : TritonConfig` in every standard
+  launch of the original, for every program id
+  (`VeriTile/Triton/Float/Rounded/KernelPair.lean`). That the candidate
+  compiles and that no integer of either kernel leaves its type are proved,
+  not assumed (`VeriTile/Triton/Float/Rounded/KernelRun.lean`).
 - **Carrier rules stay in every mode.** A loop count or `tl.arange` bound written as a difference of
   int32 indices must not be negative (`Op.natRequire`), signed `%` requires its quotient to be defined, an
   integer `tl.sum` requires its partial sums to be defined (see below), and
@@ -2167,16 +2173,6 @@ Each item says what is missing and why.
   range is a condition of the integer readings (`triton R`, `tritonDebug R`,
   strict). The correctness headlines of `bench/examples` are `⊨[M]`
   statements, whose standard launches include it (`Kernel.ConstantsFit`).
-
-- **int32 overflow in a floating-point equivalence.** `original ≡[R]
-  candidate` computes signed integers without bounds, and an integer constant
-  outside its type is not checked. The statement carries no range premise, so
-  for a launch in which an offset or a constant leaves its type it does not
-  describe Triton.
-  *Why:* `R` is a table of floating-point rules, and the relation compares two
-  kernels under the same exact integers. Where the integers stay in their
-  types, exact and int32 arithmetic agree; that range is stated by the
-  correctness headlines (`⊨[M]`, standard launches), not by the equivalences.
 
 ### Pointers and memory
 

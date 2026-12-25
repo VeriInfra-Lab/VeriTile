@@ -99,8 +99,8 @@ required input/intermediate domains remain part of the FP statements.
 | [FloatDTypeSoftmax](FloatDTypeSoftmax) | The reciprocal rewrite with fp32 loads/stores and fp64 work; unchanged tl.exp prefix, only the casted div_mul_rcp atom assumed. |
 | [SoftmaxStable](SoftmaxStable) | Naive versus max-shifted softmax, derived from scalar assumptions and reduction plans. |
 | [OnlineSoftmax](OnlineSoftmax) | Complete two-pass online kernel versus batch softmax; successful executions, stored output rows and memory frames; real correctness includes bounded flat memory. |
-| [Welford](Welford) | Two-pass versus online mean/variance, with the stated count bound and reduction plan. |
-| [FusedLayerNorm](FusedLayerNorm) | Two-pass versus Welford-based LayerNorm, with the stated count bound and domains. |
+| [Welford](Welford) | Two-pass versus online mean/variance of a nonempty row, for every reduction plan. |
+| [FusedLayerNorm](FusedLayerNorm) | Two-pass versus Welford-based LayerNorm of a nonempty row, with the stated domains. |
 | [LogExp](LogExp) | Eliminate the masked, piecewise libdevice log-exp expression using its admitted atom. |
 | [StableLogSumExp](StableLogSumExp) | Fallback-preserving optimized source versus the unchanged direct tl.log reference, proved using `log_mul_split .tl`, `log_exp_cancel .tl`, libdevice exp-sub and arithmetic. Symbolic row size, reduction schedule, bf16 output and frame retained. `Proofs/Unconditional.lean` refutes the historical general FP target: a singleton logical countermodel satisfies all selected rules but stores different results. This does not assert a GPU or two-gates failure. |
 
@@ -112,7 +112,7 @@ positive-block-size conditions. OnlineSoftmax proves actual stored outputs; the 
 
 The six addition-commutation examples above contain seven public FP
 specifications, including scalar and matrix HyperConnectionsDepth. Each takes
-the scalar rule table `R : FP.ScalarArithmetic.Rules` and states `≡[R]`; the
+the scalar rule table `R : FP.ScalarArithmetic.Rules` and states `≡[M, R]`; the
 proof uses the `ADD-COMMUTE` row. Contextual proofs retain source
 precision, casts, computed operands, order, and the unchanged surrounding
 operations.

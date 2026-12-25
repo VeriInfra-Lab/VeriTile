@@ -11,13 +11,13 @@ open VeriTile Triton FP.Structural
 open VeriTile.Bench.Examples StableLogSumExpFPExecution
 open scoped VeriTile.Spec
 
-theorem candidate_empty_fails {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem candidate_empty_fails {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     FP.Structural.exec M (guarded_log_sum_expKernel "x" "y" 0) s = none := by
   simp [guarded_log_sum_expKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold,
     numeric, TileShape.axisDim, TileShape.eraseAxis, Region.cast]
 
 -- Scalar output can alias input: the complete row was read before the store.
-example {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
+example {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem "x" (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec M (direct_log_sum_expKernel "x" "x" B) s = some t ∧
@@ -46,6 +46,8 @@ private noncomputable def model (logarithm : ℚ → ℚ) : Algebra ℚ where
   fp32Load := id
   reduceMax := fun _ _ _ _ _ => 1
   reduceSum := fun _ _ _ _ _ => 0
+
+private instance (l : ℚ → ℚ) : (model l).ExactInt := ⟨rfl⟩
 
 private def domain : FP.Guarded.Domain ℚ
   | .finite => fun _ => True
@@ -136,26 +138,26 @@ specification opaque_logsumexp (h : FP.Scheduled.Equivalent₁ [] lhs rhs) : lhs
 
 -- Rebuilding a record from its projected equations must not conceal an
 -- external, unadmitted scalar premise from the assumption printer.
-theorem rebuilt_exp_sub {α : Type} (M : Algebra α) (D : FP.Guarded.Domain α)
+theorem rebuilt_exp_sub {α : Type} (M : Algebra α) [M.ExactInt] (D : FP.Guarded.Domain α)
     (h : FP.SoftmaxShift.LibdeviceExpSub M D) : FP.SoftmaxShift.LibdeviceExpSub M D :=
   ⟨fun a b ha hb => h.apply a b ha hb⟩
 
-theorem rebuilt_log_mul {α : Type} (M : Algebra α) (D : FP.Guarded.Domain α)
+theorem rebuilt_log_mul {α : Type} (M : Algebra α) [M.ExactInt] (D : FP.Guarded.Domain α)
     (h : FP.LogSumExpShift.IntrinsicLogMul M D) : FP.LogSumExpShift.IntrinsicLogMul M D :=
   ⟨fun a b ha hb hpa hpb => h.apply a b ha hb hpa hpb⟩
 
-theorem rebuilt_log_exp {α : Type} (M : Algebra α) (D : FP.Guarded.Domain α)
+theorem rebuilt_log_exp {α : Type} (M : Algebra α) [M.ExactInt] (D : FP.Guarded.Domain α)
     (h : FP.LogSumExpShift.LogLibdeviceExp M D) : FP.LogSumExpShift.LogLibdeviceExp M D :=
   ⟨fun a ha => h.apply a ha⟩
 
-theorem rebuilt_count {α : Type} (M : Algebra α) (N : Nat)
+theorem rebuilt_count {α : Type} (M : Algebra α) [M.ExactInt] (N : Nat)
     (h : FP.WelfordInduction.CountConversion M N) : FP.WelfordInduction.CountConversion M N :=
   ⟨h.zero, fun i hi => h.successor i hi⟩
 
 structure WrappedLogMul {α : Type} (M : Algebra α) (D : FP.Guarded.Domain α) : Prop where
   law : FP.LogSumExpShift.IntrinsicLogMul M D
 
-theorem wrapped_log_mul {α : Type} (M : Algebra α) (D : FP.Guarded.Domain α)
+theorem wrapped_log_mul {α : Type} (M : Algebra α) [M.ExactInt] (D : FP.Guarded.Domain α)
     (h : WrappedLogMul M D) : FP.LogSumExpShift.IntrinsicLogMul M D :=
   ⟨fun a b ha hb hpa hpb => h.law.apply a b ha hb hpa hpb⟩
 

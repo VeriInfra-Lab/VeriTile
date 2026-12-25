@@ -59,7 +59,7 @@ theorem real_keeps_negative_indices (s : BlockState) :
 set_option linter.unusedSimpArgs false in
 set_option linter.unusedTactic false in
 theorem fp_keeps_negative_indices {α : Type} [Inhabited α]
-    (M : FP.Structural.Algebra α) (s : FP.Structural.State α) :
+    (M : FP.Structural.Algebra α) [M.ExactInt] (s : FP.Structural.State α) :
     (FP.Structural.exec M changingBounds s).map (fun t => t.regs .int [] "total") =
       some (some (fun _ => (-3 : Int))) := by
   simp only [changingBounds, FP.Structural.exec]
@@ -80,10 +80,11 @@ theorem empty_signed_interval (body : List Stmt) (s : BlockState) :
   norm_num
 
 theorem fp_empty_signed_interval {α : Type} [Inhabited α]
-    (M : FP.Structural.Algebra α) (body : List ComputeStmt) (s : FP.Structural.State α) :
+    (M : FP.Structural.Algebra α) [M.ExactInt] (body : List ComputeStmt) (s : FP.Structural.State α) :
     FP.Structural.step M
       (.forRangeInt "i" (.constInt 0) (.constInt (-4)) (.constNat 2) body) s = some s := by
   rw [FP.Structural.step]
+  simp only [FP.Structural.evalOp, FP.Structural.Algebra.int_eq_exact, IntMode.loopEnds_exact, if_true, bind, Option.bind_some]
   change FP.Structural.rangeInt M "i" 0 (-4) 2 body s = some s
   rw [FP.Structural.rangeInt]
   norm_num
@@ -95,7 +96,7 @@ theorem missing_bound_fails (body : List Stmt) (s : BlockState)
   simp [VeriTile.Triton.evalOp, h]
 
 theorem fp_missing_bound_fails {α : Type} [Inhabited α]
-    (M : FP.Structural.Algebra α) (body : List ComputeStmt) (s : FP.Structural.State α)
+    (M : FP.Structural.Algebra α) [M.ExactInt] (body : List ComputeStmt) (s : FP.Structural.State α)
     (h : s.regs .int [] "lo" = none) :
     FP.Structural.step M
       (.forRangeInt "i" (.ref .int [] "lo") (.constInt 4) (.constNat 1) body) s = none := by
@@ -113,12 +114,13 @@ theorem body_failure_is_preserved (s : BlockState)
   simp [BlockState.setReg, h]
 
 theorem fp_body_failure_is_preserved {α : Type} [Inhabited α]
-    (M : FP.Structural.Algebra α) (s : FP.Structural.State α)
+    (M : FP.Structural.Algebra α) [M.ExactInt] (s : FP.Structural.State α)
     (h : s.regs .nat [] "missing" = none) :
     FP.Structural.step M
       (.forRangeInt "i" (.constInt (-2)) (.constInt 1) (.constNat 1)
         [.assign .nat [] "result" (.alg (.ref .nat [] "missing"))]) s = none := by
   rw [FP.Structural.step]
+  simp only [FP.Structural.evalOp, FP.Structural.Algebra.int_eq_exact, IntMode.loopEnds_exact, if_true, bind, Option.bind_some]
   change FP.Structural.rangeInt M "i" (-2) 1 1
     [.assign .nat [] "result" (.alg (.ref .nat [] "missing"))] s = none
   rw [FP.Structural.rangeInt]

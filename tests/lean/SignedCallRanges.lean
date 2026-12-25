@@ -22,7 +22,7 @@ theorem signed_counter (Y : RegionName) (N : Nat) :
     (Source.signedRange? (pasted Y N).surfaceBody "k").isSome=Bool.true := rfl
 /-- The empty signed source loop succeeds without any floating conversion
 callback and does not touch memory. -/
-theorem empty_loop {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
+theorem empty_loop {α : Type} [Inhabited α] (M : FP.Structural.Algebra α) [M.ExactInt]
     (Y : RegionName) (s : FP.Structural.State α) :
     ∃ t,FP.Structural.exec M (pasted Y 0) s=some t ∧ t.mem=s.mem := by
   refine ⟨s.setReg "N" .int [] (fun _ => 0), ?_, rfl⟩

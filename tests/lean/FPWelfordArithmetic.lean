@@ -46,6 +46,8 @@ private noncomputable def model (count : Nat → ℚ) : Algebra ℚ where
   reduceSum := fun _ {shape} ax keepDims xs i =>
     ∑ k : Fin (TileShape.axisDim shape ax), FP.ScalarReduction.inputs shape ax keepDims xs i k
 
+private instance (count : Nat → ℚ) : (model count).ExactInt := ⟨rfl⟩
+
 /-- Every selected arithmetic atom holds, independently of how integer
 conversion is interpreted. Nonzero guards on inverse cancellation are kept. -/
 theorem all_arithmetic_equations (count : Nat → ℚ) (atom : Atom) (a b c : ℚ)
@@ -210,6 +212,8 @@ example : FP.WelfordInit.InitDomain M boundedDomain 7 ∧
   · norm_num [boundedDomain, M, model, FP.ScalarArithmetic.mul, FP.Welford.square]
 
 private noncomputable def ordinaryCountModel := model (fun n => n)
+
+private instance : ordinaryCountModel.ExactInt := ⟨rfl⟩
 
 -- The conversion record is satisfiable, but neither existing countermodel
 -- can supply it. Zero and successor are independent primitive obligations.

@@ -164,6 +164,9 @@ def CellRelated (R : Spec.Assumptions ComputeStmt)
     (a b : Cell (Equational.Term α)) : Prop :=
   ∃ d va vb, a = .mk d va ∧ b = .mk d vb ∧ ValueRelated R d va vb
 
+instance {α : Type} (plans : Equational.Schedules) :
+    (Equational.algebra (α := α) plans).ExactInt := ⟨rfl⟩
+
 /-- Successful executions with outputs derived equivalent from scalar atoms.
 All addition schedules are quantified over; padding leaves, precision and
 non-addition primitives remain in the terms. Frames retain exact cells. -/

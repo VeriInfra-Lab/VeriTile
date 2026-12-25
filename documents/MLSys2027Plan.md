@@ -12,7 +12,7 @@ VeriTile 是用于 ML kernel 的验证框架。论文需要分别展示两条证
 
 - `RealCorrect.lean` 在实数语义下证明源程序实现独立数学公式，保留适用的输入、索引、
   内存、调度与输出条件。
-- `FPEquiv.lean` 保留源精度、cast、FMA 区别和计算顺序，使用显式实验原子，证明 `original ≡[R] candidate` 并报告实际依赖。
+- `FPEquiv.lean` 保留源精度、cast、FMA 区别和计算顺序，使用显式实验原子，证明 `original ≡[M, R] candidate` 并报告实际依赖。
 
 Two-gates 测量固定精度、后端和分布下的局部表达式对。均值门检查带符号的 local-ULP
 偏差，峰值门比较双方相对 oracle 的最大绝对误差。实验只为对应原子提供数值证据；

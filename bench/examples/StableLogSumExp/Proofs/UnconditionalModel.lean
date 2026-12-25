@@ -39,6 +39,8 @@ def rest : Algebra Number where
 
 def algebra : Algebra Number := Software.strictFP32 rest
 
+instance : algebra.ExactInt := ⟨rfl⟩
+
 private theorem model_add (a b : Number) :
     algebra.binary (some .fp32) .real .add a b = FP.add .ieeeValue a b := rfl
 private theorem model_sub (a b : Number) :

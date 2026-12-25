@@ -34,7 +34,7 @@ attribute [local irreducible] FP.IntegerDot.backend
 smallest inner dimension Triton 3.7.1 accepts for 8-bit operands) reach the
 concrete dot adapter and the explicit int32 accumulator wrap. A Nat-clamping
 interpretation would give 0. -/
-theorem source_signed_product {α : Type} [Inhabited α] (rest : Algebra α) :
+theorem source_signed_product {α : Type} [Inhabited α] (rest : Algebra α) [rest.ExactInt] :
     ∃ t, FP.Structural.exec (FP.IntegerDot.backend rest) (source "A" "B") initial = some t ∧
       t.regs .int [1,1] "accumulator" = some (fun _ => (192 : Int)) := by
   classical

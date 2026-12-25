@@ -57,7 +57,7 @@
 - 主入口须让读者看到实际数学结果；不能只写不透明的 `reference`／`formula` 名称或用一层 `fun xs => reference xs` 冒充展示。简单公式直接展开；复杂多输出或真实多阶段目标可在同一读者文件旁明确展示独立纯数学定义，主入口保留清楚的逻辑索引与通道。复用既有定义，并证明相等或语义连接，避免另维护一套规格。
 - 主入口的数学范围必须与 `Contract.lean` 的独立规格一致。区分逻辑尺寸与 tile/block 尺寸；例如完整 `n` 列 softmax 的求和范围应是 `n`，从带 mask 的 `B` 列窗口结果连接过去须明确 `n ≤ B`。窗口、单程序、完整 grid、真实多阶段结果不能互相冒充；需要的覆盖、分离、配置、边界与分支条件必须公开。
 - Python assertion、输入契约和定理条件要有明确对应；由现有 launch/configuration 推出的覆盖条件直接证明，不无端增加 Python 输入限制。通用内存绑定与访问界限可以由公开 IO 判断提供，不能用“IO 已定义”代替程序证明，也不把可选 Tensor/host 应用重新列为逐题必做。
-- `FPEquiv.lean` 检查实际原程序与候选、源精度与转换、计算顺序及规则域的连接；主结论保持 `original ≡[R] candidate`。不能用 native 公式、程序自比较、未经说明的窗口或漏分支结果代替完整的既定比较范围。
+- `FPEquiv.lean` 检查实际原程序与候选、源精度与转换、计算顺序及规则域的连接；主结论保持 `original ≡[M, R] candidate`（`M` 是 Triton 配置，与正确性的 `⊨[M]` 相同；`R` 只是规则表）。不能用 native 公式、程序自比较、未经说明的窗口或漏分支结果代替完整的既定比较范围。
 - 扫描须逐题记录主目标、公开前提、完整范围、证明连接和数值依赖；分别标注展示修正与实质缺口。修改入口后针对性构建，批次集成后检查必要的联合导入和记录一致性。语法扫描、编译通过和既有清单上的完成状态都不能单独当作本轮语义检查通过的证据。
 - `python scripts/bench/final_inventory.py --check` 检查当前选定入口和源码导入。用 `--write PATH` 生成快照，再用 `--check --snapshot PATH` 检查构建和审计期间的源码变化。证明验收见逐题独立重放回执。
 
@@ -66,7 +66,7 @@
 > Real 类型的运算通过 Mathlib 完成证明。FP 数值规则区分具体模型下的严格证明与按数值标准实验准入的假设；kernel 复用这些规则，不重复展开底层数值证明。
 
 - `RealCorrect.lean` 只承担独立的 Real 数学规格，通过 Mathlib 证明目标公式。
-- `FPEquiv.lean` 的主入口按 examples 写成两个实际 kernel 程序的 `original ≡[R] candidate`，明确显示比较的变换。单个源码实现有序 FP/native 公式的 `Implements`／`Observes` 结果是辅助结果，不能替代主等价结论。优先复用已有候选；尚无比较目标时如实记录，不能以自比较或另造无关候选凑格式。
+- `FPEquiv.lean` 的主入口按 examples 写成两个实际 kernel 程序的 `original ≡[M, R] candidate`，明确显示比较的变换。单个源码实现有序 FP/native 公式的 `Implements`／`Observes` 结果是辅助结果，不能替代主等价结论。优先复用已有候选；尚无比较目标时如实记录，不能以自比较或另造无关候选凑格式。
 - 主证明必需的公式、索引及连接助手留在 `Proofs/`。可选的单源 FP/native 正确性、host 证明、Tensor 应用、候选正确性应用和审计入口放在 `Proofs/Misc/`，例如 `Proofs/Misc/NativeCorrect.lean`、`Proofs/Misc/TensorBridge.lean`。可选入口可应用主定理；`RealCorrect.lean`、`FPEquiv.lean` 及其必要的证明助手不依赖可选入口。目录整理不新增逐题 FP32 正确性或 host 证明的验收要求。
 - `FPEquiv` 保留有类型的 FP 运算原语及源码精度，按舍入实数语义陈述：每个原语是精确结果加一次只受公理约束的舍入。使用实验准入规则时，结论明确依赖规则集 `R` 及其适用条件。
 - 等价证明里没有任何运算（包括加减乘）取具体浮点定义。具体软件模型只用于位级事实与具体输入上的不等见证。

@@ -10,7 +10,7 @@ open VeriTile.Bench.Examples
 open WelfordFPExecution (sourceEngine)
 
 -- Symbolic sizes and strides; no fixed GPU experiment shape enters execution.
-example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (hWord : N < 2^64)
+example {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (N stride : Nat) (hWord : N < 2^64)
     (xs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * stride + i.val)).read .real) = xs i) :
     let E := sourceEngine M
@@ -22,7 +22,7 @@ example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (hWord : N 
 
 -- The original empty-row source still reaches its two stores. There is no
 -- fabricated nonzero count, nor a cancellation of the final opaque division.
-example {α : Type} [Inhabited α] (M : Algebra α) (stride : Nat) (s : State α) :
+example {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (stride : Nat) (s : State α) :
     let E := sourceEngine M
     ∃ t, FP.Structural.exec E (Welford.Kernels.onlineWelfordKernel "x" "m" "v" 0 stride) s = some t ∧
       t.mem "m" 0 = .mk .bf16 (E.cast none .real .bf16 (E.literal none .real 0)) ∧
@@ -34,7 +34,7 @@ example {α : Type} [Inhabited α] (M : Algebra α) (stride : Nat) (s : State α
 
 -- Both executions now discharge the dual-output IO frame with symbolic sizes,
 -- while retaining the two distinct opaque numerical expressions.
-example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (hWord : N < 2^64)
+example {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (N stride : Nat) (hWord : N < 2^64)
     (xs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * stride + i.val)).read .real) = xs i) :
     let E := sourceEngine M
@@ -47,7 +47,7 @@ example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (hWord : N 
 
 -- The two-pass source loads a whole row tile, so it runs only for a valid
 -- Triton block: a power of two of at most 2^20 lanes.
-example {α : Type} [Inhabited α] (M : Algebra α) (N stride : Nat) (hWord : N < 2^64)
+example {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (N stride : Nat) (hWord : N < 2^64)
     (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (xs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * stride + i.val)).read .real) = xs i) :
@@ -65,7 +65,7 @@ example (x mean variance : RegionName) (N stride : Nat) :
   WelfordFPExecution.io_same_signature x mean variance N stride
 
 -- -inf is opaque and survives the empty online-softmax loop unchanged.
-example {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+example {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     let E := OnlineSoftmaxFPExecution.sourceEngine M
     ∃ t, FP.Structural.exec E (OnlineSoftmax.SourceDecomposition.normalizerSource "x" "y" 0) s = some t ∧
       t.regs .real [] "m" = some (fun _ => M.negInf) ∧

@@ -58,6 +58,8 @@ def residual (eraseCast : Bool) : Algebra (FP.Value .fp32) where
 def model (eraseCast : Bool := Bool.false) : Algebra (FP.Value .fp32) :=
   Software.strictFP32 (residual eraseCast)
 
+instance exactInt (eraseCast : Bool) : (model eraseCast).ExactInt := ⟨rfl⟩
+
 def domain : Domain (FP.Value .fp32) := strictDomain
 
 theorem models (eraseCast : Bool) : Models [] (model eraseCast) domain :=
@@ -108,12 +110,12 @@ theorem stored_values_differ :
 -- Lane zero agrees. The tactic must backtrack and find the second lane.
 theorem second_lane_differs : ¬ (original ≡[([] : Spec.Assumptions GuardedFragment)] optimized) := by
   have different := stored_values_differ
-  disprove [models Bool.false, domain_holds, observations Bool.false, initial, Equational.seededSchedules]
+  disprove [exactInt Bool.false, models Bool.false, domain_holds, observations Bool.false, initial, Equational.seededSchedules]
 
 -- The first model erases the difference; search must try the next model.
 theorem second_model_differs : ¬ (original ≡[([] : Spec.Assumptions GuardedFragment)] optimized) := by
   have different := stored_values_differ
-  disprove [models Bool.true, models Bool.false, domain_holds,
+  disprove [exactInt Bool.true, exactInt Bool.false, models Bool.true, models Bool.false, domain_holds,
     observations Bool.true, observations Bool.false, initial, Equational.seededSchedules]
 
 def conditionalOriginal : FP.Kernel₁ := { original with comparisons := [] }
@@ -122,7 +124,7 @@ def conditionalOptimized : FP.Kernel₁ := { optimized with comparisons := [] }
 theorem public_interface :
     ¬ (conditionalOriginal ≡[([] : Spec.Assumptions GuardedFragment)] conditionalOptimized) := by
   have different := stored_values_differ
-  disprove [models Bool.false, domain_holds, observations Bool.false, initial, Equational.seededSchedules]
+  disprove [exactInt Bool.false, models Bool.false, domain_holds, observations Bool.false, initial, Equational.seededSchedules]
 
 -- A witness in a different theory is not a model of the requested assumptions.
 set_option linter.unusedVariables false in
@@ -130,7 +132,7 @@ theorem missing_model (R : Spec.Assumptions GuardedFragment) : True := by
   have different := stored_values_differ
   fail_if_success
     have : ¬ (original ≡[R] optimized) := by
-      disprove [models Bool.false, domain_holds, observations Bool.false, initial, Equational.seededSchedules]
+      disprove [exactInt Bool.false, models Bool.false, domain_holds, observations Bool.false, initial, Equational.seededSchedules]
   trivial
 
 -- No output difference remains after this model's store cast.
@@ -140,7 +142,7 @@ theorem cast_difference_is_required : True := by
     domain_holds
   fail_if_success
     have : ¬ (original ≡[([] : Spec.Assumptions GuardedFragment)] optimized) := by
-      disprove [models Bool.true, hd, observations Bool.true, initial, Equational.seededSchedules]
+      disprove [exactInt Bool.false, models Bool.true, hd, observations Bool.true, initial, Equational.seededSchedules]
   trivial
 
 def requireComparison (p : Scheduled.IO₁) : FP.Kernel₁ :=
@@ -151,14 +153,14 @@ theorem comparisons_are_required : True := by
   fail_if_success
     have : ¬ (requireComparison original ≡[([] : Spec.Assumptions GuardedFragment)]
         requireComparison optimized) := by
-      disprove [models Bool.false, domain_holds, observations Bool.false, initial, Equational.seededSchedules]
+      disprove [exactInt Bool.false, models Bool.false, domain_holds, observations Bool.false, initial, Equational.seededSchedules]
   trivial
 
 theorem equal_program_is_not_refuted : True := by
   have different := stored_values_differ
   fail_if_success
     have : ¬ (original ≡[([] : Spec.Assumptions GuardedFragment)] original) := by
-      disprove [models Bool.false, domain_holds, observations Bool.false, initial, Equational.seededSchedules]
+      disprove [exactInt Bool.false, models Bool.false, domain_holds, observations Bool.false, initial, Equational.seededSchedules]
   trivial
 
 -- A stored difference outside the declared output window is not a witness.
@@ -170,7 +172,7 @@ theorem output_bound_is_required : True := by
   fail_if_success
     have : ¬ (firstLaneOnly original ≡[([] : Spec.Assumptions GuardedFragment)]
         firstLaneOnly optimized) := by
-      disprove [models Bool.false, domain_holds, observations Bool.false,
+      disprove [exactInt Bool.false, models Bool.false, domain_holds, observations Bool.false,
         initial, Equational.seededSchedules]
   trivial
 
@@ -187,7 +189,7 @@ theorem domain_is_required : True := by
   fail_if_success
     have : ¬ (finiteInput original ≡[([] : Spec.Assumptions GuardedFragment)]
         finiteInput optimized) := by
-      disprove [models Bool.false, observations Bool.false, initial, Equational.seededSchedules]
+      disprove [exactInt Bool.false, models Bool.false, observations Bool.false, initial, Equational.seededSchedules]
   trivial
 
 theorem signature_difference :

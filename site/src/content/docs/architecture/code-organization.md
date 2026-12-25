@@ -130,7 +130,7 @@ Follow the [task layout](https://github.com/VeriInfra-Lab/VeriTile/blob/main/AGE
 | `IO.lean` | Typed regions, logical coordinates, layout, masks and scheduling. Each distinct IO view has one definition. |
 | `Contract.lean` | Input-domain definitions, call constraints and shared mathematical specifications. |
 | `RealCorrect.lean` | Public Real correctness against independent mathematics through Mathlib. |
-| `FPEquiv.lean` | Public comparison of actual kernels as `original ≡[R] candidate`, with applicable rules visible. |
+| `FPEquiv.lean` | Public comparison of actual kernels as `original ≡[M, R] candidate`, with applicable rules visible. |
 | `Proofs/` | Execution, safety and proof connections. Optional native results, host applications and audit entries go under `Proofs/Misc/`. |
 
 Public Real and FP entries share the kernels and use the relevant IO and
@@ -268,7 +268,9 @@ VeriTile/
                             `Rounding`, instruction kinds, `AdmitsTable`),
                             `Pair` (`Pair.Equivalent`, `Pair.Inequivalent`),
                             `Roundings` (the exact rounding admits the
-                            table), `KernelPair` (the public `p ≡[R] q`).
+                            table), `KernelPair` (the public `p ≡[M, R] q`),
+                            `KernelRun` (proving it for a pair of
+                            kernels, at every program id).
                             The single-kernel rounding surface `Realizes`
                             lives in `Float/Refine.lean`.
     Launch/                 Grid-launch composition: GridWriteFootprint,

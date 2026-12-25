@@ -96,7 +96,7 @@ theorem signed_ceiling_type : signedCeiling.surfaceBody=
       (.constInt 8)))] := by rfl
 
 /-- Signed operands are not clipped to a natural number before the library body. -/
-theorem signed_ceiling_negative {α : Type} [Inhabited α] (A : FP.Structural.Algebra α)
+theorem signed_ceiling_negative {α : Type} [Inhabited α] (A : FP.Structural.Algebra α) [A.ExactInt]
     (s : FP.Structural.State α) :
     (FP.Structural.exec A signedCeiling
       (s.setReg "N" .int [] (fun _=>(-17 : Int)))).map

@@ -55,7 +55,7 @@ def readSum {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α :=
   M.reduceSum (some .fp32) (shape := [B]) ⟨0, by simp⟩ Bool.false
     (fun i => M.fp32Load (xs i.1)) PUnit.unit
 
-@[equiv_exec] theorem forward_run {α : Type} [Inhabited α] (M : Algebra α)
+@[equiv_exec] theorem forward_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (input output : RegionName) (stride B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem input (s.pids 0 * stride + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (forward input output stride B) s = some t ∧
@@ -67,7 +67,7 @@ def readSum {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α :=
   intro r o hmiss
   exact (State.write_other _ output r (s.pids 0) o _ hmiss).trans rfl
 
-@[equiv_exec] theorem backward_run {α : Type} [Inhabited α] (M : Algebra α)
+@[equiv_exec] theorem backward_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (input output : RegionName) (stride B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem input (s.pids 0 * stride + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (backward input output stride B) s = some t ∧
