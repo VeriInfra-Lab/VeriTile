@@ -76,7 +76,9 @@ Triton 3.7.1, RTX 4090, 9960 launches.
   context that stops also fails the launches after it in the same worker;
   the 150 such launches were run again, each in its own process, and agree.
 - The 4 are `-h` and `tl.abs(h)` for an int16 -32768 widened to int64: the
-  model and Triton's LLVM IR give -32768, the generated PTX gives 32768.
+  model, Triton's LLVM IR and its PTX (`neg.s16`, `cvt.s64.s16`) give
+  -32768; the optimizer of NVIDIA's assembler ptxas turns it into 32768.
+  With `DISABLE_PTXAS_OPT=1` the GPU gives -32768 and the 4 agree.
 - "No value" is an access before the start of a tensor, a shift by the width
   or more or by a negative count, a division by zero, the least value divided
   by -1 and a negative float converted to an unsigned type, all undefined in

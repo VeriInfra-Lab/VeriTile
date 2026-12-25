@@ -2241,12 +2241,14 @@ once differed. The comparison is of acceptance, not of computed values.
   3.7.1 emits: `sub i16 0, %h` (or `llvm.abs.i16(%h, false)`) followed by
   `sext i16 … to i64`, both defined at -32768. On an RTX 4090 the result
   stored through an int16 pointer is -32768, and the widened one stored
-  through an int64 pointer is 32768. The PTX is `neg.s16` (or `abs.s16`)
-  followed by `cvt.s64.s16`: the GPU's 16-bit register holds 32768 after
-  the negation and the conversion does not reduce it to 16 bits first.
+  through an int64 pointer is 32768 under Triton's defaults. The PTX is
+  `neg.s16` (or `abs.s16`) followed by `cvt.s64.s16`, whose value is also
+  -32768; NVIDIA's assembler, ptxas, changes it when it optimizes. With
+  `DISABLE_PTXAS_OPT=1`, one of the settings above that a theorem is
+  stated for, the GPU gives -32768 and agrees with the model.
   *Why:* the model follows the program Triton emits, and that program's
-  value is -32768; the other value arises below Triton, in how the GPU
-  runs the 16-bit instruction, and only for this one input.
+  value is -32768; the other value arises below Triton, in the ptxas
+  optimizer, and only for this one input.
 - **A tuple index whose value is not known when the kernel is read.** A
   variable may hold a tuple: `t = tl.swizzle2d(...)`, `t = tl.max(x, axis,
   return_indices=True)`, `t = a, b`, `t = (a, b)`, `t = helper(...)` for a
