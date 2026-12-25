@@ -41,46 +41,46 @@ def guarded (Input Output : RegionName) (BASE STEP TRIPS : Nat) (REVERSE : Bool)
 theorem full_program (Input Output : RegionName) (BASE STEP TRIPS : Nat) (REVERSE : Bool) :
     source Input Output BASE STEP TRIPS REVERSE = guarded Input Output BASE STEP TRIPS REVERSE := rfl
 
-theorem full_execution {α : Type} [Inhabited α] (M : Algebra α) (s : State α)
+theorem full_execution {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α)
     (Input Output : RegionName) (BASE STEP TRIPS : Nat) (REVERSE : Bool) :
     exec M (source Input Output BASE STEP TRIPS REVERSE) s =
       exec M (guarded Input Output BASE STEP TRIPS REVERSE) s := by rw [full_program]
 
-theorem full_safety {α : Type} [Inhabited α] (M : Algebra α) (s : State α)
+theorem full_safety {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α)
     (Input Output : RegionName) (BASE STEP TRIPS : Nat) (REVERSE : Bool) (bounds : RegionName → Nat) :
     Safety.traceSafeList M bounds (source Input Output BASE STEP TRIPS REVERSE).surfaceBody s ↔
       Safety.traceSafeList M bounds (guarded Input Output BASE STEP TRIPS REVERSE).surfaceBody s := by
   rw [full_program]
 
-theorem forward {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem forward {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Input" "Output" 2 3 1 Bool.false) s = some t ∧
       t.mem = (s.write "Output" 5 (.mk .int ((s.mem "Input" 0).read .int))).mem := by
   simp [source,exec,run,step,stepAlg,evalExpr,evalComputeOp,evalOp_unfold,
     Option.bind,FP.Structural.range,loop,numeric,bop,store,State.setReg,State.write,
     TileShape.allIndices,Broadcast.leftIndex,Broadcast.rightIndex,Region.cast]
 
-theorem reverse {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem reverse {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Input" "Output" 4 3 1 Bool.true) s = some t ∧
       t.mem = (s.write "Output" 1 (.mk .int ((s.mem "Input" 0).read .int))).mem := by
   simp [source,exec,run,step,stepAlg,evalExpr,evalComputeOp,evalOp_unfold,
     Option.bind,FP.Structural.range,loop,numeric,bop,store,State.setReg,State.write,
     TileShape.allIndices,Broadcast.leftIndex,Broadcast.rightIndex,Region.cast]
 
-theorem two_reverse_steps {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem two_reverse_steps {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Input" "Output" 8 3 2 Bool.true) s = some t ∧
       t.mem = (s.write "Output" 2 (.mk .int ((s.mem "Input" 0).read .int))).mem := by
   simp [source,exec,run,step,stepAlg,evalExpr,evalComputeOp,evalOp_unfold,
     Option.bind,FP.Structural.range,loop,numeric,bop,store,State.setReg,State.write,
     TileShape.allIndices,Broadcast.leftIndex,Broadcast.rightIndex,Region.cast]
 
-theorem zero_stride {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem zero_stride {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Input" "Output" 5 0 3 Bool.true) s = some t ∧
       t.mem = (s.write "Output" 5 (.mk .int ((s.mem "Input" 0).read .int))).mem := by
   simp [source,exec,run,step,stepAlg,evalExpr,evalComputeOp,evalOp_unfold,
     Option.bind,FP.Structural.range,loop,numeric,bop,store,State.setReg,State.write,
     TileShape.allIndices,Broadcast.leftIndex,Broadcast.rightIndex,Region.cast]
 
-theorem empty_loop {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem empty_loop {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Input" "Output" 7 3 0 Bool.true) s = some t ∧
       t.mem = (s.write "Output" 7 (.mk .int ((s.mem "Input" 0).read .int))).mem := by
   simp [source,exec,run,step,stepAlg,evalExpr,evalComputeOp,evalOp_unfold,
@@ -101,7 +101,7 @@ def floatingSource (Input Output : RegionName) (BASE STEP TRIPS : Nat) (REVERSE 
 
 /-- An actual FP32 read/conversion and explicit cast survive the pointer
 advance. This holds for arbitrary primitive interpretations, not just identity casts. -/
-theorem floating_casts {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem floating_casts {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (floatingSource "Input" "Output" 4 3 1 Bool.true) s = some t ∧
       t.mem = (s.write "Output" 1 (.mk .real
         (M.cast (some .fp32) .real .real

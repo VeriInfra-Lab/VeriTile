@@ -27,7 +27,7 @@ def expected {α : Type} [Inhabited α] (M : Algebra α) (s : State α) : Cell �
 
 /-- Two signed, ordered pointer advances reach row zero, column two.
 The original Python name `do`, the loaded value and the complete frame survive. -/
-theorem signed_loop {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem signed_loop {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "X" "Y") s=some t ∧
       t.mem=(s.write "Y" 0 (expected M s)).mem := by
   simp [source,expected,exec,ComputeKernel.surfaceBody,run,step,range,
@@ -61,7 +61,7 @@ def equalShape (N : Nat) : ComputeKernel :=
   }
 
 /-- Equality is established by call metadata, never assumed for two parameters. -/
-theorem equal_shape_executes {α : Type} [Inhabited α] (M : Algebra α) (s : State α) (N : Nat)
+theorem equal_shape_executes {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) (N : Nat)
     (hN : N.isPowerOfTwo) (hN' : N * N ≤ 1048576) :
     ∃ t, exec M (equalShape N) s=some t ∧ ∃ v, t.regs .real [N,N] "value"=some v := by
   simp [equalShape,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,

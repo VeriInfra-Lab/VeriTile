@@ -30,6 +30,9 @@ set_option maxHeartbeats 1600000
 def sourceEngine {α : Type} (M : Algebra α) : Algebra α :=
   M.withDefaultPrecision .fp32
 
+instance {α : Type} (M : Algebra α) [M.ExactInt] : (sourceEngine M).ExactInt := by
+  unfold sourceEngine; infer_instance
+
 private def ref (n : RegName) : Op .real [] := .ref .real [] n
 
 /-- Proof-only decomposition of the actual native source, connected by
@@ -80,7 +83,7 @@ theorem kernel_valid (x y : RegionName) (N : Nat) (hBlock : N.isPowerOfTwo)
     (hBlock' : N ≤ 1048576) : (onlineSoftmaxKernel x y N).ShapesValid := by
   simp [onlineSoftmaxKernel, ComputeKernel.surfaceBody, hBlock, hBlock']
 
-private theorem iteration {α : Type} [Inhabited α] (M : Algebra α)
+private theorem iteration {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (xReg : RegionName) (xs : Fin N → α) (origin : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((origin.mem xReg (origin.pids 0 * N + i.val)).read .real) = xs i)
     (i : Nat) (s : State α) (hi : i < N) (hs : Invariant (sourceEngine M) xs origin i s) :
@@ -96,7 +99,7 @@ private theorem iteration {α : Type} [Inhabited α] (M : Algebra α)
 /-- For any floating interpretation, the original source terminates with its
 recurrence in m/l. Even -inf and exp remain opaque; there is no hidden identity
 for initialization, no Real projection and no invented output store. -/
-theorem online_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem online_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (xReg yReg : RegionName) (xs : Fin N → α) (origin : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((origin.mem xReg (origin.pids 0 * N + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec (sourceEngine M) (normalizerSource xReg yReg N) origin = some t ∧
@@ -117,7 +120,7 @@ theorem online_run {α : Type} [Inhabited α] (M : Algebra α)
 
 /-- The read-only observation prefix also performs the full source's second
 input read, retaining its actual FP32-loaded row in register x. -/
-theorem loaded_normalizer_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem loaded_normalizer_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (x y : RegionName) (xs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem x (s.pids 0 * N + i.val)).read .real) = xs i) :
@@ -160,7 +163,7 @@ def normalizedValue {α : Type} (M : Algebra α) (x m l : α) : α :=
 
 /-- Successful execution of the actual vector load and store. The load
 precedes the store, including when x and y name the same region. -/
-theorem normalization_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem normalization_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x y : RegionName) (N : Nat) (xs : Fin N → α) (s : State α) (m l : α)
     (hm : s.regs .real [] "m" = some (fun _ => m))
     (hl : s.regs .real [] "l" = some (fun _ => l))
@@ -183,7 +186,7 @@ theorem normalization_run {α : Type} [Inhabited α] (M : Algebra α)
     · exact Or.inr fun k _ => ho k.1
 
 /-- Complete online kernel: final output cells and the memory frame. -/
-theorem online_output_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem online_output_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x y : RegionName) (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (xs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem x (s.pids 0 * N + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec (sourceEngine M) (onlineSoftmaxKernel x y N) s = some t ∧
@@ -223,7 +226,7 @@ set_option maxHeartbeats 1600000
 def outputValue {α : Type} (M : Algebra α) (xs : Fin N → α) (i : Fin N) : α :=
   M.binary none .real .div (shifted M xs i) (rowSum M (shifted M xs))
 
-theorem batch_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem batch_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x y : RegionName) (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N) (xs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem x (s.pids 0 * N + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec (sourceEngine M) (stableSoftmaxKernel x y N) s = some t ∧
@@ -256,7 +259,10 @@ open OnlineSoftmaxFPExecution
 
 def engine {α : Type} (M : Algebra α) : Algebra α := M.withDefaultPrecision .fp32
 
-theorem recurrence_state {α : Type} (M : Algebra α) (xs : Nat → α) (N i : Nat) (hi : i ≤ N) :
+instance {α : Type} (M : Algebra α) [M.ExactInt] : (engine M).ExactInt := by
+  unfold engine; infer_instance
+
+theorem recurrence_state {α : Type} (M : Algebra α) [M.ExactInt] (xs : Nat → α) (N i : Nat) (hi : i ≤ N) :
     recurrence (sourceEngine M) (fun k : Fin N => xs k.val) i = FP.OnlineSoftmax.state M xs i := by
   induction i with
   | zero => rfl
@@ -270,14 +276,14 @@ def rowExpressions (x : RegionName) (N i : Nat) : Expr MemoryInput :=
 def rowValues {α : Type} [Inhabited α] (M : Algebra α) (s : State α) (x : RegionName) (N i : Nat) : α :=
   M.fp32Load ((s.mem x (s.pids 0 * N + i)).read .real)
 
-@[simp] theorem eval_row {α : Type} [Inhabited α] (M : Algebra α) (s : State α)
+@[simp] theorem eval_row {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α)
     (x : RegionName) (N i : Nat) :
     (rowExpressions x N i).eval M (MemoryInput.read s) = rowValues M s x N i := rfl
 
 def requirements (x : RegionName) (N : Nat) : Condition :=
   FP.OnlineSoftmaxConditions.iterations (FP.GuardExpression.algebra MemoryInput) (rowExpressions x N) N
 
-theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α)
+theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α)
     (s : State α) (x : RegionName) (N : Nat) :
     (requirements x N).Holds M D s ↔ FP.OnlineSoftmax.IterationDomain M D (rowValues M s x N) N := by
   unfold requirements Condition.Holds
@@ -287,7 +293,7 @@ theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) (D : Doma
 /-- The actual final registers recover the unshifted prefix sum, with the
 original loop's full memory preservation and unchanged program IDs. No output
 store, maximum equality or whole-recurrence numerical assumption is supplied. -/
-theorem original_recovery_run {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem original_recovery_run {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α)
     (x y : RegionName) (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N) (hExp : FP.SoftmaxShift.LibdeviceExpSub M D)
     (hd : (requirements x N).Holds M D s) :
@@ -334,7 +340,7 @@ structure ComparisonDomain {α : Type} (M : Algebra α) (D : Domain α)
   schedule : FP.ReductionSchedule.ScheduleDomain M D
     (FP.SoftmaxShift.exponentials M (fun i : Fin N => xs i.val)) (prefixPlan N) (rowPlan plans N)
 
-theorem normalized_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem normalized_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α)
     (xs : Nat → α) (N : Nat) (hN : 0 < N) (plans : Schedules)
     (hExp : FP.SoftmaxShift.LibdeviceExpSub M D) (hd : ComparisonDomain M D xs N plans) (i : Fin N) :
@@ -364,7 +370,7 @@ def requirements (x : RegionName) (N : Nat) (plans : Schedules) : Condition :=
     FP.SoftmaxShift.checks M row (center M row) (rowPlan plans N).tree,
     FP.WelfordConditions.schedule M (FP.SoftmaxShift.exponentials M row) (prefixPlan N) (rowPlan plans N)]
 
-theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α)
+theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α)
     (s : State α) (x : RegionName) (N : Nat) (plans : Schedules) :
     (requirements x N plans).Holds M D s ↔ ComparisonDomain M D (rowValues M s x N) N plans := by
   have hstate := FP.OnlineSoftmaxConditions.eval_state M (MemoryInput.read s) (rowExpressions x N) N
@@ -391,7 +397,7 @@ theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) (D : Doma
 /-- Preserve both original executions. The batch writes its original real
 cells and frames other memory; the online loop only computes registers and
 preserves all memory. The comparison observes their normalized numerical values. -/
-theorem original_normalization_runs {α : Type} [Inhabited α] (R : FP.Exponential.Rules) (M : Algebra α)
+theorem original_normalization_runs {α : Type} [Inhabited α] (R : FP.Exponential.Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
     (x y : RegionName) (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N)
     (hd : (requirements x N plans).Holds M D s) :
@@ -420,7 +426,7 @@ theorem original_normalization_runs {α : Type} [Inhabited α] (R : FP.Exponenti
 
 /-- The online source has no reduction operation. Expanding the batch sum
 schedule therefore leaves its scalar recurrence unchanged. -/
-theorem scheduled_recurrence {α : Type} (M : Algebra α) (plans : Schedules)
+theorem scheduled_recurrence {α : Type} (M : Algebra α) [M.ExactInt] (plans : Schedules)
     (xs : Nat → α) (N i : Nat) (hi : i ≤ N) :
     OnlineSoftmaxFPExecution.recurrence (OnlineSoftmaxFPExecution.sourceEngine (FP.ScalarReduction.algebra M plans))
       (fun k : Fin N => xs k.val) i = FP.OnlineSoftmax.state M xs i := by
@@ -468,7 +474,7 @@ set_option maxHeartbeats 1600000 in
 theorem observed_equivalent (R : FP.Exponential.Rules) (x y : RegionName)
     (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N) :
     FP.ObservedRow.Equivalent R.assumptions (batchOutput x y N) (normalizedOnline x y N) := by
-  intro α _ M D hM plans s hd
+  intro α _ M _ D hM plans s hd
   let xs := rowValues M s x N
   obtain ⟨a, ha, hva, hfa⟩ := OnlineSoftmaxFPBatch.batch_run (hBlock := hBlock) (hBlock' := hBlock') (FP.ScalarReduction.algebra M plans)
     x y N hN (fun i : Fin N => xs i.val) s (fun _ => rfl)
@@ -520,7 +526,7 @@ theorem output_equivalent (R : FP.Exponential.Rules) (x y : RegionName)
     (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N) :
     FP.Scheduled.Equivalent₁ R.assumptions (batch x y N) (online x y N) := by
   refine ⟨by simp [batch, IO₁PrivateScratch], by simp [online, batch, IO₁PrivateScratch], ?_⟩
-  intro α _ M D hM plans s hd
+  intro α _ M _ D hM plans s hd
   let xs := rowValues M s x N
   obtain ⟨a, ha, hva, hfa⟩ := OnlineSoftmaxFPBatch.batch_run (hBlock := hBlock) (hBlock' := hBlock') (FP.ScalarReduction.algebra M plans)
     x y N hN (fun i : Fin N => xs i.val) s (fun _ => rfl)

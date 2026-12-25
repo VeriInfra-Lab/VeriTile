@@ -1,11 +1,9 @@
 import bench.examples.HyperConnectionsDepth.Proofs.FPProblem
 import bench.examples.HyperConnectionsDepth.Proofs.LegacyFPEquiv
-import VeriTile.Triton.Float.Rounded.StrictLaunches
-import VeriTile.Triton.Float.Rounded.Roundings
-import VeriTile.Triton.Float.Rounded.MaskedBinaryAdd
+import VeriTile.Triton.Float.Rounded.KernelRun
 
 namespace VeriTile.Bench.Examples.HyperConnectionsDepth.RoundedFP
-open VeriTile Triton FP.Structural RoundedExt SingleLaunch
+open VeriTile Triton FP.Structural RoundedExt RoundedKernelPair
 open VeriTile.Bench.Examples.HyperConnectionsDepth.Kernels
 open scoped VeriTile.Spec
 noncomputable section
@@ -14,13 +12,13 @@ set_option maxHeartbeats 6000000
 set_option linter.unusedSimpArgs false
 
 private def Good (M : Algebra Ext) : Prop := ∀ p d a b,M.binary p d .add a b=M.binary p d .add b a
-private theorem good_model (r : Rounding) (plans : Plans) : Good (RoundedKernelPair.backend r plans) := by
+private theorem good_model (r : Rounding) (plans : Plans) : Good (backend r plans) := by
   intro p d a b
   change r.apply _ p d (a.add b)=r.apply _ p d (b.add a)
   congr 1
   cases a <;> cases b <;> simp [Ext.add, add_comm,Ext.positive,Ext.isZero,Bool.or_comm,Bool.beq_comm]
 
-private def leftExecution (M : Algebra Ext) (tau : ℝ) (s : State Ext) :
+private def leftExecution (M : Algebra Ext) [M.ExactInt] (tau : ℝ) (s : State Ext) :
     {t : State Ext // FP.Structural.exec M (originalKernel tau) s=some t} := by
   refine ⟨?_,?_⟩
   swap
@@ -29,7 +27,7 @@ private def leftExecution (M : Algebra Ext) (tau : ℝ) (s : State Ext) :
     TileShape.allIndices]
   rfl
 
-private def rightExecution (M : Algebra Ext) (tau : ℝ) (s : State Ext) :
+private def rightExecution (M : Algebra Ext) [M.ExactInt] (tau : ℝ) (s : State Ext) :
     {t : State Ext // FP.Structural.exec M (optimizedKernel tau) s=some t} := by
   refine ⟨?_,?_⟩
   swap
@@ -38,83 +36,82 @@ private def rightExecution (M : Algebra Ext) (tau : ℝ) (s : State Ext) :
     TileShape.allIndices]
   rfl
 
-private theorem sameMemory (M : Algebra Ext) (good : Good M) (tau : ℝ) (s : State Ext) :
+private theorem sameMemory (M : Algebra Ext) [M.ExactInt] (good : Good M) (tau : ℝ) (s : State Ext) :
     (leftExecution M tau s).val.mem = (rightExecution M tau s).val.mem := by
   simp only [leftExecution,rightExecution,State.write,State.setReg_mem]
   funext r o
   split_ifs <;> first | rw [good] | rfl
 
-private theorem both_safe (M : Algebra Ext) (tau : ℝ) (s : State Ext) (bounds : RegionName→Nat)
-    (pid : s.pids 0=0)
-    (h0 : 0<bounds "res_mix")
-    (h1 : 0<bounds "branch_out")
+private theorem unit_lt (j : TileIndex [1]) : 0 + TileShape.linearIndex [1] j < 1 := by
+  rw [linearIndex_flat, Nat.zero_add]
+  exact j.1.isLt
+
+private theorem no_overflow (M : Algebra Ext) (tau : ℝ) (s : State Ext) (hw : s.pids 0 < 2147483648) :
+    NoOverflow M (originalKernel tau) s ∧ NoOverflow M (optimizedKernel tau) s := by
+  constructor <;>
+    structural_no_overflow [originalKernel, scalarKernel, optimizedKernel, hw]
+
+private theorem both_safe (M : Algebra Ext) [M.ExactInt] (tau : ℝ) (s : State Ext) (bounds : RegionName→Nat)
+    (h0 : s.pids 0<bounds "res_mix")
+    (h1 : s.pids 0<bounds "branch_out")
     (h2 : 0<bounds "h_post")
-    (h3 : 0<bounds "out")
+    (h3 : s.pids 0<bounds "out")
     : TraceSafe M bounds (originalKernel tau) s ∧ TraceSafe M bounds (optimizedKernel tau) s := by
   constructor <;>
     simp [TraceSafe,originalKernel,scalarKernel,optimizedKernel,ComputeKernel.surfaceBody,
       Safety.traceSafeList_unfold,Safety.stepSafe_unfold,Safety.safeExpr_unfold,Safety.safeCompute_unfold,
       Safety.safeOp_unfold,Safety.safeAddress_unfold,Safety.safeMask_unfold,Safety.addressSafe_unfold,
       Safety.maskActive_unfold,step,evalExpr,evalComputeOp,evalOp_unfold,Option.bind,numeric,bop,
-      store,Region.cast,State.setReg,ComputeDType.eraseDType,TileShape.allIndices,pid,h0,h1,h2,h3]
+      store,Region.cast,State.setReg,ComputeDType.eraseDType,TileShape.allIndices,h0,h1,h2,h3]
 
-private theorem frame_left (M : Algebra Ext) (tau : ℝ) (s : State Ext)
-    (pid : s.pids 0=0) (vals : (IO.FP.io Ext tau).Inputs) :
-    (IO.FP.io Ext tau).Frame vals s (leftExecution M tau s).val := by
+private theorem frame_left (M : Algebra Ext) [M.ExactInt] (tau : ℝ) (s : State Ext)
+    (vals : (IO.FP.io Ext tau (s.pids 0)).Inputs) :
+    (IO.FP.io Ext tau (s.pids 0)).Frame vals s (leftExecution M tau s).val := by
   intro r o outside
-  have h0 : r≠"out" ∨ o≠s.pids 0 := by
-    have h := outside.1 (0:Fin 1) (0,()) trivial
-    change r ≠ "out" ∨ o ≠ 0 at h
-    simpa [pid] using h
+  have h0 : r≠"out" ∨ o≠s.pids 0 :=
+    outside.1 (0:Fin 1) (0,()) trivial
   simp only [leftExecution]
   rw [State.write_other _ "out" r _ o _ h0]
 
-theorem complete_scalar (tau : ℝ) (R : Rules) : original tau ≡[R] candidate tau := by
-  apply RoundedKernelPair.of_strict_on R.assumptions (original tau) (candidate tau) rfl rfl rfl Good good_model
-  intro M good allowed vals dom bounds hb initial cells
-  let s : State Ext := {initial with pids:=fun _=>0}
-  have pid : s.pids 0=0 := rfl
-  have h0 : 0<bounds "res_mix" := hb.2.1 (0:Fin 3) (0,()) trivial
-  have h1 : 0<bounds "branch_out" := hb.2.1 (1:Fin 3) (0,()) trivial
-  have h2 : 0<bounds "h_post" := hb.2.1 (2:Fin 3) (0,()) trivial
-  have h3 : 0<bounds "out" := hb.2.2.1 (0:Fin 1) (0,()) trivial
-  have safe:=both_safe M tau s bounds pid h0 h1 h2 h3
-  let a := (leftExecution M tau s).val
-  let b := (rightExecution M tau s).val
-  have mem : a.mem=b.mem := sameMemory M good tau s
-  have frame : (IO.FP.io Ext tau).Frame vals initial a := frame_left M tau s pid vals
-  refine ⟨?_,?_,a,b,?_,?_,?_,frame,?_⟩
-  · change ScheduleSafe bounds [{kernel:=originalKernel tau,backend:=M,pids:=fun _=>0}] initial
-    rw [scheduleSafe_singleton];exact safe.1
-  · change ScheduleSafe bounds [{kernel:=optimizedKernel tau,backend:=M,pids:=fun _=>0}] initial
-    rw [scheduleSafe_singleton];exact safe.2
-  · change runSchedule [{kernel:=originalKernel tau,backend:=M,pids:=fun _=>0}] initial=some a
-    rw [runSchedule_singleton];exact (leftExecution M tau s).property
-  · change runSchedule [{kernel:=optimizedKernel tau,backend:=M,pids:=fun _=>0}] initial=some b
-    rw [runSchedule_singleton];exact (rightExecution M tau s).property
-  · intro o j act
-    change mapCell id (a.mem _ _)=mapCell id (b.mem _ _)
-    rw [mem]
-  · intro r o h;rw [←mem];exact frame r o h
+/-- Triton compiles both kernels; neither has a size parameter. -/
+private theorem sizes (tau : ℝ) :
+    (originalKernel tau).StandardSizes ∧ (optimizedKernel tau).StandardSizes := by
+  refine ⟨?_, ?_⟩ <;> constructor <;>
+    simp [originalKernel, scalarKernel, optimizedKernel, ComputeKernel.surfaceBody, TileShape.eraseAxis]
 
-theorem legal_inputs_scalar (tau : ℝ) :
-    ∃ r : Rounding, AdmitsTable r ∧ ∃ vals : (IO.FP.io Ext tau).Inputs,
-      IO.FP.admissible tau vals ∧ StandardInputs (IO.FP.io Ext tau) vals ∧
-      ∃ b s,(IO.FP.io Ext tau).InBounds b vals ∧ (IO.FP.io Ext tau).InputCells vals s := by
-  classical
-  let io:=IO.FP.io Ext tau
-  let vals:io.Inputs:=fun k _=>defaultValue io.inputs[k].dtype
-  let s:State Ext:={mem:=fun _ _=>.mk .real (.fin 0),regs:=fun _ _ _=>none,pids:=fun _=>0,numPids:=fun _=>1,undef:=fun d _ _=>defaultValue d}
-  let b (rg : RegionName):=if rg∈io.buffers then 1 else 0
-  refine ⟨nearestExactSingle,nearestExactSingle_admitsTable,vals,trivial,?_,b,s,?_,?_⟩
-  · intro k j act;change Fin 3 at k;fin_cases k <;> exact ⟨0,rfl,by norm_num [standardBound]⟩
-  · refine ⟨fun rg hn=>if_neg hn,?_,?_,?_⟩
-    · intro k j act;change Fin 3 at k;fin_cases k <;>
-        (change TileIndex [1] at j;have e : j=(0,()) := Subsingleton.elim _ _;subst j;change 0<1;decide)
-    · intro k j act;change Fin 1 at k;fin_cases k <;>
-        (change TileIndex [1] at j;have e : j=(0,()) := Subsingleton.elim _ _;subst j;change 0<1;decide)
-    · intro k;exact k.elim0
-  · intro k j act;change Fin 3 at k;fin_cases k <;> rfl
+theorem complete_scalar (tau : ℝ) (M : TritonConfig) (R : Rules) :
+    original tau ≡[M, R] candidate tau := by
+  refine of_kernels M R rfl rfl rfl (fun _ => (sizes tau).2) ?_
+  intro r ok plans pid vals adm std launch size bounds inb s hs cells
+  obtain rfl : s.pids 0 = pid := by rw [hs]; rfl
+  have hw : s.pids 0 < 2147483648 := launch.write (0 : Fin 1) (0, ())
+  have h0 : s.pids 0 < bounds "res_mix" := inb.2.1 (0 : Fin 3) (0, ()) trivial
+  have h1 : s.pids 0 < bounds "branch_out" := inb.2.1 (1 : Fin 3) (0, ()) trivial
+  have h2 : 0 < bounds "h_post" := inb.2.1 (2 : Fin 3) (0, ()) trivial
+  have h3 : s.pids 0 < bounds "out" := inb.2.2.1 (0 : Fin 1) (0, ()) trivial
+  let A := backend r plans
+  have no := no_overflow A tau s hw
+  have safe := both_safe A tau s bounds h0 h1 h2 h3
+  let a := (leftExecution A tau s).val
+  let b := (rightExecution A tau s).val
+  have mem : a.mem = b.mem := sameMemory A (good_model r plans) tau s
+  have frame : (IO.FP.io Ext tau (s.pids 0)).Frame vals s a := frame_left A tau s vals
+  refine ⟨no.1, no.2, safe.1, safe.2, a, b, (leftExecution A tau s).property,
+    (rightExecution A tau s).property, ?_, frame, ?_⟩
+  · intro o j _; rw [mem]
+  · intro rg off outside; rw [← mem]; exact frame rg off outside
+
+/-- The original has a standard launch. -/
+theorem legal_inputs_scalar (tau : ℝ) : (original tau).HasStandardLaunch := by
+  refine (original tau).hasStandardLaunch_of_zero 0 1 (by omega) ?_ (fun _ => trivial) ?_ ?_ ?_ ?_ ?_
+  · intro k; change Fin 3 at k; fin_cases k <;> rfl
+  · intro _ l hl
+    rw [List.mem_singleton.mp hl]
+    exact (sizes tau).1
+  · intro k _ j; change Fin 3 at k; fin_cases k <;> exact unit_lt j
+  · intro k _ j; change Fin 1 at k; fin_cases k <;> exact unit_lt j
+  · intro k; exact k.elim0
+  · simp [IO.FP.io, Fin.forall_fin_succ]
 
 #axiomsClean complete_scalar
 #axiomsClean legal_inputs_scalar

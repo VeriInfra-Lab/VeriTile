@@ -1,11 +1,11 @@
 import bench.examples.LogExp.Proofs.FPProblem
 import bench.examples.LogExp.Proofs.LegacyFPEquiv
-import VeriTile.Triton.Float.Rounded.StrictLaunches
+import VeriTile.Triton.Float.Rounded.KernelRun
 import bench.examples.LogExp.Proofs.RoundedValues
 import VeriTile.Meta.Disprove
 
 namespace VeriTile.Bench.Examples.LogExp.RoundedFP
-open VeriTile Triton FP.Structural RoundedExt SingleLaunch
+open VeriTile Triton FP.Structural RoundedExt RoundedKernelPair
 open VeriTile.Bench.Examples.LogExp
 open VeriTile.Bench.Examples.LogExp.FPEquiv
 open RoundedExt.Single (back plans)
@@ -16,7 +16,7 @@ set_option maxHeartbeats 6000000
 set_option maxRecDepth 24000
 set_option linter.unusedSimpArgs false
 
-private def vals : (IO.FP.io Ext 1).Inputs := fun k _ => by
+private def vals : (IO.FP.io Ext 1 0).Inputs := fun k _ => by
   have eq : k = (0 : Fin 1) := Fin.eq_zero k
   subst k
   exact Ext.fin 1
@@ -24,24 +24,25 @@ private def bounds (r : RegionName) : Nat := if r="x" ∨ r="y" then 1 else 0
 private def initial : State Ext :=
   {mem:=fun _ _=>.mk .real (.fin 1),regs:=fun _ _ _=>none,pids:=fun _=>0,
     numPids:=fun _=>1,undef:=fun d _ _=>defaultValue d}
-private def g : LaunchProgram := {pids:=fun _=>0}
+/-- The memory of `initial`, as program 0 finds it. -/
+private def start : State Ext := {initial with pids := axis0 0}
 private abbrev left := log_expKernel "x" "y" 1
 private abbrev right := log_exp_guardedKernel "x" "y" 1
 
-private theorem input_standard : StandardInputs (IO.FP.io Ext 1) vals := by
+private theorem input_standard : StandardInputs (IO.FP.io Ext 1 0) vals := by
   intro k j a;change Fin 1 at k;fin_cases k
   exact ⟨1,rfl,by norm_num [standardBound]⟩
 
-private theorem input_bounds : (IO.FP.io Ext 1).InBounds bounds vals := by
+private theorem input_bounds : (IO.FP.io Ext 1 0).InBounds bounds vals := by
   refine ⟨?_,?_,?_,?_⟩
   · intro r h
     change r∉(["x","y"]:List RegionName) at h
     simp [bounds,show r≠"x" from fun e=>h (by simp [e]),show r≠"y" from fun e=>h (by simp [e])]
-  · intro k j a;change Fin 1 at k;fin_cases k;change TileShape.linearIndex [1] j < 1; simpa [TileShape.linearIndex,TileShape.product] using j.1.isLt
-  · intro k j a;change Fin 1 at k;fin_cases k;change TileShape.linearIndex [1] j < 1; simpa [TileShape.linearIndex,TileShape.product] using j.1.isLt
+  · intro k j a;change Fin 1 at k;fin_cases k;exact flat_lt j
+  · intro k j a;change Fin 1 at k;fin_cases k;exact flat_lt j
   · intro k;exact k.elim0
 
-private theorem input_cells : (IO.FP.io Ext 1).InputCells vals initial := by
+private theorem input_cells : (IO.FP.io Ext 1 0).InputCells vals initial := by
   intro k j a;change Fin 1 at k;fin_cases k;rfl
 
 private theorem load_one : back.fp32Load (.fin 1) = .fin 1 := Single.back_load 1 |>.trans Single.one24
@@ -55,9 +56,9 @@ private theorem right_value : output back (FP.LogExp.value .libdevice back Ext.l
     nearestExactSingle,exactSingle,arith,format,nearest,kindFormat]
   all_goals norm_num
 
-private theorem actual_left : ∃ t, exec back left (g.on left back |>.initial initial) = some t ∧
+private theorem actual_left : ∃ t, exec back left start = some t ∧
     t.mem "y" 0 = Cell.mk .real (.fin (1 - 1/(2:ℝ)^24)) := by
-  obtain ⟨t,ran,values,_⟩ := original_run back "x" "y" 1 ⟨0, rfl⟩ (by decide) (g.on left back |>.initial initial) (fun _=>.fin 1) (fun _=>rfl)
+  obtain ⟨t,ran,values,_⟩ := original_run back "x" "y" 1 ⟨0, rfl⟩ (by decide) start (fun _=>.fin 1) (fun _=>rfl)
   refine ⟨t,?_,?_⟩
   · -- Source operations have explicit fp32 tags.
     simpa [left,log_expKernel,FP.Structural.exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -67,9 +68,9 @@ private theorem actual_left : ∃ t, exec back left (g.on left back |>.initial i
     rw [loaded,load_one,left_value] at e
     exact e
 
-private theorem actual_right : ∃ t, exec back right (g.on right back |>.initial initial) = some t ∧
+private theorem actual_right : ∃ t, exec back right start = some t ∧
     t.mem "y" 0 = Cell.mk .real (.fin 1) := by
-  obtain ⟨t,ran,values,_⟩:=optimized_run back Ext.lt Ext.le rfl rfl "x" "y" 1 ⟨0, rfl⟩ (by decide) (g.on right back |>.initial initial) (fun _=>.fin 1) (fun _=>rfl)
+  obtain ⟨t,ran,values,_⟩:=optimized_run back Ext.lt Ext.le rfl rfl "x" "y" 1 ⟨0, rfl⟩ (by decide) start (fun _=>.fin 1) (fun _=>rfl)
   refine ⟨t,?_,?_⟩
   · have lt : back.compareLt none .real = back.compareLt (some .fp32) .real := rfl
     have le : back.compareLe none .real = back.compareLe (some .fp32) .real := rfl
@@ -92,46 +93,57 @@ private theorem actual_right : ∃ t, exec back right (g.on right back |>.initia
     exact e
 
 private theorem both_safe :
-    TraceSafe back bounds left (g.on left back |>.initial initial) ∧
-      TraceSafe back bounds right (g.on right back |>.initial initial) := by
+    TraceSafe back bounds left start ∧
+      TraceSafe back bounds right start := by
   constructor <;>
     simp [TraceSafe,log_expKernel,log_exp_guardedKernel,ComputeKernel.surfaceBody,
       Safety.traceSafeList_unfold,Safety.stepSafe_unfold,Safety.safeExpr_unfold,Safety.safeCompute_unfold,
       Safety.safeOp_unfold,Safety.safeAddress_unfold,Safety.safeMask_unfold,Safety.addressSafe_unfold,
       Safety.maskActive_unfold,run,step,evalExpr,evalComputeOp,evalOp_unfold,Option.bind,
-      numeric,numericLt,numericLe,bop,TileShape.axisDim,TileShape.eraseAxis,g,LaunchProgram.on,Invocation.initial,
+      numeric,numericLt,numericLe,bop,TileShape.axisDim,TileShape.eraseAxis,start,axis0,
       initial,bounds,State.setReg,store,Region.cast,ComputeDType.eraseDType,
       back,FP.ScalarReduction.algebra,algebraOf]
   all_goals rfl
 
-theorem strong_counterexample : ((original 1).pair (candidate 1)).Inequivalent := by
+private theorem cmp_lt (p : Option ComputeDType) (d : FloatDType) :
+    (back.withInt .strict).compareLt p d = some Ext.lt := rfl
+private theorem cmp_le (p : Option ComputeDType) (d : FloatDType) :
+    (back.withInt .strict).compareLe p d = some Ext.le := rfl
+
+private theorem no_overflow : NoOverflow back left start ∧ NoOverflow back right start := by
+  have pid : start.pids 0 = 0 := rfl
+  have pow : (1).isPowerOfTwo := ⟨0, rfl⟩
+  constructor <;>
+    structural_no_overflow [log_expKernel, log_exp_guardedKernel, pid, pow, cmp_lt, cmp_le]
+
+/-- The original is launched as Triton launches it. -/
+private theorem standard : StandardLaunch (IO.FP.io Ext 1 0) vals [KernelLaunch.at left 0] := by
+  refine ⟨fun l hl => ?_, fun k j => ?_, fun k j => ?_, fun k => k.elim0⟩
+  · rw [List.mem_singleton.mp hl]
+    have pow : (1).isPowerOfTwo := ⟨0, rfl⟩
+    constructor <;> simp [KernelLaunch.at, log_expKernel, log_exp_guardedKernel, ComputeKernel.surfaceBody, ComputeKernel.seq,
+      TileShape.eraseAxis, NumericDType.sub, pow]
+  · change Fin 1 at k; fin_cases k; exact (flat_lt j).trans_le (by norm_num)
+  · change Fin 1 at k; fin_cases k; exact (flat_lt (base := 1) j).trans_le (by norm_num)
+
+theorem strong_counterexample (M : TritonConfig) :
+    ((original 1).pair (candidate 1) 0).Inequivalent M := by
   obtain ⟨a,ar,ac⟩:=actual_left
   obtain ⟨b,br,bc⟩:=actual_right
-  let xs := [(left,g)]
-  have serial : Serialization ((original 1).launches vals) xs :=
-    (RoundedKernelPair.serialization_one_program _ _ _).mpr rfl
-  refine ⟨nearestExactSingle,nearestExactSingle_admitsTable,plans,vals,trivial,input_standard,bounds,initial,
-    input_bounds,input_cells,xs,serial,?_,a,?_,?_⟩
-  · exact ⟨both_safe.1,by intros;trivial⟩
-  · change (exec back left (g.on left back |>.initial initial)).bind some=some a
-    rw [ar];rfl
-  · intro ys hs
-    have e : ys=[(right,g)] := (RoundedKernelPair.serialization_one_program _ _ _).mp hs
-    subst ys
-    refine ⟨⟨both_safe.2,by intros;trivial⟩,b,?_,(0:Fin 1),(0,()),trivial,?_⟩
-    · change (exec back right (g.on right back |>.initial initial)).bind some=some b
-      rw [br];rfl
-    · change mapCell id (a.mem "y" 0) ≠ mapCell id (b.mem "y" 0)
-      rw [ac,bc]
-      intro h
-      have q := congrArg (fun c : Cell Ext => c.read .real) h
-      change Ext.fin (1-1/(2:ℝ)^24) = Ext.fin 1 at q
-      have h := Ext.fin.inj q
-      norm_num at h
+  refine inequivalent_of_kernels M 0 rfl rfl nearestExactSingle nearestExactSingle_admitsTable plans vals
+    (trivial) input_standard standard bounds start input_bounds input_cells rfl
+    ⟨no_overflow.1,no_overflow.2,both_safe.1,both_safe.2,a,b,ar,br,(0:Fin 1),(0,()),trivial,?_⟩
+  change mapCell id (a.mem "y" 0) ≠ mapCell id (b.mem "y" 0)
+  rw [ac,bc]
+  intro h
+  have q := congrArg (fun c : Cell Ext => c.read .real) h
+  change Ext.fin (1-1/(2:ℝ)^24) = Ext.fin 1 at q
+  have h := Ext.fin.inj q
+  norm_num at h
 
-theorem inequivalence_proof (R : Rules) : ¬ (original 1 ≡[R] candidate 1) := by
-  intro claim
-  exact RoundedKernelPair.refutes R strong_counterexample claim
+theorem inequivalence_proof (M : TritonConfig) (R : Rules) :
+    ¬ (original 1 ≡[M, R] candidate 1) :=
+  refutes M R 0 (strong_counterexample M)
 
 #axiomsClean strong_counterexample
 #axiomsClean inequivalence_proof

@@ -8,9 +8,14 @@ rounded-real model.
 Values are extended reals. Every primitive is its exact real function followed
 by one rounding. A rule table constrains the rounding function: a rounding
 *admits* a table when every rule of the table holds for it on guarded operands.
-`p ≡[R] q` then says that the two kernels have the same public outputs under
-every rounding that admits `R`, on every admissible input within the standard
-bound. A counterexample must likewise live in a rounding that admits `R`.
+Integers are those of Triton 3.7.1 in a configuration `M`, as in the
+correctness statement `io ⊨[M] f`.
+
+`p ≡[M, R] q` then says that in every standard launch of `p` the kernel `q` has
+the same public outputs as `p` in configuration `M`, under every rounding that
+admits `R`, on every admissible input within the standard bound. A
+counterexample must likewise live in a standard launch and in a rounding that
+admits `R`.
 
 The table has the eleven scalar fp32 rules, fused multiply-add contraction and
 zero accumulation in tensor cores (`MMA-ADD-ZERO`). -/
@@ -128,15 +133,18 @@ theorem admitsRules_iff (R : Rules) (r : Rounding) :
     | none => simp [FP.ScalarArithmetic.Atom.entry?, hrep] at he
     | some row => simp [FP.ScalarArithmetic.Atom.Available, hrep]
 
-/-! ### Programs and the meaning of `≡[R]` -/
+/-! ### Programs and the meaning of `≡[M, R]` -/
 
 /-- The kernel launches of one side, computed from the task's public inputs,
-together with the storage precision of its outputs. A launch carries its
-programs with their runtime register arguments, program ids and grid sizes;
-launches run in order and the programs of a launch in any order. The IO and
-the input contract are shared by both sides of a pair. -/
-structure Program (io : ProgramIO Ext Ext) (admissible : io.Inputs → Prop) where
-  launches : io.Inputs → List KernelLaunch
+together with the storage precision of its outputs. `io i` are the public
+windows at the index `i`, for a one-program kernel the program id: a program
+reads and writes windows that depend on its id. A launch carries its programs
+with their runtime register arguments, program ids and grid sizes; launches
+run in order and the programs of a launch in any order. The IO and the input
+contract are shared by both sides of a pair. -/
+structure Program {ι : Type} (io : ι → ProgramIO Ext Ext)
+    (admissible : (i : ι) → (io i).Inputs → Prop) where
+  launches : (i : ι) → (io i).Inputs → List KernelLaunch
   outputPrecision : List TileDType
 
 /-- The real number an extended value denotes; infinities and NaN read as `0`.
@@ -146,122 +154,82 @@ def decode : Ext → ℝ
   | .fin y => y
   | _ => 0
 
-variable {io : ProgramIO Ext Ext} {admissible : io.Inputs → Prop}
+variable {ι : Type} {io : ι → ProgramIO Ext Ext} {admissible : (i : ι) → (io i).Inputs → Prop}
 
-/-- The pair formed by two programs over the same IO and input contract. -/
-def Program.pair (p q : Program io admissible) : Pair :=
-  ⟨io, admissible, p.launches, q.launches⟩
+/-- The pair formed by two programs at the index `i`. -/
+def Program.pair (p q : Program io admissible) (i : ι) : Pair :=
+  ⟨io i, admissible i, p.launches i, q.launches i⟩
 
-@[simp] theorem Program.pair_io (p q : Program io admissible) : (p.pair q).io = io := rfl
+@[simp] theorem Program.pair_io (p q : Program io admissible) (i : ι) : (p.pair q i).io = io i := rfl
 
-@[simp] theorem Program.pair_original (p q : Program io admissible) :
-    (p.pair q).original = p.launches := rfl
+@[simp] theorem Program.pair_original (p q : Program io admissible) (i : ι) :
+    (p.pair q i).original = p.launches i := rfl
 
-@[simp] theorem Program.pair_candidate (p q : Program io admissible) :
-    (p.pair q).candidate = q.launches := rfl
+@[simp] theorem Program.pair_candidate (p q : Program io admissible) (i : ι) :
+    (p.pair q i).candidate = q.launches i := rfl
 
 /-- The connection from the launches of `p` to a supplied native implementation
-of the same IO, on the backend `M`: in every order the hardware may run the
+of the same IO, on the backend `A`: in every order the hardware may run the
 launches, the lowered schedule and the native one agree on the domain, with
 execution, memory safety, output cells and the exterior frame. The native
 implementation must consist of actual source invocations. This is an open goal
 for each task; nothing in the benchmark proves it. -/
-def Program.BackendBinding (p : Program io admissible) (M : Algebra Ext) (Allowed : io.Inputs → Prop)
-    (native : ProgramIO.Implementation io (fun vals => admissible vals ∧ Allowed vals) .exactCells) :
+def Program.BackendBinding (p : Program io admissible) (A : Algebra Ext) (i : ι)
+    (Allowed : (io i).Inputs → Prop)
+    (native : ProgramIO.Implementation (io i) (fun vals => admissible i vals ∧ Allowed vals) .exactCells) :
     Prop :=
-  ∀ order : io.Inputs → List (ComputeKernel × LaunchProgram),
-    (∀ vals, Serialization (p.launches vals) (order vals)) →
+  ∀ order : (io i).Inputs → List (ComputeKernel × LaunchProgram),
+    (∀ vals, Serialization (p.launches i vals) (order vals)) →
     ProgramIO.Implementation.Equivalent
-      { schedule := fun vals => runsOn (order vals) M, observe := fun _ _ => id } native
+      { schedule := fun vals => runsOn (order vals) A, observe := fun _ _ => id } native
 
-/-- The numerical step: same public outputs under every rounding that admits
-the rules. -/
-def Numerical (rules : Spec.Assumptions FP.GuardedFragment) (p q : Program io admissible) : Prop :=
-  (p.pair q).EquivalentFor (AdmitsRules rules)
+/-- What `p ≡[M, R] q` says: both sides store their outputs in the same
+precisions, and at every index, in every standard launch of `p`, `q` has the
+outputs of `p` under every rounding that admits the rules, with Triton 3.7.1's
+integers in configuration `M`. The conditions of a standard launch are assumed
+of `p`, the original; that Triton compiles `q`, that no integer of `q` breaks
+its run and that `q` is memory safe are part of the claim. -/
+structure Equivalent (M : TritonConfig) (rules : Spec.Assumptions FP.GuardedFragment)
+    (p q : Program io admissible) : Prop where
+  outputPrecision : p.outputPrecision = q.outputPrecision
+  sameOutputs : ∀ i, (p.pair q i).EquivalentFor M (AdmitsRules rules)
 
-instance : Spec.ProgramSyntax (Program io admissible) where
-  Statement := FP.GuardedFragment
-  Signature := List TileDType
-  signature := Program.outputPrecision
-  body _ := []
-  sameContext := Eq
-  structural := some (fun _ _ => False)
-  numerical := Numerical
+@[inherit_doc Equivalent] scoped[VeriTile.Spec] notation:25 p " ≡[" M ", " R "] " q =>
+  VeriTile.Bench.RoundedKernelPair.Equivalent M R p q
 
-theorem Numerical.symm {rules : Spec.Assumptions FP.GuardedFragment} {p q : Program io admissible}
-    (h : Numerical rules p q) : Numerical rules q p := by
-  intro r ok plans vals adm std bounds inb s cells xs hxs ys hys
-  obtain ⟨sp, sq, a, b, ha, hb, same, fa, fb⟩ := h r ok plans vals adm std bounds inb s cells ys hys xs hxs
-  exact ⟨sq, sp, b, a, hb, ha, fun o j m => (same o j m).symm, fb, fa⟩
-
-theorem Numerical.trans {rules : Spec.Assumptions FP.GuardedFragment} {p m q : Program io admissible}
-    (h₁ : Numerical rules p m) (h₂ : Numerical rules m q) : Numerical rules p q := by
-  intro r ok plans vals adm std bounds inb s cells xs hxs zs hzs
-  have hys := Serialization.listed (m.launches vals)
-  obtain ⟨sp, -, a, b, ha, hb, same₁, fa, -⟩ :=
-    h₁ r ok plans vals adm std bounds inb s cells xs hxs _ hys
-  obtain ⟨-, sq, b', c, hb', hc, same₂, -, fc⟩ :=
-    h₂ r ok plans vals adm std bounds inb s cells _ hys zs hzs
+theorem Equivalent.trans {M : TritonConfig} {rules : Spec.Assumptions FP.GuardedFragment}
+    {p m q : Program io admissible} (h₁ : p ≡[M, rules] m) (h₂ : m ≡[M, rules] q) :
+    p ≡[M, rules] q := by
+  refine ⟨h₁.outputPrecision.trans h₂.outputPrecision, fun i r ok plans vals adm std launch => ?_⟩
+  obtain ⟨sizes, same₁⟩ := h₁.sameOutputs i r ok plans vals adm std launch
+  obtain ⟨sizes', same₂⟩ := h₂.sameOutputs i r ok plans vals adm std
+    ⟨sizes, launch.read, launch.write, launch.scratch⟩
+  refine ⟨sizes', fun bounds inb s cells xs hxs zs hzs => ?_⟩
+  have hys := Serialization.listed (m.launches i vals)
+  obtain ⟨sp, -, a, b, ha, hb, out₁, fa, -⟩ := same₁ bounds inb s cells xs hxs _ hys
+  obtain ⟨-, sq, b', c, hb', hc, out₂, -, fc⟩ := same₂ bounds inb s cells _ hys zs hzs
   have hbb : b = b' := Option.some.inj (hb.symm.trans hb')
   subst hbb
-  exact ⟨sp, sq, a, c, ha, hc, fun o j mask => (same₁ o j mask).trans (same₂ o j mask), fa, fc⟩
+  exact ⟨sp, sq, a, c, ha, hc, fun o j mask => (out₁ o j mask).trans (out₂ o j mask), fa, fc⟩
 
-/-- What `p ≡[rules] q` says: the output storage precisions coincide and either
-the two programs are the same or they agree under every rounding that admits
-the rules. -/
-theorem equiv_iff (rules : Spec.Assumptions FP.GuardedFragment) (p q : Program io admissible) :
-    (p ≡[rules] q) ↔ p.outputPrecision = q.outputPrecision ∧ (p = q ∨ Numerical rules p q) := by
-  constructor
-  · intro h
-    refine ⟨h.sameSignature, ?_⟩
-    have deriv : Spec.ProgramDerivation (fun _ _ : Program io admissible => False) rules p q :=
-      h.derivation
-    clear h
-    induction deriv with
-    | refl => exact Or.inl rfl
-    | «syntax» _ same _ => exact Or.inl same
-    | structural _ impossible => exact impossible.elim
-    | numerical _ step => exact Or.inr step
-    | symm _ ih =>
-      rcases ih with same | step
-      · exact Or.inl same.symm
-      · exact Or.inr step.symm
-    | trans _ _ ih₁ ih₂ =>
-      rcases ih₁ with same | step₁
-      · subst same; exact ih₂
-      · rcases ih₂ with same | step₂
-        · subst same; exact Or.inr step₁
-        · exact Or.inr (step₁.trans step₂)
-  · rintro ⟨sig, same | step⟩
-    · subst same; exact Spec.FloatingPoint.refl _
-    · exact Spec.FloatingPoint.ofNumerical (structural := fun _ _ => False) rfl sig step
+/-- Equivalence under the public rule table, one index at a time. -/
+theorem of_equivalent (M : TritonConfig) (R : Rules) {p q : Program io admissible}
+    (output : p.outputPrecision = q.outputPrecision) (h : ∀ i, (p.pair q i).Equivalent M) :
+    p ≡[M, R] q :=
+  ⟨output, fun i r ok => h i r ((admitsRules_iff R r).mp ok)⟩
 
-/-- Equivalence in the rounded-real model proves the public statement. -/
-theorem of_equivalent (R : Rules) {p q : Program io admissible}
-    (output : p.outputPrecision = q.outputPrecision) (h : (p.pair q).Equivalent) :
-    p ≡[R] q :=
-  (equiv_iff R.assumptions p q).mpr ⟨output, Or.inr fun r ok =>
-    h r ((admitsRules_iff R r).mp ok)⟩
-
-/-- A counterexample in a rounding that admits the table refutes the public
-statement. -/
-theorem refutes (R : Rules) {p q : Program io admissible} (h : (p.pair q).Inequivalent) :
-    ¬ (p ≡[R] q) := by
-  intro eqv
-  rcases ((equiv_iff R.assumptions p q).mp eqv).2 with same | step
-  · subst same
-    obtain ⟨r, -, plans, vals, -, -, bounds, s, -, -, xs, hxs, -, a, ha, rest⟩ := h
-    obtain ⟨-, b, hb, o, j, -, ne⟩ := rest xs hxs
-    have hab : a = b := Option.some.inj (ha.symm.trans hb)
-    exact ne (by rw [hab])
-  · exact (p.pair q).exclusive h fun r ok => step r ((admitsRules_iff R r).mpr ok)
+/-- A counterexample at one index, in a standard launch and in a rounding that
+admits the table, refutes the public statement. -/
+theorem refutes (M : TritonConfig) (R : Rules) {p q : Program io admissible} (i : ι)
+    (h : (p.pair q i).Inequivalent M) : ¬ (p ≡[M, R] q) := fun eqv =>
+  (p.pair q i).exclusive h fun r ok => eqv.sameOutputs i r ((admitsRules_iff R r).mpr ok)
 
 /-- Different output storage precisions already refute the public statement. -/
-theorem refutes_of_precision (R : Rules) {p q : Program io admissible}
-    (h : p.outputPrecision ≠ q.outputPrecision) : ¬ (p ≡[R] q) :=
-  fun eqv => h eqv.sameSignature
+theorem refutes_of_precision (M : TritonConfig) (R : Rules) {p q : Program io admissible}
+    (h : p.outputPrecision ≠ q.outputPrecision) : ¬ (p ≡[M, R] q) :=
+  fun eqv => h eqv.outputPrecision
 
-#axiomsClean equiv_iff
+#axiomsClean Equivalent.trans
 #axiomsClean of_equivalent
 #axiomsClean refutes
 end

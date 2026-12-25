@@ -28,7 +28,7 @@ def Frame {α : Type} [Inhabited α] (p : Program) (s t : State α) : Prop :=
 /-- Both kernels and every readback must succeed. A missing register cannot
 turn a failed readback into an equal pair of `none` results. -/
 def Equivalent (R : Spec.Assumptions GuardedFragment) (lhs rhs : Program) : Prop :=
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (D : Domain α), Models R M D →
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α), Models R M D →
     ∀ (plans : Schedules) (s : State α), (lhs.domain plans).Holds M D s →
       ∃ a b, ∃ values : Nat → α,
         Structural.exec (lhs.profile.algebra M plans) lhs.kernel s = some a ∧

@@ -29,6 +29,9 @@ The load conversion remains the algebra's real FP32 load operation. -/
 def sourceEngine {α : Type} (M : Algebra α) : Algebra α :=
   M.withDefaultPrecision .fp32
 
+instance {α : Type} (M : Algebra α) [M.ExactInt] : (sourceEngine M).ExactInt := by
+  unfold sourceEngine; infer_instance
+
 private def realRef (n : RegName) : Op .real [] := .ref .real [] n
 
 /-- Proof-only loop decomposition of the actual source. kernel_body below
@@ -64,7 +67,7 @@ def update {α : Type} (M : Algebra α) (i : Nat) (x : α) (acc : α × α) : α
 an fp32 execution profile. The integer conversion is retained on both sides;
 this theorem does not identify fromNat(i+1) with fromNat(i)+1. -/
 theorem fp32_mean_step {α : Type} [Inhabited α] (R : FP.ScalarArithmetic.Rules)
-    (M : Algebra α) (D : FP.Guarded.Domain α)
+    (M : Algebra α) [M.ExactInt] (D : FP.Guarded.Domain α)
     (hM : FP.Guarded.Models R.assumptions M D) (s : State α)
     (i : Nat) (x mean variance : α)
     (hd : FP.Welford.MeanStepDomain M D x mean (M.fromNat (some .fp32) i)) :
@@ -78,7 +81,7 @@ theorem fp32_mean_step {α : Type} [Inhabited α] (R : FP.ScalarArithmetic.Rules
 /-- The original S update splits into the new sample's squared residual and
 the old-count center-shift contribution, using only admitted scalar atoms. -/
 theorem fp32_variance_step {α : Type} [Inhabited α] (R : FP.ScalarArithmetic.Rules)
-    (M : Algebra α) (D : FP.Guarded.Domain α)
+    (M : Algebra α) [M.ExactInt] (D : FP.Guarded.Domain α)
     (hM : FP.Guarded.Models R.assumptions M D) (s : State α)
     (i : Nat) (x mean variance : α)
     (hd : FP.Welford.VarianceStepDomain M D x mean (M.fromNat (some .fp32) i)) :
@@ -98,11 +101,11 @@ def recurrence {α : Type} (M : Algebra α) (xs : Fin N → α) : Nat → α × 
 
 /-- The scalar induction is the exact arithmetic of the original update at
 its fp32 default precision, including the natural-index conversion. -/
-theorem fp32_update {α : Type} (M : Algebra α) (i : Nat) (x : α) (acc : α × α) :
+theorem fp32_update {α : Type} (M : Algebra α) [M.ExactInt] (i : Nat) (x : α) (acc : α × α) :
     update (M.withDefaultPrecision .fp32) i x acc =
       FP.WelfordInduction.update M i x acc := rfl
 
-theorem fp32_recurrence_prefix {α : Type} (M : Algebra α) (xs : Nat → α)
+theorem fp32_recurrence_prefix {α : Type} (M : Algebra α) [M.ExactInt] (xs : Nat → α)
     (N k : Nat) (hk : k ≤ N) :
     recurrence (M.withDefaultPrecision .fp32) (FP.WelfordInduction.rowPrefix xs N) k =
       FP.WelfordInduction.state M xs k := by
@@ -116,7 +119,7 @@ theorem fp32_recurrence_prefix {α : Type} (M : Algebra α) (xs : Nat → α)
 invariant. The two primitive count laws are explicit premises, supplied by Float/CountConversion within its bound;
 no whole-row or whole-kernel equality is supplied as an assumption. -/
 theorem fp32_recurrence_statistics {α : Type} [Inhabited α]
-    (R : FP.ScalarArithmetic.Rules) (M : Algebra α) (D : FP.Guarded.Domain α)
+    (R : FP.ScalarArithmetic.Rules) (M : Algebra α) [M.ExactInt] (D : FP.Guarded.Domain α)
     (hM : FP.Guarded.Models R.assumptions M D) (s : State α)
     (xs : Nat → α) (empty : FP.Equational.ReductionTree 0) (N : Nat) (hN : 0 < N)
     (hc : FP.WelfordInduction.CountConversion M N)
@@ -134,7 +137,7 @@ private def Invariant {α : Type} [Inhabited α] (M : Algebra α) (xs : Fin N �
   s.regs .nat [] "pid" = some (fun _ => origin.pids 0) ∧
   s.mem = origin.mem ∧ s.pids = origin.pids
 
-private theorem iteration {α : Type} [Inhabited α] (M : Algebra α)
+private theorem iteration {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (xReg : RegionName) (stride : Nat) (xs : Fin N → α) (origin : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((origin.mem xReg (origin.pids 0 * stride + i.val)).read .real) = xs i)
     (i : Nat) (s : State α) (hi : i < N) (hs : Invariant (sourceEngine M) xs origin i s) :
@@ -149,7 +152,7 @@ private theorem iteration {α : Type} [Inhabited α] (M : Algebra α)
 
 /-- The original loop successfully computes its exact opaque recurrence. No
 law about arithmetic, count conversion or finite values is needed to execute. -/
-theorem loop_run_with_pid {α : Type} [Inhabited α] (M : Algebra α)
+theorem loop_run_with_pid {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (xReg : RegionName) (stride : Nat) (xs : Fin N → α) (origin : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((origin.mem xReg (origin.pids 0 * stride + i.val)).read .real) = xs i) :
     ∃ t, run (sourceEngine M) (initialCode ++ [.forLoop "i" N (body xReg stride)]) origin = some t ∧
@@ -165,7 +168,7 @@ theorem loop_run_with_pid {α : Type} [Inhabited α] (M : Algebra α)
   rw [run_append]
   simpa [initialCode, run, step, evalExpr, evalComputeOp, evalOp_unfold, s] using ht
 
-theorem loop_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem loop_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (xReg : RegionName) (stride : Nat) (xs : Fin N → α) (origin : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((origin.mem xReg (origin.pids 0 * stride + i.val)).read .real) = xs i) :
     ∃ t, run (sourceEngine M) (initialCode ++ [.forLoop "i" N (body xReg stride)]) origin = some t ∧
@@ -185,7 +188,7 @@ def varianceValue {α : Type} (M : Algebra α) (xs : Fin N → α) : α :=
 /-- Both original bf16 output cells and every untouched cell are accounted
 for. Output regions must differ; the input may alias either output because all
 reads finish before the two stores. Empty rows still execute the original code. -/
-theorem online_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem online_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (xReg meanReg varReg : RegionName) (stride : Nat) (xs : Fin N → α) (s : State α) (hWord : N < 2^64)
     (hd : meanReg ≠ varReg)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem xReg (s.pids 0 * stride + i.val)).read .real) = xs i) :
@@ -229,7 +232,7 @@ def twopassVariance {α : Type} (M : Algebra α) (xs : Fin N → α) : α :=
 
 /-- Execution of the two-pass side preserves the original two reductions,
 integer-count conversions and bf16 stores; no fold identity is assumed. -/
-theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (xReg meanReg varReg : RegionName) (stride : Nat) (xs : Fin N → α) (s : State α) (hWord : N < 2^64)
     (hd : meanReg ≠ varReg)
@@ -269,7 +272,7 @@ private theorem scalar_outputs_frame {α : Type} {io : KernelIO₁ₓ₂} {s t :
 
 /-- Successful execution supplies both typed output cells and the public
 two-output frame. In particular, proving only the mean is insufficient. -/
-theorem online_io_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem online_io_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x mean variance : RegionName) (stride : Nat) (xs : Fin N → α) (s : State α) (hWord : N < 2^64)
     (hd : mean ≠ variance)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem x (s.pids 0 * stride + i.val)).read .real) = xs i) :
@@ -282,7 +285,7 @@ theorem online_io_run {α : Type} [Inhabited α] (M : Algebra α)
   refine ⟨by simp [sourceEngine, Algebra.withDefaultPrecision, resolvePrecision, ComputeDType.eraseDType, IO₁ₓ₂PrivateScratch, onlineIO], t, ht, hm, hv, ?_⟩
   exact scalar_outputs_frame rfl rfl rfl rfl hf
 
-theorem twopass_io_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem twopass_io_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (x mean variance : RegionName) (stride : Nat) (xs : Fin N → α) (s : State α) (hWord : N < 2^64)
     (hd : mean ≠ variance)
@@ -300,7 +303,7 @@ theorem twopass_io_run {α : Type} [Inhabited α] (M : Algebra α)
 both bf16 stores and the full memory frame. The count laws are not admitted
 yet, and the prefix tree is not assumed equal to an arbitrary batch schedule. -/
 theorem fp32_online_statistics_run {α : Type} [Inhabited α]
-    (R : FP.ScalarArithmetic.Rules) (M : Algebra α) (D : FP.Guarded.Domain α)
+    (R : FP.ScalarArithmetic.Rules) (M : Algebra α) [M.ExactInt] (D : FP.Guarded.Domain α)
     (hM : FP.Guarded.Models R.assumptions M D) (s : State α)
     (x mean variance : RegionName) (N stride : Nat) (hN : 0 < N) (hWord : N < 2^64) (hdistinct : mean ≠ variance)
     (xs : Nat → α) (empty : FP.Equational.ReductionTree 0)
@@ -352,11 +355,14 @@ All casts, index conversions and non-sum operations retain their meanings. -/
 def engine {α : Type} (M : Algebra α) (plans : Schedules) : Algebra α :=
   (FP.ScalarReduction.algebra M plans).withDefaultPrecision .fp32
 
-theorem sum_value {α : Type} (M : Algebra α) (plans : Schedules) (xs : Fin N → α) :
+instance {α : Type} (M : Algebra α) [M.ExactInt] (plans : Schedules) : (engine M plans).ExactInt := by
+  unfold engine; infer_instance
+
+theorem sum_value {α : Type} (M : Algebra α) [M.ExactInt] (plans : Schedules) (xs : Fin N → α) :
     sumValue (engine M plans) xs = value M xs (zero M) (rowPlan plans N).tree := by
   rfl
 
-theorem recurrence_value {α : Type} (M : Algebra α) (plans : Schedules) (xs : Nat → α)
+theorem recurrence_value {α : Type} (M : Algebra α) [M.ExactInt] (plans : Schedules) (xs : Nat → α)
     (N k : Nat) (hk : k ≤ N) :
     recurrence (engine M plans) (rowPrefix xs N) k = state M xs k := by
   induction k with
@@ -365,13 +371,13 @@ theorem recurrence_value {α : Type} (M : Algebra α) (plans : Schedules) (xs : 
     rw [recurrence, dif_pos (by omega), ih (by omega)]
     rfl
 
-theorem twopass_mean {α : Type} (M : Algebra α) (plans : Schedules) (xs : Fin N → α) :
+theorem twopass_mean {α : Type} (M : Algebra α) [M.ExactInt] (plans : Schedules) (xs : Fin N → α) :
     twopassMean (engine M plans) xs =
       div M (value M xs (zero M) (rowPlan plans N).tree) (M.fromNat (some .fp32) N) := by
   change div M (sumValue (engine M plans) xs) (M.fromNat (some .fp32) N) = _
   rw [sum_value]
 
-theorem twopass_variance {α : Type} (M : Algebra α) (plans : Schedules) (xs : Fin N → α) :
+theorem twopass_variance {α : Type} (M : Algebra α) [M.ExactInt] (plans : Schedules) (xs : Fin N → α) :
     twopassVariance (engine M plans) xs =
       div M (value M (FP.Welford.deviationSquares M xs (twopassMean (engine M plans) xs))
         (zero M) (rowPlan plans N).tree) (M.fromNat (some .fp32) N) := by
@@ -382,7 +388,7 @@ theorem twopass_variance {α : Type} (M : Algebra α) (plans : Schedules) (xs : 
 
 /-- Equality of the statistics before any output cast. A consumer such as
 LayerNorm needs these values, not merely equality after bf16 rounding. -/
-theorem original_statistics {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem original_statistics {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
     (xs : Nat → α) (empty : ReductionPlan 0) (N : Nat) (hN : 0 < N)
     (hc : CountConversion M N) (hi : IterationDomain M D xs empty.tree N)
@@ -410,7 +416,7 @@ theorem original_statistics {α : Type} [Inhabited α] (R : Rules) (M : Algebra 
 
 /-- Both original bf16 output values agree after deriving the recurrence,
 count binding and all three schedule changes. No output equality is a premise. -/
-theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
     (xs : Nat → α) (empty : ReductionPlan 0) (N : Nat) (hN : 0 < N)
     (hc : CountConversion M N) (hi : IterationDomain M D xs empty.tree N)
@@ -426,7 +432,7 @@ theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
 /-- Successful executions of both original kernels, both complete output
 windows, and both memory frames. This remains conditional on count admission
 and rewrite domains; it is not a new whole-kernel numerical assumption. -/
-theorem original_runs {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem original_runs {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
     (x mean variance : RegionName) (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N) (hWord : N < 2^64) (hdistinct : mean ≠ variance)
     (xs : Nat → α) (empty : ReductionPlan 0)
@@ -472,12 +478,12 @@ open WelfordFPExecution WelfordFPComparison
 def rowValues {α : Type} [Inhabited α] (M : Algebra α) (s : State α) (x : RegionName)
     (stride i : Nat) : α := M.fp32Load ((s.mem x (s.pids 0 * stride + i)).read .real)
 
-@[simp] theorem eval_row {α : Type} [Inhabited α] (M : Algebra α)
+@[simp] theorem eval_row {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (s : State α) (x : RegionName) (stride i : Nat) :
     (rowExpressions x stride i).eval M (MemoryInput.read s) = rowValues M s x stride i := rfl
 
 /-- Reification neither drops a guard nor introduces an equation premise. -/
-theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α)
+theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α)
     (s : State α) (x : RegionName) (N stride : Nat) (empty : ReductionPlan 0) (plans : Schedules) :
     (requirements x N stride empty plans).Holds M D s ↔
       FP.WelfordInduction.IterationDomain M D (rowValues M s x stride) empty.tree N ∧
@@ -503,7 +509,7 @@ theorem same_signature (x mean variance : RegionName) (N stride : Nat) (empty : 
 /-- Both original runs, both typed output cells, and both memory frames under
 the syntactic contract. This is a support theorem, not a completed `≡[R]`
 specification: the final composition supplies CountConversion within its certified bound. -/
-theorem original_runs_under_count {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem original_runs_under_count {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
     (x mean variance : RegionName) (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N) (hWord : N < 2^64) (hdistinct : mean ≠ variance)
     (empty : ReductionPlan 0) (hc : FP.WelfordInduction.CountConversion M N)

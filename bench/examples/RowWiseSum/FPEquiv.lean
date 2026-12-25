@@ -14,13 +14,13 @@ noncomputable section
 
 /-- Conditional full public judgment. The added premise is not part of the
     published problem and is not asserted for all StandardInputs. -/
-theorem conditional_equivalence (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : Rules)
-    (ready : ∀ r : Rounding, AdmitsTable r → ∀ plans vals,
-      IO.FP.admissible n B vals → StandardInputs (IO.FP.io Ext n B) vals →
-      ∀ initial : State Ext, (IO.FP.io Ext n B).InputCells vals initial →
-        reductionGuards r plans B (fun j => (initial.mem "x" j.val).read .real)) :
-    original n B ≡[R] candidate n B :=
-  conditional_equivalence_proof (hBlock := hBlock) (hBlock' := hBlock') n B hB R ready
+theorem conditional_equivalence (n B : Nat) (M : TritonConfig) (R : Rules)
+    (ready : ∀ r : Rounding, AdmitsTable r → ∀ plans pid vals,
+      IO.FP.admissible n B pid vals → StandardInputs (IO.FP.io Ext n B pid) vals →
+      ∀ initial : State Ext, (IO.FP.io Ext n B pid).InputCells vals initial →
+        reductionGuards r plans B (fun j => (initial.mem "x" (pid * n + j.val)).read .real)) :
+    original n B ≡[M, R] candidate n B :=
+  conditional_equivalence_proof n B M R ready
 
 #axiomsClean conditional_equivalence
 end

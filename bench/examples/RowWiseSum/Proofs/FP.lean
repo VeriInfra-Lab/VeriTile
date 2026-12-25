@@ -22,7 +22,7 @@ def reducedValue {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α
   M.reduceSum (some .fp32) (shape := [B]) ⟨0, by simp⟩ Bool.false
     (fun i => M.fp32Load (xs i.1)) PUnit.unit
 
-theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem original_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * nCol + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (row_wise_sumKernel "x" "y" nCol B) s = some t ∧
@@ -34,7 +34,7 @@ theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
   intro r o hmiss
   exact (State.write_other _ "y" r (s.pids 0) o _ hmiss).trans rfl
 
-theorem reversed_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem reversed_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * nCol + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (row_wise_sum_reversedKernel "x" "y" nCol B) s = some t ∧
@@ -66,7 +66,7 @@ def inputExpression (nCol B : Nat) (i : Fin B) : FP.GuardExpression.Expr FP.Guar
 def plan (B : Nat) (plans : Schedules) : ReductionPlan B :=
   plans (some .fp32) [B] ⟨0, by simp⟩ Bool.false PUnit.unit
 
-theorem value_expression {α : Type} [Inhabited α] (M : Algebra α) (s : State α)
+theorem value_expression {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α)
     (nCol B : Nat) (t : ReductionTree B) :
     (value (FP.GuardExpression.algebra FP.GuardExpression.MemoryInput)
       (inputExpression nCol B) (FP.ScalarArithmetic.zero
@@ -81,7 +81,7 @@ theorem value_expression {α : Type} [Inhabited α] (M : Algebra α) (s : State 
       change FP.ScalarArithmetic.add M _ _ = FP.ScalarArithmetic.add M _ _
       rw [ha, hb]
 
-theorem domain_values {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α)
+theorem domain_values {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α)
     (s : State α) (nCol B : Nat) (plans : Schedules)
     (hd : FP.GuardExpression.Condition.Holds M D s <|
       let p := plan B plans
@@ -149,7 +149,7 @@ theorem equivalent (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 104
     FP.Scheduled.Equivalent₁ R.assumptions (original nCol B).toIO₁ (reversed nCol B).toIO₁ := by
   refine ⟨by simp [IO₁PrivateScratch, original, originalIO],
     by simp [IO₁PrivateScratch, reversed, reversedIO, originalIO], ?_⟩
-  intro α _ M D hM plans s hd
+  intro α _ M _ D hM plans s hd
   let xs : Fin B → α := fun i => (s.mem "x" (s.pids 0 * nCol + i.val)).read .real
   let A := FP.fp32.algebra M plans
   obtain ⟨a, ha, hva, hfa⟩ := original_run (hBlock := hBlock) (hBlock' := hBlock') A nCol B s xs (fun _ => rfl)

@@ -31,7 +31,7 @@ def stableValue {α : Type} (M : Algebra α) (xs : Fin B → α) : α :=
   M.cast none .real .bf16 (M.binary (some .fp32) .real .add (maximum M xs)
     (M.unary (some .fp32) .log (rowSum M (shifted M xs))))
 
-theorem direct_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem direct_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem x (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec M (direct_log_sum_expKernel x y B) s = some t ∧
@@ -73,7 +73,7 @@ private theorem upper_eq : (80.0 : ℝ) = 80 := by norm_num
 private theorem zero_eq : (0.0 : ℝ) = 0 := by norm_num
 private theorem one_eq : (1.0 : ℝ) = 1 := by norm_num
 
-theorem candidate_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem candidate_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (plans : Schedules) (lt le : α → α → Bool)
     (hlt : M.compareLt (some .fp32) .real = some lt)
     (hle : M.compareLe (some .fp32) .real = some le)
@@ -123,7 +123,7 @@ def requirements (x : RegionName) (B : Nat) (plans : Schedules) : Condition :=
   let M := FP.GuardExpression.algebra MemoryInput
   FP.LogSumExpShift.checks M (rowExpressions x B) (center M (rowExpressions x B)) (rowPlan plans B).tree
 
-theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α)
+theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α)
     (s : State α) (x : RegionName) (B : Nat) (plans : Schedules) :
     (requirements x B plans).Holds M D s ↔
       FP.LogSumExpShift.ShiftDomain M D (rowValues M s x B) (center M (rowValues M s x B))
@@ -136,7 +136,7 @@ theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) (D : Doma
 def direct (x y : RegionName) (B : Nat) : FP.Scheduled.IO₁ :=
   ⟨directIO x y B, FP.Scheduled.fp32, requirements x B⟩
 
-theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
     (hExp : FP.SoftmaxShift.LibdeviceExpSub M D)
     (hMul : FP.LogSumExpShift.IntrinsicLogMul M D) (hLogExp : FP.LogSumExpShift.LogLibdeviceExp M D)
@@ -167,7 +167,7 @@ def original (x y : RegionName) (B : Nat) : FP.Scheduled.ConditionalIO₁ :=
 conditional product splitting and log-exp cancellation, both using tl.log.
 The bf16 conversion is preserved by congruence, never cancelled. -/
 theorem candidate_values {α : Type} [Inhabited α] (R : FP.LogSumExp.Rules)
-    (M : Algebra α) (D : Domain α) (hM : Models R.assumptions M D)
+    (M : Algebra α) [M.ExactInt] (D : Domain α) (hM : Models R.assumptions M D)
     (s : State α) (plans : Schedules) (lt le : α → α → Bool)
     (hlt : M.compareLt (some .fp32) .real = some lt)
     (hle : M.compareLe (some .fp32) .real = some le)
@@ -200,7 +200,7 @@ theorem candidate_values {α : Type} [Inhabited α] (R : FP.LogSumExp.Rules)
 /-- Successful executions, the scalar bf16 observation and the memory frame
 for the actual two sources. The original unconditional shift remains separate. -/
 theorem candidate_runs {α : Type} [Inhabited α] (R : FP.LogSumExp.Rules)
-    (M : Algebra α) (D : Domain α) (hM : Models R.assumptions M D)
+    (M : Algebra α) [M.ExactInt] (D : Domain α) (hM : Models R.assumptions M D)
     (s : State α) (plans : Schedules) (lt le : α → α → Bool)
     (hlt : M.compareLt (some .fp32) .real = some lt)
     (hle : M.compareLe (some .fp32) .real = some le)
@@ -232,7 +232,7 @@ theorem candidate_equivalent (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
       (optimized "x" "y" B) (original "x" "y" B) := by
   refine ⟨by simp [optimized, IO₁PrivateScratch, optimizedIO, directIO],
     by simp [original, optimized, IO₁PrivateScratch, directIO], ?_⟩
-  intro α _ M D hM comparisons plans s hd
+  intro α _ M _ D hM comparisons plans s hd
   obtain ⟨lt, hlt⟩ : ∃ lt, M.compareLt (some .fp32) .real = some lt := by
     have h := comparisons (.lt .fp32 .real) (by simp [optimized])
     cases he : M.compareLt (some .fp32) .real with

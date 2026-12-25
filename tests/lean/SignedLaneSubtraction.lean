@@ -18,7 +18,7 @@ def copied (N : Nat) : ComputeKernel :=
 
 /-- Address lanes retain their natural carrier; their difference is signed,
 including negative entries, for any numerical backend. -/
-theorem difference_is_signed {α : Type} [Inhabited α] (M : Algebra α)
+theorem difference_is_signed {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (N : Nat) (bound : N≤2^31) (s : State α) :
     ∃ t, run M (copied N).surfaceBody s=some t ∧
       t.regs .nat [N] "lane"=some (fun i=>i.1.val) ∧

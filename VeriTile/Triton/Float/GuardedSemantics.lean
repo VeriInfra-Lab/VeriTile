@@ -232,6 +232,10 @@ def fragmentAlgebra {α : Type} (f : GuardedFragment) (M : Algebra α) : Algebra
   | none => M
   | some p => M.withDefaultPrecision p
 
+instance {α : Type} (f : GuardedFragment) (M : Algebra α) [h : M.ExactInt] :
+    (fragmentAlgebra f M).ExactInt := by
+  unfold fragmentAlgebra; split <;> exact ⟨h.int_eq⟩
+
 @[simp] theorem fragmentAlgebra_none {α : Type} (f : GuardedFragment) (M : Algebra α)
     (h : f.defaultPrecision = none) : fragmentAlgebra f M = M := by
   simp [fragmentAlgebra, h]

@@ -10,7 +10,7 @@ set_option maxHeartbeats 800000
 
 variable {α : Type} [Inhabited α]
 
-theorem repeated_address_reads_updated_value (M : Algebra α)
+theorem repeated_address_reads_updated_value (M : Algebra α) [M.ExactInt]
     (s : State α) (a b : α) (f : α → α → α) (hf : M.atomicAdd .fp16 = some f) :
     atomicAdd M .fp16 (.region ⟨"Y"⟩ (.full [2] (.constNat 7))) .none
       (fun i : TileIndex [2] => if i.1.val = 0 then a else b) s =
@@ -21,7 +21,7 @@ theorem repeated_address_reads_updated_value (M : Algebra α)
   funext r o
   by_cases h : r = "Y" ∧ o = 7 <;> simp [h]
 
-theorem masked_lane_preserves_cell (M : Algebra α)
+theorem masked_lane_preserves_cell (M : Algebra α) [M.ExactInt]
     (s : State α) (v : Values α .bf16 [2]) (f : α → α → α)
     (hf : M.atomicAdd .bf16 = some f) :
     (atomicAdd M .bf16 (.region ⟨"Y"⟩ (.add .nat .scalarL (.constNat 7) (.arange 2)))
@@ -34,19 +34,19 @@ theorem masked_lane_preserves_cell (M : Algebra α)
     hi, Region.cast, State.write]
 
 
-theorem missing_backend_fails (M : Algebra α)
+theorem missing_backend_fails (M : Algebra α) [M.ExactInt]
     (s : State α) (mem : MemAccess .fp16 shape) (mask : MaskOpt .fp16 shape)
     (v : Values α .fp16 shape) (h : M.atomicAdd .fp16 = none) :
     atomicAdd M .fp16 mem mask v s = none := by
   simp [atomicAdd, atomicAddition, h]
 
-theorem missing_pointer_fails (M : Algebra α)
+theorem missing_pointer_fails (M : Algebra α) [M.ExactInt]
     (s : State α) (v : Values α .fp16 [2]) (f : α → α → α)
     (hf : M.atomicAdd .fp16 = some f) (h : s.regs .ptr [2] "p" = none) :
     atomicAdd M .fp16 (.ptr (.ref .ptr [2] "p")) .none v s = none := by
   simp [atomicAdd, atomicAddition, hf, evalOp_unfold, h]
 
-theorem pointer_channel_keeps_storage (M : Algebra α)
+theorem pointer_channel_keeps_storage (M : Algebra α) [M.ExactInt]
     (s : State α) (v : Values α .bf16 [2]) (f : α → α → α)
     (hf : M.atomicAdd .bf16 = some f)
     (h : s.regs .ptr [2] "p" = some (fun i : TileIndex [2] => (("Y" : RegionName), ((7+i.1.val : Nat) : Int)))) :
@@ -60,10 +60,10 @@ theorem pointer_channel_keeps_storage (M : Algebra α)
 omit [Inhabited α] in
 /-- The default arithmetic profile does not change the storage-selected
 atomic backend. -/
-theorem default_profile_keeps_atomic (M : Algebra α) (p : ComputeDType) :
+theorem default_profile_keeps_atomic (M : Algebra α) [M.ExactInt] (p : ComputeDType) :
     (M.withDefaultPrecision p).atomicAdd = M.atomicAdd := rfl
 
-theorem compute_statement_keeps_cast (M : Algebra α) (s : State α)
+theorem compute_statement_keeps_cast (M : Algebra α) [M.ExactInt] (s : State α)
     (v : Values α .fp32 [2]) (h : s.regs .fp32 [2] "v" = some v) :
     step M (.atomicAdd .bf16 [2] (.ptr (.ref .ptr [2] "p"))
       (.alg (.castFloat .fp32 .bf16 (.ref .fp32 [2] "v")))
@@ -73,20 +73,20 @@ theorem compute_statement_keeps_cast (M : Algebra α) (s : State α)
       (fun i => M.cast none .fp32 .bf16 (v i)) s := by
   simp [step, evalExpr, evalOp_unfold, h, ofFloat, toFloat]
 
-theorem algorithm_statement_reads_value (M : Algebra α) (s : State α)
+theorem algorithm_statement_reads_value (M : Algebra α) [M.ExactInt] (s : State α)
     (v : Values α .fp16 [2]) (h : s.regs .fp16 [2] "v" = some v) :
     step M (.alg (.atomicAdd .fp16 [2] (.ptr (.ref .ptr [2] "p"))
       (.ref .fp16 [2] "v") .none)) s =
     atomicAdd M .fp16 (.ptr (.ref .ptr [2] "p")) .none v s := by
   simp [step, stepAlg, evalOp_unfold, h]
 
-theorem missing_value_fails (M : Algebra α) (s : State α)
+theorem missing_value_fails (M : Algebra α) [M.ExactInt] (s : State α)
     (h : s.regs .fp16 [2] "v" = none) :
     step M (.atomicAdd .fp16 [2] (.ptr (.ref .ptr [2] "p"))
       (.alg (.ref .fp16 [2] "v")) .none) s = none := by
   simp [step, evalExpr, evalOp_unfold, h]
 
-theorem missing_mask_fails (M : Algebra α) (s : State α)
+theorem missing_mask_fails (M : Algebra α) [M.ExactInt] (s : State α)
     (f : α → α → α) (hf : M.atomicAdd .fp16 = some f)
     (v : Values α .fp16 [2]) (h : s.regs .bool [2] "mask" = none) :
     atomicAdd M .fp16 (.region ⟨"Y"⟩ (.arange 2))
@@ -95,7 +95,7 @@ theorem missing_mask_fails (M : Algebra α) (s : State α)
 
 /-- Checked block-pointer padding preserves the outside lane, even though
 both supplied values and the atomic backend exist. -/
-theorem checked_block_pointer_preserves_tail (M : Algebra α) (s : State α)
+theorem checked_block_pointer_preserves_tail (M : Algebra α) [M.ExactInt] (s : State α)
     (v : Values α .fp16 [2]) (f : α → α → α)
     (hf : M.atomicAdd .fp16 = some f) :
     (atomicAdd M .fp16

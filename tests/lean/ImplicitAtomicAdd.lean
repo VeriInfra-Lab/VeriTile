@@ -31,7 +31,7 @@ theorem explicit_cast_ast : implicit "X" "Y" = explicit "X" "Y" := rfl
 
 /-- Only the FP32 atomic primitive is supplied. The actual FP16 input is
 widened before adding to the old FP32 cell, under an arbitrary backend. -/
-theorem execution {α : Type} [Inhabited α] (M : Algebra α) (add : α→α→α)
+theorem execution {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (add : α→α→α)
     (supported : M.atomicAdd .real=some add) (s : State α) :
     ∃ t, exec M (implicit "X" "Y") s=some t ∧
       t.mem "Y" 0=.mk .real (add ((s.mem "Y" 0).read .real)

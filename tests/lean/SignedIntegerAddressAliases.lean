@@ -31,7 +31,7 @@ complete memory coordinate is projected. Regions may alias arbitrarily. The
 int64 sum `start + stride` wraps in Triton; the hypothesis keeps it in range.
 The access is at or after the first element of the tensor: before it, the
 access has no value. -/
-theorem scalar_address {A : Type} [Inhabited A] (M : Algebra A)
+theorem scalar_address {A : Type} [Inhabited A] (M : Algebra A) [M.ExactInt]
     (X Y : RegionName) (base B : Nat) (start stride : Int) (s : State A)
     (hs : s.regs .int [] "start"=some (fun _=>start))
     (ht : s.regs .int [] "stride"=some (fun _=>stride))

@@ -58,7 +58,7 @@ precision, shared reduction plans, successful execution and memory frames. -/
 theorem Kernel₁.ofExecution {R : Spec.Assumptions GuardedFragment} {lhs rhs : Kernel₁}
     (h : Scheduled.Equivalent₁ R lhs.toIO₁ rhs.toIO₁) :
     Scheduled.ConditionalEquivalent₁ R lhs rhs :=
-  ⟨h.1, h.2.1, fun α _ M D hM _ plans s hd => h.2.2 α M D hM plans s hd⟩
+  ⟨h.1, h.2.1, fun α _ M _ D hM _ plans s hd => h.2.2 α M D hM plans s hd⟩
 
 end FP
 end VeriTile.Triton

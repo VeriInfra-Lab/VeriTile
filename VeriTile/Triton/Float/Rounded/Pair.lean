@@ -1,4 +1,7 @@
 import VeriTile.Triton.Float.Rounded.Core
+import VeriTile.Triton.Float.StructuralIntSteps
+import VeriTile.Triton.Float.TritonSpec
+import VeriTile.Triton.Semantics.ConstantsFit
 
 /-! Each side of a pair as a list of kernel launches, and what it means for
 two sides to be equivalent or inequivalent in the rounded-real model. -/
@@ -12,8 +15,8 @@ Each side of a pair is a list of kernel launches computed from the inputs.
 Launches run in order; the programs of one launch run in no fixed order, so
 every statement quantifies over the serializations the hardware may choose.
 A program carries its own runtime register arguments, program ids and grid
-sizes. The numerical backend is the one thing a launch does not choose: it is
-fixed by the rounding and the accumulation plans. -/
+sizes. The backend is the one thing a launch does not choose: it is fixed by
+the integer configuration, the rounding and the accumulation plans. -/
 
 /-- One program of a kernel launch: everything an `Invocation` carries except
 the numerical backend. -/
@@ -29,21 +32,20 @@ structure KernelLaunch where
   kernel : ComputeKernel
   programs : List LaunchProgram
 
-/-- A launch of one program whose program ids are all `0`. -/
-def KernelLaunch.single (kernel : ComputeKernel) : KernelLaunch :=
-  ⟨kernel, [{ pids := fun _ => 0 }]⟩
+/-- The arithmetic of rounding `r` and accumulation plans `plans`, with
+mathematical integers. -/
+abbrev roundedBackend (r : Rounding) (plans : Plans) : Algebra Ext :=
+  FP.ScalarReduction.algebra (algebraOf r plans) plans.sums
 
-/-- A program of `kernel` run on the backend of rounding `r` and plans `plans`. -/
-def LaunchProgram.invocation (g : LaunchProgram) (kernel : ComputeKernel) (r : Rounding)
-    (plans : Plans) : Invocation Ext :=
-  { kernel := kernel, backend := FP.ScalarReduction.algebra (algebraOf r plans) plans.sums,
-    arguments := g.arguments, clearRegisters := g.clearRegisters, pids := g.pids,
-    setPids := g.setPids, numPids := g.numPids }
+/-- The arithmetic of rounding `r` and accumulation plans `plans`, with Triton
+3.7.1's integers in configuration `M`. -/
+def machineBackend (M : TritonConfig) (r : Rounding) (plans : Plans) : Algebra Ext :=
+  (roundedBackend r plans).withInt M.model.int
 
-/-- The program of `KernelLaunch.single kernel`, run on the backend of `r` and `plans`. -/
-def job (kernel : ComputeKernel) (r : Rounding) (plans : Plans) : Invocation Ext :=
-  { kernel := kernel, backend := FP.ScalarReduction.algebra (algebraOf r plans) plans.sums,
-    pids := fun _ => 0 }
+/-- A program of `kernel` run on the backend `A`. -/
+def LaunchProgram.on (g : LaunchProgram) (kernel : ComputeKernel) (A : Algebra Ext) : Invocation Ext :=
+  { kernel := kernel, backend := A, arguments := g.arguments, clearRegisters := g.clearRegisters,
+    pids := g.pids, setPids := g.setPids, numPids := g.numPids }
 
 /-- `order` is one order in which the hardware may run `launches`: the
 launches in sequence, the programs of each launch in any order. -/
@@ -54,23 +56,15 @@ inductive Serialization : List KernelLaunch → List (ComputeKernel × LaunchPro
       programs.Perm launch.programs → Serialization rest tail →
       Serialization (launch :: rest) (programs.map (fun g => (launch.kernel, g)) ++ tail)
 
-/-- The invocations of a serialization on the backend of `r` and `plans`. -/
-def runs (order : List (ComputeKernel × LaunchProgram)) (r : Rounding) (plans : Plans) :
-    List (Invocation Ext) :=
-  order.map fun x => x.2.invocation x.1 r plans
+/-- The invocations of a serialization on the backend `A`. -/
+def runsOn (order : List (ComputeKernel × LaunchProgram)) (A : Algebra Ext) : List (Invocation Ext) :=
+  order.map fun x => x.2.on x.1 A
 
-/-- A program of `kernel` run on an arbitrary backend `M`. -/
-def LaunchProgram.on (g : LaunchProgram) (kernel : ComputeKernel) (M : Algebra Ext) : Invocation Ext :=
-  { kernel := kernel, backend := M, arguments := g.arguments, clearRegisters := g.clearRegisters,
-    pids := g.pids, setPids := g.setPids, numPids := g.numPids }
-
-/-- The invocations of a serialization on an arbitrary backend `M`. -/
-def runsOn (order : List (ComputeKernel × LaunchProgram)) (M : Algebra Ext) : List (Invocation Ext) :=
-  order.map fun x => x.2.on x.1 M
-
-/-- `runs` is `runsOn` at the backend of a rounding and its plans. -/
-theorem runs_eq_runsOn (order : List (ComputeKernel × LaunchProgram)) (r : Rounding) (plans : Plans) :
-    runs order r plans = runsOn order (FP.ScalarReduction.algebra (algebraOf r plans) plans.sums) := rfl
+/-- The invocations of a serialization in configuration `M`, under rounding `r`
+and plans `plans`. -/
+def runs (order : List (ComputeKernel × LaunchProgram)) (M : TritonConfig) (r : Rounding)
+    (plans : Plans) : List (Invocation Ext) :=
+  runsOn order (machineBackend M r plans)
 
 /-- Every schedule can be run in the order in which its programs are listed. -/
 theorem Serialization.listed (launches : List KernelLaunch) :
@@ -78,22 +72,6 @@ theorem Serialization.listed (launches : List KernelLaunch) :
   induction launches with
   | nil => exact .nil
   | cons l rest ih => rw [List.flatMap_cons]; exact .cons (List.Perm.refl _) ih
-
-/-- A schedule of one single-program launch has exactly one serialization. -/
-theorem serialization_single (kernel : ComputeKernel) (order : List (ComputeKernel × LaunchProgram)) :
-    Serialization [KernelLaunch.single kernel] order ↔ order = [(kernel, { pids := fun _ => 0 })] := by
-  constructor
-  · intro h
-    cases h with
-    | cons hp hr =>
-      cases hr
-      rw [List.perm_singleton.mp hp]
-      rfl
-  · rintro rfl
-    exact .cons (List.Perm.refl _) .nil
-
-theorem runs_single (kernel : ComputeKernel) (r : Rounding) (plans : Plans) :
-    runs [(kernel, { pids := fun _ => 0 })] r plans = [job kernel r plans] := rfl
 
 /-! #### Serializations and their runs -/
 
@@ -137,14 +115,59 @@ theorem Serialization.append {xs ys : List KernelLaunch} {ox oy : List (ComputeK
   | nil => exact hy
   | cons hp _ ih => rw [List.cons_append, List.append_assoc]; exact .cons hp ih
 
-theorem runs_append (xs ys : List (ComputeKernel × LaunchProgram)) (r : Rounding) (plans : Plans) :
-    runs (xs ++ ys) r plans = runs xs r plans ++ runs ys r plans := List.map_append ..
+/-- A one-program launch has exactly one serialization, whatever runtime
+arguments, program ids and grid sizes it carries. -/
+theorem serialization_one_program (k : ComputeKernel) (g : LaunchProgram)
+    (order : List (ComputeKernel × LaunchProgram)) :
+    Serialization [⟨k, [g]⟩] order ↔ order = [(k, g)] := by
+  rw [serialization_launch]
+  constructor
+  · rintro ⟨ps, perm, rfl⟩
+    rw [List.perm_singleton.mp perm]
+    rfl
+  · rintro rfl
+    exact ⟨[g], List.Perm.refl _, rfl⟩
 
-theorem runSchedule_runs_append (xs ys : List (ComputeKernel × LaunchProgram)) (r : Rounding)
-    (plans : Plans) (s : State Ext) :
-    runSchedule (runs (xs ++ ys) r plans) s =
-      (runSchedule (runs xs r plans) s).bind (runSchedule (runs ys r plans)) := by
+theorem runsOn_append (xs ys : List (ComputeKernel × LaunchProgram)) (A : Algebra Ext) :
+    runsOn (xs ++ ys) A = runsOn xs A ++ runsOn ys A := List.map_append ..
+
+theorem runs_append (xs ys : List (ComputeKernel × LaunchProgram)) (M : TritonConfig)
+    (r : Rounding) (plans : Plans) :
+    runs (xs ++ ys) M r plans = runs xs M r plans ++ runs ys M r plans := List.map_append ..
+
+theorem runSchedule_runs_append (xs ys : List (ComputeKernel × LaunchProgram)) (M : TritonConfig)
+    (r : Rounding) (plans : Plans) (s : State Ext) :
+    runSchedule (runs (xs ++ ys) M r plans) s =
+      (runSchedule (runs xs M r plans) s).bind (runSchedule (runs ys M r plans)) := by
   rw [runs_append, runSchedule_append]
+
+/-! #### Schedules without overflow -/
+
+/-- A schedule that runs with every integer result inside its Triton type ends
+in the same state in every integer mode. -/
+theorem runSchedule_of_strict (A : Algebra Ext) (m : IntMode) :
+    ∀ (order : List (ComputeKernel × LaunchProgram)) (s t : State Ext),
+      runSchedule (runsOn order (A.withInt .strict)) s = some t →
+        runSchedule (runsOn order (A.withInt m)) s = some t
+  | [], _, _, h => h
+  | (k, g) :: rest, s, t, h => by
+      obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
+      exact Option.bind_eq_some_iff.mpr
+        ⟨u, exec_of_strict A m hu, runSchedule_of_strict A m rest u t h⟩
+
+/-- Such a schedule is memory safe in every integer mode when it is in one. -/
+theorem scheduleSafe_of_strict (A : Algebra Ext) (m n : IntMode) (bounds : RegionName → Nat) :
+    ∀ (order : List (ComputeKernel × LaunchProgram)) (s t : State Ext),
+      runSchedule (runsOn order (A.withInt .strict)) s = some t →
+        ScheduleSafe bounds (runsOn order (A.withInt m)) s →
+          ScheduleSafe bounds (runsOn order (A.withInt n)) s
+  | [], _, _, _, _ => trivial
+  | (k, g) :: rest, s, t, h, hs => by
+      obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
+      have no : NoOverflow A k ((g.on k A).initial s) := Option.isSome_iff_exists.mpr ⟨u, hu⟩
+      refine ⟨no.traceSafe m n hs.1, fun v hv => ?_⟩
+      obtain rfl : u = v := Option.some.inj ((exec_of_strict A n hu).symm.trans hv)
+      exact scheduleSafe_of_strict A m n bounds rest u t h (hs.2 u (exec_of_strict A m hu))
 
 /-! ### Smoke test: a two-program launch has exactly its two orders -/
 
@@ -212,104 +235,119 @@ def outputCell (io : ProgramIO Ext Ext) (vals : io.Inputs)
     (o : Fin io.outputs.length) (j : TileIndex (io.outputs[o]).shape) (s : State Ext) : Cell Ext :=
   mapCell (io.observe o j) (s.mem io.outputs[o].buf (io.write o vals j))
 
-/-- The two sides agree for every rounding accepted by `ok`: on admissible
-inputs within the standard bound, in every order the hardware may run the
-programs of each side, both sides are memory safe, both run, the observed
-outputs coincide and nothing outside the outputs changes. In particular each
-side's outputs do not depend on the order. -/
-def Pair.EquivalentFor (P : Pair) (ok : Rounding → Prop) : Prop :=
+/-- The launches of one side form a standard launch for the inputs `vals`:
+
+* Triton 3.7.1 compiles every kernel: each tile has a shape it accepts and each
+  integer constant lies in its type (`ComputeKernel.StandardSizes`);
+* every offset of the public windows, scratch buffers included, is an int32
+  value. A masked window counts in full: Triton computes the offset of an
+  inactive lane too. -/
+structure StandardLaunch (io : ProgramIO Ext Ext) (vals : io.Inputs) (launches : List KernelLaunch) :
+    Prop where
+  sizes : ∀ l ∈ launches, l.kernel.StandardSizes
+  read : ∀ i j, io.read i vals j < 2147483648
+  write : ∀ o j, io.write o vals j < 2147483648
+  scratch : ∀ k j, io.scratchWrite k vals j < 2147483648
+
+/-- The two sides agree in configuration `M` for every rounding accepted by
+`ok`: on admissible inputs within the standard bound for which the original is
+a standard launch, in every order the hardware may run the programs of each
+side, Triton compiles the candidate, both sides are memory safe, both run, the
+observed outputs coincide and nothing outside the outputs changes. In
+particular each side's outputs do not depend on the order. The conditions of a
+standard launch are assumed of the original alone. -/
+def Pair.EquivalentFor (P : Pair) (M : TritonConfig) (ok : Rounding → Prop) : Prop :=
   ∀ (r : Rounding), ok r → ∀ (plans : Plans) (vals : P.io.Inputs), P.admissible vals →
-    StandardInputs P.io vals →
+    StandardInputs P.io vals → StandardLaunch P.io vals (P.original vals) →
+    (∀ l ∈ P.candidate vals, l.kernel.StandardSizes) ∧
     ∀ bounds, P.io.InBounds bounds vals → ∀ s, P.io.InputCells vals s →
     ∀ xs, Serialization (P.original vals) xs → ∀ ys, Serialization (P.candidate vals) ys →
-      ScheduleSafe bounds (runs xs r plans) s ∧
-      ScheduleSafe bounds (runs ys r plans) s ∧
-      ∃ a b, runSchedule (runs xs r plans) s = some a ∧
-        runSchedule (runs ys r plans) s = some b ∧
+      ScheduleSafe bounds (runs xs M r plans) s ∧
+      ScheduleSafe bounds (runs ys M r plans) s ∧
+      ∃ a b, runSchedule (runs xs M r plans) s = some a ∧
+        runSchedule (runs ys M r plans) s = some b ∧
         (∀ o j, P.io.outputMask o vals j → outputCell P.io vals o j a = outputCell P.io vals o j b) ∧
         P.io.Frame vals s a ∧ P.io.Frame vals s b
 
-/-- A counterexample inside some rounding accepted by `ok`: an admissible
-input within the standard bound and an order in which the original runs
-safely to some result, such that in every order the candidate runs safely
-and some observed output cell differs from that result. The candidate may not
-reproduce the original's result in any order, so a pair whose sides are the
-same is never inequivalent, even when its outputs depend on the order. -/
-def Pair.InequivalentFor (P : Pair) (ok : Rounding → Prop) : Prop :=
+/-- A counterexample in configuration `M` inside some rounding accepted by
+`ok`: an admissible input within the standard bound for which the original is
+a standard launch, and an order in which the original runs safely to some
+result, such that in every order the candidate runs safely and some observed
+output cell differs from that result. The candidate may not reproduce the
+original's result in any order, so a pair whose sides are the same is never
+inequivalent, even when its outputs depend on the order. -/
+def Pair.InequivalentFor (P : Pair) (M : TritonConfig) (ok : Rounding → Prop) : Prop :=
   ∃ (r : Rounding), ok r ∧ ∃ (plans : Plans) (vals : P.io.Inputs),
-    P.admissible vals ∧ StandardInputs P.io vals ∧
+    P.admissible vals ∧ StandardInputs P.io vals ∧ StandardLaunch P.io vals (P.original vals) ∧
     ∃ bounds s, P.io.InBounds bounds vals ∧ P.io.InputCells vals s ∧
-    ∃ xs, Serialization (P.original vals) xs ∧ ScheduleSafe bounds (runs xs r plans) s ∧
-    ∃ a, runSchedule (runs xs r plans) s = some a ∧
+    ∃ xs, Serialization (P.original vals) xs ∧ ScheduleSafe bounds (runs xs M r plans) s ∧
+    ∃ a, runSchedule (runs xs M r plans) s = some a ∧
     ∀ ys, Serialization (P.candidate vals) ys →
-      ScheduleSafe bounds (runs ys r plans) s ∧
-      ∃ b, runSchedule (runs ys r plans) s = some b ∧
+      ScheduleSafe bounds (runs ys M r plans) s ∧
+      ∃ b, runSchedule (runs ys M r plans) s = some b ∧
       ∃ o j, P.io.outputMask o vals j ∧ outputCell P.io vals o j a ≠ outputCell P.io vals o j b
 
-theorem Pair.exclusiveFor (P : Pair) {ok : Rounding → Prop} (h : P.InequivalentFor ok) :
-    ¬ P.EquivalentFor ok := by
+theorem Pair.exclusiveFor (P : Pair) {M : TritonConfig} {ok : Rounding → Prop}
+    (h : P.InequivalentFor M ok) : ¬ P.EquivalentFor M ok := by
   intro eqv
-  obtain ⟨r, admits, plans, vals, adm, std, bounds, s, inb, cells, xs, hxs, -, a, ha, rest⟩ := h
+  obtain ⟨r, admits, plans, vals, adm, std, launch, bounds, s, inb, cells, xs, hxs, -, a, ha, rest⟩ := h
   have hys := Serialization.listed (P.candidate vals)
   obtain ⟨-, b, hb, o, j, mask, ne⟩ := rest _ hys
   obtain ⟨-, -, a', b', ha', hb', same, -, -⟩ :=
-    eqv r admits plans vals adm std bounds inb s cells xs hxs _ hys
+    (eqv r admits plans vals adm std launch).2 bounds inb s cells xs hxs _ hys
   rw [ha] at ha'; rw [hb] at hb'
   cases ha'; cases hb'
   exact ne (same o j mask)
 
 /-- Equivalence under the whole rule table. -/
-def Pair.Equivalent (P : Pair) : Prop := P.EquivalentFor AdmitsTable
+def Pair.Equivalent (P : Pair) (M : TritonConfig) : Prop := P.EquivalentFor M AdmitsTable
 
 /-- Inequivalence under the whole rule table. -/
-def Pair.Inequivalent (P : Pair) : Prop := P.InequivalentFor AdmitsTable
+def Pair.Inequivalent (P : Pair) (M : TritonConfig) : Prop := P.InequivalentFor M AdmitsTable
 
-theorem Pair.exclusive (P : Pair) (h : P.Inequivalent) : ¬ P.Equivalent := P.exclusiveFor h
+theorem Pair.exclusive (P : Pair) {M : TritonConfig} (h : P.Inequivalent M) : ¬ P.Equivalent M :=
+  P.exclusiveFor h
 
-/-! ### Pairs of single-program launches
+/-! ### Pairs that do not overflow -/
 
-When each side is one single-program launch of a fixed kernel, the order is
-unique and the statements reduce to one run of each kernel. -/
+/-- Two serializations agree on the backend `A`, whose integers are
+mathematical: both run with every integer result inside its Triton type, both
+are memory safe, and both end with the same output cells and frame. -/
+structure SchedulesAgree (A : Algebra Ext) (io : ProgramIO Ext Ext) (vals : io.Inputs)
+    (bounds : RegionName → Nat) (s : State Ext) (xs ys : List (ComputeKernel × LaunchProgram)) :
+    Prop where
+  noOverflow_left : (runSchedule (runsOn xs (A.withInt .strict)) s).isSome
+  noOverflow_right : (runSchedule (runsOn ys (A.withInt .strict)) s).isSome
+  safe_left : ScheduleSafe bounds (runsOn xs A) s
+  safe_right : ScheduleSafe bounds (runsOn ys A) s
+  outputs : ∃ a b, runSchedule (runsOn xs A) s = some a ∧ runSchedule (runsOn ys A) s = some b ∧
+    (∀ o j, io.outputMask o vals j → outputCell io vals o j a = outputCell io vals o j b) ∧
+    io.Frame vals s a ∧ io.Frame vals s b
 
-theorem Pair.equivalentFor_of_single (P : Pair) {ok : Rounding → Prop} (k₁ k₂ : ComputeKernel)
-    (h₁ : ∀ v, P.original v = [KernelLaunch.single k₁])
-    (h₂ : ∀ v, P.candidate v = [KernelLaunch.single k₂])
+/-- Agreement with mathematical integers and freedom from overflow give
+equivalence in every configuration of Triton 3.7.1. -/
+theorem Pair.equivalentFor_of_schedules (P : Pair) (M : TritonConfig) {ok : Rounding → Prop}
     (h : ∀ (r : Rounding), ok r → ∀ (plans : Plans) (vals : P.io.Inputs), P.admissible vals →
-      StandardInputs P.io vals →
+      StandardInputs P.io vals → StandardLaunch P.io vals (P.original vals) →
+      (∀ l ∈ P.candidate vals, l.kernel.StandardSizes) ∧
       ∀ bounds, P.io.InBounds bounds vals → ∀ s, P.io.InputCells vals s →
-        ScheduleSafe bounds [job k₁ r plans] s ∧
-        ScheduleSafe bounds [job k₂ r plans] s ∧
-        ∃ a b, runSchedule [job k₁ r plans] s = some a ∧
-          runSchedule [job k₂ r plans] s = some b ∧
-          (∀ o j, P.io.outputMask o vals j → outputCell P.io vals o j a = outputCell P.io vals o j b) ∧
-          P.io.Frame vals s a ∧ P.io.Frame vals s b) :
-    P.EquivalentFor ok := by
-  intro r okr plans vals adm std bounds inb s cells xs hxs ys hys
-  rw [h₁, serialization_single] at hxs
-  rw [h₂, serialization_single] at hys
-  subst hxs hys
-  exact h r okr plans vals adm std bounds inb s cells
-
-theorem Pair.inequivalentFor_of_single (P : Pair) {ok : Rounding → Prop} (k₁ k₂ : ComputeKernel)
-    (h₁ : ∀ v, P.original v = [KernelLaunch.single k₁])
-    (h₂ : ∀ v, P.candidate v = [KernelLaunch.single k₂])
-    (h : ∃ (r : Rounding), ok r ∧ ∃ (plans : Plans) (vals : P.io.Inputs),
-      P.admissible vals ∧ StandardInputs P.io vals ∧
-      ∃ bounds s a b, P.io.InBounds bounds vals ∧ P.io.InputCells vals s ∧
-        ScheduleSafe bounds [job k₁ r plans] s ∧
-        ScheduleSafe bounds [job k₂ r plans] s ∧
-        runSchedule [job k₁ r plans] s = some a ∧
-        runSchedule [job k₂ r plans] s = some b ∧
-        ∃ o j, P.io.outputMask o vals j ∧ outputCell P.io vals o j a ≠ outputCell P.io vals o j b) :
-    P.InequivalentFor ok := by
-  obtain ⟨r, okr, plans, vals, adm, std, bounds, s, a, b, inb, cells, sa, sb, ha, hb, o, j, mask, ne⟩ := h
-  refine ⟨r, okr, plans, vals, adm, std, bounds, s, inb, cells, [(k₁, { pids := fun _ => 0 })],
-    (h₁ vals ▸ (serialization_single k₁ _).mpr rfl), sa, a, ha, ?_⟩
-  intro ys hys
-  rw [h₂, serialization_single] at hys
-  subst hys
-  exact ⟨sb, b, hb, o, j, mask, ne⟩
+      ∀ xs, Serialization (P.original vals) xs → ∀ ys, Serialization (P.candidate vals) ys →
+        SchedulesAgree (roundedBackend r plans) P.io vals bounds s xs ys) :
+    P.EquivalentFor M ok := by
+  intro r okr plans vals adm std launch
+  obtain ⟨sizes, agree⟩ := h r okr plans vals adm std launch
+  refine ⟨sizes, fun bounds inb s cells xs hxs ys hys => ?_⟩
+  obtain ⟨nx, ny, sx, sy, a, b, ha, hb, same, fa, fb⟩ := agree bounds inb s cells xs hxs ys hys
+  obtain ⟨a', ha'⟩ := Option.isSome_iff_exists.mp nx
+  obtain ⟨b', hb'⟩ := Option.isSome_iff_exists.mp ny
+  have ea : a' = a := Option.some.inj ((runSchedule_of_strict _ .exact _ _ _ ha').symm.trans ha)
+  have eb : b' = b := Option.some.inj ((runSchedule_of_strict _ .exact _ _ _ hb').symm.trans hb)
+  subst ea eb
+  exact ⟨scheduleSafe_of_strict _ .exact _ bounds _ _ _ ha' sx,
+    scheduleSafe_of_strict _ .exact _ bounds _ _ _ hb' sy, a', b',
+    runSchedule_of_strict _ _ _ _ _ ha', runSchedule_of_strict _ _ _ _ _ hb', same, fa, fb⟩
 
 #axiomsClean Pair.exclusive
+#axiomsClean Pair.equivalentFor_of_schedules
 end
 end VeriTile.Bench.RoundedExt

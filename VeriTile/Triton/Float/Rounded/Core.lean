@@ -521,6 +521,8 @@ def algebraOf (r : Rounding) (plans : Plans) : Algebra Ext where
         (fun j => toFloat left (a j)) (fun j => toFloat right (b j))
         (some fun j => toFloat out (acc j)) i)
 
+instance (r : Rounding) (plans : Plans) : (algebraOf r plans).ExactInt := ⟨rfl⟩
+
 /-- Rule guards: a finite operand is a representable fp32 value. -/
 def guards (r : Rounding) : Domain Ext
   | .finite, x => ∃ y, y ∈ r.grid (some .fp32) .real ∧ x = .fin y

@@ -247,11 +247,12 @@ private def decompose (kernelField domainField contextual : Name) (goal : MVarId
     if !t.isForall then
       remaining := remaining ++ [child]
       continue
-    let (vars, body) ← child.introNP 7
-    let body ← domainFacts body domain (mkFVar vars[6]!)
+    -- carrier, `Inhabited`, backend, `ExactInt`, domain, `Models`, state, guards
+    let (vars, body) ← child.introNP 8
+    let body ← domainFacts body domain (mkFVar vars[7]!)
     let (body, shapeGoals) ← splitShapes body left right
     remaining := remaining ++ shapeGoals
-    let nested ← differences body contextual (mkFVar vars[2]!) (mkFVar vars[5]!) left right reverse
+    let nested ← differences body contextual (mkFVar vars[2]!) (mkFVar vars[6]!) left right reverse
     for difference in nested do remaining := remaining ++ (← contexts difference reverse)
   return remaining
 

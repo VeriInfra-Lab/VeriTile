@@ -12,8 +12,8 @@ open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
 noncomputable section
 
-refutation inequivalence (R : Rules) : original 4 ≡[R] candidate 4 :=
-  inequivalence_proof R
+refutation inequivalence (M : TritonConfig) (R : Rules) : original 4 ≡[M, R] candidate 4 :=
+  inequivalence_proof M R
 
 #axiomsClean inequivalence
 end

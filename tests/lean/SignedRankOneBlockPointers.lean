@@ -68,7 +68,7 @@ def converted {α : Type} [Inhabited α] (M : Algebra α) (s : State α) (addres
 def convertedFloating {α : Type} [Inhabited α] (M : Algebra α) (s : State α) (address : Nat) : Cell α :=
   .mk .fp32 (M.cast none .fp32 .fp32 (M.cast none .fp32 .fp32 ((s.mem "Input" address).read .fp32)))
 
-theorem compensated_negative_base {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem compensated_negative_base {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Input" "Output" (-2) 1 2 4 1) s = some t ∧
       t.mem = (s.write "Output" 2 (converted M s 0)).mem := by
   simp [source,converted,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -76,7 +76,7 @@ theorem compensated_negative_base {α : Type} [Inhabited α] (M : Algebra α) (s
     FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,
     State.setReg,State.write,TileShape.allIndices,List.finRange_succ,Region.cast,ofFloat,toFloat]
 
-theorem negative_stride {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem negative_stride {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Input" "Output" 3 (-1) 0 4 4) s = some t ∧
       t.mem = ((((s.write "Output" 0 (converted M s 3)).write "Output" 1 (converted M s 2)).write "Output" 2 (converted M s 1)).write "Output" 3 (converted M s 0)).mem := by
   simp [source,converted,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -84,7 +84,7 @@ theorem negative_stride {α : Type} [Inhabited α] (M : Algebra α) (s : State �
     FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,
     State.setReg,State.write,TileShape.allIndices,List.finRange_succ,Region.cast,ofFloat,toFloat]
 
-theorem zero_stride {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem zero_stride {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Input" "Output" 5 0 0 2 2) s = some t ∧
       t.mem = ((s.write "Output" 0 (converted M s 5)).write "Output" 1 (converted M s 5)).mem := by
   simp [source,converted,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -92,7 +92,7 @@ theorem zero_stride {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
     FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,
     State.setReg,State.write,TileShape.allIndices,List.finRange_succ,Region.cast,ofFloat,toFloat]
 
-theorem upper_boundary {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem upper_boundary {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Input" "Output" 0 1 2 3 4) s = some t ∧
       t.mem = (s.write "Output" 2 (converted M s 2)).mem := by
   simp [source,converted,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -100,7 +100,7 @@ theorem upper_boundary {α : Type} [Inhabited α] (M : Algebra α) (s : State α
     FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,
     State.setReg,State.write,TileShape.allIndices,List.finRange_succ,Region.cast,ofFloat,toFloat]
 
-theorem lower_boundary_empty {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem lower_boundary_empty {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Input" "Output" 8 1 (-4) 3 4) s = some t ∧
       t.mem = (s).mem := by
   simp [source,converted,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -108,7 +108,7 @@ theorem lower_boundary_empty {α : Type} [Inhabited α] (M : Algebra α) (s : St
     FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,
     State.setReg,State.write,TileShape.allIndices,List.finRange_succ,Region.cast,ofFloat,toFloat]
 
-theorem floating_storage_casts {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem floating_storage_casts {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (floatingSource "Input" "Output" (-2) 1 2 4 1) s = some t ∧
       t.mem = (s.write "Output" 2 (convertedFloating M s 0)).mem := by
   simp [floatingSource,convertedFloating,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -116,7 +116,7 @@ theorem floating_storage_casts {α : Type} [Inhabited α] (M : Algebra α) (s : 
     FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,
     State.setReg,State.write,TileShape.allIndices,List.finRange_succ,Region.cast,ofFloat,toFloat]
 
-theorem integer_return_keeps_its_type {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem integer_return_keeps_its_type {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (integerOutputSource "Input" "Output" (-2) 1 2 4 1) s = some t ∧
       t.mem = (s.write "Output" 2 (.mk .int 0)).mem := by
   simp [integerOutputSource,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -124,7 +124,7 @@ theorem integer_return_keeps_its_type {α : Type} [Inhabited α] (M : Algebra α
     FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,
     State.setReg,State.write,TileShape.allIndices,List.finRange_succ,Region.cast,ofFloat,toFloat]
 
-theorem inactive_zero_capacity {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem inactive_zero_capacity {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     Safety.traceSafeList M (fun _ => 0) (source "Input" "Output" 8 1 (-1) 3 1).surfaceBody s := by
   simp only [source,ComputeKernel.surfaceBody]
   simp [exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -134,7 +134,7 @@ theorem inactive_zero_capacity {α : Type} [Inhabited α] (M : Algebra α) (s : 
     FP.Structural.bop,Broadcast.leftIndex,Broadcast.rightIndex,
     TileShape.allIndices,List.finRange_succ,Region.cast,ofFloat,toFloat]
 
-theorem active_zero_capacity_rejected {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem active_zero_capacity_rejected {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ¬ Safety.traceSafeList M (fun _ => 0) (source "Input" "Output" 0 1 0 1 1).surfaceBody s := by
   simp only [source,ComputeKernel.surfaceBody]
   simp [exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,

@@ -236,6 +236,12 @@ def algebra {α : Type} (M : Algebra α) (plans : Equational.Schedules) : Algebr
           (plans (some .fp32) shape axis keepDims i).tree
       | _ => M.reduceSum precision axis keepDims xs i }
 
+-- Generated here, so that two modules that unfold it can be imported together.
+run_meta discard <| Lean.Meta.getEqnsFor? ``algebra
+
+instance {α : Type} (M : Algebra α) [h : M.ExactInt] (plans : Equational.Schedules) :
+    (algebra M plans).ExactInt := ⟨h.int_eq⟩
+
 theorem scalar_values_unchanged {α : Type} (M : Algebra α) (plans : Equational.Schedules)
     (a b c : α) (atom : Atom) :
     leftValue (algebra M plans) a b c atom = leftValue M a b c atom ∧

@@ -15,10 +15,9 @@ noncomputable section
 open VeriTile.Triton (BlockSize)
 
 /-- The row length is a valid Triton block: a power of two of at most 2^20. -/
-specification equivalence (N stride : Nat) (hBlock : BlockSize N)
-    (ε : ℝ) (R : Rules) :
-    original N stride ε ≡[R] candidate N stride ε :=
-  equivalence_proof N stride hBlock.pow hBlock.le ε R
+specification equivalence (N stride : Nat) (ε : ℝ) (M : TritonConfig) (R : Rules) :
+    original N stride ε ≡[M, R] candidate N stride ε :=
+  equivalence_proof N stride ε M R
 
 #axiomsClean equivalence
 end

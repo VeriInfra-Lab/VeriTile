@@ -86,9 +86,12 @@ def IO.algebra {α : Type} (io : IO) (M : Algebra α) : Algebra α :=
   | none => M
   | some p => M.withDefaultPrecision p
 
+instance {α : Type} (io : IO) (M : Algebra α) [h : M.ExactInt] : (io.algebra M).ExactInt := by
+  unfold IO.algebra; split <;> exact ⟨h.int_eq⟩
+
 def Equivalent (R : Spec.Assumptions GuardedFragment) (lhs rhs : IO) : Prop :=
   IO₁PrivateScratch lhs.io ∧ IO₁PrivateScratch rhs.io ∧
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (D : Domain α), Models R M D →
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α), Models R M D →
     ∀ s, lhs.domain.Holds (lhs.algebra M) D s →
       ∃ a b, Structural.exec (lhs.algebra M) lhs.io.kernel s = some a ∧
         Structural.exec (rhs.algebra M) rhs.io.kernel s = some b ∧
@@ -115,7 +118,7 @@ structure IO₁ₓ₂ where
 
 def Equivalent₁ₓ₂ (R : Spec.Assumptions GuardedFragment) (lhs rhs : IO₁ₓ₂) : Prop :=
   IO₁ₓ₂PrivateScratch lhs.io ∧ IO₁ₓ₂PrivateScratch rhs.io ∧
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (D : Domain α), Models R M D →
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α), Models R M D →
     ∀ s, lhs.domain.Holds M D s →
       ∃ a b, Structural.exec M lhs.io.kernel s = some a ∧ Structural.exec M rhs.io.kernel s = some b ∧
         IO₁ₓ₂Outputs lhs.io rhs.io s a b ∧ IO₁ₓ₂Frame lhs.io s a ∧ IO₁ₓ₂Frame rhs.io s b
@@ -124,7 +127,7 @@ def Equivalent₁ₓ₂ (R : Spec.Assumptions GuardedFragment) (lhs rhs : IO₁�
 any numerical assumption. The specification separately checks signatures. -/
 theorem Equivalent₁ₓ₂.ofStructural (R : Spec.Assumptions GuardedFragment) {lhs rhs : IO₁ₓ₂}
     (h : Structural.IO₁ₓ₂Equiv lhs.io rhs.io) : Equivalent₁ₓ₂ R lhs rhs :=
-  ⟨h.1, h.2.1, fun α _ M _ _ s _ => h.2.2 α M s⟩
+  ⟨h.1, h.2.1, fun α _ M _ _ _ s _ => h.2.2 α M s⟩
 
 instance : Spec.ProgramSyntax IO₁ₓ₂ where
   Statement := GuardedFragment

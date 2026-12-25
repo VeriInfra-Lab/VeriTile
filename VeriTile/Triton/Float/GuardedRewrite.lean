@@ -65,7 +65,7 @@ structure Program where
   domain : List Site
 
 def Equivalent (R : Spec.Assumptions GuardedFragment) (lhs rhs : Program) : Prop :=
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (D : Domain α), Models R M D →
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α), Models R M D →
     ∀ s, (∀ site ∈ lhs.domain, site.Holds M D s) →
       Structural.exec M lhs.kernel s = Structural.exec M rhs.kernel s
 

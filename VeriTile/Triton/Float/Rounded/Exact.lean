@@ -15,6 +15,8 @@ def plans : Plans where
 
 def back : Algebra Ext := FP.ScalarReduction.algebra (algebraOf exact plans) plans.sums
 
+instance : back.ExactInt := ⟨rfl⟩
+
 theorem back_add (p d) (a b : ℝ) : back.binary p d .add (.fin a) (.fin b) = .fin (a + b) := by
   simp [back, FP.ScalarReduction.algebra, algebraOf, Rounding.apply, exact, binaryExact, Ext.add]
 theorem back_sub (p d) (a b : ℝ) : back.binary p d .sub (.fin a) (.fin b) = .fin (a + -b) := by

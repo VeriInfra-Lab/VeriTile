@@ -25,7 +25,7 @@ def iterations (N B : Nat) : ComputeKernel :=
   }
 
 /-- Ceiling division drives the actual signed source loop. -/
-theorem three_iterations {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem three_iterations {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (iterations 9 4) s=some t ∧
       t.regs .int [] "total"=some (fun _=>3) ∧ t.mem=s.mem := by
   simp (config := {maxSteps:=20000}) [iterations,exec,ComputeKernel.surfaceBody,run,step,
@@ -55,7 +55,7 @@ def tuple (N B : Nat) : ComputeKernel :=
 
 /-- Split reads the old destination, evaluates its operand once, and uses a
 fresh temporary. The immutable scalar is the caller's exact materialization. -/
-theorem tuple_capture {α : Type} [Inhabited α] (M : Algebra α) (s : State α) (epsilon : α)
+theorem tuple_capture {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) (epsilon : α)
     (h : s.regs .real [] "EPS"=some (fun _=>epsilon)) :
     ∃ t, exec M (tuple 9 4) s=some t ∧
       t.regs .nat [2,1] "real"=some (fun i=>2*i.1.val) ∧
@@ -77,7 +77,7 @@ def weakDivision (N : Int) (B : Nat) : ComputeKernel :=
 
 /-- The constexpr denominator uses the literal port, even for a backend whose
 literal materialization and runtime integer conversion disagree. -/
-theorem weak_denominator {α : Type} [Inhabited α] (M : Algebra α) (s : State α)
+theorem weak_denominator {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α)
     (N : Int) (B : Nat) :
     ∃ t, exec M (weakDivision N B) s=some t ∧
       t.regs .real [] "result"=some (fun _=>
@@ -97,7 +97,7 @@ def runtimeDivision (N B : Int) : ComputeKernel :=
   }
 
 /-- An identically spelled runtime denominator keeps its integer conversion. -/
-theorem runtime_denominator {α : Type} [Inhabited α] (M : Algebra α) (s : State α)
+theorem runtime_denominator {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α)
     (N B : Int) :
     ∃ t, exec M (runtimeDivision N B) s=some t ∧
       t.regs .real [] "result"=some (fun _=>

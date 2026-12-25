@@ -28,7 +28,7 @@ def copiedCaller (N : Int) : ComputeKernel :=
 
 /-- A true Boolean contributes integer one before entering a real source
 helper; both tuple results remain separate runtime registers. -/
-theorem ceil65 {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem ceil65 {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (copiedCaller 65) s=some t ∧
       t.regs .int [] "left"=some (fun _=>2) ∧
       t.regs .int [] "right"=some (fun _=>2) ∧ t.mem=s.mem := by
@@ -40,7 +40,7 @@ theorem ceil65 {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
 /-- Runtime signed division truncates toward zero, with signed remainder:
 https://triton-lang.org/main/python-api/triton-semantics.html#differences-with-numpy
 Thus -1//64 + (-1%64 != 0) is 1 for a runtime Triton tensor. -/
-theorem ceil_negative {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem ceil_negative {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (copiedCaller (-1)) s=some t ∧
       t.regs .int [] "left"=some (fun _=>1) ∧ t.mem=s.mem := by
   simp [copiedCaller,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,

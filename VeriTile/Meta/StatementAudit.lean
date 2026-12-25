@@ -274,6 +274,7 @@ private def fpProofType (name : Name) : Bool :=
     `VeriTile.Triton.FP.Equational.TermEq, `VeriTile.Triton.FP.Equational.OptionalEq,
     `VeriTile.Triton.FP.Structural.IO₁NumericalEquiv,
     `VeriTile.Triton.FP.Structural.ProgramIO.EquivalentOn,
+    `VeriTile.Bench.RoundedKernelPair.Equivalent,
     `VeriTile.Triton.FP.Guarded.Equivalent,
     `VeriTile.Triton.FP.GuardedRewrite.Equivalent,
     `VeriTile.Triton.FP.Guarded.Equivalent₁ₓ₂,
@@ -666,22 +667,34 @@ private def printCompactAtoms (assumptions : Expr) : MetaM Unit := do
     rest := args[2]!
   logInfo "  further entries omitted; use #print_spec ... full."
 
+/-- The parts of a floating-point equivalence headline: the Triton
+configuration of `p ≡[M, R] q`, none for `p ≡[R] q`; the rules; the two sides. -/
+private def equivalenceParts? (target : Expr) : Option (Option Expr × Expr × Expr × Expr) :=
+  let args := target.getAppArgs
+  if target.isAppOfArity ``VeriTile.Spec.FloatingPoint 5 then
+    some (none, args[2]!, args[3]!, args[4]!)
+  else if target.isAppOfArity `VeriTile.Bench.RoundedKernelPair.Equivalent 7 then
+    some (some args[3]!, args[4]!, args[5]!, args[6]!)
+  else none
+
 private def printCompactSpec (name : Name) (info : ConstantInfo)
     (primitives rules : Array Name) : CommandElabM Unit := do
   logInfo m!"Specification: {shortSpecName name}"
   liftTermElabM <| Meta.forallTelescope info.type fun params conclusion => do
     let target ← specConclusion conclusion
-    let floating := target.isAppOf ``VeriTile.Spec.FloatingPoint
-    if floating then
-      logInfo "Kind: floating-point equivalence under atomic assumptions"
-      let args := target.getAppArgs
-      let mut theory := (← Meta.ppExpr args[2]!).pretty
+    let equivalence := equivalenceParts? target
+    if let some (config, rules, lhs, rhs) := equivalence then
+      logInfo (if config.isSome then
+        "Kind: floating-point equivalence under atomic assumptions, with Triton's integers"
+        else "Kind: floating-point equivalence under atomic assumptions")
+      let mut theory := (← Meta.ppExpr rules).pretty
       -- Coercions elaborate the public `R` to `R.assumptions`. Keep the
       -- reader-facing model spelling when it is exactly that projection.
       for param in params do
         let model := (← Meta.ppExpr param).pretty
         if theory == model ++ ".assumptions" then theory := model
-      logInfo m!"Claim: {← Meta.ppExpr args[3]!} ≡[{theory}] {← Meta.ppExpr args[4]!}"
+      if let some config := config then theory := s!"{(← Meta.ppExpr config).pretty}, {theory}"
+      logInfo m!"Claim: {← Meta.ppExpr lhs} ≡[{theory}] {← Meta.ppExpr rhs}"
     else if target.isAppOf `VeriTile.Spec.Triton then
       logInfo "Kind: real-valued correctness with Triton's integers (debug off and on)"
       logInfo m!"Claim: {← Meta.ppExpr target.getAppArgs.back!}"
@@ -694,8 +707,8 @@ private def printCompactSpec (name : Name) (info : ConstantInfo)
       for param in params do
         let decl ← Meta.getFVarLocalDecl param
         logInfo m!"  {decl.userName} : {← Meta.ppExpr decl.type}"
-    if floating then
-      printCompactAtoms target.getAppArgs[2]!
+    if let some (_, rules, _, _) := equivalence then
+      printCompactAtoms rules
     else
       unless primitives.isEmpty do
         logInfo m!"Primitives: {primitives.map shortSpecName}"
@@ -723,7 +736,7 @@ def printSpec (name : Name) (full : Bool := false) : CommandElabM Unit := do
   logInfo m!"Specification: {name}"
   liftTermElabM <| Meta.forallTelescope info.type fun params conclusion => do
     let target ← specConclusion conclusion
-    if target.isAppOf ``VeriTile.Spec.FloatingPoint then
+    if (equivalenceParts? target).isSome then
       logInfo "Kind: FLOATING_POINT_EQUIVALENCE (two-gates-admitted atom assumptions)"
     else if target.isAppOf ``VeriTile.Spec.Real then
       logInfo "Kind: REAL (explicit mathematical claim)"
@@ -740,9 +753,10 @@ def printSpec (name : Name) (full : Bool := false) : CommandElabM Unit := do
         else if (← Meta.isClass? decl.type).isSome then pure "class parameter"
         else pure "parameter"
       logInfo m!"  {kind} {decl.userName}: {← Meta.ppExpr decl.type}"
-    if target.isAppOf ``VeriTile.Spec.FloatingPoint then
-      let args := target.getAppArgs
-      printFloatingPointTheory args[2]! args[3]! args[4]!
+    if let some (config, rules, lhs, rhs) := equivalenceParts? target then
+      if let some config := config then
+        logInfo m!"Triton configuration: {← Meta.ppExpr config}; the original is in a standard launch"
+      printFloatingPointTheory rules lhs rhs
     if !params.isEmpty then
       logInfo "Scope: conditional on all declared assumptions; this report does not discharge them."
   logInfo m!"Reachable execution primitives ({primitives.size}): {primitives}"

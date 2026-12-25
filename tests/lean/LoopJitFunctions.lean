@@ -41,7 +41,7 @@ def expected {A : Type} (M : Algebra A) (x y : A) : A × A :=
   (b2,a2)
 /-- A runtime bound, both loop-carried values and reversed simultaneous
 returns execute the original rounded operation tree on the loaded operands. -/
-theorem complete_execution {A : Type} [Inhabited A] (M : Algebra A) (x y : A) :
+theorem complete_execution {A : Type} [Inhabited A] (M : Algebra A) [M.ExactInt] (x y : A) :
     ∃ t, exec M (source "X" "Y" 2 1) (initial x y)=some t ∧
       t.mem "X" 0=.mk .real (expected M x y).1 ∧
       t.mem "Y" 0=.mk .real (expected M x y).2 := by
@@ -84,7 +84,7 @@ def collisionSource (X Y : RegionName) (N BLOCK : Nat) : ComputeKernel :=
   }
 /-- Helper capture names cannot overwrite an identically named caller local.
 An empty loop also returns the original values in simultaneous swapped order. -/
-theorem caller_local_preserved {A : Type} [Inhabited A] (M : Algebra A) (x y : A) :
+theorem caller_local_preserved {A : Type} [Inhabited A] (M : Algebra A) [M.ExactInt] (x y : A) :
     ∃ t, exec M (collisionSource "X" "Y" 0 1) (initial x y)=some t ∧
       t.regs .real [] "__veritile_statement_jit_0"=some (fun _=>M.fp32Load x) ∧
       t.regs .real [] "a"=some (fun _=>M.fp32Load y) ∧

@@ -54,6 +54,8 @@ with a proved equality of executions of the actual source. -/
 def retainUntypedCast (M : Algebra Ext) : Algebra Ext :=
   { M with cast := fun _ src dst => M.cast none src dst }
 
+instance (M : Algebra Ext) [h : M.ExactInt] : (retainUntypedCast M).ExactInt := ⟨h.int_eq⟩
+
 theorem state_retained (M : Algebra Ext) (xs : Nat → Ext) (n : Nat) :
     FP.WelfordInduction.state (retainUntypedCast M) xs n = FP.WelfordInduction.state M xs n := by
   induction n with

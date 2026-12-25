@@ -64,7 +64,7 @@ noncomputable def observe₁ {α : Type} [Inhabited α] (M : Algebra α)
 in every model. In particular, symmetry and intermediate programs cannot evade
 a counterexample to the numerical relation. -/
 theorem observe₁_eq_of_equiv {α : Type} [Inhabited α]
-    (R : Spec.Assumptions GuardedFragment) (M : Algebra α) (D : Domain α)
+    (R : Spec.Assumptions GuardedFragment) (M : Algebra α) [M.ExactInt] (D : Domain α)
     (hM : Models R M D) (plans : Equational.Schedules) (s : State α)
     {lhs rhs : IO₁} (h : Spec.FloatingPoint R lhs rhs)
     (hd : (lhs.domain plans).Holds M D s) (i : Nat) (hi : i < lhs.io.Bout) :

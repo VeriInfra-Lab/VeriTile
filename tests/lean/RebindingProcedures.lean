@@ -30,7 +30,7 @@ def called (X Y : RegionName) (stride N : Nat) : ComputeKernel :=
 /-- The original argument survives a callee's local reassignment. `stride`
 is an int32 argument, so `stride + 1` exists only below 2^31. Its store
 uses the updated local value and retains the actual typed FP32 load. -/
-theorem parameter_scope {α : Type} [Inhabited α] (M : Algebra α)
+theorem parameter_scope {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (X Y : RegionName) (stride N : Nat) (s : State α) (hs : stride + 1 < 2147483648) :
     ∃ t, exec M (called X Y stride N) s=some t ∧
       t.regs .nat [] "saved_stride"=some (fun _=>stride) ∧
@@ -64,7 +64,7 @@ def shapeCalled (X Y : RegionName) (size N : Nat) : ComputeKernel :=
 
 /-- Widened parent extents and helper arguments agree for every size, including
 empty dimensions; both explicit widening assignments are still executed. -/
-theorem widened_parent {α : Type} [Inhabited α] (M : Algebra α)
+theorem widened_parent {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (X Y : RegionName) (size N : Nat) (s : State α) :
     ∃ t, exec M (shapeCalled X Y size N) s=some t ∧
       t.regs .int [] "saved_size"=some (fun _=>(size : Int)) ∧
@@ -91,7 +91,7 @@ def narrowed (X Y : RegionName) (N : Nat) : ComputeKernel :=
     }
 /-- The source signed8 cast keeps the low word: the actual load is at 7,
 not at the original 64-bit argument 2^8+7. -/
-theorem narrowed_address {α : Type} [Inhabited α] (M : Algebra α)
+theorem narrowed_address {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (X Y : RegionName) (N : Nat) (s : State α) :
     ∃ t, exec M (narrowed X Y N) s=some t ∧
       t.mem=(s.write Y 0 (.mk .real (M.fp32Load ((s.mem X 7).read .real)))).mem := by
@@ -112,7 +112,7 @@ def weakFloat (X Y : RegionName) (size N : Nat) : ComputeKernel :=
     }
 /-- Python's default float literal supplies the actual FP32 operation context,
 including conversion of the signed integer tensor. No backend identity is assumed. -/
-theorem weak_float_precision {α : Type} [Inhabited α] (M : Algebra α)
+theorem weak_float_precision {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (X Y : RegionName) (size N : Nat) (s : State α) :
     ∃ t, exec M (weakFloat X Y size N) s=some t ∧
       t.mem=(s.write Y 0 (.mk .real (M.unary (some .fp32) .exp2

@@ -35,4 +35,7 @@ def Algebra.withDefaultPrecision {α : Type} (M : Algebra α) (p : ComputeDType)
     dotTyped := fun q => M.dotTyped (resolvePrecision p q)
     dotAcc := fun q => M.dotAcc (resolvePrecision p q) }
 
+instance {α : Type} (M : Algebra α) [h : M.ExactInt] (p : ComputeDType) :
+    (M.withDefaultPrecision p).ExactInt := ⟨h.int_eq⟩
+
 end VeriTile.Triton.FP.Structural

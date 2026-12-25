@@ -18,7 +18,7 @@ theorem not_equiv_of_signature {Program : Type u} [view : Spec.ProgramSyntax Pro
 @[disprove_rule]
 theorem not_equiv_of_observe₁ {α : Type} [Inhabited α]
     {R : Spec.Assumptions GuardedFragment} {lhs rhs : IO₁}
-    {M : Algebra α} {D : Domain α} (hM : Models R M D)
+    {M : Algebra α} [M.ExactInt] {D : Domain α} (hM : Models R M D)
     {plans : Equational.Schedules} {s : State α}
     (hd : (lhs.domain plans).Holds M D s) (i : Fin lhs.io.Bout)
     (different : observe₁ M plans s lhs i.val ≠ observe₁ M plans s rhs i.val) :
@@ -28,7 +28,7 @@ theorem not_equiv_of_observe₁ {α : Type} [Inhabited α]
 /-- The public conditional interface also preserves required comparisons.
 An interpreter without those operations is not a counterexample in its domain. -/
 theorem observe₁_eq_of_conditional_equiv {α : Type} [Inhabited α]
-    (R : Spec.Assumptions GuardedFragment) (M : Algebra α) (D : Domain α)
+    (R : Spec.Assumptions GuardedFragment) (M : Algebra α) [M.ExactInt] (D : Domain α)
     (hM : Models R M D) (plans : Equational.Schedules) (s : State α)
     {lhs rhs : ConditionalIO₁} (h : Spec.FloatingPoint R lhs rhs)
     (hc : ∀ c ∈ lhs.comparisons, c.Supported M)
@@ -74,7 +74,7 @@ theorem observe₁_eq_of_conditional_equiv {α : Type} [Inhabited α]
 @[disprove_rule]
 theorem not_conditional_equiv_of_observe₁ {α : Type} [Inhabited α]
     {R : Spec.Assumptions GuardedFragment} {lhs rhs : ConditionalIO₁}
-    {M : Algebra α} {D : Domain α} (hM : Models R M D)
+    {M : Algebra α} [M.ExactInt] {D : Domain α} (hM : Models R M D)
     {plans : Equational.Schedules} {s : State α}
     (hc : ∀ c ∈ lhs.comparisons, c.Supported M)
     (hd : (lhs.domain plans).Holds M D s) (i : Fin lhs.io.Bout)

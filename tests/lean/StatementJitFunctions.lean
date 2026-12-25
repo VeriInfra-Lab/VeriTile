@@ -26,7 +26,7 @@ def source : ComputeKernel :=
     c, d = pair(a, b)
   }
 
-theorem simultaneous_and_repeated {α : Type} [Inhabited α] (M : Algebra α)
+theorem simultaneous_and_repeated {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (a b : Values α .real []) (s : State α)
     (ha : s.regs .real [] "a"=some a) (hb : s.regs .real [] "b"=some b) :
     let add := M.binary (some .fp32) .real .add
@@ -56,7 +56,7 @@ def laneSource (x : Int) (N : Nat) : ComputeKernel :=
 
 /-- The int64 sum is recorded at int64; the exact reading computes it in
 the integers, so it is the integer sum. -/
-theorem constexpr_and_signed_cast {α : Type} [Inhabited α] (M : Algebra α)
+theorem constexpr_and_signed_cast {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x : Int) (N : Nat) (s : State α)
     (hN : (N / 2).isPowerOfTwo) (hN' : N / 2 ≤ 1048576) :
     ∃ t, exec M (laneSource x N) s=some t ∧

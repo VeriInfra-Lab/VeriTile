@@ -43,25 +43,25 @@ def selected (storage : Storage) (Out : RegionName) (TRIPS : Nat) : ComputeKerne
 theorem complete_kernel (storage : Storage) (Out : RegionName) (TRIPS : Nat) :
     source storage Out TRIPS = selected storage Out TRIPS := by cases storage <;> rfl
 
-theorem complete_execution {α : Type} [Inhabited α] (M : Algebra α)
+theorem complete_execution {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (storage : Storage) (Out : RegionName) (TRIPS : Nat) (s : State α) :
     exec M (source storage Out TRIPS) s = exec M (selected storage Out TRIPS) s := by
   rw [complete_kernel]
 
-theorem complete_safety {α : Type} [Inhabited α] (M : Algebra α)
+theorem complete_safety {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (storage : Storage) (Out : RegionName) (TRIPS : Nat) (s : State α) (bounds : RegionName → Nat) :
     Safety.traceSafeList M bounds (source storage Out TRIPS).surfaceBody s ↔
       Safety.traceSafeList M bounds (selected storage Out TRIPS).surfaceBody s := by
   rw [complete_kernel]
 
-theorem successful_half_store {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem successful_half_store {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source .half "Out" 1) s = some t ∧
       t.mem = (s.write "Out" 0 (.mk .fp16 (M.cast none .real .fp16 (M.literal none .real 7.0)))).mem := by
   simp [source,exec,run,step,loop,FP.Structural.range,evalExpr,evalOp_unfold,Option.bind,
     State.setReg,store,TileShape.allIndices,numeric,bop,Region.cast,State.write,
     evalOffsets,ofFloat,toFloat]
 
-theorem successful_float8_store {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem successful_float8_store {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source .float8 "Out" 1) s = some t ∧
       t.mem = (s.write "Out" 0 (.mk .f8e4 (M.cast none .real .f8e4 (M.literal none .real 7.0)))).mem := by
   simp [source,exec,run,step,loop,FP.Structural.range,evalExpr,evalOp_unfold,Option.bind,

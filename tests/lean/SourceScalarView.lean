@@ -23,7 +23,7 @@ def view (X O : RegionName) (flag : Bool) (epsilon : ℝ) : ComputeKernel :=
 
 /-- A scalar view matches complete execution, including failure, registers
 and memory, when the actual scalar ABI register has the specified value. -/
-theorem execution {α : Type} [Inhabited α] (M : Algebra α)
+theorem execution {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (X O : RegionName) (flag : Bool) (epsilon : ℝ) (s : State α)
     (bound : s.regs .real [] "scale" = some (fun _ => M.literal (some .fp32) .real epsilon)) :
     exec M (view X O flag epsilon) s = exec M (source X O flag) s := by

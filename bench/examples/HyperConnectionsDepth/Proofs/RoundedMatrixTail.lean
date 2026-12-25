@@ -1,6 +1,6 @@
 import bench.examples.HyperConnectionsDepth.Proofs.RoundedMatrixPrefix
 namespace VeriTile.Bench.Examples.HyperConnectionsDepth.RoundedFP.Matrix
-open VeriTile Triton FP.Structural RoundedExt
+open VeriTile Triton FP.Structural RoundedExt RoundedKernelPair
 open VeriTile.Bench.Examples.HyperConnectionsDepth.Kernels
 noncomputable section
 set_option maxHeartbeats 12000000
@@ -59,6 +59,25 @@ theorem tail_safe (r : Rounding) (plans : Plans) (cand : Bool) (S T D I : Nat) (
       h.b,h.os,h.od,h.mem,hres,hbranch,hz,hu,hv,dot_actual,store]
   all_goals intro i j; exact write (i,j,())
 
+/-- The statements after the loop compute no integer outside its type. -/
+theorem tail_strict (r : Rounding) (plans : Plans) (cand : Bool) (S T D I : Nat) (tau : ℝ) (initial s : State Ext)
+    (h : Ready S T D initial s) (w : Window (initial.pids 0) S T D) :
+    ∃ t, run ((model r plans).withInt .strict) (suffix cand S T D I tau) s=some t := by
+  obtain ⟨rv,hres⟩:=h.res
+  obtain ⟨bv,hbranch⟩:=h.branch
+  obtain ⟨z,hz⟩:=h.z
+  obtain ⟨u,hu⟩:=h.u
+  obtain ⟨v,hv⟩:=h.v
+  have dot (a : Values Ext .real [S,T]) (b : Values Ext .real [T,D]) :
+      ((model r plans).withInt .strict).dotWithOptions (some .fp32) {inputPrecision:=some "ieee"} (batch:=[]) a b =
+        some (dotValue r plans a b) := rfl
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := w
+  cases cand <;>
+    matrix_no_overflow [suffix, source, matrixOriginal, matrixKernel, matrixOptimizedKernel,
+      ComputeKernel.surfaceBody, List.drop, h.b, h.os, h.od, hres, hbranch, hz, hu, hv, dot]
+      using h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12
+
+#axiomsClean tail_strict
 #axiomsClean tail_complete
 #axiomsClean tail_safe
 end

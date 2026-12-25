@@ -16,8 +16,9 @@ open VeriTile.Triton (BlockSize)
 
 /-- The public result handles all denominator constructors, rather than
 requiring every valid reduction tree to have a finite nonzero sum. -/
-specification equivalence (B : Nat) (hBlock : BlockSize B) (R : Rules) : original B ≡[R] candidate B :=
-  equivalence_proof (hBlock := hBlock.pow) (hBlock' := hBlock.le) B R
+specification equivalence (B : Nat) (M : TritonConfig) (R : Rules) :
+    original B ≡[M, R] candidate B :=
+  equivalence_proof B M R
 
 #axiomsClean equivalence
 end

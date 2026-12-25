@@ -7,10 +7,10 @@ import VeriTile.Triton.Float.Kernel
 import VeriTile.Meta.StatementAudit
 import bench.examples.Welford.Proofs.BoundedExactSingle
 import bench.examples.Welford.Proofs.AdmittedExecution
-import VeriTile.Triton.Float.Rounded.StrictLaunches
+import VeriTile.Triton.Float.Rounded.KernelRun
 
 namespace VeriTile.Bench.Examples.Welford.RoundedFP
-open VeriTile Triton FP.Structural RoundedExt
+open VeriTile Triton FP.Structural RoundedExt RoundedKernelPair
 open VeriTile.Bench.Examples.Welford.Kernels
 open scoped VeriTile.Spec
 noncomputable section
@@ -18,93 +18,77 @@ set_option maxHeartbeats 8000000
 set_option maxRecDepth 32000
 set_option linter.unusedSimpArgs false
 
-/-- The revised bounded contract has actual legal inputs and a full-table
-rounding witness. The public result is not discharged by an empty domain. -/
-theorem legal_inputs (N stride : Nat) (hn : 0<N) (hw : N<2^64) :
-    ∃ r : Rounding, AdmitsTable r ∧ ∃ vals : (IO.FP.io Ext N stride).Inputs,
-      IO.FP.admissible N stride vals ∧ StandardInputs (IO.FP.io Ext N stride) vals ∧
-      ∃ b s, (IO.FP.io Ext N stride).InBounds b vals ∧ (IO.FP.io Ext N stride).InputCells vals s := by
-  classical
-  let io := IO.FP.io Ext N stride
-  let vals : io.Inputs := fun k _ => defaultValue io.inputs[k].dtype
-  let s : State Ext := {mem:=fun _ _=>.mk .real (.fin 0),regs:=fun _ _ _=>none,pids:=fun _=>0,numPids:=fun _=>1,undef:=fun d _ _=>defaultValue d}
-  let b (rg : RegionName) := if rg∈io.buffers then N else 0
-  refine ⟨nearestExactSingle,nearestExactSingle_admitsTable,vals,⟨hn,hw⟩,?_,b,s,?_,?_⟩
-  · intro k j act; change Fin 1 at k; fin_cases k
-    exact ⟨0,rfl,by norm_num [standardBound]⟩
-  · refine ⟨fun rg hn=>if_neg hn,?_,?_,?_⟩
-    · intro k j act; change Fin 1 at k; fin_cases k
-      change TileShape.linearIndex [N] j < N
-      simpa [TileShape.linearIndex,TileShape.product] using j.1.isLt
-    · intro k j act; change Fin 2 at k; fin_cases k
-      all_goals change TileShape.linearIndex [1] j < N
-      all_goals have h := j.1.isLt
-      all_goals simp [TileShape.linearIndex,TileShape.product] at *
-      all_goals omega
-    · intro k; exact k.elim0
-  · intro k j act; change Fin 1 at k; fin_cases k; rfl
+/-- Triton compiles the original only for these sizes, and then compiles the candidate. -/
+theorem sizes (N stride : Nat) (h : (twopassWelfordKernel "x" "mean" "variance" N stride).StandardSizes) :
+    (onlineWelfordKernel "x" "mean" "variance" N stride).StandardSizes ∧ BlockSize N := by
+  obtain ⟨h, c⟩ := h
+  have hN : N.isPowerOfTwo ∧ N ≤ 1048576 := by
+    simp [twopassWelfordKernel, ComputeKernel.surfaceBody, TileShape.eraseAxis] at h
+    tauto
+  refine ⟨⟨?_, ?_⟩, ⟨hN.1, hN.2⟩⟩
+  · simp [onlineWelfordKernel, ComputeKernel.surfaceBody, TileShape.eraseAxis, hN]
+  · simp [twopassWelfordKernel, onlineWelfordKernel, ComputeKernel.surfaceBody] at c ⊢
+    try omega
 
-theorem equivalence_proof (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (R : Rules) :
-    original N stride ≡[R] candidate N stride := by
-  apply RoundedKernelPair.of_equivalent R (p:=original N stride) (q:=candidate N stride) rfl
-  intro r ok plans vals adm std bounds hb initial cells xs hx ys hy
-  let ka := twopassWelfordKernel "x" "mean" "variance" N stride
-  let kb := onlineWelfordKernel "x" "mean" "variance" N stride
-  let g : LaunchProgram := {pids:=fun _=>0}
-  have lx : xs=[(ka,g)] := (RoundedKernelPair.serialization_one_program _ _ _).mp hx
-  have ly : ys=[(kb,g)] := (RoundedKernelPair.serialization_one_program _ _ _).mp hy
-  rw [lx,ly]
-  let M := RoundedKernelPair.backend r plans
-  let s := (g.on ka M).initial initial
-  have pid : s.pids 0=0 := rfl
-  have bx (i : Fin N) : i.val<bounds "x" := by
-    have h:=hb.2.1 (0:Fin 1) (i,()) trivial
-    change TileShape.linearIndex [N] (i,())<bounds "x" at h
-    simpa [TileShape.linearIndex,TileShape.product] using h
-  have len : N≤bounds "x" := by
-    by_contra! nlt
-    exact (Nat.lt_irrefl _) (bx ⟨bounds "x",nlt⟩)
-  have bm : 0<bounds "mean" := by
-    have h:=hb.2.2.1 (0:Fin 2) ((0:Fin 1),()) trivial
-    exact h
-  have bv : 0<bounds "variance" := by
-    have h:=hb.2.2.1 (1:Fin 2) ((0:Fin 1),()) trivial
-    exact h
-  have finite (i : Fin N) : ∃ a : ℝ, M.fp32Load
-      ((s.mem "x" (s.pids 0*stride+i.val)).read .real)=.fin a := by
-    have h := std (0:Fin 1) (i,()) trivial
-    change Bounded (vals (0:Fin 1) (i,())) at h
-    have c := cells (0:Fin 1) (i,()) trivial
-    change initial.mem "x" (TileShape.linearIndex [N] (i,())) =
-      Cell.mk .real (mapValue id .real (vals (0:Fin 1) (i,()))) at c
-    have eq := congrArg (fun c : Cell Ext=>c.read .real) c
-    have e : (s.mem "x" (s.pids 0*stride+i.val)).read .real = vals (0:Fin 1) (i,()) := by
-      simpa [pid,s,g,LaunchProgram.on,Invocation.initial,bindRegisters,TileShape.linearIndex,TileShape.product,mapValue] using eq
-    obtain ⟨v,hv,bv⟩ := h
-    rw [e,hv]
+/-- The original has a standard launch, for every block length Triton accepts. -/
+theorem legal_inputs (N stride : Nat) (hN : BlockSize N) : (original N stride).HasStandardLaunch := by
+  have hN' := hN.le
+  have pos := hN.pos
+  refine (original N stride).hasStandardLaunch_of_zero 0 N (by omega) ?_ (fun _ => pos) ?_ ?_ ?_ ?_ ?_
+  · intro k; change Fin 1 at k; fin_cases k <;> rfl
+  · intro _ l hl
+    rw [List.mem_singleton.mp hl]
+    constructor <;> simp [KernelLaunch.at, twopassWelfordKernel, ComputeKernel.surfaceBody, TileShape.eraseAxis, hN.pow, hN.le]
+    all_goals omega
+  · intro k _ j; change Fin 1 at k; fin_cases k; exact flat_lt j
+  · intro k _ j; change Fin 2 at k; fin_cases k <;>
+      (obtain rfl : j = ((0 : Fin 1), ()) := Subsingleton.elim (α := TileIndex [1]) _ _
+       exact pos)
+  · intro k; exact k.elim0
+  · simp [IO.FP.io, Fin.forall_fin_succ]
+
+theorem equivalence_proof (N stride : Nat) (M : TritonConfig) (R : Rules) :
+    original N stride ≡[M, R] candidate N stride := by
+  refine of_kernels M R rfl rfl rfl (fun h => (sizes N stride h).1) ?_
+  intro r ok plans pid vals adm std launch size bounds inb s hs cells
+  obtain rfl : s.pids 0 = pid := by rw [hs]; rfl
+  have hN := (sizes N stride size).2
+  have word : N < 2 ^ 64 := hN.le.trans_lt (by norm_num)
+  have hw : s.pids 0 * stride + N ≤ 2147483648 := window_end hN.pos fun i => by
+    rw [← linearIndex_flat (i, ())]
+    exact launch.read (0 : Fin 1) (i, ())
+  have len : s.pids 0 * stride + N ≤ bounds "x" := by
+    have last : s.pids 0 * stride + (N - 1) < bounds "x" := by
+      have h := inb.2.1 (0 : Fin 1) (⟨N - 1, Nat.sub_one_lt hN.pos.ne'⟩, ()) trivial
+      change s.pids 0 * stride + TileShape.linearIndex [N] _ < bounds "x" at h
+      rwa [linearIndex_flat] at h
+    have := hN.pos
+    omega
+  let A := backend r plans
+  have finite (i : Fin N) : ∃ a : ℝ, A.fp32Load
+      ((s.mem "x" (s.pids 0 * stride + i.val)).read .real) = .fin a := by
+    have c := cells (0 : Fin 1) (i, ()) trivial
+    change s.mem "x" (s.pids 0 * stride + TileShape.linearIndex [N] (i, ())) =
+      Cell.mk .real (mapValue id .real (vals (0 : Fin 1) (i, ()))) at c
+    rw [linearIndex_flat] at c
+    have e : (s.mem "x" (s.pids 0 * stride + i.val)).read .real = vals (0 : Fin 1) (i, ()) :=
+      congrArg (fun c : Cell Ext => c.read .real) c
+    obtain ⟨v, hv, bv⟩ := std (0 : Fin 1) (i, ()) trivial
+    change vals (0 : Fin 1) (i, ()) = .fin v at hv
+    rw [e, hv]
     exact Admitted.standard_load_finite r plans v bv
-  choose x hx' using finite
-  obtain ⟨a,b,ra,rb,same,fa⟩ := admitted_outputs (hBlock := hBlock) (hBlock' := hBlock') r ok plans "mean" "variance" stride x s
-    adm.1 adm.2 (by decide) hx'
-  have hs := both_safe (hBlock := hBlock) (hBlock' := hBlock') M N stride s bounds pid len bm bv
-  have frameA : (IO.FP.io Ext N stride).Frame vals initial a := by
-    intro rg off outside
-    have hm := outside.1 (0:Fin 2) ((0:Fin 1),()) trivial
-    have hv := outside.1 (1:Fin 2) ((0:Fin 1),()) trivial
-    change rg ≠ "mean" ∨ off ≠ 0 at hm
-    change rg ≠ "variance" ∨ off ≠ 0 at hv
-    exact fa rg off hm hv
-  refine ⟨⟨hs.1,by intros;trivial⟩,⟨hs.2,by intros;trivial⟩,a,b,?_,?_,?_,frameA,?_⟩
-  · change (exec M ka s).bind some=some a
-    rw [ra];rfl
-  · change (exec M kb s).bind some=some b
-    rw [rb];rfl
-  · intro o j act
-    unfold outputCell
-    rw [same]
-  · intro rg off outside
-    rw [←same]
-    exact frameA rg off outside
+  choose x hx using finite
+  have bm : 0 < bounds "mean" := inb.2.2.1 (0 : Fin 2) ((0 : Fin 1), ()) trivial
+  have bv : 0 < bounds "variance" := inb.2.2.1 (1 : Fin 2) ((0 : Fin 1), ()) trivial
+  obtain ⟨a, b, ra, rb, same, fa⟩ := admitted_outputs (hBlock := hN.pow) (hBlock' := hN.le) r ok plans
+    "mean" "variance" stride x s hN.pos word (by decide) hx
+  have no := no_overflow A N stride hN.pow hN.le s hw
+  have safe := both_safe (hBlock := hN.pow) (hBlock' := hN.le) A N stride s bounds len bm bv
+  have frame : (IO.FP.io Ext N stride (s.pids 0)).Frame vals s a := fun rg off outside =>
+    fa rg off (outside.1 (0 : Fin 2) ((0 : Fin 1), ()) trivial) (outside.1 (1 : Fin 2) ((0 : Fin 1), ()) trivial)
+  refine ⟨no.1, no.2, safe.1, safe.2, a, b, ra, rb, ?_, frame, ?_⟩
+  · intro o j _; rw [same]
+  · intro rg off outside; rw [← same]; exact frame rg off outside
 
 #axiomsClean legal_inputs
 #axiomsClean equivalence_proof

@@ -20,7 +20,7 @@ theorem no_added_conversion : source=reference := rfl
 
 /-- In particular the zero-length helper result is negative; no natural
 subtraction or erased callback can turn it into zero. -/
-theorem zero_previous {A : Type} [Inhabited A] (M : Algebra A) (s : State A) :
+theorem zero_previous {A : Type} [Inhabited A] (M : Algebra A) [M.ExactInt] (s : State A) :
     (exec M (source "out" 0 4) s).map (fun t=>(t.mem "out" 0).read .int)=some (-4 : Int) := by
   simp [source,previous,ComputeKernel.surfaceBody,exec,run,step,evalExpr,evalComputeOp,
     evalOp_unfold,Option.bind,numeric,bop,numericLt,natLt,

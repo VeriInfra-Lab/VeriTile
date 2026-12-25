@@ -14,27 +14,28 @@ open scoped VeriTile.Spec
 noncomputable section
 
 namespace IO.FP
-/-- Public typed windows for the single launch at pid=0.  The source's
+/-- Public typed windows of the program with id `pid`.  The source's
 precision tags remain intact; fp32/fp64 use the Structural real carrier.
 All active output cells and private scratch windows are declared. -/
-def io (α : Type) (nCol B : Nat) : ProgramIO α α where
+def io (α : Type) (nCol B : Nat) (pid : Nat) : ProgramIO α α where
   inputs := [⟨.real, [B], "x"⟩]
   outputs := [⟨.real, [1], "y"⟩]
   scratch := []
   buffers := ["x", "y"]
-  read := fun _ _ j => TileShape.linearIndex _ j
+  read := fun _ _ j => pid * nCol + TileShape.linearIndex _ j
   inputMask := fun _ _ j => True
-  write := fun _ _ j => TileShape.linearIndex _ j
+  write := fun _ _ j => pid + TileShape.linearIndex _ j
   outputMask := fun _ _ j => True
-  scratchWrite := fun _ _ j => TileShape.linearIndex _ j
+  scratchWrite := fun _ _ j => pid + TileShape.linearIndex _ j
   scratchMask := fun _ _ j => True
   schedule := fun _ => []
   encode := id
   observe := fun _ _ => id
 
-/-- Valid shape/metadata contract, not a numerical rewrite guard.
+/-- The mathematical conditions on the sizes, not a numerical rewrite guard.
+What Triton asks of the sizes is part of the standard launch.
 The bound on floating inputs is supplied separately by StandardInputs. -/
-def admissible {α : Type} (nCol B : Nat) (_vals : (io α nCol B).Inputs) : Prop :=
+def admissible {α : Type} (nCol B : Nat) (pid : Nat) (_vals : (io α nCol B pid).Inputs) : Prop :=
   0 < B
 end IO.FP
 
@@ -42,18 +43,20 @@ section
 variable (nCol B : Nat)
 
 def original : RoundedKernelPair.Program (IO.FP.io Triton.Ext nCol B) (IO.FP.admissible nCol B) where
-  launches := fun _ => [.single (row_wise_maxKernel "x" "y" nCol B)]
+  launches := fun pid _ => [.at (row_wise_maxKernel "x" "y" nCol B) pid]
   outputPrecision := [.real]
 
 def candidate : RoundedKernelPair.Program (IO.FP.io Triton.Ext nCol B) (IO.FP.admissible nCol B) where
-  launches := fun _ => [.single (row_wise_max_inlinedKernel "x" "y" nCol B)]
+  launches := fun pid _ => [.at (row_wise_max_inlinedKernel "x" "y" nCol B) pid]
   outputPrecision := [.real]
 
 abbrev Rules := RoundedKernelPair.Rules
 
-def equivalenceProblem (R : Rules) : Prop := original nCol B ≡[R] candidate nCol B
+def equivalenceProblem (M : TritonConfig) (R : Rules) : Prop :=
+  original nCol B ≡[M, R] candidate nCol B
 
-abbrev inequivalenceProblem (R : Rules) : Prop := ¬ equivalenceProblem nCol B R
+abbrev inequivalenceProblem (M : TritonConfig) (R : Rules) : Prop :=
+  ¬ equivalenceProblem nCol B M R
 end
 
 end

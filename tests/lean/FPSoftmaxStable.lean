@@ -134,7 +134,7 @@ theorem domain_is_observable :
 -- successful empty-row execution. It is not the target softmax rewrite.
 private theorem naive_self (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) : IO₁Equiv (naiveIO "x" "y" B) (naiveIO "x" "y" B) := by
   refine ⟨by simp [IO₁PrivateScratch, naiveIO], by simp [IO₁PrivateScratch, naiveIO], ?_⟩
-  intro α _ M s
+  intro α _ M _ s
   obtain ⟨t, ht, _, hf⟩ := naive_run (hBlock := hBlock) (hBlock' := hBlock') M "x" "y" B
     (SoftmaxStableFPContract.rowValues M s "x" B) s (fun _ => rfl)
   exact ⟨t, t, ht, ht, fun _ => rfl, fun r o ho _ => hf r o ho, fun r o ho _ => hf r o ho⟩

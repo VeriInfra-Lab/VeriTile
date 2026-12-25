@@ -211,6 +211,77 @@ end Stmt
 /-- Every integer constant of the kernel lies in the type Triton gives it. -/
 def Kernel.ConstantsFit (k : Kernel) : Prop := Stmt.ConstantsFitList k.body
 
+/-! ### Kernels that keep their compute precision -/
+
+/-- The same for an expression with a compute precision. -/
+def ComputeOp.ConstantsFit {dtype : ComputeDType} {shape : TileShape} :
+    ComputeOp dtype shape → Prop
+  | .alg _ e => e.ConstantsFit
+  | .const _ => True
+  | .full _ e => e.ConstantsFit
+  | .load _ mem mask _ => mem.ConstantsFit ∧ mask.ConstantsFit
+  | .bitcast _ _ _ e => e.ConstantsFit
+
+/-- The same for a right-hand side. -/
+def ComputeExpr.ConstantsFit {dtype : AlgDType} {shape : TileShape} :
+    ComputeExpr dtype shape → Prop
+  | .alg e => e.ConstantsFit
+  | .compute e => e.ConstantsFit
+  | .opaque _ => True
+  | .llrint e => e.ConstantsFit
+  | .isFinite _ e => e.ConstantsFit
+  | .fma _ _ _ a b c => a.ConstantsFit ∧ b.ConstantsFit ∧ c.ConstantsFit
+  | .fmaTyped _ _ _ a b c => a.ConstantsFit ∧ b.ConstantsFit ∧ c.ConstantsFit
+
+namespace ComputeStmt
+
+mutual
+
+/-- The same for a statement. -/
+def ConstantsFit : ComputeStmt → Prop
+  | .alg st => st.ConstantsFit
+  | .assign _ _ _ e => e.ConstantsFit
+  | .store _ _ mem value mask =>
+      mem.ConstantsFit ∧ value.ConstantsFit ∧ mask.ConstantsFit
+  | .atomicAdd _ _ mem value mask _ =>
+      mem.ConstantsFit ∧ value.ConstantsFit ∧ mask.ConstantsFit
+  | .atomicRMW _ _ _ mem input extraInput mask _ =>
+      mem.ConstantsFit ∧ input.ConstantsFit ∧
+      (match extraInput with
+        | none => True
+        | some extra => extra.ConstantsFit) ∧
+      mask.ConstantsFit
+  | .effectMarker _ => True
+  | .forLoop _ _ body => ConstantsFitList body
+  | .forRange _ _ _ _ body => ConstantsFitList body
+  | .forRangeDyn _ start stop step body =>
+      start.ConstantsFit ∧ stop.ConstantsFit ∧ step.ConstantsFit ∧ ConstantsFitList body
+  | .forRangeInt _ start stop step body =>
+      start.ConstantsFit ∧ stop.ConstantsFit ∧ step.ConstantsFit ∧ ConstantsFitList body
+  | .ifThen cond body => cond.ConstantsFit ∧ (cond.Selects true → ConstantsFitList body)
+  | .ifThenElse cond thenBody elseBody =>
+      cond.ConstantsFit ∧ (cond.Selects true → ConstantsFitList thenBody) ∧
+        (cond.Selects false → ConstantsFitList elseBody)
+
+/-- The same for a list of statements. -/
+def ConstantsFitList : List ComputeStmt → Prop
+  | [] => True
+  | st :: rest => st.ConstantsFit ∧ ConstantsFitList rest
+
+end
+
+end ComputeStmt
+
+/-- Every integer constant of the kernel lies in the type Triton gives it. -/
+def ComputeKernel.ConstantsFit (k : ComputeKernel) : Prop :=
+  ComputeStmt.ConstantsFitList k.surfaceBody
+
+/-- Triton 3.7.1 compiles the kernel: its shapes are valid and its integer
+constants lie in their types. -/
+structure ComputeKernel.StandardSizes (k : ComputeKernel) : Prop where
+  shapes : k.ShapesValid
+  constants : k.ConstantsFit
+
 /-! `simp` unfolds the scan on a concrete kernel, as it does for the shapes. -/
 
 simproc [simp] opConstantsFitStep (Op.ConstantsFit _) := shapeStep ``Op.ConstantsFit
@@ -219,5 +290,12 @@ simproc [simp] maskOptConstantsFitStep (MaskOpt.ConstantsFit _) := shapeStep ``M
 simproc [simp] stmtConstantsFitStep (Stmt.ConstantsFit _) := shapeStep ``Stmt.ConstantsFit
 simproc [simp] stmtConstantsFitListStep (Stmt.ConstantsFitList _) := shapeStep ``Stmt.ConstantsFitList
 simproc [simp] kernelConstantsFitStep (Kernel.ConstantsFit _) := shapeStep ``Kernel.ConstantsFit
+simproc [simp] computeOpConstantsFitStep (ComputeOp.ConstantsFit _) := shapeStep ``ComputeOp.ConstantsFit
+simproc [simp] computeExprConstantsFitStep (ComputeExpr.ConstantsFit _) := shapeStep ``ComputeExpr.ConstantsFit
+simproc [simp] computeStmtConstantsFitStep (ComputeStmt.ConstantsFit _) := shapeStep ``ComputeStmt.ConstantsFit
+simproc [simp] computeStmtConstantsFitListStep (ComputeStmt.ConstantsFitList _) :=
+  shapeStep ``ComputeStmt.ConstantsFitList
+simproc [simp] computeKernelConstantsFitStep (ComputeKernel.ConstantsFit _) :=
+  shapeStep ``ComputeKernel.ConstantsFit
 
 end VeriTile.Triton

@@ -12,8 +12,9 @@ open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
 noncomputable section
 
-specification equivalence (tau : ℝ) (R : Rules) : original tau ≡[R] candidate tau :=
-  equivalence_proof tau R
+specification equivalence (tau : ℝ) (M : TritonConfig) (R : Rules) :
+    original tau ≡[M, R] candidate tau :=
+  equivalence_proof tau M R
 
 #axiomsClean equivalence
 end
