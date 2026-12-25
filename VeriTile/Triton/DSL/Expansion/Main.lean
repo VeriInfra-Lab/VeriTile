@@ -5380,15 +5380,37 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let v' ← expandExpr env v
       unless v'.shape.eq p'.shape do
         Macro.throwError (op ++ ": an operand whose shape differs from the pointer's: Triton neither broadcasts nor converts the operands of tl.atomic_cas")
-      let signed? := signedWidthIn env (Inference.regionSignedWidth? regionDTypes) v
-      let unsigned? := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) v
+      -- The operand's own Triton type. A written integer is the first of
+      -- int32, uint32, int64 and uint64 that holds it; a written float is
+      -- fp32; an index value (`tl.program_id`, `tl.arange`) is int32.
+      let integer? : Option (Bool × Nat) :=
+        match (integerTypeIn env none (Inference.regionSignedWidth? regionDTypes)
+            (Inference.regionUnsignedWidth? regionDTypes) v).map (IntegerType.asTensor v) with
+        | some (IntegerType.tensor signed width) => some (signed, width)
+        | _ => none
+      let rec floatLiteral : TSyntax `tritonExpr → Bool
+        | `(tritonExpr| $_:scientific) => Bool.true
+        | `(tritonExpr| -$e:tritonExpr) | `(tritonExpr| ($e:tritonExpr)) => floatLiteral e
+        | _ => Bool.false
+      let written := (integerLiteral? v).isSome
+      let integral := [DInfo.int, .int32, .nat].contains v'.dtype || written
+      let wide64 ← float64Pointer p
       let same : Bool := match elem with
-        | .int32 => v'.dtype == .int32 || (v'.dtype == .int && signed? == some 32)
-        | .int => v'.dtype == .int && (signed? == some 64 || signed?.isNone) && unsigned?.isNone
-        | .nat => v'.dtype == .nat && unsigned? == width?
+        | .int32 => integral && integer? == some (Bool.true, 32)
+        | .int => integral && integer? == some (Bool.true, 64)
+        | .nat => integral && width?.isSome && integer? == width?.map (fun w => (Bool.false, w))
+        | .fp32 => v'.dtype == .fp32 || floatLiteral v
+        | .real => v'.dtype == .real && !(wide64 && floatLiteral v)
         | other => v'.dtype == other
       unless same do
         Macro.throwError (op ++ ": an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas")
+      -- The operand already has the element type. The model carries a
+      -- written integer and an index value differently from a loaded one, so
+      -- both operands are put on the carrier of the element type.
+      if elem == .int32 && !(v'.dtype == .int || v'.dtype == .int32) then
+        return ← `(tritonExpr| tl.cast($v:tritonExpr, tl.int32))
+      if elem == .int && v'.dtype != .int then
+        return ← `(tritonExpr| tl.cast($v:tritonExpr, tl.int64))
       return v
     if width?.isSome then return ← unsignedStoredValue p v
     let v' ← expandExpr env v

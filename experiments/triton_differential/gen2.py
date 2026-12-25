@@ -6,7 +6,15 @@ W=os.environ.get('WORK', S+'/work')+'/batch2'
 import gen
 I="tl.store(O + pid * 4 + o, r.to(tl.int64))"; Fl="tl.store(F + pid * 4 + o, r)"
 C=[]
-def c(id, kind, *lines, lean=None, writes=False): C.append((id, kind, list(lines), lean, writes))
+SRCPRE = """def sig : CallSignature where
+  pointers := [("I", .i32), ("O", .i64)]
+  readPorts := ["I"]
+  writePorts := ["O"]
+def {name} (I O : RegionName) : ComputeKernel :=
+  with_triton_call sig call_args [] in triton {{
+"""
+def c(id, kind, *lines, lean=None, writes=False, race=False, source=False, store=False):
+    C.append((id, kind, list(lines), lean, writes, race, source, store))
 for op in ["max","min","and","or","xor"]:
     c("at_%s_i"%op,"i","r = tl.atomic_%s(I + o, i * 2 + 1)"%op,writes=True)
     c("at_%s_c"%op,"i","r = tl.atomic_%s(I + o, 12)"%op,writes=True)
@@ -104,6 +112,30 @@ for id,e in [("tdiv_i","i / 2"),("tdiv_ii","i / (i * i + 1)"),("f_mul","xf * 3")
     ("i_to_f","i.to(tl.float32)"),("l_to_f","l.to(tl.float32)"),("u_to_f","u.to(tl.float32)"),("f_sub","xf - 0.5"),
     ("f_div","xf / 4"),("f_fdiv","xf // 1"),("f_mod","xf % 2"),("f_max0","tl.max(xf, axis=0)"),("f_sq","xf * xf")]:
     c(id,"f","r = "+e)
+# counted `while` loops, written as Python source (`with_triton_call`)
+OUT="tl.store(O + pid * 4, (acc * 1000 + a).to(tl.int64))"
+c("w_up",None,"pid = tl.program_id(0)","a = pid","acc = pid * 0","while a < 7:\n        acc = acc * 3 + a\n        a += 2",OUT,source=True,store=True)
+c("w_le",None,"pid = tl.program_id(0)","a = pid","acc = pid * 0","while a <= 6:\n        acc = acc + a\n        a = a + 3",OUT,source=True,store=True)
+c("w_down",None,"pid = tl.program_id(0)","a = pid + 9","acc = pid * 0","while a > 2:\n        acc = acc * 2 + a\n        a -= 2",OUT,source=True,store=True)
+c("w_ge0",None,"pid = tl.program_id(0)","a = pid + 3","acc = pid * 0","while a >= 0:\n        acc = acc + a\n        a = a - 2",OUT,source=True,store=True)
+c("w_left",None,"pid = tl.program_id(0)","a = pid","acc = pid * 0","while 5 > a:\n        acc = acc + a * a\n        a += 1",OUT,source=True,store=True)
+c("w_none",None,"pid = tl.program_id(0)","a = pid + 8","acc = pid + 1","while a < 7:\n        acc = acc * 3\n        a += 1",OUT,source=True,store=True)
+c("w_load",None,"pid = tl.program_id(0)","a = tl.load(I + 3)","acc = pid * 0","while a > 0:\n        acc = acc + a\n        a -= 3",OUT,source=True,store=True)
+c("w_store",None,"pid = tl.program_id(0)","a = pid * 4","acc = pid * 0","while a < pid * 4 + 4:\n        tl.store(O + a, (a * a).to(tl.int64))\n        a += 1",source=True,store=True)
+# every program of the grid works on the same cells
+c("ra_add",None,"tl.atomic_add(I + o, pid + 1)",race=True)
+c("ra_add_same",None,"tl.atomic_add(I + o * 0, o + pid)",race=True)
+c("ra_add_l",None,"tl.atomic_add(L + o * 0, (o + pid).to(tl.int64))",race=True)
+c("ra_add_f",None,"tl.atomic_add(X + 1, pid + 0.5)",race=True)
+c("ra_max",None,"tl.atomic_max(I + o, pid * 50 - 60)",race=True)
+c("ra_min",None,"tl.atomic_min(I + o, pid * 50 - 60)",race=True)
+c("ra_and",None,"tl.atomic_and(I + 3, 255 - pid)",race=True)
+c("ra_or",None,"tl.atomic_or(I + 2, pid + 8)",race=True)
+c("ra_xor",None,"tl.atomic_xor(I + o, pid + 1)",race=True)
+c("ra_xchg",None,"r = tl.atomic_xchg(I + 0, pid + 10)","tl.store(O + pid, r.to(tl.int64))",race=True)
+c("ra_cas",None,"r = tl.atomic_cas(I + 2, 0, pid + 1)","tl.store(O + pid, r.to(tl.int64))",race=True)
+c("ra_cas_t",None,"z = tl.load(I + 1) * 0","r = tl.atomic_cas(I + 2, z, z + pid + 1)","tl.store(O + pid, r.to(tl.int64))",race=True)
+c("ra_add_ret",None,"r = tl.atomic_add(I + 0, 1)","tl.store(O + pid, r.to(tl.int64))",race=True)
 c("st_rev",None,"tl.store(I + (3 - o), i)",writes=True)
 c("st_cast",None,"tl.store(B + o, i)",writes=True)
 c("st_cast_h",None,"tl.store(H + o, l)",writes=True)
@@ -114,13 +146,19 @@ c("st_mask",None,"tl.store(I + o, i * 2, mask=i > 0)",writes=True)
 c("st_scalar",None,"tl.store(L + 2, pid + 40)",writes=True)
 def build():
     py=["import triton, triton.language as tl\n"]; meta=[]; lean=["import VeriTile.Triton\nopen VeriTile.Triton\n",gen.PRE,"namespace Enum\n"]; files=[]
-    for k,(id,kind,lines,le,writes) in enumerate(C):
+    for k,(id,kind,lines,le,writes,race,source,store) in enumerate(C):
         sfx={"i":I,"f":Fl,None:None}[kind]; name="X_"+id
         le=le or lines
         py.append(gen.PYPRE.format(name=name)+"".join("    %s\n"%x for x in lines)+("    "+sfx+"\n" if sfx else ""))
-        body=gen.LEANPRE.format(name=name)+gen.NREF("".join("  %s\n"%x for x in le))+("  "+sfx+"\n" if sfx else "")+"}\n"
-        open(W+'/lean/%s.lean'%name,'w').write("".join(lean)+body+"end Enum\n#dump Enum.%s\n"%name)
-        meta.append("%s %d %d"%(name,1 if sfx else 0,1 if writes else 0))
+        if source:
+            # the Python text itself, read by the source front end
+            body=SRCPRE.format(name=name)+"".join("    %s\n"%x for x in lines)+"  }\n"
+            head="import VeriTile.Triton\nimport VeriTile.Triton.DSL.CallSignature\nimport VeriTile.Triton.Source\nopen VeriTile.Triton\n"
+            open(W+'/lean/%s.lean'%name,'w').write(head+gen.PRE+"namespace Enum\n"+body+"end Enum\n#dump Enum.%s\n"%name)
+        else:
+            body=gen.LEANPRE.format(name=name)+gen.NREF("".join("  %s\n"%x for x in le))+("  "+sfx+"\n" if sfx else "")+"}\n"
+            open(W+'/lean/%s.lean'%name,'w').write("".join(lean)+body+"end Enum\n#dump Enum.%s\n"%name)
+        meta.append("%s %d %d"%(name,1 if (sfx or store) else 0,2 if race else 1 if writes else 0))
     open(W+'/kern.py','w').write("".join(py)); open(W+'/meta.txt','w').write("\n".join(meta)+"\n"); print(len(C),"kernels")
 if __name__=="__main__":
     for d in ("lean","out"): os.makedirs(W+"/"+d, exist_ok=True)

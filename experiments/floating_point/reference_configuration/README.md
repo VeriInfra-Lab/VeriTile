@@ -6,6 +6,9 @@ them under the configuration in [`../triton-reference.txt`](../triton-reference.
 - `TRITON_DEFAULT_FP_FUSION=0`: no multiply-add fusion.
 - `TRITON_F32_DEFAULT=ieee`: `tl.dot` on fp32 operands takes fp32 inputs, not TF32.
 - `DISABLE_PTXAS_OPT=1`: ptxas assembles without optimization.
+  With its optimizer on, ptxas turns `neg.s16` (or `abs.s16`) followed by
+  `cvt.s64.s16` on -32768 into 32768; without it the result is -32768, the
+  value of the PTX as written (seen on an RTX 4090, Triton 3.7.1).
 - `TRITON_DEBUG=1`: device assertions are kept, so a signed overflow in
   `+`, `-` or `*` narrower than 64 bits stops the kernel instead of wrapping.
 

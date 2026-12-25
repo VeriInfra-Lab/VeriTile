@@ -59,26 +59,51 @@ are reported as Triton errors.
 
 ## Result of 2026-12-25
 
-Triton 3.7.1, RTX 4090, 9960 launches.
+Triton 3.7.1, RTX 4090, 10284 launches, run under the reference
+configuration's `DISABLE_PTXAS_OPT=1` (see `documents/TritonSubset.md`):
+
+```sh
+DISABLE_PTXAS_OPT=1 python gpu_run.py plan.json gpu.jsonl 8
+```
 
 | | batch 1 | batch 2 |
 | --- | --- | --- |
-| same | 8628 | 605 |
-| same up to float rounding | 136 | 9 |
-| different | 0 | 4 |
-| model has no value | 524 | 24 |
+| same | 8784 | 679 |
+| same up to float rounding | 166 | 9 |
+| one of the orders the model allows | 0 | 8 |
+| different | 0 | 0 |
+| model has no value | 563 | 24 |
 | model has no value, Triton stops | 30 | 0 |
+| rejected by Triton and by the DSL | 21 | 0 |
 
 - The 30 are accesses before the start of a tensor (`tl.load(X - 1)` with a
   large offset): the model gives them no value and the GPU stops the CUDA
   context. Whether such an access stops the context depends on what memory
-  lies before the buffer: the run of 2026-12-24 stopped on 84 of them. A
-  context that stops also fails the launches after it in the same worker;
-  the 150 such launches were run again, each in its own process, and agree.
-- The 4 are `-h` and `tl.abs(h)` for an int16 -32768 widened to int64: the
-  model, Triton's LLVM IR and its PTX (`neg.s16`, `cvt.s64.s16`) give
-  -32768; the optimizer of NVIDIA's assembler ptxas turns it into 32768.
-  With `DISABLE_PTXAS_OPT=1` the GPU gives -32768 and the 4 agree.
+  lies before the buffer. A context that stops also fails the launches after
+  it in the same worker; those launches were run again, each in its own
+  process, and agree.
+- With ptxas optimizing (Triton's default) 4 launches differ: `-h` and
+  `tl.abs(h)` for an int16 -32768 widened to int64. The model, Triton's LLVM
+  IR and its PTX (`neg.s16`, `cvt.s64.s16`) give -32768; the ptxas optimizer
+  turns it into 32768. Everything else is the same under both settings.
+- The mirror evaluates every operation the cases use, including `gather`,
+  the Philox random functions, `tl.flip`, `tl.fma`, the indexed maximum, the
+  float `tl.cumsum` and float division by zero (an infinity or NaN on both
+  sides). It skips only a kernel whose address the model places outside the
+  test buffers and a store of an undetermined lane.
+- Batch 2 includes 8 counted `while` loops written as Python source
+  (`with_triton_call`): counting up and down, each comparison, the counter
+  on either side, a loop that never runs, a bound read from memory and a
+  store in the body. The model and the GPU agree on all of them.
+- Batch 2 includes 13 kernels in which the 4 programs of a grid work on the
+  same cells with `tl.atomic_add`, `max`, `min`, `and`, `or`, `xor`, `xchg`
+  and `cas`. The model's result is computed for every order of the
+  programs. Where every order gives the same memory the GPU gives that
+  memory. Where the orders differ (`tl.atomic_xchg`, `tl.atomic_cas` and the
+  value `tl.atomic_add` returns) the GPU's memory is that of one of the
+  orders.
+- The 21 are `tl.randint(7, c)` with a Python integer `c`: Triton calls
+  `offset.to(tl.uint32)` and rejects it, and so does the DSL.
 - "No value" is an access before the start of a tensor, a shift by the width
   or more or by a negative count, a division by zero, the least value divided
   by -1 and a negative float converted to an unsigned type, all undefined in
@@ -106,3 +131,9 @@ int32 indices that leaves int32 (98 launches, which now agree), and a float
 converted to an integer. `tests/lean/GpuCheckedForms.lean`,
 `tests/lean/NaturalSubtraction.lean` and
 `tests/lean/SignedIndexArithmetic.lean` keep them.
+
+The run of 2026-12-25 found two more: the DSL accepted a Python integer as
+the offset of a random function, which Triton rejects, and rejected a written
+number or an index value as an operand of `tl.atomic_cas`, which Triton
+accepts when its own type is the pointer's element type. Both are fixed
+(`tests/lean/RandomLibraryFunctions.lean`, `tests/lean/AtomicCasOperands.lean`).
