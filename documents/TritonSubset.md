@@ -36,6 +36,14 @@ A theorem about a kernel is a statement about the kernel compiled this way.
 Under Triton's defaults the compiler may fuse, and a result that differs
 from the theorem is then an effect of that optimization.
 
+`DISABLE_PTXAS_OPT=1` also matters for integers. With the ptxas optimizer on
+(Triton's default), `(-h).to(tl.int64)` and `tl.abs(h).to(tl.int64)` for an
+int16 `h` holding -32768 give 32768 on an RTX 4090; the PTX Triton emits
+(`neg.s16` or `abs.s16`, then `cvt.s64.s16`) and the model both give -32768,
+and so does the GPU with the optimizer off. This is the only difference the
+differential test (`experiments/triton_differential`) found between the two
+settings.
+
 What the configuration gives, as compiled
 (`experiments/floating_point/reference_configuration/report.txt`):
 
@@ -1382,7 +1390,12 @@ Supported stores:
   float memory and a real number into integer memory. The same holds for
   `tl.atomic_xchg`. `tl.atomic_cas` converts neither operand: its comparand
   and new value must already have the pointer's element type and shape, or
-  Triton rejects the kernel, and so does the DSL. Element types
+  Triton rejects the kernel, and so does the DSL. A written operand has
+  its own type: an integer is the first of int32, uint32, int64 and uint64
+  that holds it, a float is fp32, and an index value (`tl.program_id`,
+  `tl.arange`) is int32; so `tl.atomic_cas(I + 2, 0, pid + 1)` is accepted
+  on an int32 pointer and `tl.atomic_cas(L + 2, 3, 5)` is rejected on an
+  int64 one. Element types
   Triton rejects are rejected: 8-bit and 16-bit integers (int16 included)
   and Bool for every atomic, and bf16, fp16 and the 8-bit floats for every
   atomic but `tl.atomic_add`. `tl.atomic_max`, `tl.atomic_min`, `tl.atomic_and`,
@@ -1893,6 +1906,8 @@ so it adds no primitive: the result is built from the Philox words, the
 already described.
 
 - `tl.randint(seed, offset)` is the first word of `tl.randint4x`.
+- The offset of every random function is a tensor. A Python integer is
+  rejected: Triton calls `offset.to(tl.uint32)` on it.
   `a, b, c, d = tl.randint4x(seed, offset)` is
   `philox(seed, offset_lo, offset_hi, _0, _0)` with
   `offset_lo = offset.to(tl.uint32)` and `_0 = offset_lo * 0`; `offset_hi` is

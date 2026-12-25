@@ -201,6 +201,7 @@ class Machine:
                 v = s.ev(a[1]); sh = tuple(num(d) for d in lst(a[0]))
                 return T(sh, [v.data[0]] * size(sh))
             if h == 'ComputeOp.load': return s.load(a[1], a[2], *a[3:4])
+            if h == 'ComputeExpr.fma': return lift(lambda x, y, z: x * y + z, s.ev(a[3]), s.ev(a[4]), s.ev(a[5]))
             raise Unsupported(h)
         op = h[3:]
         if op == 'const': return T((), [Fraction(s.n(a[0]))])
@@ -253,7 +254,8 @@ class Machine:
             elif ty in ('nat', 'int'): f = ediv
             else:
                 def f(p, q):
-                    if q == 0: raise Unsupported('float division by zero')
+                    # Ext: a finite number over zero is an infinity, zero over zero is NaN
+                    if q == 0: return float('nan') if p == 0 else float('inf') if p > 0 else float('-inf')
                     return Fraction(p) / q
             return lift(f, x_, y_)
         if op in ('bitAnd', 'bitOr', 'bitXor', 'shiftLeft', 'shiftRight'):
@@ -302,7 +304,7 @@ class Machine:
             g = {'xor': lambda p, q: p ^ q, 'and': lambda p, q: p & q, 'or': lambda p, q: p | q}.get(kind)
             if g is None: raise Unsupported('bit fold ' + kind)
             return reduce_axis(t, axis(a[1]), a[2] == 'Bool.true', lambda vs: functools.reduce(g, vs))
-        if op == 'scanInt':
+        if op in ('scanInt', 'scan'):
             kind = a[0].split('.')[-1]
             if a[2] != 'ScanDirection.forward': raise Unsupported('scan direction')
             def f(vs):
@@ -313,6 +315,51 @@ class Machine:
                 return out
             if kind not in ('sum', 'prod'): raise Unsupported('scan ' + kind)
             return along(s.ev(a[3]), axis(a[1]), f)
+        if op == 'divRN':
+            # the quotient rounded to the float type; exact here, compared up to rounding
+            def f(p, q):
+                if q == 0: return float('nan') if p == 0 else float('inf') if p > 0 else float('-inf')
+                return Fraction(p) / q
+            return lift(f, s.ev(a[1]), s.ev(a[2]))
+        if op == 'indexedMaxValue': return reduce_axis(s.ev(a[2]), axis(a[1]), False, max)
+        if op == 'remap':
+            f = a[1]
+            if head(f) != 'fun' or head(f[2]) != 'TileShape.flipIndex': raise Unsupported('remap ' + str(head(f[2]) if head(f) == 'fun' else f)[:40])
+            return along(s.ev(a[2]), axis(f[2][2]), lambda vs: vs[::-1])
+        if op == 'gather':
+            # one axis: the index map takes lane i and index k to element k when 0 <= k < n
+            x, index = s.ev(a[2]), s.ev(a[3]); f = a[1]
+            if len(x.shape) != 1 or len(index.shape) != 1 or head(f) != 'fun' or head(f[2]) != 'dite': raise Unsupported('gather form')
+            out = []
+            for k in index.data:
+                if k is UNDEF: out.append(UNDEF)
+                elif not 0 <= k < x.shape[0]: raise NoValue('gather index outside the tensor')
+                else: out.append(x.data[k])
+            return T(index.shape, out)
+        if op == 'philox4x32':
+            cfg, plan, seed = a[0], a[1], s.ev(a[3]).data[0]; cs = [s.ev(c) for c in a[4:8]]
+            rng = {'i32': (-2 ** 31, 2 ** 31), 'u32': (0, 2 ** 32), 'i64': (-2 ** 63, 2 ** 63), 'u64': (0, 2 ** 64)}
+            types = [t.split('.')[-1] for t in cfg[1:6]]
+            vals = [seed] + [v for c in cs for v in c.data]
+            if any(v is UNDEF for v in vals): raise NoValue('undetermined random input')
+            for ty, vs in zip(types, [[seed]] + [c.data for c in cs]):
+                if ty not in rng: raise Unsupported('random type ' + ty)
+                if not all(rng[ty][0] <= v < rng[ty][1] for v in vs): raise NoValue('random input outside its type')
+            rounds = 0
+            while head(plan) == 'Random.Direct.Plan.step': rounds += 1; plan = plan[3]
+            if head(plan) != 'Random.Direct.Plan.done': raise Unsupported('random plan')
+            shape = ()
+            for c in cs: shape = bshape(shape, c.shape)
+            field = {'Random.Direct.Field.c0': 0, 'Random.Direct.Field.c1': 1, 'Random.Direct.Field.c2': 2, 'Random.Direct.Field.c3': 3}[a[2]]
+            W = 2 ** 32; key64 = seed % 2 ** 64; out = []
+            for ix in idxs(shape):
+                c = [bget(t, shape, ix) % W for t in cs]; k0, k1 = key64 % W, key64 // W
+                for _ in range(rounds):
+                    c = [((0xcd9e8d57 * c[2]) >> 32) ^ c[1] ^ k0, (0xcd9e8d57 * c[2]) % W,
+                         ((0xd2511f53 * c[0]) >> 32) ^ c[3] ^ k1, (0xd2511f53 * c[0]) % W]
+                    k0, k1 = (k0 + 0x9e3779b9) % W, (k1 + 0xbb67ae85) % W
+                out.append(c[field])
+            return T(shape, out)
         if op == 'sortInt': return along(s.ev(a[1]), axis(a[0]), sorted)
         if op in ('argMin', 'argMaxTyped', 'argMax'):
             t = s.ev(a[1] if op != 'argMaxTyped' else a[2]); ax = axis(a[0] if op != 'argMaxTyped' else a[1])

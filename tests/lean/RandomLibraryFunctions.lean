@@ -317,7 +317,7 @@ def inBounds (seed : Int) : ComputeKernel := triton {
   seed_arg = $((seed : Int))
   tl.source_integer seed_arg = tl.int32
   o = tl.arange(0, 4)
-  for i in range(tl.randint(seed_arg, 0, 0) % 3) {
+  for i in range(tl.randint(seed_arg, tl.program_id(0), 0) % 3) {
     x = tl.rand(seed_arg, o)
   }
 }
@@ -326,7 +326,7 @@ def namedBounds (seed : Int) : ComputeKernel := triton {
   seed_arg = $((seed : Int))
   tl.source_integer seed_arg = tl.int32
   o = tl.arange(0, 4)
-  for i in range((tl.randint(seed_arg, 0, 0)) % 3) {
+  for i in range((tl.randint(seed_arg, tl.program_id(0), 0)) % 3) {
     x = tl.rand(seed_arg, o)
   }
 }
@@ -684,6 +684,25 @@ def seedAssignedInLoop (seed : Int) : ComputeKernel := triton {
     x = tl.rand(seed_arg, o)
     seed_arg = 1.5
   }
+}
+
+/-! Triton calls `offset.to(tl.uint32)`, so the offset must be a tensor.
+Checked on Triton 3.7.1. -/
+
+/-- error: tl.randint: the offset is a Python integer; Triton rejects this (the offset must be a tensor) -/
+#guard_msgs in
+def integerOffset (seed : Int) : ComputeKernel := triton {
+  seed_arg = $((seed : Int))
+  tl.source_integer seed_arg = tl.int32
+  x = tl.randint(seed_arg, 127)
+}
+
+/-- error: tl.rand: the offset is a Python integer; Triton rejects this (the offset must be a tensor) -/
+#guard_msgs in
+def integerOffsetRand (seed : Int) : ComputeKernel := triton {
+  seed_arg = $((seed : Int))
+  tl.source_integer seed_arg = tl.int32
+  x = tl.rand(seed_arg, 127)
 }
 
 end VeriTile.Tests.RandomLibraryFunctions

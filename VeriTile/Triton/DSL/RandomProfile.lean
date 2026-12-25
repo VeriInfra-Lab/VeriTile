@@ -400,7 +400,11 @@ private partial def rewriteRand (ctx : Ctx) (seed offsets : TSyntax `tritonExpr)
   let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
     Macro.throwError
       "tl.rand: seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer"
-  let some offsetType := (← exprInfo ctx offsets).machine |
+  let offsetInfo ← exprInfo ctx offsets
+  -- Triton calls `offset.to(tl.uint32)`: a Python integer has no such method.
+  if offsetInfo.constant.isSome || offsetInfo.literal.isSome then
+    Macro.throwError "tl.rand: the offset is a Python integer; Triton rejects this (the offset must be a tensor)"
+  let some offsetType := offsetInfo.machine |
     Macro.throwError
       "tl.rand: offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter"
   let st ← integerTerm seedType
@@ -421,7 +425,11 @@ private partial def randintWords (ctx : Ctx) (who : String) (seed offset : TSynt
   let seedInfo ← exprInfo ctx seed
   let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
     Macro.throwError (who ++ ": seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer")
-  let some offsetType := (← exprInfo ctx offset).machine |
+  let offsetInfo ← exprInfo ctx offset
+  -- Triton calls `offset.to(tl.uint32)`: a Python integer has no such method.
+  if offsetInfo.constant.isSome || offsetInfo.literal.isSome then
+    Macro.throwError (who ++ ": the offset is a Python integer; Triton rejects this (the offset must be a tensor)")
+  let some offsetType := offsetInfo.machine |
     Macro.throwError (who ++ ": offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter")
   -- The four counters are uint32 words by construction.
   let seedTerm ← integerTerm seedType
