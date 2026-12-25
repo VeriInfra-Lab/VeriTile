@@ -70,9 +70,9 @@ specification float_softmax_div_triton (B g : Nat) (M : TritonConfig) (h : Int32
     divGridIO B g ⊨[M] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
   match M with
   | .default => float_softmax_div_triton_default B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
   | .debug => float_softmax_div_triton_debug B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
 
 /-- `recipIO` launched on a grid of `g` programs. -/
 def recipGridIO (B g : Nat) : KernelIO₁ := { recipIO B with grid := some g }
@@ -114,9 +114,9 @@ specification float_softmax_recip_triton (B g : Nat) (M : TritonConfig) (h : Int
     recipGridIO B g ⊨[M] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
   match M with
   | .default => float_softmax_recip_triton_default B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
   | .debug => float_softmax_recip_triton_debug B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

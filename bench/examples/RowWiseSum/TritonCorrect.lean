@@ -126,9 +126,9 @@ specification rowWiseSum_reversed_triton (nCol B g : Nat)
     reversedGridIO nCol B g ⊨[M] fun xs _ => ∑ k, xs k :=
   match M with
   | .default => rowWiseSum_reversed_triton_default nCol B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
   | .debug => rowWiseSum_reversed_triton_debug nCol B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

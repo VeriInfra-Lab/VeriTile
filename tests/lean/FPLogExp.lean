@@ -174,9 +174,9 @@ theorem candidate_retains_output_cast (a : ℚ) :
 -- The public proof is about both source kernels, with symbolic dimensions.
 open scoped VeriTile.Spec in
 theorem source_kernel_spec (R : FP.LogExp.Rules)
-    (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+    (x y : RegionName) (B : Nat) (hBlock : BlockSize B) :
     LogExp.FPEquiv.originalIO x y B ≡[R] LogExp.FPEquiv.optimizedIO x y B :=
-  LogExp.FPEquiv.log_exp_equiv R x y B hBlock hBlock'
+  LogExp.FPEquiv.log_exp_equiv R x y B hBlock
 
 -- Changing the default precision changes the contract, even for identical code.
 theorem precision_is_in_signature (B : Nat) :

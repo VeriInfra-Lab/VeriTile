@@ -87,9 +87,9 @@ specification naive_softmax_triton (B g : Nat) (M : TritonConfig) (h : Int32Inde
     naiveGridIO B g ⊨[M] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
   match M with
   | .default => naive_softmax_triton_default B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
   | .debug => naive_softmax_triton_debug B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
 
 /-- The max-subtracted softmax under Triton 3.7.1's default integer
 semantics. -/
@@ -112,9 +112,9 @@ specification stable_softmax_triton (B g : Nat) (M : TritonConfig) (h : Int32Ind
     stableGridIO B g ⊨[M] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
   match M with
   | .default => stable_softmax_triton_default B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
   | .debug => stable_softmax_triton_debug B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

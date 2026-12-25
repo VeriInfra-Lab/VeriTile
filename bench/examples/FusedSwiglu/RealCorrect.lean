@@ -14,7 +14,9 @@ open VeriTile.Bench.Examples.FusedSwiglu.Kernels
 open VeriTile Triton
 open scoped VeriTile.Triton.MaskedKernelIO₂
 
-specification fused_swiglu_correct (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+open VeriTile.Triton (BlockSize)
+
+specification fused_swiglu_correct (n B : Nat) (hBlock : BlockSize B) :
     Spec.Real (fusedIO n B ⊨ fun xs ys i => (xs i * Real.sigmoid (xs i)) * ys i) := by
   have halg : (fusedIO n B).kernel.toAlgKernel =
       (swiglu_fused_math "x" "y" "out" n B).toAlgKernel := by
@@ -26,10 +28,10 @@ specification fused_swiglu_correct (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock
     exact fused_traceSafe "x" "y" "out" n B bounds s hx hy ho
   · intro s xs ys hx hy
     rw [halg]
-    obtain ⟨s1, he, hv, hf⟩ := fused_region_run (hBlock := hBlock) (hBlock' := hBlock') n B s xs ys hx hy
+    obtain ⟨s1, he, hv, hf⟩ := fused_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) n B s xs ys hx hy
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
-specification unfused_swiglu_correct (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+specification unfused_swiglu_correct (n B : Nat) (hBlock : BlockSize B) :
     Spec.Real (unfusedIO n B ⊨ fun xs ys i => (xs i * Real.sigmoid (xs i)) * ys i) := by
   have halg : (unfusedIO n B).kernel.toAlgKernel =
       (swiglu_unfused_math "x" "y" "s" "out" n B).toAlgKernel := by
@@ -41,7 +43,7 @@ specification unfused_swiglu_correct (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlo
     exact unfused_traceSafe "x" "y" "s" "out" n B bounds s hx hy (hsc ("s", fun pid => pid * B) (by simp [unfusedIO])) ho
   · intro s xs ys hx hy
     rw [halg]
-    obtain ⟨s1, he, hv, hf⟩ := unfused_region_run (hBlock := hBlock) (hBlock' := hBlock') n B s xs ys hx hy
+    obtain ⟨s1, he, hv, hf⟩ := unfused_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) n B s xs ys hx hy
     refine ⟨s1, he, hv, ?_⟩
     intro r o hmiss hsc
     apply hf r o hmiss

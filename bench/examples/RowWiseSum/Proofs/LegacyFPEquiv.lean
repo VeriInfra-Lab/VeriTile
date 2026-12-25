@@ -32,14 +32,16 @@ def original (nCol B : Nat) : FP.Kernel₁ where
 def reversed (nCol B : Nat) : FP.Kernel₁ :=
   { original nCol B with io := reversedIO nCol B }
 
+open VeriTile.Triton (BlockSize)
+
 /-- Reversal uses the admitted commutation, association and zero rules used by tree normalization. Every
 intermediate guard, successful execution and both memory frames are retained. -/
-specification rowwise_sum_equiv (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : Rules) :
+specification rowwise_sum_equiv (nCol B : Nat) (hBlock : BlockSize B) (R : Rules) :
     original nCol B ≡[R] reversed nCol B := by
   apply Spec.FloatingPoint.ofNumerical (lhs := original nCol B) (rhs := reversed nCol B)
     (structural := fun _ _ => False) rfl rfl
   apply FP.Kernel₁.ofExecution
-  exact Execution.equivalent (hBlock := hBlock) (hBlock' := hBlock') nCol B hB R
+  exact Execution.equivalent (hBlock := hBlock.pow) (hBlock' := hBlock.le) nCol B hBlock.pos R
 
 #print_fp_assumptions rowwise_sum_equiv
 

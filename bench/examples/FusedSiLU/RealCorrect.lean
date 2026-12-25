@@ -14,7 +14,9 @@ open VeriTile.Bench.Examples.FusedSiLU.Kernels
 open VeriTile Triton
 open scoped VeriTile.Triton.KernelIO₃
 
-specification fused_silu_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+open VeriTile.Triton (BlockSize)
+
+specification fused_silu_correct (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (fusedIO B ⊨ fun xs gs rs i =>
       rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i)) := by
   have halg : (fusedIO B).kernel.toAlgKernel =
@@ -27,10 +29,10 @@ specification fused_silu_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : 
     exact fused_traceSafe "x" "gate" "residual" "out" B bounds s hx hg hr ho
   · intro s xs gs rs hx hg hr
     rw [halg]
-    obtain ⟨s1, he, hv, hf⟩ := fused_region_run (hBlock := hBlock) (hBlock' := hBlock') B s xs gs rs hx hg hr
+    obtain ⟨s1, he, hv, hf⟩ := fused_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) B s xs gs rs hx hg hr
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
-specification unfused_silu_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+specification unfused_silu_correct (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (unfusedIO B ⊨ fun xs gs rs i =>
       rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i)) := by
   have halg : (unfusedIO B).kernel.toAlgKernel =
@@ -44,7 +46,7 @@ specification unfused_silu_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' 
       (hsc ⟨"silu", fun pid => pid * B, B⟩ (by simp [unfusedIO])) ho
   · intro s xs gs rs hx hg hr
     rw [halg]
-    obtain ⟨s1, he, hv, hf⟩ := unfused_region_run (hBlock := hBlock) (hBlock' := hBlock') B s xs gs rs hx hg hr
+    obtain ⟨s1, he, hv, hf⟩ := unfused_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) B s xs gs rs hx hg hr
     refine ⟨s1, he, hv, ?_⟩
     intro r o hmiss hsc
     apply hf r o hmiss

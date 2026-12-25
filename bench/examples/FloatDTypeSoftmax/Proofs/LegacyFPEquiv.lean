@@ -28,11 +28,13 @@ def originalIO (B : Nat) : FP.PrefixKernel₁ where
 def reciprocalIO (B : Nat) : FP.PrefixKernel₁ :=
   { originalIO B with io := (originalIO B).io.withKernel (reciprocalKernel "x" "y" B) }
 
-specification softmax_reciprocal_equiv (R : Rules) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
+open VeriTile.Triton (BlockSize)
+
+specification softmax_reciprocal_equiv (R : Rules) (B : Nat) (hBlock : BlockSize B) :
     originalIO B ≡[R] reciprocalIO B := by
   apply Spec.FloatingPoint.ofNumerical (lhs := originalIO B) (rhs := reciprocalIO B)
     (structural := fun _ _ => False) rfl rfl
-  exact Execution.equivalent (hBlock := hBlock) (hBlock' := hBlock') R B hB
+  exact Execution.equivalent (hBlock := hBlock.pow) (hBlock' := hBlock.le) R B hBlock.pos
 
 #print_fp_assumptions softmax_reciprocal_equiv
 

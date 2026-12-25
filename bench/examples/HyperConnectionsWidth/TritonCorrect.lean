@@ -225,7 +225,7 @@ private theorem mhc_width_matrix_triton_debug (optimized : Bool) (S T D iters : 
 (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
 off and on. -/
 specification mhc_width_matrix_triton (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (g : Nat)
-    (hShape : MatrixShapes S T D) (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0)
+    (hShape : MatrixShapes S T D) (hτ : tau ≠ 0)
     (M : TritonConfig) (h : Int32Indexable (max (g * (S * D)) (g * (T * D)))) :
     matrixGridIO optimized S T D iters tau g ⊨[M] fun res hres hpre =>
       (fun i => ((residualFormula (matrixTile res) (matrixTile hres) tau iters).data
@@ -233,8 +233,8 @@ specification mhc_width_matrix_triton (optimized : Bool) (S T D iters : Nat) (ta
        fun i => ((branchFormula (matrixTile res) (matrixTile hpre) tau iters).data
         (matrixIndex i)).unbotD 0) :=
   match M with
-  | .default => mhc_width_matrix_triton_default optimized S T D iters tau g hShape hS hT hτ (h.le_of_le (by omega)) (h.le_of_le (by omega)) .triv
-  | .debug => mhc_width_matrix_triton_debug optimized S T D iters tau g hShape hS hT hτ (h.le_of_le (by omega)) (h.le_of_le (by omega)) .triv
+  | .default => mhc_width_matrix_triton_default optimized S T D iters tau g hShape (Nat.pos_of_isPowerOfTwo hShape.1) (Nat.pos_of_isPowerOfTwo hShape.2.1) hτ (h.le_of_le (by omega)) (h.le_of_le (by omega)) .triv
+  | .debug => mhc_width_matrix_triton_debug optimized S T D iters tau g hShape (Nat.pos_of_isPowerOfTwo hShape.1) (Nat.pos_of_isPowerOfTwo hShape.2.1) hτ (h.le_of_le (by omega)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

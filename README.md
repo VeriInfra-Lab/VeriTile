@@ -163,15 +163,18 @@ open VeriTile Triton
 open VeriTile.Bench.Examples.VectorAdd
 open scoped VeriTile.Triton.KernelIO₂
 
-specification add_kernel_correctness (B : Nat) (hB : 0 < B) :
+specification add_kernel_correctness (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (addIO B ⊨ fun xs ys i => xs i + ys i) := by
   refine KernelIO₂.Implements.intro _ ?_ ?_ ?_
-  · exact addKernel_flattenOk "x" "y" "out" B
+  · exact addKernel_flattenOk ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B
   · intro bounds s h1 h2 h3
-    exact addKernel_traceSafe "x" "y" "out" B bounds s h1 h2 h3
+    exact addKernel_traceSafe ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B bounds s h1 h2 h3
   · intro s₀ xs ys hx hy
-    exact addKernel_region_run B hB s₀ xs ys hx hy
+    exact addKernel_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) B hBlock.pos s₀ xs ys hx hy
 ```
+
+`BlockSize B` is the one premise on a block length: Triton accepts
+`tl.arange(0, B)` only when `B` is a power of two no larger than 1048576.
 
 The standard pattern: `ComputeKernel.computeCorrect_of_toAlgKernel rfl`
 discharges the projection, then `simp` reduces `exec` to the body

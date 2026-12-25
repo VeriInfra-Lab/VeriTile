@@ -1,5 +1,6 @@
 import bench.examples.FloatDTypeAdd.Proofs.FPProof
 import VeriTile.Meta.StatementAudit
+import VeriTile.Triton.Float.TritonSpec
 
 /-! FloatDTypeAdd: the public floating-point statement in the rounded-real semantics.
 
@@ -12,10 +13,12 @@ open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
 noncomputable section
 
+open VeriTile.Triton (BlockSize)
+
 /-- The bound input cells are not needed for this rewrite: commutation holds on all Ext values,
 including non-finite values and inactive lanes. The actual stores and frame are proved above. -/
-specification equivalence (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original B ≡[R] candidate B :=
-  equivalence_proof (hBlock := hBlock) (hBlock' := hBlock') B R
+specification equivalence (B : Nat) (hBlock : BlockSize B) (R : Rules) : original B ≡[R] candidate B :=
+  equivalence_proof (hBlock := hBlock.pow) (hBlock' := hBlock.le) B R
 
 #axiomsClean equivalence
 end

@@ -13,7 +13,9 @@ open VeriTile.Bench.Examples.FloatDTypeAdd.Kernels
 open VeriTile Triton
 open scoped VeriTile.Triton.KernelIO₂
 
-specification float_add_correctness (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+open VeriTile.Triton (BlockSize)
+
+specification float_add_correctness (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (floatAddIO B ⊨ fun xs ys i => xs i + ys i) := by
   have halg : (floatAddIO B).kernel.toAlgKernel =
       (VectorAdd.Kernels.add_kernel "x" "y" "out" B).toAlgKernel := by
@@ -26,21 +28,20 @@ specification float_add_correctness (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock'
     exact VectorAdd.addKernel_traceSafe "x" "y" "out" B bounds s hx hy hout
   · intro s xs ys hx hy
     rw [halg]
-    exact VectorAdd.addKernel_region_run B hBlock hBlock' (Nat.pos_of_isPowerOfTwo hBlock)
+    exact VectorAdd.addKernel_region_run B hBlock.pow hBlock.le (Nat.pos_of_isPowerOfTwo hBlock.pow)
       s xs ys hx hy
 
 /-- Both loaded inputs are added. The tile is a valid Triton block: a power of
 two of at most 2^20 lanes. -/
-specification float_add_optimized_correctness (B : Nat) (hBlock : B.isPowerOfTwo)
-    (hBlock' : B ≤ 1048576) :
+specification float_add_optimized_correctness (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (optimizedIO B ⊨ fun xs ys i => xs i + ys i) := by
   simpa only [Spec.Real, KernelIO₂.Implements, optimizedIO, floatAddIO,
     VectorAdd.optimizedIO, VectorAdd.addIO, ComputeKernel.toAlgKernel, optimized_projection]
-    using VectorAdd.add_kernel_optimized_correctness B hBlock hBlock'
+    using VectorAdd.add_kernel_optimized_correctness B hBlock
 
 #axiomsClean float_add_optimized_correctness
 #stmtSurfaceSubset float_add_optimized_correctness ⊆
-  [Spec.Real, optimizedIO, VeriTile.Triton.KernelIO₂.Implements, VeriTile.Triton.KernelIO₂.B]
+  [VeriTile.Triton.BlockSize, Spec.Real, optimizedIO, VeriTile.Triton.KernelIO₂.Implements, VeriTile.Triton.KernelIO₂.B]
 
 #guard_msgs (drop info) in
 #auditModuleAxioms
