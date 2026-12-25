@@ -85,16 +85,18 @@ noncomputable def rmwDispatch
       else none
   | .blockPtr ptr boundaryCheck => do
       let ptrs ← evalOp ptr s
-      foldAtomicRMWIndices op
-        (fun i => (ptrs.data i).region)
-        (fun i => (ptrs.data i).address (TileShape.indexToList shape i))
-        (fun i => inputs.data i) extraFn
-        (fun i =>
-          active i && (ptrs.data i).inBounds (TileShape.indexToList shape i)
-            boundaryCheck)
-        (TileShape.allIndices shape) s
-        (fun i => s.paddingValue dtype .unspecified (ptrs.data i).region
-          ((ptrs.data i).address (TileShape.indexToList shape i)))
+      if ptrs.blockLanesValid boundaryCheck active then
+        foldAtomicRMWIndices op
+          (fun i => (ptrs.data i).region)
+          (fun i => ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
+          (fun i => inputs.data i) extraFn
+          (fun i =>
+            active i && (ptrs.data i).inBounds (TileShape.indexToList shape i)
+              boundaryCheck)
+          (TileShape.allIndices shape) s
+          (fun i => s.paddingValue dtype .unspecified (ptrs.data i).region
+            ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
+      else none
 
 /-- Commit the RMW's returned tile to the optional destination register. -/
 noncomputable def rmwCommit {dtype : TileDType} {shape : TileShape}
@@ -171,13 +173,15 @@ noncomputable def stepStmt : Stmt → BlockState → Option BlockState
           else none
       | .blockPtr ptr boundaryCheck => do
           let ptrTile ← evalOp ptr s
-          some ((TileShape.allIndices shape).foldl
-            (fun acc i =>
-              let bp := ptrTile.data i
-              let idx := TileShape.indexToList shape i
-              if active i && bp.inBounds idx boundaryCheck then
-                acc.writeMemTyped dtype bp.region (bp.address idx) (writeValue i)
-              else acc) s)
+          if ptrTile.blockLanesValid boundaryCheck active then
+            some ((TileShape.allIndices shape).foldl
+              (fun acc i =>
+                let bp := ptrTile.data i
+                let idx := TileShape.indexToList shape i
+                if active i && bp.inBounds idx boundaryCheck then
+                  acc.writeMemTyped dtype bp.region (bp.address idx).toNat (writeValue i)
+                else acc) s)
+          else none
   | @Stmt.atomicAdd dtype h shape mem val mask _, s => do
       let values ← evalOp val s
       let mkActive : Option (TileIndex shape → Bool) :=
@@ -212,14 +216,16 @@ noncomputable def stepStmt : Stmt → BlockState → Option BlockState
           else none
       | .blockPtr ptr boundaryCheck => do
           let ptrTile ← evalOp ptr s
-          some ((TileShape.allIndices shape).foldl
-            (fun acc i =>
-              let bp := ptrTile.data i
-              let idx := TileShape.indexToList shape i
-              if active i && bp.inBounds idx boundaryCheck then
-                acc.writeMemTyped dtype bp.region (bp.address idx)
-                  (atomicValue acc bp.region (bp.address idx) i)
-              else acc) s)
+          if ptrTile.blockLanesValid boundaryCheck active then
+            some ((TileShape.allIndices shape).foldl
+              (fun acc i =>
+                let bp := ptrTile.data i
+                let idx := TileShape.indexToList shape i
+                if active i && bp.inBounds idx boundaryCheck then
+                  acc.writeMemTyped dtype bp.region (bp.address idx).toNat
+                    (atomicValue acc bp.region (bp.address idx).toNat i)
+                else acc) s)
+          else none
   | .atomicRMW op dtype shape mem input extraInput mask dest, s =>
       stepAtomicRMW op dtype shape mem input extraInput mask dest s
   | .forLoop idx n body, s =>
@@ -553,11 +559,11 @@ theorem stepStmt_atomicAdd_regs {dtype : TileDType} (hnum : NumericDType dtype)
         | blockPtr ptr boundaryCheck =>
           cases hptr : evalOp ptr s <;> simp [hptr] at h
           rename_i ptrTile
-          cases h
+          obtain ⟨-, rfl⟩ := h
           simpa [Bool.and_eq_true] using
             foldl_atomicAddAt_regs dtype hnum
               (fun i : TileIndex shape => (ptrTile.data i).region)
-              (fun i : TileIndex shape => (ptrTile.data i).address (TileShape.indexToList shape i))
+              (fun i : TileIndex shape => ((ptrTile.data i).address (TileShape.indexToList shape i)).toNat)
               (fun _ i => values.data i)
               (fun i : TileIndex shape =>
                 (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
@@ -591,11 +597,11 @@ theorem stepStmt_atomicAdd_regs {dtype : TileDType} (hnum : NumericDType dtype)
         | blockPtr ptr boundaryCheck =>
           cases hptr : evalOp ptr s <;> simp [hptr] at h
           rename_i ptrTile
-          cases h
+          obtain ⟨-, rfl⟩ := h
           simpa [Bool.and_eq_true] using
             foldl_atomicAddAt_regs dtype hnum
               (fun i : TileIndex shape => (ptrTile.data i).region)
-              (fun i : TileIndex shape => (ptrTile.data i).address (TileShape.indexToList shape i))
+              (fun i : TileIndex shape => ((ptrTile.data i).address (TileShape.indexToList shape i)).toNat)
               (fun _ i => values.data i)
               (fun i : TileIndex shape =>
                 masks.data i && (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
@@ -629,11 +635,11 @@ theorem stepStmt_atomicAdd_regs {dtype : TileDType} (hnum : NumericDType dtype)
         | blockPtr ptr boundaryCheck =>
           cases hptr : evalOp ptr s <;> simp [hptr] at h
           rename_i ptrTile
-          cases h
+          obtain ⟨-, rfl⟩ := h
           simpa [Bool.and_eq_true] using
             foldl_atomicAddAt_regs dtype hnum
               (fun i : TileIndex shape => (ptrTile.data i).region)
-              (fun i : TileIndex shape => (ptrTile.data i).address (TileShape.indexToList shape i))
+              (fun i : TileIndex shape => ((ptrTile.data i).address (TileShape.indexToList shape i)).toNat)
               (fun _ i => values.data i)
               (fun i : TileIndex shape =>
                 masks.data i && (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
@@ -710,11 +716,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | blockPtr ptr boundaryCheck =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrTile
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid, Bool.and_eq_true] using
               BlockState.foldl_writeMemTypedAt_masked_pid dtype
                 (fun i : TileIndex shape => (ptrTile.data i).region)
-                (fun i : TileIndex shape => (ptrTile.data i).address (TileShape.indexToList shape i))
+                (fun i : TileIndex shape => ((ptrTile.data i).address (TileShape.indexToList shape i)).toNat)
                 (fun i : TileIndex shape => values.data i)
                 (fun i : TileIndex shape =>
                   (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
@@ -747,11 +753,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | blockPtr ptr boundaryCheck =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrTile
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid, Bool.and_eq_true] using
               BlockState.foldl_writeMemTypedAt_masked_pid dtype
                 (fun i : TileIndex shape => (ptrTile.data i).region)
-                (fun i : TileIndex shape => (ptrTile.data i).address (TileShape.indexToList shape i))
+                (fun i : TileIndex shape => ((ptrTile.data i).address (TileShape.indexToList shape i)).toNat)
                 (fun i : TileIndex shape => values.data i)
                 (fun i : TileIndex shape =>
                   masks.data i && (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
@@ -784,11 +790,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | blockPtr ptr boundaryCheck =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrTile
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid, Bool.and_eq_true] using
                 BlockState.foldl_writeMemTypedAt_masked_pid dtype
                   (fun i : TileIndex shape => (ptrTile.data i).region)
-                  (fun i : TileIndex shape => (ptrTile.data i).address (TileShape.indexToList shape i))
+                  (fun i : TileIndex shape => ((ptrTile.data i).address (TileShape.indexToList shape i)).toNat)
                   (fun i : TileIndex shape => values.data i)
                   (fun i : TileIndex shape =>
                     masks.data i && (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
@@ -828,11 +834,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | blockPtr ptr boundaryCheck =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrTile
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid, Bool.and_eq_true] using
               foldl_atomicAddAt_pid dtype hnum
                 (fun i : TileIndex shape => (ptrTile.data i).region)
-                (fun i : TileIndex shape => (ptrTile.data i).address (TileShape.indexToList shape i))
+                (fun i : TileIndex shape => ((ptrTile.data i).address (TileShape.indexToList shape i)).toNat)
                 (fun _ i => values.data i)
                 (fun i : TileIndex shape =>
                   (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
@@ -866,11 +872,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | blockPtr ptr boundaryCheck =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrTile
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid, Bool.and_eq_true] using
               foldl_atomicAddAt_pid dtype hnum
                 (fun i : TileIndex shape => (ptrTile.data i).region)
-                (fun i : TileIndex shape => (ptrTile.data i).address (TileShape.indexToList shape i))
+                (fun i : TileIndex shape => ((ptrTile.data i).address (TileShape.indexToList shape i)).toNat)
                 (fun _ i => values.data i)
                 (fun i : TileIndex shape =>
                   masks.data i && (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
@@ -904,11 +910,11 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
           | blockPtr ptr boundaryCheck =>
             cases hptr : evalOp ptr s <;> simp [hptr] at h
             rename_i ptrTile
-            cases h
+            obtain ⟨-, rfl⟩ := h
             simpa [BlockState.pid, Bool.and_eq_true] using
               foldl_atomicAddAt_pid dtype hnum
                 (fun i : TileIndex shape => (ptrTile.data i).region)
-                (fun i : TileIndex shape => (ptrTile.data i).address (TileShape.indexToList shape i))
+                (fun i : TileIndex shape => ((ptrTile.data i).address (TileShape.indexToList shape i)).toNat)
                 (fun _ i => values.data i)
                 (fun i : TileIndex shape =>
                   masks.data i && (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)

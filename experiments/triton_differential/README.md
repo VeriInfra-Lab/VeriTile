@@ -8,7 +8,7 @@ compares every buffer afterwards.
 - `cases.py`: 271 kernel forms, each with 23 Python integers around the
   limits of the integer types. `gen.py` writes each one as Triton source and
   as DSL source, followed by a store of its result.
-- `gen2.py`: 197 further kernels: the atomics, tuple variables, loops that
+- `gen2.py`: 221 further kernels: block pointers, the atomics, tuple variables, loops that
   count down, shifts, divisions, conversions, reductions and stores.
 - `inputs.py`: three input sets (ordinary values, the least and greatest
   value of each type, small positive values). A kernel that writes its
@@ -57,22 +57,24 @@ buffers. A kernel whose pointer the model reads as inside and Triton reads as
 outside stops the CUDA context, and the launches after it in the same worker
 are reported as Triton errors.
 
-## Result of 2026-12-24
+## Result of 2026-12-25
 
-Triton 3.7.1, RTX 4090, 9912 launches.
+Triton 3.7.1, RTX 4090, 9960 launches.
 
 | | batch 1 | batch 2 |
 | --- | --- | --- |
-| same | 8628 | 563 |
+| same | 8628 | 605 |
 | same up to float rounding | 136 | 9 |
 | different | 0 | 4 |
-| model has no value | 470 | 18 |
-| model has no value, Triton stops | 84 | 0 |
+| model has no value | 524 | 24 |
+| model has no value, Triton stops | 30 | 0 |
 
-- The 84 are accesses before the start of a tensor (`tl.load(X - 1)` with a
+- The 30 are accesses before the start of a tensor (`tl.load(X - 1)` with a
   large offset): the model gives them no value and the GPU stops the CUDA
-  context. A context that stops also fails the launches after it in the same
-  worker; the 81 such launches were run again on their own and agree.
+  context. Whether such an access stops the context depends on what memory
+  lies before the buffer: the run of 2026-12-24 stopped on 84 of them. A
+  context that stops also fails the launches after it in the same worker;
+  the 150 such launches were run again, each in its own process, and agree.
 - The 4 are `-h` and `tl.abs(h)` for an int16 -32768 widened to int64: the
   model and Triton's LLVM IR give -32768, the generated PTX gives 32768.
 - "No value" is an access before the start of a tensor, a shift by the width
@@ -82,6 +84,13 @@ Triton 3.7.1, RTX 4090, 9912 launches.
 - Batch 2 includes pointer variables that step below their tensor and come
   back (`p = X - 1; tl.load(p + 1 + o)`, a masked read through `X - 2`,
   `p += 1`, `p -= 2`): the model and the GPU agree on all of them.
+- Batch 2 includes 16 block-pointer kernels with signed positions: an
+  advance to a negative offset and back, a negative offset from
+  `tl.program_id`, a base below the tensor, a negative stride, a checked
+  load that pads the lanes before the tensor and after it, and a checked
+  store that skips the lanes before the tensor. The model and the GPU agree
+  on all of them. The two that read before the tensor without a check have
+  no value in the model; the GPU returns whatever memory is there.
 
 `documents/TritonSubset.md` records these under "Unsupported or Not Yet
 Faithfully Modeled".

@@ -138,7 +138,7 @@ specification blockPtrOOBStore_writesWithin_checkedFootprint
       (WriteFootprint.activeAddrTileImage
         (fun i : TileIndex [1] =>
           let bp := (oobPtrTile outReg).data i
-          (bp.region, bp.address (TileShape.indexToList [1] i)))
+          (bp.region, (bp.address (TileShape.indexToList [1] i)).toNat))
         (fun i : TileIndex [1] =>
           let bp := (oobPtrTile outReg).data i
           bp.inBounds (TileShape.indexToList [1] i) [0] = true)) := by
@@ -162,7 +162,7 @@ specification blockPtrOOBStore_writesWithin_checkedFootprint
     (P := WriteFootprint.activeAddrTileImage
         (fun i : TileIndex [1] =>
           let bp := (oobPtrTile outReg).data i
-          (bp.region, bp.address (TileShape.indexToList [1] i)))
+          (bp.region, (bp.address (TileShape.indexToList [1] i)).toNat))
         (fun i : TileIndex [1] =>
           let bp := (oobPtrTile outReg).data i
           bp.inBounds (TileShape.indexToList [1] i) [0] = true))

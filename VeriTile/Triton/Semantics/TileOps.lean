@@ -109,6 +109,38 @@ theorem Tile.ptrLanesValid_iff {shape} (ptrs : Tile .ptr shape) (active : TileIn
     | false => exact Or.inl rfl
     | true => exact Or.inr (h i hi)
 
+/-- The lanes of an access through a block pointer are at natural positions:
+a lane that is accessed, active and inside the checked bounds, whose position
+is before the tensor has no address. -/
+def Tile.blockLanesValid {shape} (ptrs : Tile .blockPtr shape) (boundaryCheck : List Nat)
+    (active : TileIndex shape → Bool) : Bool :=
+  (TileShape.allIndices shape).all fun i =>
+    !(active i && (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck) ||
+      decide (0 ≤ (ptrs.data i).address (TileShape.indexToList shape i))
+
+theorem Tile.blockLanesValid_iff {shape} (ptrs : Tile .blockPtr shape)
+    (boundaryCheck : List Nat) (active : TileIndex shape → Bool) :
+    ptrs.blockLanesValid boundaryCheck active = true ↔
+      ∀ i, active i = true →
+        (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck = true →
+        0 ≤ (ptrs.data i).address (TileShape.indexToList shape i) := by
+  simp only [Tile.blockLanesValid, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+    decide_eq_true_eq, Bool.and_eq_false_iff]
+  constructor
+  · intro h i hi hb
+    rcases h i (TileShape.mem_allIndices _ i) with h | h
+    · rcases h with h | h
+      · simp [hi] at h
+      · simp [hb] at h
+    · exact h
+  · intro h i _
+    cases hi : active i with
+    | false => exact Or.inl (Or.inl rfl)
+    | true =>
+        cases hb : (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck with
+        | false => exact Or.inl (Or.inr rfl)
+        | true => exact Or.inr (h i hi hb)
+
 def Tile.uop {dtype shape} (op : TileCarrier dtype → TileCarrier dtype)
     (x : Tile dtype shape) : Tile dtype shape :=
   ⟨fun i => op (x.data i)⟩

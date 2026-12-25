@@ -112,6 +112,20 @@ def along(t, ax, f):
         for k, v in zip(ks, res): out[k] = v
     return T(shape, out)
 
+def nth(xs, k): return xs[k] if k < len(xs) else 0
+class BlockPtr:
+    """BlockPtr of Core/Types.lean: base, strides and offsets are signed."""
+    def __init__(s, region, base, parent, strides, offsets):
+        s.region, s.base, s.parent, s.strides, s.offsets = region, base, list(parent), list(strides), list(offsets)
+    def advance(s, deltas):
+        n = max(len(s.offsets), len(deltas))
+        return BlockPtr(s.region, s.base, s.parent, s.strides, [nth(s.offsets, k) + nth(deltas, k) for k in range(n)])
+    def address(s, ix):
+        return s.base + sum((nth(s.offsets, k) + nth(ix, k)) * nth(s.strides, k) for k in range(len(s.strides)))
+    def inside(s, ix, axes):
+        return all(0 <= nth(s.offsets, k) + nth(ix, k) < nth(s.parent, k) for k in axes)
+OUTSIDE = ('outside',)                  # a lane a boundary check takes out of the access
+
 class Machine:
     def __init__(s, mem, pid, nprog, args):
         s.mem = {k: list(v) for k, v in mem.items()}; s.regs = {'M': T((), [args['M']])}; s.pid, s.nprog, s.args = pid, nprog, args
@@ -129,6 +143,12 @@ class Machine:
     def addr(s, mem):
         # one (region, offset) per lane; a pointer value carries a signed offset
         if head(mem) == 'MemAccess.ptr': return s.ev(mem[1])
+        if head(mem) == 'MemAccess.blockPtr':
+            ptrs = s.ev(mem[1]); axes = [num(k) for k in lst(mem[2])]; out = []
+            for k, ix in enumerate(idxs(ptrs.shape)):
+                bp = ptrs.data[k]
+                out.append((bp.region, bp.address(ix)) if bp.inside(ix, axes) else OUTSIDE)
+            return T(ptrs.shape, out)
         if head(mem) != 'MemAccess.region': raise Unsupported(head(mem))
         region = s.region(mem[1]); offs = s.ev(mem[2])
         return T(offs.shape, [UNDEF if o is UNDEF else (region, o) for o in offs.data])
@@ -143,11 +163,16 @@ class Machine:
         if h == 'MaskOpt.mask': return s.ev(m[1]), None
         if h == 'MaskOpt.maskOther': return s.ev(m[1]), s.ev(m[2])
         raise Unsupported(h)
-    def load(s, mem, mask):
+    def load(s, mem, mask, padding='PaddingOption.zero'):
         offs = s.addr(mem); mk, other = s.mask(mask); out = []
         for k, at in enumerate(offs.data):
             on = True if mk is None else bget(mk, offs.shape, idxs(offs.shape)[k])
-            if on is UNDEF: out.append(UNDEF)
+            if at is OUTSIDE:
+                if on is not UNDEF and not on and other is not None: out.append(bget(other, offs.shape, idxs(offs.shape)[k]))
+                elif padding == 'PaddingOption.zero': out.append(0)
+                elif padding == 'PaddingOption.unspecified': out.append(UNDEF)
+                else: raise Unsupported(padding)
+            elif on is UNDEF: out.append(UNDEF)
             elif on:
                 if at is UNDEF: raise NoValue('undetermined address')
                 out.append(s.mem[at[0]][s.cell(*at)])
@@ -175,7 +200,7 @@ class Machine:
             if h == 'ComputeOp.full':
                 v = s.ev(a[1]); sh = tuple(num(d) for d in lst(a[0]))
                 return T(sh, [v.data[0]] * size(sh))
-            if h == 'ComputeOp.load': return s.load(a[1], a[2])
+            if h == 'ComputeOp.load': return s.load(a[1], a[2], *a[3:4])
             raise Unsupported(h)
         op = h[3:]
         if op == 'const': return T((), [Fraction(s.n(a[0]))])
@@ -188,6 +213,20 @@ class Machine:
                 if at is UNDEF or o is UNDEF: out.append(UNDEF)
                 else: out.append((at[0], at[1] - o if op == 'ptrSub' else at[1] + o))
             return T(shape, out)
+        if op in ('makeBlockPtr', 'makeBlockPtrDyn', 'makeBlockPtrDynOffsets', 'makeBlockPtrDynMetadata'):
+            one = lambda e: s.ev(e).data[0]
+            if op == 'makeBlockPtr': region, base = s.region(a[0]), s.n(a[1])
+            else: region, base = s.region(a[0]), one(a[1])
+            parent = [s.n(d) for d in lst(a[2])]; shape = tuple(s.n(d) for d in lst(a[3]))
+            strides = [one(e) if op == 'makeBlockPtrDynMetadata' else s.n(e) for e in lst(a[4])]
+            offsets = [s.n(e) if op in ('makeBlockPtr', 'makeBlockPtrDyn') else one(e) for e in lst(a[5])]
+            if UNDEF in [base] + strides + offsets: raise NoValue('undetermined block pointer')
+            return T(shape, [BlockPtr(region, base, parent, strides, offsets)] * size(shape))
+        if op in ('advanceBlockPtr', 'advanceBlockPtrDyn'):
+            ptrs = s.ev(a[0])
+            deltas = [num(d) for d in lst(a[1])] if op == 'advanceBlockPtr' else [s.ev(d).data[0] for d in lst(a[1])]
+            if UNDEF in deltas: raise NoValue('undetermined advance')
+            return T(ptrs.shape, [bp.advance(deltas) for bp in ptrs.data])
         if op == 'constBool': return T((), [a[0] == 'Bool.true'])
         if op == 'programId': return T((), [s.pid])
         if op == 'numPrograms': return T((), [s.nprog])
@@ -311,6 +350,7 @@ class Machine:
             if on is UNDEF: raise NoValue('undetermined mask')
             if on:
                 at = bget(offs, shape, ix)
+                if at is OUTSIDE: continue
                 if at is UNDEF: raise NoValue('undetermined address')
                 yield ix, at[0], at[1]
     def run(s, stmts):

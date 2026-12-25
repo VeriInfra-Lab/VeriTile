@@ -14,37 +14,37 @@ theorem real_unspecified (s : BlockState) :
     (evalOp (.load .real (.blockPtr ptr [0]) .none .unspecified) s).map
       (fun v => (v.data (0, PUnit.unit), v.data (1, PUnit.unit))) =
       some ((s.readMem "x" 9), Ext.fin (s.undef "x" 11)) := by
-  simp [evalOp, ptr, TileShape.indexToList, BlockState.paddingValue,
+  simp [evalOp, ptr, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.paddingValue,
     BlockState.unspecifiedValue]
 
 theorem zero_ignores_oracle (s : BlockState) :
     (evalOp (.load .real (.blockPtr ptr [0]) .none .zero) s).map
       (fun v => v.data (1, PUnit.unit)) = some (Ext.fin 0) := by
-  simp [evalOp, ptr, TileShape.indexToList, BlockState.defaultCarrier]
+  simp [evalOp, ptr, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.defaultCarrier]
 
 theorem nan_ignores_oracle (s : BlockState) :
     (evalOp (.load .real (.blockPtr ptr [0]) .none .nan) s).map
       (fun v => (v.data (0, PUnit.unit), v.data (1, PUnit.unit))) =
       some ((s.readMem "x" 9), Ext.nan) := by
-  simp [evalOp, ptr, TileShape.indexToList, BlockState.paddingValue,
+  simp [evalOp, ptr, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.paddingValue,
     BlockState.nanCarrier]
 
 /-- An integer lane has no NaN: it reads zero. -/
 theorem nan_integer_is_zero (s : BlockState) :
     (evalOp (.load .int (.blockPtr ptr [0]) .none .nan) s).map
       (fun v => v.data (1, PUnit.unit)) = some 0 := by
-  simp [evalOp, ptr, TileShape.indexToList, BlockState.paddingValue,
+  simp [evalOp, ptr, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.paddingValue,
     BlockState.nanCarrier, BlockState.defaultCarrier]
 
 theorem unchecked_reads_ignore_padding (s : BlockState) (padding : PaddingOption) :
     (evalOp (.load .real (.blockPtr ptr []) .none padding) s).map
       (fun v => v.data (1, PUnit.unit)) = some ((s.readMem "x" 11)) := by
-  simp [evalOp, ptr, TileShape.indexToList]
+  simp [evalOp, ptr, Tile.blockLanesValid_iff, TileShape.indexToList]
 
 theorem rounding_model_keeps_unspecified (R : RoundingModel) (s : BlockState) :
     (evalOpR R (.load .real (.blockPtr ptr [0]) .none .unspecified) s).map
       (fun v => v.data (1, PUnit.unit)) = some (Ext.fin (s.undef "x" 11)) := by
-  simp [evalOpR, ptr, TileShape.indexToList, BlockState.paddingValue,
+  simp [evalOpR, ptr, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.paddingValue,
     BlockState.unspecifiedValue]
 
 theorem nonzero_oracle_changes_tail (s : BlockState) (hu : s.undef "x" 11 = 7) :
@@ -53,7 +53,7 @@ theorem nonzero_oracle_changes_tail (s : BlockState) (hu : s.undef "x" 11 = 7) :
   intro h
   have hh := congrArg (fun v : Option (Tile .real [2]) =>
     v.map (fun tile => tile.data (1, PUnit.unit))) h
-  simp [evalOp, ptr, TileShape.indexToList, BlockState.paddingValue,
+  simp [evalOp, ptr, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.paddingValue,
     BlockState.unspecifiedValue, BlockState.defaultCarrier, hu] at hh
 
 theorem structural_unspecified {α : Type} [Inhabited α]

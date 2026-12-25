@@ -73,7 +73,7 @@ theorem widened_parent {α : Type} [Inhabited α] (M : Algebra α)
   by_cases active : 0<size ∧ 0<N <;>
     simp [shapeCalled,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
     evalOp_unfold,Option.bind,numeric,numericLe,IntegerExpr.sameShape,bop,State.setReg,store,ComputeDType.eraseDType,
-    ofFloat,toFloat,State.write,evalOffsets,BlockPtr.address_2d_offsets,
+    ofFloat,toFloat,State.write,evalOffsets,evalDeltas,BlockPtr.address_2d_offsets,
     BlockPtr.inBounds_2d_offsets,TileShape.indexToList,TileShape.allIndices,
       List.finRange_succ,List.finRange_zero,active]
 
@@ -97,7 +97,7 @@ theorem narrowed_address {α : Type} [Inhabited α] (M : Algebra α)
       t.mem=(s.write Y 0 (.mk .real (M.fp32Load ((s.mem X 7).read .real)))).mem := by
   simp [narrowed,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
     evalOp_unfold,Option.bind,numeric,numericLe,IntegerExpr.sameShape,bop,State.setReg,store,ComputeDType.eraseDType,
-    ofFloat,toFloat,State.write,evalOffsets,BlockPtr.address_2d_offsets,
+    ofFloat,toFloat,State.write,evalOffsets,evalDeltas,BlockPtr.address_2d_offsets,
     BlockPtr.inBounds_2d_offsets,TileShape.indexToList,TileShape.allIndices,
     List.finRange_succ,List.finRange_zero,integralMod,numericLt,natLt]
 #axiomsClean narrowed_address

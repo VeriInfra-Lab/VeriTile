@@ -241,7 +241,7 @@ theorem storeAddressesWithin_blockPtr_unmasked {shape : TileShape} {dtype : Tile
       (WriteFootprint.activeAddrTileImage
         (fun i : TileIndex shape =>
           let bp := ptrs.data i
-          (bp.region, bp.address (TileShape.indexToList shape i)))
+          (bp.region, (bp.address (TileShape.indexToList shape i)).toNat))
       (fun i : TileIndex shape =>
           (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck = true))
       s (.blockPtr ptr boundaryCheck) (MaskOpt.none : MaskOpt dtype shape) := by
@@ -260,7 +260,7 @@ theorem storeAddressesWithin_blockPtr_mask {shape : TileShape}
       (WriteFootprint.activeAddrTileImage
         (fun i : TileIndex shape =>
           let bp := ptrs.data i
-          (bp.region, bp.address (TileShape.indexToList shape i)))
+          (bp.region, (bp.address (TileShape.indexToList shape i)).toNat))
         (fun i : TileIndex shape =>
           masks.data i = true ∧
             (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck = true))
@@ -282,7 +282,7 @@ theorem storeAddressesWithin_blockPtr_maskOther {shape : TileShape}
       (WriteFootprint.activeAddrTileImage
         (fun i : TileIndex shape =>
           let bp := ptrs.data i
-          (bp.region, bp.address (TileShape.indexToList shape i)))
+          (bp.region, (bp.address (TileShape.indexToList shape i)).toNat))
         (fun i : TileIndex shape =>
           masks.data i = true ∧
             (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck = true))

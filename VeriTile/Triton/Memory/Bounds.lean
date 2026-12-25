@@ -209,7 +209,7 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
                 let bp := ptrs.data i
                 let idx := TileShape.indexToList shape i
                 bp.inBounds idx boundaryCheck = true →
-                  bp.address idx < bounds bp.region
+                  0 ≤ bp.address idx ∧ (bp.address idx).toNat < bounds bp.region
   | .natToReal a => a.MemorySafe bounds
   | .intToReal a => a.MemorySafe bounds
 
@@ -261,7 +261,7 @@ def memAccessActiveAddressSafe {dtype : TileDType} (bounds : RegionBounds)
             let bp := ptrs.data i
             let idx := TileShape.indexToList shape i
             bp.inBounds idx boundaryCheck = true →
-              bp.address idx < bounds bp.region
+              0 ≤ bp.address idx ∧ (bp.address idx).toNat < bounds bp.region
 
 /-- Namespace-facing wrapper for active address bounds. -/
 abbrev MemAccess.ActiveAddressSafe {dtype : TileDType} (bounds : RegionBounds)

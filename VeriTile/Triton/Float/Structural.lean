@@ -785,14 +785,22 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
         return fun i => va i % 2 ^ c.ty.width
   | .load d (.blockPtr ptr checkedAxes) mask padding, s => do
       let ptrs ← evalOp M p ptr s
+      let lanesResult : Option (TileIndex _ → Bool) := match mask with
+        | .none => some (fun _ => Bool.true)
+        | .mask m | .maskOther m _ => evalOp M p m s
+      let lanes ← lanesResult
+      let _ ← (if (TileShape.allIndices _).all (fun i =>
+          !(lanes i && (ptrs i).inBounds (TileShape.indexToList _ i) checkedAxes) ||
+            decide (0 ≤ (ptrs i).address (TileShape.indexToList _ i))) then some ()
+        else none : Option Unit)
       let read := fun i =>
         let bp := ptrs i
         let ix := TileShape.indexToList _ i
         if bp.inBounds ix checkedAxes then
-          (s.mem bp.region (bp.address ix)).read d
+          (s.mem bp.region (bp.address ix).toNat).read d
         else match padding with
           | .zero => boundaryZero M p d
-          | .unspecified => s.undef d bp.region (bp.address ix)
+          | .unspecified => s.undef d bp.region (bp.address ix).toNat
           | .nan => boundaryNaN M p d
       match mask with
       | .none => return read
@@ -802,10 +810,10 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
             let bp := ptrs i
             let ix := TileShape.indexToList _ i
             if active i then read i
-            else if bp.inBounds ix checkedAxes then s.undef d bp.region (bp.address ix)
+            else if bp.inBounds ix checkedAxes then s.undef d bp.region (bp.address ix).toNat
             else match padding with
               | .zero => boundaryZero M p d
-              | .unspecified => s.undef d bp.region (bp.address ix)
+              | .unspecified => s.undef d bp.region (bp.address ix).toNat
               | .nan => boundaryNaN M p d
       | .maskOther cond other => do
           let active ← evalOp M p cond s
@@ -973,18 +981,21 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       return bop (fun (a : RegionName × Int) (b : Nat) => (a.1, a.2 - (b : Int))) bc
         (← evalOp M p a s) (← evalOp M p b s)
   | .makeBlockPtr region base parent block strides offsets, _ =>
-      some (fun _ => ⟨Region.cast region, base, parent, block, strides, offsets⟩)
+      some (fun _ => ⟨Region.cast region, (base : Int), parent, block,
+        strides.map (Nat.cast : Nat → Int), offsets.map (Nat.cast : Nat → Int)⟩)
   | .makeBlockPtrDyn region base parent block strides offsets, s => do
       let base ← evalOp M p base s
-      return fun _ => ⟨region, base PUnit.unit, parent, block, strides, offsets⟩
+      return fun _ => ⟨region, (base PUnit.unit : Int), parent, block,
+        strides.map (Nat.cast : Nat → Int), offsets.map (Nat.cast : Nat → Int)⟩
   | .makeBlockPtrDynOffsets region base parent block strides offsets, s => do
       let base ← evalOp M p base s
       let offsets ← evalOffsets M p offsets s
-      return fun _ => ⟨region, base PUnit.unit, parent, block, strides, offsets⟩
+      return fun _ => ⟨region, (base PUnit.unit : Int), parent, block,
+        strides.map (Nat.cast : Nat → Int), offsets.map (Nat.cast : Nat → Int)⟩
   | .makeBlockPtrDynMetadata region base parent block strides offsets, s => do
       let base ← evalOp M p base s
-      let strides ← evalOffsets M p strides s
-      let offsets ← evalOffsets M p offsets s
+      let strides ← evalDeltas M p strides s
+      let offsets ← evalDeltas M p offsets s
       return fun _ => ⟨region,base PUnit.unit,parent,block,strides,offsets⟩
   | .advanceBlockPtr ptr deltas, s => do
       let ptrs ← evalOp M p ptr s
@@ -1088,11 +1099,15 @@ noncomputable def store {α : Type} [Inhabited α] (M : Algebra α)
         | .none => some (fun _ => Bool.true)
         | .mask e | .maskOther e _ => evalOp M none e s
       let active ← activeResult
+      let _ ← (if (TileShape.allIndices _).all (fun i =>
+          !(active i && (ptrs i).inBounds (TileShape.indexToList _ i) checkedAxes) ||
+            decide (0 ≤ (ptrs i).address (TileShape.indexToList _ i))) then some ()
+        else none : Option Unit)
       return (TileShape.allIndices shape).foldl (fun t i =>
         let bp := ptrs i
         let ix := TileShape.indexToList shape i
         if active i && bp.inBounds ix checkedAxes then
-          t.write bp.region (bp.address ix) (.mk dtype (values i))
+          t.write bp.region (bp.address ix).toNat (.mk dtype (values i))
         else t) s
   | _ => do
   let addressResult : Option (TileIndex shape → RegionName × Nat) := match mem with
@@ -1139,12 +1154,16 @@ noncomputable def atomicAdd {α : Type} [Inhabited α] (M : Algebra α)
         | .none => some (fun _ => Bool.true)
         | .mask e | .maskOther e _ => evalOp M none e s
       let active ← activeResult
+      let _ ← (if (TileShape.allIndices _).all (fun i =>
+          !(active i && (ptrs i).inBounds (TileShape.indexToList _ i) checkedAxes) ||
+            decide (0 ≤ (ptrs i).address (TileShape.indexToList _ i))) then some ()
+        else none : Option Unit)
       return (TileShape.allIndices shape).foldl (fun t i =>
         let bp := ptrs i
         let ix := TileShape.indexToList shape i
         if active i && bp.inBounds ix checkedAxes then
-          t.write bp.region (bp.address ix)
-            (.mk dtype (combine ((t.mem bp.region (bp.address ix)).read dtype) (values i)))
+          t.write bp.region (bp.address ix).toNat
+            (.mk dtype (combine ((t.mem bp.region (bp.address ix).toNat).read dtype) (values i)))
         else t) s
   | _ => do
       let addressResult : Option (TileIndex shape → RegionName × Nat) := match mem with

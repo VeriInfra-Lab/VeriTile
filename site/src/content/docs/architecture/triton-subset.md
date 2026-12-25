@@ -1648,10 +1648,11 @@ leaves masked-off lanes unspecified.
 
 The executable checker rejects block-pointer metadata rank mismatches
 (`parentShape`, `blockShape`, `strides`, and `offsets` must have the same
-rank) and statically visible `tl.advance` underflow. Runtime execution remains
-total for unchecked terms; theorem statements should use `BlockPtr.WellFormed`,
-`BlockPtr.CheckedAxesValid`, and `BlockPtr.AdvanceNonnegative` when they rely
-on Triton-style well-formed block pointers.
+rank). The base, strides and offsets of a block pointer are signed, as in
+Triton: `tl.advance` is exact, a checked axis compares both ends, and an
+accessed lane before the tensor has no value. Theorem statements should use
+`BlockPtr.WellFormed` and `BlockPtr.CheckedAxesValid` when they rely on
+Triton-style well-formed block pointers.
 
 Masked load semantics:
 
@@ -1713,15 +1714,13 @@ Kernel.checkStrict Γ k
 reports undeclared regions. The checker tracks register dtype/shape
 consistency, pointer and block-pointer provenance through assignments, direct
 and pointer-derived load/store dtype mismatches, and basic block-pointer
-metadata sanity, including rank equality and static block-pointer advance
-underflow. A unified `BlockPtrSummary` carries block-pointer region, optional
+metadata sanity, including rank equality. A unified `BlockPtrSummary` carries block-pointer region, optional
 parent rank, and optional static offsets through simple expressions and
 registers, so checks continue across simple assignment and `tl.advance`
 chains. It deliberately does not prove bounds, aliasing,
 launch coverage, page ownership, or IEEE/hardware dtype fidelity.
 The first proof-facing bridges are available as
-`checkBlockPtrMetadata_ok`, `checkBoundaryAxes_ok`, and
-`checkStaticAdvanceNonnegative_ok`; summary-level bridges
+`checkBlockPtrMetadata_ok` and `checkBoundaryAxes_ok`; summary-level bridges
 `BlockPtrSummary.ofStaticChecked_ok`,
 `BlockPtrSummary.ofDynamicOffsetsChecked_ok`,
 `BlockPtrSummary.checkedAdvance_ok`, and
@@ -1730,8 +1729,8 @@ lemmas turn successful local checker calls into the corresponding theorem-side
 block-pointer contracts.
 The convention for these local obligations is: checker code and decidable
 contracts share executable `BlockPtr.*Valid` / axis-level Bool helpers,
-theorem statements expose Prop wrappers such as `BlockPtr.WellFormed` and
-`BlockPtr.AdvanceNonnegative`, and `_ok` lemmas bridge successful checker
+theorem statements expose Prop wrappers such as `BlockPtr.WellFormed`, and
+`_ok` lemmas bridge successful checker
 results to those Prop contracts.
 
 Pointer values can be used inline, assigned, and reused:
@@ -1745,16 +1744,17 @@ ptrs2 := ptrs + stride
 This is intentionally narrower than CUDA/Triton pointers: VeriTile supports
 pointer base creation from a `RegionName`, pointer plus natural or signed offsets, and
 load/store through pointer-valued registers. It also models block pointers as
-first-class `.blockPtr` tile values carrying base region, base offset, parent
-shape, block shape, strides, and logical offsets. Block-pointer load/store
+first-class `.blockPtr` tile values carrying base region, signed base offset,
+parent shape, block shape, signed strides, and signed logical offsets. Block-pointer load/store
 computes each lane address from that layout; out-of-bounds checked load lanes
-return zero, and out-of-bounds checked store lanes leave memory unchanged. It
+return zero, and out-of-bounds checked store lanes leave memory unchanged; a
+checked axis compares both ends, so lanes before the tensor are padded or
+skipped too, and an accessed lane before the tensor has no value. It
 does not yet model pointer casts, pointer comparison, hardware/TMA block-pointer
 behavior, or a typed address space. A tensor descriptor has no value of its own:
 each of its accesses is a masked pointer access. For proof-facing contracts, use
-`BlockPtr.WellFormed` for metadata rank equality, `BlockPtr.CheckedAxesValid`
-for `boundary_check` axes, and `BlockPtr.AdvanceNonnegative` for signed
-`tl.advance` deltas.
+`BlockPtr.WellFormed` for metadata rank equality and
+`BlockPtr.CheckedAxesValid` for `boundary_check` axes.
 
 Offsets are explicit `.nat` expressions. For higher-dimensional tensors, the
 user supplies strided offset formulas such as:
@@ -2151,15 +2151,10 @@ once differed. The comparison is of acceptance, not of computed values.
   offset (`Op.ptrAddInt`), so a pointer below its tensor is a value and
   only an access through it is checked: after `p = X - 1`, `tl.load(p + 1)`
   reads `X[0]` and `tl.load(p)` has no value
-  (`tests/lean/NegativeOffsetAccess.lean`).
-- **A block pointer moved before its tensor.** The offsets of a block
-  pointer are natural numbers: `tl.advance` by a negative amount stops at
-  zero, and a block pointer whose base is a pointer below its tensor has no
-  value. In Triton the offsets are signed; an axis under `boundary_check`
-  pads or skips the lanes before the tensor, and an axis without it
-  accesses memory before the tensor.
-  *Why:* none that holds; the offsets of a block pointer are to be signed
-  like those of a pointer variable.
+  (`tests/lean/NegativeOffsetAccess.lean`). A block pointer is the same: its
+  base, strides and offsets are signed, `tl.advance` is exact, an axis under
+  `boundary_check` pads or skips the lanes before the tensor, and an access
+  to a lane before the tensor that no check removes has no value.
 - **Alias analysis.** Regions with different names are different memory.
   *Why:* whether two arguments overlap is the caller's choice and is not
   visible in the kernel.

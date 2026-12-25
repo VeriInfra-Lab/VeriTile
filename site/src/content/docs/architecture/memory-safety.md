@@ -41,22 +41,23 @@ The predicate covers the three memory-addressing forms in the AST:
 
 - Direct region offsets, `MemAccess.region region off`.
 - First-class pointer values, `MemAccess.ptr ptr`, using an operational
-  `Op.PointerAddressesSafeOn` predicate over evaluated `(RegionName, Nat)`
-  pointer lanes.
+  `Op.PointerAddressesSafeOn` predicate over evaluated `(RegionName, Int)`
+  pointer lanes: the offset is nonnegative and inside the region.
 - Block pointers, `MemAccess.blockPtr ptr boundaryCheck`, where checked
-  out-of-bounds lanes are excluded from the bound obligation.
+  out-of-bounds lanes are excluded from the bound obligation. An accessed lane
+  has a nonnegative address inside the region; the base, strides and offsets
+  of a block pointer are signed, so `tl.advance` may move it before the tensor
+  and back.
 
 Pointer-register provenance is intentionally not solved here. The optional
 checker in `VeriTile.Triton.Memory.Typing` provides dtype/provenance checks,
-block-pointer metadata rank checks, and static `tl.advance` underflow
-diagnostics, including across simple block-pointer register assignments when
-the unified `BlockPtrSummary` preserves static offsets. Dynamic pointer-address
+and block-pointer metadata rank checks, including across simple block-pointer
+register assignments when the unified `BlockPtrSummary` preserves static
+offsets. Dynamic pointer-address
 safety and runtime bounds are still expressed by this semantic bounds layer, so
-theorem statements should keep `BlockPtr.WellFormed`,
-`BlockPtr.CheckedAxesValid`, and `BlockPtr.AdvanceNonnegative` assumptions when
-those facts are needed.
-Use `checkBoundaryAxes_ok`, `checkBlockPtrMetadata_ok`, and
-`checkStaticAdvanceNonnegative_ok`, or the summary-level
+theorem statements should keep `BlockPtr.WellFormed` and
+`BlockPtr.CheckedAxesValid` assumptions when those facts are needed.
+Use `checkBoundaryAxes_ok` and `checkBlockPtrMetadata_ok`, or the summary-level
 `BlockPtrSummary.*_ok` lemmas, to discharge these local obligations from
 successful checker calls when the relevant metadata is static.
 

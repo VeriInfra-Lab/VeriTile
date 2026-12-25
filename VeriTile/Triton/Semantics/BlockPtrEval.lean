@@ -39,31 +39,35 @@ theorem makeBlockPtr2_eval (region : RegionName) (baseOffset : Op .nat [])
             some (v.data PUnit.unit))
           some ⟨fun _ =>
             { region := region
+            , baseOffset := (base.data PUnit.unit : Int)
+            , parentShape := parentShape
+            , blockShape := blockShape
+            , strides := strides.map (Nat.cast : Nat → Int)
+            , offsets := offs.map (Nat.cast : Nat → Int) }⟩) := by
+  simp [evalOp]
+
+/-- **`makeBlockPtrDynMetadata` eval**: the base, the strides and the offsets
+are signed scalar expressions, evaluated in source order. -/
+theorem makeBlockPtrDynMetadata_eval (region : RegionName) (baseOffset : Op .int [])
+    (parentShape : List Nat) (blockShape : TileShape)
+    (strides offsets : List (Op .int [])) (s : BlockState) :
+    evalOp (.makeBlockPtrDynMetadata region baseOffset parentShape blockShape strides offsets) s
+      = (do
+          let base ← evalOp baseOffset s
+          let strides ← strides.mapM (fun stride => do
+            let v ← evalOp stride s
+            some (v.data PUnit.unit))
+          let offs ← offsets.mapM (fun off => do
+            let v ← evalOp off s
+            some (v.data PUnit.unit))
+          some ⟨fun _ =>
+            { region := region
             , baseOffset := base.data PUnit.unit
             , parentShape := parentShape
             , blockShape := blockShape
             , strides := strides
             , offsets := offs }⟩) := by
   simp [evalOp]
-
-/-- Constant runtime stride operands recover the existing dynamic-offset
-constructor exactly. This is an execution equality, including failure. -/
-theorem makeBlockPtr_metadata_constants (region : RegionName) (base : Op .nat [])
-    (parent : List Nat) (block : TileShape) (strides : List Nat)
-    (offsets : List (Op .nat [])) (state : BlockState) :
-    evalOp (.makeBlockPtrDynMetadata region base parent block
-      (strides.map Op.constNat) offsets) state =
-      evalOp (.makeBlockPtrDynOffsets region base parent block strides offsets) state := by
-  have hs : (strides.map Op.constNat).mapM (fun stride => do
-      let v ← evalOp stride state
-      some (v.data PUnit.unit)) = some strides := by
-    induction strides with
-    | nil => rfl
-    | cons stride tail ih =>
-        simp only [List.map_cons, List.mapM_cons, evalOp, Tile.scalar, Option.bind_some, ih]
-        rfl
-  simp only [evalOp, hs]
-  cases evalOp base state <;> rfl
 
 /-- **`advanceBlockPtr` eval** (`tl.advance`): advances every lane's `BlockPtr`
 by `deltas` (per-axis offset add). -/
@@ -105,23 +109,75 @@ theorem advanceBlockPtrDyn_constants {shape : TileShape}
 
 /-- **No-boundary-check block-ptr real load.** With an empty `boundary_check`
 list, `inBounds` is vacuously `true`, so an unmasked `.real` block-pointer load
-reads `readMem` at each lane's resolved address `bp.address (indexToList …)`. -/
+whose lanes are all at positions inside the tensor's start reads `readMem` at
+each lane's position `bp.address (indexToList …)`. -/
 theorem load_blockPtr_none_real {shape : TileShape}
     (ptrOp : Op .blockPtr shape) (s : BlockState) (ptrs : Tile .blockPtr shape)
-    (hp : evalOp ptrOp s = some ptrs) :
+    (hp : evalOp ptrOp s = some ptrs)
+    (hvalid : ∀ i, 0 ≤ (ptrs.data i).address (TileShape.indexToList shape i)) :
     evalOp (.load .real (.blockPtr ptrOp []) .none) s
       = some ⟨fun i =>
           (s.readMem (ptrs.data i).region
-            ((ptrs.data i).address (TileShape.indexToList shape i)))⟩ := by
-  simp only [evalOp, hp, Option.bind]
+            ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)⟩ := by
+  have hv : ptrs.blockLanesValid [] (fun _ => true) = true :=
+    (Tile.blockLanesValid_iff _ _ _).2 fun i _ _ => hvalid i
+  simp only [evalOp, hp, Option.bind_eq_bind, Option.bind_some, Option.pure_def, hv, if_true]
   refine congrArg some ?_
   ext i
   simp only [BlockPtr.inBounds_nil_checkedAxes, if_true, BlockState.readMemValue_real]
 
-/-- **Zero-row-offset block-ptr load.** A no-boundary-check `.real` load of a
-well-formed 2D block-pointer with offsets `[0, colOff]` reads `readMem` at the
-contiguous per-lane address `base + i·strideT + (colOff + j)·strideS`. This is
-the `K`-style block-ptr load (key tile, no row advance yet). -/
+/-- A no-boundary-check block-ptr load with a lane before the tensor has no
+value. -/
+theorem load_blockPtr_none_below {shape : TileShape} {dtype : TileDType}
+    (ptrOp : Op .blockPtr shape) (s : BlockState) (ptrs : Tile .blockPtr shape)
+    (hp : evalOp ptrOp s = some ptrs) (i : TileIndex shape)
+    (hbelow : (ptrs.data i).address (TileShape.indexToList shape i) < 0) :
+    evalOp (.load dtype (.blockPtr ptrOp []) .none) s = none := by
+  have hv : ptrs.blockLanesValid [] (fun _ => true) = false := by
+    cases h : ptrs.blockLanesValid [] (fun _ => true) with
+    | false => rfl
+    | true =>
+        have := (Tile.blockLanesValid_iff _ _ _).1 h i rfl
+          (BlockPtr.inBounds_nil_checkedAxes _ _)
+        omega
+  simp [evalOp, hp, hv]
+
+/-- **2D block-ptr load at natural offsets.** A no-boundary-check `.real` load
+of a 2D block pointer whose base, strides and offsets are natural numbers reads
+`readMem` at `base + (rowOff + i)·strideT + (colOff + j)·strideS`. -/
+theorem load_blockPtr_nat_eval
+    (region : RegionName) (base rows cols BT BS strideT strideS rowOff colOff : Nat)
+    (ptrOp : Op .blockPtr [BT, BS]) (s : BlockState)
+    (hp : evalOp ptrOp s = some
+      ⟨fun _ : TileIndex [BT, BS] =>
+        { region := region, baseOffset := base, parentShape := [rows, cols],
+          blockShape := [BT, BS], strides := [strideT, strideS],
+          offsets := [rowOff, colOff] }⟩) :
+    evalOp (.load .real (.blockPtr ptrOp []) .none) s
+      = some ⟨fun idx : TileIndex [BT, BS] =>
+          (s.readMem region
+            (base + (rowOff + idx.1.val) * strideT + (colOff + idx.2.1.val) * strideS))⟩ := by
+  have haddr : ∀ idx : TileIndex [BT, BS],
+      BlockPtr.address
+        { region := region, baseOffset := base, parentShape := [rows, cols],
+          blockShape := [BT, BS], strides := [strideT, strideS],
+          offsets := [rowOff, colOff] }
+        (TileShape.indexToList [BT, BS] idx) =
+        ((base + (rowOff + idx.1.val) * strideT + (colOff + idx.2.1.val) * strideS : Nat) : Int) := by
+    intro idx
+    rw [TileShape.blockPtr_address_2d_offsets_index]
+    push_cast
+    ring
+  rw [load_blockPtr_none_real ptrOp s _ hp (fun idx => by
+    show 0 ≤ BlockPtr.address _ _
+    rw [haddr idx]; exact Int.natCast_nonneg _)]
+  refine congrArg some ?_
+  ext idx
+  show s.readMem region (BlockPtr.address _ _).toNat = _
+  rw [haddr idx, Int.toNat_natCast]
+
+/-- **Zero-row-offset block-ptr load**: the `K`-style load (key tile, no row
+advance yet). -/
 theorem load_blockPtr_K_eval
     (region : RegionName) (base rows cols BT BS strideT strideS colOff : Nat)
     (ptrOp : Op .blockPtr [BT, BS]) (s : BlockState)
@@ -134,15 +190,11 @@ theorem load_blockPtr_K_eval
       = some ⟨fun idx : TileIndex [BT, BS] =>
           (s.readMem region
             (base + idx.1.val * strideT + (colOff + idx.2.1.val) * strideS))⟩ := by
-  rw [load_blockPtr_none_real ptrOp s _ hp]
-  refine congrArg some ?_
-  ext idx
-  simp only [TileShape.blockPtr_address_2d_zero_row_offset_index]
+  have h := load_blockPtr_nat_eval region base rows cols BT BS strideT strideS 0 colOff
+    ptrOp s (by simpa using hp)
+  simpa using h
 
-/-- **`[rowOff, 0]`-advanced block-ptr load.** A no-boundary-check `.real` load
-of a well-formed 2D block-pointer with offsets `[rowOff, 0]` reads `readMem` at
-`base + (rowOff + i)·strideT + j·strideS`. This is the `Q`-style row-advanced
-block-ptr load. -/
+/-- **`[rowOff, 0]`-advanced block-ptr load**: the `Q`-style row-advanced load. -/
 theorem load_blockPtr_Q_eval
     (region : RegionName) (base rows cols BT BS strideT strideS rowOff : Nat)
     (ptrOp : Op .blockPtr [BT, BS]) (s : BlockState)
@@ -155,9 +207,8 @@ theorem load_blockPtr_Q_eval
       = some ⟨fun idx : TileIndex [BT, BS] =>
           (s.readMem region
             (base + (rowOff + idx.1.val) * strideT + idx.2.1.val * strideS))⟩ := by
-  rw [load_blockPtr_none_real ptrOp s _ hp]
-  refine congrArg some ?_
-  ext idx
-  simp only [TileShape.blockPtr_address_2d_row_offset_index]
+  have h := load_blockPtr_nat_eval region base rows cols BT BS strideT strideS rowOff 0
+    ptrOp s (by simpa using hp)
+  simpa using h
 
 end VeriTile.Triton

@@ -294,8 +294,42 @@ theorem evalOpR_of_strict (R : RoundingModel) (md : IntMode) :
              exact hv)
       · simp at hv
   | _, _, .load _ (.blockPtr p _) .none padding, s => by strict_arm (evalOpR_of_strict R md)
-  | _, _, .load dt (.blockPtr p _) (.mask m) padding, s => by strict_arm (evalOpR_of_strict R md)
-  | _, _, .load _ (.blockPtr p _) (.maskOther m other) padding, s => by strict_arm (evalOpR_of_strict R md)
+  | _, _, .load dt (.blockPtr p _) (.mask m) padding, s => by
+      intro v hv
+      simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_round,
+        MachineModel.strict_int] at hv ⊢
+      obtain ⟨ptrs, hp, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨masks, hm, hv⟩ := Option.bind_eq_some_iff.mp hv
+      have hp' := evalOpR_of_strict R md p s ptrs hp
+      have hm' := evalOpR_of_strict R md m s masks hm
+      simp only [hm, Option.bind_some] at hv
+      simp only [hp', hm', Option.bind_some]
+      split_ifs at hv ⊢
+      · try simp only [Option.bind_some] at hv ⊢
+        first
+          | exact hv
+          | (obtain ⟨o, ho, hv⟩ := Option.bind_eq_some_iff.mp hv
+             rw [evalOpR_of_strict R md _ s o ho, Option.bind_some]
+             exact hv)
+      · simp at hv
+  | _, _, .load _ (.blockPtr p _) (.maskOther m other) padding, s => by
+      intro v hv
+      simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_round,
+        MachineModel.strict_int] at hv ⊢
+      obtain ⟨ptrs, hp, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨masks, hm, hv⟩ := Option.bind_eq_some_iff.mp hv
+      have hp' := evalOpR_of_strict R md p s ptrs hp
+      have hm' := evalOpR_of_strict R md m s masks hm
+      simp only [hm, Option.bind_some] at hv
+      simp only [hp', hm', Option.bind_some]
+      split_ifs at hv ⊢
+      · try simp only [Option.bind_some] at hv ⊢
+        first
+          | exact hv
+          | (obtain ⟨o, ho, hv⟩ := Option.bind_eq_some_iff.mp hv
+             rw [evalOpR_of_strict R md _ s o ho, Option.bind_some]
+             exact hv)
+      · simp at hv
   | _, _, .natToReal a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .intToReal a, s => by strict_arm (evalOpR_of_strict R md)
 termination_by dtype shape op _ => sizeOf op

@@ -46,12 +46,13 @@ def addressSafe {α : Type} [Inhabited α] (M : Algebra α)
         ∀ i, active i → offsets i < bounds (Region.cast r)
   | .ptr ptr, active =>
       ∀ pointers, evalOp M p ptr s = some pointers →
-        ∀ i, active i → (pointers i).2 < bounds (pointers i).1
+        ∀ i, active i → 0 ≤ (pointers i).2 ∧ (pointers i).2.toNat < bounds (pointers i).1
   | .blockPtr ptr checkedAxes, active =>
       ∀ pointers, evalOp M p ptr s = some pointers →
         ∀ i, active i →
           (pointers i).inBounds (TileShape.indexToList shape i) checkedAxes = true →
-          (pointers i).address (TileShape.indexToList shape i) < bounds (pointers i).region
+          0 ≤ (pointers i).address (TileShape.indexToList shape i) ∧
+            ((pointers i).address (TileShape.indexToList shape i)).toNat < bounds (pointers i).region
 
 set_option maxHeartbeats 1600000 in
 /-- Every load in an expression has a backed active address in this state.

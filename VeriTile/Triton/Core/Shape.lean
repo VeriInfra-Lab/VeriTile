@@ -34,76 +34,9 @@ def indexToList : (shape : TileShape) → TileIndex shape → List Nat
   | [], _ => []
   | _ :: rest, idx => idx.1.val :: indexToList rest idx.2
 
-@[simp] theorem blockPtr_address_2d_zero_offsets_index
-    (region : RegionName) (base rows cols BT BS strideT strideS : Nat)
-    (idx : TileIndex [BT, BS]) :
-    BlockPtr.address
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS], offsets := [0, 0] }
-      (TileShape.indexToList [BT, BS] idx) =
-        base + idx.1.val * strideT + idx.2.1.val * strideS := by
-  cases idx with
-  | mk i rest =>
-    cases rest with
-    | mk j rest2 =>
-      cases rest2
-      simp [TileShape.indexToList]
-
-@[simp] theorem blockPtr_inBounds_2d_zero_offsets_index
-    (region : RegionName) (base rows cols BT BS strideT strideS : Nat)
-    (idx : TileIndex [BT, BS]) :
-    BlockPtr.inBounds
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS], offsets := [0, 0] }
-      (TileShape.indexToList [BT, BS] idx) [0, 1] =
-        decide (idx.1.val < rows ∧ idx.2.1.val < cols) := by
-  cases idx with
-  | mk i rest =>
-    cases rest with
-    | mk j rest2 =>
-      cases rest2
-      simp [TileShape.indexToList]
-
-@[simp] theorem blockPtr_address_2d_zero_row_offset_index
-    (region : RegionName) (base rows cols BT BS strideT strideS colOff : Nat)
-    (idx : TileIndex [BT, BS]) :
-    BlockPtr.address
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS],
-        offsets := [0, colOff] }
-      (TileShape.indexToList [BT, BS] idx) =
-        base + idx.1.val * strideT + (colOff + idx.2.1.val) * strideS := by
-  cases idx with
-  | mk i rest =>
-    cases rest with
-    | mk j rest2 =>
-      cases rest2
-      rw [show TileShape.indexToList [BT, BS] (i, j, PUnit.unit) = [i.val, j.val] by
-        simp [TileShape.indexToList]]
-      exact BlockPtr.address_2d_zero_row_offset region base rows cols BT BS
-        strideT strideS colOff i.val j.val
-
-@[simp] theorem blockPtr_inBounds_2d_zero_row_offset_index
-    (region : RegionName) (base rows cols BT BS strideT strideS colOff : Nat)
-    (idx : TileIndex [BT, BS]) :
-    BlockPtr.inBounds
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS],
-        offsets := [0, colOff] }
-      (TileShape.indexToList [BT, BS] idx) [0, 1] =
-        decide (idx.1.val < rows ∧ colOff + idx.2.1.val < cols) := by
-  cases idx with
-  | mk i rest =>
-    cases rest with
-    | mk j rest2 =>
-      cases rest2
-      rw [show TileShape.indexToList [BT, BS] (i, j, PUnit.unit) = [i.val, j.val] by
-        simp [TileShape.indexToList]]
-      rw [BlockPtr.inBounds_2d_zero_row_offset]
-
 @[simp] theorem blockPtr_address_2d_offsets_index
-    (region : RegionName) (base rows cols BT BS strideT strideS rowOff colOff : Nat)
-    (idx : TileIndex [BT, BS]) :
+    (region : RegionName) (base : Int) (rows cols BT BS : Nat)
+    (strideT strideS rowOff colOff : Int) (idx : TileIndex [BT, BS]) :
     BlockPtr.address
       { region := region, baseOffset := base, parentShape := [rows, cols],
         blockShape := [BT, BS], strides := [strideT, strideS],
@@ -115,65 +48,51 @@ def indexToList : (shape : TileShape) → TileIndex shape → List Nat
     cases rest with
     | mk j rest2 =>
       cases rest2
-      rw [show TileShape.indexToList [BT, BS] (i, j, PUnit.unit) = [i.val, j.val] by
-        simp [TileShape.indexToList]]
       exact BlockPtr.address_2d_offsets region base rows cols BT BS
         strideT strideS rowOff colOff i.val j.val
 
 @[simp] theorem blockPtr_inBounds_2d_offsets_index
-    (region : RegionName) (base rows cols BT BS strideT strideS rowOff colOff : Nat)
-    (idx : TileIndex [BT, BS]) :
+    (region : RegionName) (base : Int) (rows cols BT BS : Nat)
+    (strideT strideS rowOff colOff : Int) (idx : TileIndex [BT, BS]) :
     BlockPtr.inBounds
       { region := region, baseOffset := base, parentShape := [rows, cols],
         blockShape := [BT, BS], strides := [strideT, strideS],
         offsets := [rowOff, colOff] }
       (TileShape.indexToList [BT, BS] idx) [0, 1] =
-        decide (rowOff + idx.1.val < rows ∧ colOff + idx.2.1.val < cols) := by
+        decide ((0 ≤ rowOff + idx.1.val ∧ rowOff + idx.1.val < rows) ∧
+          (0 ≤ colOff + idx.2.1.val ∧ colOff + idx.2.1.val < cols)) := by
   cases idx with
   | mk i rest =>
     cases rest with
     | mk j rest2 =>
       cases rest2
-      rw [show TileShape.indexToList [BT, BS] (i, j, PUnit.unit) = [i.val, j.val] by
-        simp [TileShape.indexToList]]
-      rw [BlockPtr.inBounds_2d_offsets]
+      exact BlockPtr.inBounds_2d_offsets region base rows cols BT BS
+        strideT strideS rowOff colOff i.val j.val
 
-@[simp] theorem blockPtr_address_2d_row_offset_index
-    (region : RegionName) (base rows cols BT BS strideT strideS rowOff : Nat)
-    (idx : TileIndex [BT, BS]) :
+@[simp] theorem blockPtr_address_1d_index
+    (region : RegionName) (base : Int) (len BT : Nat) (stride off : Int)
+    (idx : TileIndex [BT]) :
     BlockPtr.address
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS],
-        offsets := [rowOff, 0] }
-      (TileShape.indexToList [BT, BS] idx) =
-        base + (rowOff + idx.1.val) * strideT + idx.2.1.val * strideS := by
+      { region := region, baseOffset := base, parentShape := [len],
+        blockShape := [BT], strides := [stride], offsets := [off] }
+      (TileShape.indexToList [BT] idx) = base + (off + idx.1.val) * stride := by
   cases idx with
   | mk i rest =>
-    cases rest with
-    | mk j rest2 =>
-      cases rest2
-      rw [show TileShape.indexToList [BT, BS] (i, j, PUnit.unit) = [i.val, j.val] by
-        simp [TileShape.indexToList]]
-      exact BlockPtr.address_2d_row_offset region base rows cols BT BS
-        strideT strideS rowOff i.val j.val
+    cases rest
+    exact BlockPtr.address_1d region base len BT stride off i.val
 
-@[simp] theorem blockPtr_inBounds_2d_row_offset_index
-    (region : RegionName) (base rows cols BT BS strideT strideS rowOff : Nat)
-    (idx : TileIndex [BT, BS]) :
+@[simp] theorem blockPtr_inBounds_1d_index
+    (region : RegionName) (base : Int) (len BT : Nat) (stride off : Int)
+    (idx : TileIndex [BT]) :
     BlockPtr.inBounds
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS],
-        offsets := [rowOff, 0] }
-      (TileShape.indexToList [BT, BS] idx) [0, 1] =
-        decide (rowOff + idx.1.val < rows ∧ idx.2.1.val < cols) := by
+      { region := region, baseOffset := base, parentShape := [len],
+        blockShape := [BT], strides := [stride], offsets := [off] }
+      (TileShape.indexToList [BT] idx) [0] =
+        decide (0 ≤ off + idx.1.val ∧ off + idx.1.val < len) := by
   cases idx with
   | mk i rest =>
-    cases rest with
-    | mk j rest2 =>
-      cases rest2
-      rw [show TileShape.indexToList [BT, BS] (i, j, PUnit.unit) = [i.val, j.val] by
-        simp [TileShape.indexToList]]
-      rw [BlockPtr.inBounds_2d_row_offset]
+    cases rest
+    exact BlockPtr.inBounds_1d region base len BT stride off i.val
 
 /-- Empty boundary-check ⇒ `inBounds` unconditionally `true`, at the index-form
 level (block-ptr load with no `boundary_check`). -/

@@ -214,4 +214,125 @@ example (X Y : RegionName) (s : BlockState) (hp : s.pids 0 = 0) :
     Tile.ptrAdd, Tile.ptrAddInt, Tile.ptrLanesValid_iff, NumericDType.sub,
     IntCheck.fitAll, IntCheck.fit]
 
+/-! A block pointer is the same: its base, strides and offsets are signed,
+`tl.advance` is exact, a checked axis compares both ends, and an accessed lane
+before the tensor has no value. The GPU results are in
+`experiments/triton_differential/README.md`. -/
+
+/-- The block moves to offset `-1` and back to `0`. -/
+def blockBackAndForth (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  tl.region Y = tl.float32
+  bp = tl.make_block_ptr(base=X, shape=(8,), strides=(1,), offsets=(1,), block_shape=(4,), order=(0,))
+  bp = tl.advance(bp, (-2,))
+  bp = tl.advance(bp, (1,))
+  v = tl.load(bp)
+  tl.store(Y + tl.arange(0, 4), v)
+}
+
+/-- The block starts one element before the tensor and is read unchecked. -/
+def blockBelow (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  tl.region Y = tl.float32
+  bp = tl.make_block_ptr(base=X, shape=(8,), strides=(1,), offsets=(-1,), block_shape=(4,), order=(0,))
+  v = tl.load(bp)
+  tl.store(Y + tl.arange(0, 4), v)
+}
+
+/-- The block moves two elements before the tensor; the check pads them. -/
+def blockLowPad (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  tl.region Y = tl.float32
+  bp = tl.make_block_ptr(base=X, shape=(8,), strides=(1,), offsets=(2,), block_shape=(4,), order=(0,))
+  bp = tl.advance(bp, (-4,))
+  v = tl.load(bp, boundary_check=(0,), padding_option="zero")
+  tl.store(Y + tl.arange(0, 4), v)
+}
+
+/-- A checked store skips the lanes before the tensor. -/
+def blockLowSkip (X : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  bp = tl.make_block_ptr(base=X, shape=(8,), strides=(1,), offsets=(-2,), block_shape=(4,), order=(0,))
+  tl.store(bp, tl.full([4], 7.0, tl.float32), boundary_check=(0,))
+}
+
+/-- The base is a pointer one element below the tensor. -/
+def blockNegBase (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  tl.region Y = tl.float32
+  bp = tl.make_block_ptr(base=X - 1, shape=(8,), strides=(1,), offsets=(1,), block_shape=(4,), order=(0,))
+  v = tl.load(bp)
+  tl.store(Y + tl.arange(0, 4), v)
+}
+
+/-- An offset that a program makes negative. -/
+def blockProgramOffset (X Y : RegionName) : ComputeKernel := triton {
+  tl.region X = tl.float32
+  tl.region Y = tl.float32
+  pid = tl.program_id(0)
+  bp = tl.make_block_ptr(base=X, shape=(8,), strides=(1,), offsets=(pid - 2,), block_shape=(4,), order=(0,))
+  v = tl.load(bp, boundary_check=(0,), padding_option="zero")
+  tl.store(Y + tl.arange(0, 4), v)
+}
+
+abbrev bp : Op .blockPtr [4] := .ref .blockPtr [4] "bp"
+abbrev minus (n : Nat) : Op .int [] := .sub .int .nil (.constInt 0) (.constInt n)
+
+theorem blockBackAndForth_body (X Y : RegionName) : (blockBackAndForth X Y).toAlgKernel.body =
+    [ .assign .blockPtr [4] "bp" (.makeBlockPtrDyn X (.constNat 0) [8] [4] [1] [1]),
+      .assign .blockPtr [4] "bp" (.advanceBlockPtrDyn bp [minus 2]),
+      .assign .blockPtr [4] "bp" (.advanceBlockPtr bp [1]),
+      .assign .real [4] "v" (.load .real (.blockPtr bp []) MaskOpt.none .unspecified),
+      .store .real [4] (.region Y (.arange 4)) (.ref .real [4] "v") MaskOpt.none ] := rfl
+
+/-- A negative offset is kept, not cut off at zero. -/
+theorem blockBelow_body (X Y : RegionName) : (blockBelow X Y).toAlgKernel.body =
+    [ .assign .blockPtr [4] "bp" (.makeBlockPtrDynMetadata X (.castNatToInt (.constNat 0)) [8] [4]
+        [.castNatToInt (.constNat 1)] [minus 1]),
+      .assign .real [4] "v" (.load .real (.blockPtr bp []) MaskOpt.none .unspecified),
+      .store .real [4] (.region Y (.arange 4)) (.ref .real [4] "v") MaskOpt.none ] := rfl
+
+/-- A pointer base below the tensor gives a signed base. -/
+theorem blockNegBase_body (X Y : RegionName) : (blockNegBase X Y).toAlgKernel.body =
+    [ .assign .blockPtr [4] "bp" (.makeBlockPtrDynMetadata X
+        (.sub .int .nil (.castNatToInt (.constNat 0)) (.constInt 1)) [8] [4]
+        [.castNatToInt (.constNat 1)] [.castNatToInt (.constNat 1)]),
+      .assign .real [4] "v" (.load .real (.blockPtr bp []) MaskOpt.none .unspecified),
+      .store .real [4] (.region Y (.arange 4)) (.ref .real [4] "v") MaskOpt.none ] := rfl
+
+/-- `pid - 2` is a signed offset: it is not required to stay at or above zero. -/
+theorem blockProgramOffset_body (X Y : RegionName) : (blockProgramOffset X Y).toAlgKernel.body =
+    [ .assign .nat [] "pid" (.programId 0),
+      .assign .blockPtr [4] "bp" (.makeBlockPtrDynMetadata X (.castNatToInt (.constNat 0)) [8] [4]
+        [.castNatToInt (.constNat 1)]
+        [.intFit IntType.i32 (.sub .int .nil (.castNatToInt (.ref .nat [] "pid")) (.constInt 2))]),
+      .assign .real [4] "v" (.load .real (.blockPtr bp [0]) MaskOpt.none),
+      .store .real [4] (.region Y (.arange 4)) (.ref .real [4] "v") MaskOpt.none ] := rfl
+
+abbrev at1 (X : RegionName) (off : Int) : Tile .blockPtr [4] :=
+  ⟨fun _ => ⟨X, 0, [8], [4], [1], [off]⟩⟩
+
+/-- Advancing by `-2` from offset 1 gives offset `-1`; advancing by 1 gives 0. -/
+example (X : RegionName) (s : BlockState) (h : s.regs .blockPtr [4] "bp" = some (at1 X 1)) :
+    evalOp (Op.advanceBlockPtr (.advanceBlockPtrDyn bp [minus 2]) [1]) s = some (at1 X 0) := by
+  simp [evalOp, h, Tile.bop, NumericDType.sub, BlockPtr.advance,
+    BlockPtr.advanceOffsets]
+  rfl
+
+/-- An unchecked read of a block that starts before the tensor has no value. -/
+example (X : RegionName) (s : BlockState) (h : s.regs .blockPtr [4] "bp" = some (at1 X (-1))) :
+    evalOp (Op.load .real (.blockPtr bp []) MaskOpt.none .unspecified) s = none := by
+  simp [evalOp, h, Tile.blockLanesValid_iff, TileShape.indexToList]
+
+/-- Under the check, the lanes before the tensor are padded with zero and the
+others read `X[0]` and `X[1]`. -/
+example (X : RegionName) (s : BlockState) (h : s.regs .blockPtr [4] "bp" = some (at1 X (-2))) :
+    (evalOp (Op.load .real (.blockPtr bp [0]) MaskOpt.none) s).map
+      (fun v => (v.data (0, PUnit.unit), v.data (1, PUnit.unit), v.data (2, PUnit.unit),
+        v.data (3, PUnit.unit))) =
+      some (Ext.fin 0, Ext.fin 0, s.readMem X 0, s.readMem X 1) := by
+  simp [evalOp, h, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.defaultCarrier]
+  intro x hx _
+  omega
+
 end VeriTile.Tests.NegativeOffsetAccess

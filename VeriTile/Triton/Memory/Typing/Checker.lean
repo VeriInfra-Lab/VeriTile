@@ -35,13 +35,12 @@ inductive CheckError where
   | blockPointerMetadataMismatch
       (parentRank strideRank offsetRank blockRank : Nat)
   | boundaryAxisOutOfRange (axis rank : Nat)
-  | blockPointerAdvanceUnderflow (axis : Nat) (offset : Nat) (delta : Int)
   deriving DecidableEq, Repr
 
 structure BlockPtrSummary where
   region : RegionName
   parentRank : Option Nat := none
-  offsets : Option (List Nat) := none
+  offsets : Option (List Int) := none
   deriving DecidableEq, Repr
 
 structure RegEntry where
@@ -127,28 +126,6 @@ def checkBlockPtrMetadata (parentShape : List Nat) (blockShape : TileShape)
   let blockRank := blockShape.length
   checkBlockPtrMetadataRanks parentRank strideRank offsetRank blockRank
 
-private def nthDNat (xs : List Nat) (i : Nat) : Nat :=
-  xs.getD i 0
-
-private def nthDInt (xs : List Int) (i : Nat) : Int :=
-  xs.getD i 0
-
-def checkStaticAdvanceNonnegativeAxes
-    (offsets : List Nat) (deltas : List Int) : List Nat → Except CheckError Unit
-  | [] => .ok ()
-  | axis :: rest =>
-      let offset := nthDNat offsets axis
-      let delta := nthDInt deltas axis
-      if BlockPtr.advanceAxisNonnegative offsets deltas axis then
-        checkStaticAdvanceNonnegativeAxes offsets deltas rest
-      else
-        .error (.blockPointerAdvanceUnderflow axis offset delta)
-
-def checkStaticAdvanceNonnegative (offsets : List Nat) (deltas : List Int) :
-    Except CheckError Unit :=
-  checkStaticAdvanceNonnegativeAxes offsets deltas
-    (List.range (max offsets.length deltas.length))
-
 theorem checkBoundaryAxes_ok {rank : Nat} {axes : List Nat}
     (h : checkBoundaryAxes rank axes = .ok ()) :
     ∀ axis, axis ∈ axes → axis < rank := by
@@ -180,35 +157,18 @@ theorem checkBlockPtrMetadataRanks_ok
 theorem checkBlockPtrMetadata_ok
     {parentShape blockShape strides offsets : List Nat}
     (h : checkBlockPtrMetadata parentShape blockShape strides offsets = .ok ()) :
-    BlockPtr.MetadataWellFormed parentShape blockShape strides offsets := by
+    BlockPtr.MetadataWellFormed parentShape blockShape
+      (strides.map (Nat.cast : Nat → Int)) (offsets.map (Nat.cast : Nat → Int)) := by
   simpa [checkBlockPtrMetadata, checkBlockPtrMetadataRanks,
     BlockPtr.MetadataWellFormed, BlockPtr.metadataValid] using h
-
-theorem checkStaticAdvanceNonnegativeAxes_ok
-    {offsets : List Nat} {deltas : List Int} :
-    ∀ {axes : List Nat},
-      checkStaticAdvanceNonnegativeAxes offsets deltas axes = .ok () →
-        axes.all (BlockPtr.advanceAxisNonnegative offsets deltas) = true
-  | [], _ => rfl
-  | axis :: rest, h => by
-      simp [checkStaticAdvanceNonnegativeAxes] at h
-      split at h
-      · rename_i hAxis
-        simp [hAxis, checkStaticAdvanceNonnegativeAxes_ok h]
-      · contradiction
-
-theorem checkStaticAdvanceNonnegative_ok
-    {offsets : List Nat} {deltas : List Int}
-    (h : checkStaticAdvanceNonnegative offsets deltas = .ok ()) :
-    BlockPtr.StaticAdvanceNonnegative offsets deltas := by
-  exact checkStaticAdvanceNonnegativeAxes_ok h
 
 namespace BlockPtrSummary
 
 def ofStaticChecked (region : RegionName) (parentShape blockShape strides offsets : List Nat) :
     Except CheckError BlockPtrSummary := do
   checkBlockPtrMetadata parentShape blockShape strides offsets
-  .ok { region := region, parentRank := some parentShape.length, offsets := some offsets }
+  .ok { region := region, parentRank := some parentShape.length,
+        offsets := some (offsets.map (Nat.cast : Nat → Int)) }
 
 def ofDynamicOffsetsChecked (region : RegionName)
     (parentShape blockShape strides : List Nat) (offsetRank : Nat) :
@@ -220,7 +180,6 @@ def checkedAdvance (summary : BlockPtrSummary) (deltas : List Int) :
     Except CheckError BlockPtrSummary := do
   match summary.offsets with
   | some offsets =>
-      checkStaticAdvanceNonnegative offsets deltas
       .ok { summary with offsets := some (BlockPtr.advanceOffsets offsets deltas) }
   | none => .ok { summary with offsets := none }
 
@@ -242,10 +201,11 @@ def merge (left right : BlockPtrSummary) : Except CheckError BlockPtrSummary :=
 theorem ofStaticChecked_ok {region : RegionName}
     {parentShape blockShape strides offsets : List Nat}
     (h : ofStaticChecked region parentShape blockShape strides offsets = .ok summary) :
-    BlockPtr.MetadataWellFormed parentShape blockShape strides offsets ∧
+    BlockPtr.MetadataWellFormed parentShape blockShape
+        (strides.map (Nat.cast : Nat → Int)) (offsets.map (Nat.cast : Nat → Int)) ∧
       summary.region = region ∧
       summary.parentRank = some parentShape.length ∧
-      summary.offsets = some offsets := by
+      summary.offsets = some (offsets.map (Nat.cast : Nat → Int)) := by
   simp [ofStaticChecked] at h
   cases hCheck : checkBlockPtrMetadata parentShape blockShape strides offsets with
   | ok u =>
@@ -283,10 +243,9 @@ theorem checkedAdvance_ok
     (h : checkedAdvance summary deltas = .ok summary') :
     match summary.offsets with
     | some offsets =>
-        BlockPtr.StaticAdvanceNonnegative offsets deltas ∧
-          summary'.region = summary.region ∧
-          summary'.parentRank = summary.parentRank ∧
-          summary'.offsets = some (BlockPtr.advanceOffsets offsets deltas)
+        summary'.region = summary.region ∧
+        summary'.parentRank = summary.parentRank ∧
+        summary'.offsets = some (BlockPtr.advanceOffsets offsets deltas)
     | none =>
         summary'.region = summary.region ∧
           summary'.parentRank = summary.parentRank ∧
@@ -300,15 +259,8 @@ theorem checkedAdvance_ok
           simp
       | some offsets =>
           simp [checkedAdvance] at h
-          cases hCheck : checkStaticAdvanceNonnegative offsets deltas with
-          | ok u =>
-              cases u
-              simp [hCheck] at h
-              cases h
-              exact ⟨checkStaticAdvanceNonnegative_ok hCheck, rfl, rfl, rfl⟩
-          | error err =>
-              rw [hCheck] at h
-              cases h
+          subst h
+          simp
 
 theorem checkBoundary_ok
     (h : checkBoundary summary axes = .ok ()) :
@@ -597,7 +549,7 @@ def Op.blockPtrParentRank? (ctx : CheckCtx) :
   .ok summary.parentRank
 
 def Op.blockPtrOffsets? (ctx : CheckCtx) :
-    Op dtype shape → Except CheckError (Option (List Nat)) := fun op => do
+    Op dtype shape → Except CheckError (Option (List Int)) := fun op => do
   let summary ← op.blockPtrSummary ctx
   .ok summary.offsets
 

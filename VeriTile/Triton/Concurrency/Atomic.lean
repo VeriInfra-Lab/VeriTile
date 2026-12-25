@@ -117,13 +117,15 @@ noncomputable def atomicTraceEvents (tid : ThreadId) (s : BlockState) : Stmt →
           else none
       | .blockPtr ptr boundaryCheck => do
           let ptrs ← evalOp ptr s
-          some <| (TileShape.allIndices shape).filterMap fun i =>
-            let bp := ptrs.data i
-            let idx := TileShape.indexToList shape i
-            if active i && bp.inBounds idx boundaryCheck then
-              some (atomicTraceEvent tid bp.region (bp.address idx) dtype (values.data i))
-            else
-              none
+          if ptrs.blockLanesValid boundaryCheck active then
+            some <| (TileShape.allIndices shape).filterMap fun i =>
+              let bp := ptrs.data i
+              let idx := TileShape.indexToList shape i
+              if active i && bp.inBounds idx boundaryCheck then
+                some (atomicTraceEvent tid bp.region (bp.address idx).toNat dtype (values.data i))
+              else
+                none
+          else none
   | @Stmt.atomicRMW op _ shape mem input extraInput mask _ => do
       let inputs ← evalOp input s
       let extras ←
@@ -147,13 +149,15 @@ noncomputable def atomicTraceEvents (tid : ThreadId) (s : BlockState) : Stmt →
             else none
         | .blockPtr ptr boundaryCheck => do
             let ptrs ← evalOp ptr s
-            foldAtomicRMWTraceIndices tid op
-              (fun i => (ptrs.data i).region)
-              (fun i => (ptrs.data i).address (TileShape.indexToList shape i))
-              (fun i => inputs.data i) extraFn
-              (fun i =>
-                active i && (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
-              (TileShape.allIndices shape) s
+            if ptrs.blockLanesValid boundaryCheck active then
+              foldAtomicRMWTraceIndices tid op
+                (fun i => (ptrs.data i).region)
+                (fun i => ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
+                (fun i => inputs.data i) extraFn
+                (fun i =>
+                  active i && (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
+                (TileShape.allIndices shape) s
+            else none
       some trace
   | _ => some []
 

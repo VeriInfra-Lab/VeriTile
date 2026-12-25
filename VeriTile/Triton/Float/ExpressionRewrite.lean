@@ -51,8 +51,8 @@ its offsets, layout and evaluation failure. This supplies no floating law. -/
 /-- Lift expression equality through an unchanged assignment and source suffix. -/
 @[spec_rule] theorem blockPtr_dynamicMetadata_base {α : Type} [Inhabited α]
     (M : Algebra α) (s : State α) (before : List ComputeStmt)
-    (region : RegionName) (a b : Op .nat []) (parent block : TileShape)
-    (strides offsets : List (Op .nat [])) (h : OpEquivalent M s before a b) :
+    (region : RegionName) (a b : Op .int []) (parent block : TileShape)
+    (strides offsets : List (Op .int [])) (h : OpEquivalent M s before a b) :
     OpEquivalent M s before (.makeBlockPtrDynMetadata region a parent block strides offsets)
       (.makeBlockPtrDynMetadata region b parent block strides offsets) := by
   intro t ran

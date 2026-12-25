@@ -341,20 +341,20 @@ noncomputable def evalOpR (R : MachineModel) :
   | .makeBlockPtr region baseOffset parentShape blockShape strides offsets, _ =>
       some ⟨fun _ =>
         { region := Region.cast region
-        , baseOffset := baseOffset
+        , baseOffset := (baseOffset : Int)
         , parentShape := parentShape
         , blockShape := blockShape
-        , strides := strides
-        , offsets := offsets }⟩
+        , strides := strides.map (Nat.cast : Nat → Int)
+        , offsets := offsets.map (Nat.cast : Nat → Int) }⟩
   | .makeBlockPtrDyn region baseOffset parentShape blockShape strides offsets, s => do
       let base ← evalOpR R baseOffset s
       some ⟨fun _ =>
         { region := region
-        , baseOffset := base.data PUnit.unit
+        , baseOffset := (base.data PUnit.unit : Int)
         , parentShape := parentShape
         , blockShape := blockShape
-        , strides := strides
-        , offsets := offsets }⟩
+        , strides := strides.map (Nat.cast : Nat → Int)
+        , offsets := offsets.map (Nat.cast : Nat → Int) }⟩
   | .makeBlockPtrDynOffsets region baseOffset parentShape blockShape strides offsets, s => do
       let base ← evalOpR R baseOffset s
       let offsets ← offsets.mapM (fun off => do
@@ -362,11 +362,11 @@ noncomputable def evalOpR (R : MachineModel) :
         some (v.data PUnit.unit))
       some ⟨fun _ =>
         { region := region
-        , baseOffset := base.data PUnit.unit
+        , baseOffset := (base.data PUnit.unit : Int)
         , parentShape := parentShape
         , blockShape := blockShape
-        , strides := strides
-        , offsets := offsets }⟩
+        , strides := strides.map (Nat.cast : Nat → Int)
+        , offsets := offsets.map (Nat.cast : Nat → Int) }⟩
   | .makeBlockPtrDynMetadata region baseOffset parentShape blockShape strides offsets, s => do
       let base ← evalOpR R baseOffset s
       let strides ← strides.mapM (fun stride => do
@@ -409,10 +409,21 @@ noncomputable def evalOpR (R : MachineModel) :
             else none
         | .blockPtr ptr boundaryCheck => do
             let ptrs ← evalOpR R ptr s
-            some fun i =>
-              let bp := ptrs.data i
-              let idx := TileShape.indexToList shape i
-              (bp.region, bp.address idx, bp.inBounds idx boundaryCheck)
+            let active : TileIndex shape → Bool ←
+              match mask with
+              | .none => some (fun _ : TileIndex shape => true)
+              | .mask mask => do
+                  let masks ← evalOpR R mask s
+                  some (fun i : TileIndex shape => masks.data i)
+              | .maskOther mask _ => do
+                  let masks ← evalOpR R mask s
+                  some (fun i : TileIndex shape => masks.data i)
+            if ptrs.blockLanesValid boundaryCheck active then
+              some fun i =>
+                let bp := ptrs.data i
+                let idx := TileShape.indexToList shape i
+                (bp.region, (bp.address idx).toNat, bp.inBounds idx boundaryCheck)
+            else none
       let read := fun i =>
         let (region, offset, ok) := addr i
         if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region offset
