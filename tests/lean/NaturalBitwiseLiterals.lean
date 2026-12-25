@@ -16,7 +16,7 @@ may be negative, so it is taken on the signed carrier. -/
 abbrev count : Op .nat [] := .natFit IntType.i32 (.mul .nat .nil (.constNat 2) (.ref .nat [] "index"))
 
 def expected (i : Nat) : ComputeKernel := .mk [] [] [
-  .assign .nat [] "index" (.alg (.constNat i)),
+  .assign .nat [] "index" (.alg (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat i))),
   .assign .int [] "mask" (.alg (.intFit ⟨IntType.i32, FitKind.wraps⟩ (.intShiftLeft .nil (.constInt 3)
     (.natFit ⟨⟨Bool.false, 5⟩, FitKind.undefined⟩ count)))),
   .assign .int [] "result" (.alg (.unsignedToInt 32

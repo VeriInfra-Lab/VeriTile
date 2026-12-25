@@ -829,7 +829,14 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
     let width ← `(tritonExpr| $a + $b)
     -- A constant divisor is a constexpr argument: `div - 1` is Python's.
     let adjusted : EOut := ⟨← `(Op.sub NumericDType.int $subBc $b'.term (Op.constInt 1)), .int, b'.shape, none, none⟩
-    let adjusted ← if pythonIntegerSyntax env b then pure adjusted
+    -- It meets the dividend's type, which must hold it: Triton rejects the
+    -- least value of that type as a divisor. A natural divisor is never it.
+    let adjusted ← if pythonIntegerSyntax env b then
+        match (if namedPythonInteger env b && !divisorNatural then tensorIntegerType? env a else none) with
+        | some (signed, width) => do
+            let ty ← intTypeTerm signed width
+            pure { adjusted with term := ← `(Op.intFit ⟨$ty, FitKind.undefined⟩ $adjusted.term) }
+        | none => pure adjusted
       else signedFit env "tl.cdiv" width adjusted
     let numerator ← signedFit env "tl.cdiv" width
       ⟨← `(Op.add NumericDType.int $addBc $a'.term $adjusted.term), .int, outShape, none, none⟩

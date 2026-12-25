@@ -45,7 +45,7 @@ example (I : RegionName) (N B : Nat) :
        some (.inr (.intFit ⟨IntType.i32, FitKind.undefined⟩
          (Op.tritonDiv .int .nil x (.intRequire (.ne .int .nil x (.constInt 0)) x)))),
        some (.inr (Op.tritonMod .int .nil x (.constInt 3))),
-       some (.inl (Op.tritonDiv .nat .nil (.constNat N) (.constNat B))),
+       some (.inl (.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.tritonDiv .nat .nil (.constNat N) (.constNat B)))),
        some (.inr (Op.tritonDiv .int .nil (.intFit IntType.i32 (.add .int .nil (.castNatToInt pid)
            (.sub .int .nil (.castNatToInt (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat B)))
              (.constInt 1))))

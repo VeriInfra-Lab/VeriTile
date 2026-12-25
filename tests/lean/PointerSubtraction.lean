@@ -18,11 +18,13 @@ def realArithmetic (a b : ℝ) : ComputeKernel := triton {
 }
 
 /-- Ordinary subtraction must not be misclassified as a pointer operation. The
-difference of two Python integers is a Python integer, which may be negative. -/
+difference of two Python integers is a Python integer, which may be negative;
+assigned, it is an int32 tensor. -/
 theorem natural_subtraction (a b : Nat) :
     (naturalArithmetic a b).toAlgKernel.body =
       [.assign .int [] "x"
-        (.sub .int .nil (.castNatToInt (.constNat a)) (.castNatToInt (.constNat b)))] := rfl
+        (.intFit ⟨IntType.i32, FitKind.undefined⟩
+          (.sub .int .nil (.castNatToInt (.constNat a)) (.castNatToInt (.constNat b))))] := rfl
 
 theorem real_subtraction (a b : ℝ) :
     (realArithmetic a b).toAlgKernel.body =

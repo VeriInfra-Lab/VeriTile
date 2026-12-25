@@ -46,7 +46,7 @@ def unsigned (x : Nat) : ComputeKernel := triton {
 }
 
 theorem unsigned_lowering (x : Nat) : (unsigned x).surfaceBody = [
-    .assign .nat [] "value" (.alg (.constNat x)),
+    .assign .nat [] "value" (.alg (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat x))),
     .assign .nat [] "narrowed" (.alg (Op.natToUnsigned 32 (.ref .nat [] "value")))] := rfl
 
 def loadedSeed (Seeds : RegionName) : ComputeKernel := triton {

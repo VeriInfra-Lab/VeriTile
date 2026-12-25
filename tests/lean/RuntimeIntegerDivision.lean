@@ -24,8 +24,8 @@ def runtime (x y : Int) : ComputeKernel := triton {
 }
 
 theorem runtime_lowering (x y : Int) : (runtime x y).surfaceBody = [
-    .assign .int [] "numerator" (.alg (.constInt x)),
-    .assign .int [] "denominator" (.alg (.constInt y)),
+    .assign .int [] "numerator" (.alg (.intFit ⟨IntType.i32, FitKind.undefined⟩ (.constInt x))),
+    .assign .int [] "denominator" (.alg (.intFit ⟨IntType.i32, FitKind.undefined⟩ (.constInt y))),
     .assign .int [] "quotient" (.alg (Op.truncDiv .nil
       (.ref .int [] "numerator") (nonzero (.ref .int [] "denominator")))),
     .assign .int [] "remainder" (.alg (Op.truncMod .nil
@@ -87,8 +87,8 @@ def constexpr : ComputeKernel := triton {
 }
 
 theorem constexpr_floor_lowering : constexpr.surfaceBody = [
-    .assign .int [] "quotient" (.alg (.constInt (-3))),
-    .assign .int [] "remainder" (.alg (.constInt 2))] := rfl
+    .assign .int [] "quotient" (.alg (.intFit ⟨IntType.i32, FitKind.undefined⟩ (.constInt (-3)))),
+    .assign .int [] "remainder" (.alg (.intFit ⟨IntType.i32, FitKind.undefined⟩ (.constInt 2)))] := rfl
 
 -- Signed context propagates through the quotient to the subtraction.
 def windowBound : ComputeKernel := triton {

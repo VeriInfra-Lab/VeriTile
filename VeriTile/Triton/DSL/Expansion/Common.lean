@@ -1906,6 +1906,17 @@ def namedIntegerBesideTensor? (env : Env) (stx : TSyntax `tritonExpr) :
     else none
   pick a b <|> pick b a
 
+/-- Marks a variable that a later `tl.source_integer` declares: it holds a
+runtime argument of the declared type, not an integer constant of the
+kernel. The entry is put in the environment before the first statement. -/
+def runtimeIntegerKey (name : String) : String := "runtime integer of the call: " ++ name
+
+/-- The variables `tl.source_integer` declares anywhere in a statement. -/
+partial def declaredRuntimeIntegers (raw : Syntax) : List String :=
+  match raw with
+  | `(tritonStmt| tl.source_integer $i:ident = $_:tritonDType) => [i.getId.toString]
+  | _ => raw.getArgs.toList.flatMap declaredRuntimeIntegers
+
 /-- The named Python integers that become tensors of their own type in
 `stx` (Triton 3.7.1 `to_tensor`): an operand of a comparison, `tl.maximum`,
 `tl.minimum` or `tl.umulhi` beside a tensor, and a branch of `tl.where`

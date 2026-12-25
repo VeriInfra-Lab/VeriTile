@@ -44,7 +44,7 @@ def signed (Y : RegionName) (n : Int) : ComputeKernel :=
 an absolute value or becoming an unsigned natural index. -/
 theorem signed_binding (Y : RegionName) (n : Int) : signed Y n = (triton {
     tl.region Y = tl.int64
-    value = $((n : Int))
+    value = $((VeriTile.Triton.DSL.CallValue.integer64 n : Int))
     tl.store(Y, value.to(tl.int64))
   }) := rfl
 
