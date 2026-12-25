@@ -52,19 +52,23 @@ def result : BlockState :=
   let s := s.setReg "recovered" .int [] (Tile.scalar 4)
   let s := s.setReg "offsets" .nat [3] (Tile.vec Fin.val)
   let s := s.setReg "tile" .int [3] (Tile.vec (fun i => (15 : Int) + (i.val : Int)))
-  let s := s.setReg "p" .ptr [3] (Tile.vec (fun i => ("data",13 + i.val)))
+  let s := s.setReg "p" .ptr [3] (Tile.vec (fun i => ("data",((13 + i.val : Nat) : Int))))
   s.setReg "dynamic" .int [3] (Tile.vec (fun i => (11 : Int) + (i.val : Int)))
 
 set_option maxHeartbeats 3000000 in
 theorem complete_execution :
     stepStmts (kernel ⟨"index"⟩ ⟨"data"⟩).toAlgKernel.body initial = some result := by
-  simp [kernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
+  have hnonneg : ∀ a : Fin 3, (0 : Int) ≤ 13 + ((a.val : Nat) : Int) + 2 := fun a => by omega
+  have hsub : ∀ a : Fin 3, (2 : Int) ≤ 13 + ((a.val : Nat) : Int) := fun a => by omega
+  have hmax : ∀ a : Fin 3, max ((13 : Int) + ((a.val : Nat) : Int) - 2) 0 = 11 + a.val :=
+    fun a => by omega
+  simp [hnonneg, hsub, hmax, kernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
     ComputeKernel.fromKernelBody, ComputeKernel.surfaceBody,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     stepStmts, stepStmt, evalOp.eq_def, bind, Option.bind, Except.bind, initial, result,
     BlockState.readMemValue, BlockState.readMemTyped, MemCell.readAs, MemCell.of,
     NumericDType.add, NumericDType.sub, NumericDType.mul, Tile.bop, Tile.scalar, Tile.vec,
-    Region.cast, -Tile.scalar_eta]
+    Tile.ptrLanesValid_iff, Region.cast, -Tile.scalar_eta]
   congr 2
   · congr 1
     apply Tile.ext

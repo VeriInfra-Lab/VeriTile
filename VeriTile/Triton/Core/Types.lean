@@ -111,16 +111,19 @@ int element channels) are deferred to a later migration.
 -/
 structure BlockPtr where
   region : RegionName
-  baseOffset : Nat
+  baseOffset : Int
   parentShape : List Nat
   blockShape : List Nat
-  strides : List Nat
-  offsets : List Nat
+  strides : List Int
+  offsets : List Int
   deriving DecidableEq, Repr
 
 namespace BlockPtr
 
 private def nthD (xs : List Nat) (i : Nat) : Nat :=
+  xs.getD i 0
+
+private def nthDInt (xs : List Int) (i : Nat) : Int :=
   xs.getD i 0
 
 def metadataRanksValid
@@ -130,11 +133,11 @@ def metadataRanksValid
     parentRank = blockRank)
 
 def metadataValid
-    (parentShape blockShape strides offsets : List Nat) : Bool :=
+    (parentShape blockShape : List Nat) (strides offsets : List Int) : Bool :=
   metadataRanksValid parentShape.length strides.length offsets.length blockShape.length
 
 def MetadataWellFormed
-    (parentShape blockShape strides offsets : List Nat) : Prop :=
+    (parentShape blockShape : List Nat) (strides offsets : List Int) : Prop :=
   metadataValid parentShape blockShape strides offsets = true
 
 def WellFormed (ptr : BlockPtr) : Prop :=
@@ -149,134 +152,69 @@ def checkedAxesValid (rank : Nat) (axes : List Nat) : Bool :=
 def CheckedAxesValid (ptr : BlockPtr) (axes : List Nat) : Prop :=
   checkedAxesValid ptr.parentShape.length axes = true
 
-private def checkedInBounds (parentShape offsets idx : List Nat) (axis : Nat) : Bool :=
-  nthD offsets axis + nthD idx axis < nthD parentShape axis
-
-@[simp] private theorem checkedInBounds_empty_parent_axis0 (idx : List Nat) :
-    checkedInBounds [0] [0] idx 0 = false := by
-  simp [checkedInBounds, nthD]
+/-- Triton's `boundary_check` on one axis: the coordinate `offset + index` is
+compared with both ends, `0 ≤ coordinate < extent`. -/
+private def checkedInBounds (parentShape : List Nat) (offsets : List Int) (idx : List Nat)
+    (axis : Nat) : Bool :=
+  decide (0 ≤ nthDInt offsets axis + (nthD idx axis : Int) ∧
+    nthDInt offsets axis + (nthD idx axis : Int) < (nthD parentShape axis : Int))
 
 def inBounds (ptr : BlockPtr) (idx checkedAxes : List Nat) : Bool :=
   checkedAxes.all (checkedInBounds ptr.parentShape ptr.offsets idx)
 
-def address (ptr : BlockPtr) (idx : List Nat) : Nat :=
+/-- The signed element position of a block-local index:
+`baseOffset + Σ axis, (offsets[axis] + idx[axis]) * strides[axis]`. It is a
+position, not yet an access; a position below zero is before the tensor. -/
+def address (ptr : BlockPtr) (idx : List Nat) : Int :=
   let axisOffsets :=
     (List.range ptr.strides.length).map fun axis =>
-      (nthD ptr.offsets axis + nthD idx axis) * nthD ptr.strides axis
+      (nthDInt ptr.offsets axis + (nthD idx axis : Int)) * nthDInt ptr.strides axis
   ptr.baseOffset + axisOffsets.sum
 
 @[simp] theorem address_1d
-    (region : RegionName) (base len BT stride off : Nat) (i : Nat) :
+    (region : RegionName) (base : Int) (len BT : Nat) (stride off : Int) (i : Nat) :
     BlockPtr.address
       { region := region, baseOffset := base, parentShape := [len],
         blockShape := [BT], strides := [stride], offsets := [off] }
       [i] =
         base + (off + i) * stride := by
-  simp [BlockPtr.address, nthD, List.range, List.range.loop]
+  simp [BlockPtr.address, nthD, nthDInt, List.range, List.range.loop]
 
 @[simp] theorem inBounds_1d
-    (region : RegionName) (base len BT stride off : Nat) (i : Nat) :
+    (region : RegionName) (base : Int) (len BT : Nat) (stride off : Int) (i : Nat) :
     BlockPtr.inBounds
       { region := region, baseOffset := base, parentShape := [len],
         blockShape := [BT], strides := [stride], offsets := [off] }
       [i] [0] =
-        decide (off + i < len) := by
-  simp [BlockPtr.inBounds, checkedInBounds, nthD]
+        decide (0 ≤ off + i ∧ off + i < len) := by
+  simp [BlockPtr.inBounds, checkedInBounds, nthD, nthDInt]
 
-@[simp] theorem address_2d_zero_offsets
-    (region : RegionName) (base rows cols BT BS strideT strideS : Nat)
-    (i j : Nat) :
-    BlockPtr.address
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS], offsets := [0, 0] }
-      [i, j] =
-        base + i * strideT + j * strideS := by
-  simp [BlockPtr.address, nthD, List.range, List.range.loop]
-  omega
-
-@[simp] theorem inBounds_2d_zero_offsets
-    (region : RegionName) (base rows cols BT BS strideT strideS : Nat)
-    (i j : Nat) :
-    BlockPtr.inBounds
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS], offsets := [0, 0] }
-      [i, j] [0, 1] =
-        decide (i < rows ∧ j < cols) := by
-  simp [BlockPtr.inBounds, checkedInBounds, nthD]
-
-@[simp] theorem address_2d_zero_row_offset
-    (region : RegionName) (base rows cols BT BS strideT strideS colOff : Nat)
-    (i j : Nat) :
-    BlockPtr.address
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS],
-        offsets := [0, colOff] }
-      [i, j] =
-        base + i * strideT + (colOff + j) * strideS := by
-  simp [BlockPtr.address, nthD, List.range, List.range.loop]
-  omega
-
-@[simp] theorem inBounds_2d_zero_row_offset
-    (region : RegionName) (base rows cols BT BS strideT strideS colOff : Nat)
-    (i j : Nat) :
-    BlockPtr.inBounds
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS],
-        offsets := [0, colOff] }
-      [i, j] [0, 1] =
-        decide (i < rows ∧ colOff + j < cols) := by
-  simp [BlockPtr.inBounds, checkedInBounds, nthD]
-
-/-- General 2D address with arbitrary per-axis offsets `[rowOff, colOff]`:
+/-- General 2D address with per-axis offsets `[rowOff, colOff]`:
 each axis contributes `(offset + index) · stride`. -/
 @[simp] theorem address_2d_offsets
-    (region : RegionName) (base rows cols BT BS strideT strideS rowOff colOff : Nat)
-    (i j : Nat) :
+    (region : RegionName) (base : Int) (rows cols BT BS : Nat)
+    (strideT strideS rowOff colOff : Int) (i j : Nat) :
     BlockPtr.address
       { region := region, baseOffset := base, parentShape := [rows, cols],
         blockShape := [BT, BS], strides := [strideT, strideS],
         offsets := [rowOff, colOff] }
       [i, j] =
         base + (rowOff + i) * strideT + (colOff + j) * strideS := by
-  simp [BlockPtr.address, nthD, List.range, List.range.loop]
+  simp [BlockPtr.address, nthD, nthDInt, List.range, List.range.loop]
   omega
 
-/-- General 2D `inBounds` with arbitrary offsets `[rowOff, colOff]`. -/
+/-- General 2D `inBounds` with offsets `[rowOff, colOff]`. -/
 @[simp] theorem inBounds_2d_offsets
-    (region : RegionName) (base rows cols BT BS strideT strideS rowOff colOff : Nat)
-    (i j : Nat) :
+    (region : RegionName) (base : Int) (rows cols BT BS : Nat)
+    (strideT strideS rowOff colOff : Int) (i j : Nat) :
     BlockPtr.inBounds
       { region := region, baseOffset := base, parentShape := [rows, cols],
         blockShape := [BT, BS], strides := [strideT, strideS],
         offsets := [rowOff, colOff] }
       [i, j] [0, 1] =
-        decide (rowOff + i < rows ∧ colOff + j < cols) := by
-  simp [BlockPtr.inBounds, checkedInBounds, nthD]
-
-/-- 2D address with a row offset only (`[rowOff, 0]`). -/
-@[simp] theorem address_2d_row_offset
-    (region : RegionName) (base rows cols BT BS strideT strideS rowOff : Nat)
-    (i j : Nat) :
-    BlockPtr.address
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS],
-        offsets := [rowOff, 0] }
-      [i, j] =
-        base + (rowOff + i) * strideT + j * strideS := by
-  simp [BlockPtr.address, nthD, List.range, List.range.loop]
-  omega
-
-/-- 2D `inBounds` with a row offset only (`[rowOff, 0]`). -/
-@[simp] theorem inBounds_2d_row_offset
-    (region : RegionName) (base rows cols BT BS strideT strideS rowOff : Nat)
-    (i j : Nat) :
-    BlockPtr.inBounds
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS],
-        offsets := [rowOff, 0] }
-      [i, j] [0, 1] =
-        decide (rowOff + i < rows ∧ j < cols) := by
-  simp [BlockPtr.inBounds, checkedInBounds, nthD]
+        decide ((0 ≤ rowOff + i ∧ rowOff + i < rows) ∧
+          (0 ≤ colOff + j ∧ colOff + j < cols)) := by
+  simp [BlockPtr.inBounds, checkedInBounds, nthD, nthDInt]
 
 /-- An empty boundary-check list checks no axes, so `inBounds` is unconditionally
 `true` (the all-`[]` quantifier). This is the block-ptr load's "no boundary
@@ -285,56 +223,46 @@ check" case (`tl.load` without `boundary_check`). -/
     BlockPtr.inBounds ptr idx [] = true := by
   simp [BlockPtr.inBounds]
 
-private def nthDInt (xs : List Int) (i : Nat) : Int :=
-  xs.getD i 0
-
-def advanceAxisNonnegative (offsets : List Nat) (deltas : List Int) (axis : Nat) : Bool :=
-  decide (0 ≤ ((nthD offsets axis : Int) + nthDInt deltas axis))
-
-def StaticAdvanceNonnegative (offsets : List Nat) (deltas : List Int) : Prop :=
-  (List.range (max offsets.length deltas.length)).all
-    (advanceAxisNonnegative offsets deltas) = true
-
-def AdvanceNonnegative (ptr : BlockPtr) (deltas : List Int) : Prop :=
-  StaticAdvanceNonnegative ptr.offsets deltas
-
-def advanceOffsets (offsets : List Nat) (deltas : List Int) : List Nat :=
+def advanceOffsets (offsets : List Int) (deltas : List Int) : List Int :=
   (List.range (max offsets.length deltas.length)).map
-    (fun axis => ((nthD offsets axis : Int) + nthDInt deltas axis).toNat)
+    (fun axis => nthDInt offsets axis + nthDInt deltas axis)
 
-/-- Advance a block pointer by per-axis **signed** offset deltas (Triton's
-`tl.advance`). Pointer offsets are non-negative addresses, so each advanced axis
-is `((offset : Int) + delta).toNat`; for the common non-negative delta this is
-just `offset + delta`, and signed deltas model a backward pointer rewind (used by
-e.g. multi-block backward attention). -/
+/-- Advance a block pointer by per-axis signed deltas (Triton's `tl.advance`).
+The offsets are signed, so a pointer may move before its tensor and come back;
+only an access reads memory. -/
 def advance (ptr : BlockPtr) (deltas : List Int) : BlockPtr :=
   { ptr with offsets := advanceOffsets ptr.offsets deltas }
 
-/-- `advance` on a well-formed 2D block-pointer by **non-negative** (`Nat`-coerced)
-per-axis deltas adds them to the per-axis offsets (`[rowOff, colOff]` advanced by
-`[↑dRow, ↑dCol]`). The `region`, `baseOffset`, `parentShape`, `blockShape`,
-`strides` are unchanged. This is the normal form for every `tl.advance` whose
-deltas are non-negative (the vast majority); it preserves the pre-`Int` behavior. -/
+/-- `advance` on a 2D block pointer adds the deltas to the offsets. The
+`region`, `baseOffset`, `parentShape`, `blockShape` and `strides` are unchanged. -/
 @[simp] theorem advance_2d_offsets
-    (region : RegionName) (base rows cols BT BS strideT strideS rowOff colOff
-      dRow dCol : Nat) :
+    (region : RegionName) (base : Int) (rows cols BT BS : Nat)
+    (strideT strideS rowOff colOff dRow dCol : Int) :
     BlockPtr.advance
       { region := region, baseOffset := base, parentShape := [rows, cols],
         blockShape := [BT, BS], strides := [strideT, strideS],
         offsets := [rowOff, colOff] }
-      [(dRow : Int), (dCol : Int)] =
+      [dRow, dCol] =
         { region := region, baseOffset := base, parentShape := [rows, cols],
           blockShape := [BT, BS], strides := [strideT, strideS],
           offsets := [rowOff + dRow, colOff + dCol] } := by
-  simp only [BlockPtr.advance, advanceOffsets, nthD, nthDInt, List.range, List.range.loop,
+  simp only [BlockPtr.advance, advanceOffsets, nthDInt, List.range, List.range.loop,
     List.map_cons, List.map_nil, List.getD_cons_zero, List.getD_cons_succ,
-    List.length_cons, List.length_nil, BlockPtr.mk.injEq,
-    List.cons.injEq, and_true, true_and, Nat.max_self]
-  omega
+    List.length_cons, List.length_nil, Nat.max_self]
 
-/-- `Int.toNat` of a sum of two `Nat`-casts collapses to `Nat` addition. Terminal
-`@[simp]` normalizer so advanced block-ptr offsets (which go through `Int` + `toNat`)
-reduce back to plain `Nat` arithmetic regardless of the delta's coercion form. -/
+@[simp] theorem advance_1d_offsets
+    (region : RegionName) (base : Int) (len BT : Nat) (stride off d : Int) :
+    BlockPtr.advance
+      { region := region, baseOffset := base, parentShape := [len],
+        blockShape := [BT], strides := [stride], offsets := [off] }
+      [d] =
+        { region := region, baseOffset := base, parentShape := [len],
+          blockShape := [BT], strides := [stride], offsets := [off + d] } := by
+  simp only [BlockPtr.advance, advanceOffsets, nthDInt, List.range, List.range.loop,
+    List.map_cons, List.map_nil, List.getD_cons_zero,
+    List.length_cons, List.length_nil, Nat.max_self]
+
+/-- `Int.toNat` of a sum of two `Nat`-casts collapses to `Nat` addition. -/
 @[simp] theorem toNat_natCast_add_natCast (a b : Nat) :
     (((a : Int)) + (b : Int)).toNat = a + b := by omega
 
@@ -344,35 +272,18 @@ reduce back to plain `Nat` arithmetic regardless of the delta's coercion form. -
 @[simp] theorem toNat_natCast_add_zero (a : Nat) :
     (((a : Int)) + (0 : Int)).toNat = a := by omega
 
-/-- General signed-delta form of `advance` on a 2D block pointer: each axis is
-`((off : Int) + d).toNat`. `@[simp]` so it fires for any delta form; the `toNat`
-normalizers above then collapse the non-negative cases to `Nat` addition. -/
-@[simp] theorem advance_2d_offsets_int
-    (region : RegionName) (base rows cols BT BS strideT strideS rowOff colOff : Nat)
-    (dRow dCol : Int) :
-    BlockPtr.advance
-      { region := region, baseOffset := base, parentShape := [rows, cols],
-        blockShape := [BT, BS], strides := [strideT, strideS],
-        offsets := [rowOff, colOff] }
-      [dRow, dCol] =
-        { region := region, baseOffset := base, parentShape := [rows, cols],
-          blockShape := [BT, BS], strides := [strideT, strideS],
-          offsets := [((rowOff : Int) + dRow).toNat, ((colOff : Int) + dCol).toNat] } := by
-  simp only [BlockPtr.advance, advanceOffsets, nthD, nthDInt, List.range, List.range.loop,
-    List.map_cons, List.map_nil, List.getD_cons_zero, List.getD_cons_succ,
-    List.length_cons, List.length_nil, Nat.max_self]
-
 @[simp] theorem inBounds_empty_parent_axis0 (ptr : BlockPtr) (idx : List Nat) :
     BlockPtr.inBounds { ptr with parentShape := [0], offsets := [0] } idx [0] = false := by
-  simp [BlockPtr.inBounds, checkedInBounds, nthD]
+  simp [BlockPtr.inBounds, checkedInBounds, nthD, nthDInt]
 
 @[simp] theorem inBounds_mk_empty_parent_axis0
-    (region : RegionName) (baseOffset : Nat) (blockShape strides idx : List Nat) :
+    (region : RegionName) (baseOffset : Int) (blockShape : List Nat)
+    (strides : List Int) (idx : List Nat) :
     BlockPtr.inBounds
       { region := region, baseOffset := baseOffset, parentShape := [0],
         blockShape := blockShape, strides := strides, offsets := [0] }
       idx [0] = false := by
-  simp [BlockPtr.inBounds, checkedInBounds, nthD]
+  simp [BlockPtr.inBounds, checkedInBounds, nthD, nthDInt]
 
 end BlockPtr
 
@@ -404,7 +315,7 @@ abbrev TileCarrier : TileDType → Type
   | .int => Int
   | .nat  => Nat
   | .bool => Bool
-  | .ptr  => RegionName × Nat
+  | .ptr  => RegionName × Int
   | .blockPtr => BlockPtr
 
 /-- Floating data channels currently backed by the mathematical real model. -/

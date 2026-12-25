@@ -318,7 +318,7 @@ example (X : RegionName) (N : Nat) : (symbolicDescending X N).surfaceBody[1]? = 
       [.assign .int [] "j" (.alg (.sub .int .nil (.constInt 0) (.ref .int [] "__rev_j"))),
        .assign .real [] "a" (.compute (.alg .fp32
          (.add .real .nil (.ref .real [] "a")
-           (.load .real (.region X (.castIntToNat (.ref .int [] "j"))) .none))))]) := rfl
+           (.load .real (.region X (Op.accessOffset (.ref .int [] "j"))) .none))))]) := rfl
 
 def symbolicBelowZero (X : RegionName) (N : Nat) : ComputeKernel := triton {
   tl.region X = tl.float32

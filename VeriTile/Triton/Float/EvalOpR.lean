@@ -15,6 +15,7 @@ the parametric evaluator is an addition, not a replacement.
 -/
 
 import VeriTile.Triton.Semantics.EvalOp
+import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.Float.RoundingModel
 import VeriTile.Triton.Float.MachineModel
 
@@ -329,6 +330,10 @@ noncomputable def evalOpR (R : MachineModel) :
       let ptrs ← evalOpR R ptr s
       let offs ← evalOpR R off s
       some (Tile.ptrAdd bc ptrs offs)
+  | .ptrAddInt bc ptr off, s => do
+      let ptrs ← evalOpR R ptr s
+      let offs ← evalOpR R off s
+      some (Tile.ptrAddInt bc ptrs offs)
   | .ptrSub bc ptr off, s => do
       let ptrs ← evalOpR R ptr s
       let offs ← evalOpR R off s
@@ -336,20 +341,20 @@ noncomputable def evalOpR (R : MachineModel) :
   | .makeBlockPtr region baseOffset parentShape blockShape strides offsets, _ =>
       some ⟨fun _ =>
         { region := Region.cast region
-        , baseOffset := baseOffset
+        , baseOffset := (baseOffset : Int)
         , parentShape := parentShape
         , blockShape := blockShape
-        , strides := strides
-        , offsets := offsets }⟩
+        , strides := strides.map (Nat.cast : Nat → Int)
+        , offsets := offsets.map (Nat.cast : Nat → Int) }⟩
   | .makeBlockPtrDyn region baseOffset parentShape blockShape strides offsets, s => do
       let base ← evalOpR R baseOffset s
       some ⟨fun _ =>
         { region := region
-        , baseOffset := base.data PUnit.unit
+        , baseOffset := (base.data PUnit.unit : Int)
         , parentShape := parentShape
         , blockShape := blockShape
-        , strides := strides
-        , offsets := offsets }⟩
+        , strides := strides.map (Nat.cast : Nat → Int)
+        , offsets := offsets.map (Nat.cast : Nat → Int) }⟩
   | .makeBlockPtrDynOffsets region baseOffset parentShape blockShape strides offsets, s => do
       let base ← evalOpR R baseOffset s
       let offsets ← offsets.mapM (fun off => do
@@ -357,11 +362,11 @@ noncomputable def evalOpR (R : MachineModel) :
         some (v.data PUnit.unit))
       some ⟨fun _ =>
         { region := region
-        , baseOffset := base.data PUnit.unit
+        , baseOffset := (base.data PUnit.unit : Int)
         , parentShape := parentShape
         , blockShape := blockShape
-        , strides := strides
-        , offsets := offsets }⟩
+        , strides := strides.map (Nat.cast : Nat → Int)
+        , offsets := offsets.map (Nat.cast : Nat → Int) }⟩
   | .makeBlockPtrDynMetadata region baseOffset parentShape blockShape strides offsets, s => do
       let base ← evalOpR R baseOffset s
       let strides ← strides.mapM (fun stride => do
@@ -388,15 +393,37 @@ noncomputable def evalOpR (R : MachineModel) :
             some fun i => (Region.cast region, offsets.data i, true)
         | .ptr ptr => do
             let ptrs ← evalOpR R ptr s
-            some fun i =>
-              let p := ptrs.data i
-              (p.1, p.2, true)
+            let active : TileIndex shape → Bool ←
+              match mask with
+              | .none => some (fun _ : TileIndex shape => true)
+              | .mask mask => do
+                  let masks ← evalOpR R mask s
+                  some (fun i : TileIndex shape => masks.data i)
+              | .maskOther mask _ => do
+                  let masks ← evalOpR R mask s
+                  some (fun i : TileIndex shape => masks.data i)
+            if ptrs.ptrLanesValid active then
+              some fun i =>
+                let p := ptrs.data i
+                (p.1, p.2.toNat, true)
+            else none
         | .blockPtr ptr boundaryCheck => do
             let ptrs ← evalOpR R ptr s
-            some fun i =>
-              let bp := ptrs.data i
-              let idx := TileShape.indexToList shape i
-              (bp.region, bp.address idx, bp.inBounds idx boundaryCheck)
+            let active : TileIndex shape → Bool ←
+              match mask with
+              | .none => some (fun _ : TileIndex shape => true)
+              | .mask mask => do
+                  let masks ← evalOpR R mask s
+                  some (fun i : TileIndex shape => masks.data i)
+              | .maskOther mask _ => do
+                  let masks ← evalOpR R mask s
+                  some (fun i : TileIndex shape => masks.data i)
+            if ptrs.blockLanesValid boundaryCheck active then
+              some fun i =>
+                let bp := ptrs.data i
+                let idx := TileShape.indexToList shape i
+                (bp.region, (bp.address idx).toNat, bp.inBounds idx boundaryCheck)
+            else none
       let read := fun i =>
         let (region, offset, ok) := addr i
         if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region offset
@@ -602,6 +629,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
   | _, _, .ptrBase _, _ => by simp only [evalOpR, evalOp]
   | _, _, .ptrAdd _ p o, s => by
       simp only [evalOpR, evalOp, evalOpR_triv p s, evalOpR_triv o s]
+  | _, _, .ptrAddInt _ p o, s => by
+      simp only [evalOpR, evalOp, evalOpR_triv p s, evalOpR_triv o s]
   | _, _, .ptrSub _ p o, s => by
       simp only [evalOpR, evalOp, evalOpR_triv p s, evalOpR_triv o s]
   | _, _, .makeBlockPtr _ _ _ _ _ _, _ => by simp only [evalOpR, evalOp]
@@ -701,5 +730,58 @@ theorem evalOpR_intFit_exact_signed (R : RoundingModel) {shape : TileShape} {c :
       some (⟨fun i => R.round.castTowardZero src dst (va.data i)⟩ :
         Tile dst.toTileDType shape)) := by
   simp [evalOpR]
+
+/-! An access at a signed offset has a value only where the offset is not
+below zero; under a mask, only on the lanes the mask keeps. The integer mode
+does not enter: the check is on the offset already computed. -/
+
+open Classical in
+@[simp high] theorem evalOpR_accessOffset (R : MachineModel) {shape : TileShape}
+    (off : Op .int shape) (s : BlockState) :
+    evalOpR R (Op.accessOffset off) s =
+      (evalOpR R off s).bind fun v =>
+        if ∀ i, 0 ≤ v.data i then some ⟨fun i => (v.data i).toNat⟩ else none := by
+  cases h : evalOpR R off s with
+  | none => simp only [Op.accessOffset, evalOpR, h, Option.bind_eq_bind, Option.bind_none]
+  | some v =>
+      simp only [Op.accessOffset, evalOpR, h, Option.bind_eq_bind, Option.bind_some,
+        Option.pure_def]
+      congr 1
+      apply propext
+      simp only [List.all_eq_true]
+      constructor
+      · intro hall i
+        have := hall i (TileShape.mem_allIndices _ i)
+        simpa [Tile.cop, ComparableDType.ge] using this
+      · intro hv i _
+        simp [Tile.cop, ComparableDType.ge, hv i]
+
+open Classical in
+@[simp high] theorem evalOpR_maskedAccessOffset (R : MachineModel) {shape : TileShape}
+    (mask : Op .bool shape) (off : Op .int shape) (s : BlockState) :
+    evalOpR R (Op.maskedAccessOffset mask off) s =
+      (evalOpR R mask s).bind fun m => (evalOpR R off s).bind fun v =>
+        if ∀ i, m.data i = true → 0 ≤ v.data i then some ⟨fun i => (v.data i).toNat⟩
+        else none := by
+  cases hm : evalOpR R mask s with
+  | none => simp only [Op.maskedAccessOffset, evalOpR, hm, Option.bind_eq_bind, Option.bind_none]
+  | some m =>
+      cases h : evalOpR R off s with
+      | none => simp only [Op.maskedAccessOffset, evalOpR, hm, h, Option.bind_eq_bind,
+          Option.bind_some, Option.bind_none]
+      | some v =>
+          simp only [Op.maskedAccessOffset, evalOpR, hm, h, Option.bind_eq_bind,
+            Option.bind_some, Option.pure_def]
+          congr 1
+          apply propext
+          simp only [List.all_eq_true]
+          constructor
+          · intro hall i hi
+            have := hall i (TileShape.mem_allIndices _ i)
+            simpa [Tile.bop, Tile.uop, Tile.cop, ComparableDType.ge, hi] using this
+          · intro hv i _
+            cases hmi : m.data i with
+            | false => simp [Tile.bop, Tile.uop, hmi]
+            | true => simp [Tile.bop, Tile.uop, Tile.cop, ComparableDType.ge, hmi, hv i hmi]
 
 end VeriTile.Triton

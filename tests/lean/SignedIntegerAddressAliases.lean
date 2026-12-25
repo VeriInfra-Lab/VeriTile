@@ -28,17 +28,20 @@ theorem vector_complete : vector=SignedIntegerAddressAliasReference.vector := by
 
 /-- A negative signed displacement is added to the caller base before the
 complete memory coordinate is projected. Regions may alias arbitrarily. The
-int64 sum `start + stride` wraps in Triton; the hypothesis keeps it in range. -/
+int64 sum `start + stride` wraps in Triton; the hypothesis keeps it in range.
+The access is at or after the first element of the tensor: before it, the
+access has no value. -/
 theorem scalar_address {A : Type} [Inhabited A] (M : Algebra A)
     (X Y : RegionName) (base B : Nat) (start stride : Int) (s : State A)
     (hs : s.regs .int [] "start"=some (fun _=>start))
     (ht : s.regs .int [] "stride"=some (fun _=>stride))
-    (hr : -9223372036854775808 ≤ start + stride ∧ start + stride < 9223372036854775808) :
+    (hr : -9223372036854775808 ≤ start + stride ∧ start + stride < 9223372036854775808)
+    (hnn : 0 ≤ (base : Int) + (start + stride)) :
     ∃ t, exec M (scalar X Y base B) s=some t ∧
       t.mem Y 0=.mk .real (M.fp32Load ((s.mem X ((base : Int)+(start+stride)).toNat).read .real)) := by
   simp [scalar,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
     evalOp_unfold,evalOffsets,store,Option.bind,numeric,bop,Region.cast,
-    ComputeDType.eraseDType,State.setReg,State.write,hs,ht,hr]
+    ComputeDType.eraseDType,State.setReg,State.write,hs,ht,hr,hnn]
 
 /-- error: nat expression identifier `start`: dtype mismatch -/
 #guard_msgs (error) in

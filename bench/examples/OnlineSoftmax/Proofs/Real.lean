@@ -191,7 +191,7 @@ open VeriTile.Examples
 private def onlineSoftmaxLoopBody (xReg : RegionName) (N : Nat) : List Stmt :=
   [Stmt.assign .real [] "xi"
       (Op.load .real (MemAccess.region xReg
-        (Op.castIntToNat (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .nil (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))) (Op.castNatToInt (Op.ref .nat [] "i")))))) MaskOpt.none),
+        (Op.accessOffset (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .nil (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))) (Op.castNatToInt (Op.ref .nat [] "i")))))) MaskOpt.none),
     Stmt.assign .real [] "m_new"
       (Op.max2 .nil (Op.ref .real [] "m") (Op.ref .real [] "xi")),
     Stmt.assign .real [] "l"
@@ -489,7 +489,7 @@ theorem online_normalizer_run
       stepForLoopAux "i" 0 N
         [Stmt.assign .real [] "xi"
             (Op.load .real (MemAccess.region xReg
-              (Op.castIntToNat (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .nil (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))) (Op.castNatToInt (Op.ref .nat [] "i")))))) MaskOpt.none),
+              (Op.accessOffset (Op.intFit (IntType.i32 : IntCheck) (Op.add .int .nil (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "pid")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat N))))) (Op.castNatToInt (Op.ref .nat [] "i")))))) MaskOpt.none),
           Stmt.assign .real [] "m_new"
             (Op.max2 .nil (Op.ref .real [] "m") (Op.ref .real [] "xi")),
           Stmt.assign .real [] "l"
@@ -738,10 +738,10 @@ private theorem offs_activeAddressSafe (B : Nat) (bounds : RegionBounds)
     (hread : t.regs .int [B] "offs" = some ⟨fun i => ((pid₀ * B + i.1.val : Nat) : Int)⟩)
     (reg : RegionName) (hreg : pid₀ * B + B ≤ bounds reg) :
     MemAccess.ActiveAddressSafe bounds
-      (MemAccess.region reg (Op.castIntToNat (Op.ref .int [B] "offs"))) t active := by
+      (MemAccess.region reg (Op.accessOffset (Op.ref .int [B] "offs"))) t active := by
   simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
   intro offsets hoffs i _
-  rw [show evalOp (Op.castIntToNat (Op.ref .int [B] "offs")) t
+  rw [show evalOp (Op.accessOffset (Op.ref .int [B] "offs")) t
       = some ⟨fun i => pid₀ * B + i.1.val⟩ from by simp [hread]] at hoffs
   obtain rfl := Option.some_inj.mp hoffs
   simp only [Region.cast_self]

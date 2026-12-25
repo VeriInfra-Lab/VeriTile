@@ -23,7 +23,7 @@ def reference (Out : RegionName) (HEAD_DIM KCACHE_X : Nat) : ComputeKernel :=
                   (Op.castNatToInt (Op.constNat KCACHE_X))))
               (Op.castNatToInt (Op.arange KCACHE_X))))),
        ComputeStmt.store .int [KCACHE_X]
-        (MemAccess.region Out (Op.castIntToNat (Op.ref .int [KCACHE_X] "offsets")))
+        (MemAccess.region Out (Op.accessOffset (Op.ref .int [KCACHE_X] "offsets")))
         (ComputeExpr.alg (Op.intToSigned 32 (Op.ref .int [KCACHE_X] "offsets")))
         MaskOpt.none]]
 end VeriTile.Tests.StaticRangesReference

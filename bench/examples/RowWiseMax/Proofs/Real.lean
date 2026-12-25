@@ -124,13 +124,13 @@ private theorem rowCols_activeAddressSafe (nCol B : Nat)
     (hcols : t.regs .nat [B] "cols" = some (Tile.vec fun i => i.val))
     (reg : RegionName) (hreg : pid₀ * nCol + B ≤ bounds reg) :
     MemAccess.ActiveAddressSafe bounds
-      (MemAccess.region reg (Op.castIntToNat (Op.add .int .scalarL
+      (MemAccess.region reg (Op.accessOffset (Op.add .int .scalarL
         (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "row"))
           (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol)))))
         (Op.castNatToInt (Op.ref .nat [B] "cols"))))) t active := by
   simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
   intro offsets hoffs i _
-  rw [show evalOp (Op.castIntToNat (Op.add .int .scalarL
+  rw [show evalOp (Op.accessOffset (Op.add .int .scalarL
       (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int .nil (Op.castNatToInt (Op.ref .nat [] "row"))
           (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat nCol)))))
       (Op.castNatToInt (Op.ref .nat [B] "cols")))) t

@@ -447,7 +447,7 @@ partial def expandLoad (expandExpr : ExprExpander)
       match staticPtr? with
       | some sp =>
           let r := sp.region
-          let off := sp.offset
+          let off ← accessOffsetTerm sp.offset
           mkLoadOut (← `(MemAccess.region $r $off)) (← `(MaskOpt.none)) sp.shape
       | none =>
           let p' ← expandExpr env p
@@ -460,8 +460,8 @@ partial def expandLoad (expandExpr : ExprExpander)
       match staticPtr? with
       | some sp =>
           let r := sp.region
-          let off := sp.offset
           let m' ← coerceShape m mShape sp.shape "tl.load mask"
+          let off ← accessOffsetTerm sp.offset (some m')
           mkLoadOut (← `(MemAccess.region $r $off)) (← `(MaskOpt.mask $m')) sp.shape
       | none =>
           let p' ← expandExpr env p
@@ -472,8 +472,8 @@ partial def expandLoad (expandExpr : ExprExpander)
       match staticPtr? with
       | some sp =>
           let r := sp.region
-          let off := sp.offset
           let m' ← coerceShape m mShape sp.shape "tl.load mask"
+          let off ← accessOffsetTerm sp.offset (some m')
           let o' ← coerceShape o oShape sp.shape "tl.load other"
           mkLoadOut (← `(MemAccess.region $r $off)) (← `(MaskOpt.maskOther $m' $o')) sp.shape
       | none =>
@@ -821,7 +821,7 @@ partial def expandStore (expandExpr : ExprExpander)
       | some sp =>
           let vTerm ← coerceShape v'.term v'.shape sp.shape "tl.store value"
           let r := sp.region
-          let off := sp.offset
+          let off ← accessOffsetTerm sp.offset
           let sh ← sp.shape.term
           let dt ← storeDType.term
           let valueExpr' ← shapedValue sp.shape vTerm
@@ -854,7 +854,7 @@ partial def expandStore (expandExpr : ExprExpander)
           let vTerm ← coerceShape v'.term v'.shape sp.shape "tl.store value"
           let m' ← coerceShape m mShape sp.shape "tl.store mask"
           let r := sp.region
-          let off := sp.offset
+          let off ← accessOffsetTerm sp.offset (some m')
           let sh ← sp.shape.term
           let dt ← storeDType.term
           let valueExpr' ← shapedValue sp.shape vTerm
@@ -950,8 +950,9 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             match v'.computeTerm with
             | some _ => pure valueExpr
             | none => `(ComputeExpr.alg $vTerm)
-          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $vTerm MaskOpt.none $widthTerm),
-            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $valueExpr' MaskOpt.none $widthTerm),
+          let off ← accessOffsetTerm sp.offset
+          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $off) $vTerm MaskOpt.none $widthTerm),
+            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $off) $valueExpr' MaskOpt.none $widthTerm),
             env, v'.computeTerm.isSome)
       | none =>
           let p' ← expandExpr env p
@@ -975,8 +976,9 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             match v'.computeTerm with
             | some _ => pure valueExpr
             | none => `(ComputeExpr.alg $vTerm)
-          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $vTerm (MaskOpt.mask $m') $widthTerm),
-            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $sp.offset) $valueExpr' (MaskOpt.mask $m') $widthTerm),
+          let off ← accessOffsetTerm sp.offset (some m')
+          pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $off) $vTerm (MaskOpt.mask $m') $widthTerm),
+            ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $off) $valueExpr' (MaskOpt.mask $m') $widthTerm),
             env, v'.computeTerm.isSome)
       | none =>
           let p' ← expandExpr env p

@@ -127,20 +127,24 @@ noncomputable def stepStmtR (R : MachineModel) : Stmt → BlockState → Option 
               else acc) s)
       | .ptr ptr => do
           let ptrs ← evalOpR R ptr s
-          some ((TileShape.allIndices shape).foldl
-            (fun acc i =>
-              let p := ptrs.data i
-              if active i then acc.writeMemTypedR R.round dtype p.1 p.2 (writeValue i)
-              else acc) s)
+          if ptrs.ptrLanesValid active then
+            some ((TileShape.allIndices shape).foldl
+              (fun acc i =>
+                let p := ptrs.data i
+                if active i then acc.writeMemTypedR R.round dtype p.1 p.2.toNat (writeValue i)
+                else acc) s)
+          else none
       | .blockPtr ptr boundaryCheck => do
           let ptrTile ← evalOpR R ptr s
-          some ((TileShape.allIndices shape).foldl
-            (fun acc i =>
-              let bp := ptrTile.data i
-              let idx := TileShape.indexToList shape i
-              if active i && bp.inBounds idx boundaryCheck then
-                acc.writeMemTypedR R.round dtype bp.region (bp.address idx) (writeValue i)
-              else acc) s)
+          if ptrTile.blockLanesValid boundaryCheck active then
+            some ((TileShape.allIndices shape).foldl
+              (fun acc i =>
+                let bp := ptrTile.data i
+                let idx := TileShape.indexToList shape i
+                if active i && bp.inBounds idx boundaryCheck then
+                  acc.writeMemTypedR R.round dtype bp.region (bp.address idx).toNat (writeValue i)
+                else acc) s)
+          else none
   | @Stmt.atomicAdd dtype h shape mem val mask width, s =>
       match R.int.atomicFit? width dtype with
       | none => do
@@ -167,22 +171,27 @@ noncomputable def stepStmtR (R : MachineModel) : Stmt → BlockState → Option 
                   else acc) s)
           | .ptr ptr => do
               let ptrs ← evalOpR R ptr s
-              some ((TileShape.allIndices shape).foldl
-                (fun acc i =>
-                  let p := ptrs.data i
-                  if active i then
-                    acc.writeMemTypedR R.round dtype p.1 p.2 (atomicValue acc p.1 p.2 i)
-                  else acc) s)
+              if ptrs.ptrLanesValid active then
+                some ((TileShape.allIndices shape).foldl
+                  (fun acc i =>
+                    let p := ptrs.data i
+                    if active i then
+                      acc.writeMemTypedR R.round dtype p.1 p.2.toNat
+                        (atomicValue acc p.1 p.2.toNat i)
+                    else acc) s)
+              else none
           | .blockPtr ptr boundaryCheck => do
               let ptrTile ← evalOpR R ptr s
-              some ((TileShape.allIndices shape).foldl
-                (fun acc i =>
-                  let bp := ptrTile.data i
-                  let idx := TileShape.indexToList shape i
-                  if active i && bp.inBounds idx boundaryCheck then
-                    acc.writeMemTypedR R.round dtype bp.region (bp.address idx)
-                      (atomicValue acc bp.region (bp.address idx) i)
-                  else acc) s)
+              if ptrTile.blockLanesValid boundaryCheck active then
+                some ((TileShape.allIndices shape).foldl
+                  (fun acc i =>
+                    let bp := ptrTile.data i
+                    let idx := TileShape.indexToList shape i
+                    if active i && bp.inBounds idx boundaryCheck then
+                      acc.writeMemTypedR R.round dtype bp.region (bp.address idx).toNat
+                        (atomicValue acc bp.region (bp.address idx).toNat i)
+                    else acc) s)
+              else none
       | some fit => do
           let values ← evalOpR R val s
           let mkActive : Option (TileIndex shape → Bool) :=
@@ -207,19 +216,23 @@ noncomputable def stepStmtR (R : MachineModel) : Stmt → BlockState → Option 
                   else some acc) s
           | .ptr ptr => do
               let ptrs ← evalOpR R ptr s
-              (TileShape.allIndices shape).foldlM
-                (fun acc i =>
-                  let p := ptrs.data i
-                  if active i then atomicStep acc p.1 p.2 i else some acc) s
+              if ptrs.ptrLanesValid active then
+                (TileShape.allIndices shape).foldlM
+                  (fun acc i =>
+                    let p := ptrs.data i
+                    if active i then atomicStep acc p.1 p.2.toNat i else some acc) s
+              else none
           | .blockPtr ptr boundaryCheck => do
               let ptrTile ← evalOpR R ptr s
-              (TileShape.allIndices shape).foldlM
-                (fun acc i =>
-                  let bp := ptrTile.data i
-                  let idx := TileShape.indexToList shape i
-                  if active i && bp.inBounds idx boundaryCheck then
-                    atomicStep acc bp.region (bp.address idx) i
-                  else some acc) s
+              if ptrTile.blockLanesValid boundaryCheck active then
+                (TileShape.allIndices shape).foldlM
+                  (fun acc i =>
+                    let bp := ptrTile.data i
+                    let idx := TileShape.indexToList shape i
+                    if active i && bp.inBounds idx boundaryCheck then
+                      atomicStep acc bp.region (bp.address idx).toNat i
+                    else some acc) s
+              else none
   | .atomicRMW op dtype shape mem input extraInput mask dest, s =>
       -- Deliberate delegation: RMW writes are exact cell replacements even in
       -- the base semantics (`writeCell`), and RMW inputs evaluate under the

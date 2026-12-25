@@ -834,8 +834,9 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   register (`Op.intFit i32 (Op.add .int (castNatToInt x) (castNatToInt y))`),
   a pointer offset included: `1 - pid` is negative when `pid > 1`, and
   `pid + 2147483647` wraps to a negative number for `pid ≥ 1` under
-  `triton R`, as on a GPU. An address takes the signed offset through
-  `Op.castIntToNat`. A comparison with a signed operand is the signed
+  `triton R`, as on a GPU. An access checks the signed offset
+  (`Op.accessOffset`: below zero it has no value), and a pointer variable
+  keeps it (`Op.ptrAddInt`). A comparison with a signed operand is the signed
   comparison, and `x.to(tl.float32)` of one is the signed conversion.
   Where two paths of an `if` or a loop give one variable a natural value on
   one path and a computed one on the other, the natural value is converted
@@ -1647,10 +1648,11 @@ leaves masked-off lanes unspecified.
 
 The executable checker rejects block-pointer metadata rank mismatches
 (`parentShape`, `blockShape`, `strides`, and `offsets` must have the same
-rank) and statically visible `tl.advance` underflow. Runtime execution remains
-total for unchecked terms; theorem statements should use `BlockPtr.WellFormed`,
-`BlockPtr.CheckedAxesValid`, and `BlockPtr.AdvanceNonnegative` when they rely
-on Triton-style well-formed block pointers.
+rank). The base, strides and offsets of a block pointer are signed, as in
+Triton: `tl.advance` is exact, a checked axis compares both ends, and an
+accessed lane before the tensor has no value. Theorem statements should use
+`BlockPtr.WellFormed` and `BlockPtr.CheckedAxesValid` when they rely on
+Triton-style well-formed block pointers.
 
 Masked load semantics:
 
@@ -1669,10 +1671,12 @@ Masked store semantics:
 VeriTile models a limited first-class pointer value as:
 
 ```lean
-RegionName × Nat
+RegionName × Int
 ```
 
-The runtime memory model is typed at the cell boundary:
+The offset is signed: a pointer below its tensor is a value, as in Triton,
+and an access through it at an offset below zero has no value. The runtime
+memory model is typed at the cell boundary:
 
 ```lean
 RegionName → Nat → MemCell
@@ -1710,15 +1714,13 @@ Kernel.checkStrict Γ k
 reports undeclared regions. The checker tracks register dtype/shape
 consistency, pointer and block-pointer provenance through assignments, direct
 and pointer-derived load/store dtype mismatches, and basic block-pointer
-metadata sanity, including rank equality and static block-pointer advance
-underflow. A unified `BlockPtrSummary` carries block-pointer region, optional
+metadata sanity, including rank equality. A unified `BlockPtrSummary` carries block-pointer region, optional
 parent rank, and optional static offsets through simple expressions and
 registers, so checks continue across simple assignment and `tl.advance`
 chains. It deliberately does not prove bounds, aliasing,
 launch coverage, page ownership, or IEEE/hardware dtype fidelity.
 The first proof-facing bridges are available as
-`checkBlockPtrMetadata_ok`, `checkBoundaryAxes_ok`, and
-`checkStaticAdvanceNonnegative_ok`; summary-level bridges
+`checkBlockPtrMetadata_ok` and `checkBoundaryAxes_ok`; summary-level bridges
 `BlockPtrSummary.ofStaticChecked_ok`,
 `BlockPtrSummary.ofDynamicOffsetsChecked_ok`,
 `BlockPtrSummary.checkedAdvance_ok`, and
@@ -1727,8 +1729,8 @@ lemmas turn successful local checker calls into the corresponding theorem-side
 block-pointer contracts.
 The convention for these local obligations is: checker code and decidable
 contracts share executable `BlockPtr.*Valid` / axis-level Bool helpers,
-theorem statements expose Prop wrappers such as `BlockPtr.WellFormed` and
-`BlockPtr.AdvanceNonnegative`, and `_ok` lemmas bridge successful checker
+theorem statements expose Prop wrappers such as `BlockPtr.WellFormed`, and
+`_ok` lemmas bridge successful checker
 results to those Prop contracts.
 
 Pointer values can be used inline, assigned, and reused:
@@ -1740,18 +1742,19 @@ ptrs2 := ptrs + stride
 ```
 
 This is intentionally narrower than CUDA/Triton pointers: VeriTile supports
-pointer base creation from a `RegionName`, pointer plus `.nat` offsets, and
+pointer base creation from a `RegionName`, pointer plus natural or signed offsets, and
 load/store through pointer-valued registers. It also models block pointers as
-first-class `.blockPtr` tile values carrying base region, base offset, parent
-shape, block shape, strides, and logical offsets. Block-pointer load/store
+first-class `.blockPtr` tile values carrying base region, signed base offset,
+parent shape, block shape, signed strides, and signed logical offsets. Block-pointer load/store
 computes each lane address from that layout; out-of-bounds checked load lanes
-return zero, and out-of-bounds checked store lanes leave memory unchanged. It
+return zero, and out-of-bounds checked store lanes leave memory unchanged; a
+checked axis compares both ends, so lanes before the tensor are padded or
+skipped too, and an accessed lane before the tensor has no value. It
 does not yet model pointer casts, pointer comparison, hardware/TMA block-pointer
 behavior, or a typed address space. A tensor descriptor has no value of its own:
 each of its accesses is a masked pointer access. For proof-facing contracts, use
-`BlockPtr.WellFormed` for metadata rank equality, `BlockPtr.CheckedAxesValid`
-for `boundary_check` axes, and `BlockPtr.AdvanceNonnegative` for signed
-`tl.advance` deltas.
+`BlockPtr.WellFormed` for metadata rank equality and
+`BlockPtr.CheckedAxesValid` for `boundary_check` axes.
 
 Offsets are explicit `.nat` expressions. For higher-dimensional tensors, the
 user supplies strided offset formulas such as:
@@ -2132,15 +2135,26 @@ once differed. The comparison is of acceptance, not of computed values.
   integer and arithmetic that leaves a region have no meaning.
   *Why:* the model has no address space; a region stands for one buffer
   argument.
-- **An access outside its tensor.** A region has a cell at every natural
-  offset, so an access past the end of the buffer reads or writes a cell of
-  the model. An offset below zero is read as offset 0: `tl.load(X - 1)`
-  reads `X[0]`. (`X + a + b` adds its offsets first, so `X + -3 + 5` is
-  `X[2]`; a pointer variable holds the natural-number offset.) In Triton
-  both are accesses outside the tensor, which have no defined result; on a
-  GPU they read other memory or stop the program.
+- **An access past the end of its tensor.** A region has a cell at every
+  natural offset, so an access past the end of the buffer reads or writes a
+  cell of the model. In Triton it is an access outside the tensor, which
+  has no defined result; on a GPU it reads other memory or stops the
+  program.
   *Why:* the length of a buffer is the caller's and is not part of a
-  kernel; a theorem states the cells it is about.
+  kernel; a theorem states the cells it is about, and the bounds layer
+  (`Kernel.TraceSafe`) states that every access stays inside given lengths.
+  An access *before* its tensor is not in this list: a load, store or
+  atomic at a signed offset below zero has no value, as in Triton, and under
+  a mask only the lanes the mask keeps are checked
+  (`Op.accessOffset`, `Op.maskedAccessOffset`). `X + a + b` adds its offsets
+  first, so `X + -3 + 5` is `X[2]`. A pointer variable carries a signed
+  offset (`Op.ptrAddInt`), so a pointer below its tensor is a value and
+  only an access through it is checked: after `p = X - 1`, `tl.load(p + 1)`
+  reads `X[0]` and `tl.load(p)` has no value
+  (`tests/lean/NegativeOffsetAccess.lean`). A block pointer is the same: its
+  base, strides and offsets are signed, `tl.advance` is exact, an axis under
+  `boundary_check` pads or skips the lanes before the tensor, and an access
+  to a lane before the tensor that no check removes has no value.
 - **Alias analysis.** Regions with different names are different memory.
   *Why:* whether two arguments overlap is the caller's choice and is not
   visible in the kernel.
@@ -2222,14 +2236,19 @@ once differed. The comparison is of acceptance, not of computed values.
   *Why:* the loop statement of the core language has an int32 or an int64
   index.
 - **The negation of the least int16 value, widened.** For an int16 tensor
-  `h` holding -32768, `-h` and `tl.abs(h)` are -32768 in the model, as in
-  the LLVM IR Triton 3.7.1 emits (`sub i16 0, %h`). On an RTX 4090 the
-  result stored through an int16 pointer is -32768, and
-  `(-h).to(tl.int64)` stored through an int64 pointer is 32768: the PTX
-  that LLVM generates does the subtraction in 32 bits and does not extend
-  the sign from 16 bits.
-  *Why:* the model follows the program Triton emits; this is the code
-  generator's result for it.
+  `h` holding -32768, `-h` and `tl.abs(h)` are -32768 in the model, and
+  `(-h).to(tl.int64)` is -32768. That is the value of the LLVM IR Triton
+  3.7.1 emits: `sub i16 0, %h` (or `llvm.abs.i16(%h, false)`) followed by
+  `sext i16 … to i64`, both defined at -32768. On an RTX 4090 the result
+  stored through an int16 pointer is -32768, and the widened one stored
+  through an int64 pointer is 32768 under Triton's defaults. The PTX is
+  `neg.s16` (or `abs.s16`) followed by `cvt.s64.s16`, whose value is also
+  -32768; NVIDIA's assembler, ptxas, changes it when it optimizes. With
+  `DISABLE_PTXAS_OPT=1`, one of the settings above that a theorem is
+  stated for, the GPU gives -32768 and agrees with the model.
+  *Why:* the model follows the program Triton emits, and that program's
+  value is -32768; the other value arises below Triton, in the ptxas
+  optimizer, and only for this one input.
 - **A tuple index whose value is not known when the kernel is read.** A
   variable may hold a tuple: `t = tl.swizzle2d(...)`, `t = tl.max(x, axis,
   return_indices=True)`, `t = a, b`, `t = (a, b)`, `t = helper(...)` for a

@@ -74,13 +74,13 @@ theorem ordinary_pointer_empty_unchanged :
 theorem omitted_tail (s : BlockState) :
     (exec omitted s).bind (fun u => (u.regs .real [2] "x").map
       (fun v => v.data (1, PUnit.unit))) = some (Ext.fin (s.undef "x" 11)) := by
-  simp [exec, omitted, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, TileShape.indexToList,
+  simp [exec, omitted, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, Tile.blockLanesValid_iff, TileShape.indexToList,
     BlockState.paddingValue, BlockState.unspecifiedValue]
 
 theorem zero_tail (s : BlockState) :
     (exec zero s).bind (fun u => (u.regs .real [2] "x").map
       (fun v => v.data (1, PUnit.unit))) = some (Ext.fin 0) := by
-  simp [exec, zero, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, TileShape.indexToList,
+  simp [exec, zero, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, Tile.blockLanesValid_iff, TileShape.indexToList,
     BlockState.defaultCarrier]
 
 /-- Without a boundary check, the source still reads memory at the tail. -/
@@ -88,7 +88,7 @@ theorem unchecked_tail (s : BlockState) :
     (exec unchecked s).bind (fun u => (u.regs .real [2] "x").map
       (fun v => v.data (1, PUnit.unit))) = some ((s.readMem "x" 11)) := by
   simp [exec, unchecked, stepStmts, stepStmt, ComputeExpr.toAlgorithm?,
-    ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg,
+    ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, Tile.blockLanesValid_iff,
     TileShape.indexToList]
 
 def nan : ComputeKernel := triton {
@@ -105,7 +105,7 @@ theorem nan_keeps_fp32 : nan.surfaceBody = prologue ++
 theorem nan_tail (s : BlockState) :
     (exec nan s).bind (fun u => (u.regs .real [2] "x").map
       (fun v => v.data (1, PUnit.unit))) = some Ext.nan := by
-  simp [exec, nan, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, TileShape.indexToList,
+  simp [exec, nan, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, Tile.blockLanesValid_iff, TileShape.indexToList,
     BlockState.paddingValue, BlockState.nanCarrier]
 
 /-- error: padding_option: unsupported value `one`; Triton accepts "zero" and "nan" -/

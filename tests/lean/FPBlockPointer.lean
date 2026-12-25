@@ -17,10 +17,17 @@ theorem dynamic_transposed_load (M : Algebra α) (s : State α)
           [1, BD] [.constNat 0, .constNat (chunk * BT)]) []) .none) s =
       some (fun i : TileIndex [BD, BT] =>
         (s.mem "K" (base + i.1.val + (chunk * BT + i.2.1.val) * BD)).read .fp16) := by
-  simp only [FP.Structural.evalOp, evalOffsets, bind, pure, Option.bind_some, BlockPtr.inBounds_nil_checkedAxes, if_true]
-  congr 1
-  funext i
-  simp [TileShape.indexToList, BlockPtr.address_2d_offsets, Nat.add_assoc]
+  have haddr : ∀ i : TileIndex [BD, BT],
+      BlockPtr.address ⟨"K", (base : Int), [BD, NT * BT], [BD, BT],
+          [1, BD].map (Nat.cast : Nat → Int), [0, chunk * BT].map (Nat.cast : Nat → Int)⟩
+        (TileShape.indexToList [BD, BT] i) =
+        ((base + i.1.val + (chunk * BT + i.2.1.val) * BD : Nat) : Int) := by
+    intro i
+    simp [TileShape.indexToList, BlockPtr.address_2d_offsets]
+  simp only [FP.Structural.evalOp, evalOffsets, bind, pure, Option.bind_some,
+    BlockPtr.inBounds_nil_checkedAxes, if_true, haddr, Int.toNat_natCast]
+  rw [if_pos (by simpa using fun a b c _ => by positivity)]
+  rfl
 
 private def ptr (offset : Nat) : Op .blockPtr [2] :=
   .makeBlockPtrDynOffsets "x" (.constNat 5) [3] [2] [2] [.constNat offset]
@@ -67,7 +74,6 @@ theorem advance_preserves_layout (M : Algebra α) (s : State α) :
     FP.Structural.evalOp M none (.advanceBlockPtr (ptr 2) [-1]) s =
       FP.Structural.evalOp M none (ptr 1) s := by
   simp [FP.Structural.evalOp, evalOffsets, ptr]
-  rfl
 
 theorem dynamic_constants_match_static (M : Algebra α) (p : Option ComputeDType)
     (s : State α) (ptr : Op .blockPtr shape) (ds : List Int) :
@@ -86,7 +92,6 @@ theorem dynamic_rewind_preserves_layout (M : Algebra α) (s : State α)
       (.advanceBlockPtrDyn (ptr 2) [.ref .int [] "delta"]) s =
       FP.Structural.evalOp M none (ptr 1) s := by
   simp [FP.Structural.evalOp, evalOffsets, evalDeltas, ptr, h]
-  rfl
 
 theorem missing_advance_coordinate_fails (M : Algebra α) (s : State α)
     (h : s.regs .int [] "delta" = none) :

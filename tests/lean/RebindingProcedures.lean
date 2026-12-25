@@ -36,8 +36,8 @@ theorem parameter_scope {α : Type} [Inhabited α] (M : Algebra α)
       t.regs .nat [] "saved_stride"=some (fun _=>stride) ∧
       t.mem=(s.write Y 0 (.mk .real (M.fp32Load ((s.mem X (stride+1)).read .real)))).mem := by
   simp [called,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-    evalOp_unfold,Option.bind,numeric,bop,State.setReg,store,ComputeDType.eraseDType,
-    ofFloat,toFloat,State.write,hs]
+    evalOp_unfold,Option.bind,numeric,numericLe,IntegerExpr.sameShape,bop,State.setReg,store,ComputeDType.eraseDType,
+    ofFloat,toFloat,State.write,hs,(by omega : (0 : Int) ≤ (stride : Int) + 1)]
 
 #axiomsClean parameter_scope
 
@@ -72,8 +72,8 @@ theorem widened_parent {α : Type} [Inhabited α] (M : Algebra α)
         s.write Y 0 (.mk .real (M.fp32Load ((s.mem X 0).read .real))) else s).mem := by
   by_cases active : 0<size ∧ 0<N <;>
     simp [shapeCalled,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-    evalOp_unfold,Option.bind,numeric,bop,State.setReg,store,ComputeDType.eraseDType,
-    ofFloat,toFloat,State.write,evalOffsets,BlockPtr.address_2d_offsets,
+    evalOp_unfold,Option.bind,numeric,numericLe,IntegerExpr.sameShape,bop,State.setReg,store,ComputeDType.eraseDType,
+    ofFloat,toFloat,State.write,evalOffsets,evalDeltas,BlockPtr.address_2d_offsets,
     BlockPtr.inBounds_2d_offsets,TileShape.indexToList,TileShape.allIndices,
       List.finRange_succ,List.finRange_zero,active]
 
@@ -96,8 +96,8 @@ theorem narrowed_address {α : Type} [Inhabited α] (M : Algebra α)
     ∃ t, exec M (narrowed X Y N) s=some t ∧
       t.mem=(s.write Y 0 (.mk .real (M.fp32Load ((s.mem X 7).read .real)))).mem := by
   simp [narrowed,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-    evalOp_unfold,Option.bind,numeric,bop,State.setReg,store,ComputeDType.eraseDType,
-    ofFloat,toFloat,State.write,evalOffsets,BlockPtr.address_2d_offsets,
+    evalOp_unfold,Option.bind,numeric,numericLe,IntegerExpr.sameShape,bop,State.setReg,store,ComputeDType.eraseDType,
+    ofFloat,toFloat,State.write,evalOffsets,evalDeltas,BlockPtr.address_2d_offsets,
     BlockPtr.inBounds_2d_offsets,TileShape.indexToList,TileShape.allIndices,
     List.finRange_succ,List.finRange_zero,integralMod,numericLt,natLt]
 #axiomsClean narrowed_address
@@ -120,7 +120,7 @@ theorem weak_float_precision {α : Type} [Inhabited α] (M : Algebra α)
           (M.binary (some .fp32) .real .mul (M.fromInt (some .fp32) (size : Int))
             (M.literal (some .fp32) .real 1.0)))))).mem := by
   simp [weakFloat,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-    evalOp_unfold,Option.bind,numeric,bop,State.setReg,store,ComputeDType.eraseDType,
+    evalOp_unfold,Option.bind,numeric,numericLe,IntegerExpr.sameShape,bop,State.setReg,store,ComputeDType.eraseDType,
     ofFloat,toFloat,State.write]
 #axiomsClean weak_float_precision
 

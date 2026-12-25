@@ -58,7 +58,7 @@ theorem one_store {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
     ∃ t, exec M (called X Y stride 1) s=some t ∧
       t.mem=(s.write Y 0 (.mk .real (M.fp32Load ((s.mem X 0).read .real)))).mem := by
   simp [called,exec,ComputeKernel.surfaceBody,run,step,range,evalExpr,evalComputeOp,
-    evalOp_unfold,Option.bind,numeric,bop,State.setReg,store,ComputeDType.eraseDType,ofFloat,toFloat,State.write]
+    evalOp_unfold,Option.bind,numeric,numericLe,IntegerExpr.sameShape,bop,State.setReg,store,ComputeDType.eraseDType,ofFloat,toFloat,State.write]
 
 
 def castHelper : ProcedureJitFunction :=
@@ -78,7 +78,7 @@ theorem explicit_load_cast {α : Type} [Inhabited α] (M : Algebra α) (X Y : Re
       t.mem=(s.write Y 0 (.mk .real (M.cast (some .fp32) .real .real
         (M.fp32Load ((s.mem Y 0).read .real))))).mem := by
   simp [castCalled,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-    evalOp_unfold,Option.bind,numeric,bop,State.setReg,store,ComputeDType.eraseDType,ofFloat,toFloat,State.write]
+    evalOp_unfold,Option.bind,numeric,numericLe,IntegerExpr.sameShape,bop,State.setReg,store,ComputeDType.eraseDType,ofFloat,toFloat,State.write]
 
 /-- A caller must not override a callee's storage dtype. -/
 theorem reject_mismatched_storage (X Y : RegionName) (stride N : Nat) : True := by

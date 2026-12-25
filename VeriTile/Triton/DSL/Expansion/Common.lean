@@ -6,6 +6,7 @@ Shared macro expansion helpers for the Triton DSL.
 -/
 
 import VeriTile.Triton.Core
+import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.DSL.Metadata
 import VeriTile.Triton.DSL.Syntax
 import VeriTile.Triton.DSL.Typing
@@ -2125,6 +2126,18 @@ structure StaticPtrOut where
   baseOnly : Bool
 
 abbrev ExprExpander := Env → TSyntax `tritonExpr → MacroM EOut
+
+/-- The offset of an access to a region. A signed offset is checked where the
+access is made: below zero it is before the first element of the tensor and
+the access has no value. A lane the mask turns off is not an access. -/
+def accessOffsetTerm (offset : TSyntax `term) (mask? : Option (TSyntax `term) := none) :
+    MacroM (TSyntax `term) := do
+  match offset with
+  | `(Op.castIntToNat $inner) =>
+      match mask? with
+      | none => `(Op.accessOffset $inner)
+      | some mask => `(Op.maskedAccessOffset $mask $inner)
+  | _ => pure offset
 
 abbrev StaticPtrExpander := Env → TSyntax `tritonExpr → MacroM (Option StaticPtrOut)
 

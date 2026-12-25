@@ -118,7 +118,7 @@ theorem fa1_postLoop_correct_strided
   have hStore :
       stepStmt
           (Stmt.store .real [M, D]
-            (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+            (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
             (Op.ref .real [M, D] "out") MaskOpt.none)
           sPtrs = some sFinal := by
     simp [stepStmt, sOut, sPtrs, sFinal, outTile, oPtrs, BlockState.writeMemTyped_real]
@@ -131,7 +131,7 @@ theorem fa1_postLoop_correct_strided
         , Stmt.assign .int [M, D] "o_ptrs"
             (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "o_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOM))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOD)))))))
         , Stmt.store .real [M, D]
-            (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+            (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
             (Op.ref .real [M, D] "out") MaskOpt.none
         ] by rfl]
     rw [stepStmts.cons_some hOut]
@@ -257,7 +257,7 @@ theorem fa1_postLoop_correct_strided_causal_raw
   have hStore :
       stepStmt
           (Stmt.store .real [M, D]
-            (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+            (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
             (Op.ref .real [M, D] "out") MaskOpt.none)
           sPtrs = some sFinal := by
     simp [stepStmt, sOut, sPtrs, sFinal, outTile, oPtrs, BlockState.writeMemTyped_real]
@@ -270,7 +270,7 @@ theorem fa1_postLoop_correct_strided_causal_raw
         , Stmt.assign .int [M, D] "o_ptrs"
             (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "o_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOM))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOD)))))))
         , Stmt.store .real [M, D]
-            (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+            (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
             (Op.ref .real [M, D] "out") MaskOpt.none
         ] by rfl]
     rw [stepStmts.cons_some hOut]

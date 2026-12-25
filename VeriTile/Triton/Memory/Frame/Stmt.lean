@@ -24,13 +24,13 @@ def StoreAddressesWithin (P : WriteFootprint) (s : BlockState)
             ∀ i : TileIndex shape, P (Region.cast region, offsets.data i)
       | .ptr ptr =>
           ∀ ptrs, evalOp ptr s = some ptrs →
-            ∀ i : TileIndex shape, P (ptrs.data i)
+            ∀ i : TileIndex shape, P ((ptrs.data i).1, (ptrs.data i).2.toNat)
       | .blockPtr ptr boundaryCheck =>
           ∀ ptrs, evalOp ptr s = some ptrs →
             ∀ i : TileIndex shape,
               (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck = true →
                 P ((ptrs.data i).region,
-                  (ptrs.data i).address (TileShape.indexToList shape i))
+                  ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
   | .mask maskOp =>
       match mem with
       | .region region off =>
@@ -40,7 +40,7 @@ def StoreAddressesWithin (P : WriteFootprint) (s : BlockState)
       | .ptr ptr =>
           ∀ masks, evalOp maskOp s = some masks →
             ∀ ptrs, evalOp ptr s = some ptrs →
-              ∀ i : TileIndex shape, masks.data i = true → P (ptrs.data i)
+              ∀ i : TileIndex shape, masks.data i = true → P ((ptrs.data i).1, (ptrs.data i).2.toNat)
       | .blockPtr ptr boundaryCheck =>
           ∀ masks, evalOp maskOp s = some masks →
             ∀ ptrs, evalOp ptr s = some ptrs →
@@ -48,7 +48,7 @@ def StoreAddressesWithin (P : WriteFootprint) (s : BlockState)
                 masks.data i = true →
                 (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck = true →
                   P ((ptrs.data i).region,
-                    (ptrs.data i).address (TileShape.indexToList shape i))
+                    ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
   | .maskOther maskOp _ =>
       match mem with
       | .region region off =>
@@ -58,7 +58,7 @@ def StoreAddressesWithin (P : WriteFootprint) (s : BlockState)
       | .ptr ptr =>
           ∀ masks, evalOp maskOp s = some masks →
             ∀ ptrs, evalOp ptr s = some ptrs →
-              ∀ i : TileIndex shape, masks.data i = true → P (ptrs.data i)
+              ∀ i : TileIndex shape, masks.data i = true → P ((ptrs.data i).1, (ptrs.data i).2.toNat)
       | .blockPtr ptr boundaryCheck =>
           ∀ masks, evalOp maskOp s = some masks →
             ∀ ptrs, evalOp ptr s = some ptrs →
@@ -66,7 +66,7 @@ def StoreAddressesWithin (P : WriteFootprint) (s : BlockState)
                 masks.data i = true →
                 (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck = true →
                   P ((ptrs.data i).region,
-                    (ptrs.data i).address (TileShape.indexToList shape i))
+                    ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
 
 end Stmt
 
@@ -102,10 +102,10 @@ theorem stepStmt_store_writeWithin {P : WriteFootprint} {s s' : BlockState}
               | none => simp [stepStmt, hvalue, hptr] at hStep
               | some ptrs =>
                   simp [stepStmt, hvalue, hptr] at hStep
-                  cases hStep
+                  obtain ⟨-, rfl⟩ := hStep
                   exact BlockState.foldl_writeMemTypedAt_masked_writeWithin dtype
                     (fun i : TileIndex shape => (ptrs.data i).1)
-                    (fun i : TileIndex shape => (ptrs.data i).2)
+                    (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                     (fun i : TileIndex shape => values.data i)
                     (fun _ : TileIndex shape => true)
                     (TileShape.allIndices shape) s
@@ -115,11 +115,11 @@ theorem stepStmt_store_writeWithin {P : WriteFootprint} {s s' : BlockState}
               | none => simp [stepStmt, hvalue, hptr] at hStep
               | some ptrs =>
                   simp [stepStmt, hvalue, hptr] at hStep
-                  cases hStep
+                  obtain ⟨-, rfl⟩ := hStep
                   exact BlockState.foldl_writeMemTypedAt_masked_writeWithin dtype
                     (fun i : TileIndex shape => (ptrs.data i).region)
                     (fun i : TileIndex shape =>
-                      (ptrs.data i).address (TileShape.indexToList shape i))
+                      ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
                     (fun i : TileIndex shape => values.data i)
                     (fun i : TileIndex shape =>
                       (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
@@ -148,10 +148,10 @@ theorem stepStmt_store_writeWithin {P : WriteFootprint} {s s' : BlockState}
                   | none => simp [stepStmt, hvalue, hmasks, hptr] at hStep
                   | some ptrs =>
                       simp [stepStmt, hvalue, hmasks, hptr] at hStep
-                      cases hStep
+                      obtain ⟨-, rfl⟩ := hStep
                       exact BlockState.foldl_writeMemTypedAt_masked_writeWithin dtype
                         (fun i : TileIndex shape => (ptrs.data i).1)
-                        (fun i : TileIndex shape => (ptrs.data i).2)
+                        (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                         (fun i : TileIndex shape => values.data i)
                         (fun i : TileIndex shape => masks.data i)
                         (TileShape.allIndices shape) s
@@ -161,11 +161,11 @@ theorem stepStmt_store_writeWithin {P : WriteFootprint} {s s' : BlockState}
                   | none => simp [stepStmt, hvalue, hmasks, hptr] at hStep
                   | some ptrs =>
                       simp [stepStmt, hvalue, hmasks, hptr] at hStep
-                      cases hStep
+                      obtain ⟨-, rfl⟩ := hStep
                       exact BlockState.foldl_writeMemTypedAt_prop_writeWithin dtype
                         (fun i : TileIndex shape => (ptrs.data i).region)
                         (fun i : TileIndex shape =>
-                          (ptrs.data i).address (TileShape.indexToList shape i))
+                          ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
                         (fun i : TileIndex shape => values.data i)
                         (fun i : TileIndex shape =>
                           masks.data i = true ∧
@@ -199,10 +199,10 @@ theorem stepStmt_store_writeWithin {P : WriteFootprint} {s s' : BlockState}
                   | none => simp [stepStmt, hvalue, hmasks, hptr] at hStep
                   | some ptrs =>
                       simp [stepStmt, hvalue, hmasks, hptr] at hStep
-                      cases hStep
+                      obtain ⟨-, rfl⟩ := hStep
                       exact BlockState.foldl_writeMemTypedAt_masked_writeWithin dtype
                         (fun i : TileIndex shape => (ptrs.data i).1)
-                        (fun i : TileIndex shape => (ptrs.data i).2)
+                        (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                         (fun i : TileIndex shape => values.data i)
                         (fun i : TileIndex shape => masks.data i)
                         (TileShape.allIndices shape) s
@@ -212,11 +212,11 @@ theorem stepStmt_store_writeWithin {P : WriteFootprint} {s s' : BlockState}
                   | none => simp [stepStmt, hvalue, hmasks, hptr] at hStep
                   | some ptrs =>
                       simp [stepStmt, hvalue, hmasks, hptr] at hStep
-                      cases hStep
+                      obtain ⟨-, rfl⟩ := hStep
                       exact BlockState.foldl_writeMemTypedAt_prop_writeWithin dtype
                         (fun i : TileIndex shape => (ptrs.data i).region)
                         (fun i : TileIndex shape =>
-                          (ptrs.data i).address (TileShape.indexToList shape i))
+                          ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
                         (fun i : TileIndex shape => values.data i)
                         (fun i : TileIndex shape =>
                           masks.data i = true ∧
@@ -261,10 +261,10 @@ theorem stepStmt_atomicAdd_writeWithin {P : WriteFootprint} {s s' : BlockState}
               | none => simp [stepStmt, hvalue, hptr] at hStep
               | some ptrs =>
                   simp [stepStmt, hvalue, hptr] at hStep
-                  cases hStep
+                  obtain ⟨-, rfl⟩ := hStep
                   exact BlockState.foldl_atomicAddAt_masked_writeWithin dtype hnum
                     (fun i : TileIndex shape => (ptrs.data i).1)
-                    (fun i : TileIndex shape => (ptrs.data i).2)
+                    (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                     (fun _ i => values.data i)
                     (fun _ : TileIndex shape => true)
                     (TileShape.allIndices shape) s
@@ -274,11 +274,11 @@ theorem stepStmt_atomicAdd_writeWithin {P : WriteFootprint} {s s' : BlockState}
               | none => simp [stepStmt, hvalue, hptr] at hStep
               | some ptrs =>
                   simp [stepStmt, hvalue, hptr] at hStep
-                  cases hStep
+                  obtain ⟨-, rfl⟩ := hStep
                   exact BlockState.foldl_atomicAddAt_masked_writeWithin dtype hnum
                     (fun i : TileIndex shape => (ptrs.data i).region)
                     (fun i : TileIndex shape =>
-                      (ptrs.data i).address (TileShape.indexToList shape i))
+                      ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
                     (fun _ i => values.data i)
                     (fun i : TileIndex shape =>
                       (ptrs.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
@@ -307,10 +307,10 @@ theorem stepStmt_atomicAdd_writeWithin {P : WriteFootprint} {s s' : BlockState}
                   | none => simp [stepStmt, hvalue, hmasks, hptr] at hStep
                   | some ptrs =>
                       simp [stepStmt, hvalue, hmasks, hptr] at hStep
-                      cases hStep
+                      obtain ⟨-, rfl⟩ := hStep
                       exact BlockState.foldl_atomicAddAt_masked_writeWithin dtype hnum
                         (fun i : TileIndex shape => (ptrs.data i).1)
-                        (fun i : TileIndex shape => (ptrs.data i).2)
+                        (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                         (fun _ i => values.data i)
                         (fun i : TileIndex shape => masks.data i)
                         (TileShape.allIndices shape) s
@@ -320,11 +320,11 @@ theorem stepStmt_atomicAdd_writeWithin {P : WriteFootprint} {s s' : BlockState}
                   | none => simp [stepStmt, hvalue, hmasks, hptr] at hStep
                   | some ptrs =>
                       simp [stepStmt, hvalue, hmasks, hptr] at hStep
-                      cases hStep
+                      obtain ⟨-, rfl⟩ := hStep
                       exact BlockState.foldl_atomicAddAt_prop_writeWithin dtype hnum
                         (fun i : TileIndex shape => (ptrs.data i).region)
                         (fun i : TileIndex shape =>
-                          (ptrs.data i).address (TileShape.indexToList shape i))
+                          ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
                         (fun _ i => values.data i)
                         (fun i : TileIndex shape =>
                           masks.data i = true ∧
@@ -358,10 +358,10 @@ theorem stepStmt_atomicAdd_writeWithin {P : WriteFootprint} {s s' : BlockState}
                   | none => simp [stepStmt, hvalue, hmasks, hptr] at hStep
                   | some ptrs =>
                       simp [stepStmt, hvalue, hmasks, hptr] at hStep
-                      cases hStep
+                      obtain ⟨-, rfl⟩ := hStep
                       exact BlockState.foldl_atomicAddAt_masked_writeWithin dtype hnum
                         (fun i : TileIndex shape => (ptrs.data i).1)
-                        (fun i : TileIndex shape => (ptrs.data i).2)
+                        (fun i : TileIndex shape => (ptrs.data i).2.toNat)
                         (fun _ i => values.data i)
                         (fun i : TileIndex shape => masks.data i)
                         (TileShape.allIndices shape) s
@@ -371,11 +371,11 @@ theorem stepStmt_atomicAdd_writeWithin {P : WriteFootprint} {s s' : BlockState}
                   | none => simp [stepStmt, hvalue, hmasks, hptr] at hStep
                   | some ptrs =>
                       simp [stepStmt, hvalue, hmasks, hptr] at hStep
-                      cases hStep
+                      obtain ⟨-, rfl⟩ := hStep
                       exact BlockState.foldl_atomicAddAt_prop_writeWithin dtype hnum
                         (fun i : TileIndex shape => (ptrs.data i).region)
                         (fun i : TileIndex shape =>
-                          (ptrs.data i).address (TileShape.indexToList shape i))
+                          ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
                         (fun _ i => values.data i)
                         (fun i : TileIndex shape =>
                           masks.data i = true ∧

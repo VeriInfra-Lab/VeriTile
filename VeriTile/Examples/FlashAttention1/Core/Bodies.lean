@@ -18,7 +18,7 @@ def fa1PreLoop (qReg : RegionName) (M D : Nat) : List Stmt :=
   , Stmt.assign .int [M, D] "q_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
   , Stmt.assign .real [M, D] "q"
-      (Op.load .real (MemAccess.region qReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region qReg (Op.accessOffset (Op.ref .int [M, D] "q_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [M] "m_i"
       (Op.full [M] Op.negInf)
   , Stmt.assign .real [M] "l_i"
@@ -38,9 +38,9 @@ def fa1LoopBody (kReg vReg : RegionName)
   , Stmt.assign .int [Bk, D] "v_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
   , Stmt.assign .real [Bk, D] "k"
-      (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [Bk, D] "v"
-      (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [M, Bk] "scores"
       (Op.mul .real Broadcast.scalarR
         (Op.dot (batch := []) (M := M) (K := D) (N := Bk)
@@ -203,7 +203,7 @@ theorem fa1_preLoop_correct
       simp [qPtrs, Tile.bop, NumericDType.add, NumericDType.mul, BlockState.pid_eq, Tile.toInt, Tile.vec]
     have h_load :
         evalOp
-            (Op.load .real (MemAccess.region qReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
+            (Op.load .real (MemAccess.region qReg (Op.accessOffset (Op.ref .int [M, D] "q_ptrs")))
               MaskOpt.none) s4 =
           some qLoaded := by
       have hmem : ∀ r o, s3.mem r o = s.mem r o := by
@@ -234,7 +234,7 @@ theorem fa1_preLoop_correct
     have h5 :
         stepStmt
             (Stmt.assign .real [M, D] "q"
-              (Op.load .real (MemAccess.region qReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
+              (Op.load .real (MemAccess.region qReg (Op.accessOffset (Op.ref .int [M, D] "q_ptrs")))
                 MaskOpt.none)) s4 =
           some s5 := by
       simp [stepStmt, h_load, s5]
@@ -258,7 +258,7 @@ theorem fa1_preLoop_correct
         , Stmt.assign .int [M, D] "q_ptrs"
             (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
         , Stmt.assign .real [M, D] "q"
-            (Op.load .real (MemAccess.region qReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs")))
+            (Op.load .real (MemAccess.region qReg (Op.accessOffset (Op.ref .int [M, D] "q_ptrs")))
               MaskOpt.none)
         , Stmt.assign .real [M] "m_i" (Op.full [M] Op.negInf)
         , Stmt.assign .real [M] "l_i" (Op.full [M] (Op.const 0))
@@ -299,7 +299,7 @@ def fa1PostLoop (outReg : RegionName) (M D : Nat) : List Stmt :=
         (Op.expandDim ⟨1, by simp⟩ (Op.ref .real [M] "l_i")))
   , Stmt.assign .int [M, D] "o_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
-  , Stmt.store .real [M, D] (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs"))) (Op.ref .real [M, D] "out") MaskOpt.none
+  , Stmt.store .real [M, D] (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs"))) (Op.ref .real [M, D] "out") MaskOpt.none
   ]
 
 /-- Readout stage: once the loop invariant holds at `numKVBlocks`, the
@@ -383,7 +383,7 @@ theorem fa1_postLoop_correct
   have hStore :
       stepStmt
           (Stmt.store .real [M, D]
-            (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+            (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
           (Op.ref .real [M, D] "out") MaskOpt.none)
           sPtrs = some sFinal := by
     simp [stepStmt, sOut, sPtrs, sFinal, outTile, oPtrs, BlockState.writeMemTyped_real]
@@ -396,7 +396,7 @@ theorem fa1_postLoop_correct
         , Stmt.assign .int [M, D] "o_ptrs"
             (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
         , Stmt.store .real [M, D]
-            (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+            (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
             (Op.ref .real [M, D] "out") MaskOpt.none
         ] by rfl]
     rw [stepStmts.cons_some hOut]
@@ -464,7 +464,7 @@ def fa1PreLoopStrided (qReg : RegionName) (M D : Nat)
   , Stmt.assign .int [M, D] "q_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "q_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQS))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sQD)))))))
   , Stmt.assign .real [M, D] "q"
-      (Op.load .real (MemAccess.region qReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region qReg (Op.accessOffset (Op.ref .int [M, D] "q_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [M] "m_i"
       (Op.full [M] Op.negInf)
   , Stmt.assign .real [M] "l_i"
@@ -485,9 +485,9 @@ def fa1LoopBodyStrided (kReg vReg : RegionName)
   , Stmt.assign .int [Bk, D] "v_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "v_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD)))))))
   , Stmt.assign .real [Bk, D] "k"
-      (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [Bk, D] "v"
-      (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [M, Bk] "scores"
       (Op.mul .real Broadcast.scalarR
         (Op.dot (batch := []) (M := M) (K := D) (N := Bk)
@@ -547,9 +547,9 @@ def fa1LoopBodyStridedCausal (kReg vReg : RegionName)
   , Stmt.assign .int [Bk, D] "v_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "v_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVN))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sVD)))))))
   , Stmt.assign .real [Bk, D] "k"
-      (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [Bk, D] "v"
-      (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [M, Bk] "scores_raw"
       (Op.mul .real Broadcast.scalarR
         (Op.dot (batch := []) (M := M) (K := D) (N := Bk)
@@ -615,7 +615,7 @@ def fa1PostLoopStrided (outReg : RegionName) (M D : Nat)
         (Op.expandDim ⟨1, by simp⟩ (Op.ref .real [M] "l_i")))
   , Stmt.assign .int [M, D] "o_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.ref .int [] "o_base_off") (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOM))))))) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d"))) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat sOD)))))))
-  , Stmt.store .real [M, D] (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs"))) (Op.ref .real [M, D] "out") MaskOpt.none
+  , Stmt.store .real [M, D] (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs"))) (Op.ref .real [M, D] "out") MaskOpt.none
   ]
 
 /-- The DSL-expanded body of `fa1ForwardKernelStrided` is the factored

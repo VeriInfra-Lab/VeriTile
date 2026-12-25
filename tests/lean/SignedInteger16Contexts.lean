@@ -26,7 +26,7 @@ theorem pointer_cast_before_nat (Offsets Out : RegionName) :
     (pointer Offsets Out).surfaceBody = [
       .assign .int [] "raw" (.alg (.load .int (.region Offsets (.constNat 0)) .none .zero)),
       .assign .int [] "idx" (.alg (Op.intToSigned 16 (.ref .int [] "raw"))),
-      .store .int [] (.region Out (.castIntToNat (.ref .int [] "idx")))
+      .store .int [] (.region Out (Op.accessOffset (.ref .int [] "idx")))
         (.alg (.ref .int [] "idx")) .none] := rfl
 
 #axiomsClean pointer_cast_before_nat

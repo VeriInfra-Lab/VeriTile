@@ -62,7 +62,7 @@ private theorem adam_strict_isSome (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock
   have hB : 0 < B := Nat.pos_of_isPowerOfTwo hBlock
   simp [update_fn_kernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def, BlockState.writeMemTypedR,
       i32_const B (by omega), i32_start B _ hB hgrid, i32_lanes B _ hgrid,
-      Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
+      Tile.bop, Tile.cop, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.select,
       NumericDType.add, NumericDType.mul, NumericDType.sub,
       ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock']
 
@@ -97,7 +97,7 @@ theorem adam_strict_run (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : B.isPowe
     have hE := hs1
     simp [update_fn_kernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def, BlockState.writeMemTypedR,
       i32_const B (by omega), i32_start B _ hB hgrid, i32_lanes B _ hgrid,
-      Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
+      Tile.bop, Tile.cop, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.select,
       NumericDType.add, NumericDType.mul, NumericDType.sub,
       ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock'] at hE
     subst hE
@@ -133,7 +133,7 @@ theorem adam_strict_run (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : B.isPowe
     have hE := hs1
     simp [update_fn_kernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def, BlockState.writeMemTypedR,
       i32_const B (by omega), i32_start B _ hB hgrid, i32_lanes B _ hgrid,
-      Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
+      Tile.bop, Tile.cop, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.select,
       NumericDType.add, NumericDType.mul, NumericDType.sub,
       ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock'] at hE
     subst hE
@@ -202,7 +202,7 @@ theorem adam_traceSafe_strict (lr wd beta1 beta2 : ℝ) (n B : Nat) (hB : 0 < B)
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR,
     BlockState.writeMemTypedR,
     i32_const B hBc, i32_start B _ hB hgrid, i32_lanes B _ hgrid,
-    Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
+    Tile.bop, Tile.cop, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.select,
     NumericDType.add, NumericDType.mul, NumericDType.sub,
     ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, BlockState.setReg]
   exact ⟨hp, hg, he, hp, he⟩
@@ -228,7 +228,7 @@ theorem optimized_strict_exec (lr wd beta1 beta2 : ℝ) (n B : Nat) (hB : 0 < B)
   simp only [BlockState.pid_eq] at hgrid
   simp [optimizedKernel, commuted_updateKernel, update_fn_kernel, execR, stepStmtsR, stepStmtR,
     evalOpR.eq_def, BlockState.writeMemTypedR, i32_const B hBc, i32_start B _ hB hgrid, i32_lanes B _ hgrid,
-    i32_lanes' B _ hgrid, Tile.bop, Tile.cop, Tile.select, Tile.ptrAdd,
+    i32_lanes' B _ hgrid, Tile.bop, Tile.cop, Tile.select, Tile.ptrAdd, Tile.ptrLanesValid_iff,
     NumericDType.add, NumericDType.mul, NumericDType.sub,
     ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, add_comm, optional_add_comm]
 
@@ -254,7 +254,7 @@ theorem optimized_traceSafe_strict (lr wd beta1 beta2 : ℝ) (n B : Nat) (hB : 0
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR,
     BlockState.writeMemTypedR,
     i32_const B hBc, i32_start B _ hB hgrid, i32_lanes B _ hgrid,
-    Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
+    Tile.bop, Tile.cop, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.select,
     NumericDType.add, NumericDType.mul, NumericDType.sub,
     ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, BlockState.setReg]
   exact ⟨hp, hg, he, hp, he⟩

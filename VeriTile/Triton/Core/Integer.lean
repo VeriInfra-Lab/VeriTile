@@ -41,6 +41,19 @@ The source's width/range remains a separate input-domain obligation. -/
 abbrev Op.intToUnsigned (width : Nat) (value : Op .int shape) : Op .nat shape :=
   .castIntToNat (.mod .int (sameShape shape) value (.full shape (.constInt (2^width))))
 
+/-- The natural offset of an access at a signed offset. An offset below zero
+is before the first element of the tensor, and such an access has no value. -/
+abbrev Op.accessOffset (offset : Op .int shape) : Op .nat shape :=
+  .natRequire (.ge .int (sameShape shape) offset (.full shape (.constInt 0)))
+    (.castIntToNat offset)
+
+/-- The same under a mask. A lane the mask turns off is not an access, so its
+offset may be below zero. -/
+abbrev Op.maskedAccessOffset (mask : Op .bool shape) (offset : Op .int shape) : Op .nat shape :=
+  .natRequire (.boolOr (sameShape shape) (.boolNot mask)
+      (.ge .int (sameShape shape) offset (.full shape (.constInt 0))))
+    (.castIntToNat offset)
+
 /-- Unsigned narrowing, also valid for a mathematical Nat carrier. -/
 abbrev Op.natToUnsigned (width : Nat) (value : Op .nat shape) : Op .nat shape :=
   .mod .nat (sameShape shape) value (.full shape (.constNat (2^width)))

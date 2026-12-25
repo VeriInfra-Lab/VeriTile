@@ -236,6 +236,7 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .ptrBase (d := d) region =>
       .ptrBase (region.cast : Region (VeriTile.Triton.eraseDType d))
   | .ptrAdd bc ptr off => .ptrAdd bc ptr.eraseDType off.eraseDType
+  | .ptrAddInt bc ptr off => .ptrAddInt bc ptr.eraseDType off.eraseDType
   | .ptrSub bc ptr off => .ptrSub bc ptr.eraseDType off.eraseDType
   | .makeBlockPtr (d := d) region baseOffset parentShape blockShape strides offsets =>
       .makeBlockPtr (region.cast : Region (VeriTile.Triton.eraseDType d))

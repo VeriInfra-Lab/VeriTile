@@ -10,6 +10,7 @@ explicit numerical operations. Unsupported syntax fails. A structural proof
 must establish successful executions, not equality of two failures.
 -/
 import VeriTile.Triton.Core.Ast
+import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.Semantics.ShapeValid
 import VeriTile.Triton.Core.DiscreteReduction
 import VeriTile.Triton.Core.Reshape
@@ -23,7 +24,7 @@ abbrev Value (α : Type) : TileDType → Type
   | .nat => Nat
   | .int => Int
   | .bool => Bool
-  | .ptr => RegionName × Nat
+  | .ptr => RegionName × Int
   | .blockPtr => BlockPtr
 
 abbrev Values (α : Type) (dtype : TileDType) (shape : TileShape) :=
@@ -754,7 +755,8 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let f ← numericLe M p h
       return bop (fun a b => f b a) bc (← evalOp M p a s) (← evalOp M p b s)
   | .ptrBase r, _ => some (fun _ => (Region.cast r, 0))
-  | .ptrAdd bc a b, s => return bop (fun (a : RegionName × Nat) (b : Nat) => (a.1, a.2 + b)) bc (← evalOp M p a s) (← evalOp M p b s)
+  | .ptrAdd bc a b, s => return bop (fun (a : RegionName × Int) (b : Nat) => (a.1, a.2 + (b : Int))) bc (← evalOp M p a s) (← evalOp M p b s)
+  | .ptrAddInt bc a b, s => return bop (fun (a : RegionName × Int) (b : Int) => (a.1, a.2 + b)) bc (← evalOp M p a s) (← evalOp M p b s)
   | .where c a b, s => do
       let vc ← evalOp M p c s
       let va ← evalOp M p a s
@@ -783,14 +785,22 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
         return fun i => va i % 2 ^ c.ty.width
   | .load d (.blockPtr ptr checkedAxes) mask padding, s => do
       let ptrs ← evalOp M p ptr s
+      let lanesResult : Option (TileIndex _ → Bool) := match mask with
+        | .none => some (fun _ => Bool.true)
+        | .mask m | .maskOther m _ => evalOp M p m s
+      let lanes ← lanesResult
+      let _ ← (if (TileShape.allIndices _).all (fun i =>
+          !(lanes i && (ptrs i).inBounds (TileShape.indexToList _ i) checkedAxes) ||
+            decide (0 ≤ (ptrs i).address (TileShape.indexToList _ i))) then some ()
+        else none : Option Unit)
       let read := fun i =>
         let bp := ptrs i
         let ix := TileShape.indexToList _ i
         if bp.inBounds ix checkedAxes then
-          (s.mem bp.region (bp.address ix)).read d
+          (s.mem bp.region (bp.address ix).toNat).read d
         else match padding with
           | .zero => boundaryZero M p d
-          | .unspecified => s.undef d bp.region (bp.address ix)
+          | .unspecified => s.undef d bp.region (bp.address ix).toNat
           | .nan => boundaryNaN M p d
       match mask with
       | .none => return read
@@ -800,10 +810,10 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
             let bp := ptrs i
             let ix := TileShape.indexToList _ i
             if active i then read i
-            else if bp.inBounds ix checkedAxes then s.undef d bp.region (bp.address ix)
+            else if bp.inBounds ix checkedAxes then s.undef d bp.region (bp.address ix).toNat
             else match padding with
               | .zero => boundaryZero M p d
-              | .unspecified => s.undef d bp.region (bp.address ix)
+              | .unspecified => s.undef d bp.region (bp.address ix).toNat
               | .nan => boundaryNaN M p d
       | .maskOther cond other => do
           let active ← evalOp M p cond s
@@ -812,7 +822,13 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
   | .load d mem mask padding, s => do
       let addressResult : Option (TileIndex _ → RegionName × Nat) := match mem with
         | .region r off => (evalOp M p off s).map (fun offsets i => (Region.cast r, offsets i))
-        | .ptr e => evalOp M p e s
+        | .ptr e => (evalOp M p e s).bind fun ptrs =>
+            (match mask with
+              | .none => some (fun _ => Bool.true)
+              | .mask m | .maskOther m _ => evalOp M p m s : Option (TileIndex _ → Bool)).bind fun lanes =>
+            if (TileShape.allIndices _).all (fun i => !lanes i || decide (0 ≤ (ptrs i).2)) then
+              some (fun i => ((ptrs i).1, (ptrs i).2.toNat))
+            else none
         | .blockPtr .. => none
       let addresses ← addressResult
       let activeResult : Option (TileIndex _ → Bool) := match mask with
@@ -962,21 +978,24 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let v ← evalOp M p a s
       return fun i => v (TileShape.dropInsertedIndex shape axis 1 i)
   | .ptrSub bc a b, s =>
-      return bop (fun (a : RegionName × Nat) (b : Nat) => (a.1, a.2 - b)) bc
+      return bop (fun (a : RegionName × Int) (b : Nat) => (a.1, a.2 - (b : Int))) bc
         (← evalOp M p a s) (← evalOp M p b s)
   | .makeBlockPtr region base parent block strides offsets, _ =>
-      some (fun _ => ⟨Region.cast region, base, parent, block, strides, offsets⟩)
+      some (fun _ => ⟨Region.cast region, (base : Int), parent, block,
+        strides.map (Nat.cast : Nat → Int), offsets.map (Nat.cast : Nat → Int)⟩)
   | .makeBlockPtrDyn region base parent block strides offsets, s => do
       let base ← evalOp M p base s
-      return fun _ => ⟨region, base PUnit.unit, parent, block, strides, offsets⟩
+      return fun _ => ⟨region, (base PUnit.unit : Int), parent, block,
+        strides.map (Nat.cast : Nat → Int), offsets.map (Nat.cast : Nat → Int)⟩
   | .makeBlockPtrDynOffsets region base parent block strides offsets, s => do
       let base ← evalOp M p base s
       let offsets ← evalOffsets M p offsets s
-      return fun _ => ⟨region, base PUnit.unit, parent, block, strides, offsets⟩
+      return fun _ => ⟨region, (base PUnit.unit : Int), parent, block,
+        strides.map (Nat.cast : Nat → Int), offsets.map (Nat.cast : Nat → Int)⟩
   | .makeBlockPtrDynMetadata region base parent block strides offsets, s => do
       let base ← evalOp M p base s
-      let strides ← evalOffsets M p strides s
-      let offsets ← evalOffsets M p offsets s
+      let strides ← evalDeltas M p strides s
+      let offsets ← evalDeltas M p offsets s
       return fun _ => ⟨region,base PUnit.unit,parent,block,strides,offsets⟩
   | .advanceBlockPtr ptr deltas, s => do
       let ptrs ← evalOp M p ptr s
@@ -1080,16 +1099,26 @@ noncomputable def store {α : Type} [Inhabited α] (M : Algebra α)
         | .none => some (fun _ => Bool.true)
         | .mask e | .maskOther e _ => evalOp M none e s
       let active ← activeResult
+      let _ ← (if (TileShape.allIndices _).all (fun i =>
+          !(active i && (ptrs i).inBounds (TileShape.indexToList _ i) checkedAxes) ||
+            decide (0 ≤ (ptrs i).address (TileShape.indexToList _ i))) then some ()
+        else none : Option Unit)
       return (TileShape.allIndices shape).foldl (fun t i =>
         let bp := ptrs i
         let ix := TileShape.indexToList shape i
         if active i && bp.inBounds ix checkedAxes then
-          t.write bp.region (bp.address ix) (.mk dtype (values i))
+          t.write bp.region (bp.address ix).toNat (.mk dtype (values i))
         else t) s
   | _ => do
   let addressResult : Option (TileIndex shape → RegionName × Nat) := match mem with
     | .region r off => (evalOp M none off s).map (fun offsets i => (Region.cast r, offsets i))
-    | .ptr e => evalOp M none e s
+    | .ptr e => (evalOp M none e s).bind fun ptrs =>
+        (match mask with
+          | .none => some (fun _ => Bool.true)
+          | .mask m | .maskOther m _ => evalOp M none m s : Option (TileIndex _ → Bool)).bind fun lanes =>
+        if (TileShape.allIndices _).all (fun i => !lanes i || decide (0 ≤ (ptrs i).2)) then
+          some (fun i => ((ptrs i).1, (ptrs i).2.toNat))
+        else none
     | .blockPtr .. => none
   let addresses ← addressResult
   let activeResult : Option (TileIndex shape → Bool) := match mask with
@@ -1125,17 +1154,27 @@ noncomputable def atomicAdd {α : Type} [Inhabited α] (M : Algebra α)
         | .none => some (fun _ => Bool.true)
         | .mask e | .maskOther e _ => evalOp M none e s
       let active ← activeResult
+      let _ ← (if (TileShape.allIndices _).all (fun i =>
+          !(active i && (ptrs i).inBounds (TileShape.indexToList _ i) checkedAxes) ||
+            decide (0 ≤ (ptrs i).address (TileShape.indexToList _ i))) then some ()
+        else none : Option Unit)
       return (TileShape.allIndices shape).foldl (fun t i =>
         let bp := ptrs i
         let ix := TileShape.indexToList shape i
         if active i && bp.inBounds ix checkedAxes then
-          t.write bp.region (bp.address ix)
-            (.mk dtype (combine ((t.mem bp.region (bp.address ix)).read dtype) (values i)))
+          t.write bp.region (bp.address ix).toNat
+            (.mk dtype (combine ((t.mem bp.region (bp.address ix).toNat).read dtype) (values i)))
         else t) s
   | _ => do
       let addressResult : Option (TileIndex shape → RegionName × Nat) := match mem with
         | .region r off => (evalOp M none off s).map (fun offsets i => (Region.cast r, offsets i))
-        | .ptr e => evalOp M none e s
+        | .ptr e => (evalOp M none e s).bind fun ptrs =>
+            (match mask with
+              | .none => some (fun _ => Bool.true)
+              | .mask m | .maskOther m _ => evalOp M none m s : Option (TileIndex _ → Bool)).bind fun lanes =>
+            if (TileShape.allIndices _).all (fun i => !lanes i || decide (0 ≤ (ptrs i).2)) then
+              some (fun i => ((ptrs i).1, (ptrs i).2.toNat))
+            else none
         | .blockPtr .. => none
       let addresses ← addressResult
       let activeResult : Option (TileIndex shape → Bool) := match mask with
@@ -1330,5 +1369,53 @@ theorem exec_seq_nil {α : Type} [Inhabited α] (M : Algebra α)
     (h : TileShape.axisDim shape axis = 0) :
     evalOp M p (.argMaxTyped dtype axis e) s = none := by
   cases he : evalOp M p e s <;> simp [evalOp, he, h]
+
+/-! An access at a signed offset has a value only where the offset is not
+below zero; under a mask, only on the lanes the mask keeps. -/
+
+open Classical in
+@[simp high] theorem evalOp_accessOffset {α : Type} [Inhabited α]
+    (M : Algebra α) (p : Option ComputeDType) {shape : TileShape}
+    (off : Op .int shape) (s : State α) :
+    evalOp M p (Op.accessOffset off) s =
+      (evalOp M p off s).bind fun v =>
+        if ∀ i, 0 ≤ v i then some (fun i => (v i).toNat) else none := by
+  cases h : evalOp M p off s with
+  | none => simp [Op.accessOffset, evalOp, h]
+  | some v =>
+      simp only [Op.accessOffset, evalOp, h, numericLe, bop, IntegerExpr.same_left,
+        IntegerExpr.same_right, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+      congr 1
+      apply propext
+      simp only [List.all_eq_true, decide_eq_true_eq]
+      exact ⟨fun hall i => hall i (TileShape.mem_allIndices _ i), fun hv i _ => hv i⟩
+
+open Classical in
+@[simp high] theorem evalOp_maskedAccessOffset {α : Type} [Inhabited α]
+    (M : Algebra α) (p : Option ComputeDType) {shape : TileShape}
+    (mask : Op .bool shape) (off : Op .int shape) (s : State α) :
+    evalOp M p (Op.maskedAccessOffset mask off) s =
+      (evalOp M p mask s).bind fun m => (evalOp M p off s).bind fun v =>
+        if ∀ i, m i = true → 0 ≤ v i then some (fun i => (v i).toNat) else none := by
+  cases hm : evalOp M p mask s with
+  | none => simp [Op.maskedAccessOffset, evalOp, hm]
+  | some m =>
+      cases h : evalOp M p off s with
+      | none => simp [Op.maskedAccessOffset, evalOp, hm, h]
+      | some v =>
+          simp only [Op.maskedAccessOffset, evalOp, hm, h, numericLe, bop, IntegerExpr.same_left,
+            IntegerExpr.same_right, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+          congr 1
+          apply propext
+          simp only [List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+          constructor
+          · intro hall i hi
+            rcases hall i (TileShape.mem_allIndices _ i) with hf | hv
+            · rw [hi] at hf; cases hf
+            · exact hv
+          · intro hv i _
+            cases hmi : m i with
+            | false => exact Or.inl rfl
+            | true => exact Or.inr (hv i hmi)
 
 end VeriTile.Triton.FP.Structural

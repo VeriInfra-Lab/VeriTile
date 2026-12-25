@@ -373,15 +373,15 @@ syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." 
 syntax "tl.make_block_ptr(" tritonExpr ", " ident "=" tritonExpr ", " ident "=" "[" tritonExpr,*
   "]" ", " ident "=" "[" tritonExpr,* "]" ", " ident "=" "[" tritonExpr,* "]"
   ", " ident "=" "[" tritonExpr,* "]" ")" : tritonExpr
-syntax "tl.make_block_ptr(" ident "=" tritonExpr ", " ident "=" "(" tritonExpr,*
-  ")" ", " ident "=" "(" tritonExpr,* ")" ", " ident "=" "(" tritonExpr,* ")"
-  ", " ident "=" "(" tritonExpr,* ")" ", " ident "=" "(" num,* ")" ")" : tritonExpr
-syntax "tl.make_block_ptr(" ident "=" tritonExpr ", " ident "=" "(" tritonExpr,*
-  ")" ", " ident "=" "(" tritonExpr,* ")" ", " ident "=" "(" tritonExpr,* ")"
-  ", " ident "=" "(" tritonExpr,* ")" ")" : tritonExpr
+syntax "tl.make_block_ptr(" ident "=" tritonExpr ", " ident "=" "(" tritonExpr,*,?
+  ")" ", " ident "=" "(" tritonExpr,*,? ")" ", " ident "=" "(" tritonExpr,*,? ")"
+  ", " ident "=" "(" tritonExpr,*,? ")" ", " ident "=" "(" num,*,? ")" ")" : tritonExpr
+syntax "tl.make_block_ptr(" ident "=" tritonExpr ", " ident "=" "(" tritonExpr,*,?
+  ")" ", " ident "=" "(" tritonExpr,*,? ")" ", " ident "=" "(" tritonExpr,*,? ")"
+  ", " ident "=" "(" tritonExpr,*,? ")" ")" : tritonExpr
 syntax "tl.advance(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
-syntax "tl.advance(" tritonExpr ", " "(" tritonExpr,* ")" ")" : tritonExpr
-syntax "tl.advance(" tritonExpr ", " ident "=" "(" tritonExpr,* ")" ")" : tritonExpr
+syntax "tl.advance(" tritonExpr ", " "(" tritonExpr,*,? ")" ")" : tritonExpr
+syntax "tl.advance(" tritonExpr ", " ident "=" "(" tritonExpr,*,? ")" ")" : tritonExpr
 
 syntax:max tritonExpr:max noWs "[" num "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" "-" num "]" : tritonExpr

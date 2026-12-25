@@ -45,7 +45,7 @@ theorem update_fn_kernel_exp_avg_correct
   simp only [linearOffset, BlockState.pid_eq] at hin
   by_cases hB : 0 < BLOCK_SIZE
   · simp [exec, update_fn_kernel, stepStmts, stepStmt, evalOp.eq_def,
-          Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
+          Tile.bop, Tile.cop, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.select,
           NumericDType.add, NumericDType.mul, NumericDType.sub,
           ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock'] at hExec
     subst s'
@@ -85,7 +85,7 @@ theorem update_fn_kernel_p_correct
   simp only [linearOffset, BlockState.pid_eq] at hin
   by_cases hB : 0 < BLOCK_SIZE
   · simp [exec, update_fn_kernel, stepStmts, stepStmt, evalOp.eq_def,
-          Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
+          Tile.bop, Tile.cop, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.select,
           NumericDType.add, NumericDType.mul, NumericDType.sub,
           ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock'] at hExec
     subst s'
@@ -149,7 +149,7 @@ theorem adam_writeWithin
       (adamWritesFP p_ptr exp_avg_ptr n_elements BLOCK_SIZE s) := by
   intro s' hExec
   simp [exec, update_fn_kernel, stepStmts, stepStmt, evalOp.eq_def,
-        Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
+        Tile.bop, Tile.cop, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.select,
         NumericDType.add, NumericDType.mul, NumericDType.sub,
         ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock'] at hExec
   subst s'
@@ -311,7 +311,7 @@ theorem adam_exec_isSome
     (exec (update_fn_kernel p_ptr grad_ptr exp_avg_ptr
         lr wd beta1 beta2 n_elements BLOCK_SIZE) s).isSome := by
   simp [exec, update_fn_kernel, stepStmts, stepStmt, evalOp.eq_def,
-        Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
+        Tile.bop, Tile.cop, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.select,
         NumericDType.add, NumericDType.mul, NumericDType.sub,
         ComparableDType.lt, ComparableDType.gt, ComparableDType.ne, hBlock, hBlock']
 
@@ -526,7 +526,7 @@ theorem update_fn_kernel_traceSafe
   simp [update_fn_kernel, ComputeKernel.toAlgKernel,
     Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt, Op.SafeAt.eq_def, MaskOpt.SafeAt,
     stepStmt, evalOp.eq_def,
-    Tile.bop, Tile.cop, Tile.ptrAdd, Tile.select,
+    Tile.bop, Tile.cop, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.select,
     NumericDType.add, NumericDType.mul, NumericDType.sub,
     ComparableDType.lt, ComparableDType.gt, ComparableDType.ne,
     MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe, MemAccess.SafeAt,
@@ -627,7 +627,7 @@ theorem optimized_exec (lr wd beta1 beta2 : ℝ) (n B : Nat) (s : BlockState) :
     exec (optimizedKernel lr wd beta1 beta2 n B).toAlgKernel s =
       exec (update_fn_kernel "p" "grad" "exp_avg" lr wd beta1 beta2 n B).toAlgKernel s := by
   simp [optimizedKernel, commuted_updateKernel, update_fn_kernel, exec, stepStmts, stepStmt, evalOp.eq_def,
-    NumericDType.add, Ext.add_comm', Tile.bop]
+    NumericDType.add, Ext.add_comm', Tile.bop, Tile.ptrLanesValid_iff]
 
 end Optimized
 

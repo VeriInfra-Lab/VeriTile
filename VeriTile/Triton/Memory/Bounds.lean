@@ -172,6 +172,7 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .expandDim _ a => a.MemorySafe bounds
   | .ptrBase _ => True
   | .ptrAdd _ ptr off => ptr.MemorySafe bounds ∧ off.MemorySafe bounds
+  | .ptrAddInt _ ptr off => ptr.MemorySafe bounds ∧ off.MemorySafe bounds
   | .ptrSub _ ptr off => ptr.MemorySafe bounds ∧ off.MemorySafe bounds
   | .makeBlockPtr _ _ _ _ _ _ => True
   | .makeBlockPtrDyn _ base _ _ _ _ => base.MemorySafe bounds
@@ -208,7 +209,7 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
                 let bp := ptrs.data i
                 let idx := TileShape.indexToList shape i
                 bp.inBounds idx boundaryCheck = true →
-                  bp.address idx < bounds bp.region
+                  0 ≤ bp.address idx ∧ (bp.address idx).toNat < bounds bp.region
   | .natToReal a => a.MemorySafe bounds
   | .intToReal a => a.MemorySafe bounds
 
@@ -218,13 +219,13 @@ def Op.PointerAddressesSafeOn (bounds : RegionBounds) (ptr : Op .ptr shape)
   ptr.MemorySafe bounds ∧
     ∀ ptrs, evalOp ptr s = some ptrs →
       ∀ i : TileIndex shape,
-        active i → (ptrs.data i).2 < bounds (ptrs.data i).1
+        active i → 0 ≤ (ptrs.data i).2 ∧ (ptrs.data i).2.toNat < bounds (ptrs.data i).1
 
 /-- Dynamic pointer addresses are safe for every lane in every state. -/
 def Op.PointerAddressesSafe (bounds : RegionBounds) (ptr : Op .ptr shape) : Prop :=
   ptr.MemorySafe bounds ∧
     ∀ s ptrs, evalOp ptr s = some ptrs →
-      ∀ i : TileIndex shape, (ptrs.data i).2 < bounds (ptrs.data i).1
+      ∀ i : TileIndex shape, 0 ≤ (ptrs.data i).2 ∧ (ptrs.data i).2.toNat < bounds (ptrs.data i).1
 
 /-- Child expressions inside a memory address form are memory-safe. -/
 def memAccessMemorySafe {dtype : TileDType} (bounds : RegionBounds) :
@@ -260,7 +261,7 @@ def memAccessActiveAddressSafe {dtype : TileDType} (bounds : RegionBounds)
             let bp := ptrs.data i
             let idx := TileShape.indexToList shape i
             bp.inBounds idx boundaryCheck = true →
-              bp.address idx < bounds bp.region
+              0 ≤ bp.address idx ∧ (bp.address idx).toNat < bounds bp.region
 
 /-- Namespace-facing wrapper for active address bounds. -/
 abbrev MemAccess.ActiveAddressSafe {dtype : TileDType} (bounds : RegionBounds)

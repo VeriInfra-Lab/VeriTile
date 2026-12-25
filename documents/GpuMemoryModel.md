@@ -44,13 +44,14 @@ an arbitrary offset function when a helper has not been packaged as a
 
 Partially modeled:
 
-- First-class pointer values for `RegionName × Nat`.
+- First-class pointer values `RegionName × Int`: the offset is signed, and
+  only an access checks it.
 - Triton-style block pointer values for `tl.make_block_ptr` / `tl.advance` and
-  checked block-pointer load/store with zero padding / store skip.
-  The optional checker enforces metadata rank equality and static
-  `tl.advance` no-underflow cases; theorem-side contracts are
-  `BlockPtr.WellFormed`, `BlockPtr.CheckedAxesValid`, and
-  `BlockPtr.AdvanceNonnegative`.
+  checked block-pointer load/store with zero padding / store skip. The base,
+  strides and offsets are signed; a checked axis compares both ends, and an
+  accessed lane before the tensor has no value.
+  The optional checker enforces metadata rank equality; theorem-side
+  contracts are `BlockPtr.WellFormed` and `BlockPtr.CheckedAxesValid`.
 
 Not modeled yet:
 

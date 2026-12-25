@@ -49,11 +49,12 @@ theorem missing_pointer_fails (M : Algebra α)
 theorem pointer_channel_keeps_storage (M : Algebra α)
     (s : State α) (v : Values α .bf16 [2]) (f : α → α → α)
     (hf : M.atomicAdd .bf16 = some f)
-    (h : s.regs .ptr [2] "p" = some (fun i : TileIndex [2] => (("Y" : RegionName), 7+i.1.val))) :
+    (h : s.regs .ptr [2] "p" = some (fun i : TileIndex [2] => (("Y" : RegionName), ((7+i.1.val : Nat) : Int)))) :
     atomicAdd M .bf16 (.ptr (.ref .ptr [2] "p")) .none v s =
     atomicAdd M .bf16
       (.region ⟨"Y"⟩ (.add .nat .scalarL (.constNat 7) (.arange 2))) .none v s := by
-  simp [atomicAdd, atomicAddition, hf, evalOp_unfold, numeric, bop, h, Region.cast]
+  have h7 : ∀ i : Fin 2, ((7 : Int) + ((i.val : Nat) : Int)).toNat = 7 + i.val := fun i => by omega
+  simp [atomicAdd, atomicAddition, hf, evalOp_unfold, numeric, bop, h, Region.cast, h7]
 
 
 omit [Inhabited α] in

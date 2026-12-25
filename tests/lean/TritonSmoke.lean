@@ -937,7 +937,7 @@ theorem indirect_load_correct_exec_view
       (IndirectView.observe (indirectLoadView idxReg dataReg N stride) s i PUnit.unit).toReal? := by
   simp [indirectLoadCoreKernel, indirectLoadView, linearOutView, exec, stepStmts,
     stepStmt, evalOp, TensorView.observe, observeTileAt, TensorView.offset,
-    Offset.strided, Tile.ptrAdd, Tile.bop, hBlock, hBlock']
+    Offset.strided, Tile.ptrAdd, Tile.ptrLanesValid_iff, Tile.bop, hBlock, hBlock']
   rw [BlockState.scatter_readback_nd]
   · simp [IndirectView.observe, NumericDType.mul]
   · intro a b h
@@ -1058,7 +1058,7 @@ def blockPointerShortBlockShapeKernel (xReg : RegionName) : ComputeKernel :=
         (Op.makeBlockPtr xReg 0 [8, 8] [1] [8, 1] [0, 0]) ]
   ComputeKernel.fromKernelBody [xReg] [] body
 
-def blockPointerAdvanceUnderflowKernel (xReg : RegionName) : ComputeKernel :=
+def blockPointerAdvanceBelowKernel (xReg : RegionName) : ComputeKernel :=
   let body : List Stmt :=
     [ Stmt.assign .blockPtr [1] "bp"
         (Op.advanceBlockPtr
@@ -1066,7 +1066,7 @@ def blockPointerAdvanceUnderflowKernel (xReg : RegionName) : ComputeKernel :=
           [-1]) ]
   ComputeKernel.fromKernelBody [xReg] [] body
 
-def blockPointerRefAdvanceUnderflowKernel (xReg : RegionName) : ComputeKernel :=
+def blockPointerRefAdvanceBelowKernel (xReg : RegionName) : ComputeKernel :=
   let body : List Stmt :=
     [ Stmt.assign .blockPtr [1] "bp"
         (Op.makeBlockPtr xReg 0 [8] [1] [1] [0])
@@ -1150,17 +1150,25 @@ example :
       .error (.blockPointerMetadataMismatch 2 2 2 1) := by
   native_decide
 
+/-- A block pointer may move before its tensor, as in Triton: the checker
+accepts it, and only an access is checked. -/
 example :
     Kernel.checkStrict (checkerEnv [("x", .real)])
-      (blockPointerAdvanceUnderflowKernel "x") =
-      .error (.blockPointerAdvanceUnderflow 0 0 (-1)) := by
+      (blockPointerAdvanceBelowKernel "x") = .ok () := by
   native_decide
 
 example :
     Kernel.checkStrict (checkerEnv [("x", .real)])
-      (blockPointerRefAdvanceUnderflowKernel "x") =
-      .error (.blockPointerAdvanceUnderflow 0 0 (-1)) := by
+      (blockPointerRefAdvanceBelowKernel "x") = .ok () := by
   native_decide
+
+/-- The advance is exact: the offset is `-1`, not cut off at zero. -/
+example (s : BlockState) :
+    (evalOp (Op.advanceBlockPtr
+        (Op.makeBlockPtr ("x" : Region .real) 0 [8] [1] [1] [0]) [-1]) s).map
+      (fun t => (t.data (0, PUnit.unit)).offsets) = some [-1] := by
+  simp [evalOp, BlockPtr.advance, BlockPtr.advanceOffsets]
+  rfl
 
 example :
     Kernel.checkStrict (checkerEnv [("x", .real)])
@@ -1182,22 +1190,12 @@ example :
   rfl
 
 example :
-    BlockPtr.AdvanceNonnegative
-      { region := "x", baseOffset := 0, parentShape := [8, 8],
-        blockShape := [1, 1], strides := [8, 1], offsets := [1, 0] }
-      [-1, 0] := by
-  rfl
-
-example :
     BlockPtr.MetadataWellFormed [8, 8] [1, 1] [8, 1] [0, 0] :=
-  checkBlockPtrMetadata_ok (by rfl)
+  checkBlockPtrMetadata_ok (parentShape := [8, 8]) (blockShape := [1, 1])
+    (strides := [8, 1]) (offsets := [0, 0]) (by rfl)
 
 example (i : Nat) (hmem : i ∈ [0, 1]) : i < 2 :=
   checkBoundaryAxes_ok (by rfl) i hmem
-
-example :
-    BlockPtr.StaticAdvanceNonnegative [1, 0] [-1, 0] :=
-  checkStaticAdvanceNonnegative_ok (by rfl)
 
 example :
     BlockPtr.MetadataWellFormed [8, 8] [1, 1] [8, 1] [0, 0] ∧
@@ -1230,7 +1228,6 @@ example :
     (by rfl)
 
 example :
-    BlockPtr.StaticAdvanceNonnegative [1, 0] [-1, 0] ∧
       (BlockPtrSummary.mk "x" (some 2)
         (some (BlockPtr.advanceOffsets [1, 0] [-1, 0]))).region = "x" ∧
       (BlockPtrSummary.mk "x" (some 2)
@@ -1701,7 +1698,7 @@ theorem blockPointerOobLoad_zero (xReg : RegionName)
       some (Ext.fin 0) := by
   rcases i with ⟨i, u⟩
   rcases u
-  simp [blockPointerOobLoad, evalOp]
+  simp [blockPointerOobLoad, evalOp, Tile.blockLanesValid_iff]
   rfl
 
 def blockPointerOobStoreStmt (outReg : RegionName) : Stmt :=
@@ -1713,8 +1710,8 @@ def blockPointerOobStoreStmt (outReg : RegionName) : Stmt :=
 theorem blockPointerOobStore_skips (outReg : RegionName)
     (s : BlockState) :
     stepStmt (blockPointerOobStoreStmt outReg) s = some s := by
-  simp [blockPointerOobStoreStmt, stepStmt, evalOp, BlockPtr.inBounds,
-    BlockPtr.address]
+  simp [blockPointerOobStoreStmt, stepStmt, evalOp, Tile.blockLanesValid_iff,
+    TileShape.indexToList, TileShape.allIndices]
 
 theorem blockPointerOobStore_observe_unchanged (outReg : RegionName)
     (s : BlockState) :

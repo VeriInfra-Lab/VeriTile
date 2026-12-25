@@ -334,7 +334,7 @@ theorem fa1_step_strided_causal_boundary
     simpa [s3, s2, s1, s0, offsN, kPtrs, vPtrs, kBase, vBase] using h_kvMask_eval
   have h_kLoaded_eval :
       evalOp
-        (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
+        (Op.load .real (MemAccess.region kReg (Op.maskedAccessOffset (Op.ref .bool [Bk, D] "kv_mask") (Op.ref .int [Bk, D] "k_ptrs")))
           (MaskOpt.maskOther (Op.ref .bool [Bk, D] "kv_mask")
             (Op.broadcast (Op.const 0) [Bk, D]))) s4 =
         some kLoaded := by
@@ -342,7 +342,7 @@ theorem fa1_step_strided_causal_boundary
       kBase, Region.cast, Tile.bop, Tile.expandDim, h_kLoaded_from_mask]
   have h_vLoaded_eval :
       evalOp
-        (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
+        (Op.load .real (MemAccess.region vReg (Op.maskedAccessOffset (Op.ref .bool [Bk, D] "kv_mask") (Op.ref .int [Bk, D] "v_ptrs")))
           (MaskOpt.maskOther (Op.ref .bool [Bk, D] "kv_mask")
             (Op.broadcast (Op.const 0) [Bk, D]))) s5 =
         some vLoaded := by
@@ -1195,7 +1195,7 @@ theorem fa1_step_strided_boundary
     simpa [s3, s2, s1, s0, offsN, kPtrs, vPtrs, kBase, vBase] using h_kvMask_eval
   have h_kLoaded_eval :
       evalOp
-        (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
+        (Op.load .real (MemAccess.region kReg (Op.maskedAccessOffset (Op.ref .bool [Bk, D] "kv_mask") (Op.ref .int [Bk, D] "k_ptrs")))
           (MaskOpt.maskOther (Op.ref .bool [Bk, D] "kv_mask")
             (Op.broadcast (Op.const 0) [Bk, D]))) s4 =
         some kLoaded := by
@@ -1203,7 +1203,7 @@ theorem fa1_step_strided_boundary
       kBase, Region.cast, Tile.bop, Tile.expandDim, h_kLoaded_from_mask]
   have h_vLoaded_eval :
       evalOp
-        (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
+        (Op.load .real (MemAccess.region vReg (Op.maskedAccessOffset (Op.ref .bool [Bk, D] "kv_mask") (Op.ref .int [Bk, D] "v_ptrs")))
           (MaskOpt.maskOther (Op.ref .bool [Bk, D] "kv_mask")
             (Op.broadcast (Op.const 0) [Bk, D]))) s5 =
         some vLoaded := by

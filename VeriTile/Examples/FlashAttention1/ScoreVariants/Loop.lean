@@ -50,7 +50,7 @@ def fa1ScorePreLoop (qReg : RegionName) (M D : Nat) : List Stmt :=
   , Stmt.assign .int [M, D] "q_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
   , Stmt.assign .real [M, D] "q"
-      (Op.load .real (MemAccess.region qReg (Op.castIntToNat (Op.ref .int [M, D] "q_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region qReg (Op.accessOffset (Op.ref .int [M, D] "q_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [M] "m_i"
       (Op.full [M] Op.negInf)
   , Stmt.assign .real [M] "l_i"
@@ -66,7 +66,7 @@ def fa1ScorePostLoop (outReg : RegionName) (M D : Nat) : List Stmt :=
         (Op.expandDim ⟨1, by simp⟩ (Op.ref .real [M] "l_i")))
   , Stmt.assign .int [M, D] "o_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
-  , Stmt.store .real [M, D] (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs"))) (Op.ref .real [M, D] "out") MaskOpt.none
+  , Stmt.store .real [M, D] (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs"))) (Op.ref .real [M, D] "out") MaskOpt.none
   ]
 
 def fa1ScoreLoopBodySoftcap (kReg vReg : RegionName)
@@ -78,9 +78,9 @@ def fa1ScoreLoopBodySoftcap (kReg vReg : RegionName)
   , Stmt.assign .int [Bk, D] "v_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
   , Stmt.assign .real [Bk, D] "k"
-      (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [Bk, D] "v"
-      (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [M, Bk] "raw"
       (Op.mul .real Broadcast.scalarR
         (Op.dot (batch := []) (M := M) (K := D) (N := Bk)
@@ -142,9 +142,9 @@ def fa1ScoreLoopBodyAlibi (kReg vReg : RegionName)
   , Stmt.assign .int [Bk, D] "v_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
   , Stmt.assign .real [Bk, D] "k"
-      (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [Bk, D] "v"
-      (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [M, Bk] "raw"
       (Op.mul .real Broadcast.scalarR
         (Op.dot (batch := []) (M := M) (K := D) (N := Bk)
@@ -217,9 +217,9 @@ def fa1ScoreLoopBodySlidingWindow (kReg vReg : RegionName)
   , Stmt.assign .int [Bk, D] "v_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
   , Stmt.assign .real [Bk, D] "k"
-      (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [Bk, D] "v"
-      (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [M, Bk] "raw"
       (Op.mul .real Broadcast.scalarR
         (Op.dot (batch := []) (M := M) (K := D) (N := Bk)
@@ -293,9 +293,9 @@ def fa1ScoreLoopBodyAlibiSlidingSoftcap (kReg vReg : RegionName)
   , Stmt.assign .int [Bk, D] "v_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
   , Stmt.assign .real [Bk, D] "k"
-      (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [Bk, D] "v"
-      (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [M, Bk] "raw"
       (Op.mul .real Broadcast.scalarR
         (Op.dot (batch := []) (M := M) (K := D) (N := Bk)
@@ -384,9 +384,9 @@ def fa1ScoreLoopLoadBlock (kReg vReg : RegionName)
   , Stmt.assign .int [Bk, D] "v_ptrs"
       (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
   , Stmt.assign .real [Bk, D] "k"
-      (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs"))) MaskOpt.none)
   , Stmt.assign .real [Bk, D] "v"
-      (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
+      (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs"))) MaskOpt.none)
   ]
 
 def fa1ScoreLoopScoreSoftcap
@@ -863,14 +863,14 @@ theorem fa1_score_loop_loadBlock_correct
     have h4 :
         stepStmt
           (Stmt.assign .real [Bk, D] "k"
-            (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
+            (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs")))
               MaskOpt.none)) s3 = some s4 := by
       simp [stepStmt, s4, s3, s2, s1, s0, kTile, ptrs, evalOp_load_region_none,
         Region.cast, hKmem]
     have h5 :
         stepStmt
           (Stmt.assign .real [Bk, D] "v"
-            (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
+            (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs")))
               MaskOpt.none)) s4 = some sLoad := by
       simp [stepStmt, sLoad, s4, s3, s2, s1, s0, vTile, ptrs, evalOp_load_region_none,
         Region.cast, hVmem]
@@ -882,10 +882,10 @@ theorem fa1_score_loop_loadBlock_correct
               , Stmt.assign .int [Bk, D] "v_ptrs"
                   (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
               , Stmt.assign .real [Bk, D] "k"
-                  (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
+                  (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs")))
                     MaskOpt.none)
               , Stmt.assign .real [Bk, D] "v"
-                  (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
+                  (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs")))
                     MaskOpt.none)
               ] s1 := by
                 simp [fa1ScoreLoopLoadBlock]
@@ -894,23 +894,23 @@ theorem fa1_score_loop_loadBlock_correct
               [ Stmt.assign .int [Bk, D] "v_ptrs"
                   (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [Bk] "offs_n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
               , Stmt.assign .real [Bk, D] "k"
-                  (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
+                  (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs")))
                     MaskOpt.none)
               , Stmt.assign .real [Bk, D] "v"
-                  (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
+                  (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs")))
                     MaskOpt.none)
               ] s2 := stepStmts.cons_some h2
       _ = stepStmts
               [ Stmt.assign .real [Bk, D] "k"
-                  (Op.load .real (MemAccess.region kReg (Op.castIntToNat (Op.ref .int [Bk, D] "k_ptrs")))
+                  (Op.load .real (MemAccess.region kReg (Op.accessOffset (Op.ref .int [Bk, D] "k_ptrs")))
                     MaskOpt.none)
               , Stmt.assign .real [Bk, D] "v"
-                  (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
+                  (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs")))
                     MaskOpt.none)
               ] s3 := stepStmts.cons_some h3
       _ = stepStmts
               [ Stmt.assign .real [Bk, D] "v"
-                  (Op.load .real (MemAccess.region vReg (Op.castIntToNat (Op.ref .int [Bk, D] "v_ptrs")))
+                  (Op.load .real (MemAccess.region vReg (Op.accessOffset (Op.ref .int [Bk, D] "v_ptrs")))
                     MaskOpt.none)
               ] s4 := stepStmts.cons_some h4
       _ = stepStmts [] sLoad := stepStmts.cons_some h5
@@ -2713,7 +2713,7 @@ theorem fa1_score_postLoop_correct
       stepStmts (fa1ScorePostLoop outReg M D) sLoop =
         stepStmt
           (Stmt.store .real [M, D]
-            (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+            (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
             (Op.ref .real [M, D] "out") MaskOpt.none) sPtrs := by
     calc
       stepStmts (fa1ScorePostLoop outReg M D) sLoop
@@ -2721,24 +2721,24 @@ theorem fa1_score_postLoop_correct
               [ Stmt.assign .int [M, D] "o_ptrs"
                   (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
               , Stmt.store .real [M, D]
-                  (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+                  (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
                   (Op.ref .real [M, D] "out") MaskOpt.none
               ] sOut := by
                 simp [fa1ScorePostLoop]
                 exact stepStmts.cons_some hOut
       _ = stepStmts
               [ Stmt.store .real [M, D]
-                  (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+                  (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
                   (Op.ref .real [M, D] "out") MaskOpt.none
               ] sPtrs := stepStmts.cons_some hPtrs
       _ = stepStmt
               (Stmt.store .real [M, D]
-                (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+                (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
                 (Op.ref .real [M, D] "out") MaskOpt.none) sPtrs := by
             cases hStore :
               stepStmt
                 (Stmt.store .real [M, D]
-                  (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+                  (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
                   (Op.ref .real [M, D] "out") MaskOpt.none) sPtrs <;>
               simp [stepStmts, hStore]
   rw [hExec]
@@ -2758,8 +2758,8 @@ theorem fa1_score_postLoop_correct
     simp [sPtrs, sOut, outTile]
   simpa [outFn, oScoreOnline_div_lScoreOnline_eq_attentionRealMaskedScore visible score V idx] using
     Offset.store_stage_readback_rowMajor2D_base outReg "out" M D
-      (origPid * M * D) (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")) sPtrs outFn
-      (evalOp_castIntToNat_ref hPtrsReg) hOutReg idx
+      (origPid * M * D) (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")) sPtrs outFn
+      (evalOp_accessOffset_ref hPtrsReg) hOutReg idx
 
 theorem fa1_score_postLoop_correct_blocks
     {M D Bk numKVBlocks : Nat}
@@ -2857,7 +2857,7 @@ theorem fa1_score_blockrec_postLoop_correct
       stepStmts (fa1ScorePostLoop outReg M D) sLoop =
         stepStmt
           (Stmt.store .real [M, D]
-            (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+            (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
             (Op.ref .real [M, D] "out") MaskOpt.none) sPtrs := by
     calc
       stepStmts (fa1ScorePostLoop outReg M D) sLoop
@@ -2865,24 +2865,24 @@ theorem fa1_score_blockrec_postLoop_correct
               [ Stmt.assign .int [M, D] "o_ptrs"
                   (Op.intFit (IntType.i32 : IntCheck) (Op.add .int (Broadcast.consR (Broadcast.consL Broadcast.nil)) (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.scalarR (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat D))))) (Op.castNatToInt (Op.expandDim ⟨0, by simp⟩ (Op.ref .nat [D] "offs_d")))))
               , Stmt.store .real [M, D]
-                  (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+                  (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
                   (Op.ref .real [M, D] "out") MaskOpt.none
               ] sOut := by
                 simp [fa1ScorePostLoop]
                 exact stepStmts.cons_some hOut
       _ = stepStmts
               [ Stmt.store .real [M, D]
-                  (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+                  (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
                   (Op.ref .real [M, D] "out") MaskOpt.none
               ] sPtrs := stepStmts.cons_some hPtrs
       _ = stepStmt
               (Stmt.store .real [M, D]
-                (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+                (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
                 (Op.ref .real [M, D] "out") MaskOpt.none) sPtrs := by
             cases hStore :
               stepStmt
                 (Stmt.store .real [M, D]
-                  (MemAccess.region outReg (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")))
+                  (MemAccess.region outReg (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")))
                   (Op.ref .real [M, D] "out") MaskOpt.none) sPtrs <;>
               simp [stepStmts, hStore]
   rw [hExec]
@@ -2902,8 +2902,8 @@ theorem fa1_score_blockrec_postLoop_correct
     simp [sPtrs, sOut, outTile]
   simpa [outFn] using
     Offset.store_stage_readback_rowMajor2D_base outReg "out" M D
-      (origPid * M * D) (Op.castIntToNat (Op.ref .int [M, D] "o_ptrs")) sPtrs outFn
-      (evalOp_castIntToNat_ref hPtrsReg) hOutReg idx
+      (origPid * M * D) (Op.accessOffset (Op.ref .int [M, D] "o_ptrs")) sPtrs outFn
+      (evalOp_accessOffset_ref hPtrsReg) hOutReg idx
 
 end FA1Score
 

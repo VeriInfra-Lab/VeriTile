@@ -161,12 +161,12 @@ theorem addKernel_traceSafe (xReg yReg outReg : RegionName)
       (∀ dt sh nm, nm = "offsets" → t.regs dt sh nm = sm.regs dt sh nm) →
       ∀ (reg : RegionName), s.pid * B + B ≤ bounds reg →
       MemAccess.ActiveAddressSafe bounds
-        (MemAccess.region reg (Op.castIntToNat (Op.ref .int [B] "offsets"))) t
+        (MemAccess.region reg (Op.accessOffset (Op.ref .int [B] "offsets"))) t
         ((MaskOpt.none (dtype := .real)).Active t) := by
     intro t hframe reg hreg
     simp only [MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe]
     intro offsets hoffs i _
-    rw [show evalOp (Op.castIntToNat (Op.ref .int [B] "offsets")) t
+    rw [show evalOp (Op.accessOffset (Op.ref .int [B] "offsets")) t
         = some ⟨fun i => s.pids 0 * B + i.1.val⟩ from by
       simp [hframe .int [B] "offsets" rfl, hsm, BlockState.setReg]] at hoffs
     obtain rfl := Option.some_inj.mp hoffs

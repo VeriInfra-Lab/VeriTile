@@ -152,6 +152,7 @@ def Op.Closed : Op dtype shape → Prop
   | .expandDim _ _ => False
   | .ptrBase _ => False
   | .ptrAdd _ _ _ => False
+  | .ptrAddInt _ _ _ => False
   | .ptrSub _ _ _ => False
   | .makeBlockPtr _ _ _ _ _ _ => False
   | .makeBlockPtrDyn _ _ _ _ _ _ => False
@@ -301,6 +302,7 @@ def Op.ShapesValid : Op dtype shape → Prop
   | .expandDim _ a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .ptrBase _ => True
   | .ptrAdd _ ptr off => (TileShape.TritonValid (Op.shapeOf ptr) ∧ ptr.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf off) ∧ off.ShapesValid)
+  | .ptrAddInt _ ptr off => (TileShape.TritonValid (Op.shapeOf ptr) ∧ ptr.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf off) ∧ off.ShapesValid)
   | .ptrSub _ ptr off => (TileShape.TritonValid (Op.shapeOf ptr) ∧ ptr.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf off) ∧ off.ShapesValid)
   | .makeBlockPtr _ _ _ _ _ _ => True
   | .makeBlockPtrDyn _ base _ _ _ _ => (TileShape.TritonValid (Op.shapeOf base) ∧ base.ShapesValid)
