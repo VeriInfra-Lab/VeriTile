@@ -148,10 +148,12 @@ SoftmaxStable、OnlineSoftmax、StableLogSumExp 的 exp-sub，以及 LogExp 的�
 
 | ID | 规则 | 模式 | 状态 |
 |---|---|---|---|
-| ADD-COMMUTE | 加法交换 | \(a+b	o b+a\) | 由公理证明 |
-| MUL-COMMUTE | 乘法交换 | \(ab	o ba\) | 由公理证明 |
+| ADD-COMMUTE | 加法交换 | \(a+b\to b+a\) | 由公理证明 |
+| MUL-COMMUTE | 乘法交换 | \(ab\to ba\) | 由公理证明 |
 | MUL-ONE、DIV-ONE、EXP-ZERO、EXP-NEG-INF-SUB | 乘一、除一、指数特殊值 | | 公理不能证明；使用各自的判决行 |
-| ROUND-IDEM、BF16-WIDEN-RETURN、最大值的交换／结合／幂等、计数到 FP32 的后继转换 | | | 原先的 IEEE 证书已移除；只能按各自的判决行使用，没有判决行的不可用 |
+| ROUND-IDEM | 舍入幂等 | \(q(q(a))\to q(a)\) | 原先的 IEEE 证书已移除；只能按判决行使用 |
+| BF16-WIDEN-RETURN | bf16 提升到 fp32 再转回 | \(q_{bf16}(q_{fp32}(q_{bf16}(a)))\to q_{bf16}(a)\) | 原先的 IEEE 证书已移除；只能按判决行使用 |
+| 最大值的交换／结合／幂等、计数到 FP32 的后继转换 | | | 原先的 IEEE 证书已移除；只能按各自的判决行使用，没有判决行的不可用 |
 
 ### 2.2 需要按配置判定的数值变换
 

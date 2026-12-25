@@ -137,7 +137,7 @@ theorem empty_rows_have_no_execution {α : Type} [Inhabited α] (M : Algebra α)
       FP.Structural.exec M (twoPassLayerNormKernel "x" "gamma" "beta" "y" 0 8 1) s = none := by
   constructor <;>
     simp [FP.Structural.exec, fusedLayerNormKernel, twoPassLayerNormKernel,
-      ComputeKernel.surfaceBody, Nat.not_isPowerOfTwo_zero]
+      ComputeKernel.surfaceBody]
 
 #axiomsClean WelfordFPExecution.loop_run_with_pid
 #axiomsClean WelfordFPComparison.original_statistics

@@ -37,7 +37,10 @@ python3 scripts/check_docs.py                    # links and generated reference
 ```
 
 The core workflow builds the library and the three worked-example pairs on
-PRs/main pushes; its nightly/manual job runs the full library artifact audit.
+PRs/main pushes and runs the Python tests that need no Lean; its nightly/manual
+jobs build every worked example, run the Python tests that compile Lean and
+replay the full library artifact audit. Every `scripts/test_*.py` must be named
+by a workflow (`scripts.test_regression_registration` checks it).
 Corpus builds, source snapshots and per-module comparator replay run in a
 VeriTileBench checkout. See [the benchmark validation guide](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/documents/bench/current_source_acceptance.md)
 for its daily scope and commands. Official comparator tools and isolation are

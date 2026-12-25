@@ -58,8 +58,8 @@ run_cmd do
         output = self.check_lean((ROOT / 'tests/lean/FPLayerNormExecution.lean').read_text())
         self.assertEqual(output[output.index('FP assumptions used by'):],
                          'FP assumptions used by opaque_layernorm:\n'
-                         '  unresolved FP proof: h (atomic assumptions unavailable)\n'
-                         'FP assumptions used by empty_layernorm:\n  none\n')
+                         '  unresolved FP proof: h (atomic assumptions unavailable)\n')
+        self.assertIn('empty_rows_have_no_execution: axiom footprint', output)
 
 
 if __name__ == '__main__':

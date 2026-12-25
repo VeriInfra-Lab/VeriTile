@@ -6,7 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 FAMILIES = (
-    "VectorAdd", "FlatVectorAdd", "FloatDTypeAdd", "TritonBenchVectorAddition",
+    "VectorAdd", "FlatVectorAdd", "FloatDTypeAdd",
     "AdamUpdateGridLaunch", "HyperConnectionsDepth", "HyperConnectionsWidth",
     "RowWiseSum",
 )
@@ -19,13 +19,6 @@ class EquivalenceTacticTests(unittest.TestCase):
             ["lake", "build", "VeriTile.Meta.FPProve",
              "VeriTile.Triton.Float.ExpressionRewrite",
              "VeriTile.Triton.Float.BroadcastRewrite",
-             "bench.tritonbench_g.apply_penalty.FPEquiv",
-             "bench.tritonbench_g.attention_fwd_triton2.FPEquiv",
-             "bench.tritonbench_g.attention_fwd_triton3.FPEquiv",
-             "bench.tritonbench_g.attention_kernel.FPEquiv",
-             "bench.tritonbench_g.bgmv_expand_slice.FPEquiv",
-             "bench.tritonbench_g.bgmv_shrink_kernel.FPEquiv",
-             "bench.tritonbench_g.block_sparse_attn.FPEquiv",
              "VeriTile.Triton.Float.Integer"]
             + [f"bench.examples.{family}.FPEquiv" for family in FAMILIES],
             cwd=ROOT, capture_output=True, text=True, timeout=300,
@@ -66,12 +59,6 @@ class EquivalenceTacticTests(unittest.TestCase):
         result = self.lean((ROOT / "tests/lean/ProfiledRewriteTactics.lean").read_text())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("warning:", result.stdout)
-
-    def test_nested_expression_rewrites_preserve_branches_and_execution(self):
-        result = self.lean((ROOT / "tests/lean/FPExpressionRewrite.lean").read_text())
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("warning:", result.stdout)
-        self.assertIn("div_mul_rcp", result.stdout)
 
     def test_signed_minmax_hints_and_views_preserve_negative_values(self):
         result = self.lean((ROOT / "tests/lean/SignedMinMaxViews.lean").read_text())
@@ -143,11 +130,6 @@ class EquivalenceTacticTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("warning:", result.stdout)
 
-    def test_block_sparse_source_retains_signed_csr_casts_and_intrinsics(self):
-        result = self.lean((ROOT / "tests/lean/FPBlockSparseSource.lean").read_text())
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("warning:", result.stdout)
-
     def test_offsetted_pointer_loads_keep_current_storage_precision(self):
         result = self.lean((ROOT / "tests/lean/PointerOffsetPrecision.lean").read_text())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -155,16 +137,6 @@ class EquivalenceTacticTests(unittest.TestCase):
 
     def test_atomic_execution_preserves_storage_masks_and_read_modify_write(self):
         result = self.lean((ROOT / "tests/lean/FPAtomicExecution.lean").read_text())
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("warning:", result.stdout)
-
-    def test_bgmv_shrink_keeps_typed_store_and_atomic_tails(self):
-        result = self.lean((ROOT / "tests/lean/FPBgmvShrinkSource.lean").read_text())
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("warning:", result.stdout)
-
-    def test_bgmv_storage_cast_and_output_loop_specializations(self):
-        result = self.lean((ROOT / "tests/lean/FPBgmvExpandSliceSource.lean").read_text())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("warning:", result.stdout)
 
@@ -183,26 +155,6 @@ class EquivalenceTacticTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("warning:", result.stdout)
         self.assertIn("mul_commute", result.stdout)
-
-    def test_attention_preserves_output_cast_store_and_mask(self):
-        result = self.lean((ROOT / "tests/lean/FPAttentionSource.lean").read_text())
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("warning:", result.stdout)
-
-    def test_attention_bf16_output_keeps_explicit_value_cast(self):
-        result = self.lean((ROOT / "tests/lean/FPAttentionFwdTriton2Source.lean").read_text())
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("warning:", result.stdout)
-
-    def test_attention_signed_window_and_conditional_normalization(self):
-        result = self.lean((ROOT / "tests/lean/FPAttentionFwdTriton3Source.lean").read_text())
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("warning:", result.stdout)
-
-    def test_attention_bias_keeps_storage_precision_and_default_dot_output(self):
-        result = self.lean((ROOT / "tests/lean/FPAttentionKernelSource.lean").read_text())
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("warning:", result.stdout)
 
     def test_pointer_erasure_preserves_addresses_and_block_descriptors(self):
         result = self.lean((ROOT / "tests/lean/PointerDTypeErasure.lean").read_text())

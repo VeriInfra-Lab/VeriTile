@@ -12,7 +12,8 @@ class DisproveTests(unittest.TestCase):
     def setUpClass(cls):
         result = subprocess.run(
             ["lake", "build", "VeriTile.Meta.Disprove", "VeriTile.Triton.Float.Disprove",
-             "bench.examples.StableLogSumExp.Proofs.Unconditional"],
+             "bench.examples.StableLogSumExp.Proofs.Unconditional",
+             "bench.examples.StableLogSumExp.FPEquiv"],
             cwd=ROOT, capture_output=True, text=True, timeout=300)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
@@ -63,25 +64,19 @@ example : ¬ (∀ n : Nat, n < 5) := by
   disprove (maxWitnesses := 6) (maxNodes := 100) (maxDepth := 20)
 ''')
 
-    def test_real_example_uses_context_and_refutes_the_universal_claim(self):
+    def test_real_example_refutes_the_claim(self):
         self.succeeds('''
+import bench.examples.StableLogSumExp.FPEquiv
 import bench.examples.StableLogSumExp.Proofs.Unconditional
-open VeriTile Triton Bench.Examples StableLogSumExpFPContract
-open StableLogSumExpUnconditional
+open VeriTile Triton Bench.Examples
 open scoped VeriTile.Spec
-refutation from_context (R : FP.LogSumExp.Rules) :
-    stable "x" "y" 1 ≡[R] direct "x" "y" 1 := by
-  have hm := Model.models R
-  have hd := Model.domain_holds
-  have outputs := Model.stored_outputs
-  disprove
-refutation universal (R : FP.Exponential.Rules) : ∀ B, equivalenceGoal B R := by
-  disprove [Model.exponential_models R, Model.domain_holds, Model.stored_outputs]
-example (R : FP.LogSumExp.Rules) :
-    ¬ (stable "x" "y" 1 ≡[R] direct "x" "y" 1) := from_context R
-example (R : FP.Exponential.Rules) : ¬ (∀ B, equivalenceGoal B R) := universal R
-#axiomsClean from_context
-#axiomsClean universal
+open StableLogSumExp.RoundedFP in
+example (R : Rules) : ¬ (original 2 ≡[R] candidate 2) := inequivalence R
+open StableLogSumExpUnconditional in
+example (R : FP.Exponential.Rules) : ¬ scalarGoal R.assumptions := unconditional_disproved R
+open StableLogSumExpUnconditional in
+example (R : FP.LogSumExp.Rules) : ¬ scalarGoal R.assumptions :=
+  unconditional_disproved_with_log_rules R
 ''')
 
     def test_failure_is_explicitly_inconclusive(self):

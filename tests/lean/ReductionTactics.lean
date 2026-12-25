@@ -89,7 +89,7 @@ def readSum {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α :=
     omega
   simp [backward, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold, numeric,
     FP.Structural.bop, store, TileShape.allIndices, TileShape.eraseAxis, Region.cast,
-    ComputeDType.eraseDType, haddr, hrev, readSum, natLe, hlanes, hBlock, hBlock', hnonneg]
+    ComputeDType.eraseDType, haddr, hrev, readSum, hBlock, hBlock', hnonneg]
   intro r o hmiss
   exact (State.write_other _ output r (s.pids 0) o _ hmiss).trans rfl
 

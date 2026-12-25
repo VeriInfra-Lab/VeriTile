@@ -13,9 +13,9 @@ class ComparatorPreflightTests(unittest.TestCase):
             subprocess.CompletedProcess([], filesystem, stderr='no filesystem sandbox' if filesystem else ''),
             subprocess.CompletedProcess([], network, stderr='no TCP sandbox' if network else ''),
         ]
-        return patch('comparator_common.subprocess.run', side_effect=results)
+        return patch('scripts.comparator_common.subprocess.run', side_effect=results)
 
-    @patch('comparator_common.shutil.which', side_effect=lambda name: '/tools/' + name)
+    @patch('scripts.comparator_common.shutil.which', side_effect=lambda name: '/tools/' + name)
     def test_user_bus_filesystem_and_tcp_controls_are_required(self, _which):
         for systemd, filesystem, network in [
                 (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1)]:
@@ -33,14 +33,14 @@ class ComparatorPreflightTests(unittest.TestCase):
                 self.assertEqual(run.call_args_list[2].args[0],
                                  ['landrun', '--unrestricted-filesystem', '--rox', '/', '/tools/true'])
 
-    @patch('comparator_common.shutil.which', side_effect=lambda name: '/tools/' + name)
+    @patch('scripts.comparator_common.shutil.which', side_effect=lambda name: '/tools/' + name)
     def test_success_requires_all_three_probes(self, _which):
         with self.probe() as run:
             self.assertEqual(comparator_common.require_tools(), '/tools/comparator')
             self.assertEqual(run.call_count, 3)
 
-    @patch('comparator_common.shutil.which', return_value=None)
-    @patch('comparator_common.subprocess.run')
+    @patch('scripts.comparator_common.shutil.which', return_value=None)
+    @patch('scripts.comparator_common.subprocess.run')
     def test_missing_tool_cannot_reach_a_sandbox_probe(self, run, _which):
         with self.assertRaisesRegex(ValueError, 'Official comparator is required'):
             comparator_common.require_tools()

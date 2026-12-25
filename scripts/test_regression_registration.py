@@ -1,9 +1,10 @@
-"""Every Lean regression file is built by CI.
+"""Every Lean regression file is built by CI, and every Python test is run.
 
 `FinalRegressions` is the nightly set and `CoreRegressions` the pull-request
 set. A file under `tests/lean` that neither names is never compiled by CI.
 """
 from pathlib import Path
+import re
 import tomllib
 import unittest
 
@@ -30,6 +31,14 @@ class RegressionRegistrationTests(unittest.TestCase):
             self.assertTrue(part)
             self.assertEqual(len(part), len(set(part)))
             self.assertEqual(set(part) - nightly, set())
+
+    def test_every_python_test_is_named_by_a_workflow(self):
+        workflows = ''.join(path.read_text() for path in
+                            (ROOT / '.github/workflows').glob('*.yml'))
+        missing = sorted(path.stem for path in (ROOT / 'scripts').glob('test_*.py')
+                         if not re.search(rf'\b{path.stem}\b', workflows))
+        self.assertEqual(missing, [])
+
 
 
 if __name__ == '__main__':
