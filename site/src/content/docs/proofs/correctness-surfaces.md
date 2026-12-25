@@ -34,8 +34,12 @@ specification original_triton (xReg yReg : RegionName) (B g : Nat)
 
 `M` is not a rounding model, and it is not the rule table `R` of `≡[R]`: a
 `TritonConfig` holds the `debug` setting only. Their `Spec.Real` statements in
-`RealCorrect.lean` are the same claims with unbounded integers. Conditions on
-the mathematics (`0 < ε`, `tau ≠ 0`) stay separate premises. The imported
+`RealCorrect.lean` are the same claims with unbounded integers; there the one
+premise on a block length is `BlockSize B` (a power of two of at most 1048576,
+the lengths `tl.arange` accepts), which `Int32Indexable` also gives for each of
+its blocks. Positivity and the word bound follow from it and are not stated
+separately. Conditions on the mathematics (`0 < ε`, `tau ≠ 0`) stay separate
+premises. The imported
 TritonBench entries state `Spec.Real` only.
 
 Selected TritonBench-G entries use a genuine shared IO judgment with an

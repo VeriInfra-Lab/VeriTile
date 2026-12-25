@@ -42,6 +42,26 @@ def TritonConfig.model : TritonConfig → MachineModel
   | .default => .triton .triv
   | .debug => .tritonDebug .triv
 
+/-- A length `tl.arange` accepts in Triton 3.7.1: a power of two of at most
+1048576 (`tl.TRITON_MAX_TENSOR_NUMEL`). -/
+structure BlockSize (b : Nat) : Prop where
+  pow : b.isPowerOfTwo
+  le : b ≤ 1048576
+
+namespace BlockSize
+
+variable {b : Nat}
+
+theorem pos (h : BlockSize b) : 0 < b := by
+  obtain ⟨k, rfl⟩ := h.pow
+  exact Nat.two_pow_pos k
+
+/-- The length is a count that fits a 64-bit word. -/
+theorem lt_word (h : BlockSize b) : b < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h.le (by decide)
+
+end BlockSize
+
 /-- A launch that Triton 3.7.1 can index with int32 offsets. Every offset the
 kernel computes is below `extent`, which is at most `2^31`; each length in
 `blocks` is one `tl.arange` accepts, a power of two of at most 1048576
@@ -59,6 +79,9 @@ theorem block_pow (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ block
 
 theorem block_le (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) :
     b ≤ 1048576 := (h.block b hb).2
+
+theorem blockSize (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) :
+    BlockSize b := ⟨(h.block b hb).1, (h.block b hb).2⟩
 
 theorem block_pos (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) : 0 < b := by
   obtain ⟨k, rfl⟩ := h.block_pow hb

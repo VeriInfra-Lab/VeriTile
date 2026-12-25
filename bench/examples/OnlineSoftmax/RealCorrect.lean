@@ -33,17 +33,17 @@ open scoped VeriTile.Triton.KernelIO₁
 /-- Real correctness of the complete online source, including the output store
 and cell-level frame. The flat-memory specification below transports this result
 through the separately proved address bounds; both proofs are independent of FP admission. -/
-specification online_softmax_output_correctness (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N)
+specification online_softmax_output_correctness (N : Nat) (hBlock : BlockSize N)
     (s : BlockState) (xs : Fin N → ℝ) (hx : InputLoadedAt s "x" N xs) :
     Spec.Real (∃ t, exec ((onlineSoftmaxKernel "x" "y" N).eraseDType) s = some t ∧
       (∀ i : Fin N, t.readMem "y" (s.pid * N + i.val) =
-        Ext.fin (Real.exp (xs i - tileMax hN xs) / ∑ j, Real.exp (xs j - tileMax hN xs))) ∧
+        Ext.fin (Real.exp (xs i - tileMax hBlock.pos xs) / ∑ j, Real.exp (xs j - tileMax hBlock.pos xs))) ∧
       (∀ (r : RegionName) o, (r ≠ "y" ∨ ∀ i : Fin N, o ≠ s.pid * N + i.val) → t.mem r o = s.mem r o)) := by
   rw [RealSource.online_projection]
-  exact online_output_run (hBlock := hBlock) (hBlock' := hBlock') N hN s xs hx
+  exact online_output_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) N hBlock.pos s xs hx
 
 /-- The batch output equals the online recurrence normalization. The recurrence starts at M = -infinity, L = 0 and updates M_next = max(M, x), L_next = exp(M - M_next) * L + exp(x - M_next). -/
-specification online_softmax_correctness (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
+specification online_softmax_correctness (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (batchSoftmaxIO B ⊨ fun xs i =>
       Real.exp (xs i - (onlineSoftmaxM xs B).unbotD 0)
         / (onlineSoftmaxL xs B).unbotD 0) := by
@@ -56,15 +56,15 @@ specification online_softmax_correctness (B : Nat) (hBlock : B.isPowerOfTwo) (hB
     rw [halg]; exact batchSoftmax_traceSafe ⟨"x"⟩ ⟨"y"⟩ B bounds s h1 h2
   · intro s₀ xs hx
     rw [halg]
-    obtain ⟨s1, hexec, hval, hframe⟩ := batchSoftmax_region_run (hBlock := hBlock) (hBlock' := hBlock') B hB s₀ xs hx
+    obtain ⟨s1, hexec, hval, hframe⟩ := batchSoftmax_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) B hBlock.pos s₀ xs hx
     -- scratch is empty, so its frame side condition is vacuous
     exact ⟨s1, hexec, hval, fun r o hout _ => hframe r o hout⟩
 
 /-- Real softmax correctness for the complete pointer kernel, including successful
 execution, both input passes in bounds, all output stores and the flat-memory frame. -/
-specification online_softmax_flat_correctness (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N) :
+specification online_softmax_flat_correctness (N : Nat) (hBlock : BlockSize N) :
     Spec.Real (onlineSoftmaxIO N ⊨ fun xs i =>
-      Real.exp (xs i - tileMax hN xs) / ∑ j, Real.exp (xs j - tileMax hN xs)) := by
+      Real.exp (xs i - tileMax hBlock.pos xs) / ∑ j, Real.exp (xs j - tileMax hBlock.pos xs)) := by
   have halg : (onlineSoftmaxIO N).kernel.toAlgKernel =
       (RealSource.onlineSoftmaxKernel "x" "y" N).toAlgKernel :=
     congrArg ComputeKernel.toAlgKernel (RealSource.online_projection "x" "y" N)
@@ -74,7 +74,7 @@ specification online_softmax_flat_correctness (N : Nat) (hBlock : N.isPowerOfTwo
     rw [halg]; exact Memory.traceSafe "x" "y" N bounds s hx hy
   · intro s xs hx
     rw [halg]
-    obtain ⟨t, ht, hv, hf⟩ := online_output_run (hBlock := hBlock) (hBlock' := hBlock') N hN s xs hx
+    obtain ⟨t, ht, hv, hf⟩ := online_output_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) N hBlock.pos s xs hx
     exact ⟨t, ht, hv, fun r o h _ => hf r o h⟩
 
 #axiomsClean online_softmax_flat_correctness
@@ -85,7 +85,7 @@ end OnlineSoftmax.kernelIO
 #axiomsClean online_softmax_correct
 #axiomsClean online_softmax_output_correctness
 #stmtSurfaceSubset online_softmax_correctness ⊆
-  [Spec.Real, batchSoftmaxIO, VeriTile.Triton.KernelIO₁.Implements,
+  [VeriTile.Triton.BlockSize, Spec.Real, batchSoftmaxIO, VeriTile.Triton.KernelIO₁.Implements,
    VeriTile.Triton.KernelIO₁.Bin, VeriTile.Triton.KernelIO₁.Bout,
    onlineSoftmaxM, onlineSoftmaxL, VeriTile.Triton.Ext.unbotD, Zero.toOfNat0]
 

@@ -110,7 +110,7 @@ noncomputable def branchFormula (res : Tile .real [S, D]) (logits : Tile .real [
 
 specification mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ)
     (hShape : MatrixShapes S T D)
-    (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) (s : BlockState) :
+    (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOriginal S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "res_mix" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         ((residualFormula (readMatrix s "res" (s.pid * (S * D)) S D)
@@ -122,15 +122,15 @@ specification mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ)
         (r ≠ "res_mix" ∨ ∀ i : TileIndex [S, D], o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) →
         (r ≠ "branch_in" ∨ ∀ i : TileIndex [T, D], o ≠ s.pid * (T * D) + i.1.val * D + i.2.1.val) →
         t.mem r o = s.mem r o)) := by
-  have _residual := residual_domain hS hτ iters
-  have _branch := branch_domain hS hT hτ iters
+  have _residual := residual_domain (Nat.pos_of_isPowerOfTwo hShape.1) hτ iters
+  have _branch := branch_domain (Nat.pos_of_isPowerOfTwo hShape.1) (Nat.pos_of_isPowerOfTwo hShape.2.1) hτ iters
   exact matrix_original_run S T D iters tau hShape s
 
 #axiomsClean mhc_width_matrix_correct
 
 specification mhc_width_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
     (hShape : MatrixShapes S T D)
-    (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) (s : BlockState) :
+    (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOptimizedKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau) s = some t ∧
       (∀ i : TileIndex [S, D], t.readMem "res_mix" (s.pid * (S * D) + i.1.val * D + i.2.1.val) =
         ((residualFormula (readMatrix s "res" (s.pid * (S * D)) S D)
@@ -142,8 +142,8 @@ specification mhc_width_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
         (r ≠ "res_mix" ∨ ∀ i : TileIndex [S, D], o ≠ s.pid * (S * D) + i.1.val * D + i.2.1.val) →
         (r ≠ "branch_in" ∨ ∀ i : TileIndex [T, D], o ≠ s.pid * (T * D) + i.1.val * D + i.2.1.val) →
         t.mem r o = s.mem r o)) := by
-  have _residual := residual_domain hS hτ iters
-  have _branch := branch_domain hS hT hτ iters
+  have _residual := residual_domain (Nat.pos_of_isPowerOfTwo hShape.1) hτ iters
+  have _branch := branch_domain (Nat.pos_of_isPowerOfTwo hShape.1) (Nat.pos_of_isPowerOfTwo hShape.2.1) hτ iters
   exact matrix_optimized_run S T D iters tau hShape s
 
 #axiomsClean mhc_width_matrix_optimized_correct
@@ -154,14 +154,14 @@ open scoped VeriTile.Triton.KernelIO₃ₓ₂
 preserves every flat cell outside their output windows. -/
 specification mhc_width_matrix_flat_correctness (optimized : Bool)
     (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShapes S T D)
-    (hS : 0 < S) (hT : 0 < T) (hτ : tau ≠ 0) :
+    (hτ : tau ≠ 0) :
     Spec.Real (matrixIO optimized S T D iters tau ⊨ fun res hres hpre =>
       (fun i => ((residualFormula (matrixTile res) (matrixTile hres) tau iters).data
         (matrixIndex i)).unbotD 0,
        fun i => ((branchFormula (matrixTile res) (matrixTile hpre) tau iters).data
         (matrixIndex i)).unbotD 0)) := by
-  have _residual := residual_domain hS hτ iters
-  have _branch := branch_domain hS hT hτ iters
+  have _residual := residual_domain (Nat.pos_of_isPowerOfTwo hShape.1) hτ iters
+  have _branch := branch_domain (Nat.pos_of_isPowerOfTwo hShape.1) (Nat.pos_of_isPowerOfTwo hShape.2.1) hτ iters
   refine KernelIO₃ₓ₂.Implements.intro _ ?_ ?_ ?_
   · simpa only [matrixIO, apply_ite] using Memory.flattenOk optimized S T D iters tau
   · intro bounds s h1 h2 h3 h4 h5
@@ -169,7 +169,7 @@ specification mhc_width_matrix_flat_correctness (optimized : Bool)
     simpa only [matrixIO, apply_ite] using Memory.traceSafe optimized S T D iters tau bounds s h1 h2 h3 h4 h5
   · intro s xs ys zs hx hy hz
     simpa only [matrixIO, apply_ite, residualFormula, branchFormula] using
-      matrix_region_run optimized S T D iters tau hShape hS hT hτ s xs ys zs hx hy hz
+      matrix_region_run optimized S T D iters tau hShape (Nat.pos_of_isPowerOfTwo hShape.1) (Nat.pos_of_isPowerOfTwo hShape.2.1) hτ s xs ys zs hx hy hz
 
 #axiomsClean mhc_width_matrix_flat_correctness
 

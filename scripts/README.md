@@ -243,12 +243,8 @@ and validation receipts. A passing correspondence check is separate from
 Real/FP proof acceptance and GPU evidence.
 
 The `test_source_*.py` suites exercise explicit `Source-audit` adapters: constexpr branches, runtime scalar ABI bindings,
-materializations, pointer dtypes and extern/helper calls. Their frozen evidence
-is isolated under `scripts/fixtures/`; it is not a task-local JSON requirement
-or a current production registry under this core repository's `bench/`.
-See the [materialization fixtures](fixtures/source_materializations/README.md),
-[uniform fixtures](fixtures/source_uniform_materializations/README.md) and
-[control fixtures](fixtures/source_control_materializations/README.md).
+pointer dtypes and extern/helper calls. The materialization adapters and their
+frozen fixtures are tested in VeriTileBench, which owns the kernels that use them.
 Each adapter checks its selected source view and exact metadata/evidence;
 unselected branches, other precisions, native ABI admission and hardware
 behavior remain outside that comparison. Changed casts, stale source hashes,

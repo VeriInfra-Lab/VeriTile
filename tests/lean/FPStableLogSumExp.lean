@@ -148,7 +148,7 @@ theorem rebuilt_log_exp {α : Type} (M : Algebra α) (D : FP.Guarded.Domain α)
     (h : FP.LogSumExpShift.LogLibdeviceExp M D) : FP.LogSumExpShift.LogLibdeviceExp M D :=
   ⟨fun a ha => h.apply a ha⟩
 
-theorem rebuilt_count {α : Type} (M : Algebra α) (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
+theorem rebuilt_count {α : Type} (M : Algebra α) (N : Nat)
     (h : FP.WelfordInduction.CountConversion M N) : FP.WelfordInduction.CountConversion M N :=
   ⟨h.zero, fun i hi => h.successor i hi⟩
 

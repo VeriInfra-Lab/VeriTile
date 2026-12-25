@@ -43,28 +43,28 @@ example (nCol B : Nat) :
 -- of at most 2^20 lanes.
 section
 open scoped VeriTile.Triton.KernelIO₂
-example (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+example (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (VectorAdd.optimizedIO B ⊨ fun xs ys i => xs i + ys i) :=
-  VectorAdd.add_kernel_optimized_correctness B hBlock hBlock'
-example (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+  VectorAdd.add_kernel_optimized_correctness B hBlock
+example (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (FloatDTypeAddCorrect.optimizedIO B ⊨ fun xs ys i => xs i + ys i) :=
-  FloatDTypeAddCorrect.float_add_optimized_correctness B hBlock hBlock'
+  FloatDTypeAddCorrect.float_add_optimized_correctness B hBlock
 end
 
 section
 open scoped VeriTile.Triton.MaskedKernelIO₂
-example (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
+example (B n : Nat) (hBlock : BlockSize B) :
     Spec.Real (FlatVectorAdd.optimizedIO B n ⊨ fun xs ys i => xs i + ys i) :=
-  FlatVectorAdd.add_kernel_masked_optimized_correctness B n hBlock hBlock' hB
+  FlatVectorAdd.add_kernel_masked_optimized_correctness B n hBlock
 end
 
 section
 open scoped VeriTile.Triton.MaskedKernelIO₃ₓ₂
-example (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+example (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : BlockSize B) :
     Spec.Real (AdamUpdateGridLaunch.optimizedIO lr wd beta1 beta2 n B ⊨ fun p grad m =>
       (fun i => TiledOptimizer.lionParam (p i) (m i) (grad i) lr wd beta1,
        fun i => TiledOptimizer.lionMomentum (m i) (grad i) beta2)) :=
-  AdamUpdateGridLaunch.adam_update_optimized_correctness lr wd beta1 beta2 n B hBlock hBlock'
+  AdamUpdateGridLaunch.adam_update_optimized_correctness lr wd beta1 beta2 n B hBlock
 end
 
 section
@@ -86,12 +86,12 @@ end
 
 section
 open scoped VeriTile.Triton.KernelIO₁
-example (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
+example (nCol B : Nat) (hBlock : BlockSize B) :
     Spec.Real (RowWiseSum.reversedIO nCol B ⊨ fun xs _ => ∑ k, xs k) :=
-  RowWiseSum.rowWiseSum_reversed_correctness nCol B hBlock hBlock' hB
-example (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
-    Spec.Real (RowWiseMax.inlinedIO nCol B ⊨ fun xs _ => TiledReduction.tileMax hB xs) :=
-  RowWiseMax.rowWiseMax_inlined_correctness nCol B hBlock hBlock' hB
+  RowWiseSum.rowWiseSum_reversed_correctness nCol B hBlock
+example (nCol B : Nat) (hBlock : BlockSize B) :
+    Spec.Real (RowWiseMax.inlinedIO nCol B ⊨ fun xs _ => TiledReduction.tileMax hBlock.pos xs) :=
+  RowWiseMax.rowWiseMax_inlined_correctness nCol B hBlock
 end
 
 -- Real correctness must remain available without importing any of these

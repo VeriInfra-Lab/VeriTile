@@ -28,16 +28,18 @@ def batch (x y : RegionName) (N : Nat) : FP.Kernel₁ where
 def online (x y : RegionName) (N : Nat) : FP.Kernel₁ :=
   { batch x y N with io := (batch x y N).io.withKernel (onlineSoftmaxKernel x y N) }
 
+open VeriTile.Triton (BlockSize)
+
 /-- Both kernels terminate, store the same normalized output row, and
 preserve every other memory cell. The row length remains symbolic and positive;
 `R` records every numerical rule the proof uses. -/
-specification online_softmax_equiv (N : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N) (R : Rules) :
+specification online_softmax_equiv (N : Nat) (hBlock : BlockSize N) (R : Rules) :
     batch "x" "y" N ≡[R] online "x" "y" N := by
   apply Spec.FloatingPoint.ofNumerical
     (lhs := batch "x" "y" N) (rhs := online "x" "y" N)
     (structural := fun _ _ => False) rfl rfl
   apply FP.Kernel₁.ofExecution
-  exact output_equivalent (hBlock := hBlock) (hBlock' := hBlock') R "x" "y" N hN
+  exact output_equivalent (hBlock := hBlock.pow) (hBlock' := hBlock.le) R "x" "y" N hBlock.pos
 
 #print_fp_assumptions online_softmax_equiv
 #guard_msgs (drop info) in

@@ -42,10 +42,10 @@ class FPEquationalTests(unittest.TestCase):
         self.assertEqual(self.lean((ROOT / "tests/lean/FPAdmissionCoverage.lean").read_text()), "")
 
     def test_kernel_proof_is_independent_and_reports_used_admitted_atoms(self):
-        source = (ROOT / "bench/examples/RowWiseSum/FPEquiv.lean").read_text() + '''
+        source = (ROOT / "bench/examples/RowWiseSum/Proofs/LegacyFPEquiv.lean").read_text() + '''
 open Lean Elab Command in
 run_cmd do
-  if (← getEnv).contains `VeriTile.Bench.Examples.RowWiseSum.rowWiseSumIO then
+  if (← getEnv).contains `VeriTile.Bench.Examples.RowWiseSum.rowWiseSum_correctness then
     throwError "FP proof imported its real correctness counterpart"
 '''
         output = self.lean(source)
@@ -56,7 +56,7 @@ run_cmd do
         self.assertIn("\n  add_assoc\n", output)
         self.assertIn("\n  add_zero\n", output)
 
-    def test_same_original_source_and_symbolic_dimensions_including_zero(self):
+    def test_same_original_source_and_symbolic_dimensions(self):
         self.lean('''
 import bench.examples.RowWiseSum.RealCorrect
 import bench.examples.RowWiseSum.FPEquiv
@@ -66,12 +66,9 @@ open scoped VeriTile.Spec
 example (nCol B : Nat) :
     (RowWiseSum.rowWiseSumIO nCol B).kernel =
       (RowWiseSumFPEquiv.originalIO nCol B).kernel := rfl
-example (nCol B : Nat) (R : RowWiseSumFPEquiv.Rules) :
+example (nCol B : Nat) (hBlock : BlockSize B) (R : RowWiseSumFPEquiv.Rules) :
     RowWiseSumFPEquiv.original nCol B ≡[R] RowWiseSumFPEquiv.reversed nCol B :=
-  RowWiseSumFPEquiv.rowwise_sum_equiv nCol B R
-example (nCol : Nat) (R : RowWiseSumFPEquiv.Rules) :
-    RowWiseSumFPEquiv.original nCol 0 ≡[R] RowWiseSumFPEquiv.reversed nCol 0 :=
-  RowWiseSumFPEquiv.rowwise_sum_equiv nCol 0 R
+  RowWiseSumFPEquiv.rowwise_sum_equiv nCol B hBlock R
 ''')
 
     def test_opaque_execution_premises_are_not_reported_as_no_atoms(self):

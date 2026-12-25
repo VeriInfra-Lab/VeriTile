@@ -4,6 +4,7 @@ import bench.examples.StableLogSumExp.Kernels
 import bench.examples.StableLogSumExp.Proofs.FP
 import VeriTile.Triton.Float.Kernel
 import VeriTile.Meta.StatementAudit
+import VeriTile.Triton.Float.TritonSpec
 
 /-!
 FP equivalence of optimizedLSEKernel and the unchanged directLSEKernel in
@@ -45,11 +46,11 @@ def optimized (x y : RegionName) (B : Nat) : FP.Kernel₁ :=
   { original x y B with io := optimizedIO x y B }
 
 /-- Actual source-to-source equivalence from the numerical rules in `R`, including the conditional log rules. -/
-specification logsumexp_equiv (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (R : FP.LogSumExp.Rules) :
+specification logsumexp_equiv (B : Nat) (hBlock : BlockSize B) (R : FP.LogSumExp.Rules) :
     optimized "x" "y" B ≡[R] original "x" "y" B := by
   apply Spec.FloatingPoint.ofNumerical (lhs := optimized "x" "y" B)
     (rhs := original "x" "y" B) (structural := fun _ _ => False) rfl rfl
-  exact candidate_equivalent (hBlock := hBlock) (hBlock' := hBlock') B hB R
+  exact candidate_equivalent (hBlock := hBlock.pow) (hBlock' := hBlock.le) B hBlock.pos R
 
 #print_fp_assumptions logsumexp_equiv
 #guard_msgs (drop info) in

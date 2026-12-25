@@ -3,6 +3,7 @@ import bench.examples.LogExp.Kernels
 import bench.examples.LogExp.Proofs.Real
 import VeriTile.Triton.Memory.KernelSpec.Basic
 import VeriTile.Meta.StatementAudit
+import VeriTile.Triton.Float.TritonSpec
 
 /-! Real correctness of the sources in Kernels.lean.
 IO contracts and mathematical formulas are stated below; execution and memory
@@ -16,24 +17,26 @@ open scoped VeriTile.Triton.KernelIO₁
 
 set_option maxHeartbeats 1600000
 
+open VeriTile.Triton (BlockSize)
+
 /-- The original log-exp source implements the identity function over ℝ. -/
-specification original_correct (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+specification original_correct (xReg yReg : RegionName) (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (originalIO xReg yReg B ⊨ fun xs i => xs i) := by
   refine KernelIO₁.Implements.intro _ (original_flattenOk xReg yReg B) ?_ ?_
   · intro bounds s hx hy _
     exact original_traceSafe xReg yReg B bounds s hx hy
   · intro s xs hx
-    obtain ⟨t, ht, hv, hf⟩ := original_run (hBlock := hBlock) (hBlock' := hBlock') xReg yReg B s xs hx
+    obtain ⟨t, ht, hv, hf⟩ := original_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) xReg yReg B s xs hx
     exact ⟨t, ht, hv, fun r o ho _ => hf r o ho⟩
 
 /-- The piecewise candidate implements the same identity function over ℝ. -/
-specification optimized_correct (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) :
+specification optimized_correct (xReg yReg : RegionName) (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (optimizedIO xReg yReg B ⊨ fun xs i => xs i) := by
   refine KernelIO₁.Implements.intro _ (optimized_flattenOk xReg yReg B) ?_ ?_
   · intro bounds s hx hy _
     exact optimized_traceSafe xReg yReg B bounds s hx hy
   · intro s xs hx
-    obtain ⟨t, ht, hv, hf⟩ := optimized_run (hBlock := hBlock) (hBlock' := hBlock') xReg yReg B s xs hx
+    obtain ⟨t, ht, hv, hf⟩ := optimized_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) xReg yReg B s xs hx
     exact ⟨t, ht, hv, fun r o ho _ => hf r o ho⟩
 
 #guard_msgs (drop info) in

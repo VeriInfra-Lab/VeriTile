@@ -18,30 +18,32 @@ open VeriTile.Bench.Examples.SoftmaxReciprocal.Kernels
 open VeriTile Triton Triton.TiledSoftmax
 open scoped VeriTile.Triton.KernelIO₁
 
-specification softmax_div_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
+open VeriTile.Triton (BlockSize)
+
+specification softmax_div_correct (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (divIO B ⊨ fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j)) := by
   have halg : (divIO B).kernel.toAlgKernel = (divMathKernel "x" "y" B).toAlgKernel := by
     simp [divIO, ComputeKernel.toAlgKernel, div_projection]
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
   · rw [halg]; exact div_flattenOk "x" "y" B
   · intro bounds s hx hy _
-    rw [halg]; exact div_traceSafe "x" "y" B hB bounds s hx hy
+    rw [halg]; exact div_traceSafe "x" "y" B hBlock.pos bounds s hx hy
   · intro s xs hx
     rw [halg]
-    obtain ⟨s1, he, hv, hf⟩ := div_region_run (hBlock := hBlock) (hBlock' := hBlock') B hB s xs hx
+    obtain ⟨s1, he, hv, hf⟩ := div_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) B hBlock.pos s xs hx
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
-specification softmax_reciprocal_correct (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) :
+specification softmax_reciprocal_correct (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (recipIO B ⊨ fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j)) := by
   have halg : (recipIO B).kernel.toAlgKernel = (recipMathKernel "x" "y" B).toAlgKernel := by
     simp [recipIO, ComputeKernel.toAlgKernel, recip_projection]
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
   · rw [halg]; exact recip_flattenOk "x" "y" B
   · intro bounds s hx hy _
-    rw [halg]; exact recip_traceSafe "x" "y" B hB bounds s hx hy
+    rw [halg]; exact recip_traceSafe "x" "y" B hBlock.pos bounds s hx hy
   · intro s xs hx
     rw [halg]
-    obtain ⟨s1, he, hv, hf⟩ := recip_region_run (hBlock := hBlock) (hBlock' := hBlock') B hB s xs hx
+    obtain ⟨s1, he, hv, hf⟩ := recip_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) B hBlock.pos s xs hx
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
 #guard_msgs (drop info) in

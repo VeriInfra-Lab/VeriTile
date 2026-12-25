@@ -81,9 +81,9 @@ specification online_softmax_triton (B g : Nat) (M : TritonConfig) (h : Int32Ind
       Real.exp (xs i - (onlineSoftmaxM xs B).unbotD 0) / (onlineSoftmaxL xs B).unbotD 0 :=
   match M with
   | .default => online_softmax_triton_default B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
   | .debug => online_softmax_triton_debug B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
 
 /-- `onlineSoftmaxIO` launched on a grid of `g` programs. -/
 def onlineGridIO (N g : Nat) : KernelIO₁ := { onlineSoftmaxIO N with grid := some g }
@@ -138,14 +138,14 @@ private theorem online_softmax_flat_triton_debug (N g : Nat) (hBlock : N.isPower
 (`debug=False`). Its loop reads `pid * N + i` one element at a time and its
 second pass reads `pid * N + tl.arange(0, N)`: correct over the reals with Triton 3.7.1's integers, with `debug`
 off and on. -/
-specification online_softmax_flat_triton (N g : Nat) (M : TritonConfig) (h : Int32Indexable (g * N) [N]) (hN : 0 < N) :
+specification online_softmax_flat_triton (N g : Nat) (M : TritonConfig) (h : Int32Indexable (g * N) [N]) :
     onlineGridIO N g ⊨[M] fun xs i =>
-      Real.exp (xs i - tileMax hN xs) / ∑ j, Real.exp (xs j - tileMax hN xs) :=
+      Real.exp (xs i - tileMax (h.block_pos (List.mem_singleton.mpr rfl)) xs) / ∑ j, Real.exp (xs j - tileMax (h.block_pos (List.mem_singleton.mpr rfl)) xs) :=
   match M with
   | .default => online_softmax_flat_triton_default N g
-      (h.block_pow (by simp)) (h.block_le (by simp)) hN (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
   | .debug => online_softmax_flat_triton_debug N g
-      (h.block_pow (by simp)) (h.block_le (by simp)) hN (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

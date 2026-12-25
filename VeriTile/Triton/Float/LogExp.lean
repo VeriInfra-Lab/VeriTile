@@ -258,7 +258,7 @@ theorem apply_log_exp_cancel (backend : Backend) {α : Type} [Inhabited α] (R :
   have h := hM.2 _ _ (derive R (.log_exp_cancel backend) selected) t ht hg hg
   cases backend <;> simp only [Atom.lhs, Atom.rhs, assignOutput, run, step, evalExpr,
     evalComputeOp, expression, Backend.log, Backend.exp, evalOp_unfold, useIdentity, absolute, input,
-    ComputeDType.eraseDType, fragmentAlgebra, numeric, numericLt, numericLe, hlt, hle,
+    ComputeDType.eraseDType, fragmentAlgebra, numericLt, numericLe, hlt, hle,
     State.setReg_same, t] at h
   all_goals
     simp [State.setReg, bop, referenceValue, value, Backend.logOp] at h ⊢

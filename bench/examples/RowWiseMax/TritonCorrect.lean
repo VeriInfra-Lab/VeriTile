@@ -94,13 +94,13 @@ private theorem rowWiseMax_triton_debug (nCol B g : Nat) (hBlock : B.isPowerOfTw
 /-- The row-wise max: correct over the reals with Triton 3.7.1's integers, with `debug`
 off and on. -/
 specification rowWiseMax_triton (nCol B g : Nat)
-    (M : TritonConfig) (h : Int32Indexable (max ((g - 1) * nCol) nCol + 1) [B]) (hB : 0 < B) :
-    rowWiseMaxGridIO nCol B g ⊨[M] fun xs _ => TiledReduction.tileMax hB xs :=
+    (M : TritonConfig) (h : Int32Indexable (max ((g - 1) * nCol) nCol + 1) [B]) :
+    rowWiseMaxGridIO nCol B g ⊨[M] fun xs _ => TiledReduction.tileMax (h.block_pos (List.mem_singleton.mpr rfl)) xs :=
   match M with
   | .default => rowWiseMax_triton_default nCol B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) hB (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
   | .debug => rowWiseMax_triton_debug nCol B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) hB (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
 
 /-- The inlined row-wise max under Triton 3.7.1's default integer semantics. -/
 private theorem rowWiseMax_inlined_triton_default (nCol B g : Nat) (hBlock : B.isPowerOfTwo)
@@ -122,13 +122,13 @@ private theorem rowWiseMax_inlined_triton_debug (nCol B g : Nat) (hBlock : B.isP
 /-- The inlined row-wise max: correct over the reals with Triton 3.7.1's integers, with `debug`
 off and on. -/
 specification rowWiseMax_inlined_triton (nCol B g : Nat)
-    (M : TritonConfig) (h : Int32Indexable (max ((g - 1) * nCol) nCol + 1) [B]) (hB : 0 < B) :
-    inlinedGridIO nCol B g ⊨[M] fun xs _ => TiledReduction.tileMax hB xs :=
+    (M : TritonConfig) (h : Int32Indexable (max ((g - 1) * nCol) nCol + 1) [B]) :
+    inlinedGridIO nCol B g ⊨[M] fun xs _ => TiledReduction.tileMax (h.block_pos (List.mem_singleton.mpr rfl)) xs :=
   match M with
   | .default => rowWiseMax_inlined_triton_default nCol B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) hB (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
   | .debug => rowWiseMax_inlined_triton_debug nCol B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) hB (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.lt_of_lt (by omega)) (h.lt_of_lt (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

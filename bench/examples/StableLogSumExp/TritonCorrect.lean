@@ -73,9 +73,9 @@ specification direct_logsumexp_triton (B g : Nat) (M : TritonConfig) (h : Int32I
     directGridIO B g ⊨[M] fun xs _ => Real.log (∑ i, Real.exp (xs i)) :=
   match M with
   | .default => direct_logsumexp_triton_default B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
   | .debug => direct_logsumexp_triton_debug B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
 
 /-- `optimizedIO` launched on a grid of `g` programs. -/
 def optimizedGridIO (B g : Nat) : KernelIO₁ := { optimizedIO B with grid := some g }
@@ -116,9 +116,9 @@ specification optimized_logsumexp_triton (B g : Nat) (M : TritonConfig) (h : Int
     optimizedGridIO B g ⊨[M] fun xs _ => Real.log (∑ i, Real.exp (xs i)) :=
   match M with
   | .default => optimized_logsumexp_triton_default B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
   | .debug => optimized_logsumexp_triton_debug B g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.block_pos (List.mem_singleton.mpr rfl)) (h.le_of_le (by omega)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

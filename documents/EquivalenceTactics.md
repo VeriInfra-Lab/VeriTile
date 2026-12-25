@@ -252,9 +252,9 @@ FP assumptions used by rowwise_sum_equiv:
 Run `python3 -m unittest scripts.test_equiv_tactics` for the tactic regressions.
 They cover decomposition, composition, missing admissions, retained guards,
 precision, casts, masks, the existing output/reduction adapter, and contextual
-matrix rewrites with shifted prefixes and multiple sites. Run
-`python3 -m unittest scripts.test_fp_guarded_examples` for program-point domains,
-intermediate-value rejection and successful execution witnesses.
+matrix rewrites with shifted prefixes and multiple sites. The guarded examples
+(program-point domains, intermediate-value rejection and successful execution
+witnesses) are tested in VeriTileBench.
 
 ## Checked refutation with `refutation` and `disprove`
 
