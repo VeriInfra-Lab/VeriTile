@@ -57,14 +57,9 @@ specification adam_update_optimized_correctness (lr wd beta1 beta2 : ℝ) (n B :
        fun i => TiledOptimizer.lionMomentum (expAvg i) (grad i) beta2)) := by
   refine MaskedKernelIO₃ₓ₂.Implements.intro _
     (by simp [optimizedIO, adamIO]) (by simp [optimizedIO, adamIO]) ?_ ?_ ?_
-  · simp [optimizedIO, optimizedKernel, commuted_updateKernel, Kernel.FlattenOk,
-      StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+  · exact optimized_flattenOk lr wd beta1 beta2 n B
   · intro bounds s h1 h2 h3 _ _
-    simpa [optimizedIO, adamIO, Kernel.TraceSafe, optimizedKernel, commuted_updateKernel, update_fn_kernel,
-      Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
-      MemAccess.SafeAt, stepStmt, evalOp.eq_def,
-      Tile.bop, NumericDType.add, Ext.add_comm', Tile.ptrLanesValid_iff]
-      using update_fn_kernel_traceSafe "p" "grad" "exp_avg" lr wd beta1 beta2 n B bounds s h1 h2 h3
+    exact optimized_traceSafe lr wd beta1 beta2 n B bounds s h1 h2 h3
   · intro s xs ys zs hx hy hz
     change ∃ s1, exec (optimizedKernel lr wd beta1 beta2 n B).toAlgKernel s = some s1 ∧ _
     rw [optimized_exec]

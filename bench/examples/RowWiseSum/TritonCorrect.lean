@@ -8,7 +8,7 @@ rounding is not part of these statements. -/
 
 namespace VeriTile.Bench.Examples.RowWiseSum
 open VeriTile Triton
-open scoped VeriTile.Triton.Standard.KernelIO₁
+open scoped VeriTile.Triton.KernelIO₁
 
 /-- The sum of the program's row. -/
 specification rowWiseSum_triton (nCol B : Nat) (M : TritonConfig) :

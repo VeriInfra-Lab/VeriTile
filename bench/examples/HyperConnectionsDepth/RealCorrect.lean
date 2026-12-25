@@ -63,15 +63,9 @@ specification mhc_depth_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
   have _domain := scalar_domain hτ
   refine KernelIO₃.Implements.intro _
     ?_ ?_ ?_
-  · simp [optimizedKernel, Kernel.FlattenOk,
-      StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+  · exact optimized_flattenOk tau
   · intro bounds s h1 h2 h3 h4 _
-    simpa [optimizedIO, mhcDepthIO, Kernel.TraceSafe, optimizedKernel, scalarKernel, mhcDepthConnectionKernel,
-      Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
-      MemAccess.SafeAt, stepStmt, evalOp.eq_def,
-      Region.cast, Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
-      NumericDType.div, add_comm, Ext.add_comm', hτ]
-      using mhcDepth_traceSafe tau bounds s h1 h2 h3 h4
+    exact optimized_traceSafe tau hτ bounds s h1 h2 h3 h4
   · intro s resMix branchOut hPost h1 h2 h3
     change ∃ s1, exec (optimizedKernel tau).toAlgKernel s = some s1 ∧ _
     rw [optimized_exec _ hτ]

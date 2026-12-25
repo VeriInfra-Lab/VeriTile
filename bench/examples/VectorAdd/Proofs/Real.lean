@@ -215,6 +215,21 @@ theorem optimized_exec (B : Nat) (s : BlockState) :
   simp [optimizedKernel,add_commuted_kernel, add_kernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, add_comm, Ext.add_comm']
 
+theorem optimized_flattenOk (B : Nat) :
+    (optimizedKernel B).toAlgKernel.FlattenOk := by
+  simp [optimizedKernel,add_commuted_kernel, Kernel.FlattenOk,
+    StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+
+theorem optimized_traceSafe (B : Nat) (bounds : RegionBounds) (s : BlockState)
+    (h1 : s.pid * B + B ≤ bounds "x") (h2 : s.pid * B + B ≤ bounds "y")
+    (h3 : s.pid * B + B ≤ bounds "out") :
+    (optimizedKernel B).toAlgKernel.TraceSafe bounds s := by
+  simpa [Kernel.TraceSafe, optimizedKernel,add_commuted_kernel, add_kernel,
+    Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
+    MemAccess.SafeAt, stepStmt, evalOp.eq_def,
+    Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, add_comm, Ext.add_comm']
+    using addKernel_traceSafe "x" "y" "out" B bounds s h1 h2 h3
+
 end Optimized
 
 end VeriTile.Bench.Examples.VectorAdd

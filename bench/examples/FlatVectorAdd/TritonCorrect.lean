@@ -8,7 +8,7 @@ rounding is not part of these statements. -/
 
 namespace VeriTile.Bench.Examples.FlatVectorAdd
 open VeriTile Triton
-open scoped VeriTile.Triton.Standard.MaskedKernelIO₂
+open scoped VeriTile.Triton.MaskedKernelIO₂
 
 /-- `x + y` on the active lanes. -/
 specification flat_add_triton (B n : Nat) (M : TritonConfig) :

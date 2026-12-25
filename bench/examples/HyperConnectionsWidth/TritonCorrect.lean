@@ -10,7 +10,7 @@ noncomputable section
 
 namespace VeriTile.Bench.Examples.HyperConnectionsWidth
 open VeriTile Triton
-open scoped VeriTile.Triton.Standard.KernelIO₃ₓ₂
+open scoped VeriTile.Triton.KernelIO₃ₓ₂
 
 /-- The scalar kernel. -/
 specification mhc_width_triton (tau : ℝ) (hτ : tau ≠ 0) (M : TritonConfig) :
@@ -30,7 +30,7 @@ end VeriTile.Bench.Examples.HyperConnectionsWidth
 
 namespace VeriTile.Bench.Examples.HyperConnectionsWidth.MatrixCorrect
 open VeriTile Triton LogSinkhorn
-open scoped VeriTile.Triton.Standard.KernelIO₃ₓ₂
+open scoped VeriTile.Triton.KernelIO₃ₓ₂
 
 /-- Both matrix kernels. -/
 specification mhc_width_matrix_triton (optimized : Bool) (S T D iters : Nat) (tau : ℝ)

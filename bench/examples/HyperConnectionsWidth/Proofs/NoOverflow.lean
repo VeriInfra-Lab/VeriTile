@@ -64,39 +64,6 @@ attribute [local simp] ComputeKernel.toAlgorithm?
 
 set_option linter.unusedSimpArgs false
 
-private theorem fit {sh : TileShape} (v : TileIndex sh → Int) (n : TileIndex sh → Nat)
-    (hv : ∀ i, v i = (n i : Int)) (h : ∀ i, n i < 2147483648) :
-    IntCheck.fitAll .strict (IntType.i32 : IntCheck) v = some v :=
-  IntCheck.fitAll_strict_of_natImage _ _ (by decide) (by decide) n hv fun i => by
-    simp only [IntCheck.i32_hi]
-    have := h i
-    omega
-
-/-- The int32 offsets of a row-major `A × B` window at `base`: every partial
-sum Triton computes lies below `base + A * B`. -/
-private theorem window_fits (baseZ : Int) (base A B : Nat) (hbase : baseZ = (base : Int))
-    (hB : 0 < B) (hw : base + A * B ≤ 2147483648) :
-    IntCheck.fitAll .strict (IntType.i32 : IntCheck)
-          (fun i : TileIndex [A, 1] => ((i.1.val : Nat) : Int) * (B : Int)) =
-        some (fun i : TileIndex [A, 1] => ((i.1.val : Nat) : Int) * (B : Int)) ∧
-      IntCheck.fitAll .strict (IntType.i32 : IntCheck)
-          (fun i : TileIndex [A, 1] => baseZ + ((i.1.val : Nat) : Int) * (B : Int)) =
-        some (fun i : TileIndex [A, 1] => baseZ + ((i.1.val : Nat) : Int) * (B : Int)) ∧
-      IntCheck.fitAll .strict (IntType.i32 : IntCheck)
-          (fun i : TileIndex [A, B] =>
-            baseZ + ((i.1.val : Nat) : Int) * (B : Int) + ((i.2.1.val : Nat) : Int)) =
-        some (fun i : TileIndex [A, B] =>
-            baseZ + ((i.1.val : Nat) : Int) * (B : Int) + ((i.2.1.val : Nat) : Int)) := by
-  subst hbase
-  have hlt : ∀ (a : Fin A) (b : Fin B), base + a.val * B + b.val < 2147483648 := fun a b =>
-    lt_of_lt_of_le (TraceProofs.matrix_offset_lt base A B a b) hw
-  refine ⟨fit _ (fun i => i.1.val * B) (fun _ => by push_cast; rfl) fun i => ?_,
-    fit _ (fun i => base + i.1.val * B) (fun _ => by push_cast; rfl) fun i => ?_,
-    fit _ (fun i => base + i.1.val * B + i.2.1.val) (fun _ => by push_cast; rfl)
-      fun i => hlt i.1 i.2.1⟩
-  · have := hlt i.1 ⟨0, hB⟩; simp only at this ⊢; omega
-  · have := hlt i.1 ⟨0, hB⟩; simp only at this ⊢; omega
-
 /-- The named sizes are int32 beside the tensors they meet: `D`, `S`, `T`,
 `S * D` and `T * D`. Triton rejects a larger one. -/
 private theorem const_fits {S T D : Nat} (hShape : MatrixShapes S T D) :
@@ -109,11 +76,6 @@ private theorem const_fits {S T D : Nat} (hShape : MatrixShapes S T D) :
   simp only [Tile.scalar, IntCheck.i32_hi]
   simp only [List.mem_cons, List.mem_nil_iff, or_false] at hv
   rcases hv with rfl | rfl | rfl | rfl | rfl <;> omega
-
-private theorem scalar_fits (z : Int) (v : Nat) (hz : z = (v : Int)) (h : v < 2147483648) :
-    IntCheck.fitAll .strict (IntType.i32 : IntCheck) (Tile.scalar z : Tile .int []).data =
-      some (Tile.scalar z : Tile .int []).data :=
-  fit _ (fun _ => v) (fun _ => hz) fun _ => h
 
 private theorem body_strict_eq (A B : Nat) (t : BlockState) :
     stepStmtsR (MachineModel.strict .triv) (LogSinkhorn.body A B) t = stepStmts (LogSinkhorn.body A B) t := by
@@ -162,15 +124,15 @@ theorem matrix_agree (optimized : Bool) (S T D iters : Nat) (tau : ℝ)
   have pT := Nat.pos_of_isPowerOfTwo hT
   have pD := Nat.pos_of_isPowerOfTwo hD
   simp only [BlockState.pid_eq] at hres hbranch
-  obtain ⟨r1, r2, r3⟩ := window_fits ((s.pids 0 : Int) * ((S : Int) * (D : Int))) (s.pids 0 * (S * D)) S D
+  obtain ⟨r1, r2, r3⟩ := rowMajor_i32 ((s.pids 0 : Int) * ((S : Int) * (D : Int))) (s.pids 0 * (S * D)) S D
     (by push_cast; rfl) pD hres
-  obtain ⟨b1, b2, b3⟩ := window_fits ((s.pids 0 : Int) * ((T : Int) * (D : Int))) (s.pids 0 * (T * D)) T D
+  obtain ⟨b1, b2, b3⟩ := rowMajor_i32 ((s.pids 0 : Int) * ((T : Int) * (D : Int))) (s.pids 0 * (T * D)) T D
     (by push_cast; rfl) pD hbranch
-  obtain ⟨h1, -, h3⟩ := window_fits 0 0 S S (by simp) pS (by omega)
-  obtain ⟨p1, -, p3⟩ := window_fits 0 0 S T (by simp) pT (by omega)
-  have rs := scalar_fits ((s.pids 0 : Int) * ((S : Int) * (D : Int))) (s.pids 0 * (S * D))
+  obtain ⟨h1, -, h3⟩ := rowMajor_i32 0 0 S S (by simp) pS (by omega)
+  obtain ⟨p1, -, p3⟩ := rowMajor_i32 0 0 S T (by simp) pT (by omega)
+  have rs := fitAll_i32_scalar ((s.pids 0 : Int) * ((S : Int) * (D : Int))) (s.pids 0 * (S * D))
     (by push_cast; rfl) (by nlinarith)
-  have bs := scalar_fits ((s.pids 0 : Int) * ((T : Int) * (D : Int))) (s.pids 0 * (T * D))
+  have bs := fitAll_i32_scalar ((s.pids 0 : Int) * ((T : Int) * (D : Int))) (s.pids 0 * (T * D))
     (by push_cast; rfl) (by nlinarith)
   simp only [zero_add] at h3 p3
   cases optimized

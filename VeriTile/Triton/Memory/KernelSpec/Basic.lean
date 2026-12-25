@@ -45,10 +45,6 @@ structure KernelIO₂ where
   proves the kernel's actual store cast matches. `.real` (the default)
   means an unrounded store — the exact relation `⊨` ignores this field. -/
   outDType : FloatDType := .real
-  /-- The launch grid, when the contract bounds it: every program index is
-  below it. Only the machine-model relation `⊨[M]` reads it; Triton's
-  32-bit index arithmetic needs it (`grid * B ≤ 2^31`). -/
-  grid : Option Nat := none
 
 namespace KernelIO₂
 
@@ -272,7 +268,6 @@ def ImplementsR (io : KernelIO₂) (R : MachineModel)
     A.regions = [io.in1, io.in2, io.out] →
     (∀ r, r ∉ A.regions → A.extent r = 0) →
   ∀ pid : Nat,
-    (∀ g, io.grid = some g → pid < g) →
     io.read1 pid + io.B ≤ A.extent io.in1 →
     io.read2 pid + io.B ≤ A.extent io.in2 →
     io.write pid + io.B ≤ A.extent io.out →
@@ -305,13 +300,11 @@ theorem ImplementsR.intro (io : KernelIO₂) {R : MachineModel}
     {f : (Fin io.B → ℝ) → (Fin io.B → ℝ) → Fin io.B → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
     (hts : ∀ (bounds : RegionBounds) (s : BlockState),
-      (∀ g, io.grid = some g → s.pid < g) →
       io.read1 s.pid + io.B ≤ bounds io.in1 →
       io.read2 s.pid + io.B ≤ bounds io.in2 →
       io.write s.pid + io.B ≤ bounds io.out →
       (io.kernel.toAlgKernel).TraceSafeR R bounds s)
     (hrun : ∀ (s₀ : BlockState) (xs ys : Fin io.B → ℝ),
-      (∀ g, io.grid = some g → s₀.pid < g) →
       (∀ j : Fin io.B, s₀.readMem io.in1 (io.read1 s₀.pid + j.val) = xs j) →
       (∀ j : Fin io.B, s₀.readMem io.in2 (io.read2 s₀.pid + j.val) = ys j) →
       ∃ s1, execR R (io.kernel.toAlgKernel) s₀ = some s1
@@ -322,11 +315,11 @@ theorem ImplementsR.intro (io : KernelIO₂) {R : MachineModel}
             (r ≠ io.out ∨ ∀ j : Fin io.B, o ≠ io.write s₀.pid + j.val) →
             s1.mem r o = s₀.mem r o)) :
     io.ImplementsR R f := by
-  intro A hd hregs hcov pid hgrid h1 h2 h3 xs ys s₀ hpid hu hx hy
+  intro A hd hregs hcov pid h1 h2 h3 xs ys s₀ hpid hu hx hy
   subst hpid
-  obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys hgrid hx hy
+  obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys hx hy
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
-    hts A.extent s₀ hgrid h1 h2 h3
+    hts A.extent s₀ h1 h2 h3
   have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -365,17 +358,10 @@ theorem ImplementsR.of_strict (io : KernelIO₂) {R : RoundingModel}
     {f : (Fin io.B → ℝ) → (Fin io.B → ℝ) → Fin io.B → ℝ}
     (h : io.ImplementsR (MachineModel.strict R) f) (md : IntMode) :
     io.ImplementsR ⟨R, md⟩ f := by
-  intro A hd hregs hcov pid hgrid h1 h2 h3 xs ys s₀ hpid hu hx hy
+  intro A hd hregs hcov pid h1 h2 h3 xs ys s₀ hpid hu hx hy
   obtain ⟨s', hexec, hval, hframe⟩ :=
-    h A hd hregs hcov pid hgrid h1 h2 h3 xs ys s₀ hpid hu hx hy
+    h A hd hregs hcov pid h1 h2 h3 xs ys s₀ hpid hu hx hy
   exact ⟨s', execR_of_strict R md hexec, hval, hframe⟩
-
-/-- Triton 3.7.1's default configuration from the strict mode. -/
-theorem ImplementsR.triton_of_strict (io : KernelIO₂) {R : RoundingModel}
-    {f : (Fin io.B → ℝ) → (Fin io.B → ℝ) → Fin io.B → ℝ}
-    (h : io.ImplementsR (MachineModel.strict R) f) :
-    io.ImplementsR (triton R) f :=
-  ImplementsR.of_strict io h .wrap
 
 end KernelIO₂
 
@@ -408,10 +394,6 @@ structure KernelIO₁ where
   /-- This kernel's private working buffers (see `ScratchSpec`). Empty for
   kernels that stage nothing through memory. -/
   scratch : List ScratchSpec := []
-  /-- The launch grid, when the contract bounds it: every program index is
-  below it. Only the machine-model relation `⊨[M, od]` reads it; Triton's
-  32-bit index arithmetic needs it. -/
-  grid : Option Nat := none
 
 namespace KernelIO₁
 
@@ -642,8 +624,7 @@ theorem Implements.intro (io : KernelIO₁)
 
 /-- `io ⊨[M, od] f` — the one-input relation under a machine model `M`: the
 kernel runs under `execR M`, and program `pid`'s output lane `j`, read back
-as `od`, holds `f xs j` rounded once at `od`. The launch grid, when
-`io.grid` gives one, bounds `pid`. With a rounding model `R` (exact
+as `od`, holds `f xs j` rounded once at `od`. With a rounding model `R` (exact
 integers) and `od := .real` this is `Implements` run by `execR R`; with
 `triton R` the integers are Triton 3.7.1's. -/
 def ImplementsR (io : KernelIO₁) (R : MachineModel) (od : FloatDType)
@@ -653,7 +634,6 @@ def ImplementsR (io : KernelIO₁) (R : MachineModel) (od : FloatDType)
     A.regions = [io.inp, io.out] ++ io.scratch.map (·.buf) →
     (∀ r, r ∉ A.regions → A.extent r = 0) →
   ∀ pid : Nat,
-    (∀ g, io.grid = some g → pid < g) →
     io.read pid + io.Bin ≤ A.extent io.inp →
     io.write pid + io.Bout ≤ A.extent io.out →
     (∀ p ∈ io.scratch, p.win pid + p.len ≤ A.extent p.buf) →
@@ -679,18 +659,16 @@ def ImplementsR (io : KernelIO₁) (R : MachineModel) (od : FloatDType)
   KernelIO₁.ImplementsR io R od f
 
 /-- Assembly lemma for `⊨[M, od]`: `FlattenOk`, the `TraceSafeR M` safety
-walk and the region-model run, each for a program index inside the grid. -/
+walk and the region-model run. -/
 theorem ImplementsR.intro (io : KernelIO₁) {R : MachineModel} {od : FloatDType}
     {f : (Fin io.Bin → ℝ) → Fin io.Bout → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
     (hts : ∀ (bounds : RegionBounds) (s : BlockState),
-      (∀ g, io.grid = some g → s.pid < g) →
       io.read s.pid + io.Bin ≤ bounds io.inp →
       io.write s.pid + io.Bout ≤ bounds io.out →
       (∀ p ∈ io.scratch, p.win s.pid + p.len ≤ bounds p.buf) →
       (io.kernel.toAlgKernel).TraceSafeR R bounds s)
     (hrun : ∀ (s₀ : BlockState) (xs : Fin io.Bin → ℝ),
-      (∀ g, io.grid = some g → s₀.pid < g) →
       s₀.undef = (fun _ _ => 0) →
       (∀ j : Fin io.Bin, s₀.readMem io.inp (io.read s₀.pid + j.val) = xs j) →
       ∃ s1, execR R (io.kernel.toAlgKernel) s₀ = some s1
@@ -703,11 +681,11 @@ theorem ImplementsR.intro (io : KernelIO₁) {R : MachineModel} {od : FloatDType
               ∀ k : Fin p.len, o ≠ p.win s₀.pid + k.val) →
             s1.mem r o = s₀.mem r o)) :
     io.ImplementsR R od f := by
-  intro A hd hregs hcov pid hgrid h1 h4 hsc xs s₀ hpid hu hx
+  intro A hd hregs hcov pid h1 h4 hsc xs s₀ hpid hu hx
   subst hpid
-  obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs hgrid hu hx
+  obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs hu hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
-    hts A.extent s₀ hgrid h1 h4 hsc
+    hts A.extent s₀ h1 h4 hsc
   have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -751,17 +729,10 @@ theorem ImplementsR.of_strict (io : KernelIO₁) {R : RoundingModel} {od : Float
     {f : (Fin io.Bin → ℝ) → Fin io.Bout → ℝ}
     (h : io.ImplementsR (MachineModel.strict R) od f) (md : IntMode) :
     io.ImplementsR ⟨R, md⟩ od f := by
-  intro A hd hregs hcov pid hgrid h1 h4 hsc xs s₀ hpid hu hx
+  intro A hd hregs hcov pid h1 h4 hsc xs s₀ hpid hu hx
   obtain ⟨s', hexec, hval, hframe⟩ :=
-    h A hd hregs hcov pid hgrid h1 h4 hsc xs s₀ hpid hu hx
+    h A hd hregs hcov pid h1 h4 hsc xs s₀ hpid hu hx
   exact ⟨s', execR_of_strict R md hexec, hval, hframe⟩
-
-/-- Triton 3.7.1's default configuration from the strict mode. -/
-theorem ImplementsR.triton_of_strict (io : KernelIO₁) {R : RoundingModel} {od : FloatDType}
-    {f : (Fin io.Bin → ℝ) → Fin io.Bout → ℝ}
-    (h : io.ImplementsR (MachineModel.strict R) od f) :
-    io.ImplementsR (triton R) od f :=
-  ImplementsR.of_strict io h .wrap
 
 end KernelIO₁
 
@@ -806,10 +777,6 @@ structure KernelIO₃ where
   /-- This kernel's private working buffers (see `ScratchSpec`). Empty for
   kernels that stage nothing through memory. -/
   scratch : List ScratchSpec := []
-  /-- The launch grid, when the contract bounds it: every program index is
-  below it. Only the machine-model relation `⊨[M, od]` reads it; Triton's
-  32-bit index arithmetic needs it (`grid * B ≤ 2^31`). -/
-  grid : Option Nat := none
 
 namespace KernelIO₃
 
@@ -1115,8 +1082,7 @@ theorem Implements.intro (io : KernelIO₃)
 
 /-- `io ⊨[M, od] f` — the three-input relation under a machine model `M`: the
 kernel runs under `execR M`, and program `pid`'s output lane `j`, read back
-as `od`, holds `f xs ys zs j` rounded once at `od`. The launch grid, when
-`io.grid` gives one, bounds `pid`. With a rounding model `R` (exact
+as `od`, holds `f xs ys zs j` rounded once at `od`. With a rounding model `R` (exact
 integers) and `od := .real` this is `Implements` run by `execR R`; with
 `triton R` the integers are Triton 3.7.1's. -/
 def ImplementsR (io : KernelIO₃) (R : MachineModel) (od : FloatDType)
@@ -1127,7 +1093,6 @@ def ImplementsR (io : KernelIO₃) (R : MachineModel) (od : FloatDType)
     A.regions = [io.in1, io.in2, io.in3, io.out] ++ io.scratch.map (·.buf) →
     (∀ r, r ∉ A.regions → A.extent r = 0) →
   ∀ pid : Nat,
-    (∀ g, io.grid = some g → pid < g) →
     io.read1 pid + io.B1 ≤ A.extent io.in1 →
     io.read2 pid + io.B2 ≤ A.extent io.in2 →
     io.read3 pid + io.B3 ≤ A.extent io.in3 →
@@ -1158,13 +1123,12 @@ def ImplementsR (io : KernelIO₃) (R : MachineModel) (od : FloatDType)
   KernelIO₃.ImplementsR io R od f
 
 /-- Assembly lemma for `⊨[M, od]`: `FlattenOk`, the `TraceSafeR M` safety
-walk and the region-model run, each for a program index inside the grid. -/
+walk and the region-model run. -/
 theorem ImplementsR.intro (io : KernelIO₃) {R : MachineModel} {od : FloatDType}
     {f : (Fin io.B1 → ℝ) → (Fin io.B2 → ℝ) → (Fin io.B3 → ℝ) →
       Fin io.Bout → ℝ}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
     (hts : ∀ (bounds : RegionBounds) (s : BlockState),
-      (∀ g, io.grid = some g → s.pid < g) →
       io.read1 s.pid + io.B1 ≤ bounds io.in1 →
       io.read2 s.pid + io.B2 ≤ bounds io.in2 →
       io.read3 s.pid + io.B3 ≤ bounds io.in3 →
@@ -1173,7 +1137,6 @@ theorem ImplementsR.intro (io : KernelIO₃) {R : MachineModel} {od : FloatDType
       (io.kernel.toAlgKernel).TraceSafeR R bounds s)
     (hrun : ∀ (s₀ : BlockState) (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ)
         (zs : Fin io.B3 → ℝ),
-      (∀ g, io.grid = some g → s₀.pid < g) →
       s₀.undef = (fun _ _ => 0) →
       (∀ j : Fin io.B1, s₀.readMem io.in1 (io.read1 s₀.pid + j.val) = xs j) →
       (∀ j : Fin io.B2, s₀.readMem io.in2 (io.read2 s₀.pid + j.val) = ys j) →
@@ -1188,11 +1151,11 @@ theorem ImplementsR.intro (io : KernelIO₃) {R : MachineModel} {od : FloatDType
               ∀ k : Fin p.len, o ≠ p.win s₀.pid + k.val) →
             s1.mem r o = s₀.mem r o)) :
     io.ImplementsR R od f := by
-  intro A hd hregs hcov pid hgrid h1 h2 h3 h4 hsc xs ys zs s₀ hpid hu hx hy hz
+  intro A hd hregs hcov pid h1 h2 h3 h4 hsc xs ys zs s₀ hpid hu hx hy hz
   subst hpid
-  obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys zs hgrid hu hx hy hz
+  obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys zs hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
-    hts A.extent s₀ hgrid h1 h2 h3 h4 hsc
+    hts A.extent s₀ h1 h2 h3 h4 hsc
   have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -1237,18 +1200,10 @@ theorem ImplementsR.of_strict (io : KernelIO₃) {R : RoundingModel} {od : Float
       Fin io.Bout → ℝ}
     (h : io.ImplementsR (MachineModel.strict R) od f) (md : IntMode) :
     io.ImplementsR ⟨R, md⟩ od f := by
-  intro A hd hregs hcov pid hgrid h1 h2 h3 h4 hsc xs ys zs s₀ hpid hu hx hy hz
+  intro A hd hregs hcov pid h1 h2 h3 h4 hsc xs ys zs s₀ hpid hu hx hy hz
   obtain ⟨s', hexec, hval, hframe⟩ :=
-    h A hd hregs hcov pid hgrid h1 h2 h3 h4 hsc xs ys zs s₀ hpid hu hx hy hz
+    h A hd hregs hcov pid h1 h2 h3 h4 hsc xs ys zs s₀ hpid hu hx hy hz
   exact ⟨s', execR_of_strict R md hexec, hval, hframe⟩
-
-/-- Triton 3.7.1's default configuration from the strict mode. -/
-theorem ImplementsR.triton_of_strict (io : KernelIO₃) {R : RoundingModel} {od : FloatDType}
-    {f : (Fin io.B1 → ℝ) → (Fin io.B2 → ℝ) → (Fin io.B3 → ℝ) →
-      Fin io.Bout → ℝ}
-    (h : io.ImplementsR (MachineModel.strict R) od f) :
-    io.ImplementsR (triton R) od f :=
-  ImplementsR.of_strict io h .wrap
 
 end KernelIO₃
 
@@ -1295,10 +1250,6 @@ structure KernelIO₃ₓ₂ where
   write1 : Nat → Nat
   /-- Where program `pid` writes its `out2` tile. -/
   write2 : Nat → Nat
-  /-- The launch grid, when the contract bounds it: every program index is
-  below it. Only the machine-model relation `⊨[M, od₁, od₂]` reads it;
-  Triton's 32-bit index arithmetic needs it. -/
-  grid : Option Nat := none
 
 namespace KernelIO₃ₓ₂
 
@@ -1595,8 +1546,7 @@ theorem Implements.intro (io : KernelIO₃ₓ₂)
 /-- `io ⊨[M, od₁, od₂] f` — the three-input/two-output relation under a
 machine model `M`: the kernel runs under `execR M`, and program `pid`'s lane
 `j` of each output, read back at that output's dtype, holds the matching
-component of `f xs ys zs` rounded once there. The launch grid, when `io.grid`
-gives one, bounds `pid`. -/
+component of `f xs ys zs` rounded once there. -/
 def ImplementsR (io : KernelIO₃ₓ₂) (R : MachineModel) (od₁ od₂ : FloatDType)
     (f : (Fin io.B1 → ℝ) → (Fin io.B2 → ℝ) → (Fin io.B3 → ℝ) →
       (Fin io.Bout1 → ℝ) × (Fin io.Bout2 → ℝ)) : Prop :=
@@ -1605,7 +1555,6 @@ def ImplementsR (io : KernelIO₃ₓ₂) (R : MachineModel) (od₁ od₂ : Float
     A.regions = [io.in1, io.in2, io.in3, io.out1, io.out2] →
     (∀ r, r ∉ A.regions → A.extent r = 0) →
   ∀ pid : Nat,
-    (∀ g, io.grid = some g → pid < g) →
     io.read1 pid + io.B1 ≤ A.extent io.in1 →
     io.read2 pid + io.B2 ≤ A.extent io.in2 →
     io.read3 pid + io.B3 ≤ A.extent io.in3 →
@@ -1636,14 +1585,12 @@ def ImplementsR (io : KernelIO₃ₓ₂) (R : MachineModel) (od₁ od₂ : Float
   KernelIO₃ₓ₂.ImplementsR io R od₁ od₂ f
 
 /-- Assembly lemma for `⊨[M, od₁, od₂]`: `FlattenOk`, the `TraceSafeR M`
-safety walk and the region-model run, each for a program index inside the
-grid. It goes through the flattening bridge directly. -/
+safety walk and the region-model run. It goes through the flattening bridge directly. -/
 theorem ImplementsR.intro (io : KernelIO₃ₓ₂) {R : MachineModel} {od₁ od₂ : FloatDType}
     {f : (Fin io.B1 → ℝ) → (Fin io.B2 → ℝ) → (Fin io.B3 → ℝ) →
       (Fin io.Bout1 → ℝ) × (Fin io.Bout2 → ℝ)}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
     (hts : ∀ (bounds : RegionBounds) (s : BlockState),
-      (∀ g, io.grid = some g → s.pid < g) →
       io.read1 s.pid + io.B1 ≤ bounds io.in1 →
       io.read2 s.pid + io.B2 ≤ bounds io.in2 →
       io.read3 s.pid + io.B3 ≤ bounds io.in3 →
@@ -1652,7 +1599,6 @@ theorem ImplementsR.intro (io : KernelIO₃ₓ₂) {R : MachineModel} {od₁ od�
       (io.kernel.toAlgKernel).TraceSafeR R bounds s)
     (hrun : ∀ (s₀ : BlockState) (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ)
         (zs : Fin io.B3 → ℝ),
-      (∀ g, io.grid = some g → s₀.pid < g) →
       s₀.undef = (fun _ _ => 0) →
       (∀ j : Fin io.B1, s₀.readMem io.in1 (io.read1 s₀.pid + j.val) = xs j) →
       (∀ j : Fin io.B2, s₀.readMem io.in2 (io.read2 s₀.pid + j.val) = ys j) →
@@ -1669,11 +1615,11 @@ theorem ImplementsR.intro (io : KernelIO₃ₓ₂) {R : MachineModel} {od₁ od�
             (r ≠ io.out2 ∨ ∀ j : Fin io.Bout2, o ≠ io.write2 s₀.pid + j.val) →
             s1.mem r o = s₀.mem r o)) :
     io.ImplementsR R od₁ od₂ f := by
-  intro A hd hregs hcov pid hgrid h1 h2 h3 h4 h5 xs ys zs s₀ hpid hu hx hy hz
+  intro A hd hregs hcov pid h1 h2 h3 h4 h5 xs ys zs s₀ hpid hu hx hy hz
   subst hpid
-  obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ xs ys zs hgrid hu hx hy hz
+  obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ xs ys zs hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
-    hts A.extent s₀ hgrid h1 h2 h3 h4 h5
+    hts A.extent s₀ h1 h2 h3 h4 h5
   have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -1726,19 +1672,10 @@ theorem ImplementsR.of_strict (io : KernelIO₃ₓ₂) {R : RoundingModel} {od�
       (Fin io.Bout1 → ℝ) × (Fin io.Bout2 → ℝ)}
     (h : io.ImplementsR (MachineModel.strict R) od₁ od₂ f) (md : IntMode) :
     io.ImplementsR ⟨R, md⟩ od₁ od₂ f := by
-  intro A hd hregs hcov pid hgrid h1 h2 h3 h4 h5 xs ys zs s₀ hpid hu hx hy hz
+  intro A hd hregs hcov pid h1 h2 h3 h4 h5 xs ys zs s₀ hpid hu hx hy hz
   obtain ⟨s', hexec, hval1, hval2, hframe⟩ :=
-    h A hd hregs hcov pid hgrid h1 h2 h3 h4 h5 xs ys zs s₀ hpid hu hx hy hz
+    h A hd hregs hcov pid h1 h2 h3 h4 h5 xs ys zs s₀ hpid hu hx hy hz
   exact ⟨s', execR_of_strict R md hexec, hval1, hval2, hframe⟩
-
-/-- Triton 3.7.1's default configuration from the strict mode. -/
-theorem ImplementsR.triton_of_strict (io : KernelIO₃ₓ₂) {R : RoundingModel}
-    {od₁ od₂ : FloatDType}
-    {f : (Fin io.B1 → ℝ) → (Fin io.B2 → ℝ) → (Fin io.B3 → ℝ) →
-      (Fin io.Bout1 → ℝ) × (Fin io.Bout2 → ℝ)}
-    (h : io.ImplementsR (MachineModel.strict R) od₁ od₂ f) :
-    io.ImplementsR (triton R) od₁ od₂ f :=
-  ImplementsR.of_strict io h .wrap
 
 end KernelIO₃ₓ₂
 
@@ -1774,10 +1711,6 @@ structure KernelIO₁ₓ₂ where
   /-- This kernel's private working buffers (see `ScratchSpec`). Empty for
   kernels that stage nothing through memory. -/
   scratch : List ScratchSpec := []
-  /-- The launch grid, when the contract bounds it: every program index is
-  below it. Only the machine-model relation `⊨[M, od₁, od₂]` reads it;
-  Triton's 32-bit index arithmetic needs it. -/
-  grid : Option Nat := none
 
 namespace KernelIO₁ₓ₂
 
@@ -1894,8 +1827,7 @@ theorem Implements.intro (io : KernelIO₁ₓ₂)
 /-- `io ⊨[M, od₁, od₂] f` — the one-input/two-output relation under a machine
 model `M`: the kernel runs under `execR M`, and program `pid`'s lane `j` of
 each output, read back at that output's dtype, holds the matching component
-of `f xs` rounded once there. The launch grid, when `io.grid` gives one,
-bounds `pid`. -/
+of `f xs` rounded once there. -/
 def ImplementsR (io : KernelIO₁ₓ₂) (R : MachineModel) (od₁ od₂ : FloatDType)
     (f : (Fin io.Bin → ℝ) → (Fin io.Bout1 → ℝ) × (Fin io.Bout2 → ℝ)) : Prop :=
   ∀ A : FlatAlloc,
@@ -1903,7 +1835,6 @@ def ImplementsR (io : KernelIO₁ₓ₂) (R : MachineModel) (od₁ od₂ : Float
     A.regions = [io.inp, io.out1, io.out2] ++ io.scratch.map (·.buf) →
     (∀ r, r ∉ A.regions → A.extent r = 0) →
   ∀ pid : Nat,
-    (∀ g, io.grid = some g → pid < g) →
     io.read pid + io.Bin ≤ A.extent io.inp →
     io.write1 pid + io.Bout1 ≤ A.extent io.out1 →
     io.write2 pid + io.Bout2 ≤ A.extent io.out2 →
@@ -1931,20 +1862,17 @@ def ImplementsR (io : KernelIO₁ₓ₂) (R : MachineModel) (od₁ od₂ : Float
   KernelIO₁ₓ₂.ImplementsR io R od₁ od₂ f
 
 /-- Assembly lemma for `⊨[M, od₁, od₂]`: `FlattenOk`, the `TraceSafeR M`
-safety walk and the region-model run, each for a program index inside the
-grid. It goes through the flattening bridge directly. -/
+safety walk and the region-model run. It goes through the flattening bridge directly. -/
 theorem ImplementsR.intro (io : KernelIO₁ₓ₂) {R : MachineModel} {od₁ od₂ : FloatDType}
     {f : (Fin io.Bin → ℝ) → (Fin io.Bout1 → ℝ) × (Fin io.Bout2 → ℝ)}
     (hok : (io.kernel.toAlgKernel).FlattenOk)
     (hts : ∀ (bounds : RegionBounds) (s : BlockState),
-      (∀ g, io.grid = some g → s.pid < g) →
       io.read s.pid + io.Bin ≤ bounds io.inp →
       io.write1 s.pid + io.Bout1 ≤ bounds io.out1 →
       io.write2 s.pid + io.Bout2 ≤ bounds io.out2 →
       (∀ p ∈ io.scratch, p.win s.pid + p.len ≤ bounds p.buf) →
       (io.kernel.toAlgKernel).TraceSafeR R bounds s)
     (hrun : ∀ (s₀ : BlockState) (xs : Fin io.Bin → ℝ),
-      (∀ g, io.grid = some g → s₀.pid < g) →
       s₀.undef = (fun _ _ => 0) →
       (∀ j : Fin io.Bin, s₀.readMem io.inp (io.read s₀.pid + j.val) = xs j) →
       ∃ s1, execR R (io.kernel.toAlgKernel) s₀ = some s1
@@ -1961,11 +1889,11 @@ theorem ImplementsR.intro (io : KernelIO₁ₓ₂) {R : MachineModel} {od₁ od�
               ∀ k : Fin p.len, o ≠ p.win s₀.pid + k.val) →
             s1.mem r o = s₀.mem r o)) :
     io.ImplementsR R od₁ od₂ f := by
-  intro A hd hregs hcov pid hgrid h1 h2 h3 hsc xs s₀ hpid hu hx
+  intro A hd hregs hcov pid h1 h2 h3 hsc xs s₀ hpid hu hx
   subst hpid
-  obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ xs hgrid hu hx
+  obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ xs hu hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
-    hts A.extent s₀ hgrid h1 h2 h3 hsc
+    hts A.extent s₀ h1 h2 h3 hsc
   have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
@@ -2022,18 +1950,10 @@ theorem ImplementsR.of_strict (io : KernelIO₁ₓ₂) {R : RoundingModel} {od�
     {f : (Fin io.Bin → ℝ) → (Fin io.Bout1 → ℝ) × (Fin io.Bout2 → ℝ)}
     (h : io.ImplementsR (MachineModel.strict R) od₁ od₂ f) (md : IntMode) :
     io.ImplementsR ⟨R, md⟩ od₁ od₂ f := by
-  intro A hd hregs hcov pid hgrid h1 h2 h3 hsc xs s₀ hpid hu hx
+  intro A hd hregs hcov pid h1 h2 h3 hsc xs s₀ hpid hu hx
   obtain ⟨s', hexec, hval1, hval2, hframe⟩ :=
-    h A hd hregs hcov pid hgrid h1 h2 h3 hsc xs s₀ hpid hu hx
+    h A hd hregs hcov pid h1 h2 h3 hsc xs s₀ hpid hu hx
   exact ⟨s', execR_of_strict R md hexec, hval1, hval2, hframe⟩
-
-/-- Triton 3.7.1's default configuration from the strict mode. -/
-theorem ImplementsR.triton_of_strict (io : KernelIO₁ₓ₂) {R : RoundingModel}
-    {od₁ od₂ : FloatDType}
-    {f : (Fin io.Bin → ℝ) → (Fin io.Bout1 → ℝ) × (Fin io.Bout2 → ℝ)}
-    (h : io.ImplementsR (MachineModel.strict R) od₁ od₂ f) :
-    io.ImplementsR (triton R) od₁ od₂ f :=
-  ImplementsR.of_strict io h .wrap
 
 end KernelIO₁ₓ₂
 

@@ -629,6 +629,22 @@ theorem optimized_exec (lr wd beta1 beta2 : ℝ) (n B : Nat) (s : BlockState) :
   simp [optimizedKernel, commuted_updateKernel, update_fn_kernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     NumericDType.add, Ext.add_comm', Tile.bop, Tile.ptrLanesValid_iff]
 
+theorem optimized_flattenOk (lr wd beta1 beta2 : ℝ) (n B : Nat) :
+    (optimizedKernel lr wd beta1 beta2 n B).toAlgKernel.FlattenOk := by
+  simp [optimizedKernel, commuted_updateKernel, Kernel.FlattenOk,
+    StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+
+theorem optimized_traceSafe (lr wd beta1 beta2 : ℝ) (n B : Nat) (bounds : RegionBounds) (s : BlockState)
+    (h1 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "p")
+    (h2 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "grad")
+    (h3 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "exp_avg") :
+    (optimizedKernel lr wd beta1 beta2 n B).toAlgKernel.TraceSafe bounds s := by
+  simpa [Kernel.TraceSafe, optimizedKernel, commuted_updateKernel, update_fn_kernel,
+    Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
+    MemAccess.SafeAt, stepStmt, evalOp.eq_def,
+    Tile.bop, NumericDType.add, Ext.add_comm', Tile.ptrLanesValid_iff]
+    using update_fn_kernel_traceSafe "p" "grad" "exp_avg" lr wd beta1 beta2 n B bounds s h1 h2 h3
+
 end Optimized
 
 end VeriTile.Bench.Examples.AdamUpdateGridLaunch
