@@ -693,6 +693,11 @@ theorem evalOp_intFit_signed {shape : TileShape} {c : IntCheck} (h : c.ty.signed
     evalOp (.intFit (IntType.i32 : IntCheck) a) s = evalOp a s :=
   evalOp_intFit_signed rfl a s
 
+/-- A named integer constant taken as an int32 tensor is its value in `exec`. -/
+@[simp] theorem evalOp_natFit_i32_undefined {shape : TileShape} (a : Op .nat shape) (s : BlockState) :
+    evalOp (.natFit ⟨IntType.i32, FitKind.undefined⟩ a) s = evalOp a s :=
+  evalOp_natFit_signed rfl a s
+
 @[simp] theorem evalOp_natFit_i64 {shape : TileShape} (a : Op .nat shape) (s : BlockState) :
     evalOp (.natFit (IntType.i64 : IntCheck) a) s = evalOp a s :=
   evalOp_natFit_signed rfl a s

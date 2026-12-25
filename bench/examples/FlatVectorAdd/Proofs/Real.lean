@@ -193,7 +193,7 @@ theorem addKernelMasked_traceSafe (xReg yReg outReg : RegionName)
   intro s3 hs3
   obtain ⟨v3, hv3, rfl⟩ := stepStmt_assign_inv hs3
   rw [show evalOp (Op.lt .int .scalarR (Op.ref .int [B] "offsets")
-      (Op.castNatToInt (Op.constNat n)))
+      (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat n))))
       ((s.setReg "pid" .nat []
           (Tile.scalar (dtype := .nat) (s.pids 0))).setReg "offsets" .int [B]
         ⟨fun i => ((s.pids 0 * B + i.1.val : Nat) : Int)⟩)

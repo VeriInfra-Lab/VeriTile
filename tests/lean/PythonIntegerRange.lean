@@ -153,7 +153,7 @@ example (C : RegionName) (N S D : Nat) : (named C N S D).surfaceBody.drop 2 = [
     .assign .int [] "b" (.alg (.intFit IntType.i32 (.mul .int .nil (.castNatToInt (.ref .nat [] "pid"))
       (.castNatToInt (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.mul .nat .nil (.constNat S) (.constNat D))))))),
     -- A comparison takes any Python integer: Triton makes it a tensor first.
-    .assign .bool [] "d" (.alg (.lt .nat .nil (.ref .nat [] "pid") (.constNat N)))] := rfl
+    .assign .bool [] "d" (.alg (.lt .nat .nil (.ref .nat [] "pid") (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat N))))] := rfl
 
 example : (⟨IntType.i8, FitKind.undefined⟩ : IntCheck).fit .exact 300 = some 300 := by decide
 example : (⟨IntType.i8, FitKind.undefined⟩ : IntCheck).fit .strict 300 = none := by decide

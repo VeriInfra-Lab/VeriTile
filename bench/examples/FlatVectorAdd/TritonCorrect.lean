@@ -33,7 +33,8 @@ def addMaskedGridIO (B n g : Nat) : MaskedKernelIO₂ :=
     grid := some g }
 
 private theorem flat_add_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
-    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
+    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (hn : n ≤ 2147483647)
+    (R : RoundingModel) :
     (addMaskedGridIO B n g).ImplementsR (MachineModel.strict R) .real
       (fun xs ys i => xs i + ys i) := by
   have hpid : ∀ p, (∀ g', (addMaskedGridIO B n g).grid = some g' → p < g') →
@@ -45,10 +46,10 @@ private theorem flat_add_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
       _ ≤ 2147483648 := hgrid
   refine MaskedKernelIO₂.ImplementsR.intro_grid _ (flat_add_erased_flattenOk B n) ?_ ?_
   · intro bounds s hg hx hy ho _
-    exact flat_add_traceSafe_strict B n R bounds s (by omega) (by simpa using hpid _ hg) hx hy ho
+    exact flat_add_traceSafe_strict B n R bounds s (by omega) (by simpa using hpid _ hg) hn hx hy ho
   · intro s xs ys hg _ hx hy
     obtain ⟨s1, he, hv, hf⟩ := flat_add_strict_run B n hBlock hBlock' R s xs ys
-      (by simpa using hpid _ hg) hx hy
+      (by simpa using hpid _ hg) hn hx hy
     refine ⟨s1, he, fun j hj => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [addMaskedGridIO, addMaskedIO, BlockState.readMemAs_real,
       FloatDType.real_ofReal, MachineModel.strict_round, RoundingModel.round_real_apply]
@@ -57,27 +58,29 @@ private theorem flat_add_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
 /-- FlatVectorAdd under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
 private theorem flat_add_triton_default (B n g : Nat) (hBlock : B.isPowerOfTwo)
-    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
+    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (hn : n ≤ 2147483647)
+    (R : RoundingModel) :
     addMaskedGridIO B n g ⊨[triton R, .real] fun xs ys i => xs i + ys i :=
-  (flat_add_strict B n g hBlock hBlock' hgrid R).triton_of_strict
+  (flat_add_strict B n g hBlock hBlock' hgrid hn R).triton_of_strict
 
 /-- The same result with `debug=True`, where an int32 overflow would trap. -/
 private theorem flat_add_triton_debug (B n g : Nat) (hBlock : B.isPowerOfTwo)
-    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
+    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (hn : n ≤ 2147483647)
+    (R : RoundingModel) :
     addMaskedGridIO B n g ⊨[MachineModel.tritonDebug R, .real] fun xs ys i => xs i + ys i :=
-  MaskedKernelIO₂.ImplementsR.of_strict _ (flat_add_strict B n g hBlock hBlock' hgrid R)
+  MaskedKernelIO₂.ImplementsR.of_strict _ (flat_add_strict B n g hBlock hBlock' hgrid hn R)
     IntMode.trap
 
 /-- FlatVectorAdd
 (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
 off and on. -/
-specification flat_add_triton (B n g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+specification flat_add_triton (B n g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B] [n]) :
     addMaskedGridIO B n g ⊨[M] fun xs ys i => xs i + ys i :=
   match M with
   | .default => flat_add_triton_default B n g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) (h.constant_le (by simp)) .triv
   | .debug => flat_add_triton_debug B n g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) (h.constant_le (by simp)) .triv
 
 /-- `optimizedIO` on the type-erased commuted kernel, launched on a grid of `g`
 programs. -/
@@ -88,7 +91,8 @@ def optimizedGridIO (B n g : Nat) : MaskedKernelIO₂ :=
     grid := some g }
 
 private theorem flat_add_commuted_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
-    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
+    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (hn : n ≤ 2147483647)
+    (R : RoundingModel) :
     (optimizedGridIO B n g).ImplementsR (MachineModel.strict R) .real
       (fun xs ys i => xs i + ys i) := by
   have hpid : ∀ p, (∀ g', (optimizedGridIO B n g).grid = some g' → p < g') →
@@ -100,10 +104,10 @@ private theorem flat_add_commuted_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
       _ ≤ 2147483648 := hgrid
   refine MaskedKernelIO₂.ImplementsR.intro_grid _ (flat_add_commuted_erased_flattenOk B n) ?_ ?_
   · intro bounds s hg hx hy ho _
-    exact flat_add_commuted_traceSafe_strict B n R bounds s (by omega) (by simpa using hpid _ hg) hx hy ho
+    exact flat_add_commuted_traceSafe_strict B n R bounds s (by omega) (by simpa using hpid _ hg) hn hx hy ho
   · intro s xs ys hg _ hx hy
     obtain ⟨s1, he, hv, hf⟩ := flat_add_commuted_strict_run B n hBlock hBlock' R s xs ys
-      (by simpa using hpid _ hg) hx hy
+      (by simpa using hpid _ hg) hn hx hy
     refine ⟨s1, he, fun j hj => ?_, fun r o hmiss _ => hf r o hmiss⟩
     simp only [optimizedGridIO, addMaskedIO, BlockState.readMemAs_real,
       FloatDType.real_ofReal, MachineModel.strict_round, RoundingModel.round_real_apply]
@@ -112,27 +116,29 @@ private theorem flat_add_commuted_strict (B n g : Nat) (hBlock : B.isPowerOfTwo)
 /-- The commuted FlatVectorAdd (`y + x`) under Triton 3.7.1's default integer semantics
 (`debug=False`). -/
 private theorem flat_add_commuted_triton_default (B n g : Nat) (hBlock : B.isPowerOfTwo)
-    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
+    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (hn : n ≤ 2147483647)
+    (R : RoundingModel) :
     optimizedGridIO B n g ⊨[triton R, .real] fun xs ys i => xs i + ys i :=
-  (flat_add_commuted_strict B n g hBlock hBlock' hgrid R).triton_of_strict
+  (flat_add_commuted_strict B n g hBlock hBlock' hgrid hn R).triton_of_strict
 
 /-- The same result with `debug=True`, where an int32 overflow would trap. -/
 private theorem flat_add_commuted_triton_debug (B n g : Nat) (hBlock : B.isPowerOfTwo)
-    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (R : RoundingModel) :
+    (hBlock' : B ≤ 1048576) (hgrid : g * B ≤ 2147483648) (hn : n ≤ 2147483647)
+    (R : RoundingModel) :
     optimizedGridIO B n g ⊨[MachineModel.tritonDebug R, .real] fun xs ys i => xs i + ys i :=
-  MaskedKernelIO₂.ImplementsR.of_strict _ (flat_add_commuted_strict B n g hBlock hBlock' hgrid R)
+  MaskedKernelIO₂.ImplementsR.of_strict _ (flat_add_commuted_strict B n g hBlock hBlock' hgrid hn R)
     IntMode.trap
 
 /-- The commuted FlatVectorAdd (`y + x`)
 (`debug=False`): correct over the reals with Triton 3.7.1's integers, with `debug`
 off and on. -/
-specification flat_add_commuted_triton (B n g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
+specification flat_add_commuted_triton (B n g : Nat) (M : TritonConfig) (h : Int32Indexable (g * B) [B] [n]) :
     optimizedGridIO B n g ⊨[M] fun xs ys i => xs i + ys i :=
   match M with
   | .default => flat_add_commuted_triton_default B n g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) (h.constant_le (by simp)) .triv
   | .debug => flat_add_commuted_triton_debug B n g
-      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) .triv
+      (h.block_pow (by simp)) (h.block_le (by simp)) (h.le_of_le (by omega)) (h.constant_le (by simp)) .triv
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

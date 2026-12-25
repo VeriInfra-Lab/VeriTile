@@ -43,7 +43,7 @@ theorem half_load_before_widening (G O : RegionName) (N : Nat) :
     assignment (halfHinted G O N).surfaceBody "wide" = some
       (.assign .real [N] "wide" (.compute (.alg .fp32 (.castFloat .fp16 .real
         (.load .fp16 (.ptr (.ref .ptr [N] "p_next"))
-          (.maskOther (.lt .nat .scalarR (.ref .nat [N] "offs") (.constNat N))
+          (.maskOther (.lt .nat .scalarR (.ref .nat [N] "offs") (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat N)))
             (.broadcast (.castFloat .real .fp16 (.const 0)) [N]))))))) := rfl
 
 def untypedHinted (G : RegionName) (N : Nat) : ComputeKernel := triton {

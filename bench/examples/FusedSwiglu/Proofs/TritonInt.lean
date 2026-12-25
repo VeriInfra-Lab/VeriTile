@@ -79,6 +79,7 @@ private theorem foldl_masked_store_preserve {α : Type} {region : RegionName}
 theorem fused_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (R : RoundingModel) (s : BlockState) (xs ys : Fin B → ℝ)
     (hgrid : s.pid * B + B ≤ 2147483648)
+    (hn : n ≤ 2147483647)
     (hxs : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "x" (s.pid * B + i.val) = xs i)
     (hys : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "y" (s.pid * B + i.val) = ys i) :
     ∃ s1, execR (MachineModel.strict R) (swiglu_fused_math "x" "y" "out" n B).toAlgKernel s
@@ -95,7 +96,7 @@ theorem fused_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 
   simp only [BlockState.pid_eq] at hxs hys hgrid ⊢
   simp [swiglu_fused_math, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    hBlock, hBlock', i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    hBlock, hBlock', i32_const B (by omega), i32_const n hn, i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨fun i hi => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
     simp [hi, hxs i hi, hys i hi, NumericDType.div, Ext.map, Real.sigmoid_def]
@@ -110,6 +111,7 @@ set_option maxHeartbeats 1600000 in
 theorem fused_traceSafe_strict (n B : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
     (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
+    (hn : n ≤ 2147483647)
     (h0 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
     (h1 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
     (h2 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "out") :
@@ -121,13 +123,14 @@ theorem fused_traceSafe_strict (n B : Nat) (R : RoundingModel)
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    i32_const B hBc, i32_start B _ hgrid, i32_lanes B _ hgrid]
+    i32_const B hBc, i32_const n hn, i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨h0, h1, h2⟩
 
 /-- The erased `silu_step_math` stage in the strict integer mode. -/
 theorem silu_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (R : RoundingModel) (s : BlockState) (xs : Fin B → ℝ)
     (hgrid : s.pid * B + B ≤ 2147483648)
+    (hn : n ≤ 2147483647)
     (hx : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "x" (s.pid * B + i.val) = xs i) :
     ∃ s1, execR (MachineModel.strict R) (silu_step_math "x" "s" n B).toAlgKernel s = some s1 ∧
       s1.pid = s.pid ∧
@@ -143,7 +146,7 @@ theorem silu_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
   simp only [BlockState.pid_eq] at hx hgrid ⊢
   simp [silu_step_math, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    hBlock, hBlock', i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    hBlock, hBlock', i32_const B (by omega), i32_const n hn, i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨?_, fun i hi => ?_, fun r o hmiss => ?_⟩
   · simp [BlockState.foldl_writeMem_prop_masked_pids]
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
@@ -158,6 +161,7 @@ theorem silu_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
 theorem mul_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (R : RoundingModel) (s : BlockState) (ss ys : Fin B → ℝ)
     (hgrid : s.pid * B + B ≤ 2147483648)
+    (hn : n ≤ 2147483647)
     (hs : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "s" (s.pid * B + i.val) = ss i)
     (hy : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "y" (s.pid * B + i.val) = ys i) :
     ∃ s1, execR (MachineModel.strict R) (mul_step_math "s" "y" "out" n B).toAlgKernel s = some s1 ∧
@@ -174,7 +178,7 @@ theorem mul_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 10
   simp only [BlockState.pid_eq] at hs hy hgrid ⊢
   simp [mul_step_math, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    hBlock, hBlock', i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    hBlock, hBlock', i32_const B (by omega), i32_const n hn, i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨?_, fun i hi => ?_, fun r o hmiss => ?_⟩
   · simp [BlockState.foldl_writeMem_prop_masked_pids]
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (i, PUnit.unit)]
@@ -202,6 +206,7 @@ in the strict integer mode. -/
 theorem unfused_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (R : RoundingModel) (s : BlockState) (xs ys : Fin B → ℝ)
     (hgrid : s.pid * B + B ≤ 2147483648)
+    (hn : n ≤ 2147483647)
     (hx : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "x" (s.pid * B + i.val) = xs i)
     (hy : ∀ i : Fin B, s.pid * B + i.val < n → s.readMem "y" (s.pid * B + i.val) = ys i) :
     ∃ s2, execR (MachineModel.strict R) (swiglu_unfused_math "x" "y" "s" "out" n B).toAlgKernel s
@@ -212,7 +217,7 @@ theorem unfused_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
         (r ≠ "out" ∨ ∀ i : Fin B, s.pid * B + i.val < n → o ≠ s.pid * B + i.val) →
         (r ≠ "s" ∨ ∀ i : Fin B, s.pid * B + i.val < n → o ≠ s.pid * B + i.val) →
         s2.mem r o = s.mem r o) := by
-  obtain ⟨s1, he1, hp1, hs, hf1⟩ := silu_strict_run n B hBlock hBlock' R s xs hgrid hx
+  obtain ⟨s1, he1, hp1, hs, hf1⟩ := silu_strict_run n B hBlock hBlock' R s xs hgrid hn hx
   have hs' : ∀ i : Fin B, s1.pid * B + i.val < n →
       s1.readMem "s" (s1.pid * B + i.val) = xs i * Real.sigmoid (xs i) := by
     simpa only [hp1] using hs
@@ -222,7 +227,7 @@ theorem unfused_strict_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
     rw [hp1] at hi ⊢
     exact (BlockState.readMem_congr (hf1 "y" _ (Or.inl (by decide)))).trans (hy i hi)
   obtain ⟨s2, he2, -, hv, hf2⟩ := mul_strict_run n B hBlock hBlock' R s1
-    (fun i => xs i * Real.sigmoid (xs i)) ys (by rwa [hp1]) hs' hy'
+    (fun i => xs i * Real.sigmoid (xs i)) ys (by rwa [hp1]) hn hs' hy'
   refine ⟨s2, ?_, ?_, ?_⟩
   · rw [unfused_exec_split_strict, he1, Option.bind_some, he2]
   · simpa only [hp1] using hv
@@ -234,6 +239,7 @@ set_option maxHeartbeats 1600000 in
 theorem unfused_traceSafe_strict (n B : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
     (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
+    (hn : n ≤ 2147483647)
     (h0 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
     (h1 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
     (h2 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "s")
@@ -247,7 +253,7 @@ theorem unfused_traceSafe_strict (n B : Nat) (R : RoundingModel)
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
     BlockState.foldl_writeMem_prop_masked_pids, BlockState.writeMemTypedR,
-    i32_const B hBc, i32_start B _ hgrid, i32_lanes B _ hgrid]
+    i32_const B hBc, i32_const n hn, i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨h0, h2, h1, h3⟩
 
 end VeriTile.Bench.Examples.FusedSwigluCorrect

@@ -21,7 +21,10 @@ mathematical integer. `io ⊨[M] f` computes it as Triton does in configuration
 `M : TritonConfig` (`default` or `debug`), so its theorem needs the launch to
 be indexable: `Int32Indexable extent blocks` says every offset is below
 `extent ≤ 2^31` and every `tl.arange` length in `blocks` is a power of two of
-at most 1048576 (`VeriTile/Triton/Float/TritonSpec.lean`; the notation is in
+at most 1048576; a third list, `Int32Indexable extent blocks constants`, names
+the integer constants of the kernel that Triton makes int32 tensors, each
+below 2^31 (FlatVectorAdd and FusedSwiglu compare offsets with a length `n`
+and state `Int32Indexable (g * B) [B] [n]`) (`VeriTile/Triton/Float/TritonSpec.lean`; the notation is in
 `VeriTile/Triton/Memory/KernelSpec/TritonIntegers.lean`). The worked examples
 in `bench/examples` state this as their correctness headline, one
 `specification …_triton` per kernel in `TritonCorrect.lean`:

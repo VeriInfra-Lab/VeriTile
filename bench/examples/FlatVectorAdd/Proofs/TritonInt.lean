@@ -87,6 +87,7 @@ output tile holds the sum, and nothing else changes. -/
 theorem flat_add_strict_run (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (R : RoundingModel) (s : BlockState) (xs ys : Fin B → ℝ)
     (hgrid : s.pid * B + B ≤ 2147483648)
+    (hn : n ≤ 2147483647)
     (hxs : ∀ j : Fin B, s.pid * B + j.val < n → s.readMem "x" (s.pid * B + j.val) = xs j)
     (hys : ∀ j : Fin B, s.pid * B + j.val < n → s.readMem "y" (s.pid * B + j.val) = ys j) :
     ∃ s1, execR (MachineModel.strict R)
@@ -103,7 +104,7 @@ theorem flat_add_strict_run (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
   simp only [BlockState.pid_eq] at hxs hys hgrid ⊢
   simp [flat_vector_addKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    hBlock, hBlock', i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    hBlock, hBlock', i32_const B (by omega), i32_const n hn, i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨fun j hj => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (j, PUnit.unit)]
     simp [hj, hxs j hj, hys j hj]
@@ -118,6 +119,7 @@ set_option maxHeartbeats 1600000 in
 theorem flat_add_traceSafe_strict (B n : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
     (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
+    (hn : n ≤ 2147483647)
     (hx : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
     (hy : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
     (ho : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "out") :
@@ -129,7 +131,7 @@ theorem flat_add_traceSafe_strict (B n : Nat) (R : RoundingModel)
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
     Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    i32_const B hBc, i32_start B _ hgrid, i32_lanes B _ hgrid]
+    i32_const B hBc, i32_const n hn, i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨hx, hy, ho⟩
 
 /-- The commuted kernel (`y + x`) has no statement the flattening bridge rejects. -/
@@ -143,6 +145,7 @@ output tile holds the sum, and nothing else changes. -/
 theorem flat_add_commuted_strict_run (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (R : RoundingModel) (s : BlockState) (xs ys : Fin B → ℝ)
     (hgrid : s.pid * B + B ≤ 2147483648)
+    (hn : n ≤ 2147483647)
     (hxs : ∀ j : Fin B, s.pid * B + j.val < n → s.readMem "x" (s.pid * B + j.val) = xs j)
     (hys : ∀ j : Fin B, s.pid * B + j.val < n → s.readMem "y" (s.pid * B + j.val) = ys j) :
     ∃ s1, execR (MachineModel.strict R)
@@ -159,7 +162,7 @@ theorem flat_add_commuted_strict_run (B n : Nat) (hBlock : B.isPowerOfTwo) (hBlo
   simp only [BlockState.pid_eq] at hxs hys hgrid ⊢
   simp [flat_vector_add_commutedKernel, execR, stepStmtsR, stepStmtR, evalOpR.eq_def,
     Tile.bop, Tile.uop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    hBlock, hBlock', i32_const B (by omega), i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
+    hBlock, hBlock', i32_const B (by omega), i32_const n hn, i32_start B _ hgrid, i32_lanes B _ hgrid, BlockState.writeMemTypedR]
   refine ⟨fun j hj => ?_, fun r o hmiss => ?_⟩
   · rw [BlockState.scatter_readback_prop_masked_nd _ _ _ _ hinj (j, PUnit.unit)]
     simpa [hj, hxs j hj, hys j hj] using add_comm (ys j) (xs j)
@@ -174,6 +177,7 @@ set_option maxHeartbeats 1600000 in
 theorem flat_add_commuted_traceSafe_strict (B n : Nat) (R : RoundingModel)
     (bounds : RegionBounds) (s : BlockState)
     (hBc : B ≤ 2147483647) (hgrid : s.pid * B + B ≤ 2147483648)
+    (hn : n ≤ 2147483647)
     (hx : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
     (hy : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
     (ho : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "out") :
@@ -185,7 +189,7 @@ theorem flat_add_commuted_traceSafe_strict (B n : Nat) (R : RoundingModel)
     MaskOpt.SafeAtR, MemAccess.SafeAtR, stepStmtR, evalOpR.eq_def,
     MemAccess.ActiveAddressSafeR, memAccessActiveAddressSafeR, MaskOpt.ActiveR, BlockState.setReg,
     Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul, ComparableDType.lt,
-    i32_const B hBc, i32_start B _ hgrid, i32_lanes B _ hgrid]
+    i32_const B hBc, i32_const n hn, i32_start B _ hgrid, i32_lanes B _ hgrid]
   exact ⟨hx, hy, ho⟩
 
 end VeriTile.Bench.Examples.FlatVectorAdd

@@ -26,8 +26,8 @@ ordinary Python. Its masked loads and stores remain in the executable kernel. -/
 theorem source_binding (X Y : RegionName) (n B : Nat) : copy X Y n B = (triton {
     tl.region X = tl.float32, Y = tl.float32
     offsets = tl.arange(0, B)
-    value = tl.load(X + offsets, mask=offsets < $(n), other=0.0)
-    tl.store(Y + offsets, value, mask=offsets < $(n))
+    value = tl.load(X + offsets, mask=offsets < $((VeriTile.Triton.DSL.CallValue.natural32 n : Nat)), other=0.0)
+    tl.store(Y + offsets, value, mask=offsets < $((VeriTile.Triton.DSL.CallValue.natural32 n : Nat)))
   }) := rfl
 
 def signedSignature : CallSignature where

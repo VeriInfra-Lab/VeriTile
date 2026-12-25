@@ -65,33 +65,40 @@ end BlockSize
 /-- A launch that Triton 3.7.1 can index with int32 offsets. Every offset the
 kernel computes is below `extent`, which is at most `2^31`; each length in
 `blocks` is one `tl.arange` accepts, a power of two of at most 1048576
-(`tl.TRITON_MAX_TENSOR_NUMEL`). -/
-structure Int32Indexable (extent : Nat) (blocks : List Nat := []) : Prop where
+(`tl.TRITON_MAX_TENSOR_NUMEL`); each of `constants` is an integer constant of
+the kernel that Triton makes an int32 tensor, which it does for a value below
+`2^31` (a larger one is a uint32, int64 or uint64 tensor, another kernel). -/
+structure Int32Indexable (extent : Nat) (blocks : List Nat := []) (constants : List Nat := []) :
+    Prop where
   extent_le : extent ≤ 2147483648
   block : ∀ b ∈ blocks, b.isPowerOfTwo ∧ b ≤ 1048576
+  constant : ∀ c ∈ constants, c < 2147483648
 
 namespace Int32Indexable
 
-variable {extent : Nat} {blocks : List Nat}
+variable {extent : Nat} {blocks constants : List Nat}
 
-theorem block_pow (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) :
+theorem block_pow (h : Int32Indexable extent blocks constants) {b : Nat} (hb : b ∈ blocks) :
     b.isPowerOfTwo := (h.block b hb).1
 
-theorem block_le (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) :
+theorem block_le (h : Int32Indexable extent blocks constants) {b : Nat} (hb : b ∈ blocks) :
     b ≤ 1048576 := (h.block b hb).2
 
-theorem blockSize (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) :
+theorem blockSize (h : Int32Indexable extent blocks constants) {b : Nat} (hb : b ∈ blocks) :
     BlockSize b := ⟨(h.block b hb).1, (h.block b hb).2⟩
 
-theorem block_pos (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) : 0 < b := by
+theorem block_pos (h : Int32Indexable extent blocks constants) {b : Nat} (hb : b ∈ blocks) : 0 < b := by
   obtain ⟨k, rfl⟩ := h.block_pow hb
   exact Nat.two_pow_pos k
 
+theorem constant_le (h : Int32Indexable extent blocks constants) {c : Nat} (hc : c ∈ constants) :
+    c ≤ 2147483647 := Nat.le_of_lt_succ (h.constant c hc)
+
 /-- A bound that `extent` dominates is an int32 bound. -/
-theorem le_of_le (h : Int32Indexable extent blocks) {n : Nat} (hn : n ≤ extent) :
+theorem le_of_le (h : Int32Indexable extent blocks constants) {n : Nat} (hn : n ≤ extent) :
     n ≤ 2147483648 := hn.trans h.extent_le
 
-theorem lt_of_lt (h : Int32Indexable extent blocks) {n : Nat} (hn : n < extent) :
+theorem lt_of_lt (h : Int32Indexable extent blocks constants) {n : Nat} (hn : n < extent) :
     n < 2147483648 := Nat.lt_of_lt_of_le hn h.extent_le
 
 end Int32Indexable

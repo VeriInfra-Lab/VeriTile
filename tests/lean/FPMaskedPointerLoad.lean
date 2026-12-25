@@ -29,7 +29,7 @@ theorem fp16_load_and_zero_conversion (X : RegionName) (B : Nat) :
     (positional X B).surfaceBody.getLast? = some
       (.assign .fp16 [B] "x" (.alg
         (.load .fp16 (.ptr (.ref .ptr [B] "copy_ptrs"))
-          (.maskOther (.lt .nat .scalarR (.ref .nat [B] "offsets") (.constNat B))
+          (.maskOther (.lt .nat .scalarR (.ref .nat [B] "offsets") (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat B)))
             (.broadcast (.castFloat .real .fp16 (.const 0.0)) [B]))))) := rfl
 
 def bfloatPositional (X : RegionName) (B : Nat) : ComputeKernel := triton {
@@ -43,7 +43,7 @@ theorem bf16_load_and_zero_conversion (X : RegionName) (B : Nat) :
     (bfloatPositional X B).surfaceBody.getLast? = some
       (.assign .bf16 [B] "x" (.alg
         (.load .bf16 (.ptr (.ref .ptr [B] "ptrs"))
-          (.maskOther (.lt .nat .scalarR (.ref .nat [B] "offsets") (.constNat B))
+          (.maskOther (.lt .nat .scalarR (.ref .nat [B] "offsets") (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat B)))
             (.broadcast (.castFloat .real .bf16 (.const 0.0)) [B]))))) := rfl
 
 #guard_msgs (drop info) in

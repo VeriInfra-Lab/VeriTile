@@ -3746,22 +3746,27 @@ integer, such as a constexpr parameter, has no value there, so it is given
 the tensor's type by a fit that has no value in any machine configuration
 when the integer is outside the type, and is the integer itself in `exec`. -/
 partial def fitNamedInteger (env : Env) (stx : TSyntax `tritonExpr) (out : EOut) : MacroM EOut := do
-  let some (constant, signed, width) := namedIntegerBesideTensor? env stx | return out
-  let ty ← intTypeTerm signed width
+  -- Where Triton makes the integer a tensor of its own type, that type is
+  -- int32 (`namedIntegersOfOwnType`).
+  let targets := (namedIntegerBesideTensor? env stx).toList ++
+    (namedIntegersOfOwnType env stx).map fun constant => (constant, Bool.true, 32)
+  if targets.isEmpty then return out
   -- The integer may have been expanded on either carrier.
   let mut term := out.term.raw
   let attempt (expand : MacroM EOut) : MacroM (Option EOut) :=
     try return some (← expand) catch _ => return none
-  let forms := [← attempt (expandNatExpectedExprCore env constant),
-    ← attempt (expandIntExpectedExprCore env constant), ← attempt (expandExprCore env constant)]
-  for c in forms.filterMap id do
-    let fitted ← match storageCarrier c.dtype with
-      | .nat => `(Op.natFit ⟨$ty, FitKind.undefined⟩ $c.term)
-      | .int => `(Op.intFit ⟨$ty, FitKind.undefined⟩ $c.term)
-      | _ => continue
-    -- An operation that does not carry the integer as an operand of its own
-    -- (a pointer offset, a shift count with its own check) is left as it is.
-    term := replaceUnfitted c.term.raw fitted.raw term
+  for (constant, signed, width) in targets do
+    let ty ← intTypeTerm signed width
+    let forms := [← attempt (expandNatExpectedExprCore env constant),
+      ← attempt (expandIntExpectedExprCore env constant), ← attempt (expandExprCore env constant)]
+    for c in forms.filterMap id do
+      let fitted ← match storageCarrier c.dtype with
+        | .nat => `(Op.natFit ⟨$ty, FitKind.undefined⟩ $c.term)
+        | .int => `(Op.intFit ⟨$ty, FitKind.undefined⟩ $c.term)
+        | _ => continue
+      -- An operation that does not carry the integer as an operand of its own
+      -- (a pointer offset, a shift count with its own check) is left as it is.
+      term := replaceUnfitted c.term.raw fitted.raw term
   return { out with term := ⟨term⟩ }
 
 partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do

@@ -2151,12 +2151,22 @@ Each item says what is missing and why.
   *Why:* the operations are opaque by design; which rules hold for them is
   decided by numerical tests on the GPU, not derived from a bit-level
   definition.
-- **A named integer in `tl.maximum`, `tl.minimum` and both branches of
-  `tl.where`.** Triton makes such an integer a tensor of the first of int32,
-  uint32, int64 and uint64 that holds it, and the result type follows. The
-  DSL does this for a written integer; a named one is taken as int32.
-  *Why:* a named integer (a constant of the kernel, `$(…)`) has no value
-  when the kernel is written, so its type cannot be chosen by its value.
+- **A named integer constant of 2^31 or more, where Triton types a constant
+  by its value.** In a comparison, `tl.maximum`, `tl.minimum`, `tl.umulhi`
+  and both branches of `tl.where` Triton makes a Python integer a tensor of
+  the first of int32, uint32, int64 and uint64 that holds it. The DSL does
+  this for a written integer. A named one (a constant of the kernel, `$(…)`)
+  is int32 and carries a check: with Triton's integers the kernel has no
+  value when the constant is 2^31 or more, and a correctness headline lists
+  the constant in `Int32Indexable … [n]`. Below 2^31 the model and Triton
+  agree; from 2^31 on the model says nothing.
+  *Why:* the type is fixed when the kernel text is expanded, and a named
+  constant has no value then. Triton compiles a kernel anew for each value.
+- **A named integer constant assigned to a variable** (`q = K`) is int32
+  without that check.
+  *Why:* the same statement binds a runtime argument, whose type a later
+  declaration gives and may be int64 or unsigned; the statement alone does
+  not say which of the two it is.
 - **The divisor of `tl.cdiv` at the least value of its type.** Triton
   computes `div - 1` beside the dividend, so `tl.cdiv(pid, -2147483648)` is
   rejected. The DSL rejects the written integer; a named divisor of that one
@@ -2165,8 +2175,9 @@ Each item says what is missing and why.
 - **A named integer outside 64 bits.** Triton rejects an integer below
   -2^63 or above 2^64 - 1 wherever it becomes a tensor (`Nonrepresentable
   integer`). The DSL rejects a written one in the same places; a named one
-  is not checked.
-  *Why:* the same.
+  is not rejected. Where it is checked as an int32 (the entry above, and
+  beside a tensor) the kernel has no value with Triton's integers.
+  *Why:* the value is not known when the kernel is written.
 - **A pointer with no declared element type** is read as int32 where its
   value is used as an integer.
   *Why:* Triton takes the type from the argument at the call, which the
