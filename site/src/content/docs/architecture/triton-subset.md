@@ -182,6 +182,10 @@ Floating-point equivalence is read in the rounded-real semantics
   rows (`MUL-ONE`, `DIV-ONE`, `EXP-ZERO`, `EXP-NEG-INF-SUB`).
 - The rounding that does not round satisfies the axioms and admits the
   table (`exact_admitsTable`), so the hypotheses are consistent.
+- For fp32 the table as a whole forces `+`, `-`, `*` and `/` to be exact
+  (`admitted_fp32_exact`, `admitted_fp32_div_exact`): fp32 arithmetic comes
+  out as real arithmetic. A conversion to a narrower type, a library
+  function such as `exp` and a tensor-core step still round.
 
 A pair of kernels then falls in one of three classes:
 
@@ -1638,6 +1642,14 @@ Supported stores:
   integer arithmetic does not record its signed width, and beside uint32
   Triton treats int64 differently (the uint32 is widened), so such an
   operand beside uint32 is rejected until one side is converted explicitly.
+- **`while tl.condition(c, disable_licm)`** is `while c`. The second
+  argument sets a compiler attribute (do not move loop-invariant code out of
+  the loop); Triton reads whatever is written there as that hint and no
+  value depends on it. The wrapper is read in a pasted Python source, with
+  `arg1=` and `disable_licm=` as keywords; anywhere but the condition of a
+  `while` it is rejected, as Triton rejects it. On an RTX 4090 the loop
+  stores the same values with and without it
+  (`tests/lean/PastedSourceKeywords.lean`).
 - **A `while` counter is defined after the loop; a `range` index is not.**
   The DSL turns `while i < n: ...; i += step` into a `range` loop that starts
   at the counter (`n` is any expression the body does not change, the last
@@ -2132,25 +2144,13 @@ Each item says what is missing and why.
 
 ### Numbers
 
-- **IEEE-754 floating-point arithmetic is not used.** Instead:
-  1. A float value is a real number, `+inf`, `-inf` or NaN.
-  2. Every operation, at every precision, is its exact result followed by one
-     rounding. The rounding is opaque: it has no definition, only constraints
-     (its results are representable, close to the exact value, and ordered
-     as the exact values are).
-  3. A proof of floating-point equivalence may use only the admitted rules of
-     the rule table (see
-     [What a floating-point equivalence claims](#what-a-floating-point-equivalence-claims)).
-     The table applies to fp32 as to the narrower types.
-  4. For fp32 the table as a whole forces the rounding of `+`, `-`, `*` and
-     `/` to be exact (`admitted_fp32_exact`, `admitted_fp32_div_exact`), so
-     fp32 arithmetic comes out as real arithmetic. The table does not force
-     this for a conversion to a narrower type (fp16, bf16, an 8-bit float),
-     a library function such as `exp`, or a tensor-core step: those round.
-  *Why:* the floating-point operations are opaque by design, and which
-  rules hold for them is decided by numerical tests on the GPU, not derived
-  from a bit-level definition. A rule enters the table when the tests bear
-  it out; a proof may use nothing else about the operations.
+- **IEEE-754 floating-point arithmetic is not used.** A float operation is
+  its exact result followed by an opaque rounding, and a proof of
+  floating-point equivalence may use only the rules of the rule table (see
+  [What a floating-point equivalence claims](#what-a-floating-point-equivalence-claims)).
+  *Why:* the operations are opaque by design; which rules hold for them is
+  decided by numerical tests on the GPU, not derived from a bit-level
+  definition.
 - **A named integer in `tl.maximum`, `tl.minimum` and both branches of
   `tl.where`.** Triton makes such an integer a tensor of the first of int32,
   uint32, int64 and uint64 that holds it, and the result type follows. The
@@ -2349,7 +2349,6 @@ no-op. The list is kept against that export list.
 | `tl.reduce(input, axis, combine_fn)` | Folds an axis with a function the user writes. | The DSL has no functions as arguments. |
 | `tl.map_elementwise(scalar_fn, *args)` | Applies a user function to each element. | The same. |
 | `tl.dot_scaled(...)` | Matrix product of two blocks in the OCP microscaling formats. | Needs the 4-bit format `e2m1`, decoding by bits with an `e8m0` scale, and one definition of the arithmetic: Triton documents the conversion before the product as backend-dependent and experimental. |
-| `tl.condition(c, disable_licm)` | Wraps the condition of a `while` to pass a compiler hint. | Not done yet; nothing stands in the way. The hint changes no value, so `while c` is the same loop. |
 | `tl.float8e4b15`, `tl.float8e4b8`, `tl.float8e5b16` | Three more 8-bit float formats. | Each has its own exponent bias, so its own set of representable values. A float type is a case of every definition and lemma of the library that splits on types; the two 8-bit formats it has (`tl.float8e4nv`, `tl.float8e5`) were added that way, and these three have not been. |
 | `tl.target_info` | Asks at compile time which backend is the target. | The model has no backend to ask. |
 | `tl.pointer_type`, `tl.pi32_t`, `tl.block_type`, `tl.constexpr_type`, `tl.tensor_descriptor`, `tl.tensor`, `tl.tuple`, `tl.slice`, `tl.void` | Type and class names of the language. | A pointer's element type is declared with `tl.region`; the others have no use inside a kernel body. |

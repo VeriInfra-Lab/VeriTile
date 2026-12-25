@@ -310,6 +310,47 @@ private def logicalLines (source : String) : Except String (Array Line) := do
     normalized := normalized.push {line with text := text}
   return normalized
 
+/-- `tl.condition(c, disable_licm)` around the condition of a `while`
+(Triton 3.7.1 `visit_While`): the loop tests `c`, and the second argument,
+whatever is written there, only sets a compiler attribute. `none` when the
+text is not that wrapper. -/
+private def unwrapCondition (condition : String) : Except String (Option String) := do
+  let text := condition.trimAscii.toString
+  unless text.startsWith "tl.condition" do return none
+  let rest := (text.drop 12).toString.trimAsciiStart.toString
+  unless rest.startsWith "(" && rest.endsWith ")" do return none
+  let inner := ((rest.drop 1).dropEnd 1).toString
+  -- Split at the commas that stand in no bracket.
+  let mut parts : Array String := #[]
+  let mut current := ""
+  let mut depth : Int := 0
+  for ch in inner.toList do
+    if ch == '(' || ch == '[' || ch == '{' then depth := depth + 1
+    if ch == ')' || ch == ']' || ch == '}' then depth := depth - 1
+    -- The wrapper's own bracket closed before the end: another expression.
+    if depth < 0 then return none
+    if ch == ',' && depth == 0 then
+      parts := parts.push current
+      current := ""
+    else current := current.push ch
+  parts := parts.push current
+  let keyword (name part : String) : Option String :=
+    let part := part.trimAscii.toString
+    if part.startsWith name then
+      let value := (part.drop name.length).toString.trimAsciiStart.toString
+      if value.startsWith "=" && !value.startsWith "==" then
+        some (value.drop 1).toString.trimAscii.toString
+      else none
+    else none
+  let first := parts[0]!
+  let tested := (keyword "arg1" first).getD first.trimAscii.toString
+  if tested.isEmpty then throw "tl.condition: the condition is missing"
+  if parts.size > 2 then throw "tl.condition takes a condition and disable_licm"
+  if let some second := parts[1]? then
+    if (keyword "arg1" second).isSome then throw "tl.condition: the condition is given twice"
+    if second.trimAscii.toString.isEmpty then throw "tl.condition: disable_licm is missing"
+  return some tested
+
 mutual
   private partial def suite (lines : Array Line) (start indent : Nat) : Except String (String × Nat) := do
     let mut out := ""
@@ -333,7 +374,13 @@ mutual
     let some child := lines[index+1]? | throw "missing Triton suite"
     unless line.indent<child.indent do throw "expected an indented Triton suite"
     let (inner,next) ← suite lines (index+1) child.indent
-    let mut out := (text.dropEnd 1).toString++" {\n"++inner++"}"
+    let header := (text.dropEnd 1).toString
+    let header ← if text.startsWith "while " then
+        match ← unwrapCondition (header.drop 6).toString with
+        | some tested => pure ("while " ++ tested)
+        | none => pure header
+      else pure header
+    let mut out := header++" {\n"++inner++"}"
     let mut next := next
     if text.startsWith "if " then
       if let some branch := lines[next]? then

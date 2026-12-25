@@ -5,8 +5,9 @@ import VeriTile.Triton.Source
 /-!
 Forms of a pasted Python source that Triton 3.7.1 compiles and the DSL used
 to reject: the Boolean keywords of `tl.range` (with `disable_licm`),
-`reverse=`, `descending=`, `return_indices=False`, `bitcast=` on `.to`, and a
-conditional expression without its own parentheses. Each was compiled by
+`reverse=`, `descending=`, `return_indices=False`, `bitcast=` on `.to`, a
+conditional expression without its own parentheses, and `tl.condition`
+around the condition of a `while`. Each was compiled by
 Triton 3.7.1 on an RTX 4090.
 -/
 namespace VeriTile.Tests.PastedSourceKeywords
@@ -109,5 +110,48 @@ def fastTieBreak (A I : RegionName) (N : Nat) : ComputeKernel :=
     tl.store(A, v)
     tl.store(I, k)
   }
+
+-- `tl.condition(c, disable_licm)` around the condition of a `while`: the loop
+-- tests `c`. Triton takes any second argument and reads it as a compiler
+-- hint; on an RTX 4090 each of these loops stores 1, 2, 3, 4 for `N = 4`.
+#guard_msgs in
+def conditionWrapper (A I : RegionName) (N : Nat) : ComputeKernel :=
+  with_triton_call sig call_args [N := N] in triton {
+    i = 0
+    while tl.condition(i < N):
+        tl.store(I + i, i + 1)
+        i += 1
+    j = 0
+    while tl.condition(j < N, True):
+        tl.store(I + j, j + 1)
+        j += 1
+    k = 0
+    while tl.condition(k < N, disable_licm=False):
+        tl.store(I + k, k + 1)
+        k += 1
+    m = 0
+    while tl.condition(arg1=m < N, disable_licm=N):
+        tl.store(I + m, m + 1)
+        m += 1
+  }
+
+-- The wrapper changes nothing: the kernel is the one with the bare condition.
+def bareCondition (A I : RegionName) (N : Nat) : ComputeKernel :=
+  with_triton_call sig call_args [N := N] in triton {
+    i = 0
+    while i < N:
+        tl.store(I + i, i + 1)
+        i += 1
+  }
+
+def wrappedCondition (A I : RegionName) (N : Nat) : ComputeKernel :=
+  with_triton_call sig call_args [N := N] in triton {
+    i = 0
+    while tl.condition(i < N, True):
+        tl.store(I + i, i + 1)
+        i += 1
+  }
+
+example (A I : RegionName) (N : Nat) : wrappedCondition A I N = bareCondition A I N := rfl
 
 end VeriTile.Tests.PastedSourceKeywords
