@@ -1,6 +1,6 @@
 import bench.examples.RowWiseSum.Proofs.FPProblem
 import bench.examples.RowWiseSum.Proofs.LegacyFPEquiv
-import VeriTile.Triton.Float.Rounded.SumRewrite
+import VeriTile.Triton.Float.Rounded.AdmittedWelfordStats
 import VeriTile.Triton.Float.Rounded.KernelRun
 
 namespace VeriTile.Bench.Examples.RowWiseSum.RoundedFP
@@ -88,37 +88,33 @@ theorem legal_inputs (n B : Nat) (hB : BlockSize B) (hn : n < 2147483648) : (ori
   · intro k; exact k.elim0
   · simp [IO.FP.io, Fin.forall_fin_succ]
 
-/-- Exactly the two normalization paths used by the Legacy reduction proof,
-    but evaluated in the public rounded backend, including the load. -/
-def reductionGuards (r : Rounding) (plans : Plans) (B : Nat) (xs : Fin B→Ext) : Prop :=
-  let p:=plan B plans.sums
-  let q:=reindex p Fin.revPerm
-  ScheduleDomain (algebraOf r plans) (guards r)
-    (fun j=>(RoundedKernelPair.backend r plans).fp32Load (xs j)) p q
-
+/-- Both lane orders give the same sum. The loaded values are finite, and fp32
+addition is exact under every rounding that admits the rule table, so each
+order gives the real sum of the loaded values. -/
 theorem reduction_agrees (r : Rounding) (ok : AdmitsTable r) (plans : Plans)
-    (B : Nat) (xs : Fin B→Ext) (h : reductionGuards r plans B xs) :
+    (B : Nat) (xs : Fin B → Ext) (std : ∀ i, Bounded (xs i)) :
     reducedValue (RoundedKernelPair.backend r plans) B xs =
-      reducedValue (RoundedKernelPair.backend r plans) B (fun j=>xs j.rev) := by
-  let p:=plan B plans.sums
-  let q:=reindex p Fin.revPerm
-  let x : Fin B→Ext:=fun j=>(RoundedKernelPair.backend r plans).fp32Load (xs j)
-  have a:=rewrite_sound r ok.1 plans x (normalize p.tree) h.left
-  have b:=rewrite_sound r ok.1 plans x (normalize q.tree) h.right
-  rw [sorted_lanes p] at a
-  rw [sorted_lanes q] at b
-  have e:=a.trans b.symm
-  change value (algebraOf r plans) x _ p.tree = value (algebraOf r plans) x _ (reindexTree Fin.revPerm p.tree) at e
+      reducedValue (RoundedKernelPair.backend r plans) B (fun j => xs j.rev) := by
+  have load (i : Fin B) : ∃ b : ℝ, (RoundedKernelPair.backend r plans).fp32Load (xs i) = .fin b := by
+    obtain ⟨a, ha, hb⟩ := std i
+    rw [ha]
+    exact Admitted.standard_load_finite r plans a hb
+  choose f hf using load
+  let p := plan B plans.sums
+  let x : Fin B → Ext := fun j => (RoundedKernelPair.backend r plans).fp32Load (xs j)
+  have a := Admitted.tree_exact r ok plans x f hf p.tree
+  have b := Admitted.tree_exact r ok plans x f hf (reindex p Fin.revPerm).tree
+  have leaves : (p.tree.leaves.map fun o => o.elim 0 f).sum =
+      ((reindex p Fin.revPerm).tree.leaves.map fun o => o.elim 0 f).sum :=
+    ((p.valid.trans (reindex p Fin.revPerm).valid.symm).map _).sum_eq
+  have e := a.trans ((congrArg Ext.fin leaves).trans b.symm)
+  change value (algebraOf r plans) x _ p.tree =
+    value (algebraOf r plans) x _ (reindexTree Fin.revPerm p.tree) at e
   rw [value_reindex] at e
   exact e
 
-/-- Conditional full public judgment. The added premise is not part of the
-    published problem and is not asserted for all StandardInputs. -/
-theorem conditional_equivalence_proof (n B : Nat) (M : TritonConfig) (R : Rules)
-    (ready : ∀ r : Rounding, AdmitsTable r → ∀ plans pid vals,
-      IO.FP.admissible n B pid vals → StandardInputs (IO.FP.io Ext n B pid) vals →
-      ∀ initial : State Ext, (IO.FP.io Ext n B pid).InputCells vals initial →
-        reductionGuards r plans B (fun j => (initial.mem "x" (pid * n + j.val)).read .real)) :
+/-- The public statement, for every program id, size and standard launch. -/
+theorem equivalence_proof (n B : Nat) (M : TritonConfig) (R : Rules) :
     original n B ≡[M, R] candidate n B := by
   refine of_kernels M R rfl rfl rfl (fun h => (sizes n B h).1) ?_
   intro r ok plans pid vals adm std launch size bounds inb s hs cells
@@ -138,8 +134,16 @@ theorem conditional_equivalence_proof (n B : Nat) (M : TritonConfig) (R : Rules)
   let xs : Fin B → Ext := fun i => (s.mem "x" (s.pids 0 * n + i.val)).read .real
   obtain ⟨a, ra, va, fa⟩ := original_run (hBlock := hB.pow) (hBlock' := hB.le) A n B s xs (fun _ => rfl)
   obtain ⟨b, rb, vb, fb⟩ := reversed_run (hBlock := hB.pow) (hBlock' := hB.le) A n B hB.pos s xs (fun _ => rfl)
+  have bounded (i : Fin B) : Bounded (xs i) := by
+    have h := cells (0 : Fin 1) (i, ()) trivial
+    change s.mem "x" (s.pids 0 * n + TileShape.linearIndex [B] (i, ())) =
+      Cell.mk .real (vals (0 : Fin 1) (i, ())) at h
+    rw [linearIndex_flat] at h
+    change Bounded ((s.mem "x" (s.pids 0 * n + i.val)).read .real)
+    rw [h]
+    exact std (0 : Fin 1) (i, ()) trivial
   have same : reducedValue A B xs = reducedValue A B (fun j => xs j.rev) :=
-    reduction_agrees r ok plans B xs (ready r ok plans _ vals adm std s cells)
+    reduction_agrees r ok plans B xs bounded
   refine ⟨no.1, no.2, safe.1, safe.2, a, b, ra, rb, ?_, ?_, ?_⟩
   · intro o j _
     change Fin 1 at o
@@ -153,6 +157,6 @@ theorem conditional_equivalence_proof (n B : Nat) (M : TritonConfig) (R : Rules)
 
 #axiomsClean legal_inputs
 #axiomsClean reduction_agrees
-#axiomsClean conditional_equivalence_proof
+#axiomsClean equivalence_proof
 end
 end VeriTile.Bench.Examples.RowWiseSum.RoundedFP

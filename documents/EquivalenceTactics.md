@@ -233,7 +233,7 @@ with scalar commutation/association premises. Precision, casts and padding are
 retained. This algebraic interface has unconditional scalar substitution;
 it is not a bridge from guarded experimental atoms.
 
-[RowWiseSum/FPEquiv.lean](../bench/examples/RowWiseSum/FPEquiv.lean) therefore
+[RowWiseSum/Proofs/LegacyFPEquiv.lean](../bench/examples/RowWiseSum/Proofs/LegacyFPEquiv.lean) therefore
 uses `FP.Kernel₁` and explicit guarded tree derivations in `Proofs/FP.lean`. It constructs paths
 from the original and reindexed schedules to a common normal form. Its domain
 checks every intermediate operand on both paths. Tree normalization justifies

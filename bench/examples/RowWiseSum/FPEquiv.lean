@@ -12,16 +12,10 @@ open VeriTile Triton FP.Structural RoundedExt
 open scoped VeriTile.Spec
 noncomputable section
 
-/-- Conditional full public judgment. The added premise is not part of the
-    published problem and is not asserted for all StandardInputs. -/
-theorem conditional_equivalence (n B : Nat) (M : TritonConfig) (R : Rules)
-    (ready : ∀ r : Rounding, AdmitsTable r → ∀ plans pid vals,
-      IO.FP.admissible n B pid vals → StandardInputs (IO.FP.io Ext n B pid) vals →
-      ∀ initial : State Ext, (IO.FP.io Ext n B pid).InputCells vals initial →
-        reductionGuards r plans B (fun j => (initial.mem "x" (pid * n + j.val)).read .real)) :
+specification equivalence (n B : Nat) (M : TritonConfig) (R : Rules) :
     original n B ≡[M, R] candidate n B :=
-  conditional_equivalence_proof n B M R ready
+  equivalence_proof n B M R
 
-#axiomsClean conditional_equivalence
+#axiomsClean equivalence
 end
 end VeriTile.Bench.Examples.RowWiseSum.RoundedFP

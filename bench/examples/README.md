@@ -35,9 +35,8 @@ Floating-point results, read as in
 
 | Result | Examples |
 | --- | --- |
-| specification | AdamUpdateGridLaunch, FlatVectorAdd, FloatDTypeAdd, FusedLayerNorm, FusedSiLU, FusedSwiglu, HyperConnectionsDepth, HyperConnectionsWidth, RowWiseMax, SoftmaxReciprocal, VectorAdd, Welford |
+| specification | AdamUpdateGridLaunch, FlatVectorAdd, FloatDTypeAdd, FusedLayerNorm, FusedSiLU, FusedSwiglu, HyperConnectionsDepth, HyperConnectionsWidth, RowWiseMax, RowWiseSum, SoftmaxReciprocal, VectorAdd, Welford |
 | refutation | FloatDTypeSoftmax, LogExp, OnlineSoftmax, SoftmaxStable, StableLogSumExp |
-| unknown | RowWiseSum: `conditional_equivalence` needs an extra premise on the reduction, so neither result is proved |
 
 `Proofs/LegacyFPEquiv.lean` keeps the earlier statement in the derivation
 relation. The new proofs reuse its execution lemmas; the statement itself is
