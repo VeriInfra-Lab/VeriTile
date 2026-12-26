@@ -65,15 +65,10 @@ private partial def lower (tree : Ident) (outputs : List Name) (steps : List (Na
   if let `(tritonExpr| $id:ident[:, None]) := raw then
     if outputs.contains id.getId.eraseMacroScopes then
       return (← `(tritonExpr| tl.reshape($id:ident, [1,1]))).raw
-  if let `(tritonExpr| $value:tritonExpr[None, :]) := raw then
+  if let `(tritonExpr| $value:tritonExpr[$index:tritonIndex,*]) := raw then
     if let some (operand,dtype) := methodCast? value then
       if let `(tritonDType| tl.int64) := dtype then
-        let expanded ← `(tritonExpr| $operand:tritonExpr[None, :])
-        return (← `(tritonExpr| tl.cast($expanded:tritonExpr, tl.int64))).raw
-  if let `(tritonExpr| $value:tritonExpr[:, None]) := raw then
-    if let some (operand,dtype) := methodCast? value then
-      if let `(tritonDType| tl.int64) := dtype then
-        let expanded ← `(tritonExpr| $operand:tritonExpr[:, None])
+        let expanded ← `(tritonExpr| $operand:tritonExpr[$index:tritonIndex,*])
         return (← `(tritonExpr| tl.cast($expanded:tritonExpr, tl.int64))).raw
   if let `(tritonStmt| $id:ident = tl.broadcast_to($value:tritonExpr, [$dims:tritonExpr,*])) := raw then
     return (← `(tritonStmt| $id:ident, _ = tl.broadcast($value:tritonExpr, tl.zeros([$dims:tritonExpr,*], tl.float32)))).raw
@@ -113,8 +108,8 @@ private partial def integerKind (facts : List (Name × Bool)) (e : TSyntax `trit
   | `(tritonExpr| tl.program_id($_:num)) | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr)) => some Bool.false
   | `(tritonExpr| tl.cast($_:tritonExpr, tl.int64))
   | `(tritonExpr| tl.full([], $_:tritonExpr, dtype=tl.int64)) => some Bool.true
-  | `(tritonExpr| ($a:tritonExpr)) | `(tritonExpr| $a:tritonExpr[:, None])
-  | `(tritonExpr| $a:tritonExpr[None, :]) | `(tritonExpr| tl.reshape($a:tritonExpr, ())) => integerKind facts a
+  | `(tritonExpr| ($a:tritonExpr)) | `(tritonExpr| $a:tritonExpr[$_:tritonIndex,*])
+  | `(tritonExpr| tl.reshape($a:tritonExpr, ())) => integerKind facts a
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do

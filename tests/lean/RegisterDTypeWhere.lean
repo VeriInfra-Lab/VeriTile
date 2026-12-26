@@ -114,6 +114,68 @@ theorem direct_pointer_cast_target (input output : FloatDType) (X Y : RegionName
       | .assign dtype _ _ _ => dtype
       | _ => .bool) = some output.toTileDType := rfl
 
+/-! ## A type query that names an integer type
+
+The kernels compiled on an RTX 4090 with Triton 3.7.1; `foo.dtype` and
+`tl.float31` were rejected there. The query used to be dropped. -/
+
+set_option hygiene false in
+macro "convertTo%" "[" value:tritonExpr "]" : term =>
+  `(fun (X I Z U L Q : RegionName) =>
+    triton (X : *fp32, I : *i32, Z : *i8, U : *u32, L : *i64, Q : *i64) {
+      x = tl.load(X)
+      i = tl.load(I)
+      z = tl.load(Z)
+      u = tl.load(U)
+      l = tl.load(L)
+      r = $value:tritonExpr
+      tl.store(Q, r.to(tl.int64))
+    })
+
+/-- float to int32 -/
+example : convertTo%[x.to(i.dtype)] = convertTo%[x.to(tl.int32)] := rfl
+/-- float to int8 -/
+example : convertTo%[(x + 1.0).to(z.dtype)] = convertTo%[(x + 1.0).to(tl.int8)] := rfl
+/-- int32 to int8 -/
+example : convertTo%[i.to(z.dtype)] = convertTo%[i.to(tl.int8)] := rfl
+/-- int32 to uint32 -/
+example : convertTo%[i.to(u.dtype)] = convertTo%[i.to(tl.uint32)] := rfl
+/-- int32 to int64 -/
+example : convertTo%[i.to(l.dtype)] = convertTo%[i.to(tl.int64)] := rfl
+/-- element type of a tensor -/
+example : convertTo%[x.to(z.type.element_ty)] = convertTo%[x.to(tl.int8)] := rfl
+/-- element type of a pointer -/
+example : convertTo%[x.to(Z.dtype.element_ty)] = convertTo%[x.to(tl.int8)] := rfl
+/-- int8 to float -/
+example : convertTo%[z.to(x.dtype)] = convertTo%[z.to(tl.float32)] := rfl
+
+/-- the element type of a float tensor -/
+example (X H O : RegionName) :
+    (triton (X : *fp32, H : *fp16, O : *fp32) {
+      x = tl.load(X)
+      h = tl.load(H)
+      tl.store(O, x.to(h.type.element_ty))
+    } : ComputeKernel) = triton (X : *fp32, H : *fp16, O : *fp32) {
+      x = tl.load(X)
+      h = tl.load(H)
+      tl.store(O, x.to(h.dtype))
+    } := rfl
+
+/-- error: .to(foo.dtype): `foo` is not a tensor with a known type here -/
+#guard_msgs in
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  x = tl.load(X)
+  r = x.to(foo.dtype)
+}
+
+/-- error: .to(tl.float31): `tl.float31` is not a type of Triton 3.7.1 -/
+#guard_msgs in
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  x = tl.load(X)
+  r = (x + 1.0).to(tl.float31)
+}
+
+
 #axiomsClean all_register_casts
 #axiomsClean where_preserves_fp64
 #axiomsClean mixed_half_where

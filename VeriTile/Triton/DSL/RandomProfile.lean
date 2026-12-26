@@ -245,9 +245,7 @@ private partial def exprInfo (ctx : Ctx) (e : TSyntax `tritonExpr) : MacroM Info
       let right ← exprInfo ctx b
       return if left.machine == some .i64 && right.literal.any (fun n => n < 64)
         then { machine := some .i64 } else {}
-  | `(tritonExpr| $a:tritonExpr[ : , None ])
-  | `(tritonExpr| $a:tritonExpr[ None , : ])
-  | `(tritonExpr| $a:tritonExpr[ None ]) =>
+  | `(tritonExpr| $a:tritonExpr[$_:tritonIndex,*]) =>
       let info ← exprInfo ctx a
       return { info with
         constant := none

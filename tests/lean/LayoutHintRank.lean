@@ -44,8 +44,7 @@ def fullSlice (X : RegionName) : ComputeKernel := triton (X : *i32) {
   tl.store(X + tl.arange(0, 8), y)
 }
 
-/-- error: [:]: a scalar has no axis to slice; Triton rejects this -/
-#guard_msgs in
+/-- The full slice of a scalar tensor is the scalar, as Triton compiles it. -/
 def scalarFullSlice (X : RegionName) : ComputeKernel := triton (X : *i32) {
   s = tl.load(X)
   y = s[:]

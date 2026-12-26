@@ -376,12 +376,7 @@ private partial def exprRegions (assigned : RegionBindings) :
       exprRegions assigned c ++ exprRegions assigned a ++ exprRegions assigned b
   | `(tritonExpr| tl.fma($a:tritonExpr, $b:tritonExpr, $c:tritonExpr)) =>
       exprRegions assigned a ++ exprRegions assigned b ++ exprRegions assigned c
-  | `(tritonExpr| $e:tritonExpr[ : ])          => exprRegions assigned e
-  | `(tritonExpr| $e:tritonExpr[ : , None ])     => exprRegions assigned e
-  | `(tritonExpr| $e:tritonExpr[ None , : ])     => exprRegions assigned e
-  | `(tritonExpr| $e:tritonExpr[ : , None , : ]) => exprRegions assigned e
-  | `(tritonExpr| $e:tritonExpr[ None , : , : ]) => exprRegions assigned e
-  | `(tritonExpr| $e:tritonExpr[ : , : , None ]) => exprRegions assigned e
+  | `(tritonExpr| $e:tritonExpr[$_:tritonIndex,*]) => exprRegions assigned e
   | `(tritonExpr| tl.expand_dims($e:tritonExpr, $_:tritonReduceKwarg)) => exprRegions assigned e
   | `(tritonExpr| tl.expand_dims($e:tritonExpr, $_:num)) => exprRegions assigned e
   | `(tritonExpr| tl.trans($e:tritonExpr))       => exprRegions assigned e

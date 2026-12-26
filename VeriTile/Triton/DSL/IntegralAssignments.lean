@@ -11,8 +11,7 @@ private abbrev Types := List (Name × Nat)
 private partial def kind (types : Types) (value : TSyntax `tritonExpr) : Nat :=
   if value.raw.getKind==choiceKind then kind types ⟨value.raw[0]!⟩
   else match value with
-  | `(tritonExpr| $name:ident[:, None])
-  | `(tritonExpr| $name:ident[None, :]) => (types.lookup name.getId.eraseMacroScopes).getD 0
+  | `(tritonExpr| $name:ident[$_:tritonIndex,*]) => (types.lookup name.getId.eraseMacroScopes).getD 0
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr)

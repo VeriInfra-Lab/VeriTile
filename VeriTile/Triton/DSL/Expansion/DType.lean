@@ -86,15 +86,75 @@ def methodCastTargetDType? (stx : TSyntax `tritonExpr) : MacroM (Option DInfo) :
   let some dtype ← dtypeSyntaxOfName? name | return none
   return some (← expandDType dtype)
 
+/-- The tensor named by a type query: `x` in `x.dtype` and `x.type.element_ty`.
+The second is a pointer's element type too; the environment tells which. -/
+def castTargetTensor? : Name → Option Name
+  | .str (.str tensor "type") "element_ty" => some tensor
+  | .str tensor "dtype" => some tensor
+  | _ => none
+
 /-- A tensor's `.dtype` is its current source type, including the fp32/fp64
 distinction carried separately from the shared real register representation. -/
 def methodCastRegisterDType? (env : Env) (stx : TSyntax `tritonExpr) : Option DInfo := do
-  let .str tensorName "dtype" ← methodCastTargetName? stx | none
+  let tensorName ← castTargetTensor? (← methodCastTargetName? stx)
   let (_, dtype, _, precision) ← env.find? (fun entry => entry.1 == tensorName.toString)
   match dtype with
   | .real => some (if precision == some .real then .real else .fp32)
   | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 | .floatVar _ => some dtype
   | _ => none
+
+/-- The explicit spelling of an integer type. -/
+def integerDTypeSyntax? (signed : Bool) (width : Nat) : MacroM (Option (TSyntax `tritonDType)) := do
+  match signed, width with
+  | Bool.true, 8 => some <$> `(tritonDType| tl.int8)
+  | Bool.true, 16 => some <$> `(tritonDType| tl.int16)
+  | Bool.true, 32 => some <$> `(tritonDType| tl.int32)
+  | Bool.true, 64 => some <$> `(tritonDType| tl.int64)
+  | Bool.false, 8 => some <$> `(tritonDType| tl.uint8)
+  | Bool.false, 16 => some <$> `(tritonDType| tl.uint16)
+  | Bool.false, 32 => some <$> `(tritonDType| tl.uint32)
+  | Bool.false, 64 => some <$> `(tritonDType| tl.uint64)
+  | _, _ => return none
+
+/-- The integer or Bool type that `x.dtype`, `x.type.element_ty` or
+`P.dtype.element_ty` names, for a variable `x` and a pointer `P`. A float
+type is not answered here: its spelling also depends on the kernel's
+polymorphic types. -/
+def integerCastTarget? (env : Env) (regionUnsigned regionSigned : String → Option Nat)
+    (regionDType : String → Option DInfo) (target : Name) :
+    MacroM (Option (TSyntax `tritonDType)) := do
+  let typeOf (value : TSyntax `tritonExpr) (dtype : DInfo) : MacroM (Option (TSyntax `tritonDType)) := do
+    match dtype with
+    | .bool => some <$> `(tritonDType| tl.int1)
+    | .nat | .int | .int8 | .int32 =>
+        if let some width := unsignedWidthIn env regionUnsigned value then
+          integerDTypeSyntax? Bool.false width
+        else
+          let width := (signedWidthIn env regionSigned value).getD (if dtype == .int8 then 8 else 32)
+          integerDTypeSyntax? Bool.true width
+    | _ => return none
+  match target with
+  | .str (.str pointer "dtype") "element_ty" | .str (.str pointer "type") "element_ty" =>
+      if let some dtype := regionDType pointer.toString then
+        let p : Ident := mkIdent pointer
+        return ← typeOf (← `(tritonExpr| tl.load($p:ident))) dtype
+  | _ => pure ()
+  let some tensor := castTargetTensor? target | return none
+  let some entry := env.find? (fun entry => entry.1 == tensor.toString) | return none
+  let x : Ident := mkIdent tensor
+  typeOf (← `(tritonExpr| $x:ident)) entry.2.1
+
+/-- A conversion whose target names no type is an error, as it is in Triton;
+it is never dropped. A pointer's element type is checked with the pointer's
+declaration instead. -/
+def rejectUnknownCastTarget (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
+  let some name := methodCastTargetName? stx | return
+  if (← dtypeSyntaxOfName? name).isSome || (methodCastRegisterDType? env stx).isSome then return
+  if let .str _ "element_ty" := name then return
+  match castTargetTensor? name with
+  | some tensor =>
+      Macro.throwErrorAt stx s!".to({name}): `{tensor}` is not a tensor with a known type here"
+  | none => Macro.throwErrorAt stx s!".to({name}): `{name}` is not a type of Triton 3.7.1"
 
 def expandFullDTypeTerm (expandExpr : ExprExpander) (env : Env)
     (dims : Array (TSyntax `tritonExpr)) (value : TSyntax `tritonExpr)

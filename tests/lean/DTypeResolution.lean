@@ -81,7 +81,8 @@ run_cmd liftTermElabM do
       | throwError "Cannot parse dtype cast regression"
     liftMacroM do
       let env : Env := [("tl.intensity", .real, SInfo.scalar, none),
-                        ("tl.uintensity", .real, SInfo.scalar, none)]
+                        ("tl.uintensity", .real, SInfo.scalar, none),
+                        ("other", .real, SInfo.scalar, none)]
       let expr : TSyntax `tritonExpr := ⟨parsed⟩
       unless (← methodCastTargetDType? expr).isNone do
         Macro.throwError "Cast operand spelling leaked into its target dtype"

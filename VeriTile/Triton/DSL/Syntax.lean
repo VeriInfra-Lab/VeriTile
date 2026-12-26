@@ -10,6 +10,8 @@ namespace VeriTile.Triton.DSL
 
 declare_syntax_cat tritonExpr
 declare_syntax_cat tritonStmt
+/-- One entry of an index `x[…]`: `:` keeps an axis, `None` inserts one. -/
+declare_syntax_cat tritonIndex
 declare_syntax_cat tritonKwarg
 declare_syntax_cat tritonMemKwarg
 declare_syntax_cat tritonReduceKwarg
@@ -25,6 +27,8 @@ syntax scientific : tritonExpr
 syntax "true" : tritonExpr
 syntax "false" : tritonExpr
 syntax "None" : tritonExpr
+syntax ":" : tritonIndex
+syntax "None" : tritonIndex
 syntax str : tritonExpr
 -- `:max` so trailing parsers (e.g. the slicer postfix `e[:, None]`) chain
 -- on bare register identifiers without the user wrapping them in parens.
@@ -387,16 +391,9 @@ syntax:max tritonExpr:max noWs "[" num "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" "-" num "]" : tritonExpr
 -- A component of a tuple chosen by a named constant: `t[K]`.
 syntax:max tritonExpr:max noWs "[" ident "]" : tritonExpr
-syntax:max tritonExpr:max noWs "[" ":" "]" : tritonExpr
-syntax:max tritonExpr:max noWs "[" ":" "," "None" "]" : tritonExpr
-syntax:max tritonExpr:max noWs "[" "None" "," ":" "]" : tritonExpr
-syntax:max tritonExpr:max noWs "[" "None" "]" : tritonExpr
-syntax:max tritonExpr:max noWs "[" ":" "," "None" "," "None" "]" : tritonExpr
-syntax:max tritonExpr:max noWs "[" "None" "," ":" "," "None" "]" : tritonExpr
-syntax:max tritonExpr:max noWs "[" "None" "," "None" "," ":" "]" : tritonExpr
-syntax:max tritonExpr:max noWs "[" ":" "," "None" "," ":" "]" : tritonExpr
-syntax:max tritonExpr:max noWs "[" "None" "," ":" "," ":" "]" : tritonExpr
-syntax:max tritonExpr:max noWs "[" ":" "," ":" "," "None" "]" : tritonExpr
+-- An index of unit axes: any number of `:` and `None`, as Triton reads
+-- `x[:, None, :]`. A trailing comma is Python's one-entry tuple.
+syntax:max tritonExpr:max noWs "[" tritonIndex,+,? "]" : tritonExpr
 syntax "tl.expand_dims(" tritonExpr ", " tritonReduceKwarg ")" : tritonExpr
 syntax "tl.expand_dims(" tritonExpr ", " num ")" : tritonExpr
 

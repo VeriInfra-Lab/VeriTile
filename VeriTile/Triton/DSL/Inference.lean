@@ -61,7 +61,7 @@ private def dottedToBaseName? (i : TSyntax `ident) : Option String :=
 /-- Walk an expression that occupies a `.nat`-required position and
 collect every identifier appearing within it. Recurses through
 arithmetic (`+ - * / // % << >> & | ^ ~ not`), parens, and the unit-axis
-indexing forms `e[: , None]` / `e[None , :]` plus `tl.expand_dims`.
+index `e[…]` of `:` and `None` plus `tl.expand_dims`.
 Stops at antiquotations (`$(...)`), `tl.load`, `tl.cast`, and any other
 constructor whose result type is fixed independently. -/
 partial def natExprIdents : TSyntax `tritonExpr → List String := fun stx =>
@@ -92,15 +92,7 @@ partial def natExprIdents : TSyntax `tritonExpr → List String := fun stx =>
   | `(tritonExpr| $a:tritonExpr ^  $b:tritonExpr) => natExprIdents a ++ natExprIdents b
   | `(tritonExpr| ~ $e:tritonExpr) => natExprIdents e
   | `(tritonExpr| not $e:tritonExpr) => natExprIdents e
-  | `(tritonExpr| $e:tritonExpr[ : , None ]) => natExprIdents e
-  | `(tritonExpr| $e:tritonExpr[ None , : ]) => natExprIdents e
-  | `(tritonExpr| $e:tritonExpr[ None ]) => natExprIdents e
-  | `(tritonExpr| $e:tritonExpr[ : , None , None ]) => natExprIdents e
-  | `(tritonExpr| $e:tritonExpr[ None , : , None ]) => natExprIdents e
-  | `(tritonExpr| $e:tritonExpr[ None , None , : ]) => natExprIdents e
-  | `(tritonExpr| $e:tritonExpr[ : , None , : ]) => natExprIdents e
-  | `(tritonExpr| $e:tritonExpr[ None , : , : ]) => natExprIdents e
-  | `(tritonExpr| $e:tritonExpr[ : , : , None ]) => natExprIdents e
+  | `(tritonExpr| $e:tritonExpr[$_:tritonIndex,*]) => natExprIdents e
   | `(tritonExpr| tl.expand_dims($e:tritonExpr, $_:tritonReduceKwarg)) => natExprIdents e
   | `(tritonExpr| tl.expand_dims($e:tritonExpr, $_:num)) => natExprIdents e
   | `(tritonExpr| tl.broadcast_to($e:tritonExpr, [$_:tritonExpr,*])) => natExprIdents e
@@ -427,13 +419,7 @@ private partial def directPinsFromExpr (assigned : Assigned) :
   | `(tritonExpr| ~ $e:tritonExpr) => directPinsFromExpr assigned e
   | `(tritonExpr| not $e:tritonExpr) => directPinsFromExpr assigned e
   | `(tritonExpr| - $e:tritonExpr) => directPinsFromExpr assigned e
-  | `(tritonExpr| $e:tritonExpr[ None ]) => directPinsFromExpr assigned e
-  | `(tritonExpr| $e:tritonExpr[ : , None , None ]) => directPinsFromExpr assigned e
-  | `(tritonExpr| $e:tritonExpr[ None , : , None ]) => directPinsFromExpr assigned e
-  | `(tritonExpr| $e:tritonExpr[ None , None , : ]) => directPinsFromExpr assigned e
-  | `(tritonExpr| $e:tritonExpr[ : , None , : ]) => directPinsFromExpr assigned e
-  | `(tritonExpr| $e:tritonExpr[ None , : , : ]) => directPinsFromExpr assigned e
-  | `(tritonExpr| $e:tritonExpr[ : , : , None ]) => directPinsFromExpr assigned e
+  | `(tritonExpr| $e:tritonExpr[$_:tritonIndex,*]) => directPinsFromExpr assigned e
   | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
       let kwargPins :=
         kwargs.foldl (fun (acc : List String) kw =>
@@ -731,8 +717,7 @@ private partial def intExprWithPins? (pins : List String) :
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $_align:tritonExpr))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $_align:tritonExpr)) =>
       intExprWithPins? pins e
-  | `(tritonExpr| $e:tritonExpr[None, :])
-  | `(tritonExpr| $e:tritonExpr[:, None]) =>
+  | `(tritonExpr| $e:tritonExpr[$_:tritonIndex,*]) =>
       intExprWithPins? pins e
   -- A reduction or selection of signed metadata stays signed when its result
   -- is later used as an address. The condition alone does not type the values.

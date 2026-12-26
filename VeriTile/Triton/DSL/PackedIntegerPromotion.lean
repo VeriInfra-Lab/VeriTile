@@ -113,9 +113,7 @@ private partial def viewBase (e : TSyntax `tritonExpr) : Option Ident :=
   match e with
   | `(tritonExpr| $id:ident)=>some id
   | `(tritonExpr| ($e:tritonExpr))=>viewBase e
-  | `(tritonExpr| $e:tritonExpr[None, :])
-  | `(tritonExpr| $e:tritonExpr[:, None])
-  | `(tritonExpr| $e:tritonExpr[:])=>viewBase e
+  | `(tritonExpr| $e:tritonExpr[$_:tritonIndex,*]) =>viewBase e
   | _=>none
 private def castDType? (e : TSyntax `tritonExpr) : Option (TSyntax `tritonDType) :=
   (methodCast? e).map Prod.snd <|> (match e with
@@ -143,8 +141,7 @@ private partial def kind (facts : Facts) (e : TSyntax `tritonExpr) : Kind :=
   | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr))=>.integer
   | `(tritonExpr| tl.toReal($_:tritonExpr))
   | `(tritonExpr| tl.dot($_:tritonExpr, $_:tritonExpr))=>.floating
-  | `(tritonExpr| $e:tritonExpr[None, :])
-  | `(tritonExpr| $e:tritonExpr[:, None])=>kind facts e
+  | `(tritonExpr| $e:tritonExpr[$_:tritonIndex,*]) =>kind facts e
   | `(tritonExpr| $left:tritonExpr & $mask:num)=>
     if integral (kind facts left) && mask.getNat<2^24 then .bounded mask.getNat else .unknown
   | `(tritonExpr| $left:tritonExpr >> $_:tritonExpr)
