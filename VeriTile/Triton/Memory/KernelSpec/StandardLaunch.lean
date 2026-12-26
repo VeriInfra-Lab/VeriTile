@@ -12,6 +12,15 @@ the kernel of `io` computes `f` over the reals. A launch is standard when
   2^31, so its offsets are int32 values. A masked window counts in full:
   Triton computes the offset of an inactive lane too.
 
+On such a launch, for every placement of the buffers in memory, the kernel
+
+* runs to the end;
+* is memory safe: every load, store and atomic it executes stays inside its
+  buffer (`Kernel.TraceSafeR`, with the integers of `M`). Only the lanes a mask
+  keeps count, and only the branches taken;
+* leaves `f` in its output window;
+* leaves every other cell as it was, scratch windows excepted.
+
 `io ⊨[M, P] f` states the same for the programs `pid` with `P pid`, for a
 result under another condition.
 
@@ -58,6 +67,7 @@ def ImplementsOn (io : KernelIO₁) (M : TritonConfig) (P : Nat → Prop)
     ∃ s',
       execR M.model (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀)
         = some s'
+      ∧ io.kernel.toAlgKernel.TraceSafeR M.model A.extent s₀
       ∧ (∀ j : Fin io.Bout,
           s'.readMem A.flat (A.addr io.out (io.write pid + j.val))
             = f xs j)
@@ -105,6 +115,7 @@ def ImplementsOn (io : KernelIO₂) (M : TritonConfig) (P : Nat → Prop)
     ∃ s',
       execR M.model (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀)
         = some s'
+      ∧ io.kernel.toAlgKernel.TraceSafeR M.model A.extent s₀
       ∧ (∀ j : Fin io.B,
           s'.readMem A.flat (A.addr io.out (io.write pid + j.val))
             = f xs ys j)
@@ -155,6 +166,7 @@ def ImplementsOn (io : KernelIO₃) (M : TritonConfig) (P : Nat → Prop)
     ∃ s',
       execR M.model (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀)
         = some s'
+      ∧ io.kernel.toAlgKernel.TraceSafeR M.model A.extent s₀
       ∧ (∀ j : Fin io.Bout,
           s'.readMem A.flat (A.addr io.out (io.write pid + j.val))
             = f xs ys zs j)
@@ -202,6 +214,7 @@ def ImplementsOn (io : KernelIO₁ₓ₂) (M : TritonConfig) (P : Nat → Prop)
     (∀ j : Fin io.Bin, s₀.readMem io.inp (io.read pid + j.val) = xs j) →
     ∃ s',
       execR M.model (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀) = some s'
+      ∧ io.kernel.toAlgKernel.TraceSafeR M.model A.extent s₀
       ∧ (∀ j : Fin io.Bout1,
           s'.readMem A.flat (A.addr io.out1 (io.write1 pid + j.val)) = (f xs).1 j)
       ∧ (∀ j : Fin io.Bout2,
@@ -254,6 +267,7 @@ def ImplementsOn (io : KernelIO₃ₓ₂) (M : TritonConfig) (P : Nat → Prop)
     ∃ s',
       execR M.model (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀)
         = some s'
+      ∧ io.kernel.toAlgKernel.TraceSafeR M.model A.extent s₀
       ∧ (∀ j : Fin io.Bout1,
           s'.readMem A.flat (A.addr io.out1 (io.write1 pid + j.val))
             = (f xs ys zs).1 j)
@@ -307,6 +321,7 @@ def ImplementsOn (io : MaskedKernelIO₁) (M : TritonConfig) (P : Nat → Prop)
     ∃ s',
       execR M.model (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀)
         = some s'
+      ∧ io.kernel.toAlgKernel.TraceSafeR M.model A.extent s₀
       ∧ (∀ j : Fin io.B, io.writeMask pid j →
           s'.readMem A.flat (A.addr io.out (io.write pid + j.val))
             = f xs j)
@@ -359,6 +374,7 @@ def ImplementsOn (io : MaskedKernelIO₂) (M : TritonConfig) (P : Nat → Prop)
     ∃ s',
       execR M.model (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀)
         = some s'
+      ∧ io.kernel.toAlgKernel.TraceSafeR M.model A.extent s₀
       ∧ (∀ j : Fin io.B, io.mask pid j →
           s'.readMem A.flat (A.addr io.out (io.write pid + j.val))
             = f xs ys j)
@@ -413,6 +429,7 @@ def ImplementsOn (io : MaskedKernelIO₃ₓ₂) (M : TritonConfig) (P : Nat → 
     ∃ s',
       execR M.model (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀)
         = some s'
+      ∧ io.kernel.toAlgKernel.TraceSafeR M.model A.extent s₀
       ∧ (∀ j : Fin io.B, io.mask pid j →
           s'.readMem A.flat (A.addr io.out1 (io.write1 pid + j.val))
             = (f xs ys zs).1 j)

@@ -14,13 +14,13 @@ open scoped VeriTile.Triton.KernelIO₁
 specification naive_softmax_triton (B : Nat) (M : TritonConfig) :
     naiveIO B ⊨[M] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
   KernelIO₁.Implements.toTriton (fun _ h => naive_softmax_correct B (naive_standard h).1)
-    (naive_noOverflow B) M
+    (naive_runsSafely B) M
 
 /-- The same function with the row maximum subtracted first. -/
 specification stable_softmax_triton (B : Nat) (M : TritonConfig) :
     stableIO B ⊨[M] fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j) :=
   KernelIO₁.Implements.toTriton (fun _ h => stable_softmax_correct B (stable_standard h).1)
-    (stable_noOverflow B) M
+    (stable_runsSafely B) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

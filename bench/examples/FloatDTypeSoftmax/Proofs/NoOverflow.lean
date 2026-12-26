@@ -26,7 +26,7 @@ theorem div_kernel_noOverflow (B : Nat) (s : BlockState) (hB : BlockSize B)
   have hle := hB.le
   no_overflow [stable_softmax_fp64Kernel, hB.pow, hle, hpos]
 
-theorem div_noOverflow (B : Nat) : (divIO B).NoOverflow := by
+theorem div_runsSafely (B : Nat) : (divIO B).RunsSafely := by
   refine .intro _ (by exact div_flattenOk "x" "y" B) (fun b s hP h1 h2 h3 => ?_) fun _ s hP _ => ?_
   · obtain ⟨hB, -⟩ := div_standard hP
     exact div_traceSafe "x" "y" B hB.pos b s h1 h2
@@ -48,7 +48,7 @@ theorem recip_kernel_noOverflow (B : Nat) (s : BlockState) (hB : BlockSize B)
   have hle := hB.le
   no_overflow [reciprocal_softmax_fp64Kernel, hB.pow, hle, hpos]
 
-theorem recip_noOverflow (B : Nat) : (recipIO B).NoOverflow := by
+theorem recip_runsSafely (B : Nat) : (recipIO B).RunsSafely := by
   refine .intro _ (by exact recip_flattenOk "x" "y" B) (fun b s hP h1 h2 h3 => ?_) fun _ s hP _ => ?_
   · obtain ⟨hB, -⟩ := recip_standard hP
     exact recip_traceSafe "x" "y" B hB.pos b s h1 h2

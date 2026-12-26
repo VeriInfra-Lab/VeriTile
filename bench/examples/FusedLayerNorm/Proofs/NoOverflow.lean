@@ -21,7 +21,7 @@ theorem twoPass_standard {N stride pid : Nat} {ε : ℝ} (h : (twoPassIO N strid
   have hN : BlockSize N := ⟨by tauto, by tauto⟩
   exact ⟨hN, by tauto⟩
 
-theorem twoPass_noOverflow (N stride : Nat) (ε : ℝ) : (twoPassIO N stride ε).NoOverflow := by
+theorem twoPass_runsSafely (N stride : Nat) (ε : ℝ) : (twoPassIO N stride ε).RunsSafely := by
   refine .intro _ (twoPass_flattenOk "x" "gamma" "beta" "y" N stride ε)
     (fun b s _ h1 h2 h3 h4 _ => twoPass_traceSafe "x" "gamma" "beta" "y" N stride ε s b h1
       (by simpa [twoPassIO] using h2) (by simpa [twoPassIO] using h3) h4) fun _ _ _ s hP _ _ _ => ?_
@@ -42,7 +42,7 @@ theorem fused_standard {N stride pid : Nat} {ε : ℝ} (h : (fusedIO N stride ε
   have hN : BlockSize N := ⟨by tauto, by tauto⟩
   exact ⟨hN, by tauto⟩
 
-theorem fused_noOverflow (N stride : Nat) (ε : ℝ) : (fusedIO N stride ε).NoOverflow := by
+theorem fused_runsSafely (N stride : Nat) (ε : ℝ) : (fusedIO N stride ε).RunsSafely := by
   refine .intro _ (fused_flattenOk "x" "gamma" "beta" "y" N stride ε)
     (fun b s _ h1 h2 h3 h4 _ => fused_traceSafe "x" "gamma" "beta" "y" N stride ε s b h1
       (by simpa [fusedIO] using h2) (by simpa [fusedIO] using h3) h4) fun _ _ _ s hP _ _ _ => ?_

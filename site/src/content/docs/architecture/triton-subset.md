@@ -523,6 +523,7 @@ Triton type, and a **machine model** chooses the meaning.
   correct over the reals.
 - **Standard launches.** `io ⊨[M] f` states that in configuration
   `M : TritonConfig` every standard launch of `io` computes `f` over the reals
+  and accesses no memory outside its buffers
   (`VeriTile/Triton/Memory/KernelSpec/StandardLaunch.lean`). A launch is
   standard when Triton accepts every tile shape and integer constant of the
   kernel and every window of the program ends by 2^31. `io ⊨[M, P] f` puts a
@@ -2437,8 +2438,10 @@ rejected, not ignored.
   has no defined result; on a GPU it reads other memory or stops the
   program.
   *Why:* the length of a buffer is the caller's and is not part of a
-  kernel; a theorem states the cells it is about, and the bounds layer
-  (`Kernel.TraceSafe`) states that every access stays inside given lengths.
+  kernel. A correctness headline `io ⊨[M] f` and an equivalence
+  `original ≡[M, R] candidate` include that no access of a standard launch
+  leaves its buffer (`Kernel.TraceSafeR`), so they hold for no kernel that
+  does. A `Spec.Real` statement `io ⊨ f` does not say it.
   An access *before* its tensor is not in this list: a load, store or
   atomic at a signed offset below zero has no value, as in Triton, and under
   a mask only the lanes the mask keeps are checked

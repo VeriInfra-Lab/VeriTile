@@ -15,14 +15,14 @@ specification fused_silu_triton (B : Nat) (M : TritonConfig) :
     fusedIO B ⊨[M] fun xs gs rs i =>
       rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i) :=
   KernelIO₃.Implements.toTriton (fun _ h => fused_silu_correct B (fused_standard h).1)
-    (fused_noOverflow B) M
+    (fused_runsSafely B) M
 
 /-- The three kernels in sequence, through the buffers `z` and `silu`. -/
 specification unfused_silu_triton (B : Nat) (M : TritonConfig) :
     unfusedIO B ⊨[M] fun xs gs rs i =>
       rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i) :=
   KernelIO₃.Implements.toTriton (fun _ h => unfused_silu_correct B (unfused_standard h).1)
-    (unfused_noOverflow B) M
+    (unfused_runsSafely B) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

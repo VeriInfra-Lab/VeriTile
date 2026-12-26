@@ -27,7 +27,7 @@ theorem rowWiseMax_kernel_noOverflow (nCol B : Nat) (s : BlockState) (hB : Block
   have hle := hB.le
   no_overflow [row_wise_maxKernel, hB.pow, hle, hpos]
 
-theorem rowWiseMax_noOverflow (nCol B : Nat) : (rowWiseMaxIO nCol B).NoOverflow := by
+theorem rowWiseMax_runsSafely (nCol B : Nat) : (rowWiseMaxIO nCol B).RunsSafely := by
   refine .intro _ (by exact rowWiseMax_flattenOk "x" "y" nCol B) (fun b s hP h1 h2 h3 => ?_) fun _ s hP _ => ?_
   · obtain ⟨hB, -⟩ := rowWiseMax_standard hP
     exact rowWiseMax_traceSafe "x" "y" nCol B b s h1 h2
@@ -49,7 +49,7 @@ theorem inlined_kernel_noOverflow (nCol B : Nat) (s : BlockState) (hB : BlockSiz
   have hle := hB.le
   no_overflow [row_wise_max_inlinedKernel, hB.pow, hle, hpos]
 
-theorem inlined_noOverflow (nCol B : Nat) : (inlinedIO nCol B).NoOverflow := by
+theorem inlined_runsSafely (nCol B : Nat) : (inlinedIO nCol B).RunsSafely := by
   refine .intro _ (by exact inlined_flattenOk nCol B) (fun b s hP h1 h2 h3 => ?_) fun _ s hP _ => ?_
   · obtain ⟨hB, -⟩ := inlined_standard hP
     exact inlined_traceSafe nCol B hB b s h1 h2

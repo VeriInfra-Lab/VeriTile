@@ -206,7 +206,10 @@ def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op 
   | .pow _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .libdevicePowi _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .where c a b => c.SafeAtR R bounds s ∧ a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
-  | .ite c a b => c.SafeAtR R bounds s ∧ a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
+  | .ite c a b =>
+      -- Only the branch taken is evaluated, so only its accesses happen.
+      c.SafeAtR R bounds s ∧ ∀ vc, evalOpR R c s = some vc →
+        if vc.data PUnit.unit then a.SafeAtR R bounds s else b.SafeAtR R bounds s
   | .natRequire c a => c.SafeAtR R bounds s ∧ a.SafeAtR R bounds s
   | .intRequire c a => c.SafeAtR R bounds s ∧ a.SafeAtR R bounds s
   | .natFit _ a | .intFit _ a => a.SafeAtR R bounds s
@@ -1046,16 +1049,19 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .ite c a b, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
-      obtain ⟨hmc, hma, hmb⟩ := hms
+      obtain ⟨hmc, hmt⟩ := hms
       obtain ⟨hkc, hka, hkb⟩ := hok
       simp only [flattenOp, evalOpR,
         evalOpR_flatten A hd hcov R c s hmc hkc hu,
-        evalOpR_flatten A hd hcov R a s hma hka hu,
-        evalOpR_flatten A hd hcov R b s hmb hkb hu,
         A.trTileFun_data (d := .bool) (by decide) (by decide), Option.map_id, id_eq]
       cases hvc : evalOpR R c s with
       | none => rfl
-      | some vc => by_cases hb : vc.data PUnit.unit = true <;> simp [hb]
+      | some vc =>
+          have ht := hmt vc hvc
+          simp only [Option.bind_eq_bind, Option.bind_some]
+          split_ifs at ht ⊢
+          · exact evalOpR_flatten A hd hcov R a s ht hka hu
+          · exact evalOpR_flatten A hd hcov R b s ht hkb hu
   | _, _, .natRequire c a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
@@ -1750,12 +1756,13 @@ def MemAccess.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState
   | _, _, .ptr p => p.SafeAtR R bounds s
   | _, _, .blockPtr p _ => p.SafeAtR R bounds s
 
-/-- Mask children are safe at `s`. -/
+/-- The mask of a store or an atomic is safe at `s`. Neither evaluates the
+`other` of a mask, so it makes no access. -/
 def MaskOpt.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) :
     {d : TileDType} → {sh : TileShape} → MaskOpt d sh → Prop
   | _, _, .none => True
   | _, _, .mask m => m.SafeAtR R bounds s
-  | _, _, .maskOther m o => m.SafeAtR R bounds s ∧ o.SafeAtR R bounds s
+  | _, _, .maskOther m _ => m.SafeAtR R bounds s
 
 /-! ## Per-execution statement safety under `R` -/
 
@@ -3118,7 +3125,7 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
     | none => rfl
     | some values =>
         rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
-            rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+            rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask.1 hu,
               A.trTileFun_data (d := .bool) (by decide) (by decide),
               Option.map_id, id_eq]]
         cases hm : evalOpR R m s with
@@ -3162,7 +3169,7 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
     | none => rfl
     | some values =>
         rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
-            rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+            rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask.1 hu,
               A.trTileFun_data (d := .bool) (by decide) (by decide),
               Option.map_id, id_eq]]
         cases hm : evalOpR R m s with
@@ -3212,7 +3219,7 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
     | none => rfl
     | some values =>
         rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
-            rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+            rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask.1 hu,
               A.trTileFun_data (d := .bool) (by decide) (by decide),
               Option.map_id, id_eq]]
         cases hm : evalOpR R m s with
@@ -3446,7 +3453,7 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
         | none => rfl
         | some values =>
             rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
-                rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+                rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask.1 hu,
                   A.trTileFun_data (d := .bool) (by decide) (by decide),
                   Option.map_id, id_eq]]
             cases hm : evalOpR R m s with
@@ -3474,7 +3481,7 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
         | none => rfl
         | some values =>
             rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
-                rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+                rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask.1 hu,
                   A.trTileFun_data (d := .bool) (by decide) (by decide),
                   Option.map_id, id_eq]]
             cases hm : evalOpR R m s with
@@ -3503,7 +3510,7 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
         | none => rfl
         | some values =>
             rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
-                rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+                rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask.1 hu,
                   A.trTileFun_data (d := .bool) (by decide) (by decide),
                   Option.map_id, id_eq]]
             cases hm : evalOpR R m s with
@@ -3819,7 +3826,7 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
         | none => rfl
         | some values =>
             rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
-                rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+                rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask.1 hu,
                   A.trTileFun_data (d := .bool) (by decide) (by decide),
                   Option.map_id, id_eq]]
             cases hm : evalOpR R m s with
@@ -3863,7 +3870,7 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
         | none => rfl
         | some values =>
             rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
-                rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+                rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask.1 hu,
                   A.trTileFun_data (d := .bool) (by decide) (by decide),
                   Option.map_id, id_eq]]
             cases hm : evalOpR R m s with
@@ -3913,7 +3920,7 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
         | none => rfl
         | some values =>
             rw [show evalOpR R (A.flattenOp m) (A.flattenState s) = evalOpR R m s from by
-                rw [A.evalOpR_flatten hd hcov R m s hmsmask.1 hokmask.1 hu,
+                rw [A.evalOpR_flatten hd hcov R m s hmsmask hokmask.1 hu,
                   A.trTileFun_data (d := .bool) (by decide) (by decide),
                   Option.map_id, id_eq]]
             cases hm : evalOpR R m s with

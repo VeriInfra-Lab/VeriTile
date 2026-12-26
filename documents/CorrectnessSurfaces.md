@@ -40,14 +40,30 @@ specification add_kernel_triton (B : Nat) (M : TritonConfig) :
     addIO B ⊨[M] fun xs ys i => xs i + ys i
 ```
 
+For every standard launch and every placement of the buffers in memory, it
+says that the kernel
+
+- runs to the end;
+- is memory safe: every load, store and atomic it executes stays inside its
+  buffer, at the addresses it computes with the integers of `M`
+  (`Kernel.TraceSafeR`). A lane that a mask turns off and a branch that is not
+  taken access nothing;
+- leaves `f` in its output window;
+- leaves every other cell as it was, scratch windows excepted.
+
+The buffers may be exactly as long as the windows of `io`, so a kernel that
+reads one element more does not satisfy it, even when it drops the value
+(`tests/lean/SafetyInCorrectness.lean`). The statement is about one program:
+races between programs and overlapping buffers are outside it.
+
 It says nothing about a launch that is not standard: for a `B` that is not a
 power of two it holds because Triton compiles no such kernel. `io ⊨[M, P] f`
 states the result for the program indices with `P pid` instead, for a theorem
 under another condition.
 
 The proof has two parts, joined by `Implements.toTriton`: the real correctness
-theorem, and `io.NoOverflow`, that no integer of a standard launch leaves its
-type (`VeriTile/Triton/Memory/NoOverflow.lean`; `Proofs/NoOverflow.lean` of
+theorem, and `io.RunsSafely`, that no integer of a standard launch leaves its
+type and no access leaves its buffer (`VeriTile/Triton/Memory/NoOverflow.lean`; `Proofs/NoOverflow.lean` of
 each example).
 
 `M` is not a rounding model, and it is not a rule table: a `TritonConfig`

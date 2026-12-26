@@ -36,14 +36,14 @@ private theorem scalar_agree (optimized : Bool) (tau : ℝ) (s : BlockState) :
     stepStmtsR, stepStmts, stepStmtR, stepStmt, evalOpR.eq_def, evalOp.eq_def, BlockState.setReg,
     BlockState.writeMemTypedR, Option.bind]
 
-theorem scalar_noOverflow (tau : ℝ) (hτ : tau ≠ 0) : (mhcDepthIO tau).NoOverflow := by
+theorem scalar_runsSafely (tau : ℝ) (hτ : tau ≠ 0) : (mhcDepthIO tau).RunsSafely := by
   refine .intro _ (mhcDepth_flattenOk tau)
     (fun b s _ h1 h2 h3 h4 _ => mhcDepth_traceSafe tau b s h1 h2 h3 h4)
     fun xs ys zs s _ hx hy hz => ?_
   obtain ⟨t, ht, -⟩ := mhcDepth_region_run tau hτ s xs ys zs hx hy hz
   exact .of_agree (scalar_agree Bool.false tau s) ht
 
-theorem optimized_noOverflow (tau : ℝ) (hτ : tau ≠ 0) : (optimizedIO tau).NoOverflow := by
+theorem optimized_runsSafely (tau : ℝ) (hτ : tau ≠ 0) : (optimizedIO tau).RunsSafely := by
   refine .intro _ (optimized_flattenOk tau)
     (fun b s _ h1 h2 h3 h4 _ => optimized_traceSafe tau hτ b s h1 h2 h3 h4)
     fun xs ys zs s _ hx hy hz => ?_
@@ -202,8 +202,8 @@ theorem standard_facts {optimized : Bool} {S T D iters pid : Nat} {tau : ℝ}
     simp only [MatrixShapes]
     tauto
 
-theorem matrix_noOverflow (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (hτ : tau ≠ 0) :
-    (matrixIO optimized S T D iters tau).NoOverflow := by
+theorem matrix_runsSafely (optimized : Bool) (S T D iters : Nat) (tau : ℝ) (hτ : tau ≠ 0) :
+    (matrixIO optimized S T D iters tau).RunsSafely := by
   refine .intro _ (by simpa only [matrixIO, apply_ite] using Memory.flattenOk optimized S T D iters tau)
     (fun b s _ h1 h2 h3 h4 _ => ?_) fun xs ys zs s hP hx hy hz => ?_
   · simp only [matrixIO, Nat.zero_add] at h1 h2 h3 h4

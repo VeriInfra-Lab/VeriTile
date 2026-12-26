@@ -26,7 +26,7 @@ theorem add_kernel_noOverflow (B : Nat) (s : BlockState) (hB : BlockSize B)
   have hle := hB.le
   no_overflow [add_kernel, hB.pow, hle, hpos]
 
-theorem add_noOverflow (B : Nat) : (addIO B).NoOverflow := by
+theorem add_runsSafely (B : Nat) : (addIO B).RunsSafely := by
   refine .intro _ (by exact addKernel_flattenOk "x" "y" "out" B) (fun b s hP h1 h2 h3 => ?_) fun _ _ s hP _ _ => ?_
   · obtain ⟨hB, -⟩ := add_standard hP
     exact addKernel_traceSafe "x" "y" "out" B b s h1 h2 h3
@@ -48,7 +48,7 @@ theorem optimized_kernel_noOverflow (B : Nat) (s : BlockState) (hB : BlockSize B
   have hle := hB.le
   no_overflow [optimizedKernel, add_commuted_kernel, hB.pow, hle, hpos]
 
-theorem optimized_noOverflow (B : Nat) : (optimizedIO B).NoOverflow := by
+theorem optimized_runsSafely (B : Nat) : (optimizedIO B).RunsSafely := by
   refine .intro _ (by exact optimized_flattenOk B) (fun b s hP h1 h2 h3 => ?_) fun _ _ s hP _ _ => ?_
   · obtain ⟨hB, -⟩ := optimized_standard hP
     exact optimized_traceSafe B b s h1 h2 h3

@@ -14,13 +14,13 @@ open scoped VeriTile.Triton.KernelIO₂
 specification float_add_triton (B : Nat) (M : TritonConfig) :
     floatAddIO B ⊨[M] fun xs ys i => xs i + ys i :=
   KernelIO₂.Implements.toTriton (fun _ h => float_add_correctness B (float_add_standard h).1)
-    (float_add_noOverflow B) M
+    (float_add_runsSafely B) M
 
 /-- The commuted kernel, `y + x`. -/
 specification float_add_optimized_triton (B : Nat) (M : TritonConfig) :
     optimizedIO B ⊨[M] fun xs ys i => xs i + ys i :=
   KernelIO₂.Implements.toTriton (fun _ h => float_add_optimized_correctness B (optimized_standard h).1)
-    (optimized_noOverflow B) M
+    (optimized_runsSafely B) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

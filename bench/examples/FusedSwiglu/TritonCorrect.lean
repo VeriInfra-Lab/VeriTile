@@ -14,13 +14,13 @@ open scoped VeriTile.Triton.MaskedKernelIO₂
 specification fused_swiglu_triton (n B : Nat) (M : TritonConfig) :
     fusedIO n B ⊨[M] fun xs ys i => (xs i * Real.sigmoid (xs i)) * ys i :=
   MaskedKernelIO₂.Implements.toTriton (fun _ h => fused_swiglu_correct n B (fused_standard h).1)
-    (fused_noOverflow n B) M
+    (fused_runsSafely n B) M
 
 /-- The two kernels in sequence, through the buffer `s`. -/
 specification unfused_swiglu_triton (n B : Nat) (M : TritonConfig) :
     unfusedIO n B ⊨[M] fun xs ys i => (xs i * Real.sigmoid (xs i)) * ys i :=
   MaskedKernelIO₂.Implements.toTriton (fun _ h => unfused_swiglu_correct n B (unfused_standard h).1)
-    (unfused_noOverflow n B) M
+    (unfused_runsSafely n B) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

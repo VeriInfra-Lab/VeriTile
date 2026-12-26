@@ -28,7 +28,7 @@ theorem fused_kernel_noOverflow (n B : Nat) (s : BlockState) (hB : BlockSize B) 
   have hle := hB.le
   no_overflow [swiglu_fused_math, swiglu_fusedKernel, hB.pow, hle, hpos]
 
-theorem fused_noOverflow (n B : Nat) : (fusedIO n B).NoOverflow := by
+theorem fused_runsSafely (n B : Nat) : (fusedIO n B).RunsSafely := by
   refine .intro _ (by exact fused_flattenOk "x" "y" "out" n B) (fun b s hP h1 h2 h3 h4 => ?_) fun _ _ s hP _ _ => ?_
   · obtain ⟨hB, -⟩ := fused_standard hP
     exact fused_traceSafe "x" "y" "out" n B b s h1 h2 h3
@@ -50,7 +50,7 @@ theorem unfused_kernel_noOverflow (n B : Nat) (s : BlockState) (hB : BlockSize B
   have hle := hB.le
   no_overflow [swiglu_unfused_math, swiglu_unfused, silu_stepKernel, mul_stepKernel, hB.pow, hle, hpos, BlockState.foldl_writeMem_prop_masked_pids]
 
-theorem unfused_noOverflow (n B : Nat) : (unfusedIO n B).NoOverflow := by
+theorem unfused_runsSafely (n B : Nat) : (unfusedIO n B).RunsSafely := by
   refine .intro _ (by exact unfused_flattenOk "x" "y" "s" "out" n B) (fun b s hP h1 h2 h3 h4 => ?_) fun _ _ s hP _ _ => ?_
   · obtain ⟨hB, -⟩ := unfused_standard hP
     exact unfused_traceSafe "x" "y" "s" "out" n B b s h1 h2 (h4 ("s", fun pid => pid * B) (by simp [unfusedIO])) h3
