@@ -186,7 +186,7 @@ syntax (name := tritonFma) "tl.fma(" tritonExpr ", " tritonExpr ", " tritonExpr 
 -- Element-wise select. All three operands must broadcast to a common
 -- shape; the macro lifts scalars via `Op.broadcast`.
 syntax "tl.where(" tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonExpr
-syntax (priority := high) "(" tritonExpr " if " tritonExpr " else " tritonExpr ")" : tritonExpr
+syntax (priority := high) "(" tritonExpr:36 " if " tritonExpr:36 " else " tritonExpr ")" : tritonExpr
 /-- Python's conditional expression without parentheses. It binds weaker than
 every operator; `PythonForms` writes the parentheses. -/
 syntax:35 tritonExpr:40 atomic(" if " tritonExpr:40 " else ") tritonExpr:35 : tritonExpr
@@ -491,6 +491,7 @@ counter, which stays defined afterwards. It produces no statement. A `range`
 loop of the same shape written in the source has no such record, and Triton
 leaves its index undefined after the loop. -/
 syntax "tl.lowered_while " ident : tritonStmt
+syntax "while " tritonExpr " { " tritonStmt* " }" : tritonStmt
 
 /-- The ordered region interface of a call signature (`readPorts`,
 `writePorts`), as the lowering passes it to the body's expansion. It emits no
@@ -594,7 +595,6 @@ syntax ident " % " tritonExpr : tritonStmt
 syntax (name := tritonIsNotNone) ident &" is " "not " "None" : tritonExpr
 syntax (name := tritonIsNone) ident &" is " "None" : tritonExpr
 syntax (name := tritonSemicolon) ";" : tritonStmt
-syntax (name := tritonBroadcastTuple) (priority := low) ident " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax (name := tritonSplitVariable) (priority := low) ident " = " "tl.split(" tritonExpr ")" : tritonStmt
 /-- The word `assert`, which stays an ordinary name in Lean. -/
 def assertWord : Lean.ParserDescr := .nonReservedSymbol "assert" Bool.true
@@ -602,10 +602,15 @@ syntax (name := tritonAssert) assertWord tritonExpr (", " str)? : tritonStmt
 syntax (name := tritonAnnAssign) ident " : " (tritonDType <|> ident) " = " tritonExpr : tritonStmt
 syntax (name := tritonTargetTuple) "(" (ident <|> "_") ", " (ident <|> "_") (", " (ident <|> "_"))* ")" " = "
   tritonExpr (", " tritonExpr)* : tritonStmt
+syntax (name := tritonTargetTupleOfTuple) "(" (ident <|> "_") ", " (ident <|> "_") (", " (ident <|> "_"))* ")" " = "
+  "(" tritonExpr ", " tritonExpr (", " tritonExpr)* ")" : tritonStmt
 syntax (name := tritonTupleOfTuple) ident ", " ident (", " ident)* " = "
   "(" tritonExpr ", " tritonExpr (", " tritonExpr)* ")" : tritonStmt
-/-- An expression alone on its line; also `pass`, which is read as a name. -/
-syntax (name := tritonExprStmt) (priority := low) statementStart tritonExpr : tritonStmt
+syntax (name := tritonPass) statementStart "pass" : tritonStmt
+/-- A docstring: Lean reads `"""text"""` as three strings. -/
+syntax (name := tritonDocstring) statementStart str+ : tritonStmt
+/-- An expression alone on its line. -/
+syntax (name := tritonExprStmt) (priority := 10) statementStart tritonExpr : tritonStmt
 syntax ident " := " "tl.max(" tritonExpr ", " num ")" : tritonStmt
 syntax ident " = " "tl.max(" tritonExpr ", " num ")" : tritonStmt
 syntax ident " := " tritonExpr : tritonStmt

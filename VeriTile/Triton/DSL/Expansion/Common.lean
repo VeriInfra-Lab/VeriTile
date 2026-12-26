@@ -813,6 +813,16 @@ partial def literalCondition? : TSyntax `tritonExpr → Option Bool
   | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr) => do pure (decide ((← literalInteger? a) ≥ (← literalInteger? b)))
   | _ => none
 
+/-- The truth value of a literal Python condition or number. -/
+partial def literalTruth? (e : TSyntax `tritonExpr) : Option Bool :=
+  match e with
+  | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) => literalTruth? e
+  | `(tritonExpr| $n:num) => some (n.getNat != 0)
+  | `(tritonExpr| $x:scientific) => some (x.getScientific.1 != 0)
+  | `(tritonExpr| true) => some Bool.true
+  | `(tritonExpr| false) => some Bool.false
+  | _ => literalCondition? e
+
 /-- A condition that reads the launch: the program index, the grid, or memory.
 Triton cannot decide such a condition at compile time. -/
 partial def readsLaunch (stx : Syntax) : Bool :=
@@ -952,6 +962,7 @@ partial def compileTimeConstant (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) | `(tritonExpr| $a:tritonExpr != $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr and $b:tritonExpr)
+  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
       compileTimeConstant env a && compileTimeConstant env b
   | `(tritonExpr| true) | `(tritonExpr| false) => Bool.true
@@ -1155,14 +1166,34 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType)
       (integerTypeIn env bareLoad signedRegion unsignedRegion c).map (·.asTensor c)
   | `(tritonExpr| tl.asm_word32_operand($a:tritonExpr)) =>
       integerTypeIn env bareLoad signedRegion unsignedRegion a
-  -- Python's `min` of two Python integers is one; with a tensor it is
-  -- `tl.minimum`.
+  -- Python's `min` and `max` of two Python integers are Python integers; with
+  -- a tensor they are `tl.minimum` and `tl.maximum`.
+  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
       match integerTypeIn env bareLoad signedRegion unsignedRegion a,
           integerTypeIn env bareLoad signedRegion unsignedRegion b with
       | some .python, some .python => some .python
       | some x, some y => promoteTensorTypes (x.asTensor a) (y.asTensor b)
       | _, _ => none
+  -- A constant operand of `and` or `or` is the value when it decides, and
+  -- otherwise the other operand is.
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
+      match literalTruth? a, literalTruth? b with
+      | some Bool.true, _ => integerTypeIn env bareLoad signedRegion unsignedRegion b
+      | some Bool.false, _ => integerTypeIn env bareLoad signedRegion unsignedRegion a
+      | none, some constant =>
+          if staticConditionSyntax env a then some .bool
+          else integerTypeIn env bareLoad signedRegion unsignedRegion (if constant == Bool.true then a else b)
+      | none, none => some .bool
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
+      match literalTruth? a, literalTruth? b with
+      | some Bool.false, _ => integerTypeIn env bareLoad signedRegion unsignedRegion b
+      | some Bool.true, _ => integerTypeIn env bareLoad signedRegion unsignedRegion a
+      | none, some constant =>
+          if staticConditionSyntax env a then some .bool
+          else integerTypeIn env bareLoad signedRegion unsignedRegion (if constant == Bool.false then a else b)
+      | none, none => some .bool
+  | `(tritonExpr| tl.extra.cuda.libdevice.llrint($_:tritonExpr)) => some (.tensor Bool.true 64)
   -- `tl.arange`, the program index and the grid size are int32.
   | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.program_id($_:tritonExpr)) | `(tritonExpr| tl.program_id(axis=$_:tritonExpr))

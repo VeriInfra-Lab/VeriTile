@@ -1,8 +1,7 @@
-import VeriTile.Triton.DSL.SourceDType
+import VeriTile.Triton.DSL.Syntax
 namespace VeriTile.Triton.DSL.RawBodyControl
 open Lean
 syntax "tl.full(" "(" tritonExpr,*,? ")" ", " tritonExpr ", " tritonDType ")" : tritonExpr
-syntax "while " tritonExpr " { " tritonStmt* " }" : tritonStmt
 
 private partial def identifiers (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes]
@@ -23,10 +22,12 @@ private partial def writes (raw : Syntax) : List Name := Id.run do
     | _ => []
   return direct ++ binder ++ args.flatMap writes
 
-partial def normalize (raw : Syntax) : MacroM Syntax := do
-  let raw := raw.setArgs (← raw.getArgs.mapM normalize)
+/-- The counted `while` loops and, with `fills`, the tuple shapes of `tl.full`. -/
+partial def normalize (raw : Syntax) (fills : Bool := Bool.true) : MacroM Syntax := do
+  let raw := raw.setArgs (← raw.getArgs.mapM (normalize · fills))
   match raw with
   | `(tritonExpr| tl.full(($dims:tritonExpr,*), $value:tritonExpr, $dtype:tritonDType)) =>
+    unless fills do return raw
     let value ← if ["tl.uint8","tl.uint16","tl.uint32","tl.uint64"].contains
         (dtype.raw.reprint.getD "").trimAscii.toString then
       let value ← match value with

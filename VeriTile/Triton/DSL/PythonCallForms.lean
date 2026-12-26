@@ -30,7 +30,7 @@ python_calls "tl.exp(" "tl.exp2(" "tl.log(" "tl.log2(" "tl.sqrt(" "tl.sqrt_rn(" 
   "tl.erf(" "tl.floor(" "tl.ceil(" "tl.abs(" "tl.sigmoid(" "tl.load(" "tl.zeros(" "tl.full(" "tl.broadcast_to("
   "tl.where(" "tl.maximum(" "tl.minimum(" "tl.clamp(" "tl.fma(" "tl.cdiv(" "tl.umulhi(" "tl.arange(" "tl.sum("
   "tl.max(" "tl.min(" "tl.join(" "tl.gather(" "tl.expand_dims(" "tl.max_constancy(" "tl.make_tensor_descriptor("
-  "tl.cast("
+  "tl.cast(" "tl.make_block_ptr("
 
 syntax (name := tritonPythonCallStatement_tlstore) (priority := 10) "tl.store(" tritonMethodArg,+ ","? ")" : tritonStmt
 
@@ -44,6 +44,8 @@ inductive Style where
   | shape
   /-- By keyword, required. -/
   | keyword
+  /-- By keyword, a tuple: written `name=(…)`. -/
+  | tuple
   /-- By keyword, optional. -/
   | option
   deriving BEq
@@ -56,6 +58,7 @@ private def parameters (required : String) (options : String := "") : List Param
   let words (text : String) := (text.splitOn " ").filter (!·.isEmpty)
   (words required).map (fun word =>
     if word.startsWith "[" then ⟨((word.drop 1).dropEnd 1).toString, .shape⟩
+    else if word.endsWith "=()" then ⟨(word.dropEnd 3).toString, .tuple⟩
     else if word.endsWith "=" then ⟨(word.dropEnd 1).toString, .keyword⟩
     else ⟨word, .position⟩) ++
   (words options).map (⟨·, .option⟩)
@@ -84,6 +87,8 @@ def signature? (head : String) : Option (List Parameter) :=
     | "tl.gather(" => some (parameters "src index axis")
     | "tl.expand_dims(" => some (parameters "input axis")
     | "tl.max_constancy(" => some (parameters "input [values]")
+    | "tl.make_block_ptr(" => some (parameters
+        "base= shape=() strides=() offsets=() block_shape=() order=()")
     | "tl.make_tensor_descriptor(" => some (parameters "base [shape] [strides] [block_shape]" "padding_option")
     | "tl.cast(" => some (parameters "input dtype" "fp_downcast_rounding bitcast")
     | _ => none
@@ -150,6 +155,10 @@ def bind (raw : Syntax) : Except String String := do
         out := out ++ [match param.style with
           | .position => value
           | .shape => shapeText value
+          | .tuple =>
+              let value := value.trimAscii.toString
+              param.name ++ "=" ++ (if value.startsWith "[" && value.endsWith "]" then
+                "(" ++ ((value.drop 1).dropEnd 1).toString ++ ")" else value)
           | .keyword | .option => param.name ++ "=" ++ value]
   return head ++ String.intercalate ", " out ++ ")"
 
@@ -157,6 +166,19 @@ def bind (raw : Syntax) : Except String String := do
 partial def lower (raw : Syntax) : TermElabM Syntax := do
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
   let raw := raw.setArgs (← raw.getArgs.mapM lower)
+  -- `x.to(dtype=t)` is `x.to(t)`.
+  let method? : Option (String × Syntax) :=
+    if raw.getKind == ``tritonDottedTensorMethodCall then some (toString raw[0].getId.eraseMacroScopes, raw[2])
+    else if raw.getKind == ``tritonTensorMethodCall then
+      some ((PythonSyntaxText.render raw[0]).trimAscii.toString ++ "." ++ toString raw[2].getId.eraseMacroScopes, raw[4])
+    else none
+  if let some (callee, arguments) := method? then
+    if callee.endsWith ".to" then
+      if let [argument] := arguments.getSepArgs.toList then
+        if let some ("dtype", value) := keyword? (PythonSyntaxText.render argument) then
+          match Parser.runParserCategory (← getEnv) `tritonExpr (callee ++ "(" ++ value ++ ")") with
+          | .ok parsed => return PythonSyntaxText.relocate raw parsed
+          | .error message => throwErrorAt raw "{message}"
   unless isCall raw do return raw
   let category := if raw[0].getAtomVal.trimAscii.toString == "tl.store(" then `tritonStmt else `tritonExpr
   match bind raw with

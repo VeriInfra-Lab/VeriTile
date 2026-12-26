@@ -33,14 +33,13 @@ def explicitKernel (x y : RegionName) (N B : Nat) : ComputeKernel :=
 
 example (x y : RegionName) (N B : Nat) : copied x y N B = explicitKernel x y N B := by rfl
 
-/- A return before another statement must not be silently treated as a
-function-terminal return. -/
-/-- error: `return` is only supported as the sole body statement of `if cond { return }` -/
-#guard_msgs in
-example (x y : RegionName) (N B : Nat) : ComputeKernel :=
+/- The statements after a `return` are not compiled by Triton. -/
+set_option linter.unusedVariables false in
+def returnFirst (x y : RegionName) (N B : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {
     return
     tl.store(y, tl.load(x))
   }
+example (x y : RegionName) (N B : Nat) : (returnFirst x y N B).surfaceBody = [] := rfl
 
 end VeriTile.Tests.RawBodyControlNames

@@ -1,5 +1,6 @@
 import VeriTile.Triton.DSL.Inference
 import VeriTile.Triton.DSL.PythonCallForms
+import VeriTile.Triton.DSL.RawBodyControl
 
 /-! Python forms with a direct equivalent in the core statements.
 
@@ -12,6 +13,7 @@ to here (`compiler/code_generator.py`):
   value, so its uses are replaced by `v` (`visit_AnnAssign`);
 * `(a, b) = …` and `a, b = (…)` are `a, b = …`;
 * an expression alone on its line is evaluated and its value is not used;
+* a `while` that counts to a bound is a `range` loop;
 * the statements after a `return` are not compiled (`visit_compound_statement`),
   and a path that returns skips the statements after its `if`.
 
@@ -56,10 +58,10 @@ partial def lowerExpressions (raw : Syntax) : MacroM Syntax := do
       return (← `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr))).raw
   | _ => return raw
 
-/-- `x is None` is `False` and `x is not None` is `True`: a name of a kernel
+/-- `x.T` of a tensor `x` is `tl.trans(x)`. `x is None` is `False` and `x is not None` is `True`: a name of a kernel
 holds a value. An argument that may be `None` is declared with
 `optional_pointers`, whose pass runs before this one. -/
-private partial def lowerNoneTests (written : List Name) (raw : Syntax) : TermElabM Syntax := do
+private partial def lowerNames (written : List Name) (raw : Syntax) : TermElabM Syntax := do
   let check (i : Ident) : TermElabM Unit := do
     let name := i.getId.eraseMacroScopes
     unless written.contains name || ((← getLCtx).findFromUserName? name).isSome ||
@@ -71,7 +73,13 @@ private partial def lowerNoneTests (written : List Name) (raw : Syntax) : TermEl
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| $i:ident is not None) => check i; return ← constant `True
   | `(tritonExpr| $i:ident is None) => check i; return ← constant `False
-  | _ => return raw.setArgs (← raw.getArgs.mapM (lowerNoneTests written))
+  | `(tritonExpr| $i:ident) =>
+      if let .str tensor "T" := i.getId.eraseMacroScopes then
+        if written.contains tensor then
+          let source := mkIdentFrom i tensor
+          return (← `(tritonExpr| tl.trans($source:ident))).raw
+      return raw
+  | _ => return raw.setArgs (← raw.getArgs.mapM (lowerNames written))
 
 /-- Replace a compile-time name by its value wherever it is read. -/
 private partial def substitute (name : Name) (value : TSyntax `tritonExpr) (raw : Syntax) : MacroM Syntax := do
@@ -156,13 +164,9 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       continue
     separated := Bool.false
     first := Bool.false
+    if kind == ``tritonPass || kind == ``tritonDocstring then continue
     if kind == ``tritonExprStmt then
-      let e : TSyntax `tritonExpr := ⟨st.raw[1]⟩
-      match e with
-      | `(tritonExpr| $i:ident) =>
-          if i.getId.eraseMacroScopes == `pass then continue
-      | `(tritonExpr| $_:str) => continue
-      | _ => pure ()
+      let e : TSyntax `tritonExpr := ⟨st.raw[st.raw.getNumArgs - 1]⟩
       let unused := mkIdentFrom st (Name.mkSimple s!"__unused_{(st.raw.getPos?.getD 0).byteIdx}_{out.size}")
       out := out.push (← withRef st `(tritonStmt| $unused:ident = $e:tritonExpr))
       continue
@@ -193,23 +197,26 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
           kernel is compiled; drop the annotation"
       todo ← liftMacroM <| rest.mapM fun after => return ⟨← substitute name value after.raw⟩
       continue
-    if kind == ``tritonBroadcastTuple || kind == ``tritonSplitVariable then
+    let broadcast? : Option (TSyntax `tritonExpr × TSyntax `tritonExpr) := match st with
+      | `(tritonStmt| $_:ident = tl.broadcast($a:tritonExpr, $b:tritonExpr)) => some (a, b)
+      | _ => none
+    if broadcast?.isSome || kind == ``tritonSplitVariable then
       -- A variable that holds the two results.
       let target : TSyntax `ident := ⟨st.raw[0]⟩
       let part (k : Nat) := mkIdentFrom st (Name.mkSimple s!"__pair_{(st.raw.getPos?.getD 0).byteIdx}_{out.size}_{k}")
-      let source : TSyntax `tritonExpr := ⟨st.raw[3]⟩
       let (x, y) := (part 0, part 1)
-      if kind == ``tritonBroadcastTuple then
-        let other : TSyntax `tritonExpr := ⟨st.raw[5]⟩
+      if let some (source, other) := broadcast? then
         out := out.push (← withRef st `(tritonStmt| $x:ident, $y:ident = tl.broadcast($source:tritonExpr, $other:tritonExpr)))
-      else out := out.push (← withRef st `(tritonStmt| $x:ident, $y:ident = tl.split($source:tritonExpr)))
+      else
+        let source : TSyntax `tritonExpr := ⟨st.raw[3]⟩
+        out := out.push (← withRef st `(tritonStmt| $x:ident, $y:ident = tl.split($source:tritonExpr)))
       let ex ← `(tritonExpr| $x:ident)
       let ey ← `(tritonExpr| $y:ident)
       out := out.push (← withRef st `(tritonStmt| $target:ident = $ex:tritonExpr, $ey:tritonExpr))
       continue
-    if kind == ``tritonTargetTuple || kind == ``tritonTupleOfTuple then
+    if [``tritonTargetTuple, ``tritonTargetTupleOfTuple, ``tritonTupleOfTuple].contains kind then
       let text := PythonSyntaxText.render st.raw
-      let text := if kind == ``tritonTargetTuple then
+      let text := if kind != ``tritonTupleOfTuple then
           -- `(a, b) = v`: without the first pair of parentheses.
           let inside := (text.trimAscii.toString.drop 1).toString
           match inside.splitOn ")" with
@@ -228,15 +235,30 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
 
 end
 
+/-- `offset + p` of a pointer argument `p` is `p + offset`: Triton 3.7.1 puts
+the pointer first (`semantic.add`). -/
+partial def pointersFirst (pointers : List Name) (raw : Syntax) : MacroM Syntax := do
+  if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
+  let raw := raw.setArgs (← raw.getArgs.mapM (pointersFirst pointers))
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| $a:tritonExpr + $p:ident) =>
+      if pointers.contains p.getId.eraseMacroScopes &&
+          !(readNames a.raw).any (pointers.contains ·) then
+        return (← `(tritonExpr| $p:ident + ($a:tritonExpr))).raw
+      return raw
+  | _ => return raw
+
 /-- The pass over a whole kernel body. -/
 def lower (stmts : Array (TSyntax `tritonStmt)) : TermElabM (Array (TSyntax `tritonStmt)) := do
   let stmts ← stmts.mapM fun st => return (⟨← PythonCallForms.lower st.raw⟩ : TSyntax `tritonStmt)
   let stmts ← liftMacroM <| stmts.mapM fun st => return (⟨← lowerExpressions st.raw⟩ : TSyntax `tritonStmt)
   let plain := stmts.filter fun st => st.raw.getKind != ``tritonAnnAssign
   let written := plain.toList.flatMap fun st => writtenNames st.raw
-  let stmts ← stmts.mapM fun st => return (⟨← lowerNoneTests written st.raw⟩ : TSyntax `tritonStmt)
+  let stmts ← stmts.mapM fun st => return (⟨← lowerNames written st.raw⟩ : TSyntax `tritonStmt)
   let lowered ← lowerBlock written stmts
-  return (← liftMacroM (lowerReturns lowered.toList)).toArray
+  let returned ← liftMacroM (lowerReturns lowered.toList)
+  liftMacroM <| returned.toArray.mapM fun st =>
+    return ⟨← RawBodyControl.normalize st.raw (fills := Bool.false)⟩
 
 end PythonForms
 end VeriTile.Triton.DSL

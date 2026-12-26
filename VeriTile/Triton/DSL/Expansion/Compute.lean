@@ -881,16 +881,6 @@ partial def expandBoolBin (expandExpr : ExprExpander) (env : Env) (ctx : String)
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   pure ⟨← `($op $bc $a'.term $b'.term), .bool, outShape, none, none⟩
 
-/-- The truth value of a literal Python condition or number. -/
-partial def literalTruth? (e : TSyntax `tritonExpr) : Option Bool :=
-  match e with
-  | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) => literalTruth? e
-  | `(tritonExpr| $n:num) => some (n.getNat != 0)
-  | `(tritonExpr| $x:scientific) => some (x.getScientific.1 != 0)
-  | `(tritonExpr| true) => some Bool.true
-  | `(tritonExpr| false) => some Bool.false
-  | _ => literalCondition? e
-
 /-- `a and b` (`isAnd`) and `a or b`, as `visit_BoolOp` of Triton 3.7.1 reads
 them: a compile-time operand decides the result or has no effect on it, and
 is the value of the expression when it decides; two tensors must be Bool. -/
@@ -1687,6 +1677,16 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
   unless hasAxis do
     Macro.throwError (ctx ++ ": Triton requires an axis argument")
   if ctx != "tl.argmax" then
+    -- The least integer is where the negated values are largest, the first of
+    -- equal ones in both readings.
+    if [DInfo.nat, .int, .int32, .int8].contains original.dtype then
+      let dims := match original.shape with | .dims ds => ds
+      let axisIdx ← parseAxisOnlyKwargs ctx dims kwargs
+      let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
+      let signed ← if original.dtype == .nat then `(Op.castNatToInt $original.term) else pure original.term
+      return ⟨← `(Op.argMaxInt (⟨$axisLit, by simp⟩)
+          (Op.sub NumericDType.int Broadcast.scalarL (Op.constInt 0) $signed)),
+        .nat, .dims (← eraseNth dims axisIdx), none, none⟩
     let eTerm ← widenedMathTerm ctx original
     -- The index result carries no precision, so an operand computed in fp32
     -- or fp64 keeps its own: Triton searches the rounded values.
@@ -2085,6 +2085,45 @@ partial def expandReduceMinInteger? (expandExpr : ExprExpander) (env : Env)
   | .nat => return some ⟨← `(Op.castIntToNat $minimum), .nat, reduced.shape, none, none⟩
   | .int => return some ⟨minimum, .int, reduced.shape, none, none⟩
   | _ => return some ⟨minimum, .int32, reduced.shape, none, none⟩
+
+/-- `tl.sum` of an integer tensor with `dtype`, `keep_dims` or `axis=None`,
+written with the conversion and the added axes Triton 3.7.1 makes of them:
+`tl.sum(x.to(dtype), axis)` and `tl.expand_dims(…, axis)`. `none` when no such
+keyword is present. -/
+partial def integerSumForm? (env : Env) (e : TSyntax `tritonExpr)
+    (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let some (.tensor _ _) := operandInteger? env e | return none
+  let mut kept : Array (TSyntax `tritonReduceKwarg) := #[]
+  let mut keepDims := Bool.false
+  let mut changed := Bool.false
+  let mut source := e
+  for kw in kwargs do
+    match kw with
+    | `(tritonReduceKwarg| axis = None) => changed := Bool.true
+    | `(tritonReduceKwarg| keep_dims=False) | `(tritonReduceKwarg| keep_dims = False)
+    | `(tritonReduceKwarg| keep_dims = false) => changed := Bool.true
+    | `(tritonReduceKwarg| keep_dims=True) | `(tritonReduceKwarg| keep_dims = True)
+    | `(tritonReduceKwarg| keep_dims = true) => changed := Bool.true; keepDims := Bool.true
+    | `(tritonReduceKwarg| $name:ident=$dt:tritonDType) =>
+        if name.getId.eraseMacroScopes != `dtype then return none
+        -- A sum in a type below 32 bits would be widened again.
+        match dtypeIntegerType? dt with
+        | some (.tensor _ width) => if width < 32 then return none
+        | some _ => return none
+        | none => pure ()
+        changed := Bool.true
+        source ← `(tritonExpr| ($e:tritonExpr).to($dt:tritonDType))
+    | _ => kept := kept.push kw
+  unless changed do return none
+  let sum ← `(tritonExpr| tl.sum($source:tritonExpr $[, $kept:tritonReduceKwarg]*))
+  unless keepDims do return some sum
+  match kept.toList with
+  | [] => return none
+  | [only] => match only with
+      | `(tritonReduceKwarg| axis = $n:num) | `(tritonReduceKwarg| $n:num) =>
+          return some (← `(tritonExpr| tl.expand_dims($sum:tritonExpr, $n:num)))
+      | _ => return none
+  | _ => return none
 
 /-- `tl.sum` of an integer tile, or `none` for any other operand.
 
@@ -3216,6 +3255,28 @@ partial def expandExpandDimsOf (e' : EOut) (axisIdx : Nat) : MacroM EOut := do
 partial def expandExpandDims (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr) (axisIdx : Nat) : MacroM EOut := do
   expandExpandDimsOf (← expandExpr env e) axisIdx
+
+/-- `tl.argmax` and `tl.argmin` with `keep_dims`: `keep_dims=True` leaves the
+searched axis with one element. -/
+partial def expandArgReduceKeeping (expandExpr : ExprExpander) (env : Env) (ctx : String)
+    (op : TSyntax `term) (e : TSyntax `tritonExpr)
+    (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
+  let keeps (kw : TSyntax `tritonReduceKwarg) : Option Bool := match kw with
+    | `(tritonReduceKwarg| keep_dims=True) | `(tritonReduceKwarg| keep_dims = True)
+    | `(tritonReduceKwarg| keep_dims = true) => some Bool.true
+    | `(tritonReduceKwarg| keep_dims=False) | `(tritonReduceKwarg| keep_dims = False)
+    | `(tritonReduceKwarg| keep_dims = false) => some Bool.false
+    | `(tritonReduceKwarg| $name:ident = $value:tritonExpr) =>
+        if name.getId.eraseMacroScopes == `keep_dims then pythonBoolean? value else none
+    | _ => none
+  let rest : TSyntaxArray `tritonReduceKwarg := kwargs.filter fun kw => (keeps kw).isNone
+  let index ← expandArgReduce expandExpr env ctx op e rest
+  unless kwargs.any fun kw => keeps kw == some Bool.true do return index
+  let dims := match (← expandExpr env e).shape with | .dims ds => ds
+  let axes : TSyntaxArray `tritonReduceKwarg := rest.filter fun kw => match kw with
+    | `(tritonReduceKwarg| $name:ident = $_:tritonExpr) => name.getId.eraseMacroScopes != `tie_break_left
+    | _ => Bool.true
+  expandExpandDimsOf index (← parseAxisOnlyKwargs ctx dims axes)
 
 /-- `tl.expand_dims(e, -n)`: Triton 3.7.1 wraps the axis by the result rank
 (`_wrap_axis(axis, rank + 1)`), so `-1` appends a trailing unit axis. -/

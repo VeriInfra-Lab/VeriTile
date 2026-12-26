@@ -9,7 +9,6 @@ actual dtype, including half/bfloat storage. Unknown combinations remain for
 the ordinary checked elaborator to reject. No pasted statement is removed. -/
 namespace VeriTile.Triton.DSL.PackedIntegerPromotion
 open Lean Elab Term Meta
-syntax "triton.cdiv(" tritonExpr "," tritonExpr ")" : tritonExpr
 
 inductive Kind where
   | unknown | integer | bounded (upper : Nat) | floating | pointer (floating : Bool)

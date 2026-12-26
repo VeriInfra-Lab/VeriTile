@@ -47,13 +47,13 @@ private partial def evaluate (pointer : Name) (dtype : Triton.SourceDType)
   | `(tritonExpr| $name:ident) =>
       (bindings.find? (·.1 == name.getId)).map (·.2) <|> property pointer dtype name.getId
   | `(tritonExpr| $name:ident()) => property pointer dtype name.getId
+  | `(tritonExpr| ($x:tritonExpr if $c:tritonExpr else $y:tritonExpr)) =>
+      let .boolean c ← evaluate pointer dtype bindings c | none
+      evaluate pointer dtype bindings (if c then x else y)
   | `(tritonExpr| ($x:tritonExpr)) => evaluate pointer dtype bindings x
   | `(tritonExpr| -$x:tritonExpr) =>
       let .integer x ← evaluate pointer dtype bindings x | none
       some (.integer (-x))
-  | `(tritonExpr| ($x:tritonExpr if $c:tritonExpr else $y:tritonExpr)) =>
-      let .boolean c ← evaluate pointer dtype bindings c | none
-      evaluate pointer dtype bindings (if c then x else y)
   | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
       let .boolean a ← evaluate pointer dtype bindings a | none
       let .boolean b ← evaluate pointer dtype bindings b | none
