@@ -31,9 +31,9 @@ externally checked. See [Triton subset and gaps](documents/TritonSubset.md).
   total sample budgets, a shared sample bank and independent CPU replay:
   `python3 scripts/check_two_gates.py check` shows the effective plan.
   `R` bundles the rule table and admissions; experiment bookkeeping stays there.
-  `#print_fp_assumptions name` lists only the atomic assumption names referenced
-  by a rule derivation `lhs ≡[R] rhs`, separating strict model certificates from
-  experimental assumptions; for `≡[M, R]`, `#print_spec` lists the rule table. The GPU runner and report exporters are available. The
+  `#print_fp_assumptions name` lists only the rules a proof uses, for
+  `original ≡[M, R] candidate` and for a derivation `lhs ≡[R] rhs`;
+  `#print_spec` lists the whole rule table. The GPU runner and report exporters are available. The
   TritonBench vector-add example has separate [correctness](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/bench/examples/TritonBenchVectorAddition/RealCorrect.lean)
   and [FP equivalence](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/bench/examples/TritonBenchVectorAddition/FPEquiv.lean) specifications.
   See [specification meanings](documents/CorrectnessSurfaces.md#public-specification-meanings).
@@ -142,7 +142,7 @@ For new public headlines, express correctness against the mathematical formula
 in real semantics (`Spec.Real`); use `original ≡[M, R] candidate` in the `VeriTile.Spec` scope
 for implementation equivalence using strict model certificates or explicitly admitted experimental rules. Both keep the `specification` keyword.
 After importing `VeriTile.Meta.StatementAudit`, `#print_fp_assumptions name`
-reports the experimental assumptions and strict model certificates used by a rule derivation `lhs ≡[R] rhs`;
+reports the rules used by the proof of `original ≡[M, R] candidate` or of a derivation `lhs ≡[R] rhs`;
 `#print_spec name` reports the claim, premises and rule table of an `≡[M, R]` headline.
 
 | Goal | Use |

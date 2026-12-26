@@ -13,7 +13,7 @@ rev = "v4.29.0"
 
 [[lean_lib]]
 name = "VeriTile"
-globs = ["VeriTile.Triton", "VeriTile.Triton.+", "VeriTile.Torch.+", "VeriTile.Meta.Specification", "VeriTile.Meta.StatementAudit", "VeriTile.Meta.EquivDecompose", "VeriTile.Meta.FPProve", "VeriTile.Meta.Disprove", "VeriTile.Spec", "VeriTile.Examples.Common", "VeriTile.Examples.ErasedProjection", "VeriTile.Examples.AttentionForwardClosedForm", "VeriTile.Examples.FlashAttention1", "VeriTile.Examples.FlashAttention1.+", "VeriTile.Examples.FlashAttention2"]
+globs = ["VeriTile.Triton", "VeriTile.Triton.+", "VeriTile.Torch.+", "VeriTile.Meta.Specification", "VeriTile.Meta.RuleUse", "VeriTile.Meta.StatementAudit", "VeriTile.Meta.EquivDecompose", "VeriTile.Meta.FPProve", "VeriTile.Meta.Disprove", "VeriTile.Spec", "VeriTile.Examples.Common", "VeriTile.Examples.ErasedProjection", "VeriTile.Examples.AttentionForwardClosedForm", "VeriTile.Examples.FlashAttention1", "VeriTile.Examples.FlashAttention1.+", "VeriTile.Examples.FlashAttention2"]
 
 [[lean_lib]]
 name = "VeriTileMath"

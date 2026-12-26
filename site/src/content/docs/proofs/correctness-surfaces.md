@@ -335,9 +335,15 @@ Repeated instances are deduplicated; distinct configurations stay separate.
 Opaque FP proof premises are marked unresolved rather than assumed to use no atoms.
 Reachable proof branches are included, so this is not a minimal logical dependency set.
 The command accepts ordinary FP theorems as well as `specification` headlines.
-It refuses `original ≡[M, R] candidate`: there the rule table is one hypothesis
-on the rounding, and the rows a proof uses are not tracked. `#print_spec` lists
-the whole table.
+For `original ≡[M, R] candidate` the rule table is one hypothesis on the rounding.
+The command visits every declaration the proof reaches and lists the rules that
+hypothesis is applied to. A lemma that takes the rule as a parameter is read with
+the rule it is given. A step that hides its rule (a rule that is still a variable,
+a hypothesis rewritten by a general lemma, an unproved premise, a `sorry`) is
+printed as unresolved. The list says what the proof uses, not what the kernels
+change: exchanging the operands of an addition prints `none`, because both orders
+round the same exact sum, and `RowWiseSum` lists the rules from which fp32
+arithmetic is proved exact. `#print_spec` lists the whole table.
 Printing does not discharge a premise or perform an axiom audit. The example runs
 the separate axiom audit silently on success. `#print_spec name full` reports
 configuration, evidence and dependency details.

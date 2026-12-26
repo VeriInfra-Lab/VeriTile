@@ -25,6 +25,7 @@ audit:
                              (a self-referential spec is a circular proof).
 -/
 import VeriTile.Meta.Specification
+import VeriTile.Meta.RuleUse
 
 open Lean Elab Command
 
@@ -646,10 +647,17 @@ elab "#print_fp_assumptions " id:ident : command => do
     let target ← specConclusion conclusion
     unless (match target.getAppFn with | .const name _ => fpProofType name | _ => false) do
       throwError "{name}: expected a floating-point equivalence or derivation"
-    -- The rules reach such a proof as one hypothesis on the rounding, so the
-    -- rows it uses are not visible here. Never print "none" for it.
+    -- The rules reach a proof of `≡[M, R]` as one hypothesis on the rounding,
+    -- not as derivation steps; its uses are collected separately.
     if target.isAppOf `VeriTile.Bench.RoundedKernelPair.Equivalent then
-      throwError "{name}: the rule table of `≡[M, R]` is a single hypothesis on the rounding; the rows a proof uses are not tracked. `#print_spec` lists the whole table."
+      let env ← getEnv
+      let (rows, unresolved) ← RuleUse.rowsUsed (!isCoreConst env ·) name params
+      logInfo m!"FP assumptions used by {shortSpecName name}:"
+      for row in rows do logInfo m!"  {fpAtomName row}"
+      for step in unresolved do
+        logInfo m!"  unresolved FP proof: {step} (atomic assumptions unavailable)"
+      if rows.isEmpty && unresolved.isEmpty then logInfo "  none"
+      return
     logInfo m!"FP assumptions used by {shortSpecName name}:"
     let proof := mkAppN (mkConst name (info.levelParams.map Level.param)) params
     let (_, state) ← (visitFPAssumptions proof).run {}
