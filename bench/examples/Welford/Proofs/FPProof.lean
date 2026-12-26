@@ -30,8 +30,10 @@ theorem sizes (N stride : Nat) (h : (twopassWelfordKernel "x" "mean" "variance" 
   · simp [twopassWelfordKernel, onlineWelfordKernel, ComputeKernel.surfaceBody] at c ⊢
     try omega
 
-/-- The original has a standard launch, for every block length Triton accepts. -/
-theorem legal_inputs (N stride : Nat) (hN : BlockSize N) : (original N stride).HasStandardLaunch := by
+/-- The original has a standard launch, for every block length Triton accepts
+and every row stride of 64 bits. -/
+theorem legal_inputs (N stride : Nat) (hN : BlockSize N)
+    (hs : stride ≤ 18446744073709551615) : (original N stride).HasStandardLaunch := by
   have hN' := hN.le
   have pos := hN.pos
   refine (original N stride).hasStandardLaunch_of_zero 0 N (by omega) ?_ (fun _ => pos) ?_ ?_ ?_ ?_ ?_

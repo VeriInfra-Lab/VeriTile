@@ -2149,26 +2149,30 @@ Each item says what is missing and why.
 - **A named integer constant has type int32 unless the kernel states another
   one**, where Triton types a constant by its value: in a comparison,
   `tl.maximum`, `tl.minimum`, both branches of `tl.where`, and assigned to a
-  variable. For a constant in [-2^31, 2^31) Triton chooses int32 too. For a
-  larger one, state the type: `tl.full([], K, tl.int64)` (or `tl.uint32`,
-  `tl.uint64`), and theorems cover those values as well. Without it a larger
-  constant is not a standard launch (`Kernel.ConstantsFit`), so `io ⊨[M] f`
-  and `original ≡[M, R] candidate` stay true and say nothing about it.
+  variable.
+  - In [-2^31, 2^31) Triton chooses int32 too.
+  - Outside int32 but in 64 bits, state the type: `tl.full([], K, tl.int64)`
+    (or `tl.uint32`, `tl.uint64`), and theorems cover those values as well.
+    Without it `io ⊨[M] f` and `original ≡[M, R] candidate` say nothing about
+    the value, because it is not a standard launch.
+  - Outside 64 bits Triton does not compile the kernel. The DSL rejects a
+    written integer there, and a named one is not a standard launch, at any
+    place of the kernel (`Kernel.ConstantsFit`,
+    `tests/lean/ConstantRange.lean`). The one exception is a named integer
+    beside a floating tensor: it enters the model as a real number and is not
+    checked.
+
   `tl.umulhi` takes a named constant only with a stated type.
   *Why:* Triton compiles one kernel for each value of the constant and picks
   the type from that value. Here one kernel and one theorem cover every
   value, so the type is fixed before the value is known.
-- **A named integer outside 64 bits.** Triton rejects an integer below
-  -2^63 or above 2^64 - 1 wherever it becomes a tensor (`Nonrepresentable
-  integer`). The DSL rejects a written one in the same places; a named one
-  is not rejected. Where it is checked as an int32 (the entry above, and
-  beside a tensor) the kernel has no value with Triton's integers.
-  *Why:* the value is not known when the kernel is written.
-- **A pointer with no declared element type** is read as int32 where its
-  value is used as an integer.
+- **A pointer with no declared element type** is read as exact real numbers,
+  without rounding. `tl.load(X + a).to(tl.int32)` reads it as integers, and an
+  undeclared load used as an offset or in `//`, `%` or `&` is rejected. A
+  theorem about such a kernel says nothing about a call with another element
+  type; `tl.region X = tl.int32` or the call signature declares it.
   *Why:* Triton takes the type from the argument at the call, which the
-  kernel text does not show; `tl.region` or the call signature declares it.
-
+  kernel text does not show.
 - **The same check on a named integer in `exec`.** `exec` runs a kernel whose
   named integer is outside the tensor's type, which Triton does not compile.
   *Why:* a `Spec.Real` theorem is stated for every value of the constant; the

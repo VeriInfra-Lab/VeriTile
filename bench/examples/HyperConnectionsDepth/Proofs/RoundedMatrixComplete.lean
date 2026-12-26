@@ -29,6 +29,8 @@ theorem sizes (S T D I : Nat) (tau : ℝ) (h : (matrixOriginal S T D I tau).Stan
     · exact MatrixCorrect.matrixOriginal_computeShapesValid shape
     · exact MatrixCorrect.matrixOptimized_computeShapesValid shape
   · obtain ⟨-, -, -, -, hSD, hTD, -, -, -, hS, hT, hD⟩ := shape.facts
+    have c := h.constants
+    simp [matrixOriginal, matrixKernel, ComputeKernel.surfaceBody, NumericDType.mul] at c
     cases cand <;>
       simp [source, matrixOriginal, matrixKernel, matrixOptimizedKernel, ComputeKernel.surfaceBody,
         NumericDType.mul]
@@ -112,9 +114,10 @@ theorem complete_matrix (S T D I : Nat) (tau : ℝ) (M : TritonConfig) (R : Rule
   · intro o j _; rw [mem]
   · intro rg off outside; rw [← mem]; exact frame rg off outside
 
-/-- The original has a standard launch, for every shape Triton accepts. -/
-theorem legal_inputs_matrix (S T D I : Nat) (tau : ℝ) (h : MatrixCorrect.MatrixShapes S T D) :
-    (original S T D I tau).HasStandardLaunch := by
+/-- The original has a standard launch, for every shape Triton accepts
+and every iteration count of 64 bits. -/
+theorem legal_inputs_matrix (S T D I : Nat) (tau : ℝ) (h : MatrixCorrect.MatrixShapes S T D)
+    (hI : I ≤ 18446744073709551615) : (original S T D I tau).HasStandardLaunch := by
   obtain ⟨-, -, -, -, hSD, hTD, hTS, -, -, hS, hT, hD⟩ := h.facts
   have valid : (matrixOriginal S T D I tau).StandardSizes := by
     refine ⟨MatrixCorrect.matrixOriginal_computeShapesValid h, ?_⟩

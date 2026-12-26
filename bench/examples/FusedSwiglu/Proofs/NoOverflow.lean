@@ -17,7 +17,7 @@ theorem fused_standard {n B : Nat} {pid : Nat}
     (h : (fusedIO n B).StandardLaunch pid) :
     BlockSize B ∧ n ≤ 2147483647 ∧ pid * B + B ≤ 2147483648 := by
   standard_facts h => h1 h2 h3 [fusedIO, swiglu_fused_math, swiglu_fusedKernel]
-  exact ⟨⟨h1.1, h1.2⟩, h2.2, h3⟩
+  exact ⟨⟨h1.1, h1.2⟩, by omega, h3⟩
 
 theorem fused_kernel_noOverflow (n B : Nat) (s : BlockState) (hB : BlockSize B) (hn : n ≤ 2147483647)
     (hw : s.pid * B + B ≤ 2147483648) :
@@ -39,7 +39,7 @@ theorem unfused_standard {n B : Nat} {pid : Nat}
     (h : (unfusedIO n B).StandardLaunch pid) :
     BlockSize B ∧ n ≤ 2147483647 ∧ pid * B + B ≤ 2147483648 := by
   standard_facts h => h1 h2 h3 [unfusedIO, swiglu_unfused_math, swiglu_unfused, silu_stepKernel, mul_stepKernel]
-  exact ⟨⟨h1.1, h1.2⟩, h2.2.1, h3⟩
+  exact ⟨⟨h1.1, h1.2⟩, by omega, h3⟩
 
 theorem unfused_kernel_noOverflow (n B : Nat) (s : BlockState) (hB : BlockSize B) (hn : n ≤ 2147483647)
     (hw : s.pid * B + B ≤ 2147483648) :

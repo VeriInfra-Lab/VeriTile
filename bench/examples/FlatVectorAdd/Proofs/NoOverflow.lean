@@ -19,12 +19,12 @@ attribute [local simp] ComputeKernel.toAlgKernel ComputeKernel.toAlgorithm?
 theorem standard_facts {B n pid : Nat} (h : (addMaskedIO B n).StandardLaunch pid) :
     BlockSize B ∧ n ≤ 2147483647 ∧ pid * B + B ≤ 2147483648 := by
   standard_facts h => h1 h2 h3 [addMaskedIO, flat_vector_addKernel]
-  exact ⟨⟨h1.1, h1.2⟩, h2.2, h3⟩
+  exact ⟨⟨h1.1, h1.2⟩, by omega, h3⟩
 
 theorem optimized_standard_facts {B n pid : Nat} (h : (optimizedIO B n).StandardLaunch pid) :
     BlockSize B ∧ n ≤ 2147483647 ∧ pid * B + B ≤ 2147483648 := by
   standard_facts h => h1 h2 h3 [optimizedIO, addMaskedIO, optimizedKernel, flat_vector_add_commutedKernel]
-  exact ⟨⟨h1.1, h1.2⟩, h2.2, h3⟩
+  exact ⟨⟨h1.1, h1.2⟩, by omega, h3⟩
 
 theorem add_noOverflow (B n : Nat) : (addMaskedIO B n).NoOverflow := by
   refine .intro _ (addKernelMasked_flattenOk "x" "y" "out" B n)

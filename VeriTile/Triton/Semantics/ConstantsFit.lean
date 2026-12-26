@@ -5,7 +5,19 @@ Triton 3.7.1 makes an integer constant of a kernel a tensor of an integer
 type and rejects a constant that type does not hold. The expansion marks such
 a constant with a `FitKind.undefined` check. `Kernel.ConstantsFit` collects
 those checks over the syntax: every marked constant expression lies in its
-type. It says nothing about an integer the kernel computes from `pid`, an
+type. An unmarked constant lies in the range Triton 3.7.1 accepts at its place,
+as compiled there with constants at the edges:
+
+* a stored value, `other=`, a pointer offset, `tl.to_tensor`, a `range` bound:
+  from -2^63 to 2^64 - 1 (`Nonrepresentable integer` otherwise);
+* the fill of `tl.full` with a signed dtype, and the shape and strides of a
+  block pointer: int64;
+* the offsets of a block pointer and of `tl.advance`: int32.
+
+The expansion writes one larger constant itself: the modulus 2^64 of a uint64
+result (`Op.WrapModulus`).
+
+It says nothing about an integer the kernel computes from `pid`, an
 index or memory; such an expression is not `Op.Closed`.
 -/
 
@@ -13,13 +25,27 @@ import VeriTile.Triton.Semantics.ShapeValid
 
 namespace VeriTile.Triton
 
+/-- An expression that is one integer constant holds a value in `[lo, hi]`. -/
+def Op.ConstantIn (lo hi : Int) : Op dtype shape → Prop
+  | .constNat n => (n : Int) ≤ hi
+  | .constInt z => lo ≤ z ∧ z ≤ hi
+  | .castNatToInt e => e.ConstantIn lo hi
+  | _ => True
+
+/-- The modulus of a uint64 result, a constant the expansion adds. -/
+def Op.WrapModulus : Op dtype shape → Prop
+  | .constNat n => n = 18446744073709551616
+  | .full _ e => e.WrapModulus
+  | .broadcast e _ => e.WrapModulus
+  | _ => False
+
 set_option maxHeartbeats 800000 in
 /-- Every integer constant in the expression lies in the type Triton gives it. -/
 def Op.ConstantsFit : Op dtype shape → Prop
   | .const _ => True
   | .constFloat _ _ => True
-  | .constNat _ => True
-  | .constInt _ => True
+  | .constNat n => n ≤ 18446744073709551615
+  | .constInt z => -9223372036854775808 ≤ z ∧ z ≤ 18446744073709551615
   | .constBool _ => True
   | .negInf => True
   | .programId _ => True
@@ -32,6 +58,7 @@ def Op.ConstantsFit : Op dtype shape → Prop
   | .rand _ seed offsets => seed.ConstantsFit ∧ offsets.ConstantsFit
   | .randTensor _ seed offsets => seed.ConstantsFit ∧ offsets.ConstantsFit
   | .broadcast e _ => e.ConstantsFit
+  | .full _ (.constInt z) => -9223372036854775808 ≤ z ∧ z ≤ 9223372036854775807
   | .full _ e => e.ConstantsFit
   | .withPrecision _ _ e => e.ConstantsFit
   | .castFloat _ _ e => e.ConstantsFit
@@ -50,7 +77,7 @@ def Op.ConstantsFit : Op dtype shape → Prop
   | .div _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .divRN _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .floorDiv _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
-  | .mod _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
+  | .mod _ _ a b => a.ConstantsFit ∧ (b.WrapModulus ∨ b.ConstantsFit)
   | .bitAnd _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .bitOr _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .bitXor _ a b => a.ConstantsFit ∧ b.ConstantsFit
@@ -137,16 +164,26 @@ def Op.ConstantsFit : Op dtype shape → Prop
   | .ptrAdd _ ptr off => ptr.ConstantsFit ∧ off.ConstantsFit
   | .ptrAddInt _ ptr off => ptr.ConstantsFit ∧ off.ConstantsFit
   | .ptrSub _ ptr off => ptr.ConstantsFit ∧ off.ConstantsFit
-  | .makeBlockPtr _ _ _ _ _ _ => True
-  | .makeBlockPtrDyn _ base _ _ _ _ => base.ConstantsFit
-  | .makeBlockPtrDynOffsets _ base _ _ _ offsets =>
-      base.ConstantsFit ∧ ∀ off ∈ offsets, off.ConstantsFit
-  | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
-      base.ConstantsFit ∧ (∀ stride ∈ strides,stride.ConstantsFit) ∧
-        ∀ off ∈ offsets,off.ConstantsFit
-  | .advanceBlockPtr ptr _ => ptr.ConstantsFit
+  | .makeBlockPtr _ base parent _ strides offsets =>
+      base ≤ 18446744073709551615 ∧ (∀ n ∈ parent, n ≤ 9223372036854775807) ∧
+        (∀ n ∈ strides, n ≤ 9223372036854775807) ∧ ∀ n ∈ offsets, n ≤ 2147483647
+  | .makeBlockPtrDyn _ base parent _ strides offsets =>
+      base.ConstantsFit ∧ (∀ n ∈ parent, n ≤ 9223372036854775807) ∧
+        (∀ n ∈ strides, n ≤ 9223372036854775807) ∧ ∀ n ∈ offsets, n ≤ 2147483647
+  | .makeBlockPtrDynOffsets _ base parent _ strides offsets =>
+      base.ConstantsFit ∧ (∀ n ∈ parent, n ≤ 9223372036854775807) ∧
+        (∀ n ∈ strides, n ≤ 9223372036854775807) ∧
+        ∀ off ∈ offsets, off.ConstantsFit ∧ off.ConstantIn (-2147483648) 2147483647
+  | .makeBlockPtrDynMetadata _ base parent _ strides offsets =>
+      base.ConstantsFit ∧ (∀ n ∈ parent, n ≤ 9223372036854775807) ∧
+        (∀ stride ∈ strides, stride.ConstantsFit ∧
+          stride.ConstantIn (-9223372036854775808) 9223372036854775807) ∧
+        ∀ off ∈ offsets, off.ConstantsFit ∧ off.ConstantIn (-2147483648) 2147483647
+  | .advanceBlockPtr ptr deltas =>
+      ptr.ConstantsFit ∧ ∀ d ∈ deltas, -2147483648 ≤ d ∧ d ≤ 2147483647
   | .advanceBlockPtrDyn ptr deltas =>
-      ptr.ConstantsFit ∧ ∀ delta ∈ deltas, delta.ConstantsFit
+      ptr.ConstantsFit ∧ ∀ delta ∈ deltas,
+        delta.ConstantsFit ∧ delta.ConstantIn (-2147483648) 2147483647
   | .load _ mem mask _ =>
       (match mem with
         | .region _ off => off.ConstantsFit
@@ -188,8 +225,10 @@ def ConstantsFit : Stmt → Prop
         | none => True
         | some extra => extra.ConstantsFit) ∧
       mask.ConstantsFit
-  | .forLoop _ _ body => ConstantsFitList body
-  | .forRange _ _ _ _ body => ConstantsFitList body
+  | .forLoop _ n body => n ≤ 18446744073709551615 ∧ ConstantsFitList body
+  | .forRange _ start stop step body =>
+      start ≤ 18446744073709551615 ∧ stop ≤ 18446744073709551615 ∧
+        step ≤ 18446744073709551615 ∧ ConstantsFitList body
   | .forRangeDyn _ start stop step body =>
       start.ConstantsFit ∧ stop.ConstantsFit ∧ step.ConstantsFit ∧ ConstantsFitList body
   | .forRangeInt _ start stop step body =>
@@ -252,8 +291,10 @@ def ConstantsFit : ComputeStmt → Prop
         | some extra => extra.ConstantsFit) ∧
       mask.ConstantsFit
   | .effectMarker _ => True
-  | .forLoop _ _ body => ConstantsFitList body
-  | .forRange _ _ _ _ body => ConstantsFitList body
+  | .forLoop _ n body => n ≤ 18446744073709551615 ∧ ConstantsFitList body
+  | .forRange _ start stop step body =>
+      start ≤ 18446744073709551615 ∧ stop ≤ 18446744073709551615 ∧
+        step ≤ 18446744073709551615 ∧ ConstantsFitList body
   | .forRangeDyn _ start stop step body =>
       start.ConstantsFit ∧ stop.ConstantsFit ∧ step.ConstantsFit ∧ ConstantsFitList body
   | .forRangeInt _ start stop step body =>
@@ -284,6 +325,8 @@ structure ComputeKernel.StandardSizes (k : ComputeKernel) : Prop where
 
 /-! `simp` unfolds the scan on a concrete kernel, as it does for the shapes. -/
 
+simproc [simp] opConstantInStep (Op.ConstantIn _ _ _) := shapeStep ``Op.ConstantIn
+simproc [simp] opWrapModulusStep (Op.WrapModulus _) := shapeStep ``Op.WrapModulus
 simproc [simp] opConstantsFitStep (Op.ConstantsFit _) := shapeStep ``Op.ConstantsFit
 simproc [simp] memAccessConstantsFitStep (MemAccess.ConstantsFit _) := shapeStep ``MemAccess.ConstantsFit
 simproc [simp] maskOptConstantsFitStep (MaskOpt.ConstantsFit _) := shapeStep ``MaskOpt.ConstantsFit
