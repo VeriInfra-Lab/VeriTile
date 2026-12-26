@@ -183,6 +183,7 @@ private partial def exprRegions (assigned : RegionBindings) :
   | `(tritonExpr| tl.logical_not($e:tritonExpr)) => exprRegions assigned e
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) =>
       exprRegions assigned a ++ exprRegions assigned b
+  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
       exprRegions assigned a ++ exprRegions assigned b
   | `(tritonExpr| tl.max($a:tritonExpr, $b:tritonExpr))   =>

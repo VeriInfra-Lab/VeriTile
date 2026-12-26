@@ -504,6 +504,32 @@ def ensureBlockValueShape (value block : SInfo) : MacroM Unit := do
     Macro.throwError
       "tl.store: the value does not have the shape of the block pointer; Triton broadcasts only a scalar here and rejects this"
 
+/-- The value a store or an atomic addition writes, at the shape of its
+pointer: `algValue` is the broadcast exact value, and a value with its own
+precision keeps it. -/
+def shapedComputeValue (ctx : String) (v : EOut) (valueExpr : TSyntax `term)
+    (target : SInfo) (algValue : TSyntax `term) : MacroM (TSyntax `term) := do
+  if v.shape.eq target then return valueExpr
+  match v.computeTerm with
+  | none => `(ComputeExpr.alg $algValue)
+  | some ce =>
+    match ce with
+    | `(ComputeExpr.alg $op) =>
+        let op ← coerceShape op v.shape target (ctx ++ " value")
+        `(ComputeExpr.alg $op)
+    | `(ComputeExpr.compute $op) =>
+        let shape ← target.term
+        if v.shape.eq SInfo.scalar then
+          return ← `(ComputeExpr.compute (ComputeOp.full $shape $op))
+        match op with
+        | `(ComputeOp.alg $precision $value) =>
+            let value ← coerceShape value v.shape target (ctx ++ " value")
+            `(ComputeExpr.compute (ComputeOp.alg $precision $value))
+        | `(ComputeOp.full $_ $child) =>
+            `(ComputeExpr.compute (ComputeOp.full $shape $child))
+        | _ => Macro.throwError (ctx ++ ": broadcasting this compute operation is unsupported")
+    | _ => Macro.throwError (ctx ++ ": broadcasting this compute expression is unsupported")
+
 partial def expandStore (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
@@ -773,28 +799,7 @@ partial def expandStore (expandExpr : ExprExpander)
     match v'.computeTerm with
     | some ce => pure ce
     | none => `(ComputeExpr.alg $v'.term)
-  let shapedValue (target : SInfo) (algValue : TSyntax `term) :
-      MacroM (TSyntax `term) := do
-    if v'.shape.eq target then return valueExpr
-    match v'.computeTerm with
-    | none => `(ComputeExpr.alg $algValue)
-    | some ce =>
-      match ce with
-      | `(ComputeExpr.alg $op) =>
-          let op ← coerceShape op v'.shape target "tl.store value"
-          `(ComputeExpr.alg $op)
-      | `(ComputeExpr.compute $op) =>
-          let shape ← target.term
-          if v'.shape.eq SInfo.scalar then
-            return ← `(ComputeExpr.compute (ComputeOp.full $shape $op))
-          match op with
-          | `(ComputeOp.alg $precision $value) =>
-              let value ← coerceShape value v'.shape target "tl.store value"
-              `(ComputeExpr.compute (ComputeOp.alg $precision $value))
-          | `(ComputeOp.full $_ $child) =>
-              `(ComputeExpr.compute (ComputeOp.full $shape $child))
-          | _ => Macro.throwError "tl.store: broadcasting this compute operation is unsupported"
-      | _ => Macro.throwError "tl.store: broadcasting this compute expression is unsupported"
+  let shapedValue := shapedComputeValue "tl.store" v' valueExpr
   let storeDType := dtype?.getD v'.dtype
   unless storeDType == v'.dtype do
     Macro.throwError "tl.store: `dtype=` must match the value dtype"
@@ -945,10 +950,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
       | some sp =>
           let vTerm ← coerceShape v'.term v'.shape sp.shape "tl.atomic_add value"
           let sh ← sp.shape.term
-          let valueExpr' ←
-            match v'.computeTerm with
-            | some _ => pure valueExpr
-            | none => `(ComputeExpr.alg $vTerm)
+          let valueExpr' ← shapedComputeValue "tl.atomic_add" v' valueExpr sp.shape vTerm
           let off ← accessOffsetTerm sp.offset
           pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $off) $vTerm MaskOpt.none $widthTerm),
             ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $off) $valueExpr' MaskOpt.none $widthTerm),
@@ -958,10 +960,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
           ensureDType .ptr p'.dtype "tl.atomic_add pointer"
           let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.atomic_add value"
           let sh ← p'.shape.term
-          let valueExpr' ←
-            match v'.computeTerm with
-            | some _ => pure valueExpr
-            | none => `(ComputeExpr.alg $vTerm)
+          let valueExpr' ← shapedComputeValue "tl.atomic_add" v' valueExpr p'.shape vTerm
           pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm MaskOpt.none $widthTerm),
             ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $valueExpr' MaskOpt.none $widthTerm),
             env, v'.computeTerm.isSome)
@@ -971,10 +970,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
           let vTerm ← coerceShape v'.term v'.shape sp.shape "tl.atomic_add value"
           let m' ← coerceShape m mShape sp.shape "tl.atomic_add mask"
           let sh ← sp.shape.term
-          let valueExpr' ←
-            match v'.computeTerm with
-            | some _ => pure valueExpr
-            | none => `(ComputeExpr.alg $vTerm)
+          let valueExpr' ← shapedComputeValue "tl.atomic_add" v' valueExpr sp.shape vTerm
           let off ← accessOffsetTerm sp.offset (some m')
           pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $off) $vTerm (MaskOpt.mask $m') $widthTerm),
             ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.region $sp.region $off) $valueExpr' (MaskOpt.mask $m') $widthTerm),
@@ -985,10 +981,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
           let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.atomic_add value"
           let m' ← coerceShape m mShape p'.shape "tl.atomic_add mask"
           let sh ← p'.shape.term
-          let valueExpr' ←
-            match v'.computeTerm with
-            | some _ => pure valueExpr
-            | none => `(ComputeExpr.alg $vTerm)
+          let valueExpr' ← shapedComputeValue "tl.atomic_add" v' valueExpr p'.shape vTerm
           pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm (MaskOpt.mask $m') $widthTerm),
             ← `(ComputeStmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $valueExpr' (MaskOpt.mask $m') $widthTerm),
             env, v'.computeTerm.isSome)

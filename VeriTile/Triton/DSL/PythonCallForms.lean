@@ -1,0 +1,195 @@
+import VeriTile.Triton.DSL.Syntax
+import VeriTile.Triton.DSL.PythonSyntaxText
+
+/-! Calls of `triton.language` functions with the arguments spelled as Python
+allows: by keyword (`tl.exp(x=a)`), keyword parameters by position
+(`tl.load(p, mask, 0.0)`), and a shape as a tuple (`tl.zeros((4, 2), t)`).
+
+The grammar has one form for each function. A call that no form reads is
+parsed here with a free argument list, bound to the parameters of the
+function as Python binds them, and written back in the form the grammar
+reads. -/
+
+namespace VeriTile.Triton.DSL
+open Lean Elab Term
+
+syntax tritonDType : tritonMethodArg
+syntax ident "=" "(" tritonExpr,*,? ")" : tritonMethodArg
+syntax ident "=" "[" tritonExpr,* "]" : tritonMethodArg
+
+/-- `python_calls "tl.exp(" …`: the free argument list for these functions. Its
+priority is below `low`, which some forms of the grammar have. -/
+macro "python_calls " heads:str* : command => do
+  let commands ← heads.mapM fun head => do
+    let word := String.ofList (head.getString.toList.filter Char.isAlphanum)
+    let name := mkIdent (Name.mkSimple ("tritonPythonCall_" ++ word))
+    `(syntax (name := $name) (priority := 10) $head:str tritonMethodArg,+ ","? ")" : tritonExpr)
+  return ⟨mkNullNode commands⟩
+
+python_calls "tl.exp(" "tl.exp2(" "tl.log(" "tl.log2(" "tl.sqrt(" "tl.sqrt_rn(" "tl.rsqrt(" "tl.sin(" "tl.cos("
+  "tl.erf(" "tl.floor(" "tl.ceil(" "tl.abs(" "tl.sigmoid(" "tl.load(" "tl.zeros(" "tl.full(" "tl.broadcast_to("
+  "tl.where(" "tl.maximum(" "tl.minimum(" "tl.clamp(" "tl.fma(" "tl.cdiv(" "tl.umulhi(" "tl.arange(" "tl.sum("
+  "tl.max(" "tl.min(" "tl.join(" "tl.gather(" "tl.expand_dims(" "tl.max_constancy(" "tl.make_tensor_descriptor("
+  "tl.cast(" "tl.make_block_ptr("
+
+syntax (name := tritonPythonCallStatement_tlstore) (priority := 10) "tl.store(" tritonMethodArg,+ ","? ")" : tritonStmt
+
+namespace PythonCallForms
+
+/-- How the grammar reads one parameter. -/
+inductive Style where
+  /-- By position, required. -/
+  | position
+  /-- By position, a shape: written `[…]`. -/
+  | shape
+  /-- By keyword, required. -/
+  | keyword
+  /-- By keyword, a tuple: written `name=(…)`. -/
+  | tuple
+  /-- By keyword, optional. -/
+  | option
+  deriving BEq
+
+structure Parameter where
+  name : String
+  style : Style
+
+private def parameters (required : String) (options : String := "") : List Parameter :=
+  let words (text : String) := (text.splitOn " ").filter (!·.isEmpty)
+  (words required).map (fun word =>
+    if word.startsWith "[" then ⟨((word.drop 1).dropEnd 1).toString, .shape⟩
+    else if word.endsWith "=()" then ⟨(word.dropEnd 3).toString, .tuple⟩
+    else if word.endsWith "=" then ⟨(word.dropEnd 1).toString, .keyword⟩
+    else ⟨word, .position⟩) ++
+  (words options).map (⟨·, .option⟩)
+
+/-- The parameters of the functions above, in the order of Triton 3.7.1. -/
+def signature? (head : String) : Option (List Parameter) :=
+  if ["tl.exp(", "tl.exp2(", "tl.log(", "tl.log2(", "tl.sqrt(", "tl.sqrt_rn(", "tl.rsqrt(", "tl.sin(", "tl.cos(",
+      "tl.erf(", "tl.floor(", "tl.ceil(", "tl.abs(", "tl.sigmoid("].contains head then some (parameters "x")
+  else match head with
+    | "tl.load(" => some (parameters "pointer"
+        "mask other boundary_check padding_option cache_modifier eviction_policy volatile")
+    | "tl.store(" => some (parameters "pointer value" "mask boundary_check cache_modifier eviction_policy")
+    | "tl.zeros(" => some (parameters "[shape] dtype=")
+    | "tl.full(" => some (parameters "[shape] value dtype=")
+    | "tl.where(" => some (parameters "condition x y")
+    | "tl.maximum(" | "tl.minimum(" => some (parameters "x y" "propagate_nan")
+    | "tl.clamp(" => some (parameters "x min max" "propagate_nan")
+    | "tl.fma(" => some (parameters "x y z")
+    | "tl.cdiv(" => some (parameters "x div")
+    | "tl.umulhi(" => some (parameters "x y")
+    | "tl.arange(" => some (parameters "start end")
+    | "tl.sum(" => some (parameters "input" "axis keep_dims dtype")
+    | "tl.max(" | "tl.min(" => some (parameters "input"
+        "axis return_indices return_indices_tie_break_left keep_dims")
+    | "tl.join(" => some (parameters "a b")
+    | "tl.gather(" => some (parameters "src index axis")
+    | "tl.expand_dims(" => some (parameters "input axis")
+    | "tl.max_constancy(" => some (parameters "input [values]")
+    | "tl.make_block_ptr(" => some (parameters
+        "base= shape=() strides=() offsets=() block_shape=() order=()")
+    | "tl.make_tensor_descriptor(" => some (parameters "base [shape] [strides] [block_shape]" "padding_option")
+    | "tl.cast(" => some (parameters "input dtype" "fp_downcast_rounding bitcast")
+    | _ => none
+
+/-- A shape argument in the grammar's spelling: a tuple or a list as `[…]`,
+and `x.shape` as `[x.shape]`, which is read where the shape of `x` is known. -/
+private def shapeText (text : String) : String :=
+  let text := text.trimAscii.toString
+  if text.startsWith "(" && text.endsWith ")" then
+    let inner := ((text.drop 1).dropEnd 1).toString.trimAscii.toString
+    if inner.endsWith "," then "[" ++ (inner.dropEnd 1).toString ++ "]"
+    else if inner.isEmpty || inner.contains ',' then "[" ++ inner ++ "]" else text
+  else if text.endsWith ".shape" then "[" ++ text ++ "]"
+  else text
+
+/-- `name=value`, when an argument is a keyword argument. -/
+private def keyword? (text : String) : Option (String × String) :=
+  let name := String.ofList (text.toList.takeWhile fun c => c.isAlphanum || c == '_')
+  let rest := (text.drop name.length).toString.trimAsciiStart.toString
+  if !name.isEmpty && rest.startsWith "=" && !rest.startsWith "==" then
+    some (name, (rest.drop 1).toString.trimAscii.toString)
+  else none
+
+def isCall (raw : Syntax) : Bool :=
+  match raw.getKind with
+  | .str _ name => name.startsWith "tritonPythonCall"
+  | _ => Bool.false
+
+/-- The same call in the form the grammar reads. -/
+def bind (raw : Syntax) : Except String String := do
+  let head := raw[0].getAtomVal.trimAscii.toString
+  let shown := (head.dropEnd 1).toString
+  let arguments := (raw[1].getSepArgs.toList.map fun arg =>
+    (PythonSyntaxText.render arg).trimAscii.toString)
+  if head == "tl.broadcast_to(" then
+    let input :: dims := arguments | throw "tl.broadcast_to: missing a required argument: 'input'"
+    let shape := match dims with
+      | [one] => let text := shapeText one
+          if text.startsWith "[" then text else "[" ++ text ++ "]"
+      | _ => "[" ++ String.intercalate ", " dims ++ "]"
+    return head ++ input ++ ", " ++ shape ++ ")"
+  let some params := signature? head | throw s!"{shown}: this argument list is not supported"
+  let mut bound : List (String × String) := []
+  let mut next := params
+  let mut keywords := Bool.false
+  for argument in arguments do
+    match keyword? argument with
+    | some (name, value) =>
+        keywords := Bool.true
+        unless params.any (·.name == name) do throw s!"{shown}: got an unexpected keyword argument '{name}'"
+        if bound.any (·.1 == name) then throw s!"{shown}: multiple values for argument '{name}'"
+        bound := bound ++ [(name, value)]
+    | none =>
+        if keywords then throw s!"{shown}: positional argument follows keyword argument"
+        let param :: rest := next | throw s!"{shown}: too many positional arguments"
+        bound := bound ++ [(param.name, argument)]
+        next := rest
+  let mut out : List String := []
+  for param in params do
+    match bound.find? (·.1 == param.name) with
+    | none =>
+        unless param.style == .option do throw s!"{shown}: missing a required argument: '{param.name}'"
+    | some (_, value) =>
+        out := out ++ [match param.style with
+          | .position => value
+          | .shape => shapeText value
+          | .tuple =>
+              let value := value.trimAscii.toString
+              param.name ++ "=" ++ (if value.startsWith "[" && value.endsWith "]" then
+                "(" ++ ((value.drop 1).dropEnd 1).toString ++ ")" else value)
+          | .keyword | .option => param.name ++ "=" ++ value]
+  return head ++ String.intercalate ", " out ++ ")"
+
+/-- Rewrite every such call inside a statement. -/
+partial def lower (raw : Syntax) : TermElabM Syntax := do
+  if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
+  let raw := raw.setArgs (← raw.getArgs.mapM lower)
+  -- `x.to(dtype=t)` is `x.to(t)`.
+  let method? : Option (String × Syntax) :=
+    if raw.getKind == ``tritonDottedTensorMethodCall then some (toString raw[0].getId.eraseMacroScopes, raw[2])
+    else if raw.getKind == ``tritonTensorMethodCall then
+      some ((PythonSyntaxText.render raw[0]).trimAscii.toString ++ "." ++ toString raw[2].getId.eraseMacroScopes, raw[4])
+    else none
+  if let some (callee, arguments) := method? then
+    if callee.endsWith ".to" then
+      if let [argument] := arguments.getSepArgs.toList then
+        if let some ("dtype", value) := keyword? (PythonSyntaxText.render argument) then
+          match Parser.runParserCategory (← getEnv) `tritonExpr (callee ++ "(" ++ value ++ ")") with
+          | .ok parsed => return PythonSyntaxText.relocate raw parsed
+          | .error message => throwErrorAt raw "{message}"
+  unless isCall raw do return raw
+  let category := if raw[0].getAtomVal.trimAscii.toString == "tl.store(" then `tritonStmt else `tritonExpr
+  match bind raw with
+  | .error message => throwErrorAt raw "{message}"
+  | .ok text =>
+      match Parser.runParserCategory (← getEnv) category text with
+      | .ok parsed =>
+          if isCall parsed then
+            throwErrorAt raw "the call `{text}` has an argument the DSL does not read there"
+          return PythonSyntaxText.relocate raw parsed
+      | .error message => throwErrorAt raw "{message}"
+
+end PythonCallForms
+end VeriTile.Triton.DSL

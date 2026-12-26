@@ -675,6 +675,30 @@ The legacy brace/antiquote forms below remain accepted syntax, not required
 changes to copied Python. Parser support does not itself prove termination or
 operation/hardware fidelity.
 
+These Python forms are read as Triton 3.7.1 reads them
+([AcceptedForms.lean](../tests/lean/AcceptedForms.lean) checks each against
+the form written out):
+
+- Statements: `pass`, a docstring, `a; b`, `return` inside an `if`,
+  `(a, b) = (x, h)`, `r: tl.constexpr = 4`, and `assert c`, which has no
+  effect. An expression may stand alone on its line.
+- `a if c else b`, `and`, `or`, `not`, the builtins `max(a, b)` and
+  `min(a, b)`, and `x is None`. `and` and `or` with a constant first operand
+  give the second operand or the constant, as Python does. Under a condition
+  that is a tensor, the branches of `a if c else b` must have one shape and
+  one type; Triton rejects others.
+- A tuple where a list is read (`tl.zeros((4, 2), tl.float32)`), and
+  `x.shape`, `x.shape[0]` and `x.T`.
+- The parameter names of the functions of `triton.language`
+  (`tl.exp(x=a)`, `tl.where(c, x=a, y=b)`, `x.to(dtype=t)`), and its optional
+  arguments by position (`tl.load(X, mask, 0.0)`). A name the function does
+  not have is rejected.
+- `offset + pointer`, which is `pointer + offset`.
+- Operands of two types are converted to one type by the rules of
+  `computation_type_impl`: a Bool takes the other type; fp16 beside bf16
+  gives fp16; the wider integer type wins, and at equal width the unsigned
+  one.
+
 ### Control and Program IDs
 
 - `tl.program_id(axis)` and `tl.program_id(axis=axis)` where `axis` is a
@@ -1218,8 +1242,11 @@ Supported loads:
   register (`p = R + offs`, `p - n`) and a block pointer keep the element type
   of their base. Triton 3.7.1's `tl.load` has no `dtype=` argument, and the
   DSL rejects one written in the source.
-- `bp := tl.make_block_ptr($(region), base=$(base), shape=[...],
-  strides=[...], offsets=[...], block_shape=[...])`
+- `bp = tl.make_block_ptr(X, shape=(...), strides=(...), offsets=(...),
+  block_shape=(...), order=(...))`, with or without `base=`, by position, and
+  with lists. `order` is required, as in Triton. The DSL-only form
+  `tl.make_block_ptr($(region), base=$(base), shape=[...], strides=[...],
+  offsets=[...], block_shape=[...])` has none.
 - `bp2 := tl.advance(bp, [deltas...])`
 - `tl.load(bp, boundary_check=([axes...] : List Nat))` and
   `tl.load(bp, boundary_check=([axes...] : List Nat), padding_option="zero")`
@@ -1343,8 +1370,11 @@ Supported stores:
   bf16 and fp16 operands are widened to fp32 and the result is fp32, as for
   `/`. An integer beside a floating operand is converted to fp32.
 - `tl.fma` on three bf16 or three fp16 operands is one fused operation at that
-  type, as in Triton. Operands of different types are converted to their
-  common type first: fp32 when any operand is fp32, fp16 for bf16 beside fp16.
+  type, as in Triton. Operands of different types are converted in the order
+  Triton 3.7.1 converts them: the first two to their common type, then the
+  third with the first, then the third with the second. In
+  `tl.fma(h, i, x)` with fp16 `h`, integer `i` and fp32 `x`, `i` is rounded
+  to fp16 and then widened to fp32.
   `tl.fma` turns a Python literal into a tensor before promotion, so it is
   not weakly typed as in `x * 2.0`: a float literal is fp32 and makes the
   operation fp32, and an integer literal is int32, which gives fp16 beside
@@ -1492,7 +1522,7 @@ Supported stores:
   that type: `tl.where(c, True, 0)` is the int32 tensor `where(c, 1, 0)`,
   `tl.where(c, True, x)` has the fp32 branch 1.0, and a Bool tensor beside
   an integer branch becomes int32. An integer or Bool operand of `tl.fma`
-  beside an fp32 operand becomes fp32. The DSL used to reject these forms.
+  takes the type of the operand it is converted beside.
 - **`tl.broadcast_to` keeps the rank.** Triton 3.7.1 broadcasts a scalar
   tensor to any shape, and any other tensor only to a shape of its own rank:
   `tl.broadcast_to(x, [4, 4])` with `x` of shape `[4]` is rejected, and
@@ -2278,20 +2308,33 @@ One more needs a longer explanation:
   compiles one kernel for each value of a constant; one Lean definition
   covers every value, and the type of `t[K]` would depend on `K`.
 
-#### Defects: ordinary forms the DSL still rejects
+Forms with a plain equivalent, found by comparing about 28,000 one-form
+kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 
-A comparison of about 28,000 one-form kernels with Triton 3.7.1 (2026-12-26)
-found that these compile in Triton and are rejected here with an error. Not
-all of them are corner cases, and none has a reason to stay rejected; they
-have not been worked on yet.
-
-| Kind | Forms |
-|---|---|
-| Statements | `pass`, `return` anywhere but alone in an `if`, `assert`, `a; b`, an annotated assignment `r: int = 4`, `(a, b) = (x, h)`, an expression as a statement |
-| Python expressions | `and`, `or`, `not` on numbers, `a if c else b` without braces, `**`, unary `+`, `max`, `min`, `int`, `float` of a value, `is None` |
-| Shapes and keywords | a tuple such as `(4, 2)` or `()` where only `[4, 2]` is read, `m.shape`, `x.dtype`, `m.T`, keyword names of positional arguments (`tl.exp(x=a)`, `tl.arange(start=0, end=4)`) |
-| Mixed types | a Bool beside an integer or a float, two floats of different type in a comparison, a signed and an unsigned integer in `&`, `\|`, `^`, `tl.umulhi`, `tl.join`, `tl.interleave`; a shift count wider than the value |
-| Functions | `tl.broadcast` as an expression, `triton.cdiv`, `tl.cast(x, tl.int1)`, a bitcast of 16-bit or 64-bit values, `tl.sum` of integers without an axis |
+| Form | Why it is not modeled | Write instead |
+|---|---|---|
+| `tl.rand`, `tl.randn` and the other generators with an int8, uint8, Bool or floating seed or offset, or with a seed that is a tensor of another shape than the offsets | The seed and offset of the Philox rounds are read as 32-bit or 64-bit integers; the conversions Triton makes for other types are not written down. | a scalar seed that is an argument or a constant of type int32, and offsets from `tl.arange` |
+| `tl.uint_to_uniform_float`, `tl.rand4x`, `tl.randn4x` | Internal parts of `tl.rand` and `tl.randn`, which are modeled as a whole. | `tl.rand`, `tl.randn`, `tl.randint4x` |
+| `tl.bitcast` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
+| `%` on fp64 | The remainder is defined at fp32. | |
+| `tl.fdiv` of two fp16 or two bf16 values | The operation is defined at fp32 and fp64. | `.to(tl.float32)` on both |
+| `<<`, `>>` of an int8 or Bool value, `>>` of an int64 value by a uint64 count | The shifts of signed values are defined at 32 and 64 bits. | an int8 or Bool value `.to(tl.int32)`; a uint64 count `.to(tl.int64)` |
+| `//`, `%` and `tl.cdiv` on Bools, `tl.min` of a Bool tensor, `tl.atomic_add` of a Bool, a Bool `other=` for a load of another type | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |
+| Arithmetic whose operands are all Python constants, written with a Bool, a function or `**`: `True + 1`, `tl.add(1, 1)`, `2 ** 3`, `min(1, True)`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)` | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `//`, `%`, `min` and `max` of integers. | the number |
+| A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
+| `max`, `min` of more than two values | The builtin is read with two operands. | `max(max(a, b), c)` |
+| `X and c`, `X or c`, `not X` on a pointer; `tl.add(i, X)`; `y = X` for a pointer `X`; `tl.to_tensor(X)`; `X.to(tl.int64)` | A pointer is a region and an offset, not a number. | `X + i` in place |
+| `x.shape` and `x.dtype` as a value (`s = x.shape`) | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]`, `x.to(y.dtype)` |
+| `tl.expand_dims` with several axes or `True` as the axis | One axis is inserted at a time. | one call for each axis |
+| `return_indices=True` on an integer tensor | The reduction that returns both results is defined on floating tensors. | `tl.max(i, axis)` and `tl.argmax(i, axis)` |
+| `tl.sum` of integers over every axis with `keep_dims=True` | The integer reductions remove their axis; the added axes are written for one axis. | `tl.expand_dims` on the result |
+| `tl.unsqueeze(x, dim)` and `tl.expand_dims(x, axis)` with an axis beyond the rank | Triton appends one axis however large the number is. | the axis `-1` |
+| `.T` after an expression: `tl.exp(x).T` | `x.T` is read as one name. | assign it to a variable first |
+| `tl.arange(0, 2 * K)` | The length of a tensor is a number or one name. | a name for `2 * K` |
+| A runtime argument annotated `tl.constexpr` in the body (`r: tl.constexpr = n`) | The value is not known when the kernel is read. | drop the annotation |
+| `tl.extra.cuda.libdevice.pow` with a runtime integer exponent, `libdevice.erf` and `libdevice.llrint` without the full name | The first has no definition in the model; the other two are read under their full name only. | `.to(tl.float32)` on the exponent; `tl.extra.cuda.libdevice.erf` |
+| A variable named `o` or `O` right after a keyword and before `[`: `mask=o[None, :]` | Lean reads `=o[` as one symbol of Mathlib. | `mask= o[None, :]` |
+| `propagate_nan=True` in place of `propagate_nan=tl.PropagateNan.…`, `sanitize_overflow` by position | The argument has another type than Triton documents. | the documented spelling |
 
 Triton 3.7.1 exports 143 names from `triton.language`. A name that is in
 neither table nor a section above is meant to be accepted; if the DSL rejects

@@ -59,7 +59,6 @@ syntax "for " ident " in " "range(0, " tritonExpr ")" "{" controlSourceStmt* " }
 syntax "return" : controlSourceStmt
 syntax "return " tritonExpr,+ : controlSourceStmt
 syntax "pass" : controlSourceStmt
-syntax:40 tritonExpr:41 " or " tritonExpr:41 : tritonExpr
 syntax "end" : tritonExpr
 syntax "tl.full(" "(" ")" ", " tritonExpr ", " tritonDType ")" : tritonExpr
 syntax "source_program " "triton" "{" controlSourceStmt* " }" : term

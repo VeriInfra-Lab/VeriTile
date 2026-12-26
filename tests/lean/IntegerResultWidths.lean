@@ -157,13 +157,19 @@ def joinWidths (A B C : RegionName) : ComputeKernel := triton (A : *i64, B : *i3
   }
 }
 
-/-- error: `<<`: the shift count is a wider integer than the shifted value; Triton widens the value to the count's type first. Convert one of them explicitly -/
-#guard_msgs (error) in
+/-- The value is widened to the type of a wider count, as Triton widens it. -/
 def wideCount (A B : RegionName) : ComputeKernel := triton (A : *i32, B : *i64) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   w = tl.load(B + o)
   y = x << w
 }
+def wideCountExplicit (A B : RegionName) : ComputeKernel := triton (A : *i32, B : *i64) {
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  w = tl.load(B + o)
+  y = x.to(tl.int64) << w
+}
+example : wideCount = wideCountExplicit := rfl
 
 end VeriTile.Tests.IntegerResultWidths

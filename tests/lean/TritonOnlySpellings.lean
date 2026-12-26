@@ -120,7 +120,7 @@ def reusedName (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp3
   tl.store(O + tl.arange(0, 2), x + y)
 }
 
-#rejects_source "def a := triton { y = tl.split(tl.zeros([2, 2], tl.float32), 0) }" "expected '('"
+#rejects_source "def a := triton { y = tl.split(tl.zeros([2, 2], tl.float32), 0) }" "expected ')'"
 
 /-! Names the passes of the DSL use between themselves. -/
 
