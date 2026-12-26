@@ -44,9 +44,28 @@ private partial def immutable (names : List Name) (raw : Syntax) : TermElabM Uni
       throwError "loop shadows conditional advance metadata"
   for child in raw.getArgs do immutable names child
 
+/-- The statement, as written or with the parentheses the source reader puts
+around a conditional expression. -/
+private def advance? (raw : Syntax) : Option (Ident × Ident × Ident × Ident) :=
+  match raw with
+  | `(tritonStmt| $pointer:ident += -$negative:ident if $flag:ident else $positive:ident) =>
+      some (pointer, negative, flag, positive)
+  | `(tritonStmt| $pointer:ident += $value:tritonExpr) =>
+      match value with
+      | `(tritonExpr| ($taken:tritonExpr if $flag:tritonExpr else $other:tritonExpr)) =>
+          match taken, flag, other with
+          | `(tritonExpr| -$negative:ident), `(tritonExpr| $flag:ident), `(tritonExpr| $positive:ident) =>
+              some (pointer, negative, flag, positive)
+          | _, _, _ => none
+      | _ => none
+  | _ => none
+
 private partial def lower (constants : List Name) (whole raw : Syntax) : TermElabM Syntax := do
-  if raw.getKind == choiceKind then return ← lower constants whole raw[0]!
-  if let `(tritonStmt| $pointer:ident += -$negative:ident if $flag:ident else $positive:ident) := raw then
+  if raw.getKind == choiceKind then
+    for alternative in raw.getArgs do
+      if (advance? alternative).isSome then return ← lower constants whole alternative
+    return ← lower constants whole raw[0]!
+  if let some (pointer, negative, flag, positive) := advance? raw then
     unless negative.getId.eraseMacroScopes==positive.getId.eraseMacroScopes do
       throwError "conditional pointer advances require the same positive and negative pitch"
     for name in [negative,flag] do

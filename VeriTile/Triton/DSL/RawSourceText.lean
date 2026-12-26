@@ -97,8 +97,21 @@ private def cleanLine (line : String) : Except String (String × Int) := do
       word:=word.push ch
       i:=i+1
     else
-      let token := cleanWord word
-      out:=out++token
+      -- `bitcast=True` is one token of the DSL and keeps Python's spelling;
+      -- `bitcast=False` is the default of `.to` and `tl.cast` and is dropped
+      -- with its comma.
+      let keyword := out.trimAsciiEnd.toString
+      let bitcast := (word == "True" || word == "False") && keyword.endsWith "=" &&
+        (keyword.dropEnd 1).toString.trimAsciiEnd.toString.endsWith "bitcast"
+      if bitcast then
+        let before := ((keyword.dropEnd 1).toString.trimAsciiEnd.toString.dropEnd 7).toString
+        if word == "True" then out := before ++ "bitcast=True"
+        else
+          let before := before.trimAsciiEnd.toString
+          unless before.endsWith "," do throw "bitcast=False must follow the type it converts to"
+          out := (before.dropEnd 1).toString
+      else
+        out:=out++cleanWord word
       let numeric := !word.isEmpty && word.toList.all Char.isDigit
       word:=""
       if ch=='#' then break
@@ -199,14 +212,144 @@ private def docstring (text : String) : Bool :=
   | .ok (.str _) => Bool.true
   | _ => Bool.false
 
+/-- What `groupConditionals` has read of one operand: the text before it, the
+operand itself, and whether an `if` and then an `else` stand in it outside
+any bracket. -/
+private structure Operand where
+  done : String := ""
+  text : String := ""
+  word : String := ""
+  hasIf : Bool := Bool.false
+  hasElse : Bool := Bool.false
+
+private def Operand.endWord (o : Operand) : Operand :=
+  let o := if o.word == "if" then {o with hasIf := Bool.true}
+    else if o.word == "else" && o.hasIf then {o with hasElse := Bool.true} else o
+  {o with word := ""}
+
+/-- Close the operand, in parentheses when it is a conditional expression and
+`group` allows it, and start the next one after `separator`. -/
+private def Operand.close (o : Operand) (group : Bool) (separator : String) : Operand :=
+  let o := o.endWord
+  let text := if group && o.hasIf && o.hasElse then
+      let lead := String.ofList (o.text.toList.takeWhile (· == ' '))
+      lead ++ "(" ++ o.text.trimAscii.toString ++ ")"
+    else o.text
+  {done := o.done ++ text ++ separator}
+
+/-- Python's conditional expression `a if c else b` binds weaker than every
+operator, so it extends over a whole assigned value, a whole argument and a
+whole keyword value. The DSL reads it in parentheses, where it cannot be
+taken for the end of one statement and an `if` statement after it; this
+writes the parentheses Python leaves out. It reads from `i` to the bracket
+that closes the current one (`closing`), and returns the text and the
+position after it. No operand is changed, only grouped. -/
+private partial def groupConditionals (chars : Array Char) (i : Nat) (closing : Option Char)
+    (grouping : Bool) : String × Nat := Id.run do
+  let mut o : Operand := {}
+  let mut i := i
+  -- At the top of a statement only an assigned or returned value is an
+  -- operand: `if c:` and `else:` are statements, not expressions.
+  let mut value := closing.isSome
+  let mut operands := 0
+  while i < chars.size do
+    let ch := chars[i]!
+    if ch.isAlphanum || ch == '_' then
+      o := {o with text := o.text.push ch, word := o.word.push ch}
+      i := i + 1
+      continue
+    if closing.isNone && o.word == "return" && o.text.trimAscii.toString == "return" then
+      o := {done := o.done ++ o.text}
+      value := Bool.true
+      continue
+    o := o.endWord
+    if ch == '"' then
+      let mut j := i + 1
+      while j < chars.size && chars[j]! != '"' do
+        j := if chars[j]! == '\\' then j + 2 else j + 1
+      o := {o with text := o.text ++ String.ofList (chars.extract i (j + 1)).toList}
+      i := j + 1
+    else if ch == '(' || ch == '[' || ch == '{' then
+      let before := o.text.trimAscii.toString
+      let call := before.back?.any (fun c => c.isAlphanum || c == '_' || c == ')' || c == ']')
+      let close := if ch == '(' then ')' else if ch == '[' then ']' else '}'
+      let (inner, next) := groupConditionals chars (i + 1) (some close) (ch == '(' && !call)
+      o := {o with text := (o.text.push ch) ++ inner}
+      i := next
+    else if some ch == closing then
+      -- `(a if c else b)` is already grouped.
+      o := o.close (value && !(grouping && operands == 0)) ""
+      return (o.done.push ch, i + 1)
+    else if ch == ',' && (closing.isSome || value) then
+      o := o.close value ","
+      operands := operands + 1
+      i := i + 1
+    else if ch == '=' && chars[i+1]? != some '=' &&
+        (match o.text.back? with
+          | some '=' | some '!' => Bool.false
+          | some '<' | some '>' =>
+              (o.text.dropEnd 1).toString.back? == o.text.back?
+          | _ => Bool.true) then
+      -- An assignment or a keyword: what follows is the value.
+      o := {done := o.done ++ o.text ++ "="}
+      value := Bool.true
+      i := i + 1
+    else
+      o := {o with text := o.text.push ch}
+      i := i + 1
+  o := o.close value ""
+  return (o.done, i)
+
 private def logicalLines (source : String) : Except String (Array Line) := do
   let lines ← pythonLogicalLines source.toList
   let mut normalized := #[]
   for line in lines do
     if docstring line.text then continue
     let (text,_) ← cleanLine line.text
+    let (text,_) := groupConditionals text.toList.toArray 0 none Bool.false
     normalized := normalized.push {line with text := text}
   return normalized
+
+/-- `tl.condition(c, disable_licm)` around the condition of a `while`
+(Triton 3.7.1 `visit_While`): the loop tests `c`, and the second argument,
+whatever is written there, only sets a compiler attribute. `none` when the
+text is not that wrapper. -/
+private def unwrapCondition (condition : String) : Except String (Option String) := do
+  let text := condition.trimAscii.toString
+  unless text.startsWith "tl.condition" do return none
+  let rest := (text.drop 12).toString.trimAsciiStart.toString
+  unless rest.startsWith "(" && rest.endsWith ")" do return none
+  let inner := ((rest.drop 1).dropEnd 1).toString
+  -- Split at the commas that stand in no bracket.
+  let mut parts : Array String := #[]
+  let mut current := ""
+  let mut depth : Int := 0
+  for ch in inner.toList do
+    if ch == '(' || ch == '[' || ch == '{' then depth := depth + 1
+    if ch == ')' || ch == ']' || ch == '}' then depth := depth - 1
+    -- The wrapper's own bracket closed before the end: another expression.
+    if depth < 0 then return none
+    if ch == ',' && depth == 0 then
+      parts := parts.push current
+      current := ""
+    else current := current.push ch
+  parts := parts.push current
+  let keyword (name part : String) : Option String :=
+    let part := part.trimAscii.toString
+    if part.startsWith name then
+      let value := (part.drop name.length).toString.trimAsciiStart.toString
+      if value.startsWith "=" && !value.startsWith "==" then
+        some (value.drop 1).toString.trimAscii.toString
+      else none
+    else none
+  let first := parts[0]!
+  let tested := (keyword "arg1" first).getD first.trimAscii.toString
+  if tested.isEmpty then throw "tl.condition: the condition is missing"
+  if parts.size > 2 then throw "tl.condition takes a condition and disable_licm"
+  if let some second := parts[1]? then
+    if (keyword "arg1" second).isSome then throw "tl.condition: the condition is given twice"
+    if second.trimAscii.toString.isEmpty then throw "tl.condition: disable_licm is missing"
+  return some tested
 
 mutual
   private partial def suite (lines : Array Line) (start indent : Nat) : Except String (String × Nat) := do
@@ -231,7 +374,13 @@ mutual
     let some child := lines[index+1]? | throw "missing Triton suite"
     unless line.indent<child.indent do throw "expected an indented Triton suite"
     let (inner,next) ← suite lines (index+1) child.indent
-    let mut out := (text.dropEnd 1).toString++" {\n"++inner++"}"
+    let header := (text.dropEnd 1).toString
+    let header ← if text.startsWith "while " then
+        match ← unwrapCondition (header.drop 6).toString with
+        | some tested => pure ("while " ++ tested)
+        | none => pure header
+      else pure header
+    let mut out := header++" {\n"++inner++"}"
     let mut next := next
     if text.startsWith "if " then
       if let some branch := lines[next]? then

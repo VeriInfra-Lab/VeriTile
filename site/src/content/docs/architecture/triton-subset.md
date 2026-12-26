@@ -182,6 +182,10 @@ Floating-point equivalence is read in the rounded-real semantics
   rows (`MUL-ONE`, `DIV-ONE`, `EXP-ZERO`, `EXP-NEG-INF-SUB`).
 - The rounding that does not round satisfies the axioms and admits the
   table (`exact_admitsTable`), so the hypotheses are consistent.
+- For fp32 the table as a whole forces `+`, `-`, `*` and `/` to be exact
+  (`admitted_fp32_exact`, `admitted_fp32_div_exact`): fp32 arithmetic comes
+  out as real arithmetic. A conversion to a narrower type, a library
+  function such as `exp` and a tensor-core step still round.
 
 A pair of kernels then falls in one of three classes:
 
@@ -566,6 +570,36 @@ Evidence: Triton 3.7.1 `language/semantic.py`
 compilation with and without `debug=True` of kernels for each operation
 above.
 
+### The type of an integer expression
+
+Every integer expression has the type Triton 3.7.1 gives it. One function
+of the DSL (`integerTypeIn`) computes it, and a kernel whose integer
+expression it cannot type is a defect of the library, reported as such,
+never a rejection of the kernel. The rules:
+
+- Every assignment makes a tensor: after `n = 4`, `n` is int32; after
+  `n = 3000000000` it is uint32 (the first of int32, uint32, int64 and
+  uint64 that holds the value). Only a written integer, a constant of the
+  kernel and the index of `tl.static_range` are Python integers.
+- A Python integer beside an integer tensor in `+`, `-`, `*`, `/`, `//`,
+  `%`, `&`, `|`, `^`, `<<`, `>>`, `tl.where` and `tl.cdiv` takes the
+  tensor's type, which must hold it (`binary_op_type_checking_impl`).
+- In a comparison, `tl.maximum`, `tl.minimum` and `tl.umulhi`, and beside a
+  Bool tensor, a Python integer first becomes a tensor of its own type, and
+  the two operands are promoted: `l < 2**63` compares an int64 tensor in
+  uint64.
+- A Python integer outside 64 bits is rejected wherever it becomes a tensor:
+  beside a tensor, assigned, stored, as `other=`, as a pointer offset.
+  Python arithmetic on Python integers has no such limit.
+- `a //= e`, `%=`, `&=`, `|=`, `^=`, `<<=` and `>>=` are `a = a op e`.
+
+This was compared with Triton 3.7.1 on 271 kernels, each with 23 integers
+at the edges of the types (127 to 2^64 and -1 to -2^63 - 1): accepted or
+rejected, the DSL agrees with Triton on every kernel except those that use
+a form listed in this document as unsupported. `tests/lean/PythonIntegerRange.lean`
+and `tests/lean/IntegerTypingAlignment.lean` keep one case of each form that
+once differed. The comparison is of acceptance, not of computed values.
+
 ## Scope Summary
 
 VeriTile models a typed Triton-style kernel language, not Python execution and
@@ -624,13 +658,26 @@ operation/hardware fidelity.
   index is above `b`, as Triton 3.7.1 lowers a negative constant step. A
   bound that is a signed value (`range(pid - 1)`, an int64 sum) gives a
   signed index of the promoted type of the bounds.
+- **A step that is a tensor.** Triton counts down only for a step that is a
+  negative Python integer (a written integer or a constant of the kernel).
+  For a tensor step `t` (a loaded value, `tl.program_id(0) + 1`, a runtime
+  integer argument, and `-t` for any of these) it emits
+  `for (i = a; i < b; i += t)` whatever the sign of `t`: nothing runs when
+  `a >= b`, and otherwise a step of zero or below never reaches `b`. The DSL
+  reads it so: the loop stands under `if a < b`, and there a step that is
+  not positive has no value. `range(16, 0, -N)` for a runtime argument `N`
+  therefore runs nothing; it used to count down, and a step loaded from
+  memory used to be rejected. On an RTX 4090 `range(0, 16, s)` with `s = 4`
+  loaded from memory visits 0, 4, 8, 12; `range(16, 0, -s)`, `range(16, 0, s)`
+  with `s = -4` and `range(16, 0, -N)` with `N = 4` visit nothing
+  (`tests/lean/TensorRangeStep.lean`).
 - `for i in tl.range(a, b, c, ...) { ... }` with one, two or three
   positional arguments is the `range` loop with the same arguments. Triton
   3.7.1 emits the same loop for both; the keywords `num_stages`,
-  `loop_unroll_factor`, `flatten`, `disallow_acc_multi_buffer` and
-  `warp_specialize` only attach scheduling attributes to it and are accepted
-  and dropped. An integer keyword takes a literal or `$(…)`, a Boolean one
-  `True` or `False`.
+  `loop_unroll_factor`, `flatten`, `disallow_acc_multi_buffer`,
+  `warp_specialize` and `disable_licm` only attach scheduling attributes to
+  it and are accepted and dropped. An integer keyword takes a literal or
+  `$(…)`, a Boolean one `True` or `False`.
 - `for i in tl.static_range(a, b) { ... }` and
   `for i in tl.static_range(a, b, c) { ... }` with integer literal bounds are
   written out as the iterations of Python's `range(a, b, c)`, each starting
@@ -1547,6 +1594,22 @@ Supported stores:
 - **The branches of `a if c else b` are computed at their own precision.**
   With fp32 branches the arithmetic inside them is fp32 arithmetic, as in
   `tl.where`. It used to be exact.
+- **`a if c else b` without parentheses.** In a pasted Python source the
+  conditional expression may stand as Python writes it: as a whole assigned
+  value (`y = x if p > 0 else x + 1.0`), a whole argument
+  (`tl.store(P, x * 2 if c else x)`) and a whole keyword value. It used to
+  need its own parentheses when the condition was not a single name.
+  Under a condition that is a tensor Triton makes each branch a tensor on its
+  own and requires the two types to be one: `8 if n > 2 else 16` is int32
+  (it used to be a constant with no integer type, which a pointer could not
+  take), and `p if p > 0 else 3000000000` (int32 and uint32) is rejected by
+  Triton and by the DSL (`tests/lean/PastedSourceKeywords.lean`).
+- **`bitcast=` on `.to`.** `x.to(tl.int32, bitcast=True)` is read in a pasted
+  source, and `bitcast=False`, the default, is the plain conversion.
+- **Boolean keywords in a pasted source.** `reverse=`, `descending=`,
+  `return_indices=False` and the Boolean keywords of `tl.range` are read in
+  a pasted Python source as in a kernel written in the DSL. They used to be
+  rejected there.
 - **`return` inside a `for` or `while` loop is rejected**, as Triton
   rejects it.
 - **An update of a variable follows the expression rules.** `v += e`,
@@ -1579,6 +1642,14 @@ Supported stores:
   integer arithmetic does not record its signed width, and beside uint32
   Triton treats int64 differently (the uint32 is widened), so such an
   operand beside uint32 is rejected until one side is converted explicitly.
+- **`while tl.condition(c, disable_licm)`** is `while c`. The second
+  argument sets a compiler attribute (do not move loop-invariant code out of
+  the loop); Triton reads whatever is written there as that hint and no
+  value depends on it. The wrapper is read in a pasted Python source, with
+  `arg1=` and `disable_licm=` as keywords; anywhere but the condition of a
+  `while` it is rejected, as Triton rejects it. On an RTX 4090 the loop
+  stores the same values with and without it
+  (`tests/lean/PastedSourceKeywords.lean`).
 - **A `while` counter is defined after the loop; a `range` index is not.**
   The DSL turns `while i < n: ...; i += step` into a `range` loop that starts
   at the counter (`n` is any expression the body does not change, the last
@@ -1628,8 +1699,10 @@ Supported stores:
   and the body ends by incrementing it), so a `for` loop written in that
   shape by hand is not rejected.
 - **A loop whose step is 0 has no value.** Triton compiles `range(a, b, 0)`
-  as it stands and the loop does not terminate. Loop lemmas therefore take a
-  nonzero step.
+  as it stands and, when `a < b`, the loop does not terminate. Loop lemmas
+  therefore take a nonzero step. (When `a >= b` Triton runs nothing; see
+  [the unsupported list](#python-and-source-forms) for a natural-number step
+  of 0 there.)
 - **A `tl.static_range` index is a Python integer.** Triton unrolls the
   loop, so `j * 0.1`, `j + 0.5` and `j / 3` are Python double arithmetic and
   the result is a Python float. The DSL computes it in double precision and
@@ -2071,21 +2144,13 @@ Each item says what is missing and why.
 
 ### Numbers
 
-- **IEEE-754 floating-point arithmetic is not used.** Instead:
-  1. A float value is a real number, `+inf`, `-inf` or NaN.
-  2. Every operation, at every precision, is its exact result followed by one
-     rounding. The rounding is opaque: it has no definition, only constraints
-     (its results are representable, close to the exact value, and ordered
-     as the exact values are).
-  3. A proof of floating-point equivalence may use only the admitted rules of
-     the rule table (see
-     [What a floating-point equivalence claims](#what-a-floating-point-equivalence-claims)).
-     The table applies to fp32 as to the narrower types.
-  4. For fp32 the table as a whole forces the rounding of `+`, `-`, `*` and
-     `/` to be exact (`admitted_fp32_exact`, `admitted_fp32_div_exact`), so
-     fp32 arithmetic comes out as real arithmetic. The table does not force
-     this for a conversion to a narrower type (fp16, bf16, an 8-bit float),
-     a library function such as `exp`, or a tensor-core step: those round.
+- **IEEE-754 floating-point arithmetic is not used.** A float operation is
+  its exact result followed by an opaque rounding, and a proof of
+  floating-point equivalence may use only the rules of the rule table (see
+  [What a floating-point equivalence claims](#what-a-floating-point-equivalence-claims)).
+  *Why:* the operations are opaque by design; which rules hold for them is
+  decided by numerical tests on the GPU, not derived from a bit-level
+  definition.
 - **A named integer in `tl.maximum`, `tl.minimum` and both branches of
   `tl.where`.** Triton makes such an integer a tensor of the first of int32,
   uint32, int64 and uint64 that holds it, and the result type follows. The
@@ -2106,35 +2171,6 @@ Each item says what is missing and why.
   value is used as an integer.
   *Why:* Triton takes the type from the argument at the call, which the
   kernel text does not show; `tl.region` or the call signature declares it.
-
-Every integer expression has the type Triton 3.7.1 gives it. One function
-of the DSL (`integerTypeIn`) computes it, and a kernel whose integer
-expression it cannot type is a defect of the library, reported as such,
-never a rejection of the kernel. The rules:
-
-- Every assignment makes a tensor: after `n = 4`, `n` is int32; after
-  `n = 3000000000` it is uint32 (the first of int32, uint32, int64 and
-  uint64 that holds the value). Only a written integer, a constant of the
-  kernel and the index of `tl.static_range` are Python integers.
-- A Python integer beside an integer tensor in `+`, `-`, `*`, `/`, `//`,
-  `%`, `&`, `|`, `^`, `<<`, `>>`, `tl.where` and `tl.cdiv` takes the
-  tensor's type, which must hold it (`binary_op_type_checking_impl`).
-- In a comparison, `tl.maximum`, `tl.minimum` and `tl.umulhi`, and beside a
-  Bool tensor, a Python integer first becomes a tensor of its own type, and
-  the two operands are promoted: `l < 2**63` compares an int64 tensor in
-  uint64.
-- A Python integer outside 64 bits is rejected wherever it becomes a tensor:
-  beside a tensor, assigned, stored, as `other=`, as a pointer offset.
-  Python arithmetic on Python integers has no such limit.
-- `a //= e`, `%=`, `&=`, `|=`, `^=`, `<<=` and `>>=` are `a = a op e`.
-
-This was compared with Triton 3.7.1 on 271 kernels, each with 23 integers
-at the edges of the types (127 to 2^64 and -1 to -2^63 - 1): accepted or
-rejected, the DSL agrees with Triton on every kernel except those that use
-a form listed in this document as unsupported. `tests/lean/PythonIntegerRange.lean`
-and `tests/lean/IntegerTypingAlignment.lean` keep one case of each form that
-once differed. The comparison is of acceptance, not of computed values.
-
 
 - **The same check on a named integer in `exec`.** `exec` runs a kernel whose
   named integer is outside the tensor's type, which Triton does not compile.
@@ -2217,7 +2253,7 @@ once differed. The comparison is of acceptance, not of computed values.
   values (load: `.ca`, `.cg`, `.cv`; store: `.wb`, `.cg`, `.cs`, `.wt`) and,
   on `tl.load`, `volatile=True/False`. Other values are rejected as Triton
   rejects them.
-  *Why they do nothing:* they tell the hardware how to cache; one program
+  *Why:* they tell the hardware how to cache; one program
   reads and writes the same values either way.
 
 ### Python and source forms
@@ -2242,6 +2278,23 @@ once differed. The comparison is of acceptance, not of computed values.
   from there.
   *Why:* the same: the loop would no longer be the counted loop it was
   read as.
+- **A step of 0 on an empty range.** For `range(a, b, n)` with `a >= b` and
+  a step `n` that is 0 when the kernel runs, Triton runs nothing (on an RTX
+  4090 the statements after the loop run). When `n` is a natural-number
+  value (an unsigned tensor, a runtime argument used as the step) the loop
+  has no value in the model. A signed tensor step is read under
+  `if a < b` and agrees with Triton.
+  *Why:* the loop statements of the core language take the step first and
+  have no value at 0; their lemmas are stated for a nonzero step. The model
+  has no value where Triton has one; it never gives a different one.
+- **`return_indices_tie_break_left=False`** on `tl.max`, `tl.min`,
+  `tl.argmax` and `tl.argmin` is rejected.
+  *Why:* Triton then takes, of two equal values, the one that stands second
+  in whichever pair its reduction tree compares, so the index of a tie
+  depends on the order of that tree and is neither the first nor the last.
+  On an RTX 4090 the maximum 5 at indices 1, 2, 3, 5, 8, 11, 13, 14 of 16
+  values gives index 11, and 9 at indices 2, 3, 14 gives 3. With the default
+  (`True`) the index is the first one, which the model has.
 - **A `range` loop whose three bounds are all int8 or all int16 tensors.**
   Triton gives the index the promoted type of the bounds, int8 or int16;
   here the index is int32. A Python integer among the bounds is int32 in
@@ -2296,8 +2349,7 @@ no-op. The list is kept against that export list.
 | `tl.reduce(input, axis, combine_fn)` | Folds an axis with a function the user writes. | The DSL has no functions as arguments. |
 | `tl.map_elementwise(scalar_fn, *args)` | Applies a user function to each element. | The same. |
 | `tl.dot_scaled(...)` | Matrix product of two blocks in the OCP microscaling formats. | Needs the 4-bit format `e2m1`, decoding by bits with an `e8m0` scale, and one definition of the arithmetic: Triton documents the conversion before the product as backend-dependent and experimental. |
-| `tl.condition(c, disable_licm)` | Wraps the condition of a `while` to pass a compiler hint. | It does not change values; write `while c`. |
-| `tl.float8e4b15`, `tl.float8e4b8`, `tl.float8e5b16` | Three more 8-bit float formats. | The library has `tl.float8e4nv` and `tl.float8e5` only. |
+| `tl.float8e4b15`, `tl.float8e4b8`, `tl.float8e5b16` | Three more 8-bit float formats. | Each has its own exponent bias, so its own set of representable values. A float type is a case of every definition and lemma of the library that splits on types; the two 8-bit formats it has (`tl.float8e4nv`, `tl.float8e5`) were added that way, and these three have not been. |
 | `tl.target_info` | Asks at compile time which backend is the target. | The model has no backend to ask. |
 | `tl.pointer_type`, `tl.pi32_t`, `tl.block_type`, `tl.constexpr_type`, `tl.tensor_descriptor`, `tl.tensor`, `tl.tuple`, `tl.slice`, `tl.void` | Type and class names of the language. | A pointer's element type is declared with `tl.region`; the others have no use inside a kernel body. |
 

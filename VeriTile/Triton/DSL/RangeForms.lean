@@ -7,8 +7,8 @@ import VeriTile.Triton.DSL.Typing
 
 Triton 3.7.1 compiles `tl.range(a, b, c)` to the same loop as `range(a, b, c)`;
 its keywords (`num_stages`, `loop_unroll_factor`, `flatten`,
-`disallow_acc_multi_buffer`, `warp_specialize`) only attach scheduling
-attributes to that loop. `tl.static_range(a, b, c)` is unrolled over Python's
+`disallow_acc_multi_buffer`, `warp_specialize`, `disable_licm`) only attach
+scheduling attributes to that loop. `tl.static_range(a, b, c)` is unrolled over Python's
 `range(a, b, c)`, with the index a Python integer.
 
 Both are rewritten here, before the body is expanded, to forms the expansion
@@ -27,9 +27,11 @@ syntax &"num_stages" "=" num : tritonRangeKwarg
 syntax &"num_stages" "=" "$(" term ")" : tritonRangeKwarg
 syntax &"loop_unroll_factor" "=" num : tritonRangeKwarg
 syntax &"loop_unroll_factor" "=" "$(" term ")" : tritonRangeKwarg
-syntax &"flatten" "=" (&"True" <|> &"False") : tritonRangeKwarg
-syntax &"disallow_acc_multi_buffer" "=" (&"True" <|> &"False") : tritonRangeKwarg
-syntax &"warp_specialize" "=" (&"True" <|> &"False") : tritonRangeKwarg
+-- A pasted Python source reaches the DSL with `True` spelled `true`.
+syntax &"flatten" "=" (&"True" <|> &"False" <|> "true" <|> "false") : tritonRangeKwarg
+syntax &"disallow_acc_multi_buffer" "=" (&"True" <|> &"False" <|> "true" <|> "false") : tritonRangeKwarg
+syntax &"warp_specialize" "=" (&"True" <|> &"False" <|> "true" <|> "false") : tritonRangeKwarg
+syntax &"disable_licm" "=" (&"True" <|> &"False" <|> "true" <|> "false") : tritonRangeKwarg
 
 syntax "for " ident " in " "tl.range(" tritonExpr ("," tritonRangeKwarg)* ")"
   " { " tritonStmt* " }" : tritonStmt

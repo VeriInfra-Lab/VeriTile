@@ -1349,6 +1349,13 @@ partial def expandScanOp : TSyntax `tritonScanOp → MacroM (TSyntax `term)
              "`. Supported ops: sum, prod, max, min.")
   | _ => Macro.throwUnsupported
 
+/-- `True` or `False`, in Python's spelling or as a pasted source carries it
+(`true`, `false`). -/
+def pythonBoolean? : TSyntax `tritonExpr → Option Bool
+  | `(tritonExpr| True) | `(tritonExpr| true) => some Bool.true
+  | `(tritonExpr| False) | `(tritonExpr| false) => some Bool.false
+  | _ => none
+
 /-- Triton 3.7.1 wraps a reduction or scan axis with `_wrap_axis`: an axis
 `a` with `-rank <= a < rank` is accepted and a negative one is `a + rank`.
 This rewrites `axis=-n` and a positional `-n` to the wrapped axis. -/
@@ -1372,6 +1379,18 @@ where
     | `(tritonReduceKwarg| - $n:num) => do
         let m ← wrap n
         `(tritonReduceKwarg| $m:num)
+    -- A pasted Python source reaches the DSL with `True` spelled `true`, so
+    -- `reverse=True` arrives as the generic `reverse = true`. It is given its
+    -- one spelling here, before any function reads its keywords.
+    | `(tritonReduceKwarg| $name:ident = $value:tritonExpr) =>
+        match name.getId.toString, pythonBoolean? value with
+        | "reverse", some Bool.true => `(tritonReduceKwarg| reverse=True)
+        | "reverse", some Bool.false => `(tritonReduceKwarg| reverse=False)
+        | "return_indices", some Bool.true => `(tritonReduceKwarg| return_indices=True)
+        | "return_indices", some Bool.false => `(tritonReduceKwarg| return_indices=False)
+        | "keep_dims", some Bool.true => `(tritonReduceKwarg| keep_dims=True)
+        | "keep_dims", some Bool.false => `(tritonReduceKwarg| keep_dims=False)
+        | _, _ => pure kw
     | _ => pure kw
 
 partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
@@ -1588,9 +1607,9 @@ partial def parseSortKwargs (dims : List (TSyntax `term))
           | some v => given := some v
           | none => Macro.throwError "tl.sort: `dim=` must be a numeric literal"
         else if nm == "descending" then
-          match val with
-          | `(tritonExpr| False) | `(tritonExpr| True) => pure ()
-          | _ => Macro.throwError "tl.sort: `descending=` must be True or False"
+          match pythonBoolean? val with
+          | some _ => pure ()
+          | none => Macro.throwError "tl.sort: `descending=` must be True or False"
         else
           Macro.throwError ("tl.sort: unsupported kwarg `" ++ nm ++ "`. Only `dim = N` is supported.")
     | _ => Macro.throwUnsupported
@@ -1636,8 +1655,8 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
     match kw with
     | `(tritonReduceKwarg| $name:ident = $value:tritonExpr) =>
         if name.getId.toString == "tie_break_left" then
-          match value with
-          | `(tritonExpr| True) => pure ()
+          match pythonBoolean? value with
+          | some Bool.true => pure ()
           | _ => Macro.throwError "tl.argmax: only literal True leftmost tie breaking is supported"
         else axisKwargs := axisKwargs.push kw
     | _ => axisKwargs := axisKwargs.push kw
@@ -1675,7 +1694,8 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
   -- backwards along that dimension.
   let isDescending (kw : TSyntax `tritonReduceKwarg) : Bool :=
     match kw with
-    | `(tritonReduceKwarg| $name:ident = True) => name.getId.toString == "descending"
+    | `(tritonReduceKwarg| $name:ident = $value:tritonExpr) =>
+        name.getId.toString == "descending" && pythonBoolean? value == some Bool.true
     | _ => Bool.false
   if kwargs.any isDescending then
     let dims := match e'.shape with | .dims ds => ds
@@ -2825,10 +2845,9 @@ partial def expandBitonicMerge (expandExpr : ExprExpander) (env : Env)
           | some v => given := some v
           | none => Macro.throwError "tl.bitonic_merge: `dim=` must be a numeric literal"
         else if nm == "descending" then
-          match val with
-          | `(tritonExpr| False) => descending := Bool.false
-          | `(tritonExpr| True) => descending := Bool.true
-          | _ => Macro.throwError "tl.bitonic_merge: `descending=` must be True or False"
+          match pythonBoolean? val with
+          | some b => descending := b
+          | none => Macro.throwError "tl.bitonic_merge: `descending=` must be True or False"
         else
           Macro.throwError ("tl.bitonic_merge: unsupported kwarg `" ++ nm ++ "`")
     | _ => Macro.throwError "tl.bitonic_merge: only `dim = N` and `descending = …` are supported"
