@@ -17,14 +17,14 @@ specification mhc_depth_triton (tau : ℝ) (hτ : tau ≠ 0) (M : TritonConfig) 
     mhcDepthIO tau ⊨[M] fun resMix branchOut hPost _ =>
       resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0 :=
   KernelIO₃.Implements.toTriton (fun _ _ => mhc_depth_correctness tau hτ)
-    (scalar_noOverflow tau hτ) M
+    (scalar_runsSafely tau hτ) M
 
 /-- The optimized scalar kernel. -/
 specification mhc_depth_optimized_triton (tau : ℝ) (hτ : tau ≠ 0) (M : TritonConfig) :
     optimizedIO tau ⊨[M] fun resMix branchOut hPost _ =>
       resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0 :=
   KernelIO₃.Implements.toTriton (fun _ _ => mhc_depth_optimized_correctness tau hτ)
-    (optimized_noOverflow tau hτ) M
+    (optimized_runsSafely tau hτ) M
 
 end VeriTile.Bench.Examples.HyperConnectionsDepth
 
@@ -40,7 +40,7 @@ specification mhc_depth_matrix_triton (optimized : Bool) (S T D iters : Nat) (ta
         (matrixIndex i)).unbotD 0 :=
   KernelIO₃.Implements.toTriton
     (fun _ h => mhc_depth_matrix_flat_correctness optimized S T D iters tau (standard_facts h).1 hτ)
-    (matrix_noOverflow optimized S T D iters tau hτ) M
+    (matrix_runsSafely optimized S T D iters tau hτ) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

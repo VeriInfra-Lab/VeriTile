@@ -33,8 +33,8 @@
 ### 正确性：`io ⊨[M] f`
 
 - 正确性是实数意义上的，整数按 Triton 的整数语义计算。不证明某个舍入模型下的正确性。
-- 头条写成 `io ⊨[M] f`，`M : TritonConfig`（`default` 或 `debug`）写在陈述里，放在例子的 `TritonCorrect.lean`。含义是：每个标准启动都计算 `f`。
-- `RealCorrect.lean` 的 `Spec.Real (io ⊨ f)` 是同一结论的无界整数版本。头条由它加上 `io.NoOverflow` 合并得到（`Implements.toTriton`）。
+- 头条写成 `io ⊨[M] f`，`M : TritonConfig`（`default` 或 `debug`）写在陈述里，放在例子的 `TritonCorrect.lean`。含义是：每个标准启动都能跑完、计算 `f`、每次实际执行的读写都在缓冲区内，并且不改动其他内存。
+- `RealCorrect.lean` 的 `Spec.Real (io ⊨ f)` 是同一结论的无界整数版本。头条由它加上 `io.RunsSafely`（不溢出、不越界）合并得到（`Implements.toTriton`）。
 - 标准启动的条件由 kernel 和窗口自动算出：形状合法、具名常量在类型范围内、每个窗口末尾不超过 2^31。这些前提不逐条写进定理。
 - 数学条件（如 `0 < ε`、`tau ≠ 0`）仍写在陈述上。要在标准启动以外的条件下陈述时，用 `io ⊨[M, P] f`，由 `P pid` 代替标准启动条件。
 

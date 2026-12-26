@@ -26,7 +26,7 @@ theorem optimized_standard_facts {B n pid : Nat} (h : (optimizedIO B n).Standard
   standard_facts h => h1 h2 h3 [optimizedIO, addMaskedIO, optimizedKernel, flat_vector_add_commutedKernel]
   exact ⟨⟨h1.1, h1.2⟩, by omega, h3⟩
 
-theorem add_noOverflow (B n : Nat) : (addMaskedIO B n).NoOverflow := by
+theorem add_runsSafely (B n : Nat) : (addMaskedIO B n).RunsSafely := by
   refine .intro _ (addKernelMasked_flattenOk "x" "y" "out" B n)
     (fun b s _ h1 h2 h3 _ => addKernelMasked_traceSafe "x" "y" "out" B n b s h1 h2 h3)
     fun _ _ s hP _ _ => ?_
@@ -37,7 +37,7 @@ theorem add_noOverflow (B n : Nat) : (addMaskedIO B n).NoOverflow := by
   no_overflow [Tile.uop, Tile.cop, ComparableDType.lt, BlockState.writeMemTypedR, addMaskedIO,
     flat_vector_addKernel, hB, hB']
 
-theorem optimized_noOverflow (B n : Nat) : (optimizedIO B n).NoOverflow := by
+theorem optimized_runsSafely (B n : Nat) : (optimizedIO B n).RunsSafely := by
   refine .intro _ (optimized_flattenOk B n)
     (fun b s _ h1 h2 h3 _ => optimized_traceSafe B n b s h1 h2 h3) fun _ _ s hP _ _ => ?_
   obtain ⟨⟨hB, hB'⟩, hn, hw⟩ := optimized_standard_facts hP

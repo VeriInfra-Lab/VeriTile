@@ -448,6 +448,7 @@ globs = [
   "tests.lean.ComparisonLiteralFP32",
   "tests.lean.UnsignedWrap",
   "tests.lean.IntegerOverflow",
+  "tests.lean.SafetyInCorrectness",
   "tests.lean.StandardLaunches",
   "tests.lean.IntegerAtomicAdd",
   "tests.lean.ShiftCountRange",

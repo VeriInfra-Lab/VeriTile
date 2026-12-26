@@ -26,7 +26,7 @@ theorem reversed_standard_facts {nCol B pid : Nat} (h : (reversedIO nCol B).Stan
   standard_facts h => h1 h2 h3 [reversedIO, rowWiseSumIO, row_wise_sum_reversedKernel]
   exact ⟨⟨h1.1, h1.2⟩, by omega, h3.1⟩
 
-theorem rowWiseSum_noOverflow (nCol B : Nat) : (rowWiseSumIO nCol B).NoOverflow := by
+theorem rowWiseSum_runsSafely (nCol B : Nat) : (rowWiseSumIO nCol B).RunsSafely := by
   refine .intro _ (rowWiseSum_flattenOk "x" "y" nCol B)
     (fun b s _ h1 h2 _ => rowWiseSum_traceSafe "x" "y" nCol B b s h1 h2) fun _ s hP _ => ?_
   obtain ⟨⟨hB, hB'⟩, hn, hw⟩ := standard_facts hP
@@ -36,7 +36,7 @@ theorem rowWiseSum_noOverflow (nCol B : Nat) : (rowWiseSumIO nCol B).NoOverflow 
   no_overflow [BlockState.writeMemTypedR, Tile.reduceSum, Tile.reduceSumDrop, TileShape.axisDim,
     TileShape.eraseAxis, rowWiseSumIO, row_wise_sumKernel, hB, hB']
 
-theorem reversed_noOverflow (nCol B : Nat) : (reversedIO nCol B).NoOverflow := by
+theorem reversed_runsSafely (nCol B : Nat) : (reversedIO nCol B).RunsSafely := by
   refine .intro _ (reversed_flattenOk nCol B) (fun b s hP h1 h2 _ =>
     reversed_traceSafe nCol B (reversed_standard_facts hP).1.pos b s h1 h2) fun _ s hP _ => ?_
   obtain ⟨⟨hB, hB'⟩, hn, hw⟩ := reversed_standard_facts hP

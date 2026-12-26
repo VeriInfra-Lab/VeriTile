@@ -73,6 +73,11 @@ Those are later layers in the concurrency roadmap; see
 `documents/ConcurrencySemantics.md`. `Kernel.MemorySafe` is only the
 per-program active-lane region-bounds contract.
 
+The correctness headlines `io ⊨[M] f` carry the per-execution contract
+`Kernel.TraceSafeR`: along the run of the kernel with Triton's integers, every
+access of an active lane is inside its buffer
+(`VeriTile/Triton/Memory/KernelSpec/StandardLaunch.lean`).
+
 Layer 2a is implemented separately in `VeriTile.Triton.Memory.Frame`. It adds
 predicate-level write footprints and `BlockState.WriteWithin` frame contracts
 for single-program executions. Layer 2b lives in

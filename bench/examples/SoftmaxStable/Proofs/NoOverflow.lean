@@ -25,7 +25,7 @@ theorem naive_kernel_noOverflow (B : Nat) (s : BlockState) (hB : BlockSize B)
   have hle := hB.le
   no_overflow [naiveMathKernel, naive_softmaxKernel, hB.pow, hle, hpos]
 
-theorem naive_noOverflow (B : Nat) : (naiveIO B).NoOverflow := by
+theorem naive_runsSafely (B : Nat) : (naiveIO B).RunsSafely := by
   refine .intro _ (naive_flattenOk "x" "y" B)
     (fun b s hP h1 h2 _ => naive_traceSafe "x" "y" B (naive_standard hP).1.pos b s h1 h2)
     fun _ s hP _ => ?_
@@ -42,7 +42,7 @@ private theorem stable_projected (B : Nat) :
       (OnlineSoftmax.RealSource.batchSoftmaxKernel "x" "y" B).toAlgKernel := by
   simp [stableIO, ComputeKernel.toAlgKernel, stable_projection]
 
-theorem stable_noOverflow (B : Nat) : (stableIO B).NoOverflow := by
+theorem stable_runsSafely (B : Nat) : (stableIO B).RunsSafely := by
   refine .intro _ (by rw [stable_projected]; exact OnlineSoftmax.batchSoftmax_flattenOk "x" "y" B)
     (fun b s _ h1 h2 _ => by
       rw [stable_projected]; exact OnlineSoftmax.batchSoftmax_traceSafe "x" "y" B b s h1 h2)

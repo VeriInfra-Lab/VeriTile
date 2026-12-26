@@ -27,7 +27,7 @@ theorem direct_kernel_noOverflow (B : Nat) (s : BlockState) (hB : BlockSize B)
   have hle := hB.le
   no_overflow [directMathKernel, direct_log_sum_expKernel, hB.pow, hle, hpos]
 
-theorem direct_noOverflow (B : Nat) : (directIO B).NoOverflow := by
+theorem direct_runsSafely (B : Nat) : (directIO B).RunsSafely := by
   refine .intro _ (by exact direct_flattenOk "x" "y" B) (fun b s hP h1 h2 h3 => ?_) fun _ s hP _ => ?_
   · obtain ⟨hB, -⟩ := direct_standard hP
     exact direct_traceSafe "x" "y" B hB.pos b s h1 h2
@@ -49,7 +49,7 @@ theorem optimized_kernel_noOverflow (B : Nat) (s : BlockState) (hB : BlockSize B
   have hle := hB.le
   no_overflow [guarded_log_sum_expKernel, hB.pow, hle, hpos]
 
-theorem optimized_noOverflow (B : Nat) : (optimizedIO B).NoOverflow := by
+theorem optimized_runsSafely (B : Nat) : (optimizedIO B).RunsSafely := by
   refine .intro _ (by exact candidate_flattenOk "x" "y" B) (fun b s hP h1 h2 h3 => ?_) fun _ s hP _ => ?_
   · obtain ⟨hB, -⟩ := optimized_standard hP
     exact candidate_traceSafe "x" "y" B hB.pos b s h1 h2

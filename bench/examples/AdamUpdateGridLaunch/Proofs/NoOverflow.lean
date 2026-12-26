@@ -28,7 +28,7 @@ theorem adam_kernel_noOverflow (lr wd beta1 beta2 : ℝ) (n B : Nat) (s : BlockS
   no_overflow [update_fn_kernel, hB.pow, hle, hpos, Tile.ptrAdd, Tile.ptrLanesValid_iff,
     Tile.select, ComparableDType.gt, ComparableDType.ne]
 
-theorem adam_noOverflow (lr wd beta1 beta2 : ℝ) (n B : Nat) : (adamIO lr wd beta1 beta2 n B).NoOverflow := by
+theorem adam_runsSafely (lr wd beta1 beta2 : ℝ) (n B : Nat) : (adamIO lr wd beta1 beta2 n B).RunsSafely := by
   refine .intro _ (by exact update_fn_kernel_flattenOk "p" "grad" "exp_avg" lr wd beta1 beta2 n B) (fun b s hP h1 h2 h3 h4 h5 => ?_) fun _ _ _ s hP _ _ _ => ?_
   · obtain ⟨hB, -⟩ := adam_standard hP
     exact update_fn_kernel_traceSafe "p" "grad" "exp_avg" lr wd beta1 beta2 n B b s h1 h2 h3
@@ -51,7 +51,7 @@ theorem optimized_kernel_noOverflow (lr wd beta1 beta2 : ℝ) (n B : Nat) (s : B
   no_overflow [optimizedKernel, commuted_updateKernel, hB.pow, hle, hpos, Tile.ptrAdd, Tile.ptrLanesValid_iff,
     Tile.select, ComparableDType.gt, ComparableDType.ne]
 
-theorem optimized_noOverflow (lr wd beta1 beta2 : ℝ) (n B : Nat) : (optimizedIO lr wd beta1 beta2 n B).NoOverflow := by
+theorem optimized_runsSafely (lr wd beta1 beta2 : ℝ) (n B : Nat) : (optimizedIO lr wd beta1 beta2 n B).RunsSafely := by
   refine .intro _ (by exact optimized_flattenOk lr wd beta1 beta2 n B) (fun b s hP h1 h2 h3 h4 h5 => ?_) fun _ _ _ s hP _ _ _ => ?_
   · obtain ⟨hB, -⟩ := optimized_standard hP
     exact optimized_traceSafe lr wd beta1 beta2 n B b s h1 h2 h3

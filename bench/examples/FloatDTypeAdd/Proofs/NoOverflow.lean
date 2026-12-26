@@ -22,7 +22,7 @@ theorem float_add_standard {B : Nat} {pid : Nat}
   standard_facts h via float_add_projected => h1 h2 h3 [floatAddIO, VectorAdd.Kernels.add_kernel]
   exact ⟨⟨h1.1, h1.2⟩, h3⟩
 
-theorem float_add_noOverflow (B : Nat) : (floatAddIO B).NoOverflow := by
+theorem float_add_runsSafely (B : Nat) : (floatAddIO B).RunsSafely := by
   refine .intro _ (by rw [float_add_projected]; exact VectorAdd.addKernel_flattenOk "x" "y" "out" B) (fun b s hP h1 h2 h3 => ?_) fun _ _ s hP _ _ => ?_
   · obtain ⟨hB, -⟩ := float_add_standard hP
     rw [float_add_projected]; exact VectorAdd.addKernel_traceSafe "x" "y" "out" B b s h1 h2 h3
@@ -39,7 +39,7 @@ theorem optimized_standard {B : Nat} {pid : Nat}
   standard_facts h via optimized_projected => h1 h2 h3 [optimizedIO, floatAddIO, VectorAdd.Kernels.optimizedKernel, VectorAdd.Kernels.add_commuted_kernel]
   exact ⟨⟨h1.1, h1.2⟩, h3⟩
 
-theorem optimized_noOverflow (B : Nat) : (optimizedIO B).NoOverflow := by
+theorem optimized_runsSafely (B : Nat) : (optimizedIO B).RunsSafely := by
   refine .intro _ (by rw [optimized_projected]; exact VectorAdd.optimized_flattenOk B) (fun b s hP h1 h2 h3 => ?_) fun _ _ s hP _ _ => ?_
   · obtain ⟨hB, -⟩ := optimized_standard hP
     rw [optimized_projected]; exact VectorAdd.optimized_traceSafe B b s h1 h2 h3

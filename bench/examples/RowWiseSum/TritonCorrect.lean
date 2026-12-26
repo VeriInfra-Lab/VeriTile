@@ -14,13 +14,13 @@ open scoped VeriTile.Triton.KernelIO₁
 specification rowWiseSum_triton (nCol B : Nat) (M : TritonConfig) :
     rowWiseSumIO nCol B ⊨[M] fun xs _ => ∑ k, xs k :=
   KernelIO₁.Implements.toTriton (fun _ h => rowWiseSum_correctness nCol B (standard_facts h).1)
-    (rowWiseSum_noOverflow nCol B) M
+    (rowWiseSum_runsSafely nCol B) M
 
 /-- The kernel that reads the row in reverse. -/
 specification rowWiseSum_reversed_triton (nCol B : Nat) (M : TritonConfig) :
     reversedIO nCol B ⊨[M] fun xs _ => ∑ k, xs k :=
   KernelIO₁.Implements.toTriton (fun _ h => rowWiseSum_reversed_correctness nCol B (reversed_standard_facts h).1)
-    (reversed_noOverflow nCol B) M
+    (reversed_runsSafely nCol B) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

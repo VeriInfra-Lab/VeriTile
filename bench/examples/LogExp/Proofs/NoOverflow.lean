@@ -25,7 +25,7 @@ theorem original_kernel_noOverflow (xReg yReg : RegionName) (B : Nat) (s : Block
   have hle := hB.le
   no_overflow [log_expKernel, hB.pow, hle, hpos]
 
-theorem original_noOverflow (xReg yReg : RegionName) (B : Nat) : (originalIO xReg yReg B).NoOverflow := by
+theorem original_runsSafely (xReg yReg : RegionName) (B : Nat) : (originalIO xReg yReg B).RunsSafely := by
   refine .intro _ (by exact original_flattenOk xReg yReg B) (fun b s hP h1 h2 h3 => ?_) fun _ s hP _ => ?_
   · obtain ⟨hB, -⟩ := original_standard hP
     exact original_traceSafe xReg yReg B b s h1 h2
@@ -47,7 +47,7 @@ theorem optimized_kernel_noOverflow (xReg yReg : RegionName) (B : Nat) (s : Bloc
   have hle := hB.le
   no_overflow [log_exp_guardedKernel, hB.pow, hle, hpos]
 
-theorem optimized_noOverflow (xReg yReg : RegionName) (B : Nat) : (optimizedIO xReg yReg B).NoOverflow := by
+theorem optimized_runsSafely (xReg yReg : RegionName) (B : Nat) : (optimizedIO xReg yReg B).RunsSafely := by
   refine .intro _ (by exact optimized_flattenOk xReg yReg B) (fun b s hP h1 h2 h3 => ?_) fun _ s hP _ => ?_
   · obtain ⟨hB, -⟩ := optimized_standard hP
     exact optimized_traceSafe xReg yReg B b s h1 h2

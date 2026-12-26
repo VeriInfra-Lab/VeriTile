@@ -18,7 +18,7 @@ specification online_softmax_triton (B : Nat) (M : TritonConfig) :
     batchSoftmaxIO B ⊨[M] fun xs i =>
       Real.exp (xs i - (onlineSoftmaxM xs B).unbotD 0) / (onlineSoftmaxL xs B).unbotD 0 :=
   KernelIO₁.Implements.toTriton
-    (fun _ h => online_softmax_correctness B (batch_standard h).1) (batch_noOverflow B) M
+    (fun _ h => online_softmax_correctness B (batch_standard h).1) (batch_runsSafely B) M
 
 /-- The online softmax: one loop over the row, then the output. -/
 specification online_softmax_flat_triton (N : Nat) (hN : 0 < N) (M : TritonConfig) :
@@ -26,7 +26,7 @@ specification online_softmax_flat_triton (N : Nat) (hN : 0 < N) (M : TritonConfi
       Real.exp (xs i - tileMax hN xs) / ∑ j, Real.exp (xs j - tileMax hN xs) :=
   KernelIO₁.Implements.toTriton (io := onlineSoftmaxIO N)
     (f := fun xs i => Real.exp (xs i - tileMax hN xs) / ∑ j, Real.exp (xs j - tileMax hN xs))
-    (fun _ h => online_softmax_flat_correctness N (online_standard h).1) (online_noOverflow N) M
+    (fun _ h => online_softmax_flat_correctness N (online_standard h).1) (online_runsSafely N) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

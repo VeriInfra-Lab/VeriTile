@@ -21,7 +21,7 @@ theorem twopass_standard {N stride pid : Nat} (h : (twopassIO N stride).Standard
     [twopassIO, twoPassStatements]
   exact ⟨⟨h1.1, h1.2⟩, h3⟩
 
-theorem twopass_noOverflow (N stride : Nat) : (twopassIO N stride).NoOverflow := by
+theorem twopass_runsSafely (N stride : Nat) : (twopassIO N stride).RunsSafely := by
   refine .intro _ (twopass_flattenOk "x" "mean" "var" N stride)
     (fun b s _ h1 h2 h3 _ => twopass_traceSafe "x" "mean" "var" N stride s b h1
       (by simpa using h2) (by simpa using h3)) fun _ s hP _ => ?_
@@ -86,7 +86,7 @@ theorem welfordLoop_strict (stride N : Nat) (s : BlockState)
     (loopInitial s) (by simp [loopInitial, BlockState.setReg])]
   exact he
 
-theorem online_noOverflow (N stride : Nat) : (onlineIO N stride).NoOverflow := by
+theorem online_runsSafely (N stride : Nat) : (onlineIO N stride).RunsSafely := by
   refine .intro _ (online_flattenOk "x" "mean" "var" N stride)
     (fun b s _ h1 h2 h3 _ => online_traceSafe "x" "mean" "var" N stride s b h1
       (by simpa using h2) (by simpa using h3)) fun _ s hP _ => ?_

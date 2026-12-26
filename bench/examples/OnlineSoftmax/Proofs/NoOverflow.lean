@@ -27,7 +27,7 @@ theorem batch_kernel_noOverflow (B : Nat) (s : BlockState) (hB : BlockSize B)
   no_overflow [RealSource.batchSoftmaxKernel, RealSource.stableSoftmaxKernel,
     Kernels.stableSoftmaxKernel, hB.pow, hle, hpos]
 
-theorem batch_noOverflow (B : Nat) : (batchSoftmaxIO B).NoOverflow := by
+theorem batch_runsSafely (B : Nat) : (batchSoftmaxIO B).RunsSafely := by
   refine .intro _ (batchSoftmax_flattenOk "x" "y" B)
     (fun b s _ h1 h2 _ => batchSoftmax_traceSafe "x" "y" B b s h1 h2) fun _ s hP _ => ?_
   obtain ⟨hB, hw⟩ := batch_standard hP
@@ -89,7 +89,7 @@ theorem online_agree (N : Nat) (s : BlockState) (hN : BlockSize N)
   · rename_i hL
     simp [hL]
 
-theorem online_noOverflow (N : Nat) : (onlineSoftmaxIO N).NoOverflow := by
+theorem online_runsSafely (N : Nat) : (onlineSoftmaxIO N).RunsSafely := by
   refine .intro _ (Memory.flattenOk "x" "y" N)
     (fun b s _ h1 h2 _ => Memory.traceSafe "x" "y" N b s h1 h2) fun (xs : Fin N → ℝ) s hP hx => ?_
   obtain ⟨hN, hw⟩ := online_standard hP

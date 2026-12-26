@@ -26,7 +26,7 @@ theorem fused_kernel_noOverflow (B : Nat) (s : BlockState) (hB : BlockSize B)
   have hle := hB.le
   no_overflow [fusedMathKernel, fused_siluKernel, hB.pow, hle, hpos]
 
-theorem fused_noOverflow (B : Nat) : (fusedIO B).NoOverflow := by
+theorem fused_runsSafely (B : Nat) : (fusedIO B).RunsSafely := by
   refine .intro _ (by exact fused_flattenOk "x" "gate" "residual" "out" B) (fun b s hP h1 h2 h3 h4 h5 => ?_) fun _ _ _ s hP _ _ _ => ?_
   · obtain ⟨hB, -⟩ := fused_standard hP
     exact fused_traceSafe "x" "gate" "residual" "out" B b s h1 h2 h3 h4
@@ -50,7 +50,7 @@ theorem unfused_kernel_noOverflow (B : Nat) (s : BlockState) (hB : BlockSize B)
   no_overflow [unfusedMathKernel, unfusedSiLUKernel, silu_gateKernel, silu_activationKernel,
     silu_residualKernel, hB.pow, hle, hpos]
 
-theorem unfused_noOverflow (B : Nat) : (unfusedIO B).NoOverflow := by
+theorem unfused_runsSafely (B : Nat) : (unfusedIO B).RunsSafely := by
   refine .intro _ (by exact unfused_flattenOk "x" "gate" "residual" "z" "silu" "out" B) (fun b s hP h1 h2 h3 h4 h5 => ?_) fun _ _ _ s hP _ _ _ => ?_
   · obtain ⟨hB, -⟩ := unfused_standard hP
     exact unfused_traceSafe "x" "gate" "residual" "z" "silu" "out" B b s h1 h2 h3

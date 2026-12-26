@@ -14,13 +14,13 @@ open scoped VeriTile.Triton.KernelIO₁
 specification direct_logsumexp_triton (B : Nat) (M : TritonConfig) :
     directIO B ⊨[M] fun xs _ => Real.log (∑ i, Real.exp (xs i)) :=
   KernelIO₁.Implements.toTriton (fun _ h => direct_logsumexp_correct B (direct_standard h).1)
-    (direct_noOverflow B) M
+    (direct_runsSafely B) M
 
 /-- The guarded kernel. -/
 specification optimized_logsumexp_triton (B : Nat) (M : TritonConfig) :
     optimizedIO B ⊨[M] fun xs _ => Real.log (∑ i, Real.exp (xs i)) :=
   KernelIO₁.Implements.toTriton (fun _ h => optimized_logsumexp_correct B (optimized_standard h).1)
-    (optimized_noOverflow B) M
+    (optimized_runsSafely B) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

@@ -16,7 +16,7 @@ specification rowWiseMax_triton (nCol B : Nat) (hB : 0 < B) (M : TritonConfig) :
   KernelIO₁.Implements.toTriton (io := rowWiseMaxIO nCol B)
     (f := fun xs _ => TiledReduction.tileMax hB xs)
     (fun _ h => rowWiseMax_correctness nCol B (rowWiseMax_standard h).1)
-    (rowWiseMax_noOverflow nCol B) M
+    (rowWiseMax_runsSafely nCol B) M
 
 /-- The kernel with the load written inside the reduction. -/
 specification rowWiseMax_inlined_triton (nCol B : Nat) (hB : 0 < B) (M : TritonConfig) :
@@ -24,7 +24,7 @@ specification rowWiseMax_inlined_triton (nCol B : Nat) (hB : 0 < B) (M : TritonC
   KernelIO₁.Implements.toTriton (io := inlinedIO nCol B)
     (f := fun xs _ => TiledReduction.tileMax hB xs)
     (fun _ h => rowWiseMax_inlined_correctness nCol B (inlined_standard h).1)
-    (inlined_noOverflow nCol B) M
+    (inlined_runsSafely nCol B) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

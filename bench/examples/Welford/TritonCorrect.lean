@@ -17,7 +17,7 @@ specification twopass_welford_triton (N stride : Nat) (M : TritonConfig) :
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) :=
   KernelIO₁ₓ₂.Implements.toTriton
     (fun _ h => twopass_welford_correct N stride (twopass_standard h).1)
-    (twopass_noOverflow N stride) M
+    (twopass_runsSafely N stride) M
 
 /-- Welford's recurrence, one element at a time. -/
 specification online_welford_triton (N stride : Nat) (hN : 0 < N) (M : TritonConfig) :
@@ -26,7 +26,7 @@ specification online_welford_triton (N stride : Nat) (hN : 0 < N) (M : TritonCon
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) :=
   KernelIO₁ₓ₂.Implements.toTriton
     (fun _ h => online_welford_correct N stride (by have := online_standard h; omega) hN)
-    (online_noOverflow N stride) M
+    (online_runsSafely N stride) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

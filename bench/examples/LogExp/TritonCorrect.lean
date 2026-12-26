@@ -14,13 +14,13 @@ open scoped VeriTile.Triton.KernelIO₁
 specification original_triton (xReg yReg : RegionName) (B : Nat) (M : TritonConfig) :
     originalIO xReg yReg B ⊨[M] fun xs i => xs i :=
   KernelIO₁.Implements.toTriton (fun _ h => original_correct xReg yReg B (original_standard h).1)
-    (original_noOverflow xReg yReg B) M
+    (original_runsSafely xReg yReg B) M
 
 /-- The piecewise kernel. -/
 specification optimized_triton (xReg yReg : RegionName) (B : Nat) (M : TritonConfig) :
     optimizedIO xReg yReg B ⊨[M] fun xs i => xs i :=
   KernelIO₁.Implements.toTriton (fun _ h => optimized_correct xReg yReg B (optimized_standard h).1)
-    (optimized_noOverflow xReg yReg B) M
+    (optimized_runsSafely xReg yReg B) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

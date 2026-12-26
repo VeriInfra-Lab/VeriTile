@@ -17,14 +17,14 @@ specification mhc_width_triton (tau : ℝ) (hτ : tau ≠ 0) (M : TritonConfig) 
     mhcWidthIO tau ⊨[M] fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0, fun _ => Real.exp (hPre 0 / tau) * res 0) :=
   KernelIO₃ₓ₂.Implements.toTriton (fun _ _ => mhc_width_correctness tau hτ)
-    (scalar_noOverflow tau hτ) M
+    (scalar_runsSafely tau hτ) M
 
 /-- The optimized scalar kernel. -/
 specification mhc_width_optimized_triton (tau : ℝ) (hτ : tau ≠ 0) (M : TritonConfig) :
     optimizedIO tau ⊨[M] fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0, fun _ => Real.exp (hPre 0 / tau) * res 0) :=
   KernelIO₃ₓ₂.Implements.toTriton (fun _ _ => mhc_width_optimized_correctness tau hτ)
-    (optimized_noOverflow tau hτ) M
+    (optimized_runsSafely tau hτ) M
 
 end VeriTile.Bench.Examples.HyperConnectionsWidth
 
@@ -42,7 +42,7 @@ specification mhc_width_matrix_triton (optimized : Bool) (S T D iters : Nat) (ta
         (matrixIndex i)).unbotD 0) :=
   KernelIO₃ₓ₂.Implements.toTriton
     (fun _ h => mhc_width_matrix_flat_correctness optimized S T D iters tau (standard_facts h).1 hτ)
-    (matrix_noOverflow optimized S T D iters tau hτ) M
+    (matrix_runsSafely optimized S T D iters tau hτ) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

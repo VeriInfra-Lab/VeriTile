@@ -18,7 +18,7 @@ specification two_pass_layernorm_triton (N stride : Nat) (ε : ℝ) (hε : 0 < �
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
   KernelIO₃.Implements.toTriton
     (fun _ h => two_pass_layernorm_correct N stride (twoPass_standard h).1 ε hε)
-    (twoPass_noOverflow N stride ε) M
+    (twoPass_runsSafely N stride ε) M
 
 /-- Mean and variance by Welford's recurrence. -/
 specification fused_layernorm_triton (N stride : Nat) (ε : ℝ) (hε : 0 < ε) (M : TritonConfig) :
@@ -28,7 +28,7 @@ specification fused_layernorm_triton (N stride : Nat) (ε : ℝ) (hε : 0 < ε) 
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
   KernelIO₃.Implements.toTriton
     (fun _ h => fused_layernorm_correct N stride (fused_standard h).1 ε hε)
-    (fused_noOverflow N stride ε) M
+    (fused_runsSafely N stride ε) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

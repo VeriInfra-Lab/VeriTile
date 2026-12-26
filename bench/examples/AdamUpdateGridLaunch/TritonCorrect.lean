@@ -16,7 +16,7 @@ specification adam_update_triton (lr wd beta1 beta2 : ℝ) (n B : Nat) (M : Trit
       (fun i => TiledOptimizer.lionParam (p i) (expAvg i) (grad i) lr wd beta1,
        fun i => TiledOptimizer.lionMomentum (expAvg i) (grad i) beta2) :=
   MaskedKernelIO₃ₓ₂.Implements.toTriton (fun _ h => adam_update_correctness lr wd beta1 beta2 n B (adam_standard h).1)
-    (adam_noOverflow lr wd beta1 beta2 n B) M
+    (adam_runsSafely lr wd beta1 beta2 n B) M
 
 /-- The kernel with commuted sums. -/
 specification adam_update_optimized_triton (lr wd beta1 beta2 : ℝ) (n B : Nat) (M : TritonConfig) :
@@ -24,7 +24,7 @@ specification adam_update_optimized_triton (lr wd beta1 beta2 : ℝ) (n B : Nat)
       (fun i => TiledOptimizer.lionParam (p i) (expAvg i) (grad i) lr wd beta1,
        fun i => TiledOptimizer.lionMomentum (expAvg i) (grad i) beta2) :=
   MaskedKernelIO₃ₓ₂.Implements.toTriton (fun _ h => adam_update_optimized_correctness lr wd beta1 beta2 n B (optimized_standard h).1)
-    (optimized_noOverflow lr wd beta1 beta2 n B) M
+    (optimized_runsSafely lr wd beta1 beta2 n B) M
 
 #guard_msgs (drop info) in
 #auditModuleAxioms
