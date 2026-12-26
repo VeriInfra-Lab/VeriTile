@@ -1,11 +1,12 @@
 import VeriTile.Triton.DSL.Expansion.DType
+import VeriTile.Triton.DSL.RawSourceText
 import Lean
 
-/-! The element types of the pointers of a kernel. Triton takes them from the
-call, so they stand outside the body: in a call signature, or in the header
-`triton (X : *fp32) { … }`. This file reads the header, rejects a declaration
-written among the statements, and rejects an access through a pointer that has
-no element type. -/
+/-! The types of the arguments of a kernel. Triton takes them from the call, so
+they stand outside the body: in a call signature, or in the header
+`triton (X : *fp32, n : i64) { … }`. This file reads the header, rejects a
+declaration written among the statements, and rejects an access through a
+pointer that has no element type. -/
 namespace VeriTile.Triton.DSL
 open Lean Elab Term Meta
 
@@ -16,17 +17,47 @@ private def pointerElementNames : List (String × Name) :=
    ("u64", `tl.uint64), ("fp16", `tl.float16), ("bf16", `tl.bfloat16), ("fp32", `tl.float32),
    ("fp64", `tl.float64), ("fp8e4nv", `tl.float8e4nv), ("fp8e5", `tl.float8e5)]
 
-/-- The declarations the expansion reads, from the pointers of a header. -/
-def pointerTypeStatements (pointers : Array (TSyntax ``tritonPointer)) :
+/-- The scalar argument types whose value the launch supplies as a register. -/
+private def scalarArgumentNames : List (String × Name) :=
+  [("fp32", `tl.float32), ("fp64", `tl.float64), ("i64", `tl.int64)]
+
+/-- The integer argument types whose value a header can give. -/
+private def integerArgumentNames : List (String × Name) :=
+  [("i32", `tl.int32), ("i64", `tl.int64), ("u32", `tl.uint32), ("u64", `tl.uint64)]
+
+/-- Whether a header argument is a pointer (`X : *fp32`), not a scalar. -/
+def isPointerArgument (argument : TSyntax ``tritonArgument) : Bool :=
+  argument.raw[2].getNumArgs != 0
+
+/-- The declarations the expansion reads, from the arguments of a header. -/
+def argumentTypeStatements (arguments : Array (TSyntax ``tritonArgument)) :
     MacroM (Array (TSyntax `tritonStmt)) := do
   let mut names : List Name := []
   let mut declarations := #[]
-  for pointer in pointers do
-    let name : Ident := ⟨pointer.raw[0]⟩
+  for argument in arguments do
+    let name : Ident := ⟨argument.raw[0]⟩
     if names.contains name.getId then
-      Macro.throwErrorAt name s!"pointer `{name.getId.eraseMacroScopes}` is declared twice"
+      Macro.throwErrorAt name s!"argument `{name.getId.eraseMacroScopes}` is declared twice"
     names := name.getId :: names
-    let written := pointer.raw[3]
+    let written := argument.raw[3]
+    if argument.raw[4].getNumArgs != 0 then
+      let value : TSyntax `term := ⟨argument.raw[4][1]⟩
+      let type := (written.reprint.getD "").trimAscii.toString
+      let known := integerArgumentNames.lookup type
+      let some full := if isPointerArgument argument then none else known
+        | Macro.throwErrorAt written "a value in the header is for an integer argument of type i32, i64, u32 or u64"
+      let some dtype ← dtypeSyntaxOfName? full | Macro.throwUnsupported
+      let carrier := if type.startsWith "u" then mkCIdent ``Nat else mkCIdent ``Int
+      declarations := declarations ++ #[← `(tritonStmt| $name:ident = $(($value : $carrier))),
+        ← `(tritonStmt| tl.source_integer $name:ident = $dtype:tritonDType)]
+      continue
+    unless isPointerArgument argument do
+      let some full := scalarArgumentNames.lookup (written.reprint.getD "").trimAscii.toString
+        | Macro.throwErrorAt written "a scalar argument of the header has type fp32, fp64 or i64; \
+            give an int32 or unsigned argument its value, `n : i32 := value`, or use a call signature"
+      let some dtype ← dtypeSyntaxOfName? full | Macro.throwUnsupported
+      declarations := declarations.push (← `(tritonStmt| tl.param $name:ident : $dtype:tritonDType))
+      continue
     let element := if written.isIdent then written else written[0]
     let mut dtype : TSyntax `tritonDType := ⟨written⟩
     if element.isIdent then
@@ -61,21 +92,87 @@ partial def namePointers (names : List Name) (raw : Syntax) : MacroM Syntax := d
   | other => return other
 
 macro_rules
-  | `(triton ( $pointers:tritonPointer,* ) { $stmts:tritonStmt* }) => do
-      let pointers := pointers.getElems
-      let names := pointers.toList.map fun pointer => pointer.raw[0].getId
+  | `(triton ( $arguments:tritonArgument,* ) { $stmts:tritonStmt* }) => do
+      let arguments := arguments.getElems
+      let names := (arguments.toList.filter isPointerArgument).map fun pointer => pointer.raw[0].getId
       let stmts ← stmts.mapM fun st => return (⟨← namePointers names st.raw⟩ : TSyntax `tritonStmt)
-      let body := (← pointerTypeStatements pointers) ++ stmts
+      let body := (← argumentTypeStatements arguments) ++ stmts
       `(triton { $body* })
 
-/-- Pointer types come with the call. A declaration written among the
-statements would be a line that Triton source does not have. -/
-partial def rejectWrittenPointerTypes (raw : Syntax) : TermElabM Unit := do
-  if let `(tritonStmt| tl.region $_:ident = $_:tritonDType $[, $_:ident = $_:tritonDType]*) := raw then
-    if raw.getHeadInfo matches .original .. then
+/-- Argument types and ports come with the call. A declaration written among
+the statements would be a line that Triton source does not have. -/
+partial def rejectWrittenDeclarations (raw : Syntax) : TermElabM Unit := do
+  if raw.getHeadInfo matches .original .. then
+    if let `(tritonStmt| tl.region $_:ident = $_:tritonDType $[, $_:ident = $_:tritonDType]*) := raw then
       throwErrorAt raw "Triton has no `tl.region`: a pointer's element type comes from the call. \
         Declare it before the body, `triton (X : *fp32) \{ … }`, or in the call signature"
-  for arg in raw.getArgs do rejectWrittenPointerTypes arg
+    if let `(tritonStmt| tl.param $_:ident : $_:tritonDType) := raw then
+      throwErrorAt raw "Triton has no `tl.param`: the type of a scalar argument comes from the call. \
+        Declare it before the body, `triton (n : i64) \{ … }`, or in the call signature"
+    if let `(tritonStmt| tl.ports inputs=[$_:term,*], outputs=[$_:term,*]) := raw then
+      throwErrorAt raw "Triton has no `tl.ports`: state the ports outside the body, \
+        `ComputeKernel.withPorts [X] [Y] <| triton (…) \{ … }`, or in the call signature"
+  for arg in raw.getArgs do rejectWrittenDeclarations arg
+
+/-- The lowerings write intermediate forms with names of their own. A kernel
+that wrote one would be text that Triton does not accept. -/
+partial def rejectInternalNames (raw : Syntax) : TermElabM Unit := do
+  -- A Lean term is not Triton source.
+  if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return
+  if raw.isAtom && raw.getHeadInfo matches .original .. then
+    if raw.getAtomVal == "true" then throwErrorAt raw "Triton source writes `True`, not `true`"
+    if raw.getAtomVal == "false" then throwErrorAt raw "Triton source writes `False`, not `false`"
+    if let some message := RawSourceText.internalName? raw.getAtomVal then
+      throwErrorAt raw "{message}"
+  for arg in raw.getArgs do rejectInternalNames arg
+
+/-- Two forms that are Python but not Triton 3.7.1: a member of a number,
+`(1.0).to(tl.float32)` (`'float' object has no attribute 'to'`), and the
+assignment to an attribute, `x.y = 1`. -/
+partial def rejectNumberMembers (raw : Syntax) : TermElabM Unit := do
+  let args := raw.getArgs
+  if args.size ≥ 3 && args[1]!.isAtom then
+    let head := args[1]!.getAtomVal.trimAscii.toString
+    if head == "." then
+      let receiver : TSyntax `tritonExpr := ⟨args[0]!⟩
+      if !receiver.raw.isIdent &&
+          ((pythonConstant? receiver).isSome || boolLiteralSyntax [] receiver) then
+        throwErrorAt raw "a Python number has no members in Triton; write tl.cast(x, dtype)"
+    if args[0]!.isIdent && head.endsWith "=" && !args[0]!.getId.eraseMacroScopes.isAtomic then
+      throwErrorAt args[0]! "Attribute assignment is not supported in Triton"
+  for arg in args do rejectNumberMembers arg
+
+/-- `a, b = tl.split(x)`: `x` is evaluated once, then its two halves are
+bound. Triton evaluates `x` before it assigns either name. -/
+partial def lowerSplitStatements (stmts : Array (TSyntax `tritonStmt)) :
+    MacroM (Array (TSyntax `tritonStmt)) := do
+  let rec names (raw : Syntax) : List Name :=
+    if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap names
+  let used := stmts.toList.flatMap fun st => names st.raw
+  let rec go (raw : Syntax) : StateT Nat MacroM (Array Syntax) := do
+    if raw.getKind == ``tritonSplitTuple then
+      let mut next ← get
+      while used.contains (Name.mkSimple s!"__veritile_split_operand_{next}") do next := next + 1
+      set (next + 1)
+      let operand := mkIdent (Name.mkSimple s!"__veritile_split_operand_{next}")
+      let value : TSyntax `tritonExpr := ⟨raw[5]⟩
+      let mut out := #[(← `(tritonStmt| $operand:ident = $value:tritonExpr)).raw]
+      for (position, half) in [(0, "0"), (2, "1")] do
+        let target := raw[position]
+        let target := if target.isIdent || target.isAtom then target else target[0]
+        if target.isIdent then
+          let target : Ident := ⟨target⟩
+          let half : TSyntax `num := ⟨Syntax.mkNumLit half⟩
+          out := out.push (← `(tritonStmt| $target:ident = tl.__split_part($operand:ident, $half:num))).raw
+      return out
+    match raw with
+    | .node info kind args =>
+        let mut out := #[]
+        for arg in args do out := out ++ (← go arg)
+        return #[.node info kind out]
+    | other => return #[other]
+  let (lowered, _) ← (stmts.mapM fun st => go st.raw).run 0
+  return lowered.flatten.map (⟨·⟩)
 
 /-- The pointers whose element types the lowerings passed in. -/
 partial def declaredPointerNames (raw : Syntax) : List Ident :=

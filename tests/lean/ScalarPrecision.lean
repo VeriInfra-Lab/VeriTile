@@ -48,7 +48,7 @@ example (x : RegionName) (scale : ℝ) :
 
 def explicitCast (x : RegionName) : ComputeKernel := triton (x : *fp16) {
   a = tl.load(x)
-  b = (2.0).to(tl.float32) * a
+  b = tl.cast(2.0, tl.float32) * a
   c = a + 2.0
   d = 2.0 - a
 }

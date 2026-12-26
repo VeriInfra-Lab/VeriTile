@@ -60,14 +60,14 @@ theorem arithmetic_store_uses_integer_channel : (integerStores "K" "O").surfaceB
     (.store .int [] (.region "O" (.constNat 1))
       (.alg (.intFit IntType.i8 (.add .int .nil (.ref .int [] "raw") (.ref .int [] "raw")))) .none) := rfl
 
-/-- error: tl.bitcast(..., tl.float8e5): requires a known int8 source width -/
+/-- error: a bitcast from a type of 32 bits to one of 8 bits; Triton rejects this -/
 #guard_msgs in
 def wrongWidth (K : RegionName) : ComputeKernel := triton (K : *i32) {
   raw = tl.load(K + $(0))
   bits = raw.to(tl.float8e5, bitcast=True)
 }
 
-/-- error: tl.bitcast(..., tl.float8e5): requires a known int8 source width -/
+/-- error: a bitcast from a type of 32 bits to one of 8 bits; Triton rejects this -/
 #guard_msgs in
 def numericalCastLosesByteWidth (K : RegionName) : ComputeKernel := triton (K : *i8) {
   raw = tl.load(K + $(0))
@@ -75,7 +75,7 @@ def numericalCastLosesByteWidth (K : RegionName) : ComputeKernel := triton (K : 
   bits = wide.to(tl.float8e5, bitcast=True)
 }
 
-/-- error: tl.bitcast(..., tl.float8e5): requires a known int8 source width -/
+/-- error: a bitcast from a type of 32 bits to one of 8 bits; Triton rejects this -/
 #guard_msgs in
 def arithmeticIsNotAByteLoad (K : RegionName) : ComputeKernel := triton (K : *i8) {
   raw = tl.load(K + $(0))
@@ -83,7 +83,7 @@ def arithmeticIsNotAByteLoad (K : RegionName) : ComputeKernel := triton (K : *i8
   bits = computed.to(tl.float8e5, bitcast=True)
 }
 
-/-- error: tl.bitcast(..., tl.float8e5): requires a known int8 source width -/
+/-- error: a bitcast from a type of 32 bits to one of 8 bits; Triton rejects this -/
 #guard_msgs in
 def atomicReturnIsNotAByteLoad (K Other : RegionName) : ComputeKernel :=
     triton (K : *i8, Other : *i32) {

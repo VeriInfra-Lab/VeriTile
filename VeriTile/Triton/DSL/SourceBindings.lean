@@ -46,7 +46,6 @@ private def rejectAlias (imports : List (String × String)) (raw : Syntax) : Mac
 partial def lowerUnary (imports : List (String × String)) (raw : Syntax) : MacroM Syntax := do
   let expression : TSyntax `tritonExpr := ⟨raw⟩
   let call? := match expression with
-    | `(tritonExpr| tanh($argument:tritonExpr)) => some ("tanh",argument)
     | `(tritonExpr| $helper:ident($argument:tritonExpr)) =>
         some (helper.getId.eraseMacroScopes.toString,argument)
     | _ => none

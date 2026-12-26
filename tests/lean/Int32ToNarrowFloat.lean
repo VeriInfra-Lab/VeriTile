@@ -1,8 +1,8 @@
 import VeriTile.Triton.DSL
 
 /-! An int32 value converted to bf16 or fp16, by `.to` or by a store through a
-narrow pointer. Triton 3.7.1 rounds once (`cvt.rn.bf16.s32`). An int32 is exact
-in fp64, so one rounding from fp64 is the same value. -/
+narrow pointer. For sm_90 Triton 3.7.1 rounds once (`cvt.rn.bf16.s32`). An
+int32 is exact in fp64, so one rounding from fp64 is the same value. -/
 namespace VeriTile.Tests.Int32ToNarrowFloat
 open VeriTile.Triton
 
@@ -22,12 +22,35 @@ example (X O : RegionName) :
       (.alg (.castFloat .real .bf16 (.withPrecision .real .fp64 (.intToReal (.ref .int [] "x")))))
       .none) := rfl
 
--- The result of integer arithmetic has no retained width and is still rejected for bf16; fp16 is in `NarrowBesideInt64`.
-/-- error: integer-to-float cast requires an explicit FP32 or FP64 destination -/
-#guard_msgs in
+/-- The result of int32 arithmetic is an int32 too, also when a store
+converts it. -/
 def arithmeticResultStore (X O : RegionName) : ComputeKernel := triton (X : *i32, O : *bf16) {
   x = tl.load(X)
-  tl.store(O, x + 1)
+  y = x + 1
+  tl.store(O, y)
+}
+
+example (X O : RegionName) :
+    (arithmeticResultStore X O).surfaceBody[2]? = some (.store .bf16 []
+      (.region (Region.cast O) (.constNat 0))
+      (.alg (.castFloat .real .bf16 (.withPrecision .real .fp64 (.intToReal (.ref .int [] "y")))))
+      .none) := rfl
+
+/-- The target may be a type parameter of the kernel. -/
+def castToParameter (dtype : FloatDType) (X O : RegionName) : ComputeKernel :=
+    triton (X : *i32, O : *DTYPE) {
+  x = tl.load(X)
+  y = (x & 15).to(DTYPE)
+  tl.store(O, y)
+}
+
+-- fp64 does not hold every int64, so one rounding from fp64 is not the
+-- conversion Triton makes.
+/-- error: integer-to-float cast requires an explicit FP32 or FP64 destination -/
+#guard_msgs in
+def int64Cast (X O : RegionName) : ComputeKernel := triton (X : *i64, O : *bf16) {
+  x = tl.load(X)
+  tl.store(O, x.to(tl.bfloat16))
 }
 
 end VeriTile.Tests.Int32ToNarrowFloat

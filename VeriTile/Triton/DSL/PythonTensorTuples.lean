@@ -3,63 +3,19 @@ import VeriTile.Triton.DSL.IntegralBooleanOperands
 import VeriTile.Triton.DSL.IntegralAssignments
 import VeriTile.Triton.DSL.WeakIntegerConstants
 
-/-! Python reshape shape tuples and the two-result `tl.split` statement.
-The operand is evaluated once before either tuple destination is overwritten.
-Only the existing reshape/split operations are emitted. -/
+/-! Python reshape shape tuples. A pasted `tl.reshape(x, (2, 4))` is the DSL's
+`tl.reshape(x, [2, 4])`; `a, b = tl.split(x)` is lowered with the body. -/
 namespace VeriTile.Triton.DSL.PythonTensorTuples
 open Lean Elab Term Meta
 
-syntax (name := splitTuple) ident ", " ident " = " "tl.split(" tritonExpr ")" : tritonStmt
-
 private partial def first (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then first raw[0]! else raw.setArgs (raw.getArgs.map first)
-private partial def ids (raw : Syntax) : List Name :=
-  if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
 private partial def shapes (raw : Syntax) : MacroM Syntax := do
   let raw:=raw.setArgs (← raw.getArgs.mapM shapes)
   if let `(tritonExpr| tl.reshape($value:tritonExpr, ($dims:tritonExpr,*))):=raw then
     return (← `(tritonExpr| tl.reshape($value:tritonExpr, [$dims,*]))).raw
   return raw
-
-private partial def lower (used : List Name) (next : Nat)
-    (body : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt) × Nat) := do
-  let mut out:=#[]
-  let mut next:=next
-  for statement in body do
-    let statement:TSyntax `tritonStmt:=⟨← shapes statement.raw⟩
-    match statement with
-    | `(tritonStmt| $real:ident, $imag:ident = tl.split($value:tritonExpr))=>
-      let freshName (n : Nat):=("__veritile_split_operand_"++toString n).toName
-      while used.contains (freshName next) do next:=next+1
-      let fresh:=mkIdent (freshName next)
-      next:=next+1
-      out:=out++#[← `(tritonStmt| $fresh:ident = $value:tritonExpr),
-        ← `(tritonStmt| $real:ident = tl.split($fresh:ident, 0)),
-        ← `(tritonStmt| $imag:ident = tl.split($fresh:ident, 1))]
-    | `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* })=>
-      let (yes,n) ← lower used next yes
-      let (no,n) ← lower used n no
-      next:=n
-      out:=out.push (← `(tritonStmt| if $condition:tritonExpr { $yes* } else { $no* }))
-    | `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* })=>
-      let (yes,n) ← lower used next yes
-      next:=n
-      out:=out.push (← `(tritonStmt| if $condition:tritonExpr { $yes* }))
-    | `(tritonStmt| for $counter:ident in range($lo:tritonExpr, $hi:tritonExpr, $stride:tritonExpr) { $nested:tritonStmt* })=>
-      let (nested,n) ← lower used next nested
-      next:=n
-      out:=out.push (← `(tritonStmt| for $counter:ident in range($lo:tritonExpr, $hi:tritonExpr, $stride:tritonExpr) { $nested* }))
-    | `(tritonStmt| for $counter:ident in range(0, $hi:tritonExpr) { $nested:tritonStmt* })=>
-      let (nested,n) ← lower used next nested
-      next:=n
-      out:=out.push (← `(tritonStmt| for $counter:ident in range(0, $hi:tritonExpr) { $nested* }))
-    | `(tritonStmt| for $counter:ident in range($lo:tritonExpr, $hi:tritonExpr) { $nested:tritonStmt* })=>
-      let (nested,n) ← lower used next nested
-      next:=n
-      out:=out.push (← `(tritonStmt| for $counter:ident in range($lo:tritonExpr, $hi:tritonExpr) { $nested* }))
-    | _=>out:=out.push statement
-  return (out,next)
 
 def prepare (stx : Syntax) : TermElabM Syntax := do
   let prepared ← PythonFullConstructors.prepareSource stx
@@ -69,7 +25,7 @@ def prepare (stx : Syntax) : TermElabM Syntax := do
   let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
     | .ok value=>pure (first value) | .error message=>throwErrorAt raw "{message}"
   let `(triton { $body:tritonStmt* }):=parsed | throwError "complete tensor tuple source required"
-  let (lowered,_) ← liftMacroM (lower (ids parsed) 0 body)
+  let lowered : Array (TSyntax `tritonStmt) ← liftMacroM <| body.mapM fun st => return ⟨← shapes st.raw⟩
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (lowered.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   return prepared.setArgs (prepared.getArgs.set! (prepared.getArgs.size-1) raw)

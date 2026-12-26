@@ -630,6 +630,12 @@ visibly. Exponent range validation is part of every evaluator. -/
 partial def expandLibdevicePow (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let ctx := "tl.extra.cuda.libdevice.pow"
+  -- Triton converts neither operand: a Python float is fp32 and has no
+  -- overload beside fp64.
+  let double (e : TSyntax `tritonExpr) : MacroM Bool :=
+    return (← floatSourceWidth? (← expandExpr env e)) == some 64
+  if (floatConstantSyntax a && (← double b)) || (floatConstantSyntax b && (← double a)) then
+    Macro.throwError (ctx ++ ": a Python float is fp32 and Triton has no overload of it with an fp64 operand; convert it with tl.cast(x, tl.float64)")
   match powiLiteral? b with
   | some exponent =>
       unless -(2147483648 : Int) ≤ exponent && exponent < 2147483648 do
@@ -788,6 +794,8 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  if dividesSignedByUnsigned env (← `(tritonExpr| $a + ($b - 1))) b then
+    Macro.throwError "tl.cdiv: the library body `(x + (div - 1)) // div` divides a signed by an unsigned integer here, or by a Bool; Triton rejects this. Convert one of them explicitly"
   ensureAlgorithmOnly "tl.cdiv" a'
   ensureAlgorithmOnly "tl.cdiv" b'
   -- With an unsigned tensor the library body `(x + (div - 1)) // div` is
@@ -1484,9 +1492,11 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
              ++ toString dims.length)
         axisIdx := n.getNat
     | `(tritonReduceKwarg| keep_dims=False)
+    | `(tritonReduceKwarg| keep_dims = False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         Macro.throwError (ctx ++ ": `keep_dims` is not meaningful for prefix scans")
     | `(tritonReduceKwarg| keep_dims=True)
+    | `(tritonReduceKwarg| keep_dims = True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         Macro.throwError (ctx ++ ": `keep_dims` is not meaningful for prefix scans")
     | `(tritonReduceKwarg| $name:ident = $_) =>
@@ -1574,9 +1584,11 @@ partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
              ++ toString dims.length)
         axisIdx := n.getNat
     | `(tritonReduceKwarg| keep_dims=False)
+    | `(tritonReduceKwarg| keep_dims = False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         Macro.throwError (ctx ++ ": `keep_dims` is not supported")
     | `(tritonReduceKwarg| keep_dims=True)
+    | `(tritonReduceKwarg| keep_dims = True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         Macro.throwError (ctx ++ ": `keep_dims` is not supported")
     | `(tritonReduceKwarg| $name:ident = $_) =>
@@ -1775,10 +1787,12 @@ partial def expandReduce (expandExpr : ExprExpander) (env : Env) (ctx : String) 
              ++ toString dims.length)
         axis? := some n.getNat
     | `(tritonReduceKwarg| keep_dims=False)
+    | `(tritonReduceKwarg| keep_dims = False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         if seenKeepDims then Macro.throwError (ctx ++ ": duplicate `keep_dims=` kwarg")
         seenKeepDims := Bool.true
     | `(tritonReduceKwarg| keep_dims=True)
+    | `(tritonReduceKwarg| keep_dims = True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         if seenKeepDims then Macro.throwError (ctx ++ ": duplicate `keep_dims=` kwarg")
         seenKeepDims := Bool.true
@@ -1934,11 +1948,13 @@ partial def expandReduceMax (expandExpr : ExprExpander) (env : Env)
              ++ toString dims.length)
         axis? := some n.getNat
     | `(tritonReduceKwarg| keep_dims=False)
+    | `(tritonReduceKwarg| keep_dims = False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         if seenKeepDims then
           Macro.throwError "tl.max: duplicate `keep_dims=` kwarg"
         seenKeepDims := Bool.true
     | `(tritonReduceKwarg| keep_dims=True)
+    | `(tritonReduceKwarg| keep_dims = True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         if seenKeepDims then
           Macro.throwError "tl.max: duplicate `keep_dims=` kwarg"
@@ -1956,7 +1972,7 @@ partial def expandReduceMax (expandExpr : ExprExpander) (env : Env)
         else
           Macro.throwError
             ("tl.max: unknown kwarg `" ++ nm ++
-             "`. Only `axis = N` and `keep_dims = true|false` are supported.")
+             "`. Only `axis = N` and `keep_dims = True|False` are supported.")
     | _ => Macro.throwUnsupported
   let kdLit : TSyntax `term ← if keepDims then `(Bool.true) else `(Bool.false)
   match axis? with
@@ -2611,9 +2627,11 @@ partial def parseFlipKwargs (kwargs : TSyntaxArray `tritonReduceKwarg) :
         | some v => axis? := some v
         | none => Macro.throwError "tl.flip: `dim=` must be a numeric literal"
     | `(tritonReduceKwarg| keep_dims=False)
+    | `(tritonReduceKwarg| keep_dims = False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         Macro.throwError "tl.flip: `keep_dims` is not supported"
     | `(tritonReduceKwarg| keep_dims=True)
+    | `(tritonReduceKwarg| keep_dims = True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         Macro.throwError "tl.flip: `keep_dims` is not supported"
     | _ => Macro.throwUnsupported
@@ -2634,6 +2652,8 @@ partial def expandReshapeLike (expandExpr : ExprExpander) (env : Env) (ctx : Str
     MacroM EOut := do
   rejectCompileTimeConstant env ctx e
   let e' ← expandExpr env e
+  -- `tl.reshape(x, [])` of a scalar tensor is the tensor.
+  if dims.isEmpty && e'.shape.eq SInfo.scalar then return e'
   rejectScalarTensor ctx e e'
   for d in dims do checkPowerOfTwoDim ctx d
   let (outShape, outDims) ← natListTerm ctx dims
@@ -2773,7 +2793,7 @@ partial def expandTopk (expandExpr : ExprExpander) (env : Env) (e : TSyntax `tri
   while size > k.getNat do
     let half := numLit (size / 2)
     let halves := leading ++ #[← `(tritonExpr| 2), ← `(tritonExpr| $half:num)]
-    cur ← `(tritonExpr| tl.split(tl.permute(tl.reshape($cur, [$halves,*]), [$order,*]), 0))
+    cur ← `(tritonExpr| tl.__split_part(tl.permute(tl.reshape($cur, [$halves,*]), [$order,*]), 0))
     size := size / 2
   expandExpr env cur
 
@@ -3020,10 +3040,12 @@ partial def expandBitReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
             ++ toString dims.length)
         axis? := some n.getNat
     | `(tritonReduceKwarg| keep_dims=False)
+    | `(tritonReduceKwarg| keep_dims = False)
     | `(tritonReduceKwarg| keep_dims = false) =>
         if seenKeepDims then Macro.throwError (ctx ++ ": duplicate `keep_dims=` kwarg")
         seenKeepDims := Bool.true
     | `(tritonReduceKwarg| keep_dims=True)
+    | `(tritonReduceKwarg| keep_dims = True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         if seenKeepDims then Macro.throwError (ctx ++ ": duplicate `keep_dims=` kwarg")
         seenKeepDims := Bool.true
@@ -3075,6 +3097,7 @@ partial def expandJoin (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  requireOneElementType env "tl.join" a b a' b'
   unless a'.dtype == b'.dtype do
     Macro.throwError "tl.join: dtype mismatch"
   let (a', b') ← broadcastPair "tl.join" a' b'
@@ -3093,6 +3116,7 @@ partial def expandInterleave (expandExpr : ExprExpander) (env : Env)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
+  requireOneElementType env "tl.interleave" a b a' b'
   unless a'.dtype == b'.dtype do
     Macro.throwError "tl.interleave: dtype mismatch"
   let (a', b') ← broadcastPair "tl.interleave" a' b'

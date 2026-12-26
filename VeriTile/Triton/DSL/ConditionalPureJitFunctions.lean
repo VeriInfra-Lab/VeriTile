@@ -7,7 +7,6 @@ the existing closed single-return helper frontend. Other call sites fail closed.
 namespace VeriTile.Triton.DSL.ConditionalPureJitFunctions
 open Lean Elab Term Meta
 
-syntax (name := leakyBinding) "leaky_relu" " := " term : tritonCallBinding
 
 /-- Builtin-token and ordinary identifier spellings both require a binding. -/
 private def call? (raw : Syntax) : Option (Name × Syntax) := do
@@ -123,7 +122,6 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let mut functions : List (Name × Name × Syntax) := []
   for binding in stx[8].getSepArgs do
     let (name,definition) ← match binding with
-      | `(tritonCallBinding| leaky_relu := $definition:term) => pure (mkIdent `leaky_relu,definition)
       | `(tritonCallBinding| $name:ident := $definition:term) => pure (name,definition)
       | _ => throwError "expected a named pure JIT helper"
     let key:=name.getId.eraseMacroScopes

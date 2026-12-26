@@ -397,7 +397,7 @@ private partial def rewriteRand (ctx : Ctx) (seed offsets : TSyntax `tritonExpr)
   let seedInfo ← exprInfo ctx seed
   let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
     Macro.throwError
-      "tl.rand: seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer"
+      "tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature"
   let offsetInfo ← exprInfo ctx offsets
   -- Triton calls `offset.to(tl.uint32)`: a Python integer has no such method.
   if offsetInfo.constant.isSome || offsetInfo.literal.isSome then
@@ -422,7 +422,7 @@ private partial def randintWords (ctx : Ctx) (who : String) (seed offset : TSynt
     (rounds : Option (TSyntax `tritonRoundsArg)) : MacroM (Array (TSyntax `tritonExpr)) := do
   let seedInfo ← exprInfo ctx seed
   let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
-    Macro.throwError (who ++ ": seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer")
+    Macro.throwError (who ++ ": seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature")
   let offsetInfo ← exprInfo ctx offset
   -- Triton calls `offset.to(tl.uint32)`: a Python integer has no such method.
   if offsetInfo.constant.isSome || offsetInfo.literal.isSome then
@@ -467,7 +467,12 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
       return (← normalOf Bool.false (← uniformOf words[0]!) (← uniformOf words[1]!)).raw
   | `(tritonExpr| $helper:ident($argument:tritonExpr)) =>
       unless ctx.uniformHelpers.contains (key helper) do
-        Macro.throwError "random source helper requires an explicit tl.source_helper binding"
+        let name := helper.getId.eraseMacroScopes
+        if name == `tl.toReal then
+          Macro.throwErrorAt helper "tl.toReal: Triton 3.7.1 has no such function; write x.to(tl.float32)"
+        if name.getRoot == `tl then
+          Macro.throwErrorAt helper s!"{name}: the DSL has no such function; documents/TritonSubset.md lists the ones Triton 3.7.1 has and the DSL does not"
+        Macro.throwErrorAt helper s!"{name}: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]`"
       unless (← exprInfo ctx argument).machine == some .u32 do
         Macro.throwError "uint_to_uniform_float requires a uint32 source profile"
       let argument' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx argument.raw⟩
@@ -867,8 +872,7 @@ private partial def prepareStmt (ctx : Ctx) (st : TSyntax `tritonStmt) :
         unless (← exprInfo ctx operand).machine == machine do uniform := none
       return (prepared, targets.foldl (fun acc target => acc.bind target { machine := uniform }) after)
   -- A scalar argument of the call signature has the type declared for it.
-  | `(tritonStmt| tl.param $i:ident : $dt:tritonDType)
-  | `(tritonStmt| tl.param $i:ident : $dt:tritonDType (carrier= $_:tritonDType)) =>
+  | `(tritonStmt| tl.param $i:ident : $dt:tritonDType) =>
       rejectHelperRebinding ctx i
       return ([st], ctx.bind i { machine := integerType? dt })
   | `(tritonStmt| tl.source_integer $i:ident = $dt:tritonDType) =>

@@ -189,7 +189,6 @@ private partial def isNoneMask (e : TSyntax `tritonExpr) : Bool :=
   | _ => Bool.false
 
 private def dtypeName : DInfo → String
-  | .fp32Argument => "external fp32 argument"
   | .real => "real"
   | .fp32 => "fp32"
   | .fp16 => "fp16"

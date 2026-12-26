@@ -2,6 +2,7 @@ import VeriTile.Triton.DSL
 import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Float.FixedInteger
 import VeriTile.Triton.Semantics.Step
+import tests.lean.LoweredSource
 
 /-! Direct Philox frontend regressions. Tuple targets intentionally overlap
 both the seed and counters. The independent summary checks that every input
@@ -10,11 +11,9 @@ is captured at its original shape before any result register is changed.
 namespace VeriTile.Bench.Tests.DirectRandomFrontend
 open VeriTile.Triton
 
-def aliasing (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int64
+def aliasing (seed : Int) : ComputeKernel := triton (seed_arg : i64 := seed) {
   c0 = tl.arange(0, 2).to(tl.uint32)
-  c1 = (0).to(tl.uint32)
+  c1 = tl.cast(0, tl.uint32)
   c2 = c0
   c3 = c0
   seed_arg, c0, c1, c2 = tl.philox(seed_arg, c0, c1, c2, c3)
@@ -78,9 +77,7 @@ def unknownSeed (seed : Int) : ComputeKernel := triton {
 
 /-- error: tl.philox: every counter requires an int32 or uint32 source profile -/
 #guard_msgs in
-def counter64 (counter : Int) : ComputeKernel := triton {
-  counter_arg = $((counter : Int))
-  tl.source_integer counter_arg = tl.int64
+def counter64 (counter : Int) : ComputeKernel := triton (counter_arg : i64 := counter) {
   r0, r1, r2, r3 = tl.philox(0, counter_arg, 0, 0, 0)
 }
 
@@ -91,14 +88,14 @@ def captureCollision : ComputeKernel := triton {
   r0, r1, r2, r3 = tl.philox(0, 0, 0, 0, 0)
 }
 
-/-- error: tl.__philox_profiled is internal syntax; use tl.philox -/
+/-- error: tl.__philox_profiled is internal to the DSL; Triton has no such name -/
 #guard_msgs in
 def forgedProfile : ComputeKernel := triton {
   r0, r1, r2, r3 = tl.__philox_profiled(
     (⟨.i32, .i32, .i32, .i32, .i32⟩ : Random.Direct.Profile), 0, 0, 0, 0, 0)
 }
 
-def uniformAlias (word : Nat) : ComputeKernel := triton {
+def uniformAlias (word : Nat) : ComputeKernel := lowered triton {
   tl.source_helper uint_to_uniform_float = tl.uint_to_uniform_float
   word_arg = $((word : Nat))
   tl.source_integer word_arg = tl.uint32
@@ -110,11 +107,7 @@ theorem alias_has_fixed_fp32_conversion (word : Nat) :
       (.assign .real [] "uniform" (.compute (.alg .fp32
         (.uniform32 (.ref .nat [] "word_arg"))))) := rfl
 
-def mixedAdd (word : Nat) (increment : Int) : ComputeKernel := triton {
-  word_arg = $((word : Nat))
-  tl.source_integer word_arg = tl.uint32
-  increment_arg = $((increment : Int))
-  tl.source_integer increment_arg = tl.int32
+def mixedAdd (word : Nat) (increment : Int) : ComputeKernel := triton (word_arg : u32 := word, increment_arg : i32 := increment) {
   word_arg += increment_arg
 }
 
@@ -145,9 +138,7 @@ theorem mixed_add_overflow (state : BlockState) :
 theorem mixed_add_negative (state : BlockState) :
     mixedResult 0 (-1) state = some (Tile.scalar 4294967295) := mixed_add_exec _ _ _
 
-def signedCounters (offset : Int) : ComputeKernel := triton {
-  offset_arg = $((offset : Int))
-  tl.source_integer offset_arg = tl.int64
+def signedCounters (offset : Int) : ComputeKernel := triton (offset_arg : i64 := offset) {
   low = (offset_arg & 0xFFFFFFFF).to(tl.uint32)
   high = ((offset_arg >> 32) & 0xFFFFFFFF).to(tl.uint32)
 }
@@ -178,7 +169,7 @@ theorem negative_offset_exec (state : BlockState) :
   rfl
 
 def uniformSourceShape (seed offset : Int) (BLOCK : Nat)
-    (hBlock : Random.ArangeSizeDomain BLOCK) : ComputeKernel := triton {
+    (hBlock : Random.ArangeSizeDomain BLOCK) : ComputeKernel := lowered triton {
   tl.source_helper uint_to_uniform_float = tl.uint_to_uniform_float
   philox_seed = $((seed : Int))
   tl.source_integer philox_seed = tl.int64
@@ -205,51 +196,47 @@ theorem actual_source_mixed_shapes (seed offset : Int) (BLOCK : Nat)
       [some (.real, [BLOCK], "r0"), some (.real, [BLOCK], "r1"),
        some (.real, [BLOCK], "r2"), some (.real, [BLOCK], "r3")] := rfl
 
-/-- error: random source helper requires an explicit tl.source_helper binding -/
+/-- error: uint_to_uniform_float: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def unboundHelper : ComputeKernel := triton {
-  random = uint_to_uniform_float((0).to(tl.uint32))
+  random = uint_to_uniform_float(tl.cast(0, tl.uint32))
 }
 
 /-- error: cannot rebind an explicitly declared random source helper -/
 #guard_msgs in
-def reboundHelper : ComputeKernel := triton {
+def reboundHelper : ComputeKernel := lowered triton {
   tl.source_helper helper = tl.uint_to_uniform_float
   helper = 0
 }
 
-/-- error: random source helper requires an explicit tl.source_helper binding -/
+/-- error: helper: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
-def singleBranchHelper (choose : Bool) : ComputeKernel := triton {
+def singleBranchHelper (choose : Bool) : ComputeKernel := lowered triton {
   if $((choose : Bool)) {
     tl.source_helper helper = tl.uint_to_uniform_float
   }
-  random = helper((0).to(tl.uint32))
+  random = helper(tl.cast(0, tl.uint32))
 }
 
-/-- error: random source helper requires an explicit tl.source_helper binding -/
+/-- error: helper: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
-def loopShadowedHelper : ComputeKernel := triton {
+def loopShadowedHelper : ComputeKernel := lowered triton {
   tl.source_helper helper = tl.uint_to_uniform_float
   for helper in range(1) {
     unused = 0
   }
-  random = helper((0).to(tl.uint32))
+  random = helper(tl.cast(0, tl.uint32))
 }
 
 /-- error: signed int64 right shift requires a literal count below 64 -/
 #guard_msgs in
-def negativeShift (offset : Int) : ComputeKernel := triton {
-  offset_arg = $((offset : Int))
-  tl.source_integer offset_arg = tl.int64
+def negativeShift (offset : Int) : ComputeKernel := triton (offset_arg : i64 := offset) {
   bad = offset_arg >> -1
 }
 
 /-- error: signed int64 right shift requires a literal count below 64 -/
 #guard_msgs in
-def wideShift (offset : Int) : ComputeKernel := triton {
-  offset_arg = $((offset : Int))
-  tl.source_integer offset_arg = tl.int64
+def wideShift (offset : Int) : ComputeKernel := triton (offset_arg : i64 := offset) {
   bad = offset_arg >> 64
 }
 

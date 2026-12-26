@@ -43,12 +43,12 @@ run_cmd do
     x = tl.load(p)
   })) ["A"] []
   checkRegions (← `(triton {
-    if true { p = A + 1 } else { p = B + 2 }
+    if True { p = A + 1 } else { p = B + 2 }
     x = tl.load(p)
   })) ["A", "B"] []
   checkRegions (← `(triton {
     p = A + 1
-    if true { p = B + 2 }
+    if True { p = B + 2 }
     x = tl.load(p)
   })) ["B", "A"] []
   checkRegions (← `(triton {

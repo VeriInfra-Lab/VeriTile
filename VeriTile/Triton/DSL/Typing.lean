@@ -30,10 +30,6 @@ inductive DInfo where
   | ptr
   | blockPtr
   | floatVar : String → DInfo
-  /-- Incoming FP32 word register viewed through the real algorithm carrier.
-  Only external-argument lookup constructs this bridge; arithmetic never
-  receives this metadata tag as its dtype. -/
-  | fp32Argument
   deriving BEq, Inhabited
 
 inductive SInfo where
@@ -74,7 +70,6 @@ def setNthOne : List (TSyntax `term) → Nat → MacroM (List (TSyntax `term))
   | x :: xs, n + 1 => return x :: (← setNthOne xs n)
 
 def DInfo.term : DInfo → MacroM (TSyntax `term)
-  | .fp32Argument => `(TileDType.fp32)
   | .real => `(TileDType.real)
   | .fp32 => `(TileDType.fp32)
   | .fp16 => `(TileDType.fp16)
@@ -91,7 +86,6 @@ def DInfo.term : DInfo → MacroM (TSyntax `term)
       `(($t).toTileDType)
 
 def DInfo.floatProof : DInfo → MacroM (TSyntax `term)
-  | .fp32Argument => Macro.throwError "external FP32 argument must be read before a float cast"
   | .real => `(FloatDType.real)
   | .fp32 => `(FloatDType.fp32)
   | .fp16 => `(FloatDType.fp16)
@@ -99,7 +93,7 @@ def DInfo.floatProof : DInfo → MacroM (TSyntax `term)
   | .f8e4 => `(FloatDType.f8e4)
   | .f8e5 => `(FloatDType.f8e5)
   | .int | .int8 | .int32 => Macro.throwError "tl.cast: signed integer casts are not modeled yet"
-  | .nat => Macro.throwError "tl.cast: Nat casts are not modeled yet; use tl.toReal for Nat to real"
+  | .nat => Macro.throwError "tl.cast: Nat casts are not modeled yet"
   | .bool => Macro.throwError "tl.cast: Bool casts are not supported"
   | .ptr => Macro.throwError "tl.cast: pointer casts are not supported"
   | .blockPtr => Macro.throwError "tl.cast: block pointer casts are not supported"
@@ -115,7 +109,6 @@ def SInfo.term : SInfo → MacroM (TSyntax `term)
       go ds
 
 def DInfo.numericProof : DInfo → MacroM (TSyntax `term)
-  | .fp32Argument => Macro.throwError "external FP32 argument must be read before arithmetic"
   | .real => `(NumericDType.real)
   | .fp32 => `(NumericDType.fp32)
   | .fp16 => `(NumericDType.fp16)
@@ -134,7 +127,6 @@ def DInfo.numericProof : DInfo → MacroM (TSyntax `term)
       `(FloatDType.numericDType $t)
 
 def DInfo.integralProof : DInfo → MacroM (TSyntax `term)
-  | .fp32Argument => Macro.throwError "integer division/remainder on floating arguments is not supported"
   | .int => `(IntegralDType.int)
   | .int8 => Macro.throwError "integer arithmetic: int8 storage width must be erased first"
   | .int32 => Macro.throwError "integer arithmetic: int32 storage width must be erased first"
@@ -151,7 +143,6 @@ def DInfo.integralProof : DInfo → MacroM (TSyntax `term)
   | .floatVar _ => Macro.throwError "integer division/remainder on floating values is not supported"
 
 def DInfo.comparableProof : DInfo → MacroM (TSyntax `term)
-  | .fp32Argument => Macro.throwError "external FP32 argument must be read before comparison"
   | .real => `(ComparableDType.real)
   | .fp32 => `(ComparableDType.fp32)
   | .fp16 => `(ComparableDType.fp16)
@@ -446,16 +437,10 @@ and for a `.real` register no conflicting floating precision. fp32 and fp64 valu
 register and differ in their recorded precision, so two recorded precisions
 must be equal. A `.real` value with no recorded precision agrees with either:
 it is the default floating type beside an fp32 value, and some fp64 values
-(`tl.zeros` and `tl.full` with `dtype=tl.float64`) carry no record either. An
-fp32 argument register holds an fp32 value. -/
+(`tl.zeros` and `tl.full` with `dtype=tl.float64`) carry no record either. -/
 def bindingTypesAgree (a b : String × DInfo × SInfo × Option DInfo) : Bool :=
-  let precision : DInfo × Option DInfo → DInfo × Option DInfo
-    | (.fp32Argument, _) => (.real, some .fp32)
-    | other => other
   let (_, ad, ash, ac) := a
   let (_, bd, bsh, bc) := b
-  let (ad, ac) := precision (ad, ac)
-  let (bd, bc) := precision (bd, bc)
   -- Only a `.real` register has more than one Triton type; the compute tag
   -- of any other dtype is not part of it.
   ash.eq bsh && ad == bd && (ad != .real || ac == bc || ac.isNone || bc.isNone)

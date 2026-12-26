@@ -39,7 +39,7 @@ def rowCounts : ComputeKernel := triton {
 
 def columnCounts : ComputeKernel := triton {
   flags = tl.arange(0, 2)[:, None] < tl.arange(0, 4)[None, :]
-  counts = tl.sum(flags, axis=0, keep_dims=true)
+  counts = tl.sum(flags, axis=0, keep_dims=True)
 }
 
 def oneCount : ComputeKernel := triton {

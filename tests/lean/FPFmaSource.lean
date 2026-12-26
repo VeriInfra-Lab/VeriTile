@@ -79,7 +79,7 @@ theorem fused_not_unfused (rest : FP.Structural.Algebra Word)
 /-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
 #guard_msgs in
 example : ComputeKernel := triton {
-  x = (1.0).to(tl.float32)
+  x = tl.cast(1.0, tl.float32)
   y = tl.fma(x, x, x) + x
 }
 

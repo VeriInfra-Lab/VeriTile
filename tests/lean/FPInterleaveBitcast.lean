@@ -68,21 +68,23 @@ theorem split_join {α : Type} [Inhabited α] (M : Algebra α)
   rw [split_append]
 
 def scalarInterleave : ComputeKernel := triton {
-  pair = tl.interleave($(1), $(2))
+  p = tl.program_id(0)
+  q = tl.program_id(1)
+  pair = tl.interleave(p, q)
 }
 
-theorem scalar_shape : scalarInterleave.surfaceBody =
-    [.assign .nat [2] "pair" (.alg (.join (.constNat 1) (.constNat 2)))] := rfl
+theorem scalar_shape : scalarInterleave.surfaceBody[2]? = some
+    (.assign .nat [2] "pair" (.alg (.join (.ref .nat [] "p") (.ref .nat [] "q")))) := rfl
 
 def matrixInterleave : ComputeKernel := triton {
-  a = tl.full([2, 4], $(1))
-  b = tl.full([2, 4], $(2))
+  a = tl.full([2, 4], $(1), dtype=tl.float32)
+  b = tl.full([2, 4], $(2), dtype=tl.float32)
   pair = tl.interleave(a, b)
 }
 
 theorem matrix_last_axis : matrixInterleave.surfaceBody[2]? = some
-    (.assign .real [2,8] "pair" (.alg (.reshape [2,8]
-      (.join (.ref .real [2,4] "a") (.ref .real [2,4] "b"))))) := rfl
+    (.assign .real [2,8] "pair" (.compute (.alg .fp32 (.reshape [2,8]
+      (.join (.ref .real [2,4] "a") (.ref .real [2,4] "b")))))) := rfl
 
 def integerBits : ComputeKernel := triton {
   u = $((2147483648 : Nat))

@@ -74,8 +74,7 @@ def selected0 : ComputeKernel :=
     if x > 0.0:
       out = out + x
   }
-def expected0 : ComputeKernel := triton {
-  tl.param x : tl.float32
+def expected0 : ComputeKernel := triton (x : fp32) {
   out = x
   if x > 0.0 {
     out = out + x

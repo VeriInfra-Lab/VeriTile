@@ -73,14 +73,14 @@ theorem source64_not_real (input : RegionName) :
 /-- error: finite classification requires its explicit fp32/fp64 operand precision -/
 #guard_msgs in
 example : ComputeKernel := triton {
-  value = (1.0).to(tl.float64)
+  value = tl.cast(1.0, tl.float64)
   finite = tl.extra.cuda.libdevice.finitef(value)
 }
 
 /-- error: finite classification requires its explicit fp32/fp64 operand precision -/
 #guard_msgs in
 example : ComputeKernel := triton {
-  value = (1.0).to(tl.float32)
+  value = tl.cast(1.0, tl.float32)
   finite = tl.extra.cuda.libdevice.isfinited(value)
 }
 

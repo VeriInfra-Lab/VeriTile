@@ -17,7 +17,7 @@ noncomputable section
 def arangeOf (N : Nat) : ComputeKernel :=
   .mk [] [] [.assign .nat [N] "x" (.alg (.arange N))]
 
-/-- `x = tl.zeros([A, B])`. -/
+/-- `x = tl.zeros([A, B], dtype=tl.float32)`. -/
 def zerosOf (A B : Nat) : ComputeKernel :=
   .mk [] [] [.assign .real [A, B] "x" (.alg (.full [A, B] (.const 0)))]
 

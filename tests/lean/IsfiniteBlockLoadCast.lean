@@ -1,5 +1,6 @@
 import VeriTile.Triton.DSL
 import VeriTile.Meta.StatementAudit
+import tests.lean.LoweredSource
 
 /-! Uncompiled focused regressions for the direct-load pointer-element cast.
 The actual checked helper consumes each loaded result, so losing precision
@@ -14,7 +15,7 @@ macro "finiteBlockLoad%" "[" storage:tritonDType "]" mode:ident : term => do
       `(tritonExpr| tl.load(p, boundary_check=([0] : List Nat)).to(input.type.element_ty))
     else
       `(tritonExpr| tl.load(p, boundary_check=([0] : List Nat)).to($storage:tritonDType))
-  `(fun (input : RegionName) => triton (input : *$storage) {
+  `(fun (input : RegionName) => lowered triton (input : *$storage) {
     tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
     tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
     tl.source_helper isfinite_func(x) {

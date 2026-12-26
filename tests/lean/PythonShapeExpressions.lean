@@ -22,8 +22,7 @@ def source (Y : RegionName) (N A B : Nat) : ComputeKernel :=
 /-- Shape products are metadata; the executable shift and dynamic block
 pointer offset remain ordinary typed instructions in the complete program. -/
 theorem complete_program (Y : RegionName) (N A B : Nat) :
-    source Y N A B = (triton (Y : *fp32) {
-      tl.ports inputs=[], outputs=[Y]
+    source Y N A B = (ComputeKernel.withPorts [] [Y] <| triton (Y : *fp32) {
       off = tl.program_id(0) << $((5 : Nat))
       p = tl.make_block_ptr(base=Y, shape=($((A * B : Nat)), $(B)),
         strides=($(B), 1), offsets=(off, 0), block_shape=(1, $(B)), order=(1, 0))

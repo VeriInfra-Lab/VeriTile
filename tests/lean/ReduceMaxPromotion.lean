@@ -18,7 +18,7 @@ macro_rules
       positional = tl.max(inp, 0)
       named = tl.max(inp, axis=0)
       all_axes = tl.max(inp)
-      kept = tl.max(inp, axis=0, keep_dims=true)
+      kept = tl.max(inp, axis=0, keep_dims=True)
       delta = inp - positional
     })
 

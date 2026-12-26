@@ -65,7 +65,7 @@ syntax tritonExpr : tritonMethodArg
 syntax ident "=" tritonExpr : tritonMethodArg
 syntax ident "=" tritonDType : tritonMethodArg
 syntax ident "=" str : tritonMethodArg
-syntax "(" tritonExpr,* ")" : tritonMethodArg
+syntax "(" tritonExpr,*,? ")" : tritonMethodArg
 syntax "[" tritonExpr,* "]" : tritonMethodArg
 syntax tritonReduceKwarg : tritonMethodArg
 syntax tritonMemKwarg : tritonMethodArg
@@ -113,18 +113,14 @@ syntax "tl.log(" tritonExpr ")" : tritonExpr
 syntax "tl.log2(" tritonExpr ")" : tritonExpr
 syntax "tl.math.log2(" tritonExpr ")" : tritonExpr
 syntax "tl.sigmoid(" tritonExpr ")" : tritonExpr
-syntax "silu(" tritonExpr ")" : tritonExpr
-syntax "leaky_relu" "(" tritonExpr ")" : tritonExpr
 syntax "tl.sqrt(" tritonExpr ")" : tritonExpr
 syntax "tl.math.rsqrt(" tritonExpr ")" : tritonExpr
 syntax "tl.rsqrt(" tritonExpr ")" : tritonExpr
 syntax "libdevice.rsqrt(" tritonExpr ")" : tritonExpr
 syntax "tl.extra.cuda.libdevice.rsqrt(" tritonExpr ")" : tritonExpr
 syntax "tl.tanh(" tritonExpr ")" : tritonExpr
-syntax "triton_tanh(" tritonExpr ")" : tritonExpr
 syntax "libdevice.tanh(" tritonExpr ")" : tritonExpr
 syntax "tl.extra.cuda.libdevice.tanh(" tritonExpr ")" : tritonExpr
-syntax "tanh(" tritonExpr ")" : tritonExpr
 syntax "tl.sin(" tritonExpr ")" : tritonExpr
 syntax "tl.math.sin(" tritonExpr ")" : tritonExpr
 syntax "tl.cos(" tritonExpr ")" : tritonExpr
@@ -176,7 +172,6 @@ syntax (name := tritonMaximumNan) "tl.maximum(" tritonExpr ", " tritonExpr ", " 
 syntax (name := tritonMinimumNan) "tl.minimum(" tritonExpr ", " tritonExpr ", " tritonPropagateNanArg ")" : tritonExpr
 syntax (name := tritonClampNan) "tl.clamp(" tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonPropagateNanArg ")" : tritonExpr
 syntax (name := tritonUnsanitized) "tl.__unsanitized(" tritonExpr ")" : tritonExpr
-syntax "_div_up(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "min(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.maximum(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.minimum(" tritonExpr ", " tritonExpr ")" : tritonExpr
@@ -187,7 +182,6 @@ syntax (name := tritonFma) "tl.fma(" tritonExpr ", " tritonExpr ", " tritonExpr 
 -- shape; the macro lifts scalars via `Op.broadcast`.
 syntax "tl.where(" tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "(" tritonExpr " if " tritonExpr " else " tritonExpr ")" : tritonExpr
-syntax "tl.toReal(" tritonExpr ")" : tritonExpr
 syntax "tl.cast(" tritonExpr ", " tritonDType ")" : tritonExpr
 /- Triton 3.7.1 `fp_downcast_rounding` ("rtne" or "rtz") on a narrowing
 floating conversion. -/
@@ -227,14 +221,6 @@ syntax:max (name := tritonMethodCastRounding) tritonExpr:max noWs "." "to" "("
   tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
 syntax:max (name := tritonDottedIdentMethodCastRounding) ident noWs "("
   tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
-/- Rounding-channel cast: unlike `.to(tl.float32)` (which enters the
-bit-accurate compute channel and is inert on the projected ℝ surface),
-`.round_to(tl.floatXX)` always emits a `FloatDType` rounding-channel
-`castFloat` — an explicit quantization event, modeled by `execR`'s rounding
-model. Only fp32/fp16/bf16 name a rounding grid. -/
-syntax:max (name := tritonMethodRoundCast) tritonExpr:max noWs "." "round_to" "(" tritonDType ")" : tritonExpr
-syntax:max (name := tritonIdentMethodRoundCast) ident noWs "." "round_to" "(" tritonDType ")" : tritonExpr
-syntax (name := tritonIdentMethodRoundCastSpaced) ident "." "round_to" "(" tritonDType ")" : tritonExpr
 syntax:max (name := tritonDottedIdentMethodCast) ident noWs "(" tritonDType ")" : tritonExpr
 syntax:max (name := tritonMethodCastElementTy) tritonExpr:max noWs "." "to" "(" term ")" : tritonExpr
 syntax:max (name := tritonMethodCastElementTyIdent) tritonExpr:max noWs "." "to" "(" ident "." ident "." ident ")" : tritonExpr
@@ -264,7 +250,6 @@ syntax "tl.reduce_or(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.to_tensor(" tritonExpr ")" : tritonExpr
 syntax "tl.umulhi(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.max_contiguous" "(" tritonExpr ", " tritonExpr ")" : tritonExpr
-syntax "-inf" : tritonExpr
 syntax "-" "float" "(" term ")" : tritonExpr
 syntax "float" "(" term ")" : tritonExpr
 -- Keep the builtin literal distinct from an explicitly bound source helper.
@@ -336,6 +321,8 @@ syntax "keep_dims" "=" "true" : tritonReduceKwarg
 -- `True`/`False` stay ordinary names elsewhere.
 syntax "keep_dims=True" : tritonReduceKwarg
 syntax "keep_dims=False" : tritonReduceKwarg
+syntax "keep_dims" "=" &"True" : tritonReduceKwarg
+syntax "keep_dims" "=" &"False" : tritonReduceKwarg
 syntax "return_indices=True" : tritonReduceKwarg
 syntax "return_indices=False" : tritonReduceKwarg
 syntax "reverse=True" : tritonReduceKwarg
@@ -408,19 +395,20 @@ syntax "tl.trans(" tritonExpr ", " "(" num ", " num,+ ")" ")" : tritonExpr
 syntax "tl.reshape(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 -- Triton 3.7.1 also takes the shape as a tuple, as separate arguments or as
 -- one number, and accepts `can_reorder=False`; each is the list form.
-syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,* ")" ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,*,? ")" ")" : tritonExpr
 syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr "," ")" ")" : tritonExpr
 syntax "tl.reshape(" tritonExpr ", " num ")" : tritonExpr
 syntax "tl.reshape(" tritonExpr ", " tritonExpr ", " tritonExpr,+ ")" : tritonExpr
 syntax "tl.reshape(" tritonExpr ", " "[" tritonExpr,* "]" ", " &"can_reorder" "=" ident ")" : tritonExpr
-syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,* ")" ", " &"can_reorder" "=" ident ")" : tritonExpr
+syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,*,? ")" ", " &"can_reorder" "=" ident ")" : tritonExpr
 syntax "tl.view(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 syntax "tl.ravel(" tritonExpr ")" : tritonExpr
 syntax "tl.flip(" tritonExpr ", " num ")" : tritonExpr
 syntax "tl.flip(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.join(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.interleave(" tritonExpr ", " tritonExpr ")" : tritonExpr
-syntax "tl.split(" tritonExpr ", " num ")" : tritonExpr
+-- One of the two results of `a, b = tl.split(x)`. Triton has only the statement.
+syntax "tl.__split_part(" tritonExpr ", " num ")" : tritonExpr
 syntax "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonExpr
 -- `tl.broadcast_to(e, [dims*])` — broadcast `e` to an explicit target shape
 -- (literal dims, like `tl.zeros`' shape list). Attribute-style shape
@@ -494,25 +482,18 @@ loop of the same shape written in the source has no such record, and Triton
 leaves its index undefined after the loop. -/
 syntax "tl.lowered_while " ident : tritonStmt
 
-/-- Optional ordered region interface for a complete source quotation.
-This metadata emits no instruction and supplies no values or safety facts.
-Use it when the public interface retains optional/unused regions or a port
-order different from textual memory-access order. Without it, ports are
-collected from the source as before. Region terms have type `RegionName`.
-Only one top-level declaration is allowed in a quotation. -/
+/-- The ordered region interface of a call signature (`readPorts`,
+`writePorts`), as the lowering passes it to the body's expansion. It emits no
+instruction and supplies no values or safety facts. Source does not write it:
+a kernel without a call signature uses `ComputeKernel.withPorts`. -/
 syntax (name := tritonPorts) "tl.ports " &"inputs" "=" "[" term,* "]" ","
   &"outputs" "=" "[" term,* "]" : tritonStmt
 
-/-- Type an external scalar register without emitting an assignment.
-The invocation supplies its value; FP32/FP64 precision or the signed Int64
-index channel is retained in uses. -/
+/-- The type of a scalar argument, as the header or the call signature passes
+it to the body's expansion. It emits no assignment: the launch supplies the
+value, and uses keep its FP32/FP64 precision or signed Int64 type. Source does
+not write it. -/
 syntax "tl.param " ident " : " tritonDType : tritonStmt
-
-/-- Explicit typed-word ABI for an FP32 scalar. The default declaration reads
-a real-carrier register with an FP32 compute tag. This form reads the existing
-`.fp32` register and exposes its explicit `castFloat fp32 real` algorithm view,
-still under FP32 computation. Neither form emits an assignment. -/
-syntax "tl.param " ident " : " tritonDType " (carrier=" tritonDType ")" : tritonStmt
 
 /-- Source ABI metadata for a preceding direct external Int/Nat scalar binding.
 It supplies no value and emits no execution statement. RandomProfile rejects
@@ -570,6 +551,9 @@ syntax (name := tritonPairUniformToNormal) ident ", " ident " = "
 syntax (name := tritonPhiloxImpl) ident ", " ident ", " ident ", " ident " = "
   "tl.philox_impl(" tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonStmt
 
+/-- `a, b = tl.split(x)`: the two halves of a last axis of length 2. -/
+syntax (name := tritonSplitTuple) (ident <|> "_") ", " (ident <|> "_") " = "
+  "tl.split(" tritonExpr ")" : tritonStmt
 syntax ident ", " ident " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " ident " = " "tl.swizzle2d(" tritonExpr ", " tritonExpr ", " tritonExpr ", "
   tritonExpr ", " tritonExpr ")" : tritonStmt
@@ -671,12 +655,16 @@ syntax "if " tritonExpr " { " tritonStmt* " }" " else " " { " tritonStmt* " }" :
 
 -- Block (the user-facing entry point)
 syntax (name := tritonBlock) "triton " "{" tritonStmt* "}" : term
-/-- `X : *fp32`: a pointer argument and its element type, spelled as Triton
-3.7.1 prints the pointer type of the call (`*i64`, `*u8`, `*bf16`, …). -/
-syntax tritonPointer := ident " : " "*" (tritonDType <|> ident)
-/-- `triton (X : *fp32, Y : *i64) { … }`: a kernel body with the pointer types
-its call supplies. They stand outside the braces because Triton source has no
-such declaration; a pointer that is accessed without one is an error. -/
-syntax (name := tritonTypedBlock) "triton " "(" tritonPointer,+ ")" " {" tritonStmt* "}" : term
+/-- An argument and the type the call gives it, spelled as Triton 3.7.1 prints
+it: `X : *fp32` is a pointer (`*i64`, `*u8`, `*bf16`, …), and `gain : fp32` or
+`n : i64` is a scalar that the launch supplies. -/
+syntax tritonArgument := ident " : " ("*")? (tritonDType <|> ident) (" := " term)?
+/-- `triton (X : *fp32, Y : *i64, n : i64) { … }`: a kernel body with the
+argument types its call supplies. They stand outside the braces because Triton
+source has no such declaration; a pointer that is accessed without one is an
+error. A scalar argument is a register the launch sets before the body runs.
+`triton (seed : i32 := s) { … }` gives an integer argument the value `s`, an
+`Int` for `i32` and `i64` and a `Nat` for `u32` and `u64`. -/
+syntax (name := tritonTypedBlock) "triton " "(" tritonArgument,+ ")" " {" tritonStmt* "}" : term
 
 end VeriTile.Triton.DSL

@@ -267,15 +267,17 @@ def narrowLiteralOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
 /-- An explicit cast has a destination compute context and preserves the
 source expression's independent context. Narrow destinations use fp32 profile;
 the destination FloatDType still determines their rounding format. -/
-partial def explicitFloatCast (dst : DInfo) (e : EOut) (unsigned32 : Bool := Bool.false) :
+partial def explicitFloatCast (dst : DInfo) (e : EOut) (width32 : Bool := Bool.false) :
     MacroM EOut := do
   let e ← narrowLiteralOperand dst e
-  -- A uint8, uint16 or uint32 value is exact in fp64 too.
-  if unsigned32 && e.dtype == .nat && (dst == .bf16 || dst == .fp16) then
-    return ← explicitFloatCast dst (← explicitFloatCast .real e)
-  -- Triton rounds an integer to a narrow type once (`cvt.rn.bf16.s32`). An
-  -- int32 or int8 is exact in fp64, so one rounding from fp64 is that value.
-  if (e.dtype == .int32 || e.dtype == .int8) && (dst == .bf16 || dst == .fp16) then
+  -- Triton rounds an integer to a narrow type once (on sm_90,
+  -- `cvt.rn.bf16.s32`). An integer of at most 32 bits, signed or unsigned, is
+  -- exact in fp64, so one rounding from fp64 is that value, for a type
+  -- variable as well. sm_80 and sm_89 have no direct conversion to bf16 and go
+  -- through fp32; that differs only for a value beyond 2^24 in magnitude.
+  let typeParameter := match dst with | .floatVar _ => Bool.true | _ => Bool.false
+  if (width32 && (e.dtype == .nat || e.dtype == .int) || e.dtype == .int32 || e.dtype == .int8) &&
+      (dst == .bf16 || dst == .fp16 || typeParameter) then
     return ← explicitFloatCast dst (← explicitFloatCast .real e)
   -- To fp16 the same holds for every integer of at most 64 bits. Up to 2^53
   -- in magnitude it is exact in fp64. Above that its fp64 rounding is still
@@ -906,6 +908,19 @@ def variableIntegerType? (env : Env) (name : String) : Option (Bool × Nat) :=
     | some DInfo.int32 => some (Bool.true, 32)
     | _ => none
 
+/-- Whether a variable is a signed integer in one of the environments and an
+unsigned one in another, or has two unsigned widths. Signed widths are
+compared by the caller. The registers of a signed and an unsigned integer can
+be the same, so the comparison of registers does not see this. -/
+def integerSignsDiffer (envs : List Env) (name : String) : Bool :=
+  let types := envs.filterMap fun env => match variableIntegerType? env name with
+    | some (signed, width) => some (signed, if signed then 0 else width)
+    -- An integer register without a recorded width is a signed one.
+    | none => match (env.find? (·.1 == name)).map (·.2.1) with
+      | some DInfo.int => some (Bool.true, 0)
+      | _ => none
+  types.eraseDups.length > 1
+
 /-- Whether a name is a Python integer where it is read: the index of
 `tl.static_range`, also once the loop is unrolled, and a name that is not a
 kernel variable. -/
@@ -1022,7 +1037,7 @@ def keepsOperandType : List String :=
    "tl.flip(", "tl.expand_dims(", "tl.squeeze(", "tl.unsqueeze(", "tl.max_constancy(",
    "tl.max_contiguous(", "tl.multiple_of(", "tl.cat(", "tl.topk(", "tl.bitonic_merge(",
    "tl.gather(", "tl.sort(", "tl.cumprod(", "tl.xor_sum(", "tl.reduce_or(", "tl.abs(",
-   "tl.interleave(", "tl.zeros_like(", "tl.__unsanitized(", "tl.split(", "tl.join("]
+   "tl.interleave(", "tl.zeros_like(", "tl.__unsanitized(", "tl.__split_part(", "tl.split(", "tl.join("]
 
 set_option maxHeartbeats 2000000 in
 /-- The Triton 3.7.1 type of an integer expression: the one place that says
@@ -1072,8 +1087,7 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType)
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
   -- `tl.cdiv(x, div)` is `(x + (div - 1)) // div`.
-  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr))
-  | `(tritonExpr| _div_up($a:tritonExpr, $b:tritonExpr)) =>
+  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) =>
       binaryIntegerType (integerTypeIn env bareLoad signedRegion unsignedRegion a)
         (integerTypeIn env bareLoad signedRegion unsignedRegion b) a b
   | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
@@ -1292,6 +1306,10 @@ def unsignedWidthIn (env : Env) (regionWidth : String → Option Nat)
 recognised by their `dtype=` annotation alone. -/
 def unsignedWidth? (env : Env) (e : TSyntax `tritonExpr) : Option Nat :=
   unsignedWidthIn env (fun _ => none) e
+
+/-- Whether an expression has an integer type of at most 32 bits. -/
+def integerWidth32 (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  (unsignedWidth? env e).any (· ≤ 32) || (signedWidthIn env (fun _ => none) e).any (· ≤ 32)
 
 /-- The unsigned record after an assignment: the assigned variable has the
 unsigned width of the assigned expression, and a pointer variable points into
@@ -1701,6 +1719,105 @@ region declaration is consulted: loads are recognised by their `dtype=`
 annotation. -/
 def integerType? (env : Env) (e : TSyntax `tritonExpr) : Option IntegerType :=
   integerTypeIn env (some bareLoadType) (fun _ => none) (fun _ => none) e
+
+/-- The environment entry of a name of the surrounding Lean context whose
+type is `Nat` or `Int`: a constexpr integer of the kernel. -/
+def integerConstantKey (name : String) : String := "integer constant of the kernel: " ++ name
+
+/-- The same for a name of type `ℝ`: a constexpr float. -/
+def realConstantKey (name : String) : String := "real constant of the kernel: " ++ name
+
+/-- The environment entry of a pointer argument. -/
+def pointerArgumentKey (name : String) : String := "pointer argument of the kernel: " ++ name
+
+/-- A variable the expression reads whose value the compiler does not know. -/
+partial def runtimeName? (env : Env) (raw : Syntax) : Option String :=
+  if raw.isIdent then
+    let name := raw.getId.toString
+    if nameIsPythonInteger env name then none else some raw.getId.eraseMacroScopes.toString
+  else match (⟨raw⟩ : TSyntax `tritonExpr) with
+    | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $n:term : Nat)))
+    | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer32 $n:term : Int)))
+    | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $n:term : Nat)))
+    | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $n:term : Int)))
+    | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.fp32 $n:term : ℝ))) =>
+        some (n.raw.reprint.getD "the argument").trimAscii.toString
+    | `(tritonExpr| $($_:term)) => none
+    | _ => raw.getArgs.toList.findSome? (runtimeName? env)
+
+/-- Python's `True` and `False`. -/
+partial def boolLiteralSyntax (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($e:tritonExpr)) => boolLiteralSyntax env e
+  | `(tritonExpr| true) | `(tritonExpr| false) => Bool.true
+  | `(tritonExpr| $i:ident) =>
+      let name := i.getId.eraseMacroScopes.toString
+      (name == "True" || name == "False") && !env.any (·.1 == name)
+  | _ => Bool.false
+
+/-- A Python integer whose type is certain: a literal, a constexpr integer,
+the index of `tl.static_range`, and arithmetic on these. A name of unknown
+type and a Lean term are not one: they may be floats. -/
+partial def certainPythonInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  if (pythonConstant? e).any (!·.1) then Bool.true else
+  match e with
+  | `(tritonExpr| $i:ident) =>
+      let name := i.getId.toString
+      if env.any (·.1 == name) then nameIsPythonInteger env name
+      else env.any (·.1 == integerConstantKey name)
+  | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) => certainPythonInteger env e
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
+      certainPythonInteger env a && certainPythonInteger env b
+  | _ => Bool.false
+
+/-- The Triton type of an operand that is certainly an integer or a Bool
+tensor or a Python integer, for the checks below: they reject a type, so an
+operand of unknown type is left to the lowering. Python's `True` and `False`
+have the answer `none`, since Triton treats them apart. -/
+def operandInteger? (env : Env) (e : TSyntax `tritonExpr) : Option IntegerType :=
+  if boolLiteralSyntax env e then none else
+  match integerTypeIn env none (fun _ => none) (fun _ => none) e with
+  | some .python => if certainPythonInteger env e then some .python else none
+  | other => other
+
+/-- A Python float written in the kernel. -/
+def floatConstantSyntax (e : TSyntax `tritonExpr) : Bool :=
+  (pythonConstant? e).any (·.1)
+
+/-- A number Python computes before Triton sees it, and `True` and `False`. -/
+def writtenConstant (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  boolLiteralSyntax env e || (pythonConstant? e).isSome || certainPythonInteger env e
+
+/-- Triton 3.7.1 rejects `/`, `//` and `%` of a signed and an unsigned
+operand. A Bool tensor is unsigned there, and a Python integer beside it is
+int32; beside an integer tensor a Python integer takes that tensor's type. -/
+def dividesSignedByUnsigned (env : Env) (a b : TSyntax `tritonExpr) : Bool :=
+  match operandInteger? env a, operandInteger? env b with
+  | some (.tensor signed _), some (.tensor signed' _) => signed != signed'
+  | some .bool, some (.tensor signed _) | some (.tensor signed _), some .bool => signed
+  | some .bool, some .python | some .python, some .bool => Bool.true
+  | _, _ => Bool.false
+
+/-- The functions of a floating operand whose first argument Triton 3.7.1
+does not convert: an integer or a Bool tensor, and a Python integer, which is
+an int32 tensor there, are compile errors. -/
+def floatFunctionHeads : List String :=
+  ["tl.exp(", "tl.exp2(", "tl.math.exp2(", "tl.log(", "tl.log2(", "tl.math.log2(", "tl.sigmoid(",
+   "tl.sqrt(", "tl.sqrt_rn(", "tl.rsqrt(", "tl.math.rsqrt(", "tl.math.sin(", "tl.sin(", "tl.cos(",
+   "tl.erf(", "tl.floor(", "tl.ceil("]
+
+/-- Reject an integer argument of a floating function. -/
+def rejectIntegerFunctionArgument (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
+  let some head := stx.raw.getArgs[0]? | return
+  unless head.isAtom do return
+  let name := head.getAtomVal.trimAscii.toString
+  unless floatFunctionHeads.contains name || name.startsWith "libdevice." ||
+      name.startsWith "tl.extra.cuda.libdevice." do return
+  let some argument := stx.raw.getArgs[1]? | return
+  if (operandInteger? env ⟨argument⟩).isSome || boolLiteralSyntax env ⟨argument⟩ then
+    Macro.throwErrorAt argument ((name.dropEnd 1).toString ++
+      ": Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32)")
 
 /-- What a statement assigns to a variable. -/
 inductive AssignedValue where
@@ -2185,13 +2302,14 @@ def convertSignedBesideUnsigned (env : Env) (ctx : String)
 integer of any width. -/
 def rejectSignedUnsignedDivision (env : Env) (ctx : String)
     (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM Unit := do
-  if (signedBesideUnsigned? env a b a' b' (minWidth := 8)).isSome then
+  if (signedBesideUnsigned? env a b a' b' (minWidth := 8)).isSome ||
+      (a'.dtype != .bool && b'.dtype != .bool && dividesSignedByUnsigned env a b) then
     Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly")
   -- A Bool is unsigned there: beside a signed integer, or a Python integer
   -- (which is int32), the division is rejected.
   let signed (out : EOut) (stx : TSyntax `tritonExpr) : Bool :=
     out.dtype == .int || out.dtype == .int8 || out.dtype == .int32 ||
-      (literalInteger? stx).isSome
+      (literalInteger? stx).isSome || (operandInteger? env stx matches some (.tensor Bool.true _) | some .python)
   if (a'.dtype == .bool && signed b' b) || (b'.dtype == .bool && signed a' a) then
     Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly")
 
@@ -2328,6 +2446,33 @@ def floatTargetWidth? : DInfo → Option Nat
   | .f8e4 | .f8e5 => some 8
   | _ => none
 
+/-- `K.to(tl.float32)` of a constexpr argument: Triton 3.7.1 has a Python
+number there, which has no members. -/
+def rejectConstantMember (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
+  let kind := stx.raw.getKind
+  unless [``tritonIdentMethodCast, ``tritonIdentMethodCastSpaced, ``tritonDottedIdentMethodCast,
+      ``tritonIdentMethodBitcast, ``tritonIdentMethodBitcastSpaced,
+      ``tritonDottedIdentMethodBitcast].contains kind do return
+  let receiver := stx.raw.getArgs[0]!
+  let name := if kind == ``tritonDottedIdentMethodCast || kind == ``tritonDottedIdentMethodBitcast then
+      (dottedToBaseName? ⟨receiver⟩).getD "" else receiver.getId.toString
+  if !env.any (·.1 == name) &&
+      env.any (fun entry => entry.1 == integerConstantKey name || entry.1 == realConstantKey name) then
+    Macro.throwErrorAt stx s!"`{name}` is a constexpr number, which has no members in Triton; write tl.cast({name}, dtype)"
+
+/-- `tl.join`, `tl.interleave` and `tl.cat` take two tensors of one element
+type: Triton 3.7.1 neither promotes them nor makes a Python number a tensor. -/
+def requireOneElementType (env : Env) (ctx : String) (a b : TSyntax `tritonExpr) (a' b' : EOut) :
+    MacroM Unit := do
+  for e in [a, b] do rejectCompileTimeConstant env ctx e
+  let reject : MacroM Unit := Macro.throwError (ctx ++
+    ": the two tensors have different element types; Triton rejects this. Convert one of them explicitly")
+  match operandInteger? env a, operandInteger? env b with
+  | some (.tensor _ w), some (.tensor _ w') => if w != w' then reject
+  | _, _ =>
+      if let (some w, some w') := (← floatSourceWidth? a', ← floatSourceWidth? b') then
+        if w != w' then reject
+
 def methodCast? (stx : TSyntax `tritonExpr) :
     Option (TSyntax `tritonExpr × TSyntax `tritonDType) :=
   let k := stx.raw.getKind
@@ -2347,23 +2492,6 @@ def methodCast? (stx : TSyntax `tritonExpr) :
       match dottedToBaseIdent? i with
       | some e => some (e, ⟨args[2]⟩)
       | none => none
-    else
-      none
-  else
-    none
-
-/-- Extractor for the `.round_to(tl.floatXX)` rounding-channel cast — the
-`roundCast` sibling of `methodCast?` (same argument layouts). -/
-def roundCast? (stx : TSyntax `tritonExpr) :
-    Option (TSyntax `tritonExpr × TSyntax `tritonDType) :=
-  let k := stx.raw.getKind
-  if k == ``tritonMethodRoundCast || k == ``tritonIdentMethodRoundCast ||
-      k == ``tritonIdentMethodRoundCastSpaced then
-    let args := stx.raw.getArgs
-    if h : args.size = 5 then
-      some (⟨args[0]⟩, ⟨args[3]⟩)
-    else if h : args.size = 6 then
-      some (⟨args[0]⟩, ⟨args[4]⟩)
     else
       none
   else

@@ -11,9 +11,7 @@ def adjacentMinus : ComputeKernel :=
   with_triton_signature scalarSignature in triton {
     z = x--y
   }
-def explicitMinus : ComputeKernel := triton {
-  tl.param x : tl.int64
-  tl.param y : tl.int64
+def explicitMinus : ComputeKernel := triton (x : i64, y : i64) {
   z = x - (-y)
 }
 example : adjacentMinus=explicitMinus := by rfl
@@ -30,9 +28,7 @@ def branches : ComputeKernel :=
     else:
         z = x + y
   }
-def explicitBranches : ComputeKernel := triton {
-  tl.param x : tl.int64
-  tl.param y : tl.int64
+def explicitBranches : ComputeKernel := triton (x : i64, y : i64) {
   if x < $( (0 : Int) ) {
     z = x
   } else {
@@ -70,9 +66,7 @@ def integerLiterals : ComputeKernel :=
     left = 0 == x
     negative = x >= -1
   }
-def explicitIntegerLiterals : ComputeKernel := triton {
-  tl.param x : tl.int64
-  tl.param y : tl.int64
+def explicitIntegerLiterals : ComputeKernel := triton (x : i64, y : i64) {
   left = $( (0 : Int) ) == x
   negative = x >= $( (-1 : Int) )
 }

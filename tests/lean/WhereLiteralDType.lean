@@ -10,12 +10,12 @@ open VeriTile.Triton
 
 def infinityLeft (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
-  y = tl.where(true, -inf, x)
+  y = tl.where(True, -float("inf"), x)
 }
 
 def infinityLeftReference (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
-  y = tl.where(true, (-inf).to(tl.bfloat16), x)
+  y = tl.where(True, tl.cast(-float("inf"), tl.bfloat16), x)
 }
 
 /-- The implicit conversion is the explicit cast of the scalar. -/
@@ -24,12 +24,12 @@ theorem infinityLeft_program (X : RegionName) :
 
 def infinityRight (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   x = tl.load(X)
-  y = tl.where(true, x, -inf)
+  y = tl.where(True, x, -float("inf"))
 }
 
 def finite (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
-  y = tl.where(true, 0.5, x)
+  y = tl.where(True, 0.5, x)
 }
 
 /-- The select is assigned at the tensor's dtype, not as an untyped tile. -/
@@ -46,7 +46,7 @@ def rebound (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) 
   for slot in range(2) {
     top = tl.max(remaining, axis=0)
     tl.store(Y, top)
-    remaining = tl.where(true, -inf, remaining)
+    remaining = tl.where(True, -float("inf"), remaining)
   }
 }
 

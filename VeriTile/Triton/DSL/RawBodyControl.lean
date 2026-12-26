@@ -1,7 +1,7 @@
 import VeriTile.Triton.DSL.SourceDType
 namespace VeriTile.Triton.DSL.RawBodyControl
 open Lean
-syntax "tl.full(" "(" tritonExpr,* ")" ", " tritonExpr ", " tritonDType ")" : tritonExpr
+syntax "tl.full(" "(" tritonExpr,*,? ")" ", " tritonExpr ", " tritonDType ")" : tritonExpr
 syntax "while " tritonExpr " { " tritonStmt* " }" : tritonStmt
 
 private partial def identifiers (raw : Syntax) : List Name :=

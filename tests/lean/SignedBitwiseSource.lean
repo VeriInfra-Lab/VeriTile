@@ -63,19 +63,19 @@ def nested (X Z : RegionName) (count shiftZero : Nat) : ComputeKernel :=
     triton (X : *i32, Z : *i32) {
   packed = tl.load(X)
   zero = tl.load(Z)
-  value = tl.toReal(((packed >> $(count)) & 15) - ((zero >> $(shiftZero)) & 15))
+  value = (((packed >> $(count)) & 15) - ((zero >> $(shiftZero)) & 15)).to(tl.float32)
 }
 
 /-- Nested nibble extraction retains signed shifts before its explicit
 unsigned low-bit encoding, including under integer-to-float conversion. -/
 theorem nested_keeps_signed_ops (X Z : RegionName) (count shiftZero : Nat) :
     (nested X Z count shiftZero).surfaceBody[2]? = some
-      (.assign .real [] "value" (.alg (Op.intToReal (.intFit IntType.i32
+      (.assign .real [] "value" (.compute (.alg .fp32 (Op.intToReal (.intFit IntType.i32
         (Op.sub .int .nil
           (Op.intBitAnd 32 .nil
             (Op.intShiftRight .nil (.ref .int [] "packed") (count32 count)) (.constInt 15))
           (Op.intBitAnd 32 .nil
-            (Op.intShiftRight .nil (.ref .int [] "zero") (count32 shiftZero)) (.constInt 15))))))) := by
+            (Op.intShiftRight .nil (.ref .int [] "zero") (count32 shiftZero)) (.constInt 15)))))))) := by
   rfl
 
 #axiomsClean source_keeps_signed_ops
@@ -83,11 +83,11 @@ theorem nested_keeps_signed_ops (X Z : RegionName) (count shiftZero : Nat) :
 #axiomsClean negative_word_nibble
 #axiomsClean nested_keeps_signed_ops
 
-/-- Later use by tl.toReal must not reclassify a named signed nibble as Nat. -/
+/-- A later conversion to float32 must not reclassify a named signed nibble as Nat. -/
 def namedConversion (X : RegionName) (count : Nat) : ComputeKernel := triton (X : *i32) {
   packed = tl.load(X)
   nibble = (packed >> $(count)) & 15
-  value = tl.toReal(nibble)
+  value = nibble.to(tl.float32)
 }
 
 theorem named_conversion_keeps_signed_ops (X : RegionName) (count : Nat) :
@@ -95,7 +95,7 @@ theorem named_conversion_keeps_signed_ops (X : RegionName) (count : Nat) :
       (.assign .int [] "nibble" (.alg (Op.intBitAnd 32 .nil
         (Op.intShiftRight .nil (.ref .int [] "packed") (count32 count)) (.constInt 15)))) ∧
     (namedConversion X count).surfaceBody[2]? = some
-      (.assign .real [] "value" (.alg (Op.intToReal (.ref .int [] "nibble")))) := by
+      (.assign .real [] "value" (.compute (.alg .fp32 (Op.intToReal (.ref .int [] "nibble"))))) := by
   exact ⟨rfl, rfl⟩
 
 #axiomsClean named_conversion_keeps_signed_ops

@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL.CallSignature
+import tests.lean.LoweredSource
 
 namespace VeriTile.Tests.IntegerDivisionLiterals
 open VeriTile.Triton
@@ -17,7 +18,7 @@ def copied (output : RegionName) (N : Nat) : ComputeKernel :=
   }
 
 def explicitInteger (output : RegionName) (N : Nat) : ComputeKernel :=
-  triton (output : *i64) {
+  lowered triton (output : *i64) {
     tl.call_signature
     lane = tl.arange(0, $(N))
     quotient = lane // $(2)

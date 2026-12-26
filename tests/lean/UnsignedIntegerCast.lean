@@ -245,9 +245,7 @@ theorem missing_operand (s : BlockState) (h : s.regs .int [4] "absent" = none) :
     evalOp (Op.intToUnsigned 32 (.ref .int [4] "absent")) s = none := by
   simp [eval_intToUnsigned, h]
 
-def randAfterUpdates (seed : Int) (flag : Bool) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int64
+def randAfterUpdates (seed : Int) (flag : Bool) : ComputeKernel := triton (seed_arg : i64 := seed) {
   offsets = tl.arange(0, 4)
   value = 2.0
   if $((flag : Bool)) {
@@ -267,9 +265,7 @@ theorem updates_preserve_unrelated_profile (seed : Int) (flag : Bool) :
 
 /-- error: tl.rand: offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter -/
 #guard_msgs in
-def changedOffsets (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int64
+def changedOffsets (seed : Int) : ComputeKernel := triton (seed_arg : i64 := seed) {
   offsets = tl.arange(0, 4)
   offsets += 1
   random = tl.rand(seed_arg, offsets)

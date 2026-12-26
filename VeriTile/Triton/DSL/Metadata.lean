@@ -150,17 +150,14 @@ private partial def exprRegions (assigned : RegionBindings) :
   | `(tritonExpr| tl.log2($e:tritonExpr))        => exprRegions assigned e
   | `(tritonExpr| tl.math.log2($e:tritonExpr))   => exprRegions assigned e
   | `(tritonExpr| tl.sigmoid($e:tritonExpr))     => exprRegions assigned e
-  | `(tritonExpr| silu($e:tritonExpr))           => exprRegions assigned e
   | `(tritonExpr| tl.sqrt($e:tritonExpr))        => exprRegions assigned e
   | `(tritonExpr| tl.math.rsqrt($e:tritonExpr)) => exprRegions assigned e
   | `(tritonExpr| tl.rsqrt($e:tritonExpr))      => exprRegions assigned e
   | `(tritonExpr| libdevice.rsqrt($e:tritonExpr)) => exprRegions assigned e
   | `(tritonExpr| tl.extra.cuda.libdevice.rsqrt($e:tritonExpr)) => exprRegions assigned e
   | `(tritonExpr| tl.tanh($e:tritonExpr))        => exprRegions assigned e
-  | `(tritonExpr| triton_tanh($e:tritonExpr)) => exprRegions assigned e
   | `(tritonExpr| libdevice.tanh($e:tritonExpr)) => exprRegions assigned e
   | `(tritonExpr| tl.extra.cuda.libdevice.tanh($e:tritonExpr)) => exprRegions assigned e
-  | `(tritonExpr| tanh($e:tritonExpr))           => exprRegions assigned e
   | `(tritonExpr| tl.sin($e:tritonExpr))         => exprRegions assigned e
   | `(tritonExpr| tl.math.sin($e:tritonExpr))    => exprRegions assigned e
   | `(tritonExpr| tl.cos($e:tritonExpr))         => exprRegions assigned e
@@ -185,8 +182,6 @@ private partial def exprRegions (assigned : RegionBindings) :
       exprRegions assigned a ++ exprRegions assigned b
   | `(tritonExpr| tl.logical_not($e:tritonExpr)) => exprRegions assigned e
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) =>
-      exprRegions assigned a ++ exprRegions assigned b
-  | `(tritonExpr| _div_up($a:tritonExpr, $b:tritonExpr)) =>
       exprRegions assigned a ++ exprRegions assigned b
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
       exprRegions assigned a ++ exprRegions assigned b
@@ -261,7 +256,6 @@ private partial def exprRegions (assigned : RegionBindings) :
             | `(tritonReduceKwarg| $_:ident = $val:tritonExpr) => acc ++ exprRegions assigned val
             | _ => acc) []
       exprRegions assigned e ++ kwargRegions
-  | `(tritonExpr| tl.toReal($e:tritonExpr))      => exprRegions assigned e
   | `(tritonExpr| tl.cast($e:tritonExpr, $_:tritonDType)) => exprRegions assigned e
   | `(tritonExpr| tl.cast($e:tritonExpr, $_:tritonDType, fp_downcast_rounding=$_:str)) =>
       exprRegions assigned e
@@ -343,7 +337,7 @@ private partial def exprRegions (assigned : RegionBindings) :
       exprRegions assigned e ++ kwargRegions
   | `(tritonExpr| tl.join($a:tritonExpr, $b:tritonExpr)) =>
       exprRegions assigned a ++ exprRegions assigned b
-  | `(tritonExpr| tl.split($e:tritonExpr, $_:num)) =>
+  | `(tritonExpr| tl.__split_part($e:tritonExpr, $_:num)) =>
       exprRegions assigned e
   | `(tritonExpr| ($e:tritonExpr))               => exprRegions assigned e
   | `(tritonExpr| tl.program_id($e:tritonExpr))  => exprRegions assigned e
@@ -443,8 +437,6 @@ private partial def stmtRegionsWith (assigned : RegionBindings)
     (stx : TSyntax `tritonStmt) :
     List (TSyntax `term) × List (TSyntax `term) × RegionBindings :=
  match stx with
-  | `(tritonStmt| tl.param $name:ident : $_:tritonDType (carrier=$_:tritonDType)) =>
-      ([], [], bindRegister assigned name)
   | `(tritonStmt| tl.param $name:ident : $_:tritonDType) =>
       ([], [], bindRegister assigned name)
   | `(tritonStmt| $r0:ident, $r1:ident, $r2:ident, $r3:ident =
