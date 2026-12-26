@@ -1,3 +1,5 @@
+import VeriTile.Triton.DSL.StatementStart
+
 /-
 VeriTile.Triton.DSL.Syntax
 
@@ -173,6 +175,9 @@ syntax (name := tritonMinimumNan) "tl.minimum(" tritonExpr ", " tritonExpr ", " 
 syntax (name := tritonClampNan) "tl.clamp(" tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonPropagateNanArg ")" : tritonExpr
 syntax (name := tritonUnsanitized) "tl.__unsanitized(" tritonExpr ")" : tritonExpr
 syntax "min(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "max(" tritonExpr ", " tritonExpr ")" : tritonExpr
+/-- `triton.cdiv` of the host package: on constants of the kernel only. -/
+syntax "triton.cdiv(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.maximum(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.minimum(" tritonExpr ", " tritonExpr ")" : tritonExpr
 -- Explicit fused arithmetic remains a compute operation. Initial support is
@@ -181,7 +186,10 @@ syntax (name := tritonFma) "tl.fma(" tritonExpr ", " tritonExpr ", " tritonExpr 
 -- Element-wise select. All three operands must broadcast to a common
 -- shape; the macro lifts scalars via `Op.broadcast`.
 syntax "tl.where(" tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonExpr
-syntax "(" tritonExpr " if " tritonExpr " else " tritonExpr ")" : tritonExpr
+syntax (priority := high) "(" tritonExpr " if " tritonExpr " else " tritonExpr ")" : tritonExpr
+/-- Python's conditional expression without parentheses. It binds weaker than
+every operator; `PythonForms` writes the parentheses. -/
+syntax:35 tritonExpr:40 atomic(" if " tritonExpr:40 " else ") tritonExpr:35 : tritonExpr
 syntax "tl.cast(" tritonExpr ", " tritonDType ")" : tritonExpr
 /- Triton 3.7.1 `fp_downcast_rounding` ("rtne" or "rtz") on a narrowing
 floating conversion. -/
@@ -447,11 +455,13 @@ syntax:50 tritonExpr:51 " != " tritonExpr:51 : tritonExpr
 syntax:60 tritonExpr:60 " + " tritonExpr:61 : tritonExpr
 syntax:60 tritonExpr:60 " - " tritonExpr:61 : tritonExpr
 syntax:55 tritonExpr:55 " & " tritonExpr:56 : tritonExpr
-syntax:45 tritonExpr:46 " and " tritonExpr:46 : tritonExpr
+syntax:45 tritonExpr:45 " and " tritonExpr:46 : tritonExpr
+syntax:40 tritonExpr:40 " or " tritonExpr:41 : tritonExpr
 syntax:55 tritonExpr:55 " ^ " tritonExpr:56 : tritonExpr
 syntax:54 tritonExpr:54 " | " tritonExpr:55 : tritonExpr
 syntax:75 "~" tritonExpr:76 : tritonExpr
-syntax:75 "not " tritonExpr:76 : tritonExpr
+-- Python: `not a == b` is `not (a == b)`.
+syntax:48 "not " tritonExpr:48 : tritonExpr
 syntax:75 "-" tritonExpr:76 : tritonExpr
 syntax:65 tritonExpr:65 " << " tritonExpr:66 : tritonExpr
 syntax:65 tritonExpr:65 " >> " tritonExpr:66 : tritonExpr
@@ -580,6 +590,22 @@ syntax ident ", " ident (", " ident)* " := "
 syntax ident ", " ident (", " ident)* " = "
   tritonExpr ", " tritonExpr (", " tritonExpr)* : tritonStmt
 syntax ident " % " tritonExpr : tritonStmt
+-- Python forms that `Expansion/PythonForms.lean` rewrites.
+syntax (name := tritonIsNotNone) ident &" is " "not " "None" : tritonExpr
+syntax (name := tritonIsNone) ident &" is " "None" : tritonExpr
+syntax (name := tritonSemicolon) ";" : tritonStmt
+syntax (name := tritonBroadcastTuple) (priority := low) ident " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
+syntax (name := tritonSplitVariable) (priority := low) ident " = " "tl.split(" tritonExpr ")" : tritonStmt
+/-- The word `assert`, which stays an ordinary name in Lean. -/
+def assertWord : Lean.ParserDescr := .nonReservedSymbol "assert" Bool.true
+syntax (name := tritonAssert) assertWord tritonExpr (", " str)? : tritonStmt
+syntax (name := tritonAnnAssign) ident " : " (tritonDType <|> ident) " = " tritonExpr : tritonStmt
+syntax (name := tritonTargetTuple) "(" (ident <|> "_") ", " (ident <|> "_") (", " (ident <|> "_"))* ")" " = "
+  tritonExpr (", " tritonExpr)* : tritonStmt
+syntax (name := tritonTupleOfTuple) ident ", " ident (", " ident)* " = "
+  "(" tritonExpr ", " tritonExpr (", " tritonExpr)* ")" : tritonStmt
+/-- An expression alone on its line; also `pass`, which is read as a name. -/
+syntax (name := tritonExprStmt) (priority := low) statementStart tritonExpr : tritonStmt
 syntax ident " := " "tl.max(" tritonExpr ", " num ")" : tritonStmt
 syntax ident " = " "tl.max(" tritonExpr ", " num ")" : tritonStmt
 syntax ident " := " tritonExpr : tritonStmt

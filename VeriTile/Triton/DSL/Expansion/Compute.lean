@@ -881,6 +881,39 @@ partial def expandBoolBin (expandExpr : ExprExpander) (env : Env) (ctx : String)
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   pure ⟨← `($op $bc $a'.term $b'.term), .bool, outShape, none, none⟩
 
+/-- The truth value of a literal Python condition or number. -/
+partial def literalTruth? (e : TSyntax `tritonExpr) : Option Bool :=
+  match e with
+  | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) => literalTruth? e
+  | `(tritonExpr| $n:num) => some (n.getNat != 0)
+  | `(tritonExpr| $x:scientific) => some (x.getScientific.1 != 0)
+  | `(tritonExpr| true) => some Bool.true
+  | `(tritonExpr| false) => some Bool.false
+  | _ => literalCondition? e
+
+/-- `a and b` (`isAnd`) and `a or b`, as `visit_BoolOp` of Triton 3.7.1 reads
+them: a compile-time operand decides the result or has no effect on it, and
+is the value of the expression when it decides; two tensors must be Bool. -/
+partial def expandPythonBool (expandExpr : ExprExpander) (env : Env) (isAnd : Bool)
+    (a b : TSyntax `tritonExpr) : MacroM EOut := do
+  let decide (constant : Bool) (value other : TSyntax `tritonExpr) : MacroM EOut := do
+    -- The deciding operand is the value; the other one is still read.
+    if constant == isAnd then expandExpr env other
+    else
+      discard <| expandExpr env other
+      expandExpr env value
+  match literalTruth? a, literalTruth? b with
+  | some constant, _ => decide constant a b
+  | _, some constant =>
+      -- `a` comes first, so a compile-time `a` may already have decided.
+      if constant != isAnd && staticConditionSyntax env a then
+        if isAnd then expandBoolBin expandExpr env "`and`" (← `(Op.boolAnd)) a b
+        else expandBoolBin expandExpr env "`or`" (← `(Op.boolOr)) a b
+      else decide constant b a
+  | _, _ =>
+      if isAnd then expandBoolBin expandExpr env "`and`" (← `(Op.boolAnd)) a b
+      else expandBoolBin expandExpr env "`or`" (← `(Op.boolOr)) a b
+
 private def signedStorageWidth? : DInfo → Option Nat
   | .int32 => some 32
   | _ => none

@@ -757,7 +757,7 @@ partial def pythonIntegerSyntax (env : Env) : TSyntax `tritonExpr → Bool
 of the kernel and `True`/`False`, compared and joined by `not` and `and`. -/
 partial def staticConditionSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| not $e:tritonExpr) => staticConditionSyntax env e
-  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
       staticConditionSyntax env a && staticConditionSyntax env b
   | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) | `(tritonExpr| $a:tritonExpr > $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)
@@ -804,6 +804,7 @@ partial def literalCondition? : TSyntax `tritonExpr → Option Bool
   | `(tritonExpr| False) => some Bool.false
   | `(tritonExpr| not $e:tritonExpr) => (literalCondition? e).map (! ·)
   | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => do pure ((← literalCondition? a) && (← literalCondition? b))
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => do pure ((← literalCondition? a) || (← literalCondition? b))
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) => do pure (decide ((← literalInteger? a) = (← literalInteger? b)))
   | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) => do pure (decide ((← literalInteger? a) ≠ (← literalInteger? b)))
   | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) => do pure (decide ((← literalInteger? a) < (← literalInteger? b)))

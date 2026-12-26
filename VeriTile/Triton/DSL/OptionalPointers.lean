@@ -48,8 +48,6 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
       throwErrorAt counter "a loop cannot shadow an optional pointer parameter"
   for arg in raw.getArgs do rejectWrites names arg
 
-syntax (name := isNotNone) ident " is " "not " "None" : tritonExpr
-syntax (name := isNone) ident " is " "None" : tritonExpr
 
 private def guard? (raw : Syntax) : Option (Name × Bool) :=
   match raw with

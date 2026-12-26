@@ -159,6 +159,20 @@ def rejectUnknownCastTarget (env : Env) (stx : TSyntax `tritonExpr) : MacroM Uni
       Macro.throwErrorAt stx s!".to({name}): `{tensor}` is not a tensor with a known type here"
   | none => Macro.throwErrorAt stx s!".to({name}): `{name}` is not a type of Triton 3.7.1"
 
+/-- The type of the variable that `x.dtype` names, as a Triton type. -/
+def variableDType? (env : Env) (dtype : TSyntax `term) : MacroM (Option (TSyntax `tritonDType)) := do
+  let some name := dtypeTermName? dtype | return none
+  let .str tensor "dtype" := name | return none
+  let some (_, stored, _, precision) := env.find? (·.1 == tensor.toString) | return none
+  match stored with
+  | .real => if precision == some .real then some <$> `(tritonDType| tl.float64) else some <$> `(tritonDType| tl.float32)
+  | .fp32 => some <$> `(tritonDType| tl.float32)
+  | .fp16 => some <$> `(tritonDType| tl.float16)
+  | .bf16 => some <$> `(tritonDType| tl.bfloat16)
+  | .f8e4 => some <$> `(tritonDType| tl.float8e4nv)
+  | .f8e5 => some <$> `(tritonDType| tl.float8e5)
+  | _ => integerCastTarget? env (fun _ => none) (fun _ => none) (fun _ => none) name
+
 def expandFullDTypeTerm (expandExpr : ExprExpander) (env : Env)
     (dims : Array (TSyntax `tritonExpr)) (value : TSyntax `tritonExpr)
     (dtype : TSyntax `term) : MacroM EOut := do
@@ -166,6 +180,7 @@ def expandFullDTypeTerm (expandExpr : ExprExpander) (env : Env)
   | some (.explicit dtype) => expandComputeFull expandExpr env dims value dtype
   | some (.pointerElement _) => expandFull expandExpr env dims value
   | none =>
+      if let some dtype ← variableDType? env dtype then return ← expandComputeFull expandExpr env dims value dtype
       Macro.throwError "tl.full: expected `dtype=<ptr>.dtype.element_ty` or a Triton dtype"
 
 def expandZerosDTypeTerm (expandExpr : ExprExpander) (env : Env)
@@ -175,6 +190,7 @@ def expandZerosDTypeTerm (expandExpr : ExprExpander) (env : Env)
   | some (.pointerElement _) =>
       expandFull expandExpr env dims (← `(tritonExpr| 0))
   | none =>
+      if let some dtype ← variableDType? env dtype then return ← expandComputeZeros expandExpr env dims dtype
       Macro.throwError "tl.zeros: expected `dtype=<ptr>.dtype.element_ty` or a Triton dtype"
 
 end VeriTile.Triton.DSL
