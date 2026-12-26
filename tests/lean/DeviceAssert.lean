@@ -14,14 +14,22 @@ def asserted (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32)
   tl.store(Y + o, a)
 }
 
-def staticallyAsserted (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
+/-- The assertion changes no value. -/
+def unasserted (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
   a = tl.load(X + o)
-  tl.static_assert(a > 0.0, "positive")
+  tl.static_assert(True, "positive")
   tl.store(Y + o, a)
 }
 
-example (X Y : RegionName) : asserted X Y = staticallyAsserted X Y := rfl
+example (X Y : RegionName) : asserted X Y = unasserted X Y := rfl
+
+/-- error: tl.static_assert: `a` has no value when the kernel is compiled; Triton rejects this -/
+#guard_msgs in
+def staticallyAsserted (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  a = tl.load(X)
+  tl.static_assert(a > 0.0, "positive")
+}
 
 def bare (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X + tl.arange(0, 4))

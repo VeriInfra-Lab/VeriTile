@@ -36,7 +36,7 @@ theorem all_register_casts :
 
 def wideWhere (X : RegionName) : ComputeKernel := triton (X : *fp64) {
   g = tl.load(X)
-  y = tl.where(true, g, g)
+  y = tl.where(True, g, g)
   out = y + y
 }
 
@@ -63,7 +63,7 @@ theorem where_preserves_fp64 {α : Type} [Inhabited α] (M : Algebra α) (value 
 def mixedWhere (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *bf16) {
   x = tl.load(X)
   y = tl.load(Y)
-  out = tl.where(true, x, y)
+  out = tl.where(True, x, y)
 }
 
 /-- Mixed fp16/bf16 branches retain fp16 storage and explicit bf16 conversion.

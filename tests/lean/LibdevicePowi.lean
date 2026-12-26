@@ -10,15 +10,15 @@ set_option maxRecDepth 16000
 
 /-- Native integer exponent two is retained, including the local fp32 scope. -/
 def source32 : ComputeKernel := triton {
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), 2)
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), 2)
 }
 
 def source64 : ComputeKernel := triton {
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float64), 2)
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float64), 2)
 }
 
 def sourceNegative : ComputeKernel := triton {
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), -2)
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), -2)
 }
 
 example : source32.surfaceBody =
@@ -36,19 +36,19 @@ example : sourceNegative.surfaceBody =
 /-- error: tl.extra.cuda.libdevice.pow: integer exponent must fit the native int32 overload -/
 #guard_msgs in
 example : ComputeKernel := triton {
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), 2147483648)
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), 2147483648)
 }
 
 /-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
 #guard_msgs in
 example (n : Nat) : ComputeKernel := triton {
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), $(n))
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), $(n))
 }
 
 /-- error: tl.extra.cuda.libdevice.pow: integer-power overload requires an fp32 or fp64 base; cast the source operand explicitly -/
 #guard_msgs in
 example : ComputeKernel := triton {
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float16), 2)
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float16), 2)
 }
 
 /-- error: tl.extra.cuda.libdevice.pow: integer-power overload requires an fp32 or fp64 base; cast the source operand explicitly -/

@@ -10,7 +10,7 @@ set_option maxRecDepth 6000
 an advanced pointer and a positional mask. -/
 def nested (x y : RegionName) : ComputeKernel := triton (x : *fp16, y : *fp32) {
   p = x + $(3)
-  v = tl.load(p, true, other=0.0).to(tl.float32) * 2.0
+  v = tl.load(p, True, other=0.0).to(tl.float32) * 2.0
   tl.store(y, v)
 }
 

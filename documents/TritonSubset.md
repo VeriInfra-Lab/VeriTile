@@ -350,21 +350,66 @@ bf16 case and the IEEE `fma.rn.f32` sequence come from an offline compilation
 check and are not part of the recorded probe. No kernel was executed.
 ## DSL-only spellings
 
-Triton 3.7.1 does not compile the following spellings (offline sm_90
-checks). They are DSL extensions, used mainly to write exact `.real`
-kernels and tests; a kernel that uses one is not a Triton source.
+A kernel body is Triton source, except for these spellings, which only change
+how the text is written and not what the kernel computes:
 
-| DSL spelling | Triton 3.7.1 | Nearest Triton spelling |
-|---|---|---|
-| `tl.toReal(x)` | no such function | `x.to(tl.float32)`, which rounds; `tl.toReal` is exact |
-| `tl.zeros([dims])`, `tl.full([dims], v)` without a dtype | `missing a required argument: 'dtype'` ([`full`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L1685), [`zeros`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L120)) | `tl.zeros([dims], dtype=tl.float32)`; the dtype-less DSL form is the exact `.real` channel, with no rounding |
-| `-inf` | not a Python name | `-float("inf")` |
+| DSL spelling | Triton spelling |
+|---|---|
+| `$(K)`, a Lean term | the name of a parameter |
+| `for … { }`, `if … { }`, `while … { }` | `:` and an indented suite |
+| `x := …` | `x = …` |
+| `tl.for`, `tl.if` | `for`, `if` |
+| `«name»` | a name that Lean reserves |
 
-The port declaration `tl.ports`, Lean antiquotations `$(...)`, and the
-`tl.for` / `tl.if` statement forms are DSL structure with no Triton
-counterpart. The type of a pointer is not written among the statements; see
-[Pointer element types](#pointer-element-types).
+They are recorded in
+[issue 310](https://github.com/VeriInfra-Lab/VeriTile/issues/310). The body of
+`with_triton_signature` and `with_triton_call` is pasted Python and needs none
+of them.
 
+Spellings that Triton 3.7.1 rejects and that would change the kernel are
+rejected here too (`tests/lean/TritonOnlySpellings.lean`):
+
+| Not accepted | Write |
+|---|---|
+| `tl.toReal(x)` | `x.to(tl.float32)` |
+| `tl.zeros(shape)`, `tl.full(shape, v)` without a dtype | `dtype=tl.float32`, or another type |
+| `-inf` | `-float("inf")` |
+| `tl.split(x, 0)` | `left, right = tl.split(x)` |
+| `tl.logical_and`, `tl.logical_or`, `tl.logical_not`, `tl.bitcast` | `a & b`, `a \| b`, `not a`, `tl.cast(x, dtype, bitcast=True)` |
+| `true`, `false` | `True`, `False` |
+| `(1.0).to(dtype)`, `K.to(dtype)` of a constexpr number | `tl.cast(1.0, dtype)`, `tl.cast(K, dtype)` |
+| `x.y = 1` | an assignment to a name |
+| `tanh`, `triton_tanh`, `silu`, `leaky_relu`, `_div_up` without a definition | `libdevice.tanh`; `x * tl.sigmoid(x)`; `tl.where`; `tl.cdiv`; or pass the helper function to the call |
+
+An operand of a type that Triton 3.7.1 rejects is rejected here as well
+(`tests/lean/OperandTypes.lean`):
+
+- `tl.exp`, `tl.log`, `tl.sqrt`, `tl.sin`, `tl.erf`, `tl.floor`, the
+  `libdevice` functions and the others of this kind take a floating operand.
+  An integer is rejected, also a Python integer: `tl.exp(1)` does not compile.
+- `tl.div_rn` takes fp32 tensors; one of the two operands may be a Python
+  number. `libdevice.pow` takes no integer base, and no Python float beside an
+  fp64 operand. `tl.umulhi` takes 32- and 64-bit integers.
+- `tl.join`, `tl.interleave` and `tl.cat` take two tensors; a Python number is
+  not a tensor there, and two float types or two widths do not compile.
+- `/`, `//`, `%` and `tl.cdiv` reject a signed operand beside an unsigned one.
+  A Bool tensor is unsigned for them, and `tl.program_id` is int32.
+- A variable keeps one integer type: `r = i` before an `if` or a loop and
+  `r = u` inside it is rejected for an int32 `i` and a uint32 `u`.
+- A bitcast keeps the size of the type. An integer or a Bool has no conversion
+  to an 8-bit float.
+- `tl.multiple_of` and `tl.max_contiguous` take an integer known when the
+  kernel is compiled. `tl.zeros_like` takes a tensor, `tl.assume` a Bool, and
+  `tl.reduce_or` needs its `axis`. `if 1.5:` is rejected.
+- The condition of `tl.static_assert` must be known when the kernel is
+  compiled. One on constexpr arguments stays in the kernel: for arguments
+  that make it false Triton does not compile the kernel, and the kernel has no
+  execution here.
+
+The types of the arguments and the ports come with the call, not with the
+body; see [Argument types](#argument-types). The passes of the DSL also have
+names of their own, such as `tl.lowered_while`, `tl.call_signature` and every
+name that starts with `tl.__`. A kernel that writes one is rejected.
 
 ## Unsigned integers
 
@@ -718,7 +763,8 @@ operation/hardware fidelity.
   `-float("inf")` lowers to `Op.negInf`; `+inf` and NaN are the expressions
   `Op.posInf = 0 - (-inf)` and `Op.nan = (-inf) - (-inf)`, so the operation
   set has no new constructor.
-- `tl.toReal(x)` converts a `.nat` scalar/tile to `.real`.
+- An integer converts to a floating type with `x.to(tl.float32)`; there is no
+  exact conversion to a real number.
 - `tl.cast(x, tl.float64|tl.float32|tl.float16|tl.bfloat16)` changes the
   floating dtype index. In the exact semantic model this preserves the
   underlying value; it does not model rounding.
@@ -762,7 +808,7 @@ Supported channels:
   Symbolic bounds cannot be checked at expansion time; theorems that need a
   nonempty range state it as a premise (for example `0 < S`). Triton has no
   one-argument `tl.arange`, so the DSL rejects `tl.arange(n)`.
-- `tl.full([dims...], value)`, with the dtype as `dtype=...` or positionally
+- `tl.full([dims...], value, dtype)`, with the dtype as `dtype=...` or positionally
   (`tl.full([dims...], value, tl.float32)`). As in Triton 3.7.1, a literal block shape
   (here, in `tl.zeros` and in `tl.broadcast_to`) is rejected when a
   dimension `d` has `d & (d - 1) != 0` or the element count exceeds
@@ -771,13 +817,7 @@ Supported channels:
   `tl.TRITON_MAX_TENSOR_NUMEL` is that limit, the Python integer 1048576.
 - `tl.zeros([dims...], dtype=...)`, sugar for `tl.full([dims...], 0, dtype=...)`.
 - Without a dtype, `tl.full([dims...], value)` and `tl.zeros([dims...])` are
-  DSL shorthand, not Triton: see [DSL-only spellings](#dsl-only-spellings).
-  nonempty range state it as a premise (for example `0 < S`). Triton itself
-  has no one-argument `tl.arange`; that form is DSL shorthand for
-  `tl.arange(0, n)`.
-- `tl.full([dims...], value)`, and `tl.full([dims...], value, dtype)` with the
-  dtype as a keyword or, as in Triton 3.7.1's signature, positionally.
-- `tl.zeros([dims...])`, sugar for `tl.full([dims...], 0)`.
+  rejected, as in Triton.
 - `e[…]` with any number of `:` and `None`, at any rank. As in Triton, the
   entries are read from the left and each `None` inserts a unit axis at its
   position (`Op.expandDim`): on `m` of shape `[2, 4]`, `m[:, None]` is
@@ -915,7 +955,7 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   stores `poison`), so the divisor is `Op.natRequire` / `Op.intRequire`: the
   division has no value for a zero divisor, and a theorem has to establish
   that it is nonzero (for example `0 < BLOCK` for `pid // BLOCK`). This covers
-  `//`, `%`, `tl.cdiv` and `_div_up`. A nonzero literal divisor carries no
+  `//`, `%` and `tl.cdiv`. A nonzero literal divisor carries no
   condition, and neither does a division of two values Python computes before
   compilation, where a zero divisor is a Python error and no kernel exists.
 - `tl.cdiv(x, y)` on `.nat`, lowered as `(x + y - 1) / y` with the current
@@ -999,16 +1039,15 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   ascending sort reversed along the last dimension (`tl.flip`); equal values
   are interchangeable, so the result is the same.
 - Shape/view ops: `tl.reshape`, `tl.ravel`, `tl.permute`,
-  `tl.flip`, `tl.join`, and projection-form `tl.split(x, 0|1)`. Views are
+  `tl.flip`, `tl.join`, and `left, right = tl.split(x)`. Views are
   modeled as row-major reshape or typed index remaps. `tl.reshape` takes the
   shape as a list, a tuple, separate arguments or one number, with or without
   `can_reorder=False`; `can_reorder=True` is rejected. As in Triton 3.7.1,
   `tl.join` and `tl.interleave` broadcast their operands to a common shape
   first; the operands must have one dtype. `tl.view` is rejected:
   Triton 3.7.1 lowers it to `reshape(..., can_reorder=True)`, which does not
-  preserve the element order. `tl.split` is exposed
-  as two projections because the Lean DSL does not yet have tuple
-  destructuring syntax for `a, b = tl.split(x)`.
+  preserve the element order. `a, b = tl.split(x)` evaluates `x` once and
+  binds the two halves of its last axis, which has length 2.
 - Broadcasting is ND and follows the current `Broadcast` witness:
   same dimension, scalar-to-tile, or dimension `1` expanded to the other side.
   The DSL constructs the broadcast proof syntactically, so equivalent but
@@ -1066,8 +1105,7 @@ ComputeCorrect gap contract path (#1).
   ([`min`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L236)),
   an fp16, bf16 or fp8 tile is converted to fp32 before the reduction, the
   same conversion `tl.max` applies; the result is fp32.
-- `keep_dims=true|false`
-- `keep_dims=True|False`, Python's spelling, also written `keep_dims=true|false`
+- `keep_dims=True|False`, with Python's spelling
 - `tl.max(x, axis=N, return_indices=True)` returns a (value, index) tuple
   consumable only via the multi-assign binding form
   `vmax, imax = tl.max(x, axis=N, return_indices=True)`. Use
@@ -1131,29 +1169,39 @@ hardware-specific dot instruction semantics; the FP primitives are opaque. See
 [Precision of `tl.dot`](#precision-of-tldot) for Triton's precision defaults
 and how VeriTile represents them.
 
-### Pointer element types
+### Argument types
 
-Triton takes the element type of a pointer from the argument of the call, so
-the kernel text does not show it. The DSL states it outside the braces, and
-everything inside them is the kernel body. Either write it in the header, with
-the names Triton 3.7.1 prints for pointer types,
+Triton takes the type of an argument from the call, so the kernel text does
+not show it. The DSL states it outside the braces, and everything inside them
+is the kernel body. Either write it in the header, with the names Triton 3.7.1
+prints for the types,
 
 ```lean
-def add_one (X O : RegionName) : ComputeKernel := triton (X : *i64, O : *i64) {
+def scale (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32, gain : fp32) {
   o = tl.arange(0, 8)
-  tl.store(O + o, tl.load(X + o) + 1)
+  tl.store(O + o, tl.load(X + o) * gain)
 }
 ```
 
 or in the call signature of a pasted source body (`with_triton_signature`).
-The element types are `i1`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`,
-`u64`, `fp16`, `bf16`, `fp32`, `fp64`, `fp8e4nv` and `fp8e5`; `*DTYPE` and
-`*OUT_DTYPE` name a floating type that is a parameter of the kernel. A Lean
-parameter `X : Region .fp32` carries its type by itself.
 
-A load, store, atomic or block pointer whose pointer has no element type is an
-error. `X : RegionName` alone states none
-(`tests/lean/PointerElementTypes.lean`).
+- `X : *fp32` is a pointer. The element types are `i1`, `i8`, `i16`, `i32`,
+  `i64`, `u8`, `u16`, `u32`, `u64`, `fp16`, `bf16`, `fp32`, `fp64`, `fp8e4nv`
+  and `fp8e5`; `*DTYPE` and `*OUT_DTYPE` name a floating type that is a
+  parameter of the kernel. A Lean parameter `X : Region .fp32` carries its type
+  by itself. A load, store, atomic or block pointer whose pointer has no
+  element type is an error. `X : RegionName` alone states none
+  (`tests/lean/PointerElementTypes.lean`).
+- `gain : fp32` is a scalar whose value the launch supplies: `fp32`, `fp64` or
+  `i64` (`tests/lean/RuntimeScalarArgumentDSL.lean`). `seed : i32 := s`
+  is an integer argument with the value `s`, a Lean `Int` for `i32` and `i64`
+  and a `Nat` for `u32` and `u64`. An int32 or unsigned argument without a
+  value is stated in a call signature.
+
+The ordered interface of a kernel is read from its loads and stores. To state
+another one, for a pointer the body does not access, write
+`ComputeKernel.withPorts [X] [Y] <| triton (…) { … }`, or `readPorts` and
+`writePorts` in the call signature.
 
 ### Memory Operations
 
@@ -1280,15 +1328,15 @@ Supported stores:
   is not retained (a 64-bit value, a Python integer) carries no condition.
   `~u` on a variable read from `tl.uint32` storage is
   `2^32 - 1 - u`.
-- An int32 value converts to bf16 or fp16 with one rounding, by `.to` or by a
-  store through a narrow pointer. Integers whose width is not retained
-  (results of integer arithmetic, 64-bit values) are rejected there.
+- An integer of at most 32 bits, read from memory or computed, converts to
+  bf16, fp16 or a type parameter (`x.to(DTYPE)`) with one rounding, by `.to`;
+  a store through a narrow pointer does the same for a value read from memory.
+  That is `cvt.rn.bf16.s32`, which Triton emits for sm_90 and later. A 64-bit
+  integer converts to fp16 but not to bf16.
 - fp32 `%` is `fma(-trunc(tl.div_rn(x, y)), y, x)`, as Triton lowers it: the
   quotient is the correctly rounded `div.rn.f32`, not the `div.full.f32` of
-  `/`; it is truncated toward zero, and one fused operation follows. This is not
-  quotient is the correctly rounded `div.rn.f32` (not the `div.full.f32` of
-  `/`, so a model gives `%` a value only with its rounded-quotient field),
-  truncated toward zero, and one fused operation follows. This is not
+  `/`, so a model gives `%` a value only with its rounded-quotient field; it
+  is truncated toward zero, and one fused operation follows. This is not
   the exact remainder. The truncation is modeled through a 64-bit integer, so
   a kernel whose quotient leaves that range has no floating-point value here.
   Triton returns `x` when `y` is infinite; infinities are outside the model.
@@ -1679,9 +1727,7 @@ Supported stores:
   statement may also be written `i = i + step`), and `i` may be read afterwards, as in Triton 3.7.1. The
   same loop written in the source as `for i in range(i, n): ...; i += step`
   is an ordinary `range` loop: Triton leaves `i` undefined after it, and the
-  DSL rejects a read of `i` until it is assigned again. The lowering records
-  its loops with the internal statement `tl.lowered_while`, which source
-  kernels do not write.
+  DSL rejects a read of `i` until it is assigned again.
 - **Bool values in arithmetic follow Triton 3.7.1.** Two Bool values are
   added and subtracted in one bit, which is exclusive or; their product is
   conjunction and the negation of a Bool is itself. A Bool beside an integer
@@ -1979,10 +2025,9 @@ replace the generator's intrinsic binary32 conversion. Structural FP
 evaluation injects the same result bits through `fp32Bits`. A surrounding
 cast to fp64 retains the inner binary32 random value.
 
-External scalar seeds require a direct typed binding, for example
-`seed_arg = $((seed : Int))`, followed by
-`tl.source_integer seed_arg = tl.int32`. This metadata records source
-provenance; it does not prove native overflow safety. Symbolic block sizes
+A seed that is an argument of the kernel has the type its call gives it. State
+the type and the value in the header, `triton (seed : i32 := s) { … }`, or use
+a call signature. Symbolic block sizes
 use the fully rooted `_root_.VeriTile.Triton.Random.i32ArangeSize` adapter
 with an `ArangeSizeDomain` proof: positive, power of two and at most 2^20.
 The corresponding rooted `i32NatConstexpr` and `roundsConstexpr` adapters
@@ -2108,7 +2153,7 @@ current semantic contract.
 | Index/order ops | Limited | `tl.argmax`, `tl.argmin` with a static axis and `tl.sort` along the last dimension, over `.real` or floating-tagged tiles; arg ties return the smallest axis index, sort is ascending |
 | Broadcast | Supported | ND same-dim, scalar-to-tile, and dimension-`1` expansion |
 | Shape construction | Limited | `tl.arange`, `tl.full`, `tl.zeros`, `x[…]` of `:` and `None` at any rank, literal-axis `tl.expand_dims`, `tl.unsqueeze`, `tl.squeeze`, `tl.cat`, `tl.to_tensor` |
-| Shape/view ops | Limited | `tl.reshape`, `tl.ravel`, `tl.permute`, `tl.flip`, `tl.join`, projection-form `tl.split(x, 0|1)` |
+| Shape/view ops | Limited | `tl.reshape`, `tl.ravel`, `tl.permute`, `tl.flip`, `tl.join`, `left, right = tl.split(x)` |
 | Transpose | Supported | `tl.trans(e)` swaps trailing two axes; arbitrary static permutations use `tl.permute(e, [axes])` |
 | Matrix multiply | Supported | `tl.dot(a, b)` and accumulator form `tl.dot(a, b, acc)`; real semantics is mathematical matrix multiplication over `ℝ`, FP semantics keeps `dot`, `dotWithOptions`, `dotTyped` and `dotAcc` as opaque backend primitives with their options |
 | Bitcast | Limited | 32-bit compute payloads `tl.uint32` / `tl.int32` / `tl.float32`; constant uint32 patterns project to algorithm values, runtime bitcast is expressible but compute-only |
@@ -2209,6 +2254,7 @@ keeps its value after it.
 | A float outside the normal fp32 range assigned to a variable (`r = 1e40`) | Triton makes it an fp64 tensor, and arithmetic beside it is then fp64 arithmetic. | the literal in place |
 | `tl.static_range(a, b)` or `tl.static_range(a, b, s)` with a bound that is not a number | The loop statement counts the iterations; a start or a step known only by name would make the index an expression in it. | `tl.static_range(b - a)` with `a` added to the index |
 | A variable whose type changes in a `tl.static_range` loop with a named count | Triton unrolls the loop; with an unknown count it cannot be unrolled here, and one register has one type. | a number as the count |
+| An int64 or uint64 value converted to bf16 | Triton rounds it once on sm_90 and later, and twice, through fp32, before. The conversions of the model start from fp64, which does not hold every 64-bit integer. | `x.to(tl.float32).to(tl.bfloat16)` |
 | `tl.abs` of a Bool tensor | The operation is defined on numbers. | convert it with `.to(tl.int32)` |
 | `tl.load(...)` as a statement, its value unused | It has no effect on the result. | delete it |
 | `tl.associative_scan`, `tl.map_elementwise` | They take a function the user writes, as `tl.reduce` does. | |
@@ -2231,6 +2277,21 @@ One more needs a longer explanation:
   *Why:* the components of a tuple may differ in type and shape. Triton
   compiles one kernel for each value of a constant; one Lean definition
   covers every value, and the type of `t[K]` would depend on `K`.
+
+#### Defects: ordinary forms the DSL still rejects
+
+A comparison of about 28,000 one-form kernels with Triton 3.7.1 (2026-12-26)
+found that these compile in Triton and are rejected here with an error. Not
+all of them are corner cases, and none has a reason to stay rejected; they
+have not been worked on yet.
+
+| Kind | Forms |
+|---|---|
+| Statements | `pass`, `return` anywhere but alone in an `if`, `assert`, `a; b`, an annotated assignment `r: int = 4`, `(a, b) = (x, h)`, an expression as a statement |
+| Python expressions | `and`, `or`, `not` on numbers, `a if c else b` without braces, `**`, unary `+`, `max`, `min`, `int`, `float` of a value, `is None` |
+| Shapes and keywords | a tuple such as `(4, 2)` or `()` where only `[4, 2]` is read, `m.shape`, `x.dtype`, `m.T`, keyword names of positional arguments (`tl.exp(x=a)`, `tl.arange(start=0, end=4)`) |
+| Mixed types | a Bool beside an integer or a float, two floats of different type in a comparison, a signed and an unsigned integer in `&`, `\|`, `^`, `tl.umulhi`, `tl.join`, `tl.interleave`; a shift count wider than the value |
+| Functions | `tl.broadcast` as an expression, `triton.cdiv`, `tl.cast(x, tl.int1)`, a bitcast of 16-bit or 64-bit values, `tl.sum` of integers without an axis |
 
 Triton 3.7.1 exports 143 names from `triton.language`. A name that is in
 neither table nor a section above is meant to be accepted; if the DSL rejects
@@ -2255,9 +2316,9 @@ rejected, not ignored.
 
 ### Accepted, although Triton rejects them
 
-- **[DSL-only spellings](#dsl-only-spellings)** (`tl.toReal`, `tl.zeros` and
-  `tl.full` without a dtype, `-inf` and others). They are used to write exact
-  `.real` kernels and tests.
+- **[DSL-only spellings](#dsl-only-spellings)**: `$(K)`, `{ }`, `:=`,
+  `tl.for`, `tl.if` and `«name»`. They change how the text is
+  written, not what the kernel computes.
   *Why:* whether to remove them is open
   ([issue 310](https://github.com/VeriInfra-Lab/VeriTile/issues/310)).
 - **The same check on a named integer in `exec`.** `exec` runs a kernel whose
@@ -2298,6 +2359,11 @@ rejected, not ignored.
   *Why:* Triton compiles one kernel for each value of the constant and picks
   the type from that value. Here one kernel and one theorem cover every
   value, so the type is fixed before the value is known.
+- **`x.to(tl.bfloat16)` and `x.to(tl.float64).to(tl.bfloat16)` for an int32 or
+  uint32 `x`** are one term in the model. On sm_90 and later both round once.
+  Before sm_90 Triton rounds the first one twice, through fp32, so for a value
+  beyond 2^24 the two can differ there.
+  *Why:* the model has one semantics for every GPU, and it follows sm_90.
 - **The negation of the least int16 value, widened.** For an int16 tensor
   `h` holding -32768, `-h` and `tl.abs(h)` are -32768 in the model, and
   `(-h).to(tl.int64)` is -32768. That is the value of the LLVM IR Triton

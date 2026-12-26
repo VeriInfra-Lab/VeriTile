@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL
+import tests.lean.LoweredSource
 
 namespace VeriTile.Tests.LegacyPointerElementCast
 open VeriTile.Triton
@@ -60,13 +61,13 @@ def declaredRebound (R : RegionName) : ComputeKernel := triton (R : *fp16) {
 
 /-- error: pointer .type.element_ty cast requires known supported storage provenance -/
 #guard_msgs in
-example : ComputeKernel := triton {
+example : ComputeKernel := lowered triton {
   tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
   tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
   tl.source_helper isfinite_func(x) {
     return (_isfinited(x) if x.dtype.is_fp64() else _finitef(x.to(tl.float32)))
   }
-  value = (1.0).to(tl.float32)
+  value = tl.cast(1.0, tl.float32)
   finite = isfinite_func(value)
   copied = (finite).to(missing.type.element_ty)
 }

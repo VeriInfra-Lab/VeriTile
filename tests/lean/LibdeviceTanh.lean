@@ -6,31 +6,26 @@ namespace VeriTile.Tests.LibdeviceTanh
 open VeriTile.Triton
 
 def direct : ComputeKernel := triton {
-  x = (1.0).to(tl.float32)
+  x = tl.cast(1.0, tl.float32)
   y = libdevice.tanh(x)
 }
 def qualified : ComputeKernel := triton {
-  x = (1.0).to(tl.float32)
+  x = tl.cast(1.0, tl.float32)
   y = tl.extra.cuda.libdevice.tanh(x)
-}
-def aliasSource : ComputeKernel := triton {
-  x = (1.0).to(tl.float32)
-  y = triton_tanh(x)
 }
 /-- error: tl.tanh does not exist in Triton; use libdevice.tanh -/
 #guard_msgs in
 def intrinsic : ComputeKernel := triton {
-  x = (1.0).to(tl.float32)
+  x = tl.cast(1.0, tl.float32)
   y = tl.tanh(x)
 }
 /-- error: tl.cosh does not exist in Triton; use libdevice.cosh -/
 #guard_msgs in
 def intrinsicCosh : ComputeKernel := triton {
-  x = (1.0).to(tl.float32)
+  x = tl.cast(1.0, tl.float32)
   y = tl.cosh(x)
 }
 example : direct = qualified := rfl
-example : direct = aliasSource := rfl
 
 /-- FP execution calls the distinct, unconstrained libdevice backend. -/
 theorem backend {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)

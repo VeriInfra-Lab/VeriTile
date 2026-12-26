@@ -6,16 +6,14 @@ open VeriTile.Triton
 and masked writes, including the unmasked meaning of a None mask. -/
 def program (X Y : RegionName) (N B ITER : Nat) (readMasked writeMasked : Bool) : ComputeKernel :=
   match readMasked,writeMasked with
-  | Bool.false,Bool.false => triton (X : *fp32, Y : *fp32) {
-      tl.ports inputs=[X], outputs=[Y]
+  | Bool.false,Bool.false => ComputeKernel.withPorts [X] [Y] <| triton (X : *fp32, Y : *fp32) {
       lanes = tl.arange(0, $(B))
       x = tl.load(X + lanes)
       for «_» in range($(0), $(ITER), $(1)) {
         tl.store(Y + lanes, x)
       }
     }
-  | Bool.false,Bool.true => triton (X : *fp32, Y : *fp32) {
-      tl.ports inputs=[X], outputs=[Y]
+  | Bool.false,Bool.true => ComputeKernel.withPorts [X] [Y] <| triton (X : *fp32, Y : *fp32) {
       lanes = tl.arange(0, $(B))
       x = tl.load(X + lanes)
       mask_c = lanes < $((VeriTile.Triton.DSL.CallValue.natural32 N : Nat))
@@ -23,8 +21,7 @@ def program (X Y : RegionName) (N B ITER : Nat) (readMasked writeMasked : Bool) 
         tl.store(Y + lanes, x, mask=mask_c)
       }
     }
-  | Bool.true,Bool.false => triton (X : *fp32, Y : *fp32) {
-      tl.ports inputs=[X], outputs=[Y]
+  | Bool.true,Bool.false => ComputeKernel.withPorts [X] [Y] <| triton (X : *fp32, Y : *fp32) {
       lanes = tl.arange(0, $(B))
       active = lanes < $((VeriTile.Triton.DSL.CallValue.natural32 N : Nat))
       x = tl.load(X + lanes, mask=active, other=0.0)
@@ -32,8 +29,7 @@ def program (X Y : RegionName) (N B ITER : Nat) (readMasked writeMasked : Bool) 
         tl.store(Y + lanes, x)
       }
     }
-  | Bool.true,Bool.true => triton (X : *fp32, Y : *fp32) {
-      tl.ports inputs=[X], outputs=[Y]
+  | Bool.true,Bool.true => ComputeKernel.withPorts [X] [Y] <| triton (X : *fp32, Y : *fp32) {
       lanes = tl.arange(0, $(B))
       active = lanes < $((VeriTile.Triton.DSL.CallValue.natural32 N : Nat))
       x = tl.load(X + lanes, mask=active, other=0.0)

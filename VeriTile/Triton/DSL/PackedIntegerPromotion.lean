@@ -139,7 +139,6 @@ private partial def kind (facts : Facts) (e : TSyntax `tritonExpr) : Kind :=
   | `(tritonExpr| tl.program_id($_:tritonExpr))
   | `(tritonExpr| tl.program_id(axis=$_:num))
   | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr))=>.integer
-  | `(tritonExpr| tl.toReal($_:tritonExpr))
   | `(tritonExpr| tl.dot($_:tritonExpr, $_:tritonExpr))=>.floating
   | `(tritonExpr| $e:tritonExpr[$_:tritonIndex,*]) =>kind facts e
   | `(tritonExpr| $left:tritonExpr & $mask:num)=>
@@ -175,7 +174,7 @@ private partial def promote (facts : Facts) (raw : Syntax) : MacroM Syntax := do
         if kind facts floating==.floating then
           let some base:=viewBase floating | continue
           let target:=mkIdent (Name.str base.getId.eraseMacroScopes "dtype")
-          let converted ← `(tritonExpr| (tl.toReal($integer:tritonExpr)).to($target:ident))
+          let converted ← `(tritonExpr| ($integer:tritonExpr).to($target:ident))
           return (← if flipped then `(tritonExpr| $floating * $converted)
             else `(tritonExpr| $converted * $floating)).raw
   return raw

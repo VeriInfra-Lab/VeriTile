@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL
+import tests.lean.LoweredSource
 
 /-! Actual DSL regressions for the closed random primitive. These check the
 source-profile and precision boundary; core numerical vectors live separately.
@@ -19,30 +20,22 @@ private def finalShape? (k : ComputeKernel) : Option TileShape :=
   | some (.assign _ shape _ _) => some shape
   | _ => none
 
-def seedI32 (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def seedI32 (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   offsets = tl.arange(0, 32)
   random = tl.rand(seed_arg, offsets)
 }
 
-def seedI64 (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int64
+def seedI64 (seed : Int) : ComputeKernel := triton (seed_arg : i64 := seed) {
   offsets = tl.arange(0, 32)
   random = tl.rand(seed_arg, offsets)
 }
 
-def seedU32 (seed : Nat) : ComputeKernel := triton {
-  seed_arg = $((seed : Nat))
-  tl.source_integer seed_arg = tl.uint32
+def seedU32 (seed : Nat) : ComputeKernel := triton (seed_arg : u32 := seed) {
   offsets = tl.arange(0, 32)
   random = tl.rand(seed_arg, offsets)
 }
 
-def seedU64 (seed : Nat) : ComputeKernel := triton {
-  seed_arg = $((seed : Nat))
-  tl.source_integer seed_arg = tl.uint64
+def seedU64 (seed : Nat) : ComputeKernel := triton (seed_arg : u64 := seed) {
   offsets = tl.arange(0, 32)
   random = tl.rand(seed_arg, offsets)
 }
@@ -52,16 +45,12 @@ example (seed : Int) : finalRandProfile? (seedI64 seed) = some ⟨.i64, .i32, 10
 example (seed : Nat) : finalRandProfile? (seedU32 seed) = some ⟨.u32, .i32, 10⟩ := rfl
 theorem seedU64_profile (seed : Nat) : finalRandProfile? (seedU64 seed) = some ⟨.u64, .i32, 10⟩ := rfl
 
-def zeroPositional (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def zeroPositional (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   offsets = tl.arange(0, 32)
   random = tl.rand(seed_arg, offsets, 0)
 }
 
-def zeroKeyword (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def zeroKeyword (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   offsets = tl.arange(0, 32)
   random = tl.rand(seed_arg, offsets, n_rounds=0)
 }
@@ -69,9 +58,7 @@ def zeroKeyword (seed : Int) : ComputeKernel := triton {
 theorem zeroRounds_profile (seed : Int) : finalRandProfile? (zeroPositional seed) = some ⟨.i32, .i32, 0⟩ := rfl
 example (seed : Int) : zeroPositional seed = zeroKeyword seed := rfl
 
-def symbolicRounds (seed : Int) (rounds : Nat) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def symbolicRounds (seed : Int) (rounds : Nat) : ComputeKernel := triton (seed_arg : i32 := seed) {
   offsets = tl.arange(0, 32)
   random = tl.rand(seed_arg, offsets,
     n_rounds=$(_root_.VeriTile.Triton.Random.roundsConstexpr rounds))
@@ -80,18 +67,14 @@ def symbolicRounds (seed : Int) (rounds : Nat) : ComputeKernel := triton {
 example (seed : Int) (rounds : Nat) :
     finalRandProfile? (symbolicRounds seed rounds) = some ⟨.i32, .i32, rounds⟩ := rfl
 
-def offsetsI64 (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int64
+def offsetsI64 (seed : Int) : ComputeKernel := triton (seed_arg : i64 := seed) {
   offsets = tl.arange(0, 32).to(tl.int64)
   random = tl.rand(seed_arg, offsets)
 }
 
 example (seed : Int) : finalRandProfile? (offsetsI64 seed) = some ⟨.i64, .i64, 10⟩ := rfl
 
-def symbolicBlock (seed : Int) (B : Nat) (hB : Random.ArangeSizeDomain B) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def symbolicBlock (seed : Int) (B : Nat) (hB : Random.ArangeSizeDomain B) : ComputeKernel := triton (seed_arg : i32 := seed) {
   BLOCK_SIZE = $(_root_.VeriTile.Triton.Random.i32ArangeSize B hB)
   pid = tl.program_id(axis=0)
   block_start = pid * BLOCK_SIZE
@@ -109,9 +92,7 @@ theorem symbolicBlock_shape (seed : Int) (B : Nat) (hB : Random.ArangeSizeDomain
 example (B : Nat) (hB : Random.ArangeSizeDomain B) :
     Random.i32ArangeSize B hB = B := rfl
 
-def copyProfile (seed : Int) : ComputeKernel := triton {
-  original = $((seed : Int))
-  tl.source_integer original = tl.int64
+def copyProfile (seed : Int) : ComputeKernel := triton (original : i64 := seed) {
   copied = original
   offsets = tl.arange(0, 32)
   random = tl.rand(copied, offsets)
@@ -120,11 +101,7 @@ def copyProfile (seed : Int) : ComputeKernel := triton {
 example (seed : Int) : finalRandProfile? (copyProfile seed) = some ⟨.i64, .i32, 10⟩ := rfl
 
 -- Control-flow joins retain only profiles established in both branches.
-def branchSameProfile (left right : Int) (choose : Bool) : ComputeKernel := triton {
-  left_seed = $((left : Int))
-  tl.source_integer left_seed = tl.int64
-  right_seed = $((right : Int))
-  tl.source_integer right_seed = tl.int64
+def branchSameProfile (left right : Int) (choose : Bool) : ComputeKernel := triton (left_seed : i64 := left, right_seed : i64 := right) {
   if $((choose : Bool)) {
     seed_arg = left_seed
   } else {
@@ -134,11 +111,7 @@ def branchSameProfile (left right : Int) (choose : Bool) : ComputeKernel := trit
   random = tl.rand(seed_arg, offsets)
 }
 
-def tlBranchSameProfile (left right : Int) (choose : Bool) : ComputeKernel := triton {
-  left_seed = $((left : Int))
-  tl.source_integer left_seed = tl.int32
-  right_seed = $((right : Int))
-  tl.source_integer right_seed = tl.int32
+def tlBranchSameProfile (left right : Int) (choose : Bool) : ComputeKernel := triton (left_seed : i32 := left, right_seed : i32 := right) {
   tl.if $((choose : Bool)) {
     seed_arg = left_seed
   } else {
@@ -176,9 +149,7 @@ example (a b : Region .nat) : finalRandProfile? (unsignedLoads a b) = some ⟨.u
 example (a b : Region .int) : (signedLoads a b).inputs.length = 2 := rfl
 theorem unsignedLoads_inputs (a b : Region .nat) : (unsignedLoads a b).inputs.length = 2 := rfl
 
-def promoted (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def promoted (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   offsets = tl.arange(0, 32)
   random = tl.rand(seed_arg, offsets).to(tl.float64)
 }
@@ -203,7 +174,7 @@ private def hasFixedFP32InsideFP64 (k : ComputeKernel) : Bool :=
 theorem promoted_retainsFP32 (seed : Int) :
     hasFixedFP32InsideFP64 (promoted seed) = Bool.true := rfl
 
-/-- error: tl.rand: seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer -/
+/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
 #guard_msgs in
 def missingSeedProfile (seed : Int) : ComputeKernel := triton {
   seed_arg = $((seed : Int))
@@ -213,18 +184,14 @@ def missingSeedProfile (seed : Int) : ComputeKernel := triton {
 
 /-- error: tl.rand: offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter -/
 #guard_msgs in
-def unknownBlock (seed : Int) (B : Nat) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def unknownBlock (seed : Int) (B : Nat) : ComputeKernel := triton (seed_arg : i32 := seed) {
   offsets = tl.arange(0, $((B : Nat)))
   random = tl.rand(seed_arg, offsets)
 }
 
-/-- error: tl.rand: seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer -/
+/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
 #guard_msgs in
-def reassignClears (seed next : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def reassignClears (seed next : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   seed_arg = $((next : Int))
   offsets = tl.arange(0, 32)
   random = tl.rand(seed_arg, offsets)
@@ -232,7 +199,7 @@ def reassignClears (seed next : Int) : ComputeKernel := triton {
 
 /-- error: tl.source_integer: expected a preceding direct external Int/Nat scalar binding; computed values and aliases cannot acquire an ABI profile -/
 #guard_msgs in
-def computedAnnotation (seed : Int) : ComputeKernel := triton {
+def computedAnnotation (seed : Int) : ComputeKernel := lowered triton {
   seed_arg = $((seed : Int))
   other = seed_arg + 1
   tl.source_integer other = tl.int32
@@ -242,7 +209,7 @@ def computedAnnotation (seed : Int) : ComputeKernel := triton {
 
 /-- error: tl.source_integer: expected a preceding direct external Int/Nat scalar binding; computed values and aliases cannot acquire an ABI profile -/
 #guard_msgs in
-def aliasCannotManufactureProfile (seed : Int) : ComputeKernel := triton {
+def aliasCannotManufactureProfile (seed : Int) : ComputeKernel := lowered triton {
   original = $((seed : Int))
   copied = original
   tl.source_integer copied = tl.int64
@@ -255,14 +222,12 @@ private def i32ArangeSize (n : Nat) : Nat := n
 
 /-- error: tl.rand: offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter -/
 #guard_msgs in
-def fakeAdapter (seed : Int) (B : Nat) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def fakeAdapter (seed : Int) (B : Nat) : ComputeKernel := triton (seed_arg : i32 := seed) {
   offsets = tl.arange(0, $(i32ArangeSize B))
   random = tl.rand(seed_arg, offsets)
 }
 
-/-- error: tl.rand: seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer -/
+/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
 #guard_msgs in
 def constexprArithmeticNeedsOwnBound (a b : Nat) (ha : a < 2^31) (hb : b < 2^31) :
     ComputeKernel := triton {
@@ -273,13 +238,9 @@ def constexprArithmeticNeedsOwnBound (a b : Nat) (ha : a < 2^31) (hb : b < 2^31)
   random = tl.rand(seed_arg, offsets)
 }
 
-/-- error: tl.rand: seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer -/
+/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
 #guard_msgs in
-def branchDifferentProfile (left right : Int) (choose : Bool) : ComputeKernel := triton {
-  left_seed = $((left : Int))
-  tl.source_integer left_seed = tl.int32
-  right_seed = $((right : Int))
-  tl.source_integer right_seed = tl.int64
+def branchDifferentProfile (left right : Int) (choose : Bool) : ComputeKernel := triton (left_seed : i32 := left, right_seed : i64 := right) {
   if $((choose : Bool)) {
     seed_arg = left_seed
   } else {
@@ -289,11 +250,9 @@ def branchDifferentProfile (left right : Int) (choose : Bool) : ComputeKernel :=
   random = tl.rand(seed_arg, offsets)
 }
 
-/-- error: tl.rand: seed has no supported source integer profile; annotate a direct external scalar binding with tl.source_integer -/
+/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
 #guard_msgs in
-def branchReassignClears (seed next : Int) (choose : Bool) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def branchReassignClears (seed next : Int) (choose : Bool) : ComputeKernel := triton (seed_arg : i32 := seed) {
   if $((choose : Bool)) {
     seed_arg = $((next : Int))
   }
@@ -301,7 +260,7 @@ def branchReassignClears (seed next : Int) (choose : Bool) : ComputeKernel := tr
   random = tl.rand(seed_arg, offsets)
 }
 
-/-- error: tl.__rand_profiled is internal syntax; use tl.rand with source profiles -/
+/-- error: tl.__rand_profiled is internal to the DSL; Triton has no such name -/
 #guard_msgs in
 def directInternalProfile (seed : Int) : ComputeKernel := triton {
   seed_arg = $((seed : Int))
@@ -311,9 +270,7 @@ def directInternalProfile (seed : Int) : ComputeKernel := triton {
 
 /-- error: tl.rand: n_rounds must be a known nonnegative constexpr; use the rooted roundsConstexpr adapter for a symbolic source constexpr -/
 #guard_msgs in
-def runtimeRounds (seed : Int) (rounds : Nat) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def runtimeRounds (seed : Int) (rounds : Nat) : ComputeKernel := triton (seed_arg : i32 := seed) {
   runtime_rounds = $((rounds : Nat))
   offsets = tl.arange(0, 32)
   random = tl.rand(seed_arg, offsets, runtime_rounds)
@@ -321,9 +278,7 @@ def runtimeRounds (seed : Int) (rounds : Nat) : ComputeKernel := triton {
 
 /-- error: tl.rand: offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter -/
 #guard_msgs in
-def invalidRange (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
-  tl.source_integer seed_arg = tl.int32
+def invalidRange (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   offsets = tl.arange(0, 33)
   random = tl.rand(seed_arg, offsets)
 }

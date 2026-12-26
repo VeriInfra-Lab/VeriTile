@@ -114,7 +114,7 @@ def unknownType (X : RegionName) : ComputeKernel := triton (X : *f32) {
   v = tl.load(X)
 }
 
-/-- error: pointer `X` is declared twice -/
+/-- error: argument `X` is declared twice -/
 #guard_msgs in
 def declaredTwice (X : RegionName) : ComputeKernel := triton (X : *fp32, X : *i32) {
   v = tl.load(X)

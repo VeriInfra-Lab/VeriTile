@@ -269,7 +269,7 @@ def catReordered (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.cat(x, x, can_reorder=True)
 }
 
-/-- error: tl.cat: dtype mismatch; Triton rejects this -/
+/-- error: tl.cat: the two tensors have different element types; Triton rejects this. Convert one of them explicitly -/
 #guard_msgs in
 def catMixed (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   o = tl.arange(0, 4)

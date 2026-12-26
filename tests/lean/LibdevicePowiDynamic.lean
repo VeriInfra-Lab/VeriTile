@@ -12,7 +12,7 @@ and a same-width cast. The integer exponent is never converted to floating. -/
 def source (X : RegionName) : ComputeKernel := triton (X : *i32) {
   n = tl.load(X + $(0))
   copy = n.to(tl.int32)
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), copy)
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), copy)
 }
 
 example (X : RegionName) : (source X).surfaceBody =
@@ -24,21 +24,21 @@ example (X : RegionName) : (source X).surfaceBody =
 
 /-- Nested loads and block-pointer loads retain the same declared width. -/
 def nested (X : RegionName) : ComputeKernel := triton (X : *i32) {
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), tl.load(X + $(0)))
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), tl.load(X + $(0)))
 }
 
 def block (X : RegionName) : ComputeKernel := triton (X : *i32) {
   p = tl.make_block_ptr(base=X, shape=($(3)), strides=($(1)),
     offsets=($(0)), block_shape=($(4)), order=(0))
   n = tl.load(p, boundary_check=([0] : List Nat))
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), n)
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), n)
 }
 
 /-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *i64) {
   n = tl.load(X + $(0))
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), n)
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), n)
 }
 
 /- An int32 source cast to int64 cannot keep its original native dispatch. -/
@@ -47,27 +47,27 @@ example (X : RegionName) : ComputeKernel := triton (X : *i64) {
 example (X : RegionName) : ComputeKernel := triton (X : *i32) {
   n = tl.load(X + $(0))
   wide = n.to(tl.int64)
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), wide)
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), wide)
 }
 
 /-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *u32) {
   n = tl.load(X + $(0))
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), n)
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), n)
 }
 
 /- Native extern lookup occurs before generic floating promotion. -/
 /-- error: tl.extra.cuda.libdevice.pow: native floating-power overload requires matching fp32 or fp64 operands; cast the source operands explicitly -/
 #guard_msgs in
 example : ComputeKernel := triton {
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), (3.0).to(tl.float64))
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), tl.cast(3.0, tl.float64))
 }
 
 /-- error: tl.extra.cuda.libdevice.pow: native floating-power overload requires matching fp32 or fp64 operands; cast the source operands explicitly -/
 #guard_msgs in
 example : ComputeKernel := triton {
-  y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), (3.0).to(tl.float16))
+  y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), tl.cast(3.0, tl.float16))
 }
 
 open FP.Structural in

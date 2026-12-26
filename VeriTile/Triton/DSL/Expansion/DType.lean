@@ -150,7 +150,10 @@ declaration instead. -/
 def rejectUnknownCastTarget (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
   let some name := methodCastTargetName? stx | return
   if (← dtypeSyntaxOfName? name).isSome || (methodCastRegisterDType? env stx).isSome then return
-  if let .str _ "element_ty" := name then return
+  -- A pointer has the element type at `.dtype.element_ty`; `.element_ty` is
+  -- no member of a pointer or a tensor argument.
+  if let .str (.str _ field) "element_ty" := name then
+    if field == "dtype" || field == "type" then return
   match castTargetTensor? name with
   | some tensor =>
       Macro.throwErrorAt stx s!".to({name}): `{tensor}` is not a tensor with a known type here"

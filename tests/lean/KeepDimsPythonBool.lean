@@ -16,11 +16,11 @@ def pythonSpelling (M N : Nat) : ComputeKernel := triton {
 
 def lowercaseSpelling (M N : Nat) : ComputeKernel := triton {
   x = tl.zeros([$(M), $(N)], dtype=tl.float32)
-  a = tl.sum(x, axis=1, keep_dims=true)
-  b = tl.max(x, axis=0, keep_dims=true)
-  c = tl.min(x, keep_dims=true)
-  d = tl.sum(x, axis=1, keep_dims=false)
-  e = tl.max(x, keep_dims=false)
+  a = tl.sum(x, axis=1, keep_dims=True)
+  b = tl.max(x, axis=0, keep_dims=True)
+  c = tl.min(x, keep_dims=True)
+  d = tl.sum(x, axis=1, keep_dims=False)
+  e = tl.max(x, keep_dims=False)
 }
 
 example (M N : Nat) :

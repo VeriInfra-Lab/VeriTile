@@ -18,14 +18,12 @@ def reference (wide : Bool) : ComputeKernel :=
     .assign .real [1] "result" (.compute (.alg .fp32 (.add .real (.consSame .nil)
       (.ref .real [1] "flat") (.ref .real [1] "flat"))))]
 
-def fp32 : ComputeKernel := triton {
-  tl.param value : tl.float32
+def fp32 : ComputeKernel := triton (value : fp32) {
   unit = tl.expand_dims(value, 0)
   flat = tl.reshape(unit, [1])
   result = flat + flat
 }
-def fp64 : ComputeKernel := triton {
-  tl.param value : tl.float64
+def fp64 : ComputeKernel := triton (value : fp64) {
   unit = tl.expand_dims(value, 0)
   flat = tl.reshape(unit, [1])
   result = flat + flat

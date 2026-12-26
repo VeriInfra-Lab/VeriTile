@@ -70,9 +70,9 @@ def ComputeKernel.withScalarArguments (kernel : ComputeKernel) (args : List Scal
 namespace DSL.CallSignature
 open Lean Elab Term Meta
 
-syntax "tl.zeros(" "(" tritonExpr,* ")" ")" : tritonExpr
-syntax "tl.zeros(" "(" tritonExpr,* ")" ", " tritonDType ")" : tritonExpr
-syntax "tl.zeros(" "(" tritonExpr,* ")" ", " ident "=" tritonDType ")" : tritonExpr
+syntax "tl.zeros(" "(" tritonExpr,*,? ")" ")" : tritonExpr
+syntax "tl.zeros(" "(" tritonExpr,*,? ")" ", " tritonDType ")" : tritonExpr
+syntax "tl.zeros(" "(" tritonExpr,*,? ")" ", " ident "=" tritonDType ")" : tritonExpr
 syntax "for " ident " in " "range(0, " tritonExpr ")" " { " tritonStmt* " }" : tritonStmt
 syntax (priority := low) "for " ident " in " "range(" tritonExpr ", " tritonExpr ")" " { " tritonStmt* " }" : tritonStmt
 syntax (priority := low) "for " ident " in " "range(0, " tritonExpr ", " tritonExpr ")" " { " tritonStmt* " }" : tritonStmt

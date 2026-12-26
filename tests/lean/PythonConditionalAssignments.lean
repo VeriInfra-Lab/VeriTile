@@ -27,8 +27,7 @@ def copied (do_ Out : RegionName) (T N : Nat) (FLAG : Bool) : ComputeKernel :=
 /-- Scalar/vector constexpr choices retain their distinct types, while loop
 names, pointer advances, loads and stores remain the original instructions. -/
 theorem complete_program (do_ Out : RegionName) (T N : Nat) (FLAG : Bool) :
-    copied do_ Out T N FLAG = if FLAG then triton (do_ : *fp32, Out : *fp32) {
-      tl.ports inputs=[do_], outputs=[Out]
+    copied do_ Out T N FLAG = if FLAG then ComputeKernel.withPorts [do_] [Out] <| triton (do_ : *fp32, Out : *fp32) {
       lane = tl.arange(0, $(N))
       x = tl.load(do_ + lane)
       result = x
@@ -37,8 +36,7 @@ theorem complete_program (do_ Out : RegionName) (T N : Nat) (FLAG : Bool) :
         tl.store(pointer, result)
         pointer += $(N)
       }
-    } else triton (do_ : *fp32, Out : *fp32) {
-      tl.ports inputs=[do_], outputs=[Out]
+    } else ComputeKernel.withPorts [do_] [Out] <| triton (do_ : *fp32, Out : *fp32) {
       lane = tl.arange(0, $(N))
       x = tl.load(do_ + lane)
       result = tl.sum(x, 0)

@@ -6,15 +6,15 @@ namespace VeriTile.Tests.LibdeviceRsqrt
 open VeriTile.Triton
 
 def direct : ComputeKernel := triton {
-  x = (1.0).to(tl.float32)
+  x = tl.cast(1.0, tl.float32)
   y = libdevice.rsqrt(x)
 }
 def qualified : ComputeKernel := triton {
-  x = (1.0).to(tl.float32)
+  x = tl.cast(1.0, tl.float32)
   y = tl.extra.cuda.libdevice.rsqrt(x)
 }
 def intrinsic : ComputeKernel := triton {
-  x = (1.0).to(tl.float32)
+  x = tl.cast(1.0, tl.float32)
   y = tl.rsqrt(x)
 }
 example : direct = qualified := rfl

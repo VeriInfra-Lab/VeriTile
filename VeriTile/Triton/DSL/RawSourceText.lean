@@ -12,6 +12,59 @@ private partial def scanTriple (delimiter : Char) (escaped : Bool) : ParserFn :=
       state.setPos (context.next after)
     else scanTriple delimiter (!escaped && ch=='\\') context (state.setPos next)
 
+/-- Statements and expressions that only the lowerings write, with what a
+kernel writes instead. Names that start with `tl.__` are internal as well. -/
+private def internalNames : List (String × String) :=
+  [("tl.source_integer", "state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature"),
+   ("tl.source_alias", "give the imported function to the call, `with_triton_imports […]`"),
+   ("tl.source_helper", "give the helper function to the call, `with_triton_call … pure_functions […]`"),
+   ("tl.call_signature", "use `with_triton_call`"),
+   ("tl.lowered_while", "write the `while` loop"),
+   ("tl.implicit_store_cast", "`tl.store` converts to the element type of the pointer"),
+   ("tl.natural_view", "write an integer type"),
+   ("tl.asm_word32_operand", "write the `tl.inline_asm_elementwise` call"),
+   ("tree=", "give the reduction tree to the call, `… tree t in triton { … }`"),
+   ("storage_dtype", "write the pointer's element type")]
+
+/-- The message for a token that is an internal name. -/
+def internalName? (token : String) : Option String :=
+  let name := ((token.trimAscii.toString.splitOn "(").headD "").trimAscii.toString
+  if name.startsWith "tl.__" then some s!"{name} is internal to the DSL; Triton has no such name"
+  else (internalNames.lookup name).map fun instead =>
+    s!"{name} is internal to the DSL; Triton has no such name: {instead}"
+
+/-- Names the DSL uses between its own passes and Triton 3.7.1 does not have.
+The passes rewrite pasted text and never parse it here, so this parser only
+sees what the author wrote. -/
+private def absentNames : List (String × String) :=
+  let absent (name : String) (instead : String) :=
+    ("tl." ++ name ++ "(", "tl." ++ name ++ ": Triton 3.7.1 has no such function; " ++ instead)
+  let outside (name : String) :=
+    ("tl." ++ name ++ " ", "tl." ++ name ++ " is not Triton source; it belongs in the call signature, outside the pasted body")
+  [absent "toReal" "write x.to(tl.float32)",
+   absent "logical_and" "write a.logical_and(b), or a & b on Bool tensors",
+   absent "logical_or" "write a.logical_or(b), or a | b on Bool tensors",
+   absent "logical_not" "write `not a`",
+   ("true", "Triton source writes `True`, not `true`"),
+   ("false", "Triton source writes `False`, not `false`"),
+   absent "bitcast" "write tl.cast(x, dtype, bitcast=True) or x.to(dtype, bitcast=True)",
+   outside "region", outside "param", outside "ports"]
+
+/-- The message for a name of `absentNames` that starts at `pos`. -/
+private def absentName? (context : ParserContext) (pos : String.Pos.Raw) : Option String :=
+  let before := context.get (pos.prev context.inputString)
+  if pos.byteIdx != 0 && (before.isAlphanum || before == '_' || before == '.') then none
+  else
+    let here (name : String) :=
+      let stop : String.Pos.Raw := ⟨pos.byteIdx + name.utf8ByteSize⟩
+      let after := context.get stop
+      String.Pos.Raw.extract context.inputString pos stop == name &&
+        (name.endsWith "(" || name.endsWith " " || name.endsWith "_" ||
+          !(after.isAlphanum || after == '_'))
+    ((absentNames.find? (here ·.1)).map Prod.snd).orElse fun _ =>
+      if here "tl.__" then some "a name that starts with `tl.__` is internal to the DSL; Triton has no such name"
+      else (internalNames.find? (here ·.1)).bind (internalName? ·.1)
+
 private partial def scan (depth : Nat) (quote : Option Char) (escaped lineComment : Bool)
     (blockComment : Nat) : ParserFn := fun context state => Id.run do
   let pos := state.pos
@@ -40,6 +93,8 @@ private partial def scan (depth : Nat) (quote : Option Char) (escaped lineCommen
       if after.hasError then return after
       return scan depth none false false 0 context after
     return scan depth (some ch) false false 0 context advance
+  if ch=='t' || ch=='s' || ch=='f' then
+    if let some message := absentName? context pos then return state.mkUnexpectedErrorAt message pos
   if ch=='{' then return scan (depth+1) none false false 0 context advance
   if ch=='}' then
     if depth==1 then return advance

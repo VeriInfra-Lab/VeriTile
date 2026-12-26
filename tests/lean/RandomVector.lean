@@ -252,10 +252,8 @@ def differentShapes : ComputeKernel := triton {
 
 /-- error: tl.rand: vector seeds require the same shape as offsets: shape mismatch -/
 #guard_msgs in
-def expandingOffsets (offset : Int) : ComputeKernel := triton {
+def expandingOffsets (offset : Int) : ComputeKernel := triton (offsets : i32 := offset) {
   seeds = tl.arange(0, 8)
-  offsets = $((offset : Int))
-  tl.source_integer offsets = tl.int32
   sample = tl.rand(seeds, offsets, n_rounds=0)
 }
 

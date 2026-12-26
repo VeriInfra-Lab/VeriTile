@@ -27,15 +27,14 @@ def source (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKerne
     tl.store(Y, value)
   }
 def expected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKernel :=
-    triton (P : *i32, S : *DTYPE, Y : *DTYPE) {
-  tl.ports inputs=[P,S], outputs=[Y]
+    ComputeKernel.withPorts [P,S] [Y] <| triton (P : *i32, S : *DTYPE, Y : *DTYPE) {
   bits = $(4)
   width = $(8)
   shift = ($((VeriTile.Triton.DSL.CallValue.natural32 lane : Nat)) % width) * bits
   packed = (tl.load(P)).to(tl.int32)
   nibble = (packed >> shift) & 15
   scale = tl.load(S)
-  value = (tl.toReal(nibble)).to(DTYPE) * scale
+  value = nibble.to(DTYPE) * scale
   tl.store(Y, value)
 }
 /-- The complete program keeps signed extraction, the conversion before the
@@ -54,14 +53,13 @@ def aliasSource (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : Compute
     tl.store(Y, value)
   }
 def aliasExpected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKernel :=
-    triton (P : *i32, S : *DTYPE, Y : *DTYPE) {
-  tl.ports inputs=[P,S], outputs=[Y]
+    ComputeKernel.withPorts [P,S] [Y] <| triton (P : *i32, S : *DTYPE, Y : *DTYPE) {
   ptr = P + $(lane)
   packed = (tl.load(ptr)).to(tl.int32)
   nibble = packed & 15
   ptr = S + $(lane)
   scale = tl.load(ptr)
-  value = (tl.toReal(nibble)).to(DTYPE) * scale
+  value = nibble.to(DTYPE) * scale
   tl.store(Y, value)
 }
 /-- Pointer facts are read at the load, including the same alias rebound from
@@ -139,13 +137,12 @@ def differenceSource (dtype : FloatDType) (P Z S Y : RegionName) : ComputeKernel
     tl.store(Y, value)
   }
 def differenceExpected (dtype : FloatDType) (P Z S Y : RegionName) : ComputeKernel :=
-    triton (P : *i32, Z : *i32, S : *DTYPE, Y : *DTYPE) {
-  tl.ports inputs=[P,Z,S], outputs=[Y]
+    ComputeKernel.withPorts [P,Z,S] [Y] <| triton (P : *i32, Z : *i32, S : *DTYPE, Y : *DTYPE) {
   left = (tl.load(P)).to(tl.int32)
   right = (tl.load(Z)).to(tl.int32)
   delta = (left & 15) - (right & 15)
   scale = tl.load(S)
-  value = (tl.toReal(delta)).to(DTYPE) * scale
+  value = delta.to(DTYPE) * scale
   tl.store(Y, value)
 }
 theorem signed_difference_program (dtype : FloatDType) (P Z S Y : RegionName) :

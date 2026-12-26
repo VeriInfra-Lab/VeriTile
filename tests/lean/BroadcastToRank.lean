@@ -37,14 +37,14 @@ def number (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 #guard_msgs (error) in
 def boolean (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
-  m = tl.broadcast_to(false, [4])
+  m = tl.broadcast_to(False, [4])
   x = tl.load(X + o, mask=m, other=0.0)
 }
 
 /-- A bool tile of the same shape is written with `tl.full`. -/
 def booleanFull (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
-  m = tl.full([4], false, dtype=tl.int1)
+  m = tl.full([4], False, dtype=tl.int1)
   x = tl.load(X + o, mask=m, other=0.0)
 }
 end VeriTile.Tests.BroadcastToRank

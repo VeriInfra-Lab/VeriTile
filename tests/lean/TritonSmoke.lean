@@ -44,7 +44,7 @@ def atomicAddMaskedSmoke (outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (outReg : *fp32) {
   offs := tl.arange(0, $(N))
   mask := offs < $(N)
-  vals := tl.full([$(N)], 1)
+  vals := tl.full([$(N)], 1, dtype=tl.float32)
   tl.atomic_add($(outReg) + offs, vals, mask=mask)
 }
 
@@ -359,16 +359,13 @@ def argSortOpsSmoke (xReg idxReg outReg : RegionName) (N : Nat) : ComputeKernel 
   tl.store($(outReg) + offs, y)
 }
 
-/-- Generic shape/view surface smoke. `tl.split` is exposed as projection
-form `tl.split(x, 0|1)` because the Lean DSL does not have tuple
-destructuring syntax. -/
+/-- Generic shape/view surface smoke. -/
 def shapeViewOpsSmoke (xReg outReg : RegionName) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
   offs   := tl.arange(0, 8)
   x      := tl.load($(xReg) + offs)
   matrix := tl.reshape(x, [4, 2])
-  left   := tl.split(matrix, 0)
-  right  := tl.split(matrix, 1)
+  left, right = tl.split(matrix)
   joined := tl.join(left, right)
   perm   := tl.permute(joined, [1, 0])
   flip   := tl.flip(perm, dim = 1)
@@ -394,7 +391,7 @@ def dtypeToSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
   offs := tl.arange(0, $(N))
   x    := tl.load($(xReg) + offs)
   x32  := (x).to(tl.float32)
-  one  := (1).to(tl.float32)
+  one  := tl.cast(1, tl.float32)
   y32  := x32 + one
   y    := (y32).to(tl.float64)
   tl.store($(outReg) + offs, y)
@@ -405,7 +402,7 @@ def dtypeLoadStoreSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
   offs := tl.arange(0, $(N))
   x    := tl.load(xReg + offs)
-  y    := x + (1).to(tl.float32)
+  y    := x + tl.cast(1, tl.float32)
   tl.store($(outReg) + offs, y)
 }
 
@@ -414,7 +411,7 @@ def dtypeMaskedLoadStoreSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKern
     triton (xReg : *fp32, outReg : *fp32) {
   offs := tl.arange(0, $(N))
   mask := offs < $(N)
-  zero := (0).to(tl.float32)
+  zero := tl.cast(0, tl.float32)
   x    := tl.load(xReg + offs, mask=mask, other=zero)
   tl.store($(outReg) + offs, x, mask=mask)
 }
@@ -443,12 +440,12 @@ def rightAlignedBroadcastSmoke (M K : Nat) : ComputeKernel := triton {
 }
 
 def fp32CastComputeSmoke (N : Nat) : ComputeKernel := triton {
-  z := tl.full([$(N)], 1)
+  z := tl.full([$(N)], 1, dtype=tl.float32)
   y := tl.cast(z, tl.float32)
 }
 
 def fp32ToComputeSmoke (N : Nat) : ComputeKernel := triton {
-  z := tl.full([$(N)], 1)
+  z := tl.full([$(N)], 1, dtype=tl.float32)
   y := (z).to(tl.float32)
 }
 
@@ -518,7 +515,7 @@ example (N : Nat) :
     fp32CastComputeSmoke N =
       ComputeKernel.mk [] []
         [ ComputeStmt.assign .real [N] "z"
-            (ComputeExpr.alg (Op.full [N] (Op.const 1)))
+            (ComputeExpr.compute (ComputeOp.full [N] (ComputeOp.alg .fp32 (Op.const 1))))
         , ComputeStmt.assign .real [N] "y"
             (ComputeExpr.compute
               (ComputeOp.alg .fp32
@@ -530,7 +527,7 @@ example (N : Nat) :
     fp32ToComputeSmoke N =
       ComputeKernel.mk [] []
         [ ComputeStmt.assign .real [N] "z"
-            (ComputeExpr.alg (Op.full [N] (Op.const 1)))
+            (ComputeExpr.compute (ComputeOp.full [N] (ComputeOp.alg .fp32 (Op.const 1))))
         , ComputeStmt.assign .real [N] "y"
             (ComputeExpr.compute
               (ComputeOp.alg .fp32
@@ -1404,7 +1401,7 @@ def expandDimsRank2Smoke
 def staticRangeSmoke (N : Nat) : ComputeKernel := triton {
   acc := 0
   tl.static_range i in $(N) {
-    acc := acc + tl.toReal(i)
+    acc := acc + i
   }
 }
 
@@ -1412,7 +1409,7 @@ def staticRangeSmoke (N : Nat) : ComputeKernel := triton {
 def staticRangeLiteralSmoke : ComputeKernel := triton {
   acc := 0
   tl.static_range i in 4 {
-    acc := acc + tl.toReal(i)
+    acc := acc + i
   }
 }
 
@@ -1466,12 +1463,12 @@ example (M D : Nat) : Op .nat [M, D] :=
 
 /-! ### `tl.where` causal-mask shape (Phase C scope of issue #29)
 
-The FA-1 forward causal mask collapses to `tl.where(mask, scores, -inf)`
-at shape `[M, Bk]`. The DSL macro lifts the scalar `-inf` to the tile
+The FA-1 forward causal mask collapses to `tl.where(mask, scores, -float("inf"))`
+at shape `[M, Bk]`. The DSL macro lifts the scalar to the tile
 shape via `Op.broadcast`. -/
 
 /-- Causal-mask kernel skeleton: load Q-row block scores, mask out
-future positions with `-inf`, store back. Exercises ND `tl.where`
+future positions with minus infinity, store back. Exercises ND `tl.where`
 end-to-end. -/
 def causalMaskSmoke (sReg outReg : RegionName) (M Bk : Nat) :
     Kernel := triton (sReg : *fp32, outReg : *fp32) {
@@ -1481,7 +1478,7 @@ def causalMaskSmoke (sReg outReg : RegionName) (M Bk : Nat) :
   ptrs   := offs_m[:, None] * $(Bk) + offs_n[None, :]
   scores := tl.load($(sReg) + ptrs)
   mask   := offs_m[:, None] >= offs_n[None, :]
-  masked := tl.where(mask, scores, -inf)
+  masked := tl.where(mask, scores, -float("inf"))
   tl.store($(outReg) + ptrs, masked)
 }
 
@@ -1875,7 +1872,7 @@ def boolAntiquoteKernel (outReg : RegionName) (N : Nat) : ComputeKernel :=
 def helperExprKernel (outReg : RegionName) (N BLOCK : Nat) : ComputeKernel :=
     triton (outReg : *i32) {
   pid = tl.program_id(axis=0)
-  n = min(_div_up($(N), $(BLOCK)), $(N))
+  n = min(tl.cdiv($(N), $(BLOCK)), $(N))
   tl.store(outReg + pid, n)
 }
 

@@ -52,8 +52,7 @@ def e5Expected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *fp8
 theorem e4_keeps_floating_store (X V : RegionName) : source X V .f8e4 = e4Expected X V := rfl
 theorem e5_keeps_floating_store (X V : RegionName) : source X V .f8e5 = e5Expected X V := rfl
 
-def masked (X V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.u8, X : *fp32) {
-  tl.param n : tl.int64
+def masked (X V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.u8, X : *fp32, n : i64) {
   value = tl.load(X)
   if n > $((0 : Int)) {
     tl.store(V, value, mask=n > $((1 : Int)))
@@ -62,8 +61,7 @@ def masked (X V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.
   }
 }
 
-def maskedExpected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *u8) {
-  tl.param n : tl.int64
+def maskedExpected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *u8, n : i64) {
   value = tl.load(X)
   if n > $((0 : Int)) {
     tl.store(V, (value).to(tl.uint8), mask=n > $((1 : Int)))
@@ -83,8 +81,7 @@ def rebind (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8
 
 /-- error: dtype constexpr assignment under runtime control flow -/
 #guard_msgs in
-def dynamicConstant (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8) {
-  tl.param n : tl.int64
+def dynamicConstant (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8, n : i64) {
   if n > $((0 : Int)) {
     width : tl.constexpr = V.dtype.element_ty.primitive_bitwidth
   }
@@ -92,8 +89,7 @@ def dynamicConstant (V : RegionName) : ComputeKernel := triton (dtype V := Sourc
 
 /-- error: dtype pointer aliases cannot be rebound under runtime control flow -/
 #guard_msgs in
-def branchAlias (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8) {
-  tl.param n : tl.int64
+def branchAlias (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8, n : i64) {
   if n > $((0 : Int)) {
     p = V + $(0)
   }

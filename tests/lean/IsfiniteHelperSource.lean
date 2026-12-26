@@ -1,5 +1,6 @@
 import VeriTile.Triton.DSL
 import VeriTile.Meta.StatementAudit
+import tests.lean.LoweredSource
 
 /-! Source-helper dispatch and rejection regressions. -/
 namespace VeriTile.Tests.IsfiniteHelperSource
@@ -9,7 +10,7 @@ syntax "finiteHelperSource%" "[" tritonDType "]" : term
 set_option hygiene false in
 macro_rules
   | `(finiteHelperSource%[$storage:tritonDType]) =>
-    `(fun (input : RegionName) => triton (input : *$storage) {
+    `(fun (input : RegionName) => lowered triton (input : *$storage) {
       tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
       tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
       tl.source_helper isfinite_func(x) {
@@ -50,7 +51,7 @@ theorem pointer_type_matches_dtype (input : RegionName) :
     typeSpelling input = dtypeSpelling input := rfl
 
 def boolIdentity := triton {
-  value = true
+  value = True
   copied = value.to(tl.int1)
 }
 
@@ -60,7 +61,7 @@ theorem bool_identity_cast : boolIdentity.surfaceBody.getLast? = some
 -- A variable assigned a Python float is an fp32 tensor in Triton, so the
 -- helper's dtype test is decided and the fp32 branch is taken.
 #guard_msgs in
-example : ComputeKernel := triton {
+example : ComputeKernel := lowered triton {
   tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
   tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
   tl.source_helper isfinite_func(x) {
@@ -72,7 +73,7 @@ example : ComputeKernel := triton {
 
 /-- error: finite helper call lacks the matching declared source extern alias -/
 #guard_msgs in
-example : ComputeKernel := triton {
+example : ComputeKernel := lowered triton {
   tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
   tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
   tl.source_helper isfinite_func(x) {
@@ -82,7 +83,7 @@ example : ComputeKernel := triton {
 
 /-- error: finite helper dtype predicate must inspect its declared parameter -/
 #guard_msgs in
-example : ComputeKernel := triton {
+example : ComputeKernel := lowered triton {
   tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
   tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
   tl.source_helper isfinite_func(x) {
@@ -92,7 +93,7 @@ example : ComputeKernel := triton {
 
 /-- error: finite helper narrow branch requires its explicit float32 cast -/
 #guard_msgs in
-example : ComputeKernel := triton {
+example : ComputeKernel := lowered triton {
   tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
   tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
   tl.source_helper isfinite_func(x) {
@@ -102,7 +103,7 @@ example : ComputeKernel := triton {
 
 /-- error: finite helper and extern names cannot be rebound, aliased, or used outside direct calls -/
 #guard_msgs in
-example : ComputeKernel := triton {
+example : ComputeKernel := lowered triton {
   tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
   tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
   tl.source_helper isfinite_func(x) {
@@ -111,7 +112,7 @@ example : ComputeKernel := triton {
   isfinite_func = 1.0
 }
 
-/-- error: finite helper resolved calls are internal syntax -/
+/-- error: tl.__finite_helper_resolved is internal to the DSL; Triton has no such name -/
 #guard_msgs in
 example : ComputeKernel := triton {
   value = tl.__finite_helper_resolved(1.0)

@@ -22,8 +22,7 @@ def pasted (X Y : RegionName) (B : Nat) : ComputeKernel :=
     tl.store(Y + offsets, y, mask=offsets < B)
   }
 
-def expanded (X Y : RegionName) (B : Nat) : ComputeKernel := triton (X : *i8, Y : *fp16) {
-  tl.param gain : tl.float32
+def expanded (X Y : RegionName) (B : Nat) : ComputeKernel := triton (X : *i8, Y : *fp16, gain : fp32) {
   offsets = tl.arange(0, B).to(tl.int64)
   x = tl.load(X + offsets)
   y = x * gain
@@ -142,15 +141,6 @@ def missingPointer (X : RegionName) : ComputeKernel :=
 def duplicate : ComputeKernel :=
   with_triton_signature ({scalars := [("gain",.fp32),("gain",.fp64)]} : Triton.CallSignature) in
   triton { y = gain }
-
-/-- error: pointer types belong in the call signature, outside the pasted body -/
-#guard_msgs in
-def bodyMetadata (X Y : RegionName) : ComputeKernel :=
-  with_triton_signature signature in
-  triton {
-    tl.region X = tl.int8
-    x = tl.load(X)
-  }
 
 /-- error: pointer parameter p is missing from the call signature -/
 #guard_msgs in

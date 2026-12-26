@@ -10,11 +10,11 @@ def literal : ComputeKernel := triton { z = 0.0 }
 theorem exact_literal : builtin = literal := rfl
 
 def masked (x : RegionName) : ComputeKernel := triton (x : *bf16) {
-  v = tl.load(x, mask = true, other = float(0))
+  v = tl.load(x, mask = True, other = float(0))
 }
 
 def maskedLiteral (x : RegionName) : ComputeKernel := triton (x : *bf16) {
-  v = tl.load(x, mask = true, other = 0.0)
+  v = tl.load(x, mask = True, other = 0.0)
 }
 
 theorem masked_other (x : RegionName) : masked x = maskedLiteral x := rfl
@@ -23,7 +23,7 @@ theorem masked_other (x : RegionName) : masked x = maskedLiteral x := rfl
 #guard_msgs in
 def unsupportedInteger : ComputeKernel := triton { z = float(9007199254740993) }
 
-/-- error: random source helper requires an explicit tl.source_helper binding -/
+/-- error: pretend_float: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def unboundAlias : ComputeKernel := triton { z = pretend_float(0) }
 

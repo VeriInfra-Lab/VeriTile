@@ -1,5 +1,6 @@
 import VeriTile.Triton.DSL.PythonFullConstructors
 import VeriTile.Triton.DSL.WelfordSource
+import tests.lean.LoweredSource
 
 namespace VeriTile.Tests.OrderedSumReference
 open VeriTile.Triton
@@ -15,7 +16,7 @@ def signature : CallSignature where
 streaming accumulation, and the result retains both singleton axes. -/
 def reference (X Y : RegionName) (N B : Nat) (tree : DSL.WelfordSource.Tree B) : ComputeKernel :=
   let XBLOCK : Nat := 1
-  with_triton_call signature call_args [N := N] in triton {
+  lowered_call signature call_args [N := N] in "{
     acc = tl.full([1, B], 0, tl.float32)
     for base in range(0, N, B):
       lane = base + tl.arange(0, B)[None, :]
@@ -23,5 +24,5 @@ def reference (X Y : RegionName) (N B : Nat) (tree : DSL.WelfordSource.Tree B) :
       acc = acc + value
     total = tl.reshape(tl.sum(acc, axis=1, tree=$(tree), keep_dims=true), [1])[:, None]
     tl.store(Y + tl.arange(0, 1)[:, None], total, None)
-  }
+  }"
 end VeriTile.Tests.OrderedSumReference

@@ -16,7 +16,7 @@ def halfSource (M N : Nat) : ComputeKernel := triton {
   x = tl.zeros([$(M), $(N)], dtype=tl.float16)
   whole = tl.sum(x)
   rows = tl.sum(x, axis=1)
-  kept = tl.sum(x, keep_dims=true)
+  kept = tl.sum(x, keep_dims=True)
   promoted = tl.sum(x, dtype=tl.float32)
   explicitNone = tl.sum(x, axis=None)
 }

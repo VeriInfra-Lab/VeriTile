@@ -7,7 +7,7 @@ def dotSource (A B : RegionName) : ComputeKernel := triton (A : *fp32, B : *fp32
   i = tl.arange(0, 16)
   a = tl.load(A + i[:, None] * 16 + i[None, :])
   b = tl.load(B + i[:, None] * 16 + i[None, :])
-  score = tl.dot(a, b, allow_tf32=false)
+  score = tl.dot(a, b, allow_tf32=False)
   square = score * score
 }
 
@@ -29,8 +29,8 @@ def reboundSource (dtype : FloatDType) (A B Z S : RegionName) (count : Nat) : Co
   scales = tl.load(S)
   nibble = (b >> $(count)) & 15
   zeros = (zeros >> $(count)) & 15
-  zeros = tl.toReal(zeros).to(DTYPE) * scales
-  b = (tl.toReal(nibble).to(DTYPE) * scales).to(a.dtype)
+  zeros = zeros.to(DTYPE) * scales
+  b = (nibble.to(DTYPE) * scales).to(a.dtype)
 }
 
 def isFloatAssignment (dtype : TileDType) : Option ComputeStmt → Bool

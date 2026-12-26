@@ -1590,6 +1590,13 @@ namespace ComputeKernel
 def fromKernelBody (inputs outputs : List RegionName) (body : List Stmt) : ComputeKernel :=
   ComputeKernel.mk inputs outputs (body.map ComputeStmt.alg)
 
+/-- The kernel with a stated ordered interface, for regions the body does not
+access or an order other than the order of its accesses. A Triton body has no
+such declaration, so it stands outside:
+`ComputeKernel.withPorts [X] [Y] <| triton (X : *fp32, Y : *fp32) { … }`. -/
+@[reducible] def withPorts (inputs outputs : List RegionName) : ComputeKernel → ComputeKernel
+  | .mk _ _ body => .mk inputs outputs body
+
 /-- Fallible projection from the compute-facing kernel surface to the algorithm
 kernel surface. -/
 def toAlgorithm? : ComputeKernel → Except EraseDTypeError AlgKernel

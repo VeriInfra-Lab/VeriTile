@@ -11,8 +11,8 @@ def inferred (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32)
   tl.store(O, value)
 }
 
-def declared (X O Unused : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
-  tl.ports inputs=[Unused, X, X], outputs=[O, Unused]
+def declared (X O Unused : RegionName) : ComputeKernel := ComputeKernel.withPorts [Unused, X, X] [O, Unused] <|
+    triton (X : *fp32, O : *fp32) {
   p = X + $(1)
   value = tl.load(p)
   tl.store(O, value)
@@ -22,14 +22,14 @@ example (X O Unused : RegionName) :
     declared X O Unused =
       .mk [Unused, X, X] [O, Unused] (inferred X O).surfaceBody := rfl
 
-def empty (Unused : RegionName) : ComputeKernel := triton {
-  tl.ports inputs=[], outputs=[Unused]
+def empty (Unused : RegionName) : ComputeKernel := ComputeKernel.withPorts [] [Unused] <|
+    triton {
 }
 
 example (Unused : RegionName) : empty Unused = .mk [] [Unused] [] := rfl
 
-def typed (X : Region .fp32) (O : RegionName) : ComputeKernel := triton (O : *fp32) {
-  tl.ports inputs=[X.cast], outputs=[O]
+def typed (X : Region .fp32) (O : RegionName) : ComputeKernel := ComputeKernel.withPorts [X.cast] [O] <|
+    triton (O : *fp32) {
   value = tl.load(X)
   tl.store(O, value)
 }
@@ -49,8 +49,8 @@ def legacy (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
 }
 
 def annotated (X O : RegionName) (unused : Region .fp32) : ComputeKernel :=
+    ComputeKernel.withPorts [X, (unused : Region .fp32).cast] [O] <|
     triton (X : *fp32, O : *fp32) {
-  tl.ports inputs=[X, (unused : Region .fp32).cast], outputs=[O]
   value = tl.load(X)
   tl.store(O, value)
 }
@@ -59,11 +59,11 @@ example (X O : RegionName) (unused : Region .fp32) :
     annotated X O unused =
       .mk [X, unused.cast] [O] (legacy X O).surfaceBody := rfl
 
-/-- error: triton: only one top-level tl.ports declaration is allowed -/
+/-- error: Triton has no `tl.ports`: state the ports outside the body, `ComputeKernel.withPorts [X] [Y] <| triton (…) { … }`, or in the call signature -/
 #guard_msgs in
-def duplicate : ComputeKernel := triton {
-  tl.ports inputs=[], outputs=[]
-  tl.ports inputs=[], outputs=[]
+def written (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
+  tl.ports inputs=[X], outputs=[O]
+  tl.store(O, tl.load(X))
 }
 
 end KernelPortMetadataTests

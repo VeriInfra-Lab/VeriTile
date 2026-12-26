@@ -9,18 +9,18 @@ namespace FPLibdeviceExpTests
 open VeriTile Triton FP.Structural
 
 def mixed : ComputeKernel := triton {
-  e := libdevice.exp(1) + tl.exp(1)
+  e := libdevice.exp(1.0) + tl.exp(1.0)
 }
 
 def qualified : ComputeKernel := triton {
-  e := tl.extra.cuda.libdevice.exp(1) + tl.exp(1)
+  e := tl.extra.cuda.libdevice.exp(1.0) + tl.exp(1.0)
 }
 
 theorem aliases_match : qualified = mixed := rfl
 
 theorem nested_symbols_preserved : mixed.surfaceBody = [
     .assign .real [] "e" (.alg (.add .real .nil
-      (.libdeviceExp (.const 1)) (.exp (.const 1))))] := rfl
+      (.libdeviceExp (.const 1.0)) (.exp (.const 1.0))))] := rfl
 
 def mixedFP32 : ComputeKernel :=
   let x : RegionName := "x"
