@@ -18,6 +18,10 @@ def Profile.algebra {α : Type} (profile : Profile) (M : Algebra α) (plans : Sc
   let base := if profile.fp32SumTrees then ScalarReduction.algebra M plans else M
   base.withDefaultPrecision profile.defaultPrecision
 
+instance {α : Type} (profile : Profile) (M : Algebra α) [h : M.ExactInt] (plans : Schedules) :
+    (profile.algebra M plans).ExactInt := by
+  unfold Profile.algebra; split <;> exact ⟨h.int_eq⟩
+
 def fp32 : Profile := ⟨.fp32, true⟩
 
 structure IO₁ₓ₂ where
@@ -30,7 +34,7 @@ receives schedules as data and can explicitly expand their intermediate trees.
 It receives no floating values, operation interpretation or equality oracle. -/
 def Equivalent₁ₓ₂ (R : Spec.Assumptions GuardedFragment) (lhs rhs : IO₁ₓ₂) : Prop :=
   IO₁ₓ₂PrivateScratch lhs.io ∧ IO₁ₓ₂PrivateScratch rhs.io ∧
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (D : Domain α), Models R M D →
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α), Models R M D →
     ∀ (plans : Schedules) (s : State α), (lhs.domain plans).Holds M D s →
       ∃ a b, Structural.exec (lhs.profile.algebra M plans) lhs.io.kernel s = some a ∧
         Structural.exec (rhs.profile.algebra M plans) rhs.io.kernel s = some b ∧
@@ -42,7 +46,7 @@ theorem Equivalent₁ₓ₂.ofStructural (R : Spec.Assumptions GuardedFragment) 
     (hp : lhs.profile = rhs.profile) (h : Structural.IO₁ₓ₂Equiv lhs.io rhs.io) :
     Equivalent₁ₓ₂ R lhs rhs := by
   refine ⟨h.1, h.2.1, ?_⟩
-  intro α _ M _ _ plans s _
+  intro α _ M _ _ _ plans s _
   simpa only [← hp] using h.2.2 α (lhs.profile.algebra M plans) s
 
 instance : Spec.ProgramSyntax IO₁ₓ₂ where
@@ -63,7 +67,7 @@ structure IO₃ where
 
 def Equivalent₃ (R : Spec.Assumptions GuardedFragment) (lhs rhs : IO₃) : Prop :=
   PrivateScratch lhs.io ∧ PrivateScratch rhs.io ∧
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (D : Domain α), Models R M D →
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α), Models R M D →
     ∀ (plans : Schedules) (s : State α), (lhs.domain plans).Holds M D s →
       ∃ a b, Structural.exec (lhs.profile.algebra M plans) lhs.io.kernel s = some a ∧
         Structural.exec (rhs.profile.algebra M plans) rhs.io.kernel s = some b ∧
@@ -76,7 +80,7 @@ theorem Equivalent₃.ofStructural (R : Spec.Assumptions GuardedFragment) {lhs r
     (hp : lhs.profile = rhs.profile) (h : Structural.IO₃Equiv lhs.io rhs.io) :
     Equivalent₃ R lhs rhs := by
   refine ⟨h.1, h.2.1, ?_⟩
-  intro α _ M _ _ plans s _
+  intro α _ M _ _ _ plans s _
   simpa only [← hp] using h.2.2 α (lhs.profile.algebra M plans) s
 
 instance : Spec.ProgramSyntax IO₃ where
@@ -96,7 +100,7 @@ structure IO₁ where
 
 def Equivalent₁ (R : Spec.Assumptions GuardedFragment) (lhs rhs : IO₁) : Prop :=
   IO₁PrivateScratch lhs.io ∧ IO₁PrivateScratch rhs.io ∧
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (D : Domain α), Models R M D →
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α), Models R M D →
     ∀ (plans : Schedules) (s : State α), (lhs.domain plans).Holds M D s →
       ∃ a b, Structural.exec (lhs.profile.algebra M plans) lhs.io.kernel s = some a ∧
         Structural.exec (rhs.profile.algebra M plans) rhs.io.kernel s = some b ∧
@@ -109,7 +113,7 @@ theorem Equivalent₁.ofStructural (R : Spec.Assumptions GuardedFragment) {lhs r
     (hp : lhs.profile = rhs.profile) (h : Structural.IO₁Equiv lhs.io rhs.io) :
     Equivalent₁ R lhs rhs := by
   refine ⟨h.1, h.2.1, ?_⟩
-  intro α _ M _ _ plans s _
+  intro α _ M _ _ _ plans s _
   simpa only [← hp] using h.2.2 α (lhs.profile.algebra M plans) s
 
 instance : Spec.ProgramSyntax IO₁ where

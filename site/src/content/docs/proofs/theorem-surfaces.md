@@ -3,7 +3,8 @@ title: "Examples Theorem Surface Style"
 ---
 
 Correctness against a formula uses real semantics (`Spec.Real claim`).
-Implementation equivalence uses `lhs ≡[R] rhs` (`open scoped VeriTile.Spec`):
+Implementation equivalence uses `original ≡[M, R] candidate`
+(`open scoped VeriTile.Spec`), with `M : TritonConfig` as in `⊨[M]`:
 strict model certificates and two-gates-admitted experimental assumptions
 justify the numerical steps, and Lean checks their composition.
 The rule model `R` holds the experiment configuration and admission records;
@@ -21,7 +22,7 @@ public compute-facing APIs. See
 [`CorrectnessSurfaces.md`](/VeriTile/proofs/correctness-surfaces/) for the full user guide.
 
 - **Worked-example and benchmark headlines** use `Spec.Real (io ⊨ formula)`
-  for independent mathematical correctness and `original ≡[R] candidate` for
+  for independent mathematical correctness and `original ≡[M, R] candidate` for
   FP equivalence. IO judgments retain addressing, execution and frame conditions;
   FP views retain precision, domains and experimental `R`.
   Historical `⊨[R]` uses with `RoundingModel` retain their cast/store meaning.
@@ -36,7 +37,7 @@ public compute-facing APIs. See
   writes-equality on the two final memories outside declared scratch regions),
   the pointwise `ComputeRefine.RefinesAt_without_Rounding`,
   `ComputeRefine.Post`, or `ComputeRefine.General`. Floating-point kernel
-  equivalence uses only `original ≡[R] candidate` from `VeriTile.Spec`.
+  equivalence uses only `original ≡[M, R] candidate` from `VeriTile.Spec`.
 - Rounding-aware single-kernel claims use `ComputeRefine.Realizes`, whose
   expected outputs depend on `RoundingModel`. No two-kernel claim is stated
   under a `RoundingModel`. These abstract cast/store contracts do not imply

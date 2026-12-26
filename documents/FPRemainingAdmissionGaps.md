@@ -86,14 +86,15 @@ load before widening to the FP64 operands of its local relation.
   typed FP operations, casts, FMA distinctions, order, masks and stores.
 - An empty `R` derives no arithmetic rewrite. The printer lists the rows a proof uses.
 - Experimental relations retain their exact precision, implementation and
-  operand guards. Their conditional `≡[R]` conclusions are not unconditional
+  operand guards. Their conditional `≡[M, R]` conclusions are not unconditional
   IEEE bit equalities or whole-kernel error bounds. Finite input leaves alone
   do not establish finite intermediate sums, reciprocals or rewrite operands.
 - ADD-ZERO is experimental on the finite domain, including -0: nearest-even
   addition gives `(-0) + (+0) = +0`.
 - COUNT-ZERO and bounded COUNT-SUCCESSOR have accepted reports that no relation uses. Welford
-  retains `0 < N <= 2^24`; LayerNorm retains `N <= 2^24` and covers empty output
-  rows. An unrestricted successor-conversion identity is not available.
+  and LayerNorm retain `0 < N`; no bound on the count is a premise, since a
+  standard launch keeps the row inside its window. An unrestricted
+  successor-conversion identity is not available.
 - Guarded log-exp returns its input only when `0.5 < abs(a) <= 80`; otherwise it
   keeps the original log-exp computation. Guarded log-product keeps the product
   log when `0.5 <= fp32(a*b) <= 2` and splits outside that interval. These branches

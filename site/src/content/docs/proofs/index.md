@@ -10,7 +10,7 @@ honest.
 ## In this section
 
 - [Theorem surfaces](/VeriTile/proofs/theorem-surfaces/) — the top-level shapes
-  (`Spec.Real` and `original ≡[R] candidate`) and the lower-level
+  (`Spec.Real` and `original ≡[M, R] candidate`) and the lower-level
   `ComputeCorrect` / `ComputeRefine` interfaces that support them.
 - [Correctness surfaces](/VeriTile/proofs/correctness-surfaces/) — surface-by-surface
   guide for picking the right one for a given kernel/spec relationship.

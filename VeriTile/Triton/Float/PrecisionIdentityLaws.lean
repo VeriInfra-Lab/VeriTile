@@ -26,6 +26,8 @@ This adapter is explicit: arbitrary structural algebras need not obey it. -/
 def sourceCopies {α : Type} (M : Algebra α) : Algebra α :=
   { M with cast := fun p src dst x => if src = dst then x else M.cast p src dst x }
 
+instance {α : Type} (M : Algebra α) [h : M.ExactInt] : (sourceCopies M).ExactInt := ⟨h.int_eq⟩
+
 @[simp] theorem sourceCopies_cast_same {α : Type} (M : Algebra α)
     (p : Option ComputeDType) (d : FloatDType) (x : α) :
     (sourceCopies M).cast p d d x = x := by simp [sourceCopies]

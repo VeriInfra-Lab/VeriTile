@@ -15,7 +15,7 @@ integer result lies in its type; under it all modes agree
 -/
 
 import VeriTile.Triton.Float.RoundingModel
-import VeriTile.Triton.Core.Ast
+import VeriTile.Triton.Core.LoopEnds
 
 namespace VeriTile.Triton
 
@@ -53,15 +53,9 @@ def withInt (M : MachineModel) (m : IntMode) : MachineModel := { M with int := m
 @[simp] theorem withInt_round (M : MachineModel) (m : IntMode) : (M.withInt m).round = M.round := rfl
 @[simp] theorem withInt_int (M : MachineModel) (m : IntMode) : (M.withInt m).int = m := rfl
 
-/-- Whether `for i in range(start, stop, step)` ends at `stop`. Triton 3.7.1
-lowers the loop to `scf.for`, whose LLVM form adds the step to the int32
-index with a wrapping `add`, unchecked even with `debug=True`, and goes on
-while the sum is below `stop`. A loop whose last index plus the step passes
-2^31 - 1 does not end at `stop`, and the machine modes give it no value. The
-exact mode always ends it at `stop`. A loop with int64 bounds has an int64
-index in Triton; the condition is stronger than it needs to be there. -/
+/-- Whether a `range` loop ends at `stop` in this model (`IntMode.LoopEnds`). -/
 def LoopEnds (M : MachineModel) (start stop : Int) (step : Nat) : Prop :=
-  M.int = .exact ∨ stop ≤ start ∨ start + step * ((stop - start - 1) / step + 1) < 2 ^ 31
+  M.int.LoopEnds start stop step
 
 instance (M : MachineModel) (start stop : Int) (step : Nat) :
     Decidable (M.LoopEnds start stop step) := by

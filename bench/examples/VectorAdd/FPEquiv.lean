@@ -16,8 +16,9 @@ open VeriTile.Triton (BlockSize)
 
 /-- The bound input cells are not needed for this rewrite: commutation holds on all Ext values,
 including non-finite values and inactive lanes. The actual stores and frame are proved above. -/
-specification equivalence (B : Nat) (hBlock : BlockSize B) (R : Rules) : original B ≡[R] candidate B :=
-  equivalence_proof (hBlock := hBlock.pow) (hBlock' := hBlock.le) B R
+specification equivalence (B : Nat) (M : TritonConfig) (R : Rules) :
+    original B ≡[M, R] candidate B :=
+  equivalence_proof B M R
 
 #axiomsClean equivalence
 end

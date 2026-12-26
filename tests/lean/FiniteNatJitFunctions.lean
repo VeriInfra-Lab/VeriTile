@@ -30,7 +30,7 @@ def caller (x : Nat) (diagonal : Bool) : ComputeKernel :=
 The arbitrary backend receives the same original integer operations. The
 int32 sum `x + 1` is checked, so `x` lies below 2^31 - 1; it is a computed
 int32 value and is held signed, while the argument `x` itself is natural. -/
-theorem both_stages {α : Type} [Inhabited α] (M : Algebra α)
+theorem both_stages {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x : Nat) (hx : x + 1 < 2147483648) (diagonal : Bool) (s : State α) :
     ∃ t, exec M (caller x diagonal) s=some t ∧
       (if diagonal then t.regs .int [] "hi"=some (fun _=>((x+1 : Nat) : Int))
@@ -43,7 +43,7 @@ theorem both_stages {α : Type} [Inhabited α] (M : Algebra α)
 
 /-- Python's integer zero must never enter the floating register channel
 when tuple assignment is lowered through helper temporaries. -/
-theorem integer_zero {α : Type} [Inhabited α] (M : Algebra α)
+theorem integer_zero {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x : Nat) (s : State α) :
     ∃ t, exec M (caller x Bool.false) s=some t ∧
       t.regs .int [] "lo"=some (fun _=>0) := by
@@ -70,7 +70,7 @@ def nestedCaller (x : Nat) (diagonal : Bool) : ComputeKernel :=
 
 /-- A constexpr test inside a loop is static even for an arithmetic backend
 that supplies no floating equality operation. Both caller stages are checked. -/
-theorem nested_stages {α : Type} [Inhabited α] (M : Algebra α)
+theorem nested_stages {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x : Nat) (hx : x + 4 < 2147483648) (diagonal : Bool) (s : State α) :
     ∃ t, exec M (nestedCaller x diagonal) s=some t ∧
       t.regs .int [] "output"=some (fun _=>if diagonal then ((x+2 : Nat) : Int) else ((x+4 : Nat) : Int)) := by
@@ -105,7 +105,7 @@ def widthsCaller (x : Nat) (diagonal : Bool) : ComputeKernel :=
 
 /-- The uint32 interval retains the unsigned integer channel; values beyond
 the int32 intervals retain signed 64-bit values. -/
-theorem literal_widths {α : Type} [Inhabited α] (M : Algebra α)
+theorem literal_widths {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x : Nat) (diagonal : Bool) (s : State α) :
     ∃ t, exec M (widthsCaller x diagonal) s=some t ∧
       (∃ a, t.regs .nat [] "a"=some a) ∧

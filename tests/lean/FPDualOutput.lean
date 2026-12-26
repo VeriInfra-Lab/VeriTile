@@ -42,7 +42,7 @@ def reverseIO : KernelIO₁ₓ₂ :=
 private theorem reordered : IO₁ₓ₂Equiv forwardIO reverseIO := by
   refine ⟨by simp [IO₁ₓ₂PrivateScratch, forwardIO],
     by simp [IO₁ₓ₂PrivateScratch, reverseIO, forwardIO], ?_⟩
-  intro α _ M s
+  intro α _ M _ s
   simp [forwardIO, reverseIO, forwardKernel, reverseKernel,
     ComputeKernel.surfaceBody, FP.Structural.exec, run, step, evalExpr, evalOp_unfold, store,
     ofFloat, toFloat, TileShape.allIndices, State.write, IO₁ₓ₂Outputs, IO₁ₓ₂Frame]
@@ -139,6 +139,8 @@ private def M : Algebra Nat where
   fp32Load := id
   reduceMax := fun _ _ _ _ _ => 0
   reduceSum := fun _ _ _ _ _ => 0
+
+private instance : M.ExactInt := ⟨rfl⟩
 
 private def initial : State Nat where
   mem := fun _ _ => .mk .real 0

@@ -32,7 +32,7 @@ def source (mode : String) : ComputeKernel :=
         result = result + tl.full((), 10, tl.int64)
   }
 
-theorem actual_value {α : Type} [Inhabited α] (M : Algebra α) (mode : String) (s : State α) :
+theorem actual_value {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (mode : String) (s : State α) :
     ∃ t, exec M (source mode) s=some t ∧
       t.regs .int [] "result"=some (fun _ =>
         (if mode=="three" then 7 else if mode=="one" then 2 else 14) +

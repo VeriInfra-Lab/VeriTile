@@ -19,6 +19,8 @@ def plans : Plans where
 
 def back : Algebra Ext := FP.ScalarReduction.algebra (algebraOf N plans) plans.sums
 
+instance : back.ExactInt := ⟨rfl⟩
+
 /-! Arithmetic in the fp32 slot is exact. -/
 theorem back_add (a b : ℝ) : back.binary (some .fp32) .real .add (.fin a) (.fin b) = .fin (a + b) := by
   simp [back, FP.ScalarReduction.algebra, algebraOf, Rounding.apply, nearestExactSingle, exactSingle, arith, format, nearest, kindFormat, binaryExact, Ext.add]

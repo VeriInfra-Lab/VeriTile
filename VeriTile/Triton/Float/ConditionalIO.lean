@@ -26,7 +26,7 @@ structure ConditionalIO₁ extends IO₁ where
 def ConditionalEquivalent₁ (R : Spec.Assumptions GuardedFragment)
     (lhs rhs : ConditionalIO₁) : Prop :=
   IO₁PrivateScratch lhs.io ∧ IO₁PrivateScratch rhs.io ∧
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (D : Domain α), Models R M D →
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α), Models R M D →
     (∀ c ∈ lhs.comparisons, c.Supported M) →
     ∀ (plans : Schedules) (s : State α), (lhs.domain plans).Holds M D s →
       ∃ a b, Structural.exec (lhs.profile.algebra M plans) lhs.io.kernel s = some a ∧

@@ -37,7 +37,7 @@ def rowSum {α : Type} (M : Algebra α) (xs : Fin B → α) : α :=
 def normalizedValue {α : Type} (M : Algebra α) (xs : Fin B → α) (i : Fin B) : α :=
   M.cast none .real .bf16 (M.binary (some .fp32) .real .div (xs i) (rowSum M xs))
 
-theorem naive_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem naive_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem x (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec M (naive_softmaxKernel x y B) s = some t ∧
@@ -61,7 +61,7 @@ theorem naive_run {α : Type} [Inhabited α] (M : Algebra α)
 
 /-- Max reduction requires a nonempty source row. No max property is needed
 for this execution theorem, and input/output aliasing is allowed. -/
-theorem stable_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem stable_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (xs : Fin B → α) (s : State α)
     (hx : ∀ i : Fin B, M.fp32Load ((s.mem x (s.pids 0 * B + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec M (stable_softmaxKernel x y B) s = some t ∧
@@ -116,6 +116,9 @@ layout-dependent addition schedule explicit and the max interpretation opaque. -
 def engine {α : Type} (M : Algebra α) (plans : Schedules) : Algebra α :=
   FP.Scheduled.fp32.algebra M plans
 
+instance {α : Type} (M : Algebra α) [M.ExactInt] (plans : Schedules) : (engine M plans).ExactInt := by
+  unfold engine; infer_instance
+
 def rowPlan (plans : Schedules) (B : Nat) : ReductionPlan B :=
   plans (some .fp32) [B] ⟨0, by simp⟩ Bool.false PUnit.unit
 
@@ -128,12 +131,12 @@ def rowExpressions (x : RegionName) (B : Nat) (i : Fin B) : Expr MemoryInput :=
 def rowValues {α : Type} [Inhabited α] (M : Algebra α) (s : State α) (x : RegionName) (B : Nat) (i : Fin B) : α :=
   M.fp32Load ((s.mem x (s.pids 0 * B + i.val)).read .real)
 
-@[simp] theorem eval_center {α Input : Type} (M : Algebra α) (read : Input → α)
+@[simp] theorem eval_center {α Input : Type} (M : Algebra α) [M.ExactInt] (read : Input → α)
     (xs : Fin B → Expr Input) :
     (center (FP.GuardExpression.algebra Input) xs).eval M read =
       center M (fun i => (xs i).eval M read) := rfl
 
-@[simp] theorem eval_row {α : Type} [Inhabited α] (M : Algebra α) (s : State α)
+@[simp] theorem eval_row {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α)
     (x : RegionName) (B : Nat) (i : Fin B) :
     (rowExpressions x B i).eval M (MemoryInput.read s) = rowValues M s x B i := rfl
 
@@ -141,7 +144,7 @@ def requirements (x : RegionName) (B : Nat) (plans : Schedules) : Condition :=
   let M := FP.GuardExpression.algebra MemoryInput
   FP.SoftmaxShift.checks M (rowExpressions x B) (center M (rowExpressions x B)) (rowPlan plans B).tree
 
-theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α)
+theorem requirements_holds {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α)
     (s : State α) (x : RegionName) (B : Nat) (plans : Schedules) :
     (requirements x B plans).Holds M D s ↔
       FP.SoftmaxShift.ShiftDomain M D (rowValues M s x B) (center M (rowValues M s x B))
@@ -159,12 +162,12 @@ def naive (x y : RegionName) (B : Nat) : FP.Scheduled.IO₁ :=
 theorem same_signature (x y : RegionName) (B : Nat) :
     Spec.ProgramSyntax.signature (stable x y B) = Spec.ProgramSyntax.signature (naive x y B) := rfl
 
-theorem sum_value {α : Type} (M : Algebra α) (plans : Schedules) (xs : Fin B → α) :
+theorem sum_value {α : Type} (M : Algebra α) [M.ExactInt] (plans : Schedules) (xs : Fin B → α) :
     rowSum (engine M plans) xs = value M xs (zero M) (rowPlan plans B).tree := rfl
 
 /-- The common output cast preserves the scalar-derived normalization
 identity. Exp retains the tested libdevice implementation identity. -/
-theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
     (hExp : FP.SoftmaxShift.LibdeviceExpSub M D) (xs : Fin B → α)
     (hd : FP.SoftmaxShift.ShiftDomain M D xs (center M xs) (rowPlan plans B).tree) (i : Fin B) :
@@ -178,7 +181,7 @@ theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
 /-- The original programs succeed, agree in every bf16 output lane and frame
 all other memory under the selected arithmetic theory, syntactic domain and
 matching scalar EXP-SUB law. The final composition below binds that law to admission. -/
-theorem original_runs_under_exp {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem original_runs_under_exp {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
     (x y : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B)
     (hExp : FP.SoftmaxShift.LibdeviceExpSub M D) (hd : (requirements x B plans).Holds M D s) :
@@ -206,7 +209,7 @@ theorem equivalent (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     FP.Scheduled.Equivalent₁ R.assumptions (stable "x" "y" B) (naive "x" "y" B) := by
   refine ⟨by simp [stable, IO₁PrivateScratch, stableIO, naiveIO],
     by simp [naive, IO₁PrivateScratch, naiveIO], ?_⟩
-  intro α _ M D hM plans s hd
+  intro α _ M _ D hM plans s hd
   exact (original_runs_under_exp (hBlock := hBlock) (hBlock' := hBlock') R.arithmetic M D (FP.Exponential.arithmetic_models R M D hM)
     s plans "x" "y" B hB (FP.Exponential.exp_sub R M D hM s) hd).2.2
 

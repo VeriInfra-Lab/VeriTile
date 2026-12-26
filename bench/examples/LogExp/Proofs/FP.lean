@@ -18,6 +18,9 @@ set_option maxHeartbeats 1600000
 /-- All untagged floating operations in this fp32 source use fp32 as well. -/
 def engine {α : Type} (M : Algebra α) : Algebra α := M.withDefaultPrecision .fp32
 
+instance {α : Type} (M : Algebra α) [M.ExactInt] : (engine M).ExactInt := by
+  unfold engine; infer_instance
+
 def loaded {α : Type} (M : Algebra α) (a : α) : α := M.fp32Load a
 
 def output {α : Type} (M : Algebra α) (a : α) : α :=
@@ -29,7 +32,7 @@ private theorem upper_eq : (80.0 : ℝ) = 80 := by norm_num
 
 private theorem zero_eq : (0.0 : ℝ) = 0 := by norm_num
 
-theorem domain_values {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α)
+theorem domain_values {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α)
     (xReg : RegionName) (B : Nat) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem xReg (s.pids 0 * B + i.val)).read .real = xs i)
     (h : ({ code := Source.prefixBefore (log_exp_guardedKernel xReg "y" B).surfaceBody "fallback_a"
@@ -58,7 +61,7 @@ theorem domain_values {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α
         numeric, bop, hlt, hle, hx, TileIndex] at h
       exact h
 
-theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem original_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem xReg (s.pids 0 * B + i.val)).read .real = xs i) :
     ∃ t, Structural.exec (engine M) (log_expKernel xReg yReg B) s = some t ∧
@@ -81,7 +84,7 @@ theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
     · exact Or.inl hr
     · exact Or.inr fun k _ => ho k.1
 
-theorem optimized_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem optimized_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (lt le : α → α → Bool)
     (hlt : M.compareLt (some .fp32) .real = some lt)
     (hle : M.compareLe (some .fp32) .real = some le)
@@ -138,7 +141,7 @@ theorem equivalent (R : Rules) (xReg yReg : RegionName) (blockSize : Nat)
   refine ⟨?_, ?_, ?_⟩
   · simp [IO₁PrivateScratch, originalIO]
   · simp [IO₁PrivateScratch, originalIO, optimizedIO]
-  · intro α _ M D hM s hs
+  · intro α _ M _ D hM s hs
     let xs : Fin blockSize → α := fun i => (s.mem xReg (s.pids 0 * blockSize + i.val)).read .real
     obtain ⟨lt, le, hlt, hle, hf⟩ := domain_values M D xReg blockSize s xs (fun _ => rfl) hs
     obtain ⟨a, ha, hva, hfa⟩ := original_run (hBlock := hBlock) (hBlock' := hBlock') M xReg yReg blockSize s xs (fun _ => rfl)

@@ -495,6 +495,12 @@ Triton type, and a **machine model** chooses the meaning.
   slightly stronger there than the kernel needs.
   These statements are about the kernel with real-valued floats; the fp32
   rounding is not part of them.
+- **Equivalence with Triton's integers.** `original ≡[M, R] candidate`
+  compares two kernels in configuration `M : TritonConfig` in every standard
+  launch of the original, for every program id
+  (`VeriTile/Triton/Float/Rounded/KernelPair.lean`). That the candidate
+  compiles and that no integer of either kernel leaves its type are proved,
+  not assumed (`VeriTile/Triton/Float/Rounded/KernelRun.lean`).
 - **Carrier rules stay in every mode.** A loop count or `tl.arange` bound written as a difference of
   int32 indices must not be negative (`Op.natRequire`), signed `%` requires its quotient to be defined, an
   integer `tl.sum` requires its partial sums to be defined (see below), and
@@ -2140,14 +2146,18 @@ Each item says what is missing and why.
   *Why:* the operations are opaque by design; which rules hold for them is
   decided by numerical tests on the GPU, not derived from a bit-level
   definition.
-- **A named integer constant outside int32, where Triton types a constant by
-  its value**: in a comparison, `tl.maximum`, `tl.minimum`, `tl.umulhi`,
-  both branches of `tl.where`, and assigned to a variable. Triton makes it
-  uint32, int64 or uint64 there. The DSL takes a named constant as int32 and
-  checks it: outside [-2^31, 2^31) the kernel has no value and no theorem
-  applies. Inside that range the DSL and Triton agree.
-  *Why:* the type depends on the value, and a named constant (`$(…)`) has no
-  value when the kernel is written.
+- **A named integer constant has type int32 unless the kernel states another
+  one**, where Triton types a constant by its value: in a comparison,
+  `tl.maximum`, `tl.minimum`, both branches of `tl.where`, and assigned to a
+  variable. For a constant in [-2^31, 2^31) Triton chooses int32 too. For a
+  larger one, state the type: `tl.full([], K, tl.int64)` (or `tl.uint32`,
+  `tl.uint64`), and theorems cover those values as well. Without it a larger
+  constant is not a standard launch (`Kernel.ConstantsFit`), so `io ⊨[M] f`
+  and `original ≡[M, R] candidate` stay true and say nothing about it.
+  `tl.umulhi` takes a named constant only with a stated type.
+  *Why:* Triton compiles one kernel for each value of the constant and picks
+  the type from that value. Here one kernel and one theorem cover every
+  value, so the type is fixed before the value is known.
 - **A named integer outside 64 bits.** Triton rejects an integer below
   -2^63 or above 2^64 - 1 wherever it becomes a tensor (`Nonrepresentable
   integer`). The DSL rejects a written one in the same places; a named one
@@ -2165,16 +2175,6 @@ Each item says what is missing and why.
   range is a condition of the integer readings (`triton R`, `tritonDebug R`,
   strict). The correctness headlines of `bench/examples` are `⊨[M]`
   statements, whose standard launches include it (`Kernel.ConstantsFit`).
-
-- **int32 overflow in a floating-point equivalence.** `original ≡[R]
-  candidate` computes signed integers without bounds, and an integer constant
-  outside its type is not checked. The statement carries no range premise, so
-  for a launch in which an offset or a constant leaves its type it does not
-  describe Triton.
-  *Why:* `R` is a table of floating-point rules, and the relation compares two
-  kernels under the same exact integers. Where the integers stay in their
-  types, exact and int32 arithmetic agree; that range is stated by the
-  correctness headlines (`⊨[M]`, standard launches), not by the equivalences.
 
 ### Pointers and memory
 

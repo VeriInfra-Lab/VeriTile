@@ -46,13 +46,13 @@ theorem complete_safety {α : Type} [Inhabited α] (model : Algebra α)
 
 /-- The three original argument values survive simultaneous casts and feed
 both signed-Boolean arithmetic and an actual typed store, with an exact frame. -/
-theorem successful_store {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem successful_store {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Out" 5 3 4 4) s = some t ∧
       t.mem = (s.write "Out" 0 (.mk .int 14)).mem := by
   simp [source,exec,run,step,stepAlg,evalExpr,evalOp_unfold,Option.bind,
     State.setReg,store,TileShape.allIndices,numeric,bop,numericLt,numericLe,numericEq,integralFloorDiv,integralMod,Region.cast,State.write]
 
-theorem zero_remainder {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem zero_remainder {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (source "Out" 0 3 4 4) s = some t ∧
       t.mem = (s.write "Out" 0 (.mk .int 7)).mem := by
   simp [source,exec,run,step,stepAlg,evalExpr,evalOp_unfold,Option.bind,

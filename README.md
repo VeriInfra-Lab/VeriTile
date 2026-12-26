@@ -25,15 +25,15 @@ externally checked. See [Triton subset and gaps](documents/TritonSubset.md).
   declared scratch regions). Both project through `toAlgorithm?` and run on
   `Kernel.Correct_without_Rounding` / `Kernel.Refine` underneath.
 - **Public specifications**: correctness uses real semantics (`Spec.Real claim`);
-  implementation equivalence uses `lhs ≡[R] rhs` (`open scoped VeriTile.Spec`).
+  implementation equivalence uses `original ≡[M, R] candidate` (`open scoped VeriTile.Spec`).
   Two-gates admits atomic rewrite assumptions; Lean checks their composition.
   The [current experiment guide](experiments/floating_point/README.md) uses fixed
   total sample budgets, a shared sample bank and independent CPU replay:
   `python3 scripts/check_two_gates.py check` shows the effective plan.
   `R` bundles the rule table and admissions; experiment bookkeeping stays there.
-  `#print_fp_assumptions name` lists only the atomic assumption names referenced
-  by an FP proof, separating strict model certificates from experimental
-  assumptions. The GPU runner and report exporters are available. The
+  `#print_fp_assumptions name` lists only the rules a proof uses, for
+  `original ≡[M, R] candidate` and for a derivation `lhs ≡[R] rhs`;
+  `#print_spec` lists the whole rule table. The GPU runner and report exporters are available. The
   TritonBench vector-add example has separate [correctness](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/bench/examples/TritonBenchVectorAddition/RealCorrect.lean)
   and [FP equivalence](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/bench/examples/TritonBenchVectorAddition/FPEquiv.lean) specifications.
   See [specification meanings](documents/CorrectnessSurfaces.md#public-specification-meanings).
@@ -45,7 +45,7 @@ externally checked. See [Triton subset and gaps](documents/TritonSubset.md).
   `*_without_Rounding` name, which the bridge `Realizes.toRealizes_without_Rounding`
   degenerates out to (as `ComputeCorrect.Realizes_without_Rounding`) at the
   trivial model. Kernel-pair equivalence is never stated under a `RoundingModel`:
-  every example proves it in `FPEquiv.lean` as `original ≡[R] candidate` over
+  every example proves it in `FPEquiv.lean` as `original ≡[M, R] candidate` over
   the `VeriTile.Spec` rule table, for example the fused-vs-unfused
   [SwiGLU FP equivalence](bench/examples/FusedSwiglu/FPEquiv.lean).
 - **Worked examples and benchmarks**: this repository retains 18 worked-example
@@ -139,15 +139,16 @@ see the [source-authoring standard](AGENTS.md#kernel-源码与文件职责).
 ### 2. Choose a theorem surface
 
 For new public headlines, express correctness against the mathematical formula
-in real semantics (`Spec.Real`); use `lhs ≡[R] rhs` in the `VeriTile.Spec` scope
+in real semantics (`Spec.Real`); use `original ≡[M, R] candidate` in the `VeriTile.Spec` scope
 for implementation equivalence using strict model certificates or explicitly admitted experimental rules. Both keep the `specification` keyword.
 After importing `VeriTile.Meta.StatementAudit`, `#print_fp_assumptions name`
-reports the experimental assumptions and strict model certificates used by the proof.
+reports the rules used by the proof of `original ≡[M, R] candidate` or of a derivation `lhs ≡[R] rhs`;
+`#print_spec name` reports the claim, premises and rule table of an `≡[M, R]` headline.
 
 | Goal | Use |
 |---|---|
 | Kernel matches an independent mathematical formula | `Spec.Real (io ⊨ fun ... => formula)` |
-| Original and candidate implementations are equivalent under rules `R` | `original ≡[R] candidate` |
+| Original and candidate implementations are equivalent with Triton configuration `M`, under rules `R` | `original ≡[M, R] candidate` |
 
 Full surface guide: [CorrectnessSurfaces.md](documents/CorrectnessSurfaces.md).
 
@@ -210,10 +211,10 @@ spec — see [`bench/examples/VectorAdd/RealCorrect.lean`](bench/examples/Vector
 Vector addition with swapped operands — see
 [`VectorAdd/FPEquiv.lean`](bench/examples/VectorAdd/FPEquiv.lean), alongside
 [`VectorAdd/RealCorrect.lean`](bench/examples/VectorAdd/RealCorrect.lean). The FP proof
-uses `original blockSize ≡[R] optimized blockSize` with the admitted
+uses `original blockSize ≡[M, R] optimized blockSize` with the admitted
 `ADD-COMMUTE` row of the scalar rule table `R`. It retains the source
 precision and finite-operand domain at the rewrite site. The Real proof states the pointwise formula
-independently. `#print_fp_assumptions add_kernel_equiv` prints `add_commute`.
+independently. `#print_spec` prints the claim with its rule table.
 
 Other examples, such as [LogExp](bench/examples/LogExp/FPEquiv.lean) and
 [SoftmaxReciprocal](bench/examples/SoftmaxReciprocal/FPEquiv.lean), use explicitly

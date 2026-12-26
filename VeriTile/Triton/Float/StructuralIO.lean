@@ -57,7 +57,7 @@ must succeed. Only the explicitly private scratch windows may differ. This
 supplies structural steps of the FP theory, not an IEEE execution theorem. -/
 def IO₃Equiv (lhs rhs : KernelIO₃) : Prop :=
   PrivateScratch lhs ∧ PrivateScratch rhs ∧
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (s : State α),
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α),
     ∃ a b, exec M lhs.kernel s = some a ∧ exec M rhs.kernel s = some b ∧
       (∀ i : Fin lhs.Bout,
         a.mem lhs.out (lhs.write (s.pids 0) + i.val) =
@@ -93,7 +93,7 @@ def IO₁Frame {α : Type} (io : KernelIO₁) (before after : State α) : Prop :
 
 def IO₁Equiv (lhs rhs : KernelIO₁) : Prop :=
   IO₁PrivateScratch lhs ∧ IO₁PrivateScratch rhs ∧
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (s : State α),
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α),
     ∃ a b, exec M lhs.kernel s = some a ∧ exec M rhs.kernel s = some b ∧
       (∀ i : Fin lhs.Bout,
         a.mem lhs.out (lhs.write (s.pids 0) + i.val) =
@@ -149,7 +149,7 @@ def IO₁ₓ₂Outputs {α : Type} (lhs rhs : KernelIO₁ₓ₂) (before a b : S
 
 def IO₁ₓ₂Equiv (lhs rhs : KernelIO₁ₓ₂) : Prop :=
   IO₁ₓ₂PrivateScratch lhs ∧ IO₁ₓ₂PrivateScratch rhs ∧
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (s : State α),
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α),
     ∃ a b, exec M lhs.kernel s = some a ∧ exec M rhs.kernel s = some b ∧
       IO₁ₓ₂Outputs lhs rhs s a b ∧ IO₁ₓ₂Frame lhs s a ∧ IO₁ₓ₂Frame rhs s b
 
@@ -163,6 +163,9 @@ def ValueRelated (R : Spec.Assumptions ComputeStmt) : (d : TileDType) →
 def CellRelated (R : Spec.Assumptions ComputeStmt)
     (a b : Cell (Equational.Term α)) : Prop :=
   ∃ d va vb, a = .mk d va ∧ b = .mk d vb ∧ ValueRelated R d va vb
+
+instance {α : Type} (plans : Equational.Schedules) :
+    (Equational.algebra (α := α) plans).ExactInt := ⟨rfl⟩
 
 /-- Successful executions with outputs derived equivalent from scalar atoms.
 All addition schedules are quantified over; padding leaves, precision and
@@ -215,7 +218,7 @@ def MaskedFrame {α : Type} (io : MaskedKernelIO₂) (before after : State α) :
 
 def MaskedIO₂Equiv (lhs rhs : MaskedKernelIO₂) : Prop :=
   MaskedPrivateScratch lhs ∧ MaskedPrivateScratch rhs ∧
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (s : State α),
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α),
     ∃ a b, exec M lhs.kernel s = some a ∧ exec M rhs.kernel s = some b ∧
       (∀ i : Fin lhs.B, lhs.mask (s.pids 0) i →
         a.mem lhs.out (lhs.write (s.pids 0) + i.val) =

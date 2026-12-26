@@ -31,6 +31,8 @@ private def M : Algebra Nat where
     | some i => values i
     | none => 0
 
+private instance : M.ExactInt := ⟨rfl⟩
+
 private def initial : State Nat where
   mem := fun _ _ => .mk .real 0
   regs := fun _ _ _ => none

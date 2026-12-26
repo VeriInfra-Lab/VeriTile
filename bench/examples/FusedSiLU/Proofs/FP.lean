@@ -27,7 +27,7 @@ def resultValue {α : Type} (M : Algebra α) (x g r : α) : α :=
   M.cast none .real .bf16 (M.binary (some .fp64) .real .add r
     (siluValue M (M.binary (some .fp64) .real .mul x g)))
 
-theorem gate_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
+theorem gate_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs gs : Fin B → α)
     (hxs : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i)
     (hgs : ∀ i : Fin B, (s.mem "gate" (s.pids 0 * B + i.val)).read .real = gs i)
@@ -50,7 +50,7 @@ theorem gate_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock :
     · exact Or.inl hr
     · exact Or.inr fun k _ => ho k.1
 
-theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
+theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (zs : Fin B → α)
     (hzs : ∀ i : Fin B, (s.mem "z" (s.pids 0 * B + i.val)).read .real = zs i)
     : ∃ t, FP.Structural.exec M (silu_activationKernel "z" "silu" B) s = some t ∧
@@ -73,7 +73,7 @@ theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock :
     · exact Or.inl hr
     · exact Or.inr fun k _ => ho k.1
 
-theorem residual_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
+theorem residual_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (ys rs : Fin B → α)
     (hys : ∀ i : Fin B, (s.mem "silu" (s.pids 0 * B + i.val)).read .real = ys i)
     (hrs : ∀ i : Fin B, (s.mem "residual" (s.pids 0 * B + i.val)).read .real = rs i)
@@ -96,7 +96,7 @@ theorem residual_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlo
     · exact Or.inl hr
     · exact Or.inr fun k _ => ho k.1
 
-theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
+theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs gs rs : Fin B → α)
     (hxs : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i)
     (hgs : ∀ i : Fin B, (s.mem "gate" (s.pids 0 * B + i.val)).read .real = gs i)
@@ -121,7 +121,7 @@ theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock 
     · exact Or.inl hr
     · exact Or.inr fun k _ => ho k.1
 
-theorem unfused_run {α : Type} [Inhabited α] (M : Algebra α) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
+theorem unfused_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs gs rs : Fin B → α)
     (hxs : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i)
     (hgs : ∀ i : Fin B, (s.mem "gate" (s.pids 0 * B + i.val)).read .real = gs i)
@@ -190,7 +190,7 @@ theorem equivalent (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
   · intro p hp
     simp only [unfusedIO, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl <;> simp only [unfusedIO] <;> decide
-  · intro α _ M s
+  · intro α _ M _ s
     let xs : Fin B → α := fun i => (s.mem "x" (s.pids 0 * B + i.val)).read .real
     let gs : Fin B → α := fun i => (s.mem "gate" (s.pids 0 * B + i.val)).read .real
     let rs : Fin B → α := fun i => (s.mem "residual" (s.pids 0 * B + i.val)).read .real

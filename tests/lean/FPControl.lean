@@ -19,6 +19,8 @@ private def M : Algebra Nat where
   reduceMax := fun _ _ _ _ _ => 0
   reduceSum := fun _ _ _ _ _ => 0
 
+private instance : M.ExactInt := ⟨rfl⟩
+
 private def initial : State Nat where
   mem := fun _ _ => .mk .real 7
   regs := fun _ _ _ => none

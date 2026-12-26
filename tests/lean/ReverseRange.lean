@@ -29,7 +29,7 @@ theorem empty_source (s : BlockState) : realExec (chunks 0 2) s = some s := by
   norm_num [NumericDType.nat, -Tile.scalar_eta]
 
 theorem fp_empty_source {α : Type} [Inhabited α]
-    (M : FP.Structural.Algebra α) (s : FP.Structural.State α) :
+    (M : FP.Structural.Algebra α) [M.ExactInt] (s : FP.Structural.State α) :
     FP.Structural.exec M (chunks 0 2) s = some s := by
   simp only [shapes, chunks, FP.Structural.exec, FP.Structural.run, FP.Structural.step,
     FP.Structural.evalOp, bind, Option.bind_some]
@@ -74,7 +74,7 @@ theorem real_respects_stop (s : BlockState) :
     all_goals try rw [stepForRangeIntAux]
 
 theorem fp_captures_bounds {α : Type} [Inhabited α]
-    (M : FP.Structural.Algebra α) (s : FP.Structural.State α) :
+    (M : FP.Structural.Algebra α) [M.ExactInt] (s : FP.Structural.State α) :
     (FP.Structural.exec M changingBounds s).map (fun t => t.regs .int [] "total") =
       some (some (fun _ => (6 : Int))) := by
   simp only [shapes, changingBounds, FP.Structural.exec]

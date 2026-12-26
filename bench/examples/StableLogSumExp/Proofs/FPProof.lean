@@ -1,11 +1,11 @@
 import bench.examples.StableLogSumExp.Proofs.FPProblem
 import bench.examples.StableLogSumExp.Proofs.LegacyFPEquiv
-import VeriTile.Triton.Float.Rounded.StrictLaunches
+import VeriTile.Triton.Float.Rounded.KernelRun
 import VeriTile.Meta.Disprove
 import bench.examples.StableLogSumExp.Proofs.RoundedValues
 import VeriTile.Triton.Float.Rounded.SingleExponential
 namespace VeriTile.Bench.Examples.StableLogSumExp.RoundedFP
-open VeriTile Triton FP.Structural RoundedExt
+open VeriTile Triton FP.Structural RoundedExt RoundedKernelPair
 open VeriTile.Bench.Examples.StableLogSumExp.Kernels
 open StableLogSumExpFPExecution SoftmaxStableFPExecution
 open RoundedExt.Single
@@ -18,7 +18,7 @@ set_option linter.unusedSimpArgs false
 
 private def xval (i : Nat) : ℝ := if i=0 then lseA else lseB
 private def xs (i : Fin 2) : Ext := .fin (xval i.val)
-private def vals : (IO.FP.io Ext 2).Inputs := fun k j => by
+private def vals : (IO.FP.io Ext 2 0).Inputs := fun k j => by
   have eq : k=(0:Fin 1) := Fin.eq_zero k
   subst k
   exact Ext.fin (xval j.1.val)
@@ -26,30 +26,31 @@ private def bounds (r : RegionName) : Nat := if r="x" then 2 else if r="y" then 
 private def initial : State Ext :=
   {mem:=fun _ i=>.mk .real (.fin (xval i)),regs:=fun _ _ _=>none,pids:=fun _=>0,
     numPids:=fun _=>1,undef:=fun d _ _=>defaultValue d}
-private def g : LaunchProgram := {pids:=fun _=>0}
+/-- The memory of `initial`, as program 0 finds it. -/
+private def start : State Ext := {initial with pids := axis0 0}
 private abbrev left := direct_log_sum_expKernel "x" "y" 2
 private abbrev right := guarded_log_sum_expKernel "x" "y" 2
 private abbrev E := FP.Scheduled.fp32.algebra back plans.sums
 
-private theorem input_standard : StandardInputs (IO.FP.io Ext 2) vals := by
+private theorem input_standard : StandardInputs (IO.FP.io Ext 2 0) vals := by
   intro k j a;change Fin 1 at k;have e:=Fin.eq_zero k;subst k
   change TileIndex [2] at j
   refine ⟨xval j.1.val,rfl,?_⟩
   unfold xval
   split_ifs <;> norm_num [lseA,lseB,standardBound]
 
-private theorem input_bounds : (IO.FP.io Ext 2).InBounds bounds vals := by
+private theorem input_bounds : (IO.FP.io Ext 2 0).InBounds bounds vals := by
   refine ⟨?_,?_,?_,?_⟩
   · intro r h
     change r∉(["x","y"]:List RegionName) at h
     simp [bounds,show r≠"x" from fun e=>h (by simp [e]),show r≠"y" from fun e=>h (by simp [e])]
-  · intro k j a;change Fin 1 at k;fin_cases k;change TileShape.linearIndex [2] j<2;simpa [TileShape.linearIndex,TileShape.product] using j.1.isLt
-  · intro k j a;change Fin 1 at k;fin_cases k;change TileShape.linearIndex [1] j<1;simpa [TileShape.linearIndex,TileShape.product] using j.1.isLt
+  · intro k j a;change Fin 1 at k;fin_cases k;exact flat_lt j
+  · intro k j a;change Fin 1 at k;fin_cases k;exact flat_lt (base := 1) j
   · intro k;exact k.elim0
-private theorem input_cells : (IO.FP.io Ext 2).InputCells vals initial := by
+private theorem input_cells : (IO.FP.io Ext 2 0).InputCells vals initial := by
   intro k j a;change Fin 1 at k;have e:=Fin.eq_zero k;subst k
   rcases j with ⟨i,⟨⟩⟩
-  change Cell.mk .real (Ext.fin (xval (TileShape.linearIndex [2] (i,()))))=Cell.mk .real (Ext.fin (xval i.val))
+  change Cell.mk .real (Ext.fin (xval (0 * 2 + TileShape.linearIndex [2] (i,()))))=Cell.mk .real (Ext.fin (xval i.val))
   simp [TileShape.linearIndex,TileShape.product]
 
 private theorem loadA : back.fp32Load (.fin lseA)=.fin lseA := by
@@ -160,17 +161,17 @@ private theorem reduce_eq {shape : TileShape} (ax : Fin shape.length) (keep : Bo
         (FP.ScalarArithmetic.zero back) (plans.sums (some .fp32) shape ax keep i).tree :=
   reduce_value _ _
 
-private theorem actual_left : ∃ t, exec back left (g.on left back |>.initial initial) = some t ∧
+private theorem actual_left : ∃ t, exec back left start = some t ∧
     t.mem "y" 0 = Cell.mk .bf16 (.fin (155/(2:ℝ)^23)) := by
-  obtain ⟨t,ran,h,_⟩:=direct_run (hBlock := ⟨1, rfl⟩) (hBlock' := by decide) back "x" "y" 2 xs (g.on left back |>.initial initial)
-    (fun i=>by simpa [g,LaunchProgram.on,Invocation.initial,bindRegisters,initial] using loaded i)
+  obtain ⟨t,ran,h,_⟩:=direct_run (hBlock := ⟨1, rfl⟩) (hBlock' := by decide) back "x" "y" 2 xs start
+    (fun i=>by simpa [start,initial,axis0] using loaded i)
   refine ⟨t,ran,?_⟩
   change t.mem "y" 0=Cell.mk .bf16 (directValue back xs) at h
   rwa [direct_value] at h
-private theorem actual_right : ∃ t, exec back right (g.on right back |>.initial initial) = some t ∧
+private theorem actual_right : ∃ t, exec back right start = some t ∧
     t.mem "y" 0 = Cell.mk .bf16 (.fin (156/(2:ℝ)^23)) := by
   obtain ⟨t,ran,h,_⟩:=candidate_run (hBlock := ⟨1, rfl⟩) (hBlock' := by decide) back plans.sums Ext.lt Ext.le rfl rfl "x" "y" 2 (by decide) xs
-    (g.on right back |>.initial initial) (fun i=>by simpa [g,LaunchProgram.on,Invocation.initial,bindRegisters,initial] using loaded i)
+    start (fun i=>by simpa [start,initial,axis0] using loaded i)
   refine ⟨t,?_,?_⟩
   · simpa [right,guarded_log_sum_expKernel,FP.Structural.exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
       ComputeDType.eraseDType,numeric,numericLt,numericLe,bop,store,toFloat,ofFloat,TileShape.axisDim,TileShape.eraseAxis,
@@ -180,45 +181,56 @@ private theorem actual_right : ∃ t, exec back right (g.on right back |>.initia
     rwa [guarded_value] at h
 
 private theorem both_safe :
-    TraceSafe back bounds left (g.on left back |>.initial initial) ∧
-      TraceSafe back bounds right (g.on right back |>.initial initial) := by
+    TraceSafe back bounds left start ∧
+      TraceSafe back bounds right start := by
   constructor <;>
     simp [TraceSafe,direct_log_sum_expKernel,guarded_log_sum_expKernel,ComputeKernel.surfaceBody,
       Safety.traceSafeList_unfold,Safety.stepSafe_unfold,Safety.safeExpr_unfold,Safety.safeCompute_unfold,
       Safety.safeOp_unfold,Safety.safeAddress_unfold,Safety.safeMask_unfold,Safety.addressSafe_unfold,
       Safety.maskActive_unfold,run,step,evalExpr,evalComputeOp,evalOp_unfold,Option.bind,
-      numeric,numericLt,numericLe,bop,TileShape.axisDim,TileShape.eraseAxis,g,LaunchProgram.on,Invocation.initial,
-      initial,bounds,State.setReg,store,Region.cast,ComputeDType.eraseDType,bindRegisters,
+      numeric,numericLt,numericLe,bop,TileShape.axisDim,TileShape.eraseAxis,start,axis0,
+      initial,bounds,State.setReg,store,Region.cast,ComputeDType.eraseDType,
       back,FP.ScalarReduction.algebra,algebraOf]
 
-theorem strong_counterexample : ((original 2).pair (candidate 2)).Inequivalent := by
+private theorem cmp_lt (p : Option ComputeDType) (d : FloatDType) :
+    (back.withInt .strict).compareLt p d = some Ext.lt := rfl
+private theorem cmp_le (p : Option ComputeDType) (d : FloatDType) :
+    (back.withInt .strict).compareLe p d = some Ext.le := rfl
+
+private theorem no_overflow : NoOverflow back left start ∧ NoOverflow back right start := by
+  have pid : start.pids 0 = 0 := rfl
+  have pow : (2).isPowerOfTwo := ⟨1, rfl⟩
+  constructor <;>
+    structural_no_overflow [direct_log_sum_expKernel, guarded_log_sum_expKernel, pid, pow, cmp_lt, cmp_le]
+
+/-- The original is launched as Triton launches it. -/
+private theorem standard : StandardLaunch (IO.FP.io Ext 2 0) vals [KernelLaunch.at left 0] := by
+  refine ⟨fun l hl => ?_, fun k j => ?_, fun k j => ?_, fun k => k.elim0⟩
+  · rw [List.mem_singleton.mp hl]
+    have pow : (2).isPowerOfTwo := ⟨1, rfl⟩
+    constructor <;> simp [KernelLaunch.at, direct_log_sum_expKernel, guarded_log_sum_expKernel, ComputeKernel.surfaceBody, ComputeKernel.seq,
+      TileShape.eraseAxis, NumericDType.sub, pow]
+  · change Fin 1 at k; fin_cases k; exact (flat_lt j).trans_le (by norm_num)
+  · change Fin 1 at k; fin_cases k; exact (flat_lt (base := 1) j).trans_le (by norm_num)
+
+theorem strong_counterexample (M : TritonConfig) :
+    ((original 2).pair (candidate 2) 0).Inequivalent M := by
   obtain ⟨a,ar,ac⟩:=actual_left
   obtain ⟨b,br,bc⟩:=actual_right
-  let order := [(left,g)]
-  have serial : Serialization ((original 2).launches vals) order :=
-    (RoundedKernelPair.serialization_one_program _ _ _).mpr rfl
-  refine ⟨nearestExactSingle,nearestExactSingle_admitsTable,plans,vals,by change 0 < (2:Nat); decide,input_standard,bounds,initial,
-    input_bounds,input_cells,order,serial,?_,a,?_,?_⟩
-  · exact ⟨both_safe.1,by intros;trivial⟩
-  · change (exec back left (g.on left back |>.initial initial)).bind some=some a
-    rw [ar];rfl
-  · intro ys hs
-    have e : ys=[(right,g)] := (RoundedKernelPair.serialization_one_program _ _ _).mp hs
-    subst ys
-    refine ⟨⟨both_safe.2,by intros;trivial⟩,b,?_,(0:Fin 1),(0,()),trivial,?_⟩
-    · change (exec back right (g.on right back |>.initial initial)).bind some=some b
-      rw [br];rfl
-    · change mapCell id (a.mem "y" 0) ≠ mapCell id (b.mem "y" 0)
-      rw [ac,bc]
-      intro h
-      have q := congrArg (fun c : Cell Ext => c.read .bf16) h
-      change Ext.fin (155/(2:ℝ)^23) = Ext.fin (156/(2:ℝ)^23) at q
-      have he:=Ext.fin.inj q
-      norm_num at he
+  refine inequivalent_of_kernels M 0 rfl rfl nearestExactSingle nearestExactSingle_admitsTable plans vals
+    (by change 0 < (2:Nat); decide) input_standard standard bounds start input_bounds input_cells rfl
+    ⟨no_overflow.1,no_overflow.2,both_safe.1,both_safe.2,a,b,ar,br,(0:Fin 1),(0,()),trivial,?_⟩
+  change mapCell id (a.mem "y" 0) ≠ mapCell id (b.mem "y" 0)
+  rw [ac,bc]
+  intro h
+  have q := congrArg (fun c : Cell Ext => c.read .bf16) h
+  change Ext.fin (155/(2:ℝ)^23) = Ext.fin (156/(2:ℝ)^23) at q
+  have he:=Ext.fin.inj q
+  norm_num at he
 
-theorem inequivalence_proof (R : Rules) : ¬ (original 2 ≡[R] candidate 2) := by
-  intro claim
-  exact RoundedKernelPair.refutes R strong_counterexample claim
+theorem inequivalence_proof (M : TritonConfig) (R : Rules) :
+    ¬ (original 2 ≡[M, R] candidate 2) :=
+  refutes M R 0 (strong_counterexample M)
 
 #axiomsClean strong_counterexample
 #axiomsClean inequivalence_proof

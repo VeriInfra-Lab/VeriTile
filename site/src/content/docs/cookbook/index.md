@@ -10,7 +10,7 @@ out the bench corpus rather than the theoretical reference (for that see
 [Architecture & semantics](/VeriTile/architecture/) and [Proofs & surfaces](/VeriTile/proofs/)).
 
 Public Real headlines use `Spec.Real (io ⊨ formula)`; FP headlines compare
-actual implementations with `original ≡[R] candidate`, declared with
+actual implementations with `original ≡[M, R] candidate`, declared with
 `specification` and retaining their model and domain conditions. The output and loop templates below build its underlying
 proof. See [Correctness surfaces](/VeriTile/proofs/correctness-surfaces/).
 

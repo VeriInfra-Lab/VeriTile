@@ -5,7 +5,7 @@ import VeriTile.Triton.Float.Rounded.WelfordTrace
 /-! Complete execution and memory preservation of the actual bounded-count
 sources under every rounding admitting the full table. -/
 namespace VeriTile.Bench.Examples.FusedLayerNorm.RoundedFP
-open VeriTile Triton FP.Structural RoundedExt
+open VeriTile Triton FP.Structural RoundedExt RoundedKernelPair
 open WelfordFPExecution
 open RoundedExt.Admitted
 open TiledReduction.WelfordRec
@@ -106,25 +106,44 @@ theorem admitted_outputs (r : Rounding) (ok : AdmitsTable r) (plans : Plans) {n 
       exact (haf yReg o (Or.inr miss)).trans (hbf yReg o (Or.inr miss)).symm
   · exact (haf r o (Or.inl hr)).trans (hbf r o (Or.inl hr)).symm
 
-theorem both_safe (M : Algebra Ext) (N stride : Nat) (ε : ℝ) (s : State Ext)
-    (bounds : RegionName→Nat) (pid : s.pids 0=0) (len : N≤bounds "x")
+/-- Neither kernel computes an integer outside its type when the program's
+window ends by `2^31`. -/
+theorem no_overflow (M : Algebra Ext) (N stride : Nat) (ε : ℝ) (hBlock : N.isPowerOfTwo)
+    (hBlock' : N ≤ 1048576) (s : State Ext) (hw : s.pids 0 * stride + N ≤ 2147483648) :
+    NoOverflow M (twoPassLayerNormKernel "x" "gamma" "beta" "y" N stride ε) s ∧ NoOverflow M (fusedLayerNormKernel "x" "gamma" "beta" "y" N stride ε) s := by
+  obtain ⟨w1, w2⟩ := int_window hw
+  have pos := Nat.pos_of_isPowerOfTwo hBlock
+  constructor
+  · structural_no_overflow [twoPassLayerNormKernel, hBlock, hBlock', pos]
+  · obtain ⟨t, rt, ⟨m, hm⟩, ⟨v, hv⟩, hp⟩ := WelfordTrace.prefix_noOverflow M stride N s hw
+    obtain ⟨u, hu⟩ : ∃ u, run (M.withInt .strict) (LayerNormFPExecution.suffix "x" "gamma" "beta" "y" N stride ε) t = some u := by
+      structural_no_overflow [LayerNormFPExecution.suffix, fusedLayerNormKernel, ComputeKernel.surfaceBody, List.drop, hm, hv, hp, hBlock, hBlock', pos]
+    refine noOverflow_of_run M (t := u) ?_ ?_
+    · simp [fusedLayerNormKernel, ComputeKernel.surfaceBody, hBlock, hBlock']
+    · rw [LayerNormFPExecution.fused_body, run_append]
+      exact (congrArg (fun x => x.bind (run (M.withInt .strict)
+        (LayerNormFPExecution.suffix "x" "gamma" "beta" "y" N stride ε))) rt).trans hu
+
+theorem both_safe (M : Algebra Ext) [M.ExactInt] (N stride : Nat) (ε : ℝ) (s : State Ext)
+    (bounds : RegionName→Nat) (len : s.pids 0*stride+N≤bounds "x")
     (hg : ∀ i : Fin N,i.val<bounds "gamma") (hb : ∀ i : Fin N,i.val<bounds "beta")
-    (hy : ∀ i : Fin N,i.val<bounds "y") :
+    (hy : ∀ i : Fin N,s.pids 0*stride+i.val<bounds "y") :
     TraceSafe M bounds (twoPassLayerNormKernel "x" "gamma" "beta" "y" N stride ε) s ∧
       TraceSafe M bounds (fusedLayerNormKernel "x" "gamma" "beta" "y" N stride ε) s := by
-  have hx (i : Fin N) : i.val<bounds "x" := i.isLt.trans_le len
+  have hx (i : Fin N) : s.pids 0*stride+i.val<bounds "x" :=
+    (Nat.add_lt_add_left i.isLt _).trans_le len
   constructor
   · simp [TraceSafe,twoPassLayerNormKernel,ComputeKernel.surfaceBody,
     Safety.traceSafeList_unfold,Safety.stepSafe_unfold,Safety.safeExpr_unfold,Safety.safeCompute_unfold,
     Safety.safeOp_unfold,Safety.safeAddress_unfold,Safety.safeMask_unfold,Safety.addressSafe_unfold,
     Safety.maskActive_unfold,run,step,evalExpr,evalComputeOp,evalOp_unfold,Option.bind,
     numeric,bop,TileShape.axisDim,TileShape.eraseAxis,State.setReg,store,Region.cast,
-    ComputeDType.eraseDType,pid,hx,hg,hb,hy]
+    ComputeDType.eraseDType,hx,hg,hb,hy]
   · unfold TraceSafe
     rw [LayerNormFPExecution.fused_body, show initialCode=ConstantWelford.initialPattern from rfl,
       show body "x" stride=ConstantWelford.bodyPattern stride from rfl,
       Safety.traceSafeList_append]
-    obtain ⟨t,ran,safe,ready⟩ := WelfordTrace.prefix_complete M stride N s pid bounds len
+    obtain ⟨t,ran,safe,ready⟩ := WelfordTrace.prefix_complete M stride N s bounds len
     refine ⟨safe,?_⟩
     intro u ru
     have eq : u=t := Option.some.inj (ru.symm.trans ran)
@@ -137,6 +156,7 @@ theorem both_safe (M : Algebra Ext) (N stride : Nat) (ε : ℝ) (s : State Ext)
     numeric,bop,TileShape.axisDim,TileShape.eraseAxis,State.setReg,store,Region.cast,
     ComputeDType.eraseDType,hmean,hvar,hpid,hx,hg,hb,hy]
 
+#axiomsClean no_overflow
 #axiomsClean both_safe
 
 #axiomsClean admitted_outputs

@@ -25,7 +25,7 @@ def source (Lengths Y : RegionName) (n : Int) (stride : Nat) (VARLEN : Bool) : C
 actual metadata, while reads preceding the assignment retain the original
 argument. Signed inputs, both constexpr paths and arbitrary FP models remain.
 The int64 sum wraps in Triton; the hypotheses keep it in range. -/
-theorem initial_and_reassigned_values {A : Type} [Inhabited A] (M : Algebra A)
+theorem initial_and_reassigned_values {A : Type} [Inhabited A] (M : Algebra A) [M.ExactInt]
     (s : State A) (n m : Int) (stride : Nat) (VARLEN : Bool)
     (hm : (s.mem "Lengths" 0).read .int=m)
     (hn : -9223372036854775808 ≤ n + stride ∧ n + stride < 9223372036854775808)

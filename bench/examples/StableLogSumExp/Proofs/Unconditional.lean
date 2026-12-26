@@ -10,7 +10,7 @@ open StableLogSumExpFPContract
 /-- A scalar rewrite would have to hold in every model of its selected atoms
 and at the admitted singleton input and intermediate operands. -/
 def scalarGoal (assumptions : Spec.Assumptions FP.GuardedFragment) : Prop :=
-  ∀ (M : Algebra Model.Number) (D : Domain Model.Number),
+  ∀ (M : Algebra Model.Number) [M.ExactInt] (D : Domain Model.Number),
     Models assumptions M D →
     (requirements "x" 1 FP.Equational.seededSchedules).Holds M D Model.initial →
     StableLogSumExpFPExecution.stableValue

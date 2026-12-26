@@ -45,7 +45,7 @@ theorem fused_body (x g b y : RegionName) (N stride : Nat) (ε : ℝ) :
 
 /-- Both reductions stay opaque. The final store preserves bf16 and frames
 all cells outside the original row; gamma and beta use feature offsets. -/
-theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
+theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (x g b y : RegionName) (stride : Nat) (ε : ℝ) (xs gs bs : Fin N → α) (s : State α) (hWord : N < 2^64)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem x (s.pids 0 * stride + i.val)).read .real) = xs i)
     (hg : ∀ i : Fin N, M.fp32Load ((s.mem g i.val).read .real) = gs i)
@@ -74,7 +74,7 @@ theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α) (hBlock : N.isPo
 
 /-- The loop leaves input memory and pid intact; the original suffix reads
 x again and uses the unrounded statistics in its unchanged affine expression. -/
-theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
+theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576)
     (x g b y : RegionName) (stride : Nat) (ε : ℝ) (xs gs bs : Fin N → α) (s : State α) (hWord : N < 2^64)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem x (s.pids 0 * stride + i.val)).read .real) = xs i)
     (hg : ∀ i : Fin N, M.fp32Load ((s.mem g i.val).read .real) = gs i)
@@ -132,7 +132,7 @@ open WelfordFPComparison (engine rowPlan)
 /-- The common affine computation needs only congruence once both unrounded
 statistics agree. Sqrt, epsilon, reciprocal, gamma, beta and the bf16 cast
 remain their original operations; none becomes an additional numerical law. -/
-theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem original_values {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
     (xs : Nat → α) (empty : ReductionPlan 0) (N : Nat) (hN : 0 < N)
     (hc : CountConversion M N) (hi : IterationDomain M D xs empty.tree N)
@@ -162,7 +162,7 @@ theorem same_signature (x g b y : RegionName) (N stride : Nat) (ε : ℝ) (empty
 /-- Successful executions, every typed output lane, and both frames for the
 original transformation. The primitive count obligations remain explicit;
 no output equality or whole-normalization atom is a premise. -/
-theorem original_runs_under_count {α : Type} [Inhabited α] (R : Rules) (M : Algebra α)
+theorem original_runs_under_count {α : Type} [Inhabited α] (R : Rules) (M : Algebra α) [M.ExactInt]
     (D : Domain α) (hM : Models R.assumptions M D) (s : State α) (plans : Schedules)
     (x g b y : RegionName) (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hWord : N < 2^64) (ε : ℝ)
     (empty : ReductionPlan 0) (hc : CountConversion M N)

@@ -28,7 +28,7 @@ def denominator {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α 
 
 def output {α : Type} (_M : Algebra α) (v : α) : α := v
 
-theorem domain_values {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α)
+theorem domain_values {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α)
     (B : Nat) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i)
     (h : ({ code := (commonPrefix "x" B).surfaceBody
@@ -43,7 +43,7 @@ theorem domain_values {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α
     toFloat, ofFloat, TileIndex] at h
   exact ⟨h.1, h.2.1 PUnit.unit, h.2.2 PUnit.unit⟩
 
-theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem original_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (originalKernel "x" "y" B) s = some t ∧
@@ -68,7 +68,7 @@ theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
     · exact Or.inl hr
     · exact Or.inr fun k _ => ho k.1
 
-theorem reciprocal_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem reciprocal_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * B + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (reciprocalKernel "x" "y" B) s = some t ∧
@@ -125,7 +125,7 @@ theorem equivalent (R : Rules) (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B 
   refine ⟨?_, ?_, ?_⟩
   · simp [IO₁PrivateScratch, originalIO]
   · simp [IO₁PrivateScratch, originalIO, reciprocalIO]
-  · intro α _ M D hM s hs
+  · intro α _ M _ D hM s hs
     let xs : Fin B → α := fun i => (s.mem "x" (s.pids 0 * B + i.val)).read .real
     obtain ⟨hf, hd, hn⟩ := domain_values M D B hB s xs (fun _ => rfl) hs
     obtain ⟨a, ha, hva, hfa⟩ := original_run (hBlock := hBlock) (hBlock' := hBlock') M B hB s xs (fun _ => rfl)

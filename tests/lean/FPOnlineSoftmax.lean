@@ -29,6 +29,8 @@ private noncomputable def model : Algebra ℚ where
   reduceMax := fun _ _ _ _ _ => 0
   reduceSum := fun _ _ _ _ _ => 0
 
+private instance : model.ExactInt := ⟨rfl⟩
+
 private def domain : FP.Guarded.Domain ℚ
   | .finite => fun a => 0 ≤ a
   | .nonzero => fun a => a ≠ 0
@@ -100,6 +102,8 @@ theorem comparison_domain_is_satisfiable :
 private noncomputable def nonfiniteSeed : Algebra ℚ :=
   { model with unary := fun _ _ a => if a < 0 then -1 else 1 }
 
+private instance : nonfiniteSeed.ExactInt := ⟨rfl⟩
+
 -- A finite later state does not prove that the seed factor was in-domain.
 -- The reified contract must retain the initial exp(-inf - newMax) check.
 theorem final_step_does_not_cover_initialization :
@@ -140,7 +144,7 @@ theorem prefix_padding_is_retained :
     FP.ScalarArithmetic.zero, FP.ScalarArithmetic.add, translatedAddition, model]
 
 -- The exact source recurrence is connected at symbolic size and prefix.
-example {α : Type} (M : Algebra α) (xs : Nat → α) (N i : Nat) (hi : i ≤ N) :
+example {α : Type} (M : Algebra α) [M.ExactInt] (xs : Nat → α) (N i : Nat) (hi : i ≤ N) :
     OnlineSoftmaxFPExecution.recurrence (OnlineSoftmaxFPComparison.engine M)
       (fun k : Fin N => xs k.val) i = FP.OnlineSoftmax.state M xs i :=
   OnlineSoftmaxFPComparison.recurrence_state M xs N i hi
@@ -151,7 +155,7 @@ example (x y z : RegionName) (N : Nat) :
     OnlineSoftmax.SourceDecomposition.normalizerSource x y N =
       OnlineSoftmax.SourceDecomposition.normalizerSource x z N := rfl
 
-example {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (xs : Fin N → α) (s : State α)
+example {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (N : Nat) (xs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * N + i.val)).read .real) = xs i) :
     ∃ t, FP.Structural.exec (OnlineSoftmaxFPComparison.engine M)
         (OnlineSoftmax.SourceDecomposition.normalizerSource "x" "x" N) s = some t ∧
@@ -162,7 +166,7 @@ example {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (xs : Fin N → α
 
 -- The batch side retains its real-typed row store, including an aliased
 -- destination, rather than borrowing the bf16 store from SoftmaxStable.
-example {α : Type} [Inhabited α] (M : Algebra α) (N : Nat)
+example {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (N : Nat)
     (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (hN : 0 < N)
     (xs : Fin N → α) (s : State α)
     (hx : ∀ i : Fin N, M.fp32Load ((s.mem "x" (s.pids 0 * N + i.val)).read .real) = xs i) :
@@ -199,7 +203,7 @@ open VeriTile Triton FP.Structural
 open VeriTile.Bench.Examples.OnlineSoftmaxFPContract
 open FP.Equational (Schedules)
 
-theorem missing_register_fails {α : Type} [Inhabited α] (M : Algebra α)
+theorem missing_register_fails {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (plans : Schedules) (s : State α) (x y : RegionName) (N pid : Nat) (i : Fin N)
     (hm : s.regs .real [] "m" = none) :
     FP.Structural.evalOp (FP.Scheduled.fp32.algebra M plans) none
@@ -220,7 +224,7 @@ theorem batch_frame_preserves_other_rows {α : Type} [Inhabited α]
 
 /-- The output observation remains a successful real-valued read, even when
 the output region aliases the input; it uses the original program ID. -/
-theorem batch_aliased_readback {α : Type} [Inhabited α] (M : Algebra α)
+theorem batch_aliased_readback {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (plans : Schedules) (s : State α) (r : RegionName) (N pid : Nat)
     (i : Fin N) (v : α) (hv : s.mem r (pid * N + i.val) = .mk .real v) :
     FP.Structural.evalOp (FP.Scheduled.fp32.algebra M plans) none

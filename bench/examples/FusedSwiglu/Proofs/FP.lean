@@ -28,7 +28,7 @@ def productValue {α : Type} (M : Algebra α) (sil y : α) : α :=
   M.cast none .real .bf16
     (M.binary (some .fp32) .real .mul (M.cast (some .fp32) .bf16 .real sil) y)
 
-theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
+theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs : Fin B → α)
     (hxs : ∀ i : Fin B, s.pids 0 * B + i.val < n →
       (s.mem "X" (s.pids 0 * B + i.val)).read .real = xs i) :
@@ -54,7 +54,7 @@ theorem silu_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock
     · exact Or.inl hr
     · exact Or.inr fun k _ hk => ho k.1 hk
 
-theorem mul_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
+theorem mul_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (zs ys : Fin B → α)
     (hzs : ∀ i : Fin B, s.pids 0 * B + i.val < n →
       (s.mem "S" (s.pids 0 * B + i.val)).read .bf16 = zs i)
@@ -81,7 +81,7 @@ theorem mul_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock 
     · exact Or.inl hr
     · exact Or.inr fun k _ hk => ho k.1 hk
 
-theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
+theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs ys : Fin B → α)
     (hxs : ∀ i : Fin B, s.pids 0 * B + i.val < n →
       (s.mem "X" (s.pids 0 * B + i.val)).read .real = xs i)
@@ -110,7 +110,7 @@ theorem fused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBloc
     · exact Or.inl hr
     · exact Or.inr fun k _ hk => ho k.1 hk
 
-theorem unfused_run {α : Type} [Inhabited α] (M : Algebra α) (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
+theorem unfused_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : State α)
     (xs ys : Fin B → α)
     (hxs : ∀ i : Fin B, s.pids 0 * B + i.val < n →
       (s.mem "X" (s.pids 0 * B + i.val)).read .real = xs i)
@@ -172,7 +172,7 @@ theorem equivalent (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 104857
   refine ⟨?_, ?_, ?_⟩
   · simp [MaskedPrivateScratch, fusedIO]
   · simp [MaskedPrivateScratch, unfusedIO]
-  · intro α _ M s
+  · intro α _ M _ s
     let xs : Fin B → α := fun i => (s.mem "X" (s.pids 0 * B + i.val)).read .real
     let ys : Fin B → α := fun i => (s.mem "Y" (s.pids 0 * B + i.val)).read .real
     obtain ⟨a, ha, hva, _, hfa⟩ := fused_run (hBlock := hBlock) (hBlock' := hBlock') M n B s xs ys (fun _ _ => rfl) (fun _ _ => rfl)

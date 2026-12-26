@@ -10,6 +10,7 @@ explicit numerical operations. Unsupported syntax fails. A structural proof
 must establish successful executions, not equality of two failures.
 -/
 import VeriTile.Triton.Core.Ast
+import VeriTile.Triton.Core.LoopEnds
 import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.Semantics.ShapeValid
 import VeriTile.Triton.Core.DiscreteReduction
@@ -62,6 +63,9 @@ inductive Unary where
 algorithm-typed operation; `some dtype` preserves a ComputeOp precision tag.
 Even `.real` operations here are opaque, never mathematical ring operations. -/
 structure Algebra (α : Type) where
+  /-- How integer results are read (`IntMode`). The default is exact
+  arithmetic; Triton 3.7.1's configurations wrap or trap. -/
+  int : IntMode := .exact
   literal : Option ComputeDType → FloatDType → ℝ → α
   negInf : α
   binary : Option ComputeDType → FloatDType → Binary → α → α → α
@@ -203,6 +207,27 @@ structure Algebra (α : Type) where
   divRN : Option (α → α → α) := none
   /-- The correctly rounded square root, when the model supplies one. -/
   sqrtRN : Option (α → α) := none
+
+/-- The same floating backend with another integer mode. -/
+def Algebra.withInt {α : Type} (M : Algebra α) (m : IntMode) : Algebra α := { M with int := m }
+
+@[simp] theorem Algebra.withInt_int {α : Type} (M : Algebra α) (m : IntMode) :
+    (M.withInt m).int = m := rfl
+
+@[simp] theorem Algebra.withInt_withInt {α : Type} (M : Algebra α) (m n : IntMode) :
+    (M.withInt m).withInt n = M.withInt n := rfl
+
+theorem Algebra.withInt_self {α : Type} (M : Algebra α) : M.withInt M.int = M := rfl
+
+/-- The backend computes integers exactly, the default. Proofs about exact
+integers take it as an instance. -/
+class Algebra.ExactInt {α : Type} (M : Algebra α) : Prop where
+  int_eq : M.int = .exact
+
+@[simp] theorem Algebra.int_eq_exact {α : Type} (M : Algebra α) [h : M.ExactInt] :
+    M.int = .exact := h.int_eq
+
+instance {α : Type} (M : Algebra α) : (M.withInt .exact).ExactInt := ⟨rfl⟩
 
 /-- Interpret explicit zero padding in the access channel.
 Floating zero is interpreted by the algebra, never by the carrier's arbitrary
@@ -774,15 +799,25 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let va ← evalOp M p a s
       if (TileShape.allIndices shape).all (fun i => vc i) then some va else none
   | .natFit c a, s =>
-      if c.ty.signed || c.kind == .undefined then evalOp M p a s
-      else do
-        let va ← evalOp M p a s
-        return fun i => va i % 2 ^ c.ty.width
+      match M.int with
+      | .exact =>
+          if c.ty.signed || c.kind == .undefined then evalOp M p a s
+          else do
+            let va ← evalOp M p a s
+            return fun i => va i % 2 ^ c.ty.width
+      | m => do
+          let va ← evalOp M p a s
+          c.fitNatAll m va
   | .intFit c a, s =>
-      if c.ty.signed || c.kind == .undefined then evalOp M p a s
-      else do
-        let va ← evalOp M p a s
-        return fun i => va i % 2 ^ c.ty.width
+      match M.int with
+      | .exact =>
+          if c.ty.signed || c.kind == .undefined then evalOp M p a s
+          else do
+            let va ← evalOp M p a s
+            return fun i => va i % 2 ^ c.ty.width
+      | m => do
+          let va ← evalOp M p a s
+          c.fitAll m va
   | .load d (.blockPtr ptr checkedAxes) mask padding, s => do
       let ptrs ← evalOp M p ptr s
       let lanesResult : Option (TileIndex _ → Bool) := match mask with
@@ -945,7 +980,11 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       M.dotAcc p left right out options
         (← evalOp M p a s) (← evalOp M p b s) (← evalOp M p acc s)
   | .dotInt a b options, s => do
-      M.integerDot options (← evalOp M p a s) (← evalOp M p b s)
+      let v ← M.integerDot options (← evalOp M p a s) (← evalOp M p b s)
+      -- An int32 result that wraps, unchecked even with `debug=True`.
+      match M.int with
+      | .exact => some v
+      | m => (⟨IntType.i32, FitKind.wraps⟩ : IntCheck).fitAll m v
   | .transpose (batch := batch) a, s => do
       return transposeValues batch (← evalOp M p a s)
   | .reshape (shape := input) output e, s => do
@@ -1139,14 +1178,11 @@ def atomicAddition {α : Type} (M : Algebra α) :
   | _, .nat => some (· + ·)
   | _, .int => some (· + ·)
 
-/-- One program's masked read-modify-write fold. Each lane reads the state
-left by the preceding lane, including repeated addresses. Floating atomic
-addition is its own opaque backend, selected by storage dtype. There is no
-commutation, reassociation or connection to ordinary floating addition. -/
-noncomputable def atomicAdd {α : Type} [Inhabited α] (M : Algebra α)
-    (nd : NumericDType dtype) (mem : MemAccess dtype shape) (mask : MaskOpt dtype shape)
-    (values : Values α dtype shape) (s : State α) : Option (State α) := do
-  let combine ← atomicAddition M nd
+/-- The address each lane of an atomic writes, and `none` for a lane it leaves
+alone. -/
+noncomputable def atomicLanes {α : Type} [Inhabited α] (M : Algebra α)
+    (mem : MemAccess dtype shape) (mask : MaskOpt dtype shape) (s : State α) :
+    Option (TileIndex shape → Option (RegionName × Nat)) :=
   match mem with
   | .blockPtr ptr checkedAxes => do
       let ptrs ← evalOp M none ptr s
@@ -1158,13 +1194,11 @@ noncomputable def atomicAdd {α : Type} [Inhabited α] (M : Algebra α)
           !(active i && (ptrs i).inBounds (TileShape.indexToList _ i) checkedAxes) ||
             decide (0 ≤ (ptrs i).address (TileShape.indexToList _ i))) then some ()
         else none : Option Unit)
-      return (TileShape.allIndices shape).foldl (fun t i =>
+      return fun i =>
         let bp := ptrs i
         let ix := TileShape.indexToList shape i
-        if active i && bp.inBounds ix checkedAxes then
-          t.write bp.region (bp.address ix).toNat
-            (.mk dtype (combine ((t.mem bp.region (bp.address ix).toNat).read dtype) (values i)))
-        else t) s
+        if active i && bp.inBounds ix checkedAxes then some (bp.region, (bp.address ix).toNat)
+        else none
   | _ => do
       let addressResult : Option (TileIndex shape → RegionName × Nat) := match mem with
         | .region r off => (evalOp M none off s).map (fun offsets i => (Region.cast r, offsets i))
@@ -1181,10 +1215,44 @@ noncomputable def atomicAdd {α : Type} [Inhabited α] (M : Algebra α)
         | .none => some (fun _ => Bool.true)
         | .mask e | .maskOther e _ => evalOp M none e s
       let active ← activeResult
+      return fun i => if active i then some (addresses i) else none
+
+/-- How a machine mode reads an atomic sum of integers, as
+`IntMode.atomicFit?` does in `execR`: the hardware add keeps the low bits,
+unchecked even with `debug=True`. `none` where the sum is read exactly. -/
+def atomicFit? {α : Type} (m : IntMode) (w : Option IntCheck) :
+    (dtype : TileDType) → Option (Value α dtype → Option (Value α dtype))
+  | .int => match m, w with
+      | .exact, _ | _, none => none
+      | m, some c => some fun v => IntCheck.fit m { c with kind := .wraps } v
+  | .nat => match m, w with
+      | .exact, _ | _, none => none
+      | m, some c => some fun v => IntCheck.fitNat m { c with kind := .wraps } v
+  | _ => none
+
+/-- One program's masked read-modify-write fold. Each lane reads the state
+left by the preceding lane, including repeated addresses. Floating atomic
+addition is its own opaque backend, selected by storage dtype. There is no
+commutation, reassociation or connection to ordinary floating addition. `width` is the Triton type of an integer
+element, which a machine mode needs. -/
+noncomputable def atomicAdd {α : Type} [Inhabited α] (M : Algebra α)
+    (nd : NumericDType dtype) (mem : MemAccess dtype shape) (mask : MaskOpt dtype shape)
+    (values : Values α dtype shape) (s : State α) (width : Option IntCheck := none) :
+    Option (State α) := do
+  let combine ← atomicAddition M nd
+  let lanes ← atomicLanes M mem mask s
+  match atomicFit? (α := α) M.int width dtype with
+  | none =>
       return (TileShape.allIndices shape).foldl (fun t i =>
-        let p := addresses i
-        if active i then t.write p.1 p.2
-          (.mk dtype (combine ((t.mem p.1 p.2).read dtype) (values i))) else t) s
+        match lanes i with
+        | some p => t.write p.1 p.2 (.mk dtype (combine ((t.mem p.1 p.2).read dtype) (values i)))
+        | none => t) s
+  | some fit =>
+      (TileShape.allIndices shape).foldlM (fun t i =>
+        match lanes i with
+        | some p => (fit (combine ((t.mem p.1 p.2).read dtype) (values i))).map fun v =>
+            t.write p.1 p.2 (.mk dtype v)
+        | none => some t) s
 
 noncomputable def stepAlg {α : Type} [Inhabited α] (M : Algebra α) :
     Stmt → State α → Option (State α)
@@ -1193,8 +1261,8 @@ noncomputable def stepAlg {α : Type} [Inhabited α] (M : Algebra α) :
       return s.setReg n d sh v
   | .store _ _ mem e mask, s => do
       store M mem mask (← evalOp M none e s) s
-  | .atomicAdd nd _ mem e mask _, s => do
-      atomicAdd M nd mem mask (← evalOp M none e s) s
+  | .atomicAdd nd _ mem e mask width, s => do
+      atomicAdd M nd mem mask (← evalOp M none e s) s width
   | _, _ => none
 
 mutual
@@ -1207,20 +1275,27 @@ noncomputable def step {α : Type} [Inhabited α] (M : Algebra α) :
       return s.setReg n d sh v
   | .store _ _ mem e mask, s => do
       store M mem mask (← evalExpr M e s) s
-  | .atomicAdd nd _ mem e mask _, s => do
-      atomicAdd M nd mem mask (← evalExpr M e s) s
+  | .atomicAdd nd _ mem e mask width, s => do
+      atomicAdd M nd mem mask (← evalExpr M e s) s width
   | .forLoop idx n body, s => loop M idx 0 n body s
-  | .forRange idx start stop stride body, s => range M idx start stop stride body s
+  -- In a machine mode a `range` loop has a value only when it ends at its
+  -- bound (`IntMode.LoopEnds`); `range(n)` (`forLoop`) always does.
+  | .forRange idx start stop stride body, s =>
+      if M.int.LoopEnds start stop stride then range M idx start stop stride body s else none
   | .forRangeDyn idx start stop stride body, s => do
       let a ← evalOp M none start s
       let b ← evalOp M none stop s
       let d ← evalOp M none stride s
-      range M idx (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) body s
+      if M.int.LoopEnds (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) then
+        range M idx (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) body s
+      else none
   | .forRangeInt idx start stop stride body, s => do
       let a ← evalOp M none start s
       let b ← evalOp M none stop s
       let d ← evalOp M none stride s
-      rangeInt M idx (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) body s
+      if M.int.LoopEnds (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) then
+        rangeInt M idx (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) body s
+      else none
   | .ifThen cond body, s => do
       let c ← evalOp M none cond s
       if c PUnit.unit then run M body s else some s
@@ -1417,5 +1492,12 @@ open Classical in
             cases hmi : m i with
             | false => exact Or.inl rfl
             | true => exact Or.inr (hv i hmi)
+
+/-! The equations of the evaluator are generated here, so that two modules that
+unfold it can be imported together. -/
+run_meta
+  for f in [``evalOp, ``evalComputeOp, ``evalExpr, ``stepAlg, ``step, ``run, ``loop, ``range,
+      ``rangeInt] do
+    discard <| Lean.Meta.getEqnsFor? f
 
 end VeriTile.Triton.FP.Structural

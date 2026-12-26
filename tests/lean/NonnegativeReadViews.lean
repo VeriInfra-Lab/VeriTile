@@ -23,7 +23,7 @@ addition and current memory, for all natural values and arithmetic backends.
 The storage is signed32, so the sum is an int32 and exists only below 2^31; it
 is not reduced modulo 2^32 as a uint32 sum would be. This theorem does not assert a native signed32 representation for
 large Nat. -/
-theorem reads_current_metadata {α : Type} [Inhabited α] (M : Algebra α)
+theorem reads_current_metadata {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (metadata : Region .nat) (s : State α)
     (h : (s.mem metadata.name 0).read .nat + 1 < 2147483648) :
     ∃ t, run M (copied metadata).surfaceBody s=some t ∧ t.mem=s.mem ∧

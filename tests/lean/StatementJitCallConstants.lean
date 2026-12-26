@@ -31,7 +31,7 @@ def wrapped (X : RegionName) : ComputeKernel :=
 /-- Both uint8 operations are recorded at uint8 and keep the low 8 bits in the
 exact reading; for `x ≥ 1` and `x - 1 + 127 < 256` neither wraps. No
 floating backend operation can change either integer operation. -/
-theorem two_byte_operations {α : Type} [Inhabited α] (M : Algebra α)
+theorem two_byte_operations {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (X : RegionName) (s : State α)
     (h1 : 1 ≤ (s.mem X 0).read .nat) (h2 : (s.mem X 0).read .nat - 1 + 127 < 256) :
     ∃ t, exec M (wrapped X) s=some t ∧
@@ -70,7 +70,7 @@ def selected (X : RegionName) : ComputeKernel :=
 
 /-- The nonnegative where literal is promoted to signed32 and the final
 conversion calls the backend's FP32 bit decoder, not its numerical cast. -/
-theorem selection_bitcast {α : Type} [Inhabited α] (M : Algebra α)
+theorem selection_bitcast {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (X : RegionName) (s : State α) (zero : (s.mem X 0).read .nat=0) :
     ∃ t, exec M (selected X) s=some t ∧
       t.regs .real [] "result"=some (fun _=> M.fp32Bits ⟨BitVec.ofNat 32 0⟩) := by
@@ -84,7 +84,7 @@ theorem selection_bitcast {α : Type} [Inhabited α] (M : Algebra α)
   try rfl
 
 /-- A nonzero byte takes the tensor branch and preserves its shifted bits. -/
-theorem nonzero_bitcast {α : Type} [Inhabited α] (M : Algebra α)
+theorem nonzero_bitcast {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (X : RegionName) (s : State α) (byte : (s.mem X 0).read .nat=255) :
     ∃ t, exec M (selected X) s=some t ∧
       t.regs .real [] "result"=some (fun _=> M.fp32Bits ⟨BitVec.ofNat 32 4080⟩) := by
@@ -107,7 +107,7 @@ def shapeSource (N : Nat) : ComputeKernel :=
 /-- Caller constexpr aliases preserve the complete output tile. Triton
 compiles `tl.arange(0, N * 2)` only when `N * 2` is a power of 2 within the
 tensor size limit, so the program executes exactly under that condition. -/
-theorem output_shape {α : Type} [Inhabited α] (M : Algebra α) (N : Nat) (s : State α)
+theorem output_shape {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (N : Nat) (s : State α)
     (hN : (N * 2).isPowerOfTwo) (hN' : N * 2 ≤ 1048576) :
     ∃ t, exec M (shapeSource N) s=some t ∧
       t.regs .int [N*2] "offsets"=some (fun i=>(i.1.val : Int)) := by
@@ -128,7 +128,7 @@ def hygiene (X : RegionName) : ComputeKernel :=
   }
 /-- Metadata temporaries cannot capture a caller's Lean argument binding.
 The helper's uint8 operations are checked, so the byte bounds are needed. -/
-theorem metadata_hygiene {α : Type} [Inhabited α] (M : Algebra α)
+theorem metadata_hygiene {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (X : RegionName) (s : State α)
     (h1 : 1 ≤ (s.mem X 0).read .nat) (h2 : (s.mem X 0).read .nat - 1 + 127 < 256) :
     ∃ t, exec M (hygiene X) s=some t ∧ t.regs .int [] "copied"=some (fun _=>91) := by
@@ -216,7 +216,7 @@ def callerBitcast : ComputeKernel :=
     value = bits.to(tl.float32, bitcast=True)
   }
 
-theorem caller_bitcast_bits {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem caller_bitcast_bits {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M callerBitcast s=some t ∧
       t.regs .real [] "value"=some (fun _=>M.fp32Bits ⟨0x21⟩) := by
   simp [callerBitcast,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
@@ -233,7 +233,7 @@ def dividedShape : ComputeKernel :=
   }
 
 /-- Derived constexpr shapes preserve actual row-major values. -/
-theorem divided_shape_values {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem divided_shape_values {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M dividedShape s=some t ∧
       t.regs .nat [8,1] "matrix"=some (fun j=>j.1.val) := by
   simp [dividedShape,exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,

@@ -71,11 +71,12 @@ add/sub/mul/div、一次舍入的 FMA，以及数值相等与有序比较。混�
 - `Derivation` 和 `FloatingPoint`：从固定严格理论和实验假设组合推导，并保持程序签名。
   IO 视图还保留其定义的完整执行、输出与 frame 条件。
 
-公开接口为 `Spec.Real claim` 和 `original ≡[R] candidate`。
+公开接口为 `Spec.Real claim` 和 `original ≡[M, R] candidate`。
 `R` 记录实验假设；空 `R` 推不出任何算术改写。
 对称、传递与共同上下文是形式推导规则；有向数值检查不因此获得反向或组合的统计保证。
 
 `#print_fp_assumptions theorem_name` 遍历实际证明及实例化的可达辅助证明，打印引用的实验原子。同一实例去重，不同配置分开；不可展开的 FP 前提标为 unresolved。
+对 `original ≡[M, R] candidate`，规则表是关于舍入的一个假设；命令查看证明用到的每个声明，列出该假设被应用到的规则，看不出是哪条规则的步骤标为 unresolved。
 该输出不声称给出逻辑上最小依赖集。`#print_spec theorem_name full` 可检查配置与证据细节，
 公理审计和 comparator 则独立检查其各自的义务。
 

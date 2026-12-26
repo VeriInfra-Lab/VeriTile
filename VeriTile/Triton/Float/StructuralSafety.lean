@@ -139,7 +139,10 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .pow _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .libdevicePowi _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .where c a b => safeOp M p bounds s c ∧ safeOp M p bounds s a ∧ safeOp M p bounds s b
-  | .ite c a b => safeOp M p bounds s c ∧ safeOp M p bounds s a ∧ safeOp M p bounds s b
+  -- Only the selected branch is evaluated.
+  | .ite c a b => safeOp M p bounds s c ∧
+      (∀ v, evalOp M p c s = some v →
+        if v PUnit.unit then safeOp M p bounds s a else safeOp M p bounds s b)
   | .natRequire c a => safeOp M p bounds s c ∧ safeOp M p bounds s a
   | .intRequire c a => safeOp M p bounds s c ∧ safeOp M p bounds s a
   | .natFit _ a | .intFit _ a => safeOp M p bounds s a
@@ -210,13 +213,13 @@ def safeAddress {α : Type} [Inhabited α] (M : Algebra α)
   | .region _ off => safeOp M p bounds s off
   | .ptr ptr | .blockPtr ptr _ => safeOp M p bounds s ptr
 
-/-- All evaluated mask children, including explicit fallback values. -/
+/-- The mask of a write. A write has no fallback value, and the evaluator does
+not evaluate one. -/
 def safeMask {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) (bounds : RegionName → Nat) (s : State α) :
     MaskOpt dtype shape → Prop
   | .none => True
-  | .mask cond => safeOp M p bounds s cond
-  | .maskOther cond other => safeOp M p bounds s cond ∧ safeOp M p bounds s other
+  | .mask cond | .maskOther cond _ => safeOp M p bounds s cond
 
 /-- Compute operations retain the source-selected precision and load type.
 Unsupported compute operations cannot establish an IO safety certificate. -/

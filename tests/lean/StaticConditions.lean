@@ -82,34 +82,34 @@ macro "static_run_simp" : tactic => `(tactic|
     ComputeDType.eraseDType, Option.bind, FP.Structural.numeric,
     FP.Structural.bop, loop])
 
-theorem repeated_exec {α : Type} [Inhabited α] (M : Algebra α)
+theorem repeated_exec {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (s : State α) (flag : Bool) :
     ∃ t, run (engine M) (repeated "N" "S" flag).surfaceBody s = some t := by
   cases flag <;> static_run_simp
 
-theorem repeatedLoop_exec {α : Type} [Inhabited α] (M : Algebra α)
+theorem repeatedLoop_exec {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (s : State α) (flag : Bool) :
     ∃ t, run (engine M) (repeatedLoop "N" "S" flag).surfaceBody s = some t := by
   cases flag <;> static_run_simp
 
-theorem correlatedShape_exec {α : Type} [Inhabited α] (M : Algebra α)
+theorem correlatedShape_exec {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (s : State α) (flag : Bool) :
     ∃ t, run (engine M) (correlatedShape flag).surfaceBody s = some t := by
   cases flag <;> static_run_simp
 
-theorem shadowed_false_arm {α : Type} [Inhabited α] (M : Algebra α)
+theorem shadowed_false_arm {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (s : State α) :
     ∃ t, run (engine M) (shadowed Bool.true).surfaceBody s = some t ∧
       t.regs .real [1] "x" = some (fun _ => M.literal (some .fp32) .real 1.0) := by
   static_run_simp
 
-theorem stringRepeated_exec {α : Type} [Inhabited α] (M : Algebra α)
+theorem stringRepeated_exec {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (s : State α) (kind : String) :
     ∃ t, run (engine M) (stringRepeated kind).surfaceBody s = some t := by
   by_cases h : kind = "wide" <;> static_run_simp <;> simp_all
 
 /-- The int32 offset sum exists only below 2^31. -/
-theorem readOffsets_exec {α : Type} [Inhabited α] (M : Algebra α)
+theorem readOffsets_exec {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (s : State α) (flag : Bool) (offset : Nat)
     (h1 : s.pids 0 + offset < 2147483648)
     (h2 : s.pids 0 + (s.mem "I" 0).read .nat < 2147483648) :

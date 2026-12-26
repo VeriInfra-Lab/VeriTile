@@ -71,7 +71,7 @@ import bench.examples.StableLogSumExp.Proofs.Unconditional
 open VeriTile Triton Bench.Examples
 open scoped VeriTile.Spec
 open StableLogSumExp.RoundedFP in
-example (R : Rules) : ¬ (original 2 ≡[R] candidate 2) := inequivalence R
+example (M : TritonConfig) (R : Rules) : ¬ (original 2 ≡[M, R] candidate 2) := inequivalence M R
 open StableLogSumExpUnconditional in
 example (R : FP.Exponential.Rules) : ¬ scalarGoal R.assumptions := unconditional_disproved R
 open StableLogSumExpUnconditional in

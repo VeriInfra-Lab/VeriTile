@@ -10,20 +10,20 @@ private theorem derivation_sound
     (h : Spec.ProgramDerivation (fun _ _ : Program => False) R lhs rhs) :
     lhs.domain = rhs.domain ∧ Equivalent R lhs rhs := by
   induction h with
-  | refl p => exact ⟨rfl, fun _ _ _ _ _ _ _ => rfl⟩
+  | refl p => exact ⟨rfl, fun _ _ _ _ _ _ _ _ => rfl⟩
   | «syntax» _ context _ =>
       change _ = _ at context
       cases context
-      exact ⟨rfl, fun _ _ _ _ _ _ _ => rfl⟩
+      exact ⟨rfl, fun _ _ _ _ _ _ _ _ => rfl⟩
   | structural _ proof => cases proof
   | numerical signature proof => exact ⟨congrArg Prod.snd signature, proof⟩
   | symm h ih =>
       refine ⟨ih.1.symm, ?_⟩
-      intro α _ M D hM s hd
+      intro α _ M _ D hM s hd
       exact (ih.2 α M D hM s (by simpa only [ih.1] using hd)).symm
   | trans first second ihFirst ihSecond =>
       refine ⟨ihFirst.1.trans ihSecond.1, ?_⟩
-      intro α _ M D hM s hd
+      intro α _ M _ D hM s hd
       exact (ihFirst.2 α M D hM s hd).trans
         (ihSecond.2 α M D hM s (by simpa only [ihFirst.1] using hd))
 

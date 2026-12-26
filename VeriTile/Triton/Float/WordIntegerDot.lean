@@ -36,6 +36,9 @@ def backend {α : Type} (rest : Algebra α) : Algebra α := by
   exact if (supported o ∧ valid a ∧ valid b) then
     (some (fun i => (wordDot batch a b i).toInt)) else none
 
+instance {α : Type} (rest : Algebra α) [h : rest.ExactInt] : (backend rest).ExactInt := by
+  exact ⟨by unfold backend; exact h.int_eq⟩
+
 @[simp] theorem backend_supported {α : Type} (rest : Algebra α) (o : DotOptions)
     {batch : TileShape} {m k n : Nat} (a : Values α .int (batch ++ [m,k]))
     (b : Values α .int (batch ++ [k,n]))

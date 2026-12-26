@@ -7,7 +7,7 @@ now lives in VeriTileBench, with separate `RealCorrect.lean` and `FPEquiv.lean`.
 
 Each completed case has a real correctness file and an independent FP equivalence file.
 The correctness statement is `Spec.Real (io ⊨ mathematical_formula)`.
-The FP statement is `originalKernel … ≡[R] optimizedKernel …` (or the corresponding
+The FP statement is `originalKernel … ≡[M, R] optimizedKernel …` (or the corresponding
 IO contracts for transformations with private scratch), with
 `#print_fp_assumptions` listing the empirical atoms
 actually used by its proof. Both proof files import the shared sources in `Kernels.lean`. FP execution
@@ -65,7 +65,7 @@ This is not a GPU or two-gates failure; the fallback version is the supported
 optimized source.
 
 Each group has exactly two verification routes: `RealCorrect.lean` proves an
-independent real specification, and `FPEquiv.lean` proves `original ≡[R]
+independent real specification, and `FPEquiv.lean` proves `original ≡[M, R]
 candidate` with the `VeriTile.Spec` rule table. The earlier abstract-rounding
 kernel equivalences (`KernelIO*.Equiv` and the `Proofs/LegacyRealEquiv.lean`
 modules) have been removed.
@@ -85,7 +85,7 @@ scope: one concatenation of stage bodies. Both real and FP specifications explic
 declare scratch windows and prove that every cell outside output and scratch
 windows is preserved. They do not claim a new separate-launch theorem.
 
-Welford and LayerNorm retain symbolic row length and stride. The strict FP count certificates require `N <= 2^24`;
+Welford and LayerNorm retain symbolic row length and stride. The equivalences bound no count: a standard launch keeps the row inside its window;
 Welford requires a nonempty row because its empty mean divides by zero. These are
 per-program specifications: the original Welford sources write each scalar
 output at offset zero, so this does not assert a race-free multi-program
@@ -236,9 +236,9 @@ Unsupported syntax still fails explicitly. Counted loops and conditionals
 now have execution lemmas. Welford also has scalar-derived loop and schedule
 comparisons plus a scheduled IO contract with syntactic domain checks; its two
 integer-count conversions now use strict bounded-count certificates. The
-public Welford FP theorem retains `0 < N <= 2^24`. LayerNorm reuses the
+public Welford FP theorem retains `0 < N`. LayerNorm reuses the
 unrounded statistics through its unchanged affine suffix and completes its
-three-input FP contract for `N <= 2^24`, including empty output rows. Real ring identities
+three-input FP contract for `0 < N`. Real ring identities
 cannot be installed as structural FP rules.
 
 Stable softmax has independent libdevice source definitions and a scheduled

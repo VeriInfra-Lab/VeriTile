@@ -72,7 +72,7 @@ theorem sequential_aliases (dtype : FloatDType) (P S Y : RegionName) (lane : Nat
 def initial {A : Type} [Inhabited A] : State A :=
   {mem := fun _ _=>.mk .int (-1),regs := fun _ _ _=>none,
    pids := fun _=>0,numPids := fun _=>0,undef := fun dtype _ _=>defaultValue dtype}
-theorem signed_extraction {A : Type} [Inhabited A] (M : Algebra A) :
+theorem signed_extraction {A : Type} [Inhabited A] (M : Algebra A) [M.ExactInt] :
     ∃ t, run M ((source .fp16 "P" "S" "Y" 3).surfaceBody.take 5) initial=some t ∧
       t.regs .int [] "nibble"=some (fun _=>15) := by
   simp [source,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,evalOp_unfold,

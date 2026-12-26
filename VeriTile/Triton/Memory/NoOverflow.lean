@@ -446,46 +446,8 @@ end
 
 /-! ### The condition -/
 
-/-- In the strict mode an int32 tile whose elements lie in int32 is kept. -/
-theorem fitAll_i32 {shape : TileShape} (kind : FitKind) (v : TileIndex shape → Int)
-    (h : ∀ i, -2147483648 ≤ v i ∧ v i ≤ 2147483647) :
-    IntCheck.fitAll .strict ⟨IntType.i32, kind⟩ v = some v :=
-  IntCheck.fitAll_strict_of_forall _ _ (by simp [IntType.i32]) fun i => by
-    simpa [IntType.i32, IntType.lo, IntType.hi] using h i
-
-/-- `fitAll_i32` for int32 values held as natural numbers. -/
-theorem fitNatAll_i32 {shape : TileShape} (kind : FitKind) (v : TileIndex shape → Nat)
-    (h : ∀ i, v i ≤ 2147483647) :
-    IntCheck.fitNatAll .strict ⟨IntType.i32, kind⟩ v = some v :=
-  IntCheck.fitNatAll_strict_of_forall _ _ (by simp [IntType.i32])
-    (by simp [IntType.i32, IntType.lo]) fun i => by
-      simpa [IntType.i32, IntType.hi] using h i
-
-/-- Proves the range of an int32 tile: every element is linear in the lane
-numbers and in terms the context bounds. -/
-macro "int32_range" : tactic => `(tactic| (
-  intro i
-  try have := i.1.isLt
-  try have := i.2.1.isLt
-  first
-    | omega
-    | (dsimp only [Tile.scalar]; omega)
-    | (dsimp only [Tile.scalar]; push_cast; omega)))
-
 /-- `k` runs from `s` with every integer result inside its Triton type. -/
 def Kernel.NoOverflow (k : Kernel) (s : BlockState) : Prop := (execR strictInt k s).isSome
-
-/-- An int32 tile whose elements are the naturals `n` below 2^31. -/
-theorem fitAll_i32_nat {shape : TileShape} (v : TileIndex shape → Int) (n : TileIndex shape → Nat)
-    (hv : ∀ i, v i = (n i : Int)) (h : ∀ i, n i < 2147483648) :
-    IntCheck.fitAll .strict (IntType.i32 : IntCheck) v = some v :=
-  fitAll_i32 _ v fun i => by have := h i; have := hv i; omega
-
-/-- `fitAll_i32_nat` for one value. -/
-theorem fitAll_i32_scalar (z : Int) (v : Nat) (hz : z = (v : Int)) (h : v < 2147483648) :
-    IntCheck.fitAll .strict (IntType.i32 : IntCheck) (Tile.scalar z : Tile .int []).data =
-      some (Tile.scalar z : Tile .int []).data :=
-  fitAll_i32_nat _ (fun _ => v) (fun _ => hz) fun _ => h
 
 /-- The int32 offsets of a row-major `A × B` window at `base`: every partial
 sum Triton computes lies below `base + A * B`. -/
@@ -567,11 +529,6 @@ macro_rules
   | `(tactic| standard_facts $h => $h₁ $h₂ $h₃ [$ls,*]) => `(tactic| (
       obtain ⟨⟨$h₁, $h₂⟩, $h₃⟩ := $h
       standard_facts_core $h₁ $h₂ $h₃ [$ls,*]))
-
-/-- A program window that ends by 2^31, as facts about integers. -/
-theorem int_window {p c B : Nat} (h : p * c + B ≤ 2147483648) :
-    (0 : Int) ≤ (p : Int) * c ∧ (p : Int) * c + B ≤ 2147483648 :=
-  ⟨by positivity, by exact_mod_cast h⟩
 
 /-- A kernel that runs with mathematical integers, and steps in the strict mode
 as it does there, has no overflow. -/

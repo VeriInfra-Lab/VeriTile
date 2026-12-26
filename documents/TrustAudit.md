@@ -151,7 +151,8 @@ not semantic validity. Untagged project declarations are available in `full`
 output. It stops at trusted library declarations, whose names are also listed
 in `full` output; it does not claim a minimal proof slice or a GPU trace.
 
-For `lhs ≡[R] rhs` in the `VeriTile.Spec` scope (underlying `Spec.FloatingPoint`),
+For `original ≡[M, R] candidate`, and for `lhs ≡[R] rhs` between scalar terms or
+program syntax (`Spec.FloatingPoint`), both in the `VeriTile.Spec` scope,
 the report expands the rule model `R`, showing both implementations and the declared
 atom table, including each atom's configuration, NOT_RUN status and missing
 artifacts (symbolic fields remain symbolic). The table is a conservative scope,

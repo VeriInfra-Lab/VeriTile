@@ -5,7 +5,7 @@ import VeriTile.Triton.Float.Rounded.WelfordTrace
 /-! Complete execution and memory preservation of the actual bounded-count
 sources under every rounding admitting the full table. -/
 namespace VeriTile.Bench.Examples.Welford.RoundedFP
-open VeriTile Triton FP.Structural RoundedExt
+open VeriTile Triton FP.Structural RoundedExt RoundedKernelPair
 open WelfordFPExecution
 open RoundedExt.Admitted
 open TiledReduction.WelfordRec
@@ -104,24 +104,43 @@ theorem admitted_outputs (r : Rounding) (ok : AdmitsTable r) (plans : Plans) {n 
     rw [hav,hbv]
   exact (haf r o (by tauto) (by tauto)).trans (hbf r o (by tauto) (by tauto)).symm
 
-theorem both_safe (M : Algebra Ext) (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (s : State Ext)
-    (bounds : RegionName→Nat) (pid : s.pids 0=0) (len : N≤bounds "x")
+/-- Neither kernel computes an integer outside its type when the program's
+window ends by `2^31`. -/
+theorem no_overflow (M : Algebra Ext) (N stride : Nat) (hBlock : N.isPowerOfTwo)
+    (hBlock' : N ≤ 1048576) (s : State Ext) (hw : s.pids 0 * stride + N ≤ 2147483648) :
+    NoOverflow M (twopassWelfordKernel "x" "mean" "variance" N stride) s ∧ NoOverflow M (onlineWelfordKernel "x" "mean" "variance" N stride) s := by
+  obtain ⟨w1, w2⟩ := int_window hw
+  have pos := Nat.pos_of_isPowerOfTwo hBlock
+  constructor
+  · structural_no_overflow [twopassWelfordKernel, hBlock, hBlock', pos]
+  · obtain ⟨t, rt, ⟨m, hm⟩, ⟨v, hv⟩, hp⟩ := WelfordTrace.prefix_noOverflow M stride N s hw
+    obtain ⟨u, hu⟩ : ∃ u, run (M.withInt .strict) (outputCode "mean" "variance" N) t = some u := by
+      structural_no_overflow [outputCode, onlineWelfordKernel, ComputeKernel.surfaceBody, List.drop, hm, hv, hp, hBlock, hBlock', pos]
+    refine noOverflow_of_run M (t := u) ?_ ?_
+    · simp [onlineWelfordKernel, ComputeKernel.surfaceBody, hBlock, hBlock']
+    · rw [kernel_body, run_append]
+      exact (congrArg (fun x => x.bind (run (M.withInt .strict)
+        (outputCode "mean" "variance" N))) rt).trans hu
+
+theorem both_safe (M : Algebra Ext) [M.ExactInt] (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' : N ≤ 1048576) (s : State Ext)
+    (bounds : RegionName→Nat) (len : s.pids 0*stride+N≤bounds "x")
     (hm : 0<bounds "mean") (hv : 0<bounds "variance") :
     TraceSafe M bounds (twopassWelfordKernel "x" "mean" "variance" N stride) s ∧
       TraceSafe M bounds (onlineWelfordKernel "x" "mean" "variance" N stride) s := by
-  have hx (i : Fin N) : i.val<bounds "x" := i.isLt.trans_le len
+  have hx (i : Fin N) : s.pids 0*stride+i.val<bounds "x" :=
+    (Nat.add_lt_add_left i.isLt _).trans_le len
   constructor
   · simp [TraceSafe,twopassWelfordKernel,ComputeKernel.surfaceBody,
     Safety.traceSafeList_unfold,Safety.stepSafe_unfold,Safety.safeExpr_unfold,Safety.safeCompute_unfold,
     Safety.safeOp_unfold,Safety.safeAddress_unfold,Safety.safeMask_unfold,Safety.addressSafe_unfold,
     Safety.maskActive_unfold,run,step,evalExpr,evalComputeOp,evalOp_unfold,Option.bind,
     numeric,bop,TileShape.axisDim,TileShape.eraseAxis,State.setReg,store,Region.cast,
-    ComputeDType.eraseDType,pid,hx,hm,hv]
+    ComputeDType.eraseDType,hx,hm,hv]
   · unfold TraceSafe
     rw [kernel_body, show initialCode=ConstantWelford.initialPattern from rfl,
       show body "x" stride=ConstantWelford.bodyPattern stride from rfl,
       Safety.traceSafeList_append]
-    obtain ⟨t,ran,safe,ready⟩ := WelfordTrace.prefix_complete M stride N s pid bounds len
+    obtain ⟨t,ran,safe,ready⟩ := WelfordTrace.prefix_complete M stride N s bounds len
     refine ⟨safe,?_⟩
     intro u ru
     have eq : u=t := Option.some.inj (ru.symm.trans ran)
@@ -134,6 +153,7 @@ theorem both_safe (M : Algebra Ext) (N stride : Nat) (hBlock : N.isPowerOfTwo) (
     numeric,bop,TileShape.axisDim,TileShape.eraseAxis,State.setReg,store,Region.cast,
     ComputeDType.eraseDType,hmean,hvar,hpid,hm,hv,TileShape.allIndices]
 
+#axiomsClean no_overflow
 #axiomsClean both_safe
 
 #axiomsClean admitted_outputs

@@ -29,7 +29,7 @@ def nested (N : Int) (B : Nat) (FLAG : Bool) : ComputeKernel :=
 
 /-- The helper executes inside either branch. Its signed negative result is
 not clipped by natural subtraction; intrinsic keywords do not mutate B. -/
-theorem negative_previous {α : Type} [Inhabited α] (M : Algebra α)
+theorem negative_previous {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (flag : Bool) (s : State α) :
     ∃ t, exec M (nested 0 8 flag) s=some t ∧
       t.regs .int [] "saved"=some (fun _ => -8) := by
@@ -48,7 +48,7 @@ def augmented (N : Int) (B : Nat) (FLAG : Bool) : ComputeKernel :=
   }
 
 /-- A signed tensor plus a constexpr integer remains signed across the loop. -/
-theorem promoted_update {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
+theorem promoted_update {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (s : State α) :
     ∃ t, exec M (augmented 1 8 Bool.false) s=some t ∧
       t.regs .int [1] "saved"=some (fun _ => 8) := by
   simp [augmented,exec,ComputeKernel.surfaceBody,run,step,

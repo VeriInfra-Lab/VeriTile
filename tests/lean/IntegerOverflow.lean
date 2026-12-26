@@ -354,10 +354,10 @@ bound, so Triton's loop does not end. The machine modes give it no value;
 
 example (s : BlockState) (m : IntMode) (hm : m ≠ .exact) :
     stepStmtR ⟨R, m⟩ (.forRange "i" 0 2147483647 1073741824 []) s = none := by
-  simp [stepStmtR, MachineModel.LoopEnds, hm]
+  simp [stepStmtR, MachineModel.LoopEnds, IntMode.LoopEnds, hm]
 
 /-- A step of 1 always ends: the last index plus 1 is the bound. -/
 example : (MachineModel.triton R).LoopEnds 0 2147483647 1 := by
-  simp [MachineModel.LoopEnds]
+  simp [MachineModel.LoopEnds, IntMode.LoopEnds]
 
 end VeriTile.Tests.IntegerOverflow

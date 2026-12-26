@@ -49,7 +49,7 @@ theorem real_negative_views (s : BlockState) :
     fin_cases j <;> rfl
 
 theorem fp_negative_views {α : Type} [Inhabited α]
-    (M : FP.Structural.Algebra α) (s : FP.Structural.State α) :
+    (M : FP.Structural.Algebra α) [M.ExactInt] (s : FP.Structural.State α) :
     (FP.Structural.exec M source s).map
       (fun t => (t.regs .int [2,1] "columns", t.regs .int [1,2] "rows")) =
       some (some (fun i => (i.1.val : Int)-3),

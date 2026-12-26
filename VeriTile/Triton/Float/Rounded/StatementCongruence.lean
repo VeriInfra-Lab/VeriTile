@@ -39,7 +39,7 @@ theorem list_backend_congruence_of_steps (A B : Algebra α) (code : List Compute
       exact and_congr Iff.rfl (forall_congr' fun t=>imp_congr_right fun _=>(next t).2 bounds)
 
 theorem dynamic_range_backend_congruence (A B : Algebra α) (idx : RegName) (start stop stride : Op .nat []) (body : List ComputeStmt)
-    (h : BackendCongruent A B body)
+    (hi : A.int = B.int) (h : BackendCongruent A B body)
     (he : ∀ s,evalOp A none start s=evalOp B none start s ∧ evalOp A none stop s=evalOp B none stop s ∧ evalOp A none stride s=evalOp B none stride s)
     (hs : ∀ bounds s,(Safety.safeOp A none bounds s start ↔ Safety.safeOp B none bounds s start) ∧
       (Safety.safeOp A none bounds s stop ↔ Safety.safeOp B none bounds s stop) ∧
@@ -52,7 +52,7 @@ theorem dynamic_range_backend_congruence (A B : Algebra α) (idx : RegName) (sta
   constructor
   · simp only [run,step,h₀.1,h₀.2.1,h₀.2.2]
     cases h1 : evalOp B none start s <;> cases h2 : evalOp B none stop s <;> cases h3 : evalOp B none stride s <;>
-      simp [Option.bind,(loops _ _ _).1]
+      simp [Option.bind,hi,(loops _ _ _).1]
   · intro bounds
     have h₁:=hs bounds s
     simp only [Safety.traceSafeList_cons,Safety.traceSafeList_nil,implies_true,forall_const,and_true,

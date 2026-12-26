@@ -37,14 +37,14 @@ def all : List Instance := [.roundIdemFp32, .accWidenFp32,
   .castMoveBf16 false, .castMoveBf16 true]
 
 def RoundIdemFp32Sound : Prop :=
-  ∀ {α : Type} [Inhabited α] (M : Algebra α) (out : Region .fp32)
+  ∀ {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (out : Region .fp32)
     (offset : Nat) (s : State α) (a : α),
     s.regs .fp32 [] "a" = some (fun _ => a) →
     run (sourceCopies M) (scalarStore out offset roundIdemFp32Lhs) s =
       run (sourceCopies M) (scalarStore out offset roundIdemFp32Rhs) s
 
 def AccWidenFp32Sound : Prop :=
-  ∀ {α : Type} [Inhabited α] (M : Algebra α) (out : Region .fp32)
+  ∀ {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (out : Region .fp32)
     (offset : Nat) (s : State α) (a b c : α),
     s.regs .fp32 [] "a" = some (fun _ => a) →
     s.regs .fp32 [] "b" = some (fun _ => b) →
@@ -87,11 +87,11 @@ private theorem not_nan_of_finite {f : Format} (a : FP.Value f)
 theorem all_certificates (i : Instance) : Certificate i := by
   cases i with
   | roundIdemFp32 =>
-    intro α inst M out offset s a ha
+    intro α inst M _ out offset s a ha
     have h := roundIdemFp32_store M out offset s a ha
     exact h.1.trans h.2.symm
   | accWidenFp32 =>
-    intro α inst M out offset s a b c ha hb hc
+    intro α inst M _ out offset s a b c ha hb hc
     have h := accWidenFp32_store M out offset s a b c ha hb hc
     exact h.1.trans h.2.symm
   | roundIdemBf16 widened mixed =>

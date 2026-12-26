@@ -14,9 +14,9 @@ noncomputable section
 
 open VeriTile.Triton (BlockSize)
 
-specification equivalence (lr wd b1 b2 : ℝ) (n B : Nat) (hBlock : BlockSize B) (R : Rules) :
-    original lr wd b1 b2 n B ≡[R] candidate lr wd b1 b2 n B :=
-  equivalence_proof (hBlock := hBlock.pow) (hBlock' := hBlock.le) lr wd b1 b2 n B R
+specification equivalence (lr wd b1 b2 : ℝ) (n B : Nat) (M : TritonConfig) (R : Rules) :
+    original lr wd b1 b2 n B ≡[M, R] candidate lr wd b1 b2 n B :=
+  equivalence_proof lr wd b1 b2 n B M R
 
 #axiomsClean equivalence
 end

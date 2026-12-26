@@ -33,7 +33,7 @@ theorem source_keeps_signed_ops (X : RegionName) (count : Nat) :
 
 /-- End-to-end negative-word regression. A Nat clamp would produce zero,
 whereas arithmetic shift followed by the low-nibble mask produces 15. -/
-theorem source_value {α : Type} [Inhabited α] (M : Algebra α)
+theorem source_value {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (X : RegionName) (s : State α) (hword : (s.mem X 0).read .int = -1) :
     ∃ t, FP.Structural.exec M (source X 28) s = some t ∧
       t.regs .int [] "nibble" = some (fun _ => (15 : Int)) := by
@@ -45,7 +45,8 @@ theorem source_value {α : Type} [Inhabited α] (M : Algebra α)
   have hnat (t : State α) (n : Nat) :
       FP.Structural.evalOp M none (Op.constNat n) t = some (fun _ => n) := rfl
   have hcount (t : State α) :
-      FP.Structural.evalOp M none (count32 28) t = some (fun _ => 28) := rfl
+      FP.Structural.evalOp M none (count32 28) t = some (fun _ => 28) := by
+    simp [count32, FP.Structural.evalOp_unfold, FP.Structural.natLt, FP.Structural.bop]
   have hint (t : State α) (n : Int) :
       FP.Structural.evalOp M none (Op.constInt n) t = some (fun _ => n) := rfl
   simp only [source, ComputeKernel.surfaceBody, FP.Structural.exec, run, step, evalExpr,

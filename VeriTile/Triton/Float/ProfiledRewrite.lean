@@ -12,6 +12,9 @@ open GuardedRewrite (sameShape sameShape_left sameShape_right)
 
 def engine {α : Type} (M : Algebra α) : Algebra α := M.withDefaultPrecision .fp32
 
+instance {α : Type} (M : Algebra α) [M.ExactInt] : (engine M).ExactInt := by
+  unfold engine; infer_instance
+
 abbrev prefixBefore (code : List ComputeStmt) (name : RegName) (occurrence : Nat := 0) :=
   Source.prefixBefore code name occurrence
 
@@ -136,7 +139,7 @@ structure Program where
   domain : List Site
 
 def Equivalent (R : Spec.Assumptions GuardedFragment) (lhs rhs : Program) : Prop :=
-  ∀ (α : Type) [Inhabited α] (M : Algebra α) (D : Domain α), Models R M D →
+  ∀ (α : Type) [Inhabited α] (M : Algebra α) [M.ExactInt] (D : Domain α), Models R M D →
     ∀ s, (∀ site ∈ lhs.domain, site.Holds M D s) →
       Structural.exec (engine M) lhs.kernel s = Structural.exec (engine M) rhs.kernel s
 

@@ -2,121 +2,131 @@ import bench.examples.SoftmaxReciprocal.Proofs.FPProblem
 import bench.examples.SoftmaxReciprocal.Proofs.LegacyFPEquiv
 import VeriTile.Triton.Float.Rounded.ReciprocalExceptional
 import bench.examples.SoftmaxReciprocal.Proofs.RoundedGuards
-import VeriTile.Triton.Float.Rounded.Roundings
+import VeriTile.Triton.Float.Rounded.KernelRun
 
 namespace VeriTile.Bench.Examples.SoftmaxReciprocal.RoundedFP
-open VeriTile Triton FP.Structural RoundedExt SingleLaunch
-open VeriTile.Bench.Examples.SoftmaxReciprocal.Kernels
+open VeriTile Triton FP.Structural RoundedExt RoundedKernelPair
 open SoftmaxReciprocalFPEquiv
+open VeriTile.Bench.Examples.SoftmaxReciprocal.Kernels
 open scoped VeriTile.Spec
 noncomputable section
-set_option maxHeartbeats 6000000
-set_option maxRecDepth 24000
+set_option maxHeartbeats 10000000
+set_option maxRecDepth 30000
 set_option linter.unusedSimpArgs false
 
-private theorem both_safe (M : Algebra Ext) (B : Nat) (hB : 0<B) (s : State Ext)
-    (bounds : RegionName→Nat) (pid : s.pids 0=0)
-    (hx : ∀ i : Fin B,i.val<bounds "x") (hy : ∀ i : Fin B,i.val<bounds "y") :
-    TraceSafe M bounds (originalKernel "x" "y" B) s ∧
-      TraceSafe M bounds (reciprocalKernel "x" "y" B) s := by
+private theorem no_overflow (M : Algebra Ext) (B : Nat) (hB : B.isPowerOfTwo) (hB' : B ≤ 1048576)
+    (s : State Ext) (hw : s.pids 0 * B + B ≤ 2147483648) :
+    NoOverflow M (originalKernel "x" "y" B) s ∧ NoOverflow M (reciprocalKernel "x" "y" B) s := by
+  obtain ⟨w1, w2⟩ := int_window hw
+  have pos := Nat.pos_of_isPowerOfTwo hB
   constructor <;>
-    simp [TraceSafe,originalKernel,reciprocalKernel,stable_softmaxKernel,reciprocal_softmaxKernel,ComputeKernel.surfaceBody,
-      Safety.traceSafeList_unfold,Safety.stepSafe_unfold,Safety.safeExpr_unfold,Safety.safeCompute_unfold,
-      Safety.safeOp_unfold,Safety.safeAddress_unfold,Safety.safeMask_unfold,Safety.addressSafe_unfold,
-      Safety.maskActive_unfold,run,step,evalExpr,evalComputeOp,evalOp_unfold,Option.bind,
-      numeric,bop,TileShape.axisDim,TileShape.eraseAxis,hB,pid,hx,hy,State.setReg,store,Region.cast,
-      ComputeDType.eraseDType,Broadcast.leftIndex,Broadcast.rightIndex]
-  all_goals exact ⟨hx,hy⟩
+    structural_no_overflow [originalKernel, reciprocalKernel, stable_softmaxKernel, reciprocal_softmaxKernel, ComputeKernel.surfaceBody, hB, hB', pos]
 
-theorem legal_inputs (B : Nat) (hB : 0<B) :
-    ∃ r : Rounding, AdmitsTable r ∧ ∃ vals : (IO.FP.io Ext B).Inputs,
-      IO.FP.admissible B vals ∧ StandardInputs (IO.FP.io Ext B) vals ∧
-      ∃ b s,(IO.FP.io Ext B).InBounds b vals ∧ (IO.FP.io Ext B).InputCells vals s := by
-  classical
-  let io:=IO.FP.io Ext B
-  let vals:io.Inputs:=fun k _=>defaultValue io.inputs[k].dtype
-  let s:State Ext:={mem:=fun _ _=>.mk .real (.fin 0),regs:=fun _ _ _=>none,pids:=fun _=>0,numPids:=fun _=>1,undef:=fun d _ _=>defaultValue d}
-  let b (rg : RegionName):=if rg∈io.buffers then B else 0
-  refine ⟨nearestExactSingle,nearestExactSingle_admitsTable,vals,hB,?_,b,s,?_,?_⟩
-  · intro k j act;change Fin 1 at k;fin_cases k;exact ⟨0,rfl,by norm_num [standardBound]⟩
-  · refine ⟨fun rg hn=>if_neg hn,?_,?_,?_⟩
-    · intro k j act;change Fin 1 at k;fin_cases k;change TileShape.linearIndex [B] j<B
-      simpa [TileShape.linearIndex,TileShape.product] using j.1.isLt
-    · intro k j act;change Fin 1 at k;fin_cases k;change TileShape.linearIndex [B] j<B
-      simpa [TileShape.linearIndex,TileShape.product] using j.1.isLt
-    · intro k;exact k.elim0
-  · intro k j act;change Fin 1 at k;fin_cases k;rfl
+private theorem both_safe (M : Algebra Ext) [M.ExactInt] (B : Nat) (hB : 0 < B) (s : State Ext)
+    (bounds : RegionName → Nat)
+    (h0 : ∀ j : Fin B, s.pids 0 * B + j.val < bounds "x")
+    (h1 : ∀ j : Fin B, s.pids 0 * B + j.val < bounds "y") :
+    TraceSafe M bounds (originalKernel "x" "y" B) s ∧ TraceSafe M bounds (reciprocalKernel "x" "y" B) s := by
+  constructor <;>
+    simp [TraceSafe, originalKernel, reciprocalKernel, stable_softmaxKernel, reciprocal_softmaxKernel, ComputeKernel.surfaceBody, ComputeKernel.seq,
+      Safety.traceSafeList_unfold, Safety.stepSafe_unfold, Safety.safeExpr_unfold, Safety.safeCompute_unfold,
+      Safety.safeOp_unfold, Safety.safeAddress_unfold, Safety.safeMask_unfold, Safety.addressSafe_unfold,
+      Safety.maskActive_unfold, run, step, evalExpr, evalComputeOp, evalOp_unfold, Option.bind,
+      numeric, numericLt, bop, natLt, natLe, store, Region.cast, ComputeDType.eraseDType,
+      TileShape.axisDim, TileShape.eraseAxis, Broadcast.leftIndex, Broadcast.rightIndex, hB, h0, h1]
+  all_goals first
+    | assumption
+    | (repeat' apply And.intro) <;> assumption
+
+/-- Triton compiles the original only for these sizes, and then compiles the candidate. -/
+theorem sizes (B : Nat) (h : (originalKernel "x" "y" B).StandardSizes) :
+    (reciprocalKernel "x" "y" B).StandardSizes ∧ BlockSize B := by
+  obtain ⟨h, c⟩ := h
+  have hB : B.isPowerOfTwo ∧ B ≤ 1048576 := by
+    simp [originalKernel, reciprocalKernel, stable_softmaxKernel, reciprocal_softmaxKernel, ComputeKernel.surfaceBody, ComputeKernel.seq, TileShape.eraseAxis] at h
+    tauto
+  refine ⟨⟨?_, ?_⟩, ⟨hB.1, hB.2⟩⟩
+  · simp [originalKernel, reciprocalKernel, stable_softmaxKernel, reciprocal_softmaxKernel, ComputeKernel.surfaceBody, ComputeKernel.seq, TileShape.eraseAxis, hB]
+  · simp [originalKernel, reciprocalKernel, stable_softmaxKernel, reciprocal_softmaxKernel, ComputeKernel.surfaceBody, ComputeKernel.seq, NumericDType.sub] at c ⊢
+    try omega
+
+/-- The original has a standard launch, for every block length Triton accepts. -/
+theorem legal_inputs (B : Nat) (hB : BlockSize B) : (original B).HasStandardLaunch := by
+  have hB' := hB.le
+  have pos := hB.pos
+  refine (original B).hasStandardLaunch_of_zero 0 B (by omega) ?_ (fun _ => pos) ?_ ?_ ?_ ?_ ?_
+  · intro k; change Fin 1 at k; fin_cases k <;> rfl
+  · intro _ l hl
+    rw [List.mem_singleton.mp hl]
+    constructor <;> simp [KernelLaunch.at, originalKernel, reciprocalKernel, stable_softmaxKernel, reciprocal_softmaxKernel, ComputeKernel.surfaceBody, ComputeKernel.seq,
+      TileShape.eraseAxis, hB.pow, hB.le]
+    all_goals omega
+  · intro k _ j; change Fin 1 at k; fin_cases k <;> exact flat_lt j
+  · intro k _ j; change Fin 1 at k; fin_cases k <;> exact flat_lt j
+  · intro k; exact k.elim0
+  · simp [IO.FP.io, Fin.forall_fin_succ]
 
 /-- The public result handles all denominator constructors, rather than
 requiring every valid reduction tree to have a finite nonzero sum. -/
-theorem equivalence_proof (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) : original B ≡[R] candidate B := by
-  apply RoundedKernelPair.of_equivalent R (p:=original B) (q:=candidate B) rfl
-  intro r ok plans vals adm std bounds hb initial cells xs hx ys hy
-  let ka:=originalKernel "x" "y" B
-  let kb:=reciprocalKernel "x" "y" B
-  let g : LaunchProgram:={pids:=fun _=>0}
-  have lx : xs=[(ka,g)] := (RoundedKernelPair.serialization_one_program _ _ _).mp hx
-  have ly : ys=[(kb,g)] := (RoundedKernelPair.serialization_one_program _ _ _).mp hy
-  rw [lx,ly]
-  let M:=RoundedKernelPair.backend r plans
-  let s:=(g.on ka M).initial initial
-  have pid : s.pids 0=0 := rfl
-  have bx (i : Fin B) : i.val<bounds "x" := by
-    have h:=hb.2.1 (0:Fin 1) (i,()) trivial
-    change TileShape.linearIndex [B] (i,())<bounds "x" at h
-    simpa [TileShape.linearIndex,TileShape.product] using h
-  have by' (i : Fin B) : i.val<bounds "y" := by
-    have h:=hb.2.2.1 (0:Fin 1) (i,()) trivial
-    change TileShape.linearIndex [B] (i,())<bounds "y" at h
-    simpa [TileShape.linearIndex,TileShape.product] using h
-  let x : Fin B→Ext := fun i=>(s.mem "x" (s.pids 0*B+i.val)).read .real
+theorem equivalence_proof (B : Nat) (M : TritonConfig) (R : Rules) : original B ≡[M, R] candidate B := by
+  refine of_kernels M R rfl rfl rfl (fun h => (sizes B h).1) ?_
+  intro r ok plans pid vals adm std launch size bounds inb s hs cells
+  obtain rfl : s.pids 0 = pid := by rw [hs]; rfl
+  have sz := sizes B size
+  have hB := sz.2
+  have hw : s.pids 0 * B + B ≤ 2147483648 := window_end hB.pos fun i => by
+    rw [← linearIndex_flat (i, ())]
+    exact launch.read (0 : Fin 1) (i, ())
+  have h0 (j : Fin B) : s.pids 0 * B + j.val < bounds "x" := by
+    rw [← linearIndex_flat (j, ())]
+    exact inb.2.1 (0 : Fin 1) (j, ()) trivial
+  have h1 (j : Fin B) : s.pids 0 * B + j.val < bounds "y" := by
+    rw [← linearIndex_flat (j, ())]
+    exact inb.2.2.1 (0 : Fin 1) (j, ()) trivial
+  let A := backend r plans
+  have no := no_overflow A B hB.pow hB.le s hw
+  have safe := both_safe A B hB.pos s bounds h0 h1
+  let x : Fin B → Ext := fun i => (s.mem "x" (s.pids 0 * B + i.val)).read .real
   have input_bounded (i : Fin B) : Bounded (x i) := by
-    have h := std (0:Fin 1) (i,()) trivial
-    change Bounded (vals (0:Fin 1) (i,())) at h
-    have c:=cells (0:Fin 1) (i,()) trivial
-    change initial.mem "x" (TileShape.linearIndex [B] (i,())) =
-      Cell.mk .real (mapValue id .real (vals (0:Fin 1) (i,()))) at c
-    have eq:=congrArg (fun c : Cell Ext=>c.read .real) c
-    have e : x i=vals (0:Fin 1) (i,()) := by
-      simpa [x,pid,s,g,LaunchProgram.on,Invocation.initial,bindRegisters,TileShape.linearIndex,TileShape.product,mapValue] using eq
+    have c := cells (0 : Fin 1) (i, ()) trivial
+    change s.mem "x" (s.pids 0 * B + TileShape.linearIndex [B] (i, ())) =
+      Cell.mk .real (mapValue id .real (vals (0 : Fin 1) (i, ()))) at c
+    rw [linearIndex_flat] at c
+    have e : x i = vals (0 : Fin 1) (i, ()) := congrArg (fun c : Cell Ext => c.read .real) c
     rw [e]
-    exact h
+    exact std (0 : Fin 1) (i, ()) trivial
   have hn := numerator_finite r plans B adm x input_bounded
   have hd := denominator_grid r plans B x
-  obtain ⟨a,ra,va,fa⟩:=original_run (hBlock := hBlock) (hBlock' := hBlock') M B adm s x (fun _=>rfl)
-  obtain ⟨b,rb,vb,fb⟩:=reciprocal_run (hBlock := hBlock) (hBlock' := hBlock') M B adm s x (fun _=>rfl)
-  have hs:=both_safe M B adm s bounds pid bx by'
-  refine ⟨⟨hs.1,by intros;trivial⟩,⟨hs.2,by intros;trivial⟩,a,b,?_,?_,?_,?_,?_⟩
-  · change (exec M ka s).bind some=some a
-    rw [ra];rfl
-  · change (exec M kb s).bind some=some b
-    rw [rb];rfl
-  · intro o j act;change Fin 1 at o;fin_cases o
-    change TileIndex [B] at j
-    rcases j with ⟨i,⟨⟩⟩
-    change mapCell id (a.mem "y" (TileShape.linearIndex [B] (i,())))=mapCell id (b.mem "y" (TileShape.linearIndex [B] (i,())))
-    simp only [TileShape.linearIndex,TileShape.product,Nat.mul_one,Nat.add_zero]
-    have same := reciprocal_all_denominators r plans ok (exponentials M B x i) (denominator M B x) (hn i) hd
-    have same' : FP.Reciprocal.quotient .fp32 M (exponentials M B x i) (denominator M B x) =
-      FP.Reciprocal.reciprocal .fp32 M (exponentials M B x i) (denominator M B x) := same
-    have ea := (va i).trans ((congrArg (fun v=>Cell.mk .bf16 (output M v)) same').trans (vb i).symm)
-    simpa [pid] using congrArg (mapCell id) ea
+  obtain ⟨a, ra, va, fa⟩ := original_run (hBlock := hB.pow) (hBlock' := hB.le) A B adm s x (fun _ => rfl)
+  obtain ⟨b, rb, vb, fb⟩ := reciprocal_run (hBlock := hB.pow) (hBlock' := hB.le) A B adm s x (fun _ => rfl)
+  refine ⟨no.1, no.2, safe.1, safe.2, a, b, ra, rb, ?_, ?_, ?_⟩
+  · intro o j _
+    change Fin 1 at o
+    fin_cases o
+    obtain ⟨i, ⟨⟩⟩ := j
+    change a.mem "y" (s.pids 0 * B + TileShape.linearIndex [B] (i, ())) =
+      b.mem "y" (s.pids 0 * B + TileShape.linearIndex [B] (i, ()))
+    rw [linearIndex_flat]
+    have same : FP.Reciprocal.quotient .fp32 A (exponentials A B x i) (denominator A B x) =
+        FP.Reciprocal.reciprocal .fp32 A (exponentials A B x i) (denominator A B x) :=
+      reciprocal_all_denominators r plans ok (exponentials A B x i) (denominator A B x) (hn i) hd
+    exact (va i).trans ((congrArg (fun v => Cell.mk .bf16 (output A v)) same).trans (vb i).symm)
   · intro rg off outside
     apply fa
-    by_cases h : rg="y"
-    · right;intro i
-      have hh:=outside.1 (0:Fin 1) (i,()) trivial
-      change rg≠"y" ∨ off ≠ TileShape.linearIndex [B] (i,()) at hh
-      simpa [pid,h,TileShape.linearIndex,TileShape.product] using hh
-    · exact Or.inl h
+    by_cases hr : rg = "y"
+    · right
+      intro j
+      rw [← linearIndex_flat (j, ())]
+      exact (outside.1 (0 : Fin 1) (j, ()) trivial).resolve_left (not_not_intro hr)
+    · exact Or.inl hr
   · intro rg off outside
     apply fb
-    by_cases h : rg="y"
-    · right;intro i
-      have hh:=outside.1 (0:Fin 1) (i,()) trivial
-      change rg≠"y" ∨ off ≠ TileShape.linearIndex [B] (i,()) at hh
-      simpa [pid,h,TileShape.linearIndex,TileShape.product] using hh
-    · exact Or.inl h
+    by_cases hr : rg = "y"
+    · right
+      intro j
+      rw [← linearIndex_flat (j, ())]
+      exact (outside.1 (0 : Fin 1) (j, ()) trivial).resolve_left (not_not_intro hr)
+    · exact Or.inl hr
 
 #axiomsClean legal_inputs
 #axiomsClean equivalence_proof

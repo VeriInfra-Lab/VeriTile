@@ -33,7 +33,7 @@
 
 准入条目须有配置匹配的两门证据；未运行的 gate 保持 NOT_RUN。纯语法相同可用自反规则。
 
-对外正确性使用实数语义 `Spec.Real`，实现等价性沿用 `lhs ≡[R] rhs`（`VeriTile.Spec` scope）。`R` 记录实验准入规则，证明只能使用其中的条目。`#print_fp_assumptions` 显示实际使用的实验规则，不把整个目录视为已用依赖。依赖 `R` 的形式组合不构成无条件 IEEE 位值相等或整 kernel 误差界。
+对外正确性使用实数语义 `Spec.Real`，kernel 之间的等价写成 `original ≡[M, R] candidate`（`VeriTile.Spec` scope），`M` 是 Triton 配置（与 `⊨[M]` 相同），标量规则之间的推导写成 `lhs ≡[R] rhs`。`R` 记录实验准入规则，证明只能使用其中的条目。`#print_fp_assumptions` 显示实际使用的实验规则，不把整个目录视为已用依赖。依赖 `R` 的形式组合不构成无条件 IEEE 位值相等或整 kernel 误差界。
 
 [接受契约](TwoGatesAcceptance.md) 定义固定预算、均值门和峰值门，
 [实验指南](../experiments/floating_point/README.md) 给出运行、CPU 重放与报告格式。
@@ -198,8 +198,8 @@ DIV-RCP、SQRT-RSQRT 等具有定义域前提的规则，需要明确从探针�
 已有证明只作为对应语义层的基础：
 
 - [RoundingModel.lean](../VeriTile/Triton/Float/RoundingModel.lean) 给出抽象幂等性约束及 cast/store 引理。
-- [FusedSwiglu FPEquiv.lean](../bench/examples/FusedSwiglu/FPEquiv.lean) 用 `≡[R]` 证明融合与物化流水线等价，保留 bf16 cast 与尾部掩码，不使用数值假设。
-- [FusedLayerNorm FPEquiv.lean](../bench/examples/FusedLayerNorm/FPEquiv.lean) 在 `N <= 2^24` 下用 `≡[R]` 证明两个原始 kernel 等价，保留统计量、仿射后缀、bf16 存储与 frame。
+- [FusedSwiglu FPEquiv.lean](../bench/examples/FusedSwiglu/FPEquiv.lean) 用 `≡[M, R]` 证明融合与物化流水线等价，保留 bf16 cast 与尾部掩码，不使用数值假设。
+- [FusedLayerNorm FPEquiv.lean](../bench/examples/FusedLayerNorm/FPEquiv.lean) 用 `≡[M, R]` 证明两个原始 kernel 等价，保留统计量、仿射后缀、bf16 存储与 frame。
 - [OnlineSoftmaxCorrect.lean](../bench/examples/OnlineSoftmax/RealCorrect.lean) 证明实际两遍 online 源码的输出、内存边界与 frame；其 FP 关系由独立文件证明。
 
 ## 3. 已计算的严格不等见证

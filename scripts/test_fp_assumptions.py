@@ -32,10 +32,10 @@ theorem helper (ha : Spec.AcceptedAtom used) :
 
 
 class FPAssumptionTests(unittest.TestCase):
-    def run_lean(self, source, success=True):
+    def run_lean(self, source, success=True, prelude=''):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'FPAssumptions.lean'
-            path.write_text(PRELUDE + source)
+            path.write_text(prelude + PRELUDE + source)
             result = subprocess.run(['lake', 'env', 'lean', str(path)], cwd=ROOT,
                                     text=True, capture_output=True, timeout=60)
         if success:
@@ -128,6 +128,17 @@ theorem projected (m : Model) : Spec.Derivation [used] [0] [1] := m.proof
         self.assertIn('unresolved FP proof: m.1', output)
         self.assertNotIn('  none', output)
         self.assertNotIn('  used\n', output)
+
+    def test_unfinished_kernel_equivalence_is_not_reported_as_rule_free(self):
+        output = self.run_lean("""
+open VeriTile.Bench.RoundedKernelPair in
+theorem unfinished {ι : Type} {io : ι → Triton.FP.Structural.ProgramIO Triton.Ext Triton.Ext}
+    {adm : (i : ι) → (io i).Inputs → Prop} (M : Triton.TritonConfig) (R : Rules)
+    (p q : Program io adm) : p ≡[M, R] q := sorry
+#print_fp_assumptions unfinished
+""", prelude='import VeriTile.Triton.Float.Rounded.KernelPair\n')
+        self.assertIn('unresolved FP proof: unfinished (contains sorry)', output)
+        self.assertNotIn('  none', output)
 
     def test_non_fp_theorems_are_rejected(self):
         output = self.run_lean('theorem realClaim : Spec.Real True := True.intro\n'

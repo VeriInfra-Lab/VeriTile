@@ -26,7 +26,7 @@ def explicitLanes (N : Nat) : ComputeKernel :=
 all statements and the signed subtraction operation. -/
 theorem implicit_eq_explicit (N : Nat) : implicitLanes N=explicitLanes N := rfl
 
-theorem difference_is_signed {α : Type} [Inhabited α] (M : Algebra α)
+theorem difference_is_signed {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (N : Nat) (bound : N≤2^31) (s : State α) :
     ∃ t, run M (implicitLanes N).surfaceBody s=some t ∧
       t.regs .int [N,N] "difference"=some (fun i => (i.1.val : Int)-(i.2.1.val : Int)) := by

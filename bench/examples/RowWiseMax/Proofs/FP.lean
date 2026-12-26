@@ -18,7 +18,7 @@ def reducedValue {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α
   M.reduceMax (some .fp32) (shape := [B]) ⟨0, by simp⟩ Bool.false
     (fun i => M.fp32Load (xs i.1)) PUnit.unit
 
-theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem original_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * nCol + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (row_wise_maxKernel "x" "y" nCol B) s = some t ∧
@@ -31,7 +31,7 @@ theorem original_run {α : Type} [Inhabited α] (M : Algebra α)
   intro r o hmiss
   exact (State.write_other _ "y" r (s.pids 0) o _ hmiss).trans rfl
 
-theorem inlined_run {α : Type} [Inhabited α] (M : Algebra α)
+theorem inlined_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (hB : 0 < B) (s : State α) (xs : Fin B → α)
     (hx : ∀ i : Fin B, (s.mem "x" (s.pids 0 * nCol + i.val)).read .real = xs i) :
     ∃ t, FP.Structural.exec M (row_wise_max_inlinedKernel "x" "y" nCol B) s = some t ∧
@@ -71,7 +71,7 @@ theorem equivalent (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 104
   refine ⟨?_, ?_, ?_⟩
   · simp [IO₁PrivateScratch, originalIO]
   · simp [IO₁PrivateScratch, inlinedIO, originalIO]
-  · intro α _ M s
+  · intro α _ M _ s
     let xs : Fin B → α := fun i => (s.mem "x" (s.pids 0 * nCol + i.val)).read .real
     obtain ⟨a, ha, hva, hfa⟩ := original_run (hBlock := hBlock) (hBlock' := hBlock') M nCol B hB s xs (fun _ => rfl)
     obtain ⟨b, hb, hvb, hfb⟩ := inlined_run (hBlock := hBlock) (hBlock' := hBlock') M nCol B hB s xs (fun _ => rfl)

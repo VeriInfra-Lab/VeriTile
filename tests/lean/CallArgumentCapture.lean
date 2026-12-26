@@ -21,7 +21,7 @@ def source (output : RegionName) (value : Int) : ComputeKernel :=
 /-- Earlier reads see the supplied value; later reads see the actual signed
 cast. Replacing every occurrence by the call constant cannot satisfy this for
 the valid i64 input 2^32+7 and arbitrary floating conversion primitives. -/
-theorem captures_initial_value {α : Type} [Inhabited α] (M : Algebra α)
+theorem captures_initial_value {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (output : RegionName) (value : Int) (s : State α) :
     ∃ final, exec M (source output value) s = some final ∧
       final.mem output 0 = Cell.mk .real (M.fromInt (some .fp32) value) ∧
@@ -58,7 +58,7 @@ def loopSource (output : RegionName) (value : Int) : ComputeKernel :=
 
 /-- Signed induction variables and comparisons remain signed/Bool through
 the pointer and mask inference. The positive range executes its active lane. -/
-theorem masked_loop_one {α : Type} [Inhabited α] (M : Algebra α)
+theorem masked_loop_one {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (output : RegionName) (s : State α) :
     ∃ final, exec M (loopSource output 1) s = some final ∧
       final.mem output 0 = Cell.mk .real
@@ -77,7 +77,7 @@ theorem masked_loop_one {α : Type} [Inhabited α] (M : Algebra α)
 
 /-- A negative signed bound yields an empty range, with the entire memory
 preserved. Clipping the bound into an unsigned value is unnecessary. -/
-theorem masked_loop_negative {α : Type} [Inhabited α] (M : Algebra α)
+theorem masked_loop_negative {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (output : RegionName) (s : State α) :
     ∃ final, exec M (loopSource output (-1)) s = some final ∧ final.mem = s.mem := by
   simp [loopSource,ComputeKernel.withScalarArguments,ScalarArgument.statement,
@@ -103,7 +103,7 @@ def negativeStart (output : RegionName) (limit : Int) : ComputeKernel :=
 
 /-- The negative first induction value reaches conversion and address
 calculation unchanged. Both final addresses are valid: 0 and 1. -/
-theorem negative_induction {α : Type} [Inhabited α] (M : Algebra α)
+theorem negative_induction {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (output : RegionName) (s : State α) :
     ∃ final, exec M (negativeStart output 1) s = some final ∧
       final.mem output 0 = Cell.mk .real (M.fromInt (some .fp32) (-1)) ∧

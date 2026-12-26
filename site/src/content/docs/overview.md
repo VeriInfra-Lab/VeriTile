@@ -20,7 +20,7 @@ Lean can check and readers can inspect in the repository.
   uses structural composition while preserving its casts and memory contracts.
 
 The public Real statements use `Spec.Real (io ⊨ formula)`. FP equivalence
-uses `original ≡[R] candidate` with strict model certificates or admitted
+uses `original ≡[M, R] candidate` with strict model certificates or admitted
 experimental rules, retaining source precision and operand domains. Older
 `RoundingModel` contracts remain separate abstract cast/store results. Lower-level `ComputeCorrect` and `ComputeRefine` surfaces remain
 available. The source of each theorem records its full assumptions.

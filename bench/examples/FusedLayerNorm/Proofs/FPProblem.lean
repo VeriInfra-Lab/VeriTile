@@ -14,48 +14,49 @@ open scoped VeriTile.Spec
 noncomputable section
 
 namespace IO.FP
-/-- Public typed windows for the single launch at pid=0.  The source's
+/-- Public typed windows of the program with id `pid`.  The source's
 precision tags remain intact; fp32/fp64 use the Structural real carrier.
 All active output cells and private scratch windows are declared. -/
-def io (α : Type) (N stride : Nat) (ε : ℝ) : ProgramIO α α where
+def io (α : Type) (N stride : Nat) (ε : ℝ) (pid : Nat) : ProgramIO α α where
   inputs := [⟨.real, [N], "x"⟩, ⟨.real, [N], "gamma"⟩, ⟨.real, [N], "beta"⟩]
   outputs := [⟨.bf16, [N], "y"⟩]
   scratch := []
   buffers := ["x", "gamma", "beta", "y"]
-  read := fun _ _ j => TileShape.linearIndex _ j
+  read := fun i _ j => (if i.val = 0 then pid * stride else 0) + TileShape.linearIndex _ j
   inputMask := fun _ _ j => True
-  write := fun _ _ j => TileShape.linearIndex _ j
+  write := fun _ _ j => pid * stride + TileShape.linearIndex _ j
   outputMask := fun _ _ j => True
-  scratchWrite := fun _ _ j => TileShape.linearIndex _ j
+  scratchWrite := fun _ _ j => pid * stride + TileShape.linearIndex _ j
   scratchMask := fun _ _ j => True
   schedule := fun _ => []
   encode := id
   observe := fun _ _ => id
 
-/-- Valid shape/metadata contract, not a numerical rewrite guard.
-`N < 2^64` is the source's `tl.full((), N, tl.uint64)` count range, the same
-`hWord` that RealCorrect assumes. The bound on floating inputs is supplied
-separately by StandardInputs. -/
-def admissible {α : Type} (N stride : Nat) (ε : ℝ) (_vals : (io α N stride ε).Inputs) : Prop :=
-  0 < N ∧ N < 2^64
+/-- The mathematical conditions on the sizes, not a numerical rewrite guard.
+What Triton asks of the sizes is part of the standard launch.
+The bound on floating inputs is supplied separately by StandardInputs. -/
+def admissible {α : Type} (N stride : Nat) (ε : ℝ) (pid : Nat) (_vals : (io α N stride ε pid).Inputs) : Prop :=
+  0 < N
 end IO.FP
 
 section
 variable (N stride : Nat) (ε : ℝ)
 
 def original : RoundedKernelPair.Program (IO.FP.io Triton.Ext N stride ε) (IO.FP.admissible N stride ε) where
-  launches := fun _ => [.single (twoPassLayerNormKernel "x" "gamma" "beta" "y" N stride ε)]
+  launches := fun pid _ => [.at (twoPassLayerNormKernel "x" "gamma" "beta" "y" N stride ε) pid]
   outputPrecision := [.bf16]
 
 def candidate : RoundedKernelPair.Program (IO.FP.io Triton.Ext N stride ε) (IO.FP.admissible N stride ε) where
-  launches := fun _ => [.single (fusedLayerNormKernel "x" "gamma" "beta" "y" N stride ε)]
+  launches := fun pid _ => [.at (fusedLayerNormKernel "x" "gamma" "beta" "y" N stride ε) pid]
   outputPrecision := [.bf16]
 
 abbrev Rules := RoundedKernelPair.Rules
 
-def equivalenceProblem (R : Rules) : Prop := original N stride ε ≡[R] candidate N stride ε
+def equivalenceProblem (M : TritonConfig) (R : Rules) : Prop :=
+  original N stride ε ≡[M, R] candidate N stride ε
 
-abbrev inequivalenceProblem (R : Rules) : Prop := ¬ equivalenceProblem N stride ε R
+abbrev inequivalenceProblem (M : TritonConfig) (R : Rules) : Prop :=
+  ¬ equivalenceProblem N stride ε M R
 end
 
 end

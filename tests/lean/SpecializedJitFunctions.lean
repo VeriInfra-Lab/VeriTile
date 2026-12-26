@@ -35,7 +35,7 @@ def caller (x : Nat) : ComputeKernel :=
 captured before caller destinations change. No cast or arithmetic
 rewrite assumption is required. `x` is an int32 argument, so its sums exist
 only below 2^31. -/
-theorem two_stages {α : Type} [Inhabited α] (M : Algebra α) (x : Nat) (s : State α)
+theorem two_stages {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (x : Nat) (s : State α)
     (hx : x + x < 2147483648) (hx1 : x + 1 < 2147483648) :
     ∃ t, exec M (caller x) s=some t ∧
       t.regs .int [] "lo"=some (fun _=>0) ∧
@@ -65,7 +65,7 @@ def runtimeCaller (x : Nat) : ComputeKernel :=
 /-- A runtime test survives specialization even when the helper has a
 closed constexpr argument. `value` is int32 on both paths, so it is converted
 to the signed carrier before the `if`; `x` is an int32 argument. -/
-theorem runtime_guard {α : Type} [Inhabited α] (M : Algebra α) (x : Nat) (s : State α)
+theorem runtime_guard {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (x : Nat) (s : State α)
     (hx32 : x < 2147483648) :
     ∃ t, exec M (runtimeCaller x) s=some t ∧
       t.regs .int [] "output"=some (fun _=>if x<3 then ((x+1 : Nat) : Int) else (x : Int)) := by
@@ -101,7 +101,7 @@ def floatCaller (x : ℝ) : ComputeKernel :=
 
 /-- Keep the materialized FP32 ABI argument, without assuming any cast or
 load callback is an identity. -/
-theorem fp32_argument {α : Type} [Inhabited α] (M : Algebra α) (x : ℝ) (s : State α) :
+theorem fp32_argument {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (x : ℝ) (s : State α) :
     ∃ t, exec M (floatCaller x) s=some t ∧
       t.regs .real [] "output"=some (fun _=>M.literal (some .fp32) .real x) := by
   simp [floatCaller,ComputeKernel.withScalarArguments,ScalarArgument.fp32,

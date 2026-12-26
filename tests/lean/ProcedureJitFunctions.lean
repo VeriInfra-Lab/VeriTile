@@ -53,7 +53,7 @@ example (X Y : RegionName) (stride N : Nat) : True := by
   trivial
 
 
-theorem one_store {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
+theorem one_store {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (X Y : RegionName)
     (stride : Nat) (s : State α) :
     ∃ t, exec M (called X Y stride 1) s=some t ∧
       t.mem=(s.write Y 0 (.mk .real (M.fp32Load ((s.mem X 0).read .real)))).mem := by
@@ -72,7 +72,7 @@ def castCalled (X Y : RegionName) (stride N : Nat) : ComputeKernel :=
   with_triton_call signature call_args [stride := stride] jit_procedures [copy := castHelper] in triton {
     copy(X, Y, stride, N=N)
   }
-theorem explicit_load_cast {α : Type} [Inhabited α] (M : Algebra α) (X Y : RegionName)
+theorem explicit_load_cast {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt] (X Y : RegionName)
     (stride N : Nat) (s : State α) :
     ∃ t, exec M (castCalled X Y stride N) s=some t ∧
       t.mem=(s.write Y 0 (.mk .real (M.cast (some .fp32) .real .real
