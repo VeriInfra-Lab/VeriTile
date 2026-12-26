@@ -2157,8 +2157,11 @@ Each item says what is missing and why.
   say nothing about the launches Triton accepts with a larger constant.
   Inside that range the DSL and Triton agree. `tl.umulhi` rejects a named
   constant; `tl.full` with a dtype gives it one.
-  *Why:* the type depends on the value, and a named constant (`$(…)`) has no
-  value when the kernel is written.
+  *Why:* Triton compiles one kernel for each value of the constant and picks
+  the type from that value. Here one kernel and one theorem cover every
+  value, so the type is fixed before the value is known. It is int32, which
+  is Triton's choice for every value in that range; block sizes and
+  dimensions lie in it.
 - **A named integer outside 64 bits.** Triton rejects an integer below
   -2^63 or above 2^64 - 1 wherever it becomes a tensor (`Nonrepresentable
   integer`). The DSL rejects a written one in the same places; a named one
