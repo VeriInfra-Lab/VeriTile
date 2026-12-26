@@ -515,7 +515,7 @@ example (N : Nat) :
     fp32CastComputeSmoke N =
       ComputeKernel.mk [] []
         [ ComputeStmt.assign .real [N] "z"
-            (ComputeExpr.compute (ComputeOp.alg .fp32 (Op.full [N] (Op.const 1))))
+            (ComputeExpr.compute (ComputeOp.full [N] (ComputeOp.alg .fp32 (Op.const 1))))
         , ComputeStmt.assign .real [N] "y"
             (ComputeExpr.compute
               (ComputeOp.alg .fp32
@@ -527,7 +527,7 @@ example (N : Nat) :
     fp32ToComputeSmoke N =
       ComputeKernel.mk [] []
         [ ComputeStmt.assign .real [N] "z"
-            (ComputeExpr.compute (ComputeOp.alg .fp32 (Op.full [N] (Op.const 1))))
+            (ComputeExpr.compute (ComputeOp.full [N] (ComputeOp.alg .fp32 (Op.const 1))))
         , ComputeStmt.assign .real [N] "y"
             (ComputeExpr.compute
               (ComputeOp.alg .fp32
