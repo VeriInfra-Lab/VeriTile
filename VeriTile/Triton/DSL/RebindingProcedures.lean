@@ -85,8 +85,7 @@ private partial def signedOffsetCasts (raw : Syntax) : MacroM Syntax := do
 
 private def laneView (lanes : List Name) (value : TSyntax `tritonExpr) : Bool :=
   match value with
-  | `(tritonExpr| $name:ident[:, None])
-  | `(tritonExpr| $name:ident[None, :])=>lanes.contains name.getId.eraseMacroScopes
+  | `(tritonExpr| $name:ident[$_:tritonIndex,*]) =>lanes.contains name.getId.eraseMacroScopes
   | _=>Bool.false
 private def arange (raw : Syntax) : Bool :=
   match (⟨raw⟩ : TSyntax `tritonExpr) with

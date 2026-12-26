@@ -26,14 +26,14 @@ def rank (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.broadcast_to(x, [4, 4])
 }
 
-/-- error: tl.broadcast_to: a Python number is not a tensor: Triton rejects this -/
+/-- error: tl.broadcast_to: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
 #guard_msgs (error) in
 def number (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = tl.broadcast_to(1.5, [4, 4])
 }
 
-/-- error: tl.broadcast_to: a Python bool is not a tensor: Triton rejects this (use tl.full) -/
+/-- error: tl.broadcast_to: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
 #guard_msgs (error) in
 def boolean (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)

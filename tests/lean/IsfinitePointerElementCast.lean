@@ -59,7 +59,7 @@ example := pointerTypeCase%[tl.int1] {
   converted = foo.to(unknown_target)
 }
 
-/-- error: random source helper requires an explicit tl.source_helper binding -/
+/-- error: pointer .type.element_ty cast requires known supported storage provenance -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   value = tl.load(input)

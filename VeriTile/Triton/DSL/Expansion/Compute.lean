@@ -2621,10 +2621,20 @@ partial def parseFlipKwargs (kwargs : TSyntaxArray `tritonReduceKwarg) :
   | some ax => pure ax
   | none => Macro.throwError "tl.flip: explicit `dim = N` is required"
 
+/-- `tl.reshape`, `tl.ravel` and `tl.unsqueeze` of Triton 3.7.1 count the
+elements of a block; a scalar tensor has none and does not compile. -/
+def rejectScalarTensor (what : String) (e : TSyntax `tritonExpr) (value : EOut) : MacroM Unit := do
+  let .dims dims := value.shape
+  if dims.isEmpty then
+    Macro.throwErrorAt e (what ++ ": a scalar tensor cannot be reshaped; Triton rejects this. " ++
+      "Use tl.expand_dims")
+
 partial def expandReshapeLike (expandExpr : ExprExpander) (env : Env) (ctx : String)
     (e : TSyntax `tritonExpr) (dims : Array (TSyntax `tritonExpr)) :
     MacroM EOut := do
+  rejectCompileTimeConstant env ctx e
   let e' ← expandExpr env e
+  rejectScalarTensor ctx e e'
   for d in dims do checkPowerOfTwoDim ctx d
   let (outShape, outDims) ← natListTerm ctx dims
   checkTensorNumel ctx (SInfo.dims outDims)
@@ -2645,7 +2655,9 @@ partial def expandReshapeLike (expandExpr : ExprExpander) (env : Env) (ctx : Str
 
 partial def expandRavel (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr) : MacroM EOut := do
+  rejectCompileTimeConstant env "tl.ravel" e
   let e' ← expandExpr env e
+  rejectScalarTensor "tl.ravel" e e'
   let dims := match e'.shape with | .dims ds => ds
   let product ←
     match dims with
@@ -3159,19 +3171,28 @@ partial def expandExpandDimsNegative (expandExpr : ExprExpander) (env : Env)
       ++ toString rank ++ ": Triton rejects this")
   expandExpandDimsOf e' (rank + 1 - n)
 
-/-- Lower `e[:, None]` / `e[None, :]` to `Op.expandDim` with the appropriate
-axis. TritonBench-G contains scalar guard masks written as `cond[:, None]`;
-for rank-0 inputs we treat that spelling as inserting a single unit axis so
-the scalar guard can still broadcast against a vector mask. For higher-rank
-general insertion use `tl.expand_dims(e, axis=N)`. -/
-partial def expandSlicerNone (expandExpr : ExprExpander) (env : Env)
-    (e : TSyntax `tritonExpr) (axisIdx : Nat) : MacroM EOut := do
-  let e' ← expandExpr env e
-  let dims := match e'.shape with | .dims ds => ds
-  if dims.length == 0 then
-    return ← expandExpandDims expandExpr env e (axisIdx := 0)
-  -- Triton 3.7.1 inserts the unit axis at the position of `None` at every
-  -- rank: `m[:, None]` of shape `[2, 4]` is `[2, 1, 4]`.
-  expandExpandDims expandExpr env e (axisIdx := axisIdx)
+/-- `e[…]` with entries `:` and `None` (`true`). As `tensor.__getitem__` of
+Triton 3.7.1 does, read the entries from the left: `None` at position `d`
+inserts a unit axis at axis `d` of the value built so far, and `:` does
+nothing. `m[:, None]` of shape `[2, 4]` is `[2, 1, 4]`.
+
+A scalar takes its first `None` at any position: `s[:, None]` is `[1]`. On a
+tensor a `None` past the last axis does not compile, and neither does an
+index of a compile-time constant. -/
+partial def expandIndex (expandExpr : ExprExpander) (env : Env)
+    (e : TSyntax `tritonExpr) (entries : List Bool) : MacroM EOut := do
+  rejectCompileTimeConstant env "index" e
+  let mut result ← expandExpr env e
+  for (position, isNone) in (List.range entries.length).zip entries do
+    if isNone then
+      let .dims dims := result.shape
+      if dims.isEmpty then
+        result ← expandExpandDimsOf result 0
+      else if position > dims.length then
+        Macro.throwErrorAt e ("index: `None` at position " ++ toString position ++
+          " of a tensor of rank " ++ toString dims.length ++ "; Triton rejects this")
+      else
+        result ← expandExpandDimsOf result position
+  pure result
 
 end VeriTile.Triton.DSL

@@ -287,4 +287,30 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i8, O : *i32) {
   tl.store(O + o, acc)
 }
 
+/-! With three int8 bounds Triton gives the index the type int8. A bound that
+is a Python integer, the omitted step included, makes it int32. -/
+
+def twoNarrowBounds (Z O : RegionName) : ComputeKernel := triton (Z : *i8, O : *i32) {
+  a = tl.load(Z)
+  b = tl.load(Z + 1)
+  acc = tl.program_id(0)
+  for i in range(a, b) {
+    acc = acc + i
+  }
+  tl.store(O, acc)
+}
+
+/-- error: range: with three int8 or int16 tensors Triton gives the index that narrow type, which is not modeled; convert a bound with .to(tl.int32) -/
+#guard_msgs (error) in
+example (Z O : RegionName) : ComputeKernel := triton (Z : *i8, O : *i32) {
+  a = tl.load(Z)
+  b = tl.load(Z + 1)
+  c = tl.load(Z + 2)
+  acc = tl.program_id(0)
+  for i in range(a, b, c) {
+    acc = acc + i
+  }
+  tl.store(O, acc)
+}
+
 end VeriTile.Tests.LoopCarriedVariableTypes

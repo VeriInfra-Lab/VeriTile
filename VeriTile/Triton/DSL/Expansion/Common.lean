@@ -914,6 +914,40 @@ def nameIsPythonInteger (env : Env) (name : String) : Bool :=
     (let records := bindingRecords env name
      records.contains (pythonIntegerKey name) || records.contains (pythonIndexKey name))
 
+/-- A value Triton knows when it compiles the kernel and has not made a
+tensor: a Python number, a constexpr parameter, and arithmetic, comparisons
+and conditionals on these. A runtime argument of the call has a declared type
+and is a kernel variable or a `CallValue`, so a name that is neither is a
+constexpr. Assigning one to a variable makes it a tensor. -/
+partial def compileTimeConstant (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.fp32 $_:term : ℝ))) => Bool.false
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $_:term : Nat)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer32 $_:term : Int)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $_:term : Nat)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $_:term : Int))) => Bool.false
+  | `(tritonExpr| $($_:term)) => Bool.true
+  | `(tritonExpr| $i:ident) => nameIsPythonInteger env i.getId.toString
+  | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr)
+  | `(tritonExpr| not $e:tritonExpr) => compileTimeConstant env e
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr / $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) | `(tritonExpr| $a:tritonExpr > $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) | `(tritonExpr| $a:tritonExpr != $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr)
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
+      compileTimeConstant env a && compileTimeConstant env b
+  | `(tritonExpr| true) | `(tritonExpr| false) => Bool.true
+  | e => (pythonConstant? e).isSome
+
+/-- `tl.reshape(K, …)`, `K[None]` and the like on a compile-time constant do
+not compile in Triton 3.7.1; `tl.expand_dims(K, 0)` does. -/
+def rejectCompileTimeConstant (env : Env) (what : String) (e : TSyntax `tritonExpr) : MacroM Unit := do
+  if compileTimeConstant env e then
+    Macro.throwErrorAt e (what ++ ": a compile-time constant is not a tensor; Triton rejects this. " ++
+      "Assign it to a variable first")
+
 /-- A Triton integer type, a Bool, or a Python integer, which has no type
 until it meets a tensor or is assigned. -/
 inductive IntegerType where
