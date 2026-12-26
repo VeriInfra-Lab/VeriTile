@@ -61,11 +61,13 @@ class ExampleLayoutTests(unittest.TestCase):
         for folder in sorted(p for p in examples.iterdir() if p.is_dir()):
             with self.subTest(example=folder.name):
                 self.assertEqual({p.name for p in folder.glob("*.lean")},
-                                 {"Kernels.lean", "RealCorrect.lean", "FPEquiv.lean", "IO.lean", "Contract.lean"})
+                                 {"Kernels.lean", "RealCorrect.lean", "TritonCorrect.lean", "FPEquiv.lean",
+                                  "IO.lean", "Contract.lean"})
                 for entry, forbidden in (
-                    ("FPEquiv", {"RealCorrect.lean", "Real.lean", "LegacyCorrect.lean"}),
-                    ("RealCorrect", {"FPEquiv.lean", "FP.lean"}),
-                    ("Kernels", {"RealCorrect.lean", "FPEquiv.lean", "Real.lean", "FP.lean", "LegacyCorrect.lean"}),
+                    ("FPEquiv", {"RealCorrect.lean", "TritonCorrect.lean", "Real.lean", "LegacyCorrect.lean"}),
+                    ("RealCorrect", {"TritonCorrect.lean", "FPEquiv.lean", "FP.lean"}),
+                    ("TritonCorrect", {"FPEquiv.lean", "FP.lean"}),
+                    ("Kernels", {"RealCorrect.lean", "TritonCorrect.lean", "FPEquiv.lean", "Real.lean", "FP.lean", "LegacyCorrect.lean"}),
                 ):
                     reached = set()
                     dependencies(folder / f"{entry}.lean", reached)
@@ -79,7 +81,7 @@ class ExampleLayoutTests(unittest.TestCase):
                     reached = set()
                     dependencies(helper, reached)
                     bad = [str(p.relative_to(ROOT)) for p in reached
-                           if p.is_relative_to(examples) and p.name in {"RealCorrect.lean", "FPEquiv.lean"}]
+                           if p.is_relative_to(examples) and p.name in {"RealCorrect.lean", "TritonCorrect.lean", "FPEquiv.lean"}]
                     self.assertEqual(bad, [], f"{helper.relative_to(examples)} imports a reader entry")
 
 
@@ -315,7 +317,7 @@ open scoped VeriTile.Triton.KernelIO₁
 example (B : Nat) :
     ({new}.{io} B).kernel = ({family}.Kernels.{kernel} "x" "y" B).eraseDType := rfl
 
-example (B : Nat) (hB : 0 < B) :
+example (B : Nat) (hB : VeriTile.Triton.BlockSize B) :
     VeriTile.Spec.Real ({new}.{io} B ⊨ fun xs i => {formula}) :=
   {new}.{theorem} B hB
 '''
@@ -345,11 +347,11 @@ example (N stride : Nat) (ε : ℝ) :
 
 section
 open scoped VeriTile.Triton.KernelIO₁ₓ₂
-example (N stride : Nat) (hN : N < 2^64) (hPos : 0 < N) :
+example (N stride : Nat) (hN : BlockSize N) :
     Spec.Real (WelfordCorrect.twopassIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) :=
-  WelfordCorrect.twopass_welford_correct N stride hN hPos
+  WelfordCorrect.twopass_welford_correct N stride hN
 example (N stride : Nat) (hN : N < 2^64) (hPos : 0 < N) :
     Spec.Real (WelfordCorrect.onlineIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
@@ -359,13 +361,13 @@ end
 
 section
 open scoped VeriTile.Triton.KernelIO₃
-example (N stride : Nat) (hN : N < 2^64) (ε : ℝ) (hε : 0 < ε) :
+example (N stride : Nat) (hN : BlockSize N) (ε : ℝ) (hε : 0 < ε) :
     Spec.Real (FusedLayerNormCorrect.twoPassIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
       (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i) :=
   FusedLayerNormCorrect.two_pass_layernorm_correct N stride hN ε hε
-example (N stride : Nat) (hN : N < 2^64) (ε : ℝ) (hε : 0 < ε) :
+example (N stride : Nat) (hN : BlockSize N) (ε : ℝ) (hε : 0 < ε) :
     Spec.Real (FusedLayerNormCorrect.fusedIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
@@ -393,26 +395,27 @@ private noncomputable def initial := DenoteSlot.state 0 [DenoteSlot.ofFin "x" 0 
 example : ∃ t,
     exec (alloc.flattenKernel (twopassIO 2 2).kernel.toAlgKernel)
       (alloc.flattenState initial) = some t ∧
-    t.readMem "flat" (alloc.addr "mean" 0) = 2 ∧
-    t.readMem "flat" (alloc.addr "var" 0) = 1 ∧
+    t.readMem "flat" (alloc.addr "mean" 0) = (2 : ℝ) ∧
+    t.readMem "flat" (alloc.addr "var" 0) = (1 : ℝ) ∧
     t.mem "flat" (alloc.addr "mean" 1) = (alloc.flattenState initial).mem "flat" (alloc.addr "mean" 1) ∧
     t.mem "flat" (alloc.addr "var" 1) = (alloc.flattenState initial).mem "flat" (alloc.addr "var" 1) := by
+  have hBlock : BlockSize 2 := ⟨by decide, by norm_num⟩
   have hd : alloc.Disjoint := FlatAlloc.ofList_disjoint _ _ (by decide)
   have hx : ∀ j : Fin 2, initial.readMem "x" j.val = samples j := by
     intro j
     simpa [initial] using DenoteSlot.state_read_ofFin
       (pid := 0) (region := "x") (off := 0) (arr := samples) (slots := [DenoteSlot.ofFin "x" 0 samples]) (by simp) (by simp) j
-  obtain ⟨t, he, hm, hv, hf⟩ := twopass_welford_correct 2 2 (by norm_num) (by norm_num) alloc hd rfl
+  obtain ⟨t, he, hm, hv, hf⟩ := twopass_welford_correct 2 2 hBlock alloc hd rfl
     (FlatAlloc.ofList_closed _ _) 0 (by decide) (by decide) (by decide)
     (by simp [twopassIO]) samples initial rfl rfl (by simpa only [twopassIO, Nat.zero_mul, Nat.zero_add] using hx)
   refine ⟨t, he, ?_, ?_, ?_, ?_⟩
   · have h := hm ⟨0, Nat.zero_lt_one⟩
-    change t.readMem alloc.flat (alloc.addr "mean" 0) = (∑ i : Fin 2, samples i) / 2 at h
+    change t.readMem alloc.flat (alloc.addr "mean" 0) = ((∑ i : Fin 2, samples i) / 2 : ℝ) at h
     norm_num [samples, Fin.sum_univ_two] at h
     exact h
   · have h := hv ⟨0, Nat.zero_lt_one⟩
     change t.readMem alloc.flat (alloc.addr "var" 0) =
-      (∑ i : Fin 2, (samples i - (∑ j : Fin 2, samples j) / 2) ^ 2) / 2 at h
+      ((∑ i : Fin 2, (samples i - (∑ j : Fin 2, samples j) / 2) ^ 2) / 2 : ℝ) at h
     norm_num [samples, Fin.sum_univ_two] at h
     exact h
   · apply hf
@@ -425,15 +428,16 @@ example : ∃ t,
     decide
 ''')
 
-    def test_real_float_add_includes_empty_tiles(self):
+    def test_real_float_add_covers_every_block_size(self):
         self.lean('''
 import bench.examples.FloatDTypeAdd.RealCorrect
 open VeriTile.Bench.Examples.FloatDTypeAdd.Kernels
 open VeriTile.Bench.Examples.FloatDTypeAddCorrect
 open scoped VeriTile.Triton.KernelIO₂
 
-example : VeriTile.Spec.Real (floatAddIO 0 ⊨ fun xs ys i => xs i + ys i) :=
-  float_add_correctness 0
+example (B : Nat) (hB : VeriTile.Triton.BlockSize B) :
+    VeriTile.Spec.Real (floatAddIO B ⊨ fun xs ys i => xs i + ys i) :=
+  float_add_correctness B hB
 ''')
 
     def test_fusion_correctness_preserves_both_sources_and_full_shape_scope(self):
@@ -460,26 +464,26 @@ example (n B : Nat) :
 
 section
 open scoped VeriTile.Triton.KernelIO₃
-example (B : Nat) :
+example (B : Nat) (hB : BlockSize B) :
     Spec.Real (FusedSiLUCorrect.fusedIO B ⊨ fun xs gs rs i =>
       rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i)) :=
-  FusedSiLUCorrect.fused_silu_correct B
-example (B : Nat) :
+  FusedSiLUCorrect.fused_silu_correct B hB
+example (B : Nat) (hB : BlockSize B) :
     Spec.Real (FusedSiLUCorrect.unfusedIO B ⊨ fun xs gs rs i =>
       rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i)) :=
-  FusedSiLUCorrect.unfused_silu_correct B
+  FusedSiLUCorrect.unfused_silu_correct B hB
 end
 
 section
 open scoped VeriTile.Triton.MaskedKernelIO₂
-example (n B : Nat) :
+example (n B : Nat) (hB : BlockSize B) :
     Spec.Real (FusedSwigluCorrect.fusedIO n B ⊨ fun xs ys i =>
       (xs i * Real.sigmoid (xs i)) * ys i) :=
-  FusedSwigluCorrect.fused_swiglu_correct n B
-example (n B : Nat) :
+  FusedSwigluCorrect.fused_swiglu_correct n B hB
+example (n B : Nat) (hB : BlockSize B) :
     Spec.Real (FusedSwigluCorrect.unfusedIO n B ⊨ fun xs ys i =>
       (xs i * Real.sigmoid (xs i)) * ys i) :=
-  FusedSwigluCorrect.unfused_swiglu_correct n B
+  FusedSwigluCorrect.unfused_swiglu_correct n B hB
 end
 ''')
 

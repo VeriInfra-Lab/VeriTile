@@ -193,7 +193,7 @@ theorem addKernelMasked_traceSafe (xReg yReg outReg : RegionName)
   intro s3 hs3
   obtain ⟨v3, hv3, rfl⟩ := stepStmt_assign_inv hs3
   rw [show evalOp (Op.lt .int .scalarR (Op.ref .int [B] "offsets")
-      (Op.castNatToInt (Op.constNat n)))
+      (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat n))))
       ((s.setReg "pid" .nat []
           (Tile.scalar (dtype := .nat) (s.pids 0))).setReg "offsets" .int [B]
         ⟨fun i => ((s.pids 0 * B + i.1.val : Nat) : Int)⟩)
@@ -284,6 +284,22 @@ theorem optimized_exec (B n : Nat) (s : BlockState) :
   simp [optimizedKernel,flat_vector_add_commutedKernel, flat_vector_addKernel, exec, stepStmts, stepStmt, evalOp.eq_def,
     Region.cast, Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul,
       ComparableDType.lt, add_comm, optional_add_comm]
+
+theorem optimized_flattenOk (B n : Nat) : (optimizedKernel n B).toAlgKernel.FlattenOk := by
+  simp [optimizedKernel, flat_vector_add_commutedKernel, Kernel.FlattenOk,
+    StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+
+theorem optimized_traceSafe (B n : Nat) (bounds : RegionBounds) (s : BlockState)
+    (h1 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "x")
+    (h2 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "y")
+    (h3 : ∀ j : Fin B, s.pid * B + j.val < n → s.pid * B + j.val < bounds "out") :
+    (optimizedKernel n B).toAlgKernel.TraceSafe bounds s := by
+  simpa [Kernel.TraceSafe, optimizedKernel,flat_vector_add_commutedKernel, flat_vector_addKernel,
+    Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
+    MemAccess.SafeAt, stepStmt, evalOp.eq_def,
+    Region.cast, Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul,
+    ComparableDType.lt, add_comm, optional_add_comm]
+    using addKernelMasked_traceSafe "x" "y" "out" B n bounds s h1 h2 h3
 
 end Optimized
 

@@ -46,19 +46,9 @@ set_option maxHeartbeats 1600000
 specification rowWiseMax_inlined_correctness (nCol B : Nat) (hBlock : BlockSize B) :
     Spec.Real (inlinedIO nCol B ⊨ fun xs _ => Triton.TiledReduction.tileMax hBlock.pos xs) := by
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
-  · simp [inlinedIO, row_wise_max_inlinedKernel, Kernel.FlattenOk,
-      StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+  · exact inlined_flattenOk nCol B
   · intro bounds s hx hy _
-    obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hBlock.pos.ne'
-    replace hBlock.pow : (n + 1).isPowerOfTwo := hBlock.pow
-    replace hBlock.le : n < 1048576 := hBlock.le
-    simpa [inlinedIO, rowWiseMaxIO, Kernel.TraceSafe, row_wise_max_inlinedKernel, row_wise_maxKernel,
-      Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
-      MemAccess.SafeAt, MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe,
-      MaskOpt.Active, BlockState.setReg, stepStmt, evalOp.eq_def,
-      Tile.bop, NumericDType.add, NumericDType.mul, Tile.reduceMaxDrop,
-      TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, and_comm]
-      using rowWiseMax_traceSafe "x" "y" nCol (n+1) bounds s hx hy
+    exact inlined_traceSafe nCol B hBlock bounds s hx hy
   · intro s xs hx
     obtain ⟨t, he, hv, hf⟩ := inlined_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) nCol B hBlock.pos s xs hx
     exact ⟨t, he, hv, fun r o hmiss _ => hf r o hmiss⟩

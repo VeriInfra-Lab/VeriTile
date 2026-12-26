@@ -241,6 +241,26 @@ theorem inlined_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
     · exact hr' hr
     · exact ho' ho
 
+theorem inlined_flattenOk (nCol B : Nat) :
+    (row_wise_max_inlinedKernel "x" "y" nCol B).toAlgKernel.FlattenOk := by
+  simp [row_wise_max_inlinedKernel, Kernel.FlattenOk,
+    StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+
+theorem inlined_traceSafe (nCol B : Nat) (hBlock : BlockSize B)
+    (bounds : RegionBounds) (s : BlockState)
+    (hx : s.pid * nCol + B ≤ bounds "x") (hy : s.pid + 1 ≤ bounds "y") :
+    (row_wise_max_inlinedKernel "x" "y" nCol B).toAlgKernel.TraceSafe bounds s := by
+  obtain ⟨n, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hBlock.pos.ne'
+  replace hBlock.pow : (n + 1).isPowerOfTwo := hBlock.pow
+  replace hBlock.le : n < 1048576 := hBlock.le
+  simpa [Kernel.TraceSafe, row_wise_max_inlinedKernel, row_wise_maxKernel,
+    Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
+    MemAccess.SafeAt, MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe,
+    MaskOpt.Active, BlockState.setReg, stepStmt, evalOp.eq_def,
+    Tile.bop, NumericDType.add, NumericDType.mul, Tile.reduceMaxDrop,
+    TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex, and_comm]
+    using rowWiseMax_traceSafe "x" "y" nCol (n+1) bounds s hx hy
+
 end Optimized
 
 end VeriTile.Bench.Examples.RowWiseMax

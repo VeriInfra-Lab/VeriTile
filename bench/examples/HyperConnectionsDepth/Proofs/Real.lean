@@ -363,6 +363,19 @@ theorem optimized_exec (tau : ℝ) (hτ : tau ≠ 0) (s : BlockState) :
     Region.cast, Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
       NumericDType.div, hτ, add_comm, Ext.add_comm']
 
+theorem optimized_flattenOk (tau : ℝ) : (optimizedKernel tau).toAlgKernel.FlattenOk := by
+  simp [optimizedKernel, Kernel.FlattenOk, StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+
+theorem optimized_traceSafe (tau : ℝ) (hτ : tau ≠ 0) (bounds : RegionBounds) (s : BlockState)
+    (h1 : s.pid + 1 ≤ bounds "res_mix") (h2 : s.pid + 1 ≤ bounds "branch_out")
+    (h3 : 0 + 1 ≤ bounds "h_post") (h4 : s.pid + 1 ≤ bounds "out") :
+    Kernel.TraceSafe bounds (optimizedKernel tau).toAlgKernel s := by
+  simpa [Kernel.TraceSafe, optimizedKernel, scalarKernel, mhcDepthConnectionKernel,
+    Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt, MemAccess.SafeAt,
+    stepStmt, evalOp.eq_def, Region.cast, Tile.bop, Tile.uop, NumericDType.add,
+    NumericDType.mul, NumericDType.div, add_comm, Ext.add_comm', hτ]
+    using mhcDepth_traceSafe tau bounds s h1 h2 h3 h4
+
 end Optimized
 
 end VeriTile.Bench.Examples.HyperConnectionsDepth
@@ -375,14 +388,14 @@ set_option maxHeartbeats 3200000
 
 theorem matrixOriginal_shapesValid {S T D iters : Nat} {tau : ℝ} (h : MatrixShapes S T D) :
     (matrixOriginal S T D iters tau).toAlgKernel.ShapesValid := by
-  obtain ⟨hS, hT, hD, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h.facts
+  obtain ⟨hS, hT, hD, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := h.facts
   simp [matrixOriginal, matrixKernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     ComputeOp.toAlgorithm?, Except.bind, bind, TileShape.eraseAxis, *]
 
 theorem matrixOptimized_shapesValid {S T D iters : Nat} {tau : ℝ} (h : MatrixShapes S T D) :
     (matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" S T D iters tau).toAlgKernel.ShapesValid := by
-  obtain ⟨hS, hT, hD, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h.facts
+  obtain ⟨hS, hT, hD, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := h.facts
   simp [matrixOptimizedKernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     ComputeOp.toAlgorithm?, Except.bind, bind, TileShape.eraseAxis, *]

@@ -3746,22 +3746,27 @@ integer, such as a constexpr parameter, has no value there, so it is given
 the tensor's type by a fit that has no value in any machine configuration
 when the integer is outside the type, and is the integer itself in `exec`. -/
 partial def fitNamedInteger (env : Env) (stx : TSyntax `tritonExpr) (out : EOut) : MacroM EOut := do
-  let some (constant, signed, width) := namedIntegerBesideTensor? env stx | return out
-  let ty ← intTypeTerm signed width
+  -- Where Triton makes the integer a tensor of its own type, that type is
+  -- int32 (`namedIntegersOfOwnType`).
+  let targets := (namedIntegerBesideTensor? env stx).toList ++
+    (namedIntegersOfOwnType env stx).map fun constant => (constant, Bool.true, 32)
+  if targets.isEmpty then return out
   -- The integer may have been expanded on either carrier.
   let mut term := out.term.raw
   let attempt (expand : MacroM EOut) : MacroM (Option EOut) :=
     try return some (← expand) catch _ => return none
-  let forms := [← attempt (expandNatExpectedExprCore env constant),
-    ← attempt (expandIntExpectedExprCore env constant), ← attempt (expandExprCore env constant)]
-  for c in forms.filterMap id do
-    let fitted ← match storageCarrier c.dtype with
-      | .nat => `(Op.natFit ⟨$ty, FitKind.undefined⟩ $c.term)
-      | .int => `(Op.intFit ⟨$ty, FitKind.undefined⟩ $c.term)
-      | _ => continue
-    -- An operation that does not carry the integer as an operand of its own
-    -- (a pointer offset, a shift count with its own check) is left as it is.
-    term := replaceUnfitted c.term.raw fitted.raw term
+  for (constant, signed, width) in targets do
+    let ty ← intTypeTerm signed width
+    let forms := [← attempt (expandNatExpectedExprCore env constant),
+      ← attempt (expandIntExpectedExprCore env constant), ← attempt (expandExprCore env constant)]
+    for c in forms.filterMap id do
+      let fitted ← match storageCarrier c.dtype with
+        | .nat => `(Op.natFit ⟨$ty, FitKind.undefined⟩ $c.term)
+        | .int => `(Op.intFit ⟨$ty, FitKind.undefined⟩ $c.term)
+        | _ => continue
+      -- An operation that does not carry the integer as an operand of its own
+      -- (a pointer offset, a shift count with its own check) is left as it is.
+      term := replaceUnfitted c.term.raw fitted.raw term
   return { out with term := ⟨term⟩ }
 
 partial def expandExpr (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
@@ -6467,6 +6472,21 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
               else `(Op.constInt $magnitude)
             pure (⟨term, .int, e'.shape, none, none⟩ : EOut)
         | _, _ => pure e'
+      -- An assigned named integer is an int32 tensor (`to_tensor`), which
+      -- Triton makes of a value below 2^31. A variable that
+      -- `tl.source_integer` declares holds a runtime argument instead.
+      let e' ← if namedPythonInteger env e && e'.computeTerm.isNone &&
+            !env.any (·.1 == runtimeIntegerKey i.getId.toString) then
+          let fitted := match e'.term with
+            | `(Op.natFit $_ $_) | `(Op.intFit $_ $_) => Bool.true
+            | _ => Bool.false
+          if fitted then pure e'
+          else if storageCarrier e'.dtype == .nat then
+            pure { e' with term := ← `(Op.natFit ⟨IntType.i32, FitKind.undefined⟩ $e'.term) }
+          else if storageCarrier e'.dtype == .int then
+            pure { e' with term := ← `(Op.intFit ⟨IntType.i32, FitKind.undefined⟩ $e'.term) }
+          else pure e'
+        else pure e'
       if (pythonDoubleMarker? e'.term).isSome then
         Macro.throwErrorAt e "a Python float computed from a tl.static_range index stays a Python constant in Triton and takes its type where it is used; write the expression where the tensor uses it"
       let dt ← e'.dtype.term
@@ -8096,6 +8116,10 @@ elab_rules : term
         let finiteStmts ← FiniteHelperSource.prepare sourceBody finiteSourceExternalNames
         let stmtList : List (TSyntax `tritonStmt) :=
           finiteStmts.map fun st => ⟨rewriteIdentAliases natEqAliases st.raw⟩
+        -- `tl.source_integer` is consumed by the next pass; the variables it
+        -- declares are runtime arguments, which the expansion must know.
+        let runtimeIntegers : Env := (stmtList.flatMap fun st => declaredRuntimeIntegers st.raw).map
+          fun name => (runtimeIntegerKey name, DInfo.int, SInfo.scalar, none)
         let stmtList ← RandomProfile.prepare stmtList
         let declaredRegions := stmtList.foldl (fun acc st => acc ++ declaredRegionTypes st.raw) []
         let stmtList ← if declaredRegions.isEmpty then pure stmtList else
@@ -8127,7 +8151,7 @@ elab_rules : term
         -- later assignments must not establish provenance for earlier loads.
         let fpPtrElems : FPPtrProvenance := []
         let (_, computeStmtTerms, _, _) ←
-          expandStmts [] pinned intPinned regionDTypes ptrElems fpSource fpPtrElems [] stmtList
+          expandStmts runtimeIntegers pinned intPinned regionDTypes ptrElems fpSource fpPtrElems [] stmtList
         -- Auto-scan body: collect every region appearing in `tl.load(...)` (inputs)
         -- and `tl.store(...)` (outputs). Order = body occurrence; no macro-time
         -- dedup (a mix of literals and Lean terms can't be statically deduped, and

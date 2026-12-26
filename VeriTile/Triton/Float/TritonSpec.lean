@@ -6,9 +6,9 @@ The form of a correctness statement that also covers integer arithmetic.
 `Spec.Real` states a kernel over the reals with integers that never leave
 their type. `Spec.Triton` marks the same real-valued claim with the integers
 of Triton 3.7.1: int32 and int64 values that wrap, or stop the program under
-`debug=True`. `TritonConfig` is that choice, and a statement holds for both. `Int32Indexable` is the one condition such a statement needs of
-a launch: its offsets are int32 values and its `tl.arange` lengths are ones
-Triton accepts.
+`debug=True`. `TritonConfig` is that choice, and a statement holds for both.
+The condition such a statement puts on a launch is `StandardLaunch`, in
+`VeriTile/Triton/Memory/KernelSpec/StandardLaunch.lean`.
 -/
 
 import VeriTile.Triton.Float.MachineModel
@@ -61,40 +61,6 @@ theorem lt_word (h : BlockSize b) : b < 2 ^ 64 :=
   Nat.lt_of_le_of_lt h.le (by decide)
 
 end BlockSize
-
-/-- A launch that Triton 3.7.1 can index with int32 offsets. Every offset the
-kernel computes is below `extent`, which is at most `2^31`; each length in
-`blocks` is one `tl.arange` accepts, a power of two of at most 1048576
-(`tl.TRITON_MAX_TENSOR_NUMEL`). -/
-structure Int32Indexable (extent : Nat) (blocks : List Nat := []) : Prop where
-  extent_le : extent ≤ 2147483648
-  block : ∀ b ∈ blocks, b.isPowerOfTwo ∧ b ≤ 1048576
-
-namespace Int32Indexable
-
-variable {extent : Nat} {blocks : List Nat}
-
-theorem block_pow (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) :
-    b.isPowerOfTwo := (h.block b hb).1
-
-theorem block_le (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) :
-    b ≤ 1048576 := (h.block b hb).2
-
-theorem blockSize (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) :
-    BlockSize b := ⟨(h.block b hb).1, (h.block b hb).2⟩
-
-theorem block_pos (h : Int32Indexable extent blocks) {b : Nat} (hb : b ∈ blocks) : 0 < b := by
-  obtain ⟨k, rfl⟩ := h.block_pow hb
-  exact Nat.two_pow_pos k
-
-/-- A bound that `extent` dominates is an int32 bound. -/
-theorem le_of_le (h : Int32Indexable extent blocks) {n : Nat} (hn : n ≤ extent) :
-    n ≤ 2147483648 := hn.trans h.extent_le
-
-theorem lt_of_lt (h : Int32Indexable extent blocks) {n : Nat} (hn : n < extent) :
-    n < 2147483648 := Nat.lt_of_lt_of_le hn h.extent_le
-
-end Int32Indexable
 
 end Triton
 

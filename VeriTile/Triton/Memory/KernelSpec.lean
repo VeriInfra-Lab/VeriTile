@@ -22,7 +22,7 @@ The per-kernel statement surface is just the `KernelIO₂` value (which buffer
 is which argument, buffer lengths, the per-program window) plus `f` — pure
 mathematics. `Implements` is the audit-once combinator.
 
-The module hosts **two relations** over these IO signatures:
+The module hosts **three relations** over these IO signatures:
 
 * **Correctness** — `io ⊨ f` (`Implements`, exact-ℝ `exec`): the kernel
   computes the mathematical function `f` on its declared windows.
@@ -32,6 +32,13 @@ The module hosts **two relations** over these IO signatures:
   output windows hold `R.round outDType (f …)` as typed cells. At
   `R := .triv` every cast is exact, so the exact surface is this relation's
   degeneration.
+
+* **Correctness on Triton** — `io ⊨[M] f` (`ImplementsOn`,
+  `KernelSpec/StandardLaunch.lean`): in configuration `M` of Triton 3.7.1
+  (`debug` off or on) every standard launch computes `f` over the reals, with
+  Triton's integers. A launch is standard when Triton accepts the kernel's
+  tile shapes and constants and the program's windows end by `2^31`.
+  `io ⊨[M, P] f` puts a condition `P` on the program index instead.
 
 Kernel-pair equivalence is not a relation of this module. It is stated with
 `VeriTile.Spec`'s `original ≡[R] candidate` over a numerical rule table, on
@@ -87,4 +94,4 @@ import VeriTile.Triton.Memory.KernelSpec.Tile
 import VeriTile.Triton.Memory.KernelSpec.TileND
 import VeriTile.Triton.Memory.KernelSpec.TileMetadata
 import VeriTile.Triton.Memory.KernelSpec.TileGather
-import VeriTile.Triton.Memory.KernelSpec.TritonIntegers
+import VeriTile.Triton.Memory.KernelSpec.StandardLaunch

@@ -1906,6 +1906,40 @@ def namedIntegerBesideTensor? (env : Env) (stx : TSyntax `tritonExpr) :
     else none
   pick a b <|> pick b a
 
+/-- Marks a variable that a later `tl.source_integer` declares: it holds a
+runtime argument of the declared type, not an integer constant of the
+kernel. The entry is put in the environment before the first statement. -/
+def runtimeIntegerKey (name : String) : String := "runtime integer of the call: " ++ name
+
+/-- The variables `tl.source_integer` declares anywhere in a statement. -/
+partial def declaredRuntimeIntegers (raw : Syntax) : List String :=
+  match raw with
+  | `(tritonStmt| tl.source_integer $i:ident = $_:tritonDType) => [i.getId.toString]
+  | _ => raw.getArgs.toList.flatMap declaredRuntimeIntegers
+
+/-- The named Python integers that become tensors of their own type in
+`stx` (Triton 3.7.1 `to_tensor`): an operand of a comparison, `tl.maximum`,
+`tl.minimum` or `tl.umulhi` beside a tensor, and a branch of `tl.where`
+whose other branch is a Python integer too. Triton takes the first of
+int32, uint32, int64 and uint64 that holds the value; a named integer has no
+value when the kernel is written and is int32, the type of every value
+below 2^31. -/
+def namedIntegersOfOwnType (env : Env) (stx : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
+  let named (e : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
+    if namedPythonInteger env e then [e] else []
+  match stx with
+  | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) | `(tritonExpr| $a:tritonExpr > $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) =>
+      -- Two Python integers are compared by Python.
+      if pythonIntegerSyntax env a && pythonIntegerSyntax env b then [] else named a ++ named b
+  | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) => named a ++ named b
+  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+      if pythonIntegerSyntax env a && pythonIntegerSyntax env b then named a ++ named b else []
+  | _ => []
+
 /-- Equality of two pieces of syntax up to macro scopes. -/
 partial def sameSyntax : Syntax → Syntax → Bool
   | .atom _ a, .atom _ b => a == b

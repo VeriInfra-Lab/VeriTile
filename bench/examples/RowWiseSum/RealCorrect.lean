@@ -48,30 +48,9 @@ set_option maxHeartbeats 1600000
 specification rowWiseSum_reversed_correctness (nCol B : Nat) (hBlock : BlockSize B) :
     Spec.Real (reversedIO nCol B ⊨ fun xs _ => ∑ k, xs k) := by
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
-  · simp [reversedIO, row_wise_sum_reversedKernel, Kernel.FlattenOk,
-      StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+  · exact reversed_flattenOk nCol B
   · intro bounds s hx hy _
-    have hB1 : 1 ≤ B := hBlock.pos
-    have hnonneg (p nc : Nat) (x : Fin B) :
-        (0 : Int) ≤ (p : Int) * (nc : Int) + ((B : Int) - 1 - ((x.val : Nat) : Int)) := by
-      have := x.isLt
-      have := Int.mul_nonneg (Int.natCast_nonneg p) (Int.natCast_nonneg nc)
-      omega
-    simp [hB1, hnonneg, reversedIO, Kernel.TraceSafe, row_wise_sum_reversedKernel,
-      Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
-      MemAccess.SafeAt, MemAccess.ActiveAddressSafe, memAccessActiveAddressSafe,
-      MaskOpt.Active, BlockState.setReg, stepStmt, evalOp.eq_def,
-      Region.cast, Tile.bop, NumericDType.add, NumericDType.mul, NumericDType.sub,
-      Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
-    refine ⟨?_, ?_⟩
-    · intro i
-      have hi := i.isLt
-      have hmul : (s.pids 0 : Int) * (nCol : Int) = ((s.pids 0 * nCol : Nat) : Int) := by
-        push_cast; rfl
-      have hx' : s.pids 0 * nCol + B ≤ bounds "x" := hx
-      rw [hmul]
-      omega
-    · exact Nat.lt_of_add_one_le hy
+    exact reversed_traceSafe nCol B hBlock.pos bounds s hx hy
   · intro s xs hx
     obtain ⟨t, he, hv, hf⟩ := reversed_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) nCol B hBlock.pos s xs hx
     exact ⟨t, he, hv, fun r o hmiss _ => hf r o hmiss⟩

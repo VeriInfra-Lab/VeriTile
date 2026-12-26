@@ -153,7 +153,7 @@ example (C : RegionName) (N S D : Nat) : (named C N S D).surfaceBody.drop 2 = [
     .assign .int [] "b" (.alg (.intFit IntType.i32 (.mul .int .nil (.castNatToInt (.ref .nat [] "pid"))
       (.castNatToInt (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.mul .nat .nil (.constNat S) (.constNat D))))))),
     -- A comparison takes any Python integer: Triton makes it a tensor first.
-    .assign .bool [] "d" (.alg (.lt .nat .nil (.ref .nat [] "pid") (.constNat N)))] := rfl
+    .assign .bool [] "d" (.alg (.lt .nat .nil (.ref .nat [] "pid") (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat N))))] := rfl
 
 example : (⟨IntType.i8, FitKind.undefined⟩ : IntCheck).fit .exact 300 = some 300 := by decide
 example : (⟨IntType.i8, FitKind.undefined⟩ : IntCheck).fit .strict 300 = none := by decide
@@ -262,5 +262,30 @@ def cdivDivisorMinusOne : ComputeKernel := triton {
   pid = tl.program_id(0)
   a = tl.cdiv(pid, -2147483648)
 }
+
+/-- Named constants where Triton types a constant by its value: each is an
+int32 that must hold it. The divisor of `tl.cdiv` is checked at `div - 1`,
+which Triton computes beside the dividend. -/
+def namedOwnType (K : Nat) (D : Int) : ComputeKernel := triton {
+  pid = tl.program_id(0)
+  a = tl.maximum(pid, $(K))
+  b = $(K)
+  c = tl.cdiv(pid, $((D : Int)))
+}
+
+example (K : Nat) (D : Int) : (namedOwnType K D).surfaceBody.drop 1 =
+    let k : Op .nat [] := .natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat K)
+    let d : Op .int [] := .intFit ⟨IntType.i32, FitKind.undefined⟩ (.constInt D)
+    [.assign .nat [] "a" (.alg (.where (.gt .nat .nil (.ref .nat [] "pid") k) (.ref .nat [] "pid") k)),
+     .assign .nat [] "b" (.alg k),
+     .assign .int [] "c" (.alg (.intFit ⟨IntType.i32, FitKind.undefined⟩
+       (.tritonDiv .int .nil (.intFit IntType.i32 (.add .int .nil (.castNatToInt (.ref .nat [] "pid"))
+          (.intFit ⟨IntType.i32, FitKind.undefined⟩ (.sub .int .nil d (.constInt 1)))))
+         (.intRequire (.ne .int .nil d (.constInt 0)) d))))] := rfl
+
+-- The least int32 fits, and one below it, `div - 1`, does not.
+example : (⟨IntType.i32, FitKind.undefined⟩ : IntCheck).fit .wrap (-2147483648) = some (-2147483648) := by decide
+example : (⟨IntType.i32, FitKind.undefined⟩ : IntCheck).fit .wrap (-2147483648 - 1) = none := by decide
+example : (⟨IntType.i32, FitKind.undefined⟩ : IntCheck).fit .wrap 2147483648 = none := by decide
 
 end VeriTile.Tests.PythonIntegerRange

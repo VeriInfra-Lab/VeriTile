@@ -469,41 +469,32 @@ Triton type, and a **machine model** chooses the meaning.
     its type.
 - **Simulation.** A run that succeeds in the strict mode gives the same
   final state in every mode (`execR_of_strict`,
-  `VeriTile/Triton/Float/IntSimulation.lean`). Each interface lifts it:
-  `KernelIO₁`, `KernelIO₂`, `KernelIO₃` and `MaskedKernelIO₂` have
-  `ImplementsR.of_strict` and `triton_of_strict`, and
-  `UKernelIO.ImplementsR.of_strict`. So a kernel proved under the strict mode,
-  with the launch bounds that keep its integers in range, is proved for
-  Triton with and without `debug=True`.
-- **Launch grid.** `KernelIO₁`, `KernelIO₂`, `KernelIO₃`, `KernelIO₁ₓ₂`,
-  `KernelIO₃ₓ₂`, `MaskedKernelIO₂` and `MaskedKernelIO₃ₓ₂` have an optional
-  `grid`; `⊨[M]` and `⊨[M, od]` then quantify only over program
-  indices below it (`MaskedKernelIO₂.ImplementsR.intro_grid` assembles a
-  proof that uses it).
-  `fusedGridIO B g` in `bench/examples/FusedSiLU/TritonCorrect.lean` is
-  FusedSiLU on a grid of `g` programs, and `fused_silu_triton` is its
-  correctness headline: `fusedGridIO B g ⊨[M] f` for every
-  `M : TritonConfig`, from `Int32Indexable (g * B) [B]`
-  (`VeriTile/Triton/Float/TritonSpec.lean`). It states the claim with
-  `debug` off and on, with floating values as real numbers; the
-  strict-mode proof needs the int32 offsets `pid * B + j` to be below 2^31.
-  The `TritonCorrect.lean` files of VectorAdd, FlatVectorAdd,
-  AdamUpdateGridLaunch (two in-place outputs), FloatDTypeAdd, FusedLayerNorm,
-  FusedSwiglu, HyperConnectionsDepth, HyperConnectionsWidth, LogExp,
-  OnlineSoftmax, RowWiseSum, RowWiseMax, SoftmaxStable, SoftmaxReciprocal,
-  StableLogSumExp, FloatDTypeSoftmax and Welford state the same for those
-  kernels,
-  covering every kernel of each example. A kernel with a loop runs to the same
-  state in the strict mode as in the exact semantics, segment by segment
+  `VeriTile/Triton/Float/IntSimulation.lean`), the state it ends in with
+  mathematical integers (`exec_of_strict`). So a kernel whose integers stay in
+  their types is correct on Triton, with and without `debug=True`, once it is
+  correct over the reals.
+- **Standard launches.** `io ⊨[M] f` states that in configuration
+  `M : TritonConfig` every standard launch of `io` computes `f` over the reals
+  (`VeriTile/Triton/Memory/KernelSpec/StandardLaunch.lean`). A launch is
+  standard when Triton accepts every tile shape and integer constant of the
+  kernel and every window of the program ends by 2^31. `io ⊨[M, P] f` puts a
+  condition `P` on the program index instead. `Kernel.NoOverflow`
+  (`VeriTile/Triton/Memory/NoOverflow.lean`) says that a run succeeds in the
+  strict mode; `Implements.toTriton` combines it with the real correctness
+  theorem. The `TritonCorrect.lean` file of each example in `bench/examples`
+  states `io ⊨[M] f` for every kernel of the example.
+  A kernel with a loop runs to the same state in the strict mode as with
+  mathematical integers, segment by segment
   (`VeriTile/Triton/Memory/StrictLoop.lean`): the loops of OnlineSoftmax,
   Welford and FusedLayerNorm read `pid * stride + i` per iteration, and the
   Sinkhorn loops of the HyperConnections matrix kernels compute no integer.
-  The HyperConnections scalar kernels address `pid` and `0` and need no
-  launch bound. In the masked ones the offsets are
-  computed for every lane before the mask. In `x + row * nCol + cols` the
-  two offsets are added to the pointer one at a time, so only `row * nCol` is
-  an int32 result and the row kernels need `(g - 1) * nCol < 2^31`. All of
-  them are about the type-erased kernel with the outputs read as reals, so they state the integer semantics and not the fp32 rounding.
+  In the masked kernels the offsets are computed for every lane before the
+  mask, so the whole window is bounded, not only its active lanes.
+  In `x + row * nCol + cols` the two offsets are added to the pointer one at
+  a time, so only `row * nCol` is an int32 result; the window condition is
+  slightly stronger there than the kernel needs.
+  These statements are about the kernel with real-valued floats; the fp32
+  rounding is not part of them.
 - **Carrier rules stay in every mode.** A loop count or `tl.arange` bound written as a difference of
   int32 indices must not be negative (`Op.natRequire`), signed `%` requires its quotient to be defined, an
   integer `tl.sum` requires its partial sums to be defined (see below), and
@@ -2149,22 +2140,20 @@ Each item says what is missing and why.
   *Why:* the operations are opaque by design; which rules hold for them is
   decided by numerical tests on the GPU, not derived from a bit-level
   definition.
-- **A named integer in `tl.maximum`, `tl.minimum` and both branches of
-  `tl.where`.** Triton makes such an integer a tensor of the first of int32,
-  uint32, int64 and uint64 that holds it, and the result type follows. The
-  DSL does this for a written integer; a named one is taken as int32.
-  *Why:* a named integer (a constant of the kernel, `$(…)`) has no value
-  when the kernel is written, so its type cannot be chosen by its value.
-- **The divisor of `tl.cdiv` at the least value of its type.** Triton
-  computes `div - 1` beside the dividend, so `tl.cdiv(pid, -2147483648)` is
-  rejected. The DSL rejects the written integer; a named divisor of that one
-  value passes.
-  *Why:* the same; the value is not known when the kernel is written.
+- **A named integer constant outside int32, where Triton types a constant by
+  its value**: in a comparison, `tl.maximum`, `tl.minimum`, `tl.umulhi`,
+  both branches of `tl.where`, and assigned to a variable. Triton makes it
+  uint32, int64 or uint64 there. The DSL takes a named constant as int32 and
+  checks it: outside [-2^31, 2^31) the kernel has no value and no theorem
+  applies. Inside that range the DSL and Triton agree.
+  *Why:* the type depends on the value, and a named constant (`$(…)`) has no
+  value when the kernel is written.
 - **A named integer outside 64 bits.** Triton rejects an integer below
   -2^63 or above 2^64 - 1 wherever it becomes a tensor (`Nonrepresentable
   integer`). The DSL rejects a written one in the same places; a named one
-  is not checked.
-  *Why:* the same.
+  is not rejected. Where it is checked as an int32 (the entry above, and
+  beside a tensor) the kernel has no value with Triton's integers.
+  *Why:* the value is not known when the kernel is written.
 - **A pointer with no declared element type** is read as int32 where its
   value is used as an integer.
   *Why:* Triton takes the type from the argument at the call, which the
@@ -2175,7 +2164,17 @@ Each item says what is missing and why.
   *Why:* a `Spec.Real` theorem is stated for every value of the constant; the
   range is a condition of the integer readings (`triton R`, `tritonDebug R`,
   strict). The correctness headlines of `bench/examples` are `⊨[M]`
-  statements for `M : TritonConfig` and carry it in `Int32Indexable`.
+  statements, whose standard launches include it (`Kernel.ConstantsFit`).
+
+- **int32 overflow in a floating-point equivalence.** `original ≡[R]
+  candidate` computes signed integers without bounds, and an integer constant
+  outside its type is not checked. The statement carries no range premise, so
+  for a launch in which an offset or a constant leaves its type it does not
+  describe Triton.
+  *Why:* `R` is a table of floating-point rules, and the relation compares two
+  kernels under the same exact integers. Where the integers stay in their
+  types, exact and int32 arithmetic agree; that range is stated by the
+  correctness headlines (`⊨[M]`, standard launches), not by the equivalences.
 
 ### Pointers and memory
 

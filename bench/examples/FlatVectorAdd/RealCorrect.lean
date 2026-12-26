@@ -45,15 +45,9 @@ specification add_kernel_masked_optimized_correctness (B n : Nat) (hBlock : Bloc
     Spec.Real (optimizedIO B n ⊨ fun xs ys i => xs i + ys i) := by
   refine MaskedKernelIO₂.Implements.intro _
     ?_ ?_ ?_
-  · simp [optimizedIO, optimizedKernel,flat_vector_add_commutedKernel, Kernel.FlattenOk,
-      StmtList.FlattenOk, Stmt.FlattenOk, Op.FlattenOk.eq_def]
+  · exact optimized_flattenOk B n
   · intro bounds s h1 h2 h3 _
-    simpa [optimizedIO, addMaskedIO, Kernel.TraceSafe, optimizedKernel,flat_vector_add_commutedKernel, flat_vector_addKernel,
-      Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def, MaskOpt.SafeAt,
-      MemAccess.SafeAt, stepStmt, evalOp.eq_def,
-      Region.cast, Tile.bop, Tile.cop, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt, add_comm, optional_add_comm]
-      using addKernelMasked_traceSafe "x" "y" "out" B n bounds s h1 h2 h3
+    exact optimized_traceSafe B n bounds s h1 h2 h3
   · intro s xs ys hx hy
     change ∃ s1, exec (optimizedKernel n B).toAlgKernel s = some s1 ∧ _
     rw [optimized_exec]

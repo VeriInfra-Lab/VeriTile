@@ -39,6 +39,7 @@ def main():
     for page in pages:
         names.update(extract_names(page.read_text()))
     program = ('import VeriTile.Triton\nimport VeriTile.Triton.Memory.KernelSpec\n'
+               'import VeriTile.Triton.Memory.NoOverflow\n'
                'import VeriTile.Triton.Memory.RegionalScheduledKernelIO\nopen VeriTile.Triton\n')
     program += '\n'.join('#check ' + name for name in sorted(names)) + '\n'
     with tempfile.TemporaryDirectory(prefix='veritile-doc-api-') as temp:

@@ -13,6 +13,6 @@ def source (Y : RegionName) (n COUNT BLOCK : Nat) (hB : Random.ArangeSizeDomain 
       acc = acc + offsets.to(tl.float32)
     }
     tl.store(Y + tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK hB)),
-      acc, mask=tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK hB)) < $(n))
+      acc, mask=tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK hB)) < $((VeriTile.Triton.DSL.CallValue.natural32 n : Nat)))
   }
 end VeriTile.Tests.IntegerCallSyntaxReference

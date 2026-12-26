@@ -9,36 +9,53 @@ Both retain the `specification` keyword.
 | Public relation | Meaning |
 |---|---|
 | `Spec.Real claim` | An implementation satisfies its mathematical formula in ideal real semantics |
-| `io ⊨[M] f`, `M : TritonConfig` | The same real-valued claim with Triton 3.7.1's integers in configuration `M`: int32 and int64 results that wrap (`debug=False`), or stop the program (`debug=True`). Stated for every `M`, it holds in both. Floating values are real numbers; no rounding is part of it |
+| `io ⊨[M] f`, `M : TritonConfig` | The same real-valued claim with Triton 3.7.1's integers in configuration `M`: int32 and int64 results that wrap (`debug=False`), or stop the program (`debug=True`). Stated for every `M`, it holds in both, for every standard launch (below). Floating values are real numbers; no rounding is part of it |
 | `lhs ≡[R] rhs` | The outputs agree under every rounding that admits the rule table `R`; no software model of IEEE arithmetic is assumed |
 | Native IO judgment | Actual source execution matches the declared native observation, with its explicit primitive model; no transformation or native-to-Real equality is implied |
 
-**Correctness means the real-valued result and integers that stay in their
-type.** `Spec.Real` alone treats an offset such as `pid * BLOCK_SIZE + j` as a
+**Correctness means the real-valued result with Triton's integers.**
+`Spec.Real` alone treats an offset such as `pid * BLOCK_SIZE + j` as a
 mathematical integer. `io ⊨[M] f` computes it as Triton does in configuration
-`M : TritonConfig` (`default` or `debug`), so its theorem needs the launch to
-be indexable: `Int32Indexable extent blocks` says every offset is below
-`extent ≤ 2^31` and every `tl.arange` length in `blocks` is a power of two of
-at most 1048576 (`VeriTile/Triton/Float/TritonSpec.lean`; the notation is in
-`VeriTile/Triton/Memory/KernelSpec/TritonIntegers.lean`). The worked examples
-in `bench/examples` state this as their correctness headline, one
+`M : TritonConfig` (`default` or `debug`): *every standard launch of `io`
+computes `f`*. Program `pid` belongs to a standard launch
+(`StandardLaunch`, `VeriTile/Triton/Memory/KernelSpec/StandardLaunch.lean`)
+when
+
+- every tile of the kernel has a shape Triton accepts: each dimension a power
+  of two, at most 2^20 elements (`Kernel.ShapesValid`);
+- every integer constant of the kernel lies in the type Triton gives it
+  (`Kernel.ConstantsFit`);
+- every window the program reads or writes, scratch buffers included, ends by
+  2^31. A masked window counts in full, since Triton computes the offset of an
+  inactive lane too.
+
+The first two are read off the kernel and the third off the windows of `io`,
+so a statement names no bound and no grid. The worked examples in
+`bench/examples` state it as their correctness headline, one
 `specification …_triton` per kernel in `TritonCorrect.lean`:
 
 ```lean
-specification original_triton (xReg yReg : RegionName) (B g : Nat)
-    (M : TritonConfig) (h : Int32Indexable (g * B) [B]) :
-    originalGridIO xReg yReg B g ⊨[M] fun xs i => xs i
+specification add_kernel_triton (B : Nat) (M : TritonConfig) :
+    addIO B ⊨[M] fun xs ys i => xs i + ys i
 ```
 
+It says nothing about a launch that is not standard: for a `B` that is not a
+power of two it holds because Triton compiles no such kernel. `io ⊨[M, P] f`
+states the result for the program indices with `P pid` instead, for a theorem
+under another condition.
+
+The proof has two parts, joined by `Implements.toTriton`: the real correctness
+theorem, and `io.NoOverflow`, that no integer of a standard launch leaves its
+type (`VeriTile/Triton/Memory/NoOverflow.lean`; `Proofs/NoOverflow.lean` of
+each example).
+
 `M` is not a rounding model, and it is not the rule table `R` of `≡[R]`: a
-`TritonConfig` holds the `debug` setting only. Their `Spec.Real` statements in
+`TritonConfig` holds the `debug` setting only. The `Spec.Real` statements in
 `RealCorrect.lean` are the same claims with unbounded integers; there the one
 premise on a block length is `BlockSize B` (a power of two of at most 1048576,
-the lengths `tl.arange` accepts), which `Int32Indexable` also gives for each of
-its blocks. Positivity and the word bound follow from it and are not stated
-separately. Conditions on the mathematics (`0 < ε`, `tau ≠ 0`) stay separate
-premises. The imported
-TritonBench entries state `Spec.Real` only.
+the lengths `tl.arange` accepts). Conditions on the mathematics (`0 < ε`,
+`tau ≠ 0`, `0 < N` where the formula takes a maximum or divides by `N`) stay
+visible premises. The imported TritonBench entries state `Spec.Real` only.
 
 Selected TritonBench-G entries use a genuine shared IO judgment with an
 independent logical formula. `IO.lean` holds shared invocation, argument, channel,
