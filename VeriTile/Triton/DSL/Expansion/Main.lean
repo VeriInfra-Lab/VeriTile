@@ -1888,6 +1888,49 @@ where
   unsigned) in a division; that check reads the operands as written. -/
   divisionPromotes (a b : TSyntax `tritonExpr) : Bool := !dividesSignedByUnsigned env a b
 
+/-- `max`, `triton.cdiv`, `and`, `or` and the conditional expression. They are
+apart from `expandExprCore`: with a parenthesized conditional expression beside
+`($e)` in one match Lean 4.29 cannot infer the type of the alternatives. -/
+partial def expandPythonForm? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (Option EOut) := do
+  match stx with
+  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => do
+      some <$> expandExpr env (← `(tritonExpr| tl.maximum($a, $b)))
+  | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) => do
+      unless pythonIntegerSyntax env a && pythonIntegerSyntax env b do
+        Macro.throwErrorAt stx "triton.cdiv is a function of the host package and takes Python integers; write tl.cdiv for a tensor"
+      some <$> expandExpr env (← `(tritonExpr| tl.cdiv($a, $b)))
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => do
+      some <$> expandPythonBool expandExpr env Bool.true a b
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => do
+      some <$> expandPythonBool expandExpr env Bool.false a b
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) => do
+      -- Under a condition that is a tensor Triton makes each branch a tensor
+      -- on its own and requires one type (`visit_IfExp`).
+      unless staticConditionSyntax env c do
+        match integerTypeIn env none (fun _ => none) (fun _ => none) a,
+            integerTypeIn env none (fun _ => none) (fun _ => none) b with
+        | some x, some y =>
+            unless x.asTensor a == y.asTensor b do
+              Macro.throwErrorAt a ("conditional expression: under a condition that is a tensor the " ++
+                "two branches must have one integer type; Triton rejects this (inconsistent types)")
+        | _, _ => pure ()
+      let c' ← expandBoolCondition env c
+      -- There a Python integer branch is a tensor of its own type
+      -- (`to_tensor`: int32, else uint32, else int64, else uint64).
+      let asTensor (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+        if staticConditionSyntax env c then return e
+        match pythonIntegerLiteralValue? e with
+        | some v =>
+            if -2147483648 ≤ v && v < 2147483648 then `(tritonExpr| tl.full([], $e, tl.int32))
+            else if 0 ≤ v && v < 4294967296 then `(tritonExpr| tl.full([], $e, tl.uint32))
+            else if -9223372036854775808 ≤ v && v < 9223372036854775808 then
+              `(tritonExpr| tl.full([], $e, tl.int64))
+            else if 0 ≤ v && v < 18446744073709551616 then `(tritonExpr| tl.full([], $e, tl.uint64))
+            else Macro.throwErrorAt e "conditional expression: this integer fits no Triton integer type"
+        | none => pure e
+      some <$> expandIteFromCond env c' (← asTensor a) (← asTensor b)
+  | _ => return none
+
 partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
   rejectIntegerFunctionArgument env stx
   rejectConstantMember env stx
@@ -1997,6 +2040,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         return none
     | _ => return none)
   if let some promoted := promoted? then return ← expandExprCore env promoted
+  if let some out ← expandPythonForm? env stx then return out
   if let some promoted ← promoteOperands? env stx then return ← expandExprCore env promoted
   -- Python's `True` and `False`. Beside a Bool tensor they are Bool
   -- constants; beside any other tensor Triton converts them like a Bool
@@ -2294,7 +2338,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   | `(tritonExpr| tl.arange($_:tritonExpr)) =>
       -- `triton.language.arange(start, end)` in Triton 3.7.1 has no default
       -- for either argument.
-      Macro.throwErrorAt stx "tl.arange: Triton requires both start and end; write tl.arange(0, n)"
+      (Macro.throwErrorAt stx "tl.arange: Triton requires both start and end; write tl.arange(0, n)" : MacroM EOut)
   | `(tritonExpr| tl.arange($s:tritonExpr, $e:tritonExpr)) => do
       -- Triton 3.7.1 rejects a bound outside [0, 2^32) (its `bound >> 32`
       -- test), a range that is empty, and a length that is not a power of
@@ -2363,7 +2407,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   | `(tritonExpr| tl.rand($_:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.rand($_:tritonExpr, $_:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.rand($_:tritonExpr, $_:tritonExpr, n_rounds=$_:tritonExpr)) =>
-      Macro.throwError "tl.rand requires source-profile preprocessing in a triton block"
+      (Macro.throwError "tl.rand requires source-profile preprocessing in a triton block" : MacroM EOut)
   | `(tritonExpr| tl.fdiv($a:tritonExpr, $b:tritonExpr, $name:ident = $_:tritonExpr)) => do
       unless name.getId.eraseMacroScopes.toString == "ieee_rounding" do
         Macro.throwError "tl.fdiv: the only keyword is `ieee_rounding`"
@@ -2535,7 +2579,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let (ct, cp) ← floatingComputeArith? "libdevice.rsqrt" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
   | `(tritonExpr| tl.tanh($_e:tritonExpr)) =>
-      Macro.throwError "tl.tanh does not exist in Triton; use libdevice.tanh"
+      (Macro.throwError "tl.tanh does not exist in Triton; use libdevice.tanh" : MacroM EOut)
   | `(tritonExpr| libdevice.tanh($e:tritonExpr))
   | `(tritonExpr| tl.extra.cuda.libdevice.tanh($e:tritonExpr)) => do
       let e' ← expandExpr env e
@@ -2562,7 +2606,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let (ct, cp) ← floatingComputeArith? "cos" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
   | `(tritonExpr| tl.tan($_e:tritonExpr)) =>
-      Macro.throwError "tl.tan does not exist in Triton; use libdevice.tan"
+      (Macro.throwError "tl.tan does not exist in Triton; use libdevice.tan" : MacroM EOut)
   | `(tritonExpr| libdevice.tan($e:tritonExpr))
   | `(tritonExpr| tl.extra.cuda.libdevice.tan($e:tritonExpr)) => do
       let e' ← expandExpr env e
@@ -2571,7 +2615,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let (ct, cp) ← floatingComputeArith? "tan" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
   | `(tritonExpr| tl.atan($_e:tritonExpr)) =>
-      Macro.throwError "tl.atan does not exist in Triton; use libdevice.atan"
+      (Macro.throwError "tl.atan does not exist in Triton; use libdevice.atan" : MacroM EOut)
   | `(tritonExpr| libdevice.atan($e:tritonExpr))
   | `(tritonExpr| tl.extra.cuda.libdevice.atan($e:tritonExpr)) => do
       let e' ← expandExpr env e
@@ -2580,7 +2624,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let (ct, cp) ← floatingComputeArith? "atan" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
   | `(tritonExpr| tl.cosh($_e:tritonExpr)) =>
-      Macro.throwError "tl.cosh does not exist in Triton; use libdevice.cosh"
+      (Macro.throwError "tl.cosh does not exist in Triton; use libdevice.cosh" : MacroM EOut)
   | `(tritonExpr| libdevice.cosh($e:tritonExpr))
   | `(tritonExpr| tl.extra.cuda.libdevice.cosh($e:tritonExpr)) => do
       let e' ← expandExpr env e
@@ -2589,7 +2633,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let (ct, cp) ← floatingComputeArith? "cosh" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
   | `(tritonExpr| tl.sinh($_e:tritonExpr)) =>
-      Macro.throwError "tl.sinh does not exist in Triton; use libdevice.sinh"
+      (Macro.throwError "tl.sinh does not exist in Triton; use libdevice.sinh" : MacroM EOut)
   | `(tritonExpr| libdevice.sinh($e:tritonExpr))
   | `(tritonExpr| tl.extra.cuda.libdevice.sinh($e:tritonExpr)) => do
       let e' ← expandExpr env e
@@ -2759,12 +2803,6 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       expandMinMax expandExpr env "tl.minimum" (← `(Op.lt)) a b
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => do
       expandMinMax expandExpr env "min" (← `(Op.lt)) a b
-  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => do
-      expandExpr env (← `(tritonExpr| tl.maximum($a, $b)))
-  | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) => do
-      unless pythonIntegerSyntax env a && pythonIntegerSyntax env b do
-        Macro.throwErrorAt stx "triton.cdiv is a function of the host package and takes Python integers; write tl.cdiv for a tensor"
-      expandExpr env (← `(tritonExpr| tl.cdiv($a, $b)))
   | `(tritonExpr| tl.cumsum($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       expandScan expandExpr env "tl.cumsum" (← `(ScanOp.sum)) e kwargs
   | `(tritonExpr| tl.cumprod($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
@@ -2774,7 +2812,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   -- passes the axis twice and Triton rejects it; combine functions are not
   -- modelled.
   | `(tritonExpr| tl.associative_scan($_:tritonExpr, $_:tritonScanOp $[, $_:tritonReduceKwarg]*)) =>
-      Macro.throwError "tl.associative_scan: Triton takes `(input, axis, combine_fn)` with a @triton.jit combine function and rejects `tl.associative_scan(x, op, axis=N)`; combine functions are not modelled. Use tl.cumsum or tl.cumprod"
+      (Macro.throwError "tl.associative_scan: Triton takes `(input, axis, combine_fn)` with a @triton.jit combine function and rejects `tl.associative_scan(x, op, axis=N)`; combine functions are not modelled. Use tl.cumsum or tl.cumprod" : MacroM EOut)
   | `(tritonExpr| tl.argmax($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       expandArgReduce expandExpr env "tl.argmax" (← `(Op.argMax)) e kwargs
   | `(tritonExpr| tl.argmin($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
@@ -3234,10 +3272,6 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       expandCmp expandExpr env "comparison" (← `(Op.ne)) a b
   | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) => do
       expandBoolOrNatBitwise expandExpr env "`&`" (← `(Op.boolAnd)) (← `(Op.bitAnd)) a b
-  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => do
-      expandPythonBool expandExpr env Bool.true a b
-  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => do
-      expandPythonBool expandExpr env Bool.false a b
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) => do
       expandBoolOrNatBitwise expandExpr env "`|`" (← `(Op.boolOr)) (← `(Op.bitOr)) a b
   | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => do
@@ -3573,32 +3607,6 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       if [DInfo.real, .fp32, .fp16, .bf16].contains c'.dtype then
         return ← expandExpr env (← `(tritonExpr| tl.where(($c:tritonExpr) != 0.0, $a:tritonExpr, $b:tritonExpr)))
       expandWhereFromCond env c' a b
-  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) => do
-      -- Under a condition that is a tensor Triton makes each branch a tensor
-      -- on its own and requires one type (`visit_IfExp`).
-      unless staticConditionSyntax env c do
-        match integerTypeIn env none (fun _ => none) (fun _ => none) a,
-            integerTypeIn env none (fun _ => none) (fun _ => none) b with
-        | some x, some y =>
-            unless x.asTensor a == y.asTensor b do
-              Macro.throwErrorAt a ("conditional expression: under a condition that is a tensor the " ++
-                "two branches must have one integer type; Triton rejects this (inconsistent types)")
-        | _, _ => pure ()
-      let c' ← expandBoolCondition env c
-      -- There a Python integer branch is a tensor of its own type
-      -- (`to_tensor`: int32, else uint32, else int64, else uint64).
-      let asTensor (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
-        if staticConditionSyntax env c then return e
-        match pythonIntegerLiteralValue? e with
-        | some v =>
-            if -2147483648 ≤ v && v < 2147483648 then `(tritonExpr| tl.full([], $e, tl.int32))
-            else if 0 ≤ v && v < 4294967296 then `(tritonExpr| tl.full([], $e, tl.uint32))
-            else if -9223372036854775808 ≤ v && v < 9223372036854775808 then
-              `(tritonExpr| tl.full([], $e, tl.int64))
-            else if 0 ≤ v && v < 18446744073709551616 then `(tritonExpr| tl.full([], $e, tl.uint64))
-            else Macro.throwErrorAt e "conditional expression: this integer fits no Triton integer type"
-        | none => pure e
-      expandIteFromCond env c' (← asTensor a) (← asTensor b)
   | `(tritonExpr| $e:tritonExpr[$index:tritonIndex,*]) => do
       expandIndex expandExpr env e (← index.getElems.toList.mapM fun entry => match entry with
         | `(tritonIndex| None) => pure Bool.true
@@ -3667,7 +3675,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   | `(tritonExpr| tl.view($_e:tritonExpr, [$_dims:tritonExpr,*])) => do
       -- Triton 3.7.1 `tl.view` is `reshape(..., can_reorder=True)`: the order
       -- of the elements in the result is chosen by the compiler.
-      Macro.throwError "tl.view: Triton 3.7.1 lowers this to reshape with can_reorder=True, which does not preserve the element order; use tl.reshape"
+      (Macro.throwError "tl.view: Triton 3.7.1 lowers this to reshape with can_reorder=True, which does not preserve the element order; use tl.reshape" : MacroM EOut)
   | `(tritonExpr| tl.ravel($e:tritonExpr)) => do
       expandRavel expandExpr env e
   | `(tritonExpr| tl.flip($e:tritonExpr, $ax:num)) => do
@@ -3800,7 +3808,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   | `(tritonExpr| tl.__split_part($e:tritonExpr, $side:num)) => do
       expandSplit expandExpr env e side.getNat
   | `(tritonExpr| tl.full([$_dims:tritonExpr,*], $_v:tritonExpr)) =>
-      Macro.throwErrorAt stx "tl.full: missing a required argument: 'dtype'; Triton takes tl.full(shape, value, dtype)"
+      (Macro.throwErrorAt stx "tl.full: missing a required argument: 'dtype'; Triton takes tl.full(shape, value, dtype)" : MacroM EOut)
   | `(tritonExpr| tl.full([$dims:tritonExpr,*], $v:tritonExpr, $dt:tritonDType)) => do
       -- The positional dtype is the same argument as `dtype=`.
       let keyword := mkIdent (Name.mkSimple "dtype")
@@ -3866,7 +3874,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let dtTerm : TSyntax `term := ⟨dt.raw⟩
       expandFullDTypeTerm expandExpr env dims.getElems v dtTerm
   | `(tritonExpr| tl.zeros([$_dims:tritonExpr,*])) =>
-      Macro.throwErrorAt stx "tl.zeros: missing a required argument: 'dtype'; Triton takes tl.zeros(shape, dtype)"
+      (Macro.throwErrorAt stx "tl.zeros: missing a required argument: 'dtype'; Triton takes tl.zeros(shape, dtype)" : MacroM EOut)
   | `(tritonExpr| tl.zeros([$dims:tritonExpr,*], $dt:tritonDType)) => do
       expandComputeZeros expandExpr env dims.getElems dt
   | `(tritonExpr| tl.zeros([$dims:tritonExpr,*], $name:ident=$dt:tritonDType)) => do
