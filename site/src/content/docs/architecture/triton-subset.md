@@ -392,8 +392,8 @@ An operand of a type that Triton 3.7.1 rejects is rejected here as well
 - `tl.div_rn` takes fp32 tensors; one of the two operands may be a Python
   number. `libdevice.pow` takes no integer base, and no Python float beside an
   fp64 operand. `tl.umulhi` takes 32- and 64-bit integers.
-- `tl.join`, `tl.interleave` and `tl.cat` take two tensors of one element
-  type; a Python number is not a tensor there.
+- `tl.join`, `tl.interleave` and `tl.cat` take two tensors; a Python number is
+  not a tensor there, and two float types or two widths do not compile.
 - `/`, `//`, `%` and `tl.cdiv` reject a signed operand beside an unsigned one.
   A Bool tensor is unsigned for them, and `tl.program_id` is int32.
 - A variable keeps one integer type: `r = i` before an `if` or a loop and
