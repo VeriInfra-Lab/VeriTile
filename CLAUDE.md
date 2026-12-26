@@ -1,7 +1,9 @@
 # Working in VeriTile
 
-Read [AGENTS.md](AGENTS.md) for kernel fidelity, specification boundaries and
-module responsibilities. This guide points to current tools and inventories.
+Read [AGENTS.md](AGENTS.md) first. Its opening section holds the current
+decisions on what the DSL accepts, theorem forms and collaboration, and it
+overrides older text elsewhere. The rest covers kernel fidelity, specification
+boundaries and module responsibilities. This guide points to current tools and inventories.
 
 ## Repository map
 

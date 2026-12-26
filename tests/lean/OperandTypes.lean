@@ -128,5 +128,16 @@ def branchTypes (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32
   }
 }
 
+/-- error: loop: `r` enters the loop as an integer of one type and the body assigns it another; Triton rejects that. Convert it explicitly -/
+#guard_msgs in
+def loopTypes (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32) {
+  i = tl.load(I)
+  u = tl.load(U)
+  r = i
+  for k in range(4) {
+    r = u
+  }
+}
+
 end
 end VeriTile.Tests.OperandTypes

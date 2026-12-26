@@ -75,7 +75,7 @@ def numericalCastLosesByteWidth (K : RegionName) : ComputeKernel := triton (K : 
   bits = wide.to(tl.float8e5, bitcast=True)
 }
 
-/-- error: a bitcast from a type of 32 bits to one of 8 bits; Triton rejects this -/
+/-- error: tl.bitcast(..., tl.float8e5): requires a known int8 source width -/
 #guard_msgs in
 def arithmeticIsNotAByteLoad (K : RegionName) : ComputeKernel := triton (K : *i8) {
   raw = tl.load(K + $(0))
