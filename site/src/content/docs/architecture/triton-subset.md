@@ -2149,11 +2149,14 @@ Each item says what is missing and why.
   decided by numerical tests on the GPU, not derived from a bit-level
   definition.
 - **A named integer constant outside int32, where Triton types a constant by
-  its value**: in a comparison, `tl.maximum`, `tl.minimum`, `tl.umulhi`,
-  both branches of `tl.where`, and assigned to a variable. Triton makes it
-  uint32, int64 or uint64 there. The DSL takes a named constant as int32 and
-  checks it: outside [-2^31, 2^31) the kernel has no value and no theorem
-  applies. Inside that range the DSL and Triton agree.
+  its value**: in a comparison, `tl.maximum`, `tl.minimum`, both branches
+  of `tl.where`, and assigned to a variable. Triton makes it uint32, int64 or
+  uint64 there. The DSL takes a named constant as int32. A standard launch
+  requires it to lie in [-2^31, 2^31) (`Kernel.ConstantsFit`), so `io ⊨[M] f`
+  and `original ≡[M, R] candidate` need no extra premise and stay true; they
+  say nothing about the launches Triton accepts with a larger constant.
+  Inside that range the DSL and Triton agree. `tl.umulhi` rejects a named
+  constant; `tl.full` with a dtype gives it one.
   *Why:* the type depends on the value, and a named constant (`$(…)`) has no
   value when the kernel is written.
 - **A named integer outside 64 bits.** Triton rejects an integer below
