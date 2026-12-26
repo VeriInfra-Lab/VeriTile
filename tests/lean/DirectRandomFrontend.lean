@@ -61,8 +61,8 @@ theorem every_field_reads_all_original_captured_inputs (seed : Int) :
     ((tupleBody (aliasing seed)).drop 5).map capturedAssignment =
       [Bool.true, Bool.true, Bool.true, Bool.true] := rfl
 
-def nestedLoads (Seeds C0 C1 C2 C3 : Region .int) : ComputeKernel := triton {
-  tl.region Seeds = tl.int64, C0 = tl.int32, C1 = tl.int32, C2 = tl.int32, C3 = tl.int32
+def nestedLoads (Seeds C0 C1 C2 C3 : Region .int) : ComputeKernel :=
+    triton (Seeds : *i64, C0 : *i32, C1 : *i32, C2 : *i32, C3 : *i32) {
   r0, r1, r2, r3 = tl.philox(tl.load(Seeds), tl.load(C0), tl.load(C1), tl.load(C2), tl.load(C3))
 }
 
@@ -253,19 +253,19 @@ def wideShift (offset : Int) : ComputeKernel := triton {
   bad = offset_arg >> 64
 }
 
-def storeFirst (out : Region TileDType.real) : ComputeKernel := triton {
+def storeFirst (out : RegionName) : ComputeKernel := triton (out : *fp32) {
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="evict_first")
 }
 
-def storeLast (out : Region TileDType.real) : ComputeKernel := triton {
+def storeLast (out : RegionName) : ComputeKernel := triton (out : *fp32) {
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="evict_last")
 }
 
-def storeDefault (out : Region TileDType.real) : ComputeKernel := triton {
+def storeDefault (out : RegionName) : ComputeKernel := triton (out : *fp32) {
   tl.store(out, 0.0, mask=0 == 0)
 }
 
-theorem store_cache_hints_preserve_memory_semantics (out : Region TileDType.real) :
+theorem store_cache_hints_preserve_memory_semantics (out : RegionName) :
     storeFirst out = storeDefault out ∧ storeLast out = storeDefault out := ⟨rfl, rfl⟩
 
 -- The literal-only keyword rejects dynamic hints during parsing, before
@@ -279,13 +279,13 @@ run_cmd do
 
 /-- error: tl.store: eviction policy `unknown` is not supported; Triton rejects this -/
 #guard_msgs in
-def unknownStoreHint (out : Region TileDType.real) : ComputeKernel := triton {
+def unknownStoreHint (out : RegionName) : ComputeKernel := triton (out : *fp32) {
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="unknown")
 }
 
 /-- error: tl.store: duplicate `eviction_policy=` kwarg -/
 #guard_msgs in
-def duplicateStoreHint (out : Region TileDType.real) : ComputeKernel := triton {
+def duplicateStoreHint (out : RegionName) : ComputeKernel := triton (out : *fp32) {
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="evict_first", eviction_policy="evict_last")
 }
 

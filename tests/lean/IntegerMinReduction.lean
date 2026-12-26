@@ -25,8 +25,7 @@ theorem negated_maximum_is_minimum {ι : Type} (s : Finset ι) (h : s.Nonempty) 
     have := Finset.inf'_le x hk
     omega
 
-def signed (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def signed (I : RegionName) : ComputeKernel := triton (I : *i32) {
   offs = tl.arange(0, 4)
   i = tl.load(I + offs)
   low = tl.min(i, axis=0)
@@ -40,8 +39,7 @@ example (I : RegionName) : (signed I).surfaceBody[2]? = some (.assign .int [] "l
 example (I : RegionName) : (signed I).surfaceBody[3]? = some (.assign .int [] "high" (.alg
     (.reduceMaxInt ⟨0, by simp⟩ Bool.false (.ref .int [4] "i")))) := rfl
 
-def unsigned (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+def unsigned (U : RegionName) : ComputeKernel := triton (U : *u32) {
   offs = tl.arange(0, 4)
   u = tl.load(U + offs)
   low = tl.min(u, axis=0)

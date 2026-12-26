@@ -7,8 +7,7 @@ the result is read back as signed; a value with no recorded type is int32. -/
 namespace VeriTile.Tests.SignedWideBitwise
 open VeriTile.Triton
 
-def wide (I L : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, L = tl.int64
+def wide (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   l = tl.load(L + o)
@@ -57,8 +56,7 @@ example (I L : RegionName) : (wide I L).surfaceBody[8]? = some
 
 /-- error: `&`: Triton rejects this operator on a floating operand -/
 #guard_msgs in
-def floating (X L : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, L = tl.int64
+def floating (X L : RegionName) : ComputeKernel := triton (X : *fp32, L : *i64) {
   o = tl.arange(0, 4)
   r = tl.load(L + o) & tl.load(X + o)
 }

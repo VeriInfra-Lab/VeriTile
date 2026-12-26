@@ -17,8 +17,7 @@ private def originalKernel : ComputeKernel :=
   let x : RegionName := "x"
   let a : RegionName := "a"
   let y : RegionName := "y"
-  triton {
-    tl.region x = tl.float16, a = tl.bfloat16, y = tl.float32
+  triton (x : *fp16, a : *bf16, y : *fp32) {
     h = tl.arange(0, 2)
     t = tl.arange(0, 4)
     x = tl.load(x + h[:, None] * 4 + t[None, :]).to(tl.float32)
@@ -32,8 +31,7 @@ private def scaleFirstKernel : ComputeKernel :=
   let x : RegionName := "x"
   let a : RegionName := "a"
   let y : RegionName := "y"
-  triton {
-    tl.region x = tl.float16, a = tl.bfloat16, y = tl.float32
+  triton (x : *fp16, a : *bf16, y : *fp32) {
     h = tl.arange(0, 2)
     t = tl.arange(0, 4)
     x = tl.load(x + h[:, None] * 4 + t[None, :]).to(tl.float32)
@@ -57,8 +55,7 @@ private def originalDefaultKernel (dtype out_dtype : FloatDType) : ComputeKernel
   let x : RegionName := "x"
   let a : RegionName := "a"
   let y : RegionName := "y"
-  triton {
-    tl.region x = DTYPE, a = OUT_DTYPE, y = tl.float32
+  triton (x : *DTYPE, a : *OUT_DTYPE, y : *fp32) {
     h = tl.arange(0, 2)
     t = tl.arange(0, 4)
     x = tl.load(x + h[:, None] * 4 + t[None, :]).to(tl.float32)
@@ -72,8 +69,7 @@ private def scaleFirstDefaultKernel (dtype out_dtype : FloatDType) : ComputeKern
   let x : RegionName := "x"
   let a : RegionName := "a"
   let y : RegionName := "y"
-  triton {
-    tl.region x = DTYPE, a = OUT_DTYPE, y = tl.float32
+  triton (x : *DTYPE, a : *OUT_DTYPE, y : *fp32) {
     h = tl.arange(0, 2)
     t = tl.arange(0, 4)
     x = tl.load(x + h[:, None] * 4 + t[None, :]).to(tl.float32)

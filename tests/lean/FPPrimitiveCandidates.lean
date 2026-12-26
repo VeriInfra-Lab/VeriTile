@@ -10,24 +10,28 @@ open VeriTile Triton FP
 open scoped VeriTile.Spec
 
 /-- Compare candidates to separately translated source expressions. -/
-def expressions : ComputeKernel := triton {
-  a := tl.load($(("x" : Region .fp32)) + 0)
-  b := tl.load($(("y" : Region .fp32)) + 0)
-  c := tl.load($(("z" : Region .fp32)) + 0)
-  out := libdevice.exp(a - b)
-  out := libdevice.exp(a) / libdevice.exp(b)
-  out := tl.exp(a - b)
-  out := tl.exp(a) / tl.exp(b)
-  out := tl.exp(float("-inf") - a)
-  out := tl.maximum(a, b)
-  out := tl.maximum(b, a)
-  out := tl.maximum(tl.maximum(a, b), c)
-  out := tl.maximum(a, tl.maximum(b, c))
-  out := tl.maximum(a, a)
-  out := tl.maximum(float("-inf"), a)
-  out := a
-  out := libdevice.exp(float("-inf") - a)
-}
+def expressions : ComputeKernel :=
+  let x : RegionName := "x"
+  let y : RegionName := "y"
+  let z : RegionName := "z"
+  triton (x : *fp32, y : *fp32, z : *fp32) {
+    a := tl.load(x + 0)
+    b := tl.load(y + 0)
+    c := tl.load(z + 0)
+    out := libdevice.exp(a - b)
+    out := libdevice.exp(a) / libdevice.exp(b)
+    out := tl.exp(a - b)
+    out := tl.exp(a) / tl.exp(b)
+    out := tl.exp(float("-inf") - a)
+    out := tl.maximum(a, b)
+    out := tl.maximum(b, a)
+    out := tl.maximum(tl.maximum(a, b), c)
+    out := tl.maximum(a, tl.maximum(b, c))
+    out := tl.maximum(a, a)
+    out := tl.maximum(float("-inf"), a)
+    out := a
+    out := libdevice.exp(float("-inf") - a)
+  }
 
 def fragmentAt (i : Nat) := expressions.surfaceBody[i]?.toList
 

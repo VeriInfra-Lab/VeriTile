@@ -26,6 +26,7 @@ import textwrap
 import inspect
 
 from scripts.bench.audit_source import lean_code_mask, strip_lean_comments
+from scripts.bench.pointer_header import expand_pointer_headers
 
 
 def pasted_code_mask(body: str) -> str:
@@ -105,7 +106,7 @@ def helper_header(header: str) -> str:
 
 
 def quotation(text: str, definition: str, *, raw_python: bool = False) -> tuple[str, str]:
-    text, definition = source_scope(text, definition)
+    text, definition = source_scope(expand_pointer_headers(text), definition)
     mask = lean_code_mask(text)
     matches = list(re.finditer(r"(?m)^\s*(?:(?:noncomputable|private|protected)\s+)*def\s+" + re.escape(definition) + r"\b", mask))
     if not matches:

@@ -4,23 +4,17 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.NoneMemoryMasks
 open VeriTile.Triton
 
-def unmasked (X Y : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def unmasked (X Y : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   offsets = tl.arange(0, B)
   value = tl.load(X + offsets).to(tl.float32)
   tl.store(Y + offsets, value)
 }
-def positional (X Y : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def positional (X Y : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   offsets = tl.arange(0, B)
   value = tl.load(X + offsets, None).to(tl.float32)
   tl.store(Y + offsets, value, None)
 }
-def keyword (X Y : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def keyword (X Y : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   offsets = tl.arange(0, B)
   value = tl.load(X + offsets, mask=(None)).to(tl.float32)
   tl.store(Y + offsets, value, mask=(None))
@@ -33,13 +27,13 @@ theorem keyword_program : keyword = unmasked := rfl
 
 /-- error: tl.load: duplicate `mask=` argument -/
 #guard_msgs (error) in
-example (X : RegionName) : ComputeKernel := triton {
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   value = tl.load(X, None, mask=True)
 }
 
 /-- error: tl.store: duplicate `mask=` kwarg -/
 #guard_msgs (error) in
-example (Y : RegionName) : ComputeKernel := triton {
+example (Y : RegionName) : ComputeKernel := triton (Y : *fp32) {
   tl.store(Y, 1.0, None, mask=True)
 }
 

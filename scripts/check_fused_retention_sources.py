@@ -103,6 +103,7 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     paths = [PYTHON, LEAN, Path(__file__).resolve(), ROOT / 'scripts/bench/audit_source.py',
+             ROOT / 'scripts/bench/pointer_header.py',
              ROOT / 'scripts/check_reversed_cumsum_sources.py',
              ROOT / 'scripts/check_reversed_cumsum_native.py']
     captured = {p: p.read_bytes() for p in paths}

@@ -11,16 +11,14 @@ store truncates it and whether two paths through an `if` agree.
 namespace VeriTile.Tests.IntegerResultWidths
 open VeriTile.Triton
 
-def maximumInto32 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def maximumInto32 (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.maximum(x, x)
   tl.store(O + o, m)
 }
 
-def maximumInto32Explicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def maximumInto32Explicit (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.maximum(x, x)
@@ -30,16 +28,14 @@ def maximumInto32Explicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (maximumInto32 A O).surfaceBody = (maximumInto32Explicit A O).surfaceBody := rfl
 
-def minimumInto32 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def minimumInto32 (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.minimum(x, x)
   tl.store(O + o, m)
 }
 
-def minimumInto32Explicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def minimumInto32Explicit (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.minimum(x, x)
@@ -49,16 +45,14 @@ def minimumInto32Explicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (minimumInto32 A O).surfaceBody = (minimumInto32Explicit A O).surfaceBody := rfl
 
-def absInto32 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def absInto32 (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.abs(x)
   tl.store(O + o, m)
 }
 
-def absInto32Explicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def absInto32Explicit (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.abs(x)
@@ -68,16 +62,14 @@ def absInto32Explicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (absInto32 A O).surfaceBody = (absInto32Explicit A O).surfaceBody := rfl
 
-def sumInto32 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def sumInto32 (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.sum(x, 0)
   tl.store(O, m)
 }
 
-def sumInto32Explicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def sumInto32Explicit (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.sum(x, 0)
@@ -87,16 +79,14 @@ def sumInto32Explicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (sumInto32 A O).surfaceBody = (sumInto32Explicit A O).surfaceBody := rfl
 
-def maxInto8 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int8
+def maxInto8 (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i8) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.max(x, 0)
   tl.store(O, m)
 }
 
-def maxInto8Explicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int8
+def maxInto8Explicit (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i8) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.max(x, 0)
@@ -106,16 +96,14 @@ def maxInto8Explicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (maxInto8 A O).surfaceBody = (maxInto8Explicit A O).surfaceBody := rfl
 
-def narrowSumInto8 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, O = tl.int8
+def narrowSumInto8 (A O : RegionName) : ComputeKernel := triton (A : *i8, O : *i8) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.sum(x, 0)
   tl.store(O, m)
 }
 
-def narrowSumInto8Explicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, O = tl.int8
+def narrowSumInto8Explicit (A O : RegionName) : ComputeKernel := triton (A : *i8, O : *i8) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.sum(x, 0)
@@ -125,16 +113,15 @@ def narrowSumInto8Explicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (narrowSumInto8 A O).surfaceBody = (narrowSumInto8Explicit A O).surfaceBody := rfl
 
-def literalMaximumInto8 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, O = tl.int8
+def literalMaximumInto8 (A O : RegionName) : ComputeKernel := triton (A : *i8, O : *i8) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.maximum(x, 1)
   tl.store(O + o, m)
 }
 
-def literalMaximumInto8Explicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, O = tl.int8
+def literalMaximumInto8Explicit (A O : RegionName) : ComputeKernel :=
+    triton (A : *i8, O : *i8) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.maximum(x, 1)
@@ -145,8 +132,7 @@ example (A O : RegionName) :
     (literalMaximumInto8 A O).surfaceBody = (literalMaximumInto8Explicit A O).surfaceBody := rfl
 
 /-- A result of the same width as the region is stored as it is. -/
-def sameWidth (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def sameWidth (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   m = tl.maximum(x, 1)
@@ -159,8 +145,7 @@ example (A O : RegionName) : ∃ e, (sameWidth A O).surfaceBody[3]? =
 
 /-- error: if: `y` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
 #guard_msgs (error) in
-def joinWidths (A B C : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, B = tl.int32, C = tl.int32
+def joinWidths (A B C : RegionName) : ComputeKernel := triton (A : *i64, B : *i32, C : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   w = tl.load(B + o)
@@ -174,8 +159,7 @@ def joinWidths (A B C : RegionName) : ComputeKernel := triton {
 
 /-- error: `<<`: the shift count is a wider integer than the shifted value; Triton widens the value to the count's type first. Convert one of them explicitly -/
 #guard_msgs (error) in
-def wideCount (A B : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, B = tl.int64
+def wideCount (A B : RegionName) : ComputeKernel := triton (A : *i32, B : *i64) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   w = tl.load(B + o)

@@ -11,8 +11,7 @@ namespace VeriTile.Tests.IntegerLiteralRegisters
 
 open VeriTile.Triton
 
-def afterBranch (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def afterBranch (I : RegionName) : ComputeKernel := triton (I : *i32) {
   pid = tl.program_id(0)
   i = tl.load(I)
   a = 1
@@ -31,8 +30,7 @@ example (I : RegionName) : (afterBranch I).surfaceBody[5]? = some (.assign .real
       (.castFloat .real .real (.const 2)))))) := rfl
 
 /-- An int32 tensor on the other path is the same type. -/
-def tensorBranch (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def tensorBranch (I : RegionName) : ComputeKernel := triton (I : *i32) {
   pid = tl.program_id(0)
   i = tl.load(I)
   a = 1
@@ -45,8 +43,7 @@ example (I : RegionName) : (tensorBranch I).surfaceBody.getLast? = some (.assign
 
 /-- A floating accumulator of a `tl.static_range` loop keeps a floating
 register, and the loop stays a loop. After the loop the register is read. -/
-def floatAccumulator (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def floatAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   acc = 0
   for j in tl.static_range(3) { acc += x }
@@ -60,8 +57,7 @@ example (X : RegionName) : (floatAccumulator X).surfaceBody.drop 1 =
      .assign .real [] "r" (.alg (.ref .real [] "acc"))] := rfl
 
 /-- An integer accumulator has an integer register. -/
-def integerAccumulator (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def integerAccumulator (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   acc = 0
   for j in tl.static_range(3) { acc += i }
@@ -76,8 +72,7 @@ example (I : RegionName) : (integerAccumulator I).surfaceBody.drop 1 =
 
 /-- Inside a `tl.static_range` loop a variable the loop reassigns is read
 from its register in every iteration. -/
-def carried (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def carried (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   a = 0
   for j in tl.static_range(3) {
@@ -94,8 +89,7 @@ example (X : RegionName) : (carried X).surfaceBody.getLast? =
 /-- An update of an integer variable follows the rules of the expression:
 an integer literal keeps it an integer, a Python float makes it fp32, and
 `/=` is the true division in fp32. -/
-def updates (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def updates (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   a = i
   a += 1
@@ -121,8 +115,7 @@ example (I : RegionName) : (updates I).surfaceBody[8]? = some (.assign .real [] 
       (.castFloat .real .real (.const 2)))))) := rfl
 
 /-- A counter of a `range` loop stays an integer. -/
-def counter (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def counter (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   count = 0
   for j in range(1, 4) { count += 1 }
@@ -134,8 +127,7 @@ example (I : RegionName) : (counter I).surfaceBody.getLast? = some (.assign .int
 
 /-- After `a = 1`, a branch may assign a program index: Triton makes both
 int32 where the paths join. -/
-def literalBesideProgramIndex (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def literalBesideProgramIndex (I : RegionName) : ComputeKernel := triton (I : *i32) {
   pid = tl.program_id(0)
   i = tl.load(I)
   a = 1

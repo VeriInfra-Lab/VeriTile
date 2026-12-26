@@ -8,8 +8,8 @@ The source casts here use the existing mathematical Int channel. -/
 namespace PointerSignedCastTests
 open VeriTile.Triton
 
-def kernel (rows cols out : Region .int) : ComputeKernel := triton {
-  tl.region rows = tl.int32, cols = tl.int32, out = tl.int32
+def kernel (rows cols out : Region .int) : ComputeKernel :=
+    triton (rows : *i32, cols : *i32, out : *i32) {
   ptr = rows + $(3)
   lo = (tl.load(ptr)).to(tl.int32)
   hi = (tl.load(ptr + $(1))).to(tl.int64)

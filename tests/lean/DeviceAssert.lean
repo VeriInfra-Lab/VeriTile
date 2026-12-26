@@ -7,16 +7,14 @@ none. -/
 
 open VeriTile.Triton
 
-def asserted (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def asserted (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
   a = tl.load(X + o)
   tl.device_assert(a > 0.0, "positive", mask=o < 2)
   tl.store(Y + o, a)
 }
 
-def staticallyAsserted (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def staticallyAsserted (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
   a = tl.load(X + o)
   tl.static_assert(a > 0.0, "positive")
@@ -25,8 +23,7 @@ def staticallyAsserted (X Y : RegionName) : ComputeKernel := triton {
 
 example (X Y : RegionName) : asserted X Y = staticallyAsserted X Y := rfl
 
-def bare (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def bare (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X + tl.arange(0, 4))
   tl.device_assert(a == a)
 }

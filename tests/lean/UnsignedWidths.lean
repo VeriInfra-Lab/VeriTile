@@ -10,8 +10,8 @@ namespace VeriTile.Tests.UnsignedWidths
 
 open VeriTile.Triton
 
-def widths (W U B H : RegionName) : ComputeKernel := triton {
-  tl.region W = tl.uint64, U = tl.uint32, B = tl.uint8, H = tl.uint16
+def widths (W U B H : RegionName) : ComputeKernel :=
+    triton (W : *u64, U : *u32, B : *u8, H : *u16) {
   offs = tl.arange(0, 4)
   w = tl.load(W + offs)
   u = tl.load(U + offs)
@@ -57,8 +57,7 @@ example (W U B H : RegionName) : (widths W U B H).surfaceBody[11]? = some (.assi
 example (W U B H : RegionName) : (widths W U B H).surfaceBody[13]? = some (.assign .nat [] "after"
     (.alg (.natFit IntType.u32 (.add .nat .nil (.ref .nat [] "total") (.constNat 1))))) := rfl
 
-def signedBesideWide (W I : RegionName) : ComputeKernel := triton {
-  tl.region W = tl.uint64, I = tl.int32
+def signedBesideWide (W I : RegionName) : ComputeKernel := triton (W : *u64, I : *i32) {
   offs = tl.arange(0, 4)
   w = tl.load(W + offs)
   i = tl.load(I + offs)
@@ -75,8 +74,7 @@ example (W I : RegionName) : (signedBesideWide W I).surfaceBody.getLast? =
 
 /-- `tl.sum` of a Bool tensor is uint32 in Triton 3.7.1, so arithmetic on it
 wraps at 2^32. -/
-def boolCount (A : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32
+def boolCount (A : RegionName) : ComputeKernel := triton (A : *fp32) {
   o = tl.arange(0, 4)
   m = tl.load(A + o) > 0
   s = tl.sum(m, 0)

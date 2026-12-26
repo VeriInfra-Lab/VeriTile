@@ -13,8 +13,7 @@ syntax "smallMax%" "[" tritonDType "]" : term
 set_option hygiene false in
 macro_rules
   | `(smallMax%[$dtype:tritonDType]) =>
-    `(fun (x : RegionName) (B : Nat) => triton {
-      tl.region x = $dtype
+    `(fun (x : RegionName) (B : Nat) => triton (x : *$dtype) {
       inp = tl.load(x + tl.arange(0, $(B)))
       positional = tl.max(inp, 0)
       named = tl.max(inp, axis=0)
@@ -57,8 +56,7 @@ example (x : RegionName) (B : Nat) :
 example (x : RegionName) (B : Nat) :
     (e5Max x B).surfaceBody.drop 1 = expectedTail .f8e5 B := rfl
 
-def singleMax (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def singleMax (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
   inp = tl.load(x + tl.arange(0, $(B)))
   m = tl.max(inp, 0)
 }

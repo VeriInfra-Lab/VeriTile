@@ -8,7 +8,7 @@ The witness backend below distinguishes operations; it is not a GPU emulator. -/
 namespace FPDotOptionsTests
 open VeriTile.Triton FP.Structural
 
-def source (out : RegionName) : ComputeKernel := triton {
+def source (out : RegionName) : ComputeKernel := triton (out : *fp32) {
   a = tl.full([16, 16], 1, dtype=tl.float16)
   b = tl.full([16, 16], 1, dtype=tl.float16)
   acc = tl.zeros([16, 16], dtype=tl.float32)

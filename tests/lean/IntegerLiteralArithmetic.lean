@@ -9,8 +9,7 @@ namespace VeriTile.Tests.IntegerLiteralArithmetic
 
 open VeriTile.Triton
 
-def folded (H : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16
+def folded (H : RegionName) : ComputeKernel := triton (H : *bf16) {
   o = tl.arange(0, 4)
   h = tl.load(H + o)
   q = h * (1 + 2)
@@ -22,8 +21,7 @@ def folded (H : RegionName) : ComputeKernel := triton {
   w = 6 ^ 3
 }
 
-def written (H : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16
+def written (H : RegionName) : ComputeKernel := triton (H : *bf16) {
   o = tl.arange(0, 4)
   h = tl.load(H + o)
   q = h * 3
@@ -38,8 +36,7 @@ def written (H : RegionName) : ComputeKernel := triton {
 /-- `h * (1 + 2)` is the bf16 product `h * 3`; `-7 // 2` is `-4`. -/
 example (H : RegionName) : (folded H).surfaceBody = (written H).surfaceBody := rfl
 
-def unrolled (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def unrolled (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   for j in tl.static_range(2) {
@@ -54,8 +51,7 @@ example (X : RegionName) : (unrolled X).surfaceBody[6]? =
 
 /-- error: a float outside the normal fp32 range assigned to a variable is an fp64 tensor in Triton, and arithmetic beside it is fp64 arithmetic; this is not modelled -/
 #guard_msgs (error) in
-def tiny (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def tiny (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = 1e-45
   q = x * r
@@ -63,15 +59,13 @@ def tiny (X : RegionName) : ComputeKernel := triton {
 
 /-- error: a float outside the normal fp32 range assigned to a variable is an fp64 tensor in Triton, and arithmetic beside it is fp64 arithmetic; this is not modelled -/
 #guard_msgs (error) in
-def huge (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def huge (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = 1e40
   q = x * r
 }
 
-def largest (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def largest (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = 2e38
   z = 0.0

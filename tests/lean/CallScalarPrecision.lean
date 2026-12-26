@@ -20,8 +20,7 @@ def scale (X Y : RegionName) (alpha : ℝ) : ComputeKernel :=
 /-- Substitution retains the FP32 literal conversion selected by the loaded
 operand. It does not turn the runtime argument into an untyped real operation. -/
 theorem scale_source (X Y : RegionName) (alpha : ℝ) :
-    scale X Y alpha = (triton {
-      tl.region X = tl.float32, Y = tl.float32
+    scale X Y alpha = (triton (X : *fp32, Y : *fp32) {
       x = tl.load(X)
       y = x * $(alpha)
       tl.store(Y, y)
@@ -81,8 +80,7 @@ def addEpsilon (X Y : RegionName) (epsilon : ℝ) : ComputeKernel :=
   }
 
 theorem epsilon_source (X Y : RegionName) (epsilon : ℝ) :
-    addEpsilon X Y epsilon = (triton {
-      tl.region X = tl.float32, Y = tl.float32
+    addEpsilon X Y epsilon = (triton (X : *fp32, Y : *fp32) {
       x = tl.load(X)
       y = x + $(epsilon)
       tl.store(Y, y)

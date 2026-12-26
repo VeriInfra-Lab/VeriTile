@@ -16,8 +16,8 @@ namespace VeriTile.Tests.LoadOtherConversions
 
 open VeriTile.Triton
 
-def written (X B I U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, B = tl.int1, I = tl.int32, U = tl.uint8
+def written (X B I U : RegionName) : ComputeKernel :=
+    triton (X : *fp32, B : *i1, I : *i32, U : *u8) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   two = tl.load(B + o, mask=x > 0, other=2)
@@ -34,8 +34,8 @@ def written (X B I U : RegionName) : ComputeKernel := triton {
 }
 
 /-- The same loads with the converted value written out. -/
-def converted (X B I U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, B = tl.int1, I = tl.int32, U = tl.uint8
+def converted (X B I U : RegionName) : ComputeKernel :=
+    triton (X : *fp32, B : *i1, I : *i32, U : *u8) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   two = tl.load(B + o, mask=x > 0, other=True)
@@ -67,15 +67,13 @@ example (X B I U : RegionName) : (written X B I U).surfaceBody[7]? = some (.assi
 The width is the storage type of the load: `fptosi f32 to i64`,
 `fptoui f32 to i8`. -/
 
-def int64Tensor (X L : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, L = tl.int64
+def int64Tensor (X L : RegionName) : ComputeKernel := triton (X : *fp32, L : *i64) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(L + o, mask=x > 0, other=x)
 }
 
-def int64TensorWritten (X L : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, L = tl.int64
+def int64TensorWritten (X L : RegionName) : ComputeKernel := triton (X : *fp32, L : *i64) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(L + o, mask=x > 0, other=tl.cast(x, tl.int64))
@@ -85,15 +83,13 @@ def int64TensorWritten (X L : RegionName) : ComputeKernel := triton {
 example (X L : RegionName) :
     (int64Tensor X L).surfaceBody = (int64TensorWritten X L).surfaceBody := rfl
 
-def uint8Tensor (X U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, U = tl.uint8
+def uint8Tensor (X U : RegionName) : ComputeKernel := triton (X : *fp32, U : *u8) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(U + o, mask=x > 0, other=x)
 }
 
-def uint8TensorWritten (X U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, U = tl.uint8
+def uint8TensorWritten (X U : RegionName) : ComputeKernel := triton (X : *fp32, U : *u8) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(U + o, mask=x > 0, other=tl.cast(x, tl.uint8))
@@ -103,15 +99,13 @@ def uint8TensorWritten (X U : RegionName) : ComputeKernel := triton {
 example (X U : RegionName) :
     (uint8Tensor X U).surfaceBody = (uint8TensorWritten X U).surfaceBody := rfl
 
-def int64Literal (X L : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, L = tl.int64
+def int64Literal (X L : RegionName) : ComputeKernel := triton (X : *fp32, L : *i64) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(L + o, mask=x > 0, other=40000.5)
 }
 
-def int64LiteralWritten (X L : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, L = tl.int64
+def int64LiteralWritten (X L : RegionName) : ComputeKernel := triton (X : *fp32, L : *i64) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(L + o, mask=x > 0, other=40000)
@@ -121,15 +115,13 @@ def int64LiteralWritten (X L : RegionName) : ComputeKernel := triton {
 example (X L : RegionName) :
     (int64Literal X L).surfaceBody = (int64LiteralWritten X L).surfaceBody := rfl
 
-def uint32Literal (X U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, U = tl.uint32
+def uint32Literal (X U : RegionName) : ComputeKernel := triton (X : *fp32, U : *u32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(U + o, mask=x > 0, other=70000.9)
 }
 
-def uint32LiteralWritten (X U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, U = tl.uint32
+def uint32LiteralWritten (X U : RegionName) : ComputeKernel := triton (X : *fp32, U : *u32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(U + o, mask=x > 0, other=70000)
@@ -143,8 +135,7 @@ example (X U : RegionName) :
 
 /-- error: tl.load: the float `other` does not fit the integer element type; Triton's conversion of it has no defined value -/
 #guard_msgs in
-def int32TooLarge (X I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def int32TooLarge (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(I + o, mask=x > 0, other=1e20)
@@ -152,8 +143,7 @@ def int32TooLarge (X I : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.load: the float `other` does not fit the integer element type; Triton's conversion of it has no defined value -/
 #guard_msgs in
-def unsignedNegative (X U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, U = tl.uint8
+def unsignedNegative (X U : RegionName) : ComputeKernel := triton (X : *fp32, U : *u8) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(U + o, mask=x > 0, other=-1.5)
@@ -161,8 +151,7 @@ def unsignedNegative (X U : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.load: the float `other` does not fit the integer element type; Triton's conversion of it has no defined value -/
 #guard_msgs in
-def byteTooLarge (X B : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, B = tl.int1
+def byteTooLarge (X B : RegionName) : ComputeKernel := triton (X : *fp32, B : *i1) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(B + o, mask=x > 0, other=200.0)
@@ -170,8 +159,7 @@ def byteTooLarge (X B : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.load: the float `other` does not fit the integer element type; Triton's conversion of it has no defined value -/
 #guard_msgs in
-def uint8TooLarge (X U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, U = tl.uint8
+def uint8TooLarge (X U : RegionName) : ComputeKernel := triton (X : *fp32, U : *u8) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.load(U + o, mask=x > 0, other=300.5)

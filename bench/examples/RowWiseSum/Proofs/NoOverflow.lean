@@ -19,12 +19,12 @@ attribute [local simp] ComputeKernel.toAlgKernel ComputeKernel.toAlgorithm?
 theorem standard_facts {nCol B pid : Nat} (h : (rowWiseSumIO nCol B).StandardLaunch pid) :
     BlockSize B ∧ nCol ≤ 2147483647 ∧ pid * nCol + B ≤ 2147483648 := by
   standard_facts h => h1 h2 h3 [rowWiseSumIO, row_wise_sumKernel]
-  exact ⟨⟨h1.1, h1.2⟩, h2, h3.1⟩
+  exact ⟨⟨h1.1, h1.2⟩, by omega, h3.1⟩
 
 theorem reversed_standard_facts {nCol B pid : Nat} (h : (reversedIO nCol B).StandardLaunch pid) :
     BlockSize B ∧ nCol ≤ 2147483647 ∧ pid * nCol + B ≤ 2147483648 := by
   standard_facts h => h1 h2 h3 [reversedIO, rowWiseSumIO, row_wise_sum_reversedKernel]
-  exact ⟨⟨h1.1, h1.2⟩, h2.2, h3.1⟩
+  exact ⟨⟨h1.1, h1.2⟩, by omega, h3.1⟩
 
 theorem rowWiseSum_noOverflow (nCol B : Nat) : (rowWiseSumIO nCol B).NoOverflow := by
   refine .intro _ (rowWiseSum_flattenOk "x" "y" nCol B)

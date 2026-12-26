@@ -11,18 +11,22 @@ set_option maxHeartbeats 1600000
 
 -- Preserve the actual sequence of assignments and masks in the measured
 -- candidate, with scalar loads and a store around the atomic computation.
-def measuredCandidate : ComputeKernel := triton {
-  a := tl.load($(("x" : Region .fp32)) + 0)
-  b := tl.load($(("y" : Region .fp32)) + 0)
-  p := a * b
-  keep_product := (p >= 0.5) & (p <= 2.0)
-  direct := libdevice.log(tl.where(keep_product, p, 1.0))
-  split_a := tl.where(keep_product, 1.0, a)
-  split_b := tl.where(keep_product, 1.0, b)
-  split := libdevice.log(split_a) + libdevice.log(split_b)
-  out := tl.where(keep_product, direct, split)
-  tl.store($(("z" : RegionName)) + 0, out)
-}
+def measuredCandidate : ComputeKernel :=
+  let x : RegionName := "x"
+  let y : RegionName := "y"
+  let z : RegionName := "z"
+  triton (x : *fp32, y : *fp32, z : *fp32) {
+    a := tl.load(x + 0)
+    b := tl.load(y + 0)
+    p := a * b
+    keep_product := (p >= 0.5) & (p <= 2.0)
+    direct := libdevice.log(tl.where(keep_product, p, 1.0))
+    split_a := tl.where(keep_product, 1.0, a)
+    split_b := tl.where(keep_product, 1.0, b)
+    split := libdevice.log(split_a) + libdevice.log(split_b)
+    out := tl.where(keep_product, direct, split)
+    tl.store(z + 0, out)
+  }
 
 private theorem half_eq : (0.5 : ℝ) = 1 / 2 := by norm_num
 private theorem one_eq : (1.0 : ℝ) = 1 := by norm_num

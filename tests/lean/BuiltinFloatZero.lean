@@ -9,13 +9,11 @@ def literal : ComputeKernel := triton { z = 0.0 }
 
 theorem exact_literal : builtin = literal := rfl
 
-def masked (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.bfloat16
+def masked (x : RegionName) : ComputeKernel := triton (x : *bf16) {
   v = tl.load(x, mask = true, other = float(0))
 }
 
-def maskedLiteral (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.bfloat16
+def maskedLiteral (x : RegionName) : ComputeKernel := triton (x : *bf16) {
   v = tl.load(x, mask = true, other = 0.0)
 }
 

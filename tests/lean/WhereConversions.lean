@@ -12,15 +12,13 @@ namespace VeriTile.Tests.WhereConversions
 
 open VeriTile.Triton
 
-def floatCondition (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def floatCondition (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.where(x, x, 0.0)
 }
 
-def floatConditionWritten (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def floatConditionWritten (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.where(x != 0.0, x, 0.0)
@@ -28,8 +26,7 @@ def floatConditionWritten (X : RegionName) : ComputeKernel := triton {
 
 example : floatCondition = floatConditionWritten := rfl
 
-def boolBranches (X I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def boolBranches (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   i = tl.load(I + o)
@@ -41,8 +38,7 @@ def boolBranches (X I : RegionName) : ComputeKernel := triton {
   f = tl.where(x > 0, True, False)
 }
 
-def boolBranchesWritten (X I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def boolBranchesWritten (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   i = tl.load(I + o)
@@ -56,8 +52,7 @@ def boolBranchesWritten (X I : RegionName) : ComputeKernel := triton {
 
 example : boolBranches = boolBranchesWritten := rfl
 
-def fmaOperands (X I U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32, U = tl.uint8
+def fmaOperands (X I U : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32, U : *u8) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   i = tl.load(I + o)
@@ -68,8 +63,8 @@ def fmaOperands (X I U : RegionName) : ComputeKernel := triton {
   d = tl.fma(x, x > 0, x)
 }
 
-def fmaOperandsWritten (X I U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32, U = tl.uint8
+def fmaOperandsWritten (X I U : RegionName) : ComputeKernel :=
+    triton (X : *fp32, I : *i32, U : *u8) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   i = tl.load(I + o)
@@ -84,8 +79,7 @@ example : fmaOperands = fmaOperandsWritten := rfl
 
 /-- error: tl.fma: operands must have explicit fp32/fp64 floating interpretation: dtype mismatch -/
 #guard_msgs (error) in
-def integersOnly (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def integersOnly (I : RegionName) : ComputeKernel := triton (I : *i32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   r = tl.fma(i, i, i)

@@ -26,6 +26,7 @@ from scripts.bench.adapter_common import (canonical, checked, declarations, hash
                             split_statement, write_json)
 from scripts.bench.audit_source import bare_true_proof, lean_code_mask, lean_first_preamble, strip_lean_comments
 from scripts.bench.current_source_catalog import validate_catalog
+from scripts.bench.pointer_header import expand_pointer_headers
 
 
 IDENT = r"[A-Za-z_][A-Za-z0-9_']*"
@@ -263,7 +264,7 @@ def structural_checks(root, catalog):
         # review; they are never mislabeled as ordinary shared-DSL source views.
         historical = task['historical_source_entry']
         if historical:
-            text = (root / historical).read_text()
+            text = expand_pointer_headers((root / historical).read_text())
             preamble = text[:text.find('triton {')] if 'triton {' in text else text
             translations = translation_marker.findall(preamble)
             if translations:

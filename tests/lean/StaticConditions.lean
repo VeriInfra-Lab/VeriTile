@@ -10,7 +10,8 @@ open VeriTile.Triton FP.Structural FP.ProfiledRewrite
 set_option maxHeartbeats 2000000
 set_option maxRecDepth 10000
 
-def repeated (N : Region .nat) (S : RegionName) (flag : Bool) : ComputeKernel := triton {
+def repeated (N : Region .nat) (S : RegionName) (flag : Bool) : ComputeKernel :=
+    triton (S : *fp32) {
   if flag {
     x = tl.load(N)
     scale = tl.load(S)
@@ -24,7 +25,8 @@ def repeated (N : Region .nat) (S : RegionName) (flag : Bool) : ComputeKernel :=
   y = x + x
 }
 
-def repeatedLoop (N : Region .nat) (S : RegionName) (flag : Bool) : ComputeKernel := triton {
+def repeatedLoop (N : Region .nat) (S : RegionName) (flag : Bool) : ComputeKernel :=
+    triton (S : *fp32) {
   if flag {
     x = tl.load(N)
     scale = tl.load(S)
@@ -66,7 +68,7 @@ def stringRepeated (kind : String) : ComputeKernel := triton {
 
 -- Address inference must see loads nested beneath a result cast.
 def readOffsets (X : RegionName) (I : Region .nat) (offset : Nat)
-    (scalar : Bool) : ComputeKernel := triton {
+    (scalar : Bool) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   if scalar { offs = pid + $(offset) }
   else { offs = pid + tl.load(I) }

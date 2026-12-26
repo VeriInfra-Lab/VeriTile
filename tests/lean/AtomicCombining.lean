@@ -11,8 +11,7 @@ namespace VeriTile.Tests.AtomicCombining
 open VeriTile.Triton
 
 /-- The statement forms and the forms that read the returned value. -/
-def integerAtomics (I U : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, U = tl.uint32
+def integerAtomics (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   u = tl.load(U + o)
@@ -31,8 +30,7 @@ example (I U : RegionName) : (integerAtomics I U).surfaceBody[3]? = some
       (.alg (.ref .int [4] "i")) none .none none) := rfl
 
 /-- On a float pointer the operand may be a variable or a computed value. -/
-def floatAtomics (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def floatAtomics (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   tl.atomic_max(X + o, x)
@@ -42,8 +40,7 @@ def floatAtomics (X : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.atomic_and: a floating element type: Triton combines the bit patterns of the floats, which the DSL does not model -/
 #guard_msgs (error) in
-def floatBitwise (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def floatBitwise (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   tl.atomic_and(X + o, tl.load(X + o))
 }
@@ -51,16 +48,14 @@ def floatBitwise (X : RegionName) : ComputeKernel := triton {
 /-- An operand computed from a variable is assigned first, converted to the
 element type, so it is evaluated at the integer width and float precision of
 the model; the atomic reads the variable. -/
-def computedOperand (I X : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, X = tl.float32
+def computedOperand (I X : RegionName) : ComputeKernel := triton (I : *i32, X : *fp32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   tl.atomic_max(I + o, i + 1)
   r = tl.atomic_xchg(X + o, i)
 }
 
-def computedOperandWritten (I X : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, X = tl.float32
+def computedOperandWritten (I X : RegionName) : ComputeKernel := triton (I : *i32, X : *fp32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   __atomic_operand_0 = i + 1
@@ -75,8 +70,7 @@ example (I X : RegionName) :
 /-- The value `tl.atomic_add` returns is the cell's value before the sum: the
 cell is read, then the sum is written, with the wrap and rounding of the
 statement `tl.atomic_add`. -/
-def addReturned (I X : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, X = tl.float32
+def addReturned (I X : RegionName) : ComputeKernel := triton (I : *i32, X : *fp32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   r = tl.atomic_add(I + o, i)
@@ -84,8 +78,7 @@ def addReturned (I X : RegionName) : ComputeKernel := triton {
   tl.store(I + o, tl.atomic_add(I + o, 1))
 }
 
-def addReturnedWritten (I X : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, X = tl.float32
+def addReturnedWritten (I X : RegionName) : ComputeKernel := triton (I : *i32, X : *fp32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   __atomic_held_0 = tl.load(I + o)
@@ -106,15 +99,13 @@ example (I X : RegionName) :
 
 /-- A computed address is assigned to a pointer variable first, so its offset
 is evaluated at the integer width of the model. -/
-def computedAddress (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def computedAddress (I : RegionName) : ComputeKernel := triton (I : *i32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   tl.atomic_max(I + o * 2, i)
 }
 
-def computedAddressWritten (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def computedAddressWritten (I : RegionName) : ComputeKernel := triton (I : *i32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   __atomic_pointer_0 = I + o * 2

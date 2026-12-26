@@ -9,8 +9,7 @@ namespace VeriTile.Tests.AtomicOperandTypes
 
 open VeriTile.Triton
 
-def converted (X H I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, H = tl.bfloat16, I = tl.int32
+def converted (X H I : RegionName) : ComputeKernel := triton (X : *fp32, H : *bf16, I : *i32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   i = tl.load(I + o)
@@ -40,8 +39,7 @@ example (X H I : RegionName) : (converted X H I).surfaceBody[6]? = some (.atomic
 
 /-- error: tl.atomic_add: an 8-bit or 16-bit integer element type: Triton rejects this -/
 #guard_msgs (error) in
-def bytes (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint8
+def bytes (U : RegionName) : ComputeKernel := triton (U : *u8) {
   o = tl.arange(0, 4)
   u = tl.load(U + o)
   tl.atomic_add(U + o, u)
@@ -49,8 +47,7 @@ def bytes (U : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.atomic_xchg: a bf16, fp16 or 8-bit floating element type: Triton rejects this (only tl.atomic_add accepts bf16 and fp16) -/
 #guard_msgs (error) in
-def narrowExchange (H : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16
+def narrowExchange (H : RegionName) : ComputeKernel := triton (H : *bf16) {
   o = tl.arange(0, 4)
   h = tl.load(H + o)
   tl.atomic_xchg(H + o, h)
@@ -58,8 +55,7 @@ def narrowExchange (H : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.atomic_add: an 8-bit or 16-bit integer element type: Triton rejects this -/
 #guard_msgs (error) in
-def shorts (S : RegionName) : ComputeKernel := triton {
-  tl.region S = tl.int16
+def shorts (S : RegionName) : ComputeKernel := triton (S : *i16) {
   o = tl.arange(0, 4)
   s = tl.load(S + o)
   tl.atomic_add(S + o, s)
@@ -67,8 +63,7 @@ def shorts (S : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.atomic_or: a bf16, fp16 or 8-bit floating element type: Triton rejects this (only tl.atomic_add accepts bf16 and fp16) -/
 #guard_msgs (error) in
-def halfOr (H : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.float16
+def halfOr (H : RegionName) : ComputeKernel := triton (H : *fp16) {
   o = tl.arange(0, 4)
   h = tl.load(H + o)
   tl.atomic_or(H + o, h)
@@ -77,8 +72,7 @@ def halfOr (H : RegionName) : ComputeKernel := triton {
 /-- A Python float operand is an fp32 constant, as Triton 3.7.1 types it:
 0.1 exchanged into fp32 or fp64 storage is the fp32 value of 0.1, and so is
 0.1 added; 0.5 is exact in fp32 and stays a literal. -/
-def tenth (X D : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, D = tl.float64
+def tenth (X D : RegionName) : ComputeKernel := triton (X : *fp32, D : *fp64) {
   o = tl.arange(0, 4)
   r = tl.atomic_xchg(X + o, 0.1)
   q = tl.atomic_xchg(D + o, 0.1)

@@ -4,50 +4,38 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.Float64LoadCast
 open VeriTile.Triton
 
-def direct (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float64
+def direct (x : RegionName) : ComputeKernel := triton (x : *fp64) {
   value = tl.load(x).to(tl.float64)
 }
 
-def parenthesized (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float64
+def parenthesized (x : RegionName) : ComputeKernel := triton (x : *fp64) {
   value = (tl.load(x)).to(tl.float64)
 }
 
-def narrowDirect (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float64
+def narrowDirect (x : RegionName) : ComputeKernel := triton (x : *fp64) {
   value = tl.load(x).to(tl.float32)
 }
 
-def narrowParenthesized (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float64
+def narrowParenthesized (x : RegionName) : ComputeKernel := triton (x : *fp64) {
   value = (tl.load(x)).to(tl.float32)
 }
 
-def legacyNarrow (x : RegionName) : ComputeKernel := triton {
+def declaredNarrow (x : RegionName) : ComputeKernel := triton (x : *fp32) {
   value = tl.load(x).to(tl.float32)
 }
 
-def legacyAnnotated (x : Region .real) : ComputeKernel := triton {
-  value = tl.load($((x : Region .real))).to(tl.float32)
-}
+/-- An fp32 pointer is read at fp32; the cast stays in the kernel. -/
+example (x : RegionName) : (declaredNarrow x).surfaceBody =
+    [.assign .real [] "value" (.compute (.alg .fp32
+      (.castFloat .real .real (.load .real (.region x (.constNat 0)) .none))))] := rfl
 
-/-- A mathematical region parameter is not an explicit fp64 storage declaration. -/
-example (x : RegionName) : (legacyNarrow x).surfaceBody =
-    [.assign .real [] "value" (.compute (.load .fp32
-      (.region x (.constNat 0)) .none))] := rfl
-
-example (x : Region .real) : (legacyAnnotated x).surfaceBody =
-    (legacyNarrow x).surfaceBody := rfl
-
-def narrowViaAlias (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float64
+def narrowViaAlias (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp64) {
   ptr = x + tl.arange(0, $(B))
   value = tl.load(ptr).to(tl.float32)
 }
 
-def narrowOverwrittenAlias (x y : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float64
+def narrowOverwrittenAlias (x y : RegionName) (B : Nat) : ComputeKernel :=
+    triton (x : *fp64, y : *fp32) {
   ptr = x + tl.arange(0, $(B))
   ptr = y + tl.arange(0, $(B))
   value = tl.load(ptr).to(tl.float32)
@@ -60,11 +48,11 @@ example (x : RegionName) (B : Nat) : (narrowViaAlias x B).surfaceBody.getLast? =
         (.withPrecision .real .fp64
           (.load .real (.ptr (.ref .ptr [B] "ptr")) .none)))))) := rfl
 
-/-- Overwriting that alias with a mathematical pointer removes its fp64 provenance. -/
+/-- Overwriting that alias with an fp32 pointer removes its fp64 type. -/
 example (x y : RegionName) (B : Nat) :
     (narrowOverwrittenAlias x y B).surfaceBody.getLast? =
-      some (.assign .real [B] "value" (.compute (.load .fp32
-        (.ptr (.ref .ptr [B] "ptr")) .none))) := rfl
+      some (.assign .real [B] "value" (.compute (.alg .fp32
+        (.castFloat .real .real (.load .real (.ptr (.ref .ptr [B] "ptr")) .none))))) := rfl
 
 /-- Narrowing a double load invokes the conversion, not the fp32-load backend. -/
 example (x : RegionName) :
@@ -87,20 +75,17 @@ example (x : RegionName) :
     (direct x).surfaceBody.length = 1 ∧
       (direct x).surfaceBody.all hasFP64Profile = Bool.true := ⟨rfl, rfl⟩
 
-def maskedDirect (x : RegionName) (N B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float64
+def maskedDirect (x : RegionName) (N B : Nat) : ComputeKernel := triton (x : *fp64) {
   offsets = tl.arange(0, $(B))
   value = tl.load(x + offsets, mask=offsets < $(N), other=0).to(tl.float64)
 }
 
-def maskedParenthesized (x : RegionName) (N B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float64
+def maskedParenthesized (x : RegionName) (N B : Nat) : ComputeKernel := triton (x : *fp64) {
   offsets = tl.arange(0, $(B))
   value = (tl.load(x + offsets, mask=offsets < $(N), other=0)).to(tl.float64)
 }
 
-def maskedPositional (x : RegionName) (N B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float64
+def maskedPositional (x : RegionName) (N B : Nat) : ComputeKernel := triton (x : *fp64) {
   offsets = tl.arange(0, $(B))
   value = tl.load(x + offsets, offsets < $(N), other=0).to(tl.float64)
 }
@@ -115,8 +100,7 @@ example (x : RegionName) (N B : Nat) :
 /-- Triton makes a Python float `other` an fp32 constant before converting
 it to the element type: beside fp64 storage `other=0.1` is the fp32 value of
 0.1 widened. Beside fp16 storage both roundings of 0.1 agree, so it stays. -/
-def floatOther (D H : RegionName) : ComputeKernel := triton {
-  tl.region D = tl.float64, H = tl.float16
+def floatOther (D H : RegionName) : ComputeKernel := triton (D : *fp64, H : *fp16) {
   o = tl.arange(0, 4)
   d = tl.load(D + o, mask=o < 2, other=0.1)
   h = tl.load(H + o, mask=o < 2, other=0.1)
@@ -138,20 +122,17 @@ example (D H : RegionName) :
 conversion of the loaded value, as `x.to(...)` is in Triton. It must not be
 dropped or turned into a load of the target type. -/
 
-def widenKwarg (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def widenKwarg (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
   offsets = tl.arange(0, $(B))
   value = tl.load(x + offsets).to(tl.float64)
 }
 
-def widenKwargParenthesized (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def widenKwargParenthesized (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
   offsets = tl.arange(0, $(B))
   value = (tl.load(x + offsets)).to(tl.float64)
 }
 
-def widenRegion (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def widenRegion (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
   offsets = tl.arange(0, $(B))
   value = tl.load(x + offsets).to(tl.float64)
 }
@@ -167,14 +148,13 @@ example (x : RegionName) (B : Nat) :
             (.load .real (.region x (.ref .nat [B] "offsets")) .none)))))) :=
   ⟨rfl, rfl, rfl⟩
 
-def widenKwargNested (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def widenKwargNested (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
   offsets = tl.arange(0, $(B))
   value = tl.load(x + offsets).to(tl.float64) * 2.0
 }
 
-def widenKwargNestedParenthesized (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def widenKwargNestedParenthesized (x : RegionName) (B : Nat) : ComputeKernel :=
+    triton (x : *fp32) {
   offsets = tl.arange(0, $(B))
   value = (tl.load(x + offsets)).to(tl.float64) * 2.0
 }
@@ -185,8 +165,7 @@ example (x : RegionName) (B : Nat) :
       (widenKwargNested x B).surfaceBody.getLast?.map hasFP64Profile = some Bool.true :=
   ⟨rfl, rfl⟩
 
-def widenKwargDot (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32, y = tl.float32
+def widenKwargDot (x y : RegionName) : ComputeKernel := triton (x : *fp32, y : *fp32) {
   i = tl.arange(0, 16)
   offsets = i[:, None] * 16 + i[None, :]
   c = tl.dot(tl.load(x + offsets).to(tl.float64),
@@ -197,26 +176,24 @@ def widenKwargDot (x y : RegionName) : ComputeKernel := triton {
 example (x y : RegionName) :
     (widenKwargDot x y).surfaceBody.getLast?.map hasFP64Profile = some Bool.true := rfl
 
-def narrowKwargFP16 (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def narrowKwargFP16 (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
   offsets = tl.arange(0, $(B))
   value = tl.load(x + offsets).to(tl.float16)
 }
 
-def narrowKwargFP16Parenthesized (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def narrowKwargFP16Parenthesized (x : RegionName) (B : Nat) : ComputeKernel :=
+    triton (x : *fp32) {
   offsets = tl.arange(0, $(B))
   value = (tl.load(x + offsets)).to(tl.float16)
 }
 
-def widenKwargFP16 (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float16
+def widenKwargFP16 (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp16) {
   offsets = tl.arange(0, $(B))
   value = tl.load(x + offsets).to(tl.float32)
 }
 
-def widenKwargFP16Parenthesized (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float16
+def widenKwargFP16Parenthesized (x : RegionName) (B : Nat) : ComputeKernel :=
+    triton (x : *fp16) {
   offsets = tl.arange(0, $(B))
   value = (tl.load(x + offsets)).to(tl.float32)
 }
@@ -229,8 +206,7 @@ example (x : RegionName) (B : Nat) :
 
 /-- An integer beside an fp64 value is converted to fp64 in one step, as
 Triton 3.7.1 emits `sitofp ... to f64`; it is not rounded to fp32 first. -/
-def integerBesideDouble (A B : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, B = tl.float64
+def integerBesideDouble (A B : RegionName) : ComputeKernel := triton (A : *i64, B : *fp64) {
   a = tl.load(A)
   b = tl.load(B)
   r = a + b

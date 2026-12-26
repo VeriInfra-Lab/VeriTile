@@ -135,10 +135,11 @@ def source_text(source: Path) -> str:
     from scripts.bench.audit_source import (
         select_lean_audit_source, source_audit_metadata, lean_code_mask,
     )
+    from scripts.bench.pointer_header import expand_pointer_headers
 
     files = source_import_files(source)
-    entry = source.read_text()
-    texts = [p.read_text() for p in files]
+    entry = expand_pointer_headers(source.read_text())
+    texts = [expand_pointer_headers(p.read_text()) for p in files]
     code = lean_code_mask(entry)
     explicit = source_audit_metadata(entry, 'Lean')
     if (explicit is None and 'triton {' in code

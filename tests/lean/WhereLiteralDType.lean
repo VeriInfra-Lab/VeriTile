@@ -8,14 +8,12 @@ therefore stays in the tensor's dtype: a narrow register rebound through
 namespace VeriTile.Tests.WhereLiteralDType
 open VeriTile.Triton
 
-def infinityLeft (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def infinityLeft (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
   y = tl.where(true, -inf, x)
 }
 
-def infinityLeftReference (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def infinityLeftReference (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
   y = tl.where(true, (-inf).to(tl.bfloat16), x)
 }
@@ -24,14 +22,12 @@ def infinityLeftReference (X : RegionName) : ComputeKernel := triton {
 theorem infinityLeft_program (X : RegionName) :
     infinityLeft X = infinityLeftReference X := rfl
 
-def infinityRight (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def infinityRight (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   x = tl.load(X)
   y = tl.where(true, x, -inf)
 }
 
-def finite (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def finite (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
   y = tl.where(true, 0.5, x)
 }
@@ -44,8 +40,7 @@ theorem result_dtypes (X : RegionName) :
   ⟨⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩⟩
 
 /-- The routing idiom: mask the selected entry and read the register again. -/
-def rebound (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.bfloat16
+def rebound (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   i = tl.arange(0, 4)
   remaining = tl.load(X + i)
   for slot in range(2) {

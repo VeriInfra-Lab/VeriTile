@@ -10,8 +10,7 @@ namespace VeriTile.Tests.SignedUnsignedConversion
 
 open VeriTile.Triton
 
-def mixed (S U V : RegionName) : ComputeKernel := triton {
-  tl.region S = tl.int32, U = tl.uint32, V = tl.uint64
+def mixed (S U V : RegionName) : ComputeKernel := triton (S : *i32, U : *u32, V : *u64) {
   s = tl.load(S)
   u = tl.load(U)
   v = tl.load(V)
@@ -47,8 +46,7 @@ example (S U V : RegionName) : (mixed S U V).surfaceBody[7]? = some (.assign .na
 
 /-- error: runtime integer division: Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly -/
 #guard_msgs (error) in
-def floorDivision (S V : RegionName) : ComputeKernel := triton {
-  tl.region S = tl.int32, V = tl.uint64
+def floorDivision (S V : RegionName) : ComputeKernel := triton (S : *i32, V : *u64) {
   s = tl.load(S)
   v = tl.load(V)
   q = s // v
@@ -56,8 +54,7 @@ def floorDivision (S V : RegionName) : ComputeKernel := triton {
 
 /-- error: true division: Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly -/
 #guard_msgs (error) in
-def trueDivision (S B : RegionName) : ComputeKernel := triton {
-  tl.region S = tl.int32, B = tl.uint8
+def trueDivision (S B : RegionName) : ComputeKernel := triton (S : *i32, B : *u8) {
   s = tl.load(S)
   b = tl.load(B)
   q = s / b
@@ -65,8 +62,7 @@ def trueDivision (S B : RegionName) : ComputeKernel := triton {
 
 /-- An int32 sum keeps its recorded width: beside uint32 it converts to
 uint32, and the sum is checked there. -/
-def recordedWidth (S U : RegionName) : ComputeKernel := triton {
-  tl.region S = tl.int32, U = tl.uint32
+def recordedWidth (S U : RegionName) : ComputeKernel := triton (S : *i32, U : *u32) {
   s = tl.load(S)
   u = tl.load(U)
   t = s + 1
@@ -83,16 +79,14 @@ that division is not modelled here.) -/
 
 /-- error: true division: Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly -/
 #guard_msgs (error) in
-def signedByBool (S : RegionName) : ComputeKernel := triton {
-  tl.region S = tl.int32
+def signedByBool (S : RegionName) : ComputeKernel := triton (S : *i32) {
   s = tl.load(S)
   q = s / (s > 0)
 }
 
 /-- error: true division: Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly -/
 #guard_msgs (error) in
-def boolByLiteral (S : RegionName) : ComputeKernel := triton {
-  tl.region S = tl.int32
+def boolByLiteral (S : RegionName) : ComputeKernel := triton (S : *i32) {
   s = tl.load(S)
   q = (s > 0) / 2
 }

@@ -14,9 +14,7 @@ example : roundPositiveRational 8 1 10 = (205, 2048) := by decide
 example : roundPositiveRational 2 5 2 = (2, 1) := by decide
 example : roundPositiveRational 2 7 2 = (4, 1) := by decide
 
-def literals (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
-  tl.region Y = tl.float16
+def literals (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
   x = tl.load(X)
   y = tl.load(Y)
   r = x * 1.00390626
@@ -46,8 +44,7 @@ example (X Y : RegionName) :
 /-! The same route in the other places where a Python float becomes a narrow
 value ("Python float converted to bf16 in other positions" in the report). -/
 
-def positions (Y : RegionName) : ComputeKernel := triton {
-  tl.region Y = tl.bfloat16
+def positions (Y : RegionName) : ComputeKernel := triton (Y : *bf16) {
   off = tl.arange(0, 4)
   m = off < 2
   a = tl.load(Y + off, mask=m, other=1.00390626)

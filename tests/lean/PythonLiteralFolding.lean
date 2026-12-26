@@ -12,9 +12,7 @@ double. -/
 namespace VeriTile.Tests.PythonLiteralFolding
 open VeriTile.Triton VeriTile.Triton.DSL
 
-def folded (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.bfloat16
+def folded (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *bf16) {
   x = tl.load(X)
   y = tl.load(Y)
   r0 = x * (0.1 + 0.7)

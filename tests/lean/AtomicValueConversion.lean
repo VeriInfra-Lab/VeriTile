@@ -7,15 +7,13 @@ low bits. Each kernel lowers to the statements of the explicit conversion. -/
 namespace VeriTile.Tests.AtomicValueConversion
 open VeriTile.Triton
 
-def wide (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def wide (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_add(O + o, x)
 }
 
-def wideExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def wideExplicit (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_add(O + o, tl.cast(x, tl.int32))
@@ -23,15 +21,13 @@ def wideExplicit (A O : RegionName) : ComputeKernel := triton {
 
 example (A O : RegionName) : (wide A O).surfaceBody = (wideExplicit A O).surfaceBody := rfl
 
-def unsignedOperand (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.uint32, O = tl.int32
+def unsignedOperand (A O : RegionName) : ComputeKernel := triton (A : *u32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_xchg(O + o, x)
 }
 
-def unsignedExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.uint32, O = tl.int32
+def unsignedExplicit (A O : RegionName) : ComputeKernel := triton (A : *u32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_xchg(O + o, tl.cast(x, tl.int32))
@@ -40,22 +36,19 @@ def unsignedExplicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (unsignedOperand A O).surfaceBody = (unsignedExplicit A O).surfaceBody := rfl
 
-def literal (O : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.int32
+def literal (O : RegionName) : ComputeKernel := triton (O : *i32) {
   o = tl.arange(0, 8)
   tl.atomic_add(O + o, 3000000000)
 }
 
-def literalWrapped (O : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.int32
+def literalWrapped (O : RegionName) : ComputeKernel := triton (O : *i32) {
   o = tl.arange(0, 8)
   tl.atomic_add(O + o, -1294967296)
 }
 
 example (O : RegionName) : (literal O).surfaceBody = (literalWrapped O).surfaceBody := rfl
 
-def same (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def same (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_add(O + o, x)

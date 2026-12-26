@@ -9,36 +9,31 @@ rejected, as does `tl.view`. -/
 namespace VeriTile.Tests.ReshapeForms
 open VeriTile.Triton
 
-def listForm (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def listForm (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.reshape(m, [2, 8])
 }
 
-def tupleForm (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def tupleForm (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.reshape(m, (2, 8))
 }
 
-def argumentForm (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def argumentForm (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.reshape(m, 2, 8)
 }
 
-def listKeep (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def listKeep (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.reshape(m, [2, 8], can_reorder=False)
 }
 
-def tupleKeep (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def tupleKeep (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.reshape(m, (2, 8), can_reorder=False)
@@ -49,22 +44,19 @@ example (X : RegionName) : (argumentForm X).surfaceBody = (listForm X).surfaceBo
 example (X : RegionName) : (listKeep X).surfaceBody = (listForm X).surfaceBody := rfl
 example (X : RegionName) : (tupleKeep X).surfaceBody = (listForm X).surfaceBody := rfl
 
-def flatList (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def flatList (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.reshape(m, [16])
 }
 
-def flatTuple (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def flatTuple (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.reshape(m, (16,))
 }
 
-def flatNumber (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def flatNumber (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.reshape(m, 16)
@@ -75,8 +67,7 @@ example (X : RegionName) : (flatNumber X).surfaceBody = (flatList X).surfaceBody
 
 /-- error: tl.reshape: only can_reorder=False is modeled; with can_reorder=True Triton 3.7.1 does not preserve the element order -/
 #guard_msgs in
-example (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.reshape(m, [2, 8], can_reorder=True)

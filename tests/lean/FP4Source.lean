@@ -7,8 +7,7 @@ open VeriTile.Triton
 /-- Pinned unscaled FP4 kernel with its single helper inlined and format
 constexprs specialized to the wrapper's e2m1 values. Masked input has no other.
 The upstream variable x_low_bits actually selects the high nibble. -/
-def source (X Y : RegionName) (n block : Nat) : ComputeKernel := triton {
-  tl.region X = tl.uint8, Y = tl.bfloat16
+def source (X Y : RegionName) (n block : Nat) : ComputeKernel := triton (X : *u8, Y : *bf16) {
   pid = tl.program_id(axis=0)
   n_elements_out = $(n) * $(2)
   block_start_in = pid * $(block)

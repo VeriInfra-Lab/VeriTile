@@ -92,17 +92,17 @@ run_cmd liftTermElabM do
 -- Exercise the public parser as well as the shared expansion entry points.
 def signedFull (out : Region .int) : ComputeKernel := triton {
   value = tl.full([], 7, dtype=tl.int16)
-  tl.store($((out : Region .int)), value)
+  tl.store(out, value)
 }
 
 def signedFullReordered (out : Region .int) : ComputeKernel := triton {
   value = tl.full([], dtype=tl.int16, value=7)
-  tl.store($((out : Region .int)), value)
+  tl.store(out, value)
 }
 
 def signedFullValueFirst (out : Region .int) : ComputeKernel := triton {
   value = tl.full([], value=7, dtype=tl.int16)
-  tl.store($((out : Region .int)), value)
+  tl.store(out, value)
 }
 
 theorem full_keyword_order_preserves_kernel (out : Region .int) :
@@ -111,12 +111,12 @@ theorem full_keyword_order_preserves_kernel (out : Region .int) :
 
 def signedZeros (out : Region .int) : ComputeKernel := triton {
   value = tl.zeros([], dtype=tl.int16)
-  tl.store($((out : Region .int)), value)
+  tl.store(out, value)
 }
 
 def signedZeroFull (out : Region .int) : ComputeKernel := triton {
   value = tl.full([], 0, dtype=tl.int16)
-  tl.store($((out : Region .int)), value)
+  tl.store(out, value)
 }
 
 theorem zeros_preserves_integer_kernel (out : Region .int) :

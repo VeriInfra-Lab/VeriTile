@@ -3,8 +3,8 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.SignedLoadCast
 open VeriTile.Triton
 
-def direct (labels : Region .int) (x y : RegionName) : ComputeKernel := triton {
-  tl.region labels = tl.int32, x = tl.float32, y = tl.float32
+def direct (labels : Region .int) (x y : RegionName) : ComputeKernel :=
+    triton (labels : *i32, x : *fp32, y : *fp32) {
   labels += tl.program_id(0)
   label = tl.load(labels).to(tl.int32)
   if label != $((-100 : Int)) {
@@ -12,8 +12,8 @@ def direct (labels : Region .int) (x y : RegionName) : ComputeKernel := triton {
     tl.store(y, v)
   }
 }
-def parenthesized (labels : Region .int) (x y : RegionName) : ComputeKernel := triton {
-  tl.region labels = tl.int32, x = tl.float32, y = tl.float32
+def parenthesized (labels : Region .int) (x y : RegionName) : ComputeKernel :=
+    triton (labels : *i32, x : *fp32, y : *fp32) {
   labels += tl.program_id(0)
   label = (tl.load(labels)).to(tl.int32)
   if label != $((-100 : Int)) {
@@ -36,8 +36,8 @@ example (labels : Region .int) (x y : RegionName) :
 
 /-- Copies and mixed-width selection remain signed when later used as a
 gather address or an in-place pointer offset. -/
-def copied (labels : Region .int) (x y : RegionName) : ComputeKernel := triton {
-  tl.region labels = tl.int32, x = tl.float32, y = tl.float32
+def copied (labels : Region .int) (x y : RegionName) : ComputeKernel :=
+    triton (labels : *i32, x : *fp32, y : *fp32) {
   raw = tl.load(labels)
   label = raw
   selected = tl.where(label != $((-100 : Int)), label, $((-100 : Int)))

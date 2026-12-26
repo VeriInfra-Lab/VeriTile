@@ -7,8 +7,8 @@ the same way. A region with no declared type is unchanged. -/
 namespace VeriTile.Tests.Float64RegionStore
 open VeriTile.Triton
 
-def int64Value (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def int64Value (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -18,8 +18,8 @@ def int64Value (I J H B U D : RegionName) : ComputeKernel := triton {
   tl.store(D + o, j)
 }
 
-def int64ValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def int64ValueExplicit (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -31,8 +31,8 @@ def int64ValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
 
 example (I J H B U D : RegionName) : (int64Value I J H B U D).surfaceBody = (int64ValueExplicit I J H B U D).surfaceBody := rfl
 
-def int32Value (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def int32Value (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -42,8 +42,8 @@ def int32Value (I J H B U D : RegionName) : ComputeKernel := triton {
   tl.store(D + o, i)
 }
 
-def int32ValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def int32ValueExplicit (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -55,8 +55,8 @@ def int32ValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
 
 example (I J H B U D : RegionName) : (int32Value I J H B U D).surfaceBody = (int32ValueExplicit I J H B U D).surfaceBody := rfl
 
-def boolValue (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def boolValue (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -66,8 +66,8 @@ def boolValue (I J H B U D : RegionName) : ComputeKernel := triton {
   tl.store(D + o, i > 0)
 }
 
-def boolValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def boolValueExplicit (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -79,8 +79,8 @@ def boolValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
 
 example (I J H B U D : RegionName) : (boolValue I J H B U D).surfaceBody = (boolValueExplicit I J H B U D).surfaceBody := rfl
 
-def fp16Value (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def fp16Value (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -90,8 +90,8 @@ def fp16Value (I J H B U D : RegionName) : ComputeKernel := triton {
   tl.store(D + o, h)
 }
 
-def fp16ValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def fp16ValueExplicit (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -103,8 +103,8 @@ def fp16ValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
 
 example (I J H B U D : RegionName) : (fp16Value I J H B U D).surfaceBody = (fp16ValueExplicit I J H B U D).surfaceBody := rfl
 
-def bf16Value (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def bf16Value (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -114,8 +114,8 @@ def bf16Value (I J H B U D : RegionName) : ComputeKernel := triton {
   tl.store(D + o, b)
 }
 
-def bf16ValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def bf16ValueExplicit (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -127,8 +127,8 @@ def bf16ValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
 
 example (I J H B U D : RegionName) : (bf16Value I J H B U D).surfaceBody = (bf16ValueExplicit I J H B U D).surfaceBody := rfl
 
-def uint32Value (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def uint32Value (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -138,8 +138,8 @@ def uint32Value (I J H B U D : RegionName) : ComputeKernel := triton {
   tl.store(D + o, u)
 }
 
-def uint32ValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def uint32ValueExplicit (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -151,8 +151,8 @@ def uint32ValueExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
 
 example (I J H B U D : RegionName) : (uint32Value I J H B U D).surfaceBody = (uint32ValueExplicit I J H B U D).surfaceBody := rfl
 
-def atomicInt (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def atomicInt (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -162,8 +162,8 @@ def atomicInt (I J H B U D : RegionName) : ComputeKernel := triton {
   tl.atomic_add(D + o, j)
 }
 
-def atomicIntExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, J = tl.int64, H = tl.float16, B = tl.bfloat16, U = tl.uint32, D = tl.float64
+def atomicIntExplicit (I J H B U D : RegionName) : ComputeKernel :=
+    triton (I : *i32, J : *i64, H : *fp16, B : *bf16, U : *u32, D : *fp64) {
   o = tl.arange(0, 8)
   i = tl.load(I + o)
   j = tl.load(J + o)
@@ -175,15 +175,14 @@ def atomicIntExplicit (I J H B U D : RegionName) : ComputeKernel := triton {
 
 example (I J H B U D : RegionName) : (atomicInt I J H B U D).surfaceBody = (atomicIntExplicit I J H B U D).surfaceBody := rfl
 
-/-- An undeclared region still receives the integer unchanged. -/
-def undeclared (J O : RegionName) : ComputeKernel := triton {
-  tl.region J = tl.int64
+/-- An integer pointer stores the integer unchanged. -/
+def integerStore (J O : RegionName) : ComputeKernel := triton (J : *i64, O : *i64) {
   o = tl.arange(0, 8)
   j = tl.load(J + o)
   tl.store(O + o, j)
 }
 
-example (J O : RegionName) : (undeclared J O).surfaceBody.getLast? = some
+example (J O : RegionName) : (integerStore J O).surfaceBody.getLast? = some
     (.store .int [8] (.region O.cast (.ref .nat [8] "o")) (.alg (.ref .int [8] "j")) .none) := rfl
 
 end VeriTile.Tests.Float64RegionStore

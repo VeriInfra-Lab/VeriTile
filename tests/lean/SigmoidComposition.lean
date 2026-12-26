@@ -7,14 +7,12 @@ fp32 and fp64 operands only. -/
 namespace VeriTile.Tests.SigmoidComposition
 open VeriTile.Triton
 
-def sigmoidFP32 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def sigmoidFP32 (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = tl.sigmoid(x)
 }
 
-def sigmoidFP32Spelled (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def sigmoidFP32Spelled (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = 1 / (1 + tl.exp(-x))
 }
@@ -29,14 +27,12 @@ example (X : RegionName) :
       (.compute (.alg .fp32 (.div .real .nil (.const 1)
         (.add .real .nil (.const 1) (.exp (.negFloat .real (.ref .real [] "x")))))))) := rfl
 
-def sigmoidCompound (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def sigmoidCompound (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = tl.sigmoid(2 * x + 1)
 }
 
-def sigmoidCompoundSpelled (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def sigmoidCompoundSpelled (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = 1 / (1 + tl.exp(-(2 * x + 1)))
 }
@@ -45,14 +41,12 @@ def sigmoidCompoundSpelled (X : RegionName) : ComputeKernel := triton {
 example (X : RegionName) :
     (sigmoidCompound X).surfaceBody = (sigmoidCompoundSpelled X).surfaceBody := rfl
 
-def sigmoidFP64 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float64
+def sigmoidFP64 (X : RegionName) : ComputeKernel := triton (X : *fp64) {
   x = tl.load(X)
   r = tl.sigmoid(x)
 }
 
-def sigmoidFP64Spelled (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float64
+def sigmoidFP64Spelled (X : RegionName) : ComputeKernel := triton (X : *fp64) {
   x = tl.load(X)
   r = 1 / (1 + tl.exp(-x))
 }
@@ -62,16 +56,14 @@ example (X : RegionName) :
 
 /-- error: tl.sigmoid: Triton accepts fp32 or fp64 operands only, got fp16; widen the operand with .to(tl.float32) -/
 #guard_msgs in
-def sigmoidFP16 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def sigmoidFP16 (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   x = tl.load(X)
   r = tl.sigmoid(x)
 }
 
 /-- error: tl.sigmoid: Triton accepts fp32 or fp64 operands only, got bf16; widen the operand with .to(tl.float32) -/
 #guard_msgs in
-def sigmoidBF16 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def sigmoidBF16 (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
   r = tl.sigmoid(x)
 }

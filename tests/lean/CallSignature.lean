@@ -22,8 +22,7 @@ def pasted (X Y : RegionName) (B : Nat) : ComputeKernel :=
     tl.store(Y + offsets, y, mask=offsets < B)
   }
 
-def expanded (X Y : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.int8, Y = tl.float16
+def expanded (X Y : RegionName) (B : Nat) : ComputeKernel := triton (X : *i8, Y : *fp16) {
   tl.param gain : tl.float32
   offsets = tl.arange(0, B).to(tl.int64)
   x = tl.load(X + offsets)
@@ -71,8 +70,7 @@ def copyAfterCast (metadata X Y : RegionName) : ComputeKernel :=
 /-- A functional cast must read the declared integer cell, and storing an
 already-FP32 load introduces no additional numerical callback. -/
 theorem integer_load_and_identity_store (metadata X Y : RegionName) :
-    copyAfterCast metadata X Y = (triton {
-      tl.region metadata = tl.int32, X = tl.float32, Y = tl.float32
+    copyAfterCast metadata X Y = (triton (metadata : *i32, X : *fp32, Y : *fp32) {
       __veritile_load_0 = tl.load(metadata)
       index = __veritile_load_0.to(tl.int64)
       value = tl.load(X + index)
@@ -91,8 +89,7 @@ def copyByte (X Y : RegionName) : ComputeKernel :=
 /-- The Nat carrier does not certify an eight-bit range: its destination
 conversion must remain even when both source and destination use that carrier. -/
 theorem byte_store_keeps_narrowing (X Y : RegionName) :
-    copyByte X Y = (triton {
-      tl.region X = tl.uint8, Y = tl.uint8
+    copyByte X Y = (triton (X : *u8, Y : *u8) {
       value = tl.load(X)
       tl.store(Y, value.to(tl.uint8))
     }) := rfl
@@ -129,8 +126,7 @@ def signedIndex (Y : RegionName) (BASE : Nat) : ComputeKernel :=
 /-- Repairing functional load casts must not change signed inference for
 an enclosing arithmetic expression such as a grid-base calculation. -/
 theorem signed_cast_in_arithmetic (Y : RegionName) (BASE : Nat) :
-    signedIndex Y BASE = (triton {
-      tl.region Y = tl.float32
+    signedIndex Y BASE = (triton (Y : *fp32) {
       linear = tl.cast(tl.program_id(0), tl.int64) + BASE
       tl.store(Y + linear, tl.full([], 0.0, dtype=tl.float32))
     }) := rfl

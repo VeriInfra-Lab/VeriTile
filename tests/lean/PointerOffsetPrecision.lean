@@ -7,8 +7,7 @@ current program point, including nested control flow and pointer rebinding. -/
 namespace PointerOffsetPrecisionTests
 open VeriTile.Triton
 
-private def assignments := triton {
-  tl.region A = tl.float16, B = tl.bfloat16, C = tl.float32
+private def assignments := triton (A : *fp16, B : *bf16, C : *fp32) {
   p = A + tl.arange(0, 4)
   a = tl.load(p + $(1))
   p = B + tl.arange(0, 4)
@@ -40,8 +39,7 @@ theorem offsets_keep_each_binding :
 
 private def nested (enabled : Bool) : ComputeKernel :=
   let A : RegionName := "A"
-  triton {
-    tl.region A = tl.float16
+  triton (A : *fp16) {
     p = A + $(1)
     limit = $(2)
     if enabled {
@@ -60,24 +58,21 @@ private def loopBody (enabled : Bool) : List ComputeStmt :=
 theorem nested_offset_load (enabled : Bool) :
     assignedLoad (loopBody enabled) "x" = some .fp16 := rfl
 
-/-- Unknown untyped bases keep their existing interpretation; finiteness or
-pointer arithmetic alone supplies no storage-precision declaration. -/
-private def untyped : ComputeKernel :=
-  let A : RegionName := "A"
-  triton {
-    p = A + $(1)
-    x = tl.load(p + tl.arange(0, 4))
-  }
+/-! A pointer without an element type is an error, also behind a register. -/
 
-theorem untyped_base_stays_untyped : assignedLoad untyped.surfaceBody "x" = some .real := rfl
+/-- error: pointer `A` has no element type. Triton takes it from the call: declare it before the body, `triton (A : *fp32) { … }`, or in the call signature -/
+#guard_msgs in
+private def untyped (A : RegionName) : ComputeKernel := triton {
+  p = A + $(1)
+  x = tl.load(p + tl.arange(0, 4))
+}
 
 /-- Parameterized storage declarations preserve the parameter on both aliased
 loads. The output conversion stays explicit in the source. -/
 private def parametric (dtype out_dtype : FloatDType) : ComputeKernel :=
   let A : RegionName := "A"
   let O : RegionName := "O"
-  triton {
-    tl.region A = DTYPE, O = OUT_DTYPE
+  triton (A : *DTYPE, O : *OUT_DTYPE) {
     p = A + $(1)
     q = O + $(2)
     x = tl.load(p + tl.arange(0, 4))

@@ -12,22 +12,19 @@ private def lastShape (kernel : ComputeKernel) : Option (List Nat) :=
     | .assign _ shape _ _ => shape
     | _ => []
 
-def middle (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def middle (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   y = m[:, None]
 }
 
-def leading (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def leading (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   y = m[None, :]
 }
 
-def vector (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def vector (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X + tl.arange(0, 8))
   y = x[:, None]
 }

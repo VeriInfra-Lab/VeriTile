@@ -9,8 +9,7 @@ namespace VeriTile.Tests.RoundedSquareRoot
 open VeriTile.Triton FP.Structural
 noncomputable section
 
-def roots (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def roots (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = tl.sqrt_rn(x)
   s = tl.sqrt(x)
@@ -41,8 +40,7 @@ example {α : Type} [Inhabited α] (rest : Algebra α) (f : α → α) (s : Stat
 
 /-- error: tl.sqrt_rn requires an FP32 operand -/
 #guard_msgs in
-def narrowRoot (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def narrowRoot (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
   r = tl.sqrt_rn(x)
 }

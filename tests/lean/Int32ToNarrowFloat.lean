@@ -6,8 +6,7 @@ in fp64, so one rounding from fp64 is the same value. -/
 namespace VeriTile.Tests.Int32ToNarrowFloat
 open VeriTile.Triton
 
-def castAndStore (X O : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32, O = tl.bfloat16
+def castAndStore (X O : RegionName) : ComputeKernel := triton (X : *i32, O : *bf16) {
   x = tl.load(X)
   r = x.to(tl.bfloat16)
   tl.store(O, x)
@@ -26,8 +25,7 @@ example (X O : RegionName) :
 -- The result of integer arithmetic has no retained width and is still rejected for bf16; fp16 is in `NarrowBesideInt64`.
 /-- error: integer-to-float cast requires an explicit FP32 or FP64 destination -/
 #guard_msgs in
-def arithmeticResultStore (X O : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32, O = tl.bfloat16
+def arithmeticResultStore (X O : RegionName) : ComputeKernel := triton (X : *i32, O : *bf16) {
   x = tl.load(X)
   tl.store(O, x + 1)
 }

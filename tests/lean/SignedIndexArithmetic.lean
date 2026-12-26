@@ -16,8 +16,7 @@ abbrev ref (d : TileDType) (n : String) : Op d [] := .ref d [] n
 
 /-- A sum of indices is a signed register, and the address takes it through
 `Op.accessOffset`. -/
-def offset (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def offset (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   a = pid + 2147483647
   tl.store(X + a, 1.0)
@@ -46,8 +45,7 @@ example (s : BlockState) : evalOpR (MachineModel.tritonDebug R)
 
 /-- A computed loop bound is signed: the loop runs no iteration when the
 bound is not above zero. -/
-def computedBound (X : RegionName) (k : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def computedBound (X : RegionName) (k : Nat) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   for i in range(pid - $(k)) {
     tl.store(X + i, 1.0)
@@ -62,8 +60,7 @@ example (X : RegionName) (k : Nat) : ∃ body, (computedBound X k).surfaceBody[1
 
 /-- One path of an `if` computes the variable and the other keeps its
 natural value: the natural value is converted before the `if`. -/
-def oneBranch (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def oneBranch (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   x = pid
   if pid > 1 {
@@ -72,8 +69,7 @@ def oneBranch (X : RegionName) : ComputeKernel := triton {
   tl.store(X + x, 1.0)
 }
 
-def oneBranchWritten (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def oneBranchWritten (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   x = pid
   x = tl.cast(x, tl.int32)
@@ -86,8 +82,7 @@ def oneBranchWritten (X : RegionName) : ComputeKernel := triton {
 example (X : RegionName) : (oneBranch X).surfaceBody = (oneBranchWritten X).surfaceBody := rfl
 
 /-- Both paths assign it, one a natural value and one a computed one. -/
-def twoBranches (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def twoBranches (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   if pid > 1 {
     x = pid - 1
@@ -97,8 +92,7 @@ def twoBranches (X : RegionName) : ComputeKernel := triton {
   tl.store(X + x, 1.0)
 }
 
-def twoBranchesWritten (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def twoBranchesWritten (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   if pid > 1 {
     x = pid - 1
@@ -111,8 +105,7 @@ def twoBranchesWritten (X : RegionName) : ComputeKernel := triton {
 example (X : RegionName) : (twoBranches X).surfaceBody = (twoBranchesWritten X).surfaceBody := rfl
 
 /-- A loop computes a variable that is natural before it. -/
-def carried (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def carried (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   x = pid
   for i in range(1, 3) {
@@ -121,8 +114,7 @@ def carried (X : RegionName) : ComputeKernel := triton {
   tl.store(X + x, 1.0)
 }
 
-def carriedWritten (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def carriedWritten (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   x = pid
   x = tl.cast(x, tl.int32)

@@ -10,24 +10,21 @@ namespace VeriTile.Tests.ScalarIfCondition
 
 open VeriTile.Triton
 
-def floating (O X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32
+def floating (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   x = tl.load(X)
   if x {
     tl.store(O, 1.0)
   }
 }
 
-def integer (O I : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, I = tl.int32
+def integer (O I : RegionName) : ComputeKernel := triton (O : *fp32, I : *i32) {
   i = tl.load(I)
   if i {
     tl.store(O, 1.0)
   }
 }
 
-def written (O X I : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32, I = tl.int32
+def written (O X I : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32, I : *i32) {
   x = tl.load(X)
   i = tl.load(I)
   if x != 0.0 {
@@ -47,8 +44,7 @@ example (O X I : RegionName) :
 
 /-- error: if condition: dtype mismatch -/
 #guard_msgs (error) in
-example (O X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32
+example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   v = tl.load(X + tl.arange(0, 4))
   if v {
     tl.store(O, 1.0)

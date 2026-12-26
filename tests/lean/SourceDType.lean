@@ -6,8 +6,7 @@ open VeriTile.Triton
 
 /-- Dtype specialization must retain the load, NaN test and both clamps. -/
 def source (X V : RegionName) (dtype : SourceDType) : ComputeKernel :=
-  triton (dtype V := dtype) {
-    tl.region X = tl.float32
+  triton (dtype V := dtype, X : *fp32) {
     value = tl.load(X)
     if V.dtype.element_ty.is_int() {
       lower : tl.constexpr = -128
@@ -19,8 +18,7 @@ def source (X V : RegionName) (dtype : SourceDType) : ComputeKernel :=
     tl.store(p, value)
   }
 
-def signedExpected (X V : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, V = tl.int8
+def signedExpected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *i8) {
   value = tl.load(X)
   value = tl.where(value == value, value, 0.0)
   value = tl.minimum(tl.maximum(value, tl.full([], -128, dtype=tl.float32)), tl.full([], 127, dtype=tl.float32))
@@ -31,8 +29,7 @@ def signedExpected (X V : RegionName) : ComputeKernel := triton {
 theorem integer_keeps_clamps_and_cast (X V : RegionName) :
     source X V .i8 = signedExpected X V := rfl
 
-def halfExpected (X V : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, V = tl.float16
+def halfExpected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *fp16) {
   value = tl.load(X)
   p = V + $(0)
   tl.store(p, (value).to(tl.float16))
@@ -42,14 +39,12 @@ theorem half_keeps_store_rounding (X V : RegionName) :
     source X V .fp16 = halfExpected X V := rfl
 
 /-- FP8 storage remains floating and keeps its destination conversion. -/
-def e4Expected (X V : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, V = tl.float8e4nv
+def e4Expected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *fp8e4nv) {
   value = tl.load(X)
   p = V + $(0)
   tl.store(p, (value).to(tl.float8e4nv))
 }
-def e5Expected (X V : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, V = tl.float8e5
+def e5Expected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *fp8e5) {
   value = tl.load(X)
   p = V + $(0)
   tl.store(p, (value).to(tl.float8e5))
@@ -57,8 +52,7 @@ def e5Expected (X V : RegionName) : ComputeKernel := triton {
 theorem e4_keeps_floating_store (X V : RegionName) : source X V .f8e4 = e4Expected X V := rfl
 theorem e5_keeps_floating_store (X V : RegionName) : source X V .f8e5 = e5Expected X V := rfl
 
-def masked (X V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.u8) {
-  tl.region X = tl.float32
+def masked (X V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.u8, X : *fp32) {
   tl.param n : tl.int64
   value = tl.load(X)
   if n > $((0 : Int)) {
@@ -68,8 +62,7 @@ def masked (X V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.
   }
 }
 
-def maskedExpected (X V : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, V = tl.uint8
+def maskedExpected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *u8) {
   tl.param n : tl.int64
   value = tl.load(X)
   if n > $((0 : Int)) {

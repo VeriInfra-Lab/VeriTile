@@ -29,7 +29,8 @@ open VeriTile.Triton VeriTile.Math
 Reads `blockSize` values from `xReg`, computes the tanh-style approximate
 GeLU using `2 * sigmoid(2u) - 1` for `tanh(u)`, and writes the result to
 `outReg`. -/
-def approxGeLUKernel (xReg outReg : RegionName) (blockSize : Nat) : ComputeKernel := triton {
+def approxGeLUKernel (xReg outReg : RegionName) (blockSize : Nat) : ComputeKernel :=
+    triton (xReg : *fp32, outReg : *fp32) {
   pid     := tl.program_id(0)
   offsets := pid * $(blockSize) + tl.arange(0, $(blockSize))
   x       := tl.load($(xReg) + offsets)

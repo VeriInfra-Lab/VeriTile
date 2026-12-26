@@ -8,14 +8,14 @@ coordinates, tuple/list syntax and failure to silently erase the coordinate. -/
 namespace DynamicBlockAdvanceTests
 open VeriTile.Triton
 
-def tupleSource (X : RegionName) (shift : Int) : ComputeKernel := triton {
+def tupleSource (X : RegionName) (shift : Int) : ComputeKernel := triton (X : *fp32) {
   p = tl.make_block_ptr(base=X, shape=(8, 8), strides=(8, 1),
     offsets=(0, 0), block_shape=(2, 2), order=(1, 0))
   delta = $((shift : Int))
   p = tl.advance(p, (0, delta))
 }
 
-def listSource (X : RegionName) (shift : Int) : ComputeKernel := triton {
+def listSource (X : RegionName) (shift : Int) : ComputeKernel := triton (X : *fp32) {
   p = tl.make_block_ptr(base=X, shape=(8, 8), strides=(8, 1),
     offsets=(0, 0), block_shape=(2, 2), order=(1, 0))
   delta = $((shift : Int))

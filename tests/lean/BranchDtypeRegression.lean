@@ -6,8 +6,8 @@ open Lean VeriTile.Triton
 
 /-- A second common binding used to make the old branch intersection discard
 z when only its explicit compute tag differed between the two arms. -/
-def joined (label : Region .int) (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32, y = tl.float32
+def joined (label : Region .int) (x y : RegionName) : ComputeKernel :=
+    triton (x : *fp32, y : *fp32) {
   c = tl.load(label)
   if c == $((0 : Int)) {
     z = 0.0
@@ -19,8 +19,8 @@ def joined (label : Region .int) (x y : RegionName) : ComputeKernel := triton {
   tl.store(y, (z).to(tl.float32))
 }
 
-def reversed (label : Region .int) (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32, y = tl.float32
+def reversed (label : Region .int) (x y : RegionName) : ComputeKernel :=
+    triton (x : *fp32, y : *fp32) {
   c = tl.load(label)
   if c == $((0 : Int)) {
     z = tl.load(x).to(tl.float32)
@@ -44,8 +44,8 @@ example (label : Region .int) (x y : RegionName) : ∃ m e, (reversed label x y)
 has a different Triton type on the two paths. -/
 /-- error: if: `z` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in
-example (label : Region .int) (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32, y = tl.float32
+example (label : Region .int) (x y : RegionName) : ComputeKernel :=
+    triton (x : *fp32, y : *fp32) {
   c = tl.load(label)
   if c == $((0 : Int)) {
     z = tl.load(x).to(tl.float32)
@@ -59,8 +59,8 @@ example (label : Region .int) (x y : RegionName) : ComputeKernel := triton {
 
 /-- error: if: `z` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in
-example (label : Region .int) (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32, y = tl.float32
+example (label : Region .int) (x y : RegionName) : ComputeKernel :=
+    triton (x : *fp32, y : *fp32) {
   c = tl.load(label)
   if c == $((0 : Int)) {
     z = tl.load(x).to(tl.float64)

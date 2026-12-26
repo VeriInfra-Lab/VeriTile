@@ -20,8 +20,7 @@ abbrev tenth : Op .real [] := .mul .real .nil (.natToReal (.ref .nat [] "j")) (.
 /-- A Python double as the fp32 constant Triton makes of it. -/
 abbrev asFP32 (d : Op .real []) : Op .fp32 [] := .castFloat .real .fp32 (.withPrecision .real .fp64 d)
 
-def beside32 (X : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def beside32 (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   for j in tl.static_range($(N)) {
     r = x * (j * 0.1)
@@ -54,8 +53,7 @@ example (X : RegionName) (N : Nat) :
           (.where (.gt .real .nil (.ref .real [] "x") (.castFloat .fp32 .real (asFP32 tenth)))
             (.ref .real [] "x") (.castFloat .fp32 .real (asFP32 tenth)))))]) := rfl
 
-def besideBF16 (X : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def besideBF16 (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
   for j in tl.static_range($(N)) {
     r = x * (j * 0.1)
@@ -89,8 +87,7 @@ example (X : RegionName) (N : Nat) :
 /-- Beside an fp64 tensor the constant is the double itself in arithmetic and
 as a `tl.where` branch. A comparison, `tl.maximum` and `tl.cast` take the fp32
 constant and widen it. -/
-def beside64 (X : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float64
+def beside64 (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp64) {
   x = tl.load(X)
   for j in tl.static_range($(N)) {
     r = x * (j * 0.1)
@@ -117,8 +114,7 @@ example (X : RegionName) (N : Nat) :
 
 /-- An fp64 fill is the double; a value stored without a tensor beside it is
 the fp32 constant, widened. -/
-def into64 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float64
+def into64 (X : RegionName) : ComputeKernel := triton (X : *fp64) {
   for j in tl.static_range(4) {
     tl.store(X, tl.full([], j * 0.1, dtype=tl.float64))
     tl.store(X, j * 0.1)
@@ -139,8 +135,7 @@ takes a type only where a tensor uses it. -/
 error: a Python float computed from a tl.static_range index stays a Python constant in Triton and takes its type where it is used; write the expression where the tensor uses it
 -/
 #guard_msgs in
-def assigned (X : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def assigned (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   for j in tl.static_range($(N)) {
     w = j * 0.1
@@ -151,8 +146,7 @@ def assigned (X : RegionName) (N : Nat) : ComputeKernel := triton {
 error: tl.full: a Python float computed from a tl.static_range index needs an explicit floating dtype
 -/
 #guard_msgs in
-def openFill (X : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def openFill (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   for j in tl.static_range($(N)) {
     tl.store(X, tl.full([], j * 0.1, dtype=X.dtype.element_ty))
   }
@@ -160,8 +154,7 @@ def openFill (X : RegionName) (N : Nat) : ComputeKernel := triton {
 
 /-- With a literal count the loop is expanded as Triton unrolls it: each
 iteration fills with the Python product of its own index. -/
-def openFillUnrolled (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def openFillUnrolled (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   for j in tl.static_range(2) {
     tl.store(X, tl.full([], j * 0.1, dtype=X.dtype.element_ty))
   }

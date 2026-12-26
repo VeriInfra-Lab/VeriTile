@@ -30,8 +30,10 @@ theorem sizes (N stride : Nat) (ε : ℝ) (h : (twoPassLayerNormKernel "x" "gamm
   · simp [twoPassLayerNormKernel, fusedLayerNormKernel, ComputeKernel.surfaceBody] at c ⊢
     try omega
 
-/-- The original has a standard launch, for every block length Triton accepts. -/
-theorem legal_inputs (N stride : Nat) (ε : ℝ) (hN : BlockSize N) : (original N stride ε).HasStandardLaunch := by
+/-- The original has a standard launch, for every block length Triton accepts
+and every row stride of 64 bits. -/
+theorem legal_inputs (N stride : Nat) (ε : ℝ) (hN : BlockSize N)
+    (hs : stride ≤ 18446744073709551615) : (original N stride ε).HasStandardLaunch := by
   have hN' := hN.le
   have pos := hN.pos
   refine (original N stride ε).hasStandardLaunch_of_zero 0 N (by omega) ?_ (fun _ => pos) ?_ ?_ ?_ ?_ ?_

@@ -4,10 +4,9 @@ open VeriTile.Triton
 /-- Independently written, already grouped typed source. Runtime integer
 inputs remain free. Both stored values are fp32 already, as in Triton, where a
 variable assigned a Python float is an fp32 tensor. -/
-def source (Y : RegionName) : ComputeKernel := triton {
+def source (Y : RegionName) : ComputeKernel := triton (Y : *fp32) {
   tl.call_signature
   tl.ports inputs=[], outputs=[Y]
-  tl.region Y = tl.float32
   tl.param a : tl.int64
   tl.param b : tl.int64
   tl.param c : tl.int64

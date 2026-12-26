@@ -12,8 +12,7 @@ namespace VeriTile.Tests.Unsigned32ThroughViews
 
 open VeriTile.Triton
 
-def views (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+def views (U : RegionName) : ComputeKernel := triton (U : *u32) {
   u = tl.load(U + tl.arange(0, 4))
   column = u[:, None]
   a = column + 1

@@ -9,8 +9,7 @@ namespace VeriTile.Tests.DotOperandTypes
 
 open VeriTile.Triton
 
-def halfDot (H : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16
+def halfDot (H : RegionName) : ComputeKernel := triton (H : *bf16) {
   a = tl.load(H + tl.arange(0, 16)[:, None] * 16 + tl.arange(0, 16)[None, :])
   r = tl.dot(a, a)
 }
@@ -22,8 +21,7 @@ example (H : RegionName) : (halfDot H).surfaceBody[1]? = some (.assign .fp32 [16
 
 /-- error: tl.dot: operands of two floating types: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def mixedDot (X H : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, H = tl.bfloat16
+def mixedDot (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *bf16) {
   a = tl.load(H + tl.arange(0, 16)[:, None] * 16 + tl.arange(0, 16)[None, :])
   b = tl.load(X + tl.arange(0, 16)[:, None] * 16 + tl.arange(0, 16)[None, :])
   r = tl.dot(a, b)
@@ -31,8 +29,7 @@ def mixedDot (X H : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.dot: an int32 operand: Triton rejects this (its operands are int8 or floating) -/
 #guard_msgs (error) in
-def wordDot (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def wordDot (I : RegionName) : ComputeKernel := triton (I : *i32) {
   a = tl.load(I + tl.arange(0, 16)[:, None] * 16 + tl.arange(0, 16)[None, :])
   r = tl.dot(a, a)
 }

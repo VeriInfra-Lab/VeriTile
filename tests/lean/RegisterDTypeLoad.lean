@@ -8,14 +8,12 @@ and an arbitrary backend make type erasure observable in these theorems. -/
 namespace VeriTile.Tests.RegisterDTypeLoad
 open VeriTile.Triton FP.Structural
 
-def direct (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.float16
+def direct (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
   target = tl.load(Y + $(0))
   value = tl.load(X + $(0)).to(target.dtype)
 }
 
-def explicit (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.float16
+def explicit (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
   target = tl.load(Y + $(0))
   value = tl.load(X + $(0)).to(tl.float16)
 }
@@ -33,14 +31,14 @@ theorem direct_exec {α : Type} [Inhabited α] (M : Algebra α)
 
 
 /-- Both storage parameters must occur in the load-conversion graph. -/
-def parametric (dtype out_dtype : FloatDType) (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = DTYPE, Y = OUT_DTYPE
+def parametric (dtype out_dtype : FloatDType) (X Y : RegionName) : ComputeKernel :=
+    triton (X : *DTYPE, Y : *OUT_DTYPE) {
   target = tl.load(Y + $(0))
   value = tl.load(X + $(0)).to(target.dtype)
 }
 
-def parametricExplicit (dtype out_dtype : FloatDType) (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = DTYPE, Y = OUT_DTYPE
+def parametricExplicit (dtype out_dtype : FloatDType) (X Y : RegionName) : ComputeKernel :=
+    triton (X : *DTYPE, Y : *OUT_DTYPE) {
   target = tl.load(Y + $(0))
   value = tl.load(X + $(0)).to(OUT_DTYPE)
 }
@@ -48,15 +46,14 @@ def parametricExplicit (dtype out_dtype : FloatDType) (X Y : RegionName) : Compu
 theorem parametric_preserves_both_formats (dtype out_dtype : FloatDType) (X Y : RegionName) :
     parametric dtype out_dtype X Y = parametricExplicit dtype out_dtype X Y := by rfl
 
-def masked (X Y : RegionName) (n B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.float16
+def masked (X Y : RegionName) (n B : Nat) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
   i = tl.arange(0, $(B))
   target = tl.load(Y + i, mask=i < $(n), other=0)
   value = tl.load(X + i, mask=i < $(n), other=0).to(target.dtype)
 }
 
-def maskedExplicit (X Y : RegionName) (n B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.float16
+def maskedExplicit (X Y : RegionName) (n B : Nat) : ComputeKernel :=
+    triton (X : *bf16, Y : *fp16) {
   i = tl.arange(0, $(B))
   target = tl.load(Y + i, mask=i < $(n), other=0)
   value = tl.load(X + i, mask=i < $(n), other=0).to(tl.float16)

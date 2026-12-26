@@ -4,8 +4,7 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.FloatDivisionPromotion
 open VeriTile.Triton
 
-def mixedHalf (X Y : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float16, Y = tl.bfloat16
+def mixedHalf (X Y : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp16, Y : *bf16) {
   x = tl.load(X + tl.arange(0, $(B)))
   y = tl.load(Y + tl.arange(0, $(B)))
   forward = x / y
@@ -35,8 +34,7 @@ example (X Y : RegionName) (B : Nat) :
           (.withPrecision .fp16 .fp32 (.ref .fp16 [B] "x"))
           (.withPrecision .fp16 .fp32 (.castFloat .bf16 .fp16 (.ref .bf16 [B] "y")))))) := rfl
 
-def wideDivision (X Y : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float16, Y = tl.float64
+def wideDivision (X Y : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp16, Y : *fp64) {
   x = tl.load(X + tl.arange(0, $(B)))
   y = tl.load(Y + tl.arange(0, $(B)))
   out = x / y

@@ -9,36 +9,31 @@ lowers exactly like the list form. -/
 namespace VeriTile.Tests.PermuteForms
 open VeriTile.Triton
 
-def listForm (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def listForm (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   v = tl.load(X + tl.arange(0, 16))
   m = tl.reshape(v, [2, 2, 4])
   y = tl.permute(m, [2, 0, 1])
 }
 
-def varargs (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def varargs (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   v = tl.load(X + tl.arange(0, 16))
   m = tl.reshape(v, [2, 2, 4])
   y = tl.permute(m, 2, 0, 1)
 }
 
-def tuple (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def tuple (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   v = tl.load(X + tl.arange(0, 16))
   m = tl.reshape(v, [2, 2, 4])
   y = tl.permute(m, (2, 0, 1))
 }
 
-def transVarargs (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def transVarargs (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   v = tl.load(X + tl.arange(0, 16))
   m = tl.reshape(v, [2, 2, 4])
   y = tl.trans(m, 2, 0, 1)
 }
 
-def transTuple (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def transTuple (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   v = tl.load(X + tl.arange(0, 16))
   m = tl.reshape(v, [2, 2, 4])
   y = tl.trans(m, (2, 0, 1))
@@ -50,15 +45,13 @@ example (X : RegionName) : (transVarargs X).surfaceBody = (listForm X).surfaceBo
 example (X : RegionName) : (transTuple X).surfaceBody = (listForm X).surfaceBody := rfl
 example (X : RegionName) : ∃ e, (listForm X).surfaceBody[2]? = some (.assign .real [4, 2, 2] "y" e) := ⟨_, rfl⟩
 
-def matrixList (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def matrixList (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.permute(m, [1, 0])
 }
 
-def matrixTrans (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def matrixTrans (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   y = tl.trans(m, 1, 0)

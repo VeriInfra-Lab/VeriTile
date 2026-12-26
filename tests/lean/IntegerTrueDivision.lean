@@ -7,8 +7,7 @@ Triton behaviour is recorded in
 namespace VeriTile.Tests.IntegerTrueDivision
 open VeriTile.Triton
 
-def indexOverLiteral (Y : RegionName) : ComputeKernel := triton {
-  tl.region Y = tl.float32
+def indexOverLiteral (Y : RegionName) : ComputeKernel := triton (Y : *fp32) {
   i = tl.arange(0, 4)
   r = i / 2
   tl.store(Y + i, r)
@@ -21,8 +20,7 @@ example (Y : RegionName) :
         (.natToReal (.ref .nat [4] "i"))
         (.castFloat .real .real (.const 2)))))) := rfl
 
-def signedOverIndex (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32, Y = tl.float32
+def signedOverIndex (X Y : RegionName) : ComputeKernel := triton (X : *i32, Y : *fp32) {
   i = tl.arange(0, 4)
   x = tl.load(X + i)
   r = x / i
@@ -36,8 +34,7 @@ example (X Y : RegionName) :
         (.intToReal (.ref .int [4] "x"))
         (.natToReal (.ref .nat [4] "i")))))) := rfl
 
-def floorDivision (Y : RegionName) : ComputeKernel := triton {
-  tl.region Y = tl.int32
+def floorDivision (Y : RegionName) : ComputeKernel := triton (Y : *i32) {
   i = tl.arange(0, 4)
   r = i // 2
   tl.store(Y + i, r)

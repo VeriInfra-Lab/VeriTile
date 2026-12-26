@@ -13,8 +13,7 @@ nothing was run on a GPU). -/
 namespace VeriTile.Tests.TensorDescriptor
 open VeriTile.Triton
 
-def row (X : RegionName) (M : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def row (X : RegionName) (M : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M], strides=[1], block_shape=[4])
   v = d.load([-1])
   d.store([0], tl.abs(v))
@@ -52,8 +51,8 @@ example (X : RegionName) (M : Nat) : (row X M).surfaceBody[2]? = some
 
 /-- Every method, on two and three dimensions, inside a loop, and with the
 positional spelling. -/
-def methods (X I L : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32, L = tl.int64
+def methods (X I L : RegionName) (M N : Nat) : ComputeKernel :=
+    triton (X : *fp32, I : *i32, L : *i64) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   e = tl.make_tensor_descriptor(I, [M, N], [N, 1], [4, 4], padding_option="zero")
   f = tl.make_tensor_descriptor(L, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
@@ -84,85 +83,75 @@ def methods (X I L : RegionName) (M N : Nat) : ComputeKernel := triton {
 /-! ### What Triton rejects, and what the value model cannot say -/
 
 /-- `padding_option="nan"`: a lane outside the tensor reads NaN. -/
-def nanPadding (X : RegionName) (M : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def nanPadding (X : RegionName) (M : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M], strides=[1], block_shape=[4], padding_option="nan")
   v = d.load([-1])
 }
 
 /-- error: tl.make_tensor_descriptor: padding_option must be "zero" or "nan" -/
 #guard_msgs in
-def otherPadding (X : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def otherPadding (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4], padding_option="one")
 }
 
 /-- error: tl.make_tensor_descriptor: the last stride must be the literal 1; Triton rejects another -/
 #guard_msgs in
-def lastStride (X : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def lastStride (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 2], block_shape=[4, 4])
 }
 
 /-- error: tl.make_tensor_descriptor: a block dimension must be a power of 2; Triton rejects another -/
 #guard_msgs in
-def blockThree (X : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def blockThree (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[3, 4])
 }
 
 /-- error: tensor descriptor load: Descriptor block shape must have at least 16 bytes in the last dimension, but got 2 * 4 = 8 bytes -/
 #guard_msgs in
-def narrowBlock (X : RegionName) (M : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def narrowBlock (X : RegionName) (M : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M], strides=[1], block_shape=[2])
   r = d.load([0])
 }
 
 /-- error: tensor descriptor load: a Bool tensor descriptor is not supported; Triton rejects this -/
 #guard_msgs in
-def boolDescriptor (B : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region B = tl.int1
+def boolDescriptor (B : RegionName) (M N : Nat) : ComputeKernel := triton (B : *i1) {
   d = tl.make_tensor_descriptor(B, shape=[M, N], strides=[N, 1], block_shape=[4, 16])
   r = d.load([0, 0])
 }
 
 /-- error: d.load: expected 2 offsets, but got 1 -/
 #guard_msgs in
-def oneOffset (X : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def oneOffset (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   r = d.load([0])
 }
 
 /-- error: tensor descriptor store: the value must have the descriptor's block shape; Triton rejects another -/
 #guard_msgs in
-def storeScalar (X : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def storeScalar (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   d.store([0, 0], 1.0)
 }
 
 /-- error: tensor descriptor atomic_min: Unsupported dtype; Triton rejects this element type -/
 #guard_msgs in
-def atomicMinFloat (X : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def atomicMinFloat (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   d.atomic_min([0, 0], d.load([0, 0]))
 }
 
 /-- error: tensor descriptor atomic_add: Unsupported dtype; Triton rejects this element type -/
 #guard_msgs in
-def atomicAddInt64 (L : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region L = tl.int64
+def atomicAddInt64 (L : RegionName) (M N : Nat) : ComputeKernel := triton (L : *i64) {
   d = tl.make_tensor_descriptor(L, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   d.atomic_add([0, 0], d.load([0, 0]))
 }
 
 /-- error: tensor descriptor atomic_add: the value must have the descriptor's element type; Triton rejects another -/
 #guard_msgs in
-def atomicOtherType (X I : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def atomicOtherType (X I : RegionName) (M N : Nat) : ComputeKernel :=
+    triton (X : *fp32, I : *i32) {
   d = tl.make_tensor_descriptor(I, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   e = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   d.atomic_add([0, 0], e.load([0, 0]))
@@ -170,32 +159,28 @@ def atomicOtherType (X I : RegionName) (M N : Nat) : ComputeKernel := triton {
 
 /-- error: tensor descriptor gather: at least 8 rows are required, but got 4; Triton rejects this -/
 #guard_msgs in
-def gatherFourRows (X : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def gatherFourRows (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[1, 8])
   r = d.gather(tl.arange(0, 4), 0)
 }
 
 /-- error: d.gather: descriptor block must have 1 row; Triton rejects another -/
 #guard_msgs in
-def gatherTwoRowBlock (X : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def gatherTwoRowBlock (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[2, 8])
   r = d.gather(tl.arange(0, 8), 0)
 }
 
 /-- error: tl.make_tensor_descriptor: `d` already names a tensor descriptor; bind each descriptor to its own name -/
 #guard_msgs in
-def boundTwice (X : RegionName) (M N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def boundTwice (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
 }
 
 /-- error: tensor descriptor load: padding option `nan` is not supported for integer blocks; Triton rejects this -/
 #guard_msgs in
-def nanPaddingOnIntegers (X : RegionName) (M : Nat) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def nanPaddingOnIntegers (X : RegionName) (M : Nat) : ComputeKernel := triton (X : *i32) {
   d = tl.make_tensor_descriptor(X, shape=[M], strides=[1], block_shape=[4], padding_option="nan")
   v = d.load([-1])
 }
@@ -206,8 +191,7 @@ def nanPaddingOnIntegers (X : RegionName) (M : Nat) : ComputeKernel := triton {
 `tl.store_tensor_descriptor(d, offsets, value)` of Triton 3.7.1 call
 `d.load(offsets)` and `d.store(offsets, value)`. -/
 
-def rowByFunctions (X : RegionName) (M : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def rowByFunctions (X : RegionName) (M : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M], strides=[1], block_shape=[4])
   v = tl.load_tensor_descriptor(d, [-1])
   tl.store_tensor_descriptor(d, [0], tl.abs(v))
@@ -218,8 +202,7 @@ theorem function_spellings_are_the_methods (X : RegionName) (M : Nat) :
 
 /-- error: tl.load_tensor_descriptor: the first argument must be the name of a tensor descriptor bound by `d = tl.make_tensor_descriptor(…)` -/
 #guard_msgs in
-def loadWithoutDescriptor (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def loadWithoutDescriptor (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   v = tl.load_tensor_descriptor(X + 1, [0])
 }
 

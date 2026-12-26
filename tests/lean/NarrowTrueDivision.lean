@@ -9,14 +9,12 @@ compilation for `sm_90`). The quotient is therefore the same as with an explicit
 namespace VeriTile.Tests.NarrowTrueDivision
 open VeriTile.Triton
 
-def overFloat (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def overFloat (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   i = tl.arange(0, 4)
   r = tl.load(X + i) / 3.0
 }
 
-def overFloatExplicit (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def overFloatExplicit (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   i = tl.arange(0, 4)
   r = tl.load(X + i).to(tl.float32) / 3.0
 }
@@ -32,14 +30,12 @@ example (X : RegionName) :
 example (X : RegionName) :
     (overFloat X).surfaceBody = (overFloatExplicit X).surfaceBody := rfl
 
-def bf16OverFloat (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def bf16OverFloat (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   i = tl.arange(0, 4)
   r = tl.load(X + i) / 0.1
 }
 
-def bf16OverFloatExplicit (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def bf16OverFloatExplicit (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   i = tl.arange(0, 4)
   r = tl.load(X + i).to(tl.float32) / 0.1
 }
@@ -47,14 +43,12 @@ def bf16OverFloatExplicit (X : RegionName) : ComputeKernel := triton {
 example (X : RegionName) :
     (bf16OverFloat X).surfaceBody = (bf16OverFloatExplicit X).surfaceBody := rfl
 
-def floatOver (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def floatOver (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   i = tl.arange(0, 4)
   r = 0.1 / tl.load(X + i)
 }
 
-def floatOverExplicit (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def floatOverExplicit (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   i = tl.arange(0, 4)
   r = 0.1 / tl.load(X + i).to(tl.float32)
 }
@@ -63,14 +57,12 @@ def floatOverExplicit (X : RegionName) : ComputeKernel := triton {
 example (X : RegionName) :
     (floatOver X).surfaceBody = (floatOverExplicit X).surfaceBody := rfl
 
-def overInteger (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def overInteger (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   i = tl.arange(0, 4)
   r = tl.load(X + i) / -2049
 }
 
-def overIntegerExplicit (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def overIntegerExplicit (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   i = tl.arange(0, 4)
   r = tl.load(X + i).to(tl.float32) / -2049
 }

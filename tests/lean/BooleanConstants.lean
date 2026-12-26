@@ -9,8 +9,7 @@ namespace VeriTile.Tests.BooleanConstants
 
 open VeriTile.Triton
 
-def booleans (I U : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, U = tl.uint8
+def booleans (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u8) {
   offs = tl.arange(0, 4)
   i = tl.load(I)
   u = tl.load(U)

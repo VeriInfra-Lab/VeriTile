@@ -16,7 +16,7 @@ theorem rowWiseMax_standard {nCol B : Nat} {pid : Nat}
     (h : (rowWiseMaxIO nCol B).StandardLaunch pid) :
     BlockSize B ∧ nCol ≤ 2147483647 ∧ pid * nCol + B ≤ 2147483648 := by
   standard_facts h => h1 h2 h3 [rowWiseMaxIO, row_wise_maxKernel]
-  exact ⟨⟨h1.1, h1.2⟩, h2, h3.1⟩
+  exact ⟨⟨h1.1, h1.2⟩, by omega, h3.1⟩
 
 theorem rowWiseMax_kernel_noOverflow (nCol B : Nat) (s : BlockState) (hB : BlockSize B) (hn : nCol ≤ 2147483647)
     (hw : s.pid * nCol + B ≤ 2147483648) :
@@ -38,7 +38,7 @@ theorem inlined_standard {nCol B : Nat} {pid : Nat}
     (h : (inlinedIO nCol B).StandardLaunch pid) :
     BlockSize B ∧ nCol ≤ 2147483647 ∧ pid * nCol + B ≤ 2147483648 := by
   standard_facts h => h1 h2 h3 [inlinedIO, rowWiseMaxIO, row_wise_max_inlinedKernel]
-  exact ⟨⟨h1.1, h1.2⟩, h2, h3.1⟩
+  exact ⟨⟨h1.1, h1.2⟩, by omega, h3.1⟩
 
 theorem inlined_kernel_noOverflow (nCol B : Nat) (s : BlockState) (hB : BlockSize B) (hn : nCol ≤ 2147483647)
     (hw : s.pid * nCol + B ≤ 2147483648) :

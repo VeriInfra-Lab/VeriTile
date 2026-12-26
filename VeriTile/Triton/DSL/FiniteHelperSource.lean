@@ -201,6 +201,9 @@ def prepare (stmts : List (TSyntax `tritonStmt)) (externalNames : List String :=
           Macro.throwError "finite helper parameter cannot shadow its function name"
         checkHelper ctx parameter expression
         ctx := { ctx with helpers := ctx.helpers ++ [key helper] }
+    -- The pointer types of the header come before the source's first line.
+    | `(tritonStmt| tl.region $_:ident = $_:tritonDType $[, $_:ident = $_:tritonDType]*) =>
+        body := body ++ [st]
     | _ =>
         started := Bool.true
         body := body ++ [st]

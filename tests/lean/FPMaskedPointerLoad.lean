@@ -7,15 +7,13 @@ covered; erasing types cannot detect these frontend regressions. -/
 namespace FPMaskedPointerLoadTests
 open VeriTile.Triton
 
-def positional (X : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def positional (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp16) {
   offsets = tl.arange(0, $(B))
   ptrs = X + offsets
   copy_ptrs = ptrs
   x = tl.load(copy_ptrs, offsets < $(B), other=0.0)
 }
-def keyword (X : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def keyword (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp16) {
   offsets = tl.arange(0, $(B))
   ptrs = X + offsets
   copy_ptrs = ptrs
@@ -32,8 +30,7 @@ theorem fp16_load_and_zero_conversion (X : RegionName) (B : Nat) :
           (.maskOther (.lt .nat .scalarR (.ref .nat [B] "offsets") (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat B)))
             (.broadcast (.castFloat .real .fp16 (.const 0.0)) [B]))))) := rfl
 
-def bfloatPositional (X : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def bfloatPositional (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *bf16) {
   offsets := tl.arange(0, $(B))
   ptrs := X + offsets
   x := tl.load(ptrs, offsets < $(B), other=0.0)

@@ -6,8 +6,8 @@ open VeriTile.Triton FP.Structural
 
 /-- Both operands acquire their precision before a shape-only view. There is
 no other fp32 operand around the multiply to conceal lost view metadata. -/
-def source (dtype : FloatDType) (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = DTYPE, Y = DTYPE
+def source (dtype : FloatDType) (X Y : RegionName) : ComputeKernel :=
+    triton (X : *DTYPE, Y : *DTYPE) {
   i = tl.arange(0, 2)
   j = tl.arange(0, 4)
   x = tl.load(X + i).to(tl.float32)

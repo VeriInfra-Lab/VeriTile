@@ -49,8 +49,7 @@ theorem unsigned_lowering (x : Nat) : (unsigned x).surfaceBody = [
     .assign .nat [] "value" (.alg (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat x))),
     .assign .nat [] "narrowed" (.alg (Op.natToUnsigned 32 (.ref .nat [] "value")))] := rfl
 
-def loadedSeed (Seeds : RegionName) : ComputeKernel := triton {
-  tl.region Seeds = tl.int64
+def loadedSeed (Seeds : RegionName) : ComputeKernel := triton (Seeds : *i64) {
   seed = tl.load(Seeds + tl.program_id(0)).to(tl.uint32)
   random = tl.rand(seed, tl.arange(0, 4), n_rounds=7)
 }
@@ -66,15 +65,15 @@ theorem loaded_seed_profile (Seeds : RegionName) :
         | .assign _ _ _ (.compute (.alg .fp32 (.rand cfg _ _))) => some cfg
         | _ => none) = some (some ⟨.u32, .i32, 7⟩) := rfl
 
-/-- Without a region declaration, direct unsigned load syntax keeps its
-existing Nat storage channel and still applies the requested modulo width. -/
-def unknownRootLoads (Seeds : RegionName) : ComputeKernel := triton {
+/-- A load through an unsigned pointer keeps its Nat storage and applies the
+requested modulo width. -/
+def unsignedRootLoads (Seeds : RegionName) : ComputeKernel := triton (Seeds : *u64) {
   u32 = tl.load(Seeds + tl.program_id(0)).to(tl.uint32)
   u64 = tl.load(Seeds + tl.program_id(0)).to(tl.uint64)
 }
 
-theorem unknown_root_direct_loads (Seeds : RegionName) :
-    (unknownRootLoads Seeds).surfaceBody =
+theorem unsigned_root_direct_loads (Seeds : RegionName) :
+    (unsignedRootLoads Seeds).surfaceBody =
       [.assign .nat [] "u32" (.alg (Op.natToUnsigned 32
         (.load .nat (.region Seeds (.programId 0)) .none .zero))),
        .assign .nat [] "u64" (.alg (Op.natToUnsigned 64
@@ -82,8 +81,7 @@ theorem unknown_root_direct_loads (Seeds : RegionName) :
 
 /-- Nested loads must keep their signed source channel as well. Splitting a
 seed into a separate assignment would not test the original layer-norm form. -/
-def nestedLoadedSeeds (Seeds : RegionName) : ComputeKernel := triton {
-  tl.region Seeds = tl.int64
+def nestedLoadedSeeds (Seeds : RegionName) : ComputeKernel := triton (Seeds : *i64) {
   direct = tl.rand(tl.load(Seeds + tl.program_id(0)).to(tl.uint32),
     tl.arange(0, 4), n_rounds=7)
   parenthesized = tl.rand((tl.load(Seeds + tl.program_id(0))).to(tl.uint32),
@@ -117,8 +115,7 @@ theorem nested_signed_seed_storage (Seeds : RegionName) :
        nestedRandAssignment Seeds "explicit_parens", nestedRandAssignment Seeds "explicit_functional"] := rfl
 
 /-- The uint64 destination has its own modulo width and source profile. -/
-def nestedLoadedSeeds64 (Seeds : RegionName) : ComputeKernel := triton {
-  tl.region Seeds = tl.int64
+def nestedLoadedSeeds64 (Seeds : RegionName) : ComputeKernel := triton (Seeds : *i64) {
   direct64 = tl.rand(tl.load(Seeds + tl.program_id(0)).to(tl.uint64), tl.arange(0, 4), 7)
   deep64 = tl.rand((((tl.load(Seeds + tl.program_id(0))))).to(tl.uint64), tl.arange(0, 4), 7)
   functional64 = tl.rand(tl.cast(((tl.load(Seeds + tl.program_id(0)))), tl.uint64),
@@ -138,8 +135,8 @@ theorem nested_signed_seed64_storage (Seeds : RegionName) :
        nestedRandAssignment64 Seeds "functional64"] := rfl
 
 /-- Direct stores must receive the same load/cast annotation as assignments. -/
-def directlyStoredRandom (Seeds Out : RegionName) : ComputeKernel := triton {
-  tl.region Seeds = tl.int64
+def directlyStoredRandom (Seeds Out : RegionName) : ComputeKernel :=
+    triton (Seeds : *i64, Out : *fp32) {
   tl.store(Out + tl.arange(0, 4),
     tl.rand(tl.load(Seeds + tl.program_id(0)).to(tl.uint32),
       tl.arange(0, 4), n_rounds=7))
@@ -154,8 +151,7 @@ theorem direct_store_retains_signed_seed (Seeds Out : RegionName) :
           (.castNatToInt (.arange 4))))) .none] := rfl
 
 /-- Conditions are a separate expression entry point from assignment RHSs. -/
-def unsignedLoadCondition (Seeds : RegionName) : ComputeKernel := triton {
-  tl.region Seeds = tl.int64
+def unsignedLoadCondition (Seeds : RegionName) : ComputeKernel := triton (Seeds : *i64) {
   if tl.load(Seeds + tl.program_id(0)).to(tl.uint32) != $((0 : Nat)) {
     selected = $((1 : Nat))
   }
@@ -303,7 +299,7 @@ def changedOffsets (seed : Int) : ComputeKernel := triton {
 #axiomsClean VeriTile.Bench.Tests.UnsignedIntegerCast.signed_exec
 #axiomsClean VeriTile.Bench.Tests.UnsignedIntegerCast.loaded_seed_storage
 #axiomsClean VeriTile.Bench.Tests.UnsignedIntegerCast.loaded_seed_profile
-#axiomsClean VeriTile.Bench.Tests.UnsignedIntegerCast.unknown_root_direct_loads
+#axiomsClean VeriTile.Bench.Tests.UnsignedIntegerCast.unsigned_root_direct_loads
 #axiomsClean VeriTile.Bench.Tests.UnsignedIntegerCast.updates_preserve_unrelated_profile
 #axiomsClean VeriTile.Bench.Tests.UnsignedIntegerCast.nested_signed_seed_storage
 #axiomsClean VeriTile.Bench.Tests.UnsignedIntegerCast.nested_signed_seed64_storage

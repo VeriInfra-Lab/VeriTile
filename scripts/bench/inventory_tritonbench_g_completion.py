@@ -60,6 +60,7 @@ def input_files():
         'verification_round.md', 'review_criteria.md', 'completion_audit.md',
         'proof_blockers.md', 'README.md')}
     files |= {ROOT / p for p in ('scripts/bench/port_layout.py', 'scripts/bench/audit_source.py',
+        'scripts/bench/pointer_header.py',
         'scripts/bench/check_proof_gap_manifest.py', 'scripts/bench/coverage_review.py',
         'scripts/bench/inventory_tritonbench_g_completion.py', 'scripts/kernel-manifest.tsv',
         'VeriTile/Triton/DSL/RandomProfile.lean')}

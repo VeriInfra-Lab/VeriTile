@@ -154,18 +154,18 @@ example (left right : Int) (choose : Bool) :
     finalRandProfile? (tlBranchSameProfile left right choose) = some ⟨.i32, .i32, 10⟩ := rfl
 
 -- Both argument loads must remain visible to the kernel's region metadata.
-def signedLoads (seed_mem offset_mem : Region .int) : ComputeKernel := triton {
-  tl.region seed_mem = tl.int64, offset_mem = tl.int64
+def signedLoads (seed_mem offset_mem : Region .int) : ComputeKernel :=
+    triton (seed_mem : *i64, offset_mem : *i64) {
   random = tl.rand(tl.load(seed_mem + 0), tl.load(offset_mem + tl.arange(0, 32)))
 }
 
-def signed32Loads (seed_mem offset_mem : Region .int) : ComputeKernel := triton {
-  tl.region seed_mem = tl.int32, offset_mem = tl.int32
+def signed32Loads (seed_mem offset_mem : Region .int) : ComputeKernel :=
+    triton (seed_mem : *i32, offset_mem : *i32) {
   random = tl.rand(tl.load(seed_mem + 0), tl.load(offset_mem + tl.arange(0, 32)))
 }
 
-def unsignedLoads (seed_mem offset_mem : Region .nat) : ComputeKernel := triton {
-  tl.region seed_mem = tl.uint32, offset_mem = tl.uint64
+def unsignedLoads (seed_mem offset_mem : Region .nat) : ComputeKernel :=
+    triton (seed_mem : *u32, offset_mem : *u64) {
   random = tl.rand(tl.load(seed_mem + 0), tl.load(offset_mem + tl.arange(0, 32)))
 }
 

@@ -9,8 +9,7 @@ set_option maxHeartbeats 2000000
 
 set_option hygiene false in
 macro "registerCast%" "[" dt:tritonDType "]" : term =>
-  `(fun (X : RegionName) => triton {
-    tl.region X = $dt
+  `(fun (X : RegionName) => triton (X : *$dt) {
     g = tl.load(X)
     zero = float(0)
     z = (zero).to(g.dtype)
@@ -18,8 +17,7 @@ macro "registerCast%" "[" dt:tritonDType "]" : term =>
 
 set_option hygiene false in
 macro "explicitCast%" "[" dt:tritonDType "]" : term =>
-  `(fun (X : RegionName) => triton {
-    tl.region X = $dt
+  `(fun (X : RegionName) => triton (X : *$dt) {
     g = tl.load(X)
     zero = float(0)
     z = (zero).to($dt:tritonDType)
@@ -36,8 +34,7 @@ theorem all_register_casts :
     registerCast%[tl.float8e5] = explicitCast%[tl.float8e5] :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-def wideWhere (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float64
+def wideWhere (X : RegionName) : ComputeKernel := triton (X : *fp64) {
   g = tl.load(X)
   y = tl.where(true, g, g)
   out = y + y
@@ -63,8 +60,7 @@ theorem where_preserves_fp64 {α : Type} [Inhabited α] (M : Algebra α) (value 
   funext i
   rfl
 
-def mixedWhere (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16, Y = tl.bfloat16
+def mixedWhere (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *bf16) {
   x = tl.load(X)
   y = tl.load(Y)
   out = tl.where(true, x, y)

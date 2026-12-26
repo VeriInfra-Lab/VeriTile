@@ -47,20 +47,17 @@ def oneCount : ComputeKernel := triton {
   count = tl.sum(flags)
 }
 
-def signedIndices (input : Region .int) : ComputeKernel := triton {
-  tl.region input = tl.int64
+def signedIndices (input : Region .int) : ComputeKernel := triton (input : *i64) {
   values = tl.load(input + tl.arange(0, 4))
   indices = tl.argmax(values, 0, tie_break_left=True)
 }
 
-def signed32Indices (input : Region .int) : ComputeKernel := triton {
-  tl.region input = tl.int32
+def signed32Indices (input : Region .int) : ComputeKernel := triton (input : *i32) {
   values = tl.load(input + tl.arange(0, 4))
   indices = tl.argmax(values, 0)
 }
 
-def signed8Indices (input : Region .int) : ComputeKernel := triton {
-  tl.region input = tl.int8
+def signed8Indices (input : Region .int) : ComputeKernel := triton (input : *i8) {
   values = tl.load(input + tl.arange(0, 4))
   indices = tl.argmax(values, 0)
 }
@@ -86,32 +83,28 @@ def unsupportedExplicitDType : ComputeKernel := triton {
 
 /-- error: tl.argmax: only literal True leftmost tie breaking is supported -/
 #guard_msgs in
-def unsupportedTie (input : Region .int) : ComputeKernel := triton {
-  tl.region input = tl.int32
+def unsupportedTie (input : Region .int) : ComputeKernel := triton (input : *i32) {
   values = tl.load(input + tl.arange(0, 4))
   indices = tl.argmax(values, 0, tie_break_left=False)
 }
 
 /-- error: tl.argmax: Triton requires an axis argument -/
 #guard_msgs in
-def unsupportedImplicitAxis (input : Region .int) : ComputeKernel := triton {
-  tl.region input = tl.int32
+def unsupportedImplicitAxis (input : Region .int) : ComputeKernel := triton (input : *i32) {
   values = tl.load(input + tl.arange(0, 4))
   indices = tl.argmax(values[None, :])
 }
 
 /-- error: tl.argmin: Triton requires an axis argument -/
 #guard_msgs in
-def argminWithoutAxis (input : Region .int) : ComputeKernel := triton {
-  tl.region input = tl.int32
+def argminWithoutAxis (input : Region .int) : ComputeKernel := triton (input : *i32) {
   values = tl.load(input + tl.arange(0, 4))
   indices = tl.argmin(values)
 }
 
 /-- error: tl.argmax: Triton requires an axis argument -/
 #guard_msgs in
-def argmaxVectorWithoutAxis (input : Region .int) : ComputeKernel := triton {
-  tl.region input = tl.int32
+def argmaxVectorWithoutAxis (input : Region .int) : ComputeKernel := triton (input : *i32) {
   values = tl.load(input + tl.arange(0, 4))
   indices = tl.argmax(values, tie_break_left=True)
 }

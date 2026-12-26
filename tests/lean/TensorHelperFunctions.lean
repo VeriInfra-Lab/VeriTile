@@ -13,8 +13,7 @@ function's definition in `triton/language` and what it compiles to
 namespace VeriTile.Tests.TensorHelperFunctions
 open VeriTile.Triton
 
-def shapes (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def shapes (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   y = tl.load(Y + o)
@@ -54,8 +53,8 @@ example (X Y : RegionName) : (shapes X Y).surfaceBody[6]? = some
 example (X Y : RegionName) : (shapes X Y).surfaceBody[7]? = some
     (.assign .nat [4] "r5" (.alg (.ref .nat [4] "o"))) := rfl
 
-def integers (I L U B : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, L = tl.int64, U = tl.uint8, B = tl.int1
+def integers (I L U B : RegionName) : ComputeKernel :=
+    triton (I : *i32, L : *i64, U : *u8, B : *i1) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   l = tl.load(L + o)
@@ -119,8 +118,7 @@ example : TileShape.bitFold BitReduceOp.or.eval (fun k : Fin 3 => [5, 3, 6][k]) 
 
 /-! ### `tl.topk`, `tl.histogram`, `tl.swizzle2d` -/
 
-def ordered (X I B : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32, B = tl.int1
+def ordered (X I B : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32, B : *i1) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   i = tl.load(I + o)
@@ -192,8 +190,7 @@ example : swizzled.surfaceBody = swizzledByHand.surfaceBody := rfl
 
 /-! ### `tl.bitonic_merge`, `tl.gather` -/
 
-def moved (X I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def moved (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   i = tl.load(I + o)
@@ -260,98 +257,85 @@ example (x : Tile .int [4]) (i : Tile .int [2]) (h0 : i.data (0, PUnit.unit) = 4
 
 /-- error: tl.squeeze: axis `0` does not have size 1; Triton rejects this -/
 #guard_msgs in
-def squeezeWide (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def squeezeWide (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 4))
   r = tl.squeeze(x, 0)
 }
 
 /-- error: tl.cat: only can_reorder=False is modeled; with can_reorder=True Triton 3.7.1 does not preserve the element order -/
 #guard_msgs in
-def catReordered (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def catReordered (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 4))
   r = tl.cat(x, x, can_reorder=True)
 }
 
 /-- error: tl.cat: dtype mismatch; Triton rejects this -/
 #guard_msgs in
-def catMixed (I L : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, L = tl.int64
+def catMixed (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   o = tl.arange(0, 4)
   r = tl.cat(tl.load(I + o), tl.load(L + o))
 }
 
 /-- error: tl.xor_sum: only supported for integers; Triton rejects this -/
 #guard_msgs in
-def xorFloat (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def xorFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.xor_sum(tl.load(X + tl.arange(0, 4)))
 }
 
 /-- error: tl.umulhi: Triton takes int32, int64, uint32 and uint64 operands -/
 #guard_msgs in
-def umulhiNarrow (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint8
+def umulhiNarrow (U : RegionName) : ComputeKernel := triton (U : *u8) {
   u = tl.load(U + tl.arange(0, 4))
   r = tl.umulhi(u, u)
 }
 
 /-- error: tl.assume condition: shape mismatch -/
 #guard_msgs in
-def assumeTensor (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def assumeTensor (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
   tl.assume(i > 0)
 }
 
 /-- error: tl.topk: k must be a power of two, at least 2; Triton 3.7.1 rejects k = 1 and rounds another k down -/
 #guard_msgs in
-def topkThree (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def topkThree (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.topk(tl.load(X + tl.arange(0, 4)), 3)
 }
 
 /-- error: tl.histogram: histogram only supports integer input -/
 #guard_msgs in
-def histogramFloat (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def histogramFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.histogram(tl.load(X + tl.arange(0, 4)), 4)
 }
 
 /-- error: tl.histogram: the number of bins must be a power of two; Triton rejects another -/
 #guard_msgs in
-def histogramThree (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def histogramThree (I : RegionName) : ComputeKernel := triton (I : *i32) {
   r = tl.histogram(tl.load(I + tl.arange(0, 4)), 3)
 }
 
 /-- error: tl.bitonic_merge: dim -1 is not the last dimension 0; Triton rejects this -/
 #guard_msgs in
-def mergeNegativeDim (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def mergeNegativeDim (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.bitonic_merge(tl.load(X + tl.arange(0, 4)), -1)
 }
 
 /-- error: tl.bitonic_merge: the last dimension must be at least 2; Triton rejects a single lane -/
 #guard_msgs in
-def mergeOneLane (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def mergeOneLane (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.bitonic_merge(tl.reshape(tl.load(X + tl.arange(0, 4)), [4, 1]))
 }
 
 /-- error: tl.gather: a Bool index is not supported -/
 #guard_msgs in
-def gatherBoolIndex (X B : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, B = tl.int1
+def gatherBoolIndex (X B : RegionName) : ComputeKernel := triton (X : *fp32, B : *i1) {
   o = tl.arange(0, 4)
   r = tl.gather(tl.load(X + o), tl.load(B + o), 0)
 }
 
 /-- error: tl.gather: every index dimension other than `axis` must match the source's; Triton rejects another -/
 #guard_msgs in
-def gatherShape (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def gatherShape (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 4))
   r = tl.gather(tl.reshape(x, [2, 2]), tl.reshape(tl.arange(0, 8), [4, 2]), 1)
 }
@@ -374,14 +358,12 @@ example : tensorOfUint64 = fullUint64 := rfl
 
 /-- An integer from 2^31 up to 2^32 is unsigned, so `tl.umulhi` with a uint32
 tensor works at 32 bits. -/
-def highOfUint32 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32
+def highOfUint32 (X : RegionName) : ComputeKernel := triton (X : *u32) {
   x = tl.load(X + tl.arange(0, 4))
   h = tl.umulhi(tl.to_tensor(3449720151), x)
 }
 
-def highWritten (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32
+def highWritten (X : RegionName) : ComputeKernel := triton (X : *u32) {
   x = tl.load(X + tl.arange(0, 4))
   h = tl.umulhi(tl.full([], 3449720151, tl.uint32), x)
 }
@@ -394,20 +376,17 @@ def tensorOfTooLarge : ComputeKernel := triton { x = tl.to_tensor(18446744073709
 
 /-! ### `sanitize_overflow` -/
 
-def product (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32
+def product (X : RegionName) : ComputeKernel := triton (X : *u32) {
   x = tl.load(X + tl.arange(0, 4))
   y = tl.mul(x, 3)
 }
 
-def productSanitized (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32
+def productSanitized (X : RegionName) : ComputeKernel := triton (X : *u32) {
   x = tl.load(X + tl.arange(0, 4))
   y = tl.mul(x, 3, sanitize_overflow=True)
 }
 
-def productUnsanitized (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32
+def productUnsanitized (X : RegionName) : ComputeKernel := triton (X : *u32) {
   x = tl.load(X + tl.arange(0, 4))
   y = tl.mul(x, 3, sanitize_overflow=False)
 }
@@ -424,15 +403,13 @@ example (X : RegionName) :
       (Op.natFit ⟨IntType.u32, FitKind.checked⟩
         (Op.mul NumericDType.nat Broadcast.scalarR (Op.ref .nat [4] "x") (Op.constNat 3))))) := ⟨rfl, rfl⟩
 
-def wideSum (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int64
+def wideSum (X : RegionName) : ComputeKernel := triton (X : *i64) {
   x = tl.load(X + tl.arange(0, 4))
   y = tl.add(x, 3)
   z = tl.sub(x, 3)
 }
 
-def wideSumUnsanitized (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int64
+def wideSumUnsanitized (X : RegionName) : ComputeKernel := triton (X : *i64) {
   x = tl.load(X + tl.arange(0, 4))
   y = tl.add(x, 3, sanitize_overflow=False)
   z = tl.sub(x, 3, sanitize_overflow=False)
@@ -443,8 +420,7 @@ example (X : RegionName) : wideSumUnsanitized X = wideSum X := rfl
 
 /-- error: sanitize_overflow takes True or False -/
 #guard_msgs in
-def productMaybe (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32
+def productMaybe (X : RegionName) : ComputeKernel := triton (X : *u32) {
   x = tl.load(X + tl.arange(0, 4))
   y = tl.mul(x, 3, sanitize_overflow=Maybe)
 }

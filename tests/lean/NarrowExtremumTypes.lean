@@ -8,8 +8,7 @@ Triton behaviour is recorded in
 namespace VeriTile.Tests.NarrowExtremumTypes
 open VeriTile.Triton
 
-def bf16Literal (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def bf16Literal (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
   r = tl.maximum(x, 0.0)
 }
@@ -21,8 +20,7 @@ example (X : RegionName) :
         (.withPrecision .fp32 .fp32 (.castFloat .bf16 .fp32 (.ref .bf16 [] "x")))
         (.constFloat .fp32 0.0)))) := rfl
 
-def bf16Pair (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.bfloat16
+def bf16Pair (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   x = tl.load(X)
   y = tl.load(Y)
   r = tl.minimum(x, y)
@@ -35,8 +33,7 @@ example (X Y : RegionName) :
         (.withPrecision .fp32 .fp32 (.castFloat .bf16 .fp32 (.ref .bf16 [] "x")))
         (.withPrecision .fp32 .fp32 (.castFloat .bf16 .fp32 (.ref .bf16 [] "y")))))) := rfl
 
-def fp16Literal (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def fp16Literal (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   x = tl.load(X)
   r = tl.minimum(x, 1.0)
 }
@@ -48,8 +45,7 @@ example (X : RegionName) :
         (.withPrecision .fp32 .fp32 (.castFloat .fp16 .fp32 (.ref .fp16 [] "x")))
         (.constFloat .fp32 1.0)))) := rfl
 
-def fp16Pair (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16, Y = tl.float16
+def fp16Pair (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *fp16) {
   x = tl.load(X)
   y = tl.load(Y)
   r = tl.maximum(x, y)
@@ -60,8 +56,7 @@ example (X Y : RegionName) :
     (fp16Pair X Y).surfaceBody[2]? = some (.assign .fp16 [] "r"
       (.alg (.maximumFloat .fp16 .nil (.ref .fp16 [] "x") (.ref .fp16 [] "y")))) := rfl
 
-def bf16Operator (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def bf16Operator (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
   r = x + 1
 }

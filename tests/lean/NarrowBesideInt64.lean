@@ -19,8 +19,7 @@ namespace VeriTile.Tests.NarrowBesideInt64
 
 open VeriTile.Triton
 
-def wide (F L O : RegionName) : ComputeKernel := triton {
-  tl.region F = tl.float16, L = tl.int64, O = tl.float16
+def wide (F L O : RegionName) : ComputeKernel := triton (F : *fp16, L : *i64, O : *fp16) {
   f = tl.load(F)
   l = tl.load(L)
   sum = f + l
@@ -58,8 +57,7 @@ example (F L O : RegionName) : (wide F L O).surfaceBody[6]? = some (.store .fp16
     (.alg (.castFloat .real .fp16 (.withPrecision .real .fp64 (.intToReal
       (.intFit ⟨IntType.i64, .checked⟩ (.add .int .nil (.ref .int [] "l") (.constInt 1))))))) .none) := rfl
 
-def others (F L : RegionName) : ComputeKernel := triton {
-  tl.region F = tl.float16, L = tl.int64
+def others (F L : RegionName) : ComputeKernel := triton (F : *fp16, L : *i64) {
   o = tl.arange(0, 4)
   f = tl.load(F + o)
   l = tl.load(L + o)
@@ -86,16 +84,14 @@ example (F L : RegionName) : ∃ e, (others F L).surfaceBody[6]? =
 
 /-- error: integer-to-float cast requires an explicit FP32 or FP64 destination -/
 #guard_msgs in
-def int64ToBF16 (L : RegionName) : ComputeKernel := triton {
-  tl.region L = tl.int64
+def int64ToBF16 (L : RegionName) : ComputeKernel := triton (L : *i64) {
   l = tl.load(L)
   r = l.to(tl.bfloat16)
 }
 
 /-- error: integer-to-float cast requires an explicit FP32 or FP64 destination -/
 #guard_msgs in
-def int64StoreBF16 (L O : RegionName) : ComputeKernel := triton {
-  tl.region L = tl.int64, O = tl.bfloat16
+def int64StoreBF16 (L O : RegionName) : ComputeKernel := triton (L : *i64, O : *bf16) {
   l = tl.load(L)
   tl.store(O, l)
 }

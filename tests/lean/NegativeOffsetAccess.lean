@@ -13,9 +13,7 @@ open VeriTile.Triton
 abbrev ref (d : TileDType) (n : String) : Op d [] := .ref d [] n
 
 /-- Program 0 reads the element before `X`. -/
-def before (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def before (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   pid = tl.program_id(0)
   a = pid - 1
   v = tl.load(X + a)
@@ -23,9 +21,7 @@ def before (X Y : RegionName) : ComputeKernel := triton {
 }
 
 /-- The same read under a mask that drops the lanes before the tensor. -/
-def masked (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def masked (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   pid = tl.program_id(0)
   a = pid - 1
   v = tl.load(X + a, mask=a >= 0, other=0.0)
@@ -98,27 +94,21 @@ example (X Y : RegionName) (s : BlockState) (hp : s.pids 0 = 0) :
 value, and only an access through the pointer checks the address. -/
 
 /-- The pointer steps one element below `X`; the read is one element above it. -/
-def backAndForth (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def backAndForth (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   p = X - 1
   v = tl.load(p + 1)
   tl.store(Y, v)
 }
 
 /-- The same pointer read where it points. -/
-def belowTensor (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def belowTensor (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   p = X - 1
   v = tl.load(p)
   tl.store(Y, v)
 }
 
 /-- A pointer two below `X`, read under a mask that keeps the lanes inside. -/
-def maskedPointer (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def maskedPointer (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   i = tl.arange(0, 4)
   p = X - 2
   v = tl.load(p + i, mask=i >= 2, other=0.0)
@@ -126,9 +116,7 @@ def maskedPointer (X Y : RegionName) : ComputeKernel := triton {
 }
 
 /-- A pointer formed from a signed program offset. -/
-def programPointer (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def programPointer (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   pid = tl.program_id(0)
   p = X + (pid - 1)
   v = tl.load(p + 1)
@@ -220,9 +208,7 @@ before the tensor has no value. The GPU results are in
 `experiments/triton_differential/README.md`. -/
 
 /-- The block moves to offset `-1` and back to `0`. -/
-def blockBackAndForth (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def blockBackAndForth (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   bp = tl.make_block_ptr(base=X, shape=(8,), strides=(1,), offsets=(1,), block_shape=(4,), order=(0,))
   bp = tl.advance(bp, (-2,))
   bp = tl.advance(bp, (1,))
@@ -231,18 +217,14 @@ def blockBackAndForth (X Y : RegionName) : ComputeKernel := triton {
 }
 
 /-- The block starts one element before the tensor and is read unchecked. -/
-def blockBelow (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def blockBelow (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   bp = tl.make_block_ptr(base=X, shape=(8,), strides=(1,), offsets=(-1,), block_shape=(4,), order=(0,))
   v = tl.load(bp)
   tl.store(Y + tl.arange(0, 4), v)
 }
 
 /-- The block moves two elements before the tensor; the check pads them. -/
-def blockLowPad (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def blockLowPad (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   bp = tl.make_block_ptr(base=X, shape=(8,), strides=(1,), offsets=(2,), block_shape=(4,), order=(0,))
   bp = tl.advance(bp, (-4,))
   v = tl.load(bp, boundary_check=(0,), padding_option="zero")
@@ -250,25 +232,20 @@ def blockLowPad (X Y : RegionName) : ComputeKernel := triton {
 }
 
 /-- A checked store skips the lanes before the tensor. -/
-def blockLowSkip (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def blockLowSkip (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   bp = tl.make_block_ptr(base=X, shape=(8,), strides=(1,), offsets=(-2,), block_shape=(4,), order=(0,))
   tl.store(bp, tl.full([4], 7.0, tl.float32), boundary_check=(0,))
 }
 
 /-- The base is a pointer one element below the tensor. -/
-def blockNegBase (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def blockNegBase (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   bp = tl.make_block_ptr(base=X - 1, shape=(8,), strides=(1,), offsets=(1,), block_shape=(4,), order=(0,))
   v = tl.load(bp)
   tl.store(Y + tl.arange(0, 4), v)
 }
 
 /-- An offset that a program makes negative. -/
-def blockProgramOffset (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def blockProgramOffset (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   pid = tl.program_id(0)
   bp = tl.make_block_ptr(base=X, shape=(8,), strides=(1,), offsets=(pid - 2,), block_shape=(4,), order=(0,))
   v = tl.load(bp, boundary_check=(0,), padding_option="zero")

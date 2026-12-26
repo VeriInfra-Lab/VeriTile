@@ -9,13 +9,12 @@ syntax "finiteHelperSource%" "[" tritonDType "]" : term
 set_option hygiene false in
 macro_rules
   | `(finiteHelperSource%[$storage:tritonDType]) =>
-    `(fun (input : RegionName) => triton {
+    `(fun (input : RegionName) => triton (input : *$storage) {
       tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
       tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
       tl.source_helper isfinite_func(x) {
         return (_isfinited(x) if x.dtype.is_fp64() else _finitef(x.to(tl.float32)))
       }
-      tl.region input = $storage
       in0 = tl.load(input + tl.arange(0, 4))
       out0 = isfinite_func(in0)
     })
@@ -39,13 +38,11 @@ theorem bfloat16_dispatch_retains_widening (input : RegionName) :
       (.assign .bool [4] "out0" (.isFinite .fp32
         (.compute (.alg .fp32 (.castFloat .bf16 .real (.ref .bf16 [4] "in0")))))) := rfl
 
-def typeSpelling (input : RegionName) := triton {
-  tl.region input = tl.float64
+def typeSpelling (input : RegionName) := triton (input : *fp64) {
   value = tl.load(input).to(input.type.element_ty)
 }
 
-def dtypeSpelling (input : RegionName) := triton {
-  tl.region input = tl.float64
+def dtypeSpelling (input : RegionName) := triton (input : *fp64) {
   value = tl.load(input).to(input.dtype.element_ty)
 }
 

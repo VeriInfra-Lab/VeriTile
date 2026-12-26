@@ -22,10 +22,8 @@ def kernel (x y : RegionName) (MODE : Nat) : ComputeKernel :=
 /-- Compare the complete lowered source against an explicitly named libdevice
 call. In particular a `tl.tanh` call cannot pass as the imported intrinsic. -/
 def explicitKernel (x y : RegionName) (MODE : Nat) : ComputeKernel :=
-  triton {
+  triton (x : *fp32, y : *fp32) {
     tl.call_signature
-    tl.region x = tl.float32
-    tl.region y = tl.float32
     value = tl.load(x)
     if MODE == 0 {
         value = tl.extra.cuda.libdevice.tanh(value)

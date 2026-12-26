@@ -42,6 +42,26 @@ def actual_jit(X):
         with self.assertRaisesRegex(ValueError, 'not a Python JIT'):
             source.python_audit_kernel_body(python, selected.replace('target: actual_jit', 'target: typo'))
 
+    def test_pointer_header_reads_as_the_declarations_of_the_body(self):
+        header = """def k (X Y : RegionName) := triton (X : *fp32,
+    Y : *i64) {
+  v = tl.load(X)
+}
+-- triton (Z : *fp16) {
+"""
+        written = """def k (X Y : RegionName) := triton {
+  tl.region X = tl.float32, Y = tl.int64
+  v = tl.load(X)
+}
+"""
+        self.assertEqual(source.lean_first_triton_body(header).split(), source.lean_first_triton_body(written).split())
+        self.assertEqual(len(source.lean_triton_bodies(header)), 1)
+        self.assertEqual(source.declared_region_dtypes(source.lean_first_triton_body(header)),
+                         {'X': {'tl.float32'}, 'Y': {'tl.int64'}})
+        self.assertEqual(source.lean_first_preamble(header), source.lean_first_preamble(written))
+        with self.assertRaisesRegex(ValueError, 'Unknown pointer element type'):
+            source.lean_first_triton_body('triton (X : *f32) { v = tl.load(X) }')
+
     def test_source_selectors_fail_closed(self):
         body = 'def actual : ComputeKernel := triton { x = tl.load(X) }\n'
         for header, diagnostic in [

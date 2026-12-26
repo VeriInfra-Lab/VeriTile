@@ -9,13 +9,15 @@ namespace FPDualOutputTests
 open VeriTile Triton FP.Structural
 open scoped VeriTile.Spec
 
-def forwardKernel (xReg mReg vReg : RegionName) : ComputeKernel := triton {
+def forwardKernel (xReg mReg vReg : RegionName) : ComputeKernel :=
+    triton (xReg : *fp32, mReg : *bf16, vReg : *bf16) {
   x := tl.load($(xReg))
   tl.store($(mReg), (x).to(tl.bfloat16))
   tl.store($(vReg), (x).to(tl.bfloat16))
 }
 
-def reverseKernel (xReg mReg vReg : RegionName) : ComputeKernel := triton {
+def reverseKernel (xReg mReg vReg : RegionName) : ComputeKernel :=
+    triton (xReg : *fp32, mReg : *bf16, vReg : *bf16) {
   x := tl.load($(xReg))
   tl.store($(vReg), (x).to(tl.bfloat16))
   tl.store($(mReg), (x).to(tl.bfloat16))
@@ -44,7 +46,8 @@ private theorem reordered : IO₁ₓ₂Equiv forwardIO reverseIO := by
     by simp [IO₁ₓ₂PrivateScratch, reverseIO, forwardIO], ?_⟩
   intro α _ M _ s
   simp [forwardIO, reverseIO, forwardKernel, reverseKernel,
-    ComputeKernel.surfaceBody, FP.Structural.exec, run, step, evalExpr, evalOp_unfold, store,
+    ComputeKernel.surfaceBody, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold, store,
+    Option.bind,
     ofFloat, toFloat, TileShape.allIndices, State.write, IO₁ₓ₂Outputs, IO₁ₓ₂Frame]
   constructor <;> intro r o hm hv
   all_goals
@@ -163,7 +166,8 @@ example : FP.GuardExpression.Expr.eval M (fun _ : Unit => 4)
 example : FP.GuardExpression.Expr.eval M (fun _ : Unit => 4)
     (.fromNat (some .fp32) 9) = 9 := rfl
 
-private def changedKernel (xReg mReg vReg : RegionName) : ComputeKernel := triton {
+private def changedKernel (xReg mReg vReg : RegionName) : ComputeKernel :=
+    triton (xReg : *fp32, mReg : *bf16, vReg : *bf16) {
   x := tl.load($(xReg))
   tl.store($(mReg), (x).to(tl.bfloat16))
   tl.store($(vReg), ((x).to(tl.bfloat16)).to(tl.bfloat16))

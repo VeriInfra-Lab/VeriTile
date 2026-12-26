@@ -17,7 +17,8 @@ namespace FA1Score
 /-- FA-1 score block with ALiBi bias. This is a typed surface-shape smoke test:
 `scores = QKᵀ * scale - slope * |offs_m - offs_n|`. -/
 def alibiScoreSmokeKernel (qReg kReg scoreReg : RegionName)
-    (M Bk D : Nat) (scale slope : ℝ) : ComputeKernel := triton {
+    (M Bk D : Nat) (scale slope : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, scoreReg : *fp32) {
   pid    := tl.program_id(0)
   offs_m := pid * $(M) + tl.arange(0, $(M))
   offs_n := tl.arange(0, $(Bk))
@@ -37,7 +38,8 @@ def alibiScoreSmokeKernel (qReg kReg scoreReg : RegionName)
 
 /-- FA-1 score block with a symmetric sliding-window mask. -/
 def slidingWindowScoreSmokeKernel (qReg kReg scoreReg : RegionName)
-    (M Bk D window : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (M Bk D window : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, scoreReg : *fp32) {
   pid    := tl.program_id(0)
   offs_m := pid * $(M) + tl.arange(0, $(M))
   offs_n := tl.arange(0, $(Bk))
@@ -57,7 +59,8 @@ def slidingWindowScoreSmokeKernel (qReg kReg scoreReg : RegionName)
 
 /-- FA-1 score block with Gemma-style softcap. -/
 def softcapScoreSmokeKernel (qReg kReg scoreReg : RegionName)
-    (M Bk D : Nat) (scale softcap : ℝ) : ComputeKernel := triton {
+    (M Bk D : Nat) (scale softcap : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, scoreReg : *fp32) {
   pid    := tl.program_id(0)
   offs_m := pid * $(M) + tl.arange(0, $(M))
   offs_n := tl.arange(0, $(Bk))
@@ -77,7 +80,8 @@ def softcapScoreSmokeKernel (qReg kReg scoreReg : RegionName)
 /-- FA-1 forward with ALiBi score bias inside the online-softmax loop. -/
 def fa1ForwardKernelAlibi
     (qReg kReg vReg outReg : RegionName)
-    (M D Bk numKVBlocks : Nat) (scale slope : ℝ) : ComputeKernel := triton {
+    (M D Bk numKVBlocks : Nat) (scale slope : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid    := tl.program_id(0)
   offs_m := pid * $(M) + tl.arange(0, $(M))
   offs_d := tl.arange(0, $(D))
@@ -115,7 +119,8 @@ def fa1ForwardKernelAlibi
 /-- FA-1 forward with a symmetric sliding-window score mask. -/
 def fa1ForwardKernelSlidingWindow
     (qReg kReg vReg outReg : RegionName)
-    (M D Bk numKVBlocks window : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (M D Bk numKVBlocks window : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid    := tl.program_id(0)
   offs_m := pid * $(M) + tl.arange(0, $(M))
   offs_d := tl.arange(0, $(D))
@@ -154,7 +159,8 @@ def fa1ForwardKernelSlidingWindow
 /-- FA-1 forward with Gemma-style softcap applied to scores before softmax. -/
 def fa1ForwardKernelSoftcap
     (qReg kReg vReg outReg : RegionName)
-    (M D Bk numKVBlocks : Nat) (scale softcap : ℝ) : ComputeKernel := triton {
+    (M D Bk numKVBlocks : Nat) (scale softcap : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid    := tl.program_id(0)
   offs_m := pid * $(M) + tl.arange(0, $(M))
   offs_d := tl.arange(0, $(D))
@@ -190,7 +196,8 @@ def fa1ForwardKernelSoftcap
 /-- FA-1 forward with ALiBi, softcap, and sliding-window masking composed. -/
 def fa1ForwardKernelAlibiSlidingSoftcap
     (qReg kReg vReg outReg : RegionName)
-    (M D Bk numKVBlocks window : Nat) (scale slope softcap : ℝ) : ComputeKernel := triton {
+    (M D Bk numKVBlocks window : Nat) (scale slope softcap : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid    := tl.program_id(0)
   offs_m := pid * $(M) + tl.arange(0, $(M))
   offs_d := tl.arange(0, $(D))

@@ -16,32 +16,32 @@ private def profile? (k : ComputeKernel) : Option (Random.SourceProfile × TileS
   | some (.assign _ sh _ (.compute (.alg .fp32 (.randTensor cfg _ _)))) => some (cfg, sh)
   | _ => none
 
-def vectorLoads (seeds offsets : Region .int) : ComputeKernel := triton {
-  tl.region seeds = tl.int64, offsets = tl.int32
+def vectorLoads (seeds offsets : Region .int) : ComputeKernel :=
+    triton (seeds : *i64, offsets : *i32) {
   lane = tl.arange(0, 8)
   seed = tl.load(seeds + lane)
   offset = tl.load(offsets + lane)
   sample = tl.rand(seed, offset)
 }
 
-def vectorInlineLoads (seeds offsets : Region .int) : ComputeKernel := triton {
-  tl.region seeds = tl.int32, offsets = tl.int64
+def vectorInlineLoads (seeds offsets : Region .int) : ComputeKernel :=
+    triton (seeds : *i32, offsets : *i64) {
   sample = tl.rand(tl.load(seeds + tl.arange(0, 8)), tl.load(offsets + tl.arange(0, 8)))
 }
 
-def vectorUnsignedLoads (seeds offsets : Region .nat) : ComputeKernel := triton {
-  tl.region seeds = tl.uint64, offsets = tl.uint32
+def vectorUnsignedLoads (seeds offsets : Region .nat) : ComputeKernel :=
+    triton (seeds : *u64, offsets : *u32) {
   sample = tl.rand(tl.load(seeds + tl.arange(0, 8)), tl.load(offsets + tl.arange(0, 8)))
 }
 
-def vectorRounds (seeds offsets : Region .int) (rounds : Nat) : ComputeKernel := triton {
-  tl.region seeds = tl.int64, offsets = tl.int64
+def vectorRounds (seeds offsets : Region .int) (rounds : Nat) : ComputeKernel :=
+    triton (seeds : *i64, offsets : *i64) {
   sample = tl.rand(tl.load(seeds + tl.arange(0, 8)), tl.load(offsets + tl.arange(0, 8)),
     n_rounds=$(_root_.VeriTile.Triton.Random.roundsConstexpr rounds))
 }
 
-def vectorMasked (seeds offsets : Region .int) (n : Nat) : ComputeKernel := triton {
-  tl.region seeds = tl.int64, offsets = tl.int32
+def vectorMasked (seeds offsets : Region .int) (n : Nat) : ComputeKernel :=
+    triton (seeds : *i64, offsets : *i32) {
   lane = tl.arange(0, 8)
   mask = lane < $((n : Nat))
   seed = tl.load(seeds + lane, mask=mask)
@@ -49,8 +49,8 @@ def vectorMasked (seeds offsets : Region .int) (n : Nat) : ComputeKernel := trit
   sample = tl.rand(seed, offset)[:, None]
 }
 
-def pair_i32_i32 (a : Region .int) (b : Region .int) : ComputeKernel := triton {
-  tl.region a = tl.int32, b = tl.int32
+def pair_i32_i32 (a : Region .int) (b : Region .int) : ComputeKernel :=
+    triton (a : *i32, b : *i32) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -58,8 +58,8 @@ theorem pair_i32_i32_profile (a : Region .int) (b : Region .int) :
     profile? (pair_i32_i32 a b) = some (⟨.i32, .i32, 10⟩, [8]) := rfl
 #print axioms pair_i32_i32_profile
 
-def pair_i32_i64 (a : Region .int) (b : Region .int) : ComputeKernel := triton {
-  tl.region a = tl.int32, b = tl.int64
+def pair_i32_i64 (a : Region .int) (b : Region .int) : ComputeKernel :=
+    triton (a : *i32, b : *i64) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -67,8 +67,8 @@ theorem pair_i32_i64_profile (a : Region .int) (b : Region .int) :
     profile? (pair_i32_i64 a b) = some (⟨.i32, .i64, 10⟩, [8]) := rfl
 #print axioms pair_i32_i64_profile
 
-def pair_i32_u32 (a : Region .int) (b : Region .nat) : ComputeKernel := triton {
-  tl.region a = tl.int32, b = tl.uint32
+def pair_i32_u32 (a : Region .int) (b : Region .nat) : ComputeKernel :=
+    triton (a : *i32, b : *u32) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -76,8 +76,8 @@ theorem pair_i32_u32_profile (a : Region .int) (b : Region .nat) :
     profile? (pair_i32_u32 a b) = some (⟨.i32, .u32, 10⟩, [8]) := rfl
 #print axioms pair_i32_u32_profile
 
-def pair_i32_u64 (a : Region .int) (b : Region .nat) : ComputeKernel := triton {
-  tl.region a = tl.int32, b = tl.uint64
+def pair_i32_u64 (a : Region .int) (b : Region .nat) : ComputeKernel :=
+    triton (a : *i32, b : *u64) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -85,8 +85,8 @@ theorem pair_i32_u64_profile (a : Region .int) (b : Region .nat) :
     profile? (pair_i32_u64 a b) = some (⟨.i32, .u64, 10⟩, [8]) := rfl
 #print axioms pair_i32_u64_profile
 
-def pair_i64_i32 (a : Region .int) (b : Region .int) : ComputeKernel := triton {
-  tl.region a = tl.int64, b = tl.int32
+def pair_i64_i32 (a : Region .int) (b : Region .int) : ComputeKernel :=
+    triton (a : *i64, b : *i32) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -94,8 +94,8 @@ theorem pair_i64_i32_profile (a : Region .int) (b : Region .int) :
     profile? (pair_i64_i32 a b) = some (⟨.i64, .i32, 10⟩, [8]) := rfl
 #print axioms pair_i64_i32_profile
 
-def pair_i64_i64 (a : Region .int) (b : Region .int) : ComputeKernel := triton {
-  tl.region a = tl.int64, b = tl.int64
+def pair_i64_i64 (a : Region .int) (b : Region .int) : ComputeKernel :=
+    triton (a : *i64, b : *i64) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -103,8 +103,8 @@ theorem pair_i64_i64_profile (a : Region .int) (b : Region .int) :
     profile? (pair_i64_i64 a b) = some (⟨.i64, .i64, 10⟩, [8]) := rfl
 #print axioms pair_i64_i64_profile
 
-def pair_i64_u32 (a : Region .int) (b : Region .nat) : ComputeKernel := triton {
-  tl.region a = tl.int64, b = tl.uint32
+def pair_i64_u32 (a : Region .int) (b : Region .nat) : ComputeKernel :=
+    triton (a : *i64, b : *u32) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -112,8 +112,8 @@ theorem pair_i64_u32_profile (a : Region .int) (b : Region .nat) :
     profile? (pair_i64_u32 a b) = some (⟨.i64, .u32, 10⟩, [8]) := rfl
 #print axioms pair_i64_u32_profile
 
-def pair_i64_u64 (a : Region .int) (b : Region .nat) : ComputeKernel := triton {
-  tl.region a = tl.int64, b = tl.uint64
+def pair_i64_u64 (a : Region .int) (b : Region .nat) : ComputeKernel :=
+    triton (a : *i64, b : *u64) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -121,8 +121,8 @@ theorem pair_i64_u64_profile (a : Region .int) (b : Region .nat) :
     profile? (pair_i64_u64 a b) = some (⟨.i64, .u64, 10⟩, [8]) := rfl
 #print axioms pair_i64_u64_profile
 
-def pair_u32_i32 (a : Region .nat) (b : Region .int) : ComputeKernel := triton {
-  tl.region a = tl.uint32, b = tl.int32
+def pair_u32_i32 (a : Region .nat) (b : Region .int) : ComputeKernel :=
+    triton (a : *u32, b : *i32) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -130,8 +130,8 @@ theorem pair_u32_i32_profile (a : Region .nat) (b : Region .int) :
     profile? (pair_u32_i32 a b) = some (⟨.u32, .i32, 10⟩, [8]) := rfl
 #print axioms pair_u32_i32_profile
 
-def pair_u32_i64 (a : Region .nat) (b : Region .int) : ComputeKernel := triton {
-  tl.region a = tl.uint32, b = tl.int64
+def pair_u32_i64 (a : Region .nat) (b : Region .int) : ComputeKernel :=
+    triton (a : *u32, b : *i64) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -139,8 +139,8 @@ theorem pair_u32_i64_profile (a : Region .nat) (b : Region .int) :
     profile? (pair_u32_i64 a b) = some (⟨.u32, .i64, 10⟩, [8]) := rfl
 #print axioms pair_u32_i64_profile
 
-def pair_u32_u32 (a : Region .nat) (b : Region .nat) : ComputeKernel := triton {
-  tl.region a = tl.uint32, b = tl.uint32
+def pair_u32_u32 (a : Region .nat) (b : Region .nat) : ComputeKernel :=
+    triton (a : *u32, b : *u32) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -148,8 +148,8 @@ theorem pair_u32_u32_profile (a : Region .nat) (b : Region .nat) :
     profile? (pair_u32_u32 a b) = some (⟨.u32, .u32, 10⟩, [8]) := rfl
 #print axioms pair_u32_u32_profile
 
-def pair_u32_u64 (a : Region .nat) (b : Region .nat) : ComputeKernel := triton {
-  tl.region a = tl.uint32, b = tl.uint64
+def pair_u32_u64 (a : Region .nat) (b : Region .nat) : ComputeKernel :=
+    triton (a : *u32, b : *u64) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -157,8 +157,8 @@ theorem pair_u32_u64_profile (a : Region .nat) (b : Region .nat) :
     profile? (pair_u32_u64 a b) = some (⟨.u32, .u64, 10⟩, [8]) := rfl
 #print axioms pair_u32_u64_profile
 
-def pair_u64_i32 (a : Region .nat) (b : Region .int) : ComputeKernel := triton {
-  tl.region a = tl.uint64, b = tl.int32
+def pair_u64_i32 (a : Region .nat) (b : Region .int) : ComputeKernel :=
+    triton (a : *u64, b : *i32) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -166,8 +166,8 @@ theorem pair_u64_i32_profile (a : Region .nat) (b : Region .int) :
     profile? (pair_u64_i32 a b) = some (⟨.u64, .i32, 10⟩, [8]) := rfl
 #print axioms pair_u64_i32_profile
 
-def pair_u64_i64 (a : Region .nat) (b : Region .int) : ComputeKernel := triton {
-  tl.region a = tl.uint64, b = tl.int64
+def pair_u64_i64 (a : Region .nat) (b : Region .int) : ComputeKernel :=
+    triton (a : *u64, b : *i64) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -175,8 +175,8 @@ theorem pair_u64_i64_profile (a : Region .nat) (b : Region .int) :
     profile? (pair_u64_i64 a b) = some (⟨.u64, .i64, 10⟩, [8]) := rfl
 #print axioms pair_u64_i64_profile
 
-def pair_u64_u32 (a : Region .nat) (b : Region .nat) : ComputeKernel := triton {
-  tl.region a = tl.uint64, b = tl.uint32
+def pair_u64_u32 (a : Region .nat) (b : Region .nat) : ComputeKernel :=
+    triton (a : *u64, b : *u32) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -184,8 +184,8 @@ theorem pair_u64_u32_profile (a : Region .nat) (b : Region .nat) :
     profile? (pair_u64_u32 a b) = some (⟨.u64, .u32, 10⟩, [8]) := rfl
 #print axioms pair_u64_u32_profile
 
-def pair_u64_u64 (a : Region .nat) (b : Region .nat) : ComputeKernel := triton {
-  tl.region a = tl.uint64, b = tl.uint64
+def pair_u64_u64 (a : Region .nat) (b : Region .nat) : ComputeKernel :=
+    triton (a : *u64, b : *u64) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)), tl.load(b + tl.arange(0, 8)))
 }
 
@@ -209,8 +209,7 @@ theorem both_input_regions (a b : Region .int) :
 theorem both_inline_regions (a b : Region .int) :
     (vectorInlineLoads a b).inputs.length = 2 := rfl
 
-def promotedVector (a b : Region .int) : ComputeKernel := triton {
-  tl.region a = tl.int64, b = tl.int32
+def promotedVector (a b : Region .int) : ComputeKernel := triton (a : *i64, b : *i32) {
   sample = tl.rand(tl.load(a + tl.arange(0, 8)),
     tl.load(b + tl.arange(0, 8))).to(tl.float64)
 }

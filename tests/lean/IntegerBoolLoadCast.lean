@@ -4,26 +4,23 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.IntegerBoolLoadCast
 open VeriTile.Triton
 
-def source (mask : RegionName) : ComputeKernel := triton {
-  tl.region mask = tl.int64
+def source (mask : RegionName) : ComputeKernel := triton (mask : *i64) {
   flag = tl.load(mask).to(tl.int1)
 }
 
-def offsetSource (mask : RegionName) (N B : Nat) : ComputeKernel := triton {
-  tl.region mask = tl.int32
+def offsetSource (mask : RegionName) (N B : Nat) : ComputeKernel := triton (mask : *i32) {
   offsets = tl.program_id(0) * $(B) + tl.arange(0, $(B))
   active = offsets < $(N)
   flag = (tl.load(mask + offsets, mask=active)).to(tl.int1)
 }
 
-def positionalSource (mask : RegionName) (N B : Nat) : ComputeKernel := triton {
-  tl.region mask = tl.int32
+def positionalSource (mask : RegionName) (N B : Nat) : ComputeKernel := triton (mask : *i32) {
   offsets = tl.program_id(0) * $(B) + tl.arange(0, $(B))
   active = offsets < $(N)
   flag = tl.load(mask + offsets, active).to(tl.int1)
 }
 
-def legacyBoolSource (mask : RegionName) : ComputeKernel := triton {
+def boolSource (mask : RegionName) : ComputeKernel := triton (mask : *i1) {
   flag = tl.load(mask).to(tl.int1)
 }
 
@@ -56,10 +53,10 @@ private def readsBool : ComputeStmt → Bool
   | .assign .bool _ _ (.alg (.load .bool _ _ _)) => Bool.true
   | _ => Bool.false
 
-/-- Existing untyped bool-buffer specialization keeps its historical AST. -/
+/-- A bool pointer is read as bools, with no conversion. -/
 example (mask : RegionName) :
-    (legacyBoolSource mask).surfaceBody.length = 1 ∧
-      (legacyBoolSource mask).surfaceBody.all readsBool = Bool.true := by
+    (boolSource mask).surfaceBody.length = 1 ∧
+      (boolSource mask).surfaceBody.all readsBool = Bool.true := by
   exact ⟨rfl, rfl⟩
 
 #guard_msgs (drop info) in

@@ -30,8 +30,7 @@ theorem real_subtraction (a b : ℝ) :
     (realArithmetic a b).toAlgKernel.body =
       [.assign .real [] "x" (.sub .real .nil (.const a) (.const b))] := rfl
 
-def kernel (index data : Region .int) : ComputeKernel := triton {
-  tl.region index = tl.int32, data = tl.int32
+def kernel (index data : Region .int) : ComputeKernel := triton (index : *i32, data : *i32) {
   i = (tl.load(index)).to(tl.int32)
   positive = tl.load(data + $(13) - $(2))
   negative = tl.load(data + $(13) - i)

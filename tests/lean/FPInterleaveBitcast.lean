@@ -7,8 +7,7 @@ open VeriTile.Triton FP.Structural
 set_option maxHeartbeats 400000
 set_option linter.unusedSimpArgs false
 
-def source (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32, Y = tl.float32
+def source (X Y : RegionName) : ComputeKernel := triton (X : *i32, Y : *fp32) {
   lane = tl.arange(0, 2)
   a = tl.load(X + lane)
   b = tl.load(X + lane + $(2))

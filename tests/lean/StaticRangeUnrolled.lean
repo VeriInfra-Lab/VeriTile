@@ -12,8 +12,7 @@ namespace VeriTile.Tests.StaticRangeUnrolled
 open VeriTile.Triton
 
 /-- An int32 value becomes fp32 in the first iteration. -/
-def typeChange (X I O : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32, O = tl.float32
+def typeChange (X I O : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32, O : *fp32) {
   x = tl.load(X)
   a = tl.load(I)
   for j in tl.static_range(2) { a = a * x }
@@ -28,8 +27,7 @@ example (X I O : RegionName) : (typeChange X I O).surfaceBody[5]? = some (.assig
     (.compute (.alg .fp32 (.mul .real .nil (.ref .real [] "a") (.ref .real [] "x"))))) := rfl
 
 /-- A variable first assigned in the body is read after the loop. -/
-def definedAfter (X O : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, O = tl.float32
+def definedAfter (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   x = tl.load(X)
   for j in tl.static_range(2) { a = x + j }
   tl.store(O, a)
@@ -39,8 +37,7 @@ example (X O : RegionName) : (definedAfter X O).surfaceBody[4]? = some (.assign 
     (.compute (.alg .fp32 (.add .real .nil (.ref .real [] "x") (.const 1))))) := rfl
 
 /-- A loop whose variables keep their types stays a loop. -/
-def stable (X O : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, O = tl.float32
+def stable (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   x = tl.load(X)
   a = x
   for j in tl.static_range(3) { a = a * x }
@@ -60,8 +57,7 @@ precision. Triton 3.7.1 unrolls the loop, so after
 With `a = 16777216` the fp64 difference is 1 and the fp32 one 0. See
 `experiments/floating_point/triton_source_facts/control_flow_precision.txt`. -/
 
-def toFP64Twice (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def toFP64Twice (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
   for j in tl.static_range(2) { a = a.to(tl.float64) }
   b = a + 1.0
@@ -89,8 +85,7 @@ example (X Y : RegionName) : ∃ m, (toFP64Twice X Y).surfaceBody[7]? = some (.s
     (.compute (.alg .fp32 (.castFloat .real .real (.withPrecision .real .fp64 (.ref .real [] "c")))))
     .none) := ⟨_, rfl⟩
 
-def toFP64Once (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def toFP64Once (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
   for j in tl.static_range(1) { a = a.to(tl.float64) }
   b = a + 1.0
@@ -101,8 +96,7 @@ example (X Y : RegionName) : ∃ e, (toFP64Once X Y).surfaceBody[3]? =
     some (.assign .real [] "b" (.compute (.alg .fp64 (.add .real .nil (.ref .real [] "a") e)))) := ⟨_, rfl⟩
 
 /-- With no iteration the variable keeps its fp32 type. -/
-def toFP64Never (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def toFP64Never (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
   for j in tl.static_range(0) { a = a.to(tl.float64) }
   b = a + 1.0
@@ -113,8 +107,7 @@ example (X Y : RegionName) : ∃ e, (toFP64Never X Y).surfaceBody[1]? =
     some (.assign .real [] "b" (.compute (.alg .fp32 (.add .real .nil (.ref .real [] "a") e)))) := ⟨_, rfl⟩
 
 /-- An inner loop that changes the precision unrolls the outer one too. -/
-def toFP64Nested (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def toFP64Nested (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
   for i in tl.static_range(2) {
     for j in tl.static_range(2) { a = a.to(tl.float64) }
@@ -128,8 +121,7 @@ example (X Y : RegionName) : ∃ e, (toFP64Nested X Y).surfaceBody.getLast? = so
     .none) := ⟨_, rfl⟩
 
 /-- An fp64 value converted to fp32 in the body is fp32 after the loop. -/
-def toFP32 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def toFP32 (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X).to(tl.float64)
   for j in tl.static_range(2) { a = a.to(tl.float32) }
   b = a + 1.0
@@ -140,8 +132,7 @@ example (X Y : RegionName) : ∃ e, (toFP32 X Y).surfaceBody[5]? =
     some (.assign .real [] "b" (.compute (.alg .fp32 (.add .real .nil (.ref .real [] "a") e)))) := ⟨_, rfl⟩
 
 /-- An fp16 conversion in the body leaves an fp16 variable. -/
-def toFP16 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def toFP16 (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
   for j in tl.static_range(2) { a = a.to(tl.float16) }
   b = a + 1.0
@@ -152,8 +143,7 @@ example (X Y : RegionName) : ∃ e, (toFP16 X Y).surfaceBody[5]? = some (.assign
 
 /-- A conversion to fp64 and back keeps every carried type: the loop stays a
 loop, and its body computes in fp64 before rounding back. -/
-def roundTrip (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def roundTrip (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
   for j in tl.static_range(3) {
     a = a.to(tl.float64)
@@ -173,8 +163,7 @@ example (X Y : RegionName) : ∃ e, (roundTrip X Y).surfaceBody[2]? =
     some (.assign .real [] "b" (.compute (.alg .fp32 (.add .real .nil (.ref .real [] "a") e)))) := ⟨_, rfl⟩
 
 /-- An fp64 accumulator of fp32 values keeps its type and stays a loop. -/
-def accumulate (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def accumulate (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
   s = a.to(tl.float64)
   for j in tl.static_range(4) { s = s + a }
@@ -188,8 +177,7 @@ example (X Y : RegionName) : ∃ body, (accumulate X Y).surfaceBody[2]? = some (
 in the body is rejected. -/
 /-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
 #guard_msgs (error) in
-example (X Y : RegionName) (n : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+example (X Y : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
   for j in tl.static_range($(n)) { a = a.to(tl.float64) }
   tl.store(Y, a)

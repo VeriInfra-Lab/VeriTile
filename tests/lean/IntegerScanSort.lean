@@ -15,8 +15,7 @@ example : ScanOp.evalInt .prod [2, -3, 4] = -24 := by decide
 
 /-! ### `tl.cumsum` -/
 
-def cumsumUInt8 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.uint8, O = tl.uint32
+def cumsumUInt8 (A O : RegionName) : ComputeKernel := triton (A : *u8, O : *u32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumsum(x, 0))
@@ -29,15 +28,13 @@ example (A O : RegionName) : (cumsumUInt8 A O).surfaceBody[2]? = some
         (.scanInt .sum ⟨0, by simp⟩ .forward (.castNatToInt (.ref .nat [8] "x"))))))
       .none) := rfl
 
-def cumsumInt32 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def cumsumInt32 (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumsum(x, 0))
 }
 
-def cumsumInt32Axis (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def cumsumInt32Axis (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumsum(x, axis=0, reverse=False))
@@ -46,15 +43,14 @@ def cumsumInt32Axis (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (cumsumInt32 A O).surfaceBody = (cumsumInt32Axis A O).surfaceBody := rfl
 
-def cumsumInt64IntoInt32 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def cumsumInt64IntoInt32 (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumsum(x, 0, reverse=True))
 }
 
-def cumsumInt64IntoInt32Explicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int32
+def cumsumInt64IntoInt32Explicit (A O : RegionName) : ComputeKernel :=
+    triton (A : *i64, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cast(tl.cumsum(x, 0, reverse=True), tl.int32))
@@ -64,15 +60,13 @@ def cumsumInt64IntoInt32Explicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (cumsumInt64IntoInt32 A O).surfaceBody = (cumsumInt64IntoInt32Explicit A O).surfaceBody := rfl
 
-def cumsumAsFloat (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.float32
+def cumsumAsFloat (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *fp32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumsum(x, 0, dtype=tl.float32))
 }
 
-def cumsumAsFloatExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.float32
+def cumsumAsFloatExplicit (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *fp32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumsum(x.to(tl.float32), 0))
@@ -84,15 +78,13 @@ example (A O : RegionName) :
 /-! ### `tl.cumprod` -/
 
 #guard_msgs in
-def cumprodInt32 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def cumprodInt32 (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumprod(x, 0))
 }
 
-def cumprodUInt8 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.uint8, O = tl.uint8
+def cumprodUInt8 (A O : RegionName) : ComputeKernel := triton (A : *u8, O : *u8) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   y = tl.cumprod(x, 0)
@@ -106,8 +98,7 @@ example (A O : RegionName) : (cumprodUInt8 A O).surfaceBody[3]? = some
 
 /-! ### `tl.sort` -/
 
-def sortUInt8 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.uint8, O = tl.uint8
+def sortUInt8 (A O : RegionName) : ComputeKernel := triton (A : *u8, O : *u8) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.sort(x))
@@ -118,15 +109,13 @@ example (A O : RegionName) : (sortUInt8 A O).surfaceBody[2]? = some
       (.alg (.castIntToNat (.sortInt ⟨0, by simp⟩ (.castNatToInt (.ref .nat [8] "x")))))
       .none) := rfl
 
-def sortInt64Descending (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int64
+def sortInt64Descending (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i64) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.sort(x, descending=True))
 }
 
-def sortInt64Flipped (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int64, O = tl.int64
+def sortInt64Flipped (A O : RegionName) : ComputeKernel := triton (A : *i64, O : *i64) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.flip(tl.sort(x), 0))
@@ -141,15 +130,13 @@ example (A O : RegionName) :
 `tl.cumprod` stays Bool (`_prod_combine__u1_u1`); `tl.sort` orders the 0/1
 values. -/
 
-def cumsumBool (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int1, O = tl.uint32
+def cumsumBool (A O : RegionName) : ComputeKernel := triton (A : *i1, O : *u32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumsum(x, 0))
 }
 
-def cumsumBoolExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int1, O = tl.uint32
+def cumsumBoolExplicit (A O : RegionName) : ComputeKernel := triton (A : *i1, O : *u32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumsum(x.to(tl.uint32), 0))
@@ -159,15 +146,13 @@ def cumsumBoolExplicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (cumsumBool A O).surfaceBody = (cumsumBoolExplicit A O).surfaceBody := rfl
 
-def cumprodBool (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int1, O = tl.int1
+def cumprodBool (A O : RegionName) : ComputeKernel := triton (A : *i1, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumprod(x, 0))
 }
 
-def cumprodBoolExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int1, O = tl.int1
+def cumprodBoolExplicit (A O : RegionName) : ComputeKernel := triton (A : *i1, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cumprod(x.to(tl.uint8), 0) != 0)
@@ -177,15 +162,13 @@ def cumprodBoolExplicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (cumprodBool A O).surfaceBody = (cumprodBoolExplicit A O).surfaceBody := rfl
 
-def sortBool (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int1, O = tl.int1
+def sortBool (A O : RegionName) : ComputeKernel := triton (A : *i1, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.sort(x))
 }
 
-def sortBoolExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int1, O = tl.int1
+def sortBoolExplicit (A O : RegionName) : ComputeKernel := triton (A : *i1, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.sort(x.to(tl.uint8)) != 0)

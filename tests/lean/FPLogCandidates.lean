@@ -7,22 +7,25 @@ namespace FPLogCandidatesTests
 open VeriTile Triton FP FP.LogExp
 open scoped VeriTile.Spec
 
-def expressions : ComputeKernel := triton {
-  a := tl.load($(("x" : Region .fp32)) + 0)
-  b := tl.load($(("y" : Region .fp32)) + 0)
-  out := tl.log(a * b)
-  out := tl.log(a) + tl.log(b)
-  out := libdevice.log(a * b)
-  out := libdevice.log(a) + libdevice.log(b)
-  out := tl.log(tl.exp(a))
-  out := tl.log(libdevice.exp(a))
-  out := libdevice.log(libdevice.exp(a))
-  out := a
-  out := tl.where((a * b >= 0.5) & (a * b <= 2.0),
-    libdevice.log(tl.where((a * b >= 0.5) & (a * b <= 2.0), a * b, 1.0)),
-    libdevice.log(tl.where((a * b >= 0.5) & (a * b <= 2.0), 1.0, a)) +
-      libdevice.log(tl.where((a * b >= 0.5) & (a * b <= 2.0), 1.0, b)))
-}
+def expressions : ComputeKernel :=
+  let x : RegionName := "x"
+  let y : RegionName := "y"
+  triton (x : *fp32, y : *fp32) {
+    a := tl.load(x + 0)
+    b := tl.load(y + 0)
+    out := tl.log(a * b)
+    out := tl.log(a) + tl.log(b)
+    out := libdevice.log(a * b)
+    out := libdevice.log(a) + libdevice.log(b)
+    out := tl.log(tl.exp(a))
+    out := tl.log(libdevice.exp(a))
+    out := libdevice.log(libdevice.exp(a))
+    out := a
+    out := tl.where((a * b >= 0.5) & (a * b <= 2.0),
+      libdevice.log(tl.where((a * b >= 0.5) & (a * b <= 2.0), a * b, 1.0)),
+      libdevice.log(tl.where((a * b >= 0.5) & (a * b <= 2.0), 1.0, a)) +
+        libdevice.log(tl.where((a * b >= 0.5) & (a * b <= 2.0), 1.0, b)))
+  }
 
 def fragmentAt (i : Nat) : List ComputeStmt := expressions.surfaceBody[i]?.toList
 

@@ -3,8 +3,8 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.SignedIntegerCastContexts
 open VeriTile.Triton
 
-def nested (Seeds Offsets : RegionName) : ComputeKernel := triton {
-  tl.region Seeds = tl.int64, Offsets = tl.int64
+def nested (Seeds Offsets : RegionName) : ComputeKernel :=
+    triton (Seeds : *i64, Offsets : *i64) {
   a = tl.rand(tl.load(Seeds).to(tl.int32), tl.load(Offsets + tl.arange(0, 4)).to(tl.int32))
   b = tl.rand((tl.load(Seeds)).to(tl.int32), (tl.load(Offsets + tl.arange(0, 4))).to(tl.int32))
   c = tl.rand(tl.cast(tl.load(Seeds), tl.int32), tl.cast(tl.load(Offsets + tl.arange(0, 4)), tl.int32))
@@ -18,8 +18,7 @@ def statement (Seeds Offsets : RegionName) (name : RegName) : ComputeStmt :=
 theorem all_forms (Seeds Offsets : RegionName) : (nested Seeds Offsets).surfaceBody =
     [statement Seeds Offsets "a", statement Seeds Offsets "b", statement Seeds Offsets "c"] := rfl
 
-def conditional (Offsets : RegionName) : ComputeKernel := triton {
-  tl.region Offsets = tl.int64
+def conditional (Offsets : RegionName) : ComputeKernel := triton (Offsets : *i64) {
   if tl.load(Offsets).to(tl.int32) < $((0 : Int)) {
     x = $((1 : Int))
   }
@@ -30,8 +29,7 @@ theorem cond_signed (Offsets : RegionName) : (conditional Offsets).surfaceBody =
       (.load .int (.region Offsets (.constNat 0)) .none .zero)) (.constInt 0))
       [.assign .int [] "x" (.alg (.constInt 1))]] := rfl
 
-def pointer (Offsets Out : RegionName) : ComputeKernel := triton {
-  tl.region Offsets = tl.int64, Out = tl.int64
+def pointer (Offsets Out : RegionName) : ComputeKernel := triton (Offsets : *i64, Out : *i64) {
   raw = tl.load(Offsets)
   idx = raw.to(tl.int32)
   tl.store(Out + idx, idx)
@@ -48,8 +46,8 @@ theorem pointer_cast_before_nat (Offsets Out : RegionName) :
 #axiomsClean all_forms
 #axiomsClean cond_signed
 
-def subtractLoaded (Left Right : RegionName) : ComputeKernel := triton {
-  tl.region Left = tl.int32, Right = tl.int32
+def subtractLoaded (Left Right : RegionName) : ComputeKernel :=
+    triton (Left : *i32, Right : *i32) {
   right = tl.load(Right)
   difference = tl.load(Left) - right
 }
@@ -63,8 +61,7 @@ theorem subtract_loaded_signed (Left Right : RegionName) :
         (.load .int (.region Left (.constNat 0)) .none .zero)
         (.ref .int [] "right"))))] := rfl
 
-def subtractNaturalOffset (Left : RegionName) : ComputeKernel := triton {
-  tl.region Left = tl.int32
+def subtractNaturalOffset (Left : RegionName) : ComputeKernel := triton (Left : *i32) {
   offset = tl.program_id(0)
   difference = tl.load(Left) - offset
 }
@@ -83,8 +80,7 @@ theorem subtract_loaded_natural_offset (Left : RegionName) :
 
 /-- Narrowing a signed or natural input to an INT8 value must retain the low
 byte and reinterpret its sign before any later widening or arithmetic. -/
-def signedByte (Input : RegionName) : ComputeKernel := triton {
-  tl.region Input = tl.int64
+def signedByte (Input : RegionName) : ComputeKernel := triton (Input : *i64) {
   a = tl.load(Input).to(tl.int8)
   b = tl.cast(tl.load(Input), tl.int8)
   c = tl.cast(tl.program_id(0), tl.int8)

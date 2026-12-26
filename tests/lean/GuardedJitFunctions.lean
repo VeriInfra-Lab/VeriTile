@@ -167,8 +167,7 @@ def registerCastCaller (X : RegionName) : ComputeKernel :=
     output = p.to(v.dtype)
   }
 
-def registerCastExplicit (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def registerCastExplicit (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   v = tl.load(X)
   p = tl.full([], 0.0, dtype=tl.float32)
   output = (p).to(tl.float16)

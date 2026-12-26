@@ -9,8 +9,7 @@ mathematical `.int` type, and shifts it right by the floor division by
 namespace VeriTile.Tests.ComputedSignedShiftRight
 open VeriTile.Triton
 
-def source (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def source (X : RegionName) : ComputeKernel := triton (X : *i32) {
   i = tl.load(X)
   r = (i - 100) >> 2
 }

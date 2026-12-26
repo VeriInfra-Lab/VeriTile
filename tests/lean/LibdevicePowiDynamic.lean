@@ -9,8 +9,7 @@ set_option maxRecDepth 16000
 
 /-- A declared int32 load retains native overload provenance through a copy
 and a same-width cast. The integer exponent is never converted to floating. -/
-def source (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def source (X : RegionName) : ComputeKernel := triton (X : *i32) {
   n = tl.load(X + $(0))
   copy = n.to(tl.int32)
   y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), copy)
@@ -24,13 +23,11 @@ example (X : RegionName) : (source X).surfaceBody =
          (.ref .int [] "copy"))))] := rfl
 
 /-- Nested loads and block-pointer loads retain the same declared width. -/
-def nested (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def nested (X : RegionName) : ComputeKernel := triton (X : *i32) {
   y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), tl.load(X + $(0)))
 }
 
-def block (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def block (X : RegionName) : ComputeKernel := triton (X : *i32) {
   p = tl.make_block_ptr(base=X, shape=($(3)), strides=($(1)),
     offsets=($(0)), block_shape=($(4)), order=(0))
   n = tl.load(p, boundary_check=([0] : List Nat))
@@ -39,8 +36,7 @@ def block (X : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
 #guard_msgs in
-example (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int64
+example (X : RegionName) : ComputeKernel := triton (X : *i64) {
   n = tl.load(X + $(0))
   y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), n)
 }
@@ -48,8 +44,7 @@ example (X : RegionName) : ComputeKernel := triton {
 /- An int32 source cast to int64 cannot keep its original native dispatch. -/
 /-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
 #guard_msgs in
-example (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+example (X : RegionName) : ComputeKernel := triton (X : *i32) {
   n = tl.load(X + $(0))
   wide = n.to(tl.int64)
   y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), wide)
@@ -57,8 +52,7 @@ example (X : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
 #guard_msgs in
-example (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32
+example (X : RegionName) : ComputeKernel := triton (X : *u32) {
   n = tl.load(X + $(0))
   y = tl.extra.cuda.libdevice.pow((2.0).to(tl.float32), n)
 }

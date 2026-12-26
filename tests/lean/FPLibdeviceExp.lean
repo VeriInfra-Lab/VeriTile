@@ -22,10 +22,12 @@ theorem nested_symbols_preserved : mixed.surfaceBody = [
     .assign .real [] "e" (.alg (.add .real .nil
       (.libdeviceExp (.const 1)) (.exp (.const 1))))] := rfl
 
-def mixedFP32 : ComputeKernel := triton {
-  a := tl.load($(("x" : Region .fp32)) + 0)
-  e := libdevice.exp(a) + tl.exp(a)
-}
+def mixedFP32 : ComputeKernel :=
+  let x : RegionName := "x"
+  triton (x : *fp32) {
+    a := tl.load(x + 0)
+    e := libdevice.exp(a) + tl.exp(a)
+  }
 
 theorem precision_preserved : mixedFP32.surfaceBody[1]? = some
     (.assign .real [] "e" (.compute (.alg .fp32 (.add .real .nil

@@ -11,8 +11,7 @@ namespace VeriTile.Tests.ComparisonOperandPrecision
 
 open VeriTile.Triton
 
-def source (I X : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, X = tl.float32
+def source (I X : RegionName) : ComputeKernel := triton (I : *i32, X : *fp32) {
   i = tl.load(I)
   x = tl.load(X)
   a = x * x < 2.5
@@ -41,8 +40,7 @@ example (I X : RegionName) : (source I X).surfaceBody[6]? = some (.assign .real 
     (.alg .fp32 (.where (.gt .int .nil (.ref .int [] "i") (.constInt 0))
       (.intToReal (.ref .int [] "i")) (.const 0.5))))) := rfl
 
-def searched (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def searched (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   offs = tl.arange(0, 4)
   v = tl.load(X + offs)
   a = tl.argmin(v * 0.1, axis=0)

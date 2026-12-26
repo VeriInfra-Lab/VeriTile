@@ -3,8 +3,7 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.SignedInteger16Contexts
 open VeriTile.Triton
 
-def conditional (Offsets : RegionName) : ComputeKernel := triton {
-  tl.region Offsets = tl.int64
+def conditional (Offsets : RegionName) : ComputeKernel := triton (Offsets : *i64) {
   if tl.load(Offsets).to(tl.int16) < $((0 : Int)) {
     x = $((1 : Int))
   }
@@ -15,8 +14,7 @@ theorem cond_signed (Offsets : RegionName) : (conditional Offsets).surfaceBody =
       (.load .int (.region Offsets (.constNat 0)) .none .zero)) (.constInt 0))
       [.assign .int [] "x" (.alg (.constInt 1))]] := rfl
 
-def pointer (Offsets Out : RegionName) : ComputeKernel := triton {
-  tl.region Offsets = tl.int64, Out = tl.int64
+def pointer (Offsets Out : RegionName) : ComputeKernel := triton (Offsets : *i64, Out : *i64) {
   raw = tl.load(Offsets)
   idx = raw.to(tl.int16)
   tl.store(Out + idx, idx)

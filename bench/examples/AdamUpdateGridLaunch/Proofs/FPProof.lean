@@ -61,8 +61,10 @@ theorem sizes (lr wd b1 b2 : ℝ) (n B : Nat) (h : (originalKernel lr wd b1 b2 n
   · simp [originalKernel, optimizedKernel, update_fn_kernel, commuted_updateKernel, ComputeKernel.surfaceBody, ComputeKernel.seq, NumericDType.sub] at c ⊢
     try omega
 
-/-- The original has a standard launch, for every block length Triton accepts. -/
-theorem legal_inputs (lr wd b1 b2 : ℝ) (n B : Nat) (hB : BlockSize B) : (original lr wd b1 b2 n B).HasStandardLaunch := by
+/-- The original has a standard launch, for every block length Triton accepts
+and every element count of 64 bits. -/
+theorem legal_inputs (lr wd b1 b2 : ℝ) (n B : Nat) (hB : BlockSize B)
+    (hn : n ≤ 18446744073709551615) : (original lr wd b1 b2 n B).HasStandardLaunch := by
   have hB' := hB.le
   have pos := hB.pos
   refine (original lr wd b1 b2 n B).hasStandardLaunch_of_zero 0 B (by omega) ?_ (fun _ => trivial) ?_ ?_ ?_ ?_ ?_

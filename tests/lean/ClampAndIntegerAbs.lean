@@ -9,14 +9,12 @@ operand beside a floating bound is converted to fp32 first (`tt.clampf` after
 namespace VeriTile.Tests.ClampAndIntegerAbs
 open VeriTile.Triton
 
-def clampFP32 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def clampFP32 (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = tl.clamp(x, 0.0, 1.0)
 }
 
-def clampFP32Spelled (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def clampFP32Spelled (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = tl.minimum(tl.maximum(x, 0.0), 1.0)
 }
@@ -24,8 +22,7 @@ def clampFP32Spelled (X : RegionName) : ComputeKernel := triton {
 /-- `tl.clamp` is the maximum-then-minimum composition. -/
 example (X : RegionName) : (clampFP32 X).surfaceBody = (clampFP32Spelled X).surfaceBody := rfl
 
-def clampBF16 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def clampBF16 (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
   r = tl.clamp(x, 0.0, 1.0)
 }
@@ -40,20 +37,17 @@ example (X : RegionName) :
 
 /-- error: tl.clamp: Triton clamps floating values only; an integer operand needs a floating bound or .to(tl.float32) -/
 #guard_msgs in
-def clampInt (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def clampInt (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X)
   r = tl.clamp(x, 0, 1)
 }
 
-def clampIntFloatBounds (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def clampIntFloatBounds (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X)
   r = tl.clamp(x, 0, 1.0)
 }
 
-def clampIntFloatBoundsSpelled (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def clampIntFloatBoundsSpelled (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X)
   r = tl.minimum(tl.maximum(tl.cast(x, tl.float32), 0), 1.0)
 }
@@ -62,8 +56,7 @@ def clampIntFloatBoundsSpelled (X : RegionName) : ComputeKernel := triton {
 example (X : RegionName) :
     (clampIntFloatBounds X).surfaceBody = (clampIntFloatBoundsSpelled X).surfaceBody := rfl
 
-def absInt (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def absInt (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X)
   r = tl.abs(x)
 }

@@ -10,8 +10,7 @@ namespace VeriTile.Tests.StructuralOpsPrecision
 
 open VeriTile.Triton
 
-def afterFlip (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def afterFlip (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   r = tl.flip(x * 2.5, dim=0)
@@ -26,8 +25,7 @@ example (X : RegionName) : ∃ e, (afterFlip X).surfaceBody[2]? =
 example (X : RegionName) : (afterFlip X).surfaceBody[3]? = some (.assign .real [4] "q"
     (.compute (.alg .fp32 (.add .real .scalarR (.ref .real [4] "r") (.const 1.0))))) := rfl
 
-def afterOthers (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def afterOthers (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   m = x[:, None] * x[None, :]
@@ -53,8 +51,7 @@ example (X : RegionName) : (afterOthers X).surfaceBody[8]? = some (.assign .real
 example (X : RegionName) : (afterOthers X).surfaceBody[10]? = some (.assign .real [4] "qd"
     (.compute (.alg .fp32 (.add .real .scalarR (.ref .real [4] "d") (.const 1.0))))) := rfl
 
-def narrow (H : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16
+def narrow (H : RegionName) : ComputeKernel := triton (H : *bf16) {
   o = tl.arange(0, 4)
   h = tl.load(H + o)
   s = tl.sort(h)
@@ -78,16 +75,14 @@ bf16 is widened to fp32) and fails to compile the scan of an 8-bit float. -/
 
 /-- error: tl.cumsum: Triton 3.7.1 accumulates this operand in its own narrow type, which is not modeled; convert it with .to(tl.float32) to scan in fp32 -/
 #guard_msgs (error) in
-example (H : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.float16
+example (H : RegionName) : ComputeKernel := triton (H : *fp16) {
   h = tl.load(H + tl.arange(0, 4))
   c = tl.cumsum(h, axis=0)
 }
 
 /-- error: tl.cumprod: Triton 3.7.1 does not compile a scan of an 8-bit floating operand -/
 #guard_msgs (error) in
-example (H : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.float8e5
+example (H : RegionName) : ComputeKernel := triton (H : *fp8e5) {
   h = tl.load(H + tl.arange(0, 4))
   c = tl.cumprod(h, axis=0)
 }

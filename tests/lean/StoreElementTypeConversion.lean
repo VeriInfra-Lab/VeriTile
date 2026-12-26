@@ -6,8 +6,7 @@ The Triton behaviour is recorded in
 namespace VeriTile.Tests.StoreElementTypeConversion
 open VeriTile.Triton
 
-def fp32IntoBF16 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.bfloat16
+def fp32IntoBF16 (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *bf16) {
   x = tl.load(X)
   tl.store(Y, x)
 }
@@ -17,8 +16,7 @@ example (X Y : RegionName) :
     (fp32IntoBF16 X Y).surfaceBody[1]? = some (.store .bf16 [] (.region (Region.cast Y) (.constNat 0))
       (.alg (.castFloat .real .bf16 (.withPrecision .real .fp32 (.ref .real [] "x")))) .none) := rfl
 
-def bf16IntoFP32 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.float32
+def bf16IntoFP32 (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp32) {
   x = tl.load(X)
   tl.store(Y, x)
 }
@@ -28,8 +26,7 @@ example (X Y : RegionName) :
     (bf16IntoFP32 X Y).surfaceBody[1]? = some (.store .real [] (.region Y (.constNat 0))
       (.compute (.alg .fp32 (.castFloat .bf16 .real (.ref .bf16 [] "x")))) .none) := rfl
 
-def bf16IntoFP16 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.float16
+def bf16IntoFP16 (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
   x = tl.load(X)
   tl.store(Y, x)
 }
@@ -39,8 +36,7 @@ example (X Y : RegionName) :
     (bf16IntoFP16 X Y).surfaceBody[1]? = some (.store .fp16 [] (.region (Region.cast Y) (.constNat 0))
       (.alg (.castFloat .bf16 .fp16 (.withPrecision .bf16 .fp32 (.ref .bf16 [] "x")))) .none) := rfl
 
-def fp32IntoInt32 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.int32
+def fp32IntoInt32 (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *i32) {
   x = tl.load(X)
   tl.store(Y, x)
 }
@@ -50,8 +46,7 @@ example (X Y : RegionName) :
     (fp32IntoInt32 X Y).surfaceBody[1]? = some (.store .int [] (.region (Region.cast Y) (.constNat 0))
       (.alg (.floatToInt (some .fp32) .real 32 (.withPrecision .real .fp32 (.ref .real [] "x")))) .none) := rfl
 
-def int32IntoFP32 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32, Y = tl.float32
+def int32IntoFP32 (X Y : RegionName) : ComputeKernel := triton (X : *i32, Y : *fp32) {
   x = tl.load(X)
   tl.store(Y, x)
 }
@@ -61,8 +56,7 @@ example (X Y : RegionName) :
     (int32IntoFP32 X Y).surfaceBody[1]? = some (.store .real [] (.region Y (.constNat 0))
       (.compute (.alg .fp32 (.intToReal (.ref .int [] "x")))) .none) := rfl
 
-def sameType (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.bfloat16
+def sameType (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   x = tl.load(X)
   tl.store(Y, x)
 }
@@ -72,8 +66,7 @@ example (X Y : RegionName) :
     (sameType X Y).surfaceBody[1]? = some (.store .bf16 [] (.region (Region.cast Y) (.constNat 0))
       (.alg (.ref .bf16 [] "x")) .none) := rfl
 
-def boolIntoInt32 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.int32
+def boolIntoInt32 (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *i32) {
   x = tl.load(X)
   tl.store(Y, x > 0)
 }
@@ -83,8 +76,7 @@ example (X Y : RegionName) :
     (boolIntoInt32 X Y).surfaceBody[1]? = some (.store .int [] (.region (Region.cast Y) (.constNat 0))
       (.alg (.boolToInt (.gt .real .nil (.ref .real [] "x") (.const 0)))) .none) := rfl
 
-def boolIntoFP32 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def boolIntoFP32 (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   x = tl.load(X)
   tl.store(Y, x > 0)
 }
@@ -96,8 +88,7 @@ example (X Y : RegionName) :
         (.where (.gt .real .nil (.ref .real [] "x") (.const 0))
           (.constFloat .fp32 1.0) (.constFloat .fp32 0.0))))) .none) := rfl
 
-def typedFP32IntoFP32 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.float32
+def typedFP32IntoFP32 (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp32) {
   x = tl.load(X)
   tl.store(Y, tl.maximum(x, 0.0))
 }
@@ -111,8 +102,7 @@ example (X Y : RegionName) :
           (.castFloat .bf16 .fp32 (.ref .bf16 [] "x"))
           (.constFloat .fp32 0.0))))) .none) := rfl
 
-def boolToUnsigned (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def boolToUnsigned (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   m = (x > 0).to(tl.uint32)
 }

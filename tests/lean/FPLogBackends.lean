@@ -7,13 +7,15 @@ open VeriTile Triton FP FP.Structural FP.LogExp
 open scoped VeriTile.Spec
 
 /-- Separate source expressions ensure that changing log does not change exp. -/
-def references : ComputeKernel := triton {
-  a := tl.load($(("x" : Region .fp32)) + 0)
-  out := tl.log(tl.exp(a))
-  out := libdevice.log(tl.exp(a))
-  out := tl.log(libdevice.exp(a))
-  out := libdevice.log(libdevice.exp(a))
-}
+def references : ComputeKernel :=
+  let x : RegionName := "x"
+  triton (x : *fp32) {
+    a := tl.load(x + 0)
+    out := tl.log(tl.exp(a))
+    out := libdevice.log(tl.exp(a))
+    out := tl.log(libdevice.exp(a))
+    out := libdevice.log(libdevice.exp(a))
+  }
 
 theorem reference_matrix :
     (Atom.log_exp .tl .tl).lhs.code = references.surfaceBody[1]?.toList ∧

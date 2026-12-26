@@ -3,8 +3,7 @@ import VeriTile.Triton.DSL
 namespace VeriTile.Tests.AdvancePointerProvenance
 open VeriTile.Triton
 
-def narrow (A : RegionName) (flag : Bool) : ComputeKernel := triton {
-  tl.region A = tl.float16
+def narrow (A : RegionName) (flag : Bool) : ComputeKernel := triton (A : *fp16) {
   p = tl.make_block_ptr(base=A, shape=(4, 4), strides=(4, 1),
     offsets=(0, 0), block_shape=(1, 2), order=(1, 0))
   if flag {
@@ -17,8 +16,7 @@ example (A : RegionName) (flag : Bool) :
     ∃ shape expr, (narrow A flag).surfaceBody.getLast? =
       some (.assign .fp16 shape "value" expr) := ⟨_, _, rfl⟩
 
-def wide (A : RegionName) (flag : Bool) : ComputeKernel := triton {
-  tl.region A = tl.float64
+def wide (A : RegionName) (flag : Bool) : ComputeKernel := triton (A : *fp64) {
   p = tl.make_block_ptr(base=A, shape=(4, 4), strides=(4, 1),
     offsets=(0, 0), block_shape=(1, 2), order=(1, 0))
   if flag {
@@ -36,8 +34,7 @@ example (A : RegionName) (flag : Bool) :
 
 /-- error: pointer storage dtype conflict across branches: p -/
 #guard_msgs in
-def conflict (A B : RegionName) (flag : Bool) : ComputeKernel := triton {
-  tl.region A = tl.float16, B = tl.bfloat16
+def conflict (A B : RegionName) (flag : Bool) : ComputeKernel := triton (A : *fp16, B : *bf16) {
   a = tl.make_block_ptr(base=A, shape=(4, 4), strides=(4, 1),
     offsets=(0, 0), block_shape=(1, 2), order=(1, 0))
   b = tl.make_block_ptr(base=B, shape=(4, 4), strides=(4, 1),

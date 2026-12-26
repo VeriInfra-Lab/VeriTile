@@ -8,13 +8,12 @@ open Lean VeriTile.Triton
 
 set_option hygiene false in
 macro "pointerTypeCase%" "[" storage:tritonDType "]" " { " body:tritonStmt* " }" : term =>
-  `(fun (input output : RegionName) => triton {
+  `(fun (input output : RegionName) => triton (input : *fp32, output : *$storage) {
     tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
     tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
     tl.source_helper isfinite_func(x) {
       return (_isfinited(x) if x.dtype.is_fp64() else _finitef(x.to(tl.float32)))
     }
-    tl.region input = tl.float32, output = $storage
     $body:tritonStmt*
   })
 

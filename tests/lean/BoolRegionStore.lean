@@ -9,15 +9,13 @@ type, whatever its width. -/
 namespace VeriTile.Tests.BoolRegionStore
 open VeriTile.Triton
 
-def int32IntoBool (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int1
+def int32IntoBool (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, x)
 }
 
-def int32IntoBoolExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int1
+def int32IntoBoolExplicit (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cast(x, tl.int8) != 0)
@@ -26,15 +24,13 @@ def int32IntoBoolExplicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (int32IntoBool A O).surfaceBody = (int32IntoBoolExplicit A O).surfaceBody := rfl
 
-def float32IntoBool (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.int1
+def float32IntoBool (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, x)
 }
 
-def float32IntoBoolExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.int1
+def float32IntoBoolExplicit (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cast(x, tl.int8) != 0)
@@ -43,15 +39,13 @@ def float32IntoBoolExplicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (float32IntoBool A O).surfaceBody = (float32IntoBoolExplicit A O).surfaceBody := rfl
 
-def uint32IntoBool (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.uint32, O = tl.int1
+def uint32IntoBool (A O : RegionName) : ComputeKernel := triton (A : *u32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, x)
 }
 
-def uint32IntoBoolExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.uint32, O = tl.int1
+def uint32IntoBoolExplicit (A O : RegionName) : ComputeKernel := triton (A : *u32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cast(x, tl.uint8) != 0)
@@ -60,15 +54,13 @@ def uint32IntoBoolExplicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (uint32IntoBool A O).surfaceBody = (uint32IntoBoolExplicit A O).surfaceBody := rfl
 
-def literalIntoBool (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int1
+def literalIntoBool (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, 2)
 }
 
-def literalIntoBoolExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int1
+def literalIntoBoolExplicit (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, 2 != 0)
@@ -77,15 +69,14 @@ def literalIntoBoolExplicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (literalIntoBool A O).surfaceBody = (literalIntoBoolExplicit A O).surfaceBody := rfl
 
-def wrappedLiteralIntoBool (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int1
+def wrappedLiteralIntoBool (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, 256)
 }
 
-def wrappedLiteralIntoBoolExplicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int1
+def wrappedLiteralIntoBoolExplicit (A O : RegionName) : ComputeKernel :=
+    triton (A : *i32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, 0 != 0)
@@ -94,15 +85,13 @@ def wrappedLiteralIntoBoolExplicit (A O : RegionName) : ComputeKernel := triton 
 example (A O : RegionName) :
     (wrappedLiteralIntoBool A O).surfaceBody = (wrappedLiteralIntoBoolExplicit A O).surfaceBody := rfl
 
-def float32IntoUint8 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.uint8
+def float32IntoUint8 (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *u8) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, x)
 }
 
-def float32IntoUint8Explicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.uint8
+def float32IntoUint8Explicit (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *u8) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cast(x, tl.uint8))
@@ -111,15 +100,14 @@ def float32IntoUint8Explicit (A O : RegionName) : ComputeKernel := triton {
 example (A O : RegionName) :
     (float32IntoUint8 A O).surfaceBody = (float32IntoUint8Explicit A O).surfaceBody := rfl
 
-def float32IntoUint64 (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.uint64
+def float32IntoUint64 (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *u64) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, x)
 }
 
-def float32IntoUint64Explicit (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.uint64
+def float32IntoUint64Explicit (A O : RegionName) : ComputeKernel :=
+    triton (A : *fp32, O : *u64) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, tl.cast(x, tl.uint64))
@@ -129,8 +117,7 @@ example (A O : RegionName) :
     (float32IntoUint64 A O).surfaceBody = (float32IntoUint64Explicit A O).surfaceBody := rfl
 
 /-- A Bool value is stored as it is. -/
-def boolIntoBool (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int1
+def boolIntoBool (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i1) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.store(O + o, x > 0)

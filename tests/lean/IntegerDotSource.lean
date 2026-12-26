@@ -11,8 +11,7 @@ set_option linter.unusedSimpArgs false
 
 /-- Explicit int32 result wrap materializes the native accumulator's width.
 The small tile here is a semantic regression, not a native launch profile. -/
-def source (A B : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, B = tl.int8
+def source (A B : RegionName) : ComputeKernel := triton (A : *i8, B : *i8) {
   i = tl.arange(0, 32)
   a = tl.load(A + i[None, :])
   b = tl.load(B + i[:, None])

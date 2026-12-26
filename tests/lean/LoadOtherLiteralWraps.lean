@@ -6,15 +6,13 @@ on int32 is -1294967296. -/
 namespace VeriTile.Tests.LoadOtherLiteralWraps
 open VeriTile.Triton
 
-def byteOther (B O : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.int8, O = tl.int8
+def byteOther (B O : RegionName) : ComputeKernel := triton (B : *i8, O : *i8) {
   o = tl.arange(0, 8)
   x = tl.load(B + o, mask=o < 4, other=300)
   tl.store(O + o, x)
 }
 
-def byteOtherExplicit (B O : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.int8, O = tl.int8
+def byteOtherExplicit (B O : RegionName) : ComputeKernel := triton (B : *i8, O : *i8) {
   o = tl.arange(0, 8)
   x = tl.load(B + o, mask=o < 4, other=44)
   tl.store(O + o, x)
@@ -22,15 +20,13 @@ def byteOtherExplicit (B O : RegionName) : ComputeKernel := triton {
 
 example (B O : RegionName) : (byteOther B O).surfaceBody = (byteOtherExplicit B O).surfaceBody := rfl
 
-def byteNegative (B O : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.int8, O = tl.int8
+def byteNegative (B O : RegionName) : ComputeKernel := triton (B : *i8, O : *i8) {
   o = tl.arange(0, 8)
   x = tl.load(B + o, mask=o < 4, other=-129)
   tl.store(O + o, x)
 }
 
-def byteNegativeExplicit (B O : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.int8, O = tl.int8
+def byteNegativeExplicit (B O : RegionName) : ComputeKernel := triton (B : *i8, O : *i8) {
   o = tl.arange(0, 8)
   x = tl.load(B + o, mask=o < 4, other=127)
   tl.store(O + o, x)
@@ -39,15 +35,13 @@ def byteNegativeExplicit (B O : RegionName) : ComputeKernel := triton {
 example (B O : RegionName) :
     (byteNegative B O).surfaceBody = (byteNegativeExplicit B O).surfaceBody := rfl
 
-def wordOther (I O : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, O = tl.int32
+def wordOther (I O : RegionName) : ComputeKernel := triton (I : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(I + o, mask=o < 4, other=3000000000)
   tl.store(O + o, x)
 }
 
-def wordOtherExplicit (I O : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, O = tl.int32
+def wordOtherExplicit (I O : RegionName) : ComputeKernel := triton (I : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(I + o, mask=o < 4, other=-1294967296)
   tl.store(O + o, x)

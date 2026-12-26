@@ -6,8 +6,7 @@ an operand is fp32), converting the others to it first. -/
 namespace VeriTile.Tests.NarrowFMA
 open VeriTile.Triton
 
-def bf16FMA (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.bfloat16, Z = tl.bfloat16
+def bf16FMA (X Y Z : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16, Z : *bf16) {
   x = tl.load(X)
   y = tl.load(Y)
   z = tl.load(Z)
@@ -19,8 +18,7 @@ example (X Y Z : RegionName) :
       (.fmaTyped .bf16 .nil .nil (.alg (.ref .bf16 [] "x")) (.alg (.ref .bf16 [] "y"))
         (.alg (.ref .bf16 [] "z")))) := rfl
 
-def fp16FMA (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16, Y = tl.float16, Z = tl.float16
+def fp16FMA (X Y Z : RegionName) : ComputeKernel := triton (X : *fp16, Y : *fp16, Z : *fp16) {
   x = tl.load(X)
   y = tl.load(Y)
   z = tl.load(Z)
@@ -32,8 +30,8 @@ example (X Y Z : RegionName) :
       (.fmaTyped .fp16 .nil .nil (.alg (.ref .fp16 [] "x")) (.alg (.ref .fp16 [] "y"))
         (.alg (.ref .fp16 [] "z")))) := rfl
 
-def mixedNarrow (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.float16, Z = tl.bfloat16
+def mixedNarrow (X Y Z : RegionName) : ComputeKernel :=
+    triton (X : *bf16, Y : *fp16, Z : *bf16) {
   x = tl.load(X)
   y = tl.load(Y)
   z = tl.load(Z)
@@ -49,8 +47,8 @@ example (X Y Z : RegionName) :
         (.alg (.ref .fp16 [] "y"))
         (.alg (.castFloat .bf16 .fp16 (.withPrecision .bf16 .fp32 (.ref .bf16 [] "z")))))) := rfl
 
-def narrowWithFP32 (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.bfloat16, Z = tl.float32
+def narrowWithFP32 (X Y Z : RegionName) : ComputeKernel :=
+    triton (X : *bf16, Y : *bf16, Z : *fp32) {
   x = tl.load(X)
   y = tl.load(Y)
   z = tl.load(Z)
@@ -67,8 +65,7 @@ example (X Y Z : RegionName) :
 
 /-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
 #guard_msgs (error) in
-def nestedFP32FMA (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def nestedFP32FMA (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   i = tl.arange(0, 4)
   x = tl.load(X + i)
   r = tl.fma(x, x, x) * 2.0
@@ -76,8 +73,7 @@ def nestedFP32FMA (X : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
 #guard_msgs (error) in
-def convertedFP32FMA (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def convertedFP32FMA (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   i = tl.arange(0, 4)
   x = tl.load(X + i)
   r = tl.fma(x, x, x).to(tl.float16)
@@ -85,16 +81,14 @@ def convertedFP32FMA (X : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
 #guard_msgs (error) in
-def convertedFP16FMA (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def convertedFP16FMA (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   i = tl.arange(0, 4)
   x = tl.load(X + i)
   r = tl.fma(x, x, x).to(tl.float32)
 }
 
 /-- A materialized result composes as usual. -/
-def materializedFP32FMA (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def materializedFP32FMA (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   i = tl.arange(0, 4)
   x = tl.load(X + i)
   r = tl.fma(x, x, x)
