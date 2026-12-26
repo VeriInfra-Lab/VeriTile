@@ -2148,20 +2148,18 @@ Each item says what is missing and why.
   *Why:* the operations are opaque by design; which rules hold for them is
   decided by numerical tests on the GPU, not derived from a bit-level
   definition.
-- **A named integer constant outside int32, where Triton types a constant by
-  its value**: in a comparison, `tl.maximum`, `tl.minimum`, both branches
-  of `tl.where`, and assigned to a variable. Triton makes it uint32, int64 or
-  uint64 there. The DSL takes a named constant as int32. A standard launch
-  requires it to lie in [-2^31, 2^31) (`Kernel.ConstantsFit`), so `io ⊨[M] f`
-  and `original ≡[M, R] candidate` need no extra premise and stay true; they
-  say nothing about the launches Triton accepts with a larger constant.
-  Inside that range the DSL and Triton agree. `tl.umulhi` rejects a named
-  constant; `tl.full` with a dtype gives it one.
+- **A named integer constant has type int32 unless the kernel states another
+  one**, where Triton types a constant by its value: in a comparison,
+  `tl.maximum`, `tl.minimum`, both branches of `tl.where`, and assigned to a
+  variable. For a constant in [-2^31, 2^31) Triton chooses int32 too. For a
+  larger one, state the type: `tl.full([], K, tl.int64)` (or `tl.uint32`,
+  `tl.uint64`), and theorems cover those values as well. Without it a larger
+  constant is not a standard launch (`Kernel.ConstantsFit`), so `io ⊨[M] f`
+  and `original ≡[M, R] candidate` stay true and say nothing about it.
+  `tl.umulhi` takes a named constant only with a stated type.
   *Why:* Triton compiles one kernel for each value of the constant and picks
   the type from that value. Here one kernel and one theorem cover every
-  value, so the type is fixed before the value is known. It is int32, which
-  is Triton's choice for every value in that range; block sizes and
-  dimensions lie in it.
+  value, so the type is fixed before the value is known.
 - **A named integer outside 64 bits.** Triton rejects an integer below
   -2^63 or above 2^64 - 1 wherever it becomes a tensor (`Nonrepresentable
   integer`). The DSL rejects a written one in the same places; a named one
