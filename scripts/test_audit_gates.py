@@ -32,6 +32,12 @@ class AuditGateTests(unittest.TestCase):
         if not parent.exists():
             parent.mkdir()
             cls.addClassCleanup(parent.rmdir)
+        # The split-example fixtures import this module, which is not part of
+        # the library build that the audit job runs first.
+        build = subprocess.run(['lake', 'build', 'bench.examples.VectorAdd.Kernels'], cwd=ROOT,
+                               text=True, capture_output=True, timeout=600)
+        if build.returncode:
+            raise AssertionError(build.stdout + build.stderr)
 
     def test_default_port_entry_forwards_scope_concurrency_and_exit_status(self):
         with tempfile.TemporaryDirectory() as temp:
