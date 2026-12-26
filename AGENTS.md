@@ -1,5 +1,61 @@
 # 项目持久记忆
 
+## 当前结论（2026-12-26，用户确认）
+
+本节是最新结论。下文或其他文档与本节冲突时，以本节为准，并顺手改正过时的那一处。细节见各条链接的文档。
+
+### DSL 与 Triton 的关系：接受的程序必须是 Triton 程序的 refinement
+
+对照对象是 Triton 3.7.1 的默认行为，不凭记忆判断，用 Triton 源码或真机结果核对。
+
+| Triton 3.7.1 | DSL |
+|---|---|
+| 拒绝 | 必须拒绝 |
+| 能编译，真实 kernel 会用 | 必须接受，结果一致 |
+| 能编译，corner case（真实 kernel 基本不这么写） | 可以拒绝，要明确报错，并把理由写进不支持清单 |
+
+- 接受的程序，结果必须与 Triton 一致。算不出时可以没有值，不能给出不同的值。结果难以对齐的少见写法，直接拒绝即可，不为它扩展语义。
+- 是不是 corner case，靠搜索真实 kernel 源码（例如 VeriTileBench 收录的）判断。以后有 kernel 用到，就补上支持。
+- 是否合法取决于常量取值时，写 kernel 时无法报错，由定理的标准启动条件排除。
+- 所有不一致和不支持之处，连同理由，记在 [TritonSubset.md](documents/TritonSubset.md) 的 “Unsupported or Not Yet Faithfully Modeled”。不在代码里悄悄放过。
+- `tl.reduce`、`tl.map_elementwise`、`tl.dot_scaled` 用户决定先不做。
+- 同一根因引出多个问题时，直接改根本做法，不逐个补特例。
+- 差分测试在 [experiments/triton_differential](experiments/triton_differential/README.md)。
+
+### 大括号里只写 Triton 语法
+
+- `triton { … }` 里应当是能贴回 Python 的 Triton 源码。不再新增 DSL 自造写法；现有的自造写法记在 [issue 310](https://github.com/VeriInfra-Lab/VeriTile/issues/310)，是否移除由用户决定。
+- 指针的元素类型写在大括号外：`triton (X : *i64, O : *fp32) { … }`，或写在调用签名里。大括号里的 `tl.region` 报错；读写没有声明类型的指针也报错，不当作实数。
+- 运行时整数参数必须写明类型（`tl.int32`、`tl.int64` 等）。导入的 kernel 没写时由我们补标注。
+- 具名整数常量不写类型时按 int32 处理。int32 装不下但在 64 位以内的，要写明类型，如 `tl.full([], K, tl.int64)`。超出 64 位的，Triton 不编译，字面量直接报错，具名常量不属于标准启动。
+- int32 值一律带符号，包括指针和块指针的偏移。
+
+### 正确性：`io ⊨[M] f`
+
+- 正确性是实数意义上的，整数按 Triton 的整数语义计算。不证明某个舍入模型下的正确性。
+- 头条写成 `io ⊨[M] f`，`M : TritonConfig`（`default` 或 `debug`）写在陈述里，放在例子的 `TritonCorrect.lean`。含义是：每个标准启动都计算 `f`。
+- `RealCorrect.lean` 的 `Spec.Real (io ⊨ f)` 是同一结论的无界整数版本。头条由它加上 `io.NoOverflow` 合并得到（`Implements.toTriton`）。
+- 标准启动的条件由 kernel 和窗口自动算出：形状合法、具名常量在类型范围内、每个窗口末尾不超过 2^31。这些前提不逐条写进定理。
+- 数学条件（如 `0 < ε`、`tau ≠ 0`）仍写在陈述上。要在标准启动以外的条件下陈述时，用 `io ⊨[M, P] f`，由 `P pid` 代替标准启动条件。
+
+### 等价性：`original ≡[M, R] candidate`
+
+- `M` 与 `⊨[M]` 是同一个 Triton 配置，`R` 只是规则表。两者不混用。
+- 标准启动条件只加在原程序上。候选能编译、不溢出、访问安全都是结论，并对每个 pid 成立。
+- `lhs ≡[R] rhs` 只表示标量项或程序语法之间按规则的推导，不执行 kernel，也不涉及整数。两个 kernel 的等价一律写 `≡[M, R]`；下文 2026-11-27 一节里说 kernel 的公开 `≡[R]` 定理时，也按 `≡[M, R]` 理解。
+- 浮点运算是 opaque 的，不使用 IEEE-754 逐位语义。哪些规则成立，由 GPU 上的数值测试判定，再通过规则表证明等价。
+- 每条规则是带完整类型的严格等式：操作数 dtype、计算精度、intrinsic 和输出 cast 都是规则的一部分，只在类型完全匹配处使用。守卫只要求操作数和结果有限，不按采样范围收紧。
+- 证明用到哪些规则，用 `#print_fp_assumptions` 查看；整张规则表用 `#print_spec` 查看。
+- 写法与判断见 [CorrectnessSurfaces.md](documents/CorrectnessSurfaces.md)。
+
+### 协作约定
+
+- 每个 PR 合并前都要得到用户当次同意，以前的同意不沿用到下一个 PR。推送新分支、开 PR、发或关 issue 同样先问。不强推，不开自动合并。
+- 未讨论定的问题先和用户谈，不直接发到 issue。
+- 实现上的小取舍自己定，只报结果；方向性决定才问用户。
+- 报告“通过”前看退出码和实际检查的模块数。没验证的部分直接说明。
+- 引用代码事实前先核对 `origin/main`，本地 `main` 可能落后。
+
 ## 题目目录结构
 
 新建或整理题目时，题目目录的顶层统一为以下七项：
