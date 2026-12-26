@@ -24,11 +24,11 @@ Triton programs, then choose the specification you want to inspect.
 | --- | --- |
 | `<example>.py` | Python Triton sources for the example, with names for the reference and candidate. |
 | `Kernels.lean` | Original, optimized and intermediate source programs, including precision, casts, masks and stores. |
-| `RealCorrect.lean` | Public Real correctness against independent mathematical formulas. |
+| `TritonCorrect.lean` | Public correctness, `io ⊨[M] f`: on every standard launch the kernel computes the mathematical formula with Triton's integers, and every access stays inside its buffer. |
 | `FPEquiv.lean` | Public FP statement in the rounded-real semantics: a `specification` (equivalent under every rounding that admits the rule table) or a `refutation`. The problem is defined in `Proofs/FPProblem.lean` and proved in `Proofs/FPProof.lean`. |
 | `IO.lean` | Shared port bindings, logical views, memory layout and schedules. |
 | `Contract.lean` | Allowed inputs, call constraints and shared mathematical specifications. |
-| `Proofs/` | Execution, memory, projection and composition lemmas. Optional applications go in `Proofs/Misc/`. |
+| `Proofs/` | Execution, memory, projection and composition lemmas. `RealCorrect.lean` holds the same formulas with mathematical integers and `NoOverflow.lean` the absence of overflow and of accesses outside the buffers; `TritonCorrect.lean` combines them. Optional applications go in `Proofs/Misc/`. |
 
 Floating-point results, read as in
 [the subset reference](../../documents/TritonSubset.md#what-a-floating-point-equivalence-claims):
@@ -42,8 +42,9 @@ Floating-point results, read as in
 relation. The new proofs reuse its execution lemmas; the statement itself is
 no longer the public one.
 
-The same layout applies to selected TritonBench-G tasks. Required proof
-helpers use the IO and contract definitions directly. Real and FP public
+The same layout applies to selected TritonBench-G tasks, except that their
+public correctness entry is still `RealCorrect.lean`, with mathematical integers. Required proof
+helpers use the IO and contract definitions directly. Correctness and FP public
 entries remain independent, and cross-example reuse imports the relevant
 definition or helper module. StableLogSumExp keeps the historical FP
 countermodel in `Proofs/Unconditional.lean` and `Proofs/UnconditionalModel.lean`.
@@ -70,7 +71,7 @@ scope is preserved. For IO contracts, `withKernel` replaces the source while
 Lean checks its projection automatically; changes to scratch or masks remain
 explicit. These helpers do not establish numerical equivalence.
 
-`RealCorrect.lean` and `FPEquiv.lean` reference the same typed source definitions
+`TritonCorrect.lean` and `FPEquiv.lean` reference the same typed source definitions
 without importing one another. Names such as `originalKernel` only specialize
 region names or the documented scalar slice; they do not duplicate the source.
 Correctness uses the real projection of that source, erasing casts when required.
@@ -103,9 +104,9 @@ required input/intermediate domains remain part of the FP statements.
 | [LogExp](LogExp) | Eliminate the masked, piecewise libdevice log-exp expression using its admitted atom. |
 | [StableLogSumExp](StableLogSumExp) | Fallback-preserving optimized source versus the unchanged direct tl.log reference, proved using `log_mul_split .tl`, `log_exp_cancel .tl`, libdevice exp-sub and arithmetic. Symbolic row size, reduction schedule, bf16 output and frame retained. `Proofs/Unconditional.lean` refutes the historical general FP target: a singleton logical countermodel satisfies all selected rules but stores different results. This does not assert a GPU or two-gates failure. |
 
-Both versions now have real correctness specifications for vector addition,
+Both versions have correctness specifications for vector addition,
 the Lion update, general mHC matrices and their scalar specializations, reversed row sum and inlined row max.
-Each real statement includes successful execution and a memory frame. General mHC and complete online correctness include bounded flat memory: buffer placements are disjoint, both input/output windows are bounded, and all other flat cells are preserved. Empty tiles are covered by the optimized aligned/float/TritonBench adds,
+Each correctness statement includes successful execution and a memory frame. General mHC and complete online correctness include bounded flat memory: buffer placements are disjoint, both input/output windows are bounded, and all other flat cells are preserved. Empty tiles are covered by the optimized aligned/float/TritonBench adds,
 row sum and Lion update; masked FlatVectorAdd and row max retain their stated
 positive-block-size conditions. OnlineSoftmax proves actual stored outputs; the recurrence-only helper remains available separately.
 

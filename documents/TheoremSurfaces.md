@@ -1,6 +1,8 @@
 # Examples Theorem Surface Style
 
-Correctness against a formula uses real semantics (`Spec.Real claim`).
+Correctness against a formula is `io ⊨[M] formula`: real values, Triton's
+integers and memory safety. `Spec.Real (io ⊨ formula)`, with mathematical
+integers, is an internal lemma of its proof.
 Implementation equivalence uses `original ≡[M, R] candidate`
 (`open scoped VeriTile.Spec`), with `M : TritonConfig` as in `⊨[M]`:
 strict model certificates and two-gates-admitted experimental assumptions
@@ -19,8 +21,9 @@ User-facing theorem surfaces in `VeriTile/Examples/` should start from the
 public compute-facing APIs. See
 [`CorrectnessSurfaces.md`](CorrectnessSurfaces.md) for the full user guide.
 
-- **Worked-example and benchmark headlines** use `Spec.Real (io ⊨ formula)`
-  for independent mathematical correctness and `original ≡[M, R] candidate` for
+- **Worked-example and benchmark headlines** use `io ⊨[M] formula`
+  for independent mathematical correctness (TritonBench-G tasks that are not
+  converted yet use `Spec.Real (io ⊨ formula)`) and `original ≡[M, R] candidate` for
   FP equivalence. IO judgments retain addressing, execution and frame conditions;
   FP views retain precision, domains and experimental `R`.
   Historical `⊨[R]` uses with `RoundingModel` retain their cast/store meaning.

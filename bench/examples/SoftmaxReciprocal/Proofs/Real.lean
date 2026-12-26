@@ -5,7 +5,7 @@ import VeriTile.Triton.Math.Softmax
 import VeriTile.Meta.StatementAudit
 
 /-! Real execution, arithmetic and memory lemmas for SoftmaxReciprocal.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 namespace VeriTile.Bench.Examples.SoftmaxReciprocalCorrect
 open VeriTile.Bench.Examples.SoftmaxReciprocal.Kernels

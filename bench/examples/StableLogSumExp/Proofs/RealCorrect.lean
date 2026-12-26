@@ -4,11 +4,13 @@ import bench.examples.StableLogSumExp.Proofs.Real
 import bench.examples.StableLogSumExp.Proofs.Domain
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the direct reference and conditional optimization.
-Both sources are in Kernels.lean and retain their bf16 store; their mathematical
-interpretation erases dtype. Auxiliary lemmas are in Proofs/Real.lean.
-The row is nonempty (`0 < B`), so the logarithm takes a positive exponential
-sum (`logsumexp_domain` in Proofs/Domain.lean). -/
+/-! Lemmas over the reals about the direct reference and the conditional
+optimization, with mathematical integers. They are steps towards the
+correctness theorems in ../TritonCorrect.lean, which use Triton's integers and
+include memory safety. Both sources are in Kernels.lean and retain their bf16
+store; their mathematical interpretation erases dtype. Auxiliary lemmas are in
+Real.lean. The row is nonempty (`0 < B`), so the logarithm takes a positive
+exponential sum (`logsumexp_domain` in Domain.lean). -/
 
 namespace VeriTile.Bench.Examples.StableLogSumExpCorrect
 open VeriTile.Bench.Examples.StableLogSumExp.Kernels
@@ -17,7 +19,7 @@ open scoped VeriTile.Triton.KernelIO₁
 
 open VeriTile.Triton (BlockSize)
 
-specification direct_logsumexp_correct (B : Nat) (hBlock : BlockSize B) :
+theorem direct_logsumexp_correct (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (directIO B ⊨ fun xs _ => Real.log (∑ i, Real.exp (xs i))) := by
   have halg : (directIO B).kernel.toAlgKernel = (directMathKernel "x" "y" B).toAlgKernel := by
     simp [directIO, ComputeKernel.toAlgKernel, direct_projection]
@@ -31,7 +33,7 @@ specification direct_logsumexp_correct (B : Nat) (hBlock : BlockSize B) :
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
 /-- Both conditional rewrites preserve log-sum-exp over the reals. -/
-specification optimized_logsumexp_correct (B : Nat) (hBlock : BlockSize B) :
+theorem optimized_logsumexp_correct (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (optimizedIO B ⊨ fun xs _ => Real.log (∑ i, Real.exp (xs i))) := by
   refine KernelIO₁.Implements.intro _ (candidate_flattenOk "x" "y" B) ?_ ?_
   · intro bounds s hx hy _

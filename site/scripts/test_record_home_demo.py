@@ -16,7 +16,7 @@ class FingerprintTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.demo = self.write('bench/examples/VectorAdd/RealCorrect.lean',
+        self.demo = self.write('bench/examples/VectorAdd/TritonCorrect.lean',
                                'import Mathlib\nimport VeriTile.Direct\n')
         self.write('VeriTile/Direct.lean', '/-\nimport VeriTile.Unused\n-/\nimport VeriTile.Transitive\n')
         self.write('VeriTile/Transitive.lean', 'def checked : Nat := 1\n')
@@ -42,7 +42,7 @@ class FingerprintTests(unittest.TestCase):
 
     def test_proof_sources_and_pinned_inputs_change_fingerprint(self):
         initial = recorder.fingerprint()
-        for name in ('bench/examples/VectorAdd/RealCorrect.lean', 'VeriTile/Direct.lean',
+        for name in ('bench/examples/VectorAdd/TritonCorrect.lean', 'VeriTile/Direct.lean',
                      'VeriTile/Transitive.lean', 'lean-toolchain', 'lake-manifest.json'):
             with self.subTest(name=name):
                 path = self.root / name

@@ -129,11 +129,11 @@ Follow the [task layout](https://github.com/VeriInfra-Lab/VeriTile/blob/main/AGE
 | `Kernels.lean` | Corresponding `triton { ... }` bodies and their source bindings. |
 | `IO.lean` | Typed regions, logical coordinates, layout, masks and scheduling. Each distinct IO view has one definition. |
 | `Contract.lean` | Input-domain definitions, call constraints and shared mathematical specifications. |
-| `RealCorrect.lean` | Public Real correctness against independent mathematics through Mathlib. |
+| `TritonCorrect.lean` | Public correctness `io ⊨[M] f` against independent mathematics, with Triton's integers and memory safety. TritonBench-G tasks that do not state `⊨[M]` yet have `RealCorrect.lean` instead. |
 | `FPEquiv.lean` | Public comparison of actual kernels as `original ≡[M, R] candidate`, with applicable rules visible. |
-| `Proofs/` | Execution, safety and proof connections. Optional native results, host applications and audit entries go under `Proofs/Misc/`. |
+| `Proofs/` | Execution, safety and proof connections, including the lemmas with mathematical integers (`RealCorrect.lean`) and the absence of overflow (`NoOverflow.lean`). Optional native results, host applications and audit entries go under `Proofs/Misc/`. |
 
-Public Real and FP entries share the kernels and use the relevant IO and
+Public correctness and FP entries share the kernels and use the relevant IO and
 contract definitions. They remain independent of one another. Required proof
 helpers import the definitions they need, and optional applications can use the
 public results. Cross-task proof reuse imports the applicable helper and
@@ -181,7 +181,7 @@ need; keep source lowering and kernel-specific host composition local.
 | --- | --- |
 | Shared semantics, normative references and trusted-boundary explanations | An existing relevant document under `documents/`, indexed by `documents/README.md`; physical memory requirements belong in `GpuMemoryModel.md`. |
 | Meaning and assumptions of a particular definition | Its Lean module/definition documentation, with direct references or links to the shared explanation. |
-| Task contract and public theorem entry points | `Contract.lean`, `RealCorrect.lean` and `FPEquiv.lean`; helper notes may live in `Proofs/README.md`. Acceptance records live in VeriTileBench's `validation/`. |
+| Task contract and public theorem entry points | `Contract.lean`, `TritonCorrect.lean` (or `RealCorrect.lean`) and `FPEquiv.lean`; helper notes may live in `Proofs/README.md`. Acceptance records live in VeriTileBench's `validation/`. |
 | A kernel's compiler observations and target details | `validation/tasks/<kernel>/`, with the source commit and original evidence scope retained. |
 | Benchmark check tools and regressions | `scripts/bench/`, `tests/python/` and `tests/lean/`. Retired validators remain with their original source snapshots in Git. |
 | Cross-task scope decisions and deferred work | `documents/bench/TODO.md`; it is not a semantic specification or an acceptance ledger. |

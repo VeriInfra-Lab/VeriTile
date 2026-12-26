@@ -17,11 +17,11 @@ export const corpus = {
   totalDirectories: ports.length,
 };
 
-const vectorAddSource = readFileSync(resolve(repositoryRoot, 'bench/examples/VectorAdd/RealCorrect.lean'), 'utf8')
+const vectorAddSource = readFileSync(resolve(repositoryRoot, 'bench/examples/VectorAdd/TritonCorrect.lean'), 'utf8')
   + '\n' + readFileSync(resolve(repositoryRoot, 'bench/examples/VectorAdd/Kernels.lean'), 'utf8');
 const kernelMatch = vectorAddSource.match(/def add_kernel [\s\S]*?\b(triton \{[\s\S]*?\n  \})/);
-const contractMatch = vectorAddSource.match(/specification add_kernel_correctness[^\n]*\n\s*(.+) := by/);
-const proofMatch = vectorAddSource.match(/(specification add_kernel_correctness[^\n]*\n[\s\S]*?)(?=\n\nsection Optimized)/);
+const contractMatch = vectorAddSource.match(/specification add_kernel_triton[^\n]*\n\s*(.+) :=/);
+const proofMatch = vectorAddSource.match(/(specification add_kernel_triton[^\n]*\n[\s\S]*?)(?=\n\n#guard_msgs)/);
 if (!kernelMatch || !contractMatch || !proofMatch) {
   throw new Error('The VectorAdd showcase changed. Update the homepage excerpt selectors.');
 }
@@ -53,4 +53,4 @@ export const leanToolchain = readFileSync(resolve(repositoryRoot, 'lean-toolchai
 export const quickStart = `git clone https://github.com/VeriInfra-Lab/VeriTile.git
 cd VeriTile
 lake exe cache get
-lake build bench.examples.VectorAdd.RealCorrect bench.examples.VectorAdd.FPEquiv`;
+lake build bench.examples.VectorAdd.TritonCorrect bench.examples.VectorAdd.FPEquiv`;

@@ -128,7 +128,7 @@ and verifies generated reference pages. Commit-pinned references are external
 links. The checker does not fetch external URLs. Edit references under `documents/`, then run
 `python3 site/scripts/sync-docs.py` to regenerate the website copies.
 
-`python3 scripts/spec_sheet.py bench/examples/VectorAdd/RealCorrect.lean`
+`python3 scripts/spec_sheet.py bench/examples/VectorAdd/TritonCorrect.lean`
 prints a core example card. Use `--out DIR` to write cards to an ignored output
 directory. In VeriTileBench, invocation without files selects its current
 public declarations and writes to `Logs/spec-sheets/`. Full source paths distinguish
@@ -193,7 +193,7 @@ Back in the **VeriTile checkout**, the core checks are:
 
 ```bash
 python3 scripts/check_comparator.py --library
-python3 scripts/check_comparator.py --file bench/examples/VectorAdd/RealCorrect.lean --trust
+python3 scripts/check_comparator.py --file bench/examples/VectorAdd/TritonCorrect.lean --trust
 python3 scripts/test_check_comparator.py
 ```
 

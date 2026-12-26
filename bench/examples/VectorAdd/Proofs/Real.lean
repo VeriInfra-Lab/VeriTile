@@ -5,7 +5,7 @@ import VeriTile.Examples.Common
 import VeriTile.Meta.StatementAudit
 
 /-! Real execution, arithmetic and memory lemmas for VectorAdd.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 namespace VeriTile.Bench.Examples.VectorAdd
 open VeriTile.Bench.Examples.VectorAdd.Kernels

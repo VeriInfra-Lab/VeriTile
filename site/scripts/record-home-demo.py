@@ -19,11 +19,13 @@ sys.path.insert(0, str(ROOT))
 
 from scripts.bench.final_inventory import modules
 
-SOURCE = ROOT / 'bench/examples/VectorAdd/RealCorrect.lean'
+SOURCE = ROOT / 'bench/examples/VectorAdd/TritonCorrect.lean'
 KERNELS = ROOT / 'bench/examples/VectorAdd/Kernels.lean'
 IO = ROOT / 'bench/examples/VectorAdd/IO.lean'
 REAL_PROOFS = ROOT / 'bench/examples/VectorAdd/Proofs/Real.lean'
-PROOF_SOURCES = (KERNELS, REAL_PROOFS, IO, SOURCE)
+REAL_LEMMAS = ROOT / 'bench/examples/VectorAdd/Proofs/RealCorrect.lean'
+NO_OVERFLOW = ROOT / 'bench/examples/VectorAdd/Proofs/NoOverflow.lean'
+PROOF_SOURCES = (KERNELS, REAL_PROOFS, IO, REAL_LEMMAS, NO_OVERFLOW, SOURCE)
 OUTPUT = ROOT / 'site/src/lib/vector-add-record.json'
 
 
@@ -136,7 +138,7 @@ end VeriTile.Bench.Examples.VectorAdd
 
     version = subprocess.check_output([lake, 'env', lean, '--version'], cwd=ROOT, text=True).strip()
     OUTPUT.write_text(json.dumps({'fingerprint': stamp, 'leanVersion': version,
-                                 'source': 'bench/examples/VectorAdd/RealCorrect.lean',
+                                 'source': 'bench/examples/VectorAdd/TritonCorrect.lean',
                                  'x': x, 'y': y, 'expected': [a + b for a, b in zip(x, y)],
                                  'variants': records}, indent=2, ensure_ascii=False) + '\n')
     print(f'Recorded both proof checks and both sample-value proofs in {OUTPUT.relative_to(ROOT)}.')

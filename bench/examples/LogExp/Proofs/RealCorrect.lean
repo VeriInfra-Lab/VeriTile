@@ -5,9 +5,11 @@ import VeriTile.Triton.Memory.KernelSpec.Basic
 import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Float.TritonSpec
 
-/-! Real correctness of the sources in Kernels.lean.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. -/
 
 noncomputable section
 
@@ -20,7 +22,7 @@ set_option maxHeartbeats 1600000
 open VeriTile.Triton (BlockSize)
 
 /-- The original log-exp source implements the identity function over ℝ. -/
-specification original_correct (xReg yReg : RegionName) (B : Nat) (hBlock : BlockSize B) :
+theorem original_correct (xReg yReg : RegionName) (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (originalIO xReg yReg B ⊨ fun xs i => xs i) := by
   refine KernelIO₁.Implements.intro _ (original_flattenOk xReg yReg B) ?_ ?_
   · intro bounds s hx hy _
@@ -30,7 +32,7 @@ specification original_correct (xReg yReg : RegionName) (B : Nat) (hBlock : Bloc
     exact ⟨t, ht, hv, fun r o ho _ => hf r o ho⟩
 
 /-- The piecewise candidate implements the same identity function over ℝ. -/
-specification optimized_correct (xReg yReg : RegionName) (B : Nat) (hBlock : BlockSize B) :
+theorem optimized_correct (xReg yReg : RegionName) (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (optimizedIO xReg yReg B ⊨ fun xs i => xs i) := by
   refine KernelIO₁.Implements.intro _ (optimized_flattenOk xReg yReg B) ?_ ?_
   · intro bounds s hx hy _

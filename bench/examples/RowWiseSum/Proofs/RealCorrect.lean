@@ -13,9 +13,11 @@ import VeriTile.Examples.Common
 import VeriTile.Meta.Specification
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the sources in Kernels.lean.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. -/
 
 namespace VeriTile.Bench.Examples.RowWiseSum
 open VeriTile.Bench.Examples.RowWiseSum.Kernels
@@ -29,7 +31,7 @@ open scoped VeriTile.Triton.KernelIO₁
 open VeriTile.Examples
 
 /-- The original kernel computes the mathematical sum of the input row. -/
-specification rowWiseSum_correctness (nCol B : Nat) (hBlock : BlockSize B) :
+theorem rowWiseSum_correctness (nCol B : Nat) (hBlock : BlockSize B) :
     Spec.Real (rowWiseSumIO nCol B ⊨ fun xs _ => ∑ k, xs k) := by
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
   · exact rowWiseSum_flattenOk ⟨"x"⟩ ⟨"y"⟩ nCol B
@@ -45,7 +47,7 @@ section Optimized
 set_option maxHeartbeats 1600000
 
 /-- The optimized source computes the same mathematical row reduction. -/
-specification rowWiseSum_reversed_correctness (nCol B : Nat) (hBlock : BlockSize B) :
+theorem rowWiseSum_reversed_correctness (nCol B : Nat) (hBlock : BlockSize B) :
     Spec.Real (reversedIO nCol B ⊨ fun xs _ => ∑ k, xs k) := by
   refine KernelIO₁.Implements.intro _ ?_ ?_ ?_
   · exact reversed_flattenOk nCol B
@@ -56,18 +58,10 @@ specification rowWiseSum_reversed_correctness (nCol B : Nat) (hBlock : BlockSize
     exact ⟨t, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
 #axiomsClean rowWiseSum_reversed_correctness
-#stmtSurfaceSubset rowWiseSum_reversed_correctness ⊆
-  [VeriTile.Triton.BlockSize, Spec.Real, reversedIO, VeriTile.Triton.KernelIO₁.Implements,
-   VeriTile.Triton.KernelIO₁.Bin, VeriTile.Triton.KernelIO₁.Bout,
-   Finset.sum, Finset.univ]
 
 end Optimized
 
 #axiomsClean rowWiseSum_correctness
 #axiomsClean rowWiseSum_correct
-#stmtSurfaceSubset rowWiseSum_correctness ⊆
-  [VeriTile.Triton.BlockSize, Spec.Real, rowWiseSumIO, VeriTile.Triton.KernelIO₁.Implements,
-   VeriTile.Triton.KernelIO₁.Bin, VeriTile.Triton.KernelIO₁.Bout,
-   Finset.sum, Finset.univ]
 
 end VeriTile.Bench.Examples.RowWiseSum

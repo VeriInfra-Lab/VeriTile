@@ -5,11 +5,12 @@ import bench.examples.SoftmaxStable.Proofs.Domain
 import bench.examples.OnlineSoftmax.Proofs.Real
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the sources in Kernels.lean.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals.
-The row is nonempty (`0 < B`), so the exponential sum dividing each output is
-positive (`softmax_domain` in Proofs/Domain.lean). -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. The row is nonempty (`0 < B`), so the exponential sum dividing
+each output is positive (`softmax_domain` in Domain.lean). -/
 
 namespace VeriTile.Bench.Examples.SoftmaxStableCorrect
 open VeriTile.Bench.Examples.SoftmaxStable.Kernels
@@ -18,7 +19,7 @@ open scoped VeriTile.Triton.KernelIO₁
 
 open VeriTile.Triton (BlockSize)
 
-specification naive_softmax_correct (B : Nat) (hBlock : BlockSize B) :
+theorem naive_softmax_correct (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (naiveIO B ⊨ fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j)) := by
   have halg : (naiveIO B).kernel.toAlgKernel = (naiveMathKernel "x" "y" B).toAlgKernel := by
     simp [naiveIO, ComputeKernel.toAlgKernel, naive_projection]
@@ -31,7 +32,7 @@ specification naive_softmax_correct (B : Nat) (hBlock : BlockSize B) :
     obtain ⟨s1, he, hv, hf⟩ := naive_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) B s xs hx
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
-specification stable_softmax_correct (B : Nat) (hBlock : BlockSize B) :
+theorem stable_softmax_correct (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (stableIO B ⊨ fun xs i => Real.exp (xs i) / ∑ j, Real.exp (xs j)) := by
   have halg : (stableIO B).kernel.toAlgKernel =
       (OnlineSoftmax.RealSource.batchSoftmaxKernel "x" "y" B).toAlgKernel := by

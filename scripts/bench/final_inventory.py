@@ -199,7 +199,7 @@ def coverage(root=ROOT):
                     'port': task, 'file': path, 'line': text[:decl['start']].count('\n') + 1,
                     'declaration': decl['name'], 'python_file': row['source'],
                     'python_functions': [], 'coverage_level': 'selected_contract',
-                    'numeric_model': 'mathematical' if 'Spec.Real' in statement else 'explicit_fp_contract',
+                    'numeric_model': 'mathematical' if 'Spec.Real' in statement or re.search(r'⊨\[', statement) else 'explicit_fp_contract',
                     'scope': row['proof_scope'], 'statement': statement, 'references': [], 'io': [],
                     'issue': ''})
     return {'schema': 1, 'basis': 'Current selected public Lean declarations', 'rows': result}

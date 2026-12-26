@@ -9,7 +9,7 @@ boundaries and module responsibilities. This guide points to current tools and i
 
 - `VeriTile/`: shared Lean semantics, DSL, numerical models and proof interfaces.
 - `bench/examples/`: self-contained worked examples with separate source,
-  independent Real correctness, FP equivalence and required proof helpers.
+  correctness with Triton's integers (`io ⊨[M] f`), FP equivalence and required proof helpers.
 - `tests/lean/` and `tests/python/`: Lean and Python regressions.
 - `scripts/bench/`: source-correspondence and standalone trust-audit helpers.
 - `library/`: optional dependency view excluding the worked-example collection.

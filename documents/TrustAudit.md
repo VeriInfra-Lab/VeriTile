@@ -16,7 +16,7 @@ export PATH="/tmp/veritile-proof-tools/bin:$PATH"
 python3 scripts/check_comparator.py --library
 
 # audit a core worked example, including retained helper theorem dependencies
-python3 scripts/check_comparator.py --file bench/examples/VectorAdd/RealCorrect.lean --trust
+python3 scripts/check_comparator.py --file bench/examples/VectorAdd/TritonCorrect.lean --trust
 ```
 
 Core PR/main CI builds the library and source/Real/FP pairs for VectorAdd,
@@ -109,7 +109,7 @@ The commands:
 ## Add a self-audit to a file
 
 Put the checks at the end of the file (see
-[`bench/examples/FusedSwiglu/RealCorrect.lean`](../bench/examples/FusedSwiglu/RealCorrect.lean)
+[`bench/examples/FusedSwiglu/TritonCorrect.lean`](../bench/examples/FusedSwiglu/TritonCorrect.lean)
 for a public entry that ends with `#auditModuleAxioms`). They run at compile time, so the file stops compiling if
 any gate is violated:
 

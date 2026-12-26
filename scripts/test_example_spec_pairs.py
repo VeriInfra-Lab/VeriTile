@@ -29,17 +29,17 @@ REAL_THEOREMS = {
 # expose the mathematical formula independently of its FP equivalence proof.
 REDUCTIONS = (
     ("SoftmaxStable", "SoftmaxStableCorrect", "Softmax",
-     (("naive_softmaxKernel", "naiveIO", "naive_softmax_correct"),
-      ("stable_softmaxKernel", "stableIO", "stable_softmax_correct"))),
+     (("naive_softmaxKernel", "naiveIO", "naive_softmax_triton"),
+      ("stable_softmaxKernel", "stableIO", "stable_softmax_triton"))),
     ("StableLogSumExp", "StableLogSumExpCorrect", "LogSumExp",
-     (("direct_log_sum_expKernel", "directIO", "direct_logsumexp_correct"),
-      ("guarded_log_sum_expKernel", "optimizedIO", "optimized_logsumexp_correct"))),
+     (("direct_log_sum_expKernel", "directIO", "direct_logsumexp_triton"),
+      ("guarded_log_sum_expKernel", "optimizedIO", "optimized_logsumexp_triton"))),
     ("SoftmaxReciprocal", "SoftmaxReciprocalCorrect", "SoftmaxReciprocal",
-     (("stable_softmaxKernel", "divIO", "softmax_div_correct"),
-      ("reciprocal_softmaxKernel", "recipIO", "softmax_reciprocal_correct"))),
+     (("stable_softmaxKernel", "divIO", "softmax_div_triton"),
+      ("reciprocal_softmaxKernel", "recipIO", "softmax_reciprocal_triton"))),
     ("FloatDTypeSoftmax", "FloatDTypeSoftmaxCorrect", "FloatDTypeEquiv",
-     (("stable_softmax_fp64Kernel", "divIO", "float_softmax_div_correct"),
-      ("reciprocal_softmax_fp64Kernel", "recipIO", "float_softmax_recip_correct"))),
+     (("stable_softmax_fp64Kernel", "divIO", "float_softmax_div_triton"),
+      ("reciprocal_softmax_fp64Kernel", "recipIO", "float_softmax_recip_triton"))),
 )
 
 
@@ -61,11 +61,9 @@ class ExampleLayoutTests(unittest.TestCase):
         for folder in sorted(p for p in examples.iterdir() if p.is_dir()):
             with self.subTest(example=folder.name):
                 self.assertEqual({p.name for p in folder.glob("*.lean")},
-                                 {"Kernels.lean", "RealCorrect.lean", "TritonCorrect.lean", "FPEquiv.lean",
-                                  "IO.lean", "Contract.lean"})
+                                 {"Kernels.lean", "TritonCorrect.lean", "FPEquiv.lean", "IO.lean", "Contract.lean"})
                 for entry, forbidden in (
                     ("FPEquiv", {"RealCorrect.lean", "TritonCorrect.lean", "Real.lean", "LegacyCorrect.lean"}),
-                    ("RealCorrect", {"TritonCorrect.lean", "FPEquiv.lean", "FP.lean"}),
                     ("TritonCorrect", {"FPEquiv.lean", "FP.lean"}),
                     ("Kernels", {"RealCorrect.lean", "TritonCorrect.lean", "FPEquiv.lean", "Real.lean", "FP.lean", "LegacyCorrect.lean"}),
                 ):
@@ -75,13 +73,13 @@ class ExampleLayoutTests(unittest.TestCase):
                            if p.is_relative_to(examples) and p.name in forbidden]
                     self.assertEqual(bad, [], f"{folder.name}/{entry} imports the opposite proof layer")
                 # The abstract-rounding equivalence route was removed; only the
-                # RealCorrect and FPEquiv routes remain.
+                # TritonCorrect and FPEquiv routes remain.
                 self.assertFalse((folder / "Proofs" / "LegacyRealEquiv.lean").exists())
                 for helper in (folder / "Proofs").glob("*.lean"):
                     reached = set()
                     dependencies(helper, reached)
                     bad = [str(p.relative_to(ROOT)) for p in reached
-                           if p.is_relative_to(examples) and p.name in {"RealCorrect.lean", "TritonCorrect.lean", "FPEquiv.lean"}]
+                           if p.is_relative_to(examples) and p.name in {"TritonCorrect.lean", "FPEquiv.lean"}]
                     self.assertEqual(bad, [], f"{helper.relative_to(examples)} imports a reader entry")
 
 
@@ -89,15 +87,15 @@ class ExamplePairTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         targets = [f"bench.examples.{name}.{suffix}"
-                   for name, _, _, _ in PAIRS for suffix in ("RealCorrect", "FPEquiv")]
-        targets += [f"bench.examples.{family}.RealCorrect"
+                   for name, _, _, _ in PAIRS for suffix in ("TritonCorrect", "FPEquiv")]
+        targets += [f"bench.examples.{family}.TritonCorrect"
                     for family, _, _, _ in REDUCTIONS]
         targets += [f"bench.examples.{family}.FPEquiv"
                     for family in ("SoftmaxReciprocal", "FloatDTypeSoftmax")]
         targets += [f"bench.examples.{name}.{suffix}"
                     for name in ("FusedSiLU", "FusedSwiglu", "Welford", "FusedLayerNorm")
-                    for suffix in ("RealCorrect", "FPEquiv")]
-        targets += [f"bench.examples.{family}.RealCorrect"
+                    for suffix in ("TritonCorrect", "FPEquiv")]
+        targets += [f"bench.examples.{family}.TritonCorrect"
                     for family in ("RowWiseSum", "RowWiseMax")]
         build = subprocess.run(["lake", "build", *targets], cwd=ROOT,
                                text=True, capture_output=True, timeout=300)
@@ -230,7 +228,7 @@ theorem opaque_adapted (R : Spec.Assumptions FP.GuardedFragment) (lhs rhs : FP.K
     def test_same_original_implementation_in_both_files(self):
         """A correct file for one implementation cannot certify a different FP input."""
         imports = "\n".join(f"import bench.examples.{n}.{s}"
-                            for n, _, _, _ in PAIRS for s in ("RealCorrect", "FPEquiv"))
+                            for n, _, _, _ in PAIRS for s in ("TritonCorrect", "FPEquiv"))
         self.lean(imports + '''
 open VeriTile.Bench.Examples
 
@@ -261,7 +259,7 @@ example (lr wd beta1 beta2 : Real) (n B : Nat) :
         """Keep the fp32 load/fp64 cast boundary in the source of both specifications."""
         imports = "\n".join(f"import bench.examples.{family}.{suffix}"
                             for family in ("SoftmaxReciprocal", "FloatDTypeSoftmax")
-                            for suffix in ("RealCorrect", "FPEquiv"))
+                            for suffix in ("TritonCorrect", "FPEquiv"))
         source = imports + "\nopen VeriTile.Bench.Examples\n"
         for family in ("SoftmaxReciprocal", "FloatDTypeSoftmax"):
             div_source, recip_source = (
@@ -303,7 +301,7 @@ run_cmd do
                 self.assertEqual(self.lean(source), expected)
 
     def test_reduction_correctness_preserves_sources_and_states_the_formula(self):
-        imports = "\n".join(f"import bench.examples.{family}.RealCorrect"
+        imports = "\n".join(f"import bench.examples.{family}.TritonCorrect"
                             for family, _, _, _ in REDUCTIONS)
         source = imports + '''
 open VeriTile.Bench.Examples
@@ -317,17 +315,17 @@ open scoped VeriTile.Triton.KernelIO₁
 example (B : Nat) :
     ({new}.{io} B).kernel = ({family}.Kernels.{kernel} "x" "y" B).eraseDType := rfl
 
-example (B : Nat) (hB : VeriTile.Triton.BlockSize B) :
-    VeriTile.Spec.Real ({new}.{io} B ⊨ fun xs i => {formula}) :=
-  {new}.{theorem} B hB
+example (B : Nat) (M : VeriTile.Triton.TritonConfig) :
+    {new}.{io} B ⊨[M] fun xs i => {formula} :=
+  {new}.{theorem} B M
 '''
         self.lean(source)
 
     def test_statistics_correctness_preserves_sources_and_formulas(self):
         self.lean('''
-import bench.examples.Welford.RealCorrect
+import bench.examples.Welford.TritonCorrect
 import bench.examples.Welford.FPEquiv
-import bench.examples.FusedLayerNorm.RealCorrect
+import bench.examples.FusedLayerNorm.TritonCorrect
 import bench.examples.FusedLayerNorm.FPEquiv
 open VeriTile Triton
 open VeriTile.Bench.Examples
@@ -347,38 +345,38 @@ example (N stride : Nat) (ε : ℝ) :
 
 section
 open scoped VeriTile.Triton.KernelIO₁ₓ₂
-example (N stride : Nat) (hN : BlockSize N) :
-    Spec.Real (WelfordCorrect.twopassIO N stride ⊨ fun xs =>
+example (N stride : Nat) (M : VeriTile.Triton.TritonConfig) :
+    WelfordCorrect.twopassIO N stride ⊨[M] fun xs =>
       ((fun _ => (∑ i, xs i) / N),
-       (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) :=
-  WelfordCorrect.twopass_welford_correct N stride hN
-example (N stride : Nat) (hN : N < 2^64) (hPos : 0 < N) :
-    Spec.Real (WelfordCorrect.onlineIO N stride ⊨ fun xs =>
+       (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) :=
+  WelfordCorrect.twopass_welford_triton N stride M
+example (N stride : Nat) (hN : 0 < N) (M : VeriTile.Triton.TritonConfig) :
+    WelfordCorrect.onlineIO N stride ⊨[M] fun xs =>
       ((fun _ => (∑ i, xs i) / N),
-       (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) :=
-  WelfordCorrect.online_welford_correct N stride hN hPos
+       (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N)) :=
+  WelfordCorrect.online_welford_triton N stride hN M
 end
 
 section
 open scoped VeriTile.Triton.KernelIO₃
-example (N stride : Nat) (hN : BlockSize N) (ε : ℝ) (hε : 0 < ε) :
-    Spec.Real (FusedLayerNormCorrect.twoPassIO N stride ε ⊨ fun xs gs bs i =>
+example (N stride : Nat) (ε : ℝ) (hε : 0 < ε) (M : VeriTile.Triton.TritonConfig) :
+    FusedLayerNormCorrect.twoPassIO N stride ε ⊨[M] fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
-      (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i) :=
-  FusedLayerNormCorrect.two_pass_layernorm_correct N stride hN ε hε
-example (N stride : Nat) (hN : BlockSize N) (ε : ℝ) (hε : 0 < ε) :
-    Spec.Real (FusedLayerNormCorrect.fusedIO N stride ε ⊨ fun xs gs bs i =>
+      (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
+  FusedLayerNormCorrect.two_pass_layernorm_triton N stride ε hε M
+example (N stride : Nat) (ε : ℝ) (hε : 0 < ε) (M : VeriTile.Triton.TritonConfig) :
+    FusedLayerNormCorrect.fusedIO N stride ε ⊨[M] fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
       let variance := (∑ j, (xs j - μ) ^ 2) / N
-      (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i) :=
-  FusedLayerNormCorrect.fused_layernorm_correct N stride hN ε hε
+      (xs i - μ) / Real.sqrt (variance + ε) * gs i + bs i :=
+  FusedLayerNormCorrect.fused_layernorm_triton N stride ε hε M
 end
 ''')
 
     def test_two_output_correctness_reaches_flat_memory_and_frames_each_window(self):
         self.lean('''
-import bench.examples.Welford.RealCorrect
+import bench.examples.Welford.TritonCorrect
 open VeriTile Triton
 open VeriTile.Bench.Examples.Welford.Kernels
 open VeriTile.Bench.Examples.WelfordCorrect
@@ -430,21 +428,21 @@ example : ∃ t,
 
     def test_real_float_add_covers_every_block_size(self):
         self.lean('''
-import bench.examples.FloatDTypeAdd.RealCorrect
+import bench.examples.FloatDTypeAdd.TritonCorrect
 open VeriTile.Bench.Examples.FloatDTypeAdd.Kernels
 open VeriTile.Bench.Examples.FloatDTypeAddCorrect
 open scoped VeriTile.Triton.KernelIO₂
 
-example (B : Nat) (hB : VeriTile.Triton.BlockSize B) :
-    VeriTile.Spec.Real (floatAddIO B ⊨ fun xs ys i => xs i + ys i) :=
-  float_add_correctness B hB
+example (B : Nat) (M : VeriTile.Triton.TritonConfig) :
+    floatAddIO B ⊨[M] fun xs ys i => xs i + ys i :=
+  float_add_triton B M
 ''')
 
     def test_fusion_correctness_preserves_both_sources_and_full_shape_scope(self):
         self.lean('''
-import bench.examples.FusedSiLU.RealCorrect
+import bench.examples.FusedSiLU.TritonCorrect
 import bench.examples.FusedSiLU.FPEquiv
-import bench.examples.FusedSwiglu.RealCorrect
+import bench.examples.FusedSwiglu.TritonCorrect
 import bench.examples.FusedSwiglu.FPEquiv
 open VeriTile Triton
 open VeriTile.Bench.Examples
@@ -464,26 +462,26 @@ example (n B : Nat) :
 
 section
 open scoped VeriTile.Triton.KernelIO₃
-example (B : Nat) (hB : BlockSize B) :
-    Spec.Real (FusedSiLUCorrect.fusedIO B ⊨ fun xs gs rs i =>
-      rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i)) :=
-  FusedSiLUCorrect.fused_silu_correct B hB
-example (B : Nat) (hB : BlockSize B) :
-    Spec.Real (FusedSiLUCorrect.unfusedIO B ⊨ fun xs gs rs i =>
-      rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i)) :=
-  FusedSiLUCorrect.unfused_silu_correct B hB
+example (B : Nat) (M : VeriTile.Triton.TritonConfig) :
+    FusedSiLUCorrect.fusedIO B ⊨[M] fun xs gs rs i =>
+      rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i) :=
+  FusedSiLUCorrect.fused_silu_triton B M
+example (B : Nat) (M : VeriTile.Triton.TritonConfig) :
+    FusedSiLUCorrect.unfusedIO B ⊨[M] fun xs gs rs i =>
+      rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i) :=
+  FusedSiLUCorrect.unfused_silu_triton B M
 end
 
 section
 open scoped VeriTile.Triton.MaskedKernelIO₂
-example (n B : Nat) (hB : BlockSize B) :
-    Spec.Real (FusedSwigluCorrect.fusedIO n B ⊨ fun xs ys i =>
-      (xs i * Real.sigmoid (xs i)) * ys i) :=
-  FusedSwigluCorrect.fused_swiglu_correct n B hB
-example (n B : Nat) (hB : BlockSize B) :
-    Spec.Real (FusedSwigluCorrect.unfusedIO n B ⊨ fun xs ys i =>
-      (xs i * Real.sigmoid (xs i)) * ys i) :=
-  FusedSwigluCorrect.unfused_swiglu_correct n B hB
+example (n B : Nat) (M : VeriTile.Triton.TritonConfig) :
+    FusedSwigluCorrect.fusedIO n B ⊨[M] fun xs ys i =>
+      (xs i * Real.sigmoid (xs i)) * ys i :=
+  FusedSwigluCorrect.fused_swiglu_triton n B M
+example (n B : Nat) (M : VeriTile.Triton.TritonConfig) :
+    FusedSwigluCorrect.unfusedIO n B ⊨[M] fun xs ys i =>
+      (xs i * Real.sigmoid (xs i)) * ys i :=
+  FusedSwigluCorrect.unfused_swiglu_triton n B M
 end
 ''')
 

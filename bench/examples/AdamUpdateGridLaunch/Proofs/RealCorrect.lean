@@ -12,9 +12,11 @@ import VeriTile.Triton.Memory.KernelSpec
 import VeriTile.Meta.Specification
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the sources in Kernels.lean.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. -/
 
 namespace VeriTile.Bench.Examples.AdamUpdateGridLaunch
 open VeriTile.Bench.Examples.AdamUpdateGridLaunch.Kernels
@@ -30,7 +32,7 @@ set_option maxHeartbeats 5000000
 open scoped VeriTile.Triton.MaskedKernelIO₃ₓ₂
 
 /-- Each active lane implements the Lion parameter and momentum formulas on the original inputs. -/
-specification adam_update_correctness (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : BlockSize B) :
+theorem adam_update_correctness (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : BlockSize B) :
     Spec.Real (adamIO lr wd beta1 beta2 n B ⊨ fun p grad expAvg =>
       (fun i => TiledOptimizer.lionParam (p i) (expAvg i) (grad i) lr wd beta1,
        fun i => TiledOptimizer.lionMomentum (expAvg i) (grad i) beta2)) := by
@@ -51,7 +53,7 @@ set_option maxHeartbeats 5000000
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
 /-- The optimized implementation computes the same independent real formula. -/
-specification adam_update_optimized_correctness (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : BlockSize B) :
+theorem adam_update_optimized_correctness (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : BlockSize B) :
     Spec.Real (optimizedIO lr wd beta1 beta2 n B ⊨ fun p grad expAvg =>
       (fun i => TiledOptimizer.lionParam (p i) (expAvg i) (grad i) lr wd beta1,
        fun i => TiledOptimizer.lionMomentum (expAvg i) (grad i) beta2)) := by
@@ -66,17 +68,9 @@ specification adam_update_optimized_correctness (lr wd beta1 beta2 : ℝ) (n B :
     exact update_fn_kernel_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) lr wd beta1 beta2 n B s xs ys zs hx hy hz
 
 #axiomsClean adam_update_optimized_correctness
-#stmtSurfaceSubset adam_update_optimized_correctness ⊆
-  [VeriTile.Triton.BlockSize, Spec.Real, optimizedIO, VeriTile.Triton.MaskedKernelIO₃ₓ₂.Implements,
-   TiledOptimizer.lionParam, TiledOptimizer.lionMomentum,
-   VeriTile.Triton.MaskedKernelIO₃ₓ₂.B]
 
 end Optimized
 
 #axiomsClean adam_update_correctness
-#stmtSurfaceSubset adam_update_correctness ⊆
-  [VeriTile.Triton.BlockSize, Spec.Real, adamIO, VeriTile.Triton.MaskedKernelIO₃ₓ₂.Implements,
-   TiledOptimizer.lionParam, TiledOptimizer.lionMomentum,
-   VeriTile.Triton.MaskedKernelIO₃ₓ₂.B]
 
 end VeriTile.Bench.Examples.AdamUpdateGridLaunch

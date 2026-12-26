@@ -31,9 +31,15 @@ class PortLayoutTests(unittest.TestCase):
             self.assertEqual(specification_files(task.parent),
                              [task / 'FPEquiv.lean', task / 'RealCorrect.lean'])
             (task / 'Correct.lean').touch()
-            with self.assertRaisesRegex(ValueError, 'Ambiguous Real specification entries'):
+            with self.assertRaisesRegex(ValueError, 'Ambiguous correctness entries'):
                 source_file(task)
             (task / 'Correct.lean').unlink()
+            (task / 'RealCorrect.lean').rename(task / 'TritonCorrect.lean')
+            (task / 'Proofs').mkdir()
+            (task / 'Proofs/RealCorrect.lean').touch()
+            self.assertEqual(specification_files(task.parent),
+                             [task / 'FPEquiv.lean', task / 'TritonCorrect.lean'])
+            self.assertIn(task / 'Proofs/RealCorrect.lean', proof_files(task))
             (task / 'FPEquiv.lean').unlink()
             with self.assertRaisesRegex(ValueError, 'Missing split-port entry'):
                 source_file(task)

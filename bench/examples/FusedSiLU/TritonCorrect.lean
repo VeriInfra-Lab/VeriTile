@@ -1,10 +1,12 @@
-import bench.examples.FusedSiLU.RealCorrect
+import bench.examples.FusedSiLU.Proofs.RealCorrect
 import bench.examples.FusedSiLU.Proofs.NoOverflow
 
-/-! FusedSiLU on Triton 3.7.1: every standard launch computes the gated SiLU residual,
-with Triton's integers and `debug` off or on (`io ⊨[M] f`). Both follow from
-the real correctness theorems and freedom from integer overflow. The
-floating-point rounding is not part of these statements. -/
+/-! FusedSiLU on Triton 3.7.1: every standard launch computes the gated SiLU
+residual, with Triton's integers and `debug` off or on (`io ⊨[M] f`). The
+statements include memory safety. They follow from the lemmas over mathematical
+integers in Proofs/RealCorrect.lean and from `io.RunsSafely` in
+Proofs/NoOverflow.lean. The floating-point rounding is not part of these
+statements. -/
 
 namespace VeriTile.Bench.Examples.FusedSiLUCorrect
 open VeriTile Triton

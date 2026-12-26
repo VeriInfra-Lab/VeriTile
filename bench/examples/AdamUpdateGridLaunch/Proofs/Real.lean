@@ -11,7 +11,7 @@ import VeriTile.Meta.Specification
 import VeriTile.Meta.StatementAudit
 
 /-! Real execution, arithmetic and memory lemmas for AdamUpdateGridLaunch.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 namespace VeriTile.Bench.Examples.AdamUpdateGridLaunch
 open VeriTile.Bench.Examples.AdamUpdateGridLaunch.Kernels

@@ -96,7 +96,7 @@ makes proofs cheaper.
 - **`_pos` suffix** marks the positivity-asserting variant of a helper —
   returns the underlying value directly instead of `Option`.
 
-Bench headlines use `specification`: `Spec.Real (io ⊨ formula)` for
+Bench headlines use `specification`: `io ⊨[M] formula` for
 mathematical correctness and `original ≡[M, R] candidate` for FP equivalence.
 Historical rounding-model IO notation retains its original meaning. Naming suffixes are not how the audit discovers
 headlines; follow the [main-theorem conventions](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/documents/bench/MAIN_THEOREM_CONVENTIONS.md).

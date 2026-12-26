@@ -2,15 +2,16 @@
 
 ## Public specification meanings
 
-**Mathematical correctness uses Real. Implementation equivalence retains source
-precision and states any required floating-point atom assumptions explicitly.**
-Both retain the `specification` keyword.
+**Correctness is `io ⊨[M] f`: the real-valued result with Triton's integers and
+memory safety. Implementation equivalence is `original ≡[M, R] candidate`: it
+retains source precision and states any required floating-point atom assumptions
+explicitly.** Both use the `specification` keyword.
 
 | Public relation | Meaning |
 |---|---|
-| `Spec.Real claim` | An implementation satisfies its mathematical formula in ideal real semantics |
-| `io ⊨[M] f`, `M : TritonConfig` | The same real-valued claim with Triton 3.7.1's integers in configuration `M`: int32 and int64 results that wrap (`debug=False`), or stop the program (`debug=True`). Stated for every `M`, it holds in both, for every standard launch (below). Floating values are real numbers; no rounding is part of it |
+| `io ⊨[M] f`, `M : TritonConfig` | The same real-valued claim with Triton 3.7.1's integers in configuration `M`: int32 and int64 results that wrap (`debug=False`), or stop the program (`debug=True`). Stated for every `M`, it holds in both, for every standard launch (below). Floating values are real numbers; no rounding is part of it. Includes memory safety |
 | `original ≡[M, R] candidate` | Two kernels with Triton 3.7.1's integers in configuration `M`: in every standard launch of the original, for every program id, the outputs agree under every rounding that admits the rule table `R`; no software model of IEEE arithmetic is assumed |
+| `Spec.Real (io ⊨ f)` | The claim with mathematical integers and without memory safety. In `bench/examples` it is a lemma on the way to `io ⊨[M] f`; the imported TritonBench tasks still state it as their public theorem |
 | `lhs ≡[R] rhs` | A derivation between scalar terms or program syntax from the rules of `R`; it runs no kernel and has no integers |
 | Native IO judgment | Actual source execution matches the declared native observation, with its explicit primitive model; no transformation or native-to-Real equality is implied |
 
@@ -62,14 +63,14 @@ states the result for the program indices with `P pid` instead, for a theorem
 under another condition.
 
 The proof has two parts, joined by `Implements.toTriton`: the real correctness
-theorem, and `io.RunsSafely`, that no integer of a standard launch leaves its
+lemma (`Proofs/RealCorrect.lean` of each example), and `io.RunsSafely`, that no integer of a standard launch leaves its
 type and no access leaves its buffer (`VeriTile/Triton/Memory/NoOverflow.lean`; `Proofs/NoOverflow.lean` of
 each example).
 
 `M` is not a rounding model, and it is not a rule table: a `TritonConfig`
-holds the `debug` setting only. The `Spec.Real` statements in
-`RealCorrect.lean` are the same claims with unbounded integers; there the one
-premise on a block length is `BlockSize B` (a power of two of at most 1048576,
+holds the `debug` setting only. The `Spec.Real` lemmas
+in `Proofs/RealCorrect.lean` are the same claims with unbounded integers; there
+the one premise on a block length is `BlockSize B` (a power of two of at most 1048576,
 the lengths `tl.arange` accepts). Conditions on the mathematics (`0 < ε`,
 `tau ≠ 0`, `0 < N` where the formula takes a maximum or divides by `N`) stay
 visible premises. The imported TritonBench entries state `Spec.Real` only.
@@ -96,14 +97,15 @@ rounding that admits the table and an input for which the claim fails.
 
 Selected TritonBench-G entries use a genuine shared IO judgment with an
 independent logical formula. `IO.lean` holds shared invocation, argument, channel,
-window, mask and schedule data; `RealCorrect.lean` and `FPEquiv.lean` remain independent
+window, mask and schedule data; the correctness entry (`RealCorrect.lean` until the
+task states `⊨[M]`, then `TritonCorrect.lean`) and `FPEquiv.lean` remain independent
 short reader entries. Operational assembly and optional flat/Tensor corollaries
 belong in supporting files. The current format rollout is separately counted in
 the [task checklist](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/documents/bench/tritonbench_g.md).
 
 For the selected main readers, display the actual independent mathematical
-formula in `RealCorrect.lean`: simple formulas directly in
-`Spec.Real (io ⊨ fun inputs index => ...)`, and genuinely complex multi-output
+formula in the correctness entry: simple formulas directly in
+`io ⊨[M] fun inputs index => ...`, and genuinely complex multi-output
 or staged formulas as pure definitions immediately beside their headline.
 An undisplayed `reference`/`target` name or an eta-expanded alias is insufficient.
 Preserve the canonical formula through a proved equality or semantic connection.

@@ -6,7 +6,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 targets=()
 for example in VectorAdd RowWiseSum LogExp; do
   python3 -B -m scripts.bench.generate_jit_correspondence "bench/examples/${example}"
-  targets+=("bench.examples.${example}.RealCorrect" "bench.examples.${example}.FPEquiv")
+  targets+=("bench.examples.${example}.TritonCorrect" "bench.examples.${example}.FPEquiv")
 done
 
 lake build "${targets[@]}"
