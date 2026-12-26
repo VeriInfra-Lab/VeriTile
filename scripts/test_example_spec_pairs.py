@@ -155,7 +155,7 @@ example (R : Spec.Assumptions GuardedFragment) (lhs rhs : Kernel₁)
   constructor
   · rintro ⟨hl, hr, h⟩
     refine ⟨hl, hr, ?_⟩
-    intro α _ M D hM plans s hd
+    intro α _ M _ D hM plans s hd
     exact h α M D hM (by simp [hempty]) plans s hd
   · exact Kernel₁.ofExecution
 '''), "")

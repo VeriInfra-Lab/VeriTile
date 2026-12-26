@@ -85,7 +85,6 @@ theorem fp_empty_signed_interval {α : Type} [Inhabited α]
       (.forRangeInt "i" (.constInt 0) (.constInt (-4)) (.constNat 2) body) s = some s := by
   rw [FP.Structural.step]
   simp only [FP.Structural.evalOp, FP.Structural.Algebra.int_eq_exact, IntMode.loopEnds_exact, if_true, bind, Option.bind_some]
-  change FP.Structural.rangeInt M "i" 0 (-4) 2 body s = some s
   rw [FP.Structural.rangeInt]
   norm_num
 
@@ -121,8 +120,6 @@ theorem fp_body_failure_is_preserved {α : Type} [Inhabited α]
         [.assign .nat [] "result" (.alg (.ref .nat [] "missing"))]) s = none := by
   rw [FP.Structural.step]
   simp only [FP.Structural.evalOp, FP.Structural.Algebra.int_eq_exact, IntMode.loopEnds_exact, if_true, bind, Option.bind_some]
-  change FP.Structural.rangeInt M "i" (-2) 1 1
-    [.assign .nat [] "result" (.alg (.ref .nat [] "missing"))] s = none
   rw [FP.Structural.rangeInt]
   norm_num
   simp only [FP.Structural.run, FP.Structural.step,
