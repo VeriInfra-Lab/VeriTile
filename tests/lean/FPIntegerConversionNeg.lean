@@ -10,8 +10,7 @@ set_option maxHeartbeats 1600000
 set_option linter.unusedSimpArgs false
 local instance : Inhabited (FP.Value .fp32) := ⟨FP.Value.zero .fp32⟩
 
-def allWidths (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def allWidths (x : RegionName) : ComputeKernel := triton (x : *fp32) {
   a = tl.load(x)
   i8 = a.to(tl.int8)
   i16 = a.to(tl.int16)
@@ -36,14 +35,12 @@ theorem allWidths_preserved (x : RegionName) :
        some (Bool.false, 8, some .fp32, .real), some (Bool.false, 16, some .fp32, .real),
        some (Bool.false, 32, some .fp32, .real), some (Bool.false, 64, some .fp32, .real)] := rfl
 
-def signedSource (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32, y = tl.int8
+def signedSource (x y : RegionName) : ComputeKernel := triton (x : *fp32, y : *i8) {
   a = tl.load(x)
   b = a.to(tl.int8)
   tl.store(y, b)
 }
-def unsignedSource (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32, y = tl.uint8
+def unsignedSource (x y : RegionName) : ComputeKernel := triton (x : *fp32, y : *u8) {
   a = tl.load(x)
   b = tl.cast(a, tl.uint8)
   tl.store(y, b)
@@ -71,8 +68,8 @@ theorem unsigned_source_execution (rest : Algebra (FP.Value .fp32))
     State.setReg, store, TileShape.allIndices, ofFloat, toFloat,
     Option.bind, h, ComputeDType.eraseDType, State.write]
 
-def divisionSource (x y out : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32, y = tl.float32, out = tl.uint8
+def divisionSource (x y out : RegionName) : ComputeKernel :=
+    triton (x : *fp32, y : *fp32, out : *u8) {
   a = tl.load(x)
   b = tl.load(y)
   c = (a / b).to(tl.uint8)
@@ -140,8 +137,7 @@ example : (FP.Value.zero .fp32 Bool.true).abs = FP.Value.zero .fp32 := by decide
 example : (FP.Value.ofBits .fp32 0xffa12345).abs = FP.Value.ofBits .fp32 0x7fa12345 := by decide +kernel
 example : (FP.Value.ofBits .fp32 0xffc54321).abs = FP.Value.ofBits .fp32 0x7fc54321 := by decide +kernel
 
-def absSource (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def absSource (x : RegionName) : ComputeKernel := triton (x : *fp32) {
   a = tl.load(x)
   b = tl.abs(a)
 }
@@ -150,8 +146,7 @@ theorem abs_source_shape (x : RegionName) :
       (.assign .real [] "b" (.compute (.alg .fp32 (.absFloat .real (.ref .real [] "a"))))) := rfl
 
 def genericAbsSource (dtype : FloatDType) (x : RegionName) : ComputeKernel :=
-  triton {
-  tl.region x = DTYPE
+  triton (x : *DTYPE) {
   a = tl.load(x)
   b = tl.abs(a)
 }
@@ -161,8 +156,7 @@ theorem generic_abs_source_shape (dtype : FloatDType) (x : RegionName) :
       (.assign dtype.toTileDType [] "b" (.alg (.absFloat dtype (.ref dtype.toTileDType [] "a")))) := by
   rfl
 
-def negSource (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def negSource (x : RegionName) : ComputeKernel := triton (x : *fp32) {
   a = tl.load(x)
   b = -a
 }
@@ -170,8 +164,7 @@ theorem neg_source_shape (x : RegionName) :
     (negSource x).surfaceBody[1]? = some
       (.assign .real [] "b" (.compute (.alg .fp32 (.negFloat .real (.ref .real [] "a"))))) := rfl
 
-def unarySources (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32
+def unarySources (x : RegionName) : ComputeKernel := triton (x : *fp32) {
   a = tl.load(x)
   c = tl.cos(a)
   s = tl.sin(a)

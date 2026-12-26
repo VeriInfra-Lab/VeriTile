@@ -5,8 +5,7 @@ recorded in `experiments/floating_point/triton_source_facts/report.txt`. -/
 namespace VeriTile.Tests.MixedOperandTypes
 open VeriTile.Triton
 
-def maxBF16FP16 (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.float16
+def maxBF16FP16 (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
   x = tl.load(X)
   y = tl.load(Y)
   r = tl.maximum(x, y)
@@ -19,8 +18,7 @@ example (X Y : RegionName) :
         (.withPrecision .fp32 .fp32 (.castFloat .bf16 .fp32 (.ref .bf16 [] "x")))
         (.withPrecision .fp32 .fp32 (.castFloat .fp16 .fp32 (.ref .fp16 [] "y")))))) := rfl
 
-def intTimesFloat (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def intTimesFloat (X : RegionName) : ComputeKernel := triton (X : *i32) {
   i = tl.arange(0, 4)
   x = tl.load(X + i)
   r = x * 1.5
@@ -31,8 +29,7 @@ example (X : RegionName) :
     (intTimesFloat X).surfaceBody[2]? = some (.assign .real [4] "r"
       (.compute (.alg .fp32 (.mul .real .scalarR (.intToReal (.ref .int [4] "x")) (.const 1.5))))) := rfl
 
-def intScalarTimesFloat (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def intScalarTimesFloat (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X)
   r = x * 1.5
 }
@@ -42,8 +39,7 @@ example (X : RegionName) :
     (intScalarTimesFloat X).surfaceBody[1]? = some (.assign .real [] "r"
       (.compute (.alg .fp32 (.mul .real .nil (.intToReal (.ref .int [] "x")) (.const 1.5))))) := rfl
 
-def whereTwoLiterals (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def whereTwoLiterals (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = tl.where(x > 0, 1.0, 0.0)
 }
@@ -54,8 +50,7 @@ example (X : RegionName) :
       (.alg (.where (.gt .real .nil (.ref .real [] "x") (.const 0))
         (.constFloat .fp32 1.0) (.constFloat .fp32 0.0)))) := rfl
 
-def whereTwoIntegers (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def whereTwoIntegers (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = tl.where(x > 0, 1, 0)
 }

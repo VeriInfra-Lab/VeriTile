@@ -17,9 +17,8 @@ def copied (output : RegionName) (N : Nat) : ComputeKernel :=
   }
 
 def explicitInteger (output : RegionName) (N : Nat) : ComputeKernel :=
-  triton {
+  triton (output : *i64) {
     tl.call_signature
-    tl.region output = tl.int64
     lane = tl.arange(0, $(N))
     quotient = lane // $(2)
     remainder = lane % $(2)

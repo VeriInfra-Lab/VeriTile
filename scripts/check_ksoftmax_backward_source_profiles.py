@@ -84,6 +84,7 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     inputs = {ENTRY, PYTHON, Path(__file__).resolve(), ROOT / 'scripts/bench/audit_source.py',
+             ROOT / 'scripts/bench/pointer_header.py',
               ROOT / 'scripts/bench/source_control_materializations.py'}
     captured = {p: p.read_bytes() for p in sorted(inputs)}
     for path, data in captured.items():

@@ -424,8 +424,7 @@ def nestedBranches (seed : Int) (n : Nat) : ComputeKernel := triton {
 theorem elif_branches_lower (seed : Int) (n : Nat) : inBranches seed n = nestedBranches seed n := rfl
 
 /-- A call inside a statement that is not an assignment. -/
-def inAtomic (seed : Int) (Y : RegionName) : ComputeKernel := triton {
-  tl.region Y = tl.float32
+def inAtomic (seed : Int) (Y : RegionName) : ComputeKernel := triton (Y : *fp32) {
   seed_arg = $((seed : Int))
   tl.source_integer seed_arg = tl.int32
   o = tl.arange(0, 4)
@@ -530,8 +529,7 @@ def hold (slot round : Nat) : RegName := s!"__veritile_random_lib_{slot}_{round}
 def results (round : Nat) : List ComputeStmt :=
   [copy "r0" (hold 0 round), copy "r1" (hold 1 round), copy "r2" (hold 2 round), copy "r3" (hold 3 round)]
 
-def impl32 (X K : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32, K = tl.uint32
+def impl32 (X K : RegionName) : ComputeKernel := triton (X : *u32, K : *u32) {
   o = tl.arange(0, 4)
   c0 = tl.load(X + o)
   c1 = tl.load(X + o + 4)
@@ -561,8 +559,7 @@ theorem philox_impl_is_its_rounds (X K : RegionName) :
     (impl32 X K).surfaceBody.drop 7 =
       operands ++ step round32 0 ++ step round32 1 ++ results 2 := rfl
 
-def impl64 (X K : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint64, K = tl.uint64
+def impl64 (X K : RegionName) : ComputeKernel := triton (X : *u64, K : *u64) {
   o = tl.arange(0, 4)
   c0 = tl.load(X + o)
   c1 = tl.load(X + o + 4)
@@ -577,16 +574,14 @@ def impl64 (X K : RegionName) : ComputeKernel := triton {
 theorem philox_impl_uint64_round (X K : RegionName) :
     (impl64 X K).surfaceBody.drop 7 = operands ++ step round64 0 ++ results 1 := rfl
 
-def implDefault (X K : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32, K = tl.uint32
+def implDefault (X K : RegionName) : ComputeKernel := triton (X : *u32, K : *u32) {
   o = tl.arange(0, 4)
   c = tl.load(X + o)
   k = tl.load(K + o)
   r0, r1, r2, r3 = tl.philox_impl(c, c, c, c, k, k)
 }
 
-def implTen (X K : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32, K = tl.uint32
+def implTen (X K : RegionName) : ComputeKernel := triton (X : *u32, K : *u32) {
   o = tl.arange(0, 4)
   c = tl.load(X + o)
   k = tl.load(K + o)
@@ -595,8 +590,8 @@ def implTen (X K : RegionName) : ComputeKernel := triton {
 
 theorem philox_impl_default_is_ten_rounds (X K : RegionName) : implDefault X K = implTen X K := rfl
 
-def implSymbolic (X K : RegionName) (rounds : Nat) : ComputeKernel := triton {
-  tl.region X = tl.uint32, K = tl.uint32
+def implSymbolic (X K : RegionName) (rounds : Nat) : ComputeKernel :=
+    triton (X : *u32, K : *u32) {
   o = tl.arange(0, 4)
   c0 = tl.load(X + o)
   c1 = tl.load(X + o + 4)
@@ -617,8 +612,8 @@ theorem philox_impl_symbolic_rounds_is_the_source_loop (X K : RegionName) (round
           round32 (hold 0 1) (hold 1 0) (hold 2 1) (hold 3 0) (hold 4 0) (hold 5 0)
             (hold 0 0) (hold 1 0) (hold 2 0) (hold 3 0) (hold 4 0) (hold 5 0))] ++ results 0 := rfl
 
-def implAtLeastFour (X K : RegionName) (extra : Nat) : ComputeKernel := triton {
-  tl.region X = tl.uint32, K = tl.uint32
+def implAtLeastFour (X K : RegionName) (extra : Nat) : ComputeKernel :=
+    triton (X : *u32, K : *u32) {
   o = tl.arange(0, 4)
   c = tl.load(X)
   wide = tl.load(X + o)
@@ -639,8 +634,7 @@ theorem philox_impl_at_least_four_loops_over_the_rest (X K : RegionName) (extra 
   ⟨rfl, rfl⟩
 
 /-- Scalar keys with tensor counters. -/
-def implScalarKeys (X K : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.uint32, K = tl.uint32
+def implScalarKeys (X K : RegionName) : ComputeKernel := triton (X : *u32, K : *u32) {
   o = tl.arange(0, 4)
   c = tl.load(X + o)
   k0 = tl.load(K)

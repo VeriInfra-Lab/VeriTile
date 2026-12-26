@@ -94,7 +94,7 @@ def check(original,lean,params):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--output',type=Path,required=True);a=p.parse_args();a.output.mkdir(parents=True,exist_ok=False)
-    paths=[Path(__file__),ROOT/'scripts/check_reversed_cumsum_native.py',ROOT/'scripts/bench/audit_source.py']
+    paths=[Path(__file__),ROOT/'scripts/check_reversed_cumsum_native.py',ROOT/'scripts/bench/audit_source.py',ROOT/'scripts/bench/pointer_header.py']
     for directory,_,_ in SOURCES.values():paths.extend([ROOT/'bench/tritonbench_g'/directory/(directory+'.py'),ROOT/'bench/tritonbench_g'/directory/'Proofs/Source.lean'])
     captured={p:p.read_bytes() for p in paths};rows=[]
     for kind,(directory,pin,_) in SOURCES.items():

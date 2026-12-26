@@ -32,8 +32,8 @@ theorem syntax_fallback (R : Spec.Assumptions Nat) (h : Spec.Derivation R [1] [2
   split_equiv
   all_goals solve_fp
 
-def forward (input output : RegionName) (stride B : Nat) : ComputeKernel := triton {
-  tl.region input = tl.float32
+def forward (input output : RegionName) (stride B : Nat) : ComputeKernel :=
+    triton (input : *fp32, output : *fp32) {
   row_id := tl.program_id(0)
   indices := tl.arange(0, $(B))
   loaded := tl.load(input + row_id * $(stride) + indices)
@@ -41,8 +41,8 @@ def forward (input output : RegionName) (stride B : Nat) : ComputeKernel := trit
   tl.store($(output) + row_id, total)
 }
 
-def backward (input output : RegionName) (stride B : Nat) : ComputeKernel := triton {
-  tl.region input = tl.float32
+def backward (input output : RegionName) (stride B : Nat) : ComputeKernel :=
+    triton (input : *fp32, output : *fp32) {
   row_id := tl.program_id(0)
   unused := tl.program_id(0)
   indices := $(B - 1) - tl.arange(0, $(B))

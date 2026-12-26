@@ -6,8 +6,7 @@ namespace VeriTile.Tests.SourceScalarView
 open VeriTile.Triton FP.Structural
 noncomputable section
 
-def source (X O : RegionName) (flag : Bool) : ComputeKernel := triton {
-  tl.region X = tl.float32, O = tl.float32
+def source (X O : RegionName) (flag : Bool) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   tl.param scale : tl.float32
   x = tl.load(X)
   if flag {

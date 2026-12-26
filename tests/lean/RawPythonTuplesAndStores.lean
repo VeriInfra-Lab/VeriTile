@@ -18,8 +18,8 @@ def positional (X Y : RegionName) (B N : Nat) : ComputeKernel :=
 
 /-- Positional masks retain the same destination narrowing and active lanes
 as keyword masks. The Nat carrier does not eliminate uint8 conversion. -/
-theorem positional_store (X Y : RegionName) (B N : Nat) : positional X Y B N = (triton {
-    tl.region X = tl.uint8, Y = tl.uint8
+theorem positional_store (X Y : RegionName) (B N : Nat) : positional X Y B N = (triton (X : *u8,
+      Y : *u8) {
     offsets = tl.arange(0, B)
     value = tl.load(X + offsets)
     tl.store(Y + offsets, value.to(tl.uint8), mask=offsets < N)
@@ -35,8 +35,7 @@ def tupleBody (Y : RegionName) (n : Nat) : ComputeKernel :=
     tl.store(Y, a + b)
   }
 
-theorem parenthesized_tuple (Y : RegionName) (n : Nat) : tupleBody Y n = (triton {
-    tl.region Y = tl.uint8
+theorem parenthesized_tuple (Y : RegionName) (n : Nat) : tupleBody Y n = (triton (Y : *u8) {
     a, b = $((VeriTile.Triton.DSL.CallValue.natural32 n : Nat)) + $((1 : Nat)),
       $((VeriTile.Triton.DSL.CallValue.natural32 n : Nat)) + $((2 : Nat))
     tl.store(Y, (a + b).to(tl.uint8))
@@ -65,8 +64,8 @@ def maxBody (X V I : RegionName) (B : Nat) : ComputeKernel :=
     tl.store(I, imax)
   }
 
-theorem max_returns_indices (X V I : RegionName) (B : Nat) : maxBody X V I B = (triton {
-    tl.region X = tl.float32, V = tl.float32, I = tl.int64
+theorem max_returns_indices (X V I : RegionName) (B : Nat) : maxBody X V I B = (triton (X : *fp32,
+      V : *fp32, I : *i64) {
     values = tl.load(X + tl.arange(0, B))
     vmax, imax = tl.max(values, axis=0, return_indices=True)
     tl.store(V, vmax)

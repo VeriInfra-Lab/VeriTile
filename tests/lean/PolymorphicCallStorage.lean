@@ -15,8 +15,7 @@ def source (dtype out_dtype : FloatDType) (A B : RegionName) : ComputeKernel :=
   }
 
 def explicitStorage (dtype out_dtype : FloatDType) (A B : RegionName) : ComputeKernel :=
-  triton {
-    tl.region A = DTYPE, B = OUT_DTYPE
+  triton (A : *DTYPE, B : *OUT_DTYPE) {
     p = tl.make_block_ptr(base=A, shape=($(2)), strides=($(1)), offsets=($(0)), block_shape=($(2)), order=(0))
     q = tl.make_block_ptr(base=B, shape=($(2)), strides=($(1)), offsets=($(0)), block_shape=($(2)), order=(0))
     x = tl.load(p, boundary_check=([0] : List Nat))

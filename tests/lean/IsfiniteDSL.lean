@@ -6,26 +6,22 @@ Helper/import binding and the complete pinned writer are separate next layers. -
 namespace VeriTile.Tests.IsfiniteDSL
 open VeriTile.Triton
 
-def source32 (input : RegionName) : ComputeKernel := triton {
-  tl.region input = tl.float32
+def source32 (input : RegionName) : ComputeKernel := triton (input : *fp32) {
   in0 = tl.load(input + tl.arange(0, 4))
   out0 = tl.extra.cuda.libdevice.finitef(in0)
 }
 
-def source64 (input : RegionName) : ComputeKernel := triton {
-  tl.region input = tl.float64
+def source64 (input : RegionName) : ComputeKernel := triton (input : *fp64) {
   in0 = tl.load(input + tl.arange(0, 4))
   out0 = tl.extra.cuda.libdevice.isfinited(in0)
 }
 
-def short32 (input : RegionName) : ComputeKernel := triton {
-  tl.region input = tl.float32
+def short32 (input : RegionName) : ComputeKernel := triton (input : *fp32) {
   in0 = tl.load(input + tl.arange(0, 4))
   out0 = libdevice.finitef(in0)
 }
 
-def short64 (input : RegionName) : ComputeKernel := triton {
-  tl.region input = tl.float64
+def short64 (input : RegionName) : ComputeKernel := triton (input : *fp64) {
   in0 = tl.load(input + tl.arange(0, 4))
   out0 = libdevice.isfinited(in0)
 }
@@ -43,8 +39,7 @@ theorem source64_classifier (input : RegionName) :
 theorem qualified_spellings (input : RegionName) :
     short32 input = source32 input ∧ short64 input = source64 input := ⟨rfl, rfl⟩
 
-def castBfloat16 (input : RegionName) : ComputeKernel := triton {
-  tl.region input = tl.bfloat16
+def castBfloat16 (input : RegionName) : ComputeKernel := triton (input : *bf16) {
   in0 = tl.load(input + tl.arange(0, 4))
   out0 = tl.extra.cuda.libdevice.finitef(in0.to(tl.float32))
 }
@@ -57,8 +52,7 @@ theorem bfloat16_cast_retained (input : RegionName) :
 
 /-- The materialized Bool register is a normal Bool operand for later source
 logic; it must not acquire a floating/opaque-register precision annotation. -/
-def subsequentBool (input : RegionName) : ComputeKernel := triton {
-  tl.region input = tl.float32
+def subsequentBool (input : RegionName) : ComputeKernel := triton (input : *fp32) {
   in0 = tl.load(input + tl.arange(0, 4))
   out0 = tl.extra.cuda.libdevice.finitef(in0)
   opposite = not out0

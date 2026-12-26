@@ -7,46 +7,39 @@ keeps its low bits (`tl.full([8], 3000000000, tl.int32)` is -1294967296,
 namespace VeriTile.Tests.NegativeIntegerFill
 open VeriTile.Triton
 
-def wordFill (O : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.int32
+def wordFill (O : RegionName) : ComputeKernel := triton (O : *i32) {
   o = tl.arange(0, 8)
   tl.store(O + o, tl.full([8], -5, dtype=tl.int32))
 }
 
-def byteFill (O : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.int8
+def byteFill (O : RegionName) : ComputeKernel := triton (O : *i8) {
   o = tl.arange(0, 8)
   tl.store(O + o, tl.full([8], -5, dtype=tl.int8))
 }
 
-def longFill (O : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.int64
+def longFill (O : RegionName) : ComputeKernel := triton (O : *i64) {
   o = tl.arange(0, 8)
   tl.store(O + o, tl.full([8], -5, dtype=tl.int64))
 }
 
-def wordWide (O : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.int32
+def wordWide (O : RegionName) : ComputeKernel := triton (O : *i32) {
   o = tl.arange(0, 8)
   tl.store(O + o, tl.full([8], 3000000000, dtype=tl.int32))
 }
 
-def wordWideExplicit (O : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.int32
+def wordWideExplicit (O : RegionName) : ComputeKernel := triton (O : *i32) {
   o = tl.arange(0, 8)
   tl.store(O + o, tl.full([8], -1294967296, dtype=tl.int32))
 }
 
 example (O : RegionName) : (wordWide O).surfaceBody = (wordWideExplicit O).surfaceBody := rfl
 
-def byteWide (O : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.int8
+def byteWide (O : RegionName) : ComputeKernel := triton (O : *i8) {
   o = tl.arange(0, 8)
   tl.store(O + o, tl.full([8], -200, dtype=tl.int8))
 }
 
-def byteWideExplicit (O : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.int8
+def byteWideExplicit (O : RegionName) : ComputeKernel := triton (O : *i8) {
   o = tl.arange(0, 8)
   tl.store(O + o, tl.full([8], 56, dtype=tl.int8))
 }

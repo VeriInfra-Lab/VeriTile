@@ -10,8 +10,8 @@ open VeriTile.Triton
 private def assignment (k : ComputeKernel) (name : RegName) :=
   (k.surfaceBody.drop (Source.prefixBefore k.surfaceBody name).length).head?
 
-private def source (X Y : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float16, Y = tl.bfloat16
+private def source (X Y : RegionName) (N : Nat) : ComputeKernel :=
+    triton (X : *fp16, Y : *bf16) {
   offsets = tl.arange(0, $(N))
   ptr = X + offsets
   first = tl.load(ptr).to(tl.float32)
@@ -38,8 +38,7 @@ theorem positional_mask_retains_storage (X Y : RegionName) (N : Nat) :
         (.castFloat .bf16 .real (.load .bf16 access (.maskOther mask other)))))) := by
   exact ⟨_, _, _, rfl⟩
 
-private def blockSource (X : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float16
+private def blockSource (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp16) {
   ptr = tl.make_block_ptr(base=X, shape=($(N), 1), strides=(1, 1), offsets=(0, 0),
     block_shape=($(N), 1), order=(1, 0))
   value = tl.load(ptr, boundary_check=(0, 1), padding_option="zero").to(tl.float32)
@@ -52,8 +51,8 @@ theorem checked_block_load_retains_storage (X : RegionName) (N : Nat) :
           (.load .fp16 (.blockPtr (.ref .blockPtr [N, 1] "ptr") [0, 1]) .none))))) := by
   rfl
 
-private def parameterSource (dtype : FloatDType) (X : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region X = DTYPE
+private def parameterSource (dtype : FloatDType) (X : RegionName) (N : Nat) : ComputeKernel :=
+    triton (X : *DTYPE) {
   ptr = X + tl.arange(0, $(N))
   value = (tl.load(ptr)).to(tl.float32)
 }
@@ -66,8 +65,8 @@ theorem parameter_storage_precedes_cast (dtype : FloatDType) (X : RegionName) (N
 
 /-- In-place arithmetic uses the operand's storage, including a pointer
 rebound before the second pair of updates. The fp32 accumulator is separate. -/
-private def updates (dtype : FloatDType) (X Y : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region X = DTYPE, Y = tl.bfloat16
+private def updates (dtype : FloatDType) (X Y : RegionName) (N : Nat) : ComputeKernel :=
+    triton (X : *DTYPE, Y : *bf16) {
   ptr = X + tl.arange(0, $(N))
   a = tl.zeros([$(N)], dtype=tl.float32)
   a += tl.load(ptr).to(tl.float32)

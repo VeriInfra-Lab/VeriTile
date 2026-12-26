@@ -37,7 +37,7 @@ def add_kernel (xReg yReg outReg : RegionName) (blockSize : Nat) : ComputeKernel
 `callSignature` in the linked file declares the actual fp32 pointer storage and
 constexpr parameter. A function body alone cannot determine the dtype of an
 unannotated Python pointer. This information comes from the input/call interface.
-Do not insert `tl.region`, extra casts or Lean parameter antiquotes into the body.
+Do not insert type declarations, extra casts or Lean parameter antiquotes into the body.
 
 For a reusable function, use `def nameSource : SourceProcedure :=
 with_triton_params (...) constexpr_args [...] in triton { ... }` in the task's

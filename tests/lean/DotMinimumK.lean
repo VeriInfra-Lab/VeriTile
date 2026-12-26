@@ -16,8 +16,7 @@ example : ComputeKernel := triton {
 
 /-- error: tl.dot: K = 16 is below 32, the smallest inner dimension Triton accepts for these operands -/
 #guard_msgs in
-example (A B : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, B = tl.int8
+example (A B : RegionName) : ComputeKernel := triton (A : *i8, B : *i8) {
   i = tl.arange(0, 16)
   a = tl.load(A + i[:, None] * 16 + i[None, :])
   b = tl.load(B + i[:, None] * 16 + i[None, :])

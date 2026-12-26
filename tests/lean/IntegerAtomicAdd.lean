@@ -16,22 +16,19 @@ def atomicWidths : List ComputeStmt → List (Option IntCheck)
   | _ :: rest => atomicWidths rest
   | [] => []
 
-def int32Counter (C : RegionName) : ComputeKernel := triton {
-  tl.region C = tl.int32
+def int32Counter (C : RegionName) : ComputeKernel := triton (C : *i32) {
   tl.atomic_add(C + 0, 1)
 }
 
-def int64Counter (C : RegionName) : ComputeKernel := triton {
-  tl.region C = tl.int64
+def int64Counter (C : RegionName) : ComputeKernel := triton (C : *i64) {
   tl.atomic_add(C + 0, 1)
 }
 
-def uint32Counter (C : RegionName) : ComputeKernel := triton {
-  tl.region C = tl.uint32
+def uint32Counter (C : RegionName) : ComputeKernel := triton (C : *u32) {
   tl.atomic_add(C + 0, 1)
 }
 
-def floatCounter (C : RegionName) : ComputeKernel := triton {
+def floatCounter (C : RegionName) : ComputeKernel := triton (C : *fp32) {
   tl.atomic_add(C + 0, 1.0)
 }
 

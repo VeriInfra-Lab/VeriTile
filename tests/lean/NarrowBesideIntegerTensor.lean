@@ -10,8 +10,7 @@ namespace VeriTile.Tests.NarrowBesideIntegerTensor
 
 open VeriTile.Triton
 
-def mixed (H F I : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16, F = tl.float16, I = tl.int32
+def mixed (H F I : RegionName) : ComputeKernel := triton (H : *bf16, F : *fp16, I : *i32) {
   o = tl.arange(0, 4)
   h = tl.load(H + o)
   f = tl.load(F + o)
@@ -38,8 +37,7 @@ example (H F I : RegionName) : (mixed H F I).surfaceBody[7]? = some (.assign .bf
 example (H F I : RegionName) : ∃ e, (mixed H F I).surfaceBody[8]? =
     some (.assign .real [4] "quotient" (.compute (.alg .fp32 e))) := ⟨_, rfl⟩
 
-def others (H F I : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16, F = tl.float16, I = tl.int32
+def others (H F I : RegionName) : ComputeKernel := triton (H : *bf16, F : *fp16, I : *i32) {
   o = tl.arange(0, 4)
   h = tl.load(H + o)
   f = tl.load(F + o)
@@ -76,8 +74,8 @@ a literal, literal arithmetic, a constexpr and a `tl.static_range` index are
 Python integers. Parentheses change nothing, and either operand may be the
 integer one (`control_flow_precision.txt`, section "mixed operands"). -/
 
-def scalars (H F I : RegionName) (C : Nat) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16, F = tl.float16, I = tl.int32
+def scalars (H F I : RegionName) (C : Nat) : ComputeKernel :=
+    triton (H : *bf16, F : *fp16, I : *i32) {
   h = tl.load(H)
   f = tl.load(F)
   a = 3
@@ -140,8 +138,7 @@ example (H F I : RegionName) (C : Nat) : ∃ x, (scalars H F I C).surfaceBody[13
 /-- Comparisons, extrema and `tl.where` classify the operands the same way:
 beside bf16 the int32 variable widens both to fp32, beside fp16 it becomes
 fp16 (`cmpf f16`, `maxnumf f16`, `select f16`). -/
-def scalarOthers (H F : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16, F = tl.float16
+def scalarOthers (H F : RegionName) : ComputeKernel := triton (H : *bf16, F : *fp16) {
   h = tl.load(H)
   f = tl.load(F)
   a = 3
@@ -180,8 +177,7 @@ example (H F : RegionName) : ∃ e, (scalarOthers H F).surfaceBody[9]? = some (.
 
 /-- A `tl.static_range` index is a Python integer: beside bf16 the product
 stays bf16 (`mulf bf16`). -/
-def staticIndex (H O : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16, O = tl.bfloat16
+def staticIndex (H O : RegionName) : ComputeKernel := triton (H : *bf16, O : *bf16) {
   h = tl.load(H)
   r = h
   for j in tl.static_range(2) { r = h * j }
@@ -196,8 +192,7 @@ example (H O : RegionName) : ∃ x, (staticIndex H O).surfaceBody[3]? = some (.a
 one rounding, which the conversion through fp64 gives, so the width is not
 needed (see `NarrowBesideInt64`). -/
 #guard_msgs (error) in
-example (F : RegionName) : ComputeKernel := triton {
-  tl.region F = tl.float16
+example (F : RegionName) : ComputeKernel := triton (F : *fp16) {
   f = tl.load(F)
   a = 3
   r = f * (a + 1)

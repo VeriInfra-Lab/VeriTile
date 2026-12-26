@@ -11,8 +11,7 @@ is a Triton error. -/
 namespace VeriTile.Tests.RoundTowardZeroCast
 open VeriTile.Triton
 
-def towardZero (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def towardZero (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.float16, fp_downcast_rounding="rtz")
 }
@@ -23,23 +22,20 @@ example (X : RegionName) :
       (.alg (.castFloatTowardZero .real .fp16
         (.withPrecision .real .fp32 (.ref .real [16] "x"))))) := rfl
 
-def castForm (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def castForm (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 16))
   a = tl.cast(x, tl.float16, fp_downcast_rounding="rtz")
 }
 
 example (X : RegionName) : towardZero X = castForm X := rfl
 
-def nearestEven (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def nearestEven (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.bfloat16, fp_downcast_rounding="rtne")
   b = x.to(tl.float32, fp_downcast_rounding="rtz")
 }
 
-def plain (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def plain (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.bfloat16)
   b = x.to(tl.float32)
@@ -48,8 +44,7 @@ def plain (X : RegionName) : ComputeKernel := triton {
 /-- `"rtne"` is the default rounding, and a same-type cast ignores the option. -/
 example (X : RegionName) : nearestEven X = plain X := rfl
 
-def towardZeroE5 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def towardZeroE5 (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 16))
   a = (x * 2.0).to(tl.float8e5, fp_downcast_rounding="rtz")
 }
@@ -60,15 +55,13 @@ example (X : RegionName) :
         (.withPrecision .real .fp32 (.mul .real .scalarR (.ref .real [16] "x") (.const 2.0)))))) :=
   rfl
 
-def fromLoad (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def fromLoad (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 16)
   a = tl.load(X + o).to(tl.float16, fp_downcast_rounding="rtz")
   b = tl.load(X + o, mask=o < 8, other=0.0).to(tl.bfloat16, fp_downcast_rounding="rtz")
 }
 
-def fromParenthesizedLoad (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def fromParenthesizedLoad (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 16)
   a = (tl.load(X + o)).to(tl.float16, fp_downcast_rounding="rtz")
   b = (tl.load(X + o, mask=o < 8, other=0.0)).to(tl.bfloat16, fp_downcast_rounding="rtz")
@@ -92,40 +85,35 @@ example (R : RoundingModel) (a : Op FloatDType.real.toTileDType [16]) (s : Block
 
 /-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
 #guard_msgs in
-def fromFP64 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float64
+def fromFP64 (X : RegionName) : ComputeKernel := triton (X : *fp64) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.float32, fp_downcast_rounding="rtz")
 }
 
 /-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
 #guard_msgs in
-def toE4 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def toE4 (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.float8e4nv, fp_downcast_rounding="rtz")
 }
 
 /-- error: fp_downcast_rounding: Triton 3.7.1 accepts this option only on a narrowing floating conversion -/
 #guard_msgs in
-def widening (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def widening (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.float32, fp_downcast_rounding="rtne")
 }
 
 /-- error: fp_downcast_rounding: Triton 3.7.1 accepts this option only on a narrowing floating conversion -/
 #guard_msgs in
-def sameWidth (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def sameWidth (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.bfloat16, fp_downcast_rounding="rtz")
 }
 
 /-- error: fp_downcast_rounding: Triton 3.7.1 accepts only "rtne" and "rtz", not "rd" -/
 #guard_msgs in
-def otherMode (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def otherMode (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.float16, fp_downcast_rounding="rd")
 }

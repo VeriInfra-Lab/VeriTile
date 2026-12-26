@@ -6,15 +6,13 @@ it to the ascending sort reversed along that dimension. -/
 
 open VeriTile.Triton
 
-def descending (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def descending (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)[:, None] * 8 + tl.arange(0, 8)[None, :]
   x = tl.load(X + o)
   tl.store(Y + o, tl.sort(x, dim=1, descending=True))
 }
 
-def reversedAscending (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def reversedAscending (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)[:, None] * 8 + tl.arange(0, 8)[None, :]
   x = tl.load(X + o)
   tl.store(Y + o, tl.flip(tl.sort(x, dim=1), 1))
@@ -22,14 +20,12 @@ def reversedAscending (X Y : RegionName) : ComputeKernel := triton {
 
 example (X Y : RegionName) : descending X Y = reversedAscending X Y := rfl
 
-def narrowDescending (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.bfloat16
+def narrowDescending (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   x = tl.load(X + tl.arange(0, 8))
   tl.store(Y + tl.arange(0, 8), tl.sort(x, descending=True))
 }
 
-def narrowReversed (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.bfloat16
+def narrowReversed (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   x = tl.load(X + tl.arange(0, 8))
   tl.store(Y + tl.arange(0, 8), tl.flip(tl.sort(x), 0))
 }

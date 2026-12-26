@@ -15,8 +15,7 @@ abbrev count32 (count : Nat) : Op .nat [] :=
     (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat count))
 
 /-- A packed native int32 must remain signed through the shift. -/
-def source (X : RegionName) (count : Nat) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def source (X : RegionName) (count : Nat) : ComputeKernel := triton (X : *i32) {
   packed = tl.load(X)
   shifted = packed >> $(count)
   nibble = shifted & 15
@@ -60,8 +59,8 @@ theorem negative_word_nibble :
     ((BitVec.ofInt 32 ((-1 : Int) >>> 28)) &&& (BitVec.ofNat 32 15)).toInt = 15 := by
   decide
 
-def nested (X Z : RegionName) (count shiftZero : Nat) : ComputeKernel := triton {
-  tl.region X = tl.int32, Z = tl.int32
+def nested (X Z : RegionName) (count shiftZero : Nat) : ComputeKernel :=
+    triton (X : *i32, Z : *i32) {
   packed = tl.load(X)
   zero = tl.load(Z)
   value = tl.toReal(((packed >> $(count)) & 15) - ((zero >> $(shiftZero)) & 15))
@@ -85,8 +84,7 @@ theorem nested_keeps_signed_ops (X Z : RegionName) (count shiftZero : Nat) :
 #axiomsClean nested_keeps_signed_ops
 
 /-- Later use by tl.toReal must not reclassify a named signed nibble as Nat. -/
-def namedConversion (X : RegionName) (count : Nat) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def namedConversion (X : RegionName) (count : Nat) : ComputeKernel := triton (X : *i32) {
   packed = tl.load(X)
   nibble = (packed >> $(count)) & 15
   value = tl.toReal(nibble)

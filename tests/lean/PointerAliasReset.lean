@@ -22,8 +22,7 @@ def source (X Y : RegionName) (B : Nat) : ComputeKernel :=
 /-- A same-base reset preserves the pointee type and the independent FP16
 store conversion; the loop may not discard or change either operation. -/
 theorem complete_program (X Y : RegionName) (B : Nat) : source X Y B =
-    (triton {
-      tl.region X = tl.float32, Y = tl.float16
+    (triton (X : *fp32, Y : *fp16) {
       offsets = tl.arange(0, $(B))
       p = X + offsets
       for j in range($(0), $(2), $(1)) {

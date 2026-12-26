@@ -9,20 +9,17 @@ before a value-only reduction, as `standard.max` does
 (https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L236).
 The DSL inserts the same conversion instead of rejecting the program. -/
 
-def halfMin (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float16
+def halfMin (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp16) {
   inp = tl.load(x + tl.arange(0, $(B)))
   lo = tl.min(inp, axis=0)
 }
 
-def bfloatMin (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.bfloat16
+def bfloatMin (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *bf16) {
   inp = tl.load(x + tl.arange(0, $(B)))
   lo = tl.min(inp)
 }
 
-def halfMax (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float16
+def halfMax (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp16) {
   inp = tl.load(x + tl.arange(0, $(B)))
   hi = tl.max(inp, axis=0)
 }

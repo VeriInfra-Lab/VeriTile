@@ -6,8 +6,7 @@ open VeriTile.Triton FP.Structural
 set_option maxHeartbeats 1000000
 set_option linter.unusedSimpArgs false
 
-def source (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def source (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   result = (tl.max(x, axis=0) / 127.0).to(tl.float16)

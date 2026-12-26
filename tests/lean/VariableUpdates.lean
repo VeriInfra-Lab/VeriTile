@@ -9,8 +9,7 @@ namespace VeriTile.Tests.VariableUpdates
 
 open VeriTile.Triton
 
-def updates (H U : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16, U = tl.uint8
+def updates (H U : RegionName) : ComputeKernel := triton (H : *bf16, U : *u8) {
   pid = tl.program_id(0)
   h = tl.load(H)
   u = tl.load(U)

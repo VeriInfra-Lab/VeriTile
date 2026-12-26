@@ -15,8 +15,8 @@ open VeriTile.Triton
 /-- The fp32 constant Triton makes of a Python float. -/
 abbrev c32 (v : ℝ) : Op .real [] := .castFloat .fp32 .real (.constFloat .fp32 v)
 
-def assigned (X Y Z : RegionName) (c : ℝ) : ComputeKernel := triton {
-  tl.region X = tl.float64, Y = tl.float32, Z = tl.bfloat16
+def assigned (X Y Z : RegionName) (c : ℝ) : ComputeKernel :=
+    triton (X : *fp64, Y : *fp32, Z : *bf16) {
   x = tl.load(X)
   y = tl.load(Y)
   z = tl.load(Z)
@@ -40,8 +40,7 @@ example (X Y Z : RegionName) (c : ℝ) :
        .assign .bool [] "s" (.alg (.eq .real .nil (c32 0.3) (.ref .real [] "y"))),
        .assign .bool [] "t" (.alg (.gt .real .nil (.ref .real [] "y") (c32 (-0.3))))] := rfl
 
-def beside64 (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float64
+def beside64 (X : RegionName) : ComputeKernel := triton (X : *fp64) {
   x = tl.load(X)
   a = tl.where(x > 0.1, x, 0.1)
   b = tl.maximum(x, 0.1)
@@ -62,8 +61,7 @@ example (X : RegionName) :
 
 /-- Inside `tl.where` on an fp32 tensor the bound is the same fp32 constant;
 the branch is a literal of the fp32 arithmetic around it. -/
-def inWhere (Y : RegionName) : ComputeKernel := triton {
-  tl.region Y = tl.float32
+def inWhere (Y : RegionName) : ComputeKernel := triton (Y : *fp32) {
   y = tl.load(Y)
   q = tl.where(y > 0.3, y, 0.3)
 }

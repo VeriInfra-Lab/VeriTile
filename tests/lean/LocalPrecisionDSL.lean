@@ -5,9 +5,8 @@ namespace VeriTile.Tests.LocalPrecisionDSL
 open VeriTile.Triton
 set_option maxRecDepth 6000
 
-/-- Explicit fp64 storage supplies provenance; a mathematical real region does not. -/
-def raw64 (W : RegionName) := triton {
-  tl.region W = tl.float64
+/-- An fp64 pointer gives fp64 arithmetic. -/
+def raw64 (W : RegionName) := triton (W : *fp64) {
   w = tl.load(W + tl.arange(0, 2))
   y = w * w
 }
@@ -17,16 +16,6 @@ theorem raw64_exact (W : RegionName) : (raw64 W).surfaceBody = [
       (.load .real (.region W (.arange 2)) .none))),
     .assign .real [2] "y" (.compute (.alg .fp64
       (.mul .real (.consSame .nil) (.ref .real [2] "w") (.ref .real [2] "w"))))] := rfl
-
-def mathematical (W : Region .real) := triton {
-  w = tl.load($(W) + tl.arange(0, 2))
-  y = w * w
-}
-
-theorem mathematical_unchanged (W : Region .real) : (mathematical W).surfaceBody = [
-    .assign .real [2] "w" (.alg (.load .real (.region W (.arange 2)) .none)),
-    .assign .real [2] "y" (.alg
-      (.mul .real (.consSame .nil) (.ref .real [2] "w") (.ref .real [2] "w")))] := rfl
 
 def nested := triton {
   x = $((2 : ℝ)).to(tl.float32)
@@ -41,8 +30,7 @@ theorem nested_local_boundary : nested.surfaceBody.drop 2 = [
           (.mul .real .nil (.ref .real [] "x") (.ref .real [] "x"))))
         (.ref .real [] "w"))))] := rfl
 
-def mixedHalf (X W : RegionName) := triton {
-  tl.region X = tl.float16, W = tl.bfloat16
+def mixedHalf (X W : RegionName) := triton (X : *fp16, W : *bf16) {
   x = tl.load(X + tl.arange(0, 2))
   w = tl.load(W + tl.arange(0, 2))
   y = x * w

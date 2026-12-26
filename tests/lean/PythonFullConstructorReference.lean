@@ -8,10 +8,8 @@ def constructors (B : Nat) : ComputeKernel := triton {
   floats = tl.full([B], 0.0, dtype=tl.float32)
 }
 
-def signedCasts (X : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def signedCasts (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32) {
   tl.ports inputs=[X], outputs=[]
-  tl.region X = tl.float32
   tl.param base : tl.int64
   pid = tl.program_id(0).to(tl.int64) + base
   offset = tl.cast(pid, tl.int64) * B + tl.arange(0,B).to(tl.int64)

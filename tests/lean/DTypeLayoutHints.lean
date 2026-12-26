@@ -15,8 +15,7 @@ macro_rules
     let bind : TSyntax `tritonStmt ← if kind.getId == `hinted then
       `(tritonStmt| p = tl.max_contiguous(tl.multiple_of(G + offs, $(N)), $(N)))
       else `(tritonStmt| p = G + offs)
-    `(fun (G O : RegionName) (N : Nat) => (triton {
-      tl.region G = $dtype, O = $dtype
+    `(fun (G O : RegionName) (N : Nat) => (triton (G : *$dtype, O : *$dtype) {
       offs = tl.arange(0, $(N))
       $bind
       p_next = p + $(1)
@@ -46,11 +45,11 @@ theorem half_load_before_widening (G O : RegionName) (N : Nat) :
           (.maskOther (.lt .nat .scalarR (.ref .nat [N] "offs") (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat N)))
             (.broadcast (.castFloat .real .fp16 (.const 0)) [N]))))))) := rfl
 
-def untypedHinted (G : RegionName) (N : Nat) : ComputeKernel := triton {
+def untypedHinted (G : RegionName) (N : Nat) : ComputeKernel := triton (G : *fp32) {
   p = tl.multiple_of(tl.max_contiguous(G + tl.arange(0, $(N)), $(N)), $(N))
   value = tl.load(p)
 }
-def untypedPlain (G : RegionName) (N : Nat) : ComputeKernel := triton {
+def untypedPlain (G : RegionName) (N : Nat) : ComputeKernel := triton (G : *fp32) {
   p = G + tl.arange(0, $(N))
   value = tl.load(p)
 }

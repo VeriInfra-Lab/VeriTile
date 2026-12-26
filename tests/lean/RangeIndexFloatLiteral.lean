@@ -10,8 +10,7 @@ product (`StaticRangePythonFloat.lean`; "loop index beside a Python float" in
 namespace VeriTile.Tests.RangeIndexFloatLiteral
 open VeriTile.Triton
 
-def tensorIndex (X : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def tensorIndex (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   for j in range(1, $(N)) {
     r = x * (j * 0.1)

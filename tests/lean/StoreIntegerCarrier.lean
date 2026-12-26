@@ -12,8 +12,7 @@ namespace VeriTile.Tests.StoreIntegerCarrier
 
 open VeriTile.Triton
 
-def source (I U : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, U = tl.uint32
+def source (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32) {
   pid = tl.program_id(0)
   tl.store(I, pid)
   tl.store(U, pid)
@@ -40,8 +39,7 @@ example (I U : RegionName) (hIU : I ≠ U) (s : BlockState) :
 
 /-- A signed value stored to uint32 storage is converted as Triton converts
 it: reduced modulo 2^32, so -1 is stored as 4294967295. -/
-def signedToUnsigned (I U : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, U = tl.uint32
+def signedToUnsigned (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32) {
   i = tl.load(I)
   tl.store(U, i)
 }
@@ -58,8 +56,8 @@ storage it is reduced modulo 2^8, so -1 becomes 255. A literal outside the
 range is folded the same way.
 -/
 
-def narrow (A B U V : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, B = tl.int32, U = tl.uint8, V = tl.uint16
+def narrow (A B U V : RegionName) : ComputeKernel :=
+    triton (A : *i8, B : *i32, U : *u8, V : *u16) {
   o = tl.arange(0, 4)
   x = tl.load(B + o)
   tl.store(A + o, x)
@@ -107,8 +105,7 @@ example (A B U V : RegionName) : (narrow A B U V).surfaceBody[11]? = some (.stor
 
 /-- int16 storage records its width: an int32 value keeps its low 16 bits,
 40000 is stored as -25536, and int64 storage keeps the value. -/
-def narrow16 (H B L : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.int16, B = tl.int32, L = tl.int64
+def narrow16 (H B L : RegionName) : ComputeKernel := triton (H : *i16, B : *i32, L : *i64) {
   x = tl.load(B)
   tl.store(H, x)
   tl.store(H, 40000)
@@ -135,8 +132,8 @@ example (s : BlockState) :
 /-- Triton converts a stored value to the element type: an int32 or fp16
 value stored to fp64 storage is widened, and a uint64 value stored to int64
 storage is reinterpreted. -/
-def wide (I H U D L : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, H = tl.float16, U = tl.uint64, D = tl.float64, L = tl.int64
+def wide (I H U D L : RegionName) : ComputeKernel :=
+    triton (I : *i32, H : *fp16, U : *u64, D : *fp64, L : *i64) {
   i = tl.load(I)
   h = tl.load(H)
   u = tl.load(U)

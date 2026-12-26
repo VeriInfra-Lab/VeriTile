@@ -16,8 +16,8 @@ def {name}(X, I, L, U, B, H, O, F, N: tl.int32, M: tl.int64):
     b = tl.load(B + o)
     h = tl.load(H + o)
 """
-LEANPRE = """def {name} (X I L U B H O F : RegionName) (n : Int) : ComputeKernel := triton {{
-  tl.region X = tl.float32, I = tl.int32, L = tl.int64, U = tl.uint32, B = tl.uint8, H = tl.int16, O = tl.int64, F = tl.float32
+LEANPRE = """def {name} (X I L U B H O F : RegionName) (n : Int) : ComputeKernel :=
+    triton (X : *fp32, I : *i32, L : *i64, U : *u32, B : *u8, H : *i16, O : *i64, F : *fp32) {{
   tl.param M : tl.int64
   o = tl.arange(0, 4)
   pid = tl.program_id(0)

@@ -32,7 +32,7 @@ open VeriTile.Triton
 into the `.nat` region `Z` and loaded again. This is the shape the three
 `matmul_dequant*` kernels use to reload per-group scales and zeros. -/
 def ptrRebindKernel (Z : Region .nat) (S : RegionName) (BN : Nat) :
-    ComputeKernel := triton {
+    ComputeKernel := triton (S : *fp32) {
   sp = S + tl.arange(0, $(BN))
   zp = Z + tl.arange(0, $(BN))
   ptr = sp + $(1)
@@ -61,7 +61,7 @@ theorem ptrRebind_load_dtypes (Z : Region .nat) (S : RegionName) (BN : Nat) :
 /-- The same rebinding performed inside a `for` body, which is where the
 `matmul_dequant*` kernels do it: the per-group reload sits in the K loop. -/
 def ptrRebindInLoopKernel (Z : Region .nat) (S : RegionName) (BN n : Nat) :
-    ComputeKernel := triton {
+    ComputeKernel := triton (S : *fp32) {
   sp = S + tl.arange(0, $(BN))
   zp = Z + tl.arange(0, $(BN))
   for k in range($(0), $(n), $(1)) {

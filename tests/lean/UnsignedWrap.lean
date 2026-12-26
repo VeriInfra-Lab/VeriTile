@@ -24,8 +24,7 @@ abbrev diff (x y : Op .nat []) : Op .nat [] :=
 abbrev u : Op .nat [] := .ref .nat [] "u"
 abbrev v : Op .nat [] := .ref .nat [] "v"
 
-def arithmetic (U V : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32, V = tl.uint32
+def arithmetic (U V : RegionName) : ComputeKernel := triton (U : *u32, V : *u32) {
   u = tl.load(U)
   v = tl.load(V)
   a = u - v
@@ -52,8 +51,7 @@ example (U V : RegionName) :
        some (.bitAnd .nil u v)] := rfl
 
 /-- The record follows a result, an update, a `tl.where` and a conversion. -/
-def followed (U V : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32, V = tl.uint32
+def followed (U V : RegionName) : ComputeKernel := triton (U : *u32, V : *u32) {
   u = tl.load(U)
   v = tl.load(V)
   a = u - v
@@ -88,8 +86,7 @@ example (U V : RegionName) :
       (.natToReal (fit (.add .nat .nil u v)))))) := rfl
 
 /-- A value loaded through a pointer variable into uint32 storage is uint32. -/
-def throughPointer (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+def throughPointer (U : RegionName) : ComputeKernel := triton (U : *u32) {
   q = U + 1
   d = tl.load(q)
   e = d * d
@@ -100,8 +97,7 @@ example (U : RegionName) :
       (fit (.mul .nat .nil (.ref .nat [] "d") (.ref .nat [] "d"))))) := rfl
 
 /-- A broadcast result is checked elementwise. -/
-def broadcast (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+def broadcast (U : RegionName) : ComputeKernel := triton (U : *u32) {
   u = tl.load(U)
   w = tl.arange(0, 4) + u
 }

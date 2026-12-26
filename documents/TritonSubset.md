@@ -358,11 +358,11 @@ kernels and tests; a kernel that uses one is not a Triton source.
 | `tl.toReal(x)` | no such function | `x.to(tl.float32)`, which rounds; `tl.toReal` is exact |
 | `tl.zeros([dims])`, `tl.full([dims], v)` without a dtype | `missing a required argument: 'dtype'` ([`full`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L1685), [`zeros`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L120)) | `tl.zeros([dims], dtype=tl.float32)`; the dtype-less DSL form is the exact `.real` channel, with no rounding |
 | `-inf` | not a Python name | `-float("inf")` |
-| `dtype=` on `tl.load` / `tl.store` | `unexpected keyword argument 'dtype'`; the pointer's element type decides the access | declare the region's element type; the DSL uses `dtype=` to type a region that has none |
 
-The region and port declarations (`tl.region`, `tl.ports`), Lean
-antiquotations `$(...)`, and the `tl.for` / `tl.if` statement forms are DSL
-structure with no Triton counterpart.
+The port declaration `tl.ports`, Lean antiquotations `$(...)`, and the
+`tl.for` / `tl.if` statement forms are DSL structure with no Triton
+counterpart. The type of a pointer is not written among the statements; see
+[Pointer element types](#pointer-element-types).
 
 
 ## Unsigned integers
@@ -1127,6 +1127,30 @@ hardware-specific dot instruction semantics; the FP primitives are opaque. See
 [Precision of `tl.dot`](#precision-of-tldot) for Triton's precision defaults
 and how VeriTile represents them.
 
+### Pointer element types
+
+Triton takes the element type of a pointer from the argument of the call, so
+the kernel text does not show it. The DSL states it outside the braces, and
+everything inside them is the kernel body. Either write it in the header, with
+the names Triton 3.7.1 prints for pointer types,
+
+```lean
+def add_one (X O : RegionName) : ComputeKernel := triton (X : *i64, O : *i64) {
+  o = tl.arange(0, 8)
+  tl.store(O + o, tl.load(X + o) + 1)
+}
+```
+
+or in the call signature of a pasted source body (`with_triton_signature`).
+The element types are `i1`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`,
+`u64`, `fp16`, `bf16`, `fp32`, `fp64`, `fp8e4nv` and `fp8e5`; `*DTYPE` and
+`*OUT_DTYPE` name a floating type that is a parameter of the kernel. A Lean
+parameter `X : Region .fp32` carries its type by itself.
+
+A load, store, atomic or block pointer whose pointer has no element type is an
+error. `X : RegionName` alone states none
+(`tests/lean/PointerElementTypes.lean`).
+
 ### Memory Operations
 
 Supported loads:
@@ -1137,9 +1161,8 @@ Supported loads:
 - `tl.load(ptr, mask=mask)`
 - `tl.load(ptr, mask=mask, other=other)`
 - `tl.load(ptr, other=other, mask=mask)`
-- The loaded value has the pointer's element type: the region's
-  `tl.region R = tl.float32|tl.float16|tl.bfloat16|tl.int8|tl.int16|tl.int32|tl.int64|tl.uint8|tl.uint16|tl.uint32|tl.uint64`
-  declaration, or a typed antiquotation `$((r : Region .fp32))`. A pointer
+- The loaded value has the pointer's element type, from the header or the
+  call signature. A pointer
   register (`p = R + offs`, `p - n`) and a block pointer keep the element type
   of their base. Triton 3.7.1's `tl.load` has no `dtype=` argument, and the
   DSL rejects one written in the source.
@@ -1221,8 +1244,7 @@ Supported stores:
   as a signed cell, which a load of that region reads back. Further, an integer stored through a
   narrow floating pointer is rejected (write the conversion via fp32). A
   Bool stored through an integer pointer is stored as 0 or 1, and through a
-  floating pointer as 1.0 or 0.0. A pointer with no declared element type
-  takes the value's dtype.
+  floating pointer as 1.0 or 0.0.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
   composition's result type, as in Triton. An integer `x` beside a floating
@@ -1909,10 +1931,8 @@ Op.load    : TileDType → MemAccess shape → MaskOpt dtype shape → Op ...
 Stmt.store : TileDType → MemAccess shape → Op ... → MaskOpt dtype shape → Stmt
 ```
 
-The public DSL defaults `tl.load` from an undeclared region to `.real`. A
-`tl.region` declaration with `tl.float32`, `tl.float16`, `tl.bfloat16`,
-`tl.int8`, `tl.int16`, `tl.int32`, `tl.int64`, `tl.uint8`, `tl.uint16`,
-`tl.uint32` or `tl.uint64` produces typed memory nodes.
+The declared element type of a pointer gives typed memory nodes; a pointer
+without one is rejected.
 All `tl.uint*` spellings map to VeriTile's `.nat` channel for nonnegative
 index/block-table values. All `tl.int*` spellings map to VeriTile's `.int`
 channel, a mathematical signed-integer abstraction with no bit-width or
@@ -2166,13 +2186,6 @@ Each item says what is missing and why.
   *Why:* Triton compiles one kernel for each value of the constant and picks
   the type from that value. Here one kernel and one theorem cover every
   value, so the type is fixed before the value is known.
-- **A pointer with no declared element type** is read as exact real numbers,
-  without rounding. `tl.load(X + a).to(tl.int32)` reads it as integers, and an
-  undeclared load used as an offset or in `//`, `%` or `&` is rejected. A
-  theorem about such a kernel says nothing about a call with another element
-  type; `tl.region X = tl.int32` or the call signature declares it.
-  *Why:* Triton takes the type from the argument at the call, which the
-  kernel text does not show.
 - **The same check on a named integer in `exec`.** `exec` runs a kernel whose
   named integer is outside the tensor's type, which Triton does not compile.
   *Why:* a `Spec.Real` theorem is stated for every value of the constant; the

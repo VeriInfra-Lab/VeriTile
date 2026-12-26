@@ -8,8 +8,7 @@ default, and `maximumf` / `minimumf` for `tl.PropagateNan.ALL`
 namespace VeriTile.Tests.PropagateNan
 open VeriTile.Triton
 
-def plain (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32, Z = tl.float32
+def plain (X Y Z : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32, Z : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   y = tl.load(Y + o)
@@ -19,8 +18,7 @@ def plain (X Y Z : RegionName) : ComputeKernel := triton {
   tl.store(Z + o, a + b + c)
 }
 
-def none (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32, Z = tl.float32
+def none (X Y Z : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32, Z : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   y = tl.load(Y + o)
@@ -33,8 +31,7 @@ def none (X Y Z : RegionName) : ComputeKernel := triton {
 /-- `tl.PropagateNan.NONE` is the default, by keyword or by position. -/
 example (X Y Z : RegionName) : none X Y Z = plain X Y Z := rfl
 
-def all (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32, Z = tl.float32
+def all (X Y Z : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32, Z : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   y = tl.load(Y + o)
@@ -44,8 +41,8 @@ def all (X Y Z : RegionName) : ComputeKernel := triton {
   tl.store(Z + o, a + b + c)
 }
 
-def allWritten (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32, Z = tl.float32
+def allWritten (X Y Z : RegionName) : ComputeKernel :=
+    triton (X : *fp32, Y : *fp32, Z : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   y = tl.load(Y + o)

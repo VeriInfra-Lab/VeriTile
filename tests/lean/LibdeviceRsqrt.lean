@@ -24,9 +24,7 @@ example : direct.surfaceBody ≠ intrinsic.surfaceBody := by
   cases h.2.1
 
 /-- Nested source loads must remain in the inferred input ports. -/
-def memory (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def memory (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   value = libdevice.rsqrt(tl.load(X).to(tl.float32))
   tl.store(Y, value)
 }

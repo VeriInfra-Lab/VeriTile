@@ -7,15 +7,13 @@ comparison `c != 0.0` lowers to, so the condition is the source comparison
 namespace VeriTile.Tests.FloatWhereCondition
 open VeriTile.Triton
 
-def implicit (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def implicit (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   i = tl.arange(0, 4)
   x = tl.load(X + i)
   a = tl.where(x, 1.0, 2.0)
 }
 
-def explicit (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def explicit (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   i = tl.arange(0, 4)
   x = tl.load(X + i)
   a = tl.where(x != 0.0, 1.0, 2.0)
@@ -23,15 +21,13 @@ def explicit (X : RegionName) : ComputeKernel := triton {
 
 example (X : RegionName) : (implicit X).surfaceBody = (explicit X).surfaceBody := rfl
 
-def implicitHalf (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def implicitHalf (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   i = tl.arange(0, 4)
   x = tl.load(X + i)
   a = tl.where(x, x, 0.0)
 }
 
-def explicitHalf (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
+def explicitHalf (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   i = tl.arange(0, 4)
   x = tl.load(X + i)
   a = tl.where(x != 0.0, x, 0.0)

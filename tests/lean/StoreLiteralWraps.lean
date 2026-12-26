@@ -6,14 +6,12 @@ Triton 3.7.1 stores `-1294967296` for `3000000000` into int32 and `44` for
 namespace VeriTile.Tests.StoreLiteralWraps
 open VeriTile.Triton
 
-def wide (A : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32
+def wide (A : RegionName) : ComputeKernel := triton (A : *i32) {
   o = tl.arange(0, 8)
   tl.store(A + o, 3000000000)
 }
 
-def wrapped (A : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32
+def wrapped (A : RegionName) : ComputeKernel := triton (A : *i32) {
   o = tl.arange(0, 8)
   tl.store(A + o, -1294967296)
 }
@@ -21,14 +19,12 @@ def wrapped (A : RegionName) : ComputeKernel := triton {
 theorem int32_literal_wraps (A : RegionName) :
     (wide A).surfaceBody = (wrapped A).surfaceBody := rfl
 
-def wideByte (A : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8
+def wideByte (A : RegionName) : ComputeKernel := triton (A : *i8) {
   o = tl.arange(0, 8)
   tl.store(A + o, 300)
 }
 
-def wrappedByte (A : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8
+def wrappedByte (A : RegionName) : ComputeKernel := triton (A : *i8) {
   o = tl.arange(0, 8)
   tl.store(A + o, 44)
 }
@@ -36,14 +32,12 @@ def wrappedByte (A : RegionName) : ComputeKernel := triton {
 theorem int8_literal_wraps (A : RegionName) :
     (wideByte A).surfaceBody = (wrappedByte A).surfaceBody := rfl
 
-def negativeByte (A : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8
+def negativeByte (A : RegionName) : ComputeKernel := triton (A : *i8) {
   o = tl.arange(0, 8)
   tl.store(A + o, -129)
 }
 
-def wrappedNegativeByte (A : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8
+def wrappedNegativeByte (A : RegionName) : ComputeKernel := triton (A : *i8) {
   o = tl.arange(0, 8)
   tl.store(A + o, 127)
 }

@@ -80,6 +80,10 @@ specification dQBlockContributionCausal_sum_eq_attentionBackwardRealCausal
   dQBlockContributionCausal_sum_eq_attentionBackwardRealCausal_impl
     Q K V dO LSE scale idx
 
+/- The kernels load and compute in fp32: a proof that unfolds one to its
+algorithm also unfolds the computation type. -/
+attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
+
 /-! ## Kernel surfaces
 
 The current verified forward kernels remain available under their existing
@@ -90,7 +94,8 @@ backward: it is the same full-tile FA-1 loop with one additional store of
 
 def fa1ForwardKernelWithLSE
     (qReg kReg vReg outReg lseReg : RegionName)
-    (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32, lseReg : *fp32) {
   pid    := tl.program_id(0)
 
   offs_m := pid * $(M) + tl.arange(0, $(M))
@@ -138,7 +143,9 @@ path should consume the generic atomic/concurrency layer.
 -/
 def fa1BackwardStrippedKernel
     (qReg kReg vReg dOReg lseReg dQReg dKReg dVReg : RegionName)
-    (M S D : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (M S D : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
+      dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
   offs_m := tl.arange(0, $(M))
   offs_n := tl.arange(0, $(S))
   offs_d := tl.arange(0, $(D))
@@ -194,7 +201,9 @@ def fa1BackwardStrippedKernelStrided
     (stride_dkb stride_dkh stride_dkn stride_dkd : Nat)
     -- dV strides (axes [B, H, S_k, D]):
     (stride_dvb stride_dvh stride_dvn stride_dvd : Nat)
-    (scale : ℝ) : ComputeKernel := triton {
+    (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
+      dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
   pid_qb := tl.program_id(0)
   pid_h  := tl.program_id(1)
   pid_b  := tl.program_id(2)
@@ -318,7 +327,9 @@ full-KV recomputation keeps the first atomic correctness surface close to the
 already-proved stripped backward math. -/
 def fa1BackwardAtomicDQKernel
     (qReg kReg vReg dOReg lseReg dQReg dKReg dVReg : RegionName)
-    (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
+      dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
   block_n := tl.program_id(0)
   offs_m  := tl.arange(0, $(M))
   offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
@@ -365,7 +376,9 @@ query block starting at `qStart * M`. Out-of-range query rows are loaded as
 zero and are masked out of the softmax/JVP paths and atomic `dQ` writes. -/
 def fa1BackwardAtomicDQBoundaryKernel
     (qReg kReg vReg dOReg lseReg dQReg dKReg dVReg : RegionName)
-    (S_q M D Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (S_q M D Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
+      dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
   block_n := tl.program_id(0)
   offs_m  := tl.arange(0, $(M))
   q_rows  := $(qStart) * $(M) + offs_m
@@ -422,7 +435,9 @@ path by `offs_m >= offs_n`.  The launcher-facing theorem
 the trace-extraction proof for this kernel is added. -/
 def fa1BackwardAtomicDQCausalKernel
     (qReg kReg vReg dOReg lseReg dQReg dKReg dVReg : RegionName)
-    (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
+      dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
   block_n := tl.program_id(0)
   offs_m  := tl.arange(0, $(M))
   offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
@@ -469,7 +484,9 @@ def fa1BackwardAtomicDQCausalKernel
 /-- Query-boundary + causal variant of `fa1BackwardAtomicDQKernel`. -/
 def fa1BackwardAtomicDQCausalBoundaryKernel
     (qReg kReg vReg dOReg lseReg dQReg dKReg dVReg : RegionName)
-    (S_q M D Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (S_q M D Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
+      dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
   block_n := tl.program_id(0)
   offs_m  := tl.arange(0, $(M))
   q_rows  := $(qStart) * $(M) + offs_m
@@ -528,7 +545,9 @@ are written in padded `Bd`-wide row-major layout, matching
 `attentionBackwardRealBoundaryD`. -/
 def fa1BackwardAtomicDQBoundaryDKernel
     (qReg kReg vReg dOReg lseReg dQReg dKReg dVReg : RegionName)
-    (S_q M D Bd Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (S_q M D Bd Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
+      dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
   block_n := tl.program_id(0)
   offs_m  := tl.arange(0, $(M))
   q_rows  := $(qStart) * $(M) + offs_m
@@ -582,7 +601,9 @@ def fa1BackwardAtomicDQBoundaryDKernel
 /-- Query-boundary + causal + D-tail variant of `fa1BackwardAtomicDQKernel`. -/
 def fa1BackwardAtomicDQCausalBoundaryDKernel
     (qReg kReg vReg dOReg lseReg dQReg dKReg dVReg : RegionName)
-    (S_q M D Bd Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (S_q M D Bd Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
+      dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
   block_n := tl.program_id(0)
   offs_m  := tl.arange(0, $(M))
   q_rows  := $(qStart) * $(M) + offs_m
@@ -1978,7 +1999,7 @@ theorem fa1BackwardAtomicDQKernel_toAlgorithm_eq_toAlgKernel
       M D Bk numKVBlocks scale).toAlgorithm? =
       Except.ok (fa1BackwardAtomicDQKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
         M D Bk numKVBlocks scale).toAlgKernel := by
-  simp [fa1BackwardAtomicDQKernel, ComputeKernel.toAlgKernel]
+  rfl
 
 /-- The query-boundary block-partitioned atomic-`dQ` backward kernel is
 algorithm-projectable. -/
@@ -1990,7 +2011,7 @@ theorem fa1BackwardAtomicDQBoundaryKernel_toAlgorithm_eq_toAlgKernel
       Except.ok
         (fa1BackwardAtomicDQBoundaryKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bk numKVBlocks qStart scale).toAlgKernel := by
-  simp [fa1BackwardAtomicDQBoundaryKernel, ComputeKernel.toAlgKernel]
+  rfl
 
 /-- The causal block-partitioned atomic-`dQ` backward kernel is also
 algorithm-projectable: the causal masks and `tl.where` remain in the
@@ -2004,7 +2025,7 @@ theorem fa1BackwardAtomicDQCausalKernel_toAlgorithm_eq_toAlgKernel
       Except.ok
         (fa1BackwardAtomicDQCausalKernel qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk numKVBlocks scale).toAlgKernel := by
-  simp [fa1BackwardAtomicDQCausalKernel, ComputeKernel.toAlgKernel]
+  rfl
 
 /-- The query-boundary causal block-partitioned atomic-`dQ` backward kernel is
 algorithm-projectable. -/
@@ -2017,7 +2038,7 @@ theorem fa1BackwardAtomicDQCausalBoundaryKernel_toAlgorithm_eq_toAlgKernel
         (fa1BackwardAtomicDQCausalBoundaryKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bk numKVBlocks qStart scale).toAlgKernel := by
-  simp [fa1BackwardAtomicDQCausalBoundaryKernel, ComputeKernel.toAlgKernel]
+  rfl
 
 /-- The query-boundary D-tail block-partitioned atomic-`dQ` backward kernel is
 algorithm-projectable. -/
@@ -2030,7 +2051,7 @@ theorem fa1BackwardAtomicDQBoundaryDKernel_toAlgorithm_eq_toAlgKernel
         (fa1BackwardAtomicDQBoundaryDKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel := by
-  simp [fa1BackwardAtomicDQBoundaryDKernel, ComputeKernel.toAlgKernel]
+  rfl
 
 /-- The query-boundary causal D-tail block-partitioned atomic-`dQ` backward
 kernel is algorithm-projectable. -/
@@ -2044,7 +2065,7 @@ theorem fa1BackwardAtomicDQCausalBoundaryDKernel_toAlgorithm_eq_toAlgKernel
         (fa1BackwardAtomicDQCausalBoundaryDKernel
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           S_q M D Bd Bk numKVBlocks qStart scale).toAlgKernel := by
-  simp [fa1BackwardAtomicDQCausalBoundaryDKernel, ComputeKernel.toAlgKernel]
+  rfl
 
 /-- Stateful atomic trace extraction agrees with execution for the full
 atomic-`dQ` kernel.  This is the generic bridge needed before proving the

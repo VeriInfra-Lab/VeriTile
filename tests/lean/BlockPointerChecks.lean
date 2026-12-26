@@ -8,8 +8,7 @@ block's element type, without conversion. -/
 namespace VeriTile.Tests.BlockPointerChecks
 open VeriTile.Triton
 
-def accepted (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def accepted (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=A, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(1, 0))
@@ -21,8 +20,7 @@ def accepted (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.make_block_ptr block_shape: the dimension 3 is not a power of 2; Triton rejects this -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=A, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(3, 4), order=(1, 0))
@@ -30,8 +28,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.make_block_ptr: `order` is a required argument; Triton rejects a call without it -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=A, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4))
@@ -39,8 +36,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.make_block_ptr: order must be a permutation of 0, 1, ..., rank - 1; Triton rejects this -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=A, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(0, 0))
@@ -48,8 +44,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.make_block_ptr: order must have the length of shape; Triton rejects this -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=A, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(0, 1, 2))
@@ -57,8 +52,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.make_block_ptr: shape, strides, offsets and block_shape must have the same length; Triton rejects this -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=A, shape=(16, 16), strides=(16, 1), offsets=(0, 0, 0), block_shape=(2, 4), order=(1, 0))
@@ -66,8 +60,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.load: a dimension is repeated in `boundary_check`; Triton rejects this -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=A, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(1, 0))
@@ -76,8 +69,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.load: `boundary_check` names a dimension the block pointer does not have; Triton rejects this -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=A, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(1, 0))
@@ -86,8 +78,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.store: the value does not have the shape of the block pointer; Triton broadcasts only a scalar here and rejects this -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=O, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(1, 0))
@@ -96,8 +87,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.store: the value does not have the shape of the block pointer; Triton broadcasts only a scalar here and rejects this -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=O, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(1, 0))
@@ -106,8 +96,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=O, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(1, 0))
@@ -116,8 +105,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=O, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(1, 0))
@@ -126,8 +114,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=O, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(1, 0))
@@ -136,8 +123,7 @@ example (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
 #guard_msgs in
-example (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
   m = tl.reshape(x, [2, 4])
   p = tl.make_block_ptr(base=O, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(2, 4), order=(1, 0))

@@ -8,27 +8,25 @@ set_option maxRecDepth 6000
 
 /-- The storage and cast must survive being nested under arithmetic, including
 an advanced pointer and a positional mask. -/
-def nested (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float16, y = tl.float32
+def nested (x y : RegionName) : ComputeKernel := triton (x : *fp16, y : *fp32) {
   p = x + $(3)
   v = tl.load(p, true, other=0.0).to(tl.float32) * 2.0
   tl.store(y, v)
 }
 
-def nestedBF16 (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.bfloat16, y = tl.float32
+def nestedBF16 (x y : RegionName) : ComputeKernel := triton (x : *bf16, y : *fp32) {
   v = tl.exp((tl.load(x)).to(tl.float32)) + 2.0
   tl.store(y, v)
 }
 
-def nestedUntyped (x y : RegionName) : ComputeKernel := triton {
+def nestedUntyped (x y : RegionName) : ComputeKernel := triton (x : *fp32, y : *fp32) {
   v = tl.load(x).to(tl.float32) * 2.0
   tl.store(y, v)
 }
 
 /-- Each nested load uses the current pointer binding's element type. -/
-def rebound (x y out : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float16, y = tl.bfloat16, out = tl.float32
+def rebound (x y out : RegionName) : ComputeKernel :=
+    triton (x : *fp16, y : *bf16, out : *fp32) {
   p = x + $(1)
   first = tl.load(p).to(tl.float32) * 2.0
   p = y + $(2)
@@ -36,34 +34,30 @@ def rebound (x y out : RegionName) : ComputeKernel := triton {
   tl.store(out, first + second)
 }
 
-/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
+/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it before the body, `triton (R : *fp32) { … }`, or convert the loaded value with `.to(...)` -/
 #guard_msgs (error) in
 /-- Triton 3.7.1's `tl.load` has no `dtype=`, so it cannot reinterpret a bf16
 region as fp16. -/
-def explicitStorage (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.bfloat16, y = tl.float32
+def explicitStorage (x y : RegionName) : ComputeKernel := triton (x : *bf16, y : *fp32) {
   v = tl.load(x, dtype=tl.float16).to(tl.float32) * 2.0
   tl.store(y, v)
 }
 
-/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
+/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it before the body, `triton (R : *fp32) { … }`, or convert the loaded value with `.to(...)` -/
 #guard_msgs (error) in
 /-- Even a `dtype=` that agrees with the region is not Triton source. -/
-def explicitStorageAgrees (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float16, y = tl.float32
+def explicitStorageAgrees (x y : RegionName) : ComputeKernel := triton (x : *fp16, y : *fp32) {
   v = tl.load(x, dtype=tl.float16).to(tl.float32) * 2.0
   tl.store(y, v)
 }
 
 /-- The declared region alone gives the load its fp16 storage. -/
-def declaredStorage (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float16, y = tl.float32
+def declaredStorage (x y : RegionName) : ComputeKernel := triton (x : *fp16, y : *fp32) {
   v = tl.load(x).to(tl.float32) * 2.0
   tl.store(y, v)
 }
 
-def nestedUpdate (x y : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float16, y = tl.float32
+def nestedUpdate (x y : RegionName) : ComputeKernel := triton (x : *fp16, y : *fp32) {
   v = 0.0
   v += tl.load(x).to(tl.float32) * 2.0
   tl.store(y, v)

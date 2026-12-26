@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from scripts.bench.pointer_header import expand_pointer_headers
+
 
 def source_audit_metadata(text: str, key: str) -> str | None:
     """Read one explicit source-view field; duplicate declarations are errors.
@@ -55,7 +57,8 @@ def select_lean_audit_source(text: str, entry: str | None = None) -> str:
     wrapper requiring Lean evaluation is deliberately not guessed. The entry
     preamble is retained for Python target and macro argument metadata.
     """
-    entry = text if entry is None else entry
+    text = expand_pointer_headers(text)
+    entry = text if entry is None else expand_pointer_headers(entry)
     name = source_audit_metadata(entry, 'Lean')
     if name is None:
         return text
@@ -310,6 +313,7 @@ def python_jit_names_text(text: str) -> set[str]:
 
 
 def lean_first_preamble(text: str) -> str:
+    text = expand_pointer_headers(text)
     idx = lean_code_mask(text).find("triton {")
     return text[:idx] if idx >= 0 else text
 
@@ -1920,6 +1924,7 @@ def store_calls_with_explicit_destination_casts(python_body: str, lean_body: str
 
 
 def lean_first_triton_body(text: str) -> str:
+    text = expand_pointer_headers(text)
     code = strip_lean_comments(text)
     mask = lean_code_mask(text)
     idx = mask.find("triton {")
@@ -1950,6 +1955,7 @@ def lean_first_triton_body(text: str) -> str:
 
 
 def lean_triton_bodies(text: str) -> list[str]:
+    text = expand_pointer_headers(text)
     code = strip_lean_comments(text)
     mask = lean_code_mask(text)
     bodies = []

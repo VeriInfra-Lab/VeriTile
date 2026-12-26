@@ -3,8 +3,7 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.FPDotRebinding
 open VeriTile.Triton
 
-def dotSource (A B : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, B = tl.float32
+def dotSource (A B : RegionName) : ComputeKernel := triton (A : *fp32, B : *fp32) {
   i = tl.arange(0, 16)
   a = tl.load(A + i[:, None] * 16 + i[None, :])
   b = tl.load(B + i[:, None] * 16 + i[None, :])
@@ -22,8 +21,8 @@ theorem dot_and_result_keep_precision (A B : RegionName) :
     isFP32Assignment ((dotSource A B).surfaceBody[3]?) = Bool.true ∧
     isFP32Assignment ((dotSource A B).surfaceBody[4]?) = Bool.true := ⟨rfl,rfl⟩
 
-def reboundSource (dtype : FloatDType) (A B Z S : RegionName) (count : Nat) : ComputeKernel := triton {
-  tl.region A = DTYPE, B = tl.int32, Z = tl.int32, S = DTYPE
+def reboundSource (dtype : FloatDType) (A B Z S : RegionName) (count : Nat) : ComputeKernel :=
+    triton (A : *DTYPE, B : *i32, Z : *i32, S : *DTYPE) {
   a = tl.load(A)
   b = tl.load(B)
   zeros = tl.load(Z)

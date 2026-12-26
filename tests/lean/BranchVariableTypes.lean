@@ -12,8 +12,7 @@ open VeriTile.Triton
 
 /-- error: if: `a` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in
-example (O H X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, H = tl.float16, X = tl.float32
+example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   n = tl.program_id(0)
   if n > 0 {
     a = tl.load(H)
@@ -25,8 +24,7 @@ example (O H X : RegionName) : ComputeKernel := triton {
 
 /-- error: if: `a` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in
-example (O H X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, H = tl.float16, X = tl.float32
+example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   n = tl.program_id(0)
   a = tl.load(X)
   if n > 0 {
@@ -37,8 +35,7 @@ example (O H X : RegionName) : ComputeKernel := triton {
 
 /-- error: if: `a` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in
-example (O X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32
+example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   n = tl.program_id(0)
   offs = tl.arange(0, 4)
   if n > 0 {
@@ -50,8 +47,7 @@ example (O X : RegionName) : ComputeKernel := triton {
 }
 
 /-- One type on both paths: the variable is defined after the `if`. -/
-def agreed (O X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32
+def agreed (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   n = tl.program_id(0)
   a = tl.load(X)
   if n > 0 {
@@ -64,8 +60,7 @@ def agreed (O X : RegionName) : ComputeKernel := triton {
 }
 
 /-- A variable used only inside its branch needs no counterpart. -/
-def localOnly (O X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32
+def localOnly (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   n = tl.program_id(0)
   if n > 0 {
     a = tl.load(X)
@@ -84,8 +79,7 @@ type. -/
 
 /-- error: if: `a` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in
-example (O X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32
+example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
   if tl.program_id(0) > 0 {
     a = a.to(tl.float64)
@@ -95,8 +89,7 @@ example (O X : RegionName) : ComputeKernel := triton {
 
 /-- error: if: `a` has one type or shape before this `if` and its then path gives it another; Triton rejects that even when both paths agree. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in
-example (O H X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, H = tl.float16, X = tl.float32
+example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   a = tl.load(X)
   if tl.program_id(0) > 0 {
     a = tl.load(H)
@@ -108,8 +101,7 @@ example (O H X : RegionName) : ComputeKernel := triton {
 
 /-- error: if: `a` has one type or shape before this `if` and its then path gives it another; Triton rejects that even when both paths agree. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in
-example (O X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32
+example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
   if tl.program_id(0) > 0 {
     a = a.to(tl.float64)
@@ -122,8 +114,7 @@ example (O X : RegionName) : ComputeKernel := triton {
 /- A variable new on both paths has one precision on both. -/
 /-- error: if: `z` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in
-example (O X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32
+example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   x = tl.load(X)
   if tl.program_id(0) > 0 {
     z = x
@@ -134,8 +125,7 @@ example (O X : RegionName) : ComputeKernel := triton {
 }
 
 /-- A conversion to fp64 and back leaves `a` fp32 on both paths. -/
-def roundTrip (O X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32
+def roundTrip (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
   if tl.program_id(0) > 0 {
     a = a.to(tl.float64)
@@ -149,8 +139,7 @@ example (O X : RegionName) : ∃ e, (roundTrip O X).surfaceBody[2]? =
     some (.assign .real [] "b" (.compute (.alg .fp32 (.add .real .nil (.ref .real [] "a") e)))) := ⟨_, rfl⟩
 
 /-- Two fp32 paths agree with the fp32 value before the `if`. -/
-def bothFP32 (O H X : RegionName) : ComputeKernel := triton {
-  tl.region O = tl.float32, H = tl.float16, X = tl.float32
+def bothFP32 (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   a = tl.load(X)
   if tl.program_id(0) > 0 {
     a = tl.load(H).to(tl.float32)
@@ -162,8 +151,8 @@ def bothFP32 (O H X : RegionName) : ComputeKernel := triton {
 
 /-- A constexpr `if` selects its path before any check: after it `a` is
 fp64, and `a + 1.0` is fp64 arithmetic. -/
-def constexprWiden (O X : RegionName) (WIDE : Bool) : ComputeKernel := triton {
-  tl.region O = tl.float32, X = tl.float32
+def constexprWiden (O X : RegionName) (WIDE : Bool) : ComputeKernel :=
+    triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
   if WIDE {
     a = a.to(tl.float64)
@@ -184,8 +173,8 @@ example (O X : RegionName) : ∃ t e, (constexprWiden O X Bool.true).surfaceBody
 /-! An int32 value read from memory and arithmetic on it have one Triton
 type, on one path or on both. Integers of two widths do not. -/
 
-def loadedBesideArithmetic (A O NR : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32, NR = tl.int32
+def loadedBesideArithmetic (A O NR : RegionName) : ComputeKernel :=
+    triton (A : *i32, O : *i32, NR : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   n = tl.load(NR)
@@ -203,8 +192,7 @@ def loadedBesideArithmetic (A O NR : RegionName) : ComputeKernel := triton {
 
 /-- error: if: `y` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
 #guard_msgs (error) in
-example (A O NR : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32, NR = tl.int32
+example (A O NR : RegionName) : ComputeKernel := triton (A : *i32, O : *i32, NR : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   n = tl.load(NR)
@@ -217,8 +205,7 @@ example (A O NR : RegionName) : ComputeKernel := triton {
 
 /-- error: if: `y` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
 #guard_msgs (error) in
-example (A O NR : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32, NR = tl.int32
+example (A O NR : RegionName) : ComputeKernel := triton (A : *i32, O : *i32, NR : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   n = tl.load(NR)

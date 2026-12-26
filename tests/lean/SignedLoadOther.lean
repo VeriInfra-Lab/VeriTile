@@ -10,8 +10,7 @@ open VeriTile.Triton
 
 private def input : RegionName := "input"
 
-def scalar (value : Int) (enabled : Bool) : ComputeKernel := triton {
-  tl.region input = tl.int32
+def scalar (value : Int) (enabled : Bool) : ComputeKernel := triton (input : *i32) {
   result = tl.load(input, mask=$((enabled : Bool)), other=$((value : Int)))
 }
 
@@ -48,8 +47,7 @@ theorem active_load (value : Int) (s : BlockState) :
     evalOp (read value Bool.true) s = some (Tile.scalar (s.readMemValue .int "input" 0)) :=
   read_value value Bool.true s
 
-def named (value : Int) : ComputeKernel := triton {
-  tl.region input = tl.int32
+def named (value : Int) : ComputeKernel := triton (input : *i32) {
   wide = $((value : Int))
   result = tl.load(input, mask=$((Bool.false : Bool)), other=wide)
 }
@@ -59,8 +57,7 @@ theorem named_default_is_narrowed (value : Int) :
       (.assign .int [] "result" (.alg (.load .int (.region "input" (.constNat 0))
         (.maskOther (.constBool Bool.false) (.intToSigned 32 (.ref .int [] "wide"))) .zero))) := rfl
 
-def byte (value : Int) : ComputeKernel := triton {
-  tl.region input = tl.int8
+def byte (value : Int) : ComputeKernel := triton (input : *i8) {
   result = tl.load(input, mask=$((Bool.false : Bool)), other=$((value : Int)))
 }
 

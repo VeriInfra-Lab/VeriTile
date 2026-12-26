@@ -4,14 +4,14 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.SignedRangeAddressInference
 open VeriTile.Triton
 
-def explicitBounds (X : RegionName) (B : Nat) : ComputeKernel := triton {
+def explicitBounds (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32) {
   for i in range($((-2 : Int)), $((3 : Int)), $(2)) {
     offsets = i + tl.arange(0, $(B))
     tl.store(X + offsets, 0.0)
   }
 }
 
-def parenthesizedBounds (X : RegionName) (B : Nat) : ComputeKernel := triton {
+def parenthesizedBounds (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32) {
   for i in range(($((-2 : Int))), $((3 : Int)), $(2)) {
     offsets = i + tl.arange(0, $(B))
     tl.store(X + offsets, 0.0)
@@ -22,14 +22,15 @@ def parenthesizedBounds (X : RegionName) (B : Nat) : ComputeKernel := triton {
 example (X : RegionName) (B : Nat) :
     (explicitBounds X B).surfaceBody = (parenthesizedBounds X B).surfaceBody := rfl
 
-def zeroStart (X : RegionName) (N : Int) (B : Nat) : ComputeKernel := triton {
+def zeroStart (X : RegionName) (N : Int) (B : Nat) : ComputeKernel := triton (X : *fp32) {
   for i in range(0, $((N : Int)), $(B)) {
     offsets = i + tl.arange(0, $(B))
     tl.store(X + offsets, 0.0)
   }
 }
 
-def parenthesizedZero (X : RegionName) (N : Int) (B : Nat) : ComputeKernel := triton {
+def parenthesizedZero (X : RegionName) (N : Int) (B : Nat) : ComputeKernel :=
+    triton (X : *fp32) {
   for i in range((0), $((N : Int)), $(B)) {
     offsets = i + tl.arange(0, $(B))
     tl.store(X + offsets, 0.0)
@@ -49,7 +50,7 @@ example (X : RegionName) (N : Int) (B : Nat) :
     (explicitBounds X B).surfaceBody.head?.map signedAddressBody = some Bool.true ∧
     (zeroStart X N B).surfaceBody.head?.map signedAddressBody = some Bool.true := ⟨rfl, rfl⟩
 
-def naturalBounds (X : RegionName) (N B : Nat) : ComputeKernel := triton {
+def naturalBounds (X : RegionName) (N B : Nat) : ComputeKernel := triton (X : *fp32) {
   for i in range(0, $(N), $(B)) {
     offsets = i + tl.arange(0, $(B))
     tl.store(X + offsets, 0.0)

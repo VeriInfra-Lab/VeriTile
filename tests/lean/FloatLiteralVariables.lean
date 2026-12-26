@@ -9,8 +9,7 @@ namespace VeriTile.Tests.FloatLiteralVariables
 
 open VeriTile.Triton
 
-def scalars (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def scalars (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   r = 0.1
   a = r * 2.5
@@ -48,8 +47,7 @@ def afterLoop : ComputeKernel := triton {
 example : afterLoop.surfaceBody[2]? = some (.assign .real [] "q"
     (.compute (.alg .fp32 (.add .real .nil (.ref .real [] "r") (.const 1.0))))) := rfl
 
-def chosen (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def chosen (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   r = (17.0 if i > 0 else 0.1)
   q = r * 2.5
@@ -66,8 +64,7 @@ example (I : RegionName) : (chosen I).surfaceBody[2]? = some (.assign .real [] "
 an fp32 product of the widened `h`, while `h * 0.1` is a bf16 one (Triton
 3.7.1: `extf bf16 to f32; mulf f32` and `mulf bf16`). Through a loop or an
 `if` the variable keeps that fp32 type. -/
-def besideBF16 (H : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.bfloat16
+def besideBF16 (H : RegionName) : ComputeKernel := triton (H : *bf16) {
   h = tl.load(H)
   r = 0.1
   named = h * r

@@ -16,8 +16,8 @@ namespace VeriTile.Tests.IntegerOverflow
 
 open VeriTile.Triton
 
-def kernel (I B L U : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, B = tl.int8, L = tl.int64, U = tl.uint8
+def kernel (I B L U : RegionName) : ComputeKernel :=
+    triton (I : *i32, B : *i8, L : *i64, U : *u8) {
   pid = tl.program_id(0)
   i = tl.load(I)
   b = tl.load(B)
@@ -125,8 +125,7 @@ example (s : BlockState) : evalOpR (MachineModel.tritonDebug R)
 int32. With `debug=True` it has no value; without it every order wraps to the
 total. -/
 
-def summed (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def summed (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
   total = tl.sum(i, axis=0)
 }
@@ -159,8 +158,7 @@ does not sanitize and which are undefined for the least value divided by -1:
 the quotient is an undefined result of its type, at every width. The
 remainder requires the same quotient. -/
 
-def divided (I L : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, L = tl.int64
+def divided (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   i = tl.load(I)
   j = tl.load(I + 1)
   l = tl.load(L)
@@ -185,8 +183,7 @@ example (s : BlockState) : evalOpR (triton R) (.intFit ⟨IntType.i32, FitKind.u
 a count of the width or more is poison, so it has no value. An int32 value
 held as a natural number has no value when the shifted bits are negative. -/
 
-def shifts (L : RegionName) (n : Nat) : ComputeKernel := triton {
-  tl.region L = tl.int64
+def shifts (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   pid = tl.program_id(0)
   a = pid << $(n)
   l = tl.load(L)
@@ -231,8 +228,7 @@ example : negated.surfaceBody[1]? = some (.assign .int [] "n"
 /-! A signed operand beside an unsigned one of at least its width converts
 to the unsigned type (`integer_promote_impl`); a wider signed type wins. -/
 
-def mixedNarrow (B V H : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.int8, V = tl.uint8, H = tl.int16
+def mixedNarrow (B V H : RegionName) : ComputeKernel := triton (B : *i8, V : *u8, H : *i16) {
   b = tl.load(B)
   v = tl.load(V)
   h = tl.load(H)
@@ -251,8 +247,7 @@ example (B V H : RegionName) : (mixedNarrow B V H).surfaceBody[5]? = some (.assi
     (.alg (.lt .int .nil (ref .int "h") (.castNatToInt (ref .nat "v"))))) := rfl
 
 /-- A bitwise operation converts the same way: `int8 ^ uint8` is uint8. -/
-def mixedBits (B V : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.int8, V = tl.uint8
+def mixedBits (B V : RegionName) : ComputeKernel := triton (B : *i8, V : *u8) {
   b = tl.load(B)
   v = tl.load(V)
   x = b ^ v
@@ -292,8 +287,7 @@ example (a b : Op .int [1, 1]) (s : BlockState)
   erw [ha, hb]
   simp [Tile.dotInt]
 
-def accumulated (A B : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, B = tl.int8
+def accumulated (A B : RegionName) : ComputeKernel := triton (A : *i8, B : *i8) {
   i = tl.arange(0, 32)
   a = tl.load(A + i[None, :])
   b = tl.load(B + i[:, None])
@@ -307,8 +301,7 @@ example (A B : RegionName) : ∃ (bc : Broadcast [1, 1] [1, 1] [1, 1]) (d : Op .
       (.alg (.intFit ⟨IntType.i32, FitKind.wraps⟩ (.add .int bc d (.ref .int [1, 1] "acc"))))) :=
   ⟨_, _, rfl⟩
 
-def added (A B : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, B = tl.int8
+def added (A B : RegionName) : ComputeKernel := triton (A : *i8, B : *i8) {
   i = tl.arange(0, 32)
   a = tl.load(A + i[None, :])
   b = tl.load(B + i[:, None])

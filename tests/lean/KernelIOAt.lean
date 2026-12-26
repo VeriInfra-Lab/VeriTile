@@ -12,7 +12,7 @@ noncomputable section
 set_option linter.unusedSimpArgs false
 
 def source (out : Region .int) : ComputeKernel := triton {
-  tl.store($((out : Region .int)), tl.num_programs(0) * $(100) + tl.num_programs(1))
+  tl.store(out, tl.num_programs(0) * $(100) + tl.num_programs(1))
 }
 
 def io (out : Region .int) : UKernelIO where

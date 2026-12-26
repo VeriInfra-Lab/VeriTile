@@ -21,10 +21,8 @@ def copied (x y : RegionName) (N B : Nat) : ComputeKernel :=
 
 /-- The explicit DSL spelling exposes the same register names and loop bound. -/
 def explicitKernel (x y : RegionName) (N B : Nat) : ComputeKernel :=
-  triton {
+  triton (x : *fp32, y : *fp32) {
     tl.call_signature
-    tl.region x = tl.float32
-    tl.region y = tl.float32
     «do» = tl.load(x)
     for «_» in range($(0), $(((N+B-1)/B : Nat)), $(1)) {
       «do» = «do» + 1.0

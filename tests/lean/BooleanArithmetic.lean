@@ -9,8 +9,7 @@ namespace VeriTile.Tests.BooleanArithmetic
 
 open VeriTile.Triton
 
-def booleans (X I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def booleans (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   x = tl.load(X)
   i = tl.load(I)
   c = i > 0

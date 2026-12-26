@@ -1407,6 +1407,21 @@ end
     | Except.error e => Except.error e
   cases ComputeStmt.listToAlgorithm? rest <;> rfl
 
+@[simp] theorem listToAlgorithm?_cons_atomicAdd_compute
+    {dtype : AlgDType} (h : NumericDType dtype) (shape : TileShape)
+    (mem : MemAccess dtype shape) (value : ComputeExpr dtype shape)
+    (mask : MaskOpt dtype shape) (width : Option IntCheck) (rest : List ComputeStmt) :
+    ComputeStmt.listToAlgorithm?
+        (ComputeStmt.atomicAdd h shape mem value mask width :: rest) =
+      match value.toAlgorithm?, ComputeStmt.listToAlgorithm? rest with
+      | Except.ok value', Except.ok rest' =>
+          Except.ok (Stmt.atomicAdd h shape mem value' mask width :: rest')
+      | Except.error err, _ => Except.error err
+      | _, Except.error err => Except.error err := by
+  simp only [ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?]
+  cases value.toAlgorithm? <;>
+    cases ComputeStmt.listToAlgorithm? rest <;> rfl
+
 @[simp] theorem listToAlgorithm?_cons_atomicRMW_alg
     (op : RMWOp) (dtype : AlgDType) (shape : TileShape)
     (mem : MemAccess dtype shape) (input : Op dtype shape)
@@ -1429,6 +1444,37 @@ end
             Except.ok (Stmt.atomicRMW op dtype shape mem input _ mask dest :: rest')
         | Except.error e => Except.error e
     <;> cases ComputeStmt.listToAlgorithm? rest <;> rfl
+
+@[simp] theorem listToAlgorithm?_cons_atomicRMW_compute
+    (op : RMWOp) (dtype : AlgDType) (shape : TileShape)
+    (mem : MemAccess dtype shape) (input : ComputeExpr dtype shape)
+    (mask : MaskOpt dtype shape) (dest : Option RegName) (rest : List ComputeStmt) :
+    ComputeStmt.listToAlgorithm?
+        (ComputeStmt.atomicRMW op dtype shape mem input none mask dest :: rest) =
+      match input.toAlgorithm?, ComputeStmt.listToAlgorithm? rest with
+      | Except.ok input', Except.ok rest' =>
+          Except.ok (Stmt.atomicRMW op dtype shape mem input' none mask dest :: rest')
+      | Except.error err, _ => Except.error err
+      | _, Except.error err => Except.error err := by
+  simp only [ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?]
+  cases input.toAlgorithm? <;>
+    cases ComputeStmt.listToAlgorithm? rest <;> rfl
+
+@[simp] theorem listToAlgorithm?_cons_atomicRMW_compute_extra
+    (op : RMWOp) (dtype : AlgDType) (shape : TileShape)
+    (mem : MemAccess dtype shape) (input extra : ComputeExpr dtype shape)
+    (mask : MaskOpt dtype shape) (dest : Option RegName) (rest : List ComputeStmt) :
+    ComputeStmt.listToAlgorithm?
+        (ComputeStmt.atomicRMW op dtype shape mem input (some extra) mask dest :: rest) =
+      match input.toAlgorithm?, extra.toAlgorithm?, ComputeStmt.listToAlgorithm? rest with
+      | Except.ok input', Except.ok extra', Except.ok rest' =>
+          Except.ok (Stmt.atomicRMW op dtype shape mem input' (some extra') mask dest :: rest')
+      | Except.error err, _, _ => Except.error err
+      | _, Except.error err, _ => Except.error err
+      | _, _, Except.error err => Except.error err := by
+  simp only [ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?]
+  cases input.toAlgorithm? <;> cases extra.toAlgorithm? <;>
+    cases ComputeStmt.listToAlgorithm? rest <;> rfl
 
 @[simp] theorem listToAlgorithm?_cons_ifThen
     (cond : Op .bool []) (body : List ComputeStmt) (rest : List ComputeStmt) :

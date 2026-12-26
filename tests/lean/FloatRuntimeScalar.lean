@@ -4,8 +4,7 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.FloatRuntimeScalar
 open VeriTile.Triton
 
-def halfProduct (x : RegionName) (alpha : ℝ) : ComputeKernel := triton {
-  tl.region x = tl.float16
+def halfProduct (x : RegionName) (alpha : ℝ) : ComputeKernel := triton (x : *fp16) {
   value = tl.load(x)
   product = value * ($((alpha : ℝ))).to(tl.float32)
 }

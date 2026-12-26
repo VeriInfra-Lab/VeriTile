@@ -14,8 +14,8 @@ noncomputable section
 abbrev Word := FP.Value .fp32
 local instance : Inhabited Word := ⟨FP.Value.zero .fp32⟩
 
-def source (A B C O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, B = tl.float32, C = tl.float32, O = tl.float32
+def source (A B C O : RegionName) : ComputeKernel :=
+    triton (A : *fp32, B : *fp32, C : *fp32, O : *fp32) {
   a = tl.load(A + 0)
   b = tl.load(B + 0)
   c = tl.load(C + 0)

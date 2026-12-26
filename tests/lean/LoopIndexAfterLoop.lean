@@ -16,8 +16,7 @@ open VeriTile.Triton
 
 /-- error: `j` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it -/
 #guard_msgs (error) in
-example (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   acc = tl.load(X)
   j = 7
   for j in range(1, 4) {
@@ -27,8 +26,7 @@ example (X : RegionName) : ComputeKernel := triton {
 }
 
 /-- Assigned again, the name is readable; a second loop may reuse it. -/
-def reassigned (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def reassigned (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   acc = tl.load(X)
   j = 7
   for j in range(1, 4) {

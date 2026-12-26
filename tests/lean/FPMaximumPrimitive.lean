@@ -9,8 +9,8 @@ noncomputable section
 set_option maxHeartbeats 1000000
 set_option linter.unusedSimpArgs false
 
-def typedSource (dtype : FloatDType) (a b out : RegionName) : ComputeKernel := triton {
-  tl.region a = DTYPE, b = DTYPE, out = DTYPE
+def typedSource (dtype : FloatDType) (a b out : RegionName) : ComputeKernel :=
+    triton (a : *DTYPE, b : *DTYPE, out : *DTYPE) {
   x = tl.load(a)
   y = tl.load(b)
   tl.store(out, tl.maximum(x, y))
@@ -22,8 +22,7 @@ theorem typed_source_shape (dtype : FloatDType) (a b out : RegionName) :
         (.alg (.maximumFloat dtype .nil (.ref dtype.toTileDType [] "x")
           (.ref dtype.toTileDType [] "y"))) .none) := rfl
 
-def compute32Source (a b : RegionName) : ComputeKernel := triton {
-  tl.region a = tl.float32, b = tl.float32
+def compute32Source (a b : RegionName) : ComputeKernel := triton (a : *fp32, b : *fp32) {
   x = tl.load(a)
   y = tl.load(b)
   z = tl.maximum(x, y)
@@ -34,8 +33,7 @@ theorem compute32_source_shape (a b : RegionName) :
       (.assign .real [] "z" (.compute (.alg .fp32
         (.maximumFloat .real .nil (.ref .real [] "x") (.ref .real [] "y"))))) := rfl
 
-def compute64Source (a b : RegionName) : ComputeKernel := triton {
-  tl.region a = tl.float64, b = tl.float64
+def compute64Source (a b : RegionName) : ComputeKernel := triton (a : *fp64, b : *fp64) {
   x = tl.load(a)
   y = tl.load(b)
   z = tl.maximum(x, y)
@@ -46,8 +44,8 @@ theorem compute64_source_shape (a b : RegionName) :
       (.assign .real [] "z" (.compute (.alg .fp64
         (.maximumFloat .real .nil (.ref .real [] "x") (.ref .real [] "y"))))) := rfl
 
-def nestedSource (dtype : FloatDType) (a b : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region a = DTYPE, b = DTYPE
+def nestedSource (dtype : FloatDType) (a b : RegionName) (N : Nat) : ComputeKernel :=
+    triton (a : *DTYPE, b : *DTYPE) {
   x = tl.load(a + tl.arange(0, $(N)))
   y = tl.load(b)
   z = tl.maximum(tl.maximum(x, y), x)
@@ -60,8 +58,7 @@ theorem nested_broadcast_source_shape (dtype : FloatDType) (a b : RegionName) (N
           (.maximumFloat dtype .scalarR (.ref dtype.toTileDType [N] "x")
             (.ref dtype.toTileDType [] "y")) (.ref dtype.toTileDType [N] "x")))) := rfl
 
-def nestedPrecision (a b : RegionName) : ComputeKernel := triton {
-  tl.region a = tl.float32, b = tl.float32
+def nestedPrecision (a b : RegionName) : ComputeKernel := triton (a : *fp32, b : *fp32) {
   x = tl.load(a)
   y = tl.load(b)
   z = tl.maximum(x, tl.maximum(x, y).to(tl.float64))

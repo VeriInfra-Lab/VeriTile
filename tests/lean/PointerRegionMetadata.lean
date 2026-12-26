@@ -65,8 +65,8 @@ run_cmd do
     tl.store(O, x)
   })) ["A"] ["O"]
 
-def transpose (M Out : RegionName) (m d : Nat) : ComputeKernel := triton {
-  tl.region M = tl.float16, Out = tl.float16
+def transpose (M Out : RegionName) (m d : Nat) : ComputeKernel :=
+    triton (M : *fp16, Out : *fp16) {
   rows = tl.arange(0, $(m))
   cols = tl.arange(0, $(d))
   input_ptr = M + rows[:, None] * $(d) + cols[None, :]

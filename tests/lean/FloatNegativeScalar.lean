@@ -5,8 +5,7 @@ import VeriTile.Triton.Float.ScalarBackend
 namespace VeriTile.Tests.FloatNegativeScalar
 open VeriTile.Triton
 
-def halfNegative (T O : RegionName) : ComputeKernel := triton {
-  tl.region T = tl.float16, O = tl.float16
+def halfNegative (T O : RegionName) : ComputeKernel := triton (T : *fp16, O : *fp16) {
   target = tl.load(T)
   res = target * -1
   tl.store(O, res)
@@ -22,8 +21,7 @@ example (T O : RegionName) :
     (halfNegative T O).surfaceBody[2]? = some (.store .fp16 []
       (.region O.cast (.constNat 0)) (.alg (.ref .fp16 [] "res")) .none) := rfl
 
-def bfloatNegative (T : RegionName) : ComputeKernel := triton {
-  tl.region T = tl.bfloat16
+def bfloatNegative (T : RegionName) : ComputeKernel := triton (T : *bf16) {
   target = tl.load(T)
   res = (-1) * target
 }
@@ -33,8 +31,7 @@ example (T : RegionName) :
     (bfloatNegative T).surfaceBody[1]? = some (.assign .bf16 [] "res"
       (.alg (.mul .bf16 .nil (.constFloat .bf16 (-1)) (.ref .bf16 [] "target")))) := rfl
 
-def singleNegative (T : RegionName) : ComputeKernel := triton {
-  tl.region T = tl.float32
+def singleNegative (T : RegionName) : ComputeKernel := triton (T : *fp32) {
   target = tl.load(T)
   res = target * -1
 }
@@ -44,8 +41,7 @@ example (T : RegionName) :
     (singleNegative T).surfaceBody[1]? = some (.assign .real [] "res"
       (.compute (.alg .fp32 (.mul .real .nil (.ref .real [] "target") (.const (-1)))))) := rfl
 
-def doubleNegative (T : RegionName) : ComputeKernel := triton {
-  tl.region T = tl.float64
+def doubleNegative (T : RegionName) : ComputeKernel := triton (T : *fp64) {
   target = tl.load(T)
   res = target * -1
 }
@@ -55,8 +51,7 @@ example (T : RegionName) :
     (doubleNegative T).surfaceBody[1]? = some (.assign .real [] "res"
       (.compute (.alg .fp64 (.mul .real .nil (.ref .real [] "target") (.const (-1)))))) := rfl
 
-def halfRuntimeNegation (T : RegionName) : ComputeKernel := triton {
-  tl.region T = tl.float16
+def halfRuntimeNegation (T : RegionName) : ComputeKernel := triton (T : *fp16) {
   target = tl.load(T)
   res = -target
 }
@@ -67,20 +62,7 @@ example (T : RegionName) :
     (halfRuntimeNegation T).surfaceBody[1]? = some (.assign .fp16 [] "res"
       (.alg (.negFloat .fp16 (.ref .fp16 [] "target")))) := rfl
 
-def legacyRealNegative (T : RegionName) : ComputeKernel := triton {
-  target = tl.load(T)
-  res = target * -1
-}
-
-/-- Negative constexpr values are materialized directly in the untyped mathematical carrier too. -/
-example (T : RegionName) :
-    (legacyRealNegative T).surfaceBody[1]? = some (.assign .real [] "res"
-      (.alg (.mul .real .nil (.ref .real [] "target")
-        (.const (-1))))) := rfl
-
-
-def singleRuntimeNegation (T : RegionName) : ComputeKernel := triton {
-  tl.region T = tl.float32
+def singleRuntimeNegation (T : RegionName) : ComputeKernel := triton (T : *fp32) {
   target = tl.load(T)
   res = -target
 }

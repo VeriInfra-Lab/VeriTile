@@ -64,10 +64,11 @@ theorem approx_gelu_kernel_correct
   have h_inj : Function.Injective
       (fun idx : TileIndex [blockSize] => s.pid * blockSize + idx.1.val) :=
     injective_offset_singleton (s.pid * blockSize)
-  simp [observeAt, exec, approxGeLUKernel, stepStmts, stepStmt, evalOp,
+  simp [observeAt, exec, approxGeLUKernel, stepStmts, stepStmt,
         Tile.bop, Tile.uop, NumericDType.add, NumericDType.mul,
         NumericDType.sub, NumericDType.div, approxGeLUSpec, approxGeLUScalar,
-        Real.sigmoid_def, hBlock, hBlock']
+        Real.sigmoid_def, hBlock, hBlock', ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?,
+        ComputeDType.eraseDType]
   unfold InputLoadedAt at _h_x
   rw [BlockState.scatter_readback_nd _ _ _ h_inj (i, PUnit.unit)]
   simp [_h_x]

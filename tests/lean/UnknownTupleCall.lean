@@ -8,8 +8,7 @@ open VeriTile.Triton
 
 /-- error: tuple assignment: `tl.bogus_fn(…)` is not a call the DSL expands; a helper function must be defined in the same `triton` block, and a `tl` function must be one the library supports with tuple results -/
 #guard_msgs in
-def keptOldValue (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def keptOldValue (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   u = tl.zeros([4], dtype=tl.float32)
   w = u + 1.0
   u, w = tl.bogus_fn(u, w)

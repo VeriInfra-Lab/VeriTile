@@ -13,8 +13,7 @@ namespace VeriTile.Tests.IntegerTypingAlignment
 open VeriTile.Triton
 
 /-- The augmented assignments. -/
-def augmented (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def augmented (I : RegionName) : ComputeKernel := triton (I : *i32) {
   a = tl.load(I + tl.arange(0, 4))
   a //= 2
   a %= 7
@@ -28,8 +27,7 @@ def augmented (I : RegionName) : ComputeKernel := triton {
 example (I : RegionName) : (augmented I).surfaceBody.length = 8 := rfl
 
 /-- `a //= e` is `a = a // e`. -/
-def augmentedWritten (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def augmentedWritten (I : RegionName) : ComputeKernel := triton (I : *i32) {
   a = tl.load(I + tl.arange(0, 4))
   a = a // 2
   a = a % 7
@@ -44,8 +42,7 @@ example (I : RegionName) : augmented I = augmentedWritten I := rfl
 
 /-- A written integer of an unsigned type converts the operand beside it in a
 comparison, `tl.maximum`, `tl.minimum` and beside a Bool. -/
-def unsignedLiterals (I L : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, L = tl.int64
+def unsignedLiterals (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   l = tl.load(L + o)
@@ -57,8 +54,7 @@ def unsignedLiterals (I L : RegionName) : ComputeKernel := triton {
 }
 
 /-- A signed value held as a natural number in bitwise operations. -/
-def signedBitwise (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def signedBitwise (I : RegionName) : ComputeKernel := triton (I : *i32) {
   pid = tl.program_id(0)
   i = tl.load(I + tl.arange(0, 4))
   b1 = pid & -1
@@ -71,16 +67,14 @@ def signedBitwise (I : RegionName) : ComputeKernel := triton {
 
 /-- `tl.umulhi` beside a Python integer, which becomes a tensor of its own
 type. -/
-def umulhiLiteral (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+def umulhiLiteral (U : RegionName) : ComputeKernel := triton (U : *u32) {
   u = tl.load(U + tl.arange(0, 4))
   h1 = tl.umulhi(u, 3)
   h2 = tl.umulhi(u, -1)
 }
 
 /-- Range bounds that are signed values, and a descending range to any stop. -/
-def signedRanges (I L : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, L = tl.int64
+def signedRanges (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   o = tl.arange(0, 4)
   pid = tl.program_id(0)
   n = tl.sum(tl.load(L + o), axis=0)
@@ -101,8 +95,7 @@ def signedRanges (I L : RegionName) : ComputeKernel := triton {
 
 /-- A negative literal added to a pointer, and the value of an atomic inside
 an expression. -/
-def pointersAndAtomics (X I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def pointersAndAtomics (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   x = tl.load(X + -1 + o)
@@ -118,23 +111,20 @@ def assignedTooLarge : ComputeKernel := triton {
 
 /-- error: Python integer -9223372036854775809 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
 #guard_msgs (error) in
-def storedTooSmall (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def storedTooSmall (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.store(I + tl.arange(0, 4), -9223372036854775809)
 }
 
 /-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
 #guard_msgs (error) in
-def unsignedOtherTooLarge (B : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.uint8
+def unsignedOtherTooLarge (B : RegionName) : ComputeKernel := triton (B : *u8) {
   o = tl.arange(0, 4)
   b = tl.load(B + o, mask=o < 2, other=18446744073709551616)
 }
 
 /-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
 #guard_msgs (error) in
-def comparedTooLarge (L : RegionName) : ComputeKernel := triton {
-  tl.region L = tl.int64
+def comparedTooLarge (L : RegionName) : ComputeKernel := triton (L : *i64) {
   l = tl.load(L + tl.arange(0, 4))
   c = l < 18446744073709551616
 }

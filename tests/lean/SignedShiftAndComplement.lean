@@ -5,8 +5,7 @@ import VeriTile.Triton.DSL
 namespace VeriTile.Tests.SignedShiftAndComplement
 open VeriTile.Triton
 
-def shiftLeft (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def shiftLeft (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X)
   r = x << 1
 }
@@ -17,8 +16,7 @@ example (X : RegionName) :
       (.alg (.intToSigned 32 (.mul .int .nil (.ref .int [] "x")
         (.castNatToInt (.shiftLeft (IntegerExpr.sameShape []) (.full [] (.constNat 1)) (.constNat 1))))))) := rfl
 
-def shiftRight (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def shiftRight (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X)
   r = x >> 1
 }
@@ -27,8 +25,7 @@ example (X : RegionName) :
     (shiftRight X).surfaceBody[1]? = some (.assign .int [] "r"
       (.alg (.intShiftRight .nil (.ref .int [] "x") (.constNat 1)))) := rfl
 
-def complement (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32
+def complement (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X)
   r = ~x
 }
@@ -38,8 +35,7 @@ example (X : RegionName) :
     (complement X).surfaceBody[1]? = some (.assign .int [] "r"
       (.alg (.sub .int .nil (.sub .int .nil (.constInt 0) (.ref .int [] "x")) (.constInt 1)))) := rfl
 
-def shiftRightByTensor (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.int32, Y = tl.int32
+def shiftRightByTensor (X Y : RegionName) : ComputeKernel := triton (X : *i32, Y : *i32) {
   x = tl.load(X)
   y = tl.load(Y)
   r = x >> y

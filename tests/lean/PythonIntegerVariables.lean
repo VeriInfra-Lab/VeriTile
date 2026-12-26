@@ -11,8 +11,7 @@ namespace VeriTile.Tests.PythonIntegerVariables
 
 open VeriTile.Triton
 
-def uses (I B : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, B = tl.uint8
+def uses (I B : RegionName) : ComputeKernel := triton (I : *i32, B : *u8) {
   i = tl.load(I)
   byte = tl.load(B)
   a = 1
@@ -31,8 +30,7 @@ example (I B : RegionName) : (uses I B).surfaceBody[4]? = some (.assign .int [] 
 
 /-- Beside a Python float the variable is converted to fp32, and a literal
 that uint8 cannot hold is no obstacle: the variable is int32. -/
-def floats (B : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.uint8
+def floats (B : RegionName) : ComputeKernel := triton (B : *u8) {
   byte = tl.load(B)
   a = 3
   scaled = a * 2.5
@@ -47,8 +45,7 @@ example (B : RegionName) : (floats B).surfaceBody[4]? = some (.assign .int [] "s
     (.alg (.intFit IntType.i32 (.add .int .nil (.castNatToInt (.ref .nat [] "byte")) (.ref .int [] "big"))))) := rfl
 
 /-- A loop body may reassign the variable, so after the loop a use reads it. -/
-def counted (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def counted (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   count = 0
   for j in range(1, 4) { count += 1 }
@@ -60,16 +57,14 @@ example (I : RegionName) : (counted I).surfaceBody[3]? = some (.assign .int [] "
 
 /-- error: loop: `acc` is an integer literal before the loop and the body assigns it a float; Triton makes the literal int32 and rejects that. Write the literal as a float -/
 #guard_msgs (error) in
-def integerAccumulator (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def integerAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   acc = 0
   for j in range(1, 4) { acc += x }
 }
 
 /-- The same accumulator started from a float literal is accepted. -/
-def floatAccumulator (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def floatAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   acc = 0.0
   for j in range(1, 4) { acc += x }
@@ -77,8 +72,7 @@ def floatAccumulator (X : RegionName) : ComputeKernel := triton {
 
 /-- error: if: `a` is an integer literal on one path through this `if` and a float on the other; Triton makes the literal int32 and rejects that. Write the literal as a float -/
 #guard_msgs (error) in
-def branchFloat (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def branchFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   pid = tl.program_id(0)
   a = 1
@@ -94,8 +88,7 @@ def branchLiterals : ComputeKernel := triton {
 }
 
 /-- Triton unrolls `tl.static_range` and accepts the integer start. -/
-def staticAccumulator (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def staticAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   acc = 0
   for j in tl.static_range(3) { acc += x }

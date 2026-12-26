@@ -8,10 +8,7 @@ fp32 ("comparison of a narrow tensor" in
 namespace VeriTile.Tests.LiteralsInEveryPosition
 open VeriTile.Triton
 
-def positions (X Y O : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.bfloat16
-  tl.region O = tl.float32
+def positions (X Y O : RegionName) : ComputeKernel := triton (X : *fp32, Y : *bf16, O : *fp32) {
   x = tl.load(X)
   y = tl.load(Y)
   r0 = tl.where(x < 0.1 * 0.3, 0.1 * 0.3, x)

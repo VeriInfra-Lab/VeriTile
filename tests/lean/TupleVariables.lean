@@ -11,8 +11,7 @@ namespace VeriTile.Tests.TupleVariables
 
 open VeriTile.Triton
 
-def held (X I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def held (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   x = tl.load(X + o)
@@ -28,8 +27,7 @@ def held (X I : RegionName) : ComputeKernel := triton {
   tl.store(X + m[1], m[0])
 }
 
-def written (X I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def written (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   x = tl.load(X + o)
@@ -48,8 +46,7 @@ def written (X I : RegionName) : ComputeKernel := triton {
 example (X I : RegionName) : (held X I).surfaceBody = (written X I).surfaceBody := rfl
 
 /-- A name bound again to a tensor is a tensor. -/
-def rebound (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def rebound (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   t = x, o
@@ -58,8 +55,7 @@ def rebound (X : RegionName) : ComputeKernel := triton {
 }
 
 /-- The third name of a parallel assignment has its integer type. -/
-def threeNames (X I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def threeNames (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   o = tl.arange(0, 4)
   i = tl.load(I + o)
   x = tl.load(X + o)
@@ -70,16 +66,14 @@ def threeNames (X I : RegionName) : ComputeKernel := triton {
 /-- A named constant chooses a component when its value is known. -/
 def second : Nat := 1
 
-def byConstant (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def byConstant (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   t = o, x
   tl.store(X + o, t[second])
 }
 
-def byConstantWritten (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def byConstantWritten (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   t = o, x
@@ -91,8 +85,7 @@ example (X : RegionName) :
 
 /-- error: the index `J` has no value known when the kernel is read: the type of `t[J]` would depend on it -/
 #guard_msgs (error) in
-def byParameter (X : RegionName) (J : Nat) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def byParameter (X : RegionName) (J : Nat) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   t = o, x
@@ -101,8 +94,7 @@ def byParameter (X : RegionName) (J : Nat) : ComputeKernel := triton {
 
 /-- error: the tuple `t` used as a value: read a component with `t[0]` or unpack it -/
 #guard_msgs (error) in
-def asValue (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def asValue (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   t = x, o
@@ -111,8 +103,7 @@ def asValue (X : RegionName) : ComputeKernel := triton {
 
 /-- error: 3 names for a tuple of 2 values: Python rejects this -/
 #guard_msgs (error) in
-def wrongCount (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def wrongCount (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   t = x, o
@@ -121,8 +112,7 @@ def wrongCount (X : RegionName) : ComputeKernel := triton {
 
 /-- error: index out of range for the tuple `t` of 2 values -/
 #guard_msgs (error) in
-def outOfRange (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def outOfRange (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   t = x, o
@@ -131,8 +121,7 @@ def outOfRange (X : RegionName) : ComputeKernel := triton {
 
 /-- error: `x` is not a tuple: Triton rejects unpacking a tensor -/
 #guard_msgs (error) in
-def notATuple (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def notATuple (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
   a, b = x

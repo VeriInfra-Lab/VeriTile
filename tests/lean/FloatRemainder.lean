@@ -8,8 +8,7 @@ rounded quotient of `tl.div_rn`, not the `div.full.f32` of
 namespace VeriTile.Tests.FloatRemainder
 open VeriTile.Triton
 
-def remainder (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, Y = tl.float32
+def remainder (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   x = tl.load(X)
   y = tl.load(Y)
   r = x % y
@@ -23,8 +22,7 @@ example (X Y : RegionName) :
         (.compute (.alg .fp32 (.ref .real [] "y")))
         (.compute (.alg .fp32 (.ref .real [] "x"))))) := rfl
 
-def narrowRemainder (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16, Y = tl.float16
+def narrowRemainder (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
   x = tl.load(X)
   y = tl.load(Y)
   r = x % y
@@ -41,8 +39,7 @@ example (X Y : RegionName) :
         (.compute (.alg .fp32 (.castFloat .fp16 .real (.ref .fp16 [] "y"))))
         (.compute (.alg .fp32 (.castFloat .bf16 .real (.ref .bf16 [] "x")))))) := rfl
 
-def integerRemainder (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def integerRemainder (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   r = i % 2
 }
@@ -52,8 +49,7 @@ example (I : RegionName) :
     (integerRemainder I).surfaceBody[1]? = some (.assign .int [] "r"
       (.alg (.tritonMod .int .nil (.ref .int [] "i") (.constInt 2)))) := rfl
 
-def integerBesideFloat (I Y : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, Y = tl.float32
+def integerBesideFloat (I Y : RegionName) : ComputeKernel := triton (I : *i32, Y : *fp32) {
   i = tl.load(I)
   y = tl.load(Y)
   r = i % y

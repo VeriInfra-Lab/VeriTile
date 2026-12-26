@@ -21,8 +21,7 @@ Evidence: "constants beside a narrow tensor" and "fp8 constants" in
 namespace VeriTile.Tests.ConstantRoundingRemainder
 open VeriTile.Triton
 
-noncomputable def constants (X : RegionName) (c : ℝ) : ComputeKernel := triton {
-  tl.region X = tl.float32
+noncomputable def constants (X : RegionName) (c : ℝ) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r0 = x * (9007199254740993 * 1.0)
   r1 = x * (7978845608028654 / 10000000000000000)
@@ -118,8 +117,7 @@ example : fp8Cast.surfaceBody[1]? = some (.assign .f8e5 [] "s" (.alg
 
 /-! A Lean value beside a bf16 tensor, in each position. -/
 
-noncomputable def besideNarrow (Y : RegionName) (c : ℝ) : ComputeKernel := triton {
-  tl.region Y = tl.bfloat16
+noncomputable def besideNarrow (Y : RegionName) (c : ℝ) : ComputeKernel := triton (Y : *bf16) {
   y = tl.load(Y)
   r0 = y * $(c)
   r1 = $(c) + y

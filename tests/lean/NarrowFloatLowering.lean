@@ -91,54 +91,42 @@ theorem numeric_fp32 {α : Type} (M : Algebra α) (p : Option ComputeDType) (op 
 Each operation is written twice: on the bf16 tiles, and with explicit
 `.to(tl.float32)` widenings and a final `.to(tl.bfloat16)`. -/
 
-def plainSum (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
-  tl.region Y = tl.bfloat16
+def plainSum (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
   result = x + y
 }
 
-def wideSum (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
-  tl.region Y = tl.bfloat16
+def wideSum (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
   result = (x.to(tl.float32) + y.to(tl.float32)).to(tl.bfloat16)
 }
 
-def plainDiff (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
-  tl.region Y = tl.bfloat16
+def plainDiff (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
   result = x - y
 }
 
-def wideDiff (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
-  tl.region Y = tl.bfloat16
+def wideDiff (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
   result = (x.to(tl.float32) - y.to(tl.float32)).to(tl.bfloat16)
 }
 
-def source (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
-  tl.region Y = tl.bfloat16
+def source (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
   result = x * y
 }
 
-def wideProduct (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
-  tl.region Y = tl.bfloat16
+def wideProduct (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
@@ -241,18 +229,14 @@ macro "run_half_source" : tactic => `(tactic| (
     widenNarrow, Option.bind, Broadcast.leftIndex, Broadcast.rightIndex]
   try rfl))
 
-def halfPlainSum (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
-  tl.region Y = tl.float16
+def halfPlainSum (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *fp16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
   result = x + y
 }
 
-def halfWideSum (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
-  tl.region Y = tl.float16
+def halfWideSum (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *fp16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
@@ -271,18 +255,14 @@ theorem halfWideSum_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y : 
       widened M .fp16 .add (halfLane s X i) (halfLane s Y i) := by
   simp only [halfWideSum]; run_half_source
 
-def halfPlainDiff (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
-  tl.region Y = tl.float16
+def halfPlainDiff (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *fp16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
   result = x - y
 }
 
-def halfWideDiff (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
-  tl.region Y = tl.float16
+def halfWideDiff (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *fp16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
@@ -301,18 +281,14 @@ theorem halfWideDiff_computes {α : Type} [Inhabited α] (M : Algebra α) (X Y :
       widened M .fp16 .sub (halfLane s X i) (halfLane s Y i) := by
   simp only [halfWideDiff]; run_half_source
 
-def halfPlainProduct (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
-  tl.region Y = tl.float16
+def halfPlainProduct (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *fp16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
   result = x * y
 }
 
-def halfWideProduct (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
-  tl.region Y = tl.float16
+def halfWideProduct (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *fp16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
@@ -353,10 +329,8 @@ theorem half_plain_eq_wide {α : Type} [Inhabited α] (M : Algebra α) (X Y : Re
   exact ⟨⟨a, a', ha, ha', ra.trans ra'.symm⟩, ⟨b, b', hb, hb', rb.trans rb'.symm⟩,
     ⟨c, c', hc, hc', rc.trans rc'.symm⟩⟩
 
-def halfPlainChain (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
-  tl.region Y = tl.float16
-  tl.region Z = tl.float16
+def halfPlainChain (X Y Z : RegionName) : ComputeKernel :=
+    triton (X : *fp16, Y : *fp16, Z : *fp16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
@@ -365,10 +339,8 @@ def halfPlainChain (X Y Z : RegionName) : ComputeKernel := triton {
   result = t - z
 }
 
-def halfWideChain (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float16
-  tl.region Y = tl.float16
-  tl.region Z = tl.float16
+def halfWideChain (X Y Z : RegionName) : ComputeKernel :=
+    triton (X : *fp16, Y : *fp16, Z : *fp16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
@@ -512,10 +484,8 @@ The fix runs one bf16 operation in fp32; it must not run a chain of them in
 fp32. With x = 256, y = 1, z = 256, `x + y` rounds 257 to 256 in bf16, so the
 chain of two bf16 operations gives 0, while the explicit fp32 chain gives 1. -/
 
-def plainChain (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
-  tl.region Y = tl.bfloat16
-  tl.region Z = tl.bfloat16
+def plainChain (X Y Z : RegionName) : ComputeKernel :=
+    triton (X : *bf16, Y : *bf16, Z : *bf16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)
@@ -524,10 +494,7 @@ def plainChain (X Y Z : RegionName) : ComputeKernel := triton {
   result = t - z
 }
 
-def wideChain (X Y Z : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
-  tl.region Y = tl.bfloat16
-  tl.region Z = tl.bfloat16
+def wideChain (X Y Z : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16, Z : *bf16) {
   i = tl.arange(0, 2)
   x = tl.load(X + i)
   y = tl.load(Y + i)

@@ -10,8 +10,7 @@ open VeriTile.Triton
 noncomputable section
 set_option linter.unusedSimpArgs false
 
-def kernel (index data : Region .int) : ComputeKernel := triton {
-  tl.region index = tl.int32, data = tl.int32
+def kernel (index data : Region .int) : ComputeKernel := triton (index : *i32, data : *i32) {
   i = (tl.load(index)).to(tl.int32)
   flat = tl.load(data + $((13 : Nat)) + i)
   grouped = tl.load(data + ($((13 : Nat)) + i))

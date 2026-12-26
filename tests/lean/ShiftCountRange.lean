@@ -24,8 +24,7 @@ abbrev signedCount : Op .nat [] :=
 abbrev unsignedCount (c : Op .nat []) : Op .nat [] :=
   .natRequire (.lt .nat .nil c (.constNat 32)) c
 
-def shifts (U I N : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32, I = tl.int32, N = tl.int32
+def shifts (U I N : RegionName) : ComputeKernel := triton (U : *u32, I : *i32, N : *i32) {
   u = tl.load(U)
   x = tl.load(I)
   n = tl.load(N)

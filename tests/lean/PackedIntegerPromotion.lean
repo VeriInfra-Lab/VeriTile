@@ -26,9 +26,9 @@ def source (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKerne
     value = nibble * scale
     tl.store(Y, value)
   }
-def expected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKernel := triton {
+def expected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKernel :=
+    triton (P : *i32, S : *DTYPE, Y : *DTYPE) {
   tl.ports inputs=[P,S], outputs=[Y]
-  tl.region P = tl.int32, S = DTYPE, Y = DTYPE
   bits = $(4)
   width = $(8)
   shift = ($((VeriTile.Triton.DSL.CallValue.natural32 lane : Nat)) % width) * bits
@@ -53,9 +53,9 @@ def aliasSource (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : Compute
     value = nibble * scale
     tl.store(Y, value)
   }
-def aliasExpected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKernel := triton {
+def aliasExpected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKernel :=
+    triton (P : *i32, S : *DTYPE, Y : *DTYPE) {
   tl.ports inputs=[P,S], outputs=[Y]
-  tl.region P = tl.int32, S = DTYPE, Y = DTYPE
   ptr = P + $(lane)
   packed = (tl.load(ptr)).to(tl.int32)
   nibble = packed & 15
@@ -138,9 +138,9 @@ def differenceSource (dtype : FloatDType) (P Z S Y : RegionName) : ComputeKernel
     value = delta * scale
     tl.store(Y, value)
   }
-def differenceExpected (dtype : FloatDType) (P Z S Y : RegionName) : ComputeKernel := triton {
+def differenceExpected (dtype : FloatDType) (P Z S Y : RegionName) : ComputeKernel :=
+    triton (P : *i32, Z : *i32, S : *DTYPE, Y : *DTYPE) {
   tl.ports inputs=[P,Z,S], outputs=[Y]
-  tl.region P=tl.int32, Z=tl.int32, S=DTYPE, Y=DTYPE
   left = (tl.load(P)).to(tl.int32)
   right = (tl.load(Z)).to(tl.int32)
   delta = (left & 15) - (right & 15)

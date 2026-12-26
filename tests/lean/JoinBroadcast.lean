@@ -10,15 +10,13 @@ the row case has no explicit spelling of the same rank, since Triton's
 namespace VeriTile.Tests.JoinBroadcast
 open VeriTile.Triton
 
-def implicitScalar (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def implicitScalar (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   v = tl.load(X + tl.arange(0, 4))
   s = tl.load(X)
   y = tl.join(v, s)
 }
 
-def explicitScalar (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def explicitScalar (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   v = tl.load(X + tl.arange(0, 4))
   s = tl.load(X)
   y = tl.join(v, tl.broadcast_to(s, [4]))
@@ -28,8 +26,7 @@ example (X : RegionName) : (implicitScalar X).surfaceBody = (explicitScalar X).s
 example (X : RegionName) : ∃ e, (implicitScalar X).surfaceBody[2]? =
     some (.assign .real [4, 2] "y" e) := ⟨_, rfl⟩
 
-def implicitRow (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def implicitRow (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.arange(0, 4)
   m = tl.load(X + r[:, None] * 4 + r[None, :])
   v = tl.load(X + r)

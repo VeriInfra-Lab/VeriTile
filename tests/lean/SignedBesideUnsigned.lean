@@ -7,8 +7,7 @@ does; `tests/lean/SignedUnsignedConversion.lean` states that. -/
 namespace VeriTile.Tests.SignedBesideUnsigned
 open VeriTile.Triton
 
-def rebound (I U : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32, U = tl.uint32
+def rebound (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32) {
   i = tl.load(I)
   u = tl.load(U)
   u = tl.program_id(0)
@@ -21,8 +20,7 @@ example (I U : RegionName) :
     (rebound I U).surfaceBody[3]? = some (.assign .int [] "r"
       (.alg (.intFit IntType.i32 (.add .int .nil (.ref .int [] "i") (.castNatToInt (.ref .nat [] "u")))))) := rfl
 
-def complement (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+def complement (U : RegionName) : ComputeKernel := triton (U : *u32) {
   u = tl.load(U)
   r = ~u
 }
@@ -32,8 +30,7 @@ example (U : RegionName) :
     (complement U).surfaceBody[1]? = some (.assign .nat [] "r"
       (.alg (.sub .nat .nil (.constNat 4294967295) (.ref .nat [] "u")))) := rfl
 
-def negateAndNarrow (U O : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32, O = tl.bfloat16
+def negateAndNarrow (U O : RegionName) : ComputeKernel := triton (U : *u32, O : *bf16) {
   u = tl.load(U)
   n = -u
   tl.store(O, u)
@@ -60,8 +57,8 @@ compiles: the sum is a uint8 or uint16 result, so an int8 -1 plus a uint8 0
 is 255. An int32 beside uint8 keeps its type. The results record their Triton
 type (`natFit`, `intFit`), which each machine mode reads. -/
 
-def narrowMixed (A B U V : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, B = tl.int32, U = tl.uint8, V = tl.uint16
+def narrowMixed (A B U V : RegionName) : ComputeKernel :=
+    triton (A : *i8, B : *i32, U : *u8, V : *u16) {
   a = tl.load(A)
   b = tl.load(B)
   u = tl.load(U)
@@ -97,8 +94,7 @@ example : (BitVec.ofInt 8 (-1)).toNat = 255 := by decide
 
 /-- A uint64 value converted to int64 is reinterpreted, as Triton's
 same-width integer cast is: one of 2^63 or more becomes negative. -/
-def reinterpret64 (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint64
+def reinterpret64 (U : RegionName) : ComputeKernel := triton (U : *u64) {
   u = tl.load(U)
   s = u.to(tl.int64)
 }
@@ -109,8 +105,7 @@ example (U : RegionName) :
 
 /-- An inline load of int8 storage beside uint8 is converted too, as Triton
 makes the sum uint8. -/
-def inlineByte (A U : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, U = tl.uint8
+def inlineByte (A U : RegionName) : ComputeKernel := triton (A : *i8, U : *u8) {
   u = tl.load(U)
   s = tl.load(A) + u
 }
@@ -123,8 +118,7 @@ example (A U : RegionName) : ∃ a,
 /-- An int16 value beside uint16 is converted to uint16, as Triton makes the
 sum uint16: a loaded int16, an inline load of int16 storage and an int16
 conversion. -/
-def shortMixed (A U : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int16, U = tl.uint16
+def shortMixed (A U : RegionName) : ComputeKernel := triton (A : *i16, U : *u16) {
   a = tl.load(A)
   u = tl.load(U)
   s = a + u
@@ -142,8 +136,7 @@ example (A U : RegionName) : ∃ a,
         (.add .nat .nil (.intToUnsigned 16 a) (.ref .nat [] "u"))))) := ⟨_, rfl⟩
 
 /-- Beside uint8 an int16 keeps its type, as in Triton. -/
-def shortBesideByte (A U : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int16, U = tl.uint8
+def shortBesideByte (A U : RegionName) : ComputeKernel := triton (A : *i16, U : *u8) {
   a = tl.load(A)
   u = tl.load(U)
   s = a + u
@@ -153,8 +146,7 @@ example (A U : RegionName) : ∃ e,
     (shortBesideByte A U).surfaceBody[2]? = some (.assign .int [] "s" e) := ⟨_, rfl⟩
 
 /-- `^` converts an int8 beside uint8 as `|` does: Triton makes both uint8. -/
-def byteXor (A U : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int8, U = tl.uint8
+def byteXor (A U : RegionName) : ComputeKernel := triton (A : *i8, U : *u8) {
   a = tl.load(A)
   u = tl.load(U)
   s = a ^ u

@@ -64,6 +64,7 @@ helpers, and metadata scanning live in sibling `DSL.*` modules.
 -/
 
 import VeriTile.Triton.Core
+import VeriTile.Triton.DSL.Expansion.PointerTypes
 import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.Core.FixedInteger
 import VeriTile.Triton.Core.SignedCast
@@ -4854,8 +4855,8 @@ private def rejectDTypeKeyword (ctx : String) (kwargs : TSyntaxArray `tritonMemK
         | _ => Bool.false
       if written && name.getId.eraseMacroScopes.toString == "dtype" then
         Macro.throwErrorAt kw (ctx ++ ": Triton 3.7.1 has no `dtype=` argument; the " ++
-          "pointer's element type decides the access. Declare it with " ++
-          "`tl.region R = tl.float32`, or convert the loaded value with `.to(...)`")
+          "pointer's element type decides the access. Declare it before the body, " ++
+          "`triton (R : *fp32) { … }`, or convert the loaded value with `.to(...)`")
 
 /-- A tuple assignment whose right-hand side is a call the DSL does not
 expand. It is an error: lowering it to an empty statement would leave the
@@ -5450,13 +5451,13 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         | _ => Bool.false
       let written := (integerLiteral? v).isSome
       let integral := [DInfo.int, .int32, .nat].contains v'.dtype || written
-      let wide64 ← float64Pointer p
+      let floatWidth ← floatSourceWidth? v'
       let same : Bool := match elem with
         | .int32 => integral && integer? == some (Bool.true, 32)
         | .int => integral && integer? == some (Bool.true, 64)
         | .nat => integral && width?.isSome && integer? == width?.map (fun w => (Bool.false, w))
-        | .fp32 => v'.dtype == .fp32 || floatLiteral v
-        | .real => v'.dtype == .real && !(wide64 && floatLiteral v)
+        | .fp32 => floatWidth == some 32 || floatLiteral v
+        | .real => floatWidth == some 64
         | other => v'.dtype == other
       unless same do
         Macro.throwError (op ++ ": an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas")
@@ -8065,6 +8066,10 @@ partial def desugarTensorMethods (descriptors : List String) (stx : Syntax) : Te
 
 elab_rules : term
   | `(triton { $stmts:tritonStmt* }) => do
+      for st in stmts do rejectWrittenPointerTypes st.raw
+      let pointers := (stmts.toList.flatMap fun st => declaredPointerNames st.raw).map (·.getId)
+      let stmts ← liftMacroM <| stmts.mapM fun st =>
+        return (⟨← namePointers pointers st.raw⟩ : TSyntax `tritonStmt)
       for st in stmts do rejectMissingTritonFunctions st.raw
       let descriptors := stmts.toList.flatMap fun st => tensorDescriptorNames st.raw
       let stmts : Array (TSyntax `tritonStmt) ←
@@ -8167,7 +8172,9 @@ elab_rules : term
       -- the expanded expression. Large kernels otherwise repeatedly expand
       -- shared metavariable assignments, causing excessive memory use.
       synthesizeSyntheticMVarsNoPostponing
-      instantiateMVars e
+      let kernel ← instantiateMVars e
+      requirePointerTypes stmts kernel
+      return kernel
 
 /-- Replace every compound expression of literals with a Python float value
 by the one literal Triton receives, wherever it stands in the body. -/

@@ -10,8 +10,8 @@ namespace VeriTile.Tests.StoreValueLoads
 
 open VeriTile.Triton
 
-def stores (X H I U : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, H = tl.bfloat16, I = tl.int32, U = tl.uint8
+def stores (X H I U : RegionName) : ComputeKernel :=
+    triton (X : *fp32, H : *bf16, I : *i32, U : *u8) {
   o = tl.arange(0, 4)
   tl.store(X + o, tl.load(I + o) + 1)
   tl.store(X + o, tl.load(H + o))
@@ -293,38 +293,32 @@ def sortLast : ComputeKernel := triton {
 /-- Triton sorts along the last dimension when `dim` is omitted. -/
 example : sortDefault = sortLast := rfl
 
-/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
+/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it before the body, `triton (R : *fp32) { … }`, or convert the loaded value with `.to(...)` -/
 #guard_msgs (error) in
-def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o, dtype=tl.float16)
   tl.store(Y + o, x.to(tl.float32))
 }
 
-/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
+/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it before the body, `triton (R : *fp32) { … }`, or convert the loaded value with `.to(...)` -/
 #guard_msgs (error) in
-def loadDTypeConflictCast (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def loadDTypeConflictCast (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
   tl.store(Y + o, tl.load(X + o, dtype=tl.float16).to(tl.float32))
 }
 
-/-- error: tl.store: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it with `tl.region R = tl.float32`, or convert the loaded value with `.to(...)` -/
+/-- error: tl.store: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it before the body, `triton (R : *fp32) { … }`, or convert the loaded value with `.to(...)` -/
 #guard_msgs (error) in
-def storeDType (X Y : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
-  tl.region Y = tl.float32
+def storeDType (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
   tl.store(Y + o, tl.load(X + o), dtype=tl.float32)
 }
 
 /-- An int64 load nested in an address keeps the signed channel when the
 region is declared, as Triton's int64 arithmetic does. -/
-def nestedInt64Index (x p o : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float32, p = tl.int64, o = tl.float32
+def nestedInt64Index (x p o : RegionName) : ComputeKernel :=
+    triton (x : *fp32, p : *i64, o : *fp32) {
   z = tl.arange(0, 4)
   v = tl.load(x + (z + (tl.load(p + z) % 1024)))
   tl.store(o + z, v)

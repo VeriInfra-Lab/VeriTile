@@ -485,15 +485,10 @@ syntax "tl.atomic_cas(" tritonExpr ", " tritonExpr ", " tritonExpr ("," tritonMe
 
 -- Statements
 
-/-- In-body region dtype declaration. Lets the macro know the element
-dtype of a kernel parameter region so `tl.load(R + offs)` /
-`tl.store(R + offs, v)` can recover the dtype without an explicit
-`dtype=` kwarg. The directive itself is stripped from the emitted
-kernel body — it is metadata, not a runtime statement. Multiple
-declarations may be combined with `,`:
-
-  tl.region mid_index = tl.int64, out = tl.int64
--/
+/-- The element type of a pointer, as the lowerings pass it to the expansion.
+It is not a source spelling: a kernel gets its pointer types from its call,
+through a call signature or the header `triton (X : *fp32) { … }`, which write
+this statement. It produces no statement of the kernel. -/
 syntax "tl.region " ident " = " tritonDType ("," ident " = " tritonDType)* : tritonStmt
 /-- Written by the `while` lowerings as the first statement of the loop they
 emit, and by nothing else: it records that the loop was a `while` on this
@@ -679,5 +674,12 @@ syntax "if " tritonExpr " { " tritonStmt* " }" " else " " { " tritonStmt* " }" :
 
 -- Block (the user-facing entry point)
 syntax (name := tritonBlock) "triton " "{" tritonStmt* "}" : term
+/-- `X : *fp32`: a pointer argument and its element type, spelled as Triton
+3.7.1 prints the pointer type of the call (`*i64`, `*u8`, `*bf16`, …). -/
+syntax tritonPointer := ident " : " "*" (tritonDType <|> ident)
+/-- `triton (X : *fp32, Y : *i64) { … }`: a kernel body with the pointer types
+its call supplies. They stand outside the braces because Triton source has no
+such declaration; a pointer that is accessed without one is an error. -/
+syntax (name := tritonTypedBlock) "triton " "(" tritonPointer,+ ")" " {" tritonStmt* "}" : term
 
 end VeriTile.Triton.DSL

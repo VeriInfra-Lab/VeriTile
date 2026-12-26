@@ -4,22 +4,19 @@ import VeriTile.Meta.StatementAudit
 namespace VeriTile.Tests.FloatMinMaxPromotion
 open VeriTile.Triton
 
-def mixedMax (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.bfloat16
+def mixedMax (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *bf16) {
   m = tl.full([$(B)], value=-float("inf"), dtype=tl.float32)
   inp = tl.load(x + tl.arange(0, $(B)))
   m_new = tl.maximum(m, inp)
 }
 
-def mixedMin (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float16
+def mixedMin (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp16) {
   m = tl.full([$(B)], value=0.0, dtype=tl.float32)
   inp = tl.load(x + tl.arange(0, $(B)))
   m_new = tl.minimum(inp, m)
 }
 
-def literalMax (x : RegionName) (B : Nat) : ComputeKernel := triton {
-  tl.region x = tl.float16
+def literalMax (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp16) {
   inp = tl.load(x + tl.arange(0, $(B)))
   m_new = tl.maximum(0.0, inp)
 }

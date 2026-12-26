@@ -8,8 +8,7 @@ namespace VeriTile.Tests.FPMinimumReduction
 open VeriTile.Triton FP.Structural
 noncomputable section
 
-def source (input : RegionName) (N : Nat) : ComputeKernel := triton {
-  tl.region input = tl.float32
+def source (input : RegionName) (N : Nat) : ComputeKernel := triton (input : *fp32) {
   x = tl.load(input + tl.arange(0, $(N)))
   lo = tl.min(x, 0)
 }

@@ -57,7 +57,8 @@ class AuditGateTests(unittest.TestCase):
         self.addCleanup(self.fixture.cleanup)
         self.fixture_root = Path(self.fixture.name)
         for name in ('scripts/bench/check_ports.sh', 'scripts/bench/audit_trust.sh', 'scripts/bench/port_layout.py',
-                     'scripts/bench/audit_source.py', 'scripts/bench/check_worker_results.py'):
+                     'scripts/bench/audit_source.py', 'scripts/bench/pointer_header.py', 'scripts/bench/lean_import_scan.py',
+                     'scripts/bench/check_worker_results.py'):
             target = self.fixture_root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, target)

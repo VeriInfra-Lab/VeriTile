@@ -15,15 +15,13 @@ unspecified-value oracle, as a masked load without `other` does. -/
 namespace VeriTile.Tests.AtomicKeywordArguments
 open VeriTile.Triton
 
-def plain (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.float32
+def plain (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_add(O + o, x, mask=o < 4)
 }
 
-def ordered (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.float32
+def ordered (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_add(O + o, x, mask=o < 4, sem="relaxed", scope="cta")
@@ -31,15 +29,13 @@ def ordered (A O : RegionName) : ComputeKernel := triton {
 
 example (A O : RegionName) : (ordered A O).surfaceBody = (plain A O).surfaceBody := rfl
 
-def exchanged (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def exchanged (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_xchg(O + o, x)
 }
 
-def exchangedOrdered (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def exchangedOrdered (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_xchg(O + o, x, sem="acquire", scope="sys")
@@ -49,8 +45,7 @@ example (A O : RegionName) :
     (exchangedOrdered A O).surfaceBody = (exchanged A O).surfaceBody := rfl
 
 #guard_msgs in
-def maxOrdered (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.float32
+def maxOrdered (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_max(O + o, x, mask=o < 4, sem="release", scope="gpu")
@@ -58,8 +53,7 @@ def maxOrdered (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.atomic_add: memory order `seq_cst` is not supported; Triton rejects this -/
 #guard_msgs in
-def seqCst (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.float32
+def seqCst (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_add(O + o, x, sem="seq_cst")
@@ -67,8 +61,7 @@ def seqCst (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.atomic_max: scope `block` is not supported; Triton rejects this -/
 #guard_msgs in
-def badScope (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.float32
+def badScope (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_max(O + o, x, scope="block")
@@ -76,8 +69,7 @@ def badScope (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.atomic_max: the keywords are `mask`, `sem` and `scope` -/
 #guard_msgs in
-def cacheHint (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.float32
+def cacheHint (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_max(O + o, x, cache_modifier=".cg")
@@ -85,8 +77,7 @@ def cacheHint (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.atomic_add: unknown kwarg `dtype`. Only `mask`, `sem` and `scope` are recognized; Triton rejects any other -/
 #guard_msgs in
-def addDType (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.float32, O = tl.float32
+def addDType (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_add(O + o, x, dtype=tl.float32)
@@ -94,8 +85,7 @@ def addDType (A O : RegionName) : ComputeKernel := triton {
 
 /-! ### `mask` on `tl.atomic_xchg` and `tl.atomic_cas` -/
 
-def exchangedMasked (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def exchangedMasked (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_xchg(O + o, x, mask=o < 4, sem="relaxed")
@@ -108,8 +98,7 @@ example (A O : RegionName) : (exchangedMasked A O).surfaceBody[3]? = some
       (.alg (.ref .int [8] "x")) none
       (.mask (.ref .bool [8] "__atomic_mask_0")) none) := rfl
 
-def exchangedMaskedReturned (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def exchangedMaskedReturned (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   old = tl.atomic_xchg(O + o, x, mask=o < 4)
@@ -134,8 +123,7 @@ example (s : BlockState) (O : RegionName) (v : Tile .real []) :
 
 /-- error: tl.atomic_cas: Triton has no `mask` keyword on atomic_cas -/
 #guard_msgs in
-def casMasked (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def casMasked (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_cas(O + o, x, x, mask=o < 4)
@@ -143,8 +131,7 @@ def casMasked (A O : RegionName) : ComputeKernel := triton {
 
 /-- error: tl.atomic_xchg: the keywords are `mask`, `sem` and `scope` -/
 #guard_msgs in
-def exchangedOther (A O : RegionName) : ComputeKernel := triton {
-  tl.region A = tl.int32, O = tl.int32
+def exchangedOther (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)
   tl.atomic_xchg(O + o, x, other=x)

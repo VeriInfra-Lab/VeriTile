@@ -15,7 +15,9 @@ open Lean
 
 syntax ident " : " "tl.constexpr" " = " tritonExpr : tritonStmt
 syntax:40 tritonExpr:41 " or " tritonExpr:41 : tritonExpr
-syntax "triton " "(" &"dtype" ident " := " term ")" " {" tritonStmt* "}" : term
+/-- One pointer whose element type is a parameter of the kernel, and the
+fixed types of the others: `triton (dtype V := kind, X : *fp32) { … }`. -/
+syntax "triton " "(" &"dtype" ident " := " term ("," tritonPointer)* ")" " {" tritonStmt* "}" : term
 
 inductive Constant where
   | integer (value : Int)
@@ -230,7 +232,8 @@ partial def lowerStores (dtype : Triton.SourceDType) (aliases : List Name)
       return stmt :: (← lowerStores dtype next tail)
 
 macro_rules
-  | `(triton (dtype $pointer:ident := $kind:term) { $stmts:tritonStmt* }) => do
+  | `(triton (dtype $pointer:ident := $kind:term $[, $fixed:tritonPointer]*) { $stmts:tritonStmt* }) => do
+      let fixed ← pointerTypeStatements fixed
       let kinds : List Triton.SourceDType := [.fp16,.bf16,.fp32,.fp64,.f8e4,.f8e5,.i8,.i16,.i32,.i64,.u8,.u16,.u32,.u64,.boolean]
       let constructors := [``Triton.SourceDType.fp16,``Triton.SourceDType.bf16,``Triton.SourceDType.fp32,
         ``Triton.SourceDType.fp64,``Triton.SourceDType.f8e4,``Triton.SourceDType.f8e5,``Triton.SourceDType.i8,``Triton.SourceDType.i16,``Triton.SourceDType.i32,
@@ -245,7 +248,7 @@ macro_rules
         let some dt ← dtypeSyntaxOfName? (dtypeName dtype)
           | Macro.throwError "unsupported source dtype"
         let declaration ← `(tritonStmt| tl.region $pointer:ident = $dt:tritonDType)
-        let body := (declaration::body).toArray
+        let body := #[declaration] ++ fixed ++ body.toArray
         let ctor := mkIdent constructor
         alternatives := alternatives.push (← `(Lean.Parser.Term.matchAltExpr| | $ctor:ident => triton { $body* }))
       `(match ($kind : Triton.SourceDType) with $alternatives:matchAlt*)

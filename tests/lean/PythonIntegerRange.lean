@@ -11,8 +11,8 @@ open VeriTile.Triton
 
 /-- The largest value of each type is accepted; a comparison and `tl.maximum`
 accept any integer. -/
-def accepted (U I B C : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32, I = tl.int32, B = tl.uint8, C = tl.int8
+def accepted (U I B C : RegionName) : ComputeKernel :=
+    triton (U : *u32, I : *i32, B : *u8, C : *i8) {
   offs = tl.arange(0, 4)
   u = tl.load(U + offs)
   i = tl.load(I + offs)
@@ -29,32 +29,28 @@ def accepted (U I B C : RegionName) : ComputeKernel := triton {
 
 /-- error: Python integer 256 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def byteOverflow (B : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.uint8
+def byteOverflow (B : RegionName) : ComputeKernel := triton (B : *u8) {
   b = tl.load(B + tl.arange(0, 4))
   a = b + 256
 }
 
 /-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def negativeBesideUnsigned (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+def negativeBesideUnsigned (U : RegionName) : ComputeKernel := triton (U : *u32) {
   u = tl.load(U + tl.arange(0, 4))
   a = u + -1
 }
 
 /-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def signedOverflow (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def signedOverflow (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
   a = i + 2147483648
 }
 
 /-- error: Python integer 256 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def branchOverflow (U B : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32, B = tl.uint8
+def branchOverflow (U B : RegionName) : ComputeKernel := triton (U : *u32, B : *u8) {
   offs = tl.arange(0, 4)
   u = tl.load(U + offs)
   b = tl.load(B + offs)
@@ -64,8 +60,8 @@ def branchOverflow (U B : RegionName) : ComputeKernel := triton {
 /-- The type of the tensor is read from any expression that determines it:
 int16 and int64 storage, a sum, `tl.arange`. A comparison converts its Python
 integer to a tensor first, so it accepts any integer. -/
-def acceptedTyped (H L I : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.int16, L = tl.int64, I = tl.int32
+def acceptedTyped (H L I : RegionName) : ComputeKernel :=
+    triton (H : *i16, L : *i64, I : *i32) {
   offs = tl.arange(0, 4)
   h = tl.load(H + offs)
   l = tl.load(L + offs)
@@ -80,55 +76,48 @@ def acceptedTyped (H L I : RegionName) : ComputeKernel := triton {
 
 /-- error: Python integer 32768 is out of range for int16: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def shortOverflow (H : RegionName) : ComputeKernel := triton {
-  tl.region H = tl.int16
+def shortOverflow (H : RegionName) : ComputeKernel := triton (H : *i16) {
   h = tl.load(H + tl.arange(0, 4))
   a = h + 32768
 }
 
 /-- error: Python integer 9223372036854775808 is out of range for int64: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def longOverflow (L : RegionName) : ComputeKernel := triton {
-  tl.region L = tl.int64
+def longOverflow (L : RegionName) : ComputeKernel := triton (L : *i64) {
   l = tl.load(L + tl.arange(0, 4))
   a = l + 9223372036854775808
 }
 
 /-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def sumOverflow (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def sumOverflow (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
   a = (i + i) * 2147483648
 }
 
 /-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def inlineLoadOverflow (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def inlineLoadOverflow (I : RegionName) : ComputeKernel := triton (I : *i32) {
   a = tl.load(I + tl.arange(0, 4)) + 2147483648
 }
 
 /-- error: Python integer -129 is out of range for int8: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def castOverflow (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def castOverflow (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
   a = tl.cast(i, tl.int8) + -129
 }
 
 /-- error: Python integer 400 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def foldedOverflow (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint8
+def foldedOverflow (U : RegionName) : ComputeKernel := triton (U : *u8) {
   u = tl.load(U)
   a = u + (2 * 200)
 }
 
 /-- error: Python integer 300 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def antiquotedOverflow (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint8
+def antiquotedOverflow (U : RegionName) : ComputeKernel := triton (U : *u8) {
   u = tl.load(U)
   a = u + $(300)
 }
@@ -138,8 +127,7 @@ given the type of the tensor beside it by a fit that is the integer itself in
 `exec` and has no value in a machine configuration when the type cannot hold
 it: Triton rejects such a program, so it must not wrap. -/
 
-def named (C : RegionName) (N S D : Nat) : ComputeKernel := triton {
-  tl.region C = tl.int8
+def named (C : RegionName) (N S D : Nat) : ComputeKernel := triton (C : *i8) {
   c = tl.load(C + tl.arange(0, 4))
   pid = tl.program_id(0)
   a = c + $(N)
@@ -199,8 +187,7 @@ def trueDivisionOverflow : ComputeKernel := triton {
 
 /-- error: Python integer 256 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def trueDivisionByteOverflow (B : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.uint8
+def trueDivisionByteOverflow (B : RegionName) : ComputeKernel := triton (B : *u8) {
   b = tl.load(B + tl.arange(0, 4))
   r = 256 / b
 }
@@ -209,8 +196,8 @@ def trueDivisionByteOverflow (B : RegionName) : ComputeKernel := triton {
 third place; two Python integers in `tl.where` are promoted as tensors, so
 `tl.where(c, 3000000000, 0)` is uint32, and so is `tl.maximum` of an int32
 tensor and 3000000000. A Bool tensor takes any integer. -/
-def acceptedForms (B I X : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.uint8, I = tl.int32, X = tl.float32
+def acceptedForms (B I X : RegionName) : ComputeKernel :=
+    triton (B : *u8, I : *i32, X : *fp32) {
   o = tl.arange(0, 4)
   b = tl.load(B + o)
   i = tl.load(I + o)
@@ -228,8 +215,7 @@ def acceptedForms (B I X : RegionName) : ComputeKernel := triton {
 
 /-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def byteMaximumOverflow (B : RegionName) : ComputeKernel := triton {
-  tl.region B = tl.uint8
+def byteMaximumOverflow (B : RegionName) : ComputeKernel := triton (B : *u8) {
   b = tl.load(B + tl.arange(0, 4))
   a = tl.max(b, axis=0) + 2147483648
 }
@@ -242,16 +228,14 @@ def positionalFullOverflow : ComputeKernel := triton {
 
 /-- error: Python integer 4294967296 is out of range for uint32: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def whereLiteralsOverflow (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def whereLiteralsOverflow (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 4))
   a = tl.where(x > 0, 3000000000, 0) + 4294967296
 }
 
 /-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def maximumLiteralNegative (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def maximumLiteralNegative (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
   a = tl.maximum(i, 3000000000) + -1
 }

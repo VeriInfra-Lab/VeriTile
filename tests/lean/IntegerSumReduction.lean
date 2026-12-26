@@ -25,8 +25,7 @@ theorem signed_sum :
   change (∑ k : Fin 2, if k.val = 0 then (-7 : Int) else 5) = -2
   norm_num [Fin.sum_univ_two]
 
-def signed (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def signed (I : RegionName) : ComputeKernel := triton (I : *i32) {
   offs = tl.arange(0, 4)
   i = tl.load(I + offs)
   total = tl.sum(i, axis=0)
@@ -53,8 +52,7 @@ example (I : RegionName) : (signed I).surfaceBody[3]? = some (.assign .nat [] "c
     (.natFit IntType.i32 (.castIntToNat (.reduceSumInt ⟨0, by simp⟩ Bool.false
       (.castNatToInt (.ref .nat [4] "offs"))))))) := rfl
 
-def unsigned (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+def unsigned (U : RegionName) : ComputeKernel := triton (U : *u32) {
   u = tl.load(U + tl.arange(0, 4))
   total = tl.sum(u, axis=0)
   high = tl.max(u, axis=0)

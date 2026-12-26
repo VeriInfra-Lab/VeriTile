@@ -40,7 +40,8 @@ kernel can be parameterized by precomputed constants. -/
 
 def fa1ForwardKernel
     (qReg kReg vReg outReg : RegionName)
-    (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid    := tl.program_id(0)
 
   offs_m := pid * $(M) + tl.arange(0, $(M))
@@ -110,7 +111,8 @@ def fa1ForwardKernelStrided
     (stride_vb stride_vh stride_vn stride_vd : Nat)
     -- Output strides (axes [B, H, S_q, D]):
     (stride_ob stride_oh stride_om stride_od : Nat)
-    (scale : ℝ) : ComputeKernel := triton {
+    (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid_qb := tl.program_id(0)
   pid_h  := tl.program_id(1)
   pid_b  := tl.program_id(2)
@@ -178,7 +180,8 @@ def fa1ForwardKernelStridedCausal
     (stride_vb stride_vh stride_vn stride_vd : Nat)
     -- Output strides (axes [B, H, S_q, D]):
     (stride_ob stride_oh stride_om stride_od : Nat)
-    (scale : ℝ) : ComputeKernel := triton {
+    (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid_qb := tl.program_id(0)
   pid_h  := tl.program_id(1)
   pid_b  := tl.program_id(2)
@@ -249,7 +252,8 @@ def fa1ForwardKernelStridedBoundary
     (stride_vb stride_vh stride_vn stride_vd : Nat)
     -- Output strides (axes [B, H, S_q, D]):
     (stride_ob stride_oh stride_om stride_od : Nat)
-    (scale : ℝ) : ComputeKernel := triton {
+    (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid_qb := tl.program_id(0)
   pid_h  := tl.program_id(1)
   pid_b  := tl.program_id(2)
@@ -308,7 +312,8 @@ def fa1ForwardKernelStridedCausalBoundary
     (stride_vb stride_vh stride_vn stride_vd : Nat)
     -- Output strides (axes [B, H, S_q, D]):
     (stride_ob stride_oh stride_om stride_od : Nat)
-    (scale : ℝ) : ComputeKernel := triton {
+    (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid_qb := tl.program_id(0)
   pid_h  := tl.program_id(1)
   pid_b  := tl.program_id(2)
@@ -376,7 +381,8 @@ def fa1ForwardKernelStridedBoundaryD
     (stride_vb stride_vh stride_vn stride_vd : Nat)
     -- Output strides (axes [B, H, S_q, D]):
     (stride_ob stride_oh stride_om stride_od : Nat)
-    (scale : ℝ) : ComputeKernel := triton {
+    (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid_qb := tl.program_id(0)
   pid_h  := tl.program_id(1)
   pid_b  := tl.program_id(2)
@@ -441,7 +447,8 @@ def fa1ForwardKernelStridedCausalBoundaryD
     (stride_vb stride_vh stride_vn stride_vd : Nat)
     -- Output strides (axes [B, H, S_q, D]):
     (stride_ob stride_oh stride_om stride_od : Nat)
-    (scale : ℝ) : ComputeKernel := triton {
+    (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid_qb := tl.program_id(0)
   pid_h  := tl.program_id(1)
   pid_b  := tl.program_id(2)
@@ -517,7 +524,8 @@ def fa1NaiveForwardKernelStridedBoundaryD
     (stride_vb stride_vh stride_vn stride_vd : Nat)
     -- Output strides (axes [B, H, S_q, D]):
     (stride_ob stride_oh stride_om stride_od : Nat)
-    (scale : ℝ) : ComputeKernel := triton {
+    (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid_qb := tl.program_id(0)
   pid_h  := tl.program_id(1)
   pid_b  := tl.program_id(2)
@@ -567,7 +575,8 @@ def fa1NaiveForwardKernelStridedCausalBoundaryD
     (stride_vb stride_vh stride_vn stride_vd : Nat)
     -- Output strides (axes [B, H, S_q, D]):
     (stride_ob stride_oh stride_om stride_od : Nat)
-    (scale : ℝ) : ComputeKernel := triton {
+    (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
   pid_qb := tl.program_id(0)
   pid_h  := tl.program_id(1)
   pid_b  := tl.program_id(2)

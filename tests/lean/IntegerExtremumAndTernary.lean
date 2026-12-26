@@ -10,8 +10,7 @@ namespace VeriTile.Tests.IntegerExtremumAndTernary
 
 open VeriTile.Triton
 
-def forms (X I : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32, I = tl.int32
+def forms (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   o = tl.arange(0, 4)
   i = tl.load(I)
   x = tl.load(X + o)
@@ -34,8 +33,7 @@ example (X I : RegionName) : (forms X I).surfaceBody[5]? = some (.assign .real [
 
 /-- error: `return` inside a `for` or `while` loop: Triton rejects this -/
 #guard_msgs (error) in
-def returnInLoop (I : RegionName) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def returnInLoop (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   for j in range(4) {
     if i > j {

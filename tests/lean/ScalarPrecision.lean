@@ -6,8 +6,7 @@ open Lean VeriTile.Triton
 syntax "scalarMultiply%" "[" tritonDType "]" : term
 set_option hygiene false in
 macro_rules
-  | `(scalarMultiply%[$dtype:tritonDType]) => `(fun (x : RegionName) (scale : ℝ) => triton {
-      tl.region x = $dtype
+  | `(scalarMultiply%[$dtype:tritonDType]) => `(fun (x : RegionName) (scale : ℝ) => triton (x : *$dtype) {
       a = tl.load(x)
       b = $((scale : ℝ)) * a
       c = a * $((scale : ℝ))
@@ -29,8 +28,7 @@ example (x : RegionName) (scale : ℝ) :
 example (x : RegionName) (scale : ℝ) :
     assignmentTypes (bfloat x scale).surfaceBody = [.bf16,.bf16,.bf16,.bf16] := rfl
 
-def runtimeScalar (x scale : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float16, scale = tl.float32
+def runtimeScalar (x scale : RegionName) : ComputeKernel := triton (x : *fp16, scale : *fp32) {
   a = tl.load(x)
   s = tl.load(scale)
   b = s * a
@@ -39,8 +37,7 @@ def runtimeScalar (x scale : RegionName) : ComputeKernel := triton {
 example (x s : RegionName) :
     assignmentTypes (runtimeScalar x s).surfaceBody = [.fp16,.real,.real] := rfl
 
-def division (x : RegionName) (scale : ℝ) : ComputeKernel := triton {
-  tl.region x = tl.float16
+def division (x : RegionName) (scale : ℝ) : ComputeKernel := triton (x : *fp16) {
   a = tl.load(x)
   b = a / $((scale : ℝ))
   c = a / a
@@ -49,8 +46,7 @@ def division (x : RegionName) (scale : ℝ) : ComputeKernel := triton {
 example (x : RegionName) (scale : ℝ) :
     assignmentTypes (division x scale).surfaceBody = [.fp16,.real,.real] := rfl
 
-def explicitCast (x : RegionName) : ComputeKernel := triton {
-  tl.region x = tl.float16
+def explicitCast (x : RegionName) : ComputeKernel := triton (x : *fp16) {
   a = tl.load(x)
   b = (2.0).to(tl.float32) * a
   c = a + 2.0

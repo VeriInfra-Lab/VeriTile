@@ -8,7 +8,7 @@ open VeriTile.Triton
 
 -- Both signed zeros and both extreme positive subnormals must elaborate
 -- through the actual public DSL, including the Option.get proof guard.
-def finiteBitcasts (outReg : RegionName) : ComputeKernel := triton {
+def finiteBitcasts (outReg : RegionName) : ComputeKernel := triton (outReg : *fp32) {
   positiveZero := tl.cast(0x00000000, tl.float32, bitcast=True)
   negativeZero := tl.cast(0x80000000, tl.float32, bitcast=True)
   smallest := tl.cast(0x00000001, tl.float32, bitcast=True)
@@ -66,7 +66,8 @@ end VeriTile.Bench.Tests.Float32FiniteDecode
 namespace VeriTile.Bench.Tests.Float32FiniteVectorRegression
 open VeriTile.Triton
 
-def vectorBitcastStores (outReg : RegionName) (N : Nat) : ComputeKernel := triton {
+def vectorBitcastStores (outReg : RegionName) (N : Nat) : ComputeKernel :=
+    triton (outReg : *fp32) {
   offsets := tl.arange(0, $(N))
   negativeZero := tl.cast(0x80000000, tl.float32, bitcast=True)
   smallest := tl.cast(0x00000001, tl.float32, bitcast=True)
@@ -89,10 +90,10 @@ theorem vector_store_shapes (outReg : RegionName) (N : Nat) :
     (match vectorBitcastStores outReg N with | .mk _ _ body => body).drop 3 =
       [ ComputeStmt.store .real [N]
           (.region outReg (.ref .nat [N] "offsets"))
-          (.alg ((Op.ref .real [] "negativeZero").broadcast [N])) .none,
+          (.compute (.full [N] (.alg .fp32 (.castFloat .real .real (.ref .real [] "negativeZero"))))) .none,
         ComputeStmt.store .real [N]
           (.region outReg (.add .nat .scalarL (.constNat N) (.ref .nat [N] "offsets")))
-          (.alg ((Op.ref .real [] "smallest").broadcast [N])) .none ] := by
+          (.compute (.full [N] (.alg .fp32 (.castFloat .real .real (.ref .real [] "smallest"))))) .none ] := by
   rfl
 
 #print axioms vector_store_projection

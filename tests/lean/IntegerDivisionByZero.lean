@@ -19,8 +19,7 @@ abbrev x : Op .int [] := .ref .int [] "x"
 abbrev nonzero (d : Op .nat []) : Op .nat [] :=
   .natRequire (.ne .nat .nil d (.constNat 0)) d
 
-def divisions (I : RegionName) (N B : Nat) : ComputeKernel := triton {
-  tl.region I = tl.int32
+def divisions (I : RegionName) (N B : Nat) : ComputeKernel := triton (I : *i32) {
   pid = tl.program_id(0)
   x = tl.load(I)
   a = pid // 4

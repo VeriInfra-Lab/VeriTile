@@ -15,8 +15,7 @@ noncomputable section
 private def source : ComputeKernel :=
   let x : RegionName := "x"
   let y : RegionName := "y"
-  triton {
-    tl.region x = tl.bfloat16, y = tl.float32
+  triton (x : *bf16, y : *fp32) {
     v = tl.load(x + 0).to(tl.float32)
     capped = tl.minimum(v, float("inf"))
     tl.store(y + 0, capped)
@@ -55,8 +54,7 @@ theorem fp_minimum {F : Type} [Inhabited F] (M : FP.Structural.Algebra F) (p : O
 private def source64 : ComputeKernel :=
   let x : RegionName := "x"
   let y : RegionName := "y"
-  triton {
-    tl.region x = tl.bfloat16, y = tl.float64
+  triton (x : *bf16, y : *fp64) {
     v = tl.load(x + 0).to(tl.float64)
     capped = tl.minimum(v, float("inf"))
     tl.store(y + 0, capped)
@@ -68,16 +66,14 @@ theorem source_fp64_precision :
 
 /-- error: tl.minimum(..., +inf): explicitly cast to fp32 or fp64 first: dtype mismatch -/
 #guard_msgs (error, drop info) in
-#check fun (x : RegionName) => (triton {
-  tl.region x = tl.float16
+#check fun (x : RegionName) => (triton (x : *fp16) {
   v = tl.load(x + 0)
   capped = tl.minimum(v, float("inf"))
 } : ComputeKernel)
 
 /-- error: tl.minimum(..., +inf): explicitly cast to fp32 or fp64 first: dtype mismatch -/
 #guard_msgs (error, drop info) in
-#check fun (x : RegionName) => (triton {
-  tl.region x = tl.bfloat16
+#check fun (x : RegionName) => (triton (x : *bf16) {
   v = tl.load(x + 0)
   capped = tl.minimum(v, float("inf"))
 } : ComputeKernel)

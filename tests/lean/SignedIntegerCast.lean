@@ -48,8 +48,7 @@ theorem wrapped_negative (s : BlockState) :
       (some (Tile.scalar (-3)), some (Tile.scalar (-3)), some (Tile.scalar (-3))) :=
   signed_exec (-(2^32) - 3) s
 
-def loaded (Offsets : RegionName) : ComputeKernel := triton {
-  tl.region Offsets = tl.int64
+def loaded (Offsets : RegionName) : ComputeKernel := triton (Offsets : *i64) {
   direct = tl.load(Offsets).to(tl.int32)
   parens = (tl.load(Offsets)).to(tl.int32)
   deep = (((tl.load(Offsets)))).to(tl.int32)

@@ -14,13 +14,12 @@ macro "finiteBlockLoad%" "[" storage:tritonDType "]" mode:ident : term => do
       `(tritonExpr| tl.load(p, boundary_check=([0] : List Nat)).to(input.type.element_ty))
     else
       `(tritonExpr| tl.load(p, boundary_check=([0] : List Nat)).to($storage:tritonDType))
-  `(fun (input : RegionName) => triton {
+  `(fun (input : RegionName) => triton (input : *$storage) {
     tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
     tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
     tl.source_helper isfinite_func(x) {
       return (_isfinited(x) if x.dtype.is_fp64() else _finitef(x.to(tl.float32)))
     }
-    tl.region input = $storage
     p = tl.make_block_ptr(base=input, shape=($(3)), strides=($(1)),
       offsets=($(0)), block_shape=($(4)), order=(0))
     value = $loaded:tritonExpr

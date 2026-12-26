@@ -3,15 +3,13 @@ namespace VeriTile.Tests.PointerDTypeConstantReference
 open VeriTile.Triton
 /-- Independent typed reference, compiled before the optional invocation adapter. -/
 def reference (X Y : RegionName) : SourceDType → ComputeKernel
-  | .fp32 => triton {
+  | .fp32 => triton (X : *fp32, Y : *fp32) {
       tl.ports inputs=[X], outputs=[Y]
-      tl.region X = tl.float32, Y = tl.float32
       value = tl.load(X)
       tl.store(Y, value)
     }
-  | kind => triton (dtype Y := kind) {
+  | kind => triton (dtype Y := kind, X : *fp32) {
     tl.ports inputs=[X], outputs=[Y]
-    tl.region X = tl.float32
     value = tl.load(X)
     if Y.dtype.element_ty.is_int() {
       is_bool : tl.constexpr = Y.dtype.element_ty.is_int1()

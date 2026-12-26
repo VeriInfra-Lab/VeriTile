@@ -48,8 +48,7 @@ theorem wrapped_negative (s : BlockState) :
       (some (Tile.scalar (-3)), some (Tile.scalar (-3)), some (Tile.scalar (-3))) :=
   signed_exec (-(2^16) - 3) s
 
-def loaded (Offsets : RegionName) : ComputeKernel := triton {
-  tl.region Offsets = tl.int64
+def loaded (Offsets : RegionName) : ComputeKernel := triton (Offsets : *i64) {
   direct = tl.load(Offsets).to(tl.int16)
   parens = (tl.load(Offsets)).to(tl.int16)
   deep = (((tl.load(Offsets)))).to(tl.int16)
@@ -110,8 +109,7 @@ theorem natural_sign_boundary (s : BlockState) :
        some (Tile.scalar (-32768))) := natural_exec 32768 s
 
 /-- The scaled FP4 exponent has two explicit i16 narrowing events. -/
-def fp4Scale (S : RegionName) : ComputeKernel := triton {
-  tl.region S = tl.uint8
+def fp4Scale (S : RegionName) : ComputeKernel := triton (S : *u8) {
   s = tl.load(S)
   offset = (s.to(tl.int16) - $((127 : Int))).to(tl.int16)
   exponent = offset.to(tl.int32)
@@ -124,8 +122,7 @@ theorem fp4_scale_exact (S : RegionName) : (fp4Scale S).surfaceBody = [
         (.constInt 127))))),
     .assign .int [] "exponent" (.alg (Op.intToSigned 32 (.ref .int [] "offset")))] := rfl
 
-def unsignedLoaded (S : RegionName) : ComputeKernel := triton {
-  tl.region S = tl.uint8
+def unsignedLoaded (S : RegionName) : ComputeKernel := triton (S : *u8) {
   a = tl.load(S).to(tl.int16)
   b = (((tl.load(S)))).to(tl.int16)
   c = tl.cast(tl.load(S), tl.int16)

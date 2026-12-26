@@ -9,8 +9,7 @@ toward zero, the floor is `t - 1` when `x < t` and `x` is at most `-2^-126`
 namespace VeriTile.Tests.FloorAndCeil
 open VeriTile.Triton
 
-def floor (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def floor (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = tl.floor(x)
 }
@@ -25,8 +24,7 @@ example (X : RegionName) :
           (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
         (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))))) := rfl
 
-def ceil (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float32
+def ceil (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = tl.ceil(x)
 }
@@ -43,15 +41,13 @@ example (X : RegionName) :
 
 /-- error: tl.floor: Triton accepts fp32 or fp64 operands only -/
 #guard_msgs in
-def narrowFloor (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.bfloat16
+def narrowFloor (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
   r = tl.floor(x)
 }
 
 /-- On fp64 the floor has no flush to zero: `t - 1` when `x < t`, else `t`. -/
-def wideFloor (X : RegionName) : ComputeKernel := triton {
-  tl.region X = tl.float64
+def wideFloor (X : RegionName) : ComputeKernel := triton (X : *fp64) {
   x = tl.load(X)
   r = tl.floor(x)
   c = tl.ceil(x)

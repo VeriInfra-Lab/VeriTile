@@ -18,9 +18,8 @@ macro_rules
     `(fun (Scores Seeds Offsets Indices Outputs : RegionName)
     (stride_sb stride_st stride_ib stride_it num_batchs num_tokens BLOCK BLOCK_N : Nat)
     (hB : Random.ArangeSizeDomain BLOCK) (hN : Random.ArangeSizeDomain BLOCK_N) =>
-  ComputeKernel.mk [Scores, Seeds, Offsets, Indices] [Outputs] (triton {
-    tl.region Scores = $storage, Seeds = tl.int64, Offsets = tl.int64,
-      Indices = tl.int64, Outputs = tl.int64
+  ComputeKernel.mk [Scores, Seeds, Offsets, Indices] [Outputs] (triton (Scores : *$storage,
+        Seeds : *i64, Offsets : *i64, Indices : *i64, Outputs : *i64) {
     BLOCK_arg = $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK hB)
     BLOCK_N_arg = $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK_N hN)
     batch_block_id = tl.program_id(0)

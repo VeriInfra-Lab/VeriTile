@@ -24,6 +24,8 @@ open VeriTile.Triton
 open VeriTile.Triton.TiledSoftmax
 open BigOperators
 
+attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
+
 /-! ## FA-2 delayed-rescale math bridges
 
 FA-2 forward computes block-local softmax fragments and rescales them when a
@@ -745,7 +747,9 @@ program id `1` owns the right KV block, `dQ` is accumulated atomically, and
 the owned `dK`/`dV` block is written by ordinary stores. -/
 def fa2BackwardAtomicDQTwoBlockPartitionKernel
     (qReg kReg vReg dOReg lseReg dQReg dKReg dVReg : RegionName)
-    (M D Bk : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (M D Bk : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
+      dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
   block_n := tl.program_id(0)
   offs_m  := tl.arange(0, $(M))
   offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
@@ -792,7 +796,7 @@ theorem fa2BackwardAtomicDQTwoBlockPartitionKernel_toAlgorithm_eq_toAlgKernel
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk scale).toAlgorithm? =
       Except.ok (fa2BackwardAtomicDQTwoBlockPartitionKernel
         qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk scale).toAlgKernel := by
-  simp [fa2BackwardAtomicDQTwoBlockPartitionKernel, ComputeKernel.toAlgKernel]
+  rfl
 
 /-- Atomic `dQ` contribution extraction for one program of the FA-2-specific
 two-block backward partition kernel, once the post-prefix tail execution is
@@ -1040,7 +1044,9 @@ backward partition directly in this module and masks the correction and
 block-local paths by the causal relation between query rows and KV rows. -/
 def fa2BackwardAtomicDQCausalTwoBlockPartitionKernel
     (qReg kReg vReg dOReg lseReg dQReg dKReg dVReg : RegionName)
-    (M D Bk : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (M D Bk : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
+      dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
   block_n := tl.program_id(0)
   offs_m  := tl.arange(0, $(M))
   offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
@@ -1091,7 +1097,7 @@ theorem fa2BackwardAtomicDQCausalTwoBlockPartitionKernel_toAlgorithm_eq_toAlgKer
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk scale).toAlgorithm? =
       Except.ok (fa2BackwardAtomicDQCausalTwoBlockPartitionKernel
         qReg kReg vReg dOReg lseReg dQReg dKReg dVReg M D Bk scale).toAlgKernel := by
-  simp [fa2BackwardAtomicDQCausalTwoBlockPartitionKernel, ComputeKernel.toAlgKernel]
+  rfl
 
 /-- Atomic `dQ` contribution extraction for one program of the FA-2-specific
 causal two-block backward partition kernel. -/
@@ -1610,7 +1616,8 @@ fused scalar forward stages.
 -/
 
 def fa2ScalarScoreMaxKernel (scoreReg mReg : RegionName) (Bk : Nat) :
-    ComputeKernel := triton {
+    ComputeKernel :=
+    triton (scoreReg : *fp32, mReg : *fp32) {
   pid    := tl.program_id(0)
   offs   := pid * $(Bk) + tl.arange(0, $(Bk))
   scores := tl.load($(scoreReg) + offs)
@@ -1744,7 +1751,8 @@ private theorem unbotD_optionMax_some_eq_real_max (a b : ℝ) :
   simp
 
 def fa2ScalarMergedMaxKernel
-    (mLeftReg mRightReg mMergedReg : RegionName) : ComputeKernel := triton {
+    (mLeftReg mRightReg mMergedReg : RegionName) : ComputeKernel :=
+    triton (mLeftReg : *fp32, mRightReg : *fp32, mMergedReg : *fp32) {
   pid     := tl.program_id(0)
   m_left  := tl.load($(mLeftReg) + pid)
   m_right := tl.load($(mRightReg) + pid)
@@ -1811,7 +1819,8 @@ handoff used by the fused scalar consumer.
 
 def fa2ScalarValueFragmentKernel
     (vReg valueReg : RegionName) (D Bk keyBlock d : Nat) :
-    ComputeKernel := triton {
+    ComputeKernel :=
+    triton (vReg : *fp32, valueReg : *fp32) {
   pid      := tl.program_id(0)
   offs     := tl.arange(0, $(Bk))
   src      := (($(keyBlock) * $(Bk) + offs) * $(D)) + $(d)
@@ -1957,7 +1966,8 @@ that the merge-stage kernel consumes.
 
 def fa2ScalarFragmentSummaryKernel
     (scoreReg valueReg mReg lReg oReg : RegionName) (Bk : Nat) :
-    ComputeKernel := triton {
+    ComputeKernel :=
+    triton (scoreReg : *fp32, valueReg : *fp32, mReg : *fp32, lReg : *fp32, oReg : *fp32) {
   pid    := tl.program_id(0)
   offs   := pid * $(Bk) + tl.arange(0, $(Bk))
   scores := tl.load($(scoreReg) + offs)
@@ -2092,7 +2102,8 @@ One program computes one `[M, Bk]` score tile:
 a prefix-state/register fact and a row-major 2D store-readback helper. -/
 def fa2ScoreFragmentKernel
     (qReg kReg scoreReg : RegionName)
-    (M D Bk keyBlock : Nat) (scale : ℝ) : ComputeKernel := triton {
+    (M D Bk keyBlock : Nat) (scale : ℝ) : ComputeKernel :=
+    triton (qReg : *fp32, kReg : *fp32, scoreReg : *fp32) {
   pid         := tl.program_id(0)
   offs_m      := tl.arange(0, $(M))
   offs_n_loc  := tl.arange(0, $(Bk))
@@ -2361,7 +2372,10 @@ fragment production and merge in one DSL kernel.
 def fa2ScalarTwoBlockForwardKernel
     (scoreLeftReg valueLeftReg scoreRightReg valueRightReg
       mLeftReg mRightReg mMergedReg outReg : RegionName)
-    (Bk : Nat) : ComputeKernel := triton {
+    (Bk : Nat) : ComputeKernel :=
+    triton (scoreLeftReg : *fp32, valueLeftReg : *fp32, scoreRightReg : *fp32,
+      valueRightReg : *fp32, mLeftReg : *fp32, mRightReg : *fp32, mMergedReg : *fp32,
+      outReg : *fp32) {
   pid      := tl.program_id(0)
   offs     := pid * $(Bk) + tl.arange(0, $(Bk))
   s_left   := tl.load($(scoreLeftReg) + offs)
@@ -3074,7 +3088,9 @@ merge result for one output coordinate.
 
 def fa2ScalarTwoFragmentMergeKernel
     (mLeftReg lLeftReg oLeftReg mRightReg lRightReg oRightReg mMergedReg outReg : RegionName) :
-    ComputeKernel := triton {
+    ComputeKernel :=
+    triton (mLeftReg : *fp32, lLeftReg : *fp32, oLeftReg : *fp32, mRightReg : *fp32,
+      lRightReg : *fp32, oRightReg : *fp32, mMergedReg : *fp32, outReg : *fp32) {
   pid     := tl.program_id(0)
   m_left  := tl.load($(mLeftReg) + pid)
   l_left  := tl.load($(lLeftReg) + pid)

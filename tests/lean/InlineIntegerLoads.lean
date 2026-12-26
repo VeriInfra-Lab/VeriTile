@@ -11,8 +11,7 @@ namespace VeriTile.Tests.InlineIntegerLoads
 
 open VeriTile.Triton
 
-def source (U L : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32, L = tl.int64
+def source (U L : RegionName) : ComputeKernel := triton (U : *u32, L : *i64) {
   pid = tl.program_id(0)
   a = tl.load(U) + 1
   b = tl.load(U) - tl.load(U + 1)
@@ -77,13 +76,11 @@ example : signedCompare.surfaceBody[2]? = some (.assign .bool [] "h" (.alg
 
 /-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-example (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+example (U : RegionName) : ComputeKernel := triton (U : *u32) {
   a = tl.load(U) + -1
 }
 
-def unsignedCompare (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+def unsignedCompare (U : RegionName) : ComputeKernel := triton (U : *u32) {
   g = tl.load(U) > -1
   h = tl.maximum(tl.load(U), -1)
 }
@@ -101,8 +98,7 @@ example (U : RegionName) : (unsignedCompare U).surfaceBody[1]? = some (.assign .
 
 /-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-example (U : RegionName) : ComputeKernel := triton {
-  tl.region U = tl.uint32
+example (U : RegionName) : ComputeKernel := triton (U : *u32) {
   pid = tl.program_id(0)
   a = tl.where(pid > 0, tl.load(U), -1)
 }
