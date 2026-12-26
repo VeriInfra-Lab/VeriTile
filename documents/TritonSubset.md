@@ -2365,7 +2365,7 @@ no-op. The list is kept against that export list.
 | `tl.dot_scaled(...)` | Matrix product of two blocks in the OCP microscaling formats. | Needs the 4-bit format `e2m1`, decoding by bits with an `e8m0` scale, and one definition of the arithmetic: Triton documents the conversion before the product as backend-dependent and experimental. |
 | `tl.float8e4b15`, `tl.float8e4b8`, `tl.float8e5b16` | Three more 8-bit float formats. | Each has its own exponent bias, so its own set of representable values. A float type is a case of every definition and lemma of the library that splits on types; the two 8-bit formats it has (`tl.float8e4nv`, `tl.float8e5`) were added that way, and these three have not been. |
 | `tl.target_info` | Asks at compile time which backend is the target. | The model has no backend to ask. |
-| `tl.pointer_type`, `tl.pi32_t`, `tl.block_type`, `tl.constexpr_type`, `tl.tensor_descriptor`, `tl.tensor`, `tl.tuple`, `tl.slice`, `tl.void` | Type and class names of the language. | A pointer's element type is declared with `tl.region`; the others have no use inside a kernel body. |
+| `tl.pointer_type`, `tl.pi32_t`, `tl.block_type`, `tl.constexpr_type`, `tl.tensor_descriptor`, `tl.tensor`, `tl.tuple`, `tl.slice`, `tl.void` | Type and class names of the language. | A pointer's element type is written outside the body, in the header or the call signature; the others have no use inside a kernel body. |
 
 A name that is in neither this table nor a section above is meant to be
 accepted; if the DSL rejects it, that is a defect to report. Keyword arguments
