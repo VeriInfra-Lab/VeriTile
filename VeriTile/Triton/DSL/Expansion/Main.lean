@@ -1200,7 +1200,7 @@ partial def naturalBesideSignedNames (base branchEnv otherEnv : Env) : List Stri
     -- Only the binding that leaves the branch is compared.
     else match branchEnv.find? (fun binding => binding.1 == name) with
       | some (_, .nat, shape, _) =>
-          if (unsignedWidth? branchEnv ⟨(mkIdent (Name.mkSimple name)).raw⟩).isSome then none
+          if (envUnsignedWidth? branchEnv name).isSome then none
           else match otherEnv.find? (fun other => other.1 == name) with
             | some (_, .int, otherShape, _) =>
                 if envIsPythonInteger otherEnv name then
