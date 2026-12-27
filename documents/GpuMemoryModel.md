@@ -75,7 +75,8 @@ Within one symbolic program instance, memory is sequentially consistent:
 - a `tl.store` updates `BlockState.mem`;
 - a later `tl.load` from the same `RegionName` and offset observes that update;
 - masked stores leave masked-off lanes unchanged;
-- masked loads with `other=None` use `BlockState.undef` for masked-off lanes.
+- masked loads with `other=None` use `BlockState.undef` for masked-off lanes, on
+  every element type.
 
 This is the right abstraction for current per-program proofs. Whole-grid
 execution is only modeled as a theorem surface: `GridIndex` instantiates

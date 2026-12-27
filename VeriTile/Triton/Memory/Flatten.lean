@@ -29,15 +29,15 @@ Design notes:
   `RegionBounds`, and active-lane addresses below the extent are exactly
   what keeps the flat images of distinct regions from colliding.
 
-- Masked loads read `s.undef region offset` on inactive real lanes, and
-  inactive-lane offsets are *not* bounded by the safety contracts, so the
-  bridge assumes the default `undef = 0` (which every practical state uses);
-  the flattened state's `undef` is definitionally `0`.
+- A masked-off lane reads `s.undef region address`, and its address is *not*
+  bounded by the safety contracts, so in the flat space it may fall on another
+  region. The bridge therefore takes states whose undefined values depend on
+  the flat address alone (`UndefShared`). Every choice of undefined values in
+  the flat space comes from such a state.
 -/
 
 import VeriTile.Triton.Core
 import VeriTile.Triton.Semantics
-import VeriTile.Triton.Semantics.BlockPadding
 import VeriTile.Triton.Memory.Bounds
 
 namespace VeriTile.Triton
@@ -143,13 +143,13 @@ noncomputable def readFlat (s : BlockState) (o' : Nat) : MemCell :=
 /-- The flattened state: all listed regions' cells are laid out inside `flat`
 at their allocated intervals (values translated); every other flat offset and
 every other region reads as the default cell. Registers are translated
-pointwise; `pids`/`numPids` are preserved; `undef` is the default `0` (see the
-design note in the module docstring). -/
+pointwise; `pids`/`numPids` are preserved. An undefined lane keeps its value at
+the shifted address when `UndefShared` holds. -/
 noncomputable def flattenState (s : BlockState) : BlockState where
   mem := fun r' o' => if r' = A.flat then A.readFlat s o' else MemCell.real 0
   regs := A.trRegs s.regs
   pids := s.pids
-  undef := fun _ _ => 0
+  undef := fun _ address => s.undef A.flat (address - A.base A.flat)
   numPids := s.numPids
 
 /-- Reading the flat image of an in-bounds `(r, o)` sees the translated
@@ -162,6 +162,56 @@ theorem flattenState_mem_addr (hd : A.Disjoint) (s : BlockState)
   rw [if_pos rfl]
   unfold readFlat
   rw [A.decode_addr hd hr ho]
+
+/-- The value of an undefined lane depends on its flat address alone: two names
+of one address give one value. A state like this exists for every choice of
+undefined values in the flat space. -/
+def UndefShared (s : BlockState) : Prop :=
+  ∀ (r r' : RegionName) (z z' : Int),
+    (A.base r : Int) + z = A.base r' + z' → s.undef r z = s.undef r' z'
+
+/-- Every choice `g` of undefined values in the flat space is the choice of a
+flattened state, so a statement about all `UndefShared` states covers it. -/
+theorem undefShared_of_flat (s : BlockState) (g : Int → ℝ) :
+    let t := { s with undef := fun r z => g (A.base r + z) }
+    A.UndefShared t ∧ (A.flattenState t).undef A.flat = g :=
+  ⟨fun _ _ _ _ h => congrArg g h, funext fun z => congrArg g (by omega)⟩
+
+/-- States whose undefined lanes are zero satisfy `UndefShared`. -/
+theorem undefShared_of_zero {s : BlockState} (h : s.undef = fun _ _ => 0) :
+    A.UndefShared s := fun _ _ _ _ _ => by simp only [h]
+
+theorem flattenState_undef {s : BlockState} (hu : A.UndefShared s) (r : RegionName)
+    {z z' : Int} (h : z' = A.base r + z) :
+    (A.flattenState s).undef A.flat z' = s.undef r z :=
+  hu _ _ _ _ (by rw [h]; omega)
+
+/-- An undefined lane has the same value at the shifted address. -/
+theorem flattenState_unspecifiedValue {s : BlockState} (hu : A.UndefShared s)
+    {d : TileDType} (hdt : d ≠ .ptr ∧ d ≠ .blockPtr) (r : RegionName)
+    {z z' : Int} (h : z' = A.base r + z) :
+    (A.flattenState s).unspecifiedValue d A.flat z'
+      = A.trCarrier d (s.unspecifiedValue d r z) := by
+  cases d
+  all_goals first
+    | exact absurd rfl hdt.1
+    | exact absurd rfl hdt.2
+    | simp only [BlockState.unspecifiedValue, A.flattenState_undef hu r h]; rfl
+
+/-- Padding has the same value at the shifted address. -/
+theorem flattenState_paddingValue {s : BlockState} (hu : A.UndefShared s)
+    {d : TileDType} (hdt : d ≠ .ptr ∧ d ≠ .blockPtr) (padding : PaddingOption)
+    (r : RegionName) {z z' : Int} (h : z' = A.base r + z) :
+    (A.flattenState s).paddingValue d padding A.flat z'
+      = A.trCarrier d (s.paddingValue d padding r z) := by
+  cases padding with
+  | unspecified => exact A.flattenState_unspecifiedValue hu hdt r h
+  | zero | nan =>
+      cases d
+      all_goals first
+        | exact absurd rfl hdt.1
+        | exact absurd rfl hdt.2
+        | rfl
 
 /-! ## Syntax translation -/
 
@@ -1237,7 +1287,7 @@ membership in the allocation's region list (regions outside it have extent
 theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) :
     ∀ {d : TileDType} {sh : TileShape} (e : Op d sh) (s : BlockState),
-      e.SafeAt A.extent s → e.FlattenOk → s.undef = (fun _ _ => 0) →
+      e.SafeAt A.extent s → e.FlattenOk → A.UndefShared s →
       evalOp (A.flattenOp e) (A.flattenState s)
         = (evalOp e s).map A.trTile
   | _, _, .const c, s, _, _, _ => by
@@ -2207,11 +2257,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
               some (v.data PUnit.unit)) <;>
             simp [FlatAlloc.trTile, FlatAlloc.trCarrier_advance]
   | _, _, .load d mem mask padding, s, hms, hok, hu => by
-      have hnan : padding ≠ .nan := by
-        cases mem <;> cases mask <;> (simp only [Op.FlattenOk] at hok; exact hok.1)
-      rw [FlatAlloc.flattenOp_load (padding := padding),
-        evalOp_load_padding_of_undef_zero _ _ _ _ _ (show (A.flattenState s).undef = fun _ _ => 0 from rfl) hnan,
-        evalOp_load_padding_of_undef_zero _ _ _ _ _ hu hnan]
+      rw [FlatAlloc.flattenOp_load (padding := padding)]
       cases mem with
       | region r off =>
           cases mask with
@@ -2294,11 +2340,8 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           A.trCarrier_data hdt.1 hdt.2]
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        cases d
-                        all_goals first
-                          | exact absurd rfl hdt.1
-                          | exact absurd rfl hdt.2
-                          | simp [hu, FlatAlloc.flattenState, FlatAlloc.trCarrier]
+                        exact A.flattenState_unspecifiedValue hu hdt (Region.cast r)
+                          (by push_cast; rfl)
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
@@ -2446,11 +2489,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           A.trCarrier_data hdt.1 hdt.2]
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        cases d
-                        all_goals first
-                          | exact absurd rfl hdt.1
-                          | exact absurd rfl hdt.2
-                          | simp [hu, FlatAlloc.flattenState, FlatAlloc.trCarrier]
+                        exact A.flattenState_unspecifiedValue hu hdt (ps.data i).1 rfl
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
@@ -2551,8 +2590,9 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                     rw [A.flattenState_readMemValue hd s hreg hbound.2 d hdt,
                       A.trCarrier_data hdt.1 hdt.2]
                   · simp only [Bool.not_eq_true] at hib
-                    simp only [hib, Bool.false_eq_true, if_false, BlockState.paddingValue_zero]
-                    rw [A.trCarrier_data hdt.1 hdt.2]
+                    simp only [hib, Bool.false_eq_true, if_false]
+                    exact A.flattenState_paddingValue hu hdt padding _
+                      (A.trCarrier_blockPtr_address _ _)
           | mask m =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
@@ -2600,15 +2640,16 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           rw [A.flattenState_readMemValue hd s hreg hbound.2 d hdt,
                             A.trCarrier_data hdt.1 hdt.2]
                         · simp only [Bool.not_eq_true] at hib
-                          simp only [hib, Bool.false_eq_true, if_false, BlockState.paddingValue_zero]
-                          rw [A.trCarrier_data hdt.1 hdt.2]
+                          simp only [hib, Bool.false_eq_true, if_false]
+                          exact A.flattenState_paddingValue hu hdt padding _
+                            (A.trCarrier_blockPtr_address _ _)
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        cases d
-                        all_goals first
-                          | exact absurd rfl hdt.1
-                          | exact absurd rfl hdt.2
-                          | simp [hu, FlatAlloc.flattenState, FlatAlloc.trCarrier]
+                        split_ifs
+                        · exact A.flattenState_unspecifiedValue hu hdt _
+                            (A.trCarrier_blockPtr_address _ _)
+                        · exact A.flattenState_paddingValue hu hdt padding _
+                            (A.trCarrier_blockPtr_address _ _)
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
@@ -2667,8 +2708,9 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                                   d hdt,
                                 A.trCarrier_data hdt.1 hdt.2]
                             · simp only [Bool.not_eq_true] at hib
-                              simp only [hib, Bool.false_eq_true, if_false, BlockState.paddingValue_zero]
-                              rw [A.trCarrier_data hdt.1 hdt.2]
+                              simp only [hib, Bool.false_eq_true, if_false]
+                              exact A.flattenState_paddingValue hu hdt padding _
+                                (A.trCarrier_blockPtr_address _ _)
                           · simp only [Bool.not_eq_true] at hact
                             simp only [hact, Bool.false_eq_true, if_false]
                             rw [A.trCarrier_data hdt.1 hdt.2]
@@ -3470,7 +3512,7 @@ theorem rmwExtras_flatten (hd : A.Disjoint)
     (extra : Option (Op d sh)) (s : BlockState)
     (hms : extra.elim True (·.SafeAt A.extent s))
     (hok : extra.elim True (·.FlattenOk))
-    (hu : s.undef = (fun _ _ => 0)) :
+    (hu : A.UndefShared s) :
     rmwExtras (extra.map A.flattenOp) (A.flattenState s)
       = rmwExtras extra s := by
   cases extra with
@@ -3485,7 +3527,7 @@ theorem rmwActive_flatten (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0)
     {d : TileDType} {sh : TileShape} (mask : MaskOpt d sh) (s : BlockState)
     (hms : mask.SafeAt A.extent s) (hok : mask.FlattenOkC)
-    (hu : s.undef = (fun _ _ => 0)) :
+    (hu : A.UndefShared s) :
     rmwActive (A.flattenMask mask) (A.flattenState s) = rmwActive mask s := by
   cases mask with
   | none => rfl
@@ -3543,7 +3585,7 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
     (hact : rmwActive mask s = some act)
     (hmsmem : mem.SafeAt A.extent s) (hokmem : mem.FlattenOkC)
     (haddr : mem.ActiveAddressSafe A.extent s (mask.Active s))
-    (hu : s.undef = (fun _ _ => 0)) :
+    (hu : A.UndefShared s) :
     rmwDispatch op (A.flattenAccess mem) inputs extraFn act
         (A.flattenState s)
       = (rmwDispatch op mem inputs extraFn act s).map
@@ -3567,14 +3609,15 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
             (congrArg (foldAtomicRMWIndices op _ _ _ extraFn act _
                 (A.flattenState s))
               (funext fun i =>
-                BlockState.paddingValue_unspecified_of_undef_zero
-                  (A.flattenState s) s d _ _ _ _ rfl hu))
+                (A.flattenState_unspecifiedValue hu ⟨h1, h2⟩ (Region.cast r)
+                  (z := (offs.data i : Nat)) (by push_cast; rfl)).trans
+                  (A.trCarrier_data h1 h2 _)))
             (A.flattenState_foldAtomicRMW hd hcov op h1 h2
             (fun _ => (Region.cast r : RegionName)) (fun i => offs.data i)
             (fun i => inputs.data i) extraFn act
             (TileShape.allIndices sh) s
             (fun i => s.paddingValue d .unspecified (Region.cast r)
-              (offs.data i))
+              (Nat.cast (offs.data i)))
             (fun i _ hia =>
               haddr offs hoffs i (rmwActive_active hact hia)))
   | ptr p =>
@@ -3596,8 +3639,8 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
             (congrArg (foldAtomicRMWIndices op _ _ _ extraFn act _
                 (A.flattenState s))
               (funext fun i =>
-                BlockState.paddingValue_unspecified_of_undef_zero
-                  (A.flattenState s) s d _ (ps.data i).1 _ (ps.data i).2.toNat rfl hu)) ?_
+                (A.flattenState_unspecifiedValue hu ⟨h1, h2⟩ (ps.data i).1
+                  (z := (ps.data i).2) rfl).trans (A.trCarrier_data h1 h2 _))) ?_
           refine Eq.trans
             (foldAtomicRMWIndices_congr_active op (fun _ => A.flat) _
               (fun i => A.addr (ps.data i).1 (ps.data i).2.toNat) _ extraFn act
@@ -3608,7 +3651,7 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
             (fun i => inputs.data i) extraFn act
             (TileShape.allIndices sh) s
             (fun i => s.paddingValue d .unspecified (ps.data i).1
-              (ps.data i).2.toNat)
+              (ps.data i).2)
             (fun i _ hia =>
               (haddr.2 ps hps i (rmwActive_active hact hia)).2)
   | blockPtr p bc =>
@@ -3630,9 +3673,8 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
             (congrArg (foldAtomicRMWIndices op _ _ _ extraFn _ _
                 (A.flattenState s))
               (funext fun i =>
-                BlockState.paddingValue_unspecified_of_undef_zero
-                  (A.flattenState s) s d _ (ps.data i).region _
-                  ((ps.data i).address (TileShape.indexToList sh i)).toNat rfl hu)) ?_
+                (A.flattenState_unspecifiedValue hu ⟨h1, h2⟩ (ps.data i).region
+                  (A.trCarrier_blockPtr_address _ _)).trans (A.trCarrier_data h1 h2 _))) ?_
           refine Eq.trans
             (foldAtomicRMWIndices_congr_active op (fun _ => A.flat) _
               (fun i => A.addr (ps.data i).region
@@ -3652,7 +3694,7 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
               && (ps.data i).inBounds (TileShape.indexToList sh i) bc)
             (TileShape.allIndices sh) s
             (fun i => s.paddingValue d .unspecified (ps.data i).region
-              ((ps.data i).address (TileShape.indexToList sh i)).toNat)
+              ((ps.data i).address (TileShape.indexToList sh i)))
             (fun i _ hia => by
               simp only [Bool.and_eq_true] at hia
               exact (haddr.2 ps hps i (rmwActive_active hact hia.1) hia.2).2)
@@ -4560,7 +4602,7 @@ step. -/
 theorem FlatAlloc.stepStmt_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) :
     ∀ (st : Stmt) (s : BlockState),
-      st.TraceSafe A.extent s → st.FlattenOk → s.undef = (fun _ _ => 0) →
+      st.TraceSafe A.extent s → st.FlattenOk → A.UndefShared s →
       stepStmt (A.flattenStmt st) (A.flattenState s)
         = (stepStmt st s).map A.flattenState
   | .assign d sh n e, s, hms, hok, hu => by
@@ -5463,7 +5505,7 @@ theorem FlatAlloc.stepStmts_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) :
     ∀ (l : List Stmt) (s : BlockState),
       Stmt.TraceSafeList A.extent l s → StmtList.FlattenOk l →
-      s.undef = (fun _ _ => 0) →
+      A.UndefShared s →
       stepStmts (A.flattenStmts l) (A.flattenState s)
         = (stepStmts l s).map A.flattenState
   | [], s, _, _, _ => by
@@ -5476,8 +5518,10 @@ theorem FlatAlloc.stepStmts_flatten (A : FlatAlloc) (hd : A.Disjoint)
       cases h1 : stepStmt st s with
       | none => rfl
       | some s1 =>
-          have hu1 : s1.undef = (fun _ _ => 0) := by
-            rw [stepStmt_undef st s s1 hok.1 h1, hu]
+          have hu1 : A.UndefShared s1 := by
+            unfold FlatAlloc.UndefShared
+            rw [stepStmt_undef st s s1 hok.1 h1]
+            exact hu
           have hrest := hms.2
           rw [h1] at hrest
           replace hrest : Stmt.TraceSafeList A.extent rest s1 := hrest
@@ -5490,7 +5534,7 @@ theorem FlatAlloc.stepForLoopAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) :
     ∀ (idx : RegName) (start n : Nat) (body : List Stmt) (s : BlockState),
       Stmt.forLoopTraceSafe A.extent idx start n body s →
-      StmtList.FlattenOk body → s.undef = (fun _ _ => 0) →
+      StmtList.FlattenOk body → A.UndefShared s →
       stepForLoopAux idx start n (A.flattenStmts body) (A.flattenState s)
         = (stepForLoopAux idx start n body s).map A.flattenState
   | idx, start, n, body, s, hms, hok, hu => by
@@ -5508,7 +5552,8 @@ theorem FlatAlloc.stepForLoopAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
         cases h1 : stepStmts body (s.setReg idx .nat [] (Tile.scalar start)) with
         | none => rfl
         | some s1 =>
-            have hu1 : s1.undef = (fun _ _ => 0) := by
+            have hu1 : A.UndefShared s1 := by
+              unfold FlatAlloc.UndefShared
               rw [stepStmts_undef body _ s1 hok h1]
               exact hu
             rw [h1] at hnext
@@ -5526,7 +5571,7 @@ theorem FlatAlloc.stepForRangeAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
     ∀ (idx : RegName) (cur stop step : Nat) (body : List Stmt)
       (s : BlockState),
       Stmt.forRangeTraceSafe A.extent idx cur stop step body s →
-      StmtList.FlattenOk body → s.undef = (fun _ _ => 0) →
+      StmtList.FlattenOk body → A.UndefShared s →
       stepForRangeAux idx cur stop step (A.flattenStmts body)
           (A.flattenState s)
         = (stepForRangeAux idx cur stop step body s).map A.flattenState
@@ -5549,7 +5594,8 @@ theorem FlatAlloc.stepForRangeAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
           cases h1 : stepStmts body (s.setReg idx .nat [] (Tile.scalar cur)) with
           | none => rfl
           | some s1 =>
-              have hu1 : s1.undef = (fun _ _ => 0) := by
+              have hu1 : A.UndefShared s1 := by
+                unfold FlatAlloc.UndefShared
                 rw [stepStmts_undef body _ s1 hok h1]
                 exact hu
               rw [h1] at hnext
@@ -5566,7 +5612,7 @@ theorem FlatAlloc.stepForRangeIntAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
     ∀ (idx : RegName) (cur stop : Int) (step : Nat) (body : List Stmt)
       (s : BlockState),
       Stmt.forRangeIntTraceSafe A.extent idx cur stop step body s →
-      StmtList.FlattenOk body → s.undef = (fun _ _ => 0) →
+      StmtList.FlattenOk body → A.UndefShared s →
       stepForRangeIntAux idx cur stop step (A.flattenStmts body)
           (A.flattenState s)
         = (stepForRangeIntAux idx cur stop step body s).map A.flattenState
@@ -5589,7 +5635,8 @@ theorem FlatAlloc.stepForRangeIntAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
           cases h1 : stepStmts body (s.setReg idx .int [] (Tile.scalar cur)) with
           | none => rfl
           | some s1 =>
-              have hu1 : s1.undef = (fun _ _ => 0) := by
+              have hu1 : A.UndefShared s1 := by
+                unfold FlatAlloc.UndefShared
                 rw [stepStmts_undef body _ s1 hok h1]
                 exact hu
               rw [h1] at hnext
@@ -5604,7 +5651,7 @@ theorem FlatAlloc.stepForRangeIntAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
 theorem FlatAlloc.stepWhileAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (c : Op .bool []) (body : List Stmt)
     (n : Nat) (s : BlockState) (hms : Stmt.whileTraceSafe A.extent c body n s)
-    (hc : c.FlattenOk) (hok : StmtList.FlattenOk body) (hu : s.undef = (fun _ _ => 0)) :
+    (hc : c.FlattenOk) (hok : StmtList.FlattenOk body) (hu : A.UndefShared s) :
     stepWhileAux (A.flattenOp c) (A.flattenStmts body) n (A.flattenState s)
       = (stepWhileAux c body n s).map A.flattenState := by
   match n with
@@ -5628,7 +5675,8 @@ theorem FlatAlloc.stepWhileAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
             cases h2 : stepStmts body s with
             | none => rfl
             | some s1 =>
-                have hu1 : s1.undef = (fun _ _ => 0) := by
+                have hu1 : A.UndefShared s1 := by
+                  unfold FlatAlloc.UndefShared
                   rw [stepStmts_undef body _ s1 hok h2]
                   exact hu
                 simp only [h2] at hnext
@@ -6568,7 +6616,7 @@ a single flat address space. -/
 theorem FlatAlloc.exec_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (k : Kernel)
     (s : BlockState) (hms : k.TraceSafe A.extent s) (hok : k.FlattenOk)
-    (hu : s.undef = (fun _ _ => 0)) (hv : k.ShapesValid) :
+    (hu : A.UndefShared s) (hv : k.ShapesValid) :
     exec (A.flattenKernel k) (A.flattenState s)
       = (exec k s).map A.flattenState := by
   have hv' : (A.flattenKernel k).ShapesValid := A.shapesValid_flattenStmts k.body hv

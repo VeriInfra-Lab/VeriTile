@@ -730,9 +730,12 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
   | _, _, .load d mem mask padding, s₁, s₂, hag, hms => by
-      have hpv (dt : TileDType) (r : RegionName) (o : Nat) :
+      have hpv (dt : TileDType) (r : RegionName) (o : Int) :
           s₁.paddingValue dt padding r o = s₂.paddingValue dt padding r o :=
         BlockState.paddingValue_congr s₁ s₂ dt padding r o hag.undef
+      have hsv (dt : TileDType) (r : RegionName) (o : Int) :
+          s₁.unspecifiedValue dt r o = s₂.unspecifiedValue dt r o :=
+        BlockState.paddingValue_congr s₁ s₂ dt .unspecified r o hag.undef
       cases mem with
       | region r off =>
           cases mask with
@@ -773,7 +776,7 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                             ⟨ms, IHm.trans hm, hact⟩))
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        cases d <;> simp [hag.undef]
+                        simp only [hsv, hpv]
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               obtain ⟨hmsmem, ⟨hmm, hmo⟩, haddr⟩ := hms
@@ -846,7 +849,7 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                             ⟨ms, IHm.trans hm, hact⟩).2)
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        cases d <;> simp [hag.undef]
+                        simp only [hsv, hpv]
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               obtain ⟨hmsmem, ⟨hmm, hmo⟩, haddr⟩ := hms
@@ -932,7 +935,7 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                           simp only [hib, Bool.false_eq_true, if_false]
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        cases d <;> simp [hag.undef]
+                        simp only [hsv, hpv]
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               obtain ⟨hmsmem, ⟨hmm, hmo⟩, haddr⟩ := hms

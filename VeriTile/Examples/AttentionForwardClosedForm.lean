@@ -458,8 +458,8 @@ theorem load_ptr_mask_half {shape : TileShape}
   ext i
   have hcell : s.readMemValue .fp16 (ptrs.data i).1 (ptrs.data i).2.toNat
       = Ext.fin (readHalf s (ptrs.data i).1 (ptrs.data i).2.toNat) := hfin _ _
-  simp only [hcell, hundef]
-  cases hmi : masks.data i <;> simp [hmi] <;> rfl
+  simp only [hcell]
+  cases hmi : masks.data i <;> simp [hmi, hundef] <;> rfl
 
 /-- No-mask `.ptr` load (used for `q_scale`): reads `readMem` at each pointer. -/
 theorem load_ptr_none_real {shape : TileShape}

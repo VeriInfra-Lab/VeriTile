@@ -26,7 +26,7 @@ Loads and stores are checked only on lanes that can perform a memory access.
 - `MaskOpt.maskOther m other`: address safety follows the same active lanes as
   `mask`; inactive lanes take `other` and do not read memory.
 - Block-pointer `boundary_check`: lanes whose `BlockPtr.inBounds` check is
-  false are safe vacuously. Checked loads return zero/default padding and
+  false are safe vacuously. Checked loads return the padding value and
   checked stores skip the memory write.
 
 This matches the sequential operational semantics in `EvalOp.lean` and

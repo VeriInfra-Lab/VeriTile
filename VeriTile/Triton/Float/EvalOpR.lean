@@ -386,11 +386,12 @@ noncomputable def evalOpR (R : MachineModel) :
         some (v.data PUnit.unit))
       some ⟨fun i => (p.data i).advance ds⟩
   | .load dtype mem mask padding, s => do
-      let addr : TileIndex shape → RegionName × Nat × Bool ←
+      -- The cell a lane reads, its signed address, and whether it is in bounds.
+      let addr : TileIndex shape → RegionName × Nat × Int × Bool ←
         match mem with
         | .region region off => do
             let offsets ← evalOpR R off s
-            some fun i => (Region.cast region, offsets.data i, true)
+            some fun i => (Region.cast region, offsets.data i, (Nat.cast (offsets.data i) : Int), true)
         | .ptr ptr => do
             let ptrs ← evalOpR R ptr s
             let active : TileIndex shape → Bool ←
@@ -405,7 +406,7 @@ noncomputable def evalOpR (R : MachineModel) :
             if ptrs.ptrLanesValid active then
               some fun i =>
                 let p := ptrs.data i
-                (p.1, p.2.toNat, true)
+                (p.1, p.2.toNat, p.2, true)
             else none
         | .blockPtr ptr boundaryCheck => do
             let ptrs ← evalOpR R ptr s
@@ -422,28 +423,21 @@ noncomputable def evalOpR (R : MachineModel) :
               some fun i =>
                 let bp := ptrs.data i
                 let idx := TileShape.indexToList shape i
-                (bp.region, (bp.address idx).toNat, bp.inBounds idx boundaryCheck)
+                (bp.region, (bp.address idx).toNat, bp.address idx, bp.inBounds idx boundaryCheck)
             else none
       let read := fun i =>
-        let (region, offset, ok) := addr i
-        if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region offset
+        let (region, offset, address, ok) := addr i
+        if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region address
       match mask with
       | .none => some ⟨read⟩
       | .mask mask => do
           let masks ← evalOpR R mask s
           some ⟨fun i =>
-            let (region, offset, ok) := addr i
+            let (region, offset, address, ok) := addr i
             if masks.data i then
-              if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region offset
-            else
-              match dtype with
-              | .real => if ok then Ext.fin (s.undef region offset) else s.paddingValue .real padding region offset
-              | .fp32 => if ok then FloatDType.fp32.ofReal (s.undef region offset) else s.paddingValue .fp32 padding region offset
-              | .fp16 => if ok then FloatDType.fp16.ofReal (s.undef region offset) else s.paddingValue .fp16 padding region offset
-              | .bf16 => if ok then FloatDType.bf16.ofReal (s.undef region offset) else s.paddingValue .bf16 padding region offset
-              | .f8e4 => if ok then FloatDType.f8e4.ofReal (s.undef region offset) else s.paddingValue .f8e4 padding region offset
-              | .f8e5 => if ok then FloatDType.f8e5.ofReal (s.undef region offset) else s.paddingValue .f8e5 padding region offset
-              | dtype => BlockState.defaultCarrier dtype⟩
+              if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region address
+            else if ok then s.unspecifiedValue dtype region address
+            else s.paddingValue dtype padding region address⟩
       | .maskOther mask other => do
           let masks ← evalOpR R mask s
           let others ← evalOpR R other s

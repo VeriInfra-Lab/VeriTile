@@ -1872,7 +1872,7 @@ only on block-pointer `tl.load` / `tl.store`; it cannot be mixed with `mask` or
 an omitted or empty option gives out-of-bounds lanes the state's unspecified
 value (`PaddingOption.unspecified`), not zero; `"zero"` gives zero and `"nan"`
 gives NaN (rejected on an integer element type, as Triton rejects it). The flat-memory bridge (`FlattenOk`) excludes `"nan"` padding. A masked pointer load without `other` likewise
-leaves masked-off lanes unspecified.
+leaves masked-off lanes unspecified, on every element type.
 
 The executable checker rejects block-pointer metadata rank mismatches
 (`parentShape`, `blockShape`, `strides`, and `offsets` must have the same
@@ -1887,7 +1887,13 @@ Masked load semantics:
 - If `mask` is true, read memory.
 - If `mask` is false and `other` is supplied, return `other`.
 - If `mask` is false and `other` is omitted, Triton leaves the value
-  undefined; VeriTile models this through `BlockState.undef`.
+  undefined, on every element type. The lane then holds an unspecified value
+  of the state (`BlockState.unspecifiedValue`): a real number, an integer or a
+  Bool, never known to be 0. An i1 pointer loads a byte and compares it with 0,
+  so its undefined lane is either truth value. An unspecified integer is not
+  known to fit its element type; that adds values Triton cannot give, so what
+  holds for all of them holds in Triton. `io ⊨[M] f` holds for every value of
+  these lanes (`tests/lean/UndefinedLoadLanes.lean`).
 
 Masked store semantics:
 
@@ -2489,6 +2495,22 @@ rejected, not ignored.
   base, strides and offsets are signed, `tl.advance` is exact, an axis under
   `boundary_check` pads or skips the lanes before the tensor, and an access
   to a lane before the tensor that no check removes has no value.
+- **Two reads of one undefined lane.** A masked load without `other` and a
+  block-pointer load outside its tensor give an unspecified value that depends
+  on the address, so the same lane loaded twice has the same value, and an
+  unspecified float is a real number, not an infinity or NaN. Triton promises
+  neither. A theorem may use both, for example that such a float times 0 is 0.
+  *Why:* the undefined values are a function of the state, so that a kernel has
+  one result.
+- **Undefined lanes under the internal lemmas.** `io ⊨[M] f` and the lemmas
+  `Spec.Real (io ⊨ f)` for the same interfaces (`KernelIO₁`, `KernelIO₂`,
+  `KernelIO₃`, `KernelIO₁ₓ₂`, `KernelIO₃ₓ₂`, `MaskedKernelIO₁`,
+  `MaskedKernelIO₂`, `MaskedKernelIO₃ₓ₂`) hold for every value of the undefined
+  lanes. The other interfaces, and the rounded relations `⊨[R]`, take a launch
+  state in which every undefined lane is 0 (`s₀.undef = fun _ _ => 0`). A lemma
+  about them says nothing about another value.
+  *Why:* some of their kernels reduce over lanes the mask turns off, and their
+  result holds only when those lanes are 0.
 - **Alias analysis.** Regions with different names are different memory.
   *Why:* whether two arguments overlap is the caller's choice and is not
   visible in the kernel.

@@ -74,7 +74,7 @@ noncomputable def rmwDispatch
         (fun i => offsets.data i) (fun i => inputs.data i) extraFn active
         (TileShape.allIndices shape) s
         (fun i => s.paddingValue dtype .unspecified (Region.cast region)
-          (offsets.data i))
+          (Nat.cast (offsets.data i)))
   | .ptr ptr => do
       let ptrs ← evalOp ptr s
       if ptrs.ptrLanesValid active then
@@ -82,7 +82,7 @@ noncomputable def rmwDispatch
           (fun i => (ptrs.data i).2.toNat) (fun i => inputs.data i) extraFn active
           (TileShape.allIndices shape) s
           (fun i => s.paddingValue dtype .unspecified (ptrs.data i).1
-            (ptrs.data i).2.toNat)
+            (ptrs.data i).2)
       else none
   | .blockPtr ptr boundaryCheck => do
       let ptrs ← evalOp ptr s
@@ -96,7 +96,7 @@ noncomputable def rmwDispatch
               boundaryCheck)
           (TileShape.allIndices shape) s
           (fun i => s.paddingValue dtype .unspecified (ptrs.data i).region
-            ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)
+            ((ptrs.data i).address (TileShape.indexToList shape i)))
       else none
 
 /-- Commit the RMW's returned tile to the optional destination register. -/

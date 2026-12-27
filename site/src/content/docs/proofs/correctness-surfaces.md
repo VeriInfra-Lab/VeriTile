@@ -54,6 +54,10 @@ says that the kernel
 - leaves `f` in its output window;
 - leaves every other cell as it was, scratch windows excepted.
 
+It holds for every value of the lanes Triton leaves undefined, such as the
+masked-off lanes of a load without `other`. A kernel whose output depends on
+such a lane satisfies no `f`.
+
 The buffers may be exactly as long as the windows of `io`, so a kernel that
 reads one element more does not satisfy it, even when it drops the value
 (`tests/lean/SafetyInCorrectness.lean`). The statement is about one program:
