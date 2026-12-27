@@ -2,7 +2,9 @@
 
 `#` starts the table of one operation, `|` lists its columns, `=` gives the text
 of a code, and `>` is a row: an operand and one code for each column. `-` means
-that Triton rejects the kernel, `~` that it was not run. -/
+that Triton rejects the kernel, `!` that it compiles only where the optimizer
+removes the operation, `~` that it was not run because Python would need too
+much memory. -/
 namespace VeriTile.Tests.TypingRules
 
 def typingTables : String := "
@@ -155,35 +157,35 @@ def typingTables : String := "
 > uint16 agagagadaeagagahai----ajakakalaman--agagagag--agag--ag------------akakakalal--
 > uint32 ahahahahaeahahahai----ajakakalaman--ahahahah--ahah--ahahah--------akakakalal--
 > uint64 aiaiaiaiaiaiaiaiai----ajakakalaman--aiaiaiai--aiai--aiaiai--aiai--akakakalal--
-> fp8e4nv --------------------ajajakak--------------------------------------------------
-> fp8e5 ------------------aj--ajakak--------------------------------------------------
+> fp8e4nv ------------------!!ajajakak!!------!!!!!!!!!!!!!!!!!!!!!!!!!!!!--!!!!!!!!!!--
+> fp8e5 ------------------aj!!ajakak!!------!!!!!!!!!!!!!!!!!!!!!!!!!!!!--!!!!!!!!!!--
 > fp16 ajajajajajajajajajajajajajakal------ajajajajajajajajajajajajajaj--ajajajajaj--
 > bf16 akakakakakakakakakakakajaoakal------aoaoaoaoaoaoaoaoaoaoaoaoaoao--aoaoaoaoao--
 > fp32 akakakakakakakakakakakakakakal------akakakakakakakakakakakakakak--akakakakak--
-> fp64 alalalalalalalalal----alalalal------alalalalalalalalalalalalalal--alalalalal--
+> fp64 alalalalalalalalal!!!!alalalal------alalalalalalalalalalalalalal--alalalalal--
 > *int32 amamamamamamamamam------------------amamamamamamamamamamamamamam--------------
 > *fp32 ananananananananan------------------anananananananananananananan--------------
 > &fp32 ------------------------------------------------------------------------------
-> bool:1 aaabacadaeafagahai----ajaoakalaman--apaqaqaparasatauavawaxayazaAaBaCaDaEaCaF--
-> bool:0 aaabacadaeafagahai----ajaoakalaman--aqararaqaGaHaIaJaKaLaMaNaOaPaQaRaEaSaTaF--
-> int:0 adabacadaeafagahai----ajaoakalaman--aqararaqaGaHaIaJaKaLaMaNaOaPaQaRaEaSaTaF--
-> int:1 adabacadaeafagahai----ajaoakalaman--apaqaqaparasatauavawaxayazaAaBaCaDaEaCaF--
-> int:-1 adabacadae------------ajaoakalaman--araGaGaraUaVaWaXaYaZa0a1a2a3a4a5aSa6a5aF--
-> int:100 adabacadaeafagahai----ajaoakalaman--asaHaHasaVaIa7a8a9babbbcbdbebfbgbhbibgaF--
-> int:200 ad--acadaeafagahai----ajaoakalaman--ataIaIataWa7bjarbkblbmbnbobpbqbrbsbtbraF--
-> int:-200 ad--acadae------------ajaoakalaman--auaJaJauaXa8arbubvbwbxbybzbAbBbCbDbEbCaF--
-> int:40000 ad----adae--agahai----ajaoakalaman--avaKaKavaYa9bkbvbFbGbHbIbJbKbLbMbNbObMaF--
-> int:70000 ad----adae----ahai----ajaoakalaman--awaLaLawaZbablbwbGbPbQbRbSbTbUbVbWbXbVaF--
-> int:3000000000 ah------ae----ahai----ajaoakalaman--axaMaMaxa0bbbmbxbHbQbYarbZb0b1b2b3b4b2aF--
-> int:-3000000000 ae------ae------------ajaoakalaman--ayaNaNaya1bcbnbybIbRarb5b6b7b8b9cacbb9aF--
-> int:1099511627776 ae------ae------ai----ajaoakalaman--azaOaOaza2bdbobzbJbSbZb6cccdcecfcgchcfaF--
-> int:9223372036854775808 ai--------------ai----ajaoakalaman--aAaPaPaAa3bebpbAbKbTb0b7cdaQcicjcjcjcjaF--
+> bool:1 aaabacadaeafagahai!!!!ajaoakalaman--apaqaqaparasatauavawaxayazaAaBaCaDaEaCaF--
+> bool:0 aaabacadaeafagahai!!!!ajaoakalaman--aqararaqaGaHaIaJaKaLaMaNaOaPaQaRaEaSaTaF--
+> int:0 adabacadaeafagahai!!!!ajaoakalaman--aqararaqaGaHaIaJaKaLaMaNaOaPaQaRaEaSaTaF--
+> int:1 adabacadaeafagahai!!!!ajaoakalaman--apaqaqaparasatauavawaxayazaAaBaCaDaEaCaF--
+> int:-1 adabacadae--------!!!!ajaoakalaman--araGaGaraUaVaWaXaYaZa0a1a2a3a4a5aSa6a5aF--
+> int:100 adabacadaeafagahai!!!!ajaoakalaman--asaHaHasaVaIa7a8a9babbbcbdbebfbgbhbibgaF--
+> int:200 ad--acadaeafagahai!!!!ajaoakalaman--ataIaIataWa7bjarbkblbmbnbobpbqbrbsbtbraF--
+> int:-200 ad--acadae--------!!!!ajaoakalaman--auaJaJauaXa8arbubvbwbxbybzbAbBbCbDbEbCaF--
+> int:40000 ad----adae--agahai!!!!ajaoakalaman--avaKaKavaYa9bkbvbFbGbHbIbJbKbLbMbNbObMaF--
+> int:70000 ad----adae----ahai!!!!ajaoakalaman--awaLaLawaZbablbwbGbPbQbRbSbTbUbVbWbXbVaF--
+> int:3000000000 ah------ae----ahai!!!!ajaoakalaman--axaMaMaxa0bbbmbxbHbQbYarbZb0b1b2b3b4b2aF--
+> int:-3000000000 ae------ae--------!!!!ajaoakalaman--ayaNaNaya1bcbnbybIbRarb5b6b7b8b9cacbb9aF--
+> int:1099511627776 ae------ae------ai!!!!ajaoakalaman--azaOaOaza2bdbobzbJbSbZb6cccdcecfcgchcfaF--
+> int:9223372036854775808 ai--------------ai!!!!ajaoakalaman--aAaPaPaAa3bebpbAbKbTb0b7cdaQcicjcjcjcjaF--
 > int:18446744073709551616 ------------------------------------aBaQaQaBa4bfbqbBbLbUb1b8cecickclclclclaF--
-> float:0000000000000000 akakakakakakakakak----ajaoakal------aCaRaRaCa5bgbrbCbMbVb2b9cfcjclaRaEaSaTaF--
-> float:3fe0000000000000 akakakakakakakakak----ajaoakal------aDaEaEaDaSbhbsbDbNbWb3cacgcjclaEaCaRaEaF--
-> float:bfe0000000000000 akakakakakakakakak----ajaoakal------aEaSaSaEa6bibtbEbObXb4cbchcjclaSaRa5aSaF--
-> float:37a16c262777579c alalalalalalalalal----ajaoakal------aCaTaTaCa5bgbrbCbMbVb2b9cfcjclaTaEaScmaF--
-> float:7e37e43c8800759c alalalalalalalalal----ajaoakal------aFaFaFaFaFaFaFaFaFaFaFaFaFaFaFaFaFaFaFcn--
+> float:0000000000000000 akakakakakakakakak!!!!ajaoakal------aCaRaRaCa5bgbrbCbMbVb2b9cfcjclaRaEaSaTaF--
+> float:3fe0000000000000 akakakakakakakakak!!!!ajaoakal------aDaEaEaDaSbhbsbDbNbWb3cacgcjclaEaCaRaEaF--
+> float:bfe0000000000000 akakakakakakakakak!!!!ajaoakal------aEaSaSaEa6bibtbEbObXb4cbchcjclaSaRa5aSaF--
+> float:37a16c262777579c alalalalalalalalal!!!!ajaoakal------aCaTaTaCa5bgbrbCbMbVb2b9cfcjclaTaEaScmaF--
+> float:7e37e43c8800759c alalalalalalalalal!!!!ajaoakal------aFaFaFaFaFaFaFaFaFaFaFaFaFaFaFaFaFaFaFcn--
 > none ------------------------------------------------------------------------------
 # sub
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -407,35 +409,35 @@ def typingTables : String := "
 > uint16 agagagadaeagagahai----ajakakal------agagagag--agag--ag------------akakakalal--
 > uint32 ahahahahaeahahahai----ajakakal------ahahahah--ahah--ahahah--------akakakalal--
 > uint64 aiaiaiaiaiaiaiaiai----ajakakal------aiaiaiai--aiai--aiaiai--aiai--akakakalal--
-> fp8e4nv --------------------ajajakak----------amam------------------------am----------
-> fp8e5 ------------------aj--ajakak----------anan------------------------an----------
+> fp8e4nv ------------------!!ajajakak!!------!!amam!!!!!!!!!!!!!!!!!!!!!!--am!!!!!!!!--
+> fp8e5 ------------------aj!!ajakak!!------!!anan!!!!!!!!!!!!!!!!!!!!!!--an!!!!!!!!--
 > fp16 ajajajajajajajajajajajajajakal------ajajajajajajajajajajajajajaj--ajajajajaj--
 > bf16 akakakakakakakakakakakajaoakal------aoaoaoaoaoaoaoaoaoaoaoaoaoao--aoaoaoaoao--
 > fp32 akakakakakakakakakakakakakakal------akakakakakakakakakakakakakak--akakakakak--
-> fp64 alalalalalalalalal----alalalal------alalalalalalalalalalalalalal--alalalalal--
+> fp64 alalalalalalalalal!!!!alalalal------alalalalalalalalalalalalalal--alalalalal--
 > *int32 apaqarasataqarasat------------------apapasasasasasasasasasatatat--------------
 > *fp32 auavawaxayavawaxay------------------auauaxaxaxaxaxaxaxaxaxayayay--------------
 > &fp32 ------------------------------------------------------------------------------
-> bool:1 aaabacadaeafagahai----ajaoakal------azaAaAazaBaCaDaEaFaGaHaIaJaKaLaMaNaOaMaP--
-> bool:0 aaabacadaeafagahai----ajaoakal------aQazazaQaAaRaSaTaUaVaWaXaYaZa0a1a2aNa3aP--
-> int:0 adabacadaeafagahai----ajaoakal------aQazazaQaAaRaSaTaUaVaWaXaYaZa0a1a2aNa3aP--
-> int:1 adabacadaeafagahai----ajaoakal------azaAaAazaBaCaDaEaFaGaHaIaJaKaLaMaNaOaMaP--
-> int:-1 adabacadae------------ajaoakal------a4aQaQa4aza5a6a7a8a9babbbcbdbebfbga2bfaP--
-> int:100 adabacadaeafagahai----ajaoakal------bhbibibhbjazaRbkblbmbnbobpbqbrbsbtbubsaP--
-> int:200 ad--acadaeafagahai----ajaoakal------a7aTaTa7aEbiazbvbwbxbybzbAbBbCbDbEbFbDaP--
-> int:-200 ad--acadae------------ajaoakal------a6aSaSa6aDbGbHazbIbJbKbLbMbNbObPbQbRbPaP--
-> int:40000 ad----adae--agahai----ajaoakal------bSbTbTbSbUbVbWbXazbYbZb0b1b2b3b4b5b6b4aP--
-> int:70000 ad----adae----ahai----ajaoakal------b7b8b8b7b9cacbcccdazcecfcgchcicjckclcjaP--
-> int:3000000000 ah------ae----ahai----ajaoakal------bbaXaXbbaIcmbLbzcncoazcpcqcrcsctcucvctaP--
-> int:-3000000000 ae------ae------------ajaoakal------baaWaWbaaHcwbKbycxcyczazcAcBcCcDcEcFcDaP--
-> int:1099511627776 ae------ae------ai----ajaoakal------cGcHcHcGcIcJcKcLcMcNcOcPazcQcRcScTcUcSaP--
-> int:9223372036854775808 ai--------------ai----ajaoakal------cVcWcWcVcXcYcZc0c1c2c3c4c5azaZc6c6c6c6aP--
+> bool:1 aaabacadaeafagahai!!!!ajaoakal------azaAaAazaBaCaDaEaFaGaHaIaJaKaLaMaNaOaMaP--
+> bool:0 aaabacadaeafagahai!!!!ajaoakal------aQazazaQaAaRaSaTaUaVaWaXaYaZa0a1a2aNa3aP--
+> int:0 adabacadaeafagahai!!!!ajaoakal------aQazazaQaAaRaSaTaUaVaWaXaYaZa0a1a2aNa3aP--
+> int:1 adabacadaeafagahai!!!!ajaoakal------azaAaAazaBaCaDaEaFaGaHaIaJaKaLaMaNaOaMaP--
+> int:-1 adabacadae--------!!!!ajaoakal------a4aQaQa4aza5a6a7a8a9babbbcbdbebfbga2bfaP--
+> int:100 adabacadaeafagahai!!!!ajaoakal------bhbibibhbjazaRbkblbmbnbobpbqbrbsbtbubsaP--
+> int:200 ad--acadaeafagahai!!!!ajaoakal------a7aTaTa7aEbiazbvbwbxbybzbAbBbCbDbEbFbDaP--
+> int:-200 ad--acadae--------!!!!ajaoakal------a6aSaSa6aDbGbHazbIbJbKbLbMbNbObPbQbRbPaP--
+> int:40000 ad----adae--agahai!!!!ajaoakal------bSbTbTbSbUbVbWbXazbYbZb0b1b2b3b4b5b6b4aP--
+> int:70000 ad----adae----ahai!!!!ajaoakal------b7b8b8b7b9cacbcccdazcecfcgchcicjckclcjaP--
+> int:3000000000 ah------ae----ahai!!!!ajaoakal------bbaXaXbbaIcmbLbzcncoazcpcqcrcsctcucvctaP--
+> int:-3000000000 ae------ae--------!!!!ajaoakal------baaWaWbaaHcwbKbycxcyczazcAcBcCcDcEcFcDaP--
+> int:1099511627776 ae------ae------ai!!!!ajaoakal------cGcHcHcGcIcJcKcLcMcNcOcPazcQcRcScTcUcSaP--
+> int:9223372036854775808 ai--------------ai!!!!ajaoakal------cVcWcWcVcXcYcZc0c1c2c3c4c5azaZc6c6c6c6aP--
 > int:18446744073709551616 ------------------------------------c7c8c8c7c9dadbdcdddedfdgdhcWazdidididiaP--
-> float:0000000000000000 akakakakakakakakak----ajaoakal------bfa1a1bfaMdjbPbDdkdlcDctdmdndoa1a2aNa3aP--
-> float:3fe0000000000000 akakakakakakakakak----ajaoakal------a2aNaNa2aOdpbRbFdqdrcFcvdsdndoaNa1aMaNaP--
-> float:bfe0000000000000 akakakakakakakakak----ajaoakal------bga2a2bgaNdtbQbEdudvcEcudwdndoa2bfa1a2aP--
-> float:37a16c262777579c alalalalalalalalal----ajaoakal------bfdxdxbfaMdjbPbDdkdlcDctdmdndodxa2aNa1aP--
-> float:7e37e43c8800759c alalalalalalalalal----ajaoakal------dydydydydydydydydydydydydydydydydydydya1--
+> float:0000000000000000 akakakakakakakakak!!!!ajaoakal------bfa1a1bfaMdjbPbDdkdlcDctdmdndoa1a2aNa3aP--
+> float:3fe0000000000000 akakakakakakakakak!!!!ajaoakal------a2aNaNa2aOdpbRbFdqdrcFcvdsdndoaNa1aMaNaP--
+> float:bfe0000000000000 akakakakakakakakak!!!!ajaoakal------bga2a2bgaNdtbQbEdudvcEcudwdndoa2bfa1a2aP--
+> float:37a16c262777579c alalalalalalalalal!!!!ajaoakal------bfdxdxbfaMdjbPbDdkdlcDctdmdndodxa2aNa1aP--
+> float:7e37e43c8800759c alalalalalalalalal!!!!ajaoakal------dydydydydydydydydydydydydydydydydydydya1--
 > none ------------------------------------------------------------------------------
 # mul
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -672,35 +674,35 @@ def typingTables : String := "
 > uint16 agasaDaNaWa3aDbabb----bcbdbebf------aDaDaDaD--aDaD--aD------------bebebebfbf--
 > uint32 ahataEaOaXa4baaObg----bhbibjbk------aOaOaOaO--aOaO--aOaOaO--------bjbjbjbkbk--
 > uint64 aiauaFaPaYa5bbbgaY----blbmbnbo------aYaYaYaY--aYaY--aYaYaY--aYaY--bnbnbnbobo--
-> fp8e4nv --------------------bpbqbrbs--------bt----bt----------------------------------
-> fp8e5 ------------------bu--bvbwbx--------by----by----------------------------------
+> fp8e4nv ------------------!!bpbqbrbs!!------bt!!!!bt!!!!!!!!!!!!!!!!!!!!--!!!!!!!!!!--
+> fp8e5 ------------------bu!!bvbwbx!!------by!!!!by!!!!!!!!!!!!!!!!!!!!--!!!!!!!!!!--
 > fp16 ajavaGaQaZa6bcbhblbqbvbzbAbBbC------bzbzbzbzbzbzbzbzbzbzbzbzbzbz--bzbzbzbzbz--
 > bf16 bDbEbFbGbHbIbJbKbLbMbNbAbObPbQ------bObObObObObObObObObObObObObO--bObObObObO--
 > fp32 alaxaIaSa1a8bebjbnbsbxbBbPbRbS------bRbRbRbRbRbRbRbRbRbRbRbRbRbR--bRbRbRbRbR--
-> fp64 amayaJaTa2a9bfbkbo----bCbQbSbT------bTbTbTbTbTbTbTbTbTbTbTbTbTbT--bTbTbTbTbT--
+> fp64 amayaJaTa2a9bfbkbo!!!!bCbQbSbT------bTbTbTbTbTbTbTbTbTbTbTbTbTbT--bTbTbTbTbT--
 > *int32 ------------------------------------------------------------------------------
 > *fp32 ------------------------------------------------------------------------------
 > &fp32 ------------------------------------------------------------------------------
 > bool:1 aaanazaKaUaraDaOaYbtbybzbObRbT------bUbVbVbUbWbXbYbZb0b1b2b3b4b5b6b7b8b9cacb--
-> bool:0 aaanazaKaUaraDaOaY----bzbObRbT------bVbVbVbVbVbVbVbVbVbVbVbVbVbVbVb7b7ccb7b7--
-> int:0 adanazaKaUaraDaOaY----bzbObRbT------bVbVbVbVbVbVbVbVbVbVbVbVbVbVbVb7b7ccb7b7--
+> bool:0 aaanazaKaUaraDaOaY!!!!bzbObRbT------bVbVbVbVbVbVbVbVbVbVbVbVbVbVbVb7b7ccb7b7--
+> int:0 adanazaKaUaraDaOaY!!!!bzbObRbT------bVbVbVbVbVbVbVbVbVbVbVbVbVbVbVb7b7ccb7b7--
 > int:1 adanazaKaUaraDaOaYbtbybzbObRbT------bUbVbVbUbWbXbYbZb0b1b2b3b4b5b6b7b8b9cacb--
-> int:-1 adanazaKaU------------bzbObRbT------bWbVbVbWbUcdbZbYcecfb3b2cgchciccb9b8cjck--
-> int:100 adanazaKaUaraDaOaY----bzbObRbT------bXbVbVbXcdclcmcncocpcqcrcsctcub7cvcwcxcy--
-> int:200 ad--azaKaUaraDaOaY----bzbObRbT------bYbVbVbYbZcmb0ceczcAcBcCcDcucEb7cFcGcHcI--
-> int:-200 ad--azaKaU------------bzbObRbT------bZbVbVbZbYcnceb0cJcKcCcBcLcMcNcccGcFcOcP--
-> int:40000 ad----aKaU--aDaOaY----bzbObRbT------b0bVbVb0cecoczcJcQcRcScTcUcVcWb7cXcYcZc0--
-> int:70000 ad----aKaU----aOaY----bzbObRbT------b1bVbVb1cfcpcAcKcRc1c2c3c4c5c6b7c7c8c9da--
-> int:3000000000 ah------aU----aOaY----bzbObRbT------b2bVbVb2b3cqcBcCcSc2dbdcdddedfb7dgdhdidj--
-> int:-3000000000 ae------aU------------bzbObRbT------b3bVbVb3b2crcCcBcTc3dcdbdkdldmccdhdgdndo--
-> int:1099511627776 ae------aU------aY----bzbObRbT------b4bVbVb4cgcscDcLcUc4dddkdpdqdrb7dsdtdudj--
-> int:9223372036854775808 ai--------------aY----bzbObRbT------b5bVbVb5chctcucMcVc5dedldqdvdwb7dxdydzdj--
+> int:-1 adanazaKaU--------!!!!bzbObRbT------bWbVbVbWbUcdbZbYcecfb3b2cgchciccb9b8cjck--
+> int:100 adanazaKaUaraDaOaY!!!!bzbObRbT------bXbVbVbXcdclcmcncocpcqcrcsctcub7cvcwcxcy--
+> int:200 ad--azaKaUaraDaOaY!!!!bzbObRbT------bYbVbVbYbZcmb0ceczcAcBcCcDcucEb7cFcGcHcI--
+> int:-200 ad--azaKaU--------!!!!bzbObRbT------bZbVbVbZbYcnceb0cJcKcCcBcLcMcNcccGcFcOcP--
+> int:40000 ad----aKaU--aDaOaY!!!!bzbObRbT------b0bVbVb0cecoczcJcQcRcScTcUcVcWb7cXcYcZc0--
+> int:70000 ad----aKaU----aOaY!!!!bzbObRbT------b1bVbVb1cfcpcAcKcRc1c2c3c4c5c6b7c7c8c9da--
+> int:3000000000 ah------aU----aOaY!!!!bzbObRbT------b2bVbVb2b3cqcBcCcSc2dbdcdddedfb7dgdhdidj--
+> int:-3000000000 ae------aU--------!!!!bzbObRbT------b3bVbVb3b2crcCcBcTc3dcdbdkdldmccdhdgdndo--
+> int:1099511627776 ae------aU------aY!!!!bzbObRbT------b4bVbVb4cgcscDcLcUc4dddkdpdqdrb7dsdtdudj--
+> int:9223372036854775808 ai--------------aY!!!!bzbObRbT------b5bVbVb5chctcucMcVc5dedldqdvdwb7dxdydzdj--
 > int:18446744073709551616 ------------------------------------b6bVbVb6cicucEcNcWc6dfdmdrdwdAb7dBdCdDdj--
-> float:0000000000000000 alaxaIaSa1a8bebjbn----bzbObRbT------b7b7b7b7ccb7b7ccb7b7b7ccb7b7b7b7b7ccb7b7--
-> float:3fe0000000000000 alaxaIaSa1a8bebjbn----bzbObRbT------b8b7b7b8b9cvcFcGcXc7dgdhdsdxdBb7dEdFdGdH--
-> float:bfe0000000000000 alaxaIaSa1a8bebjbn----bzbObRbT------b9ccccb9b8cwcGcFcYc8dhdgdtdydCccdFdEdIdJ--
-> float:37a16c262777579c amayaJaTa2a9bfbkbo----bzbObRbT------cab7b7cacjcxcHcOcZc9didndudzdDb7dGdIdKdL--
-> float:7e37e43c8800759c amayaJaTa2a9bfbkbo----bzbObRbT------cbb7b7cbckcycIcPc0dadjdodjdjdjb7dHdJdLdj--
+> float:0000000000000000 alaxaIaSa1a8bebjbn!!!!bzbObRbT------b7b7b7b7ccb7b7ccb7b7b7ccb7b7b7b7b7ccb7b7--
+> float:3fe0000000000000 alaxaIaSa1a8bebjbn!!!!bzbObRbT------b8b7b7b8b9cvcFcGcXc7dgdhdsdxdBb7dEdFdGdH--
+> float:bfe0000000000000 alaxaIaSa1a8bebjbn!!!!bzbObRbT------b9ccccb9b8cwcGcFcYc8dhdgdtdydCccdFdEdIdJ--
+> float:37a16c262777579c amayaJaTa2a9bfbkbo!!!!bzbObRbT------cab7b7cacjcxcHcOcZc9didndudzdDb7dGdIdKdL--
+> float:7e37e43c8800759c amayaJaTa2a9bfbkbo!!!!bzbObRbT------cbb7b7cbckcycIcPc0dadjdodjdjdjb7dHdJdLdj--
 > none ------------------------------------------------------------------------------
 # truediv
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -1004,35 +1006,35 @@ def typingTables : String := "
 > uint16 ac--------aKaRaSaT----aUaVaWaX------aRaRaRaR--aRaR--aR------------aWaWaWaXaX--
 > uint32 ad--------aLaSaYaZ----a0a1a2a3------aYaYaYaY--aYaY--aYaYaY--------a2a2a2a3a3--
 > uint64 ae--------aMaTaZa4----a5a6a7a8------a4a4a4a4--a4a4--a4a4a4--a4a4--a7a7a7a8a8--
-> fp8e4nv ----------------------a9babb--------bc----bc----------------------------------
-> fp8e5 ----------------------bdbebf--------bg----bg----------------------------------
+> fp8e4nv ------------------!!!!a9babb!!------bc!!!!bc!!!!!!!!!!!!!!!!!!!!--!!!!!!!!!!--
+> fp8e5 ------------------!!!!bdbebf!!------bg!!!!bg!!!!!!!!!!!!!!!!!!!!--!!!!!!!!!!--
 > fp16 bhbibjbkblbmbnbobpbqbrbsbtbubv------bubububububububububububububu--bububububu--
 > bf16 bwbxbybzbAbBbCbDbEbFbGbHbIbJbK------bJbJbJbJbJbJbJbJbJbJbJbJbJbJ--bJbJbJbJbJ--
 > fp32 ahapawaCaHaPaWa2a7bbbfbubJbLbM------bLbLbLbLbLbLbLbLbLbLbLbLbLbL--bLbLbLbLbL--
-> fp64 aiaqaxaDaIaQaXa3a8----bvbKbMbN------bNbNbNbNbNbNbNbNbNbNbNbNbNbN--bNbNbNbNbN--
+> fp64 aiaqaxaDaIaQaXa3a8!!!!bvbKbMbN------bNbNbNbNbNbNbNbNbNbNbNbNbNbN--bNbNbNbNbN--
 > *int32 ------------------------------------------------------------------------------
 > *fp32 ------------------------------------------------------------------------------
 > &fp32 ------------------------------------------------------------------------------
-> bool:1 aaajarayaEaJaRaYa4----bubJbLbN------bO----bObPbQbRbSbTbUbVbWbXbYbZ--b0b1b2b3--
-> bool:0 aaajarayaEaJaRaYa4----bubJbLbN------b4----b4b5b4b4b5b4b4b4b5b4b4b4--b4b5b4b4--
-> int:0 --ajarayaEaJaRaYa4----bubJbLbN------b4----b4b5b4b4b5b4b4b4b5b4b4b4--b4b5b4b4--
-> int:1 --ajarayaEaJaRaYa4----bubJbLbN------bO----bObPbQbRbSbTbUbVbWbXbYbZ--b0b1b2b3--
-> int:-1 --ajarayaE------------bubJbLbN------bP----bPbOb6bSbRb7b8bWbVb9cacb--b1b0cccd--
-> int:100 --ajarayaEaJaRaYa4----bubJbLbN------ce----cecfbOcgchcicjckclcmcnco--cpcqcrcs--
-> int:200 ----arayaEaJaRaYa4----bubJbLbN------cp----cpcqb0bObPbRctcucvcwcxcn--cyczcAcB--
-> int:-200 ----arayaE------------bubJbLbN------cq----cqcpb1bPbObScCcvcucDcEcF--czcycGcH--
-> int:40000 ------ayaE--aRaYa4----bubJbLbN------cI----cIcJcycpcqbOcKcLcMcNcOcP--cQcRcScT--
-> int:70000 ------ayaE----aYa4----bubJbLbN------cU----cUcVcWcXcYcZbOc0c1c2c3c4--c5c6c7c8--
-> int:3000000000 ad------aE----aYa4----bubJbLbN------c9----c9dadbdcdddedfbObPdgdhdi--djdkdldm--
-> int:-3000000000 --------aE------------bubJbLbN------da----dac9dndddcdodpbPbOdqdrds--dkdjdtdu--
-> int:1099511627776 --------aE------a4----bubJbLbN------dv----dvdwdxdydzdAdBdCdDbOdEdF--dGdHdIdJ--
-> int:9223372036854775808 ae--------------a4----bubJbLbN------dK----dKdLdMdNdOdPdQdRdSdTbOcg--dUdVdWdX--
+> bool:1 aaajarayaEaJaRaYa4!!!!bubJbLbN------bO----bObPbQbRbSbTbUbVbWbXbYbZ--b0b1b2b3--
+> bool:0 aaajarayaEaJaRaYa4!!!!bubJbLbN------b4----b4b5b4b4b5b4b4b4b5b4b4b4--b4b5b4b4--
+> int:0 --ajarayaEaJaRaYa4!!!!bubJbLbN------b4----b4b5b4b4b5b4b4b4b5b4b4b4--b4b5b4b4--
+> int:1 --ajarayaEaJaRaYa4!!!!bubJbLbN------bO----bObPbQbRbSbTbUbVbWbXbYbZ--b0b1b2b3--
+> int:-1 --ajarayaE--------!!!!bubJbLbN------bP----bPbOb6bSbRb7b8bWbVb9cacb--b1b0cccd--
+> int:100 --ajarayaEaJaRaYa4!!!!bubJbLbN------ce----cecfbOcgchcicjckclcmcnco--cpcqcrcs--
+> int:200 ----arayaEaJaRaYa4!!!!bubJbLbN------cp----cpcqb0bObPbRctcucvcwcxcn--cyczcAcB--
+> int:-200 ----arayaE--------!!!!bubJbLbN------cq----cqcpb1bPbObScCcvcucDcEcF--czcycGcH--
+> int:40000 ------ayaE--aRaYa4!!!!bubJbLbN------cI----cIcJcycpcqbOcKcLcMcNcOcP--cQcRcScT--
+> int:70000 ------ayaE----aYa4!!!!bubJbLbN------cU----cUcVcWcXcYcZbOc0c1c2c3c4--c5c6c7c8--
+> int:3000000000 ad------aE----aYa4!!!!bubJbLbN------c9----c9dadbdcdddedfbObPdgdhdi--djdkdldm--
+> int:-3000000000 --------aE--------!!!!bubJbLbN------da----dac9dndddcdodpbPbOdqdrds--dkdjdtdu--
+> int:1099511627776 --------aE------a4!!!!bubJbLbN------dv----dvdwdxdydzdAdBdCdDbOdEdF--dGdHdIdJ--
+> int:9223372036854775808 ae--------------a4!!!!bubJbLbN------dK----dKdLdMdNdOdPdQdRdSdTbOcg--dUdVdWdX--
 > int:18446744073709551616 ------------------------------------dU----dUdVdYdMdZd0d1d2d3d4b0bO--d5d6d7d8--
-> float:0000000000000000 ahapawaCaHaPaWa2a7----bubJbLbN------b4----b4b5b4b4b5b4b4b4b5b4b4b4--b4b5b4b4--
-> float:3fe0000000000000 ahapawaCaHaPaWa2a7----bubJbLbN------cg----cgchbRcid9eaebecedeebZef--bObPegeh--
-> float:bfe0000000000000 ahapawaCaHaPaWa2a7----bubJbLbN------ch----chcgbSd9cieiejedecekcbel--bPbOemen--
-> float:37a16c262777579c aiaqaxaDaIaQaXa3a8----bubJbLbN------eo----eoepeqereseteuevewexeyez--eAeBbOb4--
-> float:7e37e43c8800759c aiaqaxaDaIaQaXa3a8----bubJbLbN------eC----eCeDeEeFeGeHeIeJeKeLeMeN--eOePeQbO--
+> float:0000000000000000 ahapawaCaHaPaWa2a7!!!!bubJbLbN------b4----b4b5b4b4b5b4b4b4b5b4b4b4--b4b5b4b4--
+> float:3fe0000000000000 ahapawaCaHaPaWa2a7!!!!bubJbLbN------cg----cgchbRcid9eaebecedeebZef--bObPegeh--
+> float:bfe0000000000000 ahapawaCaHaPaWa2a7!!!!bubJbLbN------ch----chcgbSd9cieiejedecekcbel--bPbOemen--
+> float:37a16c262777579c aiaqaxaDaIaQaXa3a8!!!!bubJbLbN------eo----eoepeqereseteuevewexeyez--eAeBbOb4--
+> float:7e37e43c8800759c aiaqaxaDaIaQaXa3a8!!!!bubJbLbN------eC----eCeDeEeFeGeHeIeJeKeLeMeN--eOePeQbO--
 > none ------------------------------------------------------------------------------
 # floordiv
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -1318,35 +1320,35 @@ def typingTables : String := "
 > uint16 ac--------acacadae----afafafag------acacacac--acac--ac------------afafafagag--
 > uint32 ad--------adadadae----afafafag------adadadad--adad--adadad--------afafafagag--
 > uint64 ae--------aeaeaeae----afafafag------aeaeaeae--aeae--aeaeae--aeae--afafafagag--
-> fp8e4nv --------------------alafafaf--------------------------------------------------
-> fp8e5 ------------------al--afafaf--------------------------------------------------
+> fp8e4nv ------------------!!alafafaf!!------!!!!!!!!!!!!!!!!!!!!!!!!!!!!--!!!!!!!!!!--
+> fp8e5 ------------------al!!afafaf!!------!!!!!!!!!!!!!!!!!!!!!!!!!!!!--!!!!!!!!!!--
 > fp16 afafafafafafafafafafafafafafag------afafafafafafafafafafafafafaf--afafafafaf--
 > bf16 afafafafafafafafafafafafafafag------afafafafafafafafafafafafafaf--afafafafaf--
 > fp32 afafafafafafafafafafafafafafag------afafafafafafafafafafafafafaf--afafafafaf--
-> fp64 agagagagagagagagag----agagagag------agagagagagagagagagagagagagag--agagagagag--
+> fp64 agagagagagagagagag!!!!agagagag------agagagagagagagagagagagagagag--agagagagag--
 > *int32 ------------------------------------------------------------------------------
 > *fp32 ------------------------------------------------------------------------------
 > &fp32 ------------------------------------------------------------------------------
-> bool:1 aaahaiajakabacadae----afafafag------am----amamananaoanananapananan--aqarasat--
-> bool:0 aaahaiajakabacadae----afafafag------am----amamamamamamamamamamamam--aqaraqaq--
-> int:0 --ahaiajakabacadae----afafafag------am----amamamamamamamamamamamam--aqaraqaq--
-> int:1 --ahaiajakabacadae----afafafag------am----amamananaoanananapananan--aqarasat--
-> int:-1 --ahaiajak------------afafafag------am----amamauavawaxayazawaAaBaC--aqaraDaE--
-> int:100 --ahaiajakabacadae----afafafag------am----amamamaFaGaFaFaFaHaFaFaF--aqaraIaJ--
-> int:200 ----aiajakabacadae----afafafag------am----amamamamamaKaKaKaLaKaKaK--aqaraMaN--
-> int:-200 ----aiajak------------afafafag------am----amamamamamaOaPaQaRaSaTaU--aqaraVaE--
-> int:40000 ------ajak--acadae----afafafag------am----amamamamamamaWaWaXaWaWaW--aqaraYaZ--
-> int:70000 ------ajak----adae----afafafag------am----amamamamama0ama1a2a1a1a1--aqara3a4--
-> int:3000000000 ad------ak----adae----afafafag------am----amamamamamama5amama6a6a6--aqara7a8--
-> int:-3000000000 --------ak------------afafafag------am----amamamamamama9amambabbbc--aqarbdaE--
-> int:1099511627776 --------ak------ae----afafafag------am----amambebfbgbhbibjbkamblbl--aqarbmbn--
-> int:9223372036854775808 ae--------------ae----afafafag------am----amambobobpbqbrbsbtamambu--aqarbvbw--
+> bool:1 aaahaiajakabacadae!!!!afafafag------am----amamananaoanananapananan--aqarasat--
+> bool:0 aaahaiajakabacadae!!!!afafafag------am----amamamamamamamamamamamam--aqaraqaq--
+> int:0 --ahaiajakabacadae!!!!afafafag------am----amamamamamamamamamamamam--aqaraqaq--
+> int:1 --ahaiajakabacadae!!!!afafafag------am----amamananaoanananapananan--aqarasat--
+> int:-1 --ahaiajak--------!!!!afafafag------am----amamauavawaxayazawaAaBaC--aqaraDaE--
+> int:100 --ahaiajakabacadae!!!!afafafag------am----amamamaFaGaFaFaFaHaFaFaF--aqaraIaJ--
+> int:200 ----aiajakabacadae!!!!afafafag------am----amamamamamaKaKaKaLaKaKaK--aqaraMaN--
+> int:-200 ----aiajak--------!!!!afafafag------am----amamamamamaOaPaQaRaSaTaU--aqaraVaE--
+> int:40000 ------ajak--acadae!!!!afafafag------am----amamamamamamaWaWaXaWaWaW--aqaraYaZ--
+> int:70000 ------ajak----adae!!!!afafafag------am----amamamamama0ama1a2a1a1a1--aqara3a4--
+> int:3000000000 ad------ak----adae!!!!afafafag------am----amamamamamama5amama6a6a6--aqara7a8--
+> int:-3000000000 --------ak--------!!!!afafafag------am----amamamamamama9amambabbbc--aqarbdaE--
+> int:1099511627776 --------ak------ae!!!!afafafag------am----amambebfbgbhbibjbkamblbl--aqarbmbn--
+> int:9223372036854775808 ae--------------ae!!!!afafafag------am----amambobobpbqbrbsbtamambu--aqarbvbw--
 > int:18446744073709551616 ------------------------------------am----amambxbxbybzbAbBbCamamam--aqarbDbE--
-> float:0000000000000000 afafafafafafafafaf----afafafag------aq----aqaraqaqaraqaqaqaraqaqaq--aqaraqaq--
-> float:3fe0000000000000 afafafafafafafafaf----afafafag------bF----bFbGbFbFbHbFbFbFbIbFbFbF--aqarbJbF--
-> float:bfe0000000000000 afafafafafafafafaf----afafafag------bF----bFbGbKbLbGbMbNbObGbPbwbE--aqarbQaE--
-> float:37a16c262777579c agagagagagagagagag----afafafag------bR----bRbSbRbRbTbRbRbRbUbRbRbR--bRbGaqbR--
-> float:7e37e43c8800759c agagagagagagagagag----afafafag------aq----aqarbVbWbXbYbZb0b1aqaqaq--aqarb2aq--
+> float:0000000000000000 afafafafafafafafaf!!!!afafafag------aq----aqaraqaqaraqaqaqaraqaqaq--aqaraqaq--
+> float:3fe0000000000000 afafafafafafafafaf!!!!afafafag------bF----bFbGbFbFbHbFbFbFbIbFbFbF--aqarbJbF--
+> float:bfe0000000000000 afafafafafafafafaf!!!!afafafag------bF----bFbGbKbLbGbMbNbObGbPbwbE--aqarbQaE--
+> float:37a16c262777579c agagagagagagagagag!!!!afafafag------bR----bRbSbRbRbTbRbRbRbUbRbRbR--bRbGaqbR--
+> float:7e37e43c8800759c agagagagagagagagag!!!!afafafag------aq----aqarbVbWbXbYbZb0b1aqaqaq--aqarb2aq--
 > none ------------------------------------------------------------------------------
 # and
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -1669,101 +1671,125 @@ def typingTables : String := "
 > none ------------------------------------------------------------------------------
 # shl
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
-= a int1 | shli i1
-= b int8 | shli i8
-= c int16 | shli i16
-= d int32 | shli i32
-= e int64 | shli i64
-= f uint8 | shli i8
-= g uint16 | shli i16
-= h uint32 | shli i32
-= i uint64 | shli i64
-= j K int:2
-= k K int:1
-= l K int:1267650600228229401496703205376
-= m K int:1606938044258990275541962092341162602522202993782792835301376
-= n K int:0
-= o K int:-2
-= p K int:-1
-= q K int:-1267650600228229401496703205376
-= r K int:-1606938044258990275541962092341162602522202993782792835301376
-= s K int:200
-= t K int:100
-= u K int:126765060022822940149670320537600
-= v K int:160693804425899027554196209234116260252220299378279283530137600
-= w K int:400
-= x K int:253530120045645880299340641075200
-= y K int:321387608851798055108392418468232520504440598756558567060275200
-= z K int:-400
-= A K int:-200
-= B K int:-253530120045645880299340641075200
-= C K int:-321387608851798055108392418468232520504440598756558567060275200
-= D K int:80000
-= E K int:40000
-= F K int:50706024009129176059868128215040000
-= G K int:64277521770359611021678483693646504100888119751311713412055040000
-= H K int:140000
-= I K int:70000
-= J K int:88735542015976058104769224376320000
-= K K int:112485663098129319287937346463881382176554209564795498471096320000
-= L K int:6000000000
-= M K int:3000000000
-= N K int:3802951800684688204490109616128000000000
-= O K int:4820814132776970826625886277023487807566608981348378505904128000000000
-= P K int:-6000000000
-= Q K int:-3000000000
-= R K int:-3802951800684688204490109616128000000000
-= S K int:-4820814132776970826625886277023487807566608981348378505904128000000000
-= T K int:2199023255552
-= U K int:1099511627776
-= V K int:1393796574908163946345982392040522594123776
-= W K int:1766847064778384329583297500742918515827483896875618958121606201292619776
-= X K int:18446744073709551616
-= Y K int:9223372036854775808
-= Z K int:11692013098647223345629478661730264157247460343808
-= 0 K int:14821387422376473014217086081112052205218558037201992197050570753012880593911808
-= 1 K int:36893488147419103232
-= 2 K int:23384026197294446691258957323460528314494920687616
-= 3 K int:29642774844752946028434172162224104410437116074403984394101141506025761187823616
-> int1 abcdefghi---------aaddddddddheei-------
-> int8 bbcdefghi---------bbbbbb---------------
-> int16 cccdecghi---------cccccccc-------------
-> int32 ddddeddhi---------dddddddddd-----------
-> int64 eeeeeeeei---------eeeeeeeeeeeee--------
-> uint8 ffcdefghi---------ffff-ff--------------
-> uint16 gggdegghi---------gggg-gg-g------------
-> uint32 hhhhehhhi---------hhhh-hh-hhh----------
-> uint64 iiiiiiiii---------iiii-ii-iii-ii-------
-> fp8e4nv ---------------------------------------
-> fp8e5 ---------------------------------------
-> fp16 ---------------------------------------
-> bf16 ---------------------------------------
-> fp32 ---------------------------------------
-> fp64 ---------------------------------------
-> *int32 ---------------------------------------
-> *fp32 ---------------------------------------
-> &fp32 ---------------------------------------
-> bool:1 abcdefghi---------jkkj-lm-~~~-~~~------
-> bool:0 abcdefghi---------nnnn-nn-~~~-~~~------
-> int:0 dbcdefghi---------nnnn-nn-~~~-~~~------
-> int:1 dbcdefghi---------jkkj-lm-~~~-~~~------
-> int:-1 dbcde-------------oppo-qr-~~~-~~~------
-> int:100 dbcdefghi---------stts-uv-~~~-~~~------
-> int:200 d-cdefghi---------wssw-xy-~~~-~~~------
-> int:-200 d-cde-------------zAAz-BC-~~~-~~~------
-> int:40000 d--de-ghi---------DEED-FG-~~~-~~~------
-> int:70000 d--de--hi---------HIIH-JK-~~~-~~~------
-> int:3000000000 h---e--hi---------LMML-NO-~~~-~~~------
-> int:-3000000000 e---e-------------PQQP-RS-~~~-~~~------
-> int:1099511627776 e---e---i---------TUUT-VW-~~~-~~~------
-> int:9223372036854775808 i-------i---------XYYX-Z0-~~~-~~~------
-> int:18446744073709551616 ------------------1XX1-23-~~~-~~~------
-> float:0000000000000000 --------------------------~~~-~~~------
-> float:3fe0000000000000 --------------------------~~~-~~~------
-> float:bfe0000000000000 --------------------------~~~-~~~------
-> float:37a16c262777579c --------------------------~~~-~~~------
-> float:7e37e43c8800759c --------------------------~~~-~~~------
-> none --------------------------~~~-~~~------
+= aa int1 | shli i1
+= ab int8 | shli i8
+= ac int16 | shli i16
+= ad int32 | shli i32
+= ae int64 | shli i64
+= af uint8 | shli i8
+= ag uint16 | shli i16
+= ah uint32 | shli i32
+= ai uint64 | shli i64
+= aj K int:2
+= ak K int:1
+= al K int:1267650600228229401496703205376
+= am K int:1606938044258990275541962092341162602522202993782792835301376
+= an K long:40001:0
+= ao K long:70001:0
+= ap K int:0
+= aq K int:-2
+= ar K int:-1
+= as K int:-1267650600228229401496703205376
+= at K int:-1606938044258990275541962092341162602522202993782792835301376
+= au K long:-40001:0
+= av K long:-70001:0
+= aw K int:200
+= ax K int:100
+= ay K int:126765060022822940149670320537600
+= az K int:160693804425899027554196209234116260252220299378279283530137600
+= aA K long:40007:0
+= aB K long:70007:0
+= aC K int:400
+= aD K int:253530120045645880299340641075200
+= aE K int:321387608851798055108392418468232520504440598756558567060275200
+= aF K long:40008:0
+= aG K long:70008:0
+= aH K int:-400
+= aI K int:-200
+= aJ K int:-253530120045645880299340641075200
+= aK K int:-321387608851798055108392418468232520504440598756558567060275200
+= aL K long:-40008:0
+= aM K long:-70008:0
+= aN K int:80000
+= aO K int:40000
+= aP K int:50706024009129176059868128215040000
+= aQ K int:64277521770359611021678483693646504100888119751311713412055040000
+= aR K long:40016:0
+= aS K long:70016:0
+= aT K int:140000
+= aU K int:70000
+= aV K int:88735542015976058104769224376320000
+= aW K int:112485663098129319287937346463881382176554209564795498471096320000
+= aX K long:40017:0
+= aY K long:70017:0
+= aZ K int:6000000000
+= a0 K int:3000000000
+= a1 K int:3802951800684688204490109616128000000000
+= a2 K int:4820814132776970826625886277023487807566608981348378505904128000000000
+= a3 K long:40032:0
+= a4 K long:70032:0
+= a5 K int:-6000000000
+= a6 K int:-3000000000
+= a7 K int:-3802951800684688204490109616128000000000
+= a8 K int:-4820814132776970826625886277023487807566608981348378505904128000000000
+= a9 K long:-40032:0
+= ba K long:-70032:0
+= bb K int:2199023255552
+= bc K int:1099511627776
+= bd K int:1393796574908163946345982392040522594123776
+= be K int:1766847064778384329583297500742918515827483896875618958121606201292619776
+= bf K long:40041:0
+= bg K long:70041:0
+= bh K int:18446744073709551616
+= bi K int:9223372036854775808
+= bj K int:11692013098647223345629478661730264157247460343808
+= bk K long:264:0
+= bl K long:40064:0
+= bm K long:70064:0
+= bn K int:36893488147419103232
+= bo K int:23384026197294446691258957323460528314494920687616
+= bp K long:265:0
+= bq K long:40065:0
+= br K long:70065:0
+> int1 aaabacadaeafagahai------------------aaaaadadadadadadadadahaeaeai--------------
+> int8 ababacadaeafagahai------------------abababababab------------------------------
+> int16 acacacadaeacagahai------------------acacacacacacacac--------------------------
+> int32 adadadadaeadadahai------------------adadadadadadadadadad----------------------
+> int64 aeaeaeaeaeaeaeaeai------------------aeaeaeaeaeaeaeaeaeaeaeaeae----------------
+> uint8 afafacadaeafagahai------------------afafafaf--afaf----------------------------
+> uint16 agagagadaeagagahai------------------agagagag--agag--ag------------------------
+> uint32 ahahahahaeahahahai------------------ahahahah--ahah--ahahah--------------------
+> uint64 aiaiaiaiaiaiaiaiai------------------aiaiaiai--aiai--aiaiai--aiai--------------
+> fp8e4nv ------------------------------------------------------------------------------
+> fp8e5 ------------------------------------------------------------------------------
+> fp16 ------------------------------------------------------------------------------
+> bf16 ------------------------------------------------------------------------------
+> fp32 ------------------------------------------------------------------------------
+> fp64 ------------------------------------------------------------------------------
+> *int32 ------------------------------------------------------------------------------
+> *fp32 ------------------------------------------------------------------------------
+> &fp32 ------------------------------------------------------------------------------
+> bool:1 aaabacadaeafagahai------------------ajakakaj--alam--anao~~--~~----------------
+> bool:0 aaabacadaeafagahai------------------apapapap--apap--apapap--apapap------------
+> int:0 adabacadaeafagahai------------------apapapap--apap--apapap--apapap------------
+> int:1 adabacadaeafagahai------------------ajakakaj--alam--anao~~--~~----------------
+> int:-1 adabacadae--------------------------aqararaq--asat--auav~~--~~----------------
+> int:100 adabacadaeafagahai------------------awaxaxaw--ayaz--aAaB~~--~~----------------
+> int:200 ad--acadaeafagahai------------------aCawawaC--aDaE--aFaG~~--~~----------------
+> int:-200 ad--acadae--------------------------aHaIaIaH--aJaK--aLaM~~--~~----------------
+> int:40000 ad----adae--agahai------------------aNaOaOaN--aPaQ--aRaS~~--~~----------------
+> int:70000 ad----adae----ahai------------------aTaUaUaT--aVaW--aXaY~~--~~----------------
+> int:3000000000 ah------ae----ahai------------------aZa0a0aZ--a1a2--a3a4~~--~~----------------
+> int:-3000000000 ae------ae--------------------------a5a6a6a5--a7a8--a9ba~~--~~----------------
+> int:1099511627776 ae------ae------ai------------------bbbcbcbb--bdbe--bfbg~~--~~----------------
+> int:9223372036854775808 ai--------------ai------------------bhbibibh--bjbk--blbm~~--~~----------------
+> int:18446744073709551616 ------------------------------------bnbhbhbn--bobp--bqbr~~--~~----------------
+> float:0000000000000000 ------------------------------------------------------------------------------
+> float:3fe0000000000000 ------------------------------------------------------------------------------
+> float:bfe0000000000000 ------------------------------------------------------------------------------
+> float:37a16c262777579c ------------------------------------------------------------------------------
+> float:7e37e43c8800759c ------------------------------------------------------------------------------
+> none ------------------------------------------------------------------------------
 # shr
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
 = a int1 | shrui i1
@@ -1962,12 +1988,12 @@ def typingTables : String := "
 > uint16 agasaDaNaWa3aDbabb----bcbdbebf------agagaNaNaNaNaNaNaNaNbaaWaWbb--bebebebfbf--
 > uint32 ahataEaOaXa4baaObg----bhbibjbk------ahahaOaOaOaOaOaOaOaOaOaXaXbg--bjbjbjbkbk--
 > uint64 aiauaFaPaYa5bbbgaY----blbmbnbo------aiaiaPaPaPaPaPaPaPaPbgaYaYaY--bnbnbnbobo--
-> fp8e4nv --------------------bpbqbrbs--------------------------------------bsbsbs------
-> fp8e5 ------------------bt--bubvbw--------------------------------------bwbwbw------
+> fp8e4nv ------------------!!bpbqbrbs!!------------------------------------bsbsbs!!!!--
+> fp8e5 ------------------bt!!bubvbw!!------------------------------------bwbwbw!!!!--
 > fp16 ajavaGaQaZa6bcbhblbqbubxbybzbA------ajajaQaQaQaQaQaQaQaQbhaZaZbl--bzbzbzbAbA--
 > bf16 bBbCbDbEbFbGbHbIbJbKbLbybMbNbO------bBbBbEbEbEbEbEbEbEbEbIbFbFbJ--bNbNbNbObO--
 > fp32 alaxaIaSa1a8bebjbnbsbwbzbNbPbQ------alalaSaSaSaSaSaSaSaSbja1a1bn--bPbPbPbQbQ--
-> fp64 amayaJaTa2a9bfbkbo----bAbObQbR------amamaTaTaTaTaTaTaTaTbka2a2bo--bQbQbQbRbR--
+> fp64 amayaJaTa2a9bfbkbo!!!!bAbObQbR------amamaTaTaTaTaTaTaTaTbka2a2bo--bQbQbQbRbR--
 > *int32 ------------------------------------------------------------------------------
 > *fp32 ------------------------------------------------------------------------------
 > &fp32 ------------------------------------------------------------------------------
@@ -1989,8 +2015,8 @@ def typingTables : String := "
 > float:0000000000000000 alaxaIaSa1a8bebjbnbsbwbzbNbPbQ------bTbSbSbTbSbTbTbSbTbTbTbSbTbTbTbSbTbSbTbT--
 > float:3fe0000000000000 alaxaIaSa1a8bebjbnbsbwbzbNbPbQ------bTbSbSbTbSbTbTbSbTbTbTbSbTbTbTbSbSbSbSbT--
 > float:bfe0000000000000 alaxaIaSa1a8bebjbnbsbwbzbNbPbQ------bTbTbTbTbSbTbTbSbTbTbTbSbTbTbTbTbTbSbTbT--
-> float:37a16c262777579c amayaJaTa2a9bfbkbo----bAbObQbR------bTbSbSbTbSbTbTbSbTbTbTbSbTbTbTbSbTbSbSbT--
-> float:7e37e43c8800759c amayaJaTa2a9bfbkbo----bAbObQbR------bSbSbSbSbSbSbSbSbSbSbSbSbSbSbSbSbSbSbSbS--
+> float:37a16c262777579c amayaJaTa2a9bfbkbo!!!!bAbObQbR------bTbSbSbTbSbTbTbSbTbTbTbSbTbTbTbSbTbSbSbT--
+> float:7e37e43c8800759c amayaJaTa2a9bfbkbo!!!!bAbObQbR------bSbSbSbSbSbSbSbSbSbSbSbSbSbSbSbSbSbSbSbS--
 > none ------------------------------------------------------------------------------
 # le
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2018,12 +2044,12 @@ def typingTables : String := "
 > uint16 gggdegghi--jkkl---ggddddddddheei-kkkll-
 > uint32 hhhhehhhi--jkkl---hhhhhhhhhhheei-kkkll-
 > uint64 iiiiiiiii--jkkl---iiiiiiiiiiiiii-kkkll-
-> fp8e4nv ----------jjkk-------------------kkk---
-> fp8e5 ---------j-jkk-------------------kkk---
+> fp8e4nv ---------!jjkk!------------------kkk!!-
+> fp8e5 ---------j!jkk!------------------kkk!!-
 > fp16 jjjjjjjjjjjjjkl---jjjjjjjjjjjjjj-kkkll-
 > bf16 kkkkkkkkkkkjmkl---kkkkkkkkkkkkkk-kkkll-
 > fp32 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
-> fp64 lllllllll--llll---llllllllllllll-lllll-
+> fp64 lllllllll!!llll---llllllllllllll-lllll-
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
@@ -2045,8 +2071,8 @@ def typingTables : String := "
 > float:0000000000000000 kkkkkkkkkkkkkkl---nnnnonnonnnonnnnnonn-
 > float:3fe0000000000000 kkkkkkkkkkkkkkl---noononnonnnonnnonoon-
 > float:bfe0000000000000 kkkkkkkkkkkkkkl---nnnnonnonnnonnnnnnnn-
-> float:37a16c262777579c lllllllll--llll---noononnonnnonnnononn-
-> float:7e37e43c8800759c lllllllll--llll---ooooooooooooooooooon-
+> float:37a16c262777579c lllllllll!!llll---noononnonnnonnnononn-
+> float:7e37e43c8800759c lllllllll!!llll---ooooooooooooooooooon-
 > none ---------------------------------------
 # gt
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2074,12 +2100,12 @@ def typingTables : String := "
 > uint16 gggdegghi--jkkl---ggddddddddheei-kkkll-
 > uint32 hhhhehhhi--jkkl---hhhhhhhhhhheei-kkkll-
 > uint64 iiiiiiiii--jkkl---iiiiiiiiiiiiii-kkkll-
-> fp8e4nv ----------jjkk-------------------kkk---
-> fp8e5 ---------j-jkk-------------------kkk---
+> fp8e4nv ---------!jjkk!------------------kkk!!-
+> fp8e5 ---------j!jkk!------------------kkk!!-
 > fp16 jjjjjjjjjjjjjkl---jjjjjjjjjjjjjj-kkkll-
 > bf16 kkkkkkkkkkkjmkl---kkkkkkkkkkkkkk-kkkll-
 > fp32 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
-> fp64 lllllllll--llll---llllllllllllll-lllll-
+> fp64 lllllllll!!llll---llllllllllllll-lllll-
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
@@ -2101,8 +2127,8 @@ def typingTables : String := "
 > float:0000000000000000 kkkkkkkkkkkkkkl---nnnnonnonnnonnnnnonn-
 > float:3fe0000000000000 kkkkkkkkkkkkkkl---noononnonnnonnnonoon-
 > float:bfe0000000000000 kkkkkkkkkkkkkkl---nnnnonnonnnonnnnnnnn-
-> float:37a16c262777579c lllllllll--llll---noononnonnnonnnononn-
-> float:7e37e43c8800759c lllllllll--llll---ooooooooooooooooooon-
+> float:37a16c262777579c lllllllll!!llll---noononnonnnonnnononn-
+> float:7e37e43c8800759c lllllllll!!llll---ooooooooooooooooooon-
 > none ---------------------------------------
 # ge
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2130,12 +2156,12 @@ def typingTables : String := "
 > uint16 gggdegghi--jkkl---ggddddddddheei-kkkll-
 > uint32 hhhhehhhi--jkkl---hhhhhhhhhhheei-kkkll-
 > uint64 iiiiiiiii--jkkl---iiiiiiiiiiiiii-kkkll-
-> fp8e4nv ----------jjkk-------------------kkk---
-> fp8e5 ---------j-jkk-------------------kkk---
+> fp8e4nv ---------!jjkk!------------------kkk!!-
+> fp8e5 ---------j!jkk!------------------kkk!!-
 > fp16 jjjjjjjjjjjjjkl---jjjjjjjjjjjjjj-kkkll-
 > bf16 kkkkkkkkkkkjmkl---kkkkkkkkkkkkkk-kkkll-
 > fp32 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
-> fp64 lllllllll--llll---llllllllllllll-lllll-
+> fp64 lllllllll!!llll---llllllllllllll-lllll-
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
@@ -2157,8 +2183,8 @@ def typingTables : String := "
 > float:0000000000000000 kkkkkkkkkkkkkkl---onnonoonooonooononoo-
 > float:3fe0000000000000 kkkkkkkkkkkkkkl---onnonoonooonooonnnno-
 > float:bfe0000000000000 kkkkkkkkkkkkkkl---oooonoonooonooooonoo-
-> float:37a16c262777579c lllllllll--llll---onnonoonooonooononno-
-> float:7e37e43c8800759c lllllllll--llll---nnnnnnnnnnnnnnnnnnnn-
+> float:37a16c262777579c lllllllll!!llll---onnonoonooonooononno-
+> float:7e37e43c8800759c lllllllll!!llll---nnnnnnnnnnnnnnnnnnnn-
 > none ---------------------------------------
 # eq
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2182,12 +2208,12 @@ def typingTables : String := "
 > uint16 cccdeccde--fggh---ccdddddddddeee-ggghh-
 > uint32 ddddeddde--fggh---dddddddddddeee-ggghh-
 > uint64 eeeeeeeee--fggh---eeeeeeeeeeeeee-ggghh-
-> fp8e4nv ----------ffgg-------------------ggg---
-> fp8e5 ---------f-fgg-------------------ggg---
+> fp8e4nv ---------!ffgg!------------------ggg!!-
+> fp8e5 ---------f!fgg!------------------ggg!!-
 > fp16 fffffffffffffgh---ffffffffffffff-ggghh-
 > bf16 gggggggggggfigh---gggggggggggggg-ggghh-
 > fp32 ggggggggggggggh---gggggggggggggg-ggghh-
-> fp64 hhhhhhhhh--hhhh---hhhhhhhhhhhhhh-hhhhh-
+> fp64 hhhhhhhhh!!hhhh---hhhhhhhhhhhhhh-hhhhh-
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
@@ -2209,8 +2235,8 @@ def typingTables : String := "
 > float:0000000000000000 ggggggggggggggh---kjjkkkkkkkkkkkkjkkkkk
 > float:3fe0000000000000 ggggggggggggggh---kkkkkkkkkkkkkkkkjkkkk
 > float:bfe0000000000000 ggggggggggggggh---kkkkkkkkkkkkkkkkkjkkk
-> float:37a16c262777579c hhhhhhhhh--hhhh---kkkkkkkkkkkkkkkkkkjkk
-> float:7e37e43c8800759c hhhhhhhhh--hhhh---kkkkkkkkkkkkkkkkkkkjk
+> float:37a16c262777579c hhhhhhhhh!!hhhh---kkkkkkkkkkkkkkkkkkjkk
+> float:7e37e43c8800759c hhhhhhhhh!!hhhh---kkkkkkkkkkkkkkkkkkkjk
 > none ------------------kkkkkkkkkkkkkkkkkkkkj
 # ne
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2234,12 +2260,12 @@ def typingTables : String := "
 > uint16 cccdeccde--fggh---ccdddddddddeee-ggghh-
 > uint32 ddddeddde--fggh---dddddddddddeee-ggghh-
 > uint64 eeeeeeeee--fggh---eeeeeeeeeeeeee-ggghh-
-> fp8e4nv ----------ffgg-------------------ggg---
-> fp8e5 ---------f-fgg-------------------ggg---
+> fp8e4nv ---------!ffgg!------------------ggg!!-
+> fp8e5 ---------f!fgg!------------------ggg!!-
 > fp16 fffffffffffffgh---ffffffffffffff-ggghh-
 > bf16 gggggggggggfigh---gggggggggggggg-ggghh-
 > fp32 ggggggggggggggh---gggggggggggggg-ggghh-
-> fp64 hhhhhhhhh--hhhh---hhhhhhhhhhhhhh-hhhhh-
+> fp64 hhhhhhhhh!!hhhh---hhhhhhhhhhhhhh-hhhhh-
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
@@ -2261,8 +2287,8 @@ def typingTables : String := "
 > float:0000000000000000 ggggggggggggggh---kjjkkkkkkkkkkkkjkkkkk
 > float:3fe0000000000000 ggggggggggggggh---kkkkkkkkkkkkkkkkjkkkk
 > float:bfe0000000000000 ggggggggggggggh---kkkkkkkkkkkkkkkkkjkkk
-> float:37a16c262777579c hhhhhhhhh--hhhh---kkkkkkkkkkkkkkkkkkjkk
-> float:7e37e43c8800759c hhhhhhhhh--hhhh---kkkkkkkkkkkkkkkkkkkjk
+> float:37a16c262777579c hhhhhhhhh!!hhhh---kkkkkkkkkkkkkkkkkkjkk
+> float:7e37e43c8800759c hhhhhhhhh!!hhhh---kkkkkkkkkkkkkkkkkkkjk
 > none ------------------kkkkkkkkkkkkkkkkkkkkj
 # where
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2388,12 +2414,12 @@ def typingTables : String := "
 > uint16 agasaDaNaWa3aDbabb----bcbdbebf------aDaDaDaD--aDaD--aD------------bebebebfbf--
 > uint32 ahataEaOaXa4baaObg----bhbibjbk------aOaOaOaO--aOaO--aOaOaO--------bjbjbjbkbk--
 > uint64 aiauaFaPaYa5bbbgaY----blbmbnbo------aYaYaYaY--aYaY--aYaYaY--aYaY--bnbnbnbobo--
-> fp8e4nv ------------------bpbqbrbsbt--------bubpbpbubu--------------------bpbubu------
-> fp8e5 ------------------bvbwbxbybz--------bAbwbwbAbA--------------------bwbAbA--bA--
+> fp8e4nv ------------------bpbqbrbsbt!!------bubpbpbubu!!!!!!!!!!!!!!!!!!--bpbubu!!!!--
+> fp8e5 ------------------bvbwbxbybz!!------bAbwbwbAbA!!!!!!!!!!!!!!!!!!--bwbAbA!!bA--
 > fp16 ajavaGaQaZa6bcbhblbrbxbBbCbDbE------bBbBbBbBbBbBbBbBbBbBbBbBbBbB--bBbBbBbBbB--
 > bf16 bFbGbHbIbJbKbLbMbNbObPbCbQbRbS------bQbQbQbQbQbQbQbQbQbQbQbQbQbQ--bQbQbQbQbQ--
 > fp32 alaxaIaSa1a8bebjbnbtbzbDbRbTbU------bTbTbTbTbTbTbTbTbTbTbTbTbTbT--bTbTbTbTbT--
-> fp64 amayaJaTa2a9bfbkbo----bEbSbUbV------bVbVbVbVbVbVbVbVbVbVbVbVbVbV--bVbVbVbVbV--
+> fp64 amayaJaTa2a9bfbkbo!!!!bEbSbUbV------bVbVbVbVbVbVbVbVbVbVbVbVbVbV--bVbVbVbVbV--
 > *int32 ------------------------------bW----------------------------------------------
 > *fp32 --------------------------------bX--------------------------------------------
 > &fp32 ----------------------------------bY------------------------------------------
@@ -2402,21 +2428,21 @@ def typingTables : String := "
 > int:0 adanazaKaUaraDaOaYbpbwbBbQbTbV------aKaKaKaKaKaKaKaKaKaKaOaUaUaY--bTbTbTbVbV--
 > int:1 adanazaKaUaraDaOaYbubAbBbQbTbV------aKaKaKaKaKaKaKaKaKaKaOaUaUaY--bTbTbTbVbV--
 > int:-1 adanazaKaU--------bubAbBbQbTbV------aKaKaKaKaKaKaKaKaKaK--aUaU----bTbTbTbVbV--
-> int:100 adanazaKaUaraDaOaY----bBbQbTbV------aKaKaKaKaKaKaKaKaKaKaOaUaUaY--bTbTbTbVbV--
-> int:200 ad--azaKaUaraDaOaY----bBbQbTbV------aKaKaKaKaKaKaKaKaKaKaOaUaUaY--bTbTbTbVbV--
-> int:-200 ad--azaKaU------------bBbQbTbV------aKaKaKaKaKaKaKaKaKaK--aUaU----bTbTbTbVbV--
-> int:40000 ad----aKaU--aDaOaY----bBbQbTbV------aKaKaKaKaKaKaKaKaKaKaOaUaUaY--bTbTbTbVbV--
-> int:70000 ad----aKaU----aOaY----bBbQbTbV------aKaKaKaKaKaKaKaKaKaKaOaUaUaY--bTbTbTbVbV--
-> int:3000000000 ah------aU----aOaY----bBbQbTbV------aOaOaOaO--aOaO--aOaOaOaUaUaY--bTbTbTbVbV--
-> int:-3000000000 ae------aU------------bBbQbTbV------aUaUaUaUaUaUaUaUaUaUaUaUaU----bTbTbTbVbV--
-> int:1099511627776 ae------aU------aY----bBbQbTbV------aUaUaUaUaUaUaUaUaUaUaUaUaUaY--bTbTbTbVbV--
-> int:9223372036854775808 ai--------------aY----bBbQbTbV------aYaYaYaY--aYaY--aYaYaY--aYaY--bTbTbTbVbV--
+> int:100 adanazaKaUaraDaOaY!!!!bBbQbTbV------aKaKaKaKaKaKaKaKaKaKaOaUaUaY--bTbTbTbVbV--
+> int:200 ad--azaKaUaraDaOaY!!!!bBbQbTbV------aKaKaKaKaKaKaKaKaKaKaOaUaUaY--bTbTbTbVbV--
+> int:-200 ad--azaKaU--------!!!!bBbQbTbV------aKaKaKaKaKaKaKaKaKaK--aUaU----bTbTbTbVbV--
+> int:40000 ad----aKaU--aDaOaY!!!!bBbQbTbV------aKaKaKaKaKaKaKaKaKaKaOaUaUaY--bTbTbTbVbV--
+> int:70000 ad----aKaU----aOaY!!!!bBbQbTbV------aKaKaKaKaKaKaKaKaKaKaOaUaUaY--bTbTbTbVbV--
+> int:3000000000 ah------aU----aOaY!!!!bBbQbTbV------aOaOaOaO--aOaO--aOaOaOaUaUaY--bTbTbTbVbV--
+> int:-3000000000 ae------aU--------!!!!bBbQbTbV------aUaUaUaUaUaUaUaUaUaUaUaUaU----bTbTbTbVbV--
+> int:1099511627776 ae------aU------aY!!!!bBbQbTbV------aUaUaUaUaUaUaUaUaUaUaUaUaUaY--bTbTbTbVbV--
+> int:9223372036854775808 ai--------------aY!!!!bBbQbTbV------aYaYaYaY--aYaY--aYaYaY--aYaY--bTbTbTbVbV--
 > int:18446744073709551616 ------------------------------------------------------------------------------
 > float:0000000000000000 alaxaIaSa1a8bebjbnbpbwbBbQbTbV------bTbTbTbTbTbTbTbTbTbTbTbTbTbT--bTbTbTbVbV--
 > float:3fe0000000000000 alaxaIaSa1a8bebjbnbubAbBbQbTbV------bTbTbTbTbTbTbTbTbTbTbTbTbTbT--bTbTbTbVbV--
 > float:bfe0000000000000 alaxaIaSa1a8bebjbnbubAbBbQbTbV------bTbTbTbTbTbTbTbTbTbTbTbTbTbT--bTbTbTbVbV--
-> float:37a16c262777579c amayaJaTa2a9bfbkbo----bBbQbTbV------bVbVbVbVbVbVbVbVbVbVbVbVbVbV--bVbVbVbVbV--
-> float:7e37e43c8800759c amayaJaTa2a9bfbkbo--bAbBbQbTbV------bVbVbVbVbVbVbVbVbVbVbVbVbVbV--bVbVbVbVbV--
+> float:37a16c262777579c amayaJaTa2a9bfbkbo!!!!bBbQbTbV------bVbVbVbVbVbVbVbVbVbVbVbVbVbV--bVbVbVbVbV--
+> float:7e37e43c8800759c amayaJaTa2a9bfbkbo!!bAbBbQbTbV------bVbVbVbVbVbVbVbVbVbVbVbVbVbV--bVbVbVbVbV--
 > none ------------------------------------------------------------------------------
 # minimum
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2443,12 +2469,12 @@ def typingTables : String := "
 > uint16 gggdegghi--jkkl---ggddddddddheei-kkkll-
 > uint32 hhhhehhhi--jkkl---hhhhhhhhhhheei-kkkll-
 > uint64 iiiiiiiii--jkkl---iiiiiiiiiiiiii-kkkll-
-> fp8e4nv ---------mjjkk-------------------kkk---
-> fp8e5 ---------jnjkk-------------------kkk---
+> fp8e4nv ---------mjjkk!------------------kkk!!-
+> fp8e5 ---------jnjkk!------------------kkk!!-
 > fp16 jjjjjjjjjjjjkkl---jjjjjjjjjjjjjj-kkkll-
 > bf16 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
 > fp32 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
-> fp64 lllllllll--llll---llllllllllllll-lllll-
+> fp64 lllllllll!!llll---llllllllllllll-lllll-
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
@@ -2470,8 +2496,8 @@ def typingTables : String := "
 > float:0000000000000000 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
 > float:3fe0000000000000 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
 > float:bfe0000000000000 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
-> float:37a16c262777579c lllllllll--llll---llllllllllllll-lllll-
-> float:7e37e43c8800759c lllllllll--llll---llllllllllllll-lllll-
+> float:37a16c262777579c lllllllll!!llll---llllllllllllll-lllll-
+> float:7e37e43c8800759c lllllllll!!llll---llllllllllllll-lllll-
 > none ---------------------------------------
 # maximum
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2498,12 +2524,12 @@ def typingTables : String := "
 > uint16 gggdegghi--jkkl---ggddddddddheei-kkkll-
 > uint32 hhhhehhhi--jkkl---hhhhhhhhhhheei-kkkll-
 > uint64 iiiiiiiii--jkkl---iiiiiiiiiiiiii-kkkll-
-> fp8e4nv ---------mjjkk-------------------kkk---
-> fp8e5 ---------jnjkk-------------------kkk---
+> fp8e4nv ---------mjjkk!------------------kkk!!-
+> fp8e5 ---------jnjkk!------------------kkk!!-
 > fp16 jjjjjjjjjjjjkkl---jjjjjjjjjjjjjj-kkkll-
 > bf16 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
 > fp32 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
-> fp64 lllllllll--llll---llllllllllllll-lllll-
+> fp64 lllllllll!!llll---llllllllllllll-lllll-
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
@@ -2525,8 +2551,8 @@ def typingTables : String := "
 > float:0000000000000000 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
 > float:3fe0000000000000 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
 > float:bfe0000000000000 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
-> float:37a16c262777579c lllllllll--llll---llllllllllllll-lllll-
-> float:7e37e43c8800759c lllllllll--llll---llllllllllllll-lllll-
+> float:37a16c262777579c lllllllll!!llll---llllllllllllll-lllll-
+> float:7e37e43c8800759c lllllllll!!llll---llllllllllllll-lllll-
 > none ---------------------------------------
 # min
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2573,12 +2599,12 @@ def typingTables : String := "
 > uint16 gggdegghi--jkkl---ggddddddddheei-kkkll-
 > uint32 hhhhehhhi--jkkl---hhhhhhhhhhheei-kkkll-
 > uint64 iiiiiiiii--jkkl---iiiiiiiiiiiiii-kkkll-
-> fp8e4nv ---------mjjkk-------------------kkk---
-> fp8e5 ---------jnjkk-------------------kkk---
+> fp8e4nv ---------mjjkk!------------------kkk!!-
+> fp8e5 ---------jnjkk!------------------kkk!!-
 > fp16 jjjjjjjjjjjjkkl---jjjjjjjjjjjjjj-kkkll-
 > bf16 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
 > fp32 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
-> fp64 lllllllll--llll---llllllllllllll-lllll-
+> fp64 lllllllll!!llll---llllllllllllll-lllll-
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
@@ -2600,8 +2626,8 @@ def typingTables : String := "
 > float:0000000000000000 kkkkkkkkkkkkkkl---uuuuruusuuutuuuuuwuu-
 > float:3fe0000000000000 kkkkkkkkkkkkkkl---vpqvrvvsvvvtvvvuvwxv-
 > float:bfe0000000000000 kkkkkkkkkkkkkkl---wwwwrwwswwwtwwwwwwww-
-> float:37a16c262777579c lllllllll--llll---xpqxrxxsxxxtxxxuxwxx-
-> float:7e37e43c8800759c lllllllll--llll---opqyrzAsBCDtEFGuvwxH-
+> float:37a16c262777579c lllllllll!!llll---xpqxrxxsxxxtxxxuxwxx-
+> float:7e37e43c8800759c lllllllll!!llll---opqyrzAsBCDtEFGuvwxH-
 > none ---------------------------------------
 # max
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2648,12 +2674,12 @@ def typingTables : String := "
 > uint16 gggdegghi--jkkl---ggddddddddheei-kkkll-
 > uint32 hhhhehhhi--jkkl---hhhhhhhhhhheei-kkkll-
 > uint64 iiiiiiiii--jkkl---iiiiiiiiiiiiii-kkkll-
-> fp8e4nv ---------mjjkk-------------------kkk---
-> fp8e5 ---------jnjkk-------------------kkk---
+> fp8e4nv ---------mjjkk!------------------kkk!!-
+> fp8e5 ---------jnjkk!------------------kkk!!-
 > fp16 jjjjjjjjjjjjkkl---jjjjjjjjjjjjjj-kkkll-
 > bf16 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
 > fp32 kkkkkkkkkkkkkkl---kkkkkkkkkkkkkk-kkkll-
-> fp64 lllllllll--llll---llllllllllllll-lllll-
+> fp64 lllllllll!!llll---llllllllllllll-lllll-
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
@@ -2675,8 +2701,8 @@ def typingTables : String := "
 > float:0000000000000000 kkkkkkkkkkkkkkl---oEEzEpqErstEuvwEAEBx-
 > float:3fe0000000000000 kkkkkkkkkkkkkkl---oAAzApqArstAuvwAAAAx-
 > float:bfe0000000000000 kkkkkkkkkkkkkkl---oyCzFpqFrstFuvwEAFBx-
-> float:37a16c262777579c lllllllll--llll---oBBzBpqBrstBuvwBABBx-
-> float:7e37e43c8800759c lllllllll--llll---xxxxxxxxxxxxxxxxxxxx-
+> float:37a16c262777579c lllllllll!!llll---oBBzBpqBrstBuvwBABBx-
+> float:7e37e43c8800759c lllllllll!!llll---xxxxxxxxxxxxxxxxxxxx-
 > none ---------------------------------------
 # fdiv
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2691,10 +2717,10 @@ def typingTables : String := "
 > uint16 ---------------------------------------
 > uint32 ---------------------------------------
 > uint64 ---------------------------------------
-> fp8e4nv ---------------------------------------
-> fp8e5 ---------------------------------------
-> fp16 ---------------------------------------
-> bf16 ---------------------------------------
+> fp8e4nv ---------!-----------------------------
+> fp8e5 ----------!----------------------------
+> fp16 -----------!---------------------------
+> bf16 ------------!--------------------------
 > fp32 -------------a-------------------aaa---
 > fp64 --------------b---------------------bb-
 > *int32 ---------------------------------------
@@ -2737,31 +2763,31 @@ def typingTables : String := "
 > fp8e5 ---------------------------------------
 > fp16 ---------------------------------------
 > bf16 ---------------------------------------
-> fp32 -------------a----aaaaaaaaaaaaaa-aaa---
+> fp32 -------------a----aaaaaaaaaaaaaa-aaa!!-
 > fp64 ---------------------------------------
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
-> bool:1 -------------a-------------------aaa---
-> bool:0 -------------a-------------------aaa---
-> int:0 -------------a-------------------aaa---
-> int:1 -------------a-------------------aaa---
-> int:-1 -------------a-------------------aaa---
-> int:100 -------------a-------------------aaa---
-> int:200 -------------a-------------------aaa---
-> int:-200 -------------a-------------------aaa---
-> int:40000 -------------a-------------------aaa---
-> int:70000 -------------a-------------------aaa---
-> int:3000000000 -------------a-------------------aaa---
-> int:-3000000000 -------------a-------------------aaa---
-> int:1099511627776 -------------a-------------------aaa---
-> int:9223372036854775808 -------------a-------------------aaa---
+> bool:1 -------------a-------------------aaa!!-
+> bool:0 -------------a-------------------aaa!!-
+> int:0 -------------a-------------------aaa!!-
+> int:1 -------------a-------------------aaa!!-
+> int:-1 -------------a-------------------aaa!!-
+> int:100 -------------a-------------------aaa!!-
+> int:200 -------------a-------------------aaa!!-
+> int:-200 -------------a-------------------aaa!!-
+> int:40000 -------------a-------------------aaa!!-
+> int:70000 -------------a-------------------aaa!!-
+> int:3000000000 -------------a-------------------aaa!!-
+> int:-3000000000 -------------a-------------------aaa!!-
+> int:1099511627776 -------------a-------------------aaa!!-
+> int:9223372036854775808 -------------a-------------------aaa!!-
 > int:18446744073709551616 ---------------------------------------
-> float:0000000000000000 -------------a----aaaaaaaaaaaaaa-aaa---
-> float:3fe0000000000000 -------------a----aaaaaaaaaaaaaa-aaa---
-> float:bfe0000000000000 -------------a----aaaaaaaaaaaaaa-aaa---
-> float:37a16c262777579c ---------------------------------------
-> float:7e37e43c8800759c ---------------------------------------
+> float:0000000000000000 -------------a----aaaaaaaaaaaaaa-aaa!!-
+> float:3fe0000000000000 -------------a----aaaaaaaaaaaaaa-aaa!!-
+> float:bfe0000000000000 -------------a----aaaaaaaaaaaaaa-aaa!!-
+> float:37a16c262777579c -------------!----!!!!!!!!!!!!!!-!!!!!-
+> float:7e37e43c8800759c -------------!----!!!!!!!!!!!!!!-!!!!!-
 > none ---------------------------------------
 # umulhi
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64 *int32 *fp32 &fp32 bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c none
@@ -2787,8 +2813,8 @@ def typingTables : String := "
 > *int32 ---------------------------------------
 > *fp32 ---------------------------------------
 > &fp32 ---------------------------------------
-> bool:1 ---ab--cd-----------aaaaaaaacbbd-------
-> bool:0 ---ab--cd-----------aaaaaaaacbbd-------
+> bool:1 ---ab--cd---------!!aaaaaaaacbbd-------
+> bool:0 ---ab--cd---------!!aaaaaaaacbbd-------
 > int:0 ---ab--cd---------aaaaaaaaaacbbd-------
 > int:1 ---ab--cd---------aaaaaaaaaacbbd-------
 > int:-1 ---ab--cd---------aaaaaaaaaacbbd-------
@@ -3212,74 +3238,179 @@ def typingTables : String := "
 > float:7e37e43c8800759c uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu
 > none evwxyzABCDEFGHILOPdQRfghijklmnopqSrstuT
 # pow
-| bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c int:3 int32 fp32
-= a K int:1
-= b K float:3ff0000000000000
-= c K int:0
-= d K float:0000000000000000
-= e K int:-1
-= f K float:bff0000000000000
-= g K int:100
-= h K float:3f847ae147ae147b
-= i K int:100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-= j K int:10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-= k K float:4024000000000000
-= l K float:3fb999999999999a
-= m K int:1000000
-= n K int:200
-= o K float:3f747ae147ae147b
-= p K int:126765060022822940149670320537600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-= q K int:16069380442589902755419620923411626025222029937827928353013760000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-= r K float:402c48c6001f0ac0
-= s K float:3fb21a1851ff630a
-= t K int:8000000
-= u K int:-200
-= v K float:bf747ae147ae147b
-= w K int:-8000000
-= x K float:3fe0000000000000
-= y K float:4000000000000000
-= z K float:39b0000000000000
-= A K float:3370000000000000
-= B K float:4c70000000000000
-= C K float:3fe6a09e667f3bcd
-= D K float:3ff6a09e667f3bcd
-= E K float:3fc0000000000000
-= F K float:bfe0000000000000
-= G K float:c000000000000000
-= H K float:bfc0000000000000
-= I K float:37a16c262777579c
-= J K float:483d6329f1c35ca5
-= K K float:3bc79ca10c924223
-= L K float:4415af1d78b58c40
-= M K float:2704a8729fc3ddb6
-= N K float:7e37e43c8800759c
-= O K float:01a56e1fc2f8f359
-= P K float:5f138d352e5096af
-= Q K float:20ca2fe76a3f9475
-= R K int:3
-= S K float:3fd5555555555555
-= T K int:515377520732011331036461129765621272702107522001
-= U K int:265613988875874769338781322035779626829233452653394495974574961739092490901302182994384699044001
-= V K float:2c20155938366474
-= W K float:3ffbb67ae8584caa
-= X K float:3fe279a74590331c
-= Y K int:27
-> bool:1 aaaabaabbbbbba--
-> bool:0 caac-cc-bd-ddc--
-> int:0 caac-cc-bd-ddc--
-> int:1 aaaabaabbbbbba--
-> int:-1 eaaefaabb---be--
-> int:100 gaaghijdbklb-m--
-> int:200 naanopqdbrsb-t--
-> int:-200 uaauvpqdb----w--
-> float:0000000000000000 dbbd-dd-bd-ddd--
-> float:3fe0000000000000 xbbxyzABbCDbdE--
-> float:bfe0000000000000 FbbFGzABb---dH--
-> float:37a16c262777579c IbbIJdd-bKLbdM--
-> float:7e37e43c8800759c NbbNO--dbPQb----
-> int:3 RaaRSTUVbWXb-Y--
-> int32 ----------------
-> fp32 ----------------
+| bool:1 bool:0 int:0 int:1 int:-1 int:100 int:200 int:-200 int:40000 int:70000 int:3000000000 int:-3000000000 int:1099511627776 int:9223372036854775808 int:18446744073709551616 float:0000000000000000 float:3fe0000000000000 float:bfe0000000000000 float:37a16c262777579c float:7e37e43c8800759c int:3 int32 fp32
+= aa K int:1
+= ab K float:3ff0000000000000
+= ac K int:0
+= ad K float:0000000000000000
+= ae K int:-1
+= af K float:bff0000000000000
+= ag K complex
+= ah K int:100
+= ai K float:3f847ae147ae147b
+= aj K long:665:0
+= ak K long:1329:0
+= al K long:265755:0
+= am K long:465070:0
+= an K float:4024000000000000
+= ao K float:3fb999999999999a
+= ap K int:1000000
+= aq K int:200
+= ar K float:3f747ae147ae147b
+= as K long:765:0
+= at K long:1529:0
+= au K long:305755:0
+= av K long:535070:0
+= aw K float:402c48c6001f0ac0
+= ax K float:3fb21a1851ff630a
+= ay K int:8000000
+= az K int:-200
+= aA K float:bf747ae147ae147b
+= aB K int:-8000000
+= aC K int:40000
+= aD K float:3efa36e2eb1c432d
+= aE K long:3058:0
+= aF K long:611509:0
+= aG K long:1070140:0
+= aH K float:4069000000000000
+= aI K int:64000000000000
+= aJ K int:70000
+= aK K float:3eedf5959efbba7c
+= aL K long:1610:0
+= aM K long:3220:0
+= aN K long:643803:0
+= aO K long:1126655:0
+= aP K float:40708933bcacd277
+= aQ K float:3f6ef67d503328d5
+= aR K int:343000000000000
+= aS K int:3000000000
+= aT K float:3df6e80fe033c8c6
+= aU K long:3149:0
+= aV K long:6297:0
+= aW K long:1259293:0
+= aX K long:2203763:0
+= aY K float:40eabe882f1bb519
+= aZ K float:3ef324f040696c36
+= a0 K int:27000000000000000000000000000
+= a1 K int:-3000000000
+= a2 K float:bdf6e80fe033c8c6
+= a3 K int:-27000000000000000000000000000
+= a4 K int:1099511627776
+= a5 K float:3d70000000000000
+= a6 K long:4001:0
+= a7 K long:8001:0
+= a8 K long:1600001:0
+= a9 K long:2800001:0
+= ba K float:4130000000000000
+= bb K float:3eb0000000000000
+= bc K int:1329227995784915872903807060280344576
+= bd K int:9223372036854775808
+= be K float:3c00000000000000
+= bf K long:6301:0
+= bg K long:12601:0
+= bh K long:2520001:0
+= bi K long:4410001:0
+= bj K float:41e6a09e667f3bcd
+= bk K float:3df6a09e667f3bcd
+= bl K int:784637716923335095479473677900958302012794430558004314112
+= bm K int:18446744073709551616
+= bn K float:3bf0000000000000
+= bo K long:6401:0
+= bp K long:12801:0
+= bq K long:2560001:0
+= br K long:4480001:0
+= bs K float:41f0000000000000
+= bt K float:3df0000000000000
+= bu K int:6277101735386680763835789423207666416102355444464034512896
+= bv K float:3fe0000000000000
+= bw K float:4000000000000000
+= bx K float:39b0000000000000
+= by K float:3370000000000000
+= bz K float:4c70000000000000
+= bA K float:3fe6a09e667f3bcd
+= bB K float:3ff6a09e667f3bcd
+= bC K float:3fc0000000000000
+= bD K float:bfe0000000000000
+= bE K float:c000000000000000
+= bF K float:bfc0000000000000
+= bG K float:37a16c262777579c
+= bH K float:483d6329f1c35ca5
+= bI K float:3bc79ca10c924223
+= bJ K float:4415af1d78b58c40
+= bK K float:2704a8729fc3ddb6
+= bL K float:7e37e43c8800759c
+= bM K float:01a56e1fc2f8f359
+= bN K float:5f138d352e5096af
+= bO K float:20ca2fe76a3f9475
+= bP K int:3
+= bQ K float:3fd5555555555555
+= bR K int:515377520732011331036461129765621272702107522001
+= bS K long:317:5bfaff1eaaf8b0a1
+= bT K float:2c20155938366474
+= bU K long:63399:988ee974c1e36d01
+= bV K long:110948:912ac89d836ce6c1
+= bW K float:3ffbb67ae8584caa
+= bX K float:3fe279a74590331c
+= bY K int:27
+> bool:1 aaaaaaaaabaaaaabaaaaaaabaaaaaaabababababaa----
+> bool:0 acaaaaac--acac--acacac--acacacabad--adadac----
+> int:0 acaaaaac--acac--acacac--acacacabad--adadac----
+> int:1 aaaaaaaaabaaaaabaaaaaaabaaaaaaabababababaa----
+> int:-1 aeaaaaaeafaaaaabaaaaaaabaaaaaaabagagagabae----
+> int:100 ahaaaaahaiajakadalam~~ad~~~~~~abanaoab--ap----
+> int:200 aqaaaaaqarasatadauav~~ad~~~~~~abawaxab--ay----
+> int:-200 azaaaaazaAasatadauav~~ad~~~~~~abagagag--aB----
+> int:40000 aCaaaaaCaDataEadaFaG~~ad~~~~~~abaHarab--aI----
+> int:70000 aJaaaaaJaKaLaMadaNaO~~ad~~~~~~abaPaQab--aR----
+> int:3000000000 aSaaaaaSaTaUaVadaWaX~~ad~~~~~~abaYaZab--a0----
+> int:-3000000000 a1aaaaa1a2aUaVadaWaX~~ad~~~~~~abagagag--a3----
+> int:1099511627776 a4aaaaa4a5a6a7ada8a9~~ad~~~~~~abbabbab--bc----
+> int:9223372036854775808 bdaaaabdbebfbgadbhbi~~ad~~~~~~abbjbkab--bl----
+> int:18446744073709551616 bmaaaabmbnbobpadbqbr~~ad~~~~~~abbsbtab--bu----
+> float:0000000000000000 adababad--adad--adadad--adadadabad--adadad----
+> float:3fe0000000000000 bvababbvbwbxbybzadadad--adadadabbAbBabadbC----
+> float:bfe0000000000000 bDababbDbEbxbybzadadad--adadadabagagagadbF----
+> float:37a16c262777579c bGababbGbHadad--adadad--adadadabbIbJabadbK----
+> float:7e37e43c8800759c bLababbLbM----ad------ad------abbNbOab--------
+> int:3 bPaaaabPbQbRbSbTbUbV~~ad~~~~~~abbWbXab--bY----
+> int32 ----------------------------------------------
+> fp32 ----------------------------------------------
+# objects
+| str:,str: str:,str:ab str:,str:b str:,dtype str:,dtype:int32 str:,(int:1,int:2) str:,() str:,(int32,fp32) str:,bool:1 str:,int:2 str:,float:3fe0000000000000 str:,none str:,int32 str:,*fp32 str:ab,str: str:ab,str:ab str:ab,str:b str:ab,dtype str:ab,dtype:int32 str:ab,(int:1,int:2) str:ab,() str:ab,(int32,fp32) str:ab,bool:1 str:ab,int:2 str:ab,float:3fe0000000000000 str:ab,none str:ab,int32 str:ab,*fp32 str:b,str: str:b,str:ab str:b,str:b str:b,dtype str:b,dtype:int32 str:b,(int:1,int:2) str:b,() str:b,(int32,fp32) str:b,bool:1 str:b,int:2 str:b,float:3fe0000000000000 str:b,none str:b,int32 str:b,*fp32 dtype,str: dtype,str:ab dtype,str:b dtype,dtype dtype,dtype:int32 dtype,(int:1,int:2) dtype,() dtype,(int32,fp32) dtype,bool:1 dtype,int:2 dtype,float:3fe0000000000000 dtype,none dtype,int32 dtype,*fp32 dtype:int32,str: dtype:int32,str:ab dtype:int32,str:b dtype:int32,dtype dtype:int32,dtype:int32 dtype:int32,(int:1,int:2) dtype:int32,() dtype:int32,(int32,fp32) dtype:int32,bool:1 dtype:int32,int:2 dtype:int32,float:3fe0000000000000 dtype:int32,none dtype:int32,int32 dtype:int32,*fp32 (int:1,int:2),str: (int:1,int:2),str:ab (int:1,int:2),str:b (int:1,int:2),dtype (int:1,int:2),dtype:int32 (int:1,int:2),(int:1,int:2) (int:1,int:2),() (int:1,int:2),(int32,fp32) (int:1,int:2),bool:1 (int:1,int:2),int:2 (int:1,int:2),float:3fe0000000000000 (int:1,int:2),none (int:1,int:2),int32 (int:1,int:2),*fp32 (),str: (),str:ab (),str:b (),dtype (),dtype:int32 (),(int:1,int:2) (),() (),(int32,fp32) (),bool:1 (),int:2 (),float:3fe0000000000000 (),none (),int32 (),*fp32 (int32,fp32),str: (int32,fp32),str:ab (int32,fp32),str:b (int32,fp32),dtype (int32,fp32),dtype:int32 (int32,fp32),(int:1,int:2) (int32,fp32),() (int32,fp32),(int32,fp32) (int32,fp32),bool:1 (int32,fp32),int:2 (int32,fp32),float:3fe0000000000000 (int32,fp32),none (int32,fp32),int32 (int32,fp32),*fp32 bool:1,str: bool:1,str:ab bool:1,str:b bool:1,dtype bool:1,dtype:int32 bool:1,(int:1,int:2) bool:1,() bool:1,(int32,fp32) int:2,str: int:2,str:ab int:2,str:b int:2,dtype int:2,dtype:int32 int:2,(int:1,int:2) int:2,() int:2,(int32,fp32) float:3fe0000000000000,str: float:3fe0000000000000,str:ab float:3fe0000000000000,str:b float:3fe0000000000000,dtype float:3fe0000000000000,dtype:int32 float:3fe0000000000000,(int:1,int:2) float:3fe0000000000000,() float:3fe0000000000000,(int32,fp32) none,str: none,str:ab none,str:b none,dtype none,dtype:int32 none,(int:1,int:2) none,() none,(int32,fp32) int32,str: int32,str:ab int32,str:b int32,dtype int32,dtype:int32 int32,(int:1,int:2) int32,() int32,(int32,fp32) *fp32,str: *fp32,str:ab *fp32,str:b *fp32,dtype *fp32,dtype:int32 *fp32,(int:1,int:2) *fp32,() *fp32,(int32,fp32)
+= a K str:
+= b K str:ab
+= c K str:b
+= d K str:abab
+= e K str:abb
+= f K str:bab
+= g K str:bb
+= h (K int:1, K int:2, K int:1, K int:2)
+= i (K int:1, K int:2)
+= j (K int:1, K int:2, int32, fp32)
+= k ()
+= l (int32, fp32)
+= m (int32, fp32, K int:1, K int:2)
+= n (int32, fp32, int32, fp32)
+= o K bool:0
+= p K bool:1
+> add abc-----------bde-----------cfg--------------------------------------------hij-----------ikl-----------mln------------------------------------------------------
+> sub ----------------------------------------------------------------------------------------------------------------------------------------------------------------
+> mul --------aa------------bd------------cg----------------------------------------ih------------kk------------ln----abc-----adg-------------------------------------
+> truediv ----------------------------------------------------------------------------------------------------------------------------------------------------------------
+> floordiv ----------------------------------------------------------------------------------------------------------------------------------------------------------------
+> mod -----aaa-----------bbb-----------ccc----------------------------------------------------------------------------------------------------------------------------
+> and ----------------------------------------------------------------------------------------------------------------------------------------------------------------
+> or ----------------------------------------------------------------------------------------------------------------------------------------------------------------
+> xor ----------------------------------------------------------------------------------------------------------------------------------------------------------------
+> shl ----------------------------------------------------------------------------------------------------------------------------------------------------------------
+> shr ----------------------------------------------------------------------------------------------------------------------------------------------------------------
+> lt opp-----------oop-----------ooo---------------------------------------------------------------------------------------------------------------------------------
+> le ppp-----------opp-----------oop---------------------------------------------------------------------------------------------------------------------------------
+> gt ooo-----------poo-----------ppo---------------------------------------------------------------------------------------------------------------------------------
+> ge poo-----------ppo-----------ppp---------------------------------------------------------------------------------------------------------------------------------
+> eq poooo---oooo--opooo---oooo--oopoo---oooo--ooopoooooooo--oooopooooooo-------po------------opo------------o-------ooooo---ooooo---ooooo---ooooo-------------------
+> ne opppp---pppp--poppp---pppp--ppopp---pppp--pppopppppppp--ppppoppppppp-------op------------pop------------p-------ppppp---ppppp---ppppp---ppppp-------------------
+> pow ----------------------------------------------------------------------------------------------------------------------------------------------------------------
 # offset
 | p+k k+p p-k k-p
 = a *fp32 | extui i1 i64;addptr *f32
@@ -3339,46 +3470,128 @@ def typingTables : String := "
 = a fp16 | clampf f16
 = b fp32 | clampf f32
 = c fp64 | clampf f64
-> int1 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> int8 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> int16 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> int32 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> int64 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> uint8 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> uint16 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> uint32 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> uint64 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> fp8e4nv ------abb----b-------abb----b-------abb----b-------abb----b-------abb----b------aabb----b-aaaaaaabb-aaab-bbbbbbbbb-bbbb-bbbbbbbbb-bbbb----------------------abb----b-------abb----b-------abb----b-bbbbbbbbb-bbbb----------------
-> fp8e5 ------abb----b-------abb----b-------abb----b-------abb----b-------abb----b-------abb----b-aaaaaaabb-aaab-bbbbbbbbb-bbbb-bbbbbbbbb-bbbb----------------------abb----b-------abb----b-------abb----b-bbbbbbbbb-bbbb----------------
-> fp16 aaaaa-abbcaaabcaaaaa-abbcaaabcaaaaa-abbcaaabcaaaaa-abbcaaabcaaaaa-abbcaaabc-----aabb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-cccccccccaaaaa-abbcaaabcaaaaa-abbcaaabcaaaaa-abbcaaabcbbbbbbbbbcbbbbcccccc-ccccccccc
-> bf16 bbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbc-----bbbb----b-bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-cccccccccbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc
-> fp32 bbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbc-----bbbb----b-bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-cccccccccbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc
-> fp64 ccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-ccccccccc------ccc----c-cccccccccccccccccccccccccccccccccccccccccccccccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-ccccccccccccccccccccccccccccc-ccccccccc
-> int:1 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb----b-aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> float:3fe0000000000000 bbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbc-----bbbb----b-bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-cccccccccbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc
+> int1 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> int8 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> int16 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> int32 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> int64 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> uint8 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> uint16 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> uint32 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> uint64 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> fp8e4nv ------abb!---b!------abb!---b!------abb!---b!------abb!---b!------abb!---b!-----aabb!---b!aaaaaaabb!aaab!bbbbbbbbb!bbbb!bbbbbbbbb!bbbb!!!!!!!!!!!!!!!!------abb!---b!------abb!---b!------abb!---b!bbbbbbbbb!bbbb!!!!!!!!!!!!!!!!
+> fp8e5 ------abb!---b!------abb!---b!------abb!---b!------abb!---b!------abb!---b!-----!abb!---b!aaaaaaabb!aaab!bbbbbbbbb!bbbb!bbbbbbbbb!bbbb!!!!!!!!!!!!!!!!------abb!---b!------abb!---b!------abb!---b!bbbbbbbbb!bbbb!!!!!!!!!!!!!!!!
+> fp16 aaaaa-abbcaaabcaaaaa-abbcaaabcaaaaa-abbcaaabcaaaaa-abbcaaabcaaaaa-abbcaaabc-----aabb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!cccccccccaaaaa-abbcaaabcaaaaa-abbcaaabcaaaaa-abbcaaabcbbbbbbbbbcbbbbcccccc!ccccccccc
+> bf16 bbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbc-----bbbb!---b!bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!cccccccccbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc
+> fp32 bbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbc-----bbbb!---b!bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!cccccccccbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc
+> fp64 ccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-ccccccccc-----!ccc!---c!cccccccccccccccccccccccccccccccccccccccccccccccccc!cccccccccccccc-cccccccccccccc-cccccccccccccc-ccccccccccccccccccccccccccccc!ccccccccc
+> int:1 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abb!---b!aaaaaaabbcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> float:3fe0000000000000 bbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbc-----bbbb!---b!bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!cccccccccbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbb-bbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc
 # fma
 | int1,int1 int1,int8 int1,int32 int1,uint32 int1,int64 int1,fp8e5 int1,fp16 int1,bf16 int1,fp32 int1,fp64 int1,int:1 int1,int:200 int1,int:-1 int1,float:3fe0000000000000 int1,float:37a16c262777579c int8,int1 int8,int8 int8,int32 int8,uint32 int8,int64 int8,fp8e5 int8,fp16 int8,bf16 int8,fp32 int8,fp64 int8,int:1 int8,int:200 int8,int:-1 int8,float:3fe0000000000000 int8,float:37a16c262777579c int32,int1 int32,int8 int32,int32 int32,uint32 int32,int64 int32,fp8e5 int32,fp16 int32,bf16 int32,fp32 int32,fp64 int32,int:1 int32,int:200 int32,int:-1 int32,float:3fe0000000000000 int32,float:37a16c262777579c uint32,int1 uint32,int8 uint32,int32 uint32,uint32 uint32,int64 uint32,fp8e5 uint32,fp16 uint32,bf16 uint32,fp32 uint32,fp64 uint32,int:1 uint32,int:200 uint32,int:-1 uint32,float:3fe0000000000000 uint32,float:37a16c262777579c int64,int1 int64,int8 int64,int32 int64,uint32 int64,int64 int64,fp8e5 int64,fp16 int64,bf16 int64,fp32 int64,fp64 int64,int:1 int64,int:200 int64,int:-1 int64,float:3fe0000000000000 int64,float:37a16c262777579c fp8e5,int1 fp8e5,int8 fp8e5,int32 fp8e5,uint32 fp8e5,int64 fp8e5,fp8e5 fp8e5,fp16 fp8e5,bf16 fp8e5,fp32 fp8e5,fp64 fp8e5,int:1 fp8e5,int:200 fp8e5,int:-1 fp8e5,float:3fe0000000000000 fp8e5,float:37a16c262777579c fp16,int1 fp16,int8 fp16,int32 fp16,uint32 fp16,int64 fp16,fp8e5 fp16,fp16 fp16,bf16 fp16,fp32 fp16,fp64 fp16,int:1 fp16,int:200 fp16,int:-1 fp16,float:3fe0000000000000 fp16,float:37a16c262777579c bf16,int1 bf16,int8 bf16,int32 bf16,uint32 bf16,int64 bf16,fp8e5 bf16,fp16 bf16,bf16 bf16,fp32 bf16,fp64 bf16,int:1 bf16,int:200 bf16,int:-1 bf16,float:3fe0000000000000 bf16,float:37a16c262777579c fp32,int1 fp32,int8 fp32,int32 fp32,uint32 fp32,int64 fp32,fp8e5 fp32,fp16 fp32,bf16 fp32,fp32 fp32,fp64 fp32,int:1 fp32,int:200 fp32,int:-1 fp32,float:3fe0000000000000 fp32,float:37a16c262777579c fp64,int1 fp64,int8 fp64,int32 fp64,uint32 fp64,int64 fp64,fp8e5 fp64,fp16 fp64,bf16 fp64,fp32 fp64,fp64 fp64,int:1 fp64,int:200 fp64,int:-1 fp64,float:3fe0000000000000 fp64,float:37a16c262777579c int:1,int1 int:1,int8 int:1,int32 int:1,uint32 int:1,int64 int:1,fp8e5 int:1,fp16 int:1,bf16 int:1,fp32 int:1,fp64 int:1,int:1 int:1,int:200 int:1,int:-1 int:1,float:3fe0000000000000 int:1,float:37a16c262777579c int:200,int1 int:200,int8 int:200,int32 int:200,uint32 int:200,int64 int:200,fp8e5 int:200,fp16 int:200,bf16 int:200,fp32 int:200,fp64 int:200,int:1 int:200,int:200 int:200,int:-1 int:200,float:3fe0000000000000 int:200,float:37a16c262777579c int:-1,int1 int:-1,int8 int:-1,int32 int:-1,uint32 int:-1,int64 int:-1,fp8e5 int:-1,fp16 int:-1,bf16 int:-1,fp32 int:-1,fp64 int:-1,int:1 int:-1,int:200 int:-1,int:-1 int:-1,float:3fe0000000000000 int:-1,float:37a16c262777579c float:3fe0000000000000,int1 float:3fe0000000000000,int8 float:3fe0000000000000,int32 float:3fe0000000000000,uint32 float:3fe0000000000000,int64 float:3fe0000000000000,fp8e5 float:3fe0000000000000,fp16 float:3fe0000000000000,bf16 float:3fe0000000000000,fp32 float:3fe0000000000000,fp64 float:3fe0000000000000,int:1 float:3fe0000000000000,int:200 float:3fe0000000000000,int:-1 float:3fe0000000000000,float:3fe0000000000000 float:3fe0000000000000,float:37a16c262777579c float:37a16c262777579c,int1 float:37a16c262777579c,int8 float:37a16c262777579c,int32 float:37a16c262777579c,uint32 float:37a16c262777579c,int64 float:37a16c262777579c,fp8e5 float:37a16c262777579c,fp16 float:37a16c262777579c,bf16 float:37a16c262777579c,fp32 float:37a16c262777579c,fp64 float:37a16c262777579c,int:1 float:37a16c262777579c,int:200 float:37a16c262777579c,int:-1 float:37a16c262777579c,float:3fe0000000000000 float:37a16c262777579c,float:37a16c262777579c
 = a fp16 | fma f16
 = b fp32 | fma f32
 = c fp64 | fma f64
 = d bf16 | fma bf16
-> int1 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> int8 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> int16 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> int32 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> int64 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> uint8 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> uint16 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> uint32 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> uint64 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> fp8e4nv ---------------------------------------------------------------------------aaaaaaaabcaaabcaaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbc------------------------------------------------------------bbbbbbbbbcbbbbc---------------
-> fp8e5 ---------------------------------------------------------------------------------abb----b-aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbc------------------------------------------------------------bbbbbbbbbcbbbbc---------------
-> fp16 aaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcbbbbbbbbbcbbbbcccccc-cccccccccaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcbbbbbbbbbcbbbbcccccc-ccccccccc
-> bf16 bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcaaaaaaaabcaaabcbbbbbbadbcbbbbcbbbbbbbbbcbbbbcccccc-cccccccccbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc
-> fp32 bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-cccccccccbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc
-> fp64 ccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-ccccccccc---------------ccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-cccccccccccccc-ccccccccc
-> int:1 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc-ccccccccc
-> float:3fe0000000000000 bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-cccccccccbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc-ccccccccc
+> int1 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> int8 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> int16 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> int32 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> int64 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> uint8 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> uint16 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> uint32 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> uint64 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> fp8e4nv ---------------------------------------------------------------------------aaaaaaaabcaaabcaaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbc!!!!!!!!!!!!!!!---------------------------------------------bbbbbbbbbcbbbbc!!!!!!!!!!!!!!!
+> fp8e5 --------------------------------------------------------------------------------!abb!---b!aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbc!!!!!!!!!!!!!!!---------------------------------------------bbbbbbbbbcbbbbc!!!!!!!!!!!!!!!
+> fp16 aaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcbbbbbbbbbcbbbbcccccc!cccccccccaaaaaaaabcaaabcaaaaaaaabcaaabcaaaaaaaabcaaabcbbbbbbbbbcbbbbcccccc!ccccccccc
+> bf16 bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcaaaaaaaabcaaabcbbbbbbadbcbbbbcbbbbbbbbbcbbbbcccccc!cccccccccbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc
+> fp32 bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!cccccccccbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc
+> fp64 ccccc!cccccccccccccc!cccccccccccccc!cccccccccccccc!cccccccccccccc!ccccccccc!!!!!!!!!!!!!!!ccccc!cccccccccccccc!cccccccccccccc!cccccccccccccc!cccccccccccccc!cccccccccccccc!cccccccccccccc!cccccccccccccc!cccccccccccccc!ccccccccc
+> int:1 ------abbc---bc------abbc---bc------abbc---bc------abbc---bc------abbc---bc---------------aaaaaaaabcaaabcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc------abbc---bc------abbc---bc------abbc---bcbbbbbbbbbcbbbbcccccc!ccccccccc
+> float:3fe0000000000000 bbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!cccccccccbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcbbbbbbbbbcbbbbcccccc!ccccccccc
+# text
+| value
+= a True
+= b False
+= c 0
+= d 1
+= e -1
+= f 100
+= g 200
+= h -200
+= i 40000
+= j 70000
+= k 3000000000
+= l -3000000000
+= m 1099511627776
+= n 9223372036854775808
+= o 18446744073709551616
+= p 0.0
+= q 0.5
+= r -0.5
+= s 1e-40
+= t 1e+300
+= u -0.0
+= v 2147483647
+= w 2147483648
+= x 4294967295
+= y 4294967296
+= z 9223372036854775807
+= A 18446744073709551615
+= B -2147483648
+= C -2147483649
+= D -9223372036854775808
+= E -9223372036854775809
+= F 1.1754943508222875e-38
+= G 1.1754943508222874e-38
+= H 3.4028234663852886e+38
+= I 3.402823466385289e+38
+= J inf
+= K -inf
+= L nan
+= M 2.0
+= N 5e-324
+> bool:1 a
+> bool:0 b
+> int:0 c
+> int:1 d
+> int:-1 e
+> int:100 f
+> int:200 g
+> int:-200 h
+> int:40000 i
+> int:70000 j
+> int:3000000000 k
+> int:-3000000000 l
+> int:1099511627776 m
+> int:9223372036854775808 n
+> int:18446744073709551616 o
+> float:0000000000000000 p
+> float:3fe0000000000000 q
+> float:bfe0000000000000 r
+> float:37a16c262777579c s
+> float:7e37e43c8800759c t
+> float:8000000000000000 u
+> int:2147483647 v
+> int:2147483648 w
+> int:4294967295 x
+> int:4294967296 y
+> int:9223372036854775807 z
+> int:18446744073709551615 A
+> int:-2147483648 B
+> int:-2147483649 C
+> int:-9223372036854775808 D
+> int:-9223372036854775809 E
+> float:3810000000000000 F
+> float:380fffffffffffff G
+> float:47efffffe0000000 H
+> float:47efffffe0000001 I
+> float:7ff0000000000000 J
+> float:fff0000000000000 K
+> float:7ff8000000000000 L
+> float:4000000000000000 M
+> float:0000000000000001 N
 # neg
 | value
 = a int1 | subi i1
@@ -3441,8 +3654,8 @@ def typingTables : String := "
 > uint16 g
 > uint32 h
 > uint64 i
-> fp8e4nv -
-> fp8e5 -
+> fp8e4nv !
+> fp8e5 !
 > fp16 j
 > bf16 k
 > fp32 l
@@ -3491,6 +3704,14 @@ def typingTables : String := "
 > float:7ff8000000000000 W
 > float:4000000000000000 X
 > float:0000000000000001 Y
+> str: -
+> str:ab -
+> str:b -
+> dtype -
+> dtype:int32 -
+> int:1,int:2 -
+> () -
+> int32,fp32 -
 # pos
 | value
 = a K int:1
@@ -3590,6 +3811,14 @@ def typingTables : String := "
 > float:7ff8000000000000 J
 > float:4000000000000000 K
 > float:0000000000000001 L
+> str: -
+> str:ab -
+> str:b -
+> dtype -
+> dtype:int32 -
+> int:1,int:2 -
+> () -
+> int32,fp32 -
 # invert
 | value
 = a int1 | xori i1
@@ -3683,6 +3912,14 @@ def typingTables : String := "
 > float:7ff8000000000000 -
 > float:4000000000000000 -
 > float:0000000000000001 -
+> str: -
+> str:ab -
+> str:b -
+> dtype -
+> dtype:int32 -
+> int:1,int:2 -
+> () -
+> int32,fp32 -
 # not
 | value
 = a int1 | xori i1
@@ -3749,6 +3986,14 @@ def typingTables : String := "
 > float:7ff8000000000000 d
 > float:4000000000000000 d
 > float:0000000000000001 d
+> str: e
+> str:ab d
+> str:b d
+> dtype d
+> dtype:int32 d
+> int:1,int:2 d
+> () e
+> int32,fp32 d
 # abs
 | value
 = a int1
@@ -3825,6 +4070,14 @@ def typingTables : String := "
 > float:7ff8000000000000 n
 > float:4000000000000000 n
 > float:0000000000000001 o
+> str: -
+> str:ab -
+> str:b -
+> dtype -
+> dtype:int32 -
+> int:1,int:2 -
+> () -
+> int32,fp32 -
 # assign
 | value
 = a int1
@@ -3846,6 +4099,11 @@ def typingTables : String := "
 = q *fp32
 = r &fp32
 = s none
+= t dtype:fp32
+= u dtype:int32
+= v (int32, int32)
+= w ()
+= x (int32, fp32)
 > int1 a
 > int8 b
 > int16 c
@@ -3905,6 +4163,14 @@ def typingTables : String := "
 > float:7ff8000000000000 n
 > float:4000000000000000 n
 > float:0000000000000001 o
+> str: -
+> str:ab -
+> str:b -
+> dtype t
+> dtype:int32 u
+> int:1,int:2 v
+> () w
+> int32,fp32 x
 # to_tensor
 | value
 = a int1
@@ -3984,6 +4250,14 @@ def typingTables : String := "
 > float:7ff8000000000000 n
 > float:4000000000000000 n
 > float:0000000000000001 o
+> str: -
+> str:ab -
+> str:b -
+> dtype -
+> dtype:int32 -
+> int:1,int:2 -
+> () -
+> int32,fp32 -
 # if_condition
 | value
 = a int32
@@ -4057,6 +4331,14 @@ def typingTables : String := "
 > float:7ff8000000000000 -
 > float:4000000000000000 -
 > float:0000000000000001 -
+> str: -
+> str:ab -
+> str:b -
+> dtype -
+> dtype:int32 -
+> int:1,int:2 -
+> () -
+> int32,fp32 -
 # while_condition
 | value
 = a K int:1
@@ -4119,6 +4401,14 @@ def typingTables : String := "
 > float:7ff8000000000000 -
 > float:4000000000000000 -
 > float:0000000000000001 -
+> str: -
+> str:ab -
+> str:b -
+> dtype -
+> dtype:int32 -
+> int:1,int:2 -
+> () -
+> int32,fp32 -
 # where_condition
 | value
 = a int32 | select i32
@@ -4191,6 +4481,14 @@ def typingTables : String := "
 > float:7ff8000000000000 h
 > float:4000000000000000 h
 > float:0000000000000001 i
+> str: -
+> str:ab -
+> str:b -
+> dtype -
+> dtype:int32 -
+> int:1,int:2 -
+> () -
+> int32,fp32 -
 # ifexp_condition
 | value
 = a int32
@@ -4265,6 +4563,14 @@ def typingTables : String := "
 > float:7ff8000000000000 -
 > float:4000000000000000 -
 > float:0000000000000001 -
+> str: -
+> str:ab -
+> str:b -
+> dtype -
+> dtype:int32 -
+> int:1,int:2 -
+> () -
+> int32,fp32 -
 # math
 | exp exp2 log log2 sin cos sqrt rsqrt erf floor ceil sqrt_rn
 = a fp32 | exp f32
@@ -4326,8 +4632,8 @@ def typingTables : String := "
 > float:0000000000000000 abcdefghijkl
 > float:3fe0000000000000 abcdefghijkl
 > float:bfe0000000000000 abcdefghijkl
-> float:37a16c262777579c mnopqrstuvw-
-> float:7e37e43c8800759c mnopqrstuvw-
+> float:37a16c262777579c mnopqrstuvw!
+> float:7e37e43c8800759c mnopqrstuvw!
 > none ------------
 > float:8000000000000000 abcdefghijkl
 > int:2147483647 ------------
@@ -4341,14 +4647,14 @@ def typingTables : String := "
 > int:-9223372036854775808 ------------
 > int:-9223372036854775809 ------------
 > float:3810000000000000 abcdefghijkl
-> float:380fffffffffffff mnopqrstuvw-
+> float:380fffffffffffff mnopqrstuvw!
 > float:47efffffe0000000 abcdefghijkl
-> float:47efffffe0000001 mnopqrstuvw-
+> float:47efffffe0000001 mnopqrstuvw!
 > float:7ff0000000000000 abcdefghijkl
 > float:fff0000000000000 abcdefghijkl
 > float:7ff8000000000000 abcdefghijkl
 > float:4000000000000000 abcdefghijkl
-> float:0000000000000001 mnopqrstuvw-
+> float:0000000000000001 mnopqrstuvw!
 # libdevice
 | exp log expm1 log1p rsqrt tanh tan atan cosh sinh erf llrint finitef isfinited
 = a fp32 | extern_elementwise f32
@@ -4658,12 +4964,12 @@ def typingTables : String := "
 > uint16 aAaBaCbnboaFaGbpbq----brbsbtbu
 > uint32 aNaOaPaQbvaSaTaUbw----bxbybzbA
 > uint64 a0a1a2a3a4a5a6a7a8----bBbCbDbE
-> fp8e4nv ------------------bF--bGbHbI--
-> fp8e5 --------------------bJbKbLbM--
+> fp8e4nv ------------------bF!!bGbHbI!!
+> fp8e5 ------------------!!bJbKbLbM!!
 > fp16 bNbObPbQbRbSbTbUbVbWbXbYbZb0b1
 > bf16 b2b3b4b5b6b7b8b9cacbcccdcecfcg
 > fp32 chcicjckclcmcncocpcqcrcsctcucv
-> fp64 cwcxcyczcAcBcCcDcE----cFcGcHcI
+> fp64 cwcxcyczcAcBcCcDcE!!!!cFcGcHcI
 > *int32 cJ------cK------cL------------
 > *fp32 cM------cN------cO------------
 > &fp32 ------------------------------
@@ -4685,8 +4991,8 @@ def typingTables : String := "
 > float:0000000000000000 chcicjckclcmcncocpcqcrcsctcucv
 > float:3fe0000000000000 chcicjckclcmcncocpcqcrcsctcucv
 > float:bfe0000000000000 chcicjckclcmcncocpcqcrcsctcucv
-> float:37a16c262777579c cwcxcyczcAcBcCcDcE----cFcGcHcI
-> float:7e37e43c8800759c cwcxcyczcAcBcCcDcE----cFcGcHcI
+> float:37a16c262777579c cwcxcyczcAcBcCcDcE!!!!cFcGcHcI
+> float:7e37e43c8800759c cwcxcyczcAcBcCcDcE!!!!cFcGcHcI
 > none ------------------------------
 > float:8000000000000000 chcicjckclcmcncocpcqcrcsctcucv
 > int:2147483647 aNaOaPaQaRaSaTaUaV----aWaXaYaZ
@@ -4700,14 +5006,14 @@ def typingTables : String := "
 > int:-9223372036854775808 a0a1a2a3a4a5a6a7a8----a9babbbc
 > int:-9223372036854775809 ------------------------------
 > float:3810000000000000 chcicjckclcmcncocpcqcrcsctcucv
-> float:380fffffffffffff cwcxcyczcAcBcCcDcE----cFcGcHcI
+> float:380fffffffffffff cwcxcyczcAcBcCcDcE!!!!cFcGcHcI
 > float:47efffffe0000000 chcicjckclcmcncocpcqcrcsctcucv
-> float:47efffffe0000001 cwcxcyczcAcBcCcDcE----cFcGcHcI
+> float:47efffffe0000001 cwcxcyczcAcBcCcDcE!!!!cFcGcHcI
 > float:7ff0000000000000 chcicjckclcmcncocpcqcrcsctcucv
 > float:fff0000000000000 chcicjckclcmcncocpcqcrcsctcucv
 > float:7ff8000000000000 chcicjckclcmcncocpcqcrcsctcucv
 > float:4000000000000000 chcicjckclcmcncocpcqcrcsctcucv
-> float:0000000000000001 cwcxcyczcAcBcCcDcE----cFcGcHcI
+> float:0000000000000001 cwcxcyczcAcBcCcDcE!!!!cFcGcHcI
 # to
 | fp32
 = a fp32 | uitofp i1 f32
@@ -4796,10 +5102,10 @@ def typingTables : String := "
 > uint64 --------i------
 > fp8e4nv ---------j-----
 > fp8e5 ----------k----
-> fp16 -----------l---
-> bf16 ------------m--
-> fp32 ----------nopq-
-> fp64 --------------r
+> fp16 ---------!!l---
+> bf16 ---------!!-m--
+> fp32 ---------!nopq-
+> fp64 ---------!!!!!r
 > *int32 ---------------
 > *fp32 ---------------
 > &fp32 ---------------
@@ -4819,10 +5125,10 @@ def typingTables : String := "
 > int:9223372036854775808 --------i------
 > int:18446744073709551616 ---------------
 > float:0000000000000000 ---------snopq-
-> float:3fe0000000000000 ----------nopq-
-> float:bfe0000000000000 ----------nopq-
-> float:37a16c262777579c --------------r
-> float:7e37e43c8800759c --------------r
+> float:3fe0000000000000 ---------!nopq-
+> float:bfe0000000000000 ---------!nopq-
+> float:37a16c262777579c ---------!!!!!r
+> float:7e37e43c8800759c ---------!!!!!r
 > none ---------------
 # cast_rtne
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64
@@ -4866,7 +5172,7 @@ def typingTables : String := "
 > fp16 ---------lmn---
 > bf16 ---------op-q--
 > fp32 ---------rstuv-
-> fp64 -----------wxyz
+> fp64 ---------!!wxyz
 > *int32 ---------------
 > *fp32 ---------------
 > &fp32 ---------------
@@ -4888,8 +5194,8 @@ def typingTables : String := "
 > float:0000000000000000 ---------rstuv-
 > float:3fe0000000000000 ---------rstuv-
 > float:bfe0000000000000 ---------rstuv-
-> float:37a16c262777579c -----------wxyz
-> float:7e37e43c8800759c -----------wxyz
+> float:37a16c262777579c ---------!!wxyz
+> float:7e37e43c8800759c ---------!!wxyz
 > none ---------------
 # bitcast
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64
@@ -5153,12 +5459,12 @@ def typingTables : String := "
 > uint16 aAaBaCbnboaFaGbpbq----brbsbtbu
 > uint32 aNaOaPaQbvaSaTaUbw----bxbybzbA
 > uint64 a0a1a2a3a4a5a6a7a8----bBbCbDbE
-> fp8e4nv ------------------bF--bGbHbI--
-> fp8e5 --------------------bJbKbLbM--
+> fp8e4nv ------------------bF!!bGbHbI!!
+> fp8e5 ------------------!!bJbKbLbM!!
 > fp16 bNbObPbQbRbSbTbUbVbWbXbYbZb0b1
 > bf16 b2b3b4b5b6b7b8b9cacbcccdcecfcg
 > fp32 chcicjckclcmcncocpcqcrcsctcucv
-> fp64 cwcxcyczcAcBcCcDcE----cFcGcHcI
+> fp64 cwcxcyczcAcBcCcDcE!!!!cFcGcHcI
 > *int32 cJ------cK------cL------------
 > *fp32 cM------cN------cO------------
 > &fp32 ------------------------------
@@ -5167,40 +5473,40 @@ def typingTables : String := "
 > int:0 aaaoaCaQa4asaGaUa8bFbJbYcecucI
 > int:1 aaaoaCaQa4asaGaUa8cPcQbYcecucI
 > int:-1 aaaoaCaQa4--------cPcQbYcecucI
-> int:100 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:200 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:-200 aaaoaCaQa4------------bYcecucI
-> int:40000 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:70000 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:3000000000 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:-3000000000 aaaoaCaQa4------------bYcecucI
-> int:1099511627776 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:9223372036854775808 aa--------asaGaUa8----bYcecucI
-> int:18446744073709551616 aa--------------------bYcecucI
+> int:100 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:200 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:-200 aaaoaCaQa4--------!!!!bYcecucI
+> int:40000 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:70000 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:3000000000 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:-3000000000 aaaoaCaQa4--------!!!!bYcecucI
+> int:1099511627776 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:9223372036854775808 aa--------asaGaUa8!!!!bYcecucI
+> int:18446744073709551616 aa----------------!!!!bYcecucI
 > float:0000000000000000 aaaoaCaQa4asaGaUa8bFbJbYcecucI
 > float:3fe0000000000000 aa----------------cPcQbYcecucI
 > float:bfe0000000000000 aa----------------cPcQbYcecucI
-> float:37a16c262777579c aa--------------------bYcecucI
-> float:7e37e43c8800759c aa------------------cQbYcecucI
+> float:37a16c262777579c aa----------------!!!!bYcecucI
+> float:7e37e43c8800759c aa----------------!!cQbYcecucI
 > none aa----------------------------
 > float:8000000000000000 aaaoaCaQa4asaGaUa8bFbJbYcecucI
-> int:2147483647 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:2147483648 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:4294967295 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:4294967296 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:9223372036854775807 aaaoaCaQa4asaGaUa8----bYcecucI
-> int:18446744073709551615 aa--------asaGaUa8----bYcecucI
-> int:-2147483648 aaaoaCaQa4------------bYcecucI
-> int:-2147483649 aaaoaCaQa4------------bYcecucI
-> int:-9223372036854775808 aaaoaCaQa4------------bYcecucI
-> int:-9223372036854775809 aa--------------------bYcecucI
-> float:3810000000000000 aa--------------------bYcecucI
-> float:380fffffffffffff aa--------------------bYcecucI
-> float:47efffffe0000000 aa--------------------bYcecucI
-> float:47efffffe0000001 aa--------------------bYcecucI
-> float:7ff0000000000000 aa------------------cQbYcecucI
-> float:fff0000000000000 aa------------------cQbYcecucI
-> float:7ff8000000000000 aa------------------cQbYcecucI
+> int:2147483647 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:2147483648 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:4294967295 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:4294967296 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:9223372036854775807 aaaoaCaQa4asaGaUa8!!!!bYcecucI
+> int:18446744073709551615 aa--------asaGaUa8!!!!bYcecucI
+> int:-2147483648 aaaoaCaQa4--------!!!!bYcecucI
+> int:-2147483649 aaaoaCaQa4--------!!!!bYcecucI
+> int:-9223372036854775808 aaaoaCaQa4--------!!!!bYcecucI
+> int:-9223372036854775809 aa----------------!!!!bYcecucI
+> float:3810000000000000 aa----------------!!!!bYcecucI
+> float:380fffffffffffff aa----------------!!!!bYcecucI
+> float:47efffffe0000000 aa----------------!!!!bYcecucI
+> float:47efffffe0000001 aa----------------!!!!bYcecucI
+> float:7ff0000000000000 aa----------------!!cQbYcecucI
+> float:fff0000000000000 aa----------------!!cQbYcecucI
+> float:7ff8000000000000 aa----------------!!cQbYcecucI
 > float:4000000000000000 aa----------------cPcQbYcecucI
 > float:0000000000000001 aa----------------cPcQbYcecucI
 # load_other
@@ -5377,12 +5683,12 @@ def typingTables : String := "
 > uint16 aAaBaCbnboaFaGbpbq----brbsbtbu
 > uint32 aNaOaPaQbvaSaTaUbw----bxbybzbA
 > uint64 a0a1a2a3a4a5a6a7a8----bBbCbDbE
-> fp8e4nv ------------------bF--bGbHbI--
-> fp8e5 --------------------bJbKbLbM--
+> fp8e4nv ------------------bF!!bGbHbI!!
+> fp8e5 ------------------!!bJbKbLbM!!
 > fp16 bNbObPbQbRbSbTbUbVbWbXbYbZb0b1
 > bf16 b2b3b4b5b6b7b8b9cacbcccdcecfcg
 > fp32 chcicjckclcmcncocpcqcrcsctcucv
-> fp64 cwcxcyczcAcBcCcDcE----cFcGcHcI
+> fp64 cwcxcyczcAcBcCcDcE!!!!cFcGcHcI
 > *int32 --------cJ------cK------------
 > *fp32 --------cL------cM------------
 > &fp32 ------------------------------
@@ -5404,8 +5710,8 @@ def typingTables : String := "
 > float:0000000000000000 chcicjckclcmcncocpcqcrcsctcucv
 > float:3fe0000000000000 chcicjckclcmcncocpcqcrcsctcucv
 > float:bfe0000000000000 chcicjckclcmcncocpcqcrcsctcucv
-> float:37a16c262777579c cwcxcyczcAcBcCcDcE----cFcGcHcI
-> float:7e37e43c8800759c cwcxcyczcAcBcCcDcE----cFcGcHcI
+> float:37a16c262777579c cwcxcyczcAcBcCcDcE!!!!cFcGcHcI
+> float:7e37e43c8800759c cwcxcyczcAcBcCcDcE!!!!cFcGcHcI
 > none anaoaCaQa4asaGaUa8bFbJbYcecucI
 # load_mask
 | value
@@ -5658,12 +5964,12 @@ def typingTables : String := "
 > uint16 asataua0a1ataua0a1----a2a3a4a5
 > uint32 aBaCaDaEa6aCaDaEa6----a7a8a9ba
 > uint64 aKaLaMaNaOaLaMaNaO----bbbcbdbe
-> fp8e4nv ------------------bf--bgbhbi--
-> fp8e5 --------------------bjbkblbm--
+> fp8e4nv ------------------bf!!bgbhbi!!
+> fp8e5 ------------------!!bjbkblbm!!
 > fp16 bnbobpbqbrbsbtbubvbwbxbybzbAbB
 > bf16 bCbDbEbFbGbHbIbJbKbLbMbNbObPbQ
 > fp32 bRbSbTbUbVbWbXbYbZb0b1b2b3b4b5
-> fp64 b6b7b8b9cacbcccdce----cfcgchci
+> fp64 b6b7b8b9cacbcccdce!!!!cfcgchci
 > *int32 --------cj------cj------------
 > *fp32 --------ck------ck------------
 > &fp32 ------------------------------
@@ -5685,8 +5991,8 @@ def typingTables : String := "
 > float:0000000000000000 bRbSbTbUbVbWbXbYbZb0b1b2b3b4b5
 > float:3fe0000000000000 bRbSbTbUbVbWbXbYbZb0b1b2b3b4b5
 > float:bfe0000000000000 bRbSbTbUbVbWbXbYbZb0b1b2b3b4b5
-> float:37a16c262777579c b6b7b8b9cacbcccdce----cfcgchci
-> float:7e37e43c8800759c b6b7b8b9cacbcccdce----cfcgchci
+> float:37a16c262777579c b6b7b8b9cacbcccdce!!!!cfcgchci
+> float:7e37e43c8800759c b6b7b8b9cacbcccdce!!!!cfcgchci
 > none ------------------------------
 # store_mask
 | value
@@ -5942,8 +6248,8 @@ def typingTables : String := "
 > uint16 ------aWaX----aYaZ----a0a1a2a3
 > uint32 ------aya4----aAa5----a6a7a8a9
 > uint64 ------aGaH----aIaJ----babbbcbd
-> fp8e4nv ----------------------bebfbg--
-> fp8e5 ----------------------bhbibj--
+> fp8e4nv ----------------------bebfbg!!
+> fp8e5 ----------------------bhbibj!!
 > fp16 ------bkbl----bmbn----bobpbqbr
 > bf16 ------bsbt----bubv----bwbxbybz
 > fp32 ------bAbB----bCbD----bEbFbGbH
@@ -6061,8 +6367,8 @@ def typingTables : String := "
 > uint16 ------aKaL----aMaN--------aOaP
 > uint32 ------asaQ----auaR--------aSaT
 > uint64 ------ayaz----aAaB--------aUaV
-> fp8e4nv --------------------------aW--
-> fp8e5 --------------------------aX--
+> fp8e4nv --------------------------aW!!
+> fp8e5 --------------------------aX!!
 > fp16 ------aYaZ----a0a1--------a2a3
 > bf16 ------a4a5----a6a7--------a8a9
 > fp32 ------babb----bcbd--------bebf
@@ -6180,8 +6486,8 @@ def typingTables : String := "
 > uint16 ------aKaL----aMaN--------aOaP
 > uint32 ------asaQ----auaR--------aSaT
 > uint64 ------ayaz----aAaB--------aUaV
-> fp8e4nv --------------------------aW--
-> fp8e5 --------------------------aX--
+> fp8e4nv --------------------------aW!!
+> fp8e5 --------------------------aX!!
 > fp16 ------aYaZ----a0a1--------a2a3
 > bf16 ------a4a5----a6a7--------a8a9
 > fp32 ------babb----bcbd--------bebf
@@ -6299,8 +6605,8 @@ def typingTables : String := "
 > uint16 ------aKaL----aMaN--------aOaP
 > uint32 ------asaQ----auaR--------aSaT
 > uint64 ------ayaz----aAaB--------aUaV
-> fp8e4nv --------------------------aW--
-> fp8e5 --------------------------aX--
+> fp8e4nv --------------------------aW!!
+> fp8e5 --------------------------aX!!
 > fp16 ------aYaZ----a0a1--------a2a3
 > bf16 ------a4a5----a6a7--------a8a9
 > fp32 ------babb----bcbd--------bebf
@@ -6418,8 +6724,8 @@ def typingTables : String := "
 > uint16 ------aKaL----aMaN--------aOaP
 > uint32 ------asaQ----auaR--------aSaT
 > uint64 ------ayaz----aAaB--------aUaV
-> fp8e4nv --------------------------aW--
-> fp8e5 --------------------------aX--
+> fp8e4nv --------------------------aW!!
+> fp8e5 --------------------------aX!!
 > fp16 ------aYaZ----a0a1--------a2a3
 > bf16 ------a4a5----a6a7--------a8a9
 > fp32 ------babb----bcbd--------bebf
@@ -6537,8 +6843,8 @@ def typingTables : String := "
 > uint16 ------aKaL----aMaN--------aOaP
 > uint32 ------asaQ----auaR--------aSaT
 > uint64 ------ayaz----aAaB--------aUaV
-> fp8e4nv --------------------------aW--
-> fp8e5 --------------------------aX--
+> fp8e4nv --------------------------aW!!
+> fp8e5 --------------------------aX!!
 > fp16 ------aYaZ----a0a1--------a2a3
 > bf16 ------a4a5----a6a7--------a8a9
 > fp32 ------babb----bcbd--------bebf
@@ -6656,8 +6962,8 @@ def typingTables : String := "
 > uint16 ------aKaL----aMaN--------aOaP
 > uint32 ------asaQ----auaR--------aSaT
 > uint64 ------ayaz----aAaB--------aUaV
-> fp8e4nv --------------------------aW--
-> fp8e5 --------------------------aX--
+> fp8e4nv --------------------------aW!!
+> fp8e5 --------------------------aX!!
 > fp16 ------aYaZ----a0a1--------a2a3
 > bf16 ------a4a5----a6a7--------a8a9
 > fp32 ------babb----bcbd--------bebf
@@ -7057,12 +7363,12 @@ def typingTables : String := "
 > uint16 --aqaiaSaTaqaiaSaT----aUaVaWaX
 > uint32 --axayaiaYaxayaiaY----aZa0a1a2
 > uint64 --aEaFaGaiaEaFaGai----a3a4a5a6
-> fp8e4nv ------------------ai--a7a8a9--
-> fp8e5 --------------------aibabbbc--
+> fp8e4nv ------------------ai!!a7a8a9!!
+> fp8e5 ------------------!!aibabbbc!!
 > fp16 --bdbebfbgbhbibjbkblbmaibnbobp
 > bf16 --bqbrbsbtbubvbwbxbybzbAaibBbC
 > fp32 --bDbEbFbGbHbIbJbKbLbMbNbOaibP
-> fp64 --bQbRbSbTbUbVbWbX----bYbZb0ai
+> fp64 --bQbRbSbTbUbVbWbX!!!!bYbZb0ai
 # descriptor_atomic_add
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64
 = a void
@@ -7100,17 +7406,17 @@ def typingTables : String := "
 = o fp16
 = p bf16
 = q fp64
-> int1 abbccbbbaccc-ccb-dccc
-> int8 bbbeebbbbeee-eeb-deee
-> int16 bbbffbbbbfff-ffb-dfff
+> int1 abbccbbbaccc-ccb!dccc
+> int8 bbbeebbbbeee-eeb!deee
+> int16 bbbffbbbbfff-ffb!dfff
 > int32 bbbbbbbbbbbb-bbbgdbbb
-> int64 hhhhhbbbhhhh-hhh-dhhh
-> uint8 abbiibbbaiii-iib-diii
-> uint16 abbjjbbbajjj-jjb-djjj
+> int64 hhhhhbbbhhhh-hhh!dhhh
+> uint8 abbiibbbaiii-iib!diii
+> uint16 abbjjbbbajjj-jjb!djjj
 > uint32 aaaaabbbaaaa-aaagdaaa
-> uint64 kkkkkbbbkkkk-kkk-dkkk
-> fp8e4nv -ll---------l-----mmm
-> fp8e5 -ll---------l-----nnn
+> uint64 kkkkkbbbkkkk-kkk!dkkk
+> fp8e4nv !ll!!!!!!!--l!!!--mmm
+> fp8e5 !ll!!!!!!!--l!!!--nnn
 > fp16 olloobbboo--lool--ooo
 > bf16 pllllbbbll--lppl--ppp
 > fp32 lllllbbbll--llll--lll
@@ -7139,12 +7445,12 @@ def typingTables : String := "
 > uint16 abcdefghi--jklm
 > uint32 abcdefghi--jklm
 > uint64 abcdefghi--jklm
-> fp8e4nv -----------jkl-
-> fp8e5 -----------jkl-
-> fp16 abcdefghi--jklm
-> bf16 abcdefghi--jklm
-> fp32 abcdefghi--jklm
-> fp64 abcdefghi--jklm
+> fp8e4nv ---------!!jkl!
+> fp8e5 ---------!!jkl!
+> fp16 abcdefghi!!jklm
+> bf16 abcdefghi!!jklm
+> fp32 abcdefghi!!jklm
+> fp64 abcdefghi!!jklm
 # cumsum_dtype
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64
 = a int1
@@ -7169,12 +7475,12 @@ def typingTables : String := "
 > uint16 abcdefghi--jklm
 > uint32 abcdefghi--jklm
 > uint64 abcdefghi--jklm
-> fp8e4nv -----------jkl-
-> fp8e5 -----------jkl-
-> fp16 abcdefghi--jklm
-> bf16 abcdefghi--jklm
-> fp32 abcdefghi--jklm
-> fp64 abcdefghi--jklm
+> fp8e4nv ---------!!jkl!
+> fp8e5 ---------!!jkl!
+> fp16 abcdefghi!!jklm
+> bf16 abcdefghi!!jklm
+> fp32 abcdefghi!!jklm
+> fp64 abcdefghi!!jklm
 # dot
 | int1,default, int8,default, int16,default, int32,default, int64,default, uint8,default, uint16,default, uint32,default, uint64,default, fp8e4nv,default, fp8e5,default, fp16,default, bf16,default, fp32,default, fp64,default, same,fp16, same,bf16, same,fp32, same,fp64, same,int32, same,default,fp16 same,default,bf16 same,default,fp32 same,default,fp64 same,default,int32 same,fp16,fp16 same,fp16,bf16 same,fp16,fp32 same,fp16,fp64 same,fp16,int32 same,fp32,fp16 same,fp32,bf16 same,fp32,fp32 same,fp32,fp64 same,fp32,int32 same,fp64,fp16 same,fp64,bf16 same,fp64,fp32 same,fp64,fp64 same,fp64,int32 same,int32,fp16 same,int32,bf16 same,int32,fp32 same,int32,fp64 same,int32,int32
 = a int32 | dot i8
@@ -7188,7 +7494,7 @@ def typingTables : String := "
 = i fp32 | dot f32
 = j fp64 | dot f64
 > int1 ---------------------------------------------
-> int8 -a-------------aaaaa------------------------a
+> int8 -a-------------aaaaa--!--!------!-----!-----a
 > int16 ---------------------------------------------
 > int32 ---------------------------------------------
 > int64 ---------------------------------------------
@@ -7196,12 +7502,12 @@ def typingTables : String := "
 > uint16 ---------------------------------------------
 > uint32 ---------------------------------------------
 > uint64 ---------------------------------------------
-> fp8e4nv ---------bb----c-b----b--c------b------------
-> fp8e5 ---------dd----e-d----d--e------d------------
-> fp16 -----------f---g-f----f--g------f------------
-> bf16 ------------h--h-hhh--h---------h------------
-> fp32 -------------i-i-iii--i---------i------------
-> fp64 --------------jj-jjj------------------j------
+> fp8e4nv ---------bb----c-b----b--c------b-----!-----!
+> fp8e5 ---------dd----e-d----d--e------d-----!-----!
+> fp16 -----------f---g-f----f--g------f-----!-----!
+> bf16 ------------h--h-hhh--h--!------h-----!-----!
+> fp32 -------------i-i-iii--i--!------i-----!-----!
+> fp64 --------------jj-jjj--!--!------!-----j-----!
 # cat
 | int1 int8 int16 int32 int64 uint8 uint16 uint32 uint64 fp8e4nv fp8e5 fp16 bf16 fp32 fp64
 = a int1 | cat i1
@@ -7495,6 +7801,661 @@ def typingTables : String := "
 > int32,fp32 k----------kk-
 > uint32,fp32 l----------ll-
 > int64,fp32 m------------m
+# bool_and3
+| bool:1 bool:0 int:0 int:3 float:0000000000000000 none str: str:ab dtype int:1,int:2 int1 int32 *fp32 bad
+= a K bool:1
+= b K bool:0
+= c K int:0
+= d K int:3
+= e K float:0000000000000000
+= f K none
+= g K str:
+= h K str:ab
+= i dtype:fp32
+= j (K int:1, K int:2)
+= k int1
+= l int32
+= m *fp32
+= n int1 | andi i1
+= o int1 | ptr_to_int *f32 i64;cmpi.ne i64;andi i1
+= p int1 | ptr_to_int *f32 i64;cmpi.ne i64;ptr_to_int *f32 i64;cmpi.ne i64;andi i1
+= q int1 | andi i1;andi i1
+= r int1 | ptr_to_int *f32 i64;cmpi.ne i64;andi i1;andi i1
+= s int1 | ptr_to_int *f32 i64;cmpi.ne i64;ptr_to_int *f32 i64;cmpi.ne i64;andi i1;andi i1
+= t int1 | andi i1;ptr_to_int *f32 i64;cmpi.ne i64;andi i1
+= u int1 | ptr_to_int *f32 i64;cmpi.ne i64;andi i1;ptr_to_int *f32 i64;cmpi.ne i64;andi i1
+= v int1 | ptr_to_int *f32 i64;cmpi.ne i64;ptr_to_int *f32 i64;cmpi.ne i64;andi i1;ptr_to_int *f32 i64;cmpi.ne i64;andi i1
+> bool:1,bool:1 abcdefghijklm-
+> bool:1,bool:0 bbbbbbbbbbbbbb
+> bool:1,int:0 cccccccccccccc
+> bool:1,int:3 abcdefghijklm-
+> bool:1,float:0000000000000000 eeeeeeeeeeeeee
+> bool:1,none ffffffffffffff
+> bool:1,str: gggggggggggggg
+> bool:1,str:ab abcdefghijklm-
+> bool:1,dtype abcdefghijklm-
+> bool:1,(int:1,int:2) abcdefghijklm-
+> bool:1,int1 kbckefgkkkn-o-
+> bool:1,int32 lbclefglll----
+> bool:1,*fp32 mbcmefgmmmo-p-
+> bool:1,bad --------------
+> bool:0,bool:1 bbbbbbbbbbbbbb
+> bool:0,bool:0 bbbbbbbbbbbbbb
+> bool:0,int:0 bbbbbbbbbbbbbb
+> bool:0,int:3 bbbbbbbbbbbbbb
+> bool:0,float:0000000000000000 bbbbbbbbbbbbbb
+> bool:0,none bbbbbbbbbbbbbb
+> bool:0,str: bbbbbbbbbbbbbb
+> bool:0,str:ab bbbbbbbbbbbbbb
+> bool:0,dtype bbbbbbbbbbbbbb
+> bool:0,(int:1,int:2) bbbbbbbbbbbbbb
+> bool:0,int1 bbbbbbbbbbbbbb
+> bool:0,int32 bbbbbbbbbbbbbb
+> bool:0,*fp32 bbbbbbbbbbbbbb
+> bool:0,bad bbbbbbbbbbbbbb
+> int:0,bool:1 cccccccccccccc
+> int:0,bool:0 cccccccccccccc
+> int:0,int:0 cccccccccccccc
+> int:0,int:3 cccccccccccccc
+> int:0,float:0000000000000000 cccccccccccccc
+> int:0,none cccccccccccccc
+> int:0,str: cccccccccccccc
+> int:0,str:ab cccccccccccccc
+> int:0,dtype cccccccccccccc
+> int:0,(int:1,int:2) cccccccccccccc
+> int:0,int1 cccccccccccccc
+> int:0,int32 cccccccccccccc
+> int:0,*fp32 cccccccccccccc
+> int:0,bad cccccccccccccc
+> int:3,bool:1 abcdefghijklm-
+> int:3,bool:0 bbbbbbbbbbbbbb
+> int:3,int:0 cccccccccccccc
+> int:3,int:3 abcdefghijklm-
+> int:3,float:0000000000000000 eeeeeeeeeeeeee
+> int:3,none ffffffffffffff
+> int:3,str: gggggggggggggg
+> int:3,str:ab abcdefghijklm-
+> int:3,dtype abcdefghijklm-
+> int:3,(int:1,int:2) abcdefghijklm-
+> int:3,int1 kbckefgkkkn-o-
+> int:3,int32 lbclefglll----
+> int:3,*fp32 mbcmefgmmmo-p-
+> int:3,bad --------------
+> float:0000000000000000,bool:1 eeeeeeeeeeeeee
+> float:0000000000000000,bool:0 eeeeeeeeeeeeee
+> float:0000000000000000,int:0 eeeeeeeeeeeeee
+> float:0000000000000000,int:3 eeeeeeeeeeeeee
+> float:0000000000000000,float:0000000000000000 eeeeeeeeeeeeee
+> float:0000000000000000,none eeeeeeeeeeeeee
+> float:0000000000000000,str: eeeeeeeeeeeeee
+> float:0000000000000000,str:ab eeeeeeeeeeeeee
+> float:0000000000000000,dtype eeeeeeeeeeeeee
+> float:0000000000000000,(int:1,int:2) eeeeeeeeeeeeee
+> float:0000000000000000,int1 eeeeeeeeeeeeee
+> float:0000000000000000,int32 eeeeeeeeeeeeee
+> float:0000000000000000,*fp32 eeeeeeeeeeeeee
+> float:0000000000000000,bad eeeeeeeeeeeeee
+> none,bool:1 ffffffffffffff
+> none,bool:0 ffffffffffffff
+> none,int:0 ffffffffffffff
+> none,int:3 ffffffffffffff
+> none,float:0000000000000000 ffffffffffffff
+> none,none ffffffffffffff
+> none,str: ffffffffffffff
+> none,str:ab ffffffffffffff
+> none,dtype ffffffffffffff
+> none,(int:1,int:2) ffffffffffffff
+> none,int1 ffffffffffffff
+> none,int32 ffffffffffffff
+> none,*fp32 ffffffffffffff
+> none,bad ffffffffffffff
+> str:,bool:1 gggggggggggggg
+> str:,bool:0 gggggggggggggg
+> str:,int:0 gggggggggggggg
+> str:,int:3 gggggggggggggg
+> str:,float:0000000000000000 gggggggggggggg
+> str:,none gggggggggggggg
+> str:,str: gggggggggggggg
+> str:,str:ab gggggggggggggg
+> str:,dtype gggggggggggggg
+> str:,(int:1,int:2) gggggggggggggg
+> str:,int1 gggggggggggggg
+> str:,int32 gggggggggggggg
+> str:,*fp32 gggggggggggggg
+> str:,bad gggggggggggggg
+> str:ab,bool:1 abcdefghijklm-
+> str:ab,bool:0 bbbbbbbbbbbbbb
+> str:ab,int:0 cccccccccccccc
+> str:ab,int:3 abcdefghijklm-
+> str:ab,float:0000000000000000 eeeeeeeeeeeeee
+> str:ab,none ffffffffffffff
+> str:ab,str: gggggggggggggg
+> str:ab,str:ab abcdefghijklm-
+> str:ab,dtype abcdefghijklm-
+> str:ab,(int:1,int:2) abcdefghijklm-
+> str:ab,int1 kbckefgkkkn-o-
+> str:ab,int32 lbclefglll----
+> str:ab,*fp32 mbcmefgmmmo-p-
+> str:ab,bad --------------
+> dtype,bool:1 abcdefghijklm-
+> dtype,bool:0 bbbbbbbbbbbbbb
+> dtype,int:0 cccccccccccccc
+> dtype,int:3 abcdefghijklm-
+> dtype,float:0000000000000000 eeeeeeeeeeeeee
+> dtype,none ffffffffffffff
+> dtype,str: gggggggggggggg
+> dtype,str:ab abcdefghijklm-
+> dtype,dtype abcdefghijklm-
+> dtype,(int:1,int:2) abcdefghijklm-
+> dtype,int1 kbckefgkkkn-o-
+> dtype,int32 lbclefglll----
+> dtype,*fp32 mbcmefgmmmo-p-
+> dtype,bad --------------
+> (int:1,int:2),bool:1 abcdefghijklm-
+> (int:1,int:2),bool:0 bbbbbbbbbbbbbb
+> (int:1,int:2),int:0 cccccccccccccc
+> (int:1,int:2),int:3 abcdefghijklm-
+> (int:1,int:2),float:0000000000000000 eeeeeeeeeeeeee
+> (int:1,int:2),none ffffffffffffff
+> (int:1,int:2),str: gggggggggggggg
+> (int:1,int:2),str:ab abcdefghijklm-
+> (int:1,int:2),dtype abcdefghijklm-
+> (int:1,int:2),(int:1,int:2) abcdefghijklm-
+> (int:1,int:2),int1 kbckefgkkkn-o-
+> (int:1,int:2),int32 lbclefglll----
+> (int:1,int:2),*fp32 mbcmefgmmmo-p-
+> (int:1,int:2),bad --------------
+> int1,bool:1 kbckefgkkkn-o-
+> int1,bool:0 bbbbbbbbbbbbbb
+> int1,int:0 cccccccccccccc
+> int1,int:3 kbckefgkkkn-o-
+> int1,float:0000000000000000 eeeeeeeeeeeeee
+> int1,none ffffffffffffff
+> int1,str: gggggggggggggg
+> int1,str:ab kbckefgkkkn-o-
+> int1,dtype kbckefgkkkn-o-
+> int1,(int:1,int:2) kbckefgkkkn-o-
+> int1,int1 nbcnefgnnnq-r-
+> int1,int32 -bc-efg-------
+> int1,*fp32 obcoefgooor-s-
+> int1,bad --------------
+> int32,bool:1 lbclefglll----
+> int32,bool:0 bbbbbbbbbbbbbb
+> int32,int:0 cccccccccccccc
+> int32,int:3 lbclefglll----
+> int32,float:0000000000000000 eeeeeeeeeeeeee
+> int32,none ffffffffffffff
+> int32,str: gggggggggggggg
+> int32,str:ab lbclefglll----
+> int32,dtype lbclefglll----
+> int32,(int:1,int:2) lbclefglll----
+> int32,int1 -bc-efg-------
+> int32,int32 -bc-efg-------
+> int32,*fp32 -bc-efg-------
+> int32,bad --------------
+> *fp32,bool:1 mbcmefgmmmo-p-
+> *fp32,bool:0 bbbbbbbbbbbbbb
+> *fp32,int:0 cccccccccccccc
+> *fp32,int:3 mbcmefgmmmo-p-
+> *fp32,float:0000000000000000 eeeeeeeeeeeeee
+> *fp32,none ffffffffffffff
+> *fp32,str: gggggggggggggg
+> *fp32,str:ab mbcmefgmmmo-p-
+> *fp32,dtype mbcmefgmmmo-p-
+> *fp32,(int:1,int:2) mbcmefgmmmo-p-
+> *fp32,int1 obcoefgooot-u-
+> *fp32,int32 -bc-efg-------
+> *fp32,*fp32 pbcpefgpppu-v-
+> *fp32,bad --------------
+> bad,bool:1 --------------
+> bad,bool:0 --------------
+> bad,int:0 --------------
+> bad,int:3 --------------
+> bad,float:0000000000000000 --------------
+> bad,none --------------
+> bad,str: --------------
+> bad,str:ab --------------
+> bad,dtype --------------
+> bad,(int:1,int:2) --------------
+> bad,int1 --------------
+> bad,int32 --------------
+> bad,*fp32 --------------
+> bad,bad --------------
+# bool_or3
+| bool:1 bool:0 int:0 int:3 float:0000000000000000 none str: str:ab dtype int:1,int:2 int1 int32 *fp32 bad
+= a K bool:1
+= b K bool:0
+= c K int:0
+= d K int:3
+= e K float:0000000000000000
+= f K none
+= g K str:
+= h K str:ab
+= i dtype:fp32
+= j (K int:1, K int:2)
+= k int1
+= l int32
+= m *fp32
+= n int1 | ori i1
+= o int1 | ptr_to_int *f32 i64;cmpi.ne i64;ori i1
+= p int1 | ptr_to_int *f32 i64;cmpi.ne i64;ptr_to_int *f32 i64;cmpi.ne i64;ori i1
+= q int1 | ori i1;ori i1
+= r int1 | ptr_to_int *f32 i64;cmpi.ne i64;ori i1;ori i1
+= s int1 | ptr_to_int *f32 i64;cmpi.ne i64;ptr_to_int *f32 i64;cmpi.ne i64;ori i1;ori i1
+= t int1 | ori i1;ptr_to_int *f32 i64;cmpi.ne i64;ori i1
+= u int1 | ptr_to_int *f32 i64;cmpi.ne i64;ori i1;ptr_to_int *f32 i64;cmpi.ne i64;ori i1
+= v int1 | ptr_to_int *f32 i64;cmpi.ne i64;ptr_to_int *f32 i64;cmpi.ne i64;ori i1;ptr_to_int *f32 i64;cmpi.ne i64;ori i1
+> bool:1,bool:1 aaaaaaaaaaaaaa
+> bool:1,bool:0 aaaaaaaaaaaaaa
+> bool:1,int:0 aaaaaaaaaaaaaa
+> bool:1,int:3 aaaaaaaaaaaaaa
+> bool:1,float:0000000000000000 aaaaaaaaaaaaaa
+> bool:1,none aaaaaaaaaaaaaa
+> bool:1,str: aaaaaaaaaaaaaa
+> bool:1,str:ab aaaaaaaaaaaaaa
+> bool:1,dtype aaaaaaaaaaaaaa
+> bool:1,(int:1,int:2) aaaaaaaaaaaaaa
+> bool:1,int1 aaaaaaaaaaaaaa
+> bool:1,int32 aaaaaaaaaaaaaa
+> bool:1,*fp32 aaaaaaaaaaaaaa
+> bool:1,bad aaaaaaaaaaaaaa
+> bool:0,bool:1 aaaaaaaaaaaaaa
+> bool:0,bool:0 abcdefghijklm-
+> bool:0,int:0 abcdefghijklm-
+> bool:0,int:3 dddddddddddddd
+> bool:0,float:0000000000000000 abcdefghijklm-
+> bool:0,none abcdefghijklm-
+> bool:0,str: abcdefghijklm-
+> bool:0,str:ab hhhhhhhhhhhhhh
+> bool:0,dtype iiiiiiiiiiiiii
+> bool:0,(int:1,int:2) jjjjjjjjjjjjjj
+> bool:0,int1 akkdkkkhijn-o-
+> bool:0,int32 alldlllhij----
+> bool:0,*fp32 ammdmmmhijo-p-
+> bool:0,bad --------------
+> int:0,bool:1 aaaaaaaaaaaaaa
+> int:0,bool:0 abcdefghijklm-
+> int:0,int:0 abcdefghijklm-
+> int:0,int:3 dddddddddddddd
+> int:0,float:0000000000000000 abcdefghijklm-
+> int:0,none abcdefghijklm-
+> int:0,str: abcdefghijklm-
+> int:0,str:ab hhhhhhhhhhhhhh
+> int:0,dtype iiiiiiiiiiiiii
+> int:0,(int:1,int:2) jjjjjjjjjjjjjj
+> int:0,int1 akkdkkkhijn-o-
+> int:0,int32 alldlllhij----
+> int:0,*fp32 ammdmmmhijo-p-
+> int:0,bad --------------
+> int:3,bool:1 dddddddddddddd
+> int:3,bool:0 dddddddddddddd
+> int:3,int:0 dddddddddddddd
+> int:3,int:3 dddddddddddddd
+> int:3,float:0000000000000000 dddddddddddddd
+> int:3,none dddddddddddddd
+> int:3,str: dddddddddddddd
+> int:3,str:ab dddddddddddddd
+> int:3,dtype dddddddddddddd
+> int:3,(int:1,int:2) dddddddddddddd
+> int:3,int1 dddddddddddddd
+> int:3,int32 dddddddddddddd
+> int:3,*fp32 dddddddddddddd
+> int:3,bad dddddddddddddd
+> float:0000000000000000,bool:1 aaaaaaaaaaaaaa
+> float:0000000000000000,bool:0 abcdefghijklm-
+> float:0000000000000000,int:0 abcdefghijklm-
+> float:0000000000000000,int:3 dddddddddddddd
+> float:0000000000000000,float:0000000000000000 abcdefghijklm-
+> float:0000000000000000,none abcdefghijklm-
+> float:0000000000000000,str: abcdefghijklm-
+> float:0000000000000000,str:ab hhhhhhhhhhhhhh
+> float:0000000000000000,dtype iiiiiiiiiiiiii
+> float:0000000000000000,(int:1,int:2) jjjjjjjjjjjjjj
+> float:0000000000000000,int1 akkdkkkhijn-o-
+> float:0000000000000000,int32 alldlllhij----
+> float:0000000000000000,*fp32 ammdmmmhijo-p-
+> float:0000000000000000,bad --------------
+> none,bool:1 aaaaaaaaaaaaaa
+> none,bool:0 abcdefghijklm-
+> none,int:0 abcdefghijklm-
+> none,int:3 dddddddddddddd
+> none,float:0000000000000000 abcdefghijklm-
+> none,none abcdefghijklm-
+> none,str: abcdefghijklm-
+> none,str:ab hhhhhhhhhhhhhh
+> none,dtype iiiiiiiiiiiiii
+> none,(int:1,int:2) jjjjjjjjjjjjjj
+> none,int1 akkdkkkhijn-o-
+> none,int32 alldlllhij----
+> none,*fp32 ammdmmmhijo-p-
+> none,bad --------------
+> str:,bool:1 aaaaaaaaaaaaaa
+> str:,bool:0 abcdefghijklm-
+> str:,int:0 abcdefghijklm-
+> str:,int:3 dddddddddddddd
+> str:,float:0000000000000000 abcdefghijklm-
+> str:,none abcdefghijklm-
+> str:,str: abcdefghijklm-
+> str:,str:ab hhhhhhhhhhhhhh
+> str:,dtype iiiiiiiiiiiiii
+> str:,(int:1,int:2) jjjjjjjjjjjjjj
+> str:,int1 akkdkkkhijn-o-
+> str:,int32 alldlllhij----
+> str:,*fp32 ammdmmmhijo-p-
+> str:,bad --------------
+> str:ab,bool:1 hhhhhhhhhhhhhh
+> str:ab,bool:0 hhhhhhhhhhhhhh
+> str:ab,int:0 hhhhhhhhhhhhhh
+> str:ab,int:3 hhhhhhhhhhhhhh
+> str:ab,float:0000000000000000 hhhhhhhhhhhhhh
+> str:ab,none hhhhhhhhhhhhhh
+> str:ab,str: hhhhhhhhhhhhhh
+> str:ab,str:ab hhhhhhhhhhhhhh
+> str:ab,dtype hhhhhhhhhhhhhh
+> str:ab,(int:1,int:2) hhhhhhhhhhhhhh
+> str:ab,int1 hhhhhhhhhhhhhh
+> str:ab,int32 hhhhhhhhhhhhhh
+> str:ab,*fp32 hhhhhhhhhhhhhh
+> str:ab,bad hhhhhhhhhhhhhh
+> dtype,bool:1 iiiiiiiiiiiiii
+> dtype,bool:0 iiiiiiiiiiiiii
+> dtype,int:0 iiiiiiiiiiiiii
+> dtype,int:3 iiiiiiiiiiiiii
+> dtype,float:0000000000000000 iiiiiiiiiiiiii
+> dtype,none iiiiiiiiiiiiii
+> dtype,str: iiiiiiiiiiiiii
+> dtype,str:ab iiiiiiiiiiiiii
+> dtype,dtype iiiiiiiiiiiiii
+> dtype,(int:1,int:2) iiiiiiiiiiiiii
+> dtype,int1 iiiiiiiiiiiiii
+> dtype,int32 iiiiiiiiiiiiii
+> dtype,*fp32 iiiiiiiiiiiiii
+> dtype,bad iiiiiiiiiiiiii
+> (int:1,int:2),bool:1 jjjjjjjjjjjjjj
+> (int:1,int:2),bool:0 jjjjjjjjjjjjjj
+> (int:1,int:2),int:0 jjjjjjjjjjjjjj
+> (int:1,int:2),int:3 jjjjjjjjjjjjjj
+> (int:1,int:2),float:0000000000000000 jjjjjjjjjjjjjj
+> (int:1,int:2),none jjjjjjjjjjjjjj
+> (int:1,int:2),str: jjjjjjjjjjjjjj
+> (int:1,int:2),str:ab jjjjjjjjjjjjjj
+> (int:1,int:2),dtype jjjjjjjjjjjjjj
+> (int:1,int:2),(int:1,int:2) jjjjjjjjjjjjjj
+> (int:1,int:2),int1 jjjjjjjjjjjjjj
+> (int:1,int:2),int32 jjjjjjjjjjjjjj
+> (int:1,int:2),*fp32 jjjjjjjjjjjjjj
+> (int:1,int:2),bad jjjjjjjjjjjjjj
+> int1,bool:1 aaaaaaaaaaaaaa
+> int1,bool:0 akkdkkkhijn-o-
+> int1,int:0 akkdkkkhijn-o-
+> int1,int:3 dddddddddddddd
+> int1,float:0000000000000000 akkdkkkhijn-o-
+> int1,none akkdkkkhijn-o-
+> int1,str: akkdkkkhijn-o-
+> int1,str:ab hhhhhhhhhhhhhh
+> int1,dtype iiiiiiiiiiiiii
+> int1,(int:1,int:2) jjjjjjjjjjjjjj
+> int1,int1 anndnnnhijq-r-
+> int1,int32 a--d---hij----
+> int1,*fp32 aoodooohijr-s-
+> int1,bad --------------
+> int32,bool:1 aaaaaaaaaaaaaa
+> int32,bool:0 alldlllhij----
+> int32,int:0 alldlllhij----
+> int32,int:3 dddddddddddddd
+> int32,float:0000000000000000 alldlllhij----
+> int32,none alldlllhij----
+> int32,str: alldlllhij----
+> int32,str:ab hhhhhhhhhhhhhh
+> int32,dtype iiiiiiiiiiiiii
+> int32,(int:1,int:2) jjjjjjjjjjjjjj
+> int32,int1 a--d---hij----
+> int32,int32 a--d---hij----
+> int32,*fp32 a--d---hij----
+> int32,bad --------------
+> *fp32,bool:1 aaaaaaaaaaaaaa
+> *fp32,bool:0 ammdmmmhijo-p-
+> *fp32,int:0 ammdmmmhijo-p-
+> *fp32,int:3 dddddddddddddd
+> *fp32,float:0000000000000000 ammdmmmhijo-p-
+> *fp32,none ammdmmmhijo-p-
+> *fp32,str: ammdmmmhijo-p-
+> *fp32,str:ab hhhhhhhhhhhhhh
+> *fp32,dtype iiiiiiiiiiiiii
+> *fp32,(int:1,int:2) jjjjjjjjjjjjjj
+> *fp32,int1 aoodooohijt-u-
+> *fp32,int32 a--d---hij----
+> *fp32,*fp32 appdppphiju-v-
+> *fp32,bad --------------
+> bad,bool:1 --------------
+> bad,bool:0 --------------
+> bad,int:0 --------------
+> bad,int:3 --------------
+> bad,float:0000000000000000 --------------
+> bad,none --------------
+> bad,str: --------------
+> bad,str:ab --------------
+> bad,dtype --------------
+> bad,(int:1,int:2) --------------
+> bad,int1 --------------
+> bad,int32 --------------
+> bad,*fp32 --------------
+> bad,bad --------------
+# arms_expression
+| int:1,int:1 int:1,float:4004000000000000 int:1,none int:1,str:ab int:1,dtype int:1,int32 int:1,fp32 int:1,*fp32 int:1,(int:1,fp32) int:1,bad float:4004000000000000,int:1 float:4004000000000000,float:4004000000000000 float:4004000000000000,none float:4004000000000000,str:ab float:4004000000000000,dtype float:4004000000000000,int32 float:4004000000000000,fp32 float:4004000000000000,*fp32 float:4004000000000000,(int:1,fp32) float:4004000000000000,bad none,int:1 none,float:4004000000000000 none,none none,str:ab none,dtype none,int32 none,fp32 none,*fp32 none,(int:1,fp32) none,bad str:ab,int:1 str:ab,float:4004000000000000 str:ab,none str:ab,str:ab str:ab,dtype str:ab,int32 str:ab,fp32 str:ab,*fp32 str:ab,(int:1,fp32) str:ab,bad dtype,int:1 dtype,float:4004000000000000 dtype,none dtype,str:ab dtype,dtype dtype,int32 dtype,fp32 dtype,*fp32 dtype,(int:1,fp32) dtype,bad int32,int:1 int32,float:4004000000000000 int32,none int32,str:ab int32,dtype int32,int32 int32,fp32 int32,*fp32 int32,(int:1,fp32) int32,bad fp32,int:1 fp32,float:4004000000000000 fp32,none fp32,str:ab fp32,dtype fp32,int32 fp32,fp32 fp32,*fp32 fp32,(int:1,fp32) fp32,bad *fp32,int:1 *fp32,float:4004000000000000 *fp32,none *fp32,str:ab *fp32,dtype *fp32,int32 *fp32,fp32 *fp32,*fp32 *fp32,(int:1,fp32) *fp32,bad (int:1,fp32),int:1 (int:1,fp32),float:4004000000000000 (int:1,fp32),none (int:1,fp32),str:ab (int:1,fp32),dtype (int:1,fp32),int32 (int:1,fp32),fp32 (int:1,fp32),*fp32 (int:1,fp32),(int:1,fp32) (int:1,fp32),bad bad,int:1 bad,float:4004000000000000 bad,none bad,str:ab bad,dtype bad,int32 bad,fp32 bad,*fp32 bad,(int:1,fp32) bad,bad
+= a K int:1
+= b K float:4004000000000000
+= c K none
+= d K str:ab
+= e dtype:fp32
+= f int32
+= g fp32
+= h *fp32
+= i (K int:1, fp32)
+> bool:1 aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffgggggggggghhhhhhhhhhiiiiiiiiii----------
+> bool:0 abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-
+> int:0 abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-
+> int:3 aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeeeffffffffffgggggggggghhhhhhhhhhiiiiiiiiii----------
+> float:3fe0000000000000 ----------------------------------------------------------------------------------------------------
+> none abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi-
+> str: ----------------------------------------------------------------------------------------------------
+> str:ab ----------------------------------------------------------------------------------------------------
+> dtype ----------------------------------------------------------------------------------------------------
+> int:1,int:2 ----------------------------------------------------------------------------------------------------
+> int1 f----f-----g----g---------------------------------f----f-----g----g----------h----------------------
+> int32 f----f-----g----g---------------------------------f----f-----g----g----------h----------------------
+> fp32 f----f-----g----g---------------------------------f----f-----g----g----------h----------------------
+> *fp32 f----f-----g----g---------------------------------f----f-----g----g----------h----------------------
+> bad ----------------------------------------------------------------------------------------------------
+# arms_statement
+| int:1,int:1 int:1,float:4004000000000000 int:1,none int:1,str:ab int:1,dtype int:1,int32 int:1,fp32 int:1,*fp32 int:1,(int:1,fp32) int:1,bad float:4004000000000000,int:1 float:4004000000000000,float:4004000000000000 float:4004000000000000,none float:4004000000000000,str:ab float:4004000000000000,dtype float:4004000000000000,int32 float:4004000000000000,fp32 float:4004000000000000,*fp32 float:4004000000000000,(int:1,fp32) float:4004000000000000,bad none,int:1 none,float:4004000000000000 none,none none,str:ab none,dtype none,int32 none,fp32 none,*fp32 none,(int:1,fp32) none,bad str:ab,int:1 str:ab,float:4004000000000000 str:ab,none str:ab,str:ab str:ab,dtype str:ab,int32 str:ab,fp32 str:ab,*fp32 str:ab,(int:1,fp32) str:ab,bad dtype,int:1 dtype,float:4004000000000000 dtype,none dtype,str:ab dtype,dtype dtype,int32 dtype,fp32 dtype,*fp32 dtype,(int:1,fp32) dtype,bad int32,int:1 int32,float:4004000000000000 int32,none int32,str:ab int32,dtype int32,int32 int32,fp32 int32,*fp32 int32,(int:1,fp32) int32,bad fp32,int:1 fp32,float:4004000000000000 fp32,none fp32,str:ab fp32,dtype fp32,int32 fp32,fp32 fp32,*fp32 fp32,(int:1,fp32) fp32,bad *fp32,int:1 *fp32,float:4004000000000000 *fp32,none *fp32,str:ab *fp32,dtype *fp32,int32 *fp32,fp32 *fp32,*fp32 *fp32,(int:1,fp32) *fp32,bad (int:1,fp32),int:1 (int:1,fp32),float:4004000000000000 (int:1,fp32),none (int:1,fp32),str:ab (int:1,fp32),dtype (int:1,fp32),int32 (int:1,fp32),fp32 (int:1,fp32),*fp32 (int:1,fp32),(int:1,fp32) (int:1,fp32),bad bad,int:1 bad,float:4004000000000000 bad,none bad,str:ab bad,dtype bad,int32 bad,fp32 bad,*fp32 bad,(int:1,fp32) bad,bad
+= a int32
+= b fp32
+= c none
+= d dtype:fp32
+= e *fp32
+= f (int32, fp32)
+> bool:1 aaaaaaaaaabbbbbbbbbbcccccccccc----------ddddddddddaaaaaaaaaabbbbbbbbbbeeeeeeeeeeffffffffff----------
+> bool:0 abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-
+> int:0 abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-
+> int:3 aaaaaaaaaabbbbbbbbbbcccccccccc----------ddddddddddaaaaaaaaaabbbbbbbbbbeeeeeeeeeeffffffffff----------
+> float:3fe0000000000000 ----------------------------------------------------------------------------------------------------
+> none abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-abc-dabef-
+> str: ----------------------------------------------------------------------------------------------------
+> str:ab ----------------------------------------------------------------------------------------------------
+> dtype ----------------------------------------------------------------------------------------------------
+> int:1,int:2 ----------------------------------------------------------------------------------------------------
+> int1 a----a-----b----b---------------------------------a----a-----b----b----------e----------f-----------
+> int32 a----a-----b----b---------------------------------a----a-----b----b----------e----------f-----------
+> fp32 a----a-----b----b---------------------------------a----a-----b----b----------e----------f-----------
+> *fp32 a----a-----b----b---------------------------------a----a-----b----b----------e----------f-----------
+> bad ----------------------------------------------------------------------------------------------------
+# static_loop
+| unset index fp32 bad
+= a int32
+= b K int:0;K int:1;K int:2;int32
+= c K int:0;K int:1;K int:2;fp32
+= d K int:0;int32
+= e K int:0;fp32
+= f K int:-1;K int:0;K int:1;int32
+= g K int:-1;K int:0;K int:1;fp32
+= h K int:0;K int:3;int32
+= i K int:0;K int:3;fp32
+= j K int:4;K int:1;int32
+= k K int:4;K int:1;fp32
+> int:0 aaaa
+> int:3 bbc-
+> bool:1 dde-
+> float:3fe0000000000000 ----
+> int32 ----
+> none ----
+> int:0,int:0 aaaa
+> int:0,int:3 bbc-
+> int:3,int:0 aaaa
+> int:-1,int:2 ffg-
+> int:2,none ----
+> int:0,int:4,int:3 hhi-
+> int:4,int:0,int:-3 jjk-
+> int:0,int:4,int:-1 aaaa
+> int:4,int:0,int:1 aaaa
+> int:0,int:4,int:0 ----
+> int:0,int:4,float:3fe0000000000000 ----
+> int:0,int:4,int32 ----
+> int:0,int:4,none ----
+# after_return
+| int32 bad
+= a K int:1
+= b K int:1;int32
+> return aa
+> return_in_true b-
+> return_in_false b-
+> nothing b-
+# static_assert
+| unset str:ab bad
+= a K int:1
+> bool:1 aaa
+> bool:0 ---
+> int:0 ---
+> int:3 ---
+> float:3fe0000000000000 ---
+> none ---
+> str: ---
+> str:ab ---
+> dtype ---
+> int:1,int:2 ---
+> int1 ---
+> int32 ---
+> fp32 ---
+> *fp32 ---
+> bad ---
+# static_assert_debug
+| unset str:ab bad
+= a K int:1
+> bool:1 aaa
+> bool:0 ---
+> int:0 ---
+> int:3 ---
+> float:3fe0000000000000 ---
+> none ---
+> str: ---
+> str:ab ---
+> dtype ---
+> int:1,int:2 ---
+> int1 ---
+> int32 ---
+> fp32 ---
+> *fp32 ---
+> bad ---
+# assert
+| unset str:ab bad
+= a K int:1
+> bool:1 aa-
+> bool:0 aa-
+> int:0 aa-
+> int:3 aa-
+> float:3fe0000000000000 aa-
+> none ---
+> str: ---
+> str:ab ---
+> dtype ---
+> int:1,int:2 ---
+> int1 aa-
+> int32 aa-
+> fp32 aa-
+> *fp32 aa-
+> bad ---
+# assert_debug
+| unset str:ab bad
+= a K int:1
+> bool:1 aa-
+> bool:0 aa-
+> int:0 ---
+> int:3 ---
+> float:3fe0000000000000 ---
+> none ---
+> str: ---
+> str:ab ---
+> dtype ---
+> int:1,int:2 ---
+> int1 aa-
+> int32 ---
+> fp32 ---
+> *fp32 ---
+> bad ---
+# device_assert
+| none bool:1 int:1 int1 int32 bad
+= a K int:1
+> bool:1 aaaaa-
+> bool:0 aaaaa-
+> int:0 aaaaa-
+> int:3 aaaaa-
+> float:3fe0000000000000 aaaaa-
+> none ------
+> str: ------
+> str:ab ------
+> dtype ------
+> int:1,int:2 ------
+> int1 aaaaa-
+> int32 aaaaa-
+> fp32 aaaaa-
+> *fp32 aaaaa-
+> bad ------
+# device_assert_debug
+| none bool:1 int:1 int1 int32 bad
+= a K int:1
+> bool:1 aa-a--
+> bool:0 aa-a--
+> int:0 ------
+> int:3 ------
+> float:3fe0000000000000 ------
+> none ------
+> str: ------
+> str:ab ------
+> dtype ------
+> int:1,int:2 ------
+> int1 aa-a--
+> int32 ------
+> fp32 ------
+> *fp32 ------
+> bad ------
+# assume
+| value
+= a K int:1
+> bool:1 a
+> bool:0 a
+> int:0 -
+> int:3 -
+> float:3fe0000000000000 -
+> none -
+> str: -
+> str:ab -
+> dtype -
+> int:1,int:2 -
+> int1 a
+> int32 -
+> fp32 -
+> *fp32 -
+> bad -
 "
 
 end VeriTile.Tests.TypingRules

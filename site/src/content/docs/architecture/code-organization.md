@@ -338,6 +338,17 @@ Each rule names its place in the Triton source, and each error names the types
 of the operands. `DSL/PythonNumber.lean` computes with the numbers that Triton
 knows while it compiles. The expansion does not use these modules yet.
 
+Triton does not look at every part of a kernel, for example at an operand after
+a deciding constant. `boolOp`, `branch`, `conditional`, `staticFor` and
+`statements` therefore take a function that types an operand and call it only
+where Triton looks. If a named constant decides, the result keeps both cases,
+each with its own error.
+
+An error has one of three kinds: Triton rejects the kernel; Triton compiles it
+only where its optimizer removes the operation; or it is a limit of the DSL,
+which says nothing about Triton. A missing value is reported with the names of
+the constants on which it depends.
+
 `tests/lean/TypingRules.lean` compares every rule with Triton's own answers in
 `tests/lean/TypingRulesData.lean`. In an environment with Triton 3.7.1,
 `python scripts/dsl/typing_table.py --write` rewrites that file and `--check`

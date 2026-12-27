@@ -4,7 +4,9 @@ Every case is a small kernel. Triton's frontend builds and verifies its IR, and
 one representative of every accepted kind of cell is compiled to the end
 (nothing runs, so no GPU is needed). The fixture has one table for each
 operation: rows and columns are operands, a cell is the type of the result with
-the operations Triton emits, or `-` when Triton rejects the kernel.
+the operations Triton emits, `-` when Triton rejects the kernel, or `!` when it
+rejects the kernel but compiles it with the same operation in a place that the
+optimizer removes.
 `tests/lean/TypingRules.lean` compares every cell with
 `VeriTile/Triton/DSL/Types.lean`.
 
@@ -28,6 +30,7 @@ import string
 import struct
 import sys
 import tempfile
+import typing
 import warnings
 
 warnings.simplefilter("ignore")
@@ -54,6 +57,21 @@ BOUNDS = [-0.0, 2**31 - 1, 2**31, 2**32 - 1, 2**32, 2**63 - 1, 2**64 - 1, -2**31
           math.nextafter((2 - 2**-23) * 2.0**127, math.inf), math.inf, -math.inf, math.nan, 2.0, 5e-324]
 
 
+class Written(typing.NamedTuple):
+    """An operand that is written in the kernel, with its name in the fixture."""
+    label: str
+    text: str
+    loads: tuple = ()
+
+
+STRINGS = [Written("str:", '""'), Written("str:ab", '"ab"'), Written("str:b", '"b"')]
+DTYPE = Written("dtype", "tl.float32")
+# What Python and Triton hold beside numbers and tensors.
+OBJECTS = STRINGS + [DTYPE, Written("dtype:int32", "tl.int32"), (1, 2), (), ("int32", "fp32")]
+# The frontend rejects every kernel in which it looks at this operand.
+BAD = Written("bad", "tl.math.sqrt(x_bad)", ("uint8",))
+
+
 def dt(name):
     return SPELLING.get(name, "tl." + name)
 
@@ -64,12 +82,16 @@ def bits(value):
 
 def label(operand):
     """The name of an operand, or of a tuple of operands, in the fixture."""
+    if isinstance(operand, Written):
+        return operand.label
     if isinstance(operand, tuple):
-        return ",".join(f"({label(part)})" if isinstance(part, tuple) else label(part) for part in operand)
+        return "()" if operand == () else ",".join(f"({label(part)})" if type(part) is tuple and part else label(part) for part in operand)
     if isinstance(operand, bool):
         return f"bool:{int(operand)}"
     if isinstance(operand, int):
-        return f"int:{operand}"
+        # A long number is named by its length and its last 64 bits.
+        long = operand.bit_length() > 256
+        return f"long:{'-' if operand < 0 else ''}{operand.bit_length()}:{operand % 2**64:x}" if long else f"int:{operand}"
     if isinstance(operand, float):
         return "float:" + ("7ff8000000000000" if math.isnan(operand) else bits(operand))
     return "none" if operand is None else operand
@@ -88,6 +110,12 @@ class Case:
 
     def use(self, operand, shape=None):
         """An expression for the operand; tensors are loaded before the case."""
+        if isinstance(operand, Written):
+            for element in operand.loads:
+                self.prelude.append(f"x_bad = tl.load({self.pointer(element)})")
+            return operand.text
+        if isinstance(operand, tuple):
+            return "(" + "".join(self.use(part) + ", " for part in operand) + ")"
         if isinstance(operand, str) and operand.startswith("*"):
             return self.pointer(operand[1:])
         if isinstance(operand, str) and operand.startswith("&"):
@@ -107,8 +135,10 @@ class Case:
         self.constants[name] = operand
         return name
 
-    def source(self, name, lines):
+    def source(self, name, lines, removed):
         parameters = list(self.signature) + [f"{k}: tl.constexpr" for k in self.constants]
+        if removed:
+            lines = ["never = 0", "if never:"] + ["    " + line for line in lines]
         body = self.prelude + ["tl.debug_barrier()"] + lines + ["tl.debug_barrier()"]
         return f"@triton.jit\ndef {name}({', '.join(parameters)}):\n" + "".join(
             "    " + line + "\n" for line in body)
@@ -124,15 +154,18 @@ class Table:
     kernel that is not run, because its Python number has thousands of digits.
     `show` chooses the operations of a cell: `all`, `result` for those that are
     no conversion, `value` for the conversions of the first operand, `type` for
-    none."""
+    none. `trace` shows every recorded value and not only the last. `debug` is
+    Triton's option of that name. `python` gives the cells without Triton."""
 
-    def __init__(self, name, rows, columns, build, show="result", backend=True):
+    def __init__(self, name, rows, columns, build, show="result", backend=True, trace=False, debug=False, python=None):
         self.name, self.rows, self.columns, self.build = name, rows, columns, build
-        self.show, self.backend = show, backend
+        self.show, self.backend, self.trace, self.debug, self.python = show, backend, trace, debug, python
 
     def cell(self, answer):
+        if self.python:
+            return answer
         if answer.startswith("-"):
-            return "-"
+            return "!" if REMOVABLE in answer else "-"
         shown, _, emitted = answer.partition(" | ")
         found = emitted.split(";") if emitted else []
         if self.show == "result":
@@ -143,6 +176,10 @@ class Table:
             found = list(itertools.takewhile(
                 lambda text: text.split(" ")[0] in SHORT_CONVERSIONS - {"bitcast"}, found))
         return f"{shown} | {';'.join(found)}" if found else shown
+
+
+class Name(str):
+    """A row or column that is a word and not an element type."""
 
 
 def value_table(name, rows, columns, expression, **options):
@@ -186,7 +223,7 @@ def tables():
 
     def binary(op):
         def build(c, a, b):
-            if op == "<<" and not is_tensor(a) and isinstance(b, int) and b > 2**12:
+            if op == "<<" and isinstance(a, int) and a and isinstance(b, int) and 2**27 < b < 2**63:
                 return None
             return [f"record({c.use(a)} {op} {c.use(b)})"]
         return build
@@ -204,8 +241,16 @@ def tables():
     for name, form in CALLS.items():
         out.append(value_table(name, OPERANDS, OPERANDS, call(form, name in ("where", "ifexp")),
                                show="all" if name in ("where", "bool_and", "bool_or") else "result"))
-    powers = [v for v in PYTHON if v not in (40000, 70000, 3000000000, -3000000000, 2**40, 2**63, 2**64)] + [3, "int32", "fp32"]
-    out.append(value_table("pow", powers, powers, lambda c, a, b: f"{c.use(a)} ** {c.use(b)}"))
+    powers = PYTHON + [3, "int32", "fp32"]
+    out.append(Table("pow", powers, powers, lambda c, a, b: None
+                     if isinstance(a, int) and abs(a) > 1 and isinstance(b, int) and b > 2**20
+                     else [f"record({c.use(a)} ** {c.use(b)})"]))
+    others = [True, 2, 0.5, None, "int32", "*fp32"]
+    pairs = [(a, b) for a in OBJECTS + others for b in OBJECTS + others
+             if a in OBJECTS or b in OBJECTS]
+    symbols = {name: op for op, name in BINARY.items()} | {"pow": "**"}
+    out.append(Table("objects", list(map(Name, symbols)), pairs,
+                     lambda c, op, p: [f"record({c.use(p[0])} {symbols[op]} {c.use(p[1])})"]))
 
     # The conversion of a pointer offset is part of the cell.
     forms = {"p+k": "{p} + {k}", "k+p": "{k} + {p}", "p-k": "{p} - {k}", "k-p": "{k} - {p}"}
@@ -220,6 +265,7 @@ def tables():
                            lambda c, x, p: f"tl.fma({c.use(x)}, {c.use(p[0])}, {c.use(p[1])})"))
 
     single = OPERANDS + BOUNDS
+    out.append(Table("text", [v for v in PYTHON + BOUNDS if not isinstance(v, str)], ["value"], None, python=lambda v, _: repr(v)))
 
     def unary(name, form):
         def build(c, a, _):
@@ -235,7 +281,7 @@ def tables():
             return [f"record({form.format(c.use(a))})"]
         return build
     for name, form in UNARY.items():
-        out.append(Table(name, single, ["value"], unary(name, form),
+        out.append(Table(name, single + OBJECTS, ["value"], unary(name, form),
                          show="all" if name in ("not", "if_condition", "where_condition", "ifexp_condition", "to_tensor") else "result"))
     out.append(value_table("math", single, MATH, lambda c, a, f: f"tl.math.{f}({c.use(a)})"))
     out.append(value_table("libdevice", OPERANDS, LIBDEVICE, lambda c, a, f: f"libdevice.{f}({c.use(a)})"))
@@ -379,6 +425,56 @@ def tables():
         return build
     for kind in ("for", "while"):
         out.append(Table("loop_" + kind, values, arms, looped(kind), show="type", backend=False))
+    return out + visited_tables()
+
+
+def visited_tables():
+    """What Triton looks at: `BAD` is no error where it does not look."""
+    out = []
+    some = [True, False, 0, 3, 0.0, None, *STRINGS[:2], DTYPE, (1, 2), "int1", "int32", "*fp32", BAD]
+    for name, word in (("bool_and3", "and"), ("bool_or3", "or")):
+        out.append(value_table(name, [(a, b) for a in some for b in some], some,
+                               lambda c, p, x, w=word: f"{c.use(p[0])} {w} {c.use(p[1])} {w} {c.use(x)}", show="all"))
+    tests = [True, False, 0, 3, 0.5, None, *STRINGS[:2], DTYPE, (1, 2), "int1", "int32", "fp32", "*fp32", BAD]
+    arms = [1, 2.5, None, STRINGS[1], DTYPE, "int32", "fp32", "*fp32", (1, "fp32"), BAD]
+    pairs = [(a, b) for a in arms for b in arms]
+    out.append(value_table("arms_expression", tests, pairs,
+                           lambda c, t, p: f"{c.use(p[0])} if {c.use(t)} else {c.use(p[1])}", show="type"))
+    out.append(Table("arms_statement", tests, pairs, lambda c, t, p: [
+        f"if {c.use(t)}:", f"    v = {c.use(p[0])}", "else:", f"    v = {c.use(p[1])}", "record(v)"], show="type"))
+
+    bodies = {"unset": "pass", "index": "v = i", "fp32": "v = 2.5", "bad": f"v = {BAD.text}"}
+    limits = [(0,), (3,), (True,), (0.5,), ("int32",), (None,), (0, 0), (0, 3), (3, 0), (-1, 2), (2, None),
+              (0, 4, 3), (4, 0, -3), (0, 4, -1), (4, 0, 1), (0, 4, 0), (0, 4, 0.5), (0, 4, "int32"), (0, 4, None)]
+
+    def static_loop(c, limit, body):
+        c.use(BAD)
+        return ["v = 1", f"for i in tl.static_range({', '.join(map(c.use, limit))}):", "    record(i)",
+                f"    {bodies[body]}", "record(v)"]
+    out.append(Table("static_loop", limits, list(map(Name, bodies)), static_loop, show="type", trace=True))
+
+    ends = {"return": ["return"], "return_in_true": ["if True:", "    return"], "return_in_false": ["if False:", "    return"],
+            "nothing": ["pass"]}
+
+    def after_return(c, end, last):
+        return ["record(1)"] + ends[end] + [f"w = {c.use(last)}", "record(w)"]
+    out.append(Table("after_return", list(map(Name, ends)), ["int32", BAD], after_return, show="type", trace=True, backend=False))
+
+    messages = [Written("unset", ""), STRINGS[1], BAD]
+
+    def checked(function):
+        def build(c, test, message):
+            tail = f", {c.use(message)}" if message.text else ""
+            return [function.format(c.use(test) + tail), "record(1)"]
+        return build
+    for name, form in {"static_assert": "tl.static_assert({})", "assert": "assert {}"}.items():
+        for debug in (False, True):
+            out.append(Table(name + "_debug" * debug, tests, messages, checked(form), show="type", debug=debug))
+    masks = [None, True, 1, "int1", "int32", BAD]
+    for debug in (False, True):
+        out.append(Table("device_assert" + "_debug" * debug, tests, masks, lambda c, t, m: [
+            f"tl.device_assert({c.use(t)}, mask={c.use(m)})", "record(1)"], show="type", debug=debug))
+    out.append(Table("assume", tests, ["value"], lambda c, t, _: [f"tl.assume({c.use(t)})", "record(1)"], show="type"))
     return out
 
 
@@ -393,6 +489,13 @@ def is_tensor(operand):
     return isinstance(operand, str)
 
 
+def lasting(value):
+    """The operand that stands for a value which Triton knows."""
+    if isinstance(value, str):
+        return "str:" + value
+    return "complex" if isinstance(value, complex) else label(value)
+
+
 def describe(value):
     import triton.language as tl
     from triton.language import core
@@ -400,7 +503,7 @@ def describe(value):
         inner = value.value
         if isinstance(inner, core.dtype):
             return f"K dtype:{inner}"
-        return "K " + label(inner)
+        return "K " + lasting(inner)
     if isinstance(value, tl.tuple if hasattr(tl, "tuple") else core.tuple):
         return "(" + ", ".join(describe(v) for v in value.values) + ")"
     if isinstance(value, core.tensor):
@@ -411,6 +514,8 @@ def describe(value):
         return str(scalar)
     if value is None:
         return "none"
+    if isinstance(value, (bool, int, float, str)):
+        return "K " + lasting(value)
     if isinstance(value, core.dtype):
         return f"dtype:{value}"
     raise AssertionError(f"no description for {type(value)}")
@@ -474,7 +579,7 @@ def operations(module):
     return found
 
 
-def frontend(function, case):
+def frontend(function, case, table):
     from triton._C.libtriton import ir
     from triton.compiler.compiler import ASTSource
     source = ASTSource(fn=function, signature=case.signature | {k: "constexpr" for k in case.constants},
@@ -482,19 +587,19 @@ def frontend(function, case):
     context = ir.context()
     ir.load_dialects(context)
     BACKEND.load_dialects(context)
-    options = BACKEND.parse_options({"sanitize_overflow": False})
+    options = BACKEND.parse_options({"sanitize_overflow": False, "debug": table.debug})
     RECORDED.clear()
     module = source.make_ir(TARGET, options, BACKEND.get_codegen_implementation(options), BACKEND.get_module_map(), context)
-    shown = RECORDED[-1] if RECORDED else "void"
+    shown = ";".join(RECORDED) if table.trace else RECORDED[-1] if RECORDED else "void"
     return f"{shown} | {';'.join(operations(module))}".removesuffix(" | ")
 
 
-def backend(function, case):
+def backend(function, case, table):
     import triton
     from triton.compiler.compiler import ASTSource
     source = ASTSource(fn=function, signature=case.signature | {k: "constexpr" for k in case.constants},
                        constexprs=dict(case.constants))
-    triton.compile(source, target=TARGET)
+    triton.compile(source, target=TARGET, options={"debug": table.debug})
     return "ok"
 
 
@@ -517,8 +622,9 @@ TABLES = {}
 
 def run_chunk(job):
     """Runs cases in a child process, so that a crash inside MLIR is one
-    rejected case and not the end of the run."""
-    index, whole, cells = job
+    rejected case and not the end of the run. `mode` is `frontend`, `whole`, or
+    `removed`: to the end, with the case where the optimizer removes it."""
+    index, mode, cells = job
     start_triton()
     folder = pathlib.Path(tempfile.mkdtemp(prefix="typing_table_"))
     os.environ["TRITON_CACHE_DIR"] = str(folder / "cache")
@@ -529,13 +635,14 @@ def run_chunk(job):
         case = Case()
         table = TABLES[name]
         lines = table.build(case, table.rows[row], table.columns[column])
-        text.append(case.source(f"case{number}", lines))
+        text.append(case.source(f"case{number}", lines, mode == "removed"))
         cases.append((case, table))
     path = folder / "cases.py"
     path.write_text("\n".join(text))
     spec = importlib.util.spec_from_file_location(f"typing_cases_{index}", path)
     module = importlib.util.module_from_spec(spec)
-    module.show = keep if whole else lambda value, _: RECORDED.append(describe(value))
+    module.show = {"frontend": lambda value, _: RECORDED.append(describe(value)), "whole": keep,
+                   "removed": lambda value, _: None}[mode]
     spec.loader.exec_module(module)
     results = folder / "results"
     done = 0
@@ -550,7 +657,7 @@ def run_chunk(job):
                     function = getattr(module, f"case{number}")
                     try:
                         with contextlib.redirect_stderr(io.StringIO()):
-                            answer = backend(function, case) if whole else frontend(function, case)
+                            answer = (frontend if mode == "frontend" else backend)(function, case, table)
                     except Exception as error:
                         answer = "- " + type(error).__name__ + ": " + " ".join(str(error).split())[-160:]
                     log.write(answer.replace("\n", " ") + "\n")
@@ -569,9 +676,9 @@ def run_chunk(job):
     return cells, answers
 
 
-def run(cells, whole, workers):
-    size = 40 if whole else 150
-    jobs = [(n, whole, cells[i:i + size]) for n, i in enumerate(range(0, len(cells), size))]
+def run(cells, mode, workers):
+    size = 150 if mode == "frontend" else 40
+    jobs = [(n, mode, cells[i:i + size]) for n, i in enumerate(range(0, len(cells), size))]
     answers = {}
     with multiprocessing.get_context("fork").Pool(workers, maxtasksperchild=1) as pool:
         for done, found in pool.imap_unordered(run_chunk, jobs):
@@ -579,6 +686,7 @@ def run(cells, whole, workers):
     return answers
 
 
+REMOVABLE = " (compiles where it is removed)"
 # Tables whose columns are different functions, and tables whose functions emit
 # operations that the cell does not show.
 BY_COLUMN = {"math", "libdevice", "offset", "block_index", "descriptor_index"}
@@ -588,9 +696,11 @@ BY_CELL = {"reduce", "sum_dtype", "cumsum_dtype", "dot", "cdiv", "sigmoid"}
 def collect(workers, log):
     """The answer of every cell: what the frontend shows, or a rejection by the
     frontend or by a later pass."""
-    cells = [(t.name, r, c) for t in TABLES.values() for r in range(len(t.rows)) for c in range(len(t.columns))
+    fixed = {(t.name, r, c): t.python(t.rows[r], t.columns[c]) for t in TABLES.values() if t.python
+             for r in range(len(t.rows)) for c in range(len(t.columns))}
+    cells = [(t.name, r, c) for t in TABLES.values() if not t.python for r in range(len(t.rows)) for c in range(len(t.columns))
              if t.build(Case(), t.rows[r], t.columns[c]) is not None]
-    answers = run(cells, False, workers)
+    answers = run(cells, "frontend", workers)
     # What the later passes reject depends on the emitted operations and their
     # types, so one cell of each kind is compiled to the end. For fp8 it also
     # depends on the constants, which may fold the operation away.
@@ -602,16 +712,19 @@ def collect(workers, log):
             alone = name in BY_CELL or "fp8" in f"{table.rows[row]} {table.columns[column]}"
             part = (row, column) if alone else column if name in BY_COLUMN else None
             kinds.setdefault((name, answers[cell], part), []).append(cell)
-    compiled = run([members[0] for members in kinds.values()], True, workers)
+    compiled = run([members[0] for members in kinds.values()], "whole", workers)
+    failed = [cell for cell, answer in compiled.items() if answer.startswith("-")]
+    removed = run(failed, "removed", workers)
     for members in kinds.values():
-        if compiled[members[0]].startswith("-"):
+        first = members[0]
+        if first in removed:
             for cell in members:
-                answers[cell] = compiled[members[0]] + " after " + answers[cell]
+                answers[cell] = compiled[first] + ("" if removed[first].startswith("-") else REMOVABLE) + " after " + answers[cell]
     if log:
         with open(log, "w") as file:
             for (name, row, column), answer in answers.items():
                 print(name, label(TABLES[name].rows[row]), label(TABLES[name].columns[column]), answer, sep="\t", file=file)
-    return answers
+    return answers | fixed
 
 
 CODES = string.ascii_letters + string.digits
@@ -623,10 +736,10 @@ def fixture(answers):
         lines += [f"# {table.name}", "| " + " ".join(label(c) for c in table.columns)]
         cells = [[table.cell(answers[key]) if (key := (table.name, r, c)) in answers else "~"
                   for c in range(len(table.columns))] for r in range(len(table.rows))]
-        distinct = list(dict.fromkeys(cell for row in cells for cell in row if cell not in "-~"))
+        distinct = list(dict.fromkeys(cell for row in cells for cell in row if cell not in ("-", "!", "~")))
         wide = len(distinct) > len(CODES)
         codes = {cell: CODES[n // len(CODES)] + CODES[n % len(CODES)] if wide else CODES[n] for n, cell in enumerate(distinct)}
-        codes |= {"-": "--" if wide else "-", "~": "~~" if wide else "~"}
+        codes |= {"-": "--" if wide else "-", "!": "!!" if wide else "!", "~": "~~" if wide else "~"}
         lines += [f"= {codes[cell]} {cell}" for cell in distinct]
         lines += [f"> {label(table.rows[r])} " + "".join(codes[cell] for cell in row) for r, row in enumerate(cells)]
     return HEADER + "\n".join(lines) + "\n\"\n\nend VeriTile.Tests.TypingRules\n"
@@ -636,7 +749,9 @@ HEADER = f"""/-! Written by `scripts/dsl/typing_table.py` from Triton {VERSION};
 
 `#` starts the table of one operation, `|` lists its columns, `=` gives the text
 of a code, and `>` is a row: an operand and one code for each column. `-` means
-that Triton rejects the kernel, `~` that it was not run. -/
+that Triton rejects the kernel, `!` that it compiles only where the optimizer
+removes the operation, `~` that it was not run because Python would need too
+much memory. -/
 namespace VeriTile.Tests.TypingRules
 
 def typingTables : String := "
