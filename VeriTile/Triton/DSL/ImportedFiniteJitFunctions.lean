@@ -1,5 +1,6 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Module imports and copied unary dtype-dispatch helpers supplied outside a
 copied caller body. The existing finite-helper checker validates the complete
@@ -22,9 +23,7 @@ syntax (name := withFunctions) "with_triton_call " term " call_args "
   " pure_functions " "[" tritonCallBinding,* "]" " in " "triton " RawSourceText.body : term
 
 private def sourceText (raw : Syntax) : TermElabM String :=
-  match RawSourceText.normalize raw.getAtomVal with
-  | .ok source => pure source
-  | .error message => throwErrorAt raw "{message}"
+  BodyReader.normalized raw
 
 private def stringValue (value : Expr) : TermElabM String := do
   let .lit (.strVal text) ← whnf value | throwError "helper source and imports must be static strings"
@@ -89,7 +88,7 @@ private def render (raw : Syntax) : String := Id.run do
 private partial def identifiers (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap identifiers
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
@@ -101,7 +100,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
       throwError "a loop cannot shadow a signed pointer argument"
   for arg in raw.getArgs do rejectWrites names arg
 
-private partial def substitute (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := do
+private partial def substitute (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $id:ident + $offset:tritonExpr) := raw then
     if let some (_,base) := values.find? (fun p => p.1==id.getId.eraseMacroScopes) then
       let offset : TSyntax `tritonExpr := ⟨← substitute values offset.raw⟩
@@ -116,11 +115,7 @@ private partial def substitute (values : List (Name × Ident)) (raw : Syntax) : 
 
 @[term_elab withFunctions] def elaborateInvocation : TermElab := fun stx expected => do
   let source ← sourceText stx.getArgs.back!
-  let source := PythonCallSyntax.normalize
-    (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => pure parsed
-    | .error message => throwError "{message}"
+  let parsed ← BodyReader.readWritten stx.getArgs.back! source
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete caller body"
   let mut metadata := #[]
   for binding in stx[12].getSepArgs do
@@ -169,10 +164,10 @@ private partial def substitute (values : List (Name × Ident)) (raw : Syntax) : 
     | [] =>
       let lowered : List (TSyntax `tritonStmt) ← liftMacroM <| stmts.mapM fun st => return ⟨← substitute values st.raw⟩
       let text := "{\n"++String.intercalate "\n" (lowered.map (render ·.raw))++"\n}"
-      let raw := Syntax.atom .none text
+      let raw := Syntax.atom stx.getArgs.back!.getHeadInfo text
       let call := mkNode ``CallSignature.withCall
         #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[14],stx[15],raw]
-      PythonInlineSuites.elaborateInvocation call expected
+      CallSignature.elaborateInvocation call expected
   freeze offsets []
 
 /-- Call typing prepends compile-time declarations. Imported helpers must still

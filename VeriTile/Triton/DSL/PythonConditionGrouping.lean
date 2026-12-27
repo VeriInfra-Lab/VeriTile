@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SingleAssignmentPointerOffsets
 
 /-! Parentheses required only by the internal expression grammar. Python source
@@ -57,8 +58,7 @@ private def line (source : String) : Except String String := do
 
 def prepareSource (stx : Syntax) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let lines ← (source.splitOn "\n").mapM fun s=>match line s with
     | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n" lines++"\n}")

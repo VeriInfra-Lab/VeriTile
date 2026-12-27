@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 import VeriTile.Triton.DSL.PureJitFunctions
 
@@ -54,7 +55,7 @@ private def fresh (used : List Name) : StateRefT Nat TermElabM Ident := do
   set (n+1)
   return mkIdent (Name.mkSimple ("__veritile_jit_control_"++toString n))
 
-private partial def rejectCalls (functions : List (Name × Name × Syntax)) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectCalls (functions : List (Name × Name × Syntax)) (raw : Syntax) : TermElabM Unit := withRef raw do
   if (identifiers raw).any (fun name=>functions.any (fun f=>f.1==name)) ||
       (call? raw).any (fun call=>functions.any (fun f=>f.1==call.1)) then
     throwErrorAt raw "pure JIT calls require a complete plain assignment at the call site"
@@ -112,10 +113,8 @@ private partial def lower (functions : List (Name × Name × Syntax)) (used : Li
 def elaborateInvocation : TermElab := fun stx expected => do
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw:=prepared.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body=>pure body | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete helper caller"
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let arguments ← argumentNames profile

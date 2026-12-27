@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SignedIntegerAddressAliases
 
 /-! The call forms with `pointer_offsets` for kernels whose addresses are
@@ -8,11 +9,8 @@ open Lean Elab Term
 
 private def prepareSource (stx : Syntax) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let source:=PythonCallSyntax.normalize (PythonInlineSuites.escapeNames source)
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete source body"
   let source:="{\n"++String.intercalate "\n" (stmts.toList.map (PythonFullConstructors.render ·.raw))++"\n}"
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) (Syntax.atom raw.getHeadInfo source))

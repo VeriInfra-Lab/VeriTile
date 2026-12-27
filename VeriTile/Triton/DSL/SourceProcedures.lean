@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ProcedureJitFunctions
 import VeriTile.Triton.DSL.SymbolicFloatConstants
 import VeriTile.Triton.DSL.SourceSyntax
@@ -52,7 +53,7 @@ private def render (raw : Syntax) : String := Id.run do
   return out
 private partial def first (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then first raw[0]! else raw.setArgs (raw.getArgs.map first)
-private partial def normalizeRanges (raw : Syntax) : MacroM Syntax := do
+private partial def normalizeRanges (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=first raw
   let raw:=raw.setArgs (← raw.getArgs.mapM normalizeRanges)
   match raw with
@@ -71,14 +72,12 @@ private partial def normalizeRanges (raw : Syntax) : MacroM Syntax := do
   | `(tritonStmt| for $counter:ident in range($stop:tritonExpr) { $body:tritonStmt* })=>
     return (← `(tritonStmt| for $counter:ident in range((0), $stop:tritonExpr, 1) { $body* })).raw
   | _=>return raw
-private def prepare (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
+private def prepare (raw : Syntax) : TermElabM (Array (TSyntax `tritonStmt)) := do
   let base ← `(with_triton_call ({} : CallSignature) call_args [] in triton {})
-  let raw:=Syntax.atom .none source
   let prepared ← PythonTensorTuples.prepare (base.raw.setArgs
     (base.raw.getArgs.set! (base.raw.getArgs.size-1) raw))
   let raw:=prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
-    | .ok body=>pure body | .error message=>throwError "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete procedure body required"
   return ← body.mapM (fun statement=>return ⟨← liftMacroM (normalizeRanges statement.raw)⟩)
 private def emptyReturn (statement : TSyntax `tritonStmt) : Bool :=
@@ -86,7 +85,7 @@ private def emptyReturn (statement : TSyntax `tritonStmt) : Bool :=
   | `(tritonStmt| return $values:tritonExpr,*)=>values.getElems.isEmpty
   | _=>Bool.false
 
-private partial def checkExpr (bound : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def checkExpr (bound : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if raw.isAtom && raw.getAtomVal.contains '$' then throwErrorAt raw "Lean expressions cannot occur in a source procedure"
   if raw.isIdent then
     let name:=raw.getId.eraseMacroScopes
@@ -170,13 +169,13 @@ private structure Function where
   source : String
   helpers : List (Name × Expr) := []
 
-private def validate (f : Function) : TermElabM Unit := do
+private def validate (f : Function) (raw : Syntax) : TermElabM Unit := do
   unless !f.parameters.isEmpty && f.parameters.all simple &&
       f.parameters.eraseDups==f.parameters && f.constants.eraseDups==f.constants &&
       f.constants.all f.parameters.contains && f.materialized.eraseDups==f.materialized &&
       f.materialized.all f.constants.contains do
     throwError "distinct source parameters and constexpr subsets required"
-  let body ← prepare f.source
+  let body ← prepare raw
   let helpers:=f.helpers.map Prod.fst
   unless helpers.all simple && helpers.eraseDups==helpers && !(helpers.any f.parameters.contains) do
     throwError "JIT helper bindings must be distinct from source parameters"
@@ -191,16 +190,17 @@ private def function (value : Expr) : TermElabM Function := do
     ← (← listValues (← mkAppM ``SourceProcedure.jitFunctions #[value])).mapM (fun entry=>do
       let name ← textValue (← mkAppM ``Prod.fst #[entry])
       return (name.toName,← mkAppM ``Prod.snd #[entry]))⟩
-  validate f
+  validate f (.atom .none f.source)
   return f
 
 private def elaborateProcedure (stx materialized : Syntax) (expected : Option Expr)
     (helpers : List (Name × Expr) := []) :
     TermElabM Expr := do
+  let raw:=stx.getArgs.back!
   let f : Function := ⟨stx[2].getSepArgs.toList.map (·.getId.eraseMacroScopes),
     stx[6].getSepArgs.toList.map (·.getId.eraseMacroScopes),
-    materialized.getSepArgs.toList.map (·.getId.eraseMacroScopes),stx.getArgs.back!.getAtomVal,helpers⟩
-  validate f
+    materialized.getSepArgs.toList.map (·.getId.eraseMacroScopes),← BodyReader.written raw,helpers⟩
+  validate f raw
   let strings (values : List Name):=mkListLit (mkConst ``String) (values.map (mkStrLit ∘ Name.toString))
   let helperValues ← helpers.mapM fun (name,value)=>mkAppM ``Prod.mk #[mkStrLit name.toString,value]
   let helperType:=mkApp2 (mkConst ``Prod [levelZero,levelZero]) (mkConst ``String) (mkConst ``StatementJitFunction)
@@ -345,7 +345,7 @@ def elaborateCalls : TermElab := fun stx expected=>do
     unless simple name && !(functions.any (·.1==name)) do throwError "distinct procedure names required"
     functions:=functions++[(name,← function (← elabTerm value none))]
   let mut kernels:List Expr:=[]
-  for statement in ← prepare stx.getArgs.back!.getAtomVal do
+  for statement in ← prepare stx.getArgs.back! do
     let `(tritonStmt| $callee:ident($arguments:statementJitArgument,*)):=statement |
       throwErrorAt statement "source procedure caller requires complete top-level calls"
     let some (_,f):=functions.find? (·.1==callee.getId.eraseMacroScopes) |

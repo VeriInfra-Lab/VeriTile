@@ -34,7 +34,7 @@ def rebound (x y out : RegionName) : ComputeKernel :=
   tl.store(out, first + second)
 }
 
-/-- error: tl.load: got an unexpected keyword argument 'dtype' -/
+/-- error: tl.load: got an unexpected keyword argument 'dtype'; the element type of a pointer stands in the header, `triton (X : *fp32)`, or in the call signature -/
 #guard_msgs (error) in
 /-- Triton 3.7.1's `tl.load` has no `dtype=`, so it cannot reinterpret a bf16
 region as fp16. -/
@@ -43,7 +43,7 @@ def explicitStorage (x y : RegionName) : ComputeKernel := triton (x : *bf16, y :
   tl.store(y, v)
 }
 
-/-- error: tl.load: got an unexpected keyword argument 'dtype' -/
+/-- error: tl.load: got an unexpected keyword argument 'dtype'; the element type of a pointer stands in the header, `triton (X : *fp32)`, or in the call signature -/
 #guard_msgs (error) in
 /-- Even a `dtype=` that agrees with the region is not Triton source. -/
 def explicitStorageAgrees (x y : RegionName) : ComputeKernel := triton (x : *fp16, y : *fp32) {

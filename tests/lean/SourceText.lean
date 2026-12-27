@@ -374,7 +374,7 @@ def ascribed (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(p, boundary_check=([0] : List Nat))
 }
 
-/-- error: tl.make_block_ptr: the first argument is `base`; Triton takes tl.make_block_ptr(base, shape, strides, offsets, block_shape, order) -/
+/-- error: tl.make_block_ptr: multiple values for argument 'base' -/
 #guard_msgs (error) in
 def twoBases (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   p = tl.make_block_ptr(X, base=5, shape=[4], strides=[1], offsets=[0], block_shape=[4])
@@ -474,7 +474,7 @@ elab "#rejects_source " source:str message:str : command => do
 
 /-! A name that the kernel assigns is a variable, so it is no length. -/
 
-/-- error: `n` is a variable of the kernel; it has no value before an assignment on every path to this place, and a length, a shape or a count cannot read it -/
+/-- error: `n` is a variable of the kernel, and a length, a shape or a count needs a constexpr -/
 #guard_msgs (error) in
 def assignedLength (Y : RegionName) (n : Nat) : ComputeKernel := triton (Y : *i32) {
   n = 4
@@ -492,7 +492,7 @@ def fromMacro : RegionName → ComputeKernel := inner_kernel
 
 /-! The position of an error is the place in the file. -/
 
-/-- error: Unknown identifier `missing` -/
+/-- error: `missing` is not defined -/
 #guard_msgs (error) in
 def position (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   for i in range(0, n):  # a loop
@@ -501,7 +501,7 @@ def position (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
 
 /--
 @ +7:6...13
-error: Unknown identifier `missing`
+error: `missing` is not defined
 -/
 #guard_msgs (error, positions := true) in
 def positionAfterChanges (Y : RegionName) (n : Nat) : ComputeKernel := triton (Y : *i32) {

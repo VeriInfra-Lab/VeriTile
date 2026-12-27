@@ -81,7 +81,7 @@ def unsupportedExplicitDType : ComputeKernel := triton {
   count = tl.sum(flags, 0, dtype=tl.int32)
 }
 
-/-- error: tl.argmax: only literal True leftmost tie breaking is supported -/
+/-- error: tl.argmax: the DSL keeps the first of equal values only, `tie_break_left=True` -/
 #guard_msgs in
 def unsupportedTie (input : Region .int) : ComputeKernel := triton (input : *i32) {
   values = tl.load(input + tl.arange(0, 4))

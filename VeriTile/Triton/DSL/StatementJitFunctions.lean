@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonBitcastBooleans
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.PythonFullConstructors
@@ -32,9 +33,7 @@ syntax (name := withFunctions) "with_triton_call " term " call_args "
   " in " "triton " RawSourceText.body : term
 
 private def sourceText (raw : Syntax) : TermElabM String :=
-  match RawSourceText.normalize raw.getAtomVal with
-  | .ok source => pure source
-  | .error message => throwErrorAt raw "{message}"
+  BodyReader.normalized raw
 
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes]
@@ -48,11 +47,7 @@ private partial def firstChoice (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then firstChoice raw[0]! else raw
 
 private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  let text := PythonCallSyntax.normalize (PythonInlineSuites.normalize
-    (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let raw ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
-    | .ok body => pure body
-    | .error message => throwError "{message}"
+  let raw ← BodyReader.readWritten .missing source
   let `(lowered_triton { $stmts:tritonStmt* }) := raw | throwError "expected a complete JIT body"
   return ← stmts.mapM fun stmt=>return ⟨← liftMacroM (PythonBitcastBooleans.lowerBitcasts (firstChoice stmt.raw))⟩
 
@@ -62,7 +57,7 @@ private def assignment? (stmt : TSyntax `tritonStmt) : Option (Ident × TSyntax 
   | `(tritonStmt| $id:ident : tl.constexpr = $value:tritonExpr) => some (id,value,Bool.true)
   | _ => none
 
-private partial def checkExpression (bound : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def checkExpression (bound : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if raw.getKind==choiceKind then return ← checkExpression bound raw[0]!
   if raw.isAtom && raw.getAtomVal.contains '$' then
     throwErrorAt raw "Lean expressions cannot occur in a pasted JIT helper"
@@ -137,7 +132,7 @@ private def names (value : Expr) : TermElabM (List Name) := do
 received in one name each and `t` is bound to the tuple of them, which the
 block elaborator reads as a tuple variable (`t[0]`, `a, b = t`). `arity`
 gives the number of values a helper returns. -/
-partial def tupleCallTargets (arity : Name → Option Nat) (raw : Syntax) : MacroM Syntax := do
+partial def tupleCallTargets (arity : Name → Option Nat) (raw : Syntax) : MacroM Syntax := withRef raw do
   let receive (st : Syntax) : MacroM (Option (Array Syntax)) := do
     match (⟨st⟩ : TSyntax `tritonStmt) with
     | `(tritonStmt| $t:ident = $callee:ident($args:statementJitArgument,*)) =>
@@ -263,11 +258,11 @@ private def expand (f : Function) (constants used : List Name)
     result:=result.push (← `(tritonStmt| $destination:ident = $value:ident))
   return result
 
-private partial def noEscapes (functions : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def noEscapes (functions : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if (ids raw).any functions.contains then
     throwErrorAt raw "JIT helpers may occur only in direct, plain assignments"
 
-private partial def immutableArguments (constants : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def immutableArguments (constants : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args:=raw.getArgs.toList
   if args.head?.any (·.isIdent) then
     if let some i:=args.findIdx? (fun x=>x.isAtom &&
@@ -333,7 +328,7 @@ private partial def immutableArguments (constants : List Name) (raw : Syntax) : 
         continue
     noEscapes (functions.map (·.name)) stmt
     lowered:=lowered.push stmt
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n"
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n"
     (lowered.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   let base:=mkNode ``CallSignature.withCall
     #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],raw]

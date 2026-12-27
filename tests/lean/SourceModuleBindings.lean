@@ -26,7 +26,7 @@ def explicitKernel (x y : RegionName) (MODE : Nat) : ComputeKernel :=
     tl.call_signature
     value = tl.load(x)
     if MODE == 0 {
-        value = tl.extra.cuda.libdevice.tanh(value)
+        value = libdevice.tanh(value)
     }
     tl.store(y, tl.implicit_store_cast(value, tl.float32))
   }

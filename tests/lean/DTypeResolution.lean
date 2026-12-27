@@ -123,13 +123,13 @@ def signedZeroFull (out : Region .int) : ComputeKernel := triton {
 theorem zeros_preserves_integer_kernel (out : Region .int) :
     signedZeros out = signedZeroFull out := rfl
 
-/-- error: tl.full: expected `dtype=<ptr>.dtype.element_ty` or a Triton dtype -/
+/-- error: `NOT_OUT_DTYPE` is not defined -/
 #guard_msgs (error, drop info) in
 #check fun (out_dtype : FloatDType) => (triton {
   value = tl.full([], 7, dtype=NOT_OUT_DTYPE)
 } : ComputeKernel)
 
-/-- error: tl.zeros: expected `dtype=<ptr>.dtype.element_ty` or a Triton dtype -/
+/-- error: `NOT_OUT_DTYPE` is not defined -/
 #guard_msgs (error, drop info) in
 #check fun (out_dtype : FloatDType) => (triton {
   value = tl.zeros([], dtype=NOT_OUT_DTYPE)

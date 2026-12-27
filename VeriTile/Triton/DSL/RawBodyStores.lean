@@ -7,7 +7,8 @@ private partial def pointer (aliases : List Name) (value : TSyntax `tritonExpr) 
   | `(tritonExpr| $name:ident) => aliases.contains name.getId.eraseMacroScopes
   | `(tritonExpr| ($value:tritonExpr)) => pointer aliases value
   | `(tritonExpr| $base:tritonExpr + $_:tritonExpr) => pointer aliases base
-  | `(tritonExpr| tl.advance($base:tritonExpr, ($_:tritonExpr,*))) => pointer aliases base
+  | `(tritonExpr| tl.advance($base:tritonExpr, ($_:tritonExpr,*)))
+  | `(tritonExpr| tl.advance($base:tritonExpr, [$_:tritonExpr,*])) => pointer aliases base
   | `(tritonExpr| tl.make_block_ptr($_:ident=$base:tritonExpr,
       $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*),
       $_:ident=($_:tritonExpr,*), $_:ident=($_:num,*))) => pointer aliases base
@@ -21,7 +22,7 @@ private partial def hasStore (raw : Syntax) : Bool :=
 
 /-- An incoming pointer alias may not acquire a different source type along
 one dynamic arm. Fresh aliases are local to that arm/iteration. -/
-private partial def rejectRebind (aliases : List Name) (raw : Syntax) : MacroM Unit := do
+private partial def rejectRebind (aliases : List Name) (raw : Syntax) : MacroM Unit := withRef raw do
   if let `(tritonStmt| $name:ident = $value:tritonExpr) := raw then
     if aliases.contains name.getId.eraseMacroScopes && !pointer aliases value then
       Macro.throwErrorAt name "pointer alias is rebound under runtime control flow"
@@ -35,7 +36,7 @@ partial def lower (convert : TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr
     MacroM (List (TSyntax `tritonStmt)) := do
   match body with
   | [] => return []
-  | stmt :: tail =>
+  | stmt :: tail => withRef stmt do
     let mut stmt := stmt
     let mut next := aliases
     match stmt with
@@ -92,6 +93,6 @@ partial def lower (convert : TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr
             out := out.set! i (args[i]!.setArgs ((← lower convert aliases inner.toList).toArray.map (·.raw)))
         return ⟨stmt.raw.setArgs out⟩ :: (← lower convert next tail)
       rejectRebind aliases stmt.raw
-      if hasStore stmt.raw then Macro.throwErrorAt stmt "unsupported store control flow"
+      if hasStore stmt.raw then Macro.throwErrorAt stmt "the DSL does not support a store inside this statement of a call"
     return stmt::(← lower convert next tail)
 end VeriTile.Triton.DSL.RawBodyStores

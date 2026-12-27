@@ -404,7 +404,9 @@ bodies in the older spelling.
 
 ### Calls
 
-A call is read as Python reads it. `VeriTile/Triton/DSL/Signatures.lean` holds
+A call is read as Python reads it, by one reader for a handwritten body and
+for the body of a call (`VeriTile/Triton/DSL/PythonReader.lean`).
+`VeriTile/Triton/DSL/Signatures.lean` holds
 one table with the parameters of every function, method and loop iterator of
 Triton 3.7.1 that the DSL supports: their names, order, defaults and the method
 form. The arguments of a call are bound to it, so every spelling of a call is
@@ -424,6 +426,8 @@ many, one given twice, an unknown keyword (`tests/lean/CallSpellings.lean`):
 | `tl.arange(0, end=8)`, `tl.range(8, step=2)`, `for (i) in range(8):` | `tl.arange(0, 8)`, `tl.range(0, 8, 2)`, `for i in range(8):` |
 | `print("x", x)` | `tl.device_print("x", x)`, which has no effect on the result |
 | `max(a, b, c)` | `max(max(a, b), c)` |
+| `tl.sum(m, axis=1 - 0)` | `tl.sum(m, axis=1)` |
+| `tl.expand_dims(m, (0, 1))` | `tl.expand_dims(tl.expand_dims(m, 0), 1)` |
 | `a, b = m.shape`, `m.shape[-1]`, `len(m.shape)` | the lengths of `m` |
 | `t = [a, b]`, `t = (a,)` | a tuple |
 
@@ -478,6 +482,12 @@ An operand of a type that Triton 3.7.1 rejects is rejected here as well
   compiled. One on constexpr arguments stays in the kernel: for arguments
   that make it false Triton does not compile the kernel, and the kernel has no
   execution here.
+
+An error stands at the smallest statement or expression that is wrong, in the
+text the author wrote (`tests/lean/ErrorMessages.lean`). This holds for
+`triton { … }` and for the body of a call, also where a pass writes the body
+anew (`tests/lean/PastedErrorPlaces.lean`). A function that Triton 3.7.1 does
+not have and one that the DSL does not support have different messages.
 
 The types of the arguments and the ports come with the call, not with the
 body; see [Argument types](#argument-types). The passes of the DSL also have
@@ -1682,6 +1692,7 @@ Supported stores:
   and wraps to its width: `tl.full([], 200, dtype=tl.int8)` is -56. Triton
   passes the fill value through an int64 for a signed type and a uint64 for
   an unsigned one, so a value outside that range is rejected.
+  A constexpr name gives the same tensor as the number it stands for.
 - **An integer literal on one path through `if` joins a program index on
   the other.** After `a = 1`, a branch that assigns `tl.program_id(0)` or
   another natural int32 value is accepted, as in Triton 3.7.1, and `a` is a
@@ -2347,7 +2358,7 @@ is a reason to support it. Every rejected form below was tried again on
 | `can_reorder=True` on `tl.reshape`, `tl.cat`; `tl.view` | Triton does not keep the element order, so the result is not determined by the source. | `tl.reshape(x, shape)` |
 | `tl.cumsum`, `tl.cumprod` that accumulate in fp16 or bf16 | Triton accumulates in the narrow type, one rounding for each step; the model accumulates in fp32. | convert the operand with `.to(tl.float32)` |
 | `tl.min(h, axis, return_indices=True)` on an fp16 or 8-bit floating tensor | Triton keeps the comparison in the narrow type; only the fp32 form is modeled. | `h.to(tl.float32)` |
-| `return_indices_tie_break_left=False` | Of two equal values Triton takes the one that stands second in whichever pair its reduction tree compares, so the index depends on the order of that tree and is neither the first nor the last. On an RTX 4090 the maximum 5 at indices 1, 2, 3, 5, 8, 11, 13, 14 of 16 values gives index 11, and 9 at indices 2, 3, 14 gives 3. | the default, which takes the first |
+| `return_indices_tie_break_left=False`, `tl.argmax(x, 0, tie_break_left=False)` | Of two equal values Triton takes the one that stands second in whichever pair its reduction tree compares, so the index depends on the order of that tree and is neither the first nor the last. On an RTX 4090 the maximum 5 at indices 1, 2, 3, 5, 8, 11, 13, 14 of 16 values gives index 11, and 9 at indices 2, 3, 14 gives 3. | the default, which takes the first |
 | `range(a, b, c)` with three int8 or three int16 tensors | Triton gives the index that narrow type; the loop statement of the core language has an int32 or an int64 index. | convert a bound with `.to(tl.int32)` |
 | `tl.atomic_and`, `tl.atomic_or`, `tl.atomic_xor` on a float element | They update the bit pattern; a float value of the model is a real number, an infinity or NaN. | |
 | `tl.minimum(h, float("inf"))` on fp16 or bf16 | The operation is defined at fp32 and fp64 only. | `h.to(tl.float32)` |
@@ -2376,7 +2387,7 @@ One more needs a longer explanation:
   a tuple may be given to a helper function as one argument; the tuple is
   one variable for each component (`__tuple_t_0`, …). `t[K]` needs `K` to
   be a constant with a value; for a `K` that is a parameter of the Lean
-  definition it is rejected.
+  definition it is rejected, and so is an expression, `t[n - 7]`.
   *Why:* the components of a tuple may differ in type and shape. Triton
   compiles one kernel for each value of a constant; one Lean definition
   covers every value, and the type of `t[K]` would depend on `K`.
@@ -2395,9 +2406,16 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | Arithmetic whose operands are all Python constants, written with a Bool, a function or `**`: `True + 1`, `tl.add(1, 1)`, `2 ** 3`, `min(1, True)`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, and `//`, `%` and `tl.cdiv` of integers. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
 | `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |
-| `X and c`, `X or c`, `not X` on a pointer; `tl.add(i, X)`; `tl.to_tensor(X)`; `X.to(tl.int64)` | A pointer is a region and an offset, not a number. | `X + i` in place |
+| `X and c`, `X or c`, `not X`, `if X:` on a pointer; `tl.add(i, X)`; `tl.to_tensor(X)`; `X.to(tl.int64)` | A pointer is a region and an offset, not a number. | `X + i` in place |
+| A variable read after an `if` on constexprs that alone assigns it | Triton compiles one kernel for each value of the constexprs and rejects the ones without a value; one Lean definition covers every value. | assign it before the `if` too |
 | `x.shape` and `x.dtype` as a value (`s = x.shape`, `t = x.dtype`) | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]` or `a, b = x.shape`; `x.to(y.dtype)` |
-| `tl.expand_dims` with several axes or `True` as the axis | One axis is inserted at a time. | one call for each axis |
+| `tl.expand_dims(m, (0, -1))`, several axes of which some are negative and some are not, or that are names | Their order depends on the rank of `m`, which the reader of a call does not know. | one call for each axis |
+| `tl.sum(m, axis=n - 6)`, `keep_dims=n > 100`, `return_indices=n > 3` | The shape of the result, or the number of results, depends on the value of a constexpr; one Lean definition covers every value. | the number, `True` or `False` |
+| `tl.static_range(len(m.shape))` | The loops are counted before the shapes of the variables are known. | the number |
+| `[f(a) for a in (x, y)]` | A list made by a loop has no form in the core language. | `(f(x), f(y))` |
+| `*args` in a call | The number of arguments is not in the call. | the arguments |
+| `t = ()`, `t = (a, (b, c))` | A tuple is one variable for each component, and a component is one value. | variables for the inner values |
+| `tl.where(c, X, X + 1)` between pointers | A pointer has one region, known when the kernel is read. | `X + tl.where(c, 0, 1)` |
 | `return_indices=True` on an integer tensor | The reduction that returns both results is defined on floating tensors. | `tl.max(i, axis)` and `tl.argmax(i, axis)` |
 | `tl.sum` of integers over every axis with `keep_dims=True` | The integer reductions remove their axis; the added axes are written for one axis. | `tl.expand_dims` on the result |
 | `tl.unsqueeze(x, dim)` with an axis beyond the rank | Triton appends one axis however large the number is. | the axis `-1` |

@@ -100,7 +100,7 @@ def mixedBranches (A I : RegionName) (N : Nat) : ComputeKernel :=
     tl.store(I, q)
   }
 
-/-- error: tl.max return_indices: only literal True leftmost tie breaking is supported -/
+/-- error: tl.max: the DSL keeps the first of equal values only, `return_indices_tie_break_left=True` -/
 #guard_msgs in
 def fastTieBreak (A I : RegionName) (N : Nat) : ComputeKernel :=
   with_triton_call sig call_args [N := N] in triton {

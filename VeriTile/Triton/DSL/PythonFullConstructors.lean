@@ -1,4 +1,5 @@
-import VeriTile.Triton.DSL.PythonShapeTuples
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Python positional full constructors, constexpr RHS grouping and signed64
 method casts use the existing typed forms. Normalization preserves shape,
@@ -9,7 +10,7 @@ open Lean Elab Term Meta
 -- The positional constructor `tl.full(shape, value, dtype)` is the core rule
 -- `FloatDTypeConstants.fullPositionalType` in `DSL/Syntax.lean`.
 
-private partial def lower (raw : Syntax) : MacroM Syntax := do
+private partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == choiceKind then return ← lower raw[0]!
   -- A direct load followed by a pointer-element cast has a dedicated parser
   -- node. Group its receiver before pointer dtype resolution; otherwise the
@@ -59,17 +60,13 @@ def render (raw : Syntax) : String := Id.run do
 
 def prepareSource (stx : Syntax) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let source:=String.intercalate "\n" ((source.splitOn "\n").map fun line=>
     match line.splitOn ": tl.constexpr =" with
     | [name,value] => if name.trimAscii.toString.toList.all (fun c=>c.isAlphanum || c=='_') then
         name++": tl.constexpr = ("++value++")" else line
     | _ => line)
-  let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
-    (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let body ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => liftMacroM (lower body) | .error message => throwErrorAt raw "{message}"
+  let body ← liftMacroM (lower (← BodyReader.readWritten raw source))
   let `(lowered_triton { $stmts:tritonStmt* }):=body | throwError "expected a complete function body"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n" (stmts.toList.map (render ·.raw))++"\n}")
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)

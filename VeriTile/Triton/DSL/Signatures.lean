@@ -187,6 +187,10 @@ def tensorMethods : List String := words
    "gather histogram item log log2 logical_and logical_or max min permute ravel reduce reduce_or reshape rsqrt " ++
    "sigmoid sin softmax sort split sqrt sqrt_rn store sum to trans view xor_sum")
 
+/-- Whether a tensor has the member. -/
+def isTensorMember (name : String) : Bool :=
+  tensorMethods.contains name || ["T", "dtype", "shape", "type"].contains name
+
 /-- The methods of a tensor descriptor. -/
 def descriptorMethods : List Function :=
   each "load" "[offsets]" ++
@@ -222,6 +226,14 @@ private def pythonFunctions : List String := words
 /-- The constants of `triton.language` that the DSL does not have. -/
 def absentConstants : List String := words
   "float8e4b15 float8e4b8 float8e5b16 pi32_t target_info void"
+
+/-- The element types that `triton.language` exports. -/
+def typeNames : List String :=
+  constants.filter fun name => ["bfloat", "float", "int", "uint"].any (name.startsWith ·)
+
+/-- Whether `triton.language` of Triton 3.7.1 has the name. -/
+def exported (name : String) : Bool :=
+  functions.any (·.name == name) || otherFunctions.contains name || constants.contains name
 
 /-- What a dotted name means. -/
 inductive Meaning where
@@ -288,6 +300,12 @@ structure Argument (α : Type) where
   elements : Option (List α) := none
   /-- What stands in the parentheses of `(e)`. -/
   grouped : Option α := none
+  /-- Its value reads memory. -/
+  loads : Bool := Bool.false
+  /-- Its value updates memory. -/
+  updates : Bool := Bool.false
+  /-- The value of arithmetic on integer literals. -/
+  integer : Option Int := none
   deriving Inhabited
 
 /-- The text of a call in the form of the grammar, with the arguments in it. -/
@@ -298,9 +316,25 @@ inductive Piece (α : Type) where
 private def separated {α : Type} (parts : List (List (Piece α))) : List (Piece α) :=
   (parts.intersperse [.text ", "]).flatten
 
-/-- Whether evaluating a value reads or updates memory. -/
-private def usesMemory (text : String) : Bool :=
-  (text.splitOn "atomic_").length > 1 || (text.splitOn "load(").length > 1
+/-- What to write instead of a keyword argument that a function does not have. -/
+private def insteadOf (function keyword : String) : String :=
+  if function == "load" && keyword == "dtype" then
+    "; the element type of a pointer stands in the header, `triton (X : *fp32)`, or in the call signature"
+  else ""
+
+/-- What the DSL does not read as the value `text` of a parameter: the shape of
+the result depends on it, so it is known when the kernel is read. A name may
+stand for such a constant. -/
+private def unread? (param : Parameter) (text : String) : Option String :=
+  let plain := text.toList.all fun c => c.isAlphanum || c == '_' || c == '.' || c == '-'
+  if ["tie_break_left", "return_indices_tie_break_left"].contains param.name && text == "False" then
+    some s!"the DSL keeps the first of equal values only, `{param.name}=True`"
+  else if plain then none
+  else if ["axis", "dim"].contains param.name then
+    some s!"the DSL reads '{param.name}' as a number, not as `{text}`"
+  else if ["keep_dims", "return_indices"].contains param.name then
+    some s!"the DSL reads '{param.name}' as `True` or `False`, not as `{text}`"
+  else none
 
 /-- The arguments of a call of `function` in the form of the grammar, from the
 one after the opening bracket to the closing one. `shown` is the name of the
@@ -318,7 +352,8 @@ def bind {α : Type} (shown : String) (function : Function) (arguments : List (A
     match argument.keyword with
     | some name =>
         keywords := Bool.true
-        let some param := params.find? (·.name == name) | fail s!"got an unexpected keyword argument '{name}'"
+        let some param := params.find? (·.name == name) |
+          fail s!"got an unexpected keyword argument '{name}'{insteadOf function.name name}"
         if param.style == .dims then fail s!"got an unexpected keyword argument '{name}'"
         if bound.any (·.1 == name) then fail s!"multiple values for argument '{name}'"
         bound := bound ++ [(name, [argument])]
@@ -337,15 +372,19 @@ def bind {α : Type} (shown : String) (function : Function) (arguments : List (A
   -- An argument that is a keyword in the call and not in the grammar, or the
   -- other way round, moves.
   let isKeyword (param : Parameter) : Bool := [.keyword, .tuple, .indices].contains param.style
+  let accesses (argument : Argument α) : Bool := argument.loads || argument.updates
   let first := if receiver then arguments.take 1 else []
   let others := if receiver then arguments.drop 1 else arguments
-  let visited := (first ++ others.filter (·.keyword.isSome) ++ others.filter (·.keyword.isNone)).filter (usesMemory ·.text)
+  let visited := (first ++ others.filter (·.keyword.isSome) ++ others.filter (·.keyword.isNone)).filter accesses
   let inOrder := (params.filter isKeyword ++ params.filter (!isKeyword ·)).flatMap fun param =>
-    ((bound.lookup param.name).getD []).filter (usesMemory ·.text)
-  if visited.any (fun argument => (argument.text.splitOn "atomic_").length > 1) &&
+    ((bound.lookup param.name).getD []).filter accesses
+  if visited.any (·.updates) &&
       visited.map (·.text) != inOrder.map (·.text) then
     throw (s!"{shown}: an argument calls an atomic, and Triton evaluates these arguments in another order than \
       the DSL (keyword arguments first, then positional ones); assign the arguments to variables first", none)
+  -- Without the indices it does not matter which of two equal values is kept.
+  let indices := (bound.lookup "return_indices").any (·.any fun a => !["False", "0"].contains a.text)
+  bound := if indices then bound else bound.filter (·.1 != "return_indices_tie_break_left")
   let list (parts : List α) : List (Piece α) :=
     [.text "["] ++ separated (parts.map fun part => [.argument part]) ++ [.text "]"]
   let mut positions : List (List (Piece α)) := []
@@ -360,9 +399,10 @@ def bind {α : Type} (shown : String) (function : Function) (arguments : List (A
         let text := if param.defaults == ["True"] || param.defaults == ["False"] then
             (if argument.text == "0" then "False" else if argument.text == "1" then "True" else argument.text)
           else argument.text
-        -- A pasted body has `true` for `True`.
-        let plain := if text == "true" then "True" else if text == "false" then "False" else text
-        if param.defaults.contains plain && param.style != .dims then continue
+        -- The grammar has an axis as a number.
+        let text := if ["axis", "dim"].contains param.name then (argument.integer.map toString).getD text else text
+        if param.defaults.contains text && param.style != .dims then continue
+        if let some message := unread? param text then throw (s!"{shown}: {message}", arguments.findIdx? (·.text == argument.text))
         let value : List (Piece α) := if text == argument.text then [.argument argument.value] else [.text text]
         match param.style with
         | .position => positions := positions ++ [value]

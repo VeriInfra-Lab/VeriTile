@@ -102,7 +102,7 @@ private def decimal (q : Rat) : MacroM (TSyntax `tritonExpr) := do
     scale := scale * 10
   Macro.throwError "Python constant has no checked terminating decimal representation"
 
-partial def lower (raw : Syntax) : MacroM Syntax := do
+partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
   let e : TSyntax `tritonExpr := ⟨raw⟩
   if arithmetic e then
     match evaluate e with

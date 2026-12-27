@@ -45,7 +45,7 @@ def argumentTypeStatements (arguments : Array (TSyntax ``tritonArgument)) :
       let known := integerArgumentNames.lookup type
       let some full := if isPointerArgument argument then none else known
         | Macro.throwErrorAt written "a value in the header is for an integer argument of type i32, i64, u32 or u64"
-      let some dtype ← dtypeSyntaxOfName? full | Macro.throwUnsupported
+      let some dtype ← dtypeSyntaxOfName? full | ErrorText.unsupported written "type"
       let carrier := if type.startsWith "u" then mkCIdent ``Nat else mkCIdent ``Int
       declarations := declarations ++ #[← `(tritonStmt| $name:ident = $(($value : $carrier))),
         ← `(tritonStmt| tl.source_integer $name:ident = $dtype:tritonDType)]
@@ -54,7 +54,7 @@ def argumentTypeStatements (arguments : Array (TSyntax ``tritonArgument)) :
       let some full := scalarArgumentNames.lookup (written.reprint.getD "").trimAscii.toString
         | Macro.throwErrorAt written "a scalar argument of the header has type fp32, fp64 or i64; \
             give an int32 or unsigned argument its value, `n : i32 := value`, or use a call signature"
-      let some dtype ← dtypeSyntaxOfName? full | Macro.throwUnsupported
+      let some dtype ← dtypeSyntaxOfName? full | ErrorText.unsupported written "type"
       declarations := declarations.push (← `(tritonStmt| tl.param $name:ident : $dtype:tritonDType))
       continue
     let element := if written.isIdent then written else written[0]
@@ -64,7 +64,7 @@ def argumentTypeStatements (arguments : Array (TSyntax ``tritonArgument)) :
       let some full := pointerElementNames.lookup text
         | Macro.throwErrorAt element ("`*" ++ text ++ "` is not a pointer type the DSL knows; the element types are " ++
             ", ".intercalate (pointerElementNames.map Prod.fst))
-      let some known ← dtypeSyntaxOfName? full | Macro.throwUnsupported
+      let some known ← dtypeSyntaxOfName? full | ErrorText.unsupported written "type"
       dtype := known
     declarations := declarations.push (← `(tritonStmt| tl.region $name:ident = $dtype:tritonDType))
   return declarations
@@ -72,7 +72,7 @@ def argumentTypeStatements (arguments : Array (TSyntax ``tritonArgument)) :
 /-- `$(X)` for a pointer with a declared type is the pointer `X`: the name
 carries the type, and every later pass reads it there. A type written inside
 the parentheses would be a second one. -/
-partial def namePointers (names : List Name) (raw : Syntax) : MacroM Syntax := do
+partial def namePointers (names : List Name) (raw : Syntax) : MacroM Syntax := withRef raw do
   let rec pointer? (term : TSyntax `term) : MacroM (Option Ident) := do
     match term with
     | `($name:ident) => return if names.contains name.getId then some name else none
@@ -101,7 +101,7 @@ macro_rules
 /-- Two forms that are Python but not Triton 3.7.1: a member of a number,
 `(1.0).to(tl.float32)` (`'float' object has no attribute 'to'`), and the
 assignment to an attribute, `x.y = 1`. -/
-partial def rejectNumberMembers (raw : Syntax) : TermElabM Unit := do
+partial def rejectNumberMembers (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs
   if args.size ≥ 3 && args[1]!.isAtom then
     let head := args[1]!.getAtomVal.trimAscii.toString
@@ -121,7 +121,7 @@ partial def lowerSplitStatements (stmts : Array (TSyntax `tritonStmt)) :
   let rec names (raw : Syntax) : List Name :=
     if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap names
   let used := stmts.toList.flatMap fun st => names st.raw
-  let rec go (raw : Syntax) : StateT Nat MacroM (Array Syntax) := do
+  let rec go (raw : Syntax) : StateT Nat MacroM (Array Syntax) := withRef raw do
     if raw.getKind == ``tritonSplitTuple then
       let mut next ← get
       while used.contains (Name.mkSimple s!"__veritile_split_operand_{next}") do next := next + 1

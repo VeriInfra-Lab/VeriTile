@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 
 /-! The exact pure two-input PTX add.u32 ABI is a modulo-32 integer addition
@@ -12,7 +13,7 @@ syntax (name := wordAddAsm) "tl.inline_asm_elementwise(" str ", "
   &"constraints" "=" str ", " &"args" "=" "[" tritonExpr,* "]" ", "
   &"dtype" "=" tritonDType ", " &"is_pure" "=" tritonExpr ", " &"pack" "=" num ")" : tritonExpr
 
-private partial def lower (raw : Syntax) : MacroM Syntax := do
+private partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← lower raw[0]!
   if raw.getKind==``wordAddAsm then
     let `(tritonExpr| tl.inline_asm_elementwise($code:str, constraints=$constraints:str,
@@ -34,10 +35,8 @@ private partial def lower (raw : Syntax) : MacroM Syntax := do
 private def prepare (stx : Syntax) : TermElabM Syntax := do
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => liftMacroM (lower parsed) | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← liftMacroM (lower (← BodyReader.readWritten raw source))
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete assembly body"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (statements.toList.map (PythonFullConstructors.render ·.raw))++"\n}")

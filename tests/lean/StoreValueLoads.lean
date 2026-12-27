@@ -89,13 +89,13 @@ def oneArgument : ComputeKernel := triton {
   o = tl.arange(4)
 }
 
-/-- error: tl.full: the dimension 3 is not a power of 2: Triton rejects this -/
+/-- error: tensor shape: the dimension 3 is not a power of 2: Triton rejects this -/
 #guard_msgs (error) in
 def oddFull : ComputeKernel := triton {
   z = tl.full([3], 0.0, dtype=tl.float32)
 }
 
-/-- error: tl.full: 2097152 elements exceed Triton's maximum of 1048576: Triton rejects this -/
+/-- error: tensor shape: 2097152 elements exceed Triton's maximum of 1048576: Triton rejects this -/
 #guard_msgs (error) in
 def largeFull : ComputeKernel := triton {
   z = tl.full([1024, 2048], 0.0, dtype=tl.float32)
@@ -293,7 +293,7 @@ def sortLast : ComputeKernel := triton {
 /-- Triton sorts along the last dimension when `dim` is omitted. -/
 example : sortDefault = sortLast := rfl
 
-/-- error: tl.load: got an unexpected keyword argument 'dtype' -/
+/-- error: tl.load: got an unexpected keyword argument 'dtype'; the element type of a pointer stands in the header, `triton (X : *fp32)`, or in the call signature -/
 #guard_msgs (error) in
 def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
@@ -301,7 +301,7 @@ def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y
   tl.store(Y + o, x.to(tl.float32))
 }
 
-/-- error: tl.load: got an unexpected keyword argument 'dtype' -/
+/-- error: tl.load: got an unexpected keyword argument 'dtype'; the element type of a pointer stands in the header, `triton (X : *fp32)`, or in the call signature -/
 #guard_msgs (error) in
 def loadDTypeConflictCast (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)

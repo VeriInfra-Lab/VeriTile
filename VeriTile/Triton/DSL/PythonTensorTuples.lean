@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ClosedBooleanCalls
 import VeriTile.Triton.DSL.IntegralBooleanOperands
 import VeriTile.Triton.DSL.IntegralAssignments
@@ -11,7 +12,7 @@ open Lean Elab Term Meta
 private partial def first (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then first raw[0]! else raw.setArgs (raw.getArgs.map first)
 
-private partial def shapes (raw : Syntax) : MacroM Syntax := do
+private partial def shapes (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM shapes)
   if let `(tritonExpr| tl.reshape($value:tritonExpr, ($dims:tritonExpr,*))):=raw then
     return (← `(tritonExpr| tl.reshape($value:tritonExpr, [$dims,*]))).raw
@@ -20,10 +21,8 @@ private partial def shapes (raw : Syntax) : MacroM Syntax := do
 def prepare (stx : Syntax) : TermElabM Syntax := do
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw:=prepared.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>pure (first value) | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed := first (← BodyReader.readWritten raw source)
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete tensor tuple source required"
   let lowered : Array (TSyntax `tritonStmt) ← liftMacroM <| body.mapM fun st => return ⟨← shapes st.raw⟩
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"

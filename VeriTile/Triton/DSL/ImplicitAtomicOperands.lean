@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 
 /-! Implicit floating atomic operand conversion from caller pointer metadata.
@@ -43,7 +44,7 @@ private partial def containsAtomic (raw : Syntax) : Bool :=
   (raw.isAtom && raw.getAtomVal.startsWith "tl.atomic_add(") ||
     (raw.isIdent && raw.getId.eraseMacroScopes==`tl.atomic_add) || raw.getArgs.any containsAtomic
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : MacroM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : MacroM Unit := withRef raw do
   let args:=raw.getArgs
   if args.size≥2 && args[0]!.isIdent && args[1]!.isAtom &&
       ["=",":=","+=","-=","*=","/=",">>="].contains args[1]!.getAtomVal.trimAscii.toString &&
@@ -121,10 +122,8 @@ private partial def lower (formals : List Name) (aliases : Aliases)
 def elaborateInvocation : TermElab := fun stx expected => do
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source=>pure source | .error message=>throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure parsed | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete caller body"
   unless statements.any (fun statement=>containsAtomic statement.raw) do
     return ← CallSignature.elaborateInvocation stx expected

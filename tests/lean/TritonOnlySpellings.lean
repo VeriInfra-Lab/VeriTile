@@ -31,7 +31,7 @@ def full : ComputeKernel := triton {
 
 /-! `-inf` is the negation of a variable `inf`, as in Python. -/
 
-/-- error: Unknown identifier `inf` -/
+/-- error: `inf` is not defined -/
 #guard_msgs (error) in
 def infinity (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
@@ -65,7 +65,7 @@ def commented (X O : RegionName) : ComputeKernel :=
     tl.store(O, x)
   }
 
-/-- error: tl.zeros: missing a required argument: 'dtype'; Triton takes tl.zeros(shape, dtype) -/
+/-- error: tl.zeros: missing a required argument: 'dtype' -/
 #guard_msgs (error) in
 def pastedZeros (X O : RegionName) : ComputeKernel :=
   with_triton_signature signature in triton {

@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.SignedRankOneBlockPointers
 import VeriTile.Triton.DSL.BinaryPureJitFunctions
@@ -33,8 +34,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
 private partial def identifiers (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap identifiers
 private def sourceText (raw : Syntax) : TermElabM String :=
-  match RawSourceText.normalize raw.getAtomVal with
-  | .ok text => pure text | .error message => throwErrorAt raw "{message}"
+  BodyReader.normalized raw
 private def simple (name : Name) : Bool :=
   name.isStr && name.getPrefix.isAnonymous &&
     (match name.toString.toList with
@@ -137,8 +137,7 @@ private partial def lower (functions : Functions) (used : List Name)
 @[term_elab withFunctions] def elaborateInvocation : TermElab := fun stx expected => do
   let prepared ← PythonFullConstructors.prepareSource stx
   let source ← sourceText prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value => pure value | .error message => throwError "{message}"
+  let parsed ← BodyReader.readWritten stx.getArgs.back! source
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete copied caller"
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let mut declared := []
@@ -164,7 +163,7 @@ private partial def lower (functions : Functions) (used : List Name)
     functions := functions ++ [(key,first.toName,second.toName,body)]
   let used := identifiers stx ++ identifiers parsed ++ declared
   let (statements,_) ← (lower functions used statements).run 0
-  let raw := Syntax.atom .none ("{\n"++String.intercalate "\n"
+  let raw := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n"
     (statements.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   let base := mkNode ``SignedRankOneBlockPointers.withSignedBlockCall
     #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[6],stx[7],stx[8],stx[9],

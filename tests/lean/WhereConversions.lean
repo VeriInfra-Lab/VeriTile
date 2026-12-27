@@ -77,7 +77,7 @@ def fmaOperandsWritten (X I U : RegionName) : ComputeKernel :=
 
 example : fmaOperands = fmaOperandsWritten := rfl
 
-/-- error: tl.fma: operands must have explicit fp32/fp64 floating interpretation: dtype mismatch -/
+/-- error: tl.fma operand: a float is needed here, got a tl.int32 value -/
 #guard_msgs (error) in
 def integersOnly (I : RegionName) : ComputeKernel := triton (I : *i32) {
   o = tl.arange(0, 4)

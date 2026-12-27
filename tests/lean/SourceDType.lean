@@ -90,7 +90,7 @@ def branchAlias (V : RegionName) : ComputeKernel := triton (dtype V := SourceDTy
     p = V + 0
 }
 
-/-- error: unsupported store control flow in dtype specialization -/
+/-- error: the DSL does not support a store inside this statement when the header gives a source dtype -/
 #guard_msgs in
 def nestedStore (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8) {
   for i in range(0, 4, 1):

@@ -1,14 +1,10 @@
 import VeriTile.Triton.DSL
+import VeriTile.Triton.DSL.CallProfile
 
 /-! Source-level dtype specialization. The body retains dtype queries and
 constexpr assignments; specialization evaluates only these static expressions.
 Runtime loads, casts, arithmetic, branches and stores remain in the quotation. -/
 namespace VeriTile.Triton
-
-inductive SourceDType where
-  | fp16 | bf16 | fp32 | fp64 | f8e4 | f8e5
-  | i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | boolean
-  deriving DecidableEq, Repr
 
 namespace DSL.SourceDType
 open Lean
@@ -118,7 +114,7 @@ private def literal : Constant → MacroM (TSyntax `tritonExpr)
 
 /-- Replace only constexpr names/properties. Never fold a runtime expression. -/
 private partial def substitute (pointer : Name) (dtype : Triton.SourceDType)
-    (bindings : Bindings) (raw : Syntax) : MacroM Syntax := do
+    (bindings : Bindings) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let some c := evaluate pointer dtype bindings ⟨raw⟩ then
     return (← literal c).raw
   match raw with
@@ -127,7 +123,7 @@ private partial def substitute (pointer : Name) (dtype : Triton.SourceDType)
 
 /-- Runtime control flow cannot define a compile-time binding. Reject it instead
 of letting the value escape a branch with an arbitrary specialization. -/
-private partial def rejectDynamicConstants (raw : Syntax) : MacroM Unit := do
+private partial def rejectDynamicConstants (raw : Syntax) : MacroM Unit := withRef raw do
   if let `(tritonStmt| $_name:ident : tl.constexpr = $_value:tritonExpr) := raw then
     Macro.throwErrorAt raw "dtype constexpr assignment under runtime control flow"
   for arg in raw.getArgs do rejectDynamicConstants arg
@@ -137,7 +133,7 @@ private partial def prepare (pointer : Name) (dtype : Triton.SourceDType)
     MacroM (List (TSyntax `tritonStmt) × Bindings) := do
   match body with
   | [] => return ([], bindings)
-  | stmt :: tail =>
+  | stmt :: tail => withRef stmt do
       match stmt with
       | `(tritonStmt| $name:ident : tl.constexpr = $value:tritonExpr) =>
           let some c := evaluate pointer dtype bindings value
@@ -185,7 +181,7 @@ private partial def pointerExpr (aliases : List Name) (e : TSyntax `tritonExpr) 
   | `(tritonExpr| $base:tritonExpr + $_offset:tritonExpr) => pointerExpr aliases base
   | _ => Bool.false
 
-private partial def rejectBranchAliases (aliases : List Name) (raw : Syntax) : MacroM Unit := do
+private partial def rejectBranchAliases (aliases : List Name) (raw : Syntax) : MacroM Unit := withRef raw do
   if let `(tritonStmt| $name:ident = $value:tritonExpr) := raw then
     if aliases.contains name.getId || pointerExpr aliases value then
       Macro.throwErrorAt raw "dtype pointer aliases cannot be rebound under runtime control flow"
@@ -207,7 +203,7 @@ partial def lowerStores (dtype : Triton.SourceDType) (aliases : List Name)
     (body : List (TSyntax `tritonStmt)) : MacroM (List (TSyntax `tritonStmt)) := do
   match body with
   | [] => return []
-  | stmt :: tail =>
+  | stmt :: tail => withRef stmt do
       let mut next := aliases
       let mut stmt := stmt
       match stmt with
@@ -235,7 +231,7 @@ partial def lowerStores (dtype : Triton.SourceDType) (aliases : List Name)
       | _ =>
           rejectBranchAliases aliases stmt.raw
           if containsStore stmt.raw then
-            Macro.throwErrorAt stmt "unsupported store control flow in dtype specialization"
+            Macro.throwErrorAt stmt "the DSL does not support a store inside this statement when the header gives a source dtype"
       return stmt :: (← lowerStores dtype next tail)
 
 macro_rules

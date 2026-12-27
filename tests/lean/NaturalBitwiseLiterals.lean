@@ -28,7 +28,7 @@ theorem complete_program (i : Nat) : source i=expected i := rfl
 theorem packed_masks : ∀ i : Fin 4,
     ((BitVec.ofNat 32 3) <<< (2*i.val)).toNat=3*2^(2*i.val) := by decide
 
-/-- error: `<<`: dtype mismatch -/
+/-- error: `<<`: a nonnegative integer is needed here, got a float -/
 #guard_msgs in
 example (i : Nat) : ComputeKernel := triton {
   mask = 3.0 << (2 * i)

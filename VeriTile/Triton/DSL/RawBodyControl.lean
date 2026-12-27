@@ -32,30 +32,18 @@ partial def holdConditions (stmts : Array (TSyntax `tritonStmt)) : MacroM (Array
     | `(tritonStmt| while $condition:tritonExpr { $body:tritonStmt* }) =>
         if callsAtomic condition.raw then
           let held := mkIdent (Name.mkSimple ("__while_condition_" ++ toString (heldConditions st.raw)))
-          let test ← `(tritonStmt| $held:ident = $condition:tritonExpr)
+          let test ← withRef st `(tritonStmt| $held:ident = $condition:tritonExpr)
           let body := body.push test
-          out := out ++ #[test, ← `(tritonStmt| while $held:ident { $body* })]
+          out := out ++ #[test, ← withRef st `(tritonStmt| while $held:ident { $body* })]
         else out := out.push st
     | _ => out := out.push st
   return out
 
-/-- With `fills`, the tuple shapes of `tl.full`. -/
-partial def normalize (raw : Syntax) (fills : Bool := Bool.true) :
-    MacroM Syntax := do
-  let raw := raw.setArgs (← raw.getArgs.mapM (normalize · fills))
+/-- The tuple shapes of `tl.full`, which the text of a pass may have. -/
+partial def normalize (raw : Syntax) : MacroM Syntax := withRef raw do
+  let raw := raw.setArgs (← raw.getArgs.mapM normalize)
   match raw with
   | `(tritonExpr| tl.full(($dims:tritonExpr,*), $value:tritonExpr, $dtype:tritonDType)) =>
-    unless fills do return raw
-    let value ← if ["tl.uint8","tl.uint16","tl.uint32","tl.uint64"].contains
-        (dtype.raw.reprint.getD "").trimAscii.toString then
-      let value ← match value with
-        | `(tritonExpr| $n:num) => do
-          let term : TSyntax `term := ⟨n.raw⟩
-          let typed ← `(term| ($term : Nat))
-          `(tritonExpr| $($typed))
-        | _ => pure value
-      `(tritonExpr| tl.cast($value:tritonExpr, $dtype:tritonDType))
-      else pure value
     let keyword := mkIdent (Name.mkSimple "dtype")
     return (← `(tritonExpr| tl.full([$dims,*], $value, $keyword:ident=$dtype:tritonDType))).raw
   | _ => return raw

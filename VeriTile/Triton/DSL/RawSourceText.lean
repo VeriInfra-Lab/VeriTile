@@ -90,14 +90,6 @@ private def absentMark? (context : ParserContext) (pos : String.Pos.Raw) : Optio
     String.Pos.Raw.extract context.inputString pos ⟨pos.byteIdx + text.utf8ByteSize⟩ == text
   if ch == ':' && (here ": List " || here ":List ") then
     return some "a Lean type is not Triton source; write `boundary_check=(0,)`"
-  if ch == 't' && here "tl.make_block_ptr(" then
-    -- `tl.make_block_ptr(X, base=5, …)` gives `base` twice.
-    let arguments := (String.Pos.Raw.extract context.inputString
-      ⟨pos.byteIdx + "tl.make_block_ptr(".utf8ByteSize⟩ ⟨pos.byteIdx + 200⟩).toList
-    let second := (arguments.dropWhile fun c => c.isAlphanum || c == '_' || c.isWhitespace)
-    if second.head? == some ',' &&
-        (String.ofList (second.tail.filter (!·.isWhitespace))).startsWith "base=" then
-      return some "tl.make_block_ptr: the first argument is `base`; Triton takes tl.make_block_ptr(base, shape, strides, offsets, block_shape, order)"
   if ch == '«' then return some "Triton source writes the name without `«»`"
   if ch == '-' && next == '-' then
     let lineStart := context.fileMap.lineStart (context.fileMap.toPosition pos).line
@@ -399,6 +391,8 @@ private structure Bracket where
   trailer : Bool
   /-- It is in a Lean term `$(…)` that a pass wrote; its text stays as it is. -/
   lean : Bool
+  /-- The characters of the source from it on. -/
+  left : Nat := 0
   commas : Nat := 0
   deriving Inhabited
 
@@ -422,7 +416,7 @@ private partial def pythonLogicalLines (input : List Char) (lines : Array Line :
   let fail {α : Type} (message : String) : Located α := throw (message, input.length)
   match input with
   | [] =>
-      unless brackets.isEmpty do fail "unclosed delimiter in Python body"
+      if let some bracket := brackets.getLast? then throw (s!"this `{bracket.opening}` is not closed", bracket.left)
       return emit lines indent text left joined
   | c :: tail =>
       let left := if text.trimAscii.isEmpty && !c.isWhitespace then input.length else left
@@ -464,12 +458,12 @@ private partial def pythonLogicalLines (input : List Char) (lines : Array Line :
       else if ['(','[','{'].contains c then
         let trailer := c != '{' && endsOperand operand
         let text := if trailer && !lean then operand else text
-        let bracket := {opening := c, trailer, lean := lean || operand.endsWith "$"}
+        let bracket := {opening := c, trailer, lean := lean || operand.endsWith "$", left := input.length}
         pythonLogicalLines tail lines indent (text.push c) (bracket :: brackets) Bool.false left joined
       else if [')',']','}'].contains c then
         let expected := if c == ')' then '(' else if c == ']' then '[' else '{'
-        let some bracket := brackets.head? | fail "unbalanced Python delimiter"
-        unless bracket.opening == expected do fail "unbalanced Python delimiter"
+        let some bracket := brackets.head? | fail s!"`{c}` closes no bracket"
+        unless bracket.opening == expected do throw (s!"this `{bracket.opening}` is not closed before `{c}`", bracket.left)
         pythonLogicalLines tail lines indent ((closeBracket bracket text).push c) brackets.tail! Bool.false left joined
       else if c == ',' && inBrackets then
         let bracket := brackets.head!
@@ -691,47 +685,6 @@ private def statementLines (source : String) (reading : Reading) : Located (Arra
 private def logicalLines (source : String) (reading : Reading) : Located (Array Line) :=
   return splitInlineSuites (← statementLines source reading)
 
-/-- `tl.condition(c, disable_licm)` around the condition of a `while`
-(Triton 3.7.1 `visit_While`): the loop tests `c`, and the second argument,
-whatever is written there, only sets a compiler attribute. `none` when the
-text is not that wrapper. -/
-private def unwrapCondition (condition : String) : Except String (Option String) := do
-  let text := condition.trimAscii.toString
-  unless text.startsWith "tl.condition" do return none
-  let rest := (text.drop 12).toString.trimAsciiStart.toString
-  unless rest.startsWith "(" && rest.endsWith ")" do return none
-  let inner := ((rest.drop 1).dropEnd 1).toString
-  -- Split at the commas that stand in no bracket.
-  let mut parts : Array String := #[]
-  let mut current := ""
-  let mut depth : Int := 0
-  for ch in inner.toList do
-    if ch == '(' || ch == '[' || ch == '{' then depth := depth + 1
-    if ch == ')' || ch == ']' || ch == '}' then depth := depth - 1
-    -- The wrapper's own bracket closed before the end: another expression.
-    if depth < 0 then return none
-    if ch == ',' && depth == 0 then
-      parts := parts.push current
-      current := ""
-    else current := current.push ch
-  parts := parts.push current
-  let keyword (name part : String) : Option String :=
-    let part := part.trimAscii.toString
-    if part.startsWith name then
-      let value := (part.drop name.length).toString.trimAsciiStart.toString
-      if value.startsWith "=" && !value.startsWith "==" then
-        some (value.drop 1).toString.trimAscii.toString
-      else none
-    else none
-  let first := parts[0]!
-  let tested := (keyword "arg1" first).getD first.trimAscii.toString
-  if tested.isEmpty then throw "tl.condition: the condition is missing"
-  if parts.size > 2 then throw "tl.condition takes a condition and disable_licm"
-  if let some second := parts[1]? then
-    if (keyword "arg1" second).isSome then throw "tl.condition: the condition is given twice"
-    if second.trimAscii.toString.isEmpty then throw "tl.condition: disable_licm is missing"
-  return some tested
-
 /-- A line of the normalized text and the statement it comes from (`Line.left`). -/
 private abbrev Output := Array (String × Nat)
 
@@ -759,11 +712,6 @@ mutual
     unless line.indent<child.indent do throw ("expected an indented Triton suite", child.left)
     let (inner,next) ← suite lines (index+1) child.indent
     let header := (text.dropEnd 1).toString
-    let header ← if text.startsWith "while " then
-        match ← (unwrapCondition (header.drop 6).toString).mapError (·, line.left) with
-        | some tested => pure ("while " ++ tested)
-        | none => pure header
-      else pure header
     let mut out := #[(header++" {",line.left)]++inner
     let mut next := next
     let mut closing := "}"
@@ -800,6 +748,12 @@ private def normalizeLines (raw : String) (reading : Reading) : Located Output :
   return body
 
 private def compoundWords : List String := ["if", "elif", "else", "for", "while"]
+
+/-- What is wrong with a statement that the DSL does not read, by its first
+word. -/
+def statementError (text : String) : String :=
+  let text := String.ofList (text.toList.filter fun c => c != '«' && c != '»')
+  (PythonReader.unsupported? text).getD s!"the DSL does not support the statement `{text}`"
 
 /-- The characters of `source` that the characters of the line `text`, made from
 the statement at `start`, come from. The reader changes spaces, quotes and a few
@@ -876,11 +830,12 @@ private def checkLayout (raw : String) : Located Unit := do
     if inline then
       if let some next := lines[i+1]? then
         if !next.joined && next.indent > line.indent then
+          if line.text.endsWith ":" then throw (statementError line.text, line.left)
           throw ("unexpected indentation in Triton body", next.left)
   let lines := splitInlineSuites lines
   let characters := source.toList.toArray
   for line in lines do
-    if let .error (message, i) := PythonReader.check line.text then
+    if let .error {message, start := i, ..} := PythonReader.check line.text then
       let places := align line.text characters (characters.size - line.left)
       let byte := (line.text.toList.take i).foldl (fun n c => n + c.utf8Size) 0
       throw (message, characters.size - places[byte]?.getD (characters.size - line.left))
@@ -889,8 +844,8 @@ private def checkLayout (raw : String) : Located Unit := do
   if let some line := lines[after]? then
     throw ("unmatched else/elif or inconsistent source indentation", line.left)
 
-/-- Preserve the source statements and use braces solely as the internal DSL's
-suite delimiter. -/
+/-- The text of a pass with braces as the internal DSL's suite delimiter. Its
+calls are in the form of the grammar already. -/
 def normalize (raw : String) : Except String String := do
   let source := ((raw.drop 1).dropEnd 1).toString
   let startsSuite := fun (line : String) =>
@@ -902,18 +857,29 @@ def normalize (raw : String) : Except String String := do
   if !python && physical.any (fun line => startsSuite line && line.contains '{' && !line.contains '#' &&
       (headerColon? line).isNone) then return source
   let lines ← (normalizeLines raw {}).mapError Prod.fst
-  -- The calls of a pasted body are read after its statements, and Lean would
-  -- read a line that starts with a bracket as a part of the one before.
-  for (text, _) in lines do
-    if text.startsWith "(" && PythonReader.isCall text then
-      throw "a statement starts with a name; write `tl.store(p, x)` for `(p).store(x)`"
   return String.intercalate "\n" (lines.toList.map Prod.fst)
 
+/-- `true` and `false` for `True` and `False`, but where the grammar has Python's
+word after a keyword. -/
+private def leanBooleans (text : String) : String := Id.run do
+  let characters := text.toList.toArray
+  let tokens := PythonReader.tokens text
+  let mut out := characters
+  for i in [0:tokens.size] do
+    let token := tokens[i]!
+    unless token.text == "True" || token.text == "False" do continue
+    if i > 1 && tokens[i-1]!.text == "=" && ["can_reorder", "hex", "bitcast"].contains tokens[i-2]!.text then continue
+    out := out.set! token.start characters[token.start]!.toLower
+  return String.ofList out.toList
+
 /-- A body in the internal form, and for each line of it the place in `raw`
-that each of its bytes comes from. Each call is in the form that the grammar
-has for it (`PythonReader.rewrite`). `arguments` are the names of the header. -/
-def normalizeWithPositions (environment : Environment) (arguments : List String) (raw : String) :
-    Except (String × String.Pos.Raw) (String × Array (Array String.Pos.Raw)) := do
+that each of its bytes comes from. An error has the first and the last place
+of the text it is about. Each call is in the form that the grammar has
+for it (`PythonReader.rewrite`); `known` are the names that the body gets from
+outside. The body of a call has `true` for `True`: the passes over it read
+that. -/
+def normalizeWithPositions (environment : Environment) (known : PythonReader.Names) (raw : String) :
+    Except (String × String.Pos.Raw × String.Pos.Raw) (String × Array (Array String.Pos.Raw)) := do
   let characters := raw.toList.toArray
   let mut offsets : Array String.Pos.Raw := #[]
   let mut offset : String.Pos.Raw := ⟨0⟩
@@ -925,11 +891,14 @@ def normalizeWithPositions (environment : Environment) (arguments : List String)
   let place (i : Nat) := offsets[i]?.getD (offsets.back?.getD ⟨0⟩)
   let table := getTokenTable environment
   let token (word : String) := grammarWords.contains word || (table.find? word).isSome
-  let lines ← (normalizeLines raw {python := Bool.true, token}).mapError fun (message, left) =>
-    (message, place (index left))
+  let reading : Reading := if known.handwritten then {python := Bool.true, token} else {python := Bool.true}
+  let lines ← (normalizeLines raw reading).mapError fun (message, left) =>
+    (message, place (index left), place (index left))
   let assigned := lines.toList.map fun (text,_) => PythonReader.assigned text
   let names : PythonReader.Names :=
-    {variables := arguments ++ assigned.flatMap (·.variables), descriptors := assigned.flatMap (·.descriptors)}
+    {known with locals := known.locals ++ assigned.flatMap (·.locals)
+                descriptors := known.descriptors ++ assigned.flatMap (·.descriptors)
+                powers := (table.find? "**").isSome}
   let mut out := #[]
   let mut positions := #[]
   let mut fresh := 0
@@ -939,10 +908,14 @@ def normalizeWithPositions (environment : Environment) (arguments : List String)
     let places := (text.toList.foldl (fun (out, byte) c => (out.push (bytes[byte]?.getD (index left)), byte + c.utf8Size))
       (#[], 0)).1
     let at' (i : Nat) := place (places[i]?.getD (places.back?.getD (index left)))
-    let (written, next) ← (PythonReader.rewrite names fresh text).mapError fun (message, i) => (message, at' i)
+    let (written, next) ← (PythonReader.rewrite names fresh text).mapError fun failure =>
+      let start := at' failure.start
+      let last := if failure.stop > failure.start then at' (failure.stop - 1) else start
+      let size := if failure.stop > failure.start then (String.Pos.Raw.get raw last).utf8Size else 0
+      (failure.message, start, ⟨last.byteIdx + size⟩)
     fresh := next
     for line in written do
-      out := out.push line.toString
+      out := out.push (if known.handwritten then line.toString else leanBooleans line.toString)
       positions := positions.push <| line.flatMap fun (c, i) => Array.replicate c.utf8Size (at' i)
   return (String.intercalate "\n" out.toList, positions)
 

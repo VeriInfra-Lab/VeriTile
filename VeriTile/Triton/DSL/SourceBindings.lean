@@ -43,7 +43,7 @@ private def rejectAlias (imports : List (String × String)) (raw : Syntax) : Mac
     if imports.any (fun entry => name == entry.1 || name.startsWith (entry.1 ++ ".")) then
       Macro.throwErrorAt raw "source intrinsic aliases may only occur in direct calls and cannot be rebound"
 
-partial def lowerUnary (imports : List (String × String)) (raw : Syntax) : MacroM Syntax := do
+partial def lowerUnary (imports : List (String × String)) (raw : Syntax) : MacroM Syntax := withRef raw do
   let expression : TSyntax `tritonExpr := ⟨raw⟩
   let call? := match expression with
     | `(tritonExpr| $helper:ident($argument:tritonExpr)) =>

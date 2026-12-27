@@ -27,7 +27,7 @@ open VeriTile.Triton.DSL (DInfo)
 /-- Use the same nested-if syntax for all inference passes and expansion.
 Every condition and arm remains present, including a missing final else.
 No constexpr or runtime condition is evaluated by this normalization. -/
-partial def normalizeControlFlow (raw : Syntax) : MacroM Syntax := do
+partial def normalizeControlFlow (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw ← match raw with
     | .node info kind args =>
         pure (.node info kind (← args.mapM normalizeControlFlow))

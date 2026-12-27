@@ -34,19 +34,19 @@ example : sourceNegative.surfaceBody =
     [.assign .real [] "y" (.compute (.alg .fp32
       (.libdevicePowi .nil (.castFloat .real .real (.const 2.0)) (.constInt (-2)))))] := rfl
 
-/-- error: libdevice.pow: integer exponent must fit the native int32 overload -/
+/-- error: tl.extra.cuda.libdevice.pow: integer exponent must fit the native int32 overload -/
 #guard_msgs in
 example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), 2147483648)
 }
 
-/-- error: libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
+/-- error: tl.extra.cuda.libdevice.pow: the DSL does not model an integer exponent that is known only when the kernel runs; write `.to(tl.float32)` on it -/
 #guard_msgs in
 example (n : Nat) : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), n)
 }
 
-/-- error: libdevice.pow: integer-power overload requires an fp32 or fp64 base; cast the source operand explicitly -/
+/-- error: tl.extra.cuda.libdevice.pow: integer-power overload requires an fp32 or fp64 base; cast the source operand explicitly -/
 #guard_msgs in
 example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float16), 2)

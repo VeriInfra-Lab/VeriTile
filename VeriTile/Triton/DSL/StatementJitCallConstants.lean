@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.StatementJitFunctions
 import VeriTile.Triton.DSL.JitIntegerPromotion
 
@@ -28,10 +29,7 @@ private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
 private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  let text:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
-    (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
-    | .ok body=>pure body | .error message=>throwError "{message}"
+  let parsed ← BodyReader.readWritten .missing source
   let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "complete JIT body required"
   return ← body.mapM fun stmt=>return ⟨← liftMacroM (PythonBitcastBooleans.lowerBitcasts (firstChoice stmt.raw))⟩
 
@@ -60,14 +58,14 @@ private def calls (name : Name) (parameters : List Name) (body : Array (TSyntax 
     found:=found++[mapped]
   return found
 
-private partial def substituteIntegers (values : List (Name × Nat)) (raw : Syntax) : MacroM Syntax := do
+private partial def substituteIntegers (values : List (Name × Nat)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $id:ident) := raw then
     if let some (_,n):=values.find? (·.1==id.getId.eraseMacroScopes) then
       let numeral:TSyntax `num:=⟨Syntax.mkNumLit (toString n)⟩
       return (← `(tritonExpr| $numeral:num)).raw
   return raw.setArgs (← raw.getArgs.mapM (substituteIntegers values))
 
-private partial def substituteAliases (values : List (Name × Syntax)) (raw : Syntax) : MacroM Syntax := do
+private partial def substituteAliases (values : List (Name × Syntax)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $id:ident):=raw then
     if let some (_,value):=values.find? (·.1==id.getId.eraseMacroScopes) then
       let value:TSyntax `tritonExpr:=⟨value⟩
@@ -131,7 +129,7 @@ private partial def normalizedShape (values : List (Name × Nat))
     `(tritonExpr| $a:tritonExpr + $b:tritonExpr)
   | _=>return dim
 
-private partial def rejectZeroDivisor (values : List (Name × Nat)) (raw : Syntax) : MacroM Unit := do
+private partial def rejectZeroDivisor (values : List (Name × Nat)) (raw : Syntax) : MacroM Unit := withRef raw do
   if let `(tritonExpr| $_a:tritonExpr // $b:tritonExpr) := raw then
     if closedShape values b == some 0 then
       Macro.throwError "constexpr shape division requires a nonzero divisor"
@@ -146,7 +144,7 @@ private def shapeDimension (constants : List Name) (values : List (Name × Nat))
   let value ← naturalShape constants dim
   `(tritonExpr| $($value:term))
 
-private partial def shapeRanges (constants : List Name) (values : List (Name × Nat)) (raw : Syntax) : MacroM Syntax := do
+private partial def shapeRanges (constants : List Name) (values : List (Name × Nat)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| tl.reshape($value:tritonExpr, [$dims:tritonExpr,*])):=raw then
     let dims ← dims.getElems.mapM (shapeDimension constants values)
     return (← `(tritonExpr| tl.reshape($value:tritonExpr, [$dims,*]))).raw
@@ -173,7 +171,7 @@ private def inlineAliases (constants : List Name) (integers : List (Name × Nat)
 
 /-- Preserve caller-side method bitcasts when the helper-call grammar also
 accepts the dotted receiver as a function name. This changes syntax only. -/
-private partial def callerBitcasts (raw : Syntax) : MacroM Syntax := do
+private partial def callerBitcasts (raw : Syntax) : MacroM Syntax := withRef raw do
   if let some (value,dtype):=methodBitcast? ⟨raw⟩ then
     return (← `(tritonExpr| tl.bitcast($value:tritonExpr, $dtype:tritonDType))).raw
   if let `(tritonExpr| $callee:ident($args:statementJitArgument,*)):=raw then
@@ -253,8 +251,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
     let value ← elabTerm (mkIdent name) none
     if ← isDefEq (← inferType value) (mkConst ``Nat) then
       if let .lit (.natVal n) ← whnf value then integers:=integers++[(name,n)]
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok text=>pure text | .error message=>throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
   let body ← inlineAliases constants integers (← parse source)
   let body ← body.mapM fun stmt=>return ⟨← liftMacroM (callerBitcasts stmt.raw)⟩
   let mut bindings:List (Ident × Expr):=[]
@@ -315,7 +312,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
         let result ← freeze rest (out.push binding)
         mkLetFVars #[captured] result
     | []=>
-      let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n"
+      let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n"
         (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
       let next:=stx.setArg 8 (Syntax.node .none nullKind (out.toList.intersperse (Syntax.atom .none ",")).toArray)
       let next:=next.setArgs (next.getArgs.set! (next.getArgs.size-1) raw)

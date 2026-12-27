@@ -1,16 +1,8 @@
-import VeriTile.Triton.DSL.PythonCallSyntax
+import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Meta.StatementAudit
 
 namespace VeriTile.Tests.PythonCallSyntax
 open VeriTile.Triton
-
-#guard DSL.PythonCallSyntax.normalize "tl.where(a, b, c,)" == "tl.where(a, b, c)"
-#guard DSL.PythonCallSyntax.normalize "tl.zeros((B,), tl.float32)" == "tl.zeros((B), tl.float32)"
-#guard DSL.PythonCallSyntax.normalize "a = (value,)" == "a = (value,)"
-#guard DSL.PythonCallSyntax.normalize "a[value,]" == "a[value,]"
-#guard DSL.PythonCallSyntax.normalize "tl.load(X, other=\"a,)\",)" == "tl.load(X, other=\"a,)\")"
-#guard DSL.PythonCallSyntax.normalize "# call(x,)\ncall(y,)" == "# call(x,)\ncall(y)"
-#guard DSL.PythonCallSyntax.normalize "\"\"\"call(x,)\"\"\"\ncall(y,)" == "\"\"\"call(x,)\"\"\"\ncall(y)"
 
 def signature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp32)]
@@ -25,7 +17,7 @@ def copied (X Y : RegionName) (B : Nat) : ComputeKernel :=
     tl.store(Y + offsets, result,)
   }
 
-/-- Delimiter normalization preserves the complete typed program for every
+/-- A trailing comma of a call is no argument: the reader keeps the complete typed program for every
 shape and both ports, including every load, operation, cast and store. -/
 theorem complete_program (X Y : RegionName) (B : Nat) : copied X Y B =
     (with_triton_signature signature in triton {
@@ -34,6 +26,24 @@ theorem complete_program (X Y : RegionName) (B : Nat) : copied X Y B =
       acc = tl.zeros([B], tl.float32)
       result = tl.where(x > 0.0, acc + x, x)
       tl.store(Y + offsets, result)
+    }) := rfl
+
+/-! A comma inside a string or a comment, and the one of a tuple, stay. -/
+
+def commas (X Y : RegionName) (B : Nat) : ComputeKernel :=
+  with_triton_signature signature in triton {
+    x = tl.load(X,)  # call(x,)
+    t = (x,)
+    tl.device_print("a,)", x,)
+    tl.store(Y, t[0],)
+  }
+
+example (X Y : RegionName) (B : Nat) : commas X Y B =
+    (with_triton_signature signature in triton {
+      x = tl.load(X)
+      t = (x,)
+      tl.device_print("a,)", x)
+      tl.store(Y, t[0])
     }) := rfl
 
 #axiomsClean complete_program

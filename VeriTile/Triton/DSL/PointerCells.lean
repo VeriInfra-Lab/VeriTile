@@ -1,4 +1,5 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Caller-side cell coordinates for a pasted element-addressed kernel.
 Each immutable pointer is viewed in a memory whose element i is stored at
@@ -34,7 +35,7 @@ private partial def identifiers (raw : Syntax) : List Name :=
 
 /-- Mutated pointer arguments need an SSA binding, rather than repeatedly
 adding the entry offset. Until that binding is supported, refuse such bodies. -/
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some index := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
@@ -47,7 +48,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
       throwErrorAt counter "a loop cannot shadow an cell-view pointer parameter"
   for arg in raw.getArgs do rejectWrites names arg
 
-private partial def substitute (values : List (Name × Ident × Ident)) (raw : Syntax) : MacroM Syntax := do
+private partial def substitute (values : List (Name × Ident × Ident)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $id:ident + $offset:tritonExpr) := raw then
     if let some (_, base, width) := values.find? (fun p => p.1 == id.getId.eraseMacroScopes) then
       let offset : TSyntax `tritonExpr := ⟨← substitute values offset⟩
@@ -86,14 +87,8 @@ private def elaborate (stx : Syntax) (expected : Option Expr) : TermElabM Expr :
   let pointers ← pointerNames profile
   let offsets := stx[4].getSepArgs
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
-  let source := PythonCallSyntax.normalize
-    (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let mut bindings : List (Name × Expr × Expr) := []
   for binding in offsets do
     let `(tritonCallBinding| $id:ident := $value:term) := binding
@@ -128,9 +123,9 @@ private def elaborate (stx : Syntax) (expected : Option Expr) : TermElabM Expr :
       let `(lowered_triton { $stmts:tritonStmt* }) := body
         | throwError "expected a complete pointer-argument body"
       let text := "{\n" ++ String.intercalate "\n" (stmts.toList.map (render ·.raw)) ++ "\n}"
-      let raw := Syntax.atom .none text
+      let raw := Syntax.atom stx.getArgs.back!.getHeadInfo text
       let base := mkNode ``CallSignature.withSignature #[stx[0],stx[1],stx[6],stx[7],raw]
-      PythonInlineSuites.elaborateSignature base expected
+      CallSignature.elaborateSignature base expected
   bind bindings []
 
 @[term_elab withSignatureCells] def elaborateSignature : TermElab := fun stx expected =>

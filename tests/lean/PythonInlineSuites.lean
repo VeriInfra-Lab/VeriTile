@@ -1,18 +1,8 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Meta.StatementAudit
 
 namespace VeriTile.Tests.PythonInlineSuites
 open VeriTile.Triton
-
-#guard DSL.PythonInlineSuites.normalize "if flag: x = 1" == "if flag { x = 1 }"
-#guard DSL.PythonInlineSuites.normalize "if mode == \"a:b\": x = 1" == "if mode == \"a:b\" { x = 1 }"
-#guard DSL.PythonInlineSuites.normalize "if xs[0:2]: x = 1" == "if xs[0:2] { x = 1 }"
-#guard DSL.PythonInlineSuites.normalize "x = \"if a: b\"" == "x = \"if a: b\""
-#guard DSL.PythonInlineSuites.normalize "if flag:\n    x = 1" == "if flag:\n    x = 1"
-#guard DSL.PythonInlineSuites.normalize "elif flag: x = 2" == "elif flag { x = 2 }"
-#guard DSL.PythonInlineSuites.normalize "else: x = 3" == "else { x = 3 }"
-
-#guard DSL.PythonInlineSuites.normalize "\"\"\"\nif a: b\n\"\"\"" == "\"\"\"\nif a: b\n\"\"\""
 
 def signature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp32)]
@@ -66,9 +56,25 @@ theorem complete_branches (enabled : Bool) (X Y : RegionName) (B : Nat) :
          tl.store(Y + offsets, x)
        }) := rfl
 
-#guard DSL.PythonInlineSuites.escapeNames "partial = partial + 1" == "«partial» = «partial» + 1"
-#guard DSL.PythonInlineSuites.escapeNames "x = \"partial\"" == "x = \"partial\""
-#guard DSL.PythonInlineSuites.escapeNames "# partial\n«partial» = 1" == "# partial\n«partial» = 1"
+/-! A `:` in a string or an index does not end a header, and a name in a string
+or a comment is no name. -/
+
+def colons (X Y : RegionName) (B : Nat) : ComputeKernel :=
+  let ENABLED := Bool.true
+  with_triton_signature signature in triton {
+    x = tl.load(X + tl.arange(0, B))
+    if tl.sum(x[:, None]) > 0.0: tl.device_print("if a: partial", x)  # partial: x
+    tl.store(Y + tl.arange(0, B), x)
+  }
+
+example (X Y : RegionName) (B : Nat) : colons X Y B =
+    (let ENABLED := Bool.true
+     with_triton_signature signature in triton {
+       x = tl.load(X + tl.arange(0, B))
+       if tl.sum(x[:, None]) > 0.0:
+         tl.device_print("if a: partial", x)
+       tl.store(Y + tl.arange(0, B), x)
+     }) := rfl
 
 def reserved (X Y : RegionName) (B : Nat) : ComputeKernel :=
   let ENABLED := Bool.true

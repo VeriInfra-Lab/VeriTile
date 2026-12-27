@@ -5,12 +5,12 @@ arguments and earlier aliases are accepted. Runtime values are never folded. -/
 namespace VeriTile.Triton.DSL.RawBodyConstants
 open Lean
 
-private partial def expression (constants : List Name) (value : TSyntax `tritonExpr) : MacroM (TSyntax `term) := do
+private partial def expression (constants : List Name) (value : TSyntax `tritonExpr) : MacroM (TSyntax `term) := withRef value do
   match value with
   | `(tritonExpr| $n:num) => `(term| ($n:num : Nat))
   | `(tritonExpr| $name:ident) =>
     unless constants.contains name.getId.eraseMacroScopes do
-      Macro.throwErrorAt name "integer constexpr expression uses a runtime or unknown name"
+      Macro.throwErrorAt name s!"`{name.getId.eraseMacroScopes}` is not known when the kernel is compiled, and the value of a constexpr must be; drop the annotation"
     `(term| ($name:ident : Nat))
   | `(tritonExpr| ($value:tritonExpr)) => expression constants value
   | `(tritonExpr| $left:tritonExpr + $right:tritonExpr) =>
@@ -29,9 +29,9 @@ private partial def expression (constants : List Name) (value : TSyntax `tritonE
     let left ← expression constants left
     let right ← expression constants right
     `(term| $left % $right)
-  | _ => Macro.throwErrorAt value "unsupported integer constexpr expression"
+  | _ => Macro.throwErrorAt value "the value of a constexpr is made of integers and constexpr names with `+`, `*`, `//` and `%`; drop the annotation"
 
-private partial def rejectNestedBinding (raw : Syntax) : MacroM Unit := do
+private partial def rejectNestedBinding (raw : Syntax) : MacroM Unit := withRef raw do
   if let `(tritonStmt| $_:ident : tl.constexpr = $_:tritonExpr) := raw then
     Macro.throwErrorAt raw "integer constexpr binding under runtime control flow"
   for arg in raw.getArgs do rejectNestedBinding arg

@@ -1,4 +1,5 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Triton.DSL.RandomProfile
 import Lean.Meta.Tactic.Cases
 
@@ -37,7 +38,7 @@ private def stringValue (value : Expr) : TermElabM String := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
@@ -65,7 +66,7 @@ private def render (raw : Syntax) : String := Id.run do
     previous:=token
   return out
 
-private partial def substitute (values : List (Name × TSyntax `tritonExpr)) (raw : Syntax) : MacroM Syntax := do
+private partial def substitute (values : List (Name × TSyntax `tritonExpr)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.isIdent then
     if let some (_,value) := values.find? (fun x => x.1==raw.getId.eraseMacroScopes) then return value.raw
   if let `(tritonExpr| $id:ident) := raw then
@@ -85,7 +86,7 @@ private def integerKind? (value : Expr) : Option (Name × Expr) := do
   return (dtype,value.appArg!)
 
 private partial def compile (profile : Expr) (scalars integers : List (Name × Expr))
-    (sizes : List (Name × Expr × Expr)) (parsed : Syntax) (used : List Name)
+    (sizes : List (Name × Expr × Expr)) (body parsed : Syntax) (used : List Name)
     (expected : Option Expr) : TermElabM Expr := do
   for (boundName,argument) in integers do
     let argument ← whnf argument
@@ -152,9 +153,9 @@ private partial def compile (profile : Expr) (scalars integers : List (Name × E
       let profile ← exprToSyntax profile
       let profile ← `(term| withoutScalars $profile [$names,*])
       let call ← `(term| with_triton_call $profile call_args [$bindings,*] in triton {})
-      let raw := Syntax.atom .none ("{\n"++String.intercalate "\n" ((before++stmts).toList.map (render ·.raw))++"\n}")
+      let raw := Syntax.atom body.getHeadInfo ("{\n"++String.intercalate "\n" ((before++stmts).toList.map (render ·.raw))++"\n}")
       let call := call.raw.setArgs (call.raw.getArgs.set! (call.raw.getArgs.size-1) raw)
-      PythonInlineSuites.elaborateInvocation call expected
+      CallSignature.elaborateInvocation call expected
   freeze all []
 
 @[term_elab withIntegers] def elaborateInvocation : TermElab := fun stx expected => do
@@ -188,15 +189,10 @@ private partial def compile (profile : Expr) (scalars integers : List (Name × E
     let proof ← elabTermEnsuringType proof (← mkAppM ``Random.ArangeSizeDomain #[value])
     sizes:=sizes++[(name,value,proof)]
   let raw := stx.getArgs.back!
-  let text ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwError "{message}"
-  let text := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames text))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
-    | .ok value => pure value
-    | .error message => throwError "{message}"
+  let text ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw text
   rejectWrites (integers.map Prod.fst++sizes.map fun x => x.1) parsed
-  compile profile scalars integers sizes parsed (ids parsed++ids stx) expected
+  compile profile scalars integers sizes stx.getArgs.back! parsed (ids parsed++ids stx) expected
 
 end DSL.IntegerCallArguments
 end VeriTile.Triton

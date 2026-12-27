@@ -1,4 +1,5 @@
 import Lean
+import Lean.Util.Diff
 
 /-! A parsed form written back as source text, for a pass that reads it again
 as another form. -/
@@ -21,11 +22,42 @@ def render (raw : Syntax) : String := Id.run do
     previous := token
   return out
 
-/-- Give the parts of a form read from generated text the position of `ref`. -/
-partial def relocate (ref : Syntax) : Syntax → Syntax
-  | .node _ kind args => .node (SourceInfo.fromRef ref) kind (args.map (relocate ref))
-  | .atom _ value => .atom (SourceInfo.fromRef ref) value
-  | .ident _ raw value resolved => .ident (SourceInfo.fromRef ref) raw value resolved
-  | .missing => .missing
+private partial def leaves : Syntax → Array (String × SourceInfo)
+  | .atom info value => #[(value.trimAscii.toString, info)]
+  | .ident info _ name _ => #[(name.toString, info)]
+  | .node _ kind args => if kind == choiceKind then leaves args[0]! else args.flatMap leaves
+  | .missing => #[]
+
+/-- Give the parts of a form read from generated text the positions they have in
+`ref`, the form it is made from: a word or mark of both keeps its place, and
+what the generated text adds stands at `ref`. -/
+def relocate (ref parsed : Syntax) : Syntax := Id.run do
+  let whole := SourceInfo.fromRef ref
+  let old := leaves ref
+  let new := leaves parsed
+  let mut infos := #[]
+  let mut i := 0
+  for (action, _) in Diff.diff (old.map (·.1)) (new.map (·.1)) do
+    match action with
+    | .delete => i := i + 1
+    | .insert => infos := infos.push whole
+    | .skip =>
+        infos := infos.push (SourceInfo.fromRef (.atom old[i]!.2 ""))
+        i := i + 1
+  let rec go (raw : Syntax) : StateM Nat Syntax := do
+    let next : StateM Nat SourceInfo := modifyGet fun n => (infos[n]?.getD whole, n + 1)
+    match raw with
+    | .atom _ value => return .atom (← next) value
+    | .ident _ text name resolved => return .ident (← next) text name resolved
+    | .node _ kind args =>
+        if kind == choiceKind then
+          let start ← get
+          return .node .none kind (← args.mapM fun arg => do set start; go arg)
+        return .node .none kind (← args.mapM go)
+    | .missing => return .missing
+  let located := (go parsed).run' 0 |>.run
+  return match located with
+    | .node _ kind args => .node whole kind args
+    | other => other
 
 end VeriTile.Triton.DSL.PythonSyntaxText

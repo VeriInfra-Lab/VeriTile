@@ -165,14 +165,14 @@ theorem e5_tuple_keeps_channel : e5Tuple.surfaceBody[1]? = some
       [.assign .f8e5 [] "value" (.alg (.indexedMaxValue .f8e5 ⟨0, by simp⟩ (.ref .f8e5 [4] "x"))),
        .assign .nat [] "index" (.alg (.argMaxTyped .f8e5 ⟨0, by simp⟩ (.ref .f8e5 [4] "x")))]) := rfl
 
-/-- error: tl.max return_indices: only literal True leftmost tie breaking is supported -/
+/-- error: tl.max: the DSL keeps the first of equal values only, `return_indices_tie_break_left=True` -/
 #guard_msgs in
 example : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float32)
   v, i = tl.max(x, axis=0, return_indices=True, return_indices_tie_break_left=False)
 }
 
-/-- error: tl.argmax: only literal True leftmost tie breaking is supported -/
+/-- error: tl.argmax: the DSL keeps the first of equal values only, `tie_break_left=True` -/
 #guard_msgs in
 example : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float16)

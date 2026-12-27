@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.StraightLineIdentifiers
 
 /-! Signed subtraction of two broadcast views of a known arange lane vector.
@@ -40,8 +41,7 @@ private partial def lower (lanes : List Name) (statements : List (TSyntax `trito
 def elaborateInvocation : TermElab := fun stx expected=>do
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw:=prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
-    | .ok body=>pure body | .error message=>throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete source body required"
   let (body,changed) ← liftMacroM (lower [] body.toList)
   unless changed do throwUnsupportedSyntax

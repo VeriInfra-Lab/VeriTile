@@ -1,5 +1,6 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ControlSource
-import VeriTile.Triton.DSL.PythonShapeTuples
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Paste a complete Python function body into the shared control-source AST.
 Only indentation, comments and shape punctuation are normalized. No branch,
@@ -34,11 +35,8 @@ syntax (name := pastedSource) "with_control_call " term " constexpr_bools "
 @[term_elab pastedSource]
 def elaborateSource : TermElab := fun stx expected => do
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwErrorAt raw "{message}"
-  let source:=PythonCallSyntax.normalize (PythonShapeTuples.normalize source)
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("source_program triton {\n"++source++"\n}") with
-    | .ok parsed => pure parsed | .error message => throwErrorAt raw "{message}\n{source}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source (form := "source_program triton")
   let signature : TSyntax `term := ⟨stx[1]⟩
   let bindings := stx[4].getSepArgs
   let values ← bindings.mapM fun binding => do

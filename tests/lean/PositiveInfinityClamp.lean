@@ -64,14 +64,14 @@ theorem source_fp64_precision :
     source64.surfaceBody[1]? = some (.assign .real [] "capped"
       (.compute (.alg .fp64 (.minPosInf (.ref .real [] "v"))))) := by rfl
 
-/-- error: tl.minimum(..., +inf): explicitly cast to fp32 or fp64 first: dtype mismatch -/
+/-- error: tl.minimum(..., +inf): explicitly cast to fp32 or fp64 first: a float is needed here, got a tl.float16 value -/
 #guard_msgs (error, drop info) in
 #check fun (x : RegionName) => (triton (x : *fp16) {
   v = tl.load(x + 0)
   capped = tl.minimum(v, float("inf"))
 } : ComputeKernel)
 
-/-- error: tl.minimum(..., +inf): explicitly cast to fp32 or fp64 first: dtype mismatch -/
+/-- error: tl.minimum(..., +inf): explicitly cast to fp32 or fp64 first: a float is needed here, got a tl.bfloat16 value -/
 #guard_msgs (error, drop info) in
 #check fun (x : RegionName) => (triton (x : *bf16) {
   v = tl.load(x + 0)

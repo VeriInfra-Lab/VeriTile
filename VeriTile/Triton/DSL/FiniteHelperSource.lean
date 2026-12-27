@@ -148,7 +148,7 @@ private partial def directCall? (ctx : Context) (e : TSyntax `tritonExpr) :
       | none => return none
   | _ => return none
 
-private partial def lowerRaw (ctx : Context) (raw : Syntax) : MacroM Syntax := do
+private partial def lowerRaw (ctx : Context) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == ``tritonFiniteHelperResolved then
     Macro.throwError "finite helper resolved calls are internal syntax"
   if raw.getKind == ``tritonSourceFiniteAlias || raw.getKind == ``tritonSourceFiniteHelper then
@@ -188,17 +188,17 @@ def prepare (stmts : List (TSyntax `tritonStmt)) (externalNames : List String :=
     match st with
     | `(tritonStmt| tl.source_alias $aliasName:ident = $target:ident) =>
         if started then
-          Macro.throwError "finite source declarations must precede the writer body at top level"
+          Macro.throwErrorAt st "finite source declarations must precede the writer body at top level"
         freshBinding ctx externalNames aliasName
         let precision ← aliasPrecision target
         ctx := { ctx with aliases := ctx.aliases ++ [(key aliasName, precision)] }
     | `(tritonStmt| tl.source_helper $helper:ident($parameter:ident) { return $expression:tritonExpr }) =>
         if started then
-          Macro.throwError "finite source declarations must precede the writer body at top level"
+          Macro.throwErrorAt st "finite source declarations must precede the writer body at top level"
         freshBinding ctx externalNames helper
         fresh ctx parameter
         unless key parameter != key helper do
-          Macro.throwError "finite helper parameter cannot shadow its function name"
+          Macro.throwErrorAt parameter "finite helper parameter cannot shadow its function name"
         checkHelper ctx parameter expression
         ctx := { ctx with helpers := ctx.helpers ++ [key helper] }
     -- The pointer types of the header come before the source's first line.

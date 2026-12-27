@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PointerLiteralOffsets
 
 /-! Python floating literal aliases are compile-time scalars. Substitute their
@@ -33,7 +34,7 @@ private partial def literal (value : TSyntax `tritonExpr) : Bool :=
   | `(tritonExpr| -$value:tritonExpr)=>literal value
   | _=>Bool.false
 private partial def substitute (aliases : List (Name × TSyntax `tritonExpr))
-    (raw : Syntax) : MacroM Syntax := do
+    (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $name:ident):=raw then
     if let some (_,value):=aliases.find? (·.1==name.getId.eraseMacroScopes) then
       return (← `(tritonExpr| ($value:tritonExpr))).raw
@@ -80,14 +81,12 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
       let .lit (.strVal name) ← whnf (← mkAppM ``Prod.fst #[pair]) | throwError "pointer names must be literal"
       pointers:=pointers++[name.toName]
   let stx ← PythonFullConstructors.prepareSource stx
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok value=>pure value | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>pure (choose value) | .error message=>throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
+  let parsed := choose (← BodyReader.readWritten stx.getArgs.back! source)
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete source required"
   let body ← liftMacroM (lower body)
   let body ← liftMacroM (PointerLiteralOffsets.lower pointers body)
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n"
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n"
     (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)
 @[term_elab CallSignature.withCall]

@@ -33,7 +33,7 @@ theorem natural_program (N BLOCK : Nat) (FLAG : Bool) :
       [.forLoop "k" N [.assign .nat [] "marker" (.alg (.ref .nat [] "k"))]] := by rfl
 
 
-/-- error: int expression: dtype mismatch -/
+/-- error: integer expression: a signed integer is needed here, got a float -/
 #guard_msgs in
 def floating_rebinding (N : Int) (BLOCK : Nat) (FLAG : Bool) : ComputeKernel :=
   with_triton_call signature call_args [N := N] in triton {
@@ -43,7 +43,7 @@ def floating_rebinding (N : Int) (BLOCK : Nat) (FLAG : Bool) : ComputeKernel :=
         marker = k
   }
 
-/-- error: int expression: dtype mismatch -/
+/-- error: integer expression: a signed integer is needed here, got a float -/
 #guard_msgs in
 def branch_rebinding (N : Int) (BLOCK : Nat) (FLAG : Bool) : ComputeKernel :=
   with_triton_call signature call_args [N := N] in triton {
