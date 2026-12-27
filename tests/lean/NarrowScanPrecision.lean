@@ -22,7 +22,7 @@ def fp16Cumprod (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   c = tl.cumprod(tl.load(X + o), axis=0)
 }
 
-/-- error: tl.associative_scan: Triton takes `(input, axis, combine_fn)` with a @triton.jit combine function and rejects `tl.associative_scan(x, op, axis=N)`; combine functions are not modelled. Use tl.cumsum or tl.cumprod -/
+/-- error: tl.associative_scan: multiple values for argument 'axis' -/
 #guard_msgs in
 def bf16Scan (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   o = tl.arange(0, 4)

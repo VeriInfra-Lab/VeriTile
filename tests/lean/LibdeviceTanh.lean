@@ -13,13 +13,13 @@ def qualified : ComputeKernel := triton {
   x = tl.cast(1.0, tl.float32)
   y = tl.extra.cuda.libdevice.tanh(x)
 }
-/-- error: tl.tanh does not exist in Triton; use libdevice.tanh -/
+/-- error: tl.tanh: Triton 3.7.1 has no such function; `libdevice.tanh` is a function of Triton's `libdevice` -/
 #guard_msgs in
 def intrinsic : ComputeKernel := triton {
   x = tl.cast(1.0, tl.float32)
   y = tl.tanh(x)
 }
-/-- error: tl.cosh does not exist in Triton; use libdevice.cosh -/
+/-- error: tl.cosh: Triton 3.7.1 has no such function; `libdevice.cosh` is a function of Triton's `libdevice` -/
 #guard_msgs in
 def intrinsicCosh : ComputeKernel := triton {
   x = tl.cast(1.0, tl.float32)

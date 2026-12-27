@@ -143,11 +143,11 @@ def parseMaxReturnIndicesKwargs (dims : List (TSyntax `term))
     | `(tritonReduceKwarg| keep_dims=False)
     | `(tritonReduceKwarg| keep_dims = False)
     | `(tritonReduceKwarg| keep_dims = false) =>
-        Macro.throwError (ctx ++ " return_indices: `keep_dims` is not supported")
+        pure ()
     | `(tritonReduceKwarg| keep_dims=True)
     | `(tritonReduceKwarg| keep_dims = True)
     | `(tritonReduceKwarg| keep_dims = true) =>
-        Macro.throwError (ctx ++ " return_indices: `keep_dims` is not supported")
+        Macro.throwError (ctx ++ " return_indices: with `keep_dims=True`, unpack the two results in an assignment")
     | `(tritonReduceKwarg| $name:ident = $value:tritonExpr) =>
         let nm := name.getId.toString
         if nm == "return_indices_tie_break_left" then
@@ -2755,29 +2755,25 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let term ← `(Op.exp $eTerm)
       let (ct, cp) ← floatingComputeArith? "tl.exp" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| libdevice.exp($e:tritonExpr))
-  | `(tritonExpr| tl.extra.cuda.libdevice.exp($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.exp($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "libdevice.exp" e'
       let term ← `(Op.libdeviceExp $eTerm)
       let (ct, cp) ← floatingComputeArith? "libdevice.exp" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| libdevice.log($e:tritonExpr))
-  | `(tritonExpr| tl.extra.cuda.libdevice.log($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.log($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "libdevice.log" e'
       let term ← `(Op.libdeviceLog $eTerm)
       let (ct, cp) ← floatingComputeArith? "libdevice.log" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| libdevice.expm1($e:tritonExpr))
-  | `(tritonExpr| tl.extra.cuda.libdevice.expm1($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.expm1($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "libdevice.expm1" e'
       let term ← `(Op.libdeviceExpm1 $eTerm)
       let (ct, cp) ← floatingComputeArith? "libdevice.expm1" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| libdevice.log1p($e:tritonExpr))
-  | `(tritonExpr| tl.extra.cuda.libdevice.log1p($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.log1p($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "libdevice.log1p" e'
       let term ← `(Op.libdeviceLog1p $eTerm)
@@ -2789,13 +2785,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let term ← `(Op.exp2 $eTerm)
       let (ct, cp) ← floatingComputeArith? "exp2" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.math.exp2($e:tritonExpr)) => do
-      let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.math.exp2" e'
-      let term ← `(Op.exp2 $eTerm)
-      let (ct, cp) ← floatingComputeArith? "exp2" term e' e'
-      pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.extra.cuda.libdevice.pow($e:tritonExpr, $b:tritonExpr)) =>
+  | `(tritonExpr| libdevice.pow($e:tritonExpr, $b:tritonExpr)) =>
       expandLibdevicePow expandExpr env e b
   | `(tritonExpr| tl.log($e:tritonExpr)) => do
       let e' ← expandExpr env e
@@ -2806,12 +2796,6 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   | `(tritonExpr| tl.log2($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "tl.log2" e'
-      let term ← `(Op.log2 $eTerm)
-      let (ct, cp) ← floatingComputeArith? "log2" term e' e'
-      pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.math.log2($e:tritonExpr)) => do
-      let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.math.log2" e'
       let term ← `(Op.log2 $eTerm)
       let (ct, cp) ← floatingComputeArith? "log2" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
@@ -2829,29 +2813,19 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let term ← `(Op.sqrt $eTerm)
       let (ct, cp) ← floatingComputeArith? "tl.sqrt" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.math.rsqrt($e:tritonExpr)) => do
-      let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.math.rsqrt" e'
-      let term ← `(Op.rsqrt $eTerm)
-      let (ct, cp) ← floatingComputeArith? "tl.math.rsqrt" term e' e'
-      pure ⟨term, .real, e'.shape, ct, cp⟩
   | `(tritonExpr| tl.rsqrt($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "tl.rsqrt" e'
       let term ← `(Op.rsqrt $eTerm)
       let (ct, cp) ← floatingComputeArith? "tl.rsqrt" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| libdevice.rsqrt($e:tritonExpr))
-  | `(tritonExpr| tl.extra.cuda.libdevice.rsqrt($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.rsqrt($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "libdevice.rsqrt" e'
       let term ← `(Op.libdeviceRsqrt $eTerm)
       let (ct, cp) ← floatingComputeArith? "libdevice.rsqrt" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.tanh($_e:tritonExpr)) =>
-      (Macro.throwError "tl.tanh does not exist in Triton; use libdevice.tanh" : MacroM EOut)
-  | `(tritonExpr| libdevice.tanh($e:tritonExpr))
-  | `(tritonExpr| tl.extra.cuda.libdevice.tanh($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.tanh($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "libdevice.tanh" e'
       let term ← `(Op.libdeviceTanh $eTerm)
@@ -2863,49 +2837,31 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let term ← `(Op.sin $eTerm)
       let (ct, cp) ← floatingComputeArith? "tl.sin" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.math.sin($e:tritonExpr)) => do
-      let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.math.sin" e'
-      let term ← `(Op.sin $eTerm)
-      let (ct, cp) ← floatingComputeArith? "tl.math.sin" term e' e'
-      pure ⟨term, .real, e'.shape, ct, cp⟩
   | `(tritonExpr| tl.cos($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "tl.cos" e'
       let term ← `(Op.cos $eTerm)
       let (ct, cp) ← floatingComputeArith? "cos" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.tan($_e:tritonExpr)) =>
-      (Macro.throwError "tl.tan does not exist in Triton; use libdevice.tan" : MacroM EOut)
-  | `(tritonExpr| libdevice.tan($e:tritonExpr))
-  | `(tritonExpr| tl.extra.cuda.libdevice.tan($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.tan($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "libdevice.tan" e'
       let term ← `(Op.tan $eTerm)
       let (ct, cp) ← floatingComputeArith? "tan" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.atan($_e:tritonExpr)) =>
-      (Macro.throwError "tl.atan does not exist in Triton; use libdevice.atan" : MacroM EOut)
-  | `(tritonExpr| libdevice.atan($e:tritonExpr))
-  | `(tritonExpr| tl.extra.cuda.libdevice.atan($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.atan($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "libdevice.atan" e'
       let term ← `(Op.atan $eTerm)
       let (ct, cp) ← floatingComputeArith? "atan" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.cosh($_e:tritonExpr)) =>
-      (Macro.throwError "tl.cosh does not exist in Triton; use libdevice.cosh" : MacroM EOut)
-  | `(tritonExpr| libdevice.cosh($e:tritonExpr))
-  | `(tritonExpr| tl.extra.cuda.libdevice.cosh($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.cosh($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "libdevice.cosh" e'
       let term ← `(Op.cosh $eTerm)
       let (ct, cp) ← floatingComputeArith? "cosh" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.sinh($_e:tritonExpr)) =>
-      (Macro.throwError "tl.sinh does not exist in Triton; use libdevice.sinh" : MacroM EOut)
-  | `(tritonExpr| libdevice.sinh($e:tritonExpr))
-  | `(tritonExpr| tl.extra.cuda.libdevice.sinh($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.sinh($e:tritonExpr)) => do
       let e' ← expandExpr env e
       let eTerm ← realMathTerm "libdevice.sinh" e'
       let term ← `(Op.sinh $eTerm)
@@ -2917,9 +2873,9 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let term ← `(Op.erf $eTerm)
       let (ct, cp) ← floatingComputeArith? "erf" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
-  | `(tritonExpr| tl.extra.cuda.libdevice.erf($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.erf($e:tritonExpr)) => do
       let e' ← expandExpr env e
-      let eTerm ← realMathTerm "tl.extra.cuda.libdevice.erf" e'
+      let eTerm ← realMathTerm "libdevice.erf" e'
       let term ← `(Op.erf $eTerm)
       let (ct, cp) ← floatingComputeArith? "erf" term e' e'
       pure ⟨term, .real, e'.shape, ct, cp⟩
@@ -3041,17 +2997,6 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       expandBoolNot expandExpr env "tl.logical_not" a
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) => do
       expandCdiv expandExpr env a b
-  | `(tritonExpr| tl.max($e:tritonExpr, $n:num)) => do
-      expandReduceMax expandExpr env e #[← `(tritonReduceKwarg| $n:num)]
-  | `(tritonExpr| tl.max($a:tritonExpr, $b:tritonExpr)) => do
-      match b with
-      | `(tritonExpr| $n:num) =>
-          expandReduceMax expandExpr env a #[← `(tritonReduceKwarg| $n:num)]
-      | _ =>
-          -- `tl.max(input, axis=None, ...)`: Triton 3.7.1 reads the second
-          -- positional argument as the reduction axis and rejects a tensor
-          -- or float there. The element-wise maximum is `tl.maximum`.
-          Macro.throwErrorAt b "tl.max: Triton 3.7.1 reads the second positional argument as the reduction axis, which must be an integer constant; the element-wise maximum of two tensors is tl.maximum(a, b)"
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr)) => do
       expandMinMax expandExpr env "tl.maximum" (← `(Op.gt)) a b
   | `(tritonExpr| tl.minimum($a:tritonExpr, float ($arg:term))) => do
@@ -3130,7 +3075,8 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       -- to 0, and compiles to the same PTX as it. Its last step,
       -- `math.fdiv(num, den, ieee_rounding)`, emits `div.full.f32` for either
       -- flag value, which is the DSL's `/`, so `ieee_rounding` changes nothing.
-      let mut dim? : Option Nat := none
+      -- `dim`: `inl n`, or `inr n` for `-n`.
+      let mut dim? : Option (Nat ⊕ Nat) := none
       let mut keepDims? : Option Bool := none
       let mut ieeeSeen := Bool.false
       let mut positional := 0
@@ -3140,7 +3086,12 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
             unless positional == 0 && dim?.isNone do
               Macro.throwError "tl.softmax: only `dim` may be given positionally"
             positional := positional + 1
-            dim? := some n.getNat
+            dim? := some (.inl n.getNat)
+        | `(tritonReduceKwarg| - $n:num) =>
+            unless positional == 0 && dim?.isNone do
+              Macro.throwError "tl.softmax: only `dim` may be given positionally"
+            positional := positional + 1
+            dim? := some (.inr n.getNat)
         | `(tritonReduceKwarg| keep_dims = true) | `(tritonReduceKwarg| keep_dims = false)
         | `(tritonReduceKwarg| keep_dims = True) | `(tritonReduceKwarg| keep_dims = False)
         | `(tritonReduceKwarg| keep_dims=True) | `(tritonReduceKwarg| keep_dims=False) =>
@@ -3154,8 +3105,9 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
             | "dim" =>
                 if dim?.isSome then Macro.throwError "tl.softmax: duplicate `dim=` argument"
                 match v with
-                | `(tritonExpr| None) => dim? := some 0
-                | `(tritonExpr| $n:num) => dim? := some n.getNat
+                | `(tritonExpr| None) => dim? := some (.inl 0)
+                | `(tritonExpr| $n:num) => dim? := some (.inl n.getNat)
+                | `(tritonExpr| -$n:num) => dim? := some (.inr n.getNat)
                 | _ => Macro.throwError "tl.softmax: `dim=` must be an integer constant or None"
             | "ieee_rounding" =>
                 if ieeeSeen then Macro.throwError "tl.softmax: duplicate `ieee_rounding=` kwarg"
@@ -3170,7 +3122,14 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
             Macro.throwError ("tl.softmax: unknown kwarg `axis`. " ++
               "Triton 3.7.1 softmax takes `dim`, `keep_dims` and `ieee_rounding`.")
         | _ => Macro.throwError "tl.softmax: unsupported argument; Triton 3.7.1 softmax takes `dim`, `keep_dims` and `ieee_rounding`"
-      let dimLit : TSyntax `num := Syntax.mkNumLit (toString (dim?.getD 0))
+      let dim ← match dim?.getD (.inl 0) with
+        | .inl n => pure n
+        | .inr n => do
+            let rank := match (← expandExpr env x).shape with | .dims ds => ds.length
+            unless 0 < n && n ≤ rank do
+              Macro.throwError s!"tl.softmax: dim `-{n}` out of bounds for rank {rank}: Triton rejects this"
+            pure (rank - n)
+      let dimLit : TSyntax `num := Syntax.mkNumLit (toString dim)
       let keep := keepDims?.getD Bool.false
       let mx ← if keep then `(tritonExpr| tl.max($x:tritonExpr, axis = $dimLit, keep_dims = true))
         else `(tritonExpr| tl.max($x:tritonExpr, axis = $dimLit))
@@ -3182,20 +3141,14 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   -- `tl.multiple_of` takes it on a scalar too.
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$values:tritonExpr,*])) =>
       expandLayoutHint env "tl.multiple_of" e values.getElems
-  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($value:tritonExpr, $values:tritonExpr,*))) =>
-      expandLayoutHint env "tl.multiple_of" e (#[value] ++ values.getElems)
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $value:tritonExpr)) =>
       expandLayoutHint env "tl.multiple_of" e #[value]
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$values:tritonExpr,*])) =>
       expandLayoutHint env "tl.max_contiguous" e values.getElems
-  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($value:tritonExpr, $values:tritonExpr,*))) =>
-      expandLayoutHint env "tl.max_contiguous" e (#[value] ++ values.getElems)
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $value:tritonExpr)) =>
       expandLayoutHint env "tl.max_contiguous" e #[value]
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$values:tritonExpr,*])) =>
       expandLayoutHint env "tl.max_constancy" e values.getElems
-  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($value:tritonExpr, $values:tritonExpr,*))) =>
-      expandLayoutHint env "tl.max_constancy" e (#[value] ++ values.getElems)
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, $value:tritonExpr)) =>
       expandLayoutHint env "tl.max_constancy" e #[value]
   | `(tritonExpr| tl.bitcast($e:tritonExpr, $dt:tritonDType)) => do
@@ -3326,9 +3279,9 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       | _ =>
           explicitFloatCast dst (← antiquoteCastOperand dst e e')
             (width32 := integerWidth32 env e)
-  | `(tritonExpr| tl.extra.cuda.libdevice.llrint($e:tritonExpr)) => do
+  | `(tritonExpr| libdevice.llrint($e:tritonExpr)) => do
       let e' ← expandExpr env e
-      let realTerm ← realMathTerm "tl.extra.cuda.libdevice.llrint" e'
+      let realTerm ← realMathTerm "libdevice.llrint" e'
       let sh ← e'.shape.term
       let argCompute ←
         match e'.computeTerm with
@@ -3670,6 +3623,10 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         let ones := Syntax.mkNumLit (toString (2 ^ width - 1))
         return ⟨← `(Op.sub NumericDType.nat $bc (Op.constNat $ones) $a'.term),
           .nat, shape, none, none⟩
+      -- `~n` of a Python integer is `-n - 1`.
+      if let some (Bool.false, n, _) := pythonConstant? ⟨stx⟩ then
+        let size : TSyntax `num := Syntax.mkNumLit (toString n.natAbs)
+        return ← expandExpr env (← if 0 ≤ n then `(tritonExpr| $size:num) else `(tritonExpr| -$size:num))
       expandBoolNot expandExpr env "boolean ~" a
   | `(tritonExpr| not $a:tritonExpr) => do
       expandBoolNot expandExpr env "boolean not" a
@@ -3921,29 +3878,13 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       expandTranspose expandExpr env e
   | `(tritonExpr| tl.permute($e:tritonExpr, [$axes:num,*])) => do
       expandPermute expandExpr env e axes.getElems.toList
-  | `(tritonExpr| tl.permute($e:tritonExpr, $a:num, $rest:num,*)) => do
-      expandPermute expandExpr env e (a :: rest.getElems.toList)
-  | `(tritonExpr| tl.permute($e:tritonExpr, ($a:num, $rest:num,*))) => do
-      expandPermute expandExpr env e (a :: rest.getElems.toList)
-  | `(tritonExpr| tl.trans($e:tritonExpr, $a:num, $rest:num,*)) => do
-      expandPermute expandExpr env e (a :: rest.getElems.toList)
-  | `(tritonExpr| tl.trans($e:tritonExpr, ($a:num, $rest:num,*))) => do
-      expandPermute expandExpr env e (a :: rest.getElems.toList)
+  | `(tritonExpr| tl.trans($e:tritonExpr, [$axes:num,*])) => do
+      expandPermute expandExpr env e axes.getElems.toList
   | `(tritonExpr| tl.reshape($e:tritonExpr, [$dims:tritonExpr,*])) => do
       expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
   | `(tritonExpr| tl.reshape($e:tritonExpr, ($dims:tritonExpr,*))) => do
       expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
-  | `(tritonExpr| tl.reshape($e:tritonExpr, ($d:tritonExpr,))) => do
-      expandReshapeLike expandExpr env "tl.reshape" e #[d]
-  | `(tritonExpr| tl.reshape($e:tritonExpr, $n:num)) => do
-      expandReshapeLike expandExpr env "tl.reshape" e #[← `(tritonExpr| $n:num)]
-  | `(tritonExpr| tl.reshape($e:tritonExpr, $d:tritonExpr, $rest:tritonExpr,*)) => do
-      expandReshapeLike expandExpr env "tl.reshape" e (#[d] ++ rest.getElems)
   | `(tritonExpr| tl.reshape($e:tritonExpr, [$dims:tritonExpr,*], can_reorder=$flag:ident)) => do
-      unless flag.getId == `False do
-        Macro.throwErrorAt flag "tl.reshape: only can_reorder=False is modeled; with can_reorder=True Triton 3.7.1 does not preserve the element order"
-      expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
-  | `(tritonExpr| tl.reshape($e:tritonExpr, ($dims:tritonExpr,*), can_reorder=$flag:ident)) => do
       unless flag.getId == `False do
         Macro.throwErrorAt flag "tl.reshape: only can_reorder=False is modeled; with can_reorder=True Triton 3.7.1 does not preserve the element order"
       expandReshapeLike expandExpr env "tl.reshape" e dims.getElems
@@ -3976,15 +3917,13 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       expandFlip expandExpr env e ax
   | `(tritonExpr| tl.join($a:tritonExpr, $b:tritonExpr)) => do
       expandJoin expandExpr env a b
-  | `(tritonExpr| tl.unsqueeze($e:tritonExpr, $n:num))
-  | `(tritonExpr| tl.unsqueeze($e:tritonExpr, dim = $n:num)) => do
+  | `(tritonExpr| tl.unsqueeze($e:tritonExpr, $n:num)) => do
       -- Triton 3.7.1: `x.reshape(x.shape[:dim] + (1,) + x.shape[dim:])`.
       rejectCompileTimeConstant env "tl.unsqueeze" e
       let e' ← expandExpr env e
       rejectScalarTensor "tl.unsqueeze" e e'
       expandExpandDimsOf e' n.getNat
-  | `(tritonExpr| tl.unsqueeze($e:tritonExpr, -$n:num))
-  | `(tritonExpr| tl.unsqueeze($e:tritonExpr, dim = -$n:num)) => do
+  | `(tritonExpr| tl.unsqueeze($e:tritonExpr, -$n:num)) => do
       -- The slices of a negative `dim` put the unit axis `n` places from the
       -- end, not `n - 1` as `tl.expand_dims` does: `-1` on `[4]` gives `[1, 4]`.
       rejectCompileTimeConstant env "tl.unsqueeze" e
@@ -3992,11 +3931,9 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       rejectScalarTensor "tl.unsqueeze" e e'
       let rank := match e'.shape with | .dims ds => ds.length
       expandExpandDimsOf e' (rank - n.getNat)
-  | `(tritonExpr| tl.squeeze($e:tritonExpr, $n:num))
-  | `(tritonExpr| tl.squeeze($e:tritonExpr, dim = $n:num)) => do
+  | `(tritonExpr| tl.squeeze($e:tritonExpr, $n:num)) => do
       expandSqueeze expandExpr env e (n.getNat : Int)
-  | `(tritonExpr| tl.squeeze($e:tritonExpr, -$n:num))
-  | `(tritonExpr| tl.squeeze($e:tritonExpr, dim = -$n:num)) => do
+  | `(tritonExpr| tl.squeeze($e:tritonExpr, -$n:num)) => do
       expandSqueeze expandExpr env e (-(n.getNat : Int))
   | `(tritonExpr| tl.cat($a:tritonExpr, $b:tritonExpr $[, can_reorder = $flag?]? $[, dim = $dim?]?)) => do
       -- Triton 3.7.1 `cat`: join the two tensors on a new last axis, move
@@ -4062,11 +3999,9 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       expandHistogram expandExpr env e n mask?
   | `(tritonExpr| tl.bitonic_merge($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
       expandBitonicMerge expandExpr env e kwargs
-  | `(tritonExpr| tl.gather($s:tritonExpr, $i:tritonExpr, $n:num))
-  | `(tritonExpr| tl.gather($s:tritonExpr, $i:tritonExpr, axis = $n:num)) =>
+  | `(tritonExpr| tl.gather($s:tritonExpr, $i:tritonExpr, $n:num)) =>
       expandGather expandExpr env s i n.getNat
-  | `(tritonExpr| tl.gather($s:tritonExpr, $i:tritonExpr, - $n:num))
-  | `(tritonExpr| tl.gather($s:tritonExpr, $i:tritonExpr, axis = - $n:num)) =>
+  | `(tritonExpr| tl.gather($s:tritonExpr, $i:tritonExpr, - $n:num)) =>
       expandGather expandExpr env s i (-(n.getNat : Int))
   | `(tritonExpr| tl.xor_sum($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       -- A Bool tensor is reduced as 0 and 1 and stays Bool, as in Triton.
@@ -4504,22 +4439,36 @@ private def broadcastedOperands (env : Env) (a b : TSyntax `tritonExpr) : MacroM
     expandExpr env (← `(tritonExpr| tl.broadcast_to($source:tritonExpr, [$sizes,*])))
   return (← lift a a', ← lift b b')
 
+/-- The dimensions that `x.shape` names. -/
+private def shapeOf? (env : Env) (name : Name) : Option (List (TSyntax `term)) :=
+  match name.eraseMacroScopes with
+  | .str tensor "shape" => (env.find? (·.1 == tensor.toString)).map fun entry =>
+      match entry.2.2.1 with | .dims dims => dims
+  | _ => none
+
 /-- `x.shape[k]` is a compile-time integer, and `x.shape` as a shape stands
 for the dimensions of `x`. -/
 private partial def resolveShapes (env : Env) (raw : Syntax) : MacroM Syntax := do
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
   let shapeOf? (e : Syntax) : Option (List (TSyntax `term)) :=
     match (⟨e⟩ : TSyntax `tritonExpr) with
-    | `(tritonExpr| $i:ident) => match i.getId.eraseMacroScopes with
-        | .str tensor "shape" => (env.find? (·.1 == tensor.toString)).map fun entry =>
-            match entry.2.2.1 with | .dims dims => dims
-        | _ => none
+    | `(tritonExpr| $i:ident) => DSL.shapeOf? env i.getId
     | _ => none
   let dimension := dimensionExpr
-  if let `(tritonExpr| $x:tritonExpr[$k:num]) := (⟨raw⟩ : TSyntax `tritonExpr) then
-    if let some dims := shapeOf? x.raw then
-      let some dim := dims[k.getNat]? | Macro.throwErrorAt raw "tuple index out of range"
-      return (← dimension dim).raw
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| $x:tritonExpr[$k:num]) =>
+      if let some dims := shapeOf? x.raw then
+        let some dim := dims[k.getNat]? | Macro.throwErrorAt raw "tuple index out of range"
+        return (← dimension dim).raw
+  | `(tritonExpr| $x:tritonExpr[-$k:num]) =>
+      if let some dims := shapeOf? x.raw then
+        unless 0 < k.getNat && k.getNat ≤ dims.length do Macro.throwErrorAt raw "tuple index out of range"
+        return (← dimension dims[dims.length - k.getNat]!).raw
+  | `(tritonExpr| tl.__rank($x:ident)) =>
+      let some dims := DSL.shapeOf? env (.str x.getId.eraseMacroScopes "shape") |
+        Macro.throwErrorAt raw s!"`{x.getId.eraseMacroScopes}` is not a tensor with a known shape here"
+      return (← dimension (Syntax.mkNumLit (toString dims.length))).raw
+  | _ => pure ()
   if raw.getKind == nullKind && raw.getArgs.any fun arg => (shapeOf? arg).isSome then
     let mut parts : Array Syntax := #[]
     for arg in raw.getSepArgs do
@@ -4834,8 +4783,6 @@ partial def rewriteFunctionalArith (stx : Syntax) : MacroM Syntax := do
         | "True" => return e.raw
         | _ => Macro.throwErrorAt value "sanitize_overflow takes True or False"
     | _ => return e.raw
-  let propagatesAll (flag : TSyntax `tritonPropagateNanArg) : Bool :=
-    flag.raw.getArgs.any fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "tl.PropagateNan.ALL"
   let guard (name : String) (a b : TSyntax `tritonExpr) : MacroM Unit := do
     if number a && number b then
       Macro.throwError (name ++ " of two Python numbers is not supported; write the operator or convert one to a tensor")
@@ -4854,20 +4801,14 @@ partial def rewriteFunctionalArith (stx : Syntax) : MacroM Syntax := do
       guard "tl.mul" a b; sanitized flag (← `(tritonExpr| (($a) * ($b))))
   -- `tl.PropagateNan.ALL`: Triton 3.7.1 emits `maximumf` / `minimumf`, whose
   -- result is NaN when an operand is. `e == e` is false exactly for a NaN.
-  | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr, $flag:tritonPropagateNanArg)) => do
-      if propagatesAll flag then
-        return (← `(tritonExpr| tl.where((($a) == ($a)),
-          tl.where((($b) == ($b)), tl.maximum($a, $b), ($b)), ($a)))).raw
-      return (← `(tritonExpr| tl.maximum($a, $b))).raw
-  | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr, $flag:tritonPropagateNanArg)) => do
-      if propagatesAll flag then
-        return (← `(tritonExpr| tl.where((($a) == ($a)),
-          tl.where((($b) == ($b)), tl.minimum($a, $b), ($b)), ($a)))).raw
-      return (← `(tritonExpr| tl.minimum($a, $b))).raw
-  | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr, $flag:tritonPropagateNanArg)) => do
-      if propagatesAll flag then
-        return (← `(tritonExpr| tl.where((($x) == ($x)), tl.clamp($x, $lo, $hi), ($x)))).raw
-      return (← `(tritonExpr| tl.clamp($x, $lo, $hi))).raw
+  | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr, propagate_nan=tl.PropagateNan.ALL)) =>
+      return (← `(tritonExpr| tl.where((($a) == ($a)),
+        tl.where((($b) == ($b)), tl.maximum($a, $b), ($b)), ($a)))).raw
+  | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr, propagate_nan=tl.PropagateNan.ALL)) =>
+      return (← `(tritonExpr| tl.where((($a) == ($a)),
+        tl.where((($b) == ($b)), tl.minimum($a, $b), ($b)), ($a)))).raw
+  | `(tritonExpr| tl.clamp($x:tritonExpr, $lo:tritonExpr, $hi:tritonExpr, propagate_nan=tl.PropagateNan.ALL)) =>
+      return (← `(tritonExpr| tl.where((($x) == ($x)), tl.clamp($x, $lo, $hi), ($x)))).raw
   | _ => return stx
 
 /-- Triton 3.7.1 `swizzle2d` is integer arithmetic on its arguments, written
@@ -4936,6 +4877,9 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
   let parallel (targets : Array Ident) (values : Array (TSyntax `tritonExpr)) :
       StateT (List (String × Nat)) MacroM Syntax := do
     let a := targets[0]!
+    if targets.size == 1 then
+      let x := values[0]!
+      return (← `(tritonStmt| $a:ident = $x:tritonExpr)).raw
     let b := targets[1]!
     let more := targets.extract 2 targets.size
     let x := values[0]!
@@ -4957,6 +4901,7 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
     else raw.getArgs.foldl (fun text arg => text ++ atomsOf arg) ""
   let returnsIndices (kwarg : TSyntax `tritonReduceKwarg) : Bool :=
     (atomsOf kwarg.raw).toLower == "return_indices=true"
+  if stx.getKind == ``tritonTupleBindOne then return ← literal ⟨stx[0]⟩ #[⟨stx[3]⟩]
   match (⟨stx⟩ : TSyntax `tritonStmt) with
   | `(tritonStmt| $t:ident = tl.swizzle2d($i:tritonExpr, $j:tritonExpr, $sizeI:tritonExpr,
       $sizeJ:tritonExpr, $sizeG:tritonExpr)) => do
@@ -4977,7 +4922,12 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
           let values ← readSlots t n
           for target in targets do unbind target
           parallel targets values
-      | none => Macro.throwErrorAt stx s!"`{t.getId}` is not a tuple: Triton rejects unpacking a tensor"
+      | none =>
+          -- `a, b = x.shape` waits until the shape of `x` is known.
+          if t.getId.eraseMacroScopes matches .str (.str _ _) "shape" then
+            for target in targets do unbind target
+            return stx
+          Macro.throwErrorAt stx s!"`{t.getId}` is not a tuple: Triton rejects unpacking a tensor"
   | `(tritonStmt| $t:ident = $value:tritonExpr) => do
       let pair? : Option (TSyntax `tritonStmt → MacroM Syntax) := none
       discard <| pure pair?
@@ -6238,10 +6188,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         else
           -- Keep the helper's explicit cast even for an already-fp32 operand.
           return ← explicitFiniteClassifier .fp32 (← explicitFloatCast .fp32 input)
-    | `(tritonExpr| tl.extra.cuda.libdevice.finitef($input:tritonExpr))
     | `(tritonExpr| libdevice.finitef($input:tritonExpr)) =>
         return ← explicitFiniteClassifier .fp32 (← expandExpr env input)
-    | `(tritonExpr| tl.extra.cuda.libdevice.isfinited($input:tritonExpr))
     | `(tritonExpr| libdevice.isfinited($input:tritonExpr)) =>
         return ← explicitFiniteClassifier .fp64 (← expandExpr env input)
     | _ => pure ()
@@ -6267,7 +6215,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       match inferred.dtype with
       | .real | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 | .floatVar _ => return inferred
       | _ => pure ()
-    if intPinned.contains dest.getId.toString then
+    -- An unsigned value keeps its type; a signed register is for signed ones.
+    let unsigned := unsignedWidthIn env (Inference.regionUnsignedWidth? regionDTypes) e
+    if intPinned.contains dest.getId.toString && unsigned.all (· < 32) then
       -- A value of a floating type stays floating, whether it reads a floating
       -- variable or makes a floating tensor itself.
       let floating ← if hasFloatingRegister env e.raw then pure Bool.true
@@ -6332,38 +6282,6 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
       (dest.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: env,
       e'.computeTerm.isSome)
-  let expandLoadSubAssign (dest : Ident) (p : TSyntax `tritonExpr)
-      (kwargs : TSyntaxArray `tritonMemKwarg) (rhs : TSyntax `tritonExpr) :
-      MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
-    let hint ← loadDTypeHint dest p
-    let load' := (← expandLoad expandExpr expandStaticPtrExpr env p kwargs (defaultDType := hint)).forgetStorageWidth
-    ensureAlgorithmOnly "arithmetic" load'
-    let rhs' ←
-      match ← expandLeanAntiquoteAs? load'.dtype rhs with
-      | some out => pure out
-      | none => expandExpr env rhs
-    ensureAlgorithmOnly "arithmetic" rhs'
-    -- Loaded storage widths do not change the mathematical integer carrier.
-    -- Normalize both operands, including a previously bound int32 register,
-    -- before comparing dtypes; mixed natural offsets widen to signed Int.
-    let (load', rhs') ← coerceNatIntOperands "arithmetic" load' rhs'
-    ensureDType load'.dtype rhs'.dtype "arithmetic"
-    let np ← load'.dtype.numericProof
-    let (bc, outShape) ← broadcastTerm load'.shape rhs'.shape "arithmetic"
-    let term ← `(Op.sub $np $bc $load'.term $rhs'.term)
-    let out : EOut := { term := term, dtype := load'.dtype, shape := outShape, computeTerm := none }
-    let regionWidth := Inference.regionUnsignedWidth? regionDTypes
-    let width := joinUnsignedWidth (unsignedPointerWidth? env regionWidth p)
-      (unsignedWidthIn env regionWidth rhs) Bool.false (pythonIntegerSyntax env rhs)
-    if out.dtype == .int then
-      let source ← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*) - $rhs)
-      return ← emitAssign dest (← signedFit env "integer -" source out)
-    match width with
-    | some width =>
-        emitAssign dest (← wrapUnsignedSub width ("uint" ++ toString width ++ " arithmetic") load'.shape out)
-    | none =>
-        let source ← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*) - $rhs)
-        emitAssign dest (← signedNaturalDifference env "integer -" source out)
   let expandSelfAddAssign (dest old : Ident) (rhs : TSyntax `tritonExpr) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     if dest.getId.getString! != old.getId.getString! then
@@ -6516,17 +6434,17 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let indexLit ← identAsStr indexName
       let (valueOp, indexOp) ← if e'.dtype == .real then
           let value ← if e'.computeDType?.isSome then
-              `(Op.indexedMaxValue FloatDType.real (⟨$axisLit, by simp⟩) $e'.term)
-            else `(Op.reduceMax (⟨$axisLit, by simp⟩) Bool.false $e'.term)
+              `(Op.indexedMaxValue FloatDType.real (axis_index% $axisLit) $e'.term)
+            else `(Op.reduceMax (axis_index% $axisLit) Bool.false $e'.term)
           let index ← match e'.computeDType? with
-            | some .fp32 => `(Op.argMaxTyped FloatDType.real (⟨$axisLit, by simp⟩) $e'.term (some IndexComputePrecision.fp32))
-            | some .real => `(Op.argMaxTyped FloatDType.real (⟨$axisLit, by simp⟩) $e'.term (some IndexComputePrecision.fp64))
-            | _ => `(Op.argMax (⟨$axisLit, by simp⟩) $e'.term)
+            | some .fp32 => `(Op.argMaxTyped FloatDType.real (axis_index% $axisLit) $e'.term (some IndexComputePrecision.fp32))
+            | some .real => `(Op.argMaxTyped FloatDType.real (axis_index% $axisLit) $e'.term (some IndexComputePrecision.fp64))
+            | _ => `(Op.argMax (axis_index% $axisLit) $e'.term)
           pure (value, index)
         else do
           let fp ← e'.dtype.floatProof
-          pure (← `(Op.indexedMaxValue $fp (⟨$axisLit, by simp⟩) $e'.term),
-            ← `(Op.argMaxTyped $fp (⟨$axisLit, by simp⟩) $e'.term))
+          pure (← `(Op.indexedMaxValue $fp (axis_index% $axisLit) $e'.term),
+            ← `(Op.argMaxTyped $fp (axis_index% $axisLit) $e'.term))
       let valueStmt ← `(Stmt.assign $outDType $outShapeTerm $valueLit $valueOp)
       let indexStmt ← `(Stmt.assign TileDType.nat $outShapeTerm $indexLit $indexOp)
       let (valueExpr?, precision?) ← floatingComputeArith? "tl.max return_indices" valueOp e' e'
@@ -6568,17 +6486,17 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let indexLit ← identAsStr indexName
       let (valueOp, indexOp) ← if e'.dtype == .real then
           let value ← if e'.computeDType?.isSome then
-              `(Op.indexedMaxValue FloatDType.real (⟨$axisLit, by simp⟩) $e'.term)
-            else `(Op.reduceMax (⟨$axisLit, by simp⟩) Bool.false $e'.term)
+              `(Op.indexedMaxValue FloatDType.real (axis_index% $axisLit) $e'.term)
+            else `(Op.reduceMax (axis_index% $axisLit) Bool.false $e'.term)
           let index ← match e'.computeDType? with
-            | some .fp32 => `(Op.argMaxTyped FloatDType.real (⟨$axisLit, by simp⟩) $e'.term (some IndexComputePrecision.fp32))
-            | some .real => `(Op.argMaxTyped FloatDType.real (⟨$axisLit, by simp⟩) $e'.term (some IndexComputePrecision.fp64))
-            | _ => `(Op.argMax (⟨$axisLit, by simp⟩) $e'.term)
+            | some .fp32 => `(Op.argMaxTyped FloatDType.real (axis_index% $axisLit) $e'.term (some IndexComputePrecision.fp32))
+            | some .real => `(Op.argMaxTyped FloatDType.real (axis_index% $axisLit) $e'.term (some IndexComputePrecision.fp64))
+            | _ => `(Op.argMax (axis_index% $axisLit) $e'.term)
           pure (value, index)
         else do
           let fp ← e'.dtype.floatProof
-          pure (← `(Op.indexedMaxValue $fp (⟨$axisLit, by simp⟩) $e'.term),
-            ← `(Op.argMaxTyped $fp (⟨$axisLit, by simp⟩) $e'.term))
+          pure (← `(Op.indexedMaxValue $fp (axis_index% $axisLit) $e'.term),
+            ← `(Op.argMaxTyped $fp (axis_index% $axisLit) $e'.term))
       let valueStmt ← `(Stmt.assign $outDType $outShapeTerm $valueLit $valueOp)
       let indexStmt ← `(Stmt.assign TileDType.nat $outShapeTerm $indexLit $indexOp)
       let (valueExpr?, precision?) ← floatingComputeArith? "tl.max return_indices" valueOp e' e'
@@ -6819,40 +6737,6 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (← `(Stmt.ifThen (Op.constBool Bool.true) [$algStmts,*]),
         ← `(ComputeStmt.ifThen (Op.constBool Bool.true) [$computeStmts,*]),
         env', hasCompute)
-  | `(tritonStmt| $i:ident = tl.max($e:tritonExpr, $n:num)) => do
-      let nameLit ← identAsStr i
-      let e' ← expandReduceMax expandExpr env e
-        #[← `(tritonReduceKwarg| $n:num)]
-      let dt ← e'.dtype.term
-      let sh ← e'.shape.term
-      let exprTerm ←
-        match e'.computeTerm with
-        | some ce => pure ce
-        | none => `(ComputeExpr.alg $e'.term)
-      let env' :=
-        (i.getId.eraseMacroScopes.toString, e'.dtype, e'.shape, e'.computeDType?) ::
-        (i.getId.getString!, e'.dtype, e'.shape, e'.computeDType?) ::
-        (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: env
-      pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
-        ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-        env', e'.computeTerm.isSome)
-  | `(tritonStmt| $i:ident := tl.max($e:tritonExpr, $n:num)) => do
-      let nameLit ← identAsStr i
-      let e' ← expandReduceMax expandExpr env e
-        #[← `(tritonReduceKwarg| $n:num)]
-      let dt ← e'.dtype.term
-      let sh ← e'.shape.term
-      let exprTerm ←
-        match e'.computeTerm with
-        | some ce => pure ce
-        | none => `(ComputeExpr.alg $e'.term)
-      let env' :=
-        (i.getId.eraseMacroScopes.toString, e'.dtype, e'.shape, e'.computeDType?) ::
-        (i.getId.getString!, e'.dtype, e'.shape, e'.computeDType?) ::
-        (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: env
-      pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
-        ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-        env', e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident := tl.atomic_xchg($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let mask ← atomicKwargs "tl.atomic_xchg" kwargs
       let v ← heldOperand "tl.atomic_xchg" 3 p v
@@ -6881,10 +6765,6 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let cmp ← heldOperand "tl.atomic_cas" 3 p cmp
       let v ← heldOperand "tl.atomic_cas" 5 p v
       expandAtomicRMWCore "tl.atomic_cas" (← `(RMWOp.cas)) (some i) p cmp (some v)
-  | `(tritonStmt| $i:ident := tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*) - $rhs:tritonExpr) => do
-      expandLoadSubAssign i p kwargs rhs
-  | `(tritonStmt| $i:ident = tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*) - $rhs:tritonExpr) => do
-      expandLoadSubAssign i p kwargs rhs
   | `(tritonStmt| $i:ident := tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let hint ← loadDTypeHint i p
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
@@ -7806,6 +7686,16 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
   | [] => pure (#[], #[], env, Bool.false)
   | st :: rest => do
       let entryEnv := env
+      -- `a, b = x.shape` names the dimensions.
+      if let `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $source:ident) := st then
+        if let some dims := shapeOf? env source.getId then
+          let targets := #[a, b] ++ more
+          unless targets.size == dims.length do
+            Macro.throwErrorAt st s!"{targets.size} names for a shape of {dims.length} dimensions"
+          let sizes ← (targets.zip dims.toArray).mapM fun (target, dim) => do
+            let size ← dimensionExpr dim
+            `(tritonStmt| $target:ident = $size:tritonExpr)
+          return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts (sizes.toList ++ rest)
       -- A statement with a block is rewritten statement by statement, with
       -- the variables known there.
       let st ← if st.raw.getArgs.any fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "{" then
@@ -8450,119 +8340,6 @@ partial def rewriteIdentAliases (aliases : List (String × String)) (stx : Synta
         Syntax.node info kind (args.map (rewriteIdentAliases aliases))
     | other => other
 
-/-! ### Tensor methods
-
-Triton 3.7.1 defines each tensor member with `_tensor_member_fn`, so
-`x.f(args)` is `tl.f(x, args)`. The `triton { }` elaborator renders a method
-call as that function call and reparses it before expansion; a nested method
-call is rendered inside its receiver or arguments. -/
-
-/-- Tensor members whose function form the DSL expands. `logical_and` and
-`logical_or` are members only (`tl.logical_and` does not exist in Triton
-3.7.1); they render as the DSL's internal function spelling. -/
-def tensorMethodNames : List String :=
-  ["abs", "advance", "argmax", "argmin", "associative_scan", "broadcast_to", "cast",
-   "cdiv", "ceil", "cos", "cumprod", "cumsum", "erf", "exp", "exp2", "expand_dims",
-   "flip", "floor", "gather", "histogram", "log", "log2", "logical_and", "logical_or",
-   "max", "min", "permute", "ravel", "reduce", "reduce_or", "reshape", "rsqrt",
-   "sigmoid", "sin", "softmax", "sort", "split", "sqrt", "sqrt_rn", "sum", "trans",
-   "view", "xor_sum"]
-
-/-- Members that are statements, not expressions. -/
-def tensorStatementMethodNames : List String :=
-  ["store", "atomic_add", "atomic_and", "atomic_cas", "atomic_max", "atomic_min",
-   "atomic_or", "atomic_xchg", "atomic_xor"]
-
-/-- Module prefixes whose dotted calls are functions, not tensor methods. -/
-def tensorMethodModulePrefixes : List String :=
-  ["tl", "triton", "libdevice", "triton_helpers", "math"]
-
-/-- A dotted call `x.f` whose last component is a tensor member, split into the
-receiver text and the member name. -/
-def dottedTensorMethod? (id : Syntax) : Option (String × String) :=
-  if !id.isIdent then none else
-  let parts := id.getId.eraseMacroScopes.components.map toString
-  match parts.reverse with
-  | name :: recvRev@(_ :: _) =>
-      -- The source text of the receiver keeps the marks of a reserved name.
-      let recv := match id with
-        | .ident _ text _ _ => (text.toString.splitOn ".").dropLast
-        | _ => recvRev.reverse
-      if tensorMethodModulePrefixes.contains recv.head! then none
-      -- `x.to(...)` keeps its dedicated forms, including helper calls that a
-      -- prepass resolves (`x.to(out.type.element_ty)`).
-      else if tensorMethodNames.contains name || tensorStatementMethodNames.contains name then
-        some (".".intercalate recv, name)
-      else none
-  | _ => none
-
-/-- The names bound by `d = tl.make_tensor_descriptor(…)`, at any depth. A
-method of such a name is a tensor-descriptor method, not a tensor member. -/
-partial def tensorDescriptorNames (stx : Syntax) : List String :=
-  match stx with
-  | .node _ _ args =>
-      let here :=
-        if args.size ≥ 3 && args[0]!.isIdent &&
-            (args.any fun a => a.getKind == ``tritonMakeTensorDescriptor ||
-              a.getKind == ``tritonMakeTensorDescriptorPositional) then
-          [args[0]!.getId.eraseMacroScopes.toString]
-        else []
-      here ++ args.toList.flatMap tensorDescriptorNames
-  | _ => []
-
-private def isTensorMethodNode (descriptors : List String) (stx : Syntax) : Bool :=
-  match stx with
-  | .node _ kind args =>
-      kind == ``tritonTensorMethodCall ||
-      ((kind == ``tritonDottedTensorMethodCall || kind == ``tritonSourceHelperCall ||
-          kind == ``tritonSourceIsFP64Dotted) &&
-        match dottedTensorMethod? args[0]! with
-        | some (recv, _) => !descriptors.contains recv
-        | none => Bool.false)
-  | _ => Bool.false
-
-private def tensorMethodCallText (ref : Syntax) (name recv inner close : String) :
-    TermElabM String := do
-  if tensorStatementMethodNames.contains name then
-    throwErrorAt ref m!"tensor method .{name}(...): this member is a statement in Triton 3.7.1; write tl.{name}(x, ...) as a statement"
-  if name == "to" then
-    throwErrorAt ref m!"tensor method .to(...): this form of the conversion is not supported; see the .to forms in TritonSubset.md"
-  unless tensorMethodNames.contains name do
-    throwErrorAt ref m!"tensor method .{name}(...): Triton 3.7.1 tensors have no member {name}"
-  let inner := inner.trimAscii.toString
-  let sep := if inner.isEmpty then "" else ", "
-  return s!"tl.{name}({recv.trimAsciiEnd}{sep}{inner}{close}"
-
-/-- Source text of a subtree, with every tensor method rendered as the
-corresponding `tl.f(x, ...)` call. -/
-partial def renderTensorMethods (descriptors : List String) (stx : Syntax) : TermElabM String := do
-  let concat (args : Array Syntax) : TermElabM String :=
-    args.foldlM (fun acc a => do return acc ++ (← renderTensorMethods descriptors a)) ""
-  match stx with
-  | .node _ kind args =>
-      if kind == choiceKind then
-        renderTensorMethods descriptors args[0]!
-      -- A call that broke off in a syntax error, which is reported already.
-      else if kind == ``tritonTensorMethodCall && args.size < 6 then throwAbortTerm
-      else if kind == ``tritonTensorMethodCall then
-        let recv ← renderTensorMethods descriptors args[0]!
-        let name := args[2]!.getId.eraseMacroScopes.toString
-        tensorMethodCallText stx name recv (← renderTensorMethods descriptors args[4]!)
-          (← renderTensorMethods descriptors args[5]!)
-      else if isTensorMethodNode descriptors stx then
-        let some (recv, name) := dottedTensorMethod? args[0]! | concat args
-        -- `ident ( args )`: the arguments sit between the parentheses.
-        let inner ← concat (args.extract 2 (args.size - 1))
-        tensorMethodCallText stx name recv inner (← renderTensorMethods descriptors args.back!)
-      else concat args
-  | other => return other.reprint.getD ""
-
-private partial def setTensorMethodInfo (ref : Syntax) : Syntax → Syntax
-  | .node _ kind args => .node (SourceInfo.fromRef ref) kind (args.map (setTensorMethodInfo ref))
-  | .atom _ val => .atom (SourceInfo.fromRef ref) val
-  | .ident _ raw val pre => .ident (SourceInfo.fromRef ref) raw val pre
-  | .missing => .missing
-
 /-- `receiver` as `method`, a name `receiver.f`, writes it: with the marks of a
 reserved name. -/
 private def writtenName (method : Ident) (receiver : Name) : String :=
@@ -8570,29 +8347,23 @@ private def writtenName (method : Ident) (receiver : Name) : String :=
   | .ident _ text _ _ => ".".intercalate (text.toString.splitOn ".").dropLast
   | _ => receiver.toString
 
-/-- Rewrite every tensor method call in a statement to its function form. -/
-partial def desugarTensorMethods (descriptors : List String) (stx : Syntax) : TermElabM Syntax := do
+/-- The conversions that the grammar reads in a form without a rule of its own:
+`tl.cast(x, t, bitcast=True)`, and `x.to(y.dtype)`, where `x.to` is also a legal
+qualified identifier and the call then reads as a call of a function `x.to`. -/
+partial def lowerConversions (stx : Syntax) : TermElabM Syntax := do
   if stx.getKind == ``tritonCastBitcast || stx.getKind == ``tritonCastBitcastLower then
-    let x : TSyntax `tritonExpr := ⟨← desugarTensorMethods descriptors stx[1]⟩
+    let x : TSyntax `tritonExpr := ⟨← lowerConversions stx[1]⟩
     let dt : TSyntax `tritonDType := ⟨stx[3]⟩
     return (← withRef stx `(tritonExpr| tl.bitcast($x, $dt))).raw
-  -- `x.to(y.dtype)`: `x.to` is also a legal qualified identifier, and the call
-  -- then reads as a call of a function `x.to`.
   if let `(tritonExpr| $method:ident($target:ident)) := (⟨stx⟩ : TSyntax `tritonExpr) then
     if let .str receiver "to" := method.getId.eraseMacroScopes then
       let name := target.getId.eraseMacroScopes
       if !receiver.isAnonymous && !name.isAtomic then
         match Parser.runParserCategory (← getEnv) `tritonExpr s!"({writtenName method receiver}).to({name})" with
-        | .ok parsed => return setTensorMethodInfo stx parsed
+        | .ok parsed => return PythonSyntaxText.relocate stx parsed
         | .error err => throwErrorAt stx m!".to({name}): {err}"
-  if isTensorMethodNode descriptors stx then
-    let text ← renderTensorMethods descriptors stx
-    match Parser.runParserCategory (← getEnv) `tritonExpr text with
-    | .ok parsed => return setTensorMethodInfo stx parsed
-    | .error err =>
-        throwErrorAt stx m!"tensor method: the function form `{text.trimAscii}` is not supported by the DSL ({err})"
   match stx with
-  | .node info kind args => return .node info kind (← args.mapM (desugarTensorMethods descriptors))
+  | .node info kind args => return .node info kind (← args.mapM lowerConversions)
   | other => return other
 
 elab_rules : term
@@ -8603,9 +8374,8 @@ elab_rules : term
       let pointers := (stmts.toList.flatMap fun st => declaredPointerNames st.raw).map (·.getId)
       let stmts ← liftMacroM <| stmts.mapM fun st =>
         return (⟨← namePointers pointers (← PythonForms.pointersFirst pointers st.raw)⟩ : TSyntax `tritonStmt)
-      let descriptors := stmts.toList.flatMap fun st => tensorDescriptorNames st.raw
       let stmts : Array (TSyntax `tritonStmt) ←
-        stmts.mapM fun st => do return ⟨← desugarTensorMethods descriptors st.raw⟩
+        stmts.mapM fun st => do return ⟨← lowerConversions st.raw⟩
       -- Pre-pass: scan the body for identifiers that appear in `.nat`-pinning
       -- positions (offsets of static-ptr-add chains). The `expandStmt` cases
       -- for `name = tl.load(p)` / `name := tl.load(p)` consult this list

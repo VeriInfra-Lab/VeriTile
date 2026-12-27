@@ -141,10 +141,10 @@ private partial def directCall? (ctx : Context) (e : TSyntax `tritonExpr) :
       match ctx.aliases.find? (fun entry => entry.1 == key helper) with
       | some (_, .fp32) =>
           let argument ← lowerArgument ctx argument
-          return some (← `(tritonExpr| tl.extra.cuda.libdevice.finitef($argument:tritonExpr)))
+          return some (← `(tritonExpr| libdevice.finitef($argument:tritonExpr)))
       | some (_, .fp64) =>
           let argument ← lowerArgument ctx argument
-          return some (← `(tritonExpr| tl.extra.cuda.libdevice.isfinited($argument:tritonExpr)))
+          return some (← `(tritonExpr| libdevice.isfinited($argument:tritonExpr)))
       | none => return none
   | _ => return none
 

@@ -18,6 +18,12 @@ namespace VeriTile.Triton.DSL
 def identAsStr (i : TSyntax `ident) : MacroM (TSyntax `term) :=
   pure (Syntax.mkStrLit i.getId.toString)
 
+/-- An axis of a tensor, below its rank. The rank is computed from the shape of
+the operand, whatever operations made that shape. -/
+syntax "axis_index%" term:max : term
+macro_rules
+  | `(axis_index% $k) => `((⟨$k, by exact Nat.le_of_ble_eq_true rfl⟩))
+
 /-- Extract a static region's identifier name from the term emitted by
 `expandStaticPtrExpr`. Returns `none` for `$(R)` antiquotes (which are
 arbitrary Lean terms, not syntactic region idents). Used by the region-
@@ -357,6 +363,10 @@ partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat
       toDouble n d
   | `(tritonExpr| -$inner:tritonExpr) =>
       (pythonConstant? inner).map fun (isFloat, n, d) => (isFloat, -n, d)
+  | `(tritonExpr| ~$inner:tritonExpr) =>
+      match pythonConstant? inner with
+      | some (Bool.false, n, d) => some (Bool.false, -n - 1, d)
+      | _ => none
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
       binary a b Bool.false fun n₁ d₁ n₂ d₂ => some (n₁ * d₂ + n₂ * d₁, d₁ * d₂)
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
@@ -1195,7 +1205,7 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType)
           if staticConditionSyntax env a then some .bool
           else integerTypeIn env bareLoad signedRegion unsignedRegion (if constant == Bool.false then a else b)
       | none, none => some .bool
-  | `(tritonExpr| tl.extra.cuda.libdevice.llrint($_:tritonExpr)) => some (.tensor Bool.true 64)
+  | `(tritonExpr| libdevice.llrint($_:tritonExpr)) => some (.tensor Bool.true 64)
   -- `tl.arange`, the program index and the grid size are int32.
   | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.program_id($_:tritonExpr)) | `(tritonExpr| tl.program_id(axis=$_:tritonExpr))
@@ -1221,8 +1231,7 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType)
         | _ => none
   -- A maximum or minimum converts a type narrower than 32 bits to int32.
   | `(tritonExpr| tl.max($a:tritonExpr $[, $_:tritonReduceKwarg]*))
-  | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*))
-  | `(tritonExpr| tl.max($a:tritonExpr, $_:num)) | `(tritonExpr| tl.min($a:tritonExpr, $_:num)) =>
+  | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       match integerTypeIn env bareLoad signedRegion unsignedRegion a with
       | some (.tensor signed width) =>
           if width < 32 then some (.tensor Bool.true 32) else some (.tensor signed width)
@@ -1355,10 +1364,6 @@ def followUnsigned (env newEnv : Env) (regionWidth : String → Option Nat)
     | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
         some (i.getId.toString, unsignedWidthIn env regionWidth e,
           unsignedPointerWidth? env regionWidth e)
-    -- `m = tl.max(x, 0)` is a statement form of its own.
-    | `(tritonStmt| $i:ident = tl.max($e:tritonExpr, $_:num))
-    | `(tritonStmt| $i:ident := tl.max($e:tritonExpr, $_:num)) =>
-        some (i.getId.toString, (unsignedWidthIn env regionWidth e).filter (· ≥ 32), none)
     | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
     | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
         some (i.getId.toString,
@@ -1406,10 +1411,6 @@ def followSigned (env newEnv : Env) (regionWidth : String → Option Nat)
     match stmt with
     | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
         some (i.getId.toString, signedWidthIn env regionWidth e)
-    -- `m = tl.max(x, 0)` is a statement form of its own.
-    | `(tritonStmt| $i:ident = tl.max($e:tritonExpr, $_:num))
-    | `(tritonStmt| $i:ident := tl.max($e:tritonExpr, $_:num)) =>
-        some (i.getId.toString, (signedWidthIn env regionWidth e).map (max 32))
     | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
     | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
         some (i.getId.toString,
@@ -1911,8 +1912,7 @@ def dividesSignedByUnsigned (env : Env) (a b : TSyntax `tritonExpr) : Bool :=
 does not convert: an integer or a Bool tensor, and a Python integer, which is
 an int32 tensor there, are compile errors. -/
 def floatFunctionHeads : List String :=
-  ["tl.exp(", "tl.exp2(", "tl.math.exp2(", "tl.log(", "tl.log2(", "tl.math.log2(", "tl.sigmoid(",
-   "tl.sqrt(", "tl.sqrt_rn(", "tl.rsqrt(", "tl.math.rsqrt(", "tl.math.sin(", "tl.sin(", "tl.cos(",
+  ["tl.exp(", "tl.exp2(", "tl.log(", "tl.log2(", "tl.sigmoid(", "tl.sqrt(", "tl.sqrt_rn(", "tl.rsqrt(", "tl.sin(", "tl.cos(",
    "tl.erf(", "tl.floor(", "tl.ceil("]
 
 /-- Reject an integer argument of a floating function. -/
@@ -1920,8 +1920,7 @@ def rejectIntegerFunctionArgument (env : Env) (stx : TSyntax `tritonExpr) : Macr
   let some head := stx.raw.getArgs[0]? | return
   unless head.isAtom do return
   let name := head.getAtomVal.trimAscii.toString
-  unless floatFunctionHeads.contains name || name.startsWith "libdevice." ||
-      name.startsWith "tl.extra.cuda.libdevice." do return
+  unless floatFunctionHeads.contains name || name.startsWith "libdevice." do return
   let some argument := stx.raw.getArgs[1]? | return
   if (operandInteger? env ⟨argument⟩).isSome || boolLiteralSyntax env ⟨argument⟩ then
     Macro.throwErrorAt argument ((name.dropEnd 1).toString ++

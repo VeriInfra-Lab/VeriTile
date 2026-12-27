@@ -132,6 +132,21 @@ partial def lowerReturns (stmts : List (TSyntax `tritonStmt)) : MacroM (List (TS
           split c yes.toList []
       | _ => return st :: (← lowerReturns rest)
 
+/-- The targets of `v, i = tl.max(x, …, keep_dims=True)`, the call without that
+argument, and the axis. -/
+private def keptIndices? (st : TSyntax `tritonStmt) : TermElabM (Option (Syntax × Syntax × String × String)) := do
+  let (value, index, head, e, kwargs) ← match st with
+    | `(tritonStmt| $v:ident, $i:ident = tl.max($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => pure (v, i, "tl.max(", e, kwargs)
+    | `(tritonStmt| $v:ident, $i:ident = tl.min($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => pure (v, i, "tl.min(", e, kwargs)
+    | _ => return none
+  let texts := kwargs.toList.map fun kwarg => String.ofList ((PythonSyntaxText.render kwarg).toList.filter (!·.isWhitespace))
+  let kept := texts.find? fun text => text.toLower == "keep_dims=true"
+  if kept.isNone then return none
+  let some along := (texts.find? (·.startsWith "axis=")).map fun text => (text.drop 5).toString |
+    throwErrorAt st "{head.dropEnd 1} return_indices requires an explicit axis"
+  let others := texts.filter (some · != kept)
+  return some (value, index, head ++ String.intercalate ", " (PythonSyntaxText.render e :: others) ++ ")", along)
+
 private def annotationNames : List String :=
   ["int", "float", "bool", "tl.constexpr", "tl.tensor", "triton.language.constexpr"]
 
@@ -179,7 +194,7 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       continue
     if kind == ``tritonAnnAssign then
       let target : TSyntax `ident := ⟨st.raw[0]⟩
-      let annotation := (st.raw[2].reprint.getD "").trimAscii.toString
+      let annotation := String.ofList <| (st.raw[2].reprint.getD "").trimAscii.toString.toList.filter fun c => c != '«' && c != '»'
       let value : TSyntax `tritonExpr := ⟨st.raw[4]⟩
       unless annotationNames.contains annotation || !st.raw[2].isIdent do
         throwErrorAt st.raw[2] "the annotation `{annotation}` is not a name the DSL knows; \
@@ -213,6 +228,21 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       let ex ← `(tritonExpr| $x:ident)
       let ey ← `(tritonExpr| $y:ident)
       out := out.push (← withRef st `(tritonStmt| $target:ident = $ex:tritonExpr, $ey:tritonExpr))
+      continue
+    -- `v, i = tl.max(x, axis, return_indices=True, keep_dims=True)`: the two
+    -- results, each with the axis of length 1 put back.
+    if let some (value, index, call, along) ← keptIndices? st then
+      let part (k : Nat) := mkIdentFrom st (Name.mkSimple s!"__reduced_{(st.raw.getPos?.getD 0).byteIdx}_{out.size}_{k}")
+      let (x, y) := (part 0, part 1)
+      let reduced ← match Parser.runParserCategory (← getEnv) `tritonStmt s!"{x.getId}, {y.getId} = {call}" with
+        | .ok parsed => pure (PythonSyntaxText.relocate st parsed)
+        | .error message => throwErrorAt st "{message}"
+      out := out.push ⟨reduced⟩
+      for (target, source) in [(value, x), (index, y)] do
+        match Parser.runParserCategory (← getEnv) `tritonStmt
+            s!"{PythonSyntaxText.render target} = tl.expand_dims({source.getId}, {along})" with
+        | .ok parsed => out := out.push ⟨PythonSyntaxText.relocate st parsed⟩
+        | .error message => throwErrorAt st "{message}"
       continue
     if kind == ``tritonTupleCallVariable then
       -- `t = tl.rand4x(…)`: the results are named, then the names are the tuple.
@@ -290,7 +320,10 @@ partial def pointersFirst (pointers : List Name) (raw : Syntax) : MacroM Syntax 
 
 /-- The pass over a whole kernel body. -/
 def lower (stmts : Array (TSyntax `tritonStmt)) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  let stmts ← stmts.mapM fun st => return (⟨← PythonCallForms.lower st.raw⟩ : TSyntax `tritonStmt)
+  let names : PythonReader.Names :=
+    ⟨(stmts.toList.flatMap fun st => writtenNames st.raw).map toString,
+      stmts.toList.flatMap fun st => tensorDescriptorNames st.raw⟩
+  let stmts ← stmts.mapM fun st => return (⟨← PythonCallForms.lower names st.raw⟩ : TSyntax `tritonStmt)
   let stmts ← liftMacroM <| stmts.mapM fun st => return (⟨← lowerExpressions st.raw⟩ : TSyntax `tritonStmt)
   let plain := stmts.filter fun st => st.raw.getKind != ``tritonAnnAssign
   let written := plain.toList.flatMap fun st => writtenNames st.raw

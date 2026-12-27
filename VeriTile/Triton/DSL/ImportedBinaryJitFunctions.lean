@@ -58,7 +58,7 @@ private def checkedReturn (first second : Name) (source : String)
     throwError "power helper requires its complete copied cast-and-power return expression"
   let a := mkIdent first
   let b := mkIdent second
-  return (← `(tritonExpr| tl.extra.cuda.libdevice.pow(($a:ident).to(tl.float32), $b:ident))).raw
+  return (← `(tritonExpr| libdevice.pow(($a:ident).to(tl.float32), $b:ident))).raw
 
 @[term_elab importedFunction] def elaborateFunction : TermElab := fun stx expected => do
   let first := stx[7].getId.eraseMacroScopes
@@ -102,7 +102,7 @@ private partial def lower (functions : Functions) (used : List Name)
         -- The validated helper casts only its first argument before power.
         -- Place that sole cast on its capture; both arguments are register
         -- reads, so this retains every FP operation and its operands.
-        let value ← `(tritonExpr| tl.extra.cuda.libdevice.pow($input:ident, $exponent:ident))
+        let value ← `(tritonExpr| libdevice.pow($input:ident, $exponent:ident))
         result := result ++ #[← `(tritonStmt| $input:ident = ($a:ident).to(tl.float32)),
           ← `(tritonStmt| $exponent:ident = $b:ident),
           ← `(tritonStmt| $output:ident = $value:tritonExpr),

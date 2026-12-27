@@ -88,21 +88,21 @@ def unsupportedTie (input : Region .int) : ComputeKernel := triton (input : *i32
   indices = tl.argmax(values, 0, tie_break_left=False)
 }
 
-/-- error: tl.argmax: Triton requires an axis argument -/
+/-- error: tl.argmax: missing a required argument: 'axis' -/
 #guard_msgs in
 def unsupportedImplicitAxis (input : Region .int) : ComputeKernel := triton (input : *i32) {
   values = tl.load(input + tl.arange(0, 4))
   indices = tl.argmax(values[None, :])
 }
 
-/-- error: tl.argmin: Triton requires an axis argument -/
+/-- error: tl.argmin: missing a required argument: 'axis' -/
 #guard_msgs in
 def argminWithoutAxis (input : Region .int) : ComputeKernel := triton (input : *i32) {
   values = tl.load(input + tl.arange(0, 4))
   indices = tl.argmin(values)
 }
 
-/-- error: tl.argmax: Triton requires an axis argument -/
+/-- error: tl.argmax: missing a required argument: 'axis' -/
 #guard_msgs in
 def argmaxVectorWithoutAxis (input : Region .int) : ComputeKernel := triton (input : *i32) {
   values = tl.load(input + tl.arange(0, 4))

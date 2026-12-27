@@ -1,4 +1,5 @@
 import Lean
+import VeriTile.Triton.DSL.Signatures
 import VeriTile.Triton.DSL.Syntax
 import VeriTile.Triton.DSL.Typing
 import VeriTile.Triton.Random.SourceProfile
@@ -507,8 +508,10 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
         let name := helper.getId.eraseMacroScopes
         if name == `tl.toReal then
           Macro.throwErrorAt helper "tl.toReal: Triton 3.7.1 has no such function; write x.to(tl.float32)"
-        if name.getRoot == `tl then
-          Macro.throwErrorAt helper s!"{name}: the DSL has no such function; documents/TritonSubset.md lists the ones Triton 3.7.1 has and the DSL does not"
+        match Signatures.meaning (name.components.map toString) with
+        | .absent message => Macro.throwErrorAt helper message
+        | .unknown => pure ()
+        | _ => Macro.throwErrorAt helper s!"{name}: the DSL does not support this function"
         Macro.throwErrorAt helper s!"{name}: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]`"
       unless (← exprInfo ctx argument).machine == some .u32 do
         Macro.throwError "uint_to_uniform_float requires a uint32 source profile"

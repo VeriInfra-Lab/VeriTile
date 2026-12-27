@@ -83,7 +83,7 @@ def gridCount : ComputeKernel := triton {
   p = tl.num_programs(axis=3)
 }
 
-/-- error: tl.arange: Triton requires both start and end; write tl.arange(0, n) -/
+/-- error: tl.arange: missing a required argument: 'end' -/
 #guard_msgs (error) in
 def oneArgument : ComputeKernel := triton {
   o = tl.arange(4)
@@ -245,21 +245,21 @@ def floatInvert : ComputeKernel := triton {
   z = ~x
 }
 
-/-- error: tl.flip: Triton has no `axis` keyword here; write `dim = N` -/
+/-- error: tl.flip: got an unexpected keyword argument 'axis' -/
 #guard_msgs (error) in
 def flipAxisKeyword : ComputeKernel := triton {
   x = tl.zeros([4, 8], dtype=tl.float32)
   g = tl.flip(x, axis=0)
 }
 
-/-- error: tl.argmax: Triton requires an axis argument -/
+/-- error: tl.argmax: missing a required argument: 'axis' -/
 #guard_msgs (error) in
 def argmaxNoAxis : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float32)
   i = tl.argmax(x)
 }
 
-/-- error: tl.sort: Triton has no `axis` keyword here; write `dim = N` -/
+/-- error: tl.sort: got an unexpected keyword argument 'axis' -/
 #guard_msgs (error) in
 def sortAxisKeyword : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float32)
@@ -293,7 +293,7 @@ def sortLast : ComputeKernel := triton {
 /-- Triton sorts along the last dimension when `dim` is omitted. -/
 example : sortDefault = sortLast := rfl
 
-/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it before the body, `triton (R : *fp32) { … }`, or convert the loaded value with `.to(...)` -/
+/-- error: tl.load: got an unexpected keyword argument 'dtype' -/
 #guard_msgs (error) in
 def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
@@ -301,14 +301,14 @@ def loadDTypeConflict (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y
   tl.store(Y + o, x.to(tl.float32))
 }
 
-/-- error: tl.load: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it before the body, `triton (R : *fp32) { … }`, or convert the loaded value with `.to(...)` -/
+/-- error: tl.load: got an unexpected keyword argument 'dtype' -/
 #guard_msgs (error) in
 def loadDTypeConflictCast (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
   tl.store(Y + o, tl.load(X + o, dtype=tl.float16).to(tl.float32))
 }
 
-/-- error: tl.store: Triton 3.7.1 has no `dtype=` argument; the pointer's element type decides the access. Declare it before the body, `triton (R : *fp32) { … }`, or convert the loaded value with `.to(...)` -/
+/-- error: tl.store: got an unexpected keyword argument 'dtype' -/
 #guard_msgs (error) in
 def storeDType (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)

@@ -338,7 +338,7 @@ private partial def cmpDepsFromExpr :
       cmpDepsFromExpr a ++ cmpDepsFromExpr b
   | `(tritonExpr| tl.where($c:tritonExpr, $t:tritonExpr, $f:tritonExpr)) =>
       cmpDepsFromExpr c ++ cmpDepsFromExpr t ++ cmpDepsFromExpr f
-  | `(tritonExpr| tl.extra.cuda.libdevice.pow($a:tritonExpr, $b:tritonExpr)) =>
+  | `(tritonExpr| libdevice.pow($a:tritonExpr, $b:tritonExpr)) =>
       cmpDepsFromExpr a ++ cmpDepsFromExpr b
   | _ => []
 
@@ -379,11 +379,8 @@ private partial def directPinsFromExpr (assigned : Assigned) :
   | `(tritonExpr| tl.cast($e:tritonExpr, $_:tritonDType, fp_downcast_rounding=$_:str)) =>
       directPinsFromExpr assigned e
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_:tritonExpr)) =>
       directPinsFromExpr assigned e
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $align:tritonExpr)) =>
@@ -401,7 +398,7 @@ private partial def directPinsFromExpr (assigned : Assigned) :
       pinsFromPtrExpr assigned p
   | `(tritonExpr| tl.where($c:tritonExpr, $t:tritonExpr, $f:tritonExpr)) =>
       directPinsFromExpr assigned c ++ directPinsFromExpr assigned t ++ directPinsFromExpr assigned f
-  | `(tritonExpr| tl.extra.cuda.libdevice.pow($a:tritonExpr, $b:tritonExpr)) =>
+  | `(tritonExpr| libdevice.pow($a:tritonExpr, $b:tritonExpr)) =>
       directPinsFromExpr assigned a ++ directPinsFromExpr assigned b
   | `(tritonExpr| $a:tritonExpr +  $b:tritonExpr) => directPinsFromExpr assigned a ++ directPinsFromExpr assigned b
   | `(tritonExpr| $a:tritonExpr -  $b:tritonExpr) => directPinsFromExpr assigned a ++ directPinsFromExpr assigned b
@@ -720,11 +717,8 @@ private partial def intExprWithPins? (pins : List String) :
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
       intExprWithPins? pins a || intExprWithPins? pins b
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $_align:tritonExpr))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $_align:tritonExpr)) =>
@@ -1081,11 +1075,8 @@ partial def rootedPtrDType (regionDTypes : RegionDTypes)
   | `(tritonExpr| ($e:tritonExpr)) => rootedPtrDType regionDTypes ptrElems e
   -- Layout hints preserve pointer element storage, including through aliases.
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $_align:tritonExpr))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $_align:tritonExpr)) =>

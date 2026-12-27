@@ -52,7 +52,7 @@ partial def lowerUnary (imports : List (String × String)) (raw : Syntax) : Macr
   if let some (name,argument) := call? then
     if imports.any (fun entry => entry.1 == name) then
       let argument : TSyntax `tritonExpr := ⟨← lowerUnary imports argument.raw⟩
-      return (← `(tritonExpr| tl.extra.cuda.libdevice.tanh($argument:tritonExpr))).raw
+      return (← `(tritonExpr| libdevice.tanh($argument:tritonExpr))).raw
   rejectAlias imports raw
   match raw with
   | .node info kind args => return .node info kind (← args.mapM (lowerUnary imports))

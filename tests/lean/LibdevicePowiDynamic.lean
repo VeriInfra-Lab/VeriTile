@@ -34,7 +34,7 @@ def block (X : RegionName) : ComputeKernel := triton (X : *i32) {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), n)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
+/-- error: libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *i64) {
   n = tl.load(X + 0)
@@ -42,7 +42,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *i64) {
 }
 
 /- An int32 source cast to int64 cannot keep its original native dispatch. -/
-/-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
+/-- error: libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *i32) {
   n = tl.load(X + 0)
@@ -50,7 +50,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *i32) {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), wide)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
+/-- error: libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *u32) {
   n = tl.load(X + 0)
@@ -58,13 +58,13 @@ example (X : RegionName) : ComputeKernel := triton (X : *u32) {
 }
 
 /- Native extern lookup occurs before generic floating promotion. -/
-/-- error: tl.extra.cuda.libdevice.pow: native floating-power overload requires matching fp32 or fp64 operands; cast the source operands explicitly -/
+/-- error: libdevice.pow: native floating-power overload requires matching fp32 or fp64 operands; cast the source operands explicitly -/
 #guard_msgs in
 example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), tl.cast(3.0, tl.float64))
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: native floating-power overload requires matching fp32 or fp64 operands; cast the source operands explicitly -/
+/-- error: libdevice.pow: native floating-power overload requires matching fp32 or fp64 operands; cast the source operands explicitly -/
 #guard_msgs in
 example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), tl.cast(3.0, tl.float16))

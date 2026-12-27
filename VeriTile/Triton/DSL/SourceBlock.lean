@@ -134,7 +134,9 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
       .atom (.synthetic here here Bool.true) ""
   if let some (message, pos) := RawSourceText.firstAbsent? (← getEnv) text then
     throwErrorAt (locate pos) "{message}"
-  let (source, places) ← match RawSourceText.normalizeWithPositions (← getEnv) text with
+  let arguments := headerArguments stx
+  let argumentNames := arguments.map (·[0].getId.toString)
+  let (source, places) ← match RawSourceText.normalizeWithPositions (← getEnv) argumentNames text with
     | .ok result => pure result
     | .error (message, pos) => throwErrorAt (locate pos) "{message}"
   let generated := "lowered_triton {\n" ++ source ++ "\n}"
@@ -151,10 +153,21 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   let state := (Parser.andthenFn Parser.whitespace (Parser.categoryParserFnImpl `term)).run context
     {env := ← getEnv, options := ← getOptions} (Parser.getTokenTable (← getEnv))
     (Parser.mkParserState generated)
-  if let some (pos, _, error) := state.allErrors[0]? then
-    throwErrorAt (locate (position pos)) "{toString error}"
-  unless context.atEnd state.pos do
-    throwErrorAt (locate (position state.pos)) "unexpected text in a Triton body"
+  let failure := (state.allErrors[0]?.map (·.1)).orElse fun _ => if context.atEnd state.pos then none else some state.pos
+  if let some pos := failure then
+    -- The text is a statement of Python; the grammar has no form for it.
+    let line := (lines.toPosition pos).line
+    let text := String.Pos.Raw.extract generated (lines.lineStart line) (lines.lineStart (line + 1))
+    let column := (String.Pos.Raw.extract generated (lines.lineStart line) pos).length
+    let token? := (PythonReader.tokens text).find? fun token => token.start ≤ column && column < token.stop
+    match token? with
+    | some token =>
+        if token.start > 0 then
+          throwErrorAt (locate (position pos)) s!"the DSL does not read `{token.name}` here"
+        -- The statement before this line has no form.
+        let before := lines.lineStart (line - 1)
+        throwErrorAt (locate (position (if line > 2 then before else pos))) "the DSL does not read this statement"
+    | none => throwErrorAt (locate (position (lines.lineStart line))) "the DSL does not read this statement"
   let parsed := state.stxStack.back
   if let .error (statement, message) := requireSeparated (fun pos => (lines.toPosition pos).line) parsed then
     throwErrorAt (locate (position (statement.getPos?.getD ⟨0⟩))) "{message}"
@@ -164,7 +177,6 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed
     | throwErrorAt raw "expected a complete Triton body"
   -- A scalar of the header is a run-time argument, not the Lean value of its name.
-  let arguments := headerArguments stx
   let scalars := (arguments.filter fun argument => argument[2].getNumArgs == 0).map (·[0].getId)
   let targets := (stmts.toList.flatMap fun st => assignedNames st.raw).eraseDups
   let read := (stmts.toList.flatMap fun st => identifiers st.raw).eraseDups

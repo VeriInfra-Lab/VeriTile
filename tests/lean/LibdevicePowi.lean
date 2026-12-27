@@ -34,25 +34,25 @@ example : sourceNegative.surfaceBody =
     [.assign .real [] "y" (.compute (.alg .fp32
       (.libdevicePowi .nil (.castFloat .real .real (.const 2.0)) (.constInt (-2)))))] := rfl
 
-/-- error: tl.extra.cuda.libdevice.pow: integer exponent must fit the native int32 overload -/
+/-- error: libdevice.pow: integer exponent must fit the native int32 overload -/
 #guard_msgs in
 example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), 2147483648)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
+/-- error: libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
 #guard_msgs in
 example (n : Nat) : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), n)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: integer-power overload requires an fp32 or fp64 base; cast the source operand explicitly -/
+/-- error: libdevice.pow: integer-power overload requires an fp32 or fp64 base; cast the source operand explicitly -/
 #guard_msgs in
 example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float16), 2)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
+/-- error: libdevice.pow: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
 #guard_msgs in
 example (n : Nat) : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(n, 2)

@@ -269,7 +269,7 @@ def unknownStoreHint (out : RegionName) : ComputeKernel := triton (out : *fp32) 
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="unknown")
 }
 
-/-- error: tl.store: duplicate `eviction_policy=` kwarg -/
+/-- error: tl.store: multiple values for argument 'eviction_policy' -/
 #guard_msgs in
 def duplicateStoreHint (out : RegionName) : ComputeKernel := triton (out : *fp32) {
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="evict_first", eviction_policy="evict_last")

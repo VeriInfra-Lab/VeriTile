@@ -72,7 +72,8 @@ private def call? (raw : Syntax) : Option (Name × Syntax) := do
     if text.length>1 && text.endsWith "(" then return ((text.dropEnd 1).toString.toName,args[1]!)
   none
 private def intrinsics : List String :=
-  ["tl.maximum","tl.minimum","tl.extra.cuda.libdevice.tanh","tl.extra.cuda.libdevice.erf"]
+  ["tl.maximum","tl.minimum","tl.extra.cuda.libdevice.tanh","tl.extra.cuda.libdevice.erf",
+   "libdevice.tanh","libdevice.erf"]
 private partial def validateExpression (functions : Functions) (constants : List Name)
     (parameter : Name) (stack : List Name) (raw : Syntax) : TermElabM Unit := do
   if raw.isAtom && raw.getAtomVal.contains '$' then throwError "Lean expressions cannot occur in copied helpers"

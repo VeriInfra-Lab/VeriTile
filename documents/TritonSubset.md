@@ -402,6 +402,40 @@ or a proof does when it states the program that a kernel becomes, and so does a
 Lean `macro` that makes a kernel. `scripts/convert_source_text.py` rewrites
 bodies in the older spelling.
 
+### Calls
+
+A call is read as Python reads it. `VeriTile/Triton/DSL/Signatures.lean` holds
+one table with the parameters of every function, method and loop iterator of
+Triton 3.7.1 that the DSL supports: their names, order, defaults and the method
+form. The arguments of a call are bound to it, so every spelling of a call is
+the same kernel, and a wrong call has Python's error: a missing argument, too
+many, one given twice, an unknown keyword (`tests/lean/CallSpellings.lean`):
+
+| Also written | Is |
+|---|---|
+| `tl.sum(m, 1)`, `tl.sum(axis=1, input=m)`, `m.sum(1)`, `m.sum(axis=1, keep_dims=False)` | `tl.sum(m, axis=1)` |
+| `m.sum(1).sum(0)`, `(tl.load(X + o)).sum()`, `t[0].sum(0)` | the call with its operand in place |
+| `x.reshape(2, 8)`, `tl.reshape(x, (2, 8))` | `tl.reshape(x, [2, 8])` |
+| `m.T` | `tl.trans(m)` |
+| `tl.math.exp(x)`, `triton.language.exp(x)` | `tl.exp(x)` |
+| `tl.extra.cuda.libdevice.tanh(x)` | `libdevice.tanh(x)` |
+| `p.load()`, `p.store(x)` | `tl.load(p)`, `tl.store(p, x)` |
+| `tl.load(p, None, None)`, `boundary_check=None` | `tl.load(p)` |
+| `tl.arange(0, end=8)`, `tl.range(8, step=2)`, `for (i) in range(8):` | `tl.arange(0, 8)`, `tl.range(0, 8, 2)`, `for i in range(8):` |
+| `print("x", x)` | `tl.device_print("x", x)`, which has no effect on the result |
+| `max(a, b, c)` | `max(max(a, b), c)` |
+| `a, b = m.shape`, `m.shape[-1]`, `len(m.shape)` | the lengths of `m` |
+| `t = [a, b]`, `t = (a,)` | a tuple |
+
+A name that `triton.language` does not have, a name that it has and the DSL does
+not support, a name that is no method of a tensor and a function of Python each
+have their own error. A statement that a kernel cannot have (`try`, `with`,
+`break`, `continue`, `def`, `class`, `return x`, an assignment to `x[0]`, …) is
+rejected by its name, and a string that is not closed is reported on its line
+(`tests/lean/PythonStatements.lean`).
+
+### Spellings that Triton rejects
+
 Spellings that Triton 3.7.1 rejects and that would change the kernel are
 rejected here too (`tests/lean/TritonOnlySpellings.lean`):
 
@@ -1132,13 +1166,12 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   it in `standard.py` as that jit function, so it accepts fp32 and fp64
   operands only and equals the explicit spelling
 - `tl.sqrt`
-- `libdevice.tanh`
-- `tl.sin`, `tl.math.sin`
+- `libdevice.tanh`, `libdevice.erf`
+- `tl.sin`
 - `tl.cos`
 - `libdevice.tan`, `libdevice.atan`, `libdevice.cosh`, `libdevice.sinh`
   (the `tl.` spellings do not exist in Triton and are rejected)
 - `tl.erf`
-- `tl.extra.cuda.libdevice.erf`
 - `tl.log2` (Real semantics: `tl.log(x) / log(2)`)
 - `tl.exp2` (Real semantics: `tl.exp(x * log(2))`)
 - `tl.abs`
@@ -1148,8 +1181,8 @@ the input dtype (an fp16 or bf16 tile stays narrow, as in Triton 3.7.1); on an
 integer input it is desugared to `tl.where(x < 0, 0 - x, x)` over exact
 integers, so `abs` of the minimum `int32` is not wrapped (see the integer
 width note above).
-The `tl.math.*` namespace and `tl.extra.cuda.libdevice.*` aliases lower to
-the same mathematical operator at the algorithm layer; they are not proofs
+A name of `tl.math` is the name of `tl`. A function of `libdevice` has the
+meaning of the mathematical function at the algorithm layer; that is no proof
 of CUDA libdevice's bit-level approximation, which belongs to the
 ComputeCorrect gap contract path (#1).
 
@@ -2361,18 +2394,25 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `//`, `%` and `tl.cdiv` on Bools, `tl.min` of a Bool tensor, `tl.atomic_add` of a Bool, a Bool `other=` for a load of another type | Arithmetic with a Bool as a number. | `.to(tl.int32)` first; the number `1` for `other=True` |
 | Arithmetic whose operands are all Python constants, written with a Bool, a function or `**`: `True + 1`, `tl.add(1, 1)`, `2 ** 3`, `min(1, True)`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, and `//`, `%` and `tl.cdiv` of integers. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
-| `max`, `min` of more than two values | The builtin is read with two operands. | `max(max(a, b), c)` |
 | `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |
 | `X and c`, `X or c`, `not X` on a pointer; `tl.add(i, X)`; `tl.to_tensor(X)`; `X.to(tl.int64)` | A pointer is a region and an offset, not a number. | `X + i` in place |
-| `x.shape` and `x.dtype` as a value (`s = x.shape`) | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]`, `x.to(y.dtype)` |
+| `x.shape` and `x.dtype` as a value (`s = x.shape`, `t = x.dtype`) | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]` or `a, b = x.shape`; `x.to(y.dtype)` |
 | `tl.expand_dims` with several axes or `True` as the axis | One axis is inserted at a time. | one call for each axis |
 | `return_indices=True` on an integer tensor | The reduction that returns both results is defined on floating tensors. | `tl.max(i, axis)` and `tl.argmax(i, axis)` |
 | `tl.sum` of integers over every axis with `keep_dims=True` | The integer reductions remove their axis; the added axes are written for one axis. | `tl.expand_dims` on the result |
 | `tl.unsqueeze(x, dim)` with an axis beyond the rank | Triton appends one axis however large the number is. | the axis `-1` |
-| A statement that starts with a bracket and assigns nothing: `(x + 1)` alone on a line | It has no effect. | delete it |
-| `.T` after an expression: `tl.exp(x).T` | `x.T` is read as one name. | assign it to a variable first |
+| A line that is an expression and no call, `(x + 1)`, `5`, `...`, `X`, and an annotation without a value, `x: int` | It has no effect. | delete it |
+| `r = x,` | A tuple of one element. | `r = (x,)` |
+| `a, c = 1.0, 2.0, 3.0`, and `a, b = x.shape` of a tensor of rank 3 | Triton drops the values that have no name. | the same number of names and values |
+| `x is 1`, `b is False` | `is` is read before `None` only. | `==` |
+| `tl.sum(m, True)`, a Bool as an axis | Python reads it as the axis 1. | the number |
+| `range(0, stop=4)`, `range(0, 4, 1, 3)` | Triton ignores the arguments of `range` that it does not know. | one, two or three arguments by position |
+| `isinstance`, `getattr`, `hasattr` | They ask Triton's compiler about its own objects. | |
+| `math.pi`, `math.ceil(n / 2)` and the other names of `math` in a body | Python computes them before the kernel exists. | the number, or a `let` before the block |
+| `tl.inline_asm_elementwise` | Only `add.u32` has a meaning in the model, in the body of `with_triton_signature` and `with_triton_call`. | the operation in Triton |
 | A runtime argument annotated `tl.constexpr` in the body (`r: tl.constexpr = n`) | The value is not known when the kernel is read. | drop the annotation |
-| `tl.extra.cuda.libdevice.pow` with a runtime integer exponent, `libdevice.erf` and `libdevice.llrint` without the full name | The first has no definition in the model; the other two are read under their full name only. | `.to(tl.float32)` on the exponent; `tl.extra.cuda.libdevice.erf` |
+| `tl.extra.cuda.libdevice.pow` with a runtime integer exponent | It has no definition in the model. | `.to(tl.float32)` on the exponent |
+| The functions of `libdevice` other than `atan`, `cosh`, `erf`, `exp`, `expm1`, `finitef`, `isfinited`, `llrint`, `log`, `log1p`, `pow`, `rsqrt`, `sinh`, `tan` and `tanh` | They have no definition in the model. | |
 | A call in which one argument calls an atomic and another reads memory, when a keyword parameter is given by position or a positional one by keyword: `tl.atomic_add(I + tl.load(I), 1, tl.atomic_xchg(I, 2) > 0)` | Triton evaluates the keyword arguments of a call first, then the positional ones; the DSL would evaluate them in another order. | assign the arguments to variables first |
 | `propagate_nan=True` in place of `propagate_nan=tl.PropagateNan.…`, `sanitize_overflow` by position | The argument has another type than Triton documents. | the documented spelling |
 

@@ -1,14 +1,14 @@
 import VeriTile.Triton.DSL.Syntax
+import VeriTile.Triton.DSL.PythonReader
 import VeriTile.Triton.DSL.PythonSyntaxText
 
-/-! Calls of `triton.language` functions with the arguments spelled as Python
-allows: by keyword (`tl.exp(x=a)`), keyword parameters by position
-(`tl.load(p, mask, 0.0)`), and a shape as a tuple (`tl.zeros((4, 2), t)`).
+/-! Calls in the internal form that are spelled as Python allows and not as the
+grammar has them.
 
-The grammar has one form for each function. A call that no form reads is
-parsed here with a free argument list, bound to the parameters of the
-function as Python binds them, and written back in the form the grammar
-reads. -/
+`PythonReader` writes every call of a `triton { … }` body in the form of the
+grammar before the body is parsed. A pasted body goes through passes that read
+its syntax, so its calls are parsed first, here with a free argument list, and
+written in the form of the grammar by the same reader. -/
 
 namespace VeriTile.Triton.DSL
 open Lean Elab Term
@@ -16,251 +16,111 @@ open Lean Elab Term
 syntax tritonDType : tritonMethodArg
 syntax ident "=" "(" tritonExpr,*,? ")" : tritonMethodArg
 syntax ident "=" "[" tritonExpr,* "]" : tritonMethodArg
+syntax ("propagate_nan=")? "tl.PropagateNan.ALL" : tritonMethodArg
+syntax ("propagate_nan=")? "tl.PropagateNan.NONE" : tritonMethodArg
 
-/-- `python_calls "tl.exp(" …`: the free argument list for these functions. Its
-priority is below `low`, which some forms of the grammar have. -/
-macro "python_calls " heads:str* : command => do
-  let commands ← heads.mapM fun head => do
-    let word := String.ofList (head.getString.toList.filter Char.isAlphanum)
-    let name := mkIdent (Name.mkSimple ("tritonPythonCall_" ++ word))
-    `(syntax (name := $name) (priority := 10) $head:str tritonMethodArg,+ ","? ")" : tritonExpr)
-  return ⟨mkNullNode commands⟩
+/-- A free argument list for each function of `Signatures`. The priority of an
+expression is below `low`, which some forms of the grammar have; that of a
+statement is above an expression as a statement, which reads the same text. -/
+elab "declare_python_calls" : command => do
+  let declare (head : String) (function : Signatures.Function) : Command.CommandElabM Unit := do
+    if function.parameters.isEmpty then return
+    let word := String.ofList (head.toList.map fun c => if c.isAlphanum then c else '_')
+    let literal := Syntax.mkStrLit head
+    let atomic := function.name.startsWith "atomic_"
+    if function.result == .value then
+      let name := mkIdent (Name.mkSimple ("tritonPythonCall_" ++ word))
+      Command.elabCommand (← `(syntax (name := $name) (priority := 10) $literal:str tritonMethodArg,* ","? ")" : tritonExpr))
+    if function.result == .none || atomic then
+      let name := mkIdent (Name.mkSimple ("tritonPythonCallStatement_" ++ word))
+      Command.elabCommand (← `(syntax (name := $name) (priority := 11) $literal:str tritonMethodArg,* ","? ")" : tritonStmt))
+  for function in Signatures.functions do
+    -- The two calls on a tensor descriptor are read as calls of a name.
+    if function.name.endsWith "_tensor_descriptor" && function.name != "make_tensor_descriptor" then continue
+    declare s!"tl.{function.name}(" function
+    if Signatures.mathNames.contains function.name then declare s!"tl.math.{function.name}(" function
+  for function in Signatures.deviceFunctions do
+    declare s!"libdevice.{function.name}(" function
+    declare s!"tl.extra.cuda.libdevice.{function.name}(" function
 
-python_calls "tl.exp(" "tl.exp2(" "tl.log(" "tl.log2(" "tl.sqrt(" "tl.sqrt_rn(" "tl.rsqrt(" "tl.sin(" "tl.cos("
-  "tl.erf(" "tl.floor(" "tl.ceil(" "tl.abs(" "tl.sigmoid(" "tl.load(" "tl.zeros(" "tl.full(" "tl.broadcast_to("
-  "tl.where(" "tl.maximum(" "tl.minimum(" "tl.clamp(" "tl.fma(" "tl.cdiv(" "tl.umulhi(" "tl.arange(" "tl.sum("
-  "tl.max(" "tl.min(" "tl.join(" "tl.gather(" "tl.expand_dims(" "tl.max_constancy(" "tl.make_tensor_descriptor("
-  "tl.cast(" "tl.make_block_ptr(" "tl.multiple_of(" "tl.max_contiguous("
-  "tl.atomic_xchg(" "tl.atomic_cas(" "tl.atomic_add(" "tl.atomic_max(" "tl.atomic_min(" "tl.atomic_and("
-  "tl.atomic_or(" "tl.atomic_xor("
+declare_python_calls
 
-/-- The same for the calls that are statements. The priority is above that of
-an expression as a statement, which reads the same text. -/
-macro "python_call_statements " heads:str* : command => do
-  let commands ← heads.mapM fun head => do
-    let word := String.ofList (head.getString.toList.filter Char.isAlphanum)
-    let name := mkIdent (Name.mkSimple ("tritonPythonCallStatement_" ++ word))
-    `(syntax (name := $name) (priority := 11) $head:str tritonMethodArg,+ ","? ")" : tritonStmt)
-  return ⟨mkNullNode commands⟩
-
-python_call_statements "tl.store(" "tl.atomic_xchg(" "tl.atomic_cas(" "tl.atomic_add(" "tl.atomic_max("
-  "tl.atomic_min(" "tl.atomic_and(" "tl.atomic_or(" "tl.atomic_xor("
+/-- The names bound by `d = tl.make_tensor_descriptor(…)`, at any depth. A
+method of such a name is a tensor-descriptor method, not a tensor member. -/
+partial def tensorDescriptorNames (stx : Syntax) : List String :=
+  match stx with
+  | .node _ _ args =>
+      let here :=
+        if args.size ≥ 3 && args[0]!.isIdent &&
+            (args.any fun a => a.getKind == ``tritonMakeTensorDescriptor ||
+              a.getKind == ``tritonMakeTensorDescriptorPositional ||
+              a.getKind == `VeriTile.Triton.DSL.tritonPythonCall_tl_make_tensor_descriptor_) then
+          [args[0]!.getId.eraseMacroScopes.toString]
+        else []
+      here ++ args.toList.flatMap tensorDescriptorNames
+  | _ => []
 
 namespace PythonCallForms
 
-/-- How the grammar reads one parameter. -/
-inductive Style where
-  /-- By position, required. -/
-  | position
-  /-- By position, a shape: written `[…]`. -/
-  | shape
-  /-- By keyword, required. -/
-  | keyword
-  /-- By keyword, a tuple: written `name=(…)`. -/
-  | tuple
-  /-- By keyword, optional. -/
-  | option
-  deriving BEq
-
-structure Parameter where
-  name : String
-  style : Style
-
-private def parameters (required : String) (options : String := "") : List Parameter :=
-  let words (text : String) := (text.splitOn " ").filter (!·.isEmpty)
-  (words required).map (fun word =>
-    if word.startsWith "[" then ⟨((word.drop 1).dropEnd 1).toString, .shape⟩
-    else if word.endsWith "=()" then ⟨(word.dropEnd 3).toString, .tuple⟩
-    else if word.endsWith "=" then ⟨(word.dropEnd 1).toString, .keyword⟩
-    else ⟨word, .position⟩) ++
-  (words options).map (⟨·, .option⟩)
-
-/-- The parameters of the functions above, in the order of Triton 3.7.1. -/
-def signature? (head : String) : Option (List Parameter) :=
-  if ["tl.exp(", "tl.exp2(", "tl.log(", "tl.log2(", "tl.sqrt(", "tl.sqrt_rn(", "tl.rsqrt(", "tl.sin(", "tl.cos(",
-      "tl.erf(", "tl.floor(", "tl.ceil(", "tl.abs(", "tl.sigmoid("].contains head then some (parameters "x")
-  else match head with
-    | "tl.load(" => some (parameters "pointer"
-        "mask other boundary_check padding_option cache_modifier eviction_policy volatile")
-    | "tl.store(" => some (parameters "pointer value" "mask boundary_check cache_modifier eviction_policy")
-    | "tl.atomic_cas(" => some (parameters "pointer cmp val" "sem scope")
-    | "tl.atomic_xchg(" | "tl.atomic_add(" | "tl.atomic_max(" | "tl.atomic_min(" | "tl.atomic_and("
-    | "tl.atomic_or(" | "tl.atomic_xor(" => some (parameters "pointer val" "mask sem scope")
-    | "tl.zeros(" => some (parameters "[shape] dtype=")
-    | "tl.full(" => some (parameters "[shape] value dtype=")
-    | "tl.where(" => some (parameters "condition x y")
-    | "tl.maximum(" | "tl.minimum(" => some (parameters "x y" "propagate_nan")
-    | "tl.clamp(" => some (parameters "x min max" "propagate_nan")
-    | "tl.fma(" => some (parameters "x y z")
-    | "tl.cdiv(" => some (parameters "x div")
-    | "tl.umulhi(" => some (parameters "x y")
-    | "tl.arange(" => some (parameters "start end")
-    | "tl.sum(" => some (parameters "input" "axis keep_dims dtype")
-    | "tl.max(" | "tl.min(" => some (parameters "input"
-        "axis return_indices return_indices_tie_break_left keep_dims")
-    | "tl.join(" => some (parameters "a b")
-    | "tl.gather(" => some (parameters "src index axis")
-    | "tl.expand_dims(" => some (parameters "input axis")
-    | "tl.max_constancy(" | "tl.multiple_of(" | "tl.max_contiguous(" => some (parameters "input [values]")
-    | "tl.make_block_ptr(" => some (parameters
-        "base= shape=() strides=() offsets=() block_shape=() order=()")
-    | "tl.make_tensor_descriptor(" => some (parameters "base [shape] [strides] [block_shape]" "padding_option")
-    | "tl.cast(" => some (parameters "input dtype" "fp_downcast_rounding bitcast")
-    | _ => none
-
-/-- A shape argument in the grammar's spelling: a tuple or a list as `[…]`,
-and `x.shape` as `[x.shape]`, which is read where the shape of `x` is known. -/
-private def shapeText (text : String) : String :=
-  let text := text.trimAscii.toString
-  if text.startsWith "(" && text.endsWith ")" then
-    let inner := ((text.drop 1).dropEnd 1).toString.trimAscii.toString
-    if inner.endsWith "," then "[" ++ (inner.dropEnd 1).toString ++ "]"
-    else if inner.isEmpty || inner.contains ',' then "[" ++ inner ++ "]" else text
-  else if text.endsWith ".shape" then "[" ++ text ++ "]"
-  else text
-
-/-- `name=value`, when an argument is a keyword argument. -/
-private def keyword? (text : String) : Option (String × String) :=
-  let name := String.ofList (text.toList.takeWhile fun c => c.isAlphanum || c == '_')
-  let rest := (text.drop name.length).toString.trimAsciiStart.toString
-  if !name.isEmpty && rest.startsWith "=" && !rest.startsWith "==" then
-    some (name, (rest.drop 1).toString.trimAscii.toString)
-  else none
-
-def isCall (raw : Syntax) : Bool :=
+private def isCall (raw : Syntax) : Bool :=
   match raw.getKind with
   | .str _ name => name.startsWith "tritonPythonCall"
   | _ => Bool.false
 
-/-- The same call in the form the grammar reads. -/
-def bind (raw : Syntax) : Except String String := do
-  let head := raw[0].getAtomVal.trimAscii.toString
-  let shown := (head.dropEnd 1).toString
-  let arguments := (raw[1].getSepArgs.toList.map fun arg =>
-    (PythonSyntaxText.render arg).trimAscii.toString)
-  if head == "tl.broadcast_to(" then
-    let input :: dims := arguments | throw "tl.broadcast_to: missing a required argument: 'input'"
-    let shape := match dims with
-      | [one] => let text := shapeText one
-          if text.startsWith "[" then text else "[" ++ text ++ "]"
-      | _ => "[" ++ String.intercalate ", " dims ++ "]"
-    return head ++ input ++ ", " ++ shape ++ ")"
-  let some params := signature? head | throw s!"{shown}: this argument list is not supported"
-  let mut bound : List (String × String) := []
-  let mut next := params
-  let mut keywords := Bool.false
-  let mut positional := 0
-  for argument in arguments do
-    match keyword? argument with
-    | some (name, value) =>
-        keywords := Bool.true
-        unless params.any (·.name == name) do throw s!"{shown}: got an unexpected keyword argument '{name}'"
-        if bound.any (·.1 == name) then throw s!"{shown}: multiple values for argument '{name}'"
-        bound := bound ++ [(name, value)]
-    | none =>
-        if keywords then throw s!"{shown}: positional argument follows keyword argument"
-        let param :: rest := next | throw s!"{shown}: too many positional arguments"
-        bound := bound ++ [(param.name, argument)]
-        positional := positional + 1
-        next := rest
-  -- Triton visits the keyword arguments of a call first, then the positional
-  -- ones, each in the order they are written. An argument that is a keyword
-  -- in the call and not in the grammar, or the other way round, moves.
-  let readsMemory (value : String) : Bool :=
-    (value.splitOn "tl.atomic_").length > 1 || (value.splitOn "tl.load(").length > 1
-  let isKeyword (name : String) : Bool := params.any fun param =>
-    param.name == name && param.style != .position && param.style != .shape
-  let written := (bound.drop positional ++ bound.take positional).filter (readsMemory ·.2)
-  let inOrder := params.filterMap fun param => bound.find? (·.1 == param.name)
-  let read := (inOrder.filter (isKeyword ·.1) ++ inOrder.filter (!isKeyword ·.1)).filter (readsMemory ·.2)
-  if read != written && written.any (fun (_, value) => (value.splitOn "tl.atomic_").length > 1) then
-    throw s!"{shown}: an argument calls an atomic, and Triton evaluates these arguments in another order than \
-      the DSL (keyword arguments first, then positional ones); assign the arguments to variables first"
-  let mut out : List String := []
-  for param in params do
-    match bound.find? (·.1 == param.name) with
-    | none =>
-        unless param.style == .option do throw s!"{shown}: missing a required argument: '{param.name}'"
-    | some (_, value) =>
-        out := out ++ [match param.style with
-          | .position => value
-          | .shape => shapeText value
-          | .tuple =>
-              let value := value.trimAscii.toString
-              param.name ++ "=" ++ (if value.startsWith "[" && value.endsWith "]" then
-                "(" ++ ((value.drop 1).dropEnd 1).toString ++ ")" else value)
-          | .keyword | .option => param.name ++ "=" ++ value]
-  return head ++ String.intercalate ", " out ++ ")"
+private def word (raw : Syntax) (i : Nat) : String :=
+  let arg := raw[i]
+  if arg.isAtom then arg.getAtomVal.trimAscii.toString else ""
 
-/-- The forms that a module for pasted bodies reads by a production of its own,
-in the form of the grammar here: a shape as a tuple, the arguments of
-`tl.make_block_ptr` by position, and an assignment to two names. -/
-private def canonical (raw : Syntax) : TermElabM Syntax := do
-  -- Several productions may read one text. They stay apart unless the forms
-  -- below made them one.
-  if raw.getKind == choiceKind then
-    return if raw.getArgs.all fun other => other.structEq raw[0] then raw[0] else raw
-  let args := raw.getArgs
-  let word (i : Nat) : String := match args[i]? with
-    | some arg => if arg.isAtom then arg.getAtomVal.trimAscii.toString else ""
-    | none => ""
-  if args.size == 7 && word 1 == "," && word 3 == "=" && word 5 == "," && args[0]!.isIdent && args[2]!.isIdent then
-    let a : TSyntax `ident := ⟨args[0]!⟩
-    let b : TSyntax `ident := ⟨args[2]!⟩
-    let x : TSyntax `tritonExpr := ⟨args[4]!⟩
-    let y : TSyntax `tritonExpr := ⟨args[6]!⟩
-    return ← withRef raw `(tritonStmt| $a:ident, $b:ident = $x:tritonExpr, $y:tritonExpr)
-  let render (stx : Syntax) : String := (PythonSyntaxText.render stx).trimAscii.toString
-  let text? : Option String :=
-    if ["tl.zeros(", "tl.full("].contains (word 0) && word 1 == "(" then
-      let (dims, rest) := if word 2 == ")" then ([], args.toList.drop 3)
-        else (args[2]!.getSepArgs.toList.map render, args.toList.drop 4)
-      some (word 0 ++ "[" ++ String.intercalate ", " dims ++ "]" ++ String.join (rest.map (render · ++ " ")))
-    else if word 0 == "tl.make_block_ptr(" && word 2 == "," && word 3 == "(" then
-      let groups := (List.range args.size).filterMap fun i =>
-        if i > 2 && word (i-1) == "(" then some ("(" ++ String.intercalate ", " (args[i]!.getSepArgs.toList.map render) ++ ")") else none
-      let names := ["shape", "strides", "offsets", "block_shape", "order"]
-      if groups.length == names.length then
-        some (word 0 ++ render args[1]! ++ ", " ++
-          String.intercalate ", " ((names.zip groups).map fun (name, group) => name ++ "=" ++ group) ++ ")")
-      else none
-    else none
-  let some text := text? | return raw
-  match Parser.runParserCategory (← getEnv) `tritonExpr text with
-  | .ok parsed => return PythonSyntaxText.relocate raw parsed
-  | .error message => throwErrorAt raw "{message}"
+/-- A method call of a tensor. `x.to(t)` has forms of its own. -/
+private def isMethod (names : PythonReader.Names) (raw : Syntax) : Bool :=
+  let converts (arguments : Syntax) : Bool :=
+    arguments.getSepArgs.size > 1 || (PythonSyntaxText.render arguments).contains '='
+  if raw.getKind == ``tritonTensorMethodCall then
+    raw.getNumArgs == 6 && (raw[2].getId.eraseMacroScopes != `to || converts raw[4])
+  else if [``tritonDottedTensorMethodCall, ``tritonSourceHelperCall, ``tritonSourceIsFP64Dotted,
+      ``tritonDescriptorCall].contains raw.getKind then
+    match raw[0].getId.eraseMacroScopes.components.map toString |>.reverse with
+    | ["len"] => raw.getKind == ``tritonSourceHelperCall
+    | "to" :: _ :: _ => raw.getKind == ``tritonDottedTensorMethodCall && converts raw[2]
+    | name :: owner@(_ :: _) =>
+        Signatures.tensorMethods.contains name && !["tl", "triton", "libdevice", "triton_helpers", "math"].contains (owner.getLast?.getD "") &&
+          !(owner.length == 1 && names.descriptors.contains (owner.headD ""))
+    | _ => Bool.false
+  else Bool.false
+
+/-- A form that a module for pasted bodies declares: a shape as a tuple, or the
+arguments of `tl.make_block_ptr` by position. -/
+private def isTupleForm (raw : Syntax) : Bool :=
+  (["tl.zeros(", "tl.full("].contains (word raw 0) && word raw 1 == "(") ||
+    (word raw 0 == "tl.make_block_ptr(" && word raw 2 == "," && word raw 3 == "(")
 
 /-- Rewrite every such call inside a statement. -/
-partial def lower (raw : Syntax) : TermElabM Syntax := do
+partial def lower (names : PythonReader.Names) (raw : Syntax) : TermElabM Syntax := do
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
-  let raw := raw.setArgs (← raw.getArgs.mapM lower)
-  -- `x.to(dtype=t)` is `x.to(t)`.
-  let method? : Option (String × Syntax) :=
-    if raw.getKind == ``tritonDottedTensorMethodCall then some (toString raw[0].getId.eraseMacroScopes, raw[2])
-    else if raw.getKind == ``tritonTensorMethodCall then
-      some ((PythonSyntaxText.render raw[0]).trimAscii.toString ++ "." ++ toString raw[2].getId.eraseMacroScopes, raw[4])
-    else none
-  if let some (callee, arguments) := method? then
-    if callee.endsWith ".to" then
-      if let [argument] := arguments.getSepArgs.toList then
-        if let some ("dtype", value) := keyword? (PythonSyntaxText.render argument) then
-          match Parser.runParserCategory (← getEnv) `tritonExpr (callee ++ "(" ++ value ++ ")") with
-          | .ok parsed => return PythonSyntaxText.relocate raw parsed
-          | .error message => throwErrorAt raw "{message}"
-  let raw ← canonical raw
-  unless isCall raw do return raw
-  let category := match raw.getKind with
-    | .str _ name => if name.startsWith "tritonPythonCallStatement" then `tritonStmt else `tritonExpr
-    | _ => `tritonExpr
-  match bind raw with
+  let raw := raw.setArgs (← raw.getArgs.mapM (lower names))
+  -- Several productions may read one text. They stay apart unless the calls in
+  -- them made them one.
+  if raw.getKind == choiceKind then
+    return if raw.getArgs.all fun other => other.structEq raw[0] then raw[0] else raw
+  if raw.getNumArgs == 7 && word raw 1 == "," && word raw 3 == "=" && word raw 5 == "," &&
+      raw[0].isIdent && raw[2].isIdent then
+    let a : TSyntax `ident := ⟨raw[0]⟩
+    let b : TSyntax `ident := ⟨raw[2]⟩
+    let x : TSyntax `tritonExpr := ⟨raw[4]⟩
+    let y : TSyntax `tritonExpr := ⟨raw[6]⟩
+    return ← withRef raw `(tritonStmt| $a:ident, $b:ident = $x:tritonExpr, $y:tritonExpr)
+  unless isCall raw || isMethod names raw || isTupleForm raw do return raw
+  let statement := raw.getKind == ``tritonDescriptorCall ||
+    (raw.getKind.toString.splitOn "tritonPythonCallStatement").length > 1
+  match PythonReader.rewriteCall names statement (PythonSyntaxText.render raw) with
   | .error message => throwErrorAt raw "{message}"
   | .ok text =>
-      match Parser.runParserCategory (← getEnv) category text with
+      match Parser.runParserCategory (← getEnv) (if statement then `tritonStmt else `tritonExpr) text with
       | .ok parsed =>
           if isCall parsed then
             throwErrorAt raw "the call `{text}` has an argument the DSL does not read there"
           return PythonSyntaxText.relocate raw parsed
-      | .error message => throwErrorAt raw "{message}"
+      | .error _ => throwErrorAt raw "the DSL does not read the call `{text}`"
 
 end PythonCallForms
 end VeriTile.Triton.DSL

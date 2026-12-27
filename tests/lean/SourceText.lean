@@ -380,7 +380,7 @@ def twoBases (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   p = tl.make_block_ptr(X, base=5, shape=[4], strides=[1], offsets=[0], block_shape=[4])
 }
 
-/-- error: a new line or `;` is missing before this statement -/
+/-- error: an operator or the end of the statement is missing before `y` -/
 #guard_msgs (error) in
 def oneLine : ComputeKernel := triton {
   x = 1 y = 2
@@ -469,6 +469,8 @@ elab "#rejects_source " source:str message:str : command => do
 #rejects_source "def a := with_triton_signature signature in triton { «partial» = 1 }" "without `«»`"
 
 #rejects_source "def a := with_triton_signature signature in triton {\n  z = 5\n  -2\n}" "a statement starts with a name"
+#rejects_source "def a := with_triton_signature signature in triton {\n  y = 1.0 z = y\n}" "the end of the statement is missing before `z`"
+#rejects_source "def a := with_triton_signature signature in triton {\n  value = 11.0 if a > 0\n}" "a conditional expression needs `else`"
 
 /-! A name that the kernel assigns is a variable, so it is no length. -/
 

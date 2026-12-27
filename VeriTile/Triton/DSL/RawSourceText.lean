@@ -1,4 +1,5 @@
 import Lean
+import VeriTile.Triton.DSL.PythonReader
 namespace VeriTile.Triton.DSL.RawSourceText
 open Lean Parser
 
@@ -112,8 +113,10 @@ private def absentMark? (context : ParserContext) (pos : String.Pos.Raw) : Optio
   return none
 
 /-- Read a body up to its closing brace. With `checked`, text that Triton
-source does not have is an error at its position. -/
-private partial def scan (checked : Bool) (depth : Nat) (quote : Option Char)
+source does not have is an error at its position. A string that is not closed
+ends with its line, so that the end of the body is found; `quote` has its
+delimiter and its place. -/
+private partial def scan (checked : Bool) (depth : Nat) (quote : Option (Char × String.Pos.Raw))
     (escaped lineComment : Bool) : ParserFn := fun context state => Id.run do
   let pos := state.pos
   if context.atEnd pos then return state.mkUnexpectedError "unterminated Triton source body"
@@ -122,18 +125,24 @@ private partial def scan (checked : Bool) (depth : Nat) (quote : Option Char)
   let next := context.get nextPos
   let advance := state.setPos nextPos
   if lineComment then return scan checked depth none false (ch != '\n') context advance
-  if let some delimiter := quote then
+  if let some (delimiter, start) := quote then
     if escaped then return scan checked depth quote false false context advance
+    if ch=='\n' then
+      if checked then return state.mkUnexpectedErrorAt "this string is not closed on its line" start
+      return scan checked depth none false false context advance
     if ch=='\\' then return scan checked depth quote true false context advance
     return scan checked depth (if ch==delimiter then none else quote) false false context advance
   if ch=='#' then return scan checked depth none false true context advance
   if ch=='"' || ch=='\'' then
     let third := context.next nextPos
     if next==ch && context.get third==ch then
-      let after := scanTriple ch false context (state.setPos (context.next third))
-      if after.hasError then return after
+      let opened := state.setPos (context.next third)
+      let after := scanTriple ch false context opened
+      if after.hasError then
+        if checked then return state.mkUnexpectedErrorAt "this string is not closed: three quotes are missing at its end" pos
+        return scan checked depth none false false context opened
       return scan checked depth none false false context after
-    return scan checked depth (some ch) false false context advance
+    return scan checked depth (some (ch, pos)) false false context advance
   if checked then
     if let some message := absentMark? context pos then return state.mkUnexpectedErrorAt message pos
     if ch=='t' || ch=='s' || ch=='f' then
@@ -309,7 +318,6 @@ private def cleanLine (line : String) (reading : Reading) : Except String (Strin
         out:=out.push '"'
       else
         out:=out.push ch
-        if (ch=='-' || ch=='/') && next==some '-' then out:=out.push ' '
         if ch=='.' && numeric && !(next.any Char.isDigit) then out:=out.push '0'
         if ['(','[','{'].contains ch then nesting:=nesting+1
         if [')',']','}'].contains ch then nesting:=nesting-1
@@ -447,11 +455,10 @@ private partial def pythonLogicalLines (input : List Char) (lines : Array Line :
         match tail with
         | '\n' :: rest => space rest
         | _ => fail "unsupported backslash outside Python string"
-      else if c == '-' && tail.head? == some '-' then
-        -- Prevent Lean's line-comment lexer from swallowing Python x--y.
-        spaced "- " "-"
+      else if !lean && ['-','+','~'].contains c && text.back?.any ("=<>+-*/%&|^~".toList.contains ·) then
+        -- A sign after an operator. Lean has tokens such as `--` and `=~`.
+        pythonLogicalLines tail lines indent (text ++ " " ++ c.toString) brackets Bool.false left joined
       else if c == '!' && tail.head? == some '=' then spaced " !" "= "
-      else if c == '<' && tail.head? == some '-' then spaced "< " "-"
       else if c == '.' && !lean && operand.length < text.length && endsOperand operand && nameFollows inBrackets tail then
         pythonLogicalLines tail lines indent (operand.push c) brackets Bool.false left joined
       else if ['(','[','{'].contains c then
@@ -760,6 +767,10 @@ mutual
     let mut out := #[(header++" {",line.left)]++inner
     let mut next := next
     let mut closing := "}"
+    unless text.startsWith "if " do
+      if let some other := lines[next]? then
+        if other.indent == line.indent && other.text == "else:" then
+          throw ("Triton 3.7.1 has no `else` after a loop", other.left)
     if text.startsWith "if " then
       if let some branch := lines[next]? then
         if branch.indent==line.indent then
@@ -830,97 +841,6 @@ private def align (text : String) (source : Array Char) (start : Nat) : Array Na
     before := ch
   return out
 
-/-- A token of a line, and the byte of the line it starts at. -/
-private structure Token where
-  text : String
-  start : Nat
-  deriving Inhabited
-
-private def Token.isWord (t : Token) : Bool :=
-  t.text.front.isAlphanum || t.text.front == '_' || t.text.front == '«' || t.text.front.val > 127
-
-/-- The words, the strings and the single marks of a line. -/
-private def tokens (text : String) : Array Token := Id.run do
-  let characters := text.toList.toArray
-  let word (c : Char) := c.isAlphanum || c == '_' || c.val > 127
-  let mut out := #[]
-  let mut i := 0
-  let mut start := 0
-  while i < characters.size do
-    let ch := characters[i]!
-    let mut j := i + 1
-    if word ch then
-      while characters[j]?.any word do j := j + 1
-    else if ch == '"' then
-      while characters[j]?.any (· != '"') do
-        j := if characters[j]! == '\\' then j + 2 else j + 1
-      j := j + 1
-    let token := String.ofList (characters.extract i j).toList
-    unless ch.isWhitespace do out := out.push ⟨token, start⟩
-    start := start + token.utf8ByteSize
-    i := j
-  return out
-
-/-- The number of tokens of the target, for an assignment and for the header of
-a `for` loop; 0 for another statement. -/
-private def targetTokens (line : Array Token) : Nat := Id.run do
-  let loop := line[0]?.any (·.text == "for")
-  if !loop && line[0]?.any (fun t => ["if", "elif", "else", "while"].contains t.text) then return 0
-  let mut depth := 0
-  let mut annotation : Option Nat := none
-  let mut target := 0
-  for i in [0:line.size] do
-    let mark (k : Nat) := (line[k]?.map Token.text).getD ""
-    let adjacent (k : Nat) := line[k]!.start + 1 == (line[k+1]?.map Token.start).getD 0
-    let text := mark i
-    if ["(", "[", "{"].contains text then depth := depth + 1
-    else if [")", "]", "}"].contains text then depth := depth - 1
-    else if depth == 0 then
-      if loop then
-        if text == "in" then return i
-      else if text == ":" && annotation.isNone then annotation := some i
-      else if text == "=" && !(mark (i+1) == "=" && adjacent i) then
-        let before := if i > 0 && adjacent (i-1) then mark (i-1) else ""
-        let shift := i > 1 && adjacent (i-2) && mark (i-2) == before
-        unless before == "=" || before == "!" || ((before == "<" || before == ">") && !shift) do
-          target := annotation.getD i
-          if annotation.isSome then return target
-  return target
-
-/-- What is wrong with the words and the target of a line, and the token it is
-about. Lean's grammar reads a keyword of Python that Lean does not have as a
-name. -/
-private def lineError? (line : Array Token) : Option (String × Nat) := Id.run do
-  let text (i : Nat) := (line[i]?.map Token.text).getD ""
-  let keyword (i : Nat) := pythonKeywords.contains (text i)
-  let constant (i : Nat) := ["None", "True", "False"].contains (text i)
-  let operandEnd (i : Nat) := constant i || [")", "]", "}", "."].contains (text i) ||
-    (line[i]?.any (fun t => t.isWord || t.text.front == '"') && !keyword i)
-  let name (i : Nat) := some (s!"`{text i}` is a keyword of Python, not a name", i)
-  let target := targetTokens line
-  let first := if text 0 == "for" then 1 else 0
-  for i in [first:target] do
-    if keyword i then return name i
-    if text i == "[" && (i == first || !operandEnd (i-1)) then
-      return some ("Triton 3.7.1 assigns to no list of names; write `a, b = …`", i)
-  for i in [0:line.size] do
-    unless keyword i do continue
-    let word := text i
-    let equals := text (i+1) == "=" &&
-      !(text (i+2) == "=" && line[i+2]!.start == line[i+1]!.start + 1)
-    if equals || (i > 0 && text (i-1) == ".") then return name i
-    if constant i || word == "not" then continue
-    if ["lambda", "yield", "await"].contains word then
-      return some (s!"`{word}` is a keyword of Python, not a name, and Triton 3.7.1 has no such expression", i)
-    if i == 0 then
-      if ["del", "global", "nonlocal", "import", "from", "raise", "try", "class", "async"].contains word then
-        return some (s!"Triton 3.7.1 has no `{word}` statement", i)
-      if ["as", "except", "finally"].contains word then return name i
-    else
-      let joins := ["and", "or", "in", "is", "if", "else", "for"].contains word
-      unless (joins && operandEnd (i-1)) || (word == "in" && text (i-1) == "not") do return name i
-  return none
-
 /-- What Python's grammar asks of the lines of a body and the statement parser
 of the DSL does not: Lean reads a line end as a space. -/
 private def checkLayout (raw : String) : Located Unit := do
@@ -928,7 +848,8 @@ private def checkLayout (raw : String) : Located Unit := do
   let lines ← statementLines source {python := Bool.true}
   let complete (text : String) (left : Nat) : Located Unit := do
     if let some first := text.toList.head? then
-      unless first.isAlpha || first == '_' || first == '«' || first.val > 127 || bracketTarget text do
+      unless first.isAlpha || first == '_' || first == '«' || first.val > 127 || bracketTarget text ||
+          (first == '(' && PythonReader.isCall text) do
         throw ("a statement starts with a name; continue an expression inside brackets or after a backslash", left)
     if ["and", "or", "not", "in", "is"].contains (firstWord text) then
       throw ("a statement starts with a name; continue an expression inside brackets or after a backslash", left)
@@ -939,6 +860,7 @@ private def checkLayout (raw : String) : Located Unit := do
         throw ("this statement is not complete; continue an expression inside brackets or after a backslash", left)
   for i in [0:lines.size] do
     let line := lines[i]!
+    if let some message := PythonReader.unsupported? line.text then throw (message, line.left)
     let compound := compoundWords.contains (firstWord line.text)
     let mut inline := !compound
     if compound then
@@ -956,12 +878,12 @@ private def checkLayout (raw : String) : Located Unit := do
         if !next.joined && next.indent > line.indent then
           throw ("unexpected indentation in Triton body", next.left)
   let lines := splitInlineSuites lines
+  let characters := source.toList.toArray
   for line in lines do
-    let words := tokens line.text
-    if let some (message, i) := lineError? words then
-      let characters := source.toList.toArray
+    if let .error (message, i) := PythonReader.check line.text then
       let places := align line.text characters (characters.size - line.left)
-      throw (message, characters.size - places[words[i]!.start]?.getD (characters.size - line.left))
+      let byte := (line.text.toList.take i).foldl (fun n c => n + c.utf8Size) 0
+      throw (message, characters.size - places[byte]?.getD (characters.size - line.left))
   if lines.isEmpty then return
   let (_,after) ← suite lines 0 lines[0]!.indent
   if let some line := lines[after]? then
@@ -980,11 +902,17 @@ def normalize (raw : String) : Except String String := do
   if !python && physical.any (fun line => startsSuite line && line.contains '{' && !line.contains '#' &&
       (headerColon? line).isNone) then return source
   let lines ← (normalizeLines raw {}).mapError Prod.fst
+  -- The calls of a pasted body are read after its statements, and Lean would
+  -- read a line that starts with a bracket as a part of the one before.
+  for (text, _) in lines do
+    if text.startsWith "(" && PythonReader.isCall text then
+      throw "a statement starts with a name; write `tl.store(p, x)` for `(p).store(x)`"
   return String.intercalate "\n" (lines.toList.map Prod.fst)
 
 /-- A body in the internal form, and for each line of it the place in `raw`
-that each of its bytes comes from. -/
-def normalizeWithPositions (environment : Environment) (raw : String) :
+that each of its bytes comes from. Each call is in the form that the grammar
+has for it (`PythonReader.rewrite`). `arguments` are the names of the header. -/
+def normalizeWithPositions (environment : Environment) (arguments : List String) (raw : String) :
     Except (String × String.Pos.Raw) (String × Array (Array String.Pos.Raw)) := do
   let characters := raw.toList.toArray
   let mut offsets : Array String.Pos.Raw := #[]
@@ -999,8 +927,24 @@ def normalizeWithPositions (environment : Environment) (raw : String) :
   let token (word : String) := grammarWords.contains word || (table.find? word).isSome
   let lines ← (normalizeLines raw {python := Bool.true, token}).mapError fun (message, left) =>
     (message, place (index left))
-  let positions := lines.map fun (text,left) => (align text characters (index left)).map place
-  return (String.intercalate "\n" (lines.toList.map Prod.fst), positions)
+  let assigned := lines.toList.map fun (text,_) => PythonReader.assigned text
+  let names : PythonReader.Names :=
+    {variables := arguments ++ assigned.flatMap (·.variables), descriptors := assigned.flatMap (·.descriptors)}
+  let mut out := #[]
+  let mut positions := #[]
+  let mut fresh := 0
+  for (text,left) in lines do
+    let bytes := align text characters (index left)
+    -- `align` counts bytes, the reader characters.
+    let places := (text.toList.foldl (fun (out, byte) c => (out.push (bytes[byte]?.getD (index left)), byte + c.utf8Size))
+      (#[], 0)).1
+    let at' (i : Nat) := place (places[i]?.getD (places.back?.getD (index left)))
+    let (written, next) ← (PythonReader.rewrite names fresh text).mapError fun (message, i) => (message, at' i)
+    fresh := next
+    for line in written do
+      out := out.push line.toString
+      positions := positions.push <| line.flatMap fun (c, i) => Array.replicate c.utf8Size (at' i)
+  return (String.intercalate "\n" out.toList, positions)
 
 private def bodyFn (checked : Bool) : ParserFn := fun context state => Id.run do
   let start := state.pos
