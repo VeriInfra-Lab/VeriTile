@@ -3,7 +3,7 @@ import bench.examples.Welford.Proofs.Real
 import VeriTile.Meta.StatementAudit
 
 /-! Real execution, arithmetic and memory lemmas for FusedLayerNorm.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 namespace VeriTile.Bench.Examples.FusedLayerNormCorrect
 open VeriTile.Bench.Examples.FusedLayerNorm.Kernels

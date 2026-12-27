@@ -11,7 +11,7 @@ class MatrixExampleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         targets = [f"bench.examples.HyperConnections{side}.{part}"
-                   for side in ("Depth", "Width") for part in ("RealCorrect", "FPEquiv")]
+                   for side in ("Depth", "Width") for part in ("TritonCorrect", "FPEquiv")]
         result = subprocess.run(["lake", "build", *targets], cwd=ROOT,
                                 text=True, capture_output=True, timeout=600)
         if result.returncode:
@@ -52,7 +52,7 @@ run_cmd do
         for side in ("Depth", "Width"):
             with self.subTest(side=side):
                 self.lean(f"""
-import bench.examples.HyperConnections{side}.RealCorrect
+import bench.examples.HyperConnections{side}.TritonCorrect
 open Lean Elab Command in
 run_cmd do
   let env ← getEnv
@@ -62,6 +62,8 @@ run_cmd do
     throwError "General optimized correctness is missing"
   unless env.contains `VeriTile.Bench.Examples.HyperConnections{side}.MatrixCorrect.mhc_{side.lower()}_matrix_flat_correctness do
     throwError "General flat-memory correctness is missing"
+  unless env.contains `VeriTile.Bench.Examples.HyperConnections{side}.MatrixCorrect.mhc_{side.lower()}_matrix_triton do
+    throwError "The public correctness theorem is missing"
   if env.contains `VeriTile.Bench.Examples.HyperConnections{side}FPEquiv.mhc_{side.lower()}_matrix_equiv then
     throwError "Real correctness imported FP equivalence"
 """)

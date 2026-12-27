@@ -10,16 +10,17 @@ Lean can check and readers can inspect in the repository.
 ## Two questions a proof can answer
 
 - **Correctness:** does this kernel implement its mathematical contract?
-  The [vector addition example](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/VectorAdd/RealCorrect.lean)
-  proves a pointwise sum, termination, and preservation of memory outside
-  the output window under its stated preconditions.
+  The [vector addition example](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/VectorAdd/TritonCorrect.lean)
+  proves a pointwise sum, termination, memory safety, and preservation of
+  memory outside the output window for every standard launch.
 - **Equivalence:** do two implementations agree on observable outputs?
   [Stable softmax](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/SoftmaxStable/FPEquiv.lean)
   uses explicit numerical assumptions and guarded reduction plans;
   [fused SwiGLU](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/FusedSwiglu/FPEquiv.lean)
   uses structural composition while preserving its casts and memory contracts.
 
-The public Real statements use `Spec.Real (io ⊨ formula)`. FP equivalence
+The public correctness statements use `io ⊨[M] formula`: values are real
+numbers and integers are Triton's. FP equivalence
 uses `original ≡[M, R] candidate` with strict model certificates or admitted
 experimental rules, retaining source precision and operand domains. Older
 `RoundingModel` contracts remain separate abstract cast/store results. Lower-level `ComputeCorrect` and `ComputeRefine` surfaces remain
@@ -64,7 +65,7 @@ assumptions before interpreting a result.
 
 ## Start exploring
 
-- [Read a complete vector-add proof](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/VectorAdd/RealCorrect.lean).
+- [Read a complete vector-add proof](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/VectorAdd/TritonCorrect.lean).
 - [Inspect corpus counts and audit evidence](/VeriTile/status/).
 - [Follow the repository quick start](https://github.com/VeriInfra-Lab/VeriTile#quick-start).
 - [Browse the source and build instructions](https://github.com/VeriInfra-Lab/VeriTile).

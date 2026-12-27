@@ -12,7 +12,7 @@ import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Memory.TraceProofs
 
 /-! Real execution, arithmetic and memory lemmas for OnlineSoftmax.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 namespace VeriTile.Bench.Examples.OnlineSoftmax.Memory
 open VeriTile Triton TraceProofs RealSource

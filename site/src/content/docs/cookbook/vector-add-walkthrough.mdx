@@ -9,24 +9,27 @@ import { Code } from 'astro:components';
 import { tutorial } from '../../../lib/vector-add-tutorial';
 
 This walkthrough uses the complete, executable
-[VectorAdd showcase](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/VectorAdd/RealCorrect.lean).
+[VectorAdd showcase](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/VectorAdd/TritonCorrect.lean).
 Every excerpt below is read from the example directory at website build time.
-`Kernels.lean` contains the programs, `Proofs/Real.lean` contains the execution
-and memory lemmas, and `RealCorrect.lean` imports them for the public contract.
+`Kernels.lean` contains the programs and `TritonCorrect.lean` the public
+contract. Its proof combines `Proofs/RealCorrect.lean`, the formula with
+mathematical integers, and `Proofs/NoOverflow.lean`, the absence of integer
+overflow and of accesses outside the buffers.
 Use the complete repository when running the proof.
 
 ## 1. Choose the translation's scope
 
 <Code code={tutorial.python} lang="python" />
 
-The example is an **aligned, unmasked program tile**. Choose a positive tile
-size `B` and require each program's whole input and output window to be in
-bounds. Unlike a typical Python vector-add wrapper, it does not mask a partial
+The example is an **aligned, unmasked program tile**. The contract covers
+every *standard launch*: Triton accepts the tile size `B` (a power of two of at
+most 1048576) and each program's window ends by 2^31. Unlike a typical Python vector-add wrapper, it does not mask a partial
 last tile. The Python decorator and host launch are outside the Lean theorem.
 For a masked tail, use the separate
-[FlatVectorAdd example](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/FlatVectorAdd/RealCorrect.lean).
+[FlatVectorAdd example](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/FlatVectorAdd/TritonCorrect.lean).
 
-The Real contract interprets floating values as mathematical real numbers. Its result
+The contract interprets floating values as mathematical real numbers and
+computes integers as Triton does. Its result
 does not establish concrete IEEE-754 addition, GPU compilation, or the
 correctness of a Python host wrapper.
 
@@ -56,17 +59,29 @@ The `KernelIO₂` constructor also requires a proof that algorithm projection
 succeeds; Lean supplies it for this supported kernel. An unsupported effect
 cannot enter the contract through an empty-program fallback.
 
-The relation `addIO B ⊨ ...` quantifies over disjoint flat-memory allocations,
-program IDs, loaded input windows, and bounds. Under those conditions it
-requires **termination, the specified output values, and preservation of
+The relation `addIO B ⊨[M] ...` quantifies over disjoint flat-memory allocations,
+program IDs of standard launches, and loaded input windows. `M` is Triton's
+configuration, `debug` off or on. Under those conditions it requires
+**termination, memory safety, the specified output values, and preservation of
 every cell outside the output window**. It does not require all other memory
-or registers to start at zero. `B > 0` is an explicit theorem hypothesis.
+or registers to start at zero. The conditions of a standard launch are computed
+from the kernel and its windows, so the theorem lists no bound on `B`.
 
 ## 4. Assemble the proof
 
 <Code code={tutorial.proof} lang="lean" />
 
-The three obligations have different jobs:
+`Implements.toTriton` joins two lemmas. The first is the formula with
+mathematical integers:
+
+<Code code={tutorial.real} lang="lean" />
+
+The second says that a standard launch overflows no integer and stays inside
+its buffers:
+
+<Code code={tutorial.safely} lang="lean" />
+
+The three obligations of the first lemma have different jobs:
 
 | Helper | What it establishes |
 |---|---|
@@ -75,8 +90,8 @@ The three obligations have different jobs:
 | `addKernel_region_run` | The region model terminates, stores the pointwise sum, and preserves other cells. |
 
 The complete source proves the last obligation from a value lemma and a
-scatter-store frame lemma. `Implements.intro` transports those results to the
-public flat-memory contract. The helper proofs are necessary: the short
+scatter-store frame lemma. `Implements.intro` transports those results to flat
+memory. The helper proofs are necessary: the short
 headline is not a tactic that proves an arbitrary kernel automatically.
 
 ## 5. Run Lean and the proof audits
@@ -85,16 +100,18 @@ Install the pinned Lean toolchain using the [setup instructions](/VeriTile/refer
 then run from the repository root:
 
 ```bash
-lake build bench.examples.VectorAdd.RealCorrect bench.examples.VectorAdd.FPEquiv
-lake env lean bench/examples/VectorAdd/RealCorrect.lean
+lake build bench.examples.VectorAdd.TritonCorrect bench.examples.VectorAdd.FPEquiv
+lake env lean bench/examples/VectorAdd/TritonCorrect.lean
 ```
 
 The file includes these gates:
 
 <Code code={tutorial.gates} lang="lean" />
 
-The first rejects hidden `sorry` and additional axioms. The second checks the
-headline's project constants against the declared surface. Neither check
+<Code code={tutorial.audit} lang="lean" />
+
+The first checks the headline's project constants against the declared surface.
+The second rejects hidden `sorry` and additional axioms. Neither check
 proves that a translation of Python expresses the intended behavior; the
 scope and memory contract still need review.
 
@@ -104,7 +121,7 @@ With `comparator`, `lean4export`, and `landrun` on `PATH` and the systemd user
 service available, run:
 
 ```bash
-python3 scripts/check_comparator.py --file bench/examples/VectorAdd/RealCorrect.lean --trust
+python3 scripts/check_comparator.py --file bench/examples/VectorAdd/TritonCorrect.lean --trust
 ```
 
 Success prints the accepted theorem count and a log directory. Missing tools,

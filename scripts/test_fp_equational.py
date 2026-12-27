@@ -12,7 +12,7 @@ class FPEquationalTests(unittest.TestCase):
     def setUpClass(cls):
         result = subprocess.run(
             ["lake", "build", "bench.examples.RowWiseSum.FPEquiv",
-             "bench.examples.RowWiseSum.RealCorrect"], cwd=ROOT,
+             "bench.examples.RowWiseSum.Proofs.RealCorrect"], cwd=ROOT,
             text=True, capture_output=True, timeout=300)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
@@ -58,7 +58,7 @@ run_cmd do
 
     def test_same_original_source_and_symbolic_dimensions(self):
         self.lean('''
-import bench.examples.RowWiseSum.RealCorrect
+import bench.examples.RowWiseSum.Proofs.RealCorrect
 import bench.examples.RowWiseSum.FPEquiv
 open VeriTile Triton
 open VeriTile.Bench.Examples
@@ -93,16 +93,17 @@ theorem optionalPremise (R : Spec.Assumptions ComputeStmt) (a b : Option (FP.Equ
         for name, kwargs, shape, keep in (
             ("explicitAxis", ", axis=0", "[]", "false"),
             ("defaultAxis", "", "[]", "false"),
-            ("keepAxis", ", axis=0, keep_dims=true", "[1]", "true"),
+            ("keepAxis", ", axis=0, keep_dims=True", "[1]", "true"),
         ):
             output_offset = "tl.arange(0, 1)" if keep == "true" else "0"
             source += f'''
 def {name} (B : Nat) : ComputeKernel :=
   let x_ptr : Region .fp32 := ⟨"x"⟩
+  let out : Region .fp32 := ⟨"out"⟩
   triton {{
     values := tl.load(x_ptr + tl.arange(0, $(B)))
     result := tl.sum(values{kwargs})
-    tl.store($("out") + {output_offset}, result)
+    tl.store(out + {output_offset}, result)
   }}
 example (B : Nat) : ({name} B).surfaceBody[1]? =
     some (.assign .real {shape} "result" (.compute (.alg .fp32

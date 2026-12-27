@@ -4,7 +4,7 @@ import VeriTile.Meta.StatementAudit
 
 /-! Real proof support for the direct and conditional log-sum-exp kernels.
 Projection, execution, memory bounds and frame lemmas are collected here.
-The IO definitions and public mathematical specifications are in ../Correct.lean. -/
+The IO definitions and public mathematical formulas are in ../TritonCorrect.lean. -/
 
 namespace VeriTile.Bench.Examples.StableLogSumExpCorrect
 open VeriTile.Bench.Examples.StableLogSumExp.Kernels

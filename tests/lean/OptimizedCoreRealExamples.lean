@@ -1,14 +1,14 @@
-import bench.examples.VectorAdd.RealCorrect
-import bench.examples.FlatVectorAdd.RealCorrect
-import bench.examples.FloatDTypeAdd.RealCorrect
-import bench.examples.AdamUpdateGridLaunch.RealCorrect
-import bench.examples.HyperConnectionsDepth.RealCorrect
-import bench.examples.HyperConnectionsWidth.RealCorrect
-import bench.examples.RowWiseSum.RealCorrect
-import bench.examples.RowWiseMax.RealCorrect
+import bench.examples.VectorAdd.TritonCorrect
+import bench.examples.FlatVectorAdd.TritonCorrect
+import bench.examples.FloatDTypeAdd.TritonCorrect
+import bench.examples.AdamUpdateGridLaunch.TritonCorrect
+import bench.examples.HyperConnectionsDepth.TritonCorrect
+import bench.examples.HyperConnectionsWidth.TritonCorrect
+import bench.examples.RowWiseSum.TritonCorrect
+import bench.examples.RowWiseMax.TritonCorrect
 
 /-!
-Regression contracts for the optimized real specifications: exact source wiring,
+Regression contracts for the optimized correctness specifications: exact source wiring,
 independent mathematical formulas, symbolic sizes and no FP-proof dependency.
 -/
 
@@ -39,59 +39,59 @@ example (nCol B : Nat) :
 
 -- The formulas and hypotheses are part of the public API. In particular, the
 -- symbolic dimensions here cannot acquire an experimental shape restriction.
--- The block size carries only Triton's own launch condition: a power of two
--- of at most 2^20 lanes.
+-- A standard launch carries Triton's own condition on the block size, so no
+-- statement names it.
 section
 open scoped VeriTile.Triton.KernelIO₂
-example (B : Nat) (hBlock : BlockSize B) :
-    Spec.Real (VectorAdd.optimizedIO B ⊨ fun xs ys i => xs i + ys i) :=
-  VectorAdd.add_kernel_optimized_correctness B hBlock
-example (B : Nat) (hBlock : BlockSize B) :
-    Spec.Real (FloatDTypeAddCorrect.optimizedIO B ⊨ fun xs ys i => xs i + ys i) :=
-  FloatDTypeAddCorrect.float_add_optimized_correctness B hBlock
+example (B : Nat) (M : TritonConfig) :
+    VectorAdd.optimizedIO B ⊨[M] fun xs ys i => xs i + ys i :=
+  VectorAdd.add_kernel_optimized_triton B M
+example (B : Nat) (M : TritonConfig) :
+    FloatDTypeAddCorrect.optimizedIO B ⊨[M] fun xs ys i => xs i + ys i :=
+  FloatDTypeAddCorrect.float_add_optimized_triton B M
 end
 
 section
 open scoped VeriTile.Triton.MaskedKernelIO₂
-example (B n : Nat) (hBlock : BlockSize B) :
-    Spec.Real (FlatVectorAdd.optimizedIO B n ⊨ fun xs ys i => xs i + ys i) :=
-  FlatVectorAdd.add_kernel_masked_optimized_correctness B n hBlock
+example (B n : Nat) (M : TritonConfig) :
+    FlatVectorAdd.optimizedIO B n ⊨[M] fun xs ys i => xs i + ys i :=
+  FlatVectorAdd.flat_add_commuted_triton B n M
 end
 
 section
 open scoped VeriTile.Triton.MaskedKernelIO₃ₓ₂
-example (lr wd beta1 beta2 : ℝ) (n B : Nat) (hBlock : BlockSize B) :
-    Spec.Real (AdamUpdateGridLaunch.optimizedIO lr wd beta1 beta2 n B ⊨ fun p grad m =>
+example (lr wd beta1 beta2 : ℝ) (n B : Nat) (M : TritonConfig) :
+    AdamUpdateGridLaunch.optimizedIO lr wd beta1 beta2 n B ⊨[M] fun p grad m =>
       (fun i => TiledOptimizer.lionParam (p i) (m i) (grad i) lr wd beta1,
-       fun i => TiledOptimizer.lionMomentum (m i) (grad i) beta2)) :=
-  AdamUpdateGridLaunch.adam_update_optimized_correctness lr wd beta1 beta2 n B hBlock
+       fun i => TiledOptimizer.lionMomentum (m i) (grad i) beta2) :=
+  AdamUpdateGridLaunch.adam_update_optimized_triton lr wd beta1 beta2 n B M
 end
 
 section
 open scoped VeriTile.Triton.KernelIO₃
-example (tau : ℝ) (hτ : tau ≠ 0) :
-    Spec.Real (HyperConnectionsDepth.optimizedIO tau ⊨ fun resMix branchOut hPost _ =>
-      resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0) :=
-  HyperConnectionsDepth.mhc_depth_optimized_correctness tau hτ
+example (tau : ℝ) (hτ : tau ≠ 0) (M : TritonConfig) :
+    HyperConnectionsDepth.optimizedIO tau ⊨[M] fun resMix branchOut hPost _ =>
+      resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0 :=
+  HyperConnectionsDepth.mhc_depth_optimized_triton tau hτ M
 end
 
 section
 open scoped VeriTile.Triton.KernelIO₃ₓ₂
-example (tau : ℝ) (hτ : tau ≠ 0) :
-    Spec.Real (HyperConnectionsWidth.optimizedIO tau ⊨ fun res hRes hPre =>
+example (tau : ℝ) (hτ : tau ≠ 0) (M : TritonConfig) :
+    HyperConnectionsWidth.optimizedIO tau ⊨[M] fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0,
-       fun _ => Real.exp (hPre 0 / tau) * res 0)) :=
-  HyperConnectionsWidth.mhc_width_optimized_correctness tau hτ
+       fun _ => Real.exp (hPre 0 / tau) * res 0) :=
+  HyperConnectionsWidth.mhc_width_optimized_triton tau hτ M
 end
 
 section
 open scoped VeriTile.Triton.KernelIO₁
-example (nCol B : Nat) (hBlock : BlockSize B) :
-    Spec.Real (RowWiseSum.reversedIO nCol B ⊨ fun xs _ => ∑ k, xs k) :=
-  RowWiseSum.rowWiseSum_reversed_correctness nCol B hBlock
-example (nCol B : Nat) (hBlock : BlockSize B) :
-    Spec.Real (RowWiseMax.inlinedIO nCol B ⊨ fun xs _ => TiledReduction.tileMax hBlock.pos xs) :=
-  RowWiseMax.rowWiseMax_inlined_correctness nCol B hBlock
+example (nCol B : Nat) (M : TritonConfig) :
+    RowWiseSum.reversedIO nCol B ⊨[M] fun xs _ => ∑ k, xs k :=
+  RowWiseSum.rowWiseSum_reversed_triton nCol B M
+example (nCol B : Nat) (hB : 0 < B) (M : TritonConfig) :
+    RowWiseMax.inlinedIO nCol B ⊨[M] fun xs _ => TiledReduction.tileMax hB xs :=
+  RowWiseMax.rowWiseMax_inlined_triton nCol B hB M
 end
 
 -- Real correctness must remain available without importing any of these

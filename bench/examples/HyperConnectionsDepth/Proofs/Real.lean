@@ -12,7 +12,7 @@ import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Math.SinkhornMemory
 
 /-! Real execution, arithmetic and memory lemmas for HyperConnectionsDepth.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 attribute [local simp] VeriTile.Triton.ComputeExpr.toAlgorithm?
   VeriTile.Triton.ComputeOp.toAlgorithm? VeriTile.Triton.ComputeDType.eraseDType

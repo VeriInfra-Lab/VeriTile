@@ -1,10 +1,12 @@
-import bench.examples.FusedSwiglu.RealCorrect
+import bench.examples.FusedSwiglu.Proofs.RealCorrect
 import bench.examples.FusedSwiglu.Proofs.NoOverflow
 
-/-! FusedSwiglu on Triton 3.7.1: every standard launch computes the SwiGLU product,
-with Triton's integers and `debug` off or on (`io ⊨[M] f`). Both follow from
-the real correctness theorems and freedom from integer overflow. The
-floating-point rounding is not part of these statements. -/
+/-! FusedSwiglu on Triton 3.7.1: every standard launch computes the SwiGLU
+product, with Triton's integers and `debug` off or on (`io ⊨[M] f`). The
+statements include memory safety. They follow from the lemmas over mathematical
+integers in Proofs/RealCorrect.lean and from `io.RunsSafely` in
+Proofs/NoOverflow.lean. The floating-point rounding is not part of these
+statements. -/
 
 namespace VeriTile.Bench.Examples.FusedSwigluCorrect
 open VeriTile Triton

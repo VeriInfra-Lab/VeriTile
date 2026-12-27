@@ -5,9 +5,11 @@ import Mathlib.Analysis.SpecialFunctions.Sigmoid
 import VeriTile.Triton
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the sources in Kernels.lean.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. -/
 
 namespace VeriTile.Bench.Examples.FusedSiLUCorrect
 open VeriTile.Bench.Examples.FusedSiLU.Kernels
@@ -16,7 +18,7 @@ open scoped VeriTile.Triton.KernelIO₃
 
 open VeriTile.Triton (BlockSize)
 
-specification fused_silu_correct (B : Nat) (hBlock : BlockSize B) :
+theorem fused_silu_correct (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (fusedIO B ⊨ fun xs gs rs i =>
       rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i)) := by
   have halg : (fusedIO B).kernel.toAlgKernel =
@@ -32,7 +34,7 @@ specification fused_silu_correct (B : Nat) (hBlock : BlockSize B) :
     obtain ⟨s1, he, hv, hf⟩ := fused_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) B s xs gs rs hx hg hr
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
-specification unfused_silu_correct (B : Nat) (hBlock : BlockSize B) :
+theorem unfused_silu_correct (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (unfusedIO B ⊨ fun xs gs rs i =>
       rs i + (xs i * gs i) * Real.sigmoid (xs i * gs i)) := by
   have halg : (unfusedIO B).kernel.toAlgKernel =

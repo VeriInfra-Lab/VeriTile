@@ -6,9 +6,11 @@ import VeriTile.Triton.Memory.Flatten
 import VeriTile.Examples.Common
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the sources in Kernels.lean.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. -/
 
 namespace VeriTile.Bench.Examples.VectorAdd
 open VeriTile.Bench.Examples.VectorAdd.Kernels
@@ -22,7 +24,7 @@ open scoped VeriTile.Triton.KernelIO₂
 open VeriTile.Examples
 
 /-- The original kernel computes pointwise addition and preserves all other memory. -/
-specification add_kernel_correctness (B : Nat) (hBlock : BlockSize B) :
+theorem add_kernel_correctness (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (addIO B ⊨ fun xs ys i => xs i + ys i) := by
   refine KernelIO₂.Implements.intro _ ?_ ?_ ?_
   · exact addKernel_flattenOk ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B
@@ -38,7 +40,7 @@ set_option maxHeartbeats 5000000
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
 /-- The optimized implementation computes the same independent real formula. -/
-specification add_kernel_optimized_correctness (B : Nat) (hBlock : BlockSize B) :
+theorem add_kernel_optimized_correctness (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (optimizedIO B ⊨ fun xs ys i => xs i + ys i) := by
   refine KernelIO₂.Implements.intro _
     ?_ ?_ ?_
@@ -52,13 +54,9 @@ specification add_kernel_optimized_correctness (B : Nat) (hBlock : BlockSize B) 
       (Nat.pos_of_isPowerOfTwo hBlock.pow) s xs ys hx hy
 
 #axiomsClean add_kernel_optimized_correctness
-#stmtSurfaceSubset add_kernel_optimized_correctness ⊆
-  [VeriTile.Triton.BlockSize, Spec.Real, optimizedIO, VeriTile.Triton.KernelIO₂.Implements, VeriTile.Triton.KernelIO₂.B]
 
 end Optimized
 
 #axiomsClean add_kernel_correctness
-#stmtSurfaceSubset add_kernel_correctness ⊆
-  [VeriTile.Triton.BlockSize, Spec.Real, addIO, VeriTile.Triton.KernelIO₂.Implements, VeriTile.Triton.KernelIO₂.B]
 
 end VeriTile.Bench.Examples.VectorAdd

@@ -73,7 +73,7 @@ def scan(root=ROOT):
         if manifest.is_file():
             row['checked_pairs'] = check_manifest(root, manifest)
             row['status'] = 'exact_ast_correspondence'
-        elif (lean.parent / 'RealCorrect.lean').is_file():
+        elif any((lean.parent / name).is_file() for name in ('TritonCorrect.lean', 'RealCorrect.lean')):
             row['checked_pairs'] = check_records(root, generate(root, lean.parent))
             row['status'] = 'exact_ast_correspondence'
         elif casts and row['direct_quotation'] and not explicit:

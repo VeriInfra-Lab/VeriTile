@@ -3,7 +3,7 @@ import VeriTile.Triton.Memory.KernelSpec.Basic
 import VeriTile.Meta.StatementAudit
 
 /-! Real execution, arithmetic and memory lemmas for LogExp.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 noncomputable section
 

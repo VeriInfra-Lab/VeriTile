@@ -4,7 +4,7 @@ import VeriTile.Triton
 import VeriTile.Meta.StatementAudit
 
 /-! Real execution, arithmetic and memory lemmas for FusedSwiglu.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 namespace VeriTile.Bench.Examples.FusedSwigluCorrect
 open VeriTile.Bench.Examples.FusedSwiglu.Kernels

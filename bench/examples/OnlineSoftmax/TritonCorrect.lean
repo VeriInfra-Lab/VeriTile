@@ -1,9 +1,10 @@
-import bench.examples.OnlineSoftmax.RealCorrect
+import bench.examples.OnlineSoftmax.Proofs.RealCorrect
 import bench.examples.OnlineSoftmax.Proofs.NoOverflow
 
 /-! OnlineSoftmax on Triton 3.7.1: every standard launch computes the softmax,
 with Triton's integers and `debug` off or on (`io ⊨[M] f`). The statements
-follow from the real correctness theorems and freedom from integer overflow.
+include memory safety. They follow from the lemmas over mathematical integers
+in Proofs/RealCorrect.lean and from `io.RunsSafely` in Proofs/NoOverflow.lean.
 The floating-point rounding is not part of them. -/
 
 noncomputable section
@@ -19,6 +20,12 @@ specification online_softmax_triton (B : Nat) (M : TritonConfig) :
       Real.exp (xs i - (onlineSoftmaxM xs B).unbotD 0) / (onlineSoftmaxL xs B).unbotD 0 :=
   KernelIO₁.Implements.toTriton
     (fun _ h => online_softmax_correctness B (batch_standard h).1) (batch_runsSafely B) M
+
+#guard_msgs (drop info) in
+#stmtSurfaceSubset online_softmax_triton ⊆ [VeriTile.Spec.Triton, VeriTile.Triton.TritonConfig,
+  batchSoftmaxIO, VeriTile.Triton.KernelIO₁.ImplementsOn, VeriTile.Triton.KernelIO₁.StandardLaunch,
+  VeriTile.Triton.KernelIO₁.Bin, VeriTile.Triton.KernelIO₁.Bout, onlineSoftmaxM, onlineSoftmaxL,
+  VeriTile.Triton.Ext.unbotD, Zero.toOfNat0]
 
 /-- The online softmax: one loop over the row, then the output. -/
 specification online_softmax_flat_triton (N : Nat) (hN : 0 < N) (M : TritonConfig) :

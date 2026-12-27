@@ -10,7 +10,7 @@
 
 VeriTile 是用于 ML kernel 的验证框架。论文需要分别展示两条证明路线：
 
-- `RealCorrect.lean` 在实数语义下证明源程序实现独立数学公式，保留适用的输入、索引、
+- `TritonCorrect.lean`（`io ⊨[M] f`）证明源程序实现独立数学公式：数值按实数、整数按 Triton 计算，且访问不越界；保留适用的输入、索引、
   内存、调度与输出条件。
 - `FPEquiv.lean` 保留源精度、cast、FMA 区别和计算顺序，使用显式实验原子，证明 `original ≡[M, R] candidate` 并报告实际依赖。
 

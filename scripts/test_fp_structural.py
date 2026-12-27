@@ -12,9 +12,9 @@ class FPStructuralTests(unittest.TestCase):
     def setUpClass(cls):
         result = subprocess.run(
             ["lake", "build", "VeriTile.Triton.Float.StructuralIO",
-             "bench.examples.FusedSiLU.Proofs.LegacyFPEquiv", "bench.examples.FusedSiLU.RealCorrect",
-             "bench.examples.FusedSwiglu.Proofs.LegacyFPEquiv", "bench.examples.FusedSwiglu.RealCorrect",
-             "bench.examples.RowWiseMax.Proofs.LegacyFPEquiv", "bench.examples.RowWiseMax.RealCorrect"], cwd=ROOT,
+             "bench.examples.FusedSiLU.Proofs.LegacyFPEquiv", "bench.examples.FusedSiLU.Proofs.RealCorrect",
+             "bench.examples.FusedSwiglu.Proofs.LegacyFPEquiv", "bench.examples.FusedSwiglu.Proofs.RealCorrect",
+             "bench.examples.RowWiseMax.Proofs.LegacyFPEquiv", "bench.examples.RowWiseMax.Proofs.RealCorrect"], cwd=ROOT,
             text=True, capture_output=True, timeout=300)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
@@ -45,7 +45,7 @@ run_cmd do
 
     def test_silu_preserves_both_original_kernels_and_symbolic_shape(self):
         result = self.lean('''
-import bench.examples.FusedSiLU.RealCorrect
+import bench.examples.FusedSiLU.Proofs.RealCorrect
 import bench.examples.FusedSiLU.Proofs.LegacyFPEquiv
 open VeriTile Triton
 open VeriTile.Bench.Examples
@@ -75,7 +75,7 @@ run_cmd do
 
     def test_swiglu_preserves_original_kernels_casts_masks_and_symbolic_shape(self):
         result = self.lean('''
-import bench.examples.FusedSwiglu.RealCorrect
+import bench.examples.FusedSwiglu.Proofs.RealCorrect
 import bench.examples.FusedSwiglu.Proofs.LegacyFPEquiv
 open VeriTile Triton
 open VeriTile.Bench.Examples
@@ -105,7 +105,7 @@ run_cmd do
 
     def test_rowmax_preserves_original_source_and_symbolic_nonempty_rows(self):
         result = self.lean('''
-import bench.examples.RowWiseMax.RealCorrect
+import bench.examples.RowWiseMax.Proofs.RealCorrect
 import bench.examples.RowWiseMax.Proofs.LegacyFPEquiv
 open VeriTile Triton
 open VeriTile.Bench.Examples

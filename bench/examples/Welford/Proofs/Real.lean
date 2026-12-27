@@ -4,7 +4,7 @@ import VeriTile.Examples.Common
 import VeriTile.Meta.StatementAudit
 
 /-! Real execution, arithmetic and memory lemmas for Welford.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 set_option maxRecDepth 24000
 set_option maxHeartbeats 5000000

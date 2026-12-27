@@ -13,12 +13,13 @@ import VeriTile.Examples.Common
 import VeriTile.Meta.Specification
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the sources in Kernels.lean.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals.
-Every row is nonempty, so each denominator is a positive exponential sum; the
-batch statement's `unbotD` reads a real sum, not its default
-(Proofs/Domain.lean). -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. Every row is nonempty, so each denominator is a positive
+exponential sum; the batch statement's `unbotD` reads a real sum, not its
+default (Domain.lean). -/
 
 namespace VeriTile.Bench.Examples.OnlineSoftmax
 open VeriTile.Bench.Examples.OnlineSoftmax.Kernels
@@ -31,9 +32,9 @@ open VeriTile.Triton.KernelIO₁ (Implements)
 open scoped VeriTile.Triton.KernelIO₁
 
 /-- Real correctness of the complete online source, including the output store
-and cell-level frame. The flat-memory specification below transports this result
+and cell-level frame. The flat-memory lemma below transports this result
 through the separately proved address bounds; both proofs are independent of FP admission. -/
-specification online_softmax_output_correctness (N : Nat) (hBlock : BlockSize N)
+theorem online_softmax_output_correctness (N : Nat) (hBlock : BlockSize N)
     (s : BlockState) (xs : Fin N → ℝ) (hx : InputLoadedAt s "x" N xs) :
     Spec.Real (∃ t, exec ((onlineSoftmaxKernel "x" "y" N).eraseDType) s = some t ∧
       (∀ i : Fin N, t.readMem "y" (s.pid * N + i.val) =
@@ -43,7 +44,7 @@ specification online_softmax_output_correctness (N : Nat) (hBlock : BlockSize N)
   exact online_output_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) N hBlock.pos s xs hx
 
 /-- The batch output equals the online recurrence normalization. The recurrence starts at M = -infinity, L = 0 and updates M_next = max(M, x), L_next = exp(M - M_next) * L + exp(x - M_next). -/
-specification online_softmax_correctness (B : Nat) (hBlock : BlockSize B) :
+theorem online_softmax_correctness (B : Nat) (hBlock : BlockSize B) :
     Spec.Real (batchSoftmaxIO B ⊨ fun xs i =>
       Real.exp (xs i - (onlineSoftmaxM xs B).unbotD 0)
         / (onlineSoftmaxL xs B).unbotD 0) := by
@@ -62,7 +63,7 @@ specification online_softmax_correctness (B : Nat) (hBlock : BlockSize B) :
 
 /-- Real softmax correctness for the complete pointer kernel, including successful
 execution, both input passes in bounds, all output stores and the flat-memory frame. -/
-specification online_softmax_flat_correctness (N : Nat) (hBlock : BlockSize N) :
+theorem online_softmax_flat_correctness (N : Nat) (hBlock : BlockSize N) :
     Spec.Real (onlineSoftmaxIO N ⊨ fun xs i =>
       Real.exp (xs i - tileMax hBlock.pos xs) / ∑ j, Real.exp (xs j - tileMax hBlock.pos xs)) := by
   have halg : (onlineSoftmaxIO N).kernel.toAlgKernel =
@@ -84,9 +85,5 @@ end OnlineSoftmax.kernelIO
 #axiomsClean online_softmax_correctness
 #axiomsClean online_softmax_correct
 #axiomsClean online_softmax_output_correctness
-#stmtSurfaceSubset online_softmax_correctness ⊆
-  [VeriTile.Triton.BlockSize, Spec.Real, batchSoftmaxIO, VeriTile.Triton.KernelIO₁.Implements,
-   VeriTile.Triton.KernelIO₁.Bin, VeriTile.Triton.KernelIO₁.Bout,
-   onlineSoftmaxM, onlineSoftmaxL, VeriTile.Triton.Ext.unbotD, Zero.toOfNat0]
 
 end VeriTile.Bench.Examples.OnlineSoftmax

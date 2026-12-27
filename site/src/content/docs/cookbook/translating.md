@@ -79,13 +79,14 @@ bash scripts/check-core-examples.sh
 
 In VeriTileBench, use the same discovery command with the selected task path.
 No handwritten task JSON is required. The tool checks source structure; it does
-not replace independent Real correctness, FP equivalence or comparator replay.
+not replace independent correctness, FP equivalence or comparator replay.
 A review should identify both sides of any mismatch, and separately report
 unproved obligations or restricted theorem scope.
 
 The standard task contains one Python module, `Kernels.lean`, `IO.lean`,
-`Contract.lean`, `RealCorrect.lean`, `FPEquiv.lean` and `Proofs/`. Public Real
-headlines use `Spec.Real (io ⊨ formula)` with the original conditions. FP
+`Contract.lean`, `TritonCorrect.lean`, `FPEquiv.lean` and `Proofs/`. Public
+correctness headlines use `io ⊨[M] formula`; benchmark tasks that are not
+converted yet have `RealCorrect.lean` with `Spec.Real (io ⊨ formula)`. FP
 headlines compare the actual programs with `original ≡[M, R] candidate`, preserving
 precision, domains and strict or experimental rule dependencies. Lower-level
 `ComputeCorrect` and `ComputeRefine` lemmas support these public statements;

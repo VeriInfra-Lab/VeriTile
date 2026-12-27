@@ -1,5 +1,5 @@
 import bench.examples.StableLogSumExp.Proofs.LegacyFPEquiv
-import bench.examples.StableLogSumExp.RealCorrect
+import bench.examples.StableLogSumExp.Proofs.RealCorrect
 import VeriTile.Meta.StatementAudit
 import Mathlib.Tactic.NormNum
 

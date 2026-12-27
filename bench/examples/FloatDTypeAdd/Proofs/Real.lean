@@ -3,7 +3,7 @@ import bench.examples.VectorAdd.Proofs.Real
 import VeriTile.Meta.StatementAudit
 
 /-! Real execution, arithmetic and memory lemmas for FloatDTypeAdd.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 namespace VeriTile.Bench.Examples.FloatDTypeAddCorrect
 open VeriTile.Bench.Examples.FloatDTypeAdd.Kernels

@@ -12,9 +12,11 @@ import VeriTile.Triton.Memory.KernelSpec
 import VeriTile.Meta.Specification
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the sources in Kernels.lean.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. -/
 
 namespace VeriTile.Bench.Examples.HyperConnectionsWidth
 
@@ -36,7 +38,7 @@ open VeriTile.Triton.KernelIO₃ₓ₂ (Implements)
 open scoped VeriTile.Triton.KernelIO₃ₓ₂
 
 /-- The scalar width kernel computes the residual mix and branch input independently. -/
-specification mhc_width_correctness (tau : ℝ) (hτ : tau ≠ 0) :
+theorem mhc_width_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     Spec.Real (mhcWidthIO tau ⊨ fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0,
        fun _ => Real.exp (hPre 0 / tau) * res 0)) := by
@@ -55,7 +57,7 @@ set_option maxHeartbeats 5000000
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
 /-- The optimized implementation computes the same independent real formula. -/
-specification mhc_width_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
+theorem mhc_width_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     Spec.Real (optimizedIO tau ⊨ fun res hRes hPre =>
       (fun _ => Real.exp (hRes 0 / tau) * res 0,
        fun _ => Real.exp (hPre 0 / tau) * res 0)) := by
@@ -71,20 +73,10 @@ specification mhc_width_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     exact mhcWidth_region_run tau hτ s res hRes hPre h1 h2 h3
 
 #axiomsClean mhc_width_optimized_correctness
-#stmtSurfaceSubset mhc_width_optimized_correctness ⊆
-  [Spec.Real, optimizedIO, VeriTile.Triton.KernelIO₃ₓ₂.Implements,
-   VeriTile.Triton.KernelIO₃ₓ₂.B1, VeriTile.Triton.KernelIO₃ₓ₂.B2,
-   VeriTile.Triton.KernelIO₃ₓ₂.B3, VeriTile.Triton.KernelIO₃ₓ₂.Bout1,
-   VeriTile.Triton.KernelIO₃ₓ₂.Bout2]
 
 end Optimized
 
 #axiomsClean mhc_width_correctness
-#stmtSurfaceSubset mhc_width_correctness ⊆
-  [Spec.Real, mhcWidthIO, VeriTile.Triton.KernelIO₃ₓ₂.Implements,
-   VeriTile.Triton.KernelIO₃ₓ₂.B1, VeriTile.Triton.KernelIO₃ₓ₂.B2,
-   VeriTile.Triton.KernelIO₃ₓ₂.B3, VeriTile.Triton.KernelIO₃ₓ₂.Bout1,
-   VeriTile.Triton.KernelIO₃ₓ₂.Bout2]
 
 end VeriTile.Bench.Examples.HyperConnectionsWidth
 
@@ -103,7 +95,7 @@ noncomputable def branchFormula (res : Tile .real [S, D]) (logits : Tile .real [
     (tau : ℝ) (iters : Nat) : Tile .real [T, D] :=
   Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) res
 
-specification mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ)
+theorem mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ)
     (hShape : MatrixShapes S T D)
     (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOriginal S T D iters tau) s = some t ∧
@@ -123,7 +115,7 @@ specification mhc_width_matrix_correct (S T D iters : Nat) (tau : ℝ)
 
 #axiomsClean mhc_width_matrix_correct
 
-specification mhc_width_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
+theorem mhc_width_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
     (hShape : MatrixShapes S T D)
     (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOptimizedKernel "res" "h_res" "h_pre" "res_mix" "branch_in" S T D iters tau) s = some t ∧
@@ -147,7 +139,7 @@ open scoped VeriTile.Triton.KernelIO₃ₓ₂
 
 /-- The complete pointer kernel computes both independent matrix formulas and
 preserves every flat cell outside their output windows. -/
-specification mhc_width_matrix_flat_correctness (optimized : Bool)
+theorem mhc_width_matrix_flat_correctness (optimized : Bool)
     (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShapes S T D)
     (hτ : tau ≠ 0) :
     Spec.Real (matrixIO optimized S T D iters tau ⊨ fun res hres hpre =>

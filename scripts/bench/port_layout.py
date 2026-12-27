@@ -16,7 +16,9 @@ import re
 # A typed value contract may supplement an existing source entry. Helpers stay
 # under Proofs/; accepting this name does not relax ambiguous-source checks.
 SUPPLEMENTAL_SPEC_NAMES = ('FPCorrect.lean',)
-REAL_ENTRY_NAMES = ('RealCorrect.lean', 'Correct.lean')
+# `TritonCorrect.lean` states `io ⊨[M] f`. Tasks that only have the theorem over
+# mathematical integers keep it in `RealCorrect.lean` (older: `Correct.lean`).
+REAL_ENTRY_NAMES = ('TritonCorrect.lean', 'RealCorrect.lean', 'Correct.lean')
 
 
 def real_entry(directory: Path) -> Path:
@@ -24,7 +26,7 @@ def real_entry(directory: Path) -> Path:
     if not entries:
         raise ValueError(f'Missing split-port entry: {directory / REAL_ENTRY_NAMES[0]}')
     if len(entries) != 1:
-        raise ValueError(f'Ambiguous Real specification entries: {entries}')
+        raise ValueError(f'Ambiguous correctness entries: {entries}')
     return entries[0]
 
 

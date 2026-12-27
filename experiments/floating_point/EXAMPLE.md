@@ -1,13 +1,13 @@
-# 从当前源码到 Real 与 FP 证明
+# 从当前源码到正确性与 FP 证明
 
 以核心仓库的 [VectorAdd](../../bench/examples/VectorAdd/Kernels.lean) 为例。
 `Kernels.lean` 保存 Python 原程序和交换操作数的候选；`IO.lean`、`Contract.lean`
-保存共享接口与契约，`RealCorrect.lean` 和 `FPEquiv.lean` 分别给出独立的公开证明，
+保存共享接口与契约，`TritonCorrect.lean` 和 `FPEquiv.lean` 分别给出独立的公开证明，
 执行和读回助手放在 `Proofs/`。两个公开入口互不依赖。
 
 ## 严格模型证明：VectorAdd
 
-[Real 入口](../../bench/examples/VectorAdd/RealCorrect.lean) 声明独立的数学加法公式。
+[正确性入口](../../bench/examples/VectorAdd/TritonCorrect.lean) 用 `io ⊨[M] f` 声明独立的数学加法公式。
 [FP 入口](../../bench/examples/VectorAdd/FPEquiv.lean) 的实际声明是：
 
 ```lean
@@ -26,7 +26,7 @@ specification add_kernel_equiv (blockSize : Nat) :
 ```bash
 lake build VeriTile
 bash scripts/check-core-examples.sh
-python3 scripts/check_comparator.py --file bench/examples/VectorAdd/RealCorrect.lean --trust
+python3 scripts/check_comparator.py --file bench/examples/VectorAdd/TritonCorrect.lean --trust
 python3 scripts/check_comparator.py --file bench/examples/VectorAdd/FPEquiv.lean --trust
 ```
 

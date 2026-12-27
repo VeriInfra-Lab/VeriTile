@@ -9,7 +9,7 @@ Lean 检查定理条件、源码连接与组合证明。
 | 层次 | 代码入口 | 职责 |
 |---|---|---|
 | 源程序 | `Kernels.lean`、[Compute AST](../VeriTile/Triton/Core/Ast.lean) | 保存操作顺序、精度、cast、mask、分支和存储 |
-| 数学正确性 | `RealCorrect.lean`、[Spec.Real](../VeriTile/Spec.lean) | 在实数解释下证明独立数学公式及相应执行、内存和输出条件 |
+| 数学正确性 | `TritonCorrect.lean`、[io ⊨[M] f](../VeriTile/Triton/Memory/KernelSpec/StandardLaunch.lean) | 数值按实数、整数按 Triton 计算，证明独立数学公式、执行成功、访问不越界和输出条件 |
 | 浮点执行视图 | [Structural](../VeriTile/Triton/Float/Structural.lean)、[ExecutionProfile](../VeriTile/Triton/Float/ExecutionProfile.lean) | 指定数值操作的解释与默认精度，保留显式精度和转换 |
 | 局部关系 | [GuardedRules](../VeriTile/Triton/Float/GuardedRules.lean) 及各原子库 | 记录左右片段、操作数域、精度、intrinsic 与可用证据 |
 | 程序等价 | `FPEquiv.lean`、[FP Kernel](../VeriTile/Triton/Float/Kernel.lean) | 将局部规则接到实际程序的执行、输出、调度与 memory frame |
@@ -71,7 +71,7 @@ add/sub/mul/div、一次舍入的 FMA，以及数值相等与有序比较。混�
 - `Derivation` 和 `FloatingPoint`：从固定严格理论和实验假设组合推导，并保持程序签名。
   IO 视图还保留其定义的完整执行、输出与 frame 条件。
 
-公开接口为 `Spec.Real claim` 和 `original ≡[M, R] candidate`。
+公开接口为 `io ⊨[M] f` 和 `original ≡[M, R] candidate`。
 `R` 记录实验假设；空 `R` 推不出任何算术改写。
 对称、传递与共同上下文是形式推导规则；有向数值检查不因此获得反向或组合的统计保证。
 

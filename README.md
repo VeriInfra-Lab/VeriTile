@@ -24,7 +24,8 @@ externally checked. See [Triton subset and gaps](documents/TritonSubset.md).
   under exact semantics (writes-equality: the two final memories agree at every cell outside the
   declared scratch regions). Both project through `toAlgorithm?` and run on
   `Kernel.Correct_without_Rounding` / `Kernel.Refine` underneath.
-- **Public specifications**: correctness uses real semantics (`Spec.Real claim`);
+- **Public specifications**: correctness is `io ⊨[M] formula`: the real-valued result with Triton's integers
+  and memory safety;
   implementation equivalence uses `original ≡[M, R] candidate` (`open scoped VeriTile.Spec`).
   Two-gates admits atomic rewrite assumptions; Lean checks their composition.
   The [current experiment guide](experiments/floating_point/README.md) uses fixed
@@ -91,8 +92,8 @@ then run:
 git clone https://github.com/VeriInfra-Lab/VeriTile.git
 cd VeriTile
 lake exe cache get
-lake build bench.examples.VectorAdd.RealCorrect bench.examples.VectorAdd.FPEquiv
-lake env lean bench/examples/VectorAdd/RealCorrect.lean
+lake build bench.examples.VectorAdd.TritonCorrect bench.examples.VectorAdd.FPEquiv
+lake env lean bench/examples/VectorAdd/TritonCorrect.lean
 ```
 
 The repository pins the Lean and Mathlib versions. The cache command downloads
@@ -138,8 +139,8 @@ see the [source-authoring standard](AGENTS.md#kernel-源码与文件职责).
 
 ### 2. Choose a theorem surface
 
-For new public headlines, express correctness against the mathematical formula
-in real semantics (`Spec.Real`); use `original ≡[M, R] candidate` in the `VeriTile.Spec` scope
+For new public headlines, state correctness against the mathematical formula as
+`io ⊨[M] formula`, with `M : TritonConfig`; use `original ≡[M, R] candidate` in the `VeriTile.Spec` scope
 for implementation equivalence using strict model certificates or explicitly admitted experimental rules. Both keep the `specification` keyword.
 After importing `VeriTile.Meta.StatementAudit`, `#print_fp_assumptions name`
 reports the rules used by the proof of `original ≡[M, R] candidate` or of a derivation `lhs ≡[R] rhs`;
@@ -147,35 +148,35 @@ reports the rules used by the proof of `original ≡[M, R] candidate` or of a de
 
 | Goal | Use |
 |---|---|
-| Kernel matches an independent mathematical formula | `Spec.Real (io ⊨ fun ... => formula)` |
+| Kernel matches an independent mathematical formula | `io ⊨[M] fun ... => formula` |
 | Original and candidate implementations are equivalent with Triton configuration `M`, under rules `R` | `original ≡[M, R] candidate` |
 
 Full surface guide: [CorrectnessSurfaces.md](documents/CorrectnessSurfaces.md).
 
 ### 3. State and prove the public specification
 
-The example's `IO.lean` binds the input/output windows. Its `Proofs/Real.lean`
-provides execution, safety and frame lemmas used by `RealCorrect.lean`:
+The example's `IO.lean` binds the input/output windows. `Proofs/RealCorrect.lean`
+proves the formula with mathematical integers, and `Proofs/NoOverflow.lean` proves
+that no integer overflows and no access leaves its buffer. `TritonCorrect.lean`
+combines the two:
 
 ```lean
-import bench.examples.VectorAdd.IO
-import bench.examples.VectorAdd.Proofs.Real
+import bench.examples.VectorAdd.Proofs.RealCorrect
+import bench.examples.VectorAdd.Proofs.NoOverflow
 open VeriTile Triton
 open VeriTile.Bench.Examples.VectorAdd
 open scoped VeriTile.Triton.KernelIO₂
 
-specification add_kernel_correctness (B : Nat) (hBlock : BlockSize B) :
-    Spec.Real (addIO B ⊨ fun xs ys i => xs i + ys i) := by
-  refine KernelIO₂.Implements.intro _ ?_ ?_ ?_
-  · exact addKernel_flattenOk ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B
-  · intro bounds s h1 h2 h3
-    exact addKernel_traceSafe ⟨"x"⟩ ⟨"y"⟩ ⟨"out"⟩ B bounds s h1 h2 h3
-  · intro s₀ xs ys hx hy
-    exact addKernel_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) B hBlock.pos s₀ xs ys hx hy
+specification add_kernel_triton (B : Nat) (M : TritonConfig) :
+    addIO B ⊨[M] fun xs ys i => xs i + ys i :=
+  KernelIO₂.Implements.toTriton (fun _ h => add_kernel_correctness B (add_standard h).1)
+    (add_runsSafely B) M
 ```
 
-`BlockSize B` is the one premise on a block length: Triton accepts
-`tl.arange(0, B)` only when `B` is a power of two no larger than 1048576.
+The statement is about every standard launch: Triton accepts the shapes (here,
+`B` is a power of two no larger than 1048576) and the integer constants, and
+every window ends by 2^31. These conditions are computed from the kernel and
+its windows, so they are not premises of the theorem.
 
 The standard pattern: `ComputeKernel.computeCorrect_of_toAlgKernel rfl`
 discharges the projection, then `simp` reduces `exec` to the body
@@ -204,16 +205,16 @@ See the [worked-example index](bench/examples/README.md) for the shared-source d
 ## Minimal Example
 
 Elementwise vector add against the `addSpec xs ys i = xs i + ys i` math
-spec — see [`bench/examples/VectorAdd/RealCorrect.lean`](bench/examples/VectorAdd/RealCorrect.lean).
+spec — see [`bench/examples/VectorAdd/TritonCorrect.lean`](bench/examples/VectorAdd/TritonCorrect.lean).
 
 ## Floating-Point Equivalence Example
 
 Vector addition with swapped operands — see
 [`VectorAdd/FPEquiv.lean`](bench/examples/VectorAdd/FPEquiv.lean), alongside
-[`VectorAdd/RealCorrect.lean`](bench/examples/VectorAdd/RealCorrect.lean). The FP proof
+[`VectorAdd/TritonCorrect.lean`](bench/examples/VectorAdd/TritonCorrect.lean). The FP proof
 uses `original blockSize ≡[M, R] optimized blockSize` with the admitted
 `ADD-COMMUTE` row of the scalar rule table `R`. It retains the source
-precision and finite-operand domain at the rewrite site. The Real proof states the pointwise formula
+precision and finite-operand domain at the rewrite site. The correctness theorem states the pointwise formula
 independently. `#print_spec` prints the claim with its rule table.
 
 Other examples, such as [LogExp](bench/examples/LogExp/FPEquiv.lean) and
@@ -292,7 +293,7 @@ verso/                     Slide deck / overview
   repository, including their independent Real/FP pairs. In VeriTileBench,
   `lake build BenchmarkExamples` builds all 19 groups.
 - `bash scripts/check-core-examples.sh` — check Python/Triton source correspondence and build
-  `RealCorrect` and `FPEquiv` for `VectorAdd` (addition), `RowWiseSum` (reduction order),
+  `TritonCorrect` and `FPEquiv` for `VectorAdd` (addition), `RowWiseSum` (reduction order),
   and `LogExp` (guarded numerical rewriting)
 - `scripts/check-artifact.sh` — `lake build` ∧ `no sorry` ∧ axiom
   whitelist ∧ kernel-manifest schema ∧ README/doc-term drift

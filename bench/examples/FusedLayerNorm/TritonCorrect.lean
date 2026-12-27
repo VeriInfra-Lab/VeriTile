@@ -1,10 +1,11 @@
-import bench.examples.FusedLayerNorm.RealCorrect
+import bench.examples.FusedLayerNorm.Proofs.RealCorrect
 import bench.examples.FusedLayerNorm.Proofs.NoOverflow
 
 /-! FusedLayerNorm on Triton 3.7.1: every standard launch computes the layer
 norm, with Triton's integers and `debug` off or on (`io ⊨[M] f`). The
-statements follow from the real correctness theorems and freedom from integer
-overflow. The floating-point rounding is not part of them. -/
+statements include memory safety. They follow from the lemmas over mathematical
+integers in Proofs/RealCorrect.lean and from `io.RunsSafely` in
+Proofs/NoOverflow.lean. The floating-point rounding is not part of them. -/
 
 namespace VeriTile.Bench.Examples.FusedLayerNormCorrect
 open VeriTile Triton

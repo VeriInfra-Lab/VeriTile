@@ -6,11 +6,13 @@ import VeriTile.Triton
 import VeriTile.Examples.Common
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the sources in Kernels.lean.
-The explicit uint64 count requires `N < 2^64`; the native Triton tile limit
-is smaller. The FP comparison retains its stronger certified count bound.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+The explicit uint64 count requires `N < 2^64`; the native Triton tile limit is
+smaller. The FP comparison retains its stronger certified count bound.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. -/
 
 namespace VeriTile.Bench.Examples.WelfordCorrect
 open VeriTile.Bench.Examples.Welford.Kernels
@@ -25,7 +27,7 @@ quotients divide by the count, which is a genuine division only for `0 < N`
 and stores NaN in the variance cell (`online_region_empty_row`;
 `online_region_cells` gives both cells for every `N`). The two-pass kernel has no empty
 row: it loads `tl.arange(0, N)`, which Triton 3.7.1 rejects for `N = 0`. -/
-specification twopass_welford_correct (N stride : Nat) (hBlock : BlockSize N) :
+theorem twopass_welford_correct (N stride : Nat) (hBlock : BlockSize N) :
     Spec.Real (twopassIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) := by
@@ -33,7 +35,7 @@ specification twopass_welford_correct (N stride : Nat) (hBlock : BlockSize N) :
   exact twopass_welford_total N stride hBlock.pow hBlock.le hBlock.lt_word
 
 /-- The online recurrence computes the same population statistics. -/
-specification online_welford_correct (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) :
+theorem online_welford_correct (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) :
     Spec.Real (onlineIO N stride ⊨ fun xs =>
       ((fun _ => (∑ i, xs i) / N),
        (fun _ => (∑ i, (xs i - (∑ j, xs j) / N) ^ 2) / N))) := by

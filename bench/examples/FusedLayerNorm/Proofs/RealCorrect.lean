@@ -5,9 +5,11 @@ import bench.examples.FusedLayerNorm.Proofs.Domain
 import bench.examples.Welford.Proofs.Real
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the sources in Kernels.lean.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. -/
 
 namespace VeriTile.Bench.Examples.FusedLayerNormCorrect
 open VeriTile.Bench.Examples.FusedLayerNorm.Kernels
@@ -21,7 +23,7 @@ open scoped VeriTile.Triton.KernelIO₃
 mean and variance divide by `N ≠ 0`; `0 < ε` makes `variance + ε` positive,
 so the square root and the quotient are inside their domains
 (`layernorm_domain`). -/
-specification two_pass_layernorm_correct (N stride : Nat) (hBlock : BlockSize N) (ε : ℝ)
+theorem two_pass_layernorm_correct (N stride : Nat) (hBlock : BlockSize N) (ε : ℝ)
     (hε : 0 < ε) :
     Spec.Real (twoPassIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N
@@ -51,7 +53,7 @@ so the square root and the quotient are inside their domains
 (`layernorm_domain`). Without the sign condition the output cells hold the
 kernel's own expression, an infinity or NaN included
 (`fused_region_cells`, `fused_region_negative`). -/
-specification fused_layernorm_correct (N stride : Nat) (hBlock : BlockSize N) (ε : ℝ)
+theorem fused_layernorm_correct (N stride : Nat) (hBlock : BlockSize N) (ε : ℝ)
     (hε : 0 < ε) :
     Spec.Real (fusedIO N stride ε ⊨ fun xs gs bs i =>
       let μ := (∑ j, xs j) / N

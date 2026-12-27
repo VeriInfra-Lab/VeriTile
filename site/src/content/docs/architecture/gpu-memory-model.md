@@ -150,7 +150,7 @@ hypotheses transport region-model proofs into flat pointer memory.
 `Kernel.TraceSafe` / `TraceSafeR` provide per-execution safety obligations,
 including register-indirect addressing. The `⊨` / `⊨[R]` surfaces in
 `Memory/KernelSpec.lean` assemble the bridge conditions, termination, outputs,
-and frame. See the [vector-add example](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/VectorAdd/RealCorrect.lean).
+and frame. See the [vector-add example](https://github.com/VeriInfra-Lab/VeriTile/blob/main/bench/examples/VectorAdd/TritonCorrect.lean).
 
 This shared flat-memory bridge still uses typed, element-sized cells. Separate
 task-specific byte-address bridges exist, as described below; they do not make

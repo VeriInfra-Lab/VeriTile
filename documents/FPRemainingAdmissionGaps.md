@@ -82,7 +82,7 @@ load before widening to the FP64 operands of its local relation.
 
 ## Conditions retained by the proofs
 
-- `RealCorrect` proves independent Real formulas using Mathlib. `FPEquiv` preserves
+- `TritonCorrect` proves independent formulas over the reals using Mathlib. `FPEquiv` preserves
   typed FP operations, casts, FMA distinctions, order, masks and stores.
 - An empty `R` derives no arithmetic rewrite. The printer lists the rows a proof uses.
 - Experimental relations retain their exact precision, implementation and

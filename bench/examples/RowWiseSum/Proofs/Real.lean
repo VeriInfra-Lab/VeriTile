@@ -12,7 +12,7 @@ import VeriTile.Meta.Specification
 import VeriTile.Meta.StatementAudit
 
 /-! Real execution, arithmetic and memory lemmas for RowWiseSum.
-The public IO contracts and mathematical specifications are in ../Correct.lean. -/
+The public IO contracts and mathematical formulas are in ../TritonCorrect.lean. -/
 
 namespace VeriTile.Bench.Examples.RowWiseSum
 open VeriTile.Bench.Examples.RowWiseSum.Kernels

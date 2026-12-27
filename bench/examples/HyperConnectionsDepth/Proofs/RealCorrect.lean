@@ -12,9 +12,11 @@ import VeriTile.Triton.Memory.KernelSpec
 import VeriTile.Meta.Specification
 import VeriTile.Meta.StatementAudit
 
-/-! Real correctness of the sources in Kernels.lean.
-IO contracts and mathematical formulas are stated below; execution and memory
-lemmas are in Proofs/Real.lean. Numerical casts are interpreted over the reals. -/
+/-! Lemmas over the reals about the sources in Kernels.lean, with mathematical
+integers. They are steps towards the correctness theorems in
+../TritonCorrect.lean, which use Triton's integers and include memory safety.
+Execution and memory lemmas are in Real.lean. Numerical casts are interpreted
+over the reals. -/
 
 namespace VeriTile.Bench.Examples.HyperConnectionsDepth
 
@@ -36,7 +38,7 @@ open VeriTile.Triton.KernelIO₃ (Implements)
 open scoped VeriTile.Triton.KernelIO₃
 
 /-- The scalar depth kernel implements residual + exp(logit / tau) * branch. -/
-specification mhc_depth_correctness (tau : ℝ) (hτ : tau ≠ 0) :
+theorem mhc_depth_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     Spec.Real (mhcDepthIO tau ⊨ fun resMix branchOut hPost _ =>
       resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0) := by
   have _domain := scalar_domain hτ
@@ -57,7 +59,7 @@ set_option maxHeartbeats 5000000
 attribute [local simp] ComputeExpr.toAlgorithm? ComputeOp.toAlgorithm? ComputeDType.eraseDType
 
 /-- The optimized implementation computes the same independent real formula. -/
-specification mhc_depth_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
+theorem mhc_depth_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     Spec.Real (optimizedIO tau ⊨ fun resMix branchOut hPost _ =>
       resMix 0 + Real.exp (hPost 0 / tau) * branchOut 0) := by
   have _domain := scalar_domain hτ
@@ -73,18 +75,10 @@ specification mhc_depth_optimized_correctness (tau : ℝ) (hτ : tau ≠ 0) :
     exact ⟨s1, he, hv, fun r o hmiss _ => hf r o hmiss⟩
 
 #axiomsClean mhc_depth_optimized_correctness
-#stmtSurfaceSubset mhc_depth_optimized_correctness ⊆
-  [Spec.Real, optimizedIO, VeriTile.Triton.KernelIO₃.Implements,
-   VeriTile.Triton.KernelIO₃.B1, VeriTile.Triton.KernelIO₃.B2,
-   VeriTile.Triton.KernelIO₃.B3, VeriTile.Triton.KernelIO₃.Bout]
 
 end Optimized
 
 #axiomsClean mhc_depth_correctness
-#stmtSurfaceSubset mhc_depth_correctness ⊆
-  [Spec.Real, mhcDepthIO, VeriTile.Triton.KernelIO₃.Implements,
-   VeriTile.Triton.KernelIO₃.B1, VeriTile.Triton.KernelIO₃.B2,
-   VeriTile.Triton.KernelIO₃.B3, VeriTile.Triton.KernelIO₃.Bout]
 
 end VeriTile.Bench.Examples.HyperConnectionsDepth
 
@@ -99,7 +93,7 @@ noncomputable def formula (res : Tile .real [S, D]) (branch : Tile .real [T, D])
   Tile.bop Ext.realAdd (.consSame (.consSame .nil)) res
     (Tile.dot [] (Tile.transpose [] (weights (scale logits tau) iters)) branch)
 
-specification mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ)
+theorem mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ)
     (hShape : MatrixShapes S T D)
     (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOriginal S T D iters tau) s = some t ∧
@@ -114,7 +108,7 @@ specification mhc_depth_matrix_correct (S T D iters : Nat) (tau : ℝ)
 
 #axiomsClean mhc_depth_matrix_correct
 
-specification mhc_depth_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
+theorem mhc_depth_matrix_optimized_correct (S T D iters : Nat) (tau : ℝ)
     (hShape : MatrixShapes S T D)
     (hτ : tau ≠ 0) (s : BlockState) :
     Spec.Real (∃ t, exec (matrixOptimizedKernel "res_mix" "branch_out" "h_post" "out" S T D iters tau) s = some t ∧
@@ -133,7 +127,7 @@ open scoped VeriTile.Triton.KernelIO₃
 
 /-- Successful pointer-kernel execution, independent matrix formula and frame,
 for every disjoint placement whose buffers cover the declared windows. -/
-specification mhc_depth_matrix_flat_correctness (optimized : Bool)
+theorem mhc_depth_matrix_flat_correctness (optimized : Bool)
     (S T D iters : Nat) (tau : ℝ) (hShape : MatrixShapes S T D)
     (hτ : tau ≠ 0) :
     Spec.Real (matrixIO optimized S T D iters tau ⊨ fun res branch logits i =>

@@ -5,11 +5,11 @@ description: How to translate a Triton .py kernel into Lean and prove it correct
 
 The cookbook collects the working knowledge for translating a Triton `.py`
 kernel into a `triton { ... }` block, writing its spec, and closing its
-independent Real correctness and FP equivalence proofs. It distills lessons learned while building
+independent correctness and FP equivalence proofs. It distills lessons learned while building
 out the bench corpus rather than the theoretical reference (for that see
 [Architecture & semantics](/VeriTile/architecture/) and [Proofs & surfaces](/VeriTile/proofs/)).
 
-Public Real headlines use `Spec.Real (io ⊨ formula)`; FP headlines compare
+Public correctness headlines use `io ⊨[M] formula`; FP headlines compare
 actual implementations with `original ≡[M, R] candidate`, declared with
 `specification` and retaining their model and domain conditions. The output and loop templates below build its underlying
 proof. See [Correctness surfaces](/VeriTile/proofs/correctness-surfaces/).
