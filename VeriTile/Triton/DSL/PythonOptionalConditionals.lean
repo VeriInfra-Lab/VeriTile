@@ -50,10 +50,10 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let body ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let body ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok value=>liftMacroM (guardedAssignments booleans value)
     | .error message=>throwErrorAt raw "{message}"
-  let `(triton { $statements:tritonStmt* }) := body | throwError "expected a complete conditional body"
+  let `(lowered_triton { $statements:tritonStmt* }) := body | throwError "expected a complete conditional body"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (statements.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)

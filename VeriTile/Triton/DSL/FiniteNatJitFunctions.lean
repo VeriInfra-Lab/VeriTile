@@ -69,10 +69,10 @@ private def prepareFunctions (stx : Syntax) : TermElabM Syntax := do
     let .lit (.strVal source):=source | throwError "static helper source required"
     let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
       (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-    let raw ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+    let raw ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
       | .ok raw=>pure raw | .error message=>throwError "{message}"
     let raw ← liftMacroM (lowerBindings raw)
-    let `(triton { $body:tritonStmt* }) := raw | throwError "complete helper body required"
+    let `(lowered_triton { $body:tritonStmt* }) := raw | throwError "complete helper body required"
     let source:=String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))
     let rebuilt:=mkApp3 (mkConst ``SpecializedStatementJitFunction.mk)
       (← mkAppM ``SpecializedStatementJitFunction.parameters #[value])

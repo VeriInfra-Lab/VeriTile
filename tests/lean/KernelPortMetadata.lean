@@ -6,14 +6,14 @@ namespace KernelPortMetadataTests
 open VeriTile.Triton
 
 def inferred (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
-  p = X + $(1)
+  p = X + 1
   value = tl.load(p)
   tl.store(O, value)
 }
 
 def declared (X O Unused : RegionName) : ComputeKernel := ComputeKernel.withPorts [Unused, X, X] [O, Unused] <|
     triton (X : *fp32, O : *fp32) {
-  p = X + $(1)
+  p = X + 1
   value = tl.load(p)
   tl.store(O, value)
 }
@@ -59,7 +59,7 @@ example (X O : RegionName) (unused : Region .fp32) :
     annotated X O unused =
       .mk [X, unused.cast] [O] (legacy X O).surfaceBody := rfl
 
-/-- error: Triton has no `tl.ports`: state the ports outside the body, `ComputeKernel.withPorts [X] [Y] <| triton (…) { … }`, or in the call signature -/
+/-- error: tl.ports is not Triton source; state the ports outside the body, `ComputeKernel.withPorts [X] [Y] <| triton (…) { … }`, or in the call signature -/
 #guard_msgs in
 def written (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   tl.ports inputs=[X], outputs=[O]

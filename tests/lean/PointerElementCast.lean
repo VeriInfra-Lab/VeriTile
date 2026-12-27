@@ -9,7 +9,7 @@ macro "pointerCast%" "[" dt:tritonDType "]" version:ident : term => do
   let value : TSyntax `tritonExpr ←
     if version.getId == `attr then `(tritonExpr| (value).to(p.dtype.element_ty))
     else `(tritonExpr| (value).to($dt:tritonDType))
-  `(fun (dtype out_dtype : FloatDType) (X : RegionName) => triton (X : *$dt) {
+  `(fun (dtype out_dtype : FloatDType) (X : RegionName) => lowered_triton (X : *$dt) {
     p = tl.make_block_ptr(base=X, shape=($(4)), strides=($(1)),
       offsets=($(0)), block_shape=($(4)), order=(0))
     value = tl.full([$(4)], 1.0, dtype=tl.float32)
@@ -37,7 +37,7 @@ macro "rebound%" version:ident : term => do
   let second : TSyntax `tritonExpr ←
     if version.getId == `attr then `(tritonExpr| (value).to(p.dtype.element_ty))
     else `(tritonExpr| (value).to(tl.float64))
-  `(fun (A B : RegionName) => triton (A : *fp16, B : *fp64) {
+  `(fun (A B : RegionName) => lowered_triton (A : *fp16, B : *fp64) {
     p = A + $(0)
     value = tl.full([], 1.0, dtype=tl.float32)
     x = $first

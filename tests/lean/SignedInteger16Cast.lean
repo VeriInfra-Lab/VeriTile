@@ -7,7 +7,7 @@ namespace VeriTile.Tests.SignedInteger16Cast
 open VeriTile.Triton
 
 def signed (x : Int) : ComputeKernel := triton {
-  value = $((x : Int))
+  value = x
   narrowed = value.to(tl.int16)
   parenthesized = (value).to(tl.int16)
   functional = tl.cast(value, tl.int16)
@@ -65,7 +65,7 @@ theorem load_narrows_after_signed_read (Offsets : RegionName) :
 
 def maskCast : ComputeKernel := triton {
   offsets = tl.arange(0, 4)
-  mask = offsets < $(2)
+  mask = offsets < 2
   values = mask.to(tl.int16)
   pos = tl.argmax(mask.to(tl.int16), 0)
 }
@@ -86,7 +86,7 @@ theorem bool_before_argmax : maskCast.surfaceBody.getLast? = some
 #auditModuleAxioms
 
 def natural (n : Nat) : ComputeKernel := triton {
-  value = $(n)
+  value = n
   narrowed = value.to(tl.int16)
   parenthesized = (value).to(tl.int16)
   functional = tl.cast(value, tl.int16)
@@ -111,7 +111,7 @@ theorem natural_sign_boundary (s : BlockState) :
 /-- The scaled FP4 exponent has two explicit i16 narrowing events. -/
 def fp4Scale (S : RegionName) : ComputeKernel := triton (S : *u8) {
   s = tl.load(S)
-  offset = (s.to(tl.int16) - $((127 : Int))).to(tl.int16)
+  offset = (s.to(tl.int16) - 127).to(tl.int16)
   exponent = offset.to(tl.int32)
 }
 

@@ -9,18 +9,18 @@ open VeriTile.Triton
 -- Both signed zeros and both extreme positive subnormals must elaborate
 -- through the actual public DSL, including the Option.get proof guard.
 def finiteBitcasts (outReg : RegionName) : ComputeKernel := triton (outReg : *fp32) {
-  positiveZero := tl.cast(0x00000000, tl.float32, bitcast=True)
-  negativeZero := tl.cast(0x80000000, tl.float32, bitcast=True)
-  smallest := tl.cast(0x00000001, tl.float32, bitcast=True)
-  negativeSmallest := tl.cast(0x80000001, tl.float32, bitcast=True)
-  largest := tl.cast(0x007fffff, tl.float32, bitcast=True)
-  normal := tl.cast(0x00800000, tl.float32, bitcast=True)
-  tl.store($(outReg), positiveZero)
-  tl.store($(outReg) + 1, negativeZero)
-  tl.store($(outReg) + 2, smallest)
-  tl.store($(outReg) + 3, negativeSmallest)
-  tl.store($(outReg) + 4, largest)
-  tl.store($(outReg) + 5, normal)
+  positiveZero = tl.cast(0x00000000, tl.float32, bitcast=True)
+  negativeZero = tl.cast(0x80000000, tl.float32, bitcast=True)
+  smallest = tl.cast(0x00000001, tl.float32, bitcast=True)
+  negativeSmallest = tl.cast(0x80000001, tl.float32, bitcast=True)
+  largest = tl.cast(0x007fffff, tl.float32, bitcast=True)
+  normal = tl.cast(0x00800000, tl.float32, bitcast=True)
+  tl.store(outReg, positiveZero)
+  tl.store(outReg + 1, negativeZero)
+  tl.store(outReg + 2, smallest)
+  tl.store(outReg + 3, negativeSmallest)
+  tl.store(outReg + 4, largest)
+  tl.store(outReg + 5, normal)
 }
 
 example (outReg : RegionName) : (finiteBitcasts outReg).toAlgorithm?.isOk = Bool.true := by
@@ -35,15 +35,15 @@ example (outReg : RegionName) : (finiteBitcasts outReg).toAlgorithm?.isOk = Bool
 
 -- Exponent field 255 is an infinity or NaN: each has a value.
 def infinityBitcast : ComputeKernel := triton {
-  x := tl.cast(0x7f800000, tl.float32, bitcast=True)
+  x = tl.cast(0x7f800000, tl.float32, bitcast=True)
 }
 
 def negativeInfinityBitcast : ComputeKernel := triton {
-  x := tl.cast(0xff800000, tl.float32, bitcast=True)
+  x = tl.cast(0xff800000, tl.float32, bitcast=True)
 }
 
 def nanBitcast : ComputeKernel := triton {
-  x := tl.cast(0x7fc00001, tl.float32, bitcast=True)
+  x = tl.cast(0x7fc00001, tl.float32, bitcast=True)
 }
 
 example : ComputeOp.constToAlgorithm? .fp32 ⟨0x7f800000#32⟩ = .ok Op.posInf := by
@@ -68,11 +68,11 @@ open VeriTile.Triton
 
 def vectorBitcastStores (outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (outReg : *fp32) {
-  offsets := tl.arange(0, $(N))
-  negativeZero := tl.cast(0x80000000, tl.float32, bitcast=True)
-  smallest := tl.cast(0x00000001, tl.float32, bitcast=True)
-  tl.store($(outReg) + offsets, negativeZero)
-  tl.store($(outReg) + $(N) + offsets, smallest)
+  offsets = tl.arange(0, N)
+  negativeZero = tl.cast(0x80000000, tl.float32, bitcast=True)
+  smallest = tl.cast(0x00000001, tl.float32, bitcast=True)
+  tl.store(outReg + offsets, negativeZero)
+  tl.store(outReg + N + offsets, smallest)
 }
 
 theorem vector_store_projection (outReg : RegionName) (N : Nat) :

@@ -25,10 +25,10 @@ def source (A Y : RegionName) (stride B : Nat) : ComputeKernel :=
 /-- A pointer remains a pointer even when its parameter name is assigned and
 its full displacement mixes signed and natural source operands. -/
 theorem complete_program (A Y : RegionName) (stride B : Nat) :
-    source A Y stride B = (ComputeKernel.withPorts [A] [Y] <| triton (A : *i8, Y : *i8) {
+    source A Y stride B = (ComputeKernel.withPorts [A] [Y] <| lowered_triton (A : *i8, Y : *i8) {
       stride = tl.cast($(stride), tl.int64)
       i = tl.program_id(0).to(tl.int64)
-      lanes = tl.arange(0, $(B))
+      lanes = tl.arange(0, B)
       A = A + (i * tl.cast($(stride), tl.int64) + lanes)
       a = tl.load(A)
       tl.store(Y + lanes, a)

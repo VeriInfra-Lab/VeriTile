@@ -19,9 +19,8 @@ theorem all_forms (Seeds Offsets : RegionName) : (nested Seeds Offsets).surfaceB
     [statement Seeds Offsets "a", statement Seeds Offsets "b", statement Seeds Offsets "c"] := rfl
 
 def conditional (Offsets : RegionName) : ComputeKernel := triton (Offsets : *i64) {
-  if tl.load(Offsets).to(tl.int32) < $((0 : Int)) {
-    x = $((1 : Int))
-  }
+  if tl.load(Offsets).to(tl.int32) < 0:
+    x = 1
 }
 
 theorem cond_signed (Offsets : RegionName) : (conditional Offsets).surfaceBody =

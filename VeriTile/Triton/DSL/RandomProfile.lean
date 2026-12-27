@@ -1,5 +1,6 @@
 import Lean
 import VeriTile.Triton.DSL.Syntax
+import VeriTile.Triton.DSL.Typing
 import VeriTile.Triton.Random.SourceProfile
 import VeriTile.Triton.Random.DirectProfile
 
@@ -356,6 +357,9 @@ private partial def roundsAtLeast? : TSyntax `term → Option (Nat × TSyntax `t
   | `(_root_.VeriTile.Triton.Random.roundsAtLeast $least:num $extra:term) => some (least.getNat, extra)
   | _ => none
 
+private partial def readsName (name : String) (raw : Syntax) : Bool :=
+  (raw.isIdent && raw.getId.eraseMacroScopes.toString == name) || raw.getArgs.any (readsName name)
+
 private def roundTerm (ctx : Ctx) (rounds : Option (TSyntax `tritonExpr)) :
     MacroM (TSyntax `term) := do
   match rounds with
@@ -364,8 +368,15 @@ private def roundTerm (ctx : Ctx) (rounds : Option (TSyntax `tritonExpr)) :
       match (← exprInfo ctx e).constant with
       | some t => `(($t : Nat))
       | none =>
-          Macro.throwError
-            "tl.rand: n_rounds must be a known nonnegative constexpr; use the rooted roundsConstexpr adapter for a symbolic source constexpr"
+          if ctx.values.any fun entry => readsName entry.1 e.raw then
+            Macro.throwErrorAt e
+              "tl.rand: n_rounds must be known when the kernel is compiled: a number or a constexpr name of type `Nat`"
+          match e with
+          | `(tritonExpr| $extra:tritonExpr + $least:num) =>
+              let extra ← DSL.natDimTerm "tl.rand n_rounds" extra
+              if least.getNat < 4 then `(($extra + $least : Nat))
+              else `((_root_.VeriTile.Triton.Random.roundsAtLeast $least:num $extra : Nat))
+          | _ => DSL.natDimTerm "tl.rand n_rounds" e
 
 mutual
 
@@ -404,7 +415,7 @@ private partial def rewriteRand (ctx : Ctx) (seed offsets : TSyntax `tritonExpr)
     Macro.throwError "tl.rand: the offset is a Python integer; Triton rejects this (the offset must be a tensor)"
   let some offsetType := offsetInfo.machine |
     Macro.throwError
-      "tl.rand: offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter"
+      "tl.rand: the integer type of the offsets is not known; for `tl.arange(0, B)` with a symbolic `B` give a proof `h` that `B` is a legal size: `with_triton_call … arange_args [B := h] in triton { … }`"
   let st ← integerTerm seedType
   let ot ← integerTerm offsetType
   let n ← roundTerm ctx rounds
@@ -428,7 +439,7 @@ private partial def randintWords (ctx : Ctx) (who : String) (seed offset : TSynt
   if offsetInfo.constant.isSome || offsetInfo.literal.isSome then
     Macro.throwError (who ++ ": the offset is a Python integer; Triton rejects this (the offset must be a tensor)")
   let some offsetType := offsetInfo.machine |
-    Macro.throwError (who ++ ": offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter")
+    Macro.throwError (who ++ ": the integer type of the offsets is not known; for `tl.arange(0, B)` with a symbolic `B` give a proof `h` that `B` is a legal size: `with_triton_call … arange_args [B := h] in triton { … }`")
   -- The four counters are uint32 words by construction.
   let seedTerm ← integerTerm seedType
   let word ← `(VeriTile.Triton.Random.Direct.WordType.u32)

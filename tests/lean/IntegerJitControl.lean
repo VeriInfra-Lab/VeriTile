@@ -76,9 +76,8 @@ def selected0 : ComputeKernel :=
   }
 def expected0 : ComputeKernel := triton (x : fp32) {
   out = x
-  if x > 0.0 {
+  if x > 0.0:
     out = out + x
-  }
 }
 /-- The disabled helpers disappear only through actual constexpr selection;
 the independent floating runtime comparison remains in the complete program. -/

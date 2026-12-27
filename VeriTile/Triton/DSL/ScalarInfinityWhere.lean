@@ -197,9 +197,9 @@ private def render (raw : Syntax) : String := Id.run do
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source => pure source | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n" ++ source ++ "\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n" ++ source ++ "\n}") with
     | .ok parsed => pure parsed | .error message => throwErrorAt raw "{message}"
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete source body"
   let lowered ← liftMacroM <| statements types stmts
   let raw := Syntax.atom .none ("{\n" ++ String.intercalate "\n" (lowered.toList.map (fun s => render s.raw)) ++ "\n}")
   let args := #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[7],stx[8],raw]

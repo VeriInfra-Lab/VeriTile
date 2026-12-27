@@ -68,6 +68,21 @@ theorem reject_mutable_constexpr : True := by
       }
   trivial
 
+def reboundSignature : CallSignature where
+  scalars := [("value",.fp32)]
+  constexpr := ["N"]
+/-- A helper call reads the constexpr arguments of its caller, so that body may
+not assign one. -/
+theorem rejects_assigned_constexpr (N : Nat) : True := by
+  fail_if_success
+    let bad : ComputeKernel :=
+      with_integral_operands in
+      with_triton_call reboundSignature call_args [] jit_functions [helper := helper] in triton {
+        N = 4
+        left, right = helper(x=value)
+      }
+  trivial
+
 #axiomsClean local_literal
 #axiomsClean runtime_conversion
 end

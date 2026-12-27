@@ -55,7 +55,6 @@ syntax "if " tritonExpr " { " controlSourceStmt* " }" : controlSourceStmt
 syntax "if " tritonExpr " { " controlSourceStmt* " }" "else" "{" controlSourceStmt* " }" : controlSourceStmt
 syntax "while " tritonExpr " { " controlSourceStmt* " }" : controlSourceStmt
 syntax "for " ident " in " "range(" tritonExpr,* ")" "{" controlSourceStmt* " }" : controlSourceStmt
-syntax "for " ident " in " "range(0, " tritonExpr ")" "{" controlSourceStmt* " }" : controlSourceStmt
 syntax "return" : controlSourceStmt
 syntax "return " tritonExpr,+ : controlSourceStmt
 syntax "pass" : controlSourceStmt
@@ -147,13 +146,6 @@ private partial def quoteStatement (s : TSyntax `controlSourceStmt) : MacroM (TS
     let c ← quoteExpr c.raw
     let body ← body.mapM quoteStatement
     `(Statement.whileLoop $c [$body,*])
-  | `(controlSourceStmt| for $i:ident in range(0, $stop:tritonExpr) { $body:controlSourceStmt* }) =>
-    let zero ← `(tritonExpr| 0)
-    let zero ← quoteExpr zero.raw
-    let stop ← quoteExpr stop.raw
-    let body ← body.mapM quoteStatement
-    let i := quote i.getId.eraseMacroScopes.toString
-    `(Statement.range $i [$zero, $stop] [$body,*])
   | `(controlSourceStmt| for $i:ident in range($bounds:tritonExpr,*) { $body:controlSourceStmt* }) =>
     let bounds := bounds.getElems
     unless bounds.size ≥ 1 && bounds.size ≤ 3 do

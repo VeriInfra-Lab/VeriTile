@@ -14,17 +14,17 @@ open VeriTile Triton FP.Structural Bench.Examples
 def shortNames : ComputeKernel :=
   let x : RegionName := "x"
   triton (x : *fp32) {
-    a := tl.load(x + 0)
-    b := libdevice.log1p(libdevice.expm1(a))
-    c := libdevice.log(libdevice.exp(a))
+    a = tl.load(x + 0)
+    b = libdevice.log1p(libdevice.expm1(a))
+    c = libdevice.log(libdevice.exp(a))
   }
 
 def qualifiedNames : ComputeKernel :=
   let x : RegionName := "x"
   triton (x : *fp32) {
-    a := tl.load(x + 0)
-    b := tl.extra.cuda.libdevice.log1p(tl.extra.cuda.libdevice.expm1(a))
-    c := tl.extra.cuda.libdevice.log(tl.extra.cuda.libdevice.exp(a))
+    a = tl.load(x + 0)
+    b = tl.extra.cuda.libdevice.log1p(tl.extra.cuda.libdevice.expm1(a))
+    c = tl.extra.cuda.libdevice.log(tl.extra.cuda.libdevice.exp(a))
   }
 
 theorem aliases_match : shortNames = qualifiedNames := rfl

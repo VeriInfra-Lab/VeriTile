@@ -28,6 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BENCH = os.path.join(ROOT, "bench", "tritonbench_g")
 sys.path.insert(0, ROOT)
 from pathlib import Path
+from scripts.bench.lean_import_scan import lean_code_mask
 
 DECL_KW = r"(?:noncomputable\s+|private\s+|protected\s+|partial\s+|@\[[^\]]*\]\s*)*" \
           r"(def|denotation|theorem|specification|lemma|abbrev|instance)"
@@ -46,50 +47,7 @@ def declaration_scan(text):
     Lean elaboration remains the authority for proof discovery. In particular,
     a prose line starting with 'specification' is not a source declaration.
     """
-    out = list(text)
-    i, depth = 0, 0
-    raw_start = re.compile(r'r(#+)"')
-    char_literal = re.compile(r"'(?:\\.|[^'\\])'")
-    while i < len(text):
-        start = i
-        if text.startswith('/-', i):
-            depth, i = 1, i + 2
-            while i < len(text) and depth:
-                if text.startswith('/-', i):
-                    depth, i = depth + 1, i + 2
-                elif text.startswith('-/', i):
-                    depth, i = depth - 1, i + 2
-                else:
-                    i += 1
-        elif text.startswith('--', i):
-            end = text.find('\n', i)
-            i = len(text) if end < 0 else end
-        elif text[i] == '«':
-            end = text.find('»', i + 1)
-            i = len(text) if end < 0 else end + 1
-        elif (raw := raw_start.match(text, i)):
-            closing = '"' + raw[1]
-            end = text.find(closing, i + len(raw[0]))
-            i = len(text) if end < 0 else end + len(closing)
-        elif (char := char_literal.match(text, i)):
-            i += len(char[0])
-        elif text[i] == '"':
-            i += 1
-            while i < len(text):
-                if text[i] == '\\':
-                    i += 2
-                elif text[i] == '"':
-                    i += 1
-                    break
-                else:
-                    i += 1
-        else:
-            i += 1
-            continue
-        for j in range(start, min(i, len(text))):
-            if out[j] != '\n':
-                out[j] = ' '
-    return ''.join(out)
+    return re.sub(r'«[^»]*»', lambda m: ' ' * len(m[0]), lean_code_mask(text))
 
 
 def split_decls(text):

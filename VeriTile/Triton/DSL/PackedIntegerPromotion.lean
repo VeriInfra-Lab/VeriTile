@@ -90,6 +90,10 @@ private def constantAssignments (constants : List Name) (body : Array (TSyntax `
   let mut future:=body.toList.filterMap fun st=>match st with
     | `(tritonStmt| $name:ident : tl.constexpr = $_:tritonExpr)=>some name.getId.eraseMacroScopes
     | _=>none
+  -- A constexpr that the body assigns is a variable, so it feeds no constexpr.
+  let written:=body.toList.flatMap fun st=>
+    (Constants.assignedNames st.raw).map Name.eraseMacroScopes
+  let inputs:=constants.filter (!written.contains ·)
   let mut aliases:List (Name × TSyntax `term):=[]
   let mut result:=#[]
   for st in body do
@@ -98,7 +102,7 @@ private def constantAssignments (constants : List Name) (body : Array (TSyntax `
       let key:=name.getId.eraseMacroScopes
       unless assigned.count key==1 && !constants.contains key do
         Macro.throwErrorAt name "constexpr assignment must have one unshadowed binding"
-      let value ← constantExpression constants aliases value
+      let value ← constantExpression inputs aliases value
       aliases:=aliases++[(key,value)]
       future:=future.filter (·!=key)
       result:=result.push (← `(tritonStmt| $name:ident = $($value:term)))
@@ -243,9 +247,9 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
   let stx ← PythonFullConstructors.prepareSource stx
   let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
     | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed=>pure (choose parsed) | .error message=>throwError "{message}"
-  let `(triton { $body:tritonStmt* }):=parsed | throwError "complete packed source required"
+  let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete packed source required"
   let body ← liftMacroM (constantAssignments constants body)
   let body ← liftMacroM (lower (integerAliases body) facts body)
   let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n"

@@ -84,11 +84,11 @@ def elaborateInvocation : TermElab := fun stx expected => do
       if closed.isConstOf ``Bool.false then values:=values++[(name.toName,Bool.false)]
   let stx ← PythonFullConstructors.prepareSource stx
   let raw := stx.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
     | .ok body => pure body | .error message => throwError "{message}"
   liftMacroM (rejectWrites (values.map Prod.fst) parsed)
   let parsed ← liftMacroM (lower parsed >>= substitute values >>= selectClosed)
-  let `(triton { $body:tritonStmt* }) := parsed
+  let `(lowered_triton { $body:tritonStmt* }) := parsed
     | throwError "complete body required"
   let source := "{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}"
   let stx := stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) (Syntax.atom raw.getHeadInfo source))

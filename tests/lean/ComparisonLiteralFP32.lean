@@ -24,7 +24,7 @@ def assigned (X Y Z : RegionName) (c : ℝ) : ComputeKernel :=
   n = y <= 0.3
   o = y > 0.5
   p = z <= 0.3
-  r = y < $(c)
+  r = y < c
   s = 0.3 == y
   t = y > -0.3
 }

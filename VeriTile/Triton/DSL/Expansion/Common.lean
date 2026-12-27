@@ -765,7 +765,7 @@ partial def staticConditionSyntax (env : Env) : TSyntax `tritonExpr → Bool
       match b with
       | `(tritonExpr| $_:str) => pythonIntegerSyntax env a
       | _ => pythonIntegerSyntax env a && pythonIntegerSyntax env b
-  | `(tritonExpr| true) | `(tritonExpr| false) => Bool.true
+  | `(tritonExpr| true) | `(tritonExpr| false) | `(tritonExpr| True) | `(tritonExpr| False) => Bool.true
   | e => pythonIntegerSyntax env e
 
 /-- An expression whose Triton type is int8: a variable recorded as int8 or a
@@ -800,8 +800,8 @@ partial def literalInteger? : TSyntax `tritonExpr → Option Int
 
 partial def literalCondition? : TSyntax `tritonExpr → Option Bool
   | `(tritonExpr| ($e:tritonExpr)) => literalCondition? e
-  | `(tritonExpr| True) => some Bool.true
-  | `(tritonExpr| False) => some Bool.false
+  | `(tritonExpr| True) | `(tritonExpr| true) => some Bool.true
+  | `(tritonExpr| False) | `(tritonExpr| false) => some Bool.false
   | `(tritonExpr| not $e:tritonExpr) => (literalCondition? e).map (! ·)
   | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => do pure ((← literalCondition? a) && (← literalCondition? b))
   | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => do pure ((← literalCondition? a) || (← literalCondition? b))
@@ -819,8 +819,6 @@ partial def literalTruth? (e : TSyntax `tritonExpr) : Option Bool :=
   | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) => literalTruth? e
   | `(tritonExpr| $n:num) => some (n.getNat != 0)
   | `(tritonExpr| $x:scientific) => some (x.getScientific.1 != 0)
-  | `(tritonExpr| true) => some Bool.true
-  | `(tritonExpr| false) => some Bool.false
   | _ => literalCondition? e
 
 /-- A condition that reads the launch: the program index, the grid, or memory.
@@ -965,7 +963,7 @@ partial def compileTimeConstant (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
       compileTimeConstant env a && compileTimeConstant env b
-  | `(tritonExpr| true) | `(tritonExpr| false) => Bool.true
+  | `(tritonExpr| true) | `(tritonExpr| false) | `(tritonExpr| True) | `(tritonExpr| False) => Bool.true
   | e => (pythonConstant? e).isSome
 
 /-- `tl.reshape(K, …)`, `K[None]` and the like on a compile-time constant do
@@ -1070,6 +1068,7 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType)
   | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $_:term : Int))) =>
       some (.tensor Bool.true 64)
   | `(tritonExpr| $_:num) | `(tritonExpr| $($_:term)) => some .python
+  | `(tritonExpr| true) | `(tritonExpr| false) => some .bool
   | `(tritonExpr| $i:ident) =>
       let name := i.getId.toString
       let plain := i.getId.eraseMacroScopes.toString
@@ -1086,9 +1085,12 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType)
       match integerTypeIn env bareLoad signedRegion unsignedRegion a,
           integerTypeIn env bareLoad signedRegion unsignedRegion b with
       | some x, some y =>
-          let (x, y) := if staticConditionSyntax env c then (x, y)
-            else (x.asTensor a, y.asTensor b)
-          if x == y then some x else none
+          if staticConditionSyntax env c then
+            if x == y then some x else
+            -- A Python integer that is assigned is an int32 variable.
+            let int32 := IntegerType.tensor Bool.true 32
+            if (x == int32 && y == .python) || (x == .python && y == int32) then some int32 else none
+          else if x.asTensor a == y.asTensor b then some (x.asTensor a) else none
       | _, _ => none
   | `(tritonExpr| ($e:tritonExpr)) => integerTypeIn env bareLoad signedRegion unsignedRegion e
   | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) =>
@@ -1759,6 +1761,76 @@ def integerConstantKey (name : String) : String := "integer constant of the kern
 /-- The same for a name of type `ℝ`: a constexpr float. -/
 def realConstantKey (name : String) : String := "real constant of the kernel: " ++ name
 
+private partial def mentionsCallValue (raw : Syntax) : Bool :=
+  (raw.isIdent && (raw.getId.eraseMacroScopes.toString.splitOn "CallValue.").length > 1) ||
+    raw.getArgs.any mentionsCallValue
+
+/-- The Lean number of a Python integer made of constexpr names, literals and
+integer arithmetic; `none` for another expression and for one without a name.
+The flag says that the number is a natural one. -/
+partial def namedPythonInteger? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `term × Bool)) := do
+  let rec go (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `term × Bool × Bool)) := do
+    let integer : TSyntax `term × Bool → MacroM (TSyntax `term)
+      | (term, Bool.true) => `((($term : Nat) : Int))
+      | (term, Bool.false) => pure term
+    let binary (a b : TSyntax `tritonExpr) (natural : Bool)
+        (build : TSyntax `term → TSyntax `term → MacroM (TSyntax `term)) := do
+      let some (x, nx, hx) ← go a | return none
+      let some (y, ny, hy) ← go b | return none
+      if natural && nx && ny then return some (← build x y, Bool.true, hx || hy)
+      return some (← build (← integer (x, nx)) (← integer (y, ny)), Bool.false, hx || hy)
+    match e with
+    | `(tritonExpr| $n:num) => return some (⟨n.raw⟩, Bool.true, Bool.false)
+    | `(tritonExpr| $i:ident) =>
+        let name := i.getId.toString
+        if env.any (·.1 == name) || !env.any (·.1 == integerConstantKey name) then return none
+        return some (⟨i.raw⟩, Bool.true, Bool.true)
+    | `(tritonExpr| $(($t:ident : Int))) => return some (t, Bool.false, Bool.true)
+    | `(tritonExpr| ($e:tritonExpr)) => go e
+    | `(tritonExpr| -$e:tritonExpr) =>
+        let some (x, natural, named) ← go e | return none
+        let value ← integer (x, natural)
+        return some (← `((-($value : Int))), Bool.false, named)
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => binary a b Bool.true fun x y => `($x + $y)
+    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => binary a b Bool.true fun x y => `($x * $y)
+    | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => binary a b Bool.false fun x y => `($x - $y)
+    | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => binary a b Bool.true fun x y => `($x / $y)
+    | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => binary a b Bool.true fun x y => `($x % $y)
+    | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => binary a b Bool.true fun x y => `(min $x $y)
+    | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => binary a b Bool.true fun x y => `(max $x $y)
+    -- `(a + b - 1) // b`; one with a negative part is a number already.
+    | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr))
+    | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) =>
+        binary a b Bool.true fun x y => `(($x + $y - 1) / $y)
+    -- An integer that `Constants.evaluate` made of the expression.
+    -- A runtime argument (`CallValue.integer n`) is a tensor and no such number.
+    | `(tritonExpr| $(($t:term : Int))) =>
+        if mentionsCallValue t then return none
+        return some (← `(($t : Int)), Bool.false, Bool.true)
+    | _ => return none
+  let some (term, natural, named) ← go e | return none
+  return if named then some (term, natural) else none
+
+/-- The same number as a Python number of a floating type. -/
+def namedPythonNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let some (term, natural) ← namedPythonInteger? env e | return none
+  if term.raw.isIdent then return some (← `(tritonExpr| $($term)))
+  return some (← if natural then `(tritonExpr| $(Nat.cast ($term : Nat))) else `(tritonExpr| $(Int.cast ($term : Int))))
+
+/-- The Lean number of a constexpr float: a name of type `ℝ` or what
+`Constants.evaluate` made of an expression. -/
+partial def namedPythonFloat? : TSyntax `tritonExpr → Option (TSyntax `term)
+  | `(tritonExpr| ($e:tritonExpr)) => namedPythonFloat? e
+  | `(tritonExpr| $(($t:term : ℝ))) => if mentionsCallValue t then none else some t
+  | _ => none
+
+/-- The same number with the type of a real number. -/
+def namedRealNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let some number ← namedPythonNumber? env e | return none
+  match number with
+  | `(tritonExpr| $($term:term)) => return some (← `(tritonExpr| $(($term : ℝ))))
+  | _ => return none
+
 /-- The environment entry of a pointer argument. -/
 def pointerArgumentKey (name : String) : String := "pointer argument of the kernel: " ++ name
 
@@ -1799,8 +1871,12 @@ partial def certainPythonInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) => certainPythonInteger env e
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr)
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) =>
       certainPythonInteger env a && certainPythonInteger env b
+  | `(tritonExpr| $(($t:term : Int))) => !mentionsCallValue t
   | _ => Bool.false
 
 /-- The Triton type of an operand that is certainly an integer or a Bool
@@ -2478,10 +2554,13 @@ def floatTargetWidth? : DInfo → Option Nat
   | .f8e4 | .f8e5 => some 8
   | _ => none
 
-/-- `K.to(tl.float32)` of a constexpr argument: Triton 3.7.1 has a Python
-number there, which has no members. -/
+/-- `K.to(tl.float32)` of a constexpr: Triton 3.7.1 has a Python number there,
+which has no members. `(2 * K).to(tl.float32)` is rejected where the names of
+the source are resolved, since the passes write such a cast themselves. -/
 def rejectConstantMember (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
   let kind := stx.raw.getKind
+  let reject (shown : String) : MacroM Unit :=
+    Macro.throwErrorAt stx s!"`{shown}` is a constexpr number, which has no members in Triton; write tl.cast({shown}, dtype)"
   unless [``tritonIdentMethodCast, ``tritonIdentMethodCastSpaced, ``tritonDottedIdentMethodCast,
       ``tritonIdentMethodBitcast, ``tritonIdentMethodBitcastSpaced,
       ``tritonDottedIdentMethodBitcast].contains kind do return
@@ -2490,7 +2569,7 @@ def rejectConstantMember (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit :
       (dottedToBaseName? ⟨receiver⟩).getD "" else receiver.getId.toString
   if !env.any (·.1 == name) &&
       env.any (fun entry => entry.1 == integerConstantKey name || entry.1 == realConstantKey name) then
-    Macro.throwErrorAt stx s!"`{name}` is a constexpr number, which has no members in Triton; write tl.cast({name}, dtype)"
+    reject name
 
 /-- `tl.join`, `tl.interleave` and `tl.cat` take two tensors of one element
 type: Triton 3.7.1 neither promotes them nor makes a Python number a tensor. -/
@@ -2532,20 +2611,6 @@ def methodCast? (stx : TSyntax `tritonExpr) :
 def isRealDType : DInfo → Bool
   | .real => Bool.true
   | _ => Bool.false
-
-partial def natDimTerm (ctx : String) (d : TSyntax `tritonExpr) :
-    MacroM (TSyntax `term) := do
-  match d with
-  | `(tritonExpr| $($t:term)) => `(($t : Nat))
-  | `(tritonExpr| $n:num) => `(($n : Nat))
-  | `(tritonExpr| $i:ident) =>
-      let t : TSyntax `term := ⟨i.raw⟩
-      `(($t : Nat))
-  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
-      let aTerm ← natDimTerm ctx a
-      let bTerm ← natDimTerm ctx b
-      `(($aTerm / $bTerm : Nat))
-  | _ => Macro.throwError (ctx ++ ": each entry must be a numeric literal or `$(t)` antiquote")
 
 /-- A Python integer outside a signed element type of `width` bits keeps its
 low bits when Triton converts it: `3000000000` becomes `-1294967296` for

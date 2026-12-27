@@ -14,11 +14,10 @@ open VeriTile.Triton
 #guard_msgs (error) in
 example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   n = tl.program_id(0)
-  if n > 0 {
+  if n > 0:
     a = tl.load(H)
-  } else {
+  else:
     a = tl.load(X)
-  }
   tl.store(O, a * a)
 }
 
@@ -27,9 +26,8 @@ example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X 
 example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   n = tl.program_id(0)
   a = tl.load(X)
-  if n > 0 {
+  if n > 0:
     a = tl.load(H)
-  }
   tl.store(O, a * a)
 }
 
@@ -38,11 +36,10 @@ example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X 
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   n = tl.program_id(0)
   offs = tl.arange(0, 4)
-  if n > 0 {
+  if n > 0:
     a = tl.load(X + offs)
-  } else {
+  else:
     a = tl.load(X)
-  }
   tl.store(O + offs, a)
 }
 
@@ -50,22 +47,20 @@ example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
 def agreed (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   n = tl.program_id(0)
   a = tl.load(X)
-  if n > 0 {
+  if n > 0:
     a = a * 2.0
-  } else {
+  else:
     b = tl.load(O)
     a = a + b
-  }
   tl.store(O, a)
 }
 
 /-- A variable used only inside its branch needs no counterpart. -/
 def localOnly (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   n = tl.program_id(0)
-  if n > 0 {
+  if n > 0:
     a = tl.load(X)
     tl.store(O, a)
-  }
 }
 
 /-! ### Floating precision and the type before the `if`
@@ -81,9 +76,8 @@ type. -/
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
-  if tl.program_id(0) > 0 {
+  if tl.program_id(0) > 0:
     a = a.to(tl.float64)
-  }
   tl.store(O, a + 1.0)
 }
 
@@ -91,11 +85,10 @@ example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
 #guard_msgs (error) in
 example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   a = tl.load(X)
-  if tl.program_id(0) > 0 {
+  if tl.program_id(0) > 0:
     a = tl.load(H)
-  } else {
+  else:
     a = tl.load(H + 1)
-  }
   tl.store(O, a)
 }
 
@@ -103,11 +96,10 @@ example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X 
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
-  if tl.program_id(0) > 0 {
+  if tl.program_id(0) > 0:
     a = a.to(tl.float64)
-  } else {
+  else:
     a = a.to(tl.float64) + 1.0
-  }
   tl.store(O, a)
 }
 
@@ -116,21 +108,19 @@ example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   x = tl.load(X)
-  if tl.program_id(0) > 0 {
+  if tl.program_id(0) > 0:
     z = x
-  } else {
+  else:
     z = x.to(tl.float64)
-  }
   tl.store(O, z)
 }
 
 /-- A conversion to fp64 and back leaves `a` fp32 on both paths. -/
 def roundTrip (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
-  if tl.program_id(0) > 0 {
+  if tl.program_id(0) > 0:
     a = a.to(tl.float64)
     a = a.to(tl.float32)
-  }
   b = a + 1.0
   tl.store(O, b)
 }
@@ -141,11 +131,10 @@ example (O X : RegionName) : ∃ e, (roundTrip O X).surfaceBody[2]? =
 /-- Two fp32 paths agree with the fp32 value before the `if`. -/
 def bothFP32 (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   a = tl.load(X)
-  if tl.program_id(0) > 0 {
+  if tl.program_id(0) > 0:
     a = tl.load(H).to(tl.float32)
-  } else {
+  else:
     a = a * 2.0
-  }
   tl.store(O, a)
 }
 
@@ -153,13 +142,12 @@ def bothFP32 (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp1
 fp64, and `a + 1.0` is fp64 arithmetic. -/
 def constexprWiden (O X : RegionName) (WIDE : Bool) : ComputeKernel :=
     triton (O : *fp32, X : *fp32) {
-  a = tl.load(X)
-  if WIDE {
-    a = a.to(tl.float64)
-  }
-  b = a + 1.0
-  tl.store(O, b)
-}
+      a = tl.load(X)
+      if WIDE:
+        a = a.to(tl.float64)
+      b = a + 1.0
+      tl.store(O, b)
+    }
 
 example (O X : RegionName) : ∃ t e, (constexprWiden O X Bool.true).surfaceBody[1]? = some (.ifThenElse t
     [.assign .real [] "a" (.compute (.alg .fp64 (.castFloat .real .real (.withPrecision .real .fp32 (.ref .real [] "a"))))),
@@ -175,20 +163,18 @@ type, on one path or on both. Integers of two widths do not. -/
 
 def loadedBesideArithmetic (A O NR : RegionName) : ComputeKernel :=
     triton (A : *i32, O : *i32, NR : *i32) {
-  o = tl.arange(0, 8)
-  x = tl.load(A + o)
-  n = tl.load(NR)
-  y = x
-  if n > 0 {
-    y = x + 1
-  }
-  if n > 1 {
-    z = x
-  } else {
-    z = x + 1
-  }
-  tl.store(O + o, y + z)
-}
+      o = tl.arange(0, 8)
+      x = tl.load(A + o)
+      n = tl.load(NR)
+      y = x
+      if n > 0:
+        y = x + 1
+      if n > 1:
+        z = x
+      else:
+        z = x + 1
+      tl.store(O + o, y + z)
+    }
 
 /-- error: if: `y` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
 #guard_msgs (error) in
@@ -197,9 +183,8 @@ example (A O NR : RegionName) : ComputeKernel := triton (A : *i32, O : *i32, NR 
   x = tl.load(A + o)
   n = tl.load(NR)
   y = x + 1
-  if n > 0 {
+  if n > 0:
     y = (x + 1).to(tl.int64)
-  }
   tl.store(O + o, y)
 }
 
@@ -210,9 +195,8 @@ example (A O NR : RegionName) : ComputeKernel := triton (A : *i32, O : *i32, NR 
   x = tl.load(A + o)
   n = tl.load(NR)
   y = x
-  if n > 0 {
+  if n > 0:
     y = x.to(tl.int64)
-  }
   tl.store(O + o, y)
 }
 

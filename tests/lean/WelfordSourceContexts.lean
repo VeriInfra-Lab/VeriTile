@@ -1,5 +1,4 @@
 import VeriTile.Triton
-import tests.lean.LoweredSource
 
 namespace VeriTile.Tests.WelfordSourceContexts
 open VeriTile.Triton
@@ -8,7 +7,7 @@ set_option maxRecDepth 30000
 
 def selected : DSL.WelfordSource.Tree 2 := .node (.leaf 0) (.leaf 1)
 
-def tupleSource : ComputeKernel := lowered triton {
+def tupleSource : ComputeKernel := lowered_triton {
   mean = tl.zeros([1, 2], tl.float32)
   m2 = tl.zeros([1, 2], tl.float32)
   weight = tl.zeros([1, 2], tl.float32)
@@ -27,7 +26,7 @@ example : tupleSource.surfaceBody.drop 3 =
           (DSL.WelfordSource.expressions (.ref .real [1,2] "mean")
             (.ref .real [1,2] "m2") (.ref .real [1,2] "weight") selected).weight)))]] := by rfl
 
-def sumSource : ComputeKernel := lowered triton {
+def sumSource : ComputeKernel := lowered_triton {
   input = tl.zeros([1, 2], tl.float32)
   total = tl.sum(input, axis=1, tree=$(selected), keep_dims=true)
 }
@@ -38,7 +37,7 @@ example : sumSource.surfaceBody.drop 1 =
 
 /-- error: welford requires [1, N] tiles and axis 1 -/
 #guard_msgs in
-example : ComputeKernel := lowered triton {
+example : ComputeKernel := lowered_triton {
   mean = tl.zeros([1, 2], tl.float32)
   m2 = tl.zeros([1, 2], tl.float32)
   weight = tl.zeros([1, 2], tl.float32)
@@ -47,7 +46,7 @@ example : ComputeKernel := lowered triton {
 
 /-- error: welford requires explicit FP32 operands -/
 #guard_msgs in
-example : ComputeKernel := lowered triton {
+example : ComputeKernel := lowered_triton {
   mean = tl.zeros([1, 2], tl.float64)
   m2 = tl.zeros([1, 2], tl.float64)
   weight = tl.zeros([1, 2], tl.float64)
@@ -56,7 +55,7 @@ example : ComputeKernel := lowered triton {
 
 /-- error: welford requires three distinct targets -/
 #guard_msgs in
-example : ComputeKernel := lowered triton {
+example : ComputeKernel := lowered_triton {
   mean = tl.zeros([1, 2], tl.float32)
   m2 = tl.zeros([1, 2], tl.float32)
   weight = tl.zeros([1, 2], tl.float32)
@@ -65,7 +64,7 @@ example : ComputeKernel := lowered triton {
 
 /-- error: welford: shape mismatch -/
 #guard_msgs in
-example : ComputeKernel := lowered triton {
+example : ComputeKernel := lowered_triton {
   mean = tl.zeros([1, 2], tl.float32)
   m2 = tl.zeros([1, 4], tl.float32)
   weight = tl.zeros([1, 2], tl.float32)
@@ -74,7 +73,7 @@ example : ComputeKernel := lowered triton {
 
 /-- error: welford_reduce: dtype mismatch -/
 #guard_msgs in
-example : ComputeKernel := lowered triton {
+example : ComputeKernel := lowered_triton {
   x = tl.full([1, 2], $((0 : Nat)), dtype=tl.int64)
   mean = tl.zeros([1, 2], tl.float32)
   m2 = tl.zeros([1, 2], tl.float32)
@@ -84,7 +83,7 @@ example : ComputeKernel := lowered triton {
 
 /-- error: welford targets must be separate from its input expressions -/
 #guard_msgs in
-example : ComputeKernel := lowered triton {
+example : ComputeKernel := lowered_triton {
   mean = tl.zeros([1, 2], tl.float32)
   m2 = tl.zeros([1, 2], tl.float32)
   weight = tl.zeros([1, 2], tl.float32)
@@ -93,7 +92,7 @@ example : ComputeKernel := lowered triton {
 
 /-- error: welford_reduce targets must be separate from its input expressions -/
 #guard_msgs in
-example : ComputeKernel := lowered triton {
+example : ComputeKernel := lowered_triton {
   x = tl.zeros([1, 2], tl.float32)
   mean = tl.zeros([1, 2], tl.float32)
   m2 = tl.zeros([1, 2], tl.float32)

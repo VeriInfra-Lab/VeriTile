@@ -667,59 +667,58 @@ def attention_forward_triton_surface
       _Z H N_CTX HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL HEAD_ACTIVE _STAGE : Nat) :
     ComputeKernel :=
     triton (Q : *fp16, K : *fp16, V : *fp16, Q_scale : *fp32, K_scale : *fp32, Out : *fp16) {
-  start_m = tl.program_id(0)
-  off_hz = tl.program_id(1)
+      start_m = tl.program_id(0)
+      off_hz = tl.program_id(1)
 
-  off_z = off_hz // $(H)
-  off_h = off_hz % $(H)
-  qvk_offset = (off_z).to(tl.int64) * $(stride_qz) + (off_h).to(tl.int64) * $(stride_qh)
-  vk_offset = qvk_offset // $(stride_qm)
-  q_scale_offset = off_hz * tl.cdiv($(N_CTX), $(BLOCK_M))
-  k_scale_offset = off_hz * tl.cdiv($(N_CTX), $(BLOCK_N))
+      off_z = off_hz // H
+      off_h = off_hz % H
+      qvk_offset = (off_z).to(tl.int64) * stride_qz + (off_h).to(tl.int64) * stride_qh
+      vk_offset = qvk_offset // stride_qm
+      q_scale_offset = off_hz * tl.cdiv(N_CTX, BLOCK_M)
+      k_scale_offset = off_hz * tl.cdiv(N_CTX, BLOCK_N)
 
-  offs_m = start_m * $(BLOCK_M) + tl.arange(0, $(BLOCK_M))
-  offs_n = tl.arange(0, $(BLOCK_N))
-  offs_k = tl.arange(0, $(BLOCK_DMODEL))
-  Q_ptrs = Q + qvk_offset + offs_m[:, None] * $(stride_qm) + offs_k[None, :] * $(stride_qk)
-  Q_scale_ptr = Q_scale + q_scale_offset + start_m
-  K_ptrs = K + qvk_offset + offs_k[:, None] + offs_n[None, :] * $(stride_kn)
-  K_scale_ptr = K_scale + k_scale_offset
-  V_ptrs = V + qvk_offset + offs_n[:, None] * $(stride_qm) + offs_k[None, :] * $(stride_qk)
-  O_block_ptr = Out + qvk_offset + offs_m[:, None] * $(stride_qm) + offs_k[None, :] * $(stride_qk)
-  m_i = tl.zeros([$(BLOCK_M)], dtype=tl.float32) - float("inf")
-  l_i = tl.zeros([$(BLOCK_M)], dtype=tl.float32) + 1.0
-  acc = tl.zeros([$(BLOCK_M), $(BLOCK_DMODEL)], dtype=tl.float32)
-  q = tl.load(Q_ptrs,
-    mask=(offs_m[:, None] < $(N_CTX)) & (tl.arange(0, $(BLOCK_DMODEL)) < $(HEAD_ACTIVE))[None, :])
-  q_scale = tl.load(Q_scale_ptr)
-  for start_n in range(0, $(N_CTX), $(BLOCK_N)) {
-    start_n = tl.multiple_of(start_n, $(BLOCK_N))
-    k_mask = (offs_n[None, :] < ($(N_CTX) - start_n)) &
-      (tl.arange(0, $(BLOCK_DMODEL)) < $(HEAD_ACTIVE))[:, None]
-    k = tl.load(K_ptrs, mask=k_mask)
-    k_scale = tl.load(K_scale_ptr)
-    qk = (tl.dot(q, k)).to(tl.float32) * q_scale * k_scale
-    m_ij = tl.maximum(m_i, tl.max(qk, 1))
-    qk = qk - m_ij[:, None]
-    p = tl.math.exp2(qk)
-    l_ij = tl.sum(p, 1)
-    alpha = tl.math.exp2(m_i - m_ij)
-    l_i = l_i * alpha + l_ij
-    acc = acc * alpha[:, None]
-    v = tl.load(V_ptrs,
-      mask=(offs_n[:, None] < ($(N_CTX) - start_n)) &
-        (tl.arange(0, $(BLOCK_DMODEL)) < $(HEAD_ACTIVE))[None, :])
-    p = (p).to(tl.float16)
-    acc += tl.dot(p, v, out_dtype=tl.float16)
-    m_i = m_ij
-    K_ptrs += $(BLOCK_N) * $(HEAD_DIM)
-    K_scale_ptr += $(1)
-    V_ptrs += $(BLOCK_N) * $(HEAD_DIM)
-  }
-  acc = acc / l_i[:, None]
-  tl.store(O_block_ptr, (acc).to(Out.type.element_ty),
-    mask=(offs_m[:, None] < $(N_CTX)) & (tl.arange(0, $(BLOCK_DMODEL)) < $(HEAD_ACTIVE))[None, :])
-}
+      offs_m = start_m * BLOCK_M + tl.arange(0, BLOCK_M)
+      offs_n = tl.arange(0, BLOCK_N)
+      offs_k = tl.arange(0, BLOCK_DMODEL)
+      Q_ptrs = Q + qvk_offset + offs_m[:, None] * stride_qm + offs_k[None, :] * stride_qk
+      Q_scale_ptr = Q_scale + q_scale_offset + start_m
+      K_ptrs = K + qvk_offset + offs_k[:, None] + offs_n[None, :] * stride_kn
+      K_scale_ptr = K_scale + k_scale_offset
+      V_ptrs = V + qvk_offset + offs_n[:, None] * stride_qm + offs_k[None, :] * stride_qk
+      O_block_ptr = Out + qvk_offset + offs_m[:, None] * stride_qm + offs_k[None, :] * stride_qk
+      m_i = tl.zeros([BLOCK_M], dtype=tl.float32) - float("inf")
+      l_i = tl.zeros([BLOCK_M], dtype=tl.float32) + 1.0
+      acc = tl.zeros([BLOCK_M, BLOCK_DMODEL], dtype=tl.float32)
+      q = tl.load(Q_ptrs,
+    mask=(offs_m[:, None] < N_CTX) & (tl.arange(0, BLOCK_DMODEL) < HEAD_ACTIVE)[None, :])
+      q_scale = tl.load(Q_scale_ptr)
+      for start_n in range(0, N_CTX, BLOCK_N):
+        start_n = tl.multiple_of(start_n, BLOCK_N)
+        k_mask = ((offs_n[None, :] < (N_CTX - start_n)) &
+          (tl.arange(0, BLOCK_DMODEL) < HEAD_ACTIVE)[:, None])
+        k = tl.load(K_ptrs, mask=k_mask)
+        k_scale = tl.load(K_scale_ptr)
+        qk = (tl.dot(q, k)).to(tl.float32) * q_scale * k_scale
+        m_ij = tl.maximum(m_i, tl.max(qk, 1))
+        qk = qk - m_ij[:, None]
+        p = tl.math.exp2(qk)
+        l_ij = tl.sum(p, 1)
+        alpha = tl.math.exp2(m_i - m_ij)
+        l_i = l_i * alpha + l_ij
+        acc = acc * alpha[:, None]
+        v = tl.load(V_ptrs,
+      mask=(offs_n[:, None] < (N_CTX - start_n)) &
+        (tl.arange(0, BLOCK_DMODEL) < HEAD_ACTIVE)[None, :])
+        p = (p).to(tl.float16)
+        acc += tl.dot(p, v, out_dtype=tl.float16)
+        m_i = m_ij
+        K_ptrs += BLOCK_N * HEAD_DIM
+        K_scale_ptr += 1
+        V_ptrs += BLOCK_N * HEAD_DIM
+      acc = acc / l_i[:, None]
+      tl.store(O_block_ptr, (acc).to(Out.type.element_ty),
+    mask=(offs_m[:, None] < N_CTX) & (tl.arange(0, BLOCK_DMODEL) < HEAD_ACTIVE)[None, :])
+    }
 
 /-! ## Layout helpers (general strides; mirroring the bench port's decomposition). -/
 
@@ -1178,7 +1177,7 @@ theorem closed_form_eq {Mq Dh : Nat} {BN nB : Nat}
 The compiled body (`(surface …).toAlgKernel.body`, verified via dump) is:
 
 ```
-preLoop (22 stmts) ++ [Stmt.forRange "start_n" 0 (BLOCK_N*numKVBlocks) BLOCK_N loopBody] ++
+preLoop (22 stmts) ++ [Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOCK_N*numKVBlocks)) (.constNat BLOCK_N) loopBody] ++
   [Stmt.assign … "acc" (acc / l_i), Stmt.store … O_block_ptr (mask)]
 ```
 
@@ -1198,8 +1197,8 @@ preLoop (22 stmts) ++ [Stmt.forRange "start_n" 0 (BLOCK_N*numKVBlocks) BLOCK_N l
 25-element list by `rfl` (`body.length = 25` is `rfl`; proof-irrelevance absorbs the
 `⟨i,⋯⟩` Fin proofs). So NO 250-line `Stmt` transcription is needed — decompose with
 `List.take_append_drop`: `body = body.take 22 ++ body.drop 22` (rfl), and
-`body.drop 22` reduces to `Stmt.forRange "start_n" 0 (BLOCK_N*numKVBlocks) BLOCK_N
-loopBody :: [accAssign, store]`. Use `stepStmts.append_some` to split; `forRange_inv`'s
+`body.drop 22` reduces to `Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOCK_N*numKVBlocks)) (.constNat BLOCK_N)
+loopBody :: [accAssign, store]`. Use `stepStmts.append_some` to split; `forRangeDyn_inv`'s
 implicit `{body}` unifies with the concrete `loopBody` automatically. Step the 22
 computed prefix assigns via `stepStmt_assign_eq_some` + the `evalOp_*` simp lemmas.
 
@@ -1216,7 +1215,7 @@ Plan (mirrors `Examples/FlashAttention1/Core` — Forward/PreLoop/Steps):
    The monster (cf. `fa1_step_strided`, 2422 lines): unfold tl.dot (`Tile.dot`=exact
    `↑Σ`), reduceMax/reduceSum, exp2 (`Ext.realExp2`=`pow2`), castFloat (identity, see
    [[floats-modeled-as-exact-reals]]), masked loads → match `osBlockStep`'s block-max +
-   single rescale + block sums. Drive loop via `forRange_inv`.
+   single rescale + block sums. Drive loop via `forRangeDyn_inv`.
 5. **postLoop** `acc/l_i` + masked store; for active lane, `osBlockStep_foldl_eq_batch`
    then `sum_flatten_ofFn_ofFn` + `sum_fin_eq_block_grid` +
    `attentionRealBase2PerKeyScale_eq_streaming` ⟹ the closed form.
@@ -1254,9 +1253,9 @@ obligations against an arbitrary loop invariant `P : Nat → BlockState → Prop
 * `hpost` — from `P (BLOCK_N · numKVBlocks)` the `acc /= l_i` + masked store tail
   runs to some final state satisfying the user's `post` (postLoop + math bridge).
 
-The body decomposition (`body = take 22 ++ forRange :: accAssign :: store :: []`,
-which holds by `rfl`), the `forRange_inv` loop induction, and the loop-exit
-alignment `final = stop` (from the bound `hPle` and `forRange_inv`'s
+The body decomposition (`body = take 22 ++ forRangeDyn :: accAssign :: store :: []`,
+which holds by `rfl`), the `forRangeDyn_inv` loop induction, and the loop-exit
+alignment `final = stop` (from the bound `hPle` and `forRangeDyn_inv`'s
 `stop ≤ final`) are all discharged here. Only `hpre`/`hstep`/`hpost` remain —
 those are the genuine multi-thousand-line FA-1 analogues (preLoop, the
 `osBlockStep` step, postLoop), tracked in the roadmap above. -/
@@ -1282,7 +1281,7 @@ theorem attention_forward_triton_exec_reduction
           stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
           Z H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
           HEAD_ACTIVE STAGE).toAlgKernel.body.take 22
-        ++ (Stmt.forRange "start_n" 0 (BLOCK_N * numKVBlocks) BLOCK_N loopBody
+        ++ (Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOCK_N * numKVBlocks)) (.constNat BLOCK_N) loopBody
             :: accAssign :: storeStmt :: []))
     (hpre : ∃ s0, stepStmts ((attention_forward_triton_surface Q K V Q_scale K_scale Out
           stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
@@ -1303,8 +1302,9 @@ theorem attention_forward_triton_exec_reduction
         HEAD_ACTIVE STAGE).toAlgKernel s = some sfin ∧ post sfin := by
   obtain ⟨s0, hpre_eq, hP0⟩ := hpre
   obtain ⟨final, sLoop, hLoopStmt, hfinal, hPLoop⟩ :=
-    forRange_inv (idx := "start_n") (start := 0) (stop := BLOCK_N * numKVBlocks)
-      (step := BLOCK_N) (by omega) hP0 hstep
+    forRangeDyn_inv (idx := "start_n") (startOp := .constNat 0)
+      (stopOp := .constNat (BLOCK_N * numKVBlocks)) (stepOp := .constNat BLOCK_N)
+      (evalOp_constNat _ _) (evalOp_constNat _ _) (evalOp_constNat _ _) (by omega) hP0 hstep
   have hfinalEq : final = BLOCK_N * numKVBlocks :=
     le_antisymm (hPle _ _ hPLoop) hfinal
   subst hfinalEq
@@ -1880,7 +1880,7 @@ theorem attn_body_split (Q K V Q_scale K_scale Out : RegionName)
           stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
           Z H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
           HEAD_ACTIVE STAGE).toAlgKernel.body.take 22
-        ++ (Stmt.forRange "start_n" 0 (BLOCK_N * numKVBlocks) BLOCK_N
+        ++ (Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOCK_N * numKVBlocks)) (.constNat BLOCK_N)
               (attnLoopBody BLOCK_M BLOCK_N BLOCK_DMODEL HEAD_ACTIVE HEAD_DIM numKVBlocks)
             :: attnAccAssign BLOCK_M BLOCK_DMODEL
             :: attnStoreStmt BLOCK_M BLOCK_DMODEL BLOCK_N numKVBlocks HEAD_ACTIVE :: []) := by
@@ -2301,7 +2301,7 @@ memory hypotheses say that the cells of each type hold real numbers.
 **Proven sorry-free** via the full `exec`-side loop unfolding: `preLoop`
 (`P 0`) + `attn_step` (one-block invariant advance, the 19-statement loop body) +
 `attn_postLoop` (`acc /= l_i` + masked store = closed form), composed by
-`attention_forward_triton_exec_reduction`/`forRange_inv`. -/
+`attention_forward_triton_exec_reduction`/`forRangeDyn_inv`. -/
 theorem attention_forward_triton_closed_form_correct
     (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     (stride_qz stride_qh Z H BLOCK_M BLOCK_N numKVBlocks

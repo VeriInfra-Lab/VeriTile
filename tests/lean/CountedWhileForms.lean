@@ -1,6 +1,5 @@
 import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Triton.Source
-import tests.lean.LoweredSource
 
 /-!
 A `while` that compares its counter with an unchanged bound and ends with
@@ -47,7 +46,7 @@ def countsDown (I : RegionName) (N : Nat) : ComputeKernel :=
 
 /-- The same loops written with `range`: `<=` ends one past the bound and
 `>=` one before it. -/
-def countsDownRange (I : RegionName) : ComputeKernel := lowered triton (I : *i32) {
+def countsDownRange (I : RegionName) : ComputeKernel := lowered_triton (I : *i32) {
   a = tl.program_id(0) + 9
   for a in range(a, (0) - 1, -1) {
     tl.lowered_while a
@@ -65,7 +64,7 @@ example (I : RegionName) : (countsDownRange I).surfaceBody[2]? = some
 
 /-- An unsigned counter stays a natural-number register; a last step below
 zero has no value. -/
-def unsignedDown (U : RegionName) : ComputeKernel := lowered triton (U : *u32) {
+def unsignedDown (U : RegionName) : ComputeKernel := lowered_triton (U : *u32) {
   a = tl.load(U + 0)
   for a in range(a, 2, -1) {
     tl.lowered_while a

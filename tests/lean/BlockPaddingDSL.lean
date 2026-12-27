@@ -19,32 +19,32 @@ private def prologue : List ComputeStmt :=
   [.assign .blockPtr [2] "p" (.alg ptr)]
 
 def omitted : ComputeKernel := triton (xReg : *fp32) {
-  p = tl.make_block_ptr(xReg, base=$(5), shape=[3], strides=[2],
-    offsets=[2], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat))
+  p = tl.make_block_ptr(xReg + 5, shape=[3], strides=[2],
+    offsets=[2], block_shape=[2], order=(0,))
+  x = tl.load(p, boundary_check=(0,))
 }
 
 def empty : ComputeKernel := triton (xReg : *fp32) {
-  p = tl.make_block_ptr(xReg, base=$(5), shape=[3], strides=[2],
-    offsets=[2], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="")
+  p = tl.make_block_ptr(xReg + 5, shape=[3], strides=[2],
+    offsets=[2], block_shape=[2], order=(0,))
+  x = tl.load(p, boundary_check=(0,), padding_option="")
 }
 
 def zero : ComputeKernel := triton (xReg : *fp32) {
-  p = tl.make_block_ptr(xReg, base=$(5), shape=[3], strides=[2],
-    offsets=[2], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="zero")
+  p = tl.make_block_ptr(xReg + 5, shape=[3], strides=[2],
+    offsets=[2], block_shape=[2], order=(0,))
+  x = tl.load(p, boundary_check=(0,), padding_option="zero")
 }
 
 def bf16 : ComputeKernel := triton (xReg : *bf16) {
-  p = tl.make_block_ptr(xReg, base=$(5), shape=[3], strides=[2],
-    offsets=[2], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat))
+  p = tl.make_block_ptr(xReg + 5, shape=[3], strides=[2],
+    offsets=[2], block_shape=[2], order=(0,))
+  x = tl.load(p, boundary_check=(0,))
 }
 
 def unchecked : ComputeKernel := triton (xReg : *fp32) {
-  p = tl.make_block_ptr(xReg, base=$(5), shape=[3], strides=[2],
-    offsets=[2], block_shape=[2])
+  p = tl.make_block_ptr(xReg + 5, shape=[3], strides=[2],
+    offsets=[2], block_shape=[2], order=(0,))
   x = tl.load(p)
 }
 
@@ -67,8 +67,8 @@ theorem unchecked_keeps_no_checks : unchecked.surfaceBody = prologue ++
       (.blockPtr (.ref .blockPtr [2] "p") []) .none .unspecified))] := rfl
 
 theorem ordinary_pointer_empty_unchanged :
-    (triton (xReg : *fp32) { x = tl.load($(xReg), padding_option="") } : ComputeKernel) =
-      (triton (xReg : *fp32) { x = tl.load($(xReg)) } : ComputeKernel) := rfl
+    (triton (xReg : *fp32) { x = tl.load(xReg, padding_option="") } : ComputeKernel) =
+      (triton (xReg : *fp32) { x = tl.load(xReg) } : ComputeKernel) := rfl
 
 /-- The actual source execution sees the oracle at the checked-off lane. -/
 theorem omitted_tail (s : BlockState) :
@@ -92,9 +92,9 @@ theorem unchecked_tail (s : BlockState) :
     TileShape.indexToList]
 
 def nan : ComputeKernel := triton (xReg : *fp32) {
-  p = tl.make_block_ptr(xReg, base=$(5), shape=[3], strides=[2],
-    offsets=[2], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="nan")
+  p = tl.make_block_ptr(xReg + 5, shape=[3], strides=[2],
+    offsets=[2], block_shape=[2], order=(0,))
+  x = tl.load(p, boundary_check=(0,), padding_option="nan")
 }
 
 theorem nan_keeps_fp32 : nan.surfaceBody = prologue ++
@@ -111,37 +111,37 @@ theorem nan_tail (s : BlockState) :
 /-- error: padding_option: unsupported value `one`; Triton accepts "zero" and "nan" -/
 #guard_msgs in
 example : ComputeKernel := triton (xReg : *fp32) {
-  p = tl.make_block_ptr($(xReg), base=$(0), shape=[1], strides=[1],
-    offsets=[0], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="one")
+  p = tl.make_block_ptr(xReg, shape=[1], strides=[1],
+    offsets=[0], block_shape=[2], order=(0,))
+  x = tl.load(p, boundary_check=(0,), padding_option="one")
 }
 
 /-- error: tl.load: duplicate `padding_option=` kwarg -/
 #guard_msgs in
 example : ComputeKernel := triton (xReg : *fp32) {
-  p = tl.make_block_ptr($(xReg), base=$(0), shape=[1], strides=[1],
-    offsets=[0], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="", padding_option="zero")
+  p = tl.make_block_ptr(xReg, shape=[1], strides=[1],
+    offsets=[0], block_shape=[2], order=(0,))
+  x = tl.load(p, boundary_check=(0,), padding_option="", padding_option="zero")
 }
 
 /-- error: tl.load: nonempty `padding_option` requires a block pointer -/
 #guard_msgs in
 example : ComputeKernel := triton (xReg : *fp32) {
-  x = tl.load($(xReg), padding_option="zero")
+  x = tl.load(xReg, padding_option="zero")
 }
 
 /-- error: tl.store: `padding_option` is only valid on tl.load -/
 #guard_msgs in
 example : ComputeKernel := triton (xReg : *fp32) {
-  tl.store($(xReg), 0.0, padding_option="")
+  tl.store(xReg, 0.0, padding_option="")
 }
 
 /-- error: tl.load: padding option `nan` is not supported for integer block pointers; Triton rejects this -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *i32) {
-  p = tl.make_block_ptr(X, base=$(0), shape=[3], strides=[1],
-    offsets=[2], block_shape=[2])
-  x = tl.load(p, boundary_check=([0] : List Nat), padding_option="nan")
+  p = tl.make_block_ptr(X, shape=[3], strides=[1],
+    offsets=[2], block_shape=[2], order=(0,))
+  x = tl.load(p, boundary_check=(0,), padding_option="nan")
 }
 
 #guard_msgs (drop info) in

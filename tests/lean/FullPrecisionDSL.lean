@@ -23,7 +23,7 @@ theorem infinity_preserves_full : negativeInfinity.surfaceBody = [
       (.add .real .scalarR (.full [2] (.const 0)) .negInf)))] := rfl
 
 def widened := triton {
-  w = $((5 : ℝ)).to(tl.float64)
+  w = tl.cast(5.0, tl.float64)
   y = tl.full([2], 2.0, dtype=tl.float32) * w
 }
 

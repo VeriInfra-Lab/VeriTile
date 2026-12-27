@@ -118,7 +118,7 @@ private def prepareSource (stx : Syntax) : TermElabM Syntax := do
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
   let source:=PythonCallSyntax.normalize (PythonInlineSuites.escapeNames source)
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
   let profile ← instantiateMVars (← elabTermEnsuringType stx[1] (mkConst ``Triton.CallSignature))
   let names ← SignedIntegerAddressAliases.initialKinds profile
@@ -126,10 +126,10 @@ private def prepareSource (stx : Syntax) : TermElabM Syntax := do
   let constants ← Meta.whnf constants
   let constants ← constexprNames constants
   checkStrides constants parsed
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete source body"
   discard <| liftMacroM (validate names stmts.toList)
   let body ← liftMacroM (lower parsed)
-  let `(triton { $stmts:tritonStmt* }) := body | throwError "expected a complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := body | throwError "expected a complete source body"
   let source:="{\n"++String.intercalate "\n" (stmts.toList.map (PythonFullConstructors.render ·.raw))++"\n}"
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) (Syntax.atom raw.getHeadInfo source))
 
@@ -143,9 +143,9 @@ private def prepareAliases (stx : Syntax) : TermElabM Syntax := do
   let raw := stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok text => pure text | .error message => throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body | .error message => throwError "{message}"
-  let `(triton { $body:tritonStmt* }) := (← liftMacroM (dedupCasts parsed)) | throwError "complete body required"
+  let `(lowered_triton { $body:tritonStmt* }) := (← liftMacroM (dedupCasts parsed)) | throwError "complete body required"
   let source := "{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}"
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) (Syntax.atom raw.getHeadInfo source))
 

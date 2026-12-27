@@ -240,7 +240,7 @@ theorem unsigned_wide_offset_passes_its_upper_half (seed : Int) (offset : Nat) :
 
 /-! ### A round count that is not a literal -/
 
-def symbolicRounds (seed : Int) (rounds : Nat) : ComputeKernel := triton (seed_arg : i32 := seed) {
+def symbolicRounds (seed : Int) (rounds : Nat) : ComputeKernel := lowered_triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
   a = tl.randint(seed_arg, o, n_rounds=$(_root_.VeriTile.Triton.Random.roundsConstexpr rounds))
 }
@@ -264,10 +264,9 @@ def straightLine (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed)
 
 def inLoop (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
-  for i in range(3) {
+  for i in range(3):
     x = tl.rand(seed_arg, o)
     y = tl.randn(seed_arg, o)
-  }
 }
 
 def loopBody : ComputeStmt → Option (List ComputeStmt)
@@ -283,16 +282,14 @@ theorem loop_body_is_the_straight_line_code (seed : Int) :
 first iteration, so this is the loop over the named value. -/
 def inBounds (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
-  for i in range(tl.randint(seed_arg, tl.program_id(0), 0) % 3) {
+  for i in range(tl.randint(seed_arg, tl.program_id(0), 0) % 3):
     x = tl.rand(seed_arg, o)
-  }
 }
 
 def namedBounds (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
-  for i in range((tl.randint(seed_arg, tl.program_id(0), 0)) % 3) {
+  for i in range((tl.randint(seed_arg, tl.program_id(0), 0)) % 3):
     x = tl.rand(seed_arg, o)
-  }
 }
 
 theorem bounds_call_lowers (seed : Int) : inBounds seed = namedBounds seed := rfl
@@ -305,10 +302,9 @@ def inWhile (S : RegionName) (stride : Nat) : ComputeKernel :=
     o = tl.arange(0, 4)
     i = tl.full((), 0, tl.uint64)
     acc = tl.rand(tl.load(S).to(tl.uint32), o)
-    while i < N {
+    while i < N:
       acc = acc + tl.rand(tl.load(S).to(tl.uint32), o)
       i += stride
-    }
   }
 
 def afterWhile (S : RegionName) : ComputeKernel :=
@@ -357,26 +353,23 @@ theorem other_statements_keep_the_types (seed : Int) :
 /-- Branches of an `if` with `elif`. -/
 def inBranches (seed : Int) (n : Nat) : ComputeKernel := triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
-  if $(n) == 0 {
+  if n == 0:
     x = tl.rand(seed_arg, o)
-  } elif $(n) == 1 {
+  elif n == 1:
     x = tl.randn(seed_arg, o)
-  } else {
+  else:
     x = tl.rand(seed_arg, o) * 2.0
-  }
 }
 
 def nestedBranches (seed : Int) (n : Nat) : ComputeKernel := triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
-  if $(n) == 0 {
+  if n == 0:
     x = tl.rand(seed_arg, o)
-  } else {
-    if $(n) == 1 {
+  else:
+    if n == 1:
       x = tl.randn(seed_arg, o)
-    } else {
+    else:
       x = tl.rand(seed_arg, o) * 2.0
-    }
-  }
 }
 
 theorem elif_branches_lower (seed : Int) (n : Nat) : inBranches seed n = nestedBranches seed n := rfl
@@ -396,7 +389,7 @@ Each round broadcasts the counters into one another, so from the fourth
 round on the four shapes agree. A count known to be at least four is the
 first four rounds and then the same step for the rest. -/
 
-def atLeastFour (seed : Int) (extra : Nat) : ComputeKernel := triton (seed_arg : i32 := seed) {
+def atLeastFour (seed : Int) (extra : Nat) : ComputeKernel := lowered_triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
   a, b, c, d = tl.philox(seed_arg, 0, 0, 0, o,
     n_rounds=$(_root_.VeriTile.Triton.Random.roundsAtLeast 4 extra))
@@ -418,7 +411,7 @@ theorem at_least_four_is_the_literal_count (seed : Int) :
 
 /-- error: after 3 rounds the four counters still differ in shape; they agree from the fourth round on, so the count must be known to be at least four -/
 #guard_msgs in
-def atLeastThree (seed : Int) (extra : Nat) : ComputeKernel := triton (seed_arg : i32 := seed) {
+def atLeastThree (seed : Int) (extra : Nat) : ComputeKernel := lowered_triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
   a, b, c, d = tl.philox(seed_arg, 0, 0, 0, o,
     n_rounds=$(_root_.VeriTile.Triton.Random.roundsAtLeast 3 extra))
@@ -426,7 +419,7 @@ def atLeastThree (seed : Int) (extra : Nat) : ComputeKernel := triton (seed_arg 
 
 /-- error: a round count that is not a literal requires four counters of one shape, or a count known to be at least four (roundsAtLeast): below four rounds the result shapes depend on the count -/
 #guard_msgs in
-def anyCount (seed : Int) (rounds : Nat) : ComputeKernel := triton (seed_arg : i32 := seed) {
+def anyCount (seed : Int) (rounds : Nat) : ComputeKernel := lowered_triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
   a, b, c, d = tl.philox(seed_arg, 0, 0, 0, o,
     n_rounds=$(_root_.VeriTile.Triton.Random.roundsConstexpr rounds))
@@ -537,7 +530,7 @@ def implTen (X K : RegionName) : ComputeKernel := triton (X : *u32, K : *u32) {
 theorem philox_impl_default_is_ten_rounds (X K : RegionName) : implDefault X K = implTen X K := rfl
 
 def implSymbolic (X K : RegionName) (rounds : Nat) : ComputeKernel :=
-    triton (X : *u32, K : *u32) {
+    lowered_triton (X : *u32, K : *u32) {
   o = tl.arange(0, 4)
   c0 = tl.load(X + o)
   c1 = tl.load(X + o + 4)
@@ -559,7 +552,7 @@ theorem philox_impl_symbolic_rounds_is_the_source_loop (X K : RegionName) (round
             (hold 0 0) (hold 1 0) (hold 2 0) (hold 3 0) (hold 4 0) (hold 5 0))] ++ results 0 := rfl
 
 def implAtLeastFour (X K : RegionName) (extra : Nat) : ComputeKernel :=
-    triton (X : *u32, K : *u32) {
+    lowered_triton (X : *u32, K : *u32) {
   o = tl.arange(0, 4)
   c = tl.load(X)
   wide = tl.load(X + o)
@@ -598,7 +591,7 @@ end PhiloxImpl
 /-- error: tl.randn: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
 #guard_msgs in
 def unprofiledSeed (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
+  seed_arg = seed
   o = tl.arange(0, 4)
   r = tl.randn(seed_arg, o)
 }
@@ -616,10 +609,9 @@ def signedCounter (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed
 #guard_msgs in
 def seedAssignedInLoop (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
-  for i in range(3) {
+  for i in range(3):
     x = tl.rand(seed_arg, o)
     seed_arg = 1.5
-  }
 }
 
 /-! Triton calls `offset.to(tl.uint32)`, so the offset must be a tensor.

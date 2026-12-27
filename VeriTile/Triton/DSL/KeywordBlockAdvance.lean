@@ -16,9 +16,9 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
   let stx ← PythonFullConstructors.prepareSource stx
   let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
     | .ok source=>pure source | .error message=>throwError "{message}"
-  let body ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let body ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body=>liftMacroM (normalize body) | .error message=>throwError "{message}"
-  let `(triton { $stmts:tritonStmt* }):=body | throwError "complete function body required"
+  let `(lowered_triton { $stmts:tritonStmt* }):=body | throwError "complete function body required"
   let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n"
     (stmts.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)

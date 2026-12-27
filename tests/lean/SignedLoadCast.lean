@@ -5,22 +5,20 @@ open VeriTile.Triton
 
 def direct (labels : Region .int) (x y : RegionName) : ComputeKernel :=
     triton (labels : *i32, x : *fp32, y : *fp32) {
-  labels += tl.program_id(0)
-  label = tl.load(labels).to(tl.int32)
-  if label != $((-100 : Int)) {
-    v = tl.load(x + label)
-    tl.store(y, v)
-  }
-}
+      labels += tl.program_id(0)
+      label = tl.load(labels).to(tl.int32)
+      if label != -100:
+        v = tl.load(x + label)
+        tl.store(y, v)
+    }
 def parenthesized (labels : Region .int) (x y : RegionName) : ComputeKernel :=
     triton (labels : *i32, x : *fp32, y : *fp32) {
-  labels += tl.program_id(0)
-  label = (tl.load(labels)).to(tl.int32)
-  if label != $((-100 : Int)) {
-    v = tl.load(x + label)
-    tl.store(y, v)
-  }
-}
+      labels += tl.program_id(0)
+      label = (tl.load(labels)).to(tl.int32)
+      if label != -100:
+        v = tl.load(x + label)
+        tl.store(y, v)
+    }
 /-- Direct-call syntax retains the same signed label and live negative
 sentinel as the parenthesized spelling, even when used as a gather address. -/
 example (labels : Region .int) (x y : RegionName) : direct labels x y = parenthesized labels x y := rfl
@@ -38,15 +36,14 @@ example (labels : Region .int) (x y : RegionName) :
 gather address or an in-place pointer offset. -/
 def copied (labels : Region .int) (x y : RegionName) : ComputeKernel :=
     triton (labels : *i32, x : *fp32, y : *fp32) {
-  raw = tl.load(labels)
-  label = raw
-  selected = tl.where(label != $((-100 : Int)), label, $((-100 : Int)))
-  if selected != $((-100 : Int)) {
-    x += selected
-    v = tl.load(x)
-    tl.store(y, v)
-  }
-}
+      raw = tl.load(labels)
+      label = raw
+      selected = tl.where(label != -100, label, -100)
+      if selected != -100:
+        x += selected
+        v = tl.load(x)
+        tl.store(y, v)
+    }
 
 private def assignsSignedLabel : ComputeStmt → Bool
   | .assign .int [] "label" (.alg (.ref .int [] "raw")) => Bool.true

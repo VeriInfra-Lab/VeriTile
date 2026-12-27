@@ -126,9 +126,9 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let raw := stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok value => pure value | .error message => throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n" ++ source ++ "\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n" ++ source ++ "\n}") with
     | .ok value => pure value | .error message => throwErrorAt raw "{message}"
-  let `(triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete caller body"
+  let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete caller body"
   if !statements.any (containsAssertion ·.raw) then
     return ← CallSignature.elaborateInvocation stx expected
   let known ← constants stx[1] (statements.toList.flatMap (writes ·.raw))

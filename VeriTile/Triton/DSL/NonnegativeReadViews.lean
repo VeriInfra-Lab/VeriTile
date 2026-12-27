@@ -52,10 +52,10 @@ def elaborateViews : TermElab := fun stx expected=>do
       throwError "natural read views require signed32 pointer entries in the original ABI"
   let prepared ← PythonFullConstructors.prepareSource invocation
   let raw:=prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
     | .ok body=>pure body | .error message=>throwErrorAt raw "{message}"
   liftMacroM <| inspectNames names parsed
-  let `(triton { $statements:tritonStmt* }):=parsed | throwError "complete source body required"
+  let `(lowered_triton { $statements:tritonStmt* }):=parsed | throwError "complete source body required"
   let (_,writes):=Metadata.blockRegions statements.toList
   for write in writes do
     if write.raw.isIdent && names.contains write.raw.getId.eraseMacroScopes.toString then

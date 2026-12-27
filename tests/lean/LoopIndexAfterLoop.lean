@@ -19,9 +19,8 @@ open VeriTile.Triton
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   acc = tl.load(X)
   j = 7
-  for j in range(1, 4) {
+  for j in range(1, 4):
     acc = acc + 1.0
-  }
   tl.store(X + j, acc)
 }
 
@@ -29,12 +28,10 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 def reassigned (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   acc = tl.load(X)
   j = 7
-  for j in range(1, 4) {
+  for j in range(1, 4):
     acc = acc + 1.0
-  }
-  for j in range(1, 4) {
+  for j in range(1, 4):
     acc = acc + 1.0
-  }
   j = 2
   tl.store(X + j, acc)
 }

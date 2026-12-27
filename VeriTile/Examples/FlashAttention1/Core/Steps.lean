@@ -137,7 +137,7 @@ theorem fa1_step
     have h1 :
         stepStmt
           (Stmt.assign .int [Bk] "offs_n"
-            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
       simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
       rfl
     have h2 :
@@ -963,7 +963,7 @@ theorem fa1_step_strided
     have h1 :
         stepStmt
           (Stmt.assign .int [Bk] "offs_n"
-            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
       simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
       rfl
     have h2 :
@@ -1800,7 +1800,7 @@ theorem fa1_step_strided_causal
     have h1 :
         stepStmt
           (Stmt.assign .int [Bk] "offs_n"
-            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat Bk))))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
+            (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
       simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
       rfl
     have h2 :

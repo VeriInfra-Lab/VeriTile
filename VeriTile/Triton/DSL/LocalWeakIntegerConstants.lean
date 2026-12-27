@@ -51,9 +51,9 @@ private def source (text : String) : TermElabM String := do
     (base.raw.setArgs (base.raw.getArgs.set! (base.raw.getArgs.size-1) (Syntax.atom .none ("{\n"++text++"\n}"))))
   let normalized ← match RawSourceText.normalize prepared.getArgs.back!.getAtomVal with
     | .ok value=>pure value | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++normalized++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++normalized++"\n}") with
     | .ok value=>pure (first value) | .error message=>throwError "{message}"
-  let `(triton { $body:tritonStmt* }):=parsed | throwError "complete helper body required"
+  let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete helper body required"
   let mut constants:List (Name × TSyntax `tritonExpr):=[]
   let mut result:Array (TSyntax `tritonStmt):=#[]
   for statement in body do

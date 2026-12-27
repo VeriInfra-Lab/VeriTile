@@ -107,10 +107,10 @@ def elaborateInvocation : TermElab := fun stx expected => do
     | .ok source => pure source
     | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body
     | .error message => throwErrorAt raw "{message}"
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   let mut lowered : Array Syntax := #[]
   for stmt in stmts do
     let loweredStmt ← match stmt with

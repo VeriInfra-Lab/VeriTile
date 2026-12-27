@@ -15,7 +15,8 @@ open VeriTile.Triton
 def typeChange (X I O : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32, O : *fp32) {
   x = tl.load(X)
   a = tl.load(I)
-  for j in tl.static_range(2) { a = a * x }
+  for j in tl.static_range(2):
+    a = a * x
   tl.store(O, a)
 }
 
@@ -29,7 +30,8 @@ example (X I O : RegionName) : (typeChange X I O).surfaceBody[5]? = some (.assig
 /-- A variable first assigned in the body is read after the loop. -/
 def definedAfter (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   x = tl.load(X)
-  for j in tl.static_range(2) { a = x + j }
+  for j in tl.static_range(2):
+    a = x + j
   tl.store(O, a)
 }
 
@@ -40,7 +42,8 @@ example (X O : RegionName) : (definedAfter X O).surfaceBody[4]? = some (.assign 
 def stable (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   x = tl.load(X)
   a = x
-  for j in tl.static_range(3) { a = a * x }
+  for j in tl.static_range(3):
+    a = a * x
   tl.store(O, a)
 }
 
@@ -59,7 +62,8 @@ With `a = 16777216` the fp64 difference is 1 and the fp32 one 0. See
 
 def toFP64Twice (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(2) { a = a.to(tl.float64) }
+  for j in tl.static_range(2):
+    a = a.to(tl.float64)
   b = a + 1.0
   c = b - a
   tl.store(Y, c)
@@ -87,7 +91,8 @@ example (X Y : RegionName) : ∃ m, (toFP64Twice X Y).surfaceBody[7]? = some (.s
 
 def toFP64Once (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(1) { a = a.to(tl.float64) }
+  for j in tl.static_range(1):
+    a = a.to(tl.float64)
   b = a + 1.0
   tl.store(Y, b)
 }
@@ -98,7 +103,8 @@ example (X Y : RegionName) : ∃ e, (toFP64Once X Y).surfaceBody[3]? =
 /-- With no iteration the variable keeps its fp32 type. -/
 def toFP64Never (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(0) { a = a.to(tl.float64) }
+  for j in tl.static_range(0):
+    a = a.to(tl.float64)
   b = a + 1.0
   tl.store(Y, b)
 }
@@ -109,9 +115,9 @@ example (X Y : RegionName) : ∃ e, (toFP64Never X Y).surfaceBody[1]? =
 /-- An inner loop that changes the precision unrolls the outer one too. -/
 def toFP64Nested (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
-  for i in tl.static_range(2) {
-    for j in tl.static_range(2) { a = a.to(tl.float64) }
-  }
+  for i in tl.static_range(2):
+    for j in tl.static_range(2):
+      a = a.to(tl.float64)
   b = a + 1.0
   tl.store(Y, b)
 }
@@ -123,7 +129,8 @@ example (X Y : RegionName) : ∃ e, (toFP64Nested X Y).surfaceBody.getLast? = so
 /-- An fp64 value converted to fp32 in the body is fp32 after the loop. -/
 def toFP32 (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X).to(tl.float64)
-  for j in tl.static_range(2) { a = a.to(tl.float32) }
+  for j in tl.static_range(2):
+    a = a.to(tl.float32)
   b = a + 1.0
   tl.store(Y, b)
 }
@@ -134,7 +141,8 @@ example (X Y : RegionName) : ∃ e, (toFP32 X Y).surfaceBody[5]? =
 /-- An fp16 conversion in the body leaves an fp16 variable. -/
 def toFP16 (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(2) { a = a.to(tl.float16) }
+  for j in tl.static_range(2):
+    a = a.to(tl.float16)
   b = a + 1.0
   tl.store(Y, b)
 }
@@ -145,10 +153,9 @@ example (X Y : RegionName) : ∃ e, (toFP16 X Y).surfaceBody[5]? = some (.assign
 loop, and its body computes in fp64 before rounding back. -/
 def roundTrip (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(3) {
+  for j in tl.static_range(3):
     a = a.to(tl.float64)
     a = a.to(tl.float32)
-  }
   b = a + 1.0
   tl.store(Y, b)
 }
@@ -166,7 +173,8 @@ example (X Y : RegionName) : ∃ e, (roundTrip X Y).surfaceBody[2]? =
 def accumulate (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
   s = a.to(tl.float64)
-  for j in tl.static_range(4) { s = s + a }
+  for j in tl.static_range(4):
+    s = s + a
   tl.store(Y, s)
 }
 
@@ -179,7 +187,8 @@ in the body is rejected. -/
 #guard_msgs (error) in
 example (X Y : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range($(n)) { a = a.to(tl.float64) }
+  for j in tl.static_range(n):
+    a = a.to(tl.float64)
   tl.store(Y, a)
 }
 

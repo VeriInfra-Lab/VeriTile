@@ -75,7 +75,7 @@ def reduceOrAxis : ComputeKernel := triton {
   y = tl.reduce_or(o)
 }
 
-/-- error: a Python number has no members in Triton; write tl.cast(x, dtype) -/
+/-- error: `1.0` is a constexpr number, which has no members in Triton; write tl.cast(1.0, dtype) -/
 #guard_msgs in
 def numberMember : ComputeKernel := triton { y = (1.0).to(tl.float32) }
 
@@ -94,9 +94,8 @@ def lowerCaseTrue : ComputeKernel := triton { y = true }
 /-- error: a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor -/
 #guard_msgs in
 def floatCondition : ComputeKernel := triton {
-  if 1.5 {
+  if 1.5:
     y = 1
-  }
 }
 
 /-! `tl.static_assert` on a constexpr argument: a kernel whose assertion fails
@@ -123,9 +122,8 @@ def branchTypes (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32
   i = tl.load(I)
   u = tl.load(U)
   r = i
-  if p > 1 {
+  if p > 1:
     r = u
-  }
 }
 
 /-- error: loop: `r` enters the loop as an integer of one type and the body assigns it another; Triton rejects that. Convert it explicitly -/
@@ -134,9 +132,8 @@ def loopTypes (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32) 
   i = tl.load(I)
   u = tl.load(U)
   r = i
-  for k in range(4) {
+  for k in range(4):
     r = u
-  }
 }
 
 end

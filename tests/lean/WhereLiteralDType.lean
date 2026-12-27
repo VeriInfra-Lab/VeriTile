@@ -43,11 +43,10 @@ theorem result_dtypes (X : RegionName) :
 def rebound (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   i = tl.arange(0, 4)
   remaining = tl.load(X + i)
-  for slot in range(2) {
+  for slot in range(2):
     top = tl.max(remaining, axis=0)
     tl.store(Y, top)
     remaining = tl.where(True, -float("inf"), remaining)
-  }
 }
 
 /-- The loop body rebinds `remaining` at bfloat16, the dtype it is read at. -/

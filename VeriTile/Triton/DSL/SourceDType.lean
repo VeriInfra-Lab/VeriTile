@@ -13,11 +13,18 @@ inductive SourceDType where
 namespace DSL.SourceDType
 open Lean
 
-syntax ident " : " "tl.constexpr" " = " tritonExpr : tritonStmt
-syntax:40 tritonExpr:41 " or " tritonExpr:41 : tritonExpr
 /-- One pointer whose element type is a parameter of the kernel, and the
 fixed types of the others: `triton (dtype V := kind, X : *fp32) { … }`. -/
-syntax "triton " "(" &"dtype" ident " := " term ("," tritonArgument)* ")" " {" tritonStmt* "}" : term
+syntax (name := dtypeSource) "triton " "(" &"dtype" ident " := " term ("," tritonArgument)* ")" ppSpace
+  RawSourceText.block : term
+syntax "lowered_triton " "(" &"dtype" ident " := " term ("," tritonArgument)* ")" " {" tritonStmt* "}" : term
+
+@[term_elab dtypeSource] def elaborateDTypeSource : Elab.Term.TermElab := fun stx expected =>
+  SourceBlock.elaborate stx (fun stx stmts => do
+    let pointer : Ident := ⟨stx[3]⟩
+    let kind : Term := ⟨stx[5]⟩
+    let fixed : Array (TSyntax `VeriTile.Triton.DSL.tritonArgument) := stx[6].getArgs.map (⟨·[1]⟩)
+    `(lowered_triton (dtype $pointer:ident := $kind:term $[, $fixed:tritonArgument]*) { $stmts:tritonStmt* })) expected
 
 inductive Constant where
   | integer (value : Int)
@@ -232,7 +239,7 @@ partial def lowerStores (dtype : Triton.SourceDType) (aliases : List Name)
       return stmt :: (← lowerStores dtype next tail)
 
 macro_rules
-  | `(triton (dtype $pointer:ident := $kind:term $[, $fixed:tritonArgument]*) { $stmts:tritonStmt* }) => do
+  | `(lowered_triton (dtype $pointer:ident := $kind:term $[, $fixed:tritonArgument]*) { $stmts:tritonStmt* }) => do
       let fixed ← argumentTypeStatements fixed
       let kinds : List Triton.SourceDType := [.fp16,.bf16,.fp32,.fp64,.f8e4,.f8e5,.i8,.i16,.i32,.i64,.u8,.u16,.u32,.u64,.boolean]
       let constructors := [``Triton.SourceDType.fp16,``Triton.SourceDType.bf16,``Triton.SourceDType.fp32,
@@ -250,7 +257,7 @@ macro_rules
         let declaration ← `(tritonStmt| tl.region $pointer:ident = $dt:tritonDType)
         let body := #[declaration] ++ fixed ++ body.toArray
         let ctor := mkIdent constructor
-        alternatives := alternatives.push (← `(Lean.Parser.Term.matchAltExpr| | $ctor:ident => triton { $body* }))
+        alternatives := alternatives.push (← `(Lean.Parser.Term.matchAltExpr| | $ctor:ident => lowered_triton { $body* }))
       `(match ($kind : Triton.SourceDType) with $alternatives:matchAlt*)
 
 end DSL.SourceDType

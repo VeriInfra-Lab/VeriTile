@@ -18,8 +18,8 @@ theorem raw64_exact (W : RegionName) : (raw64 W).surfaceBody = [
       (.mul .real (.consSame .nil) (.ref .real [2] "w") (.ref .real [2] "w"))))] := rfl
 
 def nested := triton {
-  x = $((2 : ℝ)).to(tl.float32)
-  w = $((5 : ℝ)).to(tl.float64)
+  x = tl.cast(2.0, tl.float32)
+  w = tl.cast(5.0, tl.float64)
   y = (x * x).to(tl.float64) * w
 }
 
@@ -44,8 +44,8 @@ theorem mixed_half_prefers_fp16 (X W : RegionName) : (mixedHalf X W).surfaceBody
           (.castFloat .bf16 .fp16 (.ref .bf16 [2] "w")))))] := rfl
 
 def halfBeforeWeight := triton {
-  x = $((2 : ℝ)).to(tl.float32)
-  w = $((5 : ℝ)).to(tl.float64)
+  x = tl.cast(2.0, tl.float32)
+  w = tl.cast(5.0, tl.float64)
   y = (x * x).to(tl.float16) * w
 }
 
@@ -58,8 +58,8 @@ theorem half_cast_stays_before_weight : halfBeforeWeight.surfaceBody.drop 2 = [
         (.ref .real [] "w"))))] := rfl
 
 def halfBeforeWeight32 := triton {
-  x = $((2 : ℝ)).to(tl.float32)
-  w = $((5 : ℝ)).to(tl.float32)
+  x = tl.cast(2.0, tl.float32)
+  w = tl.cast(5.0, tl.float32)
   y = (x * x).to(tl.float16) * w
 }
 
@@ -72,7 +72,7 @@ theorem half_cast_under_fp32 : halfBeforeWeight32.surfaceBody.drop 2 = [
         (.ref .real [] "w"))))] := rfl
 
 def scalarPromoted := triton {
-  x = $((2 : ℝ)).to(tl.float64)
+  x = tl.cast(2.0, tl.float64)
   y = x * 3.0
 }
 

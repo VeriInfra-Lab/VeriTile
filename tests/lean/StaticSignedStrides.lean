@@ -28,10 +28,9 @@ theorem complete_program (X Y : RegionName) (B : Nat) (stop : Int) :
       N = tl.cast(N, tl.int64)
       zero = tl.full((), 0, tl.int64)
       step = tl.full((), tl.cast(B, tl.int64), tl.int64)
-      for off in range(tl.cast(zero, tl.int64), tl.cast(N, tl.int64), $(B)) {
+      for off in range(tl.cast(zero, tl.int64), tl.cast(N, tl.int64), B):
         value = tl.load(X + off)
         tl.store(Y + off, value)
-      }
     }) := rfl
 
 /-- error: static_strides requires immutable stride and constexpr bindings -/

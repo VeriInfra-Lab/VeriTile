@@ -55,7 +55,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let adjusted := adjusted.raw.setArgs (adjusted.raw.getArgs.set! (adjusted.raw.getArgs.size-1) stx.getArgs.back!)
   let adjusted ← PythonConditionGrouping.prepareSource adjusted
   let source := adjusted.getArgs.back!.getAtomVal
-  let body ← match Parser.runParserCategory (← getEnv) `term ("triton "++source) with
+  let body ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++source) with
     | .ok body => pure body | .error message => throwError "{message}"
   rejectWrites (values.map (·.1.toName)) body
   let result ← IntegerCallSyntax.elaborateInvocation adjusted expected

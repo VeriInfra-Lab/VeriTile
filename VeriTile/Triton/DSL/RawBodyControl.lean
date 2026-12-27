@@ -61,6 +61,10 @@ partial def normalize (raw : Syntax) (fills : Bool := Bool.true) : MacroM Syntax
     -- The condition compares the counter with the bound, on either side.
     -- `(below, bound, strict)`: the counter is the smaller side; the
     -- comparison is strict.
+    let mut condition := condition
+    repeat match condition with
+      | `(tritonExpr| ($inner:tritonExpr)) => condition := inner
+      | _ => break
     let compared : Option (Bool × TSyntax `tritonExpr × Bool) := match condition with
       | `(tritonExpr| $x:tritonExpr < $y:tritonExpr) =>
           if isCounter x then some (Bool.true, y, Bool.true) else if isCounter y then some (Bool.false, x, Bool.true) else none

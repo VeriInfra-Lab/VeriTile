@@ -25,8 +25,7 @@ def copied (X Y : RegionName) (n : Nat) (stride : Nat) (B : Nat) : ComputeKernel
 at 2^64. The self-cast instruction and every later use retain unsigned modulo. -/
 theorem complete_program (X Y : RegionName) (n stride B : Nat) :
     copied X Y n stride B =
-      (let call : CallSignature := {signature with scalars := []}
-       with_triton_signature call in triton {
+      (ComputeKernel.withPorts [X] [Y] <| lowered_triton (X : *fp32, Y : *fp32) {
          n = tl.cast($(n), tl.uint64)
          offsets = tl.arange(0, B).to(tl.uint64) * $((VeriTile.Triton.DSL.CallValue.natural64 stride : Nat))
          x = tl.load(X + offsets, mask=offsets < tl.cast($(n), tl.uint64), other=0.0)
@@ -43,8 +42,7 @@ def signed (X Y : RegionName) (n : Int) (B : Nat) : ComputeKernel :=
 
 theorem signed_program (X Y : RegionName) (n : Int) (B : Nat) :
     signed X Y n B =
-      (let call : CallSignature := {signature with scalars := []}
-       with_triton_signature call in triton {
+      (ComputeKernel.withPorts [X] [Y] <| lowered_triton (X : *fp32, Y : *fp32) {
          n = tl.cast($((n : Int)), tl.uint64)
          offsets = tl.arange(0, B)
          x = tl.load(X + offsets, mask=offsets < tl.cast($((n : Int)), tl.uint64), other=0.0)

@@ -35,9 +35,9 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let raw:=stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source => pure source | .error message => throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body | .error message => throwError "{message}"
-  let `(triton { $body:tritonStmt* }) := (← liftMacroM (lower parsed)) | throwError "complete body required"
+  let `(lowered_triton { $body:tritonStmt* }) := (← liftMacroM (lower parsed)) | throwError "complete body required"
   let source := "{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}"
   let stx := stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) (Syntax.atom raw.getHeadInfo source))
   SignedCallRanges.elaborateInvocation stx expected

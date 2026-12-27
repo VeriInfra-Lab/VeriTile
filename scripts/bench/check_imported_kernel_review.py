@@ -110,7 +110,9 @@ def task_facts(collection, ident):
         def body_location(offset):
             return {'path': str(kernel_path.relative_to(ROOT)),
                     'line': source[:body_start + offset].count('\n') + 1}
-        used = set(re.findall(r'\$\((\w+)_ptr\)', body))
+        assigned = set(re.findall(r'^\s*(\w+)_ptr\s*[-+]?=(?!=)', body, re.M))
+        used = set(re.findall(r'(?<![\w.])(\w+)_ptr\b', body)) - assigned
+        assert used, (ident, 'no pointer argument found in the body')
         assert used <= ports, (ident, used - ports)
         rows = dict(re.findall(r'^\s*(\w+)_row_values = (.*)$', body, re.M))
         for match in re.finditer(r'^[ \t]*(\w+)_rank = tl.full.*$', body, re.M):
@@ -120,7 +122,7 @@ def task_facts(collection, ident):
                 sort_sites.append({'program': program, **body_location(match.start()),
                                    'nan_order_explicit': prefix + '_other_nan =' in body,
                                    'values_selected_by_load': prefix + '_value = tl.sum(tl.where(' not in body})
-        for match in re.finditer(r'^[ \t]*(\w+)_value = tl.bitcast.*\n\s*tl.store\(\$\((\w+)_ptr\)', body, re.M):
+        for match in re.finditer(r'^[ \t]*(\w+)_value = tl\.(?:bitcast\(|cast\(.*bitcast=True).*\n\s*tl\.store\((?:\$\()?(\w+)_ptr\b', body, re.M):
             name = match[2]
             declared = next((x[2] for x in scratch if not isinstance(x, dict) and x[0] == name), None)
             if declared in ('bf16', 'fp16'):

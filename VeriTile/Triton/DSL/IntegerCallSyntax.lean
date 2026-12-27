@@ -79,9 +79,9 @@ private def prepare (stx : Syntax) (names : List Name) (values : List (Name × I
     | .ok source=>pure source | .error message=>throwErrorAt raw "{message}"
   let source:=PythonCallSyntax.normalize (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source))
   let parsed ← match Parser.runParserCategory (Parser.parserExtension.activateScoped (← getEnv)
-      `VeriTile.Triton.DSL.StaticRanges) `term ("triton {\n"++source++"\n}") with
+      `VeriTile.Triton.DSL.StaticRanges) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok source=>pure source | .error message=>throwErrorAt raw "{message}"
-  let `(triton { $stmts:tritonStmt* }) := (← liftMacroM (lower names values parsed))
+  let `(lowered_triton { $stmts:tritonStmt* }) := (← liftMacroM (lower names values parsed))
     | throwError "expected a complete function body"
   let source:="{\n"++String.intercalate "\n" (stmts.toList.map (PythonFullConstructors.render ·.raw))++"\n}"
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) (Syntax.atom raw.getHeadInfo source))

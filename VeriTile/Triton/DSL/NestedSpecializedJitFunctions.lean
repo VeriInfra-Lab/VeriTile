@@ -33,9 +33,9 @@ private partial def first (raw : Syntax) : Syntax :=
 private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
   let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let raw ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let raw ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok value=>pure value | .error message=>throwError "{message}\n{source}"
-  let `(triton { $body:tritonStmt* }) := raw | throwError "expected complete JIT source"
+  let `(lowered_triton { $body:tritonStmt* }) := raw | throwError "expected complete JIT source"
   return body.map (fun statement=>⟨first statement.raw⟩)
 
 private partial def ids (raw : Syntax) : List Name :=

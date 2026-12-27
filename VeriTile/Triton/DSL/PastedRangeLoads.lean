@@ -47,11 +47,11 @@ private partial def lower (raw : Syntax) : MacroM (Syntax × Bool) := do
 def elaborateInvocation : TermElab := fun stx expected=>do
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw:=prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
     | .ok body=>pure body | .error message=>throwErrorAt raw "{message}"
   let (lowered,changed) ← liftMacroM (lower parsed)
   unless changed do throwUnsupportedSyntax
-  let `(triton { $body:tritonStmt* }):=lowered | throwError "complete pasted source body required"
+  let `(lowered_triton { $body:tritonStmt* }):=lowered | throwError "complete pasted source body required"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   elabTerm (prepared.setArgs (prepared.getArgs.set! (prepared.getArgs.size-1) raw)) expected

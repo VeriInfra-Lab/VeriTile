@@ -77,7 +77,7 @@ private partial def lower (trees : List (Name × Ident)) (raw : Syntax) : MacroM
     | .ok value => pure value | .error message => throwError "{message}"
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok value => pure value | .error message => throwError "{message}"
   let parsed ← liftMacroM (constants values parsed)
   let mut bindings : List (Name × Expr) := []
@@ -108,7 +108,7 @@ private partial def lower (trees : List (Name × Ident)) (raw : Syntax) : MacroM
       let (body,used) ← liftMacroM (lower trees parsed)
       unless trees.all (fun p => (used.filter (·==p.1)).length==1) do
         throwError "each ordered sum destination must occur exactly once"
-      let `(triton { $stmts:tritonStmt* }) := body | throwError "expected a complete source body"
+      let `(lowered_triton { $stmts:tritonStmt* }) := body | throwError "expected a complete source body"
       let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (stmts.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
       let base:=mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],raw]
       PythonFullConstructors.elaborateInvocation base expected

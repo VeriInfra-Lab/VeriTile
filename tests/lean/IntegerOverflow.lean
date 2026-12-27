@@ -185,10 +185,10 @@ held as a natural number has no value when the shifted bits are negative. -/
 
 def shifts (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   pid = tl.program_id(0)
-  a = pid << $(n)
+  a = pid << n
   l = tl.load(L)
-  m = l << $(n)
-  c = pid >> $(n)
+  m = l << n
+  c = pid >> n
 }
 
 /-- A count of the width or more is poison: an undefined result outside the

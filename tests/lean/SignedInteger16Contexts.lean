@@ -4,9 +4,8 @@ namespace VeriTile.Tests.SignedInteger16Contexts
 open VeriTile.Triton
 
 def conditional (Offsets : RegionName) : ComputeKernel := triton (Offsets : *i64) {
-  if tl.load(Offsets).to(tl.int16) < $((0 : Int)) {
-    x = $((1 : Int))
-  }
+  if tl.load(Offsets).to(tl.int16) < 0:
+    x = 1
 }
 
 theorem cond_signed (Offsets : RegionName) : (conditional Offsets).surfaceBody =

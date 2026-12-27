@@ -17,7 +17,7 @@ macro "registerCast%" "[" dt:tritonDType "]" : term =>
 
 set_option hygiene false in
 macro "explicitCast%" "[" dt:tritonDType "]" : term =>
-  `(fun (X : RegionName) => triton (X : *$dt) {
+  `(fun (X : RegionName) => lowered_triton (X : *$dt) {
     g = tl.load(X)
     zero = float(0)
     z = (zero).to($dt:tritonDType)
@@ -122,7 +122,7 @@ The kernels compiled on an RTX 4090 with Triton 3.7.1; `foo.dtype` and
 set_option hygiene false in
 macro "convertTo%" "[" value:tritonExpr "]" : term =>
   `(fun (X I Z U L Q : RegionName) =>
-    triton (X : *fp32, I : *i32, Z : *i8, U : *u32, L : *i64, Q : *i64) {
+    lowered_triton (X : *fp32, I : *i32, Z : *i8, U : *u32, L : *i64, Q : *i64) {
       x = tl.load(X)
       i = tl.load(I)
       z = tl.load(Z)

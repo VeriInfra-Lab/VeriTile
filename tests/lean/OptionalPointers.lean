@@ -21,10 +21,9 @@ def copied (X Y : RegionName) (B : Nat) (present : Bool) : ComputeKernel :=
 /-- Both presence values preserve the complete typed conditional program. -/
 theorem complete_program (X Y : RegionName) (B : Nat) (present : Bool) :
     copied X Y B present = (with_triton_signature signature in triton {
-      if present {
+      if present:
         values = tl.load(X + tl.arange(0, B))
         tl.store(Y + tl.arange(0, B), values)
-      }
     }) := by cases present <;> rfl
 
 def reverseGuard (X Y : RegionName) (B : Nat) (present : Bool) : ComputeKernel :=
@@ -38,12 +37,11 @@ def reverseGuard (X Y : RegionName) (B : Nat) (present : Bool) : ComputeKernel :
 
 theorem absent_guard (X Y : RegionName) (B : Nat) (present : Bool) :
     reverseGuard X Y B present = (with_triton_signature signature in triton {
-      if not present {
+      if not present:
         value = 0.0
-      } else {
+      else:
         values = tl.load(X + tl.arange(0, B))
         tl.store(Y + tl.arange(0, B), values)
-      }
     }) := by cases present <;> rfl
 
 def capture (X Y : RegionName) (B : Nat) (present : Bool) : ComputeKernel :=

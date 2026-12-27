@@ -96,11 +96,11 @@ private def elaborate (stx : Syntax) (hasScalars : Bool) (expected : Option Expr
     | .ok source => pure source
     | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n" ++ source ++ "\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n" ++ source ++ "\n}") with
     | .ok parsed => pure parsed
     | .error message => throwErrorAt raw "{message}"
   let lowered ← liftMacroM <| lower pointers (names parsed) parsed
-  let `(triton { $statements:tritonStmt* }) := lowered | throwError "expected a complete Triton body"
+  let `(lowered_triton { $statements:tritonStmt* }) := lowered | throwError "expected a complete Triton body"
   let text := "{\n" ++ String.intercalate "\n" (statements.toList.map (fun s => render s.raw)) ++ "\n}"
   let args := stx.getArgs.set! (stx.getArgs.size - 1) (Syntax.atom .none text)
   let kind := if hasScalars then ``OptionalPointers.withCallPresence else ``OptionalPointers.withSignaturePresence

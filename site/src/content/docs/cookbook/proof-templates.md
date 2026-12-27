@@ -79,7 +79,7 @@ this clean — a typed nat/int write doesn't disturb the real-channel
 
 ## Loop-invariant proofs
 
-The kernel's body is wrapped in a `for` / `tl.for`. Use
+The kernel's body is wrapped in a `for`. Use
 [`forLoop_inv`](https://github.com/VeriInfra-Lab/VeriTile/blob/main/VeriTile/Triton/KernelLemmas/LoopInvariant.lean)
 or its siblings.
 
@@ -87,9 +87,9 @@ or its siblings.
 
 | DSL form | AST form | Helper |
 |---|---|---|
-| Legacy `tl.for i in $(n) { ... }` | `Stmt.forLoop idx n body` | `forLoop_inv` |
-| `for i in range(start, stop, step): ...` | `Stmt.forRange idx s t step body` | `forRange_inv` |
-| `for i in range(expr)` / `range(e1, e2)` | `Stmt.forRangeDyn ...` | `evalOp`-reduce to static stop, then `forRange_inv` |
+| `for i in range(a, b, c):` in `triton { … }` | `Stmt.forRangeDyn idx a b c body` | `forRangeDyn_inv` |
+| the same in `with_triton_signature` / `with_triton_call`, constexpr bounds | `Stmt.forRange idx a b c body` | `forRange_inv` |
+| `for i in range(n):` there, and `for i in tl.static_range(n):` | `Stmt.forLoop idx n body` | `forLoop_inv` |
 
 ### Loop readout corollaries
 

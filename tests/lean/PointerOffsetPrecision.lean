@@ -9,11 +9,11 @@ open VeriTile.Triton
 
 private def assignments := triton (A : *fp16, B : *bf16, C : *fp32) {
   p = A + tl.arange(0, 4)
-  a = tl.load(p + $(1))
+  a = tl.load(p + 1)
   p = B + tl.arange(0, 4)
-  b = tl.load((p + $(2)) + $(3))
+  b = tl.load((p + 2) + 3)
   p = C + tl.arange(0, 4)
-  c = tl.load(p + $(4))
+  c = tl.load(p + 4)
 }
 where
   A : RegionName := "A"
@@ -40,14 +40,12 @@ theorem offsets_keep_each_binding :
 private def nested (enabled : Bool) : ComputeKernel :=
   let A : RegionName := "A"
   triton (A : *fp16) {
-    p = A + $(1)
-    limit = $(2)
-    if enabled {
-      for i in range($(0), limit, $(1)) {
+    p = A + 1
+    limit = 2
+    if enabled:
+      for i in range(0, limit, 1):
         q = p + i
         x = tl.load(q + tl.arange(0, 4))
-      }
-    }
   }
 
 private def loopBody (enabled : Bool) : List ComputeStmt :=
@@ -63,7 +61,7 @@ theorem nested_offset_load (enabled : Bool) :
 /-- error: pointer `A` has no element type. Triton takes it from the call: declare it before the body, `triton (A : *fp32) { … }`, or in the call signature -/
 #guard_msgs in
 private def untyped (A : RegionName) : ComputeKernel := triton {
-  p = A + $(1)
+  p = A + 1
   x = tl.load(p + tl.arange(0, 4))
 }
 
@@ -73,8 +71,8 @@ private def parametric (dtype out_dtype : FloatDType) : ComputeKernel :=
   let A : RegionName := "A"
   let O : RegionName := "O"
   triton (A : *DTYPE, O : *OUT_DTYPE) {
-    p = A + $(1)
-    q = O + $(2)
+    p = A + 1
+    q = O + 2
     x = tl.load(p + tl.arange(0, 4))
     y = tl.load(q + tl.arange(0, 4))
     tl.store(q + tl.arange(0, 4), (x).to(OUT_DTYPE))

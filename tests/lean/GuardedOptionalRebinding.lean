@@ -22,11 +22,10 @@ def copied (X Y : RegionName) (B stride : Nat) (present : Bool) : ComputeKernel 
 
 def expected (X Y : RegionName) (B stride : Nat) (present : Bool) : ComputeKernel :=
   with_triton_call signature call_args [stride := stride] in triton {
-    if present {
+    if present:
       __veritile_optional_X = X + stride + tl.arange(0, B)
       values = tl.load(__veritile_optional_X).to(tl.float32)
       tl.store(Y + tl.arange(0, B), values.to(Y.dtype.element_ty))
-    }
   }
 
 /-- All dimensions, offsets and both presence values retain the complete program. -/

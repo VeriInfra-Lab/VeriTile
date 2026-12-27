@@ -35,11 +35,9 @@ example (X I : RegionName) : (forms X I).surfaceBody[5]? = some (.assign .real [
 #guard_msgs (error) in
 def returnInLoop (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
-  for j in range(4) {
-    if i > j {
+  for j in range(4):
+    if i > j:
       return
-    }
-  }
 }
 
 end VeriTile.Tests.IntegerExtremumAndTernary

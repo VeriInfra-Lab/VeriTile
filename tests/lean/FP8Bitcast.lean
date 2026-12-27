@@ -10,7 +10,7 @@ open VeriTile.Triton
 def source (K Out : RegionName) : ComputeKernel := triton (K : *i8, Out : *fp16) {
   offsets = tl.arange(0, 2)
   ptrs = K + offsets
-  raw = tl.load(ptrs, offsets < $(1), other=0.0)
+  raw = tl.load(ptrs, offsets < 1, other=0.0)
   bits = raw.to(tl.float8e5, bitcast=True)
   half = bits.to(tl.float16)
   tl.store(Out + offsets, half)
@@ -26,7 +26,7 @@ theorem following_cast : (source "K" "O").surfaceBody[4]? = some
         (.withPrecision .f8e5 .fp32 (.ref .f8e5 [2] "bits"))))) := rfl
 
 def explicitLoad (K : RegionName) : ComputeKernel := triton (K : *i8) {
-  raw = tl.load(K + $(0))
+  raw = tl.load(K + 0)
   bits = tl.cast(raw, tl.float8e5, bitcast=True)
 }
 
@@ -35,7 +35,7 @@ theorem explicit_load_width : (explicitLoad "K").surfaceBody[1]? = some
       (.decodeFloat8E5 .f8e5 (.ref .int [] "raw")))) := rfl
 
 def parenthesized (K : RegionName) : ComputeKernel := triton (K : *i8) {
-  raw = tl.load(K + $(0))
+  raw = tl.load(K + 0)
   bits = (raw).to(tl.float8e5, bitcast=True)
 }
 
@@ -47,9 +47,9 @@ theorem parenthesized_form : (parenthesized "K").surfaceBody[1]? = some
 store into the int8 region keeps the low byte of the int8 sum, as Triton's
 int8 arithmetic does; storing the loaded byte itself needs no conversion. -/
 def integerStores (K Out : RegionName) : ComputeKernel := triton (Out : *i8, K : *i8) {
-  raw = tl.load(K + $(0))
-  tl.store(Out + $(0), raw)
-  tl.store(Out + $(1), raw + raw)
+  raw = tl.load(K + 0)
+  tl.store(Out + 0, raw)
+  tl.store(Out + 1, raw + raw)
 }
 
 theorem byte_store_uses_integer_channel : (integerStores "K" "O").surfaceBody[1]? = some
@@ -63,14 +63,14 @@ theorem arithmetic_store_uses_integer_channel : (integerStores "K" "O").surfaceB
 /-- error: a bitcast from a type of 32 bits to one of 8 bits; Triton rejects this -/
 #guard_msgs in
 def wrongWidth (K : RegionName) : ComputeKernel := triton (K : *i32) {
-  raw = tl.load(K + $(0))
+  raw = tl.load(K + 0)
   bits = raw.to(tl.float8e5, bitcast=True)
 }
 
 /-- error: a bitcast from a type of 32 bits to one of 8 bits; Triton rejects this -/
 #guard_msgs in
 def numericalCastLosesByteWidth (K : RegionName) : ComputeKernel := triton (K : *i8) {
-  raw = tl.load(K + $(0))
+  raw = tl.load(K + 0)
   wide = raw.to(tl.int32)
   bits = wide.to(tl.float8e5, bitcast=True)
 }
@@ -78,7 +78,7 @@ def numericalCastLosesByteWidth (K : RegionName) : ComputeKernel := triton (K : 
 /-- error: tl.bitcast(..., tl.float8e5): requires a known int8 source width -/
 #guard_msgs in
 def arithmeticIsNotAByteLoad (K : RegionName) : ComputeKernel := triton (K : *i8) {
-  raw = tl.load(K + $(0))
+  raw = tl.load(K + 0)
   computed = raw + raw
   bits = computed.to(tl.float8e5, bitcast=True)
 }
@@ -87,8 +87,8 @@ def arithmeticIsNotAByteLoad (K : RegionName) : ComputeKernel := triton (K : *i8
 #guard_msgs in
 def atomicReturnIsNotAByteLoad (K Other : RegionName) : ComputeKernel :=
     triton (K : *i8, Other : *i32) {
-  raw = tl.load(K + $(0))
-  previous = tl.atomic_xchg(Other + $(0), raw)
+  raw = tl.load(K + 0)
+  previous = tl.atomic_xchg(Other + 0, raw)
   bits = previous.to(tl.float8e5, bitcast=True)
 }
 

@@ -172,8 +172,8 @@ def _lean_comparison_body(body, profile, binders):
     size, size_local = constexpr['python'], constexpr['local']
     carrier = INTEGER_CARRIERS[runtime['dtype']]
     prefix = [
-        re.escape(seed_local) + r'\s*=\s*\$\(\(\s*' + re.escape(seed) +
-        r'\s*:\s*' + carrier + r'\s*\)\)',
+        re.escape(seed_local) + r'\s*=\s*(?:\$\(\(\s*' + re.escape(seed) +
+        r'\s*:\s*' + carrier + r'\s*\)\)|' + re.escape(seed) + r')',
         r'tl\.source_integer\s+' + re.escape(seed_local) + r'\s*=\s*' + re.escape(runtime['dtype']),
         re.escape(size_local) + r'\s*=\s*\$\(\s*' + re.escape(ADAPTER) +
         r'\s+' + re.escape(size) + r'\s+\(\s*' + re.escape(constexpr['proof']['function']) +

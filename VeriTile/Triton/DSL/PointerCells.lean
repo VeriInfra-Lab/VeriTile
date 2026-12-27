@@ -91,7 +91,7 @@ private def elaborate (stx : Syntax) (expected : Option Expr) : TermElabM Expr :
     | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body
     | .error message => throwErrorAt raw "{message}"
   let mut bindings : List (Name × Expr × Expr) := []
@@ -125,7 +125,7 @@ private def elaborate (stx : Syntax) (expected : Option Expr) : TermElabM Expr :
           mkLetFVars #[bound,widthBound] result
     | [] =>
       let body ← liftMacroM <| substitute values parsed
-      let `(triton { $stmts:tritonStmt* }) := body
+      let `(lowered_triton { $stmts:tritonStmt* }) := body
         | throwError "expected a complete pointer-argument body"
       let text := "{\n" ++ String.intercalate "\n" (stmts.toList.map (render ·.raw)) ++ "\n}"
       let raw := Syntax.atom .none text

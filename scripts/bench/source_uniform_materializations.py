@@ -194,7 +194,7 @@ def _lean_body(body, profile, binders):
         r'tl\.source_helper\s+uint_to_uniform_float\s*=\s*tl\.uint_to_uniform_float',
     ]
     for name in ('philox_seed', 'philox_offset'):
-        prefix += [name + r'_arg\s*=\s*\$\(\(\s*' + name + r'\s*:\s*Int\s*\)\)',
+        prefix += [name + r'_arg\s*=\s*(?:\$\(\(\s*' + name + r'\s*:\s*Int\s*\)\)|' + name + r')',
                    r'tl\.source_integer\s+' + name + r'_arg\s*=\s*tl\.int64']
     prefix += [r'BLOCK_arg\s*=\s*\$\(\s*' + re.escape(material.ADAPTER) +
                r'\s+BLOCK\s+\(\s*arange_domain\s+hBlock\s*\)\s*\)']

@@ -48,7 +48,8 @@ example (B : RegionName) : (floats B).surfaceBody[4]? = some (.assign .int [] "s
 def counted (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   count = 0
-  for j in range(1, 4) { count += 1 }
+  for j in range(1, 4):
+    count += 1
   total = count + i
 }
 
@@ -60,14 +61,16 @@ example (I : RegionName) : (counted I).surfaceBody[3]? = some (.assign .int [] "
 def integerAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   acc = 0
-  for j in range(1, 4) { acc += x }
+  for j in range(1, 4):
+    acc += x
 }
 
 /-- The same accumulator started from a float literal is accepted. -/
 def floatAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   acc = 0.0
-  for j in range(1, 4) { acc += x }
+  for j in range(1, 4):
+    acc += x
 }
 
 /-- error: if: `a` is an integer literal on one path through this `if` and a float on the other; Triton makes the literal int32 and rejects that. Write the literal as a float -/
@@ -76,14 +79,18 @@ def branchFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   pid = tl.program_id(0)
   a = 1
-  if pid > 0 { a = x }
+  if pid > 0:
+    a = x
 }
 
 /-- error: if: `a` is an integer literal on one path through this `if` and a float on the other; Triton makes the literal int32 and rejects that. Write the literal as a float -/
 #guard_msgs (error) in
 def branchLiterals : ComputeKernel := triton {
   pid = tl.program_id(0)
-  if pid > 0 { a = 1 } else { a = 2.5 }
+  if pid > 0:
+    a = 1
+  else:
+    a = 2.5
   b = a
 }
 
@@ -91,7 +98,8 @@ def branchLiterals : ComputeKernel := triton {
 def staticAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   acc = 0
-  for j in tl.static_range(3) { acc += x }
+  for j in tl.static_range(3):
+    acc += x
 }
 
 end VeriTile.Tests.PythonIntegerVariables

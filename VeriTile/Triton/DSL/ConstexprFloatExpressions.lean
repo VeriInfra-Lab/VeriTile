@@ -158,10 +158,14 @@ private def prepare (stx : Syntax) : TermElabM (Syntax × List (Name × Lean.Exp
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok text=>pure text | .error message=>throwErrorAt raw message
   let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed=>pure parsed | .error message=>throwErrorAt raw message
-  let `(triton { $body:tritonStmt* }) := parsed | throwError "expected a complete constexpr call body"
-  let lowered ← body.mapM fun statement=>lower (names.map Name.mkSimple) model statement.raw
+  let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "expected a complete constexpr call body"
+  -- A name the body assigns is a variable, and Triton has no power of a tensor.
+  let assigned := body.toList.flatMap fun statement =>
+    (Constants.assignedNames statement.raw).map Name.eraseMacroScopes
+  let names := (names.map Name.mkSimple).filter (!assigned.contains ·)
+  let lowered ← body.mapM fun statement=>lower names model statement.raw
   let source:=String.intercalate "\n" (lowered.toList.map (fun p=>PythonFullConstructors.render p.1))
   let next:=Syntax.atom raw.getHeadInfo ("{\n"++source++"\n}")
   return (stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) next),lowered.toList.flatMap Prod.snd)

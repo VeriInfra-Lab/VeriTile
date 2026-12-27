@@ -9,14 +9,14 @@ def source (mask : RegionName) : ComputeKernel := triton (mask : *i64) {
 }
 
 def offsetSource (mask : RegionName) (N B : Nat) : ComputeKernel := triton (mask : *i32) {
-  offsets = tl.program_id(0) * $(B) + tl.arange(0, $(B))
-  active = offsets < $(N)
+  offsets = tl.program_id(0) * B + tl.arange(0, B)
+  active = offsets < N
   flag = (tl.load(mask + offsets, mask=active)).to(tl.int1)
 }
 
 def positionalSource (mask : RegionName) (N B : Nat) : ComputeKernel := triton (mask : *i32) {
-  offsets = tl.program_id(0) * $(B) + tl.arange(0, $(B))
-  active = offsets < $(N)
+  offsets = tl.program_id(0) * B + tl.arange(0, B)
+  active = offsets < N
   flag = tl.load(mask + offsets, active).to(tl.int1)
 }
 

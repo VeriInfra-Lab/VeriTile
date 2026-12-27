@@ -148,10 +148,10 @@ def chooseTypedCasts : Macro := fun source=>do
 private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
   let text := PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let raw ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++text++"\n}") with
+  let raw ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
     | .ok body => pure body
     | .error message => throwError "{message}"
-  let `(triton { $stmts:tritonStmt* }) := raw | throwError "expected a complete JIT body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := raw | throwError "expected a complete JIT body"
   liftMacroM <| stmts.mapM fun stmt=>return ⟨← fullConstructors (← normalizeRanges (firstChoice stmt.raw))⟩
 
 private def tuple? (stmt : TSyntax `tritonStmt) :

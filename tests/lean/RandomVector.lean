@@ -35,7 +35,7 @@ def vectorUnsignedLoads (seeds offsets : Region .nat) : ComputeKernel :=
 }
 
 def vectorRounds (seeds offsets : Region .int) (rounds : Nat) : ComputeKernel :=
-    triton (seeds : *i64, offsets : *i64) {
+    lowered_triton (seeds : *i64, offsets : *i64) {
   sample = tl.rand(tl.load(seeds + tl.arange(0, 8)), tl.load(offsets + tl.arange(0, 8)),
     n_rounds=$(_root_.VeriTile.Triton.Random.roundsConstexpr rounds))
 }
@@ -43,7 +43,7 @@ def vectorRounds (seeds offsets : Region .int) (rounds : Nat) : ComputeKernel :=
 def vectorMasked (seeds offsets : Region .int) (n : Nat) : ComputeKernel :=
     triton (seeds : *i64, offsets : *i32) {
   lane = tl.arange(0, 8)
-  mask = lane < $((n : Nat))
+  mask = lane < n
   seed = tl.load(seeds + lane, mask=mask)
   offset = tl.load(offsets + lane, mask=mask)
   sample = tl.rand(seed, offset)[:, None]

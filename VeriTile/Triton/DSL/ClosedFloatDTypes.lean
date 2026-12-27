@@ -78,9 +78,9 @@ def elaborateInvocation : TermElab := fun stx expected=>do
   if types.isEmpty then throwUnsupportedSyntax
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw := prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
     | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let `(triton { $body:tritonStmt* }) := ← liftMacroM (lower types parsed)
+  let `(lowered_triton { $body:tritonStmt* }) := ← liftMacroM (lower types parsed)
     | throwError "complete source body required"
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")

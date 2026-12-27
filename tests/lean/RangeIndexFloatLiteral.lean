@@ -12,10 +12,9 @@ open VeriTile.Triton
 
 def tensorIndex (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
-  for j in range(1, $(N)) {
+  for j in range(1, N):
     r = x * (j * 0.1)
     h = j * 0.5
-  }
 }
 
 example (X : RegionName) (N : Nat) :

@@ -59,7 +59,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let argument ← elabTerm (mkIdent `OUT_DTYPE) (some (mkConst ``FloatDType))
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw := prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton " ++ raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++ raw.getAtomVal) with
     | .ok parsed => pure parsed
     | .error message => throwErrorAt raw "{message}"
   let adjusted ← exprToSyntax (← mkAppM ``withoutOutputType #[profile])
@@ -68,7 +68,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
     ← `(tritonDType| tl.bfloat16), ← `(tritonDType| tl.float8e4nv), ← `(tritonDType| tl.float8e5)]
   let elaborateVariant (dtype : TSyntax `tritonDType) : TermElabM Expr := do
     let lowered ← lower dtype parsed
-    let `(triton { $statements:tritonStmt* }) := lowered | throwError "expected a complete typed source body"
+    let `(lowered_triton { $statements:tritonStmt* }) := lowered | throwError "expected a complete typed source body"
     let raw := Syntax.atom .none ("{\n" ++ String.intercalate "\n" (statements.toList.map (fun s => render s.raw)) ++ "\n}")
     let args := (stx.getArgs.set! 1 adjusted.raw).set! (stx.getArgs.size - 1) raw
     PythonShapeExpressions.elaborateInvocation (stx.setArgs args) expected

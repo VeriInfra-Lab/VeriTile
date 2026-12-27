@@ -30,10 +30,9 @@ def halfSource (X Y : RegionName) (N : Nat) : ComputeKernel :=
   }
 def halfExpected (X Y : RegionName) (N : Nat) : ComputeKernel :=
   with_triton_call {halfSignature with constexpr:=[]} call_args [N := N] in triton {
-    for i in range(0, N) {
+    for i in range(0, N):
       x = tl.load(X + i)
       tl.store(Y + i, x)
-    }
   }
 /-- The disabled byte path is never typechecked as half storage; the runtime
 loop, all active loads and implicit half stores remain in the complete IR. -/
@@ -53,13 +52,12 @@ def byteSource (X Y : RegionName) (N : Nat) : ComputeKernel :=
   }
 def byteExpected (X Y : RegionName) (N : Nat) : ComputeKernel :=
   with_triton_call {byteSignature with constexpr:=[]} call_args [N := N] in triton {
-    for i in range(0, N) {
+    for i in range(0, N):
       x = tl.load(X + i)
       x = tl.cast(x, tl.float8e5, bitcast=True)
       x = x.to(tl.float32)
       x = x.to(tl.float16)
       tl.store(Y + i, x)
-    }
   }
 /-- Bit reinterpretation and both subsequent rounded conversion stages are
 retained, rather than replaced with numeric int8 conversion or a direct cast. -/

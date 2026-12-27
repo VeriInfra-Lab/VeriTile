@@ -7,7 +7,7 @@ namespace VeriTile.Tests.SignedIntegerCast
 open VeriTile.Triton
 
 def signed (x : Int) : ComputeKernel := triton {
-  value = $((x : Int))
+  value = x
   narrowed = value.to(tl.int32)
   parenthesized = (value).to(tl.int32)
   functional = tl.cast(value, tl.int32)
@@ -65,7 +65,7 @@ theorem load_narrows_after_signed_read (Offsets : RegionName) :
 
 def maskCast : ComputeKernel := triton {
   offsets = tl.arange(0, 4)
-  mask = offsets < $(2)
+  mask = offsets < 2
   values = mask.to(tl.int32)
   pos = tl.argmax(mask.to(tl.int32), 0)
 }

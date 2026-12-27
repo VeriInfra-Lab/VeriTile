@@ -10,17 +10,17 @@ before a value-only reduction, as `standard.max` does
 The DSL inserts the same conversion instead of rejecting the program. -/
 
 def halfMin (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp16) {
-  inp = tl.load(x + tl.arange(0, $(B)))
+  inp = tl.load(x + tl.arange(0, B))
   lo = tl.min(inp, axis=0)
 }
 
 def bfloatMin (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *bf16) {
-  inp = tl.load(x + tl.arange(0, $(B)))
+  inp = tl.load(x + tl.arange(0, B))
   lo = tl.min(inp)
 }
 
 def halfMax (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp16) {
-  inp = tl.load(x + tl.arange(0, $(B)))
+  inp = tl.load(x + tl.arange(0, B))
   hi = tl.max(inp, axis=0)
 }
 

@@ -111,7 +111,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
     | .ok source => pure source | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body | .error message => throwErrorAt raw "{message}"
   let rec specialize (todo : List (Name × Expr))
       (values : List (Name × TSyntax `tritonDType)) : TermElabM Expr := do
@@ -126,7 +126,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
     | [] =>
       let body ← liftMacroM (lower values parsed)
       let _ ← liftMacroM (noDTypeValues (types.map Prod.fst) body)
-      let `(triton { $stmts:tritonStmt* }) := body | throwError "expected complete source body"
+      let `(lowered_triton { $stmts:tritonStmt* }) := body | throwError "expected complete source body"
       let raw := Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n" (stmts.toList.map (render ·.raw))++"\n}")
       let names ← mkListLit (mkConst ``String) (types.map (fun p=>mkStrLit p.1.toString))
       let adjusted ← exprToSyntax (← mkAppM ``withoutTypes #[profile,names])

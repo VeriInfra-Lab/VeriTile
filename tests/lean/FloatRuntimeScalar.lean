@@ -6,7 +6,7 @@ open VeriTile.Triton
 
 def halfProduct (x : RegionName) (alpha : ℝ) : ComputeKernel := triton (x : *fp16) {
   value = tl.load(x)
-  product = value * ($((alpha : ℝ))).to(tl.float32)
+  product = value * tl.cast(alpha, tl.float32)
 }
 
 /-- An explicitly fp32 scalar promotes the half tensor before multiplication. -/

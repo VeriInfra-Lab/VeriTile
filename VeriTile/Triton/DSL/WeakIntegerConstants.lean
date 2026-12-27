@@ -67,10 +67,14 @@ def prepare (stx : Syntax) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok value=>pure value | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok value=>pure (first value) | .error message=>throwError "{message}"
-  let changed ← liftMacroM (lower constants parsed)
-  let `(triton { $body:tritonStmt* }):=changed | throwError "complete scalar-promotion source required"
+  -- A name the body assigns is a runtime integer there, not the constant.
+  let `(lowered_triton { $written:tritonStmt* }):=parsed | throwError "complete scalar-promotion source required"
+  let assigned:=written.toList.flatMap fun st=>
+    (Constants.assignedNames st.raw).map Name.eraseMacroScopes
+  let changed ← liftMacroM (lower (constants.filter fun p=> !assigned.contains p.1) parsed)
+  let `(lowered_triton { $body:tritonStmt* }):=changed | throwError "complete scalar-promotion source required"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)

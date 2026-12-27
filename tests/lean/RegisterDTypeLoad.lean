@@ -9,13 +9,13 @@ namespace VeriTile.Tests.RegisterDTypeLoad
 open VeriTile.Triton FP.Structural
 
 def direct (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
-  target = tl.load(Y + $(0))
-  value = tl.load(X + $(0)).to(target.dtype)
+  target = tl.load(Y + 0)
+  value = tl.load(X + 0).to(target.dtype)
 }
 
 def explicit (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
-  target = tl.load(Y + $(0))
-  value = tl.load(X + $(0)).to(tl.float16)
+  target = tl.load(Y + 0)
+  value = tl.load(X + 0).to(tl.float16)
 }
 
 theorem direct_preserves_cast (X Y : RegionName) : direct X Y = explicit X Y := by
@@ -33,30 +33,30 @@ theorem direct_exec {α : Type} [Inhabited α] (M : Algebra α)
 /-- Both storage parameters must occur in the load-conversion graph. -/
 def parametric (dtype out_dtype : FloatDType) (X Y : RegionName) : ComputeKernel :=
     triton (X : *DTYPE, Y : *OUT_DTYPE) {
-  target = tl.load(Y + $(0))
-  value = tl.load(X + $(0)).to(target.dtype)
+  target = tl.load(Y + 0)
+  value = tl.load(X + 0).to(target.dtype)
 }
 
 def parametricExplicit (dtype out_dtype : FloatDType) (X Y : RegionName) : ComputeKernel :=
     triton (X : *DTYPE, Y : *OUT_DTYPE) {
-  target = tl.load(Y + $(0))
-  value = tl.load(X + $(0)).to(OUT_DTYPE)
+  target = tl.load(Y + 0)
+  value = tl.load(X + 0).to(OUT_DTYPE)
 }
 
 theorem parametric_preserves_both_formats (dtype out_dtype : FloatDType) (X Y : RegionName) :
     parametric dtype out_dtype X Y = parametricExplicit dtype out_dtype X Y := by rfl
 
 def masked (X Y : RegionName) (n B : Nat) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
-  i = tl.arange(0, $(B))
-  target = tl.load(Y + i, mask=i < $(n), other=0)
-  value = tl.load(X + i, mask=i < $(n), other=0).to(target.dtype)
+  i = tl.arange(0, B)
+  target = tl.load(Y + i, mask=i < n, other=0)
+  value = tl.load(X + i, mask=i < n, other=0).to(target.dtype)
 }
 
 def maskedExplicit (X Y : RegionName) (n B : Nat) : ComputeKernel :=
     triton (X : *bf16, Y : *fp16) {
-  i = tl.arange(0, $(B))
-  target = tl.load(Y + i, mask=i < $(n), other=0)
-  value = tl.load(X + i, mask=i < $(n), other=0).to(tl.float16)
+  i = tl.arange(0, B)
+  target = tl.load(Y + i, mask=i < n, other=0)
+  value = tl.load(X + i, mask=i < n, other=0).to(tl.float16)
 }
 
 theorem masked_preserves_storage_and_target (X Y : RegionName) (n B : Nat) :

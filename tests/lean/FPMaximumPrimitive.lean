@@ -46,7 +46,7 @@ theorem compute64_source_shape (a b : RegionName) :
 
 def nestedSource (dtype : FloatDType) (a b : RegionName) (N : Nat) : ComputeKernel :=
     triton (a : *DTYPE, b : *DTYPE) {
-  x = tl.load(a + tl.arange(0, $(N)))
+  x = tl.load(a + tl.arange(0, N))
   y = tl.load(b)
   z = tl.maximum(tl.maximum(x, y), x)
 }

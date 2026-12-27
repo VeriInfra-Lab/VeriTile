@@ -43,7 +43,7 @@ def compositeRows (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   r = tl.arange(0, 8)
   c = tl.arange(0, 16)
   a = tl.load(X + r[:, None] * 16 + c[None, :])
-  s = tl.exp(a - tl.max(a, axis = 1, keep_dims = True)) /
+  s = tl.exp(a - tl.max(a, axis = 1, keep_dims = True)) / \
     tl.sum(tl.exp(a - tl.max(a, axis = 1, keep_dims = True)), axis = 1, keep_dims = True)
 }
 

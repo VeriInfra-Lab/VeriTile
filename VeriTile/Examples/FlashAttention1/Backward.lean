@@ -96,42 +96,41 @@ def fa1ForwardKernelWithLSE
     (qReg kReg vReg outReg lseReg : RegionName)
     (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32, lseReg : *fp32) {
-  pid    := tl.program_id(0)
+      pid    = tl.program_id(0)
 
-  offs_m := pid * $(M) + tl.arange(0, $(M))
-  offs_d := tl.arange(0, $(D))
+      offs_m = pid * M + tl.arange(0, M)
+      offs_d = tl.arange(0, D)
 
-  q_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
-  q      := tl.load($(qReg) + q_ptrs)
+      q_ptrs = offs_m[:, None] * D + offs_d[None, :]
+      q      = tl.load(qReg + q_ptrs)
 
-  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
-  l_i    := tl.zeros([$(M)], dtype=tl.float32)
-  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
+      m_i    = tl.full([M], -float("inf"), dtype=tl.float32)
+      l_i    = tl.zeros([M], dtype=tl.float32)
+      o_acc  = tl.zeros([M, D], dtype=tl.float32)
 
-  tl.for n in $(numKVBlocks) {
-    offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
-    k_ptrs  := offs_n[:, None] * $(D) + offs_d[None, :]
-    v_ptrs  := offs_n[:, None] * $(D) + offs_d[None, :]
-    k       := tl.load($(kReg) + k_ptrs)
-    v       := tl.load($(vReg) + v_ptrs)
+      for n in tl.static_range(numKVBlocks):
+        offs_n  = n * Bk + tl.arange(0, Bk)
+        k_ptrs  = offs_n[:, None] * D + offs_d[None, :]
+        v_ptrs  = offs_n[:, None] * D + offs_d[None, :]
+        k       = tl.load(kReg + k_ptrs)
+        v       = tl.load(vReg + v_ptrs)
 
-    scores  := tl.dot(q, tl.trans(k)) * $(scale)
-    m_block := tl.max(scores, axis = 1)
-    m_new   := tl.maximum(m_i, m_block)
-    alpha   := tl.exp(m_i - m_new)
-    p       := tl.exp(scores - m_new[:, None])
-    l_new   := alpha * l_i + tl.sum(p, axis = 1)
-    o_acc   := alpha[:, None] * o_acc + tl.dot(p, v)
-    m_i     := m_new
-    l_i     := l_new
-  }
+        scores  = tl.dot(q, tl.trans(k)) * scale
+        m_block = tl.max(scores, axis = 1)
+        m_new   = tl.maximum(m_i, m_block)
+        alpha   = tl.exp(m_i - m_new)
+        p       = tl.exp(scores - m_new[:, None])
+        l_new   = alpha * l_i + tl.sum(p, axis = 1)
+        o_acc   = alpha[:, None] * o_acc + tl.dot(p, v)
+        m_i     = m_new
+        l_i     = l_new
 
-  out    := o_acc / l_i[:, None]
-  lse    := m_i + tl.log(l_i)
-  o_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
-  tl.store($(outReg) + o_ptrs, out)
-  tl.store($(lseReg) + offs_m, lse)
-}
+      out    = o_acc / l_i[:, None]
+      lse    = m_i + tl.log(l_i)
+      o_ptrs = offs_m[:, None] * D + offs_d[None, :]
+      tl.store(outReg + o_ptrs, out)
+      tl.store(lseReg + offs_m, lse)
+    }
 
 /-- Stripped FA-1 backward kernel: one program computes the full non-causal
 Real backward slice without atomics.
@@ -146,33 +145,33 @@ def fa1BackwardStrippedKernel
     (M S D : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
       dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
-  offs_m := tl.arange(0, $(M))
-  offs_n := tl.arange(0, $(S))
-  offs_d := tl.arange(0, $(D))
+  offs_m = tl.arange(0, M)
+  offs_n = tl.arange(0, S)
+  offs_d = tl.arange(0, D)
 
-  q_ptrs  := offs_m[:, None] * $(D) + offs_d[None, :]
-  k_ptrs  := offs_n[:, None] * $(D) + offs_d[None, :]
-  v_ptrs  := offs_n[:, None] * $(D) + offs_d[None, :]
-  do_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
+  q_ptrs  = offs_m[:, None] * D + offs_d[None, :]
+  k_ptrs  = offs_n[:, None] * D + offs_d[None, :]
+  v_ptrs  = offs_n[:, None] * D + offs_d[None, :]
+  do_ptrs = offs_m[:, None] * D + offs_d[None, :]
 
-  q   := tl.load($(qReg) + q_ptrs)
-  k   := tl.load($(kReg) + k_ptrs)
-  v   := tl.load($(vReg) + v_ptrs)
-  dO  := tl.load($(dOReg) + do_ptrs)
-  lse := tl.load($(lseReg) + offs_m)
+  q   = tl.load(qReg + q_ptrs)
+  k   = tl.load(kReg + k_ptrs)
+  v   = tl.load(vReg + v_ptrs)
+  dO  = tl.load(dOReg + do_ptrs)
+  lse = tl.load(lseReg + offs_m)
 
-  scores := tl.dot(q, tl.trans(k)) * $(scale)
-  p      := tl.exp(scores - lse[:, None])
-  dV     := tl.dot(tl.trans(p), dO)
-  dP     := tl.dot(dO, tl.trans(v))
-  corr   := tl.sum(p * dP, axis = 1)
-  dS     := p * (dP - corr[:, None])
-  dQ     := tl.dot(dS, k) * $(scale)
-  dK     := tl.dot(tl.trans(dS), q) * $(scale)
+  scores = tl.dot(q, tl.trans(k)) * scale
+  p      = tl.exp(scores - lse[:, None])
+  dV     = tl.dot(tl.trans(p), dO)
+  dP     = tl.dot(dO, tl.trans(v))
+  corr   = tl.sum(p * dP, axis = 1)
+  dS     = p * (dP - corr[:, None])
+  dQ     = tl.dot(dS, k) * scale
+  dK     = tl.dot(tl.trans(dS), q) * scale
 
-  tl.store($(dQReg) + q_ptrs, dQ)
-  tl.store($(dKReg) + k_ptrs, dK)
-  tl.store($(dVReg) + v_ptrs, dV)
+  tl.store(dQReg + q_ptrs, dQ)
+  tl.store(dKReg + k_ptrs, dK)
+  tl.store(dVReg + v_ptrs, dV)
 }
 
 /-- Strided / 4D-aware stripped FA-1 backward kernel.
@@ -204,51 +203,51 @@ def fa1BackwardStrippedKernelStrided
     (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
       dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
-  pid_qb := tl.program_id(0)
-  pid_h  := tl.program_id(1)
-  pid_b  := tl.program_id(2)
+  pid_qb = tl.program_id(0)
+  pid_h  = tl.program_id(1)
+  pid_b  = tl.program_id(2)
 
-  q_base_off   := pid_b * $(stride_qb) + pid_h * $(stride_qh)
-  k_base_off   := pid_b * $(stride_kb) + pid_h * $(stride_kh)
-  v_base_off   := pid_b * $(stride_vb) + pid_h * $(stride_vh)
-  do_base_off  := pid_b * $(stride_dob) + pid_h * $(stride_doh)
-  lse_base_off := pid_b * $(stride_lseb) + pid_h * $(stride_lseh)
-  dQ_base_off  := pid_b * $(stride_dqb) + pid_h * $(stride_dqh)
-  dK_base_off  := pid_b * $(stride_dkb) + pid_h * $(stride_dkh)
-  dV_base_off  := pid_b * $(stride_dvb) + pid_h * $(stride_dvh)
+  q_base_off   = pid_b * stride_qb + pid_h * stride_qh
+  k_base_off   = pid_b * stride_kb + pid_h * stride_kh
+  v_base_off   = pid_b * stride_vb + pid_h * stride_vh
+  do_base_off  = pid_b * stride_dob + pid_h * stride_doh
+  lse_base_off = pid_b * stride_lseb + pid_h * stride_lseh
+  dQ_base_off  = pid_b * stride_dqb + pid_h * stride_dqh
+  dK_base_off  = pid_b * stride_dkb + pid_h * stride_dkh
+  dV_base_off  = pid_b * stride_dvb + pid_h * stride_dvh
 
-  offs_m := pid_qb * $(M) + tl.arange(0, $(M))
-  offs_n := tl.arange(0, $(S))
-  offs_d := tl.arange(0, $(D))
+  offs_m = pid_qb * M + tl.arange(0, M)
+  offs_n = tl.arange(0, S)
+  offs_d = tl.arange(0, D)
 
-  q_ptrs  := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
-  k_ptrs  := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
-  v_ptrs  := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
-  do_ptrs := do_base_off + offs_m[:, None] * $(stride_dom) + offs_d[None, :] * $(stride_dod)
-  lse_ptrs := lse_base_off + offs_m * $(stride_lsem)
+  q_ptrs  = q_base_off + offs_m[:, None] * stride_qs + offs_d[None, :] * stride_qd
+  k_ptrs  = k_base_off + offs_n[:, None] * stride_kn + offs_d[None, :] * stride_kd
+  v_ptrs  = v_base_off + offs_n[:, None] * stride_vn + offs_d[None, :] * stride_vd
+  do_ptrs = do_base_off + offs_m[:, None] * stride_dom + offs_d[None, :] * stride_dod
+  lse_ptrs = lse_base_off + offs_m * stride_lsem
 
-  q   := tl.load($(qReg) + q_ptrs)
-  k   := tl.load($(kReg) + k_ptrs)
-  v   := tl.load($(vReg) + v_ptrs)
-  dO  := tl.load($(dOReg) + do_ptrs)
-  lse := tl.load($(lseReg) + lse_ptrs)
+  q   = tl.load(qReg + q_ptrs)
+  k   = tl.load(kReg + k_ptrs)
+  v   = tl.load(vReg + v_ptrs)
+  dO  = tl.load(dOReg + do_ptrs)
+  lse = tl.load(lseReg + lse_ptrs)
 
-  scores := tl.dot(q, tl.trans(k)) * $(scale)
-  p      := tl.exp(scores - lse[:, None])
-  dV     := tl.dot(tl.trans(p), dO)
-  dP     := tl.dot(dO, tl.trans(v))
-  corr   := tl.sum(p * dP, axis = 1)
-  dS     := p * (dP - corr[:, None])
-  dQ     := tl.dot(dS, k) * $(scale)
-  dK     := tl.dot(tl.trans(dS), q) * $(scale)
+  scores = tl.dot(q, tl.trans(k)) * scale
+  p      = tl.exp(scores - lse[:, None])
+  dV     = tl.dot(tl.trans(p), dO)
+  dP     = tl.dot(dO, tl.trans(v))
+  corr   = tl.sum(p * dP, axis = 1)
+  dS     = p * (dP - corr[:, None])
+  dQ     = tl.dot(dS, k) * scale
+  dK     = tl.dot(tl.trans(dS), q) * scale
 
-  dQ_ptrs := dQ_base_off + offs_m[:, None] * $(stride_dqs) + offs_d[None, :] * $(stride_dqd)
-  dK_ptrs := dK_base_off + offs_n[:, None] * $(stride_dkn) + offs_d[None, :] * $(stride_dkd)
-  dV_ptrs := dV_base_off + offs_n[:, None] * $(stride_dvn) + offs_d[None, :] * $(stride_dvd)
+  dQ_ptrs = dQ_base_off + offs_m[:, None] * stride_dqs + offs_d[None, :] * stride_dqd
+  dK_ptrs = dK_base_off + offs_n[:, None] * stride_dkn + offs_d[None, :] * stride_dkd
+  dV_ptrs = dV_base_off + offs_n[:, None] * stride_dvn + offs_d[None, :] * stride_dvd
 
-  tl.store($(dQReg) + dQ_ptrs, dQ)
-  tl.store($(dKReg) + dK_ptrs, dK)
-  tl.store($(dVReg) + dV_ptrs, dV)
+  tl.store(dQReg + dQ_ptrs, dQ)
+  tl.store(dKReg + dK_ptrs, dK)
+  tl.store(dVReg + dV_ptrs, dV)
 }
 
 /-- The stride-aware stripped backward kernel is algorithm-projectable: it uses
@@ -330,43 +329,43 @@ def fa1BackwardAtomicDQKernel
     (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
       dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
-  block_n := tl.program_id(0)
-  offs_m  := tl.arange(0, $(M))
-  offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
-  offs_n  := tl.arange(0, $(Bk * numKVBlocks))
-  offs_d  := tl.arange(0, $(D))
+  block_n = tl.program_id(0)
+  offs_m  = tl.arange(0, M)
+  offs_b  = block_n * Bk + tl.arange(0, Bk)
+  offs_n  = tl.arange(0, Bk * numKVBlocks)
+  offs_d  = tl.arange(0, D)
 
-  q_ptrs       := offs_m[:, None] * $(D) + offs_d[None, :]
-  do_ptrs      := offs_m[:, None] * $(D) + offs_d[None, :]
-  k_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  v_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  k_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
-  v_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
+  q_ptrs       = offs_m[:, None] * D + offs_d[None, :]
+  do_ptrs      = offs_m[:, None] * D + offs_d[None, :]
+  k_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  v_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  k_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
+  v_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
 
-  q       := tl.load($(qReg) + q_ptrs)
-  dO      := tl.load($(dOReg) + do_ptrs)
-  lse     := tl.load($(lseReg) + offs_m)
-  k_block := tl.load($(kReg) + k_block_ptrs)
-  v_block := tl.load($(vReg) + v_block_ptrs)
-  k_all   := tl.load($(kReg) + k_all_ptrs)
-  v_all   := tl.load($(vReg) + v_all_ptrs)
+  q       = tl.load(qReg + q_ptrs)
+  dO      = tl.load(dOReg + do_ptrs)
+  lse     = tl.load(lseReg + offs_m)
+  k_block = tl.load(kReg + k_block_ptrs)
+  v_block = tl.load(vReg + v_block_ptrs)
+  k_all   = tl.load(kReg + k_all_ptrs)
+  v_all   = tl.load(vReg + v_all_ptrs)
 
-  scores_all := tl.dot(q, tl.trans(k_all)) * $(scale)
-  p_all      := tl.exp(scores_all - lse[:, None])
-  dP_all     := tl.dot(dO, tl.trans(v_all))
-  corr       := tl.sum(p_all * dP_all, axis = 1)
+  scores_all = tl.dot(q, tl.trans(k_all)) * scale
+  p_all      = tl.exp(scores_all - lse[:, None])
+  dP_all     = tl.dot(dO, tl.trans(v_all))
+  corr       = tl.sum(p_all * dP_all, axis = 1)
 
-  scores_block := tl.dot(q, tl.trans(k_block)) * $(scale)
-  p_block      := tl.exp(scores_block - lse[:, None])
-  dV_block     := tl.dot(tl.trans(p_block), dO)
-  dP_block     := tl.dot(dO, tl.trans(v_block))
-  dS_block     := p_block * (dP_block - corr[:, None])
-  dQ_part      := tl.dot(dS_block, k_block) * $(scale)
-  dK_block     := tl.dot(tl.trans(dS_block), q) * $(scale)
+  scores_block = tl.dot(q, tl.trans(k_block)) * scale
+  p_block      = tl.exp(scores_block - lse[:, None])
+  dV_block     = tl.dot(tl.trans(p_block), dO)
+  dP_block     = tl.dot(dO, tl.trans(v_block))
+  dS_block     = p_block * (dP_block - corr[:, None])
+  dQ_part      = tl.dot(dS_block, k_block) * scale
+  dK_block     = tl.dot(tl.trans(dS_block), q) * scale
 
-  tl.atomic_add($(dQReg) + q_ptrs, dQ_part)
-  tl.store($(dKReg) + k_block_ptrs, dK_block)
-  tl.store($(dVReg) + v_block_ptrs, dV_block)
+  tl.atomic_add(dQReg + q_ptrs, dQ_part)
+  tl.store(dKReg + k_block_ptrs, dK_block)
+  tl.store(dVReg + v_block_ptrs, dV_block)
 }
 
 /-- Query-boundary variant of `fa1BackwardAtomicDQKernel`.
@@ -379,50 +378,50 @@ def fa1BackwardAtomicDQBoundaryKernel
     (S_q M D Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
       dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
-  block_n := tl.program_id(0)
-  offs_m  := tl.arange(0, $(M))
-  q_rows  := $(qStart) * $(M) + offs_m
-  q_mask  := q_rows < $(S_q)
-  offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
-  offs_n  := tl.arange(0, $(Bk * numKVBlocks))
-  offs_d  := tl.arange(0, $(D))
-  d_mask  := offs_d < $(D)
-  qd_mask := q_mask[:, None] & d_mask[None, :]
-  all_mask := q_mask[:, None] & (offs_n[None, :] < $(Bk * numKVBlocks))
-  block_mask := q_mask[:, None] & (offs_b[None, :] < $(Bk * numKVBlocks))
+  block_n = tl.program_id(0)
+  offs_m  = tl.arange(0, M)
+  q_rows  = qStart * M + offs_m
+  q_mask  = q_rows < S_q
+  offs_b  = block_n * Bk + tl.arange(0, Bk)
+  offs_n  = tl.arange(0, Bk * numKVBlocks)
+  offs_d  = tl.arange(0, D)
+  d_mask  = offs_d < D
+  qd_mask = q_mask[:, None] & d_mask[None, :]
+  all_mask = q_mask[:, None] & (offs_n[None, :] < (Bk * numKVBlocks))
+  block_mask = q_mask[:, None] & (offs_b[None, :] < (Bk * numKVBlocks))
 
-  q_ptrs       := q_rows[:, None] * $(D) + offs_d[None, :]
-  do_ptrs      := q_rows[:, None] * $(D) + offs_d[None, :]
-  dq_ptrs      := offs_m[:, None] * $(D) + offs_d[None, :]
-  k_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  v_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  k_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
-  v_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
+  q_ptrs       = q_rows[:, None] * D + offs_d[None, :]
+  do_ptrs      = q_rows[:, None] * D + offs_d[None, :]
+  dq_ptrs      = offs_m[:, None] * D + offs_d[None, :]
+  k_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  v_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  k_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
+  v_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
 
-  q       := tl.load($(qReg) + q_ptrs, mask=qd_mask, other=0)
-  dO      := tl.load($(dOReg) + do_ptrs, mask=qd_mask, other=0)
-  lse     := tl.load($(lseReg) + q_rows, mask=q_mask, other=0)
-  k_block := tl.load($(kReg) + k_block_ptrs)
-  v_block := tl.load($(vReg) + v_block_ptrs)
-  k_all   := tl.load($(kReg) + k_all_ptrs)
-  v_all   := tl.load($(vReg) + v_all_ptrs)
+  q       = tl.load(qReg + q_ptrs, mask=qd_mask, other=0)
+  dO      = tl.load(dOReg + do_ptrs, mask=qd_mask, other=0)
+  lse     = tl.load(lseReg + q_rows, mask=q_mask, other=0)
+  k_block = tl.load(kReg + k_block_ptrs)
+  v_block = tl.load(vReg + v_block_ptrs)
+  k_all   = tl.load(kReg + k_all_ptrs)
+  v_all   = tl.load(vReg + v_all_ptrs)
 
-  scores_all := tl.dot(q, tl.trans(k_all)) * $(scale)
-  p_all      := tl.where(all_mask, tl.exp(scores_all - lse[:, None]), 0.0)
-  dP_all     := tl.dot(dO, tl.trans(v_all))
-  corr       := tl.sum(p_all * dP_all, axis = 1)
+  scores_all = tl.dot(q, tl.trans(k_all)) * scale
+  p_all      = tl.where(all_mask, tl.exp(scores_all - lse[:, None]), 0.0)
+  dP_all     = tl.dot(dO, tl.trans(v_all))
+  corr       = tl.sum(p_all * dP_all, axis = 1)
 
-  scores_block := tl.dot(q, tl.trans(k_block)) * $(scale)
-  p_block      := tl.where(block_mask, tl.exp(scores_block - lse[:, None]), 0.0)
-  dV_block     := tl.dot(tl.trans(p_block), dO)
-  dP_block     := tl.dot(dO, tl.trans(v_block))
-  dS_block     := p_block * (dP_block - corr[:, None])
-  dQ_part      := tl.dot(dS_block, k_block) * $(scale)
-  dK_block     := tl.dot(tl.trans(dS_block), q) * $(scale)
+  scores_block = tl.dot(q, tl.trans(k_block)) * scale
+  p_block      = tl.where(block_mask, tl.exp(scores_block - lse[:, None]), 0.0)
+  dV_block     = tl.dot(tl.trans(p_block), dO)
+  dP_block     = tl.dot(dO, tl.trans(v_block))
+  dS_block     = p_block * (dP_block - corr[:, None])
+  dQ_part      = tl.dot(dS_block, k_block) * scale
+  dK_block     = tl.dot(tl.trans(dS_block), q) * scale
 
-  tl.atomic_add($(dQReg) + dq_ptrs, dQ_part, mask=qd_mask)
-  tl.store($(dKReg) + k_block_ptrs, dK_block)
-  tl.store($(dVReg) + v_block_ptrs, dV_block)
+  tl.atomic_add(dQReg + dq_ptrs, dQ_part, mask=qd_mask)
+  tl.store(dKReg + k_block_ptrs, dK_block)
+  tl.store(dVReg + v_block_ptrs, dV_block)
 }
 
 /-- Causal variant of the block-partitioned FA-1 backward kernel with atomic
@@ -438,47 +437,47 @@ def fa1BackwardAtomicDQCausalKernel
     (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
       dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
-  block_n := tl.program_id(0)
-  offs_m  := tl.arange(0, $(M))
-  offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
-  offs_n  := tl.arange(0, $(Bk * numKVBlocks))
-  offs_d  := tl.arange(0, $(D))
+  block_n = tl.program_id(0)
+  offs_m  = tl.arange(0, M)
+  offs_b  = block_n * Bk + tl.arange(0, Bk)
+  offs_n  = tl.arange(0, Bk * numKVBlocks)
+  offs_d  = tl.arange(0, D)
 
-  q_ptrs       := offs_m[:, None] * $(D) + offs_d[None, :]
-  do_ptrs      := offs_m[:, None] * $(D) + offs_d[None, :]
-  k_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  v_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  k_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
-  v_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
+  q_ptrs       = offs_m[:, None] * D + offs_d[None, :]
+  do_ptrs      = offs_m[:, None] * D + offs_d[None, :]
+  k_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  v_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  k_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
+  v_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
 
-  q       := tl.load($(qReg) + q_ptrs)
-  dO      := tl.load($(dOReg) + do_ptrs)
-  lse     := tl.load($(lseReg) + offs_m)
-  k_block := tl.load($(kReg) + k_block_ptrs)
-  v_block := tl.load($(vReg) + v_block_ptrs)
-  k_all   := tl.load($(kReg) + k_all_ptrs)
-  v_all   := tl.load($(vReg) + v_all_ptrs)
+  q       = tl.load(qReg + q_ptrs)
+  dO      = tl.load(dOReg + do_ptrs)
+  lse     = tl.load(lseReg + offs_m)
+  k_block = tl.load(kReg + k_block_ptrs)
+  v_block = tl.load(vReg + v_block_ptrs)
+  k_all   = tl.load(kReg + k_all_ptrs)
+  v_all   = tl.load(vReg + v_all_ptrs)
 
-  scores_all_raw := tl.dot(q, tl.trans(k_all)) * $(scale)
-  causal_all     := offs_m[:, None] >= offs_n[None, :]
-  scores_all     := tl.where(causal_all, scores_all_raw, -float("inf"))
-  p_all          := tl.exp(scores_all - lse[:, None])
-  dP_all         := tl.dot(dO, tl.trans(v_all))
-  corr           := tl.sum(p_all * dP_all, axis = 1)
+  scores_all_raw = tl.dot(q, tl.trans(k_all)) * scale
+  causal_all     = offs_m[:, None] >= offs_n[None, :]
+  scores_all     = tl.where(causal_all, scores_all_raw, -float("inf"))
+  p_all          = tl.exp(scores_all - lse[:, None])
+  dP_all         = tl.dot(dO, tl.trans(v_all))
+  corr           = tl.sum(p_all * dP_all, axis = 1)
 
-  scores_block_raw := tl.dot(q, tl.trans(k_block)) * $(scale)
-  causal_block     := offs_m[:, None] >= offs_b[None, :]
-  scores_block     := tl.where(causal_block, scores_block_raw, -float("inf"))
-  p_block          := tl.exp(scores_block - lse[:, None])
-  dV_block         := tl.dot(tl.trans(p_block), dO)
-  dP_block         := tl.dot(dO, tl.trans(v_block))
-  dS_block         := p_block * (dP_block - corr[:, None])
-  dQ_part          := tl.dot(dS_block, k_block) * $(scale)
-  dK_block         := tl.dot(tl.trans(dS_block), q) * $(scale)
+  scores_block_raw = tl.dot(q, tl.trans(k_block)) * scale
+  causal_block     = offs_m[:, None] >= offs_b[None, :]
+  scores_block     = tl.where(causal_block, scores_block_raw, -float("inf"))
+  p_block          = tl.exp(scores_block - lse[:, None])
+  dV_block         = tl.dot(tl.trans(p_block), dO)
+  dP_block         = tl.dot(dO, tl.trans(v_block))
+  dS_block         = p_block * (dP_block - corr[:, None])
+  dQ_part          = tl.dot(dS_block, k_block) * scale
+  dK_block         = tl.dot(tl.trans(dS_block), q) * scale
 
-  tl.atomic_add($(dQReg) + q_ptrs, dQ_part)
-  tl.store($(dKReg) + k_block_ptrs, dK_block)
-  tl.store($(dVReg) + v_block_ptrs, dV_block)
+  tl.atomic_add(dQReg + q_ptrs, dQ_part)
+  tl.store(dKReg + k_block_ptrs, dK_block)
+  tl.store(dVReg + v_block_ptrs, dV_block)
 }
 
 /-- Query-boundary + causal variant of `fa1BackwardAtomicDQKernel`. -/
@@ -487,55 +486,55 @@ def fa1BackwardAtomicDQCausalBoundaryKernel
     (S_q M D Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
       dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
-  block_n := tl.program_id(0)
-  offs_m  := tl.arange(0, $(M))
-  q_rows  := $(qStart) * $(M) + offs_m
-  q_mask  := q_rows < $(S_q)
-  offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
-  offs_n  := tl.arange(0, $(Bk * numKVBlocks))
-  offs_d  := tl.arange(0, $(D))
-  d_mask  := offs_d < $(D)
-  qd_mask := q_mask[:, None] & d_mask[None, :]
-  all_mask := q_mask[:, None] & (offs_n[None, :] < $(Bk * numKVBlocks))
-  block_mask := q_mask[:, None] & (offs_b[None, :] < $(Bk * numKVBlocks))
+  block_n = tl.program_id(0)
+  offs_m  = tl.arange(0, M)
+  q_rows  = qStart * M + offs_m
+  q_mask  = q_rows < S_q
+  offs_b  = block_n * Bk + tl.arange(0, Bk)
+  offs_n  = tl.arange(0, Bk * numKVBlocks)
+  offs_d  = tl.arange(0, D)
+  d_mask  = offs_d < D
+  qd_mask = q_mask[:, None] & d_mask[None, :]
+  all_mask = q_mask[:, None] & (offs_n[None, :] < (Bk * numKVBlocks))
+  block_mask = q_mask[:, None] & (offs_b[None, :] < (Bk * numKVBlocks))
 
-  q_ptrs       := q_rows[:, None] * $(D) + offs_d[None, :]
-  do_ptrs      := q_rows[:, None] * $(D) + offs_d[None, :]
-  dq_ptrs      := offs_m[:, None] * $(D) + offs_d[None, :]
-  k_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  v_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  k_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
-  v_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
+  q_ptrs       = q_rows[:, None] * D + offs_d[None, :]
+  do_ptrs      = q_rows[:, None] * D + offs_d[None, :]
+  dq_ptrs      = offs_m[:, None] * D + offs_d[None, :]
+  k_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  v_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  k_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
+  v_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
 
-  q       := tl.load($(qReg) + q_ptrs, mask=qd_mask, other=0)
-  dO      := tl.load($(dOReg) + do_ptrs, mask=qd_mask, other=0)
-  lse     := tl.load($(lseReg) + q_rows, mask=q_mask, other=0)
-  k_block := tl.load($(kReg) + k_block_ptrs)
-  v_block := tl.load($(vReg) + v_block_ptrs)
-  k_all   := tl.load($(kReg) + k_all_ptrs)
-  v_all   := tl.load($(vReg) + v_all_ptrs)
+  q       = tl.load(qReg + q_ptrs, mask=qd_mask, other=0)
+  dO      = tl.load(dOReg + do_ptrs, mask=qd_mask, other=0)
+  lse     = tl.load(lseReg + q_rows, mask=q_mask, other=0)
+  k_block = tl.load(kReg + k_block_ptrs)
+  v_block = tl.load(vReg + v_block_ptrs)
+  k_all   = tl.load(kReg + k_all_ptrs)
+  v_all   = tl.load(vReg + v_all_ptrs)
 
-  causal_all   := q_rows[:, None] >= offs_n[None, :]
-  active_all   := all_mask & causal_all
-  causal_block := q_rows[:, None] >= offs_b[None, :]
-  active_block := block_mask & causal_block
+  causal_all   = q_rows[:, None] >= offs_n[None, :]
+  active_all   = all_mask & causal_all
+  causal_block = q_rows[:, None] >= offs_b[None, :]
+  active_block = block_mask & causal_block
 
-  scores_all := tl.dot(q, tl.trans(k_all)) * $(scale)
-  p_all      := tl.where(active_all, tl.exp(scores_all - lse[:, None]), 0.0)
-  dP_all     := tl.dot(dO, tl.trans(v_all))
-  corr       := tl.sum(p_all * dP_all, axis = 1)
+  scores_all = tl.dot(q, tl.trans(k_all)) * scale
+  p_all      = tl.where(active_all, tl.exp(scores_all - lse[:, None]), 0.0)
+  dP_all     = tl.dot(dO, tl.trans(v_all))
+  corr       = tl.sum(p_all * dP_all, axis = 1)
 
-  scores_block := tl.dot(q, tl.trans(k_block)) * $(scale)
-  p_block      := tl.where(active_block, tl.exp(scores_block - lse[:, None]), 0.0)
-  dV_block     := tl.dot(tl.trans(p_block), dO)
-  dP_block     := tl.dot(dO, tl.trans(v_block))
-  dS_block     := p_block * (dP_block - corr[:, None])
-  dQ_part      := tl.dot(dS_block, k_block) * $(scale)
-  dK_block     := tl.dot(tl.trans(dS_block), q) * $(scale)
+  scores_block = tl.dot(q, tl.trans(k_block)) * scale
+  p_block      = tl.where(active_block, tl.exp(scores_block - lse[:, None]), 0.0)
+  dV_block     = tl.dot(tl.trans(p_block), dO)
+  dP_block     = tl.dot(dO, tl.trans(v_block))
+  dS_block     = p_block * (dP_block - corr[:, None])
+  dQ_part      = tl.dot(dS_block, k_block) * scale
+  dK_block     = tl.dot(tl.trans(dS_block), q) * scale
 
-  tl.atomic_add($(dQReg) + dq_ptrs, dQ_part, mask=qd_mask)
-  tl.store($(dKReg) + k_block_ptrs, dK_block)
-  tl.store($(dVReg) + v_block_ptrs, dV_block)
+  tl.atomic_add(dQReg + dq_ptrs, dQ_part, mask=qd_mask)
+  tl.store(dKReg + k_block_ptrs, dK_block)
+  tl.store(dVReg + v_block_ptrs, dV_block)
 }
 
 /-- Query-boundary + D-tail variant of `fa1BackwardAtomicDQKernel`.
@@ -548,54 +547,54 @@ def fa1BackwardAtomicDQBoundaryDKernel
     (S_q M D Bd Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
       dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
-  block_n := tl.program_id(0)
-  offs_m  := tl.arange(0, $(M))
-  q_rows  := $(qStart) * $(M) + offs_m
-  q_mask  := q_rows < $(S_q)
-  offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
-  offs_n  := tl.arange(0, $(Bk * numKVBlocks))
-  offs_d  := tl.arange(0, $(Bd))
-  d_mask  := offs_d < $(D)
-  qd_mask := q_mask[:, None] & d_mask[None, :]
-  kv_block_mask := (offs_b[:, None] < $(Bk * numKVBlocks)) & d_mask[None, :]
-  kv_all_mask   := (offs_n[:, None] < $(Bk * numKVBlocks)) & d_mask[None, :]
-  all_mask := q_mask[:, None] & (offs_n[None, :] < $(Bk * numKVBlocks))
-  block_mask := q_mask[:, None] & (offs_b[None, :] < $(Bk * numKVBlocks))
+  block_n = tl.program_id(0)
+  offs_m  = tl.arange(0, M)
+  q_rows  = qStart * M + offs_m
+  q_mask  = q_rows < S_q
+  offs_b  = block_n * Bk + tl.arange(0, Bk)
+  offs_n  = tl.arange(0, Bk * numKVBlocks)
+  offs_d  = tl.arange(0, Bd)
+  d_mask  = offs_d < D
+  qd_mask = q_mask[:, None] & d_mask[None, :]
+  kv_block_mask = (offs_b[:, None] < (Bk * numKVBlocks)) & d_mask[None, :]
+  kv_all_mask   = (offs_n[:, None] < (Bk * numKVBlocks)) & d_mask[None, :]
+  all_mask = q_mask[:, None] & (offs_n[None, :] < (Bk * numKVBlocks))
+  block_mask = q_mask[:, None] & (offs_b[None, :] < (Bk * numKVBlocks))
 
-  q_ptrs       := q_rows[:, None] * $(D) + offs_d[None, :]
-  do_ptrs      := q_rows[:, None] * $(D) + offs_d[None, :]
-  dq_ptrs      := offs_m[:, None] * $(Bd) + offs_d[None, :]
-  k_block_in   := offs_b[:, None] * $(D) + offs_d[None, :]
-  v_block_in   := offs_b[:, None] * $(D) + offs_d[None, :]
-  k_all_in     := offs_n[:, None] * $(D) + offs_d[None, :]
-  v_all_in     := offs_n[:, None] * $(D) + offs_d[None, :]
-  k_block_out  := offs_b[:, None] * $(Bd) + offs_d[None, :]
-  v_block_out  := offs_b[:, None] * $(Bd) + offs_d[None, :]
+  q_ptrs       = q_rows[:, None] * D + offs_d[None, :]
+  do_ptrs      = q_rows[:, None] * D + offs_d[None, :]
+  dq_ptrs      = offs_m[:, None] * Bd + offs_d[None, :]
+  k_block_in   = offs_b[:, None] * D + offs_d[None, :]
+  v_block_in   = offs_b[:, None] * D + offs_d[None, :]
+  k_all_in     = offs_n[:, None] * D + offs_d[None, :]
+  v_all_in     = offs_n[:, None] * D + offs_d[None, :]
+  k_block_out  = offs_b[:, None] * Bd + offs_d[None, :]
+  v_block_out  = offs_b[:, None] * Bd + offs_d[None, :]
 
-  q       := tl.load($(qReg) + q_ptrs, mask=qd_mask, other=0)
-  dO      := tl.load($(dOReg) + do_ptrs, mask=qd_mask, other=0)
-  lse     := tl.load($(lseReg) + q_rows, mask=q_mask, other=0)
-  k_block := tl.load($(kReg) + k_block_in, mask=kv_block_mask, other=0)
-  v_block := tl.load($(vReg) + v_block_in, mask=kv_block_mask, other=0)
-  k_all   := tl.load($(kReg) + k_all_in, mask=kv_all_mask, other=0)
-  v_all   := tl.load($(vReg) + v_all_in, mask=kv_all_mask, other=0)
+  q       = tl.load(qReg + q_ptrs, mask=qd_mask, other=0)
+  dO      = tl.load(dOReg + do_ptrs, mask=qd_mask, other=0)
+  lse     = tl.load(lseReg + q_rows, mask=q_mask, other=0)
+  k_block = tl.load(kReg + k_block_in, mask=kv_block_mask, other=0)
+  v_block = tl.load(vReg + v_block_in, mask=kv_block_mask, other=0)
+  k_all   = tl.load(kReg + k_all_in, mask=kv_all_mask, other=0)
+  v_all   = tl.load(vReg + v_all_in, mask=kv_all_mask, other=0)
 
-  scores_all := tl.dot(q, tl.trans(k_all)) * $(scale)
-  p_all      := tl.where(all_mask, tl.exp(scores_all - lse[:, None]), 0.0)
-  dP_all     := tl.dot(dO, tl.trans(v_all))
-  corr       := tl.sum(p_all * dP_all, axis = 1)
+  scores_all = tl.dot(q, tl.trans(k_all)) * scale
+  p_all      = tl.where(all_mask, tl.exp(scores_all - lse[:, None]), 0.0)
+  dP_all     = tl.dot(dO, tl.trans(v_all))
+  corr       = tl.sum(p_all * dP_all, axis = 1)
 
-  scores_block := tl.dot(q, tl.trans(k_block)) * $(scale)
-  p_block      := tl.where(block_mask, tl.exp(scores_block - lse[:, None]), 0.0)
-  dV_block     := tl.dot(tl.trans(p_block), dO)
-  dP_block     := tl.dot(dO, tl.trans(v_block))
-  dS_block     := p_block * (dP_block - corr[:, None])
-  dQ_part      := tl.dot(dS_block, k_block) * $(scale)
-  dK_block     := tl.dot(tl.trans(dS_block), q) * $(scale)
+  scores_block = tl.dot(q, tl.trans(k_block)) * scale
+  p_block      = tl.where(block_mask, tl.exp(scores_block - lse[:, None]), 0.0)
+  dV_block     = tl.dot(tl.trans(p_block), dO)
+  dP_block     = tl.dot(dO, tl.trans(v_block))
+  dS_block     = p_block * (dP_block - corr[:, None])
+  dQ_part      = tl.dot(dS_block, k_block) * scale
+  dK_block     = tl.dot(tl.trans(dS_block), q) * scale
 
-  tl.atomic_add($(dQReg) + dq_ptrs, dQ_part, mask=qd_mask)
-  tl.store($(dKReg) + k_block_out, dK_block)
-  tl.store($(dVReg) + v_block_out, dV_block)
+  tl.atomic_add(dQReg + dq_ptrs, dQ_part, mask=qd_mask)
+  tl.store(dKReg + k_block_out, dK_block)
+  tl.store(dVReg + v_block_out, dV_block)
 }
 
 /-- Query-boundary + causal + D-tail variant of `fa1BackwardAtomicDQKernel`. -/
@@ -604,59 +603,59 @@ def fa1BackwardAtomicDQCausalBoundaryDKernel
     (S_q M D Bd Bk numKVBlocks qStart : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
       dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
-  block_n := tl.program_id(0)
-  offs_m  := tl.arange(0, $(M))
-  q_rows  := $(qStart) * $(M) + offs_m
-  q_mask  := q_rows < $(S_q)
-  offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
-  offs_n  := tl.arange(0, $(Bk * numKVBlocks))
-  offs_d  := tl.arange(0, $(Bd))
-  d_mask  := offs_d < $(D)
-  qd_mask := q_mask[:, None] & d_mask[None, :]
-  kv_block_mask := (offs_b[:, None] < $(Bk * numKVBlocks)) & d_mask[None, :]
-  kv_all_mask   := (offs_n[:, None] < $(Bk * numKVBlocks)) & d_mask[None, :]
-  all_mask := q_mask[:, None] & (offs_n[None, :] < $(Bk * numKVBlocks))
-  block_mask := q_mask[:, None] & (offs_b[None, :] < $(Bk * numKVBlocks))
+  block_n = tl.program_id(0)
+  offs_m  = tl.arange(0, M)
+  q_rows  = qStart * M + offs_m
+  q_mask  = q_rows < S_q
+  offs_b  = block_n * Bk + tl.arange(0, Bk)
+  offs_n  = tl.arange(0, Bk * numKVBlocks)
+  offs_d  = tl.arange(0, Bd)
+  d_mask  = offs_d < D
+  qd_mask = q_mask[:, None] & d_mask[None, :]
+  kv_block_mask = (offs_b[:, None] < (Bk * numKVBlocks)) & d_mask[None, :]
+  kv_all_mask   = (offs_n[:, None] < (Bk * numKVBlocks)) & d_mask[None, :]
+  all_mask = q_mask[:, None] & (offs_n[None, :] < (Bk * numKVBlocks))
+  block_mask = q_mask[:, None] & (offs_b[None, :] < (Bk * numKVBlocks))
 
-  q_ptrs       := q_rows[:, None] * $(D) + offs_d[None, :]
-  do_ptrs      := q_rows[:, None] * $(D) + offs_d[None, :]
-  dq_ptrs      := offs_m[:, None] * $(Bd) + offs_d[None, :]
-  k_block_in   := offs_b[:, None] * $(D) + offs_d[None, :]
-  v_block_in   := offs_b[:, None] * $(D) + offs_d[None, :]
-  k_all_in     := offs_n[:, None] * $(D) + offs_d[None, :]
-  v_all_in     := offs_n[:, None] * $(D) + offs_d[None, :]
-  k_block_out  := offs_b[:, None] * $(Bd) + offs_d[None, :]
-  v_block_out  := offs_b[:, None] * $(Bd) + offs_d[None, :]
+  q_ptrs       = q_rows[:, None] * D + offs_d[None, :]
+  do_ptrs      = q_rows[:, None] * D + offs_d[None, :]
+  dq_ptrs      = offs_m[:, None] * Bd + offs_d[None, :]
+  k_block_in   = offs_b[:, None] * D + offs_d[None, :]
+  v_block_in   = offs_b[:, None] * D + offs_d[None, :]
+  k_all_in     = offs_n[:, None] * D + offs_d[None, :]
+  v_all_in     = offs_n[:, None] * D + offs_d[None, :]
+  k_block_out  = offs_b[:, None] * Bd + offs_d[None, :]
+  v_block_out  = offs_b[:, None] * Bd + offs_d[None, :]
 
-  q       := tl.load($(qReg) + q_ptrs, mask=qd_mask, other=0)
-  dO      := tl.load($(dOReg) + do_ptrs, mask=qd_mask, other=0)
-  lse     := tl.load($(lseReg) + q_rows, mask=q_mask, other=0)
-  k_block := tl.load($(kReg) + k_block_in, mask=kv_block_mask, other=0)
-  v_block := tl.load($(vReg) + v_block_in, mask=kv_block_mask, other=0)
-  k_all   := tl.load($(kReg) + k_all_in, mask=kv_all_mask, other=0)
-  v_all   := tl.load($(vReg) + v_all_in, mask=kv_all_mask, other=0)
+  q       = tl.load(qReg + q_ptrs, mask=qd_mask, other=0)
+  dO      = tl.load(dOReg + do_ptrs, mask=qd_mask, other=0)
+  lse     = tl.load(lseReg + q_rows, mask=q_mask, other=0)
+  k_block = tl.load(kReg + k_block_in, mask=kv_block_mask, other=0)
+  v_block = tl.load(vReg + v_block_in, mask=kv_block_mask, other=0)
+  k_all   = tl.load(kReg + k_all_in, mask=kv_all_mask, other=0)
+  v_all   = tl.load(vReg + v_all_in, mask=kv_all_mask, other=0)
 
-  causal_all   := q_rows[:, None] >= offs_n[None, :]
-  active_all   := all_mask & causal_all
-  causal_block := q_rows[:, None] >= offs_b[None, :]
-  active_block := block_mask & causal_block
+  causal_all   = q_rows[:, None] >= offs_n[None, :]
+  active_all   = all_mask & causal_all
+  causal_block = q_rows[:, None] >= offs_b[None, :]
+  active_block = block_mask & causal_block
 
-  scores_all := tl.dot(q, tl.trans(k_all)) * $(scale)
-  p_all      := tl.where(active_all, tl.exp(scores_all - lse[:, None]), 0.0)
-  dP_all     := tl.dot(dO, tl.trans(v_all))
-  corr       := tl.sum(p_all * dP_all, axis = 1)
+  scores_all = tl.dot(q, tl.trans(k_all)) * scale
+  p_all      = tl.where(active_all, tl.exp(scores_all - lse[:, None]), 0.0)
+  dP_all     = tl.dot(dO, tl.trans(v_all))
+  corr       = tl.sum(p_all * dP_all, axis = 1)
 
-  scores_block := tl.dot(q, tl.trans(k_block)) * $(scale)
-  p_block      := tl.where(active_block, tl.exp(scores_block - lse[:, None]), 0.0)
-  dV_block     := tl.dot(tl.trans(p_block), dO)
-  dP_block     := tl.dot(dO, tl.trans(v_block))
-  dS_block     := p_block * (dP_block - corr[:, None])
-  dQ_part      := tl.dot(dS_block, k_block) * $(scale)
-  dK_block     := tl.dot(tl.trans(dS_block), q) * $(scale)
+  scores_block = tl.dot(q, tl.trans(k_block)) * scale
+  p_block      = tl.where(active_block, tl.exp(scores_block - lse[:, None]), 0.0)
+  dV_block     = tl.dot(tl.trans(p_block), dO)
+  dP_block     = tl.dot(dO, tl.trans(v_block))
+  dS_block     = p_block * (dP_block - corr[:, None])
+  dQ_part      = tl.dot(dS_block, k_block) * scale
+  dK_block     = tl.dot(tl.trans(dS_block), q) * scale
 
-  tl.atomic_add($(dQReg) + dq_ptrs, dQ_part, mask=qd_mask)
-  tl.store($(dKReg) + k_block_out, dK_block)
-  tl.store($(dVReg) + v_block_out, dV_block)
+  tl.atomic_add(dQReg + dq_ptrs, dQ_part, mask=qd_mask)
+  tl.store(dKReg + k_block_out, dK_block)
+  tl.store(dVReg + v_block_out, dV_block)
 }
 
 /-- A three-statement tail runs statement by statement. -/

@@ -9,7 +9,7 @@ open VeriTile.Triton FP.Structural
 noncomputable section
 
 def source (input : RegionName) (N : Nat) : ComputeKernel := triton (input : *fp32) {
-  x = tl.load(input + tl.arange(0, $(N)))
+  x = tl.load(input + tl.arange(0, N))
   lo = tl.min(x, 0)
 }
 
@@ -21,7 +21,7 @@ theorem source_shape (input : RegionName) (N : Nat) :
 /-- An integer minimum never reaches the floating primitive: it stays on the
 integer channel (see `tests/lean/IntegerMinReduction.lean`). -/
 def integerSource (input : Region .int) (N : Nat) : ComputeKernel := triton {
-  x = tl.load(input + tl.arange(0, $(N)))
+  x = tl.load(input + tl.arange(0, N))
   lo = tl.min(x, 0)
 }
 

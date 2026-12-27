@@ -147,9 +147,8 @@ def duplicate : ComputeKernel :=
 def escapedLoopAlias (Y : RegionName) : ComputeKernel :=
   with_triton_signature gainSignature in
   triton {
-    for i in range(4) {
+    for i in range(4):
       p = Y + i
-    }
     tl.store(p, gain)
   }
 

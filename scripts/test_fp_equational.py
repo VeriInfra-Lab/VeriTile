@@ -101,8 +101,8 @@ def {name} (B : Nat) : ComputeKernel :=
   let x_ptr : Region .fp32 := ⟨"x"⟩
   let out : Region .fp32 := ⟨"out"⟩
   triton {{
-    values := tl.load(x_ptr + tl.arange(0, $(B)))
-    result := tl.sum(values{kwargs})
+    values = tl.load(x_ptr + tl.arange(0, B))
+    result = tl.sum(values{kwargs})
     tl.store(out + {output_offset}, result)
   }}
 example (B : Nat) : ({name} B).surfaceBody[1]? =

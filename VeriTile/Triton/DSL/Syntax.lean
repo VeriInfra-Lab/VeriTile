@@ -621,13 +621,14 @@ syntax ident " *= " tritonExpr : tritonStmt
 syntax ident " /= " tritonExpr : tritonStmt
 -- The other augmented assignments of Python: `a op= e` is `a = a op e`. The
 -- operator and `=` are two tokens here, so that no new token enters Lean's
--- own grammar; `>>=` is one of Lean's.
-syntax (name := tritonAugFloorDiv) ident " // " noWs "= " tritonExpr : tritonStmt
-syntax (name := tritonAugMod) ident " % " noWs "= " tritonExpr : tritonStmt
-syntax (name := tritonAugAnd) ident " & " noWs "= " tritonExpr : tritonStmt
-syntax (name := tritonAugOr) ident " | " noWs "= " tritonExpr : tritonStmt
-syntax (name := tritonAugXor) ident " ^ " noWs "= " tritonExpr : tritonStmt
-syntax (name := tritonAugShl) ident " << " noWs "= " tritonExpr : tritonStmt
+-- own grammar; `>>=` is one of Lean's. A pass that writes a body as text may put a
+-- blank between the two; the reader rejects one in the text of an author.
+syntax (name := tritonAugFloorDiv) ident " // " "= " tritonExpr : tritonStmt
+syntax (name := tritonAugMod) ident " % " "= " tritonExpr : tritonStmt
+syntax (name := tritonAugAnd) ident " & " "= " tritonExpr : tritonStmt
+syntax (name := tritonAugOr) ident " | " "= " tritonExpr : tritonStmt
+syntax (name := tritonAugXor) ident " ^ " "= " tritonExpr : tritonStmt
+syntax (name := tritonAugShl) ident " << " "= " tritonExpr : tritonStmt
 syntax (name := tritonAugShr) ident " >>= " tritonExpr : tritonStmt
 syntax "tl.store(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax "tl.store(" tritonExpr ", " tritonExpr ", " tritonMemKwarg ("," tritonMemKwarg)* ")" : tritonStmt
@@ -655,7 +656,6 @@ syntax "tl.device_print(" str (atomic("," tritonExpr notFollowedBy("=")))* ("," 
 syntax (name := tritonReturn) "return" : tritonStmt
 syntax "tl.for " ident " in " "$(" term ")" " { " tritonStmt* " }" : tritonStmt
 syntax "tl.for " ident " in " num " { " tritonStmt* " }" : tritonStmt
-syntax "for " ident " in " "range(0, " "$(" term ")" ", " "$(" term ")" ")" " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "range(" tritonExpr ")" " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "range(" "$(" term ")" ", " "$(" term ")" ", " "$(" term ")" ")" " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "range(" tritonExpr ", " tritonExpr ")" " { " tritonStmt* " }" : tritonStmt
@@ -684,18 +684,15 @@ syntax "if " tritonExpr " { " tritonStmt* " }" " elif " tritonExpr " { " tritonS
 syntax "if " tritonExpr " { " tritonStmt* " }" : tritonStmt
 syntax "if " tritonExpr " { " tritonStmt* " }" " else " " { " tritonStmt* " }" : tritonStmt
 
--- Block (the user-facing entry point)
-syntax (name := tritonBlock) "triton " "{" tritonStmt* "}" : term
+/-- The internal form of a kernel body. The passes of the DSL write and match
+it; its grammar has marks that Python does not have (`$(term)` for a Lean term
+and braces around a suite). A kernel is written with `triton { … }`. -/
+syntax (name := tritonBlock) "lowered_triton " "{" tritonStmt* "}" : term
 /-- An argument and the type the call gives it, spelled as Triton 3.7.1 prints
 it: `X : *fp32` is a pointer (`*i64`, `*u8`, `*bf16`, …), and `gain : fp32` or
 `n : i64` is a scalar that the launch supplies. -/
 syntax tritonArgument := ident " : " ("*")? (tritonDType <|> ident) (" := " term)?
-/-- `triton (X : *fp32, Y : *i64, n : i64) { … }`: a kernel body with the
-argument types its call supplies. They stand outside the braces because Triton
-source has no such declaration; a pointer that is accessed without one is an
-error. A scalar argument is a register the launch sets before the body runs.
-`triton (seed : i32 := s) { … }` gives an integer argument the value `s`, an
-`Int` for `i32` and `i64` and a `Nat` for `u32` and `u64`. -/
-syntax (name := tritonTypedBlock) "triton " "(" tritonArgument,+ ")" " {" tritonStmt* "}" : term
+/-- The internal form of `triton (X : *fp32) { … }`. -/
+syntax (name := tritonTypedBlock) "lowered_triton " "(" tritonArgument,+ ")" " {" tritonStmt* "}" : term
 
 end VeriTile.Triton.DSL

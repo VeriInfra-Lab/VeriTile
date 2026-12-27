@@ -107,14 +107,14 @@ private partial def elaborate (stx : Syntax) (expected : Option Expr) : TermElab
   let raw := stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source => pure source | .error message => throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed => pure parsed | .error message => throwErrorAt raw "{message}"
   -- Check only pointers whose dtype is actually queried.
   for (name,_) in bindings do
     let rec used (s : Syntax) : Bool :=
       (s.isIdent && pointer? s.getId == some name) || s.getArgs.any used
     if used parsed then liftMacroM (immutable name.toName parsed)
-  let `(triton { $statements:tritonStmt* }) := (← liftMacroM (lower bindings parsed))
+  let `(lowered_triton { $statements:tritonStmt* }) := (← liftMacroM (lower bindings parsed))
     | throwError "expected a complete caller body"
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (statements.toList.map (PythonFullConstructors.render ·.raw))++"\n}")

@@ -80,9 +80,8 @@ before the loop. -/
 def carriedDown (O : RegionName) : ComputeKernel := triton (O : *i64) {
   pid = tl.program_id(0)
   acc = pid
-  for q in range(5, 0, -1) {
+  for q in range(5, 0, -1):
     acc = acc * 2 + q
-  }
   tl.store(O + pid, acc.to(tl.int64))
 }
 
@@ -90,9 +89,8 @@ def carriedDownWritten (O : RegionName) : ComputeKernel := triton (O : *i64) {
   pid = tl.program_id(0)
   acc = pid
   acc = tl.cast(acc, tl.int32)
-  for q in range(5, 0, -1) {
+  for q in range(5, 0, -1):
     acc = acc * 2 + q
-  }
   tl.store(O + pid, acc.to(tl.int64))
 }
 

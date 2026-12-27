@@ -134,7 +134,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let raw := prepared.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source => pure source | .error message => throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body | .error message => throwError "{message}"
   rejectWrites (strings.map Prod.fst) parsed
   let mentioned := (← comparisons (strings.map Prod.fst) parsed).eraseDups
@@ -147,7 +147,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
     match todo with
     | [] =>
       let body ← liftMacroM (substitute values parsed)
-      let `(triton { $statements:tritonStmt* }) := body | throwError "expected a complete source body"
+      let `(lowered_triton { $statements:tritonStmt* }) := body | throwError "expected a complete source body"
       let statements ← liftMacroM (lower statements.toList)
       let selectedRaw := Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
         (statements.map (PythonFullConstructors.render ·.raw))++"\n}")

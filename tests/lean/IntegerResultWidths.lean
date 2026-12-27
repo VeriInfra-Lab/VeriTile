@@ -150,11 +150,10 @@ def joinWidths (A B C : RegionName) : ComputeKernel := triton (A : *i64, B : *i3
   x = tl.load(A + o)
   w = tl.load(B + o)
   c = tl.load(C)
-  if c > 0 {
+  if c > 0:
     y = tl.maximum(x, w)
-  } else {
+  else:
     y = tl.load(B + o)
-  }
 }
 
 /-- The value is widened to the type of a wider count, as Triton widens it. -/

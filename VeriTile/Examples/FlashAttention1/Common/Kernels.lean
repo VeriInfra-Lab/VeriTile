@@ -35,54 +35,53 @@ Online-softmax recurrence over KV blocks:
 The kernel is parameterized by the four regions (Q, K, V, output) and
 by `M` (Q-block / output rows), `D` (head dim), `Bk` (KV-block size),
 and `numKVBlocks` (`S = numKVBlocks * Bk` is the implicit invariant).
-The scaling factor `1/√D` enters as a Lean-level `ℝ` antiquote so the
+The scaling factor `1/√D` is the constexpr parameter `scale`, used by its name, so the
 kernel can be parameterized by precomputed constants. -/
 
 def fa1ForwardKernel
     (qReg kReg vReg outReg : RegionName)
     (M D Bk numKVBlocks : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
-  pid    := tl.program_id(0)
+      pid    = tl.program_id(0)
 
-  offs_m := pid * $(M) + tl.arange(0, $(M))
-  offs_d := tl.arange(0, $(D))
+      offs_m = pid * M + tl.arange(0, M)
+      offs_d = tl.arange(0, D)
 
-  -- Load Q-block once (reused across all KV blocks).
-  q_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
-  q      := tl.load($(qReg) + q_ptrs)
+      # Load Q-block once (reused across all KV blocks).
+      q_ptrs = offs_m[:, None] * D + offs_d[None, :]
+      q      = tl.load(qReg + q_ptrs)
 
-  -- Initialize accumulators at the right tile shape (so the loop
-  -- registers stay rank-correct across iterations).
-  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
-  l_i    := tl.zeros([$(M)], dtype=tl.float32)
-  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
+      # Initialize accumulators at the right tile shape (so the loop
+      # registers stay rank-correct across iterations).
+      m_i    = tl.full([M], -float("inf"), dtype=tl.float32)
+      l_i    = tl.zeros([M], dtype=tl.float32)
+      o_acc  = tl.zeros([M, D], dtype=tl.float32)
 
-  tl.for n in $(numKVBlocks) {
-    offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
-    k_ptrs  := offs_n[:, None] * $(D) + offs_d[None, :]
-    v_ptrs  := offs_n[:, None] * $(D) + offs_d[None, :]
-    k       := tl.load($(kReg) + k_ptrs)
-    v       := tl.load($(vReg) + v_ptrs)
+      for n in tl.static_range(numKVBlocks):
+        offs_n  = n * Bk + tl.arange(0, Bk)
+        k_ptrs  = offs_n[:, None] * D + offs_d[None, :]
+        v_ptrs  = offs_n[:, None] * D + offs_d[None, :]
+        k       = tl.load(kReg + k_ptrs)
+        v       = tl.load(vReg + v_ptrs)
 
-    -- Scaled scores: [M, Bk]
-    scores  := tl.dot(q, tl.trans(k)) * $(scale)
+        # Scaled scores: [M, Bk]
+        scores  = tl.dot(q, tl.trans(k)) * scale
 
-    -- Online-softmax update.
-    m_block := tl.max(scores, axis = 1)
-    m_new   := tl.maximum(m_i, m_block)
-    alpha   := tl.exp(m_i - m_new)
-    p       := tl.exp(scores - m_new[:, None])
-    l_new   := alpha * l_i + tl.sum(p, axis = 1)
-    o_acc   := alpha[:, None] * o_acc + tl.dot(p, v)
-    m_i     := m_new
-    l_i     := l_new
-  }
+        # Online-softmax update.
+        m_block = tl.max(scores, axis = 1)
+        m_new   = tl.maximum(m_i, m_block)
+        alpha   = tl.exp(m_i - m_new)
+        p       = tl.exp(scores - m_new[:, None])
+        l_new   = alpha * l_i + tl.sum(p, axis = 1)
+        o_acc   = alpha[:, None] * o_acc + tl.dot(p, v)
+        m_i     = m_new
+        l_i     = l_new
 
-  -- Final normalize and store.
-  out    := o_acc / l_i[:, None]
-  o_ptrs := offs_m[:, None] * $(D) + offs_d[None, :]
-  tl.store($(outReg) + o_ptrs, out)
-}
+      # Final normalize and store.
+      out    = o_acc / l_i[:, None]
+      o_ptrs = offs_m[:, None] * D + offs_d[None, :]
+      tl.store(outReg + o_ptrs, out)
+    }
 
 /-! ## Strided / 4D-aware kernel
 
@@ -113,47 +112,46 @@ def fa1ForwardKernelStrided
     (stride_ob stride_oh stride_om stride_od : Nat)
     (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
-  pid_qb := tl.program_id(0)
-  pid_h  := tl.program_id(1)
-  pid_b  := tl.program_id(2)
+      pid_qb = tl.program_id(0)
+      pid_h  = tl.program_id(1)
+      pid_b  = tl.program_id(2)
 
-  q_base_off := pid_b * $(stride_qb) + pid_h * $(stride_qh)
-  k_base_off := pid_b * $(stride_kb) + pid_h * $(stride_kh)
-  v_base_off := pid_b * $(stride_vb) + pid_h * $(stride_vh)
-  o_base_off := pid_b * $(stride_ob) + pid_h * $(stride_oh)
+      q_base_off = pid_b * stride_qb + pid_h * stride_qh
+      k_base_off = pid_b * stride_kb + pid_h * stride_kh
+      v_base_off = pid_b * stride_vb + pid_h * stride_vh
+      o_base_off = pid_b * stride_ob + pid_h * stride_oh
 
-  offs_m := pid_qb * $(M) + tl.arange(0, $(M))
-  offs_d := tl.arange(0, $(D))
+      offs_m = pid_qb * M + tl.arange(0, M)
+      offs_d = tl.arange(0, D)
 
-  q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
-  q      := tl.load($(qReg) + q_ptrs)
+      q_ptrs = q_base_off + offs_m[:, None] * stride_qs + offs_d[None, :] * stride_qd
+      q      = tl.load(qReg + q_ptrs)
 
-  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
-  l_i    := tl.zeros([$(M)], dtype=tl.float32)
-  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
+      m_i    = tl.full([M], -float("inf"), dtype=tl.float32)
+      l_i    = tl.zeros([M], dtype=tl.float32)
+      o_acc  = tl.zeros([M, D], dtype=tl.float32)
 
-  tl.for n in $(numKVBlocks) {
-    offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
-    k_ptrs  := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
-    v_ptrs  := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
-    k       := tl.load($(kReg) + k_ptrs)
-    v       := tl.load($(vReg) + v_ptrs)
+      for n in tl.static_range(numKVBlocks):
+        offs_n  = n * Bk + tl.arange(0, Bk)
+        k_ptrs  = k_base_off + offs_n[:, None] * stride_kn + offs_d[None, :] * stride_kd
+        v_ptrs  = v_base_off + offs_n[:, None] * stride_vn + offs_d[None, :] * stride_vd
+        k       = tl.load(kReg + k_ptrs)
+        v       = tl.load(vReg + v_ptrs)
 
-    scores  := tl.dot(q, tl.trans(k)) * $(scale)
-    m_block := tl.max(scores, axis = 1)
-    m_new   := tl.maximum(m_i, m_block)
-    alpha   := tl.exp(m_i - m_new)
-    p       := tl.exp(scores - m_new[:, None])
-    l_new   := alpha * l_i + tl.sum(p, axis = 1)
-    o_acc   := alpha[:, None] * o_acc + tl.dot(p, v)
-    m_i     := m_new
-    l_i     := l_new
-  }
+        scores  = tl.dot(q, tl.trans(k)) * scale
+        m_block = tl.max(scores, axis = 1)
+        m_new   = tl.maximum(m_i, m_block)
+        alpha   = tl.exp(m_i - m_new)
+        p       = tl.exp(scores - m_new[:, None])
+        l_new   = alpha * l_i + tl.sum(p, axis = 1)
+        o_acc   = alpha[:, None] * o_acc + tl.dot(p, v)
+        m_i     = m_new
+        l_i     = l_new
 
-  out    := o_acc / l_i[:, None]
-  o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
-  tl.store($(outReg) + o_ptrs, out)
-}
+      out    = o_acc / l_i[:, None]
+      o_ptrs = o_base_off + offs_m[:, None] * stride_om + offs_d[None, :] * stride_od
+      tl.store(outReg + o_ptrs, out)
+    }
 
 /-! ## Causal strided / 4D-aware kernel
 
@@ -182,49 +180,48 @@ def fa1ForwardKernelStridedCausal
     (stride_ob stride_oh stride_om stride_od : Nat)
     (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
-  pid_qb := tl.program_id(0)
-  pid_h  := tl.program_id(1)
-  pid_b  := tl.program_id(2)
+      pid_qb = tl.program_id(0)
+      pid_h  = tl.program_id(1)
+      pid_b  = tl.program_id(2)
 
-  q_base_off := pid_b * $(stride_qb) + pid_h * $(stride_qh)
-  k_base_off := pid_b * $(stride_kb) + pid_h * $(stride_kh)
-  v_base_off := pid_b * $(stride_vb) + pid_h * $(stride_vh)
-  o_base_off := pid_b * $(stride_ob) + pid_h * $(stride_oh)
+      q_base_off = pid_b * stride_qb + pid_h * stride_qh
+      k_base_off = pid_b * stride_kb + pid_h * stride_kh
+      v_base_off = pid_b * stride_vb + pid_h * stride_vh
+      o_base_off = pid_b * stride_ob + pid_h * stride_oh
 
-  offs_m := pid_qb * $(M) + tl.arange(0, $(M))
-  offs_d := tl.arange(0, $(D))
+      offs_m = pid_qb * M + tl.arange(0, M)
+      offs_d = tl.arange(0, D)
 
-  q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
-  q      := tl.load($(qReg) + q_ptrs)
+      q_ptrs = q_base_off + offs_m[:, None] * stride_qs + offs_d[None, :] * stride_qd
+      q      = tl.load(qReg + q_ptrs)
 
-  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
-  l_i    := tl.zeros([$(M)], dtype=tl.float32)
-  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
+      m_i    = tl.full([M], -float("inf"), dtype=tl.float32)
+      l_i    = tl.zeros([M], dtype=tl.float32)
+      o_acc  = tl.zeros([M, D], dtype=tl.float32)
 
-  tl.for n in $(numKVBlocks) {
-    offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
-    k_ptrs  := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
-    v_ptrs  := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
-    k       := tl.load($(kReg) + k_ptrs)
-    v       := tl.load($(vReg) + v_ptrs)
+      for n in tl.static_range(numKVBlocks):
+        offs_n  = n * Bk + tl.arange(0, Bk)
+        k_ptrs  = k_base_off + offs_n[:, None] * stride_kn + offs_d[None, :] * stride_kd
+        v_ptrs  = v_base_off + offs_n[:, None] * stride_vn + offs_d[None, :] * stride_vd
+        k       = tl.load(kReg + k_ptrs)
+        v       = tl.load(vReg + v_ptrs)
 
-    scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
-    causal     := offs_m[:, None] >= offs_n[None, :]
-    scores     := tl.where(causal, scores_raw, -float("inf"))
-    m_block    := tl.max(scores, axis = 1)
-    m_new      := tl.maximum(m_i, m_block)
-    alpha      := tl.exp(m_i - m_new)
-    p          := tl.exp(scores - m_new[:, None])
-    l_new      := alpha * l_i + tl.sum(p, axis = 1)
-    o_acc      := alpha[:, None] * o_acc + tl.dot(p, v)
-    m_i        := m_new
-    l_i        := l_new
-  }
+        scores_raw = tl.dot(q, tl.trans(k)) * scale
+        causal     = offs_m[:, None] >= offs_n[None, :]
+        scores     = tl.where(causal, scores_raw, -float("inf"))
+        m_block    = tl.max(scores, axis = 1)
+        m_new      = tl.maximum(m_i, m_block)
+        alpha      = tl.exp(m_i - m_new)
+        p          = tl.exp(scores - m_new[:, None])
+        l_new      = alpha * l_i + tl.sum(p, axis = 1)
+        o_acc      = alpha[:, None] * o_acc + tl.dot(p, v)
+        m_i        = m_new
+        l_i        = l_new
 
-  out    := o_acc / l_i[:, None]
-  o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
-  tl.store($(outReg) + o_ptrs, out)
-}
+      out    = o_acc / l_i[:, None]
+      o_ptrs = o_base_off + offs_m[:, None] * stride_om + offs_d[None, :] * stride_od
+      tl.store(outReg + o_ptrs, out)
+    }
 
 /-! ## Boundary-masked strided kernels (FA-1 v1 scaffold)
 
@@ -254,52 +251,51 @@ def fa1ForwardKernelStridedBoundary
     (stride_ob stride_oh stride_om stride_od : Nat)
     (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
-  pid_qb := tl.program_id(0)
-  pid_h  := tl.program_id(1)
-  pid_b  := tl.program_id(2)
+      pid_qb = tl.program_id(0)
+      pid_h  = tl.program_id(1)
+      pid_b  = tl.program_id(2)
 
-  q_base_off := pid_b * $(stride_qb) + pid_h * $(stride_qh)
-  k_base_off := pid_b * $(stride_kb) + pid_h * $(stride_kh)
-  v_base_off := pid_b * $(stride_vb) + pid_h * $(stride_vh)
-  o_base_off := pid_b * $(stride_ob) + pid_h * $(stride_oh)
+      q_base_off = pid_b * stride_qb + pid_h * stride_qh
+      k_base_off = pid_b * stride_kb + pid_h * stride_kh
+      v_base_off = pid_b * stride_vb + pid_h * stride_vh
+      o_base_off = pid_b * stride_ob + pid_h * stride_oh
 
-  offs_m := pid_qb * $(M) + tl.arange(0, $(M))
-  offs_d := tl.arange(0, $(D))
+      offs_m = pid_qb * M + tl.arange(0, M)
+      offs_d = tl.arange(0, D)
 
-  q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
-  q_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  q      := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
+      q_ptrs = q_base_off + offs_m[:, None] * stride_qs + offs_d[None, :] * stride_qd
+      q_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+      q      = tl.load(qReg + q_ptrs, mask=q_mask, other=0)
 
-  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
-  l_i    := tl.zeros([$(M)], dtype=tl.float32)
-  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
+      m_i    = tl.full([M], -float("inf"), dtype=tl.float32)
+      l_i    = tl.zeros([M], dtype=tl.float32)
+      o_acc  = tl.zeros([M, D], dtype=tl.float32)
 
-  tl.for n in $(numKVBlocks) {
-    offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
-    k_ptrs  := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
-    v_ptrs  := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
-    kv_mask := (offs_n[:, None] + offs_d[None, :] * $(0)) < $(S_k)
-    k       := tl.load($(kReg) + k_ptrs, mask=kv_mask, other=0)
-    v       := tl.load($(vReg) + v_ptrs, mask=kv_mask, other=0)
+      for n in tl.static_range(numKVBlocks):
+        offs_n  = n * Bk + tl.arange(0, Bk)
+        k_ptrs  = k_base_off + offs_n[:, None] * stride_kn + offs_d[None, :] * stride_kd
+        v_ptrs  = v_base_off + offs_n[:, None] * stride_vn + offs_d[None, :] * stride_vd
+        kv_mask = (offs_n[:, None] + offs_d[None, :] * 0) < S_k
+        k       = tl.load(kReg + k_ptrs, mask=kv_mask, other=0)
+        v       = tl.load(vReg + v_ptrs, mask=kv_mask, other=0)
 
-    scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
-    score_mask := (offs_m[:, None] * $(0) + offs_n[None, :]) < $(S_k)
-    scores     := tl.where(score_mask, scores_raw, -float("inf"))
-    m_block    := tl.max(scores, axis = 1)
-    m_new      := tl.maximum(m_i, m_block)
-    alpha      := tl.exp(m_i - m_new)
-    p          := tl.exp(scores - m_new[:, None])
-    l_new      := alpha * l_i + tl.sum(p, axis = 1)
-    o_acc      := alpha[:, None] * o_acc + tl.dot(p, v)
-    m_i        := m_new
-    l_i        := l_new
-  }
+        scores_raw = tl.dot(q, tl.trans(k)) * scale
+        score_mask = (offs_m[:, None] * 0 + offs_n[None, :]) < S_k
+        scores     = tl.where(score_mask, scores_raw, -float("inf"))
+        m_block    = tl.max(scores, axis = 1)
+        m_new      = tl.maximum(m_i, m_block)
+        alpha      = tl.exp(m_i - m_new)
+        p          = tl.exp(scores - m_new[:, None])
+        l_new      = alpha * l_i + tl.sum(p, axis = 1)
+        o_acc      = alpha[:, None] * o_acc + tl.dot(p, v)
+        m_i        = m_new
+        l_i        = l_new
 
-  out    := o_acc / l_i[:, None]
-  o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
-  o_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  tl.store($(outReg) + o_ptrs, out, mask=o_mask)
-}
+      out    = o_acc / l_i[:, None]
+      o_ptrs = o_base_off + offs_m[:, None] * stride_om + offs_d[None, :] * stride_od
+      o_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+      tl.store(outReg + o_ptrs, out, mask=o_mask)
+    }
 
 def fa1ForwardKernelStridedCausalBoundary
     (qReg kReg vReg outReg : RegionName)
@@ -314,54 +310,53 @@ def fa1ForwardKernelStridedCausalBoundary
     (stride_ob stride_oh stride_om stride_od : Nat)
     (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
-  pid_qb := tl.program_id(0)
-  pid_h  := tl.program_id(1)
-  pid_b  := tl.program_id(2)
+      pid_qb = tl.program_id(0)
+      pid_h  = tl.program_id(1)
+      pid_b  = tl.program_id(2)
 
-  q_base_off := pid_b * $(stride_qb) + pid_h * $(stride_qh)
-  k_base_off := pid_b * $(stride_kb) + pid_h * $(stride_kh)
-  v_base_off := pid_b * $(stride_vb) + pid_h * $(stride_vh)
-  o_base_off := pid_b * $(stride_ob) + pid_h * $(stride_oh)
+      q_base_off = pid_b * stride_qb + pid_h * stride_qh
+      k_base_off = pid_b * stride_kb + pid_h * stride_kh
+      v_base_off = pid_b * stride_vb + pid_h * stride_vh
+      o_base_off = pid_b * stride_ob + pid_h * stride_oh
 
-  offs_m := pid_qb * $(M) + tl.arange(0, $(M))
-  offs_d := tl.arange(0, $(D))
+      offs_m = pid_qb * M + tl.arange(0, M)
+      offs_d = tl.arange(0, D)
 
-  q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
-  q_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  q      := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
+      q_ptrs = q_base_off + offs_m[:, None] * stride_qs + offs_d[None, :] * stride_qd
+      q_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+      q      = tl.load(qReg + q_ptrs, mask=q_mask, other=0)
 
-  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
-  l_i    := tl.zeros([$(M)], dtype=tl.float32)
-  o_acc  := tl.zeros([$(M), $(D)], dtype=tl.float32)
+      m_i    = tl.full([M], -float("inf"), dtype=tl.float32)
+      l_i    = tl.zeros([M], dtype=tl.float32)
+      o_acc  = tl.zeros([M, D], dtype=tl.float32)
 
-  tl.for n in $(numKVBlocks) {
-    offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
-    k_ptrs  := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
-    v_ptrs  := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
-    kv_mask := (offs_n[:, None] + offs_d[None, :] * $(0)) < $(S_k)
-    k       := tl.load($(kReg) + k_ptrs, mask=kv_mask, other=0)
-    v       := tl.load($(vReg) + v_ptrs, mask=kv_mask, other=0)
+      for n in tl.static_range(numKVBlocks):
+        offs_n  = n * Bk + tl.arange(0, Bk)
+        k_ptrs  = k_base_off + offs_n[:, None] * stride_kn + offs_d[None, :] * stride_kd
+        v_ptrs  = v_base_off + offs_n[:, None] * stride_vn + offs_d[None, :] * stride_vd
+        kv_mask = (offs_n[:, None] + offs_d[None, :] * 0) < S_k
+        k       = tl.load(kReg + k_ptrs, mask=kv_mask, other=0)
+        v       = tl.load(vReg + v_ptrs, mask=kv_mask, other=0)
 
-    scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
-    causal     := offs_m[:, None] >= offs_n[None, :]
-    causal_scores := tl.where(causal, scores_raw, -float("inf"))
-    score_mask := (offs_m[:, None] * $(0) + offs_n[None, :]) < $(S_k)
-    scores     := tl.where(score_mask, causal_scores, -float("inf"))
-    m_block    := tl.max(scores, axis = 1)
-    m_new      := tl.maximum(m_i, m_block)
-    alpha      := tl.exp(m_i - m_new)
-    p          := tl.exp(scores - m_new[:, None])
-    l_new      := alpha * l_i + tl.sum(p, axis = 1)
-    o_acc      := alpha[:, None] * o_acc + tl.dot(p, v)
-    m_i        := m_new
-    l_i        := l_new
-  }
+        scores_raw = tl.dot(q, tl.trans(k)) * scale
+        causal     = offs_m[:, None] >= offs_n[None, :]
+        causal_scores = tl.where(causal, scores_raw, -float("inf"))
+        score_mask = (offs_m[:, None] * 0 + offs_n[None, :]) < S_k
+        scores     = tl.where(score_mask, causal_scores, -float("inf"))
+        m_block    = tl.max(scores, axis = 1)
+        m_new      = tl.maximum(m_i, m_block)
+        alpha      = tl.exp(m_i - m_new)
+        p          = tl.exp(scores - m_new[:, None])
+        l_new      = alpha * l_i + tl.sum(p, axis = 1)
+        o_acc      = alpha[:, None] * o_acc + tl.dot(p, v)
+        m_i        = m_new
+        l_i        = l_new
 
-  out    := o_acc / l_i[:, None]
-  o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
-  o_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  tl.store($(outReg) + o_ptrs, out, mask=o_mask)
-}
+      out    = o_acc / l_i[:, None]
+      o_ptrs = o_base_off + offs_m[:, None] * stride_om + offs_d[None, :] * stride_od
+      o_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+      tl.store(outReg + o_ptrs, out, mask=o_mask)
+    }
 
 /-! ## Boundary-masked strided kernels with D-tail masks
 
@@ -383,58 +378,57 @@ def fa1ForwardKernelStridedBoundaryD
     (stride_ob stride_oh stride_om stride_od : Nat)
     (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
-  pid_qb := tl.program_id(0)
-  pid_h  := tl.program_id(1)
-  pid_b  := tl.program_id(2)
+      pid_qb = tl.program_id(0)
+      pid_h  = tl.program_id(1)
+      pid_b  = tl.program_id(2)
 
-  q_base_off := pid_b * $(stride_qb) + pid_h * $(stride_qh)
-  k_base_off := pid_b * $(stride_kb) + pid_h * $(stride_kh)
-  v_base_off := pid_b * $(stride_vb) + pid_h * $(stride_vh)
-  o_base_off := pid_b * $(stride_ob) + pid_h * $(stride_oh)
+      q_base_off = pid_b * stride_qb + pid_h * stride_qh
+      k_base_off = pid_b * stride_kb + pid_h * stride_kh
+      v_base_off = pid_b * stride_vb + pid_h * stride_vh
+      o_base_off = pid_b * stride_ob + pid_h * stride_oh
 
-  offs_m := pid_qb * $(M) + tl.arange(0, $(M))
-  offs_d := tl.arange(0, $(Bd))
+      offs_m = pid_qb * M + tl.arange(0, M)
+      offs_d = tl.arange(0, Bd)
 
-  q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
-  q_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  q_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  q_mask     := q_seq_mask.logical_and(q_d_mask)
-  q          := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
+      q_ptrs = q_base_off + offs_m[:, None] * stride_qs + offs_d[None, :] * stride_qd
+      q_seq_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+      q_d_mask   = (offs_m[:, None] * 0 + offs_d[None, :]) < D
+      q_mask     = q_seq_mask.logical_and(q_d_mask)
+      q          = tl.load(qReg + q_ptrs, mask=q_mask, other=0)
 
-  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
-  l_i    := tl.zeros([$(M)], dtype=tl.float32)
-  o_acc  := tl.zeros([$(M), $(Bd)], dtype=tl.float32)
+      m_i    = tl.full([M], -float("inf"), dtype=tl.float32)
+      l_i    = tl.zeros([M], dtype=tl.float32)
+      o_acc  = tl.zeros([M, Bd], dtype=tl.float32)
 
-  tl.for n in $(numKVBlocks) {
-    offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
-    k_ptrs  := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
-    v_ptrs  := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
-    kv_seq_mask := (offs_n[:, None] + offs_d[None, :] * $(0)) < $(S_k)
-    kv_d_mask   := (offs_n[:, None] * $(0) + offs_d[None, :]) < $(D)
-    kv_mask     := kv_seq_mask.logical_and(kv_d_mask)
-    k       := tl.load($(kReg) + k_ptrs, mask=kv_mask, other=0)
-    v       := tl.load($(vReg) + v_ptrs, mask=kv_mask, other=0)
+      for n in tl.static_range(numKVBlocks):
+        offs_n  = n * Bk + tl.arange(0, Bk)
+        k_ptrs  = k_base_off + offs_n[:, None] * stride_kn + offs_d[None, :] * stride_kd
+        v_ptrs  = v_base_off + offs_n[:, None] * stride_vn + offs_d[None, :] * stride_vd
+        kv_seq_mask = (offs_n[:, None] + offs_d[None, :] * 0) < S_k
+        kv_d_mask   = (offs_n[:, None] * 0 + offs_d[None, :]) < D
+        kv_mask     = kv_seq_mask.logical_and(kv_d_mask)
+        k       = tl.load(kReg + k_ptrs, mask=kv_mask, other=0)
+        v       = tl.load(vReg + v_ptrs, mask=kv_mask, other=0)
 
-    scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
-    score_mask := (offs_m[:, None] * $(0) + offs_n[None, :]) < $(S_k)
-    scores     := tl.where(score_mask, scores_raw, -float("inf"))
-    m_block    := tl.max(scores, axis = 1)
-    m_new      := tl.maximum(m_i, m_block)
-    alpha      := tl.exp(m_i - m_new)
-    p          := tl.exp(scores - m_new[:, None])
-    l_new      := alpha * l_i + tl.sum(p, axis = 1)
-    o_acc      := alpha[:, None] * o_acc + tl.dot(p, v)
-    m_i        := m_new
-    l_i        := l_new
-  }
+        scores_raw = tl.dot(q, tl.trans(k)) * scale
+        score_mask = (offs_m[:, None] * 0 + offs_n[None, :]) < S_k
+        scores     = tl.where(score_mask, scores_raw, -float("inf"))
+        m_block    = tl.max(scores, axis = 1)
+        m_new      = tl.maximum(m_i, m_block)
+        alpha      = tl.exp(m_i - m_new)
+        p          = tl.exp(scores - m_new[:, None])
+        l_new      = alpha * l_i + tl.sum(p, axis = 1)
+        o_acc      = alpha[:, None] * o_acc + tl.dot(p, v)
+        m_i        = m_new
+        l_i        = l_new
 
-  out    := o_acc / l_i[:, None]
-  o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
-  o_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  o_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  o_mask     := o_seq_mask.logical_and(o_d_mask)
-  tl.store($(outReg) + o_ptrs, out, mask=o_mask)
-}
+      out    = o_acc / l_i[:, None]
+      o_ptrs = o_base_off + offs_m[:, None] * stride_om + offs_d[None, :] * stride_od
+      o_seq_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+      o_d_mask   = (offs_m[:, None] * 0 + offs_d[None, :]) < D
+      o_mask     = o_seq_mask.logical_and(o_d_mask)
+      tl.store(outReg + o_ptrs, out, mask=o_mask)
+    }
 
 def fa1ForwardKernelStridedCausalBoundaryD
     (qReg kReg vReg outReg : RegionName)
@@ -449,60 +443,59 @@ def fa1ForwardKernelStridedCausalBoundaryD
     (stride_ob stride_oh stride_om stride_od : Nat)
     (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
-  pid_qb := tl.program_id(0)
-  pid_h  := tl.program_id(1)
-  pid_b  := tl.program_id(2)
+      pid_qb = tl.program_id(0)
+      pid_h  = tl.program_id(1)
+      pid_b  = tl.program_id(2)
 
-  q_base_off := pid_b * $(stride_qb) + pid_h * $(stride_qh)
-  k_base_off := pid_b * $(stride_kb) + pid_h * $(stride_kh)
-  v_base_off := pid_b * $(stride_vb) + pid_h * $(stride_vh)
-  o_base_off := pid_b * $(stride_ob) + pid_h * $(stride_oh)
+      q_base_off = pid_b * stride_qb + pid_h * stride_qh
+      k_base_off = pid_b * stride_kb + pid_h * stride_kh
+      v_base_off = pid_b * stride_vb + pid_h * stride_vh
+      o_base_off = pid_b * stride_ob + pid_h * stride_oh
 
-  offs_m := pid_qb * $(M) + tl.arange(0, $(M))
-  offs_d := tl.arange(0, $(Bd))
+      offs_m = pid_qb * M + tl.arange(0, M)
+      offs_d = tl.arange(0, Bd)
 
-  q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
-  q_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  q_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  q_mask     := q_seq_mask.logical_and(q_d_mask)
-  q          := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
+      q_ptrs = q_base_off + offs_m[:, None] * stride_qs + offs_d[None, :] * stride_qd
+      q_seq_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+      q_d_mask   = (offs_m[:, None] * 0 + offs_d[None, :]) < D
+      q_mask     = q_seq_mask.logical_and(q_d_mask)
+      q          = tl.load(qReg + q_ptrs, mask=q_mask, other=0)
 
-  m_i    := tl.full([$(M)], -float("inf"), dtype=tl.float32)
-  l_i    := tl.zeros([$(M)], dtype=tl.float32)
-  o_acc  := tl.zeros([$(M), $(Bd)], dtype=tl.float32)
+      m_i    = tl.full([M], -float("inf"), dtype=tl.float32)
+      l_i    = tl.zeros([M], dtype=tl.float32)
+      o_acc  = tl.zeros([M, Bd], dtype=tl.float32)
 
-  tl.for n in $(numKVBlocks) {
-    offs_n  := n * $(Bk) + tl.arange(0, $(Bk))
-    k_ptrs  := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
-    v_ptrs  := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
-    kv_seq_mask := (offs_n[:, None] + offs_d[None, :] * $(0)) < $(S_k)
-    kv_d_mask   := (offs_n[:, None] * $(0) + offs_d[None, :]) < $(D)
-    kv_mask     := kv_seq_mask.logical_and(kv_d_mask)
-    k       := tl.load($(kReg) + k_ptrs, mask=kv_mask, other=0)
-    v       := tl.load($(vReg) + v_ptrs, mask=kv_mask, other=0)
+      for n in tl.static_range(numKVBlocks):
+        offs_n  = n * Bk + tl.arange(0, Bk)
+        k_ptrs  = k_base_off + offs_n[:, None] * stride_kn + offs_d[None, :] * stride_kd
+        v_ptrs  = v_base_off + offs_n[:, None] * stride_vn + offs_d[None, :] * stride_vd
+        kv_seq_mask = (offs_n[:, None] + offs_d[None, :] * 0) < S_k
+        kv_d_mask   = (offs_n[:, None] * 0 + offs_d[None, :]) < D
+        kv_mask     = kv_seq_mask.logical_and(kv_d_mask)
+        k       = tl.load(kReg + k_ptrs, mask=kv_mask, other=0)
+        v       = tl.load(vReg + v_ptrs, mask=kv_mask, other=0)
 
-    scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
-    causal     := offs_m[:, None] >= offs_n[None, :]
-    causal_scores := tl.where(causal, scores_raw, -float("inf"))
-    score_mask := (offs_m[:, None] * $(0) + offs_n[None, :]) < $(S_k)
-    scores     := tl.where(score_mask, causal_scores, -float("inf"))
-    m_block    := tl.max(scores, axis = 1)
-    m_new      := tl.maximum(m_i, m_block)
-    alpha      := tl.exp(m_i - m_new)
-    p          := tl.exp(scores - m_new[:, None])
-    l_new      := alpha * l_i + tl.sum(p, axis = 1)
-    o_acc      := alpha[:, None] * o_acc + tl.dot(p, v)
-    m_i        := m_new
-    l_i        := l_new
-  }
+        scores_raw = tl.dot(q, tl.trans(k)) * scale
+        causal     = offs_m[:, None] >= offs_n[None, :]
+        causal_scores = tl.where(causal, scores_raw, -float("inf"))
+        score_mask = (offs_m[:, None] * 0 + offs_n[None, :]) < S_k
+        scores     = tl.where(score_mask, causal_scores, -float("inf"))
+        m_block    = tl.max(scores, axis = 1)
+        m_new      = tl.maximum(m_i, m_block)
+        alpha      = tl.exp(m_i - m_new)
+        p          = tl.exp(scores - m_new[:, None])
+        l_new      = alpha * l_i + tl.sum(p, axis = 1)
+        o_acc      = alpha[:, None] * o_acc + tl.dot(p, v)
+        m_i        = m_new
+        l_i        = l_new
 
-  out    := o_acc / l_i[:, None]
-  o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
-  o_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  o_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  o_mask     := o_seq_mask.logical_and(o_d_mask)
-  tl.store($(outReg) + o_ptrs, out, mask=o_mask)
-}
+      out    = o_acc / l_i[:, None]
+      o_ptrs = o_base_off + offs_m[:, None] * stride_om + offs_d[None, :] * stride_od
+      o_seq_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+      o_d_mask   = (offs_m[:, None] * 0 + offs_d[None, :]) < D
+      o_mask     = o_seq_mask.logical_and(o_d_mask)
+      tl.store(outReg + o_ptrs, out, mask=o_mask)
+    }
 
 /-! ## Naive single-block reference kernels
 
@@ -526,42 +519,42 @@ def fa1NaiveForwardKernelStridedBoundaryD
     (stride_ob stride_oh stride_om stride_od : Nat)
     (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
-  pid_qb := tl.program_id(0)
-  pid_h  := tl.program_id(1)
-  pid_b  := tl.program_id(2)
+  pid_qb = tl.program_id(0)
+  pid_h  = tl.program_id(1)
+  pid_b  = tl.program_id(2)
 
-  q_base_off := pid_b * $(stride_qb) + pid_h * $(stride_qh)
-  k_base_off := pid_b * $(stride_kb) + pid_h * $(stride_kh)
-  v_base_off := pid_b * $(stride_vb) + pid_h * $(stride_vh)
-  o_base_off := pid_b * $(stride_ob) + pid_h * $(stride_oh)
+  q_base_off = pid_b * stride_qb + pid_h * stride_qh
+  k_base_off = pid_b * stride_kb + pid_h * stride_kh
+  v_base_off = pid_b * stride_vb + pid_h * stride_vh
+  o_base_off = pid_b * stride_ob + pid_h * stride_oh
 
-  offs_m := pid_qb * $(M) + tl.arange(0, $(M))
-  offs_n := tl.arange(0, $(S_k))
-  offs_d := tl.arange(0, $(Bd))
+  offs_m = pid_qb * M + tl.arange(0, M)
+  offs_n = tl.arange(0, S_k)
+  offs_d = tl.arange(0, Bd)
 
-  q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
-  q_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  q_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  q_mask     := q_seq_mask.logical_and(q_d_mask)
-  q          := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
+  q_ptrs = q_base_off + offs_m[:, None] * stride_qs + offs_d[None, :] * stride_qd
+  q_seq_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+  q_d_mask   = (offs_m[:, None] * 0 + offs_d[None, :]) < D
+  q_mask     = q_seq_mask.logical_and(q_d_mask)
+  q          = tl.load(qReg + q_ptrs, mask=q_mask, other=0)
 
-  k_ptrs := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
-  v_ptrs := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
-  kv_d_mask := (offs_n[:, None] * $(0) + offs_d[None, :]) < $(D)
-  k      := tl.load($(kReg) + k_ptrs, mask=kv_d_mask, other=0)
-  v      := tl.load($(vReg) + v_ptrs, mask=kv_d_mask, other=0)
+  k_ptrs = k_base_off + offs_n[:, None] * stride_kn + offs_d[None, :] * stride_kd
+  v_ptrs = v_base_off + offs_n[:, None] * stride_vn + offs_d[None, :] * stride_vd
+  kv_d_mask = (offs_n[:, None] * 0 + offs_d[None, :]) < D
+  k      = tl.load(kReg + k_ptrs, mask=kv_d_mask, other=0)
+  v      = tl.load(vReg + v_ptrs, mask=kv_d_mask, other=0)
 
-  scores := tl.dot(q, tl.trans(k)) * $(scale)
-  p      := tl.exp(scores)
-  l      := tl.sum(p, axis = 1)
-  o_acc  := tl.dot(p, v)
-  out    := o_acc / l[:, None]
+  scores = tl.dot(q, tl.trans(k)) * scale
+  p      = tl.exp(scores)
+  l      = tl.sum(p, axis = 1)
+  o_acc  = tl.dot(p, v)
+  out    = o_acc / l[:, None]
 
-  o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
-  o_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  o_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  o_mask     := o_seq_mask.logical_and(o_d_mask)
-  tl.store($(outReg) + o_ptrs, out, mask=o_mask)
+  o_ptrs = o_base_off + offs_m[:, None] * stride_om + offs_d[None, :] * stride_od
+  o_seq_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+  o_d_mask   = (offs_m[:, None] * 0 + offs_d[None, :]) < D
+  o_mask     = o_seq_mask.logical_and(o_d_mask)
+  tl.store(outReg + o_ptrs, out, mask=o_mask)
 }
 
 def fa1NaiveForwardKernelStridedCausalBoundaryD
@@ -577,44 +570,44 @@ def fa1NaiveForwardKernelStridedCausalBoundaryD
     (stride_ob stride_oh stride_om stride_od : Nat)
     (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, outReg : *fp32) {
-  pid_qb := tl.program_id(0)
-  pid_h  := tl.program_id(1)
-  pid_b  := tl.program_id(2)
+  pid_qb = tl.program_id(0)
+  pid_h  = tl.program_id(1)
+  pid_b  = tl.program_id(2)
 
-  q_base_off := pid_b * $(stride_qb) + pid_h * $(stride_qh)
-  k_base_off := pid_b * $(stride_kb) + pid_h * $(stride_kh)
-  v_base_off := pid_b * $(stride_vb) + pid_h * $(stride_vh)
-  o_base_off := pid_b * $(stride_ob) + pid_h * $(stride_oh)
+  q_base_off = pid_b * stride_qb + pid_h * stride_qh
+  k_base_off = pid_b * stride_kb + pid_h * stride_kh
+  v_base_off = pid_b * stride_vb + pid_h * stride_vh
+  o_base_off = pid_b * stride_ob + pid_h * stride_oh
 
-  offs_m := pid_qb * $(M) + tl.arange(0, $(M))
-  offs_n := tl.arange(0, $(S_k))
-  offs_d := tl.arange(0, $(Bd))
+  offs_m = pid_qb * M + tl.arange(0, M)
+  offs_n = tl.arange(0, S_k)
+  offs_d = tl.arange(0, Bd)
 
-  q_ptrs := q_base_off + offs_m[:, None] * $(stride_qs) + offs_d[None, :] * $(stride_qd)
-  q_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  q_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  q_mask     := q_seq_mask.logical_and(q_d_mask)
-  q          := tl.load($(qReg) + q_ptrs, mask=q_mask, other=0)
+  q_ptrs = q_base_off + offs_m[:, None] * stride_qs + offs_d[None, :] * stride_qd
+  q_seq_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+  q_d_mask   = (offs_m[:, None] * 0 + offs_d[None, :]) < D
+  q_mask     = q_seq_mask.logical_and(q_d_mask)
+  q          = tl.load(qReg + q_ptrs, mask=q_mask, other=0)
 
-  k_ptrs := k_base_off + offs_n[:, None] * $(stride_kn) + offs_d[None, :] * $(stride_kd)
-  v_ptrs := v_base_off + offs_n[:, None] * $(stride_vn) + offs_d[None, :] * $(stride_vd)
-  kv_d_mask := (offs_n[:, None] * $(0) + offs_d[None, :]) < $(D)
-  k      := tl.load($(kReg) + k_ptrs, mask=kv_d_mask, other=0)
-  v      := tl.load($(vReg) + v_ptrs, mask=kv_d_mask, other=0)
+  k_ptrs = k_base_off + offs_n[:, None] * stride_kn + offs_d[None, :] * stride_kd
+  v_ptrs = v_base_off + offs_n[:, None] * stride_vn + offs_d[None, :] * stride_vd
+  kv_d_mask = (offs_n[:, None] * 0 + offs_d[None, :]) < D
+  k      = tl.load(kReg + k_ptrs, mask=kv_d_mask, other=0)
+  v      = tl.load(vReg + v_ptrs, mask=kv_d_mask, other=0)
 
-  scores_raw := tl.dot(q, tl.trans(k)) * $(scale)
-  causal     := offs_m[:, None] >= offs_n[None, :]
-  scores     := tl.where(causal, scores_raw, -float("inf"))
-  p          := tl.exp(scores)
-  l          := tl.sum(p, axis = 1)
-  o_acc      := tl.dot(p, v)
-  out        := o_acc / l[:, None]
+  scores_raw = tl.dot(q, tl.trans(k)) * scale
+  causal     = offs_m[:, None] >= offs_n[None, :]
+  scores     = tl.where(causal, scores_raw, -float("inf"))
+  p          = tl.exp(scores)
+  l          = tl.sum(p, axis = 1)
+  o_acc      = tl.dot(p, v)
+  out        = o_acc / l[:, None]
 
-  o_ptrs := o_base_off + offs_m[:, None] * $(stride_om) + offs_d[None, :] * $(stride_od)
-  o_seq_mask := (offs_m[:, None] + offs_d[None, :] * $(0)) < $(S_q)
-  o_d_mask   := (offs_m[:, None] * $(0) + offs_d[None, :]) < $(D)
-  o_mask     := o_seq_mask.logical_and(o_d_mask)
-  tl.store($(outReg) + o_ptrs, out, mask=o_mask)
+  o_ptrs = o_base_off + offs_m[:, None] * stride_om + offs_d[None, :] * stride_od
+  o_seq_mask = (offs_m[:, None] + offs_d[None, :] * 0) < S_q
+  o_d_mask   = (offs_m[:, None] * 0 + offs_d[None, :]) < D
+  o_mask     = o_seq_mask.logical_and(o_d_mask)
+  tl.store(outReg + o_ptrs, out, mask=o_mask)
 }
 
 end VeriTile.Examples

@@ -153,7 +153,9 @@ def quotation(text: str, definition: str, *, raw_python: bool = False) -> tuple[
         if depth == 0:
             if code[i + 1:].strip():
                 raise ValueError("unexpected code after quotation")
-            return helper_header(selected[:opening]), strip_lean_comments(selected[opening + 1:i])
+            # Masked with its opener, which decides between Python and Lean comments.
+            plain = strip_lean_comments(text)[start.start():end]
+            return helper_header(selected[:opening]), plain[opening + 1:i]
     raise ValueError("unterminated quotation")
 
 

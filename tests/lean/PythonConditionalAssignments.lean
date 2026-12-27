@@ -27,23 +27,23 @@ def copied (do_ Out : RegionName) (T N : Nat) (FLAG : Bool) : ComputeKernel :=
 /-- Scalar/vector constexpr choices retain their distinct types, while loop
 names, pointer advances, loads and stores remain the original instructions. -/
 theorem complete_program (do_ Out : RegionName) (T N : Nat) (FLAG : Bool) :
-    copied do_ Out T N FLAG = if FLAG then ComputeKernel.withPorts [do_] [Out] <| triton (do_ : *fp32, Out : *fp32) {
-      lane = tl.arange(0, $(N))
+    copied do_ Out T N FLAG = if FLAG then ComputeKernel.withPorts [do_] [Out] <| lowered_triton (do_ : *fp32, Out : *fp32) {
+      lane = tl.arange(0, N)
       x = tl.load(do_ + lane)
       result = x
       pointer = Out + lane
       for «_» in range($(0), $(T), $(1)) {
         tl.store(pointer, result)
-        pointer += $(N)
+        pointer += N
       }
-    } else ComputeKernel.withPorts [do_] [Out] <| triton (do_ : *fp32, Out : *fp32) {
-      lane = tl.arange(0, $(N))
+    } else ComputeKernel.withPorts [do_] [Out] <| lowered_triton (do_ : *fp32, Out : *fp32) {
+      lane = tl.arange(0, N)
       x = tl.load(do_ + lane)
       result = tl.sum(x, 0)
       pointer = Out + lane
       for «_» in range($(0), $(T), $(1)) {
         tl.store(pointer, result)
-        pointer += $(1)
+        pointer += 1
       }
     } := by
   cases FLAG <;> rfl
@@ -60,7 +60,7 @@ def decrement (do_ : RegionName) (N : Nat) : ComputeKernel :=
   }
 
 def decrementReference (do_ : RegionName) (N : Nat) : ComputeKernel := triton (do_ : *fp32) {
-  pointer = do_ + $(N) - $(1)
+  pointer = do_ + N - 1
 }
 
 /-- Capturing the pointer prefix before decrement preserves every final

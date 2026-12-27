@@ -40,9 +40,9 @@ private partial def lower (lanes : List Name) (statements : List (TSyntax `trito
 def elaborateInvocation : TermElab := fun stx expected=>do
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw:=prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
     | .ok body=>pure body | .error message=>throwErrorAt raw "{message}"
-  let `(triton { $body:tritonStmt* }):=parsed | throwError "complete source body required"
+  let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete source body required"
   let (body,changed) ← liftMacroM (lower [] body.toList)
   unless changed do throwUnsupportedSyntax
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"

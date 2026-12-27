@@ -583,9 +583,6 @@ private partial def stmtRegionsWith (assigned : RegionBindings)
   | `(tritonStmt| tl.for $idx:ident in $_:num { $stmts:tritonStmt* }) =>
       let (i, o, _) := blockRegionsWith (bindRegister assigned idx) stmts.toList
       (i, o, assigned)
-  | `(tritonStmt| for $idx:ident in range(0, $($_:term), $($_:term)) { $stmts:tritonStmt* }) =>
-      let (i, o, _) := blockRegionsWith (bindRegister assigned idx) stmts.toList
-      (i, o, assigned)
   | `(tritonStmt| for $idx:ident in range($stop:tritonExpr) { $stmts:tritonStmt* }) =>
       let (i, o, _) := blockRegionsWith (bindRegister assigned idx) stmts.toList
       (exprRegions assigned stop ++ i, o, assigned)

@@ -48,8 +48,8 @@ body binds the same source with external `source_procedures` and retains the
 Python call arguments. See the reusable
 [rms_matmul_rbe source](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/bench/tritonbench_g/rms_matmul_rbe/Kernels.lean)
 and the full [authoring rules](https://github.com/VeriInfra-Lab/VeriTile/blob/main/AGENTS.md).
-Legacy brace-loop and antiquote syntax remains supported by parts of the DSL;
-it is not the standard for a new transcription.
+The body is read as Python; marks of Lean in it, such as `$(…)`, `:=` or braces
+around a suite, are rejected.
 
 ## Keep the complete source
 

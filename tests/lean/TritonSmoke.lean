@@ -24,8 +24,8 @@ open VeriTile.Examples
 /-- Smoke test for scalar-pointer load/store syntax. -/
 def scalarCopyKernel (xReg yReg : RegionName) : ComputeKernel :=
     triton (xReg : *fp32, yReg : *fp32) {
-  x := tl.load($(xReg))
-  tl.store($(yReg), x)
+  x = tl.load(xReg)
+  tl.store(yReg, x)
 }
 
 -- The compute-facing DSL retains both accesses in its algorithm projection.
@@ -36,16 +36,16 @@ example (xReg yReg : RegionName) :
           Stmt.store .real [] (.region yReg (.constNat 0)) (.ref .real [] "x") .none ] } := rfl
 
 def atomicAddSmoke (outReg : RegionName) : ComputeKernel := triton (outReg : *fp32) {
-  x := 1
-  tl.atomic_add($(outReg), x)
+  x = 1
+  tl.atomic_add(outReg, x)
 }
 
 def atomicAddMaskedSmoke (outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (outReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  mask := offs < $(N)
-  vals := tl.full([$(N)], 1, dtype=tl.float32)
-  tl.atomic_add($(outReg) + offs, vals, mask=mask)
+  offs = tl.arange(0, N)
+  mask = offs < N
+  vals = tl.full([N], 1, dtype=tl.float32)
+  tl.atomic_add(outReg + offs, vals, mask=mask)
 }
 
 example (outReg : RegionName) :
@@ -54,43 +54,43 @@ example (outReg : RegionName) :
         { inputs := []
         , outputs := [outReg]
         , body :=
-            [ Stmt.assign .real [] "x" (Op.const 1)
+            [ Stmt.assign .int [] "x" (Op.constInt 1)
             , Stmt.atomicAdd NumericDType.real [] (MemAccess.region outReg (Op.constNat 0))
-                (Op.ref .real [] "x") MaskOpt.none ] } := by
+                (Op.intToReal (Op.ref .int [] "x")) MaskOpt.none ] } := by
   rfl
 
 def atomicMaxSmoke (outReg : RegionName) : ComputeKernel := triton (outReg : *fp32) {
-  x := 1
-  tl.atomic_max($(outReg), x)
+  x = 1
+  tl.atomic_max(outReg, x)
 }
 
 def atomicMinSmoke (outReg : RegionName) : ComputeKernel := triton (outReg : *fp32) {
-  x := 1
-  tl.atomic_min($(outReg), x)
+  x = 1
+  tl.atomic_min(outReg, x)
 }
 
 def atomicXchgSmoke (outReg : RegionName) : ComputeKernel := triton (outReg : *fp32) {
-  x := 1
-  tl.atomic_xchg($(outReg), x)
+  x = 1
+  tl.atomic_xchg(outReg, x)
 }
 
 def atomicCasSmoke (outReg : RegionName) : ComputeKernel := triton (outReg : *fp32) {
-  cmp := tl.full([], 0.0, dtype=tl.float32)
-  x := tl.full([], 1.0, dtype=tl.float32)
-  tl.atomic_cas($(outReg), cmp, x)
+  cmp = tl.full([], 0.0, dtype=tl.float32)
+  x = tl.full([], 1.0, dtype=tl.float32)
+  tl.atomic_cas(outReg, cmp, x)
 }
 
 def atomicXchgReturnSmoke (outReg : RegionName) : ComputeKernel := triton (outReg : *fp32) {
-  x := 1
-  old := tl.atomic_xchg($(outReg), x)
-  tl.store($(outReg) + $(1), old)
+  x = 1
+  old = tl.atomic_xchg(outReg, x)
+  tl.store(outReg + 1, old)
 }
 
 def atomicCasReturnSmoke (outReg : RegionName) : ComputeKernel := triton (outReg : *fp32) {
-  cmp := tl.full([], 0.0, dtype=tl.float32)
-  x := tl.full([], 1.0, dtype=tl.float32)
-  old := tl.atomic_cas($(outReg), cmp, x)
-  tl.store($(outReg) + $(1), old)
+  cmp = tl.full([], 0.0, dtype=tl.float32)
+  x = tl.full([], 1.0, dtype=tl.float32)
+  old = tl.atomic_cas(outReg, cmp, x)
+  tl.store(outReg + 1, old)
 }
 
 example (outReg : RegionName) :
@@ -99,10 +99,11 @@ example (outReg : RegionName) :
         { inputs := []
         , outputs := [outReg]
         , body :=
-            [ Stmt.assign .real [] "x" (Op.const 1)
+            [ Stmt.assign .int [] "x" (Op.constInt 1)
+            , Stmt.assign .real [] "__atomic_operand_0" (Op.intToReal (Op.ref .int [] "x"))
             , Stmt.atomicRMW RMWOp.max .real []
                 (MemAccess.region outReg (Op.constNat 0))
-                (Op.ref .real [] "x") none MaskOpt.none none ] } := by
+                (Op.ref .real [] "__atomic_operand_0") none MaskOpt.none none ] } := by
   rfl
 
 example (outReg : RegionName) :
@@ -111,10 +112,11 @@ example (outReg : RegionName) :
         { inputs := []
         , outputs := [outReg]
         , body :=
-            [ Stmt.assign .real [] "x" (Op.const 1)
+            [ Stmt.assign .int [] "x" (Op.constInt 1)
+            , Stmt.assign .real [] "__atomic_operand_0" (Op.intToReal (Op.ref .int [] "x"))
             , Stmt.atomicRMW RMWOp.min .real []
                 (MemAccess.region outReg (Op.constNat 0))
-                (Op.ref .real [] "x") none MaskOpt.none none ] } := by
+                (Op.ref .real [] "__atomic_operand_0") none MaskOpt.none none ] } := by
   rfl
 
 example (outReg : RegionName) :
@@ -123,10 +125,11 @@ example (outReg : RegionName) :
         { inputs := []
         , outputs := [outReg]
         , body :=
-            [ Stmt.assign .real [] "x" (Op.const 1)
+            [ Stmt.assign .int [] "x" (Op.constInt 1)
+            , Stmt.assign .real [] "__atomic_operand_0" (Op.intToReal (Op.ref .int [] "x"))
             , Stmt.atomicRMW RMWOp.xchg .real []
                 (MemAccess.region outReg (Op.constNat 0))
-                (Op.ref .real [] "x") none MaskOpt.none none ] } := by
+                (Op.ref .real [] "__atomic_operand_0") none MaskOpt.none none ] } := by
   rfl
 
 example (outReg : RegionName) :
@@ -149,10 +152,11 @@ example (outReg : RegionName) :
         { inputs := [outReg]
         , outputs := [outReg]
         , body :=
-            [ Stmt.assign .real [] "x" (Op.const 1)
+            [ Stmt.assign .int [] "x" (Op.constInt 1)
+            , Stmt.assign .real [] "__atomic_operand_0" (Op.intToReal (Op.ref .int [] "x"))
             , Stmt.atomicRMW RMWOp.xchg .real []
                 (MemAccess.region outReg (Op.constNat 0))
-                (Op.ref .real [] "x") none MaskOpt.none (some "old")
+                (Op.ref .real [] "__atomic_operand_0") none MaskOpt.none (some "old")
             , Stmt.store .real [] (MemAccess.region outReg (Op.constNat 1))
                 (Op.castFloat .real .real (Op.ref .real [] "old")) MaskOpt.none ] } := by
   rfl
@@ -189,7 +193,7 @@ example (post : ComputeKernel.AlgSpec) :
 /-- error: tl.async_copy: Triton 3.7.1 has no function tl.async_copy -/
 #guard_msgs in
 def asyncCopySurfaceSmoke (srcReg dstReg : RegionName) : ComputeKernel := triton {
-  tl.async_copy($(dstReg), $(srcReg))
+  tl.async_copy(dstReg, srcReg)
 }
 
 /-- error: tl.async_wait: Triton 3.7.1 has no function tl.async_wait -/
@@ -217,76 +221,76 @@ example :
 def addKernelMaskedSmoke (xReg yReg outReg : RegionName)
     (blockSize nElements : Nat) : ComputeKernel :=
         triton (xReg : *fp32, yReg : *fp32, outReg : *fp32) {
-  pid  := tl.program_id(0)
-  offs := pid * $(blockSize) + tl.arange(0, $(blockSize))
-  mask := offs < $(nElements)
-  x    := tl.load($(xReg) + offs, mask=mask, other=0)
-  y    := tl.load($(yReg) + offs, mask=mask, other=0)
-  out  := x + y
-  tl.store($(outReg) + offs, out, mask=mask)
+  pid  = tl.program_id(0)
+  offs = pid * blockSize + tl.arange(0, blockSize)
+  mask = offs < nElements
+  x    = tl.load(xReg + offs, mask=mask, other=0)
+  y    = tl.load(yReg + offs, mask=mask, other=0)
+  out  = x + y
+  tl.store(outReg + offs, out, mask=mask)
 }
 
 /-- Every comparison operator is reachable via the DSL. -/
 def comparisonOpsSmoke : ComputeKernel := triton {
-  a   := 1
-  b   := 2
-  r1  := a < b
-  r2  := a <= b
-  r3  := a == b
-  r4  := a > b
-  r5  := a >= b
-  r6  := a != b
+  a   = 1
+  b   = 2
+  r1  = a < b
+  r2  = a <= b
+  r3  = a == b
+  r4  = a > b
+  r5  = a >= b
+  r6  = a != b
 }
 
 /-- Unary math ops used by score-level attention variants are reachable via the DSL. -/
 def unaryMathOpsSmoke (xReg : RegionName) (N : Nat) : ComputeKernel := triton (xReg : *fp32) {
-  pid  := tl.program_id(0)
-  offs := pid * $(N) + tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  e    := tl.exp(x)
-  l    := tl.log(e)
-  s    := tl.sigmoid(x)
-  r    := tl.sqrt(e)
-  t    := libdevice.tanh(x)
-  sn   := tl.sin(x)
-  cs   := tl.cos(x)
-  tn   := libdevice.tan(x)
-  atanv := libdevice.atan(x)
-  ch   := libdevice.cosh(x)
-  sh   := libdevice.sinh(x)
-  erfv := tl.erf(x)
-  erfLibdevice := tl.extra.cuda.libdevice.erf(x)
-  l2   := tl.log2(e)
-  e2   := tl.exp2(x)
-  a    := tl.abs(x)
-  lo   := tl.minimum(x, 0)
-  hi   := tl.maximum(x, 0)
-  nlo  := tl.minimum(offs, $(N))
-  nhi  := tl.maximum(offs, $(N))
+  pid  = tl.program_id(0)
+  offs = pid * N + tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  e    = tl.exp(x)
+  l    = tl.log(e)
+  s    = tl.sigmoid(x)
+  r    = tl.sqrt(e)
+  t    = libdevice.tanh(x)
+  sn   = tl.sin(x)
+  cs   = tl.cos(x)
+  tn   = libdevice.tan(x)
+  atanv = libdevice.atan(x)
+  ch   = libdevice.cosh(x)
+  sh   = libdevice.sinh(x)
+  erfv = tl.erf(x)
+  erfLibdevice = tl.extra.cuda.libdevice.erf(x)
+  l2   = tl.log2(e)
+  e2   = tl.exp2(x)
+  a    = tl.abs(x)
+  lo   = tl.minimum(x, 0)
+  hi   = tl.maximum(x, 0)
+  nlo  = tl.minimum(offs, N)
+  nhi  = tl.maximum(offs, N)
 }
 
 /-- Nat bitwise surface smoke. Signed integer bitwise semantics is deliberately
 deferred until fixed-width integer carriers exist. -/
 def natBitwiseOpsSmoke (outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (outReg : *u32) {
-  offs := tl.arange(0, $(N))
-  a    := offs & $(7)
-  b    := offs | $(1)
-  c    := a ^ b
-  d    := c << $(1)
-  e    := d >> $(2)
-  tl.store($(outReg) + offs, e)
+  offs = tl.arange(0, N)
+  a    = offs & 7
+  b    = offs | 1
+  c    = a ^ b
+  d    = c << 1
+  e    = d >> 2
+  tl.store(outReg + offs, e)
 }
 
 /-- Prefix scan surface smoke. -/
 def scanOpsSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  s    := tl.cumsum(x, axis = 0)
-  p    := tl.cumprod(x, axis = 0)
-  y    := s + p
-  tl.store($(outReg) + offs, y)
+  offs = tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  s    = tl.cumsum(x, axis = 0)
+  p    = tl.cumprod(x, axis = 0)
+  y    = s + p
+  tl.store(outReg + offs, y)
 }
 
 /-- Reverse (suffix) scan surface smoke (#94): `reverse=True` lowers to the
@@ -294,13 +298,13 @@ same scan node with `ScanDirection.reverse`; `reverse=False` is the explicit
 forward spelling. -/
 def reverseScanOpsSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  r    := tl.cumsum(x, axis = 0, reverse=True)
-  f    := tl.cumsum(x, axis = 0, reverse=False)
-  q    := tl.cumprod(x, reverse=True, axis = 0)
-  y    := r + f + q
-  tl.store($(outReg) + offs, y)
+  offs = tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  r    = tl.cumsum(x, axis = 0, reverse=True)
+  f    = tl.cumsum(x, axis = 0, reverse=False)
+  q    = tl.cumprod(x, reverse=True, axis = 0)
+  y    = r + f + q
+  tl.store(outReg + offs, y)
 }
 
 /-- The reverse-scan surface lowers to the algorithm layer. -/
@@ -313,12 +317,12 @@ arithmetic — the canonical grid-stride pattern `base = pid + i·num_programs`.
 Both the positional and `axis=` spellings are accepted. -/
 def numProgramsSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  pid  := tl.program_id(0)
-  np   := tl.num_programs(0)
-  np1  := tl.num_programs(axis=1)
-  offs := pid + tl.arange(0, $(N)) * np * np1
-  x    := tl.load($(xReg) + offs)
-  tl.store($(outReg) + offs, x)
+  pid  = tl.program_id(0)
+  np   = tl.num_programs(0)
+  np1  = tl.num_programs(axis=1)
+  offs = pid + tl.arange(0, N) * np * np1
+  x    = tl.load(xReg + offs)
+  tl.store(outReg + offs, x)
 }
 
 /-- The num_programs surface lowers to the algorithm layer. -/
@@ -350,109 +354,109 @@ example (op : ScanOp) (x : Tile .real [8]) (idx : TileIndex [8]) :
 smallest axis index; sort is ascending along the static axis. -/
 def argSortOpsSmoke (xReg idxReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, idxReg : *i32, outReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  imax := tl.argmax(x, axis = 0)
-  imin := tl.argmin(x, axis = 0)
-  y    := tl.sort(x, dim = 0)
-  tl.store($(idxReg), imax + imin)
-  tl.store($(outReg) + offs, y)
+  offs = tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  imax = tl.argmax(x, axis = 0)
+  imin = tl.argmin(x, axis = 0)
+  y    = tl.sort(x, dim = 0)
+  tl.store(idxReg, imax + imin)
+  tl.store(outReg + offs, y)
 }
 
 /-- Generic shape/view surface smoke. -/
 def shapeViewOpsSmoke (xReg outReg : RegionName) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  offs   := tl.arange(0, 8)
-  x      := tl.load($(xReg) + offs)
-  matrix := tl.reshape(x, [4, 2])
+  offs   = tl.arange(0, 8)
+  x      = tl.load(xReg + offs)
+  matrix = tl.reshape(x, [4, 2])
   left, right = tl.split(matrix)
-  joined := tl.join(left, right)
-  perm   := tl.permute(joined, [1, 0])
-  flip   := tl.flip(perm, dim = 1)
-  y      := tl.reshape(flip, [8])
-  tl.store($(outReg) + offs, y)
+  joined = tl.join(left, right)
+  perm   = tl.permute(joined, [1, 0])
+  flip   = tl.flip(perm, dim = 1)
+  y      = tl.reshape(flip, [8])
+  tl.store(outReg + offs, y)
 }
 
 /-- DSL smoke test for explicit floating dtype casts. -/
 def dtypeCastSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp64) {
-  offs := tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  x32  := tl.cast(x, tl.float32)
-  one  := tl.cast(1, tl.float32)
-  y32  := x32 + one
-  y    := tl.cast(y32, tl.float64)
-  tl.store($(outReg) + offs, y)
+  offs = tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  x32  = tl.cast(x, tl.float32)
+  one  = tl.cast(1, tl.float32)
+  y32  = x32 + one
+  y    = tl.cast(y32, tl.float64)
+  tl.store(outReg + offs, y)
 }
 
 /-- DSL smoke test for Triton's method-style cast spelling. -/
 def dtypeToSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp64) {
-  offs := tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  x32  := (x).to(tl.float32)
-  one  := tl.cast(1, tl.float32)
-  y32  := x32 + one
-  y    := (y32).to(tl.float64)
-  tl.store($(outReg) + offs, y)
+  offs = tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  x32  = (x).to(tl.float32)
+  one  = tl.cast(1, tl.float32)
+  y32  = x32 + one
+  y    = (y32).to(tl.float64)
+  tl.store(outReg + offs, y)
 }
 
 /-- DSL smoke test for typed floating memory surface syntax. -/
 def dtypeLoadStoreSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  x    := tl.load(xReg + offs)
-  y    := x + tl.cast(1, tl.float32)
-  tl.store($(outReg) + offs, y)
+  offs = tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  y    = x + tl.cast(1, tl.float32)
+  tl.store(outReg + offs, y)
 }
 
 /-- DSL smoke test for masked typed floating load/store surface syntax. -/
 def dtypeMaskedLoadStoreSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  mask := offs < $(N)
-  zero := tl.cast(0, tl.float32)
-  x    := tl.load(xReg + offs, mask=mask, other=zero)
-  tl.store($(outReg) + offs, x, mask=mask)
+  offs = tl.arange(0, N)
+  mask = offs < N
+  zero = tl.cast(0, tl.float32)
+  x    = tl.load(xReg + offs, mask=mask, other=zero)
+  tl.store(outReg + offs, x, mask=mask)
 }
 
 /-- `tl.zeros(..., dtype=tl.float32)` preserves an fp32 compute node while
 projecting to a Real algorithm tile. -/
 def zerosFp32ComputeSmoke (N : Nat) : ComputeKernel := triton {
-  z := tl.zeros([$(N)], dtype=tl.float32)
+  z = tl.zeros([N], dtype=tl.float32)
 }
 
 def fullFp32ComputeSmoke (N : Nat) : ComputeKernel := triton {
-  z := tl.full([$(N)], 1, dtype=tl.float32)
+  z = tl.full([N], 1, dtype=tl.float32)
 }
 
 def fp32AccumulatorArithSmoke (N : Nat) : ComputeKernel := triton {
-  z := tl.zeros([$(N)], dtype=tl.float32)
-  y := z + 1
+  z = tl.zeros([N], dtype=tl.float32)
+  y = z + 1
 }
 
 def rightAlignedBroadcastSmoke (M K : Nat) : ComputeKernel := triton {
-  row := tl.arange(0, $(M))
-  col := tl.arange(0, $(K))
-  a := col
-  b := row[:, None] + col[None, :]
-  c := a * b
+  row = tl.arange(0, M)
+  col = tl.arange(0, K)
+  a = col
+  b = row[:, None] + col[None, :]
+  c = a * b
 }
 
 def fp32CastComputeSmoke (N : Nat) : ComputeKernel := triton {
-  z := tl.full([$(N)], 1, dtype=tl.float32)
-  y := tl.cast(z, tl.float32)
+  z = tl.full([N], 1, dtype=tl.float32)
+  y = tl.cast(z, tl.float32)
 }
 
 def fp32ToComputeSmoke (N : Nat) : ComputeKernel := triton {
-  z := tl.full([$(N)], 1, dtype=tl.float32)
-  y := (z).to(tl.float32)
+  z = tl.full([N], 1, dtype=tl.float32)
+  y = (z).to(tl.float32)
 }
 
 def fp32LoadComputeSmoke (xReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  x := tl.load(xReg + offs)
+  offs = tl.arange(0, N)
+  x = tl.load(xReg + offs)
 }
 
 example (N : Nat) :
@@ -561,22 +565,22 @@ example (xReg : RegionName) (N : Nat) :
 /-- Constant bit reinterpretation is accepted only when it can be projected to
 an algorithm-layer value by the computable decoder. -/
 def bitcastConstantSmoke (outReg : RegionName) : ComputeKernel := triton (outReg : *fp32) {
-  one := tl.cast(0x3f800000, tl.float32, bitcast=True)
-  tl.store($(outReg), one)
+  one = tl.cast(0x3f800000, tl.float32, bitcast=True)
+  tl.store(outReg, one)
 }
 
 /-- The compute-facing surface keeps `tl.bitcast` as a `ComputeOp` until
 `ComputeKernel.toAlgorithm?` projects it through the shared decoder. -/
 def bitcastConstantComputeSmoke (outReg : RegionName) : ComputeKernel :=
     triton (outReg : *fp32) {
-  one := tl.cast(0x3f800000, tl.float32, bitcast=True)
-  tl.store($(outReg), one)
+  one = tl.cast(0x3f800000, tl.float32, bitcast=True)
+  tl.store(outReg, one)
 }
 
 /-- Constant uint32-to-int32 bit reinterpretation projects to mathematical Int. -/
 def bitcastConstantIntSmoke (outReg : RegionName) : ComputeKernel := triton (outReg : *i32) {
-  minusOne := tl.cast(0xffffffff, tl.int32, bitcast=True)
-  tl.store($(outReg), minusOne)
+  minusOne = tl.cast(0xffffffff, tl.int32, bitcast=True)
+  tl.store(outReg, minusOne)
 }
 
 example :
@@ -592,17 +596,17 @@ example :
 to AlgorithmCorrect_without_Rounding until a compute-level numeric semantics handles it. -/
 def bitcastRuntimeSmoke (bitsReg outReg : RegionName) : ComputeKernel :=
     triton (bitsReg : *u32, outReg : *fp32) {
-  bits := tl.load(bitsReg)
-  y := tl.cast(bits, tl.float32, bitcast=True)
-  tl.store($(outReg), y)
+  bits = tl.load(bitsReg)
+  y = tl.cast(bits, tl.float32, bitcast=True)
+  tl.store(outReg, y)
 }
 
 /-- Runtime integer reinterpretation follows the same compute-only path. -/
 def bitcastRuntimeIntSmoke (bitsReg outReg : RegionName) : ComputeKernel :=
     triton (bitsReg : *u32, outReg : *i32) {
-  bits := tl.load(bitsReg)
-  y := tl.cast(bits, tl.int32, bitcast=True)
-  tl.store($(outReg), y)
+  bits = tl.load(bitsReg)
+  y = tl.cast(bits, tl.int32, bitcast=True)
+  tl.store(outReg, y)
 }
 
 example :
@@ -622,22 +626,22 @@ example :
 /-- The real kernel recovered by erasing `dtypeCastSmoke`'s float annotations. -/
 def dtypeCastSmokeErasedReal (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  x32  := x
-  one  := 1
-  y32  := x32 + one
-  y    := y32
-  tl.store($(outReg) + offs, y)
+  offs = tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  x32  = x
+  one  = 1
+  y32  = x32 + one
+  y    = y32
+  tl.store(outReg + offs, y)
 }
 
 /-- The real kernel recovered by erasing `dtypeLoadStoreSmoke`'s float memory. -/
 def dtypeLoadStoreSmokeErasedReal (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  y    := x + 1
-  tl.store($(outReg) + offs, y)
+  offs = tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  y    = x + 1
+  tl.store(outReg + offs, y)
 }
 
 /-- Float theorem bridge smoke: erasure recovers the real proof target. -/
@@ -669,26 +673,26 @@ example : True := by
 /-! ### Integer/meta and boolean surface operators -/
 
 /-- Common grid/layout integer operators: `tl.cdiv`, `//`, `%`, and
-meta-expression antiquotation inside `tl.arange`. -/
+constexpr arithmetic inside `tl.arange`. -/
 def integerSurfaceSmoke
     (nElements blockSize lo hi : Nat) : ComputeKernel := triton {
-  pid       := tl.program_id(0)
-  nBlocks   := tl.cdiv($(nElements), $(blockSize))
-  group     := pid // $(4)
-  blockRem  := pid % $(4)
-  offs      := tl.arange($(lo), $(hi))
-  lanes     := tl.arange(0, $(blockSize))
-  laneGroup := lanes // $(4)
-  laneRem   := lanes % $(4)
+  pid       = tl.program_id(0)
+  nBlocks   = tl.cdiv(nElements, blockSize)
+  group     = pid // 4
+  blockRem  = pid % 4
+  offs      = tl.arange(lo, hi)
+  lanes     = tl.arange(0, blockSize)
+  laneGroup = lanes // 4
+  laneRem   = lanes % 4
 }
 
 /-- Boolean function and operator spellings for masks. -/
 def booleanSurfaceSmoke (N : Nat) : ComputeKernel := triton {
-  offs := tl.arange(0, $(N))
-  a    := offs < $(N)
-  b    := (offs % $(2)) == $(0)
-  c    := a.logical_or(not b)
-  d    := (a & b) | ~c
+  offs = tl.arange(0, N)
+  a    = offs < N
+  b    = (offs % 2) == 0
+  c    = a.logical_or(not b)
+  d    = (a & b) | ~c
 }
 
 /-- Real-only DSL kernels require real-typed buffers in the lightweight contract. -/
@@ -701,26 +705,26 @@ example : True := by
 index as a Nat memory cell. This exercises a non-Real HBM output. -/
 def argmax2IndexStoreKernel (xReg outReg : RegionName) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *u32) {
-  x0    := tl.load($(xReg) + $(0))
-  x1    := tl.load($(xReg) + $(1))
-  take1 := x0 < x1
-  idx   := tl.where(take1, $(1), $(0))
-  tl.store($(outReg), idx)
+  x0    = tl.load(xReg + 0)
+  x1    = tl.load(xReg + 1)
+  take1 = x0 < x1
+  idx   = tl.where(take1, 1, 0)
+  tl.store(outReg, idx)
 }
 
 /-- #20 symmetry smoke: load a Nat/index cell from HBM and store it back out. -/
 def natLoadStoreKernel (idxReg outReg : RegionName) : ComputeKernel :=
     triton (idxReg : *u64, outReg : *u64) {
-  idx := tl.load(idxReg)
-  tl.store($(outReg), idx)
+  idx = tl.load(idxReg)
+  tl.store(outReg, idx)
 }
 
 /-- Typed region surface: the `.nat` annotation on the region supplies the
 `tl.load` dtype, so no explicit `dtype=tl.uint64` is needed. -/
 def typedNatRegionLoadStoreKernel (idxReg : Region .nat) (outReg : RegionName) :
     ComputeKernel := triton (outReg : *u32) {
-  idx := tl.load(idxReg)
-  tl.store($(outReg), idx)
+  idx = tl.load(idxReg)
+  tl.store(outReg, idx)
 }
 
 example (idxReg : Region .nat) (outReg : RegionName) :
@@ -738,60 +742,60 @@ example (idxReg : Region .nat) (outReg : RegionName) :
 /-- `tl.uint32` is also an index-like HBM dtype and maps to VeriTile `.nat`. -/
 def uint32LoadStoreSmoke (idxReg outReg : RegionName) : ComputeKernel :=
     triton (idxReg : *u32, outReg : *u32) {
-  idx := tl.load(idxReg)
-  tl.store($(outReg), idx)
+  idx = tl.load(idxReg)
+  tl.store(outReg, idx)
 }
 
 /-- Narrow unsigned integer spellings also map to VeriTile's `.nat` channel. -/
 def uint8Uint16LoadStoreSmoke (idx8Reg idx16Reg out8Reg out16Reg : RegionName) : ComputeKernel :=
     triton (idx8Reg : *u8, idx16Reg : *u16, out8Reg : *u8, out16Reg : *u16) {
-  idx8  := tl.load(idx8Reg)
-  idx16 := tl.load(idx16Reg)
-  tl.store($(out8Reg), idx8)
-  tl.store($(out16Reg), idx16)
+  idx8  = tl.load(idx8Reg)
+  idx16 = tl.load(idx16Reg)
+  tl.store(out8Reg, idx8)
+  tl.store(out16Reg, idx16)
 }
 
 /-- Signed integer HBM dtypes map to VeriTile's mathematical `.int` channel. -/
 def int64LoadStoreSmoke (idxReg outReg : RegionName) : ComputeKernel :=
     triton (idxReg : *i64, outReg : *i64) {
-  idx := tl.load(idxReg)
-  tl.store($(outReg), idx)
+  idx = tl.load(idxReg)
+  tl.store(outReg, idx)
 }
 
 /-- Narrow signed integer spellings also map to VeriTile's `.int` channel. -/
 def int8Int16LoadStoreSmoke (idx8Reg idx16Reg out8Reg out16Reg : RegionName) : ComputeKernel :=
     triton (idx8Reg : *i8, idx16Reg : *i16, out8Reg : *i8, out16Reg : *i16) {
-  idx8  := tl.load(idx8Reg)
-  idx16 := tl.load(idx16Reg)
-  tl.store($(out8Reg), idx8)
-  tl.store($(out16Reg), idx16)
+  idx8  = tl.load(idx8Reg)
+  idx16 = tl.load(idx16Reg)
+  tl.store(out8Reg, idx8)
+  tl.store(out16Reg, idx16)
 }
 
 /-- Nat index expression cast into the signed `.int` value channel inside `tl.where`.
 This covers argmax-style `tl.int64` index accumulators whose source indices are
 nonnegative Nat lanes. -/
 def natToIntWhereSmoke (outReg : Region .int) (N : Nat) : ComputeKernel := triton {
-  offs := tl.arange(0, $(N))
-  zeros := tl.full([$(N)], dtype=tl.int64, value=$(0))
-  take := offs < $(N)
-  idx := tl.where(take, (offs).to(tl.int64), zeros)
+  offs = tl.arange(0, N)
+  zeros = tl.full([N], dtype=tl.int64, value=0)
+  take = offs < N
+  idx = tl.where(take, (offs).to(tl.int64), zeros)
   tl.store(outReg + offs, idx)
 }
 
 /-- Masked integer HBM load with a Nat `other=` value. -/
 def uint64MaskedLoadStoreSmoke (idxReg outReg : RegionName) : ComputeKernel :=
     triton (idxReg : *u64, outReg : *u64) {
-  mask := $(0) < $(0)
-  idx  := tl.load(idxReg, mask=mask, other=$(0))
-  tl.store($(outReg), idx)
+  mask = 0 < 0
+  idx  = tl.load(idxReg, mask=mask, other=0)
+  tl.store(outReg, idx)
 }
 
 /-- Pointer-register typed integer load. -/
 def uint64PointerRegisterLoadSmoke (idxReg outReg : RegionName) : ComputeKernel :=
     triton (idxReg : *u64, outReg : *u64) {
-  ptr := idxReg + $(0)
-  idx := tl.load(ptr)
-  tl.store($(outReg), idx)
+  ptr = idxReg + 0
+  idx = tl.load(ptr)
+  tl.store(outReg, idx)
 }
 
 /-! ### Indirect addressing / gather-style reads -/
@@ -802,11 +806,11 @@ shared surface pattern for embedding lookup, label lookup, and paged KV. -/
 def indirectLoadSmoke (idxReg dataReg outReg : RegionName)
     (N stride : Nat) : ComputeKernel :=
         triton (idxReg : *u64, dataReg : *fp32, outReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  idx  := tl.load(idxReg + offs)
-  ptrs := $(dataReg) + idx * $(stride)
-  x    := tl.load(ptrs)
-  tl.store($(outReg) + offs, x)
+  offs = tl.arange(0, N)
+  idx  = tl.load(idxReg + offs)
+  ptrs = dataReg + idx * stride
+  x    = tl.load(ptrs)
+  tl.store(outReg + offs, x)
 }
 
 /-- Paged-KV address smoke: a block-table load drives the physical K-cache
@@ -815,15 +819,15 @@ primitive as `indirectLoadSmoke`, not a special gather AST node. -/
 def pagedKVAddressSmoke (blockTableReg kReg outReg : RegionName)
     (T D pageSize pageStride tokenStride dStride : Nat) : ComputeKernel :=
         triton (blockTableReg : *u64, kReg : *fp32, outReg : *fp32) {
-  token := tl.arange(0, $(T))
-  d     := tl.arange(0, $(D))
-  block := tl.load(blockTableReg + (token // $(pageSize)))
-  ptrs  := $(kReg)
-    + block[:, None] * $(pageStride)
-    + (token[:, None] % $(pageSize)) * $(tokenStride)
-    + d[None, :] * $(dStride)
-  k     := tl.load(ptrs)
-  tl.store($(outReg) + token[:, None] * $(D) + d[None, :], k)
+  token = tl.arange(0, T)
+  d     = tl.arange(0, D)
+  block = tl.load(blockTableReg + (token // pageSize))
+  ptrs  = (kReg
+    + block[:, None] * pageStride
+    + (token[:, None] % pageSize) * tokenStride
+    + d[None, :] * dStride)
+  k     = tl.load(ptrs)
+  tl.store(outReg + token[:, None] * D + d[None, :], k)
 }
 
 def argmax2IndexStoreCoreKernel (xReg outReg : RegionName) : ComputeKernel :=
@@ -1351,66 +1355,63 @@ lowers to the same `Op.expandDim` for any macro-known rank. -/
 
 /-- `[:, None]` produces a `[N, 1]` tile. -/
 def colExpandSmoke (xReg : RegionName) (N : Nat) : ComputeKernel := triton (xReg : *fp32) {
-  pid  := tl.program_id(0)
-  offs := pid * $(N) + tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  xc   := x[:, None]
+  pid  = tl.program_id(0)
+  offs = pid * N + tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  xc   = x[:, None]
 }
 
 /-- `[None, :]` produces a `[1, N]` tile. -/
 def rowExpandSmoke (xReg : RegionName) (N : Nat) : ComputeKernel := triton (xReg : *fp32) {
-  pid  := tl.program_id(0)
-  offs := pid * $(N) + tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  xr   := x[None, :]
+  pid  = tl.program_id(0)
+  offs = pid * N + tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  xr   = x[None, :]
 }
 
 /-- `tl.expand_dims(x, axis=1)` is the function-form equivalent of
 `x[:, None]`. -/
 def expandDimsKwargSmoke (xReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32) {
-  pid  := tl.program_id(0)
-  offs := pid * $(N) + tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  xc   := tl.expand_dims(x, axis=1)
+  pid  = tl.program_id(0)
+  offs = pid * N + tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  xc   = tl.expand_dims(x, axis=1)
 }
 
 /-- Positional-axis `tl.expand_dims(x, 0)` produces a `[1, N]` tile. -/
 def expandDimsPositionalSmoke (xReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32) {
-  pid  := tl.program_id(0)
-  offs := pid * $(N) + tl.arange(0, $(N))
-  x    := tl.load($(xReg) + offs)
-  xr   := tl.expand_dims(x, 0)
+  pid  = tl.program_id(0)
+  offs = pid * N + tl.arange(0, N)
+  x    = tl.load(xReg + offs)
+  xr   = tl.expand_dims(x, 0)
 }
 
 /-- Function-form `tl.expand_dims` also works on higher-rank tiles. -/
 def expandDimsRank2Smoke
     (xReg : RegionName) (M N stride : Nat) : ComputeKernel := triton (xReg : *fp32) {
-  offsM := tl.arange(0, $(M))
-  offsN := tl.arange(0, $(N))
-  ptrs  := offsM[:, None] * $(stride) + offsN[None, :]
-  x     := tl.load($(xReg) + ptrs)
-  x3    := tl.expand_dims(x, axis=0)
+  offsM = tl.arange(0, M)
+  offsN = tl.arange(0, N)
+  ptrs  = offsM[:, None] * stride + offsN[None, :]
+  x     = tl.load(xReg + ptrs)
+  x3    = tl.expand_dims(x, axis=0)
 }
 
 /-! ### `tl.static_range` surface alias -/
 
-/-- `tl.static_range` currently lowers to the same bounded-loop AST as
-`tl.for`; unroll / pipeline attributes are intentionally not modeled. -/
+/-- `tl.static_range` is the bounded loop `forLoop`; unroll / pipeline attributes are intentionally not modeled. -/
 def staticRangeSmoke (N : Nat) : ComputeKernel := triton {
-  acc := 0
-  tl.static_range i in $(N) {
-    acc := acc + i
-  }
+  acc = 0
+  for i in tl.static_range(N):
+    acc = acc + i
 }
 
 /-- Numeric-literal `tl.static_range` bounds share the same lowering. -/
 def staticRangeLiteralSmoke : ComputeKernel := triton {
-  acc := 0
-  tl.static_range i in 4 {
-    acc := acc + i
-  }
+  acc = 0
+  for i in tl.static_range(4):
+    acc = acc + i
 }
 
 /-- `Tile.expandDim` semantics on a literal rank-1 tile: `[3] → [1, 3]`. -/
@@ -1444,12 +1445,12 @@ composite still type-checks at shape `[M, D]` end-to-end. -/
 pointer arithmetic. -/
 def fa1QLoadSmoke (qReg outReg : RegionName) (M D stride_qm : Nat) :
     Kernel := triton (qReg : *fp32, outReg : *fp32) {
-  pid    := tl.program_id(0)
-  offs_m := pid * $(M) + tl.arange(0, $(M))
-  offs_d := tl.arange(0, $(D))
-  ptrs   := offs_m[:, None] * $(stride_qm) + offs_d[None, :]
-  qs     := tl.load($(qReg) + ptrs)
-  tl.store($(outReg) + ptrs, qs)
+  pid    = tl.program_id(0)
+  offs_m = pid * M + tl.arange(0, M)
+  offs_d = tl.arange(0, D)
+  ptrs   = offs_m[:, None] * stride_qm + offs_d[None, :]
+  qs     = tl.load(qReg + ptrs)
+  tl.store(outReg + ptrs, qs)
 }
 
 /-- Type-level assertion that an isolated rank-2 broadcast pointer
@@ -1472,14 +1473,14 @@ future positions with minus infinity, store back. Exercises ND `tl.where`
 end-to-end. -/
 def causalMaskSmoke (sReg outReg : RegionName) (M Bk : Nat) :
     Kernel := triton (sReg : *fp32, outReg : *fp32) {
-  pid    := tl.program_id(0)
-  offs_m := pid * $(M) + tl.arange(0, $(M))
-  offs_n := tl.arange(0, $(Bk))
-  ptrs   := offs_m[:, None] * $(Bk) + offs_n[None, :]
-  scores := tl.load($(sReg) + ptrs)
-  mask   := offs_m[:, None] >= offs_n[None, :]
-  masked := tl.where(mask, scores, -float("inf"))
-  tl.store($(outReg) + ptrs, masked)
+  pid    = tl.program_id(0)
+  offs_m = pid * M + tl.arange(0, M)
+  offs_n = tl.arange(0, Bk)
+  ptrs   = offs_m[:, None] * Bk + offs_n[None, :]
+  scores = tl.load(sReg + ptrs)
+  mask   = offs_m[:, None] >= offs_n[None, :]
+  masked = tl.where(mask, scores, -float("inf"))
+  tl.store(outReg + ptrs, masked)
 }
 
 /-- `Tile.select` semantics on a literal boolean mask: where `c` is
@@ -1493,24 +1494,23 @@ example :
     r.data (⟨1, by decide⟩, PUnit.unit) = Ext.fin (2 : ℝ) := by
   refine ⟨?_, ?_⟩ <;> simp [Tile.select, Tile.vec]
 
-/-! ### `tl.if` block-skipping shape (issue #29)
+/-! ### `if` block-skipping shape (issue #29)
 
 FA-2's block-skipping pattern `if start_n + BLOCK_N <= start_m: continue`
-rewrites to `tl.if not_skippable { ...work... }`. Scalar bool condition
+rewrites to `if not_skippable: ...work...`. Scalar bool condition
 is required; element-wise masking still goes through `tl.where`. -/
 
-/-- Block-skip skeleton: pid-gated store. The `tl.if` body runs only
-when `pid < $(P)` evaluates true; otherwise the kernel is a no-op for
+/-- Block-skip skeleton: pid-gated store. The `if` body runs only
+when `pid < P` evaluates true; otherwise the kernel is a no-op for
 that program instance. Exercises the DSL surface + macro lowering. -/
 def ifThenSmoke (xReg outReg : RegionName) (N P : Nat) :
     Kernel := triton (xReg : *fp32, outReg : *fp32) {
-  pid  := tl.program_id(0)
-  tl.if pid < $(P) {
-    offs := pid * $(N) + tl.arange(0, $(N))
-    x    := tl.load($(xReg) + offs)
-    tl.store($(outReg) + offs, x)
-  }
-}
+      pid  = tl.program_id(0)
+      if pid < P:
+        offs = pid * N + tl.arange(0, N)
+        x    = tl.load(xReg + offs)
+        tl.store(outReg + offs, x)
+    }
 
 example :
     let s : BlockState :=
@@ -1550,19 +1550,18 @@ example :
     stepStmt (Stmt.ifThen cond body) s = some s := by
   norm_num [stepStmt, evalOp, Tile.cop, ComparableDType.lt]
 
-/-! ### `tl.if ... else ...` scalar conditional surface (issue #54) -/
+/-! ### `if ... else ...` scalar conditional surface (issue #54) -/
 
 /-- Scalar if-else skeleton.  The branch condition is scalar; element-wise
 selection remains `tl.where`. -/
 def ifThenElseSmoke (outReg : RegionName) (P : Nat) :
     Kernel := triton (outReg : *fp32) {
-  pid := tl.program_id(0)
-  tl.if pid < $(P) {
-    tl.store($(outReg) + $(0), $(1))
-  } else {
-    tl.store($(outReg) + $(0), $(2))
-  }
-}
+      pid = tl.program_id(0)
+      if pid < P:
+        tl.store(outReg + 0, 1)
+      else:
+        tl.store(outReg + 0, 2)
+    }
 
 example :
     let s : BlockState :=
@@ -1604,31 +1603,31 @@ transpose to `[D, Bk]`, store back. The shape change is observable in
 the macro-recorded `SInfo` and the typed AST. -/
 def transposeSmoke (kReg outReg : RegionName) (Bk D : Nat) :
     Kernel := triton (kReg : *fp32, outReg : *fp32) {
-  pid    := tl.program_id(0)
-  offs_n := pid * $(Bk) + tl.arange(0, $(Bk))
-  offs_d := tl.arange(0, $(D))
-  ptrs_in  := offs_n[:, None] * $(D) + offs_d[None, :]
-  ptrs_out := offs_d[:, None] * $(Bk) + offs_n[None, :]
-  k        := tl.load($(kReg) + ptrs_in)
-  kt       := tl.trans(k)
-  tl.store($(outReg) + ptrs_out, kt)
+  pid    = tl.program_id(0)
+  offs_n = pid * Bk + tl.arange(0, Bk)
+  offs_d = tl.arange(0, D)
+  ptrs_in  = offs_n[:, None] * D + offs_d[None, :]
+  ptrs_out = offs_d[:, None] * Bk + offs_n[None, :]
+  k        = tl.load(kReg + ptrs_in)
+  kt       = tl.trans(k)
+  tl.store(outReg + ptrs_out, kt)
 }
 
 /-- `tl.dot(Q, tl.trans(K))` lands at the FA-1 score-block shape:
 `Q : [M, D]`, `K : [Bk, D]`, `K.T : [D, Bk]`, `Q @ K.T : [M, Bk]`. -/
 def dotKTSmoke (qReg kReg sReg : RegionName) (M Bk D : Nat) :
     Kernel := triton (qReg : *fp32, kReg : *fp32, sReg : *fp32) {
-  pid       := tl.program_id(0)
-  offs_m    := pid * $(M) + tl.arange(0, $(M))
-  offs_n    := tl.arange(0, $(Bk))
-  offs_d    := tl.arange(0, $(D))
-  ptrs_q    := offs_m[:, None] * $(D)  + offs_d[None, :]
-  ptrs_k    := offs_n[:, None] * $(D)  + offs_d[None, :]
-  ptrs_s    := offs_m[:, None] * $(Bk) + offs_n[None, :]
-  q         := tl.load($(qReg) + ptrs_q)
-  k         := tl.load($(kReg) + ptrs_k)
-  scores    := tl.dot(q, tl.trans(k))
-  tl.store($(sReg) + ptrs_s, scores)
+  pid       = tl.program_id(0)
+  offs_m    = pid * M + tl.arange(0, M)
+  offs_n    = tl.arange(0, Bk)
+  offs_d    = tl.arange(0, D)
+  ptrs_q    = offs_m[:, None] * D  + offs_d[None, :]
+  ptrs_k    = offs_n[:, None] * D  + offs_d[None, :]
+  ptrs_s    = offs_m[:, None] * Bk + offs_n[None, :]
+  q         = tl.load(qReg + ptrs_q)
+  k         = tl.load(kReg + ptrs_k)
+  scores    = tl.dot(q, tl.trans(k))
+  tl.store(sReg + ptrs_s, scores)
 }
 
 /-- Type-level: `Op.transpose` on a `[M, N]` real tile lands at `[N, M]`. -/
@@ -1654,38 +1653,38 @@ example :
 
 def pointerValueLoadSmoke (xReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32) {
-  pid  := tl.program_id(0)
-  offs := pid * $(N) + tl.arange(0, $(N))
-  ptrs := $(xReg) + offs
-  x    := tl.load(ptrs)
+  pid  = tl.program_id(0)
+  offs = pid * N + tl.arange(0, N)
+  ptrs = xReg + offs
+  x    = tl.load(ptrs)
 }
 
 def pointerValueOffsetLoadSmoke (xReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32) {
-  pid   := tl.program_id(0)
-  offs  := pid * $(N) + tl.arange(0, $(N))
-  ptrs  := $(xReg) + offs
-  ptrs2 := ptrs + $(N)
-  y     := tl.load(ptrs2)
+  pid   = tl.program_id(0)
+  offs  = pid * N + tl.arange(0, N)
+  ptrs  = xReg + offs
+  ptrs2 = ptrs + N
+  y     = tl.load(ptrs2)
 }
 
 def pointerValueStoreSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  pid     := tl.program_id(0)
-  offs    := pid * $(N) + tl.arange(0, $(N))
-  x       := tl.load($(xReg) + offs)
-  outPtrs := $(outReg) + offs
+  pid     = tl.program_id(0)
+  offs    = pid * N + tl.arange(0, N)
+  x       = tl.load(xReg + offs)
+  outPtrs = outReg + offs
   tl.store(outPtrs, x)
 }
 
 def pointerValueMaskedStoreSmoke (xReg outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  pid     := tl.program_id(0)
-  offs    := pid * $(N) + tl.arange(0, $(N))
-  mask    := offs < $(N)
-  ptrs    := $(xReg) + offs
-  x       := tl.load(ptrs, mask=mask, other=0)
-  outPtrs := $(outReg) + offs
+  pid     = tl.program_id(0)
+  offs    = pid * N + tl.arange(0, N)
+  mask    = offs < N
+  ptrs    = xReg + offs
+  x       = tl.load(ptrs, mask=mask, other=0)
+  outPtrs = outReg + offs
   tl.store(outPtrs, x, mask=mask)
 }
 
@@ -1693,18 +1692,18 @@ def pointerValueMaskedStoreSmoke (xReg outReg : RegionName) (N : Nat) : ComputeK
 
 def blockPointerBoundaryCopySmoke (xReg outReg : RegionName) (N B : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  xBp := tl.make_block_ptr($(xReg), base=$(0), shape=[$(N)], strides=[1], offsets=[0], block_shape=[$(B)])
-  x   := tl.load(xBp, boundary_check=([0] : List Nat), padding_option="zero")
-  yBp := tl.make_block_ptr($(outReg), base=$(0), shape=[$(N)], strides=[1], offsets=[0], block_shape=[$(B)])
-  tl.store(yBp, x, boundary_check=([0] : List Nat))
+  xBp = tl.make_block_ptr(xReg, shape=[N], strides=[1], offsets=[0], block_shape=[B], order=(0,))
+  x   = tl.load(xBp, boundary_check=(0,), padding_option="zero")
+  yBp = tl.make_block_ptr(outReg, shape=[N], strides=[1], offsets=[0], block_shape=[B], order=(0,))
+  tl.store(yBp, x, boundary_check=(0,))
 }
 
 def blockPointerLoadNoBoundarySmoke (xReg outReg : RegionName) (N B : Nat) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  xBp := tl.make_block_ptr($(xReg), base=$(0), shape=[$(N)], strides=[1], offsets=[0], block_shape=[$(B)])
-  x   := tl.load(xBp)
-  yBp := tl.make_block_ptr($(outReg), base=$(0), shape=[$(N)], strides=[1], offsets=[0], block_shape=[$(B)])
-  tl.store(yBp, x, boundary_check=([0] : List Nat))
+  xBp = tl.make_block_ptr(xReg, shape=[N], strides=[1], offsets=[0], block_shape=[B], order=(0,))
+  x   = tl.load(xBp)
+  yBp = tl.make_block_ptr(outReg, shape=[N], strides=[1], offsets=[0], block_shape=[B], order=(0,))
+  tl.store(yBp, x, boundary_check=(0,))
 }
 
 def blockPointerOobLoad (xReg : RegionName) : Op .real [1] :=
@@ -1747,21 +1746,20 @@ theorem blockPointerOobStore_observe_unchanged (outReg : RegionName)
 
 def rangeAccumKernel (xReg : RegionName) (N BLOCK_SIZE : Nat) :
     ComputeKernel := triton (xReg : *fp32) {
-  pid = tl.program_id(0)
-  acc = 0.0
-  for off in range(0, $(N), $(BLOCK_SIZE)) {
-    x = tl.load(xReg + off)
-    acc = acc + x
-  }
-  tl.store(xReg + pid, acc)
-}
+      pid = tl.program_id(0)
+      acc = 0.0
+      for off in range(0, N, BLOCK_SIZE):
+        x = tl.load(xReg + off)
+        acc = acc + x
+      tl.store(xReg + pid, acc)
+    }
 
 def mulAssignKernel (xReg : RegionName) (scale N : Nat) :
     ComputeKernel := triton (xReg : *fp32) {
   pid = tl.program_id(0)
   x = tl.load(xReg + pid)
-  x *= $(scale)
-  tl.store(xReg + pid * $(N), x)
+  x *= scale
+  tl.store(xReg + pid * N, x)
 }
 
 /-! ### `dtype=tl.float32` on `tl.zeros` / `tl.full` smoke tests -/
@@ -1769,8 +1767,8 @@ def mulAssignKernel (xReg : RegionName) (scale N : Nat) :
 def fp32ZerosKernel (xReg : RegionName) (_N BLOCK_SIZE : Nat) :
     ComputeKernel := triton (xReg : *fp32) {
   pid = tl.program_id(0)
-  _var = tl.zeros([$(BLOCK_SIZE)], dtype=tl.float32)
-  x = tl.load(xReg + pid * $(BLOCK_SIZE) + tl.arange(0, $(BLOCK_SIZE))).to(tl.float32)
+  _var = tl.zeros([BLOCK_SIZE], dtype=tl.float32)
+  x = tl.load(xReg + pid * BLOCK_SIZE + tl.arange(0, BLOCK_SIZE)).to(tl.float32)
   _var = _var + x * x
   tl.store(xReg + pid, tl.sum(_var, axis=0))
 }
@@ -1778,8 +1776,8 @@ def fp32ZerosKernel (xReg : RegionName) (_N BLOCK_SIZE : Nat) :
 def fp32FullKernel (outReg : RegionName) (N : Nat) :
     ComputeKernel := triton (outReg : *fp32) {
   pid = tl.program_id(0)
-  v = tl.full([$(N)], 1.0, dtype=tl.float32)
-  tl.store(outReg + pid * $(N) + tl.arange(0, $(N)), v)
+  v = tl.full([N], 1.0, dtype=tl.float32)
+  tl.store(outReg + pid * N + tl.arange(0, N), v)
 }
 
 /-! ### Casted Nat loads used as pointer offsets -/
@@ -1787,24 +1785,23 @@ def fp32FullKernel (outReg : RegionName) (N : Nat) :
 def castedNatLoadOffsetKernel
     (dataReg : RegionName) (idxReg : Region .nat) (ignored : Nat) :
     ComputeKernel := triton (dataReg : *fp32) {
-  row = tl.program_id(axis=0)
-  idxReg += row
-  idx = (tl.load(idxReg)).to(tl.int32)
-  vals = tl.load(dataReg + idx)
-  if idx != $(ignored) {
-    tl.store(dataReg + row, vals)
-  }
-}
+      row = tl.program_id(axis=0)
+      idxReg += row
+      idx = (tl.load(idxReg)).to(tl.int32)
+      vals = tl.load(dataReg + idx)
+      if idx != ignored:
+        tl.store(dataReg + row, vals)
+    }
 
 def castedNatLoadWhereKernel
     (dataReg : RegionName) (idxReg : Region .nat) (BLOCK_SIZE : Nat) :
     ComputeKernel := triton (dataReg : *fp32) {
   row = tl.program_id(axis=0)
-  cols = tl.arange(0, $(BLOCK_SIZE))
+  cols = tl.arange(0, BLOCK_SIZE)
   idx = (tl.load(idxReg + row)).to(tl.int32)
-  vals = tl.load(dataReg + cols, mask=cols < $(BLOCK_SIZE), other=0.0)
+  vals = tl.load(dataReg + cols, mask=cols < BLOCK_SIZE, other=0.0)
   out = tl.where(cols == idx, vals, 0.0)
-  tl.store(dataReg + cols, out, mask=cols < $(BLOCK_SIZE))
+  tl.store(dataReg + cols, out, mask=cols < BLOCK_SIZE)
 }
 
 /-! ### Scalar `e[None]` dimension insertion -/
@@ -1813,29 +1810,29 @@ def scalarNoneKernel (outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (outReg : *fp32) {
   pid = tl.program_id(axis=0)
   z = tl.zeros([], dtype=tl.float32)
-  offs = tl.arange(0, $(N))
+  offs = tl.arange(0, N)
   vals = z[None]
-  tl.store(outReg + pid * $(N) + offs, tl.broadcast_to(vals, [$(N)]))
+  tl.store(outReg + pid * N + offs, tl.broadcast_to(vals, [N]))
 }
 
 /-! ### Rank-3 `None` dimension insertion -/
 
 def rank3NoneKernel (outReg : RegionName) (M N K : Nat) : ComputeKernel :=
     triton (outReg : *i32) {
-  offs_m = tl.arange(0, $(M))
-  offs_n = tl.arange(0, $(N))
-  offs_k = tl.arange(0, $(K))
+  offs_m = tl.arange(0, M)
+  offs_n = tl.arange(0, N)
+  offs_k = tl.arange(0, K)
   tile = offs_m[None, :, None] + offs_n[:, None, None] + offs_k[None, None, :]
   tl.store(outReg + tile, tile)
 }
 
 def rank2MiddleNoneKernel (outReg : RegionName) (M K : Nat) : ComputeKernel :=
     triton (outReg : *i32) {
-  offs_m = tl.arange(0, $(M))
-  offs_k = tl.arange(0, $(K))
+  offs_m = tl.arange(0, M)
+  offs_k = tl.arange(0, K)
   tile2 = offs_m[:, None] + offs_k[None, :]
   tile3 = tile2[:, None, :]
-  out_ptrs = outReg + offs_m[:, None, None] * $(K) + offs_k[None, None, :]
+  out_ptrs = outReg + offs_m[:, None, None] * K + offs_k[None, None, :]
   tl.store(out_ptrs, tile3)
 }
 
@@ -1843,22 +1840,21 @@ def rank2MiddleNoneKernel (outReg : RegionName) (M K : Nat) : ComputeKernel :=
 
 def dynRange2Kernel (outReg : RegionName) (bounds : Region .nat) : ComputeKernel :=
     triton (outReg : *fp32) {
-  tl.static_print("dynRange2Kernel")
-  pid = tl.program_id(axis=0)
-  start_i = tl.load(bounds + pid)
-  end_i = tl.load(bounds + pid + $(1))
-  acc = tl.zeros([], dtype=tl.float32)
-  for i in range(start_i, end_i) {
-    x = tl.load(outReg + i)
-    acc += x
-  }
-  tl.store(outReg + pid, acc)
-}
+      tl.static_print("dynRange2Kernel")
+      pid = tl.program_id(axis=0)
+      start_i = tl.load(bounds + pid)
+      end_i = tl.load(bounds + pid + 1)
+      acc = tl.zeros([], dtype=tl.float32)
+      for i in range(start_i, end_i):
+        x = tl.load(outReg + i)
+        acc += x
+      tl.store(outReg + pid, acc)
+    }
 
-/-! ### Bool antiquote for constexpr conditions -/
+/-! ### Bool constexpr conditions -/
 
 def boolAntiquoteKernel (outReg : RegionName) (N : Nat) : ComputeKernel :=
-    triton (outReg : *fp32) {
+    lowered_triton (outReg : *fp32) {
   pid = tl.program_id(axis=0)
   if $((N >= 2 : Bool)) {
     tl.store(outReg + pid, 1.0)
@@ -1872,30 +1868,29 @@ def boolAntiquoteKernel (outReg : RegionName) (N : Nat) : ComputeKernel :=
 def helperExprKernel (outReg : RegionName) (N BLOCK : Nat) : ComputeKernel :=
     triton (outReg : *i32) {
   pid = tl.program_id(axis=0)
-  n = min(tl.cdiv($(N), $(BLOCK)), $(N))
+  n = min(tl.cdiv(N, BLOCK), N)
   tl.store(outReg + pid, n)
 }
 
-/-! ### Int antiquote and signed sentinels -/
+/-! ### Int constexprs and signed sentinels -/
 
 def intSentinelKernel (outReg : RegionName) (labels : Region .int) (ignored : Int) :
     ComputeKernel := triton (outReg : *fp32) {
-  row = tl.program_id(axis=0)
-  label = tl.load(labels + row)
-  if label == $((ignored : Int)) {
-    tl.store(outReg + row, 0.0)
-  } else {
-    label -= $((1 : Int))
-    tl.store(outReg + row, 1.0)
-  }
-}
+      row = tl.program_id(axis=0)
+      label = tl.load(labels + row)
+      if label == ignored:
+        tl.store(outReg + row, 0.0)
+      else:
+        label -= 1
+        tl.store(outReg + row, 1.0)
+    }
 
 /-! ### Pointer decrement -/
 
 def pointerDecrementKernel (outReg : RegionName) (N : Nat) : ComputeKernel :=
     triton (outReg : *fp32) {
-  ptr = outReg + $(N)
-  ptr -= $(N)
+  ptr = outReg + N
+  ptr -= N
   x = tl.load(ptr)
   tl.store(outReg, x)
 }
@@ -1903,11 +1898,10 @@ def pointerDecrementKernel (outReg : RegionName) (N : Nat) : ComputeKernel :=
 /-- The index of a descending range is signed (its stop is -1), so it is
 stored to signed storage. -/
 def reverseRangeKernel (outReg : Region .int) (N : Nat) : ComputeKernel := triton {
-  ptr = outReg + ($(N) - $(1))
-  for i in range($(N) - $(1), -$(1), -$(1)) {
+  ptr = outReg + (N - 1)
+  for i in range(N - 1, -1, -1):
     tl.store(ptr, i)
-    ptr -= $(1)
-  }
+    ptr -= 1
 }
 
 /-! ### libdevice.pow: general elementwise power (`Op.pow` / `Real.rpow`) -/
@@ -1917,18 +1911,18 @@ def reverseRangeKernel (outReg : Region .int) (N : Nat) : ComputeKernel := trito
 loaded tile exponent through the general `Op.pow` node. -/
 def powScalarTensorSmoke (xReg outReg : RegionName) (theta : ℝ) (N : Nat) :
     ComputeKernel := triton (xReg : *fp32, outReg : *fp32) {
-  offs := tl.arange(0, $(N))
-  t := tl.load($(xReg) + offs)
-  freqs := tl.extra.cuda.libdevice.pow($((theta : ℝ)), t)
-  tl.store($(outReg) + offs, freqs)
+  offs = tl.arange(0, N)
+  t = tl.load(xReg + offs)
+  freqs = tl.extra.cuda.libdevice.pow(theta, t)
+  tl.store(outReg + offs, freqs)
 }
 
 /-- The literal-2 exponent retains the independent native integer-power operation. -/
 def powSquareSmoke (xReg outReg : RegionName) : ComputeKernel :=
     triton (xReg : *fp32, outReg : *fp32) {
-  x := tl.load($(xReg))
-  y := tl.extra.cuda.libdevice.pow(x, 2)
-  tl.store($(outReg), y)
+  x = tl.load(xReg)
+  y = tl.extra.cuda.libdevice.pow(x, 2)
+  tl.store(outReg, y)
 }
 
 /-- `evalOp` unfolds `Op.pow` to `Real.rpow` on a positive base. -/
@@ -1957,15 +1951,15 @@ multiplied by an ℝ value auto-promotes through the new `Op.intToReal`. -/
 
 def intPromoteSmoke (sReg outReg : RegionName) (B : Nat) : ComputeKernel :=
   triton (sReg : *fp32, outReg : *fp32) {
-    tl.static_assert($(B) % $(8) == $(0), "B divisible by 8")
-    tl.static_assert($(B) > $(0))
-    offs = tl.arange(0, $(B))
-    s = tl.load($(sReg) + offs)
-    nib = (offs >> $(2)) & $(15)
-    zp = (offs % $(8)) * $(4)
+    tl.static_assert(B % 8 == 0, "B divisible by 8")
+    tl.static_assert(B > 0)
+    offs = tl.arange(0, B)
+    s = tl.load(sReg + offs)
+    nib = (offs >> 2) & 15
+    zp = (offs % 8) * 4
     d = tl.cast(nib, tl.int32) - tl.cast(zp, tl.int32)
     v = d * s
-    tl.store($(outReg) + offs, v)
+    tl.store(outReg + offs, v)
   }
 
 /-- The int-promotion surface lowers to the algorithm layer. -/
@@ -1989,15 +1983,15 @@ int32 zero accumulator via `+=`, then an int×real promotion
 accumulator shape in miniature. -/
 def dotIntSmoke (aReg bReg : Region .int) (outReg : RegionName) :
     ComputeKernel := triton (outReg : *fp32) {
-  rm = tl.arange(0, $(16))
-  rn = tl.arange(0, $(16))
-  offs = rm[:, None] * $(16) + rn[None, :]
+  rm = tl.arange(0, 16)
+  rn = tl.arange(0, 16)
+  offs = rm[:, None] * 16 + rn[None, :]
   a = tl.load(aReg + offs)
   b = tl.load(bReg + offs)
-  acc = tl.zeros([$(16), $(16)], dtype=tl.int32)
+  acc = tl.zeros([16, 16], dtype=tl.int32)
   acc += tl.dot(a, b)
-  out = acc * $((0.5 : ℝ))
-  tl.store($(outReg) + offs, out)
+  out = acc * 0.5
+  tl.store(outReg + offs, out)
 }
 
 /-- The integer-dot surface lowers to the algorithm layer. -/
@@ -2039,14 +2033,14 @@ explicit literal dims by ports. -/
 
 def broadcastToSmoke (sReg outReg : RegionName) (B : Nat) : ComputeKernel :=
   triton (sReg : *fp32, outReg : *fp32) {
-    rm = tl.arange(0, $(B))
-    rn = tl.arange(0, $(B))
+    rm = tl.arange(0, B)
+    rn = tl.arange(0, B)
     idx_m = rm[:, None]
     idx_n = rn[None, :]
-    mask = (idx_m < $(B)) & (idx_n < $(B))
-    xindex = idx_n + ($(B) * idx_m)
-    tmp0 = tl.load($(sReg) + (tl.broadcast_to(idx_m, [$(B), $(B)])), mask)
-    tl.store($(outReg) + (tl.broadcast_to(xindex, [$(B), $(B)])), tmp0, mask)
+    mask = (idx_m < B) & (idx_n < B)
+    xindex = idx_n + (B * idx_m)
+    tmp0 = tl.load(sReg + (tl.broadcast_to(idx_m, [B, B])), mask)
+    tl.store(outReg + (tl.broadcast_to(xindex, [B, B])), tmp0, mask)
   }
 
 /-- The broadcast_to surface lowers to the algorithm layer. -/

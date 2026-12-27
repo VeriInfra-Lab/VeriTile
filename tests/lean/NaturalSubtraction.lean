@@ -21,7 +21,7 @@ def differences (N : Nat) : ComputeKernel := triton {
   a = pid - 1
   b = 1 - pid
   c = tl.arange(0, 4) - pid
-  d = $(N) - pid
+  d = N - pid
   pid -= 1
 }
 

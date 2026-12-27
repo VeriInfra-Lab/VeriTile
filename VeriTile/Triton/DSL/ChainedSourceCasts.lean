@@ -62,10 +62,10 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
   let parsed ← match Parser.runParserCategory (Parser.parserExtension.activateScoped (← getEnv)
-      `VeriTile.Triton.DSL.ChainedSourceCasts) `term ("triton {\n"++source++"\n}") with
+      `VeriTile.Triton.DSL.ChainedSourceCasts) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body
     | .error message => throwErrorAt raw "{message}"
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   let stmts ← liftMacroM (stmts.mapM fun stmt => rewrite stmt.raw)
   let source := String.intercalate "\n" (stmts.toList.map render)
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++source++"\n}")

@@ -24,10 +24,9 @@ example : negativeAxis = paired := rfl
 
 def separate : ComputeKernel := triton {
   x = tl.zeros([4, 8], dtype=tl.float32)
-  tl.if True {
+  if True:
     v = tl.min(x, axis=1)
     i = tl.argmin(x, axis=1)
-  }
 }
 
 /-- The pair is the ordinary minimum and the smallest-index argmin. -/

@@ -35,9 +35,9 @@ def prepareSource (stx : Syntax) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed=>liftMacroM (lower parsed) | .error message=>throwError "{message}"
-  let `(triton { $stmts:tritonStmt* }):=parsed | throwError "expected complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }):=parsed | throwError "expected complete source body"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n" (stmts.toList.map (render ·.raw))++"\n}")
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)
 

@@ -13,7 +13,7 @@ open VeriTile.Triton FP.Structural
 set_option maxHeartbeats 1000000
 
 def halfSource (M N : Nat) : ComputeKernel := triton {
-  x = tl.zeros([$(M), $(N)], dtype=tl.float16)
+  x = tl.zeros([M, N], dtype=tl.float16)
   whole = tl.sum(x)
   rows = tl.sum(x, axis=1)
   kept = tl.sum(x, keep_dims=True)
@@ -55,7 +55,7 @@ theorem bfloat_sum_controls_next_operation : bfloatSource.surfaceBody[2]? =
       (.ref .bf16 [] "y") (.ref .bf16 [] "y")))) := rfl
 
 def fp32Source (M N : Nat) : ComputeKernel := triton {
-  x = tl.zeros([$(M), $(N)], dtype=tl.float32)
+  x = tl.zeros([M, N], dtype=tl.float32)
   y = tl.sum(x)
   z = tl.sum(x, dtype=tl.float32)
 }

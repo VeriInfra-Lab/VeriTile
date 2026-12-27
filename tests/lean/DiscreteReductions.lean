@@ -52,7 +52,7 @@ theorem second_axis :
   omega
 
 def signedSource (metadata : Region .int) : ComputeKernel := triton {
-  values = tl.load(metadata + tl.arange(0, $(2)))
+  values = tl.load(metadata + tl.arange(0, 2))
   maximum = tl.max(values)
 }
 

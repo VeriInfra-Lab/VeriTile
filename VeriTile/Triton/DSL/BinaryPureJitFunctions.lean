@@ -180,10 +180,10 @@ private def argumentNames (value : Expr) : TermElabM (List String) := do
   let source := PythonShapeTuples.normalize source
   let text := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++text++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
     | .ok body => pure body
     | .error message => throwError "{message}"
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete source body"
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let arguments ← argumentNames profile
   let mut functions : List (Name × Name × Name × Syntax) := []

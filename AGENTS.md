@@ -24,7 +24,8 @@
 
 ### 大括号里只写 Triton 语法
 
-- `triton { … }` 里应当是能贴回 Python 的 Triton 源码。不再新增 DSL 自造写法；现有的自造写法记在 [issue 310](https://github.com/VeriInfra-Lab/VeriTile/issues/310)，是否移除由用户决定。
+- `triton { … }` 里是能贴回 Python 的 Triton 源码，按 Python 的缩进和换行读。`$(…)`、`:=`、大括号语句块、`tl.for`、`tl.if`、`«»`、`--` 注释都报错；常量直接写名字。不再新增 DSL 自造写法。
+- `lowered_triton { … }` 是内部形式，只给 DSL 自己的改写步骤用，以及给针对降级结果的测试和证明用。例子、题目和文档一律写 `triton { … }`。旧文件用 `scripts/convert_source_text.py` 转换。
 - 指针的元素类型写在大括号外：`triton (X : *i64, O : *fp32) { … }`，或写在调用签名里。大括号里的 `tl.region` 报错；读写没有声明类型的指针也报错，不当作实数。
 - 运行时整数参数必须写明类型（`tl.int32`、`tl.int64` 等）。导入的 kernel 没写时由我们补标注。
 - 具名整数常量不写类型时按 int32 处理。int32 装不下但在 64 位以内的，要写明类型，如 `tl.full([], K, tl.int64)`。超出 64 位的，Triton 不编译，字面量直接报错，具名常量不属于标准启动。

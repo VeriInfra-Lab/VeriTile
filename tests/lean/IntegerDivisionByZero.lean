@@ -23,12 +23,12 @@ def divisions (I : RegionName) (N B : Nat) : ComputeKernel := triton (I : *i32) 
   pid = tl.program_id(0)
   x = tl.load(I)
   a = pid // 4
-  b = pid // $(B)
-  c = pid % $(B)
+  b = pid // B
+  c = pid % B
   d = x // x
   e = x % 3
-  f = $(N) // $(B)
-  h = tl.cdiv(pid, $(B))
+  f = N // B
+  h = tl.cdiv(pid, B)
 }
 
 example (I : RegionName) (N B : Nat) :

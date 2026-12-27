@@ -38,8 +38,18 @@ inductive SInfo where
 
 abbrev Env := List (String × DInfo × SInfo × Option DInfo)
 
+/-- `term` without its parentheses and `: Nat` ascriptions, which do not change
+the number that a length stands for. -/
+private partial def bareNat (term : Syntax) : Syntax :=
+  if term.isOfKind ``Lean.Parser.Term.paren then bareNat term[1]
+  else if term.isOfKind ``Lean.Parser.Term.typeAscription &&
+      term[3][0].getId.eraseMacroScopes == ``Nat then bareNat term[1]
+  else match term with
+    | .node info kind args => .node info kind (args.map bareNat)
+    | other => other
+
 def termKey (t : TSyntax `term) : String :=
-  toString t.raw
+  toString (bareNat t.raw)
 
 namespace SInfo
 
@@ -625,5 +635,56 @@ def coerceShape (e : TSyntax `term) (src target : SInfo) (ctx : String) :
     | _ =>
         let st ← target.term
         `(Op.remap $st (Broadcast.leftIndex $bc) $e)
+
+/-- A length or a count: numbers and constexpr names of the kernel. -/
+partial def natDimTerm (ctx : String) (d : TSyntax `tritonExpr) :
+    MacroM (TSyntax `term) := do
+  let unsupported : MacroM (TSyntax `term) :=
+    Macro.throwErrorAt d (ctx ++ ": a length is made of numbers and constexpr names of type `Nat` with `+`, `*`, `//`, `%`, `min`, `max` and tl.cdiv")
+  let notNatural : MacroM (TSyntax `term) :=
+    Macro.throwErrorAt d (ctx ++ ": a length needs a constexpr of type `Nat`, and this number is an `Int` or a real")
+  match d with
+  | `(tritonExpr| $($t:term)) => do
+      if let `(term| ($_:term : $type:term)) := t then
+        if ["Int", "Real", "ℝ"].contains (type.raw.reprint.getD "").trimAscii.toString then return ← notNatural
+      `(($t : Nat))
+  | `(tritonExpr| $n:num) => `(($n : Nat))
+  | `(tritonExpr| $i:ident) =>
+      let t : TSyntax `term := ⟨i.raw⟩
+      `(($t : Nat))
+  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
+      let aTerm ← natDimTerm ctx a
+      let bTerm ← natDimTerm ctx b
+      `(($aTerm / $bTerm : Nat))
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do
+      let aTerm ← natDimTerm ctx a
+      let bTerm ← natDimTerm ctx b
+      `(($aTerm * $bTerm : Nat))
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => do
+      let aTerm ← natDimTerm ctx a
+      let bTerm ← natDimTerm ctx b
+      `(($aTerm + $bTerm : Nat))
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => do
+      let aTerm ← natDimTerm ctx a
+      let bTerm ← natDimTerm ctx b
+      `(($aTerm % $bTerm : Nat))
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => do
+      let aTerm ← natDimTerm ctx a
+      let bTerm ← natDimTerm ctx b
+      `((min $aTerm $bTerm : Nat))
+  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => do
+      let aTerm ← natDimTerm ctx a
+      let bTerm ← natDimTerm ctx b
+      `((max $aTerm $bTerm : Nat))
+  | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) => do
+      let aTerm ← natDimTerm ctx a
+      let bTerm ← natDimTerm ctx b
+      `((($aTerm + $bTerm - 1) / $bTerm : Nat))
+  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) => do
+      let aTerm ← natDimTerm ctx a
+      let bTerm ← natDimTerm ctx b
+      `((($aTerm + $bTerm - 1) / $bTerm : Nat))
+  | `(tritonExpr| ($inner:tritonExpr)) => natDimTerm ctx inner
+  | _ => unsupported
 
 end VeriTile.Triton.DSL

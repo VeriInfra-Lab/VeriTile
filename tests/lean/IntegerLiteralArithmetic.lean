@@ -39,9 +39,9 @@ example (H : RegionName) : (folded H).surfaceBody = (written H).surfaceBody := r
 def unrolled (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
-  for j in tl.static_range(2) {
+  for j in tl.static_range(2):
     r = j * 0.1
-    q = x * r }
+    q = x * r
 }
 
 /-- A float computed from a `tl.static_range` index and assigned to a

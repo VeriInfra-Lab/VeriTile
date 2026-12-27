@@ -74,7 +74,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source => pure source | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body | .error message => throwErrorAt raw "{message}"
   rejectWrites (options.map Prod.fst) parsed
   let used := ids parsed ++ ids stx
@@ -91,7 +91,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
         mkLetFVars #[bound] result
     | [] =>
       let body ← liftMacroM (lower values parsed)
-      let `(triton { $stmts:tritonStmt* }) := body | throwError "expected complete body"
+      let `(lowered_triton { $stmts:tritonStmt* }) := body | throwError "expected complete body"
       let source := String.intercalate "\n" (stmts.toList.map (fun s=>render s.raw))
       let raw := Syntax.atom raw.getHeadInfo ("{\n"++source++"\n}")
       let omitted ← mkListLit (mkConst ``String) (options.map (fun p=>mkStrLit p.1.toString))

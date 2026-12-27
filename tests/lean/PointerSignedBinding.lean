@@ -7,7 +7,7 @@ namespace PointerSignedBindingTests
 open VeriTile.Triton
 
 def kernel (input_ptr : RegionName) (B : Nat) : ComputeKernel := triton (input_ptr : *fp32) {
-  offset = $((-1 : Int)) + tl.arange(0, $(B))
+  offset = -1 + tl.arange(0, B)
   input_ptrs = input_ptr + offset
   alias_ptrs = input_ptrs
   inp = (tl.load(alias_ptrs)).to(tl.float32)

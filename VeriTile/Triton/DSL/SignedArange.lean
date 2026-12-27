@@ -41,11 +41,11 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let raw:=prepared.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source=>pure source | .error message=>throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed=>pure parsed | .error message=>throwErrorAt raw "{message}"
   let (parsed,changed) ← liftMacroM (lower parsed)
   unless changed do throwUnsupportedSyntax
-  let `(triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete source body"
+  let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete source body"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (statements.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   elabTerm (prepared.setArgs (prepared.getArgs.set! (prepared.getArgs.size-1) raw)) expected

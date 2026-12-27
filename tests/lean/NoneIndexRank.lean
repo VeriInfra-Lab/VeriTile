@@ -19,7 +19,7 @@ set_option hygiene false in
 local macro_rules
   | `(index_shapes $value:ident $[| [$index:tritonIndex,*] => $shape:term]*) => do
       let checks ← (index.zip shape).mapM fun (entries, expected) => `(command|
-        example : lastShape (triton (X : *fp32) {
+        example : lastShape (lowered_triton (X : *fp32) {
           scalar = tl.load(X)
           vector = tl.load(X + tl.arange(0, 4))
           matrix = tl.reshape(tl.load(X + tl.arange(0, 8)), [2, 4])
@@ -182,9 +182,8 @@ def constexprComparison (X : RegionName) (K : Nat) : ComputeKernel := triton (X 
 /-- error: index: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
 #guard_msgs in
 def staticRangeIndex (X : RegionName) (K : Nat) : ComputeKernel := triton (X : *i32) {
-  for i in tl.static_range(0, 3) {
+  for i in tl.static_range(0, 3):
     y = i[None]
-  }
 }
 
 /-- error: tl.reshape: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/

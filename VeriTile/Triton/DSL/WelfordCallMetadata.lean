@@ -145,10 +145,10 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
   let base := mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[8],stx[9],stx[10]]
   let prepared ← PythonFullConstructors.prepareSource base
   let raw := prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton " ++ raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++ raw.getAtomVal) with
     | .ok parsed => pure parsed | .error message => throwErrorAt raw "{message}"
   rejectWrites constants parsed
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete Welford caller"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete Welford caller"
   let mut outputs : List Name := []
   for stmt in stmts do
     if let `(tritonStmt| $a:ident, $b:ident, $c:ident = triton_helpers.welford(

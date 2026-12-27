@@ -1,6 +1,5 @@
 import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Triton.Float.Erasure
-import tests.lean.LoweredSource
 
 namespace VeriTile.Tests.SourceModuleBindings
 open VeriTile.Triton
@@ -23,7 +22,7 @@ def kernel (x y : RegionName) (MODE : Nat) : ComputeKernel :=
 /-- Compare the complete lowered source against an explicitly named libdevice
 call. In particular a `tl.tanh` call cannot pass as the imported intrinsic. -/
 def explicitKernel (x y : RegionName) (MODE : Nat) : ComputeKernel :=
-  lowered triton (x : *fp32, y : *fp32) {
+  lowered_triton (x : *fp32, y : *fp32) {
     tl.call_signature
     value = tl.load(x)
     if MODE == 0 {

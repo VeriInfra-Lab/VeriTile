@@ -124,10 +124,10 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
     | .ok source => pure source
     | .error message => throwErrorAt raw "{message}"
   let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed => pure parsed
     | .error message => throwErrorAt raw "{message}"
-  let `(triton { $statements:tritonStmt* }) := parsed | throwError "expected complete FP32 Boolean body"
+  let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected complete FP32 Boolean body"
   let mut types ← initialTypes stx[1]
   let mut body : List Syntax:=[]
   for statement in statements do

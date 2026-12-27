@@ -8,11 +8,10 @@ noncomputable section
 
 def source (X O : RegionName) (flag : Bool) : ComputeKernel := triton (X : *fp32, O : *fp32, scale : fp32) {
   x = tl.load(X)
-  if flag {
+  if flag:
     y = x * scale
-  } else {
+  else:
     y = scale + x
-  }
   tl.store(O, y)
 }
 

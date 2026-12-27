@@ -24,8 +24,10 @@ open Lean
 
 declare_syntax_cat tritonRangeKwarg (behavior := both)
 syntax &"num_stages" "=" num : tritonRangeKwarg
+syntax &"num_stages" "=" ident : tritonRangeKwarg
 syntax &"num_stages" "=" "$(" term ")" : tritonRangeKwarg
 syntax &"loop_unroll_factor" "=" num : tritonRangeKwarg
+syntax &"loop_unroll_factor" "=" ident : tritonRangeKwarg
 syntax &"loop_unroll_factor" "=" "$(" term ")" : tritonRangeKwarg
 -- A pasted Python source reaches the DSL with `True` spelled `true`.
 syntax &"flatten" "=" (&"True" <|> &"False" <|> "true" <|> "false") : tritonRangeKwarg
@@ -39,6 +41,8 @@ syntax "for " ident " in " "tl.range(" tritonExpr ", " tritonExpr ("," tritonRan
   " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "tl.range(" tritonExpr ", " tritonExpr ", " tritonExpr
   ("," tritonRangeKwarg)* ")" " { " tritonStmt* " }" : tritonStmt
+syntax "for " ident " in " "tl.static_range(" notFollowedBy("$(") notFollowedBy(num ")") tritonExpr ")"
+  " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "tl.static_range(" tritonExpr ", " tritonExpr ")"
   " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "tl.static_range(" tritonExpr ", " tritonExpr ", " tritonExpr ")"
@@ -59,7 +63,7 @@ syntax "tl.static_range " ident " in " &"descending " "$(" term ")" ", " "$(" te
 namespace RangeForms
 
 /-- A `tl.static_range` operand: an integer literal, or a natural constant
-written `$(…)`. -/
+of the kernel. -/
 inductive Bound where
   | literal (value : Int)
   | constant (value : TSyntax `term)
@@ -69,7 +73,7 @@ def bound (raw : TSyntax `tritonExpr) : MacroM Bound := do
   | `(tritonExpr| $n:num) => return .literal n.getNat
   | `(tritonExpr| -$n:num) => return .literal (-(n.getNat : Int))
   | `(tritonExpr| $($t:term)) => return .constant t
-  | _ => Macro.throwErrorAt raw "tl.static_range: with a start or a step, each bound is an integer literal"
+  | _ => return .constant (← withRef raw <| natDimTerm "tl.static_range" raw)
 
 /-- The number of values in Python's `range(start, stop, step)`. -/
 def literalCount (start stop step : Int) : Nat :=
@@ -156,6 +160,12 @@ partial def rewrite (raw : Syntax) : MacroM (Array Syntax) := do
       return #[(← `(tritonStmt| for $i:ident in range($a, $b) { $body* })).raw]
   | `(tritonStmt| for $i:ident in tl.range($a:tritonExpr, $b:tritonExpr, $c:tritonExpr $[, $_:tritonRangeKwarg]*) { $body:tritonStmt* }) =>
       return #[(← `(tritonStmt| for $i:ident in range($a, $b, $c) { $body* })).raw]
+  | `(tritonStmt| for $i:ident in tl.static_range($n:tritonExpr) { $body:tritonStmt* }) =>
+      match ← bound n with
+      | .literal v =>
+          let count := Syntax.mkNumLit (toString v.toNat)
+          return #[(← `(tritonStmt| for $i:ident in tl.static_range($count:num) { $body* })).raw]
+      | .constant count => return #[(← `(tritonStmt| for $i:ident in tl.static_range($($count)) { $body* })).raw]
   | `(tritonStmt| for $i:ident in tl.static_range($a:tritonExpr, $b:tritonExpr) { $body:tritonStmt* }) =>
       unroll raw i a b none body
   | `(tritonStmt| for $i:ident in tl.static_range($a:tritonExpr, $b:tritonExpr, $c:tritonExpr) { $body:tritonStmt* }) =>

@@ -50,10 +50,10 @@ private partial def firstChoice (raw : Syntax) : Syntax :=
 private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
   let text := PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let raw ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++text++"\n}") with
+  let raw ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
     | .ok body => pure body
     | .error message => throwError "{message}"
-  let `(triton { $stmts:tritonStmt* }) := raw | throwError "expected a complete JIT body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := raw | throwError "expected a complete JIT body"
   return ← stmts.mapM fun stmt=>return ⟨← liftMacroM (PythonBitcastBooleans.lowerBitcasts (firstChoice stmt.raw))⟩
 
 private def assignment? (stmt : TSyntax `tritonStmt) : Option (Ident × TSyntax `tritonExpr × Bool) :=

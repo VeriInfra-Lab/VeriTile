@@ -8,7 +8,7 @@ namespace RootPrecisionDSLTests
 open VeriTile.Triton
 
 def roots64 := triton {
-  x = $((4 : ℝ)).to(tl.float64)
+  x = tl.cast(4.0, tl.float64)
   a = tl.sqrt(x)
   b = tl.rsqrt(x)
   c = tl.math.rsqrt(x)
@@ -20,7 +20,7 @@ theorem roots_keep_fp64 : roots64.surfaceBody.drop 1 = [
     .assign .real [] "c" (.compute (.alg .fp64 (.rsqrt (.ref .real [] "x"))))] := rfl
 
 def roots32 := triton {
-  x = $((4 : ℝ)).to(tl.float32)
+  x = tl.cast(4.0, tl.float32)
   a = tl.sqrt(x)
   b = tl.rsqrt(x)
   c = tl.math.rsqrt(x)
@@ -32,8 +32,8 @@ theorem roots_keep_fp32 : roots32.surfaceBody.drop 1 = [
     .assign .real [] "c" (.compute (.alg .fp32 (.rsqrt (.ref .real [] "x"))))] := rfl
 
 def mixed := triton {
-  x = $((4 : ℝ)).to(tl.float32)
-  w = $((5 : ℝ)).to(tl.float64)
+  x = tl.cast(4.0, tl.float32)
+  w = tl.cast(5.0, tl.float64)
   a = tl.sqrt(x) * w
   b = tl.rsqrt(x) * w
   c = tl.math.rsqrt(x) * w
@@ -49,8 +49,8 @@ theorem nested_roots_keep_fp32 : mixed.surfaceBody.drop 2 = [
       (.withPrecision .real .fp32 (.rsqrt (.ref .real [] "x"))) (.ref .real [] "w"))))] := rfl
 
 def mathematical (x : ℝ) := triton {
-  a = tl.sqrt($((x : ℝ)))
-  b = tl.rsqrt($((x : ℝ)))
+  a = tl.sqrt(x)
+  b = tl.rsqrt(x)
 }
 
 theorem mathematical_carrier_unchanged (x : ℝ) : (mathematical x).surfaceBody = [

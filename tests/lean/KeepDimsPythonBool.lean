@@ -6,7 +6,7 @@ namespace VeriTile.Tests.KeepDimsPythonBool
 open VeriTile.Triton
 
 def pythonSpelling (M N : Nat) : ComputeKernel := triton {
-  x = tl.zeros([$(M), $(N)], dtype=tl.float32)
+  x = tl.zeros([M, N], dtype=tl.float32)
   a = tl.sum(x, axis=1, keep_dims=True)
   b = tl.max(x, axis=0, keep_dims=True)
   c = tl.min(x, keep_dims=True)
@@ -15,7 +15,7 @@ def pythonSpelling (M N : Nat) : ComputeKernel := triton {
 }
 
 def lowercaseSpelling (M N : Nat) : ComputeKernel := triton {
-  x = tl.zeros([$(M), $(N)], dtype=tl.float32)
+  x = tl.zeros([M, N], dtype=tl.float32)
   a = tl.sum(x, axis=1, keep_dims=True)
   b = tl.max(x, axis=0, keep_dims=True)
   c = tl.min(x, keep_dims=True)

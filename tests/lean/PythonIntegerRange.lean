@@ -117,7 +117,7 @@ def foldedOverflow (U : RegionName) : ComputeKernel := triton (U : *u8) {
 
 /-- error: Python integer 300 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def antiquotedOverflow (U : RegionName) : ComputeKernel := triton (U : *u8) {
+def splicedOverflow (U : RegionName) : ComputeKernel := lowered_triton (U : *u8) {
   u = tl.load(U)
   a = u + $(300)
 }
@@ -130,9 +130,9 @@ it: Triton rejects such a program, so it must not wrap. -/
 def named (C : RegionName) (N S D : Nat) : ComputeKernel := triton (C : *i8) {
   c = tl.load(C + tl.arange(0, 4))
   pid = tl.program_id(0)
-  a = c + $(N)
+  a = c + N
   b = pid * (S * D)
-  d = pid < $(N)
+  d = pid < N
 }
 
 example (C : RegionName) (N S D : Nat) : (named C N S D).surfaceBody.drop 2 = [
@@ -155,13 +155,13 @@ The forms below were compared with Triton 3.7.1 one by one: 271 kernels, each
 with 23 integers at the edges of the integer types. -/
 
 /-- A signed scalar argument is an int32 tensor. -/
-def scalarArgument (n : Int) : ComputeKernel := triton {
+def scalarArgument (n : Int) : ComputeKernel := lowered_triton {
   r = $((VeriTile.Triton.DSL.CallValue.integer32 n : Int)) + 2147483647
 }
 
 /-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
 #guard_msgs (error) in
-def scalarArgumentOverflow (n : Int) : ComputeKernel := triton {
+def scalarArgumentOverflow (n : Int) : ComputeKernel := lowered_triton {
   r = $((VeriTile.Triton.DSL.CallValue.integer32 n : Int)) + 2147483648
 }
 
@@ -169,7 +169,8 @@ def scalarArgumentOverflow (n : Int) : ComputeKernel := triton {
 #guard_msgs (error) in
 def loopBoundOverflow : ComputeKernel := triton {
   pid = tl.program_id(0)
-  for q in range(pid + 2147483648) { r = q }
+  for q in range(pid + 2147483648):
+    r = q
 }
 
 /-- `/` checks the integer before both operands become floats. -/
@@ -252,9 +253,9 @@ int32 that must hold it. The divisor of `tl.cdiv` is checked at `div - 1`,
 which Triton computes beside the dividend. -/
 def namedOwnType (K : Nat) (D : Int) : ComputeKernel := triton {
   pid = tl.program_id(0)
-  a = tl.maximum(pid, $(K))
-  b = $(K)
-  c = tl.cdiv(pid, $((D : Int)))
+  a = tl.maximum(pid, K)
+  b = K
+  c = tl.cdiv(pid, D)
 }
 
 example (K : Nat) (D : Int) : (namedOwnType K D).surfaceBody.drop 1 =

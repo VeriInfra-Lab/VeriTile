@@ -1,5 +1,4 @@
 import VeriTile.Triton.DSL.Expansion.DType
-import VeriTile.Triton.DSL.RawSourceText
 import Lean
 
 /-! The types of the arguments of a kernel. Triton takes them from the call, so
@@ -92,39 +91,12 @@ partial def namePointers (names : List Name) (raw : Syntax) : MacroM Syntax := d
   | other => return other
 
 macro_rules
-  | `(triton ( $arguments:tritonArgument,* ) { $stmts:tritonStmt* }) => do
+  | `(lowered_triton ( $arguments:tritonArgument,* ) { $stmts:tritonStmt* }) => do
       let arguments := arguments.getElems
       let names := (arguments.toList.filter isPointerArgument).map fun pointer => pointer.raw[0].getId
       let stmts ← stmts.mapM fun st => return (⟨← namePointers names st.raw⟩ : TSyntax `tritonStmt)
       let body := (← argumentTypeStatements arguments) ++ stmts
-      `(triton { $body* })
-
-/-- Argument types and ports come with the call. A declaration written among
-the statements would be a line that Triton source does not have. -/
-partial def rejectWrittenDeclarations (raw : Syntax) : TermElabM Unit := do
-  if raw.getHeadInfo matches .original .. then
-    if let `(tritonStmt| tl.region $_:ident = $_:tritonDType $[, $_:ident = $_:tritonDType]*) := raw then
-      throwErrorAt raw "Triton has no `tl.region`: a pointer's element type comes from the call. \
-        Declare it before the body, `triton (X : *fp32) \{ … }`, or in the call signature"
-    if let `(tritonStmt| tl.param $_:ident : $_:tritonDType) := raw then
-      throwErrorAt raw "Triton has no `tl.param`: the type of a scalar argument comes from the call. \
-        Declare it before the body, `triton (n : i64) \{ … }`, or in the call signature"
-    if let `(tritonStmt| tl.ports inputs=[$_:term,*], outputs=[$_:term,*]) := raw then
-      throwErrorAt raw "Triton has no `tl.ports`: state the ports outside the body, \
-        `ComputeKernel.withPorts [X] [Y] <| triton (…) \{ … }`, or in the call signature"
-  for arg in raw.getArgs do rejectWrittenDeclarations arg
-
-/-- The lowerings write intermediate forms with names of their own. A kernel
-that wrote one would be text that Triton does not accept. -/
-partial def rejectInternalNames (raw : Syntax) : TermElabM Unit := do
-  -- A Lean term is not Triton source.
-  if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return
-  if raw.isAtom && raw.getHeadInfo matches .original .. then
-    if raw.getAtomVal == "true" then throwErrorAt raw "Triton source writes `True`, not `true`"
-    if raw.getAtomVal == "false" then throwErrorAt raw "Triton source writes `False`, not `false`"
-    if let some message := RawSourceText.internalName? raw.getAtomVal then
-      throwErrorAt raw "{message}"
-  for arg in raw.getArgs do rejectInternalNames arg
+      `(lowered_triton { $body* })
 
 /-- Two forms that are Python but not Triton 3.7.1: a member of a number,
 `(1.0).to(tl.float32)` (`'float' object has no attribute 'to'`), and the

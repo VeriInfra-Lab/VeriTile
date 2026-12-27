@@ -22,9 +22,9 @@ def prepare (stx : Syntax) : TermElabM Syntax := do
   let raw:=prepared.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok value=>pure (first value) | .error message=>throwErrorAt raw "{message}"
-  let `(triton { $body:tritonStmt* }):=parsed | throwError "complete tensor tuple source required"
+  let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete tensor tuple source required"
   let lowered : Array (TSyntax `tritonStmt) ← liftMacroM <| body.mapM fun st => return ⟨← shapes st.raw⟩
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (lowered.toList.map (PythonFullConstructors.render ·.raw))++"\n}")

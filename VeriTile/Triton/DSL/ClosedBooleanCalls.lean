@@ -172,10 +172,10 @@ def elaborateInvocation : TermElab := fun stx expected => do
     | .error message => throwError "{message}"
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed => liftMacroM (lowerBitcasts parsed)
     | .error message => throwError "{message}"
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   rejectWrites (booleans.map Prod.fst) parsed
   let names ← mkListLit (mkConst ``String) (booleans.map fun p => mkStrLit p.1.toString)
   let selected ← exprToSyntax (← mkAppM ``withoutBooleans #[profile,names])
