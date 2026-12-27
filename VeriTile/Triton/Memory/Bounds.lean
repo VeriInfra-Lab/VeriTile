@@ -295,7 +295,7 @@ def MemorySafe (bounds : RegionBounds) : Stmt → Prop
       value.MemorySafe bounds ∧
       mask.MemorySafe bounds ∧
       ∀ s, mem.ActiveAddressSafe bounds s (mask.Active s)
-  | .atomicRMW _ _ _ mem input extraInput mask _ =>
+  | .atomicRMW _ _ _ mem input extraInput mask _ _ =>
       mem.MemorySafe bounds ∧
       input.MemorySafe bounds ∧
       (match extraInput with

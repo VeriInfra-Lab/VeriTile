@@ -1069,16 +1069,15 @@ partial def hasConcreteRegionStorage (raw : Syntax) : Bool :=
   | some .real | none => raw.getArgs.any hasConcreteRegionStorage
   | some _ => Bool.true
 
-/-- Walk an expression and try to determine its root static-pointer
-region's declared dtype. Returns `some d` only when the expression is
-a static-ptr-add chain rooted in a region whose dtype is known via
-`regionDTypes` or whose chained-binding name is recorded in `ptrElems`. -/
-partial def rootedPtrDType (regionDTypes : RegionDTypes)
-    (ptrElems : PtrElems) :
-    TSyntax `tritonExpr → Option DInfo := fun stx =>
+/-- Walk a pointer expression to its root and read a property of it: `typed`
+for a Lean term in braces, `named` for a region or a pointer variable. The
+result is `none` when the expression is not a chain of offsets from such a
+root. -/
+partial def rootedPointer {β : Type} (typed : TSyntax `term → Option β)
+    (named : String → Option β) : TSyntax `tritonExpr → Option β := fun stx =>
   match stx with
-  | `(tritonExpr| $($r:term)) => typedRegionTermDType? r
-  | `(tritonExpr| ($e:tritonExpr)) => rootedPtrDType regionDTypes ptrElems e
+  | `(tritonExpr| $($r:term)) => typed r
+  | `(tritonExpr| ($e:tritonExpr)) => rootedPointer typed named e
   -- Layout hints preserve pointer element storage, including through aliases.
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$_:tritonExpr,*]))
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
@@ -1089,25 +1088,18 @@ partial def rootedPtrDType (regionDTypes : RegionDTypes)
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $_align:tritonExpr))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $_align:tritonExpr)) =>
-      rootedPtrDType regionDTypes ptrElems e
+      rootedPointer typed named e
   -- Advancing a block pointer changes its offsets, not its element storage.
   | `(tritonExpr| tl.advance($p:tritonExpr, [$_:tritonExpr,*]))
   | `(tritonExpr| tl.advance($p:tritonExpr, ($_:tritonExpr,*)))
   | `(tritonExpr| tl.advance($p:tritonExpr, $_:ident=($_:tritonExpr,*))) =>
-      rootedPtrDType regionDTypes ptrElems p
-  | `(tritonExpr| $r:ident) =>
-      let name := r.getId.toString
-      match lookupRegionDType regionDTypes name with
-      | some d => some d
-      | none =>
-          match List.find? (fun entry : String × DInfo => entry.1 == name) ptrElems with
-          | some entry => some entry.2
-          | none => none
+      rootedPointer typed named p
+  | `(tritonExpr| $r:ident) => named r.getId.toString
   | `(tritonExpr| $a:tritonExpr + $_:tritonExpr) =>
-      rootedPtrDType regionDTypes ptrElems a
+      rootedPointer typed named a
   -- Subtracting an offset keeps the pointer's element type.
   | `(tritonExpr| $a:tritonExpr - $_:tritonExpr) =>
-      rootedPtrDType regionDTypes ptrElems a
+      rootedPointer typed named a
   -- `tl.make_block_ptr(base=…)`: a block pointer knows its element type —
   -- it is the base region's. Recursing on the base lets `tl.load(bp, …)`
   -- through a block-ptr register default to the base's element dtype (the
@@ -1116,19 +1108,61 @@ partial def rootedPtrDType (regionDTypes : RegionDTypes)
   | `(tritonExpr| tl.make_block_ptr($p:tritonExpr, $_:ident=$base:tritonExpr,
         $_:ident=[$_:tritonExpr,*], $_:ident=[$_:tritonExpr,*],
         $_:ident=[$_:tritonExpr,*], $_:ident=[$_:tritonExpr,*])) =>
-      match rootedPtrDType regionDTypes ptrElems p with
+      match rootedPointer typed named p with
       | some d => some d
-      | none => rootedPtrDType regionDTypes ptrElems base
+      | none => rootedPointer typed named base
   | `(tritonExpr| tl.make_block_ptr($_:ident=$base:tritonExpr,
         $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*),
         $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*),
         $_:ident=($_:num,*))) =>
-      rootedPtrDType regionDTypes ptrElems base
+      rootedPointer typed named base
   | `(tritonExpr| tl.make_block_ptr($_:ident=$base:tritonExpr,
         $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*),
         $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*))) =>
-      rootedPtrDType regionDTypes ptrElems base
+      rootedPointer typed named base
   | _ => none
+
+/-- The declared element dtype of the root of a pointer expression. It is
+known when the root region is in `regionDTypes` or the root variable is
+recorded in `ptrElems`. -/
+def rootedPtrDType (regionDTypes : RegionDTypes) (ptrElems : PtrElems) :
+    TSyntax `tritonExpr → Option DInfo :=
+  rootedPointer typedRegionTermDType? fun name =>
+    match lookupRegionDType regionDTypes name with
+    | some d => some d
+    | none => (List.find? (fun entry : String × DInfo => entry.1 == name) ptrElems).map (·.2)
+
+/-- The keys that record an integer element type, with the signedness and the
+width each one records. -/
+private def integerKeys (name : String) : List (String × Bool × Nat) :=
+  [8, 16, 32, 64].flatMap fun width =>
+    [(signedKey width name, Bool.true, width), (unsignedKey width name, Bool.false, width)]
+
+/-- The signedness and width of the integer element type a pointer expression
+points to. `DInfo` keeps only the carrier, so the declaration of the root region
+gives them, and the entry recorded beside each pointer variable. -/
+def pointerIntegerType? (regionDTypes : RegionDTypes) (ptrElems : PtrElems)
+    (pointer : TSyntax `tritonExpr) : Option (Bool × Nat) :=
+  let recorded (name key : String) : Option (Bool × Nat) :=
+    ((integerKeys name).find? (·.1 == key)).map (·.2)
+  let named (name : String) : Option (Option (Bool × Nat)) :=
+    if (lookupRegionDType regionDTypes name).isSome then
+      some (regionDTypes.findSome? fun entry => recorded name entry.1)
+    else ptrElems.findSome? fun entry =>
+      if entry.1 == name then some none else (recorded name entry.1).map some
+  (rootedPointer (fun _ => none) named pointer).join
+
+/-- Record the element dtype of a pointer variable, and before it the key of
+its integer element type. -/
+private def bindPointer (regionDTypes : RegionDTypes) (acc : PtrElems) (name : String)
+    (pointer : TSyntax `tritonExpr) : PtrElems :=
+  match rootedPtrDType regionDTypes acc pointer with
+  | none => acc
+  | some d =>
+      match pointerIntegerType? regionDTypes acc pointer with
+      | some (signed, width) =>
+          ((if signed then signedKey else unsignedKey) width name, d) :: (name, d) :: acc
+      | none => (name, d) :: acc
 
 mutual
 
@@ -1140,13 +1174,9 @@ private partial def ptrElemsFromStmt (regionDTypes : RegionDTypes)
     (acc : PtrElems) (stx : TSyntax `tritonStmt) : PtrElems :=
   match stx with
   | `(tritonStmt| $i:ident := $e:tritonExpr) =>
-      match rootedPtrDType regionDTypes acc e with
-      | some d => (i.getId.toString, d) :: acc
-      | none => acc
+      bindPointer regionDTypes acc i.getId.toString e
   | `(tritonStmt| $i:ident = $e:tritonExpr) =>
-      match rootedPtrDType regionDTypes acc e with
-      | some d => (i.getId.toString, d) :: acc
-      | none => acc
+      bindPointer regionDTypes acc i.getId.toString e
   | `(tritonStmt| tl.for $_:ident in $($_:term) { $stmts:tritonStmt* }) =>
       ptrElemsFromStmts regionDTypes acc stmts.toList
   | `(tritonStmt| tl.for $_:ident in $_:num { $stmts:tritonStmt* }) =>

@@ -13,7 +13,7 @@ private def ptr : Op .blockPtr [2] :=
 theorem real_unspecified (s : BlockState) :
     (evalOp (.load .real (.blockPtr ptr [0]) .none .unspecified) s).map
       (fun v => (v.data (0, PUnit.unit), v.data (1, PUnit.unit))) =
-      some ((s.readMem "x" 9), Ext.fin (s.undef "x" 11)) := by
+      some ((s.readMem "x" 9), s.undef "x" 11) := by
   simp [evalOp, ptr, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.paddingValue,
     BlockState.unspecifiedValue]
 
@@ -27,14 +27,15 @@ theorem nan_ignores_oracle (s : BlockState) :
       (fun v => (v.data (0, PUnit.unit), v.data (1, PUnit.unit))) =
       some ((s.readMem "x" 9), Ext.nan) := by
   simp [evalOp, ptr, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.paddingValue,
-    BlockState.nanCarrier]
+    BlockState.nanValue]
 
-/-- An integer lane has no NaN: it reads zero. -/
-theorem nan_integer_is_zero (s : BlockState) :
+/-- An integer lane has no NaN, and Triton rejects the option there: the lane is
+unspecified, not a number the option names. -/
+theorem nan_integer_is_unspecified (s : BlockState) :
     (evalOp (.load .int (.blockPtr ptr [0]) .none .nan) s).map
-      (fun v => v.data (1, PUnit.unit)) = some 0 := by
+      (fun v => v.data (1, PUnit.unit)) = some (s.unspecifiedValue .int "x" 11) := by
   simp [evalOp, ptr, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.paddingValue,
-    BlockState.nanCarrier, BlockState.defaultCarrier]
+    BlockState.nanValue]
 
 theorem unchecked_reads_ignore_padding (s : BlockState) (padding : PaddingOption) :
     (evalOp (.load .real (.blockPtr ptr []) .none padding) s).map
@@ -43,11 +44,11 @@ theorem unchecked_reads_ignore_padding (s : BlockState) (padding : PaddingOption
 
 theorem rounding_model_keeps_unspecified (R : RoundingModel) (s : BlockState) :
     (evalOpR R (.load .real (.blockPtr ptr [0]) .none .unspecified) s).map
-      (fun v => v.data (1, PUnit.unit)) = some (Ext.fin (s.undef "x" 11)) := by
+      (fun v => v.data (1, PUnit.unit)) = some (s.undef "x" 11) := by
   simp [evalOpR, ptr, Tile.blockLanesValid_iff, TileShape.indexToList, BlockState.paddingValue,
     BlockState.unspecifiedValue]
 
-theorem nonzero_oracle_changes_tail (s : BlockState) (hu : s.undef "x" 11 = 7) :
+theorem nonzero_oracle_changes_tail (s : BlockState) (hu : s.undef "x" 11 = .fin 7) :
     evalOp (.load .real (.blockPtr ptr [0]) .none .unspecified) s ≠
       evalOp (.load .real (.blockPtr ptr [0]) .none .zero) s := by
   intro h

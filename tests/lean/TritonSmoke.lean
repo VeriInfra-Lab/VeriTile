@@ -1293,7 +1293,7 @@ example : evalOp
       (MaskOpt.mask
         (Op.lt ComparableDType.nat Broadcast.nil (Op.constNat 0) (Op.constNat 0))))
     { mem := fun _ _ => 100, regs := fun _ _ _ => none
-    , pids := fun _ => 0, undef := fun _ _ => 42 }
+    , pids := fun _ => 0, undef := fun _ _ => .fin 42 }
     = some (Tile.scalar (Ext.fin (42 : ℝ) : Ext)) := by
   simp only [evalOp]
   rfl
@@ -1302,10 +1302,10 @@ example : evalOp
 example :
     let s1 : BlockState :=
       { mem := fun _ _ => 0, regs := fun _ _ _ => none
-      , pids := fun _ => 0, undef := fun _ _ => 42 }
+      , pids := fun _ => 0, undef := fun _ _ => .fin 42 }
     let s2 : BlockState :=
       { mem := fun _ _ => 0, regs := fun _ _ _ => none
-      , pids := fun _ => 0, undef := fun _ _ => 99 }
+      , pids := fun _ => 0, undef := fun _ _ => .fin 99 }
     let maskFalse : Op .bool [] :=
       Op.lt ComparableDType.nat Broadcast.nil (Op.constNat 0) (Op.constNat 0)
     evalOp (Op.load .real (MemAccess.region "X" (Op.constNat 0)) (MaskOpt.mask maskFalse)) s1

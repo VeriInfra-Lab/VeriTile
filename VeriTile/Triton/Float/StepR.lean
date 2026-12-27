@@ -233,11 +233,11 @@ noncomputable def stepStmtR (R : MachineModel) : Stmt → BlockState → Option 
                       atomicStep acc bp.region (bp.address idx).toNat i
                     else some acc) s
               else none
-  | .atomicRMW op dtype shape mem input extraInput mask dest, s =>
+  | .atomicRMW op dtype shape mem input extraInput mask dest resultType, s =>
       -- Deliberate delegation: RMW writes are exact cell replacements even in
       -- the base semantics (`writeCell`), and RMW inputs evaluate under the
       -- trivial model in Phase A. See the module docstring.
-      stepStmt (.atomicRMW op dtype shape mem input extraInput mask dest) s
+      stepStmt (.atomicRMW op dtype shape mem input extraInput mask dest resultType) s
   | .forLoop idx n body, s =>
       stepForLoopAuxR R idx 0 n body s
   | .forRange idx start stop step body, s =>
@@ -419,7 +419,7 @@ theorem stepStmtR_triv : ∀ (st : Stmt) (s : BlockState),
       cases mem <;> cases mask <;>
         simp only [stepStmtR, stepStmt, evalOpR_triv, BlockState.writeMemTypedR_triv,
           IntMode.atomicFit?_exact]
-  | .atomicRMW op dtype shape mem input extraInput mask dest, s => by
+  | .atomicRMW op dtype shape mem input extraInput mask dest resultType, s => by
       simp only [stepStmtR]
   | .forLoop idx n body, s => by
       simp only [stepStmtR, stepStmt, stepForLoopAuxR_triv idx 0 n body s]

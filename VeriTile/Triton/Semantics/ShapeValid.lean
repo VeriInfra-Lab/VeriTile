@@ -350,7 +350,7 @@ def ShapesValid : Stmt → Prop
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ value.ShapesValid ∧ mask.ShapesValid
   | .atomicAdd _ shape mem value mask _ =>
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ value.ShapesValid ∧ mask.ShapesValid
-  | .atomicRMW _ _ shape mem input extraInput mask _ =>
+  | .atomicRMW _ _ shape mem input extraInput mask _ _ =>
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ input.ShapesValid ∧
       (match extraInput with
         | none => True
@@ -419,7 +419,7 @@ def ShapesValid : ComputeStmt → Prop
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ value.ShapesValid ∧ mask.ShapesValid
   | .atomicAdd _ shape mem value mask _ =>
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ value.ShapesValid ∧ mask.ShapesValid
-  | .atomicRMW _ _ shape mem input extraInput mask _ =>
+  | .atomicRMW _ _ shape mem input extraInput mask _ _ =>
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ input.ShapesValid ∧
       (match extraInput with
         | none => True

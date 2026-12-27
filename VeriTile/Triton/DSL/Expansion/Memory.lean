@@ -243,6 +243,7 @@ partial def expandLoad (expandExpr : ExprExpander)
   let mut dtype? : Option DInfo := none
   -- The storage type as written; it names the integer width, which `dtype?` does not.
   let mut storage? : Option (TSyntax `tritonDType) := none
+  let mut elementType? : Option IntegerType := none
   let mut boundaryCheck? : Option (TSyntax `term) := none
   let mut boundaryAxes : List Nat := []
   let mut paddingOption? : Option String := none
@@ -289,6 +290,8 @@ partial def expandLoad (expandExpr : ExprExpander)
           Macro.throwError ("tl.load: cache modifier `" ++ modifier.getString ++ "` is not supported; Triton rejects this")
     | `(tritonMemKwarg| volatile=True) | `(tritonMemKwarg| volatile=False) =>
         pure ()
+    | `(tritonMemKwarg| tl.__element_type=$dt:tritonDType) =>
+        elementType? := dtypeIntegerType? dt
     | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
         unless name.getId.getString! == "dtype" do
           Macro.throwError
@@ -328,8 +331,25 @@ partial def expandLoad (expandExpr : ExprExpander)
       (shape : SInfo) (block : Bool) : MacroM EOut := do
     if !block && paddingOption?.any (fun value => !value.isEmpty) then
       Macro.throwError "tl.load: nonempty `padding_option` requires a block pointer"
-    -- Ordinary pointer loads do not use padding. Retain their existing AST.
-    let loadPadding ← if block then pure padding else `(PaddingOption.zero)
+    -- A lane that reads no memory holds an unspecified value of the element
+    -- type: a masked-off lane without `other`, and a lane of a block pointer
+    -- outside its tensor without padding. An integer load records the type.
+    let undefinedLane := match mask with
+      | `(MaskOpt.mask $_) => Bool.true
+      | _ => block && boundaryCheck?.isSome && paddingOption?.all (·.isEmpty)
+    let integerType? : Option IntegerType :=
+      if !undefinedLane || ![DInfo.int, .int8, .int32, .nat].contains outDType then none
+      else elementType? <|> storage?.bind dtypeIntegerType? <|>
+        match outDType with
+        | .int8 => some (.tensor Bool.true 8)
+        | .int32 => some (.tensor Bool.true 32)
+        | _ => none
+    let loadPadding ← match integerType? with
+      | some (.tensor signed width) => do
+          let type ← intTypeTerm signed width
+          `(PaddingOption.unspecifiedInt $type)
+      -- Any other load of an ordinary pointer has no use for the option.
+      | _ => if block then pure padding else `(PaddingOption.zero)
     if block && paddingOption? == some "nan" &&
         !([DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].contains outDType) then
       Macro.throwError "tl.load: padding option `nan` is not supported for integer block pointers; Triton rejects this"

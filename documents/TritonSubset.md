@@ -1606,8 +1606,8 @@ Supported stores:
   defined. `old = tl.atomic_xchg(P, v, mask=m)` therefore gives `old` the
   cell's previous value where `m` holds and an unspecified value elsewhere,
   drawn from the same oracle as a masked `tl.load` without `other`; a proof
-  can use `old` only where `m` holds. An unspecified integer lane is not
-  known to fit its element type. `tl.atomic_cas` has no `mask` keyword in
+  can use `old` only where `m` holds. An unspecified integer lane is known
+  only to fit its element type. `tl.atomic_cas` has no `mask` keyword in
   Triton and none in the DSL. `sem` and `scope` are accepted on both, with or
   without a returned value, and do not change a value.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
@@ -1869,7 +1869,9 @@ only on block-pointer `tl.load` / `tl.store`; it cannot be mixed with `mask` or
 [an undefined value](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L2181),
 an omitted or empty option gives out-of-bounds lanes the state's unspecified
 value (`PaddingOption.unspecified`), not zero; `"zero"` gives zero and `"nan"`
-gives NaN (rejected on an integer element type, as Triton rejects it). The flat-memory bridge (`FlattenOk`) excludes `"nan"` padding. A masked pointer load without `other` likewise
+gives NaN (rejected on an integer element type, as Triton rejects it). On an
+integer element type the unspecified value lies in the range of the type
+(`PaddingOption.unspecifiedInt`). The flat-memory bridge (`FlattenOk`) excludes `"nan"` padding. A masked pointer load without `other` likewise
 leaves masked-off lanes unspecified, on every element type.
 
 The executable checker rejects block-pointer metadata rank mismatches
@@ -1886,12 +1888,18 @@ Masked load semantics:
 - If `mask` is false and `other` is supplied, return `other`.
 - If `mask` is false and `other` is omitted, Triton leaves the value
   undefined, on every element type. The lane then holds an unspecified value
-  of the state (`BlockState.unspecifiedValue`): a real number, an integer or a
-  Bool, never known to be 0. An i1 pointer loads a byte and compares it with 0,
-  so its undefined lane is either truth value. An unspecified integer is not
-  known to fit its element type; that adds values Triton cannot give, so what
-  holds for all of them holds in Triton. `io ⊨[M] f` holds for every value of
-  these lanes (`tests/lean/UndefinedLoadLanes.lean`).
+  of the state (`BlockState.undef`, read by `BlockState.unspecifiedValue`),
+  never known to be 0: a real number, an infinity or NaN for a float, an
+  integer in the range of the element type, or a Bool. An i1 pointer loads a
+  byte and compares it with 0, so its undefined lane is either truth value. A
+  real number in a float lane is not known to be representable in the element
+  type; what holds for all of them holds in Triton. An integer load that
+  leaves a lane undefined records its element type
+  (`PaddingOption.unspecifiedInt type`), and so does a masked integer atomic
+  whose result is used. The value depends on the signed address of the lane,
+  so two lanes before the buffer are not known to agree. `io ⊨[M] f` holds for
+  every value of these lanes (`tests/lean/UndefinedLoadLanes.lean`,
+  `tests/lean/UndefinedValueRange.lean`).
 
 Masked store semantics:
 
@@ -2495,9 +2503,9 @@ rejected, not ignored.
   to a lane before the tensor that no check removes has no value.
 - **Two reads of one undefined lane.** A masked load without `other` and a
   block-pointer load outside its tensor give an unspecified value that depends
-  on the address, so the same lane loaded twice has the same value, and an
-  unspecified float is a real number, not an infinity or NaN. Triton promises
-  neither. A theorem may use both, for example that such a float times 0 is 0.
+  on the buffer and the signed address, so the same lane loaded twice has the
+  same value. Triton does not promise it. A theorem may use it, for example
+  that two such integer loads differ by 0.
   *Why:* the undefined values are a function of the state, so that a kernel has
   one result.
 - **Undefined lanes under the internal lemmas.** `io ⊨[M] f` and the lemmas

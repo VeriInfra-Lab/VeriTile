@@ -16,7 +16,7 @@ def job (body : List Stmt) (clear zero : Bool := false) : PreparedAlgorithmInvoc
   clearRegisters := clear
   zeroUndef := zero
 def seed : BlockState :=
-  ({(default : BlockState) with undef:=fun _ _=>7}).setReg "arg" .real [] (Tile.scalar (Ext.fin (3 : ℝ)))
+  ({(default : BlockState) with undef:=fun _ _=>.fin 7}).setReg "arg" .real [] (Tile.scalar (Ext.fin (3 : ℝ)))
 def copyReg : List Stmt := [.assign .real [] "result" (.ref .real [] "arg")]
 def omitted : List Stmt :=
   [.assign .real [] "result" (.load .real (.region "x" (.constNat 0)) (.mask (.constBool false)) .unspecified)]

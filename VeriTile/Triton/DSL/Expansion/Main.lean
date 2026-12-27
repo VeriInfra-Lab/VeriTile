@@ -5406,6 +5406,92 @@ private partial def annotateDeclaredRegionLoads
       return (← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))).raw
   | _ => return raw
 
+/-- Write the integer element type of the pointer on each load that leaves a lane
+undefined: one with a mask and no `other`, and one of a block pointer with a
+boundary check and no padding. The statements of a block are left for their own
+expansion, where the pointer bindings are the ones in force there. -/
+private partial def annotateUndefinedLanes (regions : Inference.RegionDTypes)
+    (pointers : Inference.PtrElems) (raw : Syntax) : MacroM Syntax := do
+  let raw ← match raw with
+    | .node info kind args => do
+        let mut depth := 0
+        let mut out := #[]
+        for arg in args do
+          let token := if arg.isAtom then arg.getAtomVal.trimAscii.toString else ""
+          if token == "{" then depth := depth + 1
+          if token == "}" then depth := depth - 1
+          out := out.push (← if depth == 0 then annotateUndefinedLanes regions pointers arg
+            else pure arg)
+        pure (.node info kind out)
+    | other => pure other
+  let keyword? (p : TSyntax `tritonExpr) (mask : Option (TSyntax `tritonExpr))
+      (kwargs : TSyntaxArray `tritonMemKwarg) : MacroM (Option (TSyntax `tritonMemKwarg)) := do
+    let mut masked := mask.any (!isNoneMask ·)
+    let mut other := Bool.false
+    let mut checked := Bool.false
+    let mut padded := Bool.false
+    for kw in kwargs do
+      match kw with
+      | `(tritonMemKwarg| tl.__element_type=$_:tritonDType) => return none
+      | `(tritonMemKwarg| boundary_check=$_:term)
+      | `(tritonMemKwarg| boundary_check=($_:term))
+      | `(tritonMemKwarg| boundary_check=([$_:num,*] : $_:term))
+      | `(tritonMemKwarg| boundary_check=($_:num,*)) => checked := Bool.true
+      | `(tritonMemKwarg| padding_option=$value:str) => padded := !value.getString.isEmpty
+      | `(tritonMemKwarg| $_:ident = $_:tritonDType) => pure ()
+      | `(tritonMemKwarg| $name:ident = $value:tritonExpr) =>
+          match name.getId.eraseMacroScopes.toString with
+          | "mask" => masked := !isNoneMask value
+          | "other" => other := !isNoneMask value
+          | _ => pure ()
+      | _ => pure ()
+    unless (masked && !other) || (checked && !padded) do return none
+    let some (signed, width) := Inference.pointerIntegerType? regions pointers p | return none
+    let dt ← match signed, width with
+      | Bool.true, 8 => `(tritonDType| tl.int8)
+      | Bool.true, 16 => `(tritonDType| tl.int16)
+      | Bool.true, 32 => `(tritonDType| tl.int32)
+      | Bool.true, _ => `(tritonDType| tl.int64)
+      | Bool.false, 8 => `(tritonDType| tl.uint8)
+      | Bool.false, 16 => `(tritonDType| tl.uint16)
+      | Bool.false, 32 => `(tritonDType| tl.uint32)
+      | Bool.false, _ => `(tritonDType| tl.uint64)
+    return some (← `(tritonMemKwarg| tl.__element_type=$dt:tritonDType))
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      let some kw ← keyword? p (some mask) kwargs | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*))).raw
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
+      let some kw ← keyword? p none kwargs | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))).raw
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) =>
+      let some kw ← keyword? p (some mask) kwargs | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType))).raw
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) =>
+      let some kw ← keyword? p none kwargs | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType))).raw
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($target:ident)) =>
+      let some kw ← keyword? p (some mask) kwargs | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($target:ident))).raw
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($target:ident)) =>
+      let some kw ← keyword? p none kwargs | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($target:ident))).raw
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($base:ident.$field:ident)) =>
+      let some kw ← keyword? p (some mask) kwargs | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($base:ident.$field:ident))).raw
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($base:ident.$field:ident)) =>
+      let some kw ← keyword? p none kwargs | return raw
+      let kwargs := kwargs.push kw
+      return (← `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($base:ident.$field:ident))).raw
+  | _ => return raw
+
 /-- Triton 3.7.1's `load(pointer, mask, other, boundary_check, padding_option,
 cache_modifier, eviction_policy, volatile)` and `store(pointer, value, mask,
 boundary_check, cache_modifier, eviction_policy)` take no `dtype`: the
@@ -5847,12 +5933,26 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         | some m => do
             let m ← coerceShape m.term m.shape targetShape (opName ++ " mask")
             `(MaskOpt.mask $m)
-      let alg ←
-        `(Stmt.atomicRMW $opTerm $dt $sh $memTerm $inputTerm $extraAlgTerm
-            $maskTerm $destTerm)
-      let compute ←
-        `(ComputeStmt.atomicRMW $opTerm $dt $sh $memTerm
-            (ComputeExpr.alg $inputTerm) $extraComputeTerm $maskTerm $destTerm)
+      -- The value returned on a masked-off lane is an unspecified value of the
+      -- element type.
+      let integerType? : Option (Bool × Nat) :=
+        if mask'.isNone || dest.isNone ||
+            ![DInfo.int, .int8, .int32, .nat].contains input'.dtype then none
+        else Inference.pointerIntegerType? regionDTypes ptrElems p <|>
+          if input'.dtype == .int32 then some (Bool.true, 32) else none
+      let (alg, compute) ← match integerType? with
+        | none =>
+            pure (← `(Stmt.atomicRMW $opTerm $dt $sh $memTerm $inputTerm $extraAlgTerm
+                $maskTerm $destTerm),
+              ← `(ComputeStmt.atomicRMW $opTerm $dt $sh $memTerm
+                (ComputeExpr.alg $inputTerm) $extraComputeTerm $maskTerm $destTerm))
+        | some (signed, width) => do
+            let type ← intTypeTerm signed width
+            pure (← `(Stmt.atomicRMW $opTerm $dt $sh $memTerm $inputTerm $extraAlgTerm
+                $maskTerm $destTerm (Option.some $type)),
+              ← `(ComputeStmt.atomicRMW $opTerm $dt $sh $memTerm
+                (ComputeExpr.alg $inputTerm) $extraComputeTerm $maskTerm $destTerm
+                (Option.some $type)))
       let nextEnv :=
         match dest with
         | none => env
@@ -5997,7 +6097,14 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       if elem == .int && v'.dtype != .int then
         return ← `(tritonExpr| tl.cast($v:tritonExpr, tl.int64))
       return v
-    if width?.isSome then return ← unsignedStoredValue p v
+    if let some width := width? then
+      -- A written integer and a floating value are on the real carrier: they
+      -- are converted to the unsigned type.
+      let stored ← unsignedStoredValue p v
+      let stored' ← expandExpr env stored
+      unless [DInfo.real, .fp32, .bf16, .fp16, .f8e4, .f8e5].contains stored'.dtype do return stored
+      let target ← if width == 64 then `(tritonDType| tl.uint64) else `(tritonDType| tl.uint32)
+      return ← `(tritonExpr| tl.cast($stored:tritonExpr, $target:tritonDType))
     let v' ← expandExpr env v
     let integer := [DInfo.int, .int8, .int32, .nat, .bool].contains v'.dtype
     let floating := [DInfo.real, .fp32, .bf16, .fp16, .f8e4, .f8e5].contains v'.dtype
@@ -7813,6 +7920,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
         else pure ⟨← annotateIntegerCastTargets env regionDTypes ptrElems (← resolveShapes env st.raw)⟩
       if Inference.isRegionDirective st || st.raw.getKind == ``tritonCallSignature then
         return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts rest
+      let st : TSyntax `tritonStmt := ⟨← annotateUndefinedLanes regionDTypes ptrElems st.raw⟩
       checkLoopPointers regionDTypes ptrElems fpSource.regions fpPtrElems st
       -- A loop that assigns a signed value to a variable held as a natural
       -- number: the variable is converted before the loop. In Triton both

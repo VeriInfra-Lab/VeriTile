@@ -6,6 +6,7 @@ Expression evaluation for the typed Triton AST.
 
 import VeriTile.Triton.Semantics.Float8
 import VeriTile.Triton.Core.IntegerFit
+import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.Random.Values
 import VeriTile.Triton.Random.UniformValues
 import Batteries.Data.Nat.Bitwise
@@ -363,7 +364,16 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
         match mem with
         | .region region off => do
             let offsets ← evalOp off s
-            some fun i => (Region.cast region, offsets.data i, (Nat.cast (offsets.data i) : Int), true)
+            let address : TileIndex shape → Int ←
+              match mask with
+              | .mask _ =>
+                  match off.signedOffset? with
+                  | some z => do
+                      let integers ← evalOp z.op s
+                      some fun i => (z.base : Int) + integers.data (z.lane i)
+                  | none => some fun i => (offsets.data i : Int)
+              | _ => some fun i => (offsets.data i : Int)
+            some fun i => (Region.cast region, offsets.data i, address i, true)
         | .ptr ptr => do
             let ptrs ← evalOp ptr s
             let active : TileIndex shape → Bool ←
@@ -408,7 +418,7 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
             let (region, offset, address, ok) := addr i
             if masks.data i then
               if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region address
-            else if ok then s.unspecifiedValue dtype region address
+            else if ok then s.unspecifiedValue dtype region address padding.intType?
             else s.paddingValue dtype padding region address⟩
       | .maskOther mask other => do
           let masks ← evalOp mask s
@@ -416,6 +426,10 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
           some ⟨fun i => if masks.data i then read i else others.data i⟩
   | .natToReal a, s => return Tile.natToReal (← evalOp a s)
   | .intToReal a, s => return Tile.intToReal (← evalOp a s)
+termination_by op => sizeOf op
+decreasing_by all_goals first
+  | decreasing_tactic
+  | (rename_i z _; have := z.small; simp; omega)
 
 @[simp] theorem evalOp_programId (axis : Nat) (s : BlockState) :
     evalOp (.programId axis) s = some (Tile.scalar (s.pids axis)) := by
@@ -765,6 +779,40 @@ theorem evalOp_intFit_signed {shape : TileShape} {c : IntCheck} (h : c.ty.signed
       let vx ← evalOp x s
       some (Tile.transpose batch vx)) := by
   simp [evalOp]
+
+/-- The signed address of each lane of an offset, before the start of its
+buffer is refused. An offset that is not made from an integer has its own value
+`offsets`. -/
+noncomputable def Op.signedLanes (offset : Op .nat shape) (s : BlockState)
+    (offsets : Tile .nat shape) : Option (TileIndex shape → Int) :=
+  match offset.signedOffset? with
+  | some z => do
+      let integers ← evalOp z.op s
+      some fun i => (z.base : Int) + integers.data (z.lane i)
+  | none => some fun i => (offsets.data i : Int)
+
+theorem Op.signedLanes_congr (offset : Op .nat shape) {s t : BlockState}
+    (offsets : Tile .nat shape)
+    (h : ∀ z, offset.signedOffset? = some z → evalOp z.op s = evalOp z.op t) :
+    offset.signedLanes s offsets = offset.signedLanes t offsets := by
+  cases hz : offset.signedOffset? with
+  | none => simp only [Op.signedLanes, hz]
+  | some z => simp only [Op.signedLanes, hz, h z hz]
+
+/-- A masked load without `other` reads the kept lanes. The others are
+unspecified at their signed address. -/
+theorem evalOp_load_region_mask {dtype : TileDType} {shape : TileShape}
+    (region : Region dtype) (off : Op .nat shape) (mask : Op .bool shape)
+    (padding : PaddingOption) (s : BlockState) :
+    evalOp (.load dtype (.region region off) (.mask mask) padding) s = (do
+      let offsets ← evalOp off s
+      let address ← off.signedLanes s offsets
+      let masks ← evalOp mask s
+      some ⟨fun i => if masks.data i then
+          s.readMemValue dtype (Region.cast region) (offsets.data i)
+        else s.unspecifiedValue dtype (Region.cast region) (address i) padding.intType?⟩) := by
+  cases hz : off.signedOffset? <;>
+    simp only [evalOp, Op.signedLanes, hz, Option.bind_eq_bind, Option.bind_assoc, Option.bind_some, if_true]
 
 @[simp] theorem evalOp_load_region_none {dtype : TileDType} {shape : TileShape}
     (region : Region dtype) (offsets : Op .nat shape) (s : BlockState) :

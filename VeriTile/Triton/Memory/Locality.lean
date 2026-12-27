@@ -734,8 +734,9 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
           s₁.paddingValue dt padding r o = s₂.paddingValue dt padding r o :=
         BlockState.paddingValue_congr s₁ s₂ dt padding r o hag.undef
       have hsv (dt : TileDType) (r : RegionName) (o : Int) :
-          s₁.unspecifiedValue dt r o = s₂.unspecifiedValue dt r o :=
-        BlockState.paddingValue_congr s₁ s₂ dt .unspecified r o hag.undef
+          s₁.unspecifiedValue dt r o padding.intType? =
+            s₂.unspecifiedValue dt r o padding.intType? :=
+        BlockState.unspecifiedValue_congr s₁ s₂ dt _ (by rw [hag.undef])
       cases mem with
       | region r off =>
           cases mask with
@@ -760,15 +761,24 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                 memAccessActiveAddressSafe] at haddr
               have IHoff := evalOp_agreeOn bounds off s₁ s₂ hag hmsmem
               have IHm := evalOp_agreeOn bounds m s₁ s₂ hag hmsmask
+              have IHz : ∀ z, off.signedOffset? = some z → evalOp z.op s₁ = evalOp z.op s₂ :=
+                fun z hz =>
+                  have := z.small
+                  evalOp_agreeOn bounds z.op s₁ s₂ hag (Op.signedOffset?_safeAt hz hmsmem)
+              rw [evalOp_load_region_mask, evalOp_load_region_mask, IHoff, IHm]
               cases hoffs : evalOp off s₂ with
-              | none => simp [evalOp, IHoff, hoffs]
+              | none => rfl
               | some offs =>
+                  simp only [Option.bind_eq_bind, Option.bind_some]
+                  rw [off.signedLanes_congr offs IHz]
+                  cases hl : off.signedLanes s₂ offs with
+                  | none => rfl
+                  | some lanes =>
                   cases hm : evalOp m s₂ with
-                  | none => simp [evalOp, IHoff, hoffs, IHm, hm]
+                  | none => rfl
                   | some ms =>
-                      simp only [evalOp, IHoff, hoffs, IHm, hm]
+                      simp only [Option.bind_some]
                       refine congrArg some (Tile.ext fun i => ?_)
-                      simp only [reduceIte]
                       by_cases hact : ms.data i = true
                       · simp only [hact, if_true]
                         exact BlockState.readMemValue_congr d
@@ -972,6 +982,8 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                               simp only [hib, Bool.false_eq_true, if_false]
                           · simp only [Bool.not_eq_true] at hact
                             simp only [hact, Bool.false_eq_true, if_false]
+termination_by _ _ op => sizeOf op
+decreasing_by all_goals first | decreasing_tactic | (subst_eqs; simp; omega)
 
 /-! ## The atomicRMW statement
 
@@ -1105,13 +1117,13 @@ theorem rmwDispatch_agreeOn (bounds : RegionBounds) (op : RMWOp)
     {dtype : TileDType} {shape : TileShape} (mem : MemAccess dtype shape)
     (inputs : Tile dtype shape)
     (extraFn : Option (TileIndex shape → TileCarrier dtype))
-    (active : TileIndex shape → Bool) (s₁ s₂ : BlockState)
+    (active : TileIndex shape → Bool) (resultType : Option IntType) (s₁ s₂ : BlockState)
     (hag : s₁.AgreeOn bounds.Window s₂) (hmem : mem.SafeAt bounds s₁)
     (haddr : mem.ActiveAddressSafe bounds s₁ (fun i => active i = true)) :
     OptionRel (fun p₁ p₂ : BlockState × Tile dtype shape =>
         p₁.1.AgreeOn bounds.Window p₂.1 ∧ p₁.2 = p₂.2)
-      (rmwDispatch op mem inputs extraFn active s₁)
-      (rmwDispatch op mem inputs extraFn active s₂) := by
+      (rmwDispatch op mem inputs extraFn active s₁ resultType)
+      (rmwDispatch op mem inputs extraFn active s₂ resultType) := by
   cases mem with
   | region r off =>
       simp only [MemAccess.SafeAt] at hmem
@@ -1122,7 +1134,14 @@ theorem rmwDispatch_agreeOn (bounds : RegionBounds) (op : RMWOp)
       cases hoffs : evalOp off s₂ with
       | none => exact .none
       | some offs =>
-          simp only [BlockState.paddingValue_congr s₁ s₂ _ _ _ _ hag.undef]
+          simp only [Option.bind_eq_bind, Option.bind_some]
+          rw [off.signedLanes_congr offs fun z hz =>
+            evalOp_agreeOn bounds z.op s₁ s₂ hag (Op.signedOffset?_safeAt hz hmem)]
+          cases hl : off.signedLanes s₂ offs with
+          | none => exact .none
+          | some lanes =>
+          simp only [Option.bind_some, BlockState.unspecifiedValue_congr s₁ s₂ _ _
+            (congrFun (congrFun hag.undef _) _)]
           exact foldAtomicRMWIndices_agreeOn op _ _ _ _ _ _
             (TileShape.allIndices shape) s₁ s₂ _ hag
             (fun i _ hact => haddr offs (IHoff.trans hoffs) i hact)
@@ -1135,7 +1154,8 @@ theorem rmwDispatch_agreeOn (bounds : RegionBounds) (op : RMWOp)
       cases hps : evalOp p s₂ with
       | none => exact .none
       | some ps =>
-          simp only [BlockState.paddingValue_congr s₁ s₂ _ _ _ _ hag.undef, Option.bind_eq_bind,
+          simp only [BlockState.unspecifiedValue_congr s₁ s₂ _ _
+            (congrFun (congrFun hag.undef _) _), Option.bind_eq_bind,
             Option.bind_some]
           split_ifs with hvv
           swap
@@ -1152,7 +1172,8 @@ theorem rmwDispatch_agreeOn (bounds : RegionBounds) (op : RMWOp)
       cases hps : evalOp p s₂ with
       | none => exact .none
       | some ps =>
-          simp only [BlockState.paddingValue_congr s₁ s₂ _ _ _ _ hag.undef, Option.bind_eq_bind,
+          simp only [BlockState.unspecifiedValue_congr s₁ s₂ _ _
+            (congrFun (congrFun hag.undef _) _), Option.bind_eq_bind,
             Option.bind_some]
           split_ifs with hvv
           swap
@@ -1168,14 +1189,14 @@ theorem stepAtomicRMWRaw_agreeOn (bounds : RegionBounds) (op : RMWOp)
     {dtype : TileDType} {shape : TileShape} (mem : MemAccess dtype shape)
     (input : Op dtype shape) (extraInput : Option (Op dtype shape))
     (mask : MaskOpt dtype shape) (dest : Option RegName)
-    (s₁ s₂ : BlockState) (hag : s₁.AgreeOn bounds.Window s₂)
+    (resultType : Option IntType) (s₁ s₂ : BlockState) (hag : s₁.AgreeOn bounds.Window s₂)
     (hmem : mem.SafeAt bounds s₁) (hin : input.SafeAt bounds s₁)
     (hextra : extraInput.elim True (·.SafeAt bounds s₁))
     (hmask : mask.SafeAt bounds s₁)
     (haddr : mem.ActiveAddressSafe bounds s₁ (mask.Active s₁)) :
     OptionRel (BlockState.AgreeOn bounds.Window)
-      (stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s₁)
-      (stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s₂) := by
+      (stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s₁ resultType)
+      (stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s₂ resultType) := by
   have IHin := evalOp_agreeOn bounds input s₁ s₂ hag hin
   have hex := rmwExtras_agreeOn bounds extraInput s₁ s₂ hag hextra
   have hac := rmwActive_agreeOn bounds mask s₁ s₂ hag hmask
@@ -1190,22 +1211,22 @@ theorem stepAtomicRMWRaw_agreeOn (bounds : RegionBounds) (op : RMWOp)
           | none => exact .none
           | some active =>
               have hdisp := rmwDispatch_agreeOn bounds op mem inputs extraFn
-                active s₁ s₂ hag hmem
+                active resultType s₁ s₂ hag hmem
                 (haddr.mono fun i hi =>
                   rmwActive_active (hac.trans hacv) hi)
               show OptionRel (BlockState.AgreeOn bounds.Window)
-                ((rmwDispatch op mem inputs extraFn active s₁).bind
+                ((rmwDispatch op mem inputs extraFn active s₁ resultType).bind
                   fun p => rmwCommit dest p.1 p.2)
-                ((rmwDispatch op mem inputs extraFn active s₂).bind
+                ((rmwDispatch op mem inputs extraFn active s₂ resultType).bind
                   fun p => rmwCommit dest p.1 p.2)
-              cases h1 : rmwDispatch op mem inputs extraFn active s₁ with
+              cases h1 : rmwDispatch op mem inputs extraFn active s₁ resultType with
               | none =>
-                  cases h2 : rmwDispatch op mem inputs extraFn active s₂ with
+                  cases h2 : rmwDispatch op mem inputs extraFn active s₂ resultType with
                   | none => exact .none
                   | some p2 => rw [h1, h2] at hdisp; cases hdisp
               | some p1 =>
                   obtain ⟨s₁', returns₁⟩ := p1
-                  cases h2 : rmwDispatch op mem inputs extraFn active s₂ with
+                  cases h2 : rmwDispatch op mem inputs extraFn active s₂ resultType with
                   | none => rw [h1, h2] at hdisp; cases hdisp
                   | some p2 =>
                       obtain ⟨s₂', returns₂⟩ := p2
@@ -1228,27 +1249,27 @@ theorem stepAtomicRMW_agreeOn (bounds : RegionBounds) (op : RMWOp)
     {dtype : TileDType} {shape : TileShape} (mem : MemAccess dtype shape)
     (input : Op dtype shape) (extraInput : Option (Op dtype shape))
     (mask : MaskOpt dtype shape) (dest : Option RegName)
-    (s₁ s₂ : BlockState) (hag : s₁.AgreeOn bounds.Window s₂)
+    (resultType : Option IntType) (s₁ s₂ : BlockState) (hag : s₁.AgreeOn bounds.Window s₂)
     (hmem : mem.SafeAt bounds s₁) (hin : input.SafeAt bounds s₁)
     (hextra : extraInput.elim True (·.SafeAt bounds s₁))
     (hmask : mask.SafeAt bounds s₁)
     (haddr : mem.ActiveAddressSafe bounds s₁ (mask.Active s₁)) :
     OptionRel (BlockState.AgreeOn bounds.Window)
-      (stepAtomicRMW op dtype shape mem input extraInput mask dest s₁)
-      (stepAtomicRMW op dtype shape mem input extraInput mask dest s₂) := by
+      (stepAtomicRMW op dtype shape mem input extraInput mask dest s₁ resultType)
+      (stepAtomicRMW op dtype shape mem input extraInput mask dest s₂ resultType) := by
   have hraw := stepAtomicRMWRaw_agreeOn bounds op mem input extraInput mask
-    dest s₁ s₂ hag hmem hin hextra hmask haddr
+    dest resultType s₁ s₂ hag hmem hin hextra hmask haddr
   unfold stepAtomicRMW
   cases h1 : stepAtomicRMWRaw op dtype shape mem input extraInput mask
-      dest s₁ with
+      dest s₁ resultType with
   | none =>
       cases h2 : stepAtomicRMWRaw op dtype shape mem input extraInput mask
-          dest s₂ with
+          dest s₂ resultType with
       | none => exact .none
       | some t2 => rw [h1, h2] at hraw; cases hraw
   | some t1 =>
       cases h2 : stepAtomicRMWRaw op dtype shape mem input extraInput mask
-          dest s₂ with
+          dest s₂ resultType with
       | none => rw [h1, h2] at hraw; cases hraw
       | some t2 =>
           rw [h1, h2] at hraw
@@ -1663,11 +1684,11 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
                       (fun i _ hact => by
                         simp only [Bool.and_eq_true] at hact
                         exact (haddr.2 ps (IHp.trans hps) i ⟨ms, IHm.trans hm, hact.1⟩ hact.2).2))
-  | .atomicRMW op d sh mem input extra mask dest, s₁, s₂, hms, hag => by
+  | .atomicRMW op d sh mem input extra mask dest resultType, s₁, s₂, hms, hag => by
       simp only [Stmt.TraceSafe] at hms
       obtain ⟨hmem, hin, hextra, hmask, haddr⟩ := hms
       simp only [stepStmt]
-      exact stepAtomicRMW_agreeOn bounds op mem input extra mask dest s₁ s₂
+      exact stepAtomicRMW_agreeOn bounds op mem input extra mask dest resultType s₁ s₂
         hag hmem hin hextra hmask haddr
   | .forLoop idx n body, s₁, s₂, hms, hag => by
       simp only [Stmt.TraceSafe] at hms

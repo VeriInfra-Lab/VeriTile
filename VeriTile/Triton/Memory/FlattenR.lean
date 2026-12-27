@@ -299,6 +299,39 @@ private theorem mapM_data_flattenR {dtype : TileDType} (R : MachineModel) (A : F
           rw [mapM_data_flattenR R A s' s rest
             (fun off hoff => h off (List.mem_cons_of_mem _ hoff))]
 
+/-- The signed lanes of the translated offset are those of the source offset,
+shifted by `b`. -/
+theorem FlatAlloc.signedLanesR_shiftAdd (A : FlatAlloc) (R : MachineModel) {sh : TileShape} (b : Nat)
+    (off : Op .nat sh) (s : BlockState) (offsets : Tile .nat sh)
+    (h : ∀ z, off.signedOffset? = some z →
+      evalOpR R (A.flattenOp z.op) (A.flattenState s) = evalOpR R z.op s) :
+    (Op.add .nat (FlatAlloc.shiftBroadcast sh) (.constNat b) (A.flattenOp off) :
+        Op .nat sh).signedLanesR R (A.flattenState s) ⟨fun i => b + offsets.data i⟩
+      = (off.signedLanesR R s offsets).map fun lanes i => (b : Int) + lanes i := by
+  have hz := A.signedOffset?_flattenOp off
+  cases hs : off.signedOffset? with
+  | none =>
+      simp only [hs] at hz
+      simp [Op.signedLanesR, Op.signedOffset?, hs, hz]
+  | some z =>
+      simp only [hs] at hz
+      obtain ⟨small, hz⟩ := hz
+      have he := h z hs
+      cases hv : evalOpR R z.op s with
+      | none => simp [Op.signedLanesR, Op.signedOffset?, hs, hz, he, hv]
+      | some v =>
+          simp [Op.signedLanesR, Op.signedOffset?, hs, hz, he, hv,
+            FlatAlloc.shiftBroadcast_rightIndex, add_assoc]
+
+/-- Safety of an offset holds of the integer inside it. -/
+theorem Op.signedOffset?_safeAtR {d : TileDType} {sh : TileShape} {off : Op d sh}
+    {z : SignedOffset sh (sizeOf off)} {R : MachineModel} {bounds : RegionBounds} {s : BlockState} (hz : off.signedOffset? = some z)
+    (h : off.SafeAtR R bounds s) : z.op.SafeAtR R bounds s :=
+  Op.signedOffset?_induct (P := fun e => e.SafeAtR R bounds s)
+    (fun _ _ h => by simp only [Op.SafeAtR] at h; exact h.2)
+    (fun _ h => by simpa only [Op.SafeAtR] using h)
+    (fun _ _ _ h => by simp only [Op.SafeAtR] at h; exact h.2) off z hz h
+
 set_option maxHeartbeats 3200000 in
 /-- **Op-level bridge under `R`**: on the `FlattenOkR` fragment, evaluating
 the translated op with `evalOpR R` in the flattened state returns the
@@ -1336,21 +1369,30 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                 rw [evalOpR_flatten A hd hcov R m s hmsmask hokmask hu,
                   A.trTileFun_data (d := .bool) (by decide) (by decide),
                   Option.map_id, id_eq]
+              have IHz : ∀ z, off.signedOffset? = some z →
+                  evalOpR R (A.flattenOp z.op) (A.flattenState s) = evalOpR R z.op s := by
+                intro z hz
+                have := z.small
+                rw [evalOpR_flatten A hd hcov R z.op s
+                    (Op.signedOffset?_safeAtR hz hmsmem) (Op.signedOffset?_flattenOkR hz hokmem) hu,
+                  A.trTileFun_data (d := .int) (by decide) (by decide),
+                  Option.map_id, id_eq]
+              simp only [FlatAlloc.flattenAccess, FlatAlloc.flattenMask]
+              rw [evalOpR_load_region_mask, evalOpR_load_region_mask, evalOpR_shiftAdd, IHoff, IHm]
               cases hoffs : evalOpR R off s with
-              | none =>
-                  simp [FlatAlloc.flattenAccess, FlatAlloc.flattenMask, evalOpR,
-                    evalOpR_shiftAdd, IHoff, hoffs]
+              | none => rfl
               | some offs =>
+                  simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some]
+                  rw [A.signedLanesR_shiftAdd R _ off s offs IHz]
+                  cases hlanes : off.signedLanesR R s offs with
+                  | none => rfl
+                  | some lanes =>
                   cases hm : evalOpR R m s with
-                  | none =>
-                      simp [FlatAlloc.flattenAccess, FlatAlloc.flattenMask,
-                        evalOpR, evalOpR_shiftAdd, IHoff, hoffs, IHm, hm]
+                  | none => rfl
                   | some ms =>
-                      simp only [FlatAlloc.flattenAccess, FlatAlloc.flattenMask,
-                        evalOpR, evalOpR_shiftAdd, IHoff, hoffs, IHm, hm,
-                        Option.map_some]
+                      simp only [Option.map_some, Option.bind_some]
                       refine congrArg some (Tile.ext fun i => ?_)
-                      simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
+                      simp only [FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
                       by_cases hact : ms.data i = true
                       · have hbound : offs.data i < A.extent (Region.cast r) :=
                           haddr offs hoffs i ⟨ms, hm, hact⟩
@@ -1365,8 +1407,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           A.trCarrier_data hdt.1 hdt.2]
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        exact A.flattenState_unspecifiedValue hu hdt (Region.cast r)
-                          (by push_cast; rfl)
+                        exact A.flattenState_unspecifiedValue hu hdt (Region.cast r) rfl
           | maskOther m other =>
               simp only [Op.SafeAtR] at hms
               simp only [Op.FlattenOkR] at hok
@@ -1740,6 +1781,8 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           · simp only [Bool.not_eq_true] at hact
                             simp only [hact, Bool.false_eq_true, if_false]
                             rw [A.trCarrier_data hdt.1 hdt.2]
+termination_by _ _ op => sizeOf op
+decreasing_by all_goals first | decreasing_tactic | (subst_eqs; simp; omega)
 
 /-- Address-form children are safe at `s`. -/
 def MemAccess.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) :
@@ -1771,7 +1814,7 @@ def Stmt.TraceSafeR (R : MachineModel) (bounds : RegionBounds) : Stmt → BlockS
   | .atomicAdd _ _ mem val mask _, s =>
       mem.SafeAtR R bounds s ∧ val.SafeAtR R bounds s ∧ mask.SafeAtR R bounds s ∧
       mem.ActiveAddressSafeR R bounds s (mask.ActiveR R s)
-  | .atomicRMW _ _ _ mem input extra mask _, s =>
+  | .atomicRMW _ _ _ mem input extra mask _ _, s =>
       -- RMW delegates to the exact semantics, so its per-execution contract
       -- is the exact-side one (see `stepStmtR`'s deliberate delegation).
       mem.SafeAt bounds s ∧ input.SafeAt bounds s ∧
@@ -2641,7 +2684,7 @@ theorem stepStmtR_undef (R : MachineModel) : ∀ (st : Stmt) (s s' : BlockState)
                         = some s' := h
                     obtain rfl := Option.some_inj.mp h
                     exact foldl_guarded_writeR_undef ..
-  | .atomicRMW op d sh mem input extra mask dest, s, s', hok, h => by
+  | .atomicRMW op d sh mem input extra mask dest resultType, s, s', hok, h => by
       simp only [stepStmtR] at h
       -- RMW delegates to the exact semantics; the `FlattenOkR` clause for it
       -- is the exact-side one verbatim, so just respell it.
@@ -4004,10 +4047,10 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                         simp only [Bool.and_eq_true] at hi
                         exact (haddr ps hps i ⟨ms, hm, hi.1⟩ hi.2).1)]
                     · rfl
-  | .atomicRMW op d sh mem input extra mask dest, s, hms, hok, hu => by
+  | .atomicRMW op d sh mem input extra mask dest resultType, s, hms, hok, hu => by
       simp only [Stmt.TraceSafeR] at hms
       have h := A.stepStmt_flatten hd hcov
-        (.atomicRMW op d sh mem input extra mask dest) s
+        (.atomicRMW op d sh mem input extra mask dest resultType) s
         (by simp only [Stmt.TraceSafe]; exact hms)
         (by simp only [Stmt.FlattenOkR] at hok
             simp only [Stmt.FlattenOk]; exact hok) hu

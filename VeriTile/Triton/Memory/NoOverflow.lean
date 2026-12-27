@@ -330,7 +330,7 @@ theorem Stmt.traceSafeR_strict {bounds : RegionBounds} : ∀ (st : Stmt) (s : Bl
       rw [Stmt.TraceSafe] at hs; rw [Stmt.FlattenOk.eq_def] at hf; rw [Stmt.TraceSafeR]
       exact ⟨mem.safeAtR_strict hf.1 hs.1, Op.safeAtR_strict val s hs.2.1 hf.2.1,
         mask.safeAtR_strict hf.2.2 hs.2.2.1, MemAccess.activeAddressSafeR_strict hs.2.2.2⟩
-  | .atomicRMW _ _ _ _ _ _ _ _, s, hs, _ => by
+  | .atomicRMW _ _ _ _ _ _ _ _ _, s, hs, _ => by
       rw [Stmt.TraceSafe] at hs; rw [Stmt.TraceSafeR]
       exact hs
   | .forLoop idx n body, s, hs, hf => by

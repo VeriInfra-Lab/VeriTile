@@ -321,6 +321,9 @@ syntax "cache_modifier=" str : tritonMemKwarg
 syntax "sem=" str : tritonMemKwarg
 syntax "scope=" str : tritonMemKwarg
 syntax "volatile=True" : tritonMemKwarg
+/-- The integer element type of the pointer, on a load that leaves a lane
+undefined. The expansion writes it; a source does not. -/
+syntax "tl.__element_type=" tritonDType : tritonMemKwarg
 syntax "volatile=False" : tritonMemKwarg
 
 syntax "axis" "=" num : tritonReduceKwarg

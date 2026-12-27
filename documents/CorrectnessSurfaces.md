@@ -52,9 +52,12 @@ says that the kernel
 - leaves `f` in its output window;
 - leaves every other cell as it was, scratch windows excepted.
 
-It holds for every value of the lanes Triton leaves undefined, such as the
-masked-off lanes of a load without `other`. A kernel whose output depends on
-such a lane satisfies no `f`.
+It holds for every value the element type allows in the lanes Triton leaves
+undefined, such as the masked-off lanes of a load without `other`: a float lane
+may be NaN or infinite, and an integer lane stays in the range of its type. A
+kernel whose output changes with such a lane satisfies no `f`. The one
+assumption is that two loads of the same undefined lane agree
+([TritonSubset.md](TritonSubset.md)).
 
 The buffers may be exactly as long as the windows of `io`, so a kernel that
 reads one element more does not satisfy it, even when it drops the value

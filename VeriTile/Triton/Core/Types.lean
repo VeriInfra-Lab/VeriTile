@@ -13,15 +13,71 @@ namespace VeriTile.Triton
 /-- Symbolic name for a register (scalar or tile variable). -/
 abbrev RegName := String
 
-/-- Padding behavior for out-of-bounds block-pointer loads. -/
+/-- A Triton integer type: its signedness and bit width (8, 16, 32 or 64). -/
+structure IntType where
+  signed : Bool
+  width : Nat
+  deriving DecidableEq, Repr
+
+namespace IntType
+
+abbrev i8 : IntType := ⟨Bool.true, 8⟩
+abbrev i16 : IntType := ⟨Bool.true, 16⟩
+abbrev i32 : IntType := ⟨Bool.true, 32⟩
+abbrev i64 : IntType := ⟨Bool.true, 64⟩
+abbrev u8 : IntType := ⟨Bool.false, 8⟩
+abbrev u16 : IntType := ⟨Bool.false, 16⟩
+abbrev u32 : IntType := ⟨Bool.false, 32⟩
+abbrev u64 : IntType := ⟨Bool.false, 64⟩
+
+/-- The least value of the type. -/
+def lo (t : IntType) : Int := if t.signed then -(2 ^ (t.width - 1) : Int) else 0
+
+/-- The greatest value of the type. -/
+def hi (t : IntType) : Int := if t.signed then 2 ^ (t.width - 1) - 1 else 2 ^ t.width - 1
+
+/-- The value `v` keeps in this type: its low `width` bits, read as signed or
+unsigned. Opaque, so that the kernel never unfolds the modular formula on a
+symbolic value (that adds a literal such as 2^31 one successor at a time);
+`wrap_def` states it. -/
+opaque wrapImpl : { f : IntType → Int → Int // f = fun t v =>
+    if t.signed then (v + 2 ^ (t.width - 1)) % 2 ^ t.width - 2 ^ (t.width - 1)
+    else v % 2 ^ t.width } := ⟨_, rfl⟩
+
+@[inherit_doc wrapImpl] def wrap (t : IntType) (v : Int) : Int := wrapImpl.1 t v
+
+theorem wrap_def (t : IntType) (v : Int) : t.wrap v =
+    if t.signed then (v + 2 ^ (t.width - 1)) % 2 ^ t.width - 2 ^ (t.width - 1)
+    else v % 2 ^ t.width := by
+  rw [wrap, wrapImpl.2]
+
+end IntType
+
+/-- What a load gives on a lane that reads no memory: a lane of a block pointer
+outside its tensor, and a lane the mask turns off when the load has no `other`.
+On the second kind `zero` and `nan` say nothing, and the lane is unspecified. -/
 inductive PaddingOption where
   | zero
   /-- An omitted or empty Triton padding option uses unspecified values. -/
   | unspecified
-  /-- `padding_option="nan"`: a floating lane reads NaN. An integer or boolean
-  lane has no NaN and reads zero. -/
+  /-- An unspecified value of an integer element type. -/
+  | unspecifiedInt (type : IntType)
+  /-- `padding_option="nan"`: a floating lane reads NaN. Triton rejects the
+  option on an integer element type; such a lane is unspecified. -/
   | nan
   deriving DecidableEq, Repr
+
+/-- The integer element type the option records. -/
+def PaddingOption.intType? : PaddingOption → Option IntType
+  | .unspecifiedInt type => some type
+  | _ => none
+
+@[simp] theorem PaddingOption.intType?_zero : PaddingOption.zero.intType? = none := rfl
+@[simp] theorem PaddingOption.intType?_unspecified :
+    PaddingOption.unspecified.intType? = none := rfl
+@[simp] theorem PaddingOption.intType?_unspecifiedInt (type : IntType) :
+    (PaddingOption.unspecifiedInt type).intType? = some type := rfl
+@[simp] theorem PaddingOption.intType?_nan : PaddingOption.nan.intType? = none := rfl
 
 /--
 Triton block-local value type.

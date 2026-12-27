@@ -58,31 +58,31 @@ noncomputable def rmwActive {dtype : TileDType} {shape : TileShape}
 
 /-- Dispatch the RMW fold over the three address forms. A lane the mask
 leaves out is not exchanged; the value returned for it is the state's
-unspecified value at that lane's address, as for a masked load without
-`other`. -/
+unspecified value of `resultType` at that lane's signed address, as for a
+masked load without `other`. -/
 noncomputable def rmwDispatch
     (op : RMWOp) {dtype : TileDType} {shape : TileShape}
     (mem : MemAccess dtype shape)
     (inputs : Tile dtype shape)
     (extraFn : Option (TileIndex shape → TileCarrier dtype))
-    (active : TileIndex shape → Bool) (s : BlockState) :
+    (active : TileIndex shape → Bool) (s : BlockState)
+    (resultType : Option IntType := none) :
     Option (BlockState × Tile dtype shape) :=
   match mem with
   | .region region off => do
       let offsets ← evalOp off s
+      let address ← off.signedLanes s offsets
       foldAtomicRMWIndices op (fun _ => Region.cast region)
         (fun i => offsets.data i) (fun i => inputs.data i) extraFn active
         (TileShape.allIndices shape) s
-        (fun i => s.paddingValue dtype .unspecified (Region.cast region)
-          (Nat.cast (offsets.data i)))
+        (fun i => s.unspecifiedValue dtype (Region.cast region) (address i) resultType)
   | .ptr ptr => do
       let ptrs ← evalOp ptr s
       if ptrs.ptrLanesValid active then
         foldAtomicRMWIndices op (fun i => (ptrs.data i).1)
           (fun i => (ptrs.data i).2.toNat) (fun i => inputs.data i) extraFn active
           (TileShape.allIndices shape) s
-          (fun i => s.paddingValue dtype .unspecified (ptrs.data i).1
-            (ptrs.data i).2)
+          (fun i => s.unspecifiedValue dtype (ptrs.data i).1 (ptrs.data i).2 resultType)
       else none
   | .blockPtr ptr boundaryCheck => do
       let ptrs ← evalOp ptr s
@@ -95,8 +95,8 @@ noncomputable def rmwDispatch
             active i && (ptrs.data i).inBounds (TileShape.indexToList shape i)
               boundaryCheck)
           (TileShape.allIndices shape) s
-          (fun i => s.paddingValue dtype .unspecified (ptrs.data i).region
-            ((ptrs.data i).address (TileShape.indexToList shape i)))
+          (fun i => s.unspecifiedValue dtype (ptrs.data i).region
+            ((ptrs.data i).address (TileShape.indexToList shape i)) resultType)
       else none
 
 /-- Commit the RMW's returned tile to the optional destination register. -/
@@ -111,30 +111,32 @@ noncomputable def stepAtomicRMWRaw
     (op : RMWOp) (dtype : TileDType) (shape : TileShape)
     (mem : MemAccess dtype shape) (input : Op dtype shape)
     (extraInput : Option (Op dtype shape)) (mask : MaskOpt dtype shape)
-    (dest : Option RegName) (s : BlockState) : Option BlockState := do
+    (dest : Option RegName) (s : BlockState) (resultType : Option IntType := none) :
+    Option BlockState := do
   let inputs ← evalOp input s
   let extraFn ← rmwExtras extraInput s
   let active ← rmwActive mask s
-  let (s', returns) ← rmwDispatch op mem inputs extraFn active s
+  let (s', returns) ← rmwDispatch op mem inputs extraFn active s resultType
   rmwCommit dest s' returns
 
 noncomputable def stepAtomicRMW
     (op : RMWOp) (dtype : TileDType) (shape : TileShape)
     (mem : MemAccess dtype shape) (input : Op dtype shape)
     (extraInput : Option (Op dtype shape)) (mask : MaskOpt dtype shape)
-    (dest : Option RegName) (s : BlockState) : Option BlockState :=
-  (stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s).map
+    (dest : Option RegName) (s : BlockState) (resultType : Option IntType := none) :
+    Option BlockState :=
+  (stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s resultType).map
     (fun s' => { s' with pids := s.pids })
 
 theorem stepAtomicRMW_pid
     {op : RMWOp} {dtype : TileDType} {shape : TileShape}
     {mem : MemAccess dtype shape} {input : Op dtype shape}
     {extraInput : Option (Op dtype shape)} {mask : MaskOpt dtype shape}
-    {dest : Option RegName} {s s' : BlockState}
-    (h : stepAtomicRMW op dtype shape mem input extraInput mask dest s = some s') :
+    {dest : Option RegName} {s s' : BlockState} {resultType : Option IntType}
+    (h : stepAtomicRMW op dtype shape mem input extraInput mask dest s resultType = some s') :
     s'.pid = s.pid := by
   unfold stepAtomicRMW at h
-  cases hRaw : stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s <;>
+  cases hRaw : stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s resultType <;>
     simp [hRaw] at h
   cases h
   rfl
@@ -227,8 +229,8 @@ noncomputable def stepStmt : Stmt → BlockState → Option BlockState
                     (atomicValue acc bp.region (bp.address idx).toNat i)
                 else acc) s)
           else none
-  | .atomicRMW op dtype shape mem input extraInput mask dest, s =>
-      stepAtomicRMW op dtype shape mem input extraInput mask dest s
+  | .atomicRMW op dtype shape mem input extraInput mask dest resultType, s =>
+      stepAtomicRMW op dtype shape mem input extraInput mask dest s resultType
   | .forLoop idx n body, s =>
       stepForLoopAux idx 0 n body s
   | .forRange idx start stop step body, s =>
@@ -972,8 +974,8 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
                 (fun i : TileIndex shape =>
                   masks.data i && (ptrTile.data i).inBounds (TileShape.indexToList shape i) boundaryCheck)
                 (TileShape.allIndices shape) s
-  case atomicRMW op dtype shape mem input extraInput mask dest =>
-    have h' : stepAtomicRMW op dtype shape mem input extraInput mask dest s = some s' := by
+  case atomicRMW op dtype shape mem input extraInput mask dest resultType =>
+    have h' : stepAtomicRMW op dtype shape mem input extraInput mask dest s resultType = some s' := by
       simpa [stepStmt] using h
     exact stepAtomicRMW_pid h'
   case forLoop idx n body =>
@@ -1173,7 +1175,7 @@ def storeFree : Stmt → Bool
   | .assign _ _ _ _ => Bool.true
   | .store _ _ _ _ _ => Bool.false
   | .atomicAdd _ _ _ _ _ _ => Bool.false
-  | .atomicRMW _ _ _ _ _ _ _ _ => Bool.false
+  | .atomicRMW _ _ _ _ _ _ _ _ _ => Bool.false
   | .forLoop _ _ _ => Bool.false
   | .forRange _ _ _ _ _ => Bool.false
   | .forRangeDyn _ _ _ _ _ => Bool.false
@@ -1196,7 +1198,7 @@ theorem storeFree_stepStmt_mem (st : Stmt) (s s' : BlockState)
       | some v => simp [stepStmt, hv] at h; subst h; rfl
   | .store _ _ _ _ _ => simp [storeFree] at hsf
   | .atomicAdd _ _ _ _ _ _ => simp [storeFree] at hsf
-  | .atomicRMW _ _ _ _ _ _ _ _ => simp [storeFree] at hsf
+  | .atomicRMW _ _ _ _ _ _ _ _ _ => simp [storeFree] at hsf
   | .ifThen cond body =>
       cases hc : evalOp cond s with
       | none => simp [stepStmt, hc] at h

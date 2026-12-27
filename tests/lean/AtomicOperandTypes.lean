@@ -94,4 +94,17 @@ example (X D : RegionName) :
         .atomicRMW .xchg .real [4] (.region X (.ref .nat [4] "o"))
           (.alg ((Op.const 0.5).broadcast [4])) none .none (some "h")] := rfl
 
+/-- A Python integer on an unsigned pointer is a value of the unsigned type. -/
+def counter (U : RegionName) : ComputeKernel := triton (U : *u32) {
+  tl.atomic_add(U, 1)
+  y = tl.atomic_min(U, 7)
+}
+
+example (U : RegionName) :
+    (counter U).surfaceBody =
+      [.atomicAdd .nat [] (.region (Region.cast U) (.constNat 0))
+          (.alg (Op.natToUnsigned 32 (.constNat 1))) .none (some ⟨.u32, .wraps⟩),
+        .atomicRMW .min .nat [] (.region (Region.cast U) (.constNat 0))
+          (.alg (Op.natToUnsigned 32 (.constNat 7))) none .none (some "y")] := rfl
+
 end VeriTile.Tests.AtomicOperandTypes

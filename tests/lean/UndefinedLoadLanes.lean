@@ -30,15 +30,15 @@ theorem masked_on (d : TileDType) (s : BlockState) :
 
 /-- Every integer, every natural number and both truth values occur. -/
 theorem any_int (M : MachineModel) (v : Int) (s : BlockState) :
-    evalOpR M (load .int Bool.false) { s with undef := fun _ _ => (v : ℝ) } = some (Tile.scalar v) := by
+    evalOpR M (load .int Bool.false) { s with undef := fun _ _ => .fin (v : ℝ) } = some (Tile.scalar v) := by
   simp [masked_offR]
 
 theorem any_nat (M : MachineModel) (v : Nat) (s : BlockState) :
-    evalOpR M (load .nat Bool.false) { s with undef := fun _ _ => (v : ℝ) } = some (Tile.scalar v) := by
+    evalOpR M (load .nat Bool.false) { s with undef := fun _ _ => .fin (v : ℝ) } = some (Tile.scalar v) := by
   simp [masked_offR]
 
 theorem any_bool (M : MachineModel) (v : Bool) (s : BlockState) :
-    evalOpR M (load .bool Bool.false) { s with undef := fun _ _ => if v then 1 else 0 } =
+    evalOpR M (load .bool Bool.false) { s with undef := fun _ _ => .fin (if v then 1 else 0) } =
       some (Tile.scalar v) := by
   cases v <;> simp [masked_offR]
 
@@ -93,7 +93,7 @@ def copyInt (I J : RegionName) (N : Int) : ComputeKernel := triton (I : *i32, J 
 /-- The kernel stores the undefined value when the mask is off. -/
 theorem copyInt_off (N : Int) (hN : ¬ 0 < N) (s : BlockState) :
     ∃ t, exec (copyInt "I" "J" N).toAlgKernel s = some t ∧
-      t.readMemValue .int "J" 0 = s.unspecifiedValue .int "I" 0 := by
+      t.readMemValue .int "J" 0 = s.unspecifiedValue .int "I" 0 (some .i32) := by
   kernel_simp [copyInt, hN]
 
 /-- It copies the cell when the mask is on, whatever the undefined value is. -/
@@ -140,7 +140,7 @@ def tight : FlatAlloc where
   extent := fun r => if r = "X" ∨ r = "Y" then 1 else 0
 
 /-- Program 0 on empty memory, with every undefined lane equal to `c`. -/
-noncomputable def start (c : ℝ) : BlockState where
+noncomputable def start (c : Ext) : BlockState where
   mem := fun _ _ => .real 0
   regs := fun _ _ _ => none
   pids := fun _ => 0
@@ -159,7 +159,7 @@ theorem dropped_standard : droppedIO.StandardLaunch 0 := by
 /-- No `f` is correct for it: the output changes with the undefined value while
 the input stays the same. -/
 theorem dropped_not_correct (M : TritonConfig) (f) : ¬ (droppedIO ⊨[M] f) := fun h => by
-  have value (c : ℝ) : Ext.fin c = Ext.fin (f (fun _ => 0) ⟨0, Nat.one_pos⟩) := by
+  have value (c : Ext) : c = Ext.fin (f (fun _ => 0) ⟨0, Nat.one_pos⟩) := by
     have hd : tight.Disjoint := by simp [FlatAlloc.Disjoint, tight]
     have hc : ∀ r, r ∉ tight.regions → tight.extent r = 0 := by intro r hr; simpa [tight] using hr
     have hu : tight.UndefShared (start c) := fun _ _ _ _ _ => rfl
@@ -175,7 +175,7 @@ theorem dropped_not_correct (M : TritonConfig) (f) : ¬ (droppedIO ⊨[M] f) := 
     have read := tight.flattenState_readMem hd t (r := "Y") (by simp [tight]) (o := 0)
       (by simp [tight])
     exact value.symm.trans (read.symm.trans (out ⟨0, Nat.one_pos⟩))
-  exact absurd ((value 0).trans (value 1).symm) (by simp)
+  exact absurd (value .nan) (by simp)
 
 theorem replaced_run (s : BlockState) :
     ∃ t, exec (replaced "X" "Y").toAlgKernel s = some t ∧ t.readMem "Y" 0 = 0 ∧

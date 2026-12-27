@@ -170,7 +170,7 @@ class Machine:
             if at is OUTSIDE:
                 if on is not UNDEF and not on and other is not None: out.append(bget(other, offs.shape, idxs(offs.shape)[k]))
                 elif padding == 'PaddingOption.zero': out.append(0)
-                elif padding == 'PaddingOption.unspecified': out.append(UNDEF)
+                elif head(padding) in ('PaddingOption.unspecified', 'PaddingOption.unspecifiedInt'): out.append(UNDEF)
                 else: raise Unsupported(padding)
             elif on is UNDEF: out.append(UNDEF)
             elif on:

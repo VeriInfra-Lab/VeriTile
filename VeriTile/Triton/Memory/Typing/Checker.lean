@@ -610,7 +610,7 @@ def Stmt.check (ctx : CheckCtx) : Stmt → Except CheckError CheckCtx
       mask.check ctx
       mem.check ctx dtype
       .ok ctx
-  | .atomicRMW _ dtype shape mem input extraInput mask dest => do
+  | .atomicRMW _ dtype shape mem input extraInput mask dest _ => do
       input.check ctx
       match extraInput with
       | none => pure ()
