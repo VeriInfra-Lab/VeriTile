@@ -297,7 +297,7 @@ def lower (stmts : Array (TSyntax `tritonStmt)) : TermElabM (Array (TSyntax `tri
   let stmts ← stmts.mapM fun st => return (⟨← lowerNames written st.raw⟩ : TSyntax `tritonStmt)
   let lowered ← lowerBlock written stmts
   let returned ← liftMacroM (lowerReturns lowered.toList)
-  liftMacroM <| returned.toArray.mapM fun st =>
+  liftMacroM <| (← liftMacroM (RawBodyControl.holdConditions returned.toArray)).mapM fun st =>
     return ⟨← RawBodyControl.normalize st.raw (fills := Bool.false)⟩
 
 end PythonForms

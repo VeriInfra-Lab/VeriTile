@@ -37,4 +37,38 @@ theorem complete_program (X Y : RegionName) (B : Nat) : copied X Y B =
     }) := rfl
 
 #axiomsClean complete_program
+/-! ### Atomics -/
+
+def atomicKeywords (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  v = tl.atomic_cas(I, val=1, cmp=0)
+  w = tl.atomic_add(pointer=I, val=v)
+  tl.atomic_xchg(I, val=2)
+  tl.atomic_add(I, 1, None, "acquire")
+  tl.atomic_cas(I, 0, 1, "acquire", "gpu")
+  tl.atomic_max(I, 2, w > 0)
+}
+
+def atomicPositions (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  v = tl.atomic_cas(I, 0, 1)
+  w = tl.atomic_add(I, v)
+  tl.atomic_xchg(I, 2)
+  tl.atomic_add(I, 1, sem="acquire")
+  tl.atomic_cas(I, 0, 1, sem="acquire", scope="gpu")
+  tl.atomic_max(I, 2, mask=w > 0)
+}
+
+example (I : RegionName) : (atomicKeywords I).surfaceBody = (atomicPositions I).surfaceBody := rfl
+
+/-- error: tl.atomic_add: got an unexpected keyword argument 'value' -/
+#guard_msgs (error) in
+def atomicUnknownKeyword (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  tl.atomic_add(I, value=1)
+}
+
+/-- error: tl.atomic_add: an argument calls an atomic, and Triton evaluates these arguments in another order than the DSL (keyword arguments first, then positional ones); assign the arguments to variables first -/
+#guard_msgs (error) in
+def reorderedAtomics (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  tl.atomic_add(I + tl.load(I), 1, tl.atomic_xchg(I, 2) > 0)
+}
+
 end VeriTile.Tests.PythonCallSyntax

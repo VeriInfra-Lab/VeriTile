@@ -20,7 +20,7 @@ private def pointer? (name : Name) : Option String := do
 
 private partial def immutable (pointer : Name) (raw : Syntax) : MacroM Unit := do
   let args := raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/=","//="] do
+  for operator in ["=",":=","+=","-=","*=","/=","//=",">>="] do
     if let some i := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString == operator) then
       if (args.take i).any (fun a => a.isIdent && a.getId.eraseMacroScopes == pointer) then
         Macro.throwError "queried dtype requires an immutable pointer parameter"

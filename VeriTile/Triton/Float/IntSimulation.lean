@@ -562,6 +562,10 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
         rw [if_pos (MachineModel.loopEnds_of_strict hl md)]
         exact stepForRangeIntAuxR_of_strict R md idx _ _ _ body s s' hv
       · cases hv
+  | .whileLoop cond body, s => by
+      intro s' hv
+      rw [stepStmtR_whileLoop] at hv ⊢
+      exact hv.imp fun n h => stepWhileAuxR_of_strict R md cond body n s s' h
   | .ifThen _ body, s => by
       strict_stmt_arm (evalOpR_of_strict R md), (stepStmtsR_of_strict R md)
   | .ifThenElse _ thenBody elseBody, s => by
@@ -638,6 +642,28 @@ theorem stepForRangeIntAuxR_of_strict (R : RoundingModel) (md : IntMode)
       · exact h
 termination_by _ => (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals omega
+
+theorem stepWhileAuxR_of_strict (R : RoundingModel) (md : IntMode)
+    (cond : Op .bool []) (body : List Stmt) (n : Nat) (s s' : BlockState)
+    (h : stepWhileAuxR (MachineModel.strict R) cond body n s = some s') :
+    stepWhileAuxR ⟨R, md⟩ cond body n s = some s' := by
+  match n with
+  | 0 => simp [stepWhileAuxR] at h
+  | n + 1 =>
+      rw [stepWhileAuxR] at h ⊢
+      split at h
+      · cases h
+      · rename_i c hc
+        simp only [evalOpR_of_strict R md cond s c hc]
+        split_ifs at h ⊢
+        · split at h
+          · rename_i t ht
+            rw [stepStmtsR_of_strict R md body _ t ht]
+            exact stepWhileAuxR_of_strict R md cond body n t s' h
+          · cases h
+        · exact h
+termination_by (sizeOf body, n)
+decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
 
 end
 

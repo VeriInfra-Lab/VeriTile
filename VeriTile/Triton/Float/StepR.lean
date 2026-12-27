@@ -261,6 +261,8 @@ noncomputable def stepStmtR (R : MachineModel) : Stmt → BlockState → Option 
         stepForRangeIntAuxR R idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
           (step'.data PUnit.unit) body s
       else none
+  | .whileLoop cond body, s =>
+      firstValue fun n => stepWhileAuxR R cond body n s
   | .ifThen cond body, s => do
       let c ← evalOpR R cond s
       if c.data PUnit.unit then stepStmtsR R body s else some s
@@ -321,7 +323,57 @@ noncomputable def stepForRangeIntAuxR (R : MachineModel)
 termination_by _ => (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals omega
 
+/-- `stepWhileAux` under a machine model. -/
+noncomputable def stepWhileAuxR (R : MachineModel)
+    (cond : Op .bool []) (body : List Stmt) (fuel : Nat) :
+    BlockState → Option BlockState
+  | s =>
+      match fuel with
+      | 0 => none
+      | fuel + 1 =>
+          match evalOpR R cond s with
+          | none => none
+          | some c =>
+              if c.data PUnit.unit then
+                match stepStmtsR R body s with
+                | some s' => stepWhileAuxR R cond body fuel s'
+                | none => none
+              else some s
+termination_by _ => (sizeOf body, fuel)
+decreasing_by all_goals (first | omega | (simp_wf; omega))
+
 end
+
+/-- `stepWhileAux_succ` under a machine model. -/
+theorem stepWhileAuxR_succ (R : MachineModel) (cond : Op .bool []) (body : List Stmt) :
+    ∀ (n : Nat) (s s' : BlockState), stepWhileAuxR R cond body n s = some s' →
+      stepWhileAuxR R cond body (n + 1) s = some s'
+  | 0, s, s', h => by simp [stepWhileAuxR] at h
+  | n + 1, s, s', h => by
+      unfold stepWhileAuxR at h ⊢
+      cases hc : evalOpR R cond s with
+      | none => simp [hc] at h
+      | some c =>
+          simp only [hc] at h ⊢
+          split at h
+          · rename_i hb
+            rw [if_pos hb]
+            cases hs : stepStmtsR R body s with
+            | none => simp [hs] at h
+            | some mid =>
+                simp only [hs] at h ⊢
+                exact stepWhileAuxR_succ R cond body n mid s' h
+          · rename_i hb
+            rw [if_neg hb]
+            exact h
+
+/-- `stepStmt_whileLoop` under a machine model. -/
+theorem stepStmtR_whileLoop {R : MachineModel} {cond : Op .bool []} {body : List Stmt}
+    {s s' : BlockState} :
+    stepStmtR R (.whileLoop cond body) s = some s' ↔
+      ∃ n, stepWhileAuxR R cond body n s = some s' := by
+  unfold stepStmtR
+  exact firstValue_eq_some fun n v h => stepWhileAuxR_succ R cond body n s v h
 
 /-- Kernel execution under a rounding model. -/
 noncomputable def execR (R : MachineModel) (k : Kernel) (s : BlockState) :
@@ -402,6 +454,9 @@ theorem stepStmtR_triv : ∀ (st : Stmt) (s : BlockState),
           | some step' =>
             exact stepForRangeIntAuxR_triv idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
               (step'.data PUnit.unit) body s
+  | .whileLoop cond body, s => by
+      simp only [stepStmtR, stepStmt]
+      exact congrArg firstValue (funext fun n => stepWhileAuxR_triv cond body n s)
   | .ifThen cond body, s => by
       simp only [stepStmtR, stepStmt, evalOpR_triv cond s, stepStmtsR_triv body s]
   | .ifThenElse cond thenBody elseBody, s => by
@@ -476,6 +531,26 @@ theorem stepForRangeIntAuxR_triv : ∀ (idx : RegName) (cur stop : Int) (step : 
 termination_by _ cur stop _ body _ => (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals omega
 
+/-- `whileLoop` auxiliary degeneration. -/
+theorem stepWhileAuxR_triv : ∀ (cond : Op .bool []) (body : List Stmt) (n : Nat)
+    (s : BlockState),
+    stepWhileAuxR RoundingModel.triv cond body n s = stepWhileAux cond body n s
+  | cond, body, 0, s => by rw [stepWhileAuxR, stepWhileAux]
+  | cond, body, n + 1, s => by
+      rw [stepWhileAuxR, stepWhileAux]
+      simp only [evalOpR_triv cond s, stepStmtsR_triv body s]
+      cases evalOp cond s with
+      | none => rfl
+      | some c =>
+          dsimp only
+          split
+          · cases stepStmts body s with
+            | none => rfl
+            | some s' => exact stepWhileAuxR_triv cond body n s'
+          · rfl
+termination_by _ body n _ => (sizeOf body, n)
+decreasing_by all_goals omega
+
 end
 
 /-- Kernel-execution degeneration: `execR .triv` *is* `exec`. -/
@@ -546,6 +621,22 @@ theorem stepForRangeIntAuxR_castFree (R : MachineModel) (body : List Stmt)
         · rfl
   termination_by cur stop _ _ => (stop - cur).toNat
   decreasing_by omega
+
+theorem stepWhileAuxR_castFree (R : MachineModel) (cond : Op .bool []) (body : List Stmt)
+    (hcond : ∀ t : BlockState, evalOpR R cond t = evalOp cond t)
+    (hbody : ∀ t : BlockState, stepStmtsR R body t = stepStmts body t) :
+    ∀ (n : Nat) (s : BlockState), stepWhileAuxR R cond body n s = stepWhileAux cond body n s
+  | 0, s => by rw [stepWhileAuxR, stepWhileAux]
+  | n + 1, s => by
+      rw [stepWhileAuxR, stepWhileAux]
+      simp only [hcond s, hbody s, stepWhileAuxR_castFree R cond body hcond hbody n]
+      cases evalOp cond s with
+      | none => rfl
+      | some c =>
+          dsimp only
+          split
+          · cases stepStmts body s <;> rfl
+          · rfl
 
 /-! ## Stepping walk basics
 

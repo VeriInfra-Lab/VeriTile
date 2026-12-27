@@ -21,7 +21,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
       leaf.startsWith "tritonReduceKwarg" || leaf.startsWith "tritonKwarg" then return
 
   let args := raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/="] do
+  for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x=>x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
       if (args.take i).any (fun x=>(ids x).any names.contains) then
         throwError "integer JIT constexpr arguments must remain immutable"
@@ -286,7 +286,7 @@ private def validate (parameters constants : List Name) (source : String) :
       else
         let args:=stmt.raw.getArgs
         unless args.size==3 && args[0]!.isIdent && args[1]!.isAtom &&
-            ["+=","-=","*=","/="].contains args[1]!.getAtomVal.trimAscii.toString do
+            ["+=","-=","*=","/=",">>="].contains args[1]!.getAtomVal.trimAscii.toString do
           throwErrorAt stmt "unsupported guarded JIT statement: {PythonFullConstructors.render stmt.raw}"
         let name:=args[0]!.getId.eraseMacroScopes
         unless bound.contains name && !immutable.contains name do
@@ -459,7 +459,7 @@ private partial def immutableArguments (constants : List Name) (raw : Syntax) : 
   let args:=raw.getArgs.toList
   if args.head?.any (·.isIdent) then
     if let some i:=args.findIdx? (fun x=>x.isAtom &&
-        ["=",":=","+=","-=","*=","/="].contains x.getAtomVal.trimAscii.toString) then
+        ["=",":=","+=","-=","*=","/=",">>="].contains x.getAtomVal.trimAscii.toString) then
       if ((args.take i).flatMap ids).any constants.contains then
         throwError "caller constexpr arguments must remain immutable"
   if let first::counter::_:=args then

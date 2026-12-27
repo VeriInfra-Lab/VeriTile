@@ -50,7 +50,19 @@ private structure Info where
   literal : Option Nat := none
   arangeSize : Bool := Bool.false
   externalInput : Bool := Bool.false
+  /-- The value of a variable. Triton makes a Python integer that is assigned
+  to a variable a tensor of its `tensorType`. -/
+  held : Bool := Bool.false
   deriving Inhabited
+
+/-- The Triton type of a value: a variable that holds a Python integer has
+the type the integer gets as a tensor. -/
+private def Info.typed (info : Info) : Option IntegerType :=
+  if info.held then info.machine <|> info.tensorType else info.machine
+
+/-- Whether the expression is a Python integer and not a tensor. -/
+private def Info.isPythonInteger (info : Info) : Bool :=
+  !info.held && (info.constant.isSome || info.literal.isSome)
 
 private structure Ctx where
   values : List (String × Info) := []
@@ -162,6 +174,13 @@ private def signed64AndInfo (left right : Info) : Info :=
   else {}
 
 private def arithmeticInfo (mul : Bool) (a b : Info) : MacroM Info := do
+  -- A variable is a tensor, also one that holds an integer literal. What is
+  -- known of its value is kept for the arguments that must be constant.
+  if a.held || b.held then
+    let value ← match a.literal, b.literal with
+      | some x, some y => literalInfo (if mul then x*y else x+y)
+      | _, _ => pure {}
+    return { value with machine := do promote (← a.typed) (← b.typed), tensorType := none, held := Bool.true }
   match a.literal, b.literal with
   | some x, some y => literalInfo (if mul then x*y else x+y)
   | _, _ =>
@@ -239,6 +258,13 @@ private partial def exprInfo (ctx : Ctx) (e : TSyntax `tritonExpr) : MacroM Info
       arithmeticInfo Bool.false (← exprInfo ctx a) (← exprInfo ctx b)
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) =>
       arithmeticInfo Bool.true (← exprInfo ctx a) (← exprInfo ctx b)
+  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
+      let left ← exprInfo ctx a
+      let right ← exprInfo ctx b
+      if left.constant.isSome && right.constant.isSome && !left.held && !right.held then return {}
+      return { machine := do promote (← left.typed) (← right.typed), held := Bool.true }
   | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) =>
       return signed64AndInfo (← exprInfo ctx a) (← exprInfo ctx b)
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
@@ -411,9 +437,9 @@ private partial def rewriteRand (ctx : Ctx) (seed offsets : TSyntax `tritonExpr)
       "tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature"
   let offsetInfo ← exprInfo ctx offsets
   -- Triton calls `offset.to(tl.uint32)`: a Python integer has no such method.
-  if offsetInfo.constant.isSome || offsetInfo.literal.isSome then
+  if offsetInfo.isPythonInteger then
     Macro.throwError "tl.rand: the offset is a Python integer; Triton rejects this (the offset must be a tensor)"
-  let some offsetType := offsetInfo.machine |
+  let some offsetType := offsetInfo.typed |
     Macro.throwError
       "tl.rand: the integer type of the offsets is not known; for `tl.arange(0, B)` with a symbolic `B` give a proof `h` that `B` is a legal size: `with_triton_call … arange_args [B := h] in triton { … }`"
   let st ← integerTerm seedType
@@ -436,9 +462,9 @@ private partial def randintWords (ctx : Ctx) (who : String) (seed offset : TSynt
     Macro.throwError (who ++ ": seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature")
   let offsetInfo ← exprInfo ctx offset
   -- Triton calls `offset.to(tl.uint32)`: a Python integer has no such method.
-  if offsetInfo.constant.isSome || offsetInfo.literal.isSome then
+  if offsetInfo.isPythonInteger then
     Macro.throwError (who ++ ": the offset is a Python integer; Triton rejects this (the offset must be a tensor)")
-  let some offsetType := offsetInfo.machine |
+  let some offsetType := offsetInfo.typed |
     Macro.throwError (who ++ ": the integer type of the offsets is not known; for `tl.arange(0, B)` with a symbolic `B` give a proof `h` that `B` is a legal size: `with_triton_call … arange_args [B := h] in triton { … }`")
   -- The four counters are uint32 words by construction.
   let seedTerm ← integerTerm seedType
@@ -556,7 +582,8 @@ private def sameConstant (a b : Option (TSyntax `term)) : Bool :=
 private def mergeCtx (a b : Ctx) : Ctx :=
   { values := a.values.filterMap fun (name, x) => do
       let (_, y) ← b.values.find? (fun p => p.1 == name)
-      pure (name, { machine := if x.machine == y.machine then x.machine else none
+      pure (name, { machine := if x.typed == y.typed then x.typed else none
+                    held := x.held || y.held
                     constant := if sameConstant x.constant y.constant then x.constant else none
                     literal := if x.literal == y.literal then x.literal else none
                     arangeSize := x.arangeSize && y.arangeSize
@@ -570,7 +597,7 @@ private def rejectHelperRebinding (ctx : Ctx) (name : TSyntax `ident) : MacroM U
 
 private def loopHeads : List String := ["for", "tl.for", "tl.static_range"]
 
-private def assignmentAtoms : List String := ["=", ":=", "+=", "-=", "*=", "/="]
+private def assignmentAtoms : List String := ["=", ":=", "+=", "-=", "*=", "/=", ">>="]
 
 /-- Every name a statement may assign, at any depth: assignment targets and
 loop indices. A keyword argument's name is included, which only forgets more. -/
@@ -686,7 +713,7 @@ private partial def prepareOther (ctx : Ctx) (st : TSyntax `tritonStmt) :
       args := args.set! position (← rewriteRaw ctx args[position]!)
   return ([⟨st.raw.setArgs args⟩], forgetWritten ctx st.raw)
 
-/-- A `for` loop. Its body runs any number of times, so a name the loop
+/-- A `for` or `while` loop. Its body runs any number of times, so a name the loop
 assigns has no profile on entry to the body: what an earlier iteration left
 in it need not be what stood there before the loop. Names the loop does not
 assign keep theirs, and the profiles after the loop are those that hold both
@@ -696,38 +723,58 @@ private partial def prepareLoop? (ctx : Ctx) (st : TSyntax `tritonStmt) :
   let args := st.raw.getArgs
   let some head := args[0]? | return none
   unless head.isAtom do return none
-  -- The mark a lowered `while` leaves at the head of its loop body writes
-  -- nothing. (The `while` itself arrives here as that `for` loop.)
-  if head.getAtomVal.trimAscii.toString == "tl.lowered_while" then return some ([st], ctx)
   if ["if", "tl.if"].contains head.getAtomVal.trimAscii.toString then
     return some (← prepareBranches ctx st)
-  unless loopHeads.contains head.getAtomVal.trimAscii.toString do return none
+  let repeated := head.getAtomVal.trimAscii.toString == "while"
+  unless repeated || loopHeads.contains head.getAtomVal.trimAscii.toString do return none
   let some brace := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString == "{") |
     return none
   let some body := args[brace + 1]? | return none
   -- Python evaluates the bounds once, before the first iteration.
   let mut args := args
-  for position in [2:brace] do
+  for position in [2:if repeated then 0 else brace] do
     if containsFeature args[position]! then
       args := args.set! position (← rewriteRaw ctx args[position]!)
   let st : TSyntax `tritonStmt := ⟨st.raw.setArgs args⟩
   let assigned := assignedNames st.raw
-  let forget (c : Ctx) : Ctx :=
-    { c with values := c.values.filter (fun p => !assigned.contains p.1)
+  -- An iteration may leave another value in a name the loop assigns. Its type
+  -- stays: Triton rejects a loop that changes it, except `tl.static_range`,
+  -- which it unrolls. `kept` are the names the body is seen to leave at the
+  -- type they enter with.
+  let enter (kept : List String) (c : Ctx) : Ctx :=
+    { c with values := c.values.filterMap fun (name, info) =>
+               if !assigned.contains name then some (name, info)
+               else if kept.contains name then some (name, { machine := info.typed, held := Bool.true })
+               else none
              uniformHelpers := c.uniformHelpers.filter (fun name => !assigned.contains name) }
-  let inner := forget ctx
+  let unrolled := (args.extract 0 brace).any fun arg =>
+    (arg.find? fun node => node.isAtom && node.getAtomVal.trimAscii.toString.startsWith "tl.static_range").isSome
   -- The index of `range(…)` with int32 bounds is an int32 tensor.
   let bounds := (args.extract 2 brace).filter (fun x => !x.isAtom)
-  let mut indexType : Option IntegerType := if bounds.isEmpty then none else some .i32
+  let mut indexType : Option IntegerType := if bounds.isEmpty || repeated then none else some .i32
   for bound in bounds do
     unless (← exprInfo ctx ⟨bound⟩).machine == some .i32 do indexType := none
-  let inner := match indexType, args[1]? with
-    | some machine, some index =>
-        if index.isIdent then inner.bind ⟨index⟩ { machine := some machine } else inner
-    | _, _ => inner
-  let (prepared, after) ← prepareStmts inner (body.getArgs.toList.map (⟨·⟩))
-  let loop := st.raw.setArg (brace + 1) (mkNullNode (prepared.map (·.raw)).toArray)
-  return some ([⟨loop⟩], mergeCtx after (forget ctx))
+  let mut kept := if unrolled then [] else
+    (ctx.values.filter fun (name, info) => assigned.contains name && info.typed.isSome).map (·.1)
+  repeat
+    let inner := enter kept ctx
+    -- The condition of a `while` is read before every iteration.
+    let st : TSyntax `tritonStmt ← if repeated && containsFeature args[1]! then
+        pure ⟨st.raw.setArg 1 (← rewriteRaw inner args[1]!)⟩
+      else pure st
+    let bodyCtx := match indexType, args[1]? with
+      | some machine, some index =>
+          if index.isIdent then inner.bind ⟨index⟩ { machine := some machine, held := Bool.true } else inner
+      | _, _ => inner
+    let (prepared, after) ← prepareStmts bodyCtx (body.getArgs.toList.map (⟨·⟩))
+    let stable := kept.filter fun name =>
+      let left := mkIdent (Name.mkSimple name)
+      (after.lookup left).typed == (inner.lookup left).typed
+    if stable.length == kept.length then
+      let loop := st.raw.setArg (brace + 1) (mkNullNode (prepared.map (·.raw)).toArray)
+      return some ([⟨loop⟩], mergeCtx after inner)
+    kept := stable
+  return none
 
 private partial def prepareStmt (ctx : Ctx) (st : TSyntax `tritonStmt) :
     MacroM (List (TSyntax `tritonStmt) × Ctx) := do
@@ -910,29 +957,35 @@ private partial def prepareStmt (ctx : Ctx) (st : TSyntax `tritonStmt) :
       rejectHelperRebinding ctx i
       let info ← exprInfo ctx e
       let e' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx e.raw⟩
-      return ([← `(tritonStmt| $i:ident = $e':tritonExpr)], ctx.bind i info)
+      return ([← `(tritonStmt| $i:ident = $e':tritonExpr)], ctx.bind i { info with held := Bool.true })
   | `(tritonStmt| $i:ident := $e:tritonExpr) =>
       rejectHelperRebinding ctx i
       let info ← exprInfo ctx e
       let e' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx e.raw⟩
-      return ([← `(tritonStmt| $i:ident := $e':tritonExpr)], ctx.bind i info)
+      return ([← `(tritonStmt| $i:ident := $e':tritonExpr)], ctx.bind i { info with held := Bool.true })
   | `(tritonStmt| $i:ident += $e:tritonExpr) =>
       rejectHelperRebinding ctx i
       let left ← `(tritonExpr| $i:ident)
       if let some rewritten ← rewriteUnsignedArithmetic ctx Bool.false left e then
         let expression : TSyntax `tritonExpr := ⟨rewritten⟩
         let info ← arithmeticInfo Bool.false (ctx.lookup i) (← exprInfo ctx e)
-        return ([← `(tritonStmt| $i:ident = $expression:tritonExpr)], ctx.bind i info)
-      return ([⟨← rewriteRaw ctx st.raw⟩], ctx.bind i {})
+        return ([← `(tritonStmt| $i:ident = $expression:tritonExpr)], ctx.bind i { info with held := Bool.true })
+      let info ← arithmeticInfo Bool.false (ctx.lookup i) (← exprInfo ctx e)
+      return ([⟨← rewriteRaw ctx st.raw⟩], ctx.bind i { machine := info.machine, held := Bool.true })
   | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
       rejectHelperRebinding ctx i
       let left ← `(tritonExpr| $i:ident)
       if let some rewritten ← rewriteUnsignedArithmetic ctx Bool.true left e then
         let expression : TSyntax `tritonExpr := ⟨rewritten⟩
         let info ← arithmeticInfo Bool.true (ctx.lookup i) (← exprInfo ctx e)
-        return ([← `(tritonStmt| $i:ident = $expression:tritonExpr)], ctx.bind i info)
-      return ([⟨← rewriteRaw ctx st.raw⟩], ctx.bind i {})
-  | `(tritonStmt| $i:ident -= $_e:tritonExpr)
+        return ([← `(tritonStmt| $i:ident = $expression:tritonExpr)], ctx.bind i { info with held := Bool.true })
+      let info ← arithmeticInfo Bool.true (ctx.lookup i) (← exprInfo ctx e)
+      return ([⟨← rewriteRaw ctx st.raw⟩], ctx.bind i { machine := info.machine, held := Bool.true })
+  | `(tritonStmt| $i:ident -= $e:tritonExpr) =>
+      rejectHelperRebinding ctx i
+      let right ← exprInfo ctx e
+      return ([⟨← rewriteRaw ctx st.raw⟩], ctx.bind i
+        { machine := do promote (← (ctx.lookup i).typed) (← right.typed), held := Bool.true })
   | `(tritonStmt| $i:ident /= $_e:tritonExpr) =>
       rejectHelperRebinding ctx i
       -- The target may change its integer promotion or cease to be constexpr;

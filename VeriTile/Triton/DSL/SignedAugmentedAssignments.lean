@@ -34,7 +34,7 @@ private partial def writes (raw : Syntax) : List Name :=
   let leaf:=match raw.getKind with | .str _ name=>name | _=>""
   let own:=if leaf.startsWith "tritonStmt" || ["tupleValues","helperTupleCall"].contains leaf then
       match args.findIdx? (fun token=>token.isAtom &&
-          ["=",":=","+=","-=","*=","/="].contains token.getAtomVal.trimAscii.toString) with
+          ["=",":=","+=","-=","*=","/=",">>="].contains token.getAtomVal.trimAscii.toString) with
       | some i=>(args.take i).flatMap ids
       | none=>[]
     else []

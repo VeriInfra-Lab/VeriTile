@@ -34,7 +34,7 @@ private partial def assignments (raw : Syntax) : List (Name × Syntax) :=
 private partial def writes (raw : Syntax) : List Name := Id.run do
   let args:=raw.getArgs.toList
   let mut out:=args.flatMap writes
-  for op in ["=",":=","+=","-=","*=","/=","//=","%=","&=","|=","^="] do
+  for op in ["=",":=","+=","-=","*=","/=","//=","%=","&=","|=","^=",">>="] do
     if let some i:=args.findIdx? (fun a=>a.isAtom && a.getAtomVal.trimAscii.toString==op) then
       out:=out++(args.take i).flatMap ids
   if let first::counter::_:=args then

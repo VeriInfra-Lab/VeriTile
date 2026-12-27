@@ -21,7 +21,7 @@ private partial def natural (names : List Name) (value : TSyntax `tritonExpr) : 
 private partial def immutable (names : List Name) (raw : Syntax) : TermElabM Unit := do
   let args:=raw.getArgs.toList
   if raw.getKind.getString!.startsWith "tritonStmt" then
-    for operator in ["=",":=","+=","-=","*=","/=","//=","%="] do
+    for operator in ["=",":=","+=","-=","*=","/=","//=","%=",">>="] do
       if let some i:=args.findIdx? (fun arg=>arg.isAtom && arg.getAtomVal.trimAscii.toString==operator) then
         if (args.take i).any (fun arg=>arg.isIdent && names.contains arg.getId.eraseMacroScopes) then
           throwError "asserted constexprs must remain immutable"

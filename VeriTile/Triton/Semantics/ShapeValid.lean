@@ -362,6 +362,7 @@ def ShapesValid : Stmt → Prop
       start.ShapesValid ∧ stop.ShapesValid ∧ step.ShapesValid ∧ ShapesValidList body
   | .forRangeInt _ start stop step body =>
       start.ShapesValid ∧ stop.ShapesValid ∧ step.ShapesValid ∧ ShapesValidList body
+  | .whileLoop cond body => cond.ShapesValid ∧ ShapesValidList body
   | .ifThen cond body => cond.ShapesValid ∧ (cond.Selects true → ShapesValidList body)
   | .ifThenElse cond thenBody elseBody =>
       cond.ShapesValid ∧ (cond.Selects true → ShapesValidList thenBody) ∧
@@ -431,6 +432,7 @@ def ShapesValid : ComputeStmt → Prop
       start.ShapesValid ∧ stop.ShapesValid ∧ step.ShapesValid ∧ ShapesValidList body
   | .forRangeInt _ start stop step body =>
       start.ShapesValid ∧ stop.ShapesValid ∧ step.ShapesValid ∧ ShapesValidList body
+  | .whileLoop cond body => cond.ShapesValid ∧ ShapesValidList body
   | .ifThen cond body => cond.ShapesValid ∧ (cond.Selects true → ShapesValidList body)
   | .ifThenElse cond thenBody elseBody =>
       cond.ShapesValid ∧ (cond.Selects true → ShapesValidList thenBody) ∧

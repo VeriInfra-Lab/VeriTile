@@ -181,7 +181,7 @@ private def isNoneExpr (e : TSyntax `tritonExpr) : Bool :=
 
 /-- A missing Python mask is exactly None (possibly parenthesized), never an
 arbitrary expression containing that token. -/
-private partial def isNoneMask (e : TSyntax `tritonExpr) : Bool :=
+partial def isNoneMask (e : TSyntax `tritonExpr) : Bool :=
   if e.raw.getKind == choiceKind then isNoneMask ⟨e.raw[0]⟩ else
   match e with
   | `(tritonExpr| None) => Bool.true
@@ -922,6 +922,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
     | `(tritonMemKwarg| $name:ident = $kval:tritonExpr) =>
         match name.getId.getString! with
         | "mask" =>
+            if isNoneMask kval then continue
             let kval' ← expandExpr env kval
             ensureDType .bool kval'.dtype "tl.atomic_add mask"
             maskTerm := some (kval'.term, kval'.shape)

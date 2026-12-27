@@ -29,7 +29,7 @@ private partial def constants (values : List (Name × TSyntax `num)) (raw : Synt
     if let some (_,value) := values.find? (fun p => p.1==id.getId.eraseMacroScopes) then
       return (← `(tritonExpr| $value:num)).raw
   let args := raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/="] do
+  for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
       if ((args.take i).flatMap ids).any (fun name => values.any (fun p => p.1==name)) then
         Macro.throwError "specialized natural constexpr arguments must remain immutable"

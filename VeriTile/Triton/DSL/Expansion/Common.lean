@@ -2170,11 +2170,41 @@ runtime argument of the declared type, not an integer constant of the
 kernel. The entry is put in the environment before the first statement. -/
 def runtimeIntegerKey (name : String) : String := "runtime integer of the call: " ++ name
 
-/-- The variables `tl.source_integer` declares anywhere in a statement. -/
-partial def declaredRuntimeIntegers (raw : Syntax) : List String :=
+/-- The integer types a call or a header declares: signedness and width. -/
+def declaredIntegerType? : TSyntax `tritonDType → Option (Bool × Nat)
+  | `(tritonDType| tl.int32) => some (Bool.true, 32)
+  | `(tritonDType| tl.int64) => some (Bool.true, 64)
+  | `(tritonDType| tl.uint32) => some (Bool.false, 32)
+  | `(tritonDType| tl.uint64) => some (Bool.false, 64)
+  | _ => none
+
+/-- The declared type of a runtime integer, beside `runtimeIntegerKey`. -/
+def runtimeIntegerTypeKey (signed : Bool) (width : Nat) (name : String) : String :=
+  "runtime " ++ (if signed then "int" else "uint") ++ toString width ++ " of the call: " ++ name
+
+/-- What the environment holds before the first statement for the variables
+`tl.source_integer` declares anywhere in a statement. -/
+partial def declaredRuntimeIntegers (raw : Syntax) : Env :=
   match raw with
-  | `(tritonStmt| tl.source_integer $i:ident = $_:tritonDType) => [i.getId.toString]
+  | `(tritonStmt| tl.source_integer $i:ident = $dtype:tritonDType) =>
+      let name := i.getId.toString
+      (runtimeIntegerKey name, DInfo.int, SInfo.scalar, none) ::
+        match declaredIntegerType? dtype with
+        | some (signed, width) =>
+            [(runtimeIntegerTypeKey signed width name, if signed then DInfo.int else DInfo.nat, SInfo.scalar, none)]
+        | none => []
   | _ => raw.getArgs.toList.flatMap declaredRuntimeIntegers
+
+/-- The declared type of the runtime integer that `st` binds. The binding is
+the first one of the name, the value given to the call. -/
+def boundRuntimeInteger? (env : Env) (st : TSyntax `tritonStmt) : Option (String × Bool × Nat) :=
+  match st with
+  | `(tritonStmt| $i:ident = $($_:term)) =>
+      let name := i.getId.toString
+      if env.any (·.1 == name) then none else
+      [(Bool.true, 32), (Bool.true, 64), (Bool.false, 32), (Bool.false, 64)].findSome? fun (signed, width) =>
+        if env.any (·.1 == runtimeIntegerTypeKey signed width name) then some (name, signed, width) else none
+  | _ => none
 
 /-- The named Python integers that become tensors of their own type in
 `stx` (Triton 3.7.1 `to_tensor`): an operand of a comparison, `tl.maximum`,

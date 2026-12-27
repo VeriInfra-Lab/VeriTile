@@ -14,6 +14,7 @@ mutual
   | .forRange idx a b c body => .forRange idx a b c (castBindings name body)
   | .forRangeDyn idx a b c body => .forRangeDyn idx a b c (castBindings name body)
   | .forRangeInt idx a b c body => .forRangeInt idx a b c (castBindings name body)
+  | .whileLoop cond body => .whileLoop cond (castBindings name body)
   | .ifThenElse cond yes no => .ifThenElse cond (castBindings name yes) (castBindings name no)
   | statement => statement
  termination_by statement => sizeOf statement

@@ -1802,6 +1802,7 @@ def Stmt.TraceSafeR (R : MachineModel) (bounds : RegionBounds) : Stmt → BlockS
             Stmt.forRangeIntTraceSafeR R bounds idx (a.data PUnit.unit)
               (b.data PUnit.unit) (c.data PUnit.unit) body s
         | _, _, _ => True)
+  | .whileLoop c body, s => ∀ n, Stmt.whileTraceSafeR R bounds c body n s
   | .ifThen c body, s =>
       c.SafeAtR R bounds s ∧
       (match evalOpR R c s with
@@ -1870,6 +1871,27 @@ def Stmt.forRangeIntTraceSafeR (R : MachineModel) (bounds : RegionBounds) (idx :
   else True
   termination_by (sizeOf body + 1, (stop - cur).toNat)
   decreasing_by all_goals (simp_wf; omega)
+
+/-- Per-execution safety of the first `fuel` tests of a `while` loop and of
+the iterations between them. A loop is safe when this holds for every
+`fuel`. -/
+def Stmt.whileTraceSafeR (R : MachineModel) (bounds : RegionBounds) (c : Op .bool [])
+    (body : List Stmt) (fuel : Nat) (s : BlockState) : Prop :=
+  match fuel with
+  | 0 => True
+  | fuel + 1 =>
+      c.SafeAtR R bounds s ∧
+      (match evalOpR R c s with
+        | some vc =>
+            if vc.data PUnit.unit then
+              Stmt.TraceSafeListR R bounds body s ∧
+              (match stepStmtsR R body s with
+                | some s' => Stmt.whileTraceSafeR R bounds c body fuel s'
+                | none => True)
+            else True
+        | none => True)
+  termination_by (sizeOf body, fuel)
+  decreasing_by all_goals (first | omega | (simp_wf; omega))
 
 end
 
@@ -2686,6 +2708,11 @@ theorem stepStmtR_undef (R : MachineModel) : ∀ (st : Stmt) (s s' : BlockState)
                   split at h
                   · exact stepForRangeIntAuxR_undef R idx _ _ _ body s s' hok.2.2.2 h
                   · cases h
+  | .whileLoop c body, s, s', hok, h => by
+      simp only [Stmt.FlattenOkR] at hok
+      simp only [stepStmtR] at h
+      obtain ⟨n, h⟩ := exists_of_firstValue h
+      exact stepWhileAuxR_undef R c body n s s' hok.2 h
   | .ifThen c body, s, s', hok, h => by
       simp only [Stmt.FlattenOkR] at hok
       simp only [stepStmtR] at h
@@ -2811,6 +2838,26 @@ theorem stepForRangeIntAuxR_undef (R : MachineModel) : ∀ (idx : RegName) (cur 
           rfl
   termination_by _ cur stop step body _ _ _ _ => (sizeOf body + 1, (stop - cur).toNat)
   decreasing_by all_goals (simp_wf; omega)
+
+theorem stepWhileAuxR_undef (R : MachineModel) (c : Op .bool []) (body : List Stmt)
+    (n : Nat) (s s' : BlockState) (hok : StmtList.FlattenOkR body)
+    (h : stepWhileAuxR R c body n s = some s') : s'.undef = s.undef := by
+  match n with
+  | 0 => simp [stepWhileAuxR] at h
+  | n + 1 =>
+      rw [stepWhileAuxR] at h
+      split at h
+      · cases h
+      · split at h
+        · split at h
+          · rename_i s1 h1
+            rw [stepWhileAuxR_undef R c body n s1 s' hok h,
+              stepStmtsR_undef R body s s1 hok h1]
+          · cases h
+        · obtain rfl := Option.some_inj.mp h
+          rfl
+  termination_by (sizeOf body, n)
+  decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
 
 end
 
@@ -4063,6 +4110,13 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                   · exact A.stepForRangeIntAuxR_flatten hd hcov R idx _ _ _ body s
                       hmsb hokb hu
                   · rfl
+  | .whileLoop c body, s, hms, hok, hu => by
+      simp only [Stmt.TraceSafeR] at hms
+      simp only [Stmt.FlattenOkR] at hok
+      simp only [FlatAlloc.flattenStmt, stepStmtR]
+      rw [← firstValue_map]
+      exact congrArg firstValue (funext fun n =>
+        A.stepWhileAuxR_flatten hd hcov R c body n s (hms n) hok.1 hok.2 hu)
   | .ifThen c body, s, hms, hok, hu => by
       simp only [Stmt.TraceSafeR] at hms
       simp only [Stmt.FlattenOkR] at hok
@@ -4266,6 +4320,43 @@ theorem FlatAlloc.stepForRangeIntAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
         next => rfl
   termination_by _ cur stop step body _ _ _ _ => (sizeOf body + 1, (stop - cur).toNat)
   decreasing_by all_goals (simp_wf; omega)
+
+theorem FlatAlloc.stepWhileAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (R : MachineModel) (c : Op .bool []) (body : List Stmt)
+    (n : Nat) (s : BlockState) (hms : Stmt.whileTraceSafeR R A.extent c body n s)
+    (hc : c.FlattenOkR) (hok : StmtList.FlattenOkR body) (hu : s.undef = (fun _ _ => 0)) :
+    stepWhileAuxR R (A.flattenOp c) (A.flattenStmts body) n (A.flattenState s)
+      = (stepWhileAuxR R c body n s).map A.flattenState := by
+  match n with
+  | 0 => rw [stepWhileAuxR, stepWhileAuxR]; rfl
+  | n + 1 =>
+      rw [stepWhileAuxR, stepWhileAuxR]
+      rw [Stmt.whileTraceSafeR] at hms
+      obtain ⟨hmsc, hms⟩ := hms
+      rw [show evalOpR R (A.flattenOp c) (A.flattenState s) = evalOpR R c s from by
+          rw [A.evalOpR_flatten hd hcov R c s hmsc hc hu,
+            A.trTileFun_data (d := .bool) (by decide) (by decide),
+            Option.map_id, id_eq]]
+      cases h1 : evalOpR R c s with
+      | none => rfl
+      | some vc =>
+          simp only [h1] at hms ⊢
+          by_cases hb : vc.data PUnit.unit = true
+          · rw [if_pos hb] at hms
+            rw [if_pos hb, if_pos hb, A.stepStmtsR_flatten hd hcov R body s hms.1 hok hu]
+            have hnext := hms.2
+            cases h2 : stepStmtsR R body s with
+            | none => rfl
+            | some s1 =>
+                have hu1 : s1.undef = (fun _ _ => 0) := by
+                  rw [stepStmtsR_undef R body _ s1 hok h2]
+                  exact hu
+                simp only [h2] at hnext
+                exact A.stepWhileAuxR_flatten hd hcov R c body n s1 hnext hc hok hu1
+          · rw [if_neg hb, if_neg hb]
+            rfl
+  termination_by (sizeOf body, n)
+  decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
 
 end
 

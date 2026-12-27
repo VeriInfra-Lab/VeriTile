@@ -56,7 +56,7 @@ private partial def lower (names : List Name) (values : List (Name × Ident)) (r
     return (← `(tritonStmt| for $counter:ident in range($((($bound) : VeriTile.Triton.DSL.StaticRangeBound))) { $body* })).raw
   -- Inspect only syntactic assignment targets, never keyword argument values.
   let args:=raw.getArgs.toList
-  for op in ["=",":=","+=","-=","*=","/="] do
+  for op in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some pos:=args.findIdx? (fun a=>a.isAtom && a.getAtomVal.trimAscii.toString==op) then
       let before:=args.take pos
       if before.head?.any Syntax.isIdent then

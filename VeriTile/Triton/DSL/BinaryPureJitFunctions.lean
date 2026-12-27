@@ -109,7 +109,7 @@ private partial def substitute (parameter : Name) (argument : Ident) (raw : Synt
 
 private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
   let args := raw.getArgs.toList
-  for op in ["=",":=","+=","-=","*=","/="] do
+  for op in ["=",":=","+=","-=","*=","/=",">>="] do
     if args.head?.any (·.isIdent) then
       if let some i := args.findIdx? (fun s=>s.isAtom && s.getAtomVal.trimAscii.toString==op) then
         if ((args.take i).flatMap ids).any names.contains then

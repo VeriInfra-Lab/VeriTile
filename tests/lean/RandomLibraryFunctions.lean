@@ -270,7 +270,7 @@ def inLoop (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
 }
 
 def loopBody : ComputeStmt → Option (List ComputeStmt)
-  | .forLoop _ _ body | .forRangeDyn _ _ _ _ body => some body
+  | .forLoop _ _ body | .forRangeDyn _ _ _ _ body | .whileLoop _ body => some body
   | _ => none
 
 /-- A call in a loop body is the call outside it: the seed and the offsets
@@ -294,8 +294,7 @@ def namedBounds (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) 
 
 theorem bounds_call_lowers (seed : Int) : inBounds seed = namedBounds seed := rfl
 
-/-- A `while` loop reaches the kernel as a `for` loop, so its body is treated
-the same way. -/
+/-- The body of a `while` loop is treated the same way. -/
 def inWhile (S : RegionName) (stride : Nat) : ComputeKernel :=
   with_triton_signature ({pointers:=[("S",.i64)],scalars:=[("N",.i64)],constexpr:=["stride"]} : CallSignature) in triton {
     N = tl.cast(N, tl.uint64)

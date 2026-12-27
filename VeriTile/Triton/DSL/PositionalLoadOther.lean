@@ -30,7 +30,7 @@ private partial def identifiers (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap identifiers
 private partial def rejectWrites (names : List Name) (raw : Syntax) : MacroM Unit := do
   let args := raw.getArgs.toList
-  for op in ["=",":=","+=","-=","*=","/=","%=","//="] do
+  for op in ["=",":=","+=","-=","*=","/=","%=","//=",">>="] do
     if let some i := args.findIdx? (fun t=>t.isAtom && t.getAtomVal.trimAscii.toString==op) then
       if (args.take i).any (fun a=>(identifiers a).any names.contains) then
         Macro.throwError "closed Boolean constexpr arguments must remain immutable"

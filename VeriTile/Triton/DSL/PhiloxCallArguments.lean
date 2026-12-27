@@ -31,7 +31,7 @@ private partial def ids (raw : Syntax) : List Name :=
 
 private partial def rejectWrites (immutable : List Name) (raw : Syntax) : TermElabM Unit := do
   let args := raw.getArgs.toList
-  for op in ["=",":=","+=","-=","*=","/="] do
+  for op in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==op) then
       if ((args.take i).flatMap ids).any immutable.contains then
         throwErrorAt raw "word arguments, arange sizes and uniform helpers must remain immutable: {raw}"

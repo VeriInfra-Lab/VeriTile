@@ -173,6 +173,10 @@ private def contextPlan (lhs rhs : Expr) : MetaM (Option (Name × Nat)) := do
     for i in [:4] do
       unless ← same left[i]! right[i]! do return none
     return some (``ProfiledRewrite.contextual_int_range, 4)
+  if lhs.isAppOfArity ``ComputeStmt.whileLoop 2 &&
+      rhs.isAppOfArity ``ComputeStmt.whileLoop 2 then
+    unless ← same left[0]! right[0]! do return none
+    return some (``ProfiledRewrite.contextual_while, 1)
   if lhs.isAppOfArity ``ComputeStmt.ifThen 2 &&
       rhs.isAppOfArity ``ComputeStmt.ifThen 2 then
     unless ← same left[0]! right[0]! do return none

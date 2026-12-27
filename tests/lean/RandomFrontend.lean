@@ -224,9 +224,8 @@ def fakeAdapter (seed : Int) (B : Nat) : ComputeKernel := lowered_triton (seed_a
   random = tl.rand(seed_arg, offsets)
 }
 
-/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
-#guard_msgs in
-def constexprArithmeticNeedsOwnBound (a b : Nat) (ha : a < 2^31) (hb : b < 2^31) :
+/-- The variables hold int32 tensors, and so does their sum. -/
+def sumOfVariables (a b : Nat) (ha : a < 2^31) (hb : b < 2^31) :
     ComputeKernel := lowered_triton {
   a32 = $(_root_.VeriTile.Triton.Random.i32NatConstexpr a ha)
   b32 = $(_root_.VeriTile.Triton.Random.i32NatConstexpr b hb)

@@ -132,7 +132,7 @@ private partial def validateStatements (body : Array (TSyntax `tritonStmt))
       if emptyReturn statement then throwErrorAt statement "only a final empty procedure return is supported"
       let args:=statement.raw.getArgs
       let assignment:=args.findIdx? (fun arg=>arg.isAtom &&
-        ["=","+=","-=","*=","/="].contains arg.getAtomVal.trimAscii.toString)
+        ["=","+=","-=","*=","/=",">>="].contains arg.getAtomVal.trimAscii.toString)
       match assignment with
       | some index=>
         let names:=(args.extract 0 index).toList.flatMap ids

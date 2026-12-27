@@ -285,6 +285,7 @@ def stepSafe {α : Type} [Inhabited α] (M : Algebra α)
       match evalOp M none start s, evalOp M none stop s, evalOp M none stride s with
       | some a, some b, some d => rangeIntSafe M bounds idx (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) body s
       | _, _, _ => True
+  | .whileLoop cond body, s => ∀ n, whileSafe M bounds cond body n s
   | .ifThen cond body, s =>
       safeOp M none bounds s cond ∧
       match evalOp M none cond s with
@@ -354,6 +355,27 @@ def rangeIntSafe {α : Type} [Inhabited α] (M : Algebra α)
   else True
 termination_by (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals omega
+
+/-- Safety of the first `fuel` tests of a `while` loop and of the iterations
+between them. A loop is safe when this holds for every `fuel`. -/
+def whileSafe {α : Type} [Inhabited α] (M : Algebra α)
+    (bounds : RegionName → Nat) (cond : Op .bool []) (body : List ComputeStmt)
+    (fuel : Nat) (s : State α) : Prop :=
+  match fuel with
+  | 0 => True
+  | fuel + 1 =>
+      safeOp M none bounds s cond ∧
+      match evalOp M none cond s with
+      | some c =>
+          if c PUnit.unit then
+            traceSafeList M bounds body s ∧
+            match run M body s with
+            | some t => whileSafe M bounds cond body fuel t
+            | none => True
+          else True
+      | none => True
+termination_by (sizeOf body, fuel)
+decreasing_by all_goals (first | omega | (simp_wf; omega))
 end
 
 /- Materialize unfolding equations here. Downstream task proofs must not own
@@ -372,6 +394,7 @@ abbrev traceSafeList_unfold := @traceSafeList.eq_def
 abbrev loopSafe_unfold := @loopSafe.eq_def
 abbrev rangeSafe_unfold := @rangeSafe.eq_def
 abbrev rangeIntSafe_unfold := @rangeIntSafe.eq_def
+abbrev whileSafe_unfold := @whileSafe.eq_def
 
 @[simp] theorem traceSafeList_nil {α : Type} [Inhabited α] (M : Algebra α)
     (bounds : RegionName → Nat) (s : State α) : traceSafeList M bounds [] s := by

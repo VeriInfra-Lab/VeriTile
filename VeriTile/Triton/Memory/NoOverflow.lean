@@ -359,6 +359,9 @@ theorem Stmt.traceSafeR_strict {bounds : RegionBounds} : ∀ (st : Stmt) (s : Bl
         simp only [evalOp_of_strict ha, evalOp_of_strict hb, evalOp_of_strict hc] at h
         exact Stmt.forRangeIntTraceSafeR_strict idx _ _ _ body s h hf.2.2.2
       · trivial
+  | .whileLoop c body, s, hs, hf => by
+      rw [Stmt.TraceSafe] at hs; rw [Stmt.FlattenOk.eq_def] at hf; rw [Stmt.TraceSafeR]
+      exact fun n => Stmt.whileTraceSafeR_strict c body n s (hs n) hf.1 hf.2
   | .ifThen c body, s, hs, hf => by
       rw [Stmt.TraceSafe] at hs; rw [Stmt.FlattenOk.eq_def] at hf; rw [Stmt.TraceSafeR]
       refine ⟨Op.safeAtR_strict _ s hs.1 hf.1, ?_⟩
@@ -450,6 +453,31 @@ theorem Stmt.forRangeIntTraceSafeR_strict {bounds : RegionBounds} (idx : RegName
     · trivial
   termination_by (sizeOf body + 1, (stop - cur).toNat)
   decreasing_by all_goals (simp_wf; omega)
+
+theorem Stmt.whileTraceSafeR_strict {bounds : RegionBounds} (c : Op .bool [])
+    (body : List Stmt) (n : Nat) (s : BlockState)
+    (hs : Stmt.whileTraceSafe bounds c body n s) (hc : c.FlattenOk)
+    (hf : StmtList.FlattenOk body) : Stmt.whileTraceSafeR strictInt bounds c body n s := by
+  match n with
+  | 0 => rw [Stmt.whileTraceSafeR]; trivial
+  | n + 1 =>
+      rw [Stmt.whileTraceSafe] at hs; rw [Stmt.whileTraceSafeR]
+      refine ⟨Op.safeAtR_strict _ s hs.1 hc, ?_⟩
+      split
+      · rename_i v hv
+        have h := hs.2
+        simp only [evalOp_of_strict hv] at h
+        split_ifs at h ⊢
+        · refine ⟨Stmt.traceSafeListR_strict body s h.1 hf, ?_⟩
+          split
+          · rename_i s' hv'
+            have h2 := h.2
+            simp only [stepStmts_of_strict hv'] at h2
+            exact Stmt.whileTraceSafeR_strict c body n s' h2 hc hf
+          · trivial
+      · trivial
+  termination_by (sizeOf body, n)
+  decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
 
 end
 

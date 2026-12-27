@@ -288,4 +288,112 @@ example (Z O : RegionName) : ComputeKernel := triton (Z : *i8, O : *i32) {
   tl.store(O, acc)
 }
 
+/-! ### Arguments and literals
+
+An argument has the type its header declares, and a variable assigned an
+integer literal is an int32 tensor. Checked on Triton 3.7.1. -/
+
+/-- The counter is uint32: the comparison and the wrap are unsigned. -/
+def unsignedArgument (U : RegionName) (NU : Nat) : ComputeKernel :=
+  triton (U : *u32, NU : u32 := NU) {
+  i = NU
+  while i > 2:
+      i -= 5
+  tl.store(U, i)
+}
+example (U : RegionName) (NU : Nat) : ∃ condition value,
+    (unsignedArgument U NU).surfaceBody[2]? =
+      some (.whileLoop condition [.assign .nat [] "i" (.alg value)]) := ⟨_, _, rfl⟩
+
+def unsignedKept (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
+  triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
+  x = NU
+  i = N
+  while i > 0:
+      x = x + i
+      i -= 1
+  tl.store(U, x)
+  j = NU
+  while j < N:
+      j += 1
+  tl.store(U, j)
+}
+
+def wideKept (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
+  triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
+  x = tl.load(L)
+  i = N
+  while i > 0:
+      x = NL
+      i -= 1
+  tl.store(L, x)
+}
+
+/-- error: loop: `x` enters the loop as an integer of one type and the body assigns it another; Triton rejects that. Convert it explicitly -/
+#guard_msgs (error) in
+def unsignedBecomesSigned (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
+  triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
+  x = NU
+  i = N
+  while i > 0:
+      x = i
+      i -= 1
+  tl.store(U, x)
+}
+
+/-- error: loop: `i` enters the loop as an integer of one type and the body assigns it another; Triton rejects that. Convert it explicitly -/
+#guard_msgs (error) in
+def signedBecomesUnsigned (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
+  triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
+  x = NU
+  i = N
+  while i > 0:
+      i = i - x
+  tl.store(I, i)
+}
+
+/-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+#guard_msgs (error) in
+def literalWidens (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
+  triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
+  i = N
+  u = tl.load(L)
+  x = 0
+  while i > 0:
+      x = x + u
+      i = i // 2
+  tl.store(L, x)
+}
+
+/-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+#guard_msgs (error) in
+def literalWidensInRange (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
+  triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
+  u = tl.load(L)
+  x = 0
+  for q in range(0, 9):
+      x = x + u
+  tl.store(L, x)
+}
+
+/-- error: loop: `i` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+#guard_msgs (error) in
+def counterWidens (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
+  triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
+  i = 0
+  while i < NL:
+      i += NL
+  tl.store(L, i)
+}
+
+/-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+#guard_msgs (error) in
+def wideTakesLiteral (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
+  triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
+  x = tl.load(L)
+  for q in range(4):
+      x = 3
+  tl.store(L, x)
+}
+
 end VeriTile.Tests.LoopCarriedVariableTypes

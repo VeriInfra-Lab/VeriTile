@@ -47,7 +47,7 @@ private partial def ids (raw : Syntax) : List Name :=
 
 private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
   let args := raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/="] do
+  for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
       if (args.take i).any (fun x => (ids x).any names.contains) then
         throwError "Boolean constexpr arguments must remain immutable"
@@ -109,7 +109,7 @@ private partial def lower (values : List (Name × TSyntax `tritonExpr))
   | [] => return []
   | original::rest =>
     let args := original.raw.getArgs.toList
-    for operator in ["=",":=","+=","-=","*=","/="] do
+    for operator in ["=",":=","+=","-=","*=","/=",">>="] do
       if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
         if (args.take i).any (fun x => (ids x).any (fun name => values.any (fun p => p.1==name))) then
           Macro.throwError "None mask aliases cannot be rebound"

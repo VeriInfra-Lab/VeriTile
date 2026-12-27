@@ -19,7 +19,6 @@ private def internalNames : List (String × String) :=
    ("tl.source_alias", "give the imported function to the call, `with_triton_imports […]`"),
    ("tl.source_helper", "give the helper function to the call, `with_triton_call … pure_functions […]`"),
    ("tl.call_signature", "use `with_triton_call`"),
-   ("tl.lowered_while", "write the `while` loop"),
    ("tl.implicit_store_cast", "`tl.store` converts to the element type of the pointer"),
    ("tl.natural_view", "write an integer type"),
    ("tl.asm_word32_operand", "write the `tl.inline_asm_elementwise` call"),

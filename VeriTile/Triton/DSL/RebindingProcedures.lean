@@ -23,7 +23,7 @@ private partial def written (raw : Syntax) : List Name :=
   let isKeyword:=leaf.startsWith "tritonExpr" || leaf.startsWith "tritonMemKwarg" ||
     leaf.startsWith "tritonReduceKwarg" || leaf.startsWith "tritonKwarg" || leaf.startsWith "statementJitArgument"
   let direct:=if isKeyword then [] else match args.findIdx? (fun arg=>arg.isAtom &&
-      ["=","+=","-=","*=","/="].contains arg.getAtomVal.trimAscii.toString) with
+      ["=","+=","-=","*=","/=",">>="].contains arg.getAtomVal.trimAscii.toString) with
     | some index=>(args.extract 0 index).toList.flatMap ids
     | none=>[]
   direct++args.toList.flatMap written
@@ -113,7 +113,7 @@ private partial def laneAssignments (constants : List Name) (raw : Syntax) : Lis
         let leaf:=raw.getKind.getString!
         let statement:=leaf.startsWith "tritonStmt" || leaf.startsWith "tuple"
         if statement then
-          match args.findIdx? (fun arg=>arg.isAtom && ["=",":=","+=","-=","*=","/="].contains arg.getAtomVal.trimAscii.toString) with
+          match args.findIdx? (fun arg=>arg.isAtom && ["=",":=","+=","-=","*=","/=",">>="].contains arg.getAtomVal.trimAscii.toString) with
           | some index=>(args.extract 0 index).toList.flatMap ids |>.map (fun name=>(name,Bool.false))
           | none=>[]
         else []

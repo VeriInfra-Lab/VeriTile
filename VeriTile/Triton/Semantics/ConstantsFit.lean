@@ -233,6 +233,7 @@ def ConstantsFit : Stmt → Prop
       start.ConstantsFit ∧ stop.ConstantsFit ∧ step.ConstantsFit ∧ ConstantsFitList body
   | .forRangeInt _ start stop step body =>
       start.ConstantsFit ∧ stop.ConstantsFit ∧ step.ConstantsFit ∧ ConstantsFitList body
+  | .whileLoop cond body => cond.ConstantsFit ∧ ConstantsFitList body
   | .ifThen cond body => cond.ConstantsFit ∧ (cond.Selects true → ConstantsFitList body)
   | .ifThenElse cond thenBody elseBody =>
       cond.ConstantsFit ∧ (cond.Selects true → ConstantsFitList thenBody) ∧
@@ -299,6 +300,7 @@ def ConstantsFit : ComputeStmt → Prop
       start.ConstantsFit ∧ stop.ConstantsFit ∧ step.ConstantsFit ∧ ConstantsFitList body
   | .forRangeInt _ start stop step body =>
       start.ConstantsFit ∧ stop.ConstantsFit ∧ step.ConstantsFit ∧ ConstantsFitList body
+  | .whileLoop cond body => cond.ConstantsFit ∧ ConstantsFitList body
   | .ifThen cond body => cond.ConstantsFit ∧ (cond.Selects true → ConstantsFitList body)
   | .ifThenElse cond thenBody elseBody =>
       cond.ConstantsFit ∧ (cond.Selects true → ConstantsFitList thenBody) ∧

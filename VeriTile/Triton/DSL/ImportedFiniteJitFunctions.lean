@@ -91,7 +91,7 @@ private partial def identifiers (raw : Syntax) : List Name :=
 
 private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
   let args := raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/="] do
+  for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
       if (args.take i).any (fun x => (identifiers x).any names.contains) then
         throwError "signed pointer arguments must remain immutable"

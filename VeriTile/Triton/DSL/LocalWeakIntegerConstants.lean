@@ -67,7 +67,7 @@ private def source (text : String) : TermElabM String := do
       result:=result.push statement
       continue
     let args:=statement.raw.getArgs.toList
-    for operator in ["=",":=","+=","-=","*=","/="] do
+    for operator in ["=",":=","+=","-=","*=","/=",">>="] do
       if let some i:=args.findIdx? (fun arg=>arg.isAtom && arg.getAtomVal.trimAscii.toString==operator) then
         if (args.take i).any (fun arg=>(ids arg).any (fun name=>constants.any (·.1==name))) then
           throwError "local constexpr must remain immutable"

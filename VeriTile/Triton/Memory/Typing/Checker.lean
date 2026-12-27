@@ -638,6 +638,9 @@ def Stmt.check (ctx : CheckCtx) : Stmt → Except CheckError CheckCtx
       step.check ctx
       let ctx' ← ctx.setReg idx (pointerEntry .int [] none)
       StmtList.check ctx' body
+  | .whileLoop cond body => do
+      cond.check ctx
+      StmtList.check ctx body
   | .ifThen cond body => do
       cond.check ctx
       StmtList.check ctx body

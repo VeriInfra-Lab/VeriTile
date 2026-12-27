@@ -84,7 +84,7 @@ private partial def usedSteps (raw : Syntax) : List Name :=
 
 private partial def immutable (name : Name) (raw : Syntax) : MacroM Unit := do
   let args:=raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/="] do
+  for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i:=args.findIdx? (fun a=>a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
       if ((args.take i).flatMap ids).contains name then
         Macro.throwError "a constant signed stride must remain immutable"

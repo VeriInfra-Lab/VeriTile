@@ -177,6 +177,9 @@ theorem step_strict_le (M : Algebra α) (md : IntMode) : ∀ (st : ComputeStmt) 
       exact .bind (evalOp_strict_le M md _ _ s) fun _ => .bind (evalOp_strict_le M md _ _ s) fun _ =>
         .bind (evalOp_strict_le M md _ _ s) fun _ =>
           loopEnds_strict_le md (rangeInt_strict_le M md idx _ _ _ body s)
+  | .whileLoop cond body, s => fun t h => by
+      rw [step_whileLoop] at h ⊢
+      exact h.imp fun n h => whileAux_strict_le M md cond body n s t h
   | .ifThen cond body, s => by
       simp only [step, Option.bind_eq_bind]
       exact .bind (evalOp_strict_le M md _ _ s) fun _ => .ite (run_strict_le M md body s) (.refl _)
@@ -243,6 +246,20 @@ theorem rangeInt_strict_le (M : Algebra α) (md : IntMode) (idx : RegName) (cur 
   · exact .refl _
 termination_by (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals omega
+
+theorem whileAux_strict_le (M : Algebra α) (md : IntMode) (cond : Op .bool [])
+    (body : List ComputeStmt) (n : Nat) (s : State α) :
+    OptionLe (whileAux (M.withInt .strict) cond body n s) (whileAux (M.withInt md) cond body n s) := by
+  match n with
+  | 0 => rw [whileAux]; exact .none _
+  | n + 1 =>
+      rw [whileAux, whileAux]
+      refine .bind (evalOp_strict_le M md _ _ s) fun c => ?_
+      split
+      · exact .bind (run_strict_le M md body _) fun t => whileAux_strict_le M md cond body n t
+      · exact .refl _
+termination_by (sizeOf body, n)
+decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
 
 end
 
@@ -464,6 +481,11 @@ theorem stepSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName → 
       rw [evalOp_strict_le M n _ _ s a ha, evalOp_strict_le M n _ _ s b hb,
         evalOp_strict_le M n _ _ s d hd]
       exact rangeIntSafe_mode M m n bounds idx _ _ _ body s t (of_loopEnds h) hs
+  | .whileLoop cond body, s, t, h, hs => by
+      rw [step_whileLoop] at h
+      obtain ⟨k, h⟩ := h
+      simp only [stepSafe] at hs ⊢
+      exact fun j => whileSafe_mode M m n bounds cond body k j s t h (hs j)
   | .ifThen cond body, s, t, h, hs => by
       simp only [step] at h; simp only [stepSafe] at hs ⊢
       obtain ⟨c, hc, h⟩ := Option.bind_eq_some_iff.mp h
@@ -569,6 +591,32 @@ theorem rangeIntSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName 
   · rw [if_neg hc]; trivial
 termination_by (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals omega
+
+theorem whileSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName → Nat)
+    (cond : Op .bool []) (body : List ComputeStmt) (k j : Nat) (s t : State α)
+    (h : whileAux (M.withInt .strict) cond body k s = some t)
+    (hs : whileSafe (M.withInt m) bounds cond body j s) :
+    whileSafe (M.withInt n) bounds cond body j s := by
+  match k, j with
+  | 0, _ => simp [whileAux] at h
+  | k + 1, 0 => rw [whileSafe]; trivial
+  | k + 1, j + 1 =>
+      rw [whileAux] at h; rw [whileSafe] at hs ⊢
+      obtain ⟨c, hc, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨sc, hs⟩ := hs
+      refine ⟨safeOp_mode M m n _ bounds _ s c hc sc, ?_⟩
+      rw [evalOp_strict_le M m _ _ s c hc] at hs
+      rw [evalOp_strict_le M n _ _ s c hc]
+      by_cases hb : c PUnit.unit = Bool.true
+      · simp only [hb, if_true] at h hs ⊢
+        obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
+        rw [run_strict_le M m body _ u hu] at hs
+        rw [run_strict_le M n body _ u hu]
+        exact ⟨traceSafeList_mode M m n bounds body _ u hu hs.1,
+          whileSafe_mode M m n bounds cond body k j u t h hs.2⟩
+      · simp [hb]
+termination_by (sizeOf body, k)
+decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
 
 end
 

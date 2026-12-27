@@ -23,7 +23,7 @@ private partial def rename (old : Name) (new : Ident) (raw : Syntax) : Syntax :=
 
 private partial def rejectReassignment (pointer : Name) (raw : Syntax) : MacroM Unit := do
   let args := raw.getArgs.toList
-  for operator in ["=", "+=", "-=", "*=", "/="] do
+  for operator in ["=", "+=", "-=", "*=", "/=", ">>="] do
     if let some index := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString == operator) then
       if (args.take index).any (fun a => a.isIdent && a.getId.eraseMacroScopes == pointer) then
         Macro.throwErrorAt raw "guarded optional pointer permits exactly one rebase"

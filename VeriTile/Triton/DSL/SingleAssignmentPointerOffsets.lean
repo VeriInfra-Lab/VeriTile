@@ -32,7 +32,7 @@ private partial def identifiers (raw : Syntax) : List Name :=
 are refused until their control-flow/value joins have an explicit lowering. -/
 private partial def writes (name : Name) (raw : Syntax) : Bool :=
   let args:=raw.getArgs.toList
-  let assignment:=["=",":=","+=","-=","*=","/="].any fun operator=>
+  let assignment:=["=",":=","+=","-=","*=","/=",">>="].any fun operator=>
     match args.findIdx? (fun a=>a.isAtom && a.getAtomVal.trimAscii.toString==operator) with
     | some i => (args.take i).any (fun a=>a.isIdent && a.getId.eraseMacroScopes==name.eraseMacroScopes)
     | none => Bool.false

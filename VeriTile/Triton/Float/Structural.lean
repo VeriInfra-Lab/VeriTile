@@ -10,6 +10,7 @@ explicit numerical operations. Unsupported syntax fails. A structural proof
 must establish successful executions, not equality of two failures.
 -/
 import VeriTile.Triton.Core.Ast
+import VeriTile.Triton.Core.FirstValue
 import VeriTile.Triton.Core.LoopEnds
 import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.Semantics.ShapeValid
@@ -1296,6 +1297,7 @@ noncomputable def step {α : Type} [Inhabited α] (M : Algebra α) :
       if M.int.LoopEnds (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) then
         rangeInt M idx (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) body s
       else none
+  | .whileLoop cond body, s => firstValue fun n => whileAux M cond body n s
   | .ifThen cond body, s => do
       let c ← evalOp M none cond s
       if c PUnit.unit then run M body s else some s
@@ -1363,7 +1365,48 @@ noncomputable def rangeInt {α : Type} [Inhabited α] (M : Algebra α)
 termination_by _ => (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals omega
 
+/-- A `while` loop with at most `fuel` tests of its condition (`stepWhileAux`). -/
+noncomputable def whileAux {α : Type} [Inhabited α] (M : Algebra α)
+    (cond : Op .bool []) (body : List ComputeStmt) (fuel : Nat) :
+    State α → Option (State α)
+  | s => match fuel with
+    | 0 => none
+    | fuel + 1 => do
+        let c ← evalOp M none cond s
+        if c PUnit.unit then do
+          let t ← run M body s
+          whileAux M cond body fuel t
+        else some s
+termination_by _ => (sizeOf body, fuel)
+decreasing_by all_goals (first | omega | (simp_wf; omega))
+
 end
+
+/-- One more test allowed does not change a loop that has ended. -/
+theorem whileAux_succ {α : Type} [Inhabited α] (M : Algebra α) (cond : Op .bool [])
+    (body : List ComputeStmt) : ∀ (n : Nat) (s t : State α),
+      whileAux M cond body n s = some t → whileAux M cond body (n + 1) s = some t
+  | 0, s, t, h => by simp [whileAux] at h
+  | n + 1, s, t, h => by
+      rw [whileAux] at h ⊢
+      obtain ⟨c, hc, h⟩ := Option.bind_eq_some_iff.mp h
+      refine Option.bind_eq_some_iff.mpr ⟨c, hc, ?_⟩
+      split at h
+      · rename_i hb
+        rw [if_pos hb]
+        obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
+        exact Option.bind_eq_some_iff.mpr ⟨u, hu, whileAux_succ M cond body n u t h⟩
+      · rename_i hb
+        rw [if_neg hb]
+        exact h
+
+/-- A `while` loop ends in `t` exactly when it does so within some number of
+tests. -/
+theorem step_whileLoop {α : Type} [Inhabited α] {M : Algebra α} {cond : Op .bool []}
+    {body : List ComputeStmt} {s t : State α} :
+    step M (.whileLoop cond body) s = some t ↔ ∃ n, whileAux M cond body n s = some t := by
+  unfold step
+  exact firstValue_eq_some fun n v h => whileAux_succ M cond body n s v h
 
 /-- A kernel with an invalid tensor shape has no execution, as Triton does
 not compile it (`ComputeKernel.ShapesValid`). -/

@@ -449,7 +449,7 @@ An operand of a type that Triton 3.7.1 rejects is rejected here as well
 
 The types of the arguments and the ports come with the call, not with the
 body; see [Argument types](#argument-types). The passes of the DSL also have
-names of their own, such as `tl.lowered_while`, `tl.call_signature` and every
+names of their own, such as `tl.call_signature` and every
 name that starts with `tl.__`. A kernel that writes one is rejected.
 
 ## Unsigned integers
@@ -1791,13 +1791,18 @@ Supported stores:
   `while` it is rejected, as Triton rejects it. On an RTX 4090 the loop
   stores the same values with and without it
   (`tests/lean/PastedSourceKeywords.lean`).
-- **A `while` counter is defined after the loop; a `range` index is not.**
-  The DSL turns `while i < n: ...; i += step` into a `range` loop that starts
-  at the counter (`n` is any expression the body does not change, the last
-  statement may also be written `i = i + step`), and `i` may be read afterwards, as in Triton 3.7.1. The
-  same loop written in the source as `for i in range(i, n): ...; i += step`
-  is an ordinary `range` loop: Triton leaves `i` undefined after it, and the
-  DSL rejects a read of `i` until it is assigned again.
+- **A `while` loop is `Stmt.whileLoop`.** It tests its condition before
+  every iteration, so the condition may read memory or values the body
+  computes, and every variable keeps its own type and its final value. The
+  kernel has a result when the loop ends, and none when it does not. Its
+  memory accesses are safe when those of every iteration are, whether or not
+  the loop ends. `stepWhileR_ends` proves that a loop ends from an invariant
+  and a natural number that decreases, `stepWhileR_inv` gives what holds after
+  it, and `Stmt.whileTraceSafeR_inv` its memory safety
+  (`VeriTile/Triton/KernelLemmas/WhileInvariant.lean`). As Triton 3.7.1 does,
+  the DSL rejects `break`, `continue`, `while … else`, a condition known at
+  compile time (`while True`), and a condition that is a number or a tensor
+  with dimensions (`tests/lean/WhileLoops.lean`).
 - **Bool values in arithmetic follow Triton 3.7.1.** Two Bool values are
   added and subtracted in one bit, which is exclusive or; their product is
   conjunction and the negation of a Bool is itself. A Bool beside an integer
@@ -1825,7 +1830,8 @@ Supported stores:
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
   variable that enters a `range` or `while` loop and leaves its body with
   another dtype, shape or floating precision (fp32 and fp64 are different
-  types); the DSL rejects the same programs. A conversion that returns to
+  types), or a pointer that leaves it pointing to another element type; the
+  DSL rejects the same programs. A conversion that returns to
   the entry type before the end of the body is accepted. Triton unrolls a
   `tl.static_range` loop and accepts the change there; the DSL then expands
   the iterations when the count is a literal, and rejects the loop when the
@@ -2170,11 +2176,12 @@ change from round to round. With any other count:
 
 As for `tl.rand`, the seed and the offsets need a source integer profile. A
 scalar argument of a call signature has the profile of its declared type.
-A random call may stand in the body of a `for` loop, and of a `while` loop,
-which reaches the kernel as a `for` loop. A name the loop assigns has no
-profile on entry to the body, since an earlier iteration may have left
-another value in it; a name the loop does not assign keeps its profile. A
-call in the bounds of a loop is expanded before the loop, where Python
+A random call may stand in the body of a `for` or `while` loop and in the
+condition of a `while`, which is computed before every iteration. A variable
+the loop assigns keeps its integer type when every iteration leaves it at that
+type, and has no profile otherwise. A variable assigned an integer literal is
+an int32 tensor, as in Triton, and may be an offset; the literal itself may
+not. A call in the bounds of a loop is expanded before the loop, where Python
 evaluates the bounds once. A call may also stand in the conditions and
 branches of an `if` with any number of `elif` branches, and in a statement
 that is not an assignment, such as `tl.atomic_add(p, tl.rand(seed, offs))`.
@@ -2204,8 +2211,8 @@ current semantic contract.
 | Scalar/tile constants | Supported | Real literals, names of Lean values, `float("inf")`, `-float("inf")`, `float("nan")`, register refs |
 | Program IDs | Limited | `tl.program_id(axis)` and `tl.program_id(axis=axis)` for literal or named `Nat` axes; ND grid quantification is available through `GridIndex` / `Kernel.ForAllPrograms`, but no launch executor is modeled |
 | Grid dims | Limited | `tl.num_programs(axis)` / `tl.num_programs(axis=axis)` reading `BlockState.numPids` (default `1`); `withGridIndex` sets it from the launch grid |
-| Loops | Supported | `for` over `range`, `tl.range` and `tl.static_range`; counted `while` |
-| Conditionals | Limited | Scalar `if`, `elif`, `else`; no `break` or `continue` |
+| Loops | Supported | `for` over `range`, `tl.range` and `tl.static_range`; `while` |
+| Conditionals | Limited | Scalar `if`, `elif`, `else`; no `break` or `continue`, which Triton rejects |
 | Multi-assign | Supported | `x, y = e1, e2` parallel binding; `value, index = tl.max(..., return_indices=True)` tuple-op binding |
 | Arithmetic | Supported | `+`, `-`, `*`, `/` (and `tl.add`, `tl.sub`, `tl.mul`) on same-channel numeric operands; `//`, `%` on integer channels; `tl.cdiv` on integer channels; `ptr + nat` for pointer offsets |
 | Multi-assign | Supported | `x, y = e1, e2` parallel binding; `value, index = tl.max(..., return_indices=True)` / `tl.min(...)` tuple-op binding |
@@ -2300,14 +2307,7 @@ is a reason to support it. Every rejected form below was tried again on
 | Form | Used by | Why it is not modeled |
 |---|---|---|
 | `tl.reduce(input, axis, combine_fn)` | 3 kernels of `models/NanoGPT/Track1` | Its argument is a function the user writes, and the DSL has no functions as arguments. |
-| A `while` loop whose number of iterations is not fixed when it starts: a condition on a value the body computes, a bound or step the body changes, `!=`, `break` | `streamk_matmul`, `spinning_lock_reduction` | Every statement of the core language terminates. A loop whose exit the body decides may not end, and a semantics with runs that do not end would change what every theorem over it says. |
 | An integer argument without a type annotation (`def kernel(X, n)`) | most kernels | Triton types it by its value at each call (int32, int64 or uint64), so one kernel text has several typings. Write the annotation (`n: tl.int32`) and the matching type in the call signature. |
-
-A `while` that compares its counter with a bound the body does not change
-(`<`, `<=`, `>`, `>=`, the counter on either side) and ends with the
-counter's update (`i += s`, `i = i + s`, `i -= s`, `i = i - s`, toward the
-bound) is a `range` loop, counting up or down, and is accepted; the counter
-keeps its value after it.
 
 ### Rejected corner cases
 
@@ -2375,6 +2375,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `.T` after an expression: `tl.exp(x).T` | `x.T` is read as one name. | assign it to a variable first |
 | A runtime argument annotated `tl.constexpr` in the body (`r: tl.constexpr = n`) | The value is not known when the kernel is read. | drop the annotation |
 | `tl.extra.cuda.libdevice.pow` with a runtime integer exponent, `libdevice.erf` and `libdevice.llrint` without the full name | The first has no definition in the model; the other two are read under their full name only. | `.to(tl.float32)` on the exponent; `tl.extra.cuda.libdevice.erf` |
+| A call in which one argument calls an atomic and another reads memory, when a keyword parameter is given by position or a positional one by keyword: `tl.atomic_add(I + tl.load(I), 1, tl.atomic_xchg(I, 2) > 0)` | Triton evaluates the keyword arguments of a call first, then the positional ones; the DSL would evaluate them in another order. | assign the arguments to variables first |
 | `propagate_nan=True` in place of `propagate_nan=tl.PropagateNan.…`, `sanitize_overflow` by position | The argument has another type than Triton documents. | the documented spelling |
 
 Triton 3.7.1 exports 143 names from `triton.language`. A name that is in
@@ -2384,11 +2385,6 @@ rejected, not ignored.
 
 ### Accepted, without a value for some inputs
 
-- **A `while` whose last step takes an unsigned counter below zero** has
-  no value. Triton wraps the counter to a large number and the loop goes on
-  from there.
-  *Why:* the `while` is read as a loop with a fixed number of iterations,
-  and this one has no such number.
 - **A step of 0 on an empty range.** For `range(a, b, n)` with `a >= b` and
   a step `n` that is 0 when the kernel runs, Triton runs nothing (on an RTX
   4090 the statements after the loop run). When `n` is a natural-number
@@ -2504,6 +2500,9 @@ rejected, not ignored.
 
 **More than one program at a time**
 
+This group is outside the scope of the library: it proves what one program
+instance computes.
+
 - **Running a whole grid.** A theorem is about one program instance;
   `GridIndex` / `Kernel.ForAllPrograms` state it for every instance. There is
   no sequential or concurrent launch executor, and so no overlapping ordinary
@@ -2515,8 +2514,10 @@ rejected, not ignored.
 - **The value an atomic returns when other programs write the same cell.**
   Every atomic returns the value the cell held: `v = tl.atomic_add(...)`,
   the value inside a larger expression, and the value written as an
-  argument of `tl.store` or of another atomic (when no other memory
-  operation stands in the statement). For `tl.atomic_add` the cell is read
+  argument of `tl.store` or of another atomic. When a statement holds an
+  atomic and other loads or atomics, they run in the order
+  Triton evaluates them: from left to right, the keyword arguments of a call
+  before its positional ones, and the bound of `range(e)` twice. For `tl.atomic_add` the cell is read
   and then the sum is written, as two statements; the sum keeps the integer
   wrap and float rounding of the statement form. The value is the one this
   program finds; which value a program sees when several race on one cell

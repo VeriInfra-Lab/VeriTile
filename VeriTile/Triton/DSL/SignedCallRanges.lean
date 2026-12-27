@@ -31,7 +31,7 @@ private partial def kind (types : Types) (e : TSyntax `tritonExpr) : Nat :=
 private partial def writes (raw : Syntax) : List Name :=
   let args:=raw.getArgs
   let direct := if args.size≥2 && args[0]!.isIdent && args[1]!.isAtom &&
-      ["=",":=","+=","-=","*=","/="].contains args[1]!.getAtomVal.trimAscii.toString
+      ["=",":=","+=","-=","*=","/=",">>="].contains args[1]!.getAtomVal.trimAscii.toString
     then [args[0]!.getId.eraseMacroScopes] else []
   let binder := if args.size≥2 && args[0]!.isAtom && args[0]!.getAtomVal.trimAscii.toString=="for" && args[1]!.isIdent
     then [args[1]!.getId.eraseMacroScopes] else []

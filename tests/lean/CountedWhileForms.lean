@@ -2,10 +2,9 @@ import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Triton.Source
 
 /-!
-A `while` that compares its counter with an unchanged bound and ends with
-the counter's update is a `range` loop, counting up or down, with any of
-`<`, `<=`, `>`, `>=` and the counter on either side. The counter keeps its
-value after the loop.
+A `while` that counts to a bound is `Stmt.whileLoop`, as every other `while`:
+its counter keeps the type it had before the loop, whatever the type of the
+bound, and its final value after it.
 -/
 
 namespace VeriTile.Tests.CountedWhileForms
@@ -44,42 +43,6 @@ def countsDown (I : RegionName) (N : Nat) : ComputeKernel :=
     tl.store(I + a, b + 1)
   }
 
-/-- The same loops written with `range`: `<=` ends one past the bound and
-`>=` one before it. -/
-def countsDownRange (I : RegionName) : ComputeKernel := lowered_triton (I : *i32) {
-  a = tl.program_id(0) + 9
-  for a in range(a, (0) - 1, -1) {
-    tl.lowered_while a
-    tl.store(I + a, a)
-    a -= 1
-  }
-  tl.store(I + 0, a)
-}
-
-/-- After the loop the counter is one signed register: the loop may leave it
-below zero. -/
-example (I : RegionName) : (countsDownRange I).surfaceBody[2]? = some
-    (.store .int [] (.region (Region.cast I) (.constNat 0))
-      (.alg (.ref .int [] "a")) .none) := rfl
-
-/-- An unsigned counter stays a natural-number register; a last step below
-zero has no value. -/
-def unsignedDown (U : RegionName) : ComputeKernel := lowered_triton (U : *u32) {
-  a = tl.load(U + 0)
-  for a in range(a, 2, -1) {
-    tl.lowered_while a
-    tl.store(U + a, a)
-    a -= 1
-  }
-  tl.store(U + 0, a)
-}
-
-example (U : RegionName) : (unsignedDown U).surfaceBody[2]? = some
-    (.store .nat [] (.region (Region.cast U) (.constNat 0))
-      (.alg (.ref .nat [] "a")) .none) := rfl
-
-/-- error: counted while requires the counter to move toward its bound -/
-#guard_msgs (error) in
 def movesAway (I : RegionName) (N : Nat) : ComputeKernel :=
   with_triton_call sig call_args [N := N] in triton {
     a = tl.program_id(0)
@@ -87,5 +50,45 @@ def movesAway (I : RegionName) (N : Nat) : ComputeKernel :=
         tl.store(I + a, a)
         a -= 1
   }
+
+/-- The step may be a variable of the kernel. -/
+def loadedStep (I : RegionName) (N : Nat) : ComputeKernel :=
+  with_triton_call sig call_args [N := N] in triton {
+    i = 0
+    st = tl.load(I)
+    while i < N:
+        i += st
+    tl.store(I, i)
+  }
+
+/-- An int8 counter is checked at int8 although the bound is a literal. -/
+def narrowCounter (C : RegionName) : ComputeKernel := triton (C : *i8) {
+  c = tl.load(C)
+  while c < 100:
+      c += 50
+  tl.store(C, c)
+}
+example (C : RegionName) : ∃ condition value,
+    (narrowCounter C).surfaceBody[1]? = some (.whileLoop condition
+      [.assign .int [] "c" (.alg (.intFit {ty := .i8} value))]) := ⟨_, _, rfl⟩
+
+/-- An int32 counter stays int32 beside an int64 bound. -/
+def narrowBesideWide (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  b = tl.load(L)
+  i = tl.program_id(0)
+  while i < b:
+      tl.store(L + i, i * i)
+      i += 1
+}
+
+/-- `>>=` assigns: the bound changes in the body. -/
+def shiftedBound (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  a = tl.load(I)
+  i = tl.load(I + 1)
+  while i < a:
+      a >>= 1
+      i += 1
+  tl.store(I, i)
+}
 
 end VeriTile.Tests.CountedWhileForms

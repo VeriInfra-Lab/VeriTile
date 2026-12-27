@@ -79,6 +79,12 @@ private partial def lowerStatements (used : List Name) (names : List (Name × Na
       out:=out++[← `(tritonStmt| for $id:ident in range($start:tritonExpr, $stop:tritonExpr, $step:tritonExpr) { $body:tritonStmt* })]
       -- Body writes may rebind registers; retain no stale alias evidence.
       names:=names.map fun p=>if (identifiers stmt.raw).contains p.1 then (p.1,0) else p
+    | `(tritonStmt| while $condition:tritonExpr { $body:tritonStmt* }) =>
+      -- Triton rejects a loop that changes the type of a variable, so what is
+      -- known before the loop holds in every iteration.
+      let (body,_) ← lowerStatements used names body.toList
+      let body:=body.toArray
+      out:=out++[← `(tritonStmt| while $condition:tritonExpr { $body:tritonStmt* })]
     | `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* }) =>
       let (yes,_) ← lowerStatements used names yes.toList
       let (no,_) ← lowerStatements used names no.toList
