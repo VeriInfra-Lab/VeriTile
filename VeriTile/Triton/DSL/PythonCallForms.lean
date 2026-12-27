@@ -30,7 +30,7 @@ python_calls "tl.exp(" "tl.exp2(" "tl.log(" "tl.log2(" "tl.sqrt(" "tl.sqrt_rn(" 
   "tl.erf(" "tl.floor(" "tl.ceil(" "tl.abs(" "tl.sigmoid(" "tl.load(" "tl.zeros(" "tl.full(" "tl.broadcast_to("
   "tl.where(" "tl.maximum(" "tl.minimum(" "tl.clamp(" "tl.fma(" "tl.cdiv(" "tl.umulhi(" "tl.arange(" "tl.sum("
   "tl.max(" "tl.min(" "tl.join(" "tl.gather(" "tl.expand_dims(" "tl.max_constancy(" "tl.make_tensor_descriptor("
-  "tl.cast(" "tl.make_block_ptr("
+  "tl.cast(" "tl.make_block_ptr(" "tl.multiple_of(" "tl.max_contiguous("
 
 syntax (name := tritonPythonCallStatement_tlstore) (priority := 10) "tl.store(" tritonMethodArg,+ ","? ")" : tritonStmt
 
@@ -86,7 +86,7 @@ def signature? (head : String) : Option (List Parameter) :=
     | "tl.join(" => some (parameters "a b")
     | "tl.gather(" => some (parameters "src index axis")
     | "tl.expand_dims(" => some (parameters "input axis")
-    | "tl.max_constancy(" => some (parameters "input [values]")
+    | "tl.max_constancy(" | "tl.multiple_of(" | "tl.max_contiguous(" => some (parameters "input [values]")
     | "tl.make_block_ptr(" => some (parameters
         "base= shape=() strides=() offsets=() block_shape=() order=()")
     | "tl.make_tensor_descriptor(" => some (parameters "base [shape] [strides] [block_shape]" "padding_option")

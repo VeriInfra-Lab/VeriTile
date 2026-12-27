@@ -266,6 +266,14 @@ private partial def exprRegions (assigned : RegionBindings) :
   | `(tritonExpr| libdevice.finitef($e:tritonExpr))
   | `(tritonExpr| libdevice.isfinited($e:tritonExpr)) =>
       exprRegions assigned e
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_:tritonExpr)) =>
+      exprRegions assigned e
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $align:tritonExpr)) =>
       exprRegions assigned e ++ exprRegions assigned align
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $align:tritonExpr)) =>

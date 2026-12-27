@@ -214,6 +214,24 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       let ey ← `(tritonExpr| $y:ident)
       out := out.push (← withRef st `(tritonStmt| $target:ident = $ex:tritonExpr, $ey:tritonExpr))
       continue
+    if kind == ``tritonTupleCallVariable then
+      -- `t = tl.rand4x(…)`: the results are named, then the names are the tuple.
+      let target : TSyntax `ident := ⟨st.raw[0]⟩
+      let count := if st.raw[2].getKind == ``tritonPairCall then 2 else 4
+      let parts := (Array.range count).map fun k => mkIdentFrom st
+        (Name.mkSimple s!"__part_{(st.raw.getPos?.getD 0).byteIdx}_{out.size}_{k}")
+      let names := String.intercalate ", " (parts.toList.map fun part => part.getId.toString)
+      match Parser.runParserCategory (← getEnv) `tritonStmt
+          (names ++ " = " ++ PythonSyntaxText.render st.raw[2]) with
+      | .ok parsed => out := out.push ⟨PythonSyntaxText.relocate st parsed⟩
+      | .error message => throwErrorAt st "{message}"
+      let (x, y, more) := (parts[0]!, parts[1]!, parts.extract 2 count)
+      let ex ← `(tritonExpr| $x:ident)
+      let ey ← `(tritonExpr| $y:ident)
+      let rest ← more.mapM fun part => `(tritonExpr| $part:ident)
+      out := out.push (← withRef st
+        `(tritonStmt| $target:ident = $ex:tritonExpr, $ey:tritonExpr $[, $rest:tritonExpr]*))
+      continue
     if [``tritonTargetTuple, ``tritonTargetTupleOfTuple, ``tritonTupleOfTuple].contains kind then
       let text := PythonSyntaxText.render st.raw
       let text := if kind != ``tritonTupleOfTuple then

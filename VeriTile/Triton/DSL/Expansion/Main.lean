@@ -1579,6 +1579,26 @@ partial def signedPointerOffset? (offset : TSyntax `term) : MacroM (Option (TSyn
   | `(Op.castIntToNat $inner) => pure (some inner)
   | _ => pure none
 
+/-- A layout hint: the value is the hinted tensor. Triton 3.7.1 wants one
+constant for each axis, and one for a scalar under `tl.multiple_of`. A pointer
+argument is the address `X + 0`. -/
+partial def expandLayoutHint (env : Env) (ctx : String) (e : TSyntax `tritonExpr)
+    (values : Array (TSyntax `tritonExpr)) : MacroM EOut := do
+  if values.isEmpty then checkLayoutHint env ctx e (← `(tritonExpr| 1))
+  for value in values do checkLayoutHint env ctx e value
+  let pointer := match e with
+    | `(tritonExpr| $i:ident) => env.any (·.1 == pointerArgumentKey i.getId.toString)
+    | _ => Bool.false
+  let e' ← expandExpr env (← if pointer then `(tritonExpr| $e:tritonExpr + 0) else pure e)
+  let .dims source := e'.shape
+  let wanted := if ctx == "tl.multiple_of" then max 1 source.length else source.length
+  unless values.size == wanted do
+    let kind := if ctx == "tl.multiple_of" then "alignment " else
+      if ctx == "tl.max_contiguous" then "contiguity " else ""
+    let count := if values.size == 1 then "one " ++ kind ++ "value" else s!"{values.size} {kind}values"
+    Macro.throwErrorAt e s!"{ctx}: {count} for a tensor of rank {source.length}; Triton rejects this"
+  pure e'
+
 /-- The random forms the profile prepass leaves or should have replaced.
 They are matched here, outside `expandExpr`'s own match. -/
 partial def expandRandomLibraryExpr? (env : Env) (stx : TSyntax `tritonExpr) :
@@ -3146,23 +3166,26 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let den ← if keep then `(tritonExpr| tl.sum($num:tritonExpr, axis = $dimLit, keep_dims = true))
         else `(tritonExpr| tl.sum($num:tritonExpr, axis = $dimLit))
       expandExpr env (← `(tritonExpr| ($num:tritonExpr) / ($den:tritonExpr)))
-  -- Triton 3.7.1 takes one alignment value per axis. The surface form has a
-  -- single value, so `tl.multiple_of` accepts a scalar or a rank-1 tensor and
-  -- `tl.max_contiguous` a rank-1 tensor only.
-  | `(tritonExpr| tl.multiple_of($e:tritonExpr, $value:tritonExpr)) => do
-      checkLayoutHint env "tl.multiple_of" e value
-      let e' ← expandExpr env e
-      let .dims source := e'.shape
-      if source.length > 1 then
-        Macro.throwErrorAt e s!"tl.multiple_of: one alignment value for a tensor of rank {source.length}; Triton rejects this"
-      pure e'
-  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $value:tritonExpr)) => do
-      checkLayoutHint env "tl.max_contiguous" e value
-      let e' ← expandExpr env e
-      let .dims source := e'.shape
-      if source.length != 1 then
-        Macro.throwErrorAt e s!"tl.max_contiguous: one contiguity value for a tensor of rank {source.length}; Triton rejects this"
-      pure e'
+  -- Triton 3.7.1 takes one value for each axis. A single value `v` is `[v]`;
+  -- `tl.multiple_of` takes it on a scalar too.
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$values:tritonExpr,*])) =>
+      expandLayoutHint env "tl.multiple_of" e values.getElems
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($value:tritonExpr, $values:tritonExpr,*))) =>
+      expandLayoutHint env "tl.multiple_of" e (#[value] ++ values.getElems)
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, $value:tritonExpr)) =>
+      expandLayoutHint env "tl.multiple_of" e #[value]
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$values:tritonExpr,*])) =>
+      expandLayoutHint env "tl.max_contiguous" e values.getElems
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($value:tritonExpr, $values:tritonExpr,*))) =>
+      expandLayoutHint env "tl.max_contiguous" e (#[value] ++ values.getElems)
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $value:tritonExpr)) =>
+      expandLayoutHint env "tl.max_contiguous" e #[value]
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$values:tritonExpr,*])) =>
+      expandLayoutHint env "tl.max_constancy" e values.getElems
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($value:tritonExpr, $values:tritonExpr,*))) =>
+      expandLayoutHint env "tl.max_constancy" e (#[value] ++ values.getElems)
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, $value:tritonExpr)) =>
+      expandLayoutHint env "tl.max_constancy" e #[value]
   | `(tritonExpr| tl.bitcast($e:tritonExpr, $dt:tritonDType)) => do
       -- Triton 3.7.1: "Cannot bitcast data-type of size 64 to data-type of
       -- size 32". A Python number is a tensor of its own type.
@@ -4019,19 +4042,6 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
           else Macro.throwErrorAt e "tl.to_tensor: the integer has no 64-bit representation; Triton rejects it"
       | some (Bool.true, _, _) => expandExpr env (← `(tritonExpr| tl.full([], $e, tl.float32)))
       | none => expandExpr env e
-  | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_n:num)) => do
-      -- A scheduling hint, as `tl.multiple_of` is: the value is the tensor.
-      let e' ← expandExpr env e
-      let .dims source := e'.shape
-      unless source.length == 1 do
-        Macro.throwErrorAt e s!"tl.max_constancy: one value for a tensor of rank {source.length}; Triton rejects this"
-      pure e'
-  | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$ns:num,*])) => do
-      let e' ← expandExpr env e
-      let .dims source := e'.shape
-      unless source.length == ns.getElems.size do
-        Macro.throwErrorAt e s!"tl.max_constancy: {ns.getElems.size} values for a tensor of rank {source.length}; Triton rejects this"
-      pure e'
   | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) => do
       expandUmulhi expandExpr env a b
   | `(tritonExpr| tl.topk($e:tritonExpr, $k:num $[, dim = $dim?]?)) =>
@@ -5103,7 +5113,7 @@ def descriptorCreation? (st : Syntax) :
     let mut baseRef := base
     unless base.raw.isIdent || (base.raw.getNumArgs == 1 && base.raw[0].isIdent) do
       let b := mkIdent (Name.mkSimple s!"__desc_{name}_base")
-      stmts := stmts.push (← `(tritonStmt| $b:ident = $base)).raw
+      stmts := stmts.push (← `(tritonStmt| $b:ident = $base:tritonExpr)).raw
       baseRef ← `(tritonExpr| $b:ident)
     let mut shapeRefs := #[]
     let mut strideRefs := #[]

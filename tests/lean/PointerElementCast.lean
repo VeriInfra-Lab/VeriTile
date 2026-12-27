@@ -40,9 +40,9 @@ macro "rebound%" version:ident : term => do
   `(fun (A B : RegionName) => lowered_triton (A : *fp16, B : *fp64) {
     p = A + $(0)
     value = tl.full([], 1.0, dtype=tl.float32)
-    x = $first
+    x = $first:tritonExpr
     p = B + $(0)
-    y = $second
+    y = $second:tritonExpr
   })
 
 theorem uses_current_binding : rebound% attr = rebound% explicit := rfl

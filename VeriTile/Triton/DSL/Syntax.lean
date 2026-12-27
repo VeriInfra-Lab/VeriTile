@@ -234,9 +234,15 @@ syntax:max (name := tritonMethodCastElementTy) tritonExpr:max noWs "." "to" "(" 
 syntax:max (name := tritonMethodCastElementTyIdent) tritonExpr:max noWs "." "to" "(" ident "." ident "." ident ")" : tritonExpr
 syntax:max (name := tritonIdentMethodCastElementTyIdent) ident noWs "." "to" "(" ident "." ident "." ident ")" : tritonExpr
 syntax (name := tritonIdentMethodCastElementTyIdentSpaced) ident "." "to" "(" ident "." ident "." ident ")" : tritonExpr
+-- Layout hints: one value, or one value for each axis as a list or a tuple.
+syntax "tl.multiple_of(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
+syntax "tl.multiple_of(" tritonExpr ", " "(" tritonExpr ", " tritonExpr,*,? ")" ")" : tritonExpr
+syntax "tl.max_contiguous(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
+syntax "tl.max_contiguous(" tritonExpr ", " "(" tritonExpr ", " tritonExpr,*,? ")" ")" : tritonExpr
+syntax "tl.max_constancy(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
+syntax "tl.max_constancy(" tritonExpr ", " "(" tritonExpr ", " tritonExpr,*,? ")" ")" : tritonExpr
 syntax "tl.multiple_of(" tritonExpr ", " tritonExpr ")" : tritonExpr
-syntax "tl.max_constancy(" tritonExpr ", " num ")" : tritonExpr
-syntax "tl.max_constancy(" tritonExpr ", " "[" num,* "]" ")" : tritonExpr
+syntax "tl.max_constancy(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.unsqueeze(" tritonExpr ", " num ")" : tritonExpr
 syntax "tl.unsqueeze(" tritonExpr ", " "-" num ")" : tritonExpr
 syntax "tl.unsqueeze(" tritonExpr ", " &"dim" "=" num ")" : tritonExpr
@@ -257,7 +263,7 @@ syntax "tl.gather(" tritonExpr ", " tritonExpr ", " "axis" "=" "-" num ")" : tri
 syntax "tl.reduce_or(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.to_tensor(" tritonExpr ")" : tritonExpr
 syntax "tl.umulhi(" tritonExpr ", " tritonExpr ")" : tritonExpr
-syntax "tl.max_contiguous" "(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "tl.max_contiguous(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "-" "float" "(" term ")" : tritonExpr
 syntax "float" "(" term ")" : tritonExpr
 -- Keep the builtin literal distinct from an explicitly bound source helper.
@@ -359,16 +365,16 @@ syntax "tl.sort(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 
 syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
 syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" tritonDType ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" tritonDType ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "("
+syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" tritonDType ")" : tritonExpr
+syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" tritonDType ")" : tritonExpr
+syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "("
   tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "("
+syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "("
   tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" ident ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" ident ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" ident "." ident ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" noWs "." "to" "(" ident "." ident ")" : tritonExpr
+syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident ")" : tritonExpr
+syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident ")" : tritonExpr
+syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident "." ident ")" : tritonExpr
+syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident "." ident ")" : tritonExpr
 syntax "tl.make_block_ptr(" tritonExpr ", " ident "=" tritonExpr ", " ident "=" "[" tritonExpr,*
   "]" ", " ident "=" "[" tritonExpr,* "]" ", " ident "=" "[" tritonExpr,* "]"
   ", " ident "=" "[" tritonExpr,* "]" ")" : tritonExpr
@@ -561,6 +567,17 @@ syntax (name := tritonPairUniformToNormal) ident ", " ident " = "
   "tl.pair_uniform_to_normal(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax (name := tritonPhiloxImpl) ident ", " ident ", " ident ", " ident " = "
   "tl.philox_impl(" tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonStmt
+
+/-- A call of `random.py` that returns a tuple, for `t = tl.rand4x(…)`. -/
+declare_syntax_cat tritonTupleCall
+syntax "tl.philox(" tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonTupleCall
+syntax "tl.philox_impl(" tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonTupleCall
+syntax "tl.randint4x(" tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonTupleCall
+syntax "tl.rand4x(" tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonTupleCall
+syntax "tl.randn4x(" tritonExpr ", " tritonExpr (tritonRoundsArg)? ")" : tritonTupleCall
+syntax (name := tritonPairCall) "tl.pair_uniform_to_normal(" tritonExpr ", " tritonExpr ")" : tritonTupleCall
+/-- A variable that holds such a tuple; `Expansion/PythonForms.lean` rewrites it. -/
+syntax (name := tritonTupleCallVariable) ident " = " tritonTupleCall : tritonStmt
 
 /-- `a, b = tl.split(x)`: the two halves of a last axis of length 2. -/
 syntax (name := tritonSplitTuple) (ident <|> "_") ", " (ident <|> "_") " = "

@@ -710,4 +710,5 @@ globs = [
   "tests.lean.WhereLiteralDType",
   "tests.lean.TensorRangeStep",
   "tests.lean.PastedSourceKeywords",
+  "tests.lean.LoadMethods",
 ]
