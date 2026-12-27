@@ -82,8 +82,8 @@ partial def lower (convert : TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr
       let word (i : Nat) : String := match args[i]? with
         | some arg => if arg.isAtom then arg.getAtomVal.trimAscii.toString else ""
         | none => ""
-      -- The other counted loops, such as those of `tl.static_range`.
-      if ["for", "tl.for", "tl.static_range"].contains (word 0) then
+      -- The other loops: `tl.static_range` and `while`.
+      if ["for", "tl.for", "tl.static_range", "while"].contains (word 0) then
         let mut out := args
         for i in [1:args.size] do
           if word (i-1) == "{" then

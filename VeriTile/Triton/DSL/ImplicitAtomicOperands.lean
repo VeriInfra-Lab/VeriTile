@@ -46,7 +46,7 @@ private partial def containsAtomic (raw : Syntax) : Bool :=
 private partial def rejectWrites (names : List Name) (raw : Syntax) : MacroM Unit := do
   let args:=raw.getArgs
   if args.size≥2 && args[0]!.isIdent && args[1]!.isAtom &&
-      ["=",":=","+=","-=","*=","/="].contains args[1]!.getAtomVal.trimAscii.toString &&
+      ["=",":=","+=","-=","*=","/=",">>="].contains args[1]!.getAtomVal.trimAscii.toString &&
       names.contains args[0]!.getId.eraseMacroScopes then
     Macro.throwErrorAt raw "atomic pointer aliases cannot be rebound under control flow"
   if args.size≥2 && args[0]!.isAtom && args[0]!.getAtomVal.trimAscii.toString=="for" &&

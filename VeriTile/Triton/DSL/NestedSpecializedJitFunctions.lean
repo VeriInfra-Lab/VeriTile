@@ -44,7 +44,7 @@ private partial def immutable (constants : List Name) (raw : Syntax) : TermElabM
   let args:=raw.getArgs.toList
   if args.head?.any (·.isIdent) then
     if let some i:=args.findIdx? (fun token=>token.isAtom &&
-        ["=",":=","+=","-=","*=","/="].contains token.getAtomVal.trimAscii.toString) then
+        ["=",":=","+=","-=","*=","/=",">>="].contains token.getAtomVal.trimAscii.toString) then
       if ((args.take i).flatMap ids).any constants.contains then
         throwError "specialized JIT constexpr arguments must remain immutable"
   if let head::counter::_:=args then

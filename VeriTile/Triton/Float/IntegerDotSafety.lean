@@ -22,6 +22,7 @@ def stepSafe {α : Type} [Inhabited α] (M : Algebra α)
       | some a, some b, some d => rangeIntSafe M arithmetic context bounds name
           (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) body s
       | _, _, _ => True
+  | .whileLoop cond body, s => ∀ n, whileSafe M arithmetic context bounds cond body n s
   | .ifThenElse cond yes no, s =>
       Safety.safeOp M none bounds s cond ∧
       match evalOp M none cond s with
@@ -80,6 +81,25 @@ def rangeIntSafe {α : Type} [Inhabited α] (M : Algebra α)
   else True
 termination_by (sizeOf body + 1, (stop - start).toNat)
 decreasing_by all_goals omega
+
+def whileSafe {α : Type} [Inhabited α] (M : Algebra α)
+    (arithmetic : Arithmetic) (context : Context) (bounds : RegionName → Nat)
+    (cond : Op .bool []) (body : List ComputeStmt) (fuel : Nat) (s : State α) : Prop :=
+  match fuel with
+  | 0 => True
+  | fuel + 1 =>
+      Safety.safeOp M none bounds s cond ∧
+      match evalOp M none cond s with
+      | some c =>
+          if c PUnit.unit then
+            traceSafeList M arithmetic context bounds body s ∧
+            match run M arithmetic context body s with
+            | some t => whileSafe M arithmetic context bounds cond body fuel t
+            | none => True
+          else True
+      | none => True
+termination_by (sizeOf body, fuel)
+decreasing_by all_goals (first | omega | (simp_wf; omega))
 end
 
 def TraceSafe {α : Type} [Inhabited α] (M : Algebra α)
@@ -91,6 +111,7 @@ abbrev stepSafe_unfold := @stepSafe.eq_def
 abbrev traceSafeList_unfold := @traceSafeList.eq_def
 abbrev rangeSafe_unfold := @rangeSafe.eq_def
 abbrev rangeIntSafe_unfold := @rangeIntSafe.eq_def
+abbrev whileSafe_unfold := @whileSafe.eq_def
 
 @[simp] theorem traceSafeList_nil {α : Type} [Inhabited α] (M : Algebra α)
     (a : Arithmetic) (c : Context) (bounds : RegionName → Nat) (s : State α) :

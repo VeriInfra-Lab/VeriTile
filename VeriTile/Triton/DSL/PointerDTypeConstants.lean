@@ -156,7 +156,7 @@ private partial def usedPointer (raw : Syntax) (name : String) : Bool :=
 
 private partial def immutablePointer (pointer : Name) (raw : Syntax) : MacroM Unit := do
   let args:=raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/="] do
+  for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i:=args.findIdx? (fun a=>a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
       if (args.take i).any (fun a=>a.isIdent && a.getId.eraseMacroScopes==pointer.eraseMacroScopes) then
         Macro.throwError "a queried pointer dtype requires an immutable pointer parameter"

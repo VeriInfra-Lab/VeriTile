@@ -35,7 +35,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
   let leaf:=raw.getKind.getString!
   -- Intrinsic keyword arguments do not assign to local variables.
   if leaf.startsWith "tritonStmt" || leaf.startsWith "tuple" then
-    for operator in ["=",":=","+=","-=","*=","/=","//=","%=","&=","|=","^="] do
+    for operator in ["=",":=","+=","-=","*=","/=","//=","%=","&=","|=","^=",">>="] do
       if let some i:=args.findIdx? (fun token=>token.isAtom && token.getAtomVal.trimAscii.toString==operator) then
         if (args.take i).any (fun arg=>(ids arg).any names.contains) then
           throwError "symbolic constexpr arguments must remain immutable"

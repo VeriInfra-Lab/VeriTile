@@ -63,7 +63,7 @@ private partial def rewrite (names : List (Name × Nat)) (pointers : List Name) 
 private partial def writes (raw : Syntax) : List Name := Id.run do
   let args := raw.getArgs.toList
   let mut names := args.flatMap writes
-  for op in ["=",":=","+=","-=","*=","/="] do
+  for op in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun s => s.isAtom && s.getAtomVal.trimAscii.toString==op) then
       names:=names++((args.take i).filterMap fun s => if s.isIdent then some s.getId.eraseMacroScopes else none)
   if let a::b::_ := args then

@@ -1080,6 +1080,11 @@ theorem Stmt.traceSafeR_of_strict (md : IntMode) : ∀ (st : Stmt) (s s' : Block
       split at h
       · exact Stmt.forRangeIntTraceSafeR_of_strict md idx _ _ _ body s s' h h4
       · cases h
+  | .whileLoop c body, s, s', h, hs => by
+      rw [stepStmtR_whileLoop] at h
+      obtain ⟨k, h⟩ := h
+      rw [Stmt.TraceSafeR] at hs ⊢
+      exact fun n => Stmt.whileTraceSafeR_of_strict md c body k n s s' h (hs n)
   | .ifThen c body, s, s', h, hs => by
       simp only [stepStmtR, Option.bind_eq_bind] at h
       obtain ⟨a, ha, h⟩ := Option.bind_eq_some_iff.mp h
@@ -1178,6 +1183,35 @@ theorem Stmt.forRangeIntTraceSafeR_of_strict (md : IntMode) (idx : RegName) (cur
     · cases h
   termination_by (sizeOf body + 1, (stop - cur).toNat)
   decreasing_by all_goals omega
+
+theorem Stmt.whileTraceSafeR_of_strict (md : IntMode) (c : Op .bool []) (body : List Stmt)
+    (k n : Nat) (s s' : BlockState)
+    (h : stepWhileAuxR (MachineModel.strict R) c body k s = some s')
+    (hs : Stmt.whileTraceSafeR (MachineModel.strict R) bounds c body n s) :
+    Stmt.whileTraceSafeR ⟨R, md⟩ bounds c body n s := by
+  match k, n with
+  | 0, _ => simp [stepWhileAuxR] at h
+  | k + 1, 0 => rw [Stmt.whileTraceSafeR]; trivial
+  | k + 1, n + 1 =>
+      rw [stepWhileAuxR] at h
+      rw [Stmt.whileTraceSafeR] at hs ⊢
+      split at h
+      · cases h
+      · rename_i a ha
+        obtain ⟨h1, h2⟩ := hs
+        refine ⟨Op.safeAtR_of_strict md _ s _ ha h1, ?_⟩
+        simp only [ha] at h2
+        simp only [evalOpR_of_strict R md _ s _ ha]
+        split_ifs at h h2 ⊢
+        · split at h
+          · rename_i t ht
+            simp only [ht] at h2
+            simp only [stepStmtsR_of_strict R md body _ t ht]
+            exact ⟨Stmt.traceSafeListR_of_strict md body _ t ht h2.1,
+              Stmt.whileTraceSafeR_of_strict md c body k n t s' h h2.2⟩
+          · cases h
+  termination_by (sizeOf body, k)
+  decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
 
 end
 

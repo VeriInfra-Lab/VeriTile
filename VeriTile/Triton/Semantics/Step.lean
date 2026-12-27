@@ -4,6 +4,7 @@ VeriTile.Triton.Semantics.Step
 Statement stepping, kernel execution, and execution-state preservation lemmas.
 -/
 
+import VeriTile.Triton.Core.FirstValue
 import VeriTile.Triton.Semantics.EvalOp
 import VeriTile.Triton.Semantics.ShapeValid
 import VeriTile.Triton.Semantics.AtomicReduction
@@ -244,6 +245,8 @@ noncomputable def stepStmt : Stmt → BlockState → Option BlockState
       let step' ← evalOp step s
       stepForRangeIntAux idx (start'.data PUnit.unit) (stop'.data PUnit.unit)
         (step'.data PUnit.unit) body s
+  | .whileLoop cond body, s =>
+      firstValue fun n => stepWhileAux cond body n s
   | .ifThen cond body, s => do
       let c ← evalOp cond s
       if c.data PUnit.unit then stepStmts body s else some s
@@ -304,7 +307,57 @@ noncomputable def stepForRangeIntAux
 termination_by _ => (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals omega
 
+/-- A `while` loop whose condition is tested at most `fuel` times. It has no
+value when the condition still holds after that. -/
+noncomputable def stepWhileAux (cond : Op .bool []) (body : List Stmt) (fuel : Nat) :
+    BlockState → Option BlockState
+  | s =>
+      match fuel with
+      | 0 => none
+      | fuel + 1 =>
+          match evalOp cond s with
+          | none => none
+          | some c =>
+              if c.data PUnit.unit then
+                match stepStmts body s with
+                | some s' => stepWhileAux cond body fuel s'
+                | none => none
+              else some s
+termination_by _ => (sizeOf body, fuel)
+decreasing_by all_goals (first | omega | (simp_wf; omega))
+
 end
+
+/-- One more test allowed does not change a loop that has ended. -/
+theorem stepWhileAux_succ (cond : Op .bool []) (body : List Stmt) :
+    ∀ (n : Nat) (s s' : BlockState), stepWhileAux cond body n s = some s' →
+      stepWhileAux cond body (n + 1) s = some s'
+  | 0, s, s', h => by simp [stepWhileAux] at h
+  | n + 1, s, s', h => by
+      unfold stepWhileAux at h ⊢
+      cases hc : evalOp cond s with
+      | none => simp [hc] at h
+      | some c =>
+          simp only [hc] at h ⊢
+          split at h
+          · rename_i hb
+            rw [if_pos hb]
+            cases hs : stepStmts body s with
+            | none => simp [hs] at h
+            | some mid =>
+                simp only [hs] at h ⊢
+                exact stepWhileAux_succ cond body n mid s' h
+          · rename_i hb
+            rw [if_neg hb]
+            exact h
+
+/-- A `while` loop ends in `s'` exactly when it does so within some number of
+tests. -/
+theorem stepStmt_whileLoop {cond : Op .bool []} {body : List Stmt} {s s' : BlockState} :
+    stepStmt (.whileLoop cond body) s = some s' ↔
+      ∃ n, stepWhileAux cond body n s = some s' := by
+  unfold stepStmt
+  exact firstValue_eq_some fun n v h => stepWhileAux_succ cond body n s v h
 
 namespace stepStmts
 
@@ -957,6 +1010,10 @@ theorem stepStmt_pid {st : Stmt} {s s' : BlockState}
         | some stepTile =>
           simp [hstart, hstop, hstep] at h
           exact stepForRangeIntAux_pid h
+  case whileLoop cond body =>
+    unfold stepStmt at h
+    obtain ⟨n, h⟩ := exists_of_firstValue h
+    exact stepWhileAux_pid h
   case ifThen cond body =>
     cases hcond : evalOp cond s with
     | none => simp [stepStmt, hcond] at h
@@ -1054,6 +1111,26 @@ theorem stepForRangeIntAux_pid {idx : RegName} {cur stop : Int} {step : Nat}
 termination_by (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals (subst_vars; simp_wf; omega)
 
+theorem stepWhileAux_pid {cond : Op .bool []} {body : List Stmt} {n : Nat}
+    {s s' : BlockState} (h : stepWhileAux cond body n s = some s') : s'.pid = s.pid := by
+  match n with
+  | 0 => simp [stepWhileAux] at h
+  | n + 1 =>
+      rw [stepWhileAux] at h
+      cases hc : evalOp cond s with
+      | none => simp [hc] at h
+      | some c =>
+          simp only [hc] at h
+          split at h
+          · cases hb : stepStmts body s with
+            | none => simp [hb] at h
+            | some mid =>
+                simp only [hb] at h
+                exact (stepWhileAux_pid h).trans (stepStmts_pid hb)
+          · cases h; rfl
+termination_by (sizeOf body, n)
+decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
+
 end
 
 theorem exec_pid {k : Kernel} {s s' : BlockState}
@@ -1101,6 +1178,7 @@ def storeFree : Stmt → Bool
   | .forRange _ _ _ _ _ => Bool.false
   | .forRangeDyn _ _ _ _ _ => Bool.false
   | .forRangeInt _ _ _ _ _ => Bool.false
+  | .whileLoop _ _ => Bool.false
   | .ifThen _ body => body.attach.all (fun ⟨st, _⟩ => storeFree st)
   | .ifThenElse _ t e =>
       t.attach.all (fun ⟨st, _⟩ => storeFree st) &&
@@ -1142,6 +1220,7 @@ theorem storeFree_stepStmt_mem (st : Stmt) (s s' : BlockState)
   | .forRangeDyn _ _ _ _ _ => simp [storeFree] at hsf
 
   | .forRangeInt _ _ _ _ _ => simp [storeFree] at hsf
+  | .whileLoop _ _ => simp [storeFree] at hsf
 
 /-- A list of store-free statements preserves all of memory. -/
 theorem storeFree_stepStmts_mem (stmts : List Stmt) (s s' : BlockState)

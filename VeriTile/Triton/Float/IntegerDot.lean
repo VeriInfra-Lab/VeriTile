@@ -136,6 +136,7 @@ def step {α : Type} [Inhabited α] (M : Algebra α)
       let b←evalOp M none stop s
       let d←evalOp M none stride s
       rangeInt M arithmetic context name (a PUnit.unit) (b PUnit.unit) (d PUnit.unit) body s
+  | .whileLoop cond body,s=>firstValue fun n => whileAux M arithmetic context cond body n s
   | .ifThenElse cond yes no,s=>do
       let value←evalOp M none cond s
       if value PUnit.unit then run M arithmetic context yes s else run M arithmetic context no s
@@ -181,6 +182,21 @@ def rangeInt {α : Type} [Inhabited α] (M : Algebra α)
     else some s
 termination_by _ => (sizeOf body+1,(stop-start).toNat)
 decreasing_by all_goals omega
+
+/-- `Structural.whileAux` with the contextual dot model. -/
+def whileAux {α : Type} [Inhabited α] (M : Algebra α)
+    (arithmetic : Arithmetic) (context : Context)
+    (cond : Op .bool []) (body : List ComputeStmt) (fuel : Nat) : State α → Option (State α)
+  | s=>match fuel with
+    | 0=>none
+    | fuel+1=>do
+      let value←evalOp M none cond s
+      if value PUnit.unit then do
+        let t←run M arithmetic context body s
+        whileAux M arithmetic context cond body fuel t
+      else some s
+termination_by _ => (sizeOf body,fuel)
+decreasing_by all_goals (first | omega | (simp_wf;omega))
 end
 
 def exec {α : Type} [Inhabited α] (M : Algebra α) (arithmetic : Arithmetic)
@@ -202,5 +218,6 @@ abbrev step_unfold := @step.eq_def
 abbrev run_unfold := @run.eq_def
 abbrev range_unfold := @range.eq_def
 abbrev rangeInt_unfold := @rangeInt.eq_def
+abbrev whileAux_unfold := @whileAux.eq_def
 end
 end VeriTile.Triton.FP.Structural.IntegerDot

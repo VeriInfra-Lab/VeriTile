@@ -90,8 +90,8 @@ def addReturnedWritten (I X : RegionName) : ComputeKernel := triton (I : *i32, X
   t = __atomic_value_0 + 2.0
   __atomic_held_2 = tl.load(I + o)
   tl.atomic_add(I + o, 1)
-  __atomic_argument_0 = __atomic_held_2
-  tl.store(I + o, __atomic_argument_0)
+  __atomic_value_1 = __atomic_held_2
+  tl.store(I + o, __atomic_value_1)
 }
 
 example (I X : RegionName) :

@@ -19,7 +19,7 @@ private partial def writes (raw : Syntax) : List Name := Id.run do
   let leaf:=match raw.getKind with | .str _ name=>name | _=>""
   -- Keyword arguments are not assignments to local variables.
   if leaf.startsWith "tritonStmt" then
-    for operator in ["=",":=","+=","-=","*=","/=","//=","%=","&=","|=","^="] do
+    for operator in ["=",":=","+=","-=","*=","/=","//=","%=","&=","|=","^=",">>="] do
       if let some i:=args.findIdx? (fun a=>a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
         names:=names++(args.take i).flatMap ids
   if let first::counter::_:=args then

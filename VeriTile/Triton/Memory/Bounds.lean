@@ -311,6 +311,7 @@ def MemorySafe (bounds : RegionBounds) : Stmt → Prop
   | .forRangeInt _ start stop step body =>
       start.MemorySafe bounds ∧ stop.MemorySafe bounds ∧ step.MemorySafe bounds ∧
         MemorySafeList bounds body
+  | .whileLoop cond body => cond.MemorySafe bounds ∧ MemorySafeList bounds body
   | .ifThen cond body => cond.MemorySafe bounds ∧ MemorySafeList bounds body
   | .ifThenElse cond thenBody elseBody =>
       cond.MemorySafe bounds ∧

@@ -55,6 +55,9 @@ inductive Site where
   | intRange (before : List ComputeStmt) (index : RegName)
       (start stop : Op .int []) (stride : Op .nat [])
       (body : List ComputeStmt) (inner : Site)
+  /-- Check an inner site in each iteration that a `while` loop reaches. -/
+  | whileLoop (before : List ComputeStmt) (condition : Op .bool [])
+      (body : List ComputeStmt) (inner : Site)
   /-- Check an inner site only when this arm is actually selected. The condition
   and the inner prefix are evaluated in the state after the common prefix. -/
   | branch (before : List ComputeStmt) (condition : Op .bool [])
@@ -129,6 +132,11 @@ def Site.Holds {α : Type} [Inhabited α] (M : Algebra α) (D : Domain α)
         ∀ cur u, IntRangeReachable (engine M) index (b PUnit.unit) (d PUnit.unit)
           body (a PUnit.unit) t cur u → d PUnit.unit ≠ 0 → cur < b PUnit.unit →
           inner.Holds M D (u.setReg index .int [] (fun _ => cur))
+  | .whileLoop before condition body inner =>
+    ∀ t, run (engine M) before s = some t →
+      ∀ u value, WhileReachable (engine M) condition body t u →
+        Structural.evalOp (engine M) none condition u = some value →
+        value PUnit.unit = Bool.true → inner.Holds M D u
   | .branch before condition selected inner =>
     ∀ t, run (engine M) before s = some t →
       ∀ value, Structural.evalOp (engine M) none condition t = some value →
@@ -358,6 +366,24 @@ theorem contextual_int_range {α : Type} [Inhabited α] (M : Algebra α)
           rw [rangeInt_congr_on_reachable (engine M) index (a PUnit.unit)
             (b PUnit.unit) (d PUnit.unit) lhs rhs t (fun cur u hr hz hc =>
               hbody _ (hd t hp a b d ha hb hdt cur u hr hz hc))]
+
+/-- Lift a checked body rewrite through a `while` loop. The condition is the
+same on both sides and is tested in the states of the original loop. A loop
+that does not end does not end after the rewrite either. -/
+theorem contextual_while {α : Type} [Inhabited α] (M : Algebra α)
+    (D : Domain α) (s : State α) (before after : List ComputeStmt)
+    (condition : Op .bool []) (lhs rhs : List ComputeStmt) (inner : Site)
+    (hd : (Site.whileLoop before condition lhs inner).Holds M D s)
+    (hbody : ∀ t, inner.Holds M D t → run (engine M) lhs t = run (engine M) rhs t) :
+    Contextual M s before after (.whileLoop condition lhs) (.whileLoop condition rhs) := by
+  unfold Contextual
+  rw [run_append, run_append]
+  cases hp : run (engine M) before s with
+  | none => rfl
+  | some t =>
+    simp only [Option.bind_some, run]
+    rw [while_congr_on_reachable (engine M) condition lhs rhs t
+      (fun u value hr hc hv => hbody u (hd t hp u value hr hc hv))]
 
 /-- Commuting addition also swaps scalar-right with scalar-left broadcasting.
 Both operands are evaluated after the actual prefix. Missing registers and

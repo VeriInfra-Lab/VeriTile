@@ -25,7 +25,7 @@ private partial def identifiers (raw : Syntax) : List Name :=
 constexpr constructor remain immutable, including under nested scopes. -/
 private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
   let args := raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/="] do
+  for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some index := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
       for id in args.take index do
         if id.isIdent && names.contains id.getId.eraseMacroScopes then

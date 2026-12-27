@@ -94,5 +94,41 @@ theorem rangeInt_congr_on_reachable {α : Type} [Inhabited α] (M : Algebra α)
       · simp [hc]
   exact go start initial .initial
 
+/-- The states in which a `while` loop tests its condition. -/
+inductive WhileReachable {α : Type} [Inhabited α] (M : Algebra α)
+    (cond : Op .bool []) (body : List ComputeStmt) (initial : State α) : State α → Prop where
+  | initial : WhileReachable M cond body initial initial
+  | next {s t : State α} {c : Values α .bool []} :
+      WhileReachable M cond body initial s → evalOp M none cond s = some c →
+      c PUnit.unit = Bool.true → run M body s = some t →
+      WhileReachable M cond body initial t
+
+/-- Two bodies that agree in every iteration the loop reaches give the same
+loop, whether or not it ends. -/
+theorem while_congr_on_reachable {α : Type} [Inhabited α] (M : Algebra α)
+    (cond : Op .bool []) (lhs rhs : List ComputeStmt) (initial : State α)
+    (hbody : ∀ s c, WhileReachable M cond lhs initial s → evalOp M none cond s = some c →
+      c PUnit.unit = Bool.true → run M lhs s = run M rhs s) :
+    step M (.whileLoop cond lhs) initial = step M (.whileLoop cond rhs) initial := by
+  have go : ∀ n s, WhileReachable M cond lhs initial s →
+      whileAux M cond lhs n s = whileAux M cond rhs n s := by
+    intro n
+    induction n with
+    | zero => intro s _; rw [whileAux, whileAux]
+    | succ n ih =>
+      intro s hr
+      rw [whileAux, whileAux]
+      cases hc : evalOp M none cond s with
+      | none => rfl
+      | some c =>
+        simp only [bind, Option.bind_some]
+        by_cases hv : c PUnit.unit = Bool.true
+        · rw [if_pos hv, if_pos hv, ← hbody s c hr hc hv]
+          cases he : run M lhs s with
+          | none => rfl
+          | some t => exact ih t (.next hr hc hv he)
+        · rw [if_neg hv, if_neg hv]
+  unfold step
+  exact congrArg firstValue (funext fun n => go n initial .initial)
 
 end VeriTile.Triton.FP.Structural

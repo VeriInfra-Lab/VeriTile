@@ -21,7 +21,7 @@ private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
   let args := raw.getArgs.toList
-  for op in ["=",":=","+=","-=","*=","/="] do
+  for op in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun s=>s.isAtom && s.getAtomVal.trimAscii.toString==op) then
       unless ((args.take i).flatMap ids).all (!names.contains ·) do
         throwError "optional string constexpr parameters must remain immutable"

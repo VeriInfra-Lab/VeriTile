@@ -17,7 +17,7 @@ private partial def checkWrites (names : List Name) (raw : Syntax) : TermElabM U
   let args:=raw.getArgs.toList
   let leaf:=raw.getKind.getString!
   if leaf.startsWith "tritonStmt" then
-    for operator in ["=",":=","+=","-=","*=","/=","//=","%="] do
+    for operator in ["=",":=","+=","-=","*=","/=","//=","%=",">>="] do
       if let some i:=args.findIdx? (fun arg=>arg.isAtom && arg.getAtomVal.trimAscii.toString==operator) then
         if (args.take i).any (fun arg=>arg.isIdent && names.contains arg.getId.eraseMacroScopes) then
           throwError "equivalent shape constexprs must remain immutable"

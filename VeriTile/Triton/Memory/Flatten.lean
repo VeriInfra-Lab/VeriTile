@@ -394,6 +394,7 @@ def flattenStmt (A : FlatAlloc) : Stmt → Stmt
   | .forRangeInt idx start stop step body =>
       .forRangeInt idx (A.flattenOp start) (A.flattenOp stop) (A.flattenOp step)
         (A.flattenStmts body)
+  | .whileLoop c body => .whileLoop (A.flattenOp c) (A.flattenStmts body)
   | .ifThen c body => .ifThen (A.flattenOp c) (A.flattenStmts body)
   | .ifThenElse c tb eb =>
       .ifThenElse (A.flattenOp c) (A.flattenStmts tb) (A.flattenStmts eb)
@@ -2853,6 +2854,7 @@ def Stmt.TraceSafe (bounds : RegionBounds) : Stmt → BlockState → Prop
             Stmt.forRangeIntTraceSafe bounds idx (a.data PUnit.unit)
               (b.data PUnit.unit) (c.data PUnit.unit) body s
         | _, _, _ => True)
+  | .whileLoop c body, s => ∀ n, Stmt.whileTraceSafe bounds c body n s
   | .ifThen c body, s =>
       c.SafeAt bounds s ∧
       (match evalOp c s with
@@ -2921,6 +2923,27 @@ def Stmt.forRangeIntTraceSafe (bounds : RegionBounds) (idx : RegName)
   else True
   termination_by (sizeOf body + 1, (stop - cur).toNat)
   decreasing_by all_goals (simp_wf; omega)
+
+/-- Per-execution safety of the first `fuel` tests of a `while` loop and of
+the iterations between them. A loop is safe when this holds for every
+`fuel`. -/
+def Stmt.whileTraceSafe (bounds : RegionBounds) (c : Op .bool []) (body : List Stmt)
+    (fuel : Nat) (s : BlockState) : Prop :=
+  match fuel with
+  | 0 => True
+  | fuel + 1 =>
+      c.SafeAt bounds s ∧
+      (match evalOp c s with
+        | some vc =>
+            if vc.data PUnit.unit then
+              Stmt.TraceSafeList bounds body s ∧
+              (match stepStmts body s with
+                | some s' => Stmt.whileTraceSafe bounds c body fuel s'
+                | none => True)
+            else True
+        | none => True)
+  termination_by (sizeOf body, fuel)
+  decreasing_by all_goals (first | omega | (simp_wf; omega))
 
 end
 
@@ -3680,6 +3703,7 @@ def Stmt.FlattenOk : Stmt → Prop
   | .forRangeInt _ start stop step body =>
       start.FlattenOk ∧ stop.FlattenOk ∧ step.FlattenOk
         ∧ StmtList.FlattenOk body
+  | .whileLoop c body => c.FlattenOk ∧ StmtList.FlattenOk body
   | .ifThen c body => c.FlattenOk ∧ StmtList.FlattenOk body
   | .ifThenElse c tb eb =>
       c.FlattenOk ∧ StmtList.FlattenOk tb ∧ StmtList.FlattenOk eb
@@ -3736,6 +3760,7 @@ def Stmt.FlattenOkR : Stmt → Prop
   | .forRangeInt _ start stop step body =>
       start.FlattenOkR ∧ stop.FlattenOkR ∧ step.FlattenOkR
         ∧ StmtList.FlattenOkR body
+  | .whileLoop c body => c.FlattenOkR ∧ StmtList.FlattenOkR body
   | .ifThen c body => c.FlattenOkR ∧ StmtList.FlattenOkR body
   | .ifThenElse c tb eb =>
       c.FlattenOkR ∧ StmtList.FlattenOkR tb ∧ StmtList.FlattenOkR eb
@@ -3798,6 +3823,10 @@ theorem Stmt.FlattenOk.toR : ∀ (st : Stmt), st.FlattenOk → st.FlattenOkR
       simp only [Stmt.FlattenOk] at h
       simp only [Stmt.FlattenOkR]
       exact ⟨h.1.toR, h.2.1.toR, h.2.2.1.toR, StmtList.FlattenOk.toR body h.2.2.2⟩
+  | .whileLoop c body, h => by
+      simp only [Stmt.FlattenOk] at h
+      simp only [Stmt.FlattenOkR]
+      exact ⟨h.1.toR, StmtList.FlattenOk.toR body h.2⟩
   | .ifThen c body, h => by
       simp only [Stmt.FlattenOk] at h
       simp only [Stmt.FlattenOkR]
@@ -4368,6 +4397,11 @@ theorem stepStmt_undef : ∀ (st : Stmt) (s s' : BlockState),
                       (b.data PUnit.unit) (c.data PUnit.unit) body s
                       = some s' := h
                   exact stepForRangeIntAux_undef idx _ _ _ body s s' hok.2.2.2 h
+  | .whileLoop c body, s, s', hok, h => by
+      simp only [Stmt.FlattenOk] at hok
+      simp only [stepStmt] at h
+      obtain ⟨n, h⟩ := exists_of_firstValue h
+      exact stepWhileAux_undef c body n s s' hok.2 h
   | .ifThen c body, s, s', hok, h => by
       simp only [Stmt.FlattenOk] at hok
       simp only [stepStmt] at h
@@ -4493,6 +4527,26 @@ theorem stepForRangeIntAux_undef : ∀ (idx : RegName) (cur stop : Int) (step : 
           rfl
   termination_by _ cur stop step body _ _ _ _ => (sizeOf body + 1, (stop - cur).toNat)
   decreasing_by all_goals (simp_wf; omega)
+
+theorem stepWhileAux_undef (c : Op .bool []) (body : List Stmt)
+    (n : Nat) (s s' : BlockState) (hok : StmtList.FlattenOk body)
+    (h : stepWhileAux c body n s = some s') : s'.undef = s.undef := by
+  match n with
+  | 0 => simp [stepWhileAux] at h
+  | n + 1 =>
+      rw [stepWhileAux] at h
+      split at h
+      · cases h
+      · split at h
+        · split at h
+          · rename_i s1 h1
+            rw [stepWhileAux_undef c body n s1 s' hok h,
+              stepStmts_undef body s s1 hok h1]
+          · cases h
+        · obtain rfl := Option.some_inj.mp h
+          rfl
+  termination_by (sizeOf body, n)
+  decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
 
 end
 
@@ -5336,6 +5390,13 @@ theorem FlatAlloc.stepStmt_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       (c.data PUnit.unit) body s := hmsb
                   exact A.stepForRangeIntAux_flatten hd hcov idx _ _ _ body s
                     hmsb hokb hu
+  | .whileLoop c body, s, hms, hok, hu => by
+      simp only [Stmt.TraceSafe] at hms
+      simp only [Stmt.FlattenOk] at hok
+      simp only [FlatAlloc.flattenStmt, stepStmt]
+      rw [← firstValue_map]
+      exact congrArg firstValue (funext fun n =>
+        A.stepWhileAux_flatten hd hcov c body n s (hms n) hok.1 hok.2 hu)
   | .ifThen c body, s, hms, hok, hu => by
       simp only [Stmt.TraceSafe] at hms
       simp only [Stmt.FlattenOk] at hok
@@ -5539,6 +5600,43 @@ theorem FlatAlloc.stepForRangeIntAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
         next => rfl
   termination_by _ cur stop step body _ _ _ _ => (sizeOf body + 1, (stop - cur).toNat)
   decreasing_by all_goals (simp_wf; omega)
+
+theorem FlatAlloc.stepWhileAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
+    (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (c : Op .bool []) (body : List Stmt)
+    (n : Nat) (s : BlockState) (hms : Stmt.whileTraceSafe A.extent c body n s)
+    (hc : c.FlattenOk) (hok : StmtList.FlattenOk body) (hu : s.undef = (fun _ _ => 0)) :
+    stepWhileAux (A.flattenOp c) (A.flattenStmts body) n (A.flattenState s)
+      = (stepWhileAux c body n s).map A.flattenState := by
+  match n with
+  | 0 => rw [stepWhileAux, stepWhileAux]; rfl
+  | n + 1 =>
+      rw [stepWhileAux, stepWhileAux]
+      rw [Stmt.whileTraceSafe] at hms
+      obtain ⟨hmsc, hms⟩ := hms
+      rw [show evalOp (A.flattenOp c) (A.flattenState s) = evalOp c s from by
+          rw [A.evalOp_flatten hd hcov c s hmsc hc hu,
+            A.trTileFun_data (d := .bool) (by decide) (by decide),
+            Option.map_id, id_eq]]
+      cases h1 : evalOp c s with
+      | none => rfl
+      | some vc =>
+          simp only [h1] at hms ⊢
+          by_cases hb : vc.data PUnit.unit = true
+          · rw [if_pos hb] at hms
+            rw [if_pos hb, if_pos hb, A.stepStmts_flatten hd hcov body s hms.1 hok hu]
+            have hnext := hms.2
+            cases h2 : stepStmts body s with
+            | none => rfl
+            | some s1 =>
+                have hu1 : s1.undef = (fun _ _ => 0) := by
+                  rw [stepStmts_undef body _ s1 hok h2]
+                  exact hu
+                simp only [h2] at hnext
+                exact A.stepWhileAux_flatten hd hcov c body n s1 hnext hc hok hu1
+          · rw [if_neg hb, if_neg hb]
+            rfl
+  termination_by (sizeOf body, n)
+  decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
 
 end
 
@@ -6440,6 +6538,9 @@ theorem FlatAlloc.shapesValid_flattenStmt (A : FlatAlloc) :
       simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
       exact ⟨A.shapesValid_flattenOp start h.1, A.shapesValid_flattenOp stop h.2.1,
         A.shapesValid_flattenOp step h.2.2.1, A.shapesValid_flattenStmts body h.2.2.2⟩
+  | .whileLoop c body, h => by
+      simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
+      exact ⟨A.shapesValid_flattenOp c h.1, A.shapesValid_flattenStmts body h.2⟩
   | .ifThen c body, h => by
       simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
       exact ⟨A.shapesValid_flattenOp c h.1,

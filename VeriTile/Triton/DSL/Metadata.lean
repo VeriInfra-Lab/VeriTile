@@ -625,6 +625,7 @@ private partial def stmtRegionsWith (assigned : RegionBindings)
       -- the unchanged interpreter still fails on an unbound runtime path.
       (exprRegions assigned cond ++ thenIns ++ elseIns, thenOuts ++ elseOuts,
         joinBindings thenAssigned elseAssigned)
+  | `(tritonStmt| while $cond:tritonExpr { $stmts:tritonStmt* })
   | `(tritonStmt| tl.if $cond:tritonExpr { $stmts:tritonStmt* })
   | `(tritonStmt| if $cond:tritonExpr { $stmts:tritonStmt* }) =>
       let (ins, outs, bodyAssigned) := blockRegionsWith assigned stmts.toList

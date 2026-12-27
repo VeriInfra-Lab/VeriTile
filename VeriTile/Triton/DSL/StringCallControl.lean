@@ -24,7 +24,7 @@ private partial def ids (raw : Syntax) : List Name :=
 
 private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
   let args := raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/="] do
+  for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
       if (args.take i).any (fun x => (ids x).any names.contains) then
         throwError "string constexpr parameters must remain immutable"

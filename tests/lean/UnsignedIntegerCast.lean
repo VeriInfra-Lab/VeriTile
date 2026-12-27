@@ -261,13 +261,18 @@ theorem updates_preserve_unrelated_profile (seed : Int) (flag : Bool) :
         | .assign _ _ _ (.compute (.alg .fp32 (.rand cfg _ _))) => some cfg
         | _ => none) = some (some ⟨.i64, .i32, 7⟩) := rfl
 
-/-- error: tl.rand: the integer type of the offsets is not known; for `tl.arange(0, B)` with a symbolic `B` give a proof `h` that `B` is a legal size: `with_triton_call … arange_args [B := h] in triton { … }` -/
-#guard_msgs in
+/-- `offsets += 1` stays int32. -/
 def changedOffsets (seed : Int) : ComputeKernel := triton (seed_arg : i64 := seed) {
   offsets = tl.arange(0, 4)
   offsets += 1
   random = tl.rand(seed_arg, offsets)
 }
+
+theorem changed_offsets_profile (seed : Int) :
+    ((changedOffsets seed).surfaceBody.reverse.head?).map
+      (fun stmt => match stmt with
+        | .assign _ _ _ (.compute (.alg .fp32 (.rand cfg _ _))) => some cfg
+        | _ => none) = some (some ⟨.i64, .i32, 10⟩) := rfl
 
 #print axioms signed_exec
 #print axioms negative_seed

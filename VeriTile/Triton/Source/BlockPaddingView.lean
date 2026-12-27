@@ -31,6 +31,7 @@ def algorithmStatement (padding : PaddingOption) : Stmt → Stmt
   | .forRange i a b c body => .forRange i a b c (algorithmStatements padding body)
   | .forRangeDyn i a b c body => .forRangeDyn i a b c (algorithmStatements padding body)
   | .forRangeInt i a b c body => .forRangeInt i a b c (algorithmStatements padding body)
+  | .whileLoop cond body => .whileLoop cond (algorithmStatements padding body)
   | .ifThen cond body => .ifThen cond (algorithmStatements padding body)
   | .ifThenElse cond yes no => .ifThenElse cond (algorithmStatements padding yes) (algorithmStatements padding no)
   | x => x
@@ -49,6 +50,7 @@ def statement (padding : PaddingOption) : ComputeStmt → ComputeStmt
   | .forRange i a b c body => .forRange i a b c (statements padding body)
   | .forRangeDyn i a b c body => .forRangeDyn i a b c (statements padding body)
   | .forRangeInt i a b c body => .forRangeInt i a b c (statements padding body)
+  | .whileLoop cond body => .whileLoop cond (statements padding body)
   | .ifThen cond body => .ifThen cond (statements padding body)
   | .ifThenElse cond yes no => .ifThenElse cond (statements padding yes) (statements padding no)
   | x => x

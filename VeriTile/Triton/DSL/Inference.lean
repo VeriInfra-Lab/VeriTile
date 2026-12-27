@@ -663,6 +663,7 @@ private partial def scanStmt (assigned : Assigned)
           cmpDeps := cmpDepsFromExpr cond }
       (condInfo.append thenInfo |>.append elseInfo,
         commonAssigned assigned thenAssigned elseAssigned ++ assigned)
+  | `(tritonStmt| while $cond:tritonExpr { $stmts:tritonStmt* })
   | `(tritonStmt| if $cond:tritonExpr { $stmts:tritonStmt* }) =>
       let (info, _) := scanStmts assigned stmts.toList
       let condInfo : ScanInfo :=
@@ -829,6 +830,7 @@ private partial def scanIntStmt (pins : List String)
       scanIntStmts pins stmts.toList
   | `(tritonStmt| if $_cond:tritonExpr { $thenStmts:tritonStmt* } else { $elseStmts:tritonStmt* }) =>
       addManyUnique (scanIntStmts pins thenStmts.toList) (scanIntStmts pins elseStmts.toList)
+  | `(tritonStmt| while $_cond:tritonExpr { $stmts:tritonStmt* })
   | `(tritonStmt| if $_cond:tritonExpr { $stmts:tritonStmt* }) =>
       scanIntStmts pins stmts.toList
   | _ => pins
@@ -987,6 +989,7 @@ private partial def regionDTypesFromStmt
       regionDTypesFromStmts stmts.toList
   | `(tritonStmt| if $_:tritonExpr { $thenStmts:tritonStmt* } else { $elseStmts:tritonStmt* }) =>
       regionDTypesFromStmts thenStmts.toList ++ regionDTypesFromStmts elseStmts.toList
+  | `(tritonStmt| while $_:tritonExpr { $stmts:tritonStmt* })
   | `(tritonStmt| if $_:tritonExpr { $stmts:tritonStmt* }) =>
       regionDTypesFromStmts stmts.toList
   | _ => []
@@ -1070,7 +1073,7 @@ partial def hasConcreteRegionStorage (raw : Syntax) : Bool :=
 region's declared dtype. Returns `some d` only when the expression is
 a static-ptr-add chain rooted in a region whose dtype is known via
 `regionDTypes` or whose chained-binding name is recorded in `ptrElems`. -/
-private partial def rootedPtrDType (regionDTypes : RegionDTypes)
+partial def rootedPtrDType (regionDTypes : RegionDTypes)
     (ptrElems : PtrElems) :
     TSyntax `tritonExpr → Option DInfo := fun stx =>
   match stx with
@@ -1166,6 +1169,7 @@ private partial def ptrElemsFromStmt (regionDTypes : RegionDTypes)
       ptrElemsFromStmts regionDTypes
         (ptrElemsFromStmts regionDTypes acc thenStmts.toList)
         elseStmts.toList
+  | `(tritonStmt| while $_:tritonExpr { $stmts:tritonStmt* })
   | `(tritonStmt| if $_:tritonExpr { $stmts:tritonStmt* }) =>
       ptrElemsFromStmts regionDTypes acc stmts.toList
   | _ => acc

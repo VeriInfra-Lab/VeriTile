@@ -31,8 +31,20 @@ python_calls "tl.exp(" "tl.exp2(" "tl.log(" "tl.log2(" "tl.sqrt(" "tl.sqrt_rn(" 
   "tl.where(" "tl.maximum(" "tl.minimum(" "tl.clamp(" "tl.fma(" "tl.cdiv(" "tl.umulhi(" "tl.arange(" "tl.sum("
   "tl.max(" "tl.min(" "tl.join(" "tl.gather(" "tl.expand_dims(" "tl.max_constancy(" "tl.make_tensor_descriptor("
   "tl.cast(" "tl.make_block_ptr(" "tl.multiple_of(" "tl.max_contiguous("
+  "tl.atomic_xchg(" "tl.atomic_cas(" "tl.atomic_add(" "tl.atomic_max(" "tl.atomic_min(" "tl.atomic_and("
+  "tl.atomic_or(" "tl.atomic_xor("
 
-syntax (name := tritonPythonCallStatement_tlstore) (priority := 10) "tl.store(" tritonMethodArg,+ ","? ")" : tritonStmt
+/-- The same for the calls that are statements. The priority is above that of
+an expression as a statement, which reads the same text. -/
+macro "python_call_statements " heads:str* : command => do
+  let commands ← heads.mapM fun head => do
+    let word := String.ofList (head.getString.toList.filter Char.isAlphanum)
+    let name := mkIdent (Name.mkSimple ("tritonPythonCallStatement_" ++ word))
+    `(syntax (name := $name) (priority := 11) $head:str tritonMethodArg,+ ","? ")" : tritonStmt)
+  return ⟨mkNullNode commands⟩
+
+python_call_statements "tl.store(" "tl.atomic_xchg(" "tl.atomic_cas(" "tl.atomic_add(" "tl.atomic_max("
+  "tl.atomic_min(" "tl.atomic_and(" "tl.atomic_or(" "tl.atomic_xor("
 
 namespace PythonCallForms
 
@@ -71,6 +83,9 @@ def signature? (head : String) : Option (List Parameter) :=
     | "tl.load(" => some (parameters "pointer"
         "mask other boundary_check padding_option cache_modifier eviction_policy volatile")
     | "tl.store(" => some (parameters "pointer value" "mask boundary_check cache_modifier eviction_policy")
+    | "tl.atomic_cas(" => some (parameters "pointer cmp val" "sem scope")
+    | "tl.atomic_xchg(" | "tl.atomic_add(" | "tl.atomic_max(" | "tl.atomic_min(" | "tl.atomic_and("
+    | "tl.atomic_or(" | "tl.atomic_xor(" => some (parameters "pointer val" "mask sem scope")
     | "tl.zeros(" => some (parameters "[shape] dtype=")
     | "tl.full(" => some (parameters "[shape] value dtype=")
     | "tl.where(" => some (parameters "condition x y")
@@ -134,6 +149,7 @@ def bind (raw : Syntax) : Except String String := do
   let mut bound : List (String × String) := []
   let mut next := params
   let mut keywords := Bool.false
+  let mut positional := 0
   for argument in arguments do
     match keyword? argument with
     | some (name, value) =>
@@ -145,7 +161,21 @@ def bind (raw : Syntax) : Except String String := do
         if keywords then throw s!"{shown}: positional argument follows keyword argument"
         let param :: rest := next | throw s!"{shown}: too many positional arguments"
         bound := bound ++ [(param.name, argument)]
+        positional := positional + 1
         next := rest
+  -- Triton visits the keyword arguments of a call first, then the positional
+  -- ones, each in the order they are written. An argument that is a keyword
+  -- in the call and not in the grammar, or the other way round, moves.
+  let readsMemory (value : String) : Bool :=
+    (value.splitOn "tl.atomic_").length > 1 || (value.splitOn "tl.load(").length > 1
+  let isKeyword (name : String) : Bool := params.any fun param =>
+    param.name == name && param.style != .position && param.style != .shape
+  let written := (bound.drop positional ++ bound.take positional).filter (readsMemory ·.2)
+  let inOrder := params.filterMap fun param => bound.find? (·.1 == param.name)
+  let read := (inOrder.filter (isKeyword ·.1) ++ inOrder.filter (!isKeyword ·.1)).filter (readsMemory ·.2)
+  if read != written && written.any (fun (_, value) => (value.splitOn "tl.atomic_").length > 1) then
+    throw s!"{shown}: an argument calls an atomic, and Triton evaluates these arguments in another order than \
+      the DSL (keyword arguments first, then positional ones); assign the arguments to variables first"
   let mut out : List String := []
   for param in params do
     match bound.find? (·.1 == param.name) with
@@ -219,7 +249,9 @@ partial def lower (raw : Syntax) : TermElabM Syntax := do
           | .error message => throwErrorAt raw "{message}"
   let raw ← canonical raw
   unless isCall raw do return raw
-  let category := if raw[0].getAtomVal.trimAscii.toString == "tl.store(" then `tritonStmt else `tritonExpr
+  let category := match raw.getKind with
+    | .str _ name => if name.startsWith "tritonPythonCallStatement" then `tritonStmt else `tritonExpr
+    | _ => `tritonExpr
   match bind raw with
   | .error message => throwErrorAt raw "{message}"
   | .ok text =>

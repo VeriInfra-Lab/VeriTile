@@ -1721,6 +1721,12 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
                       (c.data PUnit.unit) body s₁ := hnext
                   exact stepForRangeIntAux_agreeOn bounds idx _ _ _ body s₁ s₂
                     hnext hag
+  | .whileLoop c body, s₁, s₂, hms, hag => by
+      simp only [Stmt.TraceSafe] at hms
+      simp only [stepStmt]
+      exact firstValue_rel (OptionRel (BlockState.AgreeOn bounds.Window))
+        (fun _ _ h => by cases h <;> rfl) .none
+        fun n => stepWhileAux_agreeOn bounds c body n s₁ s₂ (hms n) hag
   | .ifThen c body, s₁, s₂, hms, hag => by
       simp only [Stmt.TraceSafe] at hms
       have IHc := evalOp_agreeOn bounds c s₁ s₂ hag hms.1
@@ -1944,6 +1950,47 @@ theorem stepForRangeIntAux_agreeOn (bounds : RegionBounds) :
   termination_by idx cur stop step body _ _ _ _ =>
     (sizeOf body + 1, (stop - cur).toNat)
   decreasing_by all_goals omega
+
+theorem stepWhileAux_agreeOn (bounds : RegionBounds) (c : Op .bool []) (body : List Stmt)
+    (n : Nat) (s₁ s₂ : BlockState) (hms : Stmt.whileTraceSafe bounds c body n s₁)
+    (hag : s₁.AgreeOn bounds.Window s₂) :
+    OptionRel (BlockState.AgreeOn bounds.Window)
+      (stepWhileAux c body n s₁) (stepWhileAux c body n s₂) := by
+  match n with
+  | 0 => rw [stepWhileAux, stepWhileAux]; exact .none
+  | n + 1 =>
+      rw [stepWhileAux, stepWhileAux]
+      rw [Stmt.whileTraceSafe] at hms
+      obtain ⟨hmsc, hms⟩ := hms
+      have IHc := evalOp_agreeOn bounds c s₁ s₂ hag hmsc
+      rw [IHc]
+      rw [IHc] at hms
+      cases h1 : evalOp c s₂ with
+      | none => exact .none
+      | some vc =>
+          simp only [h1] at hms ⊢
+          by_cases hb : vc.data PUnit.unit = true
+          · rw [if_pos hb] at hms
+            rw [if_pos hb, if_pos hb]
+            have hstep := stepStmts_agreeOn bounds body s₁ s₂ hms.1 hag
+            have hnext := hms.2
+            cases h2 : stepStmts body s₁ with
+            | none =>
+                cases h3 : stepStmts body s₂ with
+                | none => exact .none
+                | some t2 => rw [h2, h3] at hstep; cases hstep
+            | some t1 =>
+                cases h3 : stepStmts body s₂ with
+                | none => rw [h2, h3] at hstep; cases hstep
+                | some t2 =>
+                    rw [h2, h3] at hstep
+                    simp only [h2] at hnext
+                    cases hstep with
+                    | some hrel => exact stepWhileAux_agreeOn bounds c body n t1 t2 hnext hrel
+          · rw [if_neg hb, if_neg hb]
+            exact .some hag
+  termination_by (sizeOf body, n)
+  decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
 
 end
 

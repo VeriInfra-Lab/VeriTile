@@ -140,15 +140,6 @@ def callSignature : ComputeKernel := triton {
   tl.call_signature
 }
 
-/-- error: tl.lowered_while is internal to the DSL; Triton has no such name: write the `while` loop -/
-#guard_msgs (error) in
-def loweredWhile : ComputeKernel := triton {
-  i = 0
-  for i in range(i, 4):
-    tl.lowered_while i
-    i += 1
-}
-
 /-- error: tl.__split_part is internal to the DSL; Triton has no such name -/
 #guard_msgs (error) in
 def splitPart (X : RegionName) : ComputeKernel := triton (X : *fp32) {

@@ -155,6 +155,10 @@ partial def rewrite (raw : Syntax) : MacroM (Array Syntax) := do
   let next : TSyntax `tritonStmt := ⟨.node info kind inner⟩
   match next with
   | `(tritonStmt| for $i:ident in tl.range($n:tritonExpr $[, $_:tritonRangeKwarg]*) { $body:tritonStmt* }) =>
+      -- Triton visits the bound of Python's `range(e)` twice, that of
+      -- `tl.range(e)` once, which an atomic in it can tell.
+      if (n.raw.find? fun node => node.isAtom && node.getAtomVal.trimAscii.toString.startsWith "tl.atomic_").isSome then
+        return #[(← `(tritonStmt| for $i:ident in range(0, $n) { $body* })).raw]
       return #[(← `(tritonStmt| for $i:ident in range($n) { $body* })).raw]
   | `(tritonStmt| for $i:ident in tl.range($a:tritonExpr, $b:tritonExpr $[, $_:tritonRangeKwarg]*) { $body:tritonStmt* }) =>
       return #[(← `(tritonStmt| for $i:ident in range($a, $b) { $body* })).raw]

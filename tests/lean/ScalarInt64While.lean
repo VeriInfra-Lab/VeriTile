@@ -19,8 +19,8 @@ def source : ComputeKernel :=
 counter increment, zero iterations and the final counter for every input. -/
 theorem complete_program : source=ScalarInt64WhileReference.source := by rfl
 
-/-- error: int64 while counter requires a dominating signed64 binding -/
-#guard_msgs (error) in
+/-- A float counter, a bound read from memory, an update in the middle of the
+body, a changing bound and another step are `while` loops like any other. -/
 example : ComputeKernel :=
   with_triton_signature signature pointer_offsets [] in triton {
     row = tl.full((), 0.0, tl.float32)
@@ -28,52 +28,14 @@ example : ComputeKernel :=
       row += tl.full((), 1, tl.int64)
   }
 
-/-- error: int64 while requires an invariant scalar bound or its int64 cast -/
-#guard_msgs (error) in
 example (X : RegionName) : ComputeKernel :=
-  with_triton_signature signature pointer_offsets [] in triton {
+  with_triton_signature { signature with pointers := [("X", .i64)], readPorts := ["X"] }
+    pointer_offsets [] in triton {
     row = tl.full((), 0, tl.int64)
     while row < tl.load(X):
       row += tl.full((), 1, tl.int64)
-  }
-
-/-- error: int64 while counter may only be written by the final increment -/
-#guard_msgs (error) in
-example : ComputeKernel :=
-  with_triton_signature signature pointer_offsets [] in triton {
-    row = tl.full((), 0, tl.int64)
-    while row < tl.cast(n_rows, tl.int64):
-      row += tl.full((), 1, tl.int64)
-      row += tl.full((), 1, tl.int64)
-  }
-
-/-- error: int64 while bound must remain unchanged -/
-#guard_msgs (error) in
-example : ComputeKernel :=
-  with_triton_signature signature pointer_offsets [] in triton {
-    row = tl.full((), 0, tl.int64)
-    while row < tl.cast(n_rows, tl.int64):
       n_rows += tl.full((), 1, tl.int64)
-      row += tl.full((), 1, tl.int64)
-  }
-
-/-- error: int64 while requires counter += tl.full((), 1, tl.int64) -/
-#guard_msgs (error) in
-example : ComputeKernel :=
-  with_triton_signature signature pointer_offsets [] in triton {
-    row = tl.full((), 0, tl.int64)
-    while row < tl.cast(n_rows, tl.int64):
       row += tl.full((), 2, tl.int64)
-  }
-
-/-- error: int64 while bare bound requires known integer type -/
-#guard_msgs (error) in
-example : ComputeKernel :=
-  with_triton_signature signature pointer_offsets [] in triton {
-    bound = tl.full((), 2.5, tl.float32)
-    row = tl.full((), 0, tl.int64)
-    while row < bound:
-      row += tl.full((), 1, tl.int64)
   }
 
 #axiomsClean complete_program

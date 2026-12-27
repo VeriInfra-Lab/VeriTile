@@ -271,7 +271,7 @@ private partial def immutableArguments (constants : List Name) (raw : Syntax) : 
   let args:=raw.getArgs.toList
   if args.head?.any (·.isIdent) then
     if let some i:=args.findIdx? (fun x=>x.isAtom &&
-        ["=",":=","+=","-=","*=","/="].contains x.getAtomVal.trimAscii.toString) then
+        ["=",":=","+=","-=","*=","/=",">>="].contains x.getAtomVal.trimAscii.toString) then
       if ((args.take i).flatMap ids).any constants.contains then
         throwError "caller constexpr arguments must remain immutable"
   if let first::counter::_:=args then
