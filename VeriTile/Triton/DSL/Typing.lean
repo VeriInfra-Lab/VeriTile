@@ -252,9 +252,23 @@ def markFinishedLoopIndex (env : Env) (name : String) : Env :=
     (finishedLoopIndexKey name, .nat, .dims [], none) :: env
   else env
 
+/-- The key of the entry placed in front of the environment where a block
+pointer variable can no longer be read (`BlockPointers`). As for a finished loop
+index, a later assignment makes the name readable again. -/
+def lostBlockPointerKey (name : String) : String := "block pointer lost in control flow: " ++ name
+
+/-- Whether the newest record of `name` is that its block pointer was lost. -/
+def envIsLostBlockPointer (env : Env) (name : String) : Bool :=
+  (env.find? fun entry => entry.1 == name || entry.1 == lostBlockPointerKey name).any (·.1 != name)
+
+def markLostBlockPointer (env : Env) (name : String) : Env :=
+  (lostBlockPointerKey name, .nat, .dims [], none) :: env
+
 def lookupEnv (env : Env) (name : String) : MacroM (DInfo × SInfo) := do
   if envIsFinishedLoopIndex env name then
     Macro.throwError ("`" ++ name ++ "` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it")
+  if envIsLostBlockPointer env name then
+    Macro.throwError ("`" ++ name ++ "` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch")
   match env.find? (fun entry => entry.1 == name) with
   | some (_, dtype, shape, _) => pure (dtype, shape)
   | none => Macro.throwError ("unknown Triton identifier `" ++ name ++ "`")

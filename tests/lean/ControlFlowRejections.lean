@@ -1,0 +1,197 @@
+import VeriTile.Triton.DSL.CallSignature
+
+/-!
+# Statements that Triton does not compile
+
+Each rejected kernel was compiled with Triton 3.7.1, which rejects it, and each
+accepted one beside it is compiled by Triton.
+-/
+
+open VeriTile.Triton
+
+namespace VeriTile.Tests.ControlFlowRejections
+
+/-! ## `tl.advance` whose result is not used -/
+
+/-- error: tl.advance: the result is not used, and Triton rejects that. The call does not move its argument; assign the result to a variable -/
+#guard_msgs (error) in
+def unusedAdvance (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
+  tl.advance(p, [4])
+  x = tl.load(p)
+  tl.store(X + tl.arange(0, 4), x)
+}
+
+def usedAdvance (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
+  p = tl.advance(p, [4])
+  x = tl.load(p)
+  tl.store(X + tl.arange(0, 4), x)
+}
+
+/-! ## `x.sort()` and `tl.flip` of one element -/
+
+/-- error: tensor method .sort(...): it returns None in Triton 3.7.1; write tl.sort(x, ...) -/
+#guard_msgs (error) in
+def sortMethod (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  o = tl.arange(0, 8)
+  x = tl.load(X + o)
+  y = x.sort()
+  tl.store(X + o, y)
+}
+
+/-- error: tl.flip: Triton rejects a tensor with one element and one axis -/
+#guard_msgs (error) in
+def flipOne (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  o = tl.arange(0, 1)
+  x = tl.load(X + o)
+  tl.store(X + o, tl.flip(x, 0))
+}
+
+def flipUnitAxis (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  o = tl.arange(0, 1)[:, None] + tl.arange(0, 4)[None, :]
+  x = tl.load(X + o)
+  tl.store(X + o, tl.flip(x, 0))
+}
+
+/-! ## 8-bit floating tensors have no comparison -/
+
+/-- error: tl.sort: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+#guard_msgs (error) in
+def sortFloat8 (X : RegionName) : ComputeKernel := triton (X : *fp8e5) {
+  o = tl.arange(0, 8)
+  tl.store(X + o, tl.sort(tl.load(X + o)))
+}
+
+/-- error: tl.argmax: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+#guard_msgs (error) in
+def argmaxFloat8 (X I : RegionName) : ComputeKernel := triton (X : *fp8e5, I : *i32) {
+  o = tl.arange(0, 8)
+  tl.store(I, tl.argmax(tl.load(X + o), 0))
+}
+
+/-- error: tl.max return_indices: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+#guard_msgs (error) in
+def maxIndexFloat8 (X Y I : RegionName) : ComputeKernel := triton (X : *fp8e5, Y : *fp32, I : *i32) {
+  o = tl.arange(0, 8)
+  v, i = tl.max(tl.load(X + o), 0, return_indices=True)
+  tl.store(Y, v)
+  tl.store(I, i)
+}
+
+/-! ## A constexpr annotation of a name that is defined -/
+
+/-- error: `s` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+#guard_msgs (error) in
+def constexprInStaticRange (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  for i in tl.static_range(3):
+      s: tl.constexpr = 3
+      tl.store(L + i, s)
+}
+
+/-- error: `n` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+#guard_msgs (error) in
+def constexprOfParameter (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  n: tl.constexpr = 3
+  tl.store(L, n)
+}
+
+/-- error: `i` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+#guard_msgs (error) in
+def constexprOfIndex (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  for i in range(3):
+      i: tl.constexpr = 3
+      tl.store(L, i)
+}
+
+/-- error: `s` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+#guard_msgs (error) in
+def constexprTwice (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  s: tl.constexpr = 3
+  s: tl.constexpr = 4
+  tl.store(L, s)
+}
+
+/-- One iteration defines the name once. -/
+def constexprInOneIteration (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  for i in tl.static_range(1):
+      s: tl.constexpr = 3
+      tl.store(L + i, s)
+}
+
+/-- Each path of an `if` has its own constexpr names. -/
+def constexprOnBothPaths (L I : RegionName) : ComputeKernel := triton (L : *i64, I : *i32) {
+  if tl.load(I) > 0:
+      s: tl.constexpr = 3
+      tl.store(L, s)
+  else:
+      s: tl.constexpr = 4
+      tl.store(L, s)
+  s: tl.constexpr = 5
+  tl.store(L + 1, s)
+}
+
+/-! ## A block pointer that control flow chooses -/
+
+/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+#guard_msgs (error) in
+def madeOnBothPaths (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
+  if tl.load(I) > 0:
+      p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
+  else:
+      p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[4], block_shape=[4], order=[0])
+  tl.store(X + tl.arange(0, 4), tl.load(p))
+}
+
+/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+#guard_msgs (error) in
+def chosenFromTwo (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
+  p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
+  q = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[4], block_shape=[4], order=[0])
+  if tl.load(I) > 0:
+      p = q
+  tl.store(X + tl.arange(0, 4), tl.load(p))
+}
+
+/-- error: conditional expression: Triton cannot compile a choice between two block pointers under a condition that is a tensor. Make one block pointer and choose its offsets -/
+#guard_msgs (error) in
+def chosenByExpression (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
+  p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
+  q = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[4], block_shape=[4], order=[0])
+  r = p if tl.load(I) > 0 else q
+  tl.store(X + tl.arange(0, 4), tl.load(r))
+}
+
+/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+#guard_msgs (error) in
+def carriedByWhile (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
+  n = tl.load(I)
+  p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
+  while n > 0:
+      tl.store(X + tl.arange(0, 4), tl.load(p))
+      p = tl.advance(p, [4])
+      n = n - 1
+}
+
+/-- A pointer that `tl.advance` moves on one path can be read. -/
+def movedOnOnePath (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
+  p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
+  if tl.load(I) > 0:
+      p = tl.advance(p, [4])
+  tl.store(X + tl.arange(0, 4), tl.load(p))
+}
+
+/-- So can one that only the constexpr condition chooses, and one that is read
+on the path that made it. -/
+def chosenByConstexpr (X I : RegionName) (b : Bool) : ComputeKernel := triton (X : *fp32, I : *i32) {
+  if b:
+      p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
+  else:
+      p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[4], block_shape=[4], order=[0])
+  if tl.load(I) > 0:
+      q = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[4], block_shape=[4], order=[0])
+      tl.store(X + tl.arange(0, 4), tl.load(q))
+  tl.store(X + tl.arange(0, 4), tl.load(p))
+}
+
+end VeriTile.Tests.ControlFlowRejections

@@ -1165,7 +1165,7 @@ ComputeCorrect gap contract path (#1).
   and `tl.expand_dims` wraps a negative axis by the result rank (`-1` appends
   a trailing unit axis). As in Triton, `tl.flip(x)` without a dimension is
   rejected, and so is `tl.flip(x, axis=N)`: Triton 3.7.1's `flip(x, dim=None)`
-  has no `axis` keyword.
+  has no `axis` keyword. A tensor with one axis of length 1 is rejected as well.
 - `tl.min(x)` and `tl.min(x, axis=N)`. As in Triton 3.7.1
   ([`min`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L236)),
   an fp16, bf16 or fp8 tile is converted to fp32 before the reduction, the
@@ -1750,7 +1750,30 @@ Supported stores:
   a pasted Python source as in a kernel written in the DSL. They used to be
   rejected there.
 - **`return` inside a `for` or `while` loop is rejected**, as Triton
-  rejects it.
+  rejects it, unless a constexpr condition leaves the `return` out (see
+  [the corner cases](#rejected-corner-cases)).
+- **`return` inside a `tl.static_range` loop ends the kernel**, also from a
+  nested loop or `if`. Triton unrolls the loop, and so does the DSL here: the
+  iterations stand one after another, and what follows a `return` is on the
+  paths that did not take it (`tests/lean/ReturnInStaticRange.lean`).
+- **Python evaluates the arithmetic on the index of an unrolled loop.** `i + 1`
+  in the second iteration is the number 2, so `a == i + 1` compares `a` with an
+  integer.
+- **`tl.sort`, `tl.argmin`, `tl.argmax` and `tl.max(…, return_indices=True)` of an
+  8-bit floating tensor are rejected**, as Triton cannot compile them.
+- **`tl.advance` alone on a line is rejected**, as Triton rejects it: it gives a
+  new block pointer and does not move its argument. `x.sort()` is rejected too;
+  the method is empty in Triton 3.7.1 and gives `None`.
+- **`s: tl.constexpr = v` where `s` is defined is rejected**, as Triton rejects
+  it: for an argument, after an earlier assignment, and in a `tl.static_range`
+  body, which defines `s` again in its second iteration. The two paths of an
+  `if` may each define `s`.
+- **A block pointer after a runtime `if`.** Triton 3.7.1 cannot compile a read of
+  one that the first path made with `tl.make_block_ptr`, or of one that is either
+  of two earlier block pointers, whether an `if` or `a if c else b` chose it; nor
+  of one that a `while` loop carries. The DSL rejects the read. One that
+  `tl.advance` moved on either path can be read
+  (`tests/lean/ControlFlowRejections.lean`).
 - **An update of a variable follows the expression rules.** `v += e`,
   `v -= e`, `v *= e`, `v /= e`, `v //= e`, `v %= e`, `v &= e`, `v |= e`,
   `v ^= e`, `v <<= e`, `v >>= e` and `v = v + e` are the assignment of the
@@ -2312,23 +2335,26 @@ is a reason to support it. Every rejected form below was tried again on
 | Form | Why it is not modeled | Write instead |
 |---|---|---|
 | `can_reorder=True` on `tl.reshape`, `tl.cat`; `tl.view` | Triton does not keep the element order, so the result is not determined by the source. | `tl.reshape(x, shape)` |
-| `tl.cumsum`, `tl.cumprod` that accumulate in fp16 or bf16 | Triton accumulates in the narrow type, one rounding for each step; the model accumulates in fp32. | convert the operand with `.to(tl.float32)` |
-| `tl.min(h, axis, return_indices=True)` on an fp16 or 8-bit floating tensor | Triton keeps the comparison in the narrow type; only the fp32 form is modeled. | `h.to(tl.float32)` |
+| `tl.cumsum`, `tl.cumprod` of an fp16 tensor | Triton accumulates in fp16, one rounding for each step; the model accumulates in fp32. A bf16 tensor is widened to fp32 first and is accepted. | convert the operand with `.to(tl.float32)` |
+| `tl.min(h, axis, return_indices=True)` on an fp16 tensor | Triton keeps the comparison in the narrow type; only the fp32 form is modeled. | `h.to(tl.float32)` |
 | `return_indices_tie_break_left=False` | Of two equal values Triton takes the one that stands second in whichever pair its reduction tree compares, so the index depends on the order of that tree and is neither the first nor the last. On an RTX 4090 the maximum 5 at indices 1, 2, 3, 5, 8, 11, 13, 14 of 16 values gives index 11, and 9 at indices 2, 3, 14 gives 3. | the default, which takes the first |
 | `range(a, b, c)` with three int8 or three int16 tensors | Triton gives the index that narrow type; the loop statement of the core language has an int32 or an int64 index. | convert a bound with `.to(tl.int32)` |
 | `tl.atomic_and`, `tl.atomic_or`, `tl.atomic_xor` on a float element | They update the bit pattern; a float value of the model is a real number, an infinity or NaN. | |
-| `tl.minimum(h, float("inf"))` on fp16 or bf16 | The operation is defined at fp32 and fp64 only. | `h.to(tl.float32)` |
+| `tl.minimum(h, float("inf"))` on fp16; `tl.maximum(x, float("inf"))` on any type | The first is defined at fp32 and fp64 only; the second has no definition. | `h.to(tl.float32)` for the first |
 | `tl.fma` with an integer literal beside a bf16 and an fp16 operand | Triton's result type then depends on the order of the operands. | a float literal |
 | A `tl.fma` result used inside a larger expression (`tl.fma(a, b, c) * 2.0`) | The fused operation is one node, so it is not rewritten into separately rounded arithmetic. | assign it to a variable first |
 | A float outside the normal fp32 range assigned to a variable (`r = 1e40`) | Triton makes it an fp64 tensor, and arithmetic beside it is then fp64 arithmetic. | the literal in place |
 | A length, a shape or a `tl.static_range` bound that is a subtraction of names or a Lean `Int`: `tl.arange(0, n - 1)`, `tl.zeros([k * 2], …)`, `tl.static_range(n - 1)` | A shape is a list of natural numbers, and such a number may be negative, which Triton rejects as a length. `range(n - 1)` is accepted. | `let m := n - 1` before the block, for natural `n`, and `m` in the kernel |
 | `tl.static_range(a, b, s)` with a step that is a name | The loop is counted when the kernel is read. | a number as the step |
-| A variable whose type changes in a `tl.static_range` loop with a named count | Triton unrolls the loop; with an unknown count it cannot be unrolled here, and one register has one type. | a number as the count |
+| `return` inside a `tl.static_range` loop whose count is a name, or more than 64 | Triton unrolls the loop and compiles each iteration under the paths that reach it; the DSL writes the iterations out, which needs a number. | a number as the count |
+| `return` inside a `for` or `while` loop under a constexpr condition | Triton compiles the kernel for the values of the constant that leave the `return` out, and rejects it for the others. One Lean definition covers both. | leave the `return` out |
+| More than 1024 `if` statements with a `return`, counted along every path | The statements after such an `if` are written once for each path that goes on. | |
+| A variable whose type changes in a `tl.static_range` loop with a named count. One that starts as a number the kernel writes (`x = 0`) and becomes fp32 is accepted where the number is at most 8 | Triton unrolls the loop; with an unknown count it cannot be unrolled here, and one register has one type. | a number as the count, or a start value of the final type (`x = 9.0`) |
 | An int64 or uint64 value converted to bf16 | Triton rounds it once on sm_90 and later, and twice, through fp32, before. The conversions of the model start from fp64, which does not hold every 64-bit integer. | `x.to(tl.float32).to(tl.bfloat16)` |
 | `tl.abs` of a Bool tensor | The operation is defined on numbers. | convert it with `.to(tl.int32)` |
 | `tl.associative_scan`, `tl.map_elementwise` | They take a function the user writes, as `tl.reduce` does. | |
 | `tl.dot_scaled` | Needs the 4-bit format `e2m1`, decoding by bits with an `e8m0` scale, and one definition of the arithmetic: Triton documents the conversion before the product as backend-dependent and experimental. | |
-| `tl.float8e4b15`, `tl.float8e4b8`, `tl.float8e5b16` | Each has its own exponent bias, so its own set of representable values. A float type is a case of every definition and lemma of the library that splits on types; `tl.float8e4nv` and `tl.float8e5` were added that way, these three have not been. | |
+| `tl.float8e4b15` | It has its own exponent bias, so its own set of representable values. A float type is a case of every definition and lemma of the library that splits on types; `tl.float8e4nv` and `tl.float8e5` were added that way, this one has not been. Triton itself rejects `tl.float8e4b8` and `tl.float8e5b16` on NVIDIA GPUs. | |
 | `tl.target_info` | It asks which backend is the target; the model has none to ask. | |
 | `tl.pointer_type`, `tl.pi32_t`, `tl.block_type`, `tl.constexpr_type`, `tl.tensor_descriptor`, `tl.tensor`, `tl.tuple`, `tl.slice`, `tl.void` | Type and class names. A pointer's element type is written in the header or the call signature; the others have no use inside a kernel body. | |
 
@@ -2353,13 +2379,13 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 
 | Form | Why it is not modeled | Write instead |
 |---|---|---|
-| `tl.rand`, `tl.randn` and the other generators with an int8, uint8, Bool or floating seed or offset, or with a seed that is a tensor of another shape than the offsets | The seed and offset of the Philox rounds are read as 32-bit or 64-bit integers; the conversions Triton makes for other types are not written down. | a scalar seed that is an argument or a constant of type int32, and offsets from `tl.arange` |
+| `tl.rand`, `tl.randn` and the other generators with an int8, uint8, int16 or Bool seed or offset, with floating offsets, or with a seed that is a tensor of another shape than the offsets | The seed and offset of the Philox rounds are read as 32-bit or 64-bit integers; the conversions Triton makes for other types are not written down. | a scalar seed that is an argument or a constant of type int32, and offsets from `tl.arange` |
 | `tl.uint_to_uniform_float` | An internal part of `tl.rand`, which is modeled as a whole. | `tl.rand`, `tl.rand4x` |
 | `tl.cast(x, dtype, bitcast=True)` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
 | `%` on fp64 | The remainder is defined at fp32. | |
-| `<<`, `>>` of an int8 or Bool value, `>>` of an int64 value by a uint64 count | The shifts of signed values are defined at 32 and 64 bits. | an int8 or Bool value `.to(tl.int32)`; a uint64 count `.to(tl.int64)` |
-| `//`, `%` and `tl.cdiv` on Bools, `tl.min` of a Bool tensor, `tl.atomic_add` of a Bool, a Bool `other=` for a load of another type | Arithmetic with a Bool as a number. | `.to(tl.int32)` first; the number `1` for `other=True` |
-| Arithmetic whose operands are all Python constants, written with a Bool, a function or `**`: `True + 1`, `tl.add(1, 1)`, `2 ** 3`, `min(1, True)`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, and `//`, `%` and `tl.cdiv` of integers. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
+| `<<`, `>>` of an int8 value, `>>` of an int64 value by a uint64 count or of a Bool by a Bool | The shifts are defined on the wider types, and by a count of one of them. | an int8 or Bool value `.to(tl.int32)`; a uint64 count `.to(tl.int64)` |
+| `//` and `%` of two Bools, `tl.min` of a Bool tensor, `tl.atomic_add` of a Bool, a Bool `other=` for a load of floats | Arithmetic with a Bool as a number. | `.to(tl.int32)` first; the number `1` for `other=True` |
+| Arithmetic whose operands are all Python constants, written with a Bool, a function or `**`: `True + 1`, `tl.add(1, 1)`, `2 ** 3`, `min(1, True)`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, `//` and `%` of integers, and `tl.cdiv` where a name stands in it (`tl.cdiv(7, 2)` is rejected as a value, and accepted as a length). | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
 | `max`, `min` of more than two values | The builtin is read with two operands. | `max(max(a, b), c)` |
 | `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |
@@ -2368,13 +2394,14 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.expand_dims` with several axes or `True` as the axis | One axis is inserted at a time. | one call for each axis |
 | `return_indices=True` on an integer tensor | The reduction that returns both results is defined on floating tensors. | `tl.max(i, axis)` and `tl.argmax(i, axis)` |
 | `tl.sum` of integers over every axis with `keep_dims=True` | The integer reductions remove their axis; the added axes are written for one axis. | `tl.expand_dims` on the result |
+| A read, after a constexpr `if`, of a name that each path annotates (`if b: s: tl.constexpr = 3` with `else: s: tl.constexpr = 4`) | Triton compiles the chosen path only; one Lean definition covers both values. | use the name inside each path |
+| `s: tl.constexpr = v` after a constexpr `if` that defines `s` on one path, under a value of the condition that takes the other path | Triton compiles the chosen path only; one Lean definition covers both. | another name |
 | `tl.unsqueeze(x, dim)` with an axis beyond the rank | Triton appends one axis however large the number is. | the axis `-1` |
-| A statement that starts with a bracket and assigns nothing: `(x + 1)` alone on a line | It has no effect. | delete it |
+| A statement that starts with a bracket or a number, or calls a method of a tensor, and assigns nothing: `(x + 1)`, `x.sum(0)` or `x.sort()` alone on a line | It has no effect. | delete it |
 | `.T` after an expression: `tl.exp(x).T` | `x.T` is read as one name. | assign it to a variable first |
-| A runtime argument annotated `tl.constexpr` in the body (`r: tl.constexpr = n`) | The value is not known when the kernel is read. | drop the annotation |
-| `tl.extra.cuda.libdevice.pow` with a runtime integer exponent, `libdevice.erf` and `libdevice.llrint` without the full name | The first has no definition in the model; the other two are read under their full name only. | `.to(tl.float32)` on the exponent; `tl.extra.cuda.libdevice.erf` |
+| `tl.extra.cuda.libdevice.pow` with an integer exponent that is neither a number nor an int32 tensor loaded from memory (`n + 1`, an argument, a constexpr name) | The function reads the exponent as an int32, and the width of such a value is not kept. | `.to(tl.float32)` on the exponent |
 | A call in which one argument calls an atomic and another reads memory, when a keyword parameter is given by position or a positional one by keyword: `tl.atomic_add(I + tl.load(I), 1, tl.atomic_xchg(I, 2) > 0)` | Triton evaluates the keyword arguments of a call first, then the positional ones; the DSL would evaluate them in another order. | assign the arguments to variables first |
-| `propagate_nan=True` in place of `propagate_nan=tl.PropagateNan.…`, `sanitize_overflow` by position | The argument has another type than Triton documents. | the documented spelling |
+| `sanitize_overflow` by position | | `sanitize_overflow=False` |
 
 Triton 3.7.1 exports 143 names from `triton.language`. A name that is in
 neither table nor a section above is meant to be accepted; if the DSL rejects
@@ -2403,6 +2430,16 @@ rejected, not ignored.
   that the internal lemmas use, computes a value for it.
   *Why:* one kernel text covers every value of `K`, so the check belongs to the
   launch and not to the text.
+- **`tl.flip` of one axis whose length is a name.** Triton does not compile it
+  for length 1. The length has no value when the kernel is read. The DSL
+  rejects a written length of 1; for a name of value 1 it gives the tensor
+  itself.
+- **A block pointer assigned on the first path of an `if` that also holds a
+  `return`.** After `if c: p = tl.advance(p, [4]); return`, or with the
+  `return` under a second `if`, Triton cannot compile a read of `p`. The DSL
+  puts the statements after the `if` on each path that goes on, where `p` has
+  one value.
+  *Why:* the paths are written out before the types of the variables are known.
 
 ### What a theorem does not cover
 

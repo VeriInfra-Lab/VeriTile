@@ -80,6 +80,28 @@ def literalCount (start stop step : Int) : Nat :=
   if step > 0 then ((stop - start + (step - 1)) / step).toNat
   else ((start - stop + (-step - 1)) / (-step)).toNat
 
+/-- The most iterations of a `tl.static_range` loop that are written out. -/
+def maxIterations : Nat := 64
+
+/-- The iterations of an unrolled loop one after another. The index is a Python
+integer in each, not a tensor; the literal carries the mark that says so.
+
+A `return` of the loop body itself ends the statements of its iteration. Triton
+still compiles the ones after the iteration, which never run, so it becomes a
+`return` under a condition that holds. -/
+def iterations (i : Ident) (values : List Int) (body : Array (TSyntax `tritonStmt)) :
+    MacroM (Array (TSyntax `tritonStmt)) := do
+  let body ← match body.findIdx? (·.raw.getKind == ``tritonReturn) with
+    | some place => pure ((body.extract 0 place).push (← `(tritonStmt| if true { return })))
+    | none => pure body
+  let mut out := #[]
+  for value in values do
+    let index := Syntax.mkNumLit (toString value.natAbs) pythonIndexLiteralInfo
+    let assign ← if value < 0 then `(tritonStmt| $i:ident = -$index:num)
+      else `(tritonStmt| $i:ident = $index:num)
+    out := (out.push assign) ++ body
+  return out
+
 /-- The statements a multi-argument `tl.static_range` loop stands for. -/
 def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
     (step : Option (TSyntax `tritonExpr)) (body : Array (TSyntax `tritonStmt)) :
@@ -99,18 +121,9 @@ def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
       if a == 0 && c == 1 then
         let n := Syntax.mkNumLit (toString count)
         return #[(← `(tritonStmt| for $i:ident in tl.static_range($n:num) { $body* })).raw]
-      if count > 64 then
-        Macro.throwErrorAt loop "tl.static_range: with a start or a step, at most 64 iterations are unrolled"
-      let mut out : Array Syntax := #[]
-      for k in [0:count] do
-        let value := a + c * (k : Int)
-        -- The index of an unrolled loop is a Python integer, not a tensor;
-        -- the literal carries the mark that says so.
-        let index := Syntax.mkNumLit (toString value.natAbs) pythonIndexLiteralInfo
-        let assign ← if value < 0 then `(tritonStmt| $i:ident = -$index:num)
-          else `(tritonStmt| $i:ident = $index:num)
-        out := (out.push assign.raw) ++ body.map (·.raw)
-      return out
+      if count > maxIterations then
+        Macro.throwErrorAt loop s!"tl.static_range: with a start or a step, at most {maxIterations} iterations are unrolled"
+      return (← iterations i ((List.range count).map fun k => a + c * (k : Int)) body).map (·.raw)
   | _, _ =>
       -- A bound that is a constant of the kernel: the loop is kept, counting
       -- from the start by the step, with a Python-integer index.

@@ -168,7 +168,12 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   let scalars := (arguments.filter fun argument => argument[2].getNumArgs == 0).map (·[0].getId)
   let targets := (stmts.toList.flatMap fun st => assignedNames st.raw).eraseDups
   let read := (stmts.toList.flatMap fun st => identifiers st.raw).eraseDups
-  withDefinitions (read.filter fun name => !(arguments.map (·[0].getId)).contains name) do
+  let names := arguments.map (·[0].getId)
+  let context ← getLCtx
+  let parameters := targets.filter fun name => (context.findFromUserName? name).any (!·.isImplementationDetail)
+  discard <| liftMacroM <| SourceBinding.checkConstexprs
+    {names := names ++ parameters, runtime := names} (stmts.toList.map (·.raw))
+  withDefinitions (read.filter fun name => !names.contains name) do
   let scope ← SourceBinding.initial scalars targets read
   let stmts ← SourceBinding.bindStatements scope (stmts.toList.map (·.raw))
   let hidden := scalars ++ targets

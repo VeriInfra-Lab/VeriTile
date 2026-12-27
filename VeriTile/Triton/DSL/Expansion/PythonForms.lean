@@ -1,5 +1,6 @@
 import VeriTile.Triton.DSL.Inference
 import VeriTile.Triton.DSL.PythonCallForms
+import VeriTile.Triton.DSL.RangeForms
 import VeriTile.Triton.DSL.RawBodyControl
 
 /-! Python forms with a direct equivalent in the core statements.
@@ -15,7 +16,8 @@ to here (`compiler/code_generator.py`):
 * an expression alone on its line is evaluated and its value is not used;
 * a `while` that counts to a bound is a `range` loop;
 * the statements after a `return` are not compiled (`visit_compound_statement`),
-  and a path that returns skips the statements after its `if`.
+  and a path that returns skips the statements after its `if`;
+* a `tl.static_range` loop is unrolled, so a `return` in it ends the kernel.
 
 Every other statement is left as it is. -/
 
@@ -100,16 +102,46 @@ private partial def readsRuntime (raw : Syntax) : Bool :=
     "tl.zeros", "tl.rand"].any fun head => raw.getAtomVal.trimAscii.toString.startsWith head) ||
   raw.getArgs.any readsRuntime
 
+private partial def containsReturn (raw : Syntax) : Bool :=
+  raw.getKind == ``tritonReturn || raw.getArgs.any containsReturn
+
+private def isStaticRange (raw : Syntax) : Bool :=
+  raw.getArgs.any fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString.startsWith "tl.static_range"
+
+/-- Write out every `tl.static_range` loop that contains a `return`, as Triton
+does. -/
+private partial def unrollReturns (st : TSyntax `tritonStmt) : MacroM (Array (TSyntax `tritonStmt)) := do
+  unless containsReturn st.raw do return #[st]
+  let mut args := st.raw.getArgs
+  for i in [0:args.size] do
+    if isStmtBlock args i then
+      let body ← args[i]!.getArgs.flatMapM fun inner => unrollReturns ⟨inner⟩
+      args := args.set! i (args[i]!.setArgs (body.map (·.raw)))
+  let st : TSyntax `tritonStmt := ⟨st.raw.setArgs args⟩
+  unless isStaticRange st.raw do return #[st]
+  let `(tritonStmt| for $i:ident in tl.static_range($n:num) { $body:tritonStmt* }) := st
+    | Macro.throwErrorAt st "`return` inside a `tl.static_range` loop: the loop is unrolled when the kernel \
+        is read, so its count must be a number"
+  if n.getNat > RangeForms.maxIterations then
+    Macro.throwErrorAt st s!"`return` inside a `tl.static_range` loop: at most {RangeForms.maxIterations} \
+      iterations are unrolled"
+  RangeForms.iterations i ((List.range n.getNat).map Int.ofNat) body
+
+/-- A `return` inside a `for` or `while` loop is left where it is. -/
 private partial def hasReturn (raw : Syntax) : Bool :=
   raw.getKind == ``tritonReturn ||
-  -- A `return` inside a loop is rejected by Triton and is left where it is.
   (!(raw.getNumArgs > 0 && raw[0].isAtom &&
-      ["for", "tl.for", "while", "tl.static_range"].contains (raw[0].getAtomVal.trimAscii.toString)) &&
+      ["for", "tl.for", "while"].contains (raw[0].getAtomVal.trimAscii.toString)) &&
     raw.getArgs.any hasReturn)
 
+/-- An `if` with a `return` on some of its paths repeats the statements after it
+on each path that goes on. This many such `if` statements are written out. -/
+private def maxReturnPaths : Nat := 1024
+
 /-- Statements after a `return` are not compiled, and a path that returns
-skips what follows its `if`. `if c { return }` alone is a form of the core. -/
-partial def lowerReturns (stmts : List (TSyntax `tritonStmt)) : MacroM (List (TSyntax `tritonStmt)) := do
+skips what follows its `if`. `if c { return }` is a form of the core. -/
+private partial def lowerReturns (stmts : List (TSyntax `tritonStmt)) :
+    StateT Nat MacroM (List (TSyntax `tritonStmt)) := do
   match stmts with
   | [] => return []
   | st :: rest =>
@@ -117,12 +149,15 @@ partial def lowerReturns (stmts : List (TSyntax `tritonStmt)) : MacroM (List (TS
       unless hasReturn st.raw do return st :: (← lowerReturns rest)
       let st : TSyntax `tritonStmt := ⟨← Inference.normalizeControlFlow st.raw⟩
       let split (c : TSyntax `tritonExpr) (yes no : List (TSyntax `tritonStmt)) := do
+        if (← get) ≥ maxReturnPaths then
+          Macro.throwErrorAt st "`return`: the paths through this kernel that go on after an `if` with a \
+            `return` are too many to write out"
+        modify (· + 1)
         let yes := (← lowerReturns (yes ++ rest)).toArray
         let no := (← lowerReturns (no ++ rest)).toArray
-        let done ← if no.isEmpty then `(tritonStmt| if $c:tritonExpr { $yes* })
-          else if yes.isEmpty then `(tritonStmt| if not ($c:tritonExpr) { $no* })
-          else `(tritonStmt| if $c:tritonExpr { $yes* } else { $no* })
-        return [done]
+        if no.isEmpty then return [← `(tritonStmt| if $c:tritonExpr { $yes* })]
+        if yes.isEmpty then return (← `(tritonStmt| if $c:tritonExpr { return })) :: no.toList
+        return [← `(tritonStmt| if $c:tritonExpr { $yes* } else { $no* })]
       match st with
       | `(tritonStmt| if $c:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* }) =>
           split c yes.toList no.toList
@@ -167,6 +202,9 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
     if kind == ``tritonPass || kind == ``tritonDocstring then continue
     if kind == ``tritonExprStmt then
       let e : TSyntax `tritonExpr := ⟨st.raw[st.raw.getNumArgs - 1]⟩
+      if e.raw.getNumArgs > 0 && e.raw[0].isAtom && e.raw[0].getAtomVal.trimAscii.toString == "tl.advance(" then
+        throwErrorAt e "tl.advance: the result is not used, and Triton rejects that. The call does not move \
+          its argument; assign the result to a variable"
       let unused := mkIdentFrom st (Name.mkSimple s!"__unused_{(st.raw.getPos?.getD 0).byteIdx}_{out.size}")
       out := out.push (← withRef st `(tritonStmt| $unused:ident = $e:tritonExpr))
       continue
@@ -188,8 +226,6 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
         out := out.push (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr))
         continue
       let name := target.getId.eraseMacroScopes
-      if out.any fun before => (writtenNames before.raw).contains name then
-        throwErrorAt st "`{name}` is already defined; Triton rejects a constexpr annotation there"
       if rest.any fun after => (writtenNames after.raw).contains name then
         throwErrorAt st "`{name}` is annotated as a constexpr and assigned again; the DSL keeps a constexpr fixed"
       if readsRuntime value.raw || (readNames value.raw).any (written.contains ·) then
@@ -296,7 +332,8 @@ def lower (stmts : Array (TSyntax `tritonStmt)) : TermElabM (Array (TSyntax `tri
   let written := plain.toList.flatMap fun st => writtenNames st.raw
   let stmts ← stmts.mapM fun st => return (⟨← lowerNames written st.raw⟩ : TSyntax `tritonStmt)
   let lowered ← lowerBlock written stmts
-  let returned ← liftMacroM (lowerReturns lowered.toList)
+  let unrolled ← liftMacroM (lowered.flatMapM unrollReturns)
+  let (returned, _) ← liftMacroM ((lowerReturns unrolled.toList).run 0)
   liftMacroM <| (← liftMacroM (RawBodyControl.holdConditions returned.toArray)).mapM fun st =>
     return ⟨← RawBodyControl.normalize st.raw (fills := Bool.false)⟩
 

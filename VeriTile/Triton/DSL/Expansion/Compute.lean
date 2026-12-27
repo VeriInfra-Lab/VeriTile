@@ -1686,6 +1686,7 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let original ← expandExpr env e
+  rejectFloat8 ctx original.dtype
   -- Triton 3.7.1: `axis` has no default in `tl.argmax` and `tl.argmin`.
   let hasAxis := kwargs.any fun kw => match kw with
     | `(tritonReduceKwarg| $_:num) | `(tritonReduceKwarg| axis = $_:num) => Bool.true
@@ -1758,6 +1759,7 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
   let e' ← expandExpr env e
+  rejectFloat8 "tl.sort" e'.dtype
   -- `descending=True` orders the last dimension from largest to smallest.
   -- Equal values are interchangeable, so this is the ascending sort read
   -- backwards along that dimension.
@@ -2709,6 +2711,10 @@ partial def expandFlip (expandExpr : ExprExpander) (env : Env)
     Macro.throwError
       ("tl.flip: axis `" ++ toString dimArg ++ "` out of bounds for rank " ++
        toString dims.length)
+  -- Triton splits the axis into axes of length 2. A tensor with one axis of
+  -- length 1 has none left, and `tl.flip` does not compile.
+  if e'.shape.eq (.dims [← `(1)]) then
+    Macro.throwErrorAt e "tl.flip: Triton rejects a tensor with one element and one axis"
   let axisIdx : Nat := (if dimArg < 0 then dimArg + rank else dimArg).toNat
   let shape ← e'.shape.term
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩

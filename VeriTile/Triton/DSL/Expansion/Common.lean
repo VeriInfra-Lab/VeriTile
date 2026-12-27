@@ -1660,6 +1660,22 @@ partial def substitutePythonIntegers (env : Env) (raw : Syntax) : MacroM Syntax 
   | .node info kind args => return .node info kind (← args.mapM (substitutePythonIntegers env))
   | other => return other
 
+/-- Replace every compound expression of literals
+by the one literal Triton receives, wherever it stands in the body. -/
+partial def foldPythonLiterals (raw : Syntax) : MacroM Syntax := do
+  if raw.getKind == choiceKind then
+    return raw.setArgs (← raw.getArgs.mapM foldPythonLiterals)
+  if raw.getNumArgs > 0 then
+    if let some literal ← foldedPythonNumber? ⟨raw⟩ then return literal.raw
+  return raw.setArgs (← raw.getArgs.mapM foldPythonLiterals)
+
+/-- An expression as Triton receives it: the index of an unrolled
+`tl.static_range` loop is a Python integer, and Python evaluates the arithmetic
+on it. -/
+def evaluatePythonIndices (env : Env) (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+  unless env.any (fun entry => entry.1.startsWith "python integer: ") do return e
+  return ⟨← foldPythonLiterals (← substitutePythonIntegers env e.raw)⟩
+
 /-- A float literal, with or without a sign. -/
 partial def floatLiteralSyntax : TSyntax `tritonExpr → Bool
   | `(tritonExpr| ($e:tritonExpr)) => floatLiteralSyntax e

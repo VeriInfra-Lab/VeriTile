@@ -1,6 +1,7 @@
 import VeriTile.Triton.DSL.Expansion.Constants
 import VeriTile.Triton.DSL.PythonSyntaxText
 import VeriTile.Triton.DSL.RawSourceText
+import VeriTile.Triton.DSL.RangeForms
 
 /-! The names of a kernel body. A value of the surrounding Lean context is a
 constexpr argument of the kernel, and Python lets the body assign its name: the
@@ -265,6 +266,77 @@ private def branches (raw : Syntax) : List (Syntax × List Syntax) × List Synta
     if ["if", "elif"].contains (atomText args[i]!) then conditions := conditions ++ [args[i+1]!]
   let inner := suites raw
   return (conditions.zip inner, (inner.drop conditions.length).flatten)
+
+/-- How often the body of a `tl.static_range` loop runs, where its bounds are
+numbers. -/
+private def staticIterations? (raw : Syntax) : MacroM (Option Nat) := do
+  let args := raw.getArgs.toList
+  let bounds := (args.dropWhile fun arg => !(atomText arg).startsWith "tl.static_range").drop 1
+  let bounds := (bounds.takeWhile fun arg => atomText arg != ")").filter fun arg => atomText arg != ","
+  let mut values : List Int := []
+  for bound in bounds do
+    if let some value := bound.isNatLit? then values := values ++ [(value : Int)]
+    else
+      let value ← try RangeForms.bound ⟨bound⟩ catch _ => return none
+      let .literal value := value | return none
+      values := values ++ [value]
+  match values with
+  | [stop] => return some stop.toNat
+  | [start, stop] => return some (stop - start).toNat
+  | [start, stop, step] => return if step == 0 then none else some (RangeForms.literalCount start stop step)
+  | _ => return none
+
+private def isConstexprAnnotation (raw : Syntax) : Bool :=
+  raw.getKind == ``tritonAnnAssign &&
+    ["tl.constexpr", "triton.language.constexpr"].contains ((raw[2].reprint.getD "").trimAscii.toString)
+
+/-- The names that Triton has bound at one place of the body. -/
+structure Bound where
+  names : List Name
+  /-- Those among them that are variables of the kernel. -/
+  runtime : List Name
+
+private def Bound.add (bound : Bound) (names : List Name) : Bound :=
+  {names := names ++ bound.names, runtime := names ++ bound.runtime}
+
+/-- Triton rejects `s: tl.constexpr = v` where `s` is bound already. A
+`tl.static_range` loop is unrolled, so its second iteration finds the names of
+the first. A path of a runtime `if`, and the body of a `for` or `while`, binds its
+names for itself; after an `if` only a variable that every path assigns remains. -/
+partial def checkConstexprs (bound : Bound) (statements : List Syntax) : MacroM Bound := do
+  let mut bound := bound
+  for st in statements do
+    if st.getKind == ``tritonReturn then break
+    let inner := suites st
+    let index := (loopIndex? st).toList
+    if isConstexprAnnotation st then
+      let name := st[0].getId
+      if bound.names.contains name then
+        Macro.throwErrorAt st s!"`{name}` is already defined here, by an earlier statement or iteration or as \
+          an argument; Triton rejects a constexpr annotation there"
+      bound := {bound with names := name :: bound.names}
+    else if inner.isEmpty then bound := bound.add (assignedNames st)
+    else if isStaticRange st then
+      let count ← staticIterations? st
+      if count == some 0 then continue
+      let start : Bound := {names := index ++ bound.names, runtime := bound.runtime.filter (!index.contains ·)}
+      bound ← checkConstexprs start inner.flatten
+      unless count == some 1 do
+        discard <| checkConstexprs {bound with runtime := bound.runtime.filter (!index.contains ·)} inner.flatten
+    else if atomText (st.getArg 0) == "if" then
+      let (conditions, last) := branches st
+      let paths ← (conditions.map (·.2) ++ [last]).mapM (checkConstexprs bound)
+      let scope : Scope := {constants := [], runtime := bound.runtime}
+      if conditions.all (isStatic scope ·.1) then
+        bound := {names := paths.flatMap (·.names), runtime := paths.flatMap (·.runtime)}
+      else
+        let common := (paths.flatMap (·.runtime)).eraseDups.filter fun name =>
+          paths.all (·.runtime.contains name)
+        bound := bound.add (common.filter (!bound.names.contains ·))
+    else
+      bound := bound.add index
+      discard <| checkConstexprs bound inner.flatten
+  return bound
 
 private partial def assigning? (name : Name) (statements : List Syntax) : Option Syntax := Id.run do
   for st in statements do

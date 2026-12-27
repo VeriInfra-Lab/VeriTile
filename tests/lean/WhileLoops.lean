@@ -175,7 +175,22 @@ def spin (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.store(I, 0)
 }
 
-def blockPointer (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
+/-- A loop carries the offset of a block pointer. -/
+def blockPointerOffset (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
+  b = tl.make_block_ptr(X, shape=(8,), strides=(1,), offsets=(0,), block_shape=(4,), order=(0,))
+  i = tl.load(I)
+  k = 0
+  while i > 0:
+      k = k + 4
+      i = i // 2
+  b = tl.advance(b, (k,))
+  tl.store(b, tl.zeros((4,), dtype=tl.float32))
+}
+
+/- Triton 3.7.1 cannot compile a `while` loop that carries a block pointer. -/
+/-- error: `b` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+#guard_msgs (error) in
+def carriedBlockPointer (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   b = tl.make_block_ptr(X, shape=(8,), strides=(1,), offsets=(0,), block_shape=(4,), order=(0,))
   i = tl.load(I)
   while i > 0:
