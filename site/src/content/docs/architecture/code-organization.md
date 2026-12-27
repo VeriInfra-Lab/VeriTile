@@ -335,24 +335,35 @@ constructor keyword order, and preservation of the fp32 compute projection.
 functions: promotion, conversions, pointer offsets, memory operations,
 reductions, ranges, conditions, and the types of names after a branch or loop.
 Each rule names its place in the Triton source, and each error names the types
-of the operands. `DSL/PythonNumber.lean` computes with the numbers that Triton
-knows while it compiles. The expansion does not use these modules yet.
+of the operands. `DSL/PythonNumber.lean` and `DSL/PythonFloat.lean` compute with
+the numbers that Triton knows while it compiles. The expansion does not use these
+modules yet.
+
+The value of a named constant and the dtype of a dtype parameter are not known.
+A rule never assumes one: it asks (`DSL/NamedConstant.lean`), and its result
+(`Cases`) has an answer for each case. For example, `tl.cast(K, tl.int64,
+bitcast=True)` is an error if `K` fits 32 bits and compiles if it needs 64.
+`Cases.cases` lists the cases, each with the facts that it needs, and says that
+Triton rejects a kernel only if every case is rejected. A caller cannot take the
+result without its conditions.
 
 Triton does not look at every part of a kernel, for example at an operand after
 a deciding constant. `boolOp`, `branch`, `conditional`, `staticFor` and
 `statements` therefore take a function that types an operand and call it only
-where Triton looks. If a named constant decides, the result keeps both cases,
-each with its own error.
+where Triton looks. They pass the types of the names to every arm and every loop
+body, so an arm never starts from what another arm left.
 
 An error has one of three kinds: Triton rejects the kernel; Triton compiles it
 only where its optimizer removes the operation; or it is a limit of the DSL,
-which says nothing about Triton. A missing value is reported with the names of
-the constants on which it depends.
+which says nothing about Triton. An error that arises for some constants only
+says for which.
 
 `tests/lean/TypingRules.lean` compares every rule with Triton's own answers in
 `tests/lean/TypingRulesData.lean`. In an environment with Triton 3.7.1,
 `python scripts/dsl/typing_table.py --write` rewrites that file and `--check`
-verifies it. It needs no GPU.
+verifies it. It needs no GPU. `tests/lean/TypingRulesNamed.lean` puts named
+constants into the rules: for each of many values, the case that the value selects
+must give what the rule gives for the value itself.
 
 ### Dependency direction
 

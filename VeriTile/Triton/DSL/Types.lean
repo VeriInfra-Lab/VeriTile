@@ -14,6 +14,10 @@ every pass after the frontend when Triton compiles for an sm90 GPU.
 Where Triton may skip an operand, the rule takes a function that types an
 operand, and calls it only where Triton looks.
 
+The value of a named constant and the dtype of a dtype parameter are not known.
+Where one of them decides, a rule asks, and its result has a case for each answer
+(`Cases`). `Cases.cases` lists the cases with what they need.
+
 Shapes are not part of these rules.
 -/
 
@@ -124,7 +128,7 @@ def TTy.describe : TTy → String
   | .none => "None"
   | .dtype e => s!"the dtype {e}"
   | .string (.known text) => s!"the Python string {text.quote}"
-  | .string (.unknown names) => s!"a Python string that depends on {names.describe}"
+  | .string (.unknown e) => s!"the Python string `{e}`"
   | .tuple parts => "(" ++ ", ".intercalate (parts.attach.map fun ⟨t, _⟩ => t.describe) ++ ")"
 
 instance : ToString TTy := ⟨TTy.describe⟩
@@ -143,22 +147,53 @@ inductive RejectKind where
   deriving DecidableEq, Repr
 
 structure Reject where
+  /-- For several cases, what is true of all of them. -/
   kind : RejectKind
   /-- The operation with the types of its operands. -/
   subject : String
   reason : String
+  /-- The case in which this error arises. -/
+  when : Facts := []
+  /-- The kind in that case, if the other cases have errors too. -/
+  one : Option RejectKind := none
   deriving Repr
 
+def _root_.VeriTile.Triton.DSL.Fact.describe : Fact → String
+  | .condition c holds => c.describe holds ++ if c.expr.hasIndex then " for every index" else ""
+  | .mixed c => c.describe ++ " for some indices only"
+  | .dtype p d => s!"`{p}` is {Elem.ofFloatDType d}"
+
 def Reject.message (r : Reject) : String :=
-  match r.kind with
-  | .tritonRejects => s!"Triton rejects {r.subject}: {r.reason}"
-  | .rejectedUnlessRemoved => s!"{r.subject} is not supported: {r.reason}. \
-Triton compiles this only where its optimizer removes the operation"
-  | .unsupported => s!"{r.subject} is not supported: {r.reason}"
+  let removed := "Triton compiles this only where its optimizer removes the operation"
+  let error := match r.one.getD r.kind with
+    | .tritonRejects => s!"Triton rejects {r.subject}: {r.reason}"
+    | .rejectedUnlessRemoved => s!"{r.subject} is not supported: {r.reason}. {removed}"
+    | .unsupported => s!"{r.subject} is not supported: {r.reason}"
+  let more := if r.when.length > 6 then [s!"{r.when.length - 6} more conditions hold"] else []
+  let facts := " and ".intercalate ((r.when.take 6).map Fact.describe ++ more)
+  let error := if r.when.isEmpty then error else s!"{error}. This is so if {facts}"
+  if r.one.isNone then error else match r.kind with
+    | .tritonRejects => s!"{error}; Triton rejects the kernel in every other case too"
+    | .rejectedUnlessRemoved => s!"{error}; no other case is supported either"
+    | .unsupported => s!"{error}; the DSL supports no other case either, but Triton may compile one"
 
-abbrev Rule := Except Reject
+/-- The error of a rule that fails in two cases. The first is the usual one and
+gives the text. The kind claims only what is true of both. -/
+def Reject.or (r s : Reject) : Reject :=
+  if (r.one.getD r.kind, r.kind, r.subject, r.reason) == (s.one.getD s.kind, s.kind, s.subject, s.reason) then
+    { r with when := (r.when.zip s.when).takeWhile (fun (a, b) => a == b) |>.map (·.1) }
+  else
+    let weaker := match r.kind, s.kind with
+      | .unsupported, _ | _, .unsupported => .unsupported
+      | .rejectedUnlessRemoved, _ | _, .rejectedUnlessRemoved => .rejectedUnlessRemoved
+      | _, _ => .tritonRejects
+    { r with kind := weaker, one := some (r.one.getD r.kind) }
 
-private def reject {α} (reason : String) : Rule α := .error ⟨.tritonRejects, "", reason⟩
+/-- The answer of a rule, for each case of the named constants and dtype
+parameters on which it depends. -/
+abbrev Rule := Cases Reject
+
+private def reject {α} (reason : String) : Rule α := .error { kind := .tritonRejects, subject := "", reason }
 
 /-- A rule at work. A later pass of Triton runs only if the frontend accepts the
 whole operation, so the reason why it fails waits in the state. -/
@@ -166,60 +201,148 @@ abbrev Check := StateT (Option String) Rule
 
 private def backendRejects (reason : String) : Check Unit := modify (·.or (some reason))
 
-private def unsupported {α} (reason : String) : Rule α := .error ⟨.unsupported, "", reason⟩
+private def unsupported {α} (reason : String) : Rule α := .error { kind := .unsupported, subject := "", reason }
 
 /-- The result of a rule. An error names the operation. -/
-private def within {α} (subject : String) (check : Check α) : Rule α :=
-  match check.run none with
-  | .error r => .error (if r.subject.isEmpty then { r with subject } else r)
-  | .ok (_, some reason) => .error ⟨.rejectedUnlessRemoved, subject, reason⟩
-  | .ok (x, none) => .ok x
+private def within {α} (subject : String) (check : Check α) : Rule α := do
+  let (x, failure) ← (check.run none).mapError fun r => if r.subject.isEmpty then { r with subject } else r
+  match failure with
+  | some reason => .error { kind := .rejectedUnlessRemoved, subject, reason }
+  | none => return x
 
 private def between {α} (operation : String) (a b : TTy) : Check α → Rule α :=
   within s!"{operation} between {a} and {b}"
 
-private def ofPython {α} : Except PyError α → Rule α
-  | .ok x => .ok x
-  | .error (.raises reason) => reject reason
-  | .error (.unsupported reason) => unsupported reason
+private def ofPython {α} (x : Python α) : Rule α :=
+  x.mapError fun
+    | .raises reason => { kind := .tritonRejects, subject := "", reason }
+    | .unsupported reason => { kind := .unsupported, subject := "", reason }
+
+/-! ## Cases -/
+
+/-- A case with its facts, and what the rule says there. -/
+structure Case (α : Type) where
+  facts : Facts
+  result : Except Reject α
+  deriving Repr
+
+/-- Why a visit stops: an error, or a question that the facts do not answer. -/
+inductive Stop where
+  | reject (error : Reject)
+  | ask (condition : Condition) (role : Role)
+  | askDType (parameter : Lean.Name)
+
+/-- A visit of a part of the kernel in the monad `m` of the caller, in one case.
+It stops at the first open question, and `VisitT.cases` starts it again with each
+answer. `m` may keep what the cases share, such as a counter for fresh names, but
+not the types of the names in the kernel. -/
+abbrev VisitT (m : Type → Type) := ReaderT Facts (ExceptT Stop m)
+
+section
+variable {m : Type → Type} [Monad m]
+
+def _root_.VeriTile.Triton.DSL.Cases.visit {α} : Cases Reject α → VisitT m α
+  | .ok x => pure x
+  | .error r => throw (.reject r)
+  | .ask c role next => do
+      match (← read).answer c with
+      | some b => (next b).visit
+      | none => throw (.ask c role)
+  | .askDType p next => do
+      match (← read).dtype p with
+      | some d => (next d).visit
+      | none => throw (.askDType p)
+
+instance : MonadLift Rule (VisitT m) := ⟨Cases.visit⟩
+
+/-- A visit is started so often at most, and has so many open questions at most. -/
+def largestVisits : Nat := 4096
+def largestDepth : Nat := 256
+
+/-- The cases of a visit that starts from `facts`. Each result comes with the
+facts that it needs. An error means that no case has a result, or that a dtype has
+none: a kernel over a dtype parameter must compile for all six.
+- `Role.both`: the cases of both answers, also where one of them is an error.
+- `Role.expect`: the cases of the usual answer. Only if it has no result, the
+cases of the other answer follow; else Triton may compile the kernel for other
+constants too, and the facts of a case say which ones it covers. -/
+def VisitT.cases {α} (visit : VisitT m α) (facts : Facts := []) : m (Except Reject (List (Case α))) := do
+  return (← (go largestDepth facts).run largestVisits).1
+where
+  tooMany (facts : Facts) : Reject :=
+    { kind := .unsupported, subject := "a kernel in which so many named constants decide",
+      reason := "the DSL does not try all cases", when := facts }
+  list : Except Reject (List (Case α)) → List (Case α)
+    | .ok cases => cases
+    | .error r => [⟨r.when, .error r⟩]
+  go : Nat → Facts → StateT Nat m (Except Reject (List (Case α)))
+    | 0, facts => return .error (tooMany facts)
+    | depth + 1, facts => do
+      let left ← get
+      if left == 0 then return .error (tooMany facts)
+      set (left - 1)
+      match ← (visit.run facts).run with
+      | .ok x => return .ok [⟨facts, .ok x⟩]
+      | .error (.reject r) => return .error { r with when := facts }
+      | .error (.askDType p) =>
+          let mut cases := []
+          for d in [FloatDType.real, .fp32, .fp16, .bf16, .f8e4, .f8e5] do
+            match ← go depth (facts ++ [.dtype p d]) with
+            | .ok found => cases := cases ++ found
+            | .error r => return .error r
+          return .ok cases
+      | .error (.ask c role) =>
+          let side (holds : Bool) := go depth (facts ++ [.condition c holds])
+          let usual := match role with | .both => true | .expect b => b
+          let first ← side usual
+          if role != .both && first matches .ok _ then return first
+          let second ← side !usual
+          -- The answer may differ between the indices of a loop.
+          let mixed : Option Reject := if !c.expr.hasIndex then none else some {
+            kind := .unsupported, subject := "a loop over tl.static_range"
+            reason := "what Triton does must not depend on the index", when := facts ++ [.mixed c] }
+          match first, second with
+          | .error r, .error s => return .error (mixed.toList.foldl Reject.or (r.or s))
+          | _, _ => return .ok (list first ++ list second ++ mixed.toList.map fun r => ⟨r.when, .error r⟩)
+
+end
+
+/-- The cases of a rule. See `VisitT.cases`. -/
+def _root_.VeriTile.Triton.DSL.Cases.cases {α} (rule : Rule α) (facts : Facts := []) : Except Reject (List (Case α)) :=
+  Id.run (VisitT.cases rule.visit facts)
+
+/-- The integer lies in the range. A missing end is no bound. -/
+private def lies (n : PyInt) (low high : Option Int) (role : Role := .expect true) : Rule Bool :=
+  n.within low high role
+
+private def holds (value : PyValue Bool) (role : Role) : Rule Bool := value.isTrue role
+
+private def asks (condition : Condition) : Rule Bool := .ask condition (.expect true) .ok
+
+/-- The element type of a dtype parameter. -/
+def dtypeParameter (parameter : Lean.Name) : Rule Elem :=
+  .askDType parameter fun d => .ok (Elem.ofFloatDType d)
 
 /-! ## Constants -/
-
-/-- What must hold of a named constant whose value is not known, so that Triton
-gives it the type that the rule chose. -/
-inductive Assumption where
-  | inRange (low high : Int)
-  /-- Zero, infinite, nan, or of a size that fp32 holds as a normal number. -/
-  | normalFloat32
-  deriving DecidableEq, Repr
-
-/-- The type in which a Python number is written. -/
-structure Constant where
-  elem : Elem
-  assumes : List Assumption := []
-  deriving DecidableEq, Repr
-
-private def assumeRange (known : PyInt) (low high : Int) : List Assumption :=
-  [.inRange (if known.nonneg then max low 0 else low) high]
 
 private def largestFloat32 : Float := PyFloat.ofRatio (2 ^ 128 - 2 ^ 104) 1
 private def smallestNormalFloat32 : Float := PyFloat.ofRatio 1 (2 ^ 126)
 
-/-- The type of a Python number where no tensor decides (S 129-158). -/
-def toTensor : PyNum → Rule Constant
-  | .bool _ => .ok ⟨.int1, []⟩
-  | .int (.known n) =>
-      if -2 ^ 31 ≤ n && n < 2 ^ 31 then .ok ⟨.int32, []⟩
-      else if 2 ^ 31 ≤ n && n < 2 ^ 32 then .ok ⟨.uint32, []⟩
-      else if -2 ^ 63 ≤ n && n < 2 ^ 63 then .ok ⟨.int64, []⟩
-      else if 2 ^ 63 ≤ n && n < 2 ^ 64 then .ok ⟨.uint64, []⟩
-      else reject s!"the integer {n} does not fit 64 bits"
-  | .int n => .ok ⟨.int32, assumeRange n (-2 ^ 31) (2 ^ 31 - 1)⟩
-  | .float (.unknown _) => .ok ⟨.fp32, [.normalFloat32]⟩
+/-- The type of a Python number where no tensor decides (S 129-158). A named
+constant has the usual type if it is of a usual size. -/
+def toTensor : PyNum → Rule Elem
+  | .bool _ => return .int1
+  | .int n => do
+      if ← lies n (some (-2 ^ 31)) (some (2 ^ 31 - 1)) then return .int32
+      if ← lies n (some (2 ^ 31)) (some (2 ^ 32 - 1)) then return .uint32
+      if ← lies n (some (-2 ^ 63)) (some (2 ^ 63 - 1)) then return .int64
+      if ← lies n (some (2 ^ 63)) (some (2 ^ 64 - 1)) then return .uint64
+      reject "the integer does not fit 64 bits"
+  | .float (.unknown e) => .ask (.normalFloat32 e) (.expect true) fun b => .ok (if b then .fp32 else .fp64)
   | .float (.known x) =>
       let size := x.abs
-      if x.isNaN || x.isInf || x == 0 || (smallestNormalFloat32 ≤ size && size ≤ largestFloat32)
-      then .ok ⟨.fp32, []⟩ else .ok ⟨.fp64, []⟩
+      return if x.isNaN || x.isInf || x == 0 || (smallestNormalFloat32 ≤ size && size ≤ largestFloat32)
+        then .fp32 else .fp64
 
 /-- fp8 has this number exactly: `digits` significant bits, the last one at
 `2 ^ low` or higher, up to `largest`. -/
@@ -230,42 +353,37 @@ private def representable (x : Float) (digits : Nat) (low : Int) (largest : Floa
 
 /-- A Python number written directly in a type (S 596-608). It is not converted:
 an integer type takes no float but zero, and wraps an integer that fits 64 bits. -/
-def writeConstant (number : PyNum) (elem : Elem) : Check Constant := do
+def writeConstant (number : PyNum) (elem : Elem) : Check Unit := do
   match elem, number with
-  | .int1, _ => return ⟨elem, []⟩
-  | .int signed _, .float (.known x) =>
-      if x == 0 then return ⟨elem, []⟩
-      reject s!"a float cannot be written as {if signed then "a signed" else "an unsigned"} integer"
-  | .int .., .float (.unknown names) =>
-      unsupported s!"zero is the only float that an integer type takes, and {names.missing}"
+  | .int1, _ => return
+  | .int signed _, .float _ =>
+      if ← holds number.truth (.expect false) then
+        reject s!"a float cannot be written as {if signed then "a signed" else "an unsigned"} integer"
   | .int signed _, _ =>
       let (low, high) : Int × Int := if signed then (-2 ^ 63, 2 ^ 63 - 1) else (0, 2 ^ 64 - 1)
-      match number.toInt? with
-      | some (.known n) =>
-          if low ≤ n && n ≤ high then return ⟨elem, []⟩
-          reject s!"the number must lie between {low} and {high}"
-      | some n => return ⟨elem, assumeRange n low high⟩
-      | none => return ⟨elem, []⟩
+      if let some n := number.toInt? then
+        unless ← lies n (some low) (some high) do reject s!"the number must lie between {low} and {high}"
   | _, _ =>
       let value ← ofPython number.toFloat
-      unless elem.isFp8 do return ⟨elem, []⟩
+      unless elem.isFp8 do return
       -- The number is written in fp32 and cut to fp8 (S 602-604). The backend
       -- folds the cut only if it loses nothing.
-      let x ← match value with
-        | .known x => pure x
-        | .unknown names => unsupported s!"{elem} takes only the numbers that it has exactly, and {names.missing}"
-      let x := x.toFloat32.toFloat
-      let exact := if elem == .fp8e5 then x.isNaN || x.isInf || representable x 3 (-16) 57344.0
-        else !x.isNaN && !x.isInf && representable x 4 (-10) 448.0
-      unless x == 0 || exact do backendRejects s!"{elem} does not have this number exactly"
-      return ⟨elem, []⟩
+      let exact ← match value with
+        | .known x => pure (inFp8 (elem == .fp8e5) x)
+        | .unknown e => asks (.inFp8 (elem == .fp8e5) e)
+      unless exact do backendRejects s!"{elem} does not have this number exactly"
+where
+  inFp8 (e5 : Bool) (x : Float) : Bool :=
+    let x := x.toFloat32.toFloat
+    x == 0 || if e5 then x.isNaN || x.isInf || representable x 3 (-16) 57344.0
+      else !x.isNaN && !x.isInf && representable x 4 (-10) 448.0
 
 /-! ## Conversions -/
 
 /-- How an operand reaches the type in which the operation needs it. -/
 structure Use where
   /-- For a Python number, the type in which it is written. -/
-  constant : Option Constant := none
+  constant : Option Elem := none
   /-- The conversions that follow, by their target types. -/
   route : List Elem := []
   deriving DecidableEq, Repr
@@ -287,8 +405,8 @@ def castRoute (source target : Elem) : Check (List Elem) := do
 def ownType : TTy → Rule (Elem × Use)
   | .tensor e => .ok (e, {})
   | .py n => do
-      let c ← toTensor n
-      return (c.elem, { constant := some c })
+      let e ← toTensor n
+      return (e, { constant := some e })
   | t => reject s!"{t} is not a tensor or a number"
 
 /-- `tl.to_tensor(x)` (S 118-127): a pointer stays as it is. -/
@@ -309,11 +427,11 @@ def castUse (source : TTy) (target : Elem) : Check Use := do
       let (own, use) ← ownType source
       return { use with route := ← castRoute own target }
 
-/-- The operand is a Python number of this known value. -/
-private def isNumber (t : TTy) (n : Int) : Bool :=
+/-- The operand is a Python number of this value. -/
+private def isNumber (t : TTy) (n : Int) : Rule Bool :=
   match t with
-  | .py number => number.compare .eq (.int (.known n)) == .known true
-  | _ => false
+  | .py number => holds (number.compare .eq (.int (.known n))) (.expect true)
+  | _ => return false
 
 inductive Rounding where
   | nearestEven | towardZero
@@ -338,8 +456,8 @@ def cast (source : TTy) (target : Elem) (rounding : Option Rounding := none) : R
     if rounding == .nearestEven then return { use }
     -- The other casts have no version that rounds toward zero, which
     -- does not matter for a zero that the backend converts itself.
-    unless own == .fp32 && (target != .fp8e4nv || isNumber source 0) do
-      backendRejects "the backend cannot round this cast toward zero"
+    let exists_ ← if own != .fp32 then pure false else if target != .fp8e4nv then pure true else isNumber source 0
+    unless exists_ do backendRejects "the backend cannot round this cast toward zero"
     return { use, towardZero := true }
 
 /-- The methods of a tensor exist on a tensor only: `x.to(...)` on a Python
@@ -352,7 +470,7 @@ def castMethod (source : TTy) (target : Elem) (rounding : Option Rounding := non
 inductive Bitcast where
   | convert (use : Use)
   /-- The bits are kept and read in the new type. -/
-  | reinterpret (constant : Option Constant)
+  | reinterpret (constant : Option Elem)
   deriving DecidableEq, Repr
 
 /-- `tl.cast(x, target, bitcast=True)` (S 786-802). -/
@@ -369,9 +487,11 @@ def bitcast (source : TTy) (target : Elem) : Rule Bitcast :=
 def full (value : TTy) (elem : Elem) : Rule Use :=
   within s!"tl.full with {value} as {elem}" do
     match value with
-    | .py n => return { constant := some (← writeConstant n elem) }
+    | .py n =>
+        writeConstant n elem
+        return { constant := some elem }
     -- None is written as False.
-    | .none => if elem == .int1 then return { constant := some ⟨elem, []⟩ } else reject "None is not a number"
+    | .none => if elem == .int1 then return { constant := some elem } else reject "None is not a number"
     | _ => castUse value elem
 
 /-! ## Promotion -/
@@ -400,38 +520,34 @@ def tensorPromote (a b : Elem) (divOrMod : DivOrMod := false) : Rule Elem := do
     reject s!"{a} and {b} differ in signedness; cast one of them"
   return integerPromote a b
 
-/-- Rule 0 (S 72-80): the type of a tensor beside a Python number of the same or
-a lower kind. `none` if the number has a higher kind. -/
-def weakPromote (tensor number : Elem) (divOrMod : DivOrMod := false) : Option Elem :=
-  if number.kind ≤ tensor.kind then
+/-- Rule 0 (S 72-80): the type of a tensor beside a Python number whose kind is the
+same or lower. `none` if the number has a higher kind. -/
+def weakPromote (tensor : Elem) (numberKind : Nat) (divOrMod : DivOrMod := false) : Option Elem :=
+  if numberKind ≤ tensor.kind then
     some (if divOrMod && tensor.isFp16OrBf16 then .fp32 else tensor)
   else none
 
-/-- A Python number written in the common type of a binary operation (S 194-205).
-`own` is its own type if that took part in the choice of the common type. -/
-private def numberInCommon (n : PyNum) (own : Option Constant) (common : Elem) : Check Use := do
+/-- A Python number written in the common type of a binary operation (S 194-205). -/
+private def numberInCommon (n : PyNum) (common : Elem) : Check Use := do
   let some (low, high) := common.range |
-    let c ← writeConstant n common
-    let assumes := match own, n with
-      | some own, _ => own.assumes
-      | none, .int (.known _) => []
-      | none, .int i => assumeRange i (-2 ^ 63) (2 ^ 64 - 1)
-      | none, _ => []
-    return { constant := some { c with assumes } }
-  match n.toInt? with
-  | some (.known i) =>
+    writeConstant n common
+    return { constant := some common }
+  match n, n.toInt? with
+  | _, some (.known i) =>
       if i < 0 && !common.isSigned then
         reject s!"a negative number cannot become {common}; cast one of them"
       unless low ≤ i && i ≤ high do
         reject s!"{common} holds only {low} to {high}"
-      return { constant := some ⟨common, []⟩ }
-  | some i =>
-      if n matches .bool _ then return { constant := some ⟨common, []⟩ }
-      -- The own type is int32 (`toTensor`).
-      let (low, high) := if own.isSome then (max low (-2 ^ 31), min high (2 ^ 31 - 1)) else (low, high)
-      return { constant := some ⟨common, assumeRange i low high⟩ }
+  | .bool _, _ => pure ()
+  | _, some i =>
+      unless ← lies i (some low) (some high) do reject s!"{common} holds only {low} to {high}"
   -- A float beside integers has a float as common type.
-  | none => reject s!"a float cannot become {common}"
+  | _, none => reject s!"a float cannot become {common}"
+  return { constant := some common }
+
+/-- bool, integer, float: see `Elem.kind`. -/
+private def numberKind : PyNum → Nat
+  | .bool _ => 0 | .int _ => 1 | .float _ => 2
 
 /-- The common type of two operands and how each reaches it. -/
 structure Common where
@@ -455,19 +571,22 @@ def weakCommon (a b : TTy) (divOrMod : DivOrMod := false) : Check Common := do
       return ⟨elem, use, { route := ← castRoute b elem }⟩
   | .py m, .py n =>
       let (own, other) := (← toTensor m, ← toTensor n)
-      let elem ← tensorPromote own.elem other.elem divOrMod
-      return ⟨elem, ← numberInCommon m own elem, ← numberInCommon n other elem⟩
+      let elem ← tensorPromote own other divOrMod
+      return ⟨elem, ← numberInCommon m elem, ← numberInCommon n elem⟩
   | _, _ =>
       let bad := if a matches .tensor _ | .py _ then b else a
       reject s!"{bad} is not a tensor or a number"
 where
   beside (tensor : Elem) (n : PyNum) : Check (Elem × Use) := do
-    let own ← toTensor n
-    match weakPromote tensor own.elem divOrMod with
-    | some elem => return (elem, ← numberInCommon n none elem)
+    match weakPromote tensor (numberKind n) divOrMod with
+    | some elem =>
+        -- Triton gives the number a type of its own first, which matters beside a float.
+        if let (.int i, true) := (n, elem.isFloat) then
+          unless ← lies i (some (-2 ^ 63)) (some (2 ^ 64 - 1)) do reject "the integer does not fit 64 bits"
+        return (elem, ← numberInCommon n elem)
     | none =>
-        let elem ← tensorPromote tensor own.elem divOrMod
-        return (elem, ← numberInCommon n own elem)
+        let elem ← tensorPromote tensor (← toTensor n) divOrMod
+        return (elem, ← numberInCommon n elem)
 
 /-- The same after `to_tensor` on both operands, which fixes the type of a Python
 number first (C 1016-1079, 2543-2610). -/
@@ -538,41 +657,48 @@ private def pointerOffset (pointer : Elem) (offset : TTy) (negate : Bool) : Rule
 /-- The backend has no arithmetic on fp8. It still compiles an operation that it
 can remove, such as `x * 1`. -/
 private def fp8Arithmetic (op : BinaryOp) (a b : TTy) (compute : Elem) : Check Unit := do
-  let removed := match op with
+  unless compute.isFp8 do return
+  let removed ← match op with
     | .sub => isNumber b 0
-    | .mul => isNumber a 1 || isNumber b 1
+    | .mul => if ← isNumber a 1 then pure true else isNumber b 1
     | .truediv => isNumber b 1
-    | _ => false
-  if compute.isFp8 && !removed then
-    backendRejects s!"the backend has no arithmetic on {compute}; cast to a wider type"
+    | _ => pure false
+  unless removed do backendRejects s!"the backend has no arithmetic on {compute}; cast to a wider type"
 
 private def onBlockPointer (a b : TTy) : Rule Unit := do
   if a matches .blockPtr _ || b matches .blockPtr _ then
     reject "a block pointer is moved by tl.advance only"
 
 /-- A string or tuple of `size` parts, `count` times. -/
-private def repeated {α} (size : Nat) (parts : α) (repeatParts : Nat → α → α) (count : PyInt) : Rule α :=
-  match count with
-  | .known n =>
-      if size * n.toNat > largestBlock then unsupported "the result is too long"
-      else return repeatParts n.toNat parts
-  | .unknown _ names => unsupported s!"the length of the result must be known, and {names.missing}"
+private def repeated {α} (size : Nat) (parts : α) (repeatParts : Nat → α → α) (count : Int) : Rule α :=
+  if size == 0 then return parts
+  else if size * count.toNat > largestBlock then unsupported "the result is too long"
+  else return repeatParts count.toNat parts
+
+private def stringExpr : PyValue String → PyExpr
+  | .known s => .string s
+  | .unknown e => e
 
 /-- The operators that Python and Triton have on strings and tuples (C 1301-1308). -/
 private def onSequences (op : BinaryOp) (a b : TTy) : Rule (Option TTy) := do
   let strings (n : Nat) (s : String) := String.join (List.replicate n s)
   let tuples (n : Nat) (parts : List TTy) := (List.replicate n parts).flatten
   match op, a, b with
-  | .add, .string s, .string t => return some (.string (s.map₂ (· ++ ·) t))
+  | .add, .string (.known s), .string (.known t) => return some (.string (.known (s ++ t)))
+  | .add, .string s, .string t => return some (.string (.unknown (.binary .add (stringExpr s) (stringExpr t))))
   | .add, .tuple s, .tuple t => return some (.tuple (s ++ t))
   | .mul, .string s, .py n | .mul, .py n, .string s =>
       let some n := n.toInt? | reject "a string cannot be repeated by a float"
-      match s with
-      | .known text => return some (.string (.known (← repeated text.length text strings n)))
-      | .unknown names => return some (.string (.unknown names))
+      match s, n with
+      | .known text, .known n => return some (.string (.known (← repeated text.length text strings n)))
+      | _, _ => return some (.string (.unknown (.binary .mul (stringExpr s) n.expr)))
   | .mul, .tuple parts, .py n =>
-      let some n := n.toInt? | reject "a tuple cannot be repeated by a float"
-      return some (.tuple (← repeated parts.length parts tuples n))
+      match n.toInt? with
+      | none => reject "a tuple cannot be repeated by a float"
+      | some (.known n) => return some (.tuple (← repeated parts.length parts tuples n))
+      | some (.unknown e) =>
+          if parts.isEmpty then return some (.tuple parts)
+          unsupported s!"the length of the result must be known, and it depends on `{e}`"
   | .mod, .string _, .tensor _ | .mod, .string _, .ptr _ | .mod, .string _, .blockPtr _ =>
       reject "a tensor cannot be written into a string"
   | .mod, .string _, _ => unsupported "the DSL does not format strings"
@@ -611,6 +737,10 @@ private def binaryPlan (op : BinaryOp) (a b : TTy) : Check Plan := do
 /-- `+ - * / // % ** & | ^ << >>` (S 230-361, 412-466; C 230-345, 892-1014). -/
 def binary (op : BinaryOp) (a b : TTy) : Rule Plan := between s!"`{op.symbol}`" a b (binaryPlan op a b)
 
+private def compareStrings (op : CompareOp) : PyValue String → PyValue String → PyValue Bool
+  | .known s, .known t => .known (op.holds (some (Ord.compare s t)))
+  | s, t => .unknown (.compare op (stringExpr s) (stringExpr t))
+
 /-- `==` of two values that are not tensors or tuples: a Python value differs from
 every value of another kind. -/
 private def samePython (a b : TTy) : Option (PyValue Bool) :=
@@ -618,21 +748,19 @@ private def samePython (a b : TTy) : Option (PyValue Bool) :=
   | .py m, .py n => some (PyNum.compare .eq m n)
   | .none, .none => some (.known true)
   | .dtype x, .dtype y => some (.known (x == y))
-  | .string s, .string t => some (s.map₂ (· == ·) t)
+  | .string s, .string t => some (compareStrings .eq s t)
   | .none, .py _ | .none, .dtype _ | .none, .string _ | .py _, .none | .py _, .dtype _ | .py _, .string _
   | .dtype _, .none | .dtype _, .py _ | .dtype _, .string _ | .dtype _, .tuple _
   | .string _, .none | .string _, .py _ | .string _, .dtype _ => some (.known false)
   | _, _ => none
 
 /-- Python compares the parts of two tuples of one length up to the first difference. -/
-private def sameTuple : List TTy → List TTy → Rule (PyValue Bool)
+private def sameTuple : List TTy → List TTy → Rule Bool
   | a :: as, b :: bs => do
       match samePython a b with
-      | some (.known true) => sameTuple as bs
-      | some (.known false) => return .known false
-      | some (.unknown names) => unsupported s!"the parts are compared one after the other, and {names.missing}"
+      | some same => if ← holds same .both then sameTuple as bs else return false
       | none => unsupported "the DSL compares only numbers, strings, dtypes and None inside a tuple"
-  | _, _ => return .known true
+  | _, _ => return true
 
 /-- `< <= > >= == !=` (S 496-572; C 92-96, 266-300, 1016-1080, 1310-1312). A
 comparison of two Python values is a Python bool. -/
@@ -640,14 +768,14 @@ def compare (op : CompareOp) (a b : TTy) : Rule Plan :=
   between s!"`{op.symbol}`" a b do
     let equality (same : PyValue Bool) : Rule Plan := match op with
       | .eq => return .constant (.bool same)
-      | .ne => return .constant (.bool (same.map not))
+      | .ne => return .constant (.bool same.not)
       | _ => reject "the values have no order"
     match a, b with
     | .py m, .py n => return .constant (.bool (PyNum.compare op m n))
-    | .string s, .string t => return .constant (.bool (s.map₂ (fun s t => op.holds (some (Ord.compare s t))) t))
+    | .string s, .string t => return .constant (.bool (compareStrings op s t))
     | .tuple as, .tuple bs =>
         unless op matches .eq | .ne do reject "tuples have no order"
-        if as.length == bs.length then equality (← sameTuple as bs) else equality (.known false)
+        if as.length == bs.length then equality (.known (← sameTuple as bs)) else equality (.known false)
     | _, _ =>
     if let some same := samePython a b then return ← equality same
     match a, b with
@@ -946,10 +1074,9 @@ private def pythonIndex (n : PyNum) (elem : Elem) : Rule Use := do
   -- A Python bool is written as int1, which the pointer does not take (S 1864-1865).
   | .bool _ => reject "it needs an integer, not a bool"
   | .float _ => reject "it needs an integer, not a float"
-  | .int (.known i) =>
-      unless low ≤ i && i ≤ high do reject s!"the value must lie between {low} and {high}"
-      return { constant := some ⟨elem, []⟩ }
-  | .int i => return { constant := some ⟨elem, assumeRange i low high⟩ }
+  | .int i =>
+      unless ← lies i (some low) (some high) do reject s!"the value must lie between {low} and {high}"
+      return { constant := some elem }
 
 /-- `shape` and `strides` of `tl.make_block_ptr`: 64 bits (S 1860-1889). -/
 def blockExtent (x : TTy) : Rule Use :=
@@ -984,7 +1111,9 @@ def descriptorExtent (stride : Bool) (x : TTy) : Rule Use :=
   let target := if stride then Elem.int64 else .int32
   within s!"{x} as a {if stride then "stride" else "shape"} of tl.make_tensor_descriptor" do
     match x with
-    | .py n => return { constant := some (← writeConstant n target) }
+    | .py n =>
+        writeConstant n target
+        return { constant := some target }
     | .tensor _ | .ptr _ => castUse x target
     | _ => reject "it needs an integer"
 
@@ -1110,27 +1239,30 @@ def joinBlocks (function : String) (a b : TTy) : Rule Elem :=
 
 /-! ## Ranges -/
 
-/-- `tl.arange(start, stop)` (S 578-594): int32, and the length if it is known. -/
-def arange (start stop : TTy) : Rule (Option Nat) :=
+/-- `tl.arange(start, stop)` (S 578-594): int32, and the length. -/
+def arange (start stop : TTy) : Rule PyInt :=
   within s!"tl.arange from {start} to {stop}" do
-    let integer (t : TTy) : Rule (Option Int) := do
+    let integer (t : TTy) : Rule PyInt := do
       let .py n := t | reject "both ends must be Python integers"
       let some i := n.toInt? | reject "both ends must be Python integers"
-      let some v := i.value? | return none
-      unless 0 ≤ v && v < 2 ^ 32 do reject s!"{v} does not lie between 0 and {(2 : Int) ^ 32 - 1}"
-      return some v
-    let (some low, some high) := (← integer start, ← integer stop) | return none
-    unless low < high do reject "the end must be greater than the start"
-    let length := (high - low).toNat
-    unless 2 ^ length.log2 == length do reject s!"the length {length} is not a power of two"
-    if length > largestBlock then reject s!"a block has at most {largestBlock} elements"
-    return some length
+      unless ← lies i (some 0) (some (2 ^ 32 - 1)) do
+        reject s!"both ends must lie between 0 and {(2 : Int) ^ 32 - 1}"
+      return i
+    let (low, high) := (← integer start, ← integer stop)
+    let length ← ofPython (PyInt.arith .sub high low)
+    unless ← lies length (some 1) none do reject "the end must be greater than the start"
+    let isPower ← match length with
+      | .known n => pure (2 ^ n.toNat.log2 == n.toNat)
+      | .unknown e => asks (.powerOfTwo e)
+    unless isPower do reject "the length is not a power of two"
+    unless ← lies length none (some largestBlock) do reject s!"a block has at most {largestBlock} elements"
+    return length
 
 /-- One end or the step of a range. It is extended to the index type by the sign
 of the *index type*: a uint8 of 200 beside an int32 becomes -56 (G 1229-1232). -/
 structure Bound where
   own : Elem
-  constant : Option Constant
+  constant : Option Elem
   deriving DecidableEq, Repr
 
 structure Range where
@@ -1151,9 +1283,7 @@ def range (start stop : TTy) (step : TTy := .py (.int (.known 1))) : Rule Range 
     let descending ← match step with
       | .py n => match n.toInt? with
           | none => reject "it needs integers"
-          | some (.known n) => pure (decide (n < 0))
-          | some (.unknown true _) => pure false
-          | some (.unknown false names) => unsupported s!"the sign of the step must be known, and {names.missing}"
+          | some n => lies n none (some (-1)) .both
       | _ => pure false
     let step := match step, descending with
       | .py n, true => TTy.py n.neg
@@ -1172,7 +1302,11 @@ Triton visits a kernel in order and does not look at every part of it: an operan
 after a deciding constant, the other arm of an `if` with a known condition, the
 body of an empty `tl.static_range` or a statement after `return` may hold any
 error. The rules of this section therefore take actions, and run only those that
-Triton visits. `m` is the monad of the caller, `visit` types one expression. -/
+Triton visits. `m` is the monad of the caller, `Rule` itself or `VisitT` over
+another monad, and `visit` types one expression.
+
+`σ` is what the names of the kernel hold. A rule passes it to every action, so
+the second arm of an `if` starts where the first one did. -/
 
 /-- A result of a visit that has a type, such as the type alone. -/
 class HasType (α : Type) where
@@ -1181,22 +1315,19 @@ class HasType (α : Type) where
 instance : HasType TTy := ⟨id⟩
 
 section Visits
-variable {m : Type → Type} [Monad m] [MonadExceptOf Reject m]
+variable {m : Type → Type} [Monad m] [MonadLiftT Rule m]
 
-private def ofRule {α} : Rule α → m α
-  | .ok x => pure x
-  | .error r => throw r
-
-/-- The result if a named constant leads here. An error counts only then. -/
-private def attempt {α} (action : m α) : m (Rule α) :=
-  tryCatch (.ok <$> action) fun r => pure (.error r)
+/-- The truth of a value that decides what Triton visits. -/
+private def decides (value : PyValue Bool) : m Bool :=
+  liftM (holds value .both)
 
 /-- Python's `bool(x)`, and `none` for a tensor. -/
 def pythonTruth : TTy → Option (PyValue Bool)
   | .tensor _ | .ptr _ | .blockPtr _ => none
   | .none => some (.known false)
   | .py n => some n.truth
-  | .string s => some (s.map (!·.isEmpty))
+  | .string (.known s) => some (.known !s.isEmpty)
+  | .string (.unknown e) => some (.unknown (.compare .ne e (.string "")))
   | .tuple parts => some (.known (!parts.isEmpty))
   | .dtype _ => some (.known true)
 
@@ -1207,10 +1338,6 @@ inductive BoolPlan (α : Type) where
   /-- `&` or `|` of the int1 values of these operands, at least two: Triton
   combines the last two first. -/
   | combine (values : List α)
-  /-- The truth of this operand depends on named constants: false for `and` and
-  true for `or` make it the result, and otherwise the result is `rest`. An error
-  in `rest` counts only then. -/
-  | mayDecide (names : Unknowns) (value : α) (rest : Except Reject (BoolPlan α))
   deriving Repr
 
 /-- `and` and `or` (G 1442-1492). Triton visits the operands from left to right.
@@ -1233,14 +1360,13 @@ where
   go (tensors : List α) (operand : ε) (rest : List ε) : m (BoolPlan α) := do
     let value ← visit operand
     let next (tensors : List α) : m (BoolPlan α) := match rest with
-      | [] => ofRule (finish value tensors)
+      | [] => liftM (finish value tensors)
       | operand :: rest => go tensors operand rest
     match pythonTruth (HasType.type value) with
     | none => next (tensors ++ [value])
-    | some (.known truth) => if truth == isAnd then next tensors else return .operand value
-    | some (.unknown names) => return .mayDecide names value (← attempt (next tensors))
+    | some truth => if (← decides truth) == isAnd then next tensors else return .operand value
 
-inductive Condition where
+inductive Decided where
   /-- Decided while Triton compiles. -/
   | constant (value : PyValue Bool)
   /-- Decided when the kernel runs, after these conversions to int1. -/
@@ -1248,7 +1374,7 @@ inductive Condition where
   deriving DecidableEq, Repr
 
 /-- The condition of `if` (G 928-957) and of `a if c else b` (G 961-1010). -/
-def condition (t : TTy) : Rule Condition :=
+def condition (t : TTy) : Rule Decided :=
   within s!"{t} as a condition" do
     match t with
     | .none => return .constant (.known false)
@@ -1259,28 +1385,25 @@ def condition (t : TTy) : Rule Condition :=
 
 /-- What Triton visits of an `if`. -/
 inductive Arms (α β : Type) where
-  /-- The condition is known, and this is the arm that it chooses. -/
-  | one (arm : α)
-  /-- A condition that depends on these names chooses an arm. At least one arm
-  has no error. -/
-  | byTruth (names : Unknowns) (ifTrue ifFalse : Rule α)
+  /-- Triton decides the condition while it compiles, and visits this arm. -/
+  | one (truth : Bool) (arm : α)
   /-- The condition is decided when the kernel runs. Triton visits both arms. -/
   | both (test : Use) (joined : β)
   deriving Repr
 
 /-- An `if` (G 928-957). `arm true` visits the body and `arm false` the `else`
-part; `join` is the rule for two arms that are both in the kernel. -/
-def branch {τ α β} [HasType τ] (test : m τ) (arm : Bool → m α) (join : α → α → Rule β) : m (Arms α β) := do
-  match ← ofRule (condition (HasType.type (← test))) with
-  | .constant (.known truth) => return .one (← arm truth)
-  | .constant (.unknown names) =>
-      match ← attempt (arm true), ← attempt (arm false) with
-      | .error r, .error _ => throw r
-      | ifTrue, ifFalse => return .byTruth names ifTrue ifFalse
+part, each from the state `before`; `join` is the rule for two arms that are both
+in the kernel. -/
+def branch {τ σ α β} [HasType τ] (test : m τ) (arm : Bool → σ → m α) (join : α → α → Rule β) (before : σ) :
+    m (Arms α β) := do
+  match ← liftM (condition (HasType.type (← test))) with
+  | .constant truth =>
+      let truth ← decides truth
+      return .one truth (← arm truth before)
   | .runtime use =>
-      let ifTrue ← arm true
-      let ifFalse ← arm false
-      return .both use (← ofRule (join ifTrue ifFalse))
+      let ifTrue ← arm true before
+      let ifFalse ← arm false before
+      return .both use (← liftM (join ifTrue ifFalse))
 
 /-- `while c:` takes an int1 tensor only (G 1106-1113). -/
 def whileCondition (t : TTy) : Rule Unit :=
@@ -1304,15 +1427,16 @@ def conditionalArms (a b : TTy) : Rule (TTy × Use × Use) :=
 two arms, the type and how each arm reaches it. -/
 def conditional {ε α} [HasType α] (visit : ε → m α) (test ifTrue ifFalse : ε) :
     m (Arms α ((α × Use) × (α × Use) × TTy)) :=
-  branch (visit test) (fun truth => visit (if truth then ifTrue else ifFalse)) fun a b => do
+  let join (a b : α) : Rule ((α × Use) × (α × Use) × TTy) := do
     let (type, first, second) ← conditionalArms (HasType.type a) (HasType.type b)
     return ((a, first), (b, second), type)
+  branch (visit test) (fun truth () => visit (if truth then ifTrue else ifFalse)) join ()
 
 /-- The indices of a `tl.static_range`. -/
 structure StaticRange where
   start : PyInt := .known 0
   stop : PyInt
-  /-- Not a known zero. -/
+  /-- Not zero. -/
   step : PyInt := .known 1
   deriving DecidableEq, Repr
 
@@ -1326,50 +1450,44 @@ def staticRange (first : TTy) (second third : Option TTy := none) : Rule StaticR
     let first ← integer first
     let second ← second.mapM integer
     let step ← (third.mapM integer).map (·.getD (.known 1))
-    if step == .known 0 then reject "the step is zero"
+    if ← lies step (some 0) (some 0) (.expect false) then reject "the step is zero"
     return match second with
       | none => { stop := first, step }
       | some stop => { start := first, stop, step }
 
-/-- The number of indices. -/
-def StaticRange.count (r : StaticRange) : PyValue Nat :=
-  let length (ends : Int × Int) (step : Int) : Nat :=
-    let (start, stop) := ends
-    if step > 0 then ((stop - start + step - 1) / step).toNat else ((start - stop - step - 1) / -step).toNat
-  (r.start.value.map₂ (·, ·) r.stop.value).map₂ length r.step.value
-
-/-- What a loop over a `tl.static_range` leaves. -/
-inductive StaticLoop (σ : Type) where
-  /-- Triton visited the body once for each index. -/
-  | done (after : σ)
-  /-- The number of indices depends on these names. `after` is the state after
-  one index or more. An error in it counts only if there is an index. -/
-  | byCount (names : Unknowns) (after : Rule σ)
-  deriving Repr
+/-- The number of indices, or a number below 1 if there is none: the quotient
+`(stop - start) / step` rounded up. -/
+def StaticRange.count (r : StaticRange) : PyInt :=
+  match r.start, r.stop, r.step with
+  | .known start, .known stop, .known step => .known (-(start - stop).fdiv step)
+  | .known 0, stop, .known 1 => stop
+  | start, stop, .known 1 => .unknown (.binary .sub stop.expr start.expr)
+  | start, stop, step => .unknown (.neg (.binary .floordiv (.binary .sub start.expr stop.expr) step.expr))
 
 /-- `for i in tl.static_range(...)` (G 1165-1173): Triton visits the body once for
 each index, which is a Python integer there, and not at all in an empty range.
 `body` takes the index and the state that the visit before left.
 
-If the number of indices is not known, the types must not depend on it: `same`
-says whether a second visit leaves the types that the first left. -/
-def staticFor {σ} (indices : StaticRange) (body : PyInt → σ → m σ) (same : σ → σ → Bool) (before : σ) :
-    m (StaticLoop σ) := do
-  match indices.count, indices.start.value.map₂ (·, ·) indices.step.value with
-  | .known count, .known (start, step) =>
+If the indices are not known, the body is visited for one index that stands for
+all, and the number of indices decides what is left. Two and more must leave the
+same types: `same` says whether a second visit leaves those of the first. -/
+def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt → σ → m σ) (same : σ → σ → Bool)
+    (before : σ) : m σ := do
+  match indices.count, indices.start, indices.step with
+  | .known count, .known start, .known step =>
       let mut state := before
-      for i in [0:count] do state ← body (.known (start + i * step)) state
-      return .done state
-  | .unknown names, _ | .known _, .unknown names =>
-      let upward := indices.step.nonneg
-      let index := PyInt.unknown (indices.start.nonneg && upward || indices.start.nonneg && indices.stop.nonneg ||
-        indices.stop.nonneg && !upward && indices.step.value?.isSome) names
-      return .byCount names (← attempt do
-        let once ← body index before
-        unless same once (← body index once) do
-          ofRule <| within "this loop over tl.static_range" <|
-            unsupported s!"the types after it depend on the number of indices, and {names.missing}"
-        return once)
+      for i in [0:count.toNat] do state ← body (.known (start + i * step)) state
+      return state
+  | count, start, step =>
+      let atLeast (n : Int) : m Bool := liftM (lies count (some n) none .both)
+      unless ← atLeast 1 do return before
+      let i : PyInt := .unknown (.index index start.expr indices.stop.expr step.expr)
+      let once ← body i before
+      unless ← atLeast 2 do return once
+      let twice ← body i once
+      if same once twice then return twice
+      liftM (m := Rule) <| within "this loop over tl.static_range" <|
+        unsupported s!"the types after it depend on the number of indices, `{count.expr}`"
 
 /-- The statements of a list (G 497-507). Triton stops after a `return` of the
 list itself. After an `if` with a known condition it goes on, even if the chosen
@@ -1383,17 +1501,12 @@ def statements {ε σ} (isReturn : ε → Bool) (visit : σ → ε → m σ) (st
 
 end Visits
 
-/-- `tl.static_assert(test, message)` (G 1575-1595). The result names the
-constants on which the test depends: it must hold for them. Triton visits the
-message only after the test failed and ignores an error in it, so this rule does
-not take it. -/
-def staticAssert (test : TTy) : Rule (Option Unknowns) :=
+/-- `tl.static_assert(test, message)` (G 1575-1595). Triton visits the message only
+after the test failed and ignores an error in it, so this rule does not take it. -/
+def staticAssert (test : TTy) : Rule Unit :=
   within s!"tl.static_assert of {test}" do
-    match test with
-    | .py (.bool (.known true)) => return none
-    | .py (.bool (.known false)) => reject "the test is false"
-    | .py (.bool (.unknown names)) => return some names
-    | _ => reject "the test must be a Python bool"
+    let .py (.bool test) := test | reject "the test must be a Python bool"
+    unless ← holds test (.expect true) do reject "the test is false"
 
 /-- `assert test, message` and `tl.device_assert(test, message, mask)`
 (G 1310-1313, C 3079-3101, S 1850-1855). Triton visits all operands. Only `debug`
@@ -1417,7 +1530,7 @@ def assume (test : TTy) : Rule Unit :=
 /-- `not x` (S 451-454, C 335). A tensor is read as int1 without a conversion. -/
 def not_ (x : TTy) : Rule Plan :=
   within s!"`not` on {x}" do
-    if let some truth := pythonTruth x then return .constant (.bool (truth.map not))
+    if let some truth := pythonTruth x then return .constant (.bool truth.not)
     match x with
     | .tensor .int1 | .ptr _ =>
         let use ← castUse x .int1
@@ -1431,7 +1544,7 @@ tensor. -/
 def assigned (value : TTy) : Rule TTy :=
   within s!"the assignment of {value}" do
     match value with
-    | .py n => return .tensor (← toTensor n).elem
+    | .py n => return .tensor (← toTensor n)
     | .string _ => reject "a string cannot be assigned to a name"
     | .tuple parts => return .tuple (← parts.attach.mapM fun ⟨t, _⟩ => assigned t)
     | t => return t
@@ -1521,72 +1634,5 @@ def loopCarried (name : String) (before : Option Held) (after : Option TTy) : Ru
           | _, _ => sameType old new
         unless kept do reject s!"it is {old} before the loop and becomes {new}"
         return before
-
-/-! ## dtype parameters -/
-
-/-- A value that may differ with the dtype parameters of a kernel: one entry for
-each of the six dtypes of a parameter. -/
-inductive Family (α : Type) where
-  | same (value : α)
-  | byDType (parameter : Lean.Name) (fp64 fp32 fp16 bf16 fp8e4nv fp8e5 : Family α)
-  deriving Repr
-
-namespace Family
-
-abbrev Assignment := Lean.Name → FloatDType
-
-def eval {α} (assignment : Assignment) : Family α → α
-  | .same x => x
-  | .byDType p a b c d e f => match assignment p with
-    | .real => a.eval assignment | .fp32 => b.eval assignment | .fp16 => c.eval assignment
-    | .bf16 => d.eval assignment | .f8e4 => e.eval assignment | .f8e5 => f.eval assignment
-
-def parameters {α} : Family α → List Lean.Name
-  | .same _ => []
-  | .byDType p a b c d e f =>
-      [p] ∪ a.parameters ∪ b.parameters ∪ c.parameters ∪ d.parameters ∪ e.parameters ∪ f.parameters
-
-/-- The element type of a dtype parameter. -/
-def ofParameter (parameter : Lean.Name) : Family Elem :=
-  let entry (d : FloatDType) := Family.same (Elem.ofFloatDType d)
-  .byDType parameter (entry .real) (entry .fp32) (entry .fp16) (entry .bf16) (entry .f8e4) (entry .f8e5)
-
-/-- One function of the assignment as a family. -/
-def tabulate {α} (parameters : List Lean.Name) (f : Assignment → α) : Family α :=
-  go parameters fun _ => .real
-where
-  go : List Lean.Name → Assignment → Family α
-    | [], assignment => .same (f assignment)
-    | p :: rest, assignment =>
-        let entry (d : FloatDType) := go rest fun q => if q == p then d else assignment q
-        .byDType p (entry .real) (entry .fp32) (entry .fp16) (entry .bf16) (entry .f8e4) (entry .f8e5)
-
-/-- The results if there is one for every dtype. An error says for which dtypes
-it arises. -/
-def all {α} : Family (Rule α) → Rule (Family α)
-  | .same x => return .same (← x)
-  | .byDType p a b c d e f => do
-      let entry (d : FloatDType) (x : Rule (Family α)) : Rule (Family α) :=
-        match x with
-        | .error r => .error { r with subject := s!"{r.subject} for {p} = {Elem.ofFloatDType d}" }
-        | ok => ok
-      return .byDType p (← entry .real a.all) (← entry .fp32 b.all) (← entry .fp16 c.all) (← entry .bf16 d.all)
-        (← entry .f8e4 e.all) (← entry .f8e5 f.all)
-
-/-- A rule with one operand, for every dtype. -/
-def lift {α β} (rule : α → Rule β) (x : Family α) : Family (Rule β) :=
-  tabulate x.parameters fun s => rule (x.eval s)
-
-/-- A rule with two operands, for every dtype. -/
-def lift₂ {α β γ} (rule : α → β → Rule γ) (x : Family α) (y : Family β) : Family (Rule γ) :=
-  tabulate (x.parameters ∪ y.parameters) fun s => rule (x.eval s) (y.eval s)
-
-/-- A rule that visits its operands itself, for every dtype of the kernel's dtype
-`parameters`. What it visits may differ from dtype to dtype. -/
-def liftVisits {ε α β} (parameters : List Lean.Name) (rule : (ε → Rule α) → Rule β)
-    (visit : ε → Family (Rule α)) : Family (Rule β) :=
-  tabulate parameters fun s => rule fun operand => (visit operand).eval s
-
-end Family
 
 end VeriTile.Triton.DSL.Types
