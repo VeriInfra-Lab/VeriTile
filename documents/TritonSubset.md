@@ -2278,7 +2278,8 @@ Everything that falls short of this, or that a theorem does not cover, is
 listed here with the reason. Whether a form is a corner case was decided by
 searching the Python files of VeriTileBench (626 kernels and helper
 functions in 220 files, 2026-12-26); a kernel that needs one of these forms
-is a reason to support it.
+is a reason to support it. Every rejected form below was tried again on
+2026-12-27, after the text of a kernel became Python source.
 
 | Group | What it holds |
 |---|---|
@@ -2316,11 +2317,11 @@ keeps its value after it.
 | `tl.fma` with an integer literal beside a bf16 and an fp16 operand | Triton's result type then depends on the order of the operands. | a float literal |
 | A `tl.fma` result used inside a larger expression (`tl.fma(a, b, c) * 2.0`) | The fused operation is one node, so it is not rewritten into separately rounded arithmetic. | assign it to a variable first |
 | A float outside the normal fp32 range assigned to a variable (`r = 1e40`) | Triton makes it an fp64 tensor, and arithmetic beside it is then fp64 arithmetic. | the literal in place |
-| `tl.static_range(a, b)` or `tl.static_range(a, b, s)` with a bound that is not a number | The loop statement counts the iterations; a start or a step known only by name would make the index an expression in it. | `tl.static_range(b - a)` with `a` added to the index |
+| A length, a shape or a `tl.static_range` bound that is a subtraction of names or a Lean `Int`: `tl.arange(0, n - 1)`, `tl.zeros([k * 2], …)`, `tl.static_range(n - 1)` | A shape is a list of natural numbers, and such a number may be negative, which Triton rejects as a length. `range(n - 1)` is accepted. | `let m := n - 1` before the block, for natural `n`, and `m` in the kernel |
+| `tl.static_range(a, b, s)` with a step that is a name | The loop is counted when the kernel is read. | a number as the step |
 | A variable whose type changes in a `tl.static_range` loop with a named count | Triton unrolls the loop; with an unknown count it cannot be unrolled here, and one register has one type. | a number as the count |
 | An int64 or uint64 value converted to bf16 | Triton rounds it once on sm_90 and later, and twice, through fp32, before. The conversions of the model start from fp64, which does not hold every 64-bit integer. | `x.to(tl.float32).to(tl.bfloat16)` |
 | `tl.abs` of a Bool tensor | The operation is defined on numbers. | convert it with `.to(tl.int32)` |
-| `tl.load(...)` as a statement, its value unused | It has no effect on the result. | delete it |
 | `tl.associative_scan`, `tl.map_elementwise` | They take a function the user writes, as `tl.reduce` does. | |
 | `tl.dot_scaled` | Needs the 4-bit format `e2m1`, decoding by bits with an `e8m0` scale, and one definition of the arithmetic: Triton documents the conversion before the product as backend-dependent and experimental. | |
 | `tl.float8e4b15`, `tl.float8e4b8`, `tl.float8e5b16` | Each has its own exponent bias, so its own set of representable values. A float type is a case of every definition and lemma of the library that splits on types; `tl.float8e4nv` and `tl.float8e5` were added that way, these three have not been. | |
@@ -2349,12 +2350,11 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 |---|---|---|
 | `tl.rand`, `tl.randn` and the other generators with an int8, uint8, Bool or floating seed or offset, or with a seed that is a tensor of another shape than the offsets | The seed and offset of the Philox rounds are read as 32-bit or 64-bit integers; the conversions Triton makes for other types are not written down. | a scalar seed that is an argument or a constant of type int32, and offsets from `tl.arange` |
 | `tl.uint_to_uniform_float`, `tl.rand4x`, `tl.randn4x` | Internal parts of `tl.rand` and `tl.randn`, which are modeled as a whole. | `tl.rand`, `tl.randn`, `tl.randint4x` |
-| `tl.bitcast` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
+| `tl.cast(x, dtype, bitcast=True)` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
 | `%` on fp64 | The remainder is defined at fp32. | |
-| `tl.fdiv` of two fp16 or two bf16 values | The operation is defined at fp32 and fp64. | `.to(tl.float32)` on both |
 | `<<`, `>>` of an int8 or Bool value, `>>` of an int64 value by a uint64 count | The shifts of signed values are defined at 32 and 64 bits. | an int8 or Bool value `.to(tl.int32)`; a uint64 count `.to(tl.int64)` |
-| `//`, `%` and `tl.cdiv` on Bools, `tl.min` of a Bool tensor, `tl.atomic_add` of a Bool, a Bool `other=` for a load of another type | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |
-| Arithmetic whose operands are all Python constants, written with a Bool, a function or `**`: `True + 1`, `tl.add(1, 1)`, `2 ** 3`, `min(1, True)`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)` | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `//`, `%`, `min` and `max` of integers. | the number |
+| `//`, `%` and `tl.cdiv` on Bools, `tl.min` of a Bool tensor, `tl.atomic_add` of a Bool, a Bool `other=` for a load of another type | Arithmetic with a Bool as a number. | `.to(tl.int32)` first; the number `1` for `other=True` |
+| Arithmetic whose operands are all Python constants, written with a Bool, a function or `**`: `True + 1`, `tl.add(1, 1)`, `2 ** 3`, `min(1, True)`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, and `//`, `%` and `tl.cdiv` of integers. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
 | `max`, `min` of more than two values | The builtin is read with two operands. | `max(max(a, b), c)` |
 | `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |
@@ -2363,7 +2363,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.expand_dims` with several axes or `True` as the axis | One axis is inserted at a time. | one call for each axis |
 | `return_indices=True` on an integer tensor | The reduction that returns both results is defined on floating tensors. | `tl.max(i, axis)` and `tl.argmax(i, axis)` |
 | `tl.sum` of integers over every axis with `keep_dims=True` | The integer reductions remove their axis; the added axes are written for one axis. | `tl.expand_dims` on the result |
-| `tl.unsqueeze(x, dim)` and `tl.expand_dims(x, axis)` with an axis beyond the rank | Triton appends one axis however large the number is. | the axis `-1` |
+| `tl.unsqueeze(x, dim)` with an axis beyond the rank | Triton appends one axis however large the number is. | the axis `-1` |
 | A statement that starts with a bracket and assigns nothing: `(x + 1)` alone on a line | It has no effect. | delete it |
 | `.T` after an expression: `tl.exp(x).T` | `x.T` is read as one name. | assign it to a variable first |
 | A runtime argument annotated `tl.constexpr` in the body (`r: tl.constexpr = n`) | The value is not known when the kernel is read. | drop the annotation |
@@ -2380,8 +2380,8 @@ rejected, not ignored.
 - **A `while` whose last step takes an unsigned counter below zero** has
   no value. Triton wraps the counter to a large number and the loop goes on
   from there.
-  *Why:* the same: the loop would no longer be the counted loop it was
-  read as.
+  *Why:* the `while` is read as a loop with a fixed number of iterations,
+  and this one has no such number.
 - **A step of 0 on an empty range.** For `range(a, b, n)` with `a >= b` and
   a step `n` that is 0 when the kernel runs, Triton runs nothing (on an RTX
   4090 the statements after the loop run). When `n` is a natural-number
@@ -2392,12 +2392,16 @@ rejected, not ignored.
   have no value at 0; their lemmas are stated for a nonzero step.
 
 ### Accepted, although Triton rejects them
-- **The same check on a named integer in `exec`.** `exec` runs a kernel whose
-  named integer is outside the tensor's type, which Triton does not compile.
-  *Why:* a `Spec.Real` theorem is stated for every value of the constant; the
-  range is a condition of the integer readings (`triton R`, `tritonDebug R`,
-  strict). The correctness headlines of `bench/examples` are `⊨[M]`
-  statements, whose standard launches include it (`Kernel.ConstantsFit`).
+
+- **A named integer that does not fit the tensor beside it.** For
+  `tl.load(C) + K` with an int8 tensor and `K = 300`, Triton does not compile
+  the kernel. The DSL accepts the text, since `K` has no value when the kernel
+  is read. No public theorem says anything about such a `K`: a standard launch
+  of `io ⊨[M] f` and `original ≡[M, R] candidate` requires that every constant
+  fits (`Kernel.ConstantsFit`). Only `exec`, the evaluator with exact integers
+  that the internal lemmas use, computes a value for it.
+  *Why:* one kernel text covers every value of `K`, so the check belongs to the
+  launch and not to the text.
 
 ### What a theorem does not cover
 
@@ -2469,7 +2473,7 @@ rejected, not ignored.
   kernel. A correctness headline `io ⊨[M] f` and an equivalence
   `original ≡[M, R] candidate` include that no access of a standard launch
   leaves its buffer (`Kernel.TraceSafeR`), so they hold for no kernel that
-  does. A `Spec.Real` statement `io ⊨ f` does not say it.
+  does. The internal real-number lemmas (`Spec.Real`) do not say it.
   An access *before* its tensor is not in this list: a load, store or
   atomic at a signed offset below zero has no value, as in Triton, and under
   a mask only the lanes the mask keeps are checked

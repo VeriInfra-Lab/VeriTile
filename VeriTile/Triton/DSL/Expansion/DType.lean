@@ -157,7 +157,10 @@ def rejectUnknownCastTarget (env : Env) (stx : TSyntax `tritonExpr) : MacroM Uni
   match castTargetTensor? name with
   | some tensor =>
       Macro.throwErrorAt stx s!".to({name}): `{tensor}` is not a tensor with a known type here"
-  | none => Macro.throwErrorAt stx s!".to({name}): `{name}` is not a type of Triton 3.7.1"
+  | none =>
+      if [`tl.float8e4b15, `tl.float8e4b8, `tl.float8e5b16].contains name then
+        Macro.throwErrorAt stx s!".to({name}): this 8-bit type of Triton is not modeled"
+      Macro.throwErrorAt stx s!".to({name}): `{name}` is not a type of Triton 3.7.1"
 
 /-- The type of the variable that `x.dtype` names, as a Triton type. -/
 def variableDType? (env : Env) (dtype : TSyntax `term) : MacroM (Option (TSyntax `tritonDType)) := do

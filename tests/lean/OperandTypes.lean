@@ -137,4 +137,33 @@ def loopTypes (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32) 
 }
 
 end
+/-! `.to` on a load reads its target as `.to` on a variable does: another
+variable's type converts, and a name that is no type is an error. -/
+
+def loadToVariableType (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *fp16) {
+  h = tl.load(H)
+  y = tl.load(X).to(h.dtype)
+  tl.store(H, y)
+}
+def loadToWrittenType (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *fp16) {
+  h = tl.load(H)
+  y = tl.load(X).to(tl.float16)
+  tl.store(H, y)
+}
+example : loadToVariableType = loadToWrittenType := rfl
+
+/-- error: .to(tl.float8e4b15): this 8-bit type of Triton is not modeled -/
+#guard_msgs in
+def loadToUnknownType (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  y = tl.load(X).to(tl.float8e4b15)
+  tl.store(X, y)
+}
+
+/-- error: .to(tl.int33): `tl.int33` is not a type of Triton 3.7.1 -/
+#guard_msgs in
+def maskedLoadToUnknownType (X : RegionName) : ComputeKernel := triton (X : *i32) {
+  y = tl.load(X, mask=tl.program_id(0) > 0, other=0).to(tl.int33)
+  tl.store(X, y)
+}
+
 end VeriTile.Tests.OperandTypes

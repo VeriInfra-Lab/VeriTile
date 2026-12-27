@@ -555,16 +555,10 @@ partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
         (defaultDType := some dst) (some mask)
       ensureDType .nat e'.dtype "nat expression"
       pure e'
-  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_dt:ident)) => do
-      let e' ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
-        (defaultDType := some .nat) (some mask)
-      ensureDType .nat e'.dtype "nat expression"
-      pure e'
-  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_base:ident.$_field:ident)) => do
-      let e' ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
-        (defaultDType := some .nat) (some mask)
-      ensureDType .nat e'.dtype "nat expression"
-      pure e'
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($target:ident)) => do
+      expandNatExpectedExpr env (← `(tritonExpr| (tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($target:ident)))
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($base:ident.$field:ident)) => do
+      expandNatExpectedExpr env (← `(tritonExpr| (tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($base:ident.$field:ident)))
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
       expandLoad expandExpr expandStaticPtrExpr env p kwargs
         (defaultDType := some .nat)
@@ -574,16 +568,10 @@ partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
         (defaultDType := some dst)
       ensureDType .nat e'.dtype "nat expression"
       pure e'
-  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_dt:ident)) => do
-      let e' ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
-        (defaultDType := some .nat)
-      ensureDType .nat e'.dtype "nat expression"
-      pure e'
-  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_base:ident.$_field:ident)) => do
-      let e' ← expandLoad expandExpr expandStaticPtrExpr env p kwargs
-        (defaultDType := some .nat)
-      ensureDType .nat e'.dtype "nat expression"
-      pure e'
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($target:ident)) => do
+      expandNatExpectedExpr env (← `(tritonExpr| (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($target:ident)))
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($base:ident.$field:ident)) => do
+      expandNatExpectedExpr env (← `(tritonExpr| (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($base:ident.$field:ident)))
   | _ => do
       let e' ← expandExpr env stx
       ensureDType .nat e'.dtype "nat expression"
@@ -3514,10 +3502,12 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         (defaultDType := some dst) (positionalMask := some mask)
       if let some cast ← machineIntegerCast? dt loaded then return cast
       return loaded
-  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_dt:ident)) => do
-      expandLoad expandExpr expandStaticPtrExpr env p kwargs (positionalMask := some mask)
-  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_base:ident.$_field:ident)) => do
-      expandLoad expandExpr expandStaticPtrExpr env p kwargs (positionalMask := some mask)
+  -- A target given by a name is read where `.to` of any expression is: it may
+  -- be another variable's type, and a name that is no type is an error.
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($target:ident)) => do
+      expandExpr env (← `(tritonExpr| (tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($target:ident)))
+  | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($base:ident.$field:ident)) => do
+      expandExpr env (← `(tritonExpr| (tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($base:ident.$field:ident)))
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       expandLoad expandExpr expandStaticPtrExpr env p kwargs
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) => do
@@ -3528,10 +3518,10 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let loaded ← expandLoad expandExpr expandStaticPtrExpr env p kwargs (defaultDType := some dst)
       if let some cast ← machineIntegerCast? dt loaded then return cast
       return loaded
-  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_dt:ident)) => do
-      expandLoad expandExpr expandStaticPtrExpr env p kwargs
-  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_base:ident.$_field:ident)) => do
-      expandLoad expandExpr expandStaticPtrExpr env p kwargs
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($target:ident)) => do
+      expandExpr env (← `(tritonExpr| (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($target:ident)))
+  | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($base:ident.$field:ident)) => do
+      expandExpr env (← `(tritonExpr| (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($base:ident.$field:ident)))
   | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) => do
       expandCmp expandExpr env "comparison" (← `(Op.lt)) a b
   | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) => do
