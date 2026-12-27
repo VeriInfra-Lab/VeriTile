@@ -289,7 +289,7 @@ def umulhiNarrow (U : RegionName) : ComputeKernel := triton (U : *u8) {
   r = tl.umulhi(u, u)
 }
 
-/-- error: tl.assume condition: shape mismatch -/
+/-- error: tl.assume condition: shape mismatch: (4) where () is needed -/
 #guard_msgs in
 def assumeTensor (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))

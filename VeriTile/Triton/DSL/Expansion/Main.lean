@@ -735,25 +735,6 @@ private partial def valueTypedAntiquote? (stx : TSyntax `tritonExpr) : MacroM Bo
   | `(tritonExpr| $(($_:term : Real))) => pure Bool.true
   | _ => pure Bool.false
 
-private partial def sameRaw (a b : Syntax) : Bool :=
-  toString a == toString b
-
-private partial def expandArangeRangeWithEnv (env : Env)
-    (s e : TSyntax `tritonExpr) : MacroM EOut := do
-  match s, e with
-  | `(tritonExpr| $i:ident * $($step:term)),
-    `(tritonExpr| ($j:ident + $(1)) * $($step':term)) =>
-      if i.getId.eraseMacroScopes != j.getId.eraseMacroScopes ||
-          !sameRaw step.raw step'.raw then
-        expandArangeRange s e
-      else
-        let s' ← expandNatExpectedExpr env s
-        let stepTerm ← `(($step : Nat))
-        pure ⟨← `(Op.add NumericDType.nat Broadcast.scalarL
-              $s'.term (Op.arange $stepTerm)),
-          .nat, SInfo.vec stepTerm, none, none⟩
-  | _, _ => expandArangeRange s e
-
 partial def expandStaticPtrExpr (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM (Option StaticPtrOut) := do
   if ← valueTypedAntiquote? stx then
@@ -2624,7 +2605,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         if length > 2 ^ 20 then
           Macro.throwErrorAt stx ("tl.arange: " ++ toString length ++
             " elements exceed Triton's maximum of 1048576: Triton rejects this")
-      expandArangeRangeWithEnv env s e
+      expandArangeRange env (expandNatExpectedExpr env) s e
   | `(tritonExpr| tl.__descriptor_read($last:tritonExpr, $read:tritonExpr $[, $rows?:tritonExpr]?)) =>
       expandDescriptorRead expandExpr env last read rows?
   | `(tritonExpr| tl.__uniform32_profiled($input:tritonExpr)) => do
@@ -5819,13 +5800,13 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
       let rawMask? ← match mask' with
         | none => pure none
-        | some m => pure (some (← coerceShape m.term m.shape targetShape (opName ++ " mask")))
+        | some m => pure (some (← coerceAtomicOperand m.term m.shape targetShape (opName ++ " mask")))
       let memTerm ← memOf rawMask?
-      let inputTerm ← coerceShape input'.term input'.shape targetShape opName
+      let inputTerm ← coerceAtomicOperand input'.term input'.shape targetShape opName
       let extraTerm? ←
         match extra' with
         | none => pure none
-        | some e => pure (some (← coerceShape e.term e.shape targetShape opName))
+        | some e => pure (some (← coerceAtomicOperand e.term e.shape targetShape opName))
       let dt ← input'.dtype.term
       let sh ← targetShape.term
       let destTerm ←
@@ -5845,7 +5826,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let maskTerm ← match mask' with
         | none => `(MaskOpt.none)
         | some m => do
-            let m ← coerceShape m.term m.shape targetShape (opName ++ " mask")
+            let m ← coerceAtomicOperand m.term m.shape targetShape (opName ++ " mask")
             `(MaskOpt.mask $m)
       let alg ←
         `(Stmt.atomicRMW $opTerm $dt $sh $memTerm $inputTerm $extraAlgTerm
@@ -6511,22 +6492,22 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let outDims ← eraseNth dims axisIdx
       let outShape := SInfo.dims outDims
       let outShapeTerm ← outShape.term
-      let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
+      let axisAt ← axisTerm axisIdx dims.length
       let valueLit ← identAsStr valueName
       let indexLit ← identAsStr indexName
       let (valueOp, indexOp) ← if e'.dtype == .real then
           let value ← if e'.computeDType?.isSome then
-              `(Op.indexedMaxValue FloatDType.real (⟨$axisLit, by simp⟩) $e'.term)
-            else `(Op.reduceMax (⟨$axisLit, by simp⟩) Bool.false $e'.term)
+              `(Op.indexedMaxValue FloatDType.real $axisAt $e'.term)
+            else `(Op.reduceMax $axisAt Bool.false $e'.term)
           let index ← match e'.computeDType? with
-            | some .fp32 => `(Op.argMaxTyped FloatDType.real (⟨$axisLit, by simp⟩) $e'.term (some IndexComputePrecision.fp32))
-            | some .real => `(Op.argMaxTyped FloatDType.real (⟨$axisLit, by simp⟩) $e'.term (some IndexComputePrecision.fp64))
-            | _ => `(Op.argMax (⟨$axisLit, by simp⟩) $e'.term)
+            | some .fp32 => `(Op.argMaxTyped FloatDType.real $axisAt $e'.term (some IndexComputePrecision.fp32))
+            | some .real => `(Op.argMaxTyped FloatDType.real $axisAt $e'.term (some IndexComputePrecision.fp64))
+            | _ => `(Op.argMax $axisAt $e'.term)
           pure (value, index)
         else do
           let fp ← e'.dtype.floatProof
-          pure (← `(Op.indexedMaxValue $fp (⟨$axisLit, by simp⟩) $e'.term),
-            ← `(Op.argMaxTyped $fp (⟨$axisLit, by simp⟩) $e'.term))
+          pure (← `(Op.indexedMaxValue $fp $axisAt $e'.term),
+            ← `(Op.argMaxTyped $fp $axisAt $e'.term))
       let valueStmt ← `(Stmt.assign $outDType $outShapeTerm $valueLit $valueOp)
       let indexStmt ← `(Stmt.assign TileDType.nat $outShapeTerm $indexLit $indexOp)
       let (valueExpr?, precision?) ← floatingComputeArith? "tl.max return_indices" valueOp e' e'
@@ -6563,22 +6544,22 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let outDims ← eraseNth dims axisIdx
       let outShape := SInfo.dims outDims
       let outShapeTerm ← outShape.term
-      let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
+      let axisAt ← axisTerm axisIdx dims.length
       let valueLit ← identAsStr valueName
       let indexLit ← identAsStr indexName
       let (valueOp, indexOp) ← if e'.dtype == .real then
           let value ← if e'.computeDType?.isSome then
-              `(Op.indexedMaxValue FloatDType.real (⟨$axisLit, by simp⟩) $e'.term)
-            else `(Op.reduceMax (⟨$axisLit, by simp⟩) Bool.false $e'.term)
+              `(Op.indexedMaxValue FloatDType.real $axisAt $e'.term)
+            else `(Op.reduceMax $axisAt Bool.false $e'.term)
           let index ← match e'.computeDType? with
-            | some .fp32 => `(Op.argMaxTyped FloatDType.real (⟨$axisLit, by simp⟩) $e'.term (some IndexComputePrecision.fp32))
-            | some .real => `(Op.argMaxTyped FloatDType.real (⟨$axisLit, by simp⟩) $e'.term (some IndexComputePrecision.fp64))
-            | _ => `(Op.argMax (⟨$axisLit, by simp⟩) $e'.term)
+            | some .fp32 => `(Op.argMaxTyped FloatDType.real $axisAt $e'.term (some IndexComputePrecision.fp32))
+            | some .real => `(Op.argMaxTyped FloatDType.real $axisAt $e'.term (some IndexComputePrecision.fp64))
+            | _ => `(Op.argMax $axisAt $e'.term)
           pure (value, index)
         else do
           let fp ← e'.dtype.floatProof
-          pure (← `(Op.indexedMaxValue $fp (⟨$axisLit, by simp⟩) $e'.term),
-            ← `(Op.argMaxTyped $fp (⟨$axisLit, by simp⟩) $e'.term))
+          pure (← `(Op.indexedMaxValue $fp $axisAt $e'.term),
+            ← `(Op.argMaxTyped $fp $axisAt $e'.term))
       let valueStmt ← `(Stmt.assign $outDType $outShapeTerm $valueLit $valueOp)
       let indexStmt ← `(Stmt.assign TileDType.nat $outShapeTerm $indexLit $indexOp)
       let (valueExpr?, precision?) ← floatingComputeArith? "tl.max return_indices" valueOp e' e'

@@ -463,54 +463,89 @@ partial def expandLoad (expandExpr : ExprExpander)
           else
             ensureDType .ptr p'.dtype "tl.load pointer"
             mkLoadOut (← `(MemAccess.ptr $p'.term)) (← `(MaskOpt.none)) p'.shape
-  | some (m, mShape), none =>
+  | some (m, mShape), other? =>
+      -- The pointer and the mask are broadcast to each other; `other` is then
+      -- broadcast to them.
+      let lanes (mem : SInfo) : MacroM (SInfo × TSyntax `term × TSyntax `term) := do
+        if mem.eq SInfo.scalar && !mShape.eq SInfo.scalar then
+          Macro.throwError "tl.load: a tensor `mask` for a scalar pointer; Triton rejects this"
+        let (_, common) ← broadcastTerm mem mShape "tl.load mask"
+        let shape := if mem.sameLengths common then mem else common
+        let m' ← coerceShape m mShape shape "tl.load mask"
+        let mask ← match other? with
+          | none => `(MaskOpt.mask $m')
+          | some (o, _, oShape, _) =>
+              let o' ← coerceShape o oShape shape "tl.load other"
+              `(MaskOpt.maskOther $m' $o')
+        pure (shape, m', mask)
       match staticPtr? with
       | some sp =>
           let r := sp.region
-          let m' ← coerceShape m mShape sp.shape "tl.load mask"
-          let off ← accessOffsetTerm sp.offset (some m')
-          mkLoadOut (← `(MemAccess.region $r $off)) (← `(MaskOpt.mask $m')) sp.shape
+          let (shape, m', mask) ← lanes sp.shape
+          let offset ← match sp.offset with
+            | `(Op.castIntToNat $inner) =>
+                let inner ← coerceShape inner sp.shape shape "tl.load pointer"
+                `(Op.castIntToNat $inner)
+            | offset => coerceShape offset sp.shape shape "tl.load pointer"
+          let off ← accessOffsetTerm offset (some m')
+          mkLoadOut (← `(MemAccess.region $r $off)) mask shape
       | none =>
           let p' ← expandExpr env p
           ensureDType .ptr p'.dtype "tl.load pointer"
-          let m' ← coerceShape m mShape p'.shape "tl.load mask"
-          mkLoadOut (← `(MemAccess.ptr $p'.term)) (← `(MaskOpt.mask $m')) p'.shape
-  | some (m, mShape), some (o, _, oShape, _) =>
-      match staticPtr? with
-      | some sp =>
-          let r := sp.region
-          let m' ← coerceShape m mShape sp.shape "tl.load mask"
-          let off ← accessOffsetTerm sp.offset (some m')
-          let o' ← coerceShape o oShape sp.shape "tl.load other"
-          mkLoadOut (← `(MemAccess.region $r $off)) (← `(MaskOpt.maskOther $m' $o')) sp.shape
-      | none =>
-          let p' ← expandExpr env p
-          ensureDType .ptr p'.dtype "tl.load pointer"
-          let m' ← coerceShape m mShape p'.shape "tl.load mask"
-          let o' ← coerceShape o oShape p'.shape "tl.load other"
-          mkLoadOut (← `(MemAccess.ptr $p'.term)) (← `(MaskOpt.maskOther $m' $o')) p'.shape
+          let (shape, _, mask) ← lanes p'.shape
+          let ptr ← coerceShape p'.term p'.shape shape "tl.load pointer"
+          mkLoadOut (← `(MemAccess.ptr $ptr)) mask shape
   | none, some _ =>
       Macro.throwError
         "tl.load: `other=` requires `mask=`. (Triton: `other` is meaningful only when some lanes are masked off.)"
 
 /-- Triton 3.7.1 broadcasts only a scalar into a block pointer; a tensor must
-have the block's rank, and literal dimensions must agree. -/
+have the shape of the block. -/
 def ensureBlockValueShape (value block : SInfo) : MacroM Unit := do
-  let .dims valueDims := value
-  let .dims blockDims := block
-  if valueDims.isEmpty then return
-  let literal? (d : TSyntax `term) : Option Nat :=
-    match d with
-    | `(($n:num : Nat)) => some n.getNat
-    | `($n:num) => some n.getNat
-    | _ => none
-  let differs := (valueDims.zip blockDims).any fun (a, b) =>
-    match literal? a, literal? b with
-    | some x, some y => x != y
-    | _, _ => Bool.false
-  if valueDims.length != blockDims.length || differs then
-    Macro.throwError
-      "tl.store: the value does not have the shape of the block pointer; Triton broadcasts only a scalar here and rejects this"
+  unless value.eq SInfo.scalar || value.sameLengths block do
+    Macro.throwError ("tl.store: a value of shape " ++ value.text ++ " for a block pointer of shape " ++
+      block.text ++ "; Triton broadcasts only a scalar here and rejects this")
+
+/-- A compute expression read at the lanes `index` of the shape `target`. Every
+operation in it acts lane by lane, so its operands are read at those lanes. -/
+partial def remapCompute (ctx : String) (lanes : SInfo) (index expr : TSyntax `term) :
+    MacroM (TSyntax `term) := do
+  let target ← lanes.term
+  let through (inner : TSyntax `term → MacroM (TSyntax `term)) : MacroM (TSyntax `term) := do
+    let position ← inner (← `($index lane))
+    `(fun lane => $position)
+  match expr with
+  | `(($inner:term)) => remapCompute ctx lanes index inner
+  | `(ComputeExpr.alg $op) => `(ComputeExpr.alg (Op.remap $target $index $op))
+  | `(ComputeExpr.compute $op) => do
+      let op ← remapCompute ctx lanes index op
+      `(ComputeExpr.compute $op)
+  | `(ComputeExpr.isFinite $precision $e) =>
+      let e ← remapCompute ctx lanes index e
+      `(ComputeExpr.isFinite $precision $e)
+  | `(ComputeExpr.fma $precision $ab $abc $a $b $c) =>
+      let (same, _) ← broadcastTerm lanes lanes ctx
+      let a ← remapCompute ctx lanes (← through fun i => `(Broadcast.leftIndex $ab (Broadcast.leftIndex $abc $i))) a
+      let b ← remapCompute ctx lanes (← through fun i => `(Broadcast.rightIndex $ab (Broadcast.leftIndex $abc $i))) b
+      let c ← remapCompute ctx lanes (← through fun i => `(Broadcast.rightIndex $abc $i)) c
+      `(ComputeExpr.fma $precision $same $same $a $b $c)
+  | `(ComputeExpr.fmaTyped $dtype $ab $abc $a $b $c) =>
+      let (same, _) ← broadcastTerm lanes lanes ctx
+      let a ← remapCompute ctx lanes (← through fun i => `(Broadcast.leftIndex $ab (Broadcast.leftIndex $abc $i))) a
+      let b ← remapCompute ctx lanes (← through fun i => `(Broadcast.rightIndex $ab (Broadcast.leftIndex $abc $i))) b
+      let c ← remapCompute ctx lanes (← through fun i => `(Broadcast.rightIndex $abc $i)) c
+      `(ComputeExpr.fmaTyped $dtype $same $same $a $b $c)
+  | `(ComputeOp.alg $precision $op) => `(ComputeOp.alg $precision (Op.remap $target $index $op))
+  | `(ComputeOp.const $_) => `(ComputeOp.full $target $expr)
+  | `(ComputeOp.full $_ $child) => `(ComputeOp.full $target $child)
+  | `(ComputeOp.load $precision $mem $mask $padding) =>
+      -- The lanes are read before they are broadcast.
+      `(ComputeOp.alg $precision (Op.remap $target $index
+        (Op.load (ComputeDType.eraseDType $precision) $mem $mask $padding)))
+  | `(ComputeOp.bitcast $src $dst $width $e) =>
+      let e ← remapCompute ctx lanes index e
+      `(ComputeOp.bitcast $src $dst $width $e)
+  | _ => Macro.throwError (ctx ++ ": broadcasting this compute operation is unsupported")
 
 /-- The value a store or an atomic addition writes, at the shape of its
 pointer: `algValue` is the broadcast exact value, and a value with its own
@@ -521,22 +556,24 @@ def shapedComputeValue (ctx : String) (v : EOut) (valueExpr : TSyntax `term)
   match v.computeTerm with
   | none => `(ComputeExpr.alg $algValue)
   | some ce =>
+    let shape ← target.term
     match ce with
     | `(ComputeExpr.alg $op) =>
         let op ← coerceShape op v.shape target (ctx ++ " value")
         `(ComputeExpr.alg $op)
+    | `(ComputeExpr.compute (ComputeOp.alg $precision $value)) =>
+        if v.shape.eq SInfo.scalar then
+          return ← `(ComputeExpr.compute (ComputeOp.full $shape (ComputeOp.alg $precision $value)))
+        let value ← coerceShape value v.shape target (ctx ++ " value")
+        `(ComputeExpr.compute (ComputeOp.alg $precision $value))
     | `(ComputeExpr.compute $op) =>
-        let shape ← target.term
         if v.shape.eq SInfo.scalar then
           return ← `(ComputeExpr.compute (ComputeOp.full $shape $op))
-        match op with
-        | `(ComputeOp.alg $precision $value) =>
-            let value ← coerceShape value v.shape target (ctx ++ " value")
-            `(ComputeExpr.compute (ComputeOp.alg $precision $value))
-        | `(ComputeOp.full $_ $child) =>
-            `(ComputeExpr.compute (ComputeOp.full $shape $child))
-        | _ => Macro.throwError (ctx ++ ": broadcasting this compute operation is unsupported")
-    | _ => Macro.throwError (ctx ++ ": broadcasting this compute expression is unsupported")
+        let (bc, _) ← broadcastTerm v.shape target (ctx ++ " value")
+        remapCompute ctx target (← `(Broadcast.leftIndex $bc)) ce
+    | _ =>
+        let (bc, _) ← broadcastTerm v.shape target (ctx ++ " value")
+        remapCompute ctx target (← `(Broadcast.leftIndex $bc)) ce
 
 partial def expandStore (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
@@ -957,7 +994,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
   | none =>
       match ← expandStaticPtrExpr env p with
       | some sp =>
-          let vTerm ← coerceShape v'.term v'.shape sp.shape "tl.atomic_add value"
+          let vTerm ← coerceAtomicOperand v'.term v'.shape sp.shape "tl.atomic_add value"
           let sh ← sp.shape.term
           let valueExpr' ← shapedComputeValue "tl.atomic_add" v' valueExpr sp.shape vTerm
           let off ← accessOffsetTerm sp.offset
@@ -967,7 +1004,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
       | none =>
           let p' ← expandExpr env p
           ensureDType .ptr p'.dtype "tl.atomic_add pointer"
-          let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.atomic_add value"
+          let vTerm ← coerceAtomicOperand v'.term v'.shape p'.shape "tl.atomic_add value"
           let sh ← p'.shape.term
           let valueExpr' ← shapedComputeValue "tl.atomic_add" v' valueExpr p'.shape vTerm
           pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm MaskOpt.none $widthTerm),
@@ -976,8 +1013,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
   | some (m, mShape) =>
       match ← expandStaticPtrExpr env p with
       | some sp =>
-          let vTerm ← coerceShape v'.term v'.shape sp.shape "tl.atomic_add value"
-          let m' ← coerceShape m mShape sp.shape "tl.atomic_add mask"
+          let vTerm ← coerceAtomicOperand v'.term v'.shape sp.shape "tl.atomic_add value"
+          let m' ← coerceAtomicOperand m mShape sp.shape "tl.atomic_add mask"
           let sh ← sp.shape.term
           let valueExpr' ← shapedComputeValue "tl.atomic_add" v' valueExpr sp.shape vTerm
           let off ← accessOffsetTerm sp.offset (some m')
@@ -987,8 +1024,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
       | none =>
           let p' ← expandExpr env p
           ensureDType .ptr p'.dtype "tl.atomic_add pointer"
-          let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.atomic_add value"
-          let m' ← coerceShape m mShape p'.shape "tl.atomic_add mask"
+          let vTerm ← coerceAtomicOperand v'.term v'.shape p'.shape "tl.atomic_add value"
+          let m' ← coerceAtomicOperand m mShape p'.shape "tl.atomic_add mask"
           let sh ← p'.shape.term
           let valueExpr' ← shapedComputeValue "tl.atomic_add" v' valueExpr p'.shape vTerm
           pure (← `(Stmt.atomicAdd $hnum $sh (MemAccess.ptr $p'.term) $vTerm (MaskOpt.mask $m') $widthTerm),
