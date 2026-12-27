@@ -378,6 +378,14 @@ private partial def directPinsFromExpr (assigned : Assigned) :
   | `(tritonExpr| ($e:tritonExpr)) => directPinsFromExpr assigned e
   | `(tritonExpr| tl.cast($e:tritonExpr, $_:tritonDType, fp_downcast_rounding=$_:str)) =>
       directPinsFromExpr assigned e
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_:tritonExpr)) =>
+      directPinsFromExpr assigned e
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $align:tritonExpr)) =>
       directPinsFromExpr assigned e ++ directPinsFromExpr assigned align
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $align:tritonExpr)) =>
@@ -710,6 +718,13 @@ private partial def intExprWithPins? (pins : List String) :
   | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
       intExprWithPins? pins a || intExprWithPins? pins b
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $_align:tritonExpr))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $_align:tritonExpr)) =>
       intExprWithPins? pins e
@@ -1062,6 +1077,13 @@ private partial def rootedPtrDType (regionDTypes : RegionDTypes)
   | `(tritonExpr| $($r:term)) => typedRegionTermDType? r
   | `(tritonExpr| ($e:tritonExpr)) => rootedPtrDType regionDTypes ptrElems e
   -- Layout hints preserve pointer element storage, including through aliases.
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$_:tritonExpr,*]))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
+  | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $_align:tritonExpr))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $_align:tritonExpr)) =>
       rootedPtrDType regionDTypes ptrElems e

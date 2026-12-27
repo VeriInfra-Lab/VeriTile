@@ -436,8 +436,11 @@ An operand of a type that Triton 3.7.1 rejects is rejected here as well
   `r = u` inside it is rejected for an int32 `i` and a uint32 `u`.
 - A bitcast keeps the size of the type. An integer or a Bool has no conversion
   to an 8-bit float.
-- `tl.multiple_of` and `tl.max_contiguous` take an integer known when the
-  kernel is compiled. `tl.zeros_like` takes a tensor, `tl.assume` a Bool, and
+- `tl.multiple_of`, `tl.max_contiguous` and `tl.max_constancy` take integers
+  known when the kernel is compiled: one value, or a list or tuple with one
+  for each axis (`tl.multiple_of(x, [2, 4])`). Another number of values is
+  rejected; `tl.multiple_of` takes one on a scalar. The first operand may be a
+  pointer argument. `tl.zeros_like` takes a tensor, `tl.assume` a Bool, and
   `tl.reduce_or` needs its `axis`. `if 1.5:` is rejected.
 - The condition of `tl.static_assert` must be known when the kernel is
   compiled. One on constexpr arguments stays in the kernel: for arguments
@@ -2138,7 +2141,8 @@ already described.
   `__veritile_random_lib_…`, a prefix source names cannot use.
 
 `tl.randint` and `tl.randn` are values and may appear inside a larger
-expression. The others assign a tuple. When a target of the tuple also
+expression. The others assign a tuple, to four (or two) names or to one
+variable: `t = tl.rand4x(seed, offset)`, then `t[0]`. When a target of the tuple also
 occurs among the arguments, all results are computed before any target is
 assigned.
 
@@ -2333,7 +2337,8 @@ keeps its value after it.
 One more needs a longer explanation:
 
 - **A tuple index whose value is not known when the kernel is read.** A
-  variable may hold a tuple: `t = tl.swizzle2d(...)`, `t = tl.max(x, axis,
+  variable may hold a tuple: `t = tl.swizzle2d(...)`, `t = tl.rand4x(...)`
+  and the other random functions with several results, `t = tl.max(x, axis,
   return_indices=True)`, `t = a, b`, `t = (a, b)`, `t = helper(...)` for a
   helper that returns several values, and `t = u` for another tuple `u`.
   `t[0]`, `t[-1]` and `t[K]` read a component, `a, b = t` unpacks them, and
@@ -2351,7 +2356,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | Form | Why it is not modeled | Write instead |
 |---|---|---|
 | `tl.rand`, `tl.randn` and the other generators with an int8, uint8, Bool or floating seed or offset, or with a seed that is a tensor of another shape than the offsets | The seed and offset of the Philox rounds are read as 32-bit or 64-bit integers; the conversions Triton makes for other types are not written down. | a scalar seed that is an argument or a constant of type int32, and offsets from `tl.arange` |
-| `tl.uint_to_uniform_float`, `tl.rand4x`, `tl.randn4x` | Internal parts of `tl.rand` and `tl.randn`, which are modeled as a whole. | `tl.rand`, `tl.randn`, `tl.randint4x` |
+| `tl.uint_to_uniform_float` | An internal part of `tl.rand`, which is modeled as a whole. | `tl.rand`, `tl.rand4x` |
 | `tl.cast(x, dtype, bitcast=True)` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
 | `%` on fp64 | The remainder is defined at fp32. | |
 | `<<`, `>>` of an int8 or Bool value, `>>` of an int64 value by a uint64 count | The shifts of signed values are defined at 32 and 64 bits. | an int8 or Bool value `.to(tl.int32)`; a uint64 count `.to(tl.int64)` |
