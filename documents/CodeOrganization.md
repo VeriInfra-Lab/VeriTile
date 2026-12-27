@@ -327,6 +327,20 @@ inspect their target separately from the expression being cast.
 `tests/lean/DTypeResolution.lean` covers accepted spellings, rejected lookalikes,
 constructor keyword order, and preservation of the fp32 compute projection.
 
+### DSL typing rules
+
+`DSL/Types.lean` holds the types of Triton 3.7.1 and its typing rules as pure
+functions: promotion, conversions, pointer offsets, memory operations,
+reductions, ranges, conditions, and the types of names after a branch or loop.
+Each rule names its place in the Triton source, and each error names the types
+of the operands. `DSL/PythonNumber.lean` computes with the numbers that Triton
+knows while it compiles. The expansion does not use these modules yet.
+
+`tests/lean/TypingRules.lean` compares every rule with Triton's own answers in
+`tests/lean/TypingRulesData.lean`. In an environment with Triton 3.7.1,
+`python scripts/dsl/typing_table.py --write` rewrites that file and `--check`
+verifies it. It needs no GPU.
+
 ### Dependency direction
 
 `Concurrency/Atomic` depends on `Launch.Composition` (it reuses
