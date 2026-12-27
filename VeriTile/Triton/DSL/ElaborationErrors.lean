@@ -1,5 +1,6 @@
 import VeriTile.Triton.DSL.SourceBinding
 import VeriTile.Triton.DSL.ErrorText
+import VeriTile.Triton.DSL.PythonReader
 
 /-! Lean checks the types of the lowered kernel. Its messages speak of the terms
 the DSL makes; here they are said of the text the author wrote. -/
@@ -99,16 +100,37 @@ private def undefinedBefore? (undefined : List SourceBinding.UndefinedRead) (sto
   some (read.place, if read.onSomePath then s!"`{name}` is not defined on every path to this place"
     else s!"`{name}` is not defined")
 
-/-- The message with a function named as the author wrote it at the place of the
-error: `tl.math.exp` for `tl.exp`. -/
-private def asWritten (written text : String) : String :=
+/-- The names of the calls that are open where the text `before` ends, from the
+inside out. -/
+private def openCalls (before : String) : List String := Id.run do
+  let tokens := PythonReader.tokens before
+  let mut depth := 0
+  let mut out := []
+  for k in [0:tokens.size] do
+    let i := tokens.size - 1 - k
+    let mark := tokens[i]!.text
+    if [")", "]"].contains mark then depth := depth + 1
+    else if ["(", "["].contains mark then
+      if depth > 0 then depth := depth - 1
+      else if mark == "(" then
+        let mut name := ""
+        let mut j := i
+        while j > 0 && (tokens[j-1]!.kind == .word || tokens[j-1]!.text == ".") do
+          j := j - 1
+          name := tokens[j]!.name ++ name
+        unless name.isEmpty do out := out ++ [name]
+  return out
+
+/-- The message with a function named as the author wrote it: `tl.math.exp` for
+`tl.exp`. It is the call at the place of the error or one around that place. -/
+private def asWritten (before written text : String) : String := Id.run do
   let name := (written.takeWhile fun c => c.isAlphanum || c == '_' || c == '.').toString
-  match Signatures.meaning (name.splitOn ".") with
-  | .function head _ =>
-      if head != name && text.startsWith head && !(text.drop head.length).toString.toList.head?.any (fun c => c.isAlphanum || c == '_') then
-        name ++ (text.drop head.length).toString
-      else text
-  | _ => text
+  for name in name :: openCalls before do
+    if let .function head _ := Signatures.meaning (name.splitOn ".") then
+      let rest := (text.drop head.length).toString
+      if text.startsWith head && !rest.toList.head?.any (fun c => c.isAlphanum || c == '_') then
+        return name ++ rest
+  return text
 
 /-- Run `act`, which lowers and elaborates the statements of the body `raw` of
 `stx`. An error of Lean in the body is said of the author's text, once for each
@@ -131,7 +153,8 @@ def explained (assigned : List Name) (undefined : List SourceBinding.UndefinedRe
       | some (place, text) => some (some place, text)
       | none =>
           let here := written pos stop
-          let said := asWritten here ((explanation? assigned here text).getD text)
+          let before := String.Pos.Raw.extract source (body.getD pos) pos
+          let said := asWritten before here ((explanation? assigned here text).getD text)
           if said == text then none else some (none, said)
     else none
   let before ← Core.getAndEmptyMessageLog

@@ -52,7 +52,7 @@ example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float16), 2)
 }
 
-/-- error: libdevice.pow: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
+/-- error: tl.extra.cuda.libdevice.pow: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
 #guard_msgs in
 example (n : Nat) : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(n, 2)

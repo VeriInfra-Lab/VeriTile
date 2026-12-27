@@ -608,10 +608,10 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
               if kind == .boolean then return ← SourceDType.storeValue kind value
               let some dtype ← dtypeSyntaxOfName? (SourceDType.dtypeName kind)
                 | Macro.throwError "unsupported implicit store dtype"
-              `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, $dtype:tritonDType)))
+              withRef value `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, $dtype:tritonDType)))
               [Name.mkSimple name] body
           for (name, dtype) in floatingPointers do
-            body ← RawBodyStores.lower (fun value =>
+            body ← RawBodyStores.lower (fun value => withRef value
               `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, storage_dtype($dtype:ident)))) [Name.mkSimple name] body
           let originalStores := selected.flatMap (fun st => storeOperands st.raw)
           let convertedStores := body.flatMap (fun st => storeOperands st.raw)

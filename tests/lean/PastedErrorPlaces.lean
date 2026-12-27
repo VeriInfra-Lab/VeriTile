@@ -42,4 +42,18 @@ example (X : RegionName) (A : Nat) : ComputeKernel := with_triton_signature sign
   tl.store(X, tl.mean(x, 0))
 }
 
+/-! The value of a store is the place of an error about it, though the store
+converts it. -/
+
+def oneWrite : CallSignature := {pointers := [("X", .fp32)]}
+/--
+@ +3:16...17
+error: tl.store value: a scalar is needed here, got a tensor of shape [8]
+-/
+#guard_msgs (positions := true) in
+example (X : RegionName) : ComputeKernel := with_triton_signature oneWrite in triton {
+    x = tl.load(X + tl.arange(0, 8))
+    tl.store(X, x)
+  }
+
 end VeriTile.TritonTest.PastedErrorPlaces
