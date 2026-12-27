@@ -17,7 +17,7 @@ def ensureComputeArithComposable (ctx : String) (e : EOut) : MacroM Unit := do
   | some ce, _ =>
       match ce with
       | `(ComputeExpr.alg $_) => pure ()
-      | _ => Macro.throwError (ctx ++ ": compute-only expressions without a composable floating annotation must be assigned or stored directly before algorithm-layer composition")
+      | _ => Macro.throwError (ctx ++ ": assign this operand to a variable first; the DSL does not read it inside another expression")
   | none, _ => pure ()
 
 private partial def replaceFloatingOperands (a aa b bb raw : Syntax) : Syntax :=
@@ -63,7 +63,7 @@ def ensureComputeCmpComposable (ctx : String) (e : EOut) : MacroM Unit := do
   | some ce, _ =>
       match ce with
       | `(ComputeExpr.alg $_) => pure ()
-      | _ => Macro.throwError (ctx ++ ": compute-only expressions without a composable floating annotation must be assigned or stored directly before algorithm-layer composition")
+      | _ => Macro.throwError (ctx ++ ": assign this operand to a variable first; the DSL does not read it inside another expression")
   | none, _ => pure ()
 
 -- Recognize source literals rather than inspecting an expanded subtraction:
@@ -476,8 +476,7 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     else coerceRealArithOperands ctx a' b'
   ensureComputeArithComposable ctx a'
   ensureComputeArithComposable ctx b'
-  unless a'.dtype == b'.dtype do
-    Macro.throwError (ctx ++ ": dtype mismatch")
+  ensureSameDType a'.dtype b'.dtype ctx
   rejectFloat8 ctx a'.dtype
   let np ← a'.dtype.numericProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
@@ -565,7 +564,7 @@ partial def expandFma (expandExpr : ExprExpander) (env : Env)
       return ← expandFma expandExpr env a2 b2 c2
   let values := [a', b', c']
   for value in values do
-    ensureDType .real value.dtype "tl.fma: operands must have explicit fp32/fp64 floating interpretation"
+    ensureDType .real value.dtype "tl.fma operand"
     if let some ct := value.computeTerm then
       match ct with
       | `(ComputeExpr.fma $_ $_ $_ $_ $_ $_) =>
@@ -790,8 +789,7 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
-  unless a'.dtype == b'.dtype do
-    Macro.throwError (ctx ++ ": dtype mismatch")
+  ensureSameDType a'.dtype b'.dtype ctx
   let ip ← a'.dtype.integralProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   let x := a'.term
@@ -1077,11 +1075,11 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
     let b' ← if shift then shiftCountInRange ctx width signedCount b' else pure b'
     match op with
     | `(Op.shiftRight) =>
-        ensureDType .nat b'.dtype (ctx ++ ": signed shift requires nonnegative Nat count; native count < width remains a source-domain premise")
+        ensureDType .nat b'.dtype (ctx ++ ": the shift count")
         let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
         return ⟨← `(Op.intShiftRight $bc $a'.term $b'.term), a'.dtype, outShape, none, none⟩
     | `(Op.shiftLeft) =>
-        ensureDType .nat b'.dtype (ctx ++ ": signed shift requires nonnegative Nat count; native count < width remains a source-domain premise")
+        ensureDType .nat b'.dtype (ctx ++ ": the shift count")
         let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
         let rhsShape ← b'.shape.term
         let pow ← `(Op.castNatToInt (Op.shiftLeft (IntegerExpr.sameShape $rhsShape)
@@ -1091,7 +1089,7 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
     | `(Op.bitXor) | `(Op.bitOr) | `(Op.bitAnd) =>
         let (a', b') ← signedBitOperands a b a' b'
         let some bw := signedStorageWidth? b'.dtype |
-          Macro.throwError (ctx ++ ": signed bitwise rhs requires retained storage width")
+          Macro.throwError s!"{ctx}: {a'.dtype.shown} does not combine with {b'.dtype.shown}"
         let width := max width bw
         let widthLit : TSyntax `num := ⟨Syntax.mkNumLit (toString width)⟩
         let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
@@ -1126,7 +1124,7 @@ partial def expandBoolOrNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx 
   let (a', b') ← signedBitOperands a b a' b'
   if let some aw := signedStorageWidth? a'.dtype then
     let some bw := signedStorageWidth? b'.dtype |
-      Macro.throwError (ctx ++ ": signed bitwise rhs requires retained storage width")
+      Macro.throwError s!"{ctx}: {a'.dtype.shown} does not combine with {b'.dtype.shown}"
     let width := max aw bw
     let widthLit : TSyntax `num := ⟨Syntax.mkNumLit (toString width)⟩
     let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
@@ -1136,8 +1134,7 @@ partial def expandBoolOrNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx 
   let (a',b') ← if a'.dtype == .nat || b'.dtype == .nat then do
       pure (← literalInIntegerContext .nat a a',← literalInIntegerContext .nat b b')
     else pure (a',b')
-  unless a'.dtype == b'.dtype do
-    Macro.throwError (ctx ++ ": dtype mismatch")
+  ensureSameDType a'.dtype b'.dtype ctx
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   match a'.dtype with
   | .bool => pure ⟨← `($boolOp $bc $a'.term $b'.term), .bool, outShape, none, none⟩
@@ -1250,8 +1247,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureComputeCmpComposable ctx a'
   ensureComputeCmpComposable ctx b'
-  unless a'.dtype == b'.dtype do
-    Macro.throwError (ctx ++ ": dtype mismatch")
+  ensureSameDType a'.dtype b'.dtype ctx
   rejectFloat8 ctx a'.dtype
   let cp ← a'.dtype.comparableProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
@@ -1367,8 +1363,7 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   let (a', b') ← coerceRealArithOperands ctx a' b'
   ensureComputeArithComposable ctx a'
   ensureComputeArithComposable ctx b'
-  unless a'.dtype == b'.dtype do
-    Macro.throwError (ctx ++ ": dtype mismatch")
+  ensureSameDType a'.dtype b'.dtype ctx
   rejectFloat8 ctx a'.dtype
   let cp ← a'.dtype.comparableProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
@@ -1402,7 +1397,7 @@ partial def expandScanOp : TSyntax `tritonScanOp → MacroM (TSyntax `term)
           Macro.throwError
             ("tl.associative_scan: unsupported op `" ++ other ++
              "`. Supported ops: sum, prod, max, min.")
-  | _ => Macro.throwUnsupported
+  | other => ErrorText.unsupported other.raw "operation"
 
 /-- `True` or `False`, in Python's spelling or as a pasted source carries it
 (`true`, `false`). -/
@@ -1542,8 +1537,8 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
     | `(tritonReduceKwarg| $name:ident = $_) =>
         Macro.throwError (ctx ++ ": unsupported kwarg `" ++ name.getId.toString ++
            "`. Only `axis = N` and `reverse=True/False` are supported.")
-    | _ =>
-        Macro.throwUnsupported
+    | other =>
+        ErrorText.unsupported other.raw "argument"
   let axisLit : TSyntax `num := ⟨Syntax.mkNumLit (toString axisIdx)⟩
   if integer then
     -- Triton 3.7.1 accumulates an integer `tl.cumsum` in the element type
@@ -1634,8 +1629,8 @@ partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
     | `(tritonReduceKwarg| $name:ident = $_) =>
         Macro.throwError (ctx ++ ": unsupported kwarg `" ++ name.getId.toString ++
            "`. Only `axis = N` is supported.")
-    | _ =>
-        Macro.throwUnsupported
+    | other =>
+        ErrorText.unsupported other.raw "argument"
   -- Triton 3.7.1 declares `argmax(input, axis, ...)` and
   -- `argmin(input, axis, ...)` with no default axis.
   unless seenAxis do
@@ -1671,7 +1666,7 @@ partial def parseSortKwargs (dims : List (TSyntax `term))
           | none => Macro.throwError "tl.sort: `descending=` must be True or False"
         else
           Macro.throwError ("tl.sort: unsupported kwarg `" ++ nm ++ "`. Only `dim = N` is supported.")
-    | _ => Macro.throwUnsupported
+    | other => ErrorText.unsupported other.raw "argument"
     if let some v := given then
       if dim?.isSome then Macro.throwError "tl.sort: duplicate dim argument"
       dim? := some v
@@ -1811,7 +1806,7 @@ partial def expandReduce (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   -- annotations). Reject other channels until their typed reduction is
   -- represented, rather than silently inserting a floating conversion.
   if ctx == "tl.min" && original.dtype != .real then
-    Macro.throwError "tl.min: only real-channel reductions are supported; typed and integer reductions require dedicated lowering"
+    Macro.throwError s!"tl.min: the DSL reduces fp32 and fp64 values, got {original.dtype.shown}"
   let dims := match original.shape with | .dims ds => ds
   if dims.isEmpty then
     Macro.throwError (ctx ++ ": reduction expects a tile, got scalar")
@@ -1872,7 +1867,7 @@ partial def expandReduce (expandExpr : ExprExpander) (env : Env) (ctx : String) 
           | _ => Macro.throwError (ctx ++ ": `axis=` must be a numeric literal or None")
         else
           Macro.throwError (ctx ++ ": unknown or unsupported kwarg `" ++ nm ++ "`")
-    | _ => Macro.throwUnsupported
+    | other => ErrorText.unsupported other.raw "argument"
   if isSum && original.dtype == .bool && dtype?.isSome then
     Macro.throwError "tl.sum: bool inputs support only the default uint32 reduction dtype"
   let e' ← match dtype? with
@@ -2023,7 +2018,7 @@ partial def expandReduceMax (expandExpr : ExprExpander) (env : Env)
           Macro.throwError
             ("tl.max: unknown kwarg `" ++ nm ++
              "`. Only `axis = N` and `keep_dims = True|False` are supported.")
-    | _ => Macro.throwUnsupported
+    | other => ErrorText.unsupported other.raw "argument"
   let kdLit : TSyntax `term ← if keepDims then `(Bool.true) else `(Bool.false)
   match axis? with
   | some axisIdx =>
@@ -2285,7 +2280,7 @@ partial def expandDot (expandExpr : ExprExpander) (env : Env)
   let aBatch := aDims.dropLast.dropLast
   let bBatch := bDims.dropLast.dropLast
   unless termListEq aBatch bBatch do
-    Macro.throwError "tl.dot: batch prefix mismatch"
+    Macro.throwError s!"tl.dot: the batch dimensions of {(SInfo.dims aDims).shown} and {(SInfo.dims bDims).shown} differ"
   -- aDims = batch ++ [aM, aK], bDims = batch ++ [bK, bN]
   let aM := aDims[aDims.length - 2]!
   let aK := aDims[aDims.length - 1]!
@@ -2293,8 +2288,7 @@ partial def expandDot (expandExpr : ExprExpander) (env : Env)
   let bN := bDims[bDims.length - 1]!
   unless termKey aK == termKey bK do
     Macro.throwError
-      ("tl.dot: inner dim mismatch — LHS innermost `" ++ termKey aK ++
-       "` ≠ RHS outer-trailing `" ++ termKey bK ++ "`")
+      s!"tl.dot: the inner dimensions of {(SInfo.dims aDims).shown} and {(SInfo.dims bDims).shown} differ"
   -- Triton 3.7.1 on NVIDIA asserts K ≥ 16, or K ≥ 32 for 8-bit operands
   -- (`min_dot_size` in `backends/nvidia/compiler.py`). M and N may be 1.
   let eightBit := aRaw.dtype == .int8 || aRaw.dtype == .f8e4 || aRaw.dtype == .f8e5
@@ -2463,7 +2457,7 @@ partial def expandShapeDims (ctx : String) (dims : Array (TSyntax `tritonExpr)) 
   let mut dimTerms : Array (TSyntax `term) := #[]
   for d in dims do
     checkPowerOfTwoDim ctx d
-    dimTerms := dimTerms.push (← natDimTerm (ctx ++ " dims") d)
+    dimTerms := dimTerms.push (← natDimTerm ctx d)
   let rec shapeTerm : List (TSyntax `term) → MacroM (TSyntax `term)
     | [] => `(([] : TileShape))
     | d :: rest => do
@@ -2560,7 +2554,7 @@ partial def expandFull (expandExpr : ExprExpander) (env : Env)
   -- `tl.arange(0, end)` emits (which also wraps); without this,
   -- `tl.full([\$(M)], …)` would not broadcast against `[M]`-shaped
   -- tiles produced by arange.
-  let (shape, shapeInfo) ← expandShapeDims "tl.full" dims
+  let (shape, shapeInfo) ← expandShapeDims "tensor shape" dims
   pure ⟨← `(Op.full $shape $v'.term), v'.dtype, shapeInfo, none, none⟩
 
 partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
@@ -2578,7 +2572,7 @@ partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
     if let some type := unsigned? then
       if let some (term, Bool.false) ← namedPythonInteger? env v then
         let value ← `(Op.castIntToNat (Op.intFit ⟨$type, FitKind.undefined⟩ (Op.constInt $term)))
-        let (shape, shapeInfo) ← expandShapeDims "tl.full" dims
+        let (shape, shapeInfo) ← expandShapeDims "tensor shape" dims
         return ⟨← `(Op.full $shape $value), .nat, shapeInfo, none, none⟩
     return ← expandFull expandExpr env dims v (dtypeHint := some (← expandDType dt))
   let v := (← namedPythonNumber? env v).getD v
@@ -2592,7 +2586,7 @@ partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
   let cdtype ← expandComputeDType dt
   unless cdtype == .fp32 do
     Macro.throwError "tl.full: compute-preserving full currently supports `dtype=tl.float32`"
-  let (shape, shapeInfo) ← expandShapeDims "tl.full" dims
+  let (shape, shapeInfo) ← expandShapeDims "tensor shape" dims
   let cdt ← cdtype.term
   let algDType := cdtype.algDType
   let algFull ← `(Op.full $shape $value.term)
@@ -2747,7 +2741,7 @@ partial def parseFlipKwargs (kwargs : TSyntaxArray `tritonReduceKwarg) :
     | `(tritonReduceKwarg| keep_dims = True)
     | `(tritonReduceKwarg| keep_dims = true) =>
         Macro.throwError "tl.flip: `keep_dims` is not supported"
-    | _ => Macro.throwUnsupported
+    | other => ErrorText.unsupported other.raw "argument"
   match axis? with
   | some ax => pure ax
   | none => Macro.throwError "tl.flip: explicit `dim = N` is required"
@@ -3211,8 +3205,7 @@ partial def expandJoin (expandExpr : ExprExpander) (env : Env)
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   requireOneElementType env "tl.join" a b a' b'
-  unless a'.dtype == b'.dtype do
-    Macro.throwError "tl.join: dtype mismatch"
+  ensureSameDType a'.dtype b'.dtype "tl.join"
   let (a', b') ← broadcastPair "tl.join" a' b'
   let dims := match a'.shape with | .dims ds => ds
   let two : TSyntax `term ← `((2 : Nat))
@@ -3230,8 +3223,7 @@ partial def expandInterleave (expandExpr : ExprExpander) (env : Env)
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   requireOneElementType env "tl.interleave" a b a' b'
-  unless a'.dtype == b'.dtype do
-    Macro.throwError "tl.interleave: dtype mismatch"
+  ensureSameDType a'.dtype b'.dtype "tl.interleave"
   let (a', b') ← broadcastPair "tl.interleave" a' b'
   let dims := match a'.shape with | .dims ds => ds
   if dims.isEmpty then

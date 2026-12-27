@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.FloatDTypeConstants
 import VeriTile.Triton.DSL.PastedRangeLoads
 
@@ -14,7 +15,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
     return value.getAppArgs[1]! :: (← listValues value.getAppArgs[2]!)
   throwUnsupportedSyntax
 
-private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == choiceKind then return ← lower values raw[0]!
   if raw.getKind == ``FloatDTypeConstants.namedFloatDType then
     let name := Name.mkSimple raw[0].getAtomVal
@@ -78,8 +79,7 @@ def elaborateInvocation : TermElab := fun stx expected=>do
   if types.isEmpty then throwUnsupportedSyntax
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw := prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   let `(lowered_triton { $body:tritonStmt* }) := ← liftMacroM (lower types parsed)
     | throwError "complete source body required"
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"

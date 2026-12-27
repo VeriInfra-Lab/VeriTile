@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ModuleFloatConstants
 
 /-! Optional explicit-cast negative stop literals for descending Python ranges.
@@ -7,7 +8,7 @@ and mirrors the counter. No source statement or pointer update is removed. -/
 namespace VeriTile.Triton.DSL.CastReverseRange
 open Lean Elab Term Meta
 
-private partial def lower (raw : Syntax) : MacroM Syntax := do
+private partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.isOfKind choiceKind then return ← lower raw[0]!
   let raw:=raw.setArgs (← raw.getArgs.mapM lower)
   if let `(tritonStmt| for $i:ident in range($start:tritonExpr, tl.cast(-$n:num, tl.int64), -$step:tritonExpr) { $body:tritonStmt* }) := raw then
@@ -33,10 +34,8 @@ def prepareSource (stx : Syntax) : TermElabM Syntax := do
   let stx ← ModuleFloatConstants.prepareSource stx
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>liftMacroM (lower parsed) | .error message=>throwError "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← liftMacroM (lower (← BodyReader.readWritten raw source))
   let `(lowered_triton { $stmts:tritonStmt* }):=parsed | throwError "expected complete source body"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n" (stmts.toList.map (render ·.raw))++"\n}")
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)

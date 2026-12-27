@@ -32,16 +32,16 @@ partial def holdConditions (stmts : Array (TSyntax `tritonStmt)) : MacroM (Array
     | `(tritonStmt| while $condition:tritonExpr { $body:tritonStmt* }) =>
         if callsAtomic condition.raw then
           let held := mkIdent (Name.mkSimple ("__while_condition_" ++ toString (heldConditions st.raw)))
-          let test ← `(tritonStmt| $held:ident = $condition:tritonExpr)
+          let test ← withRef st `(tritonStmt| $held:ident = $condition:tritonExpr)
           let body := body.push test
-          out := out ++ #[test, ← `(tritonStmt| while $held:ident { $body* })]
+          out := out ++ #[test, ← withRef st `(tritonStmt| while $held:ident { $body* })]
         else out := out.push st
     | _ => out := out.push st
   return out
 
 /-- With `fills`, the tuple shapes of `tl.full`. -/
 partial def normalize (raw : Syntax) (fills : Bool := Bool.true) :
-    MacroM Syntax := do
+    MacroM Syntax := withRef raw do
   let raw := raw.setArgs (← raw.getArgs.mapM (normalize · fills))
   match raw with
   | `(tritonExpr| tl.full(($dims:tritonExpr,*), $value:tritonExpr, $dtype:tritonDType)) =>

@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonInlineSuites
 
 /-! Accept source `tl.static_range` bounds made from natural constexpr values.
@@ -39,13 +40,13 @@ private def rejectMutation (names : List Name) (raw : Syntax) : TermElabM Unit :
   if let some name := (Constants.assignedNames raw).find? fun name => names.contains name.eraseMacroScopes then
     throwErrorAt raw "`{name}` is a constexpr of a `tl.static_range` loop, and this statement assigns it"
 
-private partial def checkCounterBindings (raw : Syntax) : TermElabM Unit := do
+private partial def checkCounterBindings (raw : Syntax) : TermElabM Unit := withRef raw do
   if raw.isOfKind ``staticRange then
     for inner in raw[7].getArgs do
       rejectMutation [raw[1].getId.eraseMacroScopes] inner
   for arg in raw.getArgs do checkCounterBindings arg
 
-private partial def rewrite (names counters : List Name) (raw : Syntax) : MacroM Syntax := do
+private partial def rewrite (names counters : List Name) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.isOfKind ``staticRange then
     let id : Ident := ⟨raw[1]⟩
     let n ← natural names ⟨raw[4]⟩
@@ -86,15 +87,11 @@ def elaborateInvocation : TermElab := fun stx expected => do
     let .lit (.strVal name) := item | throwError "constexpr names must be literal"
     constants := constants ++ [Name.mkSimple name]
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (Parser.parserExtension.activateScoped (← getEnv)
-      `VeriTile.Triton.DSL.StaticRanges) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body
-    | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw source
+    (environment? := Parser.parserExtension.activateScoped (← getEnv) `VeriTile.Triton.DSL.StaticRanges)
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   for stmt in stmts do
     checkCounterBindings stmt.raw

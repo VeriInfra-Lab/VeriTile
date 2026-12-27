@@ -75,7 +75,7 @@ def EOut.scopedFloatingTerm (e : EOut) : MacroM (TSyntax `term) := do
 
 /-- Remove only precision scopes equal to the enclosing explicit context.
 The normalization also runs over the final emitted compute statement tree. -/
-partial def normalizePrecisionScopes (precision : Option DInfo) (raw : Syntax) : MacroM Syntax := do
+partial def normalizePrecisionScopes (precision : Option DInfo) (raw : Syntax) : MacroM Syntax := withRef raw do
   let term : TSyntax `term := ⟨raw⟩
   match term with
   | `(Op.withPrecision $dtype IndexComputePrecision.fp32 $op) =>
@@ -1648,7 +1648,7 @@ def requireNonzeroDivisor (ctx : String) (dividend divisor : EOut) : MacroM EOut
 /-- Replace each use of a variable that holds an integer literal by the
 literal. Triton types a Python integer by the tensor beside it, and the
 rules for a literal are the ones the expression expanders apply. -/
-partial def substitutePythonIntegers (env : Env) (raw : Syntax) : MacroM Syntax := do
+partial def substitutePythonIntegers (env : Env) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $i:ident) := (⟨raw⟩ : TSyntax `tritonExpr) then
     match envPythonInteger? env i.getId.toString with
     | some value =>
@@ -2825,7 +2825,7 @@ def rejectFloatingOperand (ctx : String) (e : EOut) : MacroM Unit := do
 def ensureAlgorithmOnly (ctx : String) (e : EOut) : MacroM Unit := do
   if e.computeTerm.isSome then
     Macro.throwError
-      (ctx ++ ": compute-only expressions such as runtime tl.bitcast must be assigned or stored directly before algorithm-layer composition")
+      (ctx ++ ": assign this operand to a variable first; the DSL does not read it inside another expression")
 
 /-- Emit the algorithm-side `Op.const` term for a finite fp32 bit pattern.
 

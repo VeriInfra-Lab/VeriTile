@@ -49,7 +49,7 @@ partial def writtenNames (raw : Syntax) : List Name :=
 
 /-- The expression forms: `a if c else b` without parentheses, Python's `max`,
 and the host function `triton.cdiv` on constants. -/
-partial def lowerExpressions (raw : Syntax) : MacroM Syntax := do
+partial def lowerExpressions (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == choiceKind then return raw.setArgs (← raw.getArgs.mapM lowerExpressions)
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
   let raw := raw.setArgs (← raw.getArgs.mapM lowerExpressions)
@@ -61,7 +61,7 @@ partial def lowerExpressions (raw : Syntax) : MacroM Syntax := do
 /-- `x.T` of a tensor `x` is `tl.trans(x)`. `x is None` is `False` and `x is not None` is `True`: a name of a kernel
 holds a value. An argument that may be `None` is declared with
 `optional_pointers`, whose pass runs before this one. -/
-private partial def lowerNames (written : List Name) (raw : Syntax) : TermElabM Syntax := do
+private partial def lowerNames (written : List Name) (raw : Syntax) : TermElabM Syntax := withRef raw do
   let check (i : Ident) : TermElabM Unit := do
     let name := i.getId.eraseMacroScopes
     unless written.contains name || ((← getLCtx).findFromUserName? name).isSome ||
@@ -82,7 +82,7 @@ private partial def lowerNames (written : List Name) (raw : Syntax) : TermElabM 
   | _ => return raw.setArgs (← raw.getArgs.mapM (lowerNames written))
 
 /-- Replace a compile-time name by its value wherever it is read. -/
-private partial def substitute (name : Name) (value : TSyntax `tritonExpr) (raw : Syntax) : MacroM Syntax := do
+private partial def substitute (name : Name) (value : TSyntax `tritonExpr) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
   if let `(tritonExpr| $i:ident) := (⟨raw⟩ : TSyntax `tritonExpr) then
     if i.getId.eraseMacroScopes == name then
@@ -112,7 +112,7 @@ skips what follows its `if`. `if c { return }` alone is a form of the core. -/
 partial def lowerReturns (stmts : List (TSyntax `tritonStmt)) : MacroM (List (TSyntax `tritonStmt)) := do
   match stmts with
   | [] => return []
-  | st :: rest =>
+  | st :: rest => withRef st do
       if st.raw.getKind == ``tritonReturn then return []
       unless hasReturn st.raw do return st :: (← lowerReturns rest)
       let st : TSyntax `tritonStmt := ⟨← Inference.normalizeControlFlow st.raw⟩
@@ -137,7 +137,7 @@ private def annotationNames : List String :=
 
 mutual
 
-private partial def lowerNested (written : List Name) (raw : Syntax) : TermElabM Syntax := do
+private partial def lowerNested (written : List Name) (raw : Syntax) : TermElabM Syntax := withRef raw do
   let args := raw.getArgs
   let mut out := args
   for i in [0:args.size] do
@@ -182,7 +182,7 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       let annotation := (st.raw[2].reprint.getD "").trimAscii.toString
       let value : TSyntax `tritonExpr := ⟨st.raw[4]⟩
       unless annotationNames.contains annotation || !st.raw[2].isIdent do
-        throwErrorAt st.raw[2] "the annotation `{annotation}` is not a name the DSL knows; \
+        throwErrorAt st.raw[2] "the annotation `{ErrorText.shown st.raw[2]}` is not a name the DSL knows; \
           write `int`, `float`, `tl.constexpr` or a Triton type"
       if annotation != "tl.constexpr" && annotation != "triton.language.constexpr" then
         out := out.push (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr))
@@ -224,7 +224,7 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       match Parser.runParserCategory (← getEnv) `tritonStmt
           (names ++ " = " ++ PythonSyntaxText.render st.raw[2]) with
       | .ok parsed => out := out.push ⟨PythonSyntaxText.relocate st parsed⟩
-      | .error message => throwErrorAt st "{message}"
+      | .error _ => throwErrorAt st "the DSL does not support the statement `{ErrorText.shown st}`"
       let (x, y, more) := (parts[0]!, parts[1]!, parts.extract 2 count)
       let ex ← `(tritonExpr| $x:ident)
       let ey ← `(tritonExpr| $y:ident)
@@ -246,7 +246,7 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
           parts.head! ++ "= " ++ ((right.drop 1).dropEnd 1).toString
       match Parser.runParserCategory (← getEnv) `tritonStmt text with
       | .ok parsed => todo := ⟨PythonSyntaxText.relocate st parsed⟩ :: rest
-      | .error message => throwErrorAt st "{message}"
+      | .error _ => throwErrorAt st "the DSL does not support the statement `{ErrorText.shown st}`"
       continue
     -- Python computes every value on the right before it assigns a name: where
     -- a value reads an earlier target, the values are held first.
@@ -277,7 +277,7 @@ end
 
 /-- `offset + p` of a pointer argument `p` is `p + offset`: Triton 3.7.1 puts
 the pointer first (`semantic.add`). -/
-partial def pointersFirst (pointers : List Name) (raw : Syntax) : MacroM Syntax := do
+partial def pointersFirst (pointers : List Name) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
   let raw := raw.setArgs (← raw.getArgs.mapM (pointersFirst pointers))
   match (⟨raw⟩ : TSyntax `tritonExpr) with

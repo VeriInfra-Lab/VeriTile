@@ -13,7 +13,7 @@ private partial def values (value : Expr) : TermElabM (List Expr) := do
     return value.getAppArgs[1]!::(← values value.getAppArgs[2]!)
   throwError "constexpr names must be static"
 
-private partial def checkWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def checkWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args:=raw.getArgs.toList
   let leaf:=raw.getKind.getString!
   if leaf.startsWith "tritonStmt" then

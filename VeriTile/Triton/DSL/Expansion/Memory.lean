@@ -237,7 +237,7 @@ partial def expandLoad (expandExpr : ExprExpander)
   | some mask => do
       unless isNoneMask mask do
         let mask' ← expandExpr env mask
-        ensureDType .bool mask'.dtype "tl.load mask"
+        withRef mask <| ensureDType .bool mask'.dtype "tl.load mask"
         maskTerm := some (mask'.term, mask'.shape)
   let mut otherSyntax : Option (TSyntax `tritonExpr) := none
   let mut dtype? : Option DInfo := none
@@ -305,7 +305,7 @@ partial def expandLoad (expandExpr : ExprExpander)
             maskSeen := Bool.true
             unless isNoneMask val do
               let val' ← expandExpr env val
-              ensureDType .bool val'.dtype "tl.load mask"
+              withRef val <| ensureDType .bool val'.dtype "tl.load mask"
               maskTerm := some (val'.term, val'.shape)
         | "other" =>
             otherSyntax := some val
@@ -320,7 +320,7 @@ partial def expandLoad (expandExpr : ExprExpander)
               "tl.load: unknown kwarg `" ++ unknown ++
               "`. Only `mask`, `other`, `dtype`, `boundary_check`, `padding_option`, `cache_modifier`, `eviction_policy` and `volatile` are recognized."
             Macro.throwError msg
-    | _ => Macro.throwUnsupported
+    | other => ErrorText.unsupported other.raw "argument"
   let explicitOrDefaultDType := dtype?.orElse (fun _ => defaultDType)
   let loadDType (spDType? : Option DInfo := none) : DInfo :=
     explicitOrDefaultDType.orElse (fun _ => spDType?) |>.getD .real
@@ -358,7 +358,7 @@ partial def expandLoad (expandExpr : ExprExpander)
     if maskTerm.isSome || otherSyntax.isSome then
       Macro.throwError "tl.load: block-pointer `boundary_check` cannot be combined with `mask` or `other`"
     let p' ← expandExpr env p
-    ensureDType .blockPtr p'.dtype "tl.load block pointer"
+    withRef p <| ensureDType .blockPtr p'.dtype "tl.load block pointer"
     let rank := match p'.shape with | .dims dims => dims.length
     if boundaryAxes.any (· ≥ rank) then
       Macro.throwError "tl.load: `boundary_check` names a dimension the block pointer does not have; Triton rejects this"
@@ -461,7 +461,7 @@ partial def expandLoad (expandExpr : ExprExpander)
           if p'.dtype == .blockPtr then
             mkLoadOut (← `(MemAccess.blockPtr $p'.term ([] : List Nat))) (← `(MaskOpt.none)) p'.shape Bool.true
           else
-            ensureDType .ptr p'.dtype "tl.load pointer"
+            withRef p <| ensureDType .ptr p'.dtype "tl.load pointer"
             mkLoadOut (← `(MemAccess.ptr $p'.term)) (← `(MaskOpt.none)) p'.shape
   | some (m, mShape), none =>
       match staticPtr? with
@@ -472,7 +472,7 @@ partial def expandLoad (expandExpr : ExprExpander)
           mkLoadOut (← `(MemAccess.region $r $off)) (← `(MaskOpt.mask $m')) sp.shape
       | none =>
           let p' ← expandExpr env p
-          ensureDType .ptr p'.dtype "tl.load pointer"
+          withRef p <| ensureDType .ptr p'.dtype "tl.load pointer"
           let m' ← coerceShape m mShape p'.shape "tl.load mask"
           mkLoadOut (← `(MemAccess.ptr $p'.term)) (← `(MaskOpt.mask $m')) p'.shape
   | some (m, mShape), some (o, _, oShape, _) =>
@@ -485,7 +485,7 @@ partial def expandLoad (expandExpr : ExprExpander)
           mkLoadOut (← `(MemAccess.region $r $off)) (← `(MaskOpt.maskOther $m' $o')) sp.shape
       | none =>
           let p' ← expandExpr env p
-          ensureDType .ptr p'.dtype "tl.load pointer"
+          withRef p <| ensureDType .ptr p'.dtype "tl.load pointer"
           let m' ← coerceShape m mShape p'.shape "tl.load mask"
           let o' ← coerceShape o oShape p'.shape "tl.load other"
           mkLoadOut (← `(MemAccess.ptr $p'.term)) (← `(MaskOpt.maskOther $m' $o')) p'.shape
@@ -555,7 +555,7 @@ partial def expandStore (expandExpr : ExprExpander)
   | some mask => do
       unless isNoneMask mask do
         let mask' ← expandExpr env mask
-        ensureDType .bool mask'.dtype "tl.store mask"
+        withRef mask <| ensureDType .bool mask'.dtype "tl.store mask"
         maskTerm := some (mask'.term, mask'.shape)
   let mut dtype? : Option DInfo := none
   let mut boundaryCheck? : Option (TSyntax `term) := none
@@ -608,7 +608,7 @@ partial def expandStore (expandExpr : ExprExpander)
         unless name.getId.getString! == "dtype" do
           Macro.throwError
             ("tl.store: unknown kwarg `" ++ name.getId.toString ++
-             "`. Only `mask`, `dtype`, and `boundary_check` are recognized (Triton's tl.store has no `other`; see issue #16).")
+             "`. Only `mask`, `dtype`, and `boundary_check` are recognized (Triton's tl.store has no `other`).")
         if dtype?.isSome then
           Macro.throwError "tl.store: duplicate `dtype=` kwarg"
         dtype? := some (← expandDType dt)
@@ -620,7 +620,7 @@ partial def expandStore (expandExpr : ExprExpander)
             maskSeen := Bool.true
             unless isNoneMask kval do
               let kval' ← expandExpr env kval
-              ensureDType .bool kval'.dtype "tl.store mask"
+              withRef kval <| ensureDType .bool kval'.dtype "tl.store mask"
               maskTerm := some (kval'.term, kval'.shape)
         | "dtype" =>
             if dtype?.isSome then
@@ -633,9 +633,9 @@ partial def expandStore (expandExpr : ExprExpander)
         | unknown =>
             let msg : String :=
               "tl.store: unknown kwarg `" ++ unknown ++
-              "`. Only `mask`, `dtype`, and `boundary_check` are recognized (Triton's tl.store has no `other`; see issue #16)."
+              "`. Only `mask`, `dtype`, and `boundary_check` are recognized (Triton's tl.store has no `other`)."
             Macro.throwError msg
-    | _ => Macro.throwUnsupported
+    | other => ErrorText.unsupported other.raw "argument"
   let storeExpected := dtype?.getD .real
   -- Triton makes a Python integer an int32 or int64 tensor and then
   -- converts it to the element type, so a literal that does not fit an int8,
@@ -810,12 +810,12 @@ partial def expandStore (expandExpr : ExprExpander)
   let shapedValue := shapedComputeValue "tl.store" v' valueExpr
   let storeDType := dtype?.getD v'.dtype
   unless storeDType == v'.dtype do
-    Macro.throwError "tl.store: `dtype=` must match the value dtype"
+    Macro.throwError s!"tl.store: `dtype=` names {storeDType.shown}, and the value is {v'.dtype.shown}"
   if let some boundaryCheck := boundaryCheck? then
     if maskTerm.isSome then
       Macro.throwError "tl.store: block-pointer `boundary_check` cannot be combined with `mask`"
     let p' ← expandExpr env p
-    ensureDType .blockPtr p'.dtype "tl.store block pointer"
+    withRef p <| ensureDType .blockPtr p'.dtype "tl.store block pointer"
     let rank := match p'.shape with | .dims dims => dims.length
     if boundaryAxes.any (· ≥ rank) then
       Macro.throwError "tl.store: `boundary_check` names a dimension the block pointer does not have; Triton rejects this"
@@ -852,7 +852,7 @@ partial def expandStore (expandExpr : ExprExpander)
               ← `(ComputeStmt.store $dt $sh (MemAccess.blockPtr $p'.term ([] : List Nat)) $valueExpr' MaskOpt.none),
               env, v'.computeTerm.isSome)
           else
-            ensureDType .ptr p'.dtype "tl.store pointer"
+            withRef p <| ensureDType .ptr p'.dtype "tl.store pointer"
             let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.store value"
             let sh ← p'.shape.term
             let dt ← storeDType.term
@@ -875,7 +875,7 @@ partial def expandStore (expandExpr : ExprExpander)
             env, v'.computeTerm.isSome)
       | none =>
           let p' ← expandExpr env p
-          ensureDType .ptr p'.dtype "tl.store pointer"
+          withRef p <| ensureDType .ptr p'.dtype "tl.store pointer"
           let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.store value"
           let m' ← coerceShape m mShape p'.shape "tl.store mask"
           let sh ← p'.shape.term
@@ -924,7 +924,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
         | "mask" =>
             if isNoneMask kval then continue
             let kval' ← expandExpr env kval
-            ensureDType .bool kval'.dtype "tl.atomic_add mask"
+            withRef kval <| ensureDType .bool kval'.dtype "tl.atomic_add mask"
             maskTerm := some (kval'.term, kval'.shape)
         | unknown =>
             Macro.throwError
@@ -966,7 +966,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             env, v'.computeTerm.isSome)
       | none =>
           let p' ← expandExpr env p
-          ensureDType .ptr p'.dtype "tl.atomic_add pointer"
+          withRef p <| ensureDType .ptr p'.dtype "tl.atomic_add pointer"
           let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.atomic_add value"
           let sh ← p'.shape.term
           let valueExpr' ← shapedComputeValue "tl.atomic_add" v' valueExpr p'.shape vTerm
@@ -986,7 +986,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             env, v'.computeTerm.isSome)
       | none =>
           let p' ← expandExpr env p
-          ensureDType .ptr p'.dtype "tl.atomic_add pointer"
+          withRef p <| ensureDType .ptr p'.dtype "tl.atomic_add pointer"
           let vTerm ← coerceShape v'.term v'.shape p'.shape "tl.atomic_add value"
           let m' ← coerceShape m mShape p'.shape "tl.atomic_add mask"
           let sh ← p'.shape.term

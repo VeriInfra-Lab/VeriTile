@@ -246,7 +246,7 @@ def zeroStep (X : RegionName) : ComputeKernel := triton (X : *fp32) {
     a = a + a
 }
 
-/-- error: `n` is a variable of the kernel; it has no value before an assignment on every path to this place, and a length, a shape or a count cannot read it -/
+/-- error: `n` is a variable of the kernel, and a length, a shape or a count needs a constexpr -/
 #guard_msgs in
 def runtimeBound (X N : RegionName) : ComputeKernel := triton (X : *fp32, N : *i32) {
   n = tl.load(N)

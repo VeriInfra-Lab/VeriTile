@@ -142,7 +142,7 @@ def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
 
 /-- Rewrite one node. A statement may become several, so a statement list is
 rebuilt from what each of its statements returns. -/
-partial def rewrite (raw : Syntax) : MacroM (Array Syntax) := do
+partial def rewrite (raw : Syntax) : MacroM (Array Syntax) := withRef raw do
   let .node info kind args := raw | return #[raw]
   if kind == nullKind then
     let mut out := #[]

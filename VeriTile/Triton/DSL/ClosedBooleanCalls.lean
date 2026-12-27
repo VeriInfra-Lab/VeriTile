@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonBitcastBooleans
 import VeriTile.Triton.DSL.IntegralAssignments
 
@@ -9,7 +10,7 @@ namespace VeriTile.Triton.DSL.ClosedBooleanCalls
 open Lean Elab Term Meta
 
 
-private partial def lowerBitcasts (raw : Syntax) : MacroM Syntax := do
+private partial def lowerBitcasts (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.isOfKind choiceKind then return ← lowerBitcasts raw[0]!
   let raw := raw.setArgs (← raw.getArgs.mapM lowerBitcasts)
   if raw.isOfKind ``PythonBitcastBooleans.normalizedBitcast then
@@ -41,7 +42,7 @@ private def stringValue (value : Expr) : TermElabM String := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
@@ -167,14 +168,10 @@ def elaborateInvocation : TermElab := fun stx expected => do
         booleans:=booleans++[(name.toName,← exprToSyntax value)]
   if booleans.isEmpty then return ← IntegralAssignments.elaborateInvocation stx expected
   let stx ← PythonFullConstructors.prepareSource stx
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => liftMacroM (lowerBitcasts parsed)
-    | .error message => throwError "{message}"
+  let parsed ← liftMacroM (lowerBitcasts (← BodyReader.readWritten stx.getArgs.back! source))
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   rejectWrites (booleans.map Prod.fst) parsed
   let names ← mkListLit (mkConst ``String) (booleans.map fun p => mkStrLit p.1.toString)
@@ -193,7 +190,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
       `(if $value then $yes else $no)
     | [] =>
       let body ← liftMacroM <| lower values [] Bool.false stmts.toList
-      let raw := Syntax.atom .none ("{\n"++String.intercalate "\n" (body.map (render ·.raw))++"\n}")
+      let raw := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (body.map (render ·.raw))++"\n}")
       let next := stx.setArg 1 selected.raw
       return ⟨next.setArgs (next.getArgs.set! (next.getArgs.size-1) raw)⟩
   IntegralAssignments.elaborateInvocation (← emit booleans []).raw expected

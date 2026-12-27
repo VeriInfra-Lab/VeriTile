@@ -8,7 +8,7 @@ Ambiguous pointer rebindings are rejected rather than guessed. -/
 namespace VeriTile.Triton.DSL.SignedByteReads
 open Lean Elab Term Meta
 private partial def validate (regions : Inference.RegionDTypes) (pointers : Inference.PtrElems)
-    (raw : Syntax) : MacroM Unit := do
+    (raw : Syntax) : MacroM Unit := withRef raw do
   if let `(tritonStmt| $id:ident = $rhs:tritonExpr):=raw then
     if regions.any (·.1==id.getId.toString) then
       Macro.throwError "signed-byte storage ports cannot be rebound"
@@ -24,7 +24,7 @@ private partial def validate (regions : Inference.RegionDTypes) (pointers : Infe
     Macro.throwError "signed-byte pointer cannot be shadowed by a loop counter"
   for child in raw.getArgs do validate regions pointers child
 private partial def lower (regions : Inference.RegionDTypes) (pointers : Inference.PtrElems)
-    (raw : Syntax) : MacroM (Syntax × Bool) := do
+    (raw : Syntax) : MacroM (Syntax × Bool) := withRef raw do
   if raw.getKind==choiceKind then
     let selected:=raw.getArgs.find? fun child=>match child with
       | `(tritonStmt| for $_:ident in range($($_:term), $($_:term), $($_:term)) { $_:tritonStmt* })=>Bool.true

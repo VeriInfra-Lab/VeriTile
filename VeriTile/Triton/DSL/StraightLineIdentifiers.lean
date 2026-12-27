@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PastedRangeLoads
 
 /-! Keep Python identifiers through repeated normalization of straight-line
@@ -34,8 +35,7 @@ def elaborateInvocation : TermElab := fun stx expected=>do
     let text:=line.trimAscii.toString
     ["for ","if ","while ","else"].any (fun introducer=>text.startsWith introducer) && text.contains '{'
   if suite then throwUnsupportedSyntax
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++source) with
-    | .ok body=>pure body | .error message=>throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.inside source)
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete source body required"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (body.toList.map (render ·.raw))++"\n}")

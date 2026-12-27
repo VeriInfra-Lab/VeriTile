@@ -790,6 +790,15 @@ private def normalizeLines (raw : String) (reading : Reading) : Located Output :
 
 private def compoundWords : List String := ["if", "elif", "else", "for", "while"]
 
+/-- What is wrong with a statement that the DSL does not read, by its first
+word. -/
+def statementError (text : String) : String :=
+  let text := String.ofList (text.toList.filter fun c => c != '«' && c != '»')
+  let word := (text.takeWhile fun c => c.isAlphanum || c == '_').toString
+  if ["break", "continue", "try", "raise", "match", "class", "def", "import", "from", "global", "nonlocal",
+      "del", "async"].contains word then s!"Triton 3.7.1 does not support the `{word}` statement"
+  else s!"the DSL does not support the statement `{text}`"
+
 /-- The characters of `source` that the characters of the line `text`, made from
 the statement at `start`, come from. The reader changes spaces, quotes and a few
 marks of a statement; the rest stays in order. -/
@@ -954,6 +963,7 @@ private def checkLayout (raw : String) : Located Unit := do
     if inline then
       if let some next := lines[i+1]? then
         if !next.joined && next.indent > line.indent then
+          if line.text.endsWith ":" then throw (statementError line.text, line.left)
           throw ("unexpected indentation in Triton body", next.left)
   let lines := splitInlineSuites lines
   for line in lines do
@@ -983,8 +993,9 @@ def normalize (raw : String) : Except String String := do
   return String.intercalate "\n" (lines.toList.map Prod.fst)
 
 /-- A body in the internal form, and for each line of it the place in `raw`
-that each of its bytes comes from. -/
-def normalizeWithPositions (environment : Environment) (raw : String) :
+that each of its bytes comes from. `python` reads the words of a handwritten
+body as Python does. -/
+def normalizeWithPositions (environment : Environment) (raw : String) (python : Bool := Bool.true) :
     Except (String × String.Pos.Raw) (String × Array (Array String.Pos.Raw)) := do
   let characters := raw.toList.toArray
   let mut offsets : Array String.Pos.Raw := #[]
@@ -997,7 +1008,7 @@ def normalizeWithPositions (environment : Environment) (raw : String) :
   let place (i : Nat) := offsets[i]?.getD (offsets.back?.getD ⟨0⟩)
   let table := getTokenTable environment
   let token (word : String) := grammarWords.contains word || (table.find? word).isSome
-  let lines ← (normalizeLines raw {python := Bool.true, token}).mapError fun (message, left) =>
+  let lines ← (normalizeLines raw (if python then {python := Bool.true, token} else {})).mapError fun (message, left) =>
     (message, place (index left))
   let positions := lines.map fun (text,left) => (align text characters (index left)).map place
   return (String.intercalate "\n" (lines.toList.map Prod.fst), positions)

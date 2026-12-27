@@ -587,7 +587,9 @@ end PhiloxImpl
 
 /-! ### Rejected forms -/
 
-/-- error: tl.randn: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
+/--
+error: tl.randn: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature
+-/
 #guard_msgs in
 def unprofiledSeed (seed : Int) : ComputeKernel := triton {
   seed_arg = seed
@@ -604,7 +606,9 @@ def signedCounter (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed
 
 -- A name the loop assigns has no type on entry to the body: an earlier
 -- iteration may have left something else in it.
-/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
+/--
+error: tl.rand: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature
+-/
 #guard_msgs in
 def seedAssignedInLoop (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)

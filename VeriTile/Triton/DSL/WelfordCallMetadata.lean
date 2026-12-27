@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 import VeriTile.Triton.DSL.WelfordSource
 
@@ -49,7 +50,7 @@ private def assignedTargets (raw : Syntax) : List Name :=
       [a.getId.eraseMacroScopes]
     | _ => []
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   let changed := assignedTargets raw
   if changed.any names.contains then
@@ -60,7 +61,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
       throwErrorAt counter "a loop cannot shadow a Welford dimension or propagated step"
   for arg in raw.getArgs do rejectWrites names arg
 
-private partial def lower (tree : Ident) (outputs : List Name) (steps : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (tree : Ident) (outputs : List Name) (steps : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == choiceKind then return ← lower tree outputs steps raw[0]!
   if let `(tritonExpr| $id:ident[:, None]) := raw then
     if outputs.contains id.getId.eraseMacroScopes then
@@ -89,7 +90,7 @@ private partial def lower (tree : Ident) (outputs : List Name) (steps : List (Na
       return (← `(tritonStmt| for $i:ident in range($a:tritonExpr, $b:tritonExpr, $(($value:ident : Nat))) { $body* })).raw
   return raw.setArgs (← raw.getArgs.mapM (lower tree outputs steps))
 
-private partial def inlineLiterals (values : List (Name × Nat)) (raw : Syntax) : MacroM Syntax := do
+private partial def inlineLiterals (values : List (Name × Nat)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.isIdent then
     if let some (_,n) := values.find? (·.1 == raw.getId.eraseMacroScopes) then
       let numeral : TSyntax `num := ⟨Syntax.mkNumLit (toString n)⟩
@@ -145,8 +146,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
   let base := mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[8],stx[9],stx[10]]
   let prepared ← PythonFullConstructors.prepareSource base
   let raw := prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++ raw.getAtomVal) with
-    | .ok parsed => pure parsed | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   rejectWrites constants parsed
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete Welford caller"
   let mut outputs : List Name := []
@@ -198,7 +198,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
           if let some binding := values.find? (·.1 == id.getId.eraseMacroScopes) then
             active := active ++ [binding]
       let stmts := lowered
-      let raw := Syntax.atom .none ("{\n" ++ String.intercalate "\n" (stmts.toList.map (PythonFullConstructors.render ·.raw)) ++ "\n}")
+      let raw := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n" ++ String.intercalate "\n" (stmts.toList.map (PythonFullConstructors.render ·.raw)) ++ "\n}")
       let delegated := prepared.setArgs (prepared.getArgs.set! (prepared.getArgs.size - 1) raw)
       CallSignature.elaborateInvocation delegated expected
   let fresh := Name.mkSimple ("__veritile_welford_" ++ (← mkFreshId).toString.replace "." "_")

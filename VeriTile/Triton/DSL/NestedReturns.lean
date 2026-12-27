@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SignedCallRanges
 
 /-! Propagate a chain of sole nested conditional returns to the enclosing
@@ -20,7 +21,7 @@ private partial def guard? (statement : TSyntax `tritonStmt) : MacroM (Option (T
 private partial def containsReturn (raw : Syntax) : Bool :=
   raw.getKind==``tritonReturn || raw.getArgs.any containsReturn
 
-private partial def lower (raw : Syntax) : MacroM Syntax := do
+private partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← lower raw[0]!
   if let some condition ← guard? ⟨raw⟩ then
     return (← `(tritonStmt| if $condition:tritonExpr { return })).raw
@@ -33,10 +34,8 @@ private partial def lower (raw : Syntax) : MacroM Syntax := do
 def elaborateInvocation : TermElab := fun stx expected => do
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body | .error message => throwError "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $body:tritonStmt* }) := (← liftMacroM (lower parsed)) | throwError "complete body required"
   let source := "{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}"
   let stx := stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) (Syntax.atom raw.getHeadInfo source))

@@ -62,7 +62,7 @@ example : ComputeKernel := lowered_triton {
   a, a, c = triton_helpers.welford(mean, m2, weight, 1, tree=$(selected))
 }
 
-/-- error: welford: shape mismatch -/
+/-- error: welford: the shape is [1, 4], and [1, 2] is needed here -/
 #guard_msgs in
 example : ComputeKernel := lowered_triton {
   mean = tl.zeros([1, 2], tl.float32)
@@ -71,7 +71,7 @@ example : ComputeKernel := lowered_triton {
   a, b, c = triton_helpers.welford(mean, m2, weight, 1, tree=$(selected))
 }
 
-/-- error: welford_reduce: dtype mismatch -/
+/-- error: welford_reduce: a float is needed here, got a signed integer -/
 #guard_msgs in
 example : ComputeKernel := lowered_triton {
   x = tl.full([1, 2], $((0 : Nat)), dtype=tl.int64)

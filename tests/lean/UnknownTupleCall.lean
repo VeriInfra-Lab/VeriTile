@@ -15,14 +15,14 @@ def keptOldValue (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(X + tl.arange(0, 4), w)
 }
 
-/-- error: tuple assignment: `helper(…)` is not a call the DSL expands; a helper function must be defined in the same `triton` block, and a `tl` function must be one the library supports with tuple results -/
+/-- error: `helper` is not defined -/
 #guard_msgs in
 def threeTargets : ComputeKernel := triton {
   u = tl.zeros([4], dtype=tl.float32)
   a, b, c = helper(u)
 }
 
-/-- error: tuple assignment: `helper(…)` is not a call the DSL expands; a helper function must be defined in the same `triton` block, and a `tl` function must be one the library supports with tuple results -/
+/-- error: `helper` is not defined -/
 #guard_msgs in
 def discardedThird : ComputeKernel := triton {
   u = tl.zeros([4], dtype=tl.float32)

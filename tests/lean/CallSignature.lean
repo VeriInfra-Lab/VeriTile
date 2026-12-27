@@ -152,7 +152,7 @@ def escapedLoopAlias (Y : RegionName) : ComputeKernel :=
     tl.store(p, gain)
   }
 
-/-- error: cannot determine tl.store destination dtype from the call signature -/
+/-- error: tl.store pointer: `tl.where(gain > 0, Y, Y)` is not an address with a known element type; a store starts from a pointer argument of the call -/
 #guard_msgs in
 def unsupportedPointerSelection (Y : RegionName) : ComputeKernel :=
   with_triton_signature gainSignature in

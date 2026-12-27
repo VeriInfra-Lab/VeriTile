@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PastedRangeLoads
 
 /-! Opt-in source typing for Triton's signed32 arange lanes. The source keeps
@@ -15,7 +16,7 @@ private partial def arange? (value : TSyntax `tritonExpr) : Bool :=
   | `(tritonExpr| tl.arange($_:tritonExpr))=>Bool.true
   | _=>Bool.false
 
-private partial def lower (raw : Syntax) : MacroM (Syntax × Bool) := do
+private partial def lower (raw : Syntax) : MacroM (Syntax × Bool) := withRef raw do
   if raw.getKind==choiceKind then return ← lower raw[0]!
   if let some (receiver,dtype):=methodCast? ⟨raw⟩ then
     let signed:=match dtype with | `(tritonDType| tl.int32)=>Bool.true | _=>Bool.false
@@ -39,10 +40,8 @@ private partial def lower (raw : Syntax) : MacroM (Syntax × Bool) := do
 def elaborateInvocation : TermElab := fun stx expected => do
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw:=prepared.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source=>pure source | .error message=>throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure parsed | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let (parsed,changed) ← liftMacroM (lower parsed)
   unless changed do throwUnsupportedSyntax
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete source body"

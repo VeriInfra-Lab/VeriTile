@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ReboundEntryConstants
 
 /-! Explicit integer dtype constexprs are invocation metadata. Resolve only
@@ -29,7 +30,7 @@ private def dtypeSyntax (value : Expr) : TermElabM (TSyntax `tritonDType) := do
   if value.isConstOf ``SourceDType.u32 then return ← `(tritonDType| tl.uint32)
   if value.isConstOf ``SourceDType.u64 then return ← `(tritonDType| tl.uint64)
   throwError "integer dtype constexpr requires a known integer SourceDType constructor"
-private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : Syntax) : TermElabM Syntax := do
+private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : Syntax) : TermElabM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← lower values raw[0]!
   if let `(tritonExpr| tl.zeros([$dims:tritonExpr,*], $key:ident=$value:term)):=raw then
     if key.getId.eraseMacroScopes==`dtype && value.raw.isIdent then
@@ -54,12 +55,10 @@ def elaborateInvocation : TermElab := fun stx expected=>do
       values:=values++[(name.toName,← dtypeSyntax value)]
   if values.isEmpty then return ← ReboundEntryConstants.elaborateInvocation stx expected
   let stx ← PythonFullConstructors.prepareSource stx
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure parsed | .error message=>throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
+  let parsed ← BodyReader.readWritten stx.getArgs.back! source
   let `(lowered_triton { $body:tritonStmt* }):= ← lower values parsed | throwError "complete source body required"
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   let names : Array (TSyntax `term):=(values.map (fun p=>⟨Syntax.mkStrLit p.1.toString⟩)).toArray
   let signature : TSyntax `term:=⟨stx[1]⟩
   let signature ← `(withoutTypes $signature [$names,*])

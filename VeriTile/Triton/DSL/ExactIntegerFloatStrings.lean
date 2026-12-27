@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 import VeriTile.Triton.DSL.IntegerWhereLiterals
 
@@ -22,7 +23,7 @@ def decimalInteger? (s : String) : Option String := do
     if n > 2^53 || (negative && n == 0) then none
     else some ((if negative then "-" else "") ++ toString n ++ ".0")
 
-private partial def lower (raw : Syntax) : TermElabM Syntax := do
+private partial def lower (raw : Syntax) : TermElabM Syntax := withRef raw do
   let raw := raw.setArgs (← raw.getArgs.mapM lower)
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| float($value:term)) =>
@@ -52,13 +53,9 @@ private def render (raw : Syntax) : String := Id.run do
 @[term_elab VeriTile.Triton.DSL.CallSignature.withCall]
 def elaborateInvocation : TermElab := fun stx expected => do
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body
-    | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw source
   let parsed ← lower parsed
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   let source := String.intercalate "\n" (stmts.toList.map (fun s=>render s.raw))

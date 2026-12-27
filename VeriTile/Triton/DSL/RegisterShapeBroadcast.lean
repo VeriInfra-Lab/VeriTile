@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.IntegerDTypeCallConstants
 import VeriTile.Triton.DSL.BooleanCallControl
 
@@ -51,7 +52,7 @@ private def receiverShape (before : Array (TSyntax `tritonStmt)) (name : Name) :
         | Macro.throwError "receiver shape dimension requires a canonical Nat expression"
       `(tritonExpr| $($value))
 
-private partial def lower (before : Array (TSyntax `tritonStmt)) (raw : Syntax) : TermElabM Syntax := do
+private partial def lower (before : Array (TSyntax `tritonStmt)) (raw : Syntax) : TermElabM Syntax := withRef raw do
   if raw.getKind==choiceKind then
     let selected:=raw.getArgs.find? fun child=>match child with
       | `(tritonStmt| for $_:ident in range($($_:term), $($_:term), $($_:term)) { $_:tritonStmt* })=>Bool.true
@@ -79,20 +80,18 @@ def prepare (stx : Syntax) : TermElabM Syntax := do
   if next==stx then throwUnsupportedSyntax
   elabTerm next expected
 
-private partial def signedZeroStop (raw : Syntax) : MacroM Syntax := do
+private partial def signedZeroStop (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM signedZeroStop)
   if let `(tritonStmt| for $i:ident in range($start:tritonExpr, 0, -$step:tritonExpr) { $body:tritonStmt* }):=raw then
     return (← `(tritonStmt| for $i:ident in range($start:tritonExpr, -0, -$step:tritonExpr) { $body* })).raw
   return raw
 @[term_elab CallSignature.withCall] def elaborateInvocation : TermElab := fun stx expected=>do
   let stx ← PythonFullConstructors.prepareSource stx
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure parsed | .error message=>throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
+  let parsed ← BodyReader.readWritten stx.getArgs.back! source
   let `(lowered_triton { $body:tritonStmt* }):= ← liftMacroM (signedZeroStop parsed)
     | throwError "complete body required"
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   let adjusted:=stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)
   IntegerDTypeCallConstants.elaborateInvocation adjusted expected
 end VeriTile.Triton.DSL.RegisterShapeBroadcast

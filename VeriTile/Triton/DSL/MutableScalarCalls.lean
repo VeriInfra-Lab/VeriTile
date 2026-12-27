@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonBitcastBooleans
 
 /-! Mutable scalar arguments retain real runtime registers. Read-only integer
@@ -13,7 +14,7 @@ syntax:max (name := normalizedBitcast) tritonExpr:max noWs "." "to" "("
 syntax:max (name := normalizedDottedBitcast) ident noWs "("
   tritonDType "," "bitcast" "=" "true" ")" : tritonExpr
 
-private partial def lowerBitcasts (raw : Syntax) : MacroM Syntax := do
+private partial def lowerBitcasts (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.isOfKind choiceKind then return ← lowerBitcasts raw[0]!
   let raw := raw.setArgs (← raw.getArgs.mapM lowerBitcasts)
   if raw.isOfKind ``normalizedBitcast then
@@ -45,7 +46,7 @@ private def stringValue (value : Expr) : TermElabM String := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
@@ -173,7 +174,7 @@ private partial def assignments (raw : Syntax) : List Name :=
   here++raw.getArgs.toList.flatMap assignments
 
 private partial def bindReadonly (values : List (Name × TSyntax `tritonExpr))
-    (raw : Syntax) : MacroM Syntax := do
+    (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.isIdent then
     if let some (_,value):=values.find? (·.1==raw.getId.eraseMacroScopes) then return value.raw
   if let `(tritonExpr| $id:ident):=raw then
@@ -206,7 +207,7 @@ private partial def bindReadonly (values : List (Name × TSyntax `tritonExpr))
   unless modules.eraseDups.length==modules.length &&
       modules.all (fun name=> !parameters.contains name) do
     throwError "module bindings must be distinct from parameters and each other"
-  let mut booleans := []
+  let mut booleans : List (Name × TSyntax `term) := []
   for entry in ← listValues (← mkAppM ``CallSignature.constexpr #[profile]) do
     let name ← stringValue entry
     let value ← elabTerm (mkIdent name.toName) none
@@ -221,14 +222,10 @@ private partial def bindReadonly (values : List (Name × TSyntax `tritonExpr))
     return value.isConstOf ``Bool.true || value.isConstOf ``Bool.false
 
   let stx ← PythonFullConstructors.prepareSource stx
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => liftMacroM (lowerBitcasts parsed)
-    | .error message => throwError "{message}"
+  let parsed ← liftMacroM (lowerBitcasts (← BodyReader.readWritten stx.getArgs.back! source))
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   rejectWrites booleanNames parsed
   let written:=assignments parsed
@@ -304,7 +301,7 @@ private partial def bindReadonly (values : List (Name × TSyntax `tritonExpr))
     | [] =>
       let body ← liftMacroM <| lower values [] Bool.false stmts.toList
       let body ← liftMacroM (body.mapM fun stmt=>return (⟨← bindReadonly readonly stmt.raw⟩ : TSyntax `tritonStmt))
-      let raw := Syntax.atom .none ("{\n"++String.intercalate "\n" (body.map (render ·.raw))++"\n}")
+      let raw := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (body.map (render ·.raw))++"\n}")
       let base ← `(term| with_triton_signature $selected in triton {})
       let base:=base.raw.setArgs (base.raw.getArgs.set! (base.raw.getArgs.size-1) raw)
       let kernel ← CallSignature.elaborateSignature base (some (mkConst ``ComputeKernel))

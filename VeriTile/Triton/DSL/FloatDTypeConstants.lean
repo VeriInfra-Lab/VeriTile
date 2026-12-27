@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonShapeTuples
 
 /-! Immutable FloatDType constexpr arguments used in source cast positions.
@@ -24,7 +25,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == choiceKind then return ← lower values raw[0]!
   if let `(tritonExpr| $callee:ident($argument:tritonExpr)) := raw then
     if callee.getId.eraseMacroScopes.toString.endsWith ".to" then
@@ -64,7 +65,7 @@ private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : 
 
 /-- Reject an unhandled dtype value instead of letting a generic source-call
 fallback erase its cast. Keyword names such as dtype= remain ordinary keys. -/
-private partial def noDTypeValues (names : List Name) (raw : Syntax) : MacroM Unit := do
+private partial def noDTypeValues (names : List Name) (raw : Syntax) : MacroM Unit := withRef raw do
   if raw.isIdent && names.contains raw.getId.eraseMacroScopes then
     Macro.throwErrorAt raw "a FloatDType constexpr may occur only in a supported cast dtype position"
   let args:=raw.getArgs
@@ -82,7 +83,7 @@ private partial def usedSteps (raw : Syntax) : List Name :=
     | _ => []
   own ++ raw.getArgs.toList.flatMap usedSteps
 
-private partial def immutable (name : Name) (raw : Syntax) : MacroM Unit := do
+private partial def immutable (name : Name) (raw : Syntax) : MacroM Unit := withRef raw do
   let args:=raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i:=args.findIdx? (fun a=>a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
@@ -93,7 +94,7 @@ private partial def immutable (name : Name) (raw : Syntax) : MacroM Unit := do
       Macro.throwError "a loop cannot shadow a constant signed stride"
   for child in raw.getArgs do immutable name child
 
-private partial def ranges (values : List (Name × TSyntax `num)) (raw : Syntax) : MacroM Syntax := do
+private partial def ranges (values : List (Name × TSyntax `num)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, $stride:ident) { $body:tritonStmt* }) := raw then
     if let some (_,n):=values.find? (fun p=>p.1==stride.getId.eraseMacroScopes) then
       let body ← body.mapM fun st=>return (⟨← ranges values st⟩ : TSyntax `tritonStmt)
@@ -142,12 +143,10 @@ def elaborateInvocation : TermElab := fun stx expected => do
     if ← isDefEq (← inferType value) (mkConst ``FloatDType) then types:=types++[(name.toName,value)]
   if types.isEmpty then return ← PythonShapeTuples.elaborateInvocation stx expected
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw source
   let rec specialize (todo : List (Name × Expr))
       (values : List (Name × TSyntax `tritonDType)) : TermElabM Expr := do
     match todo with

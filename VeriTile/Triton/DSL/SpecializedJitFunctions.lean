@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.GuardedJitFunctions
 
@@ -15,8 +16,7 @@ namespace DSL.SpecializedJitFunctions
 open Lean Elab Term Meta
 
 private def text (raw : Syntax) : TermElabM String :=
-  match RawSourceText.normalize raw.getAtomVal with
-  | .ok source=>pure source | .error message=>throwErrorAt raw message
+  BodyReader.normalized raw
 
 private partial def tokens : Syntax → List String
   | .atom _ value=>[value]
@@ -39,14 +39,13 @@ private partial def first (raw : Syntax) : Syntax :=
 private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
   let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let raw ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>pure value | .error message=>throwError "{message}\n{source}"
+  let raw ← BodyReader.readWritten .missing source
   let `(lowered_triton { $body:tritonStmt* }) := raw | throwError "expected complete JIT source"
   return body.map (fun statement=>⟨first statement.raw⟩)
 
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
-private partial def immutable (constants : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def immutable (constants : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args:=raw.getArgs.toList
   if args.head?.any (·.isIdent) then
     if let some i:=args.findIdx? (fun token=>token.isAtom &&
@@ -224,7 +223,7 @@ private structure Function where
   let callBindings:=stx[4].getSepArgs.map (⟨·⟩ : Syntax → TSyntax `tritonCallBinding)
   let base ← `(with_triton_call $profileSyntax:term call_args [$callBindings,*]
     jit_functions [$bindings,*] in triton {})
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (out.toList.map (render ∘ TSyntax.raw))++"\n}")
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (out.toList.map (render ∘ TSyntax.raw))++"\n}")
   GuardedJitFunctions.elaborateInvocation (base.raw.setArgs (base.raw.getArgs.set! (base.raw.getArgs.size-1) raw)) expected
 end DSL.SpecializedJitFunctions
 end VeriTile.Triton

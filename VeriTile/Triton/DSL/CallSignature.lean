@@ -10,7 +10,10 @@ import VeriTile.Triton.DSL.RawBodyStores
 import VeriTile.Triton.DSL.RawBodyDTypeControl
 import VeriTile.Triton.DSL.RawBodyNestedLoads
 import VeriTile.Triton.DSL.RangeForms
+import VeriTile.Triton.DSL.PythonCallForms
 import VeriTile.Triton.DSL.SourceBinding
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.ElaborationErrors
 import Lean
 import Lean.Meta.Tactic.Cases
 
@@ -103,7 +106,7 @@ private partial def loadOperand (value : TSyntax `tritonExpr) : Bool :=
   | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*)) => Bool.true
   | _ => Bool.false
 
-private partial def normalizeRawBody (parserEnv : Environment) (raw : Syntax) : MacroM Syntax := do
+private partial def normalizeRawBody (parserEnv : Environment) (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw := raw.setArgs (← raw.getArgs.mapM (normalizeRawBody parserEnv))
   match raw with
   | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = ($x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)) =>
@@ -219,7 +222,7 @@ private def bindings {α : Type} (decode : Expr → TermElabM α) (value : Expr)
     let args := pair.getAppArgs
     return (← stringValue args[2]!, ← decode args[3]!)
 
-private partial def rejectBodyMetadata (raw : Syntax) : TermElabM Unit := do
+private partial def rejectBodyMetadata (raw : Syntax) : TermElabM Unit := withRef raw do
   if raw.getKind == ``tritonCallSignature then
     throwErrorAt raw "call-signature metadata belongs outside the pasted body"
   if let `(tritonStmt| tl.region $_:ident = $_:tritonDType $[, $_:ident = $_:tritonDType]*) := raw then
@@ -251,7 +254,7 @@ private partial def staticNatBound (constants assigned : List Name)
 /-- A per-call size has already been supplied before executing the body.
 Select the existing constant-bound range constructor only for known immutable
 Nat bounds. Runtime locals and signed casts retain their dynamic range path. -/
-private partial def specializeRanges (constants assigned : List Name) (raw : Syntax) : TermElabM Syntax := do
+private partial def specializeRanges (constants assigned : List Name) (raw : Syntax) : TermElabM Syntax := withRef raw do
   let args ← raw.getArgs.mapM (specializeRanges constants assigned)
   let next := match raw with | .node info kind _ => Syntax.node info kind args | _ => raw
   if let `(tritonStmt| for $i:ident in range($n:tritonExpr) { $body:tritonStmt* }) := next then
@@ -276,24 +279,51 @@ private partial def specializeRanges (constants assigned : List Name) (raw : Syn
           return (← liftMacroM `(tritonStmt| for $i in range($($a), $($b), $($c)) { $body* })).raw
   return next
 
-private partial def storeValues (raw : Syntax) : List Syntax :=
+/-- The pointer and the value of each store. -/
+private partial def storeOperands (raw : Syntax) : List (Syntax × Syntax) :=
   match raw with
-  | `(tritonStmt| tl.store($_:tritonExpr, $value:tritonExpr)) => [value.raw]
-  | `(tritonStmt| tl.store($_:tritonExpr, $value:tritonExpr, $_:tritonMemKwarg $[, $_:tritonMemKwarg]*)) => [value.raw]
-  | `(tritonStmt| tl.store($_:tritonExpr, $value:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*)) => [value.raw]
-  | _ => raw.getArgs.toList.flatMap storeValues
+  | `(tritonStmt| tl.store($pointer:tritonExpr, $value:tritonExpr)) => [(pointer.raw, value.raw)]
+  | `(tritonStmt| tl.store($pointer:tritonExpr, $value:tritonExpr, $_:tritonMemKwarg $[, $_:tritonMemKwarg]*)) =>
+      [(pointer.raw, value.raw)]
+  | `(tritonStmt| tl.store($pointer:tritonExpr, $value:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*)) =>
+      [(pointer.raw, value.raw)]
+  | _ => raw.getArgs.toList.flatMap storeOperands
+
+/-- The passes below read the pointer and the value of a store, so a store with
+its arguments in another spelling gets the usual one first. -/
+private partial def lowerStoreCalls (raw : Syntax) : TermElabM Syntax := do
+  if PythonCallForms.isCall raw && raw[0].isAtom && raw[0].getAtomVal.trimAscii.toString.startsWith "tl.store" then
+    PythonCallForms.lower raw
+  else return raw.setArgs (← raw.getArgs.mapM lowerStoreCalls)
+
+private partial def withoutPlace : Syntax → Syntax
+  | .node _ kind args => .node .none kind (args.map withoutPlace)
+  | .atom _ value => .atom .none value
+  | .ident _ text name resolved => .ident .none text name resolved
+  | .missing => .missing
+
+/-- A value without a place in the file stands where `use` reads it. -/
+private partial def placedAt (use value : Syntax) : Syntax :=
+  let info : SourceInfo → SourceInfo
+    | .none => SourceInfo.fromRef use
+    | known => known
+  match value with
+  | .node i kind args => .node (info i) kind (args.map (placedAt use))
+  | .atom i value => .atom (info i) value
+  | .ident i text name resolved => .ident (info i) text name resolved
+  | .missing => .missing
 
 /-- Immutable runtime integers are supplied by the invocation, not promoted to
 Python constexprs. This specializes the mathematical index projection; native
 ABI-width bounds remain the caller's explicit contract obligation. -/
 private partial def bindSourceValues (values : List (Name × TSyntax `tritonExpr)) (raw : Syntax) :
-    MacroM Syntax := do
+    MacroM Syntax := withRef raw do
   if raw.isIdent then
     if let some (_, value) := values.find? (fun p => p.1 == raw.getId.eraseMacroScopes) then
-      return value.raw
+      return placedAt raw value.raw
   if let `(tritonExpr| $id:ident) := raw then
     if let some (_, value) := values.find? (fun p => p.1 == id.getId.eraseMacroScopes) then
-      return value.raw
+      return placedAt raw value.raw
   let expression : TSyntax `tritonExpr := ⟨raw⟩
   if let some (receiver, dtype) := methodCast? expression then
     let next ← bindSourceValues values receiver.raw
@@ -341,7 +371,7 @@ private def bindInvocationStatements (values : List (Name × TSyntax `tritonExpr
         let `(tritonStmt| $target:ident = $rhs:tritonExpr) := stmt
           | Macro.throwErrorAt stmt "expected an integer argument self-cast"
         let rhs : TSyntax `tritonExpr := ⟨← bindSourceValues current rhs.raw⟩
-        result := result.push (← `(tritonStmt| $target:ident = $rhs:tritonExpr))
+        result := result.push (← withRef stmt `(tritonStmt| $target:ident = $rhs:tritonExpr))
         current := current.map (fun entry => if entry.1 == name then (name,rhs) else entry)
         continue
     result := result.push ⟨← bindSourceValues current stmt.raw⟩
@@ -404,25 +434,9 @@ private def finitePointerDiscriminator? (profile : Expr) : TermElabM (Option FVa
       if finite then return some id
   return none
 
-/-- The text of the body in the file. The passes before `elaborateCall` write
-the body anew and keep its place. -/
-private def sourceText? (raw : Syntax) : TermElabM (Option String) := do
-  let some start := raw.getPos? (canonicalOnly := Bool.true) | return none
-  let some stop := raw.getTailPos? (canonicalOnly := Bool.true) | return none
-  let text := String.Pos.Raw.extract (← getFileMap).source start stop
-  return if text.startsWith "{" && text.endsWith "}" then some text else none
-
 private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
     (callValues : Option (Array (TSyntax `tritonCallBinding))) (expected : Option Expr) : TermElabM Expr := do
-      let source ← match RawSourceText.normalize raw.getAtomVal with
-        | .ok body => pure body
-        | .error message => throwErrorAt raw "{message}"
-      let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-        | .ok body => pure body
-        | .error message => throwErrorAt raw "{message}"
-      if let some text ← sourceText? raw then
-        if let some message := SourceBinding.separationError? (← getEnv) text then
-          throwErrorAt raw "{message}"
+      let parsed ← BodyReader.read raw (python := Bool.false)
       let `(lowered_triton { $stmts:tritonStmt* }) := parsed
         | throwErrorAt raw "expected a complete Triton function body"
       let stmts := withoutTerminalReturn stmts
@@ -485,6 +499,8 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       -- call, which makes it a variable from there on.
       let assigned := (stmts.toList.flatMap fun st => Constants.assignedNames st.raw).eraseDups
       let runtime := scalars.map fun (name, _) => Name.mkSimple name
+      SourceBinding.checkPointers (stmts.map (·.raw))
+      let undefined ← SourceBinding.undefined ((names ++ moduleNames).map Name.mkSimple) (stmts.toList.map (·.raw))
       let changed := (constants.map Name.mkSimple).filter assigned.contains
       let scope ← SourceBinding.initial runtime changed changed
       let pointerNames := (pointers.map Prod.fst ++ floatingPointers.map Prod.fst).map Name.mkSimple
@@ -497,6 +513,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       SourceBinding.withHidden [] hidden do
       -- `tl.range` and the multi-argument `tl.static_range` become the loop
       -- forms the source passes below read.
+      let bound ← bound.mapM lowerStoreCalls
       let ranged ← liftMacroM (RangeForms.rewrite (mkNullNode bound))
       let stmts : Array (TSyntax `tritonStmt) := (ranged[0]?.getD (mkNullNode bound)).getArgs.map (⟨·⟩)
       let selfCast (name : Name) (st : TSyntax `tritonStmt) : Bool := argumentSignedCast? st.raw == some name
@@ -578,7 +595,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
           else if ← isDefEq dtype (mkConst ``Bool) then
             liftMacroM `(tritonExpr| $(($id:term : Bool)))
           else throwError "unsupported constexpr carrier; expected Nat, Int, Real, Bool or String"
-        weakConstants := weakConstants ++ [(name,expression)]
+        weakConstants := weakConstants ++ [(name, ⟨withoutPlace expression.raw⟩)]
       let stmts ← liftMacroM <| prepared.toArray.mapM fun st => do
         return (⟨← bindSourceValues weakConstants st.raw⟩ : TSyntax `tritonStmt)
       let parserEnv ← getEnv
@@ -598,7 +615,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
             let `(term| $id:ident) := region | throwErrorAt region "expected a pointer parameter"
             unless ports.contains id.getId.eraseMacroScopes.toString do
               throwErrorAt region "observed memory access is missing from the declared call ports"
-      let term ← liftMacroM do
+      let build (checkStores : Bool) := liftMacroM do
         let mut declarations : Array (TSyntax `tritonStmt) := #[← `(tritonStmt| tl.call_signature)]
         unless readPorts.isEmpty && writePorts.isEmpty do
           let explicitPorts (names : List String) : Array (TSyntax `term) :=
@@ -651,22 +668,35 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
           for (name, dtype) in floatingPointers do
             body ← RawBodyStores.lower (fun value =>
               `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, storage_dtype($dtype:ident)))) [Name.mkSimple name] body
-          let originalStores := selected.flatMap (fun st => storeValues st.raw)
-          let convertedStores := body.flatMap (fun st => storeValues st.raw)
+          let originalStores := selected.flatMap (fun st => storeOperands st.raw)
+          let convertedStores := body.flatMap (fun st => storeOperands st.raw)
           unless originalStores.length == convertedStores.length do
             Macro.throwError "implicit store conversion changed the source store count"
           for (original, converted) in originalStores.zip convertedStores do
-            if original == converted then
-              Macro.throwErrorAt original "cannot determine tl.store destination dtype from the call signature"
+            if checkStores && original.2 == converted.2 then
+              Macro.throwErrorAt original.1 s!"tl.store pointer: `{ErrorText.shown original.1}` is not an address \
+                with a known element type; a store starts from a pointer argument of the call"
           body ← RawBodyNestedLoads.lower body
           let emitted := declarations ++ body.toArray
           `(lowered_triton { $emitted* })) stmts.toList
-      let term ← liftMacroM <| constantBindings.reverse.foldlM (init:=term) fun body (name,value) =>
-        `(let $name:ident : Nat := $value:term; $body:term)
-      let term ← liftMacroM <| storageBindings.reverse.foldlM (init:=term) fun body (name,value) =>
-        `(let $name:ident : FloatDType := $value:term; $body:term)
-      let term : TSyntax `term := ⟨← specializeRanges (constants.map Name.mkSimple) [] term.raw⟩
-      let result ← elabTerm term expected
+      let elaborate (term : TSyntax `term) : TermElabM Expr := do
+        let term ← liftMacroM <| constantBindings.reverse.foldlM (init:=term) fun body (name,value) =>
+          `(let $name:ident : Nat := $value:term; $body:term)
+        let term ← liftMacroM <| storageBindings.reverse.foldlM (init:=term) fun body (name,value) =>
+          `(let $name:ident : FloatDType := $value:term; $body:term)
+        let term : TSyntax `term := ⟨← specializeRanges (constants.map Name.mkSimple) [] term.raw⟩
+        ElaborationErrors.explained assigned undefined (← getRef) raw (elabTerm term expected)
+      let saved ← saveState
+      let term ← try build Bool.true catch failure =>
+        -- A store address of unknown type may come from a statement above that
+        -- is itself at fault. Then the error of that statement is the cause.
+        let cause ← try discard <| Term.withoutErrToSorry (elaborate (← build Bool.false)); pure none catch cause => pure (some cause)
+        saved.restore
+        let place (error : Exception) := (error.getRef.getPos?.getD ⟨0⟩).byteIdx
+        match cause with
+        | some cause => throw (if place cause < place failure then cause else failure)
+        | none => throw failure
+      let result ← elaborate term
       let result ← if fp32Values then do
         synthesizeSyntheticMVarsNoPostponing
         let result ← instantiateMVars result

@@ -1,0 +1,45 @@
+import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.PythonFullConstructors
+open VeriTile.Triton
+
+/-! A pass that writes the body of a call anew keeps the places: an error stands
+at the author's text, not at the text that the pass made. -/
+namespace VeriTile.TritonTest.PastedErrorPlaces
+
+def signature : CallSignature := {pointers := [("X", .fp32)], constexpr := ["A"]}
+
+/--
+@ +4:32...35
+error: tl.load mask: a Bool is needed here, got a float
+-/
+#guard_msgs (positions := true) in
+example (X : RegionName) (A : Nat) : ComputeKernel := with_triton_call signature call_args [] in triton {
+  x = tl.load(X)
+  # A suite on the line of its header becomes a block.
+  if A > 1: x = tl.load(X, mask=1.0)
+  tl.store(X, x)
+}
+
+/--
+@ +4:6...62
+error: arithmetic: the shapes [8] and [16] do not broadcast
+-/
+#guard_msgs (positions := true) in
+example (X : RegionName) (A : Nat) : ComputeKernel := with_triton_call signature call_args [] in triton {
+  x = tl.load(X)
+  if A > 1: x = 2.0
+  y = tl.zeros((8,), tl.float32) + tl.zeros((16,), tl.float32)
+  tl.store(X, x)
+}
+
+/--
+@ +3:14...27
+error: Triton 3.7.1 has no function `tl.mean`
+-/
+#guard_msgs (positions := true) in
+example (X : RegionName) (A : Nat) : ComputeKernel := with_triton_signature signature in triton {
+  if A > 1: x = 2.0
+  tl.store(X, tl.mean(x, 0))
+}
+
+end VeriTile.TritonTest.PastedErrorPlaces

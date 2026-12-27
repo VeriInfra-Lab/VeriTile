@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ScalarInt64StrideWhile
 
 /-! Resolve a zeros constructor's explicit pointer-element dtype from its
@@ -24,7 +25,7 @@ private partial def hasLoad (raw : Syntax) : Bool :=
     | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*)) => Bool.true
     | _ => Bool.false
   found || raw.getArgs.any hasLoad
-private partial def lower (types : List (Name × TSyntax `tritonDType)) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (types : List (Name × TSyntax `tritonDType)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← lower types raw[0]!
   if let `(tritonStmt| $name:ident += $value:tritonExpr) := raw then
     if hasLoad value.raw then
@@ -41,11 +42,9 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let types ← pairs (← mkAppM ``CallSignature.pointers #[profile])
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok text => pure text | .error message => throwError "{message}"
+  let source ← BodyReader.normalized raw
   let source := PythonCallSyntax.normalize (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body | .error message => throwError "{message}"
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $body:tritonStmt* }) := (← liftMacroM (lower types parsed)) | throwError "complete body required"
   let source := "{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}"
   let stx := stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) (Syntax.atom raw.getHeadInfo source))

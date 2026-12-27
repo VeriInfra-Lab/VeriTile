@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.LoopJitFunctions
 
@@ -15,7 +16,7 @@ private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes]
   else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x=>x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
@@ -91,9 +92,7 @@ private def renderPython (raw : Syntax) : String := Id.run do
   return out
 
 private def sourceText (raw : Syntax) : TermElabM String :=
-  match RawSourceText.normalize raw.getAtomVal with
-  | .ok source => pure source
-  | .error message => throwErrorAt raw "{message}"
+  BodyReader.normalized raw
 
 private def simpleName (name : Name) : Bool :=
   name.isStr && name.getPrefix.isAnonymous &&
@@ -105,9 +104,7 @@ private partial def firstChoice (raw : Syntax) : Syntax :=
 private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
   let text := PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let raw ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
-    | .ok body => pure body
-    | .error message => throwError "{message}"
+  let raw ← BodyReader.readWritten .missing text
   let `(lowered_triton { $stmts:tritonStmt* }) := raw | throwError "expected a complete JIT body"
   return stmts.map fun stmt=>⟨firstChoice stmt.raw⟩
 
@@ -123,7 +120,7 @@ private def assignment? (stmt : TSyntax `tritonStmt) : Option (Ident × TSyntax 
   | `(tritonStmt| $id:ident : tl.constexpr = $value:tritonExpr) => some (id,value,Bool.true)
   | _ => none
 
-private partial def checkExpression (bound : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def checkExpression (bound : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if raw.getKind==choiceKind then return ← checkExpression bound raw[0]!
   if raw.isAtom && raw.getAtomVal.contains '$' then
     throwErrorAt raw "Lean expressions cannot occur in a pasted JIT helper"
@@ -321,11 +318,11 @@ private def expand (f : Function) (constants used : List Name)
     result:=result.push (← `(tritonStmt| $destination:ident = $value:ident))
   return result
 
-private partial def noEscapes (functions : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def noEscapes (functions : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if (ids raw).any functions.contains then
     throwErrorAt raw "JIT helpers may occur only in direct, plain assignments"
 
-private partial def immutableArguments (constants : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def immutableArguments (constants : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args:=raw.getArgs.toList
   if args.head?.any (·.isIdent) then
     if let some i:=args.findIdx? (fun x=>x.isAtom &&
@@ -442,7 +439,7 @@ private partial def lowerElements (values : List (Name × Syntax)) (raw : Syntax
         found:=Bool.true
     unless found do throwError "element dtype query needs an immutable statically typed pointer: {pointer}"
   lowered:=lowered.map fun stmt=>(⟨lowerElements elements stmt.raw⟩ : TSyntax `tritonStmt)
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n"
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n"
     (lowered.toList.map (renderPython ·.raw))++"\n}")
   let base:=mkNode ``CallSignature.withCall
     #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],raw]

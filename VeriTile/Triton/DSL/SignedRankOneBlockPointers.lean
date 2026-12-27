@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ConditionalPureJitFunctions
 
 /-! Rank-one block pointers with signed strides and allocation-relative bases.
@@ -25,7 +26,7 @@ private partial def listValues (e : Expr) : TermElabM (List Expr) := do
 private def textValue (e : Expr) : TermElabM String := do
   let .lit (.strVal text) ← whnf e | throwError "parameter name must be literal"
   return text
-private partial def immutable (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def immutable (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let reject (name : Ident) : TermElabM Unit := do
     if names.contains name.getId.eraseMacroScopes then
       throwError "queried block-pointer parameters must remain immutable"
@@ -80,7 +81,7 @@ private def checkBoundary (constants : List Name) (kwarg : TSyntax `tritonMemKwa
     return
   throwError "rank-one boundary check must select axis zero"
 
-private partial def expression (constants pointers : List Name) (blocks : Blocks) (raw : Syntax) : TermElabM Syntax := do
+private partial def expression (constants pointers : List Name) (blocks : Blocks) (raw : Syntax) : TermElabM Syntax := withRef raw do
   if let `(tritonExpr| $callee:ident($target:tritonExpr)) := raw then
     let name := callee.getId.eraseMacroScopes.toString
     if name.endsWith ".to" then
@@ -112,7 +113,7 @@ private partial def expression (constants pointers : List Name) (blocks : Blocks
   return raw.setArgs (← raw.getArgs.mapM (expression constants pointers blocks))
 
 private abbrev Functions := List (Name × Name × Syntax)
-private partial def substitute (parameter : Name) (argument : Ident) (raw : Syntax) : MacroM Syntax := do
+private partial def substitute (parameter : Name) (argument : Ident) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == choiceKind then return ← substitute parameter argument raw[0]!
   if raw.isIdent && raw.getId.eraseMacroScopes == parameter then return argument.raw
   let raw := raw.setArgs (← raw.getArgs.mapM (substitute parameter argument))
@@ -232,10 +233,8 @@ private partial def lower (functions : Functions) (used pointers constants : Lis
     return (← textValue e).toName
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw := prepared.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => pure parsed | .error message => throwError "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete block-pointer caller"
   immutable (pointers++constants) parsed
   let mut offsets := []
@@ -302,7 +301,7 @@ private def pointerTarget? (formats : List (Name × TSyntax `tritonDType))
   formats.lookup (text.dropEnd suffix.length).toString.toName
 
 private partial def typedCasts (formats : List (Name × TSyntax `tritonDType))
-    (raw : Syntax) : MacroM (Syntax × Bool) := do
+    (raw : Syntax) : MacroM (Syntax × Bool) := withRef raw do
   if let `(tritonExpr| $method:ident($target:tritonExpr)) := raw then
     if let .str receiver "to" := method.getId.eraseMacroScopes then
       if let `(tritonExpr| $name:ident) := target then

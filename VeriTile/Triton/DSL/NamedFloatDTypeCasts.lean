@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.FloatDTypeConstants
 
 /-! Optional named FloatDType cast adapter, including load receivers.
@@ -19,7 +20,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == choiceKind then return ← lower values raw[0]!
   -- Expose cdiv's exact standard-library expression so signed-range
   -- inference also sees its operands; no integer narrowing is introduced.
@@ -71,7 +72,7 @@ private partial def lower (values : List (Name × TSyntax `tritonDType)) (raw : 
 
 /-- Reject an unhandled dtype value instead of letting a generic source-call
 fallback erase its cast. Keyword names such as dtype= remain ordinary keys. -/
-private partial def noDTypeValues (names : List Name) (raw : Syntax) : MacroM Unit := do
+private partial def noDTypeValues (names : List Name) (raw : Syntax) : MacroM Unit := withRef raw do
   if raw.isIdent && names.contains raw.getId.eraseMacroScopes then
     Macro.throwErrorAt raw "a FloatDType constexpr may occur only in a supported cast dtype position"
   let args:=raw.getArgs
@@ -107,12 +108,10 @@ def elaborateInvocation : TermElab := fun stx expected => do
     if ← isDefEq (← inferType value) (mkConst ``FloatDType) then types:=types++[(name.toName,value)]
   if types.isEmpty then return ← PythonShapeTuples.elaborateInvocation stx expected
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw source
   let rec specialize (todo : List (Name × Expr))
       (values : List (Name × TSyntax `tritonDType)) : TermElabM Expr := do
     match todo with

@@ -6,6 +6,7 @@ Macro-time dtype, shape, and environment helpers for Triton DSL expansion.
 
 import VeriTile.Triton.Core
 import VeriTile.Triton.DSL.Syntax
+import VeriTile.Triton.DSL.ErrorText
 
 open Lean
 
@@ -102,11 +103,11 @@ def DInfo.floatProof : DInfo → MacroM (TSyntax `term)
   | .bf16 => `(FloatDType.bf16)
   | .f8e4 => `(FloatDType.f8e4)
   | .f8e5 => `(FloatDType.f8e5)
-  | .int | .int8 | .int32 => Macro.throwError "tl.cast: signed integer casts are not modeled yet"
-  | .nat => Macro.throwError "tl.cast: Nat casts are not modeled yet"
-  | .bool => Macro.throwError "tl.cast: Bool casts are not supported"
-  | .ptr => Macro.throwError "tl.cast: pointer casts are not supported"
-  | .blockPtr => Macro.throwError "tl.cast: block pointer casts are not supported"
+  | .int | .int8 | .int32 => Macro.throwError "a floating-point type is needed here, got a signed integer"
+  | .nat => Macro.throwError "a floating-point type is needed here, got a nonnegative integer"
+  | .bool => Macro.throwError "a floating-point type is needed here, got a Bool"
+  | .ptr => Macro.throwError "a floating-point type is needed here, got a pointer"
+  | .blockPtr => Macro.throwError "a floating-point type is needed here, got a block pointer"
   | .floatVar name => pure ⟨mkIdent (Name.mkSimple name)⟩
 
 def SInfo.term : SInfo → MacroM (TSyntax `term)
@@ -130,7 +131,7 @@ def DInfo.numericProof : DInfo → MacroM (TSyntax `term)
   | .int32 => Macro.throwError "arithmetic: int32 storage width must be erased before integer arithmetic"
   | .nat => `(NumericDType.nat)
   | .bool => Macro.throwError "arithmetic on Bool values is not supported"
-  | .ptr => Macro.throwError "arithmetic on pointer values is not supported; use pointer + Nat offset"
+  | .ptr => Macro.throwError "arithmetic on pointer values is not supported; write pointer + integer offset"
   | .blockPtr => Macro.throwError "arithmetic on block pointers is not supported; use tl.advance"
   | .floatVar name => do
       let t : TSyntax `term := ⟨mkIdent (Name.mkSimple name)⟩
@@ -141,7 +142,7 @@ def DInfo.integralProof : DInfo → MacroM (TSyntax `term)
   | .int8 => Macro.throwError "integer arithmetic: int8 storage width must be erased first"
   | .int32 => Macro.throwError "integer arithmetic: int32 storage width must be erased first"
   | .nat => `(IntegralDType.nat)
-  | .real => Macro.throwError "integer division/remainder on Real values is not supported"
+  | .real => Macro.throwError "integer division/remainder on floating values is not supported"
   | .fp32 => Macro.throwError "integer division/remainder on floating values is not supported"
   | .fp16 => Macro.throwError "integer division/remainder on floating values is not supported"
   | .bf16 => Macro.throwError "integer division/remainder on floating values is not supported"
@@ -188,10 +189,10 @@ def expandDType : TSyntax `tritonDType → MacroM DInfo
   | `(tritonDType| storage_dtype($name:ident)) => pure (.floatVar name.getId.eraseMacroScopes.toString)
   | `(tritonDType| OUT_DTYPE) => pure (.floatVar "out_dtype")
   | `(tritonDType| DTYPE) => pure (.floatVar "dtype")
-  | _ => Macro.throwUnsupported
+  | dt => ErrorText.unsupported dt.raw "type"
 
-def expandDTypeIdent (name : Name) : MacroM DInfo :=
-  match name.toString with
+def expandDTypeIdent (name : Ident) : MacroM DInfo :=
+  match name.getId.toString with
   | "tl.float64" => pure .real
   | "tl.float32" => pure .fp32
   | "tl.float16" => pure .fp16
@@ -207,15 +208,15 @@ def expandDTypeIdent (name : Name) : MacroM DInfo :=
   | "tl.uint16" => pure .nat
   | "tl.uint32" => pure .nat
   | "tl.uint64" => pure .nat
-  | _ => Macro.throwUnsupported
+  | _ => ErrorText.unsupported name.raw "type"
 
 def expandDTypeExpr : TSyntax `tritonExpr → MacroM DInfo
   | `(tritonExpr| tl.float64) => pure .real
   | `(tritonExpr| tl.float32) => pure .fp32
   | `(tritonExpr| tl.float16) => pure .fp16
   | `(tritonExpr| tl.bfloat16) => pure .bf16
-  | `(tritonExpr| $name:ident) => expandDTypeIdent name.getId
-  | _ => Macro.throwUnsupported
+  | `(tritonExpr| $name:ident) => expandDTypeIdent name
+  | e => ErrorText.unsupported e.raw "type"
 
 /-- Numerical casts retain the existing mathematical integer model. Only a
 storage declaration/load supplies native integer-width provenance. -/
@@ -257,7 +258,7 @@ def lookupEnv (env : Env) (name : String) : MacroM (DInfo × SInfo) := do
     Macro.throwError ("`" ++ name ++ "` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it")
   match env.find? (fun entry => entry.1 == name) with
   | some (_, dtype, shape, _) => pure (dtype, shape)
-  | none => Macro.throwError ("unknown Triton identifier `" ++ name ++ "`")
+  | none => Macro.throwError ("`" ++ name ++ "` is not defined")
 
 /-- The key of the fact entry placed directly in front of a variable's entry
 when the variable was read from `tl.uint32` storage. No identifier has this
@@ -549,13 +550,43 @@ def lookupComputeDType? (env : Env) (name : String) : Option DInfo :=
   | some (_, _, _, computeDType?) => computeDType?
   | none => none
 
+/-- The type of a value as an error message names it. -/
+def DInfo.shown : DInfo → String
+  | .real => "a float"
+  | .fp32 => "a tl.float32 value"
+  | .fp16 => "a tl.float16 value"
+  | .bf16 => "a tl.bfloat16 value"
+  | .f8e4 => "a tl.float8e4nv value"
+  | .f8e5 => "a tl.float8e5 value"
+  | .int => "a signed integer"
+  | .int8 => "a tl.int8 value"
+  | .int32 => "a tl.int32 value"
+  | .nat => "a nonnegative integer"
+  | .bool => "a Bool"
+  | .ptr => "a pointer"
+  | .blockPtr => "a block pointer"
+  | .floatVar _ => "a value of the kernel's own float type"
+
+/-- A shape as an author writes it. -/
+def SInfo.shown : SInfo → String
+  | .dims [] => "a scalar"
+  | .dims ds => "[" ++ ", ".intercalate (ds.map fun d => ErrorText.shown d.raw) ++ "]"
+
 def ensureDType (expected actual : DInfo) (ctx : String) : MacroM Unit := do
   unless expected == actual do
-    Macro.throwError (ctx ++ ": dtype mismatch")
+    Macro.throwError s!"{ctx}: {expected.shown} is needed here, got {actual.shown}"
+
+/-- Two operands that must have one type. -/
+def ensureSameDType (a b : DInfo) (ctx : String) : MacroM Unit := do
+  unless a == b do
+    Macro.throwError s!"{ctx}: {a.shown} does not combine with {b.shown}"
 
 def ensureShape (expected actual : SInfo) (ctx : String) : MacroM Unit := do
   unless expected.eq actual do
-    Macro.throwError (ctx ++ ": shape mismatch")
+    let text := match expected with
+      | .dims [] => s!"a scalar is needed here, got a tensor of shape {actual.shown}"
+      | _ => s!"the shape is {actual.shown}, and {expected.shown} is needed here"
+    Macro.throwError s!"{ctx}: {text}"
 
 /-- Recognize a dim term as the literal `1`, tolerating common syntactic
 wrappings (`1`, `(1)`, `(1 : Nat)`, `((1 : Nat))`, ...) so that unit-dim
@@ -588,27 +619,27 @@ def checkTensorNumel (ctx : String) (shape : SInfo) : MacroM Unit := do
 
 def broadcastTerm (a b : SInfo) (ctx : String) :
     MacroM (TSyntax `term × SInfo) := do
-  let out ← broadcastTermCore a b ctx
+  let out ← broadcastTermCore a b
   checkTensorNumel ctx out.2
   return out
 where
-  broadcastTermCore (a b : SInfo) (ctx : String) :
+  broadcastTermCore (left right : SInfo) :
     MacroM (TSyntax `term × SInfo) := do
-  match a, b with
+  match left, right with
   | SInfo.dims [], SInfo.dims [] => pure (← `(Broadcast.nil), SInfo.dims [])
-  | SInfo.dims [], SInfo.dims (_ :: _) => pure (← `(Broadcast.scalarL), b)
-  | SInfo.dims (_ :: _), SInfo.dims [] => pure (← `(Broadcast.scalarR), a)
+  | SInfo.dims [], SInfo.dims (_ :: _) => pure (← `(Broadcast.scalarL), right)
+  | SInfo.dims (_ :: _), SInfo.dims [] => pure (← `(Broadcast.scalarR), left)
   | SInfo.dims (ad :: ads), SInfo.dims (bd :: bds) =>
       if (ad :: ads).length < (bd :: bds).length then
-        let (subBc, subShape) ← broadcastTermCore (SInfo.dims (ad :: ads)) (SInfo.dims bds) ctx
+        let (subBc, subShape) ← broadcastTermCore (SInfo.dims (ad :: ads)) (SInfo.dims bds)
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.leadL $subBc), SInfo.dims (bd :: outRest))
       else if (ad :: ads).length > (bd :: bds).length then
-        let (subBc, subShape) ← broadcastTermCore (SInfo.dims ads) (SInfo.dims (bd :: bds)) ctx
+        let (subBc, subShape) ← broadcastTermCore (SInfo.dims ads) (SInfo.dims (bd :: bds))
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.leadR $subBc), SInfo.dims (ad :: outRest))
       else
-      let (subBc, subShape) ← broadcastTermCore (SInfo.dims ads) (SInfo.dims bds) ctx
+      let (subBc, subShape) ← broadcastTermCore (SInfo.dims ads) (SInfo.dims bds)
       if termKey ad == termKey bd then
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.consSame $subBc), SInfo.dims (ad :: outRest))
@@ -619,7 +650,7 @@ where
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.consR $subBc), SInfo.dims (ad :: outRest))
       else
-        Macro.throwError (ctx ++ ": incompatible shapes")
+        Macro.throwError s!"{ctx}: the shapes {a.shown} and {b.shown} do not broadcast"
 
 def coerceShape (e : TSyntax `term) (src target : SInfo) (ctx : String) :
     MacroM (TSyntax `term) := do

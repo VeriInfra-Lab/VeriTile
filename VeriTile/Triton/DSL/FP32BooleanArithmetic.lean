@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonInlineSuites
 
 /-! Numeric Boolean multiplication for straight-line FP32 source. A Boolean
@@ -55,7 +56,7 @@ private partial def kind (types : Types) (source : TSyntax `tritonExpr) : Kind :
     if ka==kb then ka else arithmetic ka kb
   | _ => .unknown
 
-private partial def lower (types : Types) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (types : Types) (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw := raw.setArgs (← raw.getArgs.mapM (lower types))
   if let `(tritonExpr| $a:tritonExpr * $b:tritonExpr) := raw then
     let ka:=kind types a; let kb:=kind types b
@@ -120,13 +121,9 @@ private def render (raw : Syntax) : String := Id.run do
 
 private def prepare (stx : Syntax) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => pure parsed
-    | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected complete FP32 Boolean body"
   let mut types ← initialTypes stx[1]
   let mut body : List Syntax:=[]
@@ -142,7 +139,7 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
     | `(tritonStmt| tl.store($ptr:tritonExpr, $value:tritonExpr, $kwarg:tritonMemKwarg $[, $kwargs:tritonMemKwarg]*)) =>
       body:=body++[← liftMacroM <| lower types statement.raw]
     | _ => throwErrorAt statement "numeric Boolean frontend currently requires straight-line assignments and stores"
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (body.map render)++"\n}")
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (body.map render)++"\n}")
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)
 
 @[term_elab VeriTile.Triton.DSL.CallSignature.withSignature]

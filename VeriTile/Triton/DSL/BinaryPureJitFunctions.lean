@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.PythonShapeTuples
 
@@ -28,9 +29,7 @@ syntax (name := withFunctions) "with_triton_call " term " call_args "
 syntax (name := binaryHelperCall) ident "(" tritonExpr ", " tritonExpr ")" : tritonExpr
 
 private def sourceText (raw : Syntax) : TermElabM String :=
-  match RawSourceText.normalize raw.getAtomVal with
-  | .ok source => pure source
-  | .error message => throwErrorAt raw "{message}"
+  BodyReader.normalized raw
 
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes]
@@ -107,7 +106,7 @@ private partial def substitute (parameter : Name) (argument : Ident) (raw : Synt
   if raw.isIdent && raw.getId.eraseMacroScopes==parameter then argument.raw
   else raw.setArgs (raw.getArgs.map (substitute parameter argument))
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for op in ["=",":=","+=","-=","*=","/=",">>="] do
     if args.head?.any (·.isIdent) then
@@ -180,9 +179,7 @@ private def argumentNames (value : Expr) : TermElabM (List String) := do
   let source := PythonShapeTuples.normalize source
   let text := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
-    | .ok body => pure body
-    | .error message => throwError "{message}"
+  let parsed ← BodyReader.readWritten stx.getArgs.back! text
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete source body"
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let arguments ← argumentNames profile
@@ -234,7 +231,7 @@ private def argumentNames (value : Expr) : TermElabM (List String) := do
       if (tokens stmt).any (fun t => ["if","else","tl.load(","tl.store("].contains t) then
         throwError "pure JIT calls cannot share a statement with conditional expressions or memory operations"
     lowered:=(lowered++prepended).push (⟨body⟩ : TSyntax `tritonStmt)
-  let body := Syntax.atom .none ("{\n"++String.intercalate "\n" (lowered.toList.map (render ·.raw))++"\n}")
+  let body := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (lowered.toList.map (render ·.raw))++"\n}")
   let base := mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],body]
   PythonInlineSuites.elaborateInvocation base expected
 

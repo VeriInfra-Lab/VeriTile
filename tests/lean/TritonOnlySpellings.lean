@@ -31,7 +31,7 @@ def full : ComputeKernel := triton {
 
 /-! `-inf` is the negation of a variable `inf`, as in Python. -/
 
-/-- error: Unknown identifier `inf` -/
+/-- error: `inf` is not defined -/
 #guard_msgs (error) in
 def infinity (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
@@ -119,7 +119,7 @@ def reusedName (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp3
   tl.store(O + tl.arange(0, 2), x + y)
 }
 
-/-- error: expected ')' -/
+/-- error: the DSL expects an argument before `,` in this call of `tl.split` -/
 #guard_msgs (error) in
 def splitAxis : ComputeKernel := triton {
   y = tl.split(tl.zeros([2, 2], tl.float32), 0)

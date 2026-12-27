@@ -445,6 +445,12 @@ An operand of a type that Triton 3.7.1 rejects is rejected here as well
   that make it false Triton does not compile the kernel, and the kernel has no
   execution here.
 
+An error stands at the smallest statement or expression that is wrong, in the
+text the author wrote (`tests/lean/ErrorMessages.lean`). This holds for
+`triton { … }` and for the body of a call, also where a pass writes the body
+anew (`tests/lean/PastedErrorPlaces.lean`). A function that Triton 3.7.1 does
+not have and one that the DSL does not support have different messages.
+
 The types of the arguments and the ports come with the call, not with the
 body; see [Argument types](#argument-types). The passes of the DSL also have
 names of their own, such as `tl.call_signature` and every
@@ -2363,7 +2369,8 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
 | `max`, `min` of more than two values | The builtin is read with two operands. | `max(max(a, b), c)` |
 | `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |
-| `X and c`, `X or c`, `not X` on a pointer; `tl.add(i, X)`; `tl.to_tensor(X)`; `X.to(tl.int64)` | A pointer is a region and an offset, not a number. | `X + i` in place |
+| `X and c`, `X or c`, `not X`, `if X:` on a pointer; `tl.add(i, X)`; `tl.to_tensor(X)`; `X.to(tl.int64)` | A pointer is a region and an offset, not a number. | `X + i` in place |
+| A variable read after an `if` on constexprs that alone assigns it | Triton compiles one kernel for each value of the constexprs and rejects the ones without a value; one Lean definition covers every value. | assign it before the `if` too |
 | `x.shape` and `x.dtype` as a value (`s = x.shape`) | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]`, `x.to(y.dtype)` |
 | `tl.expand_dims` with several axes or `True` as the axis | One axis is inserted at a time. | one call for each axis |
 | `return_indices=True` on an integer tensor | The reduction that returns both results is defined on floating tensors. | `tl.max(i, axis)` and `tl.argmax(i, axis)` |

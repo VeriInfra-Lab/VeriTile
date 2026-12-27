@@ -89,13 +89,13 @@ def oneArgument : ComputeKernel := triton {
   o = tl.arange(4)
 }
 
-/-- error: tl.full: the dimension 3 is not a power of 2: Triton rejects this -/
+/-- error: tensor shape: the dimension 3 is not a power of 2: Triton rejects this -/
 #guard_msgs (error) in
 def oddFull : ComputeKernel := triton {
   z = tl.full([3], 0.0, dtype=tl.float32)
 }
 
-/-- error: tl.full: 2097152 elements exceed Triton's maximum of 1048576: Triton rejects this -/
+/-- error: tensor shape: 2097152 elements exceed Triton's maximum of 1048576: Triton rejects this -/
 #guard_msgs (error) in
 def largeFull : ComputeKernel := triton {
   z = tl.full([1024, 2048], 0.0, dtype=tl.float32)

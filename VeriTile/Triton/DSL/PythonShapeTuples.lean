@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonInlineSuites
 
 /-! Python shape tuples in the first argument of full/zeros/ones. Convert
@@ -88,9 +89,7 @@ def normalize (source : String) : String := Id.run do
 
 private def prepare (stx : Syntax) : TermElabM Syntax := do
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let normalized := normalize source
   if normalized==source then return stx
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++normalized++"\n}")

@@ -289,7 +289,7 @@ def umulhiNarrow (U : RegionName) : ComputeKernel := triton (U : *u8) {
   r = tl.umulhi(u, u)
 }
 
-/-- error: tl.assume condition: shape mismatch -/
+/-- error: tl.assume condition: a scalar is needed here, got a tensor of shape [4] -/
 #guard_msgs in
 def assumeTensor (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
@@ -418,7 +418,7 @@ def wideSumUnsanitized (X : RegionName) : ComputeKernel := triton (X : *i64) {
 /-- A 64-bit result is never checked, so the flag changes nothing. -/
 example (X : RegionName) : wideSumUnsanitized X = wideSum X := rfl
 
-/-- error: sanitize_overflow takes True or False -/
+/-- error: `Maybe` is not defined -/
 #guard_msgs in
 def productMaybe (X : RegionName) : ComputeKernel := triton (X : *u32) {
   x = tl.load(X + tl.arange(0, 4))

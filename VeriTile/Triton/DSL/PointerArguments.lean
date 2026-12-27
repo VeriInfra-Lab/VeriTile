@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonInlineSuites
 
 /-! Allocation-relative pointer values supplied by the caller. The quotation
@@ -35,7 +36,7 @@ private partial def identifiers (raw : Syntax) : List Name :=
 
 /-- Mutated pointer arguments need an SSA binding, rather than repeatedly
 adding the entry offset. Until that binding is supported, refuse such bodies. -/
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some index := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
@@ -48,7 +49,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
       throwErrorAt counter "a loop cannot shadow an offset pointer parameter"
   for arg in raw.getArgs do rejectWrites names arg
 
-private partial def substitute (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := do
+private partial def substitute (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $id:ident) := raw then
     if let some (_, offset) := values.find? (fun p => p.1 == id.getId.eraseMacroScopes) then
       return (← `(tritonExpr| ($id:ident + $($offset:ident)))).raw
@@ -80,14 +81,10 @@ private def elaborate (stx : Syntax) (hasScalars : Bool) (expected : Option Expr
   let pointers ← pointerNames profile
   let offsets := stx[if hasScalars then 8 else 4].getSepArgs
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body
-    | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw source
   let mut bindings : List (Name × Expr) := []
   for binding in offsets do
     let `(tritonCallBinding| $id:ident := $value:term) := binding
@@ -118,7 +115,7 @@ private def elaborate (stx : Syntax) (hasScalars : Bool) (expected : Option Expr
       let `(lowered_triton { $stmts:tritonStmt* }) := body
         | throwError "expected a complete pointer-argument body"
       let text := "{\n" ++ String.intercalate "\n" (stmts.toList.map (render ·.raw)) ++ "\n}"
-      let raw := Syntax.atom .none text
+      let raw := Syntax.atom stx.getArgs.back!.getHeadInfo text
       let base : Syntax := if hasScalars then
         mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],raw]
         else mkNode ``CallSignature.withSignature #[stx[0],stx[1],stx[6],stx[7],raw]

@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 import VeriTile.Triton.DSL.EquivalentCallConstants
 import VeriTile.Triton.DSL.FP32LoadedUpdates
@@ -9,7 +10,7 @@ tracking. It preserves pointer rebinding, nested loops and Python names. -/
 namespace VeriTile.Triton.DSL.PythonBlockAdvances
 open Lean Elab Term
 
-private partial def lower (raw : Syntax) : MacroM Syntax := do
+private partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← lower raw[0]!
   let raw:=raw.setArgs (← raw.getArgs.mapM lower)
   if let `(tritonExpr| tl.advance($pointer:tritonExpr, [$offsets:tritonExpr,*])):=raw then
@@ -35,9 +36,7 @@ private def render (raw : Syntax) : String := Id.run do
 def prepare (stx : Syntax) : TermElabM Syntax := do
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
-    | .ok value=>liftMacroM (lower value)
-    | .error message=>throwErrorAt raw "{message}"
+  let parsed ← liftMacroM (lower (← BodyReader.readWritten raw (BodyReader.statements raw)))
   let parsed ← EquivalentCallConstants.prepare stx parsed
   let parsed ← FP32LoadedUpdates.prepare stx parsed
   let parsed ← VerifiedStaticAssertions.prepare stx parsed

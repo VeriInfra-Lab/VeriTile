@@ -123,7 +123,7 @@ def isLabel (args : Array Syntax) (i : Nat) : Bool :=
 than the kernel operations, and give a name of type `Int` or `ℝ` its type; a
 bare name is a `Nat` to the rest of the expansion. A Lean term in `$( … )` is
 no kernel expression and stays as it is. -/
-partial def evaluate (kinds : List (String × Kind)) (raw : Syntax) : MacroM Syntax := do
+partial def evaluate (kinds : List (String × Kind)) (raw : Syntax) : MacroM Syntax := withRef raw do
   let parts (args : Array Syntax) : MacroM (Array Syntax) := do
     if args.any fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "$(" then return args
     let mut out := #[]

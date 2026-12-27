@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 import VeriTile.Triton.DSL.StaticRanges
 
@@ -26,7 +27,7 @@ private partial def choose (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then choose raw[0]!
   else raw.setArgs (raw.getArgs.map choose)
 
-private partial def expression (aliases : List Name) (raw : Syntax) : MacroM Syntax := do
+private partial def expression (aliases : List Name) (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw := raw.setArgs (← raw.getArgs.mapM (expression aliases))
   if let `(tritonExpr| $left:tritonExpr + $right:tritonExpr) := raw then
     if pointer aliases left then
@@ -97,14 +98,12 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
       let .lit (.strVal name) := name | throwError "pointer names must be literal"
       aliases := Name.mkSimple name :: aliases
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
   let parserEnv := Parser.parserExtension.activateScoped (← getEnv)
     `VeriTile.Triton.DSL.StaticRanges
-  let parsed ← match Parser.runParserCategory parserEnv `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw source (environment? := parserEnv)
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "complete source body required"
   let stmts ← liftMacroM (lower aliases stmts)
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"

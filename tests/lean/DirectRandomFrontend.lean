@@ -67,7 +67,7 @@ def nestedLoads (Seeds C0 C1 C2 C3 : Region .int) : ComputeKernel :=
 theorem tuple_metadata_preserves_all_five_load_inputs (Seeds C0 C1 C2 C3 : Region .int) :
     (nestedLoads Seeds C0 C1 C2 C3).inputs = [Seeds, C0, C1, C2, C3] := rfl
 
-/-- error: tl.philox: seed requires an explicit supported source integer profile -/
+/-- error: tl.philox: seed has no known integer type; state it in the header, `triton (seed : i32 := value) { … }` -/
 #guard_msgs in
 def unknownSeed (seed : Int) : ComputeKernel := triton {
   seed_arg = seed
@@ -195,7 +195,7 @@ theorem actual_source_mixed_shapes (seed offset : Int) (BLOCK : Nat)
       [some (.real, [BLOCK], "r0"), some (.real, [BLOCK], "r1"),
        some (.real, [BLOCK], "r2"), some (.real, [BLOCK], "r3")] := rfl
 
-/-- error: uint_to_uniform_float: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
+/-- error: `uint_to_uniform_float` is not defined; a helper function is given to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def unboundHelper : ComputeKernel := triton {
   random = uint_to_uniform_float(tl.cast(0, tl.uint32))
@@ -208,7 +208,7 @@ def reboundHelper : ComputeKernel := lowered_triton {
   helper = 0
 }
 
-/-- error: helper: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
+/-- error: `helper` is not defined; a helper function is given to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def singleBranchHelper (choose : Bool) : ComputeKernel := lowered_triton {
   if $((choose : Bool)) {
@@ -217,7 +217,7 @@ def singleBranchHelper (choose : Bool) : ComputeKernel := lowered_triton {
   random = helper(tl.cast(0, tl.uint32))
 }
 
-/-- error: helper: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
+/-- error: `helper` is not defined; a helper function is given to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def loopShadowedHelper : ComputeKernel := lowered_triton {
   tl.source_helper helper = tl.uint_to_uniform_float

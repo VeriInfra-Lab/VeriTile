@@ -24,7 +24,7 @@ def direct (output : RegionName) (M N : Nat) : ComputeKernel :=
   }
 theorem receiver_shape_exact (output : RegionName) (M N : Nat) : copied output M N=direct output M N := by rfl
 #axiomsClean receiver_shape_exact
-/-- error: broadcast shape receiver must have a preceding assignment -/
+/-- error: `missing` is not defined -/
 #guard_msgs in
 example (output : RegionName) (M N : Nat) : ComputeKernel :=
   with_triton_call profile call_args [] in triton {

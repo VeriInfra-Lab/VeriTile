@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonInlineSuites
 
 /-! Caller-side presence of nullable pointer arguments. The pasted body retains
@@ -35,7 +36,7 @@ private partial def identifiers (raw : Syntax) : List Name :=
 
 /-- Mutated pointer arguments need an SSA binding, rather than repeatedly
 adding the entry offset. Until that binding is supported, refuse such bodies. -/
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some index := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
@@ -56,7 +57,7 @@ private def guard? (raw : Syntax) : Option (Name × Bool) :=
   | _ => none
 
 private partial def substitute (values : List (Name × Ident)) (present : List Name)
-    (raw : Syntax) : MacroM Syntax := do
+    (raw : Syntax) : MacroM Syntax := withRef raw do
   if let some (name,positive) := guard? raw then
     let some (_, bound) := values.find? (fun p => p.1 == name)
       | Macro.throwErrorAt raw "None guard requires a reviewed optional pointer parameter"
@@ -86,7 +87,7 @@ private partial def substitute (values : List (Name × Ident)) (present : List N
 /-- A known caller presence selects the dtype of an assignment expression.
 Both arms have already passed the nullable-use checker before specialization.
 Unknown presence and ordinary statement suites retain their original control. -/
-private partial def specializeKnownAssignment (presence : List Name) (raw : Syntax) : TermElabM Syntax := do
+private partial def specializeKnownAssignment (presence : List Name) (raw : Syntax) : TermElabM Syntax := withRef raw do
   if let `(tritonStmt| if $condition:tritonExpr {
       $a:ident = $yes:tritonExpr
     } else {
@@ -130,14 +131,10 @@ private def elaborate (stx : Syntax) (hasScalars : Bool) (expected : Option Expr
   let pointers ← pointerNames profile
   let offsets := stx[if hasScalars then 8 else 4].getSepArgs
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body
-    | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw source
   let mut bindings : List (Name × Expr) := []
   for binding in offsets do
     let `(tritonCallBinding| $id:ident := $value:term) := binding
@@ -169,7 +166,7 @@ private def elaborate (stx : Syntax) (hasScalars : Bool) (expected : Option Expr
       let `(lowered_triton { $stmts:tritonStmt* }) := body
         | throwError "expected a complete pointer-argument body"
       let text := "{\n" ++ String.intercalate "\n" (stmts.toList.map (render ·.raw)) ++ "\n}"
-      let raw := Syntax.atom .none text
+      let raw := Syntax.atom stx.getArgs.back!.getHeadInfo text
       let base : Syntax := if hasScalars then
         mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],raw]
         else mkNode ``CallSignature.withSignature #[stx[0],stx[1],stx[6],stx[7],raw]

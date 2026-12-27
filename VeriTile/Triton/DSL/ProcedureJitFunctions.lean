@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.FiniteNatJitFunctions
 import VeriTile.Triton.DSL.SignedCallRanges
@@ -48,7 +49,7 @@ private def render (raw : Syntax) : String := Id.run do
   return out
 private partial def first (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then first raw[0]! else raw.setArgs (raw.getArgs.map first)
-private partial def normalizeRanges (raw : Syntax) : MacroM Syntax := do
+private partial def normalizeRanges (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=first raw
   let raw:=raw.setArgs (← raw.getArgs.mapM normalizeRanges)
   match raw with
@@ -73,8 +74,7 @@ private def prepare (source : String) : TermElabM (Array (TSyntax `tritonStmt)) 
   let prepared ← PythonFullConstructors.prepareSource (base.raw.setArgs
     (base.raw.getArgs.set! (base.raw.getArgs.size-1) raw))
   let raw:=prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
-    | .ok body=>pure body | .error message=>throwError "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete procedure body required"
   return ← body.mapM (fun statement=>return ⟨← liftMacroM (normalizeRanges statement.raw)⟩)
 private def emptyReturn (statement : TSyntax `tritonStmt) : Bool :=
@@ -82,7 +82,7 @@ private def emptyReturn (statement : TSyntax `tritonStmt) : Bool :=
   | `(tritonStmt| return $values:tritonExpr,*)=>values.getElems.isEmpty
   | _=>Bool.false
 
-private partial def checkExpr (bound : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def checkExpr (bound : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if raw.isAtom && raw.getAtomVal.contains '$' then throwErrorAt raw "Lean expressions cannot occur in a source procedure"
   if raw.isIdent then
     let name:=raw.getId.eraseMacroScopes
@@ -280,7 +280,7 @@ def elaborateInstance : TermElab := fun stx expected=>do
         arguments:=arguments.push (← `(tritonCallBinding| $name:ident := $name:ident))
       let base ← `(with_triton_call $profile:term call_args [$arguments,*] in triton {})
       let (body,_) ← liftMacroM (captureTuples (f.body.toList.flatMap (ids ∘ TSyntax.raw)) 0 f.body)
-      let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (body.toList.map (render ∘ TSyntax.raw))++"\n}")
+      let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (body.toList.map (render ∘ TSyntax.raw))++"\n}")
       elabTerm (base.raw.setArgs (base.raw.getArgs.set! (base.raw.getArgs.size-1) raw)) expected
   bind values
 

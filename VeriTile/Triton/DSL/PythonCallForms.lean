@@ -1,5 +1,5 @@
 import VeriTile.Triton.DSL.Syntax
-import VeriTile.Triton.DSL.PythonSyntaxText
+import VeriTile.Triton.DSL.ErrorText
 
 /-! Calls of `triton.language` functions with the arguments spelled as Python
 allows: by keyword (`tl.exp(x=a)`), keyword parameters by position
@@ -228,10 +228,10 @@ private def canonical (raw : Syntax) : TermElabM Syntax := do
   let some text := text? | return raw
   match Parser.runParserCategory (← getEnv) `tritonExpr text with
   | .ok parsed => return PythonSyntaxText.relocate raw parsed
-  | .error message => throwErrorAt raw "{message}"
+  | .error _ => throwErrorAt raw "the DSL does not support this call: `{ErrorText.shown raw}`"
 
 /-- Rewrite every such call inside a statement. -/
-partial def lower (raw : Syntax) : TermElabM Syntax := do
+partial def lower (raw : Syntax) : TermElabM Syntax := withRef raw do
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
   let raw := raw.setArgs (← raw.getArgs.mapM lower)
   -- `x.to(dtype=t)` is `x.to(t)`.
@@ -246,7 +246,7 @@ partial def lower (raw : Syntax) : TermElabM Syntax := do
         if let some ("dtype", value) := keyword? (PythonSyntaxText.render argument) then
           match Parser.runParserCategory (← getEnv) `tritonExpr (callee ++ "(" ++ value ++ ")") with
           | .ok parsed => return PythonSyntaxText.relocate raw parsed
-          | .error message => throwErrorAt raw "{message}"
+          | .error _ => throwErrorAt raw "the DSL does not support this call: `{ErrorText.shown raw}`"
   let raw ← canonical raw
   unless isCall raw do return raw
   let category := match raw.getKind with
@@ -258,9 +258,9 @@ partial def lower (raw : Syntax) : TermElabM Syntax := do
       match Parser.runParserCategory (← getEnv) category text with
       | .ok parsed =>
           if isCall parsed then
-            throwErrorAt raw "the call `{text}` has an argument the DSL does not read there"
+            throwErrorAt raw "the DSL does not support an argument of this call: `{ErrorText.shown raw}`"
           return PythonSyntaxText.relocate raw parsed
-      | .error message => throwErrorAt raw "{message}"
+      | .error _ => throwErrorAt raw "the DSL does not support this call: `{ErrorText.shown raw}`"
 
 end PythonCallForms
 end VeriTile.Triton.DSL

@@ -183,7 +183,9 @@ example (X Y : RegionName) : ∃ body, (accumulate X Y).surfaceBody[2]? = some (
 
 /- A count that is not a literal cannot be unrolled, so a precision change
 in the body is rejected. -/
-/-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (X Y : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   a = tl.load(X)
