@@ -158,6 +158,7 @@ def Op.Closed : Op dtype shape → Prop
   | .makeBlockPtrDyn _ _ _ _ _ _ => False
   | .makeBlockPtrDynOffsets _ _ _ _ _ _ => False
   | .makeBlockPtrDynMetadata _ _ _ _ _ _ => False
+  | .makeBlockPtrDynShape _ _ _ _ _ _ => False
   | .advanceBlockPtr _ _ => False
   | .advanceBlockPtrDyn _ _ => False
   | .load _ _ _ _ => False
@@ -310,6 +311,10 @@ def Op.ShapesValid : Op dtype shape → Prop
       (TileShape.TritonValid (Op.shapeOf base) ∧ base.ShapesValid) ∧ ∀ off ∈ offsets, (TileShape.TritonValid (Op.shapeOf off) ∧ off.ShapesValid)
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       (TileShape.TritonValid (Op.shapeOf base) ∧ base.ShapesValid) ∧ (∀ stride ∈ strides,(TileShape.TritonValid (Op.shapeOf stride) ∧ stride.ShapesValid)) ∧
+        ∀ off ∈ offsets,(TileShape.TritonValid (Op.shapeOf off) ∧ off.ShapesValid)
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      (TileShape.TritonValid (Op.shapeOf base) ∧ base.ShapesValid) ∧ (∀ extent ∈ shape, (TileShape.TritonValid (Op.shapeOf extent) ∧ extent.ShapesValid)) ∧
+        (∀ stride ∈ strides,(TileShape.TritonValid (Op.shapeOf stride) ∧ stride.ShapesValid)) ∧
         ∀ off ∈ offsets,(TileShape.TritonValid (Op.shapeOf off) ∧ off.ShapesValid)
   | .advanceBlockPtr ptr _ => (TileShape.TritonValid (Op.shapeOf ptr) ∧ ptr.ShapesValid)
   | .advanceBlockPtrDyn ptr deltas =>

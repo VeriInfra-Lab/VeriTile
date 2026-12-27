@@ -613,6 +613,13 @@ inductive Op : TileDType → TileShape → Type where
   | makeBlockPtrDynMetadata : (region : RegionName) → (baseOffset : Op .int []) →
                 (parentShape : List Nat) → (blockShape : TileShape) →
                 (strides offsets : List (Op .int [])) → Op .blockPtr blockShape
+  /-- A block pointer with a runtime entry in `shape=`: the parent extents are
+  signed scalar expressions too, evaluated after the base. Triton widens each
+  to int64 and compares a coordinate with it as a signed number, so an extent
+  of zero or below leaves no coordinate in bounds. -/
+  | makeBlockPtrDynShape : (region : RegionName) → (baseOffset : Op .int []) →
+                (parentShape : List (Op .int [])) → (blockShape : TileShape) →
+                (strides offsets : List (Op .int [])) → Op .blockPtr blockShape
   | advanceBlockPtr : Op .blockPtr shape → (offsetDeltas : List Int) → Op .blockPtr shape
   /-- Runtime signed offsets for `tl.advance`; all coordinates must evaluate. -/
   | advanceBlockPtrDyn : Op .blockPtr shape → List (Op .int []) → Op .blockPtr shape

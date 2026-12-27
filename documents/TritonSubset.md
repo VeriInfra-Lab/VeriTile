@@ -1298,6 +1298,11 @@ Supported loads:
 - `bp = tl.make_block_ptr(X, shape=(...), strides=(...), offsets=(...),
   block_shape=(...), order=(...))`, with or without `base=`, by position, and
   with lists. `order` is required, as in Triton.
+  An entry of `shape`, `strides` or `offsets` is a constant or a runtime
+  integer scalar. A runtime entry of `shape` is widened to int64, and a
+  boundary check compares a coordinate with it as a signed number: with an
+  extent of zero or below no coordinate is in bounds
+  (`tests/lean/RuntimeBlockPointerShape.lean`).
 - `bp2 = tl.advance(bp, [deltas...])`
 - `tl.load(bp, boundary_check=[axes...])` and
   `tl.load(bp, boundary_check=[axes...], padding_option="zero")`

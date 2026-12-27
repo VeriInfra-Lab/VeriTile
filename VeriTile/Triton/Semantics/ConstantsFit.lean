@@ -179,6 +179,12 @@ def Op.ConstantsFit : Op dtype shape → Prop
         (∀ stride ∈ strides, stride.ConstantsFit ∧
           stride.ConstantIn (-9223372036854775808) 9223372036854775807) ∧
         ∀ off ∈ offsets, off.ConstantsFit ∧ off.ConstantIn (-2147483648) 2147483647
+  | .makeBlockPtrDynShape _ base parent _ strides offsets =>
+      base.ConstantsFit ∧ (∀ extent ∈ parent, extent.ConstantsFit ∧
+          extent.ConstantIn (-9223372036854775808) 9223372036854775807) ∧
+        (∀ stride ∈ strides, stride.ConstantsFit ∧
+          stride.ConstantIn (-9223372036854775808) 9223372036854775807) ∧
+        ∀ off ∈ offsets, off.ConstantsFit ∧ off.ConstantIn (-2147483648) 2147483647
   | .advanceBlockPtr ptr deltas =>
       ptr.ConstantsFit ∧ ∀ d ∈ deltas, -2147483648 ≤ d ∧ d ≤ 2147483647
   | .advanceBlockPtrDyn ptr deltas =>

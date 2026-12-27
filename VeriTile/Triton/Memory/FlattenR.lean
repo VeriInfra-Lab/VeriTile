@@ -261,6 +261,10 @@ def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op 
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       base.SafeAtR R bounds s ∧ (∀ stride ∈ strides,stride.SafeAtR R bounds s) ∧
         ∀ off ∈ offsets,off.SafeAtR R bounds s
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      base.SafeAtR R bounds s ∧ (∀ extent ∈ shape,extent.SafeAtR R bounds s) ∧
+        (∀ stride ∈ strides,stride.SafeAtR R bounds s) ∧
+        ∀ off ∈ offsets,off.SafeAtR R bounds s
   | .advanceBlockPtr ptr _ => ptr.SafeAtR R bounds s
   | .advanceBlockPtrDyn ptr deltas =>
       ptr.SafeAtR R bounds s ∧ ∀ delta ∈ deltas, delta.SafeAtR R bounds s
@@ -1254,6 +1258,54 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
               | none => rfl
               | some offsetValues =>
                   simp [Tile.bop,NumericDType.add,FlatAlloc.trTile,FlatAlloc.trCarrier,FlatAlloc.addr]
+  | _, _, .makeBlockPtrDynShape r bo ps bs strides offs,s,hms,hok,hu => by
+      simp only [Op.SafeAtR] at hms
+      simp only [Op.FlattenOkR] at hok
+      obtain ⟨hkb,hkshape,hkstrides,hkoffs⟩ := hok
+      obtain ⟨hmb,hmshape,hmstrides,hmoffs⟩ := hms
+      have hshape : ∀ extent ∈ ps,
+          evalOpR R (A.flattenOp extent) (A.flattenState s)=evalOpR R extent s :=
+        fun extent member => by
+          rw [evalOpR_flatten A hd hcov R extent s (hmshape extent member) (hkshape extent member) hu,
+            A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      have hstrides : ∀ stride ∈ strides,
+          evalOpR R (A.flattenOp stride) (A.flattenState s)=evalOpR R stride s :=
+        fun stride member => by
+          rw [evalOpR_flatten A hd hcov R stride s (hmstrides stride member) (hkstrides stride member) hu,
+            A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      have hoffsets : ∀ off ∈ offs,
+          evalOpR R (A.flattenOp off) (A.flattenState s)=evalOpR R off s :=
+        fun off member => by
+          rw [evalOpR_flatten A hd hcov R off s (hmoffs off member) (hkoffs off member) hu,
+            A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      have hattachE : (ps.attach.map fun value => A.flattenOp value.1)=ps.map A.flattenOp := by simp
+      have hattachS : (strides.attach.map fun value => A.flattenOp value.1)=strides.map A.flattenOp := by simp
+      have hattachO : (offs.attach.map fun value => A.flattenOp value.1)=offs.map A.flattenOp := by simp
+      simp only [flattenOp,evalOpR,
+        evalOpR_flatten A hd hcov R bo s hmb hkb hu,
+        A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      cases hbase : evalOpR R bo s with
+      | none => rfl
+      | some base =>
+          rw [hattachE,mapM_data_flattenR R A (A.flattenState s) s ps hshape]
+          cases hextent : ps.mapM (fun extent => do
+              let value ← evalOpR R extent s
+              some (value.data PUnit.unit)) with
+          | none => rfl
+          | some extentValues =>
+              rw [hattachS,mapM_data_flattenR R A (A.flattenState s) s strides hstrides]
+              cases hstride : strides.mapM (fun stride => do
+                  let value ← evalOpR R stride s
+                  some (value.data PUnit.unit)) with
+              | none => rfl
+              | some strideValues =>
+                  rw [hattachO,mapM_data_flattenR R A (A.flattenState s) s offs hoffsets]
+                  cases hoffset : offs.mapM (fun off => do
+                      let value ← evalOpR R off s
+                      some (value.data PUnit.unit)) with
+                  | none => rfl
+                  | some offsetValues =>
+                      simp [Tile.bop,NumericDType.add,FlatAlloc.trTile,FlatAlloc.trCarrier,FlatAlloc.addr]
   | _, _, .advanceBlockPtr p ds, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
