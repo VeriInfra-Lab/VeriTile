@@ -6,6 +6,7 @@ Macro-time dtype, shape, and environment helpers for Triton DSL expansion.
 
 import VeriTile.Triton.Core
 import VeriTile.Triton.DSL.Syntax
+import Mathlib.Tactic.Ring
 
 open Lean
 
@@ -38,18 +39,136 @@ inductive SInfo where
 
 abbrev Env := List (String × DInfo × SInfo × Option DInfo)
 
-/-- `term` without its parentheses and `: Nat` ascriptions, which do not change
-the number that a length stands for. -/
-private partial def bareNat (term : Syntax) : Syntax :=
-  if term.isOfKind ``Lean.Parser.Term.paren then bareNat term[1]
+/-- `term` without the parentheses and `: Nat` ascriptions around it, which do
+not change the number that a length stands for. -/
+private partial def outerNat (term : Syntax) : Syntax :=
+  if term.isOfKind ``Lean.Parser.Term.paren then outerNat term[1]
   else if term.isOfKind ``Lean.Parser.Term.typeAscription &&
-      term[3][0].getId.eraseMacroScopes == ``Nat then bareNat term[1]
-  else match term with
+      term[3][0].getId.eraseMacroScopes == ``Nat then outerNat term[1]
+  else term
+
+/-- `outerNat` at every place inside `term`. -/
+private partial def bareNat (term : Syntax) : Syntax :=
+  match outerNat term with
     | .node info kind args => .node info kind (args.map bareNat)
     | other => other
 
 def termKey (t : TSyntax `term) : String :=
   toString (bareNat t.raw)
+
+/-- A length as a sum of products of names, each product with its coefficient.
+A part that is no sum, product or number counts as a name. No product is listed
+twice and no coefficient is zero, so equal sums have the same entries. -/
+abbrev LengthSum := List (List (String × TSyntax `term) × Int)
+
+namespace LengthSum
+
+private def key (product : List (String × TSyntax `term)) : List String := product.map (·.1)
+
+private def insert (product : List (String × TSyntax `term)) (coefficient : Int) (sum : LengthSum) :
+    LengthSum :=
+  let old := (sum.find? (key ·.1 == key product)).elim 0 (·.2)
+  let rest := sum.filter (key ·.1 != key product)
+  if old + coefficient == 0 then rest else rest ++ [(product, old + coefficient)]
+
+private def constant (n : Nat) : LengthSum := insert [] n []
+
+/-- The number, when no name is left. -/
+def value? : LengthSum → Option Nat
+  | [] => some 0
+  | [([], n)] => if n ≥ 0 then some n.toNat else none
+  | _ => none
+
+private def combine (a b : LengthSum) (scale : Int) : LengthSum :=
+  b.foldl (fun sum (product, n) => insert product (scale * n) sum) a
+
+private def times (a b : LengthSum) : LengthSum :=
+  a.foldl (fun sum (x, n) => b.foldl (fun sum (y, m) =>
+    insert ((x ++ y).toArray.qsort (·.1 < ·.1)).toList (n * m) sum) sum) []
+
+/-- The sum that `length` stands for. -/
+partial def ofTerm (length : TSyntax `term) : LengthSum :=
+  let name : LengthSum := [([(termKey length, length)], 1)]
+  let known (a b : TSyntax `term) (op : Nat → Nat → Nat) : LengthSum :=
+    match (ofTerm a).value?, (ofTerm b).value? with
+    | some x, some y => constant (op x y)
+    | _, _ => name
+  match (⟨outerNat length.raw⟩ : TSyntax `term) with
+  | `($n:num) => constant n.getNat
+  | `($a + $b) => combine (ofTerm a) (ofTerm b) 1
+  | `($a * $b) => times (ofTerm a) (ofTerm b)
+  | `($a - $b) => known a b (· - ·)
+  | `($a / $b) => known a b (· / ·)
+  | `($a % $b) => known a b (· % ·)
+  | `($a ^ $b) =>
+      if ((ofTerm b).value?.getD 65) ≤ 64 then known a b (· ^ ·) else name
+  | `(min $a $b) => known a b min
+  | `(max $a $b) => known a b max
+  | _ => name
+
+/-- `last - first` where that is the same natural number for every value of
+their names: no negative coefficient is left. -/
+def difference? (last first : TSyntax `term) : Option LengthSum :=
+  let difference := combine (ofTerm last) (ofTerm first) (-1)
+  if difference.all (·.2 ≥ 0) then some difference else none
+
+/-- Whether one of `names` is a factor of the sum. -/
+def mentions (sum : LengthSum) (names : String → Bool) : Bool :=
+  sum.any fun (product, _) => product.any fun (_, factor) =>
+    (factor.raw.find? fun node => node.isIdent && names node.getId.eraseMacroScopes.toString).isSome
+
+private def same (a b : LengthSum) : Bool :=
+  a.length == b.length && a.all fun (product, n) =>
+    b.any fun (other, m) => key product == key other && n == m
+
+/-- The sum written as a term. -/
+def term (sum : LengthSum) : MacroM (TSyntax `term) := do
+  let mut out : Option (TSyntax `term) := none
+  for (product, n) in sum do
+    let number : TSyntax `term := ⟨(Syntax.mkNumLit (toString n.toNat)).raw⟩
+    let factors := (if n == 1 && !product.isEmpty then [] else [number]) ++ product.map (·.2)
+    let some first := factors.head? | continue
+    let written ← factors.tail.foldlM (fun acc factor => `($acc * $factor)) first
+    out := some (← match out with
+      | none => pure written
+      | some acc => `($acc + $written))
+  match out with
+  | none => `((0 : Nat))
+  | some t => `(($t : Nat))
+
+end LengthSum
+
+/-- The value of a length made of numbers only. -/
+def lengthValue? (length : TSyntax `term) : Option Nat := (LengthSum.ofTerm length).value?
+
+/-- Two lengths that Lean takes for the same term: written alike, or numbers of
+one value. -/
+def lengthEq (a b : TSyntax `term) : Bool :=
+  termKey a == termKey b || match lengthValue? a, lengthValue? b with
+    | some x, some y => x == y
+    | _, _ => Bool.false
+
+/-- Two lengths that are the same number for every value of their names. -/
+def sameLength (a b : TSyntax `term) : Bool :=
+  termKey a == termKey b || (LengthSum.ofTerm a).same (LengthSum.ofTerm b)
+
+/-- A length as it is shown in a message: without the `: Nat` ascriptions. -/
+partial def lengthText (length : Syntax) : String :=
+  let inner := outerNat length
+  match inner with
+  | .atom _ text => text.trimAscii.toString
+  | .ident _ _ name _ => name.eraseMacroScopes.toString
+  | .node _ _ args =>
+      let part (arg : Syntax) : String :=
+        if arg.isOfKind ``Lean.Parser.Term.paren || arg.isOfKind ``Lean.Parser.Term.typeAscription then
+          if (outerNat arg).getNumArgs > 1 then "(" ++ lengthText arg ++ ")" else lengthText arg
+        else lengthText arg
+      " ".intercalate (args.toList.map part)
+  | .missing => ""
+
+/-- A shape as it is shown in a message. -/
+def SInfo.text : SInfo → String
+  | .dims ds => "(" ++ ", ".intercalate (ds.map fun d => lengthText d.raw) ++ ")"
 
 namespace SInfo
 
@@ -59,13 +178,15 @@ def vec (n : TSyntax `term) : SInfo := .dims [n]
 
 end SInfo
 
-def termListEq : List (TSyntax `term) → List (TSyntax `term) → Bool
-  | [], [] => Bool.true
-  | a :: as, b :: bs => (termKey a == termKey b) && termListEq as bs
-  | _, _ => Bool.false
+private def allLengths (eq : TSyntax `term → TSyntax `term → Bool) : SInfo → SInfo → Bool
+  | .dims a, .dims b => a.length == b.length && (a.zip b).all fun (x, y) => eq x y
 
-def SInfo.eq : SInfo → SInfo → Bool
-  | SInfo.dims a, SInfo.dims b => termListEq a b
+/-- Shapes that Lean takes for the same term (`lengthEq`). -/
+def SInfo.eq : SInfo → SInfo → Bool := allLengths lengthEq
+
+/-- Shapes of the same lengths (`sameLength`). A value of one is written as a
+value of the other with `coerceShape`. -/
+def SInfo.sameLengths : SInfo → SInfo → Bool := allLengths sameLength
 
 def eraseNth {α : Type} : List α → Nat → MacroM (List α)
   | [], _ => Macro.throwError "internal error: eraseNth index out of bounds"
@@ -117,6 +238,13 @@ def SInfo.term : SInfo → MacroM (TSyntax `term)
             let tail ← go rest
             `($d :: $tail)
       go ds
+
+/-- An axis of a tensor of rank `rank`. The proof names the rank, so it does
+not depend on how the shape of the operand is written. -/
+def axisTerm (position rank : Nat) : MacroM (TSyntax `term) := do
+  let position : TSyntax `term := ⟨(Syntax.mkNumLit (toString position)).raw⟩
+  let rank : TSyntax `term := ⟨(Syntax.mkNumLit (toString rank)).raw⟩
+  `((⟨$position, by exact (by decide : ($position : Nat) < $rank)⟩))
 
 def DInfo.numericProof : DInfo → MacroM (TSyntax `term)
   | .real => `(NumericDType.real)
@@ -467,7 +595,7 @@ def bindingTypesAgree (a b : String × DInfo × SInfo × Option DInfo) : Bool :=
   let (_, bd, bsh, bc) := b
   -- Only a `.real` register has more than one Triton type; the compute tag
   -- of any other dtype is not part of it.
-  ash.eq bsh && ad == bd && (ad != .real || ac == bc || ac.isNone || bc.isNone)
+  ash.sameLengths bsh && ad == bd && (ad != .real || ac == bc || ac.isNone || bc.isNone)
 
 def envIsFloatingValue : Env → String → Bool
   | [], _ => Bool.false
@@ -568,33 +696,19 @@ def ensureDType (expected actual : DInfo) (ctx : String) : MacroM Unit := do
     Macro.throwError (ctx ++ ": dtype mismatch")
 
 def ensureShape (expected actual : SInfo) (ctx : String) : MacroM Unit := do
-  unless expected.eq actual do
-    Macro.throwError (ctx ++ ": shape mismatch")
+  unless expected.sameLengths actual do
+    Macro.throwError (ctx ++ ": shape mismatch: " ++ actual.text ++ " where " ++ expected.text ++ " is needed")
 
-/-- Recognize a dim term as the literal `1`, tolerating common syntactic
-wrappings (`1`, `(1)`, `(1 : Nat)`, `((1 : Nat))`, ...) so that unit-dim
-broadcasts fire regardless of how the dim was emitted. -/
-partial def termIsOne (t : TSyntax `term) : Bool :=
-  match t with
-  | `($n:num) => n.getNat == 1
-  | `(($e:term)) => termIsOne e
-  | `(($e:term : $_:term)) => termIsOne e
-  | _ => Bool.false
-
-private partial def dimNatLit? (t : TSyntax `term) : Option Nat :=
-  match t with
-  | `($n:num) => some n.getNat
-  | `(($e:term)) => dimNatLit? e
-  | `(($e:term : $_:term)) => dimNatLit? e
-  | _ => none
+/-- A length whose value is one. -/
+def termIsOne (t : TSyntax `term) : Bool := lengthValue? t == some 1
 
 /-- Triton 3.7.1 rejects a tensor of more than 2^20 elements
-(`TRITON_MAX_TENSOR_NUMEL`). The check applies when every dimension is a
-literal. -/
+(`TRITON_MAX_TENSOR_NUMEL`). The check applies when every dimension has a
+known value. -/
 def checkTensorNumel (ctx : String) (shape : SInfo) : MacroM Unit := do
   match shape with
   | .dims ds =>
-      let numel? := ds.foldl (fun acc d => do let p ← acc; let n ← dimNatLit? d; some (p * n)) (some 1)
+      let numel? := ds.foldl (fun acc d => do let p ← acc; let n ← lengthValue? d; some (p * n)) (some 1)
       if let some numel := numel? then
         if numel > 1048576 then
           Macro.throwError (ctx ++ ": a tensor of " ++ toString numel ++
@@ -623,7 +737,7 @@ where
         | SInfo.dims outRest => pure (← `(Broadcast.leadR $subBc), SInfo.dims (ad :: outRest))
       else
       let (subBc, subShape) ← broadcastTermCore (SInfo.dims ads) (SInfo.dims bds) ctx
-      if termKey ad == termKey bd then
+      if lengthEq ad bd then
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.consSame $subBc), SInfo.dims (ad :: outRest))
       else if termIsOne ad then
@@ -632,8 +746,13 @@ where
       else if termIsOne bd then
         match subShape with
         | SInfo.dims outRest => pure (← `(Broadcast.consR $subBc), SInfo.dims (ad :: outRest))
+      else if sameLength ad bd then
+        match subShape with
+        | SInfo.dims outRest =>
+            pure (← `(Broadcast.consEq (by ring) $subBc), SInfo.dims (bd :: outRest))
       else
-        Macro.throwError (ctx ++ ": incompatible shapes")
+        Macro.throwError (ctx ++ ": incompatible shapes: the lengths `" ++ lengthText ad ++ "` and `" ++
+          lengthText bd ++ "` differ")
 
 def coerceShape (e : TSyntax `term) (src target : SInfo) (ctx : String) :
     MacroM (TSyntax `term) := do
@@ -649,6 +768,18 @@ def coerceShape (e : TSyntax `term) (src target : SInfo) (ctx : String) :
     | _ =>
         let st ← target.term
         `(Op.remap $st (Broadcast.leftIndex $bc) $e)
+
+/-- `coerceShape` for the value and the mask of an atomic at a pointer of shape
+`target`. Triton 3.7.1 (`broadcast_impl_shape`) broadcasts a scalar and a
+tensor of the pointer's rank there. -/
+def coerceAtomicOperand (e : TSyntax `term) (src target : SInfo) (ctx : String) :
+    MacroM (TSyntax `term) := do
+  let .dims source := src
+  let .dims lanes := target
+  unless source.isEmpty || source.length == lanes.length do
+    Macro.throwError (ctx ++ ": a tensor of shape " ++ src.text ++ " for a pointer of shape " ++ target.text ++
+      "; Triton broadcasts only a tensor of the same rank here and rejects this")
+  coerceShape e src target ctx
 
 /-- A length or a count: numbers and constexpr names of the kernel. -/
 partial def natDimTerm (ctx : String) (d : TSyntax `tritonExpr) :

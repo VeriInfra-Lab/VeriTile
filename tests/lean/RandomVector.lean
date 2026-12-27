@@ -242,7 +242,7 @@ private def maskedSourceLoads (k : ComputeKernel) : Nat :=
 theorem masked_loads_keep_unspecified (a b : Region .int) (n : Nat) :
     maskedSourceLoads (vectorMasked a b n) = 2 := rfl
 
-/-- error: tl.rand: vector seeds require the same shape as offsets: shape mismatch -/
+/-- error: tl.rand: vector seeds require the same shape as offsets: shape mismatch: (8) where (16) is needed -/
 #guard_msgs in
 def differentShapes : ComputeKernel := triton {
   seeds = tl.arange(0, 8)
@@ -250,14 +250,14 @@ def differentShapes : ComputeKernel := triton {
   sample = tl.rand(seeds, offsets)
 }
 
-/-- error: tl.rand: vector seeds require the same shape as offsets: shape mismatch -/
+/-- error: tl.rand: vector seeds require the same shape as offsets: shape mismatch: (8) where () is needed -/
 #guard_msgs in
 def expandingOffsets (offset : Int) : ComputeKernel := triton (offsets : i32 := offset) {
   seeds = tl.arange(0, 8)
   sample = tl.rand(seeds, offsets, n_rounds=0)
 }
 
-/-- error: tl.rand: vector seeds require the same shape as offsets: shape mismatch -/
+/-- error: tl.rand: vector seeds require the same shape as offsets: shape mismatch: (1) where (8) is needed -/
 #guard_msgs in
 def singletonVectorBroadcast : ComputeKernel := triton {
   seeds = tl.arange(0, 1)
@@ -265,7 +265,7 @@ def singletonVectorBroadcast : ComputeKernel := triton {
   sample = tl.rand(seeds, offsets)
 }
 
-/-- error: tl.rand: vector seeds require the same shape as offsets: shape mismatch -/
+/-- error: tl.rand: vector seeds require the same shape as offsets: shape mismatch: (8, 1) where (1, 8) is needed -/
 #guard_msgs in
 def twoAxisBroadcast : ComputeKernel := triton {
   seeds = tl.arange(0, 8)[:, None]

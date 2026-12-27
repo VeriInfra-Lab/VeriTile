@@ -244,6 +244,18 @@ theorem evalOpR_of_strict (R : RoundingModel) (md : IntMode) :
         evalOpR_of_strict_list R md strides s l hl, Option.bind_some,
         evalOpR_of_strict_list R md offsets s k hk, Option.bind_some]
       exact hv
+  | _, _, .makeBlockPtrDynShape _ base shape _ strides offsets, s => by
+      intro v hv
+      simp only [evalOpR, Option.bind_eq_bind, Option.pure_def] at hv ⊢
+      obtain ⟨b, hb, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨e, he, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨l, hl, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨k, hk, hv⟩ := Option.bind_eq_some_iff.mp hv
+      rw [evalOpR_of_strict R md base s b hb, Option.bind_some,
+        evalOpR_of_strict_list R md shape s e he, Option.bind_some,
+        evalOpR_of_strict_list R md strides s l hl, Option.bind_some,
+        evalOpR_of_strict_list R md offsets s k hk, Option.bind_some]
+      exact hv
   | _, _, .advanceBlockPtr p _, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .advanceBlockPtrDyn p ds, s => by
       intro v hv

@@ -62,7 +62,7 @@ example : ComputeKernel := lowered_triton {
   a, a, c = triton_helpers.welford(mean, m2, weight, 1, tree=$(selected))
 }
 
-/-- error: welford: shape mismatch -/
+/-- error: welford: shape mismatch: (1, 4) where (1, 2) is needed -/
 #guard_msgs in
 example : ComputeKernel := lowered_triton {
   mean = tl.zeros([1, 2], tl.float32)

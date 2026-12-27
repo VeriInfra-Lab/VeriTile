@@ -43,6 +43,8 @@ macro "strict_safe_arm " ih:term:max ihs:term:max : tactic => `(tactic| (
     | exact $ihs _ _ _ _ _ (by assumption) hs.2
     | exact $ihs _ _ _ _ _ (by assumption) hs.2.1
     | exact $ihs _ _ _ _ _ (by assumption) hs.2.2
+    | exact $ihs _ _ _ _ _ (by assumption) hs.2.2.1
+    | exact $ihs _ _ _ _ _ (by assumption) hs.2.2.2
     | exact $ih _ _ _ _ _ (by assumption) (by assumption)
     | exact $ihs _ _ _ _ _ (by assumption) (by assumption)))
 
@@ -218,6 +220,7 @@ theorem safeOp_mode {α : Type} [Inhabited α] (M : Algebra α) (m n : IntMode)
   | _, _, .makeBlockPtrDyn _ base _ _ _ _, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .makeBlockPtrDynOffsets _ base _ _ _ offsets, s => by strict_safe_arm (safeOp_mode M m n) (safeOffsets_mode M m n)
   | _, _, .makeBlockPtrDynMetadata _ base _ _ strides offsets, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
+  | _, _, .makeBlockPtrDynShape _ base shape _ strides offsets, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .advanceBlockPtr p _, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .advanceBlockPtrDyn p ds, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .load _ (.region region off) .none padding, s => by strict_safe_load (evalOp_agree M m n) (safeOp_mode M m n)

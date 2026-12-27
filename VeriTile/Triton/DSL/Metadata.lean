@@ -299,10 +299,11 @@ private partial def exprRegions (assigned : RegionBindings) :
         $_:ident=($_offsets:tritonExpr,*), $_:ident=($_block:tritonExpr,*))) =>
       exprRegions assigned p
   | `(tritonExpr| tl.make_block_ptr($_:ident=$p:tritonExpr,
-        $_:ident=($_parent:tritonExpr,*), $_:ident=($_strides:tritonExpr,*),
-        $_:ident=($_offsets:tritonExpr,*), $_:ident=($_block:tritonExpr,*),
+        $_:ident=($parent:tritonExpr,*), $_:ident=($strides:tritonExpr,*),
+        $_:ident=($offsets:tritonExpr,*), $_:ident=($_block:tritonExpr,*),
         $_:ident=($_order:num,*))) =>
-      exprRegions assigned p
+      exprRegions assigned p ++ (parent.getElems ++ strides.getElems ++ offsets.getElems).toList.flatMap
+        (exprRegions assigned)
   | `(tritonExpr| tl.advance($p:tritonExpr, [$_deltas:tritonExpr,*])) =>
       exprRegions assigned p
   | `(tritonExpr| tl.advance($p:tritonExpr, $_:ident=($_deltas:tritonExpr,*))) =>

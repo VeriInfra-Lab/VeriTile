@@ -867,7 +867,10 @@ Supported channels:
 
 - `tl.arange(start, end)`.
   It lowers to `start + Op.arange (end - start)`; `tl.arange(0, end)` lowers
-  to `Op.arange end`.
+  to `Op.arange end`. Where the start cancels from a named end, the length is
+  what is left: `tl.arange(n, n + 8)` has 8 lanes and
+  `tl.arange(k * B, (k + 1) * B)` has `B`. The index of a `tl.static_range`
+  loop may stand in both bounds if it cancels in this way.
   A bound is made of numeric literals and constexpr names of type `Nat` with
   `+`, `*`, `//`, `%`, `min`, `max` and `tl.cdiv`.
   As in Triton 3.7.1, literal bounds are rejected when either lies outside
@@ -1117,9 +1120,18 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   binds the two halves of its last axis, which has length 2.
 - Broadcasting is ND and follows the current `Broadcast` witness:
   same dimension, scalar-to-tile, or dimension `1` expanded to the other side.
-  The DSL constructs the broadcast proof syntactically, so equivalent but
-  non-identical dimension expressions may still need to be written in a
-  matching form.
+- Two lengths are the same when both have a value and the values are equal
+  (`16 - 8` and `8`), or when they are the same sum of products of names
+  (`A * B + A` and `A * (1 + B)`); `ring` proves the second kind. A name that
+  is defined outside the kernel is not unfolded, and a subtraction, a division
+  or a remainder of names is compared as it is written
+  (`tests/lean/EqualLengths.lean`).
+- A value and a mask of `tl.store` are broadcast to the shape of the pointer,
+  which never changes. `tl.load` broadcasts the pointer and the mask to each
+  other and then `other` to them; a scalar pointer takes a scalar mask only.
+  An atomic takes a scalar or a tensor of the pointer's rank, and a store
+  through a block pointer a scalar or a tensor of the block's shape. As in
+  Triton 3.7.1, anything else is rejected.
 - Elementwise selection: `tl.where(cond, a, b)`.
   The condition must be `.bool`, the branches must have the same dtype, and
   scalar-to-tile lifting is accepted. Non-scalar operands must already have
@@ -1288,6 +1300,11 @@ Supported loads:
 - `bp = tl.make_block_ptr(X, shape=(...), strides=(...), offsets=(...),
   block_shape=(...), order=(...))`, with or without `base=`, by position, and
   with lists. `order` is required, as in Triton.
+  An entry of `shape`, `strides` or `offsets` is a constant or a runtime
+  integer scalar. A runtime entry of `shape` is widened to int64, and a
+  boundary check compares a coordinate with it as a signed number: with an
+  extent of zero or below no coordinate is in bounds
+  (`tests/lean/RuntimeBlockPointerShape.lean`).
 - `bp2 = tl.advance(bp, [deltas...])`
 - `tl.load(bp, boundary_check=[axes...])` and
   `tl.load(bp, boundary_check=[axes...], padding_option="zero")`
