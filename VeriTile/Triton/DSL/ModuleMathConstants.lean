@@ -102,7 +102,7 @@ def elaborateInvocation : TermElab := fun stx expected=>do
   let raw:=stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed=>pure parsed | .error message=>throwError "{message}"
   rejectWrites (values.map Prod.fst) parsed
   let names : Array (TSyntax `term):=(values.map (fun p=>⟨Syntax.mkStrLit p.1.toString⟩)).toArray

@@ -14,20 +14,19 @@ open VeriTile.Triton
 /-- Changing the original bound registers does not change the remaining
 iterations: the index sequence is -3, -1, 1. -/
 def changingBounds : ComputeKernel := triton {
-  lo = $((-3 : Int))
-  hi = $((2 : Int))
-  stride = $((2 : Nat))
-  total = $((0 : Int))
-  for i in range(lo, hi, stride) {
+  lo = -3
+  hi = 2
+  stride = 2
+  total = 0
+  for i in range(lo, hi, stride):
     total = total + i
-    lo = $((-99 : Int))
-    hi = $((-100 : Int))
-    stride = $((0 : Nat))
-  }
+    lo = -99
+    hi = -100
+    stride = 0
 }
 
 theorem signed_lowering : changingBounds.surfaceBody = [
-    .assign .int [] "lo" (.alg (.constInt (-3))),
+    .assign .int [] "lo" (.alg (.sub .int .nil (.constInt 0) (.constInt 3))),
     .assign .int [] "hi" (.alg (.constInt 2)),
     .assign .nat [] "stride" (.alg (.constNat 2)),
     .assign .int [] "total" (.alg (.constInt 0)),
@@ -35,8 +34,8 @@ theorem signed_lowering : changingBounds.surfaceBody = [
       (.ref .nat [] "stride") [
         .assign .int [] "total" (.alg
           (.intFit IntType.i32 (.add .int .nil (.ref .int [] "total") (.ref .int [] "i")))),
-        .assign .int [] "lo" (.alg (.constInt (-99))),
-        .assign .int [] "hi" (.alg (.constInt (-100))),
+        .assign .int [] "lo" (.alg (.sub .int .nil (.constInt 0) (.constInt 99))),
+        .assign .int [] "hi" (.alg (.sub .int .nil (.constInt 0) (.constInt 100))),
         .assign .nat [] "stride" (.alg (.constNat 0))]] := rfl
 
 noncomputable def realExecution (k : ComputeKernel) (s : BlockState) : Option BlockState :=
@@ -52,7 +51,7 @@ theorem real_keeps_negative_indices (s : BlockState) :
     Except.bind, Except.toOption, pure, bind, Option.bind_some, VeriTile.Triton.exec]
   iterate 8
     all_goals try simp only [stepStmts, stepStmt, VeriTile.Triton.evalOp]
-    all_goals try simp [BlockState.setReg, Tile.bop, Tile.scalar, NumericDType.add,
+    all_goals try simp [BlockState.setReg, Tile.bop, Tile.scalar, NumericDType.add, NumericDType.sub,
       Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta]
     all_goals try rw [stepForRangeIntAux]
 
@@ -128,13 +127,12 @@ theorem fp_body_failure_is_preserved {α : Type} [Inhabited α]
 
 /-- Explicitly signed constexpr bounds use the same signed loop node. -/
 def constantBounds : ComputeKernel := triton {
-  for i in range($((-3 : Int)), $((2 : Int)), $(2)) {
+  for i in range(-3, 2, 2):
     j = i
-  }
 }
 
 theorem signed_constants_lowering : constantBounds.surfaceBody =
-    [.forRangeInt "i" (.constInt (-3)) (.constInt 2) (.constNat 2)
+    [.forRangeInt "i" (.sub .int .nil (.constInt 0) (.constInt 3)) (.constInt 2) (.constNat 2)
       [.assign .int [] "j" (.alg (.ref .int [] "i"))]] := rfl
 
 theorem checker_tracks_signed_index :

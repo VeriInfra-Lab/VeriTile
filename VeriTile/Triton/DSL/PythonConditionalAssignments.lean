@@ -81,10 +81,10 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
   let lines ← (source.splitOn "\n").mapM fun line=>match groupLine line with
     | .ok value=>pure value | .error message=>throwErrorAt raw message
   let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames (String.intercalate "\n" lines)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed=>pure parsed | .error message=>throwErrorAt raw message
   let parsed ← select parsed
-  let `(triton { $body:tritonStmt* }) := parsed | throwError "expected complete conditional source"
+  let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "expected complete conditional source"
   let body ← liftMacroM (RawBodyNestedLoads.lower body.toList)
   let source:=String.intercalate "\n" (body.map (PythonFullConstructors.render ·.raw))
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++source++"\n}")
@@ -156,9 +156,9 @@ private def decrementAliases (stx : Syntax) (profile : Expr) : TermElabM Syntax 
   let raw:=stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source=>pure source | .error message=>throwErrorAt raw message
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed=>pure parsed | .error message=>throwErrorAt raw message
-  let `(triton { $body:tritonStmt* }) := parsed | throwError "expected pointer source"
+  let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "expected pointer source"
   let body ← splitDecrements names body
   let source:=String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++source++"\n}")

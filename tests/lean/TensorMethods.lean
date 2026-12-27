@@ -56,7 +56,7 @@ def logicalMethods (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 }
 
 /--
-error: tl.logical_and: Triton 3.7.1 has no function tl.logical_and; write a.logical_and(b), or a & b on Bool tensors
+error: tl.logical_and: Triton 3.7.1 has no such function; write a.logical_and(b), or a & b on Bool tensors
 -/
 #guard_msgs in
 def logicalFunction (X : RegionName) : ComputeKernel := triton (X : *fp32) {
@@ -65,7 +65,7 @@ def logicalFunction (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 }
 
 /--
-error: tl.logical_not: Triton 3.7.1 has no function tl.logical_not; write `not a`
+error: tl.logical_not: Triton 3.7.1 has no such function; write `not a`
 -/
 #guard_msgs in
 def logicalNotFunction (X : RegionName) : ComputeKernel := triton (X : *fp32) {
@@ -90,7 +90,7 @@ def castBitcast (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 }
 
 /--
-error: tl.bitcast: Triton 3.7.1 has no function tl.bitcast; write tl.cast(x, dtype, bitcast=True) or x.to(dtype, bitcast=True)
+error: tl.bitcast: Triton 3.7.1 has no such function; write tl.cast(x, dtype, bitcast=True) or x.to(dtype, bitcast=True)
 -/
 #guard_msgs in
 def bitcastFunction (X : RegionName) : ComputeKernel := triton (X : *fp32) {

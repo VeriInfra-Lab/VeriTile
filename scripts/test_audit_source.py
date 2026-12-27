@@ -62,6 +62,27 @@ def actual_jit(X):
         with self.assertRaisesRegex(ValueError, 'Unknown pointer element type'):
             source.lean_first_triton_body('triton (X : *f32) { v = tl.load(X) }')
 
+    def test_pointer_header_with_nested_values_and_escaped_names(self):
+        second = '\ndef k2 := triton (Q : *fp32) {\n  q = 1\n}\n'
+        for header, first in [
+            ('n : i32 := f (g (x)), X : *fp32', 'tl.region X = tl.float32'),
+            ('n : i32 := f (a, { b := 1 })', 'tl.param n : tl.int32'),
+            ('«end» : *fp32', 'tl.region «end» = tl.float32'),
+            ("X' : *fp32", "tl.region X' = tl.float32"),
+        ]:
+            with self.subTest(header=header):
+                bodies = source.lean_triton_bodies(f'def k := triton ({header}) {{\n  y = 1\n}}' + second)
+                self.assertEqual(len(bodies), 2)
+                self.assertIn(first, bodies[0])
+        with self.assertRaisesRegex(ValueError, 'dtype D := d'):
+            source.lean_triton_bodies('def k := triton (dtype D := d, X : *fp32) {\n  y = 1\n}' + second)
+
+    def test_unsigned_quotation_reads_two_minus_signs_as_python(self):
+        from scripts.bench import jit_correspondence
+        lean = ('def k := triton (X : *fp32) {\n  y = x--2  # comment\n}\n')
+        self.assertIn('y = x--2 ', jit_correspondence.quotation(lean, 'k')[1])
+        self.assertNotIn('comment', jit_correspondence.quotation(lean, 'k')[1])
+
     def test_source_selectors_fail_closed(self):
         body = 'def actual : ComputeKernel := triton { x = tl.load(X) }\n'
         for header, diagnostic in [
@@ -423,6 +444,19 @@ macro_rules
             with self.subTest(broken=broken), self.assertRaises(ValueError):
                 source.lean_first_triton_body(broken)
 
+
+    def test_the_body_of_triton_is_python_text(self):
+        for line in ['# close }', '# it is 5" wide', '# set {a, b', 'z = """{ " }"""', "z = '}'",
+                     'z = tl.load(X)/-2 + 1', 'z = 3--2']:
+            for header in ['', '(X : *fp32) ', '(n : i64, X : *fp32) ', '(X : *fp32, n : i32 := f (a, b)) ']:
+                with self.subTest(line=line, header=header):
+                    text = f'/-- doc -/\ndef k := triton {header}{{\n  {line}\n  y = tl.load(Z)\n}}\n-- end }}\n'
+                    body = source.lean_first_triton_body(text)
+                    self.assertIn('y = tl.load(Z)', body)
+                    self.assertEqual(source.lean_triton_bodies(text), [body])
+                    if not line.startswith('#'):
+                        self.assertIn(line, body)
+        self.assertIn('tl.param n : tl.int64', source.lean_first_triton_body('triton (n : i64) { x = n }'))
 
     def test_store_whitespace_and_nested_values(self):
         for py_ws in ['', ' ', '\n ']:

@@ -103,7 +103,7 @@ private partial def ranges (values : List (Name × TSyntax `num)) (raw : Syntax)
 /-- Only a dominating, immutable, representable positive literal constructor
 can supply a signed range step. Its original assignment remains present. -/
 private def literalRanges (raw : Syntax) : MacroM Syntax := do
-  let `(triton { $stmts:tritonStmt* }) := raw | return raw
+  let `(lowered_triton { $stmts:tritonStmt* }) := raw | return raw
   let steps:=usedSteps raw
   let mut active : List (Name × TSyntax `num):=[]
   let mut out:=#[]
@@ -116,7 +116,7 @@ private def literalRanges (raw : Syntax) : MacroM Syntax := do
       for other in stmts do
         if other.raw != st.raw then immutable id.getId.eraseMacroScopes other
       active:=active++[(id.getId.eraseMacroScopes,n)]
-  `(triton { $out:tritonStmt* })
+  `(lowered_triton { $out:tritonStmt* })
 
 private partial def tokens : Syntax → List String
   | .atom _ value => [value]
@@ -146,7 +146,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
     | .ok source => pure source | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body | .error message => throwErrorAt raw "{message}"
   let rec specialize (todo : List (Name × Expr))
       (values : List (Name × TSyntax `tritonDType)) : TermElabM Expr := do
@@ -162,7 +162,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
       let body ← liftMacroM (literalRanges parsed)
       let body ← liftMacroM (lower values body)
       let _ ← liftMacroM (noDTypeValues (types.map Prod.fst) body)
-      let `(triton { $stmts:tritonStmt* }) := body | throwError "expected complete source body"
+      let `(lowered_triton { $stmts:tritonStmt* }) := body | throwError "expected complete source body"
       let raw := Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n" (stmts.toList.map (render ·.raw))++"\n}")
       let names ← mkListLit (mkConst ``String) (types.map (fun p=>mkStrLit p.1.toString))
       let adjusted ← exprToSyntax (← mkAppM ``withoutTypes #[profile,names])

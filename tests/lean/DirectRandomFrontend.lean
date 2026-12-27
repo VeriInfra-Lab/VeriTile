@@ -2,7 +2,6 @@ import VeriTile.Triton.DSL
 import VeriTile.Meta.StatementAudit
 import VeriTile.Triton.Float.FixedInteger
 import VeriTile.Triton.Semantics.Step
-import tests.lean.LoweredSource
 
 /-! Direct Philox frontend regressions. Tuple targets intentionally overlap
 both the seed and counters. The independent summary checks that every input
@@ -71,7 +70,7 @@ theorem tuple_metadata_preserves_all_five_load_inputs (Seeds C0 C1 C2 C3 : Regio
 /-- error: tl.philox: seed requires an explicit supported source integer profile -/
 #guard_msgs in
 def unknownSeed (seed : Int) : ComputeKernel := triton {
-  seed_arg = $((seed : Int))
+  seed_arg = seed
   r0, r1, r2, r3 = tl.philox(seed_arg, 0, 0, 0, 0)
 }
 
@@ -95,7 +94,7 @@ def forgedProfile : ComputeKernel := triton {
     (⟨.i32, .i32, .i32, .i32, .i32⟩ : Random.Direct.Profile), 0, 0, 0, 0, 0)
 }
 
-def uniformAlias (word : Nat) : ComputeKernel := lowered triton {
+def uniformAlias (word : Nat) : ComputeKernel := lowered_triton {
   tl.source_helper uint_to_uniform_float = tl.uint_to_uniform_float
   word_arg = $((word : Nat))
   tl.source_integer word_arg = tl.uint32
@@ -169,7 +168,7 @@ theorem negative_offset_exec (state : BlockState) :
   rfl
 
 def uniformSourceShape (seed offset : Int) (BLOCK : Nat)
-    (hBlock : Random.ArangeSizeDomain BLOCK) : ComputeKernel := lowered triton {
+    (hBlock : Random.ArangeSizeDomain BLOCK) : ComputeKernel := lowered_triton {
   tl.source_helper uint_to_uniform_float = tl.uint_to_uniform_float
   philox_seed = $((seed : Int))
   tl.source_integer philox_seed = tl.int64
@@ -204,14 +203,14 @@ def unboundHelper : ComputeKernel := triton {
 
 /-- error: cannot rebind an explicitly declared random source helper -/
 #guard_msgs in
-def reboundHelper : ComputeKernel := lowered triton {
+def reboundHelper : ComputeKernel := lowered_triton {
   tl.source_helper helper = tl.uint_to_uniform_float
   helper = 0
 }
 
 /-- error: helper: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
-def singleBranchHelper (choose : Bool) : ComputeKernel := lowered triton {
+def singleBranchHelper (choose : Bool) : ComputeKernel := lowered_triton {
   if $((choose : Bool)) {
     tl.source_helper helper = tl.uint_to_uniform_float
   }
@@ -220,7 +219,7 @@ def singleBranchHelper (choose : Bool) : ComputeKernel := lowered triton {
 
 /-- error: helper: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
-def loopShadowedHelper : ComputeKernel := lowered triton {
+def loopShadowedHelper : ComputeKernel := lowered_triton {
   tl.source_helper helper = tl.uint_to_uniform_float
   for helper in range(1) {
     unused = 0

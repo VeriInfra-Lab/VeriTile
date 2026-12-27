@@ -11,7 +11,7 @@ open VeriTile.Triton
 private def input : RegionName := "input"
 
 def scalar (value : Int) (enabled : Bool) : ComputeKernel := triton (input : *i32) {
-  result = tl.load(input, mask=$((enabled : Bool)), other=$((value : Int)))
+  result = tl.load(input, mask=enabled, other=value)
 }
 
 def read (value : Int) (enabled : Bool) : Op .int [] :=
@@ -48,8 +48,8 @@ theorem active_load (value : Int) (s : BlockState) :
   read_value value Bool.true s
 
 def named (value : Int) : ComputeKernel := triton (input : *i32) {
-  wide = $((value : Int))
-  result = tl.load(input, mask=$((Bool.false : Bool)), other=wide)
+  wide = value
+  result = tl.load(input, mask=False, other=wide)
 }
 
 theorem named_default_is_narrowed (value : Int) :
@@ -58,7 +58,7 @@ theorem named_default_is_narrowed (value : Int) :
         (.maskOther (.constBool Bool.false) (.intToSigned 32 (.ref .int [] "wide"))) .zero))) := rfl
 
 def byte (value : Int) : ComputeKernel := triton (input : *i8) {
-  result = tl.load(input, mask=$((Bool.false : Bool)), other=$((value : Int)))
+  result = tl.load(input, mask=False, other=value)
 }
 
 theorem byte_default_is_narrowed (value : Int) :

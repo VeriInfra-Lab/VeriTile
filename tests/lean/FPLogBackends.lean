@@ -10,11 +10,11 @@ open scoped VeriTile.Spec
 def references : ComputeKernel :=
   let x : RegionName := "x"
   triton (x : *fp32) {
-    a := tl.load(x + 0)
-    out := tl.log(tl.exp(a))
-    out := libdevice.log(tl.exp(a))
-    out := tl.log(libdevice.exp(a))
-    out := libdevice.log(libdevice.exp(a))
+    a = tl.load(x + 0)
+    out = tl.log(tl.exp(a))
+    out = libdevice.log(tl.exp(a))
+    out = tl.log(libdevice.exp(a))
+    out = libdevice.log(libdevice.exp(a))
   }
 
 theorem reference_matrix :

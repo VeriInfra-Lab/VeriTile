@@ -162,6 +162,44 @@ def bind (raw : Syntax) : Except String String := do
           | .keyword | .option => param.name ++ "=" ++ value]
   return head ++ String.intercalate ", " out ++ ")"
 
+/-- The forms that a module for pasted bodies reads by a production of its own,
+in the form of the grammar here: a shape as a tuple, the arguments of
+`tl.make_block_ptr` by position, and an assignment to two names. -/
+private def canonical (raw : Syntax) : TermElabM Syntax := do
+  -- Several productions may read one text. They stay apart unless the forms
+  -- below made them one.
+  if raw.getKind == choiceKind then
+    return if raw.getArgs.all fun other => other.structEq raw[0] then raw[0] else raw
+  let args := raw.getArgs
+  let word (i : Nat) : String := match args[i]? with
+    | some arg => if arg.isAtom then arg.getAtomVal.trimAscii.toString else ""
+    | none => ""
+  if args.size == 7 && word 1 == "," && word 3 == "=" && word 5 == "," && args[0]!.isIdent && args[2]!.isIdent then
+    let a : TSyntax `ident := ⟨args[0]!⟩
+    let b : TSyntax `ident := ⟨args[2]!⟩
+    let x : TSyntax `tritonExpr := ⟨args[4]!⟩
+    let y : TSyntax `tritonExpr := ⟨args[6]!⟩
+    return ← withRef raw `(tritonStmt| $a:ident, $b:ident = $x:tritonExpr, $y:tritonExpr)
+  let render (stx : Syntax) : String := (PythonSyntaxText.render stx).trimAscii.toString
+  let text? : Option String :=
+    if ["tl.zeros(", "tl.full("].contains (word 0) && word 1 == "(" then
+      let (dims, rest) := if word 2 == ")" then ([], args.toList.drop 3)
+        else (args[2]!.getSepArgs.toList.map render, args.toList.drop 4)
+      some (word 0 ++ "[" ++ String.intercalate ", " dims ++ "]" ++ String.join (rest.map (render · ++ " ")))
+    else if word 0 == "tl.make_block_ptr(" && word 2 == "," && word 3 == "(" then
+      let groups := (List.range args.size).filterMap fun i =>
+        if i > 2 && word (i-1) == "(" then some ("(" ++ String.intercalate ", " (args[i]!.getSepArgs.toList.map render) ++ ")") else none
+      let names := ["shape", "strides", "offsets", "block_shape", "order"]
+      if groups.length == names.length then
+        some (word 0 ++ render args[1]! ++ ", " ++
+          String.intercalate ", " ((names.zip groups).map fun (name, group) => name ++ "=" ++ group) ++ ")")
+      else none
+    else none
+  let some text := text? | return raw
+  match Parser.runParserCategory (← getEnv) `tritonExpr text with
+  | .ok parsed => return PythonSyntaxText.relocate raw parsed
+  | .error message => throwErrorAt raw "{message}"
+
 /-- Rewrite every such call inside a statement. -/
 partial def lower (raw : Syntax) : TermElabM Syntax := do
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
@@ -179,6 +217,7 @@ partial def lower (raw : Syntax) : TermElabM Syntax := do
           match Parser.runParserCategory (← getEnv) `tritonExpr (callee ++ "(" ++ value ++ ")") with
           | .ok parsed => return PythonSyntaxText.relocate raw parsed
           | .error message => throwErrorAt raw "{message}"
+  let raw ← canonical raw
   unless isCall raw do return raw
   let category := if raw[0].getAtomVal.trimAscii.toString == "tl.store(" then `tritonStmt else `tritonExpr
   match bind raw with

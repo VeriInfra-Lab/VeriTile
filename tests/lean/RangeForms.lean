@@ -23,22 +23,23 @@ open VeriTile.Triton
 
 def rangeStop (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   acc = tl.load(X)
-  for i in range($(n)) { acc = acc + tl.load(X + i) }
+  for i in range(n):
+    acc = acc + tl.load(X + i)
   tl.store(X, acc)
 }
 
 def tlRangeStop (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   acc = tl.load(X)
-  for i in tl.range($(n)) { acc = acc + tl.load(X + i) }
+  for i in tl.range(n):
+    acc = acc + tl.load(X + i)
   tl.store(X, acc)
 }
 
 def tlRangeKeywords (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   acc = tl.load(X)
-  for i in tl.range($(n), num_stages=3, loop_unroll_factor=2, flatten=True,
-      disallow_acc_multi_buffer=False, warp_specialize=True) {
+  for i in tl.range(n, num_stages=3, loop_unroll_factor=2, flatten=True,
+      disallow_acc_multi_buffer=False, warp_specialize=True):
     acc = acc + tl.load(X + i)
-  }
   tl.store(X, acc)
 }
 
@@ -48,14 +49,16 @@ example (X : RegionName) (n : Nat) : tlRangeKeywords X n = rangeStop X n := rfl
 def rangeStartStop (X N : RegionName) : ComputeKernel := triton (X : *fp32, N : *i32) {
   n = tl.load(N)
   acc = tl.load(X)
-  for i in range(2, n) { acc = acc + tl.load(X + i) }
+  for i in range(2, n):
+    acc = acc + tl.load(X + i)
   tl.store(X, acc)
 }
 
 def tlRangeStartStop (X N : RegionName) : ComputeKernel := triton (X : *fp32, N : *i32) {
   n = tl.load(N)
   acc = tl.load(X)
-  for i in tl.range(2, n, num_stages=2) { acc = acc + tl.load(X + i) }
+  for i in tl.range(2, n, num_stages=2):
+    acc = acc + tl.load(X + i)
   tl.store(X, acc)
 }
 
@@ -64,14 +67,16 @@ example (X N : RegionName) : tlRangeStartStop X N = rangeStartStop X N := rfl
 def rangeStep (X N : RegionName) : ComputeKernel := triton (X : *fp32, N : *i32) {
   n = tl.load(N)
   acc = tl.load(X)
-  for i in range(2, n, 3) { acc = acc + tl.load(X + i) }
+  for i in range(2, n, 3):
+    acc = acc + tl.load(X + i)
   tl.store(X, acc)
 }
 
 def tlRangeStep (X N : RegionName) : ComputeKernel := triton (X : *fp32, N : *i32) {
   n = tl.load(N)
   acc = tl.load(X)
-  for i in tl.range(2, n, 3, flatten=False) { acc = acc + tl.load(X + i) }
+  for i in tl.range(2, n, 3, flatten=False):
+    acc = acc + tl.load(X + i)
   tl.store(X, acc)
 }
 
@@ -80,21 +85,19 @@ example (X N : RegionName) : tlRangeStep X N = rangeStep X N := rfl
 /-- A `tl.range` loop nested in an `if` and in another loop is rewritten too. -/
 def nested (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   acc = tl.load(X)
-  if acc > 0.0 {
-    for i in tl.range($(n)) {
-      for j in tl.range($(n), num_stages=1) { acc = acc + tl.load(X + j) }
-    }
-  }
+  if acc > 0.0:
+    for i in tl.range(n):
+      for j in tl.range(n, num_stages=1):
+        acc = acc + tl.load(X + j)
   tl.store(X, acc)
 }
 
 def nestedPlain (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   acc = tl.load(X)
-  if acc > 0.0 {
-    for i in range($(n)) {
-      for j in range($(n)) { acc = acc + tl.load(X + j) }
-    }
-  }
+  if acc > 0.0:
+    for i in range(n):
+      for j in range(n):
+        acc = acc + tl.load(X + j)
   tl.store(X, acc)
 }
 
@@ -105,7 +108,8 @@ example (X : RegionName) (n : Nat) : nested X n = nestedPlain X n := rfl
 def startStopStep (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   x = tl.load(X)
   a = x
-  for j in tl.static_range(1, 8, 3) { a = a * x + j }
+  for j in tl.static_range(1, 8, 3):
+    a = a * x + j
   tl.store(O, a)
 }
 
@@ -126,7 +130,8 @@ example (X O : RegionName) : (startStopStep X O).surfaceBody = [
 
 def descending (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(5, 0, -2) { a = a + tl.load(X + j) }
+  for j in tl.static_range(5, 0, -2):
+    a = a + tl.load(X + j)
   tl.store(O, a)
 }
 
@@ -147,7 +152,8 @@ example (X O : RegionName) : (descending X O).surfaceBody = [
 /-- The index keeps its last value after the loop, as in Python. -/
 def indexAfter (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(2, 4) { a = a + a }
+  for j in tl.static_range(2, 4):
+    a = a + a
   tl.store(O, a + j)
 }
 
@@ -158,8 +164,10 @@ example (X O : RegionName) : (indexAfter X O).surfaceBody.getLast? = some
 /-- `range(3, 3)` and `range(4, 1)` are empty: the body does not run. -/
 def empty (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(3, 3) { a = a + a }
-  for j in tl.static_range(4, 1) { a = a + a }
+  for j in tl.static_range(3, 3):
+    a = a + a
+  for j in tl.static_range(4, 1):
+    a = a + a
   tl.store(O, a)
 }
 
@@ -173,15 +181,19 @@ example (X O : RegionName) : (empty X O).surfaceBody = (emptyWritten X O).surfac
 /-- A start of 0 and no step is the one-argument loop. -/
 def zeroStart (X O : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(0, 3) { a = a + tl.load(X + j) }
-  for j in tl.static_range(0, $(N)) { a = a + tl.load(X + j) }
+  for j in tl.static_range(0, 3):
+    a = a + tl.load(X + j)
+  for j in tl.static_range(0, N):
+    a = a + tl.load(X + j)
   tl.store(O, a)
 }
 
 def oneArgument (X O : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(3) { a = a + tl.load(X + j) }
-  for j in tl.static_range($(N)) { a = a + tl.load(X + j) }
+  for j in tl.static_range(3):
+    a = a + tl.load(X + j)
+  for j in tl.static_range(N):
+    a = a + tl.load(X + j)
   tl.store(O, a)
 }
 
@@ -216,13 +228,13 @@ def pastedStaticRange (Out : RegionName) (HEAD_DIM KCACHE_X : Nat) : ComputeKern
 example (Out : RegionName) (H K : Nat) : (pastedStaticRange Out H K).surfaceBody = [
     .assign .nat [] "i" (.alg (.constNat 1)),
     .store .int [] (.region (Region.cast Out) (.ref .nat [] "i"))
-      (.alg (.floatToInt none .real 32 (.const 1))) .none,
+      (.alg (.intToSigned 32 (.castNatToInt (.constNat 1)))) .none,
     .assign .nat [] "i" (.alg (.constNat 3)),
     .store .int [] (.region (Region.cast Out) (.ref .nat [] "i"))
-      (.alg (.floatToInt none .real 32 (.const 3))) .none,
+      (.alg (.intToSigned 32 (.castNatToInt (.constNat 3)))) .none,
     .assign .nat [] "i" (.alg (.constNat 5)),
     .store .int [] (.region (Region.cast Out) (.ref .nat [] "i"))
-      (.alg (.floatToInt none .real 32 (.const 5))) .none] := rfl
+      (.alg (.intToSigned 32 (.castNatToInt (.constNat 5)))) .none] := rfl
 
 /-! ### Rejected forms -/
 
@@ -230,22 +242,25 @@ example (Out : RegionName) (H K : Nat) : (pastedStaticRange Out H K).surfaceBody
 #guard_msgs in
 def zeroStep (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(0, 4, 0) { a = a + a }
+  for j in tl.static_range(0, 4, 0):
+    a = a + a
 }
 
-/-- error: tl.static_range: with a start or a step, each bound is an integer literal -/
+/-- error: `n` is a variable of the kernel; it has no value before an assignment on every path to this place, and a length, a shape or a count cannot read it -/
 #guard_msgs in
 def runtimeBound (X N : RegionName) : ComputeKernel := triton (X : *fp32, N : *i32) {
   n = tl.load(N)
   a = tl.load(X)
-  for j in tl.static_range(1, n) { a = a + a }
+  for j in tl.static_range(1, n):
+    a = a + a
 }
 
 /-! ### Bounds that are constants of the kernel, and negative index values -/
 
 def symbolicStop (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(1, $(N), 2) { a = a * j }
+  for j in tl.static_range(1, N, 2):
+    a = a * j
   tl.store(X, a)
 }
 
@@ -255,13 +270,15 @@ example (X : RegionName) (N : Nat) : ∃ body, (symbolicStop X N).surfaceBody[1]
 
 def symbolicStopStatic (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range($(N)) { a = a * j }
+  for j in tl.static_range(N):
+    a = a * j
   tl.store(X, a)
 }
 
 def symbolicStopFromZero (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(0, $(N), 1) { a = a * j }
+  for j in tl.static_range(0, N, 1):
+    a = a * j
   tl.store(X, a)
 }
 
@@ -270,7 +287,8 @@ example (X : RegionName) (N : Nat) :
 
 def negativeIndex (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(1, -2, -1) { a = a * j }
+  for j in tl.static_range(1, -2, -1):
+    a = a * j
   tl.store(X, a)
 }
 
@@ -287,7 +305,8 @@ its negation. A negative literal beside a constant counts up over integers. -/
 
 def symbolicDescending (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range($(N), 0, -2) { a = a + tl.load(X + j) }
+  for j in tl.static_range(N, 0, -2):
+    a = a + tl.load(X + j)
 }
 
 example (X : RegionName) (N : Nat) : (symbolicDescending X N).surfaceBody[1]? = some
@@ -299,7 +318,8 @@ example (X : RegionName) (N : Nat) : (symbolicDescending X N).surfaceBody[1]? = 
 
 def symbolicBelowZero (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range($(N), -3, -1) { a = a * j }
+  for j in tl.static_range(N, -3, -1):
+    a = a * j
 }
 
 example (X : RegionName) (N : Nat) : (symbolicBelowZero X N).surfaceBody[1]? = some
@@ -310,7 +330,8 @@ example (X : RegionName) (N : Nat) : (symbolicBelowZero X N).surfaceBody[1]? = s
 
 def negativeStart (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range(-2, $(N), 3) { a = a * j }
+  for j in tl.static_range(-2, N, 3):
+    a = a * j
 }
 
 example (X : RegionName) (N : Nat) : (negativeStart X N).surfaceBody[1]? = some
@@ -322,7 +343,8 @@ example (X : RegionName) (N : Nat) : (negativeStart X N).surfaceBody[1]? = some
 #guard_msgs in
 def symbolicZeroStep (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)
-  for j in tl.static_range($(N), 0, 0) { a = a + a }
+  for j in tl.static_range(N, 0, 0):
+    a = a + a
 }
 
 end VeriTile.Tests.RangeForms

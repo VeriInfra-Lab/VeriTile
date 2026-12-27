@@ -9,7 +9,7 @@ def reference (X Y : RegionName) : SourceDType → ComputeKernel
     }
   | kind => ComputeKernel.withPorts [X] [Y] <| triton (dtype Y := kind, X : *fp32) {
     value = tl.load(X)
-    if Y.dtype.element_ty.is_int() {
+    if Y.dtype.element_ty.is_int():
       is_bool : tl.constexpr = Y.dtype.element_ty.is_int1()
       width : tl.constexpr = (8 if is_bool else Y.dtype.element_ty.primitive_bitwidth)
       signed : tl.constexpr = (is_bool or Y.dtype.element_ty.is_int_signed())
@@ -20,7 +20,6 @@ def reference (X Y : RegionName) : SourceDType → ComputeKernel
       value = tl.where(value == value, value, 0.0)
       value = tl.minimum(tl.maximum(value, tl.full([], lower, dtype=tl.float32)),
         tl.full([], upper, dtype=tl.float32))
-    }
     tl.store(Y, value)
   }
 end VeriTile.Tests.PointerDTypeConstantReference

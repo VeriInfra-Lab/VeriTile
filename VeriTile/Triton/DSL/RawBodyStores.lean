@@ -78,6 +78,19 @@ partial def lower (convert : TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr
       let inner := (← lower convert aliases inner.toList).toArray
       stmt ← `(tritonStmt| for $index:ident in range($start:tritonExpr, $stop:tritonExpr, $stride:tritonExpr) { $inner* })
     | _ =>
+      let args := stmt.raw.getArgs
+      let word (i : Nat) : String := match args[i]? with
+        | some arg => if arg.isAtom then arg.getAtomVal.trimAscii.toString else ""
+        | none => ""
+      -- The other counted loops, such as those of `tl.static_range`.
+      if ["for", "tl.for", "tl.static_range"].contains (word 0) then
+        let mut out := args
+        for i in [1:args.size] do
+          if word (i-1) == "{" then
+            let inner : Array (TSyntax `tritonStmt) := args[i]!.getArgs.map (⟨·⟩)
+            for st in inner do rejectRebind aliases st.raw
+            out := out.set! i (args[i]!.setArgs ((← lower convert aliases inner.toList).toArray.map (·.raw)))
+        return ⟨stmt.raw.setArgs out⟩ :: (← lower convert next tail)
       rejectRebind aliases stmt.raw
       if hasStore stmt.raw then Macro.throwErrorAt stmt "unsupported store control flow"
     return stmt::(← lower convert next tail)

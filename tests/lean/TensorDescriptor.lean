@@ -53,32 +53,31 @@ example (X : RegionName) (M : Nat) : (row X M).surfaceBody[2]? = some
 positional spelling. -/
 def methods (X I L : RegionName) (M N : Nat) : ComputeKernel :=
     triton (X : *fp32, I : *i32, L : *i64) {
-  d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
-  e = tl.make_tensor_descriptor(I, [M, N], [N, 1], [4, 4], padding_option="zero")
-  f = tl.make_tensor_descriptor(L, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
-  g = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[1, 8])
-  c = tl.make_tensor_descriptor(X + tl.program_id(1) * 64, shape=[M, N, N],
+      d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
+      e = tl.make_tensor_descriptor(I, [M, N], [N, 1], [4, 4], padding_option="zero")
+      f = tl.make_tensor_descriptor(L, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
+      g = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[1, 8])
+      c = tl.make_tensor_descriptor(X + tl.program_id(1) * 64, shape=[M, N, N],
     strides=[N * N, N, 1], block_shape=[2, 4, 4])
-  acc = tl.zeros([4, 4], dtype=tl.float32)
-  for k in range(4) {
-    acc += d.load([tl.program_id(0) * 4, k * 4])
-  }
-  d.store([0, 0], acc)
-  d.atomic_add([0, 0], acc)
-  e.store([0, 0], acc.to(tl.int32))
-  w = e.load([0, -1])
-  e.atomic_add([0, 0], w)
-  e.atomic_min([0, 0], w)
-  e.atomic_max([0, 0], w)
-  e.atomic_and([0, 0], w)
-  e.atomic_or([0, 0], w)
-  e.atomic_xor([0, 0], w)
-  f.atomic_max([0, 0], f.load([0, 0]))
-  rows = tl.load(I + tl.arange(0, 8))
-  picked = g.gather(rows, 0)
-  g.scatter(picked, rows, 8)
-  cube = c.load([0, 0, 0])
-}
+      acc = tl.zeros([4, 4], dtype=tl.float32)
+      for k in range(4):
+        acc += d.load([tl.program_id(0) * 4, k * 4])
+      d.store([0, 0], acc)
+      d.atomic_add([0, 0], acc)
+      e.store([0, 0], acc.to(tl.int32))
+      w = e.load([0, -1])
+      e.atomic_add([0, 0], w)
+      e.atomic_min([0, 0], w)
+      e.atomic_max([0, 0], w)
+      e.atomic_and([0, 0], w)
+      e.atomic_or([0, 0], w)
+      e.atomic_xor([0, 0], w)
+      f.atomic_max([0, 0], f.load([0, 0]))
+      rows = tl.load(I + tl.arange(0, 8))
+      picked = g.gather(rows, 0)
+      g.scatter(picked, rows, 8)
+      cube = c.load([0, 0, 0])
+    }
 
 /-! ### What Triton rejects, and what the value model cannot say -/
 

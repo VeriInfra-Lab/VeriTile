@@ -108,7 +108,7 @@ private partial def lower (names : List (Name × Ident)) (raw : Syntax) : MacroM
     if ← isDefEq (← inferType value) (mkConst ``Nat) then arguments:=arguments++[(name.getId.eraseMacroScopes,value)]
   let prepared ← PythonFullConstructors.prepareSource stx
   let source:=prepared.getArgs.back!.getAtomVal
-  let .ok parsed := Parser.runParserCategory (← getEnv) `term ("triton "++source)
+  let .ok parsed := Parser.runParserCategory (← getEnv) `term ("lowered_triton "++source)
     | throwError "expected complete shape-bearing source"
   let parsed ← liftMacroM (PositionalBlockPointer.normalize parsed)
   rejectWrites (arguments.map Prod.fst) parsed
@@ -125,7 +125,7 @@ private partial def lower (names : List (Name × Ident)) (raw : Syntax) : MacroM
         let result ← freeze tail (names++[(source,mkIdent name)])
         mkLetFVars #[captured] result
     | [] =>
-      let `(triton { $stmts:tritonStmt* }) := parsed | throwError "complete source body required"
+      let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "complete source body required"
       let mut selected := #[]
       for statement in stmts do
         if let `(tritonStmt| tl.static_assert($condition:tritonExpr)) := statement then

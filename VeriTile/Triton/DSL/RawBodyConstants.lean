@@ -31,21 +31,15 @@ private partial def expression (constants : List Name) (value : TSyntax `tritonE
     `(term| $left % $right)
   | _ => Macro.throwErrorAt value "unsupported integer constexpr expression"
 
-private partial def checkRuntime (bound : List Name) (raw : Syntax) : MacroM Unit := do
+private partial def rejectNestedBinding (raw : Syntax) : MacroM Unit := do
   if let `(tritonStmt| $_:ident : tl.constexpr = $_:tritonExpr) := raw then
     Macro.throwErrorAt raw "integer constexpr binding under runtime control flow"
-  let args := raw.getArgs.toList
-  if let first::counter::_ := args then
-    if first.isAtom && ["for","tl.for"].contains first.getAtomVal.trimAscii.toString &&
-        counter.isIdent && bound.contains counter.getId.eraseMacroScopes then
-      Macro.throwErrorAt counter "runtime loop shadows an integer constexpr"
-  for operator in ["=",":=","+=","-=","*=","/="] do
-    let args := raw.getArgs.toList
-    if let some index := args.findIdx? (fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString==operator) then
-      for name in args.take index do
-        if name.isIdent && bound.contains name.getId.eraseMacroScopes then
-          Macro.throwErrorAt name "runtime assignment shadows an integer constexpr"
-  for arg in raw.getArgs do checkRuntime bound arg
+  for arg in raw.getArgs do rejectNestedBinding arg
+
+private def checkRuntime (bound : List Name) (raw : Syntax) : MacroM Unit := do
+  rejectNestedBinding raw
+  if let some name := (Constants.assignedNames raw).find? fun name => bound.contains name.eraseMacroScopes then
+    Macro.throwErrorAt raw s!"`{name}` is a constexpr of the kernel, and this statement assigns it"
 
 private partial def identifiers (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes]

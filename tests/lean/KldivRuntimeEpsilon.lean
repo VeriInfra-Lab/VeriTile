@@ -7,7 +7,7 @@ open VeriTile.Triton
 /-- Python-float runtime epsilon has fp32 type before the target clamp. -/
 def halfClamp (target : RegionName) (eps : ℝ) : ComputeKernel := triton (target : *fp16) {
   value = tl.load(target)
-  clamped = tl.maximum(value, ($((eps : ℝ))).to(tl.float32))
+  clamped = tl.maximum(value, tl.cast(eps, tl.float32))
   logarithm = tl.log(clamped)
 }
 

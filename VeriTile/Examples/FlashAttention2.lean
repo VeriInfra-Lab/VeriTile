@@ -750,43 +750,43 @@ def fa2BackwardAtomicDQTwoBlockPartitionKernel
     (M D Bk : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
       dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
-  block_n := tl.program_id(0)
-  offs_m  := tl.arange(0, $(M))
-  offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
-  offs_n  := tl.arange(0, $(Bk * 2))
-  offs_d  := tl.arange(0, $(D))
+  block_n = tl.program_id(0)
+  offs_m  = tl.arange(0, M)
+  offs_b  = block_n * Bk + tl.arange(0, Bk)
+  offs_n  = tl.arange(0, Bk * 2)
+  offs_d  = tl.arange(0, D)
 
-  q_ptrs       := offs_m[:, None] * $(D) + offs_d[None, :]
-  do_ptrs      := offs_m[:, None] * $(D) + offs_d[None, :]
-  k_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  v_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  k_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
-  v_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
+  q_ptrs       = offs_m[:, None] * D + offs_d[None, :]
+  do_ptrs      = offs_m[:, None] * D + offs_d[None, :]
+  k_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  v_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  k_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
+  v_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
 
-  q       := tl.load($(qReg) + q_ptrs)
-  dO      := tl.load($(dOReg) + do_ptrs)
-  lse     := tl.load($(lseReg) + offs_m)
-  k_block := tl.load($(kReg) + k_block_ptrs)
-  v_block := tl.load($(vReg) + v_block_ptrs)
-  k_all   := tl.load($(kReg) + k_all_ptrs)
-  v_all   := tl.load($(vReg) + v_all_ptrs)
+  q       = tl.load(qReg + q_ptrs)
+  dO      = tl.load(dOReg + do_ptrs)
+  lse     = tl.load(lseReg + offs_m)
+  k_block = tl.load(kReg + k_block_ptrs)
+  v_block = tl.load(vReg + v_block_ptrs)
+  k_all   = tl.load(kReg + k_all_ptrs)
+  v_all   = tl.load(vReg + v_all_ptrs)
 
-  scores_all := tl.dot(q, tl.trans(k_all)) * $(scale)
-  p_all      := tl.exp(scores_all - lse[:, None])
-  dP_all     := tl.dot(dO, tl.trans(v_all))
-  corr       := tl.sum(p_all * dP_all, axis = 1)
+  scores_all = tl.dot(q, tl.trans(k_all)) * scale
+  p_all      = tl.exp(scores_all - lse[:, None])
+  dP_all     = tl.dot(dO, tl.trans(v_all))
+  corr       = tl.sum(p_all * dP_all, axis = 1)
 
-  scores_block := tl.dot(q, tl.trans(k_block)) * $(scale)
-  p_block      := tl.exp(scores_block - lse[:, None])
-  dV_block     := tl.dot(tl.trans(p_block), dO)
-  dP_block     := tl.dot(dO, tl.trans(v_block))
-  dS_block     := p_block * (dP_block - corr[:, None])
-  dQ_part      := tl.dot(dS_block, k_block) * $(scale)
-  dK_block     := tl.dot(tl.trans(dS_block), q) * $(scale)
+  scores_block = tl.dot(q, tl.trans(k_block)) * scale
+  p_block      = tl.exp(scores_block - lse[:, None])
+  dV_block     = tl.dot(tl.trans(p_block), dO)
+  dP_block     = tl.dot(dO, tl.trans(v_block))
+  dS_block     = p_block * (dP_block - corr[:, None])
+  dQ_part      = tl.dot(dS_block, k_block) * scale
+  dK_block     = tl.dot(tl.trans(dS_block), q) * scale
 
-  tl.atomic_add($(dQReg) + q_ptrs, dQ_part)
-  tl.store($(dKReg) + k_block_ptrs, dK_block)
-  tl.store($(dVReg) + v_block_ptrs, dV_block)
+  tl.atomic_add(dQReg + q_ptrs, dQ_part)
+  tl.store(dKReg + k_block_ptrs, dK_block)
+  tl.store(dVReg + v_block_ptrs, dV_block)
 }
 
 theorem fa2BackwardAtomicDQTwoBlockPartitionKernel_toAlgorithm_eq_toAlgKernel
@@ -1047,47 +1047,47 @@ def fa2BackwardAtomicDQCausalTwoBlockPartitionKernel
     (M D Bk : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, vReg : *fp32, dOReg : *fp32, lseReg : *fp32,
       dQReg : *fp32, dKReg : *fp32, dVReg : *fp32) {
-  block_n := tl.program_id(0)
-  offs_m  := tl.arange(0, $(M))
-  offs_b  := block_n * $(Bk) + tl.arange(0, $(Bk))
-  offs_n  := tl.arange(0, $(Bk * 2))
-  offs_d  := tl.arange(0, $(D))
+  block_n = tl.program_id(0)
+  offs_m  = tl.arange(0, M)
+  offs_b  = block_n * Bk + tl.arange(0, Bk)
+  offs_n  = tl.arange(0, Bk * 2)
+  offs_d  = tl.arange(0, D)
 
-  q_ptrs       := offs_m[:, None] * $(D) + offs_d[None, :]
-  do_ptrs      := offs_m[:, None] * $(D) + offs_d[None, :]
-  k_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  v_block_ptrs := offs_b[:, None] * $(D) + offs_d[None, :]
-  k_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
-  v_all_ptrs   := offs_n[:, None] * $(D) + offs_d[None, :]
+  q_ptrs       = offs_m[:, None] * D + offs_d[None, :]
+  do_ptrs      = offs_m[:, None] * D + offs_d[None, :]
+  k_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  v_block_ptrs = offs_b[:, None] * D + offs_d[None, :]
+  k_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
+  v_all_ptrs   = offs_n[:, None] * D + offs_d[None, :]
 
-  q       := tl.load($(qReg) + q_ptrs)
-  dO      := tl.load($(dOReg) + do_ptrs)
-  lse     := tl.load($(lseReg) + offs_m)
-  k_block := tl.load($(kReg) + k_block_ptrs)
-  v_block := tl.load($(vReg) + v_block_ptrs)
-  k_all   := tl.load($(kReg) + k_all_ptrs)
-  v_all   := tl.load($(vReg) + v_all_ptrs)
+  q       = tl.load(qReg + q_ptrs)
+  dO      = tl.load(dOReg + do_ptrs)
+  lse     = tl.load(lseReg + offs_m)
+  k_block = tl.load(kReg + k_block_ptrs)
+  v_block = tl.load(vReg + v_block_ptrs)
+  k_all   = tl.load(kReg + k_all_ptrs)
+  v_all   = tl.load(vReg + v_all_ptrs)
 
-  scores_all_raw := tl.dot(q, tl.trans(k_all)) * $(scale)
-  causal_all     := offs_m[:, None] >= offs_n[None, :]
-  scores_all     := tl.where(causal_all, scores_all_raw, -float("inf"))
-  p_all          := tl.exp(scores_all - lse[:, None])
-  dP_all         := tl.dot(dO, tl.trans(v_all))
-  corr           := tl.sum(p_all * dP_all, axis = 1)
+  scores_all_raw = tl.dot(q, tl.trans(k_all)) * scale
+  causal_all     = offs_m[:, None] >= offs_n[None, :]
+  scores_all     = tl.where(causal_all, scores_all_raw, -float("inf"))
+  p_all          = tl.exp(scores_all - lse[:, None])
+  dP_all         = tl.dot(dO, tl.trans(v_all))
+  corr           = tl.sum(p_all * dP_all, axis = 1)
 
-  scores_block_raw := tl.dot(q, tl.trans(k_block)) * $(scale)
-  causal_block     := offs_m[:, None] >= offs_b[None, :]
-  scores_block     := tl.where(causal_block, scores_block_raw, -float("inf"))
-  p_block          := tl.exp(scores_block - lse[:, None])
-  dV_block         := tl.dot(tl.trans(p_block), dO)
-  dP_block         := tl.dot(dO, tl.trans(v_block))
-  dS_block         := p_block * (dP_block - corr[:, None])
-  dQ_part          := tl.dot(dS_block, k_block) * $(scale)
-  dK_block         := tl.dot(tl.trans(dS_block), q) * $(scale)
+  scores_block_raw = tl.dot(q, tl.trans(k_block)) * scale
+  causal_block     = offs_m[:, None] >= offs_b[None, :]
+  scores_block     = tl.where(causal_block, scores_block_raw, -float("inf"))
+  p_block          = tl.exp(scores_block - lse[:, None])
+  dV_block         = tl.dot(tl.trans(p_block), dO)
+  dP_block         = tl.dot(dO, tl.trans(v_block))
+  dS_block         = p_block * (dP_block - corr[:, None])
+  dQ_part          = tl.dot(dS_block, k_block) * scale
+  dK_block         = tl.dot(tl.trans(dS_block), q) * scale
 
-  tl.atomic_add($(dQReg) + q_ptrs, dQ_part)
-  tl.store($(dKReg) + k_block_ptrs, dK_block)
-  tl.store($(dVReg) + v_block_ptrs, dV_block)
+  tl.atomic_add(dQReg + q_ptrs, dQ_part)
+  tl.store(dKReg + k_block_ptrs, dK_block)
+  tl.store(dVReg + v_block_ptrs, dV_block)
 }
 
 theorem fa2BackwardAtomicDQCausalTwoBlockPartitionKernel_toAlgorithm_eq_toAlgKernel
@@ -1618,11 +1618,11 @@ fused scalar forward stages.
 def fa2ScalarScoreMaxKernel (scoreReg mReg : RegionName) (Bk : Nat) :
     ComputeKernel :=
     triton (scoreReg : *fp32, mReg : *fp32) {
-  pid    := tl.program_id(0)
-  offs   := pid * $(Bk) + tl.arange(0, $(Bk))
-  scores := tl.load($(scoreReg) + offs)
-  m      := tl.max(scores, axis = 0)
-  tl.store($(mReg) + pid, m)
+  pid    = tl.program_id(0)
+  offs   = pid * Bk + tl.arange(0, Bk)
+  scores = tl.load(scoreReg + offs)
+  m      = tl.max(scores, axis = 0)
+  tl.store(mReg + pid, m)
 }
 
 /-- Correctness of the executable scalar score-row max producer. -/
@@ -1753,11 +1753,11 @@ private theorem unbotD_optionMax_some_eq_real_max (a b : ℝ) :
 def fa2ScalarMergedMaxKernel
     (mLeftReg mRightReg mMergedReg : RegionName) : ComputeKernel :=
     triton (mLeftReg : *fp32, mRightReg : *fp32, mMergedReg : *fp32) {
-  pid     := tl.program_id(0)
-  m_left  := tl.load($(mLeftReg) + pid)
-  m_right := tl.load($(mRightReg) + pid)
-  m       := tl.maximum(m_left, m_right)
-  tl.store($(mMergedReg) + pid, m)
+  pid     = tl.program_id(0)
+  m_left  = tl.load(mLeftReg + pid)
+  m_right = tl.load(mRightReg + pid)
+  m       = tl.maximum(m_left, m_right)
+  tl.store(mMergedReg + pid, m)
 }
 
 /-- Correctness of the executable scalar merged-max producer. -/
@@ -1821,12 +1821,12 @@ def fa2ScalarValueFragmentKernel
     (vReg valueReg : RegionName) (D Bk keyBlock d : Nat) :
     ComputeKernel :=
     triton (vReg : *fp32, valueReg : *fp32) {
-  pid      := tl.program_id(0)
-  offs     := tl.arange(0, $(Bk))
-  src      := (($(keyBlock) * $(Bk) + offs) * $(D)) + $(d)
-  values   := tl.load($(vReg) + src)
-  dst      := pid * $(Bk) + offs
-  tl.store($(valueReg) + dst, values)
+  pid      = tl.program_id(0)
+  offs     = tl.arange(0, Bk)
+  src      = ((keyBlock * Bk + offs) * D) + d
+  values   = tl.load(vReg + src)
+  dst      = pid * Bk + offs
+  tl.store(valueReg + dst, values)
 }
 
 /-- Correctness of the executable scalar value-fragment staging producer. -/
@@ -1968,16 +1968,16 @@ def fa2ScalarFragmentSummaryKernel
     (scoreReg valueReg mReg lReg oReg : RegionName) (Bk : Nat) :
     ComputeKernel :=
     triton (scoreReg : *fp32, valueReg : *fp32, mReg : *fp32, lReg : *fp32, oReg : *fp32) {
-  pid    := tl.program_id(0)
-  offs   := pid * $(Bk) + tl.arange(0, $(Bk))
-  scores := tl.load($(scoreReg) + offs)
-  values := tl.load($(valueReg) + offs)
-  m      := tl.load($(mReg) + pid)
-  w      := tl.exp(scores - m)
-  l      := tl.sum(w, axis = 0)
-  o      := tl.sum(w * values, axis = 0)
-  tl.store($(lReg) + pid, l)
-  tl.store($(oReg) + pid, o)
+  pid    = tl.program_id(0)
+  offs   = pid * Bk + tl.arange(0, Bk)
+  scores = tl.load(scoreReg + offs)
+  values = tl.load(valueReg + offs)
+  m      = tl.load(mReg + pid)
+  w      = tl.exp(scores - m)
+  l      = tl.sum(w, axis = 0)
+  o      = tl.sum(w * values, axis = 0)
+  tl.store(lReg + pid, l)
+  tl.store(oReg + pid, o)
 }
 
 noncomputable def fa2ScalarFragmentDenom {Bk : Nat}
@@ -2104,18 +2104,18 @@ def fa2ScoreFragmentKernel
     (qReg kReg scoreReg : RegionName)
     (M D Bk keyBlock : Nat) (scale : ℝ) : ComputeKernel :=
     triton (qReg : *fp32, kReg : *fp32, scoreReg : *fp32) {
-  pid         := tl.program_id(0)
-  offs_m      := tl.arange(0, $(M))
-  offs_n_loc  := tl.arange(0, $(Bk))
-  offs_n      := $(keyBlock) * $(Bk) + offs_n_loc
-  offs_d      := tl.arange(0, $(D))
-  q_ptrs      := (pid * $(M) + offs_m)[:, None] * $(D) + offs_d[None, :]
-  k_ptrs      := offs_n[:, None] * $(D) + offs_d[None, :]
-  score_ptrs  := pid * $(M * Bk) + offs_m[:, None] * $(Bk) + offs_n_loc[None, :]
-  q           := tl.load($(qReg) + q_ptrs)
-  k           := tl.load($(kReg) + k_ptrs)
-  scores      := tl.dot(q, tl.trans(k)) * $(scale)
-  tl.store($(scoreReg) + score_ptrs, scores)
+  pid         = tl.program_id(0)
+  offs_m      = tl.arange(0, M)
+  offs_n_loc  = tl.arange(0, Bk)
+  offs_n      = keyBlock * Bk + offs_n_loc
+  offs_d      = tl.arange(0, D)
+  q_ptrs      = (pid * M + offs_m)[:, None] * D + offs_d[None, :]
+  k_ptrs      = offs_n[:, None] * D + offs_d[None, :]
+  score_ptrs  = pid * (M * Bk) + offs_m[:, None] * Bk + offs_n_loc[None, :]
+  q           = tl.load(qReg + q_ptrs)
+  k           = tl.load(kReg + k_ptrs)
+  scores      = tl.dot(q, tl.trans(k)) * scale
+  tl.store(scoreReg + score_ptrs, scores)
 }
 
 /-- Correctness of the executable FA-2 score-fragment producer for one program
@@ -2376,26 +2376,26 @@ def fa2ScalarTwoBlockForwardKernel
     triton (scoreLeftReg : *fp32, valueLeftReg : *fp32, scoreRightReg : *fp32,
       valueRightReg : *fp32, mLeftReg : *fp32, mRightReg : *fp32, mMergedReg : *fp32,
       outReg : *fp32) {
-  pid      := tl.program_id(0)
-  offs     := pid * $(Bk) + tl.arange(0, $(Bk))
-  s_left   := tl.load($(scoreLeftReg) + offs)
-  v_left   := tl.load($(valueLeftReg) + offs)
-  s_right  := tl.load($(scoreRightReg) + offs)
-  v_right  := tl.load($(valueRightReg) + offs)
-  m_left   := tl.load($(mLeftReg) + pid)
-  m_right  := tl.load($(mRightReg) + pid)
-  m        := tl.load($(mMergedReg) + pid)
-  w_left   := tl.exp(s_left - m_left)
-  w_right  := tl.exp(s_right - m_right)
-  l_left   := tl.sum(w_left, axis = 0)
-  l_right  := tl.sum(w_right, axis = 0)
-  o_left   := tl.sum(w_left * v_left, axis = 0)
-  o_right  := tl.sum(w_right * v_right, axis = 0)
-  a_left   := tl.exp(m_left - m)
-  a_right  := tl.exp(m_right - m)
-  l        := a_left * l_left + a_right * l_right
-  o        := (a_left * o_left + a_right * o_right) / l
-  tl.store($(outReg) + pid, o)
+  pid      = tl.program_id(0)
+  offs     = pid * Bk + tl.arange(0, Bk)
+  s_left   = tl.load(scoreLeftReg + offs)
+  v_left   = tl.load(valueLeftReg + offs)
+  s_right  = tl.load(scoreRightReg + offs)
+  v_right  = tl.load(valueRightReg + offs)
+  m_left   = tl.load(mLeftReg + pid)
+  m_right  = tl.load(mRightReg + pid)
+  m        = tl.load(mMergedReg + pid)
+  w_left   = tl.exp(s_left - m_left)
+  w_right  = tl.exp(s_right - m_right)
+  l_left   = tl.sum(w_left, axis = 0)
+  l_right  = tl.sum(w_right, axis = 0)
+  o_left   = tl.sum(w_left * v_left, axis = 0)
+  o_right  = tl.sum(w_right * v_right, axis = 0)
+  a_left   = tl.exp(m_left - m)
+  a_right  = tl.exp(m_right - m)
+  l        = a_left * l_left + a_right * l_right
+  o        = (a_left * o_left + a_right * o_right) / l
+  tl.store(outReg + pid, o)
 }
 
 noncomputable def fa2ScalarTwoBlockForwardTileSpec {Bk : Nat}
@@ -3091,19 +3091,19 @@ def fa2ScalarTwoFragmentMergeKernel
     ComputeKernel :=
     triton (mLeftReg : *fp32, lLeftReg : *fp32, oLeftReg : *fp32, mRightReg : *fp32,
       lRightReg : *fp32, oRightReg : *fp32, mMergedReg : *fp32, outReg : *fp32) {
-  pid     := tl.program_id(0)
-  m_left  := tl.load($(mLeftReg) + pid)
-  l_left  := tl.load($(lLeftReg) + pid)
-  o_left  := tl.load($(oLeftReg) + pid)
-  m_right := tl.load($(mRightReg) + pid)
-  l_right := tl.load($(lRightReg) + pid)
-  o_right := tl.load($(oRightReg) + pid)
-  m       := tl.load($(mMergedReg) + pid)
-  a_left  := tl.exp(m_left - m)
-  a_right := tl.exp(m_right - m)
-  l       := a_left * l_left + a_right * l_right
-  o       := (a_left * o_left + a_right * o_right) / l
-  tl.store($(outReg) + pid, o)
+  pid     = tl.program_id(0)
+  m_left  = tl.load(mLeftReg + pid)
+  l_left  = tl.load(lLeftReg + pid)
+  o_left  = tl.load(oLeftReg + pid)
+  m_right = tl.load(mRightReg + pid)
+  l_right = tl.load(lRightReg + pid)
+  o_right = tl.load(oRightReg + pid)
+  m       = tl.load(mMergedReg + pid)
+  a_left  = tl.exp(m_left - m)
+  a_right = tl.exp(m_right - m)
+  l       = a_left * l_left + a_right * l_right
+  o       = (a_left * o_left + a_right * o_right) / l
+  tl.store(outReg + pid, o)
 }
 
 noncomputable def fa2ScalarTwoFragmentMergeSpec

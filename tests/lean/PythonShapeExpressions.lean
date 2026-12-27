@@ -23,11 +23,11 @@ def source (Y : RegionName) (N A B : Nat) : ComputeKernel :=
 pointer offset remain ordinary typed instructions in the complete program. -/
 theorem complete_program (Y : RegionName) (N A B : Nat) :
     source Y N A B = (ComputeKernel.withPorts [] [Y] <| triton (Y : *fp32) {
-      off = tl.program_id(0) << $((5 : Nat))
-      p = tl.make_block_ptr(base=Y, shape=($((A * B : Nat)), $(B)),
-        strides=($(B), 1), offsets=(off, 0), block_shape=(1, $(B)), order=(1, 0))
-      values = tl.full([1, $(B)], 0, dtype=tl.float32)
-      tl.store(p, values, boundary_check=([0] : List Nat))
+      off = tl.program_id(0) << 5
+      p = tl.make_block_ptr(base=Y, shape=(A * B, B),
+        strides=(B, 1), offsets=(off, 0), block_shape=(1, B), order=(1, 0))
+      values = tl.full([1, B], 0, dtype=tl.float32)
+      tl.store(p, values, boundary_check=(0,))
     }) := rfl
 
 /-- error: call dimensions used by shape expressions must remain immutable -/

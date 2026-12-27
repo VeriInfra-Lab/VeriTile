@@ -6,7 +6,7 @@ import VeriTile.Meta.StatementAudit
 
 /-! Runtime integer `//` and `%` use C truncation. The tests exercise the
 frontend, both execution interfaces, signs, broadcast and missing registers.
-Python constexpr arithmetic is supplied explicitly through Lean antiquotation.
+One kernel, in the internal form, takes constexpr arithmetic as a Lean term.
 All integers here are mathematical Int; hardware overflow is outside the
 claimed source correspondence, and a zero divisor has no value. No floating
 rule is assumed. -/
@@ -17,8 +17,8 @@ open VeriTile.Triton
 abbrev nonzero (d : Op .int []) : Op .int [] := .intRequire (.ne .int .nil d (.constInt 0)) d
 
 def runtime (x y : Int) : ComputeKernel := triton {
-  numerator = $((x : Int))
-  denominator = $((y : Int))
+  numerator = x
+  denominator = y
   quotient = numerator // denominator
   remainder = numerator % denominator
 }
@@ -81,7 +81,7 @@ theorem exact_multiple (s : BlockState) :
       some (some (Tile.scalar (-2)), some (Tile.scalar 0)) := by
   exact real_runtime (-6) 3 (by decide) s
 
-def constexpr : ComputeKernel := triton {
+def constexpr : ComputeKernel := lowered_triton {
   quotient = $((Int.fdiv (-7) 3 : Int))
   remainder = $((Int.fmod (-7) 3 : Int))
 }
@@ -92,19 +92,19 @@ theorem constexpr_floor_lowering : constexpr.surfaceBody = [
 
 -- Signed context propagates through the quotient to the subtraction.
 def windowBound : ComputeKernel := triton {
-  quotient = ((tl.program_id(0) - $(7)) // $(3)) + $((0 : Int))
+  quotient = ((tl.program_id(0) - 7) // 3) + 0
 }
 
 theorem signed_context_lowering : windowBound.surfaceBody = [
     .assign .int [] "quotient" (.alg (.intFit IntType.i32 (.add .int .nil
       (Op.truncDiv .nil
-        (.intFit IntType.i32 (.sub .int .nil (.castNatToInt (.programId 0)) (.constInt 7)))
+        (.intFit IntType.i32 (.sub .int .nil (.castNatToInt (.programId 0)) (.castNatToInt (.constNat 7))))
         (.constInt 3))
       (.constInt 0))))] := rfl
 
 def natural : ComputeKernel := triton {
-  quotient = tl.program_id(0) // $(3)
-  remainder = tl.program_id(0) % $(3)
+  quotient = tl.program_id(0) // 3
+  remainder = tl.program_id(0) % 3
 }
 
 theorem natural_lowering_unchanged : natural.surfaceBody = [

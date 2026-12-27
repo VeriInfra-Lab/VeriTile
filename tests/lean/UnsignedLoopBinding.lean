@@ -14,16 +14,14 @@ def unsignedLoop (stride : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {
     N = tl.cast(N, tl.uint64)
     i = tl.full([], 0, dtype=tl.uint64)
-    for i in range(i, N, $(stride)) {
-      i += $(stride)
-    }
+    for i in range(i, N, stride):
+      i += stride
   }
 
 def signedLoop (stride : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {
-    for i in range($(0), N, $(stride)) {
+    for i in range(0, N, stride):
       copy = i
-    }
   }
 
 theorem latest_unsigned_binding (stride : Nat) :

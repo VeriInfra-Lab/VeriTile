@@ -105,10 +105,9 @@ def oneDimension (X O : RegionName) : ComputeKernel :=
 def halves (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp32) {
   o = tl.arange(0, 4)
   x = tl.load(X + o)
-  if tl.program_id(0) > 0 {
+  if tl.program_id(0) > 0:
     left, right = tl.split(tl.reshape(x, [2, 2]))
     x = tl.join(right, left).reshape(4)
-  }
   _, last = tl.split(tl.reshape(x, [2, 2]))
   tl.store(O + tl.arange(0, 2), last)
 }
@@ -120,14 +119,18 @@ def reusedName (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp3
   tl.store(O + tl.arange(0, 2), x + y)
 }
 
-#rejects_source "def a := triton { y = tl.split(tl.zeros([2, 2], tl.float32), 0) }" "expected ')'"
+/-- error: expected ')' -/
+#guard_msgs (error) in
+def splitAxis : ComputeKernel := triton {
+  y = tl.split(tl.zeros([2, 2], tl.float32), 0)
+}
 
 /-! Names the passes of the DSL use between themselves. -/
 
 /-- error: tl.source_integer is internal to the DSL; Triton has no such name: state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
 #guard_msgs (error) in
 def sourceInteger (s : Int) : ComputeKernel := triton {
-  seed = $((s : Int))
+  seed = s
   tl.source_integer seed = tl.int32
 }
 
@@ -141,10 +144,9 @@ def callSignature : ComputeKernel := triton {
 #guard_msgs (error) in
 def loweredWhile : ComputeKernel := triton {
   i = 0
-  for i in range(i, 4) {
+  for i in range(i, 4):
     tl.lowered_while i
     i += 1
-  }
 }
 
 /-- error: tl.__split_part is internal to the DSL; Triton has no such name -/

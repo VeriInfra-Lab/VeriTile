@@ -79,18 +79,14 @@ def signedRanges (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i6
   pid = tl.program_id(0)
   n = tl.sum(tl.load(L + o), axis=0)
   m = tl.sum(tl.load(I + o), axis=0)
-  for q in range(pid + -1) {
+  for q in range(pid + -1):
     r1 = q
-  }
-  for q in range(n) {
+  for q in range(n):
     r2 = q
-  }
-  for q in range(m, 3, 1) {
+  for q in range(m, 3, 1):
     r3 = q
-  }
-  for q in range(8, m, -2) {
+  for q in range(8, m, -2):
     r4 = q
-  }
 }
 
 /-- A negative literal added to a pointer, and the value of an atomic inside
@@ -134,9 +130,8 @@ def comparedTooLarge (L : RegionName) : ComputeKernel := triton (L : *i64) {
 /-- error: Python integer 18446744073709551618 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
 #guard_msgs (error) in
 def staticIndexTooLarge : ComputeKernel := triton {
-  for q in tl.static_range(4) {
+  for q in tl.static_range(4):
     r = q + 18446744073709551615
-  }
 }
 
 /-- Python arithmetic on Python integers has no limit; the result is what

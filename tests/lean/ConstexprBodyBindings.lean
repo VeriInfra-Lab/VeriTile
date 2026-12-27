@@ -9,8 +9,8 @@ def aliases (T S BT BS : Nat) : ComputeKernel :=
     NT: tl.constexpr = T // BT
     count = NS * NT
   }
-def explicitConstants (T S BT BS : Nat) : ComputeKernel := triton {
-  count = $(S/BS) * $(T/BT)
+def explicitConstants (T S BT BS : Nat) : ComputeKernel := lowered_triton {
+  count = $((S / BS : Nat)) * $((T / BT : Nat))
 }
 example (T S BT BS : Nat) : aliases T S BT BS=explicitConstants T S BT BS := by rfl
 
@@ -22,8 +22,7 @@ example (B : Nat) : ComputeKernel :=
     value = blocks
   }
 
-/-- error: runtime assignment shadows an integer constexpr -/
-#guard_msgs in
+/-- As in Python, an assignment makes `N` a variable of the kernel. -/
 example (N : Nat) : ComputeKernel :=
   with_triton_signature ({constexpr:=["N"]} : CallSignature) in triton {
     N = 0
@@ -37,8 +36,7 @@ example (N : Nat) : ComputeKernel :=
     blocks: tl.constexpr = N // 2
   }
 
-/-- error: runtime loop shadows an integer constexpr -/
-#guard_msgs in
+/-- So does a loop over the name; its bound is read before the loop starts. -/
 example (N : Nat) : ComputeKernel :=
   with_triton_signature ({constexpr:=["N"]} : CallSignature) in triton {
     for N in range(0, N):

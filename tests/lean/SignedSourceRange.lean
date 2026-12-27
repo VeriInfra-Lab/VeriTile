@@ -50,11 +50,11 @@ theorem integer_arithmetic : integerExpressions.surfaceBody=
 /-- A real-valued caller argument must establish floating arithmetic before
 the integer spelling of a literal can select an integer carrier. -/
 def floatingAntiquote (p : ℝ) : ComputeKernel := triton {
-  remaining = 1 - $(p)
+  remaining = 1 - p
 }
 
 theorem floating_antiquote (p : ℝ) : (floatingAntiquote p).surfaceBody=
-    [.assign .real [] "remaining" (.alg (.sub .real .nil (.const 1) (.const p)))] := by rfl
+    [.assign .real [] "remaining" (.alg (.const (1 - p)))] := by rfl
 
 /-- A signed divisor, which exists only when nonzero. -/
 abbrev nonzero (d : Op .int []) : Op .int [] := .intRequire (.ne .int .nil d (.constInt 0)) d

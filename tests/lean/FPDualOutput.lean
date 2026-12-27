@@ -11,16 +11,16 @@ open scoped VeriTile.Spec
 
 def forwardKernel (xReg mReg vReg : RegionName) : ComputeKernel :=
     triton (xReg : *fp32, mReg : *bf16, vReg : *bf16) {
-  x := tl.load($(xReg))
-  tl.store($(mReg), (x).to(tl.bfloat16))
-  tl.store($(vReg), (x).to(tl.bfloat16))
+  x = tl.load(xReg)
+  tl.store(mReg, (x).to(tl.bfloat16))
+  tl.store(vReg, (x).to(tl.bfloat16))
 }
 
 def reverseKernel (xReg mReg vReg : RegionName) : ComputeKernel :=
     triton (xReg : *fp32, mReg : *bf16, vReg : *bf16) {
-  x := tl.load($(xReg))
-  tl.store($(vReg), (x).to(tl.bfloat16))
-  tl.store($(mReg), (x).to(tl.bfloat16))
+  x = tl.load(xReg)
+  tl.store(vReg, (x).to(tl.bfloat16))
+  tl.store(mReg, (x).to(tl.bfloat16))
 }
 
 def forwardIO : KernelIO₁ₓ₂ where
@@ -168,9 +168,9 @@ example : FP.GuardExpression.Expr.eval M (fun _ : Unit => 4)
 
 private def changedKernel (xReg mReg vReg : RegionName) : ComputeKernel :=
     triton (xReg : *fp32, mReg : *bf16, vReg : *bf16) {
-  x := tl.load($(xReg))
-  tl.store($(mReg), (x).to(tl.bfloat16))
-  tl.store($(vReg), ((x).to(tl.bfloat16)).to(tl.bfloat16))
+  x = tl.load(xReg)
+  tl.store(mReg, (x).to(tl.bfloat16))
+  tl.store(vReg, ((x).to(tl.bfloat16)).to(tl.bfloat16))
 }
 
 private def changedVariance : KernelIO₁ₓ₂ :=

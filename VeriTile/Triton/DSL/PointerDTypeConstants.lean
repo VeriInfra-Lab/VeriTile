@@ -175,7 +175,7 @@ private def elaborate (stx : Syntax) (expected : Option Expr) (withScalars : Boo
   let profile ← instantiateMVars (← elabTermEnsuringType stx[1] (mkConst ``CallSignature))
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
     | .ok body => pure body | .error message => throwErrorAt raw "{message}"
   let entries ← listValues (← mkAppM ``CallSignature.pointers #[profile])
   let mut queried : List (Name × Expr) := []
@@ -191,7 +191,7 @@ private def elaborate (stx : Syntax) (expected : Option Expr) (withScalars : Boo
   let kinds : List Triton.SourceDType := [.fp16,.bf16,.fp32,.fp64,.f8e4,.f8e5,.i8,.i16,.i32,.i64,.u8,.u16,.u32,.u64,.boolean]
   let ctors := [``Triton.SourceDType.fp16,``Triton.SourceDType.bf16,``Triton.SourceDType.fp32,``Triton.SourceDType.fp64,``Triton.SourceDType.f8e4,``Triton.SourceDType.f8e5,``Triton.SourceDType.i8,``Triton.SourceDType.i16,``Triton.SourceDType.i32,``Triton.SourceDType.i64,``Triton.SourceDType.u8,``Triton.SourceDType.u16,``Triton.SourceDType.u32,``Triton.SourceDType.u64,``Triton.SourceDType.boolean]
   let branch (dtype : Triton.SourceDType) (selected : Expr) : TermElabM Expr := do
-    let `(triton { $stmts:tritonStmt* }):=parsed | throwError "expected a complete source body"
+    let `(lowered_triton { $stmts:tritonStmt* }):=parsed | throwError "expected a complete source body"
     let normalized ← liftMacroM <| stmts.toList.mapM fun st =>
       return (⟨← Inference.normalizeControlFlow st.raw⟩ : TSyntax `tritonStmt)
     let (body,_) ← liftMacroM (specializeBody pointer dtype [] normalized)

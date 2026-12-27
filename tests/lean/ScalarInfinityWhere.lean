@@ -26,7 +26,7 @@ def negativeHalf (X Y : RegionName) (B : Nat) : ComputeKernel :=
 def negativeHalfReference (X Y : RegionName) (B : Nat) : ComputeKernel :=
   with_triton_call halfSignature call_args [] in triton {
     x = tl.load(X + tl.arange(0, B))
-    y = tl.where(tl.arange(0, B) < B, x, (float("-inf")).to(tl.float16))
+    y = tl.where(tl.arange(0, B) < B, x, tl.cast(float("-inf"), tl.float16))
     tl.store(Y + tl.arange(0, B), y)
   }
 
@@ -57,7 +57,7 @@ def negativeLeftHalf (X Y : RegionName) (B : Nat) : ComputeKernel :=
 def negativeLeftHalfReference (X Y : RegionName) (B : Nat) : ComputeKernel :=
   with_triton_call halfSignature call_args [] in triton {
     x = tl.load(X + tl.arange(0, B))
-    y = tl.where(tl.arange(0, B) < B, (float("-inf")).to(tl.float16), x)
+    y = tl.where(tl.arange(0, B) < B, tl.cast(float("-inf"), tl.float16), x)
     tl.store(Y + tl.arange(0, B), y)
   }
 

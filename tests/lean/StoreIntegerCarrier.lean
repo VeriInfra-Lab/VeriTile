@@ -84,12 +84,12 @@ example (A B U V : RegionName) : (narrow A B U V).surfaceBody[4]? = some (.store
 /-- 300 stored to int8 storage is 44. -/
 example (A B U V : RegionName) : (narrow A B U V).surfaceBody[5]? = some (.store .int [4]
     (.region (Region.cast A) (.ref .nat [4] "o"))
-    (.alg ((Op.floatToInt none FloatDType.real 8 (.const 44)).broadcast [4])) .none) := rfl
+    (.alg ((Op.intToSigned 8 (.castNatToInt (.constNat 44))).broadcast [4])) .none) := rfl
 
 /-- -1 stored to uint8 storage is 255. -/
 example (A B U V : RegionName) : (narrow A B U V).surfaceBody[6]? = some (.store .nat [4]
     (.region (Region.cast U) (.ref .nat [4] "o"))
-    (.alg ((Op.floatToNat none FloatDType.real 8 (.const 255)).broadcast [4])) .none) := rfl
+    (.alg ((Op.natToUnsigned 8 (.constNat 255)).broadcast [4])) .none) := rfl
 
 /-- A uint8 value fits uint16 storage and is stored as it is. -/
 example (A B U V : RegionName) : (narrow A B U V).surfaceBody[8]? = some (.store .nat [4]
@@ -117,7 +117,7 @@ example (H B L : RegionName) : (narrow16 H B L).surfaceBody[1]? = some (.store .
 
 example (H B L : RegionName) : (narrow16 H B L).surfaceBody[2]? = some (.store .int []
     (.region (Region.cast H) (.constNat 0))
-    (.alg (Op.floatToInt none FloatDType.real 16 (.const (-25536)))) .none) := rfl
+    (.alg (Op.intToSigned 16 (.constInt (-25536)))) .none) := rfl
 
 example (H B L : RegionName) : (narrow16 H B L).surfaceBody[3]? = some (.store .int []
     (.region (Region.cast L) (.constNat 0)) (.alg (.ref .int [] "x")) .none) := rfl

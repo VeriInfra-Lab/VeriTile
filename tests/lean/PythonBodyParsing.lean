@@ -29,15 +29,13 @@ def branches : ComputeKernel :=
         z = x + y
   }
 def explicitBranches : ComputeKernel := triton (x : i64, y : i64) {
-  if x < $( (0 : Int) ) {
+  if x < 0:
     z = x
-  } else {
-    if x < $( (1 : Int) ) {
+  else:
+    if x < 1:
       z = y
-    } else {
+    else:
       z = x + y
-    }
-  }
 }
 example : branches=explicitBranches := by rfl
 
@@ -54,12 +52,13 @@ def explicitWhile (stride : Nat) : ComputeKernel :=
   with_triton_signature ({scalars:=[("N",.i64)],constexpr:=["stride"]} : CallSignature) in triton {
     N = tl.cast(N, tl.uint64)
     i = tl.full((), 0, tl.uint64)
-    while i < N {
+    while i < N:
       i += stride
-    }
     after = i
   }
 example (stride : Nat) : pythonWhile stride=explicitWhile stride := by rfl
+#guard (DSL.RawSourceText.normalize "{\n  i = 0\n  while i < N:\n      i += stride\n  after = i\n}") ==
+  .ok "i = 0\nwhile i < N {\ni += stride\n}\nafter = i"
 
 def integerLiterals : ComputeKernel :=
   with_triton_signature scalarSignature in triton {
@@ -67,8 +66,8 @@ def integerLiterals : ComputeKernel :=
     negative = x >= -1
   }
 def explicitIntegerLiterals : ComputeKernel := triton (x : i64, y : i64) {
-  left = $( (0 : Int) ) == x
-  negative = x >= $( (-1 : Int) )
+  left = 0 == x
+  negative = x >= -1
 }
 example : integerLiterals=explicitIntegerLiterals := by rfl
 

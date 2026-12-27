@@ -35,13 +35,13 @@ private def render (raw : Syntax) : String := Id.run do
 def prepare (stx : Syntax) : TermElabM Syntax := do
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
     | .ok value=>liftMacroM (lower value)
     | .error message=>throwErrorAt raw "{message}"
   let parsed ← EquivalentCallConstants.prepare stx parsed
   let parsed ← FP32LoadedUpdates.prepare stx parsed
   let parsed ← VerifiedStaticAssertions.prepare stx parsed
-  let `(triton { $body:tritonStmt* }):=parsed | throwError "complete source body required"
+  let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete source body required"
   let nested:=body.any (fun statement=>(tokens statement.raw).contains "{")
   let emit:=if nested then PythonFullConstructors.render else render
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"

@@ -64,7 +64,7 @@ def elaborateInvocation : TermElab := fun stx expected=>do
   let base ← PythonTensorTuples.prepare base
   let source ← match RawSourceText.normalize base.getArgs.back!.getAtomVal with
     | .ok value=>pure value | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok value=>pure value | .error message=>throwError "{message}"
   rejectWrites names parsed
   PythonTensorTuples.elaborateInvocation base expected

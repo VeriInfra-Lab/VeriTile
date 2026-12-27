@@ -118,10 +118,10 @@ private partial def substitute (values : List (Name × Ident)) (raw : Syntax) : 
   let source ← sourceText stx.getArgs.back!
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed => pure parsed
     | .error message => throwError "{message}"
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete caller body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete caller body"
   let mut metadata := #[]
   for binding in stx[12].getSepArgs do
     let `(tritonCallBinding| $name:ident := $value:term) := binding
@@ -190,12 +190,12 @@ private def helperMetadata (st : TSyntax `tritonStmt) : Bool :=
   st.raw.getKind==``tritonSourceFiniteAlias || st.raw.getKind==``tritonSourceFiniteHelper
 
 @[term_elab tritonBlock] def reorderCallMetadata : TermElab := fun stx expected => do
-    let `(triton { $stmts:tritonStmt* }) := stx | throwUnsupportedSyntax
+    let `(lowered_triton { $stmts:tritonStmt* }) := stx | throwUnsupportedSyntax
     let (header,rest) := stmts.toList.span callMetadata
     let (helpers,body) := rest.span helperMetadata
     if header.isEmpty || helpers.isEmpty then throwUnsupportedSyntax
     let reordered := (helpers++header++body).toArray
-    let source ← liftMacroM `(triton { $reordered* })
+    let source ← liftMacroM `(lowered_triton { $reordered* })
     elabTerm source expected
 
 end DSL.ImportedFiniteJitFunctions

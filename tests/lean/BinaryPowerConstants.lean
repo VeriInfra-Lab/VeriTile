@@ -28,7 +28,7 @@ theorem complete_program (X Y : RegionName) (n : Int) (B : Nat) :
        with_triton_call signature call_args [n := n] in triton {
          offsets = tl.program_id(0).to(tl.int64) * B + tl.arange(0, B).to(tl.int64)
          x = tl.load(X + offsets, mask=offsets < n)
-         tl.store(Y + offsets, x * $(scale), mask=offsets < n)
+         tl.store(Y + offsets, x * scale, mask=offsets < n)
        }) := rfl
 
 def captured (X Y : RegionName) (scale : Int) (B : Nat) : ComputeKernel :=
@@ -44,7 +44,7 @@ theorem caller_argument (X Y : RegionName) (scale : Int) (B : Nat) :
       (let value : ℝ := 2^12
        with_triton_call signature call_args [n := scale] in triton {
          x = tl.load(X, mask=n > 0)
-         tl.store(Y, x * $(value), mask=n > 0)
+         tl.store(Y, x * value, mask=n > 0)
        }) := rfl
 
 /-- error: exact FP32 binary-power constexpr requires exponent in [0,127] -/

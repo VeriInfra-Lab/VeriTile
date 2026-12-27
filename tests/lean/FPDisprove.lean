@@ -14,16 +14,16 @@ open VeriTile Triton FP FP.Structural FP.Guarded
 open scoped VeriTile.Spec
 
 def writeZero (y : RegionName) : ComputeKernel := triton (y : *bf16) {
-  zero := 0.0
-  tl.store($(y) + 0, (zero).to(tl.bfloat16))
-  tl.store($(y) + 1, (zero).to(tl.bfloat16))
+  zero = 0.0
+  tl.store(y + 0, (zero).to(tl.bfloat16))
+  tl.store(y + 1, (zero).to(tl.bfloat16))
 }
 
 def writeOne (y : RegionName) : ComputeKernel := triton (y : *bf16) {
-  zero := 0.0
-  one := 1.0
-  tl.store($(y) + 0, (zero).to(tl.bfloat16))
-  tl.store($(y) + 1, (one).to(tl.bfloat16))
+  zero = 0.0
+  one = 1.0
+  tl.store(y + 0, (zero).to(tl.bfloat16))
+  tl.store(y + 1, (one).to(tl.bfloat16))
 }
 
 def original : Scheduled.IO₁ where

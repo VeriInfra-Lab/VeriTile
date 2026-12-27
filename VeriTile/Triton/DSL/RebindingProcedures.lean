@@ -165,11 +165,11 @@ private def lower (source : String) (parameters : List Name) (constants : List N
   let base ← `(with_triton_call ({} : CallSignature) call_args [] in triton {})
   let prepared ← PythonFullConstructors.prepareSource (base.raw.setArgs
     (base.raw.getArgs.set! (base.raw.getArgs.size-1) (Syntax.atom .none source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++prepared.getArgs.back!.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++prepared.getArgs.back!.getAtomVal) with
     | .ok parsed=>pure (first parsed) | .error message=>throwError "{message}"
   let parsed ← liftMacroM (PositionalBlockPointer.normalize parsed)
   let parsed:=first parsed
-  let `(triton { $body:tritonStmt* }):=parsed | throwError "complete rebinding source required"
+  let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete rebinding source required"
   let otherFloat:=[`tl.float16,`tl.bfloat16,`tl.float64,`tl.float8e4nv,`tl.float8e5]
   let fp32Only:=defaultFP32 && !otherFloat.any (ids parsed).contains
   if body.any (hasWeakFloat ∘ TSyntax.raw) && !fp32Only then

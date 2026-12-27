@@ -8,29 +8,27 @@ open Lean VeriTile.Triton
 z when only its explicit compute tag differed between the two arms. -/
 def joined (label : Region .int) (x y : RegionName) : ComputeKernel :=
     triton (x : *fp32, y : *fp32) {
-  c = tl.load(label)
-  if c == $((0 : Int)) {
-    z = 0.0
-    common = 1.0
-  } else {
-    z = tl.load(x).to(tl.float32)
-    common = 2.0
-  }
-  tl.store(y, (z).to(tl.float32))
-}
+      c = tl.load(label)
+      if c == 0:
+        z = 0.0
+        common = 1.0
+      else:
+        z = tl.load(x).to(tl.float32)
+        common = 2.0
+      tl.store(y, (z).to(tl.float32))
+    }
 
 def reversed (label : Region .int) (x y : RegionName) : ComputeKernel :=
     triton (x : *fp32, y : *fp32) {
-  c = tl.load(label)
-  if c == $((0 : Int)) {
-    z = tl.load(x).to(tl.float32)
-    common = 1.0
-  } else {
-    z = 0.0
-    common = 2.0
-  }
-  tl.store(y, (z).to(tl.float32))
-}
+      c = tl.load(label)
+      if c == 0:
+        z = tl.load(x).to(tl.float32)
+        common = 1.0
+      else:
+        z = 0.0
+        common = 2.0
+      tl.store(y, (z).to(tl.float32))
+    }
 
 /-- A default float literal on one path and an explicit fp32 value on the
 other join as fp32: the store reads `z` as an fp32 value. -/
@@ -46,31 +44,29 @@ has a different Triton type on the two paths. -/
 #guard_msgs (error) in
 example (label : Region .int) (x y : RegionName) : ComputeKernel :=
     triton (x : *fp32, y : *fp32) {
-  c = tl.load(label)
-  if c == $((0 : Int)) {
-    z = tl.load(x).to(tl.float32)
-    common = 1.0
-  } else {
-    z = tl.load(x).to(tl.float64)
-    common = 2.0
-  }
-  tl.store(y, (z).to(tl.float32))
-}
+      c = tl.load(label)
+      if c == 0:
+        z = tl.load(x).to(tl.float32)
+        common = 1.0
+      else:
+        z = tl.load(x).to(tl.float64)
+        common = 2.0
+      tl.store(y, (z).to(tl.float32))
+    }
 
 /-- error: if: `z` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in
 example (label : Region .int) (x y : RegionName) : ComputeKernel :=
     triton (x : *fp32, y : *fp32) {
-  c = tl.load(label)
-  if c == $((0 : Int)) {
-    z = tl.load(x).to(tl.float64)
-    common = 1.0
-  } else {
-    z = 0.0
-    common = 2.0
-  }
-  tl.store(y, (z).to(tl.float32))
-}
+      c = tl.load(label)
+      if c == 0:
+        z = tl.load(x).to(tl.float64)
+        common = 1.0
+      else:
+        z = 0.0
+        common = 2.0
+      tl.store(y, (z).to(tl.float32))
+    }
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

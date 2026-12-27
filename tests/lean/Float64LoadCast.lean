@@ -30,14 +30,14 @@ example (x : RegionName) : (declaredNarrow x).surfaceBody =
       (.castFloat .real .real (.load .real (.region x (.constNat 0)) .none))))] := rfl
 
 def narrowViaAlias (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp64) {
-  ptr = x + tl.arange(0, $(B))
+  ptr = x + tl.arange(0, B)
   value = tl.load(ptr).to(tl.float32)
 }
 
 def narrowOverwrittenAlias (x y : RegionName) (B : Nat) : ComputeKernel :=
     triton (x : *fp64, y : *fp32) {
-  ptr = x + tl.arange(0, $(B))
-  ptr = y + tl.arange(0, $(B))
+  ptr = x + tl.arange(0, B)
+  ptr = y + tl.arange(0, B)
   value = tl.load(ptr).to(tl.float32)
 }
 
@@ -76,18 +76,18 @@ example (x : RegionName) :
       (direct x).surfaceBody.all hasFP64Profile = Bool.true := ⟨rfl, rfl⟩
 
 def maskedDirect (x : RegionName) (N B : Nat) : ComputeKernel := triton (x : *fp64) {
-  offsets = tl.arange(0, $(B))
-  value = tl.load(x + offsets, mask=offsets < $(N), other=0).to(tl.float64)
+  offsets = tl.arange(0, B)
+  value = tl.load(x + offsets, mask=offsets < N, other=0).to(tl.float64)
 }
 
 def maskedParenthesized (x : RegionName) (N B : Nat) : ComputeKernel := triton (x : *fp64) {
-  offsets = tl.arange(0, $(B))
-  value = (tl.load(x + offsets, mask=offsets < $(N), other=0)).to(tl.float64)
+  offsets = tl.arange(0, B)
+  value = (tl.load(x + offsets, mask=offsets < N, other=0)).to(tl.float64)
 }
 
 def maskedPositional (x : RegionName) (N B : Nat) : ComputeKernel := triton (x : *fp64) {
-  offsets = tl.arange(0, $(B))
-  value = tl.load(x + offsets, offsets < $(N), other=0).to(tl.float64)
+  offsets = tl.arange(0, B)
+  value = tl.load(x + offsets, offsets < N, other=0).to(tl.float64)
 }
 
 /-- Mask spelling and parentheses preserve the offset load, padding and fp64 cast. -/
@@ -123,17 +123,17 @@ conversion of the loaded value, as `x.to(...)` is in Triton. It must not be
 dropped or turned into a load of the target type. -/
 
 def widenKwarg (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   value = tl.load(x + offsets).to(tl.float64)
 }
 
 def widenKwargParenthesized (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   value = (tl.load(x + offsets)).to(tl.float64)
 }
 
 def widenRegion (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   value = tl.load(x + offsets).to(tl.float64)
 }
 
@@ -149,13 +149,13 @@ example (x : RegionName) (B : Nat) :
   ⟨rfl, rfl, rfl⟩
 
 def widenKwargNested (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   value = tl.load(x + offsets).to(tl.float64) * 2.0
 }
 
 def widenKwargNestedParenthesized (x : RegionName) (B : Nat) : ComputeKernel :=
     triton (x : *fp32) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   value = (tl.load(x + offsets)).to(tl.float64) * 2.0
 }
 
@@ -177,24 +177,24 @@ example (x y : RegionName) :
     (widenKwargDot x y).surfaceBody.getLast?.map hasFP64Profile = some Bool.true := rfl
 
 def narrowKwargFP16 (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp32) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   value = tl.load(x + offsets).to(tl.float16)
 }
 
 def narrowKwargFP16Parenthesized (x : RegionName) (B : Nat) : ComputeKernel :=
     triton (x : *fp32) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   value = (tl.load(x + offsets)).to(tl.float16)
 }
 
 def widenKwargFP16 (x : RegionName) (B : Nat) : ComputeKernel := triton (x : *fp16) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   value = tl.load(x + offsets).to(tl.float32)
 }
 
 def widenKwargFP16Parenthesized (x : RegionName) (B : Nat) : ComputeKernel :=
     triton (x : *fp16) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   value = (tl.load(x + offsets)).to(tl.float32)
 }
 

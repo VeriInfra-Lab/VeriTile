@@ -230,6 +230,28 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       | .ok parsed => todo := ⟨PythonSyntaxText.relocate st parsed⟩ :: rest
       | .error message => throwErrorAt st "{message}"
       continue
+    -- Python computes every value on the right before it assigns a name: where
+    -- a value reads an earlier target, the values are held first.
+    let parts? := match st with
+      | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)
+      | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* := $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*) =>
+          some (#[a, b] ++ more, #[x, y] ++ rest)
+      | _ => none
+    if let some (targets, values) := parts? then
+      unless targets.size == values.size do
+        throwErrorAt st "multiple assignment: left side has {targets.size} targets but right side has {values.size} values"
+      let reads := values.map fun value => (readNames value.raw).map (·.getRoot)
+      let conflict := (List.range values.size).any fun i =>
+        (targets.toList.take i).any fun target => reads[i]!.contains target.getId.eraseMacroScopes
+      if conflict then
+        let held := (Array.range values.size).map fun k =>
+          mkIdentFrom st (Name.mkSimple s!"__held_{(st.raw.getPos?.getD 0).byteIdx}_{out.size}_{k}")
+        for (name, value) in held.zip values do
+          out := out.push (← withRef st `(tritonStmt| $name:ident = $value:tritonExpr))
+        for (target, name) in targets.zip held do
+          let value ← `(tritonExpr| $name:ident)
+          out := out.push (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr))
+        continue
     out := out.push ⟨← lowerNested written st.raw⟩
   return out
 

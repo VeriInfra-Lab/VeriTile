@@ -11,9 +11,8 @@ set_option linter.unusedTactic false
 
 /-- The source shape used by both reverse-cumsum kernels. -/
 def chunks (T BT : Nat) : ComputeKernel := triton {
-  for i in range(tl.cdiv($(T), $(BT)) - $(1), -$(1), -$(1)) {
-    marker = $((7 : Int))
-  }
+  for i in range(tl.cdiv(T, BT) - 1, -1, -1):
+    marker = 7
 }
 
 noncomputable def realExec (k : ComputeKernel) (s : BlockState) : Option BlockState :=
@@ -41,24 +40,22 @@ theorem fp_empty_source {α : Type} [Inhabited α]
 
 /-- A stop of -2 and stride -2 produce 3, 1, -1, including the negative index. -/
 def belowZero : ComputeKernel := triton {
-  total = $((0 : Int))
-  for i in range($(3), -$(2), -$(2)) {
+  total = 0
+  for i in range(3, -2, -2):
     total = total + i
-  }
 }
 
 /-- Both tensor bounds are captured before the first iteration. The step is
 a Python integer: Triton counts down only for one (a tensor step counts up,
 `TensorRangeStep.lean`). -/
 def changingBounds : ComputeKernel := triton {
-  lo = $(4)
-  hi = $(1)
-  total = $((0 : Int))
-  for i in range(lo, -hi, -$(2)) {
+  lo = 4
+  hi = 1
+  total = 0
+  for i in range(lo, -hi, -2):
     total = total + i
-    lo = $(100)
-    hi = $(100)
-  }
+    lo = 100
+    hi = 100
 }
 
 theorem real_respects_stop (s : BlockState) :

@@ -596,10 +596,6 @@ private partial def scanStmt (assigned : Assigned)
       let bodyAssigned := i.getId.toString :: assigned
       let (info, _) := scanStmts bodyAssigned stmts.toList
       (info, assigned)
-  | `(tritonStmt| for $i:ident in range(0, $($_:term), $($_:term)) { $stmts:tritonStmt* }) =>
-      let bodyAssigned := i.getId.toString :: assigned
-      let (info, _) := scanStmts bodyAssigned stmts.toList
-      (info, assigned)
   | `(tritonStmt| for $i:ident in range($($_:term), $($_:term), $($_:term)) { $stmts:tritonStmt* }) =>
       let bodyAssigned := i.getId.toString :: assigned
       let (info, _) := scanStmts bodyAssigned stmts.toList
@@ -737,10 +733,17 @@ The expander includes both inferred pins and registers already known to be signe
 def isSignedExpr (pins : List String) (e : TSyntax `tritonExpr) : Bool :=
   intExprWithPins? pins e
 
+/-- A negative Python number. A variable that holds one, and the index of a
+loop that starts or stops at one, is signed. -/
+private partial def negativeNumber? : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($e:tritonExpr)) => negativeNumber? e
+  | `(tritonExpr| -$n:num) => n.getNat != 0
+  | _ => Bool.false
+
 private def addAssignedInts (pins lhs : List String)
     (rhs : List (TSyntax `tritonExpr)) : List String :=
   (lhs.zip rhs).foldl
-    (fun acc (l, e) => if intExprWithPins? pins e then addUnique acc l else acc)
+    (fun acc (l, e) => if intExprWithPins? pins e || negativeNumber? e then addUnique acc l else acc)
     pins
 
 private def signedRangeTerm (term : TSyntax `term) : Bool :=
@@ -779,22 +782,21 @@ private partial def scanIntStmt (pins : List String)
       scanIntStmts pins stmts.toList |>.filter (fun name => name != i.getId.toString)
   -- These parser forms contain terms directly, rather than tritonExpr nodes.
   -- Propagate their signed index just as for the general range syntax below.
-  | `(tritonStmt| for $i:ident in range(0, $($stop:term), $($_:term)) { $stmts:tritonStmt* }) =>
-      let pins' := if signedRangeTerm stop then addUnique pins i.getId.toString else pins
-      scanIntStmts pins' stmts.toList |>.filter (fun name => name != i.getId.toString)
   | `(tritonStmt| for $i:ident in range($($start:term), $($stop:term), $($_:term)) { $stmts:tritonStmt* }) =>
       let pins' :=
         if signedRangeTerm start || signedRangeTerm stop then addUnique pins i.getId.toString else pins
       scanIntStmts pins' stmts.toList |>.filter (fun name => name != i.getId.toString)
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr) { $stmts:tritonStmt* }) =>
       let pins' :=
-        if intExprWithPins? pins start || intExprWithPins? pins stop then addUnique pins i.getId.toString else pins
+        if intExprWithPins? pins start || intExprWithPins? pins stop ||
+            negativeNumber? start || negativeNumber? stop then addUnique pins i.getId.toString else pins
       scanIntStmts pins' stmts.toList |>.filter (fun name => name != i.getId.toString)
   | `(tritonStmt| for $i:ident in range($_start:tritonExpr, -$_stop:tritonExpr, -$_step:tritonExpr) { $stmts:tritonStmt* }) =>
       scanIntStmts (addUnique pins i.getId.toString) stmts.toList |>.filter (fun name => name != i.getId.toString)
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, $step:tritonExpr) { $stmts:tritonStmt* }) =>
       let pins' :=
-        if intExprWithPins? pins start || intExprWithPins? pins stop || intExprWithPins? pins step then
+        if intExprWithPins? pins start || intExprWithPins? pins stop || intExprWithPins? pins step ||
+            negativeNumber? start || negativeNumber? stop then
           addUnique pins i.getId.toString
         else pins
       scanIntStmts pins' stmts.toList |>.filter (fun name => name != i.getId.toString)

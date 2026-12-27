@@ -51,7 +51,7 @@ private partial def substitute (values : List (Name × Ident)) (raw : Syntax) : 
   | other => return other
 
 private def lowerBody (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := do
-  let `(triton { $stmts:tritonStmt* }):=raw | Macro.throwError "expected a complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }):=raw | Macro.throwError "expected a complete source body"
   let mut active:=values
   let mut bound : List Name:=[]
   let mut out:=#[]
@@ -74,7 +74,7 @@ private def lowerBody (values : List (Name × Ident)) (raw : Syntax) : MacroM Sy
     for (name,_) in active do
       if writes name stmt.raw then Macro.throwError "an offset pointer requires one top-level self-add binding"
     out:=out.push (⟨← substitute active stmt.raw⟩ : TSyntax `tritonStmt)
-  `(triton { $out:tritonStmt* })
+  `(lowered_triton { $out:tritonStmt* })
 
 /-- Separate tokens explicitly; the default formatter for a repeated custom
 statement category need not insert spaces or newlines between statements. -/
@@ -105,7 +105,7 @@ private def elaborate (stx : Syntax) (hasScalars : Bool) (expected : Option Expr
     | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body
     | .error message => throwErrorAt raw "{message}"
   let mut bindings : List (Name × Expr) := []
@@ -134,7 +134,7 @@ private def elaborate (stx : Syntax) (hasScalars : Bool) (expected : Option Expr
         mkLetFVars #[bound] result
     | [] =>
       let body ← liftMacroM <| lowerBody values parsed
-      let `(triton { $stmts:tritonStmt* }) := body
+      let `(lowered_triton { $stmts:tritonStmt* }) := body
         | throwError "expected a complete pointer-argument body"
       let text := "{\n" ++ String.intercalate "\n" (stmts.toList.map (render ·.raw)) ++ "\n}"
       let raw := Syntax.atom .none text

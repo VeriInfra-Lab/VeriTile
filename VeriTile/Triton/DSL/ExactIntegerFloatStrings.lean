@@ -56,11 +56,11 @@ def elaborateInvocation : TermElab := fun stx expected => do
     | .ok source => pure source
     | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body
     | .error message => throwErrorAt raw "{message}"
   let parsed ← lower parsed
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   let source := String.intercalate "\n" (stmts.toList.map (fun s=>render s.raw))
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++source++"\n}")
   IntegerWhereLiterals.elaborateInvocation (stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)) expected

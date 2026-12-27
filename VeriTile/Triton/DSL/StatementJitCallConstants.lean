@@ -30,9 +30,9 @@ private partial def ids (raw : Syntax) : List Name :=
 private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
   let text:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++text++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
     | .ok body=>pure body | .error message=>throwError "{message}"
-  let `(triton { $body:tritonStmt* }) := parsed | throwError "complete JIT body required"
+  let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "complete JIT body required"
   return ← body.mapM fun stmt=>return ⟨← liftMacroM (PythonBitcastBooleans.lowerBitcasts (firstChoice stmt.raw))⟩
 
 private def calls (name : Name) (parameters : List Name) (body : Array (TSyntax `tritonStmt)) :
@@ -290,7 +290,8 @@ def elaborateInvocation : TermElab := fun stx expected => do
     let mut before:Array Syntax:=#[]
     for (value,id) in aliases do
       let numeral:TSyntax `num:=⟨Syntax.mkNumLit (toString value)⟩
-      before:=before.push (← `(tritonStmt| $id:ident : tl.constexpr = $numeral:num)).raw
+      let annotation := mkIdent `tl.constexpr
+      before:=before.push (← `(tritonStmt| $id:ident : $annotation:ident = $numeral:num)).raw
     let byteCalls:=JitIntegerPromotion.byteParameters bytePointers id.getId.eraseMacroScopes parameters body
     let byteInputs:=parameters.filter fun parameter=>!byteCalls.isEmpty && byteCalls.all (·.contains parameter)
     let promoted ← liftMacroM (JitIntegerPromotion.normalize byteInputs (before++normalized))

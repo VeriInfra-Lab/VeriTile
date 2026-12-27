@@ -54,7 +54,7 @@ private partial def lower (regions : Inference.RegionDTypes) (pointers : Inferen
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*))=>wrap p none kwargs
   | _=>pure (raw,changed)
 @[term_elab tritonBlock] def elaborateReads : TermElab := fun stx expected=>do
-  let `(triton { $body:tritonStmt* }):=stx | throwUnsupportedSyntax
+  let `(lowered_triton { $body:tritonStmt* }):=stx | throwUnsupportedSyntax
   unless body.any (fun stmt=>stmt.raw.getKind==``tritonCallSignature) do throwUnsupportedSyntax
   let regions:=Inference.collectRegionDTypes body.toList
   unless regions.any (·.2==DInfo.int8) do throwUnsupportedSyntax

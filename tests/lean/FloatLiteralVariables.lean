@@ -37,9 +37,8 @@ example (I : RegionName) : (scalars I).surfaceBody[5]? = some (.assign .real [] 
 
 def afterLoop : ComputeKernel := triton {
   r = 0.0
-  for j in range(4) {
+  for j in range(4):
     r = r + 1.5
-  }
   q = r + 1.0
 }
 
@@ -69,12 +68,10 @@ def besideBF16 (H : RegionName) : ComputeKernel := triton (H : *bf16) {
   r = 0.1
   named = h * r
   inline = h * 0.1
-  for j in range(2) {
+  for j in range(2):
     r = r * 2.0
-  }
-  if tl.program_id(0) > 0 {
+  if tl.program_id(0) > 0:
     r = r + 1.0
-  }
   after = h * r
 }
 

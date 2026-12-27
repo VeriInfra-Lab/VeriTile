@@ -12,12 +12,12 @@ private def assignment (k : ComputeKernel) (name : RegName) :=
 
 private def source (X Y : RegionName) (N : Nat) : ComputeKernel :=
     triton (X : *fp16, Y : *bf16) {
-  offsets = tl.arange(0, $(N))
+  offsets = tl.arange(0, N)
   ptr = X + offsets
   first = tl.load(ptr).to(tl.float32)
   ptr = Y + offsets
-  second = (tl.load(ptr, mask=offsets < $(N), other=0.0)).to(tl.float16)
-  third = tl.load(ptr, offsets < $(N), other=0.0).to(tl.float32)
+  second = (tl.load(ptr, mask=offsets < N, other=0.0)).to(tl.float16)
+  third = tl.load(ptr, offsets < N, other=0.0).to(tl.float32)
 }
 
 theorem first_load_reads_fp16 (X Y : RegionName) (N : Nat) :
@@ -39,8 +39,8 @@ theorem positional_mask_retains_storage (X Y : RegionName) (N : Nat) :
   exact ⟨_, _, _, rfl⟩
 
 private def blockSource (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp16) {
-  ptr = tl.make_block_ptr(base=X, shape=($(N), 1), strides=(1, 1), offsets=(0, 0),
-    block_shape=($(N), 1), order=(1, 0))
+  ptr = tl.make_block_ptr(base=X, shape=(N, 1), strides=(1, 1), offsets=(0, 0),
+    block_shape=(N, 1), order=(1, 0))
   value = tl.load(ptr, boundary_check=(0, 1), padding_option="zero").to(tl.float32)
 }
 
@@ -53,7 +53,7 @@ theorem checked_block_load_retains_storage (X : RegionName) (N : Nat) :
 
 private def parameterSource (dtype : FloatDType) (X : RegionName) (N : Nat) : ComputeKernel :=
     triton (X : *DTYPE) {
-  ptr = X + tl.arange(0, $(N))
+  ptr = X + tl.arange(0, N)
   value = (tl.load(ptr)).to(tl.float32)
 }
 
@@ -67,15 +67,15 @@ theorem parameter_storage_precedes_cast (dtype : FloatDType) (X : RegionName) (N
 rebound before the second pair of updates. The fp32 accumulator is separate. -/
 private def updates (dtype : FloatDType) (X Y : RegionName) (N : Nat) : ComputeKernel :=
     triton (X : *DTYPE, Y : *bf16) {
-  ptr = X + tl.arange(0, $(N))
-  a = tl.zeros([$(N)], dtype=tl.float32)
+  ptr = X + tl.arange(0, N)
+  a = tl.zeros([N], dtype=tl.float32)
   a += tl.load(ptr).to(tl.float32)
-  b = tl.zeros([$(N)], dtype=tl.float32)
+  b = tl.zeros([N], dtype=tl.float32)
   b -= (tl.load(ptr)).to(tl.float32)
-  ptr = Y + tl.arange(0, $(N))
-  c = tl.zeros([$(N)], dtype=tl.float32)
+  ptr = Y + tl.arange(0, N)
+  c = tl.zeros([N], dtype=tl.float32)
   c *= tl.load(ptr).to(tl.float32)
-  d = tl.zeros([$(N)], dtype=tl.float32)
+  d = tl.zeros([N], dtype=tl.float32)
   d /= (tl.load(ptr)).to(tl.float32)
 }
 

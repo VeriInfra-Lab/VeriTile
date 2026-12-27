@@ -147,7 +147,7 @@ private partial def compile (profile : Expr) (scalars integers : List (Name × E
         let value ← `(tritonExpr| $(_root_.VeriTile.Triton.Random.i32ArangeSize $n:ident $h:ident))
         replacements:=replacements++[(name,value)]
       let parsed ← liftMacroM <| substitute replacements parsed
-      let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
+      let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
       let names : Array (TSyntax `term) := integers.toArray.map (fun x => ⟨Syntax.mkStrLit x.1.toString⟩)
       let profile ← exprToSyntax profile
       let profile ← `(term| withoutScalars $profile [$names,*])
@@ -192,7 +192,7 @@ private partial def compile (profile : Expr) (scalars integers : List (Name × E
     | .ok source => pure source
     | .error message => throwError "{message}"
   let text := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames text))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++text++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
     | .ok value => pure value
     | .error message => throwError "{message}"
   rejectWrites (integers.map Prod.fst++sizes.map fun x => x.1) parsed

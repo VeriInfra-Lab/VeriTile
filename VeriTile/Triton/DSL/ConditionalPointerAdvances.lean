@@ -93,10 +93,10 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let raw := prepared.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok value => pure value | .error message => throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok value => pure value | .error message => throwError "{message}"
   let body ← lower constants parsed parsed
-  let `(triton { $statements:tritonStmt* }) := body | throwError "expected a complete source body"
+  let `(lowered_triton { $statements:tritonStmt* }) := body | throwError "expected a complete source body"
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (statements.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   let prepared := prepared.setArgs (prepared.getArgs.set! (prepared.getArgs.size-1) raw)

@@ -73,9 +73,9 @@ private def prepare (source : String) : TermElabM (Array (TSyntax `tritonStmt)) 
   let prepared ← PythonFullConstructors.prepareSource (base.raw.setArgs
     (base.raw.getArgs.set! (base.raw.getArgs.size-1) raw))
   let raw:=prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
     | .ok body=>pure body | .error message=>throwError "{message}"
-  let `(triton { $body:tritonStmt* }):=parsed | throwError "complete procedure body required"
+  let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete procedure body required"
   return ← body.mapM (fun statement=>return ⟨← liftMacroM (normalizeRanges statement.raw)⟩)
 private def emptyReturn (statement : TSyntax `tritonStmt) : Bool :=
   match statement with

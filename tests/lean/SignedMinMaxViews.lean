@@ -11,12 +11,12 @@ namespace VeriTile.Tests.SignedMinMaxViews
 open VeriTile.Triton
 
 def source : ComputeKernel := triton {
-  v = tl.arange(0, $(2)) - $((3 : Int))
-  lower = tl.minimum(v, $((0 : Int)))
-  bounded = tl.maximum(lower, $((-4 : Int)))
-  cap = min(bounded, $((-1 : Int)))
-  hinted = tl.multiple_of(cap, $(1))
-  dense = tl.max_contiguous(hinted, $(2))
+  v = tl.arange(0, 2) - 3
+  lower = tl.minimum(v, 0)
+  bounded = tl.maximum(lower, -4)
+  cap = min(bounded, -1)
+  hinted = tl.multiple_of(cap, 1)
+  dense = tl.max_contiguous(hinted, 2)
   columns = dense[:, None]
   rows = dense[None, :]
 }

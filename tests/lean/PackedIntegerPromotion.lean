@@ -27,7 +27,7 @@ def source (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKerne
     tl.store(Y, value)
   }
 def expected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKernel :=
-    ComputeKernel.withPorts [P,S] [Y] <| triton (P : *i32, S : *DTYPE, Y : *DTYPE) {
+    ComputeKernel.withPorts [P,S] [Y] <| lowered_triton (P : *i32, S : *DTYPE, Y : *DTYPE) {
   bits = $(4)
   width = $(8)
   shift = ($((VeriTile.Triton.DSL.CallValue.natural32 lane : Nat)) % width) * bits
@@ -54,10 +54,10 @@ def aliasSource (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : Compute
   }
 def aliasExpected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : ComputeKernel :=
     ComputeKernel.withPorts [P,S] [Y] <| triton (P : *i32, S : *DTYPE, Y : *DTYPE) {
-  ptr = P + $(lane)
+  ptr = P + lane
   packed = (tl.load(ptr)).to(tl.int32)
   nibble = packed & 15
-  ptr = S + $(lane)
+  ptr = S + lane
   scale = tl.load(ptr)
   value = nibble.to(DTYPE) * scale
   tl.store(Y, value)
@@ -158,11 +158,20 @@ def constantSource (N BLOCK : Nat) : ComputeKernel :=
     twice: tl.constexpr = extent * 2
     value = twice
   }
-def constantExpected (N BLOCK : Nat) : ComputeKernel := triton {
-  extent = $(BLOCK * ((N + BLOCK - 1) / BLOCK))
-  twice = $(BLOCK * ((N + BLOCK - 1) / BLOCK) * 2)
+def constantExpected (N BLOCK : Nat) : ComputeKernel := lowered_triton {
+  extent = $((BLOCK * ((N + BLOCK - 1) / BLOCK) : Nat))
+  twice = $((BLOCK * ((N + BLOCK - 1) / BLOCK) * 2 : Nat))
   value = twice
 }
+/-- error: integer constexpr assignment requires declared constexpr inputs -/
+#guard_msgs in
+example (N BLOCK : Nat) : ComputeKernel :=
+  with_triton_call constantSignature call_args [] in triton {
+    BLOCK = 2
+    extent: tl.constexpr = BLOCK * 2
+    value = extent
+  }
+
 theorem readonly_constexpr_assignments (N BLOCK : Nat) :
     constantSource N BLOCK=constantExpected N BLOCK := rfl
 example (N BLOCK : Nat) : True := by

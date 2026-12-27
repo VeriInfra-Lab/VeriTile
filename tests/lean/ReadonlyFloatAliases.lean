@@ -23,7 +23,7 @@ def source (X Y : RegionName) (B : Nat) : ComputeKernel :=
 def expected (X Y : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   c = -1.75
   d = (-1.75)
-  lane = tl.arange(0, $(B))
+  lane = tl.arange(0, B)
   x = tl.load(X + lane)
   y = -(-1.75) * x + (-1.75) * x
   tl.store(Y + lane, y)
@@ -47,7 +47,7 @@ def halfSource (X Y : RegionName) (B : Nat) : ComputeKernel :=
   }
 def halfExpected (X Y : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp16, Y : *fp16) {
   c = 1.75
-  lane = tl.arange(0, $(B))
+  lane = tl.arange(0, B)
   x = tl.load(X + lane)
   y = (1.75) * x
   tl.store(Y + lane, y)
@@ -67,7 +67,7 @@ def signedZeroSource (X Y : RegionName) (B : Nat) : ComputeKernel :=
 def signedZeroExpected (X Y : RegionName) (B : Nat) : ComputeKernel :=
     triton (X : *fp32, Y : *fp32) {
   c = -0.0
-  lane = tl.arange(0, $(B))
+  lane = tl.arange(0, B)
   x = tl.load(X + lane)
   y = (-0.0) * x
   tl.store(Y + lane, y)
@@ -104,8 +104,8 @@ def keywordSource (X Y : RegionName) (B : Nat) : ComputeKernel :=
 def keywordExpected (X Y : RegionName) (B : Nat) : ComputeKernel :=
     triton (X : *fp32, Y : *fp32) {
   other = 1.75
-  lane = tl.arange(0, $(B))
-  x = tl.load(X + lane, mask=lane < $(B), other=(1.75))
+  lane = tl.arange(0, B)
+  x = tl.load(X + lane, mask=lane < B, other=(1.75))
   tl.store(Y + lane, x)
 }
 /-- A keyword name is syntax, while its value may use a literal alias. -/
@@ -125,7 +125,7 @@ def mutableExpected (X Y : RegionName) (B : Nat) : ComputeKernel :=
     triton (X : *fp32, Y : *fp32) {
   c = 1.75
   c = 2.5
-  lane = tl.arange(0, $(B))
+  lane = tl.arange(0, B)
   x = tl.load(X + lane)
   y = c * x
   tl.store(Y + lane, y)

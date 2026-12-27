@@ -68,9 +68,9 @@ def prepareSource (stx : Syntax) : TermElabM Syntax := do
     | _ => line)
   let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let body ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let body ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => liftMacroM (lower body) | .error message => throwErrorAt raw "{message}"
-  let `(triton { $stmts:tritonStmt* }):=body | throwError "expected a complete function body"
+  let `(lowered_triton { $stmts:tritonStmt* }):=body | throwError "expected a complete function body"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n" (stmts.toList.map (render ·.raw))++"\n}")
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)
 

@@ -17,7 +17,7 @@ abbrev count32 (count : Nat) : Op .nat [] :=
 /-- A packed native int32 must remain signed through the shift. -/
 def source (X : RegionName) (count : Nat) : ComputeKernel := triton (X : *i32) {
   packed = tl.load(X)
-  shifted = packed >> $(count)
+  shifted = packed >> count
   nibble = shifted & 15
 }
 
@@ -63,7 +63,7 @@ def nested (X Z : RegionName) (count shiftZero : Nat) : ComputeKernel :=
     triton (X : *i32, Z : *i32) {
   packed = tl.load(X)
   zero = tl.load(Z)
-  value = (((packed >> $(count)) & 15) - ((zero >> $(shiftZero)) & 15)).to(tl.float32)
+  value = (((packed >> count) & 15) - ((zero >> shiftZero) & 15)).to(tl.float32)
 }
 
 /-- Nested nibble extraction retains signed shifts before its explicit
@@ -86,7 +86,7 @@ theorem nested_keeps_signed_ops (X Z : RegionName) (count shiftZero : Nat) :
 /-- A later conversion to float32 must not reclassify a named signed nibble as Nat. -/
 def namedConversion (X : RegionName) (count : Nat) : ComputeKernel := triton (X : *i32) {
   packed = tl.load(X)
-  nibble = (packed >> $(count)) & 15
+  nibble = (packed >> count) & 15
   value = nibble.to(tl.float32)
 }
 
@@ -103,8 +103,8 @@ theorem named_conversion_keeps_signed_ops (X : RegionName) (count : Nat) :
 /-- Packed int32 fields retain their width after a left shift, including the
 sign bit. The following OR must still be a signed machine-word operation. -/
 def packedFields : ComputeKernel := triton {
-  sign = ($(1)).to(tl.int32) << $(31)
-  payload = ($(1)).to(tl.int32) << $(0)
+  sign = tl.cast(1, tl.int32) << 31
+  payload = tl.cast(1, tl.int32) << 0
   combined = sign | payload
 }
 

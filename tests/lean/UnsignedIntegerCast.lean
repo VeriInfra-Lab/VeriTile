@@ -9,7 +9,7 @@ namespace VeriTile.Bench.Tests.UnsignedIntegerCast
 open VeriTile.Triton
 
 def signed (x : Int) : ComputeKernel := triton {
-  value = $((x : Int))
+  value = x
   u32 = value.to(tl.uint32)
   u64 = (value).to(tl.uint64)
   functional = tl.cast(value, tl.uint32)
@@ -41,7 +41,7 @@ theorem high_bits (s : BlockState) :
        some (Tile.scalar 7)) := signed_exec (2^32 + 7) s
 
 def unsigned (x : Nat) : ComputeKernel := triton {
-  value = $((x : Nat))
+  value = x
   narrowed = value.to(tl.uint32)
 }
 
@@ -152,16 +152,15 @@ theorem direct_store_retains_signed_seed (Seeds Out : RegionName) :
 
 /-- Conditions are a separate expression entry point from assignment RHSs. -/
 def unsignedLoadCondition (Seeds : RegionName) : ComputeKernel := triton (Seeds : *i64) {
-  if tl.load(Seeds + tl.program_id(0)).to(tl.uint32) != $((0 : Nat)) {
-    selected = $((1 : Nat))
-  }
+  if tl.load(Seeds + tl.program_id(0)).to(tl.uint32) != 0:
+    selected = 1
 }
 
 theorem condition_retains_signed_load (Seeds : RegionName) :
     (unsignedLoadCondition Seeds).surfaceBody =
       [.ifThen (.ne .nat .nil
         (Op.intToUnsigned 32 (.load .int (.region Seeds (.programId 0)) .none .zero))
-        (.constNat 0)) [.assign .nat [] "selected" (.alg (.constNat 1))]] := rfl
+        (.constNat 0)) [.assign .int [] "selected" (.alg (.constInt 1))]] := rfl
 
 /-- Only the selected signed memory cell contains the seed; all other cells
 are Nat zero. Reading the seed through the wrong channel would produce zero. -/
@@ -248,12 +247,11 @@ theorem missing_operand (s : BlockState) (h : s.regs .int [4] "absent" = none) :
 def randAfterUpdates (seed : Int) (flag : Bool) : ComputeKernel := triton (seed_arg : i64 := seed) {
   offsets = tl.arange(0, 4)
   value = 2.0
-  if $((flag : Bool)) {
+  if flag:
     value += 1.0
     value -= 1.0
     value *= 2.0
     value /= 2.0
-  }
   random = tl.rand(seed_arg, offsets, n_rounds=7)
 }
 
@@ -263,7 +261,7 @@ theorem updates_preserve_unrelated_profile (seed : Int) (flag : Bool) :
         | .assign _ _ _ (.compute (.alg .fp32 (.rand cfg _ _))) => some cfg
         | _ => none) = some (some ⟨.i64, .i32, 7⟩) := rfl
 
-/-- error: tl.rand: offsets have no supported source integer profile; unknown symbolic sizes need a checked rooted i32ArangeSize adapter -/
+/-- error: tl.rand: the integer type of the offsets is not known; for `tl.arange(0, B)` with a symbolic `B` give a proof `h` that `B` is a legal size: `with_triton_call … arange_args [B := h] in triton { … }` -/
 #guard_msgs in
 def changedOffsets (seed : Int) : ComputeKernel := triton (seed_arg : i64 := seed) {
   offsets = tl.arange(0, 4)

@@ -22,14 +22,13 @@ abbrev asFP32 (d : Op .real []) : Op .fp32 [] := .castFloat .real .fp32 (.withPr
 
 def beside32 (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
-  for j in tl.static_range($(N)) {
+  for j in tl.static_range(N):
     r = x * (j * 0.1)
     s = x + (0.5 + j)
     t = x - j / 3
     u = x * (j * 0.1 + 0.5)
     v = x * j * 0.1
     w = tl.where(x > j * 0.1, x, j * 0.1)
-  }
 }
 
 example (X : RegionName) (N : Nat) :
@@ -55,13 +54,12 @@ example (X : RegionName) (N : Nat) :
 
 def besideBF16 (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)
-  for j in tl.static_range($(N)) {
+  for j in tl.static_range(N):
     r = x * (j * 0.1)
     t = x / (j * 0.1)
     w = tl.where(x > j * 0.1, x, j * 0.1)
     y = tl.maximum(x, j * 0.1)
     c = tl.cast(j * 0.1, tl.bfloat16)
-  }
 }
 
 example (X : RegionName) (N : Nat) :
@@ -89,12 +87,11 @@ as a `tl.where` branch. A comparison, `tl.maximum` and `tl.cast` take the fp32
 constant and widen it. -/
 def beside64 (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp64) {
   x = tl.load(X)
-  for j in tl.static_range($(N)) {
+  for j in tl.static_range(N):
     r = x * (j * 0.1)
     w = tl.where(x > j * 0.1, x, j * 0.1)
     y = tl.maximum(x, j * 0.1)
     c = tl.cast(j * 0.1, tl.float64)
-  }
 }
 
 example (X : RegionName) (N : Nat) :
@@ -115,10 +112,9 @@ example (X : RegionName) (N : Nat) :
 /-- An fp64 fill is the double; a value stored without a tensor beside it is
 the fp32 constant, widened. -/
 def into64 (X : RegionName) : ComputeKernel := triton (X : *fp64) {
-  for j in tl.static_range(4) {
+  for j in tl.static_range(4):
     tl.store(X, tl.full([], j * 0.1, dtype=tl.float64))
     tl.store(X, j * 0.1)
-  }
 }
 
 example (X : RegionName) :
@@ -137,9 +133,8 @@ error: a Python float computed from a tl.static_range index stays a Python const
 #guard_msgs in
 def assigned (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
-  for j in tl.static_range($(N)) {
+  for j in tl.static_range(N):
     w = j * 0.1
-  }
 }
 
 /--
@@ -147,17 +142,15 @@ error: tl.full: a Python float computed from a tl.static_range index needs an ex
 -/
 #guard_msgs in
 def openFill (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
-  for j in tl.static_range($(N)) {
+  for j in tl.static_range(N):
     tl.store(X, tl.full([], j * 0.1, dtype=X.dtype.element_ty))
-  }
 }
 
 /-- With a literal count the loop is expanded as Triton unrolls it: each
 iteration fills with the Python product of its own index. -/
 def openFillUnrolled (X : RegionName) : ComputeKernel := triton (X : *fp32) {
-  for j in tl.static_range(2) {
+  for j in tl.static_range(2):
     tl.store(X, tl.full([], j * 0.1, dtype=X.dtype.element_ty))
-  }
 }
 
 /-! Pasted source: the index of a source `tl.static_range` loop is the same

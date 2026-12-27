@@ -34,21 +34,21 @@ theorem syntax_fallback (R : Spec.Assumptions Nat) (h : Spec.Derivation R [1] [2
 
 def forward (input output : RegionName) (stride B : Nat) : ComputeKernel :=
     triton (input : *fp32, output : *fp32) {
-  row_id := tl.program_id(0)
-  indices := tl.arange(0, $(B))
-  loaded := tl.load(input + row_id * $(stride) + indices)
-  total := tl.sum(loaded, axis=0)
-  tl.store($(output) + row_id, total)
+  row_id = tl.program_id(0)
+  indices = tl.arange(0, B)
+  loaded = tl.load(input + row_id * stride + indices)
+  total = tl.sum(loaded, axis=0)
+  tl.store(output + row_id, total)
 }
 
 def backward (input output : RegionName) (stride B : Nat) : ComputeKernel :=
     triton (input : *fp32, output : *fp32) {
-  row_id := tl.program_id(0)
-  unused := tl.program_id(0)
-  indices := $(B - 1) - tl.arange(0, $(B))
-  loaded := tl.load(input + row_id * $(stride) + indices)
-  total := tl.sum(loaded, axis=0)
-  tl.store($(output) + row_id, total)
+  row_id = tl.program_id(0)
+  unused = tl.program_id(0)
+  indices = (B - 1) - tl.arange(0, B)
+  loaded = tl.load(input + row_id * stride + indices)
+  total = tl.sum(loaded, axis=0)
+  tl.store(output + row_id, total)
 }
 
 def readSum {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α :=
@@ -77,13 +77,13 @@ def readSum {α : Type} (M : Algebra α) (B : Nat) (xs : Fin B → α) : α :=
     simpa only [Fin.val_rev, Nat.sub_sub, Nat.add_comm] using hx i.rev
   have hlanes : ∀ x : Fin B, x.val ≤ B - 1 := fun x => by omega
   -- The reversed index is a signed int32 difference; its address is natural.
-  have haddr (i : Fin B) : Int.toNat ((s.pids 0 : Int) * (stride : Int) + (((B - 1 : Nat) : Int) - (i.val : Int))) =
+  have haddr (i : Fin B) : Int.toNat ((s.pids 0 : Int) * (stride : Int) + ((B : Int) - 1 - (i.val : Int))) =
       s.pids 0 * stride + (B - 1 - i.val) := by
     have hi := hlanes i
     have hmul : (s.pids 0 : Int) * (stride : Int) = ((s.pids 0 * stride : Nat) : Int) := by push_cast; rfl
     rw [hmul]; omega
   have hnonneg (i : Fin B) :
-      (0 : Int) ≤ (s.pids 0 : Int) * (stride : Int) + (((B - 1 : Nat) : Int) - (i.val : Int)) := by
+      (0 : Int) ≤ (s.pids 0 : Int) * (stride : Int) + ((B : Int) - 1 - (i.val : Int)) := by
     have hi := hlanes i
     have := Int.mul_nonneg (Int.natCast_nonneg (s.pids 0)) (Int.natCast_nonneg stride)
     omega

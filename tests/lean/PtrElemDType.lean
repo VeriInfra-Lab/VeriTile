@@ -33,11 +33,11 @@ into the `.nat` region `Z` and loaded again. This is the shape the three
 `matmul_dequant*` kernels use to reload per-group scales and zeros. -/
 def ptrRebindKernel (Z : Region .nat) (S : RegionName) (BN : Nat) :
     ComputeKernel := triton (S : *fp32) {
-  sp = S + tl.arange(0, $(BN))
-  zp = Z + tl.arange(0, $(BN))
-  ptr = sp + $(1)
+  sp = S + tl.arange(0, BN)
+  zp = Z + tl.arange(0, BN)
+  ptr = sp + 1
   x = tl.load(ptr)
-  ptr = zp + $(1)
+  ptr = zp + 1
   y = tl.load(ptr)
   tl.store(sp, x)
 }
@@ -62,22 +62,19 @@ theorem ptrRebind_load_dtypes (Z : Region .nat) (S : RegionName) (BN : Nat) :
 `matmul_dequant*` kernels do it: the per-group reload sits in the K loop. -/
 def ptrRebindInLoopKernel (Z : Region .nat) (S : RegionName) (BN n : Nat) :
     ComputeKernel := triton (S : *fp32) {
-  sp = S + tl.arange(0, $(BN))
-  zp = Z + tl.arange(0, $(BN))
-  for k in range($(0), $(n), $(1)) {
-    ptr = sp + k
-    x = tl.load(ptr)
-    ptr = zp + k
-    y = tl.load(ptr)
-    tl.store(sp, x)
-  }
-}
+      sp = S + tl.arange(0, BN)
+      zp = Z + tl.arange(0, BN)
+      for k in range(0, n, 1):
+        ptr = sp + k
+        x = tl.load(ptr)
+        ptr = zp + k
+        y = tl.load(ptr)
+        tl.store(sp, x)
+    }
 
-/-- The body of a `forRange`, if that is what the statement is. All three loop
-bounds here are static antiquotes, so the DSL lowers this to `Stmt.forRange` and
-not `Stmt.forRangeDyn`. -/
+/-- The body of a `range` loop, if that is what the statement is. -/
 private def loopBody? : Stmt → Option (List Stmt)
-  | .forRange _ _ _ _ b => some b
+  | .forRangeDyn _ _ _ _ b => some b
   | _ => none
 
 /-- Inside the loop body the two loads keep their own dtypes too. -/

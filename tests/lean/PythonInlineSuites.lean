@@ -36,8 +36,10 @@ theorem complete_program (enabled : Bool) (X Y : RegionName) (B : Nat) :
        with_triton_signature signature in triton {
          offsets = tl.arange(0, B)
          x = tl.load(X + offsets)
-         if ENABLED { x = x * 2.0 }
-         if not ENABLED { x = x + 1.0 }
+         if ENABLED:
+           x = x * 2.0
+         if not ENABLED:
+           x = x + 1.0
          tl.store(Y + offsets, x)
        }) := rfl
 
@@ -57,7 +59,10 @@ theorem complete_branches (enabled : Bool) (X Y : RegionName) (B : Nat) :
        with_triton_signature signature in triton {
          offsets = tl.arange(0, B)
          x = tl.load(X + offsets)
-         if ENABLED { x = x * 2.0 } else { x = x + 1.0 }
+         if ENABLED:
+           x = x * 2.0
+         else:
+           x = x + 1.0
          tl.store(Y + offsets, x)
        }) := rfl
 
@@ -73,11 +78,10 @@ def reserved (X Y : RegionName) (B : Nat) : ComputeKernel :=
   }
 
 theorem original_identifier (X Y : RegionName) (B : Nat) : reserved X Y B =
-    (let ENABLED := Bool.true
-     with_triton_signature signature in triton {
-       «partial» = tl.load(X + tl.arange(0, B))
-       tl.store(Y + tl.arange(0, B), «partial»)
-     }) := rfl
+    lowered_triton (X : *fp32, Y : *fp32) {
+      «partial» = tl.load(X + tl.arange(0, B))
+      tl.store(Y + tl.arange(0, B), «partial»)
+    } := rfl
 
 #axiomsClean original_identifier
 

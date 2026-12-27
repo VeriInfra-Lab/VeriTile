@@ -12,69 +12,75 @@ set_option maxRecDepth 10000
 
 def repeated (N : Region .nat) (S : RegionName) (flag : Bool) : ComputeKernel :=
     triton (S : *fp32) {
-  if flag {
-    x = tl.load(N)
-    scale = tl.load(S)
-    x = x * scale
-  }
-  if not flag {
-    x = tl.load(N)
-    scale = tl.load(S)
-    x = x * scale
-  }
-  y = x + x
-}
+      if flag:
+        x = tl.load(N)
+        scale = tl.load(S)
+        x = x * scale
+      if not flag:
+        x = tl.load(N)
+        scale = tl.load(S)
+        x = x * scale
+      y = x + x
+    }
 
 def repeatedLoop (N : Region .nat) (S : RegionName) (flag : Bool) : ComputeKernel :=
     triton (S : *fp32) {
-  if flag {
-    x = tl.load(N)
-    scale = tl.load(S)
-    x = x * scale
-  }
-  tl.for i in 1 {
-    if not flag {
-      ptr = N + $(0)
-      x = tl.load(ptr)
-      scale = tl.load(S)
-      x = x * scale
+      if flag:
+        x = tl.load(N)
+        scale = tl.load(S)
+        x = x * scale
+      for i in tl.static_range(1):
+        if not flag:
+          ptr = N + 0
+          x = tl.load(ptr)
+          scale = tl.load(S)
+          x = x * scale
+        y = x + x
     }
-    y = x + x
-  }
-}
 
 def correlatedShape (flag : Bool) : ComputeKernel := triton {
-  if flag { x = tl.zeros([], tl.float32) }
-  else { x = tl.zeros([1], tl.float32) }
-  if flag { y = x }
-  else { y = x[:, None] }
+  if flag:
+    x = tl.zeros([], tl.float32)
+  else:
+    x = tl.zeros([1], tl.float32)
+  if flag:
+    y = x
+  else:
+    y = x[:, None]
 }
 
 -- A local register with the same spelling shadows the external parameter.
 def shadowed (flag : Bool) : ComputeKernel := triton {
-  if flag {
-    flag = $((Bool.false : Bool))
-    if flag { x = tl.zeros([1], tl.float32) }
-    else { x = tl.full([1], 1.0, dtype=tl.float32) }
-  }
+  if flag:
+    flag = False
+    if flag:
+      x = tl.zeros([1], tl.float32)
+    else:
+      x = tl.full([1], 1.0, dtype=tl.float32)
 }
 
 def stringRepeated (kind : String) : ComputeKernel := triton {
-  if kind == "wide" { x = tl.zeros([], tl.float32) }
-  else { x = tl.zeros([1], tl.float32) }
-  if kind != "wide" { y = x[:, None] }
-  else { y = x }
+  if kind == "wide":
+    x = tl.zeros([], tl.float32)
+  else:
+    x = tl.zeros([1], tl.float32)
+  if kind != "wide":
+    y = x[:, None]
+  else:
+    y = x
 }
 
 -- Address inference must see loads nested beneath a result cast.
 def readOffsets (X : RegionName) (I : Region .nat) (offset : Nat)
     (scalar : Bool) : ComputeKernel := triton (X : *fp32) {
-  pid = tl.program_id(0)
-  if scalar { offs = pid + $(offset) }
-  else { offs = pid + tl.load(I) }
-  p = X + offs
-  x = tl.load(p).to(tl.float32)
-}
+      pid = tl.program_id(0)
+      if scalar:
+        offs = pid + offset
+      else:
+        offs = pid + tl.load(I)
+      p = X + offs
+      x = tl.load(p).to(tl.float32)
+    }
 
 macro "static_run_simp" : tactic => `(tactic|
   simp [repeated, repeatedLoop, correlatedShape, shadowed, stringRepeated, readOffsets,

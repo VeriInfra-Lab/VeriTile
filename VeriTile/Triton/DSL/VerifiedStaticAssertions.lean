@@ -35,7 +35,7 @@ def prepare (call : Syntax) (body : Syntax) : TermElabM Syntax := do
   let names ← (← values (← mkAppM ``CallSignature.constexpr #[profile])).mapM fun value=>do
     let .lit (.strVal name) ← whnf value | throwError "constexpr names must be literal"
     return name.toName
-  let `(triton { $statements:tritonStmt* }):=body | throwError "complete source required"
+  let `(lowered_triton { $statements:tritonStmt* }):=body | throwError "complete source required"
   let mut result:=#[]
   for statement in statements do
     if let `(tritonStmt| tl.static_assert($condition:tritonExpr)):=statement then
@@ -47,5 +47,5 @@ def prepare (call : Syntax) (body : Syntax) : TermElabM Syntax := do
       unless ← isDefEq left right do throwError "static assertion is not established by the caller"
       continue
     result:=result.push statement
-  return (← `(triton { $result* })).raw
+  return (← `(lowered_triton { $result* })).raw
 end VeriTile.Triton.DSL.VerifiedStaticAssertions

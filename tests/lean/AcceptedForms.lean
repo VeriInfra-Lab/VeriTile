@@ -85,16 +85,14 @@ example : conditional = conditionalExplicit := rfl
 
 def returnInBranch (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   i = tl.load(I)
-  if i > 0 {
+  if i > 0:
     return
-  }
   tl.store(X, 1.0)
 }
 def returnInBranchExplicit (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   i = tl.load(I)
-  if not (i > 0) {
+  if not (i > 0):
     tl.store(X, 1.0)
-  }
 }
 example : returnInBranch = returnInBranchExplicit := rfl
 
@@ -264,16 +262,14 @@ example : shapeIndex = shapeIndexExplicit := rfl
 
 def notNone (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
-  if X is not None {
+  if X is not None:
     x = x + 1.0
-  }
   tl.store(X, x)
 }
 def notNoneExplicit (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
-  if True {
+  if True:
     x = x + 1.0
-  }
   tl.store(X, x)
 }
 example : notNone = notNoneExplicit := rfl
@@ -505,18 +501,16 @@ example : argmaxKeepDims = argmaxKeepDimsExplicit := rfl
 def countedWhile (I : RegionName) : ComputeKernel := triton (I : *i32) {
   n = tl.num_programs(0)
   a = tl.program_id(0)
-  while a < n {
+  while a < n:
     tl.store(I + a, a)
     a += 1
-  }
 }
 def countedWhileExplicit (I : RegionName) : ComputeKernel := triton (I : *i32) {
   n = tl.num_programs(0)
   a = tl.program_id(0)
-  while a < n {
+  while a < n:
     tl.store(I + a, a)
     a = a + 1
-  }
 }
 example : countedWhile = countedWhileExplicit := rfl
 

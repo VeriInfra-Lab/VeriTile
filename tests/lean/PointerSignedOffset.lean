@@ -12,12 +12,12 @@ set_option linter.unusedSimpArgs false
 
 def kernel (index data : Region .int) : ComputeKernel := triton (index : *i32, data : *i32) {
   i = (tl.load(index)).to(tl.int32)
-  flat = tl.load(data + $((13 : Nat)) + i)
-  grouped = tl.load(data + ($((13 : Nat)) + i))
-  recovered = tl.load(data + i + $((13 : Nat)))
-  chained = tl.load(data + i + $((10 : Nat)) + $(3))
-  offsets = tl.arange(0, $(3))
-  tile = tl.load(data + $((13 : Nat)) + i + offsets)
+  flat = tl.load(data + 13 + i)
+  grouped = tl.load(data + (13 + i))
+  recovered = tl.load(data + i + 13)
+  chained = tl.load(data + i + 10 + 3)
+  offsets = tl.arange(0, 4)
+  tile = tl.load(data + 13 + i + offsets)
 }
 
 def initial : BlockState :=
@@ -30,8 +30,8 @@ def result : BlockState :=
   let s := s.setReg "grouped" .int [] (Tile.scalar 11)
   let s := s.setReg "recovered" .int [] (Tile.scalar 11)
   let s := s.setReg "chained" .int [] (Tile.scalar 11)
-  let s := s.setReg "offsets" .nat [3] (Tile.vec Fin.val)
-  s.setReg "tile" .int [3] (Tile.vec (fun i => (11 : Int) + (i.val : Int)))
+  let s := s.setReg "offsets" .nat [4] (Tile.vec Fin.val)
+  s.setReg "tile" .int [4] (Tile.vec (fun i => (11 : Int) + (i.val : Int)))
 
 set_option maxHeartbeats 1500000 in
 theorem actual_loads_use_total_offset :

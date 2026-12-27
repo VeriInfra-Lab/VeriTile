@@ -26,8 +26,8 @@ theorem complete_program (X Y : RegionName) (x0 y0 B : Nat) (stride : Int) :
     copied X Y x0 y0 B stride =
       (with_triton_call signature call_args [stride := stride] in triton {
         offsets = tl.arange(0, B).to(tl.int64)
-        values = tl.load((X + $(x0)) + offsets * stride)
-        tl.store((Y + $(y0)) + offsets, values)
+        values = tl.load((X + x0) + offsets * stride)
+        tl.store((Y + y0) + offsets, values)
       }) := rfl
 
 def scalarSignature : CallSignature where
@@ -64,7 +64,7 @@ def capture (X Y : RegionName) (off : Nat) : ComputeKernel :=
 /-- A source constexpr with the same name cannot replace the caller offset. -/
 theorem caller_offset (X Y : RegionName) (off : Nat) : capture X Y off =
     (with_triton_signature scalarSignature in triton {
-      value = tl.load(X + $(off))
+      value = tl.load(X + off)
       tl.store(Y, value)
     }) := rfl
 
@@ -86,8 +86,8 @@ theorem complete_slices (X Y : RegionName) (x0 y0 M N : Nat) : sliced X Y x0 y0 
     (with_triton_signature matrixSignature in triton {
       rows = tl.arange(0, M)[:, None]
       cols = tl.arange(0, N)[None, :]
-      values = tl.load((X + $(x0)) + rows * N + cols)
-      tl.store((Y + $(y0)) + rows * N + cols, values)
+      values = tl.load((X + x0) + rows * N + cols)
+      tl.store((Y + y0) + rows * N + cols, values)
     }) := rfl
 
 /-- error: duplicate pointer offset binding -/

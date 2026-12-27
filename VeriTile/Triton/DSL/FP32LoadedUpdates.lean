@@ -61,7 +61,7 @@ def prepare (call : Syntax) (body : Syntax) : TermElabM Syntax := do
     if dtype.isConstOf ``FloatDType.fp32 then
       let .lit (.strVal name) ← whnf (← mkAppM ``Prod.fst #[item]) | throwError "literal pointer name required"
       names:=names++[name.toName]
-  let `(triton { $statements:tritonStmt* }):=body | throwError "complete source required"
+  let `(lowered_triton { $statements:tritonStmt* }):=body | throwError "complete source required"
   let statements:=(← liftMacroM (lower names statements.toList)).toArray
-  return (← `(triton { $statements* })).raw
+  return (← `(lowered_triton { $statements* })).raw
 end VeriTile.Triton.DSL.FP32LoadedUpdates

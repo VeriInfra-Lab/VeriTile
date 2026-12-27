@@ -46,7 +46,7 @@ def integerPower (compiled : ConstexprFloat.Model) (C : Nat) (x : ℝ) : Compute
     output = x * (C ** 2)
   }
 
-/-- error: runtime assignment shadows an integer constexpr -/
+/-- error: floating power requires an immutable declared constexpr expression -/
 #guard_msgs in
 def mutatedArgument (compiled : ConstexprFloat.Model) (C : Nat) (x : ℝ) : ComputeKernel :=
   with_constexpr_float_model compiled in

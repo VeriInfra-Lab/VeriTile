@@ -137,9 +137,9 @@ private partial def lower (functions : Functions) (used : List Name)
 @[term_elab withFunctions] def elaborateInvocation : TermElab := fun stx expected => do
   let prepared ← PythonFullConstructors.prepareSource stx
   let source ← sourceText prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok value => pure value | .error message => throwError "{message}"
-  let `(triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete copied caller"
+  let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete copied caller"
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let mut declared := []
   for field in [``CallSignature.pointers,``CallSignature.floatingPointers,``CallSignature.scalars] do

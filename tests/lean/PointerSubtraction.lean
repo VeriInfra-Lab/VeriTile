@@ -10,11 +10,11 @@ noncomputable section
 set_option linter.unusedSimpArgs false
 
 def naturalArithmetic (a b : Nat) : ComputeKernel := triton {
-  x = $(a) - $(b)
+  x = a - b
 }
 
 def realArithmetic (a b : ℝ) : ComputeKernel := triton {
-  x = $((a : ℝ)) - $((b : ℝ))
+  x = a - b
 }
 
 /-- Ordinary subtraction must not be misclassified as a pointer operation. The
@@ -26,20 +26,20 @@ theorem natural_subtraction (a b : Nat) :
         (.intFit ⟨IntType.i32, FitKind.undefined⟩
           (.sub .int .nil (.castNatToInt (.constNat a)) (.castNatToInt (.constNat b))))] := rfl
 
+/-- The difference of two Python floats is computed before the kernel exists. -/
 theorem real_subtraction (a b : ℝ) :
-    (realArithmetic a b).toAlgKernel.body =
-      [.assign .real [] "x" (.sub .real .nil (.const a) (.const b))] := rfl
+    (realArithmetic a b).toAlgKernel.body = [.assign .real [] "x" (.const (a - b))] := rfl
 
 def kernel (index data : Region .int) : ComputeKernel := triton (index : *i32, data : *i32) {
   i = (tl.load(index)).to(tl.int32)
-  positive = tl.load(data + $(13) - $(2))
-  negative = tl.load(data + $(13) - i)
-  recovered = tl.load(data + $(2) - $(5) + $(7))
-  offsets = tl.arange(0, $(3))
-  tile = tl.load(data + $(13) + offsets - i)
-  p = data + $(13) + offsets
-  -- A pointer register keeps its region's element type through `-`.
-  dynamic = tl.load(p - $(2))
+  positive = tl.load(data + 13 - 2)
+  negative = tl.load(data + 13 - i)
+  recovered = tl.load(data + 2 - 5 + 7)
+  offsets = tl.arange(0, 4)
+  tile = tl.load(data + 13 + offsets - i)
+  p = data + 13 + offsets
+  # A pointer register keeps its region's element type through `-`.
+  dynamic = tl.load(p - 2)
 }
 
 def initial : BlockState :=
@@ -51,17 +51,17 @@ def result : BlockState :=
   let s := s.setReg "positive" .int [] (Tile.scalar 11)
   let s := s.setReg "negative" .int [] (Tile.scalar 15)
   let s := s.setReg "recovered" .int [] (Tile.scalar 4)
-  let s := s.setReg "offsets" .nat [3] (Tile.vec Fin.val)
-  let s := s.setReg "tile" .int [3] (Tile.vec (fun i => (15 : Int) + (i.val : Int)))
-  let s := s.setReg "p" .ptr [3] (Tile.vec (fun i => ("data",((13 + i.val : Nat) : Int))))
-  s.setReg "dynamic" .int [3] (Tile.vec (fun i => (11 : Int) + (i.val : Int)))
+  let s := s.setReg "offsets" .nat [4] (Tile.vec Fin.val)
+  let s := s.setReg "tile" .int [4] (Tile.vec (fun i => (15 : Int) + (i.val : Int)))
+  let s := s.setReg "p" .ptr [4] (Tile.vec (fun i => ("data",((13 + i.val : Nat) : Int))))
+  s.setReg "dynamic" .int [4] (Tile.vec (fun i => (11 : Int) + (i.val : Int)))
 
 set_option maxHeartbeats 3000000 in
 theorem complete_execution :
     stepStmts (kernel ⟨"index"⟩ ⟨"data"⟩).toAlgKernel.body initial = some result := by
-  have hnonneg : ∀ a : Fin 3, (0 : Int) ≤ 13 + ((a.val : Nat) : Int) + 2 := fun a => by omega
-  have hsub : ∀ a : Fin 3, (2 : Int) ≤ 13 + ((a.val : Nat) : Int) := fun a => by omega
-  have hmax : ∀ a : Fin 3, max ((13 : Int) + ((a.val : Nat) : Int) - 2) 0 = 11 + a.val :=
+  have hnonneg : ∀ a : Fin 4, (0 : Int) ≤ 13 + ((a.val : Nat) : Int) + 2 := fun a => by omega
+  have hsub : ∀ a : Fin 4, (2 : Int) ≤ 13 + ((a.val : Nat) : Int) := fun a => by omega
+  have hmax : ∀ a : Fin 4, max ((13 : Int) + ((a.val : Nat) : Int) - 2) 0 = 11 + a.val :=
     fun a => by omega
   simp [hnonneg, hsub, hmax, kernel, ComputeKernel.toAlgKernel, ComputeKernel.toAlgorithm?,
     ComputeKernel.fromKernelBody, ComputeKernel.surfaceBody,

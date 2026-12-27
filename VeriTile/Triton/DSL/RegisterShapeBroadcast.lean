@@ -68,12 +68,12 @@ private partial def lower (before : Array (TSyntax `tritonStmt)) (raw : Syntax) 
   return raw.setArgs (← raw.getArgs.mapM (lower before))
 def prepare (stx : Syntax) : TermElabM Syntax := do
   unless mentionsShape stx do return stx
-  let `(triton { $body:tritonStmt* }):=stx | throwUnsupportedSyntax
+  let `(lowered_triton { $body:tritonStmt* }):=stx | throwUnsupportedSyntax
   let mut before:=#[]
   for stmt in body do
     let stmt ← lower before stmt
     before:=before.push (⟨stmt⟩ : TSyntax `tritonStmt)
-  return (← liftMacroM `(triton { $before* })).raw
+  return (← liftMacroM `(lowered_triton { $before* })).raw
 @[term_elab tritonBlock] def elaborateBroadcast : TermElab := fun stx expected=>do
   let next ← prepare stx
   if next==stx then throwUnsupportedSyntax
@@ -88,9 +88,9 @@ private partial def signedZeroStop (raw : Syntax) : MacroM Syntax := do
   let stx ← PythonFullConstructors.prepareSource stx
   let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
     | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed=>pure parsed | .error message=>throwError "{message}"
-  let `(triton { $body:tritonStmt* }):= ← liftMacroM (signedZeroStop parsed)
+  let `(lowered_triton { $body:tritonStmt* }):= ← liftMacroM (signedZeroStop parsed)
     | throwError "complete body required"
   let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   let adjusted:=stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)

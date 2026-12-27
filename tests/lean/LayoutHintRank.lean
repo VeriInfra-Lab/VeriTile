@@ -7,9 +7,9 @@ other ranks as well. -/
 namespace VeriTile.Tests.LayoutHintRank
 open VeriTile.Triton
 
-def accepted (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *i32) {
+def accepted (X : RegionName) : ComputeKernel := triton (X : *i32) {
   o = tl.arange(0, 8)
-  s = tl.multiple_of($(n), 4)
+  s = tl.multiple_of(tl.load(X), 4)
   p = tl.max_contiguous(tl.multiple_of(X + o, 4), 8)
   x = tl.load(p)
   tl.store(p, x + s)
@@ -33,8 +33,8 @@ def contiguousMatrix (X : RegionName) : ComputeKernel := triton (X : *i32) {
 
 /-- error: tl.max_contiguous: one contiguity value for a tensor of rank 0; Triton rejects this -/
 #guard_msgs in
-def contiguousScalar (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *i32) {
-  s = tl.max_contiguous($(n), 4)
+def contiguousScalar (X : RegionName) : ComputeKernel := triton (X : *i32) {
+  s = tl.max_contiguous(tl.load(X), 4)
   tl.store(X, s)
 }
 

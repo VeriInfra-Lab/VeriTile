@@ -34,9 +34,9 @@ def elaborateInvocation : TermElab := fun stx expected=>do
     let text:=line.trimAscii.toString
     ["for ","if ","while ","else"].any (fun introducer=>text.startsWith introducer) && text.contains '{'
   if suite then throwUnsupportedSyntax
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++source) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++source) with
     | .ok body=>pure body | .error message=>throwErrorAt raw "{message}"
-  let `(triton { $body:tritonStmt* }):=parsed | throwError "complete source body required"
+  let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete source body required"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (body.toList.map (render ·.raw))++"\n}")
   CallSignature.elaborateInvocation

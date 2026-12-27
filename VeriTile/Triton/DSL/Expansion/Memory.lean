@@ -371,6 +371,14 @@ partial def expandLoad (expandExpr : ExprExpander)
         if isNoneExpr other then
           pure none
         else do
+          -- A named integer takes the element type, as a written one does.
+          let other ←
+            if [DInfo.int, .int8, .int32, .nat].contains outDType then
+              match ← namedPythonInteger? env other with
+              | some (term, Bool.true) => `(tritonExpr| $($term))
+              | _ => pure other
+            else if outDType == .bool then pure other
+            else pure ((← namedRealNumber? env other).getD other)
           let other' ←
             match ← expandLoadOtherAs? outDType other (storage?.bind storageBounds?) with
             | some out => pure out

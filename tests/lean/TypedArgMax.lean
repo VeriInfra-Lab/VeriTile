@@ -123,7 +123,7 @@ theorem half_direct_exact : halfTuple.surfaceBody[2]? = some
 
 def bfloatTuple : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.bfloat16)
-  value, index := tl.max(x, axis=0, return_indices=True, return_indices_tie_break_left=True)
+  value, index = tl.max(x, axis=0, return_indices=True, return_indices_tie_break_left=True)
 }
 
 theorem bfloat_tuple_exact : bfloatTuple.surfaceBody[1]? = some

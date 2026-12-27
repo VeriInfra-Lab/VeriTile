@@ -160,9 +160,25 @@ def integerBesideFP32 (integerStx : TSyntax `tritonExpr) (integer : EOut)
   unless (integer.dtype == .nat || integer.dtype == .int || integer.dtype == .int32 ||
       integer.dtype == .int8) &&
     other.dtype == .real &&
-      (pythonFloatLiteral otherStx || other.computeDType? == some .fp32) do return Bool.false
+      (pythonFloatLiteral otherStx || (namedPythonFloat? otherStx).isSome ||
+        other.computeDType? == some .fp32) do return Bool.false
   -- A Lean value written `$(c)` takes its type from the other operand.
-  return (← expandLeanAntiquoteAs? .real integerStx).isNone
+  match integerStx with
+  | `(tritonExpr| $(($_:term : Int))) => return Bool.true
+  | _ => return (← expandLeanAntiquoteAs? .real integerStx).isNone
+
+/-- A constexpr integer compared with a Python float: Python compares the two
+numbers, and no tensor is made of either. -/
+def pythonComparison? (env : Env) (a b : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
+  let isFloat (e : TSyntax `tritonExpr) : Bool := pythonFloatLiteral e || (namedPythonFloat? e).isSome
+  if isFloat a then
+    let some b ← namedRealNumber? env b | return none
+    return some (a, b)
+  if isFloat b then
+    let some a ← namedRealNumber? env a | return none
+    return some (a, b)
+  return none
 
 /-- A negative Python integer literal, through parentheses. -/
 partial def negativeIntegerLiteral : TSyntax `tritonExpr → Bool
@@ -1158,6 +1174,7 @@ private partial def comparisonIntegerLiteral (dtype : DInfo)
 
 partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
+  if let some (a, b) ← pythonComparison? env a b then return ← expandCmp expandExpr env ctx op a b
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' Bool.false then
@@ -2466,6 +2483,14 @@ partial def expandFull (expandExpr : ExprExpander) (env : Env)
     (dtypeHint : Option DInfo := none) :
     MacroM EOut := do
   let targetDType := dtypeHint.getD .real
+  -- A named integer fills a signed tensor in that type, as a written one does.
+  let v ←
+    if [some DInfo.int, some .int8, some .int32].contains dtypeHint then
+      match ← namedPythonInteger? env v with
+      | some (term, Bool.true) => `(tritonExpr| $($term))
+      | some (term, Bool.false) => `(tritonExpr| $(($term : Int)))
+      | none => pure v
+    else pure v
   let v'' ←
     match dtypeHint with
     | some .nat =>
@@ -2498,7 +2523,9 @@ partial def expandFull (expandExpr : ExprExpander) (env : Env)
             match ← expandLeanAntiquoteAs? targetDType v with
             | some out => pure out
             | none => expandExpr env v
-    | _ =>
+    | _ => do
+        let number? ← if dtypeHint == some .bool then pure none else namedPythonNumber? env v
+        let v := number?.getD v
         match ← expandLeanAntiquoteAs? targetDType v with
         | some out => pure out
         | none => expandExpr env v
@@ -2540,7 +2567,21 @@ partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
     (dims : Array (TSyntax `tritonExpr)) (v : TSyntax `tritonExpr)
     (dt : TSyntax `tritonDType) : MacroM EOut := do
   if (← expandDType dt) != .fp32 then
+    -- A constexpr integer that may be negative fills an unsigned tensor only
+    -- where the type holds it; Triton rejects another one.
+    let unsigned? ← match dt with
+      | `(tritonDType| tl.uint8) => pure (some (← `(IntType.u8)))
+      | `(tritonDType| tl.uint16) => pure (some (← `(IntType.u16)))
+      | `(tritonDType| tl.uint32) => pure (some (← `(IntType.u32)))
+      | `(tritonDType| tl.uint64) => pure (some (← `(IntType.u64)))
+      | _ => pure none
+    if let some type := unsigned? then
+      if let some (term, Bool.false) ← namedPythonInteger? env v then
+        let value ← `(Op.castIntToNat (Op.intFit ⟨$type, FitKind.undefined⟩ (Op.constInt $term)))
+        let (shape, shapeInfo) ← expandShapeDims "tl.full" dims
+        return ⟨← `(Op.full $shape $value), .nat, shapeInfo, none, none⟩
     return ← expandFull expandExpr env dims v (dtypeHint := some (← expandDType dt))
+  let v := (← namedPythonNumber? env v).getD v
   let value ←
     match ← expandLeanAntiquoteAs? .real v with
     | some out => pure out

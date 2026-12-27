@@ -18,32 +18,40 @@ def initial {α : Type} [Inhabited α] (dtype : FloatDType) (value : α) : State
 
 def oneArm (X : RegionName) (promote : Bool) : ComputeKernel := triton (X : *bf16) {
   o = tl.load(X)
-  if promote { o = o.to(tl.float32) }
+  if promote:
+    o = o.to(tl.float32)
   y = o
 }
 
 def twoArms (X : RegionName) (promote : Bool) : ComputeKernel := triton (X : *bf16) {
   o = tl.load(X)
-  if promote { o = o.to(tl.float32) } else { o = o.to(tl.float16) }
+  if promote:
+    o = o.to(tl.float32)
+  else:
+    o = o.to(tl.float16)
   y = o
 }
 
 def nested (X : RegionName) (outer inner : Bool) : ComputeKernel := triton (X : *bf16) {
   o = tl.load(X)
-  if outer {
-    if inner { o = o.to(tl.float32) }
-  }
+  if outer:
+    if inner:
+      o = o.to(tl.float32)
   y = o
 }
 
 def fresh (X : RegionName) (promote : Bool) : ComputeKernel := triton (X : *bf16) {
-  if promote { o = tl.load(X).to(tl.float32) } else { o = tl.load(X) }
+  if promote:
+    o = tl.load(X).to(tl.float32)
+  else:
+    o = tl.load(X)
   y = o
 }
 
 def wide (X : RegionName) (promote : Bool) : ComputeKernel := triton (X : *fp64) {
   o = tl.load(X)
-  if promote { o = o.to(tl.float32) }
+  if promote:
+    o = o.to(tl.float32)
   y = o + o
 }
 

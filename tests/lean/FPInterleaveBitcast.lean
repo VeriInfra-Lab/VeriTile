@@ -10,7 +10,7 @@ set_option linter.unusedSimpArgs false
 def source (X Y : RegionName) : ComputeKernel := triton (X : *i32, Y : *fp32) {
   lane = tl.arange(0, 2)
   a = tl.load(X + lane)
-  b = tl.load(X + lane + $(2))
+  b = tl.load(X + lane + 2)
   ordered = tl.interleave(a, b)
   value = ordered.to(tl.float32, bitcast=True)
   tl.store(Y + tl.arange(0, 4), value)
@@ -77,8 +77,8 @@ theorem scalar_shape : scalarInterleave.surfaceBody[2]? = some
     (.assign .nat [2] "pair" (.alg (.join (.ref .nat [] "p") (.ref .nat [] "q")))) := rfl
 
 def matrixInterleave : ComputeKernel := triton {
-  a = tl.full([2, 4], $(1), dtype=tl.float32)
-  b = tl.full([2, 4], $(2), dtype=tl.float32)
+  a = tl.full([2, 4], 1, dtype=tl.float32)
+  b = tl.full([2, 4], 2, dtype=tl.float32)
   pair = tl.interleave(a, b)
 }
 
@@ -87,7 +87,7 @@ theorem matrix_last_axis : matrixInterleave.surfaceBody[2]? = some
       (.join (.ref .real [2,4] "a") (.ref .real [2,4] "b")))))) := rfl
 
 def integerBits : ComputeKernel := triton {
-  u = $((2147483648 : Nat))
+  u = tl.full([], 2147483648, tl.uint32)
   s = u.to(tl.int32)
   joined = s | 3
   masked = joined & 7

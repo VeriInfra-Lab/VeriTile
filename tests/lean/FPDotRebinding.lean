@@ -27,8 +27,8 @@ def reboundSource (dtype : FloatDType) (A B Z S : RegionName) (count : Nat) : Co
   b = tl.load(B)
   zeros = tl.load(Z)
   scales = tl.load(S)
-  nibble = (b >> $(count)) & 15
-  zeros = (zeros >> $(count)) & 15
+  nibble = (b >> count) & 15
+  zeros = (zeros >> count) & 15
   zeros = zeros.to(DTYPE) * scales
   b = (nibble.to(DTYPE) * scales).to(a.dtype)
 }

@@ -126,9 +126,9 @@ private def escapeTo (source : String) : String := Id.run do
   let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
     | .ok source => pure source | .error message => throwError "{message}"
   let source:=escapeTo <| PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed => pure parsed | .error message => throwError "{message}"
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "complete source body required"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "complete source body required"
   for statement in stmts do
     rejectWrites (words.map Prod.fst++sizes.map (·.1)++helpers) statement.raw
     checkIntegerWrites (integers.map Prod.fst) statement.raw

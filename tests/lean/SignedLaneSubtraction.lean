@@ -48,7 +48,7 @@ def floating (N : Nat) : ComputeKernel :=
   }
 
 theorem floating_source (N : Nat) : floating N=triton {
-    lane = tl.arange(0, $(N)).to(tl.float32)
+    lane = tl.arange(0, N).to(tl.float32)
     difference = lane[:, None] - lane[None, :]
   } := rfl
 

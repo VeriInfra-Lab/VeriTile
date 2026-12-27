@@ -18,7 +18,7 @@ macro_rules
     `(fun (Scores Seeds Offsets Indices Outputs : RegionName)
     (stride_sb stride_st stride_ib stride_it num_batchs num_tokens BLOCK BLOCK_N : Nat)
     (hB : Random.ArangeSizeDomain BLOCK) (hN : Random.ArangeSizeDomain BLOCK_N) =>
-  ComputeKernel.mk [Scores, Seeds, Offsets, Indices] [Outputs] (triton (Scores : *$storage,
+  ComputeKernel.mk [Scores, Seeds, Offsets, Indices] [Outputs] (lowered_triton (Scores : *$storage,
         Seeds : *i64, Offsets : *i64, Indices : *i64, Outputs : *i64) {
     BLOCK_arg = $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK hB)
     BLOCK_N_arg = $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK_N hN)
@@ -31,7 +31,7 @@ macro_rules
     samp = tl.rand(seed, offset)[:, None]
     acc = tl.zeros([$(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK hB)], dtype=tl.float32)
     output = tl.load(Indices + off * $(stride_ib), mask=off_mask)
-    for b_idx in range($(0), $(num_tokens), $(BLOCK_N)) {
+    for b_idx in range(0, num_tokens, BLOCK_N) {
       s_off = b_idx + n_off
       s_mask = off_mask[:, None] & (s_off[None, :] < $(num_tokens))
       scores = tl.load(Scores + off[:, None] * $(stride_sb) + s_off[None, :] * $(stride_st),

@@ -89,7 +89,7 @@ def scalars (H F I : RegionName) (C : Nat) : ComputeKernel :=
   literal = h * 3
   folded = h * (1 + 2)
   tenth = h * 0.1
-  constant = h * $(C)
+  constant = h * C
 }
 
 example (H F I : RegionName) (C : Nat) : (scalars H F I C).surfaceBody[3]? = some (.assign .real [] "named"
@@ -180,7 +180,8 @@ stays bf16 (`mulf bf16`). -/
 def staticIndex (H O : RegionName) : ComputeKernel := triton (H : *bf16, O : *bf16) {
   h = tl.load(H)
   r = h
-  for j in tl.static_range(2) { r = h * j }
+  for j in tl.static_range(2):
+    r = h * j
   tl.store(O, r)
 }
 

@@ -6,12 +6,68 @@ if __package__ in (None, ""):
 
 import re
 
+_BODY = re.compile(r'triton\s*(?=[({])')
+
+
+def _body_brace(text: str, i: int) -> int:
+    """The brace that opens the body of a `triton` form at `i`, or -1.
+
+    `lowered_triton` is Lean text; the body of `triton` is Python text.
+    """
+    if text[i] != 't' or (i and (text[i - 1].isalnum() or text[i - 1] in "_.'")):
+        return -1
+    form = _BODY.match(text, i)
+    if form is None:
+        return -1
+    i = form.end()
+    if text[i] == '(':
+        depth = 0
+        while i < len(text):
+            depth += (text[i] == '(') - (text[i] == ')')
+            i += 1
+            if depth == 0:
+                break
+        i += len(re.match(r'\s*', text[i:]).group(0))
+    return i if text.startswith('{', i) else -1
+
+
+def _python_body(text: str, i: int) -> tuple[int, list[tuple[int, int, bool]]] | None:
+    """The end of the Python body whose brace is at `i`, and its strings and
+    comments as `(start, end, is_string)`; None for text without an end."""
+    depth, spans, n = 0, [], len(text)
+    while i < n:
+        char = text[i]
+        # The DSL rejects a line that starts with `--`; older files have them.
+        if char == '#' or (text.startswith('--', i) and not text[text.rfind('\n', 0, i) + 1:i].strip()):
+            end = text.find('\n', i)
+            end = n if end < 0 else end
+            spans.append((i, end, False))
+            i = end
+        elif char == '"' or (char == "'" and not (text[i - 1].isalnum() or text[i - 1] in "_'")):
+            close = char * 3 if text.startswith(char * 3, i) else char
+            end = i + len(close)
+            while not text.startswith(close, end):
+                if end >= n or (len(close) == 1 and text[end] == '\n'):
+                    return None
+                end += 2 if text[end] == '\\' else 1
+            spans.append((i, end + len(close), True))
+            i = end + len(close)
+        else:
+            depth += (char == '{') - (char == '}')
+            i += 1
+            if depth == 0:
+                return i, spans
+    return None
+
+
 def lean_code_mask(text: str, *, strings: bool = True) -> str:
     """Blank comments/strings while preserving offsets and line structure.
 
     Ordinary escaped strings and Lean raw strings (r"..." or r#"..."#) are
     lexical literals, so their ``triton {`` text and braces are not syntax.
-    Macro quotations remain code; only their literal strings are masked.
+    Macro quotations remain code; only their literal strings are masked. The
+    body of `triton { … }` is Python text: `#` starts a comment there, and `--`
+    after an expression and `/-` do not.
     """
     out, i, n = list(text), 0, len(text)
 
@@ -21,6 +77,14 @@ def lean_code_mask(text: str, *, strings: bool = True) -> str:
                 out[index] = ' '
 
     while i < n:
+        brace = _body_brace(text, i)
+        body = _python_body(text, brace) if brace >= 0 else None
+        if body is not None:
+            for start, end, is_string in body[1]:
+                if strings or not is_string:
+                    blank(start, end)
+            i = body[0]
+            continue
         if text.startswith('--', i):
             end = text.find('\n', i)
             end = n if end < 0 else end

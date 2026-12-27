@@ -77,9 +77,9 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton "++raw.getAtomVal) with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
     | .ok body => pure body | .error message => throwErrorAt raw "{message}"
-  let `(triton { $body:tritonStmt* }) := parsed | throwError "complete caller body required"
+  let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "complete caller body required"
   let mut body:=body.toList
   for entry in ← listValues (← mkAppM ``CallSignature.pointers #[profile]) do
     let .lit (.strVal name) ← whnf (← mkAppM ``Prod.fst #[entry])

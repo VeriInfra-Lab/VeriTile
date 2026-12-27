@@ -47,9 +47,8 @@ example (s : BlockState) : evalOpR (MachineModel.tritonDebug R)
 bound is not above zero. -/
 def computedBound (X : RegionName) (k : Nat) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
-  for i in range(pid - $(k)) {
+  for i in range(pid - k):
     tl.store(X + i, 1.0)
-  }
 }
 
 example (X : RegionName) (k : Nat) : ∃ body, (computedBound X k).surfaceBody[1]? =
@@ -63,9 +62,8 @@ natural value: the natural value is converted before the `if`. -/
 def oneBranch (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   x = pid
-  if pid > 1 {
+  if pid > 1:
     x = pid - 1
-  }
   tl.store(X + x, 1.0)
 }
 
@@ -73,9 +71,8 @@ def oneBranchWritten (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   x = pid
   x = tl.cast(x, tl.int32)
-  if pid > 1 {
+  if pid > 1:
     x = pid - 1
-  }
   tl.store(X + x, 1.0)
 }
 
@@ -84,21 +81,19 @@ example (X : RegionName) : (oneBranch X).surfaceBody = (oneBranchWritten X).surf
 /-- Both paths assign it, one a natural value and one a computed one. -/
 def twoBranches (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
-  if pid > 1 {
+  if pid > 1:
     x = pid - 1
-  } else {
+  else:
     x = pid
-  }
   tl.store(X + x, 1.0)
 }
 
 def twoBranchesWritten (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
-  if pid > 1 {
+  if pid > 1:
     x = pid - 1
-  } else {
+  else:
     x = tl.cast(pid, tl.int32)
-  }
   tl.store(X + x, 1.0)
 }
 
@@ -108,9 +103,8 @@ example (X : RegionName) : (twoBranches X).surfaceBody = (twoBranchesWritten X).
 def carried (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   x = pid
-  for i in range(1, 3) {
+  for i in range(1, 3):
     x = x + 3
-  }
   tl.store(X + x, 1.0)
 }
 
@@ -118,9 +112,8 @@ def carriedWritten (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   pid = tl.program_id(0)
   x = pid
   x = tl.cast(x, tl.int32)
-  for i in range(1, 3) {
+  for i in range(1, 3):
     x = x + 3
-  }
   tl.store(X + x, 1.0)
 }
 

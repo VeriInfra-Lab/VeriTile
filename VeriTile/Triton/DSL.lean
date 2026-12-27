@@ -9,3 +9,4 @@ import VeriTile.Triton.DSL.Typing
 import VeriTile.Triton.DSL.Metadata
 import VeriTile.Triton.DSL.Inference
 import VeriTile.Triton.DSL.Expansion
+import VeriTile.Triton.DSL.SourceBlock

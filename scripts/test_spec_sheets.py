@@ -24,6 +24,13 @@ class SpecificationSheets(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'reviewed source changed'):
                 spec_sheet.selected_files()
 
+    def test_python_comments_in_a_kernel_do_not_hide_later_declarations(self):
+        for line in ['# a 5" window', "# don't", 'z = x/-2', 'z = x--2']:
+            with self.subTest(line=line):
+                text = ('def k := triton (X : *fp32) {\n  x = tl.load(X)\n  ' + line +
+                        '\n}\nspecification k_correct : True := trivial\n')
+                self.assertEqual([d['name'] for d in spec_sheet.split_decls(text)], ['k', 'k_correct'])
+
     def test_distinct_nested_paths_cannot_overwrite_each_other(self):
         names = ['bench/tritonbench_g/a/KernelOnly/Correct.lean',
                  'bench/tritonbench_g/b/KernelOnly/Correct.lean',

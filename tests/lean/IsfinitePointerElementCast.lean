@@ -1,6 +1,5 @@
 import VeriTile.Triton.DSL
 import VeriTile.Meta.StatementAudit
-import tests.lean.LoweredSource
 
 /-! Focused, uncompiled regressions for the finite-helper cast prepass.
 Root runs these against the isolated stage. -/
@@ -9,7 +8,7 @@ open Lean VeriTile.Triton
 
 set_option hygiene false in
 macro "pointerTypeCase%" "[" storage:tritonDType "]" " { " body:tritonStmt* " }" : term =>
-  `(fun (input output : RegionName) => lowered triton (input : *fp32, output : *$storage) {
+  `(fun (input output : RegionName) => lowered_triton (input : *fp32, output : *$storage) {
     tl.source_alias _isfinited = triton.language.extra.cuda.libdevice.isfinited
     tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef
     tl.source_helper isfinite_func(x) {

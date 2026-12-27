@@ -17,9 +17,8 @@ def whileCounter (stride : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {
     N = tl.cast(N, tl.uint64)
     i = tl.full((), 0, tl.uint64)
-    while i < N {
+    while i < N:
       i += stride
-    }
     after = i
   }
 
@@ -32,9 +31,8 @@ def rangeIndex (stride : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {
     N = tl.cast(N, tl.uint64)
     i = tl.full((), 0, tl.uint64)
-    for i in range(i, N, stride) {
+    for i in range(i, N, stride):
       i += stride
-    }
     after = i
   }
 
@@ -43,9 +41,8 @@ def rangeIndexAssigned (stride : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {
     N = tl.cast(N, tl.uint64)
     i = tl.full((), 0, tl.uint64)
-    for i in range(i, N, stride) {
+    for i in range(i, N, stride):
       i += stride
-    }
     i = N
     after = i
   }

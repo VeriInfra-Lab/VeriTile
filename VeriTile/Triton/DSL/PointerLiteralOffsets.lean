@@ -103,9 +103,9 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
   let parserEnv := Parser.parserExtension.activateScoped (← getEnv)
     `VeriTile.Triton.DSL.StaticRanges
-  let parsed ← match Parser.runParserCategory parserEnv `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory parserEnv `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body | .error message => throwErrorAt raw "{message}"
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "complete source body required"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "complete source body required"
   let stmts ← liftMacroM (lower aliases stmts)
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (stmts.toList.map (PythonFullConstructors.render ·.raw))++"\n}")

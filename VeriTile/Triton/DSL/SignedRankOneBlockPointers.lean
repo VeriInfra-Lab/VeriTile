@@ -234,9 +234,9 @@ private partial def lower (functions : Functions) (used pointers constants : Lis
   let raw := prepared.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source => pure source | .error message => throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed => pure parsed | .error message => throwError "{message}"
-  let `(triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete block-pointer caller"
+  let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete block-pointer caller"
   immutable (pointers++constants) parsed
   let mut offsets := []
   for binding in stx[8].getSepArgs do
@@ -328,7 +328,7 @@ private partial def typedCasts (formats : List (Name × TSyntax `tritonDType))
   return (raw.setArgs children,changed)
 
 @[term_elab tritonBlock] def elaboratePointerCasts : TermElab := fun stx expected => do
-  let `(triton { $statements:tritonStmt* }) := stx | throwUnsupportedSyntax
+  let `(lowered_triton { $statements:tritonStmt* }) := stx | throwUnsupportedSyntax
   unless statements.any (fun statement => match statement with
       | `(tritonStmt| tl.call_signature) => Bool.true | _ => Bool.false) do throwUnsupportedSyntax
   let mut formats := []

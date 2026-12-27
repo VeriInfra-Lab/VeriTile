@@ -94,7 +94,7 @@ private partial def writtenNames (raw : Syntax) : List Name :=
     id.getId.eraseMacroScopes::body.toList.flatMap (fun s=>writtenNames s.raw)
   else if let `(tritonStmt| for $id:ident in range($_:tritonExpr, $_:tritonExpr) { $body:tritonStmt* }) := raw then
     id.getId.eraseMacroScopes::body.toList.flatMap (fun s=>writtenNames s.raw)
-  else raw.getArgs.toList.flatMap writtenNames
+  else (Constants.assignedNames raw).map Name.eraseMacroScopes ++ raw.getArgs.toList.flatMap writtenNames
 
 @[term_elab PureJitFunctions.withFunctions]
 def elaborateInvocation : TermElab := fun stx expected => do
@@ -102,9 +102,9 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let raw:=prepared.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let `(triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete caller body"
+  let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete caller body"
   let mut types ← initialTypes stx[1]
   let mut result : Array (TSyntax `tritonStmt):=#[]
   for statement in statements do

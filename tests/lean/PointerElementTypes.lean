@@ -46,8 +46,8 @@ def typedParameter (X : Region .fp32) (O : RegionName) : ComputeKernel := triton
   tl.store(O, tl.load(X))
 }
 
-/-- `$(X)` is the pointer `X`, with its type. -/
-def spliced (X O : RegionName) : ComputeKernel := triton (X : *i32, O : *i32) {
+/-- In the internal form `$(X)` is the pointer `X`, with its type. -/
+def spliced (X O : RegionName) : ComputeKernel := lowered_triton (X : *i32, O : *i32) {
   o = tl.arange(0, 8)
   tl.store($(O) + o, tl.load($(X) + o) + 1)
 }
@@ -101,7 +101,7 @@ def undeclaredConverted (X : RegionName) : ComputeKernel := triton {
 
 /-! ## Declarations that are not accepted -/
 
-/-- error: Triton has no `tl.region`: a pointer's element type comes from the call. Declare it before the body, `triton (X : *fp32) { … }`, or in the call signature -/
+/-- error: tl.region is not Triton source; a pointer's element type comes from the call: write `triton (X : *fp32) { … }`, or state it in the call signature -/
 #guard_msgs in
 def writtenInBody (X : RegionName) : ComputeKernel := triton {
   tl.region X = tl.float32
@@ -122,7 +122,7 @@ def declaredTwice (X : RegionName) : ComputeKernel := triton (X : *fp32, X : *i3
 
 /-- error: pointer `X` already has an element type; write its name -/
 #guard_msgs in
-def secondType (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+def secondType (X : RegionName) : ComputeKernel := lowered_triton (X : *fp32) {
   v = tl.load($((X : Region .int)))
 }
 

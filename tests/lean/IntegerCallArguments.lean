@@ -68,7 +68,7 @@ def wrongWidth (Y : RegionName) (seed : Int) (B : Nat)
 /-- Exact complete program for a signed seed. No register cast is substituted
 for the source ABI, and the symbolic arange retains its caller-checked size. -/
 theorem signed (Y : RegionName) (seed : Int) (B : Nat) (legal : Random.ArangeSizeDomain B) :
-    source Y seed B legal = (ComputeKernel.withPorts [] [Y] <| triton (Y : *fp32, seed : i64 := seed) {
+    source Y seed B legal = (ComputeKernel.withPorts [] [Y] <| lowered_triton (Y : *fp32, seed : i64 := seed) {
       pid = tl.program_id(0)
       offsets = pid * $(_root_.VeriTile.Triton.Random.i32ArangeSize B legal) +
         tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize B legal))
@@ -79,7 +79,7 @@ theorem signed (Y : RegionName) (seed : Int) (B : Nat) (legal : Random.ArangeSiz
 /-- Exact complete program for an unsigned seed. No register cast is substituted
 for the source ABI, and the symbolic arange retains its caller-checked size. -/
 theorem unsigned (Y : RegionName) (seed : Nat) (B : Nat) (legal : Random.ArangeSizeDomain B) :
-    unsignedSource Y seed B legal = (ComputeKernel.withPorts [] [Y] <| triton (Y : *fp32, seed : u64 := seed) {
+    unsignedSource Y seed B legal = (ComputeKernel.withPorts [] [Y] <| lowered_triton (Y : *fp32, seed : u64 := seed) {
       pid = tl.program_id(0)
       offsets = pid * $(_root_.VeriTile.Triton.Random.i32ArangeSize B legal) +
         tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize B legal))

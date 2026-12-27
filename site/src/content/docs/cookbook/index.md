@@ -48,8 +48,8 @@ to paste its original function body into a `triton { ... }` block and bind the
 input/call interface outside the block. The
 parsed surface should mirror Triton's `tl.*` API as closely as Lean syntax
 permits — `tl.load(x_ptr + offsets, mask=m, other=0.0)`, `tl.program_id(axis=0)`,
-Python-style comparisons in masks, kwargs, etc. Keep parameter bindings outside the body rather than adding Lean antiquotes
-(`$(...)`, `$ℝ(...)`) to the copied source.
+Python-style comparisons in masks, kwargs, etc. Keep parameter bindings outside the body and use them by name;
+marks of Lean such as `$(...)` are rejected in the copied source.
 
 ### 3. Outermost-first, fully ND
 

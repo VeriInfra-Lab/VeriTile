@@ -67,10 +67,10 @@ private def elaborate (stx : Syntax) (signatureOnly : Bool) (expected : Option E
     | .ok source => pure source
     | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed => pure parsed
     | .error message => throwErrorAt raw "{message}"
-  let `(triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete constexpr body"
+  let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete constexpr body"
   let mut body : List (TSyntax `tritonStmt) := []
   let mut values : List (Name × Expr) := []
   for statement in statements do

@@ -90,10 +90,10 @@ def elaborateInvocation : TermElab := fun stx expected => do
     | .ok source => pure source
     | .error message => throwErrorAt raw "{message}"
   let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed => pure parsed
     | .error message => throwErrorAt raw "{message}"
-  let `(triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete unsigned-argument body"
+  let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete unsigned-argument body"
   let args := stx[4].getSepArgs
   let mut bindings : List (Name × Expr) := []
   for binding in args do

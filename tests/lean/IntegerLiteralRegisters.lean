@@ -15,7 +15,8 @@ def afterBranch (I : RegionName) : ComputeKernel := triton (I : *i32) {
   pid = tl.program_id(0)
   i = tl.load(I)
   a = 1
-  if pid > 0 { a = 2 }
+  if pid > 0:
+    a = 2
   sum = a + i
   quotient = a / 2
 }
@@ -34,7 +35,8 @@ def tensorBranch (I : RegionName) : ComputeKernel := triton (I : *i32) {
   pid = tl.program_id(0)
   i = tl.load(I)
   a = 1
-  if pid > 0 { a = i }
+  if pid > 0:
+    a = i
   r = a + i
 }
 
@@ -46,7 +48,8 @@ register, and the loop stays a loop. After the loop the register is read. -/
 def floatAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   acc = 0
-  for j in tl.static_range(3) { acc += x }
+  for j in tl.static_range(3):
+    acc += x
   r = acc
 }
 
@@ -60,7 +63,8 @@ example (X : RegionName) : (floatAccumulator X).surfaceBody.drop 1 =
 def integerAccumulator (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   acc = 0
-  for j in tl.static_range(3) { acc += i }
+  for j in tl.static_range(3):
+    acc += i
   r = acc
 }
 
@@ -75,10 +79,9 @@ from its register in every iteration. -/
 def carried (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   a = 0
-  for j in tl.static_range(3) {
+  for j in tl.static_range(3):
     y = a + x
     a = y
-  }
 }
 
 example (X : RegionName) : (carried X).surfaceBody.getLast? =
@@ -118,7 +121,8 @@ example (I : RegionName) : (updates I).surfaceBody[8]? = some (.assign .real [] 
 def counter (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   count = 0
-  for j in range(1, 4) { count += 1 }
+  for j in range(1, 4):
+    count += 1
   total = count + i
 }
 
@@ -131,9 +135,8 @@ def literalBesideProgramIndex (I : RegionName) : ComputeKernel := triton (I : *i
   pid = tl.program_id(0)
   i = tl.load(I)
   a = 1
-  if i > 0 {
+  if i > 0:
     a = pid
-  }
   r = a + i
 }
 

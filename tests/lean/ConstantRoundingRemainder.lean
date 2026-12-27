@@ -25,7 +25,7 @@ noncomputable def constants (X : RegionName) (c : ℝ) : ComputeKernel := triton
   x = tl.load(X)
   r0 = x * (9007199254740993 * 1.0)
   r1 = x * (7978845608028654 / 10000000000000000)
-  r2 = tl.full([2], $(c), dtype=tl.bfloat16)
+  r2 = tl.full([2], c, dtype=tl.bfloat16)
   r3 = tl.full([2], 0.0, dtype=tl.float8e5)
 }
 
@@ -119,13 +119,13 @@ example : fp8Cast.surfaceBody[1]? = some (.assign .f8e5 [] "s" (.alg
 
 noncomputable def besideNarrow (Y : RegionName) (c : ℝ) : ComputeKernel := triton (Y : *bf16) {
   y = tl.load(Y)
-  r0 = y * $(c)
-  r1 = $(c) + y
-  r2 = tl.where(y > 0.5, y, $(c))
-  r3 = y / $(c)
-  r4 = y > $(c)
-  r5 = tl.maximum(y, $(c))
-  r6 = tl.cast($(c), tl.bfloat16)
+  r0 = y * c
+  r1 = c + y
+  r2 = tl.where(y > 0.5, y, c)
+  r3 = y / c
+  r4 = y > c
+  r5 = tl.maximum(y, c)
+  r6 = tl.cast(c, tl.bfloat16)
 }
 
 /-- A bf16 constant through fp32; the product is bf16. -/

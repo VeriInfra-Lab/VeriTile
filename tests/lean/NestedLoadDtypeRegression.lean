@@ -9,7 +9,7 @@ set_option maxRecDepth 6000
 /-- The storage and cast must survive being nested under arithmetic, including
 an advanced pointer and a positional mask. -/
 def nested (x y : RegionName) : ComputeKernel := triton (x : *fp16, y : *fp32) {
-  p = x + $(3)
+  p = x + 3
   v = tl.load(p, True, other=0.0).to(tl.float32) * 2.0
   tl.store(y, v)
 }
@@ -27,9 +27,9 @@ def nestedUntyped (x y : RegionName) : ComputeKernel := triton (x : *fp32, y : *
 /-- Each nested load uses the current pointer binding's element type. -/
 def rebound (x y out : RegionName) : ComputeKernel :=
     triton (x : *fp16, y : *bf16, out : *fp32) {
-  p = x + $(1)
+  p = x + 1
   first = tl.load(p).to(tl.float32) * 2.0
-  p = y + $(2)
+  p = y + 2
   second = tl.load(p).to(tl.float32) * 3.0
   tl.store(out, first + second)
 }

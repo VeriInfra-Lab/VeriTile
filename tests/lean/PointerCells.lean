@@ -20,7 +20,7 @@ def copied (X Y : RegionName) (x0 y0 width B : Nat) : ComputeKernel :=
 /-- Equality of the complete typed program for every base, cell width, shape
 and aliasing choice. The full displacement is scaled once, outside the source. -/
 theorem complete_program (X Y : RegionName) (x0 y0 width B : Nat) :
-    copied X Y x0 y0 width B = (with_triton_signature signature in triton {
+    copied X Y x0 y0 width B = (lowered_triton (X : *fp32, Y : *fp32) {
       offsets = tl.arange(0, B)
       values = tl.load(X + ($(x0) + $(width) * offsets))
       tl.store(Y + ($(y0) + $(width) * offsets), values)
@@ -37,7 +37,7 @@ def capture (X Y : RegionName) (width x0 B : Nat) : ComputeKernel :=
 
 /-- Pasted constexpr declarations cannot capture either caller-side coordinate. -/
 theorem caller_coordinates (X Y : RegionName) (width x0 B : Nat) :
-    capture X Y width x0 B = (with_triton_signature signature in triton {
+    capture X Y width x0 B = (lowered_triton (X : *fp32, Y : *fp32) {
       offsets = tl.arange(0, B)
       values = tl.load(X + ($(x0) + $(width) * offsets))
       tl.store(Y + offsets, values)

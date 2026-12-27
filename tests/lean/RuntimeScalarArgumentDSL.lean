@@ -62,7 +62,7 @@ example : ComputeKernel := triton (eps : i32) {
   y = eps
 }
 
-/-- error: Triton has no `tl.param`: the type of a scalar argument comes from the call. Declare it before the body, `triton (n : i64) { … }`, or in the call signature -/
+/-- error: tl.param is not Triton source; the type of a scalar argument comes from the call: write `triton (n : i64) { … }`, or state it in the call signature -/
 #guard_msgs in
 example : ComputeKernel := triton {
   tl.param eps : tl.float32

@@ -8,8 +8,8 @@ set_option hygiene false in
 macro_rules
   | `(scalarMultiply%[$dtype:tritonDType]) => `(fun (x : RegionName) (scale : ℝ) => triton (x : *$dtype) {
       a = tl.load(x)
-      b = $((scale : ℝ)) * a
-      c = a * $((scale : ℝ))
+      b = scale * a
+      c = a * scale
       d = 2.0 * a
     })
 
@@ -39,7 +39,7 @@ example (x s : RegionName) :
 
 def division (x : RegionName) (scale : ℝ) : ComputeKernel := triton (x : *fp16) {
   a = tl.load(x)
-  b = a / $((scale : ℝ))
+  b = a / scale
   c = a / a
 }
 /-- Triton promotes both scalar and tensor half division to fp32. -/

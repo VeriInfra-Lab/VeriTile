@@ -5,7 +5,7 @@ namespace VeriTile.Tests.NaturalBitwiseLiterals
 open VeriTile.Triton
 
 def source (i : Nat) : ComputeKernel := triton {
-  index = $(i)
+  index = i
   mask = 3 << (2 * index)
   result = mask & 3
 }
@@ -31,7 +31,7 @@ theorem packed_masks : ∀ i : Fin 4,
 /-- error: `<<`: dtype mismatch -/
 #guard_msgs in
 example (i : Nat) : ComputeKernel := triton {
-  mask = 3.0 << (2 * $(i))
+  mask = 3.0 << (2 * i)
 }
 
 #axiomsClean complete_program

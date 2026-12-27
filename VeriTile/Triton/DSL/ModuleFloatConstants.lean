@@ -98,11 +98,11 @@ def prepareSource (stx : Syntax) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory environment `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory environment `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed=>pure parsed | .error message=>throwError "{message}"
   rejectWrites (values.map Prod.fst) parsed
   let lowered:=substitute values parsed
-  let `(triton { $stmts:tritonStmt* }):=lowered | throwError "expected a complete body"
+  let `(lowered_triton { $stmts:tritonStmt* }):=lowered | throwError "expected a complete body"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n" (stmts.toList.map (render ·.raw))++"\n}")
   let names : Array (TSyntax `term) := (values.map (fun p=>⟨Syntax.mkStrLit p.1.toString⟩)).toArray
   let signature : TSyntax `term:=⟨stx[1]⟩

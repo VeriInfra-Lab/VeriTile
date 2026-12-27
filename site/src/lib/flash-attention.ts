@@ -29,7 +29,7 @@ if (proofStart < 0) throw new Error('FlashAttention contract no longer has the e
 
 export const flashAttention = {
   kernel,
-  update: excerpt(kernel, '    scores_raw :=', '\n  }').replace(/^ {4}/gm, ''),
+  update: excerpt(kernel, '        scores_raw =', '\n\n      out ').replace(/^ {8}/gm, ''),
   viewBinding: excerpt(references, 'def boundaryKernelD (views : FA1Views4D', '\n\ndef causalBoundaryKernelD'),
   layoutBinding: excerpt(references, 'def boundaryKernelD (layout : FA1Layout4D', '\n\ndef causalBoundaryKernelD'),
   reference: excerpt(refinement, 'noncomputable def fa1NaiveReference4D', '\n\nnoncomputable def fa1NaiveCausalReference4D'),

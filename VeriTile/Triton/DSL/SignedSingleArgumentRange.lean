@@ -37,7 +37,7 @@ private partial def writes (raw : Syntax) : List Name :=
     | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $_:tritonExpr, $_:tritonExpr $[, $_:tritonExpr]*) =>
       (#[a,b]++more).toList.map (·.getId.eraseMacroScopes)
     | _ => []
-  direct++binder++tuple++args.toList.flatMap writes
+  direct++binder++tuple++(Constants.assignedNames raw).map Name.eraseMacroScopes++args.toList.flatMap writes
 
 private def bindName (types : Types) (name : Name) (k : Nat) : Types :=
   (name,k)::types.filter (·.1!=name)
@@ -109,9 +109,9 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let raw:=stx.getArgs.back!
   let source ← match RawSourceText.normalize raw.getAtomVal with
     | .ok source=>pure source | .error message=>throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++source++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok parsed=>pure parsed | .error message=>throwErrorAt raw "{message}"
-  let `(triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete caller body"
+  let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete caller body"
   let types ← initialTypes stx[1]
   let lowered ← liftMacroM <| lower types statements.toList
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n" (lowered.map (PythonFullConstructors.render ·.raw))++"\n}")

@@ -34,9 +34,9 @@ private partial def firstChoice (raw : Syntax) : Syntax :=
 private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
   let text:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
     (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("triton {\n"++text++"\n}") with
+  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
     | .ok value=>pure value | .error message=>throwError "{message}"
-  let `(triton { $body:tritonStmt* }):=parsed | throwError "complete helper/caller body required"
+  let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete helper/caller body required"
   return body.map (fun stmt=>⟨firstChoice stmt.raw⟩)
 private def returnExpression (source : String) : TermElabM Syntax := do
   let body ← parse source

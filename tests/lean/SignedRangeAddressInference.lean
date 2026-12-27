@@ -5,17 +5,15 @@ namespace VeriTile.Tests.SignedRangeAddressInference
 open VeriTile.Triton
 
 def explicitBounds (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32) {
-  for i in range($((-2 : Int)), $((3 : Int)), $(2)) {
-    offsets = i + tl.arange(0, $(B))
+  for i in range(-2, 3, 2):
+    offsets = i + tl.arange(0, B)
     tl.store(X + offsets, 0.0)
-  }
 }
 
 def parenthesizedBounds (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32) {
-  for i in range(($((-2 : Int))), $((3 : Int)), $(2)) {
-    offsets = i + tl.arange(0, $(B))
+  for i in range((-2), 3, 2):
+    offsets = i + tl.arange(0, B)
     tl.store(X + offsets, 0.0)
-  }
 }
 
 /-- Parentheses do not change signed index propagation into stored addresses. -/
@@ -23,19 +21,17 @@ example (X : RegionName) (B : Nat) :
     (explicitBounds X B).surfaceBody = (parenthesizedBounds X B).surfaceBody := rfl
 
 def zeroStart (X : RegionName) (N : Int) (B : Nat) : ComputeKernel := triton (X : *fp32) {
-  for i in range(0, $((N : Int)), $(B)) {
-    offsets = i + tl.arange(0, $(B))
+  for i in range(0, N, B):
+    offsets = i + tl.arange(0, B)
     tl.store(X + offsets, 0.0)
-  }
 }
 
 def parenthesizedZero (X : RegionName) (N : Int) (B : Nat) : ComputeKernel :=
     triton (X : *fp32) {
-  for i in range((0), $((N : Int)), $(B)) {
-    offsets = i + tl.arange(0, $(B))
-    tl.store(X + offsets, 0.0)
-  }
-}
+      for i in range((0), N, B):
+        offsets = i + tl.arange(0, B)
+        tl.store(X + offsets, 0.0)
+    }
 
 /-- The literal-zero fast path preserves the same complete signed loop AST. -/
 example (X : RegionName) (N : Int) (B : Nat) :
@@ -51,14 +47,13 @@ example (X : RegionName) (N : Int) (B : Nat) :
     (zeroStart X N B).surfaceBody.head?.map signedAddressBody = some Bool.true := ⟨rfl, rfl⟩
 
 def naturalBounds (X : RegionName) (N B : Nat) : ComputeKernel := triton (X : *fp32) {
-  for i in range(0, $(N), $(B)) {
-    offsets = i + tl.arange(0, $(B))
+  for i in range(0, N, B):
+    offsets = i + tl.arange(0, B)
     tl.store(X + offsets, 0.0)
-  }
 }
 
 private def naturalAddressBody : ComputeStmt → Bool
-  | .forRange _ _ _ _ (.assign .int _ "offsets" _ :: _) => Bool.true
+  | .forRangeDyn _ _ _ _ (.assign .int _ "offsets" _ :: _) => Bool.true
   | _ => Bool.false
 
 /-- Natural bounds retain their natural loop. The offsets are a computed int32

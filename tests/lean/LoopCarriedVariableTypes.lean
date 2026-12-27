@@ -15,9 +15,8 @@ open VeriTile.Triton
 #guard_msgs (error) in
 example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   a = tl.load(H)
-  for j in range(1, 4) {
+  for j in range(1, 4):
     a = a + tl.load(X)
-  }
   tl.store(O, a)
 }
 
@@ -26,9 +25,8 @@ example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X 
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   offs = tl.arange(0, 4)
   a = tl.load(X)
-  for j in range(1, 4) {
+  for j in range(1, 4):
     a = a + tl.load(X + offs)
-  }
   tl.store(O + offs, a)
 }
 
@@ -37,10 +35,9 @@ intermediate binding of another type is allowed: only the binding that leaves
 the body is carried. -/
 def carried (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
-  for j in range(1, 4) {
+  for j in range(1, 4):
     b = tl.load(X)
     a = a + b
-  }
   tl.store(O, a)
 }
 
@@ -56,9 +53,8 @@ to fp32 before the end of the body. -/
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
-  for j in range(1, 4) {
+  for j in range(1, 4):
     a = a.to(tl.float64)
-  }
   tl.store(O, a + 1.0)
 }
 
@@ -66,9 +62,8 @@ example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X).to(tl.float64)
-  for j in range(1, 4) {
+  for j in range(1, 4):
     a = a.to(tl.float32)
-  }
   tl.store(O, a)
 }
 
@@ -82,22 +77,20 @@ example : ComputeKernel :=
     N = tl.cast(N, tl.uint64)
     i = tl.full((), 0, tl.uint64)
     a = tl.load(X)
-    while i < N {
+    while i < N:
       a = a.to(tl.float64)
       i += 1
-    }
     tl.store(O, a)
   }
 
 /-- A conversion to fp64 and back, and an fp64 temporary, carry fp32. -/
 def temporaries (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
-  for j in range(1, 4) {
+  for j in range(1, 4):
     a = a.to(tl.float64)
     a = a.to(tl.float32)
     t = a.to(tl.float64)
     a = (t * 2.0).to(tl.float32)
-  }
   tl.store(O, a)
 }
 
@@ -110,10 +103,9 @@ DSL, and the check does not take it for fp32. -/
 def fp64Accumulator (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   offs = tl.arange(0, 4)
   acc = tl.full([4], 0.0, dtype=tl.float64)
-  for j in range(1, 4) {
+  for j in range(1, 4):
     v = tl.load(X + offs).to(tl.float64)
     acc = acc + v
-  }
   tl.store(O, tl.sum(acc, axis=0).to(tl.float32))
 }
 
@@ -128,58 +120,52 @@ changes it. -/
 def int32Self (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : *i32) {
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
-  for i in range(4) {
+  for i in range(4):
     acc = acc + acc
-  }
   tl.store(O + o, acc)
 }
 
 def int32Literal (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : *i32) {
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
-  for i in range(4) {
+  for i in range(4):
     acc = acc * 2 + 1
-  }
   tl.store(O + o, acc)
 }
 
 def int8Self (A B O : RegionName) : ComputeKernel := triton (A : *i8, B : *i32, O : *i8) {
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
-  for i in range(4) {
+  for i in range(4):
     acc = acc + acc
-  }
   tl.store(O + o, acc)
 }
 
 def int64Narrower (A B O : RegionName) : ComputeKernel :=
     triton (A : *i64, B : *i32, O : *i64) {
-  o = tl.arange(0, 8)
-  acc = tl.load(A + o)
-  for i in range(4) {
-    acc = acc + tl.load(B + o)
-  }
-  tl.store(O + o, acc)
-}
+      o = tl.arange(0, 8)
+      acc = tl.load(A + o)
+      for i in range(4):
+        acc = acc + tl.load(B + o)
+      tl.store(O + o, acc)
+    }
 
 def int32CastBack (A B O : RegionName) : ComputeKernel :=
     triton (A : *i32, B : *i64, O : *i32) {
-  o = tl.arange(0, 8)
-  acc = tl.load(A + o)
-  for i in range(4) {
-    acc = (acc + tl.load(B + o)).to(tl.int32)
-  }
-  tl.store(O + o, acc)
-}
+      o = tl.arange(0, 8)
+      acc = tl.load(A + o)
+      for i in range(4):
+        acc = (acc + tl.load(B + o)).to(tl.int32)
+      tl.store(O + o, acc)
+    }
 
 /-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
 #guard_msgs (error) in
 example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : *i64) {
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
-  for i in range(4) {
+  for i in range(4):
     acc = acc + tl.load(B + o)
-  }
   tl.store(O + o, acc)
 }
 
@@ -188,9 +174,8 @@ example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : 
 example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : *i64) {
   o = tl.arange(0, 8)
   acc = tl.zeros([8], dtype=tl.int32)
-  for i in range(4) {
+  for i in range(4):
     acc = acc + tl.load(B + o)
-  }
   tl.store(O + o, acc)
 }
 
@@ -199,9 +184,8 @@ example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : 
 example (A B O : RegionName) : ComputeKernel := triton (A : *i8, B : *i32, O : *i32) {
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
-  for i in range(4) {
+  for i in range(4):
     acc = acc + tl.load(B + o)
-  }
   tl.store(O + o, acc)
 }
 
@@ -210,9 +194,8 @@ example (A B O : RegionName) : ComputeKernel := triton (A : *i8, B : *i32, O : *
 example (A B O : RegionName) : ComputeKernel := triton (A : *i8, B : *i32, O : *i32) {
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
-  for i in range(4) {
+  for i in range(4):
     acc = acc + i
-  }
   tl.store(O + o, acc)
 }
 
@@ -223,20 +206,29 @@ def int32Index (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i3
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
   n = tl.load(B)
-  for i in range(n) {
+  for i in range(n):
     acc = acc + i
-  }
   tl.store(O + o, acc)
 }
 
 def int64IndexIntoInt64 (A B O : RegionName) : ComputeKernel :=
     triton (A : *i64, B : *i64, O : *i64) {
+      o = tl.arange(0, 8)
+      acc = tl.load(A + o)
+      n = tl.load(B)
+      for i in range(n):
+        acc = acc + i
+      tl.store(O + o, acc)
+    }
+
+/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+#guard_msgs (error) in
+example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : *i64) {
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
   n = tl.load(B)
-  for i in range(n) {
+  for i in range(n):
     acc = acc + i
-  }
   tl.store(O + o, acc)
 }
 
@@ -246,21 +238,8 @@ example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : 
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
   n = tl.load(B)
-  for i in range(n) {
+  for i in range(1, n):
     acc = acc + i
-  }
-  tl.store(O + o, acc)
-}
-
-/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
-#guard_msgs (error) in
-example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : *i64) {
-  o = tl.arange(0, 8)
-  acc = tl.load(A + o)
-  n = tl.load(B)
-  for i in range(1, n) {
-    acc = acc + i
-  }
   tl.store(O + o, acc)
 }
 
@@ -270,9 +249,8 @@ it, an int8 accumulator becomes int32. -/
 def int32PlusArange (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
-  for i in range(4) {
+  for i in range(4):
     acc = acc + o
-  }
   tl.store(O + o, acc)
 }
 
@@ -281,9 +259,8 @@ def int32PlusArange (A O : RegionName) : ComputeKernel := triton (A : *i32, O : 
 example (A O : RegionName) : ComputeKernel := triton (A : *i8, O : *i32) {
   o = tl.arange(0, 8)
   acc = tl.load(A + o)
-  for i in range(4) {
+  for i in range(4):
     acc = acc + o
-  }
   tl.store(O + o, acc)
 }
 
@@ -294,9 +271,8 @@ def twoNarrowBounds (Z O : RegionName) : ComputeKernel := triton (Z : *i8, O : *
   a = tl.load(Z)
   b = tl.load(Z + 1)
   acc = tl.program_id(0)
-  for i in range(a, b) {
+  for i in range(a, b):
     acc = acc + i
-  }
   tl.store(O, acc)
 }
 
@@ -307,9 +283,8 @@ example (Z O : RegionName) : ComputeKernel := triton (Z : *i8, O : *i32) {
   b = tl.load(Z + 1)
   c = tl.load(Z + 2)
   acc = tl.program_id(0)
-  for i in range(a, b, c) {
+  for i in range(a, b, c):
     acc = acc + i
-  }
   tl.store(O, acc)
 }
 

@@ -5,7 +5,7 @@ open VeriTile.Triton
 noncomputable section
 
 def choose (value : Int) : ComputeKernel := triton {
-  result = tl.where($((value : Int)), 7.0, -3.0)
+  result = tl.where(value, 7.0, -3.0)
 }
 
 def initial : BlockState where
@@ -32,7 +32,7 @@ theorem evaluates (value : Int) :
   · simp [BlockState.setReg_same]
 
 def chooseNat (value : Nat) : ComputeKernel := triton {
-  result = tl.where($((value : Nat)), 7.0, -3.0)
+  result = tl.where(value, 7.0, -3.0)
 }
 
 def initialNatNat : BlockState where

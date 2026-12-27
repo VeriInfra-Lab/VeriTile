@@ -35,15 +35,14 @@ def tupleBody (Y : RegionName) (n : Nat) : ComputeKernel :=
     tl.store(Y, a + b)
   }
 
-theorem parenthesized_tuple (Y : RegionName) (n : Nat) : tupleBody Y n = (triton (Y : *u8) {
+theorem parenthesized_tuple (Y : RegionName) (n : Nat) : tupleBody Y n = (lowered_triton (Y : *u8) {
     a, b = $((VeriTile.Triton.DSL.CallValue.natural32 n : Nat)) + $((1 : Nat)),
       $((VeriTile.Triton.DSL.CallValue.natural32 n : Nat)) + $((2 : Nat))
     tl.store(Y, (a + b).to(tl.uint8))
   }) := rfl
 
-/-- error: simultaneous tuple reads require an explicit register-capture lowering -/
-#guard_msgs in
-def unsupportedSwap (Y : RegionName) : ComputeKernel :=
+/-- Both values are read before either name is assigned. -/
+def swap (Y : RegionName) : ComputeKernel :=
   with_triton_signature ({ pointers := [("Y",.u8)] } : CallSignature) in triton {
     a = 1
     b = 2

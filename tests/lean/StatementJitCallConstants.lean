@@ -143,8 +143,8 @@ run_cmd Lean.Elab.Command.liftTermElabM do
   let nested ← `(tritonExpr| tl.load(Y + tl.load(X)))
   if (DSL.JitIntegerPromotion.kind? [] [Lean.Name.mkSimple "X"] nested).isSome then
     throwError "nested byte offsets must not change float pointer storage"
-  let body ← `(triton { X = Y x = tl.load(X) result = wrapping(x, 1, 127) })
-  let `(triton { $stmts:tritonStmt* }) := body | throwError "body parse"
+  let body ← `(lowered_triton { X = Y x = tl.load(X) result = wrapping(x, 1, 127) })
+  let `(lowered_triton { $stmts:tritonStmt* }) := body | throwError "body parse"
   let calls := DSL.JitIntegerPromotion.byteParameters [Lean.Name.mkSimple "X"]
     (Lean.Name.mkSimple "wrapping") [Lean.Name.mkSimple "x", Lean.Name.mkSimple "BIAS", Lean.Name.mkSimple "OFFSET"] stmts
   unless calls==[[]] do throwError "a rebound pointer cannot provide an earlier byte-storage fact"

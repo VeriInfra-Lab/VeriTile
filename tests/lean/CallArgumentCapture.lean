@@ -36,8 +36,7 @@ theorem captures_initial_value {α : Type} [Inhabited α] (M : Algebra α) [M.Ex
   simpa [IntegerExpr.signedBits] using
     congrArg (M.fromInt (some .fp32)) (signedBits_int_mod 32 value)
 
-/-- error: per-call specialization does not yet support reassigned scalar arguments -/
-#guard_msgs in
+/-- As in Python, the assignment makes `n` a variable that starts at `value`. -/
 example (output : RegionName) (value : Int) : ComputeKernel :=
   with_triton_call signature call_args [n := value] in triton {
     n = n + 1

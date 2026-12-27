@@ -165,7 +165,7 @@ theorem inputRowLoadedAt_of_rowTileView_loaded
 
 /-- Read region `region` at the single cell `basePid` from the optional
     final `BlockState` of an `exec` call. Models the
-    *single-scalar-per-block* output pattern (`tl.store(tl.ptr($(yReg)) + row, _)`)
+    *single-scalar-per-block* output pattern (`tl.store(yReg + row, _)`)
     distinct from the tile-scatter pattern observed by `observeAt`. -/
 noncomputable def observeRowAt
     (sf : Option BlockState) (region : RegionName) (basePid : Nat) : Option ℝ :=
@@ -187,7 +187,7 @@ theorem injective_offset_singleton {n : Nat} (base : Nat) :
 
 /-! ## Shared online-Welford loop body
 
-The raw-AST loop body of the online-Welford `tl.for` loop, shared by the
+The raw-AST loop body of the online-Welford `for` loop, shared by the
 Welford and LayerNorm showcases (`bench/examples/`).
 Its per-iteration effect is characterized
 per consumer (against that file's loop invariant); the body itself and its

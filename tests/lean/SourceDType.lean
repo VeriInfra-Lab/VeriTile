@@ -8,13 +8,12 @@ open VeriTile.Triton
 def source (X V : RegionName) (dtype : SourceDType) : ComputeKernel :=
   triton (dtype V := dtype, X : *fp32) {
     value = tl.load(X)
-    if V.dtype.element_ty.is_int() {
+    if V.dtype.element_ty.is_int():
       lower : tl.constexpr = -128
       upper : tl.constexpr = 127
       value = tl.where(value == value, value, 0.0)
       value = tl.minimum(tl.maximum(value, tl.full([], lower, dtype=tl.float32)), tl.full([], upper, dtype=tl.float32))
-    }
-    p = V + $(0)
+    p = V + 0
     tl.store(p, value)
   }
 
@@ -22,7 +21,7 @@ def signedExpected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : 
   value = tl.load(X)
   value = tl.where(value == value, value, 0.0)
   value = tl.minimum(tl.maximum(value, tl.full([], -128, dtype=tl.float32)), tl.full([], 127, dtype=tl.float32))
-  p = V + $(0)
+  p = V + 0
   tl.store(p, (value).to(tl.int8))
 }
 
@@ -31,7 +30,7 @@ theorem integer_keeps_clamps_and_cast (X V : RegionName) :
 
 def halfExpected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *fp16) {
   value = tl.load(X)
-  p = V + $(0)
+  p = V + 0
   tl.store(p, (value).to(tl.float16))
 }
 
@@ -41,12 +40,12 @@ theorem half_keeps_store_rounding (X V : RegionName) :
 /-- FP8 storage remains floating and keeps its destination conversion. -/
 def e4Expected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *fp8e4nv) {
   value = tl.load(X)
-  p = V + $(0)
+  p = V + 0
   tl.store(p, (value).to(tl.float8e4nv))
 }
 def e5Expected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *fp8e5) {
   value = tl.load(X)
-  p = V + $(0)
+  p = V + 0
   tl.store(p, (value).to(tl.float8e5))
 }
 theorem e4_keeps_floating_store (X V : RegionName) : source X V .f8e4 = e4Expected X V := rfl
@@ -54,20 +53,18 @@ theorem e5_keeps_floating_store (X V : RegionName) : source X V .f8e5 = e5Expect
 
 def masked (X V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.u8, X : *fp32, n : i64) {
   value = tl.load(X)
-  if n > $((0 : Int)) {
-    tl.store(V, value, mask=n > $((1 : Int)))
-  } else {
+  if n > 0:
+    tl.store(V, value, mask=n > 1)
+  else:
     tl.store(V, value)
-  }
 }
 
 def maskedExpected (X V : RegionName) : ComputeKernel := triton (X : *fp32, V : *u8, n : i64) {
   value = tl.load(X)
-  if n > $((0 : Int)) {
-    tl.store(V, (value).to(tl.uint8), mask=n > $((1 : Int)))
-  } else {
+  if n > 0:
+    tl.store(V, (value).to(tl.uint8), mask=n > 1)
+  else:
     tl.store(V, (value).to(tl.uint8))
-  }
 }
 
 theorem both_arms_and_mask_keep_cast (X V : RegionName) : masked X V = maskedExpected X V := rfl
@@ -82,25 +79,22 @@ def rebind (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8
 /-- error: dtype constexpr assignment under runtime control flow -/
 #guard_msgs in
 def dynamicConstant (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8, n : i64) {
-  if n > $((0 : Int)) {
+  if n > 0:
     width : tl.constexpr = V.dtype.element_ty.primitive_bitwidth
-  }
 }
 
 /-- error: dtype pointer aliases cannot be rebound under runtime control flow -/
 #guard_msgs in
 def branchAlias (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8, n : i64) {
-  if n > $((0 : Int)) {
-    p = V + $(0)
-  }
+  if n > 0:
+    p = V + 0
 }
 
 /-- error: unsupported store control flow in dtype specialization -/
 #guard_msgs in
 def nestedStore (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8) {
-  for i in range($(0), $(4), $(1)) {
-    tl.store(V + i, $((0 : Int)))
-  }
+  for i in range(0, 4, 1):
+    tl.store(V + i, 0)
 }
 
 /-- error: tl.argmax: Triton requires an axis argument -/
@@ -114,17 +108,16 @@ def ambiguousUnsignedAxis : ComputeKernel := triton {
 #guard_msgs in
 def ambiguousBoolAxis : ComputeKernel := triton {
   x = tl.arange(0, 4)
-  values = x < $(2)
+  values = x < 2
   index = tl.argmax(values[:, None])
 }
 
 /-- error: dtype pointer aliases cannot be rebound under runtime control flow -/
 #guard_msgs in
 def escapedLoopAlias (V : RegionName) : ComputeKernel := triton (dtype V := SourceDType.i8) {
-  for i in range(4) {
+  for i in range(4):
     p = V + i
-  }
-  tl.store(p, $((0 : Int)))
+  tl.store(p, 0)
 }
 
 #axiomsClean integer_keeps_clamps_and_cast

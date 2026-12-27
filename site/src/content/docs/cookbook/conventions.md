@@ -101,22 +101,20 @@ mathematical correctness and `original ≡[M, R] candidate` for FP equivalence.
 Historical rounding-model IO notation retains its original meaning. Naming suffixes are not how the audit discovers
 headlines; follow the [main-theorem conventions](https://github.com/VeriInfra-Lab/VeriTileBench/blob/main/documents/bench/MAIN_THEOREM_CONVENTIONS.md).
 
-## Antiquotes are paste-in-hostile — minimize them
+## The body is Triton source
 
-`$(REGION)` in `tl.load($(xReg) + offs)` and `$ℝ(t)` for ℝ literals are
-both VeriTile inventions that Triton's `.py` doesn't have. They're a
-friction point for the paste-in goal.
+The text inside `triton { ... }` can be pasted back into a Python kernel.
+Marks of Lean in it (`$(...)`, `:=`, braces around a suite, `--` comments) are
+rejected with the Triton spelling in the message.
 
 Bind input types, constexpr values and imported helpers outside the copied
-`triton { ... }` function body, as described in the
-[translation guide](/VeriTile/cookbook/translating/). The legacy antiquote forms
-remain useful when reading older library examples or writing AST proof fixtures.
-New source transcriptions retain Python spelling and do not insert them.
+function body, as described in the
+[translation guide](/VeriTile/cookbook/translating/), and use them by name.
+The passes of the DSL write an internal form, `lowered_triton { ... }`; a test
+or a proof uses it to state the program that a kernel becomes.
 
 Known boundaries still need explicit checks:
 
-- `tl.toReal(_)` is a VeriTile-specific lower-level conversion; it must not be
-  inserted into a copied Python body.
 - Integer channels use mathematical `Nat`/`Int`; fixed-width behavior requires
   the relevant model or range conditions.
 - Memory kwargs have a whitelist. Literal `eviction_policy="evict_first"` and

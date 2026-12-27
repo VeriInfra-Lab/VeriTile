@@ -7,8 +7,8 @@ loop. Aligned arange endpoints use the checked partition-width identity below. -
 namespace VeriTile.Triton.DSL.StaticRanges
 open Lean Elab Term Meta
 
-scoped syntax (name := staticRange) (priority := low)
-  "for " ident " in " "tl.static_range(" tritonExpr ")" " { " tritonStmt* " }" : tritonStmt
+scoped syntax (name := staticRange) (priority := high)
+  "for " ident " in " "tl.static_range(" notFollowedBy(num ")") tritonExpr ")" " { " tritonStmt* " }" : tritonStmt
 
 private partial def listValues (e : Expr) : TermElabM (List Expr) := do
   let e ← whnf e
@@ -31,20 +31,13 @@ private partial def natural (names : List Name) (raw : TSyntax `tritonExpr) : Ma
     let a ← natural names a; let b ← natural names b; `($a * $b)
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
     let a ← natural names a; let b ← natural names b; `($a / $b)
+  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) => do
+    let a ← natural names a; let b ← natural names b; `(($a + $b - 1) / $b)
   | _ => Macro.throwErrorAt raw "unsupported natural constexpr expression in static_range"
 
-private partial def rejectMutation (names : List Name) (raw : Syntax) : TermElabM Unit := do
-  let args := raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/="] do
-    if let some index := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
-      for id in args.take index do
-        if id.isIdent && names.contains id.getId.eraseMacroScopes then
-          throwErrorAt id "static_range constexprs must remain immutable"
-  if let first::counter::_ := args then
-    if first.isAtom && ["for","tl.for"].contains first.getAtomVal.trimAscii.toString &&
-        counter.isIdent && names.contains counter.getId.eraseMacroScopes then
-      throwErrorAt counter "static_range cannot shadow a constexpr"
-  for arg in raw.getArgs do rejectMutation names arg
+private def rejectMutation (names : List Name) (raw : Syntax) : TermElabM Unit := do
+  if let some name := (Constants.assignedNames raw).find? fun name => names.contains name.eraseMacroScopes then
+    throwErrorAt raw "`{name}` is a constexpr of a `tl.static_range` loop, and this statement assigns it"
 
 private partial def checkCounterBindings (raw : Syntax) : TermElabM Unit := do
   if raw.isOfKind ``staticRange then
@@ -99,14 +92,16 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let source := PythonCallSyntax.normalize
     (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
   let parsed ← match Parser.runParserCategory (Parser.parserExtension.activateScoped (← getEnv)
-      `VeriTile.Triton.DSL.StaticRanges) `term ("triton {\n"++source++"\n}") with
+      `VeriTile.Triton.DSL.StaticRanges) `term ("lowered_triton {\n"++source++"\n}") with
     | .ok body => pure body
     | .error message => throwErrorAt raw "{message}"
-  let `(triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
+  let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   for stmt in stmts do
-    rejectMutation constants stmt.raw
     checkCounterBindings stmt.raw
-  let stmts ← liftMacroM (stmts.mapM fun s => rewrite constants [] s.raw)
+  -- A name that the body assigns is a variable and no bound of the loop.
+  let assigned := stmts.toList.flatMap fun st => Constants.assignedNames st.raw
+  let fixed := constants.filter (!assigned.contains ·)
+  let stmts ← liftMacroM (stmts.mapM fun s => rewrite fixed [] s.raw)
   let source := String.intercalate "\n" (stmts.toList.map render)
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++source++"\n}")
   CallSignature.elaborateInvocation (stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)) expected

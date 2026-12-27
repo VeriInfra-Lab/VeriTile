@@ -8,16 +8,16 @@ namespace FPMaskedPointerLoadTests
 open VeriTile.Triton
 
 def positional (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp16) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   ptrs = X + offsets
   copy_ptrs = ptrs
-  x = tl.load(copy_ptrs, offsets < $(B), other=0.0)
+  x = tl.load(copy_ptrs, offsets < B, other=0.0)
 }
 def keyword (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp16) {
-  offsets = tl.arange(0, $(B))
+  offsets = tl.arange(0, B)
   ptrs = X + offsets
   copy_ptrs = ptrs
-  x = tl.load(copy_ptrs, mask=offsets < $(B), other=0.0)
+  x = tl.load(copy_ptrs, mask=offsets < B, other=0.0)
 }
 
 theorem positional_and_keyword_agree (X : RegionName) (B : Nat) :
@@ -31,9 +31,9 @@ theorem fp16_load_and_zero_conversion (X : RegionName) (B : Nat) :
             (.broadcast (.castFloat .real .fp16 (.const 0.0)) [B]))))) := rfl
 
 def bfloatPositional (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *bf16) {
-  offsets := tl.arange(0, $(B))
-  ptrs := X + offsets
-  x := tl.load(ptrs, offsets < $(B), other=0.0)
+  offsets = tl.arange(0, B)
+  ptrs = X + offsets
+  x = tl.load(ptrs, offsets < B, other=0.0)
 }
 
 theorem bf16_load_and_zero_conversion (X : RegionName) (B : Nat) :
