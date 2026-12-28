@@ -124,7 +124,8 @@ abbrev MemAccess.ActiveAddressSafeR {dtype : TileDType} (R : MachineModel)
 
 set_option maxHeartbeats 1600000 in
 /-- `evalOpR R` mirror of `Op.SafeAt`: every load's active lanes are in
-bounds **in the given state**, with masks/addresses evaluated under `R`.
+bounds **in the given state**, with masks/addresses evaluated under `R`, and
+no conversion or shift has a poison lane.
 The `ptrSub` clause additionally carries the per-state no-underflow side
 condition (see the module docstring). -/
 def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
@@ -151,10 +152,13 @@ def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op 
   | .castNatToInt e => e.SafeAtR R bounds s
   | .negFloat _ e => e.SafeAtR R bounds s
   | .absFloat _ e => e.SafeAtR R bounds s
-  | .floatToInt _ _ _ e => e.SafeAtR R bounds s
-  | .floatToNat _ _ _ e => e.SafeAtR R bounds s
+  | .floatToInt _ src width e => e.SafeAtR R bounds s ∧
+      ∀ v, evalOpR R e s = some v → ∀ i, ((src.toExt (v.data i)).truncSigned width).isSome
+  | .floatToNat _ src width e => e.SafeAtR R bounds s ∧
+      ∀ v, evalOpR R e s = some v → ∀ i, ((src.toExt (v.data i)).truncUnsigned width).isSome
   | .castIntToNat e => e.SafeAtR R bounds s
-  | .castRealToInt8 e => e.SafeAtR R bounds s
+  | .castRealToInt8 e => e.SafeAtR R bounds s ∧
+      ∀ v, evalOpR R e s = some v → ∀ i, ((v.data i : Ext).truncSigned 8).isSome
   | .decodeFloat8E5 _ e => e.SafeAtR R bounds s
   | .add _ _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .sub _ _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
@@ -167,7 +171,8 @@ def Op.SafeAtR (R : MachineModel) (bounds : RegionBounds) (s : BlockState) : Op 
   | .bitOr _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .bitXor _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .shiftLeft _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
-  | .shiftIn _ _ _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
+  | .shiftIn t _ _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s ∧
+      ∀ v, evalOpR R b s = some v → ∀ i, (0 : Int) ≤ v.data i ∧ (v.data i : Int) < t.width
   | .shiftRight _ a b => a.SafeAtR R bounds s ∧ b.SafeAtR R bounds s
   | .exp a => a.SafeAtR R bounds s
   | .libdeviceExp a => a.SafeAtR R bounds s
@@ -431,13 +436,13 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .floatToInt _ src _ a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
-      simp only [flattenOp, evalOpR, A.flattenState_toSignedInt, evalOpR_flatten A hd hcov R a s hms hok hu,
+      simp only [flattenOp, evalOpR, A.flattenState_toSignedInt, evalOpR_flatten A hd hcov R a s hms.1 hok hu,
         A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
         A.trTileFun_data (d := .int) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .floatToNat _ src _ a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
-      simp only [flattenOp, evalOpR, A.flattenState_toUnsignedInt, evalOpR_flatten A hd hcov R a s hms hok hu,
+      simp only [flattenOp, evalOpR, A.flattenState_toUnsignedInt, evalOpR_flatten A hd hcov R a s hms.1 hok hu,
         A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
         A.trTileFun_data (d := .nat) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .castFloat src dst a, s, hms, hok, hu => by
@@ -617,7 +622,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .shiftIn t left bc a b, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
-      obtain ⟨hma, hmb⟩ := hms
+      obtain ⟨hma, hmb, _⟩ := hms
       obtain ⟨hka, hkb⟩ := hok
       simp only [flattenOp, evalOpR, A.flattenState_shiftLane,
         evalOpR_flatten A hd hcov R a s hma hka hu,
@@ -935,7 +940,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .castRealToInt8 a, s, hms, hok, hu => by
       simp only [Op.SafeAtR] at hms
       simp only [Op.FlattenOkR] at hok
-      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms hok hu,
+      simp only [flattenOp, evalOpR, evalOpR_flatten A hd hcov R a s hms.1 hok hu,
         A.trTileFun_data (d := .real) (by decide) (by decide),
         A.trTileFun_data (d := .int) (by decide) (by decide),
         Option.map_id, id_eq]

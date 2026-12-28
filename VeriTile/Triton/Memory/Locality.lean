@@ -376,11 +376,11 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
   | _, _, .floatToInt _ _ _ a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
-      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms, BlockState.toSignedInt,
+      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms.1, BlockState.toSignedInt,
         hag.poison]
   | _, _, .floatToNat _ _ _ a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
-      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms, BlockState.toUnsignedInt,
+      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms.1, BlockState.toUnsignedInt,
         hag.poison]
   | _, _, .castNatToInt a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
@@ -390,7 +390,7 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
   | _, _, .castRealToInt8 a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
-      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
+      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms.1]
   | _, _, .decodeFloat8E5 dst a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
@@ -437,7 +437,7 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
   | _, _, .shiftIn t left bc a b, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
       simp only [evalOp, BlockState.shiftLane, hag.poison, evalOp_agreeOn bounds a s₁ s₂ hag hms.1,
-        evalOp_agreeOn bounds b s₁ s₂ hag hms.2]
+        evalOp_agreeOn bounds b s₁ s₂ hag hms.2.1]
   | _, _, .shiftRight bc a b, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms.1,

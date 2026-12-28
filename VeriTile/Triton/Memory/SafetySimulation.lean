@@ -180,13 +180,15 @@ theorem Op.safeAtR_of_strict (md : IntMode) :
       simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_int] at hv
       simp only [Op.SafeAtR] at hs ⊢
       obtain ⟨_, h1, hv⟩ := Option.bind_eq_some_iff.mp hv
-      exact Op.safeAtR_of_strict md _ s _ h1 hs
+      exact ⟨Op.safeAtR_of_strict md _ s _ h1 hs.1, fun w hw =>
+        hs.2 w (h1.trans ((evalOpR_of_strict R md _ s _ h1).symm.trans hw))⟩
   | _, _, .floatToNat _ _ _ e, s => by
       intro v hv hs
       simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_int] at hv
       simp only [Op.SafeAtR] at hs ⊢
       obtain ⟨_, h1, hv⟩ := Option.bind_eq_some_iff.mp hv
-      exact Op.safeAtR_of_strict md _ s _ h1 hs
+      exact ⟨Op.safeAtR_of_strict md _ s _ h1 hs.1, fun w hw =>
+        hs.2 w (h1.trans ((evalOpR_of_strict R md _ s _ h1).symm.trans hw))⟩
   | _, _, .castIntToNat e, s => by
       intro v hv hs
       simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_int] at hv
@@ -198,7 +200,8 @@ theorem Op.safeAtR_of_strict (md : IntMode) :
       simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_int] at hv
       simp only [Op.SafeAtR] at hs ⊢
       obtain ⟨_, h1, hv⟩ := Option.bind_eq_some_iff.mp hv
-      exact Op.safeAtR_of_strict md _ s _ h1 hs
+      exact ⟨Op.safeAtR_of_strict md _ s _ h1 hs.1, fun w hw =>
+        hs.2 w (h1.trans ((evalOpR_of_strict R md _ s _ h1).symm.trans hw))⟩
   | _, _, .decodeFloat8E5 _ e, s => by
       intro v hv hs
       simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_int] at hv
@@ -300,7 +303,8 @@ theorem Op.safeAtR_of_strict (md : IntMode) :
       obtain ⟨_, h1, hv⟩ := Option.bind_eq_some_iff.mp hv
       obtain ⟨_, h2, hv⟩ := Option.bind_eq_some_iff.mp hv
       exact ⟨Op.safeAtR_of_strict md _ s _ h1 hs.1,
-        Op.safeAtR_of_strict md _ s _ h2 hs.2⟩
+        Op.safeAtR_of_strict md _ s _ h2 hs.2.1, fun w hw =>
+        hs.2.2 w (h2.trans ((evalOpR_of_strict R md _ s _ h2).symm.trans hw))⟩
   | _, _, .shiftRight _ a b, s => by
       intro v hv hs
       simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_int] at hv

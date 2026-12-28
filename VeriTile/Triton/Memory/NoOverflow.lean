@@ -115,10 +115,22 @@ theorem Op.safeAtR_strict {bounds : RegionBounds} :
   | _, _, .castNatToInt e, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .negFloat _ e, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .absFloat _ e, s => by safe_arm (Op.safeAtR_strict)
-  | _, _, .floatToInt _ _ _ e, s => by safe_arm (Op.safeAtR_strict)
-  | _, _, .floatToNat _ _ _ e, s => by safe_arm (Op.safeAtR_strict)
+  | _, _, .floatToInt _ _ _ e, s => by
+      intro hs hf
+      simp only [Op.SafeAt, Op.FlattenOk] at hs hf
+      simp only [Op.SafeAtR]
+      exact ⟨Op.safeAtR_strict _ _ hs.1 hf, fun v hv => hs.2 v (evalOp_of_strict hv)⟩
+  | _, _, .floatToNat _ _ _ e, s => by
+      intro hs hf
+      simp only [Op.SafeAt, Op.FlattenOk] at hs hf
+      simp only [Op.SafeAtR]
+      exact ⟨Op.safeAtR_strict _ _ hs.1 hf, fun v hv => hs.2 v (evalOp_of_strict hv)⟩
   | _, _, .castIntToNat e, s => by safe_arm (Op.safeAtR_strict)
-  | _, _, .castRealToInt8 e, s => by safe_arm (Op.safeAtR_strict)
+  | _, _, .castRealToInt8 e, s => by
+      intro hs hf
+      simp only [Op.SafeAt, Op.FlattenOk] at hs hf
+      simp only [Op.SafeAtR]
+      exact ⟨Op.safeAtR_strict _ _ hs.1 hf, fun v hv => hs.2 v (evalOp_of_strict hv)⟩
   | _, _, .decodeFloat8E5 _ e, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .add _ _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .sub _ _ a b, s => by safe_arm (Op.safeAtR_strict)
@@ -131,7 +143,12 @@ theorem Op.safeAtR_strict {bounds : RegionBounds} :
   | _, _, .bitOr _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .bitXor _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .shiftLeft _ a b, s => by safe_arm (Op.safeAtR_strict)
-  | _, _, .shiftIn _ _ _ a b, s => by safe_arm (Op.safeAtR_strict)
+  | _, _, .shiftIn _ _ _ a b, s => by
+      intro hs hf
+      simp only [Op.SafeAt, Op.FlattenOk] at hs hf
+      simp only [Op.SafeAtR]
+      exact ⟨Op.safeAtR_strict _ _ hs.1 hf.1, Op.safeAtR_strict _ _ hs.2.1 hf.2,
+        fun v hv => hs.2.2 v (evalOp_of_strict hv)⟩
   | _, _, .shiftRight _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .exp a, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .libdeviceExp a, s => by safe_arm (Op.safeAtR_strict)

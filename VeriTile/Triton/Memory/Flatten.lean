@@ -1230,7 +1230,12 @@ in). `∀`-state `MemorySafe` users can always specialize. -/
 set_option maxHeartbeats 1600000 in
 /-- Single-state analogue of `Op.MemorySafe`: every load's active lanes are
 in bounds **in the given state** (subterms recurse at the same state, since
-expression evaluation never changes it). -/
+expression evaluation never changes it).
+
+It also asks that no lane is poison: each converted float has a value in the
+integer type, and each shift count lies in `[0, width)`. LLVM gives a poison
+lane no value at all, and every operation on it is poison again, so a statement
+about the run says nothing about the compiled kernel once such a lane exists. -/
 def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .const _ => True
   | .constFloat _ _ => True
@@ -1255,10 +1260,13 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .castNatToInt e => e.SafeAt bounds s
   | .negFloat _ e => e.SafeAt bounds s
   | .absFloat _ e => e.SafeAt bounds s
-  | .floatToInt _ _ _ e => e.SafeAt bounds s
-  | .floatToNat _ _ _ e => e.SafeAt bounds s
+  | .floatToInt _ src width e => e.SafeAt bounds s ∧
+      ∀ v, evalOp e s = some v → ∀ i, ((src.toExt (v.data i)).truncSigned width).isSome
+  | .floatToNat _ src width e => e.SafeAt bounds s ∧
+      ∀ v, evalOp e s = some v → ∀ i, ((src.toExt (v.data i)).truncUnsigned width).isSome
   | .castIntToNat e => e.SafeAt bounds s
-  | .castRealToInt8 e => e.SafeAt bounds s
+  | .castRealToInt8 e => e.SafeAt bounds s ∧
+      ∀ v, evalOp e s = some v → ∀ i, ((v.data i : Ext).truncSigned 8).isSome
   | .decodeFloat8E5 _ e => e.SafeAt bounds s
   | .add _ _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .sub _ _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
@@ -1271,7 +1279,8 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .bitOr _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .bitXor _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .shiftLeft _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
-  | .shiftIn _ _ _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
+  | .shiftIn t _ _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s ∧
+      ∀ v, evalOp b s = some v → ∀ i, (0 : Int) ≤ v.data i ∧ (v.data i : Int) < t.width
   | .shiftRight _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .exp a => a.SafeAt bounds s
   | .libdeviceExp a => a.SafeAt bounds s
@@ -1521,13 +1530,13 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .floatToInt _ src _ a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
-      simp only [flattenOp, evalOp, A.flattenState_toSignedInt, evalOp_flatten A hd hcov a s hms hok hu,
+      simp only [flattenOp, evalOp, A.flattenState_toSignedInt, evalOp_flatten A hd hcov a s hms.1 hok hu,
         A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
         A.trTileFun_data (d := .int) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .floatToNat _ src _ a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
-      simp only [flattenOp, evalOp, A.flattenState_toUnsignedInt, evalOp_flatten A hd hcov a s hms hok hu,
+      simp only [flattenOp, evalOp, A.flattenState_toUnsignedInt, evalOp_flatten A hd hcov a s hms.1 hok hu,
         A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
         A.trTileFun_data (d := .nat) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .castFloat src dst a, s, hms, hok, hu => by
@@ -1716,7 +1725,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .shiftIn t left bc a b, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
-      obtain ⟨hma, hmb⟩ := hms
+      obtain ⟨hma, hmb, _⟩ := hms
       obtain ⟨hka, hkb⟩ := hok
       simp only [flattenOp, evalOp, A.flattenState_shiftLane,
         evalOp_flatten A hd hcov a s hma hka hu,
@@ -2024,7 +2033,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .castRealToInt8 a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
-      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms.1 hok hu,
         A.trTileFun_data (d := .real) (by decide) (by decide),
         A.trTileFun_data (d := .int) (by decide) (by decide),
         Option.map_id, id_eq]
