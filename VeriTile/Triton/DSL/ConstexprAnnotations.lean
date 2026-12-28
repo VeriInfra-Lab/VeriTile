@@ -54,8 +54,9 @@ private def reads (raw : Syntax) : List Name :=
     | none => identifiers raw
 
 /-- Reject an annotation of a defined name in `stmts`. `defined` are the names
-defined before them. -/
-partial def check (defined : List Name) (stmts : Array Syntax) : MacroM Unit := do
+defined before them, and `runtime` the arguments that have no value when the
+kernel is compiled. -/
+partial def check (defined runtime : List Name) (stmts : Array Syntax) : MacroM Unit := do
   let mut defined := defined
   -- The names that a suite before this statement annotates.
   let mut inner : List Name := []
@@ -66,12 +67,15 @@ partial def check (defined : List Name) (stmts : Array Syntax) : MacroM Unit := 
     if let some name := annotated? st then
       if defined.contains name then
         Macro.throwErrorAt st s!"`{name}` is already defined; Triton rejects a constexpr annotation there"
+      if let some read := (reads st).find? runtime.contains then
+        Macro.throwErrorAt st[4] s!"`{read}` is not known when the kernel is compiled, and the value of a constexpr \
+          must be; drop the annotation"
     let static := (identifiers st).contains `tl.static_range || st.getArgs.any fun arg => (text arg).startsWith "tl.static_range"
     if static then
       if let some name := (nested st).head? then
         Macro.throwErrorAt st s!"`{name}` is annotated as a constexpr in a `tl.static_range` loop; Triton defines it \
           again for each index and rejects that. Drop the annotation"
-    for suite in suites st do check (targets st ++ defined) suite
+    for suite in suites st do check (targets st ++ defined) runtime suite
     inner := (nested st ++ inner).filter (!(targets st).contains ·)
     defined := (assigned st).filter (!(nested st).contains ·) ++ defined
 

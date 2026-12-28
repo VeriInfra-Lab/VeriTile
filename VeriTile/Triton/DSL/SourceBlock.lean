@@ -122,6 +122,11 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   checkHeader arguments
   SourceBinding.checkPointers (stmts.map (·.raw))
   let scalars := (arguments.filter fun argument => argument[2].getNumArgs == 0).map (·[0].getId)
+  -- The arguments of the kernel are those of the header and the parameters of
+  -- the definition.
+  let parameters := (← getLCtx).foldl (init := []) fun names decl =>
+    if decl.isLet then names else decl.userName.eraseMacroScopes :: names
+  liftMacroM <| ConstexprAnnotations.check (arguments.map (·[0].getId) ++ parameters) scalars (stmts.map (·.raw))
   let targets := (stmts.toList.flatMap fun st => assignedNames st.raw).eraseDups
   let read := (stmts.toList.flatMap fun st => identifiers st.raw).eraseDups
   withDefinitions (read.filter fun name => !(arguments.map (·[0].getId)).contains name) do

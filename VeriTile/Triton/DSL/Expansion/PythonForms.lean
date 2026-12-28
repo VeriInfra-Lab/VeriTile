@@ -312,9 +312,7 @@ partial def pointersFirst (pointers : List Name) (raw : Syntax) : MacroM Syntax 
 
 /-- The pass over a whole kernel body. -/
 def lower (stmts : Array (TSyntax `tritonStmt)) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  -- The parameters of the definition are the arguments of the kernel.
-  let arguments := (← getLCtx).foldl (init := []) fun names decl => decl.userName.eraseMacroScopes :: names
-  liftMacroM <| ConstexprAnnotations.check arguments (stmts.map (·.raw))
+  liftMacroM <| ConstexprAnnotations.check [] [] (stmts.map (·.raw))
   let stmts ← liftMacroM <| stmts.mapM fun st => return (⟨← lowerExpressions st.raw⟩ : TSyntax `tritonStmt)
   let plain := stmts.filter fun st => st.raw.getKind != ``tritonAnnAssign
   let written := plain.toList.flatMap fun st => writtenNames st.raw
