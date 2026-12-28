@@ -1603,11 +1603,11 @@ theorem preLoop_scalars (Q K V Q_scale K_scale Out : RegionName) (s : BlockState
               (Op.intFit (IntType.i64 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "off_h")) (Op.castNatToInt (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat stride_qh))))))),
           Stmt.assign .int [] "vk_offset" (Op.tritonDiv .int Broadcast.nil (Op.ref .int [] "qvk_offset") (Op.intRequire (Op.ne .int Broadcast.nil (Op.castNatToInt (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat HEAD_DIM))) (Op.constInt 0)) (Op.castNatToInt (Op.natFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constNat HEAD_DIM))))),
           Stmt.assign .int [] "q_scale_offset" (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "off_hz"))
-              (Op.castNatToInt (Op.div .nat Broadcast.nil (Op.sub .nat Broadcast.nil
-                (Op.add .nat Broadcast.nil (Op.constNat (BLOCK_N * numKVBlocks)) (Op.constNat BLOCK_M)) (Op.constNat 1)) (Op.constNat BLOCK_M))))),
+              (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.div .nat Broadcast.nil (Op.sub .nat Broadcast.nil
+                (Op.add .nat Broadcast.nil (Op.constNat (BLOCK_N * numKVBlocks)) (Op.constNat BLOCK_M)) (Op.constNat 1)) (Op.constNat BLOCK_M)))))),
           Stmt.assign .int [] "k_scale_offset" (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "off_hz"))
-              (Op.castNatToInt (Op.div .nat Broadcast.nil (Op.sub .nat Broadcast.nil
-                (Op.add .nat Broadcast.nil (Op.constNat (BLOCK_N * numKVBlocks)) (Op.constNat BLOCK_N)) (Op.constNat 1)) (Op.constNat BLOCK_N))))),
+              (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.div .nat Broadcast.nil (Op.sub .nat Broadcast.nil
+                (Op.add .nat Broadcast.nil (Op.constNat (BLOCK_N * numKVBlocks)) (Op.constNat BLOCK_N)) (Op.constNat 1)) (Op.constNat BLOCK_N)))))),
           Stmt.assign .int [BLOCK_M] "offs_m" (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL
               (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "start_m")) (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat BLOCK_M))))) (Op.castNatToInt (Op.arange BLOCK_M)))),
           Stmt.assign .nat [BLOCK_N] "offs_n" (Op.arange BLOCK_N),

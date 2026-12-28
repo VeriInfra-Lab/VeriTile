@@ -2292,6 +2292,65 @@ partial def rejectNonrepresentableInteger (env : Env) (pointer : String → Bool
     -- a tensor in turn.
     else rejectNonrepresentableInteger env pointer operand
 
+/-- The condition of an `if` or of a conditional expression that is a Python float:
+Triton takes only a Bool, an integer, `None` or a tensor there (`visit_If`). `none`
+where that depends on the constexpr names in it. `and` and `or` give the operand at
+which Triton stops, else the tensors among them, else the last one
+(`visit_BoolOp`). -/
+partial def floatCondition? (env : Env) (c : TSyntax `tritonExpr) : Option Bool :=
+  let both (a b : Option Bool) : Option Bool := if a == b then a else none
+  let rec operands (isAnd : Bool) (e : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
+    match e with
+    | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
+        if isAnd then operands isAnd a ++ [b] else [e]
+    | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
+        if isAnd then [e] else operands isAnd a ++ [b]
+    | _ => [e]
+  let joined (isAnd : Bool) : Option Bool := Id.run do
+    let mut tensor := Bool.false
+    let mut stops : List (Option Bool) := []
+    let mut last : Option Bool := some Bool.false
+    for operand in operands isAnd c do
+      unless compileTimeConstant env operand || staticConditionSyntax env operand do
+        tensor := Bool.true
+        continue
+      last := floatCondition? env operand
+      match literalTruth? operand with
+      | some value => if value != isAnd then return stops.foldl both last
+      | none => stops := last :: stops
+    return stops.foldl both (if tensor then some Bool.false else last)
+  match c with
+  | `(tritonExpr| ($e:tritonExpr)) => floatCondition? env e
+  | `(tritonExpr| not $_:tritonExpr) => some Bool.false
+  | `(tritonExpr| $_:tritonExpr and $_:tritonExpr) => joined Bool.true
+  | `(tritonExpr| $_:tritonExpr or $_:tritonExpr) => joined Bool.false
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      match literalTruth? c with
+      | some first => floatCondition? env (if first then a else b)
+      | none => if staticConditionSyntax env c then both (floatCondition? env a) (floatCondition? env b)
+          else some Bool.false
+  | e => some (floatConstantSyntax e || (namedPythonFloat? e).isSome)
+
+/-- Reject a condition that is a Python float, in the statement `st` and outside
+the suites in it, which are statements of their own. -/
+partial def rejectFloatConditions (env : Env) (st : Syntax) : MacroM Unit := do
+  let check (c : TSyntax `tritonExpr) : MacroM Unit := do
+    match floatCondition? env c with
+    | some Bool.false => pure ()
+    | some Bool.true =>
+        Macro.throwErrorAt c "a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor"
+    | none =>
+        Macro.throwErrorAt c "this condition is a Python float for some values of the constexpr names in it, and \
+          Triton rejects it then; the DSL needs a condition that never is one. Write a comparison"
+  if st.getNumArgs ≥ 2 && st[0].isAtom && ["if", "tl.if"].contains st[0].getAtomVal.trimAscii.toString then
+    check ⟨st[1]⟩
+  if let `(tritonExpr| ($_:tritonExpr if $c:tritonExpr else $_:tritonExpr)) := (⟨st⟩ : TSyntax `tritonExpr) then
+    check c
+  let args := st.getArgs
+  for i in [0:args.size] do
+    unless i > 0 && args[i-1]!.isAtom && args[i-1]!.getAtomVal.trimAscii.toString == "{" do
+      rejectFloatConditions env args[i]!
+
 /-- Python divides two integers when Triton compiles the kernel, and has no
 quotient or remainder by zero and no shift by a negative count. Of a conditional
 expression under a condition that Triton knows then, it visits one branch. -/

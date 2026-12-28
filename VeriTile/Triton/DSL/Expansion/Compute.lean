@@ -967,7 +967,7 @@ private def signedBitOperands (env : Env) (a b : TSyntax `tritonExpr) (aa bb : E
   -- A constexpr integer takes the type of the tensor beside it, which
   -- `fitNamedInteger` checks.
   let named (e : TSyntax `tritonExpr) (dtype : DInfo) (out : EOut) : MacroM EOut := do
-    unless namedPythonInteger env e do return out
+    unless namedPythonInteger env e || pythonExpression env e do return out
     match out.dtype with
     | .nat => return { out with term := ← `(Op.castNatToInt $out.term), dtype }
     | .int => return { out with dtype }
@@ -1245,7 +1245,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
   let a' ← comparisonIntegerLiteral b'.dtype a a'
   let b' ←
     if a'.dtype == .nat && b'.dtype == .real then
-      match b with
+      match withoutParens b with
       | `(tritonExpr| $n:num) =>
           pure ⟨← `(Op.constNat $n), .nat, SInfo.scalar, none, none⟩
       | _ => pure b'
@@ -1253,7 +1253,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
       pure b'
   let a' ←
     if a'.dtype == .real && b'.dtype == .nat then
-      match a with
+      match withoutParens a with
       | `(tritonExpr| $n:num) =>
           pure ⟨← `(Op.constNat $n), .nat, SInfo.scalar, none, none⟩
       | _ => pure a'
@@ -1340,7 +1340,7 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
       pure a'
   let b' ←
     if a'.dtype == .nat && b'.dtype == .real then
-      match b with
+      match withoutParens b with
       | `(tritonExpr| $n:num) => pure ⟨← `(Op.constNat $n), .nat, SInfo.scalar, none, none⟩
       | _ => pure b'
     else

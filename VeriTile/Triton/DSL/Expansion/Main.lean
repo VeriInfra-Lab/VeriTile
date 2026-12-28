@@ -402,6 +402,18 @@ Register bindings shadow these parameters, so facts are only consulted while
 the corresponding name is absent from the register environment. -/
 abbrev StaticBoolFacts := List ((Name × Option String) × Bool)
 
+/-- Whether Triton knows the condition when it compiles, for some values of the
+constexpr names in it, and then visits one path only. -/
+private partial def mayBeKnown (env : Env) (cond : TSyntax `tritonExpr) : Bool :=
+  staticConditionSyntax env cond || match cond with
+    | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| not $e:tritonExpr) => mayBeKnown env e
+    | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
+        mayBeKnown env a || mayBeKnown env b
+    | _ => Bool.false
+
+/-- The fact of a path that Triton may not visit. -/
+private def unvisitedPath : Name × Option String := (.mkSimple "a path that Triton may not visit", none)
+
 
 /-- The name of a variable that holds the operand of a returning atomic. -/
 def atomicOperandPrefix : String := "__atomic_operand_"
@@ -511,13 +523,15 @@ where
         let index := st[1].getId
         (index, static) :: body.filter (·.1 != index)
     else if st.isOfKind nullKind then namesAfterSuite st.getArgs.toList
-    else (Constants.assignedNames st).map (·, Bool.false)
+    -- An unrolled loop gives its index a number.
+    else (Constants.assignedNames st).map (·, st.getNumArgs == 3 && isPythonIndexLiteral st[2])
 
 /-- Triton 3.7.1 lets no path of a runtime `if`, and no `for` or `while` loop,
 turn a constexpr into a tensor or a tensor into a constexpr
-(`visit_then_else_blocks`, `visit_For`, `visit_While`). The one constexpr that a
-statement can assign again is the index of a `tl.static_range` loop, which
-keeps its last value after the loop. -/
+(`visit_then_else_blocks`, `visit_For`, `visit_While`), except that an `if` may
+make a tensor a constexpr on both paths. The one constexpr that a statement can
+assign again is the index of a `tl.static_range` loop, which keeps its last value
+after the loop. -/
 def rejectConstexprRedefinition (env : Env) (st : TSyntax `tritonStmt) : MacroM Unit := do
   let word := if st.raw.getNumArgs ≥ 1 && st.raw[0].isAtom then st.raw[0].getAtomVal.trimAscii.toString else ""
   let branch := word == "if" || word == "tl.if"
@@ -539,7 +553,8 @@ def rejectConstexprRedefinition (env : Env) (st : TSyntax `tritonStmt) : MacroM 
         unless constexpr do
           Macro.throwErrorAt st s!"`{name}` is the index of a `tl.static_range` loop, and {place} makes it a \
             tensor; Triton rejects this. Use another name"
-      else if constexpr then
+      else if constexpr && !(branch && suites.length == 2 &&
+          suites.all fun suite => (namesAfterSuite suite).lookup name == some Bool.true) then
         Macro.throwErrorAt st s!"`{name}` is a tensor before {place}, which makes it the index of a \
           `tl.static_range` loop; Triton rejects this. Use another name"
 
@@ -759,6 +774,18 @@ partial def expandIntExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
   if let some typed ← typeNumberBesideUnsigned? env stx then
     return ← expandIntExpectedExprCore env typed
   checkPythonIntegerBesideTensor env stx
+  -- Arithmetic on an unsigned tensor wraps at its width: its value is the
+  -- unsigned one, read as an integer.
+  let unsigned := match stx with
+    | `(tritonExpr| $_:tritonExpr + $_:tritonExpr) | `(tritonExpr| $_:tritonExpr - $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr * $_:tritonExpr) | `(tritonExpr| $_:tritonExpr // $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr % $_:tritonExpr) | `(tritonExpr| -$_:tritonExpr) =>
+        (unsignedWidth? env stx).isSome
+    | _ => Bool.false
+  if unsigned then
+    let value ← expandExpr env stx
+    if value.dtype == .nat then
+      return { value with term := ← `(Op.castNatToInt $value.term), dtype := .int }
   let natToInt (e' : EOut) : MacroM EOut := do
     match e'.dtype with
     | .int | .int8 | .int32 => pure e'.forgetStorageWidth
@@ -1244,8 +1271,6 @@ partial def expandBoolCondition (env : Env) (cond : TSyntax `tritonExpr) :
   -- emits `cmpi ne` against 0 for an integer and `cmpf une` against 0.0 for a
   -- float.
   let truthValue (cond : TSyntax `tritonExpr) : MacroM EOut := do
-    if floatConstantSyntax cond || (namedPythonFloat? cond).isSome then
-      Macro.throwErrorAt cond "a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor"
     let value ← expandExpr env cond
     let scalar := match value.shape with
       | .dims [] => Bool.true
@@ -1578,6 +1603,7 @@ private partial def knownStaticBool? (env : Env) (facts : StaticBoolFacts)
 
 private partial def withStaticBool (env : Env) (facts : StaticBoolFacts)
     (cond : TSyntax `tritonExpr) (value : Bool) : StaticBoolFacts :=
+  let facts := if mayBeKnown env cond then (unvisitedPath, Bool.true) :: facts else facts
   match staticBoolAtom? env cond with
   | some (atom, positive) => (atom, value == positive) :: facts
   | none => facts
@@ -2004,14 +2030,14 @@ partial def typeNumberBesideUnsigned? (env : Env) (stx : TSyntax `tritonExpr) :
 type. Outside the type it has no value, since Triton rejects the program. -/
 partial def expandTypedNumber (env : Env) (number : TSyntax `tritonExpr) (dtype : TSyntax `tritonDType) :
     MacroM EOut := do
-  let some value ← signedPythonNumber? env number | Macro.throwUnsupported
+  let some value ← pythonNumber? env number | Macro.throwUnsupported
   let some (.tensor signed width) := dtypeIntegerType? dtype | Macro.throwUnsupported
   let (low, high) := integerTypeRange signed width
   let checked ← indexNeedsFit env number low high
-  let x := value.term
+  let x ← if value.dtype == .nat then `(Op.castNatToInt $value.term) else pure value.term
   let type ← intTypeTerm signed width
   if signed then
-    return { value with term := ← if checked then `(Op.intFit ⟨$type, FitKind.undefined⟩ $x) else pure x }
+    return { value with dtype := .int, term := ← if checked then `(Op.intFit ⟨$type, FitKind.undefined⟩ $x) else pure x }
   let natural ← if checked then
       `(Op.natFit ⟨$type, FitKind.undefined⟩ (Op.castIntToNat (Op.intRequire
         (Op.ge ComparableDType.int Broadcast.nil $x (Op.constInt 0)) $x)))
@@ -2242,14 +2268,17 @@ partial def joinedOperands? (env : Env) (a b : TSyntax `tritonExpr) :
   return some (← if s then asInteger a else pure a, b)
 
 /-- `&`, `|` and `^` of int8 operands: the same bits as the operation on the
-sign-extended int32 values, of which the low eight are kept. -/
+sign-extended int32 values, of which the low eight are kept. A Python integer
+beside an int8 tensor is an int8 number. -/
 partial def bitwiseInt8? (env : Env) (a b : TSyntax `tritonExpr) :
     MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
   let int8 (e : TSyntax `tritonExpr) : Bool := operandInteger? env e == some (.tensor Bool.true 8)
   let constant (e : TSyntax `tritonExpr) : Bool := operandInteger? env e == some .python
   unless (int8 a && (int8 b || constant b)) || (constant a && int8 b) do return none
   let widen (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
-    if int8 e then `(tritonExpr| ($e).to(tl.int32)) else pure e
+    if int8 e then `(tritonExpr| ($e).to(tl.int32))
+    else if (literalInteger? e).isSome || !certainPythonInteger env e then pure e
+    else `(tritonExpr| (tl.__python_integer($e, tl.int8)).to(tl.int32))
   return some (← widen a, ← widen b)
 
 /-- A Python integer beside a floating tensor is a number of the tensor's type,
@@ -4037,7 +4066,14 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       if let some known := literalTruth? stx then
         return ⟨← if known then `(Op.constBool Bool.true) else `(Op.constBool Bool.false), .bool, SInfo.scalar,
           none, none⟩
-      if namedPythonInteger env a || pythonExpression env a then
+      -- A name that is no number is a Bool, and so is a Lean term of that type.
+      let bool := match withoutParentheses a with
+        | `(tritonExpr| $i:ident) =>
+            let name := i.getId.toString
+            !env.any fun entry => entry.1 == name || entry.1 == integerConstantKey name || entry.1 == realConstantKey name
+        | `(tritonExpr| $(($_:term : Bool))) => Bool.true
+        | _ => Bool.false
+      if !bool && (namedPythonInteger env a || pythonExpression env a) then
         return ← expandExpr env (← `(tritonExpr| $a == 0))
       expandBoolNot expandExpr env "boolean not" a
   | `(tritonExpr| -$a:tritonExpr) => do
@@ -8379,6 +8415,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
       -- The program as written is expanded once more to be checked
       -- (`Returns.needsCheck`). There a `return` only ends its suite.
       let checking := env.any (·.1 == Returns.checkKey)
+      rejectFloatConditions env st.raw
       if Returns.ends st.raw && (← ifReturnCond? st).isNone then
         if !checking && (← Returns.paths (st :: rest) 1) > Returns.maxPaths then
           Macro.throwErrorAt st "`return`: the paths through this kernel that go on after an `if` with a \
@@ -8835,7 +8872,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- made a tensor.
           let pointer (name : String) : Bool := (pointerType? env name).isSome
           rejectNonrepresentableInteger env pointer st.raw
-          rejectZeroDivision env st.raw
+          -- In a path that Triton may not visit such a number has no value.
+          unless facts.any (·.1 == unvisitedPath) do rejectZeroDivision env st.raw
           checkIndexNumbers env pointer st.raw
           let loopBody? := loopSuite? st.raw
           if let some (whileLoop, body) := loopBody? then

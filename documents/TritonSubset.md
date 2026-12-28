@@ -478,7 +478,10 @@ An operand of a type that Triton 3.7.1 rejects is rejected here as well
   for each axis (`tl.multiple_of(x, [2, 4])`). Another number of values is
   rejected; `tl.multiple_of` takes one on a scalar. The first operand may be a
   pointer argument. `tl.zeros_like` takes a tensor, `tl.assume` a Bool, and
-  `tl.reduce_or` needs its `axis`. `if 1.5:` is rejected.
+  `tl.reduce_or` needs its `axis`.
+- A condition is an integer, a Bool or a tensor, never a Python float: `if 1.5:`
+  is rejected. `and` and `or` give the operand at which Triton stops, so
+  `if a > 0 and 0.0:` is rejected too, and `if 1.5 and a > 0:` is accepted.
 - The condition of `tl.static_assert` must be known when the kernel is
   compiled. One on constexpr arguments stays in the kernel: for arguments
   that make it false Triton does not compile the kernel, and the kernel has no
@@ -1871,6 +1874,8 @@ Supported stores:
   `tests/lean/PythonIntegerOperators.lean`). Where the number depends on a
   constexpr name, one Lean definition covers every value of the name: the
   check is in the term, which has no value for the names that Triton rejects.
+  A written division by zero in a path that Triton may not visit, as under
+  `if n > 5:`, has no value either.
 - **`tl.sort`, `tl.argmin`, `tl.argmax` and `tl.max(…, return_indices=True)` of an
   8-bit floating tensor are rejected**, as Triton cannot compile them.
 - **`tl.advance` alone on a line is rejected**, as Triton rejects it: it gives a
@@ -1884,8 +1889,8 @@ Supported stores:
 - **The index of a `tl.static_range` loop keeps its last value after the loop and
   is still a constexpr.** Another assignment to the name makes it a tensor. A
   path of a runtime `if`, or a `for` or `while` loop, may not turn it into a
-  tensor, nor turn a tensor into such an index; the DSL rejects both, as Triton
-  does (`tests/lean/PythonIntegerOperators.lean`).
+  tensor, nor turn a tensor into such an index, unless both paths of the `if` do;
+  the DSL rejects this, as Triton does (`tests/lean/PythonIntegerOperators.lean`).
 - **An `if` whose condition is known when the kernel is written visits one
   path**, as in Triton: `if a or True:` and `if a and 0 > 1:` with a tensor `a`
   too, and `if i == 1:` in an iteration that is written out. The other path is
@@ -2530,6 +2535,7 @@ is a reason to support it. Every rejected form below was tried again on
 | A load through a block pointer that cannot be read after an `if` or a `while` loop, when nothing uses its result | Triton removes the load before the pass that fails on it. The DSL keeps every load that the kernel writes. | leave the load out |
 | A pointer variable that one path of an `if` assigns, when a loop inside that path or around the `if` assigns it too | The element type of a pointer that a loop assigns is not carried to the end of the `if`. | another name for the pointer in the loop |
 | `if n > 5:` on a constexpr name `n`, when the two paths give a variable different types, or only one of them assigns a variable that is read after the `if` | Triton compiles the path that the value of `n` selects. One Lean definition covers every value of `n`, and a variable has one type. | convert the value on one path, or use two names |
+| `if n > 5 and 1.5:` on a constexpr name `n`: a condition that is a Python float for some values of the names in it | Triton rejects the kernel for these values only. One Lean definition covers every value. | a comparison in place of the float |
 | `&`, `\|` and `^` of a Python integer that may be negative and is computed from the index of a `tl.static_range` loop with a named count or more than 64 iterations | The core language has these operations on natural numbers. The DSL computes them on written numbers and constexpr names, and in a loop that it writes out. | a number as the count |
 | A read of a block pointer after a runtime `if`, when a constexpr condition inside the `if` decides whether it is made there | Triton rejects the kernel for the values of the constant that make it there and compiles it for the others. One Lean definition covers both. | read the pointer inside the `if` |
 | `return` inside a `for` or `while` loop under a constexpr condition | Triton compiles the kernel for the values of the constant that leave the `return` out, and rejects it for the others. One Lean definition covers both. | leave the `return` out |

@@ -179,7 +179,7 @@ def uniformSourceShape (seed offset : Int) (BLOCK : Nat)
   philox_offset = philox_offset.to(tl.int64)
   c0 = (philox_offset & 0xFFFFFFFF).to(tl.uint32)
   c1 = ((philox_offset >> 32) & 0xFFFFFFFF).to(tl.uint32)
-  i4 = tl.program_id(0) * BLOCK_arg + tl.arange(0, BLOCK_arg)
+  i4 = tl.program_id(0) * BLOCK_arg + tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK hBlock))
   c0 += i4
   _O = c0 * 0
   r0, r1, r2, r3 = tl.philox(philox_seed, c0, c1, _O, _O)
