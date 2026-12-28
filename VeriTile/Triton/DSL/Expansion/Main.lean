@@ -76,7 +76,7 @@ import VeriTile.Triton.DSL.RandomProfile
 import VeriTile.Triton.DSL.FiniteHelperSource
 import VeriTile.Triton.DSL.WelfordSource
 import VeriTile.Triton.DSL.Expansion.Common
-import VeriTile.Triton.DSL.Expansion.EvaluationOrder
+import VeriTile.Triton.DSL.Expansion.EvaluatedNames
 import VeriTile.Triton.DSL.Expansion.Memory
 import VeriTile.Triton.DSL.Expansion.Compute
 import VeriTile.Triton.DSL.Expansion.DType
@@ -1102,7 +1102,7 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
   let isVariable (name : String) : Bool := (name.splitOn ": ").length == 1
   let names := (((thenNew ++ elseNew).map (fun entry => entry.1)).filter isVariable).eraseDups
   -- The value of a conditional expression that runs an atomic is a variable of
-  -- `EvaluationOrder`; its two types are compared like those of any other.
+  -- `PythonReader`; its two types are compared like those of any other.
   let isInternal (name : String) : Bool :=
     name.startsWith "__" && !name.startsWith "__atomic_value_"
   let shown (name : String) : String :=
@@ -2148,7 +2148,11 @@ apart from `expandExprCore`: with a parenthesized conditional expression after
 partial def expandPythonForm? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (Option EOut) := do
   match stx with
   | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => do
-      some <$> expandMinMax expandExpr env "max" (← `(Op.gt)) a b
+      -- Triton computes `max` of constants itself and emits `tl.maximum`
+      -- when one of the values is a tensor (`builtin_max`).
+      if compileTimeConstant env a && compileTimeConstant env b then
+        some <$> expandMinMax expandExpr env "max" (← `(Op.gt)) a b
+      else some <$> expandExpr env (← `(tritonExpr| tl.maximum($a, $b)))
   | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) => do
       unless pythonIntegerSyntax env a && pythonIntegerSyntax env b do
         Macro.throwErrorAt stx "triton.cdiv is a function of the host package and takes Python integers; write tl.cdiv for a tensor"
@@ -3020,7 +3024,9 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) => do
       expandMinMax expandExpr env "tl.minimum" (← `(Op.lt)) a b
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => do
-      expandMinMax expandExpr env "min" (← `(Op.lt)) a b
+      if compileTimeConstant env a && compileTimeConstant env b then
+        expandMinMax expandExpr env "min" (← `(Op.lt)) a b
+      else expandExpr env (← `(tritonExpr| tl.minimum($a, $b)))
   | `(tritonExpr| tl.cumsum($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
       expandScan expandExpr env "tl.cumsum" (← `(ScanOp.sum)) e kwargs
   | `(tritonExpr| tl.cumprod($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
@@ -3213,9 +3219,21 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         if toBool then return ← expandExpr env e
         if [DInfo.fp16, .bf16, .fp32, .real].contains (← expandDType dt) then
           return ← expandExpr env (← `(tritonExpr| ($e).to($dt:tritonDType)))
-      else if toBool && !boolLiteralSyntax env e then
-        return ← expandExpr env (← if (operandInteger? env e).isSome then `(tritonExpr| ($e) != 0)
-          else `(tritonExpr| ($e) != 0.0))
+      else
+        let constant? ← if boolLiteralSyntax env e || compileTimeConstant env e then
+            try pure (some (← expandExpr env e)) catch _ => pure none
+          else pure none
+        match constant?.filter (·.dtype == .bool) with
+        | some value =>
+            if toBool then return value
+            let target ← expandDType dt
+            if [DInfo.fp16, .bf16, .fp32, .real].contains target then
+              return ← explicitFloatCast target
+                ⟨← `(Op.boolToInt $value.term), .int, value.shape, none, none⟩ (width32 := Bool.true)
+        | none =>
+            if toBool then
+              return ← expandExpr env (← if (operandInteger? env e).isSome then `(tritonExpr| ($e) != 0)
+                else `(tritonExpr| ($e) != 0.0))
       -- `tl.cast` makes a tensor of a Python float first, which is fp32.
       if (← expandDType dt) == .real then
         let float? := match e with
@@ -5389,6 +5407,34 @@ def unknownTupleCall {α : Type} (fn : Syntax) : MacroM α :=
     "(…)` is not a call the DSL expands; a helper function must be defined in the same " ++
     "`triton` block, and a `tl` function must be one the library supports with tuple results")
 
+/-- `stmt`, whose statement also evaluates `args` and what its `reads` name. The
+memory calls among them are statements before it (`PythonReader`), so only an
+error can be left. -/
+def reading (env : Env) (args : Array (TSyntax `tritonExpr)) (reads? : Option (TSyntax ``tritonReads))
+    (stmt : TSyntax `term) : MacroM (TSyntax `term) := do
+  let named ← match reads? with
+    | some reads => match reads with
+      | `(tritonReads| , reads = [$names,*]) => pure names.getElems
+      | _ => Macro.throwUnsupported
+    | none => pure #[]
+  let mut terms : Array (TSyntax `term) := #[]
+  for e in args ++ named do
+    match e with
+    | `(tritonExpr| $i:ident) =>
+        let name := i.getId.eraseMacroScopes.toString
+        unless env.any fun entry => entry.1 == name || entry.1 == pointerArgumentKey name do
+          terms := terms.push i
+    | _ => terms := terms.push (← expandExpr env e).term
+  if terms.isEmpty then return stmt
+  `(evaluated% [$terms,*] $stmt)
+
+/-- The statement without an effect that evaluates `args` and what its `reads`
+name. -/
+def readingOnly (env : Env) (args : Array (TSyntax `tritonExpr)) (reads? : Option (TSyntax ``tritonReads)) :
+    MacroM (TSyntax `term × TSyntax `term) := do
+  let stmt ← reading env args reads? (← `(Stmt.ifThen (Op.constBool Bool.false) []))
+  return (stmt, ← `(ComputeStmt.alg $stmt))
+
 mutual
 
 /-- In Triton 3.7.1 a load's element type is the pointer's element type;
@@ -7241,21 +7287,42 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| tl.debug_barrier()) =>
       pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
         ← `(ComputeStmt.effectMarker "tl.debug_barrier"), env, Bool.true)
-  | `(tritonStmt| tl.static_print($_msg:term)) =>
-      pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
-        ← `(ComputeStmt.ifThen (Op.constBool Bool.false) []), env,
-        Bool.false)
-  | `(tritonStmt| tl.device_assert($cond:tritonExpr $[, $_msg:str]? $[, mask = $mask?]?)) => do
-      -- With the default `debug=False`, Triton 3.7.1 emits no `tt.assert`
-      -- and no trap for `tl.device_assert` (offline sm_90 compile); only
-      -- `debug=True` keeps the check. The model assumes the default, so the
-      -- statement has no effect. Its operands are still expanded, so a
-      -- malformed condition or mask is rejected.
-      discard <| expandExpr env cond
-      if let some mask := mask? then discard <| expandExpr env mask
-      pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
-        ← `(ComputeStmt.alg (Stmt.ifThen (Op.constBool Bool.false) [])), env,
-        Bool.false)
+  | `(tritonStmt| tl.static_print($_:str $[$reads?:tritonReads]?)) => do
+      let nothing ← `(Stmt.ifThen (Op.constBool Bool.false) [])
+      let computesNothing ← `(ComputeStmt.ifThen (Op.constBool Bool.false) [])
+      pure (← reading env #[] reads? nothing, ← reading env #[] reads? computesNothing, env, Bool.false)
+  | `(tritonStmt| tl.device_assert($cond:tritonExpr, $_:str $[, mask = $mask?:tritonExpr]? $[$reads?:tritonReads]?)) => do
+      -- Triton 3.7.1 emits `tt.assert` with `debug=True` only: the program
+      -- stops when the condition is false on a lane of the mask. An integer
+      -- result has the same modes (`IntMode`): with `debug=False` it wraps, with
+      -- `debug=True` a checked result out of range stops the program. So the
+      -- statement is a checked int32 result that is out of range exactly when
+      -- the assertion fails, in a register that nothing reads.
+      let bool (what : String) (e : TSyntax `tritonExpr) : MacroM EOut := do
+        unless boolLiteralSyntax env e do
+          let known := match e with
+            | `(tritonExpr| $i:ident) => env.any (·.1 == i.getId.toString)
+            | _ => Bool.true
+          if certainPythonInteger env e || writtenConstant env e || (known && (← expandExpr env e).dtype != .bool) then
+            Macro.throwErrorAt e s!"{what} is not a Bool; Triton does not compile this with `debug=True`"
+        let value ← expandBoolCondition env e
+        ensureAlgorithmOnly "tl.device_assert" value
+        return value
+      let value ← bool "the condition of an assertion" cond
+      let value ← match mask? with
+        | none => pure value
+        | some mask => do
+            let mask ← bool "the mask of an assertion" mask
+            let (bc, shape) ← broadcastTerm value.shape mask.shape "tl.device_assert"
+            pure {value with term := ← `(Op.boolOr $bc $value.term (Op.boolNot $mask.term)), shape}
+      if literalCondition? cond == some Bool.true then
+        let (stmt, compute) ← readingOnly env mask?.toArray reads?
+        return (stmt, compute, env, Bool.false)
+      let shape ← value.shape.term
+      let check ← `(Stmt.assign .int $shape "__assertion" (Op.intFit ⟨IntType.i32, .checked⟩
+        (Op.where $value.term (Op.full $shape (Op.constInt 0)) (Op.full $shape (Op.constInt 2147483648)))))
+      let check ← reading env #[] reads? check
+      pure (check, ← `(ComputeStmt.alg $check), env, Bool.false)
   | `(tritonStmt| $f:ident($_:tritonMethodArg,*)) =>
       Macro.throwErrorAt f (ErrorText.calleeError f.getId.eraseMacroScopes)
   | `(tritonStmt| tl.__descriptor_write($kind:str, $last:tritonExpr, $p:tritonExpr,
@@ -7322,13 +7389,10 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let stmt ← `(Stmt.ifThen (Op.lt ComparableDType.nat Broadcast.nil
         (Op.natRequire $cond'.term (Op.constNat 1)) (Op.constNat 0)) [])
       pure (stmt, ← `(ComputeStmt.alg $stmt), env, Bool.false)
-  | `(tritonStmt| tl.device_print($_prefix:str $[, $args:tritonExpr]* $[, hex = $_hex?]?)) => do
-      -- Printing changes no value. The operands are still expanded, so a
-      -- malformed one is rejected.
-      for arg in args do discard <| expandExpr env arg
-      pure (← `(Stmt.ifThen (Op.constBool Bool.false) []),
-        ← `(ComputeStmt.alg (Stmt.ifThen (Op.constBool Bool.false) [])), env,
-        Bool.false)
+  | `(tritonStmt| tl.device_print($_:str $[, $args:tritonExpr]* $[, hex = $hex?:tritonExpr]? $[$reads?:tritonReads]?)) => do
+      -- Printing changes no value.
+      let (stmt, compute) ← readingOnly env (args ++ hex?.toArray) reads?
+      pure (stmt, compute, env, Bool.false)
   | `(tritonStmt| tl.static_assert($cond:tritonExpr $[, $_msg:str]?)) => do
       -- Triton 3.7.1 rejects an assertion that is false, one that is a bare
       -- integer, and one that reads the launch. Those written with literals
@@ -7804,10 +7868,6 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
               pure (key, DInfo.real, SInfo.scalar, some precision)
         let nextEnv := if binding.2.1 == DInfo.int then markSigned 64 (binding :: env) else binding :: env
         return ← expandStmts nextEnv pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts rest
-      -- An atomic inside a larger expression runs before the statement.
-      if let some statements ← EvaluationOrder.computeAtomicsFirst? env st then
-        return ← expandStmts env pinned intPinned regionDTypes ptrElems fpSource fpPtrElems facts
-          (statements ++ rest)
       match ← ifReturnCond? st with
       | some cond => do
           if let some value := knownStaticBool? env facts cond then

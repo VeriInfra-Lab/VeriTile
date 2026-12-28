@@ -75,10 +75,16 @@ def atomicUnknownKeyword (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.atomic_add(I, value=1)
 }
 
-/-- error: tl.atomic_add: an argument calls an atomic, and Triton evaluates these arguments in another order than the DSL (keyword arguments first, then positional ones); assign the arguments to variables first -/
-#guard_msgs (error) in
-def reorderedAtomics (I : RegionName) : ComputeKernel := triton (I : *i32) {
+/-- The mask given by position is no keyword argument, so it runs last. -/
+def positionalMask (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.atomic_add(I + tl.load(I), 1, tl.atomic_xchg(I, 2) > 0)
 }
+def positionalMaskWrittenOut (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  __atomic_value_0 = tl.load(I)
+  __atomic_value_1 = tl.atomic_xchg(I, 2)
+  tl.atomic_add(I + __atomic_value_0, 1, __atomic_value_1 > 0)
+}
+example (I : RegionName) :
+    (positionalMask I).surfaceBody = (positionalMaskWrittenOut I).surfaceBody := rfl
 
 end VeriTile.Tests.PythonCallSyntax

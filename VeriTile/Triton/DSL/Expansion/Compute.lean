@@ -339,6 +339,8 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
   if a'.dtype == .bool || b'.dtype == .bool then
     let oneBit := match op with | `(Op.add) | `(Op.sub) => Bool.true | _ => Bool.false
     if a'.dtype == .bool && b'.dtype == .bool && oneBit then
+      if compileTimeConstant env a && compileTimeConstant env b then
+        Macro.throwErrorAt a (ctx ++ ": the DSL does not add two Bools that are Python constants, whose sum is the integer 0, 1 or 2; write the integer")
       return ← expandExpr env (← `(tritonExpr| (($a) & ~($b)) | (~($a) & ($b))))
     -- Beside a value of an unsigned type the Bool becomes that type.
     let unsignedType (width : Nat) : MacroM (TSyntax `tritonDType) :=

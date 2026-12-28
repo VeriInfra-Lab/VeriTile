@@ -971,7 +971,8 @@ partial def compileTimeConstant (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) | `(tritonExpr| $a:tritonExpr != $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr and $b:tritonExpr)
   | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr))
-  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) =>
       compileTimeConstant env a && compileTimeConstant env b
   | `(tritonExpr| true) | `(tritonExpr| false) | `(tritonExpr| True) | `(tritonExpr| False) => Bool.true
   | e => (pythonConstant? e).isSome

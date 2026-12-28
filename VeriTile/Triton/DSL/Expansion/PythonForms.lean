@@ -9,7 +9,6 @@ Triton 3.7.1 gives these forms the meaning of the statements they are rewritten
 to here (`compiler/code_generator.py`):
 
 * `pass` and a docstring emit nothing;
-* `assert c, "m"` is `tl.device_assert(c, "m")` (`visit_Assert`);
 * `r: int = v` is `r = v`; `r: tl.constexpr = v` keeps `v` a compile-time
   value, so its uses are replaced by `v` (`visit_AnnAssign`);
 * `(a, b) = …` and `a, b = (…)` are `a, b = …`;
@@ -186,13 +185,6 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       let unused := mkIdentFrom st (Name.mkSimple s!"__unused_{(st.raw.getPos?.getD 0).byteIdx}_{out.size}")
       out := out.push (← withRef st `(tritonStmt| $unused:ident = $e:tritonExpr))
       continue
-    if kind == ``tritonAssert then
-      let c : TSyntax `tritonExpr := ⟨st.raw[1]⟩
-      if st.raw[2].getNumArgs > 0 then
-        let message : TSyntax `str := ⟨st.raw[2][1]⟩
-        out := out.push (← withRef st `(tritonStmt| tl.device_assert($c:tritonExpr, $message:str)))
-      else out := out.push (← withRef st `(tritonStmt| tl.device_assert($c:tritonExpr)))
-      continue
     if kind == ``tritonAnnAssign then
       let target : TSyntax `ident := ⟨st.raw[0]⟩
       let annotation := String.ofList <| (st.raw[2].reprint.getD "").trimAscii.toString.toList.filter fun c => c != '«' && c != '»'
@@ -327,7 +319,7 @@ def lower (stmts : Array (TSyntax `tritonStmt)) : TermElabM (Array (TSyntax `tri
   let stmts ← stmts.mapM fun st => return (⟨← lowerNames written st.raw⟩ : TSyntax `tritonStmt)
   let lowered ← lowerBlock written stmts
   let returned ← liftMacroM (lowerReturns lowered.toList)
-  liftMacroM (RawBodyControl.holdConditions returned.toArray)
+  return returned.toArray
 
 end PythonForms
 end VeriTile.Triton.DSL

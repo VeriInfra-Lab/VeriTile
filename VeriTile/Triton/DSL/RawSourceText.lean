@@ -895,28 +895,43 @@ def normalizeWithPositions (environment : Environment) (known : PythonReader.Nam
   let lines ← (normalizeLines raw reading).mapError fun (message, left) =>
     (message, place (index left), place (index left))
   let assigned := lines.toList.map fun (text,_) => PythonReader.assigned text
+  let constants := assigned.flatMap (·.constants)
+  -- A name may be a constant at one place and a variable at another.
+  let variables := known.locals ++ (assigned.filter (·.constants.isEmpty)).flatMap (·.locals)
   let names : PythonReader.Names :=
     {known with locals := known.locals ++ assigned.flatMap (·.locals)
+                constants
+                undecided := (if known.helper then known.locals else []) ++ constants.filter variables.contains
                 descriptors := known.descriptors ++ assigned.flatMap (·.descriptors)
                 powers := (table.find? "**").isSome}
   let mut out := #[]
   let mut positions := #[]
-  let mut fresh := 0
+  let mut fresh : PythonReader.Fresh := {}
+  -- For each open suite, what stands at its end.
+  let mut suites : Array (Array (String × Array String.Pos.Raw)) := #[]
   for (text,left) in lines do
     let bytes := align text characters (index left)
     -- `align` counts bytes, the reader characters.
     let places := (text.toList.foldl (fun (out, byte) c => (out.push (bytes[byte]?.getD (index left)), byte + c.utf8Size))
       (#[], 0)).1
     let at' (i : Nat) := place (places[i]?.getD (places.back?.getD (index left)))
-    let (written, next) ← (PythonReader.rewrite names fresh text).mapError fun failure =>
+    let rewritten ← (PythonReader.rewrite names fresh text).mapError fun failure =>
       let start := at' failure.start
       let last := if failure.stop > failure.start then at' (failure.stop - 1) else start
       let size := if failure.stop > failure.start then (String.Pos.Raw.get raw last).utf8Size else 0
       (failure.message, start, ⟨last.byteIdx + size⟩)
-    fresh := next
-    for line in written do
-      out := out.push (if known.handwritten then line.toString else leanBooleans line.toString)
-      positions := positions.push <| line.flatMap fun (c, i) => Array.replicate c.utf8Size (at' i)
+    fresh := rewritten.fresh
+    let line (line : PythonReader.Text) : String × Array String.Pos.Raw :=
+      (if known.handwritten then line.toString else leanBooleans line.toString,
+        line.flatMap fun (c, i) => Array.replicate c.utf8Size (at' i))
+    let mut written := rewritten.lines.map line
+    if text == "}" then
+      written := (suites.back?.getD #[]) ++ written
+      suites := suites.pop
+    else if text.endsWith " {" && !text.startsWith "}" then suites := suites.push (rewritten.atEnd.map line)
+    for (line, places) in written do
+      out := out.push line
+      positions := positions.push places
   return (String.intercalate "\n" out.toList, positions)
 
 private def bodyFn (checked : Bool) : ParserFn := fun context state => Id.run do

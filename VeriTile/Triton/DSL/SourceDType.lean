@@ -193,7 +193,7 @@ def storeValue (dtype : Triton.SourceDType) (value : TSyntax `tritonExpr) :
     | Macro.throwError "unsupported implicit store dtype"
   if dtype == .boolean then
     -- The selected bool ABI truncates to i8 before testing the stored byte.
-    `(tritonExpr| (($value:tritonExpr).to(tl.int8)) != $( (0 : Int) ))
+    `(tritonExpr| tl.cast($value:tritonExpr, tl.int8) != $( (0 : Int) ))
   else `(tritonExpr| ($value:tritonExpr).to($dt:tritonDType))
 
 /-- Lower the implicit destination conversion of `tl.store` for this pointer.

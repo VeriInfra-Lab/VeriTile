@@ -9,6 +9,10 @@ arguments by position or by keyword, defaults, methods, `x.T` and the other
 names of a function become one spelling. The rest of the text stays as it is
 written.
 
+A statement of the grammar updates memory once, and its arguments stand in the
+order of the grammar. Before `rewrite` moves an argument, it takes the memory
+calls out of a statement for which this order matters (`inOrder?`).
+
 A statement is one logical line (`RawSourceText`). A place is the number of a
 character of that line. -/
 
@@ -533,6 +537,11 @@ def Text.toString (text : Text) : String := String.ofList (text.toList.map (·.1
 structure Names where
   /-- The names that the body assigns, and its run-time arguments. -/
   locals : List String := []
+  /-- The names of `locals` that stand for a value which is known when the kernel
+  is compiled: `n: tl.constexpr = …` and the index of `tl.static_range`. -/
+  constants : List String := []
+  /-- The names of `locals` that may be either: the parameters of a helper. -/
+  undecided : List String := []
   /-- The names bound by `tl.make_tensor_descriptor`. -/
   descriptors : List String := []
   /-- The functions and constants that the call gives to the body. -/
@@ -550,16 +559,21 @@ private structure Context where
   names : Names
   chars : Text
   tokens : Array Token
-  /-- A part that Python may skip: a branch of a conditional expression or the
-  right side of `and` and `or`. -/
-  guarded : Bool := Bool.false
-  /-- No statement can stand before this one. -/
-  repeated : Bool := Bool.false
+  /-- The branches that the statement stands in: a conditional expression, by
+  its first token, and the value of its condition. -/
+  chosen : List (Nat × Bool) := []
 
-/-- The statements to write before this one, and the number of new names. -/
+/-- The numbers of the new names of a body. -/
+structure Fresh where
+  /-- The names of the parts of a tuple. -/
+  components : Nat := 0
+  /-- The names of the results of memory calls. -/
+  values : Nat := 0
+
+/-- The statements to write before this one, and the numbers of new names. -/
 private structure Progress where
   before : Array Text := #[]
-  fresh : Nat := 0
+  fresh : Fresh := {}
 
 private abbrev R := ReaderT Context (StateT Progress (Except Failure))
 
@@ -603,24 +617,32 @@ private partial def readNames (tokens : Array Token) (node : Node) : List String
     | none => []
   else node.parts.toList.flatMap (readNames tokens)
 
+/-- The functions of `triton.language` that only print or test. -/
+private def printing : List String := ["static_assert", "static_print", "device_print", "device_assert"]
+
 private partial def hasCall (node : Node) : Bool := node.kind == .call || node.parts.any hasCall
 
-/-- The calls in a part that read or update memory, in the order of the text,
-with whether they update it. A tensor and a descriptor have such methods too. -/
-partial def accesses (tokens : Array Token) (node : Node) : List (Node × Bool) :=
-  let inside := node.parts.toList.flatMap (accesses tokens)
-  let name? := if node.kind != .call then none else match node.parts[0]!.kind with
-    | .member name => some name
-    | _ => none
-  match name? with
-  | some name =>
-      if name.startsWith "atomic_" || ["store", "scatter", "store_tensor_descriptor"].contains name then
-        inside ++ [(node, Bool.true)]
-      else if name == "load" || name == "load_tensor_descriptor" ||
-          (name == "gather" && !["tl", "triton"].contains (((path? tokens node.parts[0]!).getD []).headD "")) then
-        inside ++ [(node, Bool.false)]
-      else inside
-  | none => inside
+/-- The calls that write memory and give no value. -/
+private def stores : List String := ["store", "scatter", "store_tensor_descriptor"]
+
+/-- Whether `node` is a call that updates memory (`true`) or reads it
+(`false`). A pointer, a tensor and a descriptor have such methods too. -/
+private def access? (tokens : Array Token) (node : Node) : Option Bool := do
+  guard (node.kind == .call)
+  let function ← node.parts[0]?
+  let .member name := function.kind | none
+  if name.startsWith "atomic_" || stores.contains name then return Bool.true
+  guard (name == "load" || name == "load_tensor_descriptor" ||
+    (name == "gather" && !["tl", "triton"].contains (((path? tokens function).getD []).headD "")))
+  return Bool.false
+
+/-- Whether a part has a call for which `property` holds. -/
+private partial def contains (property : Node → Bool) (node : Node) : Bool :=
+  property node || node.parts.any (contains property)
+
+private def reads (tokens : Array Token) : Node → Bool := contains fun node => (access? tokens node).isSome
+
+private def updates (tokens : Array Token) : Node → Bool := contains fun node => access? tokens node == some Bool.true
 
 /-- The value of arithmetic on integer literals. -/
 private partial def integer? (tokens : Array Token) (node : Node) : Option Int := do
@@ -653,24 +675,99 @@ private structure Written where
   /-- It has the argument `keep_dims`. -/
   keepsDims : Bool := Bool.false
 
-/-- A message is an f-string only when it reads constants of the kernel: the
-text of a message has no effect, and a variable has no value then. -/
-private def message (node : Node) : R Text := do
+/-- Whether a value is known when the kernel is compiled (`constexpr`); `none`
+when the call of a helper decides it. -/
+private partial def isConstant? (node : Node) : R (Option Bool) := do
   let context ← read
-  let start := context.tokens[node.last - 1]!
-  let text := context.chars.extract start.start start.stop
-  if node.kind == .prefixed then
-    let mut inside := Bool.false
-    let mut word := ""
-    for (c, _) in text.push ('"', 0) do
-      if inside && (c.isAlphanum || c == '_') then word := word.push c
-      else
-        if context.names.locals.contains word then
-          reject node s!"an f-string reads constants of the kernel only, and `{word}` is a variable"
-        word := ""
-        if c == '{' then inside := Bool.true
-        if c == '}' then inside := Bool.false
-  return text
+  let all (nodes : Array Node) : R (Option Bool) := do
+    let parts ← nodes.mapM isConstant?
+    return if parts.contains (some Bool.false) then some Bool.false
+      else if parts.contains none then none else some Bool.true
+  match node.kind with
+  | .atom =>
+      let some t := context.tokens[node.first]? | return some Bool.true
+      if t.kind != .word || isConstant t.text || context.names.constants.contains t.name then return some Bool.true
+      if context.names.undecided.contains t.name then return none
+      if context.names.locals.contains t.name then return some Bool.false
+      return if context.names.complete then some Bool.true else none
+  | .binary "is" | .binary "is not" => return some Bool.true
+  | .member name =>
+      if ["shape", "dtype", "element_ty", "numel"].contains name then return some Bool.true
+      isConstant? node.parts[0]!
+  | .call =>
+      let function := node.parts[0]!
+      if let .member _ := function.kind then
+        if function.parts[0]!.kind matches .member "dtype" | .member "element_ty" then return some Bool.true
+      let name := String.intercalate "." ((path? context.tokens function).getD [])
+      if name == "len" then return some Bool.true
+      if ["min", "max", "int", "float", "bool", "abs", "tl.cdiv", "triton.cdiv", "tl.constexpr"].contains name then
+        return ← all (node.parts.extract 1 node.parts.size)
+      return some Bool.false
+  | .starred => return some Bool.false
+  | _ => all node.parts
+
+/-- `-0.0` as the source writes it. The integer `-0` is `0`. -/
+private partial def negativeZero (tokens : Array Token) (node : Node) : Bool :=
+  if node.kind == .group then negativeZero tokens node.parts[0]! else
+  let digits := (tokens[node.last - 1]!.text.toLower.splitOn "e").headD ""
+  node.kind == .unary "-" && node.last == node.first + 2 && tokens[node.last - 1]!.kind == .number &&
+    tokens[node.last - 1]!.text.any (fun c => c == '.' || c == 'e' || c == 'E') &&
+    digits.all (fun c => c == '0' || c == '.' || c == '_')
+
+/-- An index of a tensor is no number. -/
+private def rejectElement (node : Node) : R Unit := do
+  let tokens := (← read).tokens
+  if let some part := (node.parts.toList.drop 1).find? (integer? tokens · |>.isSome) then
+    reject part "Triton 3.7.1 reads no element of a tensor by its number; an index is `:` or `None`"
+
+/-- What a string of a call says, and the names that Python reads for it. An
+f-string has a value when the kernel is compiled, so it reads constants only. -/
+private structure Message where
+  text : Text
+  reads : List String := []
+
+private def message (node : Node) : R Message := do
+  let context ← read
+  let string := context.tokens[node.last - 1]!
+  let text := context.chars.extract string.start string.stop
+  unless node.kind == .prefixed do return {text}
+  let mut names := []
+  let mut i := string.start + 1
+  let stop := string.stop - 1
+  let at' (i : Nat) : Char := (context.chars[i]?.map (·.1)).getD ' '
+  while i < stop do
+    if at' i != '{' then
+      i := i + 1
+      continue
+    if at' (i + 1) == '{' then
+      i := i + 2
+      continue
+    -- `{e}`, `{e!r}`, `{e:format}` or `{e=}`.
+    let start := i + 1
+    let mut depth := 0
+    i := start
+    while i < stop && !(depth == 0 && (['}', ':'].contains (at' i) || (at' i == '!' && at' (i + 1) != '=') ||
+        (at' i == '=' && ['}', ':', '!'].contains (at' (i + 1))))) do
+      if ['(', '['].contains (at' i) then depth := depth + 1
+      if [')', ']'].contains (at' i) then depth := depth - 1
+      i := i + 1
+    let tokens := (tokens (Text.toString (context.chars.extract start i))).map fun t =>
+      {t with start := t.start + start, stop := t.stop + start}
+    while i < stop && at' i != '}' do i := i + 1
+    i := i + 1
+    let (value, last) ← (expression.run ⟨tokens, context.chars.size⟩).run 0
+    if let some extra := tokens[last]? then
+      throw {message := s!"an operator is missing before `{extra.text}`", start := extra.start}
+    let shown := Text.toString (context.chars.extract tokens[0]!.start (tokens.back?.map (·.stop)).get!)
+    withReader ({· with tokens}) do
+      if (← isConstant? value) == some Bool.false then
+        let variable? := (readNames tokens value).find? context.names.locals.contains
+        reject node s!"an f-string reads constants of the kernel only, and `{variable?.getD shown}` is a variable"
+      let path := (path? tokens value).getD []
+      if ["dtype", "element_ty"].contains (path.getLast?.getD "") || (path.length > 1 && path.headD "" == "tl") then
+        reject node s!"Triton 3.7.1 writes no type in an f-string, and `{shown}` is one"
+    names := names ++ readNames tokens value
+  return {text, reads := (names.filter (!["tl", "triton", "libdevice"].contains ·)).eraseDups}
 
 private def isMessage (tokens : Array Token) (node : Node) : Bool :=
   node.kind == .prefixed || (node.kind == .atom && tokens[node.first]?.any (·.kind == .string))
@@ -678,23 +775,23 @@ private def isMessage (tokens : Array Token) (node : Node) : Bool :=
 /-- A name for the tuple that `call` gives, from a statement before this one.
 The grammar has `keep_dims` where the two results get names of their own. -/
 private def hold (place : Nat) (call : Written) : R Text := do
-  let fresh := (← get).fresh
+  let fresh := (← get).fresh.components
   let name (i : Nat) := written s!"__component_{fresh + i}" place
   let assign (target value : Text) : R Unit :=
-    modify fun p => {p with fresh := p.fresh + 1, before := p.before.push (target ++ written " = " place ++ value)}
+    modify fun p => {p with fresh.components := p.fresh.components + 1, before := p.before.push (target ++ written " = " place ++ value)}
   unless call.keepsDims do
     assign (name 0) call.text
     return name 0
   let pair := name 1 ++ written ", " place ++ name 2
   assign pair call.text
-  modify fun p => {p with fresh := p.fresh + 1}
+  modify fun p => {p with fresh.components := p.fresh.components + 1}
   assign (name 0) pair
   return name 0
 
 mutual
 
 /-- The text of a part, with each part in it written by `render`. -/
-private partial def inner (node : Node) (guarded : Nat → Bool := fun _ => Bool.false) : R Text := do
+private partial def inner (node : Node) : R Text := do
   let context ← read
   let mut out : Text := #[]
   let mut position := (context.tokens[node.first]?.map (·.start)).getD 0
@@ -702,8 +799,7 @@ private partial def inner (node : Node) (guarded : Nat → Bool := fun _ => Bool
     let part := node.parts[i]!
     let start := context.tokens[part.first]!.start
     out := out ++ context.chars.extract position start
-    let text ← withReader (fun c => {c with guarded := c.guarded || guarded i}) (render part)
-    out := out ++ text
+    out := out ++ (← render part)
     position := context.tokens[part.last - 1]!.stop
   return out ++ context.chars.extract position ((context.tokens[node.last - 1]?.map (·.stop)).getD position)
 
@@ -725,14 +821,9 @@ private partial def render (node : Node) : R Text := do
       unless value.kind == .call do return ← inner node
       let call ← renderCall value
       unless call.result matches .tuple _ do
-        if call.known then
-          if let some part := (node.parts.toList.drop 1).find? (integer? context.tokens · |>.isSome) then
-            reject part "Triton 3.7.1 reads no element of a tensor by its number; an index is `:` or `None`"
+        if call.known then rejectElement node
         return ← inner node
       -- A component of a tuple: the tuple gets a name before the statement.
-      let accesses := accesses context.tokens value
-      if context.repeated || accesses.any (·.2) || (!accesses.isEmpty && context.guarded) then
-        reject node "assign this tuple to a variable first and read its component there"
       let name ← hold (← place node) call
       let start := context.tokens[value.last - 1]!.stop
       let mut out := name
@@ -771,7 +862,6 @@ private partial def render (node : Node) : R Text := do
       if hasCall value || (readNames context.tokens value).any (context.names.locals.contains ·) then
         reject node "a tensor of Triton 3.7.1 has no unary `+`"
       render value
-  | .conditional => inner node fun i => i != 1
   | .binary "**" =>
       if (readNames context.tokens node).any (context.names.locals.contains ·) then
         reject node "a tensor of Triton 3.7.1 has no operator `**`; write the product"
@@ -783,7 +873,6 @@ private partial def render (node : Node) : R Text := do
       unless other.kind == .atom && context.tokens[other.first]?.any (·.text == "None") do
         reject other "the DSL reads `is` before `None` only; write `==`"
       inner node
-  | .binary "and" | .binary "or" => inner node fun i => i == 1
   | .atom =>
       let word := ((path? context.tokens node).getD []).headD ""
       if !context.names.locals.contains word && !context.names.functions.contains word then
@@ -802,15 +891,14 @@ private partial def callArguments (nodes : Array Node) : R (List (Argument Text)
       | .keyword name => (some name, node.parts[0]!)
       | _ => (none, node)
     if isMessage context.tokens value then
-      let text ← message value
+      let text := (← message value).text
       return {keyword, value := text, text := text.toString}
     let text ← render value
     let elements ← if value.kind == .tuple || value.kind == .list then some <$> value.parts.toList.mapM render
       else pure none
     let grouped ← if value.kind == .group then some <$> render value.parts[0]! else pure none
-    let accesses := accesses context.tokens value
     return {keyword, value := text, text := text.toString.trimAscii.toString, elements, grouped
-            loads := accesses.any (!·.2), updates := accesses.any (·.2), integer := integer? context.tokens value}
+            integer := integer? context.tokens value}
 
 /-- `tl.expand_dims(x, (a, b))` as one call for each axis, in Triton's order.
 The axes count in the result, so a negative axis moves by the axes that are
@@ -886,12 +974,13 @@ private partial def renderCall (node : Node) : R Written := do
   let path := (path? context.tokens function).getD []
   if context.names.functions.contains (String.intercalate "." path) then return {text := ← inner node}
   if modules.contains (path.headD "") || path.length == 1 then
+    if path.getLast? == some "device_assert" && path.length > 1 then return ← printed node "device_assert"
     match Signatures.meaning path with
     | .function head f => return ← written? node shown (written head start) f (← callArguments nodes)
     | .absent message => reject function message
     | .other =>
         if path.getLast? == some "inline_asm_elementwise" && !context.names.handwritten then return {text := ← inner node}
-        if ["static_assert", "static_print", "device_print"].contains (path.getLast?.getD "") then
+        if printing.contains (path.getLast?.getD "") then
           return ← printed node (path.getLast?.getD "")
         reject function (if path.getLast? == some "inline_asm_elementwise" then
           s!"{shown}: the DSL reads this function only for `add.u32`, in the body of `with_triton_signature` or `with_triton_call`"
@@ -903,7 +992,13 @@ private partial def renderCall (node : Node) : R Written := do
         reject node s!"`{shown}` is read without keyword arguments; write `tl.{shown}imum`"
       let values ← nodes.toList.mapM render
       let first :: second :: more := values | reject node s!"`{shown}` takes two values or more"
-      let join (a b : Text) := written (shown ++ "(") start ++ a ++ written ", " ((a.back?.map (·.2)).getD start) ++ b ++
+      if (← nodes.allM fun node => return (← isConstant? node) == some Bool.true) then
+        if let some zero := nodes.find? (negativeZero context.tokens) then
+          reject zero s!"Triton rejects `-0.0` in a `{shown}` of constants"
+      -- Beside one tensor, every value of three or more is a tensor.
+      let tensors ← nodes.anyM fun node => return (← isConstant? node) == some Bool.false
+      let head := if tensors && !more.isEmpty then s!"tl.{shown}imum(" else shown ++ "("
+      let join (a b : Text) := written head start ++ a ++ written ", " ((a.back?.map (·.2)).getD start) ++ b ++
         written ")" ((b.back?.map (·.2)).getD start)
       return {text := more.foldl join (join first second)}
     if [["isinstance"], ["getattr"], ["hasattr"]].contains path then reject function s!"the DSL does not support `{shown}`"
@@ -946,41 +1041,108 @@ private partial def renderCall (node : Node) : R Written := do
       let arguments := {value := receiver, text := receiver.toString} :: (← callArguments nodes)
       written? node s!"tensor method .{name}" (written s!"tl.{name}" start) f arguments (receiver := Bool.true)
 
-/-- `tl.device_print`, `print`, `tl.static_print` and `tl.static_assert`. -/
+/-- `tl.device_print`, `print`, `tl.static_print`, `tl.device_assert` and
+`tl.static_assert`. Triton evaluates the arguments of each like those of any
+other call. What has no place in the statement of the grammar stands in its
+`reads`. -/
 private partial def printed (node : Node) (name : String) : R Written := do
   let context ← read
   let start ← place node
+  let shown ← sourceText node.parts[0]!
   let nodes := node.parts.extract 1 node.parts.size
-  let head := written s!"tl.{name}(" start
-  let close (text : Text) : Written := {text := head ++ text ++ written ")" start, result := .none}
+  let close (arguments : List Text) (reads : List Text := []) : Written :=
+    let comma := written ", " start
+    let arguments := if reads.isEmpty then arguments
+      else arguments ++ [written "reads=[" start ++ (reads.intersperse comma).toArray.flatten ++ written "]" start]
+    {text := written s!"tl.{name}(" start ++ (arguments.intersperse comma).toArray.flatten ++ written ")" start
+     result := .none, known := Bool.true}
   let keyword (node : Node) : Option String := match node.kind with
     | .keyword name => some name
     | _ => none
+  let value (node : Node) : Node := if (keyword node).isSome then node.parts[0]! else node
+  let named (message : Message) : List Text := message.reads.map (written · start)
   if name == "static_print" then
-    -- It prints while the kernel is compiled.
-    for node in nodes do
-      unless isMessage context.tokens node || (keyword node).isSome do discard <| render node
-    return close (written "\"\"" start)
+    -- It prints while the kernel is compiled, whatever the values are.
+    if let some extra := nodes.find? fun node => (keyword node).any (!["sep", "end", "file", "flush"].contains ·) then
+      reject extra s!"{shown}: got an unexpected keyword argument '{(keyword extra).getD ""}'"
+    return close [written "\"\"" start] (← nodes.toList.mapM (evaluated ∘ value)).flatten
   if name == "static_assert" then
     if nodes.isEmpty || nodes.size > 2 || nodes.any fun node => (keyword node).isSome then
-      reject node "tl.static_assert takes a condition and a message, by position"
+      reject node s!"{shown} takes a condition and a message, by position"
     let condition ← render nodes[0]!
-    let some text := nodes[1]? | return close condition
-    unless isMessage context.tokens text do reject text "tl.static_assert: the message is a string"
-    return close (condition ++ written ", " start ++ (← message text))
+    let some text := nodes[1]? | return close [condition]
+    unless isMessage context.tokens text do reject text s!"{shown}: the message is a string"
+    return close [condition, (← message text).text]
+  if name == "device_assert" then
+    let names := ["cond", "msg", "mask"]
+    if let some extra := nodes.find? fun node => (keyword node).any (!names.contains ·) then
+      reject extra s!"{shown}: got an unexpected keyword argument '{(keyword extra).getD ""}'"
+    let positional := nodes.filter fun node => (keyword node).isNone
+    if let some extra := positional[3]? then reject extra s!"{shown}: too many positional arguments"
+    let argument (i : Nat) : R (Option Node) := do
+      let byName := nodes.find? fun node => keyword node == names[i]?
+      if let (some _, some again) := (positional[i]?, byName) then
+        reject again s!"{shown}: multiple values for argument '{names[i]!}'"
+      return positional[i]? <|> byName.map value
+    let some condition ← argument 0 | reject node s!"{shown}: missing a required argument: 'cond'"
+    return ← asserted (← argument 1) (← argument 2) condition fun arguments reads => close arguments reads
   -- The first argument is the message, `hex` a keyword argument.
   let some first := nodes.find? fun node => keyword node == some "prefix" || (keyword node).isNone |
-    reject node s!"tl.{name}: missing a required argument: 'prefix'"
-  let text := if (keyword first).isSome then first.parts[0]! else first
-  unless isMessage context.tokens text do reject first s!"tl.{name}: the first argument is a string"
-  let mut out ← message text
+    reject node s!"{shown}: missing a required argument: 'prefix'"
+  unless isMessage context.tokens (value first) do reject first s!"{shown}: the first argument is a string"
+  let text ← message (value first)
+  if text.text.any (·.1.val > 126) then reject first s!"{shown}: Triton 3.7.1 takes ASCII characters only here"
+  let mut arguments := [text.text]
+  let mut last := []
   for node in nodes do
     if node.first == first.first then continue
     match keyword node with
-    | none => out := out ++ written ", " start ++ (← render node)
-    | some "hex" => out := out ++ written ", hex=" start ++ (← render node.parts[0]!)
-    | some other => reject node s!"tl.{name}: got an unexpected keyword argument '{other}'"
-  return close out
+    | none =>
+        if isMessage context.tokens node then reject node s!"{shown}: a string stands only in the first argument"
+        arguments := arguments ++ [← render node]
+    | some "hex" =>
+        if (← isConstant? node.parts[0]!) == some Bool.false then
+          reject node s!"{shown}: `hex` is known when the kernel is compiled"
+        last := [written "hex=" start ++ (← render node.parts[0]!)]
+    | some other => reject node s!"{shown}: got an unexpected keyword argument '{other}'"
+  return close (arguments ++ last) (named text)
+
+/-- `tl.device_assert(condition, message, mask)`. -/
+private partial def asserted (text? mask? : Option Node) (condition : Node) (close : List Text → List Text → Written) :
+    R Written := do
+  let context ← read
+  let start ← place condition
+  let shown ← render condition
+  let message ← match text? with
+    | none => pure {text := written "\"\"" start}
+    | some text =>
+        unless isMessage context.tokens text do reject text "the DSL reads the message of an assertion as a string"
+        message text
+  let mask ← match mask? with
+    | none => pure []
+    | some mask => if (← sourceText mask) == "None" then pure [] else pure [written "mask=" start ++ (← render mask)]
+  return close ([shown, message.text] ++ mask) (message.reads.map (written · start))
+
+/-- The parts of a value that Python looks up or computes, for a value that no
+tensor takes part in and that may be a string, a type or a tuple. -/
+private partial def evaluated (node : Node) : R (List Text) := do
+  let context ← read
+  if isMessage context.tokens node then
+    let place ← place node
+    return (← message node).reads.map (written · place)
+  if node.kind matches .tuple | .list then return (← node.parts.toList.mapM evaluated).flatten
+  if node.kind == .call then
+    let call ← renderCall node
+    if call.result matches .tuple _ then
+      discard <| hold (← place node) call
+      return []
+  if (← isConstant? node) == some Bool.false && !(path? context.tokens node).isSome then return [← render node]
+  let place ← place node
+  -- The names of Triton in it are checked; the rest of the names is read.
+  discard <| render node
+  let names := (readNames context.tokens node).filter fun name =>
+    !isConstant name && !["tl", "triton", "libdevice"].contains name
+  return names.eraseDups.map (written · place)
 
 end
 
@@ -1060,11 +1222,14 @@ private def renderStatement (s : Statement) : R Text := do
       unless s.values.all (literal context.tokens) do reject value "a kernel returns no value"
       return written "return" 0
   | .assertion =>
-      let some text := s.values[1]? | inner whole
-      unless s.values.size == 2 && isMessage context.tokens text do reject text "the message of `assert` is a string"
-      let condition := s.values[0]!
-      return context.chars.extract 0 context.tokens[condition.first]!.start ++ (← render condition) ++
-        written ", " context.tokens[condition.last - 1]!.start ++ (← message text)
+      -- `visit_Assert` calls `tl.device_assert`.
+      if let some extra := s.values[2]? then reject extra "`assert` takes a condition and a message"
+      let place := (← place s.values[0]!)
+      return (← asserted s.values[1]? none s.values[0]! fun arguments reads =>
+        let comma := written ", " place
+        let arguments := if reads.isEmpty then arguments
+          else arguments ++ [written "reads=[" place ++ (reads.intersperse comma).toArray.flatten ++ written "]" place]
+        {text := written "tl.device_assert(" 0 ++ (arguments.intersperse comma).toArray.flatten ++ written ")" place}).text
   | .expression =>
       let some value := s.values[0]? | inner whole
       unless s.values.size == 1 && value.kind == .call do return ← inner whole
@@ -1112,6 +1277,287 @@ private def renderStatement (s : Statement) : R Text := do
       return context.chars.extract 0 start ++ (← render tested) ++ context.chars.extract stop context.chars.size
   | .word _ | .branch _ | .assignment _ | .annotation => inner whole
 
+/-! ## The order of evaluation
+
+Triton 3.7.1 visits the parts of a statement in Python's order: operands from
+left to right, the function of a call before its arguments, and the keyword
+arguments before the positional ones (`visit_Call`), each in the order they are
+written. An atomic among them changes what a later memory call reads. The
+memory calls of such a statement become statements of their own, in that order,
+and the statement reads their results. A part that Python runs under a condition
+stands in an `if`. -/
+
+/-- The names that hold the results of memory calls. -/
+def valuePrefix : String := "__atomic_value_"
+
+private def emit (line : Text) : R Unit := modify fun p => {p with before := p.before.push line}
+
+private def freshName (start : String) (place : Nat) : R Text := do
+  let locals := (← read).names.locals
+  let mut n := (← get).fresh.values
+  while locals.contains s!"{start}{n}" do n := n + 1
+  modify fun p => {p with fresh.values := n + 1}
+  return written s!"{start}{n}" place
+
+/-- The operands of a chain of `and` or of `or`, in the order they are written. -/
+private partial def operands (operator : String) (node : Node) : List Node :=
+  if node.kind == .binary operator then operands operator node.parts[0]! ++ [node.parts[1]!] else [node]
+
+/-- The memory calls, and the calls of helper functions, whose bodies may have
+some. -/
+private def isHeld (node : Node) : R Bool := do
+  let context ← read
+  return (access? context.tokens node).isSome || (node.kind == .call &&
+    context.names.functions.contains (String.intercalate "." ((path? context.tokens node.parts[0]!).getD [])))
+
+private def hasHeld (node : Node) : R Bool := do
+  let context ← read
+  return contains (fun node => (access? context.tokens node).isSome || (node.kind == .call &&
+    context.names.functions.contains (String.intercalate "." ((path? context.tokens node.parts[0]!).getD [])))) node
+
+/-- The condition, known when the kernel is compiled, under which `visit_BoolOp`
+returns the constant `value` for `node`; `none` when `node` is a tensor for
+every constant. -/
+private partial def constantWhen (value : Bool) (node : Node) : R (Option Text) := do
+  let place ← place node
+  let join (a b : Text) (operator : String) : Text :=
+    written "(" place ++ a ++ written s!") {operator} (" place ++ b ++ written ")" place
+  let any : Option Text → Option Text → Option Text
+    | some a, some b => some (join a b "or")
+    | a, b => a <|> b
+  let all : Option Text → Option Text → Option Text
+    | some a, some b => some (join a b "and")
+    | _, _ => none
+  match ← isConstant? node with
+  | some Bool.true =>
+      let text ← verbatim node
+      return some (if value then text else written "not (" place ++ text ++ written ")" place)
+  | none => reject node "an atomic stands after this value in an `and` or an `or`, and the DSL does not know whether the \
+      call gives a constant here; write an `if` statement"
+  | some Bool.false => match node.kind with
+    | .group => constantWhen value node.parts[0]!
+    | .unary "not" => constantWhen (!value) node.parts[0]!
+    | .binary "and" | .binary "or" =>
+        let a ← constantWhen value node.parts[0]!
+        let b ← constantWhen value node.parts[1]!
+        return if (node.kind == .binary "and") == value then all a b else any a b
+    | .conditional =>
+        let a ← constantWhen value node.parts[0]!
+        let yes ← constantWhen Bool.true node.parts[1]!
+        let no ← constantWhen Bool.false node.parts[1]!
+        return any (all yes a) (all no (← constantWhen value node.parts[2]!))
+    | _ => return none
+
+/-- A conditional expression of `node` with a memory call in a branch and a
+condition that Triton knows when it compiles the kernel: it visits one branch
+only, and the value keeps its type. The statement around it is written once for
+each branch. -/
+private partial def choice? (node : Node) : R (Option Node) := do
+  if node.kind == .conditional then
+    if (← hasHeld node.parts[0]!) || (← hasHeld node.parts[2]!) then
+      unless (← isConstant? node.parts[1]!) == some Bool.true do return ← choice? node.parts[1]!
+      match (← read).chosen.lookup node.first with
+      | none => return some node
+      | some chosen => return ← choice? (if chosen then node.parts[0]! else node.parts[2]!)
+  for part in node.parts do
+    if let some found ← choice? part then return some found
+  return none
+
+mutual
+
+/-- Run `act`, which writes a statement with the parts `nodes`. -/
+private partial def withChoices (nodes : List Node) (act : R Unit) : R Unit := do
+  for node in nodes do
+    let some found ← choice? node | continue
+    let place ← place found
+    let under (chosen : Bool) := withReader (fun c => {c with chosen := (found.first, chosen) :: c.chosen}) (withChoices nodes act)
+    emit (written "if " place ++ (← verbatim found.parts[1]!) ++ written " {" place)
+    under Bool.true
+    emit (written "} else {" place)
+    under Bool.false
+    emit (written "}" place)
+    return
+  act
+
+/-- The text of `node`, whose parts are visited in the order `order`. -/
+private partial def visited (node : Node) (order : List Nat) : R Text := do
+  let context ← read
+  let mut texts : Array (Option Text) := node.parts.map fun _ => none
+  for i in order do texts := texts.set! i (some (← ordered node.parts[i]!))
+  let mut out : Text := #[]
+  let mut position := (context.tokens[node.first]?.map (·.start)).getD 0
+  for i in [0:node.parts.size] do
+    let some text := texts[i]! | continue
+    let part := node.parts[i]!
+    out := out ++ context.chars.extract position context.tokens[part.first]!.start ++ text
+    position := context.tokens[part.last - 1]!.stop
+  return out ++ context.chars.extract position ((context.tokens[node.last - 1]?.map (·.stop)).getD position)
+
+/-- A call over the results of its arguments. -/
+private partial def visitedCall (node : Node) : R Text :=
+  let isKeyword (i : Nat) : Bool := node.parts[i]!.kind matches .keyword _
+  let arguments := (List.range node.parts.size).drop 1
+  visited node (0 :: arguments.filter isKeyword ++ arguments.filter (!isKeyword ·))
+
+/-- The text of `node` over the results of its memory calls, which are written
+as statements. -/
+private partial def ordered (node : Node) : R Text := do
+  let context ← read
+  if isMessage context.tokens node then return ← verbatim node
+  unless ← hasHeld node do return ← verbatim node
+  let place ← place node
+  match node.kind with
+  | .call =>
+      if (path? context.tokens node.parts[0]!).any fun path => stores.contains (path.getLast?.getD "") then
+        reject node s!"`{← sourceText node.parts[0]!}(…)` has no value"
+      let call ← visitedCall node
+      unless ← isHeld node do return call
+      let name ← freshName valuePrefix place
+      emit (name ++ written " = " place ++ call)
+      return name
+  | .conditional =>
+      if let some chosen := context.chosen.lookup node.first then
+        let text ← ordered (if chosen then node.parts[0]! else node.parts[2]!)
+        return written "(" place ++ text ++ written ")" place
+      let condition ← ordered node.parts[1]!
+      unless (← hasHeld node.parts[0]!) || (← hasHeld node.parts[2]!) do
+        return written "(" place ++ (← verbatim node.parts[0]!) ++ written " if " place ++ condition ++ written " else " place ++
+          (← verbatim node.parts[2]!) ++ written ")" place
+      let name ← freshName valuePrefix place
+      emit (written "if " place ++ condition ++ written " {" place)
+      assign name node.parts[0]!
+      emit (written "} else {" place)
+      assign name node.parts[2]!
+      emit (written "}" place)
+      return name
+  | .index =>
+      if (access? context.tokens node.parts[0]!).isSome then rejectElement node
+      visited node (List.range node.parts.size)
+  | .binary "and" => logical "and" (operands "and" node)
+  | .binary "or" => logical "or" (operands "or" node)
+  | _ => visited node (List.range node.parts.size)
+
+/-- The statement `target = node`. -/
+private partial def assign (target : Text) (node : Node) : R Unit :=
+  withChoices [node] do
+    let place ← place node
+    let value ← if ← isHeld node then visitedCall node else ordered node
+    let value := if node.kind == .conditional then written "(" place ++ value ++ written ")" place else value
+    emit (target ++ written " = " place ++ value)
+
+/-- `and` or `or` of the operands. Triton visits none after a constant that
+decides the result. -/
+private partial def logical (operator : String) (values : List Node) : R Text := do
+  let first :: rest := values | return #[]
+  let some last := rest.getLast? | ordered first
+  let place ← place first
+  let others : Node := (rest.drop 1).foldl (init := rest.headD first) fun a b =>
+    .mk (.binary operator) a.first last.last #[a, b]
+  let decided ← if ← hasHeld others then constantWhen (operator == "or") first else pure none
+  let text ← ordered first
+  let join (rest : Text) := written "(" place ++ text ++ written s!") {operator} (" place ++ rest ++ written ")" place
+  let some decided := decided | return join (← logical operator rest)
+  let name ← freshName valuePrefix place
+  emit (written "if " place ++ decided ++ written " {" place)
+  emit (name ++ written (if operator == "or" then " = True" else " = False") place)
+  emit (written "} else {" place)
+  assign name others
+  emit (written "}" place)
+  return join name
+
+end
+
+/-- A part of a header over the results of its memory calls. -/
+private def orderedHeader (node : Node) : R Text := do
+  unless (← choice? node).isSome do return ← ordered node
+  let name ← freshName valuePrefix (← place node)
+  assign name node
+  return name
+
+/-- A component of a tuple that a call gives. -/
+private def isComponent (tokens : Array Token) (node : Node) : Bool :=
+  node.kind == .index && node.parts[0]!.kind == .call && (node.parts[1]?.bind (integer? tokens)).isSome
+
+/-- A component of a tuple, computed from memory, in a part that Python may
+skip. -/
+private partial def skippedComponent (tokens : Array Token) (node : Node) (guarded : Bool := Bool.false) : Bool :=
+  (guarded && isComponent tokens node && reads tokens node) ||
+    (List.range node.parts.size).any fun i =>
+      let skipped := match node.kind with
+        | .conditional => i != 1
+        | .binary "and" | .binary "or" => i == 1
+        | _ => Bool.false
+      skippedComponent tokens node.parts[i]! (guarded || skipped)
+
+/-- The functions whose statement has no value and uses its arguments for a
+message or a test. -/
+private def isPrint (tokens : Array Token) (node : Node) : Bool := node.kind == .call &&
+  match path? tokens node.parts[0]! with
+  | some ["print"] => Bool.true
+  | some path => path.length > 1 && ["device_print", "static_print", "device_assert"].contains (path.getLast?.getD "")
+  | none => Bool.false
+
+/-- The statement, when the order of its memory calls matters, over their
+results; `none` when the grammar keeps the order. The statements that compute
+the results come before it. For a `while` they also stand at the end of the
+body, before the next test. -/
+private def inOrder? (s : Statement) : R (Option Text) := do
+  let context ← read
+  let tokens := context.tokens
+  let whole : Node := .mk .atom 0 tokens.size (s.targets ++ s.values)
+  let value := s.values[0]?.getD default
+  let single := s.values.size == 1 && (s.kind == .expression ||
+    (s.kind == .assignment "=" && s.targets.size == 1 && s.targets[0]!.kind matches .atom | .group))
+  if single && (path? tokens (value.parts[0]?.getD default)).any (·.getLast? == some "static_assert") then return none
+  -- The memory call of the statement itself runs after its arguments.
+  let itself := single && (access? tokens value).isSome
+  let parts := if itself then value.parts else s.values
+  let printed := s.kind == .assertion || (single && isPrint tokens value)
+  let isLoop := s.kind == .branch "while"
+  unless parts.any (updates tokens) || (printed && parts.any (reads tokens)) ||
+      (isLoop && contains (isComponent tokens) value) || s.values.any (skippedComponent tokens ·) do return none
+  let line (node : Node) (text : Text) : Text := context.chars.extract 0 tokens[node.first]!.start ++ text ++
+    context.chars.extract tokens[node.last - 1]!.stop context.chars.size
+  match s.kind with
+  | .branch "while" =>
+      let tested ← whileCondition value
+      let name ← freshName "__while_condition_" (← place value)
+      assign name tested
+      return some (line value name)
+  | .branch _ => return some (line value (← orderedHeader value))
+  | .loop =>
+      -- `visit_For` visits the positional arguments first, and the bound of
+      -- `range(e)` twice.
+      let isKeyword (node : Node) : Bool := node.kind matches .keyword _
+      let arguments := (value.parts.extract 1 value.parts.size).toList
+      if arguments.length == 1 && path? tokens value.parts[0]! == some ["range"] then
+        discard <| orderedHeader arguments[0]!
+      let mut texts := []
+      for node in arguments.filter (!isKeyword ·) ++ arguments.filter isKeyword do
+        let text ← match node.kind with
+          | .keyword name => do pure (written s!"{name}=" (← place node) ++ (← orderedHeader node.parts[0]!))
+          | _ => orderedHeader node
+        texts := texts ++ [text]
+      let place ← place value
+      return some (line value ((← verbatim value.parts[0]!) ++ written "(" place ++
+        (texts.intersperse (written ", " place)).toArray.flatten ++ written ")" place))
+  | _ =>
+      let count := (← get).before.size
+      -- `visit_AnnAssign` visits the value of `x: type = value` twice, unless the
+      -- type is `tl.constexpr`.
+      let again := if s.kind == .annotation && (path? tokens value).bind List.getLast? != some "constexpr"
+        then s.values.toList.drop 1 else []
+      withChoices s.values.toList do
+        for node in again do discard <| ordered node
+        emit (← if itself || (single && printed) then do pure (line value (← visitedCall value))
+          else visited whole (List.range whole.parts.size))
+      -- The statement is the last line, unless it stands in the branches of
+      -- an `if`.
+      let lines := (← get).before
+      if lines.size > count && lines.back?.any (·.toString == "}") then return some #[]
+      modify fun p => {p with before := lines.pop}
+      return lines.back?
+
 /-- Whether a line is a call, whose text may start with a bracket. -/
 def isCall (text : String) : Bool :=
   match readStatement text ":" with
@@ -1124,18 +1570,59 @@ def assigned (text : String) : Names := Id.run do
   let .ok (tokens, s) := readStatement text "{" | return {}
   let names := s.targets.toList.flatMap fun node =>
     if node.kind matches .atom | .group | .tuple then readNames tokens node else []
-  let descriptor := s.values[0]?.any fun value => value.kind == .call &&
-    ((path? tokens value.parts[0]!).bind List.getLast?) == some "make_tensor_descriptor"
-  return {locals := names, descriptors := if descriptor then names else []}
+  let function (node : Node) : Option String := (path? tokens (node.parts[0]?.getD default)).bind List.getLast?
+  let value := s.values[0]?.getD default
+  let descriptor := value.kind == .call && function value == some "make_tensor_descriptor"
+  let constant := match s.kind with
+    | .loop => function value == some "static_range"
+    | .annotation => (path? tokens value).bind List.getLast? == some "constexpr"
+    | _ => Bool.false
+  return {locals := names, descriptors := if descriptor then names else [], constants := if constant then names else []}
 
-/-- A line of the normalized text in the form of the grammar: the statements to
-write before it, and the line. `fresh` counts the names made so far. -/
-def rewrite (names : Names) (fresh : Nat) (text : String) : Except Failure (Array Text × Nat) := do
-  if text.startsWith "}" then return (#[(text.toList.zip (List.range text.length)).toArray], fresh)
-  let (tokens, s) ← readStatement text "{"
+/-- A line of the normalized text in the form of the grammar. -/
+structure Rewritten where
+  /-- The line, after the statements to write before it. -/
+  lines : Array Text
+  /-- The statements to write at the end of the suite that the line opens. -/
+  atEnd : Array Text := #[]
+  fresh : Fresh
+
+/-- The form of the grammar for `text`, whose memory calls are in order. -/
+private def rewriteLine (names : Names) (fresh : Fresh) (text : Text) : Except Failure (Array Text × Fresh) := do
+  if text.toString.startsWith "}" then return (#[text], fresh)
+  let place (i : Nat) : Nat := ((text[i]? <|> text.back?).map (·.2)).getD 0
+  let result := do
+    let line := text.toString
+    let (tokens, s) ← readStatement line "{"
+    let chars : Text := (line.toList.zip (List.range line.length)).toArray
+    (renderStatement s).run {names, chars, tokens} |>.run {fresh}
+  match result with
+  | .error failure =>
+      throw {failure with start := place failure.start
+                          stop := if failure.stop > failure.start then place (failure.stop - 1) + 1 else place failure.start}
+  | .ok (out, progress) =>
+      return ((progress.before.push out).map (·.map fun (c, i) => (c, place i)), progress.fresh)
+
+/-- A line of the normalized text in the form of the grammar. `fresh` numbers the
+names made so far. -/
+def rewrite (names : Names) (fresh : Fresh) (text : String) : Except Failure Rewritten := do
   let chars : Text := (text.toList.zip (List.range text.length)).toArray
-  let context : Context := {names, chars, tokens, repeated := s.kind == .branch "while"}
-  let (out, progress) ← ((renderStatement s).run context).run {fresh}
-  return (progress.before.push out, progress.fresh)
+  if text.startsWith "}" then return {lines := #[chars], fresh}
+  let (tokens, s) ← readStatement text "{"
+  let (inOrder, progress) ← (inOrder? s).run {names, chars, tokens} |>.run {fresh}
+  let some last := inOrder |
+    let (lines, fresh) ← rewriteLine names fresh chars
+    return {lines, fresh}
+  -- The names of the results are variables of the kernel.
+  let made := progress.before.toList.flatMap fun line => (assigned line.toString).locals
+  let names := {names with locals := names.locals ++ made}
+  let mut fresh := progress.fresh
+  let mut before := #[]
+  for line in progress.before do
+    let (lines, next) ← rewriteLine names fresh line
+    before := before ++ lines
+    fresh := next
+  let (lines, next) ← if last.isEmpty then pure (#[], fresh) else rewriteLine names fresh last
+  return {lines := before ++ lines, atEnd := if s.kind == .branch "while" then before else #[], fresh := next}
 
 end VeriTile.Triton.DSL.PythonReader

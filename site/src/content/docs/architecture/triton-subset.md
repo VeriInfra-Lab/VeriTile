@@ -427,7 +427,8 @@ many, one given twice, an unknown keyword (`tests/lean/CallSpellings.lean`):
 | `tl.load(p, None, None)`, `boundary_check=None` | `tl.load(p)` |
 | `tl.arange(0, end=8)`, `tl.range(8, step=2)`, `for (i) in range(8):` | `tl.arange(0, 8)`, `tl.range(0, 8, 2)`, `for i in range(8):` |
 | `print("x", x)` | `tl.device_print("x", x)`, which has no effect on the result |
-| `max(a, b, c)` | `max(max(a, b), c)` |
+| `assert c, "m"` | `tl.device_assert(c, "m")` |
+| `max(a, b, c)` | `max(max(a, b), c)`; `tl.maximum` in place of `max` when one of the values is a tensor |
 | `tl.sum(m, axis=1 - 0)` | `tl.sum(m, axis=1)` |
 | `tl.expand_dims(m, (0, 1))` | `tl.expand_dims(tl.expand_dims(m, 0), 1)` |
 | `a, b = m.shape`, `m.shape[-1]`, `len(m.shape)` | the lengths of `m` |
@@ -484,6 +485,16 @@ An operand of a type that Triton 3.7.1 rejects is rejected here as well
   compiled. One on constexpr arguments stays in the kernel: for arguments
   that make it false Triton does not compile the kernel, and the kernel has no
   execution here.
+- `print`, `tl.device_print` and `tl.static_print` change no value, and
+  `tl.device_assert` and `assert` only stop the program. Their arguments are
+  evaluated like those of any other call: a load or an atomic among them stays
+  in the kernel, and a name that is not defined is an error.
+- `tl.device_assert(c, "m", mask=m)` and `assert c, "m"` do nothing without
+  `debug=True`. With it, the program stops when `c` is false on a lane where
+  `m` is true. The kernel has a statement that has no value exactly then, under
+  `MachineModel.tritonDebug R` and in the strict mode, and that changes no
+  value otherwise. `c` and `m` are Bools: Triton does not compile another type
+  with `debug=True`.
 
 An error stands at the smallest statement or expression that is wrong, in the
 text the author wrote (`tests/lean/ErrorMessages.lean`). This holds for
@@ -765,10 +776,12 @@ These Python forms are read as Triton 3.7.1 reads them
 the form written out):
 
 - Statements: `pass`, a docstring, `a; b`, `return` inside an `if`,
-  `(a, b) = (x, h)`, `r: tl.constexpr = 4`, and `assert c`, which has no
-  effect. An expression may stand alone on its line.
+  `(a, b) = (x, h)`, `r: tl.constexpr = 4`, and `assert c`. An expression may
+  stand alone on its line.
 - `a if c else b`, `and`, `or`, `not`, the builtins `max(a, b)` and
-  `min(a, b)`, and `x is None`. `and` and `or` with a constant first operand
+  `min(a, b)`, and `x is None`. `max` and `min` of constants are Python's;
+  when one value is a tensor they are `tl.maximum` and `tl.minimum`, so of a
+  NaN and a number they give the number. `and` and `or` with a constant first operand
   give the second operand or the constant, as Python does. Under a condition
   that is a tensor, the branches of `a if c else b` must have one shape and
   one type; Triton rejects others. Under a constexpr condition Triton visits the
@@ -2409,6 +2422,9 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
 | `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |
 | `X and c`, `X or c`, `not X`, `if X:` on a pointer; `tl.add(i, X)`; `tl.to_tensor(X)`; `X.to(tl.int64)` | A pointer is a region and an offset, not a number. | `X + i` in place |
+| `assert c, m` and `tl.static_assert(c, m)` with a message `m` that is not one string or f-string | A message has no meaning in the model, so the reader takes its text only. | one string |
+| `True + True`, `(n > 3) + (n > 5)`: a sum or a difference of two Bools that are Python constants | Python gives an integer, and the DSL has no Python integer made from Bools. | the integer, such as `2` |
+| `K and tl.atomic_add(p, 1) > 0` in a helper function, for a parameter `K` | Whether the atomic runs depends on whether the call gives a constant for `K`; one body stands for every call. | an `if` statement |
 | A variable read after an `if` on constexprs that alone assigns it | Triton compiles one kernel for each value of the constexprs and rejects the ones without a value; one Lean definition covers every value. | assign it before the `if` too |
 | `x.shape` and `x.dtype` as a value (`s = x.shape`, `t = x.dtype`) | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]` or `a, b = x.shape`; `x.to(y.dtype)` |
 | `tl.expand_dims(m, (0, -1))`, several axes of which some are negative and some are not, or that are names | Their order depends on the rank of `m`, which the reader of a call does not know. | one call for each axis |
@@ -2433,7 +2449,6 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | A runtime argument annotated `tl.constexpr` in the body (`r: tl.constexpr = n`) | The value is not known when the kernel is read. | drop the annotation |
 | `tl.extra.cuda.libdevice.pow` with a runtime integer exponent | It has no definition in the model. | `.to(tl.float32)` on the exponent |
 | The functions of `libdevice` other than `atan`, `cosh`, `erf`, `exp`, `expm1`, `finitef`, `isfinited`, `llrint`, `log`, `log1p`, `pow`, `rsqrt`, `sinh`, `tan` and `tanh` | They have no definition in the model. | |
-| A call in which one argument calls an atomic and another reads memory, when a keyword parameter is given by position or a positional one by keyword: `tl.atomic_add(I + tl.load(I), 1, tl.atomic_xchg(I, 2) > 0)` | Triton evaluates the keyword arguments of a call first, then the positional ones; the DSL would evaluate them in another order. | assign the arguments to variables first |
 | `propagate_nan=True` in place of `propagate_nan=tl.PropagateNan.…`, `sanitize_overflow` by position | The argument has another type than Triton documents. | the documented spelling |
 
 Triton 3.7.1 exports 143 names from `triton.language`. A name that is in
@@ -2572,10 +2587,15 @@ instance computes.
 - **The value an atomic returns when other programs write the same cell.**
   Every atomic returns the value the cell held: `v = tl.atomic_add(...)`,
   the value inside a larger expression, and the value written as an
-  argument of `tl.store` or of another atomic. When a statement holds an
-  atomic and other loads or atomics, they run in the order
-  Triton evaluates them: from left to right, the keyword arguments of a call
-  before its positional ones, and the bound of `range(e)` twice. For `tl.atomic_add` the cell is read
+  argument of `tl.store` or of another atomic. When an atomic stands inside a
+  statement, each memory call of the statement becomes a statement of its own,
+  in the order Triton evaluates them: from left to right, the keyword arguments
+  of a call before its positional ones, each in the order they are written.
+  The bound of `range(e)` and the value of `x: type = e` are evaluated twice.
+  A branch of `a if c else b` runs under its condition, and the operands of
+  `and` and `or` run up to the first constant that decides the result. The
+  condition of a `while` runs before every test. The names of the results,
+  `__atomic_value_0` and so on, are variables of the kernel. For `tl.atomic_add` the cell is read
   and then the sum is written, as two statements; the sum keeps the integer
   wrap and float rounding of the statement form. The value is the one this
   program finds; which value a program sees when several race on one cell

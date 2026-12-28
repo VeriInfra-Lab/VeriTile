@@ -544,7 +544,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let stmts ← liftMacroM <| prepared.toArray.mapM fun st => do
         return (⟨← bindSourceValues weakConstants st.raw⟩ : TSyntax `tritonStmt)
       let parserEnv ← getEnv
-      let stmts ← liftMacroM <| (← liftMacroM (RawBodyControl.holdConditions stmts)).mapM fun stmt =>
+      let stmts ← liftMacroM <| stmts.mapM fun stmt =>
         return (⟨← normalizeRawBody parserEnv (← PositionalBlockPointer.normalize (← RawBodyControl.normalize stmt.raw))⟩ : TSyntax `tritonStmt)
       let stmts ← liftMacroM <| stmts.mapM fun stmt =>
         return (⟨← PythonConstants.lower stmt.raw⟩ : TSyntax `tritonStmt)

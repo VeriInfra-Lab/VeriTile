@@ -566,9 +566,6 @@ syntax (name := tritonIsNotNone) ident &" is " "not " "None" : tritonExpr
 syntax (name := tritonIsNone) ident &" is " "None" : tritonExpr
 syntax (name := tritonSemicolon) ";" : tritonStmt
 syntax (name := tritonSplitVariable) (priority := low) ident " = " "tl.split(" tritonExpr ")" : tritonStmt
-/-- The word `assert`, which stays an ordinary name in Lean. -/
-def assertWord : Lean.ParserDescr := .nonReservedSymbol "assert" Bool.true
-syntax (name := tritonAssert) assertWord tritonExpr (", " str)? : tritonStmt
 syntax (name := tritonAnnAssign) ident " : " (tritonDType <|> ident) " = " tritonExpr : tritonStmt
 syntax (name := tritonTargetTuple) "(" (ident <|> "_") ", " (ident <|> "_") (", " (ident <|> "_"))* ")" " = "
   tritonExpr (", " tritonExpr)* : tritonStmt
@@ -616,11 +613,15 @@ syntax ident ", " ident " := " "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")"
 syntax "tl.async_copy(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonStmt
 syntax "tl.async_wait()" : tritonStmt
 syntax "tl.debug_barrier()" : tritonStmt
-syntax "tl.static_print(" term ")" : tritonStmt
+/-- What a statement reads besides its operands: the names in an f-string, and
+the arguments of `tl.static_print`. `PythonReader` writes it. -/
+syntax tritonReads := "," &"reads" "=" "[" tritonExpr,* "]"
+syntax "tl.static_print(" str (tritonReads)? ")" : tritonStmt
 syntax "tl.static_assert(" tritonExpr ("," str)? ")" : tritonStmt
-syntax "tl.device_assert(" tritonExpr ("," str)? ("," &"mask" "=" tritonExpr)? ")" : tritonStmt
+syntax "tl.device_assert(" tritonExpr "," str (atomic("," &"mask" "=") tritonExpr)? (tritonReads)? ")" : tritonStmt
 syntax "tl.assume(" tritonExpr ")" : tritonStmt
-syntax "tl.device_print(" str (atomic("," tritonExpr notFollowedBy("=")))* ("," &"hex" "=" ident)? ")" : tritonStmt
+syntax "tl.device_print(" str (atomic("," tritonExpr notFollowedBy("=")))* (atomic("," &"hex" "=") tritonExpr)?
+  (tritonReads)? ")" : tritonStmt
 syntax (name := tritonReturn) "return" : tritonStmt
 syntax "tl.for " ident " in " "$(" term ")" " { " tritonStmt* " }" : tritonStmt
 syntax "tl.for " ident " in " num " { " tritonStmt* " }" : tritonStmt

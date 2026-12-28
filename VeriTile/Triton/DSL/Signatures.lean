@@ -300,10 +300,6 @@ structure Argument (α : Type) where
   elements : Option (List α) := none
   /-- What stands in the parentheses of `(e)`. -/
   grouped : Option α := none
-  /-- Its value reads memory. -/
-  loads : Bool := Bool.false
-  /-- Its value updates memory. -/
-  updates : Bool := Bool.false
   /-- The value of arithmetic on integer literals. -/
   integer : Option Int := none
   deriving Inhabited
@@ -367,21 +363,6 @@ def bind {α : Type} (shown : String) (function : Function) (arguments : List (A
           bound := bound ++ [(param.name, [argument])]
           next := rest
     index := index + 1
-  -- Triton visits the tensor of a method call first, then the keyword arguments
-  -- of a call, then the positional ones, each in the order they are written.
-  -- An argument that is a keyword in the call and not in the grammar, or the
-  -- other way round, moves.
-  let isKeyword (param : Parameter) : Bool := [.keyword, .tuple, .indices].contains param.style
-  let accesses (argument : Argument α) : Bool := argument.loads || argument.updates
-  let first := if receiver then arguments.take 1 else []
-  let others := if receiver then arguments.drop 1 else arguments
-  let visited := (first ++ others.filter (·.keyword.isSome) ++ others.filter (·.keyword.isNone)).filter accesses
-  let inOrder := (params.filter isKeyword ++ params.filter (!isKeyword ·)).flatMap fun param =>
-    ((bound.lookup param.name).getD []).filter accesses
-  if visited.any (·.updates) &&
-      visited.map (·.text) != inOrder.map (·.text) then
-    throw (s!"{shown}: an argument calls an atomic, and Triton evaluates these arguments in another order than \
-      the DSL (keyword arguments first, then positional ones); assign the arguments to variables first", none)
   -- Without the indices it does not matter which of two equal values is kept.
   let indices := (bound.lookup "return_indices").any (·.any fun a => !["False", "0"].contains a.text)
   bound := if indices then bound else bound.filter (·.1 != "return_indices_tie_break_left")

@@ -539,7 +539,7 @@ private partial def stmtRegionsWith (assigned : RegionBindings)
       ([], [], assigned)
   | `(tritonStmt| tl.debug_barrier()) =>
       ([], [], assigned)
-  | `(tritonStmt| tl.static_print($_msg:term)) =>
+  | `(tritonStmt| tl.static_print($_:str $[$_:tritonReads]?)) =>
       ([], [], assigned)
   | `(tritonStmt| tl.for $idx:ident in $($_:term) { $stmts:tritonStmt* }) =>
       let (i, o, _) := blockRegionsWith (bindRegister assigned idx) stmts.toList

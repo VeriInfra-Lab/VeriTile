@@ -1,9 +1,9 @@
 import VeriTile.Triton.DSL
 
-/-! With the default `debug=False`, Triton 3.7.1 removes `tl.device_assert`
-(no `tt.assert` in TTIR, no trap in PTX; offline sm_90 compile). The DSL
-models that default, so the statement has the effect of `tl.static_assert`:
-none. -/
+/-! Triton 3.7.1 emits `tt.assert` for `tl.device_assert` with `debug=True`
+only (offline sm_90 compile). The statement is a checked int32 result in a
+register that nothing reads: it has no value when the condition is false on a
+lane of the mask, and otherwise the kernel goes on. -/
 
 open VeriTile.Triton
 
@@ -14,15 +14,21 @@ def asserted (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32)
   tl.store(Y + o, a)
 }
 
-/-- The assertion changes no value. -/
+example (X Y : RegionName) : (asserted X Y).surfaceBody[2]? =
+    some (.alg (.assign .int [4] "__assertion" (.intFit { ty := .i32 }
+      (.where (.boolOr (.consSame .nil) (.gt .real .scalarR (.ref .real [4] "a") (.const 0.0))
+          (.boolNot (.lt .nat .scalarR (.ref .nat [4] "o") (.constNat 2))))
+        (.full [4] (.constInt 0)) (.full [4] (.constInt 2147483648)))))) := rfl
+
+/-- The other statements are those of the kernel without the assertion. -/
 def unasserted (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
   a = tl.load(X + o)
-  tl.static_assert(True, "positive")
   tl.store(Y + o, a)
 }
 
-example (X Y : RegionName) : asserted X Y = unasserted X Y := rfl
+example (X Y : RegionName) :
+    (asserted X Y).surfaceBody.eraseIdx 2 = (unasserted X Y).surfaceBody := rfl
 
 /-- error: tl.static_assert: `a` has no value when the kernel is compiled; Triton rejects this -/
 #guard_msgs in

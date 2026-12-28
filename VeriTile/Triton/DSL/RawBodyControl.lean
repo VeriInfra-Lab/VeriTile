@@ -3,42 +3,6 @@ namespace VeriTile.Triton.DSL.RawBodyControl
 open Lean
 syntax "tl.full(" "(" tritonExpr,*,? ")" ", " tritonExpr ", " tritonDType ")" : tritonExpr
 
-/-- How many conditions of enclosed `while` loops are already held in a
-variable. -/
-private partial def heldConditions (raw : Syntax) : Nat :=
-  if raw.isIdent then
-    match raw.getId.eraseMacroScopes.toString.splitOn "__while_condition_" with
-    | ["", k] => (k.toNat?.map (· + 1)).getD 0
-    | _ => 0
-  else raw.getArgs.foldl (fun most child => max most (heldConditions child)) 0
-
-private def callsAtomic (raw : Syntax) : Bool :=
-  (raw.find? fun node => node.isAtom && node.getAtomVal.trimAscii.toString.startsWith "tl.atomic_").isSome
-
-/-- A `while` whose condition calls an atomic: the condition is computed into
-a variable before the loop and at the end of its body, which is when Triton
-computes it. -/
-partial def holdConditions (stmts : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt)) := do
-  let mut out := #[]
-  for st in stmts do
-    let args := st.raw.getArgs
-    let mut lowered := args
-    for i in [1:args.size] do
-      if args[i-1]!.isAtom && args[i-1]!.getAtomVal.trimAscii.toString == "{" then
-        lowered := lowered.set! i
-          (args[i]!.setArgs ((← holdConditions (args[i]!.getArgs.map (⟨·⟩))).map (·.raw)))
-    let st : TSyntax `tritonStmt := ⟨st.raw.setArgs lowered⟩
-    match st with
-    | `(tritonStmt| while $condition:tritonExpr { $body:tritonStmt* }) =>
-        if callsAtomic condition.raw then
-          let held := mkIdent (Name.mkSimple ("__while_condition_" ++ toString (heldConditions st.raw)))
-          let test ← withRef st `(tritonStmt| $held:ident = $condition:tritonExpr)
-          let body := body.push test
-          out := out ++ #[test, ← withRef st `(tritonStmt| while $held:ident { $body* })]
-        else out := out.push st
-    | _ => out := out.push st
-  return out
-
 /-- The tuple shapes of `tl.full`, which the text of a pass may have. -/
 partial def normalize (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw := raw.setArgs (← raw.getArgs.mapM normalize)
