@@ -23,7 +23,10 @@ run_cmd liftTermElabM do
       let fullExpr ← expandFullDTypeTerm expandExpr [] #[] value term
       unless fullExpr.dtype == expected do
         Macro.throwError s!"Wrong tl.full dtype for {name}"
-      unless fullExpr.computeDType? == (if name == `tl.float32 then some .fp32 else none) do
+      -- fp64 shares the real register with fp32, and the record tells them apart.
+      let recorded : Option DInfo := if name == `tl.float32 then some .fp32
+        else if name == `tl.float64 then some .real else none
+      unless fullExpr.computeDType? == recorded do
         Macro.throwError s!"Wrong compute projection for {name}"
       -- Numeric zero construction must use the same dtype dispatch as full.
       if expected != .bool then

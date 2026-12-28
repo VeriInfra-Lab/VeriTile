@@ -2500,6 +2500,7 @@ is a reason to support it.
 | A `tl.fma` result, or `%` of fp16, bf16 or fp32 values, used inside a larger expression (`tl.fma(a, b, c) * 2.0`, `x % 3.0 + 1.0`) or stored to fp16 or bf16 | The fused operation is one node, so it is not rewritten into separately rounded arithmetic. | assign it to a variable first |
 | A float outside the normal fp32 range assigned to a variable (`r = 1e40`) | Triton makes it an fp64 tensor, and arithmetic beside it is then fp64 arithmetic. | the literal in place |
 | A length, a shape or a `tl.static_range` bound that is a subtraction of names or a Lean `Int`: `tl.arange(0, n - 1)`, `tl.zeros([k * 2], …)`, `tl.static_range(n - 1)` | A shape is a list of natural numbers, and such a number may be negative, which Triton rejects as a length. `range(n - 1)` is accepted. | `let m := n - 1` before the block, for natural `n`, and `m` in the kernel |
+| `tl.make_block_ptr` on a pointer to Bool memory (`*i1`) | Triton makes the elements of the block int8: a load gives int8 values and a store takes them. A cell of Bool memory holds a Bool here. | `tl.load` and `tl.store` with an offset, or `*i8` |
 | `tl.make_block_ptr` on a pointer variable or on an assigned parameter: `p = X + 4; tl.make_block_ptr(p, …)` | A block pointer names its buffer, and the buffer behind a variable may depend on the run. | the offset from the parameter in place: `tl.make_block_ptr(X + 4, …)` |
 | `p.dtype.element_ty == T` for a floating `T`, where the element type is a parameter of the kernel (`*DTYPE`) | The answer differs for each value of the parameter, and one Lean definition covers all of them. | A call signature with `floatingPointers` gives one kernel for each answer. |
 | `tl.static_range(a, b, s)` with a step that is a name | The loop is counted when the kernel is read. | a number as the step |
@@ -2551,6 +2552,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.cast(x, dtype, bitcast=True)` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
 | `%` on fp64 | The remainder is defined at fp32. | |
 | Arithmetic whose operands are all Python constants, written with a function or `**`: `tl.add(1, 1)`, `2 ** 3`, `max(True, 1)`, which is `True`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, `//`, `%` and `tl.cdiv` of integers, and `&`, `\|`, `^`, `~`, `<<` and `>>` of integers; `True` is 1 in them. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
+| `-c` and `~c` of a constexpr Bool `c` that is a comparison of floats or strings or is written with `&`, `\|` or `^` | In Python they are integers, 0 or -1 and -1 or -2. The DSL computes them for Bool constexprs, `True`, `False`, and comparisons of integers. | `(-1 if c else 0)`, `(-2 if c else -1)` |
 | `<<`, `>>` of a Bool by a Bool | The shifts are defined on the integer types, and a Bool count of `True` is the full width, for which the result is undefined. | the value `.to(tl.int32)` |
 | `//` and `%` of two Bools, `tl.min` of a Bool tensor, a Bool `other=` for a load of floats | Arithmetic with a Bool as a number. | `.to(tl.int32)` first; the number `1` for `other=True` |
 | A Bool as a bound of `range` | A range counts with an integer. | `.to(tl.int32)` first |
@@ -2793,7 +2795,8 @@ instance computes.
   `tl.store` accept `eviction_policy`, the Triton 3.7.1 `cache_modifier`
   values (load: `.ca`, `.cg`, `.cv`; store: `.wb`, `.cg`, `.cs`, `.wt`) and,
   on `tl.load`, `volatile=True/False`. Other values are rejected as Triton
-  rejects them.
+  rejects them, and so is `volatile=True` together with `.ca` or `.cg`: Triton
+  writes a load instruction that the NVIDIA assembler `ptxas` rejects.
   *Why:* they tell the hardware how to cache; one program
   reads and writes the same values either way.
 - **Python around the kernel:** decorators, meta-parameter execution and

@@ -2644,7 +2644,9 @@ partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
         let (shape, shapeInfo) ← expandShapeDims "tensor shape" dims
         return ⟨← `(Op.full $shape (Op.intToSigned $widthLit
           (Op.intFit ⟨IntType.i64, FitKind.undefined⟩ (Op.constInt $value)))), .int, shapeInfo, none, none⟩
-    return ← expandFull expandExpr env dims v (dtypeHint := some (← expandDType dt))
+    let filled ← expandFull expandExpr env dims v (dtypeHint := some (← expandDType dt))
+    -- fp64 shares the real register with fp32: the record tells them apart.
+    return if filled.dtype == .real then { filled with computeDType? := some .real } else filled
   let v := (← namedPythonNumber? env v).getD v
   let value ←
     match ← expandLeanAntiquoteAs? .real v with

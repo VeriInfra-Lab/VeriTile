@@ -603,6 +603,22 @@ def checkLayoutHint (env : Env) (ctx : String) (e value : TSyntax `tritonExpr) :
 def rejectBoolInteger {α : Type} (stx : TSyntax `tritonExpr) : MacroM α :=
   Macro.throwErrorAt stx "an integer is read here and this value is a Bool; the DSL needs `.to(tl.int32)` on it"
 
+/-- `-b` and `~b` of a Python Bool that Triton knows when it compiles are Python
+integers, not a Bool. The ones the DSL computes were made numbers before
+(`pythonBoolean`); a comparison of floats or of strings is left. -/
+def rejectConstantBool (env : Env) (e : TSyntax `tritonExpr) : MacroM Unit := do
+  if compileTimeConstant env e then
+    Macro.throwErrorAt e "`-` and `~` of a Python Bool are integers in Python, and the DSL does not compute them here; \
+      write the integer, for example `(-1 if c else 0)`"
+
+/-- Triton 3.7.1 makes the elements of a block pointer into Bool memory int8: a
+load gives int8 values and a store takes them. The cells of such memory are
+Bools here, so the DSL has no such block pointer. -/
+def rejectBoolBlockPointer (env : Env) (base : TSyntax `tritonExpr) : MacroM Unit := do
+  if (pointerElementIn? env base).any (·.carrier == .bool) then
+    Macro.throwErrorAt base "tl.make_block_ptr: a block pointer into tl.int1 memory reads and writes int8 values in Triton, \
+      which the DSL does not support; use tl.load and tl.store with an offset, or declare the argument *i8"
+
 /-- Whether a register holds a variable of the author: one written in the
 kernel, or a component of a tuple variable (`tupleSlot`). -/
 def isAuthorVariable (name : String) : Bool :=
@@ -1347,6 +1363,11 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
     -- The type of a pointer includes its element type.
     unless constant do
       if let (some a, some b) := (pointerType? thenEnv name, pointerType? elseEnv name) then
+        -- The address of an atomic is held just before it, and nothing reads
+        -- the name after the `if`: each path has a pointer of its own.
+        if name.startsWith atomicPointerPrefix then
+          dropped := name :: dropped
+          continue
         unless a == b do
           Macro.throwError (ctx ++ ": `" ++ name ++ "` is " ++ shownPointerType a ++
             " on one path through this `if` and " ++ shownPointerType b ++ " on the other; Triton rejects that")
@@ -3858,6 +3879,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
           offsetsKw.getId.toString == "offsets" &&
           blockShapeKw.getId.toString == "block_shape" do
         Macro.throwError "tl.make_block_ptr kwargs must be `base`, `shape`, `strides`, `offsets`, `block_shape` in that order"
+      rejectBoolBlockPointer env p
       let sp ← expandStaticPtrExpr env p
       let (region, baseFromPtr?) ← match sp with
         | some sp =>
@@ -3905,6 +3927,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
           blockShapeKw.getId.toString == "block_shape" &&
           orderKw.getId.toString == "order" do
         Macro.throwError "tl.make_block_ptr kwargs must be `base`, `shape`, `strides`, `offsets`, `block_shape`, optional `order` in that order"
+      rejectBoolBlockPointer env p
       let sp ← expandStaticPtrExpr env p
       let (region, baseTerm, baseShape) ← match sp with
         | some sp => pure (sp.region, sp.offset, sp.shape)
@@ -4074,7 +4097,9 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       if let some (Bool.false, n, _) := pythonConstant? ⟨stx⟩ then
         let size : TSyntax `num := Syntax.mkNumLit (toString n.natAbs)
         return ← expandExpr env (← if 0 ≤ n then `(tritonExpr| $size:num) else `(tritonExpr| -$size:num))
-      expandBoolNot expandExpr env "boolean ~" a
+      let out ← expandBoolNot expandExpr env "boolean ~" a
+      rejectConstantBool env a
+      pure out
   | `(tritonExpr| not $a:tritonExpr) => do
       if let some known := literalTruth? stx then
         return ⟨← if known then `(Op.constBool Bool.true) else `(Op.constBool Bool.false), .bool, SInfo.scalar,
@@ -4144,8 +4169,10 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
                 let fp ← `(Op.negFloat $dtype $child)
                 pure ⟨term, a'.dtype, a'.shape, some (← `(ComputeExpr.alg $fp)), none⟩
               else pure ⟨term, a'.dtype, a'.shape, none, none⟩
-      -- Triton negates a Bool in one bit: `0 - c` modulo 2 is `c`.
-      | .bool => pure a'
+      -- Triton negates a Bool tensor in one bit: `0 - c` modulo 2 is `c`.
+      | .bool =>
+          rejectConstantBool env a
+          pure a'
       | _ => Macro.throwError s!"unary -: {a'.dtype.shown} has no negation"
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => do
       match ← expandStaticPtrExpr env stx with
@@ -7004,7 +7031,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     -- Triton converts no value that is stored through a block pointer.
     let block ← if (← expandStaticPtrExpr env p).isSome then pure Bool.false
       else try pure ((← expandExpr env p).dtype == .blockPtr) catch _ => pure Bool.false
-    let v := if !block then v else match v with
+    -- Where the DSL does not find the element type, the conversion that the call
+    -- wrote is what names it.
+    let v := if !block || (pointerDTypeHint p).isNone then v else match v with
       | `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, $_:tritonDType)) => value
       | _ => v
     let signedWidth? := signedWidthIn env v
