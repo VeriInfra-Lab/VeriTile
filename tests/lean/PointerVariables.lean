@@ -112,4 +112,36 @@ noncomputable example (X H : RegionName) : ComputeKernel := with_triton_signatur
   tl.store(t[1] + 1, 0.1)
 }
 
+/-! The last statement too leaves one element type in a variable, unless its
+condition is on constexprs. -/
+
+/--
+error: `p` points to elements of one type on one path and of another type on another path; the DSL needs one type. Use a variable for each
+-/
+#guard_msgs in
+example (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *fp16) {
+  p = X + 1
+  if tl.load(X) > 0:
+      p = H + 1
+      tl.store(p, 0.5)
+}
+
+noncomputable example (X H : RegionName) (n : Nat) (flag : Bool) : ComputeKernel := triton (X : *fp32, H : *fp16) {
+  p = X + 1
+  if n > 3 and flag:
+      p = H + 1
+      tl.store(p, 0.5)
+}
+
+/-! A store through a pointer whose element type is a parameter converts. -/
+
+example (dtype : FloatDType) (X Y : RegionName) :
+    (triton (X : *dtype, Y : *fp32) {
+      p = X + 1
+      tl.store(p, tl.load(Y))
+    }) = (triton (X : *dtype, Y : *fp32) {
+      p = X + 1
+      tl.store(p, tl.load(Y).to(p.dtype.element_ty))
+    }) := rfl
+
 end VeriTile.Tests.PointerVariables

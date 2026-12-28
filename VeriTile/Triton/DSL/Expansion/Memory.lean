@@ -707,9 +707,10 @@ partial def expandStore (expandExpr : ExprExpander)
       try pure ((← expandExpr env p).dtype == .blockPtr) catch _ => pure Bool.false
   if blockStore then
     if let some dst := destinationDType? then
+      let named (d : DInfo) : Bool := d matches .floatVar _
       let floating (d : DInfo) : Bool :=
-        d == .real || d == .fp32 || d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
-      let narrowFloat (d : DInfo) : Bool := d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
+        d == .real || d == .fp32 || d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5 || named d
+      let narrowFloat (d : DInfo) : Bool := d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5 || named d
       let valueWidth? : Option Nat :=
         if (pythonIntegerLiteralValue? v).isSome then some 32 else sourceSignedWidth?
       let dstWidth? : Option Nat := match dst with
@@ -779,6 +780,11 @@ partial def expandStore (expandExpr : ExprExpander)
           | .bf16 => some <$> `(tritonDType| tl.bfloat16)
           | .f8e4 => some <$> `(tritonDType| tl.float8e4nv)
           | .f8e5 => some <$> `(tritonDType| tl.float8e5)
+          | .floatVar "dtype" => some <$> `(tritonDType| DTYPE)
+          | .floatVar "out_dtype" => some <$> `(tritonDType| OUT_DTYPE)
+          | .floatVar name => do
+              let name := mkIdent (Name.mkSimple name)
+              some <$> `(tritonDType| storage_dtype($name:ident))
           -- Storage declared fp64 (not an untyped `.real` region): an integer
           -- or narrower float is converted.
           | .real =>

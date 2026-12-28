@@ -4723,6 +4723,32 @@ private def checkLoopPointers (regionDTypes : Inference.RegionDTypes) (ptrElems 
         differ (← fpPointerDType? fpRegions fpPtrElems x) (← fpPointerDType? fpRegions storage x) then
       Macro.throwError ("loop: " ++ variableShown name ++ " is a pointer to elements of one type before the loop and of another after its body; Triton rejects that")
 
+/-- Triton 3.7.1 rejects an `if` on run-time values that leaves pointers to
+different element types in a variable, whether the variable is read after it or
+not. An `if` on constexprs has one path. -/
+private def checkBranchPointers (env : Env) (fpRegions : Inference.RegionDTypes) (fpPtrElems : FPPtrProvenance)
+    (st : TSyntax `tritonStmt) : MacroM Unit := do
+  let (condition, yes, no) ← match st with
+    | `(tritonStmt| if $c:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* })
+    | `(tritonStmt| tl.if $c:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* }) => pure (c, yes, no)
+    | `(tritonStmt| if $c:tritonExpr { $yes:tritonStmt* })
+    | `(tritonStmt| tl.if $c:tritonExpr { $yes:tritonStmt* }) => pure (c, yes, #[])
+    | _ => return
+  let runtime := readsLaunch condition.raw || (condition.raw.find? fun node => node.isIdent &&
+    let name := node.getId.toString
+    (env.any (·.1 == name) && !nameIsPythonInteger env name) || (name.splitOn "CallValue.").length > 1).isSome
+  unless runtime do return
+  -- A path whose own branches disagree is reported where they meet.
+  let after (body : Array (TSyntax `tritonStmt)) : MacroM FPPtrProvenance := do
+    try pure (← fpFlowAfterStmts fpRegions (fpPtrElems, fpPtrElems) body.toList).1 catch _ => pure fpPtrElems
+  let left ← after yes
+  let right ← after no
+  for name in (fpAssignedNames st.raw).eraseDups do
+    if let (some a, some b) := ((fpFlowLookup fpRegions left name).join, (fpFlowLookup fpRegions right name).join) then
+      unless a == b do
+        Macro.throwError s!"`{name}` points to elements of one type on one path and of another type on another path; \
+          the DSL needs one type. Use a variable for each"
+
 private def fpProvenanceAfterStmt (regions : Inference.RegionDTypes)
     (pointers : FPPtrProvenance) (st : TSyntax `tritonStmt) : MacroM FPPtrProvenance := do
   return (← fpFlowAfterStmt regions (pointers, pointers) st).1
@@ -5977,9 +6003,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   -- the call must have written the conversion.
   let storedDType (p v : TSyntax `tritonExpr) : MacroM (Option DInfo) := do
     let hint ← pointerDTypeHint p
-    let known := match hint with
-      | none | some (.floatVar _) => Bool.false
-      | _ => Bool.true
+    let known := hint.isSome
     let converted := match v with
       | `(tritonExpr| tl.implicit_store_cast($_:tritonExpr, $_:tritonDType)) => Bool.true
       | _ => Bool.false
@@ -8293,10 +8317,11 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- prepend this statement's bindings so the *rest* of the block resolves
           -- a pointer name to its most recent binding, not the body's last one.
           let nextPtrElems := Inference.ptrElemsAfterStmt regionDTypes ptrElems st
-          -- Storage evidence after the final statement is never consumed.
-          -- Enclosing control-flow continuations analyze their full source
-          -- block separately, so their branch-conflict checks remain intact.
-          let nextFPPtrElems ← if rest.isEmpty then pure fpPtrElems
+          -- Storage evidence after the final statement is never consumed, so
+          -- only its branches are compared.
+          let nextFPPtrElems ← if rest.isEmpty then do
+              checkBranchPointers entryEnv fpSource.regions fpPtrElems st
+              pure fpPtrElems
             else fpProvenanceAfterStmt fpSource.regions fpPtrElems st
           let (algRest, computeRest, restEnv, restHasCompute) ←
             expandStmts nextEnv pinned intPinned (← Inference.pointerIntegersAfterStmt regionDTypes st)

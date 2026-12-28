@@ -205,10 +205,12 @@ private def unionDefinitions (left right : Definitions) : Definitions :=
   right.foldl (fun definitions (name,paths)=>paths.foldl (fun definitions path=>
     addDefinition definitions name path) definitions) left
 
-private def guardKey (immutable : List Name) (condition : TSyntax `tritonExpr) : String :=
+/-- Two conditions with one key have one value. A condition on run-time values
+is another one at every statement, which `place` names. -/
+private def guardKey (immutable : List Name) (condition : TSyntax `tritonExpr) (place : String) : String :=
   let key:=PythonFullConstructors.render condition.raw
   if (ids condition.raw).all immutable.contains then key
-  else key++"@runtime:"++reprStr condition.raw.getHeadInfo
+  else key++"@runtime:"++place
 
 /-- `text` is the body in the file, or `.missing` for a helper that a call names. -/
 private def validate (text : Syntax) (parameters constants : List Name) (source : String) :
@@ -225,26 +227,27 @@ private def validate (text : Syntax) (parameters constants : List Name) (source 
   unless !results.isEmpty do throwError "empty JIT returns are unsupported"
   let body:=stmts.pop
   let rec validateStatements (fuel : Nat) (stmts : Array (TSyntax `tritonStmt))
-      (definitions : Definitions) (path : GuardPath) (immutable locals : List Name) :
-      TermElabM (Definitions × List Name × List Name) := do
+      (definitions : Definitions) (path : GuardPath) (immutable locals : List Name)
+      (block : String) : TermElabM (Definitions × List Name × List Name) := do
     let fuel+1:=fuel | throwError "JIT source nesting exceeds 128 levels"
     let mut definitions:=definitions
     let mut immutable:=immutable
     let mut locals:=locals
-    for stmt in stmts do
+    for stmt in stmts, index in [0:stmts.size] do
+      let place := s!"{block}.{index}"
       let bound ← available definitions path
       if let `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* }) := stmt then
         checkExpression bound condition
-        let key:=guardKey immutable condition
-        let (yd,yi,yl) ← validateStatements fuel yes definitions ((key,Bool.true)::path) immutable locals
-        let (nd,ni,nl) ← validateStatements fuel no definitions ((key,Bool.false)::path) immutable locals
+        let key:=guardKey immutable condition place
+        let (yd,yi,yl) ← validateStatements fuel yes definitions ((key,Bool.true)::path) immutable locals (place++".if")
+        let (nd,ni,nl) ← validateStatements fuel no definitions ((key,Bool.false)::path) immutable locals (place++".else")
         definitions:=unionDefinitions yd nd
         immutable:=(yi++ni).eraseDups
         locals:=(yl++nl).eraseDups
       else if let `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* }) := stmt then
         checkExpression bound condition
-        let key:=guardKey immutable condition
-        let (yd,yi,yl) ← validateStatements fuel yes definitions ((key,Bool.true)::path) immutable locals
+        let key:=guardKey immutable condition place
+        let (yd,yi,yl) ← validateStatements fuel yes definitions ((key,Bool.true)::path) immutable locals (place++".if")
         definitions:=unionDefinitions definitions yd
         immutable:=(immutable++yi).eraseDups
         locals:=(locals++yl).eraseDups
@@ -254,7 +257,7 @@ private def validate (text : Syntax) (parameters constants : List Name) (source 
         unless simpleName name && !immutable.contains name do
           throwErrorAt counter "a JIT loop cannot bind a reserved name or constexpr"
         if !(definitions.any (·.1==name)) then locals:=locals++[name]
-        let (_,i,l) ← validateStatements fuel nested (addDefinition definitions name path) path immutable locals
+        let (_,i,l) ← validateStatements fuel nested (addDefinition definitions name path) path immutable locals (place++".for")
         -- A zero-trip loop defines no new values outside its body.
         immutable:=i;locals:=l
       else if let some (left,right,a,b):=tuple? stmt then
@@ -285,7 +288,7 @@ private def validate (text : Syntax) (parameters constants : List Name) (source 
         checkExpression bound args[2]!
     return (definitions,immutable,locals)
   let initial : Definitions := parameters.map fun name=>(name,[[]])
-  let (definitions,_,locals) ← validateStatements 128 body initial [] constants []
+  let (definitions,_,locals) ← validateStatements 128 body initial [] constants [] ""
   let bound ← available definitions []
   for value in results do checkExpression bound value
   return (body,results,locals)
