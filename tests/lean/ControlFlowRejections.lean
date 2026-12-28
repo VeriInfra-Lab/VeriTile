@@ -153,7 +153,7 @@ def chosenFromTwo (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *
   tl.store(X + tl.arange(0, 4), tl.load(p))
 }
 
-/-- error: conditional expression: Triton cannot compile a choice between two block pointers under a condition that is a tensor. Make one block pointer and choose its offsets -/
+/-- error: `r` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
 #guard_msgs (error) in
 def chosenByExpression (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
@@ -162,7 +162,7 @@ def chosenByExpression (X I : RegionName) : ComputeKernel := triton (X : *fp32, 
   tl.store(X + tl.arange(0, 4), tl.load(r))
 }
 
-/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+/-- error: `p` is a block pointer that the loop carries to its next iteration of a `while` loop; Triton cannot compile this. Make the block pointer inside the iteration and carry its offsets -/
 #guard_msgs (error) in
 def carriedByWhile (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   n = tl.load(I)

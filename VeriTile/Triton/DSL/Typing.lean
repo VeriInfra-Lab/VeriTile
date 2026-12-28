@@ -61,6 +61,17 @@ A part that is no sum, product or number counts as a name. No product is listed
 twice and no coefficient is zero, so equal sums have the same entries. -/
 abbrev LengthSum := List (List (String × TSyntax `term) × Int)
 
+/-- Proves that two lengths with one `LengthSum` are equal. -/
+macro "triton_length" : tactic => `(tactic| first
+  | ring1
+  | omega
+  | exact Nat.min_comm _ _
+  | exact Nat.max_comm _ _
+  | (simp only [Nat.min_comm, Nat.max_comm]; done)
+  | (simp only [Nat.min_comm, Nat.max_comm]; ring1)
+  | (apply Nat.div_eq_of_eq_mul_left (by decide); ring1)
+  | (symm; apply Nat.div_eq_of_eq_mul_left (by decide); ring1))
+
 namespace LengthSum
 
 private def key (product : List (String × TSyntax `term)) : List String := product.map (·.1)
@@ -93,17 +104,29 @@ partial def ofTerm (length : TSyntax `term) : LengthSum :=
     match (ofTerm a).value?, (ofTerm b).value? with
     | some x, some y => constant (op x y)
     | _, _ => name
+  -- The order of the operands of `min` and `max` does not matter.
+  let extremum (function : String) (a b : TSyntax `term) : LengthSum :=
+    let keys := #[termKey a, termKey b].qsort (· < ·)
+    [([(function ++ toString keys, length)], 1)]
+  -- A sum with a coefficient that `b` does not divide stays a name.
+  let divided (a b : TSyntax `term) (each : Int → Int → Int) : Option LengthSum := do
+    let divisor ← (ofTerm b).value?
+    let sum := ofTerm a
+    if divisor == 0 || sum.any (·.2 % divisor != 0) then none
+    else some (sum.filterMap fun (product, n) =>
+      let n := each n divisor
+      if n == 0 then none else some (product, n))
   match (⟨outerNat length.raw⟩ : TSyntax `term) with
   | `($n:num) => constant n.getNat
   | `($a + $b) => combine (ofTerm a) (ofTerm b) 1
   | `($a * $b) => times (ofTerm a) (ofTerm b)
   | `($a - $b) => known a b (· - ·)
-  | `($a / $b) => known a b (· / ·)
-  | `($a % $b) => known a b (· % ·)
+  | `($a / $b) => (divided a b (· / ·)).getD (known a b (· / ·))
+  | `($a % $b) => (divided a b fun _ _ => 0).getD (known a b (· % ·))
   | `($a ^ $b) =>
       if ((ofTerm b).value?.getD 65) ≤ 64 then known a b (· ^ ·) else name
-  | `(min $a $b) => known a b min
-  | `(max $a $b) => known a b max
+  | `(min $a $b) => if (ofTerm a).value?.isSome && (ofTerm b).value?.isSome then known a b min else extremum "min" a b
+  | `(max $a $b) => if (ofTerm a).value?.isSome && (ofTerm b).value?.isSome then known a b max else extremum "max" a b
   | _ => name
 
 /-- `last - first` where that is the same natural number for every value of
@@ -111,6 +134,10 @@ their names: no negative coefficient is left. -/
 def difference? (last first : TSyntax `term) : Option LengthSum :=
   let difference := combine (ofTerm last) (ofTerm first) (-1)
   if difference.all (·.2 ≥ 0) then some difference else none
+
+/-- Whether `last` is at most `first` for every value of their names. -/
+def notAfter (last first : TSyntax `term) : Bool :=
+  (combine (ofTerm last) (ofTerm first) (-1)).all (·.2 ≤ 0)
 
 /-- Whether one of `names` is a factor of the sum. -/
 def mentions (sum : LengthSum) (names : String → Bool) : Bool :=
@@ -141,12 +168,18 @@ end LengthSum
 /-- The value of a length made of numbers only. -/
 def lengthValue? (length : TSyntax `term) : Option Nat := (LengthSum.ofTerm length).value?
 
+/-- A number, or a sum or product of numbers: Lean evaluates it while it
+compares two types. -/
+private partial def unifies (length : TSyntax `term) : Bool :=
+  match (⟨outerNat length.raw⟩ : TSyntax `term) with
+  | `($_:num) => Bool.true
+  | `($a + $b) | `($a * $b) => unifies a && unifies b
+  | _ => Bool.false
+
 /-- Two lengths that Lean takes for the same term: written alike, or numbers of
 one value. -/
 def lengthEq (a b : TSyntax `term) : Bool :=
-  termKey a == termKey b || match lengthValue? a, lengthValue? b with
-    | some x, some y => x == y
-    | _, _ => Bool.false
+  termKey a == termKey b || (unifies a && unifies b && lengthValue? a == lengthValue? b)
 
 /-- Two lengths that are the same number for every value of their names. -/
 def sameLength (a b : TSyntax `term) : Bool :=
@@ -656,10 +689,35 @@ def suspendPythonIntegers (env : Env) : Env :=
       (suspendedPythonIntegerKey ((entry.1.splitOn "python integer: ").getLastD ""), entry.2)
     else entry
 
-def markPythonIndex (env : Env) : Env :=
+/-- Mark the newest binding as the index of a `tl.static_range` loop that stays
+a loop. The fact records the count of a loop from zero by one, when it is a
+number. -/
+def markPythonIndex (env : Env) (fromZero : Bool := Bool.false) (count : Option Nat := none) : Env :=
   match env with
-  | entry :: rest => (pythonIndexKey entry.1, .nat, .dims [], none) :: entry :: rest
+  | entry :: rest =>
+      (pythonIndexKey entry.1, if fromZero then .nat else .int,
+        .dims (count.toList.map fun n => ⟨(Syntax.mkNumLit (toString n)).raw⟩), none) :: entry :: rest
   | [] => env
+
+private def pythonIndexFact? (env : Env) (name : String) : Option (Bool × Option Nat) :=
+  match env with
+  | fact :: entry :: rest =>
+      if fact.1 == name then none
+      else if entry.1 == name then
+        if fact.1 == pythonIndexKey name then
+          match fact.2.2.1 with
+          | .dims [n] => some (fact.2.1 == .nat, n.raw.isNatLit?)
+          | _ => some (fact.2.1 == .nat, none)
+        else none
+      else pythonIndexFact? (entry :: rest) name
+  | _ => none
+
+/-- Whether `name` is the index of a kept `tl.static_range` loop that counts
+from zero by one. -/
+def envPythonIndexFromZero (env : Env) (name : String) : Bool := (pythonIndexFact? env name).any (·.1)
+
+/-- The count of the kept loop that `name` is the index of, when it is a number. -/
+def envPythonIndexCount? (env : Env) (name : String) : Option Nat := (pythonIndexFact? env name).bind (·.2)
 
 /-- The key of the fact entry placed in front of a pointer variable that
 points into unsigned storage of a recorded width. -/
@@ -749,7 +807,7 @@ where
       else if sameLength ad bd then
         match subShape with
         | SInfo.dims outRest =>
-            pure (← `(Broadcast.consEq (by ring) $subBc), SInfo.dims (bd :: outRest))
+            pure (← `(Broadcast.consEq (by triton_length) $subBc), SInfo.dims (bd :: outRest))
       else
         Macro.throwError (ctx ++ ": incompatible shapes: the lengths `" ++ lengthText ad ++ "` and `" ++
           lengthText bd ++ "` differ")

@@ -1,6 +1,7 @@
 import Lean
 import VeriTile.Triton.DSL.Syntax
 import VeriTile.Triton.DSL.Typing
+import VeriTile.Triton.DSL.Expansion.Common
 
 /-!
 `tl.range(...)` and the two- and three-argument `tl.static_range`.
@@ -17,6 +18,9 @@ literal bounds to its iterations written one after another, each starting
 with the index bound to its Python integer. `tl.static_range(0, n)` is
 `tl.static_range(n)`. With a bound that is a constant of the kernel the loop is
 kept; a negative step or a negative literal bound makes its index an integer.
+
+The count of a `tl.static_range` loop may read the index of one around it, which
+is a number in each iteration: the outer loop is then written out.
 -/
 
 namespace VeriTile.Triton.DSL
@@ -69,9 +73,9 @@ inductive Bound where
   | constant (value : TSyntax `term)
 
 def bound (raw : TSyntax `tritonExpr) : MacroM Bound := do
+  let raw : TSyntax `tritonExpr := ⟨← foldPythonLiterals raw.raw⟩
+  if let some value := pythonIntegerLiteralValue? raw then return .literal value
   match raw with
-  | `(tritonExpr| $n:num) => return .literal n.getNat
-  | `(tritonExpr| -$n:num) => return .literal (-(n.getNat : Int))
   | `(tritonExpr| $($t:term)) => return .constant t
   | _ => return .constant (← withRef raw <| natDimTerm "tl.static_range" raw)
 
@@ -153,10 +157,81 @@ def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
           return #[(← `(tritonStmt| for $i:ident in tl.static_range($($stop')) { $body* })).raw]
       return #[(← `(tritonStmt| tl.static_range $i:ident in $($start'), $($stop'), $($magnitude) { $body* })).raw]
 
+/-- The index, the bounds and the body of a `tl.static_range` loop as written. -/
+def staticLoop? (raw : Syntax) : Option (Ident × List (TSyntax `tritonExpr) × Array (TSyntax `tritonStmt)) :=
+  match (⟨raw⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| for $i:ident in tl.static_range($($_:term)) { $body:tritonStmt* }) => some (i, [], body)
+  | `(tritonStmt| for $i:ident in tl.static_range($n:num) { $body:tritonStmt* }) =>
+      some (i, [⟨n.raw⟩], body)
+  | `(tritonStmt| for $i:ident in tl.static_range($n:tritonExpr) { $body:tritonStmt* }) => some (i, [n], body)
+  | `(tritonStmt| for $i:ident in tl.static_range($a:tritonExpr, $b:tritonExpr) { $body:tritonStmt* }) =>
+      some (i, [a, b], body)
+  | `(tritonStmt| for $i:ident in tl.static_range($a:tritonExpr, $b:tritonExpr, $c:tritonExpr) { $body:tritonStmt* }) =>
+      some (i, [a, b, c], body)
+  | _ => none
+
+/-- The values of the index of a `tl.static_range` loop whose bounds are numbers. -/
+def staticValues? (bounds : List (TSyntax `tritonExpr)) : MacroM (Option (List Int)) := do
+  let value? (bound : TSyntax `tritonExpr) : MacroM (Option Int) := do
+    if let some n := bound.raw.isNatLit? then return some n
+    let folded : TSyntax `tritonExpr := ⟨← foldPythonLiterals bound.raw⟩
+    return pythonIntegerLiteralValue? folded
+  let some values := (← bounds.mapM value?).mapM id | return none
+  let (start, stop, step) := match values with
+    | [stop] => ((0 : Int), stop, (1 : Int))
+    | [start, stop] => (start, stop, 1)
+    | [start, stop, step] => (start, stop, step)
+    | _ => (0, 0, 0)
+  if step == 0 then return none
+  return some ((List.range (literalCount start stop step)).map fun k => start + step * (k : Int))
+
+private def reads (name : Name) (raw : Syntax) : Bool :=
+  (raw.find? fun node => node.isIdent && node.getId == name).isSome
+
+/-- Whether the count of a loop in `raw` reads `name`. -/
+private partial def countReads (name : Name) (raw : Syntax) : Bool :=
+  ((staticLoop? raw).any fun (_, bounds, _) => bounds.any (reads name ·.raw)) || raw.getArgs.any (countReads name)
+
+/-- `raw` with `name` replaced by its value where it is read. -/
+partial def replaceIndex (name : Name) (value : Int) (raw : Syntax) : MacroM Syntax := do
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| $($_:term)) => return raw
+  | `(tritonExpr| $i:ident) =>
+      unless i.getId == name do return raw
+      let magnitude := Syntax.mkNumLit (toString value.natAbs)
+      if value < 0 then return (← `(tritonExpr| (-$magnitude:num))).raw
+      return (← `(tritonExpr| $magnitude:num)).raw
+  | _ => return raw.setArgs (← raw.getArgs.mapM (replaceIndex name value))
+
+/-- The counts of the loops in `raw` with `name` replaced by its value. -/
+private partial def fixCounts (name : Name) (value : Int) (raw : Syntax) : MacroM Syntax := do
+  let raw := raw.setArgs (← raw.getArgs.mapM (fixCounts name value))
+  let some _ := staticLoop? raw | return raw
+  let args := raw.getArgs
+  let body := (args.findIdx? fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "{").getD args.size
+  let mut out := args
+  for i in [0:body] do
+    unless args[i]!.isIdent do out := out.set! i (← foldPythonLiterals (← replaceIndex name value args[i]!))
+  return raw.setArgs out
+
 /-- Rewrite one node. A statement may become several, so a statement list is
 rebuilt from what each of its statements returns. -/
 partial def rewrite (raw : Syntax) : MacroM (Array Syntax) := do
   let .node info kind args := raw | return #[raw]
+  if let some (i, bounds, body) := staticLoop? raw then
+    if body.any (countReads i.getId ·.raw) then
+      let some values ← staticValues? bounds
+        | Macro.throwErrorAt raw "tl.static_range: the count of an inner loop reads this index, so this loop is \
+            written out when the kernel is read, and its own count must be a number: the DSL does not support \
+            another one"
+      if values.length > maxIterations then
+        Macro.throwErrorAt raw s!"tl.static_range: the count of an inner loop reads this index, so this loop is \
+          written out, and the DSL writes out at most {maxIterations} iterations"
+      let mut out := #[]
+      for value in values do
+        let body ← body.mapM fun st => return (⟨← fixCounts i.getId value st.raw⟩ : TSyntax `tritonStmt)
+        for st in ← iterations i [value] body do out := out ++ (← rewrite st.raw)
+      return out
   if kind == nullKind then
     let mut out := #[]
     for arg in args do out := out ++ (← rewrite arg)

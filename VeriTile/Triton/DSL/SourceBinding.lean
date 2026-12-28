@@ -194,11 +194,10 @@ private partial def bindConstants (scope : Scope) (raw : Syntax) : MacroM Syntax
       return ((scope.constants.lookup id.getId).map fun value => placeAt raw value).getD raw
   | _ => match raw with
     | .node info kind args =>
-        if args.any fun arg => atomText arg == "$(" then return raw
         let mut out := #[]
         for i in [0:args.size] do
           let arg := args[i]!
-          if Constants.isLabel args i then
+          if Constants.isLabel args i || isLeanTerm args i then
             out := out.push arg
             continue
           let condition := i > 0 && ["if", "elif"].contains (atomText args[i-1]!)
@@ -267,28 +266,58 @@ private def branches (raw : Syntax) : List (Syntax × List Syntax) × List Synta
   let inner := suites raw
   return (conditions.zip inner, (inner.drop conditions.length).flatten)
 
-/-- How often the body of a `tl.static_range` loop runs, where its bounds are
-numbers. -/
-private def staticIterations? (raw : Syntax) : MacroM (Option Nat) := do
-  let args := raw.getArgs.toList
-  let bounds := (args.dropWhile fun arg => !(atomText arg).startsWith "tl.static_range").drop 1
-  let bounds := (bounds.takeWhile fun arg => atomText arg != ")").filter fun arg => atomText arg != ","
-  let mut values : List Int := []
-  for bound in bounds do
-    if let some value := bound.isNatLit? then values := values ++ [(value : Int)]
-    else
-      let value ← try RangeForms.bound ⟨bound⟩ catch _ => return none
-      let .literal value := value | return none
-      values := values ++ [value]
-  match values with
-  | [stop] => return some stop.toNat
-  | [start, stop] => return some (stop - start).toNat
-  | [start, stop, step] => return if step == 0 then none else some (RangeForms.literalCount start stop step)
-  | _ => return none
-
 private def isConstexprAnnotation (raw : Syntax) : Bool :=
   raw.getKind == ``tritonAnnAssign &&
     ["tl.constexpr", "triton.language.constexpr"].contains ((raw[2].reprint.getD "").trimAscii.toString)
+
+private partial def annotates (raw : Syntax) : Bool := isConstexprAnnotation raw || raw.getArgs.any annotates
+
+/-- The suite that Triton visits of an `if` whose conditions it knows, when they
+are written with numbers only. -/
+private def knownSuite? (raw : Syntax) : MacroM (Option (List Syntax)) := do
+  unless atomText (raw.getArg 0) == "if" do return none
+  let (conditions, last) := branches raw
+  for (condition, suite) in conditions do
+    match literalTruth? ⟨← foldPythonLiterals condition⟩ with
+    | some Bool.true => return some suite
+    | some Bool.false => continue
+    | none => return none
+  return some last
+
+/-- Write out each `tl.static_range` loop with a constexpr annotation in it.
+Triton visits every iteration, with the paths that the index selects there, so
+the annotated value and the earlier definitions are those of the iteration. -/
+partial def unrollAnnotated (statements : List Syntax) : MacroM (List Syntax) := do
+  let mut out := []
+  for st in statements do
+    unless annotates st do out := out ++ [st]; continue
+    if let some suite ← knownSuite? st then out := out ++ (← unrollAnnotated suite); continue
+    unless isStaticRange st do
+      let args := st.getArgs
+      let mut inner := args
+      for i in [0:args.size] do
+        if isSuite args i then
+          inner := inner.set! i (args[i]!.setArgs (← unrollAnnotated args[i]!.getArgs.toList).toArray)
+      out := out ++ [st.setArgs inner]
+      continue
+    let limit {α : Type} : MacroM α := Macro.throwErrorAt st s!"a constexpr annotation inside a \
+      `tl.static_range` loop: the loop is written out when the kernel is read, so its count must be a number \
+      of at most {RangeForms.maxIterations}; the DSL does not support another one"
+    let some (index, bounds, body) := RangeForms.staticLoop? st | limit
+    let some values ← RangeForms.staticValues? bounds | limit
+    if values.length > RangeForms.maxIterations then limit
+    for value in values do
+      let mut iteration := []
+      let mut known := Bool.true
+      for st in body do
+        let assigned := (assignedNames st).contains index.getId
+        if known && !(assigned && !(suites st).isEmpty) then
+          iteration := iteration ++ [← RangeForms.replaceIndex index.getId value st]
+        else iteration := iteration ++ [st.raw]
+        known := known && !assigned
+      let written ← RangeForms.iterations index [value] (iteration.toArray.map (⟨·⟩))
+      out := out ++ (← unrollAnnotated (written.toList.map (·.raw)))
+  return out
 
 /-- The names that Triton has bound at one place of the body. -/
 structure Bound where
@@ -300,8 +329,8 @@ private def Bound.add (bound : Bound) (names : List Name) : Bound :=
   {names := names ++ bound.names, runtime := names ++ bound.runtime}
 
 /-- Triton rejects `s: tl.constexpr = v` where `s` is bound already. A
-`tl.static_range` loop is unrolled, so its second iteration finds the names of
-the first. A path of a runtime `if`, and the body of a `for` or `while`, binds its
+`tl.static_range` loop with such an annotation is written out before
+(`unrollAnnotated`), so its second iteration finds the names of the first. A path of a runtime `if`, and the body of a `for` or `while`, binds its
 names for itself; after an `if` only a variable that every path assigns remains. -/
 partial def checkConstexprs (bound : Bound) (statements : List Syntax) : MacroM Bound := do
   let mut bound := bound
@@ -317,12 +346,8 @@ partial def checkConstexprs (bound : Bound) (statements : List Syntax) : MacroM 
       bound := {bound with names := name :: bound.names}
     else if inner.isEmpty then bound := bound.add (assignedNames st)
     else if isStaticRange st then
-      let count ← staticIterations? st
-      if count == some 0 then continue
       let start : Bound := {names := index ++ bound.names, runtime := bound.runtime.filter (!index.contains ·)}
       bound ← checkConstexprs start inner.flatten
-      unless count == some 1 do
-        discard <| checkConstexprs {bound with runtime := bound.runtime.filter (!index.contains ·)} inner.flatten
     else if atomText (st.getArg 0) == "if" then
       let (conditions, last) := branches st
       let paths ← (conditions.map (·.2) ++ [last]).mapM (checkConstexprs bound)

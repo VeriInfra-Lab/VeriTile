@@ -37,14 +37,31 @@ register here: it may stand in the bounds where it cancels from the length.
 `expandIndexed` lowers such a start. -/
 def expandArangeRange (env : Env) (expandIndexed : TSyntax `tritonExpr → MacroM EOut)
     (s e : TSyntax `tritonExpr) : MacroM EOut := do
+  for bound in [s, e] do
+    for node in bound.raw.topDown do
+      let `(tritonExpr| $i:ident) := (⟨node⟩ : TSyntax `tritonExpr) | continue
+      unless nameIsPythonInteger env i.getId.toString do
+        Macro.throwErrorAt bound ("tl.arange: `" ++ i.getId.eraseMacroScopes.toString ++
+          "` is a variable of the kernel, and both bounds must be constexpr: Triton rejects this")
   let sTerm ← natDimTerm "tl.arange(start, end) start" s
   let eTerm ← natDimTerm "tl.arange(start, end) end" e
+  -- A length whose names cancel is a number, which Triton checks.
   let arange (start length : TSyntax `term) : MacroM EOut := do
+    if let some count := lengthValue? length then
+      if count == 0 then
+        Macro.throwErrorAt e "tl.arange: the end must be greater than the start: Triton rejects this"
+      if count &&& (count - 1) != 0 then
+        Macro.throwErrorAt e ("tl.arange: the length " ++ toString count ++ " is not a power of 2: Triton rejects this")
+      if count > 2 ^ 20 then
+        Macro.throwErrorAt e ("tl.arange: " ++ toString count ++
+          " elements exceed Triton's maximum of 1048576: Triton rejects this")
     pure ⟨← `(Op.add NumericDType.nat Broadcast.scalarL $start (Op.arange $length)),
       .nat, SInfo.vec length, none, none⟩
   if let `(tritonExpr| $n:num) := s then
     if n.getNat == 0 then
       return ⟨← `(Op.arange $eTerm), .nat, SInfo.vec eTerm, none, none⟩
+  if LengthSum.notAfter eTerm sTerm then
+    Macro.throwErrorAt e "tl.arange: the end must be greater than the start: Triton rejects this"
   let index := envIsPythonIndex env
   let first := LengthSum.ofTerm sTerm
   let start ← if first.mentions index then pure (← expandIndexed s).term else `(Op.constNat $sTerm)

@@ -163,6 +163,8 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
     relocate (fun pos => ⟨min (start.byteIdx + (position pos).byteIdx) stop.byteIdx⟩) parsed
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed
     | throwErrorAt raw "expected a complete Triton body"
+  let stmts : Array (TSyntax `tritonStmt) :=
+    ((← liftMacroM <| SourceBinding.unrollAnnotated (stmts.toList.map (·.raw))).map (⟨·⟩)).toArray
   -- A scalar of the header is a run-time argument, not the Lean value of its name.
   let arguments := headerArguments stx
   let scalars := (arguments.filter fun argument => argument[2].getNumArgs == 0).map (·[0].getId)

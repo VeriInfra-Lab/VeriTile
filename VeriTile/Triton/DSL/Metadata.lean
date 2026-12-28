@@ -67,6 +67,17 @@ private partial def staticPtrRegions (assigned : RegionBindings) :
       staticPtrRegions assigned p
   | _ => []
 
+/-- The regions read to compute a block pointer written where it is used: the
+loads in its shape, strides, offsets and deltas. -/
+private partial def blockPtrReads (assigned : RegionBindings) (p : TSyntax `tritonExpr) : List (TSyntax `term) :=
+  match p with
+  | `(tritonExpr| ($e:tritonExpr)) => blockPtrReads assigned e
+  | _ =>
+      let head := p.raw.getArg 0
+      if head.isAtom && ["tl.make_block_ptr(", "tl.advance("].contains head.getAtomVal.trimAscii.toString then
+        exprRegions assigned p
+      else []
+
 /-- Collect all region terms reachable from a `tritonExpr`. Returns `term`
     syntax - each element is the Lean term inside a `tl.load(...)`
     pointer (recursively in subexpressions). -/
@@ -87,7 +98,7 @@ private partial def exprRegions (assigned : RegionBindings) :
             match kw with
             | `(tritonMemKwarg| $_:ident = $val:tritonExpr) => acc ++ exprRegions assigned val
             | _ => acc) []
-      staticPtrRegions assigned p ++ exprRegions assigned mask ++ kwargRegions
+      staticPtrRegions assigned p ++ blockPtrReads assigned p ++ exprRegions assigned mask ++ kwargRegions
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_:tritonDType))
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_:tritonDType, fp_downcast_rounding=$_:str))
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($_:ident))
@@ -99,7 +110,7 @@ private partial def exprRegions (assigned : RegionBindings) :
             match kw with
             | `(tritonMemKwarg| $_:ident = $val:tritonExpr) => acc ++ exprRegions assigned val
             | _ => acc) []
-      staticPtrRegions assigned p ++ kwargRegions
+      staticPtrRegions assigned p ++ blockPtrReads assigned p ++ kwargRegions
   | `(tritonExpr| tl.atomic_max($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*))
   | `(tritonExpr| tl.atomic_min($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*))
   | `(tritonExpr| tl.atomic_and($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*))
@@ -113,7 +124,7 @@ private partial def exprRegions (assigned : RegionBindings) :
             match kw with
             | `(tritonMemKwarg| $_:ident = $val:tritonExpr) => acc ++ exprRegions assigned val
             | _ => acc) []
-      exprRegions assigned v ++ kwargRegions ++ staticPtrRegions assigned p
+      exprRegions assigned v ++ kwargRegions ++ staticPtrRegions assigned p ++ blockPtrReads assigned p
   | `(tritonExpr| tl.atomic_cas($p:tritonExpr, $cmp:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
       let kwargRegions : List (TSyntax `term) :=
         kwargs.foldl
@@ -121,7 +132,7 @@ private partial def exprRegions (assigned : RegionBindings) :
             match kw with
             | `(tritonMemKwarg| $_:ident = $val:tritonExpr) => acc ++ exprRegions assigned val
             | _ => acc) []
-      exprRegions assigned cmp ++ exprRegions assigned v ++ kwargRegions ++ staticPtrRegions assigned p
+      exprRegions assigned cmp ++ exprRegions assigned v ++ kwargRegions ++ staticPtrRegions assigned p ++ blockPtrReads assigned p
   | `(tritonExpr| tl.rand($seed:tritonExpr, $offsets:tritonExpr)) =>
       exprRegions assigned seed ++ exprRegions assigned offsets
   | `(tritonExpr| tl.rand($seed:tritonExpr, $offsets:tritonExpr, $rounds:tritonExpr))
@@ -304,10 +315,10 @@ private partial def exprRegions (assigned : RegionBindings) :
         $_:ident=($_order:num,*))) =>
       exprRegions assigned p ++ (parent.getElems ++ strides.getElems ++ offsets.getElems).toList.flatMap
         (exprRegions assigned)
-  | `(tritonExpr| tl.advance($p:tritonExpr, [$_deltas:tritonExpr,*])) =>
-      exprRegions assigned p
-  | `(tritonExpr| tl.advance($p:tritonExpr, $_:ident=($_deltas:tritonExpr,*))) =>
-      exprRegions assigned p
+  | `(tritonExpr| tl.advance($p:tritonExpr, ($deltas:tritonExpr,*)))
+  | `(tritonExpr| tl.advance($p:tritonExpr, [$deltas:tritonExpr,*]))
+  | `(tritonExpr| tl.advance($p:tritonExpr, $_:ident=($deltas:tritonExpr,*))) =>
+      exprRegions assigned p ++ deltas.getElems.toList.flatMap (exprRegions assigned)
   | `(tritonExpr| tl.permute($e:tritonExpr, [$_:num,*])) =>
       exprRegions assigned e
   | `(tritonExpr| tl.permute($e:tritonExpr, $_:num, $_:num,*)) =>
@@ -544,14 +555,14 @@ private partial def stmtRegionsWith (assigned : RegionBindings)
   | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
       (exprRegions assigned e, [], bindRegister assigned i)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
-      (exprRegions assigned v ++ exprRegions assigned mask ++ memKwargRegions assigned kwargs,
+      (blockPtrReads assigned p ++ exprRegions assigned v ++ exprRegions assigned mask ++ memKwargRegions assigned kwargs,
         staticPtrRegions assigned p, assigned)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr, $kw0:tritonMemKwarg $[, $kwargs:tritonMemKwarg]*)) =>
       let kwargs' := #[kw0] ++ kwargs
-      (exprRegions assigned v ++ memKwargRegions assigned kwargs',
+      (blockPtrReads assigned p ++ exprRegions assigned v ++ memKwargRegions assigned kwargs',
         staticPtrRegions assigned p, assigned)
   | `(tritonStmt| tl.store($p:tritonExpr, $v:tritonExpr)) =>
-      (exprRegions assigned v,
+      (blockPtrReads assigned p ++ exprRegions assigned v,
         staticPtrRegions assigned p, assigned)
   | `(tritonStmt| tl.atomic_add($p:tritonExpr, $v:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
       (exprRegions assigned v ++ memKwargRegions assigned kwargs,

@@ -20,7 +20,7 @@ def source (d : FloatDType) (p : RegionName) (FLAG : Bool) : ComputeKernel :=
         tl.atomic_add(q, value)
     else:
         r = q + offset
-        tl.atomic_add(r, value, mask=True)
+        tl.atomic_add(r, value, mask=offset > 0)
   }
 
 /-- The complete caller body equals a separately typed body with explicit
@@ -33,7 +33,7 @@ theorem complete_program (d : FloatDType) (p : RegionName) (FLAG : Bool) :
           tl.atomic_add(q, (value).to(p.dtype.element_ty))
       else:
           r = q + offset
-          tl.atomic_add(r, (value).to(p.dtype.element_ty), mask=True)
+          tl.atomic_add(r, (value).to(p.dtype.element_ty), mask=offset > 0)
     }) := by rfl
 
 /-- error: cannot determine floating atomic destination dtype -/

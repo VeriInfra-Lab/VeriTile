@@ -153,4 +153,110 @@ def blockRow (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(p, x)
 }
 
+/-! ## One rule for every place where two lengths meet -/
+
+/-- The paths of an `if` write one length in two ways. -/
+def twoPaths (X Y : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32, A : i32 := a) {
+  if A > 0:
+      x = tl.load(X + tl.arange(0, 2 * n))
+  else:
+      x = tl.load(X + tl.arange(0, n * 2))
+  tl.store(Y + tl.arange(0, 2 * n), x)
+}
+
+def onePath (X Y : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32, A : i32 := a) {
+  x = tl.load(X + tl.arange(0, 2 * n))
+  if A > 0:
+      x = tl.load(X + tl.arange(0, n * 2))
+  tl.store(Y + tl.arange(0, 2 * n), x)
+}
+
+def conditionalExpression (X Y : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32, A : i32 := a) {
+  a = tl.load(X + tl.arange(0, 2 * n))
+  b = tl.load(Y + tl.arange(0, n * 2))
+  x = a if A > 0 else b
+  tl.store(Y + tl.arange(0, 2 * n), x)
+}
+
+/-- error: if: `x` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
+#guard_msgs (error) in
+def twoLengths (X Y : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32, A : i32 := a) {
+  if A > 0:
+      x = tl.load(X + tl.arange(0, n))
+  else:
+      x = tl.load(X + tl.arange(0, n * 2))
+  tl.store(Y + tl.arange(0, 2 * n), x)
+}
+
+/-- `tl.cdiv` of numbers is a number. -/
+def cdivLength (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X + tl.arange(0, 8), tl.load(X + tl.arange(0, tl.cdiv(15, 2))))
+}
+
+def cdivLengthOnPath (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
+  if A > 0:
+      x = tl.load(X + tl.arange(0, 8))
+  else:
+      x = tl.load(X + tl.arange(0, tl.cdiv(16, 2)))
+  tl.store(X + tl.arange(0, 8), x + tl.load(X + tl.arange(0, tl.cdiv(16, 2))))
+}
+
+/-- `min` and `max` do not depend on the order of their operands, and an exact
+division cancels. -/
+def commutedMin (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X + tl.arange(0, min(n, 8)), tl.load(X + tl.arange(0, min(8, n))))
+  tl.store(X + tl.arange(0, 2 * n // 2), tl.load(X + tl.arange(0, n)))
+}
+
+/-! ## A length that is a number once the names cancel -/
+
+def fourLanes (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X + tl.arange(n, n + 4), 1.0)
+}
+
+/-- error: tl.arange: the length 3 is not a power of 2: Triton rejects this -/
+#guard_msgs (error) in
+def threeLanes (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X + tl.arange(n, n + 3), 1.0)
+}
+
+/-- error: tl.arange: the end must be greater than the start: Triton rejects this -/
+#guard_msgs (error) in
+def noLane (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X + tl.arange(n, n), 1.0)
+}
+
+/-- error: tl.arange: the end must be greater than the start: Triton rejects this -/
+#guard_msgs (error) in
+def fewerThanNone (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X + tl.arange(n + 8, n), 1.0)
+}
+
+/-- error: tl.arange: the length 3 is not a power of 2: Triton rejects this -/
+#guard_msgs (error) in
+def threeLanesOfIndex (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  for i in tl.static_range(2):
+      tl.store(X + tl.arange(i * 4, i * 4 + 3), 1.0)
+}
+
+/-! ## The names of `tl.arange` are known when Triton compiles -/
+
+/- `i` is a tensor, although it cancels from the length. -/
+/-- error: tl.arange: `i` is a variable of the kernel, and both bounds must be constexpr: Triton rejects this -/
+#guard_msgs (error) in
+def rangeIndex (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  for i in range(3):
+      for j in tl.static_range(2):
+          tl.store(X + tl.arange(i * 4 + j, i * 4 + j + 4), 1.0)
+}
+
+/-- error: tl.arange: `x` is a variable of the kernel, and both bounds must be constexpr: Triton rejects this -/
+#guard_msgs (error) in
+def assignedName (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  for i in range(3):
+      x = i
+      for j in tl.static_range(2):
+          tl.store(X + tl.arange(x + j, x + j + 4), 1.0)
+}
+
 end VeriTile.Tests.EqualLengths

@@ -5,6 +5,7 @@ Compute, reduction, and shape-view expansion helpers.
 -/
 
 import VeriTile.Triton.DSL.Expansion.Common
+import VeriTile.Triton.DSL.Expansion.PythonIndex
 import VeriTile.Triton.Core.SignedCast
 
 open Lean
@@ -221,9 +222,9 @@ def negativeLiteralBesideUnsigned (env : Env) (otherStx : TSyntax `tritonExpr) (
       return ⟨← `(Op.constNat $wrapped), .nat, SInfo.scalar, none, none⟩
   | none => return e
 
-/-- One operand of Python arithmetic over a `tl.static_range` index: its
-double-precision term, whether it is a float, and whether it depends on the
-index. -/
+/-- One operand of Python arithmetic over the index of a kept `tl.static_range`
+loop: its double-precision term, whether it is a float, and whether it depends
+on the index. -/
 partial def pythonOperand? (env : Env) : TSyntax `tritonExpr → EOut → Option (TSyntax `term × Bool × Bool)
   | `(tritonExpr| ($inner:tritonExpr)), e => pythonOperand? env inner e
   | stx, e =>
@@ -240,17 +241,19 @@ partial def pythonOperand? (env : Env) : TSyntax `tritonExpr → EOut → Option
           match e.term with
           | `(Op.const $_) => some (e.term, Bool.false, Bool.false)
           | _ => none
-      | `(tritonExpr| $i:ident) =>
-          if e.dtype == .nat && envIsPythonIndex env i.getId.toString then
-            some (Syntax.mkApp (mkCIdent ``Op.natToReal) #[e.term], Bool.false, Bool.true)
+      | _ =>
+          let index := indexExpression env stx
+          let named := namedPythonInteger env stx && (namedConstant? stx).isSome
+          if !index && !named then none
+          else if e.dtype == .nat then some (Syntax.mkApp (mkCIdent ``Op.natToReal) #[e.term], Bool.false, index)
+          else if e.dtype == .int then some (Syntax.mkApp (mkCIdent ``Op.intToReal) #[e.term], Bool.false, index)
           else none
-      | _ => none
-
-/-- Whether `stx` is the index of a `tl.static_range` loop. -/
-partial def pythonIndexSyntax (env : Env) : TSyntax `tritonExpr → Bool
-  | `(tritonExpr| ($inner:tritonExpr)) => pythonIndexSyntax env inner
-  | `(tritonExpr| $i:ident) => envIsPythonIndex env i.getId.toString
-  | _ => Bool.false
+where
+  /-- A constexpr name of the kernel. -/
+  namedConstant? : TSyntax `tritonExpr → Option Unit
+    | `(tritonExpr| $i:ident) => if env.any (·.1 == integerConstantKey i.getId.toString) then some () else none
+    | `(tritonExpr| $(($_:ident : Int))) => some ()
+    | _ => none
 
 def pythonIndexArith (env : Env) (op : TSyntax `term) (a : TSyntax `tritonExpr) (a' : EOut)
     (b : TSyntax `tritonExpr) (b' : EOut) : MacroM (Option EOut) := do
@@ -1161,20 +1164,21 @@ partial def expandBoolNot (expandExpr : ExprExpander) (env : Env) (ctx : String)
   pure ⟨← `(Op.boolNot $a'.term), .bool, a'.shape, none, none⟩
 
 /-- A Python integer literal compared with a signed integer keeps that
-integer interpretation. Floating literals remain floating; unsupported wider
-literals fail rather than silently truncating to the retained source width. -/
+integer interpretation, whatever the width of the other side: Triton compares in
+the first of int32 and int64 that holds both. A literal above int64 is uint64
+there, and the comparison unsigned. Floating literals remain floating. -/
 private partial def comparisonIntegerLiteral (dtype : DInfo)
     (literalSyntax : TSyntax `tritonExpr) (fallback : EOut) : MacroM EOut := do
-  let width := match dtype with
-    | .int => 64 | .int32 => 32 | .int8 => 8 | _ => 0
-  if width==0 || fallback.dtype != .real then return fallback
+  unless [DInfo.int, .int32, .int8].contains dtype && fallback.dtype == .real do return fallback
+  let outside {α : Type} : MacroM α := Macro.throwErrorAt literalSyntax
+    "comparison: a literal that does not fit int64 beside a signed integer is not modeled"
   match literalSyntax with
   | `(tritonExpr| ($inner:tritonExpr)) => comparisonIntegerLiteral dtype inner fallback
   | `(tritonExpr| $n:num) =>
-      unless n.getNat<2^(width-1) do Macro.throwError "comparison literal exceeds retained signed width"
+      unless n.getNat < 2 ^ 63 do outside
       return ⟨← `(Op.constInt $n),dtype,SInfo.scalar,none,none⟩
   | `(tritonExpr| -$n:num) =>
-      unless n.getNat≤2^(width-1) do Macro.throwError "comparison literal exceeds retained signed width"
+      unless n.getNat ≤ 2 ^ 63 do outside
       return ⟨← `(Op.constInt (-($n : Int))),dtype,SInfo.scalar,none,none⟩
   | _ => return fallback
 
@@ -2708,7 +2712,7 @@ partial def expandFlip (expandExpr : ExprExpander) (env : Env)
        toString dims.length)
   -- Triton splits the axis into axes of length 2. A tensor with one axis of
   -- length 1 has none left, and `tl.flip` does not compile.
-  if e'.shape.eq (.dims [← `(1)]) then
+  if (match e'.shape with | .dims [length] => termIsOne length | _ => Bool.false) then
     Macro.throwErrorAt e "tl.flip: Triton rejects a tensor with one element and one axis"
   let axisIdx : Nat := (if dimArg < 0 then dimArg + rank else dimArg).toNat
   let shape ← e'.shape.term

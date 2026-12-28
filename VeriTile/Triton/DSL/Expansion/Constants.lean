@@ -94,7 +94,11 @@ partial def number? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) : 
   | `(tritonExpr| $x:scientific) => return some {term := ⟨x.raw⟩, kind := .real}
   | `(tritonExpr| $i:ident) =>
       return (kinds.lookup i.getId.toString).map fun kind => {term := ⟨i.raw⟩, kind, named := Bool.true}
-  | `(tritonExpr| $(($t:ident : Int))) => return some {term := t, kind := .int, named := Bool.true}
+  -- A name of type `Int`, or a number that was evaluated before. A runtime
+  -- argument of the call is a tensor and no such number.
+  | `(tritonExpr| $(($t:term : Int))) =>
+      if mentionsCallValue t then return none
+      return some {term := t, kind := .int, named := Bool.true}
   | `(tritonExpr| $(($t:ident : ℝ))) => return some {term := t, kind := .real, named := Bool.true}
   | `(tritonExpr| ($e:tritonExpr)) => number? kinds e
   | `(tritonExpr| -$e:tritonExpr) =>
@@ -125,10 +129,9 @@ bare name is a `Nat` to the rest of the expansion. A Lean term in `$( … )` is
 no kernel expression and stays as it is. -/
 partial def evaluate (kinds : List (String × Kind)) (raw : Syntax) : MacroM Syntax := do
   let parts (args : Array Syntax) : MacroM (Array Syntax) := do
-    if args.any fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "$(" then return args
     let mut out := #[]
     for i in [0:args.size] do
-      out := out.push (← if isLabel args i then pure args[i]! else evaluate kinds args[i]!)
+      out := out.push (← if isLabel args i || isLeanTerm args i then pure args[i]! else evaluate kinds args[i]!)
     return out
   let e : TSyntax `tritonExpr := ⟨raw⟩
   if let some x ← number? kinds e then

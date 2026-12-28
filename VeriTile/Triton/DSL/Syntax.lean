@@ -664,7 +664,8 @@ syntax "tl.static_assert(" tritonExpr ("," str)? ")" : tritonStmt
 syntax "tl.device_assert(" tritonExpr ("," str)? ("," &"mask" "=" tritonExpr)? ")" : tritonStmt
 syntax "tl.assume(" tritonExpr ")" : tritonStmt
 syntax "tl.device_print(" str (atomic("," tritonExpr notFollowedBy("=")))* ("," &"hex" "=" ident)? ")" : tritonStmt
-syntax (name := tritonReturn) "return" : tritonStmt
+/-- `return`, also written `return None`. -/
+syntax (name := tritonReturn) "return" (&"None")? : tritonStmt
 syntax "tl.for " ident " in " "$(" term ")" " { " tritonStmt* " }" : tritonStmt
 syntax "tl.for " ident " in " num " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "range(" tritonExpr ")" " { " tritonStmt* " }" : tritonStmt
