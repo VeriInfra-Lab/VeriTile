@@ -352,6 +352,37 @@ def divisionInUnvisitedPath (L : RegionName) (n : Nat) : ComputeKernel := triton
       tl.store(L + 1, 5 // 0)
 }
 
+/-- Triton reads the operands of `and` and `or` up to the first one that decides. -/
+def divisionAfterDecision (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if A > 0 and 0 and 5 // 0:
+      tl.store(L, 1)
+  if 1 or A == 5 // 0:
+      tl.store(L, 2)
+}
+
+/-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
+#guard_msgs (error) in
+def divisionBeforeDecision (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  for i in tl.static_range(2):
+      if A == 5 // i and i:
+          tl.store(L, 1)
+}
+
+/-- error: Triton reads this operand, which divides by zero or shifts by a negative count, for some values of the constexpr names before it only; the DSL reads every operand -/
+#guard_msgs (error) in
+def divisionAfterName (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  if n > 3 and 5 // 0 > 1:
+      tl.store(L, 1)
+}
+
+/-- error: Triton reads this condition, which divides by zero or shifts by a negative count, for some values of the constexpr names only; the DSL knows its value and keeps no operand of it -/
+#guard_msgs (error) in
+def divisionInKnownCondition (L : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if n > 3:
+      if A == 5 // 0 and 0:
+          tl.store(L, 1)
+}
+
 /-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
 #guard_msgs (error) in
 def divisionInVisitedPath (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {

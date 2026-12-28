@@ -402,15 +402,6 @@ Register bindings shadow these parameters, so facts are only consulted while
 the corresponding name is absent from the register environment. -/
 abbrev StaticBoolFacts := List ((Name × Option String) × Bool)
 
-/-- Whether Triton knows the condition when it compiles, for some values of the
-constexpr names in it, and then visits one path only. -/
-private partial def mayBeKnown (env : Env) (cond : TSyntax `tritonExpr) : Bool :=
-  staticConditionSyntax env cond || match cond with
-    | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| not $e:tritonExpr) => mayBeKnown env e
-    | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
-        mayBeKnown env a || mayBeKnown env b
-    | _ => Bool.false
-
 /-- The fact of a path that Triton may not visit. -/
 private def unvisitedPath : Name × Option String := (.mkSimple "a path that Triton may not visit", none)
 
@@ -8416,6 +8407,13 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
       -- (`Returns.needsCheck`). There a `return` only ends its suite.
       let checking := env.any (·.1 == Returns.checkKey)
       rejectFloatConditions env st.raw
+      -- Triton reads the condition before it chooses a path. In a path that it
+      -- may not visit such a number has no value.
+      let visited := !facts.any (·.1 == unvisitedPath)
+      if st.raw.getNumArgs ≥ 2 && st.raw[0].isAtom &&
+          ["if", "tl.if"].contains st.raw[0].getAtomVal.trimAscii.toString then
+        if visited then rejectZeroDivision env st.raw[1]
+        rejectDroppedDivision env st.raw[1]
       if Returns.ends st.raw && (← ifReturnCond? st).isNone then
         if !checking && (← Returns.paths (st :: rest) 1) > Returns.maxPaths then
           Macro.throwErrorAt st "`return`: the paths through this kernel that go on after an `if` with a \
@@ -8872,8 +8870,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- made a tensor.
           let pointer (name : String) : Bool := (pointerType? env name).isSome
           rejectNonrepresentableInteger env pointer st.raw
-          -- In a path that Triton may not visit such a number has no value.
-          unless facts.any (·.1 == unvisitedPath) do rejectZeroDivision env st.raw
+          if visited then rejectZeroDivision env st.raw
+          rejectDroppedDivision env st.raw
           checkIndexNumbers env pointer st.raw
           let loopBody? := loopSuite? st.raw
           if let some (whileLoop, body) := loopBody? then
