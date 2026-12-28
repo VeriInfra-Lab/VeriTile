@@ -44,4 +44,25 @@ example (s : BlockState) (body : List Stmt) :
     stepForRangeIntAux "j" 0 4 0 body s = none := by
   simp
 
+/-! The index of a loop may have the name of an earlier variable, and the body
+may assign it. -/
+
+def shadowsVariable (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  j = tl.cast(1, tl.int32)
+  for j in tl.static_range(2):
+    j = 5
+  tl.store(L, 1)
+}
+
+def shadowsInRange (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
+  j = tl.load(I)
+  for j in range(4):
+    j = j - 5
+    tl.store(L + 20 + j, j)
+  j = 1
+  for i in range(2):
+    j = j - 3
+  tl.store(L, j)
+}
+
 end VeriTile.Tests.LoopIndexAfterLoop

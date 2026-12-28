@@ -106,10 +106,6 @@ example (L : RegionName) (N : Nat) : ComputeKernel := triton (L : *i64, N : u32 
       tl.store(L + i, 1)
 }
 
-/--
-error: range: the bounds give the index an unsigned type, which Triton compares as a signed number; the DSL reads such a loop only with a start that is a nonnegative constant and a step that is a positive one. Convert the unsigned bound with .to(tl.int32) or .to(tl.int64)
--/
-#guard_msgs in
 example (L : RegionName) (N : Nat) : ComputeKernel := triton (L : *i64, N : u32 := N) {
   w = 0
   for i in range(-3, N):

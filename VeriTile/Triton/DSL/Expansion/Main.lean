@@ -558,6 +558,20 @@ def rejectConstexprRedefinition (env : Env) (st : TSyntax `tritonStmt) : MacroM 
 /-- The fact that a loop's own index is assigned a signed value in its body. -/
 def loopIndexRetypedPrefix : String := "loop index retyped: "
 
+/-- The fact that the loop which that fact is about has ended. -/
+def loopIndexEndedPrefix : String := "loop index ended: "
+
+/-- Whether the kernel is inside a loop over `name` whose body assigns the index
+a signed value. -/
+def envIndexRetyped (env : Env) (name : String) : Bool :=
+  (env.find? fun entry => entry.1 == loopIndexRetypedPrefix ++ name || entry.1 == loopIndexEndedPrefix ++ name).any
+    (·.1 == loopIndexRetypedPrefix ++ name)
+
+/-- Whether `loop` is a loop over the index `name`. -/
+def bindsIndex (loop : Syntax) (name : String) : Bool :=
+  loop[1].isIdent && loop[1].getId.toString == name && loop[0].isAtom &&
+    ["for", "tl.for", "tl.static_range"].contains loop[0].getAtomVal.trimAscii.toString
+
 /-- The message of the internal exception a runtime `if` raises when one path
 assigns a signed int32 value to a variable that is a natural int32 value
 before the `if` and the other path leaves it alone. `expandStmts` converts the
@@ -620,12 +634,13 @@ def rejectBoolBlockPointer (env : Env) (base : TSyntax `tritonExpr) : MacroM Uni
       which the DSL does not support; use tl.load and tl.store with an offset, or declare the argument *i8"
 
 /-- Whether a register holds a variable of the author: one written in the
-kernel, or a component of a tuple variable (`tupleSlot`). -/
+kernel or in a helper function, or a component of a tuple variable
+(`tupleSlot`). -/
 def isAuthorVariable (name : String) : Bool :=
-  !name.startsWith "__" || (ErrorText.tupleComponent? name).isSome
+  !name.startsWith "__" || name.startsWith "__veritile_statement_jit_" || (ErrorText.tupleComponent? name).isSome
 
 /-- A variable as its author reads it. -/
-def variableShown (name : String) : String := s!"`{(ErrorText.tupleComponent? name).getD name}`"
+def variableShown (name : String) : String := s!"`{(ErrorText.tupleComponent? name).getD (ErrorText.helperLocal name)}`"
 
 mutual
 
@@ -1602,7 +1617,7 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
           if carrier before.2.1 == .nat && carrier binding.2.1 == .int && sameWidth &&
               bindingTypesAgree (lift (before.1, .int, before.2.2.1, before.2.2.2)) (lift binding) then
             -- The index is bound anew by each iteration.
-            if entry.any (fun e => e.1 == loopIndexRetypedPrefix ++ name) then continue
+            if envIndexRetyped entry name then continue
             throw (Macro.Exception.error Syntax.missing (loopSignedCarryPrefix ++ name))
           if carrier before.2.1 == .int && carrier binding.2.1 == .nat && sameWidth &&
               (variableIntegerType? exit name).any (·.1) &&
@@ -1612,6 +1627,23 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
               bindingTypesAgree (lift before) (lift binding) do
             Macro.throwError ("loop: " ++ variableShown name ++ " enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop")
       | none => pure ()
+
+/-- `z = z0` at the end of a loop body, where `z0` holds the value of `z` before
+the loop (`LoopCarries`): the body leaves `z` with the type it had there. -/
+partial def checkRestored (env : Env) (st : TSyntax `tritonStmt) : MacroM Unit := do
+  let `(tritonStmt| $variable':ident = $first:ident) := st | return
+  let (name, first) := (variable'.getId.toString, first.getId.toString)
+  unless first.startsWith RangeForms.loopEntryPrefix do return
+  let entry : Env := env.filterMap fun (key, fact) =>
+    if key == first then some (name, fact)
+    else if key.endsWith (": " ++ first) then some ((key.dropEnd first.length).toString ++ name, fact)
+    else none
+  let own : Env := env.filter fun fact => fact.1 == name || fact.1.endsWith (": " ++ name)
+  try checkLoopCarried entry (own ++ entry)
+  catch
+    -- The register that holds one Triton type may differ.
+    | .error at' message => unless message.startsWith "__loop_" do throw (.error at' message)
+    | other => throw other
 
 private partial def staticBoolAtom? (env : Env) (cond : TSyntax `tritonExpr) :
     Option ((Name × Option String) × Bool) :=
@@ -6337,33 +6369,17 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         match rest.foldl join first with
         | (some width, _) => markUnsigned width indexEnv
         | (none, width) => markWideIndex (width == 64) (markTensorIndex indexEnv)
-  -- The types of an index that the DSL does not read: an unsigned one that
-  -- does not count up from a constant, and the type of three int8 or three
-  -- int16 tensors.
+  -- The type that Triton gives a bound of `range` once it is a tensor.
+  let boundType (bound : TSyntax `tritonExpr) : Option IntegerType :=
+    (integerType? env bound).map (·.asTensor bound)
+  -- The type of an index that the DSL does not read: that of three tensors of
+  -- 8 or 16 bits.
   let rejectIndexType (bounds : List (TSyntax `tritonExpr)) : MacroM Unit := do
-    -- Triton extends a signed bound to an unsigned index type with zeros and
-    -- compares the bits of the index as a signed number: only a loop up from a
-    -- constant counts what its bounds say.
-    let types := bounds.map fun bound => (integerType? env bound).map (·.asTensor bound)
-    let index? := match types with
-      | first :: rest => rest.foldl (init := first) fun a b => do promoteTensorTypes (← a) (← b)
-      | [] => none
-    if let some (.tensor Bool.false _) := index? then
-      let counts (e : TSyntax `tritonExpr) (least : Int) : Bool := match writtenIntegerValue? e with
-        | some value => least ≤ value
-        | none => match e with
-          | `(tritonExpr| $i:ident) => !env.any (·.1 == i.getId.toString)
-          | `(tritonExpr| $($n:num)) => least ≤ n.getNat
-          | `(tritonExpr| $($t:term)) => !mentionsCallValue t
-          | _ => Bool.false
-      unless (bounds[0]?.any (counts · 0)) && (bounds.drop 2).all (counts · 1) do
-        Macro.throwErrorAt stx "range: the bounds give the index an unsigned type, which Triton compares as a signed \
-          number; the DSL reads such a loop only with a start that is a nonnegative constant and a step that is a \
-          positive one. Convert the unsigned bound with .to(tl.int32) or .to(tl.int64)"
-    let widths := bounds.map fun bound =>
-      signedWidthIn env bound
-    if widths.all (·.any (· < 32)) then
-      Macro.throwErrorAt stx "range: with three int8 or int16 tensors Triton gives the index \
+    let narrow (bound : TSyntax `tritonExpr) : Bool := match boundType bound with
+      | some (.tensor _ width) => width < 32
+      | _ => (signedWidthIn env bound).any (· < 32)
+    if bounds.all narrow then
+      Macro.throwErrorAt stx "range: with three tensors of 8 or 16 bits Triton gives the index \
         that narrow type, which is not modeled; convert a bound with .to(tl.int32)"
   -- The two paths of an `if`. When the condition is a runtime value, a
   -- variable that is a natural int32 value on one path and a signed int32
@@ -6421,17 +6437,11 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   -- constant of the kernel, arithmetic on these).
   let tensorRangeStep (step : TSyntax `tritonExpr) : Bool := !pythonIntegerSyntax env step
   let expandSignedRange (i : Ident) (start stop stride : TSyntax `tritonExpr)
-      (stmts : TSyntaxArray `tritonStmt) (tensorStep : Bool := Bool.false) :
+      (stmts : TSyntaxArray `tritonStmt) (tensorStep : Bool := Bool.false) (indexWidth? : Option Nat := none) (env : Env := env) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     let nameLit ← identAsStr i
-    -- An unsigned bound beside a wider signed one has the same value there.
-    let bound (e : TSyntax `tritonExpr) : MacroM EOut := do
-      match integerType? env e with
-      | some (.tensor Bool.false width) =>
-          expandIntExpectedExpr env (← if width < 64 then `(tritonExpr| tl.cast($e, tl.int64)) else pure e)
-      | _ => expandIntExpectedExpr env e
-    let start' ← bound start
-    let stop' ← bound stop
+    let start' ← expandIntExpectedExpr env start
+    let stop' ← expandIntExpectedExpr env stop
     -- A step written as a positive constant in a signed type needs no guard.
     let positiveConstant := match stride with
       | `(tritonExpr| tl.cast($value:tritonExpr, $_:tritonDType)) =>
@@ -6440,6 +6450,12 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
           | _ => Bool.false
       | _ => Bool.false
     let tensorStep := tensorStep && !positiveConstant
+    let computedStride : MacroM EOut := do
+      unless tensorStep do return ← expandNatExpectedExpr env stride
+      let narrow := (signedWidthIn env stride).any (· < 32)
+      let integer ← expandIntExpectedExpr env
+        (← if narrow then `(tritonExpr| tl.cast($stride:tritonExpr, tl.int32)) else pure stride)
+      return ⟨← `(Op.castIntToNat $integer.term),.nat,integer.shape,none,none⟩
     let stride' ← match stride with
       | `(tritonExpr| tl.cast($value:tritonExpr, $dtype:tritonDType)) => do
         let number := match value with
@@ -6452,12 +6468,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
             Macro.throwErrorAt stride "signed range requires a positive representable constant step"
           let integer ← expandIntExpectedExpr env stride
           pure ⟨← `(Op.castIntToNat $integer.term),.nat,integer.shape,none,none⟩
-        | _,_ => expandNatExpectedExpr env stride
-      | _ =>
-        if tensorStep then
-          let integer ← expandIntExpectedExpr env stride
-          pure ⟨← `(Op.castIntToNat $integer.term),.nat,integer.shape,none,none⟩
-        else expandNatExpectedExpr env stride
+        | _,_ => computedStride
+      | _ => computedStride
     withRef start <| ensureShape SInfo.scalar start'.shape "signed range start"
     withRef stop <| ensureShape SInfo.scalar stop'.shape "signed range stop"
     withRef stride <| ensureShape SInfo.scalar stride'.shape "signed range stride"
@@ -6467,8 +6479,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let boundWidths := [start, stop, stride].map fun bound =>
       (signedWidthIn env bound,
         pythonIntegerSyntax env bound)
-    let bodyEnv :=
-      if boundWidths.any (·.1 == some 64) then markSigned 64 bodyEnv else markSigned 32 bodyEnv
+    let wide := if boundWidths.any (·.1 == some 64) then 64 else 32
+    let bodyEnv := markSigned (indexWidth?.getD wide) bodyEnv
     let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
       expandStmts bodyEnv pinned intPinned fpSource facts stmts.toList
     checkLoopCarried bodyEnv loopExitEnv
@@ -6485,7 +6497,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   -- `range(start, stop, -step)`: the index counts down from `start` while it
   -- is above `stop`. `negatedStop` says the stop was written `-stop`.
   let expandReverseRange (i : Ident) (start stop step : TSyntax `tritonExpr) (negatedStop : Bool)
-      (stmts : TSyntaxArray `tritonStmt) :
+      (stmts : TSyntaxArray `tritonStmt) (indexWidth? : Option Nat := none) (env : Env := env) :
       MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
     let nameLit ← identAsStr i
     let name := i.getId.toString
@@ -6500,7 +6512,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     -- Triton gives the index the promoted type of the bounds.
     let wide := [start, stop, step].any fun bound =>
       signedWidthIn env bound == some 64
-    let bodyEnv := markSigned (if wide then 64 else 32)
+    let bodyEnv := markSigned (indexWidth?.getD (if wide then 64 else 32))
       ((name, DInfo.int, SInfo.scalar, none) ::
         (revName, DInfo.int, SInfo.scalar, none) :: env)
     let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
@@ -6523,6 +6535,88 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     let computeLoop ← `(ComputeStmt.forRangeInt $revNameLit $lower $upper $step'.term
             [$computeIdxAssign, $computeBody,*])
     pure (loop, computeLoop, env, bodyHasCompute)
+  -- A natural number that Python knows.
+  let knownNatural (e : TSyntax `tritonExpr) : MacroM Bool := match writtenIntegerValue? e with
+    | some value => pure (decide (0 ≤ value))
+    | none => if !pythonIntegerSyntax env e then pure Bool.false else
+        try
+          let natural ← expandNatExpectedExpr env e
+          -- A signed constexpr is a natural number under a condition.
+          return (natural.term.raw.find? fun part =>
+            part.isIdent && (part.getId.eraseMacroScopes.toString.splitOn "intRequire").length > 1).isNone
+        catch _ => pure Bool.false
+  -- A bound of `range` as the signed number that Triton compares. Triton casts
+  -- each bound to the type of the index with the sign of that type, whatever
+  -- the sign of the bound: a uint8 bound beside int32 is sign-extended, and an
+  -- int32 bound beside uint64 is extended with zeros. The loop then compares
+  -- the bits as signed numbers.
+  let comparedBound (signed : Bool) (width : Nat) (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+    let some (.tensor boundSigned boundWidth) := boundType e | return e
+    let sameBits := signed || boundWidth == width
+    if let some value := writtenIntegerValue? e then
+      let bits := value % (2 ^ boundWidth : Int)
+      let read := if sameBits && bits ≥ (2 ^ (boundWidth - 1) : Int) then bits - 2 ^ boundWidth else bits
+      if read == value then return e
+      let magnitude := Syntax.mkNumLit (toString read.natAbs)
+      return ← if read < 0 then `(tritonExpr| -$magnitude:num) else `(tritonExpr| $magnitude:num)
+    if (sameBits && pythonIntegerSyntax env e) || (← knownNatural e) then return e
+    match sameBits, boundSigned, boundWidth with
+    | Bool.true, Bool.true, _ => return e
+    | Bool.true, Bool.false, 8 => `(tritonExpr| tl.cast(tl.cast($e:tritonExpr, tl.int8), tl.int32))
+    | Bool.true, Bool.false, 16 => `(tritonExpr| tl.cast(tl.cast($e:tritonExpr, tl.int16), tl.int32))
+    | Bool.true, Bool.false, 32 => `(tritonExpr| tl.cast($e:tritonExpr, tl.int32))
+    | Bool.true, Bool.false, _ | Bool.false, Bool.false, _ => `(tritonExpr| tl.cast($e:tritonExpr, tl.int64))
+    | Bool.false, Bool.true, 8 => `(tritonExpr| tl.cast(tl.cast($e:tritonExpr, tl.uint8), tl.int64))
+    | Bool.false, Bool.true, 16 => `(tritonExpr| tl.cast(tl.cast($e:tritonExpr, tl.uint16), tl.int64))
+    | Bool.false, Bool.true, _ => `(tritonExpr| tl.cast(tl.cast($e:tritonExpr, tl.uint32), tl.int64))
+  -- The loop over `range(start, stop, step)` where a bound is unsigned, and
+  -- `none` where every bound is signed. `descending` says that the step is the
+  -- constexpr `-step`.
+  let expandUnsignedRange? (i : Ident) (start stop step : TSyntax `tritonExpr) (descending : Bool)
+      (stmts : TSyntaxArray `tritonStmt) :
+      MacroM (Option (TSyntax `term × TSyntax `term × Env × Bool)) := do
+    let types := [start, stop, step].map boundType
+    unless types.any (fun type => type matches some (.tensor Bool.false _)) do return none
+    let index? := match types with
+      | first :: rest => rest.foldl (init := first) fun a b => do promoteTensorTypes (← a) (← b)
+      | [] => none
+    let some (.tensor signed width) := index?
+      | Macro.throwErrorAt stx "range: a bound is unsigned and the DSL does not know the type of another one, which \
+          decides how Triton extends it; convert the bounds with .to(tl.int32) or .to(tl.int64)"
+    let start' ← comparedBound signed width start
+    let stop' ← comparedBound signed width stop
+    let step' ← comparedBound signed width step
+    if (writtenIntegerValue? step').any (· ≤ 0) then
+      Macro.throwErrorAt step "range: this step is not a positive number in the type that Triton gives the index, and \
+        the loop does not end"
+    if signed then
+      if descending then return some (← expandReverseRange i start' stop' step' Bool.false stmts (some width))
+      return some (← expandSignedRange i start' stop' step' stmts (tensorRangeStep step) (some width))
+    if !descending && (← knownNatural start') && (← knownNatural step') then
+      let nameLit ← identAsStr i
+      let first ← expandNatExpectedExpr env start'
+      let last ← expandIntExpectedExpr env stop'
+      let stride ← expandNatExpectedExpr env step'
+      withRef stop <| ensureShape SInfo.scalar last.shape "range stop"
+      let last ← `(Op.castIntToNat $last.term)
+      let bodyEnv := markUnsigned width ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: env)
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
+        expandStmts bodyEnv pinned intPinned fpSource facts stmts.toList
+      checkLoopCarried bodyEnv loopExitEnv
+      return some (← `(Stmt.forRangeDyn $nameLit $first.term $last $stride.term [$algBody,*]),
+        ← `(ComputeStmt.forRangeDyn $nameLit $first.term $last $stride.term [$computeBody,*]),
+        env, bodyHasCompute)
+    -- Any other loop counts the signed numbers, and its body starts with the
+    -- index in its own type.
+    let counter := mkIdent (Name.mkSimple ("__range_" ++ i.getId.toString))
+    let index ← if width == 64 then `(tritonStmt| $i:ident = tl.cast($counter:ident, tl.uint64))
+      else `(tritonStmt| $i:ident = tl.cast($counter:ident, tl.uint32))
+    let body := #[index] ++ stmts
+    let outside := env.filter (·.1 != i.getId.toString)
+    let (alg, compute, _, hasCompute) ←
+      if descending then expandReverseRange counter start' stop' step' Bool.false body (some width) outside
+      else expandSignedRange counter start' stop' step' body (tensorRangeStep step) (some width) outside
+    return some (alg, compute, env, hasCompute)
   -- `sem` and `scope` choose the memory ordering and do not change a value.
   -- Triton 3.7.1 gives `tl.atomic_cas` no `mask`. `tl.atomic_xchg` has one.
   -- The value it returns on a masked-off lane is read from shared memory
@@ -8188,6 +8282,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range($stop:tritonExpr) { $stmts:tritonStmt* }) => do
       let startExpr ← `(tritonExpr| 0)
+      if let some loop ← expandUnsignedRange? i startExpr stop (← `(tritonExpr| 1)) Bool.false stmts then return loop
       if ← signedBounds startExpr stop then
         return ← expandSignedRange i startExpr stop (← `(tritonExpr| 1)) stmts
       let nameLit ← identAsStr i
@@ -8217,7 +8312,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       pure (← `(Stmt.forRange $nameLit $start $stop $step [$algBody,*]),
         ← `(ComputeStmt.forRange $nameLit $start $stop $step [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr) { $stmts:tritonStmt* }) => do
-      rejectIndexType [start, stop, (← `(tritonExpr| 1))]
+      if let some loop ← expandUnsignedRange? i start stop (← `(tritonExpr| 1)) Bool.false stmts then return loop
       if ← signedBounds start stop then
         return ← expandSignedRange i start stop (← `(tritonExpr| 1)) stmts
       -- A bound that is a signed value and not a natural number.
@@ -8243,19 +8338,26 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   -- Triton counts down only for a step that is a negative Python integer.
   -- `-t` for a tensor `t` is a tensor: the loop counts up by it.
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, -$stop:tritonExpr, -$step:tritonExpr) { $stmts:tritonStmt* }) => do
-      rejectIndexType [start, (← `(tritonExpr| -$stop)), (← `(tritonExpr| -$step))]
+      let negated ← `(tritonExpr| -$stop)
+      let counted ← if tensorRangeStep step then `(tritonExpr| -$step) else pure step
+      rejectIndexType [start, negated, counted]
+      if let some loop ← expandUnsignedRange? i start negated counted (!tensorRangeStep step) stmts then return loop
       if tensorRangeStep step then
         return ← expandSignedRange i start (← `(tritonExpr| -$stop)) (← `(tritonExpr| -$step)) stmts Bool.true
       expandReverseRange i start stop step Bool.true stmts
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, -$step:tritonExpr) { $stmts:tritonStmt* }) => do
-      rejectIndexType [start, stop, (← `(tritonExpr| -$step))]
+      let counted ← if tensorRangeStep step then `(tritonExpr| -$step) else pure step
+      rejectIndexType [start, stop, counted]
+      if let some loop ← expandUnsignedRange? i start stop counted (!tensorRangeStep step) stmts then return loop
       if tensorRangeStep step then
         return ← expandSignedRange i start stop (← `(tritonExpr| -$step)) stmts Bool.true
       expandReverseRange i start stop step Bool.false stmts
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, $step:tritonExpr) { $stmts:tritonStmt* }) => do
       rejectIndexType [start, stop, step]
+      if let some loop ← expandUnsignedRange? i start stop step Bool.false stmts then return loop
       -- A tensor step that is not a natural-number value: a signed tensor.
-      let signedStep ← if tensorRangeStep step then
+      let signedStep ← if (signedWidthIn env step).any (· < 32) then pure Bool.true
+        else if tensorRangeStep step then
           try discard <| expandNatExpectedExpr env step; pure Bool.false
           catch _ => pure Bool.true
         else pure Bool.false
@@ -8547,6 +8649,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           return ← expandStmts env pinned intPinned fpSource facts (statements ++ rest)
         checkPointerTypes env st.raw
       rejectConstexprRedefinition env st
+      withRef st <| checkRestored env st
       -- `first` changes the register of `name` and is no statement of the
       -- kernel: the index of an unrolled loop stays a constexpr in Triton.
       let withRetyped (env : Env) (name : String) (first : TSyntax `tritonStmt) :
@@ -8585,7 +8688,9 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
         if let some message := natural then
           return ← expandStmts env pinned intPinned fpSource facts ((← withNaturalValue message) :: rest)
         if let some name := carried then
-          unless env.any (fun e => e.1 == name) do
+          -- The index is no variable that the loop carries, also where an
+          -- earlier variable has its name.
+          unless env.any (fun e => e.1 == name) && !bindsIndex st.raw name do
             return ← expandStmts ((loopIndexRetypedPrefix ++ name, DInfo.nat, SInfo.scalar, none) :: env)
               pinned intPinned fpSource facts (st :: rest)
           let x := mkIdent (Name.mkSimple name)
@@ -9047,7 +9152,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ← match expanded with
             | .inl result => pure result
             | .inr (loop, name) =>
-                if loop && !entryEnv.any (fun e => e.1 == name) then
+                if loop && (!entryEnv.any (fun e => e.1 == name) || bindsIndex st.raw name) then
                   return ← expandStmts ((loopIndexRetypedPrefix ++ name, DInfo.nat, SInfo.scalar, none) :: entryEnv)
                     pinned intPinned fpSource facts (st :: rest)
                 let x := mkIdent (Name.mkSimple name)
@@ -9109,6 +9214,13 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                     | _ => nextEnv
                 else nextEnv
             | none => nextEnv
+          let nextEnv := match st.raw[1] with
+            | .ident _ _ index _ =>
+                let index := index.toString
+                if bindsIndex st.raw index && envIndexRetyped nextEnv index then
+                  (loopIndexEndedPrefix ++ index, DInfo.nat, SInfo.scalar, none) :: nextEnv
+                else nextEnv
+            | _ => nextEnv
           -- After a `range` loop its index name is undefined in Triton.
           let nextEnv :=
             let raw := st.raw

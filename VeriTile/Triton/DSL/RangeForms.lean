@@ -89,6 +89,10 @@ def literalCount (start stop step : Int) : Nat :=
 /-- The most iterations of a `tl.static_range` loop that are written out. -/
 def maxIterations : Nat := 64
 
+/-- The start of the name of a variable that holds what another one had before
+a loop (`LoopCarries`). -/
+def loopEntryPrefix : String := "__before_loop_"
+
 /-- The iterations of an unrolled loop one after another. The index is a Python
 integer in each, not a tensor; the literal carries the mark that says so.
 

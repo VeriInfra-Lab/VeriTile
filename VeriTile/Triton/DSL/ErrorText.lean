@@ -47,10 +47,20 @@ def tupleComponent? (register : String) : Option String := do
   | index :: rest@(_ :: _) => some s!"{String.intercalate "_" rest.reverse}[{index}]"
   | _ => none
 
+/-- The variable of a helper function whose register is
+`__veritile_statement_jit_local_K_name`, as its author reads it. A register
+without the name of a variable is `…`. -/
+def helperLocal (register : String) : String :=
+  if !register.startsWith "__veritile_statement_jit_" then register
+  else match (register.drop "__veritile_statement_jit_local_".length).toString.splitOn "_" with
+    | _ :: rest@(_ :: _) => String.intercalate "_" rest
+    | _ => "…"
+
 /-- A name or word as the author wrote it: a pass spells `True` as Lean does and
 names the registers it adds. -/
 def authorWord (word : String) : String :=
   if word == "true" then "True" else if word == "false" then "False"
+  else if word.startsWith "__veritile_statement_jit_" then helperLocal word
   else if word.startsWith "__" then (tupleComponent? word).getD "…" else word
 
 /-- The words of a text by `authorWord`. -/

@@ -393,7 +393,7 @@ private partial def lowerTuples (used : List Name) (body : Array (TSyntax `trito
 
 private def expand (f : Function) (constants used : List Name)
     (arguments : Array (TSyntax `statementJitArgument)) (destinations : Array Ident) :
-    StateRefT Nat TermElabM (Array (TSyntax `tritonStmt)) := do
+    StateRefT Nat TermElabM (Array (TSyntax `tritonStmt) × List Name) := do
   unless destinations.size==f.results.size do throwError "JIT return arity does not match assignment"
   let mut args:List (Name × TSyntax `tritonExpr):=[]
   let mut keyword:=Bool.false
@@ -415,6 +415,8 @@ private def expand (f : Function) (constants used : List Name)
   unless args.length==f.parameters.length do throwError "missing JIT arguments"
   let mut bindings:List (Name × Syntax):=[]
   let mut numbers:List (Name × TSyntax `tritonExpr):=[]
+  -- The names that stand for a parameter or a result.
+  let mut boundary:List Name:=[]
   let mut result:=#[]
   -- Preserve Python's actual argument evaluation order, including keywords.
   for (name,value) in args do
@@ -428,7 +430,9 @@ private def expand (f : Function) (constants used : List Name)
       let localName ← fresh used
       if JitArguments.isConstant constants value.raw then
         numbers:=numbers++[(localName.getId,value)]
-      else result:=result.push (← `(tritonStmt| $localName:ident = $value:tritonExpr))
+      else
+        result:=result.push (← `(tritonStmt| $localName:ident = $value:tritonExpr))
+        boundary:=boundary++[localName.getId]
       bindings:=bindings++[(name,localName.raw)]
   let scope ← get
   for localName in f.locals do
@@ -447,7 +451,8 @@ private def expand (f : Function) (constants used : List Name)
     let destination:=destinations[i]!
     let value:=returned[i]!
     result:=result.push (← `(tritonStmt| $destination:ident = $value:ident))
-  return ← liftMacroM (JitArguments.place numbers result)
+  return (← liftMacroM (JitArguments.place constants numbers result),
+    boundary++returned.toList.map (·.getId))
 
 private partial def immutableArguments (constants : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let leaf:=match raw.getKind with | .str _ name=>name | _=>""
@@ -504,19 +509,12 @@ private partial def lowerElements (values : List (Name × Syntax)) (raw : Syntax
     | _=>raw
   else raw.setArgs (raw.getArgs.map (lowerElements values))
 
-def withoutBooleanNames (profile : CallSignature) (names : List String) : CallSignature :=
-  {profile with constexpr:=profile.constexpr.filter (fun name=>!names.contains name)}
-
-private partial def bindBooleans (values : List (Name × Syntax)) (raw : Syntax) : Syntax :=
-  if let `(tritonExpr| $id:ident) := raw then
-    if let some (_,value):=values.find? (·.1==id.getId.eraseMacroScopes) then value else raw
-  else raw.setArgs (raw.getArgs.map (bindBooleans values))
-
 private partial def expandNested (functions : List Function) (constants used : List Name)
     (body : Array (TSyntax `tritonStmt)) (next : Nat) :
-    TermElabM (Array (TSyntax `tritonStmt) × Nat) := do
+    TermElabM (Array (TSyntax `tritonStmt) × List Name × Nat) := do
   let mut next:=next
   let mut lowered:=#[]
+  let mut boundary:List Name:=[]
   for stmt in body do
     let call ← match stmt with
       | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $callee:ident($args:statementJitArgument,*)) =>
@@ -534,32 +532,36 @@ private partial def expandNested (functions : List Function) (constants used : L
       if let some f:=functions.find? (·.name==callee.getId.eraseMacroScopes) then
         for value in args do StatementJitFunctions.rejectNestedCall (functions.map (·.name)) value
         for destination in destinations do StatementJitFunctions.rejectNestedCall (functions.map (·.name)) destination
-        let (expanded,n) ← withRef stmt <| (expand f constants used args destinations).run next
+        let ((expanded,passed),n) ← withRef stmt <| (expand f constants used args destinations).run next
         next:=n
         lowered:=lowered++expanded
+        boundary:=boundary++passed
         continue
     let stmt ← match stmt with
       | `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* })=>do
         StatementJitFunctions.rejectNestedCall (functions.map (·.name)) condition
-        let (yes,n) ← expandNested functions constants used yes next
-        let (no,n') ← expandNested functions constants used no n
+        let (yes,passedYes,n) ← expandNested functions constants used yes next
+        let (no,passedNo,n') ← expandNested functions constants used no n
         next:=n'
+        boundary:=boundary++passedYes++passedNo
         `(tritonStmt| if $condition { $yes* } else { $no* })
       | `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* })=>do
         StatementJitFunctions.rejectNestedCall (functions.map (·.name)) condition
-        let (yes,n) ← expandNested functions constants used yes next
+        let (yes,passed,n) ← expandNested functions constants used yes next
         next:=n
+        boundary:=boundary++passed
         `(tritonStmt| if $condition { $yes* })
       | `(tritonStmt| for $counter:ident in range($lo:tritonExpr, $hi:tritonExpr, $step:tritonExpr) { $nested:tritonStmt* })=>do
         for bound in #[lo,hi,step] do StatementJitFunctions.rejectNestedCall (functions.map (·.name)) bound
-        let (nested,n) ← expandNested functions constants used nested next
+        let (nested,passed,n) ← expandNested functions constants used nested next
         next:=n
+        boundary:=boundary++passed
         `(tritonStmt| for $counter:ident in range($lo, $hi, $step) { $nested* })
       | _=>do
         StatementJitFunctions.rejectNestedCall (functions.map (·.name)) stmt
         pure stmt
     lowered:=lowered.push stmt
-  return (lowered,next)
+  return (lowered,boundary,next)
 
 @[term_elab StatementJitFunctions.withFunctions] def elaborateInvocation : TermElab := fun stx expected => do
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
@@ -595,7 +597,8 @@ private partial def expandNested (functions : List Function) (constants used : L
   for stmt in body do immutableArguments constants stmt
   let used:=occupied++ids stx++body.toList.flatMap (ids ∘ TSyntax.raw)++
     functions.flatMap (fun f=>f.parameters++f.locals)
-  let (expanded,_) ← expandNested functions constants used body 0
+  let known:=JitArguments.annotated (body.toList.map (·.raw))++constants
+  let (expanded,boundary,_) ← expandNested functions known used body 0
   let mut lowered:=expanded
   let queries:List Name:=(lowered.toList.flatMap (elementQueries ∘ TSyntax.raw)).eraseDups
   let mut elements:List (Name × Syntax):=[]
@@ -612,16 +615,6 @@ private partial def expandNested (functions : List Function) (constants used : L
         found:=Bool.true
     unless found do throwError "element dtype query needs an immutable statically typed pointer: {pointer}"
   lowered:=lowered.map fun stmt=>(⟨lowerElements elements stmt.raw⟩ : TSyntax `tritonStmt)
-  let mut booleans : List (Name × Syntax):=[]
-  for name in constants do
-    let value ← elabTerm (mkIdent name) none
-    if ← isDefEq (← inferType value) (mkConst ``Bool) then
-      let term : TSyntax `term:=⟨mkIdent name⟩
-      let expression ← liftMacroM `(tritonExpr| $(($term:term : Bool)))
-      booleans:=booleans++[(name,expression.raw)]
-  let names ← mkListLit (mkConst ``String) (booleans.map (mkStrLit ∘ Name.toString ∘ Prod.fst))
-  let selected ← exprToSyntax (← mkAppM ``withoutBooleanNames #[profile,names])
-  lowered:=lowered.map fun statement=>(⟨bindBooleans booleans statement.raw⟩ : TSyntax `tritonStmt)
   let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n"
     (lowered.toList.map (renderPython ·.raw))++"\n}")
   let mut callBindings : Array (TSyntax `tritonCallBinding):=#[]
@@ -640,9 +633,11 @@ private partial def expandNested (functions : List Function) (constants used : L
       let label:=quote name.getId.eraseMacroScopes.toString
       abiArguments:=abiArguments.push (← `(ScalarArgument.fp32 $label $value))
     else callBindings:=callBindings.push ⟨binding⟩
+  let selected : TSyntax `term:=⟨stx[1]⟩
   let base ← `(with_triton_call $selected:term call_args [$callBindings,*] in triton {})
   let base:=base.raw.setArgs (base.raw.getArgs.set! (base.raw.getArgs.size-1) raw)
-  let kernel ← SignedAugmentedAssignments.elaborateInvocation base (some (mkConst ``ComputeKernel))
+  let kernel ← LoopCarries.withBoundary boundary
+    (SignedAugmentedAssignments.elaborateInvocation base (some (mkConst ``ComputeKernel)))
   if abiArguments.isEmpty then return ← ensureHasType expected kernel
   let args ← elabTermEnsuringType (← `([$abiArguments,*])) (mkApp (mkConst ``List [levelZero]) (mkConst ``ScalarArgument))
   ensureHasType expected (← mkAppM ``ComputeKernel.withScalarArguments #[kernel,args])

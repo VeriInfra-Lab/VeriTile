@@ -28,8 +28,9 @@ structure Scope where
   /-- The variables of the kernel: what it has assigned, and the scalar
   arguments of the call. -/
   runtime : List Name := []
-  /-- The indices of the `tl.static_range` loops around and before this place,
-  which are Python integers until the kernel assigns them. -/
+  /-- The indices of the `tl.static_range` loops around and before this place
+  and the names annotated as constexprs, which are Python numbers until the
+  kernel assigns them. -/
   indices : List Name := []
   /-- Those of them that a path of an `if` that Triton decides has assigned. -/
   mixed : List Name := []
@@ -40,7 +41,7 @@ private def Scope.assign (scope : Scope) (names : List Name) : Scope :=
    pointers := scope.pointers.filter keep, runtime := names ++ scope.runtime
    indices := scope.indices.filter keep, mixed := scope.mixed.filter keep}
 
-private def atomText (raw : Syntax) : String :=
+def atomText (raw : Syntax) : String :=
   if raw.isAtom then raw.getAtomVal.trimAscii.toString else ""
 
 private partial def identifiers (raw : Syntax) : List Name :=
@@ -54,7 +55,7 @@ private def augmented : List String := ["+", "-", "*", "/", "//", "%", "&", "|",
 
 /-- The place of the `=` of an assignment and its binary operator, which is
 empty for a plain one. `//=` is two tokens and `+=` is one. -/
-private def assignment? (args : Array Syntax) : Option (Nat × String) := Id.run do
+def assignment? (args : Array Syntax) : Option (Nat × String) := Id.run do
   for i in [0:args.size] do
     let text := atomText args[i]!
     if text == "=" || text == ":=" then
@@ -64,25 +65,25 @@ private def assignment? (args : Array Syntax) : Option (Nat × String) := Id.run
       return some (i, (text.dropEnd 1).toString)
   return none
 
-private def isSuite (args : Array Syntax) (i : Nat) : Bool :=
+def isSuite (args : Array Syntax) (i : Nat) : Bool :=
   i > 0 && atomText args[i-1]! == "{"
 
-private def suites (raw : Syntax) : List (List Syntax) :=
+def suites (raw : Syntax) : List (List Syntax) :=
   let args := raw.getArgs
   (List.range args.size).filterMap fun i => if isSuite args i then some args[i]!.getArgs.toList else none
 
-private def header (raw : Syntax) : List Syntax :=
+def header (raw : Syntax) : List Syntax :=
   let args := raw.getArgs
   (List.range args.size).filterMap fun i => if isSuite args i then none else some args[i]!
 
 /-- The index of a `for` statement. -/
-private def loopIndex? (raw : Syntax) : Option Name :=
+def loopIndex? (raw : Syntax) : Option Name :=
   if atomText (raw.getArg 0) == "for" && (raw.getArg 1).isIdent then some (raw.getArg 1).getId else none
 
-private def isStaticRange (raw : Syntax) : Bool :=
+def isStaticRange (raw : Syntax) : Bool :=
   (loopIndex? raw).isSome && raw.getArgs.any fun arg => (atomText arg).startsWith "tl.static_range"
 
-private def hasElse (raw : Syntax) : Bool := raw.getArgs.any fun arg => atomText arg == "else"
+def hasElse (raw : Syntax) : Bool := raw.getArgs.any fun arg => atomText arg == "else"
 
 /-- Whether the statements assign `name` on every path. -/
 private partial def alwaysAssigns (name : Name) (statements : List Syntax) : Bool :=
@@ -145,7 +146,7 @@ private partial def isPythonNumber (scope : Scope) (raw : Syntax) : Bool := Id.r
   if raw.isAtom then
     let text := atomText raw
     return ["(", ")", ",", "+", "-", "*", "/", "//", "%", "<", "<=", ">", ">=", "==", "!=", "and", "or", "not",
-        "True", "False", "min(", "max(", "tl.cdiv(", "triton.cdiv(", "float("].contains text ||
+        "&", "|", "^", "<<", ">>", "~", "if", "else", "True", "False", "min(", "max(", "tl.cdiv(", "triton.cdiv(", "float("].contains text ||
       (text.front.isDigit || text.front == '"')
   let args := raw.getArgs
   if raw.getKind == choiceKind then return isPythonNumber scope args[0]!
@@ -272,7 +273,7 @@ private partial def isStatic (scope : Scope) (raw : Syntax) : Bool :=
   else raw.getArgs.all (isStatic scope)
 
 /-- The conditions of an `if` statement with their suites, and its `else`. -/
-private def branches (raw : Syntax) : List (Syntax × List Syntax) × List Syntax := Id.run do
+def branches (raw : Syntax) : List (Syntax × List Syntax) × List Syntax := Id.run do
   let args := raw.getArgs
   let mut conditions := []
   for i in [0:args.size] do
@@ -280,7 +281,7 @@ private def branches (raw : Syntax) : List (Syntax × List Syntax) × List Synta
   let inner := suites raw
   return (conditions.zip inner, (inner.drop conditions.length).flatten)
 
-private def isConstexprAnnotation (raw : Syntax) : Bool :=
+def isConstexprAnnotation (raw : Syntax) : Bool :=
   raw.getKind == ``tritonAnnAssign &&
     ["tl.constexpr", "triton.language.constexpr"].contains ((raw[2].reprint.getD "").trimAscii.toString)
 
@@ -288,7 +289,7 @@ private partial def annotates (raw : Syntax) : Bool := isConstexprAnnotation raw
 
 /-- The suite that Triton visits of an `if` whose conditions it knows, when they
 are written with numbers only. -/
-private def knownSuite? (raw : Syntax) : MacroM (Option (List Syntax)) := do
+def knownSuite? (raw : Syntax) : MacroM (Option (List Syntax)) := do
   unless atomText (raw.getArg 0) == "if" do return none
   let (conditions, last) := branches raw
   for (condition, suite) in conditions do
@@ -391,6 +392,8 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
   let st ← if (suites st).isEmpty then liftMacroM (startChosenPointers scope.pointers st) else pure st
   let assigned := (assignedNames st).eraseDups
   let after := scope.assign assigned
+  -- `s: tl.constexpr = 3` names a number.
+  let after := if isConstexprAnnotation st then {after with indices := assigned ++ after.indices} else after
   let inner := suites st
   if inner.isEmpty then
     let args := st.getArgs

@@ -3,6 +3,7 @@ import VeriTile.Triton.DSL.SourceBindings
 import VeriTile.Triton.DSL.PythonConstants
 import VeriTile.Triton.DSL.SourceDType
 import VeriTile.Triton.DSL.CallProfile
+import VeriTile.Triton.DSL.LoopCarries
 import VeriTile.Triton.DSL.RawBodyControl
 import VeriTile.Triton.DSL.RawSourceText
 import VeriTile.Triton.DSL.RawBodyConstants
@@ -187,7 +188,9 @@ private partial def staticNatBound (constants assigned : List Name)
     (e : TSyntax `tritonExpr) : TermElabM (Option (TSyntax `term)) := do
   match e with
   | `(tritonExpr| ($inner:tritonExpr)) => staticNatBound constants assigned inner
-  | `(tritonExpr| $n:num) => return some (← `(($n : Nat)))
+  | `(tritonExpr| $n:num) =>
+      -- Triton gives a larger number another type than int32.
+      if n.getNat < 2 ^ 31 then return some (← `(($n : Nat))) else return none
   | `(tritonExpr| $($term:term)) =>
       let value ← elabTerm term none
       if ← isDefEq (← inferType value) (mkConst ``Nat) then return some term else return none
@@ -448,7 +451,8 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let scope ← SourceBinding.initial runtime changed (changed ++ flags)
       let pointerNames := (pointers.map Prod.fst ++ floatingPointers.map Prod.fst).map Name.mkSimple
       let scope := {scope with pointers := pointerNames}
-      let bound ← SourceBinding.bindStatements scope (stmts.toList.map (·.raw))
+      let carried ← LoopCarries.apply (pointerNames ++ runtime) (stmts.toList.map (·.raw))
+      let bound ← SourceBinding.bindStatements scope carried
       let hidden := scope.arguments.map (·.1)
       let constants := constants.map fun name =>
         if hidden.contains (Name.mkSimple name) then (SourceBinding.argumentName (Name.mkSimple name)).toString (escape := Bool.false)

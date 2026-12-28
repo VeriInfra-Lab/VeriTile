@@ -5,7 +5,8 @@ import VeriTile.Triton.DSL.NamedFloatDTypeCasts
 /-! A range with a known signed64 bound has a signed64 start/counter.
 Keep the pasted range spelling; supply that promotion before
 invocation substitution hides the source register behind an arithmetic cast.
-Unknown or floating evidence never selects the signed path. -/
+Unknown or floating evidence never selects the signed path, and a start of
+unknown type keeps its text: it can be unsigned. -/
 namespace VeriTile.Triton.DSL.SignedCallRanges
 open Lean Elab Term Meta
 private abbrev Types := List (Name × Nat)
@@ -76,13 +77,13 @@ private partial def lower (types : Types) (body : List (TSyntax `tritonStmt)) :
       let k:=if kind types start==2 || kind types stop==2 then 2 else 1
       let localTypes:=bindName (invalidate types (writes statement.raw)) id.getId.eraseMacroScopes k
       let inner:=(← lower localTypes inner.toList).toArray
-      let start ← if k==2 then `(tritonExpr| tl.cast($start:tritonExpr, tl.int64)) else pure start
+      let start ← if k==2 && kind types start>0 then `(tritonExpr| tl.cast($start:tritonExpr, tl.int64)) else pure start
       statement ← `(tritonStmt| for $id:ident in range($start:tritonExpr, $stop:tritonExpr, $step:tritonExpr) { $inner* })
     | `(tritonStmt| for $id:ident in range($start:tritonExpr, $stop:tritonExpr) { $inner:tritonStmt* }) =>
       let k:=if kind types start==2 || kind types stop==2 then 2 else 1
       let localTypes:=bindName (invalidate types (writes statement.raw)) id.getId.eraseMacroScopes k
       let inner:=(← lower localTypes inner.toList).toArray
-      let start ← if k==2 then `(tritonExpr| tl.cast($start:tritonExpr, tl.int64)) else pure start
+      let start ← if k==2 && kind types start>0 then `(tritonExpr| tl.cast($start:tritonExpr, tl.int64)) else pure start
       statement ← `(tritonStmt| for $id:ident in range($start:tritonExpr, $stop:tritonExpr) { $inner* })
     | `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* }) =>
       let localTypes:=invalidate types (writes statement.raw)

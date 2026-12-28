@@ -143,9 +143,10 @@ def elaborateInvocation : TermElab := fun stx expected => do
       | .ok value=>pure value | .error message=>throwError "{message}"
     functions := functions ++ [(key,parameter.toName,expression)]
   let used:=identifiers parsed ++ identifiers stx ++ arguments
-  let (statements,_) ← (lower functions used statements).run 0
+  let (statements,next) ← (lower functions used statements).run 0
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (statements.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   let base:=mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],raw]
-  CallSignature.elaborateInvocation base expected
+  let boundary := (List.range next).map fun n => Name.mkSimple ("__veritile_jit_control_"++toString n)
+  LoopCarries.withBoundary boundary (CallSignature.elaborateInvocation base expected)
 end VeriTile.Triton.DSL.ConditionalPureJitFunctions
