@@ -68,8 +68,8 @@ def int16Variable (S : RegionName) : ComputeKernel := triton (S : *i16) {
 example (S : RegionName) : stored (int16Variable S) = stored (int16Direct S) := rfl
 
 /--
-@ +2:2...4:14
-error: `p` points to elements of one integer type on one path and of another type on another path; the DSL needs one type. Use a variable for each
+@ +2:2...3
+error: `p` points to elements of one type on one path and of another type on another path; the DSL needs one type. Use a variable for each
 -/
 #guard_msgs (positions := true) in
 example (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {

@@ -886,6 +886,11 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
   pure ⟨← `(Op.div NumericDType.nat $divBc $numerator.term $divisor.term), .nat, outShape, none, none⟩
 
+/-- An operand without the parentheses written around it. -/
+private partial def withoutParens : TSyntax `tritonExpr → TSyntax `tritonExpr
+  | `(tritonExpr| ($e:tritonExpr)) => withoutParens e
+  | e => e
+
 partial def expandBoolBin (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   let a' ← expandExpr env a
@@ -894,7 +899,7 @@ partial def expandBoolBin (expandExpr : ExprExpander) (env : Env) (ctx : String)
   ensureAlgorithmOnly ctx b'
   -- A name that nothing in the kernel gives a value.
   for (e, out) in [(a, a'), (b, b')] do
-    let name? := match e with
+    let name? := match withoutParens e with
       | `(tritonExpr| $name:ident) | `(tritonExpr| $($name:ident)) => some name.getId.eraseMacroScopes.toString
       | _ => none
     if let some name := name? then
@@ -964,11 +969,6 @@ private def signedBitOperands (env : Env) (a b : TSyntax `tritonExpr) (aa bb : E
     | some w => named a bb.dtype (← signedBitLiteral w bb.dtype a aa)
     | none => pure aa
   pure (aa, bb)
-
-/-- An operand without the parentheses written around it. -/
-private partial def withoutParens : TSyntax `tritonExpr → TSyntax `tritonExpr
-  | `(tritonExpr| ($e:tritonExpr)) => withoutParens e
-  | e => e
 
 /-- `&`, `|` and `^` with an int64 operand, or a signed value whose storage
 width is not kept in its type. Triton widens both operands to the wider type

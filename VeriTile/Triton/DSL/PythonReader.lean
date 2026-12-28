@@ -548,6 +548,8 @@ structure Names where
   functions : List String := []
   /-- Whether `locals` has every argument. -/
   complete : Bool := Bool.true
+  /-- Whether Lean knows a name that is not in `locals`. -/
+  defined : String → Bool := fun _ => Bool.true
   /-- The body is that of a `triton { … }`. A call has forms of its own. -/
   handwritten : Bool := Bool.false
   /-- The body is that of a helper function, which returns values. -/
@@ -694,7 +696,7 @@ private partial def isConstant? (node : Node) : R (Option Bool) := do
       if t.kind != .word || isConstant t.text || context.names.constants.contains t.name then return some Bool.true
       if context.names.undecided.contains t.name then return none
       if context.names.locals.contains t.name then return some Bool.false
-      return if context.names.complete then some Bool.true else none
+      return if context.names.complete && context.names.defined t.name then some Bool.true else none
   | .binary "is" | .binary "is not" => return some Bool.true
   | .member name =>
       if ["shape", "dtype", "element_ty", "numel"].contains name then return some Bool.true
@@ -710,6 +712,18 @@ private partial def isConstant? (node : Node) : R (Option Bool) := do
       return some Bool.false
   | .starred => return some Bool.false
   | _ => all node.parts
+
+/-- The first name in a value that nothing defines. -/
+private partial def undefined? (node : Node) : R (Option Node) := do
+  let context ← read
+  if node.kind == .atom then
+    let some t := context.tokens[node.first]? | return none
+    let names := context.names
+    return if t.kind == .word && names.complete && !isConstant t.text && !names.constants.contains t.name &&
+      !names.locals.contains t.name && !names.defined t.name then some node else none
+  for part in node.parts do
+    if let some name ← undefined? part then return some name
+  return none
 
 /-- What a value of `and`, `or`, `not` and conditional expressions can be, over
 all values of the constexprs: a tensor, or the constant `True` or `False`. -/
@@ -1459,7 +1473,9 @@ private partial def constantWhen (value : Bool) (node : Node) : R (Option Text) 
   | some Bool.true =>
       let text ← verbatim node
       return some (if value then text else written "not (" place ++ text ++ written ")" place)
-  | none => reject node "an atomic stands after this value in an `and` or an `or`, and the DSL does not know whether the \
+  | none =>
+    if let some name ← undefined? node then reject name s!"`{← sourceText name}` is not defined"
+    reject node "an atomic stands after this value in an `and` or an `or`, and the DSL does not know whether the \
       call gives a constant here; write an `if` statement"
   | some Bool.false => match node.kind with
     | .group => constantWhen value node.parts[0]!

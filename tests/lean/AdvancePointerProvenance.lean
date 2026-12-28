@@ -30,7 +30,7 @@ example (A : RegionName) (flag : Bool) :
     ∃ shape expr, (wide A flag).surfaceBody.getLast? =
       some (.assign .bool shape "finite" (.isFinite .fp64 expr)) := ⟨_, _, rfl⟩
 
-/-- error: pointer storage dtype conflict across branches: p -/
+/-- error: `p` points to elements of one type on one path and of another type on another path; the DSL needs one type. Use a variable for each -/
 #guard_msgs in
 def conflict (A B : RegionName) (flag : Bool) : ComputeKernel := triton (A : *fp16, B : *bf16) {
   a = tl.make_block_ptr(base=A, shape=(4, 4), strides=(4, 1),

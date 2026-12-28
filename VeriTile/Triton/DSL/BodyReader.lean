@@ -237,6 +237,13 @@ private partial def givenNames (raw : Syntax) : List String × List String :=
     let parts := raw.getArgs.toList.map givenNames
     (parts.flatMap (·.1), parts.flatMap (·.2))
 
+/-- The names that Lean knows here. -/
+def definedNames : TermElabM (String → Bool) := do
+  let (scope, environment, options) := (← getLCtx, ← getEnv, ← getOptions)
+  let (space, opened) := (← getCurrNamespace, ← getOpenDecls)
+  return fun name => (scope.findFromUserName? name.toName).isSome ||
+    !(ResolveName.resolveGlobalName environment options space opened name.toName).isEmpty
+
 /-- What the names of the body `raw` of a call are, from the form that is being
 elaborated. A form `with_triton_call profile …` has a signature with the names
 of the arguments; the form of a helper function lists its parameters. -/
@@ -251,7 +258,7 @@ private def outside (raw : Syntax) : TermElabM PythonReader.Names := do
     let (runtime, others) ← withoutModifyingState <| withoutErrToSorry do
       let profile ← elabTermEnsuringType form[1] (mkConst ``Triton.CallSignature)
       CallProfile.argumentNames (← instantiateMVars profile)
-    return {locals := runtime, functions := functions ++ others}
+    return {locals := runtime, functions := functions ++ others, defined := ← definedNames}
   catch _ => return {functions, complete := Bool.false}
 
 /-- The statements of the author's text `text` in the internal form, and the

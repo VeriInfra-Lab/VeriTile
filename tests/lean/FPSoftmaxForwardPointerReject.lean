@@ -15,7 +15,7 @@ def unknownBound (A B Y : RegionName) (flag : Bool) : ComputeKernel :=
       tl.store(Y, (value).to(tl.float16))
     }
 
-/-- error: pointer storage dtype conflict across branches: p -/
+/-- error: `p` points to elements of one type on one path and of another type on another path; the DSL needs one type. Use a variable for each -/
 #guard_msgs in
 def nestedConflict (A B Y : RegionName) (outer innerLeft innerRight : Bool) : ComputeKernel :=
     triton (A : *fp16, B : *bf16, Y : *fp16) {

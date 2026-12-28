@@ -113,7 +113,8 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
     throwErrorAt stx "the text of a `triton` body does not follow the names of a hygienic macro; \
       write `lowered_triton \{ … }` in the macro"
   let arguments := headerArguments stx
-  let names : PythonReader.Names := {locals := arguments.map (·[0].getId.toString) ++ (← pointersInScope)}
+  let names : PythonReader.Names := {locals := arguments.map (·[0].getId.toString) ++ (← pointersInScope)
+                                     defined := ← BodyReader.definedNames}
   let parsed := BodyReader.ownForms own_modules% (← getEnv) (← BodyReader.read raw names)
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed
     | throwErrorAt raw "expected a complete Triton body"

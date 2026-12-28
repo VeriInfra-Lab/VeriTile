@@ -2642,6 +2642,8 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       unless env.any (fun entry =>
           entry.1 == rawName || entry.1 == userName || entry.1 == erasedName) do
         let t : TSyntax `term := ⟨i.raw⟩
+        if env.any (·.1 == pointerArgumentKey rawName) then
+          return ⟨← staticPointerTerm (← `(Broadcast.nil)) t (← `(Op.constNat 0)), .ptr, SInfo.scalar, none, none⟩
         return ⟨← `(Op.constNat $t), .nat, SInfo.scalar, none, none⟩
       let name :=
         if env.any (fun entry => entry.1 == rawName) then rawName
@@ -4636,7 +4638,8 @@ private def fpJoinFlows (regions : Inference.RegionDTypes)
     let choices ← match lp, rp with
       | some (some a), some (some b) =>
           if a == b then pure (some (some a))
-          else Macro.throwError ("pointer storage dtype conflict across branches: " ++ name)
+          else Macro.throwError s!"`{name}` points to elements of one type on one path and of another type on another path; \
+            the DSL needs one type. Use a variable for each"
       | some (some _), some none | some none, some (some _) =>
           Macro.throwError ("pointer storage dtype is unknown on a bound branch: " ++ name)
       | none, other | other, none => pure other
@@ -5982,8 +5985,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       | _ => Bool.false
     if (fpSource.callSignature || !regionDTypes.isEmpty) && !known && !converted then
       let address ← expandExpr env p
-      withRef p <| unless address.dtype == .ptr || address.dtype == .blockPtr do
-        ensureDType .ptr address.dtype "tl.store pointer"
+      unless address.dtype == .ptr || address.dtype == .blockPtr do return hint
       Macro.throwErrorAt p s!"tl.store pointer: the DSL does not know the element type of `{ErrorText.shown p}` here; \
         store through a pointer argument of the call, or a variable that holds an address from one"
     return hint
@@ -6418,7 +6420,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       -- address conversion happens where the address is formed.
       let own? ← try pure (some (← expandExpr env e)) catch _ => pure none
       if let some own := own? then
-        if own.forgetStorageWidth.dtype == DInfo.int then return own
+        if [DInfo.int, .ptr, .blockPtr].contains own.forgetStorageWidth.dtype then return own
       return ← expandNatExpectedExpr env e
     expandExpr env e
   let preserveWideLoad (p : TSyntax `tritonExpr) (e : EOut) : MacroM EOut := do

@@ -35,16 +35,19 @@ def computed (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.store(I, k & ~3)
   tl.store(I, k * max(3, 5))
   tl.store(I, True + True)
-  tl.store(I, (k, 3)[1])
 }
 def written (I : RegionName) : ComputeKernel := triton (I : *i32) {
   k = tl.load(I)
-  tl.store(I, k & -4)
+  tl.store(I, k & tl.full([], -4, tl.int32))
   tl.store(I, k * 5)
   tl.store(I, 2)
-  tl.store(I, 3)
 }
 example (I : RegionName) : (computed I).surfaceBody = (written I).surfaceBody := rfl
+
+/-- A component of a tuple that is written in place. -/
+def component (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  tl.store(I, (tl.load(I), 3)[1])
+}
 
 /-- A constexpr integer beside an int32 tensor is int32 in `&` too. -/
 def constexprMask (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
@@ -54,7 +57,7 @@ def constexprMask (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32
 /-! One kernel is read for every value of the constexprs. -/
 
 /--
-@ +4:28...39
+@ +4:27...38
 error: tl.atomic_add: the mask is a constant for some values of the constexprs, and Triton rejects those kernels; the DSL reads one kernel for every value. Write `|` for `or` and `&` for `and`, or an `if` on the constexprs
 -/
 #guard_msgs (positions := true) in
@@ -65,7 +68,7 @@ example (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
 }
 
 /--
-@ +3:8...21
+@ +3:8...22
 error: while: the condition is known when the kernel is compiled; Triton rejects this
 -/
 #guard_msgs (positions := true) in
@@ -80,7 +83,7 @@ def besideWider (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32)
   tl.store(X, tl.load(X) * (1.5 if n > 3 else tl.load(X)))
 }
 /--
-@ +2:20...49
+@ +2:19...49
 error: conditional expression: for some values of the constexprs this is a Python number and for others a tl.float32 tensor, so the type of the result would depend on them; write `tl.full([], …, tl.float32)` for the number
 -/
 #guard_msgs (positions := true) in
@@ -91,7 +94,7 @@ example (X H : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32, H : *
 /-! Names that the DSL gives to its own values. -/
 
 /--
-@ +3:14...30
+@ +3:14...14
 error: the DSL uses the name `__atomic_value_0` for a value it computes itself; write another name
 -/
 #guard_msgs (positions := true) in

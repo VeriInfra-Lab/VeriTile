@@ -1209,7 +1209,7 @@ argument is. -/
 partial def pointerIntegersAfterStmt (decls : RegionDTypes) (stx : TSyntax `tritonStmt) :
     MacroM RegionDTypes := do
   let conflict {α : Type} (name : String) : MacroM α := Macro.throwErrorAt stx
-    s!"`{name}` points to elements of one integer type on one path and of another type on another path; \
+    s!"`{name}` points to elements of one type on one path and of another type on another path; \
       the DSL needs one type. Use a variable for each"
   let assign (out : RegionDTypes) (i : Ident) (e : TSyntax `tritonExpr) : MacroM RegionDTypes := do
     let name := i.getId.toString
