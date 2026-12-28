@@ -1286,19 +1286,8 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   -- The result is Bool and carries no precision, so an operand computed in
   -- fp32 or fp64 keeps its own: Triton compares the rounded values.
-  let ownPrecision (e : EOut) : MacroM (TSyntax `term) := do
-    unless e.dtype == .real && (e.computeDType? == some .fp32 || e.computeDType? == some .real) do
-      return e.term
-    match e.term with
-    | `(Op.ref $_ $_ $_) | `(Op.load $_ $_ $_) | `(Op.load $_ $_ $_ $_) | `(Op.const $_)
-    | `(Op.constFloat $_ $_) | `(Op.withPrecision $_ $_ $_) => return e.term
-    -- Widening a typed narrow value is exact and its operations are typed.
-    | `(Op.castFloat FloatDType.bf16 FloatDType.real $_)
-    | `(Op.castFloat FloatDType.fp16 FloatDType.real $_)
-    | `(Op.castFloat FloatDType.fp32 FloatDType.real $_) => return e.term
-    | _ => e.scopedFloatingTerm
-  let aTerm ← ownPrecision a'
-  let bTerm ← ownPrecision b'
+  let aTerm ← a'.ownPrecisionTerm
+  let bTerm ← b'.ownPrecisionTerm
   pure ⟨← `($op $cp $bc $aTerm $bTerm), .bool, outShape, none, none⟩
 
 partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp : TSyntax `term)

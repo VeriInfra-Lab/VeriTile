@@ -91,8 +91,6 @@ syntax (name := tritonDescriptorWrite) "tl.__descriptor_write(" str ", " tritonE
 syntax (name := tritonDescriptorCall) (priority := 50)
   ident noWs "(" tritonMethodArg,* ")" : tritonStmt
 syntax (name := tritonUniform32Profiled) "tl.__uniform32_profiled(" tritonExpr ")" : tritonExpr
-syntax (name := tritonUnsignedAddProfiled) "tl.__unsigned_add_profiled(" num ", " term ", " term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
-syntax (name := tritonUnsignedMulProfiled) "tl.__unsigned_mul_profiled(" num ", " term ", " term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax (name := tritonSignedAnd64Profiled) "tl.__signed_and64_profiled(" term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax (name := tritonSignedShift64Profiled) "tl.__signed_shift64_profiled(" tritonExpr ", " num ")" : tritonExpr
 syntax "tl.div_rn(" tritonExpr ", " tritonExpr ")" : tritonExpr

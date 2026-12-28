@@ -75,6 +75,20 @@ def EOut.scopedFloatingTerm (e : EOut) : MacroM (TSyntax `term) := do
     `(IndexComputePrecision.fp64) else `(IndexComputePrecision.fp32)
   `(Op.withPrecision $dtype $precision $op)
 
+/-- The term of an operand inside an operation of another type: one computed in
+fp32 or fp64 keeps its own precision, and a value that is only read has none. -/
+def EOut.ownPrecisionTerm (e : EOut) : MacroM (TSyntax `term) := do
+  unless e.dtype == .real && (e.computeDType? == some .fp32 || e.computeDType? == some .real) do
+    return e.term
+  match e.term with
+  | `(Op.ref $_ $_ $_) | `(Op.load $_ $_ $_) | `(Op.load $_ $_ $_ $_) | `(Op.const $_)
+  | `(Op.constFloat $_ $_) | `(Op.withPrecision $_ $_ $_) => return e.term
+  -- Widening a typed narrow value is exact and its operations are typed.
+  | `(Op.castFloat FloatDType.bf16 FloatDType.real $_)
+  | `(Op.castFloat FloatDType.fp16 FloatDType.real $_)
+  | `(Op.castFloat FloatDType.fp32 FloatDType.real $_) => return e.term
+  | _ => e.scopedFloatingTerm
+
 /-- Remove only precision scopes equal to the enclosing explicit context.
 The normalization also runs over the final emitted compute statement tree. -/
 partial def normalizePrecisionScopes (precision : Option DInfo) (raw : Syntax) : MacroM Syntax := withRef raw do
@@ -394,15 +408,16 @@ partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat
       binary a b Bool.true fun n₁ d₁ n₂ d₂ =>
         if n₂ == 0 then none
         else some (if n₂ < 0 then -(n₁ * d₂) else n₁ * d₂, d₁ * n₂.natAbs)
-  -- Python's `//` and `%` on two integers round toward minus infinity.
+  -- Python's `//` and `%` round toward minus infinity, on floats too: the
+  -- remainder is exact up to one rounding, and a quotient below `2^51` is the
+  -- integer itself.
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
-      let (floatA, n₁, _) ← pythonConstant? a
-      let (floatB, n₂, _) ← pythonConstant? b
-      if floatA || floatB || n₂ == 0 then none else some (Bool.false, Int.fdiv n₁ n₂, 1)
-  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => do
-      let (floatA, n₁, _) ← pythonConstant? a
-      let (floatB, n₂, _) ← pythonConstant? b
-      if floatA || floatB || n₂ == 0 then none else some (Bool.false, Int.fmod n₁ n₂, 1)
+      let (isFloat, q, d) ← binary a b Bool.false fun n₁ d₁ n₂ d₂ =>
+        if n₂ == 0 then none else some (Int.fdiv (n₁ * d₂) (n₂ * d₁), 1)
+      if isFloat && q.natAbs ≥ 2 ^ 51 * d then none else some (isFloat, q, d)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
+      binary a b Bool.false fun n₁ d₁ n₂ d₂ =>
+        if n₂ == 0 then none else some (Int.fmod (n₁ * d₂) (n₂ * d₁), d₁ * d₂)
   -- `triton.cdiv(x, div)` is `(x + (div - 1)) // div`.
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) => do
@@ -1272,6 +1287,9 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
   | `(tritonExpr| ($e:tritonExpr)) => integerTypeIn env bareLoad e
   | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) =>
       integerTypeIn env bareLoad a
+  | `(tritonExpr| not $a:tritonExpr) =>
+      if staticConditionSyntax env a then none
+      else (integerTypeIn env bareLoad a).filter (· == .bool)
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
@@ -1335,9 +1353,6 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
   | `(tritonExpr| tl.__python_integer($_:tritonExpr, $dt:tritonDType))
   | `(tritonExpr| tl.bitcast($_:tritonExpr, $dt:tritonDType)) => dtypeIntegerType? dt
   -- The integer operations of the random-number functions name their type.
-  | `(tritonExpr| tl.__unsigned_add_profiled($n:num, $_:term, $_:term, $_:tritonExpr, $_:tritonExpr))
-  | `(tritonExpr| tl.__unsigned_mul_profiled($n:num, $_:term, $_:term, $_:tritonExpr, $_:tritonExpr)) =>
-      some (.tensor Bool.false n.getNat)
   | `(tritonExpr| tl.__unsigned_shift64_profiled($_:tritonExpr, $_:num)) => some (.tensor Bool.false 64)
   | `(tritonExpr| tl.__signed_and64_profiled($_:term, $_:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.__signed_shift64_profiled($_:tritonExpr, $_:num)) => some (.tensor Bool.true 64)
@@ -2040,6 +2055,17 @@ def floatConstantSyntax (e : TSyntax `tritonExpr) : Bool :=
 /-- A number Python computes before Triton sees it, and `True` and `False`. -/
 def writtenConstant (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   boolLiteralSyntax env e || (pythonConstant? e).isSome || certainPythonInteger env e
+
+/-- A number that is no tensor: a written or computed constant, or a constexpr
+name. -/
+partial def isPythonNumber (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  writtenConstant env e || (namedPythonFloat? e).isSome ||
+    match e with
+    | `(tritonExpr| ($inner:tritonExpr)) | `(tritonExpr| -$inner:tritonExpr) => isPythonNumber env inner
+    | `(tritonExpr| $i:ident) =>
+        let name := i.getId.toString
+        !env.any (·.1 == name) && env.any (·.1 == realConstantKey name)
+    | _ => Bool.false
 
 /-- Triton 3.7.1 rejects `/`, `//` and `%` of a signed and an unsigned
 operand. A Bool tensor is unsigned there, and a Python integer beside it is

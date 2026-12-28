@@ -106,10 +106,9 @@ private partial def normalizeRawBody (parserEnv : Environment) (raw : Syntax) : 
         | if loadOperand value then
             return (← `(tritonExpr| ($value:tritonExpr).to($dtype:tritonDType))).raw
           else return raw
-      unless -(2^63 : Int) ≤ n && n < 2^63 do
-        Macro.throwErrorAt value "integer literal cast requires a supported signed-64 source literal"
-      -- A negative number stays as written: its cast is a signed integer.
-      if n < 0 then return raw
+      -- A negative number stays as written: its cast is a signed integer. So
+      -- does one that is no int64, which the cast converts or rejects.
+      if n < 0 || n ≥ 2^63 then return raw
       let digits : TSyntax `num := ⟨Syntax.mkNumLit (toString n.natAbs)⟩
       let term ← `(term| ($digits:num : Nat))
       let value ← `(tritonExpr| $($term))

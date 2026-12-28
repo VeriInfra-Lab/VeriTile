@@ -113,8 +113,17 @@ def mixedAdd (word : Nat) (increment : Int) : ComputeKernel := triton (word_arg 
 theorem mixed_add_has_actual_modulo (word : Nat) (increment : Int) :
     (mixedAdd word increment).surfaceBody.getLast? = some
       (.assign .nat [] "word_arg" (.alg
-        (Op.intToUnsigned 32 (.add .int .nil
-          (.castNatToInt (.ref .nat [] "word_arg")) (.ref .int [] "increment_arg"))))) := rfl
+        (Op.natFit IntType.u32 (.add .nat .nil (.ref .nat [] "word_arg")
+          (.intToUnsigned 32 (.ref .int [] "increment_arg")))))) := rfl
+
+/-- The unsigned argument keeps its type when its new value is computed from a signed one. -/
+example (word : Nat) (increment : Int) :
+    (triton (word_arg : u32 := word, increment_arg : i32 := increment) {
+      word_arg = increment_arg * word_arg
+    } : ComputeKernel).surfaceBody.getLast? = some
+      (.assign .nat [] "word_arg" (.alg
+        (Op.natFit IntType.u32 (.mul .nat .nil (.intToUnsigned 32 (.ref .int [] "increment_arg"))
+          (.ref .nat [] "word_arg"))))) := rfl
 
 noncomputable def mixedResult (word : Nat) (increment : Int) (state : BlockState) :=
   ((mixedAdd word increment).toAlgorithm?.toOption.bind
@@ -127,9 +136,13 @@ theorem mixed_add_exec (word : Nat) (increment : Int) (state : BlockState) :
   simp only [mixedResult, mixedAdd, ComputeKernel.toAlgorithm?,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     Except.bind, Except.toOption, bind, Option.bind_some, VeriTile.Triton.exec]
-  simp only [stepStmts, stepStmt, eval_intToUnsigned]
-  simp [evalOp, BlockState.setReg, Tile.scalar, Tile.bop, NumericDType.add,
+  simp only [stepStmts, stepStmt, evalOp_natFit]
+  simp [evalOp, eval_intToUnsigned, BlockState.setReg, Tile.scalar, Tile.bop, NumericDType.add,
     Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta]
+  funext i
+  change (word + (increment % 4294967296).toNat) % 4294967296 =
+    (((word : Int) + increment) % 4294967296).toNat
+  omega
 
 theorem mixed_add_overflow (state : BlockState) :
     mixedResult 4294967295 2 state = some (Tile.scalar 1) := mixed_add_exec _ _ _
