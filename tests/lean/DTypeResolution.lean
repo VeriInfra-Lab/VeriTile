@@ -91,7 +91,8 @@ run_cmd liftTermElabM do
     liftMacroM do
       let env : Env := [("tl.intensity", .real, SInfo.scalar, none),
                         ("tl.uintensity", .real, SInfo.scalar, none),
-                        ("other", .real, SInfo.scalar, none)]
+                        ("other", .real, SInfo.scalar, none),
+                        pointerTypeRecord "out" (.known { carrier := .fp32 })]
       let expr : TSyntax `tritonExpr := ⟨parsed⟩
       unless (← methodCastTargetDType? expr).isNone do
         Macro.throwError "Cast operand spelling leaked into its target dtype"

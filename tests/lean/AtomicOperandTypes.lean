@@ -164,4 +164,29 @@ theorem greatest_stores (s : BlockState) (n : Nat) :
     MemCell.of, BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
     BlockState.writeMemTyped]
 
+/-- The operand is converted, and a mask or an address written with the same
+name keeps the value before the conversion. -/
+def maskedExchange (U : RegionName) (N : Int) : ComputeKernel := triton (U : *u32, N : i32 := N) {
+  v = tl.atomic_xchg(U, N, mask=N > 0)
+}
+
+/-- -2 is not above 0, so the cell keeps its value. As uint32 it would be. -/
+theorem maskedExchange_keeps (s : BlockState) (n : Nat) :
+    ∃ t, exec (maskedExchange "U" (-2)).toAlgKernel (s.writeMemTyped .nat "U" 0 n) = some t ∧
+      t.readMemValue .nat "U" 0 = n := by
+  kernel_simp [maskedExchange, stepAtomicRMW, stepAtomicRMWRaw, rmwExtras, rmwActive, rmwDispatch,
+    rmwCommit, foldAtomicRMWIndices, TileShape.allIndices, Op.signedLanes, Op.signedOffset?,
+    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update, MemCell.readAs,
+    MemCell.of, BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
+    BlockState.writeMemTyped]
+
+def operandInAddress (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  o = tl.arange(0, 4)
+  tl.atomic_max(X + o, o)
+}
+
+/-- The address is `X + o` with the integers of `o`. -/
+example (X : RegionName) : ∃ e, (operandInAddress X).surfaceBody.getLast? =
+    some (.atomicRMW .max .real [4] (.region X (.ref .nat [4] "o")) e none .none none) := ⟨_, rfl⟩
+
 end VeriTile.Tests.AtomicOperandTypes

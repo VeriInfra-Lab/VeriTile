@@ -472,6 +472,9 @@ partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
       | some name =>
           let dt : TSyntax `tritonDType := ⟨args[2]⟩
           let e' ← if (unsignedCastWidth? dt).isSome then expandExpr env stx
+            else if (← lookupEnv env name).1 == .bool then do
+              let value := mkIdent name.toName
+              expandExpr env (← `(tritonExpr| ($value:ident).to(tl.uint32)))
             else expandIdentRefByName env name
           ensureDType .nat e'.dtype "nat expression"
           pure e'
@@ -498,6 +501,9 @@ partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
   | some (e, dt) =>
       let dst ← expandDType dt
       if dst == .int then
+        -- A Bool becomes 0 or 1, the same number in every integer type.
+        if operandInteger? env e == some .bool then
+          return ← expandExpr env (← `(tritonExpr| ($e:tritonExpr).to(tl.uint32)))
         expandNatExpectedExpr env e
       else
         let e' ← expandExpr env stx
@@ -4485,6 +4491,9 @@ private partial def checkElementCasts (env : Env) (raw : Syntax) : MacroM Unit :
   unless isNamedCast raw do return
   let expr : TSyntax `tritonExpr := ⟨raw⟩
   if let some (.str (.str _ "type") "element_ty") := methodCastTargetName? expr then
+    if let some name := methodCastTargetName? expr then
+      if scalarElementQuery env name then
+        Macro.throwErrorAt raw s!".to({name}): a tensor without dimensions has no `.type.element_ty`; Triton rejects this. Write `.dtype`"
     if (methodCastRegisterDType? env expr).isNone then
       Macro.throwError "pointer .type.element_ty cast requires known supported storage provenance"
 

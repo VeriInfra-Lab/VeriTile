@@ -1,10 +1,13 @@
 import tests.lean.UndefinedValueRange
+import tests.lean.SafetyInCorrectness
 
 /-! Lanes that LLVM leaves without a value (poison). Triton 3.7.1 lowers a float
 to integer conversion to `fptosi` or `fptoui`, and a shift to `shl`, `ashr` or
 `lshr`. A float that the integer type does not hold, or a count outside the
 width, makes its own lane poison; the other lanes and the run are not affected.
-Such a lane has an unspecified integer of the type here. -/
+The evaluators give such a lane an unspecified integer of the type. An operation
+on a poison lane is poison again, so the public statements exclude every run
+that has one. -/
 
 namespace VeriTile.Tests.PoisonLanes
 open VeriTile VeriTile.Triton VeriTile.Tests.UndefinedLoadLanes VeriTile.Tests.UndefinedValueRange
@@ -138,6 +141,48 @@ theorem used_not_correct (M : TritonConfig) (f) : ¬ (io used (by rfl) ⊨[M] f)
   · cases M <;> cases b <;>
       launch_simp [used, evalOpR_withPrecision, evalOpR_load_region_mask, BlockState.toSignedInt, Ext.truncSigned, IntType.choose]
   · simp
+
+/-! ## No public statement for a run with a poison lane -/
+
+open VeriTile.Tests.SafetyInCorrectness (safe_of_correct tight start)
+
+/-- Every integer satisfies the condition, so the evaluators give 7. In LLVM the
+condition is poison, and Triton 3.7.1 stores a register that is never written. -/
+def poisonCondition (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
+  y = tl.program_id(0) << 40
+  z = tl.where((y & 1) < 2, 7, 8)
+  tl.store(Y, z.to(tl.float32))
+}
+
+theorem poisonCondition_not_correct (M : TritonConfig) (f) :
+    ¬ (SafetyInCorrectness.io poisonCondition (by rfl) ⊨[M] f) := fun h => by
+  have safe := safe_of_correct M (by standard [poisonCondition]) h
+  revert safe
+  unsafe_run [poisonCondition]
+
+/-- The same for a conversion: a lane with NaN makes `lanes` unsafe. -/
+theorem lanes_not_safe (M : MachineModel) (bounds : RegionBounds) (s : BlockState) (x : Tile .real [2])
+    (h : x.data (1, PUnit.unit) = .nan) :
+    ¬ lanes.SafeAtR M bounds (s.setReg "x" .real [2] x) := by
+  intro safe
+  rw [lanes, Op.SafeAtR.eq_def] at safe
+  have := safe.2 x (by simp [evalOpR]) (1, PUnit.unit)
+  simp [h, FloatDType.toExt, Ext.truncSigned] at this
+
+/-- Conversions and shifts whose lanes all have a value are safe. -/
+def defined (X N Y : RegionName) : ComputeKernel := triton (X : *fp32, N : *i32, Y : *i32) {
+  x = tl.load(X).to(tl.int32)
+  n = tl.load(N)
+  tl.store(Y, x << n)
+}
+
+theorem defined_safe (bounds : RegionBounds) (s : BlockState) (hx : 0 < bounds "X")
+    (hn : 0 < bounds "N") (hy : 0 < bounds "Y") (x : s.readMem "X" 0 = .fin 3)
+    (n : s.readMemValue .int "N" 0 = (5 : Int)) : (defined "X" "N" "Y").toAlgKernel.TraceSafe bounds s := by
+  have n' (v) : (s.setReg "x" .int [] v).readMemValue .int "N" 0 = (5 : Int) := n
+  kernel_simp [defined, Kernel.TraceSafe, Stmt.TraceSafeList, Stmt.TraceSafe, Op.SafeAt.eq_def,
+    MaskOpt.SafeAt, MemAccess.SafeAt, memAccessActiveAddressSafe, eval_withPrecision, x, n, n', hx, hn, hy,
+    Ext.truncSigned, tritonTruncTowardZero]
 
 /-! ## Shifts -/
 
