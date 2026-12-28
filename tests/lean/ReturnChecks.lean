@@ -198,4 +198,17 @@ example (L : RegionName) (a : Int) (n : Nat) :
     (integerCondition L a n).surfaceBody[1]? = some (.ifThen (.ne .nat .nil (.constNat n) (.constNat 0))
       [.store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.castNatToInt (.constNat 1))) .none]) := rfl
 
+/-- A constexpr Bool is a condition as it stands. -/
+def boolCondition (L : RegionName) (a : Int) (b : Bool) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if b and A > 0:
+      tl.store(L, 1)
+  if not (b) or A > 0:
+      tl.store(L, 2)
+}
+
+example (L : RegionName) (a : Int) (b : Bool) : ∃ positive yes no,
+    (boolCondition L a b).surfaceBody.drop 1 =
+      [.ifThen (.boolAnd .nil (.constBool b) positive) yes,
+       .ifThen (.boolOr .nil (.boolNot (.constBool b)) positive) no] := ⟨_, _, _, rfl⟩
+
 end VeriTile.Tests.ReturnChecks

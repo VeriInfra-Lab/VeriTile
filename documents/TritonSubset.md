@@ -2444,6 +2444,8 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.sum` of integers over every axis with `keep_dims=True` | The integer reductions remove their axis; the added axes are written for one axis. | `tl.expand_dims` on the result |
 | A read, after a constexpr `if`, of a name that each path annotates (`if b: s: tl.constexpr = 3` with `else: s: tl.constexpr = 4`) | Triton compiles the chosen path only; one Lean definition covers both values. | use the name inside each path |
 | `s: tl.constexpr = v` after a constexpr `if` that defines `s` on one path, under a value of the condition that takes the other path | Triton compiles the chosen path only; one Lean definition covers both. | another name |
+| `s: tl.constexpr = v` and a later assignment of `s` | The DSL writes the value of an annotated name where the name is read. | another name for the later value |
+| A variable that holds a tuple as an argument of `tl.make_block_ptr` or `tl.advance` (`s = (A, 64)`, then `shape=s`) | The DSL reads such a variable by component. | the tuple in place |
 | `tl.unsqueeze(x, dim)` with an axis beyond the rank | Triton appends one axis however large the number is. | the axis `-1` |
 | A statement that starts with a bracket or a number, or calls a method of a tensor, and assigns nothing: `(x + 1)`, `x.sum(0)` or `x.sort()` alone on a line | It has no effect. | delete it |
 | `.T` after an expression: `tl.exp(x).T` | `x.T` is read as one name. | assign it to a variable first |

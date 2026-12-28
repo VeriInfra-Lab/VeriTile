@@ -444,10 +444,11 @@ private def joinBindings (left right : RegionBindings) : RegionBindings :=
 
 mutual
 
+/-- The statements after a `return` are not compiled and use no region. -/
 private partial def blockRegionsWith (assigned : RegionBindings)
     (stmts : List (TSyntax `tritonStmt)) :
     List (TSyntax `term) × List (TSyntax `term) × RegionBindings :=
-  stmts.foldl
+  (stmts.takeWhile (·.raw.getKind != ``tritonReturn)).foldl
     (fun (acc : List (TSyntax `term) × List (TSyntax `term) × RegionBindings) st =>
       let (i, o, nextAssigned) := stmtRegionsWith acc.2.2 st
       (acc.1 ++ i, acc.2.1 ++ o, nextAssigned))

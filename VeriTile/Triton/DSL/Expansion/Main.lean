@@ -1096,12 +1096,19 @@ partial def staticBoolCond? (env : Env) (cond : TSyntax `tritonExpr) : Bool :=
   | _ => Bool.false
 
 /-- An operand of `not`, `and` or `or` in a condition. Python asks an integer
-that it knows whether it is zero. -/
+that it knows whether it is zero. A constexpr name that is no integer is a
+Bool and stays as it is. -/
 partial def conditionOperand (env : Env) (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+  match e with
+  | `(tritonExpr| ($e:tritonExpr)) => let e ← conditionOperand env e; return ← `(tritonExpr| ($e:tritonExpr))
+  | `(tritonExpr| $i:ident) =>
+      let name := i.getId.toString
+      if !env.any (fun entry => entry.1 == name || entry.1 == integerConstantKey name) then return e
+  | `(tritonExpr| $(($_:term : Bool))) => return e
+  | _ => pure ()
   if namedPythonInteger env e || indexExpression env e || (pythonIntegerLiteralValue? e).isSome then
     return ← `(tritonExpr| ($e != 0))
   match e with
-  | `(tritonExpr| ($e:tritonExpr)) => let e ← conditionOperand env e; `(tritonExpr| ($e:tritonExpr))
   | `(tritonExpr| not $e:tritonExpr) => let e ← conditionOperand env e; `(tritonExpr| not $e:tritonExpr)
   | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
       let a ← conditionOperand env a; let b ← conditionOperand env b; `(tritonExpr| $a and $b)
