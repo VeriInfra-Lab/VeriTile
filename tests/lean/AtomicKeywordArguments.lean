@@ -141,6 +141,13 @@ def exchangedMaskedByConstant (O : RegionName) (n : Nat) : ComputeKernel := trit
   tl.atomic_xchg(O, 1, mask=n < 2)
 }
 
+-- `or` stops at the operand that is known to be true and gives that operand.
+/-- error: tl.atomic_add: the mask is known when the kernel is compiled; an atomic takes a tensor, and Triton rejects this -/
+#guard_msgs in
+def addMaskedByKnownOr (O : RegionName) (a : Int) : ComputeKernel := triton (O : *i32, A : i32 := a) {
+  tl.atomic_add(O, 1, mask=A > 0 or True)
+}
+
 /-- error: tl.atomic_xchg: the keywords are `mask`, `sem` and `scope` -/
 #guard_msgs in
 def exchangedOther (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {

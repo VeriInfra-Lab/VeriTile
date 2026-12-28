@@ -313,6 +313,15 @@ def alwaysTrue (I : RegionName) : ComputeKernel := triton (I : *i32) {
 
 /-- error: while: the condition is known when the kernel is compiled; Triton rejects this -/
 #guard_msgs (error) in
+def knownOr (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  i = 0
+  while i < 3 or True:
+      i += 1
+  tl.store(I, i)
+}
+
+/-- error: while: the condition is known when the kernel is compiled; Triton rejects this -/
+#guard_msgs (error) in
 def constexprCondition (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
   i = 0
   while n > 3:

@@ -959,7 +959,10 @@ def nameIsPythonInteger (env : Env) (name : String) : Bool :=
 tensor: a Python number, a constexpr parameter, and arithmetic, comparisons
 and conditionals on these. A runtime argument of the call has a declared type
 and is a kernel variable or a `CallValue`, so a name that is neither is a
-constexpr. Assigning one to a variable makes it a tensor. -/
+constexpr. Assigning one to a variable makes it a tensor.
+
+`and` stops at an operand that is known to be false and gives that operand, also
+after a tensor, and `or` at one that is known to be true (`visit_BoolOp`). -/
 partial def compileTimeConstant (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.fp32 $_:term : ℝ))) => Bool.false
   | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $_:term : Nat)))
@@ -976,10 +979,15 @@ partial def compileTimeConstant (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) | `(tritonExpr| $a:tritonExpr > $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) | `(tritonExpr| $a:tritonExpr != $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr)
   | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
       compileTimeConstant env a && compileTimeConstant env b
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
+      (compileTimeConstant env a && compileTimeConstant env b) ||
+        [a, b].any (literalTruth? · == some Bool.false)
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
+      (compileTimeConstant env a && compileTimeConstant env b) ||
+        [a, b].any (literalTruth? · == some Bool.true)
   | `(tritonExpr| true) | `(tritonExpr| false) | `(tritonExpr| True) | `(tritonExpr| False) => Bool.true
   | e => (pythonConstant? e).isSome
 

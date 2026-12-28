@@ -1620,7 +1620,8 @@ Supported stores:
   they are computed from a variable; the atomic takes those variables. They
   are so evaluated at the integer width and float precision of the model.
 - **The `mask` of an atomic is a tensor.** Triton rejects `True`, a constexpr
-  name and a condition made of these (`tests/lean/AtomicKeywordArguments.lean`).
+  name and a condition made of these, and `a or True` for any `a`
+  (`tests/lean/AtomicKeywordArguments.lean`).
 - **`mask` on `tl.atomic_xchg` is accepted, with or without a returned
   value.** `tl.atomic_xchg(P, v, mask=m)` exchanges the lanes where `m`
   holds. In the code Triton 3.7.1 generates, the value returned on the other
@@ -2389,6 +2390,7 @@ is a reason to support it. Every rejected form below was tried again on
 | A number computed from the index of a `tl.static_range` loop of more than 64 iterations, beside a tensor whose type cannot hold it in every iteration, or with a division by zero in one of them | Triton checks each iteration by itself. The DSL checks such a number for the whole loop, and writes out at most 64 iterations. | |
 | A read of a block pointer after `if c: p = tl.advance(p, …); return` when the path that goes on has no store and no assignment of `p` | Triton compiles it when that path has some other statement that its intermediate code keeps, and fails otherwise. | assign the moved pointer to another name |
 | A pointer variable that one path of an `if` assigns, when a loop inside that path or around the `if` assigns it too | The element type of a pointer that a loop assigns is not carried to the end of the `if`. | another name for the pointer in the loop |
+| `if a or True:` and `if a and False:` with a tensor `a`, when only the path that runs assigns a variable read later, or the two paths give it different types | Triton knows the condition when it compiles and visits one path. The DSL knows this only for a condition made of constants, and checks both paths. | the constant alone as the condition |
 | A read of a block pointer after a runtime `if`, when a constexpr condition inside the `if` decides whether it is made there | Triton rejects the kernel for the values of the constant that make it there and compiles it for the others. One Lean definition covers both. | read the pointer inside the `if` |
 | `return` inside a `for` or `while` loop under a constexpr condition | Triton compiles the kernel for the values of the constant that leave the `return` out, and rejects it for the others. One Lean definition covers both. | leave the `return` out |
 | More than 1024 `if` statements with a `return`, counted along every path | The statements after such an `if` are written once for each path that goes on. | |
