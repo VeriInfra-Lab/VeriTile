@@ -5,6 +5,7 @@ Memory-surface expansion helpers.
 -/
 
 import VeriTile.Triton.DSL.Expansion.Common
+import VeriTile.Triton.DSL.Expansion.PythonIndex
 import VeriTile.Triton.Core.SignedCast
 
 open Lean
@@ -662,6 +663,52 @@ def rejectPointerValue (what : String) (dtype : DInfo) : MacroM Unit := do
   if dtype == .ptr || dtype == .blockPtr then
     Macro.throwError s!"{what} is a pointer; Triton converts one only to int64, and in the DSL an address is not a number"
 
+/-- Whether the Triton type of the value `v` stored through a block pointer is
+known to differ from the element type. A written integer has the type Triton
+gives its value (`literalTensorType?`), a named one is int32, a Python float is
+fp32. A value whose type is not known here is no mismatch. -/
+def blockElementMismatch (env : Env) (v : TSyntax `tritonExpr) (v' : EOut) (element : ElementType)
+    (signedWidth? : Option Nat) : MacroM Bool := do
+  if boolLiteralSyntax env v || pythonBoolean env v then return element.carrier != .bool
+  match operandInteger? env v with
+  | some .bool => return element.carrier != .bool
+  | some type =>
+      let .tensor signed width := type.asTensor v | return Bool.false
+      return element.integer? != some (signed, width)
+  | none => pure ()
+  let pythonFloat := floatConstantSyntax v || (namedPythonFloat? v).isSome
+  -- A Lean term or a Lean name without a known type may be a number of any type.
+  let unknown : Bool := match withoutParentheses v with
+    | `(tritonExpr| $($_:term)) => Bool.true
+    | `(tritonExpr| $i:ident) =>
+        let name := i.getId.toString
+        !env.any fun entry => [name, pointerArgumentKey name, realConstantKey name].contains entry.1
+    | _ => Bool.false
+  if unknown && !pythonFloat then return Bool.false
+  let differs (width? : Option Nat) : Bool := match element.integer?, width? with
+    | none, _ => Bool.true
+    | some type, some width => type != (Bool.true, width)
+    | some _, none => Bool.false
+  match v'.dtype with
+  | .bool => return element.carrier != .bool
+  | .int8 => return differs (some 8)
+  | .int32 => return differs (some 32)
+  | .int | .nat => return differs signedWidth?
+  | .real | .fp32 =>
+      if element.integer?.isSome then return Bool.true
+      match element.carrier with
+      | .real =>
+          -- Memory without a declared type holds any float.
+          let width? ← if pythonFloat then pure (some 32) else floatSourceWidth? v'
+          return element.float64 && width?.any (· != 64)
+      | .fp32 => return !pythonFloat && (← floatSourceWidth? v') == some 64
+      | _ => return Bool.true
+  | .fp16 | .bf16 | .f8e4 | .f8e5 =>
+      return element.carrier != v'.dtype && (element.carrier != .real || element.float64)
+  -- The type of `storage_dtype(d)` is chosen at the call.
+  | .floatVar _ => return element.carrier != v'.dtype && element.carrier != .real
+  | .ptr | .blockPtr => return Bool.true
+
 partial def expandStore (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
@@ -764,13 +811,19 @@ partial def expandStore (expandExpr : ExprExpander)
             Macro.throwError msg
     | other => ErrorText.unsupported other.raw "argument"
   let storeExpected := dtype?.getD .real
+  -- Triton 3.7.1 converts no value that is stored through a block pointer
+  -- (`_store_block_pointer`): it must have the element type.
+  let blockStore ← do
+    if boundaryCheck?.isSome then pure Bool.true
+    else if (← expandStaticPtrExpr env p).isSome then pure Bool.false
+    else
+      try pure ((← expandExpr env p).dtype == .blockPtr) catch _ => pure Bool.false
   -- Triton makes a Python integer an int32 or int64 tensor and then
   -- converts it to the element type, so a literal that does not fit an int8,
   -- int16, int32 or unsigned region is stored as its low bits: 300 to int8 is 44
   -- and -1 to uint8 is 255.
   let v ← do
-    let destination? : Option DInfo :=
-      if boundaryCheck?.isSome then none else destinationDType?
+    let destination? : Option DInfo := if blockStore then none else destinationDType?
     let some n := pythonIntegerLiteralValue? v | pure v
     let wrapped? : Option Int := match destination? with
       | some .int8 => some (BitVec.ofInt 8 n).toInt
@@ -804,61 +857,28 @@ partial def expandStore (expandExpr : ExprExpander)
   -- int32 overflow, which the model does not track. A value stored to int16
   -- storage keeps its low 16 bits read as signed; int64 storage keeps the
   -- value, since a value beyond 64 bits is overflow the model does not track.
-  let destination? : Option DInfo :=
-    if boundaryCheck?.isSome then none else destinationDType?
+  let destination? : Option DInfo := destinationDType?
   let integral (d : DInfo) : Bool := d == .nat || d == .int || d == .int8 || d == .int32
-  -- Triton 3.7.1 does not convert a value stored through a block pointer: the
-  -- element types must be equal. The kinds, the float formats and the known
-  -- integer widths are compared here.
-  let blockStore ← do
-    if boundaryCheck?.isSome then pure Bool.true
-    else if (← expandStaticPtrExpr env p).isSome then pure Bool.false
-    else
-      try pure ((← expandExpr env p).dtype == .blockPtr) catch _ => pure Bool.false
   if blockStore then
-    if let some dst := destinationDType? then
-      let named (d : DInfo) : Bool := d matches .floatVar _
-      let floating (d : DInfo) : Bool :=
-        d == .real || d == .fp32 || d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5 || named d
-      let narrowFloat (d : DInfo) : Bool := d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5 || named d
-      let valueWidth? : Option Nat :=
-        if (pythonIntegerLiteralValue? v).isSome then some 32 else sourceSignedWidth?
-      let dstWidth? : Option Nat := match dst with
-        | .int32 => some 32
-        | .int8 => some 8
-        | _ => none
-      let mismatch :=
-        (integral dst && !integral v'.dtype && (pythonIntegerLiteralValue? v).isNone) ||
-        (floating dst && (!floating v'.dtype || (pythonIntegerLiteralValue? v).isSome)) ||
-        (narrowFloat dst && v'.dtype != dst) ||
-        (dst == .fp32 && narrowFloat v'.dtype) ||
-        (integral dst && integral v'.dtype &&
-          match dstWidth?, valueWidth? with
-          | some a, some b => a != b
-          | _, _ => Bool.false)
-      -- The exact types, where both are known: a written number is the tensor
-      -- that Triton makes of it, int32 or wider, or fp32.
-      let exact ← match pointerElementIn? env p with
-        | none => pure Bool.false
-        | some type =>
-            let value? : Option IntegerType := if boolLiteralSyntax env v then some .bool
-              else (operandInteger? env v).map (·.asTensor v)
-            match type.integer?, value? with
-            | some (signed, width), some (.tensor signed' width') => pure (signed != signed' || width != width')
-            | some _, some _ => pure Bool.true
-            | some _, none => pure (floating v'.dtype || v'.dtype == .bool)
-            | none, some .bool => pure (type.carrier != .bool)
-            | none, some _ => pure (floating type.carrier || type.carrier == .bool)
-            | none, none =>
-                let width? ← if floatConstantSyntax v then pure (some 32) else floatSourceWidth? v'
-                let known := type.carrier != .real || type.float64
-                pure (known && match floatTargetWidth? type.carrier, width? with
-                  | some a, some b => a != b
-                  | _, _ => Bool.false)
-      if mismatch || exact then
-        Macro.throwError
+    if let some element := (pointerElementIn? env p).orElse fun _ => destinationDType?.map fun carrier =>
+        { carrier, float64 := destinationFP64
+          integer? := match carrier with
+            | .int8 => some (Bool.true, 8)
+            | .int32 => some (Bool.true, 32)
+            | .int => some (Bool.true, if destinationInt16 then 16 else 64)
+            | .nat => destinationUnsignedWidth?.map ((Bool.false, ·))
+            | _ => none } then
+      if ← blockElementMismatch env v v' element sourceSignedWidth? then
+        withRef v <| Macro.throwError
           "tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly"
-  let destination? := if blockStore then none else destination?
+  -- The value of a block store has the element type, so the conversion below
+  -- only puts it on the register and the cells of that type. A named integer is
+  -- int32 (`blockElementMismatch`), and has no value where int32 cannot hold it.
+  let (v, v') ← if blockStore && destination? == some .int32 && (literalInteger? v).isNone &&
+      operandInteger? env v == some .python && (← pythonNumber? env v).isSome then do
+      let v ← `(tritonExpr| tl.__python_integer($v:tritonExpr, tl.int32))
+      pure (v, ← expandExpr env v)
+    else pure (v, v')
   -- A Python float stored to fp64 storage is an fp32 tensor first.
   let v' ← if destination?.isSome && destinationFP64 then
       pythonNumberThroughFP32 env v v' (fp64 := Bool.true)

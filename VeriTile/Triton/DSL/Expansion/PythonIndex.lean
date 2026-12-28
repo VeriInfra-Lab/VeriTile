@@ -52,13 +52,14 @@ def indexExpression (env : Env) (e : TSyntax `tritonExpr) : Bool :=
     integerType? env e == some .python
 
 /-- Whether `e` is a Python integer that kernel operations would compute with
-another meaning: one with a part `~x`, `x << y`, `x >> y`, `x & y`, `x | y`,
+another meaning: one with a part `~x`, `-b` of a Python Bool, `x << y`, `x >> y`, `x & y`, `x | y`,
 `x ^ y`, a conditional expression or a division by a written zero, which
 `Constants.evaluate` left in place. A conditional expression that is no part of a
 computation is not one. -/
 partial def computedInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   let rec foreign (raw : Syntax) : Bool :=
     (match (⟨raw⟩ : TSyntax `tritonExpr) with
+      | `(tritonExpr| -$e:tritonExpr) => pythonBoolean env e
       | `(tritonExpr| ~$_:tritonExpr)
       | `(tritonExpr| $_:tritonExpr << $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >> $_:tritonExpr)
       | `(tritonExpr| $_:tritonExpr & $_:tritonExpr) | `(tritonExpr| $_:tritonExpr | $_:tritonExpr)
@@ -185,6 +186,12 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
       Macro.throwErrorAt e (if indexExpression env e then indexRangePrefix ++ limit else limit)
     let (a, b) := (x.term, y.term)
     return ⟨← `($op Broadcast.nil $a $b), Bool.true, none⟩
+  let ofBoolean (condition : TSyntax `tritonExpr) (whenTrue whenFalse : TSyntax `term) :
+      MacroM (Option IndexNumber) := do
+    let some test ← indexCondition? env condition
+      | Macro.throwErrorAt e "the DSL does not compute `-` and `~` of this Python Bool, which are integers in Python; \
+          write the integer, for example `(-1 if c else 0)`"
+    return some ⟨← `(Op.ite $test $whenTrue $whenFalse), Bool.false, none⟩
   match e with
   | `(tritonExpr| $n:num) => return some ⟨← `(Op.constNat $n), Bool.true, some n.getNat⟩
   | `(tritonExpr| ($e:tritonExpr)) => indexNumber? env e
@@ -198,6 +205,7 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
           let shape ← SInfo.scalar.term
           return some ⟨← `(Op.ref $type $shape $nameLit), dtype == .nat, none⟩
       | none =>
+          if env.any fun entry => entry.1 == realConstantKey name || entry.1 == boolConstantKey name then return none
           let t : TSyntax `term := ⟨i.raw⟩
           return some ⟨← `(Op.constNat $t), Bool.true, none⟩
   | `(tritonExpr| $(($t:term : Int))) =>
@@ -207,6 +215,7 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
       if mentionsCallValue t then return none
       return some ⟨← `(Op.constNat $t), Bool.true, none⟩
   | `(tritonExpr| -$e:tritonExpr) =>
+      if pythonBoolean env e then return ← ofBoolean e (← `(Op.constInt (-1))) (← `(Op.constInt 0))
       let some x ← indexNumber? env e | return none
       if let some n := x.literal then
         let magnitude := Syntax.mkNumLit (toString n.natAbs)
@@ -243,6 +252,7 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) => both a b (bitwise (← `(Op.bitOr)))
   | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => both a b (bitwise (← `(Op.bitXor)))
   | `(tritonExpr| ~$e:tritonExpr) =>
+      if pythonBoolean env e then return ← ofBoolean e (← `(Op.constInt (-2))) (← `(Op.constInt (-1)))
       let some x ← indexNumber? env e | return none
       let value ← x.signed
       return some ⟨← `(Op.sub NumericDType.int Broadcast.nil (Op.constInt (-1)) $value), Bool.false, none⟩
@@ -277,6 +287,9 @@ private partial def indexCondition? (env : Env) (c : TSyntax `tritonExpr) :
     return some (← if known then `(Op.constBool Bool.true) else `(Op.constBool Bool.false))
   match c with
   | `(tritonExpr| ($c:tritonExpr)) => indexCondition? env c
+  | `(tritonExpr| $(($t:term : Bool))) =>
+      if mentionsCallValue t then return none
+      return some (← `(Op.constBool $t))
   | `(tritonExpr| not $c:tritonExpr) =>
       let some test ← indexCondition? env c | return none
       return some (← `(Op.boolNot $test))

@@ -161,6 +161,8 @@ partial def number? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) : 
   | `(tritonExpr| $(($t:ident : ℝ))) => return some {term := t, kind := .real, named := Bool.true}
   | `(tritonExpr| ($e:tritonExpr)) => number? kinds e
   | `(tritonExpr| -$e:tritonExpr) =>
+      if let some test ← boolean? kinds e then
+        return some {term := ← `((if $test then -1 else 0 : Int)), kind := .int, named := Bool.true, evaluated := Bool.true}
       let some x ← number? kinds e | return none
       let value ← if x.kind == .real then x.real else x.integer
       if x.kind == .real then return some {x with term := ← `((-$value : ℝ)), evaluated := Bool.true}
@@ -181,6 +183,8 @@ partial def number? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) : 
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) => bits "|" a b
   | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => bits "^" a b
   | `(tritonExpr| ~$e:tritonExpr) =>
+      if let some test ← boolean? kinds e then
+        return some {term := ← `((if $test then -2 else -1 : Int)), kind := .int, named := Bool.true, evaluated := Bool.true}
       let some x ← number? kinds e | return none
       if x.kind == .real then return none
       let value ← x.integer
@@ -191,6 +195,43 @@ partial def number? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) : 
       let some x ← number? kinds a | return none
       let some y ← number? kinds b | return none
       choose test x y
+  | _ => return none
+
+/-- The Lean Bool that `e` is, when its Python type is `bool`: `and`, `or` and a
+choice give one of their operands, which must be Bools too. -/
+partial def boolean? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `term)) := do
+  let both (a b : TSyntax `tritonExpr) (build : TSyntax `term → TSyntax `term → MacroM (TSyntax `term)) :
+      MacroM (Option (TSyntax `term)) := do
+    let some x ← boolean? kinds a | return none
+    let some y ← boolean? kinds b | return none
+    return some (← build x y)
+  match e with
+  | `(tritonExpr| ($e:tritonExpr)) => boolean? kinds e
+  -- A constexpr of type `Bool` as the kernel is read.
+  | `(tritonExpr| $(($t:term : Bool))) => return if mentionsCallValue t then none else some t
+  | `(tritonExpr| not $c:tritonExpr) =>
+      let some test ← boolean? kinds c | condition? kinds e
+      return some (← `((!$test)))
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => both a b fun x y => `(($x && $y))
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => both a b fun x y => `(($x || $y))
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      let some test ← (do return (← boolean? kinds c) <|> (← condition? kinds c)) | return none
+      both a b fun x y => `((if $test then $x else $y : Bool))
+  | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) =>
+      if let some equal ← both a b fun x y => `(($x == $y)) then return some equal
+      condition? kinds e
+  | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) =>
+      if let some differ ← both a b fun x y => `(($x != $y)) then return some differ
+      condition? kinds e
+  | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
+  | `(tritonExpr| true) | `(tritonExpr| false) => condition? kinds e
+  | `(tritonExpr| $i:ident) =>
+      let name := i.getId
+      if kinds.lookup name.toString == some .bool then return some ⟨i.raw⟩
+      if name.eraseMacroScopes == `True || name.eraseMacroScopes == `False then return ← condition? kinds e
+      return none
   | _ => return none
 
 /-- The Lean Bool that a condition is, when it is made of names of `kinds` and
