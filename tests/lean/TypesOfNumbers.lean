@@ -177,6 +177,24 @@ example (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   tl.store(X, v)
 }
 
+/-! ## An integer made of a loaded float
+
+The load reads fp32 values, and the conversion follows at that precision. -/
+
+example (X L : RegionName) : (triton (X : *fp32, L : *i64) {
+    v = tl.load(X).to(tl.int64)
+    tl.store(L, v)
+  }) = triton (X : *fp32, L : *i64) {
+    v = (tl.load(X)).to(tl.int64)
+    tl.store(L, v)
+  } := by rfl
+
+example (X L : RegionName) : (triton (X : *fp32, L : *i64) {
+    v = (tl.load(X)).to(tl.int64)
+    tl.store(L, v)
+  }).surfaceBody[0]? = some (.assign .int [] "v" (.alg (.floatToInt (some .fp32) .real 64
+    (.withPrecision .real .fp32 (.load .real (.region X (.constNat 0)) .none))))) := by rfl
+
 /-! ## Operands of `tl.dot` -/
 
 /-- error: tl.dot: an operand that is neither int8 nor floating: Triton rejects this -/

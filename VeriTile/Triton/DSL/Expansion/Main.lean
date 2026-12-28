@@ -4821,6 +4821,10 @@ structure FPSourceContext where
 `SignedByteReads` sets it. -/
 def signedByteReadsOption : Name := `veritile.signedByteReads
 
+/-- Whether the pointer's element type is declared and floating. -/
+private def readsFloats (pointers : Inference.RegionDTypes) (p : TSyntax `tritonExpr) : Bool :=
+  (Inference.pointerElementType? pointers p).any fun type => type.integer?.isNone && type.carrier.isFloating
+
 /-- The carrier of the pointer's element type when it is a declared one: real
 storage counts only when it is declared `tl.float64`. -/
 private def fpPointerDType? (pointers : Inference.RegionDTypes) (p : TSyntax `tritonExpr) : Option DInfo :=
@@ -6173,10 +6177,10 @@ private partial def separateLoadCasts (regions : Inference.RegionDTypes) (raw : 
   let integral (dt : TSyntax `tritonDType) : Bool := (dtypeIntegerType? dt).isSome
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) =>
-      unless integral dt && (fpPointerDType? regions p).any (·.isFloating) do return raw
+      unless integral dt && readsFloats regions p do return raw
       return (← withRef raw `(tritonExpr| (tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($dt:tritonDType))).raw
   | `(tritonExpr| tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dt:tritonDType)) =>
-      unless integral dt && (fpPointerDType? regions p).any (·.isFloating) do return raw
+      unless integral dt && readsFloats regions p do return raw
       return (← withRef raw `(tritonExpr| (tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)).to($dt:tritonDType))).raw
   | _ => return raw
 
@@ -6853,8 +6857,10 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     return out
   let loadDTypeHint (dest : Ident) (p : TSyntax `tritonExpr) : MacroM (Option DInfo) := do
     let regionHint := pointerDTypeHint p
+    -- What a variable is used for says nothing about a load of floats.
     let pinHint : Option DInfo :=
-      if intPinned.contains dest.getId.toString then some .int
+      if readsFloats pointers p then none
+      else if intPinned.contains dest.getId.toString then some .int
       else if pinned.contains dest.getId.toString then some .nat
       else none
     pure (regionHint.orElse (fun _ => pinHint))
@@ -6983,7 +6989,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       | `(tritonExpr| tl.cast($_:tritonExpr, $dt:tritonDType)) => (signedCastWidth? dt).isSome
       | _ => (methodCast? e).any (fun pair => (signedCastWidth? pair.2).isSome)
     if signedCast then
-      let inferred ← expandExpr env e
+      let inferred ← expandExpr env ⟨← annotateWideFloatingLoadStorage pointers e.raw⟩
       if inferred.dtype == .int32 || inferred.dtype == .int then return inferred
     let e : TSyntax `tritonExpr := ⟨← annotateFloatingLoadStorage pointers e.raw⟩
     let e : TSyntax `tritonExpr := ⟨← annotateWideFloatingLoadStorage pointers e.raw⟩
@@ -7040,7 +7046,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       | `(tritonExpr| tl.cast($_:tritonExpr, $dt:tritonDType)) => (signedCastWidth? dt).isSome
       | _ => (methodCast? e).any (fun pair => (signedCastWidth? pair.2).isSome)
     if signedCast then
-      let inferred ← expandExpr env e
+      let inferred ← expandExpr env ⟨← annotateWideFloatingLoadStorage pointers e.raw⟩
       if inferred.dtype == .int32 || inferred.dtype == .int then return inferred
     let e : TSyntax `tritonExpr := ⟨← annotateFloatingLoadStorage pointers e.raw⟩
     let e : TSyntax `tritonExpr := ⟨← annotateWideFloatingLoadStorage pointers e.raw⟩

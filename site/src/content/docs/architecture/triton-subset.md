@@ -2635,7 +2635,8 @@ rejected, not ignored.
   that a loop, or one path of an `if`, gives another type. The DSL finds this
   where it knows both types, and accepts: a constexpr float that becomes fp64
   in a `range` loop (`v = r`, then `v = v * tl.load(D)`); a Bool variable
-  that both paths of an `if` make an integer; the index of a finished loop that a later nested loop uses again with another integer type; an int32 variable that is assigned a uint32 loop index.
+  that both paths of an `if` make an integer; the index of a finished loop
+  that a later nested loop uses again with another integer type.
   *Why:* the DSL records the type of a register, and not of every expression.
 
 ### What a theorem does not cover
