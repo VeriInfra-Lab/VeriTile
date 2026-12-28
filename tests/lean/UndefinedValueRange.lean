@@ -128,7 +128,7 @@ theorem block_outside_range (M : MachineModel) (s : BlockState) (type : IntType)
 
 /-- error: tl.load: padding option `nan` is not supported for integer block pointers; Triton rejects this -/
 #guard_msgs in
-example : ComputeKernel := triton (A : *i8) {
+example (A : RegionName) : ComputeKernel := triton (A : *i8) {
   p = tl.make_block_ptr(A, shape=[3], strides=[1], offsets=[2], block_shape=[2], order=(0,))
   a = tl.load(p, boundary_check=(0,), padding_option="nan")
 }
