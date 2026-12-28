@@ -666,7 +666,8 @@ def rejectPointerValue (what : String) (dtype : DInfo) : MacroM Unit := do
 /-- Whether the Triton type of the value `v` stored through a block pointer is
 known to differ from the element type. A written integer has the type Triton
 gives its value (`literalTensorType?`), a named one is int32, a Python float is
-fp32. A value whose type is not known here is no mismatch. -/
+fp32, or fp64 where it is written and outside the normal range of fp32. A value
+whose type is not known here is no mismatch. -/
 def blockElementMismatch (env : Env) (v : TSyntax `tritonExpr) (v' : EOut) (element : ElementType)
     (signedWidth? : Option Nat) : MacroM Bool := do
   if boolLiteralSyntax env v || pythonBoolean env v then return element.carrier != .bool
@@ -677,6 +678,10 @@ def blockElementMismatch (env : Env) (v : TSyntax `tritonExpr) (v' : EOut) (elem
       return element.integer? != some (signed, width)
   | none => pure ()
   let pythonFloat := floatConstantSyntax v || (namedPythonFloat? v).isSome
+  let wideFloat := (pythonConstant? v).any fun (isFloat, n, d) =>
+    isFloat && n != 0 && (pythonFloatAsFP32? n.natAbs d).isNone
+  let floatWidth? : MacroM (Option Nat) :=
+    if pythonFloat then pure (some (if wideFloat then 64 else 32)) else floatSourceWidth? v'
   -- A Lean term or a Lean name without a known type may be a number of any type.
   let unknown : Bool := match withoutParentheses v with
     | `(tritonExpr| $($_:term)) => Bool.true
@@ -699,9 +704,8 @@ def blockElementMismatch (env : Env) (v : TSyntax `tritonExpr) (v' : EOut) (elem
       match element.carrier with
       | .real =>
           -- Memory without a declared type holds any float.
-          let width? ← if pythonFloat then pure (some 32) else floatSourceWidth? v'
-          return element.float64 && width?.any (· != 64)
-      | .fp32 => return !pythonFloat && (← floatSourceWidth? v') == some 64
+          return element.float64 && (← floatWidth?).any (· != 64)
+      | .fp32 => return (← floatWidth?) == some 64
       | _ => return Bool.true
   | .fp16 | .bf16 | .f8e4 | .f8e5 =>
       return element.carrier != v'.dtype && (element.carrier != .real || element.float64)
@@ -1113,11 +1117,13 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
     | _ =>
         Macro.throwError
           "tl.atomic_add: only `mask`, `sem` and `scope` are recognized; Triton rejects any other keyword"
-  let atomicExpected : DInfo := .real
+  -- A constexpr is read in the element type of the memory: an integer where
+  -- `width` names one, so that the sum reads and writes integer cells.
   let v' ←
-    match ← expandLeanAntiquoteAs? atomicExpected v with
-    | some out => pure out
-    | none => expandExpr env v
+    if width.isSome then expandExpr env v
+    else match ← expandLeanAntiquoteAs? .real v with
+      | some out => pure out
+      | none => expandExpr env v
   let v' := v'.forgetStorageWidth
   -- `floating` says that the storage is fp32 or fp64, and `fp64` which one.
   let v' ← if floating then pythonNumberThroughFP32 env v v' fp64 else pure v'

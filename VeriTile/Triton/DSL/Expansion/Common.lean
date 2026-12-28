@@ -524,13 +524,18 @@ where
     let (_, n₂, d₂) ← pythonConstant? b
     some (holds (n₁ * d₂) (n₂ * d₁))
 
-/-- The value of an expression of literals whose Python type is `bool`: `and`
-and `or` give one of their operands, so both must be Bools. -/
+/-- The value of an expression of literals whose Python type is `bool`. `and`
+and `or` give the first operand that decides, and the last one otherwise. -/
 partial def literalBoolean? : TSyntax `tritonExpr → Option Bool
   | `(tritonExpr| ($e:tritonExpr)) => literalBoolean? e
-  | e@`(tritonExpr| $a:tritonExpr and $b:tritonExpr)
-  | e@`(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
-      if (literalBoolean? a).isSome && (literalBoolean? b).isSome then literalCondition? e else none
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
+      match literalBoolean? a with
+      | some Bool.true => literalBoolean? b
+      | first => first
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
+      match literalBoolean? a with
+      | some Bool.false => literalBoolean? b
+      | first => first
   | e => literalCondition? e
 
 /-- The truth value of a literal Python condition or number. -/
@@ -930,17 +935,19 @@ partial def certainPythonInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   | `(tritonExpr| ($e:tritonExpr)) => certainPythonInteger env e
   | `(tritonExpr| -$e:tritonExpr) | `(tritonExpr| ~$e:tritonExpr) =>
       certainPythonInteger env e || pythonBoolean env e
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) =>
+      certainPythonInteger env a && certainPythonInteger env b
+  -- Python computes on its Bools as integers; `&`, `|`, `^` of two are a Bool.
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr)
-  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr))
-  | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) =>
-      certainPythonInteger env a && certainPythonInteger env b
+  | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) | `(tritonExpr| $a:tritonExpr | $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) | `(tritonExpr| $a:tritonExpr << $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
-      certainPythonInteger env a && certainPythonInteger env b
+      (certainPythonInteger env a || pythonBoolean env a) &&
+        (certainPythonInteger env b || pythonBoolean env b) && !pythonBoolean env e
   -- Under a condition known to Triton the value is the chosen branch.
   | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
       match literalTruth? c with
@@ -950,8 +957,8 @@ partial def certainPythonInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   | _ => Bool.false
 
 /-- A Python Bool that Triton knows when it compiles: a constexpr of type
-`Bool`, `True` and `False`, a comparison of constants, and `not`, `and`, `or`
-and a choice of these. It is no Bool tensor: `-b` and `~b` are Python integers,
+`Bool`, `True` and `False`, a comparison of constants, and `not`, `and`, `or`,
+`&`, `|`, `^` and a choice of these. It is no Bool tensor: `-b` and `~b` are Python integers,
 0 or -1 and -1 or -2. -/
 partial def pythonBoolean (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| ($e:tritonExpr)) => pythonBoolean env e
@@ -964,6 +971,8 @@ partial def pythonBoolean (env : Env) : TSyntax `tritonExpr → Bool
       staticConditionSyntax env e
   | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
       pythonBoolean env a && pythonBoolean env b
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) | `(tritonExpr| $a:tritonExpr | $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => pythonBoolean env a && pythonBoolean env b
   | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
       match literalTruth? c with
       | some first => pythonBoolean env (if first then a else b)
@@ -1287,12 +1296,15 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
   | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $_:term : Nat)))
   | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $_:term : Int))) =>
       some (.tensor Bool.true 64)
+  -- A constexpr of type `Bool` as the kernel is read.
+  | `(tritonExpr| $(($_:term : Bool))) => some .bool
   | `(tritonExpr| $_:num) | `(tritonExpr| $($_:term)) => some .python
-  | `(tritonExpr| true) | `(tritonExpr| false) => some .bool
+  | `(tritonExpr| true) | `(tritonExpr| false) | `(tritonExpr| not $_:tritonExpr) => some .bool
   | `(tritonExpr| $i:ident) =>
       let name := i.getId.toString
       let plain := i.getId.eraseMacroScopes.toString
       if !env.any (·.1 == name) && (plain == "True" || plain == "False") then some .bool
+      else if pythonBoolean env (⟨i.raw⟩ : TSyntax `tritonExpr) then some .bool
       else if nameIsPythonInteger env name then some .python
       else match env.find? (·.1 == name) with
         | none => if env.any (·.1 == pointerArgumentKey name) then none else some .python
@@ -1315,15 +1327,21 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
   | `(tritonExpr| ($e:tritonExpr)) => integerTypeIn env bareLoad e
   | `(tritonExpr| -$a:tritonExpr) | `(tritonExpr| ~$a:tritonExpr) =>
       if pythonBoolean env a then some .python else integerTypeIn env bareLoad a
-  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
+  | e@`(tritonExpr| $a:tritonExpr + $b:tritonExpr) | e@`(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | e@`(tritonExpr| $a:tritonExpr * $b:tritonExpr) | e@`(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | e@`(tritonExpr| $a:tritonExpr % $b:tritonExpr) | e@`(tritonExpr| $a:tritonExpr & $b:tritonExpr)
+  | e@`(tritonExpr| $a:tritonExpr | $b:tritonExpr) | e@`(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+  | e@`(tritonExpr| $a:tritonExpr << $b:tritonExpr) | e@`(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
   -- `tl.cdiv(x, div)` is `(x + (div - 1)) // div`.
-  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) =>
-      binaryIntegerType (integerTypeIn env bareLoad a)
-        (integerTypeIn env bareLoad b) a b
+  | e@`(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) =>
+      -- Python computes on its Bools as integers, and `&`, `|`, `^` of two are one.
+      let x := integerTypeIn env bareLoad a
+      let y := integerTypeIn env bareLoad b
+      let constantA := x == some .python || pythonBoolean env a
+      let constantB := y == some .python || pythonBoolean env b
+      if pythonBoolean env e then some .bool
+      else if constantA && constantB then some .python
+      else binaryIntegerType x y a b
   | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
   | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
   | `(tritonExpr| $_:tritonExpr == $_:tritonExpr) | `(tritonExpr| $_:tritonExpr != $_:tritonExpr) =>
@@ -2355,6 +2373,8 @@ which Triton stops, else the tensors among them, else the last one
 (`visit_BoolOp`). -/
 partial def floatCondition? (env : Env) (c : TSyntax `tritonExpr) : Option Bool :=
   let both (a b : Option Bool) : Option Bool := if a == b then a else none
+  let isFloat (e : TSyntax `tritonExpr) : Bool := floatCondition? env e == some Bool.true
+  let constant (e : TSyntax `tritonExpr) : Bool := writtenConstant env e || pythonBoolean env e || isFloat e
   let rec operands (isAnd : Bool) (e : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
     match e with
     | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
@@ -2383,8 +2403,15 @@ partial def floatCondition? (env : Env) (c : TSyntax `tritonExpr) : Option Bool 
   | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
       match literalTruth? c with
       | some first => floatCondition? env (if first then a else b)
-      | none => if staticConditionSyntax env c then both (floatCondition? env a) (floatCondition? env b)
+      | none => if staticConditionSyntax env c || pythonBoolean env c then
+            both (floatCondition? env a) (floatCondition? env b)
           else some Bool.false
+  -- A quotient of constants is a float, and so is arithmetic with a float.
+  | `(tritonExpr| -$e:tritonExpr) => floatCondition? env e
+  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => some (constant a && constant b)
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) =>
+      some (constant a && constant b && (isFloat a || isFloat b))
   | e => some (floatConstantSyntax e || (namedPythonFloat? e).isSome)
 
 /-- Reject a condition that is a Python float, in the statement `st` and outside
@@ -2415,6 +2442,27 @@ partial def mayBeKnown (env : Env) (cond : TSyntax `tritonExpr) : Bool :=
     | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
         mayBeKnown env a || mayBeKnown env b
     | _ => Bool.false
+
+/-- Whether a condition is the Python constant with this truth value, not a
+tensor, for some values of the constexpr names in it. Triton 3.7.1 leaves out
+the constant operands of `and` and `or` that do not decide (`visit_BoolOp`). -/
+partial def mayBeConstantCondition (env : Env) (value : Bool) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($e:tritonExpr)) => mayBeConstantCondition env value e
+  | `(tritonExpr| not $e:tritonExpr) => mayBeConstantCondition env (!value) e
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => joined a b (decides := !value)
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => joined a b (decides := value)
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      match literalTruth? c with
+      | some first => mayBeConstantCondition env value (if first then a else b)
+      -- Under a tensor the choice is a tensor.
+      | none => mayBeKnown env c && (mayBeConstantCondition env value a || mayBeConstantCondition env value b)
+  | e => match literalTruth? e with
+      | some known => known == value
+      | none => compileTimeConstant env e || staticConditionSyntax env e
+where
+  joined (a b : TSyntax `tritonExpr) (decides : Bool) : Bool :=
+    let (first, second) := (mayBeConstantCondition env value a, mayBeConstantCondition env value b)
+    if decides then first || second else first && second
 
 /-- Python divides two integers when Triton compiles the kernel, and has no
 quotient or remainder by zero and no shift by a negative count. Of a conditional

@@ -3,7 +3,7 @@ import VeriTile.Triton.DSL.StatementJitFunctions
 import tests.lean.UndefinedLoadLanes
 
 /-!
-# Values stored through a block pointer, and Python Bools in arithmetic
+# Values stored through a block pointer, constexprs in atomics, and Python Bools in arithmetic
 
 Triton 3.7.1 converts no value that is stored through a block pointer: the
 value has the element type or the kernel is rejected. The cell is written on
@@ -95,6 +95,21 @@ example (L : RegionName) : ComputeKernel := triton (L : *i64) {
 
 /-! ## fp64 values keep their type -/
 
+/-- A written float outside the range of fp32 is an fp64 tensor. -/
+def fp64Literal (D : RegionName) : ComputeKernel := triton (D : *fp64) {
+  q = tl.make_block_ptr(D, (4,), (1,), (0,), (4,), (0,))
+  tl.store(q, 1e300)
+}
+
+/--
+error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly
+-/
+#guard_msgs in
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  q = tl.make_block_ptr(X, (4,), (1,), (0,), (4,), (0,))
+  tl.store(q, 1e300)
+}
+
 def fp64Fill (D : RegionName) : ComputeKernel := triton (D : *fp64) {
   q = tl.make_block_ptr(D, (4,), (1,), (0,), (4,), (0,))
   tl.store(q, tl.full([4], 1.5, tl.float64))
@@ -161,6 +176,110 @@ theorem writtenBools_value (s : BlockState) :
 def negatedTensor (I O : RegionName) : ComputeKernel := triton (I : *i32, O : *i32) {
   tl.store(O, -(tl.load(I) > 3))
 }
+
+/--
+error: for some values of the constexprs this is a Python Bool, of which `-` and `~` are integers, and for others a Bool tensor, of which they are Bools; assign it to a variable first, which makes it a tensor
+-/
+#guard_msgs in
+example (I O : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, O : *i32) {
+  tl.store(O, -(b or tl.load(I) > 3))
+}
+
+def assignedChoice (I O : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, O : *i32) {
+  v = b or tl.load(I) > 3
+  tl.store(O, ~v)
+}
+
+/-- A constant operand that does not decide is left out: the value is a Bool
+tensor. -/
+def negatedConjunction (I O : RegionName) : ComputeKernel := triton (I : *i32, O : *i32) {
+  tl.store(O, -(True and tl.load(I) > 3))
+}
+
+/-! ## A Python Bool in arithmetic is the integer 0 or 1 -/
+
+def boolSquares (O : RegionName) (b : Bool) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  y = b * b
+  z = (n > 3) + (n > 5)
+  tl.store(O, y + y)
+  tl.store(O + 1, z)
+  tl.store(O + 2, b << 2)
+}
+
+theorem boolSquares_value (s : BlockState) :
+    ∃ t, exec (boolSquares "O" Bool.true 7).toAlgKernel s = some t ∧
+      t.readMemValue .int "O" 0 = 2 ∧ t.readMemValue .int "O" 1 = 2 ∧
+      t.readMemValue .int "O" 2 = 4 := by
+  kernel_simp [boolSquares]
+  exact ⟨rfl, rfl⟩
+
+/-- Beside an integer tensor it takes the type of the tensor. -/
+def boolBesideTensor (I O C : RegionName) (b : Bool) : ComputeKernel :=
+    triton (I : *i32, O : *i32, C : *i8) {
+  x = tl.load(I)
+  q = tl.make_block_ptr(O, (4,), (1,), (0,), (4,), (0,))
+  tl.store(q, x * (not b) + (x << b) - (x & b))
+  r = tl.make_block_ptr(C, (4,), (1,), (0,), (4,), (0,))
+  tl.store(r, tl.load(C) + (b * 3))
+}
+
+/--
+error: min: Python computes this value of a Bool and a number before the kernel exists; write the value
+-/
+#guard_msgs in
+example (O : RegionName) (b : Bool) : ComputeKernel := triton (O : *i32) {
+  tl.store(O, min(b, 1))
+}
+
+/--
+error: a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor
+-/
+#guard_msgs in
+example (O : RegionName) (b : Bool) : ComputeKernel := triton (O : *i32) {
+  if b / 2:
+      tl.store(O, 1)
+}
+
+/-- Beside a Bool tensor it stays a Bool: the sum is one bit. -/
+def boolBesideBool (I O : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, O : *i32) {
+  c = tl.load(I) > 1
+  tl.store(O, c + b)
+  tl.store(O + 1, c + True)
+}
+
+/--
+error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly
+-/
+#guard_msgs in
+example (I O : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, O : *i32) {
+  x = tl.load(I)
+  q = tl.make_block_ptr(O, (4,), (1,), (0,), (4,), (0,))
+  tl.store(q, tl.where(x > 1, b, b))
+}
+
+/-! ## A constexpr added by an atomic is an integer in integer memory -/
+
+def addedConstexpr (I : RegionName) (k : Int) : ComputeKernel := triton (I : *i32) {
+  tl.atomic_add(I, k)
+}
+
+theorem addedConstexpr_value (s : BlockState) (h : s.readMemValue .int "I" 0 = 5) :
+    ∃ t, exec (addedConstexpr "I" (-7)).toAlgKernel s = some t ∧
+      t.readMemValue .int "I" 0 = -2 := by
+  kernel_simp [addedConstexpr]
+  rw [h]
+  rfl
+
+def addedNegatedBool (L : RegionName) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  tl.atomic_add(L, -b)
+}
+
+theorem addedNegatedBool_value (s : BlockState) (h : s.readMemValue .int "L" 0 = 5) :
+    ∃ t, exec (addedNegatedBool "L" Bool.true).toAlgKernel s = some t ∧
+      t.readMemValue .int "L" 0 = 4 := by
+  kernel_simp [addedNegatedBool]
+  rw [h]
+  rfl
 
 /-! ## Atomics on pointers of two types in the branches of an `if` -/
 

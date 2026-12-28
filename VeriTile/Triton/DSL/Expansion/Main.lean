@@ -605,11 +605,15 @@ def rejectBoolInteger {α : Type} (stx : TSyntax `tritonExpr) : MacroM α :=
 
 /-- `-b` and `~b` of a Python Bool that Triton knows when it compiles are Python
 integers, not a Bool. The ones the DSL computes were made numbers before
-(`pythonBoolean`); a comparison of floats or of strings is left. -/
+(`pythonBoolean`); a comparison of floats or of strings is left. Of `b or t`
+with a constant `b` and a Bool tensor `t` Triton knows some values. -/
 def rejectConstantBool (env : Env) (e : TSyntax `tritonExpr) : MacroM Unit := do
   if compileTimeConstant env e then
     Macro.throwErrorAt e "`-` and `~` of a Python Bool are integers in Python, and the DSL does not compute them here; \
       write the integer, for example `(-1 if c else 0)`"
+  if mayBeConstantCondition env Bool.true e || mayBeConstantCondition env Bool.false e then
+    Macro.throwErrorAt e "for some values of the constexprs this is a Python Bool, of which `-` and `~` are integers, \
+      and for others a Bool tensor, of which they are Bools; assign it to a variable first, which makes it a tensor"
 
 /-- Triton 3.7.1 makes the elements of a block pointer into Bool memory int8: a
 load gives int8 values and a store takes them. The cells of such memory are
@@ -632,6 +636,8 @@ mutual
 partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM EOut := do
   if let some out ← expandIndexNatural env stx then return out
+  if let some counted ← constantBoolBesideInteger? env stx then
+    return ← expandNatExpectedExprCore env counted
   if let some typed ← typeNumberBesideUnsigned? env stx then
     return ← expandNatExpectedExprCore env typed
   checkPythonIntegerBesideTensor env stx
@@ -784,6 +790,8 @@ partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
 partial def expandIntExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM EOut := do
   if let some out ← expandIndexInteger env stx then return out
+  if let some counted ← constantBoolBesideInteger? env stx then
+    return ← expandIntExpectedExprCore env counted
   if let some typed ← typeNumberBesideUnsigned? env stx then
     return ← expandIntExpectedExprCore env typed
   checkPythonIntegerBesideTensor env stx
@@ -2060,6 +2068,34 @@ partial def typeNumberBesideUnsigned? (env : Env) (stx : TSyntax `tritonExpr) :
       let [number] := namedIntegersOfOwnType env stx | return none
       if unsigned then typed number (← `(tritonDType| tl.int32)) else return none
 
+/-- Arithmetic of a constant Python Bool and an integer tensor. Triton 3.7.1
+gives the Bool the type of the tensor, like a Python integer
+(`binary_op_type_checking_impl`), so it is the integer 0 or 1 here. -/
+partial def constantBoolBesideInteger? (env : Env) (stx : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `tritonExpr)) := do
+  let (a, b) ← match stx with
+    | `(tritonExpr| $a:tritonExpr / $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
+        pure (a, b)
+    | _ => return none
+  let constant (e : TSyntax `tritonExpr) : Bool := pythonBoolean env e && !boolLiteralSyntax env e
+  -- The other arithmetic on two constants is computed as Python's
+  -- (`expandIndexNumber`); a quotient is a float.
+  let quotient := match stx with | `(tritonExpr| $_:tritonExpr / $_:tritonExpr) => Bool.true | _ => Bool.false
+  let beside (e : TSyntax `tritonExpr) : Bool :=
+    match operandInteger? env e with
+    | some (.tensor ..) => Bool.true
+    | _ => quotient && writtenConstant env e || quotient && constant e
+  let integer (e : TSyntax `tritonExpr) : MacroM Syntax := do
+    return (← `(tritonExpr| (1 if $e:tritonExpr else 0))).raw
+  if constant a && beside b then return some ⟨stx.raw.setArg 0 (← integer a)⟩
+  if constant b && beside a then return some ⟨stx.raw.setArg 2 (← integer b)⟩
+  return none
+
 /-- `tl.__python_integer(n, dtype)`: a Python integer as a value of that
 type. Outside the type it has no value, since Triton rejects the program. -/
 partial def expandTypedNumber (env : Env) (number : TSyntax `tritonExpr) (dtype : TSyntax `tritonDType) :
@@ -2474,9 +2510,13 @@ partial def promoteOperands? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (O
       let some (a, b) ← promotePair? env a b | return none
       return some (← `(tritonExpr| tl.minimum($a, $b)))
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
+      -- Python gives one of two constants, unconverted.
+      if pythonBoolean env a && writtenConstant env b || writtenConstant env a && pythonBoolean env b then return none
       let some (a, b) ← promotePair? env a b | return none
       return some (← `(tritonExpr| min($a, $b)))
   | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) =>
+      -- Python gives one of two constants, unconverted.
+      if pythonBoolean env a && writtenConstant env b || writtenConstant env a && pythonBoolean env b then return none
       let some (a, b) ← promotePair? env a b | return none
       return some (← `(tritonExpr| max($a, $b)))
   | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) =>
@@ -2626,7 +2666,8 @@ partial def expandPythonForm? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (
   | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => do
       -- Triton computes `max` of constants itself and emits `tl.maximum`
       -- when one of the values is a tensor (`builtin_max`).
-      if compileTimeConstant env a && compileTimeConstant env b then
+      let known (e : TSyntax `tritonExpr) : Bool := compileTimeConstant env e || pythonBoolean env e
+      if known a && known b then
         some <$> expandMinMax expandExpr env "max" (← `(Op.gt)) a b
       else some <$> expandExpr env (← `(tritonExpr| tl.maximum($a, $b)))
   | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) => do
@@ -2694,6 +2735,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   if let some out ← expandIndexNumber env stx then return out
   if let `(tritonExpr| tl.__python_integer($number:tritonExpr, $dtype:tritonDType)) := stx then
     return ← expandTypedNumber env number dtype
+  if let some counted ← constantBoolBesideInteger? env stx then return ← expandExprCore env counted
   if let some typed ← typeNumberBesideUnsigned? env stx then return ← expandExprCore env typed
   checkPythonIntegerBesideTensor env stx
   -- Triton 3.7.1 makes both operands of a comparison, `tl.maximum` and
@@ -3530,7 +3572,8 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) => do
       expandMinMax expandExpr env "tl.minimum" (← `(Op.lt)) a b
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => do
-      if compileTimeConstant env a && compileTimeConstant env b then
+      let known (e : TSyntax `tritonExpr) : Bool := compileTimeConstant env e || pythonBoolean env e
+      if known a && known b then
         expandMinMax expandExpr env "min" (← `(Op.lt)) a b
       else expandExpr env (← `(tritonExpr| tl.minimum($a, $b)))
   | `(tritonExpr| tl.cumsum($e:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) => do
@@ -4012,7 +4055,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       expandBoolOrNatBitwise expandExpr env "`|`" (← `(Op.boolOr)) (← `(Op.bitOr)) a b
   | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => do
       if (← expandExpr env a).dtype == .bool && (← expandExpr env b).dtype == .bool then
-        return ← expandExpr env (← `(tritonExpr| (($a) & ~($b)) | (~($a) & ($b))))
+        return ← expandExpr env (← `(tritonExpr| (($a) & (not ($b))) | ((not ($a)) & ($b))))
       expandNatBitwise expandExpr env "`^`" (← `(Op.bitXor)) a b
   | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) => do
       let left ← expandExpr env a
