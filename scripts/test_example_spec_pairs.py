@@ -405,7 +405,7 @@ example : ∃ t,
       (pid := 0) (region := "x") (off := 0) (arr := samples) (slots := [DenoteSlot.ofFin "x" 0 samples]) (by simp) (by simp) j
   obtain ⟨t, he, hm, hv, hf⟩ := twopass_welford_correct 2 2 hBlock alloc hd rfl
     (FlatAlloc.ofList_closed _ _) 0 (by decide) (by decide) (by decide)
-    (by simp [twopassIO]) samples initial rfl rfl (by simpa only [twopassIO, Nat.zero_mul, Nat.zero_add] using hx)
+    (by simp [twopassIO]) samples initial rfl (alloc.undefShared_of_zero rfl) (by simpa only [twopassIO, Nat.zero_mul, Nat.zero_add] using hx)
   refine ⟨t, he, ?_, ?_, ?_, ?_⟩
   · have h := hm ⟨0, Nat.zero_lt_one⟩
     change t.readMem alloc.flat (alloc.addr "mean" 0) = ((∑ i : Fin 2, samples i) / 2 : ℝ) at h

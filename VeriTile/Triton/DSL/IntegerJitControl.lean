@@ -280,6 +280,7 @@ private def expand (f : Function) (constants used : List Name)
     args:=args++[(name,value)]
   unless args.length==f.parameters.length do throwError "missing JIT arguments"
   let mut bindings:List (Name × Syntax):=[]
+  let mut numbers:List (Name × TSyntax `tritonExpr):=[]
   let mut result:=#[]
   -- Preserve Python's actual argument evaluation order, including keywords.
   for (name,value) in args do
@@ -291,7 +292,9 @@ private def expand (f : Function) (constants used : List Name)
       bindings:=bindings++[(name,value.raw)]
     else
       let localName ← fresh used
-      result:=result.push (← `(tritonStmt| $localName:ident = $value:tritonExpr))
+      if JitArguments.isConstant constants value.raw then
+        numbers:=numbers++[(localName.getId,value)]
+      else result:=result.push (← `(tritonStmt| $localName:ident = $value:tritonExpr))
       bindings:=bindings++[(name,localName.raw)]
   for localName in f.locals do
     bindings:=bindings++[(localName,(← fresh used).raw)]
@@ -315,7 +318,7 @@ private def expand (f : Function) (constants used : List Name)
     let destination:=destinations[i]!
     let value:=returned[i]!
     result:=result.push (← `(tritonStmt| $destination:ident = $value:ident))
-  return result
+  return ← liftMacroM (JitArguments.place numbers result)
 
 private partial def immutableArguments (constants : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args:=raw.getArgs.toList

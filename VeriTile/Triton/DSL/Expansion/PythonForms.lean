@@ -152,8 +152,8 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
     if kind == ``tritonExprStmt then
       let e : TSyntax `tritonExpr := ⟨st.raw[st.raw.getNumArgs - 1]⟩
       if e.raw.getNumArgs > 0 && e.raw[0].isAtom && e.raw[0].getAtomVal.trimAscii.toString == "tl.advance(" then
-        throwErrorAt e "tl.advance: the result is not used, and Triton rejects that. The call does not move \
-          its argument; assign the result to a variable"
+        throwErrorAt e "tl.advance: the result is not used, and the call does not move its argument. Assign \
+          the result to a variable, or remove the call"
       let unused := mkIdentFrom st (Name.mkSimple s!"__unused_{(st.raw.getPos?.getD 0).byteIdx}_{out.size}")
       out := out.push (← withRef st `(tritonStmt| $unused:ident = $e:tritonExpr))
       continue

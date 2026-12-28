@@ -49,8 +49,6 @@ private def combine (op : Rat → Rat → Rat) (a b : Value) : Except String Val
   let x ← if a.floating then pure a.binary64 else floatValue a.ideal
   let y ← if b.floating then pure b.binary64 else floatValue b.ideal
   let result ← floatValue (op x y)
-  if x == 0 || y == 0 || result == 0 then
-    throw "zero or cancellation in Python floating literal arithmetic is outside the checked subset"
   return ⟨ideal, result, Bool.true⟩
 
 /-- `none` means a runtime/nonliteral expression, not an arithmetic error. -/
@@ -109,9 +107,9 @@ partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
     | .error message => Macro.throwErrorAt raw message
     | .ok (some value) =>
         if value.floating then
-          unless admissible value do
-            Macro.throwErrorAt raw "Python literal arithmetic cannot be folded preserving binary64, FP32 promotion and the ideal Real projection"
-          return (← decimal value.ideal).raw
+          -- The expansion evaluates the others, zero among them, as Python does.
+          if admissible value then return (← decimal value.ideal).raw
+          return raw
         else
           unless value.ideal.den == 1 do
             Macro.throwErrorAt raw "internal integer constant expression is not integral"

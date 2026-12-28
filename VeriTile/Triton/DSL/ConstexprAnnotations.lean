@@ -31,7 +31,8 @@ index of a loop. -/
 private def targets (raw : Syntax) : List Name :=
   let args := raw.getArgs
   if args.any fun arg => text arg == "{" then
-    if args.size > 1 && args[1]!.isIdent then [args[1]!.getId.eraseMacroScopes] else []
+    if args.size > 1 && ["for", "tl.for", "tl.static_range"].contains (text args[0]!) && args[1]!.isIdent then
+      [args[1]!.getId.eraseMacroScopes] else []
   else match args.findIdx? fun arg => ["=", ":=", "+=", "-=", "*=", "/=", ">>="].contains (text arg) with
     | some n => if raw.getKind == ``tritonAnnAssign then [raw[0].getId.eraseMacroScopes]
         else (args.toList.take n).flatMap identifiers
@@ -41,10 +42,16 @@ private def targets (raw : Syntax) : List Name :=
 partial def nested (raw : Syntax) : List Name :=
   (suites raw).flatMap fun suite => suite.toList.flatMap fun st => (annotated? st).toList ++ nested st
 
-/-- The names that a statement reads before it assigns them. -/
-private def reads (raw : Syntax) : List Name :=
+/-- The names that a statement reads before it assigns them: a suite can bind a
+name for itself first. -/
+private partial def reads (raw : Syntax) : List Name :=
   let args := raw.getArgs
-  if args.any fun arg => text arg == "{" then identifiers raw
+  if args.any fun arg => text arg == "{" then
+    let own := targets raw
+    let head := (List.range args.size).flatMap fun i =>
+      if (i == 1 && !own.isEmpty) || (i > 0 && text args[i-1]! == "{") then [] else identifiers args[i]!
+    head ++ (suites raw).flatMap fun suite => (suite.foldl (init := (([] : List Name), own)) fun (found, bound) st =>
+      (found ++ (reads st).filter (!bound.contains ·), targets st ++ bound)).1
   else match args.findIdx? fun arg => ["=", ":="].contains (text arg) with
     | some n => (args.toList.drop n).flatMap identifiers
     | none => identifiers raw

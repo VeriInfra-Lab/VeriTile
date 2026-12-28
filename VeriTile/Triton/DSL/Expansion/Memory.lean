@@ -29,6 +29,23 @@ def checkMemoryHint (op : String) (name : String) (val : TSyntax `tritonExpr) : 
       | _ => Macro.throwError s!"{op}: volatile must be True or False"
 
 
+/-- The cache modifier that a load names. -/
+private def cacheModifier? (kwargs : TSyntaxArray `tritonMemKwarg) : Option String :=
+  kwargs.findSome? fun kw => match kw with
+    | `(tritonMemKwarg| cache_modifier=$modifier:str) => some modifier.getString
+    | `(tritonMemKwarg| $name:ident = $modifier:str) =>
+        if name.getId.getString! == "cache_modifier" then some modifier.getString else none
+    | _ => none
+
+/-- Whether a load has `volatile=True`. -/
+private def isVolatile (kwargs : TSyntaxArray `tritonMemKwarg) : MacroM Bool :=
+  kwargs.anyM fun kw => match kw with
+    | `(tritonMemKwarg| volatile=True) => pure Bool.true
+    | `(tritonMemKwarg| $name:ident = $value:tritonExpr) => match value with
+        | `(tritonExpr| True) | `(tritonExpr| true) => pure (name.getId.getString! == "volatile")
+        | _ => pure Bool.false
+    | _ => pure Bool.false
+
 private def numArrayAsNatListTerm (axes : TSyntaxArray `num) :
     MacroM (TSyntax `term) := do
   let axisTerms : Array (TSyntax `term) :=
@@ -338,6 +355,10 @@ partial def expandLoad (expandExpr : ExprExpander)
               "`. Only `mask`, `other`, `dtype`, `boundary_check`, `padding_option`, `cache_modifier`, `eviction_policy` and `volatile` are recognized."
             Macro.throwError msg
     | other => ErrorText.unsupported other.raw "argument"
+  if ← isVolatile kwargs then
+    if let some modifier := cacheModifier? kwargs then
+      if [".ca", ".cg"].contains modifier then
+        Macro.throwError s!"tl.load: `volatile=True` with cache_modifier \"{modifier}\"; Triton does not compile this"
   let explicitOrDefaultDType := dtype?.orElse (fun _ => defaultDType)
   let loadDType (spDType? : Option DInfo := none) : DInfo :=
     explicitOrDefaultDType.orElse (fun _ => spDType?) |>.getD .real
@@ -405,6 +426,28 @@ partial def expandLoad (expandExpr : ExprExpander)
         if isNoneExpr other then
           pure none
         else do
+          -- `other` is converted to the element type: a value of another integer
+          -- type keeps its low bits.
+          let other ← match storage?.bind dtypeIntegerType? with
+            | some (.tensor signed width) =>
+                let some type := storage? | pure other
+                if ![DInfo.int, .nat].contains outDType then pure other
+                else if let some value := writtenIntegerValue? other then
+                  let low := value % (2 ^ width : Int)
+                  let low := if signed && low ≥ 2 ^ (width - 1) then low - 2 ^ width else low
+                  if low == value then pure other
+                  else
+                    let digits : TSyntax `num := ⟨Syntax.mkNumLit (toString low.natAbs)⟩
+                    if low < 0 then `(tritonExpr| -$digits:num) else `(tritonExpr| $digits:num)
+                else match operandInteger? env other with
+                  | some (.tensor signed' width') =>
+                      if signed == signed' && width' ≤ width then pure other
+                      else `(tritonExpr| tl.cast($other:tritonExpr, $type:tritonDType))
+                  | some .python =>
+                      if width ≥ 32 then pure other
+                      else `(tritonExpr| tl.cast(tl.full([], $other:tritonExpr, tl.int32), $type:tritonDType))
+                  | _ => pure other
+            | _ => pure other
           let source := other
           -- A named integer takes the element type, as a written one does.
           let other ←
@@ -437,6 +480,11 @@ partial def expandLoad (expandExpr : ExprExpander)
                       else pure other'
                   | none => pure other'
               | _ => pure other'
+          -- A signed or Bool `other` of an unsigned load, in the element type.
+          let other' ← match outDType, other'.dtype, storage? with
+            | .nat, .int, some dt | .nat, .int32, some dt | .nat, .int8, some dt | .nat, .bool, some dt =>
+                expandExpr env (← `(tritonExpr| tl.cast($other, $dt:tritonDType)))
+            | _, _, _ => pure other'
           -- `other=0.1` for fp64 storage is the fp32 value of 0.1 widened.
           -- (Narrow storage already takes the fp32 value where rounding
           -- through fp32 differs.)
@@ -788,7 +836,26 @@ partial def expandStore (expandExpr : ExprExpander)
           match dstWidth?, valueWidth? with
           | some a, some b => a != b
           | _, _ => Bool.false)
-      if mismatch then
+      -- The exact types, where both are known: a written number is the tensor
+      -- that Triton makes of it, int32 or wider, or fp32.
+      let exact ← match pointerElementIn? env p with
+        | none => pure Bool.false
+        | some type =>
+            let value? : Option IntegerType := if boolLiteralSyntax env v then some .bool
+              else (operandInteger? env v).map (·.asTensor v)
+            match type.integer?, value? with
+            | some (signed, width), some (.tensor signed' width') => pure (signed != signed' || width != width')
+            | some _, some _ => pure Bool.true
+            | some _, none => pure (floating v'.dtype || v'.dtype == .bool)
+            | none, some .bool => pure (type.carrier != .bool)
+            | none, some _ => pure (floating type.carrier || type.carrier == .bool)
+            | none, none =>
+                let width? ← if floatConstantSyntax v then pure (some 32) else floatSourceWidth? v'
+                let known := type.carrier != .real || type.float64
+                pure (known && match floatTargetWidth? type.carrier, width? with
+                  | some a, some b => a != b
+                  | _, _ => Bool.false)
+      if mismatch || exact then
         Macro.throwError
           "tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly"
   let destination? := if blockStore then none else destination?

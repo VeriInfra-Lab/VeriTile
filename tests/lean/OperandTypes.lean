@@ -75,11 +75,11 @@ def reduceOrAxis : ComputeKernel := triton {
   y = tl.reduce_or(o)
 }
 
-/-- error: `1.0` is a constexpr number, which has no members in Triton; write tl.cast(1.0, dtype) -/
+/-- error: `1.0` is a Python number in Triton, which has no members; write tl.cast(1.0, dtype) -/
 #guard_msgs in
 def numberMember : ComputeKernel := triton { y = (1.0).to(tl.float32) }
 
-/-- error: `K` is a constexpr number, which has no members in Triton; write tl.cast(K, dtype) -/
+/-- error: `K` is a Python number in Triton, which has no members; write tl.cast(K, dtype) -/
 #guard_msgs in
 def constantMember (K : Nat) : ComputeKernel := triton { y = K.to(tl.float32) }
 

@@ -15,7 +15,7 @@ def plain (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
 
 def hinted (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
-  x = tl.load(A + o, cache_modifier=".ca", eviction_policy="", volatile=True)
+  x = tl.load(A + o, cache_modifier=".ca", eviction_policy="")
   tl.store(O + o, x, cache_modifier=".wt", eviction_policy="")
 }
 

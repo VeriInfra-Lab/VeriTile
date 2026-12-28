@@ -13,7 +13,7 @@ namespace VeriTile.Tests.ControlFlowRejections
 
 /-! ## `tl.advance` whose result is not used -/
 
-/-- error: tl.advance: the result is not used, and Triton rejects that. The call does not move its argument; assign the result to a variable -/
+/-- error: tl.advance: the result is not used, and the call does not move its argument. Assign the result to a variable, or remove the call -/
 #guard_msgs (error) in
 def unusedAdvance (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
