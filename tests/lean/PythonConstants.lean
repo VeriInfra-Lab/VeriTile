@@ -137,7 +137,7 @@ noncomputable example (I X : RegionName) (n : Nat) : ComputeKernel :=
     tl.store(X, half)
   }
 
-/-- error: `n` is already defined; Triton rejects a constexpr annotation there -/
+/-- error: `n` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
 #guard_msgs in
 example (I X : RegionName) (n : Nat) : ComputeKernel :=
   with_triton_signature annotated in triton {
@@ -145,14 +145,14 @@ example (I X : RegionName) (n : Nat) : ComputeKernel :=
     tl.store(I, n)
   }
 
-/-- error: `n` is already defined; Triton rejects a constexpr annotation there -/
+/-- error: `n` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
 #guard_msgs in
 example (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
   n: tl.constexpr = 4
   tl.store(I, n)
 }
 
-/-- error: `j` is already defined; Triton rejects a constexpr annotation there -/
+/-- error: `j` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
 #guard_msgs in
 example (I : RegionName) : ComputeKernel := triton (I : *i32) {
   for j in range(3):
@@ -161,7 +161,7 @@ example (I : RegionName) : ComputeKernel := triton (I : *i32) {
 }
 
 /--
-error: `c` is annotated as a constexpr in a `tl.static_range` loop; Triton defines it again for each index and rejects that. Drop the annotation
+error: `c` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there
 -/
 #guard_msgs in
 example (I : RegionName) : ComputeKernel := triton (I : *i32) {

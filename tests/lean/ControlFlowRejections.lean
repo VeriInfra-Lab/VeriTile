@@ -31,7 +31,7 @@ def usedAdvance (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /-! ## `x.sort()` and `tl.flip` of one element -/
 
-/-- error: tensor method .sort(...): it returns None in Triton 3.7.1; write tl.sort(x, ...) -/
+/-- error: tensor method .sort(...): it returns None in Triton 3.7.1; write `tl.sort(x, …)` -/
 #guard_msgs (error) in
 def sortMethod (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 8)

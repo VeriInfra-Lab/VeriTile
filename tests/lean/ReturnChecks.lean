@@ -17,7 +17,7 @@ namespace VeriTile.Tests.ReturnChecks
 /-! ## Variables -/
 
 /- Triton knows no `y` after the `if`. -/
-/-- error: `y` is a variable of the kernel; it has no value before an assignment on every path to this place, and a length, a shape or a count cannot read it -/
+/-- error: `y` is not defined on every path to this place -/
 #guard_msgs (error) in
 def definedOnOnePath (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(2):
@@ -28,7 +28,7 @@ def definedOnOnePath (L : RegionName) (a : Int) : ComputeKernel := triton (L : *
   tl.store(L, y)
 }
 
-/-- error: `y` is a variable of the kernel; it has no value before an assignment on every path to this place, and a length, a shape or a count cannot read it -/
+/-- error: `y` is not defined on every path to this place -/
 #guard_msgs (error) in
 def definedOnOnePathWithoutLoop (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   if A > 0:
@@ -60,7 +60,7 @@ def definedBefore (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64
   tl.store(L, y)
 }
 
-/-- error: `y` is a variable of the kernel; it has no value before an assignment on every path to this place, and a length, a shape or a count cannot read it -/
+/-- error: `y` is not defined on every path to this place -/
 #guard_msgs (error) in
 def nestedReturn (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   if A > 0:

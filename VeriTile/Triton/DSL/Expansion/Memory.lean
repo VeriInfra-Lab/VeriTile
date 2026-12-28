@@ -502,7 +502,7 @@ partial def expandLoad (expandExpr : ExprExpander)
       -- broadcast to them.
       let lanes (mem : SInfo) : MacroM (SInfo × TSyntax `term × TSyntax `term) := do
         if mem.eq SInfo.scalar && !mShape.eq SInfo.scalar then
-          Macro.throwError "tl.load: a tensor `mask` for a scalar pointer; Triton rejects this"
+          Macro.throwErrorAt maskRef "tl.load: a tensor `mask` for a scalar pointer; Triton rejects this"
         let (_, common) ← broadcastTerm mem mShape "tl.load mask"
         let shape := if mem.sameLengths common then mem else common
         let m' ← coerceShape m mShape shape "tl.load mask"
@@ -992,12 +992,6 @@ def atomicOrderingKwarg (op : String) (kw : TSyntax `tritonMemKwarg) : MacroM Bo
       return Bool.true
   | _ => return Bool.false
 
-/-- Triton 3.7.1 uses the mask of an atomic as it stands, and a constant is no
-tensor. -/
-def rejectConstantMask (env : Env) (op : String) (mask : TSyntax `tritonExpr) : MacroM Unit := do
-  if compileTimeConstant env mask then
-    Macro.throwErrorAt mask (op ++ ": the mask is known when the kernel is compiled; Triton rejects this")
-
 partial def expandAtomicAdd (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
@@ -1023,7 +1017,6 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             if isNoneMask kval then continue
             let kval' ← expandExpr env kval
             ensureMask kval kval'.dtype "tl.atomic_add mask"
-            rejectConstantMask env "tl.atomic_add" kval
             maskRef := kval
             maskTerm := some (kval'.term, kval'.shape)
         | unknown =>

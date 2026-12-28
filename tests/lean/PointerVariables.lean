@@ -67,11 +67,7 @@ def int16Variable (S : RegionName) : ComputeKernel := triton (S : *i16) {
 }
 example (S : RegionName) : stored (int16Variable S) = stored (int16Direct S) := rfl
 
-/--
-@ +2:2...3
-error: `p` points to elements of one type on one path and of another type on another path; the DSL needs one type. Use a variable for each
--/
-#guard_msgs (positions := true) in
+/-- A constexpr condition gives each kernel one of the two pointers. -/
 example (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   if n > 3:
       p = I + 1
@@ -116,7 +112,7 @@ noncomputable example (X H : RegionName) : ComputeKernel := with_triton_signatur
 condition is on constexprs. -/
 
 /--
-error: `p` points to elements of one type on one path and of another type on another path; the DSL needs one type. Use a variable for each
+error: if: `p` is pointer<fp16> on one path through this `if` and pointer<fp32> on the other; Triton rejects that
 -/
 #guard_msgs in
 example (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *fp16) {

@@ -33,7 +33,7 @@ theorem complete_program (X Y : RegionName) (B : Nat) : source X Y B =
     }) := rfl
 
 /--
-error: loop: `p` is a pointer to elements of one type before the loop and of another after its body; Triton rejects that
+error: loop: `p` is pointer<fp32> before the loop and pointer<fp16> after its body; Triton rejects that in a `range` or `while` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal
 -/
 #guard_msgs in
 example (X Y : RegionName) (B : Nat) : ComputeKernel :=

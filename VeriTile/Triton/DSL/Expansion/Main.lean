@@ -6395,7 +6395,6 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
             Macro.throwError "tl.atomic_cas: Triton has no `mask` keyword on atomic_cas"
           if mask.isSome then Macro.throwError (op ++ ": duplicate `mask=` argument")
           unless isNoneMask value do
-            rejectConstantMask env op value
             mask := some value
       | _ => Macro.throwError (op ++ ": the keywords are `mask`, `sem` and `scope`")
     return mask

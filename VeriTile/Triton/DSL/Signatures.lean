@@ -285,6 +285,8 @@ def meaning (components : List String) (kind : String := "function") : Meaning :
 /-- The function that a method of a tensor calls, and the message when there is
 none. -/
 def method (name : String) : Except String Function := do
+  -- `sort` is declared in the class and has no body there.
+  if name == "sort" then throw "tensor method .sort(...): it returns None in Triton 3.7.1; write `tl.sort(x, …)`"
   if let some function := (functions ++ logicalMethods).find? (·.name == name) then
     if tensorMethods.contains name then return function
   if tensorMethods.contains name then throw s!"tensor method .{name}(...): the DSL does not support this method"

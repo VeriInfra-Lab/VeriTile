@@ -482,12 +482,14 @@ private partial def readsOf (raw : Syntax) : List Syntax :=
           if called || Constants.isLabel args i then [] else readsOf args[i]!
 
 /-- The reads of names that have no value there, in the order of the text.
-`known name` holds for the names that the kernel gets from outside. -/
-partial def undefinedReads (known : Name → Bool) (statements : List Syntax) : List UndefinedRead :=
+`known name` holds for the names that the kernel gets from outside, and `runtime`
+are those among them that have no value when the kernel is compiled. -/
+partial def undefinedReads (known : Name → Bool) (runtime : List Name) (statements : List Syntax) :
+    List UndefinedRead :=
   (go [] [] [] statements).1
 where
   go (always static some' : List Name) (statements : List Syntax) :
-      List UndefinedRead × List Name := Id.run do
+      List UndefinedRead × List Name × List Name × List Name := Id.run do
     let mut always := always
     let mut static := static
     let mut some' := some'
@@ -519,25 +521,33 @@ where
           out := out ++ results.flatMap (·.1)
           let isIf := atomText (st.getArg 0) == "if"
           let decided := if isIf then
-              (branches st).1.all (isStatic {constants := [], runtime := have' ++ fixed ++ maybe} ·.1)
+              (branches st).1.all (isStatic {constants := [], runtime := runtime ++ have' ++ fixed ++ maybe} ·.1)
             else isStaticRange st
           if isIf && hasElse st then
-            always := (assigned.filter fun name => results.all fun result => result.2.contains name) ++ always
-          if decided then static := assigned ++ static else some' := assigned ++ some'
-    return (out, always)
+            always := (assigned.filter fun name => results.all fun result => result.2.1.contains name) ++ always
+          -- A compile-time `if` or loop gives a name a value on every path
+          -- through the suite that gives it one there.
+          let fixedInside := assigned.filter fun name => results.any fun (_, always, static, _) =>
+            always.contains name || static.contains name
+          if decided then
+            static := fixedInside ++ static
+            some' := (assigned.filter (!fixedInside.contains ·)) ++ some'
+          else some' := assigned ++ some'
+    return (out, always, static, some')
 
 /-- Whether `name` has a meaning in the surrounding Lean context. -/
 def isLeanName (context : LocalContext) (globals : List Name) (name : Name) : Bool :=
   (context.findFromUserName? name).isSome || globals.contains name
 
-/-- The undefined reads of a body whose own arguments are `own`. -/
-def undefined (own : List Name) (statements : List Syntax) : TermElabM (List UndefinedRead) := do
+/-- The undefined reads of a body whose own arguments are `own`, of which
+`runtime` have no value when the kernel is compiled. -/
+def undefined (own runtime : List Name) (statements : List Syntax) : TermElabM (List UndefinedRead) := do
   let context ← getLCtx
   let mut globals := []
   for name in ((statements.flatMap identifiers).map Name.getRoot).eraseDups do
     unless (← resolveGlobalName name).isEmpty do globals := name :: globals
   let found := globals
-  return undefinedReads (fun name => own.contains name || isLeanName context found name) statements
+  return undefinedReads (fun name => own.contains name || isLeanName context found name) runtime statements
 
 def isPointer (type : Expr) : Bool :=
   type.isConstOf ``RegionName || type.getAppFn.isConstOf ``Region

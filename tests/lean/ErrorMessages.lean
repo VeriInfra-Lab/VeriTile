@@ -30,7 +30,7 @@ example (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *bf16) {
 
 /--
 @ +5:10...22
-error: tl.dot: the inner dimensions of [16, 16] and [32, 16] differ
+error: tl.dot: the shapes [16, 16] and [32, 16] do not fit: the last length of the left operand must be the second-last of the right one, and their batch lengths must agree
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
@@ -363,7 +363,7 @@ example (X : RegionName) : ComputeKernel := with_triton_signature signature in t
 
 /--
 @ +2:31...41
-error: a loaded value stands here, and a length, a shape or a count needs a constexpr
+error: tl.arange: a loaded value stands here, and both bounds must be constexpr: Triton rejects this
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := with_triton_signature signature in triton {
@@ -516,7 +516,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /--
 @ +3:22...27
-error: tl.load mask: a scalar is needed here, got a tensor of shape [8]
+error: tl.load: a tensor `mask` for a scalar pointer; Triton rejects this
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {

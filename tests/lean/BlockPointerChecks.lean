@@ -76,7 +76,7 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   z = tl.load(p, boundary_check=(0, 2))
 }
 
-/-- error: tl.store: a value of shape (4) for a block pointer of shape (2, 4); Triton broadcasts only a scalar here and rejects this -/
+/-- error: tl.store: a value of shape [4] for a block pointer of shape [2, 4]; Triton broadcasts only a scalar here and rejects this -/
 #guard_msgs in
 example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
@@ -85,7 +85,7 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   tl.store(p, tl.arange(0, 4))
 }
 
-/-- error: tl.store: a value of shape (4, 2) for a block pointer of shape (2, 4); Triton broadcasts only a scalar here and rejects this -/
+/-- error: tl.store: a value of shape [4, 2] for a block pointer of shape [2, 4]; Triton broadcasts only a scalar here and rejects this -/
 #guard_msgs in
 example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))

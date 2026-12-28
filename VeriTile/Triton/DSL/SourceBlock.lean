@@ -133,7 +133,7 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   discard <| liftMacroM <| SourceBinding.checkConstexprs
     {names := names ++ parameters, runtime := names} (stmts.toList.map (·.raw))
   withDefinitions (read.filter fun name => !names.contains name) do
-  let undefined ← SourceBinding.undefined names (stmts.toList.map (·.raw))
+  let undefined ← SourceBinding.undefined names names (stmts.toList.map (·.raw))
   let scope ← SourceBinding.initial scalars targets read
   let stmts ← SourceBinding.bindStatements scope (stmts.toList.map (·.raw))
   let hidden := scalars ++ targets

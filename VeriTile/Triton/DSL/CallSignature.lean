@@ -442,7 +442,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       liftMacroM <| ConstexprAnnotations.check runtime (stmts.map (·.raw))
       discard <| liftMacroM <| SourceBinding.checkConstexprs
         {names := names.map Name.mkSimple, runtime} (stmts.toList.map (·.raw))
-      let undefined ← SourceBinding.undefined ((names ++ moduleNames).map Name.mkSimple) (stmts.toList.map (·.raw))
+      let undefined ← SourceBinding.undefined ((names ++ moduleNames).map Name.mkSimple) runtime (stmts.toList.map (·.raw))
       let changed := (constants.map Name.mkSimple).filter assigned.contains
       let scope ← SourceBinding.initial runtime changed changed
       let pointerNames := (pointers.map Prod.fst ++ floatingPointers.map Prod.fst).map Name.mkSimple

@@ -474,7 +474,7 @@ elab "#rejects_source " source:str message:str : command => do
 
 /-! A name that the kernel assigns is a variable, so it is no length. -/
 
-/-- error: `n` is a variable of the kernel, and a length, a shape or a count needs a constexpr -/
+/-- error: tl.arange: `n` is a variable of the kernel, and both bounds must be constexpr: Triton rejects this -/
 #guard_msgs (error) in
 def assignedLength (Y : RegionName) (n : Nat) : ComputeKernel := triton (Y : *i32) {
   n = 4

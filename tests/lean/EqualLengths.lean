@@ -67,7 +67,7 @@ def inner (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(X, tl.sum(tl.dot(a, b)))
 }
 
-/-- error: tl.store value: incompatible shapes: the lengths `8` and `12 - 8` differ -/
+/-- error: tl.store value: the shapes [8] and [12 - 8] do not broadcast -/
 #guard_msgs (error) in
 def otherLength (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 8))
@@ -131,7 +131,7 @@ def atomicRow (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.atomic_add(X + tl.arange(0, 4)[:, None] * 4 + tl.arange(0, 4)[None, :], x)
 }
 
-/-- error: tl.atomic_add value: a tensor of shape (4) for a pointer of shape (4, 4); Triton broadcasts only a tensor of the same rank here and rejects this -/
+/-- error: tl.atomic_add value: a tensor of shape [4] for a pointer of shape [4, 4]; Triton broadcasts only a tensor of the same rank here and rejects this -/
 #guard_msgs (error) in
 def atomicLowerRank (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 4))
@@ -145,7 +145,7 @@ def tensorMask (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(X + tl.arange(0, 4), x)
 }
 
-/-- error: tl.store: a value of shape (1, 4) for a block pointer of shape (4, 4); Triton broadcasts only a scalar here and rejects this -/
+/-- error: tl.store: a value of shape [1, 4] for a block pointer of shape [4, 4]; Triton broadcasts only a scalar here and rejects this -/
 #guard_msgs (error) in
 def blockRow (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   p = tl.make_block_ptr(X, shape=(8, 8), strides=(8, 1), offsets=(0, 0), block_shape=(4, 4), order=(1, 0))

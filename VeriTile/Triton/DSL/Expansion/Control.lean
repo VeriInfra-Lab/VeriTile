@@ -41,6 +41,8 @@ def expandArangeRange (env : Env) (expandIndexed : TSyntax `tritonExpr → Macro
     for node in bound.raw.topDown do
       let `(tritonExpr| $i:ident) := (⟨node⟩ : TSyntax `tritonExpr) | continue
       unless nameIsPythonInteger env i.getId.toString do
+        if i.getId.toString.startsWith "__veritile_load_" then
+          Macro.throwErrorAt bound "tl.arange: a loaded value stands here, and both bounds must be constexpr: Triton rejects this"
         Macro.throwErrorAt bound ("tl.arange: `" ++ i.getId.eraseMacroScopes.toString ++
           "` is a variable of the kernel, and both bounds must be constexpr: Triton rejects this")
   let sTerm ← natDimTerm "tl.arange(start, end) start" s
