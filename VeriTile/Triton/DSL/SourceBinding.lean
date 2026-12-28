@@ -571,6 +571,53 @@ where
           else some' := assigned ++ some'
     return (out, always, static, some')
 
+/-- The names that end the statements as the index of a finished loop: one of a
+`range` loop, or with `static` one of a `tl.static_range` loop. -/
+private partial def finishedIndices (static : Bool) (statements : List Syntax) : List Name :=
+  statements.foldl (init := []) fun finished st =>
+    match suites st with
+    | [] => finished.filter (!(assignedNames st).contains ·)
+    | inner =>
+        let index := (loopIndex? st).toList
+        let paths := inner.map (finishedIndices static)
+        let inside := if static && atomText (st.getArg 0) == "if" then
+            (paths.headD []).filter fun name => hasElse st && paths.all (·.contains name)
+          else paths.flatten
+        let kept := finished.filter fun name => !index.contains name && !alwaysAssigns name [st]
+        (if isStaticRange st == static then index else []) ++ inside.filter (!index.contains ·) ++ kept
+
+/-- Reject a read of a variable that Triton leaves with another value than its
+last one. The index of a `range` loop has no value after it (`visit_For`), so a
+loop around it leaves none, and gives none to its own next iteration. A run-time
+`if` with a `tl.static_range` loop over a variable on both paths leaves the
+variable as it was (`visit_then_else_blocks` joins no numbers). `runtime` are the
+variables so far. -/
+partial def checkFinishedIndices (runtime : List Name) (statements : List Syntax) : TermElabM Unit := do
+  let mut runtime := runtime
+  let mut rest := statements
+  for st in statements do
+    rest := rest.drop 1
+    let inner := suites st
+    if inner.isEmpty then
+      runtime := assignedNames st ++ runtime
+      continue
+    let index := (loopIndex? st).toList
+    let isIf := atomText (st.getArg 0) == "if"
+    if !isIf && !isStaticRange st then
+      for name in (inner.flatMap (finishedIndices Bool.false)).eraseDups do
+        if runtime.contains name && !index.contains name &&
+            (inner.any (readsFirst name) || readsFirst name rest) then
+          throwErrorAt st "`{name}` is the index of a `range` loop inside this loop; Triton leaves it undefined \
+            after that loop, so it has no value in the next iteration and after this loop. Use another name"
+    if isIf && hasElse st && !(branches st).1.all (isStatic {constants := [], runtime} ·.1) then
+      for name in finishedIndices Bool.true [st] do
+        if runtime.contains name && readsFirst name rest then
+          throwErrorAt st "`{name}` is a variable before this `if` and the index of a `tl.static_range` loop on \
+            both of its paths; Triton gives `{name}` its earlier value after the `if`. Use another name"
+    let inside := if isStaticRange st then runtime.filter (!index.contains ·) else index ++ runtime
+    for suite in inner do checkFinishedIndices inside suite
+    runtime := (assignedNames st).filter (fun name => !(isStaticRange st && index.contains name)) ++ inside
+
 /-- Whether `name` has a meaning in the surrounding Lean context. -/
 def isLeanName (context : LocalContext) (globals : List Name) (name : Name) : Bool :=
   (context.findFromUserName? name).isSome || globals.contains name
