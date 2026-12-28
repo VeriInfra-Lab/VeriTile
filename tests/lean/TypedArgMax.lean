@@ -145,25 +145,19 @@ theorem fp32_tuple_uses_indexed_backend : fp32Tuple.surfaceBody[1]? = some
        .assign .nat [] "index" (.alg (.argMaxTyped .real ⟨0, by simp⟩
         (.ref .real [4] "x") (some .fp32)))]) := rfl
 
-def e4Tuple : ComputeKernel := triton {
+/-- error: tl.max return_indices: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+#guard_msgs in
+example : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float8e4nv)
   value, index = tl.max(x, axis=0, return_indices=True)
 }
 
-def e5Tuple : ComputeKernel := triton {
+/-- error: tl.max return_indices: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+#guard_msgs in
+example : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float8e5)
   value, index = tl.max(x, axis=0, return_indices=True)
 }
-
-theorem e4_tuple_keeps_channel : e4Tuple.surfaceBody[1]? = some
-    (.ifThen (.constBool Bool.true)
-      [.assign .f8e4 [] "value" (.alg (.indexedMaxValue .f8e4 ⟨0, by simp⟩ (.ref .f8e4 [4] "x"))),
-       .assign .nat [] "index" (.alg (.argMaxTyped .f8e4 ⟨0, by simp⟩ (.ref .f8e4 [4] "x")))]) := rfl
-
-theorem e5_tuple_keeps_channel : e5Tuple.surfaceBody[1]? = some
-    (.ifThen (.constBool Bool.true)
-      [.assign .f8e5 [] "value" (.alg (.indexedMaxValue .f8e5 ⟨0, by simp⟩ (.ref .f8e5 [4] "x"))),
-       .assign .nat [] "index" (.alg (.argMaxTyped .f8e5 ⟨0, by simp⟩ (.ref .f8e5 [4] "x")))]) := rfl
 
 /-- error: tl.max: the DSL keeps the first of equal values only, `return_indices_tie_break_left=True` -/
 #guard_msgs in

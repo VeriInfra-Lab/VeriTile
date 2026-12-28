@@ -437,7 +437,11 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let assigned := (stmts.toList.flatMap fun st => Constants.assignedNames st.raw).eraseDups
       let runtime := scalars.map fun (name, _) => Name.mkSimple name
       SourceBinding.checkPointers (stmts.map (·.raw))
-      liftMacroM <| ConstexprAnnotations.check (names.map Name.mkSimple) runtime (stmts.map (·.raw))
+      let stmts : Array (TSyntax `tritonStmt) :=
+        ((← liftMacroM <| SourceBinding.unrollAnnotated (stmts.toList.map (·.raw))).map (⟨·⟩)).toArray
+      liftMacroM <| ConstexprAnnotations.check runtime (stmts.map (·.raw))
+      discard <| liftMacroM <| SourceBinding.checkConstexprs
+        {names := names.map Name.mkSimple, runtime} (stmts.toList.map (·.raw))
       let undefined ← SourceBinding.undefined ((names ++ moduleNames).map Name.mkSimple) (stmts.toList.map (·.raw))
       let changed := (constants.map Name.mkSimple).filter assigned.contains
       let scope ← SourceBinding.initial runtime changed changed

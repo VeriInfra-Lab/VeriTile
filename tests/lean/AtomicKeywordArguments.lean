@@ -129,6 +129,25 @@ def casMasked (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) 
   tl.atomic_cas(O + o, x, x, mask=o < 4)
 }
 
+/-- error: tl.atomic_add: the mask is known when the kernel is compiled; an atomic takes a tensor, and Triton rejects this -/
+#guard_msgs in
+def addMaskedByConstant (O : RegionName) : ComputeKernel := triton (O : *i32) {
+  tl.atomic_add(O, 1, mask=True)
+}
+
+/-- error: tl.atomic_xchg: the mask is known when the kernel is compiled; an atomic takes a tensor, and Triton rejects this -/
+#guard_msgs in
+def exchangedMaskedByConstant (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i32) {
+  tl.atomic_xchg(O, 1, mask=n < 2)
+}
+
+-- `or` stops at the operand that is known to be true and gives that operand.
+/-- error: tl.atomic_add: the mask is known when the kernel is compiled; an atomic takes a tensor, and Triton rejects this -/
+#guard_msgs in
+def addMaskedByKnownOr (O : RegionName) (a : Int) : ComputeKernel := triton (O : *i32, A : i32 := a) {
+  tl.atomic_add(O, 1, mask=A > 0 or True)
+}
+
 /-- error: tl.atomic_xchg: got an unexpected keyword argument 'other' -/
 #guard_msgs in
 def exchangedOther (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {

@@ -1106,6 +1106,12 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let strides ← evalDeltas M p strides s
       let offsets ← evalDeltas M p offsets s
       return fun _ => ⟨region,base PUnit.unit,parent,block,strides,offsets⟩
+  | .makeBlockPtrDynShape region base parent block strides offsets, s => do
+      let base ← evalOp M p base s
+      let parent ← evalDeltas M p parent s
+      let strides ← evalDeltas M p strides s
+      let offsets ← evalDeltas M p offsets s
+      return fun _ => ⟨region,base PUnit.unit,parent.map Int.toNat,block,strides,offsets⟩
   | .advanceBlockPtr ptr deltas, s => do
       let ptrs ← evalOp M p ptr s
       return fun i => (ptrs i).advance deltas

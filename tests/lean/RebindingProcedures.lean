@@ -84,7 +84,7 @@ def narrowed (X Y : RegionName) (N : Nat) : ComputeKernel :=
   with_triton_call shapeSignature call_args [size := (263 : Nat)]
     rebinding_jit_procedures [] in triton {
       size = tl.cast(size, tl.int64)
-      pointer = tl.make_block_ptr(X, (1, 8), (8, 1), (0, tl.cast(size, tl.int8)), (1, 1), (1, 0))
+      pointer = tl.make_block_ptr(X, (1, 8), (8, 1), (0, tl.cast(tl.cast(size, tl.int8), tl.int32)), (1, 1), (1, 0))
       value = tl.load(pointer, boundary_check=(0, 1), padding_option="zero")
       output = tl.make_block_ptr(Y, (1, 1), (1, 1), (0, 0), (1, 1), (1, 0))
       tl.store(output, value, boundary_check=(0, 1))

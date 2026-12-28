@@ -250,6 +250,9 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .makeBlockPtrDynMetadata region baseOffset parentShape blockShape strides offsets =>
       .makeBlockPtrDynMetadata region baseOffset.eraseDType parentShape blockShape
         (strides.map (·.eraseDType)) (offsets.map (·.eraseDType))
+  | .makeBlockPtrDynShape region baseOffset parentShape blockShape strides offsets =>
+      .makeBlockPtrDynShape region baseOffset.eraseDType (parentShape.map (·.eraseDType)) blockShape
+        (strides.map (·.eraseDType)) (offsets.map (·.eraseDType))
   | .advanceBlockPtr ptr deltas => .advanceBlockPtr ptr.eraseDType deltas
   | .advanceBlockPtrDyn ptr deltas =>
       .advanceBlockPtrDyn ptr.eraseDType (deltas.map (·.eraseDType))

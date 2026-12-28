@@ -172,6 +172,8 @@ syntax "tl.cast(" tritonExpr ", " tritonDType ", " &"fp_downcast_rounding" "=" s
 -- Internal call-signature lowering of the destination conversion. Unlike an
 -- explicit source cast, storing a value already in that dtype is an identity.
 syntax "tl.implicit_store_cast(" tritonExpr ", " tritonDType ")" : tritonExpr
+-- Internal: a Python integer with the type of the tensor it meets.
+syntax "tl.__python_integer(" tritonExpr ", " tritonDType ")" : tritonExpr
 -- Internal: an operand of the modelled `add.u32` inline assembly. It is the
 -- operand itself, and only a 32-bit integer is accepted.
 syntax "tl.asm_word32_operand(" tritonExpr ")" : tritonExpr
@@ -636,7 +638,8 @@ syntax "tl.device_assert(" tritonExpr "," str (atomic("," &"mask" "=") tritonExp
 syntax "tl.assume(" tritonExpr ")" : tritonStmt
 syntax "tl.device_print(" str (atomic("," tritonExpr notFollowedBy("=")))* (atomic("," &"hex" "=") tritonExpr)?
   (tritonReads)? ")" : tritonStmt
-syntax (name := tritonReturn) "return" : tritonStmt
+/-- `return`, also written `return None`. -/
+syntax (name := tritonReturn) "return" (&"None")? : tritonStmt
 syntax "tl.for " ident " in " "$(" term ")" " { " tritonStmt* " }" : tritonStmt
 syntax "tl.for " ident " in " num " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "range(" tritonExpr ")" " { " tritonStmt* " }" : tritonStmt

@@ -64,19 +64,26 @@ theorem source_fp64_precision :
     source64.surfaceBody[1]? = some (.assign .real [] "capped"
       (.compute (.alg .fp64 (.minPosInf (.ref .real [] "v"))))) := by rfl
 
-/-- error: tl.minimum(..., +inf): explicitly cast to fp32 or fp64 first: a float is needed here, got a tl.float16 value -/
-#guard_msgs (error, drop info) in
-#check fun (x : RegionName) => (triton (x : *fp16) {
-  v = tl.load(x + 0)
-  capped = tl.minimum(v, float("inf"))
-} : ComputeKernel)
+/-- Triton makes the infinity an fp32 constant, so a narrow operand is widened. -/
+private def sourceFP16 : ComputeKernel :=
+  let x : RegionName := "x"
+  triton (x : *fp16) {
+    v = tl.load(x + 0)
+    capped = tl.minimum(v, float("inf"))
+  }
 
-/-- error: tl.minimum(..., +inf): explicitly cast to fp32 or fp64 first: a float is needed here, got a tl.bfloat16 value -/
-#guard_msgs (error, drop info) in
-#check fun (x : RegionName) => (triton (x : *bf16) {
-  v = tl.load(x + 0)
-  capped = tl.minimum(v, float("inf"))
-} : ComputeKernel)
+example : sourceFP16.surfaceBody[1]? = some (.assign .real [] "capped"
+    (.compute (.alg .fp32 (.minPosInf (.castFloat .fp16 .real (.ref .fp16 [] "v")))))) := by rfl
+
+private def sourceBF16 : ComputeKernel :=
+  let x : RegionName := "x"
+  triton (x : *bf16) {
+    v = tl.load(x + 0)
+    capped = tl.minimum(v, float("inf"))
+  }
+
+example : sourceBF16.surfaceBody[1]? = some (.assign .real [] "capped"
+    (.compute (.alg .fp32 (.minPosInf (.castFloat .bf16 .real (.ref .bf16 [] "v")))))) := by rfl
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

@@ -525,6 +525,23 @@ def rightIndex {a b out : TileShape} :
   | .leadL bc, i => (i.1, rightIndex bc i.2)
   | .leadR bc, i => rightIndex bc i.2
 
+/-- Two dimensions with equal lengths that are written differently, such as
+`2 * n` and `n * 2`. The result has the length of the right one. -/
+def consEq {n m : Nat} {a b out : TileShape} (h : n = m) (bc : Broadcast a b out) :
+    Broadcast (n :: a) (m :: b) (m :: out) :=
+  match h with
+  | rfl => .consSame bc
+
+@[simp] theorem leftIndex_consEq {n m : Nat} {a b out : TileShape} (h : n = m)
+    (bc : Broadcast a b out) (i : TileIndex (m :: out)) :
+    leftIndex (consEq h bc) i = (Fin.cast h.symm i.1, leftIndex bc i.2) := by
+  subst h; rfl
+
+@[simp] theorem rightIndex_consEq {n m : Nat} {a b out : TileShape} (h : n = m)
+    (bc : Broadcast a b out) (i : TileIndex (m :: out)) :
+    rightIndex (consEq h bc) i = (i.1, rightIndex bc i.2) := by
+  subst h; rfl
+
 /-! ### `simp` equation lemmas for `leftIndex` / `rightIndex`
 
 `def`s with pattern matching on dependent inductives sometimes don't unfold under

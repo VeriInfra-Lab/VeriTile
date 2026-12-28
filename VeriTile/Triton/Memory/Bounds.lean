@@ -182,6 +182,10 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       base.MemorySafe bounds ∧ (∀ stride ∈ strides,stride.MemorySafe bounds) ∧
         ∀ off ∈ offsets,off.MemorySafe bounds
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      base.MemorySafe bounds ∧ (∀ extent ∈ shape,extent.MemorySafe bounds) ∧
+        (∀ stride ∈ strides,stride.MemorySafe bounds) ∧
+        ∀ off ∈ offsets,off.MemorySafe bounds
   | .advanceBlockPtr ptr _ => ptr.MemorySafe bounds
   | .advanceBlockPtrDyn ptr deltas =>
       ptr.MemorySafe bounds ∧ ∀ delta ∈ deltas, delta.MemorySafe bounds

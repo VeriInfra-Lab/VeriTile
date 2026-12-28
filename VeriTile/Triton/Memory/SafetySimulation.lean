@@ -891,6 +891,17 @@ theorem Op.safeAtR_of_strict (md : IntMode) :
       obtain ⟨_, h3, hv⟩ := Option.bind_eq_some_iff.mp hv
       exact ⟨Op.safeAtR_of_strict md _ s _ h1 hs.1, (fun o mem => (mapM_members h2 o mem).elim fun _ h => Op.safeAtR_of_strict md o s _ h (hs.2.1 o mem)),
         (fun o mem => (mapM_members h3 o mem).elim fun _ h => Op.safeAtR_of_strict md o s _ h (hs.2.2 o mem))⟩
+  | _, _, .makeBlockPtrDynShape _ base shape _ strides offsets, s => by
+      intro v hv hs
+      simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_int] at hv
+      simp only [Op.SafeAtR] at hs ⊢
+      obtain ⟨_, h1, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨_, h2, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨_, h3, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨_, h4, hv⟩ := Option.bind_eq_some_iff.mp hv
+      exact ⟨Op.safeAtR_of_strict md _ s _ h1 hs.1, (fun o mem => (mapM_members h2 o mem).elim fun _ h => Op.safeAtR_of_strict md o s _ h (hs.2.1 o mem)),
+        (fun o mem => (mapM_members h3 o mem).elim fun _ h => Op.safeAtR_of_strict md o s _ h (hs.2.2.1 o mem)),
+        (fun o mem => (mapM_members h4 o mem).elim fun _ h => Op.safeAtR_of_strict md o s _ h (hs.2.2.2 o mem))⟩
   | _, _, .load _ (.region _ p) .none _, s => by
       intro v hv hs
       simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_int,

@@ -157,7 +157,7 @@ argument of type `Region _`. -/
 private def accessedRegion? (e : Expr) : MetaM (Option Expr) := do
   let .const operation _ := e.getAppFn | return none
   unless [``Op.ptrBase, ``Op.makeBlockPtr, ``Op.makeBlockPtrDyn, ``Op.makeBlockPtrDynOffsets,
-      ``Op.makeBlockPtrDynMetadata, ``MemAccess.region].contains operation do return none
+      ``Op.makeBlockPtrDynMetadata, ``Op.makeBlockPtrDynShape, ``MemAccess.region].contains operation do return none
   for arg in e.getAppArgs do
     if (← whnf (← inferType arg)).isAppOfArity ``Region 1 then return some arg
   return none

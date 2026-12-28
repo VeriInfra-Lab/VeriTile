@@ -66,6 +66,11 @@ def Op.BlockPointerRegionHasDType (Γ : RegionTyping) (dtype : TileDType) :
       Γ region=dtype ∧ base.RespectsRegionTyping Γ ∧
         (∀ stride ∈ strides,stride.RespectsRegionTyping Γ) ∧
         ∀ off ∈ offsets,off.RespectsRegionTyping Γ
+  | .makeBlockPtrDynShape region base shape _ strides offsets =>
+      Γ region=dtype ∧ base.RespectsRegionTyping Γ ∧
+        (∀ extent ∈ shape,extent.RespectsRegionTyping Γ) ∧
+        (∀ stride ∈ strides,stride.RespectsRegionTyping Γ) ∧
+        ∀ off ∈ offsets,off.RespectsRegionTyping Γ
   | .advanceBlockPtr ptr _ => ptr.BlockPointerRegionHasDType Γ dtype
   | .advanceBlockPtrDyn ptr deltas =>
       ptr.BlockPointerRegionHasDType Γ dtype ∧ ∀ d ∈ deltas, d.RespectsRegionTyping Γ
@@ -245,6 +250,10 @@ def Op.RespectsRegionTyping (Γ : RegionTyping) : Op dtype shape → Prop
       base.RespectsRegionTyping Γ ∧ ∀ off ∈ offsets, off.RespectsRegionTyping Γ
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       base.RespectsRegionTyping Γ ∧ (∀ stride ∈ strides,stride.RespectsRegionTyping Γ) ∧
+        ∀ off ∈ offsets,off.RespectsRegionTyping Γ
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      base.RespectsRegionTyping Γ ∧ (∀ extent ∈ shape,extent.RespectsRegionTyping Γ) ∧
+        (∀ stride ∈ strides,stride.RespectsRegionTyping Γ) ∧
         ∀ off ∈ offsets,off.RespectsRegionTyping Γ
   | .advanceBlockPtr ptr _ => ptr.RespectsRegionTyping Γ
   | .advanceBlockPtrDyn ptr deltas =>

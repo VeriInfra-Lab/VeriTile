@@ -118,19 +118,22 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   let parsed := BodyReader.ownForms own_modules% (← getEnv) (← BodyReader.read raw names)
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed
     | throwErrorAt raw "expected a complete Triton body"
+  let stmts : Array (TSyntax `tritonStmt) :=
+    ((← liftMacroM <| SourceBinding.unrollAnnotated (stmts.toList.map (·.raw))).map (⟨·⟩)).toArray
   -- A scalar of the header is a run-time argument, not the Lean value of its name.
   checkHeader arguments
   SourceBinding.checkPointers (stmts.map (·.raw))
   let scalars := (arguments.filter fun argument => argument[2].getNumArgs == 0).map (·[0].getId)
-  -- The arguments of the kernel are those of the header and the parameters of
-  -- the definition.
-  let parameters := (← getLCtx).foldl (init := []) fun names decl =>
-    if decl.isLet then names else decl.userName.eraseMacroScopes :: names
-  liftMacroM <| ConstexprAnnotations.check (arguments.map (·[0].getId) ++ parameters) scalars (stmts.map (·.raw))
+  liftMacroM <| ConstexprAnnotations.check scalars (stmts.map (·.raw))
   let targets := (stmts.toList.flatMap fun st => assignedNames st.raw).eraseDups
   let read := (stmts.toList.flatMap fun st => identifiers st.raw).eraseDups
-  withDefinitions (read.filter fun name => !(arguments.map (·[0].getId)).contains name) do
-  let undefined ← SourceBinding.undefined (arguments.map (·[0].getId)) (stmts.toList.map (·.raw))
+  let names := arguments.map (·[0].getId)
+  let context ← getLCtx
+  let parameters := targets.filter fun name => (context.findFromUserName? name).any (!·.isImplementationDetail)
+  discard <| liftMacroM <| SourceBinding.checkConstexprs
+    {names := names ++ parameters, runtime := names} (stmts.toList.map (·.raw))
+  withDefinitions (read.filter fun name => !names.contains name) do
+  let undefined ← SourceBinding.undefined names (stmts.toList.map (·.raw))
   let scope ← SourceBinding.initial scalars targets read
   let stmts ← SourceBinding.bindStatements scope (stmts.toList.map (·.raw))
   let hidden := scalars ++ targets

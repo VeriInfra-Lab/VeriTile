@@ -385,6 +385,12 @@ def flattenOp (A : FlatAlloc) :
         (.add .int .nil (.constInt (A.base r)) (A.flattenOp bo)) ps bs
         (strides.attach.map fun ⟨stride,_⟩ => A.flattenOp stride)
         (offs.attach.map fun ⟨off,_⟩ => A.flattenOp off)
+  | _, _, .makeBlockPtrDynShape r bo ps bs strides offs =>
+      .makeBlockPtrDynShape A.flat
+        (.add .int .nil (.constInt (A.base r)) (A.flattenOp bo))
+        (ps.attach.map fun ⟨extent,_⟩ => A.flattenOp extent) bs
+        (strides.attach.map fun ⟨stride,_⟩ => A.flattenOp stride)
+        (offs.attach.map fun ⟨off,_⟩ => A.flattenOp off)
   | _, _, .advanceBlockPtr p ds => .advanceBlockPtr (A.flattenOp p) ds
   | _, _, .advanceBlockPtrDyn p ds =>
       .advanceBlockPtrDyn (A.flattenOp p) (ds.map A.flattenOp)
@@ -721,6 +727,10 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       base.FlattenOk ∧ (∀ stride ∈ strides,stride.FlattenOk) ∧
         ∀ off ∈ offsets,off.FlattenOk
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      base.FlattenOk ∧ (∀ extent ∈ shape,extent.FlattenOk) ∧
+        (∀ stride ∈ strides,stride.FlattenOk) ∧
+        ∀ off ∈ offsets,off.FlattenOk
   | .advanceBlockPtr ptr _ => ptr.FlattenOk
   | .advanceBlockPtrDyn ptr deltas =>
       ptr.FlattenOk ∧ ∀ delta ∈ deltas, delta.FlattenOk
@@ -873,6 +883,10 @@ def Op.FlattenOkR : Op dtype shape → Prop
       base.FlattenOkR ∧ ∀ off ∈ offsets, off.FlattenOkR
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       base.FlattenOkR ∧ (∀ stride ∈ strides,stride.FlattenOkR) ∧
+        ∀ off ∈ offsets,off.FlattenOkR
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      base.FlattenOkR ∧ (∀ extent ∈ shape,extent.FlattenOkR) ∧
+        (∀ stride ∈ strides,stride.FlattenOkR) ∧
         ∀ off ∈ offsets,off.FlattenOkR
   | .advanceBlockPtr ptr _ => ptr.FlattenOkR
   | .advanceBlockPtrDyn ptr deltas =>
@@ -1366,6 +1380,10 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
       base.SafeAt bounds s ∧ ∀ off ∈ offsets, off.SafeAt bounds s
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       base.SafeAt bounds s ∧ (∀ stride ∈ strides,stride.SafeAt bounds s) ∧
+        ∀ off ∈ offsets,off.SafeAt bounds s
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      base.SafeAt bounds s ∧ (∀ extent ∈ shape,extent.SafeAt bounds s) ∧
+        (∀ stride ∈ strides,stride.SafeAt bounds s) ∧
         ∀ off ∈ offsets,off.SafeAt bounds s
   | .advanceBlockPtr ptr _ => ptr.SafeAt bounds s
   | .advanceBlockPtrDyn ptr deltas =>
@@ -2394,6 +2412,54 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
               | none => rfl
               | some offsetValues =>
                   simp [Tile.bop,NumericDType.add,FlatAlloc.trTile,FlatAlloc.trCarrier,FlatAlloc.addr]
+  | _, _, .makeBlockPtrDynShape r bo ps bs strides offs,s,hms,hok,hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      obtain ⟨hkb,hkshape,hkstrides,hkoffs⟩ := hok
+      obtain ⟨hmb,hmshape,hmstrides,hmoffs⟩ := hms
+      have hshape : ∀ extent ∈ ps,
+          evalOp (A.flattenOp extent) (A.flattenState s)=evalOp extent s :=
+        fun extent member => by
+          rw [evalOp_flatten A hd hcov extent s (hmshape extent member) (hkshape extent member) hu,
+            A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      have hstrides : ∀ stride ∈ strides,
+          evalOp (A.flattenOp stride) (A.flattenState s)=evalOp stride s :=
+        fun stride member => by
+          rw [evalOp_flatten A hd hcov stride s (hmstrides stride member) (hkstrides stride member) hu,
+            A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      have hoffsets : ∀ off ∈ offs,
+          evalOp (A.flattenOp off) (A.flattenState s)=evalOp off s :=
+        fun off member => by
+          rw [evalOp_flatten A hd hcov off s (hmoffs off member) (hkoffs off member) hu,
+            A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      have hattachE : (ps.attach.map fun value => A.flattenOp value.1)=ps.map A.flattenOp := by simp
+      have hattachS : (strides.attach.map fun value => A.flattenOp value.1)=strides.map A.flattenOp := by simp
+      have hattachO : (offs.attach.map fun value => A.flattenOp value.1)=offs.map A.flattenOp := by simp
+      simp only [flattenOp,evalOp,
+        evalOp_flatten A hd hcov bo s hmb hkb hu,
+        A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      cases hbase : evalOp bo s with
+      | none => rfl
+      | some base =>
+          rw [hattachE,mapM_data_flatten A (A.flattenState s) s ps hshape]
+          cases hextent : ps.mapM (fun extent => do
+              let value ← evalOp extent s
+              some (value.data PUnit.unit)) with
+          | none => rfl
+          | some extentValues =>
+              rw [hattachS,mapM_data_flatten A (A.flattenState s) s strides hstrides]
+              cases hstride : strides.mapM (fun stride => do
+                  let value ← evalOp stride s
+                  some (value.data PUnit.unit)) with
+              | none => rfl
+              | some strideValues =>
+                  rw [hattachO,mapM_data_flatten A (A.flattenState s) s offs hoffsets]
+                  cases hoffset : offs.mapM (fun off => do
+                      let value ← evalOp off s
+                      some (value.data PUnit.unit)) with
+                  | none => rfl
+                  | some offsetValues =>
+                      simp [Tile.bop,NumericDType.add,FlatAlloc.trTile,FlatAlloc.trCarrier,FlatAlloc.addr]
   | _, _, .advanceBlockPtr p ds, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
@@ -6436,6 +6502,16 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
         fun o _ ho => A.shapesValid_flattenOp o ho
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
+  | _, _, .makeBlockPtrDynShape r bo ps bs strides offs, h => by
+      have ih_bo := A.shapesValid_flattenOp bo
+      have ih_shape : ∀ o ∈ ps, o.ShapesValid → (A.flattenOp o).ShapesValid :=
+        fun o _ ho => A.shapesValid_flattenOp o ho
+      have ih_strides : ∀ o ∈ strides, o.ShapesValid → (A.flattenOp o).ShapesValid :=
+        fun o _ ho => A.shapesValid_flattenOp o ho
+      have ih_offs : ∀ o ∈ offs, o.ShapesValid → (A.flattenOp o).ShapesValid :=
+        fun o _ ho => A.shapesValid_flattenOp o ho
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
   | _, _, .advanceBlockPtrDyn p ds, h => by
       have ih_p := A.shapesValid_flattenOp p
       have ih_ds : ∀ o ∈ ds, o.ShapesValid → (A.flattenOp o).ShapesValid :=
@@ -6700,6 +6776,7 @@ theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
   | _, _, .makeBlockPtrDyn r bo ps bs strides offs, h => by simp only [Op.Closed] at h
   | _, _, .makeBlockPtrDynOffsets r bo ps bs strides offs, h => by simp only [Op.Closed] at h
   | _, _, .makeBlockPtrDynMetadata r bo ps bs strides offs, h => by simp only [Op.Closed] at h
+  | _, _, .makeBlockPtrDynShape r bo ps bs strides offs, h => by simp only [Op.Closed] at h
   | _, _, .advanceBlockPtr p ds, h => by simp only [Op.Closed] at h
   | _, _, .advanceBlockPtrDyn p ds, h => by simp only [Op.Closed] at h
   | _, _, .load d mem mask padding, h => by simp only [Op.Closed] at h

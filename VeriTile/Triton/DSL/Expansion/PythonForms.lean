@@ -1,8 +1,10 @@
 import VeriTile.Triton.DSL.Inference
 import VeriTile.Triton.DSL.PythonSyntaxText
 import VeriTile.Triton.DSL.ErrorText
+import VeriTile.Triton.DSL.RangeForms
 import VeriTile.Triton.DSL.RawBodyControl
 import VeriTile.Triton.DSL.ConstexprAnnotations
+import VeriTile.Triton.DSL.Expansion.Common
 
 /-! Python forms with a direct equivalent in the core statements.
 
@@ -14,9 +16,7 @@ to here (`compiler/code_generator.py`):
   value, so its uses are replaced by `v` (`visit_AnnAssign`);
 * `(a, b) = …` and `a, b = (…)` are `a, b = …`;
 * an expression alone on its line is evaluated and its value is not used;
-* a `while` that counts to a bound is a `range` loop;
-* the statements after a `return` are not compiled (`visit_compound_statement`),
-  and a path that returns skips the statements after its `if`.
+* a `while` that counts to a bound is a `range` loop.
 
 Every other statement is left as it is. -/
 
@@ -101,38 +101,6 @@ private partial def readsRuntime (raw : Syntax) : Bool :=
     "tl.zeros", "tl.rand"].any fun head => raw.getAtomVal.trimAscii.toString.startsWith head) ||
   raw.getArgs.any readsRuntime
 
-private partial def hasReturn (raw : Syntax) : Bool :=
-  raw.getKind == ``tritonReturn ||
-  -- A `return` inside a loop is rejected by Triton and is left where it is.
-  (!(raw.getNumArgs > 0 && raw[0].isAtom &&
-      ["for", "tl.for", "while", "tl.static_range"].contains (raw[0].getAtomVal.trimAscii.toString)) &&
-    raw.getArgs.any hasReturn)
-
-/-- Statements after a `return` are not compiled, and a path that returns
-skips what follows its `if`. `if c { return }` alone is a form of the core. -/
-partial def lowerReturns (stmts : List (TSyntax `tritonStmt)) : MacroM (List (TSyntax `tritonStmt)) := do
-  match stmts with
-  | [] => return []
-  | st :: rest => withRef st do
-      if st.raw.getKind == ``tritonReturn then return []
-      unless hasReturn st.raw do return st :: (← lowerReturns rest)
-      let st : TSyntax `tritonStmt := ⟨← Inference.normalizeControlFlow st.raw⟩
-      let split (c : TSyntax `tritonExpr) (yes no : List (TSyntax `tritonStmt)) := do
-        let yes := (← lowerReturns (yes ++ rest)).toArray
-        let no := (← lowerReturns (no ++ rest)).toArray
-        let done ← if no.isEmpty then `(tritonStmt| if $c:tritonExpr { $yes* })
-          else if yes.isEmpty then `(tritonStmt| if not ($c:tritonExpr) { $no* })
-          else `(tritonStmt| if $c:tritonExpr { $yes* } else { $no* })
-        return [done]
-      match st with
-      | `(tritonStmt| if $c:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* }) =>
-          split c yes.toList no.toList
-      | `(tritonStmt| if $c:tritonExpr { $yes:tritonStmt* }) =>
-          if yes.size == 1 && yes[0]!.raw.getKind == ``tritonReturn then
-            return st :: (← lowerReturns rest)
-          split c yes.toList []
-      | _ => return st :: (← lowerReturns rest)
-
 /-- The targets of `v, i = tl.max(x, …, keep_dims=True)`, the call without that
 argument, and the axis. -/
 private def keptIndices? (st : TSyntax `tritonStmt) : TermElabM (Option (Syntax × Syntax × String × String)) := do
@@ -183,6 +151,9 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
     if kind == ``tritonPass || kind == ``tritonDocstring then continue
     if kind == ``tritonExprStmt then
       let e : TSyntax `tritonExpr := ⟨st.raw[st.raw.getNumArgs - 1]⟩
+      if e.raw.getNumArgs > 0 && e.raw[0].isAtom && e.raw[0].getAtomVal.trimAscii.toString == "tl.advance(" then
+        throwErrorAt e "tl.advance: the result is not used, and Triton rejects that. The call does not move \
+          its argument; assign the result to a variable"
       let unused := mkIdentFrom st (Name.mkSimple s!"__unused_{(st.raw.getPos?.getD 0).byteIdx}_{out.size}")
       out := out.push (← withRef st `(tritonStmt| $unused:ident = $e:tritonExpr))
       continue
@@ -292,6 +263,12 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
           let value ← `(tritonExpr| $name:ident)
           out := out.push (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr))
         continue
+      -- A Python number is a tensor of its own once it is assigned, as in an
+      -- assignment to one name.
+      if values.any fun value => (pythonConstant? value).isSome then
+        for (target, value) in targets.zip values do
+          out := out.push (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr))
+        continue
     out := out.push ⟨← lowerNested written st.raw⟩
   return out
 
@@ -312,14 +289,13 @@ partial def pointersFirst (pointers : List Name) (raw : Syntax) : MacroM Syntax 
 
 /-- The pass over a whole kernel body. -/
 def lower (stmts : Array (TSyntax `tritonStmt)) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  liftMacroM <| ConstexprAnnotations.check [] [] (stmts.map (·.raw))
+  liftMacroM <| ConstexprAnnotations.check [] (stmts.map (·.raw))
   let stmts ← liftMacroM <| stmts.mapM fun st => return (⟨← lowerExpressions st.raw⟩ : TSyntax `tritonStmt)
   let plain := stmts.filter fun st => st.raw.getKind != ``tritonAnnAssign
   let written := plain.toList.flatMap fun st => writtenNames st.raw
   let stmts ← stmts.mapM fun st => return (⟨← lowerNames written st.raw⟩ : TSyntax `tritonStmt)
   let lowered ← lowerBlock written stmts
-  let returned ← liftMacroM (lowerReturns lowered.toList)
-  return returned.toArray
+  return lowered
 
 end PythonForms
 end VeriTile.Triton.DSL

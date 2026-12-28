@@ -424,6 +424,12 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
       let _ ← strides.mapM (fun stride => stride.check ctx)
       let _ ← offsets.mapM (fun off => off.check ctx)
       checkBlockPtrMetadataRanks parentShape.length strides.length offsets.length blockShape.length
+  | .makeBlockPtrDynShape _ base parentShape blockShape strides offsets => do
+      base.check ctx
+      let _ ← parentShape.mapM (fun extent => extent.check ctx)
+      let _ ← strides.mapM (fun stride => stride.check ctx)
+      let _ ← offsets.mapM (fun off => off.check ctx)
+      checkBlockPtrMetadataRanks parentShape.length strides.length offsets.length blockShape.length
   | .advanceBlockPtr ptr deltas => do
       ptr.check ctx
       .ok ()
@@ -496,6 +502,13 @@ def Op.blockPtrSummary (ctx : CheckCtx) :
       BlockPtrSummary.ofDynamicOffsetsChecked region parentShape blockShape strides offsets.length
   | .makeBlockPtrDynMetadata region base parentShape blockShape strides offsets => do
       base.check ctx
+      let _ ← strides.mapM (fun stride => stride.check ctx)
+      let _ ← offsets.mapM (fun off => off.check ctx)
+      checkBlockPtrMetadataRanks parentShape.length strides.length offsets.length blockShape.length
+      .ok {region:=region,parentRank:=some parentShape.length,offsets:=none}
+  | .makeBlockPtrDynShape region base parentShape blockShape strides offsets => do
+      base.check ctx
+      let _ ← parentShape.mapM (fun extent => extent.check ctx)
       let _ ← strides.mapM (fun stride => stride.check ctx)
       let _ ← offsets.mapM (fun off => off.check ctx)
       checkBlockPtrMetadataRanks parentShape.length strides.length offsets.length blockShape.length

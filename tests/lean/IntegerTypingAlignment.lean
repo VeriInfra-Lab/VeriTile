@@ -126,8 +126,8 @@ def comparedTooLarge (L : RegionName) : ComputeKernel := triton (L : *i64) {
 }
 
 -- The index of `tl.static_range` is a Python integer: the sum is formed in
--- Python and is outside 64 bits in the last iteration.
-/-- error: Python integer 18446744073709551618 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+-- Python and is outside 64 bits from the second iteration on.
+/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
 #guard_msgs (error) in
 def staticIndexTooLarge : ComputeKernel := triton {
   for q in tl.static_range(4):

@@ -246,6 +246,7 @@ theorem evalOp_strict_le {α : Type} [Inhabited α] (M : Algebra α) (md : IntMo
   | _, _, .makeBlockPtrDyn _ base _ _ _ _, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .makeBlockPtrDynOffsets _ base _ _ _ offsets, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .makeBlockPtrDynMetadata _ base _ _ strides offsets, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
+  | _, _, .makeBlockPtrDynShape _ base shape _ strides offsets, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .advanceBlockPtr p _, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .advanceBlockPtrDyn p ds, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .load _ (.region region off) .none padding, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)

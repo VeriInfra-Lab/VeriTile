@@ -54,6 +54,9 @@ private structure Info where
   /-- The value of a variable. Triton makes a Python integer that is assigned
   to a variable a tensor of its `tensorType`. -/
   held : Bool := Bool.false
+  /-- A number made of the index of a `tl.static_range` loop that stays a loop.
+  Triton unrolls the loop, so it is a Python integer. -/
+  index : Bool := Bool.false
   deriving Inhabited
 
 /-- The Triton type of a value: a variable that holds a Python integer has
@@ -63,7 +66,11 @@ private def Info.typed (info : Info) : Option IntegerType :=
 
 /-- Whether the expression is a Python integer and not a tensor. -/
 private def Info.isPythonInteger (info : Info) : Bool :=
-  !info.held && (info.constant.isSome || info.literal.isSome)
+  !info.held && (info.constant.isSome || info.literal.isSome || info.index)
+
+/-- The value of a Python integer. A variable has none: it holds a tensor. -/
+private def Info.constexpr? (info : Info) : Option (TSyntax `term) :=
+  if info.held then none else info.constant
 
 private structure Ctx where
   values : List (String × Info) := []
@@ -185,6 +192,7 @@ private def arithmeticInfo (mul : Bool) (a b : Info) : MacroM Info := do
   match a.literal, b.literal with
   | some x, some y => literalInfo (if mul then x*y else x+y)
   | _, _ =>
+      if (a.index || b.index) && a.isPythonInteger && b.isPythonInteger then return { index := Bool.true }
       -- Python constexpr arithmetic happens before tensor promotion. Two
       -- symbolic bounded operands do not imply a bounded sum or product.
       if a.constant.isSome && b.constant.isSome then return {}
@@ -264,7 +272,8 @@ private partial def exprInfo (ctx : Ctx) (e : TSyntax `tritonExpr) : MacroM Info
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
       let left ← exprInfo ctx a
       let right ← exprInfo ctx b
-      if left.constant.isSome && right.constant.isSome && !left.held && !right.held then return {}
+      if left.isPythonInteger && right.isPythonInteger then
+        return { index := left.index || right.index }
       return { machine := do promote (← left.typed) (← right.typed), held := Bool.true }
   | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) =>
       return signed64AndInfo (← exprInfo ctx a) (← exprInfo ctx b)
@@ -393,7 +402,7 @@ private def roundTerm (ctx : Ctx) (rounds : Option (TSyntax `tritonExpr)) :
   match rounds with
   | none => `((10 : Nat))
   | some e =>
-      match (← exprInfo ctx e).constant with
+      match (← exprInfo ctx e).constexpr? with
       | some t => `(($t : Nat))
       | none =>
           if ctx.values.any fun entry => readsName entry.1 e.raw then
@@ -558,11 +567,11 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := wit
       Macro.throwError "tl.__rand_profiled is internal syntax; use tl.rand with source profiles"
   | `(tritonExpr| $($_:term)) => return raw
   | `(tritonExpr| tl.arange($i:ident)) =>
-      match (ctx.lookup i).constant with
+      match (ctx.lookup i).constexpr? with
       | some t => return (← `(tritonExpr| tl.arange($($t)))).raw
       | none => return raw
   | `(tritonExpr| tl.arange($start:tritonExpr, $i:ident)) =>
-      match (ctx.lookup i).constant with
+      match (ctx.lookup i).constexpr? with
       | some t => return (← `(tritonExpr| tl.arange($start, $($t)))).raw
       | none => return raw
   | _ =>
@@ -586,6 +595,7 @@ private def mergeCtx (a b : Ctx) : Ctx :=
                     constant := if sameConstant x.constant y.constant then x.constant else none
                     literal := if x.literal == y.literal then x.literal else none
                     arangeSize := x.arangeSize && y.arangeSize
+                    index := x.index && y.index
                     externalInput := Bool.false })
     regions := a.regions.filter (fun x => b.regions.any (fun y => x == y))
     uniformHelpers := a.uniformHelpers.filter b.uniformHelpers.contains }
@@ -750,7 +760,7 @@ private partial def prepareLoop? (ctx : Ctx) (st : TSyntax `tritonStmt) :
     (arg.find? fun node => node.isAtom && node.getAtomVal.trimAscii.toString.startsWith "tl.static_range").isSome
   -- The index of `range(…)` with int32 bounds is an int32 tensor.
   let bounds := (args.extract 2 brace).filter (fun x => !x.isAtom)
-  let mut indexType : Option IntegerType := if bounds.isEmpty || repeated then none else some .i32
+  let mut indexType : Option IntegerType := if bounds.isEmpty || repeated || unrolled then none else some .i32
   for bound in bounds do
     unless (← exprInfo ctx ⟨bound⟩).machine == some .i32 do indexType := none
   let mut kept := if unrolled then [] else
@@ -764,6 +774,9 @@ private partial def prepareLoop? (ctx : Ctx) (st : TSyntax `tritonStmt) :
     let bodyCtx := match indexType, args[1]? with
       | some machine, some index =>
           if index.isIdent then inner.bind ⟨index⟩ { machine := some machine, held := Bool.true } else inner
+      | _, some index =>
+          if unrolled && index.isIdent then inner.bind ⟨index⟩ { tensorType := some .i32, index := Bool.true }
+          else inner
       | _, _ => inner
     let (prepared, after) ← prepareStmts bodyCtx (body.getArgs.toList.map (⟨·⟩))
     let stable := kept.filter fun name =>
@@ -956,12 +969,14 @@ private partial def prepareStmt (ctx : Ctx) (st : TSyntax `tritonStmt) :
       rejectHelperRebinding ctx i
       let info ← exprInfo ctx e
       let e' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx e.raw⟩
-      return ([← `(tritonStmt| $i:ident = $e':tritonExpr)], ctx.bind i { info with held := Bool.true })
+      -- The index of an iteration that is written out stays a Python integer.
+      return ([← `(tritonStmt| $i:ident = $e':tritonExpr)],
+        ctx.bind i { info with held := !isPythonIndexLiteral e.raw, index := Bool.false })
   | `(tritonStmt| $i:ident := $e:tritonExpr) =>
       rejectHelperRebinding ctx i
       let info ← exprInfo ctx e
       let e' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx e.raw⟩
-      return ([← `(tritonStmt| $i:ident := $e':tritonExpr)], ctx.bind i { info with held := Bool.true })
+      return ([← `(tritonStmt| $i:ident := $e':tritonExpr)], ctx.bind i { info with held := Bool.true, index := Bool.false })
   | `(tritonStmt| $i:ident += $e:tritonExpr) =>
       rejectHelperRebinding ctx i
       let left ← `(tritonExpr| $i:ident)

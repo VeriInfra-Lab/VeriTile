@@ -86,7 +86,10 @@ macro_rules
                hf.2.2 _ p o (evalOp_of_strict hp) (evalOp_of_strict ho)⟩
            | exact ⟨$ih _ _ hs.1 hf.1, fun o ho => $ih o _ (hs.2 o ho) (hf.2 o ho)⟩
            | exact ⟨$ih _ _ hs.1 hf.1, fun o ho => $ih o _ (hs.2.1 o ho) (hf.2.1 o ho),
-               fun o ho => $ih o _ (hs.2.2 o ho) (hf.2.2 o ho)⟩)))
+               fun o ho => $ih o _ (hs.2.2 o ho) (hf.2.2 o ho)⟩
+           | exact ⟨$ih _ _ hs.1 hf.1, fun o ho => $ih o _ (hs.2.1 o ho) (hf.2.1 o ho),
+               fun o ho => $ih o _ (hs.2.2.1 o ho) (hf.2.2.1 o ho),
+               fun o ho => $ih o _ (hs.2.2.2 o ho) (hf.2.2.2 o ho)⟩)))
 
 set_option maxHeartbeats 1600000 in
 /-- An expression safe in the exact semantics is safe in the strict mode. -/
@@ -240,6 +243,7 @@ theorem Op.safeAtR_strict {bounds : RegionBounds} :
   | _, _, .makeBlockPtrDyn _ base _ _ _ _, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .makeBlockPtrDynOffsets _ base _ _ _ offsets, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .makeBlockPtrDynMetadata _ base _ _ strides offsets, s => by safe_arm (Op.safeAtR_strict)
+  | _, _, .makeBlockPtrDynShape _ base shape _ strides offsets, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .advanceBlockPtr ptr _, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .advanceBlockPtrDyn ptr deltas, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .natToReal a, s => by safe_arm (Op.safeAtR_strict)

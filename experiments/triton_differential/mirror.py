@@ -214,15 +214,15 @@ class Machine:
                 if at is UNDEF or o is UNDEF: out.append(UNDEF)
                 else: out.append((at[0], at[1] - o if op == 'ptrSub' else at[1] + o))
             return T(shape, out)
-        if op in ('makeBlockPtr', 'makeBlockPtrDyn', 'makeBlockPtrDynOffsets', 'makeBlockPtrDynMetadata'):
+        if op in ('makeBlockPtr', 'makeBlockPtrDyn', 'makeBlockPtrDynOffsets', 'makeBlockPtrDynMetadata', 'makeBlockPtrDynShape'):
             one = lambda e: s.ev(e).data[0]
             if op == 'makeBlockPtr': region, base = s.region(a[0]), s.n(a[1])
             else: region, base = s.region(a[0]), one(a[1])
-            parent = [s.n(d) for d in lst(a[2])]; shape = tuple(s.n(d) for d in lst(a[3]))
-            strides = [one(e) if op == 'makeBlockPtrDynMetadata' else s.n(e) for e in lst(a[4])]
+            parent = [one(d) if op == 'makeBlockPtrDynShape' else s.n(d) for d in lst(a[2])]; shape = tuple(s.n(d) for d in lst(a[3]))
+            strides = [one(e) if op in ('makeBlockPtrDynMetadata', 'makeBlockPtrDynShape') else s.n(e) for e in lst(a[4])]
             offsets = [s.n(e) if op in ('makeBlockPtr', 'makeBlockPtrDyn') else one(e) for e in lst(a[5])]
-            if UNDEF in [base] + strides + offsets: raise NoValue('undetermined block pointer')
-            return T(shape, [BlockPtr(region, base, parent, strides, offsets)] * size(shape))
+            if UNDEF in [base] + parent + strides + offsets: raise NoValue('undetermined block pointer')
+            return T(shape, [BlockPtr(region, base, [max(d, 0) for d in parent], strides, offsets)] * size(shape))
         if op in ('advanceBlockPtr', 'advanceBlockPtrDyn'):
             ptrs = s.ev(a[0])
             deltas = [num(d) for d in lst(a[1])] if op == 'advanceBlockPtr' else [s.ev(d).data[0] for d in lst(a[1])]
