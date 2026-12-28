@@ -95,6 +95,7 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .bitOr _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .bitXor _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .shiftLeft _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
+  | .shiftIn _ _ _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .shiftRight _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .exp a => a.MemorySafe bounds
   | .libdeviceExp a => a.MemorySafe bounds

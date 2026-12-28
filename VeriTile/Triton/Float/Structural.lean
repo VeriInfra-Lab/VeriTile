@@ -270,6 +270,12 @@ def Cell.read {α : Type} [Inhabited α] (dtype : TileDType) : Cell α → Value
 @[simp] theorem Cell.read_same {α : Type} [Inhabited α] (d : TileDType) (v : Value α d) :
     (Cell.mk d v).read d = v := by simp [Cell.read]
 
+/-- The integers of poison lanes, by type, lane and source: a float that is
+converted to an integer type which does not hold it, or an integer and the
+count, outside the width, that shifts it. -/
+abbrev PoisonValues (α : Type) :=
+  (type : IntType) → (shape : TileShape) → TileIndex shape → α ⊕ (Int × Int) → Int
+
 structure State (α : Type) where
   mem : RegionName → Nat → Cell α
   regs : (dtype : TileDType) → (shape : TileShape) → RegName → Option (Values α dtype shape)
@@ -278,8 +284,23 @@ structure State (α : Type) where
   /-- The value of a lane that Triton leaves undefined, by region and signed
   address. -/
   undef : (dtype : TileDType) → RegionName → Int → Value α dtype
+  /-- The integer of each poison lane. -/
+  poison : PoisonValues α := fun _ _ _ _ => 0
 
 namespace State
+
+/-- The integers of the lanes of a conversion. A lane whose float has no value in
+the type has an unspecified integer of the type; the other lanes keep theirs. -/
+def toSignedInt {α : Type} (s : State α) (width : Nat) (convert : α → Option Int)
+    {shape : TileShape} (i : TileIndex shape) (x : α) : Int :=
+  (convert x).getD
+    ((⟨Bool.true, width⟩ : IntType).choose (s.poison ⟨Bool.true, width⟩ shape i (.inl x)))
+
+/-- The same for an unsigned integer. -/
+def toUnsignedInt {α : Type} (s : State α) (width : Nat) (convert : α → Option Nat)
+    {shape : TileShape} (i : TileIndex shape) (x : α) : Nat :=
+  (convert x).getD
+    ((⟨Bool.false, width⟩ : IntType).choose (s.poison ⟨Bool.false, width⟩ shape i (.inl x))).toNat
 
 /-- An unspecified lane. An integer lane lies in its recorded element type; a
 choice outside the type stands for zero. -/
@@ -324,6 +345,16 @@ def setReg {α : Type} (s : State α) (name : RegName)
     (d : TileDType) (sh : TileShape) (v : Values α d sh) :
     (s.setReg n d sh v).pids = s.pids := rfl
 
+/-- One lane of a shift at the type `t`, unspecified for a count outside
+`[0, t.width)`. -/
+def shiftLane {α : Type} (s : State α) (t : IntType) (left : Bool) {shape : TileShape}
+    (i : TileIndex shape) (x count : Int) : Int :=
+  (t.shift left x count).getD (t.choose (s.poison t shape i (.inr (x, count))))
+
+@[simp] theorem setReg_poison {α : Type} (s : State α) (n : RegName)
+    (d : TileDType) (sh : TileShape) (v : Values α d sh) :
+    (s.setReg n d sh v).poison = s.poison := rfl
+
 @[simp] theorem setReg_undef {α : Type} (s : State α) (n : RegName)
     (d : TileDType) (sh : TileShape) (v : Values α d sh) :
     (s.setReg n d sh v).undef = s.undef := rfl
@@ -336,6 +367,9 @@ def write {α : Type} (s : State α) (r : RegionName) (o : Nat) (v : Cell α) : 
 
 @[simp] theorem write_pids {α : Type} (s : State α) (r : RegionName) (o : Nat)
     (v : Cell α) : (s.write r o v).pids = s.pids := rfl
+
+@[simp] theorem write_poison {α : Type} (s : State α) (r : RegionName) (o : Nat)
+    (v : Cell α) : (s.write r o v).poison = s.poison := rfl
 
 @[simp] theorem write_undef {α : Type} (s : State α) (r : RegionName) (o : Nat)
     (v : Cell α) : (s.write r o v).undef = s.undef := rfl
@@ -711,7 +745,7 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
         | some .fp32 => some ComputeDType.fp32
         | some .fp64 => some ComputeDType.fp64
       let v ← evalOp M sourceContext e s
-      collectValues? (fun i => convert (toFloat src (v i)))
+      return fun i => s.toSignedInt width convert i (toFloat src (v i))
   | .floatToNat precision src width e, s => do
       let convert ← M.floatToNat precision src width
       let sourceContext := match precision with
@@ -719,7 +753,7 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
         | some .fp32 => some ComputeDType.fp32
         | some .fp64 => some ComputeDType.fp64
       let v ← evalOp M sourceContext e s
-      collectValues? (fun i => convert (toFloat src (v i)))
+      return fun i => s.toUnsignedInt width convert i (toFloat src (v i))
   | .castNatToInt e, s => do
       let v ← evalOp M p e s
       return fun i => Int.ofNat (v i)
@@ -959,6 +993,10 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let va ← evalOp M p a s
       let vb ← evalOp M p b s
       return bop (· <<< ·) bc va vb
+  | .shiftIn t left bc a b, s => do
+      let va ← evalOp M p a s
+      let vb ← evalOp M p b s
+      return fun i => s.shiftLane t left i (va (bc.leftIndex i)) (vb (bc.rightIndex i))
   | .shiftRight bc a b, s => do
       let va ← evalOp M p a s
       let vb ← evalOp M p b s

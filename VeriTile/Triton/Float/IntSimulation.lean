@@ -99,6 +99,7 @@ theorem evalOpR_of_strict (R : RoundingModel) (md : IntMode) :
   | _, _, .bitOr _ a b, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .bitXor _ a b, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .shiftLeft _ a b, s => by strict_arm (evalOpR_of_strict R md)
+  | _, _, .shiftIn _ _ _ a b, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .shiftRight _ a b, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .exp a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .libdeviceExp a, s => by strict_arm (evalOpR_of_strict R md)

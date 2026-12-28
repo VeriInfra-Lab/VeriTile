@@ -131,6 +131,7 @@ theorem Op.safeAtR_strict {bounds : RegionBounds} :
   | _, _, .bitOr _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .bitXor _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .shiftLeft _ a b, s => by safe_arm (Op.safeAtR_strict)
+  | _, _, .shiftIn _ _ _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .shiftRight _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .exp a, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .libdeviceExp a, s => by safe_arm (Op.safeAtR_strict)

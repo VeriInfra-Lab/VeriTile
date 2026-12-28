@@ -51,9 +51,10 @@ program ids, grid dimensions, and the undef backing store. Register values
 may differ (the tolerant bridge gives up exactly the dead trailing pointer
 registers). -/
 def ObsAgree (s t : BlockState) : Prop :=
-  s.mem = t.mem ∧ s.pids = t.pids ∧ s.numPids = t.numPids ∧ s.undef = t.undef
+  s.mem = t.mem ∧ s.pids = t.pids ∧ s.numPids = t.numPids ∧ s.undef = t.undef ∧
+    s.poison = t.poison
 
-theorem ObsAgree.refl (s : BlockState) : s.ObsAgree s := ⟨rfl, rfl, rfl, rfl⟩
+theorem ObsAgree.refl (s : BlockState) : s.ObsAgree s := ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem ObsAgree.mem {s t : BlockState} (h : s.ObsAgree t) : s.mem = t.mem :=
   h.1
@@ -65,7 +66,10 @@ theorem ObsAgree.numPids {s t : BlockState} (h : s.ObsAgree t) :
     s.numPids = t.numPids := h.2.2.1
 
 theorem ObsAgree.undef {s t : BlockState} (h : s.ObsAgree t) :
-    s.undef = t.undef := h.2.2.2
+    s.undef = t.undef := h.2.2.2.1
+
+theorem ObsAgree.poison {s t : BlockState} (h : s.ObsAgree t) :
+    s.poison = t.poison := h.2.2.2.2
 
 /-- `readMem` is a function of `mem` only, so it transports along
 `ObsAgree`. -/

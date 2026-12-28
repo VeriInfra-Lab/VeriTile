@@ -317,6 +317,7 @@ A block-level execution state.
 `undef` gives the value of a lane that Triton leaves undefined, by region and
 address: a number, an infinity or NaN. The address is an integer: a masked-off
 lane may lie before the start of its buffer.
+`poison` gives the integer of a lane that LLVM leaves without a value (poison).
 -/
 structure BlockState where
   mem   : RegionName → Nat → MemCell
@@ -327,6 +328,11 @@ structure BlockState where
   axes 0/1/2 for `(q_block, head, batch)`. -/
   pids  : Nat → Nat
   undef : RegionName → Int → Ext := fun _ _ => 0
+  /-- The integer of a poison lane of type `type`. It may differ for each type,
+  lane and source: a float that is converted to an integer type which does not
+  hold it, or an integer and the count, outside the width, that shifts it. -/
+  poison : (type : IntType) → (shape : TileShape) → TileIndex shape → Ext ⊕ (Int × Int) → Int :=
+    fun _ _ _ _ => 0
   /-- Per-axis launch-grid dimensions (#92). `numPids axis` is the value of
   `tl.num_programs(axis)`. Total over `Nat`; unspecified/out-of-rank axes are
   `1` (a launch runs exactly one program along any axis it does not span),
@@ -339,7 +345,8 @@ instance : Inhabited BlockState :=
   ⟨{ mem := fun _ _ => MemCell.real 0
    , regs := fun _ _ _ => none
    , pids := fun _ => 0
-   , undef := fun _ _ => 0 }⟩
+   , undef := fun _ _ => 0
+   , poison := fun _ _ _ _ => 0 }⟩
 
 namespace BlockState
 
@@ -353,11 +360,13 @@ namespace BlockState
     (hregs : ∀ dtype shape name, s.regs dtype shape name = t.regs dtype shape name)
     (hpids : ∀ axis, s.pids axis = t.pids axis)
     (hundef : ∀ region offset, s.undef region offset = t.undef region offset)
-    (hnum : ∀ axis, s.numPids axis = t.numPids axis) :
+    (hnum : ∀ axis, s.numPids axis = t.numPids axis)
+    (hconv : s.poison = t.poison := by rfl) :
     s = t := by
   cases s
   cases t
-  simp only at hmem hregs hpids hundef hnum
+  simp only at hmem hregs hpids hundef hnum hconv
+  subst hconv
   congr
   · exact funext fun region => funext fun offset => hmem region offset
   · exact funext fun dtype => funext fun shape => funext fun name => hregs dtype shape name
@@ -422,6 +431,10 @@ def setReg (s : BlockState) (name : RegName)
     (dtype : TileDType) (shape : TileShape) (v : Tile dtype shape)
     (region : RegionName) (address : Int) :
     (s.setReg name dtype shape v).undef region address = s.undef region address := rfl
+
+@[simp] theorem setReg_poison (s : BlockState) (name : RegName)
+    (dtype : TileDType) (shape : TileShape) (v : Tile dtype shape) :
+    (s.setReg name dtype shape v).poison = s.poison := rfl
 
 @[simp] theorem setReg_numPids (s : BlockState) (name : RegName)
     (dtype : TileDType) (shape : TileShape) (v : Tile dtype shape) :
@@ -599,6 +612,34 @@ def defaultCarrier : (dtype : TileDType) → TileCarrier dtype
   | .blockPtr =>
       { region := "", baseOffset := 0, parentShape := [], blockShape := [],
         strides := [], offsets := [] }
+
+/-- A float converted to a signed integer of `width` bits. In Triton 3.7.1 a lane
+whose float is NaN, an infinity or a number outside the type is poison and the
+other lanes are not affected. Such a lane has an unspecified integer of the type. -/
+noncomputable def toSignedInt (s : BlockState) (width : Nat) {shape : TileShape}
+    (i : TileIndex shape) (x : Ext) : Int :=
+  (x.truncSigned width).getD
+    ((⟨Bool.true, width⟩ : IntType).choose (s.poison ⟨Bool.true, width⟩ shape i (.inl x)))
+
+/-- The same for an unsigned integer of `width` bits. -/
+noncomputable def toUnsignedInt (s : BlockState) (width : Nat) {shape : TileShape}
+    (i : TileIndex shape) (x : Ext) : Nat :=
+  (x.truncUnsigned width).getD
+    ((⟨Bool.false, width⟩ : IntType).choose (s.poison ⟨Bool.false, width⟩ shape i (.inl x))).toNat
+
+/-- One lane of a shift at the type `t`. A count outside `[0, t.width)` is poison
+in Triton 3.7.1: the lane has an unspecified integer of the type. -/
+def shiftLane (s : BlockState) (t : IntType) (left : Bool) {shape : TileShape}
+    (i : TileIndex shape) (x count : Int) : Int :=
+  (t.shift left x count).getD (t.choose (s.poison t shape i (.inr (x, count))))
+
+theorem toSignedInt_of_some (s : BlockState) {width : Nat} {shape : TileShape}
+    (i : TileIndex shape) {x : Ext} {n : Int} (h : x.truncSigned width = some n) :
+    s.toSignedInt width i x = n := by simp [toSignedInt, h]
+
+theorem toUnsignedInt_of_some (s : BlockState) {width : Nat} {shape : TileShape}
+    (i : TileIndex shape) {x : Ext} {n : Nat} (h : x.truncUnsigned width = some n) :
+    s.toUnsignedInt width i x = n := by simp [toUnsignedInt, h]
 
 /-- The value of a lane that Triton leaves undefined: a masked-off lane of a
 load without `other`, a lane outside the tensor of a block-pointer load without
@@ -1953,6 +1994,9 @@ def resetRegs (s : BlockState) : BlockState :=
 
 @[simp] theorem resetRegs_undef (s : BlockState) (region : RegionName) (address : Int) :
     s.resetRegs.undef region address = s.undef region address := rfl
+
+@[simp] theorem resetRegs_poison (s : BlockState) :
+    s.resetRegs.poison = s.poison := rfl
 
 @[simp] theorem resetRegs_numPids (s : BlockState) : s.resetRegs.numPids = s.numPids := rfl
 

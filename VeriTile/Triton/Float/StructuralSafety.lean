@@ -100,6 +100,7 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .bitOr _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .bitXor _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .shiftLeft _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
+  | .shiftIn _ _ _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .shiftRight _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .exp a => safeOp M p bounds s a
   | .libdeviceExp a => safeOp M p bounds s a

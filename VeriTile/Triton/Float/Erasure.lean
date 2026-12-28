@@ -123,6 +123,7 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .bitOr bc a b => .bitOr bc a.eraseDType b.eraseDType
   | .bitXor bc a b => .bitXor bc a.eraseDType b.eraseDType
   | .shiftLeft bc a b => .shiftLeft bc a.eraseDType b.eraseDType
+  | .shiftIn t left bc a b => .shiftIn t left bc a.eraseDType b.eraseDType
   | .shiftRight bc a b => .shiftRight bc a.eraseDType b.eraseDType
   | .exp a => .exp a.eraseDType
   | .libdeviceExp a => .libdeviceExp a.eraseDType

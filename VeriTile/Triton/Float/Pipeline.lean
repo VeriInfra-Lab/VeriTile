@@ -118,9 +118,10 @@ theorem execR_toAlgKernel_seq (R : RoundingModel)
 /-! ## State agreement up to registers -/
 
 /-- `s` and `t` agree on everything but the register file: memory, program
-ids, the undef environment, and the launch-grid dimensions are all equal. -/
+ids, the values of undefined lanes, and the launch-grid dimensions are all equal. -/
 def MemPidsEq (s t : BlockState) : Prop :=
-  s.mem = t.mem ∧ s.pids = t.pids ∧ s.undef = t.undef ∧ s.numPids = t.numPids
+  s.mem = t.mem ∧ s.pids = t.pids ∧ s.undef = t.undef ∧ s.numPids = t.numPids ∧
+    s.poison = t.poison
 
 namespace MemPidsEq
 
@@ -129,23 +130,24 @@ variable {s t u : BlockState}
 theorem mem_eq (h : MemPidsEq s t) : s.mem = t.mem := h.1
 theorem pids_eq (h : MemPidsEq s t) : s.pids = t.pids := h.2.1
 theorem undef_eq (h : MemPidsEq s t) : s.undef = t.undef := h.2.2.1
-theorem numPids_eq (h : MemPidsEq s t) : s.numPids = t.numPids := h.2.2.2
+theorem numPids_eq (h : MemPidsEq s t) : s.numPids = t.numPids := h.2.2.2.1
+theorem poison_eq (h : MemPidsEq s t) : s.poison = t.poison := h.2.2.2.2
 
-@[refl] theorem refl (s : BlockState) : MemPidsEq s s := ⟨rfl, rfl, rfl, rfl⟩
+@[refl] theorem refl (s : BlockState) : MemPidsEq s s := ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem symm (h : MemPidsEq s t) : MemPidsEq t s :=
-  ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm, h.2.2.2.symm⟩
+  ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm, h.2.2.2.1.symm, h.2.2.2.2.symm⟩
 
 theorem trans (h₁ : MemPidsEq s t) (h₂ : MemPidsEq t u) : MemPidsEq s u :=
   ⟨h₁.1.trans h₂.1, h₁.2.1.trans h₂.2.1, h₁.2.2.1.trans h₂.2.2.1,
-   h₁.2.2.2.trans h₂.2.2.2⟩
+   h₁.2.2.2.1.trans h₂.2.2.2.1, h₁.2.2.2.2.trans h₂.2.2.2.2⟩
 
 /-- `MemPidsEq` states have literally equal fresh-launch resets: `resetRegs`
 erases the only field on which they may differ. -/
 theorem resetRegs_eq (h : MemPidsEq s t) : s.resetRegs = t.resetRegs := by
-  obtain ⟨hm, hp, hu, hn⟩ := h
+  obtain ⟨hm, hp, hu, hn, hc⟩ := h
   unfold BlockState.resetRegs
-  rw [hm, hp, hu, hn]
+  rw [hm, hp, hu, hn, hc]
 
 /-! ### Rewriting the register-independent observations -/
 
@@ -183,8 +185,8 @@ theorem writeMemAsR (h : MemPidsEq s t) (R : RoundingModel) (dtype : FloatDType)
     (region : RegionName) (offset : Nat) (v : TileCarrier dtype.toTileDType) :
     MemPidsEq (s.writeMemAsR R dtype region offset v)
       (t.writeMemAsR R dtype region offset v) := by
-  obtain ⟨hm, hp, hu, hn⟩ := h
-  refine ⟨?_, hp, hu, hn⟩
+  obtain ⟨hm, hp, hu, hn, hc⟩ := h
+  refine ⟨?_, hp, hu, hn, hc⟩
   funext r o
   rw [BlockState.writeMemAsR_mem, BlockState.writeMemAsR_mem, hm]
 
@@ -202,7 +204,7 @@ end MemPidsEq
 
 /-- Every state agrees with its own fresh-launch reset up to registers. -/
 theorem memPidsEq_resetRegs (s : BlockState) : MemPidsEq s s.resetRegs :=
-  ⟨rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- `Option` lift of `MemPidsEq`: both executions fail, or both succeed with
 `MemPidsEq`-related results. -/

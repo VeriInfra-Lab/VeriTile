@@ -154,6 +154,7 @@ def Op.RespectsRegionTyping (Γ : RegionTyping) : Op dtype shape → Prop
   | .bitOr _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .bitXor _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .shiftLeft _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
+  | .shiftIn _ _ _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .shiftRight _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .exp a => a.RespectsRegionTyping Γ
   | .libdeviceExp a => a.RespectsRegionTyping Γ

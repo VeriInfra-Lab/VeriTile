@@ -80,16 +80,12 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .absFloat dtype a, s => do
       let va ← evalOp a s
       some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).abs⟩
-  | .floatToInt (shape := shape) _ src width a, s => do
+  | .floatToInt _ src width a, s => do
       let va ← evalOp a s
-      if (TileShape.allIndices shape).all
-          (fun i => ((src.toExt (va.data i)).truncSigned width).isSome) then
-        some ⟨fun i => ((src.toExt (va.data i)).truncSigned width).getD 0⟩ else none
-  | .floatToNat (shape := shape) _ src width a, s => do
+      some ⟨fun i => s.toSignedInt width i (src.toExt (va.data i))⟩
+  | .floatToNat _ src width a, s => do
       let va ← evalOp a s
-      if (TileShape.allIndices shape).all
-          (fun i => ((src.toExt (va.data i)).truncUnsigned width).isSome) then
-        some ⟨fun i => ((src.toExt (va.data i)).truncUnsigned width).getD 0⟩ else none
+      some ⟨fun i => s.toUnsignedInt width i (src.toExt (va.data i))⟩
   | .castNatToInt a, s => do
       let va ← evalOp a s
       some ⟨fun i => Int.ofNat (va.data i)⟩
@@ -134,6 +130,10 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .bitXor bc a b, s => return Tile.bop (· ^^^ ·) bc (← evalOp a s) (← evalOp b s)
   | .shiftLeft bc a b, s => return Tile.bop (· <<< ·) bc (← evalOp a s) (← evalOp b s)
   | .shiftRight bc a b, s => return Tile.bop (· >>> ·) bc (← evalOp a s) (← evalOp b s)
+  | .shiftIn t left bc a b, s => do
+      let va ← evalOp a s
+      let vb ← evalOp b s
+      some ⟨fun i => s.shiftLane t left i (va.data (bc.leftIndex i)) (vb.data (bc.rightIndex i))⟩
   | .exp a, s => return Tile.uop Ext.realExp (← evalOp a s)
   | .libdeviceExp a, s => return Tile.uop Ext.realExp (← evalOp a s)
   | .libdeviceLog a, s => return Tile.uop Ext.realLog (← evalOp a s)

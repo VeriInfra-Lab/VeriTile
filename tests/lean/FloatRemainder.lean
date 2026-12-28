@@ -8,36 +8,52 @@ rounded quotient of `tl.div_rn`, not the `div.full.f32` of
 namespace VeriTile.Tests.FloatRemainder
 open VeriTile.Triton
 
+/-- The remainder as the DSL writes it: the quotient `q` is truncated where it
+is less than `2 ^ 63`, and is its own truncation elsewhere, being an integer, an
+infinity or NaN. For an infinite divisor Triton selects the dividend. -/
+def written (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
+  x = tl.load(X)
+  y = tl.load(Y)
+  r = tl.fma(-tl.where(tl.abs(y) > 3.4028234663852886e38, 0.0,
+      tl.where(tl.abs(tl.div_rn(x, y)) < 9223372036854775808.0,
+        tl.cast(tl.cast(tl.div_rn(x, y), tl.int64), tl.float32), tl.div_rn(x, y))),
+    tl.where(tl.abs(y) > 3.4028234663852886e38, 1.0, y), x)
+}
+
 def remainder (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   x = tl.load(X)
   y = tl.load(Y)
   r = x % y
 }
 
-example (X Y : RegionName) :
-    (remainder X Y).surfaceBody[2]? = some (.assign .real [] "r"
-      (.fma .fp32 .nil .nil
-        (.compute (.alg .fp32 (.negFloat .real (.intToReal
-          (.floatToInt (some .fp32) .real 64 (.divRN .nil (.ref .real [] "x") (.ref .real [] "y")))))))
-        (.compute (.alg .fp32 (.ref .real [] "y")))
-        (.compute (.alg .fp32 (.ref .real [] "x"))))) := rfl
+example (X Y : RegionName) : remainder X Y = written X Y := rfl
+
+/-- A finite number written in the kernel needs no test for an infinite divisor. -/
+def byLiteral (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  x = tl.load(X)
+  r = x % 3.0
+}
+def byLiteralWritten (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  x = tl.load(X)
+  r = tl.fma(-tl.where(tl.abs(tl.div_rn(x, 3.0)) < 9223372036854775808.0,
+      tl.cast(tl.cast(tl.div_rn(x, 3.0), tl.int64), tl.float32), tl.div_rn(x, 3.0)), 3.0, x)
+}
+
+example (X : RegionName) : byLiteral X = byLiteralWritten X := rfl
 
 def narrowRemainder (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
   x = tl.load(X)
   y = tl.load(Y)
   r = x % y
 }
+def narrowWidened (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp16) {
+  x = tl.load(X)
+  y = tl.load(Y)
+  r = tl.cast(x, tl.float32) % tl.cast(y, tl.float32)
+}
 
 /-- bf16 and fp16 operands are widened to fp32 and the result is fp32. -/
-example (X Y : RegionName) :
-    (narrowRemainder X Y).surfaceBody[2]? = some (.assign .real [] "r"
-      (.fma .fp32 .nil .nil
-        (.compute (.alg .fp32 (.negFloat .real (.intToReal
-          (.floatToInt (some .fp32) .real 64 (.divRN .nil
-            (.castFloat .bf16 .real (.ref .bf16 [] "x"))
-            (.castFloat .fp16 .real (.ref .fp16 [] "y"))))))))
-        (.compute (.alg .fp32 (.castFloat .fp16 .real (.ref .fp16 [] "y"))))
-        (.compute (.alg .fp32 (.castFloat .bf16 .real (.ref .bf16 [] "x")))))) := rfl
+example (X Y : RegionName) : narrowRemainder X Y = narrowWidened X Y := rfl
 
 def integerRemainder (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
@@ -54,15 +70,13 @@ def integerBesideFloat (I Y : RegionName) : ComputeKernel := triton (I : *i32, Y
   y = tl.load(Y)
   r = i % y
 }
+def integerConverted (I Y : RegionName) : ComputeKernel := triton (I : *i32, Y : *fp32) {
+  i = tl.load(I)
+  y = tl.load(Y)
+  r = tl.cast(i, tl.float32) % y
+}
 
 /-- An integer beside a floating operand is converted to fp32. -/
-example (I Y : RegionName) :
-    (integerBesideFloat I Y).surfaceBody[2]? = some (.assign .real [] "r"
-      (.fma .fp32 .nil .nil
-        (.compute (.alg .fp32 (.negFloat .real (.intToReal
-          (.floatToInt (some .fp32) .real 64 (.divRN .nil
-            (.intToReal (.ref .int [] "i")) (.ref .real [] "y")))))))
-        (.compute (.alg .fp32 (.ref .real [] "y")))
-        (.compute (.alg .fp32 (.intToReal (.ref .int [] "i")))))) := rfl
+example (I Y : RegionName) : integerBesideFloat I Y = integerConverted I Y := rfl
 
 end VeriTile.Tests.FloatRemainder

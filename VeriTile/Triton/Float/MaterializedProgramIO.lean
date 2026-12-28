@@ -45,13 +45,14 @@ def Frame (io : MaterializedProgramIO α β γ) (vals : io.Inputs)
   ∀ region offset, io.Outside vals region offset → after region offset = before region offset
 
 /-- No backing-bounds witness is needed to assert execution and its result.
-Every supplied bounds witness must additionally establish actual source safety. -/
+Every supplied bounds witness must additionally establish actual source safety.
+`poison` gives the integers of poison lanes: the statement holds for all of them. -/
 def ImplementsOnCells [Inhabited γ] (io : MaterializedProgramIO α β γ)
     (domain : io.Inputs → Prop) (f : io.Inputs → io.Outputs) : Prop :=
-  ∀ vals, domain vals → ∀ initial, io.InputCells vals initial →
+  ∀ vals, domain vals → ∀ initial poison, io.InputCells vals initial →
     (∀ bounds, io.InBounds bounds vals →
-      MaterializedScheduleSafe bounds (io.schedule vals) initial) ∧
-    ∃ final, runMaterializedSchedule (io.schedule vals) initial = some final ∧
+      MaterializedScheduleSafe bounds (io.schedule vals) initial poison) ∧
+    ∃ final, runMaterializedSchedule (io.schedule vals) initial poison = some final ∧
       io.OutputBinding vals (f vals) final ∧ io.Frame vals initial final
 
 def ImplementsCells [Inhabited γ] (io : MaterializedProgramIO α β γ)
@@ -60,27 +61,27 @@ def ImplementsCells [Inhabited γ] (io : MaterializedProgramIO α β γ)
 theorem ImplementsOnCells.intro [Inhabited γ] {io : MaterializedProgramIO α β γ}
     {domain : io.Inputs → Prop} {f : io.Inputs → io.Outputs}
     (safe : ∀ vals, domain vals → ∀ bounds, io.InBounds bounds vals →
-      ∀ initial, io.InputCells vals initial →
-        MaterializedScheduleSafe bounds (io.schedule vals) initial)
-    (correct : ∀ vals, domain vals → ∀ initial, io.InputCells vals initial →
-      ∃ final, runMaterializedSchedule (io.schedule vals) initial = some final ∧
+      ∀ initial poison, io.InputCells vals initial →
+        MaterializedScheduleSafe bounds (io.schedule vals) initial poison)
+    (correct : ∀ vals, domain vals → ∀ initial poison, io.InputCells vals initial →
+      ∃ final, runMaterializedSchedule (io.schedule vals) initial poison = some final ∧
         io.OutputBinding vals (f vals) final ∧ io.Frame vals initial final) :
     io.ImplementsOnCells domain f := by
-  intro vals admitted initial inputs
-  exact ⟨fun bounds backed => safe vals admitted bounds backed initial inputs,
-    correct vals admitted initial inputs⟩
+  intro vals admitted initial poison inputs
+  exact ⟨fun bounds backed => safe vals admitted bounds backed initial poison inputs,
+    correct vals admitted initial poison inputs⟩
 
 theorem ImplementsCells.intro [Inhabited γ] {io : MaterializedProgramIO α β γ}
     {f : io.Inputs → io.Outputs}
-    (safe : ∀ vals bounds, io.InBounds bounds vals → ∀ initial,
-      io.InputCells vals initial → MaterializedScheduleSafe bounds (io.schedule vals) initial)
-    (correct : ∀ vals initial, io.InputCells vals initial →
-      ∃ final, runMaterializedSchedule (io.schedule vals) initial = some final ∧
+    (safe : ∀ vals bounds, io.InBounds bounds vals → ∀ initial poison,
+      io.InputCells vals initial → MaterializedScheduleSafe bounds (io.schedule vals) initial poison)
+    (correct : ∀ vals initial poison, io.InputCells vals initial →
+      ∃ final, runMaterializedSchedule (io.schedule vals) initial poison = some final ∧
         io.OutputBinding vals (f vals) final ∧ io.Frame vals initial final) :
     io.ImplementsCells f := by
-  intro vals _ initial inputs
-  exact ⟨fun bounds backed => safe vals bounds backed initial inputs,
-    correct vals initial inputs⟩
+  intro vals _ initial poison inputs
+  exact ⟨fun bounds backed => safe vals bounds backed initial poison inputs,
+    correct vals initial poison inputs⟩
 
 end MaterializedProgramIO
 end

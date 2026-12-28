@@ -519,23 +519,86 @@ def markPythonIndex (env : Env) : Env :=
   | entry :: rest => (pythonIndexKey entry.1, .nat, .dims [], none) :: entry :: rest
   | [] => env
 
-/-- The key of the fact entry placed in front of a pointer variable that
-points into unsigned storage of a recorded width. -/
-def unsignedPointerKey (width : Nat) (name : String) : String :=
-  "tl.uint" ++ toString width ++ " pointer: " ++ name
+/-- The Triton element type a pointer points to. The register carrier does not
+say the signedness and width of an integer type, nor that real storage is
+declared `tl.float64`. -/
+structure ElementType where
+  carrier : DInfo
+  integer? : Option (Bool × Nat) := none
+  float64 : Bool := Bool.false
+  deriving BEq, Inhabited
 
-def envUnsignedPointerWidth? : Env → String → Option Nat
-  | fact :: entry :: rest, name =>
-      if fact.1 == name then none
-      else if entry.1 == name then
-        unsignedWidths.find? fun width => fact.1 == unsignedPointerKey width name
-      else envUnsignedPointerWidth? (entry :: rest) name
-  | _, _ => none
+namespace ElementType
 
-def markUnsignedPointer (width : Nat) (env : Env) : Env :=
-  match env with
-  | entry :: rest => (unsignedPointerKey width entry.1, .nat, .dims [], none) :: entry :: rest
-  | [] => env
+/-- What the carrier leaves out, as a word. -/
+def tag (type : ElementType) : String :=
+  match type.integer? with
+  | some (signed, width) => (if signed then "tl.int" else "tl.uint") ++ toString width
+  | none => if type.float64 then "tl.float64" else "storage"
+
+/-- The type with the carrier and the word that `tag` gives. -/
+def ofTag (carrier : DInfo) (tag : String) : ElementType :=
+  let integer? := [Bool.true, Bool.false].findSome? fun signed =>
+    [8, 16, 32, 64].findSome? fun width =>
+      if tag == (if signed then "tl.int" else "tl.uint") ++ toString width then some (signed, width) else none
+  { carrier, integer?, float64 := tag == "tl.float64" }
+
+/-- The name Triton prints in a pointer type. -/
+def shown (type : ElementType) : String :=
+  match type.integer? with
+  | some (signed, width) => (if signed then "int" else "uint") ++ toString width
+  | none => match type.carrier with
+    | .real => "fp64"
+    | .fp32 => "fp32" | .fp16 => "fp16" | .bf16 => "bf16"
+    | .f8e4 => "fp8e4nv" | .f8e5 => "fp8e5"
+    | .bool => "int1"
+    | .floatVar name => name
+    | .int => "a signed integer" | .int8 => "int8" | .int32 => "int32" | .nat => "a natural number"
+    | .ptr | .blockPtr => "a pointer"
+
+end ElementType
+
+/-- What the environment records about the element type of a pointer binding. -/
+inductive PointerType where
+  | known (type : ElementType)
+  /-- A compile-time condition decides it: each of its values is a program of
+  its own, and the pointer has another element type in each. -/
+  | perProgram
+  /-- The pointer comes from a kernel argument without a declared type. -/
+  | undeclared
+  deriving BEq, Inhabited
+
+/-- The record that gives the pointer binding right behind it, or a pointer
+argument of the kernel, its element type. -/
+def pointerTypeRecord (name : String) (type : PointerType) :
+    String × DInfo × SInfo × Option DInfo :=
+  let (tag, carrier) : String × DInfo := match type with
+    | .known type => (type.tag, type.carrier)
+    | .perProgram => ("a type per program", .ptr)
+    | .undeclared => ("an undeclared type", .ptr)
+  ("pointer to " ++ tag ++ ": " ++ name, carrier, .dims [], none)
+
+/-- The name and the element type a record gives. -/
+def readPointerTypeRecord? (entry : String × DInfo × SInfo × Option DInfo) :
+    Option (String × PointerType) :=
+  if !entry.1.startsWith "pointer to " then none
+  else match (entry.1.drop "pointer to ".length).toString.splitOn ": " with
+    | [tag, name] =>
+        some (name,
+          if tag == "a type per program" then .perProgram
+          else if tag == "an undeclared type" then .undeclared
+          else .known (ElementType.ofTag entry.2.1 tag))
+    | _ => none
+
+/-- The element type of the pointer that `name` is where the environment is in
+force: the newest binding of the name decides, and an argument of the kernel
+counts until the name is assigned. `none` when the name is no pointer there. -/
+def pointerType? (env : Env) (name : String) : Option PointerType :=
+  let suffix := ": " ++ name
+  match env.find? fun entry =>
+      entry.1 == name || (entry.1.startsWith "pointer to " && entry.1.endsWith suffix) with
+  | some entry => (readPointerTypeRecord? entry).map (·.2)
+  | none => none
 
 def markUnsigned (width : Nat) (env : Env) : Env :=
   match env with

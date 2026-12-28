@@ -210,7 +210,7 @@ private partial def bindConstants (scope : Scope) (raw : Syntax) : MacroM Syntax
 
 /-- `p = X` for a pointer argument `X` starts a pointer variable at the first
 element, which the internal form writes `p = X + 0`; so does each part of a
-tuple and each branch of a conditional expression. -/
+tuple and each branch of a conditional expression or a `tl.where`. -/
 private partial def startPointers (pointers : List Name) (raw : Syntax) : MacroM Syntax := do
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| $id:ident) =>
@@ -223,10 +223,30 @@ private partial def startPointers (pointers : List Name) (raw : Syntax) : MacroM
       let a : TSyntax `tritonExpr := ⟨← startPointers pointers a⟩
       let b : TSyntax `tritonExpr := ⟨← startPointers pointers b⟩
       return (← withRef raw `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr))).raw
+  | `(tritonExpr| tl.where($c:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+      let a : TSyntax `tritonExpr := ⟨← startPointers pointers a⟩
+      let b : TSyntax `tritonExpr := ⟨← startPointers pointers b⟩
+      return (← withRef raw `(tritonExpr| tl.where($c:tritonExpr, $a:tritonExpr, $b:tritonExpr))).raw
   | _ =>
-      -- The parts of a tuple after the first stand in a group of their own.
-      if raw.getKind == nullKind then return raw.setArgs (← raw.getArgs.mapM (startPointers pointers))
+      -- The parts of a tuple after the first stand in groups of their own.
+      if raw.getKind == nullKind || raw.getKind == groupKind then return raw.setArgs (← raw.getArgs.mapM (startPointers pointers))
       return raw
+
+/-- The same for a conditional expression or a `tl.where` that is the pointer of
+a memory operation: `tl.load(X if c else Y)`. -/
+private partial def startChosenPointers (pointers : List Name) (raw : Syntax) : MacroM Syntax := do
+  let args ← raw.getArgs.mapM (startChosenPointers pointers)
+  let raw := raw.setArgs args
+  let head := (args[0]?.map atomText).getD ""
+  unless ["tl.load(", "tl.store("].contains head || head.startsWith "tl.atomic_" do return raw
+  let rec chosen (e : TSyntax `tritonExpr) : Bool := match e with
+    | `(tritonExpr| ($e:tritonExpr)) => chosen e
+    | `(tritonExpr| ($_:tritonExpr if $_:tritonExpr else $_:tritonExpr))
+    | `(tritonExpr| tl.where($_:tritonExpr, $_:tritonExpr, $_:tritonExpr)) => Bool.true
+    | _ => Bool.false
+  let some pointer := args[1]? | return raw
+  unless chosen ⟨pointer⟩ do return raw
+  return raw.setArgs (args.set! 1 (← startPointers pointers pointer))
 
 /-- `n op e` for `n op= e`. -/
 private def augmentedValue (operator : String) (target : Ident) (value : TSyntax `tritonExpr) :
@@ -277,6 +297,7 @@ mutual
 partial def bindStatements (scope : Scope) (statements : List Syntax) :
     TermElabM (Array Syntax) := do
   let st :: rest := statements | return #[]
+  let st ← if (suites st).isEmpty then liftMacroM (startChosenPointers scope.pointers st) else pure st
   let assigned := (assignedNames st).eraseDups
   let after := scope.assign assigned
   let inner := suites st

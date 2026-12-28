@@ -38,10 +38,19 @@ run_cmd liftTermElabM do
       let some (.pointerElement name) ← resolveDTypeTerm? term
         | Macro.throwError "Expected a pointer-element dtype"
       unless name == `out do Macro.throwError "Wrong pointer name"
-      let fullExpr ← expandFullDTypeTerm expandExpr [] #[] (← `(tritonExpr| 7)) term
-      let zeros ← expandZerosDTypeTerm expandExpr [] #[] term
-      unless fullExpr.dtype == .real && zeros.dtype == .real do
-        Macro.throwError "Pointer-element constructor inference changed"
+      -- The type is that of the pointer binding in force.
+      for (type, carrier) in [(({ carrier := .fp32 } : ElementType), DInfo.real),
+          ({ carrier := .fp16 }, .fp16), ({ carrier := .int32, integer? := some (Bool.true, 32) }, .int)] do
+        let env := [pointerTypeRecord "out" (.known type)]
+        let fullExpr ← expandFullDTypeTerm expandExpr env #[] (← `(tritonExpr| 7)) term
+        let zeros ← expandZerosDTypeTerm expandExpr env #[] term
+        unless fullExpr.dtype == carrier && zeros.dtype == carrier do
+          Macro.throwError "Wrong constructor type for a pointer element"
+      let rejected ← try
+        let _ ← expandZerosDTypeTerm expandExpr [] #[] term
+        pure Bool.false
+      catch _ => pure Bool.true
+      unless rejected do Macro.throwError "A pointer without a declared type was given one"
 
     let invalid : Array (TSyntax `term) := #[
       ⟨mkIdent `NOT_OUT_DTYPE⟩, ⟨mkIdent `tl.float32_extra⟩,

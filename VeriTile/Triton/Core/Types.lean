@@ -36,6 +36,12 @@ def lo (t : IntType) : Int := if t.signed then -(2 ^ (t.width - 1) : Int) else 0
 /-- The greatest value of the type. -/
 def hi (t : IntType) : Int := if t.signed then 2 ^ (t.width - 1) - 1 else 2 ^ t.width - 1
 
+/-- An unspecified value of the type: `v` when the type has it, zero otherwise. -/
+def choose (t : IntType) (v : Int) : Int := if t.lo ≤ v ∧ v ≤ t.hi then v else 0
+
+theorem choose_of_mem (t : IntType) {v : Int} (h : t.lo ≤ v ∧ v ≤ t.hi) : t.choose v = v :=
+  if_pos h
+
 /-- The value `v` keeps in this type: its low `width` bits, read as signed or
 unsigned. Opaque, so that the kernel never unfolds the modular formula on a
 symbolic value (that adds a literal such as 2^31 one successor at a time);
@@ -50,6 +56,18 @@ theorem wrap_def (t : IntType) (v : Int) : t.wrap v =
     if t.signed then (v + 2 ^ (t.width - 1)) % 2 ^ t.width - 2 ^ (t.width - 1)
     else v % 2 ^ t.width := by
   rw [wrap, wrapImpl.2]
+
+/-- The shift of `x` by `count` at this type. The left shift keeps the low bits;
+the right shift is the floor division by `2 ^ count`. There is no value for a
+count outside `[0, t.width)`. -/
+def shift (t : IntType) (left : Bool) (x count : Int) : Option Int :=
+  if 0 ≤ count ∧ count < t.width then
+    some (if left then t.wrap (x * 2 ^ count.toNat) else x >>> count.toNat)
+  else none
+
+theorem shift_of_lt (t : IntType) (left : Bool) (x : Int) {count : Nat} (h : count < t.width) :
+    t.shift left x count = some (if left then t.wrap (x * 2 ^ count) else x >>> count) := by
+  simp [shift, h]
 
 end IntType
 

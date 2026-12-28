@@ -276,6 +276,9 @@ inductive Op : TileDType → TileShape → Type where
   | bitXor    : Broadcast a b out → Op .nat a → Op .nat b → Op .nat out
   | shiftLeft : Broadcast a b out → Op .nat a → Op .nat b → Op .nat out
   | shiftRight : Broadcast a b out → Op .nat a → Op .nat b → Op .nat out
+  /-- A shift of Triton at the integer type `t` of the shifted value, to the left
+  or to the right. A count outside `[0, t.width)` is poison, on its lane only. -/
+  | shiftIn : (t : IntType) → (left : Bool) → Broadcast a b out → Op .int a → Op .int b → Op .int out
   | exp       : Op .real shape → Op .real shape
   /-- CUDA libdevice exp. Real semantics is exp, but FP interpretation must
   retain its identity separately from Triton's approximate `tl.exp`. -/

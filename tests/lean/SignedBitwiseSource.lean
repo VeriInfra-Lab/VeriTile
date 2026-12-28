@@ -8,11 +8,9 @@ set_option maxRecDepth 12000
 set_option maxHeartbeats 1000000
 set_option linter.unusedSimpArgs false
 
-/-- A shift count of a 32-bit operand: it exists only below 32. A named count
-is an int32 beside the operand. -/
-abbrev count32 (count : Nat) : Op .nat [] :=
-  .natRequire (.lt .nat .nil (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat count)) (.constNat 32))
-    (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat count))
+/-- A named count of a shift: an int32 beside the operand. -/
+abbrev count32 (count : Nat) : Op .int [] :=
+  .castNatToInt (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat count))
 
 /-- A packed native int32 must remain signed through the shift. -/
 def source (X : RegionName) (count : Nat) : ComputeKernel := triton (X : *i32) {
@@ -23,7 +21,7 @@ def source (X : RegionName) (count : Nat) : ComputeKernel := triton (X : *i32) {
 
 theorem source_keeps_signed_ops (X : RegionName) (count : Nat) :
     (source X count).surfaceBody[1]? = some
-      (.assign .int [] "shifted" (.alg (Op.intShiftRight .nil
+      (.assign .int [] "shifted" (.alg (Op.shiftIn .i32 Bool.false .nil
         (.ref .int [] "packed") (count32 count)))) ∧
     (source X count).surfaceBody[2]? = some
       (.assign .int [] "nibble" (.alg (Op.intBitAnd 32 .nil
@@ -44,14 +42,20 @@ theorem source_value {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
   have hnat (t : State α) (n : Nat) :
       FP.Structural.evalOp M none (Op.constNat n) t = some (fun _ => n) := rfl
   have hcount (t : State α) :
-      FP.Structural.evalOp M none (count32 28) t = some (fun _ => 28) := by
-    simp [count32, FP.Structural.evalOp_unfold, FP.Structural.natLt, FP.Structural.bop]
+      FP.Structural.evalOp M none (count32 28) t = some (fun _ => (28 : Int)) := by
+    simp [count32, FP.Structural.evalOp_unfold]
+  have hshift (t : State α) (a b : Op .int []) :
+      FP.Structural.evalOp M none (.shiftIn .i32 Bool.false .nil a b) t = (do
+        let x ← FP.Structural.evalOp M none a t
+        let y ← FP.Structural.evalOp M none b t
+        some fun i => t.shiftLane .i32 Bool.false i (x i) (y i)) := by
+    rw [FP.Structural.evalOp_unfold]; rfl
   have hint (t : State α) (n : Int) :
       FP.Structural.evalOp M none (Op.constInt n) t = some (fun _ => n) := rfl
   simp only [source, ComputeKernel.surfaceBody, FP.Structural.exec, run, step, evalExpr,
-    hload, FP.Structural.eval_intShiftRight, FP.Structural.eval_intBitAnd, href, hcount, hnat, hint,
+    hload, hshift, FP.Structural.eval_intBitAnd, href, hcount, hnat, hint,
     Option.bind_some, pure, bind, State.setReg, ↓reduceIte]
-  simp [hword]
+  simp [hword, State.shiftLane, IntType.shift]
   funext i
   exact (by decide : (↑(((-1 : Int) >>> 28 % 4294967296).toNat &&& 15) : Int).bmod 4294967296 = 15)
 
@@ -73,9 +77,9 @@ theorem nested_keeps_signed_ops (X Z : RegionName) (count shiftZero : Nat) :
       (.assign .real [] "value" (.compute (.alg .fp32 (Op.intToReal (.intFit IntType.i32
         (Op.sub .int .nil
           (Op.intBitAnd 32 .nil
-            (Op.intShiftRight .nil (.ref .int [] "packed") (count32 count)) (.constInt 15))
+            (Op.shiftIn .i32 Bool.false .nil (.ref .int [] "packed") (count32 count)) (.constInt 15))
           (Op.intBitAnd 32 .nil
-            (Op.intShiftRight .nil (.ref .int [] "zero") (count32 shiftZero)) (.constInt 15)))))))) := by
+            (Op.shiftIn .i32 Bool.false .nil (.ref .int [] "zero") (count32 shiftZero)) (.constInt 15)))))))) := by
   rfl
 
 #axiomsClean source_keeps_signed_ops
@@ -93,7 +97,7 @@ def namedConversion (X : RegionName) (count : Nat) : ComputeKernel := triton (X 
 theorem named_conversion_keeps_signed_ops (X : RegionName) (count : Nat) :
     (namedConversion X count).surfaceBody[1]? = some
       (.assign .int [] "nibble" (.alg (Op.intBitAnd 32 .nil
-        (Op.intShiftRight .nil (.ref .int [] "packed") (count32 count)) (.constInt 15)))) ∧
+        (Op.shiftIn .i32 Bool.false .nil (.ref .int [] "packed") (count32 count)) (.constInt 15)))) ∧
     (namedConversion X count).surfaceBody[2]? = some
       (.assign .real [] "value" (.compute (.alg .fp32 (Op.intToReal (.ref .int [] "nibble"))))) := by
   exact ⟨rfl, rfl⟩

@@ -117,6 +117,7 @@ theorem evalOp_strict_le {α : Type} [Inhabited α] (M : Algebra α) (md : IntMo
   | _, _, .bitOr _ a b, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .bitXor _ a b, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .shiftLeft _ a b, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
+  | _, _, .shiftIn _ _ _ a b, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .shiftRight _ a b, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .exp a, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .libdeviceExp a, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)

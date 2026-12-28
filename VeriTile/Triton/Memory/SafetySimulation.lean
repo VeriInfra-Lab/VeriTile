@@ -293,6 +293,14 @@ theorem Op.safeAtR_of_strict (md : IntMode) :
       obtain ⟨_, h2, hv⟩ := Option.bind_eq_some_iff.mp hv
       exact ⟨Op.safeAtR_of_strict md _ s _ h1 hs.1,
         Op.safeAtR_of_strict md _ s _ h2 hs.2⟩
+  | _, _, .shiftIn _ _ _ a b, s => by
+      intro v hv hs
+      simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_int] at hv
+      simp only [Op.SafeAtR] at hs ⊢
+      obtain ⟨_, h1, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨_, h2, hv⟩ := Option.bind_eq_some_iff.mp hv
+      exact ⟨Op.safeAtR_of_strict md _ s _ h1 hs.1,
+        Op.safeAtR_of_strict md _ s _ h2 hs.2⟩
   | _, _, .shiftRight _ a b, s => by
       intro v hv hs
       simp only [evalOpR, Option.bind_eq_bind, Option.pure_def, MachineModel.strict_int] at hv

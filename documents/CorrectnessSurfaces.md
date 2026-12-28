@@ -54,9 +54,12 @@ says that the kernel
 
 It holds for every value the element type allows in the lanes Triton leaves
 undefined, such as the masked-off lanes of a load without `other`: a float lane
-may be NaN or infinite, and an integer lane stays in the range of its type. A
-kernel whose output changes with such a lane satisfies no `f`. The one
-assumption is that two loads of the same undefined lane agree
+may be NaN or infinite, and an integer lane stays in the range of its type. It
+holds for every integer of a poison lane too: a float converted to an integer
+type that does not hold it, or a shift by a count outside the width. A kernel
+whose output changes with such a lane satisfies no `f`. The one assumption is
+that two loads of the same undefined lane agree, and that two conversions or
+shifts of the same value on one lane agree
 ([TritonSubset.md](TritonSubset.md)).
 
 The buffers may be exactly as long as the windows of `io`, so a kernel that

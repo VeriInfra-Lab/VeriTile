@@ -265,7 +265,7 @@ def scans (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /-! ## Rejected, as Triton rejects them -/
 
-/-- error: loop: `p` is a pointer to elements of one type before the loop and of another after its body; Triton rejects that -/
+/-- error: loop: `p` is pointer<fp32> before the loop and pointer<fp64> after its body; Triton rejects that in a `range` or `while` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal -/
 #guard_msgs (error) in
 def pointerChanges (X D I : RegionName) : ComputeKernel :=
   triton (X : *fp32, D : *fp64, I : *i32) {
@@ -277,7 +277,7 @@ def pointerChanges (X D I : RegionName) : ComputeKernel :=
   tl.store(p, 1.0)
 }
 
-/-- error: loop: `p` is a pointer to elements of one type before the loop and of another after its body; Triton rejects that -/
+/-- error: loop: `p` is pointer<int32> before the loop and pointer<int64> after its body; Triton rejects that in a `range` or `while` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal -/
 #guard_msgs (error) in
 def pointerChangesInRange (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   p = I

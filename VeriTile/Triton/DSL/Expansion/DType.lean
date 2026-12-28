@@ -116,33 +116,56 @@ def integerDTypeSyntax? (signed : Bool) (width : Nat) : MacroM (Option (TSyntax 
   | Bool.false, 64 => some <$> `(tritonDType| tl.uint64)
   | _, _ => return none
 
-/-- The integer or Bool type that `x.dtype`, `x.type.element_ty` or
-`P.dtype.element_ty` names, for a variable `x` and a pointer `P`. A float
-type is not answered here: its spelling also depends on the kernel's
-polymorphic types. -/
-def integerCastTarget? (env : Env) (regionUnsigned regionSigned : String → Option Nat)
-    (regionDType : String → Option DInfo) (target : Name) :
-    MacroM (Option (TSyntax `tritonDType)) := do
-  let typeOf (value : TSyntax `tritonExpr) (dtype : DInfo) : MacroM (Option (TSyntax `tritonDType)) := do
-    match dtype with
-    | .bool => some <$> `(tritonDType| tl.int1)
-    | .nat | .int | .int8 | .int32 =>
-        if let some width := unsignedWidthIn env regionUnsigned value then
-          integerDTypeSyntax? Bool.false width
-        else
-          let width := (signedWidthIn env regionSigned value).getD (if dtype == .int8 then 8 else 32)
-          integerDTypeSyntax? Bool.true width
-    | _ => return none
+/-- The type name of the element type of a pointer. Real storage that is not
+declared `tl.float64` has none. -/
+def elementDTypeSyntax? (type : ElementType) : MacroM (Option (TSyntax `tritonDType)) := do
+  if let some (signed, width) := type.integer? then return ← integerDTypeSyntax? signed width
+  match type.carrier with
+  | .real => if type.float64 then some <$> `(tritonDType| tl.float64) else return none
+  | .fp32 => some <$> `(tritonDType| tl.float32)
+  | .fp16 => some <$> `(tritonDType| tl.float16)
+  | .bf16 => some <$> `(tritonDType| tl.bfloat16)
+  | .f8e4 => some <$> `(tritonDType| tl.float8e4nv)
+  | .f8e5 => some <$> `(tritonDType| tl.float8e5)
+  | .floatVar "dtype" => some <$> `(tritonDType| DTYPE)
+  | .floatVar "out_dtype" => some <$> `(tritonDType| OUT_DTYPE)
+  | .floatVar name => do
+      let name := mkIdent (Name.mkSimple name)
+      some <$> `(tritonDType| storage_dtype($name:ident))
+  | .bool => some <$> `(tritonDType| tl.int1)
+  | .int8 => some <$> `(tritonDType| tl.int8)
+  | .int | .int32 | .nat => some <$> `(tritonDType| tl.int32)
+  | .ptr | .blockPtr => return none
+
+/-- The element type that `P.dtype.element_ty` or `P.type.element_ty` names,
+for a pointer `P` of the binding in force. -/
+def pointerCastTarget? (env : Env) (target : Name) : MacroM (Option (TSyntax `tritonDType)) := do
   match target with
   | .str (.str pointer "dtype") "element_ty" | .str (.str pointer "type") "element_ty" =>
-      if let some dtype := regionDType pointer.toString then
-        let p : Ident := mkIdent pointer
-        return ← typeOf (← `(tritonExpr| tl.load($p:ident))) dtype
-  | _ => pure ()
+      match pointerType? env pointer.toString with
+      | some (.known type) => elementDTypeSyntax? type
+      | _ => return none
+  | _ => return none
+
+/-- The type that `x.dtype`, `x.type.element_ty` or `P.dtype.element_ty`
+names, for an integer or Bool variable `x` and a pointer `P`. The type of a
+float variable is not answered here: its spelling also depends on the kernel's
+polymorphic types. -/
+def castTarget? (env : Env) (target : Name) : MacroM (Option (TSyntax `tritonDType)) := do
+  if let some dtype ← pointerCastTarget? env target then return some dtype
   let some tensor := castTargetTensor? target | return none
   let some entry := env.find? (fun entry => entry.1 == tensor.toString) | return none
   let x : Ident := mkIdent tensor
-  typeOf (← `(tritonExpr| $x:ident)) entry.2.1
+  let value ← `(tritonExpr| $x:ident)
+  match entry.2.1 with
+  | .bool => some <$> `(tritonDType| tl.int1)
+  | .nat | .int | .int8 | .int32 =>
+      if let some width := unsignedWidthIn env value then
+        integerDTypeSyntax? Bool.false width
+      else
+        let width := (signedWidthIn env value).getD (if entry.2.1 == .int8 then 8 else 32)
+        integerDTypeSyntax? Bool.true width
+  | _ => return none
 
 /-- A conversion whose target names no type is an error, as it is in Triton;
 it is never dropped. A pointer's element type is checked with the pointer's
@@ -174,14 +197,23 @@ def variableDType? (env : Env) (dtype : TSyntax `term) : MacroM (Option (TSyntax
   | .bf16 => some <$> `(tritonDType| tl.bfloat16)
   | .f8e4 => some <$> `(tritonDType| tl.float8e4nv)
   | .f8e5 => some <$> `(tritonDType| tl.float8e5)
-  | _ => integerCastTarget? env (fun _ => none) (fun _ => none) (fun _ => none) name
+  | _ => castTarget? env name
+
+/-- The element type of a named pointer, where a constructor needs it. -/
+def requirePointerElement (env : Env) (pointer : Name) : MacroM (TSyntax `tritonDType) := do
+  let some dtype ← pointerCastTarget? env (.str (.str pointer "dtype") "element_ty")
+    | Macro.throwError ("`" ++ pointer.toString ++ ".dtype.element_ty`: `" ++ pointer.toString ++
+        "` is not a pointer with a declared element type here")
+  return dtype
 
 def expandFullDTypeTerm (expandExpr : ExprExpander) (env : Env)
     (dims : Array (TSyntax `tritonExpr)) (value : TSyntax `tritonExpr)
     (dtype : TSyntax `term) : MacroM EOut := do
   match ← resolveDTypeTerm? dtype with
   | some (.explicit dtype) => expandComputeFull expandExpr env dims value dtype
-  | some (.pointerElement _) => expandFull expandExpr env dims value
+  | some (.pointerElement pointer) => do
+      let dtype ← requirePointerElement env pointer
+      expandExpr env (← `(tritonExpr| tl.full([$dims,*], $value:tritonExpr, $dtype:tritonDType)))
   | none =>
       if let some dtype ← variableDType? env dtype then return ← expandComputeFull expandExpr env dims value dtype
       Macro.throwError "tl.full: expected `dtype=<ptr>.dtype.element_ty` or a Triton dtype"
@@ -190,8 +222,8 @@ def expandZerosDTypeTerm (expandExpr : ExprExpander) (env : Env)
     (dims : Array (TSyntax `tritonExpr)) (dtype : TSyntax `term) : MacroM EOut := do
   match ← resolveDTypeTerm? dtype with
   | some (.explicit dtype) => expandComputeZeros expandExpr env dims dtype
-  | some (.pointerElement _) =>
-      expandFull expandExpr env dims (← `(tritonExpr| 0))
+  | some (.pointerElement pointer) => do
+      expandComputeZeros expandExpr env dims (← requirePointerElement env pointer)
   | none =>
       if let some dtype ← variableDType? env dtype then return ← expandComputeZeros expandExpr env dims dtype
       Macro.throwError "tl.zeros: expected `dtype=<ptr>.dtype.element_ty` or a Triton dtype"

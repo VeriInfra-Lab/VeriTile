@@ -150,6 +150,7 @@ noncomputable def flattenState (s : BlockState) : BlockState where
   regs := A.trRegs s.regs
   pids := s.pids
   undef := fun _ address => s.undef A.flat (address - A.base A.flat)
+  poison := s.poison
   numPids := s.numPids
 
 /-- Reading the flat image of an in-bounds `(r, o)` sees the translated
@@ -185,6 +186,19 @@ theorem flattenState_undef {s : BlockState} (hu : A.UndefShared s) (r : RegionNa
     {z z' : Int} (h : z' = A.base r + z) :
     (A.flattenState s).undef A.flat z' = s.undef r z :=
   hu _ _ _ _ (by rw [h]; omega)
+
+/-- A poison lane does not depend on an address, so it keeps its integer. -/
+@[simp] theorem flattenState_toSignedInt (s : BlockState) (width : Nat) {shape : TileShape}
+    (i : TileIndex shape) (x : Ext) :
+    (A.flattenState s).toSignedInt width i x = s.toSignedInt width i x := rfl
+
+@[simp] theorem flattenState_shiftLane (s : BlockState) (t : IntType) (left : Bool)
+    {shape : TileShape} (i : TileIndex shape) (x count : Int) :
+    (A.flattenState s).shiftLane t left i x count = s.shiftLane t left i x count := rfl
+
+@[simp] theorem flattenState_toUnsignedInt (s : BlockState) (width : Nat) {shape : TileShape}
+    (i : TileIndex shape) (x : Ext) :
+    (A.flattenState s).toUnsignedInt width i x = s.toUnsignedInt width i x := rfl
 
 /-- An undefined lane has the same value at the shifted address. -/
 theorem flattenState_unspecifiedValue {s : BlockState} (hu : A.UndefShared s)
@@ -271,6 +285,7 @@ def flattenOp (A : FlatAlloc) :
   | _, _, .bitOr bc a b => .bitOr bc (A.flattenOp a) (A.flattenOp b)
   | _, _, .bitXor bc a b => .bitXor bc (A.flattenOp a) (A.flattenOp b)
   | _, _, .shiftLeft bc a b => .shiftLeft bc (A.flattenOp a) (A.flattenOp b)
+  | _, _, .shiftIn t left bc a b => .shiftIn t left bc (A.flattenOp a) (A.flattenOp b)
   | _, _, .shiftRight bc a b => .shiftRight bc (A.flattenOp a) (A.flattenOp b)
   | _, _, .exp a => .exp (A.flattenOp a)
   | _, _, .libdeviceExp a => .libdeviceExp (A.flattenOp a)
@@ -617,6 +632,7 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .bitOr _ a b => a.FlattenOk ∧ b.FlattenOk
   | .bitXor _ a b => a.FlattenOk ∧ b.FlattenOk
   | .shiftLeft _ a b => a.FlattenOk ∧ b.FlattenOk
+  | .shiftIn _ _ _ a b => a.FlattenOk ∧ b.FlattenOk
   | .shiftRight _ a b => a.FlattenOk ∧ b.FlattenOk
   | .exp a => a.FlattenOk
   | .libdeviceExp a => a.FlattenOk
@@ -771,6 +787,7 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .bitOr _ a b => a.FlattenOkR ∧ b.FlattenOkR
   | .bitXor _ a b => a.FlattenOkR ∧ b.FlattenOkR
   | .shiftLeft _ a b => a.FlattenOkR ∧ b.FlattenOkR
+  | .shiftIn _ _ _ a b => a.FlattenOkR ∧ b.FlattenOkR
   | .shiftRight _ a b => a.FlattenOkR ∧ b.FlattenOkR
   | .exp a => a.FlattenOkR
   | .libdeviceExp a => a.FlattenOkR
@@ -1254,6 +1271,7 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .bitOr _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .bitXor _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .shiftLeft _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
+  | .shiftIn _ _ _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .shiftRight _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .exp a => a.SafeAt bounds s
   | .libdeviceExp a => a.SafeAt bounds s
@@ -1503,13 +1521,13 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .floatToInt _ src _ a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
-      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+      simp only [flattenOp, evalOp, A.flattenState_toSignedInt, evalOp_flatten A hd hcov a s hms hok hu,
         A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
         A.trTileFun_data (d := .int) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .floatToNat _ src _ a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
-      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+      simp only [flattenOp, evalOp, A.flattenState_toUnsignedInt, evalOp_flatten A hd hcov a s hms hok hu,
         A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
         A.trTileFun_data (d := .nat) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .castFloat src dst a, s, hms, hok, hu => by
@@ -1694,6 +1712,16 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
         evalOp_flatten A hd hcov a s hma hka hu,
         evalOp_flatten A hd hcov b s hmb hkb hu,
         A.trTileFun_data (d := .nat) (by decide) (by decide),
+        Option.map_id, id_eq]
+  | _, _, .shiftIn t left bc a b, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      obtain ⟨hma, hmb⟩ := hms
+      obtain ⟨hka, hkb⟩ := hok
+      simp only [flattenOp, evalOp, A.flattenState_shiftLane,
+        evalOp_flatten A hd hcov a s hma hka hu,
+        evalOp_flatten A hd hcov b s hmb hkb hu,
+        A.trTileFun_data (d := .int) (by decide) (by decide),
         Option.map_id, id_eq]
   | _, _, .shiftRight bc a b, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
@@ -6012,6 +6040,11 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
       have ih_b := A.shapesValid_flattenOp b
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
+  | _, _, .shiftIn t left bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
   | _, _, .shiftRight bc a b, h => by
       have ih_a := A.shapesValid_flattenOp a
       have ih_b := A.shapesValid_flattenOp b
@@ -6532,6 +6565,7 @@ theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
   | _, _, .bitOr bc a b, h => by simp only [Op.Closed] at h
   | _, _, .bitXor bc a b, h => by simp only [Op.Closed] at h
   | _, _, .shiftLeft bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .shiftIn t left bc a b, h => by simp only [Op.Closed] at h
   | _, _, .shiftRight bc a b, h => by simp only [Op.Closed] at h
   | _, _, .exp a, h => by simp only [Op.Closed] at h
   | _, _, .libdeviceExp a, h => by simp only [Op.Closed] at h

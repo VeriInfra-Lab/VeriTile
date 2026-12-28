@@ -110,7 +110,7 @@ partial def rejectNumberMembers (raw : Syntax) : TermElabM Unit := do
       if !receiver.raw.isIdent &&
           ((pythonConstant? receiver).isSome || boolLiteralSyntax [] receiver) then
         throwErrorAt raw "a Python number has no members in Triton; write tl.cast(x, dtype)"
-    if args[0]!.isIdent && head.endsWith "=" && !args[0]!.getId.eraseMacroScopes.isAtomic then
+    if args[0]!.isIdent && head.endsWith "=" && !["==", "!="].contains head && !args[0]!.getId.eraseMacroScopes.isAtomic then
       throwErrorAt args[0]! "Attribute assignment is not supported in Triton"
   for arg in args do rejectNumberMembers arg
 

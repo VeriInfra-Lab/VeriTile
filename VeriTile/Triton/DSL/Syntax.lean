@@ -461,6 +461,11 @@ syntax:50 tritonExpr:51 " > "  tritonExpr:51 : tritonExpr
 syntax:50 tritonExpr:51 " >= " tritonExpr:51 : tritonExpr
 syntax:50 tritonExpr:51 " != " tritonExpr:51 : tritonExpr
 
+/-- `p.dtype.element_ty == tl.int32`: a test of the element type of a pointer,
+which Triton decides when it compiles the kernel. -/
+syntax:50 (name := tritonElementTypeIs) atomic(ident " == " tritonDType) : tritonExpr
+syntax:50 (name := tritonElementTypeIsNot) atomic(ident " != " tritonDType) : tritonExpr
+
 syntax:60 tritonExpr:60 " + " tritonExpr:61 : tritonExpr
 syntax:60 tritonExpr:60 " - " tritonExpr:61 : tritonExpr
 syntax:55 tritonExpr:55 " & " tritonExpr:56 : tritonExpr

@@ -1,4 +1,5 @@
 import VeriTile.Triton
+import tests.lean.UndefinedLoadLanes
 
 /-!
 The operand of an atomic is converted to the pointer's element type, and
@@ -7,7 +8,7 @@ Triton 3.7.1 has atomics for some element types only.
 
 namespace VeriTile.Tests.AtomicOperandTypes
 
-open VeriTile.Triton
+open VeriTile VeriTile.Triton VeriTile.Tests.UndefinedLoadLanes
 
 def converted (X H I : RegionName) : ComputeKernel := triton (X : *fp32, H : *bf16, I : *i32) {
   o = tl.arange(0, 4)
@@ -106,5 +107,61 @@ example (U : RegionName) :
           (.alg (Op.natToUnsigned 32 (.constNat 1))) .none (some ⟨.u32, .wraps⟩),
         .atomicRMW .min .nat [] (.region (Region.cast U) (.constNat 0))
           (.alg (Op.natToUnsigned 32 (.constNat 7))) none .none (some "y")] := rfl
+
+/-- An index is an int32, converted to the element type before the atomic. -/
+def indexOperand (X D : RegionName) : ComputeKernel := triton (X : *fp32, D : *fp64) {
+  a = tl.atomic_max(X, tl.program_id(0))
+  tl.atomic_xchg(D, tl.program_id(0))
+}
+
+example (X D : RegionName) :
+    (indexOperand X D).surfaceBody =
+      [.assign .real [] "__atomic_operand_0" (.compute (.alg .fp32 (.natToReal (.programId 0)))),
+        .atomicRMW .max .real [] (.region X (.constNat 0))
+          (.alg (.ref .real [] "__atomic_operand_0")) none .none (some "a"),
+        .assign .real [] "__atomic_operand_1" (.compute (.alg .fp64 (.natToReal (.programId 0)))),
+        .atomicRMW .xchg .real [] (.region D (.constNat 0))
+          (.alg (.ref .real [] "__atomic_operand_1")) none .none none] := rfl
+
+/-! A signed operand of an unsigned atomic keeps its bits, as in Triton 3.7.1. -/
+
+def exchange (U Y : RegionName) (N : Int) : ComputeKernel :=
+  triton (U : *u32, Y : *i32, N : i32 := N) {
+    tl.atomic_xchg(U, N)
+    y = tl.load(U)
+    tl.store(Y, tl.where(y > 5, 1, 0))
+  }
+
+/-- The load after the exchange reads the value that was exchanged. -/
+theorem exchange_stores (s : BlockState) :
+    ∃ t, exec (exchange "U" "Y" 10).toAlgKernel s = some t ∧
+      t.readMemValue .nat "U" 0 = 10 ∧ t.readMemValue .int "Y" 0 = 1 := by
+  kernel_simp [exchange, stepAtomicRMW, stepAtomicRMWRaw, rmwExtras, rmwActive, rmwDispatch,
+    rmwCommit, foldAtomicRMWIndices, TileShape.allIndices, Op.signedLanes, Op.signedOffset?,
+    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update, MemCell.readAs,
+    MemCell.of, BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
+    BlockState.writeMemTyped]
+
+/-- -1 is the greatest uint32. -/
+theorem exchange_negative (s : BlockState) :
+    ∃ t, exec (exchange "U" "Y" (-1)).toAlgKernel s = some t ∧
+      t.readMemValue .nat "U" 0 = 4294967295 := by
+  kernel_simp [exchange, stepAtomicRMW, stepAtomicRMWRaw, rmwExtras, rmwActive, rmwDispatch,
+    rmwCommit, foldAtomicRMWIndices, TileShape.allIndices, Op.signedLanes, Op.signedOffset?,
+    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update, MemCell.readAs,
+    MemCell.of, BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
+    BlockState.writeMemTyped]
+
+def greatest (U : RegionName) (N : Int) : ComputeKernel := triton (U : *u32, N : i32 := N) {
+  tl.atomic_max(U, N)
+}
+
+theorem greatest_stores (s : BlockState) (n : Nat) :
+    ∃ t, exec (greatest "U" 10).toAlgKernel (s.writeMemTyped .nat "U" 0 n) = some t ∧ t.readMemValue .nat "U" 0 = max n 10 := by
+  kernel_simp [greatest, RMWOp.combine, stepAtomicRMW, stepAtomicRMWRaw, rmwExtras, rmwActive, rmwDispatch,
+    rmwCommit, foldAtomicRMWIndices, TileShape.allIndices, Op.signedLanes, Op.signedOffset?,
+    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update, MemCell.readAs,
+    MemCell.of, BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
+    BlockState.writeMemTyped]
 
 end VeriTile.Tests.AtomicOperandTypes

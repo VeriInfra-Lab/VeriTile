@@ -53,7 +53,8 @@ locality theorems tolerate. -/
 def BlockState.AgreeOn (P : RegionName → Nat → Prop) (s₁ s₂ : BlockState) :
     Prop :=
   (∀ r o, P r o → s₁.mem r o = s₂.mem r o) ∧ s₁.regs = s₂.regs ∧
-  s₁.pids = s₂.pids ∧ s₁.undef = s₂.undef ∧ s₁.numPids = s₂.numPids
+  s₁.pids = s₂.pids ∧ s₁.undef = s₂.undef ∧ s₁.numPids = s₂.numPids ∧
+  s₁.poison = s₂.poison
 
 namespace BlockState.AgreeOn
 
@@ -68,26 +69,28 @@ theorem pids (h : s₁.AgreeOn P s₂) : s₁.pids = s₂.pids := h.2.2.1
 
 theorem undef (h : s₁.AgreeOn P s₂) : s₁.undef = s₂.undef := h.2.2.2.1
 
-theorem numPids (h : s₁.AgreeOn P s₂) : s₁.numPids = s₂.numPids := h.2.2.2.2
+theorem numPids (h : s₁.AgreeOn P s₂) : s₁.numPids = s₂.numPids := h.2.2.2.2.1
+
+theorem poison (h : s₁.AgreeOn P s₂) : s₁.poison = s₂.poison := h.2.2.2.2.2
 
 theorem refl (P : RegionName → Nat → Prop) (s : BlockState) :
     s.AgreeOn P s :=
-  ⟨fun _ _ _ => rfl, rfl, rfl, rfl, rfl⟩
+  ⟨fun _ _ _ => rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Agreement is preserved by writing the same register value on both
 sides. -/
 theorem setReg (h : s₁.AgreeOn P s₂) (name : RegName) (dtype : TileDType)
     (shape : TileShape) (v : Tile dtype shape) :
     (s₁.setReg name dtype shape v).AgreeOn P (s₂.setReg name dtype shape v) := by
-  obtain ⟨hmem, hregs, hpids, hundef, hnum⟩ := h
-  refine ⟨fun r o hP => hmem r o hP, ?_, hpids, hundef, hnum⟩
+  obtain ⟨hmem, hregs, hpids, hundef, hnum, hconv⟩ := h
+  refine ⟨fun r o hP => hmem r o hP, ?_, hpids, hundef, hnum, hconv⟩
   simp only [BlockState.setReg, hregs]
 
 /-- Agreement is preserved by resetting `pids` to equal maps on both sides. -/
 theorem withPids (h : s₁.AgreeOn P s₂) {p₁ p₂ : Nat → Nat} (hp : p₁ = p₂) :
     ({ s₁ with pids := p₁ } : BlockState).AgreeOn P { s₂ with pids := p₂ } := by
-  obtain ⟨hmem, hregs, _, hundef, hnum⟩ := h
-  exact ⟨fun r o hP => hmem r o hP, hregs, hp, hundef, hnum⟩
+  obtain ⟨hmem, hregs, _, hundef, hnum, hconv⟩ := h
+  exact ⟨fun r o hP => hmem r o hP, hregs, hp, hundef, hnum, hconv⟩
 
 end BlockState.AgreeOn
 
@@ -151,6 +154,11 @@ theorem writeMemTyped_mem_congr {s₁ s₂ : BlockState} {r : RegionName} {o : N
      · rw [if_pos hc, if_pos hc]
      · rw [if_neg hc, if_neg hc, h])
 
+theorem writeMemTyped_poison (s : BlockState) (dtype : TileDType) (region : RegionName)
+    (offset : Nat) (v : TileCarrier dtype) :
+    (s.writeMemTyped dtype region offset v).poison = s.poison := by
+  cases dtype <;> rfl
+
 /-- Agreement is preserved by a single typed write of the same value at the
 same address on both sides. -/
 theorem AgreeOn.writeMemTyped {P : RegionName → Nat → Prop}
@@ -158,15 +166,16 @@ theorem AgreeOn.writeMemTyped {P : RegionName → Nat → Prop}
     (region : RegionName) (offset : Nat) (v : TileCarrier dtype) :
     (s₁.writeMemTyped dtype region offset v).AgreeOn P
       (s₂.writeMemTyped dtype region offset v) := by
-  obtain ⟨hmem, hregs, hpids, hundef, hnum⟩ := h
+  obtain ⟨hmem, hregs, hpids, hundef, hnum, hconv⟩ := h
   refine ⟨fun r o hP => writeMemTyped_mem_congr dtype region offset v
-      (hmem r o hP), ?_, ?_, ?_, ?_⟩
+      (hmem r o hP), ?_, ?_, ?_, ?_, ?_⟩
   · funext d sh nm
     rw [writeMemTyped_regs, writeMemTyped_regs, hregs]
   · rw [writeMemTyped_pids, writeMemTyped_pids, hpids]
   · funext r o
     rw [writeMemTyped_undef, writeMemTyped_undef, hundef]
   · rw [writeMemTyped_numPids, writeMemTyped_numPids, hnum]
+  · rw [writeMemTyped_poison, writeMemTyped_poison, hconv]
 
 /-- Writing the same raw cell at the same address on both sides leaves
 agreed cells agreed. -/
@@ -188,9 +197,9 @@ theorem AgreeOn.writeCell {P : RegionName → Nat → Prop} {s₁ s₂ : BlockSt
     (cell : MemCell) :
     (s₁.writeCell region offset cell).AgreeOn P
       (s₂.writeCell region offset cell) := by
-  obtain ⟨hmem, hregs, hpids, hundef, hnum⟩ := h
+  obtain ⟨hmem, hregs, hpids, hundef, hnum, hconv⟩ := h
   exact ⟨fun r o hP => writeCell_mem_congr region offset cell (hmem r o hP),
-    hregs, hpids, hundef, hnum⟩
+    hregs, hpids, hundef, hnum, hconv⟩
 
 end BlockState
 
@@ -367,10 +376,12 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
   | _, _, .floatToInt _ _ _ a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
-      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
+      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms, BlockState.toSignedInt,
+        hag.poison]
   | _, _, .floatToNat _ _ _ a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
-      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
+      simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms, BlockState.toUnsignedInt,
+        hag.poison]
   | _, _, .castNatToInt a, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms]
@@ -422,6 +433,10 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
   | _, _, .shiftLeft bc a b, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms
       simp only [evalOp, evalOp_agreeOn bounds a s₁ s₂ hag hms.1,
+        evalOp_agreeOn bounds b s₁ s₂ hag hms.2]
+  | _, _, .shiftIn t left bc a b, s₁, s₂, hag, hms => by
+      simp only [Op.SafeAt] at hms
+      simp only [evalOp, BlockState.shiftLane, hag.poison, evalOp_agreeOn bounds a s₁ s₂ hag hms.1,
         evalOp_agreeOn bounds b s₁ s₂ hag hms.2]
   | _, _, .shiftRight bc a b, s₁, s₂, hag, hms => by
       simp only [Op.SafeAt] at hms

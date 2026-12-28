@@ -82,6 +82,7 @@ def Op.ConstantsFit : Op dtype shape → Prop
   | .bitOr _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .bitXor _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .shiftLeft _ a b => a.ConstantsFit ∧ b.ConstantsFit
+  | .shiftIn _ _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .shiftRight _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .exp a => a.ConstantsFit
   | .libdeviceExp a => a.ConstantsFit

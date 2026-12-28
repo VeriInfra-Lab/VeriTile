@@ -180,6 +180,23 @@ theorem step_debug (s : BlockState) :
     show (-2147483648 : Int) ≤ v + 1 ∧ v + 1 ≤ (2147483647 : Int)
     omega
 
+/-- Nothing overflows in any run of the strict integer checks. -/
+theorem step_noOverflow (s : BlockState) : Kernel.NoOverflow (step "X" "Y").toAlgKernel s := by
+  have h1 := int8_le s "X" 0
+  have h2 := int8_ge s "X" 0
+  simp only [BlockState.unspecifiedValue_int] at h1 h2
+  no_overflow [step]
+  generalize unspecifiedInt (some .i8) (s.undef "X" 0) = v at h1 h2 ⊢
+  have : IntCheck.fitAll IntMode.strict { ty := IntType.i32 }
+      (Tile.scalar (v + 1) : Tile .int []).data = some (fun _ => v + 1) := by
+    simp [IntCheck.fitAll, IntCheck.fit, IntType.lo, IntType.hi, TileShape.allIndices,
+      -Tile.scalar_eta]
+    change v ≤ (127 : Int) at h1
+    change (-128 : Int) ≤ v at h2
+    have k : (-2147483648 : Int) ≤ v + 1 ∧ v < (2147483647 : Int) := by omega
+    simp [k]
+  simp [this]
+
 /-! ## Signed addresses -/
 
 /-- `tl.load(X - k, mask=False)`. -/
@@ -210,14 +227,44 @@ def timesZero (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32
   tl.store(Y, x * 0.0)
 }
 
-/-- Program 0 on empty memory. `g` gives the undefined value of each flat address. -/
-noncomputable def launch (g : Int → Ext) : BlockState where
+/-- Program 0 on empty memory. `g` gives the undefined value of each flat address
+and `c` the integers of poison lanes. -/
+noncomputable def launch (g : Int → Ext)
+    (c : FP.Structural.PoisonValues Ext := fun _ _ _ _ => 0) : BlockState where
   mem := fun _ _ => .real 0
   regs := fun _ _ _ => none
   pids := fun _ => 0
   undef := fun r z => g (tight.base r + z)
+  poison := c
 
-/-- A kernel whose output changes with the undefined values satisfies no `f`. -/
+/-- A kernel whose output changes with the undefined values or the poison
+integers satisfies no `f`. -/
+theorem not_correct_of_runs {k : RegionName → RegionName → ComputeKernel}
+    {projection : (k "X" "Y").toAlgorithm? = .ok (k "X" "Y").toAlgKernel} {M : TritonConfig}
+    {ι : Type} {g : ι → Int → Ext} {c : ι → FP.Structural.PoisonValues Ext} {out : ι → Ext}
+    (standard : (io k projection).StandardLaunch 0)
+    (flatten : (k "X" "Y").toAlgKernel.FlattenOk)
+    (run : ∀ i, ∃ t, execR M.model (k "X" "Y").toAlgKernel (launch (g i) (c i)) = some t ∧
+      t.readMem "Y" 0 = out i)
+    {i i' : ι} (differ : out i ≠ out i') (f) : ¬ (io k projection ⊨[M] f) := fun h => by
+  have value (i : ι) : out i = Ext.fin (f (fun _ => 0) ⟨0, Nat.one_pos⟩) := by
+    have hd : tight.Disjoint := by simp [FlatAlloc.Disjoint, tight]
+    have hc : ∀ r, r ∉ tight.regions → tight.extent r = 0 := by intro r hr; simpa [tight] using hr
+    have hu : tight.UndefShared (launch (g i) (c i)) := fun _ _ _ _ h => congrArg (g i) h
+    obtain ⟨u, ran, safe, read, _⟩ := h tight hd rfl hc 0 standard
+      (by simp [io, tight]) (by simp [io, tight]) (by simp [io])
+      (fun _ => 0) (launch (g i) (c i)) rfl hu (fun _ => by simp [io, launch, BlockState.readMem])
+    obtain ⟨t, ht, value⟩ := run i
+    have flat := tight.execR_flatten hd hc M.model (k "X" "Y").toAlgKernel (launch (g i) (c i)) safe
+      flatten hu (shapesValid_of_execR ht)
+    rw [ht] at flat
+    obtain rfl := Option.some.inj (ran.symm.trans flat)
+    have cell := tight.flattenState_readMem hd t (r := "Y") (by simp [tight]) (o := 0)
+      (by simp [tight])
+    exact value.symm.trans (cell.symm.trans (read ⟨0, Nat.one_pos⟩))
+  exact differ ((value i).trans (value i').symm)
+
+/-- The case of the undefined values alone. -/
 theorem not_correct {k : RegionName → RegionName → ComputeKernel}
     {projection : (k "X" "Y").toAlgorithm? = .ok (k "X" "Y").toAlgKernel} {M : TritonConfig}
     {out : (Int → Ext) → Ext}
@@ -225,23 +272,8 @@ theorem not_correct {k : RegionName → RegionName → ComputeKernel}
     (flatten : (k "X" "Y").toAlgKernel.FlattenOk)
     (run : ∀ g, ∃ t, execR M.model (k "X" "Y").toAlgKernel (launch g) = some t ∧
       t.readMem "Y" 0 = out g)
-    {g g' : Int → Ext} (differ : out g ≠ out g') (f) : ¬ (io k projection ⊨[M] f) := fun h => by
-  have value (g : Int → Ext) : out g = Ext.fin (f (fun _ => 0) ⟨0, Nat.one_pos⟩) := by
-    have hd : tight.Disjoint := by simp [FlatAlloc.Disjoint, tight]
-    have hc : ∀ r, r ∉ tight.regions → tight.extent r = 0 := by intro r hr; simpa [tight] using hr
-    have hu : tight.UndefShared (launch g) := fun _ _ _ _ h => congrArg g h
-    obtain ⟨u, ran, safe, read, _⟩ := h tight hd rfl hc 0 standard
-      (by simp [io, tight]) (by simp [io, tight]) (by simp [io])
-      (fun _ => 0) (launch g) rfl hu (fun _ => by simp [io, launch, BlockState.readMem])
-    obtain ⟨t, ht, value⟩ := run g
-    have flat := tight.execR_flatten hd hc M.model (k "X" "Y").toAlgKernel (launch g) safe
-      flatten hu (shapesValid_of_execR ht)
-    rw [ht] at flat
-    obtain rfl := Option.some.inj (ran.symm.trans flat)
-    have cell := tight.flattenState_readMem hd t (r := "Y") (by simp [tight]) (o := 0)
-      (by simp [tight])
-    exact value.symm.trans (cell.symm.trans (read ⟨0, Nat.one_pos⟩))
-  exact differ ((value g).trans (value g').symm)
+    {g g' : Int → Ext} (differ : out g ≠ out g') (f) : ¬ (io k projection ⊨[M] f) :=
+  not_correct_of_runs (g := id) (c := fun _ _ _ _ _ => 0) standard flatten run differ f
 
 macro "launch_simp" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
   kernel_simp [$ls,*, launch, io, tight, execR, stepStmtsR, stepStmtR, evalOpR, TritonConfig.model,

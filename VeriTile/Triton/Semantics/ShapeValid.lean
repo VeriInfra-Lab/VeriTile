@@ -74,6 +74,7 @@ def Op.Closed : Op dtype shape → Prop
   | .bitOr _ _ _ => False
   | .bitXor _ _ _ => False
   | .shiftLeft _ _ _ => False
+  | .shiftIn _ _ _ _ _ => False
   | .shiftRight _ _ _ => False
   | .exp _ => False
   | .libdeviceExp _ => False
@@ -225,6 +226,7 @@ def Op.ShapesValid : Op dtype shape → Prop
   | .bitOr _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .bitXor _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .shiftLeft _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
+  | .shiftIn _ _ _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .shiftRight _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .exp a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .libdeviceExp a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)

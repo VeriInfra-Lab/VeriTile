@@ -332,6 +332,7 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
   | .bitOr _ a b => a.check ctx *> b.check ctx
   | .bitXor _ a b => a.check ctx *> b.check ctx
   | .shiftLeft _ a b => a.check ctx *> b.check ctx
+  | .shiftIn _ _ _ a b => a.check ctx *> b.check ctx
   | .shiftRight _ a b => a.check ctx *> b.check ctx
   | .exp a => a.check ctx
   | .libdeviceExp a => a.check ctx

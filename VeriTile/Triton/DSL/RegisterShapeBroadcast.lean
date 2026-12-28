@@ -41,10 +41,9 @@ private def receiverShape (before : Array (TSyntax `tritonStmt)) (name : Name) :
     unless statements.any (fun st=>st.raw.getKind==``tritonCallSignature) do
       Macro.throwError "register.shape requires typed call metadata"
     let regions:=Inference.collectRegionDTypes statements
-    let pointers:=Inference.collectPtrElems regions statements
-    let context : FPSourceContext:={regions:=regions,callSignature:=Bool.true,legacyPointerCasts:=Bool.false}
-    let (_,_,env,_) ← expandStmts [] (Inference.collectNatPinned statements)
-      (Inference.collectIntPinned statements) regions pointers context [] [] statements
+    let context : FPSourceContext:={callSignature:=Bool.true,legacyPointerCasts:=Bool.false}
+    let (_,_,env,_) ← expandStmts (Inference.declaredPointers regions) (Inference.collectNatPinned statements)
+      (Inference.collectIntPinned statements) context [] statements
     let (_, .dims dims) ← lookupEnv env name.toString
     dims.toArray.mapM fun dim=>do
       let `(term| ($value:term : Nat)):=dim

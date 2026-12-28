@@ -85,16 +85,12 @@ noncomputable def evalOpR (R : MachineModel) :
   | .absFloat dtype a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).abs⟩
-  | .floatToInt (shape := shape) _ src width a, s => do
+  | .floatToInt _ src width a, s => do
       let va ← evalOpR R a s
-      if (TileShape.allIndices shape).all
-          (fun i => ((src.toExt (va.data i)).truncSigned width).isSome) then
-        some ⟨fun i => ((src.toExt (va.data i)).truncSigned width).getD 0⟩ else none
-  | .floatToNat (shape := shape) _ src width a, s => do
+      some ⟨fun i => s.toSignedInt width i (src.toExt (va.data i))⟩
+  | .floatToNat _ src width a, s => do
       let va ← evalOpR R a s
-      if (TileShape.allIndices shape).all
-          (fun i => ((src.toExt (va.data i)).truncUnsigned width).isSome) then
-        some ⟨fun i => ((src.toExt (va.data i)).truncUnsigned width).getD 0⟩ else none
+      some ⟨fun i => s.toUnsignedInt width i (src.toExt (va.data i))⟩
   | .castNatToInt a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => Int.ofNat (va.data i)⟩
@@ -138,6 +134,10 @@ noncomputable def evalOpR (R : MachineModel) :
   | .bitOr bc a b, s => return Tile.bop (· ||| ·) bc (← evalOpR R a s) (← evalOpR R b s)
   | .bitXor bc a b, s => return Tile.bop (· ^^^ ·) bc (← evalOpR R a s) (← evalOpR R b s)
   | .shiftLeft bc a b, s => return Tile.bop (· <<< ·) bc (← evalOpR R a s) (← evalOpR R b s)
+  | .shiftIn t left bc a b, s => do
+      let va ← evalOpR R a s
+      let vb ← evalOpR R b s
+      some ⟨fun i => s.shiftLane t left i (va.data (bc.leftIndex i)) (vb.data (bc.rightIndex i))⟩
   | .shiftRight bc a b, s => return Tile.bop (· >>> ·) bc (← evalOpR R a s) (← evalOpR R b s)
   | .exp a, s => return Tile.uop Ext.realExp (← evalOpR R a s)
   | .libdeviceExp a, s => return Tile.uop Ext.realExp (← evalOpR R a s)
@@ -532,6 +532,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
   | _, _, .bitXor _ a b, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
   | _, _, .shiftLeft _ a b, s => by
+      simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
+  | _, _, .shiftIn _ _ _ a b, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
   | _, _, .shiftRight _ a b, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
