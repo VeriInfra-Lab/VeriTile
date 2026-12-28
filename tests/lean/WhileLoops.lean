@@ -188,7 +188,7 @@ def blockPointerOffset (X I : RegionName) : ComputeKernel := triton (X : *fp32, 
 }
 
 /- Triton 3.7.1 cannot compile a `while` loop that carries a block pointer. -/
-/-- error: `b` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+/-- error: `b` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch -/
 #guard_msgs (error) in
 def carriedBlockPointer (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   b = tl.make_block_ptr(X, shape=(8,), strides=(1,), offsets=(0,), block_shape=(4,), order=(0,))

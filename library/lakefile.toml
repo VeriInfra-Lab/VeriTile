@@ -78,7 +78,7 @@ globs = [
   "tests.lean.Unsigned32ThroughViews",
   "tests.lean.UnsignedWidths",
   "tests.lean.PythonIntegerRange", "tests.lean.IntegerTypingAlignment", "tests.lean.AtomicCombining", "tests.lean.TupleVariables", "tests.lean.CountedWhileForms", "tests.lean.WhileLoops", "tests.lean.AtomicEvaluationOrder", "tests.lean.ControlFlowRejections", "tests.lean.ReturnInStaticRange", "tests.lean.ReturnChecks", "tests.lean.PythonIndexArithmetic", "tests.lean.BlockPointerCopies", "tests.lean.BlockPointerEntryTypes", "tests.lean.WhileRules", "tests.lean.FPWhileRewrite", "tests.lean.GpuCheckedForms", "tests.lean.SignedIndexArithmetic", "tests.lean.NegativeOffsetAccess", "tests.lean.EqualLengths", "tests.lean.RuntimeBlockPointerShape",
-  "tests.lean.PythonIntegerVariables",
+  "tests.lean.PythonIntegerVariables", "tests.lean.PythonIntegerOperators",
   "tests.lean.StaticRangeUnrolled",
   "tests.lean.BooleanArithmetic",
   "tests.lean.HandwrittenWhileShape",

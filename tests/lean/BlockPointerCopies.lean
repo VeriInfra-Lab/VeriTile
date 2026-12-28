@@ -23,7 +23,7 @@ def carriedAndNotRead (X : RegionName) (a : Int) : ComputeKernel := triton (X : 
       k += 1
 }
 
-/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch -/
 #guard_msgs (error) in
 def carriedAndRead (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
   p = tl.make_block_ptr(X, (32, 32), (32, 1), (0, 0), (16, 16), (1, 0))
@@ -43,7 +43,7 @@ def chosenAndCopied (X : RegionName) (a : Int) : ComputeKernel := triton (X : *f
 }
 
 /- A copy and a moved copy of a lost pointer are lost too. -/
-/-- error: `q` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+/-- error: `q` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch -/
 #guard_msgs (error) in
 def chosenAndCopyRead (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
   p = tl.make_block_ptr(X, (32, 32), (32, 1), (0, 0), (16, 16), (1, 0))
@@ -153,7 +153,7 @@ def sameInExpression (X : RegionName) (a : Int) : ComputeKernel := triton (X : *
 }
 
 /- `q` is the pointer before the move. -/
-/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch -/
 #guard_msgs (error) in
 def movedAfterCopy (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
   p = tl.make_block_ptr(X, (32, 32), (32, 1), (0, 0), (16, 16), (1, 0))

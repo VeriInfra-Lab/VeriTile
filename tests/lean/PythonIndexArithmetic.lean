@@ -101,7 +101,7 @@ def outsideInt32Unrolled (L : RegionName) (a : Int) : ComputeKernel := triton (L
 
 /- The loop has more iterations than the DSL writes out; Triton compiles this one
 up to iteration 21. -/
-/-- error: a number computed from the index of this `tl.static_range` loop does not fit the type of the tensor beside it in every iteration. Triton checks each iteration; the DSL writes out at most 64 iterations and cannot check a longer loop -/
+/-- error: a number computed from the index of this `tl.static_range` loop does not fit the type of the tensor beside it in every iteration. Triton checks each iteration; the DSL writes out at most 64 iterations and cannot check a longer loop or one with a named count -/
 #guard_msgs (error) in
 def manyIterations (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(100):
@@ -175,7 +175,7 @@ def randomOffset (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32
       tl.store(X, tl.rand(A, i))
 }
 
-/-- error: `i` is the index of a `tl.static_range` loop, and a `for` or `while` loop inside it assigns it; Triton rejects this (cannot reassign constexpr in the loop) -/
+/-- error: `i` is the index of a `tl.static_range` loop, and a `for` or `while` loop makes it a tensor; Triton rejects this. Use another name -/
 #guard_msgs (error) in
 def indexAssignedInLoop (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(2):

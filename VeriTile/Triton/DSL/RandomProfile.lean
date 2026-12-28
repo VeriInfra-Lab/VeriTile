@@ -67,6 +67,10 @@ private def Info.typed (info : Info) : Option IntegerType :=
 private def Info.isPythonInteger (info : Info) : Bool :=
   !info.held && (info.constant.isSome || info.literal.isSome || info.index)
 
+/-- The value of a Python integer. A variable has none: it holds a tensor. -/
+private def Info.constexpr? (info : Info) : Option (TSyntax `term) :=
+  if info.held then none else info.constant
+
 private structure Ctx where
   values : List (String × Info) := []
   regions : List (String × IntegerType) := []
@@ -396,7 +400,7 @@ private def roundTerm (ctx : Ctx) (rounds : Option (TSyntax `tritonExpr)) :
   match rounds with
   | none => `((10 : Nat))
   | some e =>
-      match (← exprInfo ctx e).constant with
+      match (← exprInfo ctx e).constexpr? with
       | some t => `(($t : Nat))
       | none =>
           if ctx.values.any fun entry => readsName entry.1 e.raw then
@@ -531,10 +535,9 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
       return (← `(tritonExpr| $left':tritonExpr * $right':tritonExpr)).raw
   | `(tritonExpr| $left:tritonExpr & $right:tritonExpr) =>
       let li ← exprInfo ctx left
-      if li.machine == some .i64 then
-        let ri ← exprInfo ctx right
-        unless (signed64AndInfo li ri).machine == some .i64 do
-          Macro.throwError "signed int64 bitwise AND requires an admitted integer rhs"
+      let ri ← exprInfo ctx right
+      -- Another right operand is an ordinary `&`.
+      if (signed64AndInfo li ri).machine == some .i64 then
         let rightType ← integerTerm (ri.machine.getD .i64)
         let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
         let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
@@ -564,11 +567,11 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
       Macro.throwError "tl.__rand_profiled is internal syntax; use tl.rand with source profiles"
   | `(tritonExpr| $($_:term)) => return raw
   | `(tritonExpr| tl.arange($i:ident)) =>
-      match (ctx.lookup i).constant with
+      match (ctx.lookup i).constexpr? with
       | some t => return (← `(tritonExpr| tl.arange($($t)))).raw
       | none => return raw
   | `(tritonExpr| tl.arange($start:tritonExpr, $i:ident)) =>
-      match (ctx.lookup i).constant with
+      match (ctx.lookup i).constexpr? with
       | some t => return (← `(tritonExpr| tl.arange($start, $($t)))).raw
       | none => return raw
   | _ =>

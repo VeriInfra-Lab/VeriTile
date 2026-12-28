@@ -1784,11 +1784,15 @@ Supported stores:
 - **Arithmetic on a `tl.static_range` index is Python's**, whether the DSL
   writes the iterations out or keeps the loop: `//` rounds toward minus
   infinity, `%` has the sign of the divisor, `tl.cdiv(a, b)` is
-  `(a + (b - 1)) // b`, and no step overflows. A constexpr name in it is a
-  Python integer too. The number is checked against a type where it meets a
+  `(a + (b - 1)) // b`, `~a` is `-a - 1`, `<<`, `>>`, `&`, `|` and `^` work on
+  two's complement of any length, `a if c else b` with a known `c` is one of the
+  two numbers, and no step overflows. A constexpr name in it is a Python integer
+  too, and the same rules hold for arithmetic on names and written numbers alone,
+  as in `(n - 5) // 2`. The number is checked against a type where it meets a
   tensor: `u + (i - 1)` for an unsigned `u` is rejected when some iteration
   gives a negative number, and so is a division by zero in some iteration
-  (`tests/lean/PythonIndexArithmetic.lean`). Where the number depends on a
+  (`tests/lean/PythonIndexArithmetic.lean`,
+  `tests/lean/PythonIntegerOperators.lean`). Where the number depends on a
   constexpr name, one Lean definition covers every value of the name: the
   check is in the term, which has no value for the names that Triton rejects.
 - **`tl.sort`, `tl.argmin`, `tl.argmax` and `tl.max(…, return_indices=True)` of an
@@ -1801,11 +1805,22 @@ Supported stores:
   body when a second iteration defines `s` again. The two paths of an `if` may
   each define `s`, and a path that a known condition leaves out defines
   nothing.
+- **The index of a `tl.static_range` loop keeps its last value after the loop and
+  is still a constexpr.** Another assignment to the name makes it a tensor. A
+  path of a runtime `if`, or a `for` or `while` loop, may not turn it into a
+  tensor, nor turn a tensor into such an index; the DSL rejects both, as Triton
+  does (`tests/lean/PythonIntegerOperators.lean`).
+- **An `if` whose condition is known when the kernel is written visits one
+  path**, as in Triton: `if a or True:` and `if a and 0 > 1:` with a tensor `a`
+  too, and `if i == 1:` in an iteration that is written out. The other path is
+  not checked. A condition on a constexpr name is not known: see
+  [the corner cases](#rejected-corner-cases).
 - **A block pointer after a runtime `if`.** Triton 3.7.1 cannot compile a read of
   one that the first path made with `tl.make_block_ptr`, or of one that is either
   of two earlier block pointers, whether an `if` or `a if c else b` chose it; nor
   of one that a `while` loop carries. The DSL rejects the read, and accepts the
-  kernel when nothing reads the pointer. One that `tl.advance` moved on either
+  kernel when nothing reads the pointer. Triton removes a load whose result
+  nothing uses, and then compiles the kernel; the DSL rejects that load too. One that `tl.advance` moved on either
   path can be read, unless the `if` holds a `return` and both paths go on
   (`tests/lean/ControlFlowRejections.lean`). A loop that carries such a pointer
   to its next iteration is rejected even when nothing reads it: `p` made from
@@ -2390,9 +2405,11 @@ is a reason to support it. Every rejected form below was tried again on
 | A constexpr annotation (`s: tl.constexpr = v`) inside a `tl.static_range` loop whose count is a name, or more than 64 | Triton unrolls the loop, and the annotated name has another value and another set of earlier definitions in each iteration; the DSL writes the iterations out, which needs a number. | a number as the count |
 | `return` inside a `tl.static_range` loop whose count is a name, or more than 64 | Triton unrolls the loop and compiles each iteration under the paths that reach it; the DSL writes the iterations out, which needs a number. | a number as the count |
 | A number computed from the index of a `tl.static_range` loop of more than 64 iterations, beside a tensor whose type cannot hold it in every iteration, or with a division by zero in one of them | Triton checks each iteration by itself. The DSL checks such a number for the whole loop, and writes out at most 64 iterations. | |
-| A read of a block pointer after `if c: p = tl.advance(p, …); return` when the path that goes on has no store and no assignment of `p` | Triton compiles it when that path has some other statement that its intermediate code keeps, and fails otherwise. | assign the moved pointer to another name |
+| A read of a block pointer that one path of an `if` moved, when the other path returns and the path that goes on has, after its last `if` with a `return`, no store and no assignment of the pointer | Triton compiles it when that path has some other statement that its intermediate code keeps, and fails otherwise. | assign the moved pointer to another name |
+| A load through a block pointer that cannot be read after an `if` or a `while` loop, when nothing uses its result | Triton removes the load before the pass that fails on it. The DSL keeps every load that the kernel writes. | leave the load out |
 | A pointer variable that one path of an `if` assigns, when a loop inside that path or around the `if` assigns it too | The element type of a pointer that a loop assigns is not carried to the end of the `if`. | another name for the pointer in the loop |
-| `if a or True:` and `if a and False:` with a tensor `a`, when only the path that runs assigns a variable read later, or the two paths give it different types | Triton knows the condition when it compiles and visits one path. The DSL knows this only for a condition made of constants, and checks both paths. | the constant alone as the condition |
+| `if n > 5:` on a constexpr name `n`, when the two paths give a variable different types, or only one of them assigns a variable that is read after the `if` | Triton compiles the path that the value of `n` selects. One Lean definition covers every value of `n`, and a variable has one type. | convert the value on one path, or use two names |
+| `&`, `\|` and `^` of a Python integer that may be negative and is computed from the index of a `tl.static_range` loop with a named count or more than 64 iterations | The core language has these operations on natural numbers. The DSL computes them on written numbers and constexpr names, and in a loop that it writes out. | a number as the count |
 | A read of a block pointer after a runtime `if`, when a constexpr condition inside the `if` decides whether it is made there | Triton rejects the kernel for the values of the constant that make it there and compiles it for the others. One Lean definition covers both. | read the pointer inside the `if` |
 | `return` inside a `for` or `while` loop under a constexpr condition | Triton compiles the kernel for the values of the constant that leave the `return` out, and rejects it for the others. One Lean definition covers both. | leave the `return` out |
 | More than 1024 `if` statements with a `return`, counted along every path | The statements after such an `if` are written once for each path that goes on. | |

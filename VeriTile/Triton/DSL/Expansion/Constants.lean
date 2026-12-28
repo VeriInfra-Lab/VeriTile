@@ -13,7 +13,7 @@ open Lean
 
 /-- The type of a constexpr name of the kernel. -/
 inductive Kind where
-  | nat | int | real
+  | nat | int | real | bool
   deriving BEq, Inhabited
 
 /-- A Python number: its Lean term, its type, whether it reads a name, and
@@ -34,7 +34,7 @@ private def Number.real (x : Number) : MacroM (TSyntax `term) :=
   else match x.kind with
   | .nat => `((($term : Nat) : ℝ))
   | .int => `((($term : Int) : ℝ))
-  | .real => pure term
+  | _ => pure term
 
 private def binary (op : String) (x y : Number) : MacroM (Option Number) := do
   let named := x.named || y.named
@@ -83,22 +83,81 @@ private def binary (op : String) (x y : Number) : MacroM (Option Number) := do
     | _ => `((Int.fmod $a $b : Int))
   return some {term, kind := .int, named, evaluated := evaluated || ["//", "%", "cdiv"].contains op}
 
-/-- The number that `e` is, when it is made of names of `kinds` and literals. -/
+/-- `x << y`, `x >> y`, `x & y`, `x | y` and `x ^ y` of Python integers. A
+negative shift count is a Python error, so a count must be a natural number. -/
+private def bitwise (op : String) (x y : Number) : MacroM (Option Number) := do
+  let named := x.named || y.named
+  if x.kind == .real || y.kind == .real then return none
+  if op == "<<" || op == ">>" then
+    unless y.kind == .nat do return none
+    let count := y.term
+    let value := x.term
+    let term ← match x.kind == .nat, op == "<<" with
+      | Bool.true, Bool.true => `(($value * 2 ^ $count : Nat))
+      | Bool.true, Bool.false => `(($value / 2 ^ $count : Nat))
+      | Bool.false, Bool.true => `(($value * 2 ^ $count : Int))
+      | Bool.false, Bool.false => `((Int.fdiv $value (2 ^ $count) : Int))
+    return some {term, kind := x.kind, named, evaluated := Bool.true}
+  if x.kind == .nat && y.kind == .nat then
+    let (a, b) := (x.term, y.term)
+    let term ← match op with
+      | "&" => `(($a &&& $b : Nat))
+      | "|" => `(($a ||| $b : Nat))
+      | _ => `(($a ^^^ $b : Nat))
+    return some {term, kind := .nat, named, evaluated := Bool.true}
+  let a ← x.integer
+  let b ← y.integer
+  let term ← match op with
+    | "&" => `((pythonAnd $a $b : Int))
+    | "|" => `((pythonOr $a $b : Int))
+    | _ => `((pythonXor $a $b : Int))
+  return some {term, kind := .int, named, evaluated := Bool.true}
+
+/-- `x if c else y` of Python numbers. -/
+private def choose (c : TSyntax `term) (x y : Number) : MacroM (Option Number) := do
+  let named := Bool.true
+  let evaluated := Bool.true
+  if x.kind == .real && y.kind == .real then
+    let (a, b) := (x.term, y.term)
+    return some {term := ← `(((if $c then $a else $b) : ℝ)), kind := .real, named, evaluated}
+  -- The type of the number would depend on the condition.
+  if x.kind == .real || y.kind == .real then return none
+  if x.kind == .nat && y.kind == .nat then
+    let (a, b) := (x.term, y.term)
+    return some {term := ← `(((if $c then $a else $b) : Nat)), kind := .nat, named, evaluated}
+  let a ← x.integer
+  let b ← y.integer
+  return some {term := ← `(((if $c then $a else $b) : Int)), kind := .int, named, evaluated}
+
+mutual
+/-- The number that `e` is, when it is made of names of `kinds` and literals.
+`none` where Python stops with an error whatever the names are: a divisor that
+is zero, a negative shift count. -/
 partial def number? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) : MacroM (Option Number) := do
   let both (op : String) (a b : TSyntax `tritonExpr) : MacroM (Option Number) := do
     let some x ← number? kinds a | return none
     let some y ← number? kinds b | return none
     binary op x y
+  let divided (op : String) (a b : TSyntax `tritonExpr) : MacroM (Option Number) := do
+    if (pythonConstant? b).any (·.2.1 == 0) then return none
+    both op a b
+  let bits (op : String) (a b : TSyntax `tritonExpr) : MacroM (Option Number) := do
+    let some x ← number? kinds a | return none
+    let some y ← number? kinds b | return none
+    bitwise op x y
   match e with
   | `(tritonExpr| $n:num) => return some {term := ⟨n.raw⟩, kind := .nat}
   | `(tritonExpr| $x:scientific) => return some {term := ⟨x.raw⟩, kind := .real}
   | `(tritonExpr| $i:ident) =>
-      return (kinds.lookup i.getId.toString).map fun kind => {term := ⟨i.raw⟩, kind, named := Bool.true}
+      return ((kinds.lookup i.getId.toString).filter (· != .bool)).map fun kind => {term := ⟨i.raw⟩, kind, named := Bool.true}
   -- A name of type `Int`, or a number that was evaluated before. A runtime
   -- argument of the call is a tensor and no such number.
   | `(tritonExpr| $(($t:term : Int))) =>
       if mentionsCallValue t then return none
       return some {term := t, kind := .int, named := Bool.true}
+  | `(tritonExpr| $(($t:term : Nat))) =>
+      if mentionsCallValue t then return none
+      return some {term := ← `(($t : Nat)), kind := .nat, named := Bool.true}
   | `(tritonExpr| $(($t:ident : ℝ))) => return some {term := t, kind := .real, named := Bool.true}
   | `(tritonExpr| ($e:tritonExpr)) => number? kinds e
   | `(tritonExpr| -$e:tritonExpr) =>
@@ -109,14 +168,83 @@ partial def number? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) : 
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => both "+" a b
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => both "-" a b
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => both "*" a b
-  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => both "/" a b
-  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => both "//" a b
-  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => both "%" a b
+  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => divided "/" a b
+  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => divided "//" a b
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => divided "%" a b
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr))
-  | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) => both "cdiv" a b
+  | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) => divided "cdiv" a b
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => both "min" a b
   | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => both "max" a b
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) => bits "<<" a b
+  | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => bits ">>" a b
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) => bits "&" a b
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) => bits "|" a b
+  | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => bits "^" a b
+  | `(tritonExpr| ~$e:tritonExpr) =>
+      let some x ← number? kinds e | return none
+      if x.kind == .real then return none
+      let value ← x.integer
+      return some {x with term := ← `((-1 - $value : Int)), kind := .int, evaluated := Bool.true}
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      if let some first := literalTruth? c then return ← number? kinds (if first then a else b)
+      let some test ← condition? kinds c | return none
+      let some x ← number? kinds a | return none
+      let some y ← number? kinds b | return none
+      choose test x y
   | _ => return none
+
+/-- The Lean Bool that a condition is, when it is made of names of `kinds` and
+literals. -/
+partial def condition? (kinds : List (String × Kind)) (c : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `term)) := do
+  let compared (a b : TSyntax `tritonExpr) (relation : TSyntax `term → TSyntax `term → MacroM (TSyntax `term)) :
+      MacroM (Option (TSyntax `term)) := do
+    let some x ← number? kinds a | return none
+    let some y ← number? kinds b | return none
+    -- A comparison of reals is no computation.
+    if x.kind == .real || y.kind == .real then return none
+    if x.kind == .nat && y.kind == .nat then
+      let a := x.term
+      let holds ← relation (← `(($a : Nat))) y.term
+      return some (← `((decide $holds)))
+    let a ← x.integer
+    let holds ← relation (← `(($a : Int))) (← y.integer)
+    return some (← `((decide $holds)))
+  if let some known := literalTruth? c then
+    return some (← if known then `(Bool.true) else `(Bool.false))
+  match c with
+  | `(tritonExpr| ($c:tritonExpr)) => condition? kinds c
+  | `(tritonExpr| not $c:tritonExpr) =>
+      let some test ← condition? kinds c | return none
+      return some (← `((!$test)))
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
+      let some x ← condition? kinds a | return none
+      let some y ← condition? kinds b | return none
+      return some (← `(($x && $y)))
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
+      let some x ← condition? kinds a | return none
+      let some y ← condition? kinds b | return none
+      return some (← `(($x || $y)))
+  | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) => compared a b fun x y => `(($x = $y))
+  | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) => compared a b fun x y => `(($x ≠ $y))
+  | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) => compared a b fun x y => `(($x < $y))
+  | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) => compared a b fun x y => `(($x ≤ $y))
+  | `(tritonExpr| $a:tritonExpr > $b:tritonExpr) => compared a b fun x y => `(($x > $y))
+  | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr) => compared a b fun x y => `(($x ≥ $y))
+  | _ =>
+      if let `(tritonExpr| $i:ident) := c then
+        if kinds.lookup i.getId.toString == some .bool then return some ⟨i.raw⟩
+      let some x ← number? kinds c | return none
+      if x.kind == .real then return none
+      let value ← x.integer
+      return some (← `((decide (($value : Int) ≠ 0))))
+end
+
+/-- A conditional expression, with or without more parentheses. -/
+partial def isChoice : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| ($_:tritonExpr if $_:tritonExpr else $_:tritonExpr)) => Bool.true
+  | `(tritonExpr| ($e:tritonExpr)) => isChoice e
+  | _ => Bool.false
 
 /-- Whether `args[i]` is the name of a keyword argument or the target of an
 assignment: a name before `=`. -/
@@ -138,11 +266,15 @@ partial def evaluate (kinds : List (String × Kind)) (raw : Syntax) : MacroM Syn
     let typedName := x.kind != .nat && (match e with
       | `(tritonExpr| $_:ident) => Bool.true
       | _ => Bool.false)
-    unless x.named && (x.evaluated || typedName) do
+    -- A choice that is no part of a computation has an expansion of its own.
+    unless x.named && ((x.evaluated && !isChoice e) || typedName) do
       let .node info kind args := raw | return raw
       return .node info kind (← parts args)
     let term := x.term
-    return (← withRef raw (if x.kind == .real then `(tritonExpr| $(($term : ℝ))) else `(tritonExpr| $(($term : Int))))).raw
+    return (← withRef raw (match x.kind with
+      | .real => `(tritonExpr| $(($term : ℝ)))
+      | .nat => `(tritonExpr| $(($term : Nat)))
+      | _ => `(tritonExpr| $(($term : Int))))).raw
   -- Triton reads the sign of a constexpr step when it compiles the loop: a
   -- negative one counts down. `-m` for a natural `m` has its sign written.
   if let `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, $step:tritonExpr) { $body:tritonStmt* }) := raw then

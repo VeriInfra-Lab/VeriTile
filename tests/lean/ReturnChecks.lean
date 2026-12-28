@@ -117,7 +117,7 @@ def movedOnLivePath (X : RegionName) (a : Int) : ComputeKernel := triton (X : *f
 
 /- The path that goes on has no statement, and Triton keeps a choice between the
 two pointers. -/
-/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch -/
 #guard_msgs (error) in
 def movedBeforeReturn (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
   p = tl.make_block_ptr(X, (32, 32), (32, 1), (0, 0), (16, 16), (1, 0))
@@ -137,7 +137,7 @@ def movedAndNotRead (X : RegionName) (a : Int) : ComputeKernel := triton (X : *f
 }
 
 /- Two paths go on with two pointers. -/
-/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch -/
 #guard_msgs (error) in
 def movedNextToReturn (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
   p = tl.make_block_ptr(X, (32, 32), (32, 1), (0, 0), (16, 16), (1, 0))

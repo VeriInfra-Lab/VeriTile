@@ -2,6 +2,7 @@ import VeriTile.Triton.DSL.Inference
 import VeriTile.Triton.DSL.PythonCallForms
 import VeriTile.Triton.DSL.RangeForms
 import VeriTile.Triton.DSL.RawBodyControl
+import VeriTile.Triton.DSL.Expansion.Common
 
 /-! Python forms with a direct equivalent in the core statements.
 
@@ -236,6 +237,12 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
           out := out.push (← withRef st `(tritonStmt| $name:ident = $value:tritonExpr))
         for (target, name) in targets.zip held do
           let value ← `(tritonExpr| $name:ident)
+          out := out.push (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr))
+        continue
+      -- A Python number is a tensor of its own once it is assigned, as in an
+      -- assignment to one name.
+      if values.any fun value => (pythonConstant? value).isSome then
+        for (target, value) in targets.zip values do
           out := out.push (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr))
         continue
     out := out.push ⟨← lowerNested written st.raw⟩

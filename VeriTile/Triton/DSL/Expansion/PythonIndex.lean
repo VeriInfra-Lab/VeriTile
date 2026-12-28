@@ -1,7 +1,9 @@
-import VeriTile.Triton.Core.PythonInteger
+import VeriTile.Triton.Core.FixedInteger
 import VeriTile.Triton.DSL.Expansion.Constants
 
-/-! Python arithmetic on the index of a `tl.static_range` loop.
+/-! Python integers that no single Lean number stands for: arithmetic on the index
+of a `tl.static_range` loop, and on a choice under a condition the Lean context
+does not evaluate.
 
 Triton 3.7.1 unrolls such a loop when it compiles the kernel, so its index is a
 Python integer and arithmetic on it is Python's: unbounded, with `//` rounding
@@ -22,10 +24,9 @@ private def constantKinds (env : Env) : List (String × Constants.Kind) :=
     let name (key : String → String) : Option String :=
       let mark := key ""
       if entry.1.startsWith mark then some (entry.1.drop mark.length).toString else none
-    let kind? := match name integerConstantKey, name realConstantKey with
-      | some n, _ => some (n, Constants.Kind.nat)
-      | _, some n => some (n, Constants.Kind.real)
-      | _, _ => none
+    let kind? := ((name integerConstantKey).map fun n => (n, Constants.Kind.nat)) <|>
+      ((name realConstantKey).map fun n => (n, Constants.Kind.real)) <|>
+      ((name boolConstantKey).map fun n => (n, Constants.Kind.bool))
     -- A variable of the kernel hides the constant of its name.
     kind?.filter fun (n, _) => !env.any (·.1 == n)
 
@@ -50,20 +51,27 @@ def indexExpression (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   (e.raw.find? fun node => node.isIdent && envIsPythonIndex env node.getId.toString).isSome &&
     integerType? env e == some .python
 
-/-- `~e` of a Python integer is the Python integer `-1 - e`. -/
-private partial def complement (env : Env) (raw : Syntax) : MacroM Syntax := do
-  let raw := raw.setArgs (← raw.getArgs.mapM (complement env))
-  match (⟨raw⟩ : TSyntax `tritonExpr) with
-  | `(tritonExpr| ~$e:tritonExpr) =>
-      if certainPythonInteger env e || indexExpression env e then return (← `(tritonExpr| (-1 - $e))).raw
-      else return raw
-  | _ => return raw
+/-- Whether `e` is a Python integer that kernel operations would compute with
+another meaning: one with a part `~x`, `x << y`, `x >> y`, `x & y`, `x | y`,
+`x ^ y` or a conditional expression, which `Constants.evaluate` left in place. A
+conditional expression that is no part of a computation is not one. -/
+partial def computedInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  let rec foreign (raw : Syntax) : Bool :=
+    (match (⟨raw⟩ : TSyntax `tritonExpr) with
+      | `(tritonExpr| ~$_:tritonExpr)
+      | `(tritonExpr| $_:tritonExpr << $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >> $_:tritonExpr)
+      | `(tritonExpr| $_:tritonExpr & $_:tritonExpr) | `(tritonExpr| $_:tritonExpr | $_:tritonExpr)
+      | `(tritonExpr| $_:tritonExpr ^ $_:tritonExpr) => Bool.true
+      | e => Constants.isChoice e) || raw.getArgs.any foreign
+  !Constants.isChoice e && (pythonConstant? e).isNone && foreign e.raw && certainPythonInteger env e
+
+/-- Whether `expandIndexNumber` computes `e`. -/
+def pythonExpression (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  indexExpression env e || computedInteger env e
 
 /-- `raw` with each index of an unrolled loop replaced by its value and the
-Python arithmetic on it evaluated. Without such an index only `~` is rewritten. -/
+Python arithmetic on it evaluated. -/
 def resolveIndices (env : Env) (raw : Syntax) : MacroM Syntax := do
-  let raw ← if (raw.find? fun node => node.isAtom && node.getAtomVal.trimAscii.toString == "~").isSome then
-      complement env raw else pure raw
   unless readsPythonInteger env raw do return raw
   let known ← foldPythonLiterals (← substitutePythonIntegers env raw)
   Constants.evaluate (constantKinds env) (← foldPythonLiterals (← chooseKnown known))
@@ -90,6 +98,13 @@ partial def withoutParentheses : TSyntax `tritonExpr → TSyntax `tritonExpr
   | `(tritonExpr| ($e:tritonExpr)) => withoutParentheses e
   | e => e
 
+/-- The head of the error that asks for a loop to be written out: some iteration
+gives a number that the tensor beside it cannot hold, divides by zero or is not
+computed on registers. Triton's verdict on that iteration is the one of the
+statements written out. What follows the head is the message for a loop too
+long for that; without one it is `indexRangeMessage`. -/
+def indexRangePrefix : String := "a number computed from a tl.static_range index leaves its type: "
+
 /-- An integer computed from the registers of kept loops: on the natural carrier
 where every part is natural, on the signed one otherwise. -/
 private structure IndexNumber where
@@ -105,10 +120,15 @@ private def IndexNumber.signed (x : IndexNumber) : MacroM (TSyntax `term) := do
   | `(Op.constNat $n:num) => `(Op.constInt $n)
   | _ => `(Op.castNatToInt $term)
 
-private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option IndexNumber) := do
+mutual
+/-- `visited` says that Triton evaluates `e` whatever the conditions around it
+are, so an error of Python in it is an error of the kernel. In a branch that may
+not be taken the number has no value there. -/
+private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) (visited : Bool := Bool.true) :
+    MacroM (Option IndexNumber) := do
   let both (a b : TSyntax `tritonExpr) (build : IndexNumber → IndexNumber → MacroM IndexNumber) := do
-    let some x ← indexNumber? env a | return none
-    let some y ← indexNumber? env b | return none
+    let some x ← indexNumber? env a visited | return none
+    let some y ← indexNumber? env b visited | return none
     some <$> build x y
   let arith (op : TSyntax `term) (natural : Bool) (x y : IndexNumber) : MacroM IndexNumber := do
     if natural && x.natural && y.natural then
@@ -118,11 +138,15 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM 
     let b ← y.signed
     return ⟨← `($op NumericDType.int Broadcast.nil $a $b), Bool.false, none⟩
   let nonzero (x y : IndexNumber) : MacroM (TSyntax `term) := do
-    if y.literal.isSome then return y.term
+    if let some n := y.literal then
+      if n != 0 then return y.term
+      let zero := y.term
+      if y.natural then return ← `(Op.natRequire (Op.constBool Bool.false) $zero)
+      return ← `(Op.intRequire (Op.constBool Bool.false) $zero)
     let out (n : IndexNumber) : EOut := ⟨n.term, if n.natural then .nat else .int, SInfo.scalar, none, none⟩
     return (← requireNonzeroDivisor "Python division" (out x) (out y)).term
   let divide (quotient : Bool) (x y : IndexNumber) : MacroM IndexNumber := do
-    if y.literal == some 0 then
+    if visited && y.literal == some 0 then
       Macro.throwErrorAt e "division by zero: Python raises ZeroDivisionError when Triton compiles this"
     let y := { y with term := ← nonzero x y }
     if x.natural && y.natural then
@@ -142,9 +166,29 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM 
     let a ← x.signed
     let b ← y.signed
     return ⟨← `(Op.ite ($compare ComparableDType.int Broadcast.nil $a $b) $a $b), Bool.false, none⟩
+  -- A negative count is an error of Python, and the number has no value.
+  let shift (left : Bool) (x y : IndexNumber) : MacroM IndexNumber := do
+    if visited && y.literal.any (· < 0) then
+      Macro.throwErrorAt e "negative shift count: Python raises ValueError when Triton compiles this"
+    let count := y.term
+    let count ← if y.natural then pure count else
+      `(Op.castIntToNat (Op.intRequire (Op.ge ComparableDType.int Broadcast.nil $count (Op.constInt 0)) $count))
+    let value := x.term
+    if x.natural then
+      return ⟨← if left then `(Op.shiftLeft Broadcast.nil $value $count)
+        else `(Op.shiftRight Broadcast.nil $value $count), Bool.true, none⟩
+    return ⟨← if left then `(Op.intShiftLeft Broadcast.nil $value $count)
+      else `(Op.intShiftRight Broadcast.nil $value $count), Bool.false, none⟩
+  let bitwise (op : TSyntax `term) (x y : IndexNumber) : MacroM IndexNumber := do
+    unless x.natural && y.natural do
+      let limit := "`&`, `|` and `^` of a Python integer that may be negative: for the index of a " ++
+        "`tl.static_range` loop the DSL computes them only where the loop count is a number of at most 64"
+      Macro.throwErrorAt e (if indexExpression env e then indexRangePrefix ++ limit else limit)
+    let (a, b) := (x.term, y.term)
+    return ⟨← `($op Broadcast.nil $a $b), Bool.true, none⟩
   match e with
   | `(tritonExpr| $n:num) => return some ⟨← `(Op.constNat $n), Bool.true, some n.getNat⟩
-  | `(tritonExpr| ($e:tritonExpr)) => indexNumber? env e
+  | `(tritonExpr| ($e:tritonExpr)) => indexNumber? env e visited
   | `(tritonExpr| $i:ident) =>
       let name := i.getId.toString
       match env.find? (·.1 == name) with
@@ -164,7 +208,7 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM 
       if mentionsCallValue t then return none
       return some ⟨← `(Op.constNat $t), Bool.true, none⟩
   | `(tritonExpr| -$e:tritonExpr) =>
-      let some x ← indexNumber? env e | return none
+      let some x ← indexNumber? env e visited | return none
       if let some n := x.literal then
         let magnitude := Syntax.mkNumLit (toString n.natAbs)
         return some ⟨← if n > 0 then `(Op.constInt (-$magnitude)) else `(Op.constInt $magnitude),
@@ -194,14 +238,96 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM 
         divide Bool.true sum y
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => both a b (extremum (← `(Op.lt)))
   | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => both a b (extremum (← `(Op.gt)))
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) => both a b (shift Bool.true)
+  | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) => both a b (shift Bool.false)
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) => both a b (bitwise (← `(Op.bitAnd)))
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) => both a b (bitwise (← `(Op.bitOr)))
+  | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => both a b (bitwise (← `(Op.bitXor)))
+  | `(tritonExpr| ~$e:tritonExpr) =>
+      let some x ← indexNumber? env e visited | return none
+      let value ← x.signed
+      return some ⟨← `(Op.sub NumericDType.int Broadcast.nil (Op.constInt (-1)) $value), Bool.false, none⟩
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      if let some first := literalTruth? c then
+        return ← indexNumber? env (if first then a else b) visited
+      let some test ← indexCondition? env c visited | return none
+      let some x ← indexNumber? env a Bool.false | return none
+      let some y ← indexNumber? env b Bool.false | return none
+      if x.natural && y.natural then
+        let (a, b) := (x.term, y.term)
+        return some ⟨← `(Op.ite $test $a $b), Bool.true, none⟩
+      let a ← x.signed
+      let b ← y.signed
+      return some ⟨← `(Op.ite $test $a $b), Bool.false, none⟩
   | _ => return none
 
-/-- The number a Python expression over a loop index stands for, when `e` is
-one: arithmetic, not the bare index. -/
-def expandIndexNumber (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option EOut) := do
-  unless indexExpression env e do return none
+/-- A condition that Triton knows when it compiles, as a Bool register. -/
+private partial def indexCondition? (env : Env) (c : TSyntax `tritonExpr) (visited : Bool) :
+    MacroM (Option (TSyntax `term)) := do
+  let compared (a b : TSyntax `tritonExpr) (op : TSyntax `term) : MacroM (Option (TSyntax `term)) := do
+    let some x ← indexNumber? env a visited | return none
+    let some y ← indexNumber? env b visited | return none
+    if x.natural && y.natural then
+      let (a, b) := (x.term, y.term)
+      return some (← `($op ComparableDType.nat Broadcast.nil $a $b))
+    let a ← x.signed
+    let b ← y.signed
+    return some (← `($op ComparableDType.int Broadcast.nil $a $b))
+  let named (i : Ident) : Bool := !env.any (·.1 == i.getId.toString)
+  if let some known := literalTruth? c then
+    return some (← if known then `(Op.constBool Bool.true) else `(Op.constBool Bool.false))
+  match c with
+  | `(tritonExpr| ($c:tritonExpr)) => indexCondition? env c visited
+  | `(tritonExpr| not $c:tritonExpr) =>
+      let some test ← indexCondition? env c visited | return none
+      return some (← `(Op.boolNot $test))
+  -- Python reads the second operand only where the first one does not decide.
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
+      let some x ← indexCondition? env a visited | return none
+      let some y ← indexCondition? env b Bool.false | return none
+      return some (← `(Op.ite $x $y (Op.constBool Bool.false)))
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
+      let some x ← indexCondition? env a visited | return none
+      let some y ← indexCondition? env b Bool.false | return none
+      return some (← `(Op.ite $x (Op.constBool Bool.true) $y))
+  | `(tritonExpr| $i:ident == $s:str) =>
+      unless named i do return none
+      return some (← `(Op.constBool ($i:ident == $s)))
+  | `(tritonExpr| $i:ident != $s:str) =>
+      unless named i do return none
+      return some (← `(Op.constBool ($i:ident != $s)))
+  | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) => compared a b (← `(Op.eq))
+  | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) => compared a b (← `(Op.ne))
+  | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) => compared a b (← `(Op.lt))
+  | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) => compared a b (← `(Op.le))
+  | `(tritonExpr| $a:tritonExpr > $b:tritonExpr) => compared a b (← `(Op.gt))
+  | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr) => compared a b (← `(Op.ge))
+  | _ =>
+      if let `(tritonExpr| $i:ident) := c then
+        if named i && !env.any (·.1 == integerConstantKey i.getId.toString) then
+          return some (← `(Op.constBool $i:ident))
+      let some x ← indexNumber? env c visited | return none
+      let value ← x.signed
+      return some (← `(Op.ne ComparableDType.int Broadcast.nil $value (Op.constInt 0)))
+end
+
+/-- A Python integer without a written value, as a scalar register expression. -/
+private def pythonNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option EOut) := do
   let some x ← indexNumber? env e | return none
   return some ⟨x.term, if x.natural then .nat else .int, SInfo.scalar, none, none⟩
+
+/-- The number that `e` is when it may be negative: a constexpr of type `Int`, a
+difference, a choice with such a branch. A literal is not one. -/
+def signedPythonNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option EOut) := do
+  if (literalInteger? e).isSome then return none
+  unless indexExpression env e || certainPythonInteger env e do return none
+  return (← pythonNumber? env e).filter (·.dtype == .int)
+
+/-- The number a Python expression stands for that the constexpr names and the
+literals do not give: arithmetic on the index of a loop, and `computedInteger`. -/
+def expandIndexNumber (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option EOut) := do
+  unless pythonExpression env e do return none
+  pythonNumber? env e
 
 /-- `expandIndexNumber` where a natural number is needed: a negative value has
 none. -/
@@ -218,11 +344,6 @@ def expandIndexInteger (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option EO
   let some out ← expandIndexNumber env e | return none
   if out.dtype == .int then return some out
   return some { out with dtype := .int, term := ← `(Op.castNatToInt $out.term) }
-
-/-- The head of the error that asks for a loop to be written out: some iteration
-gives a number that the tensor beside it cannot hold, or divides by zero.
-Triton's verdict on that iteration is the one of the statements written out. -/
-def indexRangePrefix : String := "a number computed from a tl.static_range index leaves its type: "
 
 /-- The most combinations of index values that are checked one by one. -/
 private def maxIndexCombinations : Nat := 4096
@@ -256,7 +377,7 @@ def indexValues? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (List In
     | _ =>
         undefined := Bool.true
         let folded ← foldPythonLiterals replaced
-        let zero ← try rejectZeroDivision (fun _ => Bool.false) folded; pure Bool.false catch _ => pure Bool.true
+        let zero ← try rejectZeroDivision env folded; pure Bool.false catch _ => pure Bool.true
         if zero then Macro.throwErrorAt e indexRangePrefix
   return if undefined then none else some values
 
@@ -264,20 +385,33 @@ def indexValues? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (List In
 def indexRangeMessage : String :=
   "a number computed from the index of this `tl.static_range` loop does not fit the type of the tensor \
     beside it in every iteration. Triton checks each iteration; the DSL writes out at most 64 iterations \
-    and cannot check a longer loop"
+    and cannot check a longer loop or one with a named count"
 
 /-- Whether a number computed from a loop index needs a check that the integer
 type `[low, high]` holds it. An error with `indexRangePrefix` when it does not
 in some iteration. -/
-def indexNeedsFit (env : Env) (e : TSyntax `tritonExpr) (low high : Int) : MacroM Bool := do
+partial def indexNeedsFit (env : Env) (e : TSyntax `tritonExpr) (low high : Int) : MacroM Bool := do
   match ← indexValues? env e with
   | some values =>
       unless values.all fun value => low ≤ value && value ≤ high do Macro.throwErrorAt e indexRangePrefix
       return Bool.false
   | none =>
+      -- A choice between written integers has one of these values.
+      if Constants.isChoice e then
+        return (choices e).any fun choice => match literalInteger? choice with
+          | some value => value < low || high < value
+          | none => Bool.true
       -- The index counts from zero, and Triton writes out each iteration.
       let `(tritonExpr| $i:ident) := withoutParentheses e | return Bool.true
       return !(envPythonIndexFromZero env i.getId.toString && high ≥ 2 ^ 31 - 1)
+where
+  choices : TSyntax `tritonExpr → List (TSyntax `tritonExpr)
+    | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+        match literalTruth? c with
+        | some first => choices (if first then a else b)
+        | none => choices a ++ choices b
+    | `(tritonExpr| ($e:tritonExpr)) => choices e
+    | e => [e]
 
 /-- The integers of a Triton integer type. -/
 def integerTypeRange (signed : Bool) (width : Nat) : Int × Int :=
@@ -289,7 +423,7 @@ def namedIntegerBesideTensor? (env : Env) (stx : TSyntax `tritonExpr) :
     Option (TSyntax `tritonExpr × Bool × Nat) := do
   let (a, b) ← typedIntegerOperands? stx
   let pick (tensor constant : TSyntax `tritonExpr) : Option (TSyntax `tritonExpr × Bool × Nat) :=
-    if namedPythonInteger env constant || indexExpression env constant then
+    if namedPythonInteger env constant || pythonExpression env constant then
       (tensorIntegerType? env tensor).map fun (signed, width) => (constant, signed, width)
     else none
   pick a b <|> pick b a
@@ -303,8 +437,8 @@ value when the kernel is written and is int32, the type of every value below
 2^31. -/
 def namedIntegersOfOwnType (env : Env) (stx : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
   let named (e : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
-    if namedPythonInteger env e || indexExpression env e then [e] else []
-  let python (e : TSyntax `tritonExpr) : Bool := pythonIntegerSyntax env e || indexExpression env e
+    if namedPythonInteger env e || pythonExpression env e then [e] else []
+  let python (e : TSyntax `tritonExpr) : Bool := pythonIntegerSyntax env e || pythonExpression env e
   match stx with
   | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) | `(tritonExpr| $a:tritonExpr > $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)

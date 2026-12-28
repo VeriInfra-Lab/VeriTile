@@ -242,7 +242,7 @@ partial def pythonOperand? (env : Env) : TSyntax `tritonExpr → EOut → Option
           | `(Op.const $_) => some (e.term, Bool.false, Bool.false)
           | _ => none
       | _ =>
-          let index := indexExpression env stx
+          let index := pythonExpression env stx
           let named := namedPythonInteger env stx && (namedConstant? stx).isSome
           if !index && !named then none
           else if e.dtype == .nat then some (Syntax.mkApp (mkCIdent ``Op.natToReal) #[e.term], Bool.false, index)

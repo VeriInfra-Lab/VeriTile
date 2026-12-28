@@ -429,7 +429,7 @@ def lookupEnv (env : Env) (name : String) : MacroM (DInfo × SInfo) := do
   if envIsFinishedLoopIndex env name then
     Macro.throwError ("`" ++ name ++ "` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it")
   if envIsLostBlockPointer env name then
-    Macro.throwError ("`" ++ name ++ "` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch")
+    Macro.throwError ("`" ++ name ++ "` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch")
   match env.find? (fun entry => entry.1 == name) with
   | some (_, dtype, shape, _) => pure (dtype, shape)
   | none => Macro.throwError ("unknown Triton identifier `" ++ name ++ "`")
@@ -549,6 +549,23 @@ def envIsPythonIndex : Env → String → Bool
       else if entry.1 == name then fact.1 == pythonIndexKey name
       else envIsPythonIndex (entry :: rest) name
   | _, _ => Bool.false
+
+/-- The key of the entry after a loop for its index: `.nat` where Triton holds the
+name as a constexpr, the last index of a `tl.static_range` loop, and `.int` where
+it holds a tensor. A loop that stays a loop leaves no binding of the name. -/
+def loopIndexKindKey (name : String) : String := "kind of a loop index: " ++ name
+
+def markLoopIndexKind (env : Env) (name : String) (constexpr : Bool) : Env :=
+  (loopIndexKindKey name, if constexpr then .nat else .int, .dims [], none) :: env
+
+/-- What the newest `loopIndexKindKey` entry of `name` says, unless the name was
+assigned after it. -/
+def envLoopIndexKind? : Env → String → Option Bool
+  | [], _ => none
+  | entry :: rest, name =>
+      if entry.1 == name then none
+      else if entry.1 == loopIndexKindKey name then some (entry.2.1 == .nat)
+      else envLoopIndexKind? rest name
 
 /-- The type the source adapters ascribe to a loop bound that came from
 `tl.static_range`: the loop keeps its `range` spelling through the source

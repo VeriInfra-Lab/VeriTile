@@ -133,7 +133,7 @@ def constexprOnBothPaths (L I : RegionName) : ComputeKernel := triton (L : *i64,
 
 /-! ## A block pointer that control flow chooses -/
 
-/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch -/
 #guard_msgs (error) in
 def madeOnBothPaths (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   if tl.load(I) > 0:
@@ -143,7 +143,7 @@ def madeOnBothPaths (X I : RegionName) : ComputeKernel := triton (X : *fp32, I :
   tl.store(X + tl.arange(0, 4), tl.load(p))
 }
 
-/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+/-- error: `p` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch -/
 #guard_msgs (error) in
 def chosenFromTwo (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
@@ -153,7 +153,7 @@ def chosenFromTwo (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *
   tl.store(X + tl.arange(0, 4), tl.load(p))
 }
 
-/-- error: `r` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here. Make one block pointer and choose its offsets, or use it inside the branch -/
+/-- error: `r` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch -/
 #guard_msgs (error) in
 def chosenByExpression (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])

@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL.Expansion.PythonForms
+import VeriTile.Triton.DSL.Expansion.Returns
 
 /-! Where a block pointer can be read after control flow.
 
@@ -19,9 +20,10 @@ removes it (`usesLoop`).
 An `if` with a `return` in it becomes a branch between blocks (`visit_if_top_level`),
 and there the two pointers must be one: a pointer moved on one path only is lost
 as well. Where one of the paths returns, the other one alone decides the pointer,
-but Triton keeps a choice between the two when that path has no statement of its
-own; `lostAfterReturn` takes the pointer as read only where a store or the
-assignment of the pointer stands on that path.
+but Triton keeps a choice between the two when that path ends with nothing: the
+pointer is read only where a store or the assignment of the pointer stands on it
+after the last `if` with a `return`, or at the end of the path of that `if` that
+goes on (`endsWithStatement`).
 
 A lost pointer is only wrong where it is read: a copy of it, and the pointer
 `tl.advance` makes of it, are lost too.
@@ -123,19 +125,33 @@ private partial def storesOrAssigns (name : Name) (st : Syntax) : Bool :=
       | _ => Bool.false) ||
     st.getArgs.any (storesOrAssigns name)
 
+/-- Whether the part of a path that leads on, after its last `return`, has a
+store or the assignment of the pointer `name`. -/
+private partial def endsWithStatement (name : Name) (path : List (TSyntax `tritonStmt)) : MacroM Bool := do
+  let after := (path.reverse.takeWhile fun st => !Returns.ends st.raw)
+  if after.any (storesOrAssigns name ·.raw) then return Bool.true
+  let some last := path.reverse.find? (Returns.ends ·.raw) | return Bool.false
+  let some (_, yes, no) ← Returns.ifParts? last | return Bool.false
+  if ← Returns.leaves yes then return ← endsWithStatement name no
+  if ← Returns.leaves no then return ← endsWithStatement name yes
+  return Bool.false
+
 /-- `lostAfter` for an `if` with a `return` in it. `firstLeaves` and
 `secondLeaves` tell which path never goes on after the `if`. -/
 def lostAfterReturn (value : Name → Name) (first second : List (TSyntax `tritonStmt))
-    (firstLeaves secondLeaves : Bool) : List Name :=
+    (firstLeaves secondLeaves : Bool) : MacroM (List Name) := do
+  let (firstPath, secondPath) := (first, second)
   let (first, second) := (first.map (·.raw), second.map (·.raw))
   let (atFirst, atSecond) := (walk {value} first, walk {value} second)
-  if firstLeaves && secondLeaves then [] else
-  ((first ++ second).flatMap PythonForms.writtenNames).eraseDups.filter fun name =>
+  if firstLeaves && secondLeaves then return []
+  ((first ++ second).flatMap PythonForms.writtenNames).eraseDups.filterM fun name => do
     let same := match atFirst.of name, atSecond.of name with
       | .before a, .before b => a == b
       | _, _ => Bool.false
-    !same && !((firstLeaves && second.any (storesOrAssigns name)) ||
-      (secondLeaves && first.any (storesOrAssigns name)))
+    if same then return Bool.false
+    if firstLeaves then return !(← endsWithStatement name secondPath)
+    if secondLeaves then return !(← endsWithStatement name firstPath)
+    return Bool.true
 
 /-- The variables that hold a value made from a block pointer of `held` after
 the statements, where the variables of `held` do before them. -/
