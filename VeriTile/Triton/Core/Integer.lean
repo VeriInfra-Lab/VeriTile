@@ -54,6 +54,56 @@ abbrev Op.maskedAccessOffset (mask : Op .bool shape) (offset : Op .int shape) : 
       (.ge .int (sameShape shape) offset (.full shape (.constInt 0))))
     (.castIntToNat offset)
 
+/-- The integer inside a natural offset. Lane `i` of the offset is
+`base + op (lane i)`, before a negative value is refused. `op` is a part of the
+offset, so its size stays below `bound`. -/
+structure SignedOffset (shape : TileShape) (bound : Nat) where
+  inner : TileShape
+  op : Op .int inner
+  lane : TileIndex shape → TileIndex inner
+  base : Nat
+  small : sizeOf op < bound
+
+/-- The signed form of a natural offset that is made from an integer. Any other
+offset is a natural number and is its own signed form. The base is the start of
+a buffer in flat memory. -/
+@[simp] def Op.signedOffset? : {dtype : TileDType} → {shape : TileShape} → (offset : Op dtype shape) →
+    Option (SignedOffset shape (sizeOf offset))
+  | _, _, .natRequire _ offset => offset.signedOffset?.map fun z =>
+      ⟨z.inner, z.op, z.lane, z.base, by have := z.small; simp; omega⟩
+  | _, _, .castIntToNat offset => some ⟨_, offset, id, 0, by simp⟩
+  | _, _, .add .nat bc (.constNat base) offset => offset.signedOffset?.map fun z =>
+      ⟨z.inner, z.op, z.lane ∘ bc.rightIndex, base + z.base, by have := z.small; simp; omega⟩
+  | _, _, _ => none
+termination_by structural _ _ op => op
+
+/-- A property of expressions that passes to these parts of an offset holds of
+the integer inside it. -/
+theorem Op.signedOffset?_induct {P : ∀ {dtype shape}, Op dtype shape → Prop}
+    (require : ∀ {shape} (c : Op .bool shape) (offset : Op .nat shape),
+      P (.natRequire c offset) → P offset)
+    (cast : ∀ {shape} (offset : Op .int shape), P (.castIntToNat offset) → P offset)
+    (add : ∀ {b out} (bc : Broadcast [] b out) (base : Nat) (offset : Op .nat b),
+      P (.add .nat bc (.constNat base) offset : Op .nat out) → P offset) :
+    ∀ {dtype shape} (offset : Op dtype shape) z, offset.signedOffset? = some z → P offset → P z.op := by
+  intro dtype shape offset
+  fun_induction Op.signedOffset? offset with
+  | case1 _ c offset ih =>
+      intro z hz hp
+      simp only [Option.map_eq_some_iff] at hz
+      obtain ⟨w, hw, rfl⟩ := hz
+      exact ih w hw (require _ _ hp)
+  | case2 _ offset =>
+      intro z hz hp
+      cases hz
+      exact cast _ hp
+  | case3 _ _ bc base offset ih =>
+      intro z hz hp
+      simp only [Option.map_eq_some_iff] at hz
+      obtain ⟨w, hw, rfl⟩ := hz
+      exact ih w hw (add _ _ _ hp)
+  | case4 => intro z hz; cases hz
+
 /-- Unsigned narrowing, also valid for a mathematical Nat carrier. -/
 abbrev Op.natToUnsigned (width : Nat) (value : Op .nat shape) : Op .nat shape :=
   .mod .nat (sameShape shape) value (.full shape (.constNat (2^width)))

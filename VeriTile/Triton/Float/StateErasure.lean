@@ -67,7 +67,8 @@ def eraseDType (s : BlockState) : BlockState :=
   { mem := fun region offset => (s.mem region offset).eraseDType
   , regs := eraseDTypeRegs s.regs
   , pids := s.pids
-  , undef := s.undef }
+  , undef := s.undef
+  , poison := s.poison }
 
 @[simp] theorem eraseDType_pids (s : BlockState) :
     s.eraseDType.pids = s.pids := rfl
@@ -77,6 +78,9 @@ def eraseDType (s : BlockState) : BlockState :=
 
 @[simp] theorem eraseDType_undef (s : BlockState) :
     s.eraseDType.undef = s.undef := rfl
+
+@[simp] theorem eraseDType_poison (s : BlockState) :
+    s.eraseDType.poison = s.poison := rfl
 
 end BlockState
 

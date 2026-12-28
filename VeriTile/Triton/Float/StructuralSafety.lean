@@ -57,7 +57,8 @@ def addressSafe {α : Type} [Inhabited α] (M : Algebra α)
 set_option maxHeartbeats 1600000 in
 /-- Every load in an expression has a backed active address in this state.
 Expression children retain the source precision context. This definition also
-checks masked fallback expressions because the evaluator evaluates them. -/
+checks masked fallback expressions because the evaluator evaluates them. As
+`Op.SafeAt` does, it asks that no conversion or shift has a poison lane. -/
 def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
     (bounds : RegionName → Nat) (s : State α) : Op dtype shape → Prop
   | .const _ => True
@@ -84,8 +85,14 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .castNatToInt e => safeOp M p bounds s e
   | .negFloat _ e => safeOp M p bounds s e
   | .absFloat _ e => safeOp M p bounds s e
-  | .floatToInt precision _ _ e => safeOp M (precisionContext precision p) bounds s e
-  | .floatToNat precision _ _ e => safeOp M (precisionContext precision p) bounds s e
+  | .floatToInt precision src width e => safeOp M (precisionContext precision p) bounds s e ∧
+      ∀ convert, M.floatToInt precision src width = some convert →
+        ∀ v, evalOp M (precisionContext precision p) e s = some v →
+          ∀ i, (convert (toFloat src (v i))).isSome
+  | .floatToNat precision src width e => safeOp M (precisionContext precision p) bounds s e ∧
+      ∀ convert, M.floatToNat precision src width = some convert →
+        ∀ v, evalOp M (precisionContext precision p) e s = some v →
+          ∀ i, (convert (toFloat src (v i))).isSome
   | .castIntToNat e => safeOp M p bounds s e
   | .castRealToInt8 e => safeOp M p bounds s e
   | .decodeFloat8E5 _ e => safeOp M p bounds s e
@@ -100,6 +107,8 @@ def safeOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
   | .bitOr _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .bitXor _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .shiftLeft _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
+  | .shiftIn t _ _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b ∧
+      ∀ v, evalOp M p b s = some v → ∀ i, (0 : Int) ≤ v i ∧ (v i : Int) < t.width
   | .shiftRight _ a b => safeOp M p bounds s a ∧ safeOp M p bounds s b
   | .exp a => safeOp M p bounds s a
   | .libdeviceExp a => safeOp M p bounds s a

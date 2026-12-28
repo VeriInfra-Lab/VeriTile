@@ -38,6 +38,20 @@ macro_rules
         | split_ifs at hv ⊢
         | cases hv)))
 
+theorem Op.signedLanesR_mono {R R' : MachineModel} {shape : TileShape} {offset : Op .nat shape}
+    {s : BlockState} {offsets : Tile .nat shape} {lanes : TileIndex shape → Int}
+    (h : ∀ z, offset.signedOffset? = some z →
+      ∀ v, evalOpR R z.op s = some v → evalOpR R' z.op s = some v)
+    (hl : offset.signedLanesR R s offsets = some lanes) :
+    offset.signedLanesR R' s offsets = some lanes := by
+  cases hz : offset.signedOffset? with
+  | none => simpa only [Op.signedLanesR, hz] using hl
+  | some z =>
+      simp only [Op.signedLanesR, hz, Option.bind_eq_bind] at hl ⊢
+      obtain ⟨w, hw, hl⟩ := Option.bind_eq_some_iff.mp hl
+      rw [h z hz w hw, Option.bind_some]
+      exact hl
+
 set_option maxHeartbeats 1600000 in
 mutual
 
@@ -85,6 +99,7 @@ theorem evalOpR_of_strict (R : RoundingModel) (md : IntMode) :
   | _, _, .bitOr _ a b, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .bitXor _ a b, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .shiftLeft _ a b, s => by strict_arm (evalOpR_of_strict R md)
+  | _, _, .shiftIn _ _ _ a b, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .shiftRight _ a b, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .exp a, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .libdeviceExp a, s => by strict_arm (evalOpR_of_strict R md)
@@ -254,7 +269,19 @@ theorem evalOpR_of_strict (R : RoundingModel) (md : IntMode) :
         evalOpR_of_strict_list R md ds s l hl, Option.bind_some]
       exact hv
   | _, _, .load _ (.region region off) .none padding, s => by strict_arm (evalOpR_of_strict R md)
-  | _, _, .load dt (.region region off) (.mask m) padding, s => by strict_arm (evalOpR_of_strict R md)
+  | _, _, .load dt (.region region off) (.mask m) padding, s => by
+      intro v hv
+      rw [evalOpR_load_region_mask] at hv ⊢
+      simp only [Option.bind_eq_bind, MachineModel.strict_round] at hv ⊢
+      obtain ⟨offs, ho, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨lanes, hl, hv⟩ := Option.bind_eq_some_iff.mp hv
+      obtain ⟨masks, hm, hv⟩ := Option.bind_eq_some_iff.mp hv
+      rw [evalOpR_of_strict R md off s offs ho, Option.bind_some,
+        Op.signedLanesR_mono (fun z hz w hw =>
+          have := z.small
+          evalOpR_of_strict R md z.op s w hw) hl, Option.bind_some,
+        evalOpR_of_strict R md m s masks hm, Option.bind_some]
+      exact hv
   | _, _, .load _ (.region region off) (.maskOther m other) padding, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .load _ (.ptr p) .none padding, s => by strict_arm (evalOpR_of_strict R md)
   | _, _, .load dt (.ptr p) (.mask m) padding, s => by
@@ -519,7 +546,7 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
                 rw [hf _ _ hx]
                 rfl
               · exact h
-  | .atomicRMW _ _ _ _ _ _ _ _, _ => by
+  | .atomicRMW _ _ _ _ _ _ _ _ _, _ => by
       intro s' hv
       simpa only [stepStmtR] using hv
   | .forLoop idx n body, s => by

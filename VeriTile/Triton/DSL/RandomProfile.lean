@@ -270,8 +270,9 @@ private partial def exprInfo (ctx : Ctx) (e : TSyntax `tritonExpr) : MacroM Info
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
       let left ← exprInfo ctx a
       let right ← exprInfo ctx b
-      return if left.machine == some .i64 && right.literal.any (fun n => n < 64)
-        then { machine := some .i64 } else {}
+      unless left.machine == some .i64 do return {}
+      if right.isPythonInteger then return { machine := some .i64 }
+      return { machine := do promote .i64 (← right.typed) }
   | `(tritonExpr| $a:tritonExpr[$_:tritonIndex,*]) =>
       let info ← exprInfo ctx a
       return { info with
@@ -528,25 +529,24 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
       let li ← exprInfo ctx left
       if li.machine == some .i64 then
         let ri ← exprInfo ctx right
-        unless (signed64AndInfo li ri).machine == some .i64 do
-          Macro.throwError "signed int64 bitwise AND requires an admitted integer rhs"
-        let rightType ← integerTerm (ri.machine.getD .i64)
-        let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
-        let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
-        return (← `(tritonExpr| tl.__signed_and64_profiled($rightType:term, $left':tritonExpr, $right':tritonExpr))).raw
+        -- Beside any other operand, such as a Bool, the ordinary `&` promotes.
+        if (signed64AndInfo li ri).machine == some .i64 then
+          let rightType ← integerTerm (ri.machine.getD .i64)
+          let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
+          let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
+          return (← `(tritonExpr| tl.__signed_and64_profiled($rightType:term, $left':tritonExpr, $right':tritonExpr))).raw
       let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
       let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
       return (← `(tritonExpr| $left':tritonExpr & $right':tritonExpr)).raw
   | `(tritonExpr| $left:tritonExpr >> $right:tritonExpr) =>
       let li ← exprInfo ctx left
       if li.machine == some .i64 then
-        let some count := (← exprInfo ctx right).literal |
-          Macro.throwError "signed int64 right shift requires a literal count below 64"
-        unless count < 64 do
-          Macro.throwError "signed int64 right shift requires a literal count below 64"
-        let count : TSyntax `num := ⟨Syntax.mkNumLit (toString count)⟩
-        let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
-        return (← `(tritonExpr| tl.__signed_shift64_profiled($left':tritonExpr, $count:num))).raw
+        -- Any other count may leave a poison lane, which the ordinary shift states.
+        if let some count := (← exprInfo ctx right).literal then
+          if count < 64 then
+            let count : TSyntax `num := ⟨Syntax.mkNumLit (toString count)⟩
+            let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
+            return (← `(tritonExpr| tl.__signed_shift64_profiled($left':tritonExpr, $count:num))).raw
       let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
       let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
       return (← `(tritonExpr| $left':tritonExpr >> $right':tritonExpr)).raw

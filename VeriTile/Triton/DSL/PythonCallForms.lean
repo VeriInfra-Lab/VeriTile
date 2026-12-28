@@ -230,23 +230,38 @@ private def canonical (raw : Syntax) : TermElabM Syntax := do
   | .ok parsed => return PythonSyntaxText.relocate raw parsed
   | .error message => throwErrorAt raw "{message}"
 
+/-- The receiver and the name of the method in `x.method`, with the arguments. -/
+private def dottedMethod? (callee : Syntax) (arguments : List String) :
+    Option (String × String × List String) :=
+  match callee.getId.eraseMacroScopes with
+  | .str value method => some (value.toString, method, arguments)
+  | _ => none
+
 /-- Rewrite every such call inside a statement. -/
 partial def lower (raw : Syntax) : TermElabM Syntax := do
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
   let raw := raw.setArgs (← raw.getArgs.mapM lower)
-  -- `x.to(dtype=t)` is `x.to(t)`.
-  let method? : Option (String × Syntax) :=
-    if raw.getKind == ``tritonDottedTensorMethodCall then some (toString raw[0].getId.eraseMacroScopes, raw[2])
+  -- `x.to(dtype=t)`, `x.cast(t)` and `x.cast(dtype=t)` are `x.to(t)`.
+  let text (stx : Syntax) : String := (PythonSyntaxText.render stx).trimAscii.toString
+  let method? : Option (String × String × List String) :=
+    if raw.getKind == ``tritonDottedTensorMethodCall then
+      dottedMethod? raw[0] (raw[2].getSepArgs.toList.map text)
+    else if raw.getKind == ``tritonDottedIdentMethodCast || raw.getKind == ``tritonSourceHelperCall then
+      dottedMethod? raw[0] [text raw[2]]
     else if raw.getKind == ``tritonTensorMethodCall then
-      some ((PythonSyntaxText.render raw[0]).trimAscii.toString ++ "." ++ toString raw[2].getId.eraseMacroScopes, raw[4])
+      some (text raw[0], toString raw[2].getId.eraseMacroScopes, raw[4].getSepArgs.toList.map text)
+    else if raw.getKind == ``tritonMethodCastKeyword then
+      some (text raw[0], "to", ("dtype=" ++ text raw[6]) :: raw[7].getArgs.toList.map fun arg => text arg[1])
     else none
-  if let some (callee, arguments) := method? then
-    if callee.endsWith ".to" then
-      if let [argument] := arguments.getSepArgs.toList then
-        if let some ("dtype", value) := keyword? (PythonSyntaxText.render argument) then
-          match Parser.runParserCategory (← getEnv) `tritonExpr (callee ++ "(" ++ value ++ ")") with
-          | .ok parsed => return PythonSyntaxText.relocate raw parsed
-          | .error message => throwErrorAt raw "{message}"
+  if let some (value, name, first :: rest) := method? then
+    let target := match keyword? first with
+      | some ("dtype", target) => target
+      | _ => first
+    if name == "cast" || (name == "to" && target != first) then
+      match Parser.runParserCategory (← getEnv) `tritonExpr
+          (value ++ ".to(" ++ ", ".intercalate (target :: rest) ++ ")") with
+      | .ok parsed => return PythonSyntaxText.relocate raw parsed
+      | .error message => throwErrorAt raw "{message}"
   let raw ← canonical raw
   unless isCall raw do return raw
   let category := match raw.getKind with
@@ -258,6 +273,16 @@ partial def lower (raw : Syntax) : TermElabM Syntax := do
       match Parser.runParserCategory (← getEnv) category text with
       | .ok parsed =>
           if isCall parsed then
+            -- `tl.cast(x, y.dtype)` is `x.to(y.dtype)`; the grammar reads a type
+            -- that a name gives in the method.
+            if parsed[0].getAtomVal.trimAscii.toString == "tl.cast(" then
+              if let [value, target] := parsed[1].getSepArgs.toList then
+                let target := (PythonSyntaxText.render target).trimAscii.toString
+                if target.all fun c => c.isAlphanum || c == '_' || c == '.' then
+                  let value := (PythonSyntaxText.render value).trimAscii.toString
+                  if let .ok cast := Parser.runParserCategory (← getEnv) category
+                      ("(" ++ value ++ ").to(" ++ target ++ ")") then
+                    return PythonSyntaxText.relocate raw cast
             throwErrorAt raw "the call `{text}` has an argument the DSL does not read there"
           return PythonSyntaxText.relocate raw parsed
       | .error message => throwErrorAt raw "{message}"

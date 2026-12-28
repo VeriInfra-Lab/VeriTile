@@ -33,6 +33,18 @@ example (X Y : RegionName) :
         (.withPrecision .fp32 .fp32 (.castFloat .bf16 .fp32 (.ref .bf16 [] "x")))
         (.withPrecision .fp32 .fp32 (.castFloat .bf16 .fp32 (.ref .bf16 [] "y")))))) := rfl
 
+def bf16Integer (X : RegionName) : ComputeKernel := triton (X : *bf16) {
+  x = tl.load(X)
+  r = tl.maximum(x, 257)
+}
+
+/-- An integer beside bf16 becomes fp32. bf16 does not hold 257. -/
+example (X : RegionName) :
+    (bf16Integer X).surfaceBody[1]? = some (.assign .fp32 [] "r"
+      (.alg (.maximumFloat .fp32 .nil
+        (.withPrecision .fp32 .fp32 (.castFloat .bf16 .fp32 (.ref .bf16 [] "x")))
+        (.constFloat .fp32 257)))) := rfl
+
 def fp16Literal (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   x = tl.load(X)
   r = tl.minimum(x, 1.0)

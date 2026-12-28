@@ -124,46 +124,6 @@ inductive IndexComputePrecision where
   | fp32 | fp64
   deriving DecidableEq, Repr
 
-/-- A Triton integer type: its signedness and bit width (8, 16, 32 or 64). -/
-structure IntType where
-  signed : Bool
-  width : Nat
-  deriving DecidableEq, Repr
-
-namespace IntType
-
-abbrev i8 : IntType := ⟨Bool.true, 8⟩
-abbrev i16 : IntType := ⟨Bool.true, 16⟩
-abbrev i32 : IntType := ⟨Bool.true, 32⟩
-abbrev i64 : IntType := ⟨Bool.true, 64⟩
-abbrev u8 : IntType := ⟨Bool.false, 8⟩
-abbrev u16 : IntType := ⟨Bool.false, 16⟩
-abbrev u32 : IntType := ⟨Bool.false, 32⟩
-abbrev u64 : IntType := ⟨Bool.false, 64⟩
-
-/-- The least value of the type. -/
-def lo (t : IntType) : Int := if t.signed then -(2 ^ (t.width - 1) : Int) else 0
-
-/-- The greatest value of the type. -/
-def hi (t : IntType) : Int := if t.signed then 2 ^ (t.width - 1) - 1 else 2 ^ t.width - 1
-
-/-- The value `v` keeps in this type: its low `width` bits, read as signed or
-unsigned. Opaque, so that the kernel never unfolds the modular formula on a
-symbolic value (that adds a literal such as 2^31 one successor at a time);
-`wrap_def` states it. -/
-opaque wrapImpl : { f : IntType → Int → Int // f = fun t v =>
-    if t.signed then (v + 2 ^ (t.width - 1)) % 2 ^ t.width - 2 ^ (t.width - 1)
-    else v % 2 ^ t.width } := ⟨_, rfl⟩
-
-@[inherit_doc wrapImpl] def wrap (t : IntType) (v : Int) : Int := wrapImpl.1 t v
-
-theorem wrap_def (t : IntType) (v : Int) : t.wrap v =
-    if t.signed then (v + 2 ^ (t.width - 1)) % 2 ^ t.width - 2 ^ (t.width - 1)
-    else v % 2 ^ t.width := by
-  rw [wrap, wrapImpl.2]
-
-end IntType
-
 /-- What Triton 3.7.1 does with an integer result outside its type. -/
 inductive FitKind where
   /-- `+`, `-` and `*`: with `debug=True` a result below 64 bits outside its
@@ -316,6 +276,9 @@ inductive Op : TileDType → TileShape → Type where
   | bitXor    : Broadcast a b out → Op .nat a → Op .nat b → Op .nat out
   | shiftLeft : Broadcast a b out → Op .nat a → Op .nat b → Op .nat out
   | shiftRight : Broadcast a b out → Op .nat a → Op .nat b → Op .nat out
+  /-- A shift of Triton at the integer type `t` of the shifted value, to the left
+  or to the right. A count outside `[0, t.width)` is poison, on its lane only. -/
+  | shiftIn : (t : IntType) → (left : Bool) → Broadcast a b out → Op .int a → Op .int b → Op .int out
   | exp       : Op .real shape → Op .real shape
   /-- CUDA libdevice exp. Real semantics is exp, but FP interpretation must
   retain its identity separately from Triton's approximate `tl.exp`. -/
@@ -668,10 +631,12 @@ P1 Triton statements (mutating constructs).
   `width = some c` records the integer element type of the memory the sum is
   written to. The exact semantics ignores it; the machine layer's wrap, trap
   and strict modes use it (see `stepStmtR`).
-* `atomicRMW op dtype mem input extra mask dest` is the return-valued
+* `atomicRMW op dtype mem input extra mask dest resultType` is the return-valued
   order-sensitive RMW marker for operations such as `tl.atomic_xchg` and
   `tl.atomic_cas`. `dest = some name` records the returned old value; `none`
-  is the discarded-return form. Execution semantics are added by the
+  is the discarded-return form. `resultType = some ty` records the integer
+  element type of the memory: the value returned on a lane the mask turns off
+  is an unspecified value of that type. Execution semantics are added by the
   concurrency trace layer, not by pretending these operations are commutative.
 * `forLoop i n body` runs `body` `n` times, with the scalar register `i` bound
   to the iteration index.
@@ -695,7 +660,8 @@ inductive Stmt : Type where
   | atomicRMW : RMWOp → (dtype : TileDType) → (shape : TileShape) →
               MemAccess dtype shape → (input : Op dtype shape) →
               (extraInput : Option (Op dtype shape)) →
-              (mask : MaskOpt dtype shape) → (dest : Option RegName) → Stmt
+              (mask : MaskOpt dtype shape) → (dest : Option RegName) →
+              (resultType : Option IntType := none) → Stmt
   | forLoop : (idx : RegName) → (n : Nat) → (body : List Stmt) → Stmt
   | forRange : (idx : RegName) → (start stop step : Nat) → (body : List Stmt) → Stmt
   | forRangeDyn : (idx : RegName) → (start stop step : Op .nat []) → (body : List Stmt) → Stmt
@@ -1195,7 +1161,7 @@ inductive ComputeStmt : Type where
   | atomicRMW : RMWOp → (dtype : AlgDType) → (shape : TileShape) →
       MemAccess dtype shape → ComputeExpr dtype shape →
       Option (ComputeExpr dtype shape) → MaskOpt dtype shape →
-      Option RegName → ComputeStmt
+      Option RegName → (resultType : Option IntType := none) → ComputeStmt
   | effectMarker : (op : String) → ComputeStmt
   | forLoop : (idx : RegName) → (n : Nat) → (body : List ComputeStmt) → ComputeStmt
   | forRange : (idx : RegName) → (start stop step : Nat) → (body : List ComputeStmt) → ComputeStmt
@@ -1222,13 +1188,13 @@ def toAlgorithm? : ComputeStmt → Except EraseDTypeError Stmt
       Except.ok (.store dtype shape mem (← value.toAlgorithm?) mask)
   | .atomicAdd h shape mem value mask width => do
       Except.ok (.atomicAdd h shape mem (← value.toAlgorithm?) mask width)
-  | .atomicRMW op dtype shape mem input extraInput mask dest => do
+  | .atomicRMW op dtype shape mem input extraInput mask dest resultType => do
       let input' ← input.toAlgorithm?
       let extraInput' ←
         match extraInput with
         | none => Except.ok none
         | some extra => Except.ok (some (← extra.toAlgorithm?))
-      Except.ok (.atomicRMW op dtype shape mem input' extraInput' mask dest)
+      Except.ok (.atomicRMW op dtype shape mem input' extraInput' mask dest resultType)
   | .effectMarker op =>
       -- `tl.debug_barrier` is an intra-program memory fence. VeriTile's
       -- algorithm layer executes one program's statements **sequentially**,
@@ -1293,11 +1259,11 @@ end
     (op : RMWOp) (dtype : AlgDType) (shape : TileShape)
     (mem : MemAccess dtype shape) (input : Op dtype shape)
     (extraInput : Option (Op dtype shape)) (mask : MaskOpt dtype shape)
-    (dest : Option RegName) :
+    (dest : Option RegName) (resultType : Option IntType) :
     ComputeStmt.toAlgorithm?
         (ComputeStmt.atomicRMW op dtype shape mem (ComputeExpr.alg input)
-          (extraInput.map ComputeExpr.alg) mask dest) =
-      Except.ok (Stmt.atomicRMW op dtype shape mem input extraInput mask dest) := by
+          (extraInput.map ComputeExpr.alg) mask dest resultType) =
+      Except.ok (Stmt.atomicRMW op dtype shape mem input extraInput mask dest resultType) := by
   cases extraInput <;> rfl
 
 /-- `tl.debug_barrier` erases to a no-op at the algorithm layer (see the
@@ -1433,34 +1399,34 @@ end
     (op : RMWOp) (dtype : AlgDType) (shape : TileShape)
     (mem : MemAccess dtype shape) (input : Op dtype shape)
     (extraInput : Option (Op dtype shape)) (mask : MaskOpt dtype shape)
-    (dest : Option RegName) (rest : List ComputeStmt) :
+    (dest : Option RegName) (resultType : Option IntType) (rest : List ComputeStmt) :
     ComputeStmt.listToAlgorithm?
         (ComputeStmt.atomicRMW op dtype shape mem (ComputeExpr.alg input)
-          (extraInput.map ComputeExpr.alg) mask dest :: rest) =
+          (extraInput.map ComputeExpr.alg) mask dest resultType :: rest) =
       match ComputeStmt.listToAlgorithm? rest with
       | Except.ok rest' =>
-          Except.ok (Stmt.atomicRMW op dtype shape mem input extraInput mask dest :: rest')
+          Except.ok (Stmt.atomicRMW op dtype shape mem input extraInput mask dest resultType :: rest')
       | Except.error e => Except.error e := by
   cases extraInput <;>
     change Except.bind
-      (Except.ok (Stmt.atomicRMW op dtype shape mem input _ mask dest))
+      (Except.ok (Stmt.atomicRMW op dtype shape mem input _ mask dest resultType))
       (fun st' => Except.bind (ComputeStmt.listToAlgorithm? rest)
         (fun rest' => Except.ok (st' :: rest'))) =
         match ComputeStmt.listToAlgorithm? rest with
         | Except.ok rest' =>
-            Except.ok (Stmt.atomicRMW op dtype shape mem input _ mask dest :: rest')
+            Except.ok (Stmt.atomicRMW op dtype shape mem input _ mask dest resultType :: rest')
         | Except.error e => Except.error e
     <;> cases ComputeStmt.listToAlgorithm? rest <;> rfl
 
 @[simp] theorem listToAlgorithm?_cons_atomicRMW_compute
     (op : RMWOp) (dtype : AlgDType) (shape : TileShape)
     (mem : MemAccess dtype shape) (input : ComputeExpr dtype shape)
-    (mask : MaskOpt dtype shape) (dest : Option RegName) (rest : List ComputeStmt) :
+    (mask : MaskOpt dtype shape) (dest : Option RegName) (resultType : Option IntType) (rest : List ComputeStmt) :
     ComputeStmt.listToAlgorithm?
-        (ComputeStmt.atomicRMW op dtype shape mem input none mask dest :: rest) =
+        (ComputeStmt.atomicRMW op dtype shape mem input none mask dest resultType :: rest) =
       match input.toAlgorithm?, ComputeStmt.listToAlgorithm? rest with
       | Except.ok input', Except.ok rest' =>
-          Except.ok (Stmt.atomicRMW op dtype shape mem input' none mask dest :: rest')
+          Except.ok (Stmt.atomicRMW op dtype shape mem input' none mask dest resultType :: rest')
       | Except.error err, _ => Except.error err
       | _, Except.error err => Except.error err := by
   simp only [ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?]
@@ -1470,12 +1436,12 @@ end
 @[simp] theorem listToAlgorithm?_cons_atomicRMW_compute_extra
     (op : RMWOp) (dtype : AlgDType) (shape : TileShape)
     (mem : MemAccess dtype shape) (input extra : ComputeExpr dtype shape)
-    (mask : MaskOpt dtype shape) (dest : Option RegName) (rest : List ComputeStmt) :
+    (mask : MaskOpt dtype shape) (dest : Option RegName) (resultType : Option IntType) (rest : List ComputeStmt) :
     ComputeStmt.listToAlgorithm?
-        (ComputeStmt.atomicRMW op dtype shape mem input (some extra) mask dest :: rest) =
+        (ComputeStmt.atomicRMW op dtype shape mem input (some extra) mask dest resultType :: rest) =
       match input.toAlgorithm?, extra.toAlgorithm?, ComputeStmt.listToAlgorithm? rest with
       | Except.ok input', Except.ok extra', Except.ok rest' =>
-          Except.ok (Stmt.atomicRMW op dtype shape mem input' (some extra') mask dest :: rest')
+          Except.ok (Stmt.atomicRMW op dtype shape mem input' (some extra') mask dest resultType :: rest')
       | Except.error err, _, _ => Except.error err
       | _, Except.error err, _ => Except.error err
       | _, _, Except.error err => Except.error err := by

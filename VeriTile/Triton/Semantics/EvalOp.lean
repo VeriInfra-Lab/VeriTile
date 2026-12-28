@@ -6,6 +6,7 @@ Expression evaluation for the typed Triton AST.
 
 import VeriTile.Triton.Semantics.Float8
 import VeriTile.Triton.Core.IntegerFit
+import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.Random.Values
 import VeriTile.Triton.Random.UniformValues
 import Batteries.Data.Nat.Bitwise
@@ -79,16 +80,12 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .absFloat dtype a, s => do
       let va ← evalOp a s
       some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).abs⟩
-  | .floatToInt (shape := shape) _ src width a, s => do
+  | .floatToInt _ src width a, s => do
       let va ← evalOp a s
-      if (TileShape.allIndices shape).all
-          (fun i => ((src.toExt (va.data i)).truncSigned width).isSome) then
-        some ⟨fun i => ((src.toExt (va.data i)).truncSigned width).getD 0⟩ else none
-  | .floatToNat (shape := shape) _ src width a, s => do
+      some ⟨fun i => s.toSignedInt width i (src.toExt (va.data i))⟩
+  | .floatToNat _ src width a, s => do
       let va ← evalOp a s
-      if (TileShape.allIndices shape).all
-          (fun i => ((src.toExt (va.data i)).truncUnsigned width).isSome) then
-        some ⟨fun i => ((src.toExt (va.data i)).truncUnsigned width).getD 0⟩ else none
+      some ⟨fun i => s.toUnsignedInt width i (src.toExt (va.data i))⟩
   | .castNatToInt a, s => do
       let va ← evalOp a s
       some ⟨fun i => Int.ofNat (va.data i)⟩
@@ -133,6 +130,10 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
   | .bitXor bc a b, s => return Tile.bop (· ^^^ ·) bc (← evalOp a s) (← evalOp b s)
   | .shiftLeft bc a b, s => return Tile.bop (· <<< ·) bc (← evalOp a s) (← evalOp b s)
   | .shiftRight bc a b, s => return Tile.bop (· >>> ·) bc (← evalOp a s) (← evalOp b s)
+  | .shiftIn t left bc a b, s => do
+      let va ← evalOp a s
+      let vb ← evalOp b s
+      some ⟨fun i => s.shiftLane t left i (va.data (bc.leftIndex i)) (vb.data (bc.rightIndex i))⟩
   | .exp a, s => return Tile.uop Ext.realExp (← evalOp a s)
   | .libdeviceExp a, s => return Tile.uop Ext.realExp (← evalOp a s)
   | .libdeviceLog a, s => return Tile.uop Ext.realLog (← evalOp a s)
@@ -358,11 +359,21 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
         some (v.data PUnit.unit))
       some ⟨fun i => (p.data i).advance ds⟩
   | .load dtype mem mask padding, s => do
-      let addr : TileIndex shape → RegionName × Nat × Bool ←
+      -- The cell a lane reads, its signed address, and whether it is in bounds.
+      let addr : TileIndex shape → RegionName × Nat × Int × Bool ←
         match mem with
         | .region region off => do
             let offsets ← evalOp off s
-            some fun i => (Region.cast region, offsets.data i, true)
+            let address : TileIndex shape → Int ←
+              match mask with
+              | .mask _ =>
+                  match off.signedOffset? with
+                  | some z => do
+                      let integers ← evalOp z.op s
+                      some fun i => (z.base : Int) + integers.data (z.lane i)
+                  | none => some fun i => (offsets.data i : Int)
+              | _ => some fun i => (offsets.data i : Int)
+            some fun i => (Region.cast region, offsets.data i, address i, true)
         | .ptr ptr => do
             let ptrs ← evalOp ptr s
             let active : TileIndex shape → Bool ←
@@ -377,7 +388,7 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
             if ptrs.ptrLanesValid active then
               some fun i =>
                 let p := ptrs.data i
-                (p.1, p.2.toNat, true)
+                (p.1, p.2.toNat, p.2, true)
             else none
         | .blockPtr ptr boundaryCheck => do
             let ptrs ← evalOp ptr s
@@ -394,34 +405,31 @@ noncomputable def evalOp : Op dtype shape → BlockState → Option (Tile dtype 
               some fun i =>
                 let bp := ptrs.data i
                 let idx := TileShape.indexToList shape i
-                (bp.region, (bp.address idx).toNat, bp.inBounds idx boundaryCheck)
+                (bp.region, (bp.address idx).toNat, bp.address idx, bp.inBounds idx boundaryCheck)
             else none
       let read := fun i =>
-        let (region, offset, ok) := addr i
-        if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region offset
+        let (region, offset, address, ok) := addr i
+        if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region address
       match mask with
       | .none => some ⟨read⟩
       | .mask mask => do
           let masks ← evalOp mask s
           some ⟨fun i =>
-            let (region, offset, ok) := addr i
+            let (region, offset, address, ok) := addr i
             if masks.data i then
-              if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region offset
-            else
-              match dtype with
-              | .real => if ok then Ext.fin (s.undef region offset) else s.paddingValue .real padding region offset
-              | .fp32 => if ok then FloatDType.fp32.ofReal (s.undef region offset) else s.paddingValue .fp32 padding region offset
-              | .fp16 => if ok then FloatDType.fp16.ofReal (s.undef region offset) else s.paddingValue .fp16 padding region offset
-              | .bf16 => if ok then FloatDType.bf16.ofReal (s.undef region offset) else s.paddingValue .bf16 padding region offset
-              | .f8e4 => if ok then FloatDType.f8e4.ofReal (s.undef region offset) else s.paddingValue .f8e4 padding region offset
-              | .f8e5 => if ok then FloatDType.f8e5.ofReal (s.undef region offset) else s.paddingValue .f8e5 padding region offset
-              | dtype => BlockState.defaultCarrier dtype⟩
+              if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region address
+            else if ok then s.unspecifiedValue dtype region address padding.intType?
+            else s.paddingValue dtype padding region address⟩
       | .maskOther mask other => do
           let masks ← evalOp mask s
           let others ← evalOp other s
           some ⟨fun i => if masks.data i then read i else others.data i⟩
   | .natToReal a, s => return Tile.natToReal (← evalOp a s)
   | .intToReal a, s => return Tile.intToReal (← evalOp a s)
+termination_by op => sizeOf op
+decreasing_by all_goals first
+  | decreasing_tactic
+  | (rename_i z _; have := z.small; simp; omega)
 
 @[simp] theorem evalOp_programId (axis : Nat) (s : BlockState) :
     evalOp (.programId axis) s = some (Tile.scalar (s.pids axis)) := by
@@ -771,6 +779,40 @@ theorem evalOp_intFit_signed {shape : TileShape} {c : IntCheck} (h : c.ty.signed
       let vx ← evalOp x s
       some (Tile.transpose batch vx)) := by
   simp [evalOp]
+
+/-- The signed address of each lane of an offset, before the start of its
+buffer is refused. An offset that is not made from an integer has its own value
+`offsets`. -/
+noncomputable def Op.signedLanes (offset : Op .nat shape) (s : BlockState)
+    (offsets : Tile .nat shape) : Option (TileIndex shape → Int) :=
+  match offset.signedOffset? with
+  | some z => do
+      let integers ← evalOp z.op s
+      some fun i => (z.base : Int) + integers.data (z.lane i)
+  | none => some fun i => (offsets.data i : Int)
+
+theorem Op.signedLanes_congr (offset : Op .nat shape) {s t : BlockState}
+    (offsets : Tile .nat shape)
+    (h : ∀ z, offset.signedOffset? = some z → evalOp z.op s = evalOp z.op t) :
+    offset.signedLanes s offsets = offset.signedLanes t offsets := by
+  cases hz : offset.signedOffset? with
+  | none => simp only [Op.signedLanes, hz]
+  | some z => simp only [Op.signedLanes, hz, h z hz]
+
+/-- A masked load without `other` reads the kept lanes. The others are
+unspecified at their signed address. -/
+theorem evalOp_load_region_mask {dtype : TileDType} {shape : TileShape}
+    (region : Region dtype) (off : Op .nat shape) (mask : Op .bool shape)
+    (padding : PaddingOption) (s : BlockState) :
+    evalOp (.load dtype (.region region off) (.mask mask) padding) s = (do
+      let offsets ← evalOp off s
+      let address ← off.signedLanes s offsets
+      let masks ← evalOp mask s
+      some ⟨fun i => if masks.data i then
+          s.readMemValue dtype (Region.cast region) (offsets.data i)
+        else s.unspecifiedValue dtype (Region.cast region) (address i) padding.intType?⟩) := by
+  cases hz : off.signedOffset? <;>
+    simp only [evalOp, Op.signedLanes, hz, Option.bind_eq_bind, Option.bind_assoc, Option.bind_some, if_true]
 
 @[simp] theorem evalOp_load_region_none {dtype : TileDType} {shape : TileShape}
     (region : Region dtype) (offsets : Op .nat shape) (s : BlockState) :

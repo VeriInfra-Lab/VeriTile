@@ -46,7 +46,7 @@ def castToParameter (dtype : FloatDType) (X O : RegionName) : ComputeKernel :=
 
 -- fp64 does not hold every int64, so one rounding from fp64 is not the
 -- conversion Triton makes.
-/-- error: integer-to-float cast requires an explicit FP32 or FP64 destination -/
+/-- error: the DSL does not model the conversion of a 64-bit integer, or of an integer whose width it does not know, to tl.bfloat16 or a type parameter; convert to tl.float32 first -/
 #guard_msgs in
 def int64Cast (X O : RegionName) : ComputeKernel := triton (X : *i64, O : *bf16) {
   x = tl.load(X)

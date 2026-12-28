@@ -192,8 +192,10 @@ abbrev Ctx (io : UKernelIO) : Type :=
 
 /-- Pointwise flat-memory contract. A caller may first constrain the initial
 state's grid dimensions and program IDs. It retains successful execution,
-typed output observations and the complete output/scratch memory frame. -/
-def ImplementsAt (io : UKernelIO) (s₀ : BlockState) (vals : io.Ctx)
+typed output observations and the complete output/scratch memory frame. `pin`
+says which values the undefined lanes may have. -/
+def ImplementsAtWhere (io : UKernelIO) (pin : FlatAlloc → BlockState → Prop)
+    (s₀ : BlockState) (vals : io.Ctx)
     (f : (o : Fin io.nOut) → Fin (io.oarity o) →
       (io.oty o).carrier) :
     Prop :=
@@ -201,7 +203,7 @@ def ImplementsAt (io : UKernelIO) (s₀ : BlockState) (vals : io.Ctx)
     A.Disjoint →
     A.regions = io.bufs →
     (∀ r, r ∉ A.regions → A.extent r = 0) →
-    s₀.undef = (fun _ _ => 0) →
+    pin A s₀ →
     (∀ (i : Fin io.nIn) (j : Fin (io.iarity i)), io.imask i vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
       io.iwin i vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j < A.extent (io.ibuf i)) →
     (∀ (o : Fin io.nOut) (j : Fin (io.oarity o)), io.omask o vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
@@ -228,12 +230,19 @@ def ImplementsAt (io : UKernelIO) (s₀ : BlockState) (vals : io.Ctx)
                 o' ≠ A.addr (io.sbuf t) (io.swin t vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)))) →
           s'.mem r' o' = (A.flattenState s₀).mem r' o')
 
-/-- `io.Implements3D f` — the channel-typed masked Hoare triple. For any
+/-- The pointwise contract for launches whose undefined lanes are all zero. It
+does not cover the other values Triton may give them. -/
+def ImplementsAt (io : UKernelIO) (s₀ : BlockState) (vals : io.Ctx)
+    (f : (o : Fin io.nOut) → Fin (io.oarity o) → (io.oty o).carrier) : Prop :=
+  io.ImplementsAtWhere (fun _ s => s.undef = fun _ _ => 0) s₀ vals f
+
+/-- `io.Implements3DWhere pin f` — the channel-typed masked Hoare triple. For any
 context `vals` the launch state holds on every input channel (channel-typed,
 at the `vals`-dependent windows), the translated kernel terminates, every
 write-active lane of every output channel holds `f pid₀ pid₁ pid₂ vals o j`, and every
-flat cell outside the declared output/scratch windows is unchanged. -/
-def Implements3D (io : UKernelIO)
+flat cell outside the declared output/scratch windows is unchanged. `pin` says
+which values the undefined lanes may have. -/
+def Implements3DWhere (io : UKernelIO) (pin : FlatAlloc → BlockState → Prop)
     (f : Nat → Nat → Nat → io.Ctx → (o : Fin io.nOut) → Fin (io.oarity o) →
       (io.oty o).carrier) :
     Prop :=
@@ -246,7 +255,7 @@ def Implements3D (io : UKernelIO)
     s₀.pids 0 = pid₀ →
     s₀.pids 1 = pid₁ →
     s₀.pids 2 = pid₂ →
-    s₀.undef = (fun _ _ => 0) →
+    pin A s₀ →
     (∀ (i : Fin io.nIn) (j : Fin (io.iarity i)), io.imask i vals pid₀ pid₁ pid₂ j →
       io.iwin i vals pid₀ pid₁ pid₂ j < A.extent (io.ibuf i)) →
     (∀ (o : Fin io.nOut) (j : Fin (io.oarity o)), io.omask o vals pid₀ pid₁ pid₂ j →
@@ -273,6 +282,12 @@ def Implements3D (io : UKernelIO)
                 o' ≠ A.addr (io.sbuf t) (io.swin t vals pid₀ pid₁ pid₂ j)))) →
           s'.mem r' o' = (A.flattenState s₀).mem r' o')
 
+/-- The contract for launches whose undefined lanes are all zero. -/
+def Implements3D (io : UKernelIO)
+    (f : Nat → Nat → Nat → io.Ctx → (o : Fin io.nOut) → Fin (io.oarity o) →
+      (io.oty o).carrier) : Prop :=
+  io.Implements3DWhere (fun _ s => s.undef = fun _ _ => 0) f
+
 /-- The existing three-coordinate contract is exactly the family of pointwise
 contracts. Fixing a state changes the binder order, not its memory guarantees. -/
 theorem implements3D_iff_at (io : UKernelIO)
@@ -288,6 +303,12 @@ theorem implements3D_iff_at (io : UKernelIO)
     subst h₂
     exact h s vals A hd hr hc
 
+/-- The contract for every value of the undefined lanes, with a formula that
+does not depend on the third grid coordinate. -/
+def ImplementsAnyUndef (io : UKernelIO)
+    (f : Nat → Nat → io.Ctx → (o : Fin io.nOut) → Fin (io.oarity o) → (io.oty o).carrier) : Prop :=
+  io.Implements3DWhere (fun A s => A.UndefShared s) (fun p₀ p₁ _ => f p₀ p₁)
+
 /-- Backward-compatible formula interface for kernels whose formula is
 independent of the third grid coordinate. All three coordinates still index
 input/output windows and are universally quantified. -/
@@ -296,6 +317,92 @@ def Implements (io : UKernelIO)
   io.Implements3D (fun p₀ p₁ _ => f p₀ p₁)
 
 @[inherit_doc] scoped infix:25 " ⊨ᵤ " => UKernelIO.Implements
+
+/-- Shared flattening assembly at a fixed initial state, for every value of the
+undefined lanes. -/
+theorem ImplementsAtWhere.intro (io : UKernelIO) (s₀ : BlockState) (vals : io.Ctx)
+    {f : (o : Fin io.nOut) → Fin (io.oarity o) →
+      (io.oty o).carrier}
+    (hok : (io.kernel.toAlgKernel).FlattenOk)
+    (hts : ∀ (bounds : RegionBounds),
+      (∀ (i : Fin io.nIn) (j : Fin (io.iarity i)),
+        io.imask i vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+        (io.ity i).read s₀ (io.ibuf i) (io.iwin i vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
+          = vals i j) →
+      (∀ (i : Fin io.nIn) (j : Fin (io.iarity i)),
+        io.imask i vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+        io.iwin i vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j < bounds (io.ibuf i)) →
+      (∀ (o : Fin io.nOut) (j : Fin (io.oarity o)),
+        io.omask o vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+        io.owin o vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j < bounds (io.obuf o)) →
+      (∀ (t : Fin io.nScr) (j : Fin (io.sarity t)),
+        io.smask t vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+        io.swin t vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j < bounds (io.sbuf t)) →
+      Kernel.TraceSafe bounds (io.kernel.toAlgKernel) s₀)
+    (hrun :
+      (∀ (i : Fin io.nIn) (j : Fin (io.iarity i)),
+        io.imask i vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+        (io.ity i).read s₀ (io.ibuf i) (io.iwin i vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
+          = vals i j) →
+      ∃ s1, exec (io.kernel.toAlgKernel) s₀ = some s1
+        ∧ (∀ (o : Fin io.nOut) (j : Fin (io.oarity o)),
+            io.omask o vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+            (io.oty o).read s1 (io.obuf o)
+                (io.owin o vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
+              = f o j)
+        ∧ (∀ r o',
+            (∀ (oc : Fin io.nOut) (j : Fin (io.oarity oc)),
+              io.omask oc vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+              r ≠ io.obuf oc ∨ o' ≠ io.owin oc vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j) →
+            (∀ (t : Fin io.nScr) (j : Fin (io.sarity t)),
+              io.smask t vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+              r ≠ io.sbuf t ∨ o' ≠ io.swin t vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j) →
+            s1.mem r o' = s₀.mem r o')) :
+    io.ImplementsAtWhere (fun A s => A.UndefShared s) s₀ vals f := by
+  intro A hd hregs hcov hu hib hob hsb hpins
+  obtain ⟨s1, hexec, hval, hframe⟩ := hrun hpins
+  have hts' : Kernel.TraceSafe A.extent (io.kernel.toAlgKernel) s₀ :=
+    hts A.extent hpins hib hob hsb
+  have hbridge := A.exec_flatten hd hcov _ s₀ hts' hok hu (shapesValid_of_exec hexec)
+  refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
+  · rw [hbridge, hexec, Option.map_some]
+  · intro o j hj
+    have hmem : io.obuf o ∈ A.regions := by
+      rw [hregs]; exact io.obuf_mem o
+    have hlt : io.owin o vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j
+        < A.extent (io.obuf o) := hob o j hj
+    rw [(io.oty o).read_flattenState A hd s1 hmem hlt]
+    exact hval o j hj
+  · intro r' o' hcond
+    by_cases hr : r' = A.flat
+    · subst hr
+      show (A.flattenState s1).mem A.flat o'
+          = (A.flattenState s₀).mem A.flat o'
+      simp only [FlatAlloc.flattenState]
+      unfold FlatAlloc.readFlat
+      cases hdec : A.decode o' with
+      | none => rfl
+      | some p =>
+          obtain ⟨r, o⟩ := p
+          obtain ⟨hrmem, hoeq, holt⟩ := A.decode_sound hdec
+          show A.trCell (s1.mem r o) = A.trCell (s₀.mem r o)
+          refine congrArg A.trCell
+            (hframe r o (fun oc j hj => ?_) (fun t j hj => ?_))
+          · by_cases hro : r = io.obuf oc
+            · subst hro
+              refine Or.inr fun hoj => ?_
+              rcases hcond with hflat | hn
+              · exact hflat rfl
+              · exact hn.1 oc j hj (by rw [hoeq, hoj])
+            · exact Or.inl hro
+          · by_cases hrs : r = io.sbuf t
+            · subst hrs
+              refine Or.inr fun hoj => ?_
+              rcases hcond with hflat | hn
+              · exact hflat rfl
+              · exact hn.2 t j hj (by rw [hoeq, hoj])
+            · exact Or.inl hrs
+    · simp only [FlatAlloc.flattenState, if_neg hr]
 
 /-- Shared flattening assembly at a fixed initial state. The existing undef
 pin is available to both safety and execution proofs. -/
@@ -339,51 +446,9 @@ theorem ImplementsAt.intro (io : UKernelIO) (s₀ : BlockState) (vals : io.Ctx)
               io.smask t vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
               r ≠ io.sbuf t ∨ o' ≠ io.swin t vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j) →
             s1.mem r o' = s₀.mem r o')) :
-    io.ImplementsAt s₀ vals f := by
-  intro A hd hregs hcov hu hib hob hsb hpins
-  obtain ⟨s1, hexec, hval, hframe⟩ := hrun hu hpins
-  have hts' : Kernel.TraceSafe A.extent (io.kernel.toAlgKernel) s₀ :=
-    hts A.extent hu hpins hib hob hsb
-  have hbridge := A.exec_flatten hd hcov _ s₀ hts' hok hu (shapesValid_of_exec hexec)
-  refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
-  · rw [hbridge, hexec, Option.map_some]
-  · intro o j hj
-    have hmem : io.obuf o ∈ A.regions := by
-      rw [hregs]; exact io.obuf_mem o
-    have hlt : io.owin o vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j
-        < A.extent (io.obuf o) := hob o j hj
-    rw [(io.oty o).read_flattenState A hd s1 hmem hlt]
-    exact hval o j hj
-  · intro r' o' hcond
-    by_cases hr : r' = A.flat
-    · subst hr
-      show (A.flattenState s1).mem A.flat o'
-          = (A.flattenState s₀).mem A.flat o'
-      simp only [FlatAlloc.flattenState]
-      unfold FlatAlloc.readFlat
-      cases hdec : A.decode o' with
-      | none => rfl
-      | some p =>
-          obtain ⟨r, o⟩ := p
-          obtain ⟨hrmem, hoeq, holt⟩ := A.decode_sound hdec
-          show A.trCell (s1.mem r o) = A.trCell (s₀.mem r o)
-          refine congrArg A.trCell
-            (hframe r o (fun oc j hj => ?_) (fun t j hj => ?_))
-          · by_cases hro : r = io.obuf oc
-            · subst hro
-              refine Or.inr fun hoj => ?_
-              rcases hcond with hflat | hn
-              · exact hflat rfl
-              · exact hn.1 oc j hj (by rw [hoeq, hoj])
-            · exact Or.inl hro
-          · by_cases hrs : r = io.sbuf t
-            · subst hrs
-              refine Or.inr fun hoj => ?_
-              rcases hcond with hflat | hn
-              · exact hflat rfl
-              · exact hn.2 t j hj (by rw [hoeq, hoj])
-            · exact Or.inl hrs
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    io.ImplementsAt s₀ vals f :=
+  fun A hd hregs hcov hu => ImplementsAtWhere.intro io s₀ vals hok
+    (fun bounds => hts bounds hu) (hrun hu) A hd hregs hcov (A.undefShared_of_zero hu)
 
 /-- Three-coordinate assembly reuses the pointwise flattening bridge.
 The obligations are the family's usual three, with the channel-typed pin
@@ -487,6 +552,55 @@ theorem Implements.intro (io : UKernelIO)
             s1.mem r o' = s₀.mem r o')) :
     io.Implements f := by
   exact Implements3D.intro io hok hts hrun
+
+/-- The same assembly for every value of the undefined lanes: `hrun` gets no
+fact about them. -/
+theorem ImplementsAnyUndef.intro (io : UKernelIO)
+    {f : Nat → Nat → io.Ctx → (o : Fin io.nOut) → Fin (io.oarity o) →
+      (io.oty o).carrier}
+    (hok : (io.kernel.toAlgKernel).FlattenOk)
+    (hts : ∀ (bounds : RegionBounds) (s : BlockState) (vals : io.Ctx),
+      (∀ (i : Fin io.nIn) (j : Fin (io.iarity i)),
+        io.imask i vals (s.pids 0) (s.pids 1) (s.pids 2) j →
+        (io.ity i).read s (io.ibuf i) (io.iwin i vals (s.pids 0) (s.pids 1) (s.pids 2) j)
+          = vals i j) →
+      (∀ (i : Fin io.nIn) (j : Fin (io.iarity i)),
+        io.imask i vals (s.pids 0) (s.pids 1) (s.pids 2) j →
+        io.iwin i vals (s.pids 0) (s.pids 1) (s.pids 2) j < bounds (io.ibuf i)) →
+      (∀ (o : Fin io.nOut) (j : Fin (io.oarity o)),
+        io.omask o vals (s.pids 0) (s.pids 1) (s.pids 2) j →
+        io.owin o vals (s.pids 0) (s.pids 1) (s.pids 2) j < bounds (io.obuf o)) →
+      (∀ (t : Fin io.nScr) (j : Fin (io.sarity t)),
+        io.smask t vals (s.pids 0) (s.pids 1) (s.pids 2) j →
+        io.swin t vals (s.pids 0) (s.pids 1) (s.pids 2) j < bounds (io.sbuf t)) →
+      Kernel.TraceSafe bounds (io.kernel.toAlgKernel) s)
+    (hrun : ∀ (s₀ : BlockState) (vals : io.Ctx),
+      (∀ (i : Fin io.nIn) (j : Fin (io.iarity i)),
+        io.imask i vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+        (io.ity i).read s₀ (io.ibuf i) (io.iwin i vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
+          = vals i j) →
+      ∃ s1, exec (io.kernel.toAlgKernel) s₀ = some s1
+        ∧ (∀ (o : Fin io.nOut) (j : Fin (io.oarity o)),
+            io.omask o vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+            (io.oty o).read s1 (io.obuf o)
+                (io.owin o vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j)
+              = f (s₀.pids 0) (s₀.pids 1) vals o j)
+        ∧ (∀ r o',
+            (∀ (oc : Fin io.nOut) (j : Fin (io.oarity oc)),
+              io.omask oc vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+              r ≠ io.obuf oc ∨ o' ≠ io.owin oc vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j) →
+            (∀ (t : Fin io.nScr) (j : Fin (io.sarity t)),
+              io.smask t vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j →
+              r ≠ io.sbuf t ∨ o' ≠ io.swin t vals (s₀.pids 0) (s₀.pids 1) (s₀.pids 2) j) →
+            s1.mem r o' = s₀.mem r o')) :
+    io.ImplementsAnyUndef f := by
+  intro A hd hregs hcov pid₀ pid₁ pid₂ vals s₀ hpid₀ hpid₁ hpid₂ hu hib hob hsb hpins
+  subst hpid₀
+  subst hpid₁
+  subst hpid₂
+  exact ImplementsAtWhere.intro io s₀ vals hok
+    (fun bounds => hts bounds s₀ vals) (hrun s₀ vals)
+    A hd hregs hcov hu hib hob hsb hpins
 
 end UKernelIO
 

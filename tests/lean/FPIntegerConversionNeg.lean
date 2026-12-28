@@ -56,7 +56,8 @@ theorem signed_source_execution (rest : Algebra (FP.Value .fp32))
   simp [signedSource, exec, ComputeKernel.surfaceBody, run, step, evalExpr,
     evalComputeOp, evalOp_unfold, fp32Backend, fp32Source, FP.Software.scalarFP32,
     State.setReg, store, TileShape.allIndices, ofFloat, toFloat,
-    Option.bind, h, ComputeDType.eraseDType, State.write]
+    Option.bind, h, ComputeDType.eraseDType, State.write,
+    State.toSignedInt, State.toUnsignedInt]
 
 theorem unsigned_source_execution (rest : Algebra (FP.Value .fp32))
     (x y : RegionName) (s : State (FP.Value .fp32)) (z : Nat)
@@ -66,7 +67,8 @@ theorem unsigned_source_execution (rest : Algebra (FP.Value .fp32))
   simp [unsignedSource, exec, ComputeKernel.surfaceBody, run, step, evalExpr,
     evalComputeOp, evalOp_unfold, fp32Backend, fp32Source, FP.Software.scalarFP32,
     State.setReg, store, TileShape.allIndices, ofFloat, toFloat,
-    Option.bind, h, ComputeDType.eraseDType, State.write]
+    Option.bind, h, ComputeDType.eraseDType, State.write,
+    State.toSignedInt, State.toUnsignedInt]
 
 def divisionSource (x y out : RegionName) : ComputeKernel :=
     triton (x : *fp32, y : *fp32, out : *u8) {
@@ -89,7 +91,7 @@ theorem division_source_execution (rest : Algebra (FP.Value .fp32)) (cfg : FP.Co
     evalComputeOp, evalOp_unfold, fp32Backend, fp32Source, FP.Software.scalarFP32,
     FP.Software.fp32Context, numeric, bop, State.setReg, store,
     TileShape.allIndices, ofFloat, toFloat, Option.bind, h,
-    ComputeDType.eraseDType, State.write]
+    ComputeDType.eraseDType, State.write, State.toUnsignedInt]
 
 /-- The untyped Real context is not silently interpreted as fp32. -/
 theorem untagged_real_cast_fails (rest : Algebra (FP.Value .fp32))

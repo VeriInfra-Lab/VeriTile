@@ -332,6 +332,7 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
   | .bitOr _ a b => a.check ctx *> b.check ctx
   | .bitXor _ a b => a.check ctx *> b.check ctx
   | .shiftLeft _ a b => a.check ctx *> b.check ctx
+  | .shiftIn _ _ _ a b => a.check ctx *> b.check ctx
   | .shiftRight _ a b => a.check ctx *> b.check ctx
   | .exp a => a.check ctx
   | .libdeviceExp a => a.check ctx
@@ -610,7 +611,7 @@ def Stmt.check (ctx : CheckCtx) : Stmt → Except CheckError CheckCtx
       mask.check ctx
       mem.check ctx dtype
       .ok ctx
-  | .atomicRMW _ dtype shape mem input extraInput mask dest => do
+  | .atomicRMW _ dtype shape mem input extraInput mask dest _ => do
       input.check ctx
       match extraInput with
       | none => pure ()

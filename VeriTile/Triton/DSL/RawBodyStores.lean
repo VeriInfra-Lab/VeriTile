@@ -6,7 +6,8 @@ private partial def pointer (aliases : List Name) (value : TSyntax `tritonExpr) 
   match value with
   | `(tritonExpr| $name:ident) => aliases.contains name.getId.eraseMacroScopes
   | `(tritonExpr| ($value:tritonExpr)) => pointer aliases value
-  | `(tritonExpr| $base:tritonExpr + $_:tritonExpr) => pointer aliases base
+  | `(tritonExpr| $base:tritonExpr + $_:tritonExpr)
+  | `(tritonExpr| $base:tritonExpr - $_:tritonExpr) => pointer aliases base
   | `(tritonExpr| tl.advance($base:tritonExpr, ($_:tritonExpr,*))) => pointer aliases base
   | `(tritonExpr| tl.make_block_ptr($_:ident=$base:tritonExpr,
       $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*),
@@ -19,12 +20,28 @@ private partial def pointer (aliases : List Name) (value : TSyntax `tritonExpr) 
 private partial def hasStore (raw : Syntax) : Bool :=
   (raw.isAtom && raw.getAtomVal.startsWith "tl.store(") || raw.getArgs.any hasStore
 
+/-- The names and values of a tuple assignment. Python evaluates every value
+before it binds a name. -/
+private def tupleAssignment? (statement : TSyntax `tritonStmt) :
+    Option (List (Ident × TSyntax `tritonExpr)) :=
+  match statement with
+  | `(tritonStmt| $a:ident, $b:ident $[, $names:ident]* = $x:tritonExpr, $y:tritonExpr $[, $values:tritonExpr]*)
+  | `(tritonStmt| $a:ident, $b:ident $[, $names:ident]* = ($x:tritonExpr, $y:tritonExpr $[, $values:tritonExpr]*)) =>
+      if names.size == values.size then
+        some ((a, x) :: (b, y) :: names.toList.zip values.toList)
+      else none
+  | _ => none
+
 /-- An incoming pointer alias may not acquire a different source type along
 one dynamic arm. Fresh aliases are local to that arm/iteration. -/
 private partial def rejectRebind (aliases : List Name) (raw : Syntax) : MacroM Unit := do
   if let `(tritonStmt| $name:ident = $value:tritonExpr) := raw then
     if aliases.contains name.getId.eraseMacroScopes && !pointer aliases value then
       Macro.throwErrorAt name "pointer alias is rebound under runtime control flow"
+  if let some assigned := tupleAssignment? ⟨raw⟩ then
+    for (name, value) in assigned do
+      if aliases.contains name.getId.eraseMacroScopes && !pointer aliases value then
+        Macro.throwErrorAt name "pointer alias is rebound under runtime control flow"
   for arg in raw.getArgs do rejectRebind aliases arg
 
 /-- Follow pointer bases, including local block pointers, and lower only the
@@ -38,6 +55,11 @@ partial def lower (convert : TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr
   | stmt :: tail =>
     let mut stmt := stmt
     let mut next := aliases
+    if let some assigned := tupleAssignment? stmt then
+      let names := assigned.map fun (name, _) => name.getId.eraseMacroScopes
+      let bound := (assigned.filter fun (_, value) => pointer aliases value).map
+        fun (name, _) => name.getId.eraseMacroScopes
+      return stmt :: (← lower convert (bound ++ aliases.filter (!names.contains ·)) tail)
     match stmt with
     | `(tritonStmt| $name:ident = $value:tritonExpr) =>
       let key := name.getId.eraseMacroScopes

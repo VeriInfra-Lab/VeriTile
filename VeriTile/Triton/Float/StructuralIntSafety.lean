@@ -99,9 +99,23 @@ theorem safeOp_mode {α : Type} [Inhabited α] (M : Algebra α) (m n : IntMode)
   | _, _, .negFloat dtype a, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .absFloat dtype a, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .floatToInt q _ _ x, s => by
-      rcases q with _ | _ | _ <;> strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
+      intro v hv hs
+      rcases q with _ | _ | _ <;>
+      · simp only [evalOp, Algebra.withInt_int, Option.bind_eq_bind, Option.bind_eq_some_iff] at hv
+        obtain ⟨_, _, w, hw, _⟩ := hv
+        simp only [safeOp, precisionContext] at hs ⊢
+        refine ⟨safeOp_mode M m n _ _ _ _ _ hw hs.1, ?_⟩
+        rw [evalOp_agree M n m _ _ _ _ hw]
+        exact hs.2
   | _, _, .floatToNat q _ _ x, s => by
-      rcases q with _ | _ | _ <;> strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
+      intro v hv hs
+      rcases q with _ | _ | _ <;>
+      · simp only [evalOp, Algebra.withInt_int, Option.bind_eq_bind, Option.bind_eq_some_iff] at hv
+        obtain ⟨_, _, w, hw, _⟩ := hv
+        simp only [safeOp, precisionContext] at hs ⊢
+        refine ⟨safeOp_mode M m n _ _ _ _ _ hw hs.1, ?_⟩
+        rw [evalOp_agree M n m _ _ _ _ hw]
+        exact hs.2
   | _, _, .castNatToInt a, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .castIntToNat a, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .castRealToInt8 a, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
@@ -121,6 +135,14 @@ theorem safeOp_mode {α : Type} [Inhabited α] (M : Algebra α) (m n : IntMode)
   | _, _, .bitOr _ x y, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .bitXor _ x y, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .shiftLeft _ x y, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
+  | _, _, .shiftIn _ _ _ x y, s => by
+      intro v hv hs
+      simp only [evalOp, Option.bind_eq_bind, Option.bind_eq_some_iff] at hv
+      obtain ⟨_, hx, _, hy, _⟩ := hv
+      simp only [safeOp] at hs ⊢
+      refine ⟨safeOp_mode M m n _ _ _ _ _ hx hs.1, safeOp_mode M m n _ _ _ _ _ hy hs.2.1, ?_⟩
+      rw [evalOp_agree M n m _ _ _ _ hy]
+      exact hs.2.2
   | _, _, .shiftRight _ x y, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .exp a, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .libdeviceExp a, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)

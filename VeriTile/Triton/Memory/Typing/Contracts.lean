@@ -154,6 +154,7 @@ def Op.RespectsRegionTyping (Γ : RegionTyping) : Op dtype shape → Prop
   | .bitOr _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .bitXor _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .shiftLeft _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
+  | .shiftIn _ _ _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .shiftRight _ a b => a.RespectsRegionTyping Γ ∧ b.RespectsRegionTyping Γ
   | .exp a => a.RespectsRegionTyping Γ
   | .libdeviceExp a => a.RespectsRegionTyping Γ
@@ -274,7 +275,7 @@ def Stmt.RespectsRegionTyping (Γ : RegionTyping) : Stmt → Prop
   | @Stmt.atomicAdd dtype _ _ mem val mask _ =>
       mem.RespectsRegionTyping Γ dtype ∧
       val.RespectsRegionTyping Γ ∧ mask.RespectsRegionTyping Γ
-  | .atomicRMW _ dtype _ mem input extraInput mask _ =>
+  | .atomicRMW _ dtype _ mem input extraInput mask _ _ =>
       mem.RespectsRegionTyping Γ dtype ∧
       input.RespectsRegionTyping Γ ∧
       (match extraInput with

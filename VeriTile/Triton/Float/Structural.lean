@@ -243,17 +243,17 @@ def boundaryZero {α : Type} [Inhabited α] (M : Algebra α)
   | .f8e5 => M.literal p .f8e5 0
   | d => defaultValue d
 
-/-- NaN padding, as the algebra's own `(-inf) - (-inf)`. Element types with no
-NaN read their zero. -/
-def boundaryNaN {α : Type} [Inhabited α] (M : Algebra α)
-    (p : Option ComputeDType) : (d : TileDType) → Value α d
-  | .real => M.binary p .real .sub M.negInf M.negInf
-  | .fp32 => M.binary p .fp32 .sub M.negInf M.negInf
-  | .fp16 => M.binary p .fp16 .sub M.negInf M.negInf
-  | .bf16 => M.binary p .bf16 .sub M.negInf M.negInf
-  | .f8e4 => M.binary p .f8e4 .sub M.negInf M.negInf
-  | .f8e5 => M.binary p .f8e5 .sub M.negInf M.negInf
-  | d => defaultValue d
+/-- NaN padding, as the algebra's own `(-inf) - (-inf)`. Triton rejects the
+option on an element type with no NaN; such a lane is left undefined. -/
+def boundaryNaN {α : Type} (M : Algebra α)
+    (p : Option ComputeDType) : (d : TileDType) → (undefined : Value α d) → Value α d
+  | .real, _ => M.binary p .real .sub M.negInf M.negInf
+  | .fp32, _ => M.binary p .fp32 .sub M.negInf M.negInf
+  | .fp16, _ => M.binary p .fp16 .sub M.negInf M.negInf
+  | .bf16, _ => M.binary p .bf16 .sub M.negInf M.negInf
+  | .f8e4, _ => M.binary p .f8e4 .sub M.negInf M.negInf
+  | .f8e5, _ => M.binary p .f8e5 .sub M.negInf M.negInf
+  | _, undefined => undefined
 
 /-- A transpose only rearranges indices; it applies no numerical operation. -/
 def transposeValues {α : Type} {dtype : TileDType} : (batch : TileShape) → {m n : Nat} →
@@ -270,14 +270,55 @@ def Cell.read {α : Type} [Inhabited α] (dtype : TileDType) : Cell α → Value
 @[simp] theorem Cell.read_same {α : Type} [Inhabited α] (d : TileDType) (v : Value α d) :
     (Cell.mk d v).read d = v := by simp [Cell.read]
 
+/-- The integers of poison lanes, by type, lane and source: a float that is
+converted to an integer type which does not hold it, or an integer and the
+count, outside the width, that shifts it. -/
+abbrev PoisonValues (α : Type) :=
+  (type : IntType) → (shape : TileShape) → TileIndex shape → α ⊕ (Int × Int) → Int
+
 structure State (α : Type) where
   mem : RegionName → Nat → Cell α
   regs : (dtype : TileDType) → (shape : TileShape) → RegName → Option (Values α dtype shape)
   pids : Nat → Nat
   numPids : Nat → Nat
-  undef : (dtype : TileDType) → RegionName → Nat → Value α dtype
+  /-- The value of a lane that Triton leaves undefined, by region and signed
+  address. -/
+  undef : (dtype : TileDType) → RegionName → Int → Value α dtype
+  /-- The integer of each poison lane. -/
+  poison : PoisonValues α := fun _ _ _ _ => 0
 
 namespace State
+
+/-- The integers of the lanes of a conversion. A lane whose float has no value in
+the type has an unspecified integer of the type; the other lanes keep theirs. -/
+def toSignedInt {α : Type} (s : State α) (width : Nat) (convert : α → Option Int)
+    {shape : TileShape} (i : TileIndex shape) (x : α) : Int :=
+  (convert x).getD
+    ((⟨Bool.true, width⟩ : IntType).choose (s.poison ⟨Bool.true, width⟩ shape i (.inl x)))
+
+/-- The same for an unsigned integer. -/
+def toUnsignedInt {α : Type} (s : State α) (width : Nat) (convert : α → Option Nat)
+    {shape : TileShape} (i : TileIndex shape) (x : α) : Nat :=
+  (convert x).getD
+    ((⟨Bool.false, width⟩ : IntType).choose (s.poison ⟨Bool.false, width⟩ shape i (.inl x))).toNat
+
+/-- An unspecified lane. An integer lane lies in its recorded element type; a
+choice outside the type stands for zero. -/
+def unspecified {α : Type} (s : State α) (dtype : TileDType) (region : RegionName)
+    (address : Int) (type : Option IntType := none) : Value α dtype :=
+  match type, dtype with
+  | some type, .int =>
+      let v : Int := s.undef .int region address
+      if type.lo ≤ v ∧ v ≤ type.hi then v else (0 : Int)
+  | some type, .nat =>
+      let v : Nat := s.undef .nat region address
+      if type.lo ≤ (v : Int) ∧ (v : Int) ≤ type.hi then v else (0 : Nat)
+  | _, dtype => s.undef dtype region address
+
+@[simp] theorem unspecified_none {α : Type} (s : State α) (dtype : TileDType)
+    (region : RegionName) (address : Int) :
+    s.unspecified dtype region address = s.undef dtype region address := by
+  cases dtype <;> rfl
 
 def setReg {α : Type} (s : State α) (name : RegName)
     (dtype : TileDType) (shape : TileShape) (v : Values α dtype shape) : State α :=
@@ -304,6 +345,16 @@ def setReg {α : Type} (s : State α) (name : RegName)
     (d : TileDType) (sh : TileShape) (v : Values α d sh) :
     (s.setReg n d sh v).pids = s.pids := rfl
 
+/-- One lane of a shift at the type `t`, unspecified for a count outside
+`[0, t.width)`. -/
+def shiftLane {α : Type} (s : State α) (t : IntType) (left : Bool) {shape : TileShape}
+    (i : TileIndex shape) (x count : Int) : Int :=
+  (t.shift left x count).getD (t.choose (s.poison t shape i (.inr (x, count))))
+
+@[simp] theorem setReg_poison {α : Type} (s : State α) (n : RegName)
+    (d : TileDType) (sh : TileShape) (v : Values α d sh) :
+    (s.setReg n d sh v).poison = s.poison := rfl
+
 @[simp] theorem setReg_undef {α : Type} (s : State α) (n : RegName)
     (d : TileDType) (sh : TileShape) (v : Values α d sh) :
     (s.setReg n d sh v).undef = s.undef := rfl
@@ -316,6 +367,9 @@ def write {α : Type} (s : State α) (r : RegionName) (o : Nat) (v : Cell α) : 
 
 @[simp] theorem write_pids {α : Type} (s : State α) (r : RegionName) (o : Nat)
     (v : Cell α) : (s.write r o v).pids = s.pids := rfl
+
+@[simp] theorem write_poison {α : Type} (s : State α) (r : RegionName) (o : Nat)
+    (v : Cell α) : (s.write r o v).poison = s.poison := rfl
 
 @[simp] theorem write_undef {α : Type} (s : State α) (r : RegionName) (o : Nat)
     (v : Cell α) : (s.write r o v).undef = s.undef := rfl
@@ -691,7 +745,7 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
         | some .fp32 => some ComputeDType.fp32
         | some .fp64 => some ComputeDType.fp64
       let v ← evalOp M sourceContext e s
-      collectValues? (fun i => convert (toFloat src (v i)))
+      return fun i => s.toSignedInt width convert i (toFloat src (v i))
   | .floatToNat precision src width e, s => do
       let convert ← M.floatToNat precision src width
       let sourceContext := match precision with
@@ -699,7 +753,7 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
         | some .fp32 => some ComputeDType.fp32
         | some .fp64 => some ComputeDType.fp64
       let v ← evalOp M sourceContext e s
-      collectValues? (fun i => convert (toFloat src (v i)))
+      return fun i => s.toUnsignedInt width convert i (toFloat src (v i))
   | .castNatToInt e, s => do
       let v ← evalOp M p e s
       return fun i => Int.ofNat (v i)
@@ -836,8 +890,9 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
           (s.mem bp.region (bp.address ix).toNat).read d
         else match padding with
           | .zero => boundaryZero M p d
-          | .unspecified => s.undef d bp.region (bp.address ix).toNat
-          | .nan => boundaryNaN M p d
+          | .unspecified => s.undef d bp.region (bp.address ix)
+          | .unspecifiedInt type => s.unspecified d bp.region (bp.address ix) (some type)
+          | .nan => boundaryNaN M p d (s.undef d bp.region (bp.address ix))
       match mask with
       | .none => return read
       | .mask cond => do
@@ -846,11 +901,13 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
             let bp := ptrs i
             let ix := TileShape.indexToList _ i
             if active i then read i
-            else if bp.inBounds ix checkedAxes then s.undef d bp.region (bp.address ix).toNat
+            else if bp.inBounds ix checkedAxes then
+              s.unspecified d bp.region (bp.address ix) padding.intType?
             else match padding with
               | .zero => boundaryZero M p d
-              | .unspecified => s.undef d bp.region (bp.address ix).toNat
-              | .nan => boundaryNaN M p d
+              | .unspecified => s.undef d bp.region (bp.address ix)
+              | .unspecifiedInt type => s.unspecified d bp.region (bp.address ix) (some type)
+              | .nan => boundaryNaN M p d (s.undef d bp.region (bp.address ix))
       | .maskOther cond other => do
           let active ← evalOp M p cond s
           let fallback ← evalOp M p other s
@@ -873,7 +930,15 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let active ← activeResult
       let otherResult : Option (Values α d _) := match mask with
         | .maskOther _ e => evalOp M p e s
-        | _ => some (fun i => s.undef d (addresses i).1 (addresses i).2)
+        | .none => some (fun i => s.undef d (addresses i).1 (addresses i).2)
+        | .mask _ => match mem with
+            | .region r off => (signedLanes M p off s).map fun signed i =>
+                s.unspecified d (Region.cast r)
+                  (match signed with | some z => z i | none => ((addresses i).2 : Int))
+                  padding.intType?
+            | .ptr e => (evalOp M p e s).map fun ptrs i =>
+                s.unspecified d (ptrs i).1 (ptrs i).2 padding.intType?
+            | .blockPtr .. => none
       let other ← otherResult
       return fun i => if active i then (s.mem (addresses i).1 (addresses i).2).read d else other i
   | .reduceMin axis keepDims e, s => do
@@ -928,6 +993,10 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       let va ← evalOp M p a s
       let vb ← evalOp M p b s
       return bop (· <<< ·) bc va vb
+  | .shiftIn t left bc a b, s => do
+      let va ← evalOp M p a s
+      let vb ← evalOp M p b s
+      return fun i => s.shiftLane t left i (va (bc.leftIndex i)) (vb (bc.rightIndex i))
   | .shiftRight bc a b, s => do
       let va ← evalOp M p a s
       let vb ← evalOp M p b s
@@ -1046,6 +1115,17 @@ noncomputable def evalOp {α : Type} [Inhabited α] (M : Algebra α) (p : Option
       return fun i => (ptrs i).advance ds
 termination_by structural e _ => e
 
+/-- The signed lanes of a natural offset made from an integer, as
+`Op.signedOffset?` finds it; `none` inside for any other offset. -/
+noncomputable def signedLanes {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType) :
+    Op dtype shape → State α → Option (Option (TileIndex shape → Int))
+  | .natRequire _ offset, s => signedLanes M p offset s
+  | .castIntToNat offset, s => (evalOp M p offset s).map some
+  | .add .nat bc (.constNat base) offset, s => (signedLanes M p offset s).map fun z =>
+      z.map fun z i => (base : Int) + z (bc.rightIndex i)
+  | _, _ => some none
+termination_by structural e _ => e
+
 /-- Evaluate dynamic coordinate expressions, failing if any is unavailable. -/
 noncomputable def evalOffsets {α : Type} [Inhabited α] (M : Algebra α)
     (p : Option ComputeDType) : List (Op .nat []) → State α → Option (List Nat)
@@ -1066,6 +1146,25 @@ noncomputable def evalDeltas {α : Type} [Inhabited α] (M : Algebra α)
       return v PUnit.unit :: vs
 termination_by structural es _ => es
 end
+
+attribute [simp] signedLanes
+
+/-- `signedLanes` reads the integer that `Op.signedOffset?` finds. -/
+theorem signedLanes_eq {α : Type} [Inhabited α] (M : Algebra α) (p : Option ComputeDType)
+    {dtype : TileDType} {shape : TileShape} (offset : Op dtype shape) (s : State α) :
+    signedLanes M p offset s = match offset.signedOffset? with
+      | some z => (evalOp M p z.op s).map fun v => some fun i => (z.base : Int) + v (z.lane i)
+      | none => some none := by
+  fun_induction Op.signedOffset? offset with
+  | case1 _ c offset ih =>
+      rw [signedLanes, ih]
+      cases offset.signedOffset? <;> rfl
+  | case2 _ offset => simp [signedLanes]
+  | case3 _ _ bc base offset ih =>
+      rw [signedLanes, ih]
+      cases offset.signedOffset? <;> simp [Function.comp_def, add_assoc]
+  | case4 _ _ offset h1 h2 h3 =>
+      exact signedLanes.eq_4 M p offset s h1 h2 fun b bc base offset => h3 b base offset bc
 
 -- Materialize the dependent unfold theorem in its defining module. Imported
 -- lazy equation generation uses Lean's default heartbeat limit instead of the

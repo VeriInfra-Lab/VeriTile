@@ -126,7 +126,7 @@ noncomputable def atomicTraceEvents (tid : ThreadId) (s : BlockState) : Stmt →
               else
                 none
           else none
-  | @Stmt.atomicRMW op _ shape mem input extraInput mask _ => do
+  | @Stmt.atomicRMW op _ shape mem input extraInput mask _ _ => do
       let inputs ← evalOp input s
       let extras ←
         match extraInput with

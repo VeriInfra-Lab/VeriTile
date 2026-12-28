@@ -487,14 +487,13 @@ an int32 operand beside a uint32 operand to uint32 (`i + u`, `i - u`,
   branch, as Triton rejects it; in a comparison, `tl.maximum` and
   `tl.minimum` it is the uint32 value `2^32 - n`, compared unsigned, as in
   Triton.
-- A shift count of a uint32 value outside `[0, 32)` has no value.
-- A signed shift count (`l << l`, `l >> -1`) that is negative has no value:
-  LLVM reads it as the width or more, which is poison.
+- A lane whose shift count is outside `[0, width)` is a poison lane (see
+  "Poison lanes" in the memory section). LLVM reads a negative count
+  (`l << l`, `l >> -1`) as the width or more.
 - Signed integer arithmetic is checked as described in "Integer overflow".
 - A computed signed value such as `i - 100` has the mathematical `.int` type.
   `>>` on it is Triton's arithmetic shift (`arith.shrsi`), the floor division
-  by `2^count`, and `<<` multiplies by `2^count`; neither needs a width. The
-  count's bound below the width is a premise. `&`, `|` and `^` act on the
+  by `2^count`, and `<<` keeps the low bits of the product with `2^count`. `&`, `|` and `^` act on the
   two's-complement bits at the wider of the two operands' types: the
   operands are read modulo `2^width`, combined, and the result read back as
   signed. An int64 operand makes the width 64, so an int32 value beside it is
@@ -521,8 +520,8 @@ Triton type, and a **machine model** chooses the meaning.
   unary `-` as `0 - x`, the updates `+=`, `-=`, `*=`, and these inside jit
   helpers such as `tl.cdiv`). `wraps` is an operation that wraps in every
   configuration (`<<`, `tl.abs`, which is `math.absi`). `undefined` is a
-  result LLVM leaves undefined: a shift count of the width or more (poison),
-  and signed `//` and `%` of the type's least value by -1 (`sdiv`, `srem`).
+  result LLVM leaves undefined: signed `//` and `%` of the type's least value
+  by -1 (`sdiv`, `srem`).
   The type of an operation is the wider operand type, a Python integer
   taking the type of the tensor beside it, and int32 for a value with no
   recorded type (program indices, `tl.arange` and `range` indices). An
@@ -880,6 +879,8 @@ Supported channels:
   `2^20`; the same element limit applies to `tl.arange`. Named
   dimensions are not checked at expansion time.
   `tl.TRITON_MAX_TENSOR_NUMEL` is that limit, the Python integer 1048576.
+  With `tl.int1` a Python number other than zero is true, and a tensor is
+  compared with zero.
 - `tl.zeros([dims...], dtype=...)`, sugar for `tl.full([dims...], 0, dtype=...)`.
 - Without a dtype, `tl.full([dims...], value)` and `tl.zeros([dims...])` are
   rejected, as in Triton.
@@ -1281,7 +1282,13 @@ Supported loads:
 - The loaded value has the pointer's element type, from the header or the
   call signature. A pointer
   register (`p = R + offs`, `p - n`) and a block pointer keep the element type
-  of their base. Triton 3.7.1's `tl.load` has no `dtype=` argument, and the
+  of their base. It belongs to the binding in force: after `X = Y`,
+  `p, q = q, p` or `p = X if F else Y` a load through the name has the type of
+  the pointer it is bound to there, and so has `p.dtype.element_ty`. Two paths
+  of a runtime `if`, and the entry and the end of a loop body, must agree on the
+  full type (`int8` and `int32` are different), as in Triton. When a constant
+  decides, each value of the constant is a program of its own and the rest of
+  the kernel is typed for each (`tests/lean/PointerBindingTypes.lean`). Triton 3.7.1's `tl.load` has no `dtype=` argument, and the
   DSL rejects one written in the source.
 - `bp = tl.make_block_ptr(X, shape=(...), strides=(...), offsets=(...),
   block_shape=(...), order=(...))`, with or without `base=`, by position, and
@@ -1364,6 +1371,9 @@ Supported stores:
   Bool stored through an integer pointer is stored as 0 or 1, and through a
   floating pointer as 1.0 or 0.0.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
+- A pointer plus a Bool is the pointer plus 0 or 1, as Triton extends the Bool
+  with zeros. A Bool offset in a block pointer and in `tl.advance` is rejected, as
+  in Triton.
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
   composition's result type, as in Triton. An integer `x` beside a floating
   bound is converted to fp32 first, as Triton 3.7.1 makes tensors of the
@@ -1379,19 +1389,19 @@ Supported stores:
   (`cvt.rmi.ftz.f32.f32`, `cvt.rpi.ftz.f32.f32`): exact rounding to an integer,
   with a subnormal input flushed to zero first, so the floor of a negative
   subnormal is 0. They are expressed through truncation toward zero and one
-  correction step. The truncation goes through a 64-bit integer, so a value
-  outside that range has no floating-point value here. On fp64 they follow
+  correction step. The truncation goes through a 64-bit integer; a value of
+  size 2^63 or more, an infinity and NaN are their own floor and ceiling. On
+  fp64 they follow
   `cvt.rmi.f64.f64` and `cvt.rpi.f64.f64`, which flush nothing, so the floor
   of a negative subnormal is -1. bf16 and fp16 operands are rejected, as in
   Triton.
 - On int32 values, `<<` and `>>` take a literal, natural or signed count (the
   left shift is reduced to the signed 32-bit range, the right shift is
-  arithmetic) and `~x` is `-x - 1`. Triton's result is poison for a count
-  that is negative or at least 32, so the count is `Op.natRequire`: the shift
-  has no value outside `[0, 32)`, and a theorem about the kernel has to
-  establish the range. A literal count below 32 carries no condition. The
-  same holds for a shift of a uint32 value. A shift of an integer whose width
-  is not retained (a 64-bit value, a Python integer) carries no condition.
+  arithmetic) and `~x` is `-x - 1`. A lane whose count is negative or at least
+  the width is poison in Triton, and the other lanes are not affected
+  (`Op.shiftIn`, `tests/lean/ShiftCountRange.lean`; see "Poison lanes"). A literal count below the width needs no
+  such condition. The same holds for every integer type; a shift of Python
+  integers alone is computed by Python.
   `~u` on a variable read from `tl.uint32` storage is
   `2^32 - 1 - u`.
 - An integer of at most 32 bits, read from memory or computed, converts to
@@ -1403,9 +1413,9 @@ Supported stores:
   quotient is the correctly rounded `div.rn.f32`, not the `div.full.f32` of
   `/`, so a model gives `%` a value only with its rounded-quotient field; it
   is truncated toward zero, and one fused operation follows. This is not
-  the exact remainder. The truncation is modeled through a 64-bit integer, so
-  a kernel whose quotient leaves that range has no floating-point value here.
-  Triton returns `x` when `y` is infinite; infinities are outside the model.
+  the exact remainder. The truncation is modeled through a 64-bit integer; a
+  quotient of size 2^63 or more, an infinity and NaN are their own truncation.
+  For an infinite `y` the result is `x`, as in Triton.
   bf16 and fp16 operands are widened to fp32 and the result is fp32, as for
   `/`. An integer beside a floating operand is converted to fp32.
 - `tl.fma` on three bf16 or three fp16 operands is one fused operation at that
@@ -1440,13 +1450,21 @@ Supported stores:
   literals within the normal range are treated the same way, in the
   positions Triton compiles: `tl.cast`, `other=` and a stored value. An fp8
   fill value of `tl.full` is accepted only when fp8 represents its fp32 value
-  exactly, which is when Triton compiles it. A value that is not written out
+  exactly, which is when Triton compiles it. A Python integer goes through fp32
+  in the same way where it is a constant of the narrow type: beside a narrow
+  tensor in `+ - *` and `tl.where`, and in `tl.full`. Where Triton makes a
+  tensor of the number and converts that (`tl.cast`, `other=`, a stored value,
+  the operand of an atomic), an integer is converted once and a float still
+  goes through fp32, for fp64 storage too: `tl.store(D, 0.1)` stores the fp32
+  value of `0.1`, and `tl.store(D, 16777217)` the integer itself
+  (`tests/lean/LiteralThroughFP32.lean`). A value that is not written out
   (a constexpr float `c`) cannot be rounded at
   expansion time. Beside a bf16, fp16 or fp8 tensor it is a number like a
   literal, on either side of the operator: in `+`, `-`, `*`, `tl.where`,
   `tl.full` and `tl.cast` its term is the fp32 rounding followed by the
   conversion to the narrow type; in `/`, a comparison, `tl.maximum` and
-  `tl.minimum` it is an fp32 constant and the tensor is widened.
+  `tl.minimum` it is an fp32 constant and the tensor is widened. An integer
+  literal beside bf16 in `tl.maximum` and `tl.minimum` is an fp32 constant too.
 - **Arithmetic on literals is Python arithmetic.** `x * (0.1 + 0.2)` gives
   Triton one float, the double sum. Before expansion the DSL replaces every
   `+`, `-`, `*`, `/` on literals with a Python float value (a decimal literal
@@ -1568,12 +1586,11 @@ Supported stores:
   number or bool is rejected too (write the tile with `tl.full`). The DSL
   used to accept all three.
 - **The operand of an atomic is converted to the pointer's element type**,
-  as Triton 3.7.1 does. `tl.atomic_add(X + o, i)` on an fp32 region converts
+  as Triton 3.7.1 does, whatever type the operand has. A signed operand on an
+  unsigned pointer keeps its bits, so -1 is the greatest uint32. `tl.atomic_add(X + o, i)` on an fp32 region converts
   the int32 value to fp32 and adds in fp32; on an int32 region a float
   operand is truncated to an integer (`tl.atomic_add(I + o, 1.5)` adds 1);
-  on a bf16 region an fp32 operand is rounded to bf16. The DSL used to take
-  the type of the atomic from the operand, which added an integer into
-  float memory and a real number into integer memory. The same holds for
+  on a bf16 region an fp32 operand is rounded to bf16. The same holds for
   `tl.atomic_xchg`. `tl.atomic_cas` converts neither operand: its comparand
   and new value must already have the pointer's element type and shape, or
   Triton rejects the kernel, and so does the DSL. A written operand has
@@ -1606,8 +1623,8 @@ Supported stores:
   defined. `old = tl.atomic_xchg(P, v, mask=m)` therefore gives `old` the
   cell's previous value where `m` holds and an unspecified value elsewhere,
   drawn from the same oracle as a masked `tl.load` without `other`; a proof
-  can use `old` only where `m` holds. An unspecified integer lane is not
-  known to fit its element type. `tl.atomic_cas` has no `mask` keyword in
+  can use `old` only where `m` holds. An unspecified integer lane is known
+  only to fit its element type. `tl.atomic_cas` has no `mask` keyword in
   Triton and none in the DSL. `sem` and `scope` are accepted on both, with or
   without a returned value, and do not change a value.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
@@ -1740,9 +1757,11 @@ Supported stores:
   Triton and by the DSL (`tests/lean/PastedSourceKeywords.lean`).
 - **`x.to(y.dtype)` takes the type of `y`,** an integer or Bool type
   included, and so do `x.to(y.type.element_ty)` and
-  `x.to(P.dtype.element_ty)` for a pointer `P`. A target that names no type
-  (`foo.dtype`, `tl.float31`) is rejected, as in Triton
-  (`tests/lean/RegisterDTypeWhere.lean`).
+  `x.to(P.dtype.element_ty)` for a pointer `P`, also on a load and written
+  `tl.cast(x, y.dtype)`, `x.cast(y.dtype)` or `x.to(dtype=y.dtype)`. A target
+  that names no type (`foo.dtype`, `tl.float31`, and `y.type.element_ty` of a
+  `y` without dimensions) is rejected, as in Triton
+  (`tests/lean/RegisterDTypeWhere.lean`, `tests/lean/NamedCastTargets.lean`).
 - **`bitcast=` on `.to`.** `x.to(tl.int32, bitcast=True)` is read in a pasted
   source, and `bitcast=False`, the default, is the plain conversion.
 - **Boolean keywords in a pasted source.** `reverse=`, `descending=`,
@@ -1807,7 +1826,7 @@ Supported stores:
   or a float is converted to it, 1 for true and 0 for false, and the
   operation is the ordinary one. In particular `mask * x` is a product: a
   false mask times an infinity or a NaN is NaN, and times a negative number
-  is -0. `x.to(tl.int1)` is `x != 0`, and a Bool converts to any integer or
+  is -0. `x.to(tl.int1)` is `x != 0`, also on a load, and a Bool converts to any integer or
   floating type as 0 or 1. Comparisons between Bool values compare 0 and 1.
   A Bool beside a value of an unsigned type becomes that type. `True` and
   `False` are Bool constants and follow the same rules, so `i + True` adds 1
@@ -1869,8 +1888,10 @@ only on block-pointer `tl.load` / `tl.store`; it cannot be mixed with `mask` or
 [an undefined value](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/core.py#L2181),
 an omitted or empty option gives out-of-bounds lanes the state's unspecified
 value (`PaddingOption.unspecified`), not zero; `"zero"` gives zero and `"nan"`
-gives NaN (rejected on an integer element type, as Triton rejects it). The flat-memory bridge (`FlattenOk`) excludes `"nan"` padding. A masked pointer load without `other` likewise
-leaves masked-off lanes unspecified.
+gives NaN (rejected on an integer element type, as Triton rejects it). On an
+integer element type the unspecified value lies in the range of the type
+(`PaddingOption.unspecifiedInt`). The flat-memory bridge (`FlattenOk`) excludes `"nan"` padding. A masked pointer load without `other` likewise
+leaves masked-off lanes unspecified, on every element type.
 
 The executable checker rejects block-pointer metadata rank mismatches
 (`parentShape`, `blockShape`, `strides`, and `offsets` must have the same
@@ -1885,12 +1906,51 @@ Masked load semantics:
 - If `mask` is true, read memory.
 - If `mask` is false and `other` is supplied, return `other`.
 - If `mask` is false and `other` is omitted, Triton leaves the value
-  undefined; VeriTile models this through `BlockState.undef`.
+  undefined, on every element type. The lane then holds an unspecified value
+  of the state (`BlockState.undef`, read by `BlockState.unspecifiedValue`),
+  never known to be 0: a real number, an infinity or NaN for a float, an
+  integer in the range of the element type, or a Bool. An i1 pointer loads a
+  byte and compares it with 0, so its undefined lane is either truth value. A
+  real number in a float lane is not known to be representable in the element
+  type; what holds for all of them holds in Triton. An integer load that
+  leaves a lane undefined records its element type
+  (`PaddingOption.unspecifiedInt type`), and so does a masked integer atomic
+  whose result is used. The value depends on the signed address of the lane,
+  so two lanes before the buffer are not known to agree. `io ⊨[M] f` holds for
+  every value of these lanes (`tests/lean/UndefinedLoadLanes.lean`,
+  `tests/lean/UndefinedValueRange.lean`).
 
 Masked store semantics:
 
 - If `mask` is true, write the lane.
 - If `mask` is false, leave memory unchanged.
+
+Poison lanes:
+
+- Triton 3.7.1 converts a float to an integer with `fptosi` or `fptoui`. A lane
+  whose float the type does not hold (NaN, an infinity, a number outside the
+  range) is poison in LLVM; the other lanes and the run are not affected. A
+  shift whose count is outside `[0, width)` is the same.
+- An operation on a poison lane is poison again: with `y = pid << 40` the
+  condition `(y & 1) < 2` is poison and not true, and a store of
+  `tl.where((y & 1) < 2, 7, 8)` writes no known value. So a poison lane is not
+  an integer that is merely unknown.
+- The public statements exclude it. Every run they speak about has no poison
+  lane: each converted float has a value in the type and each shift count lies
+  in `[0, width)`. This is part of the safety conclusion of `io ⊨[M] f`
+  (`Kernel.TraceSafeR`) and of `≡[M, R]` (`FP.Structural.TraceSafe`), and is
+  stated in `Op.SafeAt`, `Op.SafeAtR` and `FP.Structural.Safety.safeOp`. A
+  kernel with a poison lane satisfies no `f` (`tests/lean/PoisonLanes.lean`).
+- The evaluators themselves give such a lane an unspecified integer in the
+  range of the type (`BlockState.poison`, read by `BlockState.toSignedInt`,
+  `BlockState.toUnsignedInt` and `BlockState.shiftLane`), so the other lanes
+  keep their values. An internal lemma without safety, such as
+  `Spec.Real (io ⊨ f)`, holds for each of these integers and says nothing about
+  the compiled kernel when there is a poison lane.
+- `debug=True` does not check these operations in Triton, so `debug` and
+  `default` treat them the same way.
+- An integer division by zero, and the least value divided by -1, are undefined
+  for the whole program in LLVM and not for one lane, so they have no value here.
 
 ## Memory Model
 
@@ -2029,7 +2089,8 @@ The exact algorithm layer uses an `ℝ` abstraction:
   and equal to `x`; the real-valued observers (`observeTileAt`,
   `TensorView.observe`) give `none` on a cell that holds an infinity or NaN,
   and `observeTileExtAt` returns the cell value itself.
-- A float-to-integer conversion of an infinity or NaN gives `0`.
+- A float-to-integer conversion of an infinity or NaN is a poison lane (see
+  "Poison lanes").
 
 These algorithm-layer theorems prove real-valued mathematical correctness.
 Separate bf16/fp32 software bit-value models and guarded
@@ -2322,8 +2383,10 @@ is a reason to support it. Every rejected form below was tried again on
 | A `tl.fma` result used inside a larger expression (`tl.fma(a, b, c) * 2.0`) | The fused operation is one node, so it is not rewritten into separately rounded arithmetic. | assign it to a variable first |
 | A float outside the normal fp32 range assigned to a variable (`r = 1e40`) | Triton makes it an fp64 tensor, and arithmetic beside it is then fp64 arithmetic. | the literal in place |
 | A length, a shape or a `tl.static_range` bound that is a subtraction of names or a Lean `Int`: `tl.arange(0, n - 1)`, `tl.zeros([k * 2], …)`, `tl.static_range(n - 1)` | A shape is a list of natural numbers, and such a number may be negative, which Triton rejects as a length. `range(n - 1)` is accepted. | `let m := n - 1` before the block, for natural `n`, and `m` in the kernel |
+| `tl.make_block_ptr` on a pointer variable or on an assigned parameter: `p = X + 4; tl.make_block_ptr(p, …)` | A block pointer names its buffer, and the buffer behind a variable may depend on the run. | the offset from the parameter in place: `tl.make_block_ptr(X + 4, …)` |
+| `p.dtype.element_ty == T` for a floating `T`, where the element type is a parameter of the kernel (`*DTYPE`) | The answer differs for each value of the parameter, and one Lean definition covers all of them. | A call signature with `floatingPointers` gives one kernel for each answer. |
 | `tl.static_range(a, b, s)` with a step that is a name | The loop is counted when the kernel is read. | a number as the step |
-| A variable whose type changes in a `tl.static_range` loop with a named count | Triton unrolls the loop; with an unknown count it cannot be unrolled here, and one register has one type. | a number as the count |
+| A variable whose type, or the type it points to, changes in a `tl.static_range` loop with a named count | Triton unrolls the loop; with an unknown count it cannot be unrolled here, and one register has one type. | a number as the count |
 | An int64 or uint64 value converted to bf16 | Triton rounds it once on sm_90 and later, and twice, through fp32, before. The conversions of the model start from fp64, which does not hold every 64-bit integer. | `x.to(tl.float32).to(tl.bfloat16)` |
 | `tl.abs` of a Bool tensor | The operation is defined on numbers. | convert it with `.to(tl.int32)` |
 | `tl.associative_scan`, `tl.map_elementwise` | They take a function the user writes, as `tl.reduce` does. | |
@@ -2357,7 +2420,8 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.uint_to_uniform_float` | An internal part of `tl.rand`, which is modeled as a whole. | `tl.rand`, `tl.rand4x` |
 | `tl.cast(x, dtype, bitcast=True)` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
 | `%` on fp64 | The remainder is defined at fp32. | |
-| `<<`, `>>` of an int8 or Bool value, `>>` of an int64 value by a uint64 count | The shifts of signed values are defined at 32 and 64 bits. | an int8 or Bool value `.to(tl.int32)`; a uint64 count `.to(tl.int64)` |
+| `<<`, `>>` of a Bool by a Bool | Triton shifts a 1-bit integer, where every count but 0 is poison. | `.to(tl.int32)` first |
+| A Bool as a bound of `range` | A range counts with an integer. | `.to(tl.int32)` first |
 | `//`, `%` and `tl.cdiv` on Bools, `tl.min` of a Bool tensor, `tl.atomic_add` of a Bool, a Bool `other=` for a load of another type | Arithmetic with a Bool as a number. | `.to(tl.int32)` first; the number `1` for `other=True` |
 | Arithmetic whose operands are all Python constants, written with a Bool, a function or `**`: `True + 1`, `tl.add(1, 1)`, `2 ** 3`, `min(1, True)`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, and `//`, `%` and `tl.cdiv` of integers. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
@@ -2487,6 +2551,28 @@ rejected, not ignored.
   base, strides and offsets are signed, `tl.advance` is exact, an axis under
   `boundary_check` pads or skips the lanes before the tensor, and an access
   to a lane before the tensor that no check removes has no value.
+- **Two reads of one undefined lane.** A masked load without `other` and a
+  block-pointer load outside its tensor give an unspecified value that depends
+  on the buffer and the signed address, so the same lane loaded twice has the
+  same value. Triton does not promise it. A theorem may use it, for example
+  that two such integer loads differ by 0.
+  *Why:* the undefined values are a function of the state, so that a kernel has
+  one result.
+- **A poison lane that nothing uses.** Triton computes a kernel that converts a
+  masked load to an integer and stores it under the same mask, and the poison
+  lanes never reach memory. No public statement holds for it when a masked-off
+  lane may be outside the integer type. Give the load an `other=`.
+  *Why:* the safety conclusion looks at each conversion and shift, not at the
+  uses of its lanes.
+- **Undefined lanes under the internal lemmas.** `io ⊨[M] f` and the lemmas
+  `Spec.Real (io ⊨ f)` for the same interfaces (`KernelIO₁`, `KernelIO₂`,
+  `KernelIO₃`, `KernelIO₁ₓ₂`, `KernelIO₃ₓ₂`, `MaskedKernelIO₁`,
+  `MaskedKernelIO₂`, `MaskedKernelIO₃ₓ₂`) hold for every value of the undefined
+  lanes. The other interfaces, and the rounded relations `⊨[R]`, take a launch
+  state in which every undefined lane is 0 (`s₀.undef = fun _ _ => 0`). A lemma
+  about them says nothing about another value.
+  *Why:* some of their kernels reduce over lanes the mask turns off, and their
+  result holds only when those lanes are 0.
 - **Alias analysis.** Regions with different names are different memory.
   *Why:* whether two arguments overlap is the caller's choice and is not
   visible in the kernel.

@@ -767,7 +767,7 @@ def definedSignedDivision (env : Env) (ctx : String) (a b : TSyntax `tritonExpr)
   if divisorNatural || otherLiteral then return result
   let whole ← `(tritonExpr| $a // $b)
   if pythonIntegerSyntax env whole then return result
-  let width := (signedWidthIn env (fun _ => none) whole).getD 32
+  let width := (signedWidthIn env whole).getD 32
   let ty ← intTypeTerm Bool.true width
   if isQuotient then return ← `(Op.intFit ⟨$ty, FitKind.undefined⟩ $result)
   let (same, _) ← broadcastTerm outShape outShape ctx
@@ -816,7 +816,7 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   ensureAlgorithmOnly "tl.cdiv" b'
   -- With an unsigned tensor the library body `(x + (div - 1)) // div` is
   -- computed in that unsigned type, as the operators are.
-  if (unsignedWidthIn env (fun _ => none) a).isSome || (unsignedWidthIn env (fun _ => none) b).isSome then
+  if (unsignedWidthIn env a).isSome || (unsignedWidthIn env b).isSome then
     match pythonIntegerLiteralValue? b with
     | some v =>
         if v ≥ 1 then
@@ -921,6 +921,7 @@ partial def expandPythonBool (expandExpr : ExprExpander) (env : Env) (isAnd : Bo
       else expandBoolBin expandExpr env "`or`" (← `(Op.boolOr)) a b
 
 private def signedStorageWidth? : DInfo → Option Nat
+  | .int8 => some 8
   | .int32 => some 32
   | _ => none
 
@@ -963,8 +964,8 @@ such a value. -/
 private def signedWideBitwise? (env : Env) (ctx : String) (natOp : TSyntax `term)
     (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM (Option EOut) := do
   unless a'.dtype == .int || b'.dtype == .int do return none
-  let width := max ((signedWidthIn env (fun _ => none) a).getD 32)
-    ((signedWidthIn env (fun _ => none) b).getD 32)
+  let width := max ((signedWidthIn env a).getD 32)
+    ((signedWidthIn env b).getD 32)
   let operand (raw : TSyntax `tritonExpr) (e : EOut) : MacroM (Option EOut) := do
     if e.dtype == .int || e.dtype == .int32 || e.dtype == .int8 then return some e
     let raw := withoutParens raw
@@ -983,14 +984,8 @@ private def signedWideBitwise? (env : Env) (ctx : String) (natOp : TSyntax `term
     (Op.intToUnsigned $widthLit $x.term) (Op.intToUnsigned $widthLit $y.term))),
     .int, outShape, none, none⟩
 
-/-- A shift count for an operand of `width` bits. Triton's shift instructions
-have no defined result for a negative count or a count of the width or more,
-so the count exists only inside `[0, width)`. A literal count inside the range
-needs no condition. `signed` is the count before its conversion to the
-natural carrier. -/
-def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count : EOut)
-    (machine : Bool := Bool.false) : MacroM EOut := do
-  unless count.dtype == .nat do return count
+/-- Whether a shift count is a literal inside `[0, width)`. -/
+def literalShiftCount (width : Nat) (count : EOut) : Bool :=
   let rec literal? (raw : Syntax) (fuel : Nat) : Option Nat :=
     match fuel with
     | 0 => none
@@ -1001,52 +996,66 @@ def shiftCountInRange (ctx : String) (width : Nat) (signed : Option EOut) (count
             if raw.getKind == ``Lean.Parser.Term.paren ||
                 raw.getKind == ``Lean.Parser.Term.typeAscription then literal? raw[1] fuel
             else none
-  let literalInRange : Bool := match count.term with
-    | `(Op.constNat $n:term) => (literal? n.raw 8).any (fun value => decide (value < width))
-    | _ => Bool.false
-  if literalInRange then return count
-  -- A count checked by the machine layer: `exec` keeps it, and the integer
-  -- modes give it a value only inside `[0, width)`, the range of an unsigned
-  -- type of `log2 width` bits.
-  if machine then
-    let bits : TSyntax `num := ⟨Syntax.mkNumLit (toString (Nat.log2 width))⟩
-    return { count with term := ← `(Op.natFit ⟨⟨Bool.false, $bits⟩, FitKind.undefined⟩ $count.term) }
-  let widthLit : TSyntax `num := ⟨Syntax.mkNumLit (toString width)⟩
-  let (bc, _) ← broadcastTerm count.shape SInfo.scalar ctx
-  let below ← `(Op.lt ComparableDType.nat $bc $count.term (Op.constNat $widthLit))
-  let cond ← match signed with
-    | some i =>
-        let (same, _) ← broadcastTerm count.shape count.shape ctx
-        `(Op.boolAnd $same (Op.ge ComparableDType.int $bc $i.term (Op.constInt 0)) $below)
-    | none => pure below
-  return { count with term := ← `(Op.natRequire $cond $count.term) }
+  match count.term with
+  | `(Op.constNat $n:term) => (literal? n.raw 8).any (fun value => decide (value < width))
+  | _ => Bool.false
+
+/-- An integer as its signed value, for either integer carrier. -/
+def integerValue? (e : EOut) : MacroM (Option (TSyntax `term)) := do
+  match e.dtype with
+  | .nat => return some (← `(Op.castNatToInt $e.term))
+  | .int | .int8 | .int32 => return some e.term
+  | _ => return none
+
+/-- Triton's shift at the integer type `signed`/`width` of the shifted value, for
+a count that is not a literal inside `[0, width)`: a lane whose count is outside
+is poison. `none` for a count that is a literal inside. The result has the type
+of `value`. -/
+def shiftByCount? (ctx : String) (signed : Bool) (width : Nat) (left : Bool)
+    (value count : EOut) : MacroM (Option EOut) := do
+  if literalShiftCount width count then return none
+  let some x ← integerValue? value | return none
+  let some n ← integerValue? count | return none
+  let type ← intTypeTerm signed width
+  let direction := mkIdent (if left then ``Bool.true else ``Bool.false)
+  let (bc, shape) ← broadcastTerm value.shape count.shape ctx
+  let shifted ← `(Op.shiftIn $type $direction $bc $x $n)
+  if value.dtype == .nat then
+    return some ⟨← `(Op.castIntToNat $shifted), .nat, shape, none, none⟩
+  return some ⟨shifted, value.dtype, shape, none, none⟩
 
 partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
-    (a b : TSyntax `tritonExpr) (unsignedWidth : Option Nat := none)
-    (convertSigned : Bool := Bool.true) (machineCountWidth : Option Nat := none) :
+    (a b : TSyntax `tritonExpr) (unsignedWidth : Option Nat := none) :
     MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   rejectFloatingOperand ctx a'
   rejectFloatingOperand ctx b'
-  -- A signed operand beside a uint32 or uint64 one. Triton converts it, but
+  if a'.dtype == .bool && b'.dtype == .bool then
+    if op matches `(Op.shiftRight) | `(Op.shiftLeft) then
+      Macro.throwError (ctx ++ ": the DSL does not model the shift of a Bool by a Bool; convert the value to tl.int32 first")
+  -- A signed operand beside an unsigned one. Triton converts it, but
   -- shifts a signed left operand right arithmetically: `s >> u` is the
   -- signed shift, then the conversion.
-  if convertSigned then
-    if let some (signedFirst, _, _) := signedBesideUnsigned? env a b a' b' (minWidth := 8) then
-      if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
-        let right := match op with | `(Op.shiftRight) => Bool.true | _ => Bool.false
-        if signedFirst && right then
-          let target? : Option Nat := match a2 with
-            | `(tritonExpr| tl.cast($_:tritonExpr, $t:tritonDType)) => unsignedDTypeWidth? t
-            | _ => none
-          let some width := target? |
-            Macro.throwError (ctx ++ ": unexpected signed-to-unsigned conversion")
-          let shifted ← expandNatBitwise expandExpr env ctx op a b none (convertSigned := Bool.false)
-          let bits := Syntax.mkNumLit (toString width)
-          return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
-        return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
-          (machineCountWidth := machineCountWidth)
+  if let some (signedFirst, _, _) := signedBesideUnsigned? env a b a' b' (minWidth := 8) then
+    if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+      let right := match op with | `(Op.shiftRight) => Bool.true | _ => Bool.false
+      if signedFirst && right then
+        let target? : Option Nat := match a2 with
+          | `(tritonExpr| tl.cast($_:tritonExpr, $t:tritonDType)) => unsignedDTypeWidth? t
+          | _ => none
+        let some width := target? |
+          Macro.throwError (ctx ++ ": unexpected signed-to-unsigned conversion")
+        -- Triton widens the signed value to the width of the result first.
+        let shifted ← match ← shiftByCount? ctx Bool.true width Bool.false a' b' with
+          | some shifted => pure shifted
+          | none =>
+              ensureDType .nat b'.dtype (ctx ++ ": the shift count is not an integer")
+              let (bc, shape) ← broadcastTerm a'.shape b'.shape ctx
+              pure ⟨← `(Op.intShiftRight $bc $a'.term $b'.term), .int, shape, none, none⟩
+        let bits := Syntax.mkNumLit (toString width)
+        return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
+      return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
   match op with
@@ -1058,30 +1067,23 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
     -- A literal shift count is a natural number, not a floating value.
     let shift := match op with | `(Op.shiftRight) | `(Op.shiftLeft) => Bool.true | _ => Bool.false
     let b' ← if shift then literalInIntegerContext .nat b b' else pure b'
-    -- A signed count is read as a natural number. Triton's result is
-    -- undefined for a negative count, as it is for a count of the width or
-    -- more, so the count exists only inside `[0, width)`.
-    let signedCount : Option EOut :=
-      if shift && (b'.dtype == .int32 || b'.dtype == .int8 || b'.dtype == .int) then
-        some b'.forgetStorageWidth else none
-    let b' : EOut ← if signedCount.isSome then
-        pure { b' with term := ← `(Op.castIntToNat $b'.term), dtype := .nat }
-      else pure b'
     -- Triton widens the shifted value to the count's type first, so a
     -- wider count gives a wider result than the one written here.
     if shift then
-      if let some countWidth := signedWidthIn env (fun _ => none) b then
+      if let some countWidth := signedWidthIn env b then
         if countWidth > width && !pythonIntegerSyntax env b then
           Macro.throwError
             (ctx ++ ": the shift count is a wider integer than the shifted value; Triton widens the value to the count's type first. Convert one of them explicitly")
-    let b' ← if shift then shiftCountInRange ctx width signedCount b' else pure b'
+    if shift then
+      let left := match op with | `(Op.shiftLeft) => Bool.true | _ => Bool.false
+      if let some out ← shiftByCount? ctx Bool.true width left a' b' then return out
     match op with
     | `(Op.shiftRight) =>
-        ensureDType .nat b'.dtype (ctx ++ ": signed shift requires nonnegative Nat count; native count < width remains a source-domain premise")
+        ensureDType .nat b'.dtype (ctx ++ ": the shift count is not an integer")
         let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
         return ⟨← `(Op.intShiftRight $bc $a'.term $b'.term), a'.dtype, outShape, none, none⟩
     | `(Op.shiftLeft) =>
-        ensureDType .nat b'.dtype (ctx ++ ": signed shift requires nonnegative Nat count; native count < width remains a source-domain premise")
+        ensureDType .nat b'.dtype (ctx ++ ": the shift count is not an integer")
         let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
         let rhsShape ← b'.shape.term
         let pow ← `(Op.castNatToInt (Op.shiftLeft (IntegerExpr.sameShape $rhsShape)
@@ -1105,10 +1107,13 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
   let b' ← literalInIntegerContext .nat b b'
   ensureDType .nat a'.dtype ctx
   ensureDType .nat b'.dtype ctx
-  let b' ← match unsignedWidth, machineCountWidth with
-    | some width, _ => shiftCountInRange ctx width none b'
-    | none, some width => shiftCountInRange ctx width none b' (machine := Bool.true)
-    | none, none => pure b'
+  if let some width := unsignedWidth then
+    let left? : Option Bool := match op with
+      | `(Op.shiftLeft) => some Bool.true
+      | `(Op.shiftRight) => some Bool.false
+      | _ => none
+    if let some left := left? then
+      if let some out ← shiftByCount? ctx Bool.false width left a' b' then return out
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   pure ⟨← `($op $bc $a'.term $b'.term), .nat, outShape, none, none⟩
 
@@ -1348,7 +1353,9 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     if integerLiteral literalSyntax then
       if other.dtype == .f8e4 || other.dtype == .f8e5 then
         Macro.throwError (ctx ++ ": Triton rejects an fp8 operand beside an integer literal")
-      return none
+      -- Beside fp16 the integer becomes fp16. A bf16 operand is an fp32 value
+      -- by then, so the integer becomes fp32 and is not rounded to bf16.
+      unless other.dtype == .bf16 do return none
     return some (← coerceFloatOperand .fp32 other, ← scalarLiteralAt .fp32 literal)
   let (aa, bb) ← match ← widened a' b b' with
     | some (x, y) => pure (x, y)
@@ -1555,7 +1562,7 @@ partial def expandScan (expandExpr : ExprExpander) (env : Env) (ctx : String) (o
       `(Op.scanInt $op (⟨$axisLit, by simp⟩) $dirTerm $input)
     let raw ← scan signed
     let unsigned? := unsignedWidth? env e
-    let signedWidth := (signedWidthIn env (fun _ => none) e).getD 32
+    let signedWidth := (signedWidthIn env e).getD 32
     let width := match unsigned? with
       | some w => if isSum then max 32 w else w
       | none => if isSum then max 32 signedWidth else signedWidth
@@ -2197,7 +2204,7 @@ partial def expandReduceSumInteger? (expandExpr : ExprExpander) (env : Env)
   -- bits is int32 or uint32.
   if let some width := unsignedWidth? env stx then
     return some (← fitInteger Bool.false (max 32 width) "tl.sum" out)
-  let width := max 32 ((signedWidthIn env (fun _ => none) stx).getD 32)
+  let width := max 32 ((signedWidthIn env stx).getD 32)
   if e'.dtype == .nat || width ≥ 64 then
     return some (← fitInteger Bool.true width "tl.sum" out)
   let ty ← intTypeTerm Bool.true width
@@ -2563,9 +2570,26 @@ partial def expandFull (expandExpr : ExprExpander) (env : Env)
   let (shape, shapeInfo) ← expandShapeDims "tl.full" dims
   pure ⟨← `(Op.full $shape $v'.term), v'.dtype, shapeInfo, none, none⟩
 
+/-- The scalar of `tl.full(…, v, tl.int1)`: a Python number is true unless it is
+zero, and a tensor is compared with zero. -/
+partial def boolFillValue (expandExpr : ExprExpander) (env : Env) (v : TSyntax `tritonExpr) :
+    MacroM (TSyntax `tritonExpr) := do
+  let written (truth : Bool) : MacroM (TSyntax `tritonExpr) :=
+    if truth then `(tritonExpr| true) else `(tritonExpr| false)
+  match v with
+  | `(tritonExpr| $n:num) | `(tritonExpr| -$n:num) => written (n.getNat != 0)
+  | `(tritonExpr| $n:scientific) | `(tritonExpr| -$n:scientific) => written (n.getScientific.1 != 0)
+  | _ =>
+      if let some (term, _) ← namedPythonInteger? env v then
+        return ← `(tritonExpr| $(decide ($term ≠ 0)))
+      if (← expandExpr env v).dtype == .bool then return v
+      `(tritonExpr| ($v) != 0)
+
 partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
     (dims : Array (TSyntax `tritonExpr)) (v : TSyntax `tritonExpr)
     (dt : TSyntax `tritonDType) : MacroM EOut := do
+  if (← expandDType dt) == .bool then
+    return ← expandFull expandExpr env dims (← boolFillValue expandExpr env v) (dtypeHint := some .bool)
   if (← expandDType dt) != .fp32 then
     -- A constexpr integer that may be negative fills an unsigned tensor only
     -- where the type holds it; Triton rejects another one.
@@ -2856,8 +2880,8 @@ partial def expandUmulhi (expandExpr : ExprExpander) (env : Env)
       pure ⟨← `(Op.shiftRight $bcCount (Op.mul NumericDType.nat $bc $a'.term $b'.term)
         (Op.constNat $width)), .nat, shape, none, none⟩
   | none, none =>
-      let wa := (signedWidthIn env (fun _ => none) a).getD 32
-      let wb := (signedWidthIn env (fun _ => none) b).getD 32
+      let wa := (signedWidthIn env a).getD 32
+      let wb := (signedWidthIn env b).getD 32
       narrow wa; narrow wb
       let width : TSyntax `num := ⟨Syntax.mkNumLit (toString (max wa wb))⟩
       let signed (e : EOut) : MacroM (TSyntax `term) :=
@@ -2927,7 +2951,7 @@ def descriptorElement (env : Env) (ctx : String) (probe : EOut)
         | some .real => some ("f", 64)
         | _ => realBits.map fun bits => ("f", bits))
     | .nat => pure ((unsignedWidth? env probeStx).map fun w => ("u", w))
-    | .int | .int32 | .int8 => pure ((signedWidthIn env (fun _ => none) probeStx).map fun w => ("i", w))
+    | .int | .int32 | .int8 => pure ((signedWidthIn env probeStx).map fun w => ("i", w))
     | _ => Macro.throwError (ctx ++ ": the base must be a pointer to numbers")
   if let (some (_, bits), some n) := (element, pythonIntegerLiteralValue? last) then
     unless n.toNat * (bits / 8) ≥ 16 do
@@ -3165,7 +3189,7 @@ partial def expandBitReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
         keepDims := Bool.true
     | _ => Macro.throwError (ctx ++ ": the arguments are `axis` and `keep_dims`")
   let signedWidth? : Option Nat :=
-    if e'.dtype == .nat then none else some ((signedWidthIn env (fun _ => none) e).getD 32)
+    if e'.dtype == .nat then none else some ((signedWidthIn env e).getD 32)
   let source ← match signedWidth? with
     | none => pure e'.term
     | some width =>

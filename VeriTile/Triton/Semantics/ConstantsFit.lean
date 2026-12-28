@@ -82,6 +82,7 @@ def Op.ConstantsFit : Op dtype shape → Prop
   | .bitOr _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .bitXor _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .shiftLeft _ a b => a.ConstantsFit ∧ b.ConstantsFit
+  | .shiftIn _ _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .shiftRight _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .exp a => a.ConstantsFit
   | .libdeviceExp a => a.ConstantsFit
@@ -219,7 +220,7 @@ def ConstantsFit : Stmt → Prop
       mem.ConstantsFit ∧ value.ConstantsFit ∧ mask.ConstantsFit
   | .atomicAdd _ _ mem value mask _ =>
       mem.ConstantsFit ∧ value.ConstantsFit ∧ mask.ConstantsFit
-  | .atomicRMW _ _ _ mem input extraInput mask _ =>
+  | .atomicRMW _ _ _ mem input extraInput mask _ _ =>
       mem.ConstantsFit ∧ input.ConstantsFit ∧
       (match extraInput with
         | none => True
@@ -285,7 +286,7 @@ def ConstantsFit : ComputeStmt → Prop
       mem.ConstantsFit ∧ value.ConstantsFit ∧ mask.ConstantsFit
   | .atomicAdd _ _ mem value mask _ =>
       mem.ConstantsFit ∧ value.ConstantsFit ∧ mask.ConstantsFit
-  | .atomicRMW _ _ _ mem input extraInput mask _ =>
+  | .atomicRMW _ _ _ mem input extraInput mask _ _ =>
       mem.ConstantsFit ∧ input.ConstantsFit ∧
       (match extraInput with
         | none => True

@@ -117,6 +117,7 @@ theorem evalOp_strict_le {α : Type} [Inhabited α] (M : Algebra α) (md : IntMo
   | _, _, .bitOr _ a b, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .bitXor _ a b, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .shiftLeft _ a b, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
+  | _, _, .shiftIn _ _ _ a b, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .shiftRight _ a b, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .exp a, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .libdeviceExp a, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
@@ -248,7 +249,13 @@ theorem evalOp_strict_le {α : Type} [Inhabited α] (M : Algebra α) (md : IntMo
   | _, _, .advanceBlockPtr p _, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .advanceBlockPtrDyn p ds, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .load _ (.region region off) .none padding, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
-  | _, _, .load dt (.region region off) (.mask m) padding, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
+  | _, _, .load dt (.region region off) (.mask m) padding, s => by
+      simp only [evalOp, signedLanes_eq, Option.bind_eq_bind, Option.pure_def]
+      cases off.signedOffset? with
+      | none => strict_le_loop (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
+      | some z =>
+          have := z.small
+          strict_le_loop (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .load _ (.region region off) (.maskOther m other) padding, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .load _ (.ptr p) .none padding, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)
   | _, _, .load dt (.ptr p) (.mask m) padding, s => by strict_le_arm (evalOp_strict_le M md) (evalOffsets_strict_le M md) (evalDeltas_strict_le M md)

@@ -7,9 +7,9 @@ with its Triton type, and the machine model decides its value:
 (`debug=True`) stops the program when a result below 64 bits leaves its type
 and wraps int64, and `exec` (the exact reading) keeps signed results exact
 and unsigned results modulo 2^width. `tl.abs` (`math.absi`) and `<<` wrap in
-every Triton configuration; a shift count of the width or more and signed
-`//` and `%` of the least value by -1 are undefined results, which have no
-value outside their type.
+every Triton configuration; signed `//` and `%` of the least value by -1 are
+undefined results, which have no value outside their type. A shift count of the
+width or more leaves its lane unspecified.
 -/
 
 namespace VeriTile.Tests.IntegerOverflow
@@ -180,7 +180,7 @@ example (s : BlockState) : evalOpR (triton R) (.intFit ⟨IntType.i32, FitKind.u
   simp [evalOpR, IntCheck.fitAll, IntCheck.fit, Tile.bop, NumericDType.add, NumericDType.sub]
 
 /-! `<<` is LLVM `shl` at the operation's type: the low bits are kept, and
-a count of the width or more is poison, so it has no value. An int32 value
+a lane with a count of the width or more is poison. An int32 value
 held as a natural number has no value when the shifted bits are negative. -/
 
 def shifts (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
@@ -191,20 +191,33 @@ def shifts (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   c = pid >> n
 }
 
-/-- A count of the width or more is poison: an undefined result outside the
-unsigned type of `log2 width` bits. -/
-abbrev countBelow (bits : Nat) (n : Nat) : Op .nat [] :=
-  .natFit ⟨⟨Bool.false, bits⟩, FitKind.undefined⟩ (.constNat n)
+/-- A named count, an integer of the type of the shifted value. -/
+abbrev count (type : IntType) (n : Nat) : Op .int [] :=
+  .castNatToInt (.natFit ⟨type, FitKind.undefined⟩ (.constNat n))
 
 example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[1]? = some (.assign .int [] "a"
-    (.alg (.intFit ⟨IntType.i32, FitKind.wraps⟩
-      (.intShiftLeft .nil (.castNatToInt (ref .nat "pid")) (countBelow 5 n))))) := rfl
+    (.alg (.shiftIn .i32 Bool.true .nil (.castNatToInt (ref .nat "pid")) (count .i32 n)))) := rfl
 
 example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[3]? = some (.assign .int [] "m"
-    (.alg (.intFit ⟨IntType.i64, FitKind.wraps⟩ (Op.intShiftLeft .nil (ref .int "l") (countBelow 6 n))))) := rfl
+    (.alg (.shiftIn .i64 Bool.true .nil (ref .int "l") (count .i64 n)))) := rfl
 
-example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[4]? = some (.assign .nat [] "c"
-    (.alg (.shiftRight .nil (ref .nat "pid") (countBelow 5 n)))) := rfl
+/-- The lane may be poison, so an int32 value held as a natural number is shifted
+as a signed one. -/
+example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[4]? = some (.assign .int [] "c"
+    (.alg (.shiftIn .i32 Bool.false .nil (.castNatToInt (ref .nat "pid")) (count .i32 n)))) := rfl
+
+/-- A literal count inside the width leaves no poison lane, so the value stays a
+natural number. A literal count outside is a signed shift with a poison lane. -/
+def literalShifts : ComputeKernel := triton {
+  pid = tl.program_id(0)
+  a = pid >> 2
+  b = pid >> 32
+}
+example : literalShifts.surfaceBody[1]? = some (.assign .nat [] "a"
+    (.alg (.shiftRight .nil (ref .nat "pid") (.constNat 2)))) := rfl
+example : literalShifts.surfaceBody[2]? = some (.assign .int [] "b"
+    (.alg (.shiftIn .i32 Bool.false .nil (.castNatToInt (ref .nat "pid"))
+      (.castNatToInt (.constNat 32))))) := rfl
 
 /-- 3 << 30 is negative in int32: no value on the natural carrier under
 `triton R`. -/
@@ -212,9 +225,12 @@ example (s : BlockState) : evalOpR (triton R) (Op.natFit ⟨IntType.i32, FitKind
     (.shiftLeft .nil (.constNat 3) (.constNat 30))) s = none := by
   simp [evalOpR, IntCheck.fitNatAll, IntCheck.fitNat, IntCheck.fit, Tile.bop, IntType.wrap_def]
 
-/-- A count of 32 has no value under `triton R`. -/
-example (s : BlockState) : evalOpR (triton R) (countBelow 5 32) s = none := by
-  simp [evalOpR, IntCheck.fitNatAll, IntCheck.fitNat, IntCheck.fit, IntType.hi]
+/-- A count of 32 leaves the lane unspecified under `triton R`. -/
+example (s : BlockState) :
+    (evalOpR (triton R) (.shiftIn .i32 Bool.true .nil (.constInt 1) (.constInt 32)) s).map
+        (fun v => v.data PUnit.unit) =
+      some (IntType.i32.choose (s.poison .i32 [] PUnit.unit (.inr (1, 32)))) := by
+  simp [evalOpR, BlockState.shiftLane, IntType.shift]
 
 /-- The negation of the int32 program index is `0 - pid`, checked at int32. -/
 def negated : ComputeKernel := triton {

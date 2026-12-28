@@ -170,7 +170,7 @@ class Machine:
             if at is OUTSIDE:
                 if on is not UNDEF and not on and other is not None: out.append(bget(other, offs.shape, idxs(offs.shape)[k]))
                 elif padding == 'PaddingOption.zero': out.append(0)
-                elif padding == 'PaddingOption.unspecified': out.append(UNDEF)
+                elif head(padding) in ('PaddingOption.unspecified', 'PaddingOption.unspecifiedInt'): out.append(UNDEF)
                 else: raise Unsupported(padding)
             elif on is UNDEF: out.append(UNDEF)
             elif on:
@@ -263,6 +263,13 @@ class Machine:
                  'shiftLeft': lambda p, q: p << q if q < 4096 else (_ for _ in ()).throw(Unsupported('huge shift')),
                  'shiftRight': lambda p, q: p >> q}[op]
             return lift(f, s.ev(a[1]), s.ev(a[2]))
+        if op == 'shiftIn':           # a lane whose count is outside [0, width) is poison
+            ty = a[0]; signed, w = ty[1] == 'Bool.true', s.n(ty[2])
+            left = a[1] == 'Bool.true'
+            def f(p, q):
+                if not 0 <= q < w: return UNDEF
+                return wrap(signed, w, p << q) if left else p >> q
+            return lift(f, s.ev(a[3]), s.ev(a[4]))
         if op in ('lt', 'le', 'eq', 'gt', 'ge', 'ne'):
             f = {'lt': lambda p, q: p < q, 'le': lambda p, q: p <= q, 'eq': lambda p, q: p == q,
                  'gt': lambda p, q: p > q, 'ge': lambda p, q: p >= q, 'ne': lambda p, q: p != q}[op]
@@ -373,10 +380,10 @@ class Machine:
         if op in ('floatToInt', 'floatToNat'):
             w = s.n(a[2]); signed = op == 'floatToInt'
             lo, hi = (-2 ** (w - 1), 2 ** (w - 1) - 1) if signed else (0, 2 ** w - 1)
-            def f(p):
-                r = int(p)            # toward zero
-                if not lo <= r <= hi: raise NoValue('float to integer outside the type')
-                return r
+            def f(p):                 # toward zero; a lane outside the type is poison
+                if isinstance(p, float) and (p != p or p in (float('inf'), float('-inf'))): return UNDEF
+                r = int(p)
+                return r if lo <= r <= hi else UNDEF
             return lift(f, s.ev(a[3]))
         if op == 'load': return s.load(a[1], a[2])
         if op == 'negFloat': return lift(lambda p: -p, s.ev(a[1]))

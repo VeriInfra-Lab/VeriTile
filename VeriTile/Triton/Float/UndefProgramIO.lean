@@ -6,6 +6,8 @@ Fallback inputs name finite typed lanes of the actual initial `undef` function.
 They are distinct from memory inputs: a masked-off load is not a memory access,
 so these channels introduce no backing-memory capacity requirement. They do
 not initialize, replace, or constrain any other part of the execution state.
+A load that records its integer element type reads a value of that type: a
+fallback input outside the type stands for zero.
 The schedule, interpreter, source safety, outputs and exact frame remain the
 fixed operations of `ProgramIO`.
 -/
@@ -14,8 +16,10 @@ noncomputable section
 
 structure UndefProgramIO (α β : Type) extends ProgramIO α β where
   undefInputs : List IOChannel
+  /-- The signed address of each lane: a masked-off lane may lie before its
+  buffer. -/
   undefRead : (u : Fin undefInputs.length) → ChannelValues α inputs →
-    TileIndex (undefInputs[u]).shape → Nat
+    TileIndex (undefInputs[u]).shape → Int
   undefMask : (u : Fin undefInputs.length) → ChannelValues α inputs →
     TileIndex (undefInputs[u]).shape → Prop
 

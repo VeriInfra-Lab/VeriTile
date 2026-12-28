@@ -51,9 +51,10 @@ program ids, grid dimensions, and the undef backing store. Register values
 may differ (the tolerant bridge gives up exactly the dead trailing pointer
 registers). -/
 def ObsAgree (s t : BlockState) : Prop :=
-  s.mem = t.mem ∧ s.pids = t.pids ∧ s.numPids = t.numPids ∧ s.undef = t.undef
+  s.mem = t.mem ∧ s.pids = t.pids ∧ s.numPids = t.numPids ∧ s.undef = t.undef ∧
+    s.poison = t.poison
 
-theorem ObsAgree.refl (s : BlockState) : s.ObsAgree s := ⟨rfl, rfl, rfl, rfl⟩
+theorem ObsAgree.refl (s : BlockState) : s.ObsAgree s := ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 theorem ObsAgree.mem {s t : BlockState} (h : s.ObsAgree t) : s.mem = t.mem :=
   h.1
@@ -65,7 +66,10 @@ theorem ObsAgree.numPids {s t : BlockState} (h : s.ObsAgree t) :
     s.numPids = t.numPids := h.2.2.1
 
 theorem ObsAgree.undef {s t : BlockState} (h : s.ObsAgree t) :
-    s.undef = t.undef := h.2.2.2
+    s.undef = t.undef := h.2.2.2.1
+
+theorem ObsAgree.poison {s t : BlockState} (h : s.ObsAgree t) :
+    s.poison = t.poison := h.2.2.2.2
 
 /-- `readMem` is a function of `mem` only, so it transports along
 `ObsAgree`. -/
@@ -338,7 +342,7 @@ theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
       (c + step < stop → ∀ sMid,
         stepStmtsR R core (s.setReg idx .nat [] (Tile.scalar c)) = some sMid →
         Stmt.TraceSafeListR R A.extent tail sMid)) :
-    ∀ (cur : Nat) (s : BlockState), P cur s → s.undef = (fun _ _ => 0) →
+    ∀ (cur : Nat) (s : BlockState), P cur s → A.UndefShared s →
       ∀ s_fin, stepForRangeAuxR R idx cur stop step (core ++ tail) s
           = some s_fin →
       ∃ t, stepForRangeAuxR R idx cur stop step
@@ -364,7 +368,8 @@ theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
               have hPn1 : P (cur + step) s1 := by
                 have h12 : s'w = s1 := Option.some.inj (hs'w.symm.trans hbody)
                 exact h12 ▸ hPnext
-              have hu1 : s1.undef = (fun _ _ => 0) := by
+              have hu1 : A.UndefShared s1 := by
+                unfold FlatAlloc.UndefShared
                 rw [stepStmtsR_undef R (core ++ tail) _ s1
                   (hokCore.append htail.flattenOkR) hbody]
                 exact hu
@@ -449,7 +454,7 @@ theorem FlatAlloc.stepStmtR_forRangeDyn_flatten_deadPtrTail (A : FlatAlloc)
     (core tail : List Stmt) (htail : StmtList.PtrDecTail tail)
     (hokCore : StmtList.FlattenOkR core)
     (hokB : bOp.FlattenOkR) (hokE : eOp.FlattenOkR) (hokS : stOp.FlattenOkR)
-    (s : BlockState) (hu : s.undef = (fun _ _ => 0))
+    (s : BlockState) (hu : A.UndefShared s)
     (hmsB : bOp.SafeAtR R A.extent s) (hmsE : eOp.SafeAtR R A.extent s)
     (hmsS : stOp.SafeAtR R A.extent s)
     (P : Nat → BlockState → Prop)
@@ -547,7 +552,7 @@ theorem FlatAlloc.execR_flatten_deadPtrTail (A : FlatAlloc)
     (htail : StmtList.PtrDecTail tail)
     (hokPre : StmtList.FlattenOkR pre) (hokCore : StmtList.FlattenOkR core)
     (hokB : bOp.FlattenOkR) (hokE : eOp.FlattenOkR) (hokS : stOp.FlattenOkR)
-    (s₀ : BlockState) (hu : s₀.undef = (fun _ _ => 0))
+    (s₀ : BlockState) (hu : A.UndefShared s₀)
     (hmsPre : Stmt.TraceSafeListR R A.extent pre s₀)
     (P : Nat → BlockState → Prop)
     (hloop : ∀ sP, stepStmtsR R pre s₀ = some sP →
@@ -593,7 +598,8 @@ theorem FlatAlloc.execR_flatten_deadPtrTail (A : FlatAlloc)
           rw [hstmt] at hrun
           replace hrun : some sL = some s1 := hrun
           have hsl : sL = s1 := Option.some.inj hrun
-          have huP : sP.undef = (fun _ _ => 0) := by
+          have huP : A.UndefShared sP := by
+            unfold FlatAlloc.UndefShared
             rw [stepStmtsR_undef R pre s₀ sP hokPre hpre]
             exact hu
           obtain ⟨⟨hmsB, hmsE, hmsS⟩, hloop'⟩ := hloop sP hpre

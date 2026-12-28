@@ -21,6 +21,7 @@ import VeriTile.Triton.Float.StateErasure
 import VeriTile.Triton.Correctness
 import VeriTile.Triton.Float.RoundingModel
 import VeriTile.Triton.Float.EvalOpR
+import VeriTile.Triton.Semantics.BlockPadding
 import VeriTile.Triton.Float.StepR
 import VeriTile.Triton.Float.MachineModel
 import VeriTile.Triton.Float.TritonSpec

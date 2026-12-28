@@ -95,7 +95,7 @@ theorem nonzero_bitcast {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     numeric,numericEq,numericLt,natLt,integralMod,bop,
     Broadcast.leftIndex,Broadcast.rightIndex,Region.cast,byte,
     IntegerExpr.same_left,IntegerExpr.same_right]
-  try rfl
+  simp [State.shiftLane, IntType.shift, IntType.wrap_def]
 
 def shapeSignature : CallSignature where
   constexpr := ["N"]

@@ -95,6 +95,7 @@ def Op.MemorySafe (bounds : RegionBounds) : Op dtype shape → Prop
   | .bitOr _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .bitXor _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .shiftLeft _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
+  | .shiftIn _ _ _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .shiftRight _ a b => a.MemorySafe bounds ∧ b.MemorySafe bounds
   | .exp a => a.MemorySafe bounds
   | .libdeviceExp a => a.MemorySafe bounds
@@ -295,7 +296,7 @@ def MemorySafe (bounds : RegionBounds) : Stmt → Prop
       value.MemorySafe bounds ∧
       mask.MemorySafe bounds ∧
       ∀ s, mem.ActiveAddressSafe bounds s (mask.Active s)
-  | .atomicRMW _ _ _ mem input extraInput mask _ =>
+  | .atomicRMW _ _ _ mem input extraInput mask _ _ =>
       mem.MemorySafe bounds ∧
       input.MemorySafe bounds ∧
       (match extraInput with

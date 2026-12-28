@@ -230,6 +230,9 @@ syntax:max (name := tritonMethodCastRounding) tritonExpr:max noWs "." "to" "("
 syntax:max (name := tritonDottedIdentMethodCastRounding) ident noWs "("
   tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
 syntax:max (name := tritonDottedIdentMethodCast) ident noWs "(" tritonDType ")" : tritonExpr
+-- `x.to(dtype=t)`, rewritten to `x.to(t)` before expansion.
+syntax:max (name := tritonMethodCastKeyword) (priority := high) tritonExpr:max noWs "." "to" "("
+  &"dtype" "=" tritonMethodArg ("," tritonMethodArg)* ")" : tritonExpr
 syntax:max (name := tritonMethodCastElementTy) tritonExpr:max noWs "." "to" "(" term ")" : tritonExpr
 syntax:max (name := tritonMethodCastElementTyIdent) tritonExpr:max noWs "." "to" "(" ident "." ident "." ident ")" : tritonExpr
 syntax:max (name := tritonIdentMethodCastElementTyIdent) ident noWs "." "to" "(" ident "." ident "." ident ")" : tritonExpr
@@ -321,6 +324,9 @@ syntax "cache_modifier=" str : tritonMemKwarg
 syntax "sem=" str : tritonMemKwarg
 syntax "scope=" str : tritonMemKwarg
 syntax "volatile=True" : tritonMemKwarg
+/-- The integer element type of the pointer, on a load that leaves a lane
+undefined. The expansion writes it; a source does not. -/
+syntax "tl.__element_type=" tritonDType : tritonMemKwarg
 syntax "volatile=False" : tritonMemKwarg
 
 syntax "axis" "=" num : tritonReduceKwarg
@@ -365,16 +371,17 @@ syntax "tl.sort(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 
 syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
 syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" tritonDType ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" tritonDType ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "("
-  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "("
-  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident "." ident ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident "." ident ")" : tritonExpr
+-- The conversion is read whole or not at all: `.to(dtype=t)` is the method call.
+syntax:max "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" tritonDType ")") : tritonExpr
+syntax:max "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" tritonDType ")") : tritonExpr
+syntax:max "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")") : tritonExpr
+syntax:max "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")") : tritonExpr
+syntax:max "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" ident ")") : tritonExpr
+syntax:max "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" ident ")") : tritonExpr
+syntax:max "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" ident "." ident ")") : tritonExpr
+syntax:max "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" ident "." ident ")") : tritonExpr
 syntax "tl.make_block_ptr(" tritonExpr ", " ident "=" tritonExpr ", " ident "=" "[" tritonExpr,*
   "]" ", " ident "=" "[" tritonExpr,* "]" ", " ident "=" "[" tritonExpr,* "]"
   ", " ident "=" "[" tritonExpr,* "]" ")" : tritonExpr
@@ -457,6 +464,11 @@ syntax:50 tritonExpr:51 " == " tritonExpr:51 : tritonExpr
 syntax:50 tritonExpr:51 " > "  tritonExpr:51 : tritonExpr
 syntax:50 tritonExpr:51 " >= " tritonExpr:51 : tritonExpr
 syntax:50 tritonExpr:51 " != " tritonExpr:51 : tritonExpr
+
+/-- `p.dtype.element_ty == tl.int32`: a test of the element type of a pointer,
+which Triton decides when it compiles the kernel. -/
+syntax:50 (name := tritonElementTypeIs) atomic(ident " == " tritonDType) : tritonExpr
+syntax:50 (name := tritonElementTypeIsNot) atomic(ident " != " tritonDType) : tritonExpr
 
 syntax:60 tritonExpr:60 " + " tritonExpr:61 : tritonExpr
 syntax:60 tritonExpr:60 " - " tritonExpr:61 : tritonExpr

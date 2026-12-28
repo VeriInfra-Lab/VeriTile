@@ -47,7 +47,10 @@ private def dtype? (bindings : List (String × Name)) (e : TSyntax `tritonExpr) 
   bindings.lookup pointer
 
 private partial def predicate? (bindings : List (String × Name)) (raw : Syntax) : Option Bool :=
-  match raw with
+  if raw.getKind == ``tritonElementTypeIs || raw.getKind == ``tritonElementTypeIsNot then do
+    let a ← dtype? bindings ⟨raw[0]⟩; let b ← dtype? bindings ⟨raw[2]⟩
+    some ((a == b) == (raw.getKind == ``tritonElementTypeIs))
+  else match raw with
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) => do
     let a ← dtype? bindings a; let b ← dtype? bindings b; some (a == b)
   | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) => do

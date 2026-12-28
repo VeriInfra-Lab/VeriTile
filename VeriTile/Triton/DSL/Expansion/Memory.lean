@@ -204,24 +204,29 @@ private def dtypeName : DInfo → String
   | .blockPtr => "blockPtr"
   | .floatVar name => name
 
-/-- A Python float is an fp32 constant in Triton 3.7.1 when it lies in the
-normal fp32 range: a real literal that fp32 does not hold exactly becomes the
-fp32 value of the literal. Other values are returned unchanged. -/
-def literalThroughFP32 (e : EOut) : MacroM EOut := do
-  if e.dtype != .real then return e
+/-- The value of the Python number `source`, expanded as `e`, that Triton 3.7.1
+makes a tensor and converts to fp32 or, with `fp64`, to fp64. A Python float in
+the normal fp32 range is an fp32 tensor: its fp32 value replaces a literal that
+fp32 does not hold exactly, and a constexpr float carries the fp32 rounding in
+its term. A Python integer is an integer tensor and is converted once, so fp64
+holds it as written. Other values are returned unchanged. -/
+def pythonNumberThroughFP32 (env : Env) (source : TSyntax `tritonExpr) (e : EOut)
+    (fp64 : Bool) : MacroM EOut := do
+  if e.dtype != .real || e.computeDType?.isSome then return e
   match e.term with
   | `(Op.const $v) =>
-      match literalRational? v with
-      | some (_, n, d) =>
-          match pythonFloatAsFP32? n d with
-          | some v32 =>
-              if sameRational v32 (n, d) then pure e
-              else pure { e with term := ← `(Op.castFloat FloatDType.fp32 FloatDType.real
-                (Op.constFloat FloatDType.fp32 $v)) }
-          | none => pure e
-      | none => pure e
-  | _ => pure e
-
+      if fp64 && integerLiteralTerm v then return e
+      let constexprFloat := (namedPythonFloat? source).isSome ||
+        (source.raw[0].isIdent && env.any (·.1 == realConstantKey source.raw[0].getId.toString))
+      let changed := match literalRational? v with
+        | some (_, n, d) => match pythonFloatAsFP32? n d with
+          | some v32 => !sameRational v32 (n, d)
+          | none => Bool.false
+        | none => constexprFloat
+      unless changed do return e
+      return { e with term := ← `(Op.castFloat FloatDType.fp32 FloatDType.real
+        (Op.constFloat FloatDType.fp32 $v)) }
+  | _ => return e
 
 partial def expandLoad (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
@@ -243,6 +248,7 @@ partial def expandLoad (expandExpr : ExprExpander)
   let mut dtype? : Option DInfo := none
   -- The storage type as written; it names the integer width, which `dtype?` does not.
   let mut storage? : Option (TSyntax `tritonDType) := none
+  let mut elementType? : Option IntegerType := none
   let mut boundaryCheck? : Option (TSyntax `term) := none
   let mut boundaryAxes : List Nat := []
   let mut paddingOption? : Option String := none
@@ -289,6 +295,8 @@ partial def expandLoad (expandExpr : ExprExpander)
           Macro.throwError ("tl.load: cache modifier `" ++ modifier.getString ++ "` is not supported; Triton rejects this")
     | `(tritonMemKwarg| volatile=True) | `(tritonMemKwarg| volatile=False) =>
         pure ()
+    | `(tritonMemKwarg| tl.__element_type=$dt:tritonDType) =>
+        elementType? := dtypeIntegerType? dt
     | `(tritonMemKwarg| $name:ident = $dt:tritonDType) =>
         unless name.getId.getString! == "dtype" do
           Macro.throwError
@@ -328,8 +336,25 @@ partial def expandLoad (expandExpr : ExprExpander)
       (shape : SInfo) (block : Bool) : MacroM EOut := do
     if !block && paddingOption?.any (fun value => !value.isEmpty) then
       Macro.throwError "tl.load: nonempty `padding_option` requires a block pointer"
-    -- Ordinary pointer loads do not use padding. Retain their existing AST.
-    let loadPadding ← if block then pure padding else `(PaddingOption.zero)
+    -- A lane that reads no memory holds an unspecified value of the element
+    -- type: a masked-off lane without `other`, and a lane of a block pointer
+    -- outside its tensor without padding. An integer load records the type.
+    let undefinedLane := match mask with
+      | `(MaskOpt.mask $_) => Bool.true
+      | _ => block && boundaryCheck?.isSome && paddingOption?.all (·.isEmpty)
+    let integerType? : Option IntegerType :=
+      if !undefinedLane || ![DInfo.int, .int8, .int32, .nat].contains outDType then none
+      else elementType? <|> storage?.bind dtypeIntegerType? <|>
+        match outDType with
+        | .int8 => some (.tensor Bool.true 8)
+        | .int32 => some (.tensor Bool.true 32)
+        | _ => none
+    let loadPadding ← match integerType? with
+      | some (.tensor signed width) => do
+          let type ← intTypeTerm signed width
+          `(PaddingOption.unspecifiedInt $type)
+      -- Any other load of an ordinary pointer has no use for the option.
+      | _ => if block then pure padding else `(PaddingOption.zero)
     if block && paddingOption? == some "nan" &&
         !([DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].contains outDType) then
       Macro.throwError "tl.load: padding option `nan` is not supported for integer block pointers; Triton rejects this"
@@ -371,6 +396,7 @@ partial def expandLoad (expandExpr : ExprExpander)
         if isNoneExpr other then
           pure none
         else do
+          let source := other
           -- A named integer takes the element type, as a written one does.
           let other ←
             if [DInfo.int, .int8, .int32, .nat].contains outDType then
@@ -402,14 +428,13 @@ partial def expandLoad (expandExpr : ExprExpander)
                       else pure other'
                   | none => pure other'
               | _ => pure other'
-          -- A Python float `other` is an fp32 constant in Triton 3.7.1 when it
-          -- lies in the normal fp32 range, and only then is it converted to
-          -- the element type: `other=0.1` for fp64 storage is the fp32 value
-          -- of 0.1 widened. (Narrow storage already takes the fp32 value
-          -- where rounding through fp32 differs.)
+          -- `other=0.1` for fp64 storage is the fp32 value of 0.1 widened.
+          -- (Narrow storage already takes the fp32 value where rounding
+          -- through fp32 differs.)
           let other' ← do
             let floatStorage := outDType == .real && (dtype? == some .real || fp64Storage)
-            if !floatStorage then pure other' else literalThroughFP32 other'
+            if !floatStorage then pure other'
+            else pythonNumberThroughFP32 env source other' (fp64 := Bool.true)
           -- Triton converts `other` to the pointer element dtype, including
           -- signed integer narrowing before a masked value enters the program.
           -- fp32 uses the existing real-carrier compute-load representation.
@@ -711,6 +736,10 @@ partial def expandStore (expandExpr : ExprExpander)
         Macro.throwError
           "tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly"
   let destination? := if blockStore then none else destination?
+  -- A Python float stored to fp64 storage is an fp32 tensor first.
+  let v' ← if destination?.isSome && destinationFP64 then
+      pythonNumberThroughFP32 env v v' (fp64 := Bool.true)
+    else pure v'
   let fitsSigned (width : Nat) : Bool :=
     match pythonIntegerLiteralValue? v with
     | some n => (BitVec.ofInt width n).toInt == n
@@ -779,7 +808,8 @@ partial def expandStore (expandExpr : ExprExpander)
         match target? with
         | some target =>
             if same then pure v'
-            else if dst == .int && v'.dtype == .nat && valueUnsignedWidth? == some 64 then
+            else if dst == .int && !destinationInt16 && v'.dtype == .nat &&
+                valueUnsignedWidth? == some 64 then
               pure { v' with term := ← `(Op.intToSigned 64 (Op.castNatToInt $v'.term)),
                              dtype := .int, computeTerm := none }
             else if v'.dtype == .bool && !integral dst then
@@ -905,7 +935,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
     (width : Option (TSyntax `term) := none)
-    (fp32Literal : Bool := Bool.false) :
+    (floating fp64 : Bool := Bool.false) :
     MacroM StmtExpansion := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   for kw in kwargs do
@@ -939,8 +969,8 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
     | some out => pure out
     | none => expandExpr env v
   let v' := v'.forgetStorageWidth
-  -- On fp32 or fp64 storage a float literal operand is the fp32 constant.
-  let v' ← if fp32Literal then literalThroughFP32 v' else pure v'
+  -- `floating` says that the storage is fp32 or fp64, and `fp64` which one.
+  let v' ← if floating then pythonNumberThroughFP32 env v v' fp64 else pure v'
   let valueExpr ←
     match v'.computeTerm with
     | some ce => pure ce

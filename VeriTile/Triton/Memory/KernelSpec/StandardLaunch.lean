@@ -62,7 +62,7 @@ def ImplementsOn (io : KernelIO₁) (M : TritonConfig) (P : Nat → Prop)
     (∀ p ∈ io.scratch, p.win pid + p.len ≤ A.extent p.buf) →
   ∀ (xs : Fin io.Bin → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.Bin, s₀.readMem io.inp (io.read pid + j.val) = xs j) →
     ∃ s',
       execR M.model (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀)
@@ -109,7 +109,7 @@ def ImplementsOn (io : KernelIO₂) (M : TritonConfig) (P : Nat → Prop)
     io.write pid + io.B ≤ A.extent io.out →
   ∀ (xs ys : Fin io.B → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B, s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
     ∃ s',
@@ -159,7 +159,7 @@ def ImplementsOn (io : KernelIO₃) (M : TritonConfig) (P : Nat → Prop)
   ∀ (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ) (zs : Fin io.B3 → ℝ)
       (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B1, s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B2, s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
     (∀ j : Fin io.B3, s₀.readMem io.in3 (io.read3 pid + j.val) = zs j) →
@@ -210,7 +210,7 @@ def ImplementsOn (io : KernelIO₁ₓ₂) (M : TritonConfig) (P : Nat → Prop)
     (∀ p ∈ io.scratch, p.win pid + p.len ≤ A.extent p.buf) →
   ∀ (xs : Fin io.Bin → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.Bin, s₀.readMem io.inp (io.read pid + j.val) = xs j) →
     ∃ s',
       execR M.model (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀) = some s'
@@ -260,7 +260,7 @@ def ImplementsOn (io : KernelIO₃ₓ₂) (M : TritonConfig) (P : Nat → Prop)
   ∀ (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ) (zs : Fin io.B3 → ℝ)
       (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B1, s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B2, s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
     (∀ j : Fin io.B3, s₀.readMem io.in3 (io.read3 pid + j.val) = zs j) →
@@ -315,7 +315,7 @@ def ImplementsOn (io : MaskedKernelIO₁) (M : TritonConfig) (P : Nat → Prop)
       p.2 pid + j.val < A.extent p.1) →
   ∀ (xs : Fin io.B → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, io.mask pid j →
       s₀.readMem io.inp (io.read pid + j.val) = xs j) →
     ∃ s',
@@ -366,7 +366,7 @@ def ImplementsOn (io : MaskedKernelIO₂) (M : TritonConfig) (P : Nat → Prop)
       p.2 pid + j.val < A.extent p.1) →
   ∀ (xs ys : Fin io.B → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, io.mask pid j →
       s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B, io.mask pid j →
@@ -419,7 +419,7 @@ def ImplementsOn (io : MaskedKernelIO₃ₓ₂) (M : TritonConfig) (P : Nat → 
     (∀ j : Fin io.B, io.mask pid j → io.write2 pid + j.val < A.extent io.out2) →
   ∀ (xs ys zs : Fin io.B → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, io.mask pid j →
       s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B, io.mask pid j →
