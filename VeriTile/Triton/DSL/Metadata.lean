@@ -30,6 +30,9 @@ private def methodCastExpr? (stx : TSyntax `tritonExpr) : Option (TSyntax `trito
   else
     none
 
+/-- The name under which component `k` of the tuple variable `t` is kept. -/
+private def componentName (t : Ident) (k : Nat) : String := s!"{t.getId}[{k}]"
+
 mutual
 
 /-- Collect region terms from statically visible pointer expressions. -/
@@ -47,6 +50,7 @@ private partial def staticPtrRegions (assigned : RegionBindings) :
       | some regions => regions
       | none => [⟨r.raw⟩]
   | `(tritonExpr| ($e:tritonExpr)) => staticPtrRegions assigned e
+  | `(tritonExpr| $t:ident[$k:num]) => (assigned.lookup (componentName t k.getNat)).getD []
   | `(tritonExpr| $a:tritonExpr + $_b:tritonExpr) =>
       staticPtrRegions assigned a
   | `(tritonExpr| tl.make_block_ptr($p:tritonExpr, $_:ident=$_:tritonExpr,
@@ -384,6 +388,12 @@ private def bindRegister (assigned : RegionBindings) (name : Ident)
     (regions : List (TSyntax `term) := []) : RegionBindings :=
   (name.getId.toString, regions) :: assigned
 
+/-- `t` holds the tuple of `values`. -/
+private def bindTuple (assigned : RegionBindings) (t : Ident) (values : Array (TSyntax `tritonExpr)) :
+    RegionBindings :=
+  (List.range values.size).foldl (fun acc k =>
+    (componentName t k, (values[k]?.map (staticPtrRegions assigned)).getD []) :: acc) (bindRegister assigned t)
+
 /-- Metadata includes either control-flow path without treating a register
 name as an external region. This does not establish runtime boundness. -/
 private def joinBindings (left right : RegionBindings) : RegionBindings :=
@@ -484,6 +494,15 @@ private partial def stmtRegionsWith (assigned : RegionBindings)
       let nextAssigned := (lhs.zip rhs).foldl (fun acc (i, e) =>
         bindRegister acc i (staticPtrRegions assigned e)) assigned
       (ins, [], nextAssigned)
+  | `(tritonStmt| $t:ident = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)
+  | `(tritonStmt| $t:ident = ($x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)) =>
+      let values := #[x, y] ++ rest
+      (values.toList.flatMap (exprRegions assigned), [], bindTuple assigned t values)
+  | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $t:ident) =>
+      let targets := #[a, b] ++ more
+      ([], [], (List.range targets.size).foldl (fun acc k => match targets[k]? with
+        | some target => bindRegister acc target ((assigned.lookup (componentName t k)).getD [])
+        | none => acc) assigned)
   | `(tritonStmt| $_i:ident % $e:tritonExpr) =>
       (exprRegions assigned e, [], assigned)
   | `(tritonStmt| $i:ident := $e:tritonExpr) =>

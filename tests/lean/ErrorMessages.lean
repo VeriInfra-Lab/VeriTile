@@ -389,13 +389,18 @@ example (X : RegionName) : ComputeKernel := with_triton_signature signature in t
   tl.store(p, 1.0)
 }
 
+#guard_msgs in
+noncomputable example (X : RegionName) : ComputeKernel := with_triton_signature signature in triton {
+  tl.store(tl.add(1, X), 1.0)
+}
+
 /--
-@ +2:11...23
-error: tl.store pointer: `tl.add(1, X)` is not an address with a known element type; a store starts from a pointer argument of the call
+@ +2:11...21
+error: tl.store pointer: a pointer is needed here, got a float
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := with_triton_signature signature in triton {
-  tl.store(tl.add(1, X), 1.0)
+  tl.store(tl.load(X), 1.0)
 }
 
 /--

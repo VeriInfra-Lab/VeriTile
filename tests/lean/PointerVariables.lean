@@ -101,4 +101,15 @@ example (L : RegionName) : ComputeKernel := triton (L : *i64) {
   v = p.to(tl.int64)
 }
 
+/-! A tuple of pointers in a call: each name has the pointer of its component. -/
+
+def tupleSignature : CallSignature := {pointers := [("X", .fp32), ("H", .fp16)]}
+
+noncomputable example (X H : RegionName) : ComputeKernel := with_triton_signature tupleSignature in triton {
+  t = (X, H)
+  a, b = t
+  tl.store(b, tl.load(a))
+  tl.store(t[1] + 1, 0.1)
+}
+
 end VeriTile.Tests.PointerVariables
